@@ -83,3 +83,14 @@ test('pasted text never yields layout capabilities', async () => {
   assert.equal(d.format, 'paste');
   assert.equal(Object.values(d.capabilities).some(Boolean), false);
 });
+
+test('low-contrast PDF text is detected and flagged, but not treated as hidden', async () => {
+  const d = await ing('low_contrast.pdf');
+  const light = d.lines.filter((l) => l.lowContrast);
+  assert.equal(light.length, 1);
+  assert.match(light[0].text, /References available/);
+  assert.equal(light[0].hidden, false);
+  assert.deepEqual(light[0].colors, ['#E0E0E0']);
+  const clean = await ing('clean.pdf');
+  assert.equal(clean.lines.filter((l) => l.lowContrast).length, 0, 'black text is not low contrast');
+});

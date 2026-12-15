@@ -136,6 +136,15 @@ c.drawString(400, H - 60, 'Duplicate'); c.drawString(400, H - 60, 'Duplicate')
 t = c.beginText(50, 25); t.setTextRenderMode(3); t.textLine('TensorFlow PyTorch Scala'); c.drawText(t)
 c.save()
 
+# 5b. Low-contrast text: a pale-grey line that is visible but hard to read
+c = canvas.Canvas(P('low_contrast.pdf'), pagesize=letter)
+c.setFont('Helvetica', 11)
+y = H - 60
+for line in plain_text().splitlines():
+    c.drawString(50, y, line[:110]); y -= 14
+c.setFillColorRGB(0.88, 0.88, 0.88); c.drawString(50, 40, 'References available on request from previous managers')
+c.save()
+
 # 6. Image-only (scanned-like) PDF
 img = Image.new('RGB', (1275, 1650), 'white')
 from PIL import ImageDraw

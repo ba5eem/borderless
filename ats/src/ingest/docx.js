@@ -335,7 +335,7 @@ function paragraph(p, ctx) {
       spacing: spacing ? { before: +(spacing.attrs['w:before'] || 0) / 20, after: +(spacing.attrs['w:after'] || 0) / 20, line: spacing.attrs['w:line'] ? +spacing.attrs['w:line'] / 240 : null } : null,
       indent: ind ? { left: +(ind.attrs['w:left'] || ind.attrs['w:start'] || 0) / 20, hanging: +(ind.attrs['w:hanging'] || 0) / 20, firstLine: +(ind.attrs['w:firstLine'] || 0) / 20 } : null,
       pageBreakBefore: !!seg.pageBreakBefore, paragraph: ctx.paraNo, colors: [...new Set(visibleRuns.map((r) => r.color).filter(Boolean))],
-      lowContrast: visibleRuns.some((r) => r.color && !isWhite(r.color, r.shade) && luminance(r.color) > 0.75),
+      lowContrast: visibleRuns.some((r) => r.color && !isWhite(r.color, r.shade) && luminance(r.color) > 0.6),
       symbols: seg.runs.filter((r) => r.symbol).length,
     });
     ctx.lineNo++;

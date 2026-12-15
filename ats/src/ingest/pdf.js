@@ -35,7 +35,7 @@ export async function ingestPdf(bytes, meta, limits, pdfjs) {
     const tc = await page.getTextContent({ includeMarkedContent: false });
     let ops = null;
     try { ops = await page.getOperatorList(); } catch { ops = null; }
-    const g = ops ? analyzeOps(ops, OPS, W, H) : { images: [], hiddenStrings: new Set(), rects: [], textOps: 0 };
+    const g = ops ? analyzeOps(ops, OPS, W, H) : { images: [], hiddenStrings: new Set(), lightStrings: new Map(), rects: [], textOps: 0 };
     const fontReal = {};
     for (const it of tc.items) {
       if (it.fontName && !(it.fontName in fontReal)) { let real = null; try { real = page.commonObjs.has(it.fontName) ? page.commonObjs.get(it.fontName)?.name : null; } catch { real = null; } fontReal[it.fontName] = real || tc.styles?.[it.fontName]?.fontFamily || it.fontName; }
@@ -64,6 +64,7 @@ export async function ingestPdf(bytes, meta, limits, pdfjs) {
       if (it.x1 < 0 || it.x0 > W || it.base < 0 || it.top > H) doc.layout.outsidePage.push({ page: p, text: it.str.slice(0, 80), where: it.x1 < 0 ? 'left' : it.x0 > W ? 'right' : it.base < 0 ? 'top' : 'bottom' });
       if (g.hiddenStrings.size && [...g.hiddenStrings].some((h) => h.length >= 2 && (h === it.str.trim() || (it.str.trim().length >= 4 && h.includes(it.str.trim()))))) it.hidden = true;
       if (it.size > 0 && it.size < 2) it.hidden = true, it.tiny = true;
+      if (!it.hidden && g.lightStrings.size) { const t = it.str.trim(); for (const [h, col] of g.lightStrings) if (h.length >= 2 && (h === t || (t.length >= 4 && h.includes(t)))) { it.light = col; break; } }
     }
     const usable = items.filter((it) => !it.duplicate);
     const cols = detectColumns(usable.filter((it) => !it.rotated), W, H);
@@ -103,7 +104,7 @@ export async function ingestPdf(bytes, meta, limits, pdfjs) {
       }
     } catch { /* annotations optional */ }
   }
-  doc.lines = allLines.map((l) => newLine('', l.text, { page: l.page, bbox: l.bbox, fontSize: l.fontSize, maxFontSize: l.maxFontSize, minFontSize: l.minFontSize, fonts: l.fonts, bold: l.bold, italic: l.italic, region: l.region || 'body', hidden: l.hidden, hiddenReason: l.hidden ? l.hiddenReason : null, hiddenFragments: l.hiddenFragments, column: l.column, minStream: l.minStream, letterGaps: l.letterGaps }));
+  doc.lines = allLines.map((l) => newLine('', l.text, { page: l.page, bbox: l.bbox, fontSize: l.fontSize, maxFontSize: l.maxFontSize, minFontSize: l.minFontSize, fonts: l.fonts, bold: l.bold, italic: l.italic, region: l.region || 'body', hidden: l.hidden, hiddenReason: l.hidden ? l.hiddenReason : null, hiddenFragments: l.hiddenFragments, column: l.column, minStream: l.minStream, letterGaps: l.letterGaps, lowContrast: l.lowContrast, colors: l.colors }));
   for (const l of doc.lines) { for (const f of l.fonts) doc.layout.fontsUsed[f] = (doc.layout.fontsUsed[f] || 0) + l.text.length; if (l.fontSize) doc.layout.fontSizes[l.fontSize] = (doc.layout.fontSizes[l.fontSize] || 0) + l.text.length; }
   doc.raw = { streamOrderText: naive.join('') };
   doc.layout.pageStats = pageStats;
@@ -122,7 +123,7 @@ export async function ingestPdf(bytes, meta, limits, pdfjs) {
 }
 
 function analyzeOps(opList, OPS, W, H) {
-  const images = []; const hiddenStrings = new Set(); const rects = [];
+  const images = []; const hiddenStrings = new Set(); const lightStrings = new Map(); const rects = [];
   let fill = [0, 0, 0]; let mode = 0; let ctm = [1, 0, 0, 1, 0, 0];
   const stack = [];
   const mul = (m, n) => [m[0] * n[0] + m[1] * n[2], m[0] * n[1] + m[1] * n[3], m[2] * n[0] + m[3] * n[2], m[2] * n[1] + m[3] * n[3], m[4] * n[0] + m[5] * n[2] + n[4], m[4] * n[1] + m[5] * n[3] + n[5]];
@@ -150,6 +151,11 @@ function analyzeOps(opList, OPS, W, H) {
         const glyphs = (op === OPS.nextLineSetSpacingShowText ? args[2] : args[0]) || [];
         const s = glyphs.map((gl) => (gl && typeof gl === 'object' ? gl.unicode || '' : typeof gl === 'number' && gl < -200 ? ' ' : '')).join('').trim();
         if (s) hiddenStrings.add(s);
+      } else if (relLum(fill) > 0.6) { // contrast ratio against white below about 1.6:1
+        // Visible but very light text (e.g. pale grey on white): a readability and print risk.
+        const glyphs = (op === OPS.nextLineSetSpacingShowText ? args[2] : args[0]) || [];
+        const s = glyphs.map((gl) => (gl && typeof gl === 'object' ? gl.unicode || '' : typeof gl === 'number' && gl < -200 ? ' ' : '')).join('').trim();
+        if (s) lightStrings.set(s, '#' + fill.map((v) => Math.round(v * 255).toString(16).padStart(2, '0')).join('').toUpperCase());
       }
     } else if (op === OPS.paintImageXObject || op === OPS.paintInlineImageXObject || op === OPS.paintImageMaskXObject || op === OPS.paintJpegXObject) {
       const corners = [pt(ctm, 0, 0), pt(ctm, 1, 0), pt(ctm, 0, 1), pt(ctm, 1, 1)];
@@ -167,7 +173,12 @@ function analyzeOps(opList, OPS, W, H) {
       }
     }
   }
-  return { images, hiddenStrings, rects };
+  return { images, hiddenStrings, lightStrings, rects };
+}
+
+function relLum(rgb) {
+  const [r, g, b] = rgb.map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
 // Column detection: find a vertical whitespace band that splits many lines.
@@ -237,6 +248,7 @@ function buildLines(items, cols, page) {
       bold: l.items.filter((i) => i.bold).reduce((a, i) => a + i.str.length, 0) / chars > 0.6, italic: l.items.filter((i) => i.italic).reduce((a, i) => a + i.str.length, 0) / chars > 0.6,
       hidden: hiddenChars / chars > 0.5, hiddenReason: hiddenItems[0]?.tiny ? 'text smaller than 2pt' : 'white or invisible text (render mode 3/7 or white fill)',
       hiddenFragments: hiddenChars && hiddenChars / chars <= 0.5 ? hiddenItems.map((i) => ({ text: i.str, reason: i.tiny ? 'tiny text' : 'white/invisible text' })) : [],
+      lowContrast: l.items.filter((i) => i.light).reduce((a, i) => a + i.str.length, 0) / chars > 0.5, colors: [...new Set(l.items.map((i) => i.light).filter(Boolean))],
       minStream: Math.min(...l.items.map((i) => i.stream)), maxStream: Math.max(...l.items.map((i) => i.stream)), letterGaps: gaps,
     };
   });

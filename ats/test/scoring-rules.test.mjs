@@ -132,3 +132,20 @@ test('sensitive characteristics never affect scores', async () => {
   const b = await analyze({ text: base + '\nReligion: Buddhist\nNationality: Filipino', jobText: job }, { data, effectiveDate: '2026-12-15' });
   assert.equal(a.scores.compatibility.score, b.scores.compatibility.score);
 });
+
+test('provider: detected from the posting URL, generic when unknown, explicit choice wins', async () => {
+  const data = loadData();
+  const text = 'Alex Rivera\nalex@example.com\nEXPERIENCE\nEngineer, Acme Inc. 2020 - 2023\n- Built services in Go.';
+  const run = (jobUrl, provider) => analyze({ text, jobText: 'Engineer. Requirements: Go.', jobUrl }, { data, effectiveDate: '2026-12-15', provider });
+  const gh = await run('https://boards.greenhouse.io/acme/jobs/123');
+  assert.equal(gh.provider.id, 'greenhouse');
+  assert.equal(gh.provider.name, 'Greenhouse');
+  assert.ok(gh.provider.detection.confidence > 0.9);
+  const none = await run('https://careers.example.com/jobs/1');
+  assert.equal(none.provider.id, 'generic');
+  const noUrl = await run(null);
+  assert.equal(noUrl.provider.id, 'generic');
+  const chosen = await run('https://boards.greenhouse.io/acme/jobs/123', 'workable');
+  assert.equal(chosen.provider.id, 'workable');
+  assert.equal(chosen.provider.detection.evidence, 'Selected by the user.');
+});

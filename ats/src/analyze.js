@@ -71,7 +71,8 @@ export async function analyze(input, options) {
     compatibility = doc.status === 'blocked' ? null : compatibilityScore(match, config);
   }
 
-  const provider = (options.provider && PROVIDERS[options.provider]) || detectProvider(input.jobUrl) || PROVIDERS.generic;
+  const providerDetection = options.provider && PROVIDERS[options.provider] ? { confidence: 1, evidence: 'Selected by the user.' } : detectProvider(input.jobUrl);
+  const provider = (options.provider && PROVIDERS[options.provider]) || providerDetection.provider || PROVIDERS.generic;
   const suggested = suggestProfile(resume, job);
   const profile = CAREER_PROFILES[options.profile] || CAREER_PROFILES[suggested.id];
   const extractionConfidence = computeExtractionConfidence(doc, resume);
@@ -119,7 +120,7 @@ export async function analyze(input, options) {
     document: summarizeDoc(doc),
     resume: summarizeResume(resume, tax),
     profile: { id: profile.id, label: profile.label, suggested, notes: profile.notes },
-    provider: { id: provider.id, name: provider.name, verified: provider.verified, facts: provider.facts || [], notes: provider.notes || [], sourcesTried: provider.sourcesTried || null },
+    provider: { id: provider.id, name: provider.name, verified: provider.verified, facts: provider.facts || [], notes: provider.notes || [], sourcesTried: provider.sourcesTried || null, detection: { confidence: providerDetection.confidence, evidence: providerDetection.evidence } },
     job: job ? summarizeJob(job) : null,
     requirements: match ? match.results.map((m) => ({ id: m.req.id, kind: m.req.kind, text: m.req.text, labels: m.req.labels || null, conceptIds: m.req.conceptIds || [], importance: m.req.importance, inferred: !!m.req.inferred, category: m.req.category, op: m.req.op || null, mentions: m.req.mentions || 1, status: m.status, statusLabel: m.statusLabel, credit: m.credit, range: m.range || null, presence: m.presence ?? null, applicable: m.applicable, evidence: m.evidence || [], explanation: m.explanation, recency: m.recency || null, confidence: m.req.confidence, overridden: m.overridden || null, assumptions: m.assumptions || null })) : null,
     responsibilities: match ? match.responsibilities.map((r) => ({ id: r.id, text: r.text, coverage: r.coverage, matched: r.matched, missing: r.missing })) : null,
