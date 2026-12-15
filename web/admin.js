@@ -155,19 +155,22 @@ export function createOwner({ companyName, selectCompany, reloadPulse, uploadLab
   }
 
   function addSection() {
+    const d = O.addDraft ?? (O.addDraft = { name: '', website: '', careers: '', jobs: '', status: 'requires_verification', evidence: '', note: '' });
+    const bind = (k) => (e) => { d[k] = e.target.value; };
     const f = {
-      name: h('input', { id: 'a-name', class: 'inp', required: true }),
-      website: h('input', { id: 'a-site', class: 'inp', type: 'url', placeholder: 'https://', required: true }),
-      careers: h('input', { id: 'a-careers', class: 'inp', type: 'url', placeholder: 'https://' }),
-      jobs: h('input', { id: 'a-jobs', class: 'inp', type: 'url', placeholder: 'e.g. https://jobs.ashbyhq.com/name' }),
-      status: h('select', { id: 'a-status', class: 'se' }, Object.entries(STATUS_TEXT).map(([v, t]) => h('option', { value: v, selected: v === 'requires_verification' }, t))),
-      evidence: h('input', { id: 'a-ev', class: 'inp', type: 'url', placeholder: 'Where it says they hire worldwide' }),
-      note: h('input', { id: 'a-note', class: 'inp' }),
+      name: h('input', { id: 'a-name', class: 'inp', required: true, value: d.name, oninput: bind('name') }),
+      website: h('input', { id: 'a-site', class: 'inp', type: 'url', placeholder: 'https://', required: true, value: d.website, oninput: bind('website') }),
+      careers: h('input', { id: 'a-careers', class: 'inp', type: 'url', placeholder: 'https://', value: d.careers, oninput: bind('careers') }),
+      jobs: h('input', { id: 'a-jobs', class: 'inp', type: 'url', placeholder: 'e.g. https://jobs.ashbyhq.com/name', value: d.jobs, oninput: bind('jobs') }),
+      status: h('select', { id: 'a-status', class: 'se', onchange: bind('status') }, Object.entries(STATUS_TEXT).map(([v, t]) => h('option', { value: v, selected: v === d.status }, t))),
+      evidence: h('input', { id: 'a-ev', class: 'inp', type: 'url', placeholder: 'Where it says they hire worldwide', value: d.evidence, oninput: bind('evidence') }),
+      note: h('input', { id: 'a-note', class: 'inp', value: d.note, oninput: bind('note') }),
     };
     const submit = (e) => {
       e.preventDefault();
-      act(() => api('POST', '/api/admin/companies', { name: f.name.value, website: f.website.value, careers_url: f.careers.value, jobs_url: f.jobs.value, status: f.status.value, evidence_url: f.evidence.value, note: f.note.value }),
-        (r) => `Added ${f.name.value} (${r.id}). Looking for its job board…`);
+      const name = f.name.value;
+      act(() => api('POST', '/api/admin/companies', { name, website: f.website.value, careers_url: f.careers.value, jobs_url: f.jobs.value, status: f.status.value, evidence_url: f.evidence.value, note: f.note.value }),
+        (r) => { O.addDraft = null; return `Added ${name} (${r.id}). Looking for its job board…`; });
     };
     return h('section', null,
       h('h3', { class: 'h' }, 'Add a company'),
@@ -221,13 +224,17 @@ export function createOwner({ companyName, selectCompany, reloadPulse, uploadLab
 
   function accountSection() {
     const s = O.me?.sessions ?? [];
+    const finishSignOut = (msg) => {
+      clearTimeout(O.poll); O.poll = null; O.wasBusy = false;
+      O.signedIn = false; O.overview = null; renderButton(); say(msg); onChange();
+    };
     return h('section', null,
       h('h3', { class: 'h' }, 'Sessions'),
       h('div', { class: 'alist' }, s.map((x) => h('div', { class: 'arow' }, h('span', null, x.agent || 'Browser', x.id === O.me.session?.id ? h('span', { class: 'mut' }, ' (this one)') : null),
         h('span', { class: 'mut' }, `signed in ${fmtDay(String(x.created_at).slice(0, 10))}, last seen ${fmtDay(String(x.last_seen_at).slice(0, 10))}`)))),
       h('div', { class: 'row' },
-        h('button', { class: 'sg', type: 'button', onclick: async () => { await api('POST', '/api/auth/signout', {}).catch(() => {}); O.signedIn = false; O.overview = null; renderButton(); say('Signed out.'); onChange(); } }, 'Sign out'),
-        h('button', { class: 'sg', type: 'button', onclick: async () => { if (!confirm('Sign out on every device?')) return; await api('POST', '/api/auth/signout-everywhere', {}).catch(() => {}); O.signedIn = false; O.overview = null; renderButton(); say('Signed out everywhere.'); onChange(); } }, 'Sign out everywhere')));
+        h('button', { class: 'sg', type: 'button', onclick: async () => { await api('POST', '/api/auth/signout', {}).catch(() => {}); finishSignOut('Signed out.'); } }, 'Sign out'),
+        h('button', { class: 'sg', type: 'button', onclick: async () => { if (!confirm('Sign out on every device?')) return; await api('POST', '/api/auth/signout-everywhere', {}).catch(() => {}); finishSignOut('Signed out everywhere.'); } }, 'Sign out everywhere')));
   }
 
   function logSection(o) {
@@ -264,11 +271,12 @@ export function createOwner({ companyName, selectCompany, reloadPulse, uploadLab
         field('w-ev', 'Evidence URL', f.ev), field('w-quote', 'Quote', f.quote), field('w-note', 'Note', f.note),
         h('div', { class: 'row' }, h('button', { class: 'sg on', type: 'submit' }, 'Save check'),
           c.ownerCheck ? h('button', { class: 'sg', type: 'button', onclick: () => act(() => api('POST', `/api/admin/companies/${id}/worldwide-clear`, {}), 'Your check was undone.') }, 'Undo my check') : null)));
+    const showDialog = () => { render(); if (!dialog.open) dialog.showModal(); };
     return h('section', { class: 'owner' },
       h('div', { class: 'ph' }, h('h2', { class: 'h' }, 'Owner'), c.ownerCheck ? h('span', { class: 'tag real' }, `Checked ${fmtDay(c.ownerCheck.on)}`) : null),
       h('div', { class: 'row' },
-        h('button', { class: 'jb', type: 'button', onclick: () => { act(() => api('POST', '/api/admin/rescan', { company: c.id }), `Rescanning ${c.name}…`, { reload: false }); open(); } }, 'Rescan'),
-        h('button', { class: 'jb', type: 'button', onclick: () => { act(() => api('POST', `/api/admin/companies/${id}/recheck`, {}), `Looking for ${c.name}’s job board again…`, { reload: false }); open(); } }, 'Re-check job board'),
+        h('button', { class: 'jb', type: 'button', onclick: () => { showDialog(); act(() => api('POST', '/api/admin/rescan', { company: c.id }), `Rescanning ${c.name}…`, { reload: false }); } }, 'Rescan'),
+        h('button', { class: 'jb', type: 'button', onclick: () => { showDialog(); act(() => api('POST', `/api/admin/companies/${id}/recheck`, {}), `Looking for ${c.name}’s job board again…`, { reload: false }); } }, 'Re-check job board'),
         h('button', { class: 'jb', type: 'button', onclick: () => { const why = prompt(`Remove ${c.name} from Borderless? Its history is kept and you can restore it from Admin.\n\nReason (optional):`); if (why === null) return; act(() => api('POST', `/api/admin/companies/${id}/remove`, { reason: why }), `Removed ${c.name}. Restore it below under “Your changes”.`).then(open); } }, 'Remove')),
       check);
   }

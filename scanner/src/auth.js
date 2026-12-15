@@ -70,6 +70,8 @@ export function rateLimiter({ limit, windowMs }) {
   };
 }
 
+const AUTH_CODE_LOCK = 4_202_603;
+
 export function createAuth(db, { ownerEmail = process.env.ADMIN_EMAIL, mailer = resendMailer(), log = console.error } = {}) {
   const owner = normalEmail(ownerEmail);
 
@@ -78,18 +80,38 @@ export function createAuth(db, { ownerEmail = process.env.ADMIN_EMAIL, mailer = 
    * is sent, goes out after the reply, so its slow delivery does not show in the reply time.
    */
   async function requestCode(email) {
-    // Asked for every address, so the owner's request is not the only one that touches the database.
-    const { rows: [{ n }] } = await db.query(`SELECT count(*)::int AS n FROM login_codes WHERE created_at > now() - interval '1 hour'`);
-    if (!owner || normalEmail(email) !== owner) return { sent: false };
-    if (n >= CODES_PER_HOUR) return { sent: false, capped: true };
-    const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
-    const salt = crypto.randomBytes(16).toString('hex');
-    // A new code replaces any earlier one.
-    await db.query('UPDATE login_codes SET cancelled_at = now() WHERE used_at IS NULL AND cancelled_at IS NULL');
-    await db.query(
-      `INSERT INTO login_codes (salt, code_hash, expires_at) VALUES ($1, $2, now() + make_interval(mins => $3))`,
-      [salt, sha256(salt + code), CODE_MINUTES],
-    );
+    const client = await db.connect();
+    let code = null;
+    let capped = false;
+    try {
+      await client.query('BEGIN');
+      await client.query('SELECT pg_advisory_xact_lock($1)', [AUTH_CODE_LOCK]);
+      // Asked for every address, so the owner's request is not the only one that touches the database.
+      const { rows: [{ n }] } = await client.query(`SELECT count(*)::int AS n FROM login_codes WHERE created_at > now() - interval '1 hour'`);
+      if (!owner || normalEmail(email) !== owner) {
+        await client.query('COMMIT');
+        return { sent: false };
+      }
+      if (n >= CODES_PER_HOUR) {
+        capped = true;
+        await client.query('COMMIT');
+        return { sent: false, capped };
+      }
+      code = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
+      const salt = crypto.randomBytes(16).toString('hex');
+      // A new code replaces any earlier one.
+      await client.query('UPDATE login_codes SET cancelled_at = now() WHERE used_at IS NULL AND cancelled_at IS NULL');
+      await client.query(
+        `INSERT INTO login_codes (salt, code_hash, expires_at) VALUES ($1, $2, now() + make_interval(mins => $3))`,
+        [salt, sha256(salt + code), CODE_MINUTES],
+      );
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw err;
+    } finally {
+      client.release();
+    }
     const delivery = Promise.resolve().then(() => mailer({ to: owner, code })).catch((err) => log(`sign-in code not sent: ${err.message}`));
     return { sent: true, delivery };
   }
