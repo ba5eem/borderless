@@ -1,7 +1,7 @@
 # Borderless — Project Requirements
 
-> Status: **requirements, seed data and a chosen design direction (Pulse).** No application code exists yet.
-> Next phase: real data pipeline, then the Pulse UI (see §14). Last updated: 2026-12-15.
+> Status: **requirements, seed data, a chosen design direction (Pulse) and an agreed architecture (§15).** No application code exists yet.
+> Next phase: milestone 1, job board discovery (see §16). Last updated: 2026-12-15.
 
 ---
 
@@ -197,7 +197,7 @@ Scores must show **their inputs** (which factors moved the score and with what c
 
 ### 7.3 User profile inputs
 
-The personal opportunity score reads a user profile: skills and years of experience, target roles, preferred technologies, country of residence, citizenship and work setup (employee, contractor, via EOR). The profile is stored privately per user and is never part of the shared company dataset.
+The personal opportunity score reads a user profile: skills and years of experience, target roles, preferred technologies, country of residence, citizenship and work setup (employee, contractor, via EOR). The profile is stored **only in the user's browser** and is never sent to the Borderless server or made part of the shared company dataset (§15.4).
 
 ---
 
@@ -438,17 +438,103 @@ Hiring per month, forecasts, open roles, daily changes, department mix, hire cou
 
 ---
 
-## 15. Open questions for the design phase
+## 15. Architecture (agreed 2026-12-15)
 
-1. **Candidate-intelligence data source**: given LinkedIn's terms and privacy law, which sources are acceptable, and should insights be aggregate-only? (§5)
-2. **Hosting / stack**: not yet chosen.
-3. **Single user or multi-user**: is Borderless a personal tool first, or a product for many job seekers (accounts, auth)?
-4. **Scoring weights**: default weights for the composite and personal opportunity scores.
-5. **Monitoring scope**: monitor all 569 companies daily, or only verified and watchlisted companies first?
+Borderless is first a personal job-search tool for its owner, hosted publicly so it can also serve as a portfolio piece. The design follows one rule: **the server holds only public job data; everything personal stays in the browser.**
+
+### 15.1 Overview
+
+| Part | Runs where | Holds | Uses Claude? |
+|---|---|---|---|
+| Nightly scanner | Server (DigitalOcean droplet, 138.68.15.152) | Nothing personal | No |
+| Database | Postgres on the server | Companies, job boards, postings, change events, careers-page text, worldwide labels | No |
+| Public API + site | Server, at `borderless.cyclebyte.dev` | Read-only access to the above | No |
+| Admin | Server, behind an emailed sign-in code | Rescan, add/remove companies, fix labels, save labels | No |
+| Pulse app | The visitor's browser | API key, profile, fit scores, applied/hidden jobs, watchlist, notes | Yes, with the visitor's own key |
+
+DNS: an **A record** for `borderless.cyclebyte.dev` pointing at 138.68.15.152 (a CNAME cannot point at an IP address).
+
+### 15.2 Server: nightly scan (no Claude, no API key)
+
+- Runs once a night on a timer, whether or not anyone opens the app, so the history has no gaps.
+- **Job boards:** reads each company's public job-board feed (Greenhouse, Lever, Ashby, Workable, Recruitee, SmartRecruiters, Breezy, Teamtailor).
+- **Careers pages:** for companies with no job board, fetches the careers page with a plain request and stores its text and a hash. Turning that text into a job list is done later by Claude in the browser, only when the text changed.
+- **Pulls every job**, relevant or not. Filtering and labeling happen later, so labels can be redone without losing raw data.
+- **Stores changes as events:** posting opened, changed, closed, reposted. Raw daily data is never edited; labels live in their own table.
+- A board that suddenly returns zero jobs after having several is flagged, not treated as "all jobs closed".
+- Weekly: re-check which job board each company uses, so stale links fix themselves.
+
+Findings from a test run on 2026-12-15 (all 569 companies, public pages only):
+
+- 229 companies have a readable job board, with about 11,000 open postings between them.
+- 340 have no standard board: 236 careers pages load, 104 fail (dead links, bot blocking).
+- Every board platform above allows browsers to read its feed directly (CORS); company careers pages do not.
+
+### 15.3 Public site and API
+
+- Everything is public: anyone can browse companies, jobs, trends and worldwide status without signing in. No day-delay for visitors.
+- The API is read-only for anyone not signed in.
+
+### 15.4 Browser: personal layer (the visitor's own Claude key)
+
+When the app opens:
+
+1. It asks the server for everything new since the last sync, with an animation while it works. Earlier data can be browsed meanwhile.
+2. **Code filters first** (free): role, stack and location wording, so Claude only sees jobs worth checking.
+3. **Claude Haiku 5.5** checks whether each remaining job is truly worldwide, and reads changed careers pages into job lists.
+4. **Claude Sonnet 5.5** scores fit against the user's profile, which is sent as a cached prompt so repeated scoring stays cheap.
+5. Before a large batch (for example after a week away), the app shows the count and an estimated cost and asks first.
+
+Storage and the key:
+
+- The API key is entered once and stored in the browser. It is sent **only to `api.anthropic.com`**, enforced by a Content-Security-Policy that allows connections only to the Borderless server and `api.anthropic.com`. No third-party scripts.
+- Profile, fit scores, applied/hidden jobs, watchlist and notes live in IndexedDB, with export/import so a cleared browser does not lose them.
+- Worldwide labels are facts about a job, not about the user. When the owner is signed in, the browser saves them back to the server so they are not paid for twice.
+- Budget: the owner's account has $100 a month of API credit; Haiku labeling plus Sonnet scoring of pre-filtered jobs is expected to stay well inside it.
+
+### 15.5 Sign-in: emailed code, owner only
+
+- Only the owner signs in. Visitors never need to.
+- The owner's email address is in the server's config file, not the database.
+- Codes are sent through **Resend** (DigitalOcean blocks outgoing mail ports, and the owner already has Resend). The cyclebyte.dev domain needs Resend's SPF/DKIM records.
+- 6-digit code, valid 10 minutes, single use, stored only as a hash. Five wrong tries cancels it; requests per hour are capped.
+- Every address gets the same "check your inbox" reply, so the form never reveals which address is the admin.
+- A successful code sets a ~30-day `HttpOnly`, `Secure`, `SameSite=Strict` session cookie, with "sign out everywhere".
+- Passkeys (Touch ID) can be added later.
+
+### 15.6 Considered and not chosen
+
+- **Browser only, no server:** history would exist only for days the app is opened, and careers pages cannot be read from a browser without paying Claude to fetch them.
+- **Claude doing the whole scan:** about 17M tokens a day and noisy day-to-day diffs; job-board feeds are free and exact.
+- **GitHub Actions publishing static data files:** free and nothing to maintain, but less room for the weekly customizations the owner expects. Kept as a fallback.
+- **Opus for labeling and scoring:** more than these tasks need.
+- **LinkedIn scraping:** not planned (see §5 and §17).
 
 ---
 
-## 16. Rebuilding `companies.json`
+## 16. Milestones
+
+1. **Job board discovery.** Find each company's job board from its jobs URL, careers page, one linked page or a verified name guess; store the result; review name-guess matches by hand.
+2. **Nightly scanner and database.** Postgres schema (companies, boards, postings, events, page snapshots, labels), the nightly scan, change events, safeguards for empty or failing boards.
+3. **Server deployment.** Setup script for the droplet (Node, Postgres, Caddy for HTTPS, nightly timer, backups), the A record, a health check. The scan starts collecting history from this point.
+4. **Public API and Pulse on real data.** Read-only API; Pulse showing real companies, postings and history, with unknown values shown as unknown instead of simulated.
+5. **Browser Claude layer.** Key storage and Content-Security-Policy, sync since last visit, code filters, Haiku worldwide check and careers-page reading, Sonnet fit scoring, cost estimate before large batches, IndexedDB storage with export/import.
+6. **Owner sign-in and admin.** Emailed codes through Resend, sessions, rescan, add/remove company, fix labels, label write-back.
+7. **Themes and alerts.** Light and terminal themes for Pulse (§9.1); optional push alerts for new worldwide matches.
+8. **Trends, health and forecasts.** Hiring trends, seasonality and forecasts once enough history exists; company health and growth (§6); scoring weights (§7).
+
+---
+
+## 17. Open questions
+
+1. **Candidate-intelligence data source**: given LinkedIn's terms and privacy law, which sources are acceptable, and should insights be aggregate-only? (§5)
+2. **Scoring weights**: default weights for the composite and personal opportunity scores.
+
+Resolved on 2026-12-15 (see §15): hosting and stack (Node, Postgres, a DigitalOcean droplet); single user first, with only the owner signing in; monitoring scope (all 569 companies, every job).
+
+---
+
+## 18. Rebuilding `companies.json`
 
 ```bash
 git clone --depth 1 https://github.com/remoteintech/remote-jobs.git /tmp/remote-jobs
