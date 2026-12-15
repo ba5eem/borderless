@@ -137,7 +137,8 @@ export function createServer(db, { webDir = WEB_DIR } = {}) {
           if (!ids.length || ids.length > 100 || !ids.every((x) => /^\d{1,18}$/.test(x))) return send(400, { error: 'ids is 1 to 100 posting ids, comma separated' });
           return send(200, await postingsByIds(db, ids), { cache: 'public, max-age=300' });
         }
-        if (q.since && !/^\d{4}-\d{2}-\d{2}$/.test(q.since)) return send(400, { error: 'since must be YYYY-MM-DD' });
+        const isIsoDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s + 'T00:00:00Z')) && new Date(s + 'T00:00:00Z').toISOString().slice(0, 10) === s;
+        if (q.since && !isIsoDate(q.since)) return send(400, { error: 'since must be YYYY-MM-DD' });
         if (q.company && !COMPANY_ID.test(q.company)) return send(400, { error: 'company is a company id' });
         if (q.before && !/^\d{1,18}$/.test(q.before)) return send(400, { error: 'before is a posting id' });
         if (q.state && !['open', 'closed', 'all'].includes(q.state)) return send(400, { error: 'state is open, closed or all' });

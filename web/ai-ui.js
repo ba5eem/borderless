@@ -87,8 +87,13 @@ export function createAI({ companyName, selectCompany, onChange }) {
   }
 
   async function start() {
-    if (!A.apiKey || !A.plan) return;
-    const client = await makeClient(A.apiKey);
+    if (A.status === 'running' || !A.apiKey || !A.plan) return;
+    let client;
+    try {
+      client = await makeClient(A.apiKey);
+    } catch (err) {
+      A.status = 'error'; A.message = `Could not load Claude SDK: ${err?.message ?? err}`; renderBar(); return;
+    }
     A.abort = new AbortController();
     A.status = 'running'; A.progress = { stage: 'labels', done: 0, total: A.plan.needLabel.length, usd: 0 }; renderBar();
     let lastPaint = 0;
@@ -141,7 +146,7 @@ export function createAI({ companyName, selectCompany, onChange }) {
         h('span', null, A.status === 'stopped' ? h('span', { class: 'err' }, A.message + ' ') : null, pending ? `${num(pending)} roles waiting · ` : 'Up to date · ', summary(),
           lr ? h('span', { class: 'mut' }, ` · last run ${usd(lr.usd)}`) : null, h('span', { class: 'mut' }, ` · ${usd(thisMonth())} this month`)),
         lr?.skipped ? h('span', { class: 'mut', title: 'Declined by Claude or no usable answer; they are tried again next run' }, `${lr.skipped} skipped`) : null,
-        pending ? btn('Run', () => refresh().then(() => (A.status === 'ready' || A.status === 'confirm') && start()), 'on') : null];
+        pending ? btn('Run', () => refresh().then(() => A.status === 'ready' && start()), 'on') : null];
     }
     bar.replaceChildren(h('div', { class: 'rb' }, ...body.flat().filter(Boolean)), btn('✦ Settings', () => openSettings()));
   }
@@ -152,30 +157,14 @@ export function createAI({ companyName, selectCompany, onChange }) {
     if (!dialog.open) dialog.showModal();
     if (focus === 'key') dialog.querySelector('#k-key')?.focus();
   }
-  function renderSettings(note = '') {
-    const pf = A.profile;
+  function renderSettings(note = '', draftProfile = null) {
+    const pf = draftProfile ?? A.profile;
     const list = (v) => v.join(', ');
     const parse = (v) => v.split(',').map((x) => x.trim()).filter(Boolean);
     const field = (id, label, input, hint) => h('label', { class: 'fld', for: id }, h('span', { class: 'lbl' }, label), input, hint ? h('span', { class: 'mut hint' }, hint) : null);
     const keyStatus = h('span', { class: 'mut' }, A.apiKey ? `Saved ${A.settings.keyMode === 'session' ? 'for this tab' : 'on this device'}: ${A.apiKey.slice(0, 10)}…${A.apiKey.slice(-4)}` : 'No key saved.');
     const keyInput = h('input', { id: 'k-key', type: 'password', autocomplete: 'off', spellcheck: 'false', placeholder: 'sk-ant-…', class: 'inp' });
     const mode = h('select', { class: 'se', id: 'k-mode' }, h('option', { value: 'device', selected: A.settings.keyMode !== 'session' }, 'Remember on this device'), h('option', { value: 'session', selected: A.settings.keyMode === 'session' }, 'This tab only'));
-    const saveKey = async () => {
-      const k = keyInput.value.trim() || A.apiKey;
-      if (!k) return renderSettings('Paste a key first.');
-      A.settings = { ...A.settings, keyMode: mode.value };
-      if (mode.value === 'session') { sessionStorage.setItem(SESSION_KEY, k); await store.put('kv', 'settings', { ...A.settings, apiKey: undefined }); }
-      else { sessionStorage.removeItem(SESSION_KEY); await store.put('kv', 'settings', { ...A.settings, apiKey: k }); }
-      A.apiKey = k;
-      renderSettings('Saved. Checking it…');
-      try { await testKey(await makeClient(k)); renderSettings('Key works.'); } catch (err) { renderSettings((await describeError(err)).text); }
-      refresh({ auto: false });
-    };
-    const removeKey = async () => {
-      sessionStorage.removeItem(SESSION_KEY);
-      await store.put('kv', 'settings', { ...A.settings, apiKey: undefined });
-      A.apiKey = ''; renderSettings('Key removed from this browser.'); refresh();
-    };
     const f = {
       about: h('textarea', { id: 'p-about', rows: '7', class: 'inp', placeholder: 'Paste your résumé summary: years of experience, the stack you are strongest in, the kind of role you want, anything that rules a job out.', value: pf.about }),
       stack: h('input', { id: 'p-stack', class: 'inp', value: list(pf.stack) }),
@@ -186,8 +175,27 @@ export function createAI({ companyName, selectCompany, onChange }) {
       include: h('input', { id: 'p-inc', class: 'inp', value: list(pf.include) }),
       exclude: h('input', { id: 'p-exc', class: 'inp', value: list(pf.exclude) }),
     };
+    const readDraft = () => ({ about: f.about.value, stack: parse(f.stack.value.toLowerCase()), livesIn: f.livesIn.value.trim(), regions: parse(f.regions.value.toLowerCase()), usAuthorized: f.usAuthorized.checked, scoreUnclear: f.scoreUnclear.checked, include: parse(f.include.value.toLowerCase()), exclude: parse(f.exclude.value.toLowerCase()) });
+    const saveKey = async () => {
+      const draft = readDraft();
+      const k = keyInput.value.trim() || A.apiKey;
+      if (!k) return renderSettings('Paste a key first.', draft);
+      A.settings = { ...A.settings, keyMode: mode.value };
+      if (mode.value === 'session') { sessionStorage.setItem(SESSION_KEY, k); await store.put('kv', 'settings', { ...A.settings, apiKey: undefined }); }
+      else { sessionStorage.removeItem(SESSION_KEY); await store.put('kv', 'settings', { ...A.settings, apiKey: k }); }
+      A.apiKey = k;
+      renderSettings('Saved. Checking it…', draft);
+      try { await testKey(await makeClient(k)); renderSettings('Key works.', draft); } catch (err) { renderSettings((await describeError(err)).text, draft); }
+      refresh({ auto: false });
+    };
+    const removeKey = async () => {
+      const draft = readDraft();
+      sessionStorage.removeItem(SESSION_KEY);
+      await store.put('kv', 'settings', { ...A.settings, apiKey: undefined });
+      A.apiKey = ''; renderSettings('Key removed from this browser.', draft); refresh();
+    };
     const saveProfile = async () => {
-      A.profile = { about: f.about.value, stack: parse(f.stack.value.toLowerCase()), livesIn: f.livesIn.value.trim(), regions: parse(f.regions.value.toLowerCase()), usAuthorized: f.usAuthorized.checked, scoreUnclear: f.scoreUnclear.checked, include: parse(f.include.value.toLowerCase()), exclude: parse(f.exclude.value.toLowerCase()) };
+      A.profile = readDraft();
       await store.put('kv', 'profile', A.profile);
       A.profHash = await profileHash(A.profile);
       mine.stack = A.profile.stack; saveMine();
@@ -203,18 +211,18 @@ export function createAI({ companyName, selectCompany, onChange }) {
       setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     };
     const file = h('input', { type: 'file', accept: 'application/json,.json', class: 'vh', id: 'd-file', onchange: async (e) => {
-      const fl = e.target.files[0]; if (!fl) return;
+      const fl = e.target.files[0]; e.target.value = ''; if (!fl) return;
       try {
         const n = await store.importAll(JSON.parse(await fl.text()));
         renderSettings(`Restored ${num(n)} entries. Reloading…`);
         setTimeout(() => location.reload(), 800);
-      } catch (err) { renderSettings(`Could not import: ${err.message}`); }
+      } catch (err) { renderSettings(`Could not import: ${err.message}`, readDraft()); }
     } });
     const clearResults = async () => {
       if (!confirm('Delete every worldwide check, fit score and careers-page reading saved in this browser? They cost money to redo.')) return;
       for (const s of ['labels', 'fits', 'pages']) { for (const k of (await store.all(s)).keys()) await store.del(s, k); }
       A.labels.clear(); A.fits.clear(); A.pages.clear();
-      renderSettings('Cleared.'); refresh({ auto: false });
+      renderSettings('Cleared.', readDraft()); refresh({ auto: false });
     };
     const months = Object.entries(A.spend).sort().reverse().slice(0, 6);
 
@@ -246,7 +254,7 @@ export function createAI({ companyName, selectCompany, onChange }) {
         h('h3', { class: 'h' }, 'Your data'),
         h('p', { class: 'mut hint' }, 'Watchlist, applied marks, notes, hidden roles, profile and every Claude result. Back it up so clearing the browser loses nothing.'),
         h('div', { class: 'row' }, h('button', { class: 'sg', type: 'button', onclick: exportData }, 'Export backup'), h('label', { class: 'chk', for: 'd-key' }, includeKey, ' include API key'),
-          h('label', { class: 'sg', for: 'd-file', role: 'button', tabindex: '0' }, 'Import backup'), file),
+          h('label', { class: 'sg', for: 'd-file', role: 'button', tabindex: '0', onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); file.click(); } } }, 'Import backup'), file),
         h('button', { class: 'sg', type: 'button', onclick: clearResults }, 'Clear Claude results'))));
   }
 
@@ -320,21 +328,27 @@ export function createAI({ companyName, selectCompany, onChange }) {
   // A posting's full text in a dialog, so you can read it before applying.
   const postingDialog = h('dialog', { class: 'settings posting' });
   async function openPosting(id) {
-    postingDialog.replaceChildren(h('p', { class: 'mut' }, 'Loading…'));
+    postingDialog.replaceChildren(
+      h('div', { class: 'shead' }, h('h2', null, 'Loading…'), h('button', { class: 'jb', type: 'button', onclick: () => postingDialog.close() }, 'Close')),
+    );
     if (!postingDialog.open) postingDialog.showModal();
     try {
       const r = await fetch(`/api/postings/${id}`);
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
       const d = await r.json();
       const fit = fitOf(id), label = labelOf(id);
       postingDialog.replaceChildren(
-        h('div', { class: 'shead' }, h('h2', null, d.title), h('button', { class: 'jb', onclick: () => postingDialog.close() }, 'Close')),
+        h('div', { class: 'shead' }, h('h2', null, d.title), h('button', { class: 'jb', type: 'button', onclick: () => postingDialog.close() }, 'Close')),
         h('p', { class: 'mut' }, (d.companies ?? []).map(companyName).join(' / '), ' · ', d.location ?? '', ' ', whereBadge(label)),
         fit ? h('p', null, scoreChip(fit), ' ', fit.summary) : null,
         label?.evidence ? h('p', { class: 'mut' }, `“${label.evidence}”`) : null,
         h('p', null, ext(d.url, 'Open the posting to apply ↗')),
         h('div', { class: 'desc' }, d.description || 'No description.'));
     } catch (err) {
-      postingDialog.replaceChildren(h('p', null, `Could not load: ${err.message}`));
+      postingDialog.replaceChildren(
+        h('div', { class: 'shead' }, h('h2', null, 'Could not load posting'), h('button', { class: 'jb', type: 'button', onclick: () => postingDialog.close() }, 'Close')),
+        h('p', { class: 'mut' }, String(err?.message ?? err)),
+      );
     }
   }
 

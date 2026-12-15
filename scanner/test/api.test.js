@@ -212,6 +212,8 @@ test('static files are served from web/ only; writes are refused', { skip }, asy
   assert.match(idx.headers.get('content-security-policy'), /frame-ancestors 'none'/);
   assert.equal((await get('/..%2F..%2Fetc%2Fpasswd')).status, 404);
   assert.equal((await get('/%E0%A4%A')).status, 404);
+  assert.equal((await get('/api/postings?since=2026-02-31')).status, 400);
+  assert.equal((await get('/api/postings?since=2026-13-45')).status, 400);
   assert.equal((await get('/api/nothing')).status, 404);
   assert.equal((await fetch(base + '/api/pulse', { method: 'POST' })).status, 405);
 });
