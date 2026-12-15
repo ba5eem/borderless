@@ -14,6 +14,10 @@ git -C "$APP_DIR" checkout -q -B "$BRANCH" FETCH_HEAD
 after="$(git -C "$APP_DIR" rev-parse --short HEAD)"
 echo "Code: $before -> $after ($BRANCH)"
 
+# Owner sign-in (milestone 6). Fill these in by hand: sudoedit /etc/borderless/borderless.env
+for key in ADMIN_EMAIL MAIL_FROM RESEND_API_KEY; do
+  grep -q "^$key=" "$ENV_FILE" || echo "$key=" >> "$ENV_FILE"
+done
 (cd "$APP_DIR/scanner" && npm ci --omit=dev --ignore-scripts --no-audit --no-fund)
 sudo -u borderless bash -c "set -a; . $ENV_FILE; cd $APP_DIR/scanner && node src/cli.js migrate"
 

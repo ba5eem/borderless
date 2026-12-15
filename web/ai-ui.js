@@ -4,15 +4,15 @@
 import { h, ext, fmtDay, usd, num } from './dom.js';
 import * as store from './store.js';
 import { DEFAULT_PROFILE, eligibility, profileHash, passesCodeFilter } from './filters.js';
-import { loadOpen, plan as makePlan, run as runPlan, labelKey, fitKey } from './run.js';
+import { loadOpen, plan as makePlan, run as runPlan, labelKey, fitKey, loadServerLabels, uploadLabels as sendLabels } from './run.js';
 import { makeClient, testKey, describeError } from './claude.js';
 
 const SESSION_KEY = 'borderless.apiKey';
 
-export function createAI({ companyName, selectCompany, onChange }) {
+export function createAI({ companyName, selectCompany, onChange, owner = null }) {
   const A = {
     settings: { keyMode: 'device' }, apiKey: '', profile: { ...DEFAULT_PROFILE }, profHash: '',
-    labels: new Map(), fits: new Map(), pages: new Map(), open: null, byId: new Map(), candidates: [],
+    labels: new Map(), fits: new Map(), pages: new Map(), open: null, byId: new Map(), candidates: [], serverLabels: new Map(),
     lastVisit: null, spend: {}, lastRun: null,
     status: 'idle', plan: null, progress: null, message: '', abort: null,
   };
@@ -33,7 +33,8 @@ export function createAI({ companyName, selectCompany, onChange }) {
       : label.scope === 'unclear' ? 'Location not stated'
         : label.scope === 'onsite_or_hybrid' ? 'Office' + (label.regions.length ? ` · ${label.regions.join(', ')}` : '')
           : label.regions.join(', ') || label.scope.replace('_', ' ');
-    const tip = [label.evidence ? `“${label.evidence}”` : 'The posting does not say.', label.timezone ? `Hours: ${label.timezone}` : '', `Checked by ${label.model}, ${label.confidence} confidence`].filter(Boolean).join('\n');
+    const tip = [label.evidence ? `“${label.evidence}”` : 'The posting does not say.', label.timezone ? `Hours: ${label.timezone}` : '', label.note ? `Note: ${label.note}` : '',
+      label.source === 'owner' ? 'Checked by the owner' : `Checked by ${label.model}, ${label.confidence} confidence${label.server ? ' (saved on the server)' : ''}`].filter(Boolean).join('\n');
     return h('span', { class: `where e-${e} ${extra}`, title: tip }, text.length > 48 ? text.slice(0, 46) + '…' : text);
   }
   const scoreChip = (fit) => (fit ? h('span', { class: `score s${fit.score >= 80 ? 'hi' : fit.score >= 60 ? 'mid' : 'lo'}`, title: fit.summary }, fit.score) : null);
@@ -75,6 +76,7 @@ export function createAI({ companyName, selectCompany, onChange }) {
     try {
       A.open = await loadOpen();
       A.byId = new Map(A.open.map((p) => [p.id, p]));
+      await mergeServerLabels();
       A.candidates = A.open.filter((p) => passesCodeFilter(p, A.profile));
       A.plan = await makePlan({ open: A.open, profile: A.profile, profHash: A.profHash, labels: A.labels, fits: A.fits, pages: A.pages });
     } catch (err) {
@@ -83,7 +85,36 @@ export function createAI({ companyName, selectCompany, onChange }) {
     const work = A.plan.needLabel.length + A.plan.needFit.length + A.plan.needPage.length;
     A.status = !A.apiKey ? 'nokey' : work === 0 ? 'idle' : A.plan.needsConfirm ? 'confirm' : 'ready';
     renderBar(); onChange();
+    if (owner?.signedIn) uploadLabels().catch((err) => console.warn('Saving labels to the server:', err.message));
     if (auto && A.status === 'ready') start();
+  }
+
+  /**
+   * Worldwide checks saved on the server are used instead of paying for them again. The owner's
+   * corrections replace this browser's own check; Claude checks only fill gaps. Kept in memory.
+   */
+  async function mergeServerLabels() {
+    let fresh;
+    try { fresh = await loadServerLabels(); } catch { return; }
+    // Put back this browser's own check where a server label (say, a removed correction) was shown.
+    const shown = [...A.labels].filter(([, l]) => l.server).map(([k]) => k);
+    if (shown.length) {
+      const local = await store.all('labels');
+      for (const k of shown) { if (local.has(k)) A.labels.set(k, local.get(k)); else A.labels.delete(k); }
+    }
+    A.serverLabels = fresh;
+    for (const [k, l] of A.serverLabels) {
+      if (l.source === 'owner' || !A.labels.has(k)) A.labels.set(k, l);
+    }
+  }
+
+  /** Owner only: saves this browser's Claude checks of open roles that the server lacks. */
+  async function uploadLabels() {
+    if (!owner?.signedIn || !A.open) return { received: 0, saved: 0 };
+    const local = await store.all('labels');
+    const r = await sendLabels(local, A.open, A.serverLabels);
+    if (r.received) await mergeServerLabels();
+    return r;
   }
 
   async function start() {
@@ -108,6 +139,7 @@ export function createAI({ companyName, selectCompany, onChange }) {
     A.abort = null;
     A.plan = await makePlan({ open: A.open, profile: A.profile, profHash: A.profHash, labels: A.labels, fits: A.fits, pages: A.pages }).catch(() => null);
     renderBar(); onChange();
+    if (owner?.signedIn) uploadLabels().catch((err) => console.warn('Saving labels to the server:', err.message));
   }
 
   // ---------- run bar ----------
@@ -326,20 +358,22 @@ export function createAI({ companyName, selectCompany, onChange }) {
       const r = await fetch(`/api/postings/${id}`);
       const d = await r.json();
       const fit = fitOf(id), label = labelOf(id);
-      postingDialog.replaceChildren(
+      // replaceChildren would print a null as the text "null", so leave them out.
+      postingDialog.replaceChildren(...[
         h('div', { class: 'shead' }, h('h2', null, d.title), h('button', { class: 'jb', onclick: () => postingDialog.close() }, 'Close')),
         h('p', { class: 'mut' }, (d.companies ?? []).map(companyName).join(' / '), ' · ', d.location ?? '', ' ', whereBadge(label)),
         fit ? h('p', null, scoreChip(fit), ' ', fit.summary) : null,
         label?.evidence ? h('p', { class: 'mut' }, `“${label.evidence}”`) : null,
         h('p', null, ext(d.url, 'Open the posting to apply ↗')),
-        h('div', { class: 'desc' }, d.description || 'No description.'));
+        owner?.postingTools(id, label, async () => { await mergeServerLabels(); onChange(); }),
+        h('div', { class: 'desc' }, d.description || 'No description.')].filter(Boolean));
     } catch (err) {
       postingDialog.replaceChildren(h('p', null, `Could not load: ${err.message}`));
     }
   }
 
   return {
-    bar, dialog, postingDialog, init, refresh, matchesView, jobBadges, pageRoles, whereBadge, openSettings, openPosting,
+    bar, dialog, postingDialog, init, refresh, matchesView, jobBadges, pageRoles, whereBadge, openSettings, openPosting, uploadLabels,
     setPageHashLookup: (fn) => { A.currentPageHash = fn; },
     get profile() { return A.profile; },
   };

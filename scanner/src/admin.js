@@ -1,0 +1,313 @@
+// What the signed-in owner can do (PROJECT.md §15.5, milestone 6): rescan, add and remove
+// companies, re-check a company's job board, correct worldwide labels, and save the worldwide
+// checks their browser made with Claude so no one pays for them twice.
+//
+// Catalog changes are stored in company_edits and applied on top of companies.json and
+// data/job_boards.json (catalog.js), so the nightly reload keeps them.
+
+import fs from 'node:fs';
+import { discoverCompany, applyOverride, boardEntry } from './discover.js';
+import { runScan, ScanBusy, scanDay } from './scan.js';
+import { syncAll, readSeed, repoFile, WORLDWIDE_STATUSES, CONFIDENCES } from './catalog.js';
+
+export const SCOPES = ['worldwide', 'regional', 'single_country', 'onsite_or_hybrid', 'unclear'];
+export const LABEL_CONFIDENCES = ['high', 'medium', 'low'];
+export const MAX_LABELS_PER_SAVE = 1000;
+
+export class BadInput extends Error {}
+export class NotFound extends Error {}
+export class Conflict extends Error {}
+
+const str = (v, max, name, { required = false } = {}) => {
+  if (v === undefined || v === null || v === '') {
+    if (required) throw new BadInput(`${name} is required`);
+    return '';
+  }
+  if (typeof v !== 'string') throw new BadInput(`${name} must be text`);
+  const t = v.trim();
+  if (t.length > max) throw new BadInput(`${name} is longer than ${max} characters`);
+  if (required && !t) throw new BadInput(`${name} is required`);
+  return t;
+};
+const httpUrl = (v, name, opts) => {
+  const t = str(v, 500, name, opts);
+  if (!t) return null;
+  let u;
+  try { u = new URL(t); } catch { throw new BadInput(`${name} is not a URL`); }
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') throw new BadInput(`${name} must start with https://`);
+  return u.toString();
+};
+const oneOf = (v, list, name) => {
+  if (!list.includes(v)) throw new BadInput(`${name} must be one of ${list.join(', ')}`);
+  return v;
+};
+export const slug = (name) => name.toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '')
+  .replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
+
+/** A companies.json-shaped record for a company the owner adds. Unknown fields stay null. */
+export function newCompanyRecord(input, today) {
+  const name = str(input.name, 120, 'Name', { required: true });
+  const id = slug(name);
+  if (!id) throw new BadInput('Name needs at least one letter or digit');
+  const website = httpUrl(input.website, 'Website', { required: true });
+  const careersUrl = httpUrl(input.careers_url, 'Careers page');
+  const jobsUrl = httpUrl(input.jobs_url, 'Job board URL');
+  const evidenceUrl = httpUrl(input.evidence_url, 'Evidence URL');
+  const status = oneOf(input.status ?? 'requires_verification', WORLDWIDE_STATUSES, 'Worldwide status');
+  const note = str(input.note, 1000, 'Note');
+  return {
+    id,
+    name,
+    aliases: [],
+    website,
+    additional_websites: [],
+    industry: null,
+    company_size: { raw: null, band: 'unknown', source: 'owner', verified: false },
+    recognition: null,
+    remote_model: { value: null, source: null },
+    worldwide_hiring: {
+      status,
+      confidence: evidenceUrl ? 'low' : 'unverified',
+      basis: note || 'Added by the owner. Worldwide hiring not yet checked.',
+      source_region: null,
+      location_restriction_notes: [],
+      source_last_updated: evidenceUrl ? today : null,
+      evidence_checked_on: today,
+      borderless_verified_on: null,
+      evidence: evidenceUrl ? [{ url: evidenceUrl, source_name: 'Given by the owner', source_type: 'owner_added', region_text: '' }] : [],
+    },
+    hires_us_citizens: null,
+    careers: {
+      careers_url: careersUrl ?? jobsUrl,
+      other_jobs_urls: jobsUrl && careersUrl ? [jobsUrl] : [],
+      ats: { platform: null, kind: 'unknown_not_yet_detected' },
+      ats_warning: false,
+    },
+    tech_stack: { values: [], source: null, verified: false },
+    intelligence: {},
+    data_quality_flags: [],
+    source_records: [],
+    added_by_owner: today,
+  };
+}
+
+/** A worldwide label from the browser or the owner, checked field by field. */
+export function cleanLabel(r) {
+  if (!r || typeof r !== 'object') throw new BadInput('label must be an object');
+  const regions = r.regions ?? [];
+  if (!Array.isArray(regions) || regions.length > 30) throw new BadInput('regions must be a list of at most 30');
+  return {
+    scope: oneOf(r.scope, SCOPES, 'scope'),
+    regions: regions.map((x) => str(x, 80, 'region')).filter(Boolean),
+    timezone: str(r.timezone, 200, 'timezone'),
+    evidence: str(r.evidence, 400, 'evidence'),
+    confidence: oneOf(r.confidence ?? 'high', LABEL_CONFIDENCES, 'confidence'),
+    ...(r.note ? { note: str(r.note, 500, 'note') } : {}),
+  };
+}
+
+export function createAdmin(db, { log = console.error, discover = discoverCompany, scan = runScan, sync = syncAll, seed = readSeed, scanConcurrency = 4 } = {}) {
+  // Work started from the admin runs in the background; its state is kept here for the page.
+  let job = null, lastJob = null;
+  const checks = new Map(); // company id → { state, at, error, boards }
+
+  const note = (action, target, detail = null) => db.query('INSERT INTO admin_log (action, target, detail) VALUES ($1, $2, $3)', [action, target, detail]);
+
+  async function companyRow(id) {
+    const { rows: [r] } = await db.query('SELECT id, name, removed_at, seed FROM companies WHERE id = $1', [id]);
+    return r ?? null;
+  }
+  async function edit(id, patch) {
+    const cols = Object.keys(patch);
+    await db.query(
+      `INSERT INTO company_edits (company_id, ${cols.join(', ')}) VALUES ($1, ${cols.map((_, i) => '$' + (i + 2)).join(', ')})
+       ON CONFLICT (company_id) DO UPDATE SET ${cols.map((c) => `${c} = EXCLUDED.${c}`).join(', ')}, updated_at = now()`,
+      [id, ...cols.map((c) => patch[c])],
+    );
+  }
+
+  /** Starts a scan of everything, or of one company. Throws ScanBusy if one is running. */
+  function startRescan(company = null, { reason = 'rescan' } = {}) {
+    if (job) throw new ScanBusy();
+    job = { kind: reason, company, startedAt: new Date().toISOString() };
+    const mine = job;
+    const done = scan(db, { only: company ? [company] : null, concurrency: scanConcurrency, startedBy: 'owner', log: () => {} })
+      .then((stats) => { lastJob = { ...mine, finishedAt: new Date().toISOString(), stats }; })
+      .catch((err) => { lastJob = { ...mine, finishedAt: new Date().toISOString(), error: err instanceof ScanBusy ? 'The nightly scan was running; try again when it ends.' : err.message }; if (!(err instanceof ScanBusy)) log(err); })
+      .finally(() => { job = null; });
+    return { job: mine, done };
+  }
+
+  async function rescan(company) {
+    if (company && !(await companyRow(company))) throw new NotFound('No such company');
+    await note('rescan', company ?? 'all');
+    return startRescan(company);
+  }
+
+  /** Finds a company's job board again, saves it as the owner's check, reloads and scans it. */
+  function startCheck(company, record) {
+    if (checks.get(company)?.state === 'checking') throw new Conflict('Already checking this company');
+    const state = { state: 'checking', at: new Date().toISOString() };
+    checks.set(company, state);
+    const done = (async () => {
+      let r;
+      try { r = await discover(record); } catch (err) { r = { boards: [], page: null, errors: [`discovery failed: ${err.message}`] }; }
+      const overrides = readOverrides();
+      r = await applyOverride(r, overrides[company]);
+      const entry = boardEntry(record, r, scanDay());
+      await edit(company, { discovery: entry });
+      await sync(db);
+      Object.assign(state, { state: 'scanning', boards: entry.boards, page: entry.careers_page });
+      // Scan just this company so its roles show at once; if a scan is running, tonight's picks it up.
+      try { await startRescan(company, { reason: 'check' }).done; } catch (err) { if (!(err instanceof ScanBusy)) throw err; }
+      Object.assign(state, { state: 'done', at: new Date().toISOString() });
+    })().catch((err) => { Object.assign(state, { state: 'failed', error: err.message }); log(err); });
+    return { state, done };
+  }
+  function readOverrides() {
+    try { return JSON.parse(fs.readFileSync(repoFile('data', 'job_board_overrides.json'), 'utf8')).companies ?? {}; } catch { return {}; }
+  }
+
+  async function recordFor(id) {
+    const { rows: [e] } = await db.query('SELECT added FROM company_edits WHERE company_id = $1', [id]);
+    return e?.added ?? seed().find((c) => c.id === id) ?? null;
+  }
+
+  async function addCompany(input) {
+    const record = newCompanyRecord(input ?? {}, scanDay());
+    const { rows: [taken] } = await db.query(
+      'SELECT 1 FROM companies WHERE id = $1 UNION ALL SELECT 1 FROM company_edits WHERE company_id = $1 AND added IS NOT NULL', [record.id],
+    );
+    if (taken || seed().some((c) => c.id === record.id)) throw new Conflict(`A company with the id "${record.id}" already exists`);
+    await edit(record.id, { added: record, removed_at: null });
+    await sync(db);
+    await note('add_company', record.id, { name: record.name, website: record.website });
+    const { done } = startCheck(record.id, record);
+    return { id: record.id, record, done };
+  }
+
+  async function recheck(id) {
+    const record = await recordFor(id);
+    if (!record) throw new NotFound('No such company');
+    await note('recheck_board', id);
+    return { id, ...startCheck(id, record) };
+  }
+
+  async function removeCompany(id, reason = '') {
+    const row = await companyRow(id);
+    if (!row) throw new NotFound('No such company');
+    await edit(id, { removed_at: new Date() });
+    await sync(db);
+    await note('remove_company', id, { name: row.name, reason: str(reason, 500, 'Reason') || null });
+    return { id, removed: true };
+  }
+
+  async function restoreCompany(id) {
+    const { rowCount } = await db.query('UPDATE company_edits SET removed_at = NULL, updated_at = now() WHERE company_id = $1 AND removed_at IS NOT NULL', [id]);
+    if (!rowCount) throw new NotFound('That company is not removed');
+    await sync(db);
+    await note('restore_company', id);
+    return { id, removed: false };
+  }
+
+  /** The owner's own check of a company's worldwide status. */
+  async function setWorldwide(id, input) {
+    const row = await companyRow(id);
+    if (!row) throw new NotFound('No such company');
+    const w = {
+      status: oneOf(input?.status, WORLDWIDE_STATUSES, 'Worldwide status'),
+      confidence: oneOf(input?.confidence, CONFIDENCES, 'Confidence'),
+      note: str(input?.note, 1000, 'Note'),
+      evidence_url: httpUrl(input?.evidence_url, 'Evidence URL'),
+      quote: str(input?.quote, 400, 'Quote'),
+      on: scanDay(),
+    };
+    // Confidence "high" is for the company's own careers page or job posts (PROJECT.md §11).
+    if (w.confidence === 'high' && !w.evidence_url) throw new BadInput('High confidence needs the careers page or job post as evidence URL');
+    await edit(id, { worldwide: w });
+    await sync(db);
+    await note('set_worldwide', id, { ...w, previous: row.seed?.worldwide_hiring?.status ?? null });
+    return { id, worldwide: w };
+  }
+
+  async function clearWorldwide(id) {
+    const { rowCount } = await db.query('UPDATE company_edits SET worldwide = NULL, updated_at = now() WHERE company_id = $1 AND worldwide IS NOT NULL', [id]);
+    if (!rowCount) throw new NotFound('No owner check to undo');
+    await sync(db);
+    await note('clear_worldwide', id);
+    return { id };
+  }
+
+  /** The owner's correction of one posting's worldwide label. */
+  async function labelPosting(postingId, input) {
+    const { rows: [p] } = await db.query('SELECT id, content_hash FROM postings WHERE id = $1', [postingId]);
+    if (!p) throw new NotFound('No such posting');
+    const result = { ...cleanLabel({ ...input, confidence: 'high' }), at: new Date().toISOString() };
+    await db.query(
+      `INSERT INTO labels (posting_id, kind, prompt_version, content_hash, model, result, source)
+       VALUES ($1, 'worldwide', 'owner', $2, 'owner', $3, 'owner')
+       ON CONFLICT (posting_id, kind, prompt_version, content_hash) DO UPDATE SET result = EXCLUDED.result, created_at = now()`,
+      [p.id, p.content_hash, result],
+    );
+    await note('label_posting', String(postingId), result);
+    return { id: Number(p.id), result };
+  }
+
+  async function clearPostingLabel(postingId) {
+    const { rowCount } = await db.query(`DELETE FROM labels WHERE posting_id = $1 AND source = 'owner'`, [postingId]);
+    if (!rowCount) throw new NotFound('No owner label on this posting');
+    await note('clear_posting_label', String(postingId));
+    return { id: Number(postingId) };
+  }
+
+  /**
+   * Saves worldwide checks the owner's browser made with Claude. Each is
+   * { id, hash, promptVersion, model, result }; a check made from text that has since changed is skipped.
+   */
+  async function saveLabels(list) {
+    if (!Array.isArray(list) || !list.length) throw new BadInput('labels must be a non-empty list');
+    if (list.length > MAX_LABELS_PER_SAVE) throw new BadInput(`at most ${MAX_LABELS_PER_SAVE} labels at a time`);
+    const clean = list.map((l) => {
+      if (!l || !/^\d{1,18}$/.test(String(l.id))) throw new BadInput('each label needs a posting id');
+      if (!/^[0-9a-f]{16}$/.test(String(l.hash))) throw new BadInput('each label needs the posting hash it was made from');
+      return { id: String(l.id), hash: l.hash, promptVersion: str(l.promptVersion, 40, 'promptVersion', { required: true }), model: str(l.model, 80, 'model'), result: cleanLabel(l.result) };
+    });
+    if (clean.some((l) => l.promptVersion === 'owner')) throw new BadInput('promptVersion "owner" is reserved');
+    const { rowCount } = await db.query(
+      `INSERT INTO labels (posting_id, kind, prompt_version, content_hash, model, result, source)
+       SELECT p.id, 'worldwide', x.v, p.content_hash, nullif(x.m, ''), x.r, 'claude'
+         FROM jsonb_to_recordset($1::jsonb) AS x(id bigint, h text, v text, m text, r jsonb)
+         JOIN postings p ON p.id = x.id AND left(p.content_hash, 16) = x.h
+       ON CONFLICT (posting_id, kind, prompt_version, content_hash) DO NOTHING`,
+      [JSON.stringify(clean.map((l) => ({ id: l.id, h: l.hash, v: l.promptVersion, m: l.model, r: l.result })))],
+    );
+    return { received: clean.length, saved: rowCount };
+  }
+
+  /** Everything the admin page shows. */
+  async function overview() {
+    const [runs, attention, edits, labels, log] = await Promise.all([
+      db.query(`SELECT id, day::text, status, started_by, only_companies, started_at, finished_at, stats FROM scan_runs ORDER BY id DESC LIMIT 12`),
+      db.query(`SELECT b.platform, b.token, b.last_status, b.consecutive_errors, b.consecutive_empty, left(b.last_error, 160) AS error,
+                       (SELECT array_agg(company_id ORDER BY company_id) FROM board_companies WHERE board_id = b.id) AS companies
+                  FROM boards b WHERE b.active AND (b.last_status <> 'ok' OR b.consecutive_errors > 0)
+                 ORDER BY b.consecutive_errors DESC, b.platform, b.token LIMIT 100`),
+      db.query(`SELECT e.company_id AS id, coalesce(c.name, e.added->>'name') AS name, e.added IS NOT NULL AS added, e.removed_at, e.worldwide,
+                       e.discovery->'boards' AS boards, e.discovery->'careers_page' AS page, e.updated_at
+                  FROM company_edits e LEFT JOIN companies c ON c.id = e.company_id ORDER BY e.updated_at DESC`),
+      db.query(`SELECT source, count(*)::int AS n, count(DISTINCT posting_id)::int AS postings FROM labels GROUP BY source`),
+      db.query(`SELECT at, action, target FROM admin_log ORDER BY id DESC LIMIT 30`),
+    ]);
+    return {
+      job, lastJob,
+      checks: Object.fromEntries(checks),
+      runs: runs.rows,
+      attention: attention.rows,
+      edits: edits.rows,
+      labels: Object.fromEntries(labels.rows.map((r) => [r.source, { labels: r.n, postings: r.postings }])),
+      log: log.rows,
+    };
+  }
+
+  return { overview, rescan, addCompany, recheck, removeCompany, restoreCompany, setWorldwide, clearWorldwide, labelPosting, clearPostingLabel, saveLabels, get busy() { return !!job; } };
+}

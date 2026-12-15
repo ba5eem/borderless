@@ -1,0 +1,331 @@
+// Tests for milestone 6: the owner's emailed-code sign-in and the admin. The unit tests need
+// nothing; the server tests need DATABASE_URL (a throwaway database is made and dropped).
+
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import pg from 'pg';
+import { connect, migrate, tx } from '../src/db.js';
+import { syncCatalog } from '../src/sync.js';
+import { applyBoardScan } from '../src/scan.js';
+import { applyEdits, withOwnerCheck, loadEdits } from '../src/catalog.js';
+import { createServer, health } from '../src/server.js';
+import { createAuth, rateLimiter, readCookie, sessionCookie } from '../src/auth.js';
+import { createAdmin, newCompanyRecord, slug, cleanLabel, BadInput } from '../src/admin.js';
+
+// ---------- unit ----------
+
+test('slugs and new company records', () => {
+  assert.equal(slug('Acme & Sons, Inc.'), 'acme-and-sons-inc');
+  assert.equal(slug('Café Ünited'), 'cafe-united');
+  const r = newCompanyRecord({ name: 'New Co', website: 'https://new.test', jobs_url: 'https://boards.greenhouse.io/newco' }, '2026-12-16');
+  assert.equal(r.id, 'new-co');
+  assert.equal(r.careers.careers_url, 'https://boards.greenhouse.io/newco');
+  assert.equal(r.worldwide_hiring.status, 'requires_verification');
+  assert.equal(r.worldwide_hiring.confidence, 'unverified');
+  assert.equal(r.added_by_owner, '2026-12-16');
+  assert.throws(() => newCompanyRecord({ name: 'X', website: 'javascript:alert(1)' }, 'd'), BadInput);
+  assert.throws(() => newCompanyRecord({ name: '', website: 'https://x.test' }, 'd'), BadInput);
+  assert.throws(() => newCompanyRecord({ name: 'X', website: 'https://x.test', status: 'worldwide!' }, 'd'), BadInput);
+});
+
+test('labels are checked field by field', () => {
+  assert.deepEqual(cleanLabel({ scope: 'regional', regions: ['EMEA', ' '], timezone: '', evidence: 'EMEA only', confidence: 'medium' }),
+    { scope: 'regional', regions: ['EMEA'], timezone: '', evidence: 'EMEA only', confidence: 'medium' });
+  assert.throws(() => cleanLabel({ scope: 'anywhere' }), BadInput);
+  assert.throws(() => cleanLabel({ scope: 'worldwide', regions: 'all' }), BadInput);
+  assert.throws(() => cleanLabel({ scope: 'worldwide', evidence: 'x'.repeat(401) }), BadInput);
+});
+
+test('owner edits apply on top of the seed lists', () => {
+  const seed = [
+    { id: 'a', name: 'A', worldwide_hiring: { status: 'requires_verification', confidence: 'unverified', evidence: [{ url: 'https://list.test' }] }, data_quality_flags: ['worldwide_evidence_older_than_2024', 'website_uses_http'] },
+    { id: 'b', name: 'B' },
+  ];
+  const boards = { a: { checked_on: '2026-12-10', boards: [] }, b: { checked_on: '2026-12-20', boards: [{ platform: 'lever', token: 'b' }] } };
+  const edits = [
+    { company_id: 'a', worldwide: { status: 'source_verified_worldwide', confidence: 'high', note: 'Careers page says anywhere', evidence_url: 'https://a.test/careers', quote: 'work from anywhere', on: '2026-12-16' } },
+    { company_id: 'b', removed_at: new Date(), discovery: { checked_on: '2026-12-16', boards: [] } },
+    { company_id: 'c', added: { id: 'c', name: 'C' }, discovery: { checked_on: '2026-12-16', boards: [{ platform: 'ashby', token: 'c' }] } },
+  ];
+  const m = applyEdits(seed, boards, edits);
+  assert.deepEqual(m.companies.map((c) => c.id), ['a', 'b', 'c']);
+  const a = m.companies[0];
+  assert.equal(a.worldwide_hiring.status, 'source_verified_worldwide');
+  assert.equal(a.worldwide_hiring.borderless_verified_on, '2026-12-16');
+  assert.equal(a.worldwide_hiring.evidence[0].url, 'https://a.test/careers');
+  assert.equal(a.worldwide_hiring.evidence[1].url, 'https://list.test', 'old evidence is kept after the new');
+  assert.equal(a.worldwide_hiring.owner_check.previous_status, 'requires_verification');
+  assert.deepEqual(a.data_quality_flags, ['website_uses_http'], 'flags about the old evidence go');
+  assert.deepEqual(m.removed, ['b']);
+  assert.equal(m.jobBoards.b.checked_on, '2026-12-20', 'a newer weekly re-check wins over an older owner check');
+  assert.equal(m.jobBoards.c.boards[0].token, 'c');
+  assert.equal(withOwnerCheck({ id: 'x' }, { status: 'likely_region_restricted', confidence: 'low', on: 'd' }).worldwide_hiring.evidence.length, 0);
+});
+
+test('rate limiter, cookies', () => {
+  const ok = rateLimiter({ limit: 2, windowMs: 1000 });
+  assert.equal(ok('ip', 0), true);
+  assert.equal(ok('ip', 10), true);
+  assert.equal(ok('ip', 20), false);
+  assert.equal(ok('other', 20), true);
+  assert.equal(ok('ip', 1500), true, 'the window slides');
+  assert.equal(readCookie('a=1; __Host-borderless=tok; b=2', '__Host-borderless'), 'tok');
+  assert.equal(readCookie('', 'x'), null);
+  const c = sessionCookie('tok');
+  for (const part of ['__Host-borderless=tok', 'Path=/', 'HttpOnly', 'SameSite=Strict', 'Secure', 'Max-Age=2592000']) assert.ok(c.includes(part), part);
+});
+
+// ---------- server against a throwaway database ----------
+
+const url = process.env.DATABASE_URL;
+const skip = url ? false : 'DATABASE_URL not set';
+const dbName = `borderless_ownertest_${process.pid}`;
+const OWNER = 'Owner@Example.test';
+let pgAdmin, db, server, base, mail, scans, seed, jobBoards, admin;
+
+const job = (id, extra = {}) => ({ externalId: id, title: `Engineer ${id}`, url: `https://jobs.test/${id}`, location: 'Remote', departments: [], workplace: 'remote', description: `About ${id}`, postedAt: null, raw: {}, ...extra });
+const call = async (method, p, { body, cookie, origin = base, headers = {} } = {}) => {
+  const h = { ...headers };
+  if (body !== undefined) h['content-type'] = 'application/json';
+  if (origin) h.origin = origin;
+  if (cookie) h.cookie = cookie;
+  const r = await fetch(base + p, { method, headers: h, body: body === undefined ? undefined : JSON.stringify(body) });
+  const text = await r.text();
+  let json = null;
+  try { json = JSON.parse(text); } catch { /* not json */ }
+  return { status: r.status, headers: r.headers, json };
+};
+const lastCode = () => mail.at(-1)?.code;
+
+async function signIn() {
+  // Each test signs in afresh; keep under the five-codes-an-hour cap.
+  await db.query(`UPDATE login_codes SET created_at = now() - interval '2 hours'`);
+  await call('POST', '/api/auth/request', { body: { email: OWNER } });
+  const r = await call('POST', '/api/auth/verify', { body: { email: OWNER, code: lastCode() } });
+  assert.equal(r.status, 200);
+  return r.headers.get('set-cookie').split(';')[0];
+}
+
+before(async () => {
+  if (skip) return;
+  pgAdmin = new pg.Client({ connectionString: url });
+  await pgAdmin.connect();
+  await pgAdmin.query(`CREATE DATABASE ${dbName}`);
+  const u = new URL(url);
+  u.pathname = `/${dbName}`;
+  db = connect(u.toString());
+  await migrate(db);
+  seed = [
+    { id: 'acme', name: 'Acme', website: 'https://acme.test', careers: { careers_url: 'https://acme.test/jobs' }, worldwide_hiring: { status: 'requires_verification', confidence: 'unverified' }, data_quality_flags: ['large_enterprise_remote_roles_often_country_specific'] },
+    { id: 'beta', name: 'Beta', website: 'https://beta.test', worldwide_hiring: { status: 'source_verified_worldwide', confidence: 'low' } },
+  ];
+  jobBoards = { acme: { checked_on: '2026-12-15', boards: [{ platform: 'greenhouse', token: 'acme' }] }, beta: { checked_on: '2026-12-15', boards: [{ platform: 'lever', token: 'beta' }] } };
+  const sync = async (d) => { const m = applyEdits(seed, jobBoards, await loadEdits(d)); return syncCatalog(d, m.companies, m.jobBoards, { removed: m.removed }); };
+  await sync(db);
+  const boardId = (await db.query(`SELECT id FROM boards WHERE token = 'acme'`)).rows[0].id;
+  const { rows: [r] } = await db.query(`INSERT INTO scan_runs (day, status, finished_at) VALUES ('2026-12-15', 'done', now()) RETURNING id`);
+  await tx(db, (c) => applyBoardScan(c, { boardId, jobs: [job('1'), job('2')], day: '2026-12-15', runId: r.id }));
+
+  mail = [];
+  scans = [];
+  let release;
+  const auth = createAuth(db, { ownerEmail: OWNER, mailer: async (m) => { mail.push(m); }, log: () => {} });
+  admin = createAdmin(db, {
+    seed: () => seed,
+    sync,
+    log: () => {},
+    discover: async (c) => ({ boards: [{ platform: 'ashby', token: c.id, foundVia: 'jobs_url', jobs: 3 }], page: null, guesses: [], errors: [] }),
+    // A scan that waits until the test lets it finish, so "busy" can be seen.
+    scan: async (d, opts) => {
+      scans.push(opts);
+      if (opts.only === null) await new Promise((res) => { release = res; });
+      await d.query(`INSERT INTO scan_runs (day, status, finished_at, only_companies, started_by) VALUES ('2026-12-16', 'done', now(), $1, $2)`, [opts.only, opts.startedBy]);
+      return { boards: 1 };
+    },
+  });
+  admin.releaseScan = () => release?.();
+  server = createServer(db, { webDir: '/nonexistent', auth, admin, authLimit: rateLimiter({ limit: 1000, windowMs: 60_000 }) });
+  await new Promise((res) => server.listen(0, '127.0.0.1', res));
+  base = `http://127.0.0.1:${server.address().port}`;
+});
+
+after(async () => {
+  if (skip) return;
+  await new Promise((r) => server.close(r));
+  await db.end();
+  await pgAdmin.query(`DROP DATABASE ${dbName}`);
+  await pgAdmin.end();
+});
+
+test('every address gets the same reply; only the owner gets a code', { skip }, async () => {
+  mail.length = 0;
+  const stranger = await call('POST', '/api/auth/request', { body: { email: 'someone@else.test' } });
+  const owner = await call('POST', '/api/auth/request', { body: { email: '  owner@example.TEST ' } });
+  assert.equal(stranger.status, 200);
+  assert.deepEqual(stranger.json, owner.json);
+  await new Promise((r) => setImmediate(r));
+  assert.equal(mail.length, 1);
+  assert.equal(mail[0].to, 'owner@example.test');
+  assert.match(mail[0].code, /^\d{6}$/);
+  const { rows } = await db.query('SELECT code_hash FROM login_codes');
+  assert.ok(rows.every((r) => !r.code_hash.includes(mail[0].code)), 'codes are stored hashed');
+});
+
+test('a code works once; five wrong tries cancel it; a new code replaces the old', { skip }, async () => {
+  await call('POST', '/api/auth/request', { body: { email: OWNER } });
+  const first = lastCode();
+  await call('POST', '/api/auth/request', { body: { email: OWNER } });
+  const second = lastCode();
+  if (first !== second) assert.equal((await call('POST', '/api/auth/verify', { body: { email: OWNER, code: first } })).status, 400, 'replaced');
+  assert.equal((await call('POST', '/api/auth/verify', { body: { email: 'someone@else.test', code: second } })).status, 400, 'wrong address');
+  const ok = await call('POST', '/api/auth/verify', { body: { email: OWNER, code: second } });
+  assert.equal(ok.status, 200);
+  const sc = ok.headers.get('set-cookie');
+  for (const part of ['__Host-borderless=', 'HttpOnly', 'SameSite=Strict', 'Secure']) assert.ok(sc.includes(part), part);
+  assert.equal((await call('POST', '/api/auth/verify', { body: { email: OWNER, code: second } })).status, 400, 'single use');
+
+  await call('POST', '/api/auth/request', { body: { email: OWNER } });
+  const third = lastCode();
+  const wrong = String((Number(third) + 1) % 1_000_000).padStart(6, '0');
+  for (let i = 0; i < 5; i++) assert.equal((await call('POST', '/api/auth/verify', { body: { email: OWNER, code: wrong } })).status, 400);
+  assert.equal((await call('POST', '/api/auth/verify', { body: { email: OWNER, code: third } })).status, 400, 'cancelled after five wrong tries');
+});
+
+test('codes expire and are capped per hour', { skip }, async () => {
+  await call('POST', '/api/auth/request', { body: { email: OWNER } });
+  await db.query(`UPDATE login_codes SET expires_at = now() - interval '1 second'`);
+  assert.equal((await call('POST', '/api/auth/verify', { body: { email: OWNER, code: lastCode() } })).status, 400, 'expired');
+  await db.query(`UPDATE login_codes SET created_at = now() - interval '2 hours'`);
+  mail.length = 0;
+  for (let i = 0; i < 7; i++) await call('POST', '/api/auth/request', { body: { email: OWNER } });
+  await new Promise((r) => setImmediate(r));
+  assert.equal(mail.length, 5, 'at most five codes an hour');
+  await db.query(`UPDATE login_codes SET created_at = now() - interval '2 hours'`);
+});
+
+test('writes from other sites, without an origin, or not JSON are refused', { skip }, async () => {
+  assert.equal((await call('POST', '/api/auth/request', { body: { email: OWNER }, origin: 'https://evil.test' })).status, 403);
+  assert.equal((await call('POST', '/api/auth/request', { body: { email: OWNER }, origin: null })).status, 403);
+  const r = await fetch(base + '/api/auth/request', { method: 'POST', headers: { origin: base, 'content-type': 'text/plain' }, body: '{}' });
+  assert.equal(r.status, 415);
+  const big = await call('POST', '/api/auth/request', { body: { email: 'x'.repeat(20_000) } });
+  assert.equal(big.status, 413);
+});
+
+test('admin needs a session; sign out ends it; sign out everywhere ends all', { skip }, async () => {
+  assert.equal((await call('GET', '/api/admin/overview')).status, 401);
+  assert.equal((await call('POST', '/api/admin/rescan', { body: {} })).status, 401);
+  assert.deepEqual((await call('GET', '/api/auth/me')).json, { signedIn: false, available: true });
+  const a = await signIn(), b = await signIn();
+  const me = await call('GET', '/api/auth/me', { cookie: a });
+  assert.equal(me.json.signedIn, true);
+  assert.ok(me.json.sessions.length >= 2);
+  assert.equal((await call('GET', '/api/admin/overview', { cookie: a })).status, 200);
+  const out = await call('POST', '/api/auth/signout', { cookie: a, body: {} });
+  assert.match(out.headers.get('set-cookie'), /Max-Age=0/);
+  assert.equal((await call('GET', '/api/admin/overview', { cookie: a })).status, 401);
+  assert.equal((await call('GET', '/api/admin/overview', { cookie: b })).status, 200);
+  await call('POST', '/api/auth/signout-everywhere', { cookie: b, body: {} });
+  assert.equal((await call('GET', '/api/admin/overview', { cookie: b })).status, 401);
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM sessions')).rows[0].n, 0);
+});
+
+test('add a company: it is checked, synced, scanned and shown; duplicates are refused', { skip }, async () => {
+  const c = await signIn();
+  const r = await call('POST', '/api/admin/companies', { cookie: c, body: { name: 'Gamma Labs', website: 'https://gamma.test', careers_url: 'https://gamma.test/careers' } });
+  assert.equal(r.status, 201);
+  assert.equal(r.json.id, 'gamma-labs');
+  // Wait for the background check.
+  for (let i = 0; i < 50 && (await call('GET', '/api/admin/overview', { cookie: c })).json.checks['gamma-labs']?.state !== 'done'; i++) await new Promise((res) => setTimeout(res, 20));
+  const pulse = (await call('GET', '/api/pulse')).json;
+  const g = pulse.companies.find((x) => x.id === 'gamma-labs');
+  assert.ok(g, 'shown in Pulse');
+  assert.equal(g.addedByOwner !== null, true);
+  assert.deepEqual(g.boards.map((b) => `${b.platform}:${b.token}`), ['ashby:gamma-labs']);
+  assert.deepEqual(scans.at(-1), { only: ['gamma-labs'], concurrency: 4, startedBy: 'owner', log: scans.at(-1).log });
+  assert.equal((await call('POST', '/api/admin/companies', { cookie: c, body: { name: 'Gamma labs', website: 'https://gamma.test' } })).status, 409);
+  assert.equal((await call('POST', '/api/admin/companies', { cookie: c, body: { name: 'Acme', website: 'https://acme.test' } })).status, 409);
+  assert.equal((await call('POST', '/api/admin/companies', { cookie: c, body: { name: 'Bad', website: 'ftp://bad.test' } })).status, 400);
+});
+
+test('remove hides a company and stops its board; restore brings it back', { skip }, async () => {
+  const c = await signIn();
+  assert.equal((await call('POST', '/api/admin/companies/beta/remove', { cookie: c, body: { reason: 'not worldwide' } })).status, 200);
+  assert.equal((await call('GET', '/api/pulse')).json.companies.some((x) => x.id === 'beta'), false);
+  assert.equal((await call('GET', '/api/companies/beta')).status, 404);
+  assert.equal((await db.query(`SELECT active FROM boards WHERE token = 'beta'`)).rows[0].active, false);
+  assert.ok((await db.query(`SELECT removed_at FROM companies WHERE id = 'beta'`)).rows[0].removed_at, 'kept, marked removed');
+  assert.equal((await call('POST', '/api/admin/companies/beta/restore', { cookie: c, body: {} })).status, 200);
+  assert.equal((await call('GET', '/api/pulse')).json.companies.some((x) => x.id === 'beta'), true);
+  assert.equal((await db.query(`SELECT active FROM boards WHERE token = 'beta'`)).rows[0].active, true);
+  assert.equal((await call('POST', '/api/admin/companies/beta/restore', { cookie: c, body: {} })).status, 404);
+  assert.equal((await call('POST', '/api/admin/companies/nope/remove', { cookie: c, body: {} })).status, 404);
+});
+
+test('the owner corrects a company worldwide status, and can undo it', { skip }, async () => {
+  const c = await signIn();
+  assert.equal((await call('POST', '/api/admin/companies/acme/worldwide', { cookie: c, body: { status: 'source_verified_worldwide', confidence: 'high' } })).status, 400, 'high needs evidence');
+  const r = await call('POST', '/api/admin/companies/acme/worldwide', { cookie: c, body: { status: 'source_verified_worldwide', confidence: 'high', evidence_url: 'https://acme.test/careers', quote: 'Hire from anywhere', note: 'Careers page, checked' } });
+  assert.equal(r.status, 200);
+  let acme = (await call('GET', '/api/pulse')).json.companies.find((x) => x.id === 'acme');
+  assert.equal(acme.status, 'source_verified_worldwide');
+  assert.equal(acme.conf, 'high');
+  assert.equal(acme.ev, 'https://acme.test/careers');
+  assert.equal(acme.quote, 'Hire from anywhere');
+  assert.ok(acme.ownerCheck.on);
+  assert.deepEqual(acme.flags, []);
+  assert.equal((await call('POST', '/api/admin/companies/acme/worldwide-clear', { cookie: c, body: {} })).status, 200);
+  acme = (await call('GET', '/api/pulse')).json.companies.find((x) => x.id === 'acme');
+  assert.equal(acme.status, 'requires_verification');
+  assert.equal(acme.ownerCheck, null);
+});
+
+test('label write-back: current checks are saved and served; stale ones skipped; the owner wins', { skip }, async () => {
+  const c = await signIn();
+  const { rows } = await db.query(`SELECT id, left(content_hash, 16) AS hash FROM postings ORDER BY id`);
+  const [p1, p2] = rows;
+  const label = (scope) => ({ scope, regions: [], timezone: '', evidence: 'Work from anywhere', confidence: 'high' });
+  const save = await call('POST', '/api/admin/labels', { cookie: c, body: { labels: [
+    { id: p1.id, hash: p1.hash, promptVersion: 'ww-1', model: 'claude-haiku-5-5', result: label('worldwide') },
+    { id: p2.id, hash: '0000000000000000', promptVersion: 'ww-1', model: 'claude-haiku-5-5', result: label('worldwide') },
+  ] } });
+  assert.equal(save.status, 200);
+  assert.deepEqual(save.json, { received: 2, saved: 1 });
+  assert.equal((await call('POST', '/api/admin/labels', { body: { labels: [] } })).status, 401, 'visitors cannot write');
+  assert.equal((await call('POST', '/api/admin/labels', { cookie: c, body: { labels: [{ id: p1.id, hash: p1.hash, promptVersion: 'owner', result: label('worldwide') }] } })).status, 400);
+  assert.equal((await call('POST', '/api/admin/labels', { cookie: c, body: { labels: [{ id: p1.id, hash: p1.hash, promptVersion: 'ww-1', result: { scope: 'everywhere' } }] } })).status, 400);
+
+  let L = (await call('GET', '/api/labels')).json;
+  assert.deepEqual(L.fields, ['id', 'hash', 'source', 'promptVersion', 'model', 'result']);
+  assert.equal(L.rows.length, 1);
+  assert.deepEqual(L.rows[0].slice(0, 5), [Number(p1.id), p1.hash, 'claude', 'ww-1', 'claude-haiku-5-5']);
+
+  assert.equal((await call('POST', `/api/admin/postings/${p1.id}/label`, { cookie: c, body: { scope: 'single_country', regions: ['United States'], evidence: 'US only, per the hiring manager', note: 'asked them' } })).status, 200);
+  L = (await call('GET', '/api/labels')).json;
+  assert.equal(L.rows[0][2], 'owner', 'the owner label wins');
+  assert.equal(L.rows[0][5].scope, 'single_country');
+  assert.equal((await call('POST', `/api/admin/postings/${p1.id}/label-clear`, { cookie: c, body: {} })).status, 200);
+  assert.equal((await call('GET', '/api/labels')).json.rows[0][2], 'claude');
+  assert.equal((await call('POST', '/api/admin/postings/999999/label', { cookie: c, body: { scope: 'worldwide' } })).status, 404);
+});
+
+test('rescan runs in the background, one at a time; partial scans do not count for health', { skip }, async () => {
+  const c = await signIn();
+  const r = await call('POST', '/api/admin/rescan', { cookie: c, body: {} });
+  assert.equal(r.status, 202);
+  assert.equal(r.json.started.company, null);
+  assert.equal((await call('POST', '/api/admin/rescan', { cookie: c, body: { company: 'acme' } })).status, 409, 'busy');
+  const o = (await call('GET', '/api/admin/overview', { cookie: c })).json;
+  assert.equal(o.job.kind, 'rescan');
+  admin.releaseScan();
+  for (let i = 0; i < 50 && (await call('GET', '/api/admin/overview', { cookie: c })).json.job; i++) await new Promise((res) => setTimeout(res, 10));
+  assert.equal((await call('POST', '/api/admin/rescan', { cookie: c, body: { company: 'acme' } })).status, 202);
+  assert.equal((await call('POST', '/api/admin/rescan', { cookie: c, body: { company: 'nope' } })).status, 404);
+  for (let i = 0; i < 50 && (await call('GET', '/api/admin/overview', { cookie: c })).json.job; i++) await new Promise((res) => setTimeout(res, 10));
+  // Make every full scan old: a fresh partial scan must not hide that.
+  await db.query(`UPDATE scan_runs SET finished_at = now() - interval '3 days' WHERE only_companies IS NULL`);
+  const h = await health(db);
+  assert.equal(h.status, 'failing');
+  const log = (await call('GET', '/api/admin/overview', { cookie: c })).json.log.map((x) => x.action);
+  for (const a of ['rescan', 'add_company', 'remove_company', 'restore_company', 'set_worldwide', 'label_posting']) assert.ok(log.includes(a), a);
+});

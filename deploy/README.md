@@ -21,12 +21,50 @@ One droplet runs everything: PostgreSQL, the nightly scan, the web server and Ca
 4. **Optional:** point a free uptime monitor (UptimeRobot, Better Stack) at `/health`. It returns
    HTTP 503 when the last scan failed, is over 36 hours old, or more than half the boards errored.
 
+## Owner sign-in (milestone 6)
+
+Only the owner signs in; visitors never need to. Codes are emailed through [Resend](https://resend.com),
+because DigitalOcean blocks outgoing mail ports.
+
+1. In Resend, add the domain `cyclebyte.dev` and add the SPF and DKIM records it shows to the
+   domain's DNS. Wait until Resend says the domain is verified.
+2. Create a Resend API key with "Sending access" only.
+3. On the droplet, fill in the three settings `setup.sh` left empty:
+
+   ```bash
+   sudoedit /etc/borderless/borderless.env
+   ```
+
+   ```
+   ADMIN_EMAIL=you@example.com
+   MAIL_FROM=Borderless <login@cyclebyte.dev>
+   RESEND_API_KEY=re_...
+   ```
+
+4. Restart the web server:
+
+   ```bash
+   sudo systemctl restart borderless-web
+   ```
+
+5. Open `https://borderless.cyclebyte.dev/#owner`, or the **Sign in** button at the end of the
+   header, and ask for a code.
+
+If the email never arrives, the reason is in the web server's log:
+
+```bash
+journalctl -u borderless-web --since '10 min ago' | grep 'sign-in code'
+```
+
+The form gives every address the same answer, so it does not reveal the owner's address.
+Without `ADMIN_EMAIL` the sign-in form says it is not set up.
+
 ## What it sets up
 
 | Piece | Where |
 |---|---|
 | Code | `/opt/borderless` (git checkout) |
-| Settings and database password | `/etc/borderless/borderless.env` (readable by root and the `borderless` user only) |
+| Settings, database password, owner email and Resend key | `/etc/borderless/borderless.env` (readable by root and the `borderless` user only) |
 | Job board list the weekly re-check rewrites | `/var/lib/borderless/job_boards.json` |
 | Database | PostgreSQL, database and role `borderless`, local connections only |
 | Web server | `borderless-web.service`, on 127.0.0.1:3000 behind Caddy |

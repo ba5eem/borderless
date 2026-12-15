@@ -6,6 +6,9 @@
 // Claude Sonnet 5.5 scores fit against the visitor's profile.
 
 export const HAIKU = 'claude-haiku-5-5';
+// Bump when the worldwide prompt or schema changes, so checks saved on the server under an
+// older prompt are not reused (PROJECT.md §15.4).
+export const WW_VERSION = 'ww-1';
 export const SONNET = 'claude-sonnet-5-5';
 
 // Dollars per million tokens. Haiku's rates hold for prompts up to 100K tokens, far above
@@ -135,7 +138,7 @@ export async function checkWorldwide(client, postings) {
   const ids = new Set(postings.map((p) => p.id));
   const labels = new Map();
   for (const r of jsonOut(res).results) {
-    if (ids.has(r.id)) labels.set(r.id, { scope: r.scope, regions: r.regions, timezone: r.timezone, evidence: r.evidence, confidence: r.confidence, model: res.model, at: new Date().toISOString() });
+    if (ids.has(r.id)) labels.set(r.id, { scope: r.scope, regions: r.regions, timezone: r.timezone, evidence: r.evidence, confidence: r.confidence, model: res.model, at: new Date().toISOString(), v: WW_VERSION });
   }
   return { labels, usd };
 }

@@ -241,3 +241,17 @@ input.inp { height: 30px; }
 label.sg { display: inline-flex; align-items: center; }
 dialog.posting .desc { white-space: pre-wrap; font-size: 13px; line-height: 1.5; padding-bottom: 18px; color: var(--fg2); }
 @media (max-width: 700px) { .two { grid-template-columns: 1fr; } .match { flex-wrap: wrap; } .match .ma { flex-direction: row; } }
+
+/* Owner sign-in and admin (milestone 6) */
+.owner-btn { margin-left: -4px; }
+.alist { display: flex; flex-direction: column; margin-top: 6px; border-top: 1px solid var(--line3); }
+.arow { display: flex; gap: 4px 10px; align-items: center; flex-wrap: wrap; padding: 5px 0; border-bottom: 1px solid var(--line3); font-size: 12.5px; }
+.arow > .m { font-size: 11.5px; color: var(--mut); }
+.arow .acts { margin-left: auto; display: flex; gap: 6px; }
+.arow .co, aside .owner .co { border: 0; background: none; padding: 0; color: var(--blue); font-size: 12.5px; }
+.arow .co:hover { text-decoration: underline; }
+.otools { margin-top: 8px; }
+.otools summary { cursor: pointer; font-size: 12.5px; color: var(--fg2); }
+.otools[open] summary { margin-bottom: 4px; }
+aside .owner { background: #121A23; }
+.job .jb + .jb { margin-left: 4px; }

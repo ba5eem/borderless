@@ -6,6 +6,7 @@
 import { h, safeUrl, ext, host, fmtDay } from './dom.js';
 import * as store from './store.js';
 import { createAI } from './ai-ui.js';
+import { createOwner } from './admin.js';
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const SIZES = ['1-10', '11-50', '51-250', '251-1000', '1001-5000', '5001-10000', '10000+', 'unknown'];
@@ -248,6 +249,7 @@ function jobRow(j) {
         where || 'Location not given',
         j.posted ? [' · ', h('span', { class: 'm', title: j.postedApprox ? 'Approximate: the board only says how many days ago' : 'Posted date from the job board' }, (j.postedApprox ? '~' : '') + fmtDay(j.posted))] : [' · ', h('span', { class: 'm', title: 'The board gives no posted date' }, 'undated')],
         j.state !== 'open' ? [' ', h('span', { class: 'st ' + j.state }, j.state === 'closed' ? 'closed ' + fmtDay(j.closedOn) : j.state)] : null)),
+    owner?.signedIn ? h('button', { class: 'jb', title: 'Read it and correct where it can be done from', onclick: () => ai.openPosting(j.id) }, 'Label') : null,
     j.state === 'closed' ? null : h('button', { class: 'jb', 'aria-pressed': String(ap), onclick: () => { mine.applied[j.id] = !ap; if (!mine.applied[j.id]) delete mine.applied[j.id]; save(); renderAside(); } }, ap ? 'Applied ✓' : 'Mark applied'));
 }
 
@@ -358,7 +360,7 @@ function renderAside() {
     h('label', { class: 'h', for: 'note', style: { display: 'block', marginTop: '12px' } }, 'Private note'),
     h('textarea', { id: 'note', rows: '2', placeholder: 'Who you know there, when to check back (stays in this browser)', value: mine.notes[c.id] ?? '', oninput: (e) => { if (e.target.value) mine.notes[c.id] = e.target.value; else delete mine.notes[c.id]; save(); } }));
 
-  asideEl.replaceChildren(...[header, profile, activity, signals, roles, evidence].filter(Boolean));
+  asideEl.replaceChildren(...[header, profile, activity, signals, roles, evidence, owner?.companyTools(c)].filter(Boolean));
   if (!d && hasBoard) loadDetail(c.id);
 }
 
@@ -377,7 +379,7 @@ async function loadDetail(id) {
 }
 
 // ---------- app ----------
-let topEl, mainEl, viewEl, ai = null;
+let topEl, mainEl, viewEl, ai = null, owner = null;
 function select(id) {
   if (S.sel !== id) asideEl.scrollTop = 0;
   S.sel = id; S.roleLim = 40; S.showClosed = false;
@@ -397,12 +399,25 @@ function render() {
   renderAside();
 }
 
+async function fetchPulse() {
+  const r = await fetch('/api/pulse');
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  return r.json();
+}
+
+/** Loads Pulse again after the owner changed something (milestone 6). */
+async function reloadPulse() {
+  P = await fetchPulse();
+  C = P.companies.map(derive);
+  details.clear();
+  if (!C.some((c) => c.id === S.sel)) S.sel = filtered()[0]?.id ?? null;
+  render();
+}
+
 async function start() {
   const app = document.getElementById('app');
   try {
-    const r = await fetch('/api/pulse');
-    if (!r.ok) throw new Error(`HTTP ${r.status}`);
-    P = await r.json();
+    P = await fetchPulse();
   } catch (e) {
     app.replaceChildren(h('div', { class: 'boot' }, h('p', null, 'Could not load hiring data.'), h('p', { class: 'mut' }, String(e.message || e)), h('button', { class: 'sg', onclick: () => location.reload() }, 'Try again')));
     return;
@@ -412,13 +427,17 @@ async function start() {
   S.sel = C.find((c) => c.id === fromHash)?.id ?? filtered()[0]?.id ?? null;
   await loadMine().catch(() => {});
   C = P.companies.map(derive);
-  ai = createAI({ companyName: (id) => C.find((c) => c.id === id)?.name ?? id, selectCompany: (id) => select(id), onChange: () => render() });
+  const companyName = (id) => C.find((c) => c.id === id)?.name ?? id;
+  owner = createOwner({ companyName, selectCompany: (id) => select(id), reloadPulse, uploadLabels: (o) => ai.uploadLabels(o), onChange: () => render() });
+  ai = createAI({ companyName, selectCompany: (id) => select(id), onChange: () => render(), owner });
   ai.setPageHashLookup((id) => C.find((c) => c.id === id)?.page?.hash);
   topEl = h('div', { class: 'top' });
   viewEl = h('div', { class: 'segs', role: 'group', 'aria-label': 'View' });
   mainEl = h('section', { class: 'main', 'aria-label': 'Company hiring matrix' });
   asideEl = h('aside', { 'aria-label': 'Company detail' });
-  app.replaceChildren(buildHeader(), h('div', { class: 'viewbar' }, viewEl, ai.bar), topEl, h('div', { class: 'body' }, mainEl, asideEl), ai.dialog, ai.postingDialog);
+  app.replaceChildren(buildHeader(), h('div', { class: 'viewbar' }, viewEl, ai.bar, owner.button), topEl, h('div', { class: 'body' }, mainEl, asideEl), ai.dialog, ai.postingDialog, owner.dialog);
+  render();
+  await owner.init().catch(() => {});
   render();
   ai.init(mine, () => { save(); C = C.map((c) => derive(c)); }).catch((e) => console.error(e));
 }
