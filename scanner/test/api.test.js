@@ -1,0 +1,174 @@
+// Tests for the public API and the web server. The unit tests need nothing; the server tests
+// need DATABASE_URL (a throwaway database is made and dropped) and are skipped without it.
+
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import pg from 'pg';
+import { connect, migrate, tx } from '../src/db.js';
+import { syncCatalog } from '../src/sync.js';
+import { applyBoardScan } from '../src/scan.js';
+import { createServer, CSP } from '../src/server.js';
+import { postedOn, monthsEnding } from '../src/api.js';
+import { deptOf } from '../src/depts.js';
+
+test('posted day: board date, Workday relative text, seen after the first scan, else unknown', () => {
+  assert.deepEqual(postedOn({ posted_on: '2026-03-04', first_seen: '2026-05-01' }, '2026-05-01'), { day: '2026-03-04', approx: false });
+  assert.deepEqual(postedOn({ posted_text: 'Posted Today', first_seen: '2026-05-10' }, '2026-05-01'), { day: '2026-05-10', approx: true });
+  assert.deepEqual(postedOn({ posted_text: 'Posted Yesterday', first_seen: '2026-05-01' }, '2026-05-01'), { day: '2026-04-30', approx: true });
+  assert.deepEqual(postedOn({ posted_text: 'Posted 12 Days Ago', first_seen: '2026-05-01' }, '2026-05-01'), { day: '2026-04-19', approx: true });
+  assert.deepEqual(postedOn({ posted_text: 'Posted 30+ Days Ago', first_seen: '2026-05-01' }, '2026-05-01'), { day: null, approx: false });
+  assert.deepEqual(postedOn({ first_seen: '2026-05-03' }, '2026-05-01'), { day: '2026-05-03', approx: false });
+  assert.deepEqual(postedOn({ first_seen: '2026-05-01' }, '2026-05-01'), { day: null, approx: false });
+});
+
+test('months ending with a day cross the year', () => {
+  assert.deepEqual(monthsEnding('2026-02-15', 4), ['2025-11', '2025-12', '2026-01', '2026-02']);
+  assert.equal(monthsEnding('2026-12-15').length, 12);
+});
+
+test('departments come from the title first, then the board department', () => {
+  assert.equal(deptOf('Senior Backend Engineer'), 'eng');
+  assert.equal(deptOf('Support Engineer'), 'sup');
+  assert.equal(deptOf('Sales Engineer'), 'gtm');
+  assert.equal(deptOf('Data Engineer'), 'dat');
+  assert.equal(deptOf('Senior Product Designer'), 'pd');
+  assert.equal(deptOf('Product Marketing Manager'), 'gtm');
+  assert.equal(deptOf('Chief of Staff', ['Operations']), 'oth');
+  assert.equal(deptOf('Associate', ['Engineering']), 'eng');
+});
+
+// ---------- server against a throwaway database ----------
+const url = process.env.DATABASE_URL;
+const skip = url ? false : 'DATABASE_URL not set';
+const dbName = `borderless_apitest_${process.pid}`;
+let admin, db, server, base, webDir;
+
+const job = (id, extra = {}) => ({ externalId: id, title: `Backend Engineer ${id}`, url: `https://jobs.test/${id}`, location: 'Remote', departments: ['Engineering'], workplace: 'remote', description: `About ${id}`, postedAt: null, raw: {}, ...extra });
+const get = async (p, headers = {}) => {
+  const r = await fetch(base + p, { headers });
+  const text = await r.text();
+  let json = null;
+  try { json = JSON.parse(text); } catch { /* not json */ }
+  return { status: r.status, headers: r.headers, text, json };
+};
+
+before(async () => {
+  if (skip) return;
+  admin = new pg.Client({ connectionString: url });
+  await admin.connect();
+  await admin.query(`CREATE DATABASE ${dbName}`);
+  const u = new URL(url);
+  u.pathname = `/${dbName}`;
+  db = connect(u.toString());
+  await migrate(db);
+  await syncCatalog(db,
+    [{ id: 'acme', name: 'Acme', website: 'https://acme.test', careers: { careers_url: 'https://acme.test/jobs' }, worldwide_hiring: { status: 'source_verified_worldwide', confidence: 'medium' }, tech_stack: { values: ['javascript'] }, company_size: { band: '51-250' } },
+     { id: 'pageonly', name: 'Page Only', website: 'https://page.test', careers: { careers_url: 'https://page.test/careers' }, worldwide_hiring: { status: 'requires_verification' } }],
+    { acme: { boards: [{ platform: 'greenhouse', token: 'acme', found_via: 'jobs_url' }] },
+      pageonly: { boards: [], careers_page: { url: 'https://page.test/careers' } } },
+  );
+  const boardId = (await db.query('SELECT id FROM boards')).rows[0].id;
+  const run = async (day, jobs) => {
+    const { rows: [r] } = await db.query(`INSERT INTO scan_runs (day, status, finished_at) VALUES ($1, 'running', null) RETURNING id`, [day]);
+    await tx(db, (c) => applyBoardScan(c, { boardId, jobs, day, runId: r.id }));
+    await db.query(`UPDATE scan_runs SET status = 'done', finished_at = now() WHERE id = $1`, [r.id]);
+  };
+  // Night 1 is the baseline; night 2 adds one role and closes another.
+  await run('2026-03-01', [job('a', { postedAt: '2026-01-20T10:00:00Z' }), job('b'), job('c', { title: 'Account Executive' })]);
+  await run('2026-03-02', [job('a', { postedAt: '2026-01-20T10:00:00Z' }), job('c', { title: 'Account Executive' }), job('d', { title: '<img src=x onerror=alert(1)>' })]);
+
+  webDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bl-web-'));
+  fs.writeFileSync(path.join(webDir, 'index.html'), '<!doctype html><title>t</title>');
+  server = createServer(db, { webDir });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  base = `http://127.0.0.1:${server.address().port}`;
+});
+
+after(async () => {
+  if (skip) return;
+  await new Promise((r) => server.close(r));
+  await db.end();
+  await admin.query(`DROP DATABASE ${dbName}`);
+  await admin.end();
+  fs.rmSync(webDir, { recursive: true, force: true });
+});
+
+test('pulse lists every company; baseline roles are not counted as new', { skip }, async () => {
+  const r = await get('/api/pulse');
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get('content-security-policy'), CSP);
+  const P = r.json;
+  assert.equal(P.asOf, '2026-03-02');
+  assert.equal(P.trackingSince, '2026-03-01');
+  assert.equal(P.months.at(-1), '2026-03');
+  const acme = P.companies.find((c) => c.id === 'acme');
+  assert.equal(acme.tracked, 'board');
+  assert.equal(acme.open, 3);
+  assert.equal(acme.new30, 1, 'only d is new; a, b and c were open on the first night');
+  assert.equal(acme.closed30, 1);
+  assert.deepEqual(acme.daily.at(-1), [1, 1]);
+  const total = (ym) => acme.months[P.months.indexOf(ym)].reduce((x, y) => x + y, 0);
+  assert.equal(total('2026-01'), 1, 'a is dated by its board');
+  assert.equal(total('2026-03'), 1, 'd is dated by the night it appeared');
+  assert.equal(acme.undated, 1, 'c has no date and was there on the first night');
+  const page = P.companies.find((c) => c.id === 'pageonly');
+  assert.equal(page.tracked, 'page');
+  assert.equal(page.open, null, 'unknown, not zero');
+  assert.equal(page.months, null);
+});
+
+test('pulse answers 304 to a matching ETag and gzips when asked', { skip }, async () => {
+  const first = await get('/api/pulse', { 'accept-encoding': 'gzip' });
+  assert.equal(first.headers.get('content-encoding'), 'gzip');
+  const etag = first.headers.get('etag');
+  assert.ok(etag);
+  const again = await fetch(base + '/api/pulse', { headers: { 'if-none-match': etag } });
+  assert.equal(again.status, 304);
+});
+
+test('company detail has open roles with states, closed roles and 30 days', { skip }, async () => {
+  const r = await get('/api/companies/acme');
+  assert.equal(r.status, 200);
+  const d = r.json;
+  assert.deepEqual(d.open.map((j) => [j.title.slice(0, 12), j.state]).sort(), [['<img src=x o', 'new'], ['Account Exec', 'open'], ['Backend Engi', 'open']]);
+  assert.equal(d.open.find((j) => j.state === 'new').dept, 'eng', 'an odd title falls back to the board department');
+  assert.equal(d.closed.length, 1);
+  assert.equal(d.closed[0].closedOn, '2026-03-02');
+  assert.equal(d.daily.length, 30);
+  assert.equal(d.boards[0].trackedSince, '2026-03-01');
+  assert.equal((await get('/api/companies/nope')).status, 404);
+  assert.equal((await get('/api/companies/..%2Fetc')).status, 404);
+});
+
+test('postings list pages by id and a posting has its description and history', { skip }, async () => {
+  const one = await get('/api/postings?company=acme&limit=2');
+  assert.equal(one.json.postings.length, 2);
+  assert.ok(one.json.next);
+  const two = await get(`/api/postings?company=acme&limit=2&before=${one.json.next}`);
+  assert.equal(two.json.postings.length, 1);
+  assert.equal(two.json.next, null);
+  const since = await get('/api/postings?since=2026-03-02&state=all');
+  assert.deepEqual(since.json.postings.map((p) => p.url), ['https://jobs.test/d']);
+  const p = await get(`/api/postings/${one.json.postings[0].id}`);
+  assert.equal(p.status, 200);
+  assert.match(p.json.description, /^About /);
+  assert.equal(p.json.events[0].kind, 'opened');
+  assert.equal((await get('/api/postings?since=yesterday')).status, 400);
+  assert.equal((await get('/api/postings?state=deleted')).status, 400);
+  assert.equal((await get('/api/postings/999999')).status, 404);
+});
+
+test('static files are served from web/ only; writes are refused', { skip }, async () => {
+  const idx = await get('/');
+  assert.equal(idx.status, 200);
+  assert.match(idx.headers.get('content-type'), /text\/html/);
+  assert.equal(idx.headers.get('x-frame-options') ?? 'none', 'none');
+  assert.match(idx.headers.get('content-security-policy'), /frame-ancestors 'none'/);
+  assert.equal((await get('/..%2F..%2Fetc%2Fpasswd')).status, 404);
+  assert.equal((await get('/%E0%A4%A')).status, 404);
+  assert.equal((await get('/api/nothing')).status, 404);
+  assert.equal((await fetch(base + '/api/pulse', { method: 'POST' })).status, 405);
+});

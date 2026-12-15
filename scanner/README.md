@@ -71,3 +71,32 @@ Safeguards:
 - **Running twice on one day is harmless.** Unchanged postings produce no events.
 
 `npm test` also runs the database tests when `DATABASE_URL` points at a Postgres where the user can create databases; each run creates a throwaway database and drops it.
+
+## Web server and public API (milestones 3 and 4)
+
+```bash
+DATABASE_URL=postgres://… PORT=3000 node src/server.js   # serves ../web and the API on 127.0.0.1
+```
+
+Everything is public and read-only. Nothing about a visitor is read or stored; the Pulse app keeps
+your watchlist, applied marks, notes and stack in your browser's `localStorage`.
+
+| Endpoint | What it returns |
+|---|---|
+| `GET /api/pulse` | Every company with its facts from `companies.json`, how it is tracked (`board`, `page` or `none`), open roles, new and closed roles in 30 days, roles posted per month by department for 12 months, and new/closed per day for 14 days. One payload for the whole matrix; cached until the next scan finishes, with an ETag. |
+| `GET /api/companies/:id` | One company: its boards, careers page, open roles (with `new`/`reopened` state), roles closed in the last 30 days, and new/closed per day for 30 days. |
+| `GET /api/postings?company=&since=YYYY-MM-DD&state=open\|closed\|all&limit=&before=` | Postings without descriptions, newest first, paged with `before=<id>` (the `next` field). `since` keeps postings opened, changed or reopened on or after that day. |
+| `GET /api/postings/:id` | One posting with its description and its event history. |
+| `GET /health` | Scan health; HTTP 503 when the last scan failed or is late. |
+
+How the numbers are counted, so nothing is guessed:
+
+- **Posted month.** The board's own posted date when it gives one. Workday only says "Posted 12 Days Ago", which is counted back from the day the posting was first seen (shown with `~`). Postings that appeared after a board's first scan are dated by that night. Anything else is undated and left out of the months.
+- **Before tracking began,** only roles still open on the first scan are known, so those months are undercounts. The app fades them.
+- **New roles** are openings recorded after a board's first scan, excluding openings from a list cut short at 2,000 jobs.
+- **Unknown is not zero.** Companies with only a careers page have `open: null` and `months: null`.
+- **Departments** (Engineering, Product & design, Data, Support, Sales & marketing, Other) come from the job title, then the board's department name (`src/depts.js`). Rough, for colouring charts only.
+
+Headers: a Content-Security-Policy lets the page load only its own files and connect only to this
+server and `api.anthropic.com`; no third-party scripts, styles or fonts (the two fonts are in
+`web/fonts/`, SIL Open Font License).

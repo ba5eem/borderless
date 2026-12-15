@@ -1,7 +1,7 @@
 # Borderless — Project Requirements
 
 > Status: **requirements, seed data, a chosen design direction (Pulse) and an agreed architecture (§15).** No application code exists yet.
-> Next phase: milestone 4, public API and Pulse on real data (see §16). Milestone 3 is built; it goes live when the A record exists and `deploy/setup.sh` has run on the droplet. Last updated: 2026-12-15.
+> Next phase: milestone 5, the browser Claude layer (see §16). Milestones 3 and 4 are built; they go live when the A record exists and `deploy/setup.sh` has run on the droplet. Last updated: 2026-12-15.
 
 ---
 
@@ -543,7 +543,12 @@ Code and table descriptions: [`scanner/README.md`](./scanner/README.md). Measure
    - `GET /health` reports `waiting` before the first scan, `ok`, or `failing` (HTTP 503) when the last scan failed, is over 36 hours old, or over half the boards errored, so an uptime monitor can alert.
    - Tested here with systemd and ufw stubbed out: two runs of the setup script, the update script, the web server, status and a backup, as the service user. Not yet run on the droplet itself.
    - Owner steps: add the A record `borderless.cyclebyte.dev → 138.68.15.152`; run the script on the droplet; open `/health`.
-4. **Public API and Pulse on real data.** Read-only API; Pulse showing real companies, postings and history, with unknown values shown as unknown instead of simulated.
+4. **Public API and Pulse on real data.** *Built 2026-12-15.* Read-only API; Pulse showing real companies, postings and history, with unknown values shown as unknown instead of simulated.
+   - API: `/api/pulse`, `/api/companies/:id`, `/api/postings`, `/api/postings/:id` (scanner/README.md). Served by `scanner/src/server.js` with a strict Content-Security-Policy; the app is plain HTML, CSS and JS in `web/` with self-hosted fonts and no build step.
+   - Pulse shows real data only: roles posted per month by department, the watchlist's open roles, daily new and closed roles, and the company × month matrix. Companies with only a careers page show hatched "unknown" cells, not zeros.
+   - Dropped from the mockup until the data exists: forecasts and "likely to hire" (milestone 8), hiring consistency, financial health, growth, confirmed hires, and the combined score (its weights are still an open question, §17).
+   - Limits of the first weeks: months before tracking began count only roles still open on the first night; Workday dates are approximate within 30 days; Rippling, BambooHR and Pinpoint give no dates.
+   - Watchlist, applied marks, notes and your stack stay in the browser (localStorage for now; IndexedDB with export comes in milestone 5).
 5. **Browser Claude layer.** Key storage and Content-Security-Policy, sync since last visit, code filters, Haiku worldwide check and careers-page reading, Sonnet fit scoring, cost estimate before large batches, IndexedDB storage with export/import.
 6. **Owner sign-in and admin.** Emailed codes through Resend, sessions, rescan, add/remove company, fix labels, label write-back.
 7. **Themes and alerts.** Light and terminal themes for Pulse (§9.1); optional push alerts for new worldwide matches.

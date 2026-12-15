@@ -1,10 +1,139 @@
-// Borderless web server. For now it only answers a health check; milestone 4 adds the
-// public read-only API and the Pulse app. It listens on localhost; Caddy serves it over HTTPS.
+// Borderless web server: the public read-only API (milestone 4) and the Pulse app in web/.
+// It listens on localhost; Caddy serves it over HTTPS.
 //
-//   PORT (default 3000), HOST (default 127.0.0.1), DATABASE_URL
+//   PORT (default 3000), HOST (default 127.0.0.1), DATABASE_URL, WEB_DIR (default ../web)
 
 import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import zlib from 'node:zlib';
+import crypto from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 import { connect } from './db.js';
+import { pulseCache, companyDetail, listPostings, postingDetail } from './api.js';
+
+const WEB_DIR = process.env.WEB_DIR || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'web');
+
+// The browser may talk only to this server and to Claude (PROJECT.md §15.4). No third-party
+// scripts, styles, fonts or frames.
+export const CSP = [
+  "default-src 'none'",
+  "script-src 'self'",
+  "style-src 'self'",
+  "font-src 'self'",
+  "img-src 'self' data:",
+  "connect-src 'self' https://api.anthropic.com",
+  "manifest-src 'self'",
+  "base-uri 'none'",
+  "form-action 'none'",
+  "frame-ancestors 'none'",
+].join('; ');
+const SECURITY_HEADERS = {
+  'content-security-policy': CSP,
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'no-referrer',
+  'cross-origin-opener-policy': 'same-origin',
+  'permissions-policy': 'camera=(), microphone=(), geolocation=(), payment=()',
+};
+const TYPES = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.png': 'image/png',
+  '.ico': 'image/x-icon', '.txt': 'text/plain; charset=utf-8',
+};
+const COMPANY_ID = /^[a-z0-9][a-z0-9-]{0,80}$/;
+
+/** Serves files from web/, kept in memory with their gzip form until they change. Paths outside web/ are refused. */
+function staticFiles(dir) {
+  const cache = new Map();
+  return (urlPath) => {
+    let rel;
+    try { rel = urlPath === '/' ? 'index.html' : decodeURIComponent(urlPath).replace(/^\/+/, ''); } catch { return null; }
+    const full = path.resolve(dir, rel);
+    if (!full.startsWith(dir + path.sep)) return null;
+    let stat;
+    try { stat = fs.statSync(full); } catch { return null; }
+    if (!stat.isFile()) return null;
+    const hit = cache.get(full);
+    if (hit && hit.mtime === stat.mtimeMs) return hit;
+    let body;
+    try { body = fs.readFileSync(full); } catch { return null; }
+    const type = TYPES[path.extname(full)] ?? 'application/octet-stream';
+    const f = {
+      body, type, mtime: stat.mtimeMs,
+      gz: /text|json|svg/.test(type) ? zlib.gzipSync(body) : null,
+      etag: '"' + crypto.createHash('sha1').update(body).digest('base64url').slice(0, 16) + '"',
+      immutable: rel.startsWith('fonts/'),
+    };
+    cache.set(full, f);
+    return f;
+  };
+}
+
+export function createServer(db, { webDir = WEB_DIR } = {}) {
+  const pulse = pulseCache();
+  const files = staticFiles(path.resolve(webDir));
+  let pulseGz = { key: null, gz: null };
+
+  return http.createServer(async (req, res) => {
+    const url = new URL(req.url, 'http://localhost');
+    const gzipOk = /\bgzip\b/.test(req.headers['accept-encoding'] ?? '');
+    const send = (code, body, { type = 'application/json; charset=utf-8', cache = 'no-store', etag, gz } = {}) => {
+      if (etag && req.headers['if-none-match'] === etag) {
+        res.writeHead(304, { ...SECURITY_HEADERS, etag, 'cache-control': cache });
+        return res.end();
+      }
+      const raw = typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body);
+      const zipped = gz && gzipOk;
+      const out = zipped ? gz : raw;
+      const headers = { ...SECURITY_HEADERS, 'content-type': type, 'cache-control': cache, 'content-length': Buffer.byteLength(out) };
+      if (gz) headers.vary = 'accept-encoding';
+      if (zipped) headers['content-encoding'] = 'gzip';
+      if (etag) headers.etag = etag;
+      res.writeHead(code, headers);
+      res.end(req.method === 'HEAD' ? undefined : out);
+    };
+    if (req.method !== 'GET' && req.method !== 'HEAD') return send(405, { error: 'method not allowed' });
+    const p = url.pathname;
+    let m;
+    try {
+      if (p === '/health') {
+        const h = await health(db);
+        // 503 lets an uptime monitor alert on a missed or failed night.
+        return send(h.status === 'failing' ? 503 : 200, h);
+      }
+      if (p === '/api/pulse') {
+        const { key, body } = await pulse(db);
+        if (pulseGz.key !== key) pulseGz = { key, gz: zlib.gzipSync(body) };
+        // Changes once a night; browsers revalidate with the ETag.
+        return send(200, body, { etag: `"pulse-${key}"`, cache: 'public, no-cache', gz: pulseGz.gz });
+      }
+      if ((m = /^\/api\/companies\/([^/]+)$/.exec(p))) {
+        if (!COMPANY_ID.test(m[1])) return send(404, { error: 'not found' });
+        const d = await companyDetail(db, m[1]);
+        return d ? send(200, d, { cache: 'public, max-age=300' }) : send(404, { error: 'not found' });
+      }
+      if (p === '/api/postings') {
+        const q = Object.fromEntries(url.searchParams);
+        if (q.since && !/^\d{4}-\d{2}-\d{2}$/.test(q.since)) return send(400, { error: 'since must be YYYY-MM-DD' });
+        if (q.company && !COMPANY_ID.test(q.company)) return send(400, { error: 'company is a company id' });
+        if (q.before && !/^\d{1,18}$/.test(q.before)) return send(400, { error: 'before is a posting id' });
+        if (q.state && !['open', 'closed', 'all'].includes(q.state)) return send(400, { error: 'state is open, closed or all' });
+        return send(200, await listPostings(db, q), { cache: 'public, max-age=300' });
+      }
+      if ((m = /^\/api\/postings\/(\d{1,18})$/.exec(p))) {
+        const d = await postingDetail(db, m[1]);
+        return d ? send(200, d, { cache: 'public, max-age=300' }) : send(404, { error: 'not found' });
+      }
+      if (p.startsWith('/api/')) return send(404, { error: 'not found' });
+      const f = files(p);
+      if (f) return send(200, f.body, { type: f.type, etag: f.etag, gz: f.gz, cache: f.immutable ? 'public, max-age=31536000, immutable' : 'no-cache' });
+      return send(404, 'Not found\n', { type: 'text/plain; charset=utf-8' });
+    } catch (err) {
+      console.error(err);
+      return send(500, { error: 'internal error' });
+    }
+  });
+}
 
 // The nightly run is late if the last finished one is older than this.
 const STALE_AFTER_HOURS = 36;
@@ -37,31 +166,6 @@ export async function health(db, now = new Date()) {
     last_scan: last ? { day: last.day, status: last.status, finished_at: last.finished_at, stats: last.stats } : null,
     ...counts,
   };
-}
-
-export function createServer(db) {
-  return http.createServer(async (req, res) => {
-    const send = (code, body, type = 'application/json; charset=utf-8') => {
-      res.writeHead(code, { 'content-type': type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
-      res.end(typeof body === 'string' ? body : JSON.stringify(body, null, 2));
-    };
-    const url = new URL(req.url, 'http://localhost');
-    if (req.method !== 'GET' && req.method !== 'HEAD') return send(405, { error: 'method not allowed' });
-    try {
-      if (url.pathname === '/health') {
-        const h = await health(db);
-        // 503 lets an uptime monitor alert on a missed or failed night.
-        return send(h.status === 'failing' ? 503 : 200, h);
-      }
-      if (url.pathname === '/') {
-        return send(200, 'Borderless is collecting job history. The app arrives in milestone 4. Status: /health\n', 'text/plain; charset=utf-8');
-      }
-      return send(404, { error: 'not found' });
-    } catch (err) {
-      console.error(err);
-      return send(500, { error: 'internal error' });
-    }
-  });
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

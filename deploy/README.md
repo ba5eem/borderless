@@ -16,7 +16,7 @@ One droplet runs everything: PostgreSQL, the nightly scan, the web server and Ca
 
    Once the code is merged into the default branch, drop `--branch` (and use that branch in the URL).
    The script starts the first scan in the background; it takes about 4 minutes.
-3. **Check** `https://borderless.cyclebyte.dev/health`. It says `waiting` until the first scan
+3. **Check** `https://borderless.cyclebyte.dev/` (the Pulse app) and `/health`. Health says `waiting` until the first scan
    finishes, then `ok`. Caddy gets the certificate on the first HTTPS request after DNS resolves.
 4. **Optional:** point a free uptime monitor (UptimeRobot, Better Stack) at `/health`. It returns
    HTTP 503 when the last scan failed, is over 36 hours old, or more than half the boards errored.
