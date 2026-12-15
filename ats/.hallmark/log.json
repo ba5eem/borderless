@@ -1,0 +1,31 @@
+[
+ {
+  "shape": "conversational-faq",
+  "theme": "blueprint",
+  "axes": "mid/geometric-sans/neutral",
+  "hero": "stage",
+  "nav": "edge-aligned",
+  "footer": "mast",
+  "imagery": "product-captures",
+  "photos": [],
+  "entry": "site/index.html",
+  "fingerprint": "634ee4",
+  "sections": [
+   "hero",
+   "what-can-it-read",
+   "what-does-it-check",
+   "what-does-a-parser-see",
+   "score",
+   "privacy",
+   "myths",
+   "close"
+  ],
+  "signature": "the parser reading of a resume beside the page",
+  "waived": [
+   "23"
+  ],
+  "prompt": "marketing site for a free private AI-free ATS scanner",
+  "date": "2026-12-15",
+  "mode": "build"
+ }
+]

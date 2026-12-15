@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Éleve ATS Scanner — scan</title>
+<link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="./app.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to the scanner</a>
+<header class="bar">
+  <div class="bar-in">
+    <a class="mark" href="../site/">Éleve</a>
+    <nav aria-label="App">
+      <button type="button" class="navlink" data-view="scan" aria-current="page">Scan</button>
+      <button type="button" class="navlink" data-view="library">Library</button>
+      <button type="button" class="navlink" data-view="history">History</button>
+      <button type="button" class="navlink" data-view="settings">Settings</button>
+      <a class="navlink" href="../site/">How it works</a>
+    </nav>
+    <p class="local">Runs on this device. Nothing is uploaded.</p>
+  </div>
+</header>
+<noscript><p class="wrap notice">The scanner runs in your browser and needs JavaScript. Your files are never sent anywhere. You can also use the command-line version: <code>node scripts/cli.mjs resume.pdf --job job.txt</code>.</p></noscript>
+<main id="main" class="wrap"></main>
+<script type="module" src="./app.js"></script>
+</body>
+</html>
