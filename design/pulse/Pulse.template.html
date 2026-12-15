@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Borderless E — Pulse</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..100,400..700&family=Red+Hat+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0F141B} a{color:#7FB7FF} a:hover{color:#B9D7FF}
+.E *{box-sizing:border-box} .E button{font:inherit;color:inherit;cursor:pointer} .E select,.E input,.E textarea{font:inherit;color:inherit} .E :focus-visible{outline:2px solid #7FB7FF;outline-offset:1px}
+.E ::-webkit-scrollbar{width:9px;height:9px} .E ::-webkit-scrollbar-thumb{background:#2A3746} .m{font-family:'Red Hat Mono',ui-monospace,monospace;font-variant-numeric:tabular-nums}
+.h{font-stretch:80%;font-weight:600;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#C3CCD6} .mut{color:#8E9BAA}
+.sg{border:1px solid #2C3A4A;background:#141B24;height:28px;padding:0 10px;margin-left:-1px;font-size:12.5px;color:#C3CCD6} .sg:hover{background:#1C2632} .sg.on{background:#E3E8EE;color:#0F141B;border-color:#E3E8EE;position:relative;font-weight:600}
+.se{border:1px solid #2C3A4A;background:#141B24;height:28px;padding:0 4px;font-size:12.5px}
+.sim{font:500 10px/1 'Red Hat Mono',monospace;letter-spacing:.06em;color:#F0D27E;border:1px solid #8C7A3E;padding:3px 5px;text-transform:uppercase;white-space:nowrap} .real{font:500 10px/1 'Red Hat Mono',monospace;letter-spacing:.06em;color:#7FB7FF;border:1px solid #3B5F8C;padding:3px 5px;text-transform:uppercase;white-space:nowrap}
+.mx{width:100%;border-collapse:separate;border-spacing:0;table-layout:fixed} .mx th,.mx td{padding:0;height:26px;border-bottom:1px solid #1A232E;vertical-align:middle} .mx thead th{position:sticky;top:0;background:#141B24;z-index:2;height:30px;font:500 10.5px 'Red Hat Mono',monospace;color:#8E9BAA;text-align:center;border-bottom:1px solid #2C3A4A}
+.mx tbody tr:hover td,.mx tbody tr:hover th{background:#18212C} .mx tr.sel td,.mx tr.sel th{background:#1E2B3B} .rn{border:0;background:none;width:100%;text-align:left;padding:0 6px 0 10px;height:26px;display:flex;gap:7px;align-items:center;font-weight:500;overflow:hidden} .rn span.t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sel .rn{box-shadow:inset 3px 0 0 #7FB7FF} .w .rn .t::after{content:' ★';color:#7FB7FF;font-size:10px}
+.cg{width:9px;height:9px;border-radius:50%;border:1.5px solid #6B7887;flex:none} .k-medium .cg{background:#7FB7FF;border-color:#7FB7FF} .k-low .cg{background:#3B5F8C;border-color:#7FB7FF} .s-reg .cg{background:#E8835B;border-color:#E8835B}
+.hc{display:block;height:20px;margin:0 1px} .fc .hc{outline:1px dashed #F0D27E;outline-offset:-1px} .pp{display:inline-block;width:6px;height:10px;background:#263344;margin-right:1px} .pp.on{background:#AFC0D2} .op.on{background:#7FB7FF}
+.fr{height:6px;background:#1F2A37} .fr>span{display:block;height:6px} .fresh>span{background:#7FB7FF} .mid>span{background:#4E77A8} .old>span{background:#46698F}
+.eng{background:#6EA8FE} .pd{background:#C792EA} .dat{background:#4CC9B0} .sup{background:#E8B04B} .gtm{background:#EF7B7B}
+.jb{border:1px solid #3A4A5C;background:#141B24;height:26px;padding:0 9px;font-size:12px;white-space:nowrap} .jb:hover{border-color:#E3E8EE} .ap .jt{text-decoration:line-through;color:#8E9BAA} .lim .sc{color:#F09A77} .ww .sc{color:#9FE0C9}
+.dl .ln{position:absolute;left:0;right:0;top:50%;border-top:1px solid #3A4A5C} .sd{position:absolute;top:50%;width:10px;height:10px;border-radius:50%;transform:translate(-50%,-50%);background:#F0D27E} .sd.real{background:#7FB7FF;border:0;padding:0} .sd.unk{background:none;border:1.5px dashed #6B7887;left:0!important}
+@media(max-width:1100px){.E{height:auto!important}.Et{grid-template-columns:minmax(0,1fr)!important}.Eb{flex-direction:column!important}.Ed{width:100%!important;border-left:0!important}.Em{max-height:620px}}
+</style>
+</helmet>
+<div class="E" style="height: 100vh; display: flex; flex-direction: column; background: #0F141B; color: #E3E8EE; font: 400 13px/1.4 'Archivo', 'Arial Narrow', Arial, sans-serif">
+
+<header style="display: flex; align-items: center; gap: 8px 14px; padding: 8px 14px; border-bottom: 1px solid #243040; flex-wrap: wrap; flex: none">
+<span style="font-weight: 700; font-size: 16px; font-stretch: 85%; letter-spacing: .02em">BORDERLESS <span style="color: #7FB7FF">PULSE</span></span>
+<input type="search" aria-label="Search companies" value="{{q}}" onChange="{{onQ}}" placeholder="Search 569 companies" style="height: 28px; width: 200px; background: #141B24; border: 1px solid #2C3A4A; padding: 0 9px">
+<div style="display: flex; padding-left: 1px"><sc-for list="{{statusOpts}}" as="o" hint-placeholder-count="4"><button class="sg {{o.cls}}" onClick="{{o.pick}}" title="{{o.label}}">{{o.tiny}} <span class="m" style="font-size: 11px; opacity: .75">{{o.n}}</span></button></sc-for></div>
+<select class="se" aria-label="Tech stack" value="{{fTech}}" onChange="{{onTech}}"><option value="all">Any stack</option><option value="javascript">javascript</option><option value="sql">sql</option><option value="python">python</option><option value="go">go</option><option value="ruby">ruby</option><option value="php">php</option><option value="java">java</option><option value="cloud">cloud</option><option value="devops">devops</option><option value="mobile">mobile</option></select>
+<select class="se" aria-label="Company size" value="{{fSize}}" onChange="{{onSize}}"><option value="all">Any size</option><option value="1-10">1-10</option><option value="11-50">11-50</option><option value="51-250">51-250</option><option value="251-1000">251-1000</option><option value="1001-5000">1001-5000</option><option value="5001-10000">5001-10000</option><option value="10000+">10000+</option><option value="unknown">unknown</option></select>
+<select class="se" aria-label="Remote model" value="{{fRemote}}" onChange="{{onRemote}}"><option value="all">Any model</option><option value="fully_remote">Fully remote</option><option value="remote_first">Remote-first</option><option value="remote_friendly">Remote-friendly</option><option value="hybrid">Hybrid</option></select>
+<div style="display: flex; padding-left: 1px"><button class="sg {{tWatch.cls}}" onClick="{{tWatch.flip}}" aria-pressed="{{tWatch.on}}">★ Watchlist</button><button class="sg {{tWarn.cls}}" onClick="{{tWarn.flip}}" aria-pressed="{{tWarn.on}}">ATS warning</button></div>
+<select class="se" aria-label="Sort rows" value="{{sortP}}" onChange="{{onSortP}}"><option value="next">Sort: likely to hire next 90 days (sim)</option><option value="name">Sort: name</option><option value="fit">Sort: stack fit</option><option value="updated">Sort: freshest evidence</option><option value="size">Sort: size</option></select>
+<span class="m mut" style="margin-left: auto; font-size: 11.5px">{{shown}} of {{total}} · 15 Dec 2026</span>
+</header>
+
+<div class="Et" style="display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr) minmax(0, 1fr); gap: 1px; background: #243040; border-bottom: 1px solid #243040; flex: none">
+<section style="background: #141B24; padding: 9px 14px 8px">
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 8px"><h2 class="h" style="margin: 0">Roles posted per month · by department</h2><span style="display: flex; gap: 6px; align-items: center"><span style="display: flex; padding-left: 1px"><sc-for list="{{demOpts}}" as="o" hint-placeholder-count="2"><button class="sg {{o.cls}}" onClick="{{o.pick}}" style="height: 22px; font-size: 11.5px">{{o.label}}</button></sc-for></span><span class="sim">Simulated</span></span></div>
+<div style="display: flex; gap: 3px; align-items: flex-end; height: 104px; margin-top: 8px">
+<sc-for list="{{demand}}" as="d" hint-placeholder-count="15"><div title="{{d.tip}}" style="flex: 1; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: stretch; {{d.fcStyle}}"><span class="m" style="font-size: 9.5px; color: #8E9BAA; text-align: center">{{d.total}}</span><div style="height: {{d.h}}%; display: flex; flex-direction: column-reverse; opacity: {{d.op}}"><sc-for list="{{d.segs}}" as="g" hint-placeholder-count="5"><span class="{{g.k}}" style="height: {{g.h}}%; display: block"></span></sc-for></div></div></sc-for>
+</div>
+<div class="m mut" style="display: flex; gap: 3px; font-size: 9.5px; margin-top: 2px"><sc-for list="{{demand}}" as="d" hint-placeholder-count="15"><span style="flex: 1; text-align: center; {{d.lblStyle}}">{{d.m}}</span></sc-for></div>
+<div style="display: flex; gap: 10px; flex-wrap: wrap; margin-top: 5px; font-size: 11.5px; color: #C3CCD6"><sc-for list="{{depts}}" as="k" hint-placeholder-count="5"><span style="display: flex; gap: 5px; align-items: center"><span class="{{k.k}}" style="width: 9px; height: 9px; display: inline-block"></span>{{k.l}}</span></sc-for><span style="color: #F0D27E">dashed = forecast Q1 2027</span></div>
+</section>
+<section style="background: #141B24; padding: 9px 14px 8px">
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 8px"><h2 class="h" style="margin: 0">Watchlist · likely to hire by March</h2><span class="sim">Forecast</span></div>
+<div style="display: flex; flex-direction: column; gap: 3px; margin-top: 8px">
+<sc-for list="{{next90}}" as="r" hint-placeholder-count="8"><button onClick="{{r.pick}}" style="display: grid; grid-template-columns: 112px minmax(0, 1fr) 22px; gap: 8px; align-items: center; border: 0; background: none; padding: 0; text-align: left"><span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500">{{r.name}}</span><span style="height: 9px; background: #1F2A37; display: block"><span style="display: block; height: 9px; width: {{r.w}}%; background: #F0D27E"></span></span><span class="m" style="font-size: 11.5px; text-align: right">{{r.n}}</span></button></sc-for>
+</div>
+<div class="mut" style="font-size: 11.5px; margin-top: 4px">Expected roles Jan–Mar 2027, from each company's simulated past pattern.</div>
+</section>
+<section style="background: #141B24; padding: 9px 14px 8px">
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 8px"><h2 class="h" style="margin: 0">Daily changes · 14 days</h2><span class="sim">Simulated</span></div>
+<div style="display: flex; gap: 3px; height: 112px; margin-top: 8px">
+<sc-for list="{{days}}" as="d" hint-placeholder-count="14"><div title="{{d.tip}}" style="flex: 1; display: flex; flex-direction: column"><div style="flex: 1; display: flex; flex-direction: column; justify-content: flex-end; align-items: center"><span class="m" style="font-size: 9.5px; color: #9FE0C9">{{d.nw}}</span><span style="width: 100%; height: {{d.nh}}%; background: #4CC9B0; display: block"></span></div><div style="height: 1px; background: #8E9BAA"></div><div style="height: 34%; display: flex; flex-direction: column; align-items: center"><span style="width: 100%; height: {{d.rh}}%; background: #EF7B7B; display: block"></span><span class="m" style="font-size: 9.5px; color: #F2A3A3">{{d.rmText}}</span></div></div></sc-for>
+</div>
+<div class="m mut" style="display: flex; justify-content: space-between; font-size: 9.5px"><span>Dec 02</span><span>Dec 08</span><span>today</span></div>
+<div style="font-size: 11.5px; margin-top: 3px"><span style="color: #9FE0C9">▲ new roles {{newSum}}</span> · <span style="color: #F2A3A3">▼ removed {{rmSum}}</span> <span class="mut">across companies shown</span></div>
+</section>
+</div>
+
+<div class="Eb" style="flex: 1; min-height: 0; display: flex">
+<section class="Em" style="flex: 1; min-width: 0; min-height: 0; overflow: auto; background: #141B24" aria-label="Company hiring matrix">
+<table class="mx" style="min-width: 820px">
+<thead><tr><th scope="col" style="width: 22%; text-align: left; padding-left: 10px">Company · {{shown}}</th><th scope="col" style="width: 8%" title="How recent the worldwide evidence is. Real.">Evidence</th><th scope="col" style="width: 7%" title="Size band. Real.">Size</th><th scope="col" style="width: 6%" title="Stack tags shared with you. Real.">Your stack</th><th scope="col" style="width: 3%">J</th><th scope="col" style="width: 3%">F</th><th scope="col" style="width: 3%">M</th><th scope="col" style="width: 3%">A</th><th scope="col" style="width: 3%">M</th><th scope="col" style="width: 3%">J</th><th scope="col" style="width: 3%">J</th><th scope="col" style="width: 3%">A</th><th scope="col" style="width: 3%">S</th><th scope="col" style="width: 3%">O</th><th scope="col" style="width: 3%">N</th><th scope="col" style="width: 3%">D</th><th scope="col" style="width: 3%; color: #F0D27E">J'</th><th scope="col" style="width: 3%; color: #F0D27E">F'</th><th scope="col" style="width: 3%; color: #F0D27E">M'</th><th scope="col" style="width: 8%">Open</th></tr></thead>
+<tbody>
+<sc-for list="{{mrows}}" as="r" hint-placeholder-count="20">
+<tr class="{{r.cls}}">
+<th scope="row" style="font-weight: 500"><button class="rn" onClick="{{r.pick}}"><span class="cg"></span><span class="t">{{r.name}}</span></button></th>
+<td style="padding: 0 8px" title="{{r.ageTip}}"><div class="fr {{r.ageCls}}"><span style="width: {{r.ageW}}%"></span></div></td>
+<td style="text-align: center" title="{{r.size}}"><sc-for list="{{r.sz}}" as="p" hint-placeholder-count="7"><span class="pp {{p}}" style="width: 4px"></span></sc-for></td>
+<td style="text-align: center" title="{{r.ovTip}}"><sc-for list="{{r.ov}}" as="p" hint-placeholder-count="4"><span class="pp op {{p}}"></span></sc-for></td>
+<sc-for list="{{r.heat}}" as="h" hint-placeholder-count="12"><td title="{{h.tip}}"><span class="hc" style="background: {{h.bg}}"></span></td></sc-for>
+<sc-for list="{{r.fc}}" as="h" hint-placeholder-count="3"><td class="fc" title="{{h.tip}}"><span class="hc" style="background: {{h.bg}}"></span></td></sc-for>
+<td style="padding: 0 8px"><div style="display: flex; gap: 5px; align-items: center"><span style="flex: 1; height: 6px; background: #1F2A37; display: block"><span style="display: block; height: 6px; width: {{r.openW}}%; background: #F0D27E"></span></span><span class="m" style="font-size: 11px; width: 10px">{{r.open}}</span></div></td>
+</tr>
+</sc-for>
+</tbody>
+</table>
+<div style="display: flex; gap: 14px; align-items: center; flex-wrap: wrap; padding: 8px 10px; font-size: 11.5px; color: #8E9BAA">
+<sc-if value="{{mMore}}" hint-placeholder-val="{{true}}"><button class="sg" onClick="{{mMoreFn}}">Show 60 more rows</button></sc-if>
+<span><span class="real">Real</span> evidence, size, your stack</span>
+<span style="display: flex; gap: 4px; align-items: center"><span class="sim">Simulated</span> roles per month: <sc-for list="{{rampKey}}" as="k" hint-placeholder-count="9"><span style="width: 12px; height: 10px; display: inline-block; background: {{k}}"></span></sc-for> 0 → 8+</span>
+</div>
+</section>
+
+<aside class="Ed" style="width: 400px; flex: none; border-left: 1px solid #243040; overflow-y: auto; background: #0F141B">
+<div style="padding: 12px 16px 10px; border-bottom: 1px solid #243040">
+<div style="display: flex; gap: 10px; align-items: flex-start"><div style="flex: 1; min-width: 0"><h1 style="margin: 0; font-size: 23px; line-height: 1.15; font-stretch: 85%; font-weight: 700">{{c.name}}</h1><div style="display: flex; gap: 12px; margin-top: 3px; flex-wrap: wrap"><a href="{{c.site}}" target="_blank" rel="noopener">{{c.siteHost}}</a><a href="{{c.careers}}" target="_blank" rel="noopener">Careers</a></div></div><button class="jb" onClick="{{c.toggleWatch}}" aria-pressed="{{c.watched}}">★ {{c.watchLabel}}</button></div>
+<div class="{{c.cls}}" style="display: flex; gap: 7px; align-items: center; margin-top: 7px"><span class="cg"></span><strong>{{c.statusLabel}}</strong><span class="mut">· {{c.conf}} confidence</span></div>
+<sc-if value="{{c.warn}}" hint-placeholder-val="{{false}}"><div style="margin-top: 7px; padding: 5px 8px; background: #3A1F17; color: #F6B79C; font-size: 12.5px">ATS warning · applications go through {{c.atsLabel}}</div></sc-if>
+</div>
+
+<section style="padding: 10px 16px 12px; border-bottom: 1px solid #243040">
+<div style="display: flex; justify-content: space-between; align-items: center"><h2 class="h" style="margin: 0">Profile</h2><span class="real">Real · unverified</span></div>
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 8px">
+<div><div class="mut" style="font-size: 11.5px">Evidence</div><div class="m" style="font-size: 13px">{{c.updated}}</div><div class="fr {{dAgeCls}}" style="margin-top: 3px"><span style="width: {{dAgeW}}%"></span></div></div>
+<div><div class="mut" style="font-size: 11.5px">Size</div><div class="m" style="font-size: 13px">{{c.size}}</div><div style="margin-top: 2px"><sc-for list="{{dSz}}" as="p" hint-placeholder-count="7"><span class="pp {{p}}" style="width: 8px; height: 6px"></span></sc-for></div></div>
+<div><div class="mut" style="font-size: 11.5px">Remote model</div><div style="font-size: 13px">{{c.remoteLabel}}</div></div>
+</div>
+<div style="margin-top: 8px; font-size: 12.5px"><span class="mut">Stack</span> <span class="m" style="font-size: 12px">{{c.techText}}</span></div>
+<div style="font-size: 12.5px"><span class="mut">Overlap with you</span> <span style="color: #7FB7FF">{{c.overlapText}}</span></div>
+</section>
+
+<section style="padding: 10px 16px 12px; border-bottom: 1px solid #243040">
+<div style="display: flex; justify-content: space-between; align-items: center"><h2 class="h" style="margin: 0">Last 30 days · posted vs removed</h2><span class="sim">Simulated</span></div>
+<div style="display: flex; gap: 2px; height: 62px; margin-top: 8px">
+<sc-for list="{{d30}}" as="d" hint-placeholder-count="30"><div title="{{d.tip}}" style="flex: 1; display: flex; flex-direction: column"><div style="flex: 1; display: flex; align-items: flex-end"><span style="width: 100%; height: {{d.nh}}%; background: #4CC9B0; display: block"></span></div><div style="height: 1px; background: #6B7887"></div><div style="height: 30%"><span style="width: 100%; height: {{d.rh}}%; background: #EF7B7B; display: block"></span></div></div></sc-for>
+</div>
+<div class="m mut" style="display: flex; justify-content: space-between; font-size: 9.5px"><span>Nov 16</span><span>today</span></div>
+<div style="margin-top: 8px; font-size: 11.5px" class="mut">Department mix of 2026 roles</div>
+<div style="display: flex; height: 12px; margin-top: 3px"><sc-for list="{{dMix}}" as="g" hint-placeholder-count="5"><span class="{{g.k}}" title="{{g.l}} {{g.p}}%" style="width: {{g.p}}%; display: block"></span></sc-for></div>
+<div style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 3px; font-size: 11px; color: #C3CCD6"><sc-for list="{{dMix}}" as="g" hint-placeholder-count="5"><span>{{g.l}} <span class="m">{{g.p}}%</span></span></sc-for></div>
+<div style="display: flex; gap: 16px; margin-top: 8px; font-size: 12.5px"><span><strong class="m" style="font-size: 16px">{{c.confirmed}}</strong> confirmed hires</span><span class="mut"><strong class="m" style="font-size: 16px; color: #E3E8EE">{{c.est}}</strong> estimated</span><span class="mut">Health <span style="color: #E3E8EE">{{c.health}}</span></span></div>
+</section>
+
+<section style="padding: 10px 16px 12px; border-bottom: 1px solid #243040">
+<div style="display: flex; justify-content: space-between; align-items: baseline"><h2 class="h" style="margin: 0">Score inputs</h2><span><strong class="m" style="font-size: 18px">{{c.score}}</strong> <span class="mut" style="font-size: 11.5px">{{c.scoreKnown}}/7 known</span></span></div>
+<div style="display: flex; flex-direction: column; margin-top: 6px">
+<sc-for list="{{dots}}" as="r" hint-placeholder-count="7"><div style="display: grid; grid-template-columns: 140px minmax(0, 1fr) 30px; gap: 8px; align-items: center; height: 20px" title="{{r.cert}}: {{r.how}}"><span style="font-size: 12.5px">{{r.label}}</span><div class="dl" style="position: relative; height: 14px"><span class="ln"></span><span class="sd {{r.cls}}" style="left: {{r.w}}%"></span></div><span class="m" style="font-size: 11.5px; text-align: right">{{r.val}}</span></div></sc-for>
+</div>
+<div class="mut" style="font-size: 11.5px; margin-top: 4px"><span style="color: #7FB7FF">●</span> real-derived · <span style="color: #F0D27E">●</span> simulated · dashed = unknown, not scored</div>
+</section>
+
+<section style="padding: 10px 16px 12px; border-bottom: 1px solid #243040">
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap"><h2 class="h" style="margin: 0">Roles · {{jobsN}}</h2><div style="display: flex; gap: 6px; align-items: center"><button class="sg {{tWW.cls}}" onClick="{{tWW.flip}}" aria-pressed="{{tWW.on}}" style="height: 24px">Worldwide</button><button class="sg {{tHide.cls}}" onClick="{{tHide.flip}}" aria-pressed="{{tHide.on}}" style="height: 24px">Hide applied</button><span class="sim">Sim</span></div></div>
+<sc-for list="{{jobs}}" as="j" hint-placeholder-count="3"><div class="{{j.cls}}" style="display: flex; gap: 10px; align-items: center; padding: 6px 0; border-bottom: 1px solid #1A232E"><div style="flex: 1; min-width: 0"><div class="jt" style="font-weight: 600">{{j.title}}</div><div style="font-size: 12px" class="mut"><span class="sc" style="font-weight: 600">{{j.scope}}</span> · <span class="m">{{j.posted}}</span> · {{j.state}}</div></div><button class="jb" onClick="{{j.toggle}}">{{j.btn}}</button></div></sc-for>
+<sc-if value="{{noJobs}}" hint-placeholder-val="{{false}}"><p class="mut" style="margin: 6px 0 0">No open roles. Its row in the matrix shows when it usually hires.</p></sc-if>
+</section>
+
+<section style="padding: 10px 16px 16px">
+<h2 class="h" style="margin: 0 0 5px">Evidence</h2>
+<p style="margin: 0; font-size: 12.5px; color: #C3CCD6">{{c.basis}} <a href="{{c.ev}}" target="_blank" rel="noopener">Open source</a></p>
+<sc-for list="{{c.flags}}" as="f" hint-placeholder-count="1"><div style="display: flex; gap: 7px; margin-top: 5px; font-size: 12.5px; color: #F6B79C"><span>▲</span><span>{{f.text}}</span></div></sc-for>
+<label class="h" for="e-note" style="display: block; margin-top: 10px">Private note</label>
+<textarea id="e-note" rows="2" value="{{c.note}}" onChange="{{c.onNote}}" placeholder="Who you know there, when to check back" style="width: 100%; margin-top: 4px; background: #141B24; border: 1px solid #2C3A4A; padding: 6px 8px; resize: vertical"></textarea>
+</section>
+</aside>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+/*CORE*/
+renderVals() {
+  const v = this.vm(), s = this.state, sortP = s.sortP || 'next', c = this.db().find((x) => x.id === s.sel) || this.db()[0];
+  const RAMP = ['#18222E', '#1B3346', '#1F4658', '#245B66', '#2F7470', '#4A8E75', '#78A976', '#B8C27A', '#F0D27E'], col = (n) => RAMP[Math.min(8, Math.max(0, n))];
+  const tiny = { all: 'All', source_verified_worldwide: 'Sourced', requires_verification: 'Unproven', likely_region_restricted: 'Regional' };
+  const fsum = (x) => this.fcast(x).reduce((a, b) => a + b, 0);
+  let list = this.filtered();
+  if (sortP === 'next') list = list.slice().sort((a, b) => fsum(b) - fsum(a) || a.name.localeCompare(b.name));
+  else if (sortP !== s.sort) { const o = this.state.sort; this.state.sort = sortP; list = this.filtered(); this.state.sort = o; }
+  const fresh = (x) => { const y = this.yr(x.updated); if (y === null) return { w: 0, cls: 'na', tip: 'No dated evidence' }; const age = 2026.96 - y; return { w: Math.max(5, Math.round(100 - age / 9 * 100)), cls: age < 1 ? 'fresh' : age < 3 ? 'mid' : 'old', tip: 'Evidence last updated ' + x.updated }; };
+  const sz = (x) => [0, 1, 2, 3, 4, 5, 6].map((i) => (x.sizeIdx !== 7 && i <= x.sizeIdx ? 'on' : ''));
+  const lim = s.mlim || 60, maxOpen = 8;
+  const mrows = list.slice(0, lim).map((x) => { const f = fresh(x), F = this.fcast(x); return { name: x.name, cls: (x.id === c.id ? 'sel ' : '') + (this.W(x.id) ? 'w ' : '') + 'k-' + x.conf + ' s-' + this.L.sk[x.status], pick: () => this.setState({ sel: x.id }),
+    ageW: f.w, ageCls: f.cls, ageTip: f.tip, size: 'Size ' + x.size, sz: sz(x), ov: [0, 1, 2, 3].map((i) => (i < x.overlap.length ? 'on' : '')), ovTip: x.tech.length ? x.overlap.length + ' of your stack tags: ' + (x.overlap.join(', ') || 'none') : 'No stack data',
+    heat: x.sim.season.map((n, i) => ({ bg: col(n), tip: this.MON[i] + ' 2026: ' + n + ' roles (simulated)' })), fc: F.map((n, i) => ({ bg: col(n), tip: this.MON[i] + ' 2027 forecast: ' + n + ' roles' })), open: x.sim.jobs.length, openW: Math.min(100, x.sim.jobs.length / maxOpen * 100) }; });
+  const depts = this.DEPTS.map((d) => ({ l: d[0], k: d[1] }));
+  const agg = Array.from({ length: 15 }, () => [0, 0, 0, 0, 0]);
+  const dem = s.dem || 'watch', dlist = dem === 'watch' ? this.db().filter((x) => this.W(x.id)) : list;
+  dlist.forEach((x) => { const mx = this.mix(x), F = this.fcast(x); for (let m = 0; m < 15; m++) { const n = m < 12 ? x.sim.season[m] : F[m - 12]; mx.forEach((p, k) => { agg[m][k] += n * p; }); } });
+  const amax = Math.max(1, ...agg.map((a) => a.reduce((p, q) => p + q, 0)));
+  const demand = agg.map((a, m) => { const t = a.reduce((p, q) => p + q, 0), fc = m >= 12; return { m: this.MON[m % 12].slice(0, 1) + (fc ? "'" : ''), total: Math.round(t), h: Math.round(t / amax * 82), op: fc ? 0.55 : 1, fcStyle: fc ? 'outline: 1px dashed #F0D27E; outline-offset: 1px' : '', lblStyle: fc ? 'color: #F0D27E' : '', tip: this.MON[m % 12] + (fc ? ' 2027 forecast' : ' 2026') + ': ' + Math.round(t) + ' roles', segs: a.map((n, k) => ({ k: this.DEPTS[k][1], h: t ? Math.round(n / t * 1000) / 10 : 0 })) }; });
+  const wl = this.db().filter((x) => this.W(x.id)).map((x) => ({ x, n: fsum(x) })).sort((a, b) => b.n - a.n).slice(0, 8), wmax = Math.max(1, ...wl.map((r) => r.n));
+  const next90 = wl.map((r) => ({ name: r.x.name, n: r.n, w: Math.round(r.n / wmax * 100), pick: () => this.setState({ sel: r.x.id }) }));
+  const D = Array.from({ length: 14 }, () => ({ nw: 0, rm: 0 }));
+  list.forEach((x) => this.daily(x, 14).forEach((d, i) => { D[i].nw += d.nw; D[i].rm += d.rm; }));
+  const dmax = Math.max(1, ...D.map((d) => Math.max(d.nw, d.rm)));
+  const days = D.slice().reverse().map((d, i) => ({ nw: d.nw || '', rmText: d.rm || '', nh: Math.round(d.nw / dmax * 82), rh: Math.round(d.rm / dmax * 70), tip: this.day(13 - i) + ': ' + d.nw + ' new, ' + d.rm + ' removed' }));
+  const C30 = this.daily(c, 30).reverse(), cmax = Math.max(1, ...C30.map((d) => Math.max(d.nw, d.rm)));
+  const fd = fresh(c);
+  return { ...v, tabs: null, is: null, sortP, onSortP: (e) => this.setState({ sortP: e.target.value }),
+    statusOpts: v.statusOpts.map((o) => ({ ...o, tiny: tiny[o.k] })), mrows, mMore: list.length > lim, mMoreFn: () => this.setState({ mlim: lim + 60 }),
+    demand, depts, demOpts: [['watch', 'Watchlist'], ['shown', 'All shown']].map((o) => ({ label: o[1], cls: dem === o[0] ? 'on' : '', pick: () => this.setState({ dem: o[0] }) })), next90, days, newSum: D.reduce((a, d) => a + d.nw, 0), rmSum: D.reduce((a, d) => a + d.rm, 0), rampKey: RAMP,
+    d30: C30.map((d, i) => ({ nh: Math.round(d.nw / cmax * 100), rh: Math.round(d.rm / cmax * 100), tip: this.day(29 - i) + ': ' + d.nw + ' new, ' + d.rm + ' removed' })),
+    dMix: this.mix(c).map((p, k) => ({ k: this.DEPTS[k][1], l: this.DEPTS[k][0], p: Math.round(p * 100) })),
+    dAgeW: fd.w, dAgeCls: fd.cls, dSz: sz(c), dots: v.c.scoreRows };
+}
+}
+</script>
+</body>
+</html>

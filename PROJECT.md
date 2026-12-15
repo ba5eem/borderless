@@ -1,7 +1,7 @@
 # Borderless — Project Requirements
 
-> Status: **requirements and seed data only.** No application code, mockups or design direction exist yet.
-> Next phase: three distinct mockups (see §14). Last updated: 2026-12-15.
+> Status: **requirements, seed data and a chosen design direction (Pulse).** No application code exists yet.
+> Next phase: real data pipeline, then the Pulse UI (see §14). Last updated: 2026-12-15.
 
 ---
 
@@ -404,7 +404,7 @@ Detected from the jobs URL only. 511 jobs URLs are pages on the company's own do
 
 Build Borderless as a **serious, production-quality product**, not a quick prototype.
 
-**Next phase (not started):** before building the final UI, create **3 distinct mockups**, each a different design direction, for the user to choose from. For example:
+**Mockup phase (done):** before building the final UI, create **3 distinct mockups**, each a different design direction, for the user to choose from. For example:
 
 1. A polished modern SaaS dashboard
 2. A premium intelligence / Bloomberg-terminal-inspired dashboard
@@ -419,7 +419,22 @@ Build Borderless as a **serious, production-quality product**, not a quick proto
 - Filters
 - Intelligence panels
 
-The user will pick a direction after reviewing the mockups. No design direction has been chosen.
+Two rounds were made. Round 1 (A Dossier, B Desk, C Shell) was rejected as too text-heavy. Round 2 asked for more data visualization: D Constellation (scatter of every company), E Pulse (company × month hiring matrix) and F Index (unit chart, ranked score strips, comparison lines).
+
+### 14.1 Chosen direction: E · Pulse
+
+Chosen on 2026-12-15 as the most distinctive and the quickest to read. Source: [`design/pulse/`](./design/pulse/) (`python3 -I design/pulse/build.py` builds the artboard).
+
+- **Hiring matrix is the home screen.** One row per company (the row names are the left-side company navigation), with small bars for evidence freshness, size and stack overlap, then 12 monthly hiring cells plus 3 forecast months.
+- **Default sort: most likely to hire in the next 90 days.**
+- **Top band:** roles per month by department (watchlist or all shown), watchlist ranked by expected roles, daily roles posted vs removed.
+- **Right panel:** company profile, last-30-days activity, department mix, score inputs as dots on a 0–100 line, roles with Applied / Undo, evidence and flags, private note.
+- **Real vs simulated:** real seed fields in blue with a REAL tag; simulated or forecast values in yellow with a SIMULATED / FORECAST tag. In production every simulated element is replaced by collected data or shown as unknown.
+- **Still to design:** light and terminal themes for Pulse (§9.1; the mockup shows dark only).
+
+### 14.2 What the mockup simulates
+
+Hiring per month, forecasts, open roles, daily changes, department mix, hire counts, health, growth and five of the seven score inputs. Seasonality and forecasts need posting **history**: public ATS APIs return only current openings, so these panels stay empty or "unknown" until daily snapshots have accumulated (months, not days).
 
 ---
 
