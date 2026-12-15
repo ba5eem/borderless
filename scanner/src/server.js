@@ -10,7 +10,7 @@ import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { connect } from './db.js';
-import { pulseCache, companyDetail, listPostings, postingDetail } from './api.js';
+import { pulseCache, openCache, companyDetail, listPostings, postingDetail, postingsByIds, careersPages, careersPageText } from './api.js';
 
 const WEB_DIR = process.env.WEB_DIR || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'web');
 
@@ -71,8 +71,16 @@ function staticFiles(dir) {
 
 export function createServer(db, { webDir = WEB_DIR } = {}) {
   const pulse = pulseCache();
+  const openList = openCache();
   const files = staticFiles(path.resolve(webDir));
-  let pulseGz = { key: null, gz: null };
+  const gzCache = new Map();
+  const gzFor = (name, key, body) => {
+    const hit = gzCache.get(name);
+    if (hit?.key === key) return hit.gz;
+    const gz = zlib.gzipSync(body);
+    gzCache.set(name, { key, gz });
+    return gz;
+  };
 
   return http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
@@ -103,9 +111,18 @@ export function createServer(db, { webDir = WEB_DIR } = {}) {
       }
       if (p === '/api/pulse') {
         const { key, body } = await pulse(db);
-        if (pulseGz.key !== key) pulseGz = { key, gz: zlib.gzipSync(body) };
         // Changes once a night; browsers revalidate with the ETag.
-        return send(200, body, { etag: `"pulse-${key}"`, cache: 'public, no-cache', gz: pulseGz.gz });
+        return send(200, body, { etag: `"pulse-${key}"`, cache: 'public, no-cache', gz: gzFor('pulse', key, body) });
+      }
+      if (p === '/api/open') {
+        const { key, body } = await openList(db);
+        return send(200, body, { etag: `"open-${key}"`, cache: 'public, no-cache', gz: gzFor('open', key, body) });
+      }
+      if (p === '/api/careers-pages') return send(200, await careersPages(db), { cache: 'public, max-age=300' });
+      if ((m = /^\/api\/careers-pages\/([^/]+)$/.exec(p))) {
+        if (!COMPANY_ID.test(m[1])) return send(404, { error: 'not found' });
+        const d = await careersPageText(db, m[1]);
+        return d ? send(200, d, { cache: 'public, max-age=300' }) : send(404, { error: 'not found' });
       }
       if ((m = /^\/api\/companies\/([^/]+)$/.exec(p))) {
         if (!COMPANY_ID.test(m[1])) return send(404, { error: 'not found' });
@@ -114,6 +131,11 @@ export function createServer(db, { webDir = WEB_DIR } = {}) {
       }
       if (p === '/api/postings') {
         const q = Object.fromEntries(url.searchParams);
+        if (q.ids !== undefined) {
+          const ids = q.ids.split(',').filter(Boolean);
+          if (!ids.length || ids.length > 100 || !ids.every((x) => /^\d{1,18}$/.test(x))) return send(400, { error: 'ids is 1 to 100 posting ids, comma separated' });
+          return send(200, await postingsByIds(db, ids), { cache: 'public, max-age=300' });
+        }
         if (q.since && !/^\d{4}-\d{2}-\d{2}$/.test(q.since)) return send(400, { error: 'since must be YYYY-MM-DD' });
         if (q.company && !COMPANY_ID.test(q.company)) return send(400, { error: 'company is a company id' });
         if (q.before && !/^\d{1,18}$/.test(q.before)) return send(400, { error: 'before is a posting id' });

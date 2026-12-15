@@ -72,14 +72,14 @@ Safeguards:
 
 `npm test` also runs the database tests when `DATABASE_URL` points at a Postgres where the user can create databases; each run creates a throwaway database and drops it.
 
-## Web server and public API (milestones 3 and 4)
+## Web server and public API (milestones 3 to 5)
 
 ```bash
 DATABASE_URL=postgres://… PORT=3000 node src/server.js   # serves ../web and the API on 127.0.0.1
 ```
 
 Everything is public and read-only. Nothing about a visitor is read or stored; the Pulse app keeps
-your watchlist, applied marks, notes and stack in your browser's `localStorage`.
+your watchlist, applied marks, notes, profile, Claude key and Claude results in your browser's IndexedDB.
 
 | Endpoint | What it returns |
 |---|---|
@@ -87,6 +87,10 @@ your watchlist, applied marks, notes and stack in your browser's `localStorage`.
 | `GET /api/companies/:id` | One company: its boards, careers page, open roles (with `new`/`reopened` state), roles closed in the last 30 days, and new/closed per day for 30 days. |
 | `GET /api/postings?company=&since=YYYY-MM-DD&state=open\|closed\|all&limit=&before=` | Postings without descriptions, newest first, paged with `before=<id>` (the `next` field). `since` keeps postings opened, changed or reopened on or after that day. |
 | `GET /api/postings/:id` | One posting with its description and its event history. |
+| `GET /api/postings?ids=1,2,…` | Up to 100 postings by id with their descriptions, for the browser to send to Claude. |
+| `GET /api/open` | Every open posting as compact rows (`fields` + `rows`: id, board, title, location, workplace, first seen, content hash) and which companies share each board. Cached until the next scan, with an ETag. |
+| `GET /api/careers-pages` | Careers pages of companies without a readable board, with the hash, size and change day of their current text. |
+| `GET /api/careers-pages/:id` | The current text of one company's careers page. |
 | `GET /health` | Scan health; HTTP 503 when the last scan failed or is late. |
 
 How the numbers are counted, so nothing is guessed:
@@ -100,3 +104,9 @@ How the numbers are counted, so nothing is guessed:
 Headers: a Content-Security-Policy lets the page load only its own files and connect only to this
 server and `api.anthropic.com`; no third-party scripts, styles or fonts (the two fonts are in
 `web/fonts/`, SIL Open Font License).
+
+### The vendored Claude SDK
+
+`web/vendor/anthropic-sdk.js` is the official `@anthropic-ai/sdk` (version pinned in `package.json`)
+bundled for the browser, so the page loads nothing from other hosts. Rebuild after changing the
+version with `npm run vendor:sdk`.

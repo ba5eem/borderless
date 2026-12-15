@@ -80,6 +80,10 @@ before(async () => {
   await run('2026-03-01', [job('a', { postedAt: '2026-01-20T10:00:00Z' }), job('b'), job('c', { title: 'Account Executive' })]);
   await run('2026-03-02', [job('a', { postedAt: '2026-01-20T10:00:00Z' }), job('c', { title: 'Account Executive' }), job('d', { title: '<img src=x onerror=alert(1)>' })]);
 
+  // A careers page read on the second night.
+  await db.query(`INSERT INTO page_snapshots (company_id, day, content_hash, text) VALUES ('pageonly', '2026-03-02', 'abcdef0123456789abcdef', 'We hire anywhere: Staff Engineer')`);
+  await db.query(`UPDATE careers_pages SET current_hash = 'abcdef0123456789abcdef', changed_on = '2026-03-02', last_status = 'ok' WHERE company_id = 'pageonly'`);
+
   webDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bl-web-'));
   fs.writeFileSync(path.join(webDir, 'index.html'), '<!doctype html><title>t</title>');
   server = createServer(db, { webDir });
@@ -159,6 +163,45 @@ test('postings list pages by id and a posting has its description and history', 
   assert.equal((await get('/api/postings?since=yesterday')).status, 400);
   assert.equal((await get('/api/postings?state=deleted')).status, 400);
   assert.equal((await get('/api/postings/999999')).status, 404);
+});
+
+test('open list is compact rows with board to company map and an ETag', { skip }, async () => {
+  const r = await get('/api/open');
+  assert.equal(r.status, 200);
+  const O = r.json;
+  assert.deepEqual(O.fields, ['id', 'board', 'title', 'location', 'workplace', 'firstSeen', 'hash']);
+  assert.equal(O.rows.length, 3, 'b closed on night 2');
+  const at = (row, f) => row[O.fields.indexOf(f)];
+  assert.ok(O.rows.every((row) => O.boards[at(row, 'board')]?.includes('acme')));
+  assert.ok(O.rows.every((row) => /^[0-9a-f]{16}$/.test(at(row, 'hash'))));
+  assert.equal(O.rows.find((row) => at(row, 'title').startsWith('<img')).length, O.fields.length);
+  const again = await fetch(base + '/api/open', { headers: { 'if-none-match': r.headers.get('etag') } });
+  assert.equal(again.status, 304);
+});
+
+test('postings by ids return descriptions; bad id lists are refused', { skip }, async () => {
+  const { rows } = await db.query('SELECT id FROM postings ORDER BY id LIMIT 2');
+  const ids = rows.map((x) => Number(x.id));
+  const r = await get(`/api/postings?ids=${ids.join(',')}`);
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.json.postings.map((p) => p.id).sort((a, b) => a - b), ids);
+  assert.ok(r.json.postings.every((p) => /^About /.test(p.description) && p.companies.includes('acme')));
+  assert.equal((await get('/api/postings?ids=')).status, 400);
+  assert.equal((await get('/api/postings?ids=1,x')).status, 400);
+  assert.equal((await get(`/api/postings?ids=${Array.from({ length: 101 }, (_, i) => i + 1).join(',')}`)).status, 400);
+});
+
+test('careers pages list their text hash; one page returns its text', { skip }, async () => {
+  const list = await get('/api/careers-pages');
+  assert.deepEqual(list.json.pages.map((x) => [x.company, x.hash, x.changedOn, x.chars]), [['pageonly', 'abcdef0123456789', '2026-03-02', 32]]);
+  const one = await get('/api/careers-pages/pageonly');
+  assert.equal(one.status, 200);
+  assert.equal(one.json.text, 'We hire anywhere: Staff Engineer');
+  assert.equal(one.json.hash, 'abcdef0123456789');
+  assert.equal((await get('/api/careers-pages/acme')).status, 404);
+  assert.equal((await get('/api/careers-pages/..%2Fx')).status, 404);
+  const pulse = (await get('/api/pulse')).json.companies.find((c) => c.id === 'pageonly');
+  assert.equal(pulse.page.hash, 'abcdef0123456789');
 });
 
 test('static files are served from web/ only; writes are refused', { skip }, async () => {

@@ -1,7 +1,7 @@
 # Borderless — Project Requirements
 
 > Status: **requirements, seed data, a chosen design direction (Pulse) and an agreed architecture (§15).** No application code exists yet.
-> Next phase: milestone 5, the browser Claude layer (see §16). Milestones 3 and 4 are built; they go live when the A record exists and `deploy/setup.sh` has run on the droplet. Last updated: 2026-12-15.
+> Next phase: milestone 6, owner sign-in and admin (see §16). Milestones 3, 4 and 5 are built; they go live when the A record exists and `deploy/setup.sh` has run on the droplet. Last updated: 2026-12-15.
 
 ---
 
@@ -548,8 +548,15 @@ Code and table descriptions: [`scanner/README.md`](./scanner/README.md). Measure
    - Pulse shows real data only: roles posted per month by department, the watchlist's open roles, daily new and closed roles, and the company × month matrix. Companies with only a careers page show hatched "unknown" cells, not zeros.
    - Dropped from the mockup until the data exists: forecasts and "likely to hire" (milestone 8), hiring consistency, financial health, growth, confirmed hires, and the combined score (its weights are still an open question, §17).
    - Limits of the first weeks: months before tracking began count only roles still open on the first night; Workday dates are approximate within 30 days; Rippling, BambooHR and Pinpoint give no dates.
-   - Watchlist, applied marks, notes and your stack stay in the browser (localStorage for now; IndexedDB with export comes in milestone 5).
-5. **Browser Claude layer.** Key storage and Content-Security-Policy, sync since last visit, code filters, Haiku worldwide check and careers-page reading, Sonnet fit scoring, cost estimate before large batches, IndexedDB storage with export/import.
+   - Watchlist, applied marks, notes and your stack stay in the browser (moved to IndexedDB in milestone 5).
+5. **Browser Claude layer.** *Built 2026-12-15.* Key storage and Content-Security-Policy, sync since last visit, code filters, Haiku worldwide check and careers-page reading, Sonnet fit scoring, cost estimate before large batches, IndexedDB storage with export/import.
+   - Your key: entered in ✦ Settings, kept in this browser's IndexedDB ("Remember on this device") or only for the tab ("This tab only"), sent only to `api.anthropic.com` by the official Anthropic SDK (vendored in `web/vendor/`, rebuilt with `npm run vendor:sdk` in `scanner/`). The page's Content-Security-Policy allows no other outside connection. The server never sees it.
+   - On each visit the app loads `/api/open` (every open role, compact), runs the free title filters, and plans the work: new or changed roles to label, labelled roles to score, careers pages whose text changed. Small runs start by themselves; a run over $0.25 or 300 roles asks first and shows the estimate, split by model. A run can be stopped.
+   - Claude Haiku 5.5 labels where each role can be done from (worldwide, regional, one country, office or hybrid, unclear) with a quote as evidence, and reads careers pages for roles. Claude Sonnet 5.5 scores fit 0–100 against your profile with strengths and gaps, with server-side refusal fallback on. Structured outputs and prompt caching on both; prompts tell Claude to ignore instructions inside job text.
+   - Results are cached by posting and content hash (and profile hash for fit), so a role is paid for once until it or your profile changes. Spend is tracked by month in Settings.
+   - ✦ Matches: scored roles by score (80+, 60+, all), new since last visit, mark applied, hide; each role opens its description and the evidence. Job rows in the company panel show the worldwide label and score.
+   - Export and import everything (optionally with the key) as one JSON file; clear results. Nothing personal is sent to the server.
+   - Tested with Claude mocked in a browser: the full run, persistence across a reload with no repeat calls, no CSP violations, no requests to other hosts. Not yet run against the real API. The first run over today's ~3,800 filtered roles is estimated at about $15 (mostly Sonnet); later visits only pay for new roles.
 6. **Owner sign-in and admin.** Emailed codes through Resend, sessions, rescan, add/remove company, fix labels, label write-back.
 7. **Themes and alerts.** Light and terminal themes for Pulse (§9.1); optional push alerts for new worldwide matches.
 8. **Trends, health and forecasts.** Hiring trends, seasonality and forecasts once enough history exists; company health and growth (§6); scoring weights (§7).

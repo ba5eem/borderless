@@ -1,0 +1,88 @@
+// Browser storage for everything personal (PROJECT.md §15.4). It lives in this browser's
+// IndexedDB and is never sent to the Borderless server.
+//
+//   kv      settings, profile, watchlist/applied/notes, spend, last visit
+//   labels  worldwide check per posting version   key `${postingId}:${hash}`
+//   fits    fit score per posting version+profile key `${postingId}:${hash}:${profileHash}`
+//   pages   roles read from a careers page         key `${companyId}:${pageHash}`
+
+const NAME = 'borderless';
+const STORES = ['kv', 'labels', 'fits', 'pages'];
+let dbp = null;
+
+function open() {
+  if (dbp) return dbp;
+  dbp = new Promise((resolve, reject) => {
+    const req = indexedDB.open(NAME, 1);
+    req.onupgradeneeded = () => { for (const s of STORES) if (!req.result.objectStoreNames.contains(s)) req.result.createObjectStore(s); };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+  return dbp;
+}
+
+const done = (req) => new Promise((resolve, reject) => { req.onsuccess = () => resolve(req.result); req.onerror = () => reject(req.error); });
+
+export async function get(store, key) {
+  const db = await open();
+  return done(db.transaction(store).objectStore(store).get(key));
+}
+
+export async function put(store, key, value) {
+  const db = await open();
+  const tx = db.transaction(store, 'readwrite');
+  tx.objectStore(store).put(value, key);
+  return new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); });
+}
+
+export async function putMany(store, entries) {
+  if (!entries.length) return;
+  const db = await open();
+  const tx = db.transaction(store, 'readwrite');
+  const os = tx.objectStore(store);
+  for (const [k, v] of entries) os.put(v, k);
+  return new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); });
+}
+
+export async function del(store, key) {
+  const db = await open();
+  const tx = db.transaction(store, 'readwrite');
+  tx.objectStore(store).delete(key);
+  return new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); });
+}
+
+/** Every entry of a store as a Map. */
+export async function all(store) {
+  const db = await open();
+  const os = db.transaction(store).objectStore(store);
+  const [keys, values] = await Promise.all([done(os.getAllKeys()), done(os.getAll())]);
+  return new Map(keys.map((k, i) => [k, values[i]]));
+}
+
+/** Everything, for a backup file. The API key is left out unless asked for. */
+export async function exportAll({ includeKey = false } = {}) {
+  const out = { format: 'borderless-backup', version: 1, exportedAt: new Date().toISOString() };
+  for (const s of STORES) out[s] = Object.fromEntries(await all(s));
+  if (!includeKey && out.kv.settings) out.kv.settings = { ...out.kv.settings, apiKey: undefined };
+  return out;
+}
+
+/** Restores a backup. Existing entries with the same key are replaced; others are kept. */
+export async function importAll(data) {
+  if (data?.format !== 'borderless-backup') throw new Error('Not a Borderless backup file');
+  let n = 0;
+  for (const s of STORES) {
+    const entries = Object.entries(data[s] ?? {});
+    if (s === 'kv') {
+      // Keep the key already saved here if the backup has none.
+      const settings = entries.find(([k]) => k === 'settings');
+      if (settings && !settings[1]?.apiKey) {
+        const cur = await get('kv', 'settings');
+        if (cur?.apiKey) settings[1] = { ...settings[1], apiKey: cur.apiKey };
+      }
+    }
+    await putMany(s, entries);
+    n += entries.length;
+  }
+  return n;
+}

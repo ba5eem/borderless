@@ -14,9 +14,14 @@
     "daily": "node src/cli.js daily",
     "weekly": "node src/cli.js weekly",
     "status": "node src/cli.js status",
-    "test": "node --test"
+    "test": "node --test",
+    "vendor:sdk": "node vendor-sdk.mjs"
   },
   "dependencies": {
     "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@anthropic-ai/sdk": "1.21.0",
+    "esbuild": "0.28.2"
   }
 }

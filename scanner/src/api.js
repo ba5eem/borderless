@@ -71,7 +71,7 @@ async function load(db) {
     db.query(`SELECT id, name, website, careers_url, worldwide_status, seed FROM companies ORDER BY lower(name)`),
     db.query(`SELECT bc.company_id, b.id, b.platform, b.token, b.last_status, b.last_scanned_at, b.consecutive_errors
                 FROM board_companies bc JOIN boards b ON b.id = bc.board_id WHERE b.active ORDER BY b.platform, b.token`),
-    db.query(`SELECT company_id, url, last_status, changed_on::text, last_fetched_at FROM careers_pages`),
+    db.query(`SELECT company_id, url, last_status, changed_on::text, last_fetched_at, left(current_hash, 16) AS hash FROM careers_pages`),
     db.query(`SELECT p.id, p.board_id, p.title, p.departments, p.workplace, p.location, p.posted_at::date::text AS posted_on,
                      p.raw->>'postedOn' AS posted_text, p.first_seen::text, p.closed_on::text, p.reopened_count
                 FROM postings p JOIN boards b ON b.id = p.board_id WHERE b.active`),
@@ -149,7 +149,7 @@ export function buildPulse(data) {
       ...c,
       tracked,
       boards: bs.map((b) => ({ platform: b.platform, token: b.token, status: b.last_status, errors: b.consecutive_errors })),
-      page: page ? { url: page.url, status: page.last_status, changedOn: page.changed_on } : null,
+      page: page ? { url: page.url, status: page.last_status, changedOn: page.changed_on, hash: page.hash } : null,
       ...(tracked === 'board' ? t : { open: null, undated: null, depts: null, months: null, daily: null, new7: null, new30: null, closed30: null }),
     };
   });
@@ -277,16 +277,73 @@ export async function postingDetail(db, id) {
 }
 
 /** Caches the Pulse payload until a newer scan finishes. */
-export function pulseCache() {
+export const pulseCache = () => perScan(async (db) => buildPulse(await load(db)));
+
+/**
+ * Every open posting in a compact form, for the browser's free code filters (milestone 5).
+ * Rows: [id, boardId, title, location, workplace, firstSeen, contentHash]; `boards` maps a
+ * board id to the companies that use it.
+ */
+async function loadOpen(db) {
+  const { rows } = await db.query(
+    `SELECT p.id, p.board_id, p.title, p.location, p.workplace, p.first_seen::text, left(p.content_hash, 16) AS hash
+       FROM postings p JOIN boards b ON b.id = p.board_id WHERE b.active AND p.closed_on IS NULL ORDER BY p.id`,
+  );
+  const { rows: links } = await db.query(
+    'SELECT bc.board_id, array_agg(bc.company_id ORDER BY bc.company_id) AS companies FROM board_companies bc JOIN boards b ON b.id = bc.board_id WHERE b.active GROUP BY bc.board_id',
+  );
+  return {
+    fields: ['id', 'board', 'title', 'location', 'workplace', 'firstSeen', 'hash'],
+    boards: Object.fromEntries(links.map((l) => [l.board_id, l.companies])),
+    rows: rows.map((p) => [Number(p.id), p.board_id, p.title, p.location || null, p.workplace, p.first_seen, p.hash]),
+  };
+}
+
+/** Caches a payload builder until a newer scan finishes, like the Pulse payload. */
+function perScan(builder) {
   let key = null, body = null, building = null;
   return async (db) => {
     const { rows: [k] } = await db.query(`SELECT coalesce(max(id), 0) AS id, coalesce(floor(extract(epoch FROM max(finished_at)))::bigint, 0) AS at FROM scan_runs WHERE status = 'done'`);
     const want = `${k.id}-${k.at}`;
     if (want === key && body) return { key, body };
     if (!building) {
-      building = load(db).then((d) => { body = JSON.stringify(buildPulse(d)); key = want; return { key, body }; })
+      building = builder(db).then((d) => { body = JSON.stringify(d); key = want; return { key, body }; })
         .finally(() => { building = null; });
     }
     return building;
   };
+}
+export const openCache = () => perScan(loadOpen);
+
+/** Up to 100 postings by id, with descriptions, for the browser to send to Claude. */
+export async function postingsByIds(db, ids) {
+  const { rows } = await db.query(
+    `SELECT p.id, p.title, p.location, p.workplace, p.departments, p.description, p.url, left(p.content_hash, 16) AS hash,
+            (SELECT array_agg(company_id ORDER BY company_id) FROM board_companies WHERE board_id = p.board_id) AS companies
+       FROM postings p WHERE p.id = ANY($1::bigint[])`,
+    [ids],
+  );
+  return { postings: rows.map((p) => ({ ...p, id: Number(p.id) })) };
+}
+
+/** Careers pages of companies without a readable board, with the hash of their current text. */
+export async function careersPages(db) {
+  const { rows } = await db.query(
+    `SELECT cp.company_id AS company, cp.url, cp.final_url AS "finalUrl", left(cp.current_hash, 16) AS hash, cp.changed_on::text AS "changedOn",
+            cp.last_status AS status, length(s.text) AS chars
+       FROM careers_pages cp LEFT JOIN page_snapshots s ON s.company_id = cp.company_id AND s.content_hash = cp.current_hash
+      ORDER BY cp.company_id`,
+  );
+  return { pages: rows };
+}
+
+/** The current text of one company's careers page. */
+export async function careersPageText(db, company) {
+  const { rows: [r] } = await db.query(
+    `SELECT cp.company_id AS company, cp.url, cp.final_url AS "finalUrl", left(cp.current_hash, 16) AS hash, s.day::text AS day, s.text
+       FROM careers_pages cp JOIN page_snapshots s ON s.company_id = cp.company_id AND s.content_hash = cp.current_hash
+      WHERE cp.company_id = $1`,
+    [company],
+  );
+  return r ?? null;
 }

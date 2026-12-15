@@ -1,6 +1,11 @@
-// Borderless Pulse: company × month hiring matrix on real job-board data (milestone 4).
-// Public data comes from this server's read-only API. Personal things (watchlist, applied
-// marks, notes, your stack) stay in this browser's localStorage and are never sent anywhere.
+// Borderless Pulse: company × month hiring matrix on real job-board data (milestone 4), with
+// the Claude layer in ai-ui.js (milestone 5). Public data comes from this server's read-only
+// API. Personal things (watchlist, applied marks, notes, profile, API key, Claude results)
+// stay in this browser's IndexedDB and are never sent to the server.
+
+import { h, safeUrl, ext, host, fmtDay } from './dom.js';
+import * as store from './store.js';
+import { createAI } from './ai-ui.js';
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const SIZES = ['1-10', '11-50', '51-250', '251-1000', '1001-5000', '5001-10000', '10000+', 'unknown'];
@@ -26,38 +31,22 @@ const DEFAULT_STACK = ['javascript', 'nodejs', 'react', 'sql', 'postgres', 'type
 const DEFAULT_WATCH = ['gitlab', 'automattic', 'zapier', 'doist', 'netlify', 'sourcegraph', 'n8n', 'better-stack', 'raycast'];
 
 // ---------- personal state, this browser only ----------
-const STORE = 'borderless.pulse.v1';
-const mine = (() => {
-  let s = {};
-  try { s = JSON.parse(localStorage.getItem(STORE)) || {}; } catch { s = {}; }
-  return {
-    watch: s.watch ?? Object.fromEntries(DEFAULT_WATCH.map((id) => [id, true])),
-    applied: s.applied ?? {},
-    notes: s.notes ?? {},
-    stack: Array.isArray(s.stack) && s.stack.length ? s.stack : DEFAULT_STACK,
-  };
-})();
-const save = () => { try { localStorage.setItem(STORE, JSON.stringify(mine)); } catch { /* private mode: keep in memory */ } };
-
-// ---------- tiny DOM helper (no innerHTML, so text from job boards is never parsed as HTML) ----------
-function h(tag, attrs, ...kids) {
-  const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs ?? {})) {
-    if (v === null || v === undefined || v === false) continue;
-    if (k === 'class') el.className = v;
-    else if (k === 'style') Object.assign(el.style, v);
-    else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
-    else if (k === 'value') el.value = v;
-    else el.setAttribute(k, v === true ? '' : v);
+const LEGACY = 'borderless.pulse.v1'; // milestone 4 kept these in localStorage
+const mine = { watch: Object.fromEntries(DEFAULT_WATCH.map((id) => [id, true])), applied: {}, notes: {}, hidden: {}, stack: DEFAULT_STACK };
+async function loadMine() {
+  let saved = await store.get('kv', 'mine').catch(() => null);
+  if (!saved) {
+    try { saved = JSON.parse(localStorage.getItem(LEGACY)); } catch { saved = null; }
+    if (saved) { await store.put('kv', 'mine', saved).catch(() => {}); localStorage.removeItem(LEGACY); }
   }
-  for (const k of kids.flat(Infinity)) if (k !== null && k !== undefined && k !== false) el.append(k instanceof Node ? k : String(k));
-  return el;
+  Object.assign(mine, saved ?? {});
+  const profile = await store.get('kv', 'profile').catch(() => null);
+  if (profile?.stack?.length) mine.stack = profile.stack;
 }
-const safeUrl = (u) => (typeof u === 'string' && /^https?:\/\//i.test(u) ? u : null);
-const ext = (href, text) => (safeUrl(href) ? h('a', { href: safeUrl(href), target: '_blank', rel: 'noopener noreferrer' }, text) : null);
-const host = (u) => (u || '').replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '');
+let saveTimer = null;
+const save = () => { clearTimeout(saveTimer); saveTimer = setTimeout(() => store.put('kv', 'mine', { ...mine }).catch(() => {}), 300); };
+
 const sum = (a) => a.reduce((x, y) => x + y, 0);
-const fmtDay = (d) => (d ? `${MON[+d.slice(5, 7) - 1]} ${d.slice(8, 10)}` : '');
 const monLabel = (ym) => `${MON[+ym.slice(5, 7) - 1]} ${ym.slice(0, 4)}`;
 const bucket = (n) => (n <= 0 ? 0 : n === 1 ? 1 : n === 2 ? 2 : n <= 4 ? 3 : n <= 8 ? 4 : n <= 16 ? 5 : n <= 32 ? 6 : n <= 64 ? 7 : 8);
 const RAMP_TEXT = ['0', '1', '2', '3–4', '5–8', '9–16', '17–32', '33–64', '65+'];
@@ -66,7 +55,7 @@ const RAMP_TEXT = ['0', '1', '2', '3–4', '5–8', '9–16', '17–32', '33–6
 let P = null;        // /api/pulse payload
 let C = [];          // companies with derived fields
 const details = new Map();
-const S = { q: '', fStatus: 'all', fTech: 'all', fSize: 'all', fRemote: 'all', fWatch: false, fWarn: false, fHiring: false, sort: 'open', sel: null, lim: 60, dem: 'shown', remoteOnly: false, hideApplied: false, showClosed: false };
+const S = { q: '', fStatus: 'all', fTech: 'all', fSize: 'all', fRemote: 'all', fWatch: false, fWarn: false, fHiring: false, sort: 'open', view: 'matrix', sel: null, lim: 60, dem: 'shown', remoteOnly: false, hideApplied: false, showClosed: false };
 
 function derive(c) {
   const sizeIdx = SIZES.indexOf(c.size);
@@ -198,7 +187,7 @@ const statusCls = (c) => `k-${c.conf} s-${STATUS[c.status]?.sk ?? 'req'}`;
 
 function matrix(list) {
   const tm = trackMonth(), maxOpen = 40;
-  const unknownTip = (c) => (c.tracked === 'page' ? 'No readable job board: only a careers page, which Claude reads in milestone 5' : 'No job board or careers page could be reached');
+  const unknownTip = (c) => (c.tracked === 'page' ? 'No readable job board: only a careers page, which Claude can read into roles (✦ Settings)' : 'No job board or careers page could be reached');
   const rows = list.slice(0, S.lim).map((c) => {
     const f = freshness(c);
     return h('tr', { class: (c.id === S.sel ? 'sel ' : '') + (mine.watch[c.id] ? 'w ' : '') + statusCls(c) },
@@ -254,12 +243,22 @@ function jobRow(j) {
   const where = [j.location, j.workplace && j.workplace !== 'remote' && !(j.location || '').toLowerCase().includes(j.workplace) ? j.workplace : j.workplace === 'remote' && !/remote/i.test(j.location || '') ? 'remote' : null].filter(Boolean).join(' · ');
   return h('div', { class: 'job' + (ap ? ' ap' : '') },
     h('div', null,
-      h('div', { class: 'jt' }, ext(j.url, j.title) ?? j.title),
+      h('div', { class: 'jt' }, ext(j.url, j.title) ?? j.title, ai ? ai.jobBadges(j.id) : null),
       h('div', { class: 'meta mut' },
         where || 'Location not given',
         j.posted ? [' · ', h('span', { class: 'm', title: j.postedApprox ? 'Approximate: the board only says how many days ago' : 'Posted date from the job board' }, (j.postedApprox ? '~' : '') + fmtDay(j.posted))] : [' · ', h('span', { class: 'm', title: 'The board gives no posted date' }, 'undated')],
         j.state !== 'open' ? [' ', h('span', { class: 'st ' + j.state }, j.state === 'closed' ? 'closed ' + fmtDay(j.closedOn) : j.state)] : null)),
     j.state === 'closed' ? null : h('button', { class: 'jb', 'aria-pressed': String(ap), onclick: () => { mine.applied[j.id] = !ap; if (!mine.applied[j.id]) delete mine.applied[j.id]; save(); renderAside(); } }, ap ? 'Applied ✓' : 'Mark applied'));
+}
+
+function pageRolesBlock(c) {
+  const pr = ai?.pageRoles(c);
+  if (!pr) return h('p', { class: 'mut note' }, 'Claude has not read this page yet. It reads changed careers pages when you run it (✦ in the bar above).');
+  return [
+    h('div', { class: 'lbl', style: { marginTop: '6px' } }, `Roles Claude read from the page on ${fmtDay(pr.at.slice(0, 10))}`),
+    pr.roles.length ? pr.roles.map((r) => h('div', { class: 'job' }, h('div', null, h('div', { class: 'jt' }, ext(pr.url, r.title) ?? r.title, ' ', ai.whereBadge({ ...r, timezone: '', confidence: 'page', model: pr.model })),
+      h('div', { class: 'meta mut' }, r.location || 'Location not given', r.team ? ` · ${r.team}` : '')))) : h('p', { class: 'mut' }, pr.note || 'No open roles on the page.'),
+  ];
 }
 
 let asideEl;
@@ -294,8 +293,9 @@ function renderAside() {
       h('div', { class: 'ph' }, h('h2', { class: 'h' }, 'Hiring activity'), h('span', { class: 'tag unk' }, 'Unknown')),
       h('p', { class: 'src' }, c.tracked === 'page'
         ? ['No readable job board was found. The careers page ', ext(c.page?.url, host(c.page?.url)), ' is checked every night',
-          c.page?.changedOn ? `; it last changed on ${fmtDay(c.page.changedOn)}` : '', '. Turning it into a list of roles needs Claude, which arrives in milestone 5.']
-        : 'Neither a job board nor a careers page could be reached for this company.'));
+          c.page?.changedOn ? `; it last changed on ${fmtDay(c.page.changedOn)}` : '', '.']
+        : 'Neither a job board nor a careers page could be reached for this company.'),
+      c.tracked === 'page' ? pageRolesBlock(c) : null);
   } else {
     const daily = d?.daily;
     const dmax = daily ? Math.max(1, ...daily.map((x) => Math.max(x.opened, x.closed))) : 1;
@@ -377,7 +377,7 @@ async function loadDetail(id) {
 }
 
 // ---------- app ----------
-let topEl, mainEl;
+let topEl, mainEl, viewEl, ai = null;
 function select(id) {
   if (S.sel !== id) asideEl.scrollTop = 0;
   S.sel = id; S.roleLim = 40; S.showClosed = false;
@@ -390,7 +390,10 @@ function render() {
   const list = filtered();
   renderHeader(list);
   topEl.replaceChildren(demandPanel(list), watchPanel(), daysPanel(list));
-  mainEl.replaceChildren(...matrix(list).filter(Boolean));
+  viewEl.replaceChildren(...[['matrix', 'Matrix'], ['matches', '✦ Matches']].map(([k, t]) =>
+    h('button', { class: 'sg sm' + (S.view === k ? ' on' : ''), 'aria-pressed': String(S.view === k), onclick: () => set({ view: k }) }, t)));
+  mainEl.setAttribute('aria-label', S.view === 'matches' ? 'Roles matched to your profile' : 'Company hiring matrix');
+  mainEl.replaceChildren(...(S.view === 'matches' && ai ? ai.matchesView() : matrix(list)).flat().filter(Boolean));
   renderAside();
 }
 
@@ -407,10 +410,16 @@ async function start() {
   C = P.companies.map(derive);
   const fromHash = decodeURIComponent(location.hash.slice(1));
   S.sel = C.find((c) => c.id === fromHash)?.id ?? filtered()[0]?.id ?? null;
+  await loadMine().catch(() => {});
+  C = P.companies.map(derive);
+  ai = createAI({ companyName: (id) => C.find((c) => c.id === id)?.name ?? id, selectCompany: (id) => select(id), onChange: () => render() });
+  ai.setPageHashLookup((id) => C.find((c) => c.id === id)?.page?.hash);
   topEl = h('div', { class: 'top' });
+  viewEl = h('div', { class: 'segs', role: 'group', 'aria-label': 'View' });
   mainEl = h('section', { class: 'main', 'aria-label': 'Company hiring matrix' });
   asideEl = h('aside', { 'aria-label': 'Company detail' });
-  app.replaceChildren(buildHeader(), topEl, h('div', { class: 'body' }, mainEl, asideEl));
+  app.replaceChildren(buildHeader(), h('div', { class: 'viewbar' }, viewEl, ai.bar), topEl, h('div', { class: 'body' }, mainEl, asideEl), ai.dialog, ai.postingDialog);
   render();
+  ai.init(mine, () => { save(); C = C.map((c) => derive(c)); }).catch((e) => console.error(e));
 }
 start();
