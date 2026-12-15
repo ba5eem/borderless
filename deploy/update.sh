@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Pulls the latest code for the checked-out branch, applies migrations and restarts the web server.
+#   sudo bash /opt/borderless/deploy/update.sh [--branch <branch>]
+set -euo pipefail
+APP_DIR=/opt/borderless
+ENV_FILE=/etc/borderless/borderless.env
+[ "$(id -u)" -eq 0 ] || { echo "Run as root (sudo)." >&2; exit 1; }
+BRANCH="$(git -C "$APP_DIR" rev-parse --abbrev-ref HEAD)"
+[ "${1:-}" = "--branch" ] && BRANCH="$2"
+
+before="$(git -C "$APP_DIR" rev-parse --short HEAD)"
+git -C "$APP_DIR" fetch -q origin "$BRANCH"
+git -C "$APP_DIR" checkout -q -B "$BRANCH" FETCH_HEAD
+after="$(git -C "$APP_DIR" rev-parse --short HEAD)"
+echo "Code: $before -> $after ($BRANCH)"
+
+(cd "$APP_DIR/scanner" && npm ci --omit=dev --ignore-scripts --no-audit --no-fund)
+sudo -u borderless bash -c "set -a; . $ENV_FILE; cd $APP_DIR/scanner && node src/cli.js migrate"
+
+# Unit files may have changed too.
+install -m 0644 "$APP_DIR"/deploy/systemd/*.service "$APP_DIR"/deploy/systemd/*.timer /etc/systemd/system/
+systemctl daemon-reload
+systemctl restart borderless-web.service
+for _ in 1 2 3 4 5; do curl -fsS http://127.0.0.1:3000/health 2>/dev/null | head -c 400 && break; sleep 2; done; echo

@@ -8,7 +8,8 @@
 //   daily                        migrate + sync + scan: what the nightly timer runs.
 //   weekly                       discover + sync: re-checks which board each company uses.
 //   status                       Prints the latest runs and boards that need attention.
-// Database commands read DATABASE_URL.
+// Database commands read DATABASE_URL. JOB_BOARDS_FILE moves data/job_boards.json elsewhere
+// (the server keeps it outside the git checkout so the weekly re-check can rewrite it).
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -21,6 +22,7 @@ import { runScan } from './scan.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const file = (...p) => path.join(root, ...p);
+const jobBoardsPath = () => process.env.JOB_BOARDS_FILE || file('data', 'job_boards.json');
 
 function args(argv) {
   const out = { _: [] };
@@ -35,7 +37,7 @@ async function discover(opts) {
   const { companies } = JSON.parse(fs.readFileSync(file('companies.json'), 'utf8'));
   const overridesPath = file('data', 'job_board_overrides.json');
   const overrides = fs.existsSync(overridesPath) ? JSON.parse(fs.readFileSync(overridesPath, 'utf8')).companies ?? {} : {};
-  const outPath = file('data', 'job_boards.json');
+  const outPath = jobBoardsPath();
   const previous = fs.existsSync(outPath) ? JSON.parse(fs.readFileSync(outPath, 'utf8')).companies : {};
 
   const only = opts.only ? new Set(String(opts.only).split(',')) : null;
@@ -106,7 +108,7 @@ const migrate = () => withDb(async (db) => {
 });
 
 async function doSync(db) {
-  const r = await syncCatalog(db, readJson('companies.json').companies, readJson('data', 'job_boards.json').companies);
+  const r = await syncCatalog(db, readJson('companies.json').companies, JSON.parse(fs.readFileSync(jobBoardsPath(), 'utf8')).companies);
   console.log(`Synced ${r.companies} companies, ${r.boards} active boards${r.deactivated ? `, ${r.deactivated} boards retired` : ''}`);
 }
 const sync = () => withDb(doSync);

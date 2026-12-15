@@ -1,7 +1,7 @@
 # Borderless — Project Requirements
 
 > Status: **requirements, seed data, a chosen design direction (Pulse) and an agreed architecture (§15).** No application code exists yet.
-> Next phase: milestone 3, server deployment (see §16). Last updated: 2026-12-15.
+> Next phase: milestone 4, public API and Pulse on real data (see §16). Milestone 3 is built; it goes live when the A record exists and `deploy/setup.sh` has run on the droplet. Last updated: 2026-12-15.
 
 ---
 
@@ -537,7 +537,12 @@ Code and table descriptions: [`scanner/README.md`](./scanner/README.md). Measure
 
 1. **Job board discovery.** *Done 2026-12-15.* Find each company's job board from its jobs URL, careers page, one linked page or a verified name guess; store the result; review name-guess matches by hand. Result: §15.2.
 2. **Nightly scanner and database.** *Done 2026-12-15.* Postgres schema (companies, boards, postings, events, page snapshots, labels), the nightly scan, change events, safeguards for empty or failing boards. Result: §15.6.
-3. **Server deployment.** Setup script for the droplet (Node, Postgres, Caddy for HTTPS, nightly timer, backups), the A record, a health check. The scan starts collecting history from this point.
+3. **Server deployment.** *Built 2026-12-15; live once run on the droplet.* Setup script for the droplet (Node, Postgres, Caddy for HTTPS, nightly timer, backups), the A record, a health check. The scan starts collecting history from this point.
+   - `deploy/setup.sh` (run as root, safe to repeat; Ubuntu 22.04/24.04, Debian 12): Node 22, PostgreSQL, Caddy, a `borderless` service user, the code in `/opt/borderless`, a random database password in `/etc/borderless/borderless.env`, ufw (SSH, 80, 443), 1 GB swap on small droplets, and systemd timers: scan 02:15, weekly board re-check Sunday 01:15, backup 04:00, all Manila time. Backups keep 14 days in `/var/backups/borderless`.
+   - `deploy/update.sh` pulls, migrates and restarts. `deploy/README.md` has the day-to-day commands.
+   - `GET /health` reports `waiting` before the first scan, `ok`, or `failing` (HTTP 503) when the last scan failed, is over 36 hours old, or over half the boards errored, so an uptime monitor can alert.
+   - Tested here with systemd and ufw stubbed out: two runs of the setup script, the update script, the web server, status and a backup, as the service user. Not yet run on the droplet itself.
+   - Owner steps: add the A record `borderless.cyclebyte.dev → 138.68.15.152`; run the script on the droplet; open `/health`.
 4. **Public API and Pulse on real data.** Read-only API; Pulse showing real companies, postings and history, with unknown values shown as unknown instead of simulated.
 5. **Browser Claude layer.** Key storage and Content-Security-Policy, sync since last visit, code filters, Haiku worldwide check and careers-page reading, Sonnet fit scoring, cost estimate before large batches, IndexedDB storage with export/import.
 6. **Owner sign-in and admin.** Emailed codes through Resend, sessions, rescan, add/remove company, fix labels, label write-back.

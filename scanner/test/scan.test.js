@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import pg from 'pg';
 import { connect, migrate, tx } from '../src/db.js';
 import { syncCatalog } from '../src/sync.js';
+import { health } from '../src/server.js';
 import { applyBoardScan, EMPTY_NIGHTS_BEFORE_CLOSING, scanDay, comparablePageText } from '../src/scan.js';
 
 const url = process.env.DATABASE_URL;
@@ -123,4 +124,15 @@ test('careers pages are compared without counters, prices and tokens', () => {
   const b = comparablePageText('46,529 Remote jobs posted\nZEC $625.06\ntoken 9bd1eab5c02fc9ca26556e9f2d09f5fb1b9051fb\nSenior Engineer');
   assert.equal(a, b);
   assert.notEqual(comparablePageText('Senior Engineer'), comparablePageText('Staff Engineer'));
+});
+
+test('health is waiting before any scan, ok after a recent one, failing when late or broken', { skip }, async () => {
+  assert.equal((await health(db)).status, 'waiting');
+  await db.query(`INSERT INTO scan_runs (day, status, finished_at, stats) VALUES ('2026-02-01', 'done', '2026-02-01T18:00:00Z', '{"boards": 10, "board_errors": 1}')`);
+  assert.equal((await health(db, new Date('2026-02-02T10:00:00Z'))).status, 'ok');
+  const late = await health(db, new Date('2026-02-03T10:00:00Z'));
+  assert.equal(late.status, 'failing');
+  assert.match(late.problems[0], /40 hours ago/);
+  await db.query(`INSERT INTO scan_runs (day, status, finished_at, stats) VALUES ('2026-02-02', 'done', '2026-02-02T18:00:00Z', '{"boards": 10, "board_errors": 6}')`);
+  assert.match((await health(db, new Date('2026-02-02T19:00:00Z'))).problems.join(), /6 of 10 boards failed/);
 });
