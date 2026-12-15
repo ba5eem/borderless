@@ -1,7 +1,7 @@
 # Borderless — Project Requirements
 
 > Status: **requirements, seed data, a chosen design direction (Pulse) and an agreed architecture (§15).** No application code exists yet.
-> Next phase: milestone 2, nightly scanner and database (see §16). Last updated: 2026-12-15.
+> Next phase: milestone 3, server deployment (see §16). Last updated: 2026-12-15.
 
 ---
 
@@ -510,7 +510,20 @@ Storage and the key:
 - A successful code sets a ~30-day `HttpOnly`, `Secure`, `SameSite=Strict` session cookie, with "sign out everywhere".
 - Passkeys (Touch ID) can be added later.
 
-### 15.6 Considered and not chosen
+### 15.6 Nightly scan: how it behaves (milestone 2)
+
+Code and table descriptions: [`scanner/README.md`](./scanner/README.md). Measured on 2026-12-15 against the live boards:
+
+- **A full scan takes about 3 minutes.** It reads 267 boards (17,500–17,600 postings) and 276 careers pages.
+- **Day-to-day noise is low.** A second scan an hour later recorded 3 genuinely new postings, 0–1 changes and 0–1 closures. Accenture was the exception (next point).
+- **Boards with more than 2,000 jobs can't be tracked completely.** Workday reads stop at 2,000, so Accenture and Concentrix show a different subset each night. Their reads never close postings, and their "opened" events are marked so trends leave them out. Today they are the only two.
+- **Careers pages change on every load.** Visitor counters, crypto prices and security tokens are masked before comparing. That cut changes between two scans from 9 to 5 of 276 pages; the rest are real wording or A/B-test changes.
+- **Safeguards:**
+  - A failed read changes nothing.
+  - A board that suddenly lists zero jobs only closes its postings after three empty nights.
+  - Running twice on one day adds no events.
+
+### 15.7 Considered and not chosen
 
 - **Browser only, no server:** history would exist only for days the app is opened, and careers pages cannot be read from a browser without paying Claude to fetch them.
 - **Claude doing the whole scan:** about 17M tokens a day and noisy day-to-day diffs; job-board feeds are free and exact.
@@ -523,7 +536,7 @@ Storage and the key:
 ## 16. Milestones
 
 1. **Job board discovery.** *Done 2026-12-15.* Find each company's job board from its jobs URL, careers page, one linked page or a verified name guess; store the result; review name-guess matches by hand. Result: §15.2.
-2. **Nightly scanner and database.** Postgres schema (companies, boards, postings, events, page snapshots, labels), the nightly scan, change events, safeguards for empty or failing boards.
+2. **Nightly scanner and database.** *Done 2026-12-15.* Postgres schema (companies, boards, postings, events, page snapshots, labels), the nightly scan, change events, safeguards for empty or failing boards. Result: §15.6.
 3. **Server deployment.** Setup script for the droplet (Node, Postgres, Caddy for HTTPS, nightly timer, backups), the A record, a health check. The scan starts collecting history from this point.
 4. **Public API and Pulse on real data.** Read-only API; Pulse showing real companies, postings and history, with unknown values shown as unknown instead of simulated.
 5. **Browser Claude layer.** Key storage and Content-Security-Policy, sync since last visit, code filters, Haiku worldwide check and careers-page reading, Sonnet fit scoring, cost estimate before large batches, IndexedDB storage with export/import.

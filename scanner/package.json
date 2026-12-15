@@ -2,13 +2,21 @@
   "name": "borderless-scanner",
   "version": "0.1.0",
   "private": true,
-  "description": "Borderless job scanner: finds each company's job board and reads its public postings.",
+  "description": "Borderless job scanner: finds each company's job board, reads it nightly and records what changed.",
   "type": "module",
   "engines": {
     "node": ">=20"
   },
   "scripts": {
     "discover": "node src/cli.js discover",
+    "migrate": "node src/cli.js migrate",
+    "scan": "node src/cli.js scan",
+    "daily": "node src/cli.js daily",
+    "weekly": "node src/cli.js weekly",
+    "status": "node src/cli.js status",
     "test": "node --test"
+  },
+  "dependencies": {
+    "pg": "^8.23.1"
   }
 }

@@ -188,6 +188,7 @@ export const PLATFORMS = {
             raw: { id: j.id, location: l, typeOfEmployment: j.typeOfEmployment?.label },
           });
         }
+        if (offset === 0) out.total = data.totalFound ?? 0;
         if (!data.content?.length || out.length >= (data.totalFound ?? 0)) break;
       }
       return out;
@@ -275,6 +276,7 @@ export const PLATFORMS = {
         if (page.length < 20 || out.length >= total) break;
         await new Promise((r) => setTimeout(r, 250)); // Workday rate-limits fast paging (HTTP 503)
       }
+      if (!preview) out.total = Number.isFinite(total) ? total : out.length;
       return out;
     },
   },
@@ -432,5 +434,8 @@ export async function fetchJobs(platform, token, opts = {}) {
   const jobs = await def.fetchJobs(token, opts);
   const valid = jobs.filter((j) => j.externalId && j.title);
   valid.total = jobs.total ?? valid.length;
+  // True when the platform listed more jobs than were read (Workday and SmartRecruiters stop at 2,000).
+  // A truncated list must not be used to close postings.
+  valid.truncated = (jobs.total ?? jobs.length) > jobs.length;
   return valid;
 }
