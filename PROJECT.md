@@ -1,0 +1,432 @@
+# Borderless — Project Requirements
+
+> Status: **requirements and seed data only.** No application code, mockups or design direction exist yet.
+> Next phase: three distinct mockups (see §14). Last updated: 2026-12-15.
+
+---
+
+## 1. What Borderless is
+
+Borderless is a **worldwide employment intelligence platform**. It is a company-first research tool for job seekers who want to work for employers that **genuinely hire internationally / worldwide**.
+
+It is **not a traditional job board**. Its main job is to help users discover, research, track and understand worldwide-hiring companies, **including companies with no open roles today**.
+
+Priority order (fixed):
+
+1. **Company intelligence** (first)
+2. **Career strategy** (second)
+3. **Job discovery** (third)
+
+Job listings matter, but they come after company intelligence. The product should help users **prepare for opportunities before they appear**.
+
+### 1.1 Questions the platform must answer
+
+- Which companies can I realistically work for from anywhere in the world?
+- Which of those companies are actually hiring right now?
+- What kind of people do they hire?
+- What skills, technologies, certifications and backgrounds do successful hires have?
+- Which companies are financially healthy and growing?
+- When do these companies usually hire?
+- Which companies are most worth my time applying to?
+- Which skills should I learn to maximize my chances at globally hiring companies?
+- Which companies on my watchlist are most likely to hire in the next 2–3 months?
+- Which employers are active, healthy and worth targeting?
+- Which companies have a strong history of hiring candidates with backgrounds like mine?
+
+---
+
+## 2. Company directory
+
+A searchable directory of **hundreds of verified worldwide employers**. The seed list is in [`companies.json`](./companies.json) (569 unique companies; see §12).
+
+### 2.1 Company profile fields
+
+Each profile includes, where possible:
+
+| # | Field | Notes |
+|---|---|---|
+| 1 | Company name | Plus aliases and former names |
+| 2 | Website | |
+| 3 | Industry | |
+| 4 | Company size | |
+| 5 | Remote model | Fully remote, remote-first, remote-friendly, hybrid |
+| 6 | Worldwide hiring status | See §11 taxonomy |
+| 7 | Confidence / verification level | |
+| 8 | Verification date | |
+| 9 | Tech stack | |
+| 10 | Engineering culture links | |
+| 11 | Careers page | |
+| 12 | ATS / job platform used | e.g. Greenhouse, Lever, Ashby, Workable, SmartRecruiters |
+| 13 | **Warning label** if the company uses an ATS or external job application platform | |
+| 14 | Product releases | |
+| 15 | Company news | |
+| 16 | Engineering blog / technical writing | |
+| 17 | Hiring score | See §8 |
+| 18 | Financial health | See §7 |
+| 19 | Growth potential | See §7 |
+| 20 | Headcount trend | |
+| 21 | Public salary / compensation info | |
+| 22 | Benefits / work style notes | |
+| 23 | Location restriction notes | For roles that are not truly worldwide |
+
+Every field carries its **source**, **date** and **certainty** (verified fact / estimate / inference / unknown). See §10.
+
+---
+
+## 3. Hiring intelligence (job monitoring)
+
+### 3.1 Daily monitoring
+
+Automatically monitor company career pages **daily** for new jobs. Track:
+
+- Current openings
+- Newly posted roles
+- Removed roles
+- Reposted roles
+- Historical posting activity
+- Which openings are **truly worldwide vs region-limited**
+
+### 3.2 User actions
+
+Users can:
+
+- Mark jobs as **Applied**
+- **Hide** applied jobs from listings and alerts
+- **Undo / restore** applied jobs
+- Save companies to a **watchlist**
+- Add **personal notes**
+
+---
+
+## 4. Hiring trend analysis
+
+Identify hiring trends over time, including:
+
+- Which months each company hires the most
+- Which months are quieter
+- How many people they hired this year
+- **Confirmed hires vs estimated hires** (shown separately)
+- Hiring momentum
+- Which departments are growing
+- Which kinds of roles are increasing or decreasing
+- Changes in skill demand over time
+
+**Forecasting:** forecast likely future hiring windows from historical patterns. Forecasts must be **clearly labeled as estimates**.
+
+---
+
+## 5. Candidate intelligence
+
+Research public hiring announcements (especially LinkedIn-style "I'm happy to share I've started a new position…" posts) as a **signal of real hiring activity**.
+
+For recently hired people, gather public information such as:
+
+- Role hired into
+- Date hired
+- Prior companies
+- Skills
+- Certifications
+- Education
+- Background / seniority level
+- Technologies they seem to use
+
+Use this to infer:
+
+- What kind of people the company tends to hire
+- What technical background is common among successful hires
+- Whether the company is truly active in hiring, not just posting jobs
+
+Rules:
+
+- Keep **observed employee backgrounds** clearly separate from **official company hiring requirements**.
+- **Never claim a hiring reason unless evidence supports it.**
+
+> Open concern (to resolve before build): LinkedIn's terms prohibit automated scraping, and these records are personal data about private individuals (GDPR and similar laws may apply). Recommended direction: collect only what people published themselves, show insights **in aggregate** (for example "62% of 2026 engineering hires had prior Go experience") rather than as per-person dossiers, keep source links, and support removal requests. Decide the data source and retention policy in the design phase.
+
+---
+
+## 6. Company health and growth
+
+Evaluate company health from public information:
+
+- Funding
+- Profitability (if available)
+- Revenue estimates
+- Business model strength
+- Recent layoffs
+- Headcount growth
+- Public growth signals
+- Product traction
+- Market reputation
+- Growth potential
+
+Every value is labeled as one of:
+
+- **Verified public financial data**
+- **Best-effort estimate**
+- **Unknown / unavailable**
+
+---
+
+## 7. Ranking and scoring
+
+### 7.1 Company composite score
+
+Ranks companies using:
+
+- Worldwide hiring eligibility
+- Current hiring activity
+- Confirmed recent hires
+- Financial health
+- Growth potential
+- Historical hiring consistency
+- Personal fit / suitability for the user
+
+### 7.2 Personal opportunity score
+
+A separate, per-user score based on:
+
+- User's background
+- User's skills
+- User's target role
+- User's preferred technologies
+- User's location constraints
+- User's citizenship / work setup
+
+Scores must show **their inputs** (which factors moved the score and with what certainty). A factor with unknown data counts as unknown; it is never filled with a guess.
+
+### 7.3 User profile inputs
+
+The personal opportunity score reads a user profile: skills and years of experience, target roles, preferred technologies, country of residence, citizenship and work setup (employee, contractor, via EOR). The profile is stored privately per user and is never part of the shared company dataset.
+
+---
+
+## 8. Filters and browsing
+
+Filters and sorting include:
+
+- Company size
+- Industry
+- Remote model
+- **Worldwide hiring verified only**
+- Hiring activity
+- Tech stack
+- ATS used
+- Financial health
+- Growth level
+- Hiring score
+- Personal fit score
+- Open jobs only
+- No current jobs
+- Recently active companies
+- Saved / watched companies
+
+---
+
+## 9. UI / product design
+
+The site should feel like a **research terminal for job seekers**, not a generic job board.
+
+### 9.1 Themes (all three required)
+
+1. Light
+2. Dark
+3. Node / terminal-inspired
+
+### 9.2 UI emphasis
+
+- Clear **left-side company navigation**
+- Detailed **company intelligence panels**
+- **Daily hiring activity** tracking
+- Visual **trend charts**
+- **Hiring seasonality**
+- **Financial / health snapshots**
+- Job and company **status badges**
+- A clean, premium, modern experience
+
+---
+
+## 10. Data quality rules (apply to everything)
+
+- Strictly prefer companies that **genuinely hire worldwide**.
+- **Do not treat generic "remote" as worldwide hiring.**
+- Show **evidence and sources** where possible.
+- Include **verification dates**.
+- Include **confidence levels**.
+- Clearly label **uncertainty**.
+- **Never fabricate** unavailable data.
+- Distinguish **verified facts** from **estimates** and **inferences**.
+
+Every data point therefore carries a certainty label:
+
+| Label | Meaning |
+|---|---|
+| Verified | From a primary or authoritative source, with a link and a date |
+| Estimate | Calculated or modeled; method shown |
+| Inference | Drawn from patterns (such as observed hire backgrounds); never presented as official |
+| Forecast | Prediction about the future; always marked as an estimate |
+| Unknown | Not available. Shown as unknown, never filled in |
+
+---
+
+## 11. Worldwide-hiring status taxonomy
+
+Used in `companies.json` → `companies[].worldwide_hiring`.
+
+| Status | Meaning | Count |
+|---|---|---|
+| `source_verified_worldwide` | A company-specific source explicitly says the company hires worldwide. **Source-verified only**: Borderless has not yet checked the live careers page (`borderless_verified_on` is `null` for every record). | 384 |
+| `requires_verification` | No company-specific worldwide evidence. Usually the company only appears on a generic "remote companies" list. | 182 |
+| `likely_region_restricted` | The only evidence points to a region (for example a Europe-only remote list). | 3 |
+
+| Confidence | Meaning | Count |
+|---|---|---|
+| `high` | Reserved for the company's own careers page or job posts, checked by Borderless within 90 days. **No record has this yet.** | 0 |
+| `medium` | Company-specific curated profile updated in 2024 or later | 45 |
+| `low` | Company-specific profile last updated before 2024, an unread company-owned page, or a regional list | 344 |
+| `unverified` | Generic list inclusion only | 180 |
+
+**Promoting a company to `high`** (future pipeline): fetch the careers page or live job posts, confirm wording such as "work from anywhere" / "worldwide" / "any country", or confirm a hiring model that supports worldwide hiring (EOR or contractor), store the quote, URL and date, and set `borderless_verified_on`. Re-verify every 90 days. Downgrade if postings become region-limited.
+
+---
+
+## 12. Seed dataset: `companies.json`
+
+### 12.1 Inputs
+
+1. **`global_hiring_companies.csv`** (uploaded by the user): 574 rows, 7 columns:
+   `company name, url, company size, proof they hire globally url, jobs url, do they hire US citizen, is the company well known or not`.
+2. **Remote In Tech** ([remoteintech/remote-jobs](https://github.com/remoteintech/remote-jobs), commit `ebdcfc7`, 878 profiles). 385 CSV rows cite a `remoteintech.company/company/<slug>` page as proof; each of those profiles was matched and read for `region`, `remote_policy`, `technologies` and `updatedAt`. All 385 profiles were found.
+
+No live websites or careers pages were fetched in this phase.
+
+### 12.2 What the CSV's "proof" column actually contains
+
+| Proof source type | Rows | Treatment |
+|---|---|---|
+| Remote In Tech company profile | 385 | Per-company evidence; region read from the profile |
+| Generic listicle (lets-code.co.in, Zapier blog, Jobgether, FlexJobs…) | 89 | Not per-company evidence → `requires_verification` |
+| Aggregator directory (Remotivated, Working Nomads, Levels.fyi, Built In) | 54 | Not per-company evidence → `requires_verification` |
+| `yanirs/established-remote` GitHub list | 37 | A list of remote companies, not of worldwide hiring → `requires_verification` |
+| Job boards (Indeed, We Work Remotely) | 4 | `requires_verification` |
+| Europe-focused list (euremotejobs.com) | 3 | `likely_region_restricted` (beehiiv, GiveDirectly, Trust Wallet) |
+| Company's own website | 2 | `requires_verification`, low confidence; quick to promote (Better Stack, n8n) |
+
+### 12.3 Duplicates found and merged (574 rows → 569 companies)
+
+All original rows are kept under each company's `source_records`.
+
+| Canonical record | Merged row | Reason |
+|---|---|---|
+| 37signals | Basecamp | Same entity; Basecamp LLC renamed itself 37signals in 2022 |
+| Consensys | ConsenSys Inc | Same company; consensys.net is the old domain |
+| Block (Square / Cash App) | Square | Square, Inc. became Block, Inc. in 2021 |
+| YNAB | You Need A Budget | Same company; youneedabudget.com is the old domain |
+| Platform.sh (Upsun) | Platform.sh | Same company; rebranded as Upsun |
+
+Related but **not merged** (listed in `related_entities_not_merged`): Slack ↔ Salesforce (subsidiary), Trust Wallet ↔ Binance (owned by), Hotjar → Contentsquare (acquired). Name look-alikes checked and confirmed as different companies: Circle (community) / Circle Internet (USDC) / CircleCI, Travis / Travis CI, Convert / Kit / Grow & Convert, Remote / RemoteMore, Cloudbeds / CloudBees, X-Team / CREEX TEAM, Pitch / Pitchup.com.
+
+### 12.4 Data quality flags (per company, `data_quality_flags`)
+
+| Flag | Count | Meaning |
+|---|---|---|
+| `worldwide_evidence_older_than_2024` | 339 | Remote In Tech profile not updated since before 2024; policy may have changed |
+| `worldwide_region_but_source_policy_is_hybrid_review_needed` | 47 | Profile says region "worldwide" but policy "hybrid". Contradictory; review |
+| `worldwide_region_but_source_policy_is_remote_friendly_review_needed` | 32 | Region "worldwide" but only "remote-friendly"; worldwide roles may be the exception |
+| `large_enterprise_remote_roles_often_country_specific` | 28 | 5,000+ employees with list-only evidence (e.g. Accenture, Cigna, UnitedHealth, Deloitte, SAP, Visa). Remote roles at such firms are usually tied to a country |
+| `company_size_unknown` | 26 | CSV size is "Unknown" |
+| `jobs_url_is_homepage_no_careers_page_found` | 25 | CSV "jobs url" is just the homepage |
+| `no_direct_careers_page_jobs_url_is_third_party_platform` | 16 | Jobs URL is LinkedIn, Wellfound (AngelList) or GitHub |
+| `merged_duplicate_rows` | 5 | See §12.3 |
+| `website_uses_http` | 5 | Legacy http:// URL |
+
+### 12.5 Input fields treated as unverified
+
+- **`do they hire US citizen`** is "Yes" for **all 574 rows**. It carries no information and is stored as an unverified claim. For citizens living outside their home country, what matters is whether the company hires in **the country where the person lives**, not citizenship.
+- **`is the company well known or not`** is subjective and inconsistent (Square and Basecamp are labeled "Less known"). Kept as `recognition`, unverified.
+- **`company size`** uses mixed formats (`51-250`, `~150`, `1,000+`, `~250-300`). The raw value is kept and a normalized `band` added.
+
+### 12.6 ATS / job platform detection
+
+Detected from the jobs URL only. 511 jobs URLs are pages on the company's own domain (they may still embed an ATS; to be detected by the daily careers-page scanner). 36 companies trigger the ATS / external platform warning: Workable 6, Greenhouse 2, Lever 2, Ashby 2, Workday 2, SmartRecruiters 1, Teamtailor 1, Breezy HR 1, Jobvite 1, Gem 1, Recruitee 1, LinkedIn 9, Wellfound 6, GitHub 1. 22 jobs URLs are on another domain with no recognized ATS.
+
+### 12.7 Fields not yet collected
+
+`industry` and the whole `intelligence` block (engineering blog, culture links, releases, news, financial health, growth, headcount trend, compensation, benefits, hiring score, open jobs, last scan) are `null` / empty. **`null` means "not collected yet"**, never "none". Tech stack comes from Remote In Tech for 347 companies (broad tags such as `javascript`, `go`, `devops`) and is unverified.
+
+### 12.8 Record shape (abridged)
+
+```jsonc
+{
+  "id": "37signals",
+  "name": "37signals",
+  "aliases": ["Basecamp"],
+  "website": "https://37signals.com",
+  "additional_websites": ["https://basecamp.com"],
+  "industry": null,
+  "company_size": { "raw": "51-250", "band": "51-250", "source": "input_csv", "verified": false },
+  "recognition": { "label": "Well-known", "source": "input_csv", "verified": false },
+  "remote_model": { "value": "fully_remote", "source": "remoteintech" },
+  "worldwide_hiring": {
+    "status": "source_verified_worldwide",
+    "confidence": "low",
+    "basis": "…",
+    "source_region": "worldwide",
+    "location_restriction_notes": [],
+    "source_last_updated": "2023-10-18",
+    "evidence_checked_on": "2026-12-15",
+    "borderless_verified_on": null,
+    "evidence": [{ "url": "…", "source_type": "curated_company_profile", "region_text": "Worldwide", "source_updated_at": "2023-10-18", "from_csv_line": 4 }]
+  },
+  "hires_us_citizens": { "value": "Yes", "source": "input_csv", "verified": false },
+  "careers": { "careers_url": "…", "ats": { "platform": null, "kind": "company_hosted_page" }, "ats_warning": false },
+  "tech_stack": { "values": ["ruby"], "source": "remoteintech", "verified": false },
+  "intelligence": { "financial_health": null, "hiring_score": null, "…": null },
+  "data_quality_flags": ["merged_duplicate_rows", "worldwide_evidence_older_than_2024"],
+  "source_records": [ /* original CSV rows, unchanged, with line numbers */ ]
+}
+```
+
+---
+
+## 13. Recommended data verification pipeline (for later phases)
+
+1. **Quick wins**: verify Better Stack and n8n (company-owned proof pages) and the 45 medium-confidence companies against their live careers pages.
+2. **Re-verify the 339 stale profiles** (pre-2024 evidence) by scanning their careers pages for location wording.
+3. **Resolve the 79 hybrid / remote-friendly contradictions.**
+4. **Triage the 182 `requires_verification` companies**, starting with the 28 large enterprises, which are most likely to be country-restricted.
+5. Detect real ATS from careers page HTML (Greenhouse / Lever / Ashby / Workable board tokens). Once the board is found, use the public job-board APIs for daily job tracking.
+6. Fill `industry`, then build the intelligence layers (§4–§7).
+
+---
+
+## 14. Build direction and next phase
+
+Build Borderless as a **serious, production-quality product**, not a quick prototype.
+
+**Next phase (not started):** before building the final UI, create **3 distinct mockups**, each a different design direction, for the user to choose from. For example:
+
+1. A polished modern SaaS dashboard
+2. A premium intelligence / Bloomberg-terminal-inspired dashboard
+3. A developer-focused terminal / Node-inspired interface
+
+**Each mockup must include:**
+
+- Main layout
+- Navigation (left-side company navigation)
+- Company profile view
+- Job tracking area
+- Filters
+- Intelligence panels
+
+The user will pick a direction after reviewing the mockups. No design direction has been chosen.
+
+---
+
+## 15. Open questions for the design phase
+
+1. **Candidate-intelligence data source**: given LinkedIn's terms and privacy law, which sources are acceptable, and should insights be aggregate-only? (§5)
+2. **Hosting / stack**: not yet chosen.
+3. **Single user or multi-user**: is Borderless a personal tool first, or a product for many job seekers (accounts, auth)?
+4. **Scoring weights**: default weights for the composite and personal opportunity scores.
+5. **Monitoring scope**: monitor all 569 companies daily, or only verified and watchlisted companies first?
