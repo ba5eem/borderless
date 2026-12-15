@@ -430,3 +430,14 @@ The user will pick a direction after reviewing the mockups. No design direction 
 3. **Single user or multi-user**: is Borderless a personal tool first, or a product for many job seekers (accounts, auth)?
 4. **Scoring weights**: default weights for the composite and personal opportunity scores.
 5. **Monitoring scope**: monitor all 569 companies daily, or only verified and watchlisted companies first?
+
+---
+
+## 16. Rebuilding `companies.json`
+
+```bash
+git clone --depth 1 https://github.com/remoteintech/remote-jobs.git /tmp/remote-jobs
+python3 -I scripts/build_companies.py global_hiring_companies.csv /tmp/remote-jobs/src/companies "$(git -C /tmp/remote-jobs rev-parse HEAD)" companies.json
+```
+
+Requires Python 3 and PyYAML. Duplicate merges and related-entity notes are hand-reviewed lists inside the script.
