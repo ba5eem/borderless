@@ -437,7 +437,7 @@ The user will pick a direction after reviewing the mockups. No design direction 
 
 ```bash
 git clone --depth 1 https://github.com/remoteintech/remote-jobs.git /tmp/remote-jobs
-python3 -I scripts/build_companies.py global_hiring_companies.csv /tmp/remote-jobs/src/companies "$(git -C /tmp/remote-jobs rev-parse HEAD)" companies.json
+python3 -I scripts/build_companies.py data/global_hiring_companies.csv /tmp/remote-jobs/src/companies "$(git -C /tmp/remote-jobs rev-parse HEAD)" companies.json
 ```
 
-Requires Python 3 and PyYAML. Duplicate merges and related-entity notes are hand-reviewed lists inside the script.
+The input CSV is kept unchanged at `data/global_hiring_companies.csv`. For identical output, check out Remote In Tech commit `ebdcfc75ef3f763a56bc0c5503c44ece3e9a4beb` instead of the latest. Requires Python 3 and PyYAML. Duplicate merges and related-entity notes are hand-reviewed lists inside the script.
