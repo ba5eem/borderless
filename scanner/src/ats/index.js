@@ -1,0 +1,436 @@
+// Job board adapters. Each platform has:
+//   patterns: regexes that find the board's token in a URL or in page HTML
+//   fetchJobs(token): reads the platform's public job feed and returns normalized postings
+//
+// A normalized posting:
+//   { externalId, title, url, location, departments[], workplace ('remote'|'hybrid'|'onsite'|null),
+//     description (plain text, may be ''), postedAt (ISO string or null), raw }
+
+import { getJson, getHtml, postJson } from '../http.js';
+import { htmlToText, decodeEntities } from '../text.js';
+
+// Tokens that show up in these URL shapes but are never a company's board.
+const NOT_A_TOKEN = new Set([
+  'embed', 'js', 'api', 'www', 'jobs', 'apply', 'careers', 'job_board', 'boards', 'v0', 'v1',
+  'postings', 'j', 'static', 'wday', 'job', 'feed', 'careers-api', 'assets', 'cdn', 'app', 'help', 'support', 'blog', 'en', 'de', 'fr',
+]);
+
+const isoOrNull = (v) => {
+  if (v === null || v === undefined || v === '') return null;
+  const d = new Date(typeof v === 'number' ? v : String(v));
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+};
+
+const workplaceFrom = (v) => {
+  const s = String(v ?? '').toLowerCase();
+  if (!s) return null;
+  if (s.includes('remote') || s === 'fully' || s === 'true') return 'remote';
+  if (s.includes('hybrid')) return 'hybrid';
+  if (s.includes('onsite') || s.includes('on-site') || s.includes('office') || s === 'none') return 'onsite';
+  return null;
+};
+
+const uniq = (arr) => [...new Set(arr.filter(Boolean))];
+
+export const PLATFORMS = {
+  greenhouse: {
+    label: 'Greenhouse',
+    patterns: [
+      /boards-api\.greenhouse\.io\/v1\/boards\/([A-Za-z0-9_-]+)/g,
+      /(?:job-boards|boards)(?:\.eu)?\.greenhouse\.io\/embed\/job_board(?:\/js)?\?for=([A-Za-z0-9_-]+)/g,
+      /(?:job-boards|boards)(?:\.eu)?\.greenhouse\.io\/([A-Za-z0-9_-]+)/g,
+    ],
+    async fetchJobs(token) {
+      const data = await getJson(`https://boards-api.greenhouse.io/v1/boards/${token}/jobs?content=true`);
+      return (data.jobs ?? []).map((j) => ({
+        externalId: String(j.id),
+        title: j.title,
+        url: j.absolute_url,
+        location: j.location?.name ?? '',
+        departments: uniq((j.departments ?? []).map((d) => d.name)),
+        workplace: workplaceFrom(j.location?.name),
+        description: htmlToText(decodeEntities(j.content ?? '')),
+        postedAt: isoOrNull(j.first_published ?? j.updated_at),
+        raw: { ...j, content: undefined },
+      }));
+    },
+  },
+
+  lever: {
+    label: 'Lever',
+    patterns: [
+      /api(?:\.eu)?\.lever\.co\/v0\/postings\/([A-Za-z0-9_.-]+)/g,
+      /jobs(?:\.eu)?\.lever\.co\/([A-Za-z0-9_.-]+)/g,
+    ],
+    async fetchJobs(token) {
+      let data;
+      try {
+        data = await getJson(`https://api.lever.co/v0/postings/${token}?mode=json`);
+      } catch (err) {
+        if (err.status !== 404) throw err;
+        data = await getJson(`https://api.eu.lever.co/v0/postings/${token}?mode=json`);
+      }
+      if (!Array.isArray(data)) return [];
+      return data.map((j) => {
+        const lists = (j.lists ?? []).map((l) => `${l.text}\n${htmlToText(l.content ?? '')}`).join('\n\n');
+        const c = j.categories ?? {};
+        return {
+          externalId: String(j.id),
+          title: j.text,
+          url: j.hostedUrl,
+          location: uniq([c.location, ...(c.allLocations ?? [])]).join(' / '),
+          departments: uniq([c.department, c.team]),
+          workplace: workplaceFrom(j.workplaceType) ?? workplaceFrom(c.location),
+          description: [j.descriptionPlain, lists, j.additionalPlain].filter(Boolean).join('\n\n'),
+          postedAt: isoOrNull(j.createdAt),
+          raw: { id: j.id, categories: c, country: j.country, workplaceType: j.workplaceType },
+        };
+      });
+    },
+  },
+
+  ashby: {
+    label: 'Ashby',
+    patterns: [
+      /api\.ashbyhq\.com\/posting-api\/job-board\/([A-Za-z0-9_.%-]+)/g,
+      /jobs\.ashbyhq\.com\/([A-Za-z0-9_.%-]+)/g,
+    ],
+    async fetchJobs(token) {
+      const data = await getJson(`https://api.ashbyhq.com/posting-api/job-board/${token}?includeCompensation=true`);
+      return (data.jobs ?? [])
+        .filter((j) => j.isListed !== false)
+        .map((j) => ({
+          externalId: String(j.id),
+          title: j.title,
+          url: j.jobUrl,
+          location: uniq([j.location, ...(j.secondaryLocations ?? []).map((l) => l.location)]).join(' / '),
+          departments: uniq([j.department, j.team]),
+          workplace: workplaceFrom(j.workplaceType) ?? (j.isRemote ? 'remote' : null),
+          description: j.descriptionPlain || htmlToText(j.descriptionHtml ?? ''),
+          postedAt: isoOrNull(j.publishedAt),
+          raw: {
+            id: j.id, location: j.location, secondaryLocations: j.secondaryLocations, isRemote: j.isRemote,
+            workplaceType: j.workplaceType, address: j.address, employmentType: j.employmentType,
+            compensation: j.compensation?.compensationTierSummary ?? null,
+          },
+        }));
+    },
+  },
+
+  workable: {
+    label: 'Workable',
+    patterns: [
+      /apply\.workable\.com\/api\/v1\/widget\/accounts\/([A-Za-z0-9_-]+)/g,
+      /apply\.workable\.com\/([A-Za-z0-9_-]+)/g,
+      /\/\/([A-Za-z0-9-]+)\.workable\.com/g,
+    ],
+    async fetchJobs(token) {
+      const data = await getJson(`https://apply.workable.com/api/v1/widget/accounts/${token}?details=true`);
+      return (data.jobs ?? []).map((j) => {
+        const locs = (j.locations ?? []).filter((l) => !l.hidden).map((l) => [l.city, l.region, l.country].filter(Boolean).join(', '));
+        return {
+          externalId: String(j.shortcode ?? j.code ?? j.id),
+          title: j.title,
+          url: j.url || j.shortlink || j.application_url,
+          location: uniq(locs.length ? locs : [[j.city, j.state, j.country].filter(Boolean).join(', ')]).join(' / '),
+          departments: uniq([j.department, j.function]),
+          workplace: j.telecommuting ? 'remote' : workplaceFrom(j.workplace),
+          description: htmlToText(j.description ?? ''),
+          postedAt: isoOrNull(j.published_on ?? j.created_at),
+          raw: { shortcode: j.shortcode, telecommuting: j.telecommuting, locations: j.locations, employment_type: j.employment_type },
+        };
+      });
+    },
+  },
+
+  recruitee: {
+    label: 'Recruitee',
+    patterns: [/\/\/([A-Za-z0-9-]+)\.recruitee\.com/g],
+    async fetchJobs(token) {
+      const data = await getJson(`https://${token}.recruitee.com/api/offers/`);
+      return (data.offers ?? [])
+        .filter((j) => !j.status || j.status === 'published')
+        .map((j) => ({
+          externalId: String(j.id),
+          title: j.title,
+          url: j.careers_url,
+          location: uniq([j.location, ...(j.locations ?? []).map((l) => l.name)]).join(' / '),
+          departments: uniq([j.department]),
+          workplace: j.remote ? 'remote' : (j.hybrid ? 'hybrid' : (j.on_site ? 'onsite' : workplaceFrom(j.location))),
+          description: htmlToText(`${j.description ?? ''}\n${j.requirements ?? ''}`),
+          postedAt: isoOrNull(j.published_at ?? j.created_at),
+          raw: { id: j.id, remote: j.remote, hybrid: j.hybrid, on_site: j.on_site, locations: j.locations, country_code: j.country_code },
+        }));
+    },
+  },
+
+  smartrecruiters: {
+    label: 'SmartRecruiters',
+    patterns: [
+      /api\.smartrecruiters\.com\/v1\/companies\/([A-Za-z0-9_-]+)/g,
+      /(?:careers|jobs)\.smartrecruiters\.com\/([A-Za-z0-9_-]+)/g,
+    ],
+    async fetchJobs(token) {
+      const out = [];
+      for (let offset = 0; offset < 2000; offset += 100) {
+        const data = await getJson(`https://api.smartrecruiters.com/v1/companies/${token}/postings?limit=100&offset=${offset}`);
+        for (const j of data.content ?? []) {
+          const l = j.location ?? {};
+          out.push({
+            externalId: String(j.id),
+            title: j.name,
+            url: `https://jobs.smartrecruiters.com/${token}/${j.id}`,
+            location: l.fullLocation || [l.city, l.region, l.country].filter(Boolean).join(', '),
+            departments: uniq([j.department?.label, j.function?.label]),
+            workplace: l.remote ? 'remote' : (l.hybrid ? 'hybrid' : null),
+            description: '', // list endpoint has no body; Claude labels from title + location
+            postedAt: isoOrNull(j.releasedDate),
+            raw: { id: j.id, location: l, typeOfEmployment: j.typeOfEmployment?.label },
+          });
+        }
+        if (!data.content?.length || out.length >= (data.totalFound ?? 0)) break;
+      }
+      return out;
+    },
+  },
+
+  breezy: {
+    label: 'Breezy HR',
+    patterns: [/\/\/([A-Za-z0-9-]+)\.breezy\.hr/g],
+    async fetchJobs(token) {
+      const data = await getJson(`https://${token}.breezy.hr/json`);
+      if (!Array.isArray(data)) return [];
+      return data.map((j) => ({
+        externalId: String(j.id ?? j.friendly_id),
+        title: j.name,
+        url: j.url,
+        location: j.location?.name ?? [j.location?.city, j.location?.country?.name].filter(Boolean).join(', '),
+        departments: uniq([j.department]),
+        workplace: j.location?.is_remote ? 'remote' : null,
+        description: '',
+        postedAt: isoOrNull(j.published_date),
+        raw: { id: j.id, location: j.location, type: j.type?.name },
+      }));
+    },
+  },
+
+  teamtailor: {
+    label: 'Teamtailor',
+    // Token is a teamtailor.com subdomain, or a full custom host (careers.civo.com) for
+    // career sites that run on Teamtailor under the company's own domain.
+    patterns: [/\/\/([A-Za-z0-9-]+)\.teamtailor\.com/g],
+    async fetchJobs(token) {
+      const host = token.includes('.') ? token : `${token}.teamtailor.com`;
+      const { html: xml } = await getHtml(`https://${host}/jobs.rss`);
+      const tag = (s, name) => {
+        const m = s.match(new RegExp(`<${name}>([\\s\\S]*?)</${name}>`));
+        return m ? decodeEntities(m[1].replace(/^<!\[CDATA\[|\]\]>$/g, '')).trim() : '';
+      };
+      return [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].map(([, it]) => {
+        const locs = [...it.matchAll(/<tt:name>([\s\S]*?)<\/tt:name>/g)].map((m) => decodeEntities(m[1]).trim());
+        return {
+          externalId: tag(it, 'guid') || tag(it, 'link'),
+          title: tag(it, 'title'),
+          url: tag(it, 'link'),
+          location: uniq(locs).join(' / '),
+          departments: uniq([tag(it, 'tt:department')]),
+          workplace: workplaceFrom(tag(it, 'remoteStatus')),
+          description: htmlToText(tag(it, 'description')),
+          postedAt: isoOrNull(tag(it, 'pubDate')),
+          raw: { remoteStatus: tag(it, 'remoteStatus'), locations: locs },
+        };
+      });
+    },
+  },
+  workday: {
+    label: 'Workday',
+    // Token: "<tenant>.wd<N>/<site>", e.g. "salesforce.wd12/Slack".
+    patterns: [/(?<![A-Za-z0-9-])([A-Za-z0-9-]+\.wd\d+)\.myworkdayjobs\.com\/(?:[a-z]{2}-[A-Z]{2}\/)?([A-Za-z0-9_-]+)/g],
+    async fetchJobs(token, { preview = false } = {}) {
+      const [hostPart, site] = token.split('/');
+      const tenant = hostPart.split('.')[0];
+      const base = `https://${hostPart}.myworkdayjobs.com`;
+      const out = [];
+      let total = Infinity;
+      // Big employers list thousands of roles; 100 pages (2,000 jobs) is the cap per night.
+      for (let offset = 0; offset < 2000; offset += 20) {
+        const data = await postJson(`${base}/wday/cxs/${tenant}/${site}/jobs`, { limit: 20, offset, searchText: '', appliedFacets: {} });
+        const page = data.jobPostings ?? [];
+        for (const j of page) {
+          if (!j.externalPath) continue;
+          out.push({
+            externalId: j.bulletFields?.[0] || j.externalPath,
+            title: j.title,
+            url: `${base}/${site}${j.externalPath}`,
+            location: j.locationsText ?? '',
+            departments: [],
+            workplace: workplaceFrom(j.remoteType ?? j.locationsText),
+            description: '', // list endpoint has no body
+            postedAt: null,  // only relative text ("Posted 2 Days Ago"); first_seen is used instead
+            raw: { externalPath: j.externalPath, postedOn: j.postedOn, remoteType: j.remoteType ?? null },
+          });
+        }
+        if (offset === 0) total = data.total ?? Infinity; // later pages report total 0
+        if (preview) { out.total = Number.isFinite(total) ? total : out.length; break; }
+        if (page.length < 20 || out.length >= total) break;
+        await new Promise((r) => setTimeout(r, 250)); // Workday rate-limits fast paging (HTTP 503)
+      }
+      return out;
+    },
+  },
+
+  rippling: {
+    label: 'Rippling',
+    patterns: [
+      /api\.rippling\.com\/platform\/api\/ats\/v1\/board\/([A-Za-z0-9_-]+)/g,
+      /ats\.rippling\.com\/([A-Za-z0-9_-]+)/g,
+    ],
+    async fetchJobs(token) {
+      const data = await getJson(`https://api.rippling.com/platform/api/ats/v1/board/${token}/jobs`);
+      if (!Array.isArray(data)) return [];
+      // The feed repeats a job once per location; merge them.
+      const byId = new Map();
+      for (const j of data) {
+        const prev = byId.get(j.uuid);
+        const loc = j.workLocation?.label;
+        if (prev) { if (loc && !prev.locs.includes(loc)) prev.locs.push(loc); continue; }
+        byId.set(j.uuid, { j, locs: loc ? [loc] : [] });
+      }
+      return [...byId.values()].map(({ j, locs }) => ({
+        externalId: String(j.uuid),
+        title: j.name,
+        url: j.url,
+        location: locs.join(' / '),
+        departments: uniq([j.department?.label]),
+        workplace: workplaceFrom(locs.join(' ')),
+        description: '',
+        postedAt: null,
+        raw: { uuid: j.uuid, locations: locs },
+      }));
+    },
+  },
+
+  bamboohr: {
+    label: 'BambooHR',
+    patterns: [/(?<![A-Za-z0-9-])([A-Za-z0-9-]+)\.bamboohr\.com/g],
+    async fetchJobs(token) {
+      const data = await getJson(`https://${token}.bamboohr.com/careers/list`);
+      return (data.result ?? []).map((j) => {
+        const l = j.atsLocation ?? j.location ?? {};
+        const location = [l.city, l.state ?? l.province, l.country].filter(Boolean).join(', ');
+        return {
+          externalId: String(j.id),
+          title: j.jobOpeningName,
+          url: `https://${token}.bamboohr.com/careers/${j.id}`,
+          location,
+          departments: uniq([j.departmentLabel]),
+          // locationType's codes are undocumented, so only the explicit flag is trusted.
+          workplace: j.isRemote === true ? 'remote' : null,
+          description: '',
+          postedAt: null,
+          raw: { id: j.id, location: j.location, atsLocation: j.atsLocation, isRemote: j.isRemote, locationType: j.locationType, employment: j.employmentStatusLabel },
+        };
+      });
+    },
+  },
+
+  pinpoint: {
+    label: 'Pinpoint',
+    patterns: [/\/\/([A-Za-z0-9-]+)\.pinpointhq\.com/g],
+    async fetchJobs(token) {
+      const data = await getJson(`https://${token}.pinpointhq.com/postings.json`);
+      return (data.data ?? []).map((j) => ({
+        externalId: String(j.id),
+        title: j.title,
+        url: j.url,
+        location: [j.location?.city ?? j.location?.name, j.location?.province, j.location?.country].filter(Boolean).join(', '),
+        departments: uniq([j.job?.department?.name, j.job?.division?.name]),
+        workplace: workplaceFrom(j.workplace_type),
+        description: htmlToText([j.description, j.key_responsibilities, j.skills_knowledge_expertise, j.benefits].filter(Boolean).join('\n')),
+        postedAt: null,
+        raw: { id: j.id, location: j.location, workplace_type: j.workplace_type, compensation: j.compensation_visible ? j.compensation : null, employment_type: j.employment_type },
+      }));
+    },
+  },
+
+  gem: {
+    label: 'Gem',
+    patterns: [
+      /api\.gem\.com\/job_board\/v0\/([A-Za-z0-9_-]+)/g,
+      /jobs\.gem\.com\/([A-Za-z0-9_-]+)/g,
+    ],
+    async fetchJobs(token) {
+      const data = await getJson(`https://api.gem.com/job_board/v0/${token}/job_posts/`);
+      if (!Array.isArray(data)) return [];
+      return data.map((j) => ({
+        externalId: String(j.id ?? j.absolute_url),
+        title: j.title,
+        url: j.absolute_url,
+        location: j.location?.name ?? '',
+        departments: uniq((j.departments ?? []).map((d) => d.name)),
+        workplace: workplaceFrom(j.location_type ?? j.location?.name),
+        description: htmlToText(decodeEntities(j.content ?? '')),
+        postedAt: isoOrNull(j.first_published_at ?? j.created_at ?? j.updated_at),
+        raw: { id: j.id, location: j.location, location_type: j.location_type ?? null },
+      }));
+    },
+  },
+
+  homerun: {
+    label: 'Homerun',
+    patterns: [/feed\.homerun\.co\/([A-Za-z0-9-]+)/g],
+    async fetchJobs(token) {
+      const { html: xml } = await getHtml(`https://feed.homerun.co/${token}`);
+      const tag = (s, name) => {
+        const m = s.match(new RegExp(`<${name}[^>]*>([\\s\\S]*?)</${name}>`));
+        return m ? decodeEntities(m[1].replace(/^\s*<!\[CDATA\[|\]\]>\s*$/g, '')).trim() : '';
+      };
+      return [...xml.matchAll(/<entry\b[\s\S]*?<\/entry>/g)].map(([it]) => ({
+        externalId: tag(it, 'id'),
+        title: tag(it, 'title'),
+        url: (it.match(/<link[^>]*href="([^"]+)"/) ?? [])[1] ?? tag(it, 'id'),
+        location: '',
+        departments: [],
+        workplace: null,
+        description: htmlToText(tag(it, 'content') || tag(it, 'summary')),
+        postedAt: isoOrNull(tag(it, 'published') || tag(it, 'updated')),
+        raw: {},
+      }));
+    },
+  },
+};
+
+/** Finds every (platform, token) pair referenced in a URL or a block of HTML. */
+export function findBoards(text) {
+  const found = new Map();
+  if (!text) return [];
+  // Pages embed links inside JSON, so slashes arrive as \/ or \u002F.
+  text = text.replace(/\\u002F/gi, '/').replace(/\\\//g, '/');
+  for (const [platform, def] of Object.entries(PLATFORMS)) {
+    for (const re of def.patterns) {
+      re.lastIndex = 0;
+      for (const m of text.matchAll(re)) {
+        let token;
+        try { token = decodeURIComponent(m.slice(1).filter(Boolean).join('/')).replace(/[.]+$/, ''); } catch { continue; }
+        if (!token || NOT_A_TOKEN.has(token.toLowerCase())) continue;
+        // Case varies between links to the same board; tokens are case-insensitive on every platform here.
+        const key = `${platform}:${token.toLowerCase()}`;
+        if (!found.has(key)) found.set(key, { platform, token });
+      }
+    }
+  }
+  return [...found.values()];
+}
+
+/**
+ * Reads a board. With { preview: true }, platforms that page (Workday) read only the first
+ * page and report the board's full count as `.total`; others ignore it.
+ */
+export async function fetchJobs(platform, token, opts = {}) {
+  const def = PLATFORMS[platform];
+  if (!def) throw new Error(`Unknown platform ${platform}`);
+  const jobs = await def.fetchJobs(token, opts);
+  const valid = jobs.filter((j) => j.externalId && j.title);
+  valid.total = jobs.total ?? valid.length;
+  return valid;
+}

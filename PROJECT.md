@@ -1,7 +1,7 @@
 # Borderless — Project Requirements
 
 > Status: **requirements, seed data, a chosen design direction (Pulse) and an agreed architecture (§15).** No application code exists yet.
-> Next phase: milestone 1, job board discovery (see §16). Last updated: 2026-12-15.
+> Next phase: milestone 2, nightly scanner and database (see §16). Last updated: 2026-12-15.
 
 ---
 
@@ -350,6 +350,8 @@ Related but **not merged** (listed in `related_entities_not_merged`): Slack ↔ 
 
 Detected from the jobs URL only. 511 jobs URLs are pages on the company's own domain (they may still embed an ATS; to be detected by the daily careers-page scanner). 36 companies trigger the ATS / external platform warning: Workable 6, Greenhouse 2, Lever 2, Ashby 2, Workday 2, SmartRecruiters 1, Teamtailor 1, Breezy HR 1, Jobvite 1, Gem 1, Recruitee 1, LinkedIn 9, Wellfound 6, GitHub 1. 22 jobs URLs are on another domain with no recognized ATS.
 
+The real detection is in [`data/job_boards.json`](./data/job_boards.json) (milestone 1, see §15.2): it reads careers pages and found boards for 265 companies.
+
 ### 12.7 Fields not yet collected
 
 `industry` and the whole `intelligence` block (engineering blog, culture links, releases, news, financial health, growth, headcount trend, compensation, benefits, hiring score, open jobs, last scan) are `null` / empty. **`null` means "not collected yet"**, never "none". Tech stack comes from Remote In Tech for 347 companies (broad tags such as `javascript`, `go`, `devops`) and is unverified.
@@ -457,18 +459,24 @@ DNS: an **A record** for `borderless.cyclebyte.dev` pointing at 138.68.15.152 (a
 ### 15.2 Server: nightly scan (no Claude, no API key)
 
 - Runs once a night on a timer, whether or not anyone opens the app, so the history has no gaps.
-- **Job boards:** reads each company's public job-board feed (Greenhouse, Lever, Ashby, Workable, Recruitee, SmartRecruiters, Breezy, Teamtailor).
+- **Job boards:** reads each company's public job-board feed (Greenhouse, Lever, Ashby, Workable, Recruitee, SmartRecruiters, Breezy, Teamtailor, Workday, Rippling, BambooHR, Pinpoint, Gem, Homerun). Workday is paged slowly; it rate-limits fast paging.
 - **Careers pages:** for companies with no job board, fetches the careers page with a plain request and stores its text and a hash. Turning that text into a job list is done later by Claude in the browser, only when the text changed.
 - **Pulls every job**, relevant or not. Filtering and labeling happen later, so labels can be redone without losing raw data.
 - **Stores changes as events:** posting opened, changed, closed, reposted. Raw daily data is never edited; labels live in their own table.
 - A board that suddenly returns zero jobs after having several is flagged, not treated as "all jobs closed".
 - Weekly: re-check which job board each company uses, so stale links fix themselves.
 
-Findings from a test run on 2026-12-15 (all 569 companies, public pages only):
+Job board discovery (milestone 1, run 2026-12-15, output in [`data/job_boards.json`](./data/job_boards.json), code in [`scanner/`](./scanner/)):
 
-- 229 companies have a readable job board, with about 11,000 open postings between them.
-- 340 have no standard board: 236 careers pages load, 104 fail (dead links, bot blocking).
-- Every board platform above allows browsers to read its feed directly (CORS); company careers pages do not.
+- **265 companies have a job board**; 245 of them had openings, about 17,700 in total. Counts are a snapshot, and Workday reports at most 2,000 per board.
+- Boards by platform: Greenhouse 99, Ashby 71, Lever 27, Workday 21, Workable 15, Teamtailor 9, Rippling 6, Recruitee 5, BambooHR 3, Breezy 3, Gem 3, Pinpoint 3, SmartRecruiters 2, Homerun 1.
+- Found by: careers page 129, a guessed board name confirmed by the company's own domain 54, a linked jobs page 43, confirmed by hand 22, the seed jobs URL 13, the homepage 7.
+- **276 companies have only a careers page** (ATS such as UltiPro, SuccessFactors, iCIMS, Jobvite, JazzHR, or plain HTML). The nightly scan stores their text for Claude to read.
+- **28 are unreachable** (HTTP 403 bot blocking, dead sites).
+- **Name guesses needed checking.** A matching name alone pointed at the wrong company several times, for example Ghost, Float, Calibre and Lightspeed. Those guesses were dropped, and every remaining name-only match was checked by reading the postings.
+- Hand-checked corrections live in [`data/job_board_overrides.json`](./data/job_board_overrides.json).
+- Some acquired companies' careers pages send applicants to the parent's board, for example Gatsby to Netlify, Slack to Salesforce and SimpleTexting to Sinch. Those are kept. Netlify and Gatsby share one board, so postings are stored per board, not per company.
+- Every board platform above except BambooHR allows browsers to read its feed directly (CORS); company careers pages do not.
 
 ### 15.3 Public site and API
 
@@ -514,7 +522,7 @@ Storage and the key:
 
 ## 16. Milestones
 
-1. **Job board discovery.** Find each company's job board from its jobs URL, careers page, one linked page or a verified name guess; store the result; review name-guess matches by hand.
+1. **Job board discovery.** *Done 2026-12-15.* Find each company's job board from its jobs URL, careers page, one linked page or a verified name guess; store the result; review name-guess matches by hand. Result: §15.2.
 2. **Nightly scanner and database.** Postgres schema (companies, boards, postings, events, page snapshots, labels), the nightly scan, change events, safeguards for empty or failing boards.
 3. **Server deployment.** Setup script for the droplet (Node, Postgres, Caddy for HTTPS, nightly timer, backups), the A record, a health check. The scan starts collecting history from this point.
 4. **Public API and Pulse on real data.** Read-only API; Pulse showing real companies, postings and history, with unknown values shown as unknown instead of simulated.
