@@ -6,7 +6,12 @@ APP_DIR=/opt/borderless
 ENV_FILE=/etc/borderless/borderless.env
 [ "$(id -u)" -eq 0 ] || { echo "Run as root (sudo)." >&2; exit 1; }
 BRANCH="$(git -C "$APP_DIR" rev-parse --abbrev-ref HEAD)"
-[ "${1:-}" = "--branch" ] && BRANCH="$2"
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --branch) [ $# -ge 2 ] || { echo "--branch requires a value" >&2; exit 2; }; BRANCH="$2"; shift 2 ;;
+    *) echo "Unknown option: $1" >&2; exit 2 ;;
+  esac
+done
 
 before="$(git -C "$APP_DIR" rev-parse --short HEAD)"
 git -C "$APP_DIR" fetch -q origin "$BRANCH"
@@ -15,10 +20,20 @@ after="$(git -C "$APP_DIR" rev-parse --short HEAD)"
 echo "Code: $before -> $after ($BRANCH)"
 
 (cd "$APP_DIR/scanner" && npm ci --omit=dev --ignore-scripts --no-audit --no-fund)
-sudo -u borderless bash -c "set -a; . $ENV_FILE; cd $APP_DIR/scanner && node src/cli.js migrate"
+sudo -u borderless bash -c "set -a; . $ENV_FILE; cd $APP_DIR/scanner && node src/cli.js migrate && node src/cli.js sync"
 
 # Unit files may have changed too.
 install -m 0644 "$APP_DIR"/deploy/systemd/*.service "$APP_DIR"/deploy/systemd/*.timer /etc/systemd/system/
 systemctl daemon-reload
+systemctl enable -q --now borderless-daily.timer borderless-weekly.timer borderless-backup.timer
 systemctl restart borderless-web.service
-for _ in 1 2 3 4 5; do curl -fsS http://127.0.0.1:3000/health 2>/dev/null | head -c 400 && break; sleep 2; done; echo
+ok=0
+for _ in 1 2 3 4 5; do
+  if out="$(curl -sS --max-time 5 http://127.0.0.1:3000/health 2>/dev/null)"; then
+    printf '%s\n' "${out:0:400}"
+    ok=1
+    break
+  fi
+  sleep 2
+done
+[ "$ok" -eq 1 ] || { echo "Web server did not answer /health on 127.0.0.1:3000" >&2; exit 1; }

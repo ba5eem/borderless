@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import crypto from 'node:crypto';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { connect } from './db.js';
 import { pulseCache, openCache, companyDetail, listPostings, postingDetail, postingsByIds, careersPages, careersPageText } from './api.js';
 
@@ -83,7 +83,6 @@ export function createServer(db, { webDir = WEB_DIR } = {}) {
   };
 
   return http.createServer(async (req, res) => {
-    const url = new URL(req.url, 'http://localhost');
     const gzipOk = /\bgzip\b/.test(req.headers['accept-encoding'] ?? '');
     const send = (code, body, { type = 'application/json; charset=utf-8', cache = 'no-store', etag, gz } = {}) => {
       if (etag && req.headers['if-none-match'] === etag) {
@@ -100,6 +99,8 @@ export function createServer(db, { webDir = WEB_DIR } = {}) {
       res.writeHead(code, headers);
       res.end(req.method === 'HEAD' ? undefined : out);
     };
+    let url;
+    try { url = new URL(req.url ?? '/', 'http://localhost'); } catch { return send(400, { error: 'bad request' }); }
     if (req.method !== 'GET' && req.method !== 'HEAD') return send(405, { error: 'method not allowed' });
     const p = url.pathname;
     let m;
@@ -159,10 +160,15 @@ export function createServer(db, { webDir = WEB_DIR } = {}) {
 
 // The nightly run is late if the last finished one is older than this.
 const STALE_AFTER_HOURS = 36;
+// A scan left in 'running' past TimeoutStartSec (2h) likely crashed (SIGKILL / OOM / reboot).
+const STUCK_RUNNING_HOURS = 3;
 
 export async function health(db, now = new Date()) {
   const { rows: [last] } = await db.query(
     `SELECT id, day, status, finished_at, stats FROM scan_runs WHERE status <> 'running' ORDER BY id DESC LIMIT 1`,
+  );
+  const { rows: [running] } = await db.query(
+    `SELECT id, day, started_at FROM scan_runs WHERE status = 'running' ORDER BY id DESC LIMIT 1`,
   );
   const { rows: [counts] } = await db.query(
     `SELECT (SELECT count(*)::int FROM postings WHERE closed_on IS NULL) AS open_postings,
@@ -182,20 +188,35 @@ export async function health(db, now = new Date()) {
     const s = last.stats ?? {};
     if (s.boards && s.board_errors / s.boards > 0.5) { status = 'failing'; problems.push(`${s.board_errors} of ${s.boards} boards failed`); }
   }
+  if (running) {
+    const runningHours = (now - new Date(running.started_at)) / 3_600_000;
+    if (runningHours > STUCK_RUNNING_HOURS) {
+      status = 'failing';
+      problems.push(`scan stuck in running state for ${Math.round(runningHours)} hours`);
+    }
+  }
+  const publicStats = last?.stats ? (({ error: _e, ...rest }) => rest)(last.stats) : null;
   return {
     status,
     problems,
-    last_scan: last ? { day: last.day, status: last.status, finished_at: last.finished_at, stats: last.stats } : null,
+    last_scan: last ? { day: last.day, status: last.status, finished_at: last.finished_at, stats: publicStats } : null,
     ...counts,
   };
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const db = connect();
   const port = Number(process.env.PORT) || 3000;
   const host = process.env.HOST || '127.0.0.1';
-  createServer(db).listen(port, host, () => console.log(`Borderless listening on http://${host}:${port}`));
-  const stop = () => { db.end().finally(() => process.exit(0)); };
+  const server = createServer(db).listen(port, host, () => console.log(`Borderless listening on http://${host}:${port}`));
+  let stopping = false;
+  const stop = () => {
+    if (stopping) return;
+    stopping = true;
+    const force = setTimeout(() => process.exit(1), 10_000);
+    force.unref();
+    server.close(() => { db.end().finally(() => process.exit(0)); });
+  };
   process.on('SIGTERM', stop);
   process.on('SIGINT', stop);
 }
