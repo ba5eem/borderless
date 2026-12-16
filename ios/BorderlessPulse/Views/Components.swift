@@ -124,7 +124,7 @@ struct Chip: View {
         Button(action: action) {
             HStack(spacing: 6) {
                 if let lead { lead }
-                Text(text).font(T.sans(small ? 12.5 : 13.5, on ? .semibold : .regular))
+                Text(text).font(T.sans(small ? 12.5 : 13.5, on ? .semibold : .regular)).lineLimit(1).fixedSize()
                 if let count { Text(num(count)).font(T.mono(11.5)).foregroundStyle(on ? Color(hex: 0x3A4654) : T.mut) }
             }
             .foregroundStyle(on ? T.bg : T.fg2)

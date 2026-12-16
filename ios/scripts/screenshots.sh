@@ -29,11 +29,14 @@ for want in "iPhone SE" "iPhone 16 \\(" "iPhone 16 Pro Max" "iPad mini"; do
   xcrun simctl bootstatus "$UDID" -b
   xcrun simctl status_bar "$UDID" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 || true
   xcrun simctl install "$UDID" "$APP"
-  wait=30  # the first launch on a fresh simulator is slow
+  # Warm-up: the first launch on a fresh simulator is slow (caches, first network fetch).
+  xcrun simctl launch "$UDID" "$BUNDLE" -screen pulse || true
+  sleep 40
+  wait=20
   for s in pulse matrix matches watchlist company:gitlab company:stripe; do
     xcrun simctl terminate "$UDID" "$BUNDLE" 2>/dev/null || true
     xcrun simctl launch "$UDID" "$BUNDLE" -screen "$s"
-    sleep $wait; wait=18
+    sleep $wait
     xcrun simctl io "$UDID" screenshot "$OUT/${NAME}_${s/:/-}.png"
   done
   xcrun simctl shutdown "$UDID" || true
