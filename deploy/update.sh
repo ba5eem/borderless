@@ -23,6 +23,11 @@ echo "Code: $before -> $after ($BRANCH)"
 for key in ADMIN_EMAIL MAIL_FROM RESEND_API_KEY; do
   grep -q "^$key=" "$ENV_FILE" || echo "$key=" >> "$ENV_FILE"
 done
+# Culture links, news feeds and headquarters: rewritten weekly by `cli.js enrich`, so kept
+# outside the git checkout like job_boards.json. Seeded from the repo once.
+DATA_DIR=/var/lib/borderless
+grep -q "^COMPANY_LINKS_FILE=" "$ENV_FILE" || echo "COMPANY_LINKS_FILE=$DATA_DIR/company_links.json" >> "$ENV_FILE"
+[ -f "$DATA_DIR/company_links.json" ] || install -o borderless -g borderless -m 0640 "$APP_DIR/data/company_links.json" "$DATA_DIR/company_links.json"
 (cd "$APP_DIR/scanner" && npm ci --omit=dev --ignore-scripts --no-audit --no-fund)
 sudo -u borderless bash -c "set -a; . $ENV_FILE; cd $APP_DIR/scanner && node src/cli.js migrate && node src/cli.js sync"
 

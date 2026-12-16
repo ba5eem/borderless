@@ -1,0 +1,43 @@
+// Which companies Borderless leaves out, and why. Borderless lists remote employers whose
+// hiring can be followed, so it drops:
+//   - companies whose remote model is hybrid (remote-only, issue #63)
+//   - companies with no job board and no careers page; a site's front page is not a
+//     careers page, so checking it nightly tells nothing (issue #52)
+//   - companies listed by hand in data/company_exclusions.json (issue #56)
+// Excluded companies keep their rows and history but are not scanned or shown, like
+// companies the owner removed in the admin.
+
+import { isHomepage } from './pageroles.js';
+
+const BLOCKED = /HTTP (401|403|408|429|5\d\d)\b|fetch failed|timed? ?out|aborted|ECONN|ENOTFOUND|certificate/i;
+
+export const REASONS = {
+  hybrid: 'Hybrid, not remote',
+  no_careers_page: 'No job board or careers page',
+};
+
+/** The reason a company is left out, or null. */
+export function exclusionReason(company, boardEntry, manual = {}) {
+  if (Object.hasOwn(manual, company.id)) return String(manual[company.id]);
+  if (company.added_by_owner) return null; // the owner chose to add it
+  if (company.remote_model?.value === 'hybrid') return REASONS.hybrid;
+  if (!boardEntry) return null; // not checked yet
+  if ((boardEntry.boards ?? []).length) return null;
+  const page = boardEntry.careers_page;
+  if (page && !isHomepage(page.final_url || page.url)) return null;
+  // A site that refused the check (bot protection, rate limits, outages) is not proof that
+  // there is no careers page: keep it until a check gets through.
+  const careersUrl = company.careers?.careers_url;
+  if ((boardEntry.errors ?? []).some((e) => BLOCKED.test(e) && (!careersUrl || e.includes(careersUrl)))) return null;
+  return REASONS.no_careers_page;
+}
+
+/** { id: reason } for every company left out. */
+export function exclusions(companies, jobBoards, manual = {}) {
+  const out = {};
+  for (const c of companies) {
+    const r = exclusionReason(c, jobBoards[c.id], manual);
+    if (r) out[c.id] = r;
+  }
+  return out;
+}

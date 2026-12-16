@@ -6,6 +6,8 @@ import * as store from './store.js';
 import { DEFAULT_PROFILE, eligibility, profileHash, passesCodeFilter } from './filters.js';
 import { loadOpen, plan as makePlan, run as runPlan, labelKey, fitKey, loadServerLabels, uploadLabels as sendLabels } from './run.js';
 import { makeClient, testKey, describeError } from './claude.js';
+import { CATEGORIES } from './categories.js';
+import { openInEleve } from './eleve.js';
 
 const SESSION_KEY = 'borderless.apiKey';
 
@@ -206,8 +208,10 @@ export function createAI({ companyName, selectCompany, onChange, owner = null })
       scoreUnclear: h('input', { id: 'p-unclear', type: 'checkbox', checked: pf.scoreUnclear }),
       include: h('input', { id: 'p-inc', class: 'inp', value: list(pf.include) }),
       exclude: h('input', { id: 'p-exc', class: 'inp', value: list(pf.exclude) }),
+      categories: h('div', { class: 'catpick', id: 'p-cats', role: 'group', 'aria-label': 'Role types you want' },
+        CATEGORIES.map((c) => h('label', { class: 'chk' }, h('input', { type: 'checkbox', value: c.key, checked: (pf.categories ?? []).includes(c.key) }), ' ', c.label))),
     };
-    const readDraft = () => ({ about: f.about.value, stack: parse(f.stack.value.toLowerCase()), livesIn: f.livesIn.value.trim(), regions: parse(f.regions.value.toLowerCase()), usAuthorized: f.usAuthorized.checked, scoreUnclear: f.scoreUnclear.checked, include: parse(f.include.value.toLowerCase()), exclude: parse(f.exclude.value.toLowerCase()) });
+    const readDraft = () => ({ about: f.about.value, stack: parse(f.stack.value.toLowerCase()), livesIn: f.livesIn.value.trim(), regions: parse(f.regions.value.toLowerCase()), usAuthorized: f.usAuthorized.checked, scoreUnclear: f.scoreUnclear.checked, include: parse(f.include.value.toLowerCase()), exclude: parse(f.exclude.value.toLowerCase()), categories: [...f.categories.querySelectorAll('input:checked')].map((i) => i.value) });
     const saveKey = async () => {
       const draft = readDraft();
       const k = keyInput.value.trim() || A.apiKey;
@@ -269,13 +273,14 @@ export function createAI({ companyName, selectCompany, onChange, owner = null })
         h('h3', { class: 'h' }, 'Your profile'),
         h('p', { class: 'mut hint' }, 'Sent to Claude Sonnet with roles to score. Kept in this browser only.'),
         field('p-about', 'About you', f.about),
-        field('p-stack', 'Your stack', f.stack, 'Comma separated. Also used for the “Your stack” column.'),
+        field('p-stack', 'Your skills and tools', f.stack, 'Comma separated, e.g. zendesk, salesforce, react. Also used for the “Your stack” column.'),
+        h('div', { class: 'fld' }, h('span', { class: 'lbl' }, 'Role types you want'), f.categories, h('span', { class: 'mut hint' }, 'Leave all unticked for every kind of role. Read from job titles, no AI.')),
         h('div', { class: 'two' }, field('p-lives', 'Country you work from', f.livesIn), field('p-regions', 'Regions you can be hired in', f.regions, 'A role limited to one of these counts as open to you.')),
         h('label', { class: 'chk' }, f.usAuthorized, ' I can work for US employers (citizen or green card, living abroad): treat US-only remote roles as “maybe”'),
         h('label', { class: 'chk' }, f.scoreUnclear, ' Also score roles whose posting does not say where you can work from'),
         h('h3', { class: 'h', style: { marginTop: '12px' } }, 'Free title filters'),
         h('p', { class: 'mut hint' }, 'Run in the browser before anything goes to Claude. Office and hybrid roles are always left out.'),
-        field('p-inc', 'Title must contain one of', f.include),
+        field('p-inc', 'Title must contain one of', f.include, 'Optional. Leave empty to rely on the role types above.'),
         field('p-exc', 'Title must not contain', f.exclude),
         h('button', { class: 'sg on', type: 'button', onclick: saveProfile }, 'Save profile')),
       h('section', null,
@@ -328,6 +333,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null })
             fit.strengths.map((s) => h('span', { class: 'pro' }, '+ ', s)),
             fit.gaps.map((s) => h('span', { class: 'con' }, '− ', s)))),
         h('div', { class: 'ma' },
+          h('button', { class: 'jb', type: 'button', title: 'Check your résumé against this posting in Éleve', onclick: () => openInEleve({ id: p.id, title: p.title, company: p.companies.map(companyName).join(' / '), url: null }) }, 'Open in Éleve'),
           h('button', { class: 'jb', 'aria-pressed': String(ap), onclick: () => { if (ap) delete mine.applied[p.id]; else mine.applied[p.id] = true; saveMine(); onChange(); } }, ap ? 'Applied ✓' : 'Mark applied'),
           h('button', { class: 'jb', 'aria-pressed': String(hid), title: hid ? 'Show again' : 'Hide this role', onclick: () => { if (hid) delete mine.hidden[p.id]; else mine.hidden[p.id] = true; saveMine(); onChange(); } }, hid ? 'Unhide' : 'Hide')));
     };
@@ -387,6 +393,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null })
   }
 
   return {
+    hasKey: () => !!A.apiKey,
     bar, dialog, postingDialog, init, refresh, matchesView, jobBadges, pageRoles, whereBadge, openSettings, openPosting, uploadLabels,
     setPageHashLookup: (fn) => { A.currentPageHash = fn; },
     get profile() { return A.profile; },

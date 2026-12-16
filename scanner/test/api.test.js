@@ -86,6 +86,7 @@ before(async () => {
 
   webDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bl-web-'));
   fs.writeFileSync(path.join(webDir, 'index.html'), '<!doctype html><title>t</title>');
+  for (const page of ['about', 'privacy']) fs.writeFileSync(path.join(webDir, page + '.html'), `<!doctype html><title>${page}</title>`);
   server = createServer(db, { webDir });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${server.address().port}`;
@@ -204,12 +205,46 @@ test('careers pages list their text hash; one page returns its text', { skip }, 
   assert.equal(pulse.page.hash, 'abcdef0123456789');
 });
 
+test('page roles, culture, headquarters, news and role categories reach pulse and detail (#54, #62, #64, #66, #67)', { skip }, async () => {
+  await db.query(`UPDATE careers_pages SET roles = $1, roles_none = false, roles_method = 'apply-links' WHERE company_id = 'pageonly'`,
+    [JSON.stringify([{ title: 'Customer Support Specialist', url: 'https://page.test/careers#support' }, { title: 'Content Writer', url: null }])]);
+  await db.query(`UPDATE companies SET links = $1, updated_at = now() WHERE id = 'pageonly'`,
+    [{ culture: 'https://page.test/culture', feeds: ['https://page.test/feed'], hq: { city: 'Lisbon', country: 'Portugal', lat: 38.7, lon: -9.1, wikidata: 'Q1' } }]);
+  await db.query(`INSERT INTO company_news (company_id, url, title, published_on, feed, first_seen) VALUES ('pageonly', 'https://page.test/blog/v5', 'Released v5.0', '2026-02-28', 'https://page.test/feed', '2026-03-02')`);
+  const pulse = (await get('/api/pulse')).json;
+  const pc = pulse.companies.find((c) => c.id === 'pageonly');
+  assert.equal(pc.tracked, 'page');
+  assert.equal(pc.open, 2, 'roles read off the careers page count as open');
+  assert.equal(pc.page.roles, 2);
+  assert.equal(pc.culture, 'https://page.test/culture');
+  assert.equal(pc.hq.country, 'Portugal');
+  assert.equal(pc.newsOn, '2026-02-28');
+  assert.equal(pc.cats.csup, 1);
+  assert.ok(pulse.categories.some((c) => c.key === 'csup' && c.label === 'Customer Support'));
+  assert.equal(pulse.companies.find((c) => c.id === 'acme').cats.sales, 1, 'Account Executive is a sales role');
+  const d = (await get('/api/companies/pageonly')).json;
+  assert.deepEqual(d.page.roles.map((r) => r.title), ['Customer Support Specialist', 'Content Writer']);
+  assert.ok(d.page.roles[0].cats.includes('csup'));
+  assert.equal(d.page.method, 'apply-links');
+  assert.deepEqual(d.news.map((n) => [n.title, n.day, n.approx]), [['Released v5.0', '2026-02-28', false]]);
+  assert.deepEqual(d.feeds, ['https://page.test/feed']);
+  const acme = (await get('/api/companies/acme')).json;
+  assert.ok(acme.open.every((j) => Array.isArray(j.cats)));
+});
+
 test('static files are served from web/ only; writes are refused', { skip }, async () => {
   const idx = await get('/');
   assert.equal(idx.status, 200);
   assert.match(idx.headers.get('content-type'), /text\/html/);
   assert.equal(idx.headers.get('x-frame-options') ?? 'none', 'none');
   assert.match(idx.headers.get('content-security-policy'), /frame-ancestors 'none'/);
+  for (const page of ['/about', '/about/', '/privacy', '/about.html']) {
+    const r = await get(page);
+    assert.equal(r.status, 200, page);
+    assert.match(r.headers.get('content-type'), /text\/html/);
+  }
+  assert.equal((await get('/nope')).status, 404);
+  assert.equal((await get('/..%2Fscanner%2Fpackage')).status, 404);
   assert.equal((await get('/..%2F..%2Fetc%2Fpasswd')).status, 404);
   assert.equal((await get('/%E0%A4%A')).status, 404);
   assert.equal((await get('/api/postings?since=2026-02-31')).status, 400);

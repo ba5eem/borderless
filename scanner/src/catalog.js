@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { syncCatalog } from './sync.js';
+import { exclusions } from './curate.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const repoFile = (...p) => path.join(root, ...p);
@@ -16,6 +17,13 @@ export function readJobBoards() {
   const p = jobBoardsPath();
   return fs.existsSync(p) ? JSON.parse(fs.readFileSync(p, 'utf8')).companies ?? {} : {};
 }
+
+const readJson = (p, fallback) => (fs.existsSync(p) ? JSON.parse(fs.readFileSync(p, 'utf8')) : fallback);
+/** Companies left out by hand: { id: reason }. */
+export const readManualExclusions = () => readJson(repoFile('data', 'company_exclusions.json'), {}).companies ?? {};
+/** Culture page, news feeds and headquarters per company, from `cli.js enrich`. */
+export const companyLinksPath = () => process.env.COMPANY_LINKS_FILE || repoFile('data', 'company_links.json');
+export const readCompanyLinks = () => readJson(companyLinksPath(), {}).companies ?? {};
 
 export const WORLDWIDE_STATUSES = ['source_verified_worldwide', 'requires_verification', 'likely_region_restricted'];
 export const CONFIDENCES = ['high', 'medium', 'low', 'unverified'];
@@ -82,5 +90,9 @@ export async function addedCompanies(db) {
 /** Loads the files and the owner's edits into the database. */
 export async function syncAll(db) {
   const merged = applyEdits(readSeed(), readJobBoards(), await loadEdits(db));
-  return syncCatalog(db, merged.companies, merged.jobBoards, { removed: merged.removed });
+  // Companies Borderless leaves out by rule or by hand are handled like removed ones.
+  const excluded = exclusions(merged.companies, merged.jobBoards, readManualExclusions());
+  const removed = [...new Set([...merged.removed, ...Object.keys(excluded)])];
+  const res = await syncCatalog(db, merged.companies, merged.jobBoards, { removed, excluded, links: readCompanyLinks() });
+  return { ...res, excluded: Object.keys(excluded).length };
 }

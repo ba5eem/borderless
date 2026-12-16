@@ -1,0 +1,7 @@
+{
+  "about": "Companies left out of Borderless by hand, with the reason. scanner/src/curate.js also leaves out, by rule, companies with a hybrid remote model and companies with no job board and no careers page (a front page does not count). Excluded companies keep their history in the database but are not scanned or shown.",
+  "companies": {
+    "nettl-edinburgh": "The site does not support HTTPS and has no careers page.",
+    "conversio": "No careers page: /careers is gone and conversio.com is now a different business."
+  }
+}

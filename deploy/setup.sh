@@ -106,6 +106,7 @@ SQL
 DATABASE_URL=postgres://borderless:$PW@127.0.0.1:5432/borderless
 SCAN_TZ=Asia/Manila
 JOB_BOARDS_FILE=$DATA_DIR/job_boards.json
+COMPANY_LINKS_FILE=$DATA_DIR/company_links.json
 PORT=3000
 HOST=127.0.0.1
 NODE_ENV=production
@@ -114,6 +115,8 @@ ENV
   chown root:borderless "$ENV_FILE"; chmod 0640 "$ENV_FILE"
   echo "Wrote $ENV_FILE"
 fi
+# Culture links, news feeds and headquarters (written weekly by `cli.js enrich`), for installs older than them.
+grep -q "^COMPANY_LINKS_FILE=" "$ENV_FILE" || echo "COMPANY_LINKS_FILE=$DATA_DIR/company_links.json" >> "$ENV_FILE"
 # Owner sign-in (milestone 6). Fill these in by hand: sudoedit /etc/borderless/borderless.env
 for key in ADMIN_EMAIL MAIL_FROM RESEND_API_KEY; do
   grep -q "^$key=" "$ENV_FILE" || echo "$key=" >> "$ENV_FILE"
@@ -122,6 +125,7 @@ sudo -u postgres psql -tAc "SELECT 1 FROM pg_database WHERE datname='borderless'
   || sudo -u postgres createdb -O borderless --encoding=UTF8 borderless
 # The weekly re-check rewrites the board list here, so git pulls never conflict with it.
 [ -f "$DATA_DIR/job_boards.json" ] || install -o borderless -g borderless -m 0640 "$APP_DIR/data/job_boards.json" "$DATA_DIR/job_boards.json"
+[ -f "$DATA_DIR/company_links.json" ] || install -o borderless -g borderless -m 0640 "$APP_DIR/data/company_links.json" "$DATA_DIR/company_links.json"
 sudo -u borderless bash -c "set -a; . $ENV_FILE; cd $APP_DIR/scanner && node src/cli.js migrate && node src/cli.js sync"
 
 step "systemd units"

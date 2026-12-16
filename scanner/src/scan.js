@@ -5,6 +5,8 @@ import crypto from 'node:crypto';
 import { fetchJobs } from './ats/index.js';
 import { getHtml, pool as runPool } from './http.js';
 import { htmlToText } from './text.js';
+import { extractPageRoles, redirectedHome } from './pageroles.js';
+import { parseFeed } from './enrich.js';
 import { tx } from './db.js';
 
 // A board that drops from several openings to none is more likely broken than empty.
@@ -186,10 +188,23 @@ export async function recordBoardError(client, boardId, err) {
 export async function scanCareersPage(pool, page, day) {
   let text;
   let finalUrl;
+  let found;
   try {
     const res = await getHtml(page.final_url || page.url);
     finalUrl = res.finalUrl;
+    // A careers address that now sends you to the front page has no careers page behind it
+    // (issue #51): say so instead of watching the front page.
+    if (redirectedHome(page.url, finalUrl)) {
+      await pool.query(
+        `UPDATE careers_pages SET last_fetched_at = now(), last_status = 'gone', final_url = $2,
+           last_error = 'The careers address now leads to the front page', roles = null, roles_none = null, roles_method = null
+         WHERE company_id = $1`,
+        [page.company_id, finalUrl],
+      );
+      return 'gone';
+    }
     text = cleanText(htmlToText(res.html)).slice(0, MAX_PAGE_TEXT);
+    found = extractPageRoles(res.html, finalUrl);
   } catch (err) {
     await pool.query(
       `UPDATE careers_pages SET last_fetched_at = now(), last_status = 'error', last_error = $2 WHERE company_id = $1`,
@@ -209,12 +224,36 @@ export async function scanCareersPage(pool, page, day) {
     }
     await c.query(
       `UPDATE careers_pages SET last_fetched_at = now(), last_status = 'ok', last_error = null, final_url = $2,
-         current_hash = $3, changed_on = CASE WHEN $4 THEN $5::date ELSE changed_on END
+         current_hash = $3, changed_on = CASE WHEN $4 THEN $5::date ELSE changed_on END,
+         roles = $6, roles_none = $7, roles_method = $8
        WHERE company_id = $1`,
-      [page.company_id, finalUrl, hash, changed, day],
+      [page.company_id, finalUrl, hash, changed, day, found.roles ? JSON.stringify(found.roles) : null, found.none, found.method],
     );
     return changed ? 'changed' : 'same';
   });
+}
+
+const NEWS_DAYS = 180;
+const NEWS_PER_FEED = 10;
+
+/** Reads one feed and saves its recent items; returns how many were new. */
+export async function scanFeed(pool, { company_id: companyId, feed }, day) {
+  const { html, finalUrl } = await getHtml(feed, { maxBytes: 2_000_000, timeoutMs: 15000 });
+  const items = parseFeed(html, finalUrl);
+  if (!items) throw new Error('not a feed');
+  const cutoff = new Date(Date.parse(day) - NEWS_DAYS * 86400000).toISOString().slice(0, 10);
+  const recent = items.filter((i) => i.published && i.published >= cutoff && i.published <= day)
+    .sort((a, b) => (b.published ?? '').localeCompare(a.published ?? '')).slice(0, NEWS_PER_FEED);
+  let added = 0;
+  for (const i of recent) {
+    const { rowCount } = await pool.query(
+      `INSERT INTO company_news (company_id, url, title, published_on, feed, first_seen) VALUES ($1, $2, $3, $4, $5, $6)
+       ON CONFLICT (company_id, url) DO UPDATE SET title = EXCLUDED.title WHERE company_news.title IS DISTINCT FROM EXCLUDED.title`,
+      [companyId, i.url, i.title, i.published, feed, day],
+    );
+    added += rowCount;
+  }
+  return added;
 }
 
 // Only one scan runs at a time, whether the nightly timer or the owner started it.
@@ -290,6 +329,20 @@ async function scanLocked(pool, { only, concurrency, log, startedBy }) {
       const r = await scanCareersPage(pool, p, day);
       if (r === 'changed') stats.pages_changed++;
       if (r === 'error') stats.page_errors++;
+      if (r === 'gone') stats.pages_gone = (stats.pages_gone ?? 0) + 1;
+    });
+
+    // News and releases from each company's feeds (issue #67). A failed feed only costs its news.
+    const newsFilter = only ? 'AND id = ANY($1)' : '';
+    const { rows: feeds } = await pool.query(
+      `SELECT id AS company_id, jsonb_array_elements_text(links->'feeds') AS feed FROM companies
+        WHERE removed_at IS NULL AND jsonb_typeof(links->'feeds') = 'array' ${newsFilter}`,
+      only ? [only] : [],
+    );
+    stats.feeds = feeds.length;
+    stats.news = 0;
+    await runPool(feeds, concurrency, async (f) => {
+      try { const n = await scanFeed(pool, f, day); stats.news += n; } catch { stats.feed_errors = (stats.feed_errors ?? 0) + 1; }
     });
 
     stats.seconds = Math.round((Date.now() - started) / 1000);

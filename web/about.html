@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>About · Borderless</title>
+<meta name="description" content="Borderless tracks which worldwide-hiring companies are hiring right now, from their own job boards. Free, no AI required, no tracking, open source.">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="pages.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="/">BORDERLESS <span>PULSE</span></a>
+  <nav aria-label="Site">
+    <a href="/about" aria-current="page">About</a>
+    <a href="/privacy">Privacy</a>
+    <a href="https://github.com/ba5eem/borderless">Source</a>
+    <a class="open" href="/">Open the app</a>
+  </nav>
+</header>
+
+<main>
+  <p class="kicker">About</p>
+  <h1>Find the companies that hire from anywhere, and see who is hiring right now.</h1>
+  <p class="lede">Borderless watches the job boards of hundreds of remote-first companies that say they hire worldwide. Every night it reads their boards directly, records what opened and what closed, and shows you the pattern month by month.</p>
+
+  <div class="promises">
+    <div><div class="t">Free <i>$0</i></div><p>No account, no paywall, no “pro” tier. Open the page and use all of it.</p></div>
+    <div><div class="t">No AI required <i>Optional</i></div><p>The data, the matrix and every filter work with no AI at all. If you want, add your own Claude key to check roles and score them against your profile.</p></div>
+    <div><div class="t">No tracking <i>0 trackers</i></div><p>No analytics, no ads, no cookies for visitors, no third-party scripts. Your watchlist and notes stay in your browser. <a href="/privacy">Details</a>.</p></div>
+    <div><div class="t">Open source <i>MIT</i></div><p>All of it, scanner and app, is on <a href="https://github.com/ba5eem/borderless">GitHub</a>. Read it, run it yourself, or send a fix.</p></div>
+  </div>
+
+  <div class="cta">
+    <a class="btn on" href="/?tour">Take the 90-second tour</a>
+    <a class="btn" href="/">Open the app</a>
+  </div>
+
+  <h2>Why it exists</h2>
+  <p>Job boards are full of “remote” roles that turn out to mean “remote, if you live in one country”. If you live somewhere else, most of them are a waste of an afternoon.</p>
+  <p>Borderless flips it around. It starts with <strong>companies</strong> that have a record of hiring internationally, then tracks whether they are actually hiring, what kinds of roles, and how often. That way you can follow a short list of employers that could really hire you, and be ready before the role you want shows up.</p>
+
+  <h2>How it works</h2>
+  <h3>1. A list of worldwide employers</h3>
+  <p>It starts from a seed list of 569 companies with public evidence of worldwide hiring. Borderless is remote-only, so companies that work hybrid are left out, and so are companies with no job board or careers page to follow. Each company that stays is labelled <strong>Sourced</strong> (the evidence says worldwide), <strong>Unproven</strong> (needs checking) or <strong>Regional</strong> (probably limited to some countries), with a link to that evidence.</p>
+  <h3>2. A nightly scan of their own job boards</h3>
+  <p>Each night a scanner reads every company’s own job board: Greenhouse, Lever, Ashby, Workable, Workday, SmartRecruiters and about a dozen more. It records every role that appeared, changed or closed. Companies with no readable board get their careers page read instead: the roles listed on it, or the page saying it has no openings. The same nightly run reads each company’s blog, news and release feeds, so the company panel can tell you what happened lately. The scan uses no AI and no API keys.</p>
+  <h3>3. A matrix you can read at a glance</h3>
+  <p>Each row is a company and each column a month. The brighter the square, the more roles it posted that month. Striped squares mean there is no readable board, so the number is unknown and isn’t guessed.</p>
+  <h3>4. Not only for programmers</h3>
+  <p>Every role is sorted into types from its title: support, customer success, sales, account management, operations, project and program management, QA, technical writing, recruiting, teaching, AI training and data annotation, trust and safety, virtual and executive assistants, and about fifty more. Filter companies by the kind of role you want, and pick role types in your profile.</p>
+  <h3>5. Your own layer, in your browser</h3>
+  <p>Star companies to watch, mark roles you applied to, write private notes, and arrange the page the way you like (hide, reorder and resize sections, and save layouts). All of that is saved in your browser only. <strong>Open in Elevé</strong> on any role opens <a href="https://eleve.cyclebyte.dev">Elevé</a>, Cyclebyte’s free résumé scanner, with that job filled in, so you can see which keywords your résumé is missing. If you add your own Claude API key, your browser can also check which new roles are truly open worldwide and score them against your profile. The key goes from your browser straight to Anthropic; the Borderless server never sees it.</p>
+
+  <h2>Things to know</h2>
+  <ul>
+    <li><strong>History starts when tracking started.</strong> For months before the first scan, only roles that were still open on that day are known, so those columns are faded and undercount.</li>
+    <li><strong>The seed list is a starting point, not a verdict.</strong> Always read the evidence link and the posting itself before you apply.</li>
+    <li><strong>Unknown stays unknown.</strong> When a value can’t be measured, it’s shown as unknown (dashed or striped). It’s never filled with a guess.</li>
+    <li><strong>Where a company is based</strong> comes from <a href="https://www.wikidata.org">Wikidata</a>, matched by its website. Many smaller companies aren’t in it, so their headquarters show as not known.</li>
+    <li><strong>Apply on the company’s site.</strong> Role titles link to the original posting. Borderless never handles applications.</li>
+  </ul>
+
+  <h2>Who made it</h2>
+  <p>Borderless is built by <a href="https://cyclebyte.dev">Cyclebyte</a>. It’s open source under the MIT license. Bug reports and ideas are welcome as <a href="https://github.com/ba5eem/borderless/issues">GitHub issues</a>.</p>
+</main>
+
+<footer class="foot">
+  <span>Borderless · free · no tracking · open source</span>
+  <a href="/about">About</a>
+  <a href="/privacy">Privacy</a>
+  <a href="https://github.com/ba5eem/borderless">Source on GitHub</a>
+  <span class="by">Built by <a href="https://cyclebyte.dev">Cyclebyte</a></span>
+</footer>
+</body>
+</html>

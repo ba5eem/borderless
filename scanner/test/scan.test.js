@@ -150,6 +150,18 @@ test('syncCatalog updates board token casing and preserves live careers_pages.fi
   assert.equal((await db.query("SELECT final_url FROM careers_pages WHERE company_id = 'pageco'")).rows[0].final_url, 'https://pageco.test/careers-live');
 });
 
+test('excluded companies are hidden like removed ones, with the reason and links kept (#52)', { skip }, async () => {
+  const cos = [{ id: 'acme', name: 'Acme', website: 'https://acme.test', careers: {}, worldwide_hiring: {} },
+    { id: 'gone', name: 'Gone', website: 'https://gone.test', careers: {}, worldwide_hiring: {} }];
+  const boards = { acme: { boards: [{ platform: 'greenhouse', token: 'acme' }] }, gone: { boards: [], careers_page: { url: 'https://gone.test/' } } };
+  const r = await syncCatalog(db, cos, boards, { removed: ['gone'], excluded: { gone: 'No job board or careers page' }, links: { acme: { culture: 'https://acme.test/culture', feeds: [], hq: null } } });
+  assert.equal(r.removed, 1);
+  const { rows } = await db.query("SELECT id, removed_at IS NOT NULL AS hidden, excluded, links FROM companies WHERE id IN ('acme', 'gone') ORDER BY id");
+  assert.deepEqual(rows.map((x) => [x.id, x.hidden, x.excluded]), [['acme', false, null], ['gone', true, 'No job board or careers page']]);
+  assert.equal(rows[0].links.culture, 'https://acme.test/culture');
+  assert.equal((await db.query("SELECT count(*)::int AS n FROM careers_pages WHERE company_id = 'gone'")).rows[0].n, 0, 'not scanned');
+});
+
 test('scanDay formats the date in the requested time zone', () => {
   const t = new Date('2026-03-01T20:00:00Z');
   assert.equal(scanDay(t, 'UTC'), '2026-03-01');

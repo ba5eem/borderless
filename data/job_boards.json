@@ -1,22 +1,22 @@
 {
-  "generated_on": "2026-12-15",
+  "generated_on": "2026-12-16",
   "generated_by": "scanner/src/cli.js discover",
   "note": "open_jobs is the count seen when the board was checked, not a live number.",
   "summary": {
     "companies": 569,
-    "with_board": 265,
-    "with_open_jobs": 245,
-    "open_jobs": 17655,
+    "with_board": 268,
+    "with_open_jobs": 247,
+    "open_jobs": 17674,
     "careers_page_only": 276,
-    "unreachable": 28,
+    "unreachable": 25,
     "unverified_guesses": 0,
     "by_platform": {
-      "ashby": 71,
-      "lever": 27,
+      "ashby": 72,
+      "lever": 28,
       "workday": 21,
       "greenhouse": 99,
       "rippling": 6,
-      "workable": 15,
+      "workable": 16,
       "teamtailor": 9,
       "bamboohr": 3,
       "breezy": 3,
@@ -28,9 +28,9 @@
     },
     "by_method": {
       "careers_page": 129,
-      "manual": 22,
+      "manual": 24,
       "name_probe": 54,
-      "linked_page": 43,
+      "linked_page": 44,
       "jobs_url": 13,
       "homepage": 7
     }
@@ -68,12 +68,12 @@
     },
     "37signals": {
       "name": "37signals",
-      "checked_on": "2026-12-15",
+      "checked_on": "2026-12-16",
       "boards": [],
       "unverified_guesses": [],
       "careers_page": {
-        "url": "https://37signals.com",
-        "final_url": "https://37signals.com/"
+        "url": "https://37signals.com/jobs",
+        "final_url": "https://37signals.com/jobs"
       },
       "errors": []
     },
@@ -236,15 +236,15 @@
     },
     "airadvisor": {
       "name": "AirAdvisor",
-      "checked_on": "2026-12-15",
+      "checked_on": "2026-12-16",
       "boards": [],
       "unverified_guesses": [],
       "careers_page": {
-        "url": "https://airadvisor.com",
-        "final_url": "https://airadvisor.com/en"
+        "url": "https://airadvisor.com/en/vacancies",
+        "final_url": "https://airadvisor.com/en/vacancies"
       },
       "errors": [
-        "page https://airadvisor.com/en/careers: HTTP 404 for https://airadvisor.com/en/careers"
+        "page https://airadvisor.com/en/careers: HTTP 403 for https://airadvisor.com/en/careers"
       ]
     },
     "airbnb": {
@@ -829,12 +829,20 @@
     },
     "baremetrics": {
       "name": "Baremetrics",
-      "checked_on": "2026-12-15",
-      "boards": [],
+      "checked_on": "2026-12-16",
+      "boards": [
+        {
+          "platform": "workable",
+          "token": "baremetrics",
+          "found_via": "manual",
+          "evidence": "Workable embed on baremetrics.com/about; the old /jobs page now redirects to the homepage",
+          "open_jobs": 0
+        }
+      ],
       "unverified_guesses": [],
       "careers_page": {
-        "url": "https://baremetrics.com/jobs",
-        "final_url": "https://baremetrics.com/"
+        "url": "https://baremetrics.com/about",
+        "final_url": "https://baremetrics.com/about"
       },
       "errors": []
     },
@@ -875,14 +883,14 @@
     },
     "beenverified": {
       "name": "BeenVerified",
-      "checked_on": "2026-12-15",
+      "checked_on": "2026-12-16",
       "boards": [],
       "unverified_guesses": [],
-      "careers_page": null,
-      "errors": [
-        "page https://www.beenverified.com/careers/: HTTP 403 for https://www.beenverified.com/careers/",
-        "page https://www.beenverified.com: HTTP 403 for https://www.beenverified.com"
-      ]
+      "careers_page": {
+        "url": "https://www.beenverified.com/careers/",
+        "final_url": "https://www.ltvco.com/careers/"
+      },
+      "errors": []
     },
     "best-practical-solutions": {
       "name": "Best Practical Solutions",
@@ -1858,12 +1866,12 @@
     },
     "code-b-solutions": {
       "name": "Code B Solutions",
-      "checked_on": "2026-12-15",
+      "checked_on": "2026-12-16",
       "boards": [],
       "unverified_guesses": [],
       "careers_page": {
-        "url": "https://code-b.dev/",
-        "final_url": "https://code-b.dev/"
+        "url": "https://code-b.dev/career",
+        "final_url": "https://code-b.dev/career"
       },
       "errors": []
     },
@@ -1919,12 +1927,12 @@
     },
     "cofense": {
       "name": "Cofense",
-      "checked_on": "2026-12-15",
+      "checked_on": "2026-12-16",
       "boards": [],
       "unverified_guesses": [],
       "careers_page": {
-        "url": "https://cofense.com/company/careers",
-        "final_url": "https://cofense.com/"
+        "url": "https://cofense.com/about/careers",
+        "final_url": "https://cofense.com/about/careers"
       },
       "errors": []
     },
@@ -2196,12 +2204,12 @@
     },
     "creex-team": {
       "name": "CREEX TEAM",
-      "checked_on": "2026-12-15",
+      "checked_on": "2026-12-16",
       "boards": [],
       "unverified_guesses": [],
       "careers_page": {
-        "url": "https://creex.team",
-        "final_url": "https://creex.team/"
+        "url": "https://creex.team/careers/",
+        "final_url": "https://creex.team/careers/"
       },
       "errors": [
         "page https://creex.team/](https://creex.team/: HTTP 404 for https://creex.team/](https://creex.team/"
@@ -2241,12 +2249,12 @@
     },
     "cueup": {
       "name": "Cueup",
-      "checked_on": "2026-12-15",
+      "checked_on": "2026-12-16",
       "boards": [],
       "unverified_guesses": [],
       "careers_page": {
-        "url": "https://cueup.io",
-        "final_url": "https://cueup.io/"
+        "url": "https://cueup.io/jobs",
+        "final_url": "https://cueup.io/jobs"
       },
       "errors": [
         "page https://cueup.io/careers: HTTP 404 for https://cueup.io/careers"
@@ -2401,12 +2409,12 @@
     },
     "datavant": {
       "name": "Datavant",
-      "checked_on": "2026-12-15",
+      "checked_on": "2026-12-16",
       "boards": [],
       "unverified_guesses": [],
       "careers_page": {
-        "url": "https://www.datavant.com",
-        "final_url": "https://www.datavant.com/"
+        "url": "https://www.datavant.com/about/careers",
+        "final_url": "https://www.datavant.com/about/careers"
       },
       "errors": [
         "page https://www.datavant.com/careers: HTTP 404 for https://www.datavant.com/careers"
@@ -2524,25 +2532,25 @@
     },
     "discourse": {
       "name": "Discourse",
-      "checked_on": "2026-12-15",
+      "checked_on": "2026-12-16",
       "boards": [],
       "unverified_guesses": [],
       "careers_page": {
-        "url": "https://discourse.org",
-        "final_url": "https://www.discourse.org/"
+        "url": "https://www.discourse.org/jobs",
+        "final_url": "https://www.discourse.org/jobs"
       },
       "errors": [
-        "page https://discourse.org/careers: HTTP 404 for https://discourse.org/careers"
+        "page https://discourse.org/careers: HTTP 404 for https://www.discourse.org/careers"
       ]
     },
     "dnsimple": {
       "name": "DNSimple",
-      "checked_on": "2026-12-15",
+      "checked_on": "2026-12-16",
       "boards": [],
       "unverified_guesses": [],
       "careers_page": {
-        "url": "https://dnsimple.com",
-        "final_url": "https://dnsimple.com/"
+        "url": "https://dnsimple.com/jobs",
+        "final_url": "https://dnsimple.com/jobs"
       },
       "errors": [
         "page https://dnsimple.com/careers: HTTP 404 for https://dnsimple.com/careers"
@@ -2902,12 +2910,12 @@
     },
     "evrone": {
       "name": "Evrone",
-      "checked_on": "2026-12-15",
+      "checked_on": "2026-12-16",
       "boards": [],
       "unverified_guesses": [],
       "careers_page": {
-        "url": "https://evrone.com",
-        "final_url": "https://evrone.com/"
+        "url": "https://evrone.com/hiring",
+        "final_url": "https://evrone.com/hiring"
       },
       "errors": []
     },
@@ -3272,15 +3280,15 @@
     },
     "foundever": {
       "name": "Foundever",
-      "checked_on": "2026-12-15",
+      "checked_on": "2026-12-16",
       "boards": [],
       "unverified_guesses": [],
       "careers_page": {
-        "url": "https://www.foundever.com",
-        "final_url": "https://foundever.com/"
+        "url": "https://jobs.foundever.com/?utm_source=corpwebsite&utm_medium=CTAfooter",
+        "final_url": "https://jobs.foundever.com/?utm_source=corpwebsite&utm_medium=CTAfooter"
       },
       "errors": [
-        "page https://careers.foundever.com: fetch failed"
+        "page https://careers.foundever.com: getaddrinfo ENOTFOUND careers.foundever.com"
       ]
     },
     "freeagent": {
@@ -3666,15 +3674,15 @@
     },
     "heap": {
       "name": "Heap",
-      "checked_on": "2026-12-15",
+      "checked_on": "2026-12-16",
       "boards": [],
       "unverified_guesses": [],
       "careers_page": {
-        "url": "https://heapanalytics.com",
-        "final_url": "https://www.heap.io/"
+        "url": "https://www.heap.io/careers",
+        "final_url": "https://www.heap.io/careers"
       },
       "errors": [
-        "page https://heapanalytics.com/jobs#engineer: HTTP 404 for https://heapanalytics.com/jobs#engineer"
+        "page https://heapanalytics.com/jobs#engineer: HTTP 404 for https://www.heap.io/jobs"
       ]
     },
     "help-scout": {
@@ -3923,12 +3931,12 @@
     },
     "interpersonal-frequency-i-f": {
       "name": "Interpersonal Frequency (I.F.)",
-      "checked_on": "2026-12-15",
+      "checked_on": "2026-12-16",
       "boards": [],
       "unverified_guesses": [],
       "careers_page": {
-        "url": "https://ifsight.com",
-        "final_url": "https://www.ifsight.com/"
+        "url": "https://www.ifsight.com/join-our-team?hsLang=en",
+        "final_url": "https://www.ifsight.com/join-our-team"
       },
       "errors": []
     },
@@ -3994,13 +4002,15 @@
     },
     "iqvia": {
       "name": "IQVIA",
-      "checked_on": "2026-12-15",
+      "checked_on": "2026-12-16",
       "boards": [],
       "unverified_guesses": [],
-      "careers_page": null,
+      "careers_page": {
+        "url": "https://jobs.iqvia.com/",
+        "final_url": "https://jobs.iqvia.com/en"
+      },
       "errors": [
-        "page https://jobs.iqvia.com/: HTTP 403 for https://jobs.iqvia.com/",
-        "page https://jobs.iqvia.com/our-company: HTTP 403 for https://jobs.iqvia.com/our-company"
+        "workday/iqvia.wd1/IQVIA: HTTP 429 for https://iqvia.wd1.myworkdayjobs.com/wday/cxs/iqvia/IQVIA/jobs"
       ]
     },
     "ironin": {
@@ -4407,12 +4417,12 @@
     },
     "lifetime-value-company": {
       "name": "Lifetime Value Company",
-      "checked_on": "2026-12-15",
+      "checked_on": "2026-12-16",
       "boards": [],
       "unverified_guesses": [],
       "careers_page": {
-        "url": "https://www.ltvco.com",
-        "final_url": "https://www.ltvco.com/"
+        "url": "https://www.ltvco.com/careers/",
+        "final_url": "https://www.ltvco.com/careers/"
       },
       "errors": [
         "page https://www.ltvco.com/careers.html: HTTP 404 for https://www.ltvco.com/careers.html"
@@ -4490,15 +4500,15 @@
     },
     "lionbridge": {
       "name": "Lionbridge",
-      "checked_on": "2026-12-15",
+      "checked_on": "2026-12-16",
       "boards": [],
       "unverified_guesses": [],
       "careers_page": {
-        "url": "https://www.lionbridge.com",
-        "final_url": "https://www.lionbridge.com/"
+        "url": "https://www.lionbridge.com/join-our-team/",
+        "final_url": "https://www.lionbridge.com/join-our-team/"
       },
       "errors": [
-        "page https://www.lionbridge.com/careers: HTTP 404 for https://www.lionbridge.com/careers"
+        "page https://www.lionbridge.com/careers: HTTP 404 for https://www.lionbridge.com/careers/"
       ]
     },
     "lionsher": {
@@ -5211,15 +5221,15 @@
     },
     "netris": {
       "name": "Netris",
-      "checked_on": "2026-12-15",
+      "checked_on": "2026-12-16",
       "boards": [],
       "unverified_guesses": [],
       "careers_page": {
-        "url": "https://www.netris.io",
-        "final_url": "https://netris.io/"
+        "url": "https://netris.io/careers",
+        "final_url": "https://netris.io/careers/"
       },
       "errors": [
-        "page https://www.netris.io/jobs/: HTTP 404 for https://www.netris.io/jobs/"
+        "page https://www.netris.io/jobs/: HTTP 404 for https://netris.io/jobs/"
       ]
     },
     "netsparker": {
@@ -5455,12 +5465,12 @@
     },
     "opencraft": {
       "name": "OpenCraft",
-      "checked_on": "2026-12-15",
+      "checked_on": "2026-12-16",
       "boards": [],
       "unverified_guesses": [],
       "careers_page": {
-        "url": "https://opencraft.com",
-        "final_url": "https://opencraft.com/"
+        "url": "https://opencraft.com/jobs/",
+        "final_url": "https://opencraft.com/jobs/"
       },
       "errors": [
         "page https://opencraft.com/jobs/open-source-developer/: HTTP 404 for https://opencraft.com/jobs/open-source-developer/"
@@ -5655,14 +5665,22 @@
     },
     "payu": {
       "name": "PayU",
-      "checked_on": "2026-12-15",
-      "boards": [],
+      "checked_on": "2026-12-16",
+      "boards": [
+        {
+          "platform": "lever",
+          "token": "payugpo",
+          "found_via": "linked_page",
+          "evidence": null,
+          "open_jobs": 12
+        }
+      ],
       "unverified_guesses": [],
-      "careers_page": null,
-      "errors": [
-        "page https://corporate.payu.com/job-board/: HTTP 403 for https://corporate.payu.com/job-board/",
-        "page https://corporate.payu.com: HTTP 403 for https://corporate.payu.com"
-      ]
+      "careers_page": {
+        "url": "https://corporate.payu.com/job-board/",
+        "final_url": "https://corporate.payu.com/job-board/"
+      },
+      "errors": []
     },
     "peakforce": {
       "name": "Peakforce",
@@ -5764,12 +5782,12 @@
     },
     "pitch": {
       "name": "Pitch",
-      "checked_on": "2026-12-15",
+      "checked_on": "2026-12-16",
       "boards": [],
       "unverified_guesses": [],
       "careers_page": {
-        "url": "https://pitch.com",
-        "final_url": "https://pitch.com/"
+        "url": "https://pitch.com/jobs",
+        "final_url": "https://pitch.com/jobs"
       },
       "errors": [
         "page https://pitch.com/careers: HTTP 404 for https://pitch.com/careers"
@@ -5844,11 +5862,19 @@
     },
     "polygon": {
       "name": "Polygon",
-      "checked_on": "2026-12-15",
-      "boards": [],
+      "checked_on": "2026-12-16",
+      "boards": [
+        {
+          "platform": "ashby",
+          "token": "polygon-labs",
+          "found_via": "manual",
+          "evidence": "Polygon Labs; the careers page loads this Ashby board with JavaScript",
+          "open_jobs": 7
+        }
+      ],
       "unverified_guesses": [],
       "careers_page": {
-        "url": "https://polygon.technology/careers/#all-roles",
+        "url": "https://polygon.technology/careers",
         "final_url": "https://polygon.technology/careers"
       },
       "errors": []
@@ -6039,15 +6065,16 @@
     },
     "proxify": {
       "name": "Proxify",
-      "checked_on": "2026-12-15",
+      "checked_on": "2026-12-16",
       "boards": [],
       "unverified_guesses": [],
       "careers_page": {
-        "url": "https://proxify.io",
-        "final_url": "https://proxify.io/"
+        "url": "https://proxify.io/hiring",
+        "final_url": "https://proxify.io/hiring"
       },
       "errors": [
-        "page https://proxify.io/careers: HTTP 404 for https://proxify.io/careers"
+        "page https://proxify.io/careers: HTTP 403 for https://proxify.io/careers",
+        "link https://career.proxify.io/: HTTP 403 for https://career.proxify.io/"
       ]
     },
     "publitas": {
@@ -6589,12 +6616,12 @@
     },
     "safetywing": {
       "name": "SafetyWing",
-      "checked_on": "2026-12-15",
+      "checked_on": "2026-12-16",
       "boards": [],
       "unverified_guesses": [],
       "careers_page": {
-        "url": "https://safetywing.com",
-        "final_url": "https://safetywing.com/"
+        "url": "https://safetywing.com/join-us",
+        "final_url": "https://safetywing.com/join-us"
       },
       "errors": [
         "page https://safetywing.com/careers: HTTP 404 for https://safetywing.com/careers"
@@ -6602,16 +6629,16 @@
     },
     "salesforce": {
       "name": "Salesforce",
-      "checked_on": "2026-12-15",
+      "checked_on": "2026-12-16",
       "boards": [],
       "unverified_guesses": [],
       "careers_page": {
-        "url": "https://www.salesforce.com",
-        "final_url": "https://www.salesforce.com/?bc=DB"
+        "url": "https://www.salesforce.com/company/careers/",
+        "final_url": "https://www.salesforce.com/company/careers/?bc=DB"
       },
       "errors": [
-        "workday/salesforce.wd1/External_Career_Site: HTTP 422 for https://salesforce.wd1.myworkdayjobs.com/wday/cxs/salesforce/External_Career_Site/jobs",
-        "page https://salesforce.wd1.myworkdayjobs.com/External_Career_Site: HTTP 500 for https://salesforce.wd1.myworkdayjobs.com/External_Career_Site"
+        "workday/salesforce.wd1/External_Career_Site: HTTP 429 for https://salesforce.wd1.myworkdayjobs.com/wday/cxs/salesforce/External_Career_Site/jobs",
+        "page https://salesforce.wd1.myworkdayjobs.com/External_Career_Site: HTTP 429 for https://salesforce.wd1.myworkdayjobs.com/External_Career_Site"
       ]
     },
     "sap": {
@@ -8491,12 +8518,12 @@
     },
     "x-team": {
       "name": "X-Team",
-      "checked_on": "2026-12-15",
+      "checked_on": "2026-12-16",
       "boards": [],
       "unverified_guesses": [],
       "careers_page": {
-        "url": "https://x-team.com",
-        "final_url": "https://x-team.com/"
+        "url": "https://x-team.com/careers",
+        "final_url": "https://x-team.com/careers"
       },
       "errors": [
         "page https://x-team.com/join-application/: HTTP 404 for https://x-team.com/join-application/"

@@ -5172,7 +5172,7 @@
         "note": "Every CSV row says 'Yes'; treated as an unverified claim."
       },
       "careers": {
-        "careers_url": "https://baremetrics.com/jobs",
+        "careers_url": "https://baremetrics.com/about",
         "other_jobs_urls": [],
         "ats": {
           "platform": null,
@@ -38160,7 +38160,7 @@
       "id": "polygon",
       "name": "Polygon",
       "aliases": [],
-      "website": "https://polygon.technology/careers/#all-roles",
+      "website": "https://polygon.technology",
       "additional_websites": [],
       "industry": null,
       "company_size": {
@@ -38210,14 +38210,14 @@
         "note": "Every CSV row says 'Yes'; treated as an unverified claim."
       },
       "careers": {
-        "careers_url": "https://polygon.technology/careers/#all-roles",
+        "careers_url": "https://polygon.technology/careers",
         "other_jobs_urls": [],
         "ats": {
-          "platform": null,
-          "kind": "company_hosted_page",
-          "detected_from": "jobs_url_domain"
+          "platform": "Ashby",
+          "kind": "ats",
+          "detected_from": "careers_page_embed"
         },
-        "ats_warning": false
+        "ats_warning": true
       },
       "tech_stack": {
         "values": [
