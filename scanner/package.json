@@ -2,6 +2,7 @@
   "name": "borderless-scanner",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "description": "Borderless job scanner: finds each company's job board, reads it nightly and records what changed.",
   "type": "module",
   "engines": {

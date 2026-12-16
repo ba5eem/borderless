@@ -86,6 +86,7 @@ before(async () => {
 
   webDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bl-web-'));
   fs.writeFileSync(path.join(webDir, 'index.html'), '<!doctype html><title>t</title>');
+  for (const page of ['about', 'privacy']) fs.writeFileSync(path.join(webDir, page + '.html'), `<!doctype html><title>${page}</title>`);
   server = createServer(db, { webDir });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${server.address().port}`;
@@ -210,6 +211,13 @@ test('static files are served from web/ only; writes are refused', { skip }, asy
   assert.match(idx.headers.get('content-type'), /text\/html/);
   assert.equal(idx.headers.get('x-frame-options') ?? 'none', 'none');
   assert.match(idx.headers.get('content-security-policy'), /frame-ancestors 'none'/);
+  for (const page of ['/about', '/about/', '/privacy', '/about.html']) {
+    const r = await get(page);
+    assert.equal(r.status, 200, page);
+    assert.match(r.headers.get('content-type'), /text\/html/);
+  }
+  assert.equal((await get('/nope')).status, 404);
+  assert.equal((await get('/..%2Fscanner%2Fpackage')).status, 404);
   assert.equal((await get('/..%2F..%2Fetc%2Fpasswd')).status, 404);
   assert.equal((await get('/%E0%A4%A')).status, 404);
   assert.equal((await get('/api/postings?since=2026-02-31')).status, 400);

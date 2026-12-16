@@ -7,6 +7,7 @@ import { h, safeUrl, ext, host, fmtDay } from './dom.js';
 import * as store from './store.js';
 import { createAI } from './ai-ui.js';
 import { createOwner } from './admin.js';
+import { createTour } from './tour.js';
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const SIZES = ['1-10', '11-50', '51-250', '251-1000', '1001-5000', '5001-10000', '10000+', 'unknown'];
@@ -101,7 +102,7 @@ function buildHeader() {
   const techs = Object.keys(techCount).sort((a, b) => techCount[b] - techCount[a]).slice(0, 16);
   hdr = {
     segs: h('div', { class: 'segs', role: 'group', 'aria-label': 'Worldwide status' }),
-    togs: h('div', { class: 'segs' }),
+    togs: h('div', { class: 'segs', 'data-tour': 'toggles' }),
     count: h('span', { class: 'm mut asof' }),
   };
   return h('header', null,
@@ -343,7 +344,7 @@ function renderAside() {
     const open = d ? d.open.filter((j) => (!S.remoteOnly || j.workplace === 'remote' || /remote|anywhere|worldwide|global/i.test(j.location || '')) && (!S.hideApplied || !mine.applied[j.id])) : [];
     const closed = d ? d.closed : [];
     const tog = (key, label) => h('button', { class: 'sg sm' + (S[key] ? ' on' : ''), 'aria-pressed': String(S[key]), onclick: () => { S[key] = !S[key]; renderAside(); } }, label);
-    roles = h('section', null,
+    roles = h('section', { 'data-tour': 'roles' },
       h('div', { class: 'ph' }, h('h2', { class: 'h' }, `Roles · ${d ? open.length : c.open}`), h('div', { class: 'segs' }, tog('remoteOnly', 'Remote'), tog('hideApplied', 'Hide applied'))),
       d ? [
         open.slice(0, S.roleLim ?? 40).map(jobRow),
@@ -385,7 +386,7 @@ async function loadDetail(id) {
 }
 
 // ---------- app ----------
-let topEl, mainEl, viewEl, ai = null, owner = null;
+let topEl, mainEl, viewEl, ai = null, owner = null, tour = null;
 function select(id) {
   if (S.sel !== id) asideEl.scrollTop = 0;
   S.sel = id; S.roleLim = 40; S.showClosed = false;
@@ -442,10 +443,24 @@ async function start() {
   viewEl = h('div', { class: 'segs', role: 'group', 'aria-label': 'View' });
   mainEl = h('section', { class: 'main', 'aria-label': 'Company hiring matrix' });
   asideEl = h('aside', { 'aria-label': 'Company detail' });
-  app.replaceChildren(buildHeader(), h('div', { class: 'viewbar' }, viewEl, ai.bar, owner.button), topEl, h('div', { class: 'body' }, mainEl, asideEl), ai.dialog, ai.postingDialog, owner.dialog);
+  tour = createTour({ S, set, select, companies: () => C });
+  const tourBtn = h('button', { class: 'sg sm tour-btn', type: 'button', title: 'A short guided tour of this page', onclick: () => tour.start() }, '? How to use');
+  app.replaceChildren(buildHeader(), h('div', { class: 'viewbar' }, viewEl, ai.bar, tourBtn, owner.button), topEl, h('div', { class: 'body' }, mainEl, asideEl), footer(), ai.dialog, ai.postingDialog, owner.dialog);
   render();
   await owner.init().catch(() => {});
   render();
   ai.init(mine, () => { save(); C = C.map((c) => derive(c)); }).catch((e) => console.error(e));
+  setTimeout(() => tour.maybeAutoStart(), 400);
+}
+
+function footer() {
+  return h('footer', { class: 'appfoot' },
+    h('span', { class: 'pr' }, h('span', null, 'Free'), h('span', null, 'No AI required'), h('span', null, 'No tracking'), h('span', null, 'Open source')),
+    h('nav', { 'aria-label': 'Site' },
+      h('button', { class: 'lk', type: 'button', onclick: () => tour.start() }, 'Tour'),
+      h('a', { href: '/about' }, 'About'),
+      h('a', { href: '/privacy' }, 'Privacy'),
+      h('a', { href: 'https://github.com/ba5eem/borderless', target: '_blank', rel: 'noopener noreferrer' }, 'Source')),
+    h('span', { class: 'by' }, 'Built by ', h('a', { href: 'https://cyclebyte.dev', target: '_blank', rel: 'noopener' }, 'Cyclebyte')));
 }
 start();

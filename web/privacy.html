@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy · Borderless</title>
+<meta name="description" content="Borderless has no analytics, no ads, no visitor cookies and no third-party scripts. What is stored, where, and how to delete it.">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="pages.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="/">BORDERLESS <span>PULSE</span></a>
+  <nav aria-label="Site">
+    <a href="/about">About</a>
+    <a href="/privacy" aria-current="page">Privacy</a>
+    <a href="https://github.com/ba5eem/borderless">Source</a>
+    <a class="open" href="/">Open the app</a>
+  </nav>
+</header>
+
+<main>
+  <p class="kicker">Privacy</p>
+  <h1>No tracking. Your things stay in your browser.</h1>
+  <p class="lede">Borderless has no accounts for visitors, no analytics, no ads, no cookies for visitors and no third-party scripts. Here is everything that is stored, where it lives, and how to remove it.</p>
+
+  <h2>The short version</h2>
+  <ul>
+    <li><strong>No analytics or ad trackers.</strong> No Google Analytics, no pixels, no fingerprinting, no session recording.</li>
+    <li><strong>No third parties in the page.</strong> Fonts, scripts and styles are served from this site. The page’s Content-Security-Policy blocks every other connection, except <code>api.anthropic.com</code> for people who add their own Claude key.</li>
+    <li><strong>No visitor cookies.</strong> The only cookie is the site owner’s sign-in cookie, and visitors never sign in.</li>
+    <li><strong>Your personal data stays local.</strong> Your watchlist, applied marks, notes, profile and optional API key are saved in your own browser. They are never sent to the Borderless server.</li>
+  </ul>
+
+  <h2>What your browser stores</h2>
+  <p>This data is kept in your browser’s IndexedDB, in a database named <code>borderless</code>. Only this site can read it.</p>
+  <table>
+    <tr><th>Watchlist, applied marks, hidden roles, notes</th><td>The things you track. Saved as you use them.</td></tr>
+    <tr><th>Profile</th><td>Your stack, where you live and the job titles you want. Used to filter roles in your browser.</td></tr>
+    <tr><th>Claude API key (optional)</th><td>Saved only if you add one. You choose “Remember on this device” (IndexedDB) or “This tab only” (session storage, gone when you close the tab).</td></tr>
+    <tr><th>Claude results (optional)</th><td>Worldwide checks and fit scores, cached so you don’t pay for the same role twice, plus a monthly spend counter.</td></tr>
+    <tr><th>Last visit date and tour seen</th><td>Used to show what’s new since you last came, and to skip the tour once you’ve seen it.</td></tr>
+  </table>
+  <p class="note">To delete all of it, clear this site’s data in your browser settings (usually under the padlock icon next to the address bar, then “Site settings” or “Cookies and site data”).</p>
+
+  <h2>What the server sees</h2>
+  <p>Your browser asks the Borderless server for public data only: the list of companies, roles and trends. Those requests carry nothing about you beyond what every web request carries, such as your IP address and browser type.</p>
+  <ul>
+    <li>The Borderless app writes no access logs and keeps no record of who visited or what they looked at.</li>
+    <li>The web host and its HTTPS proxy handle the connection, as with any website. Nothing from them is used for analytics or profiling.</li>
+    <li>The owner sign-in form keeps the IP address of anyone trying to sign in in memory for up to 15 minutes to slow down code guessing. It is not written to disk.</li>
+  </ul>
+
+  <h2>If you add a Claude key</h2>
+  <p>Claude is optional. Without a key, nothing goes to any AI service.</p>
+  <p>If you add your own key from <a href="https://console.anthropic.com">console.anthropic.com</a>, your browser sends job postings and the profile you wrote <strong>directly to Anthropic’s API</strong> to check where each role can be done from and how well it fits you. The request is made under your own Anthropic account, so <a href="https://www.anthropic.com/legal/privacy">Anthropic’s privacy policy</a> applies to it. The Borderless server never sees your key, your profile or the results.</p>
+
+  <h2>Data about companies and jobs</h2>
+  <p>Everything Borderless shows about employers comes from public sources: the companies’ own job boards and careers pages, and the public evidence linked on each company. It holds no personal data about job seekers.</p>
+
+  <h2>Check it yourself</h2>
+  <p>Borderless is open source. The server, the scanner and this page are all on <a href="https://github.com/ba5eem/borderless">GitHub</a>, including the Content-Security-Policy that enforces the rules above (<code>scanner/src/server.js</code>). Questions or concerns: open an <a href="https://github.com/ba5eem/borderless/issues">issue</a>.</p>
+  <p class="note">Last updated December 16, 2026.</p>
+</main>
+
+<footer class="foot">
+  <span>Borderless · free · no tracking · open source</span>
+  <a href="/about">About</a>
+  <a href="/privacy">Privacy</a>
+  <a href="https://github.com/ba5eem/borderless">Source on GitHub</a>
+  <span class="by">Built by <a href="https://cyclebyte.dev">Cyclebyte</a></span>
+</footer>
+</body>
+</html>

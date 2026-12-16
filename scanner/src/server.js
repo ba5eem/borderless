@@ -118,11 +118,17 @@ function staticFiles(dir) {
   return (urlPath) => {
     let rel;
     try { rel = urlPath === '/' ? 'index.html' : decodeURIComponent(urlPath).replace(/^\/+/, ''); } catch { return null; }
-    const full = path.resolve(dir, rel);
+    let full = path.resolve(dir, rel);
     if (!full.startsWith(dir + path.sep)) return null;
     let stat;
-    try { stat = fs.statSync(full); } catch { return null; }
-    if (!stat.isFile()) return null;
+    try { stat = fs.statSync(full); } catch { stat = null; }
+    // Clean page URLs: /about and /about/ serve about.html.
+    if (!stat?.isFile() && !path.extname(rel)) {
+      full = path.resolve(dir, rel.replace(/\/+$/, '') + '.html');
+      if (!full.startsWith(dir + path.sep)) return null;
+      try { stat = fs.statSync(full); } catch { return null; }
+    }
+    if (!stat?.isFile()) return null;
     const hit = cache.get(full);
     if (hit && hit.mtime === stat.mtimeMs) return hit;
     let body;
