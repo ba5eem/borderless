@@ -166,6 +166,22 @@ test('postings list pages by id and a posting has its description and history', 
   assert.equal((await get('/api/postings/999999')).status, 404);
 });
 
+test('new postings: latest mark on a first visit, then open roles opened after it', { skip }, async () => {
+  const first = await get('/api/postings/new');
+  assert.equal(first.status, 200);
+  assert.deepEqual(first.json.postings, []);
+  const ids = (await get('/api/postings?state=all')).json.postings.map((p) => p.id);
+  assert.equal(first.json.latest, Math.max(...ids));
+  // After the baseline night's last id: only d, which is still open (b closed on night 2).
+  const baselineMax = Math.min(...ids) + 2;
+  const r = await get(`/api/postings/new?after=${baselineMax}`);
+  assert.equal(r.json.total, 1);
+  assert.deepEqual(r.json.postings.map((p) => p.url), ['https://jobs.test/d']);
+  assert.deepEqual(r.json.postings[0].companies, ['acme']);
+  assert.equal((await get(`/api/postings/new?after=${first.json.latest}`)).json.total, 0);
+  assert.equal((await get('/api/postings/new?after=x')).status, 400);
+});
+
 test('open list is compact rows with board to company map and an ETag', { skip }, async () => {
   const r = await get('/api/open');
   assert.equal(r.status, 200);

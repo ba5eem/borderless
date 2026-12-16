@@ -11,6 +11,7 @@ import { createTour } from './tour.js';
 import { installTips } from './tips.js';
 import { createGlobe } from './globe.js';
 import { createLayout } from './layout.js';
+import { createNewJobs } from './newjobs.js';
 import { CATEGORIES } from './categories.js';
 import { openInEleve } from './eleve.js';
 
@@ -501,7 +502,7 @@ async function loadDetail(id) {
 }
 
 // ---------- app ----------
-let topEl, mainEl, viewEl, noteEl, ai = null, owner = null, tour = null, layout = null;
+let topEl, mainEl, viewEl, noteEl, ai = null, owner = null, tour = null, layout = null, newJobs = null;
 function select(id) {
   if (S.sel !== id) asideEl.scrollTop = 0;
   S.sel = id; S.roleLim = 40; S.showClosed = false;
@@ -588,13 +589,20 @@ async function start() {
   mainEl = h('section', { class: 'main', 'aria-label': 'Company hiring matrix' });
   asideEl = h('aside', { 'aria-label': 'Company detail' });
   tour = createTour({ S, set, select, companies: () => C });
+  newJobs = createNewJobs({
+    busy: () => tour.open || [...document.querySelectorAll('dialog[open]')].some((d) => d !== newJobs.dialog),
+    companyName, selectCompany: (id) => select(id), isWatched: (id) => !!mine.watch[id], isApplied: (id) => !!mine.applied[id],
+    toggleApplied: (id) => { if (mine.applied[id]) delete mine.applied[id]; else mine.applied[id] = true; save(); renderAside(); },
+    openPosting: (id) => ai.openPosting(id),
+  });
   const tourBtn = h('button', { class: 'sg sm tour-btn', type: 'button', title: 'A short guided tour of this page', onclick: () => tour.start() }, '? How to use');
-  app.replaceChildren(buildHeader(), noteEl, h('div', { class: 'viewbar' }, viewEl, ai.bar, layout.button, tourBtn, owner.button), topEl, h('div', { class: 'body' }, mainEl, layout.splitter, asideEl), footer(), ai.dialog, ai.postingDialog, owner.dialog, layout.dialog);
+  app.replaceChildren(buildHeader(), noteEl, h('div', { class: 'viewbar' }, viewEl, newJobs.button, ai.bar, layout.button, tourBtn, owner.button), topEl, h('div', { class: 'body' }, mainEl, layout.splitter, asideEl), footer(), newJobs.dialog, ai.dialog, ai.postingDialog, owner.dialog, layout.dialog);
   render();
   await owner.init().catch(() => {});
   render();
   ai.init(mine, () => { save(); C = C.map((c) => derive(c)); }).catch((e) => console.error(e));
-  setTimeout(() => tour.maybeAutoStart(), 400);
+  // The tour goes first on a first visit; the new-jobs popup waits until it ends.
+  setTimeout(async () => { await Promise.resolve(tour.maybeAutoStart()).catch(() => {}); newJobs.init().catch(() => {}); }, 400);
 }
 
 function footer() {

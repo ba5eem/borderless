@@ -12,7 +12,7 @@ import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { connect } from './db.js';
-import { pulseCache, openCache, labelsCache, companyDetail, listPostings, postingDetail, postingsByIds, careersPages, careersPageText } from './api.js';
+import { pulseCache, openCache, labelsCache, companyDetail, listPostings, newPostings, postingDetail, postingsByIds, careersPages, careersPageText } from './api.js';
 import { createAuth, sessionCookie, cookieName, readCookie, rateLimiter } from './auth.js';
 import { createAdmin, BadInput, NotFound, Conflict } from './admin.js';
 import { ScanBusy } from './scan.js';
@@ -213,6 +213,11 @@ export function createServer(db, { webDir = WEB_DIR, auth = createAuth(db), admi
         if (!COMPANY_ID.test(m[1])) return send(404, { error: 'not found' });
         const d = await companyDetail(db, m[1]);
         return d ? send(200, d, { cache: 'public, max-age=300' }) : send(404, { error: 'not found' });
+      }
+      if (p === '/api/postings/new') {
+        const after = url.searchParams.get('after');
+        if (after !== null && !/^\d{1,18}$/.test(after)) return send(400, { error: 'after is a posting id' });
+        return send(200, await newPostings(db, { after }), { cache: 'no-store' });
       }
       if (p === '/api/postings') {
         const q = Object.fromEntries(url.searchParams);

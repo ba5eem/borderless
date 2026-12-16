@@ -1,4 +1,4 @@
-# Times are in TZ (Asia/Manila), matching the systemd timers. /etc/borderless.env holds the container env.
-15 2 * * *  . /etc/borderless.env; cd /app/scanner && node src/cli.js daily
-15 1 * * 0  . /etc/borderless.env; cd /app/scanner && node src/cli.js weekly
+# Times are in TZ (Asia/Manila). Scan hourly at :05; the weekly re-check waits for a running scan (flock).
+5 * * * *   . /etc/borderless.env; cd /app/scanner && flock -n /tmp/scan.lock node src/cli.js daily
+15 1 * * 0  . /etc/borderless.env; cd /app/scanner && flock /tmp/scan.lock node src/cli.js weekly
 0 4 * * *   . /etc/borderless.env; BACKUP_DIR=/backups bash /app/deploy/backup.sh

@@ -1,6 +1,6 @@
 # Deploying Borderless
 
-One droplet runs everything: PostgreSQL, the nightly scan, the web server and Caddy for HTTPS.
+One droplet runs everything: PostgreSQL, the hourly scan, the web server and Caddy for HTTPS.
 `setup.sh` installs and configures it; running it again is safe.
 
 ## First time
@@ -68,7 +68,7 @@ Without `ADMIN_EMAIL` the sign-in form says it is not set up.
 | Job board list and company links the weekly re-check rewrites | `/var/lib/borderless/job_boards.json`, `/var/lib/borderless/company_links.json` |
 | Database | PostgreSQL, database and role `borderless`, local connections only |
 | Web server | `borderless-web.service`, on 127.0.0.1:3000 behind Caddy |
-| Nightly scan | `borderless-daily.timer`, 02:15 Manila time |
+| Scan | `borderless-daily.timer`, every hour at :05 |
 | Weekly board re-check | `borderless-weekly.timer`, Sundays 01:15 Manila time |
 | Backups | `borderless-backup.timer`, 04:00 Manila time, to `/var/backups/borderless`, 14 days kept |
 | HTTPS | Caddy, `/etc/caddy/Caddyfile` |

@@ -5,7 +5,7 @@
 //   migrate                      Creates or updates the database tables.
 //   sync                         Loads companies.json and data/job_boards.json into the database.
 //   scan [--only id1,id2]        Reads every active board and careers page and records changes.
-//   daily                        migrate + sync + scan: what the nightly timer runs.
+//   daily                        migrate + sync + scan: what the hourly timer runs.
 //   enrich [--only id1,id2]      Finds each company's culture page, news feeds and headquarters and
 //                                writes data/company_links.json. No database needed.
 //   weekly                       discover + enrich + sync: re-checks boards, links and feeds.

@@ -292,6 +292,31 @@ export async function listPostings(db, { company, since, state = 'open', limit =
   return { postings: page, next: rows.length > n ? page.at(-1).id : null };
 }
 
+/**
+ * Postings opened after posting id `after` and still open, newest first, for the "new jobs" popup.
+ * `latest` is the highest posting id so far: a browser keeps it as its "seen up to" mark.
+ * Without `after` only `latest` is returned, so a first visit starts from now.
+ */
+export async function newPostings(db, { after, limit = 100 } = {}) {
+  const { rows: [{ latest }] } = await db.query('SELECT coalesce(max(id), 0)::bigint AS latest FROM postings');
+  if (after === undefined || after === null || after === '') return { latest: Number(latest), total: 0, postings: [] };
+  const n = Math.min(Math.max(Number(limit) || 100, 1), 200);
+  const { rows } = await db.query(
+    `SELECT p.id, p.title, p.url, p.location, p.workplace, p.first_seen::text, b.platform,
+            (SELECT array_agg(company_id ORDER BY company_id) FROM board_companies WHERE board_id = p.board_id) AS companies,
+            count(*) OVER () AS total
+       FROM postings p JOIN boards b ON b.id = p.board_id
+      WHERE b.active AND p.closed_on IS NULL AND p.id > $1 AND p.id <= $2
+      ORDER BY p.id DESC LIMIT ${n}`,
+    [after, latest],
+  );
+  return {
+    latest: Number(latest),
+    total: rows.length ? Number(rows[0].total) : 0,
+    postings: rows.map(({ total, ...p }) => ({ ...p, id: Number(p.id) })),
+  };
+}
+
 /** One posting with its description and history. */
 export async function postingDetail(db, id) {
   const { rows: [p] } = await db.query(
