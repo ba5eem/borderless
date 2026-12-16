@@ -1,0 +1,19 @@
+[Unit]
+Description=Borderless weekly re-check of which job board each company uses
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=borderless
+Group=borderless
+EnvironmentFile=/etc/borderless/borderless.env
+WorkingDirectory=/opt/borderless/scanner
+ExecStart=/usr/bin/node src/cli.js weekly
+TimeoutStartSec=1h
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+# The re-check rewrites the job board list kept outside the git checkout.
+ReadWritePaths=/var/lib/borderless

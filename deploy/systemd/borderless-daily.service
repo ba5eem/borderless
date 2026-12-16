@@ -1,0 +1,17 @@
+[Unit]
+Description=Borderless nightly scan of every job board and careers page
+After=network-online.target postgresql.service borderless-weekly.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=borderless
+Group=borderless
+EnvironmentFile=/etc/borderless/borderless.env
+WorkingDirectory=/opt/borderless/scanner
+ExecStart=/usr/bin/node src/cli.js daily
+TimeoutStartSec=2h
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true

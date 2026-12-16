@@ -1,0 +1,360 @@
+// The Claude layer of Pulse (milestone 5): the run bar, the settings dialog, the Matches view
+// and the worldwide/fit badges on roles. Everything personal stays in this browser.
+
+import { h, ext, fmtDay, usd, num } from './dom.js';
+import * as store from './store.js';
+import { DEFAULT_PROFILE, eligibility, profileHash, passesCodeFilter } from './filters.js';
+import { loadOpen, plan as makePlan, run as runPlan, labelKey, fitKey } from './run.js';
+import { makeClient, testKey, describeError } from './claude.js';
+
+const SESSION_KEY = 'borderless.apiKey';
+
+export function createAI({ companyName, selectCompany, onChange }) {
+  const A = {
+    settings: { keyMode: 'device' }, apiKey: '', profile: { ...DEFAULT_PROFILE }, profHash: '',
+    labels: new Map(), fits: new Map(), pages: new Map(), open: null, byId: new Map(), candidates: [],
+    lastVisit: null, spend: {}, lastRun: null,
+    status: 'idle', plan: null, progress: null, message: '', abort: null,
+  };
+  const M = { tier: 'good', hideApplied: true, showHidden: false, newOnly: false, lim: 60 };
+  let mine = null, saveMine = () => {};
+  const bar = h('div', { class: 'runbar', role: 'status', 'aria-live': 'polite' });
+  const dialog = h('dialog', { class: 'settings', 'aria-label': 'Claude settings' });
+
+  // ---------- lookups ----------
+  const labelOf = (id) => { const p = A.byId.get(id); return p ? A.labels.get(labelKey(p)) : null; };
+  const fitOf = (id) => { const p = A.byId.get(id); return p ? A.fits.get(fitKey(p, A.profHash)) : null; };
+  const thisMonth = () => A.spend[new Date().toISOString().slice(0, 7)] ?? 0;
+
+  function whereBadge(label, extra = '') {
+    if (!label) return null;
+    const e = eligibility(label, A.profile);
+    const text = label.scope === 'worldwide' ? 'Worldwide'
+      : label.scope === 'unclear' ? 'Location not stated'
+        : label.scope === 'onsite_or_hybrid' ? 'Office' + (label.regions.length ? ` · ${label.regions.join(', ')}` : '')
+          : label.regions.join(', ') || label.scope.replace('_', ' ');
+    const tip = [label.evidence ? `“${label.evidence}”` : 'The posting does not say.', label.timezone ? `Hours: ${label.timezone}` : '', `Checked by ${label.model}, ${label.confidence} confidence`].filter(Boolean).join('\n');
+    return h('span', { class: `where e-${e} ${extra}`, title: tip }, text.length > 48 ? text.slice(0, 46) + '…' : text);
+  }
+  const scoreChip = (fit) => (fit ? h('span', { class: `score s${fit.score >= 80 ? 'hi' : fit.score >= 60 ? 'mid' : 'lo'}`, title: fit.summary }, fit.score) : null);
+
+  // ---------- public helpers for app.js ----------
+  /** Badges for a role in the company panel. */
+  function jobBadges(postingId) {
+    const l = labelOf(postingId), f = fitOf(postingId);
+    if (!l && !f) return null;
+    return h('span', { class: 'badges' }, whereBadge(l), scoreChip(f));
+  }
+  /** Roles Claude read from a company's careers page, if it has. */
+  function pageRoles(company) {
+    if (!company.page?.hash) return null;
+    return A.pages.get(`${company.id}:${company.page.hash}`) ?? null;
+  }
+
+  // ---------- startup ----------
+  async function init(m, save) {
+    mine = m; saveMine = save;
+    const [settings, profile, spend, lastVisit, lastRun] = await Promise.all(['settings', 'profile', 'spend', 'lastVisit', 'lastRun'].map((k) => store.get('kv', k)));
+    A.settings = { keyMode: 'device', ...settings };
+    A.apiKey = A.settings.keyMode === 'session' ? sessionStorage.getItem(SESSION_KEY) ?? '' : A.settings.apiKey ?? '';
+    A.profile = { ...DEFAULT_PROFILE, ...profile };
+    A.spend = spend ?? {};
+    A.lastRun = lastRun ?? null;
+    A.lastVisit = lastVisit ?? null;
+    await store.put('kv', 'lastVisit', new Date().toISOString().slice(0, 10));
+    A.profHash = await profileHash(A.profile);
+    [A.labels, A.fits, A.pages] = await Promise.all([store.all('labels'), store.all('fits'), store.all('pages')]);
+    renderBar();
+    await refresh({ auto: true });
+  }
+
+  /** Loads open roles, works out what is new, and runs it if it is small. */
+  async function refresh({ auto = false } = {}) {
+    if (A.status === 'running') return;
+    A.status = 'planning'; A.message = ''; renderBar();
+    try {
+      A.open = await loadOpen();
+      A.byId = new Map(A.open.map((p) => [p.id, p]));
+      A.candidates = A.open.filter((p) => passesCodeFilter(p, A.profile));
+      A.plan = await makePlan({ open: A.open, profile: A.profile, profHash: A.profHash, labels: A.labels, fits: A.fits, pages: A.pages });
+    } catch (err) {
+      A.status = 'error'; A.message = `Could not load roles: ${err.message}`; renderBar(); return;
+    }
+    const work = A.plan.needLabel.length + A.plan.needFit.length + A.plan.needPage.length;
+    A.status = !A.apiKey ? 'nokey' : work === 0 ? 'idle' : A.plan.needsConfirm ? 'confirm' : 'ready';
+    renderBar(); onChange();
+    if (auto && A.status === 'ready') start();
+  }
+
+  async function start() {
+    if (A.status === 'running' || !A.apiKey || !A.plan) return;
+    let client;
+    try {
+      client = await makeClient(A.apiKey);
+    } catch (err) {
+      A.status = 'error'; A.message = `Could not load Claude SDK: ${err?.message ?? err}`; renderBar(); return;
+    }
+    A.abort = new AbortController();
+    A.status = 'running'; A.progress = { stage: 'labels', done: 0, total: A.plan.needLabel.length, usd: 0 }; renderBar();
+    let lastPaint = 0;
+    const final = await runPlan(A.plan, {
+      client, profile: A.profile, profHash: A.profHash, labels: A.labels, fits: A.fits, pages: A.pages,
+      companyName, signal: A.abort.signal,
+      onProgress: (s) => {
+        A.progress = s; renderBar();
+        // Repaint matches and badges now and then, not on every batch.
+        if (Date.now() - lastPaint > 1500) { lastPaint = Date.now(); onChange(); }
+      },
+    });
+    A.spend = (await store.get('kv', 'spend')) ?? A.spend;
+    A.lastRun = await store.get('kv', 'lastRun');
+    A.status = final.stopped ? 'stopped' : 'done';
+    A.message = final.stopped ?? '';
+    A.abort = null;
+    A.plan = await makePlan({ open: A.open, profile: A.profile, profHash: A.profHash, labels: A.labels, fits: A.fits, pages: A.pages }).catch(() => null);
+    renderBar(); onChange();
+  }
+
+  // ---------- run bar ----------
+  const beat = () => h('span', { class: 'beat', 'aria-hidden': 'true' }, h('i'), h('i'), h('i'), h('i'), h('i'));
+  const btn = (label, onclick, cls = '') => h('button', { class: 'sg sm ' + cls, onclick }, label);
+  function summary() {
+    const scored = A.candidates.filter((p) => A.fits.has(fitKey(p, A.profHash)));
+    const good = scored.filter((p) => A.fits.get(fitKey(p, A.profHash)).score >= 80 && eligibility(A.labels.get(labelKey(p)), A.profile) !== 'no');
+    return `${num(scored.length)} scored · ${num(good.length)} worth applying`;
+  }
+  function renderBar() {
+    const s = A.status, p = A.plan, pr = A.progress;
+    const stageText = { labels: 'Checking where roles can be done from', fits: 'Scoring fit against your profile', pages: 'Reading changed careers pages', done: 'Finishing' };
+    let body;
+    if (s === 'planning') body = [beat(), h('span', null, 'Looking for roles that are new since your last visit…')];
+    else if (s === 'nokey') body = [h('span', { class: 'spark' }, '✦'), h('span', null, `${p ? num(p.candidates.length) + ' roles match your title filters. ' : ''}Add your Claude API key to check which are truly worldwide and score them against your profile.`), btn('Add key', () => openSettings('key'), 'on')];
+    else if (s === 'confirm' || s === 'ready') {
+      body = [h('span', { class: 'spark' }, '✦'), h('span', null,
+        `${num(p.needLabel.length)} new roles to check, about ${num(p.fitGuess)} to score`, p.needPage.length ? `, ${num(p.needPage.length)} careers pages to read` : '',
+        ' · about ', h('strong', null, usd(p.est.total)), h('span', { class: 'mut' }, ` (Haiku ${usd(p.est.labels + p.est.pages)}, Sonnet ${usd(p.est.fits)})`)),
+      btn('Run', start, 'on'), btn('Not now', () => { A.status = 'idle'; renderBar(); })];
+    } else if (s === 'running') {
+      const pct = pr.total ? Math.round(pr.done / pr.total * 100) : 0;
+      body = [beat(), h('span', null, `${stageText[pr.stage] ?? ''} · `, h('span', { class: 'm' }, `${num(pr.done)} / ${num(pr.total)}`), h('span', { class: 'mut m' }, ` · ${usd(pr.usd)}`)),
+        h('span', { class: 'prog' }, h('span', { style: { width: pct + '%' } })), btn('Stop', () => A.abort?.abort())];
+    } else if (s === 'error') body = [h('span', { class: 'err' }, A.message), btn('Retry', () => refresh())];
+    else {
+      const lr = A.lastRun;
+      const pending = p ? p.needLabel.length + p.needFit.length + p.needPage.length : 0;
+      body = [h('span', { class: 'spark' }, '✦'),
+        h('span', null, A.status === 'stopped' ? h('span', { class: 'err' }, A.message + ' ') : null, pending ? `${num(pending)} roles waiting · ` : 'Up to date · ', summary(),
+          lr ? h('span', { class: 'mut' }, ` · last run ${usd(lr.usd)}`) : null, h('span', { class: 'mut' }, ` · ${usd(thisMonth())} this month`)),
+        lr?.skipped ? h('span', { class: 'mut', title: 'Declined by Claude or no usable answer; they are tried again next run' }, `${lr.skipped} skipped`) : null,
+        pending ? btn('Run', () => refresh().then(() => A.status === 'ready' && start()), 'on') : null];
+    }
+    bar.replaceChildren(h('div', { class: 'rb' }, ...body.flat().filter(Boolean)), btn('✦ Settings', () => openSettings()));
+  }
+
+  // ---------- settings dialog ----------
+  function openSettings(focus) {
+    renderSettings();
+    if (!dialog.open) dialog.showModal();
+    if (focus === 'key') dialog.querySelector('#k-key')?.focus();
+  }
+  function renderSettings(note = '', draftProfile = null) {
+    const pf = draftProfile ?? A.profile;
+    const list = (v) => v.join(', ');
+    const parse = (v) => v.split(',').map((x) => x.trim()).filter(Boolean);
+    const field = (id, label, input, hint) => h('label', { class: 'fld', for: id }, h('span', { class: 'lbl' }, label), input, hint ? h('span', { class: 'mut hint' }, hint) : null);
+    const keyStatus = h('span', { class: 'mut' }, A.apiKey ? `Saved ${A.settings.keyMode === 'session' ? 'for this tab' : 'on this device'}: ${A.apiKey.slice(0, 10)}…${A.apiKey.slice(-4)}` : 'No key saved.');
+    const keyInput = h('input', { id: 'k-key', type: 'password', autocomplete: 'off', spellcheck: 'false', placeholder: 'sk-ant-…', class: 'inp' });
+    const mode = h('select', { class: 'se', id: 'k-mode' }, h('option', { value: 'device', selected: A.settings.keyMode !== 'session' }, 'Remember on this device'), h('option', { value: 'session', selected: A.settings.keyMode === 'session' }, 'This tab only'));
+    const f = {
+      about: h('textarea', { id: 'p-about', rows: '7', class: 'inp', placeholder: 'Paste your résumé summary: years of experience, the stack you are strongest in, the kind of role you want, anything that rules a job out.', value: pf.about }),
+      stack: h('input', { id: 'p-stack', class: 'inp', value: list(pf.stack) }),
+      livesIn: h('input', { id: 'p-lives', class: 'inp', value: pf.livesIn, placeholder: 'e.g. Philippines' }),
+      regions: h('input', { id: 'p-regions', class: 'inp', value: list(pf.regions) }),
+      usAuthorized: h('input', { id: 'p-us', type: 'checkbox', checked: pf.usAuthorized }),
+      scoreUnclear: h('input', { id: 'p-unclear', type: 'checkbox', checked: pf.scoreUnclear }),
+      include: h('input', { id: 'p-inc', class: 'inp', value: list(pf.include) }),
+      exclude: h('input', { id: 'p-exc', class: 'inp', value: list(pf.exclude) }),
+    };
+    const readDraft = () => ({ about: f.about.value, stack: parse(f.stack.value.toLowerCase()), livesIn: f.livesIn.value.trim(), regions: parse(f.regions.value.toLowerCase()), usAuthorized: f.usAuthorized.checked, scoreUnclear: f.scoreUnclear.checked, include: parse(f.include.value.toLowerCase()), exclude: parse(f.exclude.value.toLowerCase()) });
+    const saveKey = async () => {
+      const draft = readDraft();
+      const k = keyInput.value.trim() || A.apiKey;
+      if (!k) return renderSettings('Paste a key first.', draft);
+      A.settings = { ...A.settings, keyMode: mode.value };
+      if (mode.value === 'session') { sessionStorage.setItem(SESSION_KEY, k); await store.put('kv', 'settings', { ...A.settings, apiKey: undefined }); }
+      else { sessionStorage.removeItem(SESSION_KEY); await store.put('kv', 'settings', { ...A.settings, apiKey: k }); }
+      A.apiKey = k;
+      renderSettings('Saved. Checking it…', draft);
+      try { await testKey(await makeClient(k)); renderSettings('Key works.', draft); } catch (err) { renderSettings((await describeError(err)).text, draft); }
+      refresh({ auto: false });
+    };
+    const removeKey = async () => {
+      const draft = readDraft();
+      sessionStorage.removeItem(SESSION_KEY);
+      await store.put('kv', 'settings', { ...A.settings, apiKey: undefined });
+      A.apiKey = ''; renderSettings('Key removed from this browser.', draft); refresh();
+    };
+    const saveProfile = async () => {
+      A.profile = readDraft();
+      await store.put('kv', 'profile', A.profile);
+      A.profHash = await profileHash(A.profile);
+      mine.stack = A.profile.stack; saveMine();
+      renderSettings('Profile saved. Scores made for an earlier version of it are kept but not shown.');
+      refresh({ auto: false });
+    };
+    const includeKey = h('input', { type: 'checkbox', id: 'd-key' });
+    const exportData = async () => {
+      const data = await store.exportAll({ includeKey: includeKey.checked });
+      data.kv.mine = { ...mine };
+      const a = h('a', { href: URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' })), download: `borderless-backup-${new Date().toISOString().slice(0, 10)}.json` });
+      document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    };
+    const file = h('input', { type: 'file', accept: 'application/json,.json', class: 'vh', id: 'd-file', onchange: async (e) => {
+      const fl = e.target.files[0]; e.target.value = ''; if (!fl) return;
+      try {
+        const n = await store.importAll(JSON.parse(await fl.text()));
+        renderSettings(`Restored ${num(n)} entries. Reloading…`);
+        setTimeout(() => location.reload(), 800);
+      } catch (err) { renderSettings(`Could not import: ${err.message}`, readDraft()); }
+    } });
+    const clearResults = async () => {
+      if (!confirm('Delete every worldwide check, fit score and careers-page reading saved in this browser? They cost money to redo.')) return;
+      for (const s of ['labels', 'fits', 'pages']) { for (const k of (await store.all(s)).keys()) await store.del(s, k); }
+      A.labels.clear(); A.fits.clear(); A.pages.clear();
+      renderSettings('Cleared.', readDraft()); refresh({ auto: false });
+    };
+    const months = Object.entries(A.spend).sort().reverse().slice(0, 6);
+
+    dialog.replaceChildren(h('form', { method: 'dialog', class: 'sform', onsubmit: (e) => e.preventDefault() },
+      h('div', { class: 'shead' }, h('h2', { class: 'h' }, '✦ Claude settings'), h('button', { class: 'jb', type: 'button', onclick: () => dialog.close() }, 'Close')),
+      note ? h('p', { class: 'snote' }, note) : null,
+      h('section', null,
+        h('h3', { class: 'h' }, 'API key'),
+        h('p', { class: 'mut hint' }, 'Your own key from console.anthropic.com. It stays in this browser and is sent only to api.anthropic.com; the page is not allowed to connect anywhere else.'),
+        h('div', { class: 'row' }, keyInput, mode), h('div', { class: 'row' }, h('button', { class: 'sg on', type: 'button', onclick: saveKey }, 'Save and test'), A.apiKey ? h('button', { class: 'sg', type: 'button', onclick: removeKey }, 'Remove') : null, keyStatus)),
+      h('section', null,
+        h('h3', { class: 'h' }, 'Your profile'),
+        h('p', { class: 'mut hint' }, 'Sent to Claude Sonnet with roles to score. Kept in this browser only.'),
+        field('p-about', 'About you', f.about),
+        field('p-stack', 'Your stack', f.stack, 'Comma separated. Also used for the “Your stack” column.'),
+        h('div', { class: 'two' }, field('p-lives', 'Country you work from', f.livesIn), field('p-regions', 'Regions you can be hired in', f.regions, 'A role limited to one of these counts as open to you.')),
+        h('label', { class: 'chk' }, f.usAuthorized, ' I can work for US employers (citizen or green card, living abroad): treat US-only remote roles as “maybe”'),
+        h('label', { class: 'chk' }, f.scoreUnclear, ' Also score roles whose posting does not say where you can work from'),
+        h('h3', { class: 'h', style: { marginTop: '12px' } }, 'Free title filters'),
+        h('p', { class: 'mut hint' }, 'Run in the browser before anything goes to Claude. Office and hybrid roles are always left out.'),
+        field('p-inc', 'Title must contain one of', f.include),
+        field('p-exc', 'Title must not contain', f.exclude),
+        h('button', { class: 'sg on', type: 'button', onclick: saveProfile }, 'Save profile')),
+      h('section', null,
+        h('h3', { class: 'h' }, 'Spend'),
+        h('p', { class: 'mut hint' }, 'Worked out from token counts the API returns, at list prices. Your Anthropic Console has the exact bill.'),
+        months.length ? h('div', { class: 'spend m' }, months.map(([m, v]) => h('div', null, h('span', null, m), h('span', null, usd(v))))) : h('p', { class: 'mut' }, 'Nothing spent yet.')),
+      h('section', null,
+        h('h3', { class: 'h' }, 'Your data'),
+        h('p', { class: 'mut hint' }, 'Watchlist, applied marks, notes, hidden roles, profile and every Claude result. Back it up so clearing the browser loses nothing.'),
+        h('div', { class: 'row' }, h('button', { class: 'sg', type: 'button', onclick: exportData }, 'Export backup'), h('label', { class: 'chk', for: 'd-key' }, includeKey, ' include API key'),
+          h('label', { class: 'sg', for: 'd-file', role: 'button', tabindex: '0', onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); file.click(); } } }, 'Import backup'), file),
+        h('button', { class: 'sg', type: 'button', onclick: clearResults }, 'Clear Claude results'))));
+  }
+
+  // ---------- Matches view ----------
+  function matchesView() {
+    if (!A.open) return [h('p', { class: 'empty' }, 'Loading roles…')];
+    const seenSince = A.lastVisit;
+    const rows = [];
+    for (const p of A.candidates) {
+      const fit = A.fits.get(fitKey(p, A.profHash));
+      if (!fit) continue;
+      const label = A.labels.get(labelKey(p));
+      const e = eligibility(label, A.profile);
+      if (e === 'no') continue;
+      if (M.tier === 'good' && fit.score < 80) continue;
+      if (M.tier === 'ok' && fit.score < 60) continue;
+      if (M.hideApplied && mine.applied[p.id]) continue;
+      if (!M.showHidden && mine.hidden[p.id]) continue;
+      if (M.newOnly && seenSince && p.firstSeen < seenSince) continue;
+      rows.push({ p, fit, label, e });
+    }
+    rows.sort((a, b) => b.fit.score - a.fit.score || b.p.firstSeen.localeCompare(a.p.firstSeen));
+    const checked = A.candidates.filter((p) => A.labels.has(labelKey(p))).length;
+    const seg = (key, opts) => h('span', { class: 'segs' }, opts.map(([v, t]) => h('button', { class: 'sg sm' + (M[key] === v ? ' on' : ''), 'aria-pressed': String(M[key] === v), onclick: () => { M[key] = v; M.lim = 60; onChange(); } }, t)));
+    const tog = (key, t) => h('button', { class: 'sg sm' + (M[key] ? ' on' : ''), 'aria-pressed': String(M[key]), onclick: () => { M[key] = !M[key]; M.lim = 60; onChange(); } }, t);
+
+    const item = ({ p, fit, label, e }) => {
+      const ap = !!mine.applied[p.id], hid = !!mine.hidden[p.id];
+      const isNew = seenSince && p.firstSeen >= seenSince;
+      return h('div', { class: 'match' + (ap ? ' ap' : '') + (hid ? ' hid' : '') },
+        h('span', { class: `score big s${fit.score >= 80 ? 'hi' : fit.score >= 60 ? 'mid' : 'lo'}`, title: `${fit.verdict} · scored by ${fit.model}` }, fit.score),
+        h('div', { class: 'mb' },
+          h('div', { class: 'mt' }, h('a', { href: `/api/postings/${p.id}`, class: 'jl', onclick: (ev) => { ev.preventDefault(); openPosting(p.id); } }, p.title),
+            ' ', h('button', { class: 'co', onclick: () => selectCompany(p.companies[0]) }, p.companies.map(companyName).join(' / ')),
+            isNew ? h('span', { class: 'st new' }, 'new') : null),
+          h('div', { class: 'meta mut' }, whereBadge(label), ' ', p.location ?? '', h('span', { class: 'm' }, ` · seen ${fmtDay(p.firstSeen)}`)),
+          h('div', { class: 'sum' }, fit.summary),
+          h('div', { class: 'pc' },
+            fit.strengths.map((s) => h('span', { class: 'pro' }, '+ ', s)),
+            fit.gaps.map((s) => h('span', { class: 'con' }, '− ', s)))),
+        h('div', { class: 'ma' },
+          h('button', { class: 'jb', 'aria-pressed': String(ap), onclick: () => { if (ap) delete mine.applied[p.id]; else mine.applied[p.id] = true; saveMine(); onChange(); } }, ap ? 'Applied ✓' : 'Mark applied'),
+          h('button', { class: 'jb', 'aria-pressed': String(hid), title: hid ? 'Show again' : 'Hide this role', onclick: () => { if (hid) delete mine.hidden[p.id]; else mine.hidden[p.id] = true; saveMine(); onChange(); } }, hid ? 'Unhide' : 'Hide')));
+    };
+
+    // Roles Claude read from careers pages: no fit score (no description), shown if open to you.
+    const pageItems = [];
+    for (const [key, v] of A.pages) {
+      const [company, hash] = key.split(':');
+      if (A.currentPageHash?.(company) !== hash) continue;
+      for (const r of v.roles) {
+        const e = eligibility(r, A.profile);
+        if (e === 'no') continue;
+        pageItems.push(h('div', { class: 'match page' },
+          h('span', { class: 'score big sna', title: 'Not scored: careers pages give no description' }, '–'),
+          h('div', { class: 'mb' }, h('div', { class: 'mt' }, ext(v.url, r.title) ?? r.title, ' ', h('button', { class: 'co', onclick: () => selectCompany(company) }, companyName(company))),
+            h('div', { class: 'meta mut' }, whereBadge({ ...r, timezone: '', confidence: 'read from careers page', model: v.model }), ' ', r.location, r.team ? ` · ${r.team}` : ''))));
+      }
+    }
+
+    return [
+      h('div', { class: 'mhead' },
+        h('div', null, h('strong', null, `${num(rows.length)} roles`), h('span', { class: 'mut' }, ` · ${num(A.open.length)} open → ${num(A.candidates.length)} pass your title filters → ${num(checked)} location-checked → ${summary()}`)),
+        h('div', { class: 'mctl' }, seg('tier', [['good', '80+'], ['ok', '60+'], ['all', 'All scored']]), tog('newOnly', 'New since last visit'), tog('hideApplied', 'Hide applied'), tog('showHidden', 'Show hidden'))),
+      rows.length ? rows.slice(0, M.lim).map(item) : h('p', { class: 'empty' }, A.fits.size ? 'No roles match these filters.' : A.apiKey ? 'Nothing scored yet. Run Claude from the bar above.' : 'Add your Claude API key (✦ Settings) to score roles against your profile.'),
+      rows.length > M.lim ? h('button', { class: 'sg more', onclick: () => { M.lim += 60; onChange(); } }, `Show 60 more of ${num(rows.length - M.lim)}`) : null,
+      pageItems.length ? [h('h3', { class: 'h', style: { margin: '18px 14px 4px' } }, `From careers pages · ${pageItems.length}`), pageItems] : null,
+    ];
+  }
+
+  // A posting's full text in a dialog, so you can read it before applying.
+  const postingDialog = h('dialog', { class: 'settings posting' });
+  async function openPosting(id) {
+    postingDialog.replaceChildren(
+      h('div', { class: 'shead' }, h('h2', null, 'Loading…'), h('button', { class: 'jb', type: 'button', onclick: () => postingDialog.close() }, 'Close')),
+    );
+    if (!postingDialog.open) postingDialog.showModal();
+    try {
+      const r = await fetch(`/api/postings/${id}`);
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const d = await r.json();
+      const fit = fitOf(id), label = labelOf(id);
+      postingDialog.replaceChildren(
+        h('div', { class: 'shead' }, h('h2', null, d.title), h('button', { class: 'jb', type: 'button', onclick: () => postingDialog.close() }, 'Close')),
+        h('p', { class: 'mut' }, (d.companies ?? []).map(companyName).join(' / '), ' · ', d.location ?? '', ' ', whereBadge(label)),
+        fit ? h('p', null, scoreChip(fit), ' ', fit.summary) : null,
+        label?.evidence ? h('p', { class: 'mut' }, `“${label.evidence}”`) : null,
+        h('p', null, ext(d.url, 'Open the posting to apply ↗')),
+        h('div', { class: 'desc' }, d.description || 'No description.'));
+    } catch (err) {
+      postingDialog.replaceChildren(
+        h('div', { class: 'shead' }, h('h2', null, 'Could not load posting'), h('button', { class: 'jb', type: 'button', onclick: () => postingDialog.close() }, 'Close')),
+        h('p', { class: 'mut' }, String(err?.message ?? err)),
+      );
+    }
+  }
+
+  return {
+    bar, dialog, postingDialog, init, refresh, matchesView, jobBadges, pageRoles, whereBadge, openSettings, openPosting,
+    setPageHashLookup: (fn) => { A.currentPageHash = fn; },
+    get profile() { return A.profile; },
+  };
+}

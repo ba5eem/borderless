@@ -1,7 +1,7 @@
 # Borderless — Project Requirements
 
-> Status: **requirements and seed data only.** No application code, mockups or design direction exist yet.
-> Next phase: three distinct mockups (see §14). Last updated: 2026-12-15.
+> Status: **requirements, seed data, a chosen design direction (Pulse) and an agreed architecture (§15).** No application code exists yet.
+> Next phase: milestone 6, owner sign-in and admin (see §16). Milestones 3, 4 and 5 are built; they go live when the A record exists and `deploy/setup.sh` has run on the droplet. Last updated: 2026-12-15.
 
 ---
 
@@ -197,7 +197,7 @@ Scores must show **their inputs** (which factors moved the score and with what c
 
 ### 7.3 User profile inputs
 
-The personal opportunity score reads a user profile: skills and years of experience, target roles, preferred technologies, country of residence, citizenship and work setup (employee, contractor, via EOR). The profile is stored privately per user and is never part of the shared company dataset.
+The personal opportunity score reads a user profile: skills and years of experience, target roles, preferred technologies, country of residence, citizenship and work setup (employee, contractor, via EOR). The profile is stored **only in the user's browser** and is never sent to the Borderless server or made part of the shared company dataset (§15.4).
 
 ---
 
@@ -350,6 +350,8 @@ Related but **not merged** (listed in `related_entities_not_merged`): Slack ↔ 
 
 Detected from the jobs URL only. 511 jobs URLs are pages on the company's own domain (they may still embed an ATS; to be detected by the daily careers-page scanner). 36 companies trigger the ATS / external platform warning: Workable 6, Greenhouse 2, Lever 2, Ashby 2, Workday 2, SmartRecruiters 1, Teamtailor 1, Breezy HR 1, Jobvite 1, Gem 1, Recruitee 1, LinkedIn 9, Wellfound 6, GitHub 1. 22 jobs URLs are on another domain with no recognized ATS.
 
+The real detection is in [`data/job_boards.json`](./data/job_boards.json) (milestone 1, see §15.2): it reads careers pages and found boards for 265 companies.
+
 ### 12.7 Fields not yet collected
 
 `industry` and the whole `intelligence` block (engineering blog, culture links, releases, news, financial health, growth, headcount trend, compensation, benefits, hiring score, open jobs, last scan) are `null` / empty. **`null` means "not collected yet"**, never "none". Tech stack comes from Remote In Tech for 347 companies (broad tags such as `javascript`, `go`, `devops`) and is unverified.
@@ -404,7 +406,7 @@ Detected from the jobs URL only. 511 jobs URLs are pages on the company's own do
 
 Build Borderless as a **serious, production-quality product**, not a quick prototype.
 
-**Next phase (not started):** before building the final UI, create **3 distinct mockups**, each a different design direction, for the user to choose from. For example:
+**Mockup phase (done):** before building the final UI, create **3 distinct mockups**, each a different design direction, for the user to choose from. For example:
 
 1. A polished modern SaaS dashboard
 2. A premium intelligence / Bloomberg-terminal-inspired dashboard
@@ -419,21 +421,158 @@ Build Borderless as a **serious, production-quality product**, not a quick proto
 - Filters
 - Intelligence panels
 
-The user will pick a direction after reviewing the mockups. No design direction has been chosen.
+Two rounds were made. Round 1 (A Dossier, B Desk, C Shell) was rejected as too text-heavy. Round 2 asked for more data visualization: D Constellation (scatter of every company), E Pulse (company × month hiring matrix) and F Index (unit chart, ranked score strips, comparison lines).
+
+### 14.1 Chosen direction: E · Pulse
+
+Chosen on 2026-12-15 as the most distinctive and the quickest to read. Source: [`design/pulse/`](./design/pulse/) (`python3 -I design/pulse/build.py` builds the artboard).
+
+- **Hiring matrix is the home screen.** One row per company (the row names are the left-side company navigation), with small bars for evidence freshness, size and stack overlap, then 12 monthly hiring cells plus 3 forecast months.
+- **Default sort: most likely to hire in the next 90 days.**
+- **Top band:** roles per month by department (watchlist or all shown), watchlist ranked by expected roles, daily roles posted vs removed.
+- **Right panel:** company profile, last-30-days activity, department mix, score inputs as dots on a 0–100 line, roles with Applied / Undo, evidence and flags, private note.
+- **Real vs simulated:** real seed fields in blue with a REAL tag; simulated or forecast values in yellow with a SIMULATED / FORECAST tag. In production every simulated element is replaced by collected data or shown as unknown.
+- **Still to design:** light and terminal themes for Pulse (§9.1; the mockup shows dark only).
+
+### 14.2 What the mockup simulates
+
+Hiring per month, forecasts, open roles, daily changes, department mix, hire counts, health, growth and five of the seven score inputs. Seasonality and forecasts need posting **history**: public ATS APIs return only current openings, so these panels stay empty or "unknown" until daily snapshots have accumulated (months, not days).
 
 ---
 
-## 15. Open questions for the design phase
+## 15. Architecture (agreed 2026-12-15)
+
+Borderless is first a personal job-search tool for its owner, hosted publicly so it can also serve as a portfolio piece. The design follows one rule: **the server holds only public job data; everything personal stays in the browser.**
+
+### 15.1 Overview
+
+| Part | Runs where | Holds | Uses Claude? |
+|---|---|---|---|
+| Nightly scanner | Server (DigitalOcean droplet, 138.68.15.152) | Nothing personal | No |
+| Database | Postgres on the server | Companies, job boards, postings, change events, careers-page text, worldwide labels | No |
+| Public API + site | Server, at `borderless.cyclebyte.dev` | Read-only access to the above | No |
+| Admin | Server, behind an emailed sign-in code | Rescan, add/remove companies, fix labels, save labels | No |
+| Pulse app | The visitor's browser | API key, profile, fit scores, applied/hidden jobs, watchlist, notes | Yes, with the visitor's own key |
+
+DNS: an **A record** for `borderless.cyclebyte.dev` pointing at 138.68.15.152 (a CNAME cannot point at an IP address).
+
+### 15.2 Server: nightly scan (no Claude, no API key)
+
+- Runs once a night on a timer, whether or not anyone opens the app, so the history has no gaps.
+- **Job boards:** reads each company's public job-board feed (Greenhouse, Lever, Ashby, Workable, Recruitee, SmartRecruiters, Breezy, Teamtailor, Workday, Rippling, BambooHR, Pinpoint, Gem, Homerun). Workday is paged slowly; it rate-limits fast paging.
+- **Careers pages:** for companies with no job board, fetches the careers page with a plain request and stores its text and a hash. Turning that text into a job list is done later by Claude in the browser, only when the text changed.
+- **Pulls every job**, relevant or not. Filtering and labeling happen later, so labels can be redone without losing raw data.
+- **Stores changes as events:** posting opened, changed, closed, reposted. Raw daily data is never edited; labels live in their own table.
+- A board that suddenly returns zero jobs after having several is flagged, not treated as "all jobs closed".
+- Weekly: re-check which job board each company uses, so stale links fix themselves.
+
+Job board discovery (milestone 1, run 2026-12-15, output in [`data/job_boards.json`](./data/job_boards.json), code in [`scanner/`](./scanner/)):
+
+- **265 companies have a job board**; 245 of them had openings, about 17,700 in total. Counts are a snapshot, and Workday reports at most 2,000 per board.
+- Boards by platform: Greenhouse 99, Ashby 71, Lever 27, Workday 21, Workable 15, Teamtailor 9, Rippling 6, Recruitee 5, BambooHR 3, Breezy 3, Gem 3, Pinpoint 3, SmartRecruiters 2, Homerun 1.
+- Found by: careers page 129, a guessed board name confirmed by the company's own domain 54, a linked jobs page 43, confirmed by hand 22, the seed jobs URL 13, the homepage 7.
+- **276 companies have only a careers page** (ATS such as UltiPro, SuccessFactors, iCIMS, Jobvite, JazzHR, or plain HTML). The nightly scan stores their text for Claude to read.
+- **28 are unreachable** (HTTP 403 bot blocking, dead sites).
+- **Name guesses needed checking.** A matching name alone pointed at the wrong company several times, for example Ghost, Float, Calibre and Lightspeed. Those guesses were dropped, and every remaining name-only match was checked by reading the postings.
+- Hand-checked corrections live in [`data/job_board_overrides.json`](./data/job_board_overrides.json).
+- Some acquired companies' careers pages send applicants to the parent's board, for example Gatsby to Netlify, Slack to Salesforce and SimpleTexting to Sinch. Those are kept. Netlify and Gatsby share one board, so postings are stored per board, not per company.
+- Every board platform above except BambooHR allows browsers to read its feed directly (CORS); company careers pages do not.
+
+### 15.3 Public site and API
+
+- Everything is public: anyone can browse companies, jobs, trends and worldwide status without signing in. No day-delay for visitors.
+- The API is read-only for anyone not signed in.
+
+### 15.4 Browser: personal layer (the visitor's own Claude key)
+
+When the app opens:
+
+1. It asks the server for everything new since the last sync, with an animation while it works. Earlier data can be browsed meanwhile.
+2. **Code filters first** (free): role, stack and location wording, so Claude only sees jobs worth checking.
+3. **Claude Haiku 5.5** checks whether each remaining job is truly worldwide, and reads changed careers pages into job lists.
+4. **Claude Sonnet 5.5** scores fit against the user's profile, which is sent as a cached prompt so repeated scoring stays cheap.
+5. Before a large batch (for example after a week away), the app shows the count and an estimated cost and asks first.
+
+Storage and the key:
+
+- The API key is entered once and stored in the browser. It is sent **only to `api.anthropic.com`**, enforced by a Content-Security-Policy that allows connections only to the Borderless server and `api.anthropic.com`. No third-party scripts.
+- Profile, fit scores, applied/hidden jobs, watchlist and notes live in IndexedDB, with export/import so a cleared browser does not lose them.
+- Worldwide labels are facts about a job, not about the user. When the owner is signed in, the browser saves them back to the server so they are not paid for twice.
+- Budget: the owner's account has $100 a month of API credit; Haiku labeling plus Sonnet scoring of pre-filtered jobs is expected to stay well inside it.
+
+### 15.5 Sign-in: emailed code, owner only
+
+- Only the owner signs in. Visitors never need to.
+- The owner's email address is in the server's config file, not the database.
+- Codes are sent through **Resend** (DigitalOcean blocks outgoing mail ports, and the owner already has Resend). The cyclebyte.dev domain needs Resend's SPF/DKIM records.
+- 6-digit code, valid 10 minutes, single use, stored only as a hash. Five wrong tries cancels it; requests per hour are capped.
+- Every address gets the same "check your inbox" reply, so the form never reveals which address is the admin.
+- A successful code sets a ~30-day `HttpOnly`, `Secure`, `SameSite=Strict` session cookie, with "sign out everywhere".
+- Passkeys (Touch ID) can be added later.
+
+### 15.6 Nightly scan: how it behaves (milestone 2)
+
+Code and table descriptions: [`scanner/README.md`](./scanner/README.md). Measured on 2026-12-15 against the live boards:
+
+- **A full scan takes about 3 minutes.** It reads 267 boards (17,500–17,600 postings) and 276 careers pages.
+- **Day-to-day noise is low.** A second scan an hour later recorded 3 genuinely new postings, 0–1 changes and 0–1 closures. Accenture was the exception (next point).
+- **Boards with more than 2,000 jobs can't be tracked completely.** Workday reads stop at 2,000, so Accenture and Concentrix show a different subset each night. Their reads never close postings, and their "opened" events are marked so trends leave them out. Today they are the only two.
+- **Careers pages change on every load.** Visitor counters, crypto prices and security tokens are masked before comparing. That cut changes between two scans from 9 to 5 of 276 pages; the rest are real wording or A/B-test changes.
+- **Safeguards:**
+  - A failed read changes nothing.
+  - A board that suddenly lists zero jobs only closes its postings after three empty nights.
+  - Running twice on one day adds no events.
+
+### 15.7 Considered and not chosen
+
+- **Browser only, no server:** history would exist only for days the app is opened, and careers pages cannot be read from a browser without paying Claude to fetch them.
+- **Claude doing the whole scan:** about 17M tokens a day and noisy day-to-day diffs; job-board feeds are free and exact.
+- **GitHub Actions publishing static data files:** free and nothing to maintain, but less room for the weekly customizations the owner expects. Kept as a fallback.
+- **Opus for labeling and scoring:** more than these tasks need.
+- **LinkedIn scraping:** not planned (see §5 and §17).
+
+---
+
+## 16. Milestones
+
+1. **Job board discovery.** *Done 2026-12-15.* Find each company's job board from its jobs URL, careers page, one linked page or a verified name guess; store the result; review name-guess matches by hand. Result: §15.2.
+2. **Nightly scanner and database.** *Done 2026-12-15.* Postgres schema (companies, boards, postings, events, page snapshots, labels), the nightly scan, change events, safeguards for empty or failing boards. Result: §15.6.
+3. **Server deployment.** *Built 2026-12-15; live once run on the droplet.* Setup script for the droplet (Node, Postgres, Caddy for HTTPS, nightly timer, backups), the A record, a health check. The scan starts collecting history from this point.
+   - `deploy/setup.sh` (run as root, safe to repeat; Ubuntu 22.04/24.04, Debian 12): Node 22, PostgreSQL, Caddy, a `borderless` service user, the code in `/opt/borderless`, a random database password in `/etc/borderless/borderless.env`, ufw (SSH, 80, 443), 1 GB swap on small droplets, and systemd timers: scan 02:15, weekly board re-check Sunday 01:15, backup 04:00, all Manila time. Backups keep 14 days in `/var/backups/borderless`.
+   - `deploy/update.sh` pulls, migrates and restarts. `deploy/README.md` has the day-to-day commands.
+   - `GET /health` reports `waiting` before the first scan, `ok`, or `failing` (HTTP 503) when the last scan failed, is over 36 hours old, or over half the boards errored, so an uptime monitor can alert.
+   - Tested here with systemd and ufw stubbed out: two runs of the setup script, the update script, the web server, status and a backup, as the service user. Not yet run on the droplet itself.
+   - Owner steps: add the A record `borderless.cyclebyte.dev → 138.68.15.152`; run the script on the droplet; open `/health`.
+4. **Public API and Pulse on real data.** *Built 2026-12-15.* Read-only API; Pulse showing real companies, postings and history, with unknown values shown as unknown instead of simulated.
+   - API: `/api/pulse`, `/api/companies/:id`, `/api/postings`, `/api/postings/:id` (scanner/README.md). Served by `scanner/src/server.js` with a strict Content-Security-Policy; the app is plain HTML, CSS and JS in `web/` with self-hosted fonts and no build step.
+   - Pulse shows real data only: roles posted per month by department, the watchlist's open roles, daily new and closed roles, and the company × month matrix. Companies with only a careers page show hatched "unknown" cells, not zeros.
+   - Dropped from the mockup until the data exists: forecasts and "likely to hire" (milestone 8), hiring consistency, financial health, growth, confirmed hires, and the combined score (its weights are still an open question, §17).
+   - Limits of the first weeks: months before tracking began count only roles still open on the first night; Workday dates are approximate within 30 days; Rippling, BambooHR and Pinpoint give no dates.
+   - Watchlist, applied marks, notes and your stack stay in the browser (moved to IndexedDB in milestone 5).
+5. **Browser Claude layer.** *Built 2026-12-15.* Key storage and Content-Security-Policy, sync since last visit, code filters, Haiku worldwide check and careers-page reading, Sonnet fit scoring, cost estimate before large batches, IndexedDB storage with export/import.
+   - Your key: entered in ✦ Settings, kept in this browser's IndexedDB ("Remember on this device") or only for the tab ("This tab only"), sent only to `api.anthropic.com` by the official Anthropic SDK (vendored in `web/vendor/`, rebuilt with `npm run vendor:sdk` in `scanner/`). The page's Content-Security-Policy allows no other outside connection. The server never sees it.
+   - On each visit the app loads `/api/open` (every open role, compact), runs the free title filters, and plans the work: new or changed roles to label, labelled roles to score, careers pages whose text changed. Small runs start by themselves; a run over $0.25 or 300 roles asks first and shows the estimate, split by model. A run can be stopped.
+   - Claude Haiku 5.5 labels where each role can be done from (worldwide, regional, one country, office or hybrid, unclear) with a quote as evidence, and reads careers pages for roles. Claude Sonnet 5.5 scores fit 0–100 against your profile with strengths and gaps, with server-side refusal fallback on. Structured outputs and prompt caching on both; prompts tell Claude to ignore instructions inside job text.
+   - Results are cached by posting and content hash (and profile hash for fit), so a role is paid for once until it or your profile changes. Spend is tracked by month in Settings.
+   - ✦ Matches: scored roles by score (80+, 60+, all), new since last visit, mark applied, hide; each role opens its description and the evidence. Job rows in the company panel show the worldwide label and score.
+   - Export and import everything (optionally with the key) as one JSON file; clear results. Nothing personal is sent to the server.
+   - Tested with Claude mocked in a browser: the full run, persistence across a reload with no repeat calls, no CSP violations, no requests to other hosts. Not yet run against the real API. The first run over today's ~3,800 filtered roles is estimated at about $15 (mostly Sonnet); later visits only pay for new roles.
+6. **Owner sign-in and admin.** Emailed codes through Resend, sessions, rescan, add/remove company, fix labels, label write-back.
+7. **Themes and alerts.** Light and terminal themes for Pulse (§9.1); optional push alerts for new worldwide matches.
+8. **Trends, health and forecasts.** Hiring trends, seasonality and forecasts once enough history exists; company health and growth (§6); scoring weights (§7).
+
+---
+
+## 17. Open questions
 
 1. **Candidate-intelligence data source**: given LinkedIn's terms and privacy law, which sources are acceptable, and should insights be aggregate-only? (§5)
-2. **Hosting / stack**: not yet chosen.
-3. **Single user or multi-user**: is Borderless a personal tool first, or a product for many job seekers (accounts, auth)?
-4. **Scoring weights**: default weights for the composite and personal opportunity scores.
-5. **Monitoring scope**: monitor all 569 companies daily, or only verified and watchlisted companies first?
+2. **Scoring weights**: default weights for the composite and personal opportunity scores.
+
+Resolved on 2026-12-15 (see §15): hosting and stack (Node, Postgres, a DigitalOcean droplet); single user first, with only the owner signing in; monitoring scope (all 569 companies, every job).
 
 ---
 
-## 16. Rebuilding `companies.json`
+## 18. Rebuilding `companies.json`
 
 ```bash
 git clone --depth 1 https://github.com/remoteintech/remote-jobs.git /tmp/remote-jobs

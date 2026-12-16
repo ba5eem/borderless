@@ -1,0 +1,97 @@
+// Free filters that run in the browser before anything is sent to Claude, and the rules that
+// turn a job's worldwide label into "can this person apply" (PROJECT.md §15.4 step 2).
+
+export const DEFAULT_PROFILE = {
+  about: '',                       // pasted résumé summary: experience, strengths, what you want
+  stack: ['javascript', 'typescript', 'nodejs', 'react', 'postgres', 'sql'],
+  include: ['engineer', 'developer', 'programmer', 'software', 'full stack', 'full-stack', 'fullstack', 'frontend', 'front-end', 'backend', 'back-end', 'web', 'javascript', 'typescript', 'node', 'react'],
+  exclude: ['intern', 'internship', 'working student', 'ios', 'android', 'embedded', 'firmware', 'mechanical', 'electrical', 'hardware', 'sales engineer', 'solutions engineer', 'support engineer'],
+  livesIn: '',                     // country you work from, e.g. "Philippines"
+  regions: ['worldwide', 'anywhere', 'global', 'apac', 'asia', 'asia pacific', 'southeast asia'],
+  usAuthorized: false,             // count US-only remote roles as "maybe" (citizen living abroad)
+  scoreUnclear: true,              // also score roles whose location the posting doesn't state
+};
+
+const norm = (s) => (s ?? '').toLowerCase();
+const words = (list) => list.map((w) => w.trim().toLowerCase()).filter(Boolean);
+const has = (text, w) => new RegExp(`(^|[^a-z0-9])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^a-z0-9])`).test(text);
+
+/** Step 1: title and location wording. True if the posting is worth a Claude check. */
+export function passesCodeFilter(p, profile) {
+  const title = norm(p.title);
+  const inc = words(profile.include), exc = words(profile.exclude);
+  if (inc.length && !inc.some((w) => has(title, w))) return false;
+  if (exc.some((w) => has(title, w))) return false;
+  if (p.workplace === 'onsite' || p.workplace === 'hybrid') return false;
+  const loc = norm(p.location);
+  if (/\b(on-?site|in[- ]office|hybrid)\b/.test(loc)) return false;
+  return true;
+}
+
+const US = /\b(us|u\.s\.|usa|united states|north america|americas)\b/i;
+const EXCLUDE_SPLIT = /\b(?:except|exclud(?:ing|ed)?|not in|outside(?:\s+of)?)\b/i;
+const AMBIGUOUS_REV = new Set(['pacific', 'atlantic', 'north', 'south', 'east', 'west', 'central']);
+
+/**
+ * Can this person apply, from a worldwide label: 'yes', 'maybe' or 'no'.
+ * Facts about the job come from the label; the person's side comes from the profile.
+ */
+export function eligibility(label, profile) {
+  if (!label) return null;
+  if (label.scope === 'worldwide') return 'yes';
+  if (label.scope === 'onsite_or_hybrid') return 'no';
+  if (label.scope === 'unclear') return 'maybe';
+  const regions = (label.regions ?? []).map(norm);
+  const mine = [...words(profile.regions), norm(profile.livesIn)].filter(Boolean);
+  const lives = norm(profile.livesIn);
+  const matchesRegion = (r, m) => has(r, m) || (!AMBIGUOUS_REV.has(r) && has(m, r));
+  for (const r of regions) {
+    if (EXCLUDE_SPLIT.test(r)) {
+      const [inc, exc] = r.split(EXCLUDE_SPLIT);
+      if (exc && ((lives && has(exc, lives)) || mine.some((m) => has(exc, m)))) return 'no';
+      if (inc && mine.some((m) => matchesRegion(inc.trim(), m))) return 'yes';
+      continue;
+    }
+    // Whole words only: "us" must not match inside "australia".
+    if (mine.some((m) => matchesRegion(r, m))) return 'yes';
+  }
+  if (profile.usAuthorized && regions.some((r) => !EXCLUDE_SPLIT.test(r) && US.test(r))) return 'maybe';
+  return 'no';
+}
+
+/** Whether a labelled posting goes on to fit scoring. */
+export function worthScoring(label, profile) {
+  const e = eligibility(label, profile);
+  if (e === 'yes') return true;
+  if (e === 'maybe') return label.scope === 'unclear' ? profile.scoreUnclear : profile.usAuthorized;
+  return false;
+}
+
+const LOCATION_HINT = /\b(remote|location|located|based|countr(y|ies)|time ?zones?|hours|region|eligib|authori[sz]|visa|sponsor|reside|residen|anywhere|worldwide|global|international|relocat|on-?site|office|hybrid|payroll|employer of record|contractor)\b/i;
+
+/**
+ * Shortens a long description for the worldwide check: the start, every sentence that talks
+ * about location or eligibility, and the end, where those rules often sit.
+ */
+export function locationExcerpt(text, max = 4000) {
+  const t = (text ?? '').replace(/\s+\n/g, '\n').trim();
+  if (t.length <= max) return t;
+  const head = t.slice(0, 900), tail = t.slice(-900);
+  const middle = t.slice(900, -900).split(/(?<=[.!?\n])\s+/).filter((s) => LOCATION_HINT.test(s));
+  let mid = '';
+  for (const s of middle) { if (mid.length + s.length > max - 1900) break; mid += s + ' '; }
+  return `${head}\n[…]\n${mid.trim()}\n[…]\n${tail}`;
+}
+
+/** Shortens a description for fit scoring: the start carries the role, the stack and the level. */
+export function fitExcerpt(text, max = 6000) {
+  const t = (text ?? '').trim();
+  return t.length <= max ? t : t.slice(0, max - 600) + '\n[…]\n' + t.slice(-600);
+}
+
+/** A short stable hash of the profile parts that change fit scores. */
+export async function profileHash(profile) {
+  const basis = JSON.stringify([profile.about.trim(), [...profile.stack].sort(), norm(profile.livesIn), profile.usAuthorized]);
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(basis));
+  return [...new Uint8Array(buf)].slice(0, 8).map((b) => b.toString(16).padStart(2, '0')).join('');
+}

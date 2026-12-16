@@ -1,0 +1,9 @@
+[Unit]
+Description=Re-check Borderless job boards every Sunday, before that night's scan
+
+[Timer]
+OnCalendar=Sun *-*-* 01:15:00 Asia/Manila
+Persistent=true
+
+[Install]
+WantedBy=timers.target

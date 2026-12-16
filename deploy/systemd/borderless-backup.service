@@ -1,0 +1,15 @@
+[Unit]
+Description=Borderless database backup (keeps 14 days)
+After=postgresql.service
+
+[Service]
+Type=oneshot
+User=borderless
+Group=borderless
+EnvironmentFile=/etc/borderless/borderless.env
+ExecStart=/opt/borderless/deploy/backup.sh
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/backups/borderless
