@@ -88,6 +88,7 @@ export function newCompanyRecord(input, today) {
     data_quality_flags: [],
     source_records: [],
     added_by_owner: today,
+    ...(input.via ? { added_via: str(input.via, 60, 'Via') } : {}),
   };
 }
 

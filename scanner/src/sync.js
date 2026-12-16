@@ -86,6 +86,11 @@ export async function syncCatalog(pool, companies, jobBoards, { removed = [], ex
     // Removed companies keep their rows and history but drop out of the public API.
     await c.query('UPDATE companies SET removed_at = now(), updated_at = now() WHERE id = ANY($1) AND removed_at IS NULL', [[...gone]]);
     await c.query('UPDATE companies SET removed_at = NULL, updated_at = now() WHERE NOT (id = ANY($1)) AND removed_at IS NOT NULL', [[...gone]]);
+    // The size of the list, per day, so it can be seen growing (issue #95).
+    await c.query(
+      `INSERT INTO catalog_counts (day, companies) SELECT current_date, count(*) FROM companies WHERE removed_at IS NULL
+       ON CONFLICT (day) DO UPDATE SET companies = EXCLUDED.companies`,
+    );
     return { companies: companies.length - [...known].filter((id) => gone.has(id)).length, removed: gone.size, boards: activeBoards.size, deactivated };
   });
 }

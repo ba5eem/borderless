@@ -142,9 +142,13 @@ export function createAuth(db, { ownerEmail = process.env.ADMIN_EMAIL, mailer = 
       }
       await client.query('UPDATE login_codes SET used_at = now() WHERE id = $1', [row.id]);
       const token = crypto.randomBytes(32).toString('base64url');
+      // The owner is a user with the owner role (issue #95), so features can check roles and flags.
+      const { rows: [u] } = await client.query(
+        `INSERT INTO users (email, role) VALUES ($1, 'owner') ON CONFLICT (email) DO UPDATE SET role = 'owner' RETURNING id`, [owner],
+      );
       await client.query(
-        `INSERT INTO sessions (token_hash, expires_at, agent) VALUES ($1, now() + make_interval(days => $2), $3)`,
-        [sha256(token), SESSION_DAYS, String(agent).slice(0, 200)],
+        `INSERT INTO sessions (token_hash, expires_at, agent, user_id) VALUES ($1, now() + make_interval(days => $2), $3, $4)`,
+        [sha256(token), SESSION_DAYS, String(agent).slice(0, 200), u.id],
       );
       await client.query('DELETE FROM sessions WHERE expires_at < now()');
       await client.query(`DELETE FROM login_codes WHERE created_at < now() - interval '7 days'`);
@@ -162,13 +166,26 @@ export function createAuth(db, { ownerEmail = process.env.ADMIN_EMAIL, mailer = 
   async function session(token) {
     if (!token || !/^[A-Za-z0-9_-]{43}$/.test(token)) return null;
     const { rows: [s] } = await db.query(
-      'SELECT token_hash, created_at, expires_at, last_seen_at FROM sessions WHERE token_hash = $1 AND expires_at > now()', [sha256(token)],
+      `SELECT s.token_hash, s.created_at, s.expires_at, s.last_seen_at, u.id AS user_id, u.role, u.email
+         FROM sessions s LEFT JOIN users u ON u.id = s.user_id
+        WHERE s.token_hash = $1 AND s.expires_at > now()`, [sha256(token)],
     );
     if (!s) return null;
     if (Date.now() - new Date(s.last_seen_at) > SEEN_EVERY_MS) {
       await db.query('UPDATE sessions SET last_seen_at = now() WHERE token_hash = $1', [s.token_hash]);
     }
-    return { id: s.token_hash.slice(0, 12), createdAt: s.created_at, expiresAt: s.expires_at };
+    // A session from before accounts existed belongs to the owner: only the owner could sign in.
+    let userId = s.user_id, role = s.role;
+    if (!userId && owner) {
+      const { rows: [u] } = await db.query(
+        `INSERT INTO users (email, role) VALUES ($1, 'owner') ON CONFLICT (email) DO UPDATE SET role = 'owner' RETURNING id`, [owner],
+      );
+      await db.query('UPDATE sessions SET user_id = $1 WHERE token_hash = $2', [u.id, s.token_hash]);
+      userId = u.id; role = 'owner';
+    }
+    // Only the address in ADMIN_EMAIL is the owner, even if the config changed after sign-in.
+    if (role === 'owner' && s.email && s.email !== owner) role = 'member';
+    return { id: s.token_hash.slice(0, 12), createdAt: s.created_at, expiresAt: s.expires_at, userId, role: role ?? 'member' };
   }
 
   const signOut = (token) => db.query('DELETE FROM sessions WHERE token_hash = $1', [sha256(String(token))]);
