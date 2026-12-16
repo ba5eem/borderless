@@ -5,7 +5,7 @@
 set -euo pipefail
 umask 077
 : "${DATABASE_URL:?DATABASE_URL is not set}"
-dir=/var/backups/borderless
+dir="${BACKUP_DIR:-/var/backups/borderless}"
 out="$dir/borderless-$(TZ="${SCAN_TZ:-UTC}" date +%F).dump"
 trap 'rm -f "$out.tmp"' EXIT
 # Pass credentials via libpq env vars so the password never appears in process arguments.

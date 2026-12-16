@@ -1,0 +1,61 @@
+# Separate compose project: `docker compose -p borderless ...`. Shares nothing with other stacks.
+name: borderless
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: borderless
+      POSTGRES_USER: borderless
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks: [internal]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U borderless -d borderless"]
+      interval: 10s
+      retries: 10
+
+  web:
+    build: { context: ../.., dockerfile: deploy/docker/Dockerfile }
+    image: borderless-app:latest
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://borderless:${POSTGRES_PASSWORD}@db:5432/borderless
+      TZ: Asia/Manila
+    depends_on:
+      db: { condition: service_healthy }
+      cron: { condition: service_started }
+    volumes:
+      - boards:/data
+    ports:
+      - "127.0.0.1:${WEB_PORT:-3100}:3000"
+    # edge: the only network the shared Traefik joins, so it reaches web and nothing else.
+    networks: [internal, edge]
+
+  cron:
+    image: borderless-app:latest
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://borderless:${POSTGRES_PASSWORD}@db:5432/borderless
+      TZ: Asia/Manila
+    entrypoint: ["sh", "/app/deploy/docker/entrypoint-cron.sh"]
+    depends_on:
+      db: { condition: service_healthy }
+    volumes:
+      - boards:/data
+      - backups:/backups
+    networks: [internal]
+
+volumes:
+  pgdata:
+  boards:
+  backups:
+
+networks:
+  internal:
+  edge:
+    name: borderless_edge
