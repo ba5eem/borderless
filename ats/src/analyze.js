@@ -14,7 +14,7 @@ import { mergeConfig } from './score/config.js';
 import { compatibilityScore, ruleCategoryScores, readinessScore } from './score/scoring.js';
 import { runRules } from './rules/engine.js';
 import { ALL_RULES, CATEGORY_BUCKET, CATEGORY_LABELS } from './rules/index.js';
-import { CAREER_PROFILES, suggestProfile } from './profiles/career.js';
+import { CAREER_PROFILES, suggestProfile, withDocType } from './profiles/career.js';
 import { PROVIDERS, detectProvider, PROVIDER_PROFILES_VERSION } from './providers/profiles.js';
 import { generateSearches } from './search/simulate.js';
 import { sha256Hex } from './util/hash.js';
@@ -43,7 +43,7 @@ const resultCache = new Map();
 export function clearAnalysisCache() { resultCache.clear(); }
 async function cacheKey(input, options) {
   const content = input.text != null ? 'text:' + input.text : input.file ? 'file:' + (await sha256Hex(input.file)) + ':' + (input.fileName || '') : 'none';
-  const opts = { effectiveDate: options.effectiveDate || null, profile: options.profile || null, provider: options.provider || null, config: options.config || null, eligibilityAnswers: options.eligibilityAnswers || null, overrides: options.overrides || null, customSkills: options.customSkills || null, userDictionary: options.userDictionary || null, spellingRegion: options.spellingRegion || null, limits: options.limits || null, spell: !!options.spell, pdfjs: !!options.pdfjs, correctedFrom: input.correctedFrom || null };
+  const opts = { effectiveDate: options.effectiveDate || null, profile: options.profile || null, docType: options.docType || null, provider: options.provider || null, config: options.config || null, eligibilityAnswers: options.eligibilityAnswers || null, overrides: options.overrides || null, customSkills: options.customSkills || null, userDictionary: options.userDictionary || null, spellingRegion: options.spellingRegion || null, limits: options.limits || null, spell: !!options.spell, pdfjs: !!options.pdfjs, correctedFrom: input.correctedFrom || null };
   const versions = [SCANNER_VERSION, REPORT_SCHEMA_VERSION, RULESET_VERSION, SCORING_VERSION, TAXONOMY_VERSION, PROVIDER_PROFILES_VERSION, options.data?.onet?.meta?.version, options.data?.linguist?.meta?.commit];
   return sha256Hex([content, input.jobText || '', input.jobUrl || '', JSON.stringify(opts), versions.join('|')].join('\u0000'));
 }
@@ -104,7 +104,7 @@ async function analyzeUncached(input, options) {
   const providerDetection = options.provider && PROVIDERS[options.provider] ? { confidence: 1, evidence: 'Selected by the user.' } : detectProvider(input.jobUrl);
   const provider = (options.provider && PROVIDERS[options.provider]) || providerDetection.provider || PROVIDERS.generic;
   const suggested = suggestProfile(resume, job);
-  const profile = CAREER_PROFILES[options.profile] || CAREER_PROFILES[suggested.id];
+  const profile = withDocType(CAREER_PROFILES[options.profile] || CAREER_PROFILES[suggested.id], options.docType);
   const extractionConfidence = computeExtractionConfidence(doc, resume);
   const ctx = { doc, resume, job, match, evidence, tax, profile, provider, config, language, effectiveDate, extractionConfidence, exemptWords: exempt, env: { spell: options.spell || null }, options: { userDictionary: options.userDictionary, spellingRegion: options.spellingRegion }, helpers: { seniorityOf, isHardSkill } };
 
@@ -149,7 +149,7 @@ async function analyzeUncached(input, options) {
     language, extractionConfidence,
     document: summarizeDoc(doc),
     resume: summarizeResume(resume, tax),
-    profile: { id: profile.id, label: profile.label, suggested, notes: profile.notes },
+    profile: { id: profile.id, label: profile.label, docType: profile.docType, docTypeLabel: profile.docTypeLabel, suggested, notes: profile.notes },
     provider: { id: provider.id, name: provider.name, verified: provider.verified, facts: provider.facts || [], notes: provider.notes || [], sourcesTried: provider.sourcesTried || null, detection: { confidence: providerDetection.confidence, evidence: providerDetection.evidence } },
     job: job ? summarizeJob(job) : null,
     requirements: match ? match.results.map((m) => ({ id: m.req.id, kind: m.req.kind, text: m.req.text, labels: m.req.labels || null, conceptIds: m.req.conceptIds || [], importance: m.req.importance, inferred: !!m.req.inferred, category: m.req.category, op: m.req.op || null, mentions: m.req.mentions || 1, status: m.status, statusLabel: m.statusLabel, credit: m.credit, range: m.range || null, presence: m.presence ?? null, applicable: m.applicable, evidence: m.evidence || [], explanation: m.explanation, recency: m.recency || null, confidence: m.req.confidence, matchConfidence: m.matchConfidence ?? null, strength: m.strength || null, proficiency: m.proficiency || null, original: m.req.original || m.req.text, seniority: m.seniority || null, management: m.management || null, education: m.req.kind === 'education' ? { level: m.req.level || null, rank: m.req.rank ?? null, field: m.req.field || null } : null, overridden: m.overridden || null, assumptions: m.assumptions || null })) : null,

@@ -127,7 +127,7 @@ const CASES = {
   'ATS-FMT-013': { trigger: [fx('low_contrast.pdf'), 'warning', /Narrow right margin/], clear: [fx('clean.pdf')] },
   'ATS-FMT-014': { trigger: [fx('low_contrast.pdf'), 'warning', /very light text/], clear: [fx('clean.pdf')] },
   'ATS-FMT-015': { trigger: [txt(edit(BASE, ['Jun 2018 – Dec 2020', '06/2018 – 12/2020'])), 'warning', /2 date formats/], clear: [txt(BASE)] },
-  'ATS-FMT-016': { trigger: [fx('rule_three_pages.pdf'), 'warning', /3 pages/], clear: [fx('clean.pdf')], more: [[txt(BASE), 'info', /page count unavailable/]] },
+  'ATS-FMT-016': { trigger: [fx('rule_three_pages.pdf'), 'warning', /3 pages/], clear: [fx('clean.pdf')], more: [[txt(BASE), 'info', /page count unavailable/], [fx('rule_three_pages.pdf', { opts: { docType: 'application' } }), 'info', /employer sets the length/], [fx('rule_three_pages.pdf', { profile: 'academia' }), 'pass', /no fixed page limit/]] },
   'ATS-FMT-017': { trigger: [fx('clean.pdf'), 'info', /only 2 line/], clear: [fx('rule_three_pages.pdf')] },
   'ATS-FMT-018': {
     trigger: [fx('clean.docx', { job: FULLSTACK }), 'fail', /asks for PDF/], clear: [fx('clean.pdf', { job: FULLSTACK })],
@@ -138,7 +138,8 @@ const CASES = {
 
   // ---------- sections ----------
   'ATS-SEC-001': { trigger: [txt(BASE.slice(0, BASE.indexOf('EXPERIENCE')) + BASE.slice(BASE.indexOf('EDUCATION'))), 'fail', /No experience/], clear: [txt(BASE)] },
-  'ATS-SEC-002': { trigger: [txt(without(BASE, 'EDUCATION\nB.S. in Computer Science | University of Texas at Austin | May 2018\n')), 'warning', /No Education/], clear: [txt(BASE)] },
+  'ATS-SEC-002': { trigger: [txt(without(BASE, 'EDUCATION\nB.S. in Computer Science | University of Texas at Austin | May 2018\n')), 'warning', /No Education/], clear: [txt(BASE)],
+    more: [[txt(BASE, { profile: 'healthcare' }), 'info', /No licenses or certifications were found; for the Healthcare profile/], [txt(BASE + '\nLICENSES\nRegistered Nurse, Texas Board of Nursing, License #RN123456\n', { profile: 'healthcare' }), 'pass'], [txt(BASE, { profile: 'construction_manufacturing' }), 'info', /Construction & manufacturing/]] },
   'ATS-SEC-003': { trigger: [txt(without(BASE, 'SKILLS\nTypeScript, JavaScript, React, Node.js, GraphQL, PostgreSQL, AWS, Terraform, Docker\n')), 'info', /No dedicated Skills/], clear: [txt(BASE)] },
   'ATS-SEC-004': { trigger: [txt(BASE + '\nSKILLS\nKubernetes, Redis\n'), 'warning', /duplicated/], clear: [txt(BASE)] },
   'ATS-SEC-005': {
