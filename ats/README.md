@@ -23,11 +23,11 @@ Identical inputs always produce an identical report. Every report records SHA-25
 | `src/match/`, `src/taxonomy/` | Taxonomy matching (O*NET 31.1, GitHub Linguist, curated aliases), evidence grading, eligibility |
 | `src/rules/` | 105 versioned rules with severities, evidence classes and root causes |
 | `src/score/` | Scoring formulas and the default, adjustable weights |
-| `src/search/`, `src/library.js`, `src/whatif.js`, `src/compare.js`, `src/export.js` | Recruiter Boolean search, content library, what-if, comparison and export/redaction |
+| `src/search/`, `src/library.js`, `src/whatif.js`, `src/compare.js`, `src/export.js`, `src/pdf-report.js`, `src/migrate.js` | Recruiter Boolean search, content library, what-if, comparison, export/redaction, the PDF report writer and stored-report migration |
 | `app/` | The scanner UI: a static web app. Analysis runs in a module worker, and history lives in IndexedDB. |
 | `site/` | The explainer site. `checks.html` and `method.html` are generated from the engine's definitions. |
 | `scripts/` | `cli.mjs`, `serve.mjs`, `build-data.mjs` (datasets), `vendor.mjs` (copies pdf.js and the dictionary into `app/vendor`), `build-site.mjs` |
-| `test/` | `node:test` suites, including `rules.test.mjs` (one test per rule), plus fixture generators for PDFs and DOCX files (`test/fixtures/generate.py`, `generate_rules.py`) |
+| `test/` | `node:test` suites, including `rules.test.mjs` (one test per rule) and `browser.test.mjs` (an offline end-to-end run, skipped when Playwright is not installed), plus fixture generators for PDFs and DOCX files (`test/fixtures/generate.py`, `generate_rules.py`) |
 | `docs/CHECKLIST.md` | Every specification requirement, with its status |
 
 ## Use it
