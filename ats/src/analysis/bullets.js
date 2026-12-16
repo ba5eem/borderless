@@ -1,5 +1,5 @@
 // Bullet-level writing analysis: deterministic, explainable signals.
-import { STRONG_VERBS, WEAK_PHRASES, BUZZWORDS, FILLER_WORDS, REDUNDANT_PHRASES, FIRST_PERSON, OUTCOME_VERBS, METHOD_WORDS, RESULT_LINKERS, CHALLENGE_WORDS, PASSIVE_AUX, PASSIVE_FALSE_POSITIVE, IRREGULAR_PAST, SUPERLATIVES } from '../nlp/lexicon.js';
+import { STRONG_VERBS, WEAK_PHRASES, BUZZWORDS, FILLER_WORDS, JARGON, REDUNDANT_PHRASES, FIRST_PERSON, OUTCOME_VERBS, METHOD_WORDS, RESULT_LINKERS, CHALLENGE_WORDS, PASSIVE_AUX, PASSIVE_FALSE_POSITIVE, IRREGULAR_PAST, SUPERLATIVES } from '../nlp/lexicon.js';
 import { findMetrics } from './metrics.js';
 
 export function collectBullets(resume) {
@@ -24,6 +24,11 @@ export function verbInfo(text) {
 
 const wordRe = (list) => new RegExp('\\b(' + list.map((x) => x.replace(/[.*+?^${}()|[\]\\#]/g, '\\$&')).join('|') + ')\\b', 'gi');
 const BUZZ_RE = wordRe(BUZZWORDS), FILLER_RE = wordRe(FILLER_WORDS), SUPER_RE = wordRe(SUPERLATIVES);
+const BUZZ_SET = new Set(BUZZWORDS.map((x) => x.toLowerCase()));
+const JARGON_RE = wordRe(JARGON.filter((x) => !BUZZ_SET.has(x)));
+// A bullet that stops on a word that needs a continuation ("…and", "…such as", "…the") was cut off.
+// Prepositions such as "on" or "for" can end a sentence ("tools teams rely on"), so only words that cannot are used.
+const DANGLING_END = /(?:\b(?:and|or|but|the|a|an|including|such as|as well as|via|than|whereas|whose)|[,;–—-])\s*$/; // case-sensitive: "Series A" or "Plan B" are not cut off
 
 export function analyzeBullet(text) {
   const words = text.split(/\s+/).filter(Boolean);
@@ -41,6 +46,8 @@ export function analyzeBullet(text) {
     firstPerson: FIRST_PERSON.test(text),
     buzzwords: [...new Set((text.match(BUZZ_RE) || []).map((x) => x.toLowerCase()))],
     fillers: [...new Set((text.match(FILLER_RE) || []).map((x) => x.toLowerCase()))],
+    jargon: [...new Set((text.match(JARGON_RE) || []).map((x) => x.toLowerCase()))],
+    incomplete: DANGLING_END.test(text.replace(/[.!?]+\s*$/, (m) => (m.trim() === '.' ? '' : m))) && !/\b(?:e\.g|i\.e|etc)\.?$/i.test(text),
     superlatives: [...new Set((text.match(SUPER_RE) || []).map((x) => x.toLowerCase()))],
     redundant: REDUNDANT_PHRASES.filter(([p]) => text.toLowerCase().includes(p)),
     structure,

@@ -51,5 +51,5 @@ export function finalizeDocument(doc, limits) {
 }
 
 export function makeDoc(format, meta) {
-  return { format, fileName: meta.fileName || null, byteLength: meta.byteLength ?? null, hash: meta.hash || null, detected: meta.detected || null, capabilities: emptyCapabilities(), pages: [], lines: [], text: '', links: [], layout: { columns: [], images: [], tables: [], textboxes: 0, floating: 0, shapes: 0, charts: 0, smartArt: 0, fontsUsed: {}, fontSizes: {}, margins: null, pageCount: null, pageCountSource: null, outsidePage: [], duplicateRuns: [], readingOrder: null, symbolGlyphs: [], externalResources: [], spacing: null }, extraction: { method: null }, warnings: [], status: 'ok', blockedReason: null };
+  return { format, fileName: meta.fileName || null, byteLength: meta.byteLength ?? null, hash: meta.hash || null, detected: meta.detected || null, capabilities: emptyCapabilities(), pages: [], lines: [], text: '', links: [], layout: { columns: [], images: [], tables: [], textboxes: 0, floating: 0, shapes: 0, charts: 0, smartArt: 0, fontsUsed: {}, fontSizes: {}, margins: null, pageCount: null, pageCountSource: null, outsidePage: [], duplicateRuns: [], overlappingRuns: [], readingOrder: null, symbolGlyphs: [], externalResources: [], spacing: null }, extraction: { method: null }, warnings: [], status: 'ok', blockedReason: null };
 }

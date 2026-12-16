@@ -152,7 +152,7 @@ function parseNumbering(x) {
   if (!x) return n;
   for (const a of findAll(x, 'w:abstractNum')) {
     const lv = {};
-    for (const l of children(a, 'w:lvl')) lv[l.attrs['w:ilvl']] = { fmt: child(l, 'w:numFmt')?.attrs['w:val'], text: child(l, 'w:lvlText')?.attrs['w:val'], font: child(child(l, 'w:rPr') || { children: [] }, 'w:rFonts')?.attrs['w:ascii'] || null };
+    for (const l of children(a, 'w:lvl')) { const lind = child(child(l, 'w:pPr') || { children: [] }, 'w:ind'); lv[l.attrs['w:ilvl']] = { fmt: child(l, 'w:numFmt')?.attrs['w:val'], text: child(l, 'w:lvlText')?.attrs['w:val'], font: child(child(l, 'w:rPr') || { children: [] }, 'w:rFonts')?.attrs['w:ascii'] || null, indentLeft: lind ? +(lind.attrs['w:left'] || lind.attrs['w:start'] || 0) / 20 : null }; }
     n.abstract[a.attrs['w:abstractNumId']] = lv;
   }
   for (const m of findAll(x, 'w:num')) n.num[m.attrs['w:numId']] = child(m, 'w:abstractNumId')?.attrs['w:val'];
@@ -202,7 +202,7 @@ function paragraph(p, ctx) {
   const pStyleRpr = styleId ? resolveStyle(ctx.styles, styleId) : {};
   const outline = styleId ? ctx.styles.byId[styleId]?.outline : undefined;
   const paraRpr = pPr ? rPrOf(child(pPr, 'w:rPr')) : {};
-  let listMarker = null;
+  let listMarker = null, listLevel = null, listIndent = null;
   const numPr = pPr && child(pPr, 'w:numPr');
   const sNum = !numPr && styleId ? styleNumPr(ctx.styles, styleId) : null;
   if (numPr || sNum) {
@@ -210,6 +210,7 @@ function paragraph(p, ctx) {
     const ilvl = (numPr ? child(numPr, 'w:ilvl')?.attrs['w:val'] : null) || sNum?.ilvl || '0';
     const abs = ctx.numbering.abstract[ctx.numbering.num[numId]];
     const lv = abs && abs[ilvl];
+    if (numId !== '0') { listLevel = +ilvl; listIndent = lv?.indentLeft ?? null; }
     if (numId !== '0') listMarker = lv ? (lv.fmt === 'bullet' ? (lv.text || '•') + (lv.font && /symbol|wingdings|webdings/i.test(lv.font) ? ` [${lv.font}]` : '') : lv.fmt || 'list') : 'list';
   }
   const spacing = pPr && child(pPr, 'w:spacing');
@@ -350,9 +351,9 @@ function paragraph(p, ctx) {
       hidden: hiddenShare > 0.5, hiddenReason: hiddenShare > 0.5 ? describeHidden(hiddenRuns[0]) : null,
       hiddenFragments: hiddenRuns.length && hiddenShare <= 0.5 ? hiddenRuns.map((r) => ({ text: r.t, reason: describeHidden(r) })) : [],
       letterSpacing: Math.max(0, ...visibleRuns.map((r) => r.spacing || 0)),
-      listMarker, styleHeading: isHeadingStyle, styleName,
+      listMarker, listLevel, styleHeading: isHeadingStyle, styleName,
       spacing: spacing ? { before: +(spacing.attrs['w:before'] || 0) / 20, after: +(spacing.attrs['w:after'] || 0) / 20, line: spacing.attrs['w:line'] ? +spacing.attrs['w:line'] / 240 : null } : null,
-      indent: ind ? { left: +(ind.attrs['w:left'] || ind.attrs['w:start'] || 0) / 20, hanging: +(ind.attrs['w:hanging'] || 0) / 20, firstLine: +(ind.attrs['w:firstLine'] || 0) / 20 } : null,
+      indent: ind ? { left: +(ind.attrs['w:left'] || ind.attrs['w:start'] || 0) / 20, hanging: +(ind.attrs['w:hanging'] || 0) / 20, firstLine: +(ind.attrs['w:firstLine'] || 0) / 20 } : listIndent != null ? { left: listIndent, hanging: 0, firstLine: 0, fromList: true } : null,
       pageBreakBefore: !!seg.pageBreakBefore, paragraph: ctx.paraNo, colors: [...new Set(visibleRuns.map((r) => r.color).filter(Boolean))],
       lowContrast: visibleRuns.some((r) => r.color && !isWhite(r.color, r.shade) && luminance(r.color) > 0.6),
       symbols: seg.runs.filter((r) => r.symbol).length,

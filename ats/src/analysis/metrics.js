@@ -3,6 +3,10 @@
 // phone numbers, postal codes, IDs, ordinals in names, tech names like S3/EC2/Web3).
 const UNIT = '(?:k|m|mm|b|bn|million|billion|thousand|hundred)';
 export const METRIC_PATTERNS = [
+  // A change stated as two numbers: "from 900 ms to 220 ms", "from $1.2M to $3M", "from weekly to 15 times per day".
+  ['before_after', new RegExp(String.raw`\bfrom\s+(?:[$€£¥₹₱]?\d[\d,.]*\s?(?:%|${UNIT}\b)?\s?(?:[a-z]+\s)?|(?:daily|weekly|monthly|quarterly|yearly|annually|hourly)\s)(?:down\s|up\s)?to\s+[$€£¥₹₱]?(?:\d[\d,.]*\s?(?:%|${UNIT}\b)?(?:\s?[a-z]+)?(?:\s(?:per|a)\s(?:day|week|month|year|hour))?|under\s\d[\d,.]*\s?[a-z]*)`, 'i')],
+  // Complexity: how many teams, systems or jurisdictions the work spanned.
+  ['complexity', /\b\d+\+?\s+(?:cross-functional\s+)?(?:teams|departments|business units|time zones|regions|data cent(?:er|re)s|stakeholders|integrations|dependencies|systems|platforms|codebases|jurisdictions|currencies|subsidiaries|offices|facilities|plants|warehouses|disciplines|workstreams|steps|stages|layers)\b/i],
   ['percentage', new RegExp(String.raw`(?<![\w.])[-+]?\d+(?:\.\d+)?\s?(?:%|percent\b|pct\b|percentage points?|pp\b|bps\b|basis points)`, 'i')],
   ['currency', new RegExp(String.raw`(?:[$€£¥₹₱]|\b(?:USD|EUR|GBP|CAD|AUD|INR|PHP|JPY)\s?)\d[\d,.]*\s?${UNIT}?\b|\b\d[\d,.]*\s?${UNIT}?\s?(?:USD|EUR|GBP|dollars|euros|pounds)\b`, 'i')],
   ['multiplier', /(?<![\w.])\d+(?:\.\d+)?\s?x\b(?!\d)|\b(?:doubled|tripled|quadrupled|halved|tenfold|two-fold|threefold|\d+-fold)\b/i],
@@ -29,7 +33,9 @@ export function findMetrics(text) {
   let t = ' ' + text + ' ';
   for (const re of NON_METRIC) t = t.replace(re, (m) => ' '.repeat(m.length));
   const found = [];
-  for (const [kind, re] of [METRIC_PATTERNS[6], ...METRIC_PATTERNS.filter((_, i) => i !== 6)]) {
+  // Before/after first (it spans two numbers), then rank, then the rest in order.
+  const order = ['before_after', 'rank']; const pats = [...order.map((k) => METRIC_PATTERNS.find(([n]) => n === k)), ...METRIC_PATTERNS.filter(([n]) => !order.includes(n))];
+  for (const [kind, re] of pats) {
     const g = new RegExp(re.source, re.flags.includes('g') ? re.flags : re.flags + 'g');
     let m;
     while ((m = g.exec(t))) { const s0 = m.index - 1, e0 = s0 + m[0].length; if (!found.some((f) => s0 < f.end && e0 > f.start)) found.push({ kind, text: m[0].trim(), start: m.index - 1, end: m.index - 1 + m[0].length }); }

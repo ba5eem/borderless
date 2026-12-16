@@ -102,13 +102,14 @@ const CASES = {
   },
   'ATS-PARSE-006': { trigger: [fx('two_column.pdf'), 'warning', /Multi-column/], clear: [fx('clean.pdf')] },
   'ATS-PARSE-007': { trigger: [txt(edit(BASE, ['Automated deployments', 'Autom ated deployments'], ['Designed GraphQL', 'Desig ned GraphQL'], ['Optimized PostgreSQL', 'Optim ized PostgreSQL'])), 'fail', /3 split word/], clear: [txt(BASE)] },
-  'ATS-PARSE-008': { trigger: [fx('hidden_text.pdf'), 'warning', /drawn twice/], clear: [fx('clean.pdf')] },
+  'ATS-PARSE-008': { trigger: [fx('hidden_text.pdf'), 'warning', /drawn twice/], clear: [fx('clean.pdf')], more: [[fx('rule_overlap.pdf'), 'warning', /drawn on top of different text[\s\S]*Kubernetes Kafka Terraform Rust/]] },
   'ATS-PARSE-009': { trigger: [fx('rule_offpage.pdf'), 'warning', /outside the page/], clear: [fx('clean.pdf')] },
   'ATS-PARSE-010': {
     trigger: [txt(BASE.replace(/^• /gm, '? ')), 'warning', /extract as letters/], clear: [txt(BASE)],
     more: [[fx('clean.pdf'), 'info', /private-use character/], [fx('clean.docx'), 'info', /Symbol-font bullet/]],
   },
-  'ATS-PARSE-011': { trigger: [txt(edit(BASE, ['jordan.lee@protonmail.com', '✉ jordan.lee@protonmail.com'])), 'warning', /emoji or decorative/], clear: [txt(BASE)] },
+  'ATS-PARSE-011': { trigger: [txt(edit(BASE, ['jordan.lee@protonmail.com', '✉ jordan.lee@protonmail.com'])), 'warning', /emoji or decorative/], clear: [txt(BASE)],
+    more: [[fx('rule_icon_font.pdf'), 'warning', /icon font: ZapfDingbats/], [fx('rule_icon_font.docx'), 'warning', /icon font: Font Awesome 6 Free/], [fx('clean.docx'), 'pass']] },
   'ATS-PARSE-012': { trigger: [fx('header_table_textbox_photo.pdf'), 'warning', /header/], clear: [fx('clean.pdf')] },
   'ATS-PARSE-013': { trigger: [fx('rule_contact_textbox.docx'), 'warning', /text box/], clear: [fx('clean.docx')] },
   'ATS-PARSE-014': {
@@ -149,10 +150,14 @@ const CASES = {
   'ATS-FMT-006': { trigger: [txt(edit(BASE, ['EXPERIENCE\n', 'E X P E R I E N C E\n'])), 'warning', /letter-spaced/], clear: [txt(BASE)], more: [[fx('letter_spaced.pdf'), 'warning']] },
   'ATS-FMT-007': { trigger: [fx('rule_small_font.pdf'), 'warning', /below 7pt/], clear: [fx('clean.pdf')] },
   'ATS-FMT-008': { trigger: [fx('rule_many_fonts.pdf'), 'warning', /5 font families/], clear: [fx('clean.pdf')] },
-  'ATS-FMT-009': { trigger: [fx('header_table_textbox_photo.pdf'), 'warning', /heading/], clear: [fx('clean.pdf')] },
+  'ATS-FMT-009': {
+    trigger: [fx('header_table_textbox_photo.pdf'), 'warning', /heading/], clear: [fx('clean.pdf')],
+    more: [[fx('rule_body_size.docx'), 'info', /1 body line\(s\) use a different text size from the 11pt/], [fx('rule_spacing_even.docx'), 'pass', /one size \(11pt\)/]],
+  },
   'ATS-FMT-010': { trigger: [fx('two_column.pdf'), 'info', /role header/], clear: [fx('clean.pdf')] },
   'ATS-FMT-011': { trigger: [fx('rule_spacing_mixed.docx'), 'info', /different spacing/], clear: [fx('rule_spacing_even.docx')], more: [[fx('clean.docx'), 'not_applicable']] },
-  'ATS-FMT-012': { trigger: [txt(edit(BASE, ['• Designed GraphQL', '- Designed GraphQL'], ['• Optimized', '- Optimized'])), 'info', /2 different bullet markers/], clear: [txt(BASE)] },
+  'ATS-FMT-012': { trigger: [txt(edit(BASE, ['• Designed GraphQL', '- Designed GraphQL'], ['• Optimized', '- Optimized'])), 'info', /2 different bullet markers/], clear: [txt(BASE)],
+    more: [[fx('rule_indent_mixed.docx'), 'info', /2 different left indents \(18pt×6, 54pt×2\)/], [fx('rule_spacing_even.docx'), 'pass', /consistent indentation/]] },
   'ATS-FMT-013': { trigger: [fx('low_contrast.pdf'), 'warning', /Narrow right margin/], clear: [fx('clean.pdf')] },
   'ATS-FMT-014': { trigger: [fx('low_contrast.pdf'), 'warning', /very light text/], clear: [fx('clean.pdf')] },
   'ATS-FMT-015': { trigger: [txt(edit(BASE, ['Jun 2018 – Dec 2020', '06/2018 – 12/2020'])), 'warning', /2 date formats/], clear: [txt(BASE)] },
@@ -163,7 +168,7 @@ const CASES = {
     more: [[txt(BASE, { job: FULLSTACK }), 'info', /pasted text/], [fx('clean.docx'), 'not_applicable']],
   },
   'ATS-FMT-019': { trigger: [fx('clean.txt', { name: 'resume_final_v3.txt' }), 'info', /generic or looks like a draft/], clear: [fx('clean.txt', { name: 'Jordan-Lee-Software-Engineer.txt' })] },
-  'ATS-FMT-020': { trigger: [fx('rule_page_break.pdf'), 'info', /split across pages/], clear: [fx('clean.pdf')] },
+  'ATS-FMT-020': { trigger: [fx('rule_page_break.pdf'), 'info', /header on page 1, first bullet on page 2/], clear: [fx('rule_three_pages.pdf')], more: [[fx('clean.pdf'), 'info', /CERTIFICATIONS[\s\S]*last line of page 1/]] },
 
   // ---------- sections ----------
   'ATS-SEC-001': { trigger: [txt(BASE.slice(0, BASE.indexOf('EXPERIENCE')) + BASE.slice(BASE.indexOf('EDUCATION'))), 'fail', /No experience/], clear: [txt(BASE)] },
@@ -214,7 +219,8 @@ const CASES = {
   },
   'ATS-WRT-004': { trigger: [txt(edit(BASE, ['• Optimized PostgreSQL queries, cutting', '• PostgreSQL queries were optimized by me, cutting'])), 'info', /passive/], clear: [txt(BASE)] },
   'ATS-WRT-005': { trigger: [txt(edit(BASE, ['Software engineer with 6 years', 'Results-driven team player and software engineer with 6 years'])), 'info', /buzzword/], clear: [txt(BASE)] },
-  'ATS-WRT-006': { trigger: [txt(edit(BASE, ['• Optimized PostgreSQL', '• Very successfully optimized PostgreSQL'])), 'info', /filler/], clear: [txt(BASE)] },
+  'ATS-WRT-006': { trigger: [txt(edit(BASE, ['• Optimized PostgreSQL', '• Very successfully optimized PostgreSQL'])), 'info', /filler/], clear: [txt(BASE)],
+    more: [[txt(edit(BASE, ['removing 30,000 lines of code', 'picking the low-hanging fruit first and removing 30,000 lines of code'])), 'info', /with jargon[\s\S]*jargon: "low-hanging fruit"/]] },
   'ATS-WRT-007': {
     trigger: [txt(edit(BASE,
       ['• Led a team of 5 engineers to rebuild the checkout service in Node.js, reducing p95 latency from 900 ms to 220 ms.', '• Led the rebuild of the checkout service in Node.js.'],
@@ -225,14 +231,16 @@ const CASES = {
       ['• Migrated 120 legacy jQuery pages to React, removing 30,000 lines of code.', '• Migrated legacy jQuery pages to React.'])), 'warning', /0 of 6 bullets/],
     clear: [txt(BASE)],
   },
-  'ATS-WRT-008': { trigger: [txt(edit(BASE, ['• Optimized PostgreSQL queries, cutting report generation time by 65%.', '• Tuned queries.'])), 'info', /1 very short/], clear: [txt(BASE)] },
+  'ATS-WRT-008': { trigger: [txt(edit(BASE, ['• Optimized PostgreSQL queries, cutting report generation time by 65%.', '• Tuned queries.'])), 'info', /1 very short/], clear: [txt(BASE)],
+    more: [[txt(edit(BASE, ['cutting report generation time by 65%.', 'cutting report generation time by 65%, and'])), 'warning', /1 end mid-sentence[\s\S]*ends on "and"/]] },
   'ATS-WRT-009': {
     trigger: [txt(edit(BASE, ['• Migrated 120 legacy jQuery pages to React, removing 30,000 lines of code.\n', 'In this role I worked across the whole product, taking part in planning meetings, writing services and front-end code, reviewing pull requests from other engineers, supporting customers when incidents happened, and helping the design team understand what was possible within our timelines and budget for each quarter of the year.\n'])), 'info', /dense paragraph/],
     clear: [txt(BASE)],
   },
   'ATS-WRT-010': { trigger: [txt(edit(BASE, ['• Optimized PostgreSQL queries', '• Optimize PostgreSQL queries'], ['• Built React dashboards', '• Build React dashboards'])), 'info', /present tense/], clear: [txt(BASE)] },
   'ATS-WRT-011': { trigger: [txt(edit(BASE, ['• Migrated 120 legacy jQuery pages to React, removing 30,000 lines of code.', '• Designed GraphQL APIs on AWS Lambda serving 2.4M requests per day with 99.9% uptime.'])), 'warning', /near-duplicate/], clear: [txt(BASE)] },
-  'ATS-WRT-012': { trigger: [txt(edit(BASE, ['• Optimized PostgreSQL queries', '• I optimized PostgreSQL queries'])), 'info', /first person/], clear: [txt(BASE)] },
+  'ATS-WRT-012': { trigger: [txt(edit(BASE, ['• Optimized PostgreSQL queries', '• I optimized PostgreSQL queries'])), 'info', /1 bullet\(s\) uses first person/], clear: [txt(BASE)],
+    more: [[txt(edit(BASE, ['Software engineer with 6 years', 'I am a software engineer with 6 years'])), 'info', /^the summary uses first person/]] },
   'ATS-WRT-013': { trigger: [txt(edit(BASE, ['• Migrated 120 legacy jQuery pages to React, removing 30,000 lines of code.', '• Delivered world-class front-end architecture for the company.'])), 'info', /superlatives/], clear: [txt(BASE)] },
   'ATS-WRT-014': { trigger: [txt(edit(BASE, ['• Built React dashboards used by', '• The team built React dashboards used by'])), 'info', /team results/], clear: [txt(BASE)] },
   'ATS-WRT-015': {
@@ -242,7 +250,7 @@ const CASES = {
       ['• Automated deployments with GitHub Actions and Terraform, raising release frequency from weekly to 15 times per day.', '• Automated deployments.'],
       ['• Built React dashboards used by 40,000 customers, increasing weekly active use by 25%.', '• Built React dashboards.'],
       ['• Optimized PostgreSQL queries, cutting report generation time by 65%.', '• Optimized PostgreSQL queries.'])), 'info', /state no result/],
-    clear: [txt(BASE)],
+    clear: [txt(BASE)], more: [[txt(edit(BASE, ['• Optimized PostgreSQL queries', '• Fixed a slow-report problem: optimized PostgreSQL queries'])), 'pass', /2 also name the problem or challenge/]],
   },
   'ATS-WRT-016': { trigger: [txt(BASE.replace(/^(• .*)\.$/gm, (m, a, off) => (/Designed|Optimized/.test(a) ? a : m))), 'info', /4 of 6 bullets end with a period/], clear: [txt(BASE)] },
   'ATS-WRT-017': {
@@ -263,7 +271,9 @@ const CASES = {
     trigger: [txt(edit(BASE, ['Software engineer with 6 years of experience building web platforms in TypeScript, React and Node.js. Cut page load time by 40% for a retail site serving 2M monthly visitors.', 'Builder of online stores with 6 years of experience. Cut page load time by 40% for a retail site serving 2M monthly visitors.'])), 'info', /0 of \d+ mandatory skills/],
     clear: [txt(BASE)],
   },
-  'ATS-SUM-004': { trigger: [txt(edit(BASE, ['with 6 years of experience', 'with 15+ years of experience'])), 'warning', /15\+ years/], clear: [txt(BASE)] },
+  'ATS-SUM-004': { trigger: [txt(edit(BASE, ['with 6 years of experience', 'with 15+ years of experience'])), 'warning', /15\+ years/], clear: [txt(BASE)],
+    more: [[txt(edit(BASE, ['Jordan Lee\nSenior Software Engineer', 'Jordan Lee\nSenior Software Engineer, MBA'])), 'warning', /headline names a master degree \("MBA"\)/],
+      [txt(edit(BASE, ['Jordan Lee\nSenior Software Engineer', 'Jordan Lee\nSenior Software Engineer, MBA candidate'])), 'pass']] },
   'ATS-SUM-005': { trigger: [txt(edit(BASE, ['Jordan Lee\nSenior Software Engineer', 'Jordan Lee\nVP of Engineering'], ['Senior Software Engineer | Northwind', 'Junior Software Engineer | Northwind'])), 'info', /Headline suggests/], clear: [txt(BASE)] },
 
   // ---------- grammar ----------
@@ -271,7 +281,9 @@ const CASES = {
     more: [[txt(edit(BASE, ['cutting report generation', 'cutting reprot generation'])), 'warning', /"reprot"/]] },
   'ATS-GRM-002': { trigger: [txt(edit(BASE, ['rebuild the checkout', 'rebuild the the checkout'])), 'warning', /doubled/], clear: [txt(BASE)] },
   'ATS-GRM-003': { trigger: [txt(edit(BASE, ['raising release frequency from weekly', 'releasing more then before, from weekly'])), 'warning', /confusion/], clear: [txt(BASE)] },
-  'ATS-GRM-004': { trigger: [txt(edit(BASE, ['TypeScript, JavaScript, React', 'TypeScript, javascript, React'])), 'info', /"javascript" → "JavaScript"/], clear: [txt(BASE)] },
+  'ATS-GRM-004': { trigger: [txt(edit(BASE, ['TypeScript, JavaScript, React', 'TypeScript, javascript, React'])), 'info', /"javascript" → "JavaScript"/], clear: [txt(BASE)],
+    more: [[txt(edit(BASE, ['SKILLS\n', 'Technical Skills\n'])), 'info', /Section headings mix capitalization styles \(ALL CAPS ×3, Title Case ×1\)/],
+      [txt(edit(BASE, ['Software Engineer | Bluefin', 'Software engineer | Bluefin'])), 'info', /Job titles mix capitalization styles/]] },
   'ATS-GRM-005': {
     trigger: [txt(edit(BASE, ['Cut page load time by 40% for a retail site serving 2M monthly visitors.', 'Cut page load time by 40% for a retail site serving 2M monthly visitors and worked with design and product and data teams on checkout and search and recommendations and also on the internal tools that support staff use every day to manage the catalog and the orders and refunds.'])), 'info', /very long sentence/],
     clear: [txt(BASE)],

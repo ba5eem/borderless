@@ -69,6 +69,19 @@ export async function ingestPdf(bytes, meta, limits, pdfjs) {
       if (!it.hidden && g.lightStrings.size) { const t = it.str.trim(); for (const [h, col] of g.lightStrings) if (h.length >= 2 && (h === t || (t.length >= 4 && h.includes(t)))) { it.light = col; break; } }
     }
     for (const o of g.offPage) if (!doc.layout.outsidePage.some((x) => x.page === p && x.text === o.text.slice(0, 80))) doc.layout.outsidePage.push({ page: p, text: o.text.slice(0, 80), where: o.where, note: 'not returned by text extraction' });
+    // Different text drawn over other text (layered text boxes, a stray line placed on top of another).
+    // Runs on one baseline that merely touch are kerning or word splits, so a real overlap needs most
+    // of the smaller run's width and height covered.
+    const solid = items.filter((it) => !it.duplicate && !it.hidden && !it.rotated && it.str.trim().length >= 2 && it.x1 > it.x0);
+    for (let i = 0; i < solid.length; i++) for (let j = i + 1; j < solid.length; j++) {
+      const a = solid[i], b = solid[j];
+      if (a.str.trim() === b.str.trim()) continue;
+      const ox = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0), oy = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+      if (ox <= 0 || oy <= 0) continue;
+      if (ox / Math.min(a.x1 - a.x0, b.x1 - b.x0) > 0.3 && oy / Math.min(a.bottom - a.top, b.bottom - b.top) > 0.5) {
+        if (doc.layout.overlappingRuns.length < 50) doc.layout.overlappingRuns.push({ page: p, text: a.str.trim().slice(0, 60), other: b.str.trim().slice(0, 60) });
+      }
+    }
     const usable = items.filter((it) => !it.duplicate);
     const cols = detectColumns(usable.filter((it) => !it.rotated), W, H);
     doc.layout.columns.push({ page: p, count: cols.count, gutter: cols.gutter, confidence: cols.confidence, mergedLinesIfIgnored: cols.mergedLines, source: 'geometry' });

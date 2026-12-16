@@ -81,6 +81,20 @@ test('metrics: real outcomes detected; dates, versions, phones and tenure exclud
   for (const s of ['Upgraded to Python 3.11 in 2023', 'Call +1 415 555 2671', '5 years of experience in Java', 'Jan 2020 – Mar 2023', 'Worked with AWS S3 and EC2']) assert.equal(findMetrics(s).length, 0, s);
 });
 
+test('metrics: before/after changes and complexity are their own kinds', () => {
+  const k = (t) => findMetrics(t).map((x) => [x.kind, x.text]);
+  assert.deepEqual(k('reducing p95 latency from 900 ms to 220 ms.'), [['before_after', 'from 900 ms to 220 ms']]);
+  assert.deepEqual(k('grew revenue from $1.2M to $3M'), [['before_after', 'from $1.2M to $3M']]);
+  assert.deepEqual(k('raising release frequency from weekly to 15 times per day'), [['before_after', 'from weekly to 15 times per day']]);
+  assert.deepEqual(k('coordinated 6 teams across 3 time zones'), [['complexity', '6 teams'], ['complexity', '3 time zones']]);
+  assert.deepEqual(k('employed there from 2018 to 2020'), []);
+});
+
+test('bullets: unfinished endings are flagged, sentence-final prepositions and "Series A" are not', () => {
+  for (const t of ['Built the payments service and', 'Migrated reports to dashboards, including', 'Wrote integration tests for the API,']) assert.equal(analyzeBullet(t).incomplete, true, t);
+  for (const t of ['Built the internal tools teams rely on.', 'Helped the company raise its Series A', 'Cut costs by 30%.', 'Added caching, retries, etc.']) assert.equal(analyzeBullet(t).incomplete, false, t);
+});
+
 test('bullets: weak openers, passive voice, rewrite templates never invent facts', () => {
   const a = analyzeBullet('Responsible for managing the release process');
   assert.equal(a.verb.weak, 'Responsible for');
