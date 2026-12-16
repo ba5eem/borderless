@@ -65,7 +65,7 @@ Without `ADMIN_EMAIL` the sign-in form says it is not set up.
 |---|---|
 | Code | `/opt/borderless` (git checkout) |
 | Settings, database password, owner email and Resend key | `/etc/borderless/borderless.env` (readable by root and the `borderless` user only) |
-| Job board list the weekly re-check rewrites | `/var/lib/borderless/job_boards.json` |
+| Job board list and company links the weekly re-check rewrites | `/var/lib/borderless/job_boards.json`, `/var/lib/borderless/company_links.json` |
 | Database | PostgreSQL, database and role `borderless`, local connections only |
 | Web server | `borderless-web.service`, on 127.0.0.1:3000 behind Caddy |
 | Nightly scan | `borderless-daily.timer`, 02:15 Manila time |

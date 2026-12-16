@@ -13,6 +13,7 @@
 import { findBoards, fetchJobs, PLATFORMS } from './ats/index.js';
 import { getHtml, getJson } from './http.js';
 import { jobsLinks } from './text.js';
+import { isHomepage, careersAddress } from './pageroles.js';
 
 const norm = (s) => String(s ?? '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]/g, '');
 
@@ -144,7 +145,8 @@ export async function discoverCompany(company, override = null) {
     for (const url of [...new Set([careers.careers_url, company.website].filter(Boolean))]) {
       try {
         const { html, finalUrl } = await getHtml(url);
-        page ??= { url, finalUrl };
+        // A front page is not a careers page, even when the careers link redirects there.
+        if (!page && !isHomepage(finalUrl)) page = { url, finalUrl };
         await consider(boardsIn(html, finalUrl), url === careers.careers_url ? 'careers_page' : 'homepage');
         if (hasOpenings()) break;
         const links = jobsLinks(html, finalUrl);
@@ -153,6 +155,7 @@ export async function discoverCompany(company, override = null) {
           if (hasOpenings()) break;
           try {
             const sub = await getHtml(link, { timeoutMs: 15000 });
+            if (!page && !isHomepage(sub.finalUrl) && careersAddress(sub.finalUrl)) page = { url: link, finalUrl: sub.finalUrl };
             await consider(boardsIn(sub.html, sub.finalUrl), 'linked_page');
           } catch (err) { errors.push(`link ${link}: ${err.message}`); }
         }

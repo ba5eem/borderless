@@ -6,7 +6,9 @@
 //   sync                         Loads companies.json and data/job_boards.json into the database.
 //   scan [--only id1,id2]        Reads every active board and careers page and records changes.
 //   daily                        migrate + sync + scan: what the nightly timer runs.
-//   weekly                       discover + sync: re-checks which board each company uses.
+//   enrich [--only id1,id2]      Finds each company's culture page, news feeds and headquarters and
+//                                writes data/company_links.json. No database needed.
+//   weekly                       discover + enrich + sync: re-checks boards, links and feeds.
 //   status                       Prints the latest runs and boards that need attention.
 // Database commands read DATABASE_URL. JOB_BOARDS_FILE moves data/job_boards.json elsewhere
 // (the server keeps it outside the git checkout so the weekly re-check can rewrite it).
@@ -15,8 +17,9 @@ import fs from 'node:fs';
 import { discoverCompany, applyOverride, boardEntry } from './discover.js';
 import { pool } from './http.js';
 import { connect, migrate as runMigrations } from './db.js';
-import { repoFile as file, jobBoardsPath, readSeed, syncAll, addedCompanies } from './catalog.js';
+import { repoFile as file, jobBoardsPath, companyLinksPath, readSeed, syncAll, addedCompanies } from './catalog.js';
 import { runScan } from './scan.js';
+import { enrichSite, headquarters } from './enrich.js';
 
 function args(argv) {
   const out = { _: [] };
@@ -89,6 +92,51 @@ async function discover(opts) {
   console.log(JSON.stringify(summary, null, 2));
 }
 
+async function enrich(opts) {
+  const added = process.env.DATABASE_URL ? await withDb(addedCompanies) : [];
+  const companies = [...readSeed(), ...added];
+  const outPath = companyLinksPath();
+  const previous = fs.existsSync(outPath) ? JSON.parse(fs.readFileSync(outPath, 'utf8')).companies ?? {} : {};
+  const only = opts.only ? new Set(String(opts.only).split(',')) : null;
+  const todo = companies.filter((c) => !only || only.has(c.id));
+  let done = 0;
+  const sites = await pool(todo, Number(opts.concurrency) || 12, async (c) => {
+    const r = await enrichSite(c).catch((err) => ({ culture: null, feeds: [], error: err.message }));
+    done++;
+    if (process.stderr.isTTY) process.stderr.write(`\r${done}/${todo.length} ${c.id.padEnd(40)}`);
+    return [c.id, r];
+  });
+  if (process.stderr.isTTY) process.stderr.write('\n');
+  const hq = await headquarters(todo);
+  const merged = { ...previous };
+  for (const [id, r] of sites) {
+    const old = previous[id] ?? {};
+    // A site that could not be read keeps what an earlier run found.
+    merged[id] = r.error
+      ? { ...old, hq: hq[id] ?? old.hq ?? null }
+      : { culture: r.culture ?? null, feeds: r.feeds ?? [], hq: hq[id] ?? old.hq ?? null };
+  }
+  const valid = new Set(companies.map((c) => c.id));
+  const sorted = Object.fromEntries(Object.keys(merged).filter((id) => valid.has(id)).sort().map((k) => [k, merged[k]]));
+  const all = Object.values(sorted);
+  const summary = {
+    companies: all.length,
+    culture: all.filter((c) => c.culture).length,
+    feeds: all.filter((c) => c.feeds?.length).length,
+    hq: all.filter((c) => c.hq).length,
+  };
+  const tmp = `${outPath}.tmp.${process.pid}`;
+  fs.writeFileSync(tmp, JSON.stringify({
+    generated_on: new Date().toISOString().slice(0, 10),
+    generated_by: 'scanner/src/cli.js enrich',
+    note: 'culture: the company site\'s culture, values or about page. feeds: its RSS/Atom feeds. hq: headquarters from Wikidata (CC0).',
+    summary,
+    companies: sorted,
+  }, null, 2) + '\n');
+  fs.renameSync(tmp, outPath);
+  console.log(JSON.stringify(summary, null, 2));
+}
+
 const onlyList = (opts) => (opts.only ? String(opts.only).split(',') : null);
 
 async function withDb(fn) {
@@ -103,7 +151,7 @@ const migrate = () => withDb(async (db) => {
 
 async function doSync(db) {
   const r = await syncAll(db);
-  console.log(`Synced ${r.companies} companies, ${r.boards} active boards${r.removed ? `, ${r.removed} removed by the owner` : ''}${r.deactivated ? `, ${r.deactivated} boards retired` : ''}`);
+  console.log(`Synced ${r.companies} companies, ${r.boards} active boards${r.removed ? `, ${r.removed} hidden (${r.excluded ?? 0} left out by rule or by hand)` : ''}${r.deactivated ? `, ${r.deactivated} boards retired` : ''}`);
 }
 const sync = () => withDb(doSync);
 
@@ -126,6 +174,7 @@ const daily = (opts) => withDb(async (db) => {
 
 const weekly = async (opts) => {
   await discover(opts);
+  await enrich(opts);
   await withDb(doSync);
 };
 
@@ -148,7 +197,7 @@ const status = () => withDb(async (db) => {
 });
 
 const opts = args(process.argv.slice(2));
-const commands = { discover, migrate, sync, scan, daily, weekly, status };
+const commands = { discover, enrich, migrate, sync, scan, daily, weekly, status };
 const cmd = commands[opts._[0]];
 if (!cmd) {
   console.error(`Usage: node src/cli.js <${Object.keys(commands).join('|')}> [options]`);

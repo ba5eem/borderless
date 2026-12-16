@@ -20,7 +20,7 @@ Reads `companies.json` and `data/job_board_overrides.json`, and writes `data/job
 For each company it tries, in order, until it finds a board with openings:
 
 1. the jobs URLs in `companies.json`
-2. the careers page, or the homepage if that link is dead, plus up to four job-looking links on it
+2. the careers page, plus up to four job-looking links on it. A front page, or a careers address that redirects to the front page, is not kept as the careers page (`src/pageroles.js`).
 3. guessed board names on Greenhouse, Lever and Ashby. A guess is accepted only if the board names the company **and** mentions the company's own domain. Guesses that only match the name are listed under `unverified_guesses` for review.
 
 Hand-checked corrections go in `data/job_board_overrides.json`:
@@ -43,6 +43,25 @@ Supported boards: Greenhouse, Lever, Ashby, Workable, Recruitee, SmartRecruiters
 - `postedAt`
 - `raw`
 
+## Which companies are followed
+
+`src/curate.js` leaves a company out (hidden, not scanned, history kept) when:
+
+- its remote model is **hybrid**: Borderless is remote-only;
+- it has **no job board and no careers page** (a front page doesn't count). A site that blocked the check (403, 429, 5xx, timeouts) is kept until a check gets through;
+- it is listed in **`data/company_exclusions.json`**, with the reason.
+
+Companies the owner added in the admin are never left out by rule. The admin lists everything left out, grouped by reason.
+
+## Culture, news feeds and headquarters
+
+```bash
+node src/cli.js enrich                 # all companies, about 20 minutes; no database needed
+node src/cli.js enrich --only gitlab
+```
+
+Writes `data/company_links.json` (or `COMPANY_LINKS_FILE`): per company, its culture / values / about page, up to three RSS or Atom feeds from its own site, and its headquarters from Wikidata (matched by website). `weekly` runs it after `discover`. The nightly scan reads the feeds into `company_news`.
+
 ## Nightly scan (milestone 2)
 
 Needs Postgres. Set `DATABASE_URL`, for example `postgres://borderless:pw@localhost/borderless`. `SCAN_TZ` sets which calendar day a scan counts as; the default is UTC.
@@ -60,6 +79,8 @@ What a scan records (tables are in `db/migrations/001_init.sql`):
   - Postings belong to a board, not a company, because two companies can share one board.
 - **`posting_events`**: `opened`, `changed` (with old and new title, location or workplace), `closed` and `reopened`, one row per posting per day. These rows are never edited; trends come from them.
 - **`careers_pages`** and **`page_snapshots`**: text of the careers pages of companies with no board, saved only when it changes.
+  - Each night the roles on the page are also read without AI (`src/pageroles.js`: schema.org JobPosting data, headings followed by an Apply link, or job links), or the page's own "no openings" wording is noted. A careers address that now redirects to the front page is marked `gone`.
+- **`company_news`**: recent items (180 days) from each company's feeds.
   - Pages are compared with numbers and long tokens masked, so counters, prices and security tokens don't count as changes.
 - **`labels`**: worldwide checks saved by the owner's browser (made with Claude) and the owner's own corrections (milestone 6).
 
@@ -99,7 +120,7 @@ How the numbers are counted, so nothing is guessed:
 - **Posted month.** The board's own posted date when it gives one. Workday only says "Posted 12 Days Ago", which is counted back from the day the posting was first seen (shown with `~`). Postings that appeared after a board's first scan are dated by that night. Anything else is undated and left out of the months.
 - **Before tracking began,** only roles still open on the first scan are known, so those months are undercounts. The app fades them.
 - **New roles** are openings recorded after a board's first scan, excluding openings from a list cut short at 2,000 jobs.
-- **Unknown is not zero.** Companies with only a careers page have `open: null` and `months: null`.
+- **Unknown is not zero.** Companies with only a careers page have `months: null`, and `open: null` unless the roles on the page could be read (then `open` is that count and `page.roles` says so).
 - **Departments** (Engineering, Product & design, Data, Support, Sales & marketing, Other) come from the job title, then the board's department name (`src/depts.js`). Rough, for colouring charts only.
 
 Headers: a Content-Security-Policy lets the page load only its own files and connect only to this

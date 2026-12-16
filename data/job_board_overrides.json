@@ -3,6 +3,8 @@
   "companies": {
     "90-seconds": { "add": [{ "platform": "lever", "token": "90seconds", "note": "Postings describe 90 Seconds, the video creation platform" }] },
     "affirm": { "add": [{ "platform": "greenhouse", "token": "affirm", "note": "Board name Affirm" }] },
+    "baremetrics": { "add": [{ "platform": "workable", "token": "baremetrics", "note": "Workable embed on baremetrics.com/about; the old /jobs page now redirects to the homepage" }] },
+    "polygon": { "add": [{ "platform": "ashby", "token": "polygon-labs", "note": "Polygon Labs; the careers page loads this Ashby board with JavaScript" }] },
     "airbyte": { "add": [{ "platform": "ashby", "token": "airbyte", "note": "Postings describe Airbyte" }] },
     "alphasights": { "add": [{ "platform": "greenhouse", "token": "alphasights", "note": "Board name AlphaSights" }] },
     "appen": { "add": [{ "platform": "greenhouse", "token": "appen", "note": "Board name Appen; AI data roles" }] },

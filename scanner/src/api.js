@@ -7,6 +7,15 @@
 // they were first seen. Everything else is left unknown rather than guessed.
 
 import { deptOf, DEPTS } from './depts.js';
+// The role categories are shared with the browser, so they live with the web files.
+import { CATEGORIES, categoriesOf } from '../../web/categories.js';
+
+const catKeys = (title, departments) => categoriesOf(title, departments).map((i) => CATEGORIES[i].key);
+function countCats(titles) {
+  const out = {};
+  for (const [t, d] of titles) for (const k of catKeys(t, d)) out[k] = (out[k] ?? 0) + 1;
+  return out;
+}
 
 const DAY = 86_400_000;
 const addDays = (iso, n) => new Date(Date.parse(iso + 'T00:00:00Z') + n * DAY).toISOString().slice(0, 10);
@@ -63,6 +72,8 @@ function companyFacts(row) {
     atsWarning: !!s.careers?.ats_warning,
     ownerCheck: w.owner_check ? { on: w.owner_check.on, note: w.owner_check.note || null } : null,
     addedByOwner: s.added_by_owner ?? null,
+    culture: row.links?.culture ?? null,
+    hq: row.links?.hq ?? null,
   };
 }
 
@@ -70,10 +81,10 @@ function companyFacts(row) {
 async function load(db) {
   const [{ rows: [run] }, { rows: companies }, { rows: links }, { rows: pages }, { rows: postings }, { rows: starts }] = await Promise.all([
     db.query(`SELECT id, day::text, finished_at, stats FROM scan_runs WHERE status = 'done' ORDER BY (only_companies IS NULL) DESC, id DESC LIMIT 1`),
-    db.query(`SELECT id, name, website, careers_url, worldwide_status, seed FROM companies WHERE removed_at IS NULL ORDER BY lower(name)`),
+    db.query(`SELECT id, name, website, careers_url, worldwide_status, seed, links FROM companies WHERE removed_at IS NULL ORDER BY lower(name)`),
     db.query(`SELECT bc.company_id, b.id, b.platform, b.token, b.last_status, b.last_scanned_at, b.consecutive_errors
                 FROM board_companies bc JOIN boards b ON b.id = bc.board_id WHERE b.active ORDER BY b.platform, b.token`),
-    db.query(`SELECT company_id, url, last_status, changed_on::text, last_fetched_at, left(current_hash, 16) AS hash FROM careers_pages`),
+    db.query(`SELECT company_id, url, last_status, changed_on::text, last_fetched_at, left(current_hash, 16) AS hash, roles, roles_none FROM careers_pages`),
     db.query(`SELECT p.id, p.board_id, p.title, p.departments, p.workplace, p.location, p.posted_at::date::text AS posted_on,
                      p.raw->>'postedOn' AS posted_text, p.first_seen::text, p.closed_on::text, p.reopened_count
                 FROM postings p JOIN boards b ON b.id = p.board_id WHERE b.active`),
@@ -87,7 +98,8 @@ async function load(db) {
     [since30, asOf],
   );
   const { rows: [first] } = await db.query(`SELECT min(day)::text AS day FROM scan_runs WHERE status = 'done' AND only_companies IS NULL`);
-  return { run, asOf, trackingSince: first?.day ?? null, companies, links, pages, postings, starts, events };
+  const { rows: news } = await db.query(`SELECT company_id, max(coalesce(published_on, first_seen))::text AS day FROM company_news GROUP BY company_id`);
+  return { run, asOf, trackingSince: first?.day ?? null, companies, links, pages, postings, starts, events, news };
 }
 
 /**
@@ -95,7 +107,8 @@ async function load(db) {
  * open roles, roles posted per month (by department) and new/closed roles per day.
  */
 export function buildPulse(data) {
-  const { run, asOf, trackingSince, companies, links, pages, postings, starts, events } = data;
+  const { run, asOf, trackingSince, companies, links, pages, postings, starts, events, news = [] } = data;
+  const newsBy = new Map(news.map((n) => [n.company_id, n.day]));
   const months = monthsEnding(asOf, 12);
   const monthIdx = new Map(months.map((m, i) => [m, i]));
   const days14 = Array.from({ length: 14 }, (_, i) => addDays(asOf, i - 13));
@@ -106,14 +119,14 @@ export function buildPulse(data) {
   const boardAgg = new Map();
   const postingBoard = new Map();
   const agg = (id) => {
-    if (!boardAgg.has(id)) boardAgg.set(id, { open: 0, undated: 0, depts: Array(DEPT_KEYS.length).fill(0), months: months.map(() => Array(DEPT_KEYS.length).fill(0)), daily: days14.map(() => [0, 0]), new7: 0, new30: 0, closed30: 0 });
+    if (!boardAgg.has(id)) boardAgg.set(id, { titles: [], open: 0, undated: 0, depts: Array(DEPT_KEYS.length).fill(0), months: months.map(() => Array(DEPT_KEYS.length).fill(0)), daily: days14.map(() => [0, 0]), new7: 0, new30: 0, closed30: 0 });
     return boardAgg.get(id);
   };
   for (const p of postings) {
     postingBoard.set(String(p.id), p.board_id);
     const a = agg(p.board_id), d = DEPT_KEYS.indexOf(deptOf(p.title, p.departments));
     const { day } = postedOn(p, boardStart.get(p.board_id));
-    if (!p.closed_on) { a.open++; a.depts[d]++; if (!day) a.undated++; }
+    if (!p.closed_on) { a.open++; a.depts[d]++; a.titles.push([p.title, p.departments]); if (!day) a.undated++; }
     const mi = day ? monthIdx.get(day.slice(0, 7)) : undefined;
     if (mi !== undefined) a.months[mi][d]++;
   }
@@ -147,12 +160,16 @@ export function buildPulse(data) {
       a.daily.forEach(([n, x], i) => { t.daily[i][0] += n; t.daily[i][1] += x; });
     }
     const tracked = bs.length ? 'board' : page ? 'page' : 'none';
+    // Open roles per category (issue #62): from the boards, or the roles read off the careers page.
+    const titles = tracked === 'board' ? bs.flatMap((b) => boardAgg.get(b.id)?.titles ?? []) : (page?.roles ?? []).map((r) => [r.title, []]);
     return {
       ...c,
       tracked,
+      newsOn: newsBy.get(row.id) ?? null,
+      cats: countCats(titles),
       boards: bs.map((b) => ({ platform: b.platform, token: b.token, status: b.last_status, errors: b.consecutive_errors })),
-      page: page ? { url: page.url, status: page.last_status, changedOn: page.changed_on, hash: page.hash } : null,
-      ...(tracked === 'board' ? t : { open: null, undated: null, depts: null, months: null, daily: null, new7: null, new30: null, closed30: null }),
+      page: page ? { url: page.url, status: page.last_status, changedOn: page.changed_on, hash: page.hash, roles: page.roles?.length ?? null, none: !!page.roles_none } : null,
+      ...(tracked === 'board' ? t : { open: page?.roles ? page.roles.length : null, undated: null, depts: null, months: null, daily: null, new7: null, new30: null, closed30: null }),
     };
   });
 
@@ -163,13 +180,14 @@ export function buildPulse(data) {
     months,
     days: days14,
     depts: DEPTS.map(([key, label]) => ({ key, label })),
+    categories: CATEGORIES.map((c) => ({ key: c.key, label: c.label })),
     companies: out,
   };
 }
 
 /** One company with its open roles and the last 30 days of changes. */
 export async function companyDetail(db, id) {
-  const { rows: [row] } = await db.query('SELECT id, name, website, careers_url, worldwide_status, seed FROM companies WHERE id = $1 AND removed_at IS NULL', [id]);
+  const { rows: [row] } = await db.query('SELECT id, name, website, careers_url, worldwide_status, seed, links FROM companies WHERE id = $1 AND removed_at IS NULL', [id]);
   if (!row) return null;
   const { rows: [run] } = await db.query(`SELECT day::text FROM scan_runs WHERE status = 'done' ORDER BY (only_companies IS NULL) DESC, id DESC LIMIT 1`);
   const asOf = run?.day ?? new Date().toISOString().slice(0, 10);
@@ -197,7 +215,11 @@ export async function companyDetail(db, id) {
     [ids, since, asOf],
   ) : { rows: [] };
   const { rows: [page] } = await db.query(
-    'SELECT url, final_url, last_status, last_error, changed_on::text, last_fetched_at FROM careers_pages WHERE company_id = $1', [id],
+    'SELECT url, final_url, last_status, last_error, changed_on::text, last_fetched_at, roles, roles_none, roles_method FROM careers_pages WHERE company_id = $1', [id],
+  );
+  const { rows: news } = await db.query(
+    `SELECT title, url, coalesce(published_on, first_seen)::text AS day, published_on IS NULL AS approx
+       FROM company_news WHERE company_id = $1 ORDER BY coalesce(published_on, first_seen) DESC, id DESC LIMIT 8`, [id],
   );
 
   const days = Array.from({ length: 30 }, (_, i) => addDays(asOf, i - 29));
@@ -220,6 +242,7 @@ export async function companyDetail(db, id) {
       workplace: p.workplace,
       departments: p.departments,
       dept: deptOf(p.title, p.departments),
+      cats: catKeys(p.title, p.departments),
       posted: posted.day,
       postedApprox: posted.approx,
       firstSeen: p.first_seen,
@@ -234,7 +257,12 @@ export async function companyDetail(db, id) {
       platform: b.platform, token: b.token, status: b.last_status, error: b.last_error, lastScannedAt: b.last_scanned_at,
       jobCount: b.last_job_count, errors: b.consecutive_errors, foundVia: b.found_via, trackedSince: b.start, sharedWith: b.shared_with ?? [],
     })),
-    page: page ? { url: page.url, finalUrl: page.final_url, status: page.last_status, error: page.last_error, changedOn: page.changed_on, fetchedAt: page.last_fetched_at } : null,
+    page: page ? {
+      url: page.url, finalUrl: page.final_url, status: page.last_status, error: page.last_error, changedOn: page.changed_on, fetchedAt: page.last_fetched_at,
+      roles: page.roles ? page.roles.map((r) => ({ ...r, cats: catKeys(r.title) })) : null, none: !!page.roles_none, method: page.roles_method ?? null,
+    } : null,
+    news,
+    feeds: row.links?.feeds ?? [],
     open: postings.filter((p) => !p.closed_on).map(shape),
     closed: postings.filter((p) => p.closed_on).map(shape),
     daily,

@@ -1,11 +1,14 @@
 // Free filters that run in the browser before anything is sent to Claude, and the rules that
 // turn a job's worldwide label into "can this person apply" (PROJECT.md §15.4 step 2).
 
+import { categoriesOf, CATEGORIES } from './categories.js';
+
 export const DEFAULT_PROFILE = {
   about: '',                       // pasted résumé summary: experience, strengths, what you want
-  stack: ['javascript', 'typescript', 'nodejs', 'react', 'postgres', 'sql'],
-  include: ['engineer', 'developer', 'programmer', 'software', 'full stack', 'full-stack', 'fullstack', 'frontend', 'front-end', 'backend', 'back-end', 'web', 'javascript', 'typescript', 'node', 'react'],
-  exclude: ['intern', 'internship', 'working student', 'ios', 'android', 'embedded', 'firmware', 'mechanical', 'electrical', 'hardware', 'sales engineer', 'solutions engineer', 'support engineer'],
+  stack: [],                       // skills and tools, for the "Your stack" column and Claude's scoring
+  categories: [],                  // role categories you want (categories.js); none = every kind of role
+  include: [],                     // extra words a title must contain one of; none = no word check
+  exclude: ['intern', 'internship', 'working student'],
   livesIn: '',                     // country you work from, e.g. "Philippines"
   regions: ['worldwide', 'anywhere', 'global', 'apac', 'asia', 'asia pacific', 'southeast asia'],
   usAuthorized: false,             // count US-only remote roles as "maybe" (citizen living abroad)
@@ -19,7 +22,12 @@ const has = (text, w) => new RegExp(`(^|[^a-z0-9])${w.replace(/[.*+?^${}()|[\]\\
 /** Step 1: title and location wording. True if the posting is worth a Claude check. */
 export function passesCodeFilter(p, profile) {
   const title = norm(p.title);
-  const inc = words(profile.include), exc = words(profile.exclude);
+  const inc = words(profile.include ?? []), exc = words(profile.exclude ?? []);
+  const cats = profile.categories ?? [];
+  if (cats.length) {
+    const mine = categoriesOf(p.title).map((i) => CATEGORIES[i].key);
+    if (!mine.some((k) => cats.includes(k))) return false;
+  }
   if (inc.length && !inc.some((w) => has(title, w))) return false;
   if (exc.some((w) => has(title, w))) return false;
   if (p.workplace === 'onsite' || p.workplace === 'hybrid') return false;
@@ -91,7 +99,7 @@ export function fitExcerpt(text, max = 6000) {
 
 /** A short stable hash of the profile parts that change fit scores. */
 export async function profileHash(profile) {
-  const basis = JSON.stringify([profile.about.trim(), [...profile.stack].sort(), norm(profile.livesIn), profile.usAuthorized]);
+  const basis = JSON.stringify([profile.about.trim(), [...profile.stack].sort(), norm(profile.livesIn), profile.usAuthorized, ...(profile.categories?.length ? [[...profile.categories].sort()] : [])]);
   const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(basis));
   return [...new Uint8Array(buf)].slice(0, 8).map((b) => b.toString(16).padStart(2, '0')).join('');
 }

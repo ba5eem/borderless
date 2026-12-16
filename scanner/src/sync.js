@@ -12,8 +12,10 @@ const SYNC_LOCK = 4_202_601;
  * @param companies   companies.json `companies` array (plus companies the owner added)
  * @param jobBoards   data/job_boards.json `companies` object
  * @param removed     ids of companies the owner removed: kept in the table but hidden, not scanned
+ * @param excluded    { id: reason } for companies Borderless leaves out (curate.js); also in removed
+ * @param links       { id: { culture, feeds, hq } } from data/company_links.json
  */
-export async function syncCatalog(pool, companies, jobBoards, { removed = [] } = {}) {
+export async function syncCatalog(pool, companies, jobBoards, { removed = [], excluded = {}, links: companyLinks = {} } = {}) {
   const gone = new Set(removed);
   return tx(pool, async (c) => {
     await c.query('SELECT pg_advisory_xact_lock($1)', [SYNC_LOCK]);
@@ -24,6 +26,16 @@ export async function syncCatalog(pool, companies, jobBoards, { removed = [] } =
          ON CONFLICT (id) DO UPDATE SET name = $2, website = $3, careers_url = $4, worldwide_status = $5, seed = $6, updated_at = now()
          WHERE companies.seed IS DISTINCT FROM EXCLUDED.seed`,
         [co.id, co.name, co.website, co.careers?.careers_url ?? null, co.worldwide_hiring?.status ?? null, co],
+      );
+    }
+
+    for (const co of companies) {
+      const own = (o) => (Object.hasOwn(o, co.id) ? o[co.id] : null); // ids like "constructor" are not object keys
+      const l = own(companyLinks);
+      await c.query(
+        `UPDATE companies SET links = $2, excluded = $3, updated_at = now() WHERE id = $1
+         AND (links IS DISTINCT FROM $2::jsonb OR excluded IS DISTINCT FROM $3::text)`,
+        [co.id, l, own(excluded)],
       );
     }
 

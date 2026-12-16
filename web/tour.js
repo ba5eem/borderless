@@ -243,6 +243,7 @@ function buildSteps(ctx) {
       body: () => [
         p('Each row is a company. The dot is its worldwide status: ', b('filled blue'), ' = the evidence says worldwide (brighter = more confident), ', b('hollow'), ' = not proven yet, ', b('orange'), ' = probably regional.'),
         p('The bars after the name show how fresh that evidence is, the company size, and how many of ', b('your'), ' stack tags it uses.'),
+        p(b('Hover'), ' (or tap, on a phone) anything on the page to see what it means.'),
       ],
     },
     {
@@ -262,8 +263,8 @@ function buildSteps(ctx) {
       title: 'Narrow it down',
       target: () => $('header'),
       body: () => [
-        p('Search by name, or filter by worldwide status (', b('Sourced'), ', ', b('Unproven'), ', ', b('Regional'), '), tech stack, company size and remote model.'),
-        p('The count next to each status tells you how many companies are in it.'),
+        p('Search by name, or filter by worldwide status (', b('Sourced'), ', ', b('Unproven'), ', ', b('Regional'), '), ', b('role type'), ' (support, sales, operations, teaching and 60 more, not only engineering), tech stack, size and remote model.'),
+        p('The count next to each status tells you how many companies are in it. ', b('Clear filters'), ' resets them all at once.'),
       ],
     },
     {
@@ -286,8 +287,8 @@ function buildSteps(ctx) {
     {
       title: 'Open a company',
       target: () => firstRows().map((r) => r.querySelector('th')),
-      task: { text: 'click any company name.', match: '.mx .rn', doneText: 'Its details are open on the right.' },
-      body: () => [p('Click a name to see everything about that company in the side panel.')],
+      task: { text: 'click any company row.', match: '.mx tbody tr', doneText: 'Its details are open on the right.' },
+      body: () => [p('Click anywhere on a row to see everything about that company in the side panel.')],
     },
     {
       title: 'The company panel',
@@ -301,7 +302,7 @@ function buildSteps(ctx) {
         const a = $('aside'); if (a) a.scrollTop = 0;
       },
       body: () => [
-        p('Links to their website and careers page, the worldwide status with its confidence, and a warning if you have to apply through a third-party platform.'),
+        p('Links to their website, careers and culture pages, where they are based (the globe turns there), the worldwide status with its confidence, and any news from the last two weeks.'),
         p('Lower down: open and closed roles over the last 30 days, a mix by department, and the evidence behind the worldwide status.'),
       ],
     },
@@ -316,7 +317,7 @@ function buildSteps(ctx) {
       target: () => $('aside [data-tour="roles"]'),
       need: () => !!$('aside [data-tour="roles"]'),
       body: () => [
-        p('Click a title to read it and apply ', b('on the company’s own site'), '. Use ', b('Mark applied'), ' to keep track; ', b('Remote'), ' and ', b('Hide applied'), ' filter the list.'),
+        p('Click a title to read it and apply ', b('on the company’s own site'), '. ', b('Open in Éleve'), ' checks your résumé against that posting. ', b('Mark applied'), ' keeps track; office and hybrid roles are hidden unless you turn off ', b('Remote only'), '.'),
       ],
     },
     {
@@ -327,13 +328,19 @@ function buildSteps(ctx) {
     },
     {
       title: 'The big picture',
-      target: () => $('.top'),
-      need: () => !!$('.top'),
+      target: () => $('.top:not([hidden])'),
+      need: () => !!$('.top:not([hidden])'),
       before: () => { const m = $('.app'); if (m) m.scrollTop = 0; window.scrollTo({ top: 0 }); },
       body: () => [
         p(b('Left:'), ' roles posted per month, split by department, for the companies shown. ', b('Middle:'), ' your watchlist with open roles (green = new this week). ', b('Right:'), ' roles opened and closed each day.'),
         p('Filters change these charts too, so you can compare, say, small companies against large ones.'),
       ],
+    },
+    {
+      title: 'Make it yours',
+      target: () => $('.viewbar .layout-btn'),
+      need: () => !!$('.viewbar .layout-btn'),
+      body: () => [p(b('▦ Layout'), ' hides the parts you don’t use, reorders them, resizes the charts and the side panel, and saves the arrangement as named views. Drag the side panel’s edge to resize it too.')],
     },
     {
       title: 'Claude is optional',

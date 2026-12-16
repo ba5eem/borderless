@@ -296,7 +296,7 @@ export function createAdmin(db, { log = console.error, discover = discoverCompan
 
   /** Everything the admin page shows. */
   async function overview() {
-    const [runs, attention, edits, labels, log] = await Promise.all([
+    const [runs, attention, edits, labels, log, excluded] = await Promise.all([
       db.query(`SELECT id, day::text, status, started_by, only_companies, started_at, finished_at, stats FROM scan_runs ORDER BY id DESC LIMIT 12`),
       db.query(`SELECT b.platform, b.token, b.last_status, b.consecutive_errors, b.consecutive_empty, left(b.last_error, 160) AS error,
                        (SELECT array_agg(company_id ORDER BY company_id) FROM board_companies WHERE board_id = b.id) AS companies
@@ -307,6 +307,7 @@ export function createAdmin(db, { log = console.error, discover = discoverCompan
                   FROM company_edits e LEFT JOIN companies c ON c.id = e.company_id ORDER BY e.updated_at DESC`),
       db.query(`SELECT source, count(*)::int AS n, count(DISTINCT posting_id)::int AS postings FROM labels GROUP BY source`),
       db.query(`SELECT at, action, target FROM admin_log ORDER BY id DESC LIMIT 30`),
+      db.query(`SELECT id, name, website, excluded FROM companies WHERE excluded IS NOT NULL ORDER BY excluded, lower(name)`),
     ]);
     return {
       job, lastJob,
@@ -316,6 +317,7 @@ export function createAdmin(db, { log = console.error, discover = discoverCompan
       edits: edits.rows,
       labels: Object.fromEntries(labels.rows.map((r) => [r.source, { labels: r.n, postings: r.postings }])),
       log: log.rows,
+      excluded: excluded.rows,
     };
   }
 

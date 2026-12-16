@@ -205,6 +205,18 @@ export function createOwner({ companyName, selectCompany, reloadPulse, uploadLab
       })));
   }
 
+  // Companies Borderless leaves out by rule or by hand (scanner/src/curate.js, data/company_exclusions.json).
+  function excludedSection(o) {
+    if (!o.excluded?.length) return null;
+    const by = {};
+    for (const c of o.excluded) (by[c.excluded] ??= []).push(c);
+    return h('section', null,
+      h('h3', { class: 'h' }, `Left out · ${o.excluded.length}`),
+      h('p', { class: 'mut hint' }, 'Hybrid companies, companies with no job board or careers page, and companies listed in data/company_exclusions.json. They are not scanned or shown. A company comes back by itself once the weekly re-check finds its job board or careers page; to force it, add a board in data/job_board_overrides.json.'),
+      Object.entries(by).map(([why, list]) => h('details', null, h('summary', null, `${why} · ${list.length}`),
+        h('p', { class: 'mut' }, list.map((c, i) => [i ? ', ' : '', c.website ? h('a', { href: c.website, target: '_blank', rel: 'noopener noreferrer' }, c.name) : c.name])))));
+  }
+
   function labelsSection(o) {
     const L = o.labels;
     const save = async () => {
@@ -249,7 +261,7 @@ export function createOwner({ companyName, selectCompany, reloadPulse, uploadLab
       head(O.signedIn ? 'Owner admin' : 'Owner sign-in'),
       O.note ? h('p', { class: 'snote', role: 'status' }, O.note) : null,
       ...(O.signedIn
-        ? (o ? [scanSection(o), attentionSection(o), addSection(), editsSection(o), labelsSection(o), logSection(o), accountSection()] : [h('section', null, h('p', { class: 'mut' }, 'Loading…'))])
+        ? (o ? [scanSection(o), attentionSection(o), addSection(), editsSection(o), excludedSection(o), labelsSection(o), logSection(o), accountSection()] : [h('section', null, h('p', { class: 'mut' }, 'Loading…'))])
         : signInForm())));
   }
 

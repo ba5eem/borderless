@@ -147,3 +147,14 @@ export async function postJson(url, body, opts) {
   });
   return res.json();
 }
+
+/** POSTs a form (application/x-www-form-urlencoded) and reads JSON back. */
+export async function postFormJson(url, fields, opts) {
+  const { res } = await request(url, {
+    ...opts,
+    method: 'POST',
+    headers: { accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded', ...opts?.headers },
+    body: new URLSearchParams(fields).toString(),
+  });
+  return res.json();
+}

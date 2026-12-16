@@ -1,0 +1,103 @@
+// One styled tooltip for the whole page (issue #53). Any element with a `title` gets it:
+// it shows quickly on hover, on keyboard focus and on tap (touch screens have no hover),
+// and hides on leave, blur, Escape or scroll. The native title is moved to data-tip while
+// the tooltip is up so the browser's own slow tooltip does not show on top of it.
+
+const DELAY = 120;
+
+export function installTips(root = document) {
+  const tip = document.createElement('div');
+  tip.className = 'tip';
+  tip.setAttribute('role', 'tooltip');
+  tip.id = 'tip';
+  tip.hidden = true;
+  document.body.append(tip);
+  let owner = null, timer = null, touchAt = 0;
+
+  const textOf = (el) => el.getAttribute('title') || el.dataset.tip || '';
+  const target = (node) => {
+    for (let el = node instanceof Element ? node : node?.parentElement; el && el !== document.body; el = el.parentElement) {
+      if (el.hasAttribute('title') || el.dataset.tip) return el;
+    }
+    return null;
+  };
+
+  function place() {
+    if (!owner?.isConnected) { hide(); return; }
+    const r = owner.getBoundingClientRect();
+    const t = tip.getBoundingClientRect();
+    const gap = 8, vw = document.documentElement.clientWidth;
+    let top = r.top - t.height - gap;
+    let below = false;
+    if (top < 4) { top = r.bottom + gap; below = true; }
+    const left = Math.max(6, Math.min(vw - t.width - 6, r.left + r.width / 2 - t.width / 2));
+    tip.style.left = `${Math.round(left)}px`;
+    tip.style.top = `${Math.round(top)}px`;
+    tip.classList.toggle('below', below);
+  }
+
+  function show(el) {
+    const text = textOf(el);
+    if (!text) return;
+    if (owner && owner !== el) restore();
+    owner = el;
+    if (el.hasAttribute('title')) {
+      el.dataset.tip = el.getAttribute('title');
+      el.removeAttribute('title');
+    }
+    tip.textContent = text;
+    tip.hidden = false;
+    el.setAttribute('aria-describedby', 'tip');
+    place();
+  }
+
+  function restore() {
+    if (!owner) return;
+    // Put the title back unless the page replaced it meanwhile.
+    if (owner.dataset.tip && !owner.hasAttribute('title')) owner.setAttribute('title', owner.dataset.tip);
+    delete owner.dataset.tip;
+    if (owner.getAttribute('aria-describedby') === 'tip') owner.removeAttribute('aria-describedby');
+    owner = null;
+  }
+
+  function hide() {
+    clearTimeout(timer);
+    tip.hidden = true;
+    restore();
+  }
+
+  const soon = (el) => {
+    clearTimeout(timer);
+    if (!el) { hide(); return; }
+    if (el === owner) return;
+    timer = setTimeout(() => show(el), DELAY);
+  };
+
+  root.addEventListener('pointerover', (e) => {
+    if (e.pointerType === 'touch' || Date.now() - touchAt < 600) return;
+    soon(target(e.target));
+  });
+  root.addEventListener('pointerout', (e) => {
+    if (e.pointerType === 'touch') return;
+    const to = target(e.relatedTarget);
+    if (to !== owner) soon(to);
+  });
+  root.addEventListener('focusin', (e) => {
+    const el = target(e.target);
+    if (el && e.target === el && e.target.matches(':focus-visible')) { clearTimeout(timer); show(el); }
+  });
+  root.addEventListener('focusout', () => hide());
+  // Touch: a tap shows the tip of what was tapped (and still does what the tap does);
+  // tapping elsewhere hides it.
+  root.addEventListener('touchstart', () => { touchAt = Date.now(); }, { passive: true });
+  root.addEventListener('click', (e) => {
+    if (Date.now() - touchAt > 800) return;
+    const el = target(e.target);
+    if (el && el !== owner) { clearTimeout(timer); show(el); } else hide();
+  });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hide(); });
+  window.addEventListener('scroll', () => hide(), { capture: true, passive: true });
+  window.addEventListener('resize', () => hide());
+  // The page re-renders often; drop a tip whose element went away.
+  new MutationObserver(() => { if (owner && !owner.isConnected) hide(); }).observe(document.body, { childList: true, subtree: true });
+}

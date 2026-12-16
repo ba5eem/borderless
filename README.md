@@ -29,10 +29,13 @@ Borderless starts from the other end. It begins with **companies** that have a p
 | | |
 |---|---|
 | **A hiring matrix** | One row per company, one square per month. Brighter means more roles posted. Striped means there's no readable job board, so the value is unknown, not zero. |
-| **Live open roles** | Every open role, read straight from the company's own board (Greenhouse, Lever, Ashby, Workable, Workday, SmartRecruiters and about a dozen more), with links to apply on their site. |
+| **Live open roles** | Every open role, read straight from the company's own board (Greenhouse, Lever, Ashby, Workable, Workday, SmartRecruiters and about a dozen more), with links to apply on their site. Companies without a board get the roles on their careers page read every night, or a clear "no openings right now". |
+| **Not only for programmers** | Each role is sorted into 65 role types from its title (support, customer success, sales, operations, project management, QA, technical writing, recruiting, teaching, AI training, virtual assistant and more). Filter companies and roles by type. |
+| **Company context** | Culture page, headquarters on a small globe, and news and releases from the company's own feeds, with an alert when something is recent. |
+| **Open in Elevé** | One click opens [Elevé](https://eleve.cyclebyte.dev), Cyclebyte's free résumé scanner, with that job filled in. |
 | **Worldwide status with evidence** | Each company is *Sourced*, *Unproven* or *Regional*, with a link to the evidence and its date. |
-| **Filters that matter** | Search, worldwide status, tech stack, company size, remote model, *Hiring now*, and *ATS warning* for applications that go through a third-party platform. Sort by open roles, new in the last 30 days, or fit with your stack. |
-| **Your own layer** | Watchlist, *applied* marks, and private notes, all saved in your browser only. |
+| **Filters that matter** | Search, worldwide status, role type, tech stack, company size, remote model, *Hiring now*, and *ATS warning* for applications that go through a third-party platform. One click clears them all. Sort by open roles, new in the last 30 days, or fit with your stack. |
+| **Your own layer** | Watchlist, *applied* marks, private notes and your own layout (hide, reorder and resize sections; save named views), all saved in your browser only. Hover or tap anything to see what it means. |
 | **A guided tour** | An interactive spotlight tour on the real data. It runs on your first visit, and you can replay it any time from **? How to use**. |
 | **Optional Claude** | Bring your own Claude API key to check which new roles are truly worldwide and score them against your profile. The key goes from your browser to Anthropic only. |
 
@@ -86,10 +89,12 @@ The page shows a lot at once, so it comes with a 14-step guided tour. It spotlig
 ```
  companies.json ──► discover ──► job_boards.json
  (569 companies)    (weekly)     (which board each company uses)
+                ──► enrich   ──► company_links.json
+                    (weekly)     (culture page, news feeds, HQ from Wikidata)
                                         │
                                         ▼
                          nightly scan (no AI, no keys)
-               Greenhouse · Lever · Ashby · Workday · …  + careers pages
+               Greenhouse · Lever · Ashby · Workday · …  + careers pages + news feeds
                                         │
                                         ▼
                      PostgreSQL: postings, events, snapshots
@@ -103,6 +108,7 @@ The page shows a lot at once, so it comes with a 14-step guided tour. It spotlig
                    └─ optional: your Claude key ──► api.anthropic.com
 ```
 
+- **Remote-only and followable.** Hybrid companies are left out, and so are companies with no job board or careers page to follow (`scanner/src/curate.js`, plus a hand list in `data/company_exclusions.json`). A site that blocked the check is kept until a check gets through.
 - **No guessing.** Unknown values show as unknown. Months before tracking began only count roles that were still open on the first scan, so they are faded.
 - **Safe scans.** A failed read changes nothing. A board that suddenly drops to zero must stay empty three nights before its roles close. Running a scan twice on one day is harmless.
 - **No build step.** The app in `web/` is plain ES modules and CSS. The server has one runtime dependency (`pg`).
@@ -161,10 +167,10 @@ Set `DATABASE_URL` to a Postgres where the user can create databases to also run
 
 | Path | What it is |
 |---|---|
-| [`web/`](web) | The app: `app.js` (matrix and detail), `tour.js` (guided tour), `ai-ui.js` + `claude.js` (optional Claude layer), `about.html`, `privacy.html` |
+| [`web/`](web) | The app: `app.js` (matrix and detail), `tour.js` (guided tour), `layout.js` (your layout), `tips.js` (tooltips), `globe.js`, `categories.js` (role types, shared with the server), `eleve.js`, `ai-ui.js` + `claude.js` (optional Claude layer), `about.html`, `privacy.html` |
 | [`scanner/`](scanner/README.md) | Board discovery, nightly scan, the web server and its API, owner sign-in and admin |
 | [`companies.json`](companies.json) | The seed list of 569 companies with their evidence and data-quality flags |
-| [`data/`](data) | Source CSV, discovered job boards and hand-checked overrides |
+| [`data/`](data) | Source CSV, discovered job boards, company links (culture, feeds, HQ), hand-checked overrides and exclusions |
 | [`deploy/`](deploy/README.md) | Docker Compose, or systemd + Caddy on one server |
 | [`PROJECT.md`](PROJECT.md) | Requirements, architecture and milestones |
 | [`ats/`](ats/README.md) | A separate project in the same repo: a private, rule-based résumé scanner that runs entirely in the browser |
@@ -175,8 +181,8 @@ Everything is public and read-only. The main endpoints:
 
 | Endpoint | Returns |
 |---|---|
-| `GET /api/pulse` | Every company with open roles, 12 months of roles posted by department, and 14 days of new/closed |
-| `GET /api/companies/:id` | One company's boards, open and recently closed roles, and 30 days of activity |
+| `GET /api/pulse` | Every company with open roles, roles per role type, 12 months of roles posted by department, 14 days of new/closed, culture link, HQ and latest news date |
+| `GET /api/companies/:id` | One company's boards, open and recently closed roles, roles read off its careers page, recent news, and 30 days of activity |
 | `GET /api/postings` | Postings, filterable by company, date and state, paged |
 | `GET /api/open` | Every open posting in a compact form |
 | `GET /health` | Scan health, with HTTP 503 when the last scan failed or is late |
