@@ -1,6 +1,8 @@
-// Your own layout (issue #61): show or hide sections, reorder them (drag and drop, or the
+// Your own layout (issues #61, #78): show or hide sections, reorder them (drag and drop, or the
 // ↑ ↓ buttons), size the charts and the side panel, make the matrix compact, and save the
-// arrangement as named views. Kept in this browser's IndexedDB like the rest of your data.
+// arrangement as named views. "Edit layout" does all of that on the page itself: drag a
+// section by its bar, close it with ×, add it back from "+ Add", drag the bottom edge of the
+// charts to resize them, then save the view. Kept in this browser's IndexedDB.
 
 import { h } from './dom.js';
 import * as store from './store.js';
@@ -46,12 +48,12 @@ export function createLayout({ onChange }) {
     root.setProperty('--aside-w', `${L.asideW}px`);
     document.body.classList.toggle('compact', L.compact);
   }
-  function change(patch, { quiet = false } = {}) {
+  function change(patch, { quiet = false, redraw = true } = {}) {
     L = clean({ ...L, ...patch });
     apply();
     persist();
     if (!quiet) onChange();
-    if (dialog.open) renderDialog();
+    if (dialog.open && redraw) renderDialog();
   }
 
   async function load() {
@@ -117,9 +119,14 @@ export function createLayout({ onChange }) {
       h('button', { class: 'jb up', type: 'button', disabled: i === 0, 'aria-label': `Move ${def.items[id]} up`, title: 'Move up', onclick: () => move(g, id, -1) }, '↑'),
       h('button', { class: 'jb dn', type: 'button', disabled: i === L.order[g].length - 1, 'aria-label': `Move ${def.items[id]} down`, title: 'Move down', onclick: () => move(g, id, 1) }, '↓'))))));
 
-    const range = (label, key, min, max, step, unit) => h('label', { class: 'rng' }, h('span', null, label),
-      h('input', { type: 'range', min, max, step, value: L[key], oninput: (e) => change({ [key]: +e.target.value }, { quiet: key === 'asideW' }) }),
-      h('span', { class: 'm' }, `${L[key]}${unit}`));
+    // Redrawing the dialog while a slider is dragged would replace the slider under the
+    // pointer and end the drag after one step (issue #84), so only its number is updated.
+    const range = (label, key, min, max, step, unit) => {
+      const out = h('span', { class: 'm' }, `${L[key]}${unit}`);
+      return h('label', { class: 'rng' }, h('span', null, label),
+        h('input', { type: 'range', min, max, step, value: L[key], oninput: (e) => { change({ [key]: +e.target.value }, { quiet: key === 'asideW', redraw: false }); out.textContent = `${L[key]}${unit}`; } }),
+        out);
+    };
 
     const viewList = Object.keys(views).sort((a, b) => a.localeCompare(b));
     dialog.replaceChildren(
@@ -150,6 +157,82 @@ export function createLayout({ onChange }) {
   }
   function open() { renderDialog(); dialog.showModal(); }
 
-  const button = h('button', { class: 'sg sm layout-btn', type: 'button', title: 'Show, hide, reorder and resize sections; save views', onclick: open }, '▦ Layout');
-  return { load, apply, arrange, visible, splitter, dialog, button, open, get: () => L };
+  // ---------- editing on the page (issue #78) ----------
+  let editing = false, pageDrag = null;
+  const editBar = h('div', { class: 'editbar', role: 'toolbar', 'aria-label': 'Edit layout', hidden: true });
+  function setEditing(on) {
+    editing = on;
+    document.body.classList.toggle('editing', on);
+    editBar.hidden = !on;
+    button.textContent = on ? '✓ Done editing' : '▦ Layout';
+    button.classList.toggle('on', on);
+    renderEditBar();
+    onChange();
+  }
+  function renderEditBar() {
+    if (!editing) return;
+    const hidden = Object.entries(GROUPS).flatMap(([g, def]) => L.order[g].filter((id) => L.hidden[id]).map((id) => [g, id, def.items[id]]));
+    const viewList = Object.keys(views).sort((a, b) => a.localeCompare(b));
+    const name = h('input', { type: 'text', class: 'inp sm', placeholder: 'View name', 'aria-label': 'View name', maxlength: '40' });
+    editBar.replaceChildren(...[
+      h('strong', null, 'Editing layout'),
+      h('span', { class: 'mut' }, 'Drag a section by its bar · × closes it · drag the line under the charts to resize'),
+      hidden.length ? h('select', { class: 'se sm', 'aria-label': 'Add a section back', onchange: (e) => { const id = e.target.value; if (id) change({ hidden: { ...L.hidden, [id]: false } }); renderEditBar(); } },
+        h('option', { value: '' }, `+ Add (${hidden.length})`), hidden.map(([g, id, label]) => h('option', { value: id }, `${GROUPS[g].label}: ${label}`))) : null,
+      viewList.length ? h('select', { class: 'se sm', 'aria-label': 'Use a saved view', onchange: (e) => { if (e.target.value) change(structuredClone(views[e.target.value])); renderEditBar(); } },
+        h('option', { value: '' }, 'Saved views…'), viewList.map((v) => h('option', { value: v }, v))) : null,
+      h('form', { class: 'vsave', onsubmit: (e) => {
+        e.preventDefault();
+        const n = name.value.trim().slice(0, 40);
+        if (!n) { name.focus(); return; }
+        views[n] = structuredClone(L);
+        store.put('kv', 'layoutViews', views).catch(() => {});
+        renderEditBar();
+      } }, name, h('button', { class: 'sg sm', type: 'submit' }, 'Save view')),
+      h('button', { class: 'sg sm', type: 'button', onclick: () => { change(DEFAULT()); renderEditBar(); } }, 'Reset'),
+      h('button', { class: 'sg sm', type: 'button', onclick: open }, 'More…'),
+      h('button', { class: 'sg sm on', type: 'button', onclick: () => setEditing(false) }, 'Done')].filter(Boolean));
+  }
+  /** Adds the editing handles to the sections of a group already on the page. */
+  function decorate(container, group) {
+    if (!editing || !container) return;
+    const def = GROUPS[group];
+    for (const sec of container.querySelectorAll(':scope > [data-sec]')) {
+      const id = sec.dataset.sec;
+      if (!def.items[id]) continue;
+      sec.classList.add('editable');
+      sec.prepend(h('div', { class: 'edh', draggable: 'true', title: 'Drag to move',
+        ondragstart: (e) => { pageDrag = { group, id }; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', id); sec.classList.add('dragging'); },
+        ondragend: () => { pageDrag = null; sec.classList.remove('dragging'); } },
+      h('span', { class: 'grip', 'aria-hidden': 'true' }, '⋮⋮'), h('span', null, def.items[id]),
+      h('button', { class: 'jb', type: 'button', 'aria-label': `Move ${def.items[id]} earlier`, onclick: () => move(group, id, -1) }, group === 'top' ? '←' : '↑'),
+      h('button', { class: 'jb', type: 'button', 'aria-label': `Move ${def.items[id]} later`, onclick: () => move(group, id, 1) }, group === 'top' ? '→' : '↓'),
+      h('button', { class: 'jb', type: 'button', 'aria-label': `Close ${def.items[id]}`, title: 'Close (add it back from + Add)', onclick: () => { change({ hidden: { ...L.hidden, [id]: true } }); renderEditBar(); } }, '×')));
+      sec.addEventListener('dragover', (e) => { if (pageDrag?.group === group && pageDrag.id !== id) { e.preventDefault(); sec.classList.add('over'); } });
+      sec.addEventListener('dragleave', () => sec.classList.remove('over'));
+      sec.addEventListener('drop', (e) => {
+        e.preventDefault(); sec.classList.remove('over');
+        if (pageDrag?.group !== group || pageDrag.id === id) return;
+        const o = L.order[group].filter((x) => x !== pageDrag.id);
+        o.splice(o.indexOf(id), 0, pageDrag.id);
+        pageDrag = null;
+        change({ order: { ...L.order, [group]: o } });
+      });
+    }
+    if (group === 'top') {
+      container.append(h('div', { class: 'resize-h', role: 'separator', 'aria-orientation': 'horizontal', tabindex: '0', 'aria-label': 'Chart height', title: 'Drag to change the chart height (or use ↑ ↓)',
+        onkeydown: (e) => { const d = e.key === 'ArrowUp' ? -8 : e.key === 'ArrowDown' ? 8 : 0; if (d) { e.preventDefault(); change({ chartH: L.chartH + d }, { quiet: true }); } },
+        onpointerdown: (e) => {
+          e.preventDefault();
+          const el = e.currentTarget; el.setPointerCapture(e.pointerId);
+          const y0 = e.clientY, h0 = L.chartH;
+          const mv = (ev) => change({ chartH: h0 + (ev.clientY - y0) }, { quiet: true });
+          const up = () => { el.removeEventListener('pointermove', mv); el.removeEventListener('pointerup', up); };
+          el.addEventListener('pointermove', mv); el.addEventListener('pointerup', up);
+        } }));
+    }
+  }
+
+  const button = h('button', { class: 'sg sm layout-btn', type: 'button', title: 'Edit the layout on the page: drag sections, close them, add them back, resize, save views', onclick: () => setEditing(!editing) }, '▦ Layout');
+  return { load, apply, arrange, visible, splitter, dialog, button, open, decorate, editBar, get editing() { return editing; }, get: () => L };
 }

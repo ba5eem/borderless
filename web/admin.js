@@ -42,6 +42,8 @@ export function createOwner({ companyName, selectCompany, reloadPulse, uploadLab
     button.textContent = O.signedIn ? 'Admin' : 'Sign in';
     button.title = O.signedIn ? 'Owner admin' : 'Owner sign-in (only the owner has an account)';
     button.classList.toggle('on', O.signedIn);
+    // Visitors have no accounts, so a server without owner sign-in shows no button at all.
+    button.hidden = !O.signedIn && O.me != null && !O.available && location.hash !== '#owner';
   }
   button.addEventListener('click', () => open());
 
@@ -82,7 +84,10 @@ export function createOwner({ companyName, selectCompany, reloadPulse, uploadLab
 
   // ---------- sign-in ----------
   function signInForm() {
-    if (O.me && !O.available) return [h('section', null, h('p', null, 'Owner sign-in is not set up on this server.'))];
+    const noAccounts = h('p', { class: 'mut hint' }, 'Visitors don’t need an account: your watchlist, applications, stats and Claude key stay in this browser. To move them to another browser, use ✦ Settings → Export backup, then Import backup there.');
+    if (O.me && !O.available) return [h('section', null,
+      h('p', null, 'Owner sign-in is off on this server. It is only for whoever runs the server, to rescan and edit companies; it turns on when ADMIN_EMAIL, MAIL_FROM and RESEND_API_KEY are set in the server config (see deploy/README.md).'),
+      noAccounts)];
     const email = h('input', { id: 'o-email', class: 'inp', type: 'email', autocomplete: 'email', value: O.email, required: true });
     const code = h('input', { id: 'o-code', class: 'inp', inputmode: 'numeric', autocomplete: 'one-time-code', pattern: '[0-9]{6}', maxlength: '6', placeholder: '6 digits' });
     const ask = async (e) => {
@@ -103,7 +108,8 @@ export function createOwner({ companyName, selectCompany, reloadPulse, uploadLab
       } catch (err) { say(err.message); }
     };
     return [h('section', null,
-      h('p', { class: 'mut hint' }, 'Only the owner has an account. Everything else on Borderless works without signing in.'),
+      h('p', { class: 'mut hint' }, 'Only the owner of this server has an account, to rescan and edit companies.'),
+      noAccounts,
       O.step === 'email'
         ? h('form', { onsubmit: ask }, field('o-email', 'Email', email), h('button', { class: 'sg on', type: 'submit' }, 'Email me a code'))
         : h('form', { onsubmit: verify }, h('p', null, 'Code sent to ', h('strong', null, O.email), ' if it may sign in.'), field('o-code', 'Code', code, 'Works once, for 10 minutes.'),

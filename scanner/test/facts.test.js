@@ -1,0 +1,73 @@
+// Facts read from postings without AI (issues #82, #83).
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { jobFacts, remoteLimit, yearsAsked, seniorityOf, salaryOf, employmentOf, salaryText } from '../../web/facts.js';
+
+test('remote limited to a country by the description (Kake) or the location field', () => {
+  const kake = remoteLimit({ location: 'Remote', description: 'About the role\nLocation: Remote within the United States.\nWe build tools.' });
+  assert.equal(kake.scope, 'country');
+  assert.equal(kake.where, 'United States');
+  assert.match(kake.quote, /Remote within the United States/);
+  assert.equal(remoteLimit({ location: 'Massachusetts Remote' }).where, 'United States');
+  assert.equal(remoteLimit({ location: 'Remote - US' }).where, 'United States');
+  assert.equal(remoteLimit({ location: 'Philippines Remote' }).where, 'Philippines');
+  assert.equal(remoteLimit({ location: 'Bengaluru' }).where, 'India');
+  assert.equal(remoteLimit({ location: 'Remote - EMEA' }).scope, 'region');
+  assert.equal(remoteLimit({ location: 'Remote - US; Remote - Canada' }).scope, 'region');
+  assert.equal(remoteLimit({ location: 'Remote', description: 'You must be located in Canada to apply.' }).where, 'Canada');
+  assert.equal(remoteLimit({ location: 'Remote', description: 'Candidates must be legally authorized to work in the US.' }).where, 'United States');
+  assert.equal(remoteLimit({ location: 'Remote', description: 'We are hiring US-based candidates only.' }).where, 'United States');
+  assert.equal(remoteLimit({ location: 'Remote', description: 'Remote in Latin America, any country.' }).where, 'LATAM', 'a region, even with any country in it');
+});
+
+test('worldwide roles and plain text are not limited', () => {
+  assert.equal(remoteLimit({ location: 'Remote - Global' }), null);
+  assert.equal(remoteLimit({ location: 'Anywhere' }), null);
+  assert.equal(remoteLimit({ location: 'Remote', description: 'Join us in building the future. Work from anywhere in the world.' }), null);
+  assert.equal(remoteLimit({ location: 'Remote', description: 'Come work with us in a friendly team.' }), null, '"us" the pronoun is not the United States');
+  assert.equal(remoteLimit({ location: 'Remote', description: 'Help us grow in Europe and beyond.' }), null);
+  assert.equal(remoteLimit({}), null);
+});
+
+test('years of experience: ranges, plus signs, words and minimums', () => {
+  assert.equal(yearsAsked('5+ years of experience with Python'), 5);
+  assert.equal(yearsAsked('3-5 years of professional experience'), 3);
+  assert.equal(yearsAsked('At least four years in support'), 4);
+  assert.equal(yearsAsked('Minimum of 2 years'), 2);
+  assert.equal(yearsAsked('7 years of backend engineering experience'), 7);
+  assert.equal(yearsAsked('We have been around for 10 years.'), null);
+  assert.equal(yearsAsked(''), null);
+});
+
+test('seniority from the title', () => {
+  assert.equal(seniorityOf('Senior Data Engineer'), 'senior');
+  assert.equal(seniorityOf('Staff Software Engineer - Infra & Database'), 'staff');
+  assert.equal(seniorityOf('Sr. Product Designer'), 'senior');
+  assert.equal(seniorityOf('Software Engineer II'), 'mid');
+  assert.equal(seniorityOf('Junior Support Agent'), 'junior');
+  assert.equal(seniorityOf('Head of Growth'), 'director');
+  assert.equal(seniorityOf('Customer Support Specialist'), null);
+});
+
+test('salary ranges in several forms', () => {
+  assert.deepEqual(salaryOf('The range is $120,000 - $150,000 per year.'), { min: 120000, max: 150000, cur: 'USD', per: 'year' });
+  assert.deepEqual(salaryOf('Pay: $120K–$150K'), { min: 120000, max: 150000, cur: 'USD', per: 'year' });
+  assert.deepEqual(salaryOf('€60.000 - €75.000'), { min: 60000, max: 75000, cur: 'EUR', per: 'year' });
+  assert.deepEqual(salaryOf('$25 - $35 per hour'), { min: 25, max: 35, cur: 'USD', per: 'hour' });
+  assert.deepEqual(salaryOf('CAD 90,000 to 110,000'), { min: 90000, max: 110000, cur: 'CAD', per: 'year' });
+  assert.equal(salaryOf('We have 3 - 5 offices'), null);
+  assert.equal(salaryText({ min: 120000, max: 150000, cur: 'USD', per: 'year' }), '$120k–150k/yr');
+});
+
+test('employment type and the whole fact set', () => {
+  assert.equal(employmentOf('This is a full-time role.'), 'full_time');
+  assert.equal(employmentOf('', 'Contract Data Analyst'), 'contract');
+  assert.equal(employmentOf('Part-time, 20 hours a week'), 'part_time');
+  const f = jobFacts({ title: 'Senior Data Engineer', location: 'Remote', description: 'Remote within the United States. 5+ years of experience. $150,000 - $180,000. Full-time.' });
+  assert.equal(f.years, 5);
+  assert.equal(f.seniority, 'senior');
+  assert.equal(f.salary.min, 150000);
+  assert.equal(f.type, 'full_time');
+  assert.equal(f.limit.where, 'United States');
+});

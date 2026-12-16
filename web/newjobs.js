@@ -1,17 +1,25 @@
 // "New jobs" popup: roles that opened since this browser last looked, so you can apply right away.
 // The scan runs hourly; this checks /api/postings/new on load and every few minutes while the tab
 // is visible. The "seen up to" mark is a posting id kept in this browser only (IndexedDB kv).
+//
+// Closing it marks the jobs seen, but they are kept for a week under "Earlier", and the
+// "New jobs" button in the bar always reopens it (issue #75). Roles found on HiringCafe with
+// your Claude key are added here too (issue #88).
 
-import { h, safeUrl, fmtDay, num } from './dom.js';
+import { h, fmtDay, num } from './dom.js';
 import * as store from './store.js';
+import { freshClass, ageText, factChips, jobActions, appliedBefore, limitFits } from './jobui.js';
 
 const KEY = 'newJobsSeen';
+const RECENT_KEY = 'newJobsRecent';
+const RECENT_DAYS = 7;
+const RECENT_MAX = 300;
 const POLL_MS = 5 * 60_000;
 
-export function createNewJobs({ busy = () => false, companyName, selectCompany, isWatched, isApplied, toggleApplied, openPosting }) {
-  const N = { seen: null, latest: null, total: 0, postings: [], timer: null };
+export function createNewJobs({ busy = () => false, companyName, selectCompany, isWatched, openPosting, tracker, profile = () => null, onChange = () => {} }) {
+  const N = { seen: null, latest: null, total: 0, postings: [], recent: [], extra: [], timer: null, showLimited: false };
   const dialog = h('dialog', { class: 'settings newjobs', 'aria-label': 'New jobs' });
-  const button = h('button', { class: 'sg sm newjobs-btn', type: 'button', hidden: true, title: 'Roles that opened since you last looked', onclick: () => show() });
+  const button = h('button', { class: 'sg sm newjobs-btn', type: 'button', title: 'New roles since you last looked, and the ones from earlier this week', onclick: () => show() });
 
   // Only closing it yourself marks the jobs seen; another dialog (the tour) closing it does not.
   let dismissed = false;
@@ -19,11 +27,24 @@ export function createNewJobs({ busy = () => false, companyName, selectCompany, 
   dialog.addEventListener('cancel', () => { dismissed = true; });
   dialog.addEventListener('close', () => { if (dismissed) markSeen(); dismissed = false; });
 
+  const keyOf = (p) => (p.source ? `${p.source}:${p.url}` : String(p.id));
+  async function remember(list) {
+    const cutoff = Date.now() - RECENT_DAYS * 86400000;
+    const by = new Map(N.recent.map((p) => [keyOf(p), p]));
+    for (const p of list) by.set(keyOf(p), { ...p, seenAt: p.seenAt ?? new Date().toISOString() });
+    N.recent = [...by.values()].filter((p) => Date.parse(p.seenAt) >= cutoff).sort((a, b) => b.seenAt.localeCompare(a.seenAt)).slice(0, RECENT_MAX);
+    await store.put('kv', RECENT_KEY, N.recent).catch(() => {});
+  }
+
   async function markSeen() {
-    if (N.latest === null || N.latest === N.seen) return;
-    N.seen = N.latest; N.total = 0; N.postings = [];
+    const batch = [...N.postings, ...N.extra];
+    if (batch.length) await remember(batch);
+    N.extra = [];
+    if (N.latest !== null && N.latest !== N.seen) {
+      N.seen = N.latest; N.total = 0; N.postings = [];
+      await store.put('kv', KEY, N.seen).catch(() => {});
+    }
     renderButton();
-    await store.put('kv', KEY, N.seen).catch(() => {});
   }
 
   async function check({ popup = true } = {}) {
@@ -37,19 +58,36 @@ export function createNewJobs({ busy = () => false, companyName, selectCompany, 
         // First visit: start counting from now rather than showing every open role.
         N.seen = d.latest;
         await store.put('kv', KEY, N.seen).catch(() => {});
+        renderButton();
         return;
       }
-      const grew = d.total > N.total;
+      const before = count();
       N.total = d.total; N.postings = d.postings;
       renderButton();
       if (dialog.open) render();
-      else if (popup && grew && N.total > 0) show();
+      else if (popup && count() > before && count() > 0) show();
     } catch { /* offline or server restarting: try again next time */ }
   }
 
+  /** Roles found elsewhere (HiringCafe) that Borderless does not have. */
+  function addExtra(list, { popup = true } = {}) {
+    const known = new Set([...N.extra, ...N.recent].map(keyOf));
+    const fresh = list.filter((p) => !known.has(keyOf(p)));
+    if (!fresh.length) return 0;
+    N.extra = [...fresh, ...N.extra];
+    renderButton();
+    if (dialog.open) render();
+    else if (popup) show();
+    return fresh.length;
+  }
+
+  const visible = (p) => N.showLimited || limitFits(p.facts?.limit, profile()) !== 'no';
+  const count = () => N.postings.filter(visible).length + (N.total - N.postings.length) + N.extra.filter(visible).length;
+
   function renderButton() {
-    button.hidden = !N.total;
-    button.textContent = `● ${num(N.total)} new`;
+    const n = count();
+    button.textContent = n ? `● ${num(n)} new` : 'New jobs';
+    button.classList.toggle('has', n > 0);
   }
 
   function show() {
@@ -59,41 +97,64 @@ export function createNewJobs({ busy = () => false, companyName, selectCompany, 
     if (!dialog.open) dialog.showModal();
   }
 
+  const job = (p) => ({ id: p.source ? null : p.id, key: p.source ? `url:${p.url}` : undefined, title: p.title, company: p.companies?.[0] ?? null, companyName: p.companyName ?? (p.companies ?? []).map(companyName).join(' / '), url: p.url, platform: p.platform, source: p.source, jd: p.jd });
+
   function row(p) {
-    const ap = isApplied(p.id);
     const cos = p.companies ?? [];
-    return h('div', { class: 'nrow' + (cos.some(isWatched) ? ' w' : '') },
+    const watched = cos.some(isWatched);
+    const fr = freshClass({ posted: p.posted_on ?? p.posted, firstSeen: p.first_seen ?? p.firstSeen });
+    const j = job(p);
+    return h('div', { class: `nrow ${fr.cls}` + (watched ? ' w' : '') + (tracker.isApplied(j) ? ' ap' : '') },
       h('div', { class: 'nmain' },
-        h('div', { class: 'ntitle' }, cos.some(isWatched) ? h('span', { class: 'star', title: 'On your watchlist' }, '★ ') : null, p.title),
+        h('div', { class: 'ntitle', title: fr.tip }, watched ? h('span', { class: 'star', title: 'On your watchlist' }, '★ ') : null, h('span', { class: 'fresh-t' }, p.title),
+          p.source ? h('span', { class: 'src-tag', title: 'Found on HiringCafe with your Claude key; not tracked by Borderless' }, 'HiringCafe') : null),
         h('div', { class: 'mut nmeta' },
-          cos.map((id, i) => [i ? ' / ' : '', h('button', { class: 'co', type: 'button', onclick: () => { dismiss(); selectCompany(id); } }, companyName(id))]),
-          p.location ? ` · ${p.location}` : '', p.workplace ? ` · ${p.workplace}` : '', ` · seen ${fmtDay(p.first_seen)}`)),
-      h('div', { class: 'nact' },
-        safeUrl(p.url) && h('a', { class: 'jb apply', href: safeUrl(p.url), target: '_blank', rel: 'noopener noreferrer', onclick: () => { if (!isApplied(p.id)) { toggleApplied(p.id); render(); } } }, 'Apply ↗'),
-        h('button', { class: 'jb', type: 'button', onclick: () => openPosting(p.id) }, 'Read'),
-        h('button', { class: 'jb', type: 'button', 'aria-pressed': String(ap), title: 'Remember that you applied (this browser only)', onclick: () => { toggleApplied(p.id); render(); } }, ap ? 'Applied ✓' : 'Mark applied')));
+          cos.length ? cos.map((id, i) => [i ? ' / ' : '', h('button', { class: 'co', type: 'button', onclick: () => { dismiss(); selectCompany(id); } }, companyName(id))]) : h('span', null, p.companyName ?? ''),
+          p.location ? ` · ${p.location}` : '', p.workplace ? ` · ${p.workplace}` : '',
+          ' · ', h('span', { class: 'm age', title: fr.tip }, ageText(fr.age)),
+          p.first_seen ? ` · seen ${fmtDay(p.first_seen)}` : '',
+          ' ', cos.length ? appliedBefore(tracker, cos[0], { exceptKey: j.id != null ? String(j.id) : undefined }) : null),
+        factChips(p.facts, { profile: profile(), platform: p.source ? null : p.platform })),
+      h('div', { class: 'nact' }, jobActions(j, { tracker, openPosting, onChange: () => { render(); onChange(); } })));
+  }
+
+  function section(title, list) {
+    const shown = list.filter(visible);
+    const hidden = list.length - shown.length;
+    // Watchlist companies first, then newest first.
+    shown.sort((a, b) => ((b.companies ?? []).some(isWatched) - (a.companies ?? []).some(isWatched)) || String(b.first_seen ?? b.seenAt ?? '').localeCompare(String(a.first_seen ?? a.seenAt ?? '')) || (b.id ?? 0) - (a.id ?? 0));
+    return [title ? h('h3', { class: 'h nsec' }, title, h('span', { class: 'mut' }, ` · ${shown.length}`)) : null, h('div', { class: 'nlist' }, shown.map(row)),
+      hidden ? h('p', { class: 'mut nnote' }, `${hidden} limited to a country or region you can’t work from, hidden. `) : null];
   }
 
   function render() {
-    // Watchlist companies first, then newest first.
-    const list = [...N.postings].sort((a, b) => ((b.companies ?? []).some(isWatched) - (a.companies ?? []).some(isWatched)) || b.id - a.id);
-    dialog.replaceChildren(
+    const fresh = [...N.extra, ...N.postings];
+    const shownKeys = new Set(fresh.map(keyOf));
+    const earlier = N.recent.filter((p) => !shownKeys.has(keyOf(p)));
+    const n = count();
+    const limited = [...fresh, ...earlier].filter((p) => limitFits(p.facts?.limit, profile()) === 'no').length;
+    dialog.replaceChildren(...[
       h('div', { class: 'shead' },
-        h('h2', null, N.total ? `${num(N.total)} new ${N.total === 1 ? 'job' : 'jobs'} since you last looked` : 'No new jobs'),
+        h('h2', null, n ? `${num(n)} new ${n === 1 ? 'job' : 'jobs'} since you last looked` : 'No new jobs since you last looked'),
         h('button', { class: 'jb', type: 'button', onclick: () => dismiss() }, 'Done')),
-      h('p', { class: 'mut nnote' }, 'Boards are scanned every hour. Closing this marks them as seen. Apply opens the posting and marks it applied.'),
-      h('div', { class: 'nlist' }, list.map(row)),
+      h('p', { class: 'mut nnote' }, 'Boards are scanned every hour. Closing this marks them seen; they stay under “Earlier” for a week and the New jobs button brings this back. Brighter titles are newer. Apply opens the posting and marks it applied.',
+        limited ? [' ', h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: N.showLimited, onchange: (e) => { N.showLimited = e.target.checked; render(); renderButton(); } }), ` Show ${limited} limited to places outside your ✦ profile`)] : null),
+      section(null, fresh),
       N.total > N.postings.length ? h('p', { class: 'mut nnote' }, `Showing the newest ${num(N.postings.length)}.`) : null,
-    );
+      earlier.length ? section(`Earlier this week`, earlier) : null,
+      !fresh.length && !earlier.length ? h('p', { class: 'mut nnote' }, 'Nothing yet. New roles show up here as the hourly scan finds them.') : null,
+    ].flat().filter(Boolean));
   }
 
   async function init() {
-    const saved = await store.get('kv', KEY).catch(() => undefined);
+    const [saved, recent] = await Promise.all([store.get('kv', KEY).catch(() => undefined), store.get('kv', RECENT_KEY).catch(() => null)]);
     N.seen = Number.isSafeInteger(saved) ? saved : null;
+    N.recent = Array.isArray(recent) ? recent : [];
+    renderButton();
     await check();
     N.timer = setInterval(() => { if (document.visibilityState === 'visible') check(); }, POLL_MS);
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
   }
 
-  return { button, dialog, init, show };
+  return { button, dialog, init, show, addExtra, rerender: () => { renderButton(); if (dialog.open) render(); }, get recent() { return N.recent; } };
 }

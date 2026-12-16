@@ -144,6 +144,13 @@ test('company detail has open roles with states, closed roles and 30 days', { sk
   assert.equal(d.closed[0].closedOn, '2026-03-02');
   assert.equal(d.daily.length, 30);
   assert.equal(d.boards[0].trackedSince, '2026-03-01');
+  assert.ok(d.open.every((j) => j.platform === 'greenhouse'), 'each role says which system it is read from');
+  assert.ok(d.open.every((j) => j.facts && j.facts.v >= 1), 'facts read from the description');
+  // A row from before facts were stored gets them on the next read, and keeps them.
+  await db.query('UPDATE postings SET facts = NULL');
+  const again = (await get('/api/companies/acme')).json;
+  assert.ok(again.open.every((j) => j.facts && j.facts.v >= 1));
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM postings WHERE facts IS NULL AND closed_on IS NULL')).rows[0].n, 0);
   assert.equal((await get('/api/companies/nope')).status, 404);
   assert.equal((await get('/api/companies/..%2Fetc')).status, 404);
 });
@@ -178,6 +185,8 @@ test('new postings: latest mark on a first visit, then open roles opened after i
   assert.equal(r.json.total, 1);
   assert.deepEqual(r.json.postings.map((p) => p.url), ['https://jobs.test/d']);
   assert.deepEqual(r.json.postings[0].companies, ['acme']);
+  assert.ok(r.json.postings[0].facts, 'new postings carry their facts');
+  assert.equal(r.json.postings[0].fact_text, undefined, 'the description is not sent');
   assert.equal((await get(`/api/postings/new?after=${first.json.latest}`)).json.total, 0);
   assert.equal((await get('/api/postings/new?after=x')).status, 400);
 });
