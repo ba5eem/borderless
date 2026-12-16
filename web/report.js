@@ -1,5 +1,5 @@
 // Report a listing that should not be here (a hybrid role, a dead link, a duplicate...).
-// Signed in, the server files a GitHub issue for it, labelled from-app, bad-listing and
+// For the signed-in owner, the server files a GitHub issue for it, labelled from-app, bad-listing and
 // listing:<reason> (scanner/src/reports.js). Otherwise, or if the server has no GitHub token,
 // the dialog offers a pre-filled GitHub issue to send from your own account.
 // The role is then marked as reported in this browser and hidden from the roles lists.
@@ -57,7 +57,7 @@ function open(job, { tracker, onChange }) {
       done();
       return render();
     }
-    const why = status === 401 ? 'Issues are filed automatically only when you are signed in.'
+    const why = status === 401 || status === 403 ? 'Issues are filed automatically only for the signed-in owner.'
       : status === 503 ? `This server could not file it (${data?.error ?? 'no GitHub token'}).`
         : status === 429 ? data?.error ?? 'Too many reports this hour.'
           : status === 400 || status === 404 ? data?.error ?? 'The server refused the report.' : 'The server could not be reached.';

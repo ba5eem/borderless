@@ -322,14 +322,14 @@ export function createServer(db, { webDir = WEB_DIR, auth = createAuth(db), admi
 
     if (!session) throw new HttpError(401, 'Sign in first');
     if (p.startsWith('/api/research/')) return researchRoutes(req, p, body, session, send);
-    // A bad listing reported from the app becomes a GitHub issue. Any signed-in user may report.
+    if (session.role !== 'owner') throw new HttpError(403, 'Owner only');
+    // A bad listing reported from the app becomes a GitHub issue. Owner only: it is filed with the owner's token.
     if (p === '/api/reports') {
       if (!write) throw new HttpError(405, 'method not allowed');
       if (!reportLimit(`u:${session.userId ?? session.id}`)) throw new HttpError(429, 'Too many reports this hour. Try again later.');
       const r = await reports.report(session, body);
       return send(r.already ? 200 : 201, r);
     }
-    if (session.role !== 'owner') throw new HttpError(403, 'Owner only');
     if (p === '/api/auth/signout-everywhere' && write) {
       await auth.signOutEverywhere();
       return send(200, { signedIn: false }, { setCookie: clear });

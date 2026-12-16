@@ -1,4 +1,4 @@
-// Bad listings reported from the app: a signed-in user picks what is wrong with a role
+// Bad listings reported from the app: the signed-in owner picks what is wrong with a role
 // ("Hybrid", "Dead link", ...) and the server files a GitHub issue for it, labelled
 // from-app, bad-listing and listing:<reason>.
 //
