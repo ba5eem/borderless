@@ -166,7 +166,8 @@ test('Same inputs, versions and effective date → identical results', async () 
   const spell = await loadSpell();
   const job = 'Senior Engineer\nRequirements\n- React\n- AWS or GCP\n- 5+ years of experience';
   const a = await analyze({ file: readFix('clean.docx'), fileName: 'clean.docx', jobText: job }, { data, pdfjs, spell, effectiveDate: D });
-  const b = await analyze({ file: readFix('clean.docx'), fileName: 'clean.docx', jobText: job }, { data, pdfjs, spell, effectiveDate: D });
+  // cache: false so the second report is recomputed, not served from the results cache.
+  const b = await analyze({ file: readFix('clean.docx'), fileName: 'clean.docx', jobText: job }, { data, pdfjs, spell, effectiveDate: D, cache: false });
   delete a.timings; delete b.timings;
   assert.deepEqual(a, b);
   assert.equal(JSON.stringify(a), JSON.stringify(b));

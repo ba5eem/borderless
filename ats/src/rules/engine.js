@@ -24,11 +24,28 @@ const CAP_EXPLAIN = {
   job: 'Requires a job description.',
 };
 
-export function runRules(rules, ctx, { overrides = {}, onProgress = null, signal = null } = {}) {
+// Order rules so each runs after the rules it depends on (stable otherwise). A cycle is a
+// programming error in the catalog and throws.
+export function orderRules(rules) {
+  const byId = new Map(rules.map((r) => [r.id, r]));
+  const out = [], state = new Map();
+  const visit = (r) => {
+    if (state.get(r.id) === 2) return;
+    if (state.get(r.id) === 1) throw new Error(`Rule dependency cycle at ${r.id}`);
+    state.set(r.id, 1);
+    for (const d of r.dependsOn || []) if (byId.has(d)) visit(byId.get(d));
+    state.set(r.id, 2); out.push(r);
+  };
+  rules.forEach(visit);
+  return out;
+}
+
+export function runRules(rules, ctx, { overrides = {}, onProgress = null, signal = null, deadline = null } = {}) {
   const results = [];
   let i = 0;
-  for (const rule of rules) {
+  for (const rule of orderRules(rules)) {
     if (signal?.aborted) throw Object.assign(new Error('Scan cancelled'), { name: 'AbortError' });
+    if (deadline && Date.now() > deadline.at) throw Object.assign(new Error(`The scan took longer than the ${deadline.ms / 1000} s limit and was stopped.`), { name: 'TimeoutError' });
     onProgress?.({ phase: 'rules', done: i++, total: rules.length, rule: rule.id });
     const base = { ruleId: rule.id, ruleVersion: rule.version, name: rule.name, category: rule.category, subcategory: rule.subcategory, severity: rule.severity, weight: rule.weight ?? 1, evidenceClass: rule.evidenceClass, description: rule.description, recommendation: rule.recommendation, source: rule.source || null, sourceVerifiedAt: rule.sourceVerifiedAt || null, rootCause: rule.rootCause || null, items: [], confidence: null, message: null, data: null };
     if (rule.enabled === false || overrides.disabledRules?.includes(rule.id)) { results.push({ ...base, status: 'skipped', message: 'Rule disabled in configuration.', scored: false }); continue; }
@@ -36,6 +53,9 @@ export function runRules(rules, ctx, { overrides = {}, onProgress = null, signal
     if (rule.appliesTo && !rule.appliesTo.includes(ctx.doc.format)) { results.push({ ...base, status: 'not_applicable', message: `Applies to ${rule.appliesTo.join('/')} files only.`, scored: false }); continue; }
     const missing = (rule.requiredCapabilities || []).filter((c) => !hasCap(ctx, c));
     if (missing.length) { results.push({ ...base, status: 'skipped', unavailable: true, message: missing.map((c) => CAP_EXPLAIN[c] || `Requires capability: ${c}`).join(' '), scored: false }); continue; }
+    const statusOf = (id) => results.find((x) => x.ruleId === id)?.status;
+    const blockedBy = (rule.dependsOn || []).filter((d) => ['error', 'skipped', 'not_applicable'].includes(statusOf(d)));
+    if (blockedBy.length) { results.push({ ...base, status: 'skipped', message: `Depends on ${blockedBy.join(', ')}, which did not run (${blockedBy.map(statusOf).join(', ')}).`, scored: false }); continue; }
     let out;
     try { out = rule.check(ctx) || { status: 'pass' }; }
     catch (e) { results.push({ ...base, status: 'error', message: 'Rule failed to run: ' + (e?.message || e), scored: false }); continue; }
@@ -46,6 +66,8 @@ export function runRules(rules, ctx, { overrides = {}, onProgress = null, signal
     r.scored = !r.ignored && ['pass', 'warning', 'fail'].includes(r.status) && r.severity !== 'info' && r.category !== 'informational';
     results.push(r);
   }
+  const pos = new Map(rules.map((r, k) => [r.id, k]));
+  results.sort((a, b) => pos.get(a.ruleId) - pos.get(b.ruleId));
   // Root-cause grouping: only the most severe finding per root cause is scored.
   const byRoot = new Map();
   for (const r of results) {
@@ -68,7 +90,7 @@ function hasCap(ctx, c) {
 }
 
 export function ruleCatalog(rules) {
-  return rules.map((r) => ({ id: r.id, version: r.version, name: r.name, category: r.category, subcategory: r.subcategory, severity: r.severity, evidenceClass: r.evidenceClass, requiresJob: !!r.requiresJob, appliesTo: r.appliesTo || ['any'], requiredCapabilities: r.requiredCapabilities || [], description: r.description, recommendation: r.recommendation, source: r.source || null, sourceVerifiedAt: r.sourceVerifiedAt || null, rootCause: r.rootCause || null, rulesetVersion: RULESET_VERSION }));
+  return rules.map((r) => ({ id: r.id, version: r.version, name: r.name, category: r.category, subcategory: r.subcategory, severity: r.severity, evidenceClass: r.evidenceClass, requiresJob: !!r.requiresJob, dependsOn: r.dependsOn || [], appliesTo: r.appliesTo || ['any'], requiredCapabilities: r.requiredCapabilities || [], description: r.description, recommendation: r.recommendation, source: r.source || null, sourceVerifiedAt: r.sourceVerifiedAt || null, rootCause: r.rootCause || null, rulesetVersion: RULESET_VERSION }));
 }
 
 // Helpers shared by rule definitions

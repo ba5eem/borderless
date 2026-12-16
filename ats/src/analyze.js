@@ -36,18 +36,48 @@ export function getTaxonomy(data, custom = []) {
 const SEV_RANK = { critical: 4, high: 3, medium: 2, low: 1, info: 0 };
 const STATUS_RANK = { fail: 2, warning: 1, info: 0 };
 
+// Results cache keyed by a SHA-256 of the inputs, every option that affects the result, and all
+// version numbers. A hit returns a deep copy, so callers can never change the cached report.
+const CACHE_SIZE = 8;
+const resultCache = new Map();
+export function clearAnalysisCache() { resultCache.clear(); }
+async function cacheKey(input, options) {
+  const content = input.text != null ? 'text:' + input.text : input.file ? 'file:' + (await sha256Hex(input.file)) + ':' + (input.fileName || '') : 'none';
+  const opts = { effectiveDate: options.effectiveDate || null, profile: options.profile || null, provider: options.provider || null, config: options.config || null, eligibilityAnswers: options.eligibilityAnswers || null, overrides: options.overrides || null, customSkills: options.customSkills || null, userDictionary: options.userDictionary || null, spellingRegion: options.spellingRegion || null, limits: options.limits || null, spell: !!options.spell, pdfjs: !!options.pdfjs, correctedFrom: input.correctedFrom || null };
+  const versions = [SCANNER_VERSION, REPORT_SCHEMA_VERSION, RULESET_VERSION, SCORING_VERSION, TAXONOMY_VERSION, PROVIDER_PROFILES_VERSION, options.data?.onet?.meta?.version, options.data?.linguist?.meta?.commit];
+  return sha256Hex([content, input.jobText || '', input.jobUrl || '', JSON.stringify(opts), versions.join('|')].join('\u0000'));
+}
+
+// Default processing-time limit for one scan; options.limits.timeMs overrides it.
+export const DEFAULT_TIME_LIMIT_MS = 120_000;
+
 /**
- * @param {object} input { file?: Uint8Array, fileName?, text? (pasted resume), jobText?, jobUrl? }
+ * @param {object} input { file?: Uint8Array, fileName?, text? (pasted resume), jobText?, jobUrl?, correctedFrom?: { fileName, hash } }
  * @param {object} options { data:{onet,linguist}, pdfjs?, spell?, effectiveDate:'YYYY-MM-DD', profile?, provider?, config?,
  *   eligibilityAnswers?, overrides?, customSkills?, userDictionary?, spellingRegion?, limits?, onProgress?, signal? }
  */
 export async function analyze(input, options) {
+  // onProgress/signal callers want live progress, and a no-effective-date call depends on the clock.
+  const cacheable = options.cache !== false && options.effectiveDate && !options.onProgress && !options.signal;
+  const key = cacheable ? await cacheKey(input, options) : null;
+  if (key && resultCache.has(key)) { const hit = resultCache.get(key); resultCache.delete(key); resultCache.set(key, hit); return structuredClone(hit); }
+  const report = await analyzeUncached(input, options);
+  if (key) { resultCache.set(key, structuredClone(report)); while (resultCache.size > CACHE_SIZE) resultCache.delete(resultCache.keys().next().value); }
+  return report;
+}
+
+async function analyzeUncached(input, options) {
   const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  const timeMs = options.limits?.timeMs ?? DEFAULT_TIME_LIMIT_MS;
+  const deadline = { at: Date.now() + timeMs, ms: timeMs };
   const effectiveDate = options.effectiveDate || new Date().toISOString().slice(0, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(effectiveDate)) throw new Error('effectiveDate must be YYYY-MM-DD');
   const config = mergeConfig(options.config);
   const progress = (phase, extra = {}) => options.onProgress?.({ phase, ...extra });
-  const abortCheck = () => { if (options.signal?.aborted) throw Object.assign(new Error('Scan cancelled'), { name: 'AbortError' }); };
+  const abortCheck = () => {
+    if (options.signal?.aborted) throw Object.assign(new Error('Scan cancelled'), { name: 'AbortError' });
+    if (Date.now() > deadline.at) throw Object.assign(new Error(`The scan took longer than the ${timeMs / 1000} s limit and was stopped.`), { name: 'TimeoutError' });
+  };
 
   progress('ingest');
   const doc = input.text != null ? await ingest(input.text, { pasted: true, limits: options.limits }) : await ingest(input.file, { fileName: input.fileName, pdfjs: options.pdfjs, limits: options.limits });
@@ -83,7 +113,7 @@ export async function analyze(input, options) {
     rules = runRules(ALL_RULES.filter((r) => r.id === 'ATS-PARSE-001' || r.id === 'ATS-PARSE-002'), ctx, { overrides: options.overrides || {} });
   } else {
     progress('rules');
-    rules = runRules(ALL_RULES, ctx, { overrides: options.overrides || {}, onProgress: (p) => progress('rules', p), signal: options.signal });
+    rules = runRules(ALL_RULES, ctx, { overrides: options.overrides || {}, onProgress: (p) => progress('rules', p), signal: options.signal, deadline });
   }
   abortCheck();
 
@@ -114,7 +144,7 @@ export async function analyze(input, options) {
     schemaVersion: REPORT_SCHEMA_VERSION,
     versions: { scanner: SCANNER_VERSION, ruleset: RULESET_VERSION, scoring: SCORING_VERSION, taxonomy: TAXONOMY_VERSION, providerProfiles: PROVIDER_PROFILES_VERSION, onet: options.data.onet?.meta?.version || null, linguist: options.data.linguist?.meta?.commit || null },
     effectiveDate, inputHashes: hashes, config,
-    input: { fileName: doc.fileName, format: doc.format, byteLength: doc.byteLength, detected: doc.detected, pasted: doc.format === 'paste' },
+    input: { fileName: doc.fileName, format: doc.format, byteLength: doc.byteLength, detected: doc.detected, pasted: doc.format === 'paste', correctedFrom: input.correctedFrom || null },
     status: doc.status, blockedReason: doc.blockedReason, warnings: doc.warnings,
     language, extractionConfidence,
     document: summarizeDoc(doc),
@@ -155,7 +185,7 @@ function computeExtractionConfidence(doc, resume) {
 function summarizeDoc(doc) {
   return {
     format: doc.format, status: doc.status, capabilities: doc.capabilities,
-    lines: doc.lines.map((l) => ({ id: l.id, text: l.text, page: l.page, region: l.region, hidden: l.hidden, hiddenReason: l.hiddenReason, column: l.column ?? null, table: l.table ? l.table.id : null, fontSize: l.fontSize, bold: l.bold })),
+    lines: doc.lines.map((l) => ({ id: l.id, text: l.text, page: l.page, bbox: l.bbox ? l.bbox.map((v) => Math.round(v * 10) / 10) : null, region: l.region, hidden: l.hidden, hiddenReason: l.hiddenReason, column: l.column ?? null, table: l.table ? l.table.id : null, fontSize: l.fontSize, bold: l.bold })),
     extraction: doc.extraction, links: doc.links,
     layout: { pageCount: doc.layout.pageCount, pageCountSource: doc.layout.pageCountSource, columns: doc.layout.columns, tables: doc.layout.tables.length, textboxes: doc.layout.textboxes, images: doc.layout.images.length, margins: doc.layout.margins, fonts: Object.keys(doc.layout.fontsUsed), readingOrder: doc.layout.readingOrder },
   };

@@ -36,4 +36,20 @@ export function toMarkdown(report) {
   L.push('', '## Limitations', '', ...report.limitations.map((x) => `- ${x}`));
   return L.join('\n');
 }
+// The parsed resume itself (not the report): what a parser read, grouped by detected section.
+// Hidden lines are kept but labelled, so the export shows exactly what was extracted.
+export function toParsedText(report) {
+  const L = [];
+  const lines = report.document.lines;
+  const starts = new Map((report.resume.sections || []).filter((s) => s.headingLineIndex != null).map((s) => [s.headingLineIndex, s.type]));
+  let page = null;
+  lines.forEach((l, i) => {
+    if (l.page != null && l.page !== page) { if (page != null) L.push(''); L.push(`--- page ${l.page} ---`); page = l.page; }
+    if (starts.has(i)) L.push('', `[section: ${starts.get(i)}]`);
+    const tags = [l.hidden ? `hidden: ${l.hiddenReason || 'not visible'}` : null, l.region && l.region !== 'body' ? l.region : null].filter(Boolean);
+    L.push(tags.length ? `${l.text}    [${tags.join('; ')}]` : l.text);
+  });
+  return L.join('\n') + '\n';
+}
+
 export function toText(report) { return toMarkdown(report).replace(/\*\*|_|`/g, '').replace(/^#+\s*/gm, '').replace(/^\|---.*$/gm, ''); }

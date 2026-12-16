@@ -21,12 +21,22 @@ export function compareReports(a, b) {
   for (const r of b.rules) { const p = ra.get(r.ruleId); if (!p || rank[p.status] == null || rank[r.status] == null) continue; if (rank[r.status] < rank[p.status]) improved.push({ ruleId: r.ruleId, name: r.name, from: p.status, to: r.status }); else if (rank[r.status] > rank[p.status]) regressed.push({ ruleId: r.ruleId, name: r.name, from: p.status, to: r.status }); }
   const reqChanges = [];
   if (a.requirements && b.requirements && a.inputHashes.job === b.inputHashes.job) for (const r of b.requirements) { const p = a.requirements.find((x) => x.id === r.id); if (p && p.status !== r.status) reqChanges.push({ id: r.id, label: r.labels?.join(' OR ') || r.text, from: p.status, to: r.status }); }
+  // Rule catalog changes between the two scans: rules only one scan ran, and rules whose version
+  // differs (their logic changed, so a status change may come from the rule, not the resume).
+  const verA = new Map(a.rules.map((r) => [r.ruleId, r.ruleVersion ?? 1])), verB = new Map(b.rules.map((r) => [r.ruleId, r.ruleVersion ?? 1]));
+  const ruleChanges = {
+    added: [...verB.keys()].filter((id) => !verA.has(id)),
+    removed: [...verA.keys()].filter((id) => !verB.has(id)),
+    versionChanged: [...verB].filter(([id, v]) => verA.has(id) && verA.get(id) !== v).map(([id, v]) => ({ ruleId: id, from: verA.get(id), to: v })),
+  };
+  const changedIds = new Set(ruleChanges.versionChanged.map((x) => x.ruleId));
+  for (const x of [...improved, ...regressed]) if (changedIds.has(x.ruleId)) x.note = 'rule logic changed between these scans';
   const linesA = new Set(a.document.lines.map((l) => l.text.trim())), linesB = new Set(b.document.lines.map((l) => l.text.trim()));
   return {
     versions: v, sameJob: a.inputHashes.job === b.inputHashes.job, scores,
     keywordsAdded: [...skillsB].filter((x) => !skillsA.has(x)).sort(), keywordsRemoved: [...skillsA].filter((x) => !skillsB.has(x)).sort(),
     linesAdded: [...linesB].filter((x) => !linesA.has(x)), linesRemoved: [...linesA].filter((x) => !linesB.has(x)),
-    improved, regressed, requirementChanges: reqChanges,
+    improved, regressed, requirementChanges: reqChanges, ruleChanges,
     extraction: { a: { format: a.input.format, words: a.document.extraction.wordCount, confidence: a.extractionConfidence.document }, b: { format: b.input.format, words: b.document.extraction.wordCount, confidence: b.extractionConfidence.document } },
     note: v.compatible ? null : 'Rule, scoring or taxonomy versions differ: rescan both resumes with the current version before comparing scores.',
   };
