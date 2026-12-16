@@ -61,5 +61,9 @@ enum Launch {
         let v = a[i + 1]
         if v.hasPrefix("company:") { store.tab = .matrix; store.paths[.matrix] = [String(v.dropFirst(8))] }
         else if let t = Tab(rawValue: v) { store.tab = t }
+        // For the screenshot script: say the data is on screen, so it need not guess a wait.
+        if store.pulse != nil, let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
+            try? "ready".write(to: dir.appendingPathComponent("screenshot-ready"), atomically: true, encoding: .utf8)
+        }
     }
 }

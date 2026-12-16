@@ -7,7 +7,7 @@ OUT="${1:-build/screens}"; mkdir -p "$OUT"
 command -v xcodegen >/dev/null || brew install xcodegen
 xcodegen generate
 mkdir -p build
-if ! xcodebuild -project BorderlessPulse.xcodeproj -scheme BorderlessPulse -sdk iphonesimulator -configuration Debug \
+if ! xcodebuild -project BorderlessPulse.xcodeproj -scheme BorderlessPulse -sdk iphonesimulator -configuration Release \
   -derivedDataPath build/dd -destination 'generic/platform=iOS Simulator' build CODE_SIGNING_ALLOWED=NO > build/xcodebuild.log 2>&1; then
   cp build/xcodebuild.log "$OUT/" || true
   # One annotation per compiler error, so CI shows them on the right lines.
@@ -18,7 +18,7 @@ if ! xcodebuild -project BorderlessPulse.xcodeproj -scheme BorderlessPulse -sdk 
   tail -n 30 build/xcodebuild.log
   exit 1
 fi
-APP="build/dd/Build/Products/Debug-iphonesimulator/BorderlessPulse.app"
+APP="build/dd/Build/Products/Release-iphonesimulator/BorderlessPulse.app"
 BUNDLE=dev.cyclebyte.borderless.pulse
 # Smallest to largest: 375 pt (SE), ~393 pt, ~440 pt (Pro Max), iPad mini (744 pt).
 for want in "iPhone SE" "iPhone 16 \\(" "iPhone 16 Pro Max" "iPad mini"; do
@@ -29,14 +29,15 @@ for want in "iPhone SE" "iPhone 16 \\(" "iPhone 16 Pro Max" "iPad mini"; do
   xcrun simctl bootstatus "$UDID" -b
   xcrun simctl status_bar "$UDID" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 || true
   xcrun simctl install "$UDID" "$APP"
-  # Warm-up: the first launch on a fresh simulator is slow (caches, first network fetch).
-  xcrun simctl launch "$UDID" "$BUNDLE" -screen pulse || true
-  sleep 40
-  wait=20
+  DATA=$(xcrun simctl get_app_container "$UDID" "$BUNDLE" data)
   for s in pulse matrix matches watchlist company:gitlab company:stripe; do
     xcrun simctl terminate "$UDID" "$BUNDLE" 2>/dev/null || true
+    rm -f "$DATA/Documents/screenshot-ready"
     xcrun simctl launch "$UDID" "$BUNDLE" -screen "$s"
-    sleep $wait
+    # The app writes this file once the data is loaded and the screen is chosen (up to 2 minutes).
+    for _ in $(seq 1 120); do [ -f "$DATA/Documents/screenshot-ready" ] && break; sleep 1; done
+    [ -f "$DATA/Documents/screenshot-ready" ] || echo "::warning::$NAME $s: data did not load in time"
+    sleep 6  # navigation, company detail and fonts settle
     xcrun simctl io "$UDID" screenshot "$OUT/${NAME}_${s/:/-}.png"
   done
   xcrun simctl shutdown "$UDID" || true

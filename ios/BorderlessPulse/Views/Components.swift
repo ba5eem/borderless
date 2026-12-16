@@ -24,7 +24,7 @@ struct Tag: View {
             case .sample: return ("Sample", Color(hex: 0xF2B8A0), false)
             }
         }()
-        Text((text ?? t).uppercased()).font(T.mono(9.5, .medium)).tracking(0.7).foregroundStyle(c).lineLimit(1)
+        Text((text ?? t).uppercased()).font(T.mono(9.5, .medium)).tracking(0.7).foregroundStyle(c).lineLimit(1).fixedSize()
             .padding(.horizontal, 5).padding(.vertical, 3)
             .overlay(Rectangle().strokeBorder(kind == .real ? T.blue2 : kind == .seed ? T.goldLine : c.opacity(0.6), style: StrokeStyle(lineWidth: 1, dash: dashed ? [3, 2] : [])))
     }
