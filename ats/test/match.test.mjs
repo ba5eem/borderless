@@ -70,3 +70,15 @@ test('experience entries carry management, ownership and cross-functional signal
   const cert = (await run(BASE + '\nCERTIFICATIONS\nAWS Certified Developer – Associate (2022)\n')).resume.certifications[0];
   assert.equal(cert.issuer, 'Amazon Web Services');
 });
+
+test('an edited requirement is re-parsed from the new text and keeps its importance', async () => {
+  const base = await analyze({ text: BASE, jobText: JOB }, { data, effectiveDate: '2026-12-15' });
+  const pg = base.requirements.find((r) => r.labels?.includes('PostgreSQL'));
+  const rep = await analyze({ text: BASE, jobText: JOB }, { data, effectiveDate: '2026-12-15', overrides: { requirements: { text: { [pg.id]: 'MySQL or PostgreSQL' } } } });
+  const ed = rep.requirements.filter((r) => r.id.startsWith(pg.id + '-e'));
+  assert.equal(ed.length, 1);
+  assert.deepEqual(ed[0].labels, ['MySQL', 'PostgreSQL']);
+  assert.equal(ed[0].original, 'PostgreSQL');
+  assert.equal(ed[0].importance, pg.importance);
+  assert.ok(!rep.requirements.some((r) => r.id === pg.id));
+});

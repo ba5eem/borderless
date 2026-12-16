@@ -96,6 +96,7 @@ async function analyzeUncached(input, options) {
   if (jobText) {
     progress('job');
     job = parseJob(jobText, tax, { onet: options.data.onet });
+    applyRequirementEdits(job, options.overrides?.requirements?.text, tax, options.data.onet);
     match = matchJob({ resume, doc, job, tax, config, onet: options.data.onet, overrides: options.overrides?.requirements || {} });
     eligibility = evaluateEligibility(job, options.eligibilityAnswers || {}, { resume, tax, matchResults: match.results });
     compatibility = doc.status === 'blocked' ? null : compatibilityScore(match, config);
@@ -165,6 +166,22 @@ async function analyzeUncached(input, options) {
     limitations: limitations(doc, job, options),
     timings: { ms: Math.round(t1 - t0) },
   };
+}
+
+// User corrections to a requirement's text: the edited text is parsed on its own (as one line of a
+// requirements list) and replaces the original requirement, keeping its importance. The original
+// text is kept on the requirement so the report shows both.
+function applyRequirementEdits(job, edits, tax, onet) {
+  if (!edits || !Object.keys(edits).length) return;
+  const out = [];
+  for (const r of job.requirements) {
+    const t = edits[r.id];
+    if (t == null || !t.trim() || t.trim() === r.text) { out.push(r); continue; }
+    const parsed = parseJob('Requirements\n- ' + t.trim(), tax, { onet }).requirements;
+    if (!parsed.length) { out.push({ ...r, kind: 'unparsed', text: t.trim(), original: r.text, edited: true, note: 'The edited text names no skill, credential, degree, title or years that the scanner recognizes.' }); continue; }
+    parsed.forEach((p, k) => out.push({ ...p, id: `${r.id}-e${k + 1}`, importance: r.importance, original: r.text, edited: true }));
+  }
+  job.requirements = out;
 }
 
 function computeExtractionConfidence(doc, resume) {
