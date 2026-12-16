@@ -1,0 +1,102 @@
+/* Themes. The default, Night Shift, lives in app.css; each theme here sets the same handful of
+   colours on [data-theme], and the first block works the rest out from them. The attribute is
+   set on <html> by theme.js before the page paints, and on the cards of the theme picker so
+   each one previews itself. */
+
+[data-theme="departures"], [data-theme="blueprint"], [data-theme="dusk"], [data-theme="terminal"], [data-theme="paper"], [data-theme="glacier"] {
+  --bar: color-mix(in srgb, var(--bg) 55%, var(--panel));
+  --hover: color-mix(in srgb, var(--panel) 92%, var(--fg)); --sel: color-mix(in srgb, var(--panel) 88%, var(--blue));
+  --dim: color-mix(in srgb, var(--panel) 82%, var(--fg)); --track: color-mix(in srgb, var(--panel) 89%, var(--fg));
+  --tip-bg: color-mix(in srgb, var(--panel) 86%, var(--fg)); --note-bg: color-mix(in srgb, var(--bg) 92%, var(--blue));
+  --blue-hi: color-mix(in srgb, var(--blue) 55%, var(--fg)); --blue-mid: color-mix(in srgb, var(--blue) 62%, var(--panel)); --blue-old: color-mix(in srgb, var(--blue) 42%, var(--panel));
+  --pp-off: color-mix(in srgb, var(--panel) 80%, var(--fg)); --pp-on: var(--fg2);
+  --gold2: color-mix(in srgb, var(--gold) 55%, var(--bg)); --green3: color-mix(in srgb, var(--green) 50%, var(--bg));
+  --red3: color-mix(in srgb, var(--red) 50%, var(--bg)); --orange2: color-mix(in srgb, var(--orange) 50%, var(--bg));
+  --gold-bg: color-mix(in srgb, var(--gold) 14%, var(--bg)); --green-bg: color-mix(in srgb, var(--green) 14%, var(--bg));
+  --warn-bg: color-mix(in srgb, var(--orange) 16%, var(--bg)); --warn-fg: color-mix(in srgb, var(--orange) 62%, var(--fg));
+  --r0: var(--track); --r1: color-mix(in srgb, var(--heat) 28%, var(--track)); --r2: color-mix(in srgb, var(--heat) 52%, var(--track)); --r3: color-mix(in srgb, var(--heat) 76%, var(--track));
+  --r4: var(--heat); --r5: color-mix(in srgb, var(--heat-hi) 28%, var(--heat)); --r6: color-mix(in srgb, var(--heat-hi) 52%, var(--heat)); --r7: color-mix(in srgb, var(--heat-hi) 76%, var(--heat)); --r8: var(--heat-hi);
+  --f0: var(--fresh); --f1: color-mix(in srgb, var(--fresh) 78%, var(--bg)); --f2: color-mix(in srgb, var(--fresh) 56%, var(--bg)); --f3: color-mix(in srgb, var(--fresh) 36%, var(--bg)); --f4: color-mix(in srgb, var(--fresh) 20%, var(--bg));
+  --f0t: color-mix(in srgb, var(--fresh) 82%, var(--fg)); --f1t: color-mix(in srgb, var(--fresh) 52%, var(--fg)); --f2t: color-mix(in srgb, var(--fresh) 24%, var(--fg));
+  --f-glow: color-mix(in srgb, var(--fresh) 45%, transparent); --hi: var(--blue-hi);
+}
+
+/* Departures: an airport board at night. Black, warm white, flap-board amber. */
+[data-theme="departures"] {
+  color-scheme: dark;
+  --bg: #0B0B0A; --panel: #131311; --panel2: #1A1A17; --line: #2A2924; --line2: #38362E; --line3: #1E1D1A; --line4: #4B483D;
+  --fg: #F4EBD2; --fg2: #D9CEB0; --mut: #9E957C; --mut2: #6F6957;
+  --blue: #FFB703; --blue2: #7D5C0A; --gold: #FF8A3D; --green: #5FD38D; --green2: #A8ECC2; --red: #FF6B6B; --red2: #FFA9A9; --orange: #FF7A59;
+  --c-eng: #FFB703; --c-pd: #C9A0FF; --c-sup: #F4EBD2; --c-oth: #5E594B;
+  --heat: #9A6A00; --heat-hi: #FFD23F; --fresh: #FFD23F; --scrim: rgba(0, 0, 0, .74);
+}
+
+/* Blueprint: a drawing office. Cobalt paper, chalk-white lines, cyan pencil. */
+[data-theme="blueprint"] {
+  color-scheme: dark;
+  --bg: #0E2E66; --panel: #123673; --panel2: #163E80; --line: #2B5399; --line2: #3A66B0; --line3: #1C4486; --line4: #5682CB;
+  --fg: #EEF4FF; --fg2: #CDDCF6; --mut: #A3BAE0; --mut2: #7C9ACB;
+  --blue: #8FE3FF; --blue2: #3F84B5; --gold: #FFD86B; --green: #6FE3C1; --green2: #B8F3E1; --red: #FF8C8C; --red2: #FFC0C0; --orange: #FFA66B;
+  --c-eng: #8FE3FF; --c-pd: #D5B3FF; --c-sup: #FFD86B; --c-oth: #6D8CC0;
+  --heat: #3FA9CE; --heat-hi: #FFFFFF; --fresh: #9BFFE9; --scrim: rgba(4, 16, 40, .72);
+}
+
+/* Island Dusk: the hour after sunset. Plum sky, coral, mango, lagoon green. */
+[data-theme="dusk"] {
+  color-scheme: dark;
+  --bg: #1A1027; --panel: #231633; --panel2: #2A1B3C; --line: #3A2850; --line2: #48325F; --line3: #2C1D40; --line4: #5E4478;
+  --fg: #F7EAE5; --fg2: #DECBD1; --mut: #A892A9; --mut2: #7F6B88;
+  --blue: #FF9E7A; --blue2: #8C4A50; --gold: #FFD27A; --green: #3DD6C4; --green2: #A0ECDF; --red: #FF6B8B; --red2: #FFB1C1; --orange: #FF8552;
+  --c-eng: #7FB4FF; --c-pd: #E08BFF; --c-sup: #FFD27A; --c-oth: #6C5A78;
+  --heat: #C0507E; --heat-hi: #FFD27A; --fresh: #5EF2DF; --scrim: rgba(12, 5, 20, .74);
+}
+
+/* Terminal: green phosphor, set in the mono face throughout. */
+[data-theme="terminal"] {
+  color-scheme: dark;
+  --bg: #040905; --panel: #09120A; --panel2: #0D190F; --line: #163219; --line2: #1E4323; --line3: #0F2312; --line4: #2D6336;
+  --fg: #B9FFC2; --fg2: #8BE598; --mut: #5FAA6C; --mut2: #427E4D;
+  --blue: #39FF6A; --blue2: #1E7A35; --gold: #FFC857; --green: #29E0C0; --green2: #8FF5E4; --red: #FF5F56; --red2: #FF9D97; --orange: #FF9F43;
+  --c-eng: #39FF6A; --c-pd: #C59BFF; --c-sup: #FFC857; --c-oth: #3C6B45;
+  --heat: #1FA046; --heat-hi: #DCFF6A; --fresh: #7DFF9A; --scrim: rgba(0, 0, 0, .78);
+}
+[data-theme="terminal"] body, [data-theme="terminal"] .tprev { font-family: 'Red Hat Mono', ui-monospace, monospace; letter-spacing: -.02em; }
+[data-theme="terminal"] .brand span::after { content: '_'; }
+
+/* Paper: the morning edition. Warm newsprint, black ink, a blue pen. */
+[data-theme="paper"] {
+  color-scheme: light;
+  --bg: #F3EEE2; --panel: #FBF8F0; --panel2: #EFE9DA; --line: #D8CFBA; --line2: #C7BDA5; --line3: #E7E0CF; --line4: #AFA48A;
+  --fg: #1C1913; --fg2: #3B362B; --mut: #6C6555; --mut2: #8E8673;
+  --blue: #1B4DB1; --blue2: #9DB3E0; --gold: #8A5A00; --green: #0F7B6C; --green2: #0B5E53; --red: #C0392B; --red2: #9E2B20; --orange: #B5521B;
+  --c-eng: #2F6FD6; --c-pd: #8E44AD; --c-sup: #C98A00; --c-oth: #9A9280;
+  --heat: #5DAE9E; --heat-hi: #1F4D3A; --fresh: #0E8F7E; --scrim: rgba(40, 34, 20, .5);
+}
+
+/* Glacier: cold daylight. White ice, slate ink, deep-water blue. */
+[data-theme="glacier"] {
+  color-scheme: light;
+  --bg: #EDF2F6; --panel: #FFFFFF; --panel2: #F3F7FA; --line: #D2DCE6; --line2: #BECBD8; --line3: #E3EAF1; --line4: #9DAFC2;
+  --fg: #0F1E2E; --fg2: #2B3E52; --mut: #5A6D81; --mut2: #8395A7;
+  --blue: #0B66D8; --blue2: #A9C8F2; --gold: #8A5B00; --green: #0A8F7A; --green2: #076B5C; --red: #D1434B; --red2: #A82C34; --orange: #C2571A;
+  --c-eng: #2F7BEA; --c-pd: #9B59D0; --c-sup: #D99A00; --c-oth: #9AA9B8;
+  --heat: #4FB3C8; --heat-hi: #0B3D6B; --fresh: #009E8C; --scrim: rgba(15, 30, 46, .45);
+}
+/* Light themes: no neon glow on the newest roles, and softer shadows. */
+[data-theme="paper"], [data-theme="glacier"] { --f-glow: transparent; --hi: #000; }
+
+/* The picker. Each card carries its own data-theme, so its colours are that theme's. */
+dialog.themes { width: min(760px, 94vw); }
+.tgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; padding: 14px 18px 18px; }
+.tcardt { display: flex; flex-direction: column; text-align: left; padding: 0; border: 1px solid var(--line2); background: var(--bg); color: var(--fg); outline-offset: 2px; }
+.tcardt:hover { border-color: var(--fg); }
+.tcardt[aria-pressed="true"] { outline: 2px solid var(--blue); border-color: var(--blue); }
+.tprev { display: block; padding: 9px 10px 8px; border-bottom: 1px solid var(--line); background: var(--panel); }
+.tprev .tb { display: block; font-weight: 700; font-stretch: 85%; letter-spacing: .02em; font-size: 12px; } .tprev .tb i { font-style: normal; color: var(--blue); }
+.tprev .th { display: flex; gap: 2px; margin: 7px 0 6px; } .tprev .th i { flex: 1; height: 12px; }
+.tprev .tl { display: block; font-size: 11.5px; box-shadow: inset 3px 0 0 var(--f0); padding-left: 7px; color: var(--f0t); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tprev .tm { display: flex; gap: 5px; margin-top: 6px; font: 500 9.5px/1 'Red Hat Mono', monospace; text-transform: uppercase; letter-spacing: .06em; }
+.tprev .tm span { padding: 3px 4px; border: 1px solid; }
+.tprev .tm .a { color: var(--green2); border-color: var(--green3); } .tprev .tm .b { color: var(--gold); border-color: var(--gold2); } .tprev .tm .c { color: var(--red2); border-color: var(--red3); }
+.tname { display: block; padding: 7px 10px 2px; font-weight: 600; font-size: 13px; }
+.tdesc { display: block; padding: 0 10px 9px; font-size: 11.5px; color: var(--mut); }

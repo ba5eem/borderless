@@ -121,6 +121,8 @@ grep -q "^COMPANY_LINKS_FILE=" "$ENV_FILE" || echo "COMPANY_LINKS_FILE=$DATA_DIR
 for key in ADMIN_EMAIL MAIL_FROM RESEND_API_KEY; do
   grep -q "^$key=" "$ENV_FILE" || echo "$key=" >> "$ENV_FILE"
 done
+# Bad listings reported from the app become GitHub issues (deploy/README.md). Optional.
+grep -q "^GITHUB_TOKEN=" "$ENV_FILE" || echo "GITHUB_TOKEN=" >> "$ENV_FILE"
 sudo -u postgres psql -tAc "SELECT 1 FROM pg_database WHERE datname='borderless'" | grep -q 1 \
   || sudo -u postgres createdb -O borderless --encoding=UTF8 borderless
 # The weekly re-check rewrites the board list here, so git pulls never conflict with it.

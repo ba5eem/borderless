@@ -4,6 +4,7 @@
 //   PORT (default 3000), HOST (default 127.0.0.1), DATABASE_URL, WEB_DIR (default ../web)
 //   ADMIN_EMAIL, RESEND_API_KEY, MAIL_FROM   the owner's sign-in (codes are emailed through Resend)
 //   COOKIE_SECURE=0                          only for trying it over plain http on another host
+//   GITHUB_TOKEN, GITHUB_REPO                bad listings reported from the app become GitHub issues (reports.js)
 
 import { createResearch, Forbidden } from './research.js';
 import http from 'node:http';
@@ -17,6 +18,7 @@ import { pulseCache, openCache, labelsCache, companyDetail, listPostings, newPos
 import { createAuth, sessionCookie, cookieName, readCookie, rateLimiter } from './auth.js';
 import { createAdmin, BadInput, NotFound, Conflict } from './admin.js';
 import { ScanBusy } from './scan.js';
+import { createReports, Unavailable } from './reports.js';
 
 const WEB_DIR = process.env.WEB_DIR || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'web');
 
@@ -148,7 +150,7 @@ function staticFiles(dir) {
   };
 }
 
-export function createServer(db, { webDir = WEB_DIR, auth = createAuth(db), admin = createAdmin(db), research = createResearch(db, { admin }), secureCookie = process.env.COOKIE_SECURE !== '0', authLimit = rateLimiter({ limit: 10, windowMs: 15 * 60_000 }) } = {}) {
+export function createServer(db, { webDir = WEB_DIR, auth = createAuth(db), admin = createAdmin(db), research = createResearch(db, { admin }), reports = createReports(db), reportLimit = rateLimiter({ limit: 40, windowMs: 60 * 60_000 }), secureCookie = process.env.COOKIE_SECURE !== '0', authLimit = rateLimiter({ limit: 10, windowMs: 15 * 60_000 }) } = {}) {
   const pulse = pulseCache();
   const openList = openCache();
   const labels = labelsCache();
@@ -186,7 +188,7 @@ export function createServer(db, { webDir = WEB_DIR, auth = createAuth(db), admi
     const p = url.pathname;
     let m;
     try {
-      if (p.startsWith('/api/auth/') || p.startsWith('/api/admin/') || p.startsWith('/api/research/')) return await ownerRoutes(req, p, send);
+      if (p.startsWith('/api/auth/') || p.startsWith('/api/admin/') || p.startsWith('/api/research/') || p === '/api/reports') return await ownerRoutes(req, p, send);
       if (req.method !== 'GET' && req.method !== 'HEAD') return send(405, { error: 'method not allowed' });
       if (p === '/health') {
         const h = await health(db);
@@ -256,6 +258,7 @@ export function createServer(db, { webDir = WEB_DIR, auth = createAuth(db), admi
       if (err instanceof BadInput) return send(400, { error: err.message });
       if (err instanceof NotFound) return send(404, { error: err.message });
       if (err instanceof Conflict) return send(409, { error: err.message });
+      if (err instanceof Unavailable) return send(503, { error: err.message });
       if (err instanceof ScanBusy) return send(409, { error: 'A scan is already running' });
       console.error(err);
       return send(500, { error: 'internal error' });
@@ -319,6 +322,13 @@ export function createServer(db, { webDir = WEB_DIR, auth = createAuth(db), admi
 
     if (!session) throw new HttpError(401, 'Sign in first');
     if (p.startsWith('/api/research/')) return researchRoutes(req, p, body, session, send);
+    // A bad listing reported from the app becomes a GitHub issue. Any signed-in user may report.
+    if (p === '/api/reports') {
+      if (!write) throw new HttpError(405, 'method not allowed');
+      if (!reportLimit(`u:${session.userId ?? session.id}`)) throw new HttpError(429, 'Too many reports this hour. Try again later.');
+      const r = await reports.report(session, body);
+      return send(r.already ? 200 : 201, r);
+    }
     if (session.role !== 'owner') throw new HttpError(403, 'Owner only');
     if (p === '/api/auth/signout-everywhere' && write) {
       await auth.signOutEverywhere();

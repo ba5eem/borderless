@@ -10,6 +10,8 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preload" href="fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="pages.css">
+<link rel="stylesheet" href="themes.css">
+<script src="theme.js"></script>
 </head>
 <body>
 <header class="top">
@@ -35,6 +37,7 @@
     <li><strong>No visitor cookies.</strong> The only cookie is the site owner’s sign-in cookie, and visitors never sign in.</li>
     <li><strong>The owner’s account</strong> is an email address and a role, kept on the server so it can tell the owner from everyone else. Sign-in codes expire in 10 minutes.</li>
     <li><strong>Your personal data stays local.</strong> Your watchlist, applied marks, notes, profile and optional API key are saved in your own browser. They are never sent to the Borderless server.</li>
+    <li><strong>Reporting a listing is the one thing you send.</strong> If you press ⚑ Report on a role, the role, the reason you pick and the note you type become a public issue on the project’s GitHub repository. Signed in, the server files it; otherwise GitHub opens with the issue filled in and you send it from your own GitHub account. Nothing is sent until you press Send.</li>
   </ul>
 
   <h2>What your browser stores</h2>
@@ -43,6 +46,8 @@
     <tr><th>Watchlist, applied marks, hidden roles, notes</th><td>The things you track. Saved as you use them.</td></tr>
     <tr><th>Applications and Stats</th><td>For each role you open, prep or apply to: when, how long the ⏱ Prep timer ran, and the outcome you pick (no reply, not a fit, interview, offer). Plus how many job links you opened and how many minutes this tab was in active use each day. Counted only in your browser and shown only to you in ▤ Stats.</td></tr>
     <tr><th>New jobs popup</th><td>The roles from the last week’s popups, so you can reopen them.</td></tr>
+    <tr><th>Theme</th><td>The name of the theme you picked in ◐ Theme, in the browser’s localStorage so the page can colour itself before it loads.</td></tr>
+    <tr><th>Reported roles</th><td>Which roles you reported with ⚑ Report and why, so they stay hidden for you.</td></tr>
     <tr><th>Focus</th><td>Your break length, work length and daily application goal, and when your last break ended.</td></tr>
     <tr><th>Profile</th><td>Your skills, the role types you want, where you live and title words. Used to filter roles in your browser.</td></tr>
     <tr><th>Layout and saved views</th><td>Which sections you show, their order and sizes, and the layouts you saved by name.</td></tr>

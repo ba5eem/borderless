@@ -143,6 +143,8 @@ Only the owner signs in; everything above stays public. Settings, in the server'
 | `MAIL_FROM` | Sender, on a domain verified in Resend, e.g. `Borderless <login@cyclebyte.dev>` |
 | `RESEND_API_KEY` | A Resend key with sending access only |
 | `COOKIE_SECURE=0` | Only to try sign-in over plain http on a host other than localhost |
+| `GITHUB_TOKEN` | Optional. A fine-grained GitHub token with **Issues: read and write** on this repository only. With it, **⚑ Report** on a job row files an issue for the signed-in user (`src/reports.js`). Without it, the app offers a pre-filled issue link instead. |
+| `GITHUB_REPO` | Where those issues go, `owner/name`. Default `ba5eem/borderless`. |
 
 Sign-in (`src/auth.js`):
 
