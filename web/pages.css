@@ -6,11 +6,12 @@
   --bg: #0F141B; --panel: #141B24; --line: #243040; --line2: #2C3A4A;
   --fg: #E3E8EE; --fg2: #C3CCD6; --mut: #8E9BAA; --mut2: #6B7887;
   --blue: #7FB7FF; --gold: #F0D27E; --green: #4CC9B0; --green2: #9FE0C9; --red2: #F2A3A3;
+  --blue-hi: #B9D7FF; --green3: #2F7470; --gold2: #8C7A3E; --hi: #fff;
 }
 * { box-sizing: border-box; }
 html { background: var(--bg); }
 body { margin: 0; color: var(--fg2); font: 400 16px/1.6 'Archivo', 'Arial Narrow', Arial, sans-serif; }
-a { color: var(--blue); text-underline-offset: 2px; } a:hover { color: #B9D7FF; }
+a { color: var(--blue); text-underline-offset: 2px; } a:hover { color: var(--blue-hi); }
 :focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 .m, code { font-family: 'Red Hat Mono', ui-monospace, monospace; font-size: .9em; }
 code { color: var(--fg); background: var(--panel); padding: 1px 5px; border: 1px solid var(--line); }
@@ -22,7 +23,7 @@ code { color: var(--fg); background: var(--panel); padding: 1px 5px; border: 1px
 .top nav a { color: var(--fg2); text-decoration: none; }
 .top nav a:hover, .top nav a[aria-current="page"] { color: var(--fg); text-decoration: underline; }
 .open { border: 1px solid var(--fg); background: var(--fg); color: var(--bg) !important; padding: 3px 10px; font-weight: 600; }
-.open:hover { background: #fff; text-decoration: none !important; }
+.open:hover { background: var(--hi); text-decoration: none !important; }
 
 main { max-width: 760px; margin: 0 auto; padding: 48px 24px 64px; }
 .kicker { font: 500 12px/1 'Red Hat Mono', monospace; letter-spacing: .1em; text-transform: uppercase; color: var(--blue); margin: 0 0 14px; }
@@ -39,14 +40,14 @@ strong { color: var(--fg); font-weight: 600; }
 .promises { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); margin: 8px 0 12px; }
 .promises > div { background: var(--panel); padding: 16px 18px 18px; }
 .promises .t { display: flex; align-items: baseline; gap: 8px; color: var(--fg); font-weight: 700; font-size: 17px; font-stretch: 85%; }
-.promises .t i { font-style: normal; font: 500 11px/1 'Red Hat Mono', monospace; color: var(--green2); border: 1px solid #2F7470; padding: 3px 5px; letter-spacing: .06em; }
+.promises .t i { font-style: normal; font: 500 11px/1 'Red Hat Mono', monospace; color: var(--green2); border: 1px solid var(--green3); padding: 3px 5px; letter-spacing: .06em; }
 .promises p { margin: 6px 0 0; font-size: 14.5px; line-height: 1.5; }
 
 .cta { display: flex; gap: 12px; flex-wrap: wrap; margin: 28px 0 0; }
 .btn { display: inline-flex; align-items: center; height: 40px; padding: 0 16px; border: 1px solid var(--line2); background: var(--panel); color: var(--fg); text-decoration: none; font-weight: 600; font-size: 15px; }
 .btn:hover { border-color: var(--fg); color: var(--fg); }
 .btn.on { background: var(--fg); color: var(--bg); border-color: var(--fg); }
-.btn.on:hover { background: #fff; color: var(--bg); }
+.btn.on:hover { background: var(--hi); color: var(--bg); }
 
 table { width: 100%; border-collapse: collapse; font-size: 14.5px; margin: 10px 0; }
 th, td { text-align: left; vertical-align: top; padding: 9px 12px 9px 0; border-bottom: 1px solid var(--line); }
@@ -75,8 +76,8 @@ th { color: var(--fg); font-weight: 600; width: 34%; }
 .arch-b span { color: var(--fg2); }
 .arch-b em { position: absolute; top: 10px; right: 10px; }
 .arch em, .arch figcaption em { font: 500 10.5px/1 'Red Hat Mono', monospace; font-style: normal; letter-spacing: .06em; text-transform: uppercase; padding: 3px 5px; border: 1px solid; }
-.arch .lv { color: var(--green2); border-color: #2F7470; }
-.arch .pv { color: var(--gold, #F0D27E); border-color: #8C7A3E; }
+.arch .lv { color: var(--green2); border-color: var(--green3); }
+.arch .pv { color: var(--gold, #F0D27E); border-color: var(--gold2); }
 .arch .pl { color: var(--mut); border-color: var(--line2); border-style: dashed; }
 .arch figcaption { grid-column: 1 / -1; font-size: 13px; color: var(--mut); display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 @media (max-width: 680px) { .arch { grid-template-columns: 1fr; } }

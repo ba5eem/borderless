@@ -7,7 +7,10 @@
 //                      opened, prepAt, prepMs, appliedAt, outcome, outcomeAt } }
 //   opens:  [{ at, key, kind }]          kind: apply | read | eleve | link
 //   browse: { 'YYYY-MM-DD': seconds }
+//   applyFix: { at, keys, done }         the one-time clean-up of marks made by clicking Apply
 // }
+//
+// A job record may also carry `reported: { reason, at, issue }` (report.js).
 
 import * as store from './store.js';
 
@@ -32,6 +35,21 @@ export const jobKey = (j) => (j.key ? j.key : j.id !== null && j.id !== undefine
 export const localDay = (t = new Date()) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const today = () => localDay();
 
+/**
+ * Applied marks that were never yours: until this was fixed, clicking Apply ↗ opened the
+ * posting and marked it applied in the same instant. Those marks carry the same time as an
+ * "apply" open of the same posting. Marks with an outcome set are left alone. Returns keys.
+ */
+export function autoApplied(T, windowMs = 2000) {
+  const opens = new Map();
+  for (const o of T.opens ?? []) if (o.kind === 'apply') { const l = opens.get(o.key) ?? []; l.push(Date.parse(o.at)); opens.set(o.key, l); }
+  return Object.values(T.jobs ?? {}).filter((r) => {
+    if (!r.appliedAt || r.appliedAt === 'unknown' || r.outcome) return false;
+    const t = Date.parse(r.appliedAt);
+    return (opens.get(r.key) ?? []).some((o) => Math.abs(o - t) <= windowMs);
+  }).map((r) => r.key);
+}
+
 export function createTracker() {
   let T = { jobs: Object.create(null), opens: [], browse: {} };
   const listeners = new Set();
@@ -45,7 +63,15 @@ export function createTracker() {
   async function load(legacyApplied = {}) {
     const saved = await store.get('kv', KEY).catch(() => null);
     if (saved && typeof saved === 'object') {
-      T = { jobs: Object.assign(Object.create(null), saved.jobs ?? {}), opens: Array.isArray(saved.opens) ? saved.opens : [], browse: saved.browse ?? {} };
+      T = { jobs: Object.assign(Object.create(null), saved.jobs ?? {}), opens: Array.isArray(saved.opens) ? saved.opens : [], browse: saved.browse ?? {}, applyFix: saved.applyFix };
+    }
+    // Once: take back the applied marks that clicking Apply made by itself. Stats offers to
+    // put them back, for anyone who did apply each time.
+    if (!T.applyFix) {
+      const keys = autoApplied(T);
+      for (const k of keys) { T.jobs[k].autoAppliedAt = T.jobs[k].appliedAt; delete T.jobs[k].appliedAt; }
+      T.applyFix = { at: new Date().toISOString(), keys, done: !keys.length };
+      save();
     }
     // Applied marks from before this tracker: kept, with no date.
     let added = 0;
@@ -103,6 +129,20 @@ export function createTracker() {
     changed();
   }
 
+  /** Puts back the marks the one-time clean-up removed, or just stops mentioning them. */
+  function settleApplyFix(restore) {
+    if (restore) for (const k of T.applyFix?.keys ?? []) { const r = T.jobs[k]; if (r?.autoAppliedAt && !r.appliedAt) r.appliedAt = r.autoAppliedAt; }
+    for (const k of T.applyFix?.keys ?? []) delete T.jobs[k]?.autoAppliedAt;
+    T.applyFix = { ...T.applyFix, keys: [], done: true };
+    changed();
+  }
+
+  function setReported(job, report) {
+    const r = touch(job);
+    if (report) r.reported = report; else delete r.reported;
+    changed();
+  }
+
   const get = (job) => T.jobs[jobKey(job)] ?? null;
   const isApplied = (job) => !!get(job)?.appliedAt;
   /** Milliseconds of prep so far, counting a timer that is running. */
@@ -129,7 +169,7 @@ export function createTracker() {
   }
 
   return {
-    load, open, prep, setApplied, setOutcome, get, isApplied, prepMs, forCompany, touch,
+    load, open, prep, setApplied, setOutcome, settleApplyFix, setReported, get, isApplied, prepMs, forCompany, touch,
     onChange: (fn) => { listeners.add(fn); return () => listeners.delete(fn); },
     get data() { return T; },
   };

@@ -23,6 +23,8 @@ echo "Code: $before -> $after ($BRANCH)"
 for key in ADMIN_EMAIL MAIL_FROM RESEND_API_KEY; do
   grep -q "^$key=" "$ENV_FILE" || echo "$key=" >> "$ENV_FILE"
 done
+# Bad listings reported from the app become GitHub issues (deploy/README.md). Optional.
+grep -q "^GITHUB_TOKEN=" "$ENV_FILE" || echo "GITHUB_TOKEN=" >> "$ENV_FILE"
 # Culture links, news feeds and headquarters: rewritten weekly by `cli.js enrich`, so kept
 # outside the git checkout like job_boards.json. Seeded from the repo once.
 DATA_DIR=/var/lib/borderless

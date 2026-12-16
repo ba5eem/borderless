@@ -330,7 +330,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
       if (M.tier === 'good' && fit.score < 80) continue;
       if (M.tier === 'ok' && fit.score < 60) continue;
       if (M.hideApplied && mine.applied[p.id]) continue;
-      if (!M.showHidden && mine.hidden[p.id]) continue;
+      if (!M.showHidden && (mine.hidden[p.id] || tracker.get({ id: p.id })?.reported)) continue;
       if (M.newOnly && seenSince && p.firstSeen < seenSince) continue;
       rows.push({ p, fit, label, e });
     }

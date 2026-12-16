@@ -62,6 +62,26 @@ journalctl -u borderless-web --since '10 min ago' | grep 'sign-in code'
 
 The form gives every address the same answer, so it does not reveal the owner's address.
 Without `ADMIN_EMAIL` the page shows no Sign in button (open `/#owner` to see why).
+### Reporting a bad listing (⚑ Report)
+
+Every job row has a **⚑ Report** button: pick what is wrong (hybrid, office, limited to one
+country, dead link, duplicate, not a job, wrong role type) and the role becomes a GitHub issue
+labelled `from-app`, `bad-listing` and `listing:<reason>`, with what the scanner recorded about
+it. To have the server file the issue for you while you are signed in:
+
+1. On GitHub: Settings → Developer settings → Fine-grained tokens → Generate new token.
+   Repository access: only this repository. Permissions: **Issues: Read and write**. Nothing else.
+2. Add it to the env file (`/etc/borderless/borderless.env`, or `deploy/docker/.env`) and restart
+   the web server:
+
+   ```
+   GITHUB_TOKEN=github_pat_...
+   GITHUB_REPO=ba5eem/borderless
+   ```
+
+Without the token, or when you are not signed in, the button still works: it opens a pre-filled
+GitHub issue to send from your own account. The same role and reason is never filed twice.
+
 Visitors never have accounts: their watchlist, applications, stats and Claude key stay in
 their own browser, and Settings → Export backup / Import backup moves them between browsers.
 

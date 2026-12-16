@@ -37,6 +37,8 @@ Borderless starts from the other end. It begins with **companies** that have a p
 | **Open in Elevé** | One click opens [Elevé](https://eleve.cyclebyte.dev/app/) ("Paste a job. Get the packet.") with that job filled in. |
 | **Focus** | A job-search Pomodoro ("you've been looking for a job for 25 minutes, take a break") and a daily goal ("apply to 5 jobs, then you're done"), plus a short encouraging line in the bottom bar. |
 | **Stats** | Applications per week, links opened, time spent browsing, prep time, role types, and what happened next (no reply, not a fit, interview, offer), with a response score per company. Counted in your browser only. |
+| **Report a bad listing** | A hybrid role, a dead link, a duplicate? **⚑ Report** on any job row, pick what is wrong, and it becomes a GitHub issue tagged `from-app` with what the scanner recorded about the role. The role is then hidden for you. |
+| **Themes** | Seven looks in **◐ Theme**: Night Shift, Departures, Blueprint, Island Dusk, Terminal, Paper and Glacier. |
 | **Other views** | Besides the matrix: a ranking of who's hiring, role types across companies, and company cards. |
 | **Worldwide status with evidence** | Each company is *Sourced*, *Unproven* or *Regional*, with a link to the evidence and its date. |
 | **Filters that matter** | Search, worldwide status, role type, tech stack, company size, remote model, *Hiring now*, and *ATS warning* for applications that go through a third-party platform. One click clears them all. Sort by open roles, new in the last 30 days, or fit with your stack. |

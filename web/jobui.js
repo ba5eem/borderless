@@ -7,6 +7,7 @@ import { h, safeUrl } from './dom.js';
 import { SENIORITY_LABEL, EMPLOYMENT_LABEL, salaryText } from './facts.js';
 import { OUTCOMES, durText, agoText } from './tracker.js';
 import { openInEleve } from './eleve.js';
+import { reportButton } from './report.js';
 
 export const PLATFORM = { greenhouse: 'Greenhouse', lever: 'Lever', ashby: 'Ashby', workable: 'Workable', recruitee: 'Recruitee', smartrecruiters: 'SmartRecruiters', breezy: 'Breezy', teamtailor: 'Teamtailor', workday: 'Workday', rippling: 'Rippling', bamboohr: 'BambooHR', pinpoint: 'Pinpoint', gem: 'Gem', homerun: 'Homerun', jobvite: 'Jobvite', icims: 'iCIMS', personio: 'Personio', jazzhr: 'JazzHR', hiringcafe: 'HiringCafe' };
 // Job systems recognised from a careers link, for companies Borderless reads off a page.
@@ -85,7 +86,9 @@ export function factChips(facts, { profile, platform } = {}) {
 // ---------- actions ----------
 /**
  * The action buttons for a job. `job`: { id?, key?, title, company, companyName, url, cats, platform, source }.
- * ctx: { tracker, openPosting?, onChange, applyMarks = true }
+ * ctx: { tracker, openPosting?, onChange }
+ * Apply only opens the posting. It used to mark the role applied too, which counted every
+ * posting you looked at as an application; "Mark applied" is now the only way to say you did.
  */
 export function jobActions(job, ctx) {
   const { tracker, openPosting, onChange } = ctx;
@@ -93,8 +96,8 @@ export function jobActions(job, ctx) {
   const applied = !!r?.appliedAt;
   const url = safeUrl(job.url);
   const out = [];
-  if (url) out.push(h('a', { class: 'jb apply', href: url, target: '_blank', rel: 'noopener noreferrer', title: 'Open the posting on the company’s site. Marks it applied (undo with the Applied button).',
-    onclick: () => { tracker.open(job, 'apply'); if (!applied && ctx.applyMarks !== false) tracker.setApplied(job, true); onChange?.(); } }, 'Apply ↗'));
+  if (url) out.push(h('a', { class: 'jb apply', href: url, target: '_blank', rel: 'noopener noreferrer', title: 'Open the posting on the company’s site. Come back and press “Mark applied” once you have applied.',
+    onclick: () => { tracker.open(job, 'apply'); onChange?.(); } }, 'Apply ↗'));
   if (openPosting && job.id !== null && job.id !== undefined && !job.source) out.push(h('button', { class: 'jb', type: 'button', title: 'Read the whole posting here', onclick: () => { tracker.open(job, 'read'); openPosting(job.id); } }, 'Read'));
   if (!applied) {
     const running = !!r?.prepAt, ms = tracker.prepMs(r);
@@ -106,6 +109,7 @@ export function jobActions(job, ctx) {
     onclick: () => { tracker.open(job, 'eleve'); openInEleve({ id: job.source ? null : job.id ?? null, title: job.title, company: job.companyName, url: job.url, jd: job.jd }); } }, 'Open in Éleve'));
   out.push(h('button', { class: 'jb', type: 'button', 'aria-pressed': String(applied), title: applied ? `Applied ${agoText(r.appliedAt)}${r.prepMs ? ` after ${durText(r.prepMs)} of prep` : ''}. Click to undo.` : 'Remember that you applied (this browser only)',
     onclick: () => { tracker.setApplied(job, !applied); onChange?.(); } }, applied ? 'Applied ✓' : 'Mark applied'));
+  out.push(reportButton(job, ctx));
   if (applied) {
     out.push(h('select', { class: 'se sm outcome o-' + (r.outcome || 'wait'), 'aria-label': 'What came back', title: 'What came back from this application. Feeds the response score in Stats.',
       onchange: (e) => { tracker.setOutcome(r.key, e.target.value); onChange?.(); } },

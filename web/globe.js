@@ -113,5 +113,5 @@ export function createGlobe({ size = 112 } = {}) {
   }
 
   draw();
-  return { el: canvas, focus };
+  return { el: canvas, focus, redraw: draw };
 }

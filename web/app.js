@@ -19,6 +19,7 @@ import { growthEl } from './growth.js';
 import { CATEGORIES } from './categories.js';
 import { createTracker } from './tracker.js';
 import { PLATFORM, companyAts, freshClass, ageText, factChips, jobActions, appliedBefore, limitFits } from './jobui.js';
+import { createThemes } from './themes.js';
 import { createStats } from './stats.js';
 import { createViews, VIEWS } from './views.js';
 
@@ -93,7 +94,7 @@ let P = null;        // /api/pulse payload
 let C = [];          // companies with derived fields
 const details = new Map();
 const FILTERS = { q: '', fStatus: 'all', fCat: 'all', fTech: 'all', fSize: 'all', fRemote: 'all', fAts: 'all', fWatch: false, fWarn: false, fHiring: false, sort: 'open' };
-const S = { ...FILTERS, view: 'matrix', sel: null, lim: 60, dem: 'shown', remoteOnly: true, hideApplied: false, showClosed: false, roleCat: 'all', showLimited: false };
+const S = { ...FILTERS, view: 'matrix', sel: null, lim: 60, dem: 'shown', remoteOnly: true, hideApplied: false, showClosed: false, roleCat: 'all', showLimited: false, showReported: false };
 const activeFilters = () => Object.keys(FILTERS).filter((k) => S[k] !== FILTERS[k]);
 
 function derive(c) {
@@ -487,7 +488,9 @@ function renderAside() {
     all.forEach((j) => (j.cats ?? []).forEach((k) => { roleCats[k] = (roleCats[k] || 0) + 1; }));
     const cat = S.roleCat !== 'all' && roleCats[S.roleCat] ? S.roleCat : 'all';
     const limitedOut = (j) => !S.showLimited && limitFits(j.facts?.limit, ai?.profile) === 'no';
-    const open = all.filter((j) => (!S.remoteOnly || isRemoteRole(j)) && !limitedOut(j) && (!S.hideApplied || !mine.applied[j.id]) && (cat === 'all' || (j.cats ?? []).includes(cat)));
+    const isReported = (j) => !!tracker.get({ id: j.id })?.reported;
+    const hiddenReported = all.filter(isReported).length;
+    const open = all.filter((j) => (!S.remoteOnly || isRemoteRole(j)) && !limitedOut(j) && (S.showReported || !isReported(j)) && (!S.hideApplied || !mine.applied[j.id]) && (cat === 'all' || (j.cats ?? []).includes(cat)));
     const hiddenLimited = d ? all.filter((j) => (!S.remoteOnly || isRemoteRole(j)) && limitedOut(j)).length : 0;
     const closed = d ? d.closed : [];
     const tog = (key, label, title) => h('button', { class: 'sg sm' + (S[key] ? ' on' : ''), 'aria-pressed': String(S[key]), title, onclick: () => { S[key] = !S[key]; renderAside(); } }, label);
@@ -504,6 +507,7 @@ function renderAside() {
         open.length ? null : h('p', { class: 'mut' }, d.open.length ? 'No roles match these toggles.' : 'No open roles right now. The matrix row shows when it usually posts.'),
         S.remoteOnly && hiddenOffice ? h('p', { class: 'mut note' }, `${hiddenOffice} office or hybrid role${hiddenOffice === 1 ? '' : 's'} hidden. `, h('button', { class: 'lk', type: 'button', onclick: () => { S.remoteOnly = false; renderAside(); } }, 'Show them')) : null,
         hiddenLimited ? h('p', { class: 'mut note', title: 'Read from the location and the description, no AI: e.g. “Remote within the United States”. Set where you can work from in ✦ Settings.' }, `${hiddenLimited} remote role${hiddenLimited === 1 ? '' : 's'} limited to a country or region outside your profile hidden. `, h('button', { class: 'lk', type: 'button', onclick: () => { S.showLimited = true; renderAside(); } }, 'Show them')) : null,
+        hiddenReported ? h('p', { class: 'mut note' }, S.showReported ? `Showing ${hiddenReported} role${hiddenReported === 1 ? '' : 's'} you reported. ` : `${hiddenReported} role${hiddenReported === 1 ? '' : 's'} you reported hidden. `, h('button', { class: 'lk', type: 'button', onclick: () => { S.showReported = !S.showReported; renderAside(); } }, S.showReported ? 'Hide them' : 'Show them')) : null,
         S.showLimited ? h('p', { class: 'mut note' }, 'Showing roles limited to other countries. ', h('button', { class: 'lk', type: 'button', onclick: () => { S.showLimited = false; renderAside(); } }, 'Hide them')) : null,
         closed.length ? h('button', { class: 'sg sm more', onclick: () => { S.showClosed = !S.showClosed; renderAside(); } }, `${S.showClosed ? '▾' : '▸'} Closed in the last 30 days (${closed.length})`) : null,
         S.showClosed ? closed.map((j) => jobRow(j, c)) : null,
@@ -624,6 +628,7 @@ async function start() {
   await loadMine().catch(() => {});
   await tracker.load(mine.applied).catch(() => {});
   syncApplied();
+  tracker.onChange(syncApplied);
   C = P.companies.map(derive);
   const companyName = (id) => C.find((c) => c.id === id)?.name ?? id;
   owner = createOwner({ companyName, selectCompany: (id) => select(id), reloadPulse, uploadLabels: (o) => ai.uploadLabels(o), onChange: () => { render(); ownerTools(); } });
@@ -641,9 +646,10 @@ async function start() {
     openPosting: (id) => ai.openPosting(id), tracker, profile: () => ai?.profile, onChange: () => { syncApplied(); renderAside(); },
   });
   stats = createStats({ tracker, companyName, selectCompany: (id) => select(id) });
+  const themes = createThemes({ onChange: () => globe?.redraw() });
   focus = createFocus({ tracker });
   const tourBtn = h('button', { class: 'sg sm tour-btn', type: 'button', title: 'A short guided tour of this page', onclick: () => tour.start() }, '? How to use');
-  app.replaceChildren(buildHeader(), noteEl, h('div', { class: 'viewbar' }, viewEl, newJobs.button, stats.button, focus.button, ownerSlot, ai.bar, layout.button, tourBtn, owner.button), focus.banner, layout.editBar, topEl, h('div', { class: 'body' }, mainEl, layout.splitter, asideEl), footer(), newJobs.dialog, stats.dialog, focus.dialog, ownerDialogs, ai.dialog, ai.postingDialog, owner.dialog, layout.dialog);
+  app.replaceChildren(buildHeader(), noteEl, h('div', { class: 'viewbar' }, viewEl, newJobs.button, stats.button, focus.button, ownerSlot, ai.bar, layout.button, themes.button, tourBtn, owner.button), focus.banner, layout.editBar, topEl, h('div', { class: 'body' }, mainEl, layout.splitter, asideEl), footer(), newJobs.dialog, stats.dialog, focus.dialog, ownerDialogs, ai.dialog, ai.postingDialog, owner.dialog, layout.dialog, themes.dialog);
   render();
   await owner.init().catch(() => {});
   focus.init().catch(() => {});

@@ -119,6 +119,10 @@ export function createStats({ tracker, companyName, selectCompany }) {
     dialog.replaceChildren(...[
       h('div', { class: 'shead' }, h('h2', null, 'Your stats'), h('button', { class: 'jb', type: 'button', onclick: () => dialog.close() }, 'Close')),
       h('p', { class: 'mut snote' }, 'Kept in this browser only, like your watchlist. Use ⏱ Prep on a role to time an application; set what came back with the menu next to Applied ✓. Export a backup in ✦ Settings.'),
+      T.applyFix && !T.applyFix.done && T.applyFix.keys.length ? h('p', { class: 'snote fixnote' },
+        `Fixed: clicking Apply ↗ used to mark a role as applied by itself. ${T.applyFix.keys.length} mark${T.applyFix.keys.length === 1 ? '' : 's'} made that way ${T.applyFix.keys.length === 1 ? 'was' : 'were'} removed, so the numbers below count only roles you marked yourself. `,
+        h('button', { class: 'lk', type: 'button', onclick: () => { tracker.settleApplyFix(false); render(); } }, 'OK'), ' · ',
+        h('button', { class: 'lk', type: 'button', title: 'If you did apply to them', onclick: () => { tracker.settleApplyFix(true); render(); } }, 'I did apply: put them back')) : null,
       h('div', { class: 'kpis' },
         tile('Applied', num(t.applied), `${t.appliedWeek} this week`),
         tile('Interviews', num(t.interviews), t.offers ? `${t.offers} offer${t.offers === 1 ? '' : 's'}` : `${pct(t.interviews, t.applied)} of applications`, 'Applications marked Interview or Offer'),
