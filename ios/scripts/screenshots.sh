@@ -31,14 +31,21 @@ for want in "iPhone SE" "iPhone 16 \\(" "iPhone 16 Pro Max" "iPad mini"; do
   xcrun simctl install "$UDID" "$APP"
   DATA=$(xcrun simctl get_app_container "$UDID" "$BUNDLE" data)
   for s in pulse matrix matches watchlist company:gitlab company:stripe; do
-    xcrun simctl terminate "$UDID" "$BUNDLE" 2>/dev/null || true
-    rm -f "$DATA/Documents/screenshot-ready"
-    xcrun simctl launch "$UDID" "$BUNDLE" -screen "$s"
-    # The app writes this file once the data is loaded and the screen is chosen (up to 2 minutes).
-    for _ in $(seq 1 120); do [ -f "$DATA/Documents/screenshot-ready" ] && break; sleep 1; done
-    [ -f "$DATA/Documents/screenshot-ready" ] || echo "::warning::$NAME $s: data did not load in time"
-    sleep 6  # navigation, company detail and fonts settle
-    xcrun simctl io "$UDID" screenshot "$OUT/${NAME}_${s/:/-}.png"
+    for attempt in 1 2; do
+      xcrun simctl terminate "$UDID" "$BUNDLE" 2>/dev/null || true
+      sleep 2
+      rm -f "$DATA/Documents/screenshot-ready"
+      PID=$(xcrun simctl launch "$UDID" "$BUNDLE" -screen "$s" | grep -oE '[0-9]+$' || true)
+      # The app writes this file once the data is loaded and the screen is chosen (up to 2 minutes).
+      for _ in $(seq 1 120); do [ -f "$DATA/Documents/screenshot-ready" ] && break; sleep 1; done
+      sleep 6  # navigation, company detail and fonts settle
+      xcrun simctl io "$UDID" screenshot "$OUT/${NAME}_${s/:/-}.png"
+      # Good when the data loaded and the same process is still running.
+      if [ -f "$DATA/Documents/screenshot-ready" ] && xcrun simctl spawn "$UDID" launchctl list | grep -q "^${PID}[[:space:]]"; then break; fi
+      echo "::warning::$NAME $s attempt $attempt: ready=$([ -f "$DATA/Documents/screenshot-ready" ] && echo yes || echo no) pid=$PID"
+      xcrun simctl spawn "$UDID" launchctl list | grep -i borderless || true
+      ls -t ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -i borderless | head -n 3 || true
+    done
   done
   xcrun simctl shutdown "$UDID" || true
 done
