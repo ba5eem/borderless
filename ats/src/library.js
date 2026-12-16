@@ -15,7 +15,7 @@ export function libraryEntriesFromDoc(doc, tax, { sourceName, effectiveDate, imp
     const concepts = [...new Set(resume.occurrences.filter((o) => b.lineIndexes.includes(o.lineIndex) && !o.hidden).map((o) => o.id))];
     entries.push({ id: 'lib-' + fnv1a(sourceName + '|' + b.text), kind: e.section === 'projects' ? 'project' : 'experience', text: b.text, concepts, provenance: { source: sourceName, importedAt, employer: e.employer, title: e.title, dates: e.dates?.text || null, section: e.section, line: doc.lines[b.lineIndex].id } });
   }
-  for (const ed of resume.education) entries.push({ id: 'lib-' + fnv1a(sourceName + '|edu|' + ed.lines.join(',')), kind: 'education', text: ed.lines.map((i) => doc.lines[i].text).join(' | '), concepts: [], provenance: { source: sourceName, importedAt, institution: ed.institution, section: 'education' } });
+  for (const ed of resume.education) entries.push({ id: 'lib-' + fnv1a(sourceName + '|edu|' + ed.lines.join(',')), kind: 'education', text: ed.lines.map((i) => doc.lines[i].text).join(' | '), concepts: [], degree: ed.rank != null ? { level: ed.level, rank: ed.rank, field: ed.field || null, status: ed.status } : null, provenance: { source: sourceName, importedAt, institution: ed.institution, section: 'education' } });
   for (const c of resume.certifications) entries.push({ id: 'lib-' + fnv1a(sourceName + '|cert|' + c.text), kind: 'certification', text: c.text, concepts: c.conceptIds, provenance: { source: sourceName, importedAt, status: c.status, section: 'certifications' } });
   return entries;
 }
@@ -42,6 +42,14 @@ export function searchLibrary(entries, report, tax, { query = null } = {}) {
     hits.sort((a, b) => b.score - a.score || a.entry.id.localeCompare(b.entry.id));
     if (hits.length) out.push({ requirementId: r.id, requirement: r.labels.join(' OR '), importance: r.importance, currentStatus: r.status, classification: 'content_gap', explanation: 'Your library contains verified content for this requirement that is not in the current resume.', suggestions: dedupe(hits).slice(0, 5) });
     else gaps.push({ requirementId: r.id, requirement: r.labels.join(' OR '), importance: r.importance, currentStatus: r.status, classification: 'possible_skill_gap', explanation: 'No stored content evidences this requirement. It may be a genuine skill gap — or experience you have not written down yet.' });
+  }
+  // Degree requirements: a stored education entry at or above the required level, not in progress.
+  for (const r of report.requirements.filter((x) => x.kind === 'education' && x.education?.rank != null && ['not_found', 'not_met', 'partial'].includes(x.status))) {
+    const hits = entries.filter((e) => e.kind === 'education' && e.degree && e.degree.rank >= r.education.rank && e.degree.status !== 'in_progress' && !current.has(e.text.trim().toLowerCase()))
+      .map((e) => ({ entry: e, relation: e.degree.rank === r.education.rank ? 'exact' : 'higher', score: (r.importance === 'mandatory' ? 3 : 1) * (r.education.field && e.degree.field && e.degree.field.toLowerCase().includes(r.education.field.toLowerCase().split(' ')[0]) ? 1 : 0.8) }))
+      .sort((a, b) => b.score - a.score || a.entry.id.localeCompare(b.entry.id));
+    if (hits.length) out.push({ requirementId: r.id, requirement: r.text, importance: r.importance, currentStatus: r.status, classification: 'content_gap', explanation: 'Your library has a degree at or above the required level that is not in the current resume.', suggestions: dedupe(hits).slice(0, 3) });
+    else gaps.push({ requirementId: r.id, requirement: r.text, importance: r.importance, currentStatus: r.status, classification: 'possible_gap', explanation: 'No stored education entry meets this degree requirement.' });
   }
   return { results: out, gaps };
 }

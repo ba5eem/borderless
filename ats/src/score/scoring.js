@@ -51,7 +51,7 @@ export function compatibilityScore(matchOut, config) {
   const kw = matchOut.results.filter((m) => m.applicable && (m.req.kind === 'skill' || m.req.kind === 'certification') && !m.req.inferred);
   const kwFor = (imp) => { const xs = kw.filter((m) => m.req.importance === imp); return xs.length ? { found: xs.filter((m) => m.presence).length, total: xs.length, percent: round1((100 * xs.filter((m) => m.presence).length) / xs.length) } : null; };
   // Explicitly unmet mandatory requirements are surfaced, never hidden by averages
-  const unmetMandatory = matchOut.results.filter((m) => m.applicable && m.req.importance === 'mandatory' && ['not_found', 'negated', 'not_met', 'hidden_only'].includes(m.status)).map((m) => ({ id: m.req.id, label: m.req.labels?.join(' OR ') || m.req.text, status: m.status }));
+  const unmetMandatory = matchOut.results.filter((m) => m.applicable && m.req.importance === 'mandatory' && ['not_found', 'negated', 'not_met', 'hidden_only', 'contradicted'].includes(m.status)).map((m) => ({ id: m.req.id, label: m.req.labels?.join(' OR ') || m.req.text, status: m.status }));
   return {
     score, range, coverage, provisional: coverage != null && coverage < config.provisionalCoverageThreshold, categories,
     keywordCoverage: { mandatory: kwFor('mandatory'), preferred: kwFor('preferred'), unknown: kwFor('unknown') },

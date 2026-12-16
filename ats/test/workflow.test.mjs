@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { analyze, getTaxonomy } from '../src/analyze.js';
 import { ingest } from '../src/ingest/index.js';
 import { libraryEntriesFromDoc, searchLibrary, insertIntoText } from '../src/library.js';
-import { ruleFixImpacts, unresolvable, simulateAdditions } from '../src/whatif.js';
+import { ruleFixImpacts, unresolvable, simulateAdditions, requirementImpacts, bestAttainable } from '../src/whatif.js';
 import { compareReports, strongestForJob } from '../src/compare.js';
 import { redact, toMarkdown } from '../src/export.js';
 import { loadData, pdfjs, readFix } from './helpers.mjs';
@@ -49,6 +49,31 @@ test('what-if: rule fix impacts sorted, combined fix recomputed (no double count
   // rounding: each delta, the base and the joint score are rounded to 0.1 (and buckets before them).
   const tol = 0.05 * (w.each.length + 2) + 0.1;
   assert.ok(Math.abs((w.allFixed - w.base) - sumDeltas) <= tol, `joint ${w.allFixed - w.base} vs sum ${sumDeltas}`);
+});
+
+test('what-if: each improvable requirement gets a score delta; best attainable combines fixes', async () => {
+  const rep = await analyze({ text: current, jobText: job }, opts);
+  const w = requirementImpacts(rep);
+  assert.deepEqual(w.each.map((x) => x.label).sort(), ['Kubernetes', 'Rust']);
+  for (const x of w.each) { assert.ok(x.compatibilityDelta > 0, x.label); assert.ok(x.readinessDelta > 0, x.label); }
+  // With nothing changed, the recomputation reproduces the report's own score.
+  assert.equal(bestAttainable(rep, []).compatibilityAfter, rep.scores.compatibility.score);
+  const k8s = w.each.find((x) => x.label === 'Kubernetes');
+  const best = bestAttainable(rep, [k8s.requirementId]);
+  assert.equal(best.compatibilityAfter, k8s.compatibilityAfter);
+  assert.ok(best.best >= k8s.readinessAfter);
+  assert.ok(best.best < 100, 'Rust stays unevidenced');
+});
+
+test('library: a stored degree is suggested for an unmet degree requirement', async () => {
+  const { tax } = getTaxonomy(data);
+  const rep = await analyze({ text: current, jobText: "Engineer\nRequirements\n- Bachelor's degree in Computer Science\n- React" }, opts);
+  const oldDoc = await ingest(old + '\nEDUCATION\nB.S. in Computer Science | Ohio State University | 2018', { pasted: true });
+  const res = searchLibrary(libraryEntriesFromDoc(oldDoc, tax, { sourceName: 'resume-2024.docx', effectiveDate: D }), rep, tax);
+  const deg = res.results.find((r) => /Bachelor/.test(r.requirement));
+  assert.ok(deg, 'degree suggestion');
+  assert.equal(deg.suggestions[0].entry.degree.level, 'bachelor');
+  assert.match(deg.suggestions[0].entry.text, /Ohio State University/);
 });
 
 test('unresolvable requirements are separated', async () => {

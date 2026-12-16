@@ -3,7 +3,7 @@ import { bestEvidenceFor, conceptEvidence } from './evidence.js';
 import { keyTerms } from '../job/parse.js';
 import { tokenize } from '../nlp/tokenize.js';
 import { unionMonths, fmtMonths } from '../resume/dates.js';
-import { coreTitle, normalizeTitle, titleFamilies, onetCodes, seniorityOf } from '../resume/titles.js';
+import { coreTitle, normalizeTitle, titleFamilies, onetCodes, seniorityOf, MANAGEMENT_RE } from '../resume/titles.js';
 import { isHardSkill } from '../taxonomy/index.js';
 
 const STATUS_LABEL = { exact: 'Exact match', equivalent: 'Equivalent term', contextual: 'Contextual evidence', related: 'Related (not equivalent)', listed: 'Listed only', negated: 'Negated', not_found: 'Not found', unknown: 'Unknown', contradicted: 'Contradicted', met: 'Met', partial: 'Partially met', not_met: 'Not met', learning: 'Learning / planned', hidden_only: 'Hidden text only (no credit)' };
@@ -18,9 +18,11 @@ export function matchJob({ resume, doc, job, tax, config, onet, overrides = {} }
       case 'skill': case 'soft_skill': case 'certification': res = matchConcepts(r, evidence, tax, config, resume, doc); break;
       case 'experience_years': res = matchYears(r, resume, job, tax, evidence, doc); break;
       case 'education': res = matchEducation(r, resume, config); break;
-      case 'title': res = matchTitle(r, resume, onet); break;
+      case 'title': res = matchTitle(r, resume, onet, job); break;
       default: res = { status: 'unknown', credit: null, applicable: false, explanation: r.note || 'Not evaluated.' };
     }
+    res.matchConfidence = matchConfidence(r, res);
+    res.proficiency = proficiencyOf(res);
     const ov = overrides.status?.[r.id];
     if (ov) res = { ...res, overridden: { from: res.status, fromCredit: res.credit }, status: ov.status, credit: ov.credit ?? res.credit, explanation: (res.explanation || '') + ` [User override: ${ov.note || ov.status}]` };
     results.push({ req: { ...r, importance: overrides.importance?.[r.id] || r.importance }, ...res, statusLabel: STATUS_LABEL[res.status] || res.status });
@@ -67,6 +69,26 @@ function matchConcepts(r, evidence, tax, config, resume, doc) {
   };
 }
 
+// How sure the scanner is that the status itself is right (not how strong the candidate is).
+// A fixed table per match type, so the number is explainable and identical across runs.
+const CONF = { exact: 0.95, equivalent: 0.9, listed: 0.9, hidden_only: 0.9, negated: 0.85, learning: 0.8, contextual: 0.6, related: 0.55, not_found: 0.7, contradicted: 0.85 };
+function matchConfidence(r, res) {
+  if (res.status === 'excluded' || res.status === 'not_applicable') return null;
+  if (r.kind === 'skill' || r.kind === 'soft_skill' || r.kind === 'certification') return CONF[res.status] ?? 0.5;
+  if (r.kind === 'experience_years') return res.status === 'unknown' ? 0.3 : res.explicit ? 0.9 : res.range ? 0.5 : 0.8;
+  if (r.kind === 'education') return res.status === 'not_found' ? 0.6 : res.branches?.[0]?.assumption ? 0.6 : 0.85;
+  if (r.kind === 'title') return res.status === 'unknown' ? 0.3 : res.credit >= 0.85 ? 0.85 : 0.6;
+  return 0.5;
+}
+// Whether the resume says enough to judge proficiency in a skill: "demonstrated" (used with an
+// outcome), "applied" (used in work), or "insufficient" (only named, or only learning).
+function proficiencyOf(res) {
+  if (res.strength === 'demonstrated') return 'demonstrated';
+  if (res.strength === 'applied') return 'applied';
+  if (['listed', 'learning', 'hidden_only'].includes(res.status) || res.strength === 'listed') return 'insufficient';
+  return null;
+}
+
 function span(o) { return { lineIndex: o.lineIndex, lineId: o.lineId, start: o.start, end: o.end, surface: o.surface, section: o.section, state: o.state, strength: o.strength }; }
 
 function matchYears(r, resume, job, tax, evidence, doc) {
@@ -78,7 +100,7 @@ function matchYears(r, resume, job, tax, evidence, doc) {
     const stmt = findExplicitYears(doc.lines, r.conceptIds, tax);
     if (stmt) {
       const met = stmt.years >= r.minYears;
-      return { status: met ? 'met' : 'not_met', credit: met ? 1 : Math.round((stmt.years / r.minYears) * 1000) / 1000, applicable: true, evidence: [{ lineIndex: stmt.lineIndex, lineId: doc.lines[stmt.lineIndex].id, surface: stmt.text }], explanation: `The resume explicitly states ${stmt.years}+ years with ${label}; ${r.minYears}+ required.` };
+      return { status: met ? 'met' : 'contradicted', explicit: true, credit: met ? 1 : Math.round((stmt.years / r.minYears) * 1000) / 1000, applicable: true, evidence: [{ lineIndex: stmt.lineIndex, lineId: doc.lines[stmt.lineIndex].id, surface: stmt.text }], explanation: met ? `The resume explicitly states ${stmt.years}+ years with ${label}; ${r.minYears}+ required.` : `The resume's own statement (${stmt.years} years with ${label}) is below the ${r.minYears}+ years required. If that number is out of date, update it; otherwise this requirement is not met.` };
     }
     // Upper bound only: union of dated entries mentioning the skill
     const entries = resume.experience.filter((e) => e.bounds && e.concepts.some((c) => r.conceptIds.includes(c)));
@@ -97,11 +119,22 @@ function matchYears(r, resume, job, tax, evidence, doc) {
     const rel = resume.experience.filter((e) => e.bounds && ((e.title && titleFamilies(e.title).some((f) => fams.includes(f))) || e.concepts.filter((c) => jobConcepts.has(c)).length >= 2));
     if (rel.length && r.scope === 'domain') { minM = unionMonths(rel.map((e) => e.bounds.short)); maxM = unionMonths(rel.map((e) => e.bounds.long)); basis = 'relevant roles (same title family or 2+ job skills)'; }
   }
+  // The resume's own total-years statement ("6 years of experience") below the requirement is a
+  // contradiction, unless the dated roles already meet it.
+  const claim = r.scope === 'general' || r.scope === 'domain' ? statedTotalYears(resume) : null;
+  if (claim && claim.years < r.minYears && minM < req) return { status: 'contradicted', explicit: true, credit: Math.round(Math.min(claim.years / r.minYears, share(maxM, req)) * 1000) / 1000, applicable: true, documented: [minM, maxM], evidence: [{ lineIndex: claim.lineIndex, surface: claim.text }], explanation: `The resume states ${claim.years} years of experience; ${r.minYears}+ years required. Dated roles show ${fmtMonths(maxM)} at most.` };
   const lo = Math.min(1, minM / req), hi = Math.min(1, maxM / req);
   const approx = te.approximate ? ' Some dates are year-only, so this is a range estimate.' : '';
   if (minM >= req) return { status: 'met', credit: 1, applicable: true, documented: [minM, maxM], evidence: [], explanation: `${fmtMonths(minM)}${maxM !== minM ? '–' + fmtMonths(maxM) : ''} of ${basis} documented; ${r.minYears}+ years required.${approx}` };
   if (maxM < req) return { status: maxM >= req * 0.75 ? 'partial' : 'not_met', credit: Math.round(hi * 1000) / 1000, applicable: true, documented: [minM, maxM], evidence: [], explanation: `${fmtMonths(maxM)} of ${basis} documented at most; ${r.minYears}+ years required. Missing dates or unlisted roles would change this.${approx}` };
   return { status: 'partial', credit: Math.round(((lo + hi) / 2) * 1000) / 1000, applicable: true, range: [lo, hi], documented: [minM, maxM], evidence: [], explanation: `Between ${fmtMonths(minM)} and ${fmtMonths(maxM)} of ${basis} (year-only dates); ${r.minYears}+ years required.` };
+}
+
+const share = (m, req) => Math.min(1, m / req);
+function statedTotalYears(resume) {
+  const where = [...(resume.summary ? [{ text: resume.summary.text, lineIndex: resume.summary.lines[0] }] : []), ...(resume.headline ? [{ text: resume.headline.text, lineIndex: resume.headline.lineIndex }] : [])];
+  for (const w of where) { const m = /\b(\d{1,2})\+?\s*(?:years|yrs)(?:\s+of)?(?:\s+(?:professional|industry|work|relevant|hands-on))?\s+experience\b/i.exec(w.text); if (m) return { years: +m[1], text: m[0], lineIndex: w.lineIndex }; }
+  return null;
 }
 
 function findExplicitYears(lines, ids, tax) {
@@ -140,7 +173,16 @@ function matchEducation(r, resume, config) {
   return { status: top.credit >= 0.99 ? 'met' : top.credit >= 0.6 ? 'partial' : 'not_met', credit: top.credit, applicable: true, branch: top.branch, branches, explanation: (r.alternatives?.length ? `Alternative group evaluated once (degree OR equivalent experience); strongest branch: ${top.branch.replace('_', ' ')}. ` : '') + top.explanation, evidence: top.evidence || [] };
 }
 
-function matchTitle(r, resume, onet) {
+const MANAGES_PEOPLE = /\b(direct reports|people manag\w*|manag\w* (?:a |the )?(?:team|engineers|staff|people)|lead (?:a )?team of|hire(?:s|,)? (?:and )?(?:grow|develop|mentor)|performance reviews|line manag\w*)\b/i;
+function managementFit(r, resume, job) {
+  const expects = MANAGEMENT_RE.test(r.text) || MANAGES_PEOPLE.test((job?.lines || []).map((l) => l.text || l).join('\n'));
+  const mgr = resume.experience.filter((e) => e.isManagement);
+  if (!expects && !mgr.length) return null;
+  const note = expects && !mgr.length ? 'The posting describes people management; no role on the resume shows managing people. If you have managed people, say so in a bullet (team size, hiring, reviews).' : !expects && mgr.length && !/\b(lead|principal|staff|architect)\b/i.test(r.text) ? 'The posting reads as an individual-contributor role; your recent roles include people management. If you want this role, make your hands-on work visible.' : expects ? `People management shown in ${mgr.length} role(s).` : null;
+  return { jobExpectsManagement: expects, resumeShowsManagement: mgr.length > 0, managementRoles: mgr.map((e) => e.title).filter(Boolean), note };
+}
+
+function matchTitle(r, resume, onet, job) {
   const jobCore = coreTitle(r.text), jobFam = titleFamilies(r.text), jobCodes = onetCodes(onet, r.text);
   const cands = [];
   resume.experience.forEach((e, i) => { if (e.title) cands.push({ title: e.title, recency: i === 0 ? 1 : 0.85, lineIndex: e.startLine, source: 'experience' }); });
@@ -163,6 +205,7 @@ function matchTitle(r, resume, onet) {
   const js = seniorityOf(r.text);
   const recent = resume.experience[0]?.title ? seniorityOf(resume.experience[0].title) : null;
   const seniority = js?.rank != null && recent?.rank != null ? { job: js.level, resume: recent.level, gap: js.rank - recent.rank, note: js.rank - recent.rank >= 2 ? 'The posting appears more senior than your most recent title. Titles alone do not determine seniority; scope and responsibilities matter.' : js.rank - recent.rank <= -2 ? 'Your most recent title appears more senior than the posting.' : 'Seniority appears aligned.' } : null;
-  if (!best) return { status: 'unknown', credit: null, applicable: true, explanation: 'No job titles were extracted from the resume.', seniority };
-  return { status: best.score >= 0.85 ? 'met' : best.score >= 0.5 ? 'partial' : best.score > 0 ? 'related' : 'not_found', credit: Math.round(best.score * 1000) / 1000, applicable: true, evidence: [{ lineIndex: best.lineIndex, surface: best.title }], explanation: best.score ? `"${best.title}" (${best.source}) vs "${r.text}": ${best.why}${best.recency < 1 ? ' (older role)' : ''}. Never change official historical titles to match a posting; a headline or summary can describe target-role alignment truthfully.` : `No resume title aligns with "${r.text}". Related experience under different titles may still be relevant.`, seniority, onet: jobCodes.length ? jobCodes : null };
+  const management = managementFit(r, resume, job);
+  if (!best) return { status: 'unknown', credit: null, applicable: true, explanation: 'No job titles were extracted from the resume.', seniority, management };
+  return { status: best.score >= 0.85 ? 'met' : best.score >= 0.5 ? 'partial' : best.score > 0 ? 'related' : 'not_found', credit: Math.round(best.score * 1000) / 1000, applicable: true, evidence: [{ lineIndex: best.lineIndex, surface: best.title }], explanation: best.score ? `"${best.title}" (${best.source}) vs "${r.text}": ${best.why}${best.recency < 1 ? ' (older role)' : ''}. Never change official historical titles to match a posting; a headline or summary can describe target-role alignment truthfully.` : `No resume title aligns with "${r.text}". Related experience under different titles may still be relevant.`, seniority, management, onet: jobCodes.length ? jobCodes : null };
 }

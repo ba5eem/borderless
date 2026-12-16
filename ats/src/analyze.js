@@ -122,7 +122,7 @@ export async function analyze(input, options) {
     profile: { id: profile.id, label: profile.label, suggested, notes: profile.notes },
     provider: { id: provider.id, name: provider.name, verified: provider.verified, facts: provider.facts || [], notes: provider.notes || [], sourcesTried: provider.sourcesTried || null, detection: { confidence: providerDetection.confidence, evidence: providerDetection.evidence } },
     job: job ? summarizeJob(job) : null,
-    requirements: match ? match.results.map((m) => ({ id: m.req.id, kind: m.req.kind, text: m.req.text, labels: m.req.labels || null, conceptIds: m.req.conceptIds || [], importance: m.req.importance, inferred: !!m.req.inferred, category: m.req.category, op: m.req.op || null, mentions: m.req.mentions || 1, status: m.status, statusLabel: m.statusLabel, credit: m.credit, range: m.range || null, presence: m.presence ?? null, applicable: m.applicable, evidence: m.evidence || [], explanation: m.explanation, recency: m.recency || null, confidence: m.req.confidence, overridden: m.overridden || null, assumptions: m.assumptions || null })) : null,
+    requirements: match ? match.results.map((m) => ({ id: m.req.id, kind: m.req.kind, text: m.req.text, labels: m.req.labels || null, conceptIds: m.req.conceptIds || [], importance: m.req.importance, inferred: !!m.req.inferred, category: m.req.category, op: m.req.op || null, mentions: m.req.mentions || 1, status: m.status, statusLabel: m.statusLabel, credit: m.credit, range: m.range || null, presence: m.presence ?? null, applicable: m.applicable, evidence: m.evidence || [], explanation: m.explanation, recency: m.recency || null, confidence: m.req.confidence, matchConfidence: m.matchConfidence ?? null, strength: m.strength || null, proficiency: m.proficiency || null, original: m.req.original || m.req.text, seniority: m.seniority || null, management: m.management || null, education: m.req.kind === 'education' ? { level: m.req.level || null, rank: m.req.rank ?? null, field: m.req.field || null } : null, overridden: m.overridden || null, assumptions: m.assumptions || null })) : null,
     responsibilities: match ? match.responsibilities.map((r) => ({ id: r.id, text: r.text, coverage: r.coverage, matched: r.matched, missing: r.missing })) : null,
     eligibility,
     scores: {
@@ -165,10 +165,10 @@ function summarizeResume(r, tax) {
   return {
     contact: { name: r.contact.name?.value || null, emails: r.contact.emails.map((e) => e.value), phones: r.contact.phones.map((p) => p.raw), locations: r.contact.locations.map((l) => l.value), linkedin: r.contact.linkedin?.url || null, github: r.contact.github?.url || null, portfolio: r.contact.portfolio?.url || null, urls: r.contact.urls.map((u) => u.url) },
     sections: r.sections.map((s) => ({ type: s.type, heading: s.heading, confidence: s.confidence, lines: s.lines.length, headingLineIndex: s.headingLineIndex })),
-    experience: r.experience.map((e) => ({ title: e.title, employer: e.employer, location: e.location, dates: e.dates?.text || null, current: !!e.current, roleTypes: e.roleTypes, seniority: e.seniority?.level || null, bullets: e.bullets.length, startLine: e.startLine })),
+    experience: r.experience.map((e) => ({ title: e.title, employer: e.employer, location: e.location, dates: e.dates?.text || null, current: !!e.current, roleTypes: e.roleTypes, seniority: e.seniority?.level || null, management: !!e.isManagement, signals: (e.signals || []).map((s) => s.kind), bullets: e.bullets.length, startLine: e.startLine })),
     projects: r.projects.map((e) => ({ title: e.title || e.headerText, dates: e.dates?.text || null, bullets: e.bullets.length })),
     education: r.education.map((e) => ({ degree: e.degree, level: e.level, field: e.field, institution: e.institution, status: e.status, date: e.date?.text || null })),
-    certifications: r.certifications.map((c) => ({ text: c.text, status: c.status, concepts: c.conceptIds.map((id) => tax.get(id).label) })),
+    certifications: r.certifications.map((c) => ({ text: c.text, status: c.status, issuer: c.issuer || null, credentialId: c.credentialId || null, expires: c.expires || null, concepts: c.conceptIds.map((id) => tax.get(id).label) })),
     skills: [...new Set(r.occurrences.filter((o) => !o.hidden).map((o) => o.id))].map((id) => ({ id, label: tax.get(id).label, type: tax.get(id).type })),
     totalExperience: r.totalExperience,
     summary: r.summary ? { text: r.summary.text, kind: r.summary.kind } : null,
@@ -191,7 +191,7 @@ function prioritize(rules, match, compat, eligibility, job) {
     recs.push({ kind: 'rule', ruleId: r.ruleId, title: r.name, message: r.message, recommendation: r.recommendation, severity: r.severity, status: r.status, evidenceClass: r.evidenceClass, items: (r.items || []).slice(0, 5), score: Math.round(impact * 100) / 100 });
   }
   if (match) for (const m of match.results) {
-    if (!m.applicable || !['not_found', 'negated', 'hidden_only', 'listed', 'related', 'learning'].includes(m.status) || m.req.kind === 'title') continue;
+    if (!m.applicable || !['not_found', 'negated', 'hidden_only', 'listed', 'related', 'learning', 'contradicted'].includes(m.status) || m.req.kind === 'title') continue;
     const w = (m.req.importance === 'mandatory' ? 3 : m.req.importance === 'unknown' ? 2 : 1) * (m.req.kind === 'soft_skill' ? 0.3 : m.req.inferred ? 0.5 : 1);
     const gap = 1 - (m.credit ?? 0);
     const advice = m.status === 'listed' ? `If you have used ${m.req.labels?.join(' or ')}, show where in an experience or project bullet.` : m.status === 'related' ? `You show related experience. If you have also used ${m.req.labels?.join(' or ')} directly, state it explicitly.` : m.status === 'not_found' ? `If you have this qualification, add evidence of it in your own words. If you do not, do not add it — consider whether the requirement is a true dealbreaker.` : m.explanation;

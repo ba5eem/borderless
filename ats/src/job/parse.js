@@ -181,8 +181,9 @@ export function extractYears(text, tax) {
     // Topic: text following the match until clause end
     const tail = text.slice(m.index + m[0].length).split(/[.;]|\bwith\b(?=.*\byears\b)/)[0];
     const head = text.slice(Math.max(0, m.index - 60), m.index);
-    const topic = (/^\s*(in|of|with|using|working (with|in|on)|building|developing|as an?|managing|leading)\b/i.test(tail) ? tail : '') || '';
-    const topicConcepts = findConcepts(tax, topic).filter((o) => tax.get(o.id) && !tax.get(o.id).soft).map((o) => o.id);
+    // "5 years in Java", or "5 years of Java experience" (the topic sits before the word "experience").
+    const topic = (/^\s*(in|of|with|using|working (with|in|on)|building|developing|as an?|managing|leading)\b/i.test(tail) ? tail : '') || (/^\s*(?:of\s+)?[\w.#+/ -]{1,40}?\s+experience\b/i.test(tail) ? tail.replace(/\s+experience\b[\s\S]*$/i, '') : '') || '';
+    const topicConcepts = findConcepts(tax, topic, { skillsContext: true }).filter((o) => tax.get(o.id) && !tax.get(o.id).soft).map((o) => o.id);
     const management = /\b(manag(ing|ement)|leading|leadership|people manager|supervis)/i.test(topic + ' ' + head) && /\b(team|people|engineers|staff|direct reports|manag)/i.test(topic + ' ' + head);
     out.push({ minYears: n1, maxYears: n2, matchText: m[0], topic: topic.trim().slice(0, 120) || null, scope: management ? 'management' : topicConcepts.length ? 'skill' : topic.trim() ? 'domain' : 'general', conceptIds: topicConcepts });
   }

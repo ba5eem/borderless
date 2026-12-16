@@ -69,6 +69,7 @@ export function buildResume(doc, tax, { effectiveDate }) {
       if (s.type === 'military' && !e.roleTypes.includes('military')) e.roleTypes.push('military');
       e.seniority = e.title ? seniorityOf(e.title) : null;
       e.isManagement = !!(e.title && MANAGEMENT_RE.test(e.title)) || e.bullets.some((b) => /\b(managed|supervised|led)\s+(a\s+)?(team|staff|group|\d+)/i.test(b.text));
+      e.signals = entrySignals(e);
       e.concepts = [...new Set(occurrences.filter((o) => o.lineIndex >= e.startLine && o.lineIndex <= e.endLine).map((o) => o.id))];
       if (s.type === 'projects' || s.type === 'open_source' || s.type === 'research') projects.push(e); else experience.push(e);
     }
@@ -293,6 +294,41 @@ export function extractCertifications(sections, lines, tax, occurrences) {
   return out;
 }
 
+// Leadership signals stated in an entry's bullets: people management, ownership of an outcome or
+// system, and work across functions. Each is a phrase match, so it shows what is written, not ability.
+const OWNERSHIP_RE = /\b(owned|ownership of|own(?:s|ed)? the|accountable for|end-to-end|single point of contact|sole (?:developer|engineer|owner)|drove|spearheaded|took over|responsible for delivering)\b/i;
+const CROSS_FUNCTIONAL_RE = /\b(cross-functional|cross functional|partnered with|collaborated with|worked with|coordinated with|aligned)\b[^.]{0,60}\b(product|design|designers|marketing|sales|finance|legal|operations|support|data|research|engineering|clinical|stakeholders|teams|departments)\b|\b(across|with)\s+\d+\s+(teams|departments|business units)\b/i;
+function entrySignals(e) {
+  const at = (re) => e.bullets.filter((b) => re.test(b.text)).map((b) => b.lineIndex);
+  const out = [];
+  if (e.isManagement) out.push({ kind: 'management', lines: at(/\b(managed|supervised|led|mentored|hired|coached)\b/i) });
+  const own = at(OWNERSHIP_RE); if (own.length) out.push({ kind: 'ownership', lines: own });
+  const cf = at(CROSS_FUNCTIONAL_RE); if (cf.length) out.push({ kind: 'cross_functional', lines: cf });
+  return out;
+}
+
+// Issuers recognized by name, or from a credential name that only one body awards.
+const ISSUERS = [
+  [/\b(AWS|Amazon Web Services)\b/, 'Amazon Web Services'], [/\b(Microsoft|Azure)\b/, 'Microsoft'], [/\bGoogle( Cloud)?\b/, 'Google'],
+  [/\b(Cisco|CCNA|CCNP|CCIE)\b/, 'Cisco'], [/\b(CompTIA|A\+|Security\+|Network\+|CySA\+|PenTest\+|CASP\+)(?![\w+])/, 'CompTIA'],
+  [/\b(\(ISC\)2|\(ISC\)²|ISC2|CISSP|CCSP|SSCP)\b/, 'ISC2'], [/\b(ISACA|CISA|CISM|CRISC|CGEIT)\b/, 'ISACA'],
+  [/\b(PMI|PMP|CAPM|PMI-ACP|PgMP)\b/, 'Project Management Institute'], [/\b(Scrum Alliance|CSM|CSPO)\b/, 'Scrum Alliance'], [/\b(Scrum\.org|PSM|PSPO)\b/, 'Scrum.org'],
+  [/\b(CNCF|CKA|CKAD|CKS)\b/, 'Cloud Native Computing Foundation'], [/\bLinux Foundation\b/, 'Linux Foundation'], [/\b(Red Hat|RHCSA|RHCE)\b/, 'Red Hat'],
+  [/\bHashiCorp\b/, 'HashiCorp'], [/\bOracle\b/, 'Oracle'], [/\bSalesforce\b/, 'Salesforce'], [/\bDatabricks\b/, 'Databricks'], [/\bSnowflake\b/, 'Snowflake'],
+  [/\bTableau\b/, 'Tableau'], [/\bIBM\b/, 'IBM'], [/\bSAP\b/, 'SAP'], [/\bVMware\b/, 'VMware'], [/\b(AXELOS|PeopleCert|ITIL)\b/, 'PeopleCert (ITIL)'],
+  [/\b(IIBA|CBAP|CCBA)\b/, 'IIBA'], [/\b(ASQ|CQE|CSSBB|CSSGB)\b/, 'ASQ'], [/\b(SHRM|SHRM-CP|SHRM-SCP)\b/, 'SHRM'], [/\b(HRCI|PHR|SPHR)\b/, 'HRCI'],
+  [/\b(AICPA|CPA)\b/, 'AICPA / state board'], [/\b(CFA Institute|CFA)\b/, 'CFA Institute'], [/\b(EC-Council|CEH)\b/, 'EC-Council'], [/\b(OffSec|Offensive Security|OSCP|OSCE)\b/, 'OffSec'],
+  [/\b(GIAC|SANS|GSEC|GCIH|GPEN)\b/, 'GIAC'], [/\bNVIDIA\b/, 'NVIDIA'], [/\bHubSpot\b/, 'HubSpot'], [/\bAdobe\b/, 'Adobe'], [/\bAutodesk\b/, 'Autodesk'],
+  [/\b(American Red Cross)\b/, 'American Red Cross'], [/\b(American Heart Association|AHA|BLS|ACLS|PALS)\b/, 'American Heart Association'], [/\b(NCLEX)\b/, 'NCSBN'],
+  [/\bMeta\b/, 'Meta'], [/\bCoursera\b/, 'Coursera'], [/\bedX\b/, 'edX'], [/\bUdemy\b/, 'Udemy'],
+];
+export function certIssuer(t) {
+  const by = /\b(?:issued by|from|by|issuer)\s*:?\s+([A-Z][\w&().'-]*(?:\s+[A-Z][\w&().'-]*){0,5})/.exec(t);
+  for (const [re, name] of ISSUERS) if (re.test(t)) return { name, source: 'dictionary' };
+  if (by && !/^(19|20)\d\d/.test(by[1])) return { name: by[1].trim(), source: 'stated' };
+  return null;
+}
+
 function certRecord(t, li, lineId, conceptIds, sectionType) {
   let status = 'stated';
   if (/\b(in progress|ongoing|pursuing|studying for|preparing for|currently studying|currently enrolled|candidate|expected|exam scheduled|scheduled)\b/i.test(t)) status = 'in_progress';
@@ -301,7 +337,7 @@ function certRecord(t, li, lineId, conceptIds, sectionType) {
   const id = /\b(?:credential|license|licence|cert(?:ificate)?|registration)?\s*(?:id|no\.?|number|#)\s*[:#]?\s*([A-Z0-9-]{4,})/i.exec(t);
   const exp = /\b(?:expires?|expiration|exp\.?|valid (?:until|through))\s*[:\-]?\s*([A-Za-z]{3,9}\.?\s+\d{4}|\d{1,2}\/\d{4}|\d{4})/i.exec(t);
   const dates = findSingleDates(t);
-  return { text: t, lineIndex: li, lineId, conceptIds, status, credentialId: id ? id[1] : null, expires: exp ? exp[1] : null, dates: dates.map((d) => d.text), section: sectionType };
+  return { text: t, lineIndex: li, lineId, conceptIds, status, issuer: certIssuer(t)?.name || null, credentialId: id ? id[1] : null, expires: exp ? exp[1] : null, dates: dates.map((d) => d.text), section: sectionType };
 }
 
 // ---------- skills ----------
