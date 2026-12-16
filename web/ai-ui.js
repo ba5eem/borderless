@@ -80,9 +80,10 @@ export function createAI({ companyName, selectCompany, onChange, owner = null })
       A.byId = new Map(A.open.map((p) => [p.id, p]));
       await mergeServerLabels();
       A.candidates = A.open.filter((p) => passesCodeFilter(p, A.profile));
+      A.ready = true;
       A.plan = await makePlan({ open: A.open, profile: A.profile, profHash: A.profHash, labels: A.labels, fits: A.fits, pages: A.pages });
     } catch (err) {
-      A.status = 'error'; A.message = `Could not load roles: ${err.message}`; renderBar(); return;
+      A.status = 'error'; A.message = `Could not load roles: ${err.message}`; renderBar(); onChange(); return;
     }
     const work = A.plan.needLabel.length + A.plan.needFit.length + A.plan.needPage.length;
     A.status = !A.apiKey ? 'nokey' : work === 0 ? 'idle' : A.plan.needsConfirm ? 'confirm' : 'ready';
@@ -392,8 +393,29 @@ export function createAI({ companyName, selectCompany, onChange, owner = null })
     }
   }
 
+  /** Saves a change to the profile from elsewhere (the mobile settings sheet) and re-plans. */
+  async function updateProfile(patch) {
+    A.profile = { ...A.profile, ...patch };
+    await store.put('kv', 'profile', A.profile);
+    A.profHash = await profileHash(A.profile);
+    if (mine && patch.stack) { mine.stack = A.profile.stack; saveMine(); }
+    if (A.open && A.status !== 'running') {
+      A.candidates = A.open.filter((p) => passesCodeFilter(p, A.profile));
+      A.plan = await makePlan({ open: A.open, profile: A.profile, profHash: A.profHash, labels: A.labels, fits: A.fits, pages: A.pages }).catch(() => null);
+      const work = A.plan ? A.plan.needLabel.length + A.plan.needFit.length + A.plan.needPage.length : 0;
+      A.status = !A.apiKey ? 'nokey' : work === 0 ? 'idle' : A.plan.needsConfirm ? 'confirm' : 'ready';
+      renderBar();
+    }
+    onChange();
+  }
+
   return {
     hasKey: () => !!A.apiKey,
+    updateProfile, labelOf, fitOf,
+    /** Read-only view of the roles and Claude results, for the mobile layout. */
+    get data() {
+      return { open: A.ready ? A.open : null, candidates: A.candidates, error: A.status === 'error' ? A.message : '', lastVisit: A.lastVisit, status: A.status, hasKey: !!A.apiKey, summary: A.open ? summary() : '' };
+    },
     bar, dialog, postingDialog, init, refresh, matchesView, jobBadges, pageRoles, whereBadge, openSettings, openPosting, uploadLabels,
     setPageHashLookup: (fn) => { A.currentPageHash = fn; },
     get profile() { return A.profile; },

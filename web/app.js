@@ -13,6 +13,7 @@ import { createGlobe } from './globe.js';
 import { createLayout } from './layout.js';
 import { CATEGORIES } from './categories.js';
 import { openInEleve } from './eleve.js';
+import { startMobile } from './mobile.js';
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const SIZES = ['1-10', '11-50', '51-250', '251-1000', '1001-5000', '5001-10000', '10000+', 'unknown'];
@@ -497,11 +498,27 @@ async function loadDetail(id) {
     details.delete(id);
     return;
   }
-  if (S.sel === id) renderAside();
+  if (mobile) mobile.onDetail(id);
+  else if (S.sel === id) renderAside();
 }
 
 // ---------- app ----------
-let topEl, mainEl, viewEl, noteEl, ai = null, owner = null, tour = null, layout = null;
+let topEl, mainEl, viewEl, noteEl, ai = null, owner = null, tour = null, layout = null, mobile = null;
+
+// Phones and small tablets get the mobile layout (mobile.js) over the same state. Crossing the
+// breakpoint reloads the page in the other layout, keeping the filters for this tab.
+const MOBILE_Q = window.matchMedia('(max-width: 820px)');
+const FILTER_KEY = 'borderless.filters';
+function keepFilters() {
+  try { sessionStorage.setItem(FILTER_KEY, JSON.stringify(Object.fromEntries([...Object.keys(FILTERS), 'dem'].map((k) => [k, S[k]])))); } catch { /* private mode */ }
+}
+function restoreFilters() {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(FILTER_KEY) ?? 'null');
+    sessionStorage.removeItem(FILTER_KEY);
+    if (saved && typeof saved === 'object') for (const k of [...Object.keys(FILTERS), 'dem']) if (typeof saved[k] === typeof S[k]) S[k] = saved[k];
+  } catch { /* ignore */ }
+}
 function select(id) {
   if (S.sel !== id) asideEl.scrollTop = 0;
   S.sel = id; S.roleLim = 40; S.showClosed = false;
@@ -524,6 +541,7 @@ function renderNote(list) {
     h('button', { class: 'lk', type: 'button', onclick: () => set({ ...FILTERS, sort: S.sort, lim: 60 }) }, 'Clear filters'));
 }
 function render() {
+  if (mobile) { mobile.update(); return; }
   const list = filtered();
   // A filter that hides the open company opens the first one it shows instead, so the
   // panel never describes a company the list no longer has (issues #68, #69).
@@ -569,6 +587,9 @@ async function start() {
     return;
   }
   C = P.companies.map(derive);
+  restoreFilters();
+  MOBILE_Q.addEventListener('change', () => { keepFilters(); location.reload(); });
+  if (MOBILE_Q.matches) { await startPhone(app); return; }
   installTips();
   layout = createLayout({ onChange: () => render() });
   await layout.load().catch(() => {});
@@ -595,6 +616,22 @@ async function start() {
   render();
   ai.init(mine, () => { save(); C = C.map((c) => derive(c)); }).catch((e) => console.error(e));
   setTimeout(() => tour.maybeAutoStart(), 400);
+}
+
+/** The mobile layout: same data, filters, watchlist, Claude layer and owner tools; no tour or globe. */
+async function startPhone(app) {
+  document.documentElement.classList.add('mb');
+  await loadMine().catch(() => {});
+  C = P.companies.map(derive);
+  const companyName = (id) => C.find((c) => c.id === id)?.name ?? id;
+  const openCompany = (id) => mobile?.open(id);
+  owner = createOwner({ companyName, selectCompany: openCompany, reloadPulse, uploadLabels: (o) => ai.uploadLabels(o), onChange: () => render() });
+  ai = createAI({ companyName, selectCompany: openCompany, onChange: () => render(), owner });
+  ai.setPageHashLookup((id) => C.find((c) => c.id === id)?.page?.hash);
+  mobile = await startMobile({ app, pulse: () => P, companies: () => C, S, FILTERS, filtered, mine, save, details, loadDetail, ai, owner });
+  await owner.init().catch(() => {});
+  render();
+  ai.init(mine, () => { save(); C = C.map((c) => derive(c)); }).catch((e) => console.error(e));
 }
 
 function footer() {

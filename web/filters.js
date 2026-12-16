@@ -67,6 +67,19 @@ export function eligibility(label, profile) {
   return 'no';
 }
 
+/**
+ * A stand-in label read from a role's location line only, for roles Claude or the owner has not
+ * checked yet. Marked src: 'text' so it is shown as unverified and never counted as checked.
+ */
+export function textLabel(p) {
+  const loc = (p.location ?? '').trim();
+  if (p.workplace === 'onsite' || p.workplace === 'hybrid' || /\b(on-?site|in[- ]office|hybrid)\b/i.test(loc)) return { scope: 'onsite_or_hybrid', regions: [], src: 'text' };
+  if (/\b(worldwide|anywhere|global(ly)?|international|all countries)\b/i.test(loc)) return { scope: 'worldwide', regions: [], src: 'text' };
+  const rest = loc.replace(/\b(remote|fully remote|remote[- ]first|work from home|wfh|distributed)\b/gi, ' ').replace(/[()\-–—:]+/g, ' ').trim();
+  if (!rest) return { scope: 'unclear', regions: [], src: 'text' };
+  return { scope: 'regions', regions: rest.split(/[,;/|]|\s+or\s+|\s+and\s+/i).map((r) => r.trim()).filter(Boolean), src: 'text' };
+}
+
 /** Whether a labelled posting goes on to fit scoring. */
 export function worthScoring(label, profile) {
   const e = eligibility(label, profile);
