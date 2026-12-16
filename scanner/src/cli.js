@@ -12,17 +12,11 @@
 // (the server keeps it outside the git checkout so the weekly re-check can rewrite it).
 
 import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { discoverCompany, applyOverride } from './discover.js';
+import { discoverCompany, applyOverride, boardEntry } from './discover.js';
 import { pool } from './http.js';
 import { connect, migrate as runMigrations } from './db.js';
-import { syncCatalog } from './sync.js';
+import { repoFile as file, jobBoardsPath, readSeed, syncAll, addedCompanies } from './catalog.js';
 import { runScan } from './scan.js';
-
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const file = (...p) => path.join(root, ...p);
-const jobBoardsPath = () => process.env.JOB_BOARDS_FILE || file('data', 'job_boards.json');
 
 function args(argv) {
   const out = { _: [] };
@@ -34,7 +28,9 @@ function args(argv) {
 }
 
 async function discover(opts) {
-  const { companies } = JSON.parse(fs.readFileSync(file('companies.json'), 'utf8'));
+  // Companies the owner added in the admin are re-checked too, when the database is reachable.
+  const added = process.env.DATABASE_URL ? await withDb(addedCompanies) : [];
+  const companies = [...readSeed(), ...added];
   const overridesPath = file('data', 'job_board_overrides.json');
   const overrides = fs.existsSync(overridesPath) ? JSON.parse(fs.readFileSync(overridesPath, 'utf8')).companies ?? {} : {};
   const outPath = jobBoardsPath();
@@ -55,14 +51,7 @@ async function discover(opts) {
     r = await applyOverride(r, overrides[c.id]);
     done++;
     if (process.stderr.isTTY) process.stderr.write(`\r${done}/${todo.length} ${c.id.padEnd(40)}`);
-    return [c.id, {
-      name: c.name,
-      checked_on: today,
-      boards: r.boards.map((b) => ({ platform: b.platform, token: b.token, found_via: b.foundVia, evidence: b.evidence ?? null, open_jobs: b.jobs })),
-      unverified_guesses: r.guesses ?? [],
-      careers_page: r.page ? { url: r.page.url, final_url: r.page.finalUrl } : null,
-      errors: r.errors,
-    }];
+    return [c.id, boardEntry(c, r, today)];
   });
   if (process.stderr.isTTY) process.stderr.write('\n');
 
@@ -100,7 +89,6 @@ async function discover(opts) {
   console.log(JSON.stringify(summary, null, 2));
 }
 
-const readJson = (...p) => JSON.parse(fs.readFileSync(file(...p), 'utf8'));
 const onlyList = (opts) => (opts.only ? String(opts.only).split(',') : null);
 
 async function withDb(fn) {
@@ -114,13 +102,14 @@ const migrate = () => withDb(async (db) => {
 });
 
 async function doSync(db) {
-  const r = await syncCatalog(db, readJson('companies.json').companies, JSON.parse(fs.readFileSync(jobBoardsPath(), 'utf8')).companies);
-  console.log(`Synced ${r.companies} companies, ${r.boards} active boards${r.deactivated ? `, ${r.deactivated} boards retired` : ''}`);
+  const r = await syncAll(db);
+  console.log(`Synced ${r.companies} companies, ${r.boards} active boards${r.removed ? `, ${r.removed} removed by the owner` : ''}${r.deactivated ? `, ${r.deactivated} boards retired` : ''}`);
 }
 const sync = () => withDb(doSync);
 
 async function doScan(db, opts) {
-  const stats = await runScan(db, { only: onlyList(opts), concurrency: Number(opts.concurrency) || 8 });
+  // Waits for a scan the owner started from the admin, rather than running alongside it.
+  const stats = await runScan(db, { only: onlyList(opts), concurrency: Number(opts.concurrency) || 8, wait: true });
   console.log(JSON.stringify(stats, null, 2));
   if (stats.boards && stats.board_errors / stats.boards > 0.5) {
     console.error('More than half the boards failed: check the network before trusting this run.');

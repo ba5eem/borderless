@@ -1,7 +1,9 @@
-// Borderless web server: the public read-only API (milestone 4) and the Pulse app in web/.
-// It listens on localhost; Caddy serves it over HTTPS.
+// Borderless web server: the public read-only API (milestone 4), the Pulse app in web/, and
+// the owner's sign-in and admin (milestone 6). It listens on localhost; Caddy serves it over HTTPS.
 //
 //   PORT (default 3000), HOST (default 127.0.0.1), DATABASE_URL, WEB_DIR (default ../web)
+//   ADMIN_EMAIL, RESEND_API_KEY, MAIL_FROM   the owner's sign-in (codes are emailed through Resend)
+//   COOKIE_SECURE=0                          only for trying it over plain http on another host
 
 import http from 'node:http';
 import fs from 'node:fs';
@@ -10,7 +12,10 @@ import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { connect } from './db.js';
-import { pulseCache, openCache, companyDetail, listPostings, postingDetail, postingsByIds, careersPages, careersPageText } from './api.js';
+import { pulseCache, openCache, labelsCache, companyDetail, listPostings, postingDetail, postingsByIds, careersPages, careersPageText } from './api.js';
+import { createAuth, sessionCookie, cookieName, readCookie, rateLimiter } from './auth.js';
+import { createAdmin, BadInput, NotFound, Conflict } from './admin.js';
+import { ScanBusy } from './scan.js';
 
 const WEB_DIR = process.env.WEB_DIR || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'web');
 
@@ -41,6 +46,71 @@ const TYPES = {
   '.ico': 'image/x-icon', '.txt': 'text/plain; charset=utf-8',
 };
 const COMPANY_ID = /^[a-z0-9][a-z0-9-]{0,80}$/;
+const BODY_LIMIT = 16 * 1024, LABELS_BODY_LIMIT = 1024 * 1024;
+
+class HttpError extends Error {
+  constructor(status, message) { super(message); this.status = status; }
+}
+
+/** Reads a JSON request body, refusing anything larger than `limit` bytes. */
+function readJson(req, limit) {
+  return new Promise((resolve, reject) => {
+    if (!/^application\/json\b/i.test(req.headers['content-type'] ?? '')) return reject(new HttpError(415, 'send JSON'));
+    if (Number(req.headers['content-length'] ?? 0) > limit) return reject(new HttpError(413, 'too large'));
+    const chunks = [];
+    let size = 0;
+    let tooLarge = false;
+    req.on('data', (c) => {
+      if (tooLarge) return;
+      size += c.length;
+      if (size > limit) {
+        tooLarge = true;
+        chunks.length = 0;
+        reject(new HttpError(413, 'too large'));
+      } else {
+        chunks.push(c);
+      }
+    });
+    req.on('end', () => {
+      if (tooLarge) return;
+      const text = Buffer.concat(chunks).toString('utf8');
+      try { resolve(text ? JSON.parse(text) : {}); } catch { reject(new HttpError(400, 'body is not JSON')); }
+    });
+    req.on('error', reject);
+  });
+}
+
+/**
+ * Writes must come from this site's own pages. The session cookie is SameSite=Strict already;
+ * this also refuses requests whose Origin is another site, wrong protocol, or missing.
+ */
+function sameOrigin(req, secure = true) {
+  const origin = req.headers.origin;
+  if (!origin) return false;
+  try {
+    const u = new URL(origin);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
+    const isLocal = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(u.hostname);
+    const forwardedHttps = String(req.headers['x-forwarded-proto'] ?? '').toLowerCase() === 'https';
+    if ((forwardedHttps || (secure && !isLocal)) && u.protocol !== 'https:') return false;
+    return u.host === req.headers.host;
+  } catch { return false; }
+}
+
+/** The visitor's address: Caddy, on this machine, passes it in X-Forwarded-For. */
+function clientIp(req) {
+  const peer = req.socket.remoteAddress ?? '';
+  const fwd = req.headers['x-forwarded-for'];
+  if (fwd && /^(::1|127\.|::ffff:127\.)/.test(peer)) return String(fwd).split(',').pop().trim();
+  return peer;
+}
+
+/** A short name for the browser, so the owner can tell their sessions apart. Nothing else is kept. */
+function agentName(ua = '') {
+  const b = /Edg\//.test(ua) ? 'Edge' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : 'Browser';
+  const os = /iPhone|iPad/.test(ua) ? 'iOS' : /Android/.test(ua) ? 'Android' : /Mac OS X/.test(ua) ? 'macOS' : /Windows/.test(ua) ? 'Windows' : /Linux/.test(ua) ? 'Linux' : '';
+  return os ? `${b} on ${os}` : b;
+}
 
 /** Serves files from web/, kept in memory with their gzip form until they change. Paths outside web/ are refused. */
 function staticFiles(dir) {
@@ -69,9 +139,11 @@ function staticFiles(dir) {
   };
 }
 
-export function createServer(db, { webDir = WEB_DIR } = {}) {
+export function createServer(db, { webDir = WEB_DIR, auth = createAuth(db), admin = createAdmin(db), secureCookie = process.env.COOKIE_SECURE !== '0', authLimit = rateLimiter({ limit: 10, windowMs: 15 * 60_000 }) } = {}) {
   const pulse = pulseCache();
   const openList = openCache();
+  const labels = labelsCache();
+  const cookie = cookieName(secureCookie);
   const files = staticFiles(path.resolve(webDir));
   const gzCache = new Map();
   const gzFor = (name, key, body) => {
@@ -83,8 +155,10 @@ export function createServer(db, { webDir = WEB_DIR } = {}) {
   };
 
   return http.createServer(async (req, res) => {
+    let url;
+    try { url = new URL(req.url, 'http://localhost'); } catch { res.writeHead(400, SECURITY_HEADERS); return res.end(); }
     const gzipOk = /\bgzip\b/.test(req.headers['accept-encoding'] ?? '');
-    const send = (code, body, { type = 'application/json; charset=utf-8', cache = 'no-store', etag, gz } = {}) => {
+    const send = (code, body, { type = 'application/json; charset=utf-8', cache = 'no-store', etag, gz, setCookie } = {}) => {
       if (etag && req.headers['if-none-match'] === etag) {
         res.writeHead(304, { ...SECURITY_HEADERS, etag, 'cache-control': cache });
         return res.end();
@@ -96,15 +170,15 @@ export function createServer(db, { webDir = WEB_DIR } = {}) {
       if (gz) headers.vary = 'accept-encoding';
       if (zipped) headers['content-encoding'] = 'gzip';
       if (etag) headers.etag = etag;
+      if (setCookie) headers['set-cookie'] = setCookie;
       res.writeHead(code, headers);
       res.end(req.method === 'HEAD' ? undefined : out);
     };
-    let url;
-    try { url = new URL(req.url ?? '/', 'http://localhost'); } catch { return send(400, { error: 'bad request' }); }
-    if (req.method !== 'GET' && req.method !== 'HEAD') return send(405, { error: 'method not allowed' });
     const p = url.pathname;
     let m;
     try {
+      if (p.startsWith('/api/auth/') || p.startsWith('/api/admin/')) return await ownerRoutes(req, p, send);
+      if (req.method !== 'GET' && req.method !== 'HEAD') return send(405, { error: 'method not allowed' });
       if (p === '/health') {
         const h = await health(db);
         // 503 lets an uptime monitor alert on a missed or failed night.
@@ -118,6 +192,10 @@ export function createServer(db, { webDir = WEB_DIR } = {}) {
       if (p === '/api/open') {
         const { key, body } = await openList(db);
         return send(200, body, { etag: `"open-${key}"`, cache: 'public, no-cache', gz: gzFor('open', key, body) });
+      }
+      if (p === '/api/labels') {
+        const { key, body } = await labels(db);
+        return send(200, body, { etag: `"labels-${key}"`, cache: 'public, no-cache', gz: gzFor('labels', key, body) });
       }
       if (p === '/api/careers-pages') return send(200, await careersPages(db), { cache: 'public, max-age=300' });
       if ((m = /^\/api\/careers-pages\/([^/]+)$/.exec(p))) {
@@ -153,10 +231,80 @@ export function createServer(db, { webDir = WEB_DIR } = {}) {
       if (f) return send(200, f.body, { type: f.type, etag: f.etag, gz: f.gz, cache: f.immutable ? 'public, max-age=31536000, immutable' : 'no-cache' });
       return send(404, 'Not found\n', { type: 'text/plain; charset=utf-8' });
     } catch (err) {
+      if (err instanceof HttpError) return send(err.status, { error: err.message });
+      if (err instanceof BadInput) return send(400, { error: err.message });
+      if (err instanceof NotFound) return send(404, { error: err.message });
+      if (err instanceof Conflict) return send(409, { error: err.message });
+      if (err instanceof ScanBusy) return send(409, { error: 'A scan is already running' });
       console.error(err);
       return send(500, { error: 'internal error' });
     }
   });
+
+  // ---------- owner sign-in and admin (milestone 6) ----------
+  async function ownerRoutes(req, p, send) {
+    const token = readCookie(req.headers.cookie, cookie);
+    const session = await auth.session(token);
+    const write = req.method === 'POST';
+    if (!write && req.method !== 'GET') throw new HttpError(405, 'method not allowed');
+    if (write && !sameOrigin(req, secureCookie)) throw new HttpError(403, 'cross-site request refused');
+    const body = write ? await readJson(req, p === '/api/admin/labels' ? LABELS_BODY_LIMIT : BODY_LIMIT) : null;
+    const clear = sessionCookie('', { secure: secureCookie, maxAge: 0 });
+
+    if (p === '/api/auth/me' && !write) {
+      if (!session) return send(200, { signedIn: false, available: auth.configured });
+      return send(200, { signedIn: true, session, sessions: await auth.listSessions() });
+    }
+    if (p === '/api/auth/request' && write) {
+      if (!authLimit(clientIp(req))) throw new HttpError(429, 'Too many tries. Wait a few minutes.');
+      if (typeof body.email !== 'string' || body.email.length > 254 || !/^[^@\s]+@[^@\s]+$/.test(body.email.trim())) throw new HttpError(400, 'Enter an email address');
+      await auth.requestCode(body.email);
+      // The same reply for every address, so the form never tells which one is the owner's.
+      return send(200, { ok: true, message: 'If that address may sign in, a code is on its way. It works for 10 minutes.' });
+    }
+    if (p === '/api/auth/verify' && write) {
+      if (!authLimit(clientIp(req))) throw new HttpError(429, 'Too many tries. Wait a few minutes.');
+      const newToken = await auth.verifyCode(body.email, body.code, agentName(req.headers['user-agent']));
+      if (!newToken) throw new HttpError(400, 'That code is wrong or has expired.');
+      return send(200, { signedIn: true }, { setCookie: sessionCookie(newToken, { secure: secureCookie }) });
+    }
+    if (p === '/api/auth/signout' && write) {
+      if (token) await auth.signOut(token);
+      return send(200, { signedIn: false }, { setCookie: clear });
+    }
+
+    if (!session) throw new HttpError(401, 'Sign in first');
+    if (p === '/api/auth/signout-everywhere' && write) {
+      await auth.signOutEverywhere();
+      return send(200, { signedIn: false }, { setCookie: clear });
+    }
+    if (p === '/api/admin/overview' && !write) return send(200, await admin.overview());
+    if (!write) throw new HttpError(404, 'not found');
+    if (p === '/api/admin/rescan') {
+      if (body.company !== undefined && body.company !== null && !COMPANY_ID.test(String(body.company))) throw new BadInput('company is a company id');
+      const { job } = await admin.rescan(body.company ?? null);
+      return send(202, { started: job });
+    }
+    if (p === '/api/admin/companies') {
+      const r = await admin.addCompany(body);
+      return send(201, { id: r.id, checking: true });
+    }
+    if (p === '/api/admin/labels') return send(200, await admin.saveLabels(body.labels));
+    let m;
+    if ((m = /^\/api\/admin\/companies\/([^/]+)\/(recheck|remove|restore|worldwide|worldwide-clear)$/.exec(p))) {
+      const [, id, action] = m;
+      if (!COMPANY_ID.test(id)) throw new NotFound('No such company');
+      if (action === 'recheck') { await admin.recheck(id); return send(202, { id, checking: true }); }
+      if (action === 'remove') return send(200, await admin.removeCompany(id, body.reason));
+      if (action === 'restore') return send(200, await admin.restoreCompany(id));
+      if (action === 'worldwide') return send(200, await admin.setWorldwide(id, body));
+      return send(200, await admin.clearWorldwide(id));
+    }
+    if ((m = /^\/api\/admin\/postings\/(\d{1,18})\/(label|label-clear)$/.exec(p))) {
+      return send(200, m[2] === 'label' ? await admin.labelPosting(m[1], body) : await admin.clearPostingLabel(m[1]));
+    }
+    throw new HttpError(404, 'not found');
+  }
 }
 
 // The nightly run is late if the last finished one is older than this.
@@ -166,7 +314,7 @@ const STUCK_RUNNING_HOURS = 3;
 
 export async function health(db, now = new Date()) {
   const { rows: [last] } = await db.query(
-    `SELECT id, day, status, finished_at, stats FROM scan_runs WHERE status <> 'running' ORDER BY id DESC LIMIT 1`,
+    `SELECT id, day, status, finished_at, stats FROM scan_runs WHERE status <> 'running' AND only_companies IS NULL ORDER BY id DESC LIMIT 1`,
   );
   const { rows: [running] } = await db.query(
     `SELECT id, day, started_at FROM scan_runs WHERE status = 'running' ORDER BY id DESC LIMIT 1`,
@@ -175,7 +323,7 @@ export async function health(db, now = new Date()) {
     `SELECT (SELECT count(*)::int FROM postings WHERE closed_on IS NULL) AS open_postings,
             (SELECT count(*)::int FROM boards WHERE active) AS boards,
             (SELECT count(*)::int FROM boards WHERE active AND consecutive_errors >= 3) AS boards_failing,
-            (SELECT min(day)::text FROM scan_runs WHERE status = 'done') AS history_since`,
+            (SELECT min(day)::text FROM scan_runs WHERE status = 'done' AND only_companies IS NULL) AS history_since`,
   );
   let status = 'ok';
   const problems = [];

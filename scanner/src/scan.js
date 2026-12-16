@@ -217,13 +217,37 @@ export async function scanCareersPage(pool, page, day) {
   });
 }
 
+// Only one scan runs at a time, whether the nightly timer or the owner started it.
+const SCAN_LOCK = 4_202_602;
+export class ScanBusy extends Error {
+  constructor() { super('A scan is already running'); }
+}
+
 /**
  * Scans every active board and careers page (or only those of the given company ids).
- * Returns the run's stats, which are also saved on scan_runs.
+ * Returns the run's stats, which are also saved on scan_runs. With `wait` it waits for a
+ * scan already running to finish; without, it throws ScanBusy.
  */
-export async function runScan(pool, { only = null, concurrency = 8, log = console.log } = {}) {
+export async function runScan(pool, { only = null, concurrency = 8, log = console.log, wait = false, startedBy = 'timer' } = {}) {
+  const lock = await pool.connect();
+  try {
+    if (wait) await lock.query('SELECT pg_advisory_lock($1)', [SCAN_LOCK]);
+    else if (!(await lock.query('SELECT pg_try_advisory_lock($1) AS ok', [SCAN_LOCK])).rows[0].ok) throw new ScanBusy();
+    try {
+      return await scanLocked(pool, { only, concurrency, log, startedBy });
+    } finally {
+      await lock.query('SELECT pg_advisory_unlock($1)', [SCAN_LOCK]).catch(() => {});
+    }
+  } finally {
+    lock.release();
+  }
+}
+
+async function scanLocked(pool, { only, concurrency, log, startedBy }) {
   const day = scanDay();
-  const { rows: [run] } = await pool.query('INSERT INTO scan_runs (day) VALUES ($1) RETURNING id', [day]);
+  const { rows: [run] } = await pool.query(
+    'INSERT INTO scan_runs (day, only_companies, started_by) VALUES ($1, $2, $3) RETURNING id', [day, only, startedBy],
+  );
   const stats = { day, boards: 0, board_errors: 0, suspect_empty: 0, truncated: 0, seen: 0, opened: 0, changed: 0, reopened: 0, closed: 0, pages: 0, pages_changed: 0, page_errors: 0 };
   const started = Date.now();
 

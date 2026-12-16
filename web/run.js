@@ -4,7 +4,7 @@
 
 import * as store from './store.js';
 import { passesCodeFilter, worthScoring, locationExcerpt, fitExcerpt } from './filters.js';
-import { HAIKU, SONNET, checkWorldwide, scoreFit, readCareersPage, estimate, describeError, Refused, TooLong } from './claude.js';
+import { HAIKU, SONNET, WW_VERSION, checkWorldwide, scoreFit, readCareersPage, estimate, describeError, Refused, TooLong } from './claude.js';
 
 const LABEL_BATCH = 10, FIT_BATCH = 5, LABEL_PARALLEL = 3, FIT_PARALLEL = 2, PAGE_PARALLEL = 2;
 // Ask before a run estimated above this, or above this many postings.
@@ -27,6 +27,48 @@ export async function loadOpen() {
 }
 
 export const labelKey = (p) => `${p.id}:${p.hash}`;
+
+/**
+ * Worldwide labels saved on the server (milestone 6): checks the owner's browser made with
+ * Claude under the current prompt, and the owner's own corrections. Map of labelKey → label.
+ */
+export async function loadServerLabels() {
+  const d = await getJson('/api/labels');
+  const at = Object.fromEntries(d.fields.map((f, i) => [f, i]));
+  const out = new Map();
+  for (const r of d.rows) {
+    const source = r[at.source];
+    if (source !== 'owner' && r[at.promptVersion] !== WW_VERSION) continue;
+    const res = r[at.result];
+    out.set(`${r[at.id]}:${r[at.hash]}`, {
+      scope: res.scope, regions: res.regions ?? [], timezone: res.timezone ?? '', evidence: res.evidence ?? '', confidence: res.confidence ?? 'high',
+      note: res.note, model: source === 'owner' ? 'the owner' : r[at.model], source, server: true, v: r[at.promptVersion],
+    });
+  }
+  return out;
+}
+
+/**
+ * Sends this browser's Claude worldwide checks for open roles to the server, skipping those it
+ * has. Only works while the owner is signed in. Returns { received, saved }.
+ */
+export async function uploadLabels(local, open, onServer) {
+  const ids = new Map(open.map((p) => [p.id, p.hash]));
+  const todo = [];
+  for (const [key, l] of local) {
+    const [id, hash] = key.split(':');
+    if (ids.get(Number(id)) !== hash || onServer.has(key) || (l.v && l.v !== WW_VERSION)) continue;
+    todo.push({ id: Number(id), hash, promptVersion: WW_VERSION, model: l.model ?? '', result: { scope: l.scope, regions: (l.regions ?? []).slice(0, 30).map((x) => String(x).slice(0, 80)), timezone: (l.timezone ?? '').slice(0, 200), evidence: (l.evidence ?? '').slice(0, 400), confidence: l.confidence ?? 'medium' } });
+  }
+  const total = { received: 0, saved: 0 };
+  for (let i = 0; i < todo.length; i += 1000) {
+    const r = await fetch('/api/admin/labels', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ labels: todo.slice(i, i + 1000) }), credentials: 'same-origin' });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error ?? `Saving labels: HTTP ${r.status}`);
+    total.received += d.received; total.saved += d.saved;
+  }
+  return total;
+}
 export const fitKey = (p, profHash) => `${p.id}:${p.hash}:${profHash}`;
 
 /** What a run would do and roughly cost. Nothing is sent to Claude here. */

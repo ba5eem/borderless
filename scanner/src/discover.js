@@ -207,3 +207,15 @@ export async function applyOverride(result, override) {
   }
   return { ...result, boards, guesses: (result.guesses ?? []).filter((g) => !reviewed.has(key(g))) };
 }
+
+/** A company's entry in data/job_boards.json, from a discovery result. */
+export function boardEntry(company, r, checkedOn) {
+  return {
+    name: company.name,
+    checked_on: checkedOn,
+    boards: r.boards.map((b) => ({ platform: b.platform, token: b.token, found_via: b.foundVia, evidence: b.evidence ?? null, open_jobs: b.jobs })),
+    unverified_guesses: r.guesses ?? [],
+    careers_page: r.page ? { url: r.page.url, final_url: r.page.finalUrl } : null,
+    errors: r.errors,
+  };
+}

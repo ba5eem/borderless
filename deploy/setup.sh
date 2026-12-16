@@ -114,6 +114,10 @@ ENV
   chown root:borderless "$ENV_FILE"; chmod 0640 "$ENV_FILE"
   echo "Wrote $ENV_FILE"
 fi
+# Owner sign-in (milestone 6). Fill these in by hand: sudoedit /etc/borderless/borderless.env
+for key in ADMIN_EMAIL MAIL_FROM RESEND_API_KEY; do
+  grep -q "^$key=" "$ENV_FILE" || echo "$key=" >> "$ENV_FILE"
+done
 sudo -u postgres psql -tAc "SELECT 1 FROM pg_database WHERE datname='borderless'" | grep -q 1 \
   || sudo -u postgres createdb -O borderless --encoding=UTF8 borderless
 # The weekly re-check rewrites the board list here, so git pulls never conflict with it.
@@ -165,5 +169,7 @@ systemctl list-timers 'borderless-*' --no-pager
 cat <<DONE
 
 Done. Open https://$DOMAIN/health once the A record for $DOMAIN points at this server.
+Owner sign-in: set ADMIN_EMAIL, MAIL_FROM and RESEND_API_KEY in $ENV_FILE
+(sudoedit $ENV_FILE), then: sudo systemctl restart borderless-web
 Update later with: sudo bash $APP_DIR/deploy/update.sh
 DONE

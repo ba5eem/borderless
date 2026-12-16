@@ -1,15 +1,22 @@
-// Loads companies.json and data/job_boards.json into the database.
-// Runs at the start of every scan, so editing those files and redeploying is enough
-// to change what gets scanned.
+// Loads companies.json and data/job_boards.json into the database, with the owner's changes
+// from the admin applied on top (catalog.js). Runs at the start of every scan, so editing those
+// files and redeploying is enough to change what gets scanned.
 
 import { tx } from './db.js';
 
+// Two syncs at once (the nightly one and one started from the admin) would both rebuild
+// board_companies; this lock makes the second wait for the first.
+const SYNC_LOCK = 4_202_601;
+
 /**
- * @param companies   companies.json `companies` array
+ * @param companies   companies.json `companies` array (plus companies the owner added)
  * @param jobBoards   data/job_boards.json `companies` object
+ * @param removed     ids of companies the owner removed: kept in the table but hidden, not scanned
  */
-export async function syncCatalog(pool, companies, jobBoards) {
+export async function syncCatalog(pool, companies, jobBoards, { removed = [] } = {}) {
+  const gone = new Set(removed);
   return tx(pool, async (c) => {
+    await c.query('SELECT pg_advisory_xact_lock($1)', [SYNC_LOCK]);
     for (const co of companies) {
       await c.query(
         `INSERT INTO companies (id, name, website, careers_url, worldwide_status, seed, updated_at)
@@ -25,6 +32,10 @@ export async function syncCatalog(pool, companies, jobBoards) {
     const links = [];
     for (const [companyId, entry] of Object.entries(jobBoards)) {
       if (!known.has(companyId)) continue;
+      if (gone.has(companyId)) {
+        await c.query('DELETE FROM careers_pages WHERE company_id = $1', [companyId]);
+        continue;
+      }
       for (const b of entry.boards ?? []) {
         const { rows } = await c.query(
           `INSERT INTO boards (platform, token) VALUES ($1, $2)
@@ -60,6 +71,9 @@ export async function syncCatalog(pool, companies, jobBoards) {
     const { rowCount: deactivated } = await c.query(
       'UPDATE boards SET active = false WHERE active AND NOT (id = ANY($1::int[]))', [[...activeBoards]],
     );
-    return { companies: companies.length, boards: activeBoards.size, deactivated };
+    // Removed companies keep their rows and history but drop out of the public API.
+    await c.query('UPDATE companies SET removed_at = now(), updated_at = now() WHERE id = ANY($1) AND removed_at IS NULL', [[...gone]]);
+    await c.query('UPDATE companies SET removed_at = NULL, updated_at = now() WHERE NOT (id = ANY($1)) AND removed_at IS NOT NULL', [[...gone]]);
+    return { companies: companies.length - [...known].filter((id) => gone.has(id)).length, removed: gone.size, boards: activeBoards.size, deactivated };
   });
 }
