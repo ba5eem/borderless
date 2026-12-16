@@ -3,11 +3,13 @@
 // candidate-provided answers (never inferred from the resume for sensitive items).
 // Results are kept OUT of every numeric score.
 
+import { timezoneFit } from './timezone.js';
+
 export const ELIGIBILITY_STATUS = { met: 'Met', not_met: 'Not met', unknown: 'Unknown', not_applicable: 'Not applicable' };
 
 // answers: { workCountries: ['US', 'PH'], needsSponsorship: true|false|null, citizenships: [...] (only if user chose to provide),
 //   clearance: 'none'|'public_trust'|'secret'|'top_secret'|null, canObtainClearance: bool|null, languages: {English:'native'},
-//   willingToRelocate, travelPercentMax, timezone: 'UTC+8', overlapHours, acceptsEmploymentTypes: [...], salaryMin, salaryCurrency, salaryPeriod,
+//   willingToRelocate, travelPercentMax, timezone: 'UTC+8', availableHours: '9-17', acceptsEmploymentTypes: [...], salaryMin, salaryCurrency, salaryPeriod,
 //   heldCredentials: [conceptId], lackingCredentials: [conceptId], customAnswers: {questionId: 'yes'|'no'} }
 export function evaluateEligibility(job, answers = {}, { resume, tax, matchResults } = {}) {
   const out = [];
@@ -54,7 +56,10 @@ export function evaluateEligibility(job, answers = {}, { resume, tax, matchResul
   if (job.workMode && /onsite/.test(job.workMode)) push('onsite', 'On-site attendance', job.workMode.replace(/_/g, ' '), answers.acceptsOnsite == null ? 'unknown' : answers.acceptsOnsite ? 'met' : 'not_met', 'The posting includes on-site or in-office attendance.', null);
   if (job.travel && job.travel.percent !== 0) push('travel', 'Travel', job.travel.text, answers.travelPercentMax == null ? 'unknown' : job.travel.percent == null ? 'unknown' : answers.travelPercentMax >= job.travel.percent ? 'met' : 'not_met', job.travel.percent != null ? `Travel up to ${job.travel.percent}%.` : 'Travel is mentioned without a percentage.', job.travel.text);
   if (job.relocation?.required) push('relocation', 'Relocation', job.relocation.text, answers.willingToRelocate == null ? 'unknown' : answers.willingToRelocate ? 'met' : 'not_met', 'The posting requires relocation.', job.relocation.text);
-  if (job.timezone) push('timezone', 'Working hours / time zone', job.timezone.text, answers.timezone ? 'unknown' : 'unknown', answers.timezone ? `Your time zone is ${answers.timezone}. Overlap must be confirmed manually against: "${job.timezone.text}".` : 'Confirm you can work the stated hours/time-zone overlap.', job.timezone.text);
+  if (job.timezone) {
+    const fit = answers.timezone ? timezoneFit(job.timezone, answers) : null;
+    push('timezone', 'Working hours / time zone', job.timezone.text, fit ? fit.status : 'unknown', fit ? `Your time zone is ${answers.timezone}. ${fit.reason}` : 'Give your time zone to compare it with the stated hours.', job.timezone.text);
+  }
   if (job.employmentType?.length && answers.acceptsEmploymentTypes?.length) { const ok = job.employmentType.some((t) => answers.acceptsEmploymentTypes.includes(t)); push('employment_type', 'Employment type', job.employmentType.join(', '), ok ? 'met' : 'not_met', ok ? 'Matches the employment types you accept.' : 'Does not match the employment types you accept.', null); }
   else if (job.employmentType?.length) push('employment_type', 'Employment type', job.employmentType.join(', ').replace(/_/g, ' '), 'unknown', 'Add accepted employment types to evaluate.', null);
   if (job.compensation && answers.salaryMin != null && answers.salaryCurrency && answers.salaryPeriod) {

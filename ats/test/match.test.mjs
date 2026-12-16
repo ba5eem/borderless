@@ -82,3 +82,17 @@ test('an edited requirement is re-parsed from the new text and keeps its importa
   assert.equal(ed[0].importance, pg.importance);
   assert.ok(!rep.requirements.some((r) => r.id === pg.id));
 });
+
+test('time-zone overlap is computed from stated offsets, as a range when daylight saving is unknown', async () => {
+  const { timezoneFit, parseOffsets } = await import('../src/match/timezone.js');
+  assert.deepEqual(parseOffsets('GMT-5 to GMT-3').offsets, [-5, -4, -3]);
+  assert.equal(timezoneFit({ offsets: [-5], overlapHours: 4 }, { timezone: 'UTC+8' }).status, 'not_met');
+  assert.equal(timezoneFit({ offsets: [-5], overlapHours: 4 }, { timezone: 'UTC+8', availableHours: '20:00-04:00' }).status, 'met');
+  const dst = timezoneFit({ offsets: [-5, -4], overlapHours: 4 }, { timezone: 'UTC+8', availableHours: '17:00-01:00' });
+  assert.equal(dst.status, 'unknown'); assert.deepEqual(dst.overlap, [3, 4]);
+  const job = JOB + '\n\nYou must have at least 4 hours of overlap with EST business hours.';
+  const rep = await analyze({ text: BASE, jobText: job }, { data, effectiveDate: '2026-12-15', eligibilityAnswers: { timezone: 'UTC+8', availableHours: '9am-5pm' } });
+  const tz = rep.eligibility.find((e) => e.key === 'timezone');
+  assert.equal(tz.status, 'not_met', tz.explanation);
+  assert.match(tz.explanation, /4 h required/);
+});

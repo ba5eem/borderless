@@ -132,6 +132,25 @@ details.more > .inner { padding: var(--space-md); }
 .line .where { color: var(--color-muted); }
 .line.hidden .txt { text-decoration: line-through; color: var(--color-muted); }
 .line.heading .txt { font-weight: 500; }
+.line.marked { border-left: var(--rule-heavy) solid var(--color-rule-2); }
+.line.marked.fail { border-left-color: var(--color-ink); }
+.line.marked.warning { border-left-style: dashed; border-left-color: var(--color-rule); }
+.line:focus-visible { outline: 2px solid var(--color-focus); outline-offset: -2px; }
+.line .marks { grid-column: 3; }
+.line .marks > summary { cursor: pointer; color: var(--color-ink-2); }
+.linkish { background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; color: inherit; font: inherit; }
+.linkish:hover { color: var(--color-ink); }
+.linkish:focus-visible, details.edit > summary:focus-visible, .marks > summary:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 1px; }
+details.edit { margin-top: var(--space-xs); }
+details.edit > summary { cursor: pointer; color: var(--color-ink-2); }
+details.edit[open] { display: flex; flex-direction: column; gap: var(--space-xs); }
+.hit { margin-top: var(--space-2xs); overflow-wrap: anywhere; }
+.hit mark { background: var(--color-paper-3); color: var(--color-ink); border-bottom: var(--rule-heavy) solid var(--color-ink); }
+.record { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--space-2xs) var(--space-md); }
+.record dt { color: var(--color-muted); }
+.record dd { margin: 0; overflow-wrap: anywhere; }
+.timeline { margin-top: var(--space-md); }
+.tbar { display: block; height: 8px; width: var(--w); background: var(--color-ink-2); min-width: 2px; }
 .txt { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap-columns); }

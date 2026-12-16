@@ -1,3 +1,4 @@
+import { parseOffsets } from '../match/timezone.js';
 // Job posting extraction: requirements with mandatory/preferred status, OR-groups,
 // thresholds, eligibility terms and source spans. Boilerplate (about-us, benefits,
 // EEO) is separated so it never becomes keyword requirements.
@@ -238,7 +239,11 @@ function extractLogistics(text, lines, job) {
   else if (/\b(occasional|some|frequent|extensive|international|domestic) travel\b|\btravel (is )?required\b|\bwillingness to travel\b/i.test(t)) job.travel = { percent: null, text: /\b(occasional|some|frequent|extensive|international|domestic) travel\b|\btravel (is )?required\b|\bwillingness to travel\b/i.exec(t)[0] };
   // Time zone
   const tz = /\b(?:UTC|GMT)\s?[+\-−]\s?\d{1,2}(?::\d\d)?(?:\s*(?:to|-|–)\s*(?:UTC|GMT)?\s?[+\-−]\s?\d{1,2})?|\b(?:overlap|work(?:ing)?|available)\b[^.\n]{0,40}\b(?:EST|EDT|ET|CST|CT|MST|PST|PDT|PT|CET|CEST|GMT|BST|IST|SGT|AEST|AEDT|JST)\b|\b(?:EST|ET|PST|PT|CET|IST|AEST)\s+(?:time ?zone|hours|business hours)\b|\b\d+\s*hours? of overlap\b/i.exec(t);
-  if (tz) job.timezone = { text: tz[0] };
+  if (tz) {
+    const ov = /\b(\d+)\s*(?:\+\s*)?hours? of (?:daily )?overlap\b|\boverlap (?:of )?(?:at least )?(\d+)\s*hours?\b/i.exec(t);
+    const zone = parseOffsets(tz[0]) || parseOffsets(t.slice(Math.max(0, tz.index - 80), tz.index + tz[0].length + 80));
+    job.timezone = { text: tz[0], offsets: zone?.offsets || null, overlapHours: ov ? +(ov[1] || ov[2]) : null };
+  }
   // Relocation
   if (/\brelocation (assistance|package|support|provided|offered)\b/i.test(t)) job.relocation = { required: false, assistance: true, text: /\brelocation[^.\n]{0,60}/i.exec(t)[0] };
   if (/\b(must|required to|willing(ness)? to) relocate\b/i.test(t)) job.relocation = { ...(job.relocation || {}), required: true, text: /[^.\n]{0,40}\brelocate\b[^.\n]{0,40}/i.exec(t)[0] };

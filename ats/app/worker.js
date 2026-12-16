@@ -3,7 +3,8 @@
 import { analyze, getTaxonomy } from '../src/analyze.js';
 import { ingest } from '../src/ingest/index.js';
 import { libraryEntriesFromDoc, searchLibrary } from '../src/library.js';
-import { ruleFixImpacts, unresolvable, simulateAdditions } from '../src/whatif.js';
+import { ruleFixImpacts, unresolvable, simulateAdditions, requirementImpacts, bestAttainable } from '../src/whatif.js';
+import { PROVIDERS } from '../src/providers/profiles.js';
 import { compareReports } from '../src/compare.js';
 import { runQuery, buildSearchIndex } from '../src/search/boolean.js';
 import { buildResume } from '../src/resume/structure.js';
@@ -31,7 +32,8 @@ self.onmessage = async (ev) => {
     if (type === 'analyze') {
       controller = new AbortController();
       const o = await opts({ ...payload.options, signal: controller.signal, onProgress: (p) => self.postMessage({ id, progress: { phase: p.phase, done: p.done, total: p.total } }) });
-      const input = payload.input.file ? { file: new Uint8Array(payload.input.file), fileName: payload.input.fileName, jobText: payload.input.jobText, jobUrl: payload.input.jobUrl } : { text: payload.input.text, jobText: payload.input.jobText, jobUrl: payload.input.jobUrl };
+      const common = { jobText: payload.input.jobText, jobUrl: payload.input.jobUrl, correctedFrom: payload.input.correctedFrom || undefined };
+      const input = payload.input.file ? { file: new Uint8Array(payload.input.file), fileName: payload.input.fileName, ...common } : { text: payload.input.text, ...common };
       const fileCopy = input.file ? input.file.slice() : null;
       const report = await analyze(input, o);
       last = { input: { ...input, file: fileCopy }, options: o, report };
@@ -43,7 +45,8 @@ self.onmessage = async (ev) => {
       const { tax } = getTaxonomy(last.options.data, last.options.customSkills || []);
       const doc = await ingestLast();
       const index = buildSearchIndex(doc, buildResume(doc, tax, { effectiveDate: last.report.effectiveDate }));
-      return reply({ exact: runQuery(payload.query, index, { mode: 'exact', tax }), synonyms: runQuery(payload.query, index, { mode: 'synonyms', tax }) });
+      const operators = PROVIDERS[last.report.provider?.id]?.facts?.find((f) => f.key === 'boolean')?.operators || null;
+      return reply({ exact: runQuery(payload.query, index, { mode: 'exact', tax, operators }), synonyms: runQuery(payload.query, index, { mode: 'synonyms', tax, operators }) });
     }
     if (type === 'library-import') {
       const o = await opts();
@@ -53,7 +56,18 @@ self.onmessage = async (ev) => {
       return reply(libraryEntriesFromDoc(doc, tax, { sourceName: payload.name, effectiveDate: payload.effectiveDate, importedAt: payload.importedAt }));
     }
     if (type === 'library-search') { const o = await opts(); return reply(searchLibrary(payload.entries, payload.report || last?.report, getTaxonomy(o.data).tax, { query: payload.query })); }
-    if (type === 'whatif') { if (!last) throw new Error('Run a scan first.'); return reply({ fixes: ruleFixImpacts(last.report), unresolvable: unresolvable(last.report) }); }
+    if (type === 'whatif') {
+      if (!last) throw new Error('Run a scan first.');
+      const r = last.report;
+      let verified = [];
+      if (payload?.entries?.length && r.requirements) { const o = await opts(); verified = searchLibrary(payload.entries, r, getTaxonomy(o.data).tax).results.map((x) => x.requirementId); }
+      return reply({ fixes: ruleFixImpacts(r), unresolvable: unresolvable(r), requirements: requirementImpacts(r), best: bestAttainable(r, verified), libraryEvidenced: verified.length });
+    }
+    if (type === 'ingest-text') {
+      const doc = await ingest(new Uint8Array(payload.file), { fileName: payload.name, pdfjs });
+      if (doc.status === 'blocked') throw new Error(doc.blockedReason.message);
+      return reply({ text: doc.lines.filter((l) => !l.hidden).map((l) => l.text).join('\n') });
+    }
     if (type === 'whatif-add') {
       if (!last) throw new Error('Run a scan first.');
       const doc = await ingestLast();
