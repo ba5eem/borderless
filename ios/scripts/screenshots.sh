@@ -38,10 +38,14 @@ for want in "iPhone SE" "iPhone 16 \\(" "iPhone 16 Pro Max" "iPad mini"; do
       PID=$(xcrun simctl launch "$UDID" "$BUNDLE" -screen "$s" | grep -oE '[0-9]+$' || true)
       # The app writes this file once the data is loaded and the screen is chosen (up to 2 minutes).
       for _ in $(seq 1 120); do [ -f "$DATA/Documents/screenshot-ready" ] && break; sleep 1; done
-      sleep 6  # navigation, company detail and fonts settle
+      # Let navigation, the company detail and fonts settle. iPadOS can show a stale launch
+      # snapshot for a few seconds after a relaunch, so wait, shoot, wait and shoot again.
+      sleep 8
+      xcrun simctl io "$UDID" screenshot "$OUT/${NAME}_${s/:/-}.png"
+      sleep 6
       xcrun simctl io "$UDID" screenshot "$OUT/${NAME}_${s/:/-}.png"
       # Good when the data loaded and the same process is still running.
-      if [ -f "$DATA/Documents/screenshot-ready" ] && xcrun simctl spawn "$UDID" launchctl list | grep -q "^${PID}[[:space:]]"; then break; fi
+      if [ -f "$DATA/Documents/screenshot-ready" ] && xcrun simctl spawn "$UDID" launchctl list | awk -v p="$PID" '$1 == p { f = 1 } END { exit !f }'; then break; fi
       echo "::warning::$NAME $s attempt $attempt: ready=$([ -f "$DATA/Documents/screenshot-ready" ] && echo yes || echo no) pid=$PID"
       xcrun simctl spawn "$UDID" launchctl list | grep -i borderless || true
       ls -t ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -i borderless | head -n 3 || true
