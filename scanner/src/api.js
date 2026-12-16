@@ -69,7 +69,7 @@ function companyFacts(row) {
 /** Loads everything the Pulse payload needs in a handful of queries. */
 async function load(db) {
   const [{ rows: [run] }, { rows: companies }, { rows: links }, { rows: pages }, { rows: postings }, { rows: starts }] = await Promise.all([
-    db.query(`SELECT id, day::text, finished_at, stats FROM scan_runs WHERE status = 'done' ORDER BY id DESC LIMIT 1`),
+    db.query(`SELECT id, day::text, finished_at, stats FROM scan_runs WHERE status = 'done' ORDER BY (only_companies IS NULL) DESC, id DESC LIMIT 1`),
     db.query(`SELECT id, name, website, careers_url, worldwide_status, seed FROM companies WHERE removed_at IS NULL ORDER BY lower(name)`),
     db.query(`SELECT bc.company_id, b.id, b.platform, b.token, b.last_status, b.last_scanned_at, b.consecutive_errors
                 FROM board_companies bc JOIN boards b ON b.id = bc.board_id WHERE b.active ORDER BY b.platform, b.token`),
@@ -171,7 +171,7 @@ export function buildPulse(data) {
 export async function companyDetail(db, id) {
   const { rows: [row] } = await db.query('SELECT id, name, website, careers_url, worldwide_status, seed FROM companies WHERE id = $1 AND removed_at IS NULL', [id]);
   if (!row) return null;
-  const { rows: [run] } = await db.query(`SELECT day::text FROM scan_runs WHERE status = 'done' ORDER BY id DESC LIMIT 1`);
+  const { rows: [run] } = await db.query(`SELECT day::text FROM scan_runs WHERE status = 'done' ORDER BY (only_companies IS NULL) DESC, id DESC LIMIT 1`);
   const asOf = run?.day ?? new Date().toISOString().slice(0, 10);
   const since = addDays(asOf, -29);
   const { rows: boards } = await db.query(
@@ -304,7 +304,8 @@ async function loadOpen(db) {
 // What a cached payload depends on: the last finished scan and the last catalog change
 // (the owner can add, remove or correct companies between scans).
 const SCAN_KEY = `(SELECT coalesce(max(id), 0) || '-' || coalesce(floor(extract(epoch FROM max(finished_at)))::bigint, 0) FROM scan_runs WHERE status = 'done')
-  || '-' || (SELECT coalesce(floor(extract(epoch FROM max(updated_at)) * 1000)::bigint, 0) FROM companies)`;
+  || '-' || (SELECT coalesce(floor(extract(epoch FROM max(updated_at)) * 1000)::bigint, 0) FROM companies)
+  || '-' || (SELECT coalesce(floor(extract(epoch FROM max(updated_at)) * 1000)::bigint, 0) FROM company_edits)`;
 const LABELS_KEY = `(SELECT count(*) || '-' || coalesce(floor(extract(epoch FROM max(created_at)) * 1000)::bigint, 0) FROM labels)`;
 
 /** Caches a payload builder until what it depends on changes, like the Pulse payload. */

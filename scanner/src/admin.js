@@ -139,9 +139,14 @@ export function createAdmin(db, { log = console.error, discover = discoverCompan
   }
 
   async function rescan(company) {
-    if (company && !(await companyRow(company))) throw new NotFound('No such company');
+    if (job) throw new ScanBusy();
+    if (company) {
+      const row = await companyRow(company);
+      if (!row || row.removed_at) throw new NotFound('No such company');
+    }
+    const r = startRescan(company);
     await note('rescan', company ?? 'all');
-    return startRescan(company);
+    return r;
   }
 
   /** Finds a company's job board again, saves it as the owner's check, reloads and scans it. */
@@ -187,18 +192,23 @@ export function createAdmin(db, { log = console.error, discover = discoverCompan
   }
 
   async function recheck(id) {
+    if (checks.get(id)?.state === 'checking') throw new Conflict('Already checking this company');
+    const row = await companyRow(id);
+    if (row?.removed_at) throw new NotFound('No such company');
     const record = await recordFor(id);
     if (!record) throw new NotFound('No such company');
+    const r = startCheck(id, record);
     await note('recheck_board', id);
-    return { id, ...startCheck(id, record) };
+    return { id, ...r };
   }
 
   async function removeCompany(id, reason = '') {
+    const cleanReason = str(reason, 500, 'Reason') || null;
     const row = await companyRow(id);
     if (!row) throw new NotFound('No such company');
     await edit(id, { removed_at: new Date() });
     await sync(db);
-    await note('remove_company', id, { name: row.name, reason: str(reason, 500, 'Reason') || null });
+    await note('remove_company', id, { name: row.name, reason: cleanReason });
     return { id, removed: true };
   }
 
@@ -213,7 +223,7 @@ export function createAdmin(db, { log = console.error, discover = discoverCompan
   /** The owner's own check of a company's worldwide status. */
   async function setWorldwide(id, input) {
     const row = await companyRow(id);
-    if (!row) throw new NotFound('No such company');
+    if (!row || row.removed_at) throw new NotFound('No such company');
     const w = {
       status: oneOf(input?.status, WORLDWIDE_STATUSES, 'Worldwide status'),
       confidence: oneOf(input?.confidence, CONFIDENCES, 'Confidence'),
@@ -254,7 +264,7 @@ export function createAdmin(db, { log = console.error, discover = discoverCompan
   }
 
   async function clearPostingLabel(postingId) {
-    const { rowCount } = await db.query(`DELETE FROM labels WHERE posting_id = $1 AND source = 'owner'`, [postingId]);
+    const { rowCount } = await db.query(`DELETE FROM labels WHERE posting_id = $1 AND kind = 'worldwide' AND source = 'owner'`, [postingId]);
     if (!rowCount) throw new NotFound('No owner label on this posting');
     await note('clear_posting_label', String(postingId));
     return { id: Number(postingId) };

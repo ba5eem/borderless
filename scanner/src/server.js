@@ -59,12 +59,20 @@ function readJson(req, limit) {
     if (Number(req.headers['content-length'] ?? 0) > limit) return reject(new HttpError(413, 'too large'));
     const chunks = [];
     let size = 0;
+    let tooLarge = false;
     req.on('data', (c) => {
+      if (tooLarge) return;
       size += c.length;
-      if (size > limit) { reject(new HttpError(413, 'too large')); req.destroy(); } else chunks.push(c);
+      if (size > limit) {
+        tooLarge = true;
+        chunks.length = 0;
+        reject(new HttpError(413, 'too large'));
+      } else {
+        chunks.push(c);
+      }
     });
     req.on('end', () => {
-      if (size > limit) return;
+      if (tooLarge) return;
       const text = Buffer.concat(chunks).toString('utf8');
       try { resolve(text ? JSON.parse(text) : {}); } catch { reject(new HttpError(400, 'body is not JSON')); }
     });
@@ -74,12 +82,19 @@ function readJson(req, limit) {
 
 /**
  * Writes must come from this site's own pages. The session cookie is SameSite=Strict already;
- * this also refuses requests whose Origin is another site, or that send none.
+ * this also refuses requests whose Origin is another site, wrong protocol, or missing.
  */
-function sameOrigin(req) {
+function sameOrigin(req, secure = true) {
   const origin = req.headers.origin;
   if (!origin) return false;
-  try { return new URL(origin).host === req.headers.host; } catch { return false; }
+  try {
+    const u = new URL(origin);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
+    const isLocal = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(u.hostname);
+    const forwardedHttps = String(req.headers['x-forwarded-proto'] ?? '').toLowerCase() === 'https';
+    if ((forwardedHttps || (secure && !isLocal)) && u.protocol !== 'https:') return false;
+    return u.host === req.headers.host;
+  } catch { return false; }
 }
 
 /** The visitor's address: Caddy, on this machine, passes it in X-Forwarded-For. */
@@ -231,7 +246,7 @@ export function createServer(db, { webDir = WEB_DIR, auth = createAuth(db), admi
     const session = await auth.session(token);
     const write = req.method === 'POST';
     if (!write && req.method !== 'GET') throw new HttpError(405, 'method not allowed');
-    if (write && !sameOrigin(req)) throw new HttpError(403, 'cross-site request refused');
+    if (write && !sameOrigin(req, secureCookie)) throw new HttpError(403, 'cross-site request refused');
     const body = write ? await readJson(req, p === '/api/admin/labels' ? LABELS_BODY_LIMIT : BODY_LIMIT) : null;
     const clear = sessionCookie('', { secure: secureCookie, maxAge: 0 });
 

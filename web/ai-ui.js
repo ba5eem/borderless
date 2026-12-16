@@ -365,7 +365,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null })
         fit ? h('p', null, scoreChip(fit), ' ', fit.summary) : null,
         label?.evidence ? h('p', { class: 'mut' }, `“${label.evidence}”`) : null,
         h('p', null, ext(d.url, 'Open the posting to apply ↗')),
-        owner?.postingTools(id, label, async () => { await mergeServerLabels(); onChange(); }),
+        owner?.postingTools(id, label, async () => { await mergeServerLabels(); onChange(); await openPosting(id); }),
         h('div', { class: 'desc' }, d.description || 'No description.')].filter(Boolean));
     } catch (err) {
       postingDialog.replaceChildren(h('p', null, `Could not load: ${err.message}`));

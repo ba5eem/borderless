@@ -329,3 +329,27 @@ test('rescan runs in the background, one at a time; partial scans do not count f
   const log = (await call('GET', '/api/admin/overview', { cookie: c })).json.log.map((x) => x.action);
   for (const a of ['rescan', 'add_company', 'remove_company', 'restore_company', 'set_worldwide', 'label_posting']) assert.ok(log.includes(a), a);
 });
+
+test('invalid remove reason does not mutate DB, and removed companies reject rescan/worldwide edits', { skip }, async () => {
+  const c = await signIn();
+  const bad = await call('POST', '/api/admin/companies/acme/remove', { cookie: c, body: { reason: 'x'.repeat(501) } });
+  assert.equal(bad.status, 400);
+  assert.equal((await call('GET', '/api/companies/acme')).status, 200, 'acme must still be active after 400');
+
+  assert.equal((await call('POST', '/api/admin/companies/acme/remove', { cookie: c, body: { reason: 'temp' } })).status, 200);
+  assert.equal((await call('POST', '/api/admin/rescan', { cookie: c, body: { company: 'acme' } })).status, 404);
+  assert.equal((await call('POST', '/api/admin/companies/acme/worldwide', { cookie: c, body: { status: 'source_verified_worldwide', confidence: 'medium' } })).status, 404);
+  assert.equal((await call('POST', '/api/admin/companies/acme/restore', { cookie: c, body: {} })).status, 200);
+});
+
+test('concurrent requestCode() calls respect CODES_PER_HOUR atomically, and https rejects http origin', { skip }, async () => {
+  const downgraded = await call('POST', '/api/auth/request', { body: { email: OWNER }, headers: { 'x-forwarded-proto': 'https' } });
+  assert.equal(downgraded.status, 403, 'http:// origin refused when request arrived over https');
+  await db.query('DELETE FROM login_codes');
+  const beforeMail = mail.length;
+  await Promise.all(Array.from({ length: 8 }, () => call('POST', '/api/auth/request', { body: { email: OWNER } })));
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(mail.length - beforeMail, 5, 'at most CODES_PER_HOUR emails sent under concurrency');
+  const { rows: [{ active }] } = await db.query('SELECT count(*)::int AS active FROM login_codes WHERE used_at IS NULL AND cancelled_at IS NULL');
+  assert.equal(active, 1, 'only the newest code remains active');
+});
