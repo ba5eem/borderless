@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Borderless Pulse mobile mockup</title>
+<meta name="claude:search" content="A clickable mobile mockup of Borderless Pulse, a dark terminal-style remote hiring intelligence app. Switch between Pulse, Matrix, Matches and Watchlist tabs and open company profiles inside a phone frame, at several screen widths. Runs on a snapshot of real job-board data.">
+<style>
+:root { color-scheme: dark; }
+* { box-sizing: border-box; }
+body { margin: 0; background: #0A0E13; color: #C3CCD6; font: 13px/1.4 ui-monospace, Menlo, monospace; min-height: 100vh; display: flex; flex-direction: column; align-items: center; }
+.tb { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: center; padding: 14px; }
+.tb b { color: #E3E8EE; margin-right: 8px; letter-spacing: .06em; }
+.tb button { height: 32px; padding: 0 10px; border: 1px solid #2C3A4A; background: #141B24; color: #C3CCD6; font: inherit; cursor: pointer; }
+.tb button[aria-pressed=true] { background: #E3E8EE; color: #0F141B; border-color: #E3E8EE; }
+.tb span { color: #8E9BAA; margin-left: 8px; }
+.dev { border: 1px solid #2C3A4A; outline: 10px solid #141B24; margin: 10px 0 40px; background: #0F141B; }
+iframe { display: block; border: 0; }
+@media (max-width: 560px) { .tb { display: none; } .dev { border: 0; outline: 0; margin: 0; } body { display: block; } iframe { width: 100vw !important; height: 100dvh !important; } }
+</style>
+</head>
+<body>
+<div class="tb" id="tb"><b>BORDERLESS PULSE · MOBILE</b></div>
+<div class="dev"><iframe id="f" src="app.html" title="Borderless Pulse mobile"></iframe></div>
+<script>
+{
+  const sizes = [[320, 568, 'SE 1st'], [375, 667, 'SE'], [390, 844, '14'], [430, 932, 'Pro Max'], [768, 1024, 'iPad']];
+  const f = document.getElementById('f'), tb = document.getElementById('tb');
+  const note = document.createElement('span');
+  const set = (w, hgt) => {
+    f.style.width = w + 'px'; f.style.height = Math.min(hgt, window.innerHeight - 90) + 'px';
+    for (const b of tb.querySelectorAll('button')) b.setAttribute('aria-pressed', String(+b.dataset.w === w));
+    note.textContent = `${w}px wide`;
+  };
+  for (const [w, hgt, n] of sizes) {
+    const b = document.createElement('button');
+    b.dataset.w = w; b.textContent = `${w} · ${n}`; b.onclick = () => set(w, hgt);
+    tb.append(b);
+  }
+  tb.append(note);
+  set(390, 844);
+}
+</script>
+</body>
+</html>
