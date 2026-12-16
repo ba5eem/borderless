@@ -97,3 +97,14 @@ export async function importAll(data) {
   }
   return n;
 }
+
+/** Deletes everything this site keeps in this browser: every IndexedDB store, plus the
+ *  session-only key and any lock in localStorage. The owner's server session is not touched. */
+export async function clearAll() {
+  const db = await open();
+  const tx = db.transaction(STORES, 'readwrite');
+  for (const s of STORES) tx.objectStore(s).clear();
+  await txDone(tx);
+  try { sessionStorage.clear(); } catch { /* blocked */ }
+  try { localStorage.clear(); } catch { /* blocked */ }
+}

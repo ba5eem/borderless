@@ -495,3 +495,30 @@ body.editing .editable.dragging { opacity: .45; }
 .edh .jb { height: 20px; padding: 0 6px; }
 .resize-h { grid-column: 1 / -1; height: 8px; margin: 2px 0 -4px; cursor: ns-resize; background: linear-gradient(var(--blue2), var(--blue2)) center / 60px 3px no-repeat; }
 .resize-h:hover, .resize-h:focus-visible { background-color: #1C2632; }
+
+/* Country flags (#90) */
+.cflag { display: inline; margin-left: 6px; font-size: .9em; font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif; font-weight: 400; letter-spacing: 0; opacity: .9; }
+h1 .cflag { font-size: .7em; vertical-align: 2px; }
+
+/* Reset everything (#92) */
+.settings section.danger { border-top: 1px solid #5A2A20; }
+.sg.reset-btn { border-color: #8A3B2A; color: #F6B79C; }
+.sg.reset-btn:hover { background: #3A1F17; }
+
+/* Focus: Pomodoro and daily goal (#91) */
+.focus-btn { font-variant-numeric: tabular-nums; }
+.focus-btn.done { border-color: var(--green); color: var(--green); }
+.focus-banner { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; padding: 6px 14px; font-size: 13px; border-bottom: 1px solid var(--line); flex: none; }
+.focus-banner[hidden] { display: none; }
+.focus-banner.work { background: #2A2414; color: #F3DFA2; }
+.focus-banner.rest, .focus-banner.back { background: #142A26; color: #A8EBDD; }
+.focus-banner.goal { background: #16301F; color: #B6F0C4; }
+.focus-banner .sg { margin-left: 4px; }
+.settings.focus section { padding: 12px 18px; }
+.settings.focus .row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
+.settings.focus .row .inp.n { width: 5.5em; min-width: 0; flex: none; }
+
+/* Motivational line in the bottom bar (#93) */
+.appfoot .motive { flex: 1 1 260px; text-align: center; color: var(--fg2); font-style: italic; cursor: pointer; transition: opacity .25s ease; min-width: 0; }
+.appfoot .motive.fade { opacity: 0; }
+@media (prefers-reduced-motion: reduce) { .appfoot .motive { transition: none; } }

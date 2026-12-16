@@ -239,6 +239,12 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
       refresh({ auto: false });
     };
     const includeKey = h('input', { type: 'checkbox', id: 'd-key' });
+    const resetAll = async () => {
+      if (!confirm('Delete everything Borderless keeps in this browser?\n\nWatchlist, applications, stats, notes, profile, layout, your Claude key and all Claude results will be gone. This cannot be undone.')) return;
+      if (prompt('Type RESET to confirm.') !== 'RESET') return;
+      await store.clearAll();
+      location.reload();
+    };
     const exportData = async () => {
       const data = await store.exportAll({ includeKey: includeKey.checked });
       data.kv.mine = { ...mine };
@@ -292,7 +298,11 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
         h('p', { class: 'mut hint' }, 'Watchlist, applied marks, notes, hidden roles, profile and every Claude result. Back it up so clearing the browser loses nothing.'),
         h('div', { class: 'row' }, h('button', { class: 'sg', type: 'button', onclick: exportData }, 'Export backup'), h('label', { class: 'chk', for: 'd-key' }, includeKey, ' include API key'),
           h('label', { class: 'sg', for: 'd-file', role: 'button', tabindex: '0', onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); file.click(); } } }, 'Import backup'), file),
-        h('button', { class: 'sg', type: 'button', onclick: clearResults }, 'Clear Claude results'))));
+        h('button', { class: 'sg', type: 'button', onclick: clearResults }, 'Clear Claude results')),
+      h('section', { class: 'danger' },
+        h('h3', { class: 'h' }, 'Reset everything'),
+        h('p', { class: 'mut hint' }, 'Deletes everything Borderless keeps in this browser: watchlist, applications, stats, notes, profile, layout, saved views, your Claude key and every Claude result. Export a backup first if you might want it back.'),
+        h('button', { class: 'sg reset-btn', type: 'button', onclick: resetAll }, 'Reset everything…'))));
   }
 
   // ---------- Matches view ----------

@@ -50,6 +50,10 @@ because DigitalOcean blocks outgoing mail ports.
 5. Open `https://borderless.cyclebyte.dev/#owner`, or the **Sign in** button at the end of the
    header, and ask for a code.
 
+**Quick start without email:** set only `ADMIN_EMAIL`, restart, ask for a code, and read it from
+the web server's log (only someone with a shell on the server can). Add Resend later to get codes
+by email instead.
+
 If the email never arrives, the reason is in the web server's log:
 
 ```bash

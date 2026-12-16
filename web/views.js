@@ -4,6 +4,7 @@
 //   Cards      one card per company with a 12-month sparkline
 // All of them use the same filters and sort as the matrix.
 
+import { flagEl } from './flags.js';
 import { h } from './dom.js';
 import { CATEGORIES } from './categories.js';
 import { PLATFORM } from './jobui.js';
@@ -29,7 +30,7 @@ export function createViews({ select, isWatched, selected, more, monthLabel }) {
         const nw = Math.min(c.open, c.new30 ?? 0);
         return h('button', { class: 'rk' + (c.id === selected() ? ' sel' : '') + (isWatched(c.id) ? ' w' : ''), role: 'listitem', type: 'button', onclick: () => select(c.id),
           title: `${c.name}: ${c.open} open now${c.new30 !== null && c.new30 !== undefined ? `, ${c.new30} new in 30 days` : ''}${c.tracked === 'page' ? ' (read off the careers page)' : ''}` },
-        h('span', { class: 'nm' }, isWatched(c.id) ? '★ ' : '', c.name),
+        h('span', { class: 'nm' }, isWatched(c.id) ? '★ ' : '', c.name, flagEl(c.hq)),
         h('span', { class: 'bar' }, h('span', { class: 'old', style: { width: ((c.open - nw) / max * 100) + '%' } }), h('span', { class: 'nw', style: { width: (nw / max * 100) + '%' } })),
         h('span', { class: 'm n' }, c.open), h('span', { class: 'm n nwn' }, nw ? `+${nw}` : ''));
       })),
@@ -64,7 +65,7 @@ export function createViews({ select, isWatched, selected, more, monthLabel }) {
     return [
       h('div', { class: 'vhead' }, h('strong', null, `${list.length} companies`), h('span', { class: 'mut' }, ' · same order as the matrix')),
       h('div', { class: 'cards' }, list.slice(0, lim.cards).map((c) => h('button', { class: 'card' + (c.id === selected() ? ' sel' : '') + (isWatched(c.id) ? ' w' : ''), type: 'button', onclick: () => select(c.id) },
-        h('div', { class: 'ct' }, h('span', { class: 'nm' }, isWatched(c.id) ? '★ ' : '', c.name), h('span', { class: 'm big' }, c.open ?? '?')),
+        h('div', { class: 'ct' }, h('span', { class: 'nm' }, isWatched(c.id) ? '★ ' : '', c.name, flagEl(c.hq)), h('span', { class: 'm big' }, c.open ?? '?')),
         h('div', { class: 'mut cm' }, c.new30 ? h('span', { class: 'nwn' }, `+${c.new30} new · `) : null, c.ats.length ? c.ats.map((k) => PLATFORM[k] ?? k).join(', ') : 'careers page', c.size !== 'unknown' ? ` · ${c.size}` : ''),
         spark(c)))),
       list.length > lim.cards ? h('button', { class: 'sg more', type: 'button', onclick: () => { lim.cards += 48; more(); } }, `Show 48 more of ${list.length - lim.cards}`) : null,

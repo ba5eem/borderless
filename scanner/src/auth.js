@@ -38,11 +38,16 @@ export function readCookie(header, name) {
 
 /**
  * Sends a sign-in code through Resend (DigitalOcean blocks outgoing mail ports).
- * RESEND_API_KEY and MAIL_FROM come from the server's config file.
+ * RESEND_API_KEY and MAIL_FROM come from the server's config file. Until they are set, the code
+ * goes to the server's own log instead, which only whoever runs the server can read (#94):
+ *   journalctl -u borderless-web --since '10 min ago' | grep 'sign-in code'
  */
-export function resendMailer({ apiKey = process.env.RESEND_API_KEY, from = process.env.MAIL_FROM, fetchFn = fetch } = {}) {
+export function resendMailer({ apiKey = process.env.RESEND_API_KEY, from = process.env.MAIL_FROM, fetchFn = fetch, log = console.error } = {}) {
   return async ({ to, code }) => {
-    if (!apiKey || !from) throw new Error('RESEND_API_KEY and MAIL_FROM must be set to send sign-in codes');
+    if (!apiKey || !from) {
+      log(`sign-in code (email not set up, so it is logged here): ${code}. Works once, for ${CODE_MINUTES} minutes.`);
+      return;
+    }
     const r = await fetchFn('https://api.resend.com/emails', {
       method: 'POST',
       headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },

@@ -4,6 +4,9 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { connect, migrate, tx } from '../src/db.js';
 import { syncCatalog } from '../src/sync.js';
 import { applyBoardScan } from '../src/scan.js';
@@ -81,7 +84,7 @@ const url = process.env.DATABASE_URL;
 const skip = url ? false : 'DATABASE_URL not set';
 const dbName = `borderless_ownertest_${process.pid}`;
 const OWNER = 'Owner@Example.test';
-let pgAdmin, db, server, base, mail, scans, seed, jobBoards, admin;
+let pgAdmin, db, server, base, mail, scans, seed, jobBoards, admin, webDir;
 
 const job = (id, extra = {}) => ({ externalId: id, title: `Engineer ${id}`, url: `https://jobs.test/${id}`, location: 'Remote', departments: [], workplace: 'remote', description: `About ${id}`, postedAt: null, raw: {}, ...extra });
 const call = async (method, p, { body, cookie, origin = base, headers = {} } = {}) => {
@@ -93,7 +96,7 @@ const call = async (method, p, { body, cookie, origin = base, headers = {} } = {
   const text = await r.text();
   let json = null;
   try { json = JSON.parse(text); } catch { /* not json */ }
-  return { status: r.status, headers: r.headers, json };
+  return { status: r.status, headers: r.headers, json, text };
 };
 const lastCode = () => mail.at(-1)?.code;
 
@@ -144,7 +147,11 @@ before(async () => {
     },
   });
   admin.releaseScan = () => release?.();
-  server = createServer(db, { webDir: '/nonexistent', auth, admin, authLimit: rateLimiter({ limit: 1000, windowMs: 60_000 }) });
+  webDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bl-owner-web-'));
+  fs.writeFileSync(path.join(webDir, 'index.html'), '<!doctype html><title>t</title>');
+  fs.mkdirSync(path.join(webDir, 'owner'));
+  fs.writeFileSync(path.join(webDir, 'owner', 'tool.js'), 'export const secret = 1;');
+  server = createServer(db, { webDir, auth, admin, authLimit: rateLimiter({ limit: 1000, windowMs: 60_000 }) });
   await new Promise((res) => server.listen(0, '127.0.0.1', res));
   base = `http://127.0.0.1:${server.address().port}`;
 });
@@ -152,6 +159,7 @@ before(async () => {
 after(async () => {
   if (skip) return;
   await new Promise((r) => server.close(r));
+  fs.rmSync(webDir, { recursive: true, force: true });
   await db.end();
   await pgAdmin.query(`DROP DATABASE ${dbName}`);
   await pgAdmin.end();
@@ -228,6 +236,21 @@ test('admin needs a session; sign out ends it; sign out everywhere ends all', { 
   await call('POST', '/api/auth/signout-everywhere', { cookie: b, body: {} });
   assert.equal((await call('GET', '/api/admin/overview', { cookie: b })).status, 401);
   assert.equal((await db.query('SELECT count(*)::int AS n FROM sessions')).rows[0].n, 0);
+});
+
+test('owner-only files exist only for a signed-in owner, however the URL is spelled', { skip }, async () => {
+  const spellings = ['/owner/tool.js', '/%6Fwner/tool.js', '//owner/tool.js', '/owner/./tool.js', '/x/../owner/tool.js', '/owner%2Ftool.js'];
+  for (const p of spellings) {
+    const r = await call('GET', p);
+    assert.equal(r.status, 404, `anonymous ${p}`);
+    assert.ok(!(r.text ?? '').includes('secret'), `no body for ${p}`);
+  }
+  assert.equal((await call('GET', '/owner/tool.js', { cookie: '__Host-borderless=forged' })).status, 404, 'a made-up cookie');
+  const c = await signIn();
+  const ok = await call('GET', '/owner/tool.js', { cookie: c });
+  assert.equal(ok.status, 200);
+  assert.match(ok.headers.get('cache-control'), /private, no-store/);
+  assert.equal((await call('GET', '/')).status, 200, 'public files still served');
 });
 
 test('add a company: it is checked, synced, scanned and shown; duplicates are refused', { skip }, async () => {

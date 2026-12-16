@@ -115,6 +115,7 @@ function agentName(ua = '') {
 /** Serves files from web/, kept in memory with their gzip form until they change. Paths outside web/ are refused. */
 function staticFiles(dir) {
   const cache = new Map();
+  const ownerDir = path.join(dir, 'owner') + path.sep;
   return (urlPath) => {
     let rel;
     try { rel = urlPath === '/' ? 'index.html' : decodeURIComponent(urlPath).replace(/^\/+/, ''); } catch { return null; }
@@ -139,6 +140,7 @@ function staticFiles(dir) {
       gz: /text|json|svg/.test(type) ? zlib.gzipSync(body) : null,
       etag: '"' + crypto.createHash('sha1').update(body).digest('base64url').slice(0, 16) + '"',
       immutable: rel.startsWith('fonts/'),
+      ownerOnly: full.startsWith(ownerDir),
     };
     cache.set(full, f);
     return f;
@@ -239,6 +241,13 @@ export function createServer(db, { webDir = WEB_DIR, auth = createAuth(db), admi
       }
       if (p.startsWith('/api/')) return send(404, { error: 'not found' });
       const f = files(p);
+      // web/owner/ holds owner-only tools (#94). Decided on the resolved file, so no spelling of
+      // the URL gets around it. Without an owner session those files do not exist.
+      if (f?.ownerOnly) {
+        const session = await auth.session(readCookie(req.headers.cookie, cookie));
+        if (!session) return send(404, 'Not found\n', { type: 'text/plain; charset=utf-8' });
+        return send(200, f.body, { type: f.type, gz: f.gz, cache: 'private, no-store' });
+      }
       if (f) return send(200, f.body, { type: f.type, etag: f.etag, gz: f.gz, cache: f.immutable ? 'public, max-age=31536000, immutable' : 'no-cache' });
       return send(404, 'Not found\n', { type: 'text/plain; charset=utf-8' });
     } catch (err) {

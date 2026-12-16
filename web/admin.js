@@ -86,7 +86,7 @@ export function createOwner({ companyName, selectCompany, reloadPulse, uploadLab
   function signInForm() {
     const noAccounts = h('p', { class: 'mut hint' }, 'Visitors don’t need an account: your watchlist, applications, stats and Claude key stay in this browser. To move them to another browser, use ✦ Settings → Export backup, then Import backup there.');
     if (O.me && !O.available) return [h('section', null,
-      h('p', null, 'Owner sign-in is off on this server. It is only for whoever runs the server, to rescan and edit companies; it turns on when ADMIN_EMAIL, MAIL_FROM and RESEND_API_KEY are set in the server config (see deploy/README.md).'),
+      h('p', null, 'Owner sign-in is off on this server. It is only for whoever runs the server, to rescan and edit companies; it turns on when ADMIN_EMAIL is set in the server config (see deploy/README.md). Signed in, the owner also gets owner-only tools such as HiringCafe search.'),
       noAccounts)];
     const email = h('input', { id: 'o-email', class: 'inp', type: 'email', autocomplete: 'email', value: O.email, required: true });
     const code = h('input', { id: 'o-code', class: 'inp', inputmode: 'numeric', autocomplete: 'one-time-code', pattern: '[0-9]{6}', maxlength: '6', placeholder: '6 digits' });
