@@ -19,6 +19,6 @@ export function generateSearches(job, doc, resume, tax, provider) {
   return {
     note: 'Illustrative queries built from the posting. Real recruiters write their own; matching rules differ by system (e.g., Workable documents fuzzy matching by default; not simulated here).',
     providerSyntax: provider.facts?.find((f) => f.key === 'boolean') || null,
-    results: queries.map((x) => ({ ...x, exact: runQuery(x.query, index, { mode: 'exact', tax }), synonyms: runQuery(x.query, index, { mode: 'synonyms', tax }) })),
+    results: queries.map((x) => { const operators = provider.facts?.find((f) => f.key === 'boolean')?.operators || null; return { ...x, exact: runQuery(x.query, index, { mode: 'exact', tax, operators }), synonyms: runQuery(x.query, index, { mode: 'synonyms', tax, operators }) }; }),
   };
 }

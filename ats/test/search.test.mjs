@@ -11,7 +11,7 @@ const doc = await ingest(`Pat Kim
 pat@protonmail.com
 Senior Software Engineer
 EXPERIENCE
-Senior Software Engineer | Acme Inc. | Jan 2020 – Present
+Senior Software Engineer | Acme Inc. | Denver, CO | Jan 2020 – Present
 • Built React and Node.js services on Amazon Web Services.
 • Managed PostgreSQL databases.
 SKILLS
@@ -41,6 +41,31 @@ test('fields restrict the searched section', () => {
   assert.equal(q('skills:React').match, false);
   assert.equal(q('skills:Docker').match, true);
   assert.equal(q('title:(Senior AND Engineer)').match, true);
+});
+
+test('location field: contact and role locations', () => {
+  assert.equal(q('location:Denver').match, true);
+  assert.equal(q('location:Austin').match, false);
+  assert.equal(q('Denver').match, true);
+});
+
+test('each term reports where it matched, and why it did not', () => {
+  const r = q('PostgreSQL OR Rust');
+  const pg = r.terms.find((t) => t.term === 'PostgreSQL');
+  assert.deepEqual(pg.at, [{ line: '• Managed PostgreSQL databases.', start: 10, end: 20 }]);
+  assert.equal(pg.at[0].line.slice(pg.at[0].start, pg.at[0].end), 'PostgreSQL');
+  const rust = r.terms.find((t) => t.term === 'Rust');
+  assert.deepEqual(rust.at, []);
+  assert.equal(rust.why, 'not in the visible resume text');
+  assert.equal(q('skills:React').terms[0].why, 'not in the skills field');
+});
+
+test('wildcards follow the selected system: literal * where the documented syntax has none', () => {
+  assert.equal(runQuery('Postgre*', idx, { tax, operators: ['AND', 'OR', 'NOT', '*'] }).match, true);
+  const lit = runQuery('Postgre*', idx, { tax, operators: ['AND', 'OR', 'NOT'] });
+  assert.equal(lit.match, false);
+  assert.equal(lit.warnings[0].code, 'no_wildcard');
+  assert.match(lit.terms[0].note, /wildcard not supported/);
 });
 
 test('exact vs synonym-aware modes', () => {
