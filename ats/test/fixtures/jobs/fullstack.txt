@@ -1,0 +1,32 @@
+Senior Full Stack Engineer
+Acme Cloud is hiring! Location: Remote (US only)
+Full-time. $150,000 - $180,000 per year.
+
+About Acme Cloud
+We are a fast-growing SaaS company with a culture of ownership and Kubernetes enthusiasm.
+
+What you'll do
+- Build and maintain React front-ends and Node.js services
+- Own CI/CD pipelines and observability for our platform
+
+Requirements
+- 5+ years of professional software engineering experience
+- 3+ years of experience with TypeScript
+- Strong experience with React and Node.js
+- Experience with a major cloud provider such as AWS, Azure, or GCP
+- Bachelor's degree in Computer Science or equivalent practical experience
+- Excellent written English and communication skills
+- Must be authorized to work in the United States; we are unable to sponsor visas
+- PostgreSQL or MySQL
+
+Nice to have
+- Kubernetes (K8s) experience
+- AWS Certification
+- Experience with GraphQL is a plus
+
+Benefits
+- 401(k) matching, health, dental and vision
+- Unlimited PTO
+
+Acme Cloud is an equal opportunity employer and considers applicants without regard to race, color, religion.
+How to apply: send your resume in PDF format to jobs@acme.example

@@ -1,0 +1,23 @@
+{
+  "name": "eleve-ats-scanner",
+  "version": "1.0.0",
+  "description": "Free, private, deterministic, AI-free ATS compatibility and resume analysis engine. Runs locally.",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "build:data": "node scripts/build-data.mjs",
+    "build:vendor": "node scripts/vendor.mjs",
+    "build:site": "node scripts/build-site.mjs",
+    "build": "npm run build:vendor && npm run build:site",
+    "fixtures": "python3 test/fixtures/generate.py && python3 test/fixtures/generate_rules.py",
+    "test": "node --test test/*.test.mjs",
+    "cli": "node scripts/cli.mjs",
+    "serve": "node scripts/serve.mjs"
+  },
+  "devDependencies": {
+    "dictionary-en": "4.0.0",
+    "nspell": "2.1.5",
+    "pdfjs-dist": "4.10.38"
+  }
+}

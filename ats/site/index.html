@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Éleve: a free resume scanner that reads like a parser</title>
+<meta name="description" content="Free, private, rule-based ATS resume scanner. Runs in your browser with no AI, no uploads and no account. Every check is written down.">
+<link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
+<link rel="preload" href="../assets/fonts/chakra-petch-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="site.css">
+<script type="module" src="site.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <div class="wrap">
+    <a class="mark" href="./">Éleve</a>
+    <nav aria-label="Site">
+      <a href="#questions">How it works</a>
+      <a href="checks.html">Every check</a>
+      <a href="method.html">Method</a>
+      <a class="btn btn-primary small" href="../app/">Open the scanner</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+  <section class="wrap hero" aria-labelledby="hero-h">
+    <div class="hero-text">
+      <h1 id="hero-h">Read your resume the way parsers do</h1>
+      <p class="lead">Free, rule-based resume checks that never leave your browser.</p>
+      <div class="actions">
+        <a class="btn btn-primary" href="../app/">Open the scanner</a>
+        <a class="btn btn-ghost" href="checks.html">Read every check</a>
+      </div>
+    </div>
+    <figure class="fig hero-shot">
+      <img src="shots/overview-tall.webp" width="2400" height="2000" alt="The scanner's overview for a sample resume against a full-stack posting: readiness 91.9, job compatibility 85.3, each score shown with the formula that produced it.">
+      <figcaption>Each score prints the sum that made it.</figcaption>
+    </figure>
+  </section>
+
+  <section class="q" id="questions" aria-labelledby="q1">
+    <div class="wrap q-split">
+      <div class="q-head">
+        <h2 id="q1">What can it read?</h2>
+        <p class="answer">PDF, Word, RTF and plain text, parsed on your device. Nothing to install.</p>
+      </div>
+      <div class="q-body register-wrap">
+        <table class="register">
+          <thead><tr><th scope="col">Input</th><th scope="col">How it is read</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">PDF</th><td>Text, fonts and positions via pdf.js; scripts never run</td></tr>
+            <tr><th scope="row">DOCX</th><td>Read as XML with ZIP-bomb limits; macros ignored</td></tr>
+            <tr><th scope="row">RTF, TXT, pasted text</th><td>Layout checks marked unavailable, not passed</td></tr>
+            <tr><th scope="row">Scanned PDF</th><td>Refused: OCR is machine learning</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section class="q band" aria-labelledby="q2">
+    <div class="wrap">
+      <h2 id="q2">What does it check?</h2>
+      <p class="answer">105 written rules, plus the posting and a recruiter’s search. <a href="checks.html">Read all 105</a>.</p>
+      <div class="switch" data-switch>
+        <div class="switch-tabs" role="tablist" aria-label="Report views" hidden></div>
+        <div class="moment" data-label="Requirements">
+          <h3>Requirements, one by one</h3>
+          <div class="moment-text"><p>Each requirement is matched and graded: demonstrated, applied, listed or learning.</p></div>
+          <figure class="fig"><img src="shots/requirements.webp" width="2400" height="1500" loading="lazy" alt="Requirements view: each posting requirement with its match, the evidence line from the resume and the credit given."></figure>
+        </div>
+        <div class="moment" data-label="Recruiter search">
+          <h3>A recruiter’s search</h3>
+          <div class="moment-text"><p>Boolean queries from the posting, run exactly and with synonyms.</p></div>
+          <figure class="fig"><img src="shots/search.webp" width="2400" height="1500" loading="lazy" alt="Recruiter search view: generated Boolean queries with found or not found for exact and synonym matching."></figure>
+        </div>
+        <div class="moment" data-label="What if">
+          <h3>What a fix is worth</h3>
+          <div class="moment-text"><p>Each fix is applied in turn and the score recomputed, not guessed.</p></div>
+          <figure class="fig"><img src="shots/whatif.webp" width="2400" height="1500" loading="lazy" alt="What-if view: the score now, the score with all findings fixed, and the change each single fix makes."></figure>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="q" aria-labelledby="q3">
+    <div class="wrap">
+      <h2 id="q3">What does a parser see?</h2>
+      <p class="answer">Not your layout. Here the contact line sits in a page header, and arrives flagged.</p>
+      <div class="diptych">
+        <figure>
+          <img src="shots/page.webp" width="815" height="730" loading="lazy" alt="A one-page resume as designed, with contact details in the page header and a photo above the name.">
+          <figcaption>As designed</figcaption>
+        </figure>
+        <figure>
+          <img src="shots/parser.webp" width="2400" height="1500" loading="lazy" alt="The same resume as extracted text: numbered lines in reading order, the contact lines labelled as page header.">
+          <figcaption>As read, line by line</figcaption>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <section class="q band" aria-labelledby="q4">
+    <div class="wrap">
+      <h2 id="q4">How is the score worked out?</h2>
+      <p class="answer">Five weighted parts, each a sum you can check. <a href="method.html#scoring">The full method</a>.</p>
+      <div class="elevation" aria-label="Application readiness weights, out of 100">
+        <div class="dim dim-readiness">
+          <div><span class="v">20</span><span class="n">Parseability</span></div>
+          <div><span class="v">50</span><span class="n">Job compatibility</span></div>
+          <div><span class="v">15</span><span class="n">Content</span></div>
+          <div><span class="v">10</span><span class="n">Format</span></div>
+          <div><span class="v">5</span><span class="n">Consistency</span></div>
+        </div>
+        <p class="formula">readiness = (20×parse + 50×compat + 15×content + 10×format + 5×consistency) / 100</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="q" aria-labelledby="q5">
+    <div class="wrap">
+      <h2 id="q5">Where does my resume go?</h2>
+      <p class="statement">Nowhere.</p>
+      <ul class="facts">
+        <li><h3>No uploads</h3><p>Parsed on your device; outside connections blocked.</p></li>
+        <li><h3>No AI</h3><p>Same inputs, same report, every time.</p></li>
+        <li><h3>No account</h3><p>History stays here; one button wipes it.</p></li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="q band" aria-labelledby="q6">
+    <div class="wrap q-split">
+      <div class="q-head">
+        <h2 id="q6">What won’t it claim?</h2>
+        <p class="answer">That a score gets you hired.</p>
+      </div>
+      <div class="q-body register-wrap">
+        <table class="register">
+          <thead><tr><th scope="col">Common advice</th><th scope="col">What the scanner does</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Keep it to one page</th><td>Judges length against your experience</td></tr>
+            <tr><th scope="row">ATS software rejects PDFs</th><td>Tests whether this PDF’s text extracts</td></tr>
+            <tr><th scope="row">Gaps count against you</th><td>Notes them, with no penalty</td></tr>
+            <tr><th scope="row">More keywords always help</th><td>Credits evidence; flags stuffing</td></tr>
+          </tbody>
+        </table>
+        <p class="answer"><a href="method.html#myths">All seventeen</a></p>
+      </div>
+    </div>
+  </section>
+
+  <section class="close" aria-labelledby="q7">
+    <div class="wrap q-split">
+      <div class="q-head">
+        <h2 id="q7">Try it on yours</h2>
+        <div class="actions">
+          <a class="btn btn-primary" href="../app/">Open the scanner</a>
+          <a class="btn btn-ghost" href="method.html">Read the method</a>
+        </div>
+      </div>
+      <figure class="fig q-body">
+        <img src="shots/checks.webp" width="2400" height="1500" loading="lazy" alt="All checks view for a resume with a header, table and text box: each finding with its category, status and evidence.">
+        <figcaption>Findings for the page above.</figcaption>
+      </figure>
+    </div>
+  </section>
+</main>
+
+<footer class="foot">
+  <div class="wrap">
+    <p class="mast" aria-hidden="true">Éleve</p>
+    <div class="foot-cols">
+      <div>
+        <h2>Pages</h2>
+        <ul>
+          <li><a href="../app/">Scanner</a></li>
+          <li><a href="checks.html">Every check</a></li>
+          <li><a href="method.html">Method and limits</a></li>
+          <li><a href="method.html#licences">Licences</a></li>
+        </ul>
+      </div>
+      <div>
+        <h2>Data</h2>
+        <p>O*NET 31.1, USDOL/ETA, CC BY 4.0; modified, not endorsed. <a href="method.html#licences">Full credits</a>.</p>
+      </div>
+      <div>
+        <h2>Software</h2>
+        <p>pdf.js, nspell, dictionary-en, GitHub Linguist. Scores are estimates, not hiring predictions.</p>
+      </div>
+    </div>
+  </div>
+</footer>
+</body>
+</html>
