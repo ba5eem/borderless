@@ -5,11 +5,17 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { classify, canonicalUrl, defaultSearches } from '../../web/owner/research.js';
 import { jobFacts } from '../../web/facts.js';
+import { freshClass } from '../../web/jobui.js';
 import { growth } from '../../web/growth.js';
 
 const me = { livesIn: 'Philippines', regions: ['apac'], usAuthorized: true };
 const job = (o) => ({ title: 'Engineer', company: 'Acme', location: 'Remote', workplace: 'remote', worldwide: false, countries: [], paid: true, expired: false, description: '', ...o });
 const cls = (o) => { const j = job(o); return classify(j, jobFacts({ title: j.title, location: j.location, workplace: j.workplace, description: j.description }), me); };
+
+test('invalid posting dates use the undated badge', () => {
+  assert.deepEqual(freshClass({ posted: 'unknown' }), freshClass({}));
+  assert.equal(freshClass({ posted: '2026-01-01' }, Date.UTC(2026, 0, 2)).age, 1);
+});
 
 test('always-excluded roles are dropped with a reason', () => {
   assert.deepEqual(cls({ expired: true }), { drop: 'expired' });
