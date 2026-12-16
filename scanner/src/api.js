@@ -9,6 +9,28 @@
 import { deptOf, DEPTS } from './depts.js';
 // The role categories are shared with the browser, so they live with the web files.
 import { CATEGORIES, categoriesOf } from '../../web/categories.js';
+import { jobFacts, FACTS_VERSION } from '../../web/facts.js';
+
+// Facts are stored with each posting by the scan; rows from before that (or an older version
+// of the rules) carry their description instead, are read here and saved for next time.
+const FACT_COLS = `p.facts, CASE WHEN p.facts IS NULL OR coalesce((p.facts->>'v')::int, 0) < ${FACTS_VERSION} THEN p.description END AS fact_text`;
+async function ensureFacts(db, rows) {
+  const todo = [];
+  for (const r of rows) {
+    if (r.fact_text !== null && r.fact_text !== undefined) {
+      r.facts = jobFacts({ title: r.title, location: r.location, workplace: r.workplace, description: r.fact_text });
+      todo.push([r.id, r.facts]);
+    }
+    delete r.fact_text;
+  }
+  if (todo.length) {
+    await db.query(
+      `UPDATE postings p SET facts = x.f FROM (SELECT unnest($1::bigint[]) AS id, unnest($2::jsonb[]) AS f) x WHERE p.id = x.id`,
+      [todo.map((t) => t[0]), todo.map((t) => JSON.stringify(t[1]))],
+    ).catch(() => {});
+  }
+  return rows;
+}
 
 const catKeys = (title, departments) => categoriesOf(title, departments).map((i) => CATEGORIES[i].key);
 function countCats(titles) {
@@ -203,11 +225,13 @@ export async function companyDetail(db, id) {
   const ids = boards.map((b) => b.id);
   const { rows: postings } = ids.length ? await db.query(
     `SELECT p.id, p.board_id, p.title, p.url, p.location, p.departments, p.workplace, p.posted_at::date::text AS posted_on,
-            p.raw->>'postedOn' AS posted_text, p.first_seen::text, p.last_seen::text, p.closed_on::text, p.reopened_count
+            p.raw->>'postedOn' AS posted_text, p.first_seen::text, p.last_seen::text, p.closed_on::text, p.reopened_count, ${FACT_COLS}
        FROM postings p WHERE p.board_id = ANY($1::int[]) AND (p.closed_on IS NULL OR p.closed_on >= $2)
       ORDER BY p.closed_on NULLS FIRST, p.first_seen DESC, p.posted_at DESC NULLS LAST, p.title`,
     [ids, since],
   ) : { rows: [] };
+  await ensureFacts(db, postings);
+  const platformOf = new Map(boards.map((b) => [b.id, b.platform]));
   const { rows: events } = ids.length ? await db.query(
     `SELECT e.posting_id, e.day::text, e.kind, (e.detail->>'truncated_read') IS NOT NULL AS truncated, p.board_id
        FROM posting_events e JOIN postings p ON p.id = e.posting_id
@@ -247,6 +271,8 @@ export async function companyDetail(db, id) {
       postedApprox: posted.approx,
       firstSeen: p.first_seen,
       closedOn: p.closed_on,
+      platform: platformOf.get(p.board_id) ?? null,
+      facts: p.facts ?? null,
       state: p.closed_on ? 'closed' : p.reopened_count && newIds.has(p.id) ? 'reopened' : newIds.has(p.id) ? 'new' : 'open',
     };
   };
@@ -302,14 +328,15 @@ export async function newPostings(db, { after, limit = 100 } = {}) {
   if (after === undefined || after === null || after === '') return { latest: Number(latest), total: 0, postings: [] };
   const n = Math.min(Math.max(Number(limit) || 100, 1), 200);
   const { rows } = await db.query(
-    `SELECT p.id, p.title, p.url, p.location, p.workplace, p.first_seen::text, b.platform,
+    `SELECT p.id, p.title, p.url, p.location, p.workplace, p.first_seen::text, p.posted_at::date::text AS posted_on, b.platform,
             (SELECT array_agg(company_id ORDER BY company_id) FROM board_companies WHERE board_id = p.board_id) AS companies,
-            count(*) OVER () AS total
+            ${FACT_COLS}, count(*) OVER () AS total
        FROM postings p JOIN boards b ON b.id = p.board_id
       WHERE b.active AND p.closed_on IS NULL AND p.id > $1 AND p.id <= $2
       ORDER BY p.id DESC LIMIT ${n}`,
     [after, latest],
   );
+  await ensureFacts(db, rows);
   return {
     latest: Number(latest),
     total: rows.length ? Number(rows[0].total) : 0,
@@ -321,12 +348,13 @@ export async function newPostings(db, { after, limit = 100 } = {}) {
 export async function postingDetail(db, id) {
   const { rows: [p] } = await db.query(
     `SELECT p.id, p.title, p.url, p.location, p.departments, p.workplace, p.description, p.posted_at, p.first_seen::text,
-            p.last_seen::text, p.closed_on::text, p.reopened_count, p.content_hash, b.platform, b.token,
+            p.last_seen::text, p.closed_on::text, p.reopened_count, p.content_hash, b.platform, b.token, ${FACT_COLS},
             (SELECT array_agg(company_id ORDER BY company_id) FROM board_companies WHERE board_id = p.board_id) AS companies
        FROM postings p JOIN boards b ON b.id = p.board_id WHERE p.id = $1`,
     [id],
   );
   if (!p) return null;
+  await ensureFacts(db, [p]);
   const { rows: events } = await db.query('SELECT day::text, kind, detail FROM posting_events WHERE posting_id = $1 ORDER BY id', [id]);
   return { ...p, id: Number(p.id), dept: deptOf(p.title, p.departments), events };
 }

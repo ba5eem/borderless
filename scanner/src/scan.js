@@ -8,6 +8,7 @@ import { htmlToText } from './text.js';
 import { extractPageRoles, redirectedHome } from './pageroles.js';
 import { parseFeed } from './enrich.js';
 import { tx } from './db.js';
+import { jobFacts } from '../../web/facts.js';
 
 // A board that drops from several openings to none is more likely broken than empty.
 // Postings are only closed once it has stayed empty this many nights in a row.
@@ -100,12 +101,13 @@ export async function applyBoardScan(client, { boardId, jobs, day, runId = null,
     const raw = cleanJson(j.raw ?? null);
     const prev = known.get(externalId);
     const fields = [title, url, location, departments, workplace, description, hash, j.postedAt ?? null, raw];
+    const facts = () => JSON.stringify(jobFacts({ title, location, workplace, description }));
 
     if (!prev) {
       const { rows } = await client.query(
-        `INSERT INTO postings (board_id, external_id, title, url, location, departments, workplace, description, content_hash, posted_at, raw, first_seen, last_seen)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $12) RETURNING id`,
-        [boardId, externalId, ...fields, day],
+        `INSERT INTO postings (board_id, external_id, title, url, location, departments, workplace, description, content_hash, posted_at, raw, first_seen, last_seen, facts)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $12, $13) RETURNING id`,
+        [boardId, externalId, ...fields, day, facts()],
       );
       // From a cut-short list, "new" may only mean "inside the 2,000 read this time",
       // so these openings are marked for trends to leave out.
@@ -132,9 +134,9 @@ export async function applyBoardScan(client, { boardId, jobs, day, runId = null,
     await client.query(
       `UPDATE postings SET title = $2, url = $3, location = $4, departments = $5, workplace = $6, description = $7,
          content_hash = $8, posted_at = COALESCE($9, posted_at), raw = $10, last_seen = $11, closed_on = null,
-         reopened_count = reopened_count + $12
+         reopened_count = reopened_count + $12, facts = $13
        WHERE id = $1`,
-      [prev.id, ...fields, day, reopened ? 1 : 0],
+      [prev.id, ...fields, day, reopened ? 1 : 0, facts()],
     );
     const detail = changed ? {
       title: prev.title !== title ? { from: prev.title, to: title } : undefined,
