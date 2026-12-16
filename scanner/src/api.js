@@ -81,8 +81,8 @@ async function load(db) {
   const since30 = addDays(asOf, -29);
   const { rows: events } = await db.query(
     `SELECT e.posting_id, e.day::text, e.kind, (e.detail->>'truncated_read') IS NOT NULL AS truncated
-       FROM posting_events e WHERE e.day >= $1 AND e.kind IN ('opened', 'closed', 'reopened')`,
-    [since30],
+       FROM posting_events e WHERE e.day >= $1 AND e.day <= $2 AND e.kind IN ('opened', 'closed', 'reopened')`,
+    [since30, asOf],
   );
   const { rows: [first] } = await db.query(`SELECT min(day)::text AS day FROM scan_runs WHERE status = 'done'`);
   return { run, asOf, trackingSince: first?.day ?? null, companies, links, pages, postings, starts, events };
@@ -191,8 +191,8 @@ export async function companyDetail(db, id) {
   const { rows: events } = ids.length ? await db.query(
     `SELECT e.posting_id, e.day::text, e.kind, (e.detail->>'truncated_read') IS NOT NULL AS truncated, p.board_id
        FROM posting_events e JOIN postings p ON p.id = e.posting_id
-      WHERE p.board_id = ANY($1::int[]) AND e.day >= $2 AND e.kind IN ('opened', 'closed', 'reopened')`,
-    [ids, since],
+      WHERE p.board_id = ANY($1::int[]) AND e.day >= $2 AND e.day <= $3 AND e.kind IN ('opened', 'closed', 'reopened')`,
+    [ids, since, asOf],
   ) : { rows: [] };
   const { rows: [page] } = await db.query(
     'SELECT url, final_url, last_status, last_error, changed_on::text, last_fetched_at FROM careers_pages WHERE company_id = $1', [id],

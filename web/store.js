@@ -16,12 +16,18 @@ function open() {
     const req = indexedDB.open(NAME, 1);
     req.onupgradeneeded = () => { for (const s of STORES) if (!req.result.objectStoreNames.contains(s)) req.result.createObjectStore(s); };
     req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
+    req.onerror = () => { dbp = null; reject(req.error); };
+    req.onblocked = () => { dbp = null; reject(new Error('IndexedDB open blocked')); };
   });
   return dbp;
 }
 
 const done = (req) => new Promise((resolve, reject) => { req.onsuccess = () => resolve(req.result); req.onerror = () => reject(req.error); });
+const txDone = (tx) => new Promise((resolve, reject) => {
+  tx.oncomplete = resolve;
+  tx.onerror = () => reject(tx.error);
+  tx.onabort = () => reject(tx.error || new Error('Transaction aborted'));
+});
 
 export async function get(store, key) {
   const db = await open();
@@ -32,7 +38,7 @@ export async function put(store, key, value) {
   const db = await open();
   const tx = db.transaction(store, 'readwrite');
   tx.objectStore(store).put(value, key);
-  return new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); });
+  return txDone(tx);
 }
 
 export async function putMany(store, entries) {
@@ -41,14 +47,14 @@ export async function putMany(store, entries) {
   const tx = db.transaction(store, 'readwrite');
   const os = tx.objectStore(store);
   for (const [k, v] of entries) os.put(v, k);
-  return new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); });
+  return txDone(tx);
 }
 
 export async function del(store, key) {
   const db = await open();
   const tx = db.transaction(store, 'readwrite');
   tx.objectStore(store).delete(key);
-  return new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); });
+  return txDone(tx);
 }
 
 /** Every entry of a store as a Map. */
@@ -67,16 +73,21 @@ export async function exportAll({ includeKey = false } = {}) {
   return out;
 }
 
+const isPlainObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
+
 /** Restores a backup. Existing entries with the same key are replaced; others are kept. */
 export async function importAll(data) {
-  if (data?.format !== 'borderless-backup') throw new Error('Not a Borderless backup file');
+  if (!isPlainObject(data) || data.format !== 'borderless-backup') throw new Error('Not a Borderless backup file');
+  for (const s of STORES) {
+    if (data[s] !== undefined && !isPlainObject(data[s])) throw new Error(`Invalid backup store: ${s}`);
+  }
   let n = 0;
   for (const s of STORES) {
     const entries = Object.entries(data[s] ?? {});
     if (s === 'kv') {
       // Keep the key already saved here if the backup has none.
       const settings = entries.find(([k]) => k === 'settings');
-      if (settings && !settings[1]?.apiKey) {
+      if (settings && isPlainObject(settings[1]) && !settings[1].apiKey) {
         const cur = await get('kv', 'settings');
         if (cur?.apiKey) settings[1] = { ...settings[1], apiKey: cur.apiKey };
       }

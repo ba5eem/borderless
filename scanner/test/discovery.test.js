@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { findBoards } from '../src/ats/index.js';
 import { htmlToText, decodeEntities, jobsLinks } from '../src/text.js';
 import { sameName, textNamesCompany, applyOverride } from '../src/discover.js';
+import { isPrivateIp, assertPublicUrl } from '../src/http.js';
 
 const keys = (boards) => boards.map((b) => `${b.platform}:${b.token}`).sort();
 
@@ -38,14 +39,21 @@ test('findBoards treats differently-cased links to one board as one board', () =
   assert.equal(findBoards('jobs.ashbyhq.com/Deel jobs.ashbyhq.com/deel').length, 1);
 });
 
-test('htmlToText strips markup and decodes entities', () => {
-  assert.equal(htmlToText('<p>Remote&nbsp;&amp; worldwide</p><script>x()</script><li>A</li>'), 'Remote & worldwide\n\nA');
-  assert.equal(decodeEntities('&lt;b&gt; &#39;x&#39; &#x2014;'), "<b> 'x' —");
+test('htmlToText strips markup, NUL bytes and decodes entities', () => {
+  assert.equal(htmlToText('<p>Remote&nbsp;&amp; worldwide\u0000</p><script>x()</script><li>A</li>'), 'Remote & worldwide\n\nA');
+  assert.equal(decodeEntities('&lt;b&gt; &#39;x&#39; &#x2014;\u0000'), "<b> 'x' —");
 });
 
-test('jobsLinks finds job-looking links and resolves them', () => {
-  const links = jobsLinks('<a href="/careers/open-roles">Open roles</a><a href="/blog">Blog</a><a href="mailto:jobs@x.com">mail</a>', 'https://x.com/about');
-  assert.deepEqual(links, ['https://x.com/careers/open-roles']);
+test('jobsLinks finds same-site job-looking links and ignores third-party sites', () => {
+  const html = `
+    <a href="/careers/open-roles">Open roles</a>
+    <a href="https://careers.x.com/jobs">Careers</a>
+    <a href="https://fortune.com/careers">Join Fortune</a>
+    <a href="/conf/opening-keynote">Opening Keynote</a>
+    <a href="/blog">Blog</a>
+    <a href="mailto:jobs@x.com">mail</a>`;
+  const links = jobsLinks(html, 'https://www.x.com/about');
+  assert.deepEqual(links, ['https://www.x.com/careers/open-roles', 'https://careers.x.com/jobs']);
 });
 
 test('sameName requires a real name match, not a substring', () => {
@@ -61,8 +69,22 @@ test('textNamesCompany matches whole words only', () => {
   assert.equal(textNamesCompany({ name: 'n8n' }, ['Work at n8n.']), 'n8n');
 });
 
-test('applyOverride removes boards by platform:token, case-insensitively', async () => {
-  const r = { boards: [{ platform: 'ashby', token: 'NinjaTrader' }, { platform: 'ashby', token: 'Payward' }], errors: [] };
-  const out = await applyOverride(r, { remove: ['ashby:ninjatrader'] });
+test('applyOverride removes remove and reject boards case-insensitively', async () => {
+  const r = { boards: [{ platform: 'ashby', token: 'NinjaTrader' }, { platform: 'lever', token: 'WrongCo' }, { platform: 'ashby', token: 'Payward' }], errors: [] };
+  const out = await applyOverride(r, { remove: ['ashby:ninjatrader'], reject: ['lever:wrongco'] });
   assert.deepEqual(out.boards.map((b) => b.token), ['Payward']);
+});
+
+test('SSRF guard blocks private, loopback, metadata IPs and non-http protocols', async () => {
+  assert.equal(isPrivateIp('127.0.0.1'), true);
+  assert.equal(isPrivateIp('169.254.169.254'), true);
+  assert.equal(isPrivateIp('10.0.0.1'), true);
+  assert.equal(isPrivateIp('172.16.5.1'), true);
+  assert.equal(isPrivateIp('192.168.1.1'), true);
+  assert.equal(isPrivateIp('::1'), true);
+  assert.equal(isPrivateIp('::ffff:127.0.0.1'), true);
+  assert.equal(isPrivateIp('1.1.1.1'), false);
+  await assert.rejects(() => assertPublicUrl('http://169.254.169.254/metadata/v1/'));
+  await assert.rejects(() => assertPublicUrl('http://localhost:3000/health'));
+  await assert.rejects(() => assertPublicUrl('file:///etc/passwd'));
 });

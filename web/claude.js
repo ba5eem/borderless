@@ -50,9 +50,19 @@ export async function describeError(err) {
 export class Refused extends Error {}
 export class TooLong extends Error {}
 
+function priceFor(model) {
+  if (!model) return PRICE[SONNET];
+  if (PRICE[model]) return PRICE[model];
+  const m = String(model).toLowerCase();
+  if (m.startsWith('claude-haiku')) return PRICE[HAIKU];
+  if (m.startsWith('claude-sonnet-5-5')) return PRICE[SONNET];
+  if (m.startsWith('claude-sonnet-5')) return PRICE['claude-sonnet-5'];
+  return PRICE[SONNET];
+}
+
 /** What a response cost, from its usage. */
 export function cost(model, usage) {
-  const p = PRICE[model] ?? PRICE[SONNET];
+  const p = priceFor(model);
   const u = usage ?? {};
   return ((u.input_tokens ?? 0) * p.in + (u.output_tokens ?? 0) * p.out
     + (u.cache_creation_input_tokens ?? 0) * p.write + (u.cache_read_input_tokens ?? 0) * p.read) / 1e6;
@@ -60,15 +70,20 @@ export function cost(model, usage) {
 
 /** A rough cost before running: about four characters per token. */
 export function estimate(model, inputChars, outputTokens) {
-  const p = PRICE[model];
+  const p = priceFor(model);
   return (inputChars / 4 * p.in + outputTokens * p.out) / 1e6;
 }
 
-function jsonOut(res) {
-  if (res.stop_reason === 'refusal') throw new Refused(res.stop_details?.explanation || 'declined');
-  if (res.stop_reason === 'max_tokens') throw new TooLong('response cut short');
-  const text = res.content.filter((b) => b.type === 'text').map((b) => b.text).join('');
-  return JSON.parse(text);
+function jsonOut(res, usd = 0) {
+  try {
+    if (res.stop_reason === 'refusal') throw new Refused(res.stop_details?.explanation || 'declined');
+    if (res.stop_reason === 'max_tokens') throw new TooLong('response cut short');
+    const text = res.content.filter((b) => b.type === 'text').map((b) => b.text).join('');
+    return JSON.parse(text);
+  } catch (err) {
+    if (err && typeof err === 'object') err.usd = usd;
+    throw err;
+  }
 }
 
 // ---------- worldwide check (Haiku) ----------
@@ -123,18 +138,18 @@ const WW_SCHEMA = {
 };
 
 /** postings: [{ id, title, company, location, workplace, text }] → { labels: Map(id → label), usd } */
-export async function checkWorldwide(client, postings) {
+export async function checkWorldwide(client, postings, { signal } = {}) {
   const res = await client.messages.create({
     model: HAIKU,
     max_tokens: 8000, // thinking counts toward this, so leave room beyond the JSON
     system: [{ type: 'text', text: WW_SYSTEM, cache_control: { type: 'ephemeral' } }],
     output_config: { effort: 'low', format: { type: 'json_schema', schema: WW_SCHEMA } },
     messages: [{ role: 'user', content: JSON.stringify({ postings }) }],
-  });
+  }, signal ? { signal } : undefined);
   const usd = cost(res.model, res.usage);
   const ids = new Set(postings.map((p) => p.id));
   const labels = new Map();
-  for (const r of jsonOut(res).results) {
+  for (const r of jsonOut(res, usd).results) {
     if (ids.has(r.id)) labels.set(r.id, { scope: r.scope, regions: r.regions, timezone: r.timezone, evidence: r.evidence, confidence: r.confidence, model: res.model, at: new Date().toISOString() });
   }
   return { labels, usd };
@@ -176,16 +191,17 @@ const PAGE_SCHEMA = {
 };
 
 /** Reads one careers page's text into a list of roles. */
-export async function readCareersPage(client, { company, url, text }) {
+export async function readCareersPage(client, { company, url, text }, { signal } = {}) {
   const res = await client.messages.create({
     model: HAIKU,
     max_tokens: 12000,
     system: [{ type: 'text', text: PAGE_SYSTEM, cache_control: { type: 'ephemeral' } }],
     output_config: { effort: 'low', format: { type: 'json_schema', schema: PAGE_SCHEMA } },
     messages: [{ role: 'user', content: JSON.stringify({ company, url, page_text: text.slice(0, 60000) }) }],
-  });
-  const out = jsonOut(res);
-  return { roles: out.roles, note: out.note, usd: cost(res.model, res.usage), model: res.model };
+  }, signal ? { signal } : undefined);
+  const usd = cost(res.model, res.usage);
+  const out = jsonOut(res, usd);
+  return { roles: out.roles, note: out.note, usd, model: res.model };
 }
 
 // ---------- fit scoring (Sonnet) ----------
@@ -239,7 +255,7 @@ export function profileText(profile) {
 }
 
 /** postings: [{ id, title, company, location, worldwide, text }] → { fits: Map(id → fit), usd } */
-export async function scoreFit(client, profile, postings) {
+export async function scoreFit(client, profile, postings, { signal } = {}) {
   const res = await client.beta.messages.create({
     model: SONNET,
     max_tokens: 10000,
@@ -250,11 +266,11 @@ export async function scoreFit(client, profile, postings) {
     system: [{ type: 'text', text: FIT_SYSTEM + profileText(profile), cache_control: { type: 'ephemeral' } }],
     output_config: { effort: 'low', format: { type: 'json_schema', schema: FIT_SCHEMA } },
     messages: [{ role: 'user', content: JSON.stringify({ postings }) }],
-  });
+  }, signal ? { signal } : undefined);
   const usd = cost(res.model, res.usage);
   const ids = new Set(postings.map((p) => p.id));
   const fits = new Map();
-  for (const r of jsonOut(res).results) {
+  for (const r of jsonOut(res, usd).results) {
     if (!ids.has(r.id)) continue;
     fits.set(r.id, {
       score: Math.max(0, Math.min(100, r.score)), verdict: r.verdict, summary: r.summary,

@@ -39,7 +39,13 @@ async function loadMine() {
     try { saved = JSON.parse(localStorage.getItem(LEGACY)); } catch { saved = null; }
     if (saved) { await store.put('kv', 'mine', saved).catch(() => {}); localStorage.removeItem(LEGACY); }
   }
-  Object.assign(mine, saved ?? {});
+  if (saved && typeof saved === 'object') {
+    if (saved.watch && typeof saved.watch === 'object') mine.watch = { ...saved.watch };
+    if (saved.applied && typeof saved.applied === 'object') mine.applied = { ...saved.applied };
+    if (saved.notes && typeof saved.notes === 'object') mine.notes = { ...saved.notes };
+    if (saved.hidden && typeof saved.hidden === 'object') mine.hidden = { ...saved.hidden };
+    if (Array.isArray(saved.stack)) mine.stack = saved.stack;
+  }
   const profile = await store.get('kv', 'profile').catch(() => null);
   if (profile?.stack?.length) mine.stack = profile.stack;
 }
@@ -132,7 +138,7 @@ function demandPanel(list) {
         h('button', { class: 'sg sm' + (S.dem === k ? ' on' : ''), 'aria-pressed': String(S.dem === k), onclick: () => set({ dem: k }) }, t))), h('span', { class: 'tag real' }, 'Real'))),
     h('div', { class: 'dem' }, P.months.map((ym, i) => {
       const partial = ym < tm;
-      return h('div', { class: 'col' + (partial ? ' partial' : ''), title: `${monLabel(ym)}: ${tot[i]} roles posted` + P.depts.map((d, k) => (agg[i][k] ? `\n${d.label}: ${agg[i][k]}` : '')).join('') + (partial ? `\nOnly roles still open on ${fmtDay(P.trackingSince)} are known for this month.` : '') },
+      return h('div', { class: 'col' + (partial ? ' partial' : ''), title: `${monLabel(ym)}: ${tot[i]} roles posted` + P.depts.map((d, k) => (agg[i][k] ? `\n${d.label}: ${agg[i][k]}` : '')).join('') + (partial ? `\nOnly roles still open on ${P.trackingSince ? fmtDay(P.trackingSince) : 'the first scan'} are known for this month.` : '') },
         h('span', { class: 'm t' }, tot[i] || ''),
         h('div', { class: 'stack', style: { height: Math.round(tot[i] / max * 82) + '%' } }, P.depts.map((d, k) => h('span', { class: d.key, style: { height: tot[i] ? (agg[i][k] / tot[i] * 100).toFixed(1) + '%' : '0' } }))));
     })),
@@ -180,7 +186,7 @@ function freshness(c) {
   if (!c.updated) return { w: 0, cls: '', tip: 'No dated worldwide evidence' };
   const y = +c.updated.slice(0, 4) + (+c.updated.slice(5, 7) - 1) / 12, now = +P.asOf.slice(0, 4) + (+P.asOf.slice(5, 7) - 1) / 12;
   const age = now - y;
-  return { w: Math.max(5, Math.round(100 - age / 9 * 100)), cls: age < 1 ? 'fresh' : age < 3 ? 'mid' : 'old', tip: `Worldwide evidence last updated ${c.updated}` };
+  return { w: Math.min(100, Math.max(5, Math.round(100 - age / 9 * 100))), cls: age < 1 ? 'fresh' : age < 3 ? 'mid' : 'old', tip: `Worldwide evidence last updated ${c.updated}` };
 }
 const pips = (on, n, cls = '') => Array.from({ length: n }, (_, i) => h('span', { class: `pp ${cls} ${i < on ? 'on' : ''}` }));
 const statusCls = (c) => `k-${c.conf} s-${STATUS[c.status]?.sk ?? 'req'}`;
@@ -198,7 +204,7 @@ function matrix(list) {
       P.months.map((ym, i) => {
         if (!c.months) return h('td', { title: `${monLabel(ym)}: unknown. ${unknownTip(c)}` }, h('span', { class: 'hc unk' }));
         const n = c.monthTotals[i];
-        return h('td', { title: `${monLabel(ym)}: ${n} role${n === 1 ? '' : 's'} posted` + (ym < tm ? ` (only roles still open on ${fmtDay(P.trackingSince)})` : '') },
+        return h('td', { title: `${monLabel(ym)}: ${n} role${n === 1 ? '' : 's'} posted` + (ym < tm ? ` (only roles still open on ${P.trackingSince ? fmtDay(P.trackingSince) : 'the first scan'})` : '') },
           h('span', { class: 'hc r' + bucket(n) }));
       }),
       h('td', { class: 'pad', title: c.open === null ? unknownTip(c) : `${c.open} open now` + (c.undated ? `, ${c.undated} with no posted date` : '') + (c.new30 ? `, ${c.new30} new in 30 days` : '') },
@@ -343,7 +349,7 @@ function renderAside() {
         open.length ? null : h('p', { class: 'mut' }, d.open.length ? 'No roles match these toggles.' : 'No open roles right now. The matrix row shows when it usually posts.'),
         closed.length ? h('button', { class: 'sg sm more', onclick: () => { S.showClosed = !S.showClosed; renderAside(); } }, `${S.showClosed ? '▾' : '▸'} Closed in the last 30 days (${closed.length})`) : null,
         S.showClosed ? closed.map(jobRow) : null,
-        h('p', { class: 'mut note' }, 'Whether each role is truly open worldwide is checked by Claude in your browser from milestone 5. Applied marks stay in this browser.'),
+        h('p', { class: 'mut note' }, 'Whether each role is truly open worldwide can be checked by Claude in your browser (✦ in the bar above). Applied marks stay in this browser.'),
       ] : h('div', { class: 'loading' }, 'Loading roles…'));
   }
 
@@ -408,7 +414,8 @@ async function start() {
     return;
   }
   C = P.companies.map(derive);
-  const fromHash = decodeURIComponent(location.hash.slice(1));
+  let fromHash = '';
+  try { fromHash = decodeURIComponent(location.hash.slice(1)); } catch { fromHash = ''; }
   S.sel = C.find((c) => c.id === fromHash)?.id ?? filtered()[0]?.id ?? null;
   await loadMine().catch(() => {});
   C = P.companies.map(derive);

@@ -14,6 +14,9 @@ const SUSPECT_EMPTY_MIN_OPEN = 3;
 const MAX_PAGE_TEXT = 300_000;
 
 const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
+const cleanText = (s) => (s === null || s === undefined ? s : String(s).replace(/\u0000/g, ''));
+const cleanJson = (v) => (v === null || v === undefined ? null : JSON.parse(JSON.stringify(v).replace(/\\u0000/g, '')));
+const sameArr = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
 
 /**
  * What a careers page is compared by. Numbers and long hex tokens are masked, since pages
@@ -25,7 +28,7 @@ export function comparablePageText(text) {
 }
 
 export function contentHash(job) {
-  return sha256(JSON.stringify([job.title ?? '', job.location ?? '', job.workplace ?? null, job.description ?? '']));
+  return sha256(JSON.stringify([cleanText(job.title ?? ''), cleanText(job.location ?? ''), cleanText(job.workplace ?? null), cleanText(job.description ?? '')]));
 }
 
 /** Today's date as YYYY-MM-DD in SCAN_TZ (default UTC). */
@@ -43,24 +46,36 @@ export async function applyBoardScan(client, { boardId, jobs, day, runId = null,
 
   // The same id twice in one feed (Rippling lists a job once per location) counts once.
   const byId = new Map();
-  for (const j of jobs) if (!byId.has(String(j.externalId))) byId.set(String(j.externalId), j);
+  for (const j of jobs) {
+    const ext = cleanText(String(j.externalId));
+    if (!byId.has(ext)) byId.set(ext, j);
+  }
   counts.seen = byId.size;
 
+  // Lock the board row BEFORE reading postings so concurrent scans cannot read a stale snapshot.
+  const { rows: [board] } = await client.query(
+    'SELECT consecutive_empty, last_empty_day FROM boards WHERE id = $1 FOR UPDATE',
+    [boardId],
+  );
+
   const { rows: existing } = await client.query(
-    'SELECT id, external_id, title, location, workplace, content_hash, closed_on FROM postings WHERE board_id = $1',
+    'SELECT id, external_id, title, url, location, departments, workplace, content_hash, closed_on FROM postings WHERE board_id = $1',
     [boardId],
   );
   const known = new Map(existing.map((r) => [r.external_id, r]));
   const openBefore = existing.filter((r) => !r.closed_on).length;
 
-  const { rows: [board] } = await client.query('SELECT consecutive_empty FROM boards WHERE id = $1 FOR UPDATE', [boardId]);
+  const sameEmptyDay = board?.last_empty_day === day;
+  const nextEmpty = byId.size === 0
+    ? (sameEmptyDay ? (board?.consecutive_empty ?? 1) : (board?.consecutive_empty ?? 0) + 1)
+    : 0;
+
   if (byId.size === 0 && openBefore >= SUSPECT_EMPTY_MIN_OPEN) {
-    const empty = (board?.consecutive_empty ?? 0) + 1;
-    if (empty < EMPTY_NIGHTS_BEFORE_CLOSING) {
+    if (nextEmpty < EMPTY_NIGHTS_BEFORE_CLOSING) {
       await client.query(
         `UPDATE boards SET last_scanned_at = now(), last_status = 'suspect_empty', last_error = null,
-           last_job_count = 0, consecutive_errors = 0, consecutive_empty = $2 WHERE id = $1`,
-        [boardId, empty],
+           last_job_count = 0, consecutive_errors = 0, consecutive_empty = $2, last_empty_day = $3 WHERE id = $1`,
+        [boardId, nextEmpty, day],
       );
       return { ...counts, status: 'suspect_empty' };
     }
@@ -73,9 +88,16 @@ export async function applyBoardScan(client, { boardId, jobs, day, runId = null,
   const unchanged = [];
 
   for (const [externalId, j] of byId) {
-    const hash = contentHash(j);
+    const title = cleanText(j.title ?? '');
+    const url = j.url != null ? cleanText(j.url) : null;
+    const location = cleanText(j.location ?? '');
+    const departments = (j.departments ?? []).map((d) => cleanText(d)).filter(Boolean);
+    const workplace = j.workplace != null ? cleanText(j.workplace) : null;
+    const description = cleanText(j.description ?? '');
+    const hash = contentHash({ title, location, workplace, description });
+    const raw = cleanJson(j.raw ?? null);
     const prev = known.get(externalId);
-    const fields = [j.title, j.url ?? null, j.location ?? '', j.departments ?? [], j.workplace ?? null, j.description ?? '', hash, j.postedAt ?? null, j.raw ?? null];
+    const fields = [title, url, location, departments, workplace, description, hash, j.postedAt ?? null, raw];
 
     if (!prev) {
       const { rows } = await client.query(
@@ -93,7 +115,16 @@ export async function applyBoardScan(client, { boardId, jobs, day, runId = null,
     const reopened = prev.closed_on !== null;
     const changed = prev.content_hash !== hash;
     if (!reopened && !changed) {
-      unchanged.push(prev.id);
+      const metaChanged = (prev.url ?? null) !== url || !sameArr(prev.departments ?? [], departments);
+      if (metaChanged) {
+        await client.query(
+          `UPDATE postings SET url = $2, departments = $3, posted_at = COALESCE($4, posted_at), raw = $5, last_seen = GREATEST(last_seen, $6::date)
+           WHERE id = $1`,
+          [prev.id, url, departments, j.postedAt ?? null, raw, day],
+        );
+      } else {
+        unchanged.push(prev.id);
+      }
       continue;
     }
     await client.query(
@@ -104,14 +135,20 @@ export async function applyBoardScan(client, { boardId, jobs, day, runId = null,
       [prev.id, ...fields, day, reopened ? 1 : 0],
     );
     const detail = changed ? {
-      title: prev.title !== j.title ? { from: prev.title, to: j.title } : undefined,
-      location: (prev.location ?? '') !== (j.location ?? '') ? { from: prev.location, to: j.location } : undefined,
-      workplace: (prev.workplace ?? null) !== (j.workplace ?? null) ? { from: prev.workplace, to: j.workplace } : undefined,
+      title: prev.title !== title ? { from: prev.title, to: title } : undefined,
+      location: (prev.location ?? '') !== location ? { from: prev.location ?? '', to: location } : undefined,
+      workplace: (prev.workplace ?? null) !== workplace ? { from: prev.workplace ?? null, to: workplace } : undefined,
       description: undefined,
     } : null;
     if (detail && !detail.title && !detail.location && !detail.workplace) detail.description = true;
-    if (reopened) { await event(prev.id, 'reopened', detail); counts.reopened++; }
-    else { await event(prev.id, 'changed', detail); counts.changed++; }
+    if (reopened) {
+      const reopenDetail = truncated ? { ...(detail ?? {}), truncated_read: true } : detail;
+      await event(prev.id, 'reopened', reopenDetail);
+      counts.reopened++;
+    } else {
+      await event(prev.id, 'changed', detail);
+      counts.changed++;
+    }
   }
 
   if (unchanged.length) {
@@ -131,8 +168,8 @@ export async function applyBoardScan(client, { boardId, jobs, day, runId = null,
   counts.status = truncated ? 'truncated' : 'ok';
   await client.query(
     `UPDATE boards SET last_scanned_at = now(), last_status = $2, last_error = null, last_job_count = $3,
-       consecutive_errors = 0, consecutive_empty = $4 WHERE id = $1`,
-    [boardId, counts.status, byId.size, byId.size === 0 ? (board?.consecutive_empty ?? 0) + 1 : 0],
+       consecutive_errors = 0, consecutive_empty = $4, last_empty_day = $5 WHERE id = $1`,
+    [boardId, counts.status, byId.size, nextEmpty, byId.size === 0 ? day : null],
   );
   return counts;
 }
@@ -152,7 +189,7 @@ export async function scanCareersPage(pool, page, day) {
   try {
     const res = await getHtml(page.final_url || page.url);
     finalUrl = res.finalUrl;
-    text = htmlToText(res.html).slice(0, MAX_PAGE_TEXT);
+    text = cleanText(htmlToText(res.html)).slice(0, MAX_PAGE_TEXT);
   } catch (err) {
     await pool.query(
       `UPDATE careers_pages SET last_fetched_at = now(), last_status = 'error', last_error = $2 WHERE company_id = $1`,
@@ -166,7 +203,7 @@ export async function scanCareersPage(pool, page, day) {
     if (changed) {
       await c.query(
         `INSERT INTO page_snapshots (company_id, day, content_hash, text) VALUES ($1, $2, $3, $4)
-         ON CONFLICT (company_id, content_hash) DO NOTHING`,
+         ON CONFLICT (company_id, content_hash) DO UPDATE SET day = EXCLUDED.day, text = EXCLUDED.text`,
         [page.company_id, day, hash, text],
       );
     }
@@ -214,6 +251,7 @@ export async function runScan(pool, { only = null, concurrency = 8, log = consol
         if (r.status === 'truncated') stats.truncated++;
       } catch (err) {
         stats.board_errors++;
+        await recordBoardError(pool, b.id, err).catch(() => {});
         log(`  ${b.platform}/${b.token}: saving failed: ${err.message}`);
       }
     });

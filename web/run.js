@@ -10,8 +10,8 @@ const LABEL_BATCH = 10, FIT_BATCH = 5, LABEL_PARALLEL = 3, FIT_PARALLEL = 2, PAG
 // Ask before a run estimated above this, or above this many postings.
 export const CONFIRM_USD = 0.25, CONFIRM_JOBS = 300;
 
-async function getJson(url) {
-  const r = await fetch(url);
+async function getJson(url, signal) {
+  const r = await fetch(url, signal ? { signal } : undefined);
   if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`);
   return r.json();
 }
@@ -73,14 +73,18 @@ class Stop extends Error {}
  * Sends a batch; on a cut-short reply or a decline, splits it and tries the halves, so one odd
  * posting does not sink the others. Returns how many postings were given up on.
  */
-async function resilient(batch, call, state) {
+async function resilient(batch, call, state, { signal, spend } = {}) {
+  if (signal?.aborted) throw new Stop('Stopped.');
   try {
     await call(batch);
     return 0;
   } catch (err) {
+    if (err?.usd > 0 && spend) await spend(err.usd);
+    if (signal?.aborted || err?.name === 'AbortError' || err?.name === 'APIUserAbortError') throw new Stop('Stopped.');
     if ((err instanceof TooLong || err instanceof Refused || err instanceof SyntaxError) && batch.length > 1) {
       const mid = Math.ceil(batch.length / 2);
-      return (await resilient(batch.slice(0, mid), call, state)) + (await resilient(batch.slice(mid), call, state));
+      return (await resilient(batch.slice(0, mid), call, state, { signal, spend }))
+        + (await resilient(batch.slice(mid), call, state, { signal, spend }));
     }
     if (err instanceof TooLong || err instanceof Refused || err instanceof SyntaxError) {
       state.notes.push(`Skipped “${batch[0].title}”: ${err instanceof Refused ? 'Claude declined it' : 'no usable answer'}.`);
@@ -104,7 +108,7 @@ export async function run(p, { client, profile, profHash, labels, fits, pages, c
   const fetchTexts = async (list) => {
     const want = list.filter((x) => !text.has(x.id)).map((x) => x.id);
     for (const ids of chunks(want, 100)) {
-      const { postings } = await getJson(`/api/postings?ids=${ids.join(',')}`);
+      const { postings } = await getJson(`/api/postings?ids=${ids.join(',')}`, signal);
       for (const q of postings) text.set(q.id, q.description ?? '');
     }
   };
@@ -130,13 +134,13 @@ export async function run(p, { client, profile, profHash, labels, fits, pages, c
       state.skipped += await resilient(batch, async (b) => {
         const { labels: got, usd } = await checkWorldwide(client, b.map((q) => ({
           id: q.id, title: q.title, company: company(q), location: q.location ?? '', workplace: q.workplace ?? '', text: locationExcerpt(text.get(q.id)),
-        })));
+        })), { signal });
         await spend(usd);
         const entries = b.filter((q) => got.has(q.id)).map((q) => [labelKey(q), got.get(q.id)]);
         await store.putMany('labels', entries);
         for (const [k, v] of entries) labels.set(k, v);
         state.counts.labels += entries.length;
-      }, state);
+      }, state, { signal, spend });
       state.done += batch.length;
       tick();
     }, signal);
@@ -152,13 +156,13 @@ export async function run(p, { client, profile, profHash, labels, fits, pages, c
         const { fits: got, usd } = await scoreFit(client, profile, b.map((q) => {
           const l = labels.get(labelKey(q));
           return { id: q.id, title: q.title, company: company(q), location: q.location ?? '', worldwide: `${l.scope}${l.regions.length ? ': ' + l.regions.join(', ') : ''}${l.timezone ? ' (' + l.timezone + ')' : ''}`, text: fitExcerpt(text.get(q.id)) };
-        }));
+        }), { signal });
         await spend(usd);
         const entries = b.filter((q) => got.has(q.id)).map((q) => [fitKey(q, profHash), got.get(q.id)]);
         await store.putMany('fits', entries);
         for (const [k, v] of entries) fits.set(k, v);
         state.counts.fits += entries.length;
-      }, state);
+      }, state, { signal, spend });
       state.done += batch.length;
       tick();
     }, signal);
@@ -170,14 +174,14 @@ export async function run(p, { client, profile, profHash, labels, fits, pages, c
     await parallel(p.needPage, PAGE_PARALLEL, async (pg) => {
       const fake = { title: companyName(pg.company) + ' careers page' };
       state.skipped += await resilient([fake], async () => {
-        const page = await getJson(`/api/careers-pages/${encodeURIComponent(pg.company)}`);
-        const r = await readCareersPage(client, { company: companyName(pg.company), url: page.finalUrl ?? page.url, text: page.text });
+        const page = await getJson(`/api/careers-pages/${encodeURIComponent(pg.company)}`, signal);
+        const r = await readCareersPage(client, { company: companyName(pg.company), url: page.finalUrl ?? page.url, text: page.text }, { signal });
         await spend(r.usd);
         const v = { roles: r.roles, note: r.note, url: page.finalUrl ?? page.url, day: page.day, model: r.model, at: new Date().toISOString() };
         await store.put('pages', `${pg.company}:${pg.hash}`, v);
         pages.set(`${pg.company}:${pg.hash}`, v);
         state.counts.pages++;
-      }, state);
+      }, state, { signal, spend });
       state.done++;
       tick();
     }, signal);
@@ -185,7 +189,7 @@ export async function run(p, { client, profile, profHash, labels, fits, pages, c
     state.stage = 'done';
   } catch (err) {
     state.stage = 'done';
-    state.stopped = err instanceof Stop ? err.message : String(err?.message ?? err);
+    state.stopped = err instanceof Stop ? err.message : (signal?.aborted ? 'Stopped.' : String(err?.message ?? err));
   }
   await spendChain.catch(() => {});
   await store.put('kv', 'lastRun', { at: new Date().toISOString(), usd: state.usd, counts: state.counts, skipped: state.skipped, stopped: state.stopped });
