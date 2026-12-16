@@ -10,6 +10,7 @@ export const HAIKU = 'claude-haiku-5-5';
 // older prompt are not reused (PROJECT.md §15.4).
 export const WW_VERSION = 'ww-1';
 export const SONNET = 'claude-sonnet-5-5';
+export const OPUS = 'claude-opus-5-5';
 
 // Dollars per million tokens. Haiku's rates hold for prompts up to 100K tokens, far above
 // what these requests send. Cache rates are the published multiples of the input rate.
@@ -17,6 +18,7 @@ const PRICE = {
   [HAIKU]: { in: 0.10, out: 0.50, write: 0.125, read: 0.01 },
   [SONNET]: { in: 2.00, out: 10.00, write: 2.50, read: 0.10 },
   'claude-sonnet-5': { in: 2.00, out: 10.00, write: 2.50, read: 0.20 },
+  [OPUS]: { in: 4.00, out: 20.00, write: 5.00, read: 0.20 },
 };
 
 let Anthropic = null;
@@ -58,6 +60,7 @@ function priceFor(model) {
   if (PRICE[model]) return PRICE[model];
   const m = String(model).toLowerCase();
   if (m.startsWith('claude-haiku')) return PRICE[HAIKU];
+  if (m.startsWith('claude-opus-5-5')) return PRICE[OPUS];
   if (m.startsWith('claude-sonnet-5-5')) return PRICE[SONNET];
   if (m.startsWith('claude-sonnet-5')) return PRICE['claude-sonnet-5'];
   return PRICE[SONNET];

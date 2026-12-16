@@ -3,6 +3,7 @@
 
 import { h, ext, fmtDay, usd, num } from './dom.js';
 import * as store from './store.js';
+import * as vault from './vault.js';
 import { DEFAULT_PROFILE, eligibility, profileHash, passesCodeFilter } from './filters.js';
 import { loadOpen, plan as makePlan, run as runPlan, labelKey, fitKey, loadServerLabels, uploadLabels as sendLabels } from './run.js';
 import { makeClient, testKey, describeError } from './claude.js';
@@ -59,7 +60,14 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
     mine = m; saveMine = save;
     const [settings, profile, spend, lastVisit, lastRun] = await Promise.all(['settings', 'profile', 'spend', 'lastVisit', 'lastRun'].map((k) => store.get('kv', k)));
     A.settings = { keyMode: 'device', ...settings };
-    A.apiKey = A.settings.keyMode === 'session' ? sessionStorage.getItem(SESSION_KEY) ?? '' : A.settings.apiKey ?? '';
+    if (A.settings.keyMode === 'session') A.apiKey = sessionStorage.getItem(SESSION_KEY) ?? '';
+    else if (A.settings.apiKey) {
+      // A key saved before keys were encrypted, or restored from a backup: seal it now.
+      A.apiKey = A.settings.apiKey;
+      A.settings = { ...A.settings, apiKey: undefined, apiKeySealed: await vault.seal(A.apiKey).catch(() => undefined) };
+      if (A.settings.apiKeySealed) await store.put('kv', 'settings', A.settings);
+      else A.settings.apiKey = A.apiKey; // no WebCrypto here: keep it as it was
+    } else A.apiKey = await vault.unseal(A.settings.apiKeySealed);
     A.profile = { ...DEFAULT_PROFILE, ...profile };
     A.spend = spend ?? {};
     A.lastRun = lastRun ?? null;
@@ -196,7 +204,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
     const list = (v) => v.join(', ');
     const parse = (v) => v.split(',').map((x) => x.trim()).filter(Boolean);
     const field = (id, label, input, hint) => h('label', { class: 'fld', for: id }, h('span', { class: 'lbl' }, label), input, hint ? h('span', { class: 'mut hint' }, hint) : null);
-    const keyStatus = h('span', { class: 'mut' }, A.apiKey ? `Saved ${A.settings.keyMode === 'session' ? 'for this tab' : 'on this device'}: ${A.apiKey.slice(0, 10)}…${A.apiKey.slice(-4)}` : 'No key saved.');
+    const keyStatus = h('span', { class: 'mut' }, A.apiKey ? `Saved ${A.settings.keyMode === 'session' ? 'for this tab' : A.settings.apiKeySealed ? 'on this device, encrypted' : 'on this device'}: ${A.apiKey.slice(0, 10)}…${A.apiKey.slice(-4)}` : 'No key saved.');
     const keyInput = h('input', { id: 'k-key', type: 'password', autocomplete: 'off', spellcheck: 'false', placeholder: 'sk-ant-…', class: 'inp' });
     const mode = h('select', { class: 'se', id: 'k-mode' }, h('option', { value: 'device', selected: A.settings.keyMode !== 'session' }, 'Remember on this device'), h('option', { value: 'session', selected: A.settings.keyMode === 'session' }, 'This tab only'));
     const f = {
@@ -217,8 +225,9 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
       const k = keyInput.value.trim() || A.apiKey;
       if (!k) return renderSettings('Paste a key first.', draft);
       A.settings = { ...A.settings, keyMode: mode.value };
-      if (mode.value === 'session') { sessionStorage.setItem(SESSION_KEY, k); await store.put('kv', 'settings', { ...A.settings, apiKey: undefined }); }
-      else { sessionStorage.removeItem(SESSION_KEY); await store.put('kv', 'settings', { ...A.settings, apiKey: k }); }
+      if (mode.value === 'session') { sessionStorage.setItem(SESSION_KEY, k); A.settings = { ...A.settings, apiKey: undefined, apiKeySealed: undefined }; }
+      else { sessionStorage.removeItem(SESSION_KEY); A.settings = { ...A.settings, apiKey: undefined, apiKeySealed: await vault.seal(k) }; }
+      await store.put('kv', 'settings', A.settings);
       A.apiKey = k;
       renderSettings('Saved. Checking it…', draft);
       try { await testKey(await makeClient(k)); renderSettings('Key works.', draft); } catch (err) { renderSettings((await describeError(err)).text, draft); }
@@ -227,7 +236,8 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
     const removeKey = async () => {
       const draft = readDraft();
       sessionStorage.removeItem(SESSION_KEY);
-      await store.put('kv', 'settings', { ...A.settings, apiKey: undefined });
+      A.settings = { ...A.settings, apiKey: undefined, apiKeySealed: undefined };
+      await store.put('kv', 'settings', A.settings);
       A.apiKey = ''; renderSettings('Key removed from this browser.', draft); refresh();
     };
     const saveProfile = async () => {
@@ -246,7 +256,8 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
       location.reload();
     };
     const exportData = async () => {
-      const data = await store.exportAll({ includeKey: includeKey.checked });
+      if (includeKey.checked && A.apiKey && !confirm('The backup file will hold your Claude API key in plain text. Anyone who gets the file can spend on your Anthropic account. Keep it private, or export without the key.\n\nExport with the key?')) return;
+      const data = await store.exportAll({ apiKey: includeKey.checked ? A.apiKey : '' });
       data.kv.mine = { ...mine };
       const a = h('a', { href: URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' })), download: `borderless-backup-${new Date().toISOString().slice(0, 10)}.json` });
       document.body.append(a); a.click(); a.remove();

@@ -15,6 +15,7 @@ import { installTips } from './tips.js';
 import { createGlobe } from './globe.js';
 import { createLayout } from './layout.js';
 import { createNewJobs } from './newjobs.js';
+import { growthEl } from './growth.js';
 import { CATEGORIES } from './categories.js';
 import { createTracker } from './tracker.js';
 import { PLATFORM, companyAts, freshClass, ageText, factChips, jobActions, appliedBefore, limitFits } from './jobui.js';
@@ -153,9 +154,11 @@ function buildHeader() {
     clear: h('button', { class: 'sg clear', type: 'button', onclick: () => set({ ...FILTERS, lim: 60 }) }),
     sels,
     count: h('span', { class: 'm mut asof' }),
+    growth: h('span', { class: 'growth-slot' }),
   };
   return h('header', null,
     h('span', { class: 'brand' }, 'BORDERLESS ', h('span', null, 'PULSE')),
+    hdr.growth,
     h('input', { type: 'search', class: 'search', 'aria-label': 'Search companies', placeholder: `Search ${C.length} companies`, value: S.q, oninput: (e) => set({ q: e.target.value, lim: 60 }) }),
     hdr.segs,
     h('span', { title: 'Companies with open roles of this kind right now. Read from job titles, no AI.' },
@@ -182,6 +185,7 @@ function renderHeader(list) {
   hdr.clear.textContent = act.length ? `✕ Clear ${act.length} filter${act.length === 1 ? '' : 's'}` : 'No filters';
   hdr.clear.disabled = !act.length;
   hdr.clear.title = act.length ? 'Reset search, status, role type, stack, size, remote model, job system, toggles and sort' : 'Nothing to clear';
+  hdr.growth.replaceChildren(growthEl(P.catalog, C.length));
   hdr.count.textContent = `as of ${fmtDay(P.asOf)} ${P.asOf.slice(0, 4)}`;
   hdr.count.title = P.lastScan ? `Last nightly scan finished ${new Date(P.lastScan.finishedAt).toLocaleString()}` : 'No scan has finished yet';
 }
@@ -539,7 +543,7 @@ async function loadDetail(id) {
 }
 
 // ---------- app ----------
-let topEl, mainEl, viewEl, noteEl, ai = null, owner = null, tour = null, layout = null, newJobs = null, stats = null, focus = null, hcafe = null;
+let topEl, mainEl, viewEl, noteEl, ai = null, owner = null, tour = null, layout = null, newJobs = null, stats = null, focus = null, research = null;
 const views = createViews({ select: (id) => select(id), isWatched: (id) => !!mine.watch[id], selected: () => S.sel, more: () => render(), monthLabel: (i) => monLabel(P.months[i]) });
 function select(id) {
   if (S.sel !== id) asideEl.scrollTop = 0;
@@ -659,22 +663,22 @@ async function addSpend(usdAmount) {
 
 const motive = motivationLine();
 
-// Owner-only tools (#94). The server sends web/owner/ files only to a signed-in owner, so
-// visitors never get the code. HiringCafe lives there: it is for the owner's own use.
+// Owner-only tools (#94, #95). The server sends web/owner/ files only to a signed-in owner, so
+// visitors never get the code. MCP research (HiringCafe and the other providers) lives there.
 const ownerSlot = h('span', { class: 'owner-slot' });
 const ownerDialogs = h('div', { class: 'owner-dialogs' });
 let ownerLoading = null;
 async function ownerTools() {
   if (!owner?.signedIn) {
-    if (hcafe) { hcafe.stop(); hcafe = null; ownerSlot.replaceChildren(); ownerDialogs.replaceChildren(); }
+    if (research) { research.stop(); research = null; ownerSlot.replaceChildren(); ownerDialogs.replaceChildren(); }
     return;
   }
-  if (hcafe || ownerLoading || !newJobs) return;
-  ownerLoading = import('./owner/hiringcafe.js').then(({ createHiringCafe }) => {
-    hcafe = createHiringCafe({ getKey: () => ai.apiKey, profile: () => ai.profile, newJobs, onSpend: addSpend });
-    ownerSlot.replaceChildren(hcafe.button);
-    ownerDialogs.replaceChildren(hcafe.dialog);
-    return hcafe.init();
+  if (research || ownerLoading || !newJobs) return;
+  ownerLoading = import('./owner/research.js').then(({ createResearch }) => {
+    research = createResearch({ getKey: () => ai.apiKey, profile: () => ai.profile, newJobs, onSpend: addSpend, onCompanies: () => setTimeout(() => reloadPulse().catch(() => {}), 1500) });
+    ownerSlot.replaceChildren(research.button);
+    ownerDialogs.replaceChildren(research.dialog);
+    return research.init();
   }).catch(() => {}).finally(() => { ownerLoading = null; });
 }
 function footer() {
@@ -684,6 +688,7 @@ function footer() {
       h('button', { class: 'lk', type: 'button', onclick: () => tour.start() }, 'Tour'),
       h('a', { href: '/about' }, 'About'),
       h('a', { href: '/privacy' }, 'Privacy'),
+      h('a', { href: '/terms' }, 'Terms'),
       h('a', { href: 'https://github.com/ba5eem/borderless', target: '_blank', rel: 'noopener noreferrer' }, 'Source')),
     motive,
     h('span', { class: 'by' }, 'Built by ', h('a', { href: 'https://cyclebyte.dev', target: '_blank', rel: 'noopener' }, 'Cyclebyte')));
