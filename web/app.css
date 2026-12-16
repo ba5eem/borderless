@@ -495,3 +495,62 @@ body.editing .editable.dragging { opacity: .45; }
 .edh .jb { height: 20px; padding: 0 6px; }
 .resize-h { grid-column: 1 / -1; height: 8px; margin: 2px 0 -4px; cursor: ns-resize; background: linear-gradient(var(--blue2), var(--blue2)) center / 60px 3px no-repeat; }
 .resize-h:hover, .resize-h:focus-visible { background-color: #1C2632; }
+
+/* Country flags (#90) */
+.cflag { display: inline; margin-left: 6px; font-size: .9em; font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif; font-weight: 400; letter-spacing: 0; opacity: .9; }
+h1 .cflag { font-size: .7em; vertical-align: 2px; }
+
+/* Reset everything (#92) */
+.settings section.danger { border-top: 1px solid #5A2A20; }
+.sg.reset-btn { border-color: #8A3B2A; color: #F6B79C; }
+.sg.reset-btn:hover { background: #3A1F17; }
+
+/* Focus: Pomodoro and daily goal (#91) */
+.focus-btn { font-variant-numeric: tabular-nums; }
+.focus-btn.done { border-color: var(--green); color: var(--green); }
+.focus-banner { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; padding: 6px 14px; font-size: 13px; border-bottom: 1px solid var(--line); flex: none; }
+.focus-banner[hidden] { display: none; }
+.focus-banner.work { background: #2A2414; color: #F3DFA2; }
+.focus-banner.rest, .focus-banner.back { background: #142A26; color: #A8EBDD; }
+.focus-banner.goal { background: #16301F; color: #B6F0C4; }
+.focus-banner .sg { margin-left: 4px; }
+.settings.focus section { padding: 12px 18px; }
+.settings.focus .row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
+.settings.focus .row .inp.n { width: 5.5em; min-width: 0; flex: none; }
+
+/* Motivational line in the bottom bar (#93) */
+.appfoot .motive { flex: 1 1 260px; text-align: center; color: var(--fg2); font-style: italic; cursor: pointer; transition: opacity .25s ease; min-width: 0; }
+.appfoot .motive.fade { opacity: 0; }
+@media (prefers-reduced-motion: reduce) { .appfoot .motive { transition: none; } }
+
+/* Company count and growth in the header (#95) */
+.growth { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--mut); white-space: nowrap; }
+.growth .gn { color: var(--fg2); }
+.growth .spark { color: var(--blue); display: block; overflow: visible; }
+.growth .gd.up { color: var(--green2); }
+@media (max-width: 720px) { .growth .gd { display: none; } }
+
+/* MCP research (owner only, #95) */
+.settings.research { width: min(860px, 96vw); }
+.settings.research section { padding: 4px 16px 10px; }
+.settings.research .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 6px 0; }
+.settings.research .row .inp.n { width: 5.5em; min-width: 0; flex: none; }
+.settings.research .row .inp { min-width: 0; flex: 1 1 160px; }
+.settings.research .lbl { color: var(--fg2); }
+.rtab { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.rtab th { text-align: left; font-weight: 500; color: var(--mut); padding: 4px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.rtab td { padding: 5px 8px; border-bottom: 1px solid var(--line3); white-space: nowrap; }
+.rtab td.m { text-align: right; }
+.settings.research .tw { overflow-x: auto; }
+.settings.research .lk { background: none; border: 0; padding: 0; color: var(--blue); text-decoration: underline; text-underline-offset: 2px; }
+.hl { font-size: 12px; color: var(--mut); } .hl.ok { color: var(--green2); } .hl.warn { color: var(--gold); } .hl.bad { color: var(--red2); }
+.tag-own { margin-left: 6px; font: 500 10px/1 'Red Hat Mono', monospace; padding: 2px 4px; border: 1px solid var(--line2); color: var(--mut); text-transform: uppercase; }
+.rdetail .tools { display: grid; gap: 4px; margin: 6px 0 10px; }
+.rdetail .tool code { color: var(--fg); } .rdetail .tool.wr code { color: var(--gold); }
+.radd summary { cursor: pointer; color: var(--blue); margin-top: 8px; }
+.rres { list-style: none; padding: 0; margin: 6px 0; display: grid; gap: 4px; font-size: 12.5px; }
+.rres .chip { margin-left: 6px; font: 500 10.5px/1 'Red Hat Mono', monospace; padding: 2px 5px; border: 1px solid var(--line2); }
+.rres .chip.m-worldwide { color: var(--green2); border-color: #2F7470; }
+.rres .chip.m-us { color: var(--blue); border-color: var(--blue2); }
+.rres .chip.m-unverified { color: var(--gold); border-color: #8C7A3E; }
+.rtab td.pn input { vertical-align: middle; margin: 0 6px 0 0; }

@@ -1,0 +1,558 @@
+{
+  "jsonrpc": "2.0",
+  "id": 2,
+  "result": {
+    "tools": [
+      {
+        "name": "search_jobs",
+        "title": "Search jobs",
+        "description": "Search live jobs on Dev Global Jobs, the global job platform (jobs in more than 100 countries, updated every day). Filter by words, country, category, remote work, Easy Apply and how new the job is. Each job has its link on devglobaljobs.com; always show that link to the person.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "query": {
+              "type": "string",
+              "description": "Words to find in the job title, employer, location or country, e.g. \"nurse\", \"data analyst\", \"Berlin\". Optional."
+            },
+            "country": {
+              "type": "string",
+              "description": "Two-letter country code (DE, GB, AE, US) or an English country name. Optional."
+            },
+            "category": {
+              "type": "string",
+              "description": "A site category, e.g. technology, healthcare, engineering, education, business, sales, creative, remote, international, un, ngo, government. Optional."
+            },
+            "remote": {
+              "type": "boolean",
+              "description": "true = only remote jobs."
+            },
+            "easy_apply": {
+              "type": "boolean",
+              "description": "true = only jobs that accept Easy Apply on devglobaljobs.com."
+            },
+            "posted_within_days": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 90,
+              "description": "Only jobs posted in the last N days."
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 20,
+              "default": 10
+            },
+            "offset": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 200,
+              "default": 0
+            }
+          },
+          "additionalProperties": false
+        },
+        "outputSchema": {
+          "type": "object",
+          "properties": {
+            "count": {
+              "type": "integer"
+            },
+            "hasMore": {
+              "type": "boolean"
+            },
+            "nextOffset": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "jobs": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            }
+          },
+          "required": [
+            "count",
+            "jobs"
+          ]
+        },
+        "annotations": {
+          "title": "Search jobs",
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "get_job",
+        "title": "Job details",
+        "description": "The full details of one live job by its id (from search_jobs): title, employer, place, pay when given, dates, whether Easy Apply is open, the description and the link.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "integer",
+              "description": "The job id."
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "additionalProperties": false
+        },
+        "outputSchema": {
+          "type": "object",
+          "properties": {
+            "found": {
+              "type": "boolean"
+            },
+            "job": {
+              "type": [
+                "object",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "found"
+          ]
+        },
+        "annotations": {
+          "title": "Job details",
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "job_is_open",
+        "title": "Is this job still open?",
+        "description": "Checks right now whether a job id is still open, before the person spends time on it.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "additionalProperties": false
+        },
+        "outputSchema": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "integer"
+            },
+            "open": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "open"
+          ]
+        },
+        "annotations": {
+          "title": "Is this job still open?",
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "similar_jobs",
+        "title": "Similar jobs",
+        "description": "Open jobs like a given job: the same kind of role, in the same country first.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "integer"
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 20,
+              "default": 8
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "additionalProperties": false
+        },
+        "outputSchema": {
+          "type": "object",
+          "properties": {
+            "count": {
+              "type": "integer"
+            },
+            "hasMore": {
+              "type": "boolean"
+            },
+            "nextOffset": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "jobs": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            }
+          },
+          "required": [
+            "count",
+            "jobs"
+          ]
+        },
+        "annotations": {
+          "title": "Similar jobs",
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "employer_jobs",
+        "title": "Jobs of an employer",
+        "description": "Open jobs of one employer or organisation, by its name (part of the name is enough).",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "organization": {
+              "type": "string",
+              "description": "Employer name, e.g. \"Emirates\", \"Siemens\"."
+            },
+            "country": {
+              "type": "string"
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 20,
+              "default": 10
+            },
+            "offset": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 200,
+              "default": 0
+            }
+          },
+          "required": [
+            "organization"
+          ],
+          "additionalProperties": false
+        },
+        "outputSchema": {
+          "type": "object",
+          "properties": {
+            "count": {
+              "type": "integer"
+            },
+            "hasMore": {
+              "type": "boolean"
+            },
+            "nextOffset": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "jobs": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            }
+          },
+          "required": [
+            "count",
+            "jobs"
+          ]
+        },
+        "annotations": {
+          "title": "Jobs of an employer",
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "job_market_stats",
+        "title": "Job market numbers",
+        "description": "Live numbers from the Dev Global Jobs database: open jobs, countries, employers, new jobs in the last 7 days, Easy Apply jobs, top categories, top countries and top employers, worldwide or for one country. Cite as: Dev Global Jobs, with the date given.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "country": {
+              "type": "string",
+              "description": "Optional two-letter code or English country name."
+            }
+          },
+          "additionalProperties": false
+        },
+        "outputSchema": {
+          "type": "object",
+          "properties": {
+            "liveJobs": {
+              "type": "integer"
+            },
+            "asOf": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "liveJobs",
+            "asOf"
+          ]
+        },
+        "annotations": {
+          "title": "Job market numbers",
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "salary_lookup",
+        "title": "Pay by country",
+        "description": "Pay and price data for one country from the Dev Global Jobs salary tools (World Bank, OECD, ILO, US BLS and, for United Nations duty stations, ICSC), with the date and the sources.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "country": {
+              "type": "string",
+              "description": "Two-letter code or English country name."
+            }
+          },
+          "required": [
+            "country"
+          ],
+          "additionalProperties": false
+        },
+        "outputSchema": {
+          "type": "object",
+          "properties": {
+            "country": {
+              "type": "string"
+            },
+            "data": {
+              "type": "object"
+            },
+            "sources": {
+              "type": "array"
+            }
+          },
+          "required": [
+            "country"
+          ]
+        },
+        "annotations": {
+          "title": "Pay by country",
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "visa_info",
+        "title": "Work visas and permits",
+        "description": "Work visa routes for one country from the Dev Global Jobs visa guide: the official immigration authority, work permits, talent, digital nomad and working holiday routes, with official links and the date.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "country": {
+              "type": "string",
+              "description": "Two-letter code or English country name."
+            }
+          },
+          "required": [
+            "country"
+          ],
+          "additionalProperties": false
+        },
+        "outputSchema": {
+          "type": "object",
+          "properties": {
+            "country": {
+              "type": "string"
+            },
+            "data": {
+              "type": "object"
+            }
+          },
+          "required": [
+            "country"
+          ]
+        },
+        "annotations": {
+          "title": "Work visas and permits",
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "hiring_index",
+        "title": "Hiring Index",
+        "description": "The monthly Dev Global Jobs Hiring Index: new jobs by country and field, with the change against the month before, worldwide or for one country.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "country": {
+              "type": "string",
+              "description": "Optional two-letter code or English country name."
+            }
+          },
+          "additionalProperties": false
+        },
+        "outputSchema": {
+          "type": "object",
+          "properties": {
+            "month": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "countries": {
+              "type": "array"
+            }
+          },
+          "required": [
+            "countries"
+          ]
+        },
+        "annotations": {
+          "title": "Hiring Index",
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "prepare_easy_apply",
+        "title": "Prepare Easy Apply (the person sends it)",
+        "description": "Checks up to 10 jobs for Easy Apply and returns ONE link to Dev Global Jobs where the person signs in, reads each job, checks or edits a cover letter for each, ticks the consent line and presses Send in the Central Super Intelligence Apply Agent. Nothing is sent by this tool and nothing is sent without the person. Give the link to the person.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "job_ids": {
+              "type": "array",
+              "items": {
+                "type": "integer"
+              },
+              "minItems": 1,
+              "maxItems": 10,
+              "description": "Job ids from search_jobs."
+            }
+          },
+          "required": [
+            "job_ids"
+          ],
+          "additionalProperties": false
+        },
+        "outputSchema": {
+          "type": "object",
+          "properties": {
+            "applyLink": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "ready": {
+              "type": "array"
+            },
+            "notReady": {
+              "type": "array"
+            }
+          },
+          "required": [
+            "ready",
+            "notReady"
+          ]
+        },
+        "annotations": {
+          "title": "Prepare Easy Apply (the person sends it)",
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "ask_csi",
+        "title": "Ask Central Super Intelligence",
+        "description": "Ask the career assistant of Dev Global Jobs (Central Super Intelligence) a question about jobs, salaries, visas and work permits, CVs or a country's job market. Answers are grounded in the site's data and official sources and name them.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "question": {
+              "type": "string",
+              "description": "The question in plain words (up to 500 characters)."
+            },
+            "lang": {
+              "type": "string",
+              "enum": [
+                "en",
+                "es",
+                "pt",
+                "fr",
+                "ar",
+                "de",
+                "hi",
+                "zh",
+                "ja",
+                "ru"
+              ],
+              "default": "en"
+            }
+          },
+          "required": [
+            "question"
+          ],
+          "additionalProperties": false
+        },
+        "outputSchema": {
+          "type": "object",
+          "properties": {
+            "answer": {
+              "type": "string"
+            },
+            "links": {
+              "type": "array"
+            }
+          },
+          "required": [
+            "answer"
+          ]
+        },
+        "annotations": {
+          "title": "Ask Central Super Intelligence",
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
+        }
+      }
+    ]
+  }
+}

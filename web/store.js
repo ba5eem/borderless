@@ -65,11 +65,16 @@ export async function all(store) {
   return new Map(keys.map((k, i) => [k, values[i]]));
 }
 
-/** Everything, for a backup file. The API key is left out unless asked for. */
-export async function exportAll({ includeKey = false } = {}) {
+// Kept out of backups: the browser's own encryption key and anything sealed with it (they
+// would not open in another browser anyway), and research tokens for MCP servers.
+const NOT_IN_BACKUP = ['vaultKey', 'researchTokens'];
+
+/** Everything, for a backup file. The Claude key is left out unless passed in (in plain text). */
+export async function exportAll({ apiKey = '' } = {}) {
   const out = { format: 'borderless-backup', version: 1, exportedAt: new Date().toISOString() };
   for (const s of STORES) out[s] = Object.fromEntries(await all(s));
-  if (!includeKey && out.kv.settings) out.kv.settings = { ...out.kv.settings, apiKey: undefined };
+  for (const k of NOT_IN_BACKUP) delete out.kv[k];
+  if (out.kv.settings) out.kv.settings = { ...out.kv.settings, apiKey: apiKey || undefined, apiKeySealed: undefined };
   return out;
 }
 
@@ -87,13 +92,28 @@ export async function importAll(data) {
     if (s === 'kv') {
       // Keep the key already saved here if the backup has none.
       const settings = entries.find(([k]) => k === 'settings');
-      if (settings && isPlainObject(settings[1]) && !settings[1].apiKey) {
+      if (settings && isPlainObject(settings[1])) {
         const cur = await get('kv', 'settings');
-        if (cur?.apiKey) settings[1] = { ...settings[1], apiKey: cur.apiKey };
+        settings[1] = { ...settings[1], apiKeySealed: cur?.apiKeySealed };
+        if (!settings[1].apiKey && cur?.apiKey) settings[1].apiKey = cur.apiKey;
+        else if (settings[1].apiKey) settings[1].apiKeySealed = undefined; // sealed again on load
       }
+      // Never take these from a file.
+      for (let i = entries.length - 1; i >= 0; i--) if (NOT_IN_BACKUP.includes(entries[i][0])) entries.splice(i, 1);
     }
     await putMany(s, entries);
     n += entries.length;
   }
   return n;
+}
+
+/** Deletes everything this site keeps in this browser: every IndexedDB store, plus the
+ *  session-only key and any lock in localStorage. The owner's server session is not touched. */
+export async function clearAll() {
+  const db = await open();
+  const tx = db.transaction(STORES, 'readwrite');
+  for (const s of STORES) tx.objectStore(s).clear();
+  await txDone(tx);
+  try { sessionStorage.clear(); } catch { /* blocked */ }
+  try { localStorage.clear(); } catch { /* blocked */ }
 }

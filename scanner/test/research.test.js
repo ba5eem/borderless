@@ -1,0 +1,252 @@
+// Tests for MCP research (issue #95): the SSRF guard and MCP parsing (no network, no database),
+// then access, feature flags, tenant isolation, tool rules, run tickets and adding companies
+// against a throwaway database (needs DATABASE_URL).
+
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import pg from 'pg';
+import { connect, migrate } from '../src/db.js';
+import { createServer } from '../src/server.js';
+import { createAuth, rateLimiter } from '../src/auth.js';
+import { createResearch } from '../src/research.js';
+import { blockedAddress, checkUrl, publicAddress, parseRpc, discover, UnsafeUrl } from '../src/mcp.js';
+import { PRESETS, NEVER } from '../src/providers.js';
+
+// ---------- unit: SSRF guard ----------
+
+test('private, reserved and mapped addresses are blocked; public ones are not', () => {
+  for (const ip of ['127.0.0.1', '10.1.2.3', '172.16.0.1', '172.31.255.255', '192.168.1.1', '169.254.169.254', '100.64.0.1', '0.0.0.0', '224.0.0.1', '255.255.255.255',
+    '::1', '::', 'fe80::1', 'fd00::1', 'fc12::1', '::ffff:127.0.0.1', '::ffff:10.0.0.1', '::ffff:7f00:1', '2001:db8::1', '64:ff9b::a00:1', '2002:a00:1::', 'ff02::1', '::127.0.0.1', 'not-an-ip']) {
+    assert.equal(blockedAddress(ip), true, ip);
+  }
+  for (const ip of ['8.8.8.8', '1.1.1.1', '104.16.0.1', '172.32.0.1', '2606:4700::1111', '2a00:1450:4001::200e']) assert.equal(blockedAddress(ip), false, ip);
+});
+
+test('MCP URLs: https, a public hostname, standard port, no credentials', () => {
+  assert.equal(checkUrl('https://mcp.himalayas.app/mcp').hostname, 'mcp.himalayas.app');
+  for (const bad of ['http://jobs.test/mcp', 'https://127.0.0.1/mcp', 'https://[::1]/mcp', 'https://localhost/mcp', 'https://intranet/mcp', 'https://a.internal/mcp',
+    'https://u:p@jobs.test/mcp', 'https://jobs.test:8443/mcp', 'ftp://jobs.test', 'javascript:alert(1)', '', 'x'.repeat(3000)]) {
+    assert.throws(() => checkUrl(bad), UnsafeUrl, bad);
+  }
+});
+
+test('a hostname is refused if any of its addresses is private (DNS rebinding mix)', async () => {
+  const fake = (list) => async () => list.map((address) => ({ address, family: address.includes(':') ? 6 : 4 }));
+  assert.equal((await publicAddress('ok.test', { lookup: fake(['93.184.216.34']) })).address, '93.184.216.34');
+  await assert.rejects(publicAddress('mix.test', { lookup: fake(['93.184.216.34', '10.0.0.5']) }), UnsafeUrl);
+  await assert.rejects(publicAddress('meta.test', { lookup: fake(['169.254.169.254']) }), UnsafeUrl);
+  await assert.rejects(publicAddress('none.test', { lookup: async () => [] }), UnsafeUrl);
+  // discover() never connects to a blocked address.
+  await assert.rejects(discover('https://evil.test/mcp', { lookup: fake(['127.0.0.1']) }), UnsafeUrl);
+});
+
+test('JSON-RPC replies are read from plain JSON or server-sent events', () => {
+  assert.deepEqual(parseRpc('{"jsonrpc":"2.0","id":1,"result":{"tools":[]}}', 'application/json').result, { tools: [] });
+  const sse = 'event: message\ndata: {"jsonrpc":"2.0","method":"notifications/progress"}\n\nevent: message\ndata: {"jsonrpc":"2.0","id":2,"result":{"ok":true}}\n\n';
+  assert.deepEqual(parseRpc(sse, 'text/event-stream').result, { ok: true });
+  assert.throws(() => parseRpc('<html>', 'text/html'));
+});
+
+test('presets: only read-only search tools are on by default; account and money tools never', () => {
+  for (const p of PRESETS) {
+    assert.match(p.url, /^https:\/\//);
+    for (const t of p.tools) assert.equal(NEVER.test(t), false, `${p.id}:${t}`);
+  }
+  for (const t of ['get_apply_link', 'get_plus_checkout_link', 'withdraw_application', 'update_my_profile', 'get_my_profile', 'save_job', 'ask_csi', 'prepare_easy_apply', 'submit_feedback']) {
+    assert.equal(NEVER.test(t), true, t);
+  }
+  const owners = PRESETS.filter((p) => p.audience === 'owner').map((p) => p.id).sort();
+  assert.deepEqual(owners, ['devglobaljobs', 'hiringcafe', 'jobradar', 'workable']);
+});
+
+// ---------- server against a throwaway database ----------
+
+const url = process.env.DATABASE_URL;
+const skip = url ? false : 'DATABASE_URL not set';
+const dbName = `borderless_research_${process.pid}`;
+const OWNER = 'owner@example.test';
+let pgAdmin, db, server, base, mail, added, discovered;
+
+const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
+const call = async (method, p, { body, cookie } = {}) => {
+  const h = { origin: base };
+  if (body !== undefined) h['content-type'] = 'application/json';
+  if (cookie) h.cookie = cookie;
+  const r = await fetch(base + p, { method, headers: h, body: body === undefined ? undefined : JSON.stringify(body) });
+  const text = await r.text();
+  let json = null; try { json = JSON.parse(text); } catch { /* */ }
+  return { status: r.status, json };
+};
+async function signInOwner() {
+  await db.query(`UPDATE login_codes SET created_at = now() - interval '2 hours'`);
+  await call('POST', '/api/auth/request', { body: { email: OWNER } });
+  const r = await fetch(base + '/api/auth/verify', { method: 'POST', headers: { origin: base, 'content-type': 'application/json' }, body: JSON.stringify({ email: OWNER, code: mail.at(-1).code }) });
+  assert.equal(r.status, 200);
+  return r.headers.get('set-cookie').split(';')[0];
+}
+async function memberCookie(email) {
+  const { rows: [u] } = await db.query(`INSERT INTO users (email, role) VALUES ($1, 'member') ON CONFLICT (email) DO UPDATE SET role = 'member' RETURNING id`, [email]);
+  const token = crypto.randomBytes(32).toString('base64url');
+  await db.query(`INSERT INTO sessions (token_hash, expires_at, agent, user_id) VALUES ($1, now() + interval '1 day', 'test', $2)`, [sha(token), u.id]);
+  return `__Host-borderless=${token}`;
+}
+const setFlag = (key, audience) => db.query('UPDATE feature_flags SET audience = $2 WHERE key = $1', [key, audience]);
+
+before(async () => {
+  if (skip) return;
+  pgAdmin = new pg.Client({ connectionString: url });
+  await pgAdmin.connect();
+  await pgAdmin.query(`CREATE DATABASE ${dbName}`);
+  const u = new URL(url); u.pathname = `/${dbName}`;
+  db = connect(u.toString());
+  await migrate(db);
+  await db.query(`INSERT INTO companies (id, name, website, seed) VALUES ('known', 'Known Co', 'https://www.known.test', '{}')`);
+  mail = []; added = [];
+  discovered = { status: 'ok', ms: 5, serverInfo: { name: 'fake', version: '1', protocol: '2025-06-18' },
+    tools: [{ name: 'search_jobs', description: 'search', readOnly: true }, { name: 'get_job', description: 'one', readOnly: true }, { name: 'rank_jobs', description: 'writes', readOnly: false }, { name: 'withdraw_application', description: 'x', readOnly: false }] };
+  const auth = createAuth(db, { ownerEmail: OWNER, mailer: async (m) => { mail.push(m); }, log: () => {} });
+  const admin = { addCompany: async (input) => { added.push(input); return { id: input.name.toLowerCase().replace(/[^a-z0-9]+/g, '-') }; } };
+  const research = createResearch(db, { admin, discover: async () => discovered });
+  server = createServer(db, { webDir: '/nonexistent', auth, admin, research, authLimit: rateLimiter({ limit: 1000, windowMs: 60_000 }) });
+  await new Promise((res) => server.listen(0, '127.0.0.1', res));
+  base = `http://127.0.0.1:${server.address().port}`;
+});
+
+after(async () => {
+  if (skip) return;
+  await new Promise((r) => server.close(r));
+  await db.end();
+  await pgAdmin.query(`DROP DATABASE ${dbName}`);
+  await pgAdmin.end();
+});
+
+test('research needs a session and the feature flag; owner-only presets stay owner-only', { skip }, async () => {
+  assert.equal((await call('GET', '/api/research/providers')).status, 401);
+  const owner = await signInOwner();
+  const me = await call('GET', '/api/auth/me', { cookie: owner });
+  assert.equal(me.json.session.role, 'owner');
+  const list = await call('GET', '/api/research/providers', { cookie: owner });
+  assert.equal(list.status, 200);
+  assert.deepEqual(list.json.providers.map((p) => p.id), PRESETS.map((p) => p.id));
+  assert.equal(list.json.byomcp, true);
+
+  const member = await memberCookie('member@example.test');
+  assert.equal((await call('GET', '/api/research/providers', { cookie: member })).status, 403, 'flag is owner-only');
+  assert.equal((await call('GET', '/api/admin/overview', { cookie: member })).status, 403, 'admin is owner-only');
+  await setFlag('research.mcp', 'members');
+  const ml = await call('GET', '/api/research/providers', { cookie: member });
+  assert.deepEqual(ml.json.providers.map((p) => p.id), ['himalayas', 'jobicy'], 'owner-only presets are hidden from members');
+  assert.equal(ml.json.byomcp, false);
+  assert.equal((await call('POST', '/api/research/providers/workable/test', { cookie: member, body: {} })).status, 404);
+  assert.equal((await call('POST', '/api/research/providers', { cookie: member, body: { name: 'x', url: 'https://x.test/mcp' } })).status, 403);
+  await setFlag('research.mcp', 'nobody');
+  assert.equal((await call('GET', '/api/research/providers', { cookie: owner })).status, 403, 'nobody means nobody');
+  await setFlag('research.mcp', 'owner');
+});
+
+test('custom servers: URL rules, tenant isolation, revocation', { skip }, async () => {
+  const owner = await signInOwner();
+  for (const bad of ['http://jobs.test/mcp', 'https://10.0.0.5/mcp', 'https://localhost/mcp']) {
+    const r = await call('POST', '/api/research/providers', { cookie: owner, body: { name: 'Bad', url: bad } });
+    assert.equal(r.status, 400, bad);
+  }
+  const ok = await call('POST', '/api/research/providers', { cookie: owner, body: { name: 'Mine', url: 'https://jobs.example.test/mcp', authKind: 'bearer' } });
+  assert.equal(ok.status, 201);
+  const id = ok.json.id;
+  assert.match(id, /^c-[0-9a-f]{10}$/);
+  assert.equal(ok.json.authKind, 'bearer');
+
+  await setFlag('research.mcp', 'members'); await setFlag('research.byomcp', 'members');
+  const other = await memberCookie('other@example.test');
+  const theirs = await call('GET', '/api/research/providers', { cookie: other });
+  assert.ok(!theirs.json.providers.some((p) => p.id === id), 'another user never sees it');
+  for (const action of ['update', 'test', 'remove']) {
+    assert.equal((await call('POST', `/api/research/providers/${id}/${action}`, { cookie: other, body: {} })).status, 404, action);
+  }
+  await setFlag('research.mcp', 'owner'); await setFlag('research.byomcp', 'owner');
+
+  assert.equal((await call('POST', `/api/research/providers/${id}/remove`, { cookie: owner, body: {} })).json.removed, true);
+  assert.ok(!(await call('GET', '/api/research/providers', { cookie: owner })).json.providers.some((p) => p.id === id));
+});
+
+test('tool rules: discovered tools only, read-only only, never account or money tools', { skip }, async () => {
+  const owner = await signInOwner();
+  const t = await call('POST', '/api/research/providers/jobradar/test', { cookie: owner, body: {} });
+  assert.equal(t.json.status, 'ok');
+  assert.equal(t.json.toolCount, 4);
+  assert.deepEqual(t.json.provider.allowedTools, ['search_jobs', 'get_job'], 'presets keep only tools the server has');
+  const up = (allowedTools, extra = {}) => call('POST', '/api/research/providers/jobradar/update', { cookie: owner, body: { allowedTools, ...extra } });
+  assert.equal((await up(['nope'])).status, 400, 'unknown tool');
+  assert.equal((await up(['rank_jobs'])).status, 400, 'not read-only');
+  assert.equal((await up(['withdraw_application'], { readOnlyOnly: false })).status, 400, 'never, even with read-only off');
+  const fine = await up(['rank_jobs'], { readOnlyOnly: false });
+  assert.equal(fine.status, 200);
+  const back = await call('POST', '/api/research/providers/jobradar/update', { cookie: owner, body: { readOnlyOnly: true } });
+  assert.deepEqual(back.json.allowedTools, [], 'turning read-only back on drops write tools');
+  assert.equal((await call('POST', '/api/research/providers/jobradar/update', { cookie: owner, body: { maxRunsDay: 99 } })).status, 400);
+});
+
+test('run tickets respect on/off, tools and the daily cap; runs are per user', { skip }, async () => {
+  const owner = await signInOwner();
+  let r = await call('POST', '/api/research/runs', { cookie: owner, body: { providers: ['himalayas'] } });
+  assert.deepEqual(r.json.tickets, []);
+  assert.equal(r.json.skipped[0].reason, 'off');
+  await call('POST', '/api/research/providers/himalayas/update', { cookie: owner, body: { enabled: true, maxRunsDay: 2, searchTerms: ['node developer', '  ', 'x'.repeat(200)] } });
+  r = await call('POST', '/api/research/runs', { cookie: owner, body: { providers: ['himalayas'] } });
+  const [ticket] = r.json.tickets;
+  assert.equal(ticket.url, 'https://mcp.himalayas.app/mcp');
+  assert.deepEqual(ticket.tools, PRESETS[0].tools);
+  assert.equal(ticket.searchTerms.length, 2);
+  assert.equal(ticket.searchTerms[1].length, 80);
+  const fin = await call('POST', `/api/research/runs/${ticket.runId}/finish`, { cookie: owner, body: { ok: true, latencyMs: 900, results: 10, kept: 7, inputTokens: 1000, outputTokens: 200, usd: 0.001, model: 'claude-haiku-5-5' } });
+  assert.equal(fin.status, 200);
+  assert.equal((await call('POST', `/api/research/runs/${ticket.runId}/finish`, { cookie: owner, body: { ok: true } })).status, 404, 'once only');
+  await call('POST', '/api/research/runs', { cookie: owner, body: { providers: ['himalayas'] } });
+  r = await call('POST', '/api/research/runs', { cookie: owner, body: { providers: ['himalayas'] } });
+  assert.match(r.json.skipped[0].reason, /daily limit/);
+  const list = await call('GET', '/api/research/providers', { cookie: owner });
+  const h = list.json.providers.find((p) => p.id === 'himalayas');
+  assert.equal(h.stats.runs, 2);
+  assert.equal(h.stats.kept, 7);
+
+  await setFlag('research.mcp', 'members');
+  const other = await memberCookie('third@example.test');
+  assert.equal((await call('POST', `/api/research/runs/${ticket.runId}/finish`, { cookie: other, body: { ok: true } })).status, 404, "another user's run");
+  await setFlag('research.mcp', 'owner');
+});
+
+test('companies research finds join the master list; known ones and job-board hosts are skipped', { skip }, async () => {
+  const owner = await signInOwner();
+  added.length = 0;
+  const r = await call('POST', '/api/research/companies', { cookie: owner, body: { companies: [
+    { name: 'New Remote Co', website: 'https://newremote.test', jobUrl: 'https://boards.greenhouse.io/newremote/jobs/1', provider: 'himalayas', worldwide: true },
+    { name: 'Known Co', website: 'https://known.test' },
+    { name: 'Other Name', website: 'https://known.test/about' },
+    { name: 'Board Only', jobUrl: 'https://jobs.lever.co/boardonly/1' },
+    { name: 'Own Site Jobs', jobUrl: 'https://careers.ownsite.test/job/9', provider: 'jobicy' },
+    { name: 'Aggregator Site', website: 'https://himalayas.app/companies/x' },
+  ] } });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.json.added.map((a) => a.name), ['New Remote Co', 'Own Site Jobs']);
+  assert.equal(added[0].jobs_url, 'https://boards.greenhouse.io/newremote/jobs/1', 'an ATS link helps find the board');
+  assert.equal(added[0].evidence_url, 'https://boards.greenhouse.io/newremote/jobs/1');
+  assert.equal(added[0].status, 'requires_verification');
+  assert.equal(added[0].via, 'research:himalayas');
+  assert.equal(added[1].website, 'https://careers.ownsite.test/');
+  const reasons = Object.fromEntries(r.json.skipped.map((s) => [s.name, s.reason]));
+  assert.equal(reasons['Known Co'], 'already on the list');
+  assert.equal(reasons['Other Name'], 'already on the list', 'matched by website');
+  assert.equal(reasons['Board Only'], 'no company website found');
+  assert.equal(reasons['Aggregator Site'], 'no company website found');
+
+  await setFlag('research.mcp', 'members');
+  const member = await memberCookie('m2@example.test');
+  assert.equal((await call('POST', '/api/research/companies', { cookie: member, body: { companies: [{ name: 'X', website: 'https://x.test' }] } })).status, 403);
+  await setFlag('research.mcp', 'owner');
+});
+
+test('the company count is recorded per day', { skip }, async () => {
+  const { rows } = await db.query('SELECT companies FROM catalog_counts WHERE day = current_date');
+  assert.equal(rows.length, 1);
+});

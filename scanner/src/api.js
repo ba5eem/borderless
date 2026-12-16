@@ -94,6 +94,7 @@ function companyFacts(row) {
     atsWarning: !!s.careers?.ats_warning,
     ownerCheck: w.owner_check ? { on: w.owner_check.on, note: w.owner_check.note || null } : null,
     addedByOwner: s.added_by_owner ?? null,
+    addedVia: s.added_via ?? null,
     culture: row.links?.culture ?? null,
     hq: row.links?.hq ?? null,
   };
@@ -121,7 +122,13 @@ async function load(db) {
   );
   const { rows: [first] } = await db.query(`SELECT min(day)::text AS day FROM scan_runs WHERE status = 'done' AND only_companies IS NULL`);
   const { rows: news } = await db.query(`SELECT company_id, max(coalesce(published_on, first_seen))::text AS day FROM company_news GROUP BY company_id`);
-  return { run, asOf, trackingSince: first?.day ?? null, companies, links, pages, postings, starts, events, news };
+  const { rows: counts } = await db.query(`SELECT day::text, companies FROM catalog_counts WHERE day > current_date - 120 ORDER BY day`);
+  const { rows: [via] } = await db.query(
+    `SELECT count(*) FILTER (WHERE seed->>'added_via' LIKE 'research%')::int AS research,
+            count(*) FILTER (WHERE seed->>'added_by_owner' IS NOT NULL AND (seed->>'added_by_owner')::date > current_date - 30)::int AS added30
+       FROM companies WHERE removed_at IS NULL`,
+  );
+  return { run, asOf, trackingSince: first?.day ?? null, companies, links, pages, postings, starts, events, news, counts, via };
 }
 
 /**
@@ -129,7 +136,7 @@ async function load(db) {
  * open roles, roles posted per month (by department) and new/closed roles per day.
  */
 export function buildPulse(data) {
-  const { run, asOf, trackingSince, companies, links, pages, postings, starts, events, news = [] } = data;
+  const { run, asOf, trackingSince, companies, links, pages, postings, starts, events, news = [], counts = [], via = null } = data;
   const newsBy = new Map(news.map((n) => [n.company_id, n.day]));
   const months = monthsEnding(asOf, 12);
   const monthIdx = new Map(months.map((m, i) => [m, i]));
@@ -204,6 +211,8 @@ export function buildPulse(data) {
     depts: DEPTS.map(([key, label]) => ({ key, label })),
     categories: CATEGORIES.map((c) => ({ key: c.key, label: c.label })),
     companies: out,
+    // The list growing over time (issue #95): companies per day, and how many came from research.
+    catalog: { history: counts.map((r) => [r.day, r.companies]), added30: via?.added30 ?? 0, fromResearch: via?.research ?? 0 },
   };
 }
 

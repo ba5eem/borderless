@@ -28,7 +28,9 @@ export const OUTCOME_LABEL = Object.fromEntries(OUTCOMES.filter(([k]) => k));
 /** The key a posting is tracked by: its Borderless id, or its link for roles from elsewhere. */
 export const jobKey = (j) => (j.key ? j.key : j.id !== null && j.id !== undefined ? String(j.id) : j.url ? `url:${j.url}` : `t:${j.company ?? ''}:${j.title ?? ''}`);
 
-const today = () => new Date().toISOString().slice(0, 10);
+/** The local calendar day, YYYY-MM-DD, so "today" starts at midnight where you are. */
+export const localDay = (t = new Date()) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const today = () => localDay();
 
 export function createTracker() {
   let T = { jobs: Object.create(null), opens: [], browse: {} };

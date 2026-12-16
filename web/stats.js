@@ -4,12 +4,12 @@
 
 import { h, safeUrl, num } from './dom.js';
 import { CATEGORIES } from './categories.js';
-import { OUTCOMES, OUTCOME_LABEL, agoText, durText } from './tracker.js';
+import { OUTCOMES, OUTCOME_LABEL, agoText, durText, localDay } from './tracker.js';
 import { PLATFORM } from './jobui.js';
 
 const CAT_LABEL = Object.fromEntries(CATEGORIES.map((c) => [c.key, c.label]));
 const DAY = 86400000;
-const dayOf = (iso) => (iso && iso !== 'unknown' ? iso.slice(0, 10) : null);
+const dayOf = (iso) => (iso && iso !== 'unknown' ? localDay(iso) : null);
 const weekStart = (d) => { const t = new Date(d + 'T00:00:00Z'); t.setUTCDate(t.getUTCDate() - ((t.getUTCDay() + 6) % 7)); return t.toISOString().slice(0, 10); };
 const fmt = (d) => new Date(d + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 const REPLIED = new Set(['rejected', 'interview', 'offer']);
@@ -20,10 +20,10 @@ export function summarize(T, now = Date.now()) {
   const jobs = Object.values(T.jobs ?? {});
   const applied = jobs.filter((r) => r.appliedAt);
   const dated = applied.filter((r) => dayOf(r.appliedAt));
-  const todayD = new Date(now).toISOString().slice(0, 10);
-  const weeks = Array.from({ length: 12 }, (_, i) => weekStart(new Date(now - (11 - i) * 7 * DAY).toISOString().slice(0, 10)));
+  const todayD = localDay(now);
+  const weeks = Array.from({ length: 12 }, (_, i) => weekStart(localDay(now - (11 - i) * 7 * DAY)));
   const perWeek = (items, dayFn) => weeks.map((w) => items.filter((x) => { const d = dayFn(x); return d && weekStart(d) === w; }).length);
-  const days14 = Array.from({ length: 14 }, (_, i) => new Date(now - (13 - i) * DAY).toISOString().slice(0, 10));
+  const days14 = Array.from({ length: 14 }, (_, i) => localDay(now - (13 - i) * DAY));
 
   const byCat = {};
   const add = (k, f) => { byCat[k] ??= { opened: 0, applied: 0 }; byCat[k][f]++; };

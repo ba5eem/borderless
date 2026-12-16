@@ -17,6 +17,7 @@
   <nav aria-label="Site">
     <a href="/about" aria-current="page">About</a>
     <a href="/privacy">Privacy</a>
+    <a href="/terms">Terms</a>
     <a href="https://github.com/ba5eem/borderless">Source</a>
     <a class="open" href="/">Open the app</a>
   </nav>
@@ -45,7 +46,7 @@
 
   <h2>How it works</h2>
   <h3>1. A list of worldwide employers</h3>
-  <p>It starts from a seed list of 569 companies with public evidence of worldwide hiring. Borderless is remote-only, so companies that work hybrid are left out, and so are companies with no job board or careers page to follow. Each company that stays is labelled <strong>Sourced</strong> (the evidence says worldwide), <strong>Unproven</strong> (needs checking) or <strong>Regional</strong> (probably limited to some countries), with a link to that evidence.</p>
+  <p>It started from a seed list of 569 companies with public evidence of worldwide hiring, and grows as new employers are found and checked (the count next to the logo in the app shows how it has grown). Borderless is remote-only, so companies that work hybrid are left out, and so are companies with no job board or careers page to follow. Each company that stays is labelled <strong>Sourced</strong> (the evidence says worldwide), <strong>Unproven</strong> (needs checking) or <strong>Regional</strong> (probably limited to some countries), with a link to that evidence.</p>
   <h3>2. A nightly scan of their own job boards</h3>
   <p>Each night a scanner reads every company’s own job board: Greenhouse, Lever, Ashby, Workable, Workday, SmartRecruiters and about a dozen more. It records every role that appeared, changed or closed. Companies with no readable board get their careers page read instead: the roles listed on it, or the page saying it has no openings. The same nightly run reads each company’s blog, news and release feeds, so the company panel can tell you what happened lately. The scan uses no AI and no API keys.</p>
   <h3>3. A matrix you can read at a glance</h3>
@@ -53,7 +54,7 @@
   <h3>4. Not only for programmers</h3>
   <p>Every role is sorted into types from its title: support, customer success, sales, account management, operations, project and program management, QA, technical writing, recruiting, teaching, AI training and data annotation, trust and safety, virtual and executive assistants, and about fifty more. Filter companies by the kind of role you want, and pick role types in your profile.</p>
   <h3>5. Your own layer, in your browser</h3>
-  <p>Star companies to watch, track the roles you apply to and what happened next, time your prep, see your own stats, write private notes, and arrange the page the way you like (press Layout to drag, close, add back and resize sections, and save views). All of that is saved in your browser only. <strong>Open in Elevé</strong> on any role opens <a href="https://eleve.cyclebyte.dev/app/">Elevé</a>, Cyclebyte’s free app that turns a job posting into an application packet, with that job filled in. If you add your own Claude API key, your browser can also check which new roles are truly open worldwide, score them against your profile, and search HiringCafe on a schedule for new roles at other companies. The key goes from your browser straight to Anthropic; the Borderless server never sees it.</p>
+  <p>Star companies to watch, track the roles you apply to and what happened next, time your prep, see your own stats, set a daily goal, write private notes, and arrange the page the way you like (press Layout to drag, close, add back and resize sections, and save views). All of that is saved in your browser only. <strong>Open in Elevé</strong> on any role opens <a href="https://eleve.cyclebyte.dev/app/">Elevé</a>, Cyclebyte’s free app that turns a job posting into an application packet, with that job filled in. If you add your own Claude API key, your browser can also check which new roles are truly open worldwide and score them against your profile. A Pomodoro and a daily goal keep the search to a healthy pace. The key goes from your browser straight to Anthropic; the Borderless server never sees it.</p>
 
   <h2>Things to know</h2>
   <ul>
@@ -64,6 +65,37 @@
     <li><strong>Apply on the company’s site.</strong> Role titles link to the original posting. Borderless never handles applications.</li>
   </ul>
 
+  <h2>How it’s built</h2>
+  <p>For the curious, and for anyone hiring: the moving parts, and which of them are live today.</p>
+  <figure class="arch" aria-labelledby="arch-cap">
+    <div class="arch-col">
+      <div class="arch-h">Your browser</div>
+      <div class="arch-b"><b>The app</b><span>Plain JavaScript modules, no framework, no third-party scripts</span><em class="lv">Live</em></div>
+      <div class="arch-b"><b>Your data</b><span>Watchlist, applications, stats, profile in IndexedDB</span><em class="lv">Live</em></div>
+      <div class="arch-b"><b>Your Claude key</b><span>Encrypted in the browser with a key that page code can use but not read</span><em class="lv">Live</em></div>
+    </div>
+    <div class="arch-col">
+      <div class="arch-h">Borderless server</div>
+      <div class="arch-b"><b>Hourly scanner</b><span>Reads each company’s own job board (about 20 ATS formats) and careers page. No AI, no keys</span><em class="lv">Live</em></div>
+      <div class="arch-b"><b>Public API and matrix</b><span>Node and Postgres; cached, read-only, no visitor accounts</span><em class="lv">Live</em></div>
+      <div class="arch-b"><b>Research gate</b><span>Feature flags, roles, per-user provider settings, tool allowlists, run caps, SSRF-guarded discovery</span><em class="pv">Private</em></div>
+      <div class="arch-b"><b>Growing company list</b><span>Employers found by research join the list for checking, and the hourly scan follows them</span><em class="pv">Private</em></div>
+    </div>
+    <div class="arch-col">
+      <div class="arch-h">Outside</div>
+      <div class="arch-b"><b>Company job boards</b><span>Greenhouse, Lever, Ashby, Workable, Workday and more: the companies’ own public boards</span><em class="lv">Live</em></div>
+      <div class="arch-b"><b>Anthropic API</b><span>Called from your browser with your own key, never through the Borderless server</span><em class="lv">Live</em></div>
+      <div class="arch-b"><b>Job-board MCP servers</b><span>Called by Anthropic with read-only tools only, for the site owner’s own job search</span><em class="pv">Private</em></div>
+      <div class="arch-b"><b>Research for members</b><span>Built per user from the start; off until accounts open</span><em class="pl">Planned</em></div>
+    </div>
+    <figcaption id="arch-cap"><em class="lv">Live</em> everyone uses it today · <em class="pv">Private</em> only the site owner, after signing in · <em class="pl">Planned</em> designed for, not switched on</figcaption>
+  </figure>
+  <h3>Bring your own key, and only your own</h3>
+  <p>Borderless does not provide, bundle or pay for an AI key, and everything above marked Live works without one. If you add your own Claude key, your browser talks to <code>api.anthropic.com</code> directly; the page’s Content-Security-Policy allows no other outside connection. Prompts treat job postings as data, never as instructions.</p>
+  <h3>Private research through MCP</h3>
+  <p>The site owner can search a few public job-board MCP servers. The server decides who may run research and which tools may be used: read-only search tools only, never tools that apply, change a profile or spend money. Custom servers must be public HTTPS addresses, checked against private and internal networks before any connection. Results are credited to their source, link to the original posting, stay in the owner’s browser, and are deleted when the provider’s retention allows. Nothing a provider returns is republished on this site. What research does add to the public list is the employer itself: its name and website, so that its own job board can be scanned like every other company.</p>
+  <p class="note">Borderless is not affiliated with, endorsed by or partnered with Anthropic, any job board, applicant tracking system or MCP provider. Their names are used only to say what the software connects to.</p>
+
   <h2>Who made it</h2>
   <p>Borderless is built by <a href="https://cyclebyte.dev">Cyclebyte</a>. It’s open source under the MIT license. Bug reports and ideas are welcome as <a href="https://github.com/ba5eem/borderless/issues">GitHub issues</a>.</p>
 </main>
@@ -72,6 +104,7 @@
   <span>Borderless · free · no tracking · open source</span>
   <a href="/about">About</a>
   <a href="/privacy">Privacy</a>
+  <a href="/terms">Terms</a>
   <a href="https://github.com/ba5eem/borderless">Source on GitHub</a>
   <span class="by">Built by <a href="https://cyclebyte.dev">Cyclebyte</a></span>
 </footer>

@@ -3,6 +3,9 @@
 // API. Personal things (watchlist, applied marks, notes, profile, API key, Claude results)
 // stay in this browser's IndexedDB and are never sent to the server.
 
+import { motivationLine } from './motivation.js';
+import { createFocus } from './focus.js';
+import { flagEl } from './flags.js';
 import { h, safeUrl, ext, host, fmtDay } from './dom.js';
 import * as store from './store.js';
 import { createAI } from './ai-ui.js';
@@ -12,12 +15,12 @@ import { installTips } from './tips.js';
 import { createGlobe } from './globe.js';
 import { createLayout } from './layout.js';
 import { createNewJobs } from './newjobs.js';
+import { growthEl } from './growth.js';
 import { CATEGORIES } from './categories.js';
 import { createTracker } from './tracker.js';
 import { PLATFORM, companyAts, freshClass, ageText, factChips, jobActions, appliedBefore, limitFits } from './jobui.js';
 import { createStats } from './stats.js';
 import { createViews, VIEWS } from './views.js';
-import { createHiringCafe } from './hiringcafe.js';
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const SIZES = ['1-10', '11-50', '51-250', '251-1000', '1001-5000', '5001-10000', '10000+', 'unknown'];
@@ -151,9 +154,11 @@ function buildHeader() {
     clear: h('button', { class: 'sg clear', type: 'button', onclick: () => set({ ...FILTERS, lim: 60 }) }),
     sels,
     count: h('span', { class: 'm mut asof' }),
+    growth: h('span', { class: 'growth-slot' }),
   };
   return h('header', null,
     h('span', { class: 'brand' }, 'BORDERLESS ', h('span', null, 'PULSE')),
+    hdr.growth,
     h('input', { type: 'search', class: 'search', 'aria-label': 'Search companies', placeholder: `Search ${C.length} companies`, value: S.q, oninput: (e) => set({ q: e.target.value, lim: 60 }) }),
     hdr.segs,
     h('span', { title: 'Companies with open roles of this kind right now. Read from job titles, no AI.' },
@@ -180,6 +185,7 @@ function renderHeader(list) {
   hdr.clear.textContent = act.length ? `✕ Clear ${act.length} filter${act.length === 1 ? '' : 's'}` : 'No filters';
   hdr.clear.disabled = !act.length;
   hdr.clear.title = act.length ? 'Reset search, status, role type, stack, size, remote model, job system, toggles and sort' : 'Nothing to clear';
+  hdr.growth.replaceChildren(growthEl(P.catalog, C.length));
   hdr.count.textContent = `as of ${fmtDay(P.asOf)} ${P.asOf.slice(0, 4)}`;
   hdr.count.title = P.lastScan ? `Last nightly scan finished ${new Date(P.lastScan.finishedAt).toLocaleString()}` : 'No scan has finished yet';
 }
@@ -220,7 +226,7 @@ function watchPanel() {
       h('span', { class: 'tag real', title: REAL_TIP }, 'Real'))),
     rows.length ? h('div', { class: 'wl' },
       rows.map((c) => h('button', { onclick: () => select(c.id), title: c.open === null ? `${c.name}: open roles not known (no readable job board)` : c.tracked === 'page' ? `${c.name}: ${c.open} open, read off the careers page` : `${c.name}: ${c.open} open, ${c.new7} new in 7 days` },
-        h('span', { class: 'nm' }, c.name),
+        h('span', { class: 'nm' }, c.name, flagEl(c.hq)),
         h('span', { class: 'track' }, h('span', { style: { width: c.open ? Math.max(2, c.open / max * 100) + '%' : '0' } })),
         h('span', { class: 'm n' }, c.open ?? '?'),
         h('span', { class: 'm n nw' }, c.new7 ? '+' + c.new7 : '')))) : h('p', { class: 'mut note' }, 'Star a company (★ Watch) to follow it here.'),
@@ -267,7 +273,7 @@ function matrix(list) {
     const f = freshness(c);
     // The whole row opens the company (issue #59); the name stays a real button for keyboards.
     return h('tr', { class: (c.id === S.sel ? 'sel ' : '') + (mine.watch[c.id] ? 'w ' : '') + statusCls(c), onclick: (e) => { if (!e.target.closest('button, a')) select(c.id); } },
-      h('th', { scope: 'row' }, h('button', { class: 'rn', onclick: () => select(c.id), title: `${c.name} · ${STATUS[c.status]?.label ?? 'status unknown'}${c.conf ? `, ${c.conf} confidence` : ''}. Click for details.` }, h('span', { class: 'cg' }), h('span', { class: 't' }, c.name))),
+      h('th', { scope: 'row' }, h('button', { class: 'rn', onclick: () => select(c.id), title: `${c.name} · ${STATUS[c.status]?.label ?? 'status unknown'}${c.conf ? `, ${c.conf} confidence` : ''}. Click for details.` }, h('span', { class: 'cg' }), h('span', { class: 't' }, c.name), flagEl(c.hq))),
       h('td', { class: 'pad', title: `${f.tip}. A longer bar is more recent.` }, h('div', { class: 'fr ' + f.cls }, h('span', { style: { width: f.w + '%' } }))),
       h('td', { class: 'c', title: c.size === 'unknown' ? 'Company size not known' : `Size: ${c.size} employees` }, pips(c.sizeIdx === 7 ? 0 : c.sizeIdx + 1, 7)),
       h('td', { class: 'c', title: !mine.stack.length ? 'Add your stack in ✦ Settings to see the overlap' : c.tech.length ? `${c.overlap.length} of your stack tags: ${c.overlap.join(', ') || 'none'}` : 'No stack data for this company' }, pips(c.overlap.length, 4, 'op')),
@@ -400,7 +406,7 @@ function renderAside() {
     alert,
     h('div', { class: 'row' },
       h('div', { class: 'who' },
-        h('h1', null, c.name),
+        h('h1', null, c.name, flagEl(c.hq)),
         h('div', { class: 'links' }, ext(c.site, host(c.site)), ext(c.careers, 'Careers'),
           c.culture ? h('a', { href: c.culture, target: '_blank', rel: 'noopener noreferrer', title: 'How the company says it works: its culture, values or about page' }, 'Culture') : null,
           c.aliases.length ? h('span', { class: 'mut' }, 'aka ' + c.aliases.join(', ')) : null),
@@ -537,7 +543,7 @@ async function loadDetail(id) {
 }
 
 // ---------- app ----------
-let topEl, mainEl, viewEl, noteEl, ai = null, owner = null, tour = null, layout = null, newJobs = null, stats = null, hcafe = null;
+let topEl, mainEl, viewEl, noteEl, ai = null, owner = null, tour = null, layout = null, newJobs = null, stats = null, focus = null, research = null;
 const views = createViews({ select: (id) => select(id), isWatched: (id) => !!mine.watch[id], selected: () => S.sel, more: () => render(), monthLabel: (i) => monLabel(P.months[i]) });
 function select(id) {
   if (S.sel !== id) asideEl.scrollTop = 0;
@@ -620,7 +626,7 @@ async function start() {
   syncApplied();
   C = P.companies.map(derive);
   const companyName = (id) => C.find((c) => c.id === id)?.name ?? id;
-  owner = createOwner({ companyName, selectCompany: (id) => select(id), reloadPulse, uploadLabels: (o) => ai.uploadLabels(o), onChange: () => render() });
+  owner = createOwner({ companyName, selectCompany: (id) => select(id), reloadPulse, uploadLabels: (o) => ai.uploadLabels(o), onChange: () => { render(); ownerTools(); } });
   ai = createAI({ companyName, selectCompany: (id) => select(id), onChange: () => render(), owner, tracker, onTracked: () => syncApplied() });
   ai.setPageHashLookup((id) => C.find((c) => c.id === id)?.page?.hash);
   topEl = h('div', { class: 'top' });
@@ -635,15 +641,16 @@ async function start() {
     openPosting: (id) => ai.openPosting(id), tracker, profile: () => ai?.profile, onChange: () => { syncApplied(); renderAside(); },
   });
   stats = createStats({ tracker, companyName, selectCompany: (id) => select(id) });
-  hcafe = createHiringCafe({ getKey: () => ai.apiKey, profile: () => ai.profile, newJobs, onSpend: addSpend });
+  focus = createFocus({ tracker });
   const tourBtn = h('button', { class: 'sg sm tour-btn', type: 'button', title: 'A short guided tour of this page', onclick: () => tour.start() }, '? How to use');
-  app.replaceChildren(buildHeader(), noteEl, h('div', { class: 'viewbar' }, viewEl, newJobs.button, stats.button, hcafe.button, ai.bar, layout.button, tourBtn, owner.button), layout.editBar, topEl, h('div', { class: 'body' }, mainEl, layout.splitter, asideEl), footer(), newJobs.dialog, stats.dialog, hcafe.dialog, ai.dialog, ai.postingDialog, owner.dialog, layout.dialog);
+  app.replaceChildren(buildHeader(), noteEl, h('div', { class: 'viewbar' }, viewEl, newJobs.button, stats.button, focus.button, ownerSlot, ai.bar, layout.button, tourBtn, owner.button), focus.banner, layout.editBar, topEl, h('div', { class: 'body' }, mainEl, layout.splitter, asideEl), footer(), newJobs.dialog, stats.dialog, focus.dialog, ownerDialogs, ai.dialog, ai.postingDialog, owner.dialog, layout.dialog);
   render();
   await owner.init().catch(() => {});
+  focus.init().catch(() => {});
   render();
   ai.init(mine, () => { save(); C = C.map((c) => derive(c)); }).catch((e) => console.error(e));
   // The tour goes first on a first visit; the new-jobs popup waits until it ends.
-  setTimeout(async () => { await Promise.resolve(tour.maybeAutoStart()).catch(() => {}); await newJobs.init().catch(() => {}); hcafe.init().catch(() => {}); }, 400);
+  setTimeout(async () => { await Promise.resolve(tour.maybeAutoStart()).catch(() => {}); await newJobs.init().catch(() => {}); ownerTools(); }, 400);
 }
 
 /** Adds a HiringCafe search's cost to this month's Claude spend (✦ Settings → Spend). */
@@ -654,6 +661,26 @@ async function addSpend(usdAmount) {
   await store.put('kv', 'spend', s).catch(() => {});
 }
 
+const motive = motivationLine();
+
+// Owner-only tools (#94, #95). The server sends web/owner/ files only to a signed-in owner, so
+// visitors never get the code. MCP research (HiringCafe and the other providers) lives there.
+const ownerSlot = h('span', { class: 'owner-slot' });
+const ownerDialogs = h('div', { class: 'owner-dialogs' });
+let ownerLoading = null;
+async function ownerTools() {
+  if (!owner?.signedIn) {
+    if (research) { research.stop(); research = null; ownerSlot.replaceChildren(); ownerDialogs.replaceChildren(); }
+    return;
+  }
+  if (research || ownerLoading || !newJobs) return;
+  ownerLoading = import('./owner/research.js').then(({ createResearch }) => {
+    research = createResearch({ getKey: () => ai.apiKey, profile: () => ai.profile, newJobs, onSpend: addSpend, onCompanies: () => setTimeout(() => reloadPulse().catch(() => {}), 1500) });
+    ownerSlot.replaceChildren(research.button);
+    ownerDialogs.replaceChildren(research.dialog);
+    return research.init();
+  }).catch(() => {}).finally(() => { ownerLoading = null; });
+}
 function footer() {
   return h('footer', { class: 'appfoot' },
     h('span', { class: 'pr' }, h('span', null, 'Free'), h('span', null, 'No AI required'), h('span', null, 'No tracking'), h('span', null, 'Open source')),
@@ -661,7 +688,9 @@ function footer() {
       h('button', { class: 'lk', type: 'button', onclick: () => tour.start() }, 'Tour'),
       h('a', { href: '/about' }, 'About'),
       h('a', { href: '/privacy' }, 'Privacy'),
+      h('a', { href: '/terms' }, 'Terms'),
       h('a', { href: 'https://github.com/ba5eem/borderless', target: '_blank', rel: 'noopener noreferrer' }, 'Source')),
+    motive,
     h('span', { class: 'by' }, 'Built by ', h('a', { href: 'https://cyclebyte.dev', target: '_blank', rel: 'noopener' }, 'Cyclebyte')));
 }
 start();

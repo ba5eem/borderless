@@ -32,7 +32,8 @@ export function createNewJobs({ busy = () => false, companyName, selectCompany, 
     const cutoff = Date.now() - RECENT_DAYS * 86400000;
     const by = new Map(N.recent.map((p) => [keyOf(p), p]));
     for (const p of list) by.set(keyOf(p), { ...p, seenAt: p.seenAt ?? new Date().toISOString() });
-    N.recent = [...by.values()].filter((p) => Date.parse(p.seenAt) >= cutoff).sort((a, b) => b.seenAt.localeCompare(a.seenAt)).slice(0, RECENT_MAX);
+    // Research results also go when their provider's retention runs out (expiresAt).
+    N.recent = [...by.values()].filter((p) => Date.parse(p.seenAt) >= cutoff && !(p.expiresAt && Date.parse(p.expiresAt) < Date.now())).sort((a, b) => b.seenAt.localeCompare(a.seenAt)).slice(0, RECENT_MAX);
     await store.put('kv', RECENT_KEY, N.recent).catch(() => {});
   }
 
@@ -69,7 +70,7 @@ export function createNewJobs({ busy = () => false, companyName, selectCompany, 
     } catch { /* offline or server restarting: try again next time */ }
   }
 
-  /** Roles found elsewhere (HiringCafe) that Borderless does not have. */
+  /** Roles found elsewhere (owner research through MCP providers) that Borderless does not have. */
   function addExtra(list, { popup = true } = {}) {
     const known = new Set([...N.extra, ...N.recent].map(keyOf));
     const fresh = list.filter((p) => !known.has(keyOf(p)));
@@ -107,7 +108,7 @@ export function createNewJobs({ busy = () => false, companyName, selectCompany, 
     return h('div', { class: `nrow ${fr.cls}` + (watched ? ' w' : '') + (tracker.isApplied(j) ? ' ap' : '') },
       h('div', { class: 'nmain' },
         h('div', { class: 'ntitle', title: fr.tip }, watched ? h('span', { class: 'star', title: 'On your watchlist' }, '★ ') : null, h('span', { class: 'fresh-t' }, p.title),
-          p.source ? h('span', { class: 'src-tag', title: 'Found on HiringCafe with your Claude key; not tracked by Borderless' }, 'HiringCafe') : null),
+          p.source ? h('span', { class: 'src-tag', title: `${p.sourceLabel ? `Found ${p.sourceLabel}` : 'Found on HiringCafe'} with your Claude key; not tracked by Borderless` }, p.sourceName ?? 'HiringCafe') : null),
         h('div', { class: 'mut nmeta' },
           cos.length ? cos.map((id, i) => [i ? ' / ' : '', h('button', { class: 'co', type: 'button', onclick: () => { dismiss(); selectCompany(id); } }, companyName(id))]) : h('span', null, p.companyName ?? ''),
           p.location ? ` · ${p.location}` : '', p.workplace ? ` · ${p.workplace}` : '',
@@ -149,7 +150,7 @@ export function createNewJobs({ busy = () => false, companyName, selectCompany, 
   async function init() {
     const [saved, recent] = await Promise.all([store.get('kv', KEY).catch(() => undefined), store.get('kv', RECENT_KEY).catch(() => null)]);
     N.seen = Number.isSafeInteger(saved) ? saved : null;
-    N.recent = Array.isArray(recent) ? recent : [];
+    N.recent = (Array.isArray(recent) ? recent : []).filter((p) => !(p.expiresAt && Date.parse(p.expiresAt) < Date.now()));
     renderButton();
     await check();
     N.timer = setInterval(() => { if (document.visibilityState === 'visible') check(); }, POLL_MS);

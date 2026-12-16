@@ -5,6 +5,7 @@
 //   ADMIN_EMAIL, RESEND_API_KEY, MAIL_FROM   the owner's sign-in (codes are emailed through Resend)
 //   COOKIE_SECURE=0                          only for trying it over plain http on another host
 
+import { createResearch, Forbidden } from './research.js';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -115,6 +116,7 @@ function agentName(ua = '') {
 /** Serves files from web/, kept in memory with their gzip form until they change. Paths outside web/ are refused. */
 function staticFiles(dir) {
   const cache = new Map();
+  const ownerDir = path.join(dir, 'owner') + path.sep;
   return (urlPath) => {
     let rel;
     try { rel = urlPath === '/' ? 'index.html' : decodeURIComponent(urlPath).replace(/^\/+/, ''); } catch { return null; }
@@ -139,13 +141,14 @@ function staticFiles(dir) {
       gz: /text|json|svg/.test(type) ? zlib.gzipSync(body) : null,
       etag: '"' + crypto.createHash('sha1').update(body).digest('base64url').slice(0, 16) + '"',
       immutable: rel.startsWith('fonts/'),
+      ownerOnly: full.startsWith(ownerDir),
     };
     cache.set(full, f);
     return f;
   };
 }
 
-export function createServer(db, { webDir = WEB_DIR, auth = createAuth(db), admin = createAdmin(db), secureCookie = process.env.COOKIE_SECURE !== '0', authLimit = rateLimiter({ limit: 10, windowMs: 15 * 60_000 }) } = {}) {
+export function createServer(db, { webDir = WEB_DIR, auth = createAuth(db), admin = createAdmin(db), research = createResearch(db, { admin }), secureCookie = process.env.COOKIE_SECURE !== '0', authLimit = rateLimiter({ limit: 10, windowMs: 15 * 60_000 }) } = {}) {
   const pulse = pulseCache();
   const openList = openCache();
   const labels = labelsCache();
@@ -183,7 +186,7 @@ export function createServer(db, { webDir = WEB_DIR, auth = createAuth(db), admi
     const p = url.pathname;
     let m;
     try {
-      if (p.startsWith('/api/auth/') || p.startsWith('/api/admin/')) return await ownerRoutes(req, p, send);
+      if (p.startsWith('/api/auth/') || p.startsWith('/api/admin/') || p.startsWith('/api/research/')) return await ownerRoutes(req, p, send);
       if (req.method !== 'GET' && req.method !== 'HEAD') return send(405, { error: 'method not allowed' });
       if (p === '/health') {
         const h = await health(db);
@@ -239,6 +242,13 @@ export function createServer(db, { webDir = WEB_DIR, auth = createAuth(db), admi
       }
       if (p.startsWith('/api/')) return send(404, { error: 'not found' });
       const f = files(p);
+      // web/owner/ holds owner-only tools (#94). Decided on the resolved file, so no spelling of
+      // the URL gets around it. Without an owner session those files do not exist.
+      if (f?.ownerOnly) {
+        const session = await auth.session(readCookie(req.headers.cookie, cookie));
+        if (session?.role !== 'owner') return send(404, 'Not found\n', { type: 'text/plain; charset=utf-8' });
+        return send(200, f.body, { type: f.type, gz: f.gz, cache: 'private, no-store' });
+      }
       if (f) return send(200, f.body, { type: f.type, etag: f.etag, gz: f.gz, cache: f.immutable ? 'public, max-age=31536000, immutable' : 'no-cache' });
       return send(404, 'Not found\n', { type: 'text/plain; charset=utf-8' });
     } catch (err) {
@@ -251,6 +261,29 @@ export function createServer(db, { webDir = WEB_DIR, auth = createAuth(db), admi
       return send(500, { error: 'internal error' });
     }
   });
+
+  // ---------- MCP research (issue #95): signed in + feature flag, checked in research.js ----------
+  async function researchRoutes(req, p, body, session, send) {
+    const write = req.method === 'POST';
+    let m;
+    try {
+      if (p === '/api/research/providers' && !write) return send(200, await research.list(session));
+      if (p === '/api/research/providers' && write) return send(201, await research.addCustom(session, body));
+      if ((m = /^\/api\/research\/providers\/([a-z0-9-]{1,40})\/(update|test|remove)$/.exec(p)) && write) {
+        const [, id, action] = m;
+        if (action === 'update') return send(200, await research.update(session, id, body));
+        if (action === 'test') return send(200, await research.test(session, id));
+        return send(200, await research.remove(session, id));
+      }
+      if (p === '/api/research/runs' && write) return send(200, await research.startRun(session, body.providers));
+      if ((m = /^\/api\/research\/runs\/(\d{1,18})\/finish$/.exec(p)) && write) return send(200, await research.finishRun(session, m[1], body));
+      if (p === '/api/research/companies' && write) return send(200, await research.addCompanies(session, body.companies));
+    } catch (err) {
+      if (err instanceof Forbidden) throw new HttpError(403, err.message);
+      throw err;
+    }
+    throw new HttpError(404, 'not found');
+  }
 
   // ---------- owner sign-in and admin (milestone 6) ----------
   async function ownerRoutes(req, p, send) {
@@ -285,6 +318,8 @@ export function createServer(db, { webDir = WEB_DIR, auth = createAuth(db), admi
     }
 
     if (!session) throw new HttpError(401, 'Sign in first');
+    if (p.startsWith('/api/research/')) return researchRoutes(req, p, body, session, send);
+    if (session.role !== 'owner') throw new HttpError(403, 'Owner only');
     if (p === '/api/auth/signout-everywhere' && write) {
       await auth.signOutEverywhere();
       return send(200, { signedIn: false }, { setCookie: clear });

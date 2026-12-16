@@ -65,3 +65,18 @@ th { color: var(--fg); font-weight: 600; width: 34%; }
   th { width: auto; }
   .foot .by { margin-left: 0; }
 }
+
+/* Architecture diagram on About (#95) */
+.arch { margin: 16px 0 8px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.arch-col { display: grid; align-content: start; gap: 8px; }
+.arch-h { font: 500 12px/1 'Red Hat Mono', monospace; letter-spacing: .08em; text-transform: uppercase; color: var(--fg2); padding: 0 0 4px; border-bottom: 1px solid var(--line); }
+.arch-b { position: relative; background: var(--panel); border: 1px solid var(--line); padding: 10px 12px 12px; font-size: 13.5px; line-height: 1.45; }
+.arch-b b { display: block; color: var(--fg); font-size: 14.5px; margin-bottom: 2px; padding-right: 64px; }
+.arch-b span { color: var(--fg2); }
+.arch-b em { position: absolute; top: 10px; right: 10px; }
+.arch em, .arch figcaption em { font: 500 10.5px/1 'Red Hat Mono', monospace; font-style: normal; letter-spacing: .06em; text-transform: uppercase; padding: 3px 5px; border: 1px solid; }
+.arch .lv { color: var(--green2); border-color: #2F7470; }
+.arch .pv { color: var(--gold, #F0D27E); border-color: #8C7A3E; }
+.arch .pl { color: var(--mut); border-color: var(--line2); border-style: dashed; }
+.arch figcaption { grid-column: 1 / -1; font-size: 13px; color: var(--mut); display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+@media (max-width: 680px) { .arch { grid-template-columns: 1fr; } }

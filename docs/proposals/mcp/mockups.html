@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mockups: MCP research (issue #95)</title>
+<link rel="stylesheet" href="../../../web/app.css">
+<style>
+  body { overflow: auto; padding: 24px; }
+  .frames { display: grid; grid-template-columns: repeat(2, 680px); gap: 28px; align-items: start; }
+  .frame { border: 1px solid var(--line2); background: var(--bg); }
+  .cap { font: 500 11px 'Red Hat Mono', monospace; color: var(--gold); letter-spacing: .06em; text-transform: uppercase; margin: 0 0 6px; }
+  .frame section { padding: 12px 18px; border-top: 1px solid var(--line3); }
+  .frame section:first-of-type { border-top: 0; }
+  .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 6px 0; }
+  .grow { flex: 1; }
+  table.pv { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  table.pv th { text-align: left; font-weight: 500; color: var(--mut); font-size: 11px; padding: 4px 6px; border-bottom: 1px solid var(--line); }
+  table.pv td { padding: 7px 6px; border-bottom: 1px solid var(--line3); vertical-align: middle; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
+  .ok { background: var(--green); } .warn { background: var(--gold); } .bad { background: var(--red); } .off { background: var(--mut2); }
+  .sw { display: inline-block; width: 28px; height: 16px; border-radius: 8px; background: var(--line2); position: relative; vertical-align: middle; }
+  .sw::after { content: ''; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--mut); }
+  .sw.on { background: #2E6B5E; } .sw.on::after { left: 14px; background: var(--green2); }
+  .sw.lock { opacity: .4; }
+  .pill { font: 500 10px/1 'Red Hat Mono', monospace; padding: 3px 5px; border: 1px solid var(--line2); color: var(--fg2); text-transform: uppercase; letter-spacing: .05em; }
+  .pill.ro { color: var(--green2); border-color: #2E6B5E; } .pill.rw { color: var(--red2); border-color: #7A3A3A; }
+  .pill.priv { color: var(--gold); border-color: #8C7A3E; }
+  .modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .mode { border: 1px solid var(--line2); background: var(--panel); padding: 8px 10px; }
+  .mode.on { border-color: var(--blue2); box-shadow: inset 0 0 0 1px var(--blue2); }
+  .mode b { display: block; font-size: 13px; margin-bottom: 3px; }
+  .mode p { margin: 0; font-size: 11.5px; color: var(--mut); }
+  .note { font-size: 11.5px; color: var(--mut); margin: 4px 0; }
+  .err { color: var(--red2); font-size: 12px; } .good { color: var(--green2); font-size: 12px; }
+  .kpis2 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .res { border: 1px solid var(--line2); padding: 8px 10px; margin: 6px 0; background: var(--panel); }
+  .res .t { font-weight: 600; } .chips { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 5px; }
+  .chip { font-size: 11px; padding: 1px 6px; border: 1px solid var(--line2); color: var(--fg2); }
+  .chip.g { color: var(--green2); border-color: #2E6B5E; } .chip.a { color: var(--gold); border-color: #8C7A3E; } .chip.r { color: var(--red2); border-color: #7A3A3A; }
+  .illus { font: 500 10px 'Red Hat Mono', monospace; color: var(--orange); letter-spacing: .06em; }
+</style>
+</head>
+<body>
+<h1 style="font-size:20px;margin:0 0 4px">MCP research: mockups for issue #95</h1>
+<p class="mut" style="margin:0 0 18px">Static mockups in the site's own styles (web/app.css). Provider names, URLs, tool names, read-only flags and limits are real, from the 2026-12-16 probes. Rows under "Results" are layout illustrations, not data.</p>
+<div class="frames">
+
+<!-- 1. Research panel -->
+<div>
+<p class="cap">1 · ◎ Research (owner only): providers and search modes</p>
+<div class="frame">
+  <div class="shead"><h2 class="h">◎ Research <span class="pill priv" style="margin-left:6px">Private · owner</span></h2><button class="jb">Close</button></div>
+  <section>
+    <div class="row"><span class="h" style="font-size:11px">Claude</span><span class="grow"></span><span class="good">● Key works</span><select class="se"><option>Claude Haiku 5.5 · cheapest</option><option>Claude Sonnet 5.5</option><option>Claude Opus 5.5</option></select><button class="sg sm">Key settings</button></div>
+    <p class="note">Your key stays in this browser. Research requests go from your browser to Anthropic, and Anthropic calls the providers below.</p>
+  </section>
+  <section>
+    <h3 class="h">Search modes</h3>
+    <div class="modes" style="margin-top:8px">
+      <div class="mode on"><b>✓ Worldwide Remote</b><p>Hires globally, open to US citizens abroad. Needs evidence. Full-time, part-time, contract.</p></div>
+      <div class="mode"><b>US Remote</b><p>Remote for US citizens, including US-residency roles. Shown in a separate list.</p></div>
+      <div class="mode"><b>Unverified Remote</b><p>Where you can work from isn't confirmed. Says what's missing.</p></div>
+    </div>
+    <p class="note">Always hidden: expired, unpaid, hybrid, onsite.</p>
+  </section>
+  <section>
+    <div class="row"><h3 class="h grow">Providers</h3><button class="sg sm">+ Add MCP server</button></div>
+    <table class="pv">
+      <tr><th>On</th><th>Provider</th><th>Health</th><th>Tools on</th><th>Terms</th><th>Today</th></tr>
+      <tr><td><span class="sw on"></span></td><td>Himalayas</td><td><span class="dot ok"></span>ok</td><td class="m">4 / 78</td><td><span class="chip g">Allowed · credit + link</span></td><td class="m">‹n›</td></tr>
+      <tr><td><span class="sw on"></span></td><td>Jobicy</td><td><span class="dot ok"></span>ok</td><td class="m">3 / 15</td><td><span class="chip g">Allowed · credit + link</span></td><td class="m">‹n›</td></tr>
+      <tr><td><span class="sw on"></span></td><td>HiringCafe</td><td><span class="dot ok"></span>ok</td><td class="m">2 / 2</td><td><span class="chip a">Unclear · owner use only</span></td><td class="m">‹n›</td></tr>
+      <tr><td><span class="sw lock"></span></td><td>JobRadar</td><td><span class="dot off"></span>not tested</td><td class="m">0 / 4</td><td><span class="chip a">No terms page · ask first</span></td><td class="m">n/a</td></tr>
+      <tr><td><span class="sw lock"></span></td><td>Workable Jobs</td><td><span class="dot off"></span>off</td><td class="m">n/a</td><td><span class="chip r">Licence: job seekers only</span></td><td class="m">n/a</td></tr>
+      <tr><td><span class="sw lock"></span></td><td>Dev Global Jobs</td><td><span class="dot off"></span>off</td><td class="m">n/a</td><td><span class="chip r">API non-commercial</span></td><td class="m">n/a</td></tr>
+      <tr><td><span class="sw on"></span></td><td>My server <span class="pill">custom</span></td><td><span class="dot bad"></span>HTTP 401</td><td class="m">1 / 3</td><td><span class="chip">Your responsibility</span></td><td class="m">error</td></tr>
+    </table>
+    <div class="row" style="margin-top:10px"><span class="note grow">Estimate before each run: ‹input› + ‹output› tokens ≈ ‹$›</span><button class="sg on">Search now</button></div>
+  </section>
+</div>
+</div>
+
+<!-- 2. Provider detail -->
+<div>
+<p class="cap">2 · Provider detail: Himalayas (a preset)</p>
+<div class="frame">
+  <div class="shead"><h2 class="h">Himalayas <span class="pill">preset</span></h2><button class="jb">Back</button></div>
+  <section>
+    <div class="row"><span class="mut" style="width:110px">Server</span><span class="m">https://mcp.himalayas.app/mcp</span></div>
+    <div class="row"><span class="mut" style="width:110px">Auth</span><span>None needed for search</span></div>
+    <div class="row"><span class="mut" style="width:110px">Health</span><span><span class="dot ok"></span>initialize 200 · tools/list 200 (probed 2026-12-16)</span><button class="sg sm">Test again</button></div>
+    <div class="row"><span class="mut" style="width:110px">Limits</span><span>Proposed defaults: max 6 runs a day</span><span class="mut">·</span><span>cache results 24 h, delete after 30 days</span></div>
+    <div class="row"><span class="mut" style="width:110px">Terms</span><span class="note" style="margin:0">§30A allows MCP use within the documented rate limits, by an agent acting for one person, with no bulk collection. Credit and link Himalayas on every result.</span></div>
+  </section>
+  <section>
+    <div class="row"><h3 class="h grow">Tools (78 found)</h3><label class="chk" style="margin:0"><input type="checkbox" checked> Read-only tools only</label></div>
+    <table class="pv">
+      <tr><th>Allow</th><th>Tool</th><th></th><th>Used for</th></tr>
+      <tr><td><span class="sw on"></span></td><td class="m">search_jobs</td><td><span class="pill ro">read-only</span></td><td class="mut">Main search</td></tr>
+      <tr><td><span class="sw on"></span></td><td class="m">get_job_details</td><td><span class="pill ro">read-only</span></td><td class="mut">Eligibility text</td></tr>
+      <tr><td><span class="sw on"></span></td><td class="m">search_companies</td><td><span class="pill ro">read-only</span></td><td class="mut">Worldwide hirers</td></tr>
+      <tr><td><span class="sw on"></span></td><td class="m">get_correct_country_name</td><td><span class="pill ro">read-only</span></td><td class="mut">Country filter</td></tr>
+      <tr><td><span class="sw"></span></td><td class="m">get_salary_data</td><td><span class="pill ro">read-only</span></td><td class="mut">n/a</td></tr>
+      <tr><td><span class="sw lock"></span></td><td class="m">get_apply_link</td><td><span class="pill rw">not read-only</span></td><td class="mut">Locked</td></tr>
+      <tr><td><span class="sw lock"></span></td><td class="m">get_plus_checkout_link</td><td><span class="pill rw">not read-only</span></td><td class="mut">Locked (payment)</td></tr>
+      <tr><td><span class="sw lock"></span></td><td class="m">save_job</td><td><span class="pill rw">not read-only</span></td><td class="mut">Locked</td></tr>
+      <tr><td colspan="4" class="mut">… 70 more · <a href="#">show all</a></td></tr>
+    </table>
+    <p class="note">Only the tools switched on are sent to Anthropic as allowed (<span class="m">default_config.enabled: false</span>), so Claude can't call any other.</p>
+  </section>
+  <section>
+    <h3 class="h">Reliability · last 14 days</h3>
+    <div class="kpis2" style="margin-top:8px">
+      <div class="kpi"><div class="lbl">Runs</div><div class="kv m">n/a</div></div>
+      <div class="kpi"><div class="lbl">Errors</div><div class="kv m">n/a</div></div>
+      <div class="kpi"><div class="lbl">Kept after dedupe</div><div class="kv m">n/a</div></div>
+      <div class="kpi"><div class="lbl">Turned out ineligible</div><div class="kv m">n/a</div></div>
+    </div>
+    <p class="note">Filled in from real runs once built.</p>
+  </section>
+</div>
+</div>
+
+<!-- 3. Add custom MCP server -->
+<div>
+<p class="cap">3 · + Add MCP server (BYOMCP)</p>
+<div class="frame">
+  <div class="shead"><h2 class="h">Add an MCP server</h2><button class="jb">Cancel</button></div>
+  <section>
+    <label class="fld"><span class="lbl">Name</span><input class="inp" value="My job server"></label>
+    <label class="fld"><span class="lbl">Server URL</span><input class="inp" value="http://10.0.0.5/mcp"></label>
+    <p class="err">✕ Use https:// with a public hostname. Private, local and IP-literal addresses are blocked.</p>
+    <label class="fld"><span class="lbl">Access token (optional)</span><input class="inp" type="password" value="••••••••••••"></label>
+    <p class="note">Kept in this browser only, encrypted at rest, and sent only to Anthropic inside your request (<span class="m">authorization_token</span>). Never sent to the Borderless server. <a href="#">Remove token</a></p>
+    <div class="row"><span class="mut">Max runs a day</span><input class="inp" style="width:5em;min-width:0;flex:none" value="6"><span class="mut">Search terms</span><input class="inp" value="remote node developer"></div>
+    <label class="chk"><input type="checkbox" checked> I have the right to use this server this way (its terms apply, not Borderless's)</label>
+    <div class="row"><button class="sg on">Test connection</button><button class="sg" disabled>Save</button></div>
+  </section>
+  <section>
+    <h3 class="h">After a successful test</h3>
+    <p class="good">● Connected: ‹server name› ‹version› · Streamable HTTP · ‹n› tools found (‹n› read-only)</p>
+    <p class="note">Discovery runs on the Borderless server without AI and costs nothing: https only, public IPs only, pinned DNS, no redirects, 15 s timeout, 1 MB limit.</p>
+  </section>
+</div>
+</div>
+
+<!-- 4. Results -->
+<div>
+<p class="cap">4 · Results with attribution and eligibility <span class="illus">(layout illustration, not data)</span></p>
+<div class="frame">
+  <div class="shead"><h2 class="h">Research results · Worldwide Remote</h2><span class="mut">12 hidden: 7 hybrid · 3 expired · 2 unpaid</span></div>
+  <section>
+    <div class="res"><div class="t">‹Role title› · ‹Company› <span class="cflag">🇳🇱</span></div>
+      <div class="chips"><span class="chip g">Worldwide · "work from anywhere"</span><span class="chip">Contract</span><span class="chip">5+ yrs</span><span class="chip a">via Himalayas · Jobicy</span><span class="chip g">Also on the company's own board ✓</span></div>
+      <div class="row" style="margin:6px 0 0"><button class="sg sm">Apply ↗ (original link)</button><button class="sg sm">⏱ Prep</button><button class="sg sm">Open in Éleve</button></div></div>
+    <div class="res"><div class="t">‹Role title› · ‹Company›</div>
+      <div class="chips"><span class="chip a">US Remote</span><span class="chip">US work authorization</span><span class="chip r">US residency required</span><span class="chip a">via HiringCafe</span></div></div>
+    <div class="res"><div class="t">‹Role title› · ‹Company›</div>
+      <div class="chips"><span class="chip">Unverified</span><span class="chip r">Missing: no country or timezone stated</span><span class="chip a">via Jobicy</span></div></div>
+  </section>
+  <section>
+    <div class="kpis2">
+      <div class="kpi"><div class="lbl">Input tokens</div><div class="kv m">‹n›</div></div>
+      <div class="kpi"><div class="lbl">Output tokens</div><div class="kv m">‹n›</div></div>
+      <div class="kpi"><div class="lbl">Cache reads</div><div class="kv m">‹n›</div></div>
+      <div class="kpi"><div class="lbl">Cost (your key)</div><div class="kv m">‹$›</div></div>
+    </div>
+  </section>
+</div>
+</div>
+
+</div>
+</body>
+</html>

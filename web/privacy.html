@@ -17,6 +17,7 @@
   <nav aria-label="Site">
     <a href="/about">About</a>
     <a href="/privacy" aria-current="page">Privacy</a>
+    <a href="/terms">Terms</a>
     <a href="https://github.com/ba5eem/borderless">Source</a>
     <a class="open" href="/">Open the app</a>
   </nav>
@@ -32,6 +33,7 @@
     <li><strong>No analytics or ad trackers.</strong> No Google Analytics, no pixels, no fingerprinting, no session recording.</li>
     <li><strong>No third parties in the page.</strong> Fonts, scripts and styles are served from this site. The page’s Content-Security-Policy blocks every other connection, except <code>api.anthropic.com</code> for people who add their own Claude key.</li>
     <li><strong>No visitor cookies.</strong> The only cookie is the site owner’s sign-in cookie, and visitors never sign in.</li>
+    <li><strong>The owner’s account</strong> is an email address and a role, kept on the server so it can tell the owner from everyone else. Sign-in codes expire in 10 minutes.</li>
     <li><strong>Your personal data stays local.</strong> Your watchlist, applied marks, notes, profile and optional API key are saved in your own browser. They are never sent to the Borderless server.</li>
   </ul>
 
@@ -41,14 +43,14 @@
     <tr><th>Watchlist, applied marks, hidden roles, notes</th><td>The things you track. Saved as you use them.</td></tr>
     <tr><th>Applications and Stats</th><td>For each role you open, prep or apply to: when, how long the ⏱ Prep timer ran, and the outcome you pick (no reply, not a fit, interview, offer). Plus how many job links you opened and how many minutes this tab was in active use each day. Counted only in your browser and shown only to you in ▤ Stats.</td></tr>
     <tr><th>New jobs popup</th><td>The roles from the last week’s popups, so you can reopen them.</td></tr>
-    <tr><th>HiringCafe search (optional)</th><td>Whether it is on, how often, your daily cap, your searches, the links already shown and the spend per day.</td></tr>
+    <tr><th>Focus</th><td>Your break length, work length and daily application goal, and when your last break ended.</td></tr>
     <tr><th>Profile</th><td>Your skills, the role types you want, where you live and title words. Used to filter roles in your browser.</td></tr>
     <tr><th>Layout and saved views</th><td>Which sections you show, their order and sizes, and the layouts you saved by name.</td></tr>
-    <tr><th>Claude API key (optional)</th><td>Saved only if you add one. You choose “Remember on this device” (IndexedDB) or “This tab only” (session storage, gone when you close the tab).</td></tr>
+    <tr><th>Claude API key (optional)</th><td>Saved only if you add one. You choose “Remember on this device” or “This tab only” (session storage, gone when you close the tab). On this device it is encrypted (AES-GCM) with a key your browser creates and will not hand out, so the stored files and backups hold only ciphertext. That protects a copied profile or backup file; it can’t protect against someone using your unlocked browser. Remove it any time in ✦ Settings. Backups leave it out unless you tick “include API key”, which writes it in plain text.</td></tr>
     <tr><th>Claude results (optional)</th><td>Worldwide checks and fit scores, cached so you don’t pay for the same role twice, plus a monthly spend counter.</td></tr>
     <tr><th>Last visit date and tour seen</th><td>Used to show what’s new since you last came, and to skip the tour once you’ve seen it.</td></tr>
   </table>
-  <p class="note">To delete all of it, clear this site’s data in your browser settings (usually under the padlock icon next to the address bar, then “Site settings” or “Cookies and site data”).</p>
+  <p class="note">To delete all of it, use <strong>✦ Settings → Reset everything</strong>, or clear this site’s data in your browser settings (usually under the padlock icon next to the address bar, then “Site settings” or “Cookies and site data”).</p>
 
   <h2>What the server sees</h2>
   <p>Your browser asks the Borderless server for public data only: the list of companies, roles and trends. Those requests carry nothing about you beyond what every web request carries, such as your IP address and browser type.</p>
@@ -64,7 +66,16 @@
   <h2>If you add a Claude key</h2>
   <p>Claude is optional. Without a key, nothing goes to any AI service.</p>
   <p>If you add your own key from <a href="https://console.anthropic.com">console.anthropic.com</a>, your browser sends job postings and the profile you wrote <strong>directly to Anthropic’s API</strong> to check where each role can be done from and how well it fits you. The request is made under your own Anthropic account, so <a href="https://www.anthropic.com/legal/privacy">Anthropic’s privacy policy</a> applies to it. The Borderless server never sees your key, your profile or the results.</p>
-  <p><strong>HiringCafe search</strong> is off until you turn it on. Then, while a Borderless tab is open, your browser asks Anthropic on the schedule you pick to search <a href="https://hiringcafe.com">HiringCafe</a> through HiringCafe’s public connector. Anthropic’s servers make that call, not your browser or the Borderless server. HiringCafe receives your search words and the country you wrote in your profile, and none of your other data. <a href="https://hiringcafe.com">HiringCafe’s own terms and privacy policy</a> apply to that search.</p>
+  <p>Visitors never search third-party job sites through Borderless.</p>
+
+  <h2>The owner’s private research</h2>
+  <p>The site owner can sign in and search a few job-board MCP servers with the owner’s own Claude key. This is not offered to visitors, and the server refuses it to anyone else. When it runs:</p>
+  <ul>
+    <li>The owner’s browser sends the searches (such as “remote support”) and the owner’s country to Anthropic, which calls the job board’s MCP server with read-only search tools. The job board sees those searches, coming from Anthropic.</li>
+    <li>Any token for a job board is kept encrypted in the owner’s browser and passed only to Anthropic with the request. The Borderless server never receives Claude keys, provider tokens or search results.</li>
+    <li>The server keeps, per run: which provider, when, how many results, how many were kept, tokens used and cost. No postings.</li>
+    <li>Employers the research finds that aren’t on Borderless yet are added to the public company list (name and website only), marked as not yet checked. From then on they are scanned like every other company, from their own job boards.</li>
+  </ul>
 
   <h2>Data about companies and jobs</h2>
   <p>Everything Borderless shows about employers comes from public sources: the companies’ own job boards, careers pages and news feeds, headquarters from Wikidata, and the public evidence linked on each company. It holds no personal data about job seekers.</p>
@@ -78,6 +89,7 @@
   <span>Borderless · free · no tracking · open source</span>
   <a href="/about">About</a>
   <a href="/privacy">Privacy</a>
+  <a href="/terms">Terms</a>
   <a href="https://github.com/ba5eem/borderless">Source on GitHub</a>
   <span class="by">Built by <a href="https://cyclebyte.dev">Cyclebyte</a></span>
 </footer>
