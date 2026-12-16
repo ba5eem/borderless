@@ -7,11 +7,11 @@ import { DEFAULT_PROFILE, eligibility, profileHash, passesCodeFilter } from './f
 import { loadOpen, plan as makePlan, run as runPlan, labelKey, fitKey, loadServerLabels, uploadLabels as sendLabels } from './run.js';
 import { makeClient, testKey, describeError } from './claude.js';
 import { CATEGORIES } from './categories.js';
-import { openInEleve } from './eleve.js';
+import { jobActions, appliedBefore, freshClass, ageText } from './jobui.js';
 
 const SESSION_KEY = 'borderless.apiKey';
 
-export function createAI({ companyName, selectCompany, onChange, owner = null }) {
+export function createAI({ companyName, selectCompany, onChange, owner = null, tracker, onTracked = () => {} }) {
   const A = {
     settings: { keyMode: 'device' }, apiKey: '', profile: { ...DEFAULT_PROFILE }, profHash: '',
     labels: new Map(), fits: new Map(), pages: new Map(), open: null, byId: new Map(), candidates: [], serverLabels: new Map(),
@@ -321,20 +321,21 @@ export function createAI({ companyName, selectCompany, onChange, owner = null })
     const item = ({ p, fit, label, e }) => {
       const ap = !!mine.applied[p.id], hid = !!mine.hidden[p.id];
       const isNew = seenSince && p.firstSeen >= seenSince;
-      return h('div', { class: 'match' + (ap ? ' ap' : '') + (hid ? ' hid' : '') },
+      const fr = freshClass({ firstSeen: p.firstSeen });
+      const job = { id: p.id, title: p.title, company: p.companies[0], companyName: p.companies.map(companyName).join(' / '), url: p.url ?? null, cats: p.cats ?? [] };
+      return h('div', { class: `match ${fr.cls}` + (ap ? ' ap' : '') + (hid ? ' hid' : '') },
         h('span', { class: `score big s${fit.score >= 80 ? 'hi' : fit.score >= 60 ? 'mid' : 'lo'}`, title: `${fit.verdict} · scored by ${fit.model}` }, fit.score),
         h('div', { class: 'mb' },
-          h('div', { class: 'mt' }, h('a', { href: `/api/postings/${p.id}`, class: 'jl', onclick: (ev) => { ev.preventDefault(); openPosting(p.id); } }, p.title),
+          h('div', { class: 'mt', title: fr.tip }, h('a', { href: `/api/postings/${p.id}`, class: 'jl fresh-t', onclick: (ev) => { ev.preventDefault(); tracker.open(job, 'read'); openPosting(p.id); } }, p.title),
             ' ', h('button', { class: 'co', onclick: () => selectCompany(p.companies[0]) }, p.companies.map(companyName).join(' / ')),
             isNew ? h('span', { class: 'st new' }, 'new') : null),
-          h('div', { class: 'meta mut' }, whereBadge(label), ' ', p.location ?? '', h('span', { class: 'm' }, ` · seen ${fmtDay(p.firstSeen)}`)),
+          h('div', { class: 'meta mut' }, whereBadge(label), ' ', p.location ?? '', h('span', { class: 'm', title: fr.tip }, ` · seen ${fmtDay(p.firstSeen)} · ${ageText(fr.age)}`), ' ', appliedBefore(tracker, p.companies[0], { exceptKey: String(p.id) })),
           h('div', { class: 'sum' }, fit.summary),
           h('div', { class: 'pc' },
             fit.strengths.map((s) => h('span', { class: 'pro' }, '+ ', s)),
             fit.gaps.map((s) => h('span', { class: 'con' }, '− ', s)))),
         h('div', { class: 'ma' },
-          h('button', { class: 'jb', type: 'button', title: 'Check your résumé against this posting in Éleve', onclick: () => openInEleve({ id: p.id, title: p.title, company: p.companies.map(companyName).join(' / '), url: null }) }, 'Open in Éleve'),
-          h('button', { class: 'jb', 'aria-pressed': String(ap), onclick: () => { if (ap) delete mine.applied[p.id]; else mine.applied[p.id] = true; saveMine(); onChange(); } }, ap ? 'Applied ✓' : 'Mark applied'),
+          jobActions(job, { tracker, openPosting, onChange: () => { onTracked(); onChange(); } }),
           h('button', { class: 'jb', 'aria-pressed': String(hid), title: hid ? 'Show again' : 'Hide this role', onclick: () => { if (hid) delete mine.hidden[p.id]; else mine.hidden[p.id] = true; saveMine(); onChange(); } }, hid ? 'Unhide' : 'Hide')));
     };
 
@@ -394,6 +395,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null })
 
   return {
     hasKey: () => !!A.apiKey,
+    get apiKey() { return A.apiKey; },
     bar, dialog, postingDialog, init, refresh, matchesView, jobBadges, pageRoles, whereBadge, openSettings, openPosting, uploadLabels,
     setPageHashLookup: (fn) => { A.currentPageHash = fn; },
     get profile() { return A.profile; },

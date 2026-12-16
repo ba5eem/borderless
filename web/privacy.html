@@ -6,6 +6,8 @@
 <title>Privacy · Borderless</title>
 <meta name="description" content="Borderless has no analytics, no ads, no visitor cookies and no third-party scripts. What is stored, where, and how to delete it.">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="icon" href="favicon-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preload" href="fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="pages.css">
 </head>
@@ -37,6 +39,9 @@
   <p>This data is kept in your browser’s IndexedDB, in a database named <code>borderless</code>. Only this site can read it.</p>
   <table>
     <tr><th>Watchlist, applied marks, hidden roles, notes</th><td>The things you track. Saved as you use them.</td></tr>
+    <tr><th>Applications and Stats</th><td>For each role you open, prep or apply to: when, how long the ⏱ Prep timer ran, and the outcome you pick (no reply, not a fit, interview, offer). Plus how many job links you opened and how many minutes this tab was in active use each day. Counted only in your browser and shown only to you in ▤ Stats.</td></tr>
+    <tr><th>New jobs popup</th><td>The roles from the last week’s popups, so you can reopen them.</td></tr>
+    <tr><th>HiringCafe search (optional)</th><td>Whether it is on, how often, your daily cap, your searches, the links already shown and the spend per day.</td></tr>
     <tr><th>Profile</th><td>Your skills, the role types you want, where you live and title words. Used to filter roles in your browser.</td></tr>
     <tr><th>Layout and saved views</th><td>Which sections you show, their order and sizes, and the layouts you saved by name.</td></tr>
     <tr><th>Claude API key (optional)</th><td>Saved only if you add one. You choose “Remember on this device” (IndexedDB) or “This tab only” (session storage, gone when you close the tab).</td></tr>
@@ -54,11 +59,12 @@
   </ul>
 
   <h2>Open in Elevé</h2>
-  <p>The <strong>Open in Elevé</strong> button on a role opens <a href="https://eleve.cyclebyte.dev">Elevé</a>, a free résumé scanner also made by Cyclebyte, in a new tab. The job’s title, company, link and public description go in the part of the address after <code>#</code>, which browsers never send to any server. Nothing about you is passed along, and Elevé reads your résumé in your own browser.</p>
+  <p>The <strong>Open in Elevé</strong> button on a role opens <a href="https://eleve.cyclebyte.dev">Elevé</a>, a free résumé scanner also made by Cyclebyte, in a new tab. The job’s title, company, link and public description go in the part of the address after <code>#</code>, which browsers never send to any server. As a fallback, the job’s title, company and public link also go in the address itself, so Elevé’s web host can see those public job details. Nothing about you is passed along, and Elevé reads your résumé in your own browser.</p>
 
   <h2>If you add a Claude key</h2>
   <p>Claude is optional. Without a key, nothing goes to any AI service.</p>
   <p>If you add your own key from <a href="https://console.anthropic.com">console.anthropic.com</a>, your browser sends job postings and the profile you wrote <strong>directly to Anthropic’s API</strong> to check where each role can be done from and how well it fits you. The request is made under your own Anthropic account, so <a href="https://www.anthropic.com/legal/privacy">Anthropic’s privacy policy</a> applies to it. The Borderless server never sees your key, your profile or the results.</p>
+  <p><strong>HiringCafe search</strong> is off until you turn it on. Then, while a Borderless tab is open, your browser asks Anthropic on the schedule you pick to search <a href="https://hiringcafe.com">HiringCafe</a> through HiringCafe’s public connector. Anthropic’s servers make that call, not your browser or the Borderless server. HiringCafe receives your search words and the country you wrote in your profile, and none of your other data. <a href="https://hiringcafe.com">HiringCafe’s own terms and privacy policy</a> apply to that search.</p>
 
   <h2>Data about companies and jobs</h2>
   <p>Everything Borderless shows about employers comes from public sources: the companies’ own job boards, careers pages and news feeds, headquarters from Wikidata, and the public evidence linked on each company. It holds no personal data about job seekers.</p>

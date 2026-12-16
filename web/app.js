@@ -13,7 +13,11 @@ import { createGlobe } from './globe.js';
 import { createLayout } from './layout.js';
 import { createNewJobs } from './newjobs.js';
 import { CATEGORIES } from './categories.js';
-import { openInEleve } from './eleve.js';
+import { createTracker } from './tracker.js';
+import { PLATFORM, companyAts, freshClass, ageText, factChips, jobActions, appliedBefore, limitFits } from './jobui.js';
+import { createStats } from './stats.js';
+import { createViews, VIEWS } from './views.js';
+import { createHiringCafe } from './hiringcafe.js';
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const SIZES = ['1-10', '11-50', '51-250', '251-1000', '1001-5000', '5001-10000', '10000+', 'unknown'];
@@ -39,7 +43,6 @@ const FLAGS = {
   merged_duplicate_rows: 'Merged from duplicate rows in the source list',
   website_uses_http: 'Website uses a legacy http:// URL',
 };
-const PLATFORM = { greenhouse: 'Greenhouse', lever: 'Lever', ashby: 'Ashby', workable: 'Workable', recruitee: 'Recruitee', smartrecruiters: 'SmartRecruiters', breezy: 'Breezy', teamtailor: 'Teamtailor', workday: 'Workday', rippling: 'Rippling', bamboohr: 'BambooHR', pinpoint: 'Pinpoint', gem: 'Gem', homerun: 'Homerun' };
 const DEFAULT_STACK = []; // set yours in ✦ Settings; Borderless is not only for programmers (issue #62)
 const DEFAULT_WATCH = ['gitlab', 'automattic', 'zapier']; // three examples to start with (issue #58)
 
@@ -64,6 +67,15 @@ async function loadMine() {
   const profile = await store.get('kv', 'profile').catch(() => null);
   if (profile?.stack?.length) mine.stack = profile.stack;
 }
+// Applied marks live in the tracker (tracker.js) with their dates; mine.applied mirrors them
+// for the filters that only need yes or no.
+const tracker = createTracker();
+function syncApplied() {
+  const a = dict();
+  for (const r of Object.values(tracker.data.jobs)) if (r.appliedAt && r.id !== null && r.id !== undefined) a[r.id] = true;
+  mine.applied = a;
+  save();
+}
 let saveTimer = null;
 const save = () => { clearTimeout(saveTimer); saveTimer = setTimeout(() => store.put('kv', 'mine', { ...mine }).catch(() => {}), 300); };
 
@@ -77,8 +89,8 @@ const RAMP_TEXT = ['0', '1', '2', '3–4', '5–8', '9–16', '17–32', '33–6
 let P = null;        // /api/pulse payload
 let C = [];          // companies with derived fields
 const details = new Map();
-const FILTERS = { q: '', fStatus: 'all', fCat: 'all', fTech: 'all', fSize: 'all', fRemote: 'all', fWatch: false, fWarn: false, fHiring: false, sort: 'open' };
-const S = { ...FILTERS, view: 'matrix', sel: null, lim: 60, dem: 'shown', remoteOnly: true, hideApplied: false, showClosed: false, roleCat: 'all' };
+const FILTERS = { q: '', fStatus: 'all', fCat: 'all', fTech: 'all', fSize: 'all', fRemote: 'all', fAts: 'all', fWatch: false, fWarn: false, fHiring: false, sort: 'open' };
+const S = { ...FILTERS, view: 'matrix', sel: null, lim: 60, dem: 'shown', remoteOnly: true, hideApplied: false, showClosed: false, roleCat: 'all', showLimited: false };
 const activeFilters = () => Object.keys(FILTERS).filter((k) => S[k] !== FILTERS[k]);
 
 function derive(c) {
@@ -86,7 +98,7 @@ function derive(c) {
   const overlap = c.tech.filter((t) => mine.stack.includes(t));
   const fit = c.tech.length && mine.stack.length ? Math.min(100, 30 + overlap.length * 25 + (c.remote === 'fully_remote' || c.remote === 'remote_first' ? 15 : 0)) : null;
   const monthTotals = c.months ? c.months.map(sum) : null;
-  return { ...c, sizeIdx: sizeIdx < 0 ? 7 : sizeIdx, overlap, fit, monthTotals, recent3: monthTotals ? sum(monthTotals.slice(-3)) : -1 };
+  return { ...c, sizeIdx: sizeIdx < 0 ? 7 : sizeIdx, overlap, fit, monthTotals, recent3: monthTotals ? sum(monthTotals.slice(-3)) : -1, ats: companyAts(c) };
 }
 
 function remoteMatches(c) {
@@ -101,6 +113,7 @@ function filtered() {
   const L = C.filter((c) => (!q || c.name.toLowerCase().includes(q) || c.id.includes(q) || c.aliases.some((a) => a.toLowerCase().includes(q)))
     && (S.fStatus === 'all' || c.status === S.fStatus) && (S.fTech === 'all' || c.tech.includes(S.fTech))
     && (S.fSize === 'all' || c.size === S.fSize) && remoteMatches(c) && (S.fCat === 'all' || (c.cats?.[S.fCat] ?? 0) > 0)
+    && (S.fAts === 'all' || (S.fAts === 'none' ? !c.ats.length : c.ats.includes(S.fAts)))
     && (!S.fWatch || mine.watch[c.id]) && (!S.fWarn || c.atsWarning) && (!S.fHiring || c.open > 0));
   const num = (v) => (v === null || v === undefined ? -1 : v);
   const by = {
@@ -130,6 +143,8 @@ function buildHeader() {
   const techs = Object.keys(techCount).sort((a, b) => techCount[b] - techCount[a]).slice(0, 16);
   const catCount = {};
   C.forEach((c) => Object.keys(c.cats ?? {}).forEach((k) => { catCount[k] = (catCount[k] || 0) + 1; }));
+  const atsCount = {};
+  C.forEach((c) => c.ats.forEach((k) => { atsCount[k] = (atsCount[k] || 0) + 1; }));
   hdr = {
     segs: h('div', { class: 'segs', role: 'group', 'aria-label': 'Worldwide status' }),
     togs: h('div', { class: 'segs', 'data-tour': 'toggles' }),
@@ -146,6 +161,8 @@ function buildHeader() {
     h('span', { title: 'Tech tags from the seed list' }, sel('Tech stack', 'fTech', [['all', 'Any stack'], ...techs.map((t) => [t, t])])),
     h('span', { title: 'Company size band (employees)' }, sel('Company size', 'fSize', [['all', 'Any size'], ...SIZES.map((s) => [s, s])])),
     h('span', { title: 'How the company says it works. Hybrid companies are not listed: Borderless is remote-only.' }, sel('Remote model', 'fRemote', REMOTE_FILTER)),
+    h('span', { title: 'The job system applications go through (Greenhouse, Lever, Ashby…), from the board Borderless reads or the careers link' },
+      sel('Job system', 'fAts', [['all', 'Any job system'], ...Object.keys(atsCount).sort((a, b) => atsCount[b] - atsCount[a]).map((k) => [k, `${PLATFORM[k] ?? k} · ${atsCount[k]}`]), ['none', 'Careers page only']])),
     hdr.togs,
     hdr.clear,
     hdr.count);
@@ -162,7 +179,7 @@ function renderHeader(list) {
   const act = activeFilters();
   hdr.clear.textContent = act.length ? `✕ Clear ${act.length} filter${act.length === 1 ? '' : 's'}` : 'No filters';
   hdr.clear.disabled = !act.length;
-  hdr.clear.title = act.length ? 'Reset search, status, role type, stack, size, remote model, toggles and sort' : 'Nothing to clear';
+  hdr.clear.title = act.length ? 'Reset search, status, role type, stack, size, remote model, job system, toggles and sort' : 'Nothing to clear';
   hdr.count.textContent = `as of ${fmtDay(P.asOf)} ${P.asOf.slice(0, 4)}`;
   hdr.count.title = P.lastScan ? `Last nightly scan finished ${new Date(P.lastScan.finishedAt).toLocaleString()}` : 'No scan has finished yet';
 }
@@ -286,6 +303,15 @@ function matrix(list) {
 }
 
 // ---------- detail ----------
+/** What is known about how the company is remote, instead of where the row came from (issue #81). */
+function profileTag(c) {
+  const how = c.remote === 'fully_remote' ? 'Fully remote' : c.remote === 'remote_first' ? 'Remote-first' : c.remote === 'remote_friendly' ? 'Some roles remote' : 'Remote';
+  const [where, cls, tip] = c.status === 'source_verified_worldwide' ? ['worldwide', 'real', `A source says it hires worldwide${c.updated ? ` (${c.updated})` : ''}. See Evidence below.`]
+    : c.status === 'likely_region_restricted' ? ['some regions only', 'unk', 'Evidence suggests it hires only in some regions. See Evidence below.']
+      : ['worldwide unverified', 'part', 'A list of remote companies says it hires worldwide; no source checked yet. Read each role’s location before applying.'];
+  return h('span', { class: 'tag ' + cls, title: tip }, `${how} · ${where}`);
+}
+
 function eligibility(c) {
   return c.status === 'source_verified_worldwide' ? (c.conf === 'medium' ? 70 : 50) : c.status === 'requires_verification' ? 20 : 10;
 }
@@ -299,26 +325,26 @@ function signal(label, val, w, how, what) {
 
 const isRemoteRole = (j) => j.workplace === 'remote' || (!j.workplace && !/\b(on-?site|in[- ]office|hybrid)\b/i.test(j.location || '')) || /remote|anywhere|worldwide|global/i.test(j.location || '');
 const catChips = (cats) => (cats?.length ? h('span', { class: 'cats' }, cats.slice(0, 3).map((k) => h('span', { class: 'cat', title: `Role type: ${CAT_LABEL[k]} (read from the title)` }, CAT_LABEL[k]))) : null);
-const eleveBtn = (j, companyName) => h('button', {
-  class: 'jb', type: 'button', title: 'Check your résumé against this posting in Éleve (opens eleve.cyclebyte.dev with the job filled in; your résumé never leaves your browser)',
-  onclick: () => openInEleve({ id: j.id ?? null, title: j.title, company: companyName, url: j.url }),
-}, 'Open in Éleve');
+const jobOf = (j, c) => ({ id: j.id ?? null, title: j.title, company: c.id, companyName: c.name, url: j.url, cats: j.cats ?? [], platform: j.platform ?? null });
+const onTracked = () => { syncApplied(); renderAside(); newJobs?.rerender(); };
 
 function jobRow(j, c) {
-  const ap = !!mine.applied[j.id];
+  const job = jobOf(j, c);
+  const ap = tracker.isApplied(job);
+  const fr = j.state === 'closed' ? { cls: 'f5', tip: 'Closed', age: null } : freshClass(j);
   const where = [j.location, j.workplace && j.workplace !== 'remote' && !(j.location || '').toLowerCase().includes(j.workplace) ? j.workplace : j.workplace === 'remote' && !/remote/i.test(j.location || '') ? 'remote' : null].filter(Boolean).join(' · ');
-  return h('div', { class: 'job' + (ap ? ' ap' : '') },
+  return h('div', { class: `job ${fr.cls}` + (ap ? ' ap' : '') },
     h('div', null,
-      h('div', { class: 'jt' }, ext(j.url, j.title) ?? j.title, ai ? ai.jobBadges(j.id) : null),
+      h('div', { class: 'jt', title: fr.tip }, ext(j.url, j.title) ?? j.title, ai ? ai.jobBadges(j.id) : null),
       h('div', { class: 'meta mut' },
         where || 'Location not given',
-        j.posted ? [' · ', h('span', { class: 'm', title: j.postedApprox ? 'Approximate: the board only says how many days ago' : 'Posted date from the job board' }, (j.postedApprox ? '~' : '') + fmtDay(j.posted))] : [' · ', h('span', { class: 'm', title: 'The board gives no posted date' }, 'undated')],
+        j.posted ? [' · ', h('span', { class: 'm age', title: (j.postedApprox ? 'Approximate: the board only says how many days ago. ' : 'Posted date from the job board. ') + fr.tip }, (j.postedApprox ? '~' : '') + fmtDay(j.posted), ' · ', ageText(fr.age))] : [' · ', h('span', { class: 'm', title: 'The board gives no posted date' }, 'undated')],
         j.state !== 'open' ? [' ', h('span', { class: 'st ' + j.state, title: j.state === 'new' ? 'Appeared in the last 30 days' : j.state === 'reopened' ? 'Closed, then posted again' : 'No longer on the board' }, j.state === 'closed' ? 'closed ' + fmtDay(j.closedOn) : j.state)] : null,
-        ' ', catChips(j.cats))),
+        ' ', catChips(j.cats)),
+      factChips(j.facts, { profile: ai?.profile })),
     h('div', { class: 'jbs' },
       owner?.signedIn ? h('button', { class: 'jb', title: 'Read it and correct where it can be done from', onclick: () => ai.openPosting(j.id) }, 'Label') : null,
-      j.state === 'closed' ? null : eleveBtn(j, c.name),
-      j.state === 'closed' ? null : h('button', { class: 'jb', 'aria-pressed': String(ap), title: 'Remember that you applied (this browser only)', onclick: () => { mine.applied[j.id] = !ap; if (!mine.applied[j.id]) delete mine.applied[j.id]; save(); renderAside(); } }, ap ? 'Applied ✓' : 'Mark applied')));
+      j.state === 'closed' ? null : jobActions(job, { tracker, openPosting: (id) => ai.openPosting(id), onChange: onTracked })));
 }
 
 /** Roles on a careers page: read nightly without AI (issue #54), or by Claude if you ran it. */
@@ -335,7 +361,7 @@ function pageRolesBlock(c, d) {
   } else if (free?.length) {
     out.push(h('div', { class: 'lbl', style: { marginTop: '6px' }, title: 'Read from the page’s links and headings every night, no AI. Titles only: open the page for details.' }, `${free.length} role${free.length === 1 ? '' : 's'} listed on the careers page`),
       free.map((r) => h('div', { class: 'job' }, h('div', null, h('div', { class: 'jt' }, ext(r.url || page.finalUrl || page.url, r.title) ?? r.title), h('div', { class: 'meta mut' }, catChips(r.cats))),
-        h('div', { class: 'jbs' }, eleveBtn({ title: r.title, url: r.url || page.finalUrl || page.url }, c.name)))));
+        h('div', { class: 'jbs' }, jobActions({ id: null, title: r.title, company: c.id, companyName: c.name, url: r.url || page.finalUrl || page.url, cats: r.cats ?? [] }, { tracker, onChange: onTracked })))));
   } else if (d) {
     out.push(h('p', { class: 'mut note' }, 'The roles on this page could not be read without AI (they may load with JavaScript). Open the page to see them.'));
   }
@@ -382,6 +408,10 @@ function renderAside() {
         h('button', { class: 'jb', 'aria-pressed': String(watched), title: watched ? 'Remove from your watchlist' : 'Add to your watchlist (this browser only)', onclick: () => { if (watched) delete mine.watch[c.id]; else mine.watch[c.id] = true; save(); render(); } }, `★ ${watched ? 'Watching' : 'Watch'}`)),
       globe.el),
     h('div', { class: 'stat ' + statusCls(c), title: `${st?.label ?? 'Unknown'}: ${c.status === 'source_verified_worldwide' ? 'a source says this company hires worldwide' : c.status === 'likely_region_restricted' ? 'evidence suggests hiring is limited to some regions' : 'only a list says it hires worldwide; not yet checked'}. Confidence: ${c.conf ?? 'unknown'}.` }, h('span', { class: 'cg' }), h('strong', null, st?.label ?? 'Unknown'), h('span', { class: 'mut' }, `· ${c.conf ?? 'unknown'} confidence`)),
+    h('div', { class: 'applyvia' },
+      c.ats.length ? h('span', { class: 'fx ats', title: c.tracked === 'board' ? 'Read nightly from this job system; you apply through it' : 'Seen in the careers link' }, 'Applies via ', c.ats.map((k) => PLATFORM[k] ?? k).join(', '))
+        : h('span', { class: 'fx', title: 'No known job system: applications go through the company’s own careers page' }, 'Applies on its careers page'),
+      appliedBefore(tracker, c.id)),
     c.atsWarning ? h('div', { class: 'warn' }, 'ATS warning · applications go through a third-party platform') : null);
 
   const news = h('section', { 'data-sec': 'news' },
@@ -392,7 +422,7 @@ function renderAside() {
         : h('p', { class: 'mut note' }, d.feeds?.length ? 'Nothing posted in the last six months.' : 'No news feed found on this company’s site.'));
 
   const profile = h('section', { 'data-sec': 'profile' },
-    h('div', { class: 'ph' }, h('h2', { class: 'h' }, 'Profile'), h('span', { class: 'tag part', title: 'From the seed list of remote companies; not yet checked by hand' }, 'Seed list · unverified')),
+    h('div', { class: 'ph' }, h('h2', { class: 'h' }, 'Profile'), profileTag(c)),
     h('div', { class: 'grid3' },
       h('div', { title: `${f.tip}. A longer bar is more recent.` }, h('div', { class: 'lbl' }, 'Evidence'), h('div', { class: 'm val' }, c.updated || 'no date'), h('div', { class: 'fr ' + f.cls, style: { marginTop: '3px' } }, h('span', { style: { width: f.w + '%' } }))),
       h('div', { title: 'Company size band (employees)' }, h('div', { class: 'lbl' }, 'Size'), h('div', { class: 'm val' }, c.size), h('div', { style: { marginTop: '2px' } }, pips(c.sizeIdx === 7 ? 0 : c.sizeIdx + 1, 7))),
@@ -450,7 +480,9 @@ function renderAside() {
     const roleCats = {};
     all.forEach((j) => (j.cats ?? []).forEach((k) => { roleCats[k] = (roleCats[k] || 0) + 1; }));
     const cat = S.roleCat !== 'all' && roleCats[S.roleCat] ? S.roleCat : 'all';
-    const open = all.filter((j) => (!S.remoteOnly || isRemoteRole(j)) && (!S.hideApplied || !mine.applied[j.id]) && (cat === 'all' || (j.cats ?? []).includes(cat)));
+    const limitedOut = (j) => !S.showLimited && limitFits(j.facts?.limit, ai?.profile) === 'no';
+    const open = all.filter((j) => (!S.remoteOnly || isRemoteRole(j)) && !limitedOut(j) && (!S.hideApplied || !mine.applied[j.id]) && (cat === 'all' || (j.cats ?? []).includes(cat)));
+    const hiddenLimited = d ? all.filter((j) => (!S.remoteOnly || isRemoteRole(j)) && limitedOut(j)).length : 0;
     const closed = d ? d.closed : [];
     const tog = (key, label, title) => h('button', { class: 'sg sm' + (S[key] ? ' on' : ''), 'aria-pressed': String(S[key]), title, onclick: () => { S[key] = !S[key]; renderAside(); } }, label);
     const hiddenOffice = d ? all.filter((j) => !isRemoteRole(j)).length : 0;
@@ -465,6 +497,8 @@ function renderAside() {
         open.length > (S.roleLim ?? 40) ? h('button', { class: 'sg more', onclick: () => { S.roleLim = (S.roleLim ?? 40) + 80; renderAside(); } }, `Show more (${open.length - (S.roleLim ?? 40)})`) : null,
         open.length ? null : h('p', { class: 'mut' }, d.open.length ? 'No roles match these toggles.' : 'No open roles right now. The matrix row shows when it usually posts.'),
         S.remoteOnly && hiddenOffice ? h('p', { class: 'mut note' }, `${hiddenOffice} office or hybrid role${hiddenOffice === 1 ? '' : 's'} hidden. `, h('button', { class: 'lk', type: 'button', onclick: () => { S.remoteOnly = false; renderAside(); } }, 'Show them')) : null,
+        hiddenLimited ? h('p', { class: 'mut note', title: 'Read from the location and the description, no AI: e.g. “Remote within the United States”. Set where you can work from in ✦ Settings.' }, `${hiddenLimited} remote role${hiddenLimited === 1 ? '' : 's'} limited to a country or region outside your profile hidden. `, h('button', { class: 'lk', type: 'button', onclick: () => { S.showLimited = true; renderAside(); } }, 'Show them')) : null,
+        S.showLimited ? h('p', { class: 'mut note' }, 'Showing roles limited to other countries. ', h('button', { class: 'lk', type: 'button', onclick: () => { S.showLimited = false; renderAside(); } }, 'Hide them')) : null,
         closed.length ? h('button', { class: 'sg sm more', onclick: () => { S.showClosed = !S.showClosed; renderAside(); } }, `${S.showClosed ? '▾' : '▸'} Closed in the last 30 days (${closed.length})`) : null,
         S.showClosed ? closed.map((j) => jobRow(j, c)) : null,
         h('p', { class: 'mut note' }, 'Whether each role is truly open worldwide can be checked by Claude in your browser (✦ in the bar above). Applied marks stay in this browser.'),
@@ -484,6 +518,7 @@ function renderAside() {
 
   const sections = layout.arrange('aside', { news, profile, activity, signals, roles, evidence }).map(([, el]) => el);
   asideEl.replaceChildren(...[header, ...sections, owner?.companyTools(c)].filter(Boolean));
+  layout.decorate(asideEl, 'aside');
   if (!d) loadDetail(c.id);
 }
 
@@ -502,7 +537,8 @@ async function loadDetail(id) {
 }
 
 // ---------- app ----------
-let topEl, mainEl, viewEl, noteEl, ai = null, owner = null, tour = null, layout = null, newJobs = null;
+let topEl, mainEl, viewEl, noteEl, ai = null, owner = null, tour = null, layout = null, newJobs = null, stats = null, hcafe = null;
+const views = createViews({ select: (id) => select(id), isWatched: (id) => !!mine.watch[id], selected: () => S.sel, more: () => render(), monthLabel: (i) => monLabel(P.months[i]) });
 function select(id) {
   if (S.sel !== id) asideEl.scrollTop = 0;
   S.sel = id; S.roleLim = 40; S.showClosed = false;
@@ -518,7 +554,7 @@ function renderNote(list) {
   if (!act.length) { noteEl.hidden = true; return; }
   const name = {
     q: `“${S.q.trim()}”`, fStatus: STATUS[S.fStatus]?.label, fCat: CAT_LABEL[S.fCat], fTech: S.fTech, fSize: `${S.fSize} employees`,
-    fRemote: REMOTE_FILTER.find(([k]) => k === S.fRemote)?.[1], fWatch: 'Watchlist', fWarn: 'ATS warning', fHiring: 'Hiring now',
+    fRemote: REMOTE_FILTER.find(([k]) => k === S.fRemote)?.[1], fAts: S.fAts === 'none' ? 'Careers page only' : PLATFORM[S.fAts] ?? S.fAts, fWatch: 'Watchlist', fWarn: 'ATS warning', fHiring: 'Hiring now',
   };
   noteEl.hidden = false;
   noteEl.replaceChildren(h('span', null, h('strong', null, `Showing ${list.length} of ${C.length} companies`), ' · ', act.map((k) => name[k]).filter(Boolean).join(' · ')),
@@ -528,7 +564,7 @@ function render() {
   const list = filtered();
   // A filter that hides the open company opens the first one it shows instead, so the
   // panel never describes a company the list no longer has (issues #68, #69).
-  if (S.view === 'matrix' && list.length && !list.some((c) => c.id === S.sel)) {
+  if (S.view !== 'matches' && list.length && !list.some((c) => c.id === S.sel)) {
     S.sel = list[0].id; S.roleLim = 40; S.showClosed = false;
     history.replaceState(null, '', '#' + encodeURIComponent(S.sel));
     asideEl.scrollTop = 0;
@@ -539,10 +575,12 @@ function render() {
   topEl.hidden = !panels.length;
   topEl.style.gridTemplateColumns = panels.map(([id]) => (id === 'demand' ? 'minmax(0, 1.35fr)' : 'minmax(0, 1fr)')).join(' ');
   topEl.replaceChildren(...panels.map(([, make]) => make()));
-  viewEl.replaceChildren(...[['matrix', 'Matrix'], ['matches', '✦ Matches']].map(([k, t]) =>
-    h('button', { class: 'sg sm' + (S.view === k ? ' on' : ''), 'aria-pressed': String(S.view === k), title: k === 'matrix' ? 'Every company, month by month' : 'Roles Claude scored against your profile (needs your API key)', onclick: () => set({ view: k }) }, t)));
-  mainEl.setAttribute('aria-label', S.view === 'matches' ? 'Roles matched to your profile' : 'Company hiring matrix');
-  mainEl.replaceChildren(...(S.view === 'matches' && ai ? ai.matchesView() : matrix(list)).flat().filter(Boolean));
+  layout.decorate(topEl, 'top');
+  viewEl.replaceChildren(...[...VIEWS, ['matches', '✦ Matches', 'Roles Claude scored against your profile (needs your API key)']].map(([k, t, tip]) =>
+    h('button', { class: 'sg sm' + (S.view === k ? ' on' : ''), 'aria-pressed': String(S.view === k), title: tip, onclick: () => set({ view: k }) }, t)));
+  mainEl.setAttribute('aria-label', S.view === 'matches' ? 'Roles matched to your profile' : VIEWS.find(([k]) => k === S.view)?.[2] ?? 'Company hiring matrix');
+  const body = S.view === 'matches' && ai ? ai.matchesView() : views[S.view] ? views[S.view](list) : matrix(list);
+  mainEl.replaceChildren(...[body].flat(Infinity).filter(Boolean));
   renderAside();
 }
 
@@ -578,10 +616,12 @@ async function start() {
   try { fromHash = decodeURIComponent(location.hash.slice(1)); } catch { fromHash = ''; }
   S.sel = C.find((c) => c.id === fromHash)?.id ?? filtered()[0]?.id ?? null;
   await loadMine().catch(() => {});
+  await tracker.load(mine.applied).catch(() => {});
+  syncApplied();
   C = P.companies.map(derive);
   const companyName = (id) => C.find((c) => c.id === id)?.name ?? id;
   owner = createOwner({ companyName, selectCompany: (id) => select(id), reloadPulse, uploadLabels: (o) => ai.uploadLabels(o), onChange: () => render() });
-  ai = createAI({ companyName, selectCompany: (id) => select(id), onChange: () => render(), owner });
+  ai = createAI({ companyName, selectCompany: (id) => select(id), onChange: () => render(), owner, tracker, onTracked: () => syncApplied() });
   ai.setPageHashLookup((id) => C.find((c) => c.id === id)?.page?.hash);
   topEl = h('div', { class: 'top' });
   viewEl = h('div', { class: 'segs', role: 'group', 'aria-label': 'View' });
@@ -591,18 +631,27 @@ async function start() {
   tour = createTour({ S, set, select, companies: () => C });
   newJobs = createNewJobs({
     busy: () => tour.open || [...document.querySelectorAll('dialog[open]')].some((d) => d !== newJobs.dialog),
-    companyName, selectCompany: (id) => select(id), isWatched: (id) => !!mine.watch[id], isApplied: (id) => !!mine.applied[id],
-    toggleApplied: (id) => { if (mine.applied[id]) delete mine.applied[id]; else mine.applied[id] = true; save(); renderAside(); },
-    openPosting: (id) => ai.openPosting(id),
+    companyName, selectCompany: (id) => select(id), isWatched: (id) => !!mine.watch[id],
+    openPosting: (id) => ai.openPosting(id), tracker, profile: () => ai?.profile, onChange: () => { syncApplied(); renderAside(); },
   });
+  stats = createStats({ tracker, companyName, selectCompany: (id) => select(id) });
+  hcafe = createHiringCafe({ getKey: () => ai.apiKey, profile: () => ai.profile, newJobs, onSpend: addSpend });
   const tourBtn = h('button', { class: 'sg sm tour-btn', type: 'button', title: 'A short guided tour of this page', onclick: () => tour.start() }, '? How to use');
-  app.replaceChildren(buildHeader(), noteEl, h('div', { class: 'viewbar' }, viewEl, newJobs.button, ai.bar, layout.button, tourBtn, owner.button), topEl, h('div', { class: 'body' }, mainEl, layout.splitter, asideEl), footer(), newJobs.dialog, ai.dialog, ai.postingDialog, owner.dialog, layout.dialog);
+  app.replaceChildren(buildHeader(), noteEl, h('div', { class: 'viewbar' }, viewEl, newJobs.button, stats.button, hcafe.button, ai.bar, layout.button, tourBtn, owner.button), layout.editBar, topEl, h('div', { class: 'body' }, mainEl, layout.splitter, asideEl), footer(), newJobs.dialog, stats.dialog, hcafe.dialog, ai.dialog, ai.postingDialog, owner.dialog, layout.dialog);
   render();
   await owner.init().catch(() => {});
   render();
   ai.init(mine, () => { save(); C = C.map((c) => derive(c)); }).catch((e) => console.error(e));
   // The tour goes first on a first visit; the new-jobs popup waits until it ends.
-  setTimeout(async () => { await Promise.resolve(tour.maybeAutoStart()).catch(() => {}); newJobs.init().catch(() => {}); }, 400);
+  setTimeout(async () => { await Promise.resolve(tour.maybeAutoStart()).catch(() => {}); await newJobs.init().catch(() => {}); hcafe.init().catch(() => {}); }, 400);
+}
+
+/** Adds a HiringCafe search's cost to this month's Claude spend (✦ Settings → Spend). */
+async function addSpend(usdAmount) {
+  const m = new Date().toISOString().slice(0, 7);
+  const s = (await store.get('kv', 'spend').catch(() => null)) ?? {};
+  s[m] = (s[m] ?? 0) + usdAmount;
+  await store.put('kv', 'spend', s).catch(() => {});
 }
 
 function footer() {

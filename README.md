@@ -32,12 +32,16 @@ Borderless starts from the other end. It begins with **companies** that have a p
 | **Live open roles** | Every open role, read straight from the company's own board (Greenhouse, Lever, Ashby, Workable, Workday, SmartRecruiters and about a dozen more), with links to apply on their site. Companies without a board get the roles on their careers page read every night, or a clear "no openings right now". |
 | **Not only for programmers** | Each role is sorted into 65 role types from its title (support, customer success, sales, operations, project management, QA, technical writing, recruiting, teaching, AI training, virtual assistant and more). Filter companies and roles by type. |
 | **Company context** | Culture page, headquarters on a small globe, and news and releases from the company's own feeds, with an alert when something is recent. |
-| **Open in Elevé** | One click opens [Elevé](https://eleve.cyclebyte.dev), Cyclebyte's free résumé scanner, with that job filled in. |
+| **Job facts** | Each role shows what its posting says: years of experience, seniority, salary, contract or full-time, which job system it goes through (Greenhouse, Ashby…), and how new it is (newer is brighter). Roles that say "remote within the United States" or another country or region are hidden from worldwide lists unless they fit where you live. |
+| **New jobs since you last looked** | A popup lists roles posted since your last visit. Close it and reopen it any time from **New jobs**; the last week stays under *Earlier this week*. |
+| **Open in Elevé** | One click opens [Elevé](https://eleve.cyclebyte.dev/app/) ("Paste a job. Get the packet.") with that job filled in. |
+| **Stats** | Applications per week, links opened, time spent browsing, prep time, role types, and what happened next (no reply, not a fit, interview, offer), with a response score per company. Counted in your browser only. |
+| **Other views** | Besides the matrix: a ranking of who's hiring, role types across companies, and company cards. |
 | **Worldwide status with evidence** | Each company is *Sourced*, *Unproven* or *Regional*, with a link to the evidence and its date. |
 | **Filters that matter** | Search, worldwide status, role type, tech stack, company size, remote model, *Hiring now*, and *ATS warning* for applications that go through a third-party platform. One click clears them all. Sort by open roles, new in the last 30 days, or fit with your stack. |
-| **Your own layer** | Watchlist, *applied* marks, private notes and your own layout (hide, reorder and resize sections; save named views), all saved in your browser only. Hover or tap anything to see what it means. |
+| **Your own layer** | Watchlist, applications (with when you applied and "applied there 2 weeks ago" reminders), private notes and your own layout: press **Layout** to drag sections, close them, add them back, resize charts and save named views. All saved in your browser only. Hover or tap anything to see what it means. |
 | **A guided tour** | An interactive spotlight tour on the real data. It runs on your first visit, and you can replay it any time from **? How to use**. |
-| **Optional Claude** | Bring your own Claude API key to check which new roles are truly worldwide and score them against your profile. The key goes from your browser to Anthropic only. |
+| **Optional Claude** | Bring your own Claude API key to check which new roles are truly worldwide and score them against your profile, and optionally to search [HiringCafe](https://hiringcafe.com) on a schedule for roles beyond these companies. The key goes from your browser to Anthropic only. |
 
 <table>
 <tr>
@@ -81,6 +85,7 @@ The page shows a lot at once, so it comes with a 14-step guided tour. It spotlig
 2. **Claude Haiku** reads each remaining posting and says where it can really be done from (worldwide, a region, or office-based), quoting the text.
 3. **Claude Sonnet** scores fit against the profile you wrote, with reasons.
 4. Before a run, the bar shows the number of roles and the estimated cost, and asks first. Results are cached per posting, so you pay for a role once.
+5. **HiringCafe (off by default):** turn it on in **☕ HiringCafe** and, while a Borderless tab is open, your browser asks Claude Haiku every hour (or 6 or 24 hours) to search HiringCafe through Anthropic's MCP connector. Anthropic calls HiringCafe; your browser and the Borderless server never do. New remote roles land in the New jobs popup. A daily dollar cap stops it.
 
 </details>
 
@@ -167,13 +172,12 @@ Set `DATABASE_URL` to a Postgres where the user can create databases to also run
 
 | Path | What it is |
 |---|---|
-| [`web/`](web) | The app: `app.js` (matrix and detail), `tour.js` (guided tour), `layout.js` (your layout), `tips.js` (tooltips), `globe.js`, `categories.js` (role types, shared with the server), `eleve.js`, `ai-ui.js` + `claude.js` (optional Claude layer), `about.html`, `privacy.html` |
+| [`web/`](web) | The app: `app.js` (matrix and detail), `views.js` (other views), `tour.js` (guided tour), `layout.js` (your layout), `tips.js` (tooltips), `globe.js`, `categories.js` and `facts.js` (role types and posting facts, shared with the server), `tracker.js` + `stats.js` (applications and stats), `newjobs.js`, `jobui.js`, `eleve.js`, `ai-ui.js` + `claude.js` + `hiringcafe.js` (optional Claude layer), `about.html`, `privacy.html` |
 | [`scanner/`](scanner/README.md) | Board discovery, nightly scan, the web server and its API, owner sign-in and admin |
 | [`companies.json`](companies.json) | The seed list of 569 companies with their evidence and data-quality flags |
 | [`data/`](data) | Source CSV, discovered job boards, company links (culture, feeds, HQ), hand-checked overrides and exclusions |
 | [`deploy/`](deploy/README.md) | Docker Compose, or systemd + Caddy on one server |
 | [`PROJECT.md`](PROJECT.md) | Requirements, architecture and milestones |
-| [`ats/`](ats/README.md) | A separate project in the same repo: a private, rule-based résumé scanner that runs entirely in the browser |
 
 ## API
 

@@ -57,7 +57,9 @@ journalctl -u borderless-web --since '10 min ago' | grep 'sign-in code'
 ```
 
 The form gives every address the same answer, so it does not reveal the owner's address.
-Without `ADMIN_EMAIL` the sign-in form says it is not set up.
+Without `ADMIN_EMAIL` the page shows no Sign in button (open `/#owner` to see why).
+Visitors never have accounts: their watchlist, applications, stats and Claude key stay in
+their own browser, and Settings → Export backup / Import backup moves them between browsers.
 
 ## What it sets up
 

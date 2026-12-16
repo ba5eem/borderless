@@ -1,0 +1,75 @@
+// Other ways to look at the companies than the month-by-month matrix (issue #85):
+//   Ranking    companies as bars, by open roles, with the roles that are new in 30 days
+//   Role types open roles per role type across the companies shown, and how many companies
+//   Cards      one card per company with a 12-month sparkline
+// All of them use the same filters and sort as the matrix.
+
+import { h } from './dom.js';
+import { CATEGORIES } from './categories.js';
+import { PLATFORM } from './jobui.js';
+
+export const VIEWS = [
+  ['matrix', 'Matrix', 'Every company, month by month'],
+  ['rank', 'Ranking', 'Companies as bars: open roles now, and how many are new in 30 days'],
+  ['types', 'Role types', 'Open roles per role type across the companies shown'],
+  ['cards', 'Cards', 'One card per company with its last 12 months'],
+];
+
+export function createViews({ select, isWatched, selected, more, monthLabel }) {
+  const lim = { rank: 60, cards: 48 };
+
+  function rank(list) {
+    const rows = list.filter((c) => c.open !== null && c.open !== undefined).sort((a, b) => (b.open - a.open) || ((b.new30 ?? 0) - (a.new30 ?? 0)) || a.name.localeCompare(b.name));
+    const max = Math.max(1, ...rows.map((c) => c.open));
+    const unknown = list.length - rows.length;
+    return [
+      h('div', { class: 'vhead' }, h('strong', null, `${rows.length} companies by open roles`), h('span', { class: 'mut' }, ' · bar = open now; green part = new in the last 30 days'),
+        unknown ? h('span', { class: 'mut' }, ` · ${unknown} without a readable board left out`) : null),
+      h('div', { class: 'rank', role: 'list' }, rows.slice(0, lim.rank).map((c) => {
+        const nw = Math.min(c.open, c.new30 ?? 0);
+        return h('button', { class: 'rk' + (c.id === selected() ? ' sel' : '') + (isWatched(c.id) ? ' w' : ''), role: 'listitem', type: 'button', onclick: () => select(c.id),
+          title: `${c.name}: ${c.open} open now${c.new30 !== null && c.new30 !== undefined ? `, ${c.new30} new in 30 days` : ''}${c.tracked === 'page' ? ' (read off the careers page)' : ''}` },
+        h('span', { class: 'nm' }, isWatched(c.id) ? '★ ' : '', c.name),
+        h('span', { class: 'bar' }, h('span', { class: 'old', style: { width: ((c.open - nw) / max * 100) + '%' } }), h('span', { class: 'nw', style: { width: (nw / max * 100) + '%' } })),
+        h('span', { class: 'm n' }, c.open), h('span', { class: 'm n nwn' }, nw ? `+${nw}` : ''));
+      })),
+      rows.length > lim.rank ? h('button', { class: 'sg more', type: 'button', onclick: () => { lim.rank += 60; more(); } }, `Show 60 more of ${rows.length - lim.rank}`) : null,
+    ];
+  }
+
+  function types(list) {
+    const agg = CATEGORIES.map((k) => ({ ...k, roles: 0, cos: [] }));
+    const byKey = new Map(agg.map((a) => [a.key, a]));
+    for (const c of list) for (const [k, n] of Object.entries(c.cats ?? {})) { const a = byKey.get(k); if (a && n) { a.roles += n; a.cos.push([c, n]); } }
+    const rows = agg.filter((a) => a.roles).sort((a, b) => b.roles - a.roles);
+    const max = Math.max(1, ...rows.map((a) => a.roles));
+    return [
+      h('div', { class: 'vhead' }, h('strong', null, `Open roles by role type`), h('span', { class: 'mut' }, ` · ${list.length} companies shown · read from job titles, no AI. Click a type to see who is hiring for it.`)),
+      h('div', { class: 'rank types' }, rows.map((a) => h('details', { class: 'tp' },
+        h('summary', { title: `${a.label}: ${a.roles} open roles at ${a.cos.length} companies` },
+          h('span', { class: 'nm' }, a.label), h('span', { class: 'bar' }, h('span', { class: 'old', style: { width: (a.roles / max * 100) + '%' } })),
+          h('span', { class: 'm n' }, a.roles), h('span', { class: 'm n mut' }, `${a.cos.length} co`)),
+        h('div', { class: 'tpc' }, a.cos.sort((x, y) => y[1] - x[1]).slice(0, 30).map(([c, n]) => h('button', { class: 'co', type: 'button', onclick: () => select(c.id) }, `${c.name} · ${n}`)))))),
+      rows.length ? null : h('p', { class: 'empty' }, 'No open roles among the companies shown.'),
+    ];
+  }
+
+  function spark(c) {
+    if (!c.monthTotals) return h('span', { class: 'spk unk', title: 'No readable job board: months unknown' });
+    const max = Math.max(1, ...c.monthTotals);
+    return h('span', { class: 'spk', title: 'Roles posted per month, last 12 months' }, c.monthTotals.map((n, i) => h('i', { style: { height: Math.max(n ? 8 : 2, n / max * 100) + '%' }, title: `${monthLabel(i)}: ${n}` })));
+  }
+
+  function cards(list) {
+    return [
+      h('div', { class: 'vhead' }, h('strong', null, `${list.length} companies`), h('span', { class: 'mut' }, ' · same order as the matrix')),
+      h('div', { class: 'cards' }, list.slice(0, lim.cards).map((c) => h('button', { class: 'card' + (c.id === selected() ? ' sel' : '') + (isWatched(c.id) ? ' w' : ''), type: 'button', onclick: () => select(c.id) },
+        h('div', { class: 'ct' }, h('span', { class: 'nm' }, isWatched(c.id) ? '★ ' : '', c.name), h('span', { class: 'm big' }, c.open ?? '?')),
+        h('div', { class: 'mut cm' }, c.new30 ? h('span', { class: 'nwn' }, `+${c.new30} new · `) : null, c.ats.length ? c.ats.map((k) => PLATFORM[k] ?? k).join(', ') : 'careers page', c.size !== 'unknown' ? ` · ${c.size}` : ''),
+        spark(c)))),
+      list.length > lim.cards ? h('button', { class: 'sg more', type: 'button', onclick: () => { lim.cards += 48; more(); } }, `Show 48 more of ${list.length - lim.cards}`) : null,
+    ];
+  }
+
+  return { rank, types, cards };
+}
