@@ -3,6 +3,10 @@
 import { BRITISH_AMERICAN } from './normalize.js';
 const AMERICAN_BRITISH = new Map([...BRITISH_AMERICAN].map(([b, a]) => [a, b]));
 
+// Ordinary engineering and workplace words that the general en-US dictionary lacks. Kept short and
+// literal: each is a real word in resumes, so flagging it would be a false positive.
+export const WORK_VOCABULARY = new Set('uptime downtime backend backends frontend frontends middleware microservice microservices codebase codebases onboarding offboarding serverless deployable hotfix hotfixes failover runbook runbooks toolchain toolchains changelog changelogs autoscaling observability latencies webhook webhooks repo repos sharding sharded cacheable upskilled upskilling dashboarding dataset datasets'.split(' '));
+
 export function spellCheckLines(lines, spell, { exempt = new Set(), userWords = new Set(), region = 'US', skipLine = () => false } = {}) {
   if (!spell) return { available: false, issues: [], regional: [] };
   const issues = []; const regional = [];
@@ -10,7 +14,10 @@ export function spellCheckLines(lines, spell, { exempt = new Set(), userWords = 
   const ok = (w) => { if (cache.has(w)) return cache.get(w); const r = spell.correct(w); cache.set(w, r); return r; };
   lines.forEach((ln, li) => {
     if (skipLine(ln, li)) return;
-    const text = ln.text.replace(/\b[\w.+-]+@[\w.-]+\.\w+\b/g, ' ').replace(/\b(?:https?:\/\/|www\.)\S+|\b\S+\.(com|io|dev|org|net)\S*/gi, ' ');
+    // A URL wrapped across lines ("linkedin.com/in/alex-" + "rivera-dev"): the continuation is part of the URL.
+    const prevText = (lines[li - 1]?.text || '').trimEnd();
+    const head = /(?:https?:\/\/|www\.|\b\S+\.(?:com|io|dev|org|net)\/)\S*[-/_.]$/i.test(prevText) ? ln.text.replace(/^\s*\S+/, ' ') : ln.text;
+    const text = head.replace(/\b[\w.+-]+@[\w.-]+\.\w+\b/g, ' ').replace(/\b(?:https?:\/\/|www\.)\S+|\b\S+\.(com|io|dev|org|net)\S*/gi, ' ');
     const re = /[A-Za-z][A-Za-z'’]*[A-Za-z]|[A-Za-z]/g;
     let m;
     while ((m = re.exec(text))) {
@@ -21,7 +28,7 @@ export function spellCheckLines(lines, spell, { exempt = new Set(), userWords = 
       if (w === w.toUpperCase()) continue; // acronyms
       if (/[a-z][A-Z]/.test(w)) continue; // camelCase product names (JavaScript, GitHub)
       const lower = w.toLowerCase();
-      if (exempt.has(lower) || userWords.has(lower)) continue;
+      if (exempt.has(lower) || userWords.has(lower) || WORK_VOCABULARY.has(lower)) continue;
       const atStart = m.index === 0 || /^[\s•\-–*]*$/.test(text.slice(0, m.index)) || /[.!?:]\s*$/.test(text.slice(0, m.index));
       if (/^[A-Z]/.test(w) && !atStart) continue; // proper nouns mid-sentence
       if (ok(w) || ok(lower)) {
@@ -48,7 +55,7 @@ export function fragmentAndMerge(lines, spell, exempt = new Set()) {
     for (let k = 0; k < toks.length - 1; k++) {
       const a = toks[k][0], b = toks[k + 1][0];
       if (text.slice(toks[k].index + a.length, toks[k + 1].index) !== ' ') continue;
-      if ((a.length <= 3 || b.length <= 3) && (!ok(a) || !ok(b)) && ok(a + b) && (a + b).length >= 5 && !/^[A-Z]{2,}$/.test(a)) fragments.push({ lineIndex: li, text: a + ' ' + b, joined: a + b });
+      if (((a.length <= 3 || b.length <= 3) && (!ok(a) || !ok(b)) || (!ok(a) && !ok(b))) && ok(a + b) && (a + b).length >= 5 && !/^[A-Z]{2,}$/.test(a)) fragments.push({ lineIndex: li, text: a + ' ' + b, joined: a + b });
     }
     for (const t of toks) {
       const w = t[0];

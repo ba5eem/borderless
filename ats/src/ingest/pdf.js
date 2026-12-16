@@ -35,7 +35,7 @@ export async function ingestPdf(bytes, meta, limits, pdfjs) {
     const tc = await page.getTextContent({ includeMarkedContent: false });
     let ops = null;
     try { ops = await page.getOperatorList(); } catch { ops = null; }
-    const g = ops ? analyzeOps(ops, OPS, W, H) : { images: [], hiddenStrings: new Set(), lightStrings: new Map(), rects: [], textOps: 0 };
+    const g = ops ? analyzeOps(ops, OPS, W, H) : { images: [], hiddenStrings: new Set(), lightStrings: new Map(), rects: [], offPage: [], textOps: 0 };
     const fontReal = {};
     for (const it of tc.items) {
       if (it.fontName && !(it.fontName in fontReal)) { let real = null; try { real = page.commonObjs.has(it.fontName) ? page.commonObjs.get(it.fontName)?.name : null; } catch { real = null; } fontReal[it.fontName] = real || tc.styles?.[it.fontName]?.fontFamily || it.fontName; }
@@ -61,11 +61,14 @@ export async function ingestPdf(bytes, meta, limits, pdfjs) {
       else dupKey.set(k, it);
     }
     for (const it of items) {
+      // pdf.js keeps only the on-page glyphs of a run that crosses the edge; flag those runs as partly outside.
       if (it.x1 < 0 || it.x0 > W || it.base < 0 || it.top > H) doc.layout.outsidePage.push({ page: p, text: it.str.slice(0, 80), where: it.x1 < 0 ? 'left' : it.x0 > W ? 'right' : it.base < 0 ? 'top' : 'bottom' });
+      else if (it.x0 < -2 || it.x1 > W + 2) doc.layout.outsidePage.push({ page: p, text: it.str.slice(0, 80), where: (it.x0 < -2 ? 'left' : 'right') + ' (partly)' });
       if (g.hiddenStrings.size && [...g.hiddenStrings].some((h) => h.length >= 2 && (h === it.str.trim() || (it.str.trim().length >= 4 && h.includes(it.str.trim()))))) it.hidden = true;
       if (it.size > 0 && it.size < 2) it.hidden = true, it.tiny = true;
       if (!it.hidden && g.lightStrings.size) { const t = it.str.trim(); for (const [h, col] of g.lightStrings) if (h.length >= 2 && (h === t || (t.length >= 4 && h.includes(t)))) { it.light = col; break; } }
     }
+    for (const o of g.offPage) if (!doc.layout.outsidePage.some((x) => x.page === p && x.text === o.text.slice(0, 80))) doc.layout.outsidePage.push({ page: p, text: o.text.slice(0, 80), where: o.where, note: 'not returned by text extraction' });
     const usable = items.filter((it) => !it.duplicate);
     const cols = detectColumns(usable.filter((it) => !it.rotated), W, H);
     doc.layout.columns.push({ page: p, count: cols.count, gutter: cols.gutter, confidence: cols.confidence, mergedLinesIfIgnored: cols.mergedLines, source: 'geometry' });
@@ -123,7 +126,9 @@ export async function ingestPdf(bytes, meta, limits, pdfjs) {
 }
 
 function analyzeOps(opList, OPS, W, H) {
-  const images = []; const hiddenStrings = new Set(); const lightStrings = new Map(); const rects = [];
+  const images = []; const hiddenStrings = new Set(); const lightStrings = new Map(); const rects = []; const offPage = [];
+  // Text state, tracked so that runs pdf.js culls from getTextContent (wholly off the page) are still seen.
+  let tm = [1, 0, 0, 1, 0, 0], tlm = tm, fontSize = 0, leading = 0;
   let fill = [0, 0, 0]; let mode = 0; let ctm = [1, 0, 0, 1, 0, 0];
   const stack = [];
   const mul = (m, n) => [m[0] * n[0] + m[1] * n[2], m[0] * n[1] + m[1] * n[3], m[2] * n[0] + m[3] * n[2], m[2] * n[1] + m[3] * n[3], m[4] * n[0] + m[5] * n[2] + n[4], m[4] * n[1] + m[5] * n[3] + n[5]];
@@ -145,7 +150,24 @@ function analyzeOps(opList, OPS, W, H) {
     else if (op === OPS.setFillRGBColor || op === OPS.setFillGray || op === OPS.setFillColor) { const c = parseColor(args); if (c) fill = c; }
     else if (op === OPS.setFillCMYKColor) { if (Array.isArray(args) && args.length === 4) fill = [0, 1, 2].map((i) => (1 - args[i]) * (1 - args[3])); else { const c = parseColor(args); if (c) fill = c; } }
     else if (op === OPS.setTextRenderingMode) mode = args[0];
+    else if (op === OPS.beginText) { tm = tlm = [1, 0, 0, 1, 0, 0]; }
+    else if (op === OPS.setFont) fontSize = Math.abs(+args?.[1] || 0);
+    else if (op === OPS.setLeading) leading = +args?.[0] || 0;
+    else if (op === OPS.setTextMatrix) { const a = ArrayBuffer.isView(args) ? Array.from(args) : Array.isArray(args?.[0]) ? args[0] : args; tm = tlm = a.slice(0, 6).map(Number); }
+    else if (op === OPS.moveText || op === OPS.setLeadingMoveText) { if (op === OPS.setLeadingMoveText) leading = -args[1]; tm = tlm = mul([1, 0, 0, 1, +args[0], +args[1]], tlm); }
+    else if (op === OPS.nextLine) { tm = tlm = mul([1, 0, 0, 1, 0, -leading], tlm); }
     else if (op === OPS.showText || op === OPS.showSpacedText || op === OPS.nextLineShowText || op === OPS.nextLineSetSpacingShowText) {
+      if (op === OPS.nextLineShowText || op === OPS.nextLineSetSpacingShowText) tm = tlm = mul([1, 0, 0, 1, 0, -leading], tlm);
+      {
+        const glyphs = (op === OPS.nextLineSetSpacingShowText ? args[2] : args[0]) || [];
+        let adv = 0; let str = '';
+        for (const gl of glyphs) { if (gl && typeof gl === 'object') { adv += ((gl.width || 0) / 1000) * fontSize; str += gl.unicode || ''; } else if (typeof gl === 'number') { adv -= (gl / 1000) * fontSize; if (gl < -200) str += ' '; } }
+        const m = mul(tm, ctm); const a0 = pt(m, 0, 0), a1 = pt(m, adv, fontSize * 0.7);
+        const x0 = Math.min(a0[0], a1[0]), x1 = Math.max(a0[0], a1[0]), y0 = Math.min(a0[1], a1[1]), y1 = Math.max(a0[1], a1[1]);
+        str = str.trim();
+        if (str && (x1 < 0 || x0 > W || y1 < 0 || y0 > H)) offPage.push({ text: str, where: x1 < 0 ? 'left' : x0 > W ? 'right' : y1 < 0 ? 'bottom' : 'top' });
+        tm = mul([1, 0, 0, 1, adv, 0], tm);
+      }
       const white = fill.every((v) => v > 0.96);
       if (white || mode === 3 || mode === 7) {
         const glyphs = (op === OPS.nextLineSetSpacingShowText ? args[2] : args[0]) || [];
@@ -173,7 +195,7 @@ function analyzeOps(opList, OPS, W, H) {
       }
     }
   }
-  return { images, hiddenStrings, lightStrings, rects };
+  return { images, hiddenStrings, lightStrings, rects, offPage };
 }
 
 function relLum(rgb) {

@@ -48,7 +48,10 @@ export function analyzePhone(raw) {
   }
   if (d.length < 7) res.issues.push('too few digits');
   if (d.length > 15) res.issues.push('too many digits (E.164 allows at most 15)');
-  if (PLACEHOLDER_PHONE.test(raw)) res.issues.push('placeholder/fictional number pattern');
+  // Judged on the digits, so "(000) 000-0000" and "000.000.0000" match like "000-000-0000":
+  // one repeated digit, the 1234567890 run, or the 555-01xx range reserved for fiction.
+  const local = d.length === 11 && d[0] === '1' ? d.slice(1) : d;
+  if (PLACEHOLDER_PHONE.test(raw) || /^(\d)\1+$/.test(local) || local === '1234567890' || /^\d{3}55501\d\d$/.test(local)) res.issues.push('placeholder/fictional number pattern');
   return res;
 }
 
@@ -76,6 +79,8 @@ export function classifyUrl(u) {
 export function extractContact(lines, { headerLineCount = 10 } = {}) {
   const rec = { name: null, emails: [], phones: [], locations: [], urls: [], linkedin: null, github: null, portfolio: null, obfuscatedEmails: [] };
   const seen = new Set();
+  // The name is found first so a name that is also a country ("Jordan Lee") is not read as a location.
+  const nameFirst = detectName(lines, headerLineCount);
   lines.forEach((ln, idx) => {
     const text = ln.text;
     for (const m of text.matchAll(EMAIL_RE)) {
@@ -103,14 +108,14 @@ export function extractContact(lines, { headerLineCount = 10 } = {}) {
       }
       const cs = CITY_STATE_RE.exec(textNoEmailUrl) || CITY_COUNTRY_RE.exec(textNoEmailUrl);
       if (cs && idx < headerLineCount * 2) rec.locations.push({ value: cs[0], lineId: ln.id, region: ln.region, kind: 'city_region' });
-      else if (idx < headerLineCount && COUNTRY_RE.test(textNoEmailUrl) && textNoEmailUrl.length < 120) rec.locations.push({ value: COUNTRY_RE.exec(textNoEmailUrl)[0], lineId: ln.id, region: ln.region, kind: 'country' });
+      else if (idx < headerLineCount && idx !== nameFirst?.lineIndex && COUNTRY_RE.test(textNoEmailUrl) && textNoEmailUrl.length < 120) rec.locations.push({ value: COUNTRY_RE.exec(textNoEmailUrl)[0], lineId: ln.id, region: ln.region, kind: 'country' });
       else if (idx < headerLineCount && REMOTE_LOC.test(textNoEmailUrl) && textNoEmailUrl.length < 80) rec.locations.push({ value: REMOTE_LOC.exec(textNoEmailUrl)[0], lineId: ln.id, region: ln.region, kind: 'remote' });
     }
   });
   rec.linkedin = rec.urls.find((u) => u.kind === 'linkedin') || null;
   rec.github = rec.urls.find((u) => u.kind === 'github' || u.kind === 'gitlab') || null;
   rec.portfolio = rec.urls.find((u) => u.kind === 'portfolio' || u.kind === 'website') || null;
-  rec.name = detectName(lines, headerLineCount);
+  rec.name = nameFirst;
   return rec;
 }
 

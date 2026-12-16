@@ -1,6 +1,6 @@
 # Specification compliance checklist
 
-Audit of the scanner in this repository against `ATS_SCANNER_SPECIFICATION.md` (§2 A–Z, §3, §4.3, §7, §8 mandatory regression examples). Audit date 2026-12-15, ruleset 2026.12.1, 105 rules, `npm test` = 52/52 passing.
+Audit of the scanner in this repository against `ATS_SCANNER_SPECIFICATION.md` (§2 A–Z, §3, §4.3, §7, §8 mandatory regression examples). Audit date 2026-12-15, ruleset 2026.12.1, 105 rules, `npm test` = 160/160 passing (106 of them in `test/rules.test.mjs`, one per rule plus a completeness check).
 
 Owner decisions applied: the app is 100% AI-free (no LLMs, embeddings, ML or OCR), it makes no network calls (a posting URL is only used to identify the ATS vendor), only Greenhouse and Workable facts were verified (`src/providers/profiles.js`), and the datasets are O\*NET 31.1 and GitHub Linguist (ESCO is not used).
 
@@ -36,12 +36,12 @@ Paths are relative to `ats/`. Test files are in `test/`. Rule IDs are defined in
 | Detect partially readable documents | Implemented | index.js `finish()` sets `status: 'partial'` | — |
 | Optional on-device OCR | Excluded (AI-free) | OCR is ML (Tesseract). Image-only files are blocked with an explanation (index.js) | regression.test.mjs (blocked path) |
 | Page, word, character counts | Complete | common.js `finalizeDocument`; pdf.js page count | ingest.test.mjs |
-| Document language detection | Implemented | src/nlp/language.js; ATS-PARSE-022 | — |
+| Document language detection | Complete | src/nlp/language.js; ATS-PARSE-022 | rules.test.mjs |
 | Broken character encoding detection | Complete | detect.js `decodeText`, `MOJIBAKE_RE`; ATS-PARSE-004 | ingest.test.mjs |
 | Embedded fonts with wrong character maps | Implemented | common.js (PUA, `(cid:N)`, garbled ratio); ATS-PARSE-005 | — (no broken-glyph fixture) |
 | Batch scanning of multiple resumes | Implemented | scripts/cli.mjs `--batch` (CLI only; the UI has no batch mode) | — |
 | Compare PDF and DOCX versions | Complete | src/compare.js `compareReports` | workflow.test.mjs |
-| File type and size limits set per provider | Partial: only Greenhouse's 2.5 MB parse limit is encoded (ATS-PARSE-020). Accepted formats are free text only. URL auto-detection is broken (see section T) | src/providers/profiles.js; ATS-PARSE-020 | — |
+| File type and size limits set per provider | Partial: only Greenhouse's 2.5 MB parse limit is encoded (ATS-PARSE-020). Accepted formats are free text only. | src/providers/profiles.js; ATS-PARSE-020 | — |
 
 ## B. ATS parsing and extraction
 
@@ -53,12 +53,12 @@ Paths are relative to `ats/`. Test files are in `test/`. Rule IDs are defined in
 | Detect missing or dropped text using independent evidence | Partial: covers image-only pages, link-only email (ATS-PARSE-015), off-page text (ATS-PARSE-009) and stream-vs-geometry order. No general cross-check of extracted text | pdf.js, parse-rules.js | — |
 | Detect fragmented words and merged paragraphs | Partial: word splits and merges are detected (ATS-PARSE-007, needs the dictionary). Paragraph merging is detected only as a column-merge count | src/nlp/spell.js `fragmentAndMerge`; ATS-PARSE-006/007 | — |
 | Detect overlapping text and duplicate text layers | Partial: same-position duplicate runs are detected. Different text overlapping is not | pdf.js `duplicateRuns`; ATS-PARSE-008 | ingest.test.mjs |
-| Detect malformed bullet characters | Implemented | resume/structure.js `MALFORMED_BULLET_RE`; ATS-PARSE-010 | — |
-| Detect unusual Unicode and broken ligatures | Implemented | nlp/normalize.js (ligature expansion), common.js; ATS-PARSE-011 | — |
-| Extract hyperlinks and display text | Implemented | pdf.js (annotations), docx.js (rels), rtf.js (HYPERLINK); ATS-PARSE-019 | — |
+| Detect malformed bullet characters | Complete | resume/structure.js `MALFORMED_BULLET_RE`; ATS-PARSE-010 | rules.test.mjs |
+| Detect unusual Unicode and broken ligatures | Complete | nlp/normalize.js (ligature expansion), common.js; ATS-PARSE-011 | rules.test.mjs |
+| Extract hyperlinks and display text | Complete | pdf.js (annotations), docx.js (rels), rtf.js (HYPERLINK); ATS-PARSE-019 | rules.test.mjs |
 | Extract text from tables, text boxes, headers and footers | Complete | docx.js regions, rtf.js, pdf.js (repeated header/footer lines) | ingest.test.mjs |
 | Identify content simpler parsers may miss | Implemented | ATS-PARSE-012, -013, -019; ATS-FMT-001, -002 | — |
-| Document-level extraction confidence | Implemented | src/analyze.js `computeExtractionConfidence`; ATS-PARSE-023 | — |
+| Document-level extraction confidence | Complete | src/analyze.js `computeExtractionConfidence`; ATS-PARSE-023 | rules.test.mjs |
 | Section-level extraction confidence | Implemented | analyze.js (`extractionConfidence.sections`) | — |
 | Show the original document beside extracted text | Deferred: only the extracted lines are shown ("What a parser reads" tab); no rendering of the original | app/app.js `pText` | — |
 | Highlight unreadable or misordered content in the original | Deferred: no original-document view | — | — |
@@ -78,28 +78,28 @@ Paths are relative to `ats/`. Test files are in `test/`. Rule IDs are defined in
 | Text boxes and floating elements | Complete | docx.js (`txbxContent`, `wp:anchor`); ATS-FMT-002 | ingest.test.mjs |
 | Images containing important information | Partial: images are detected and flagged. Their content cannot be read (no OCR) | ATS-FMT-003 | ingest.test.mjs (detection) |
 | Profile photographs | Implemented (heuristic) | ATS-FMT-004 | — |
-| Decorative graphics, charts, infographics | Implemented | docx.js (chart, SmartArt, shapes), pdf.js (rects); ATS-FMT-003 | — |
-| Skill bars and star ratings | Implemented | ATS-FMT-005 | — |
+| Decorative graphics, charts, infographics | Complete | docx.js (chart, SmartArt, shapes), pdf.js (rects); ATS-FMT-003 | rules.test.mjs |
+| Skill bars and star ratings | Complete | ATS-FMT-005 | rules.test.mjs |
 | Icons replacing essential text | Partial: only emoji/symbol glyphs (ATS-PARSE-011) and link-only email (ATS-PARSE-015) are caught. Icon fonts and images are not | parse-rules.js | — |
-| Contact info in headers or footers | Implemented | ATS-PARSE-012 (Greenhouse-sourced) | regression.test.mjs (skipped on paste only) |
+| Contact info in headers or footers | Complete | ATS-PARSE-012 (Greenhouse-sourced) | rules.test.mjs, regression.test.mjs (skipped on paste only) |
 | Excessive letter spacing | Complete | ATS-FMT-006, ATS-PARSE-014 | ingest.test.mjs |
-| Unreadably small fonts | Implemented | ATS-FMT-007 | regression.test.mjs (unavailable on paste) |
-| Excessive font variations | Implemented | ATS-FMT-008 | — |
+| Unreadably small fonts | Complete | ATS-FMT-007 | rules.test.mjs, regression.test.mjs (unavailable on paste) |
+| Excessive font variations | Complete | ATS-FMT-008 | rules.test.mjs |
 | Inconsistent font and heading sizes | Partial: heading consistency only (ATS-FMT-009). Body-size inconsistency is not checked | format-rules.js | — |
-| Inconsistent bold and italic | Implemented | ATS-FMT-010 | — |
+| Inconsistent bold and italic | Complete | ATS-FMT-010 | rules.test.mjs |
 | Inconsistent paragraph and line spacing | Implemented (DOCX only) | ATS-FMT-011 | — |
 | Inconsistent indentation and bullet styles | Partial: bullet markers are checked (ATS-FMT-012). DOCX indentation is captured but no rule uses it | docx.js `indent`, format-rules.js | — |
-| Excessively narrow margins | Implemented | ATS-FMT-013 | regression.test.mjs (unavailable on paste) |
-| Text outside page boundaries | Implemented | pdf.js `outsidePage`; ATS-PARSE-009 | — |
-| Excess white space and blank pages | Implemented | ATS-FMT-017, ATS-PARSE-003 (`emptyPages`) | — |
+| Excessively narrow margins | Complete | ATS-FMT-013 | rules.test.mjs, regression.test.mjs (unavailable on paste) |
+| Text outside page boundaries | Complete | pdf.js `outsidePage`; ATS-PARSE-009 | rules.test.mjs |
+| Excess white space and blank pages | Complete | ATS-FMT-017, ATS-PARSE-003 (`emptyPages`) | rules.test.mjs |
 | Poorly placed page breaks | Implemented (PDF) | ATS-FMT-020 | — |
 | Sections split awkwardly across pages | Partial: only a role header separated from its bullets is detected | ATS-FMT-020 | — |
 | Low text-to-background contrast | Complete: light fill colours are detected in both DOCX runs and PDF text operators (contrast below about 1.6:1 against white). Light text on a dark shape in a PDF may be a false positive | docx.js; pdf.js; ATS-FMT-014 | ingest.test.mjs |
 | Hidden, transparent or white-on-white text | Complete | docx.js, pdf.js, rtf.js; ATS-CRED-009 | ingest.test.mjs, regression.test.mjs |
-| Nonstandard or inconsistent date formats | Implemented | ATS-FMT-015 | — |
-| Length wrong for role or document type | Implemented | ATS-FMT-016 (profile page limits) | — |
-| File format conflicts with employer instructions | Implemented | job/parse.js `fileFormatInstructions`; ATS-FMT-018 | — |
-| Generic or placeholder filename | Implemented | ATS-FMT-019 | — |
+| Nonstandard or inconsistent date formats | Complete | ATS-FMT-015 | rules.test.mjs |
+| Length wrong for role or document type | Complete | ATS-FMT-016 (profile page limits) | rules.test.mjs |
+| File format conflicts with employer instructions | Complete | job/parse.js `fileFormatInstructions`; ATS-FMT-018 | rules.test.mjs |
+| Generic or placeholder filename | Complete | ATS-FMT-019 | rules.test.mjs |
 | Pasted text: layout checks unavailable, not failed | Complete | engine.js capability skip (`CAP_EXPLAIN`) | regression.test.mjs, ingest.test.mjs |
 
 ## D. Resume section identification
@@ -109,7 +109,7 @@ Paths are relative to `ats/`. Test files are in `test/`. Rule IDs are defined in
 | Contact information | Complete | src/resume/contact.js | workflow.test.mjs (export redaction) |
 | Professional headline | Implemented | resume/structure.js `extractHeadline` | — |
 | Professional summary | Implemented | structure.js `extractSummary` | — |
-| Career objective | Implemented | sections.js `objective`; ATS-SEC-006 | — |
+| Career objective | Complete | sections.js `objective`; ATS-SEC-006 | rules.test.mjs |
 | Work experience | Complete | structure.js | regression.test.mjs |
 | Technical skills | Complete | structure.js `extractSkills` | regression.test.mjs |
 | Professional and interpersonal skills | Implemented | sections.js `soft_skills` | — |
@@ -129,11 +129,11 @@ Paths are relative to `ats/`. Test files are in `test/`. Rule IDs are defined in
 | Military experience | Implemented | sections.js; structure.js role types | — |
 | Internships | Implemented | sections.js; structure.js role types | — |
 | Training and professional development | Implemented | sections.js `training` | — |
-| Missing, duplicate and empty sections | Implemented | ATS-SEC-001..004 | — |
+| Missing, duplicate and empty sections | Complete | ATS-SEC-001..004 | rules.test.mjs |
 | Alternative and localized headings | Implemented | sections.js (EN/ES/FR/DE/PT/IT) | — |
-| Warn about unconventional headings | Implemented | ATS-PARSE-016 | — |
+| Warn about unconventional headings | Complete | ATS-PARSE-016 | rules.test.mjs |
 | Content in the wrong section | Implemented (heuristic) | ATS-SEC-009 | — |
-| Section order by career level and role | Implemented | ATS-SEC-005 | — |
+| Section order by career level and role | Complete | ATS-SEC-005 | rules.test.mjs |
 
 ## E. Contact information validation
 
@@ -141,16 +141,16 @@ Paths are relative to `ats/`. Test files are in `test/`. Rule IDs are defined in
 |---|---|---|---|
 | Full name detection | Complete | contact.js `detectName`; ATS-PARSE-014 | workflow.test.mjs |
 | Email detection and syntax check | Complete | contact.js `validateEmail`; ATS-PARSE-015, ATS-CON-001 | workflow.test.mjs |
-| Phone, international numbers, country codes | Implemented | contact.js `analyzePhone`; ATS-CON-003 | — |
-| Location detection | Implemented | contact.js; ATS-CON-004 | — |
-| LinkedIn URL detection | Implemented | contact.js `classifyUrl`; ATS-CON-005 | — |
-| GitHub URL detection | Implemented | contact.js; ATS-CON-006 | — |
-| Portfolio or personal website | Implemented | contact.js; ATS-CON-006 | — |
-| Malformed URL detection | Implemented | ATS-CON-007 (including unsafe schemes) | — |
-| Duplicate contact information | Implemented | ATS-CON-007 (URLs), ATS-CON-001 (emails) | — |
-| Contact info a parser cannot reach | Implemented | ATS-PARSE-012, -013, -015 | — |
-| Placeholder contact details | Implemented | contact.js; ATS-CON-001/003, ATS-CRED-001 | — |
-| Missing preferred contact method | Implemented | ATS-CON-008 | — |
+| Phone, international numbers, country codes | Complete | contact.js `analyzePhone`; ATS-CON-003 | rules.test.mjs |
+| Location detection | Complete | contact.js; ATS-CON-004 | rules.test.mjs |
+| LinkedIn URL detection | Complete | contact.js `classifyUrl`; ATS-CON-005 | rules.test.mjs |
+| GitHub URL detection | Complete | contact.js; ATS-CON-006 | rules.test.mjs |
+| Portfolio or personal website | Complete | contact.js; ATS-CON-006 | rules.test.mjs |
+| Malformed URL detection | Complete | ATS-CON-007 (including unsafe schemes) | rules.test.mjs |
+| Duplicate contact information | Complete | ATS-CON-007 (URLs), ATS-CON-001 (emails) | rules.test.mjs |
+| Contact info a parser cannot reach | Complete | ATS-PARSE-012, -013, -015 | rules.test.mjs |
+| Placeholder contact details | Complete | contact.js; ATS-CON-001/003, ATS-CRED-001 | rules.test.mjs |
+| Missing preferred contact method | Complete | ATS-CON-008 | rules.test.mjs |
 | Show the extracted contact record | Partial: in the JSON/Markdown report (`resume.contact`), but not shown as a record in the UI | analyze.js `summarizeResume` | — |
 
 ## F. Job description ingestion and analysis
@@ -223,7 +223,7 @@ Paths are relative to `ats/`. Test files are in `test/`. Rule IDs are defined in
 | Keep meaningful punctuation and case | Complete | tokenizer; `cs` aliases | regression.test.mjs |
 | Detect negated statements | Complete | match/evidence.js `NEGATION` | regression.test.mjs |
 | Learning/interest vs professional use | Complete | evidence.js `LEARNING` | regression.test.mjs |
-| Planned vs earned certifications | Implemented | evidence.js `PLANNED`; structure.js `certRecord`; ATS-CRED-008 | — |
+| Planned vs earned certifications | Complete | evidence.js `PLANNED`; structure.js `certRecord`; ATS-CRED-008 | rules.test.mjs |
 | Equivalents vs related skills | Complete | taxonomy `relate` | regression.test.mjs |
 | Ambiguous terms resolved by context (Go, R, Spring, Excel) | Complete | taxonomy `ambiguousOk` | regression.test.mjs |
 | Confidence and manual review for uncertain matches | Partial: requirement-extraction confidence and user overrides exist; there is no per-match confidence score | job-match.js | — |
@@ -266,7 +266,7 @@ Paths are relative to `ats/`. Test files are in `test/`. Rule IDs are defined in
 | Individual contributor vs management | Partial: management roles are detected (`MANAGEMENT_RE`, `isManagement`) but not compared against the job | titles.js, structure.js | — |
 | Career progression analysis | Deferred: not implemented | — | — |
 | Transferable experience | Partial: related O*NET occupations and 2+ shared job skills only | job-match.js | — |
-| Headline alignment | Implemented | `matchTitle` (headline candidate); ATS-SUM-005 | — |
+| Headline alignment | Complete | `matchTitle` (headline candidate); ATS-SUM-005 | rules.test.mjs |
 | Most recent relevant title | Implemented | `matchTitle` recency weighting | — |
 | Expand title abbreviations | Implemented | titles.js `TITLE_ABBREV` | — |
 | Flag seniority mismatch with uncertainty | Implemented | `matchTitle` seniority note | — |
@@ -302,7 +302,7 @@ Paths are relative to `ats/`. Test files are in `test/`. Rule IDs are defined in
 | Compare required degree and field | Complete | job-match.js `matchEducation` | regression.test.mjs |
 | Relevant coursework and academic projects | Implemented | `coursework` field; projects section | — |
 | Certification name, issuer, ID, dates, expiry | Partial: name (taxonomy), ID, dates and expiry are extracted; the issuer is not extracted from the resume | structure.js `certRecord` | — |
-| Completed, ongoing and planned certifications | Implemented | `certRecord` status; ATS-CRED-008 | — |
+| Completed, ongoing and planned certifications | Complete | `certRecord` status; ATS-CRED-008 | rules.test.mjs |
 | Professional license matching | Implemented | taxonomy cert/license concepts | — |
 | Alternative education and equivalent experience | Complete | `matchEducation` branches | regression.test.mjs |
 | Continuing education | Implemented | sections.js `training` | — |
@@ -331,43 +331,43 @@ Paths are relative to `ats/`. Test files are in `test/`. Rule IDs are defined in
 
 | Item | Status | Where | Test |
 |---|---|---|---|
-| Summary presence and length | Implemented | ATS-SUM-001 | — |
-| Target job relevance | Implemented | ATS-SUM-003 | — |
-| Headline consistency | Implemented | ATS-SUM-005 | — |
+| Summary presence and length | Complete | ATS-SUM-001 | rules.test.mjs |
+| Target job relevance | Complete | ATS-SUM-003 | rules.test.mjs |
+| Headline consistency | Complete | ATS-SUM-005 | rules.test.mjs |
 | Relevant experience, industry and technical skills | Partial: concept presence only (ATS-SUM-002); no industry check | writing-rules.js | — |
 | Specialization and value proposition | Partial: only the generic/self-intro detection in ATS-SUM-002 | writing-rules.js | — |
 | Demonstrated accomplishments | Partial: metric presence feeds ATS-SUM-002 only | writing-rules.js | — |
-| Generic language, buzzwords, unsupported claims | Implemented | ATS-SUM-002, ATS-WRT-005, ATS-CRED-013 | — |
+| Generic language, buzzwords, unsupported claims | Complete | ATS-SUM-002, ATS-WRT-005, ATS-CRED-013 | rules.test.mjs |
 | Redundant information | Deferred: not implemented | — | — |
 | First-person pronouns as style advice | Partial: ATS-WRT-012 covers bullets; summaries only via "I am a…" in ATS-SUM-002 | writing-rules.js | — |
-| Unnecessary career objectives | Implemented | ATS-SEC-006 | — |
-| Contradictions with employment history | Implemented | ATS-SUM-004 | — |
-| Seniority consistency | Implemented | ATS-SUM-005 | — |
-| Summary readability | Implemented | ATS-GRM-008 (includes summary) | — |
+| Unnecessary career objectives | Complete | ATS-SEC-006 | rules.test.mjs |
+| Contradictions with employment history | Complete | ATS-SUM-004 | rules.test.mjs |
+| Seniority consistency | Complete | ATS-SUM-005 | rules.test.mjs |
+| Summary readability | Complete | ATS-GRM-008 (includes summary) | rules.test.mjs |
 
 ## O. Bullet-point quality analysis
 
 | Item | Status | Where | Test |
 |---|---|---|---|
 | Strong and weak action verbs | Complete | analysis/bullets.js; ATS-WRT-001/002 | scoring-rules.test.mjs |
-| Repeated action verbs | Implemented | ATS-WRT-003 | — |
+| Repeated action verbs | Complete | ATS-WRT-003 | rules.test.mjs |
 | Passive voice | Complete | bullets.js; ATS-WRT-004 | scoring-rules.test.mjs |
 | Filler, adjectives and jargon | Partial: filler and redundancy are covered (ATS-WRT-006); jargon is not | writing-rules.js | — |
-| Generic responsibility statements | Implemented | ATS-WRT-001 | — |
-| Achievement-oriented statements | Implemented | ATS-WRT-007, ATS-WRT-015 | — |
+| Generic responsibility statements | Complete | ATS-WRT-001 | rules.test.mjs |
+| Achievement-oriented statements | Complete | ATS-WRT-007, ATS-WRT-015 | rules.test.mjs |
 | Quantified accomplishments | Complete | analysis/metrics.js; ATS-WRT-007 | scoring-rules.test.mjs |
-| Clear business and technical outcomes | Implemented | ATS-WRT-015 (result detection) | — |
-| Clear individual contribution | Implemented | ATS-WRT-014 | — |
+| Clear business and technical outcomes | Complete | ATS-WRT-015 (result detection) | rules.test.mjs |
+| Clear individual contribution | Complete | ATS-WRT-014 | rules.test.mjs |
 | Ownership, accountability, scope | Partial: no dedicated detection beyond ATS-WRT-014 | — | — |
-| Relevance to the target role | Implemented | ATS-WRT-017 | — |
-| Bullet length (too short or long) | Implemented | ATS-WRT-008 | — |
-| Dense paragraph-style bullets | Implemented | ATS-WRT-009 | — |
-| Inconsistent punctuation and verb tense | Implemented | ATS-WRT-016, ATS-WRT-010 | — |
-| Repeated or redundant bullets | Implemented | ATS-WRT-011 | — |
+| Relevance to the target role | Complete | ATS-WRT-017 | rules.test.mjs |
+| Bullet length (too short or long) | Complete | ATS-WRT-008 | rules.test.mjs |
+| Dense paragraph-style bullets | Complete | ATS-WRT-009 | rules.test.mjs |
+| Inconsistent punctuation and verb tense | Complete | ATS-WRT-016, ATS-WRT-010 | rules.test.mjs |
+| Repeated or redundant bullets | Complete | ATS-WRT-011 | rules.test.mjs |
 | Missing context | Partial: only short bullets (ATS-WRT-008) and missing method/result (ATS-WRT-015) | writing-rules.js | — |
 | Unclear technical abbreviations | Deferred: not implemented (acronyms are only exempted from spelling) | — | — |
-| Unsubstantiated superlatives | Implemented | ATS-WRT-013 | — |
-| First-person and weak openers | Implemented | ATS-WRT-012, ATS-WRT-001 | — |
+| Unsubstantiated superlatives | Complete | ATS-WRT-013 | rules.test.mjs |
+| First-person and weak openers | Complete | ATS-WRT-012, ATS-WRT-001 | rules.test.mjs |
 | Action–method–result structure | Complete | bullets.js `structure`; ATS-WRT-015 | scoring-rules.test.mjs |
 | Challenge–action–result structure | Partial: `structure.challenge` is computed but no rule or UI reports it | bullets.js | — |
 | Suggest improvements to individual bullets | Complete | bullets.js `rewriteTemplate` | scoring-rules.test.mjs |
@@ -397,22 +397,22 @@ Paths are relative to `ats/`. Test files are in `test/`. Rule IDs are defined in
 | Item | Status | Where | Test |
 |---|---|---|---|
 | Spelling, grammar, typos | Partial: Hunspell-dictionary spelling (ATS-GRM-001); no general grammar engine | src/nlp/spell.js | — |
-| Duplicate words | Implemented | ATS-GRM-002 | — |
-| Wrong, missing or excess punctuation | Implemented | ATS-GRM-006 | — |
+| Duplicate words | Complete | ATS-GRM-002 | rules.test.mjs |
+| Wrong, missing or excess punctuation | Complete | ATS-GRM-006 | rules.test.mjs |
 | Capitalization inconsistencies | Partial: technical-term casing only (ATS-GRM-004) | grammar-rules.js | — |
-| Unclear fragments and run-ons | Implemented | ATS-GRM-005 (fragments deliberately not flagged) | — |
+| Unclear fragments and run-ons | Complete | ATS-GRM-005 (fragments deliberately not flagged) | rules.test.mjs |
 | Verb tense and subject-verb agreement | Partial: tense (ATS-WRT-010) only; no subject-verb agreement | writing-rules.js | — |
-| Commonly confused words | Implemented | ATS-GRM-003 | — |
-| Unnecessary adverbs and adjectives | Implemented | ATS-WRT-006 | — |
-| Clichés, buzzwords, vague and redundant phrases | Implemented | ATS-WRT-005/006 | — |
-| Overly complex sentences | Implemented | ATS-GRM-005 | — |
-| Average sentence and bullet length | Implemented | ATS-GRM-008, ATS-WRT-008 | — |
-| Paragraph density and readability | Implemented | ATS-GRM-008, ATS-WRT-009 | — |
+| Commonly confused words | Complete | ATS-GRM-003 | rules.test.mjs |
+| Unnecessary adverbs and adjectives | Complete | ATS-WRT-006 | rules.test.mjs |
+| Clichés, buzzwords, vague and redundant phrases | Complete | ATS-WRT-005/006 | rules.test.mjs |
+| Overly complex sentences | Complete | ATS-GRM-005 | rules.test.mjs |
+| Average sentence and bullet length | Complete | ATS-GRM-008, ATS-WRT-008 | rules.test.mjs |
+| Paragraph density and readability | Complete | ATS-GRM-008, ATS-WRT-009 | rules.test.mjs |
 | Technical-term exemptions | Implemented | analyze.js `exemptWords`; spell.js | — |
 | Custom user dictionary | Implemented | `userDictionary` (Settings) | — |
-| Regional spelling preference | Implemented | `spellingRegion`; ATS-GRM-007 | — |
+| Regional spelling preference | Complete | `spellingRegion`; ATS-GRM-007 | rules.test.mjs |
 | Language-specific grammar rules | Partial: English only; other languages are marked unavailable | engine.js `english` capability | — |
-| Don't treat normal resume fragments as errors | Implemented | ATS-GRM-008 (informational) | — |
+| Don't treat normal resume fragments as errors | Complete | ATS-GRM-008 (informational) | rules.test.mjs |
 | Mark unsupported language checks unavailable | Implemented | engine.js `CAP_EXPLAIN.english` | — |
 
 ## R. Resume credibility and consistency
@@ -420,16 +420,16 @@ Paths are relative to `ats/`. Test files are in `test/`. Rule IDs are defined in
 | Item | Status | Where | Test |
 |---|---|---|---|
 | Contradictory claims, dates, titles, education | Partial: years claims (ATS-SUM-004), dates (ATS-CRED-002) and certifications (ATS-CRED-008) only; no title or education contradiction check | credibility-rules.js | — |
-| Duplicate jobs and certifications | Implemented | ATS-CRED-007 | — |
+| Duplicate jobs and certifications | Complete | ATS-CRED-007 | rules.test.mjs |
 | Inconsistent employer naming | Deferred: only exact duplicates are found | — | — |
-| Lorem Ipsum and placeholders | Implemented | ATS-CRED-001 | — |
-| Unfilled template variables | Implemented | ATS-CRED-001 | — |
+| Lorem Ipsum and placeholders | Complete | ATS-CRED-001 | rules.test.mjs |
+| Unfilled template variables | Complete | ATS-CRED-001 | rules.test.mjs |
 | Incomplete sentences | Partial: no direct check (very short bullets only, ATS-WRT-008) | — | — |
-| Unsupported expertise or leadership claims | Implemented | ATS-CRED-013 | — |
-| Certifications shown as completed when not | Implemented | ATS-CRED-008 | — |
-| Unclear credit for team results | Implemented | ATS-WRT-014 | — |
+| Unsupported expertise or leadership claims | Complete | ATS-CRED-013 | rules.test.mjs |
+| Certifications shown as completed when not | Complete | ATS-CRED-008 | rules.test.mjs |
+| Unclear credit for team results | Complete | ATS-WRT-014 | rules.test.mjs |
 | Keyword manipulation and invisible text | Complete | ATS-CRED-009, ATS-CRED-010 | regression.test.mjs |
-| Job-posting text copied into the resume | Implemented | ATS-CRED-011 | — |
+| Job-posting text copied into the resume | Complete | ATS-CRED-011 | rules.test.mjs |
 | Prompt-injection text (diagnostic only) | Complete | ATS-CRED-012 | scoring-rules.test.mjs |
 | Claims needing candidate clarification | Implemented | ATS-SUM-004, ATS-CRED-008, eligibility `needsConfirmation` | — |
 
@@ -463,7 +463,7 @@ Paths are relative to `ats/`. Test files are in `test/`. Rule IDs are defined in
 | Provider advice grounded in public evidence | Implemented | ATS-PARSE-006/012/013/014/017/018/020, ATS-FMT-001/002/003/006, ATS-CRED-001 cite Greenhouse | scoring-rules.test.mjs (catalog) |
 | Link findings to official documentation | Complete | rule `source` | scoring-rules.test.mjs |
 | Record verification date and source version | Complete | `sourceVerifiedAt`, fact `verifiedAt` | scoring-rules.test.mjs |
-| Generic fallback for unknown providers | Partial: `PROVIDERS.generic` exists, but because of the detection bug it is only used when explicitly chosen. Without a choice, ATS-PARSE-020 returns not_applicable | profiles.js, analyze.js | — |
+| Generic fallback for unknown providers | Complete: with no provider chosen or detected, `PROVIDERS.generic` is used, and ATS-PARSE-020 shows Greenhouse's limit as a labelled reference point | profiles.js, analyze.js | rules.test.mjs (ATS-PARSE-020), scoring-rules.test.mjs |
 | Label unverified or unsupported behavior | Implemented | `verified: false`, UI "(unverified)", Lever `notes` | — |
 
 ## U. Interactive requirements matrix
@@ -691,7 +691,19 @@ All rows are tested in `test/regression.test.mjs` and pass.
 1. **Provider auto-detection.** `src/analyze.js` treated the `{provider, confidence, evidence}` value returned by `detectProvider()` as the provider itself, so an auto-detected report had no provider id or name. **Fixed:** the report now carries the detected provider plus its detection evidence. A test covers the Greenhouse URL, unknown-host, no-URL and explicit-choice cases.
 2. **ATS-FMT-014 never failed a PDF.** The PDF reader did not compute `lowContrast`. **Fixed:** light fill colours are now read from PDF text operators. Covered by a new `low_contrast.pdf` fixture and test.
 3. **The `contradicted` match status is never produced.** It is labelled in the UI, but no code path assigns it. **Open:** the scanner does not yet detect a resume statement that contradicts a requirement.
-4. **The fixtures script pointed at a missing file.** **Fixed:** `npm run fixtures` now runs `python3 test/fixtures/generate.py`.
+4. **The fixtures script pointed at a missing file.** **Fixed:** `npm run fixtures` now runs `python3 test/fixtures/generate.py` and `generate_rules.py`.
+
+Found while writing one test per rule (`test/rules.test.mjs`), all fixed:
+
+5. **Title and employer swapped.** A title containing a word that also names companies ("Senior *Software* Engineer") was read as the employer, and "Austin, TX" was split into two parts so no location was found. Both affected the clean fixture. A part ending in a role word is now the title, a legal suffix ("Inc.", "LLC") marks the employer, and a comma before a two-letter region code no longer splits.
+6. **Undated roles merged into the role above.** A header with no dates ("Software Engineer | Bluefin Systems LLC") between two bullet blocks was read as a bullet of the previous role, so ATS-PARSE-017 and ATS-CRED-003 could not see it.
+7. **The name read as a location.** "Jordan Lee" gave "Location: Jordan" (a country). The name line is no longer searched for a country.
+8. **Placeholder phones missed.** "(000) 000-0000" passed ATS-CON-003; placeholder detection now works on the digits, not the punctuation.
+9. **Draft file names missed.** "resume_final_v3" passed ATS-FMT-019 because `\b` does not split on underscores.
+10. **Expertise claims attached to the wrong skill.** "Docker, expert in Rust" flagged Docker as well as Rust in ATS-CRED-013.
+11. **Common engineering words flagged as misspellings** ("uptime", "backend", "failover" and others missing from the en-US dictionary). A short, literal work-vocabulary list is now exempt.
+12. **Split words with two long halves missed** ("Optim ized") by ATS-PARSE-007.
+13. **DOCX and PDF extraction gaps** surfaced by the new fixtures: bullets from Word's "List Bullet" style were not recognized, theme fonts were counted as a font family called "minorHAnsi", wrapped PDF bullets were split into separate bullets, a URL wrapped across lines produced a spelling error, and text placed entirely off the page was invisible to ATS-PARSE-009 because PDF.js drops it.
 
 ## Not covered in this checklist
 
@@ -703,11 +715,11 @@ Counts from the tables above:
 
 | Status | Count |
 |---|---:|
-| Complete | 182 |
-| Implemented | 240 |
-| Partial | 76 |
+| Complete | 256 |
+| Implemented | 167 |
+| Partial | 75 |
 | Excluded | 4 |
 | Deferred | 14 |
 | **Total** | **516** |
 
-"Implemented" items work in code but have no dedicated test. Most of them are rule checks (about 90 of the 105 rules are not asserted individually).
+"Implemented" items work in code but have no dedicated test. Every one of the 105 rules now has its own test that triggers it and clears it; the items still marked Implemented are UI behaviour, pipeline internals, or checks whose rule test does not cover every path the item names.

@@ -1,5 +1,5 @@
 import { classifyHeading } from './sections.js';
-import { extractContact } from './contact.js';
+import { extractContact, COUNTRIES } from './contact.js';
 import { findDateRanges, findSingleDates, rangeBounds, unionMonths, effectiveMonth } from './dates.js';
 import { TITLE_WORDS, COMPANY_SUFFIX, seniorityOf, MANAGEMENT_RE } from './titles.js';
 import { findConcepts } from '../taxonomy/index.js';
@@ -112,6 +112,11 @@ function segmentEntries(section, lines, effMonth) {
     const r = findDateRanges(ln.text);
     const single = r.length ? null : (!isBulletLine(ln) && ln.text.length < 120 ? findSingleDates(ln.text).filter((d) => d.date.precision !== 'year' || /\b(19|20)\d\d\s*$/.test(ln.text.trim())) : []);
     if (r.length || (single && single.length === 1 && section.type !== 'experience')) anchors.push({ k, li, range: r[0] || null, single: single?.[0] || null });
+    // An undated role header between two bullet blocks ("Engineer | Acme LLC" after the previous
+    // role's bullets, followed by its own) still starts an entry, so it is not merged upward.
+    else if (k > 0 && k + 1 < idx.length && !isBulletLine(ln) && ln.text.length < 100 && !/[.!?]$/.test(ln.text.trim())
+      && isBulletLine(lines[idx[k - 1]]) && isBulletLine(lines[idx[k + 1]])
+      && splitHeader(ln.text).length >= 2 && (TITLE_WORDS.test(ln.text) || LEGAL_SUFFIX.test(ln.text))) anchors.push({ k, li, range: null, single: null });
   });
   if (!anchors.length) {
     // No dates: treat header-like lines followed by bullets as entries
@@ -174,20 +179,30 @@ function newEntry(headerLines, lines, range, effMonth, single = null) {
     e.current = !!range.end.present;
   }
   const parts = splitHeader(headerText.replace(range ? range.text : '\u0000', ' ').replace(single ? single.text : '\u0000', ' '));
-  const loc = parts.find((p) => /^[A-Z][a-zA-Z .'-]+,\s*[A-Z]{2}$|^(remote|hybrid|on-?site)$/i.test(p) || /,\s*(United States|USA|UK|Canada|Germany|India|Philippines|Australia|Remote)$/i.test(p));
+  const loc = parts.find((p) => /^[A-Z][a-zA-Z .'-]+,\s*[A-Z]{2}$|^(remote|hybrid|on-?site)$/i.test(p) || /,\s*(United States|USA|UK|Canada|Germany|India|Philippines|Australia|Remote)$/i.test(p) || COUNTRIES.includes(p));
   if (loc) e.location = loc;
   const rest = parts.filter((p) => p !== loc && p.length > 1);
-  const titleIdx = rest.findIndex((p) => TITLE_WORDS.test(p) && !COMPANY_SUFFIX.test(p));
+  // A part ending in a role word ("Senior Software Engineer") is a title even when it contains a
+  // word that also names companies ("Software"); a legal suffix ("Inc.", "LLC") marks an employer.
+  const titleScore = (p) => (LEGAL_SUFFIX.test(p) ? 0 : TITLE_END.test(p) ? 3 : TITLE_WORDS.test(p) && !COMPANY_SUFFIX.test(p) ? 2 : TITLE_WORDS.test(p) ? 1 : 0);
+  let titleIdx = -1;
+  rest.forEach((p, i) => { if (titleScore(p) > (titleIdx < 0 ? 0 : titleScore(rest[titleIdx]))) titleIdx = i; });
   if (titleIdx >= 0) e.title = rest[titleIdx];
-  const compIdx = rest.findIndex((p, i) => i !== titleIdx && (COMPANY_SUFFIX.test(p) || !TITLE_WORDS.test(p)));
+  const compScore = (p) => (LEGAL_SUFFIX.test(p) ? 3 : COMPANY_SUFFIX.test(p) ? 2 : !TITLE_WORDS.test(p) ? 1 : 0);
+  let compIdx = -1;
+  rest.forEach((p, i) => { if (i !== titleIdx && compScore(p) > (compIdx < 0 ? 0 : compScore(rest[compIdx]))) compIdx = i; });
   if (compIdx >= 0) e.employer = rest[compIdx];
   if (!e.title && rest.length >= 2 && compIdx >= 0) e.title = rest.find((p, i) => i !== compIdx) || null;
   e.id = 'exp-' + (e.startLine ?? 'x');
   return e;
 }
 
+const LEGAL_SUFFIX = /\b(inc|incorporated|llc|l\.l\.c|ltd|limited|corp|corporation|co|company|gmbh|plc|pty|pte|s\.a|b\.v|ag)\.?$/i;
+const TITLE_END = new RegExp(TITLE_WORDS.source.replace(/\\b$/, '') + '\\.?$', 'i');
+
 function splitHeader(t) {
-  return t.split(/\s+\|\s+|\s+[—–]\s+|\s+-\s+|\s*,\s+(?=[A-Z])|\s+at\s+|\s+@\s+|\t+|\s{3,}|\s*•\s*|\s*·\s*/)
+  // "Austin, TX" stays whole: a comma before a two-letter region code does not split.
+  return t.split(/\s+\|\s+|\s+[—–]\s+|\s+-\s+|\s*,\s+(?=[A-Z])(?![A-Z]{2}\b)|\s+at\s+|\s+@\s+|\t+|\s{3,}|\s*•\s*|\s*·\s*/)
     .map((s) => s.replace(/[()]/g, '').trim()).filter((s) => s && !/^\|+$/.test(s));
 }
 
@@ -198,7 +213,10 @@ function addBody(e, li, lines) {
   const bullet = isBulletLine(ln);
   // Continuation lines: wrapped bullet text (starts lowercase, previous bullet did not end with period)
   const prev = e.bullets[e.bullets.length - 1];
-  if (!bullet && prev && /^[a-z(]/.test(text) && !/[.!?]$/.test(prev.text)) { prev.text += ' ' + text; prev.lineIndexes.push(li); e.endLine = li; return; }
+  const prevLn = prev ? lines[prev.lineIndex] : null;
+  // Geometry: a non-bullet line indented past the bullet marker continues that bullet (PDF wraps).
+  const indented = !!(prev?.isBullet && prevLn?.bbox && ln.bbox && prevLn.page === ln.page && ln.bbox[0] > prevLn.bbox[0] + 3 && ln.bbox[1] - prevLn.bbox[3] < (ln.fontSize || 10) * (prev.lineIndexes.length + 1.5));
+  if (!bullet && prev && !/[.!?]$/.test(prev.text) && (/^[a-z(]/.test(text) || indented)) { prev.text += ' ' + text; prev.lineIndexes.push(li); e.endLine = li; return; }
   e.bullets.push({ text, raw: ln.text, lineIndex: li, lineIndexes: [li], lineId: ln.id, isBullet: bullet, marker: (ln.text.match(BULLET_RE) || ln.text.match(MALFORMED_BULLET_RE) || [null, null])[1] || ln.listMarker || null });
   e.endLine = li;
 }

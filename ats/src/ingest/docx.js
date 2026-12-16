@@ -27,12 +27,13 @@ export async function ingestDocx(bytes, meta, limits) {
   const rels = parseRels(await xml('word/_rels/document.xml.rels'));
   const styles = parseStyles(await xml('word/styles.xml'));
   const numbering = parseNumbering(await xml('word/numbering.xml'));
+  const themeFonts = parseThemeFonts(await xml('word/theme/theme1.xml'));
   const app = await get('docProps/app.xml');
   const pagesMatch = app && /<Pages>(\d+)<\/Pages>/.exec(app);
   for (const r of Object.values(rels)) if (r.external && /image|oleObject|attachedTemplate|frame/.test(r.type)) doc.layout.externalResources.push({ type: r.type.split('/').pop(), target: r.target });
 
   const body = find(documentXml, 'w:body');
-  const ctx = { doc, styles, numbering, rels, lineNo: 0, tableNo: 0, paraNo: 0, region: 'body', table: null, pageBreaks: 0, renderedBreaks: 0, imageSeq: 0, out: [] };
+  const ctx = { doc, styles, numbering, themeFonts, rels, lineNo: 0, tableNo: 0, paraNo: 0, region: 'body', table: null, pageBreaks: 0, renderedBreaks: 0, imageSeq: 0, out: [] };
   // Section properties (page size, margins, columns); there may be several sections.
   const sectPrs = findAll(body, 'w:sectPr');
   const sections = sectPrs.map(parseSectPr);
@@ -118,7 +119,8 @@ function parseStyles(x) {
     const name = child(s, 'w:name')?.attrs['w:val'] || id;
     const basedOn = child(s, 'w:basedOn')?.attrs['w:val'] || null;
     const pPr = child(s, 'w:pPr');
-    st.byId[id] = { id, name, type: s.attrs['w:type'], basedOn, rPr: rPrOf(child(s, 'w:rPr')), outline: pPr ? child(pPr, 'w:outlineLvl')?.attrs['w:val'] : undefined };
+    const sNum = pPr && child(pPr, 'w:numPr');
+    st.byId[id] = { id, name, type: s.attrs['w:type'], basedOn, rPr: rPrOf(child(s, 'w:rPr')), outline: pPr ? child(pPr, 'w:outlineLvl')?.attrs['w:val'] : undefined, numPr: sNum ? { numId: child(sNum, 'w:numId')?.attrs['w:val'], ilvl: child(sNum, 'w:ilvl')?.attrs['w:val'] } : null };
   }
   return st;
 }
@@ -127,6 +129,22 @@ function resolveStyle(styles, id, depth = 0) {
   const s = styles.byId[id];
   if (!s || depth > 10) return {};
   return { ...(s.basedOn ? resolveStyle(styles, s.basedOn, depth + 1) : {}), ...s.rPr };
+}
+
+// List numbering can come from the paragraph style (e.g. Word's "List Bullet"), following basedOn.
+function styleNumPr(styles, id, depth = 0) {
+  const s = styles.byId[id];
+  if (!s || depth > 10) return null;
+  return s.numPr?.numId ? s.numPr : s.basedOn ? styleNumPr(styles, s.basedOn, depth + 1) : null;
+}
+
+const resolveFont = (ctx, f) => { if (!f) return null; const m = /^theme:(major|minor)/i.exec(f); return m ? ctx.themeFonts?.[m[1].toLowerCase()] || f : f; };
+
+// Theme font references ("theme:minorHAnsi") resolve to the theme's major/minor Latin typefaces.
+function parseThemeFonts(x) {
+  if (!x) return {};
+  const face = (tag) => { const f = find(x, tag); const l = f && child(f, 'a:latin'); return l?.attrs.typeface || null; };
+  return { major: face('a:majorFont'), minor: face('a:minorFont') };
 }
 
 function parseNumbering(x) {
@@ -186,9 +204,10 @@ function paragraph(p, ctx) {
   const paraRpr = pPr ? rPrOf(child(pPr, 'w:rPr')) : {};
   let listMarker = null;
   const numPr = pPr && child(pPr, 'w:numPr');
-  if (numPr) {
-    const numId = child(numPr, 'w:numId')?.attrs['w:val'];
-    const ilvl = child(numPr, 'w:ilvl')?.attrs['w:val'] || '0';
+  const sNum = !numPr && styleId ? styleNumPr(ctx.styles, styleId) : null;
+  if (numPr || sNum) {
+    const numId = numPr ? child(numPr, 'w:numId')?.attrs['w:val'] ?? sNum?.numId : sNum.numId;
+    const ilvl = (numPr ? child(numPr, 'w:ilvl')?.attrs['w:val'] : null) || sNum?.ilvl || '0';
     const abs = ctx.numbering.abstract[ctx.numbering.num[numId]];
     const lv = abs && abs[ilvl];
     if (numId !== '0') listMarker = lv ? (lv.fmt === 'bullet' ? (lv.text || '•') + (lv.font && /symbol|wingdings|webdings/i.test(lv.font) ? ` [${lv.font}]` : '') : lv.fmt || 'list') : 'list';
@@ -272,7 +291,7 @@ function paragraph(p, ctx) {
     }
     function pushText(t, e) {
       if (fieldStack.length && fieldStack[fieldStack.length - 1].start == null) return; // field instruction region
-      curSeg().runs.push({ t, size: e.size, bold: !!e.bold, italic: !!e.italic, color: e.color || null, vanish: !!e.vanish, spacing: e.spacing || 0, font: e.font || null, caps: !!e.caps, shade: e.shade || null, symbol: e.symbol || null, link: linkTarget || null });
+      curSeg().runs.push({ t, size: e.size, bold: !!e.bold, italic: !!e.italic, color: e.color || null, vanish: !!e.vanish, spacing: e.spacing || 0, font: resolveFont(ctx, e.font), caps: !!e.caps, shade: e.shade || null, symbol: e.symbol || null, link: linkTarget || null });
     }
   };
 

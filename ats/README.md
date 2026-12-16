@@ -27,7 +27,7 @@ Identical inputs always produce an identical report. Every report records SHA-25
 | `app/` | The scanner UI: a static web app. Analysis runs in a module worker, and history lives in IndexedDB. |
 | `site/` | The explainer site. `checks.html` and `method.html` are generated from the engine's definitions. |
 | `scripts/` | `cli.mjs`, `serve.mjs`, `build-data.mjs` (datasets), `vendor.mjs` (copies pdf.js and the dictionary into `app/vendor`), `build-site.mjs` |
-| `test/` | `node:test` suites, plus a fixture generator for PDFs and DOCX files (`test/fixtures/generate.py`) |
+| `test/` | `node:test` suites, including `rules.test.mjs` (one test per rule), plus fixture generators for PDFs and DOCX files (`test/fixtures/generate.py`, `generate_rules.py`) |
 | `docs/CHECKLIST.md` | Every specification requirement, with its status |
 
 ## Use it

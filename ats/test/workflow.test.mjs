@@ -45,7 +45,10 @@ test('what-if: rule fix impacts sorted, combined fix recomputed (no double count
   assert.ok(w.allFixed >= w.base);
   assert.ok(w.allFixed <= 100);
   const sumDeltas = w.each.reduce((a, x) => a + x.delta, 0);
-  assert.ok(w.allFixed - w.base <= sumDeltas + 0.2);
+  // Scores are linear in each rule's status, so the joint gain equals the sum of single gains up to
+  // rounding: each delta, the base and the joint score are rounded to 0.1 (and buckets before them).
+  const tol = 0.05 * (w.each.length + 2) + 0.1;
+  assert.ok(Math.abs((w.allFixed - w.base) - sumDeltas) <= tol, `joint ${w.allFixed - w.base} vs sum ${sumDeltas}`);
 });
 
 test('unresolvable requirements are separated', async () => {
