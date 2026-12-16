@@ -26,7 +26,6 @@ struct RootView: View {
                     stack(.matrix) { MatrixView() }.tabItem { Label("Matrix", systemImage: "square.grid.3x3") }.tag(Tab.matrix)
                     stack(.matches) { MatchesView() }.tabItem { Label("Matches", systemImage: "scope") }.tag(Tab.matches)
                     stack(.watchlist) { WatchlistView() }.tabItem { Label("Watchlist", systemImage: "star") }.tag(Tab.watchlist)
-                        .badge(store.mine.watch.count)
                 }
             } else if let err = store.loadError {
                 VStack(spacing: 12) {

@@ -59,7 +59,9 @@ final class AppStore {
         else {
             // Sample profile so a first launch shows matches; edit it in Settings.
             mine.profile.categories = ["swe"]
+            mine.profile.stack = ["javascript", "nodejs", "react", "typescript", "sql"]
             mine.profile.livesIn = "Philippines"
+            mine.profile.usAuthorized = true
         }
     }
     private func save() { if let d = try? JSONEncoder().encode(mine) { UserDefaults.standard.set(d, forKey: "mine") } }

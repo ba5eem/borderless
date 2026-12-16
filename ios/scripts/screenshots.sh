@@ -21,18 +21,19 @@ fi
 APP="build/dd/Build/Products/Debug-iphonesimulator/BorderlessPulse.app"
 BUNDLE=dev.cyclebyte.borderless.pulse
 # Smallest to largest: 375 pt (SE), ~393 pt, ~440 pt (Pro Max), iPad mini (744 pt).
-for want in "iPhone SE" "iPhone 16$" "iPhone 16 Pro Max" "iPad mini"; do
+for want in "iPhone SE" "iPhone 16 \\(" "iPhone 16 Pro Max" "iPad mini"; do
   UDID=$(xcrun simctl list devices available | grep -E "^\s+${want}" | head -n1 | grep -oE '[0-9A-F-]{36}' || true)
   [ -n "$UDID" ] || { echo "no simulator for $want"; continue; }
-  NAME=$(echo "$want" | tr -d '$' | tr ' ' '-')
+  NAME=$(echo "$want" | tr -d '\\(' | sed 's/ *$//' | tr ' ' '-')
   xcrun simctl boot "$UDID" || true
   xcrun simctl bootstatus "$UDID" -b
   xcrun simctl status_bar "$UDID" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 || true
   xcrun simctl install "$UDID" "$APP"
+  wait=30  # the first launch on a fresh simulator is slow
   for s in pulse matrix matches watchlist company:gitlab company:stripe; do
     xcrun simctl terminate "$UDID" "$BUNDLE" 2>/dev/null || true
     xcrun simctl launch "$UDID" "$BUNDLE" -screen "$s"
-    sleep 12
+    sleep $wait; wait=18
     xcrun simctl io "$UDID" screenshot "$OUT/${NAME}_${s/:/-}.png"
   done
   xcrun simctl shutdown "$UDID" || true

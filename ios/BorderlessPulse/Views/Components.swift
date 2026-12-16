@@ -301,16 +301,21 @@ struct FlowRow: Layout {
         let w = proposal.width ?? .infinity
         var x: CGFloat = 0, y: CGFloat = 0, row: CGFloat = 0, maxX: CGFloat = 0
         for s in subviews {
-            let z = s.sizeThatFits(.unspecified)
+            let z = size(s, w)
             if x > 0 && x + z.width > w { y += row + spacing; x = 0; row = 0 }
             x += z.width + spacing; row = max(row, z.height); maxX = max(maxX, x - spacing)
         }
         return CGSize(width: min(maxX, w), height: y + row)
     }
+    /// Ideal size, but a view wider than the row (a long location) wraps to the row's width.
+    private func size(_ s: LayoutSubview, _ w: CGFloat) -> CGSize {
+        let z = s.sizeThatFits(.unspecified)
+        return z.width > w && w.isFinite ? s.sizeThatFits(ProposedViewSize(width: w, height: nil)) : z
+    }
     func placeSubviews(in b: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         var x = b.minX, y = b.minY, row: CGFloat = 0
         for s in subviews {
-            let z = s.sizeThatFits(.unspecified)
+            let z = size(s, b.width)
             if x > b.minX && x + z.width > b.maxX { y += row + spacing; x = b.minX; row = 0 }
             s.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(z))
             x += z.width + spacing; row = max(row, z.height)
