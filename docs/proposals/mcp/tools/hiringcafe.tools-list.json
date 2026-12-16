@@ -1,0 +1,766 @@
+{
+  "jsonrpc": "2.0",
+  "id": 2,
+  "result": {
+    "tools": [
+      {
+        "name": "search_jobs",
+        "_meta": {
+          "ui": {
+            "resourceUri": "ui://hiringcafe/job-carousel"
+          },
+          "ui/resourceUri": "ui://hiringcafe/job-carousel"
+        },
+        "title": "Search jobs on HiringCafe",
+        "annotations": {
+          "title": "Search jobs on HiringCafe",
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": true
+        },
+        "description": "Search live job postings on HiringCafe. HiringCafe indexes millions of jobs scraped directly from employers' own applicant tracking systems, so listings link to the real application page rather than an aggregator reposting. Beyond keywords, this tool filters on structured fields that most job boards do not expose: seniority level, individual-contributor vs people-manager, employment type, posted-salary-only, and years of experience.\n\nThe index also holds employer attributes that keyword search cannot reach, and this tool filters on them directly: company headcount, funding stage, investors, industry, and organization type. Each is a parameter below, applied as a filter against the index rather than inferred from the posting text.\n\nHow common phrasings map onto those parameters:\n\u2022 \"startup\" \u2192 max_employees (e.g. 500) with organization_types: [\"private\"]; add funding_stages for a specific stage.\n\u2022 \"pre-IPO\" \u2192 organization_types: [\"private\"] plus exclude_funding_stages: [\"Post-IPO Equity\", \"Post-IPO Debt\"]. There is no \"pre-IPO\" value in the data; it is private and not yet public.\n\u2022 \"venture-backed\" \u2192 funding_stages with the Seed/Series entries.\n\u2022 \"big company\" \u2192 min_employees.\n\nOutput: results are markdown, and each job's title is already a link to its HiringCafe page, ready to pass through to the user. The query parameters on those URLs are part of the link.\n\nArgument use: constraints expressed as parameters are applied as filters, while text in `search` is matched against the posting. seniority_levels: [\"Entry Level\"] filters; the words \"entry level\" inside `search` only match text.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "search": {
+              "type": "string",
+              "description": "Job title or keywords, e.g. 'registered nurse', 'backend engineer Go'. Leave empty to browse purely by filters (results come back newest-first)."
+            },
+            "location": {
+              "type": "string",
+              "description": "Where to search: a city ('Austin, TX'), state ('California'), or country ('United States'). Use 'remote' for location-independent roles. Omit to search everywhere."
+            },
+            "workplace_types": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "Remote",
+                  "Hybrid",
+                  "Onsite"
+                ]
+              },
+              "description": "Restrict to Remote, Hybrid, and/or Onsite. Omit for any arrangement."
+            },
+            "radius_miles": {
+              "type": "number",
+              "description": "Search radius around a city or postal code. Defaults to 50. Ignored for state- or country-level locations."
+            },
+            "employment_types": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "Full Time",
+                  "Part Time",
+                  "Contract",
+                  "Internship",
+                  "Temporary",
+                  "Seasonal",
+                  "Volunteer"
+                ]
+              },
+              "description": "Restrict to these employment types."
+            },
+            "seniority_levels": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "No Prior Experience Required",
+                  "Entry Level",
+                  "Mid Level",
+                  "Senior Level"
+                ]
+              },
+              "description": "Restrict to these seniority levels."
+            },
+            "role_type": {
+              "type": "string",
+              "enum": [
+                "Individual Contributor",
+                "People Manager"
+              ],
+              "description": "Whether the role manages people. Use for 'no management' or 'leadership role' style requests."
+            },
+            "min_salary": {
+              "type": "number",
+              "description": "Minimum pay, in the units given by salary_frequency (default yearly USD). Only matches postings whose pay is known."
+            },
+            "salary_frequency": {
+              "type": "string",
+              "enum": [
+                "Yearly",
+                "Monthly",
+                "Weekly",
+                "Daily",
+                "Hourly"
+              ],
+              "description": "How to interpret min_salary. Defaults to Yearly."
+            },
+            "posted_salary_only": {
+              "type": "boolean",
+              "description": "Only return postings where the employer published the pay range, excluding HiringCafe's estimates."
+            },
+            "max_years_experience": {
+              "type": "number",
+              "description": "Only return roles asking for at most this many years of experience. Useful for career changers and new graduates."
+            },
+            "posted_within_days": {
+              "type": "number",
+              "description": "Only return jobs whose posted date is no more than this many calendar days old (e.g. 1, 7, 14, 21, 30)."
+            },
+            "company_names": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Restrict to these employers."
+            },
+            "exclude_company_names": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Exclude these employers \u2014 useful for filtering out staffing agencies or a current employer."
+            },
+            "min_employees": {
+              "type": "number",
+              "description": "Only companies with at least this many employees. Combine with max_employees for a band."
+            },
+            "max_employees": {
+              "type": "number",
+              "description": "Only companies with at most this many employees. Use for 'startup', 'small company', 'under N people'."
+            },
+            "organization_types": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "public",
+                  "private",
+                  "non-profit",
+                  "government",
+                  "cooperative / mutual"
+                ]
+              },
+              "description": "Employer type. Use [\"private\"] for startups and pre-IPO companies, [\"public\"] for publicly traded ones."
+            },
+            "funding_stages": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "Pre-Seed",
+                  "Seed",
+                  "Angel",
+                  "Series A",
+                  "Series B",
+                  "Series C",
+                  "Series D",
+                  "Series E",
+                  "Series F",
+                  "Series G",
+                  "Series H",
+                  "Venture - Series Unknown",
+                  "Private Equity",
+                  "Debt Financing",
+                  "Grant",
+                  "Corporate Round",
+                  "Convertible Note",
+                  "Post-IPO Equity",
+                  "Post-IPO Debt",
+                  "Secondary Market",
+                  "Non-Equity Assistance",
+                  "Initial Coin Offering",
+                  "Undisclosed"
+                ]
+              },
+              "description": "Most recent funding round the company raised."
+            },
+            "exclude_funding_stages": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "Pre-Seed",
+                  "Seed",
+                  "Angel",
+                  "Series A",
+                  "Series B",
+                  "Series C",
+                  "Series D",
+                  "Series E",
+                  "Series F",
+                  "Series G",
+                  "Series H",
+                  "Venture - Series Unknown",
+                  "Private Equity",
+                  "Debt Financing",
+                  "Grant",
+                  "Corporate Round",
+                  "Convertible Note",
+                  "Post-IPO Equity",
+                  "Post-IPO Debt",
+                  "Secondary Market",
+                  "Non-Equity Assistance",
+                  "Initial Coin Offering",
+                  "Undisclosed"
+                ]
+              },
+              "description": "Exclude companies whose latest round is one of these. Excluding the two Post-IPO stages is how you express 'pre-IPO'."
+            },
+            "min_funding_amount": {
+              "type": "number",
+              "description": "Only companies whose latest round was at least this many US dollars."
+            },
+            "funded_since_year": {
+              "type": "number",
+              "description": "Only companies whose latest round closed in this year or later. Useful for 'recently funded'."
+            },
+            "investors": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Only companies backed by these investors, e.g. [\"Sequoia Capital\"]."
+            },
+            "industries": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "AI/ML",
+                  "Aerospace & Defense",
+                  "Agriculture",
+                  "Automotive",
+                  "Banking",
+                  "Biotechnology",
+                  "Blockchain",
+                  "Climate Tech",
+                  "Computer Software",
+                  "Consulting",
+                  "Cybersecurity",
+                  "E-Commerce",
+                  "Education",
+                  "Energy",
+                  "Financial Technology",
+                  "Food",
+                  "Government",
+                  "Health & Wellness",
+                  "Healthcare",
+                  "Hospitality",
+                  "Insurance",
+                  "Legal",
+                  "Manufacturing",
+                  "Media & Entertainment",
+                  "Non-Profit",
+                  "Oil & Gas",
+                  "Pharmaceuticals",
+                  "Real Estate & Construction",
+                  "Retail",
+                  "Robotics",
+                  "Telecommunications",
+                  "Transportation"
+                ]
+              },
+              "description": "Restrict to these industries."
+            },
+            "exclude_industries": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "AI/ML",
+                  "Aerospace & Defense",
+                  "Agriculture",
+                  "Automotive",
+                  "Banking",
+                  "Biotechnology",
+                  "Blockchain",
+                  "Climate Tech",
+                  "Computer Software",
+                  "Consulting",
+                  "Cybersecurity",
+                  "E-Commerce",
+                  "Education",
+                  "Energy",
+                  "Financial Technology",
+                  "Food",
+                  "Government",
+                  "Health & Wellness",
+                  "Healthcare",
+                  "Hospitality",
+                  "Insurance",
+                  "Legal",
+                  "Manufacturing",
+                  "Media & Entertainment",
+                  "Non-Profit",
+                  "Oil & Gas",
+                  "Pharmaceuticals",
+                  "Real Estate & Construction",
+                  "Retail",
+                  "Robotics",
+                  "Telecommunications",
+                  "Transportation"
+                ]
+              },
+              "description": "Exclude these industries."
+            },
+            "security_clearances": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "None",
+                  "Confidential",
+                  "Secret",
+                  "Top Secret",
+                  "Top Secret/SCI",
+                  "Public Trust",
+                  "Interim Clearances",
+                  "Other"
+                ]
+              },
+              "description": "Clearance the role requires. Use [\"None\"] to avoid roles needing a clearance."
+            },
+            "benefits_and_perks": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "generous_paid_time_off",
+                  "four_day_work_week",
+                  "401k_matching",
+                  "generous_parental_leave",
+                  "retirement_plan",
+                  "tuition_reimbursement",
+                  "visa_sponsorship",
+                  "relocation_assistance"
+                ]
+              },
+              "description": "Only postings offering these. Use visa_sponsorship for 'sponsors visas'."
+            },
+            "encouraged_to_apply": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "military_veterans",
+                  "fair_chance"
+                ]
+              },
+              "description": "Only postings that explicitly encourage these applicants."
+            },
+            "min_management_years": {
+              "type": "number",
+              "description": "Only roles asking for at least this many years of management experience."
+            },
+            "min_year_founded": {
+              "type": "number",
+              "description": "Only companies founded in this year or later."
+            },
+            "max_year_founded": {
+              "type": "number",
+              "description": "Only companies founded in this year or earlier. Use for 'established company'."
+            },
+            "departments": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "Engineering",
+                  "Software Development",
+                  "Information Technology",
+                  "Data and Analytics",
+                  "Design",
+                  "Creative and Art Services",
+                  "Project and Program Management",
+                  "Product Management",
+                  "Business Operations",
+                  "Legal and Compliance",
+                  "Finance and Accounting",
+                  "Human Resources",
+                  "Administrative & Clerical Support",
+                  "Sales",
+                  "Marketing",
+                  "Communications and Public Affairs",
+                  "Business Development"
+                ]
+              },
+              "description": "Job function / department."
+            },
+            "application_form_ease": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "Simple",
+                  "Time Consuming"
+                ]
+              },
+              "description": "How much work the application form is. Use [\"Simple\"] for quick applications."
+            },
+            "air_travel_requirement": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "None",
+                  "Minimal",
+                  "Moderate",
+                  "Extensive"
+                ]
+              },
+              "description": "Air travel the role requires."
+            },
+            "land_travel_requirement": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "None",
+                  "Minimal",
+                  "Moderate",
+                  "Extensive"
+                ]
+              },
+              "description": "Ground travel the role requires."
+            },
+            "on_call_requirements": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "None",
+                  "Occasional (once a month or less)",
+                  "Regular (once a week or more)"
+                ]
+              },
+              "description": "On-call expectations."
+            },
+            "morning_shift_work": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "Required",
+                  "Optional",
+                  "Not Indicated"
+                ]
+              },
+              "description": "Morning shift expectation."
+            },
+            "evening_shift_work": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "Required",
+                  "Optional",
+                  "Not Indicated"
+                ]
+              },
+              "description": "Evening shift expectation."
+            },
+            "overnight_shift_work": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "Required",
+                  "Optional",
+                  "Not Indicated"
+                ]
+              },
+              "description": "Overnight shift expectation."
+            },
+            "physical_environments": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "Office",
+                  "Outdoor",
+                  "Vehicle",
+                  "Industrial",
+                  "Customer-Facing"
+                ]
+              },
+              "description": "Where the work physically happens."
+            },
+            "physical_labor_intensity": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "Low",
+                  "Medium",
+                  "High"
+                ]
+              },
+              "description": "How physically demanding the role is."
+            },
+            "physical_positions": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "Sitting",
+                  "Standing"
+                ]
+              },
+              "description": "Whether the role is mostly sitting or standing."
+            },
+            "oral_communication_levels": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "Low",
+                  "Medium",
+                  "High"
+                ]
+              },
+              "description": "How much speaking with others the role involves."
+            },
+            "computer_usage_levels": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "Low",
+                  "Medium",
+                  "High"
+                ]
+              },
+              "description": "How much computer work the role involves."
+            },
+            "cognitive_demand_levels": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "Low",
+                  "Medium",
+                  "High"
+                ]
+              },
+              "description": "How cognitively demanding the role is."
+            },
+            "associates_degree_requirement": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "Required",
+                  "Preferred",
+                  "Not Mentioned"
+                ]
+              },
+              "description": "Whether an associate's degree is required, preferred, or unmentioned."
+            },
+            "bachelors_degree_requirement": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "Required",
+                  "Preferred",
+                  "Not Mentioned"
+                ]
+              },
+              "description": "Whether a bachelor's degree is required, preferred, or unmentioned. Use [\"Not Mentioned\"] for roles that do not ask for a degree."
+            },
+            "masters_degree_requirement": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "Required",
+                  "Preferred",
+                  "Not Mentioned"
+                ]
+              },
+              "description": "Whether a master's degree is required, preferred, or unmentioned."
+            },
+            "doctorate_degree_requirement": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "Required",
+                  "Preferred",
+                  "Not Mentioned"
+                ]
+              },
+              "description": "Whether a doctorate is required, preferred, or unmentioned."
+            },
+            "licenses_and_certifications": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Licences or certifications the role requires, e.g. [\"Registered Nurse (RN)\"]."
+            },
+            "exclude_licenses_and_certifications": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Exclude roles requiring these licences or certifications."
+            },
+            "language_requirements": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Languages the role requires, e.g. [\"Spanish\"]."
+            },
+            "exclude_language_requirements": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Exclude roles requiring these languages."
+            },
+            "associates_degree_fields_of_study": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Fields of study for an associate's degree."
+            },
+            "bachelors_degree_fields_of_study": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Fields of study for a bachelor's degree, e.g. [\"Computer Science\"]."
+            },
+            "masters_degree_fields_of_study": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Fields of study for a master's degree."
+            },
+            "doctorate_degree_fields_of_study": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Fields of study for a doctorate."
+            },
+            "company_keywords": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Free-text descriptors of the employer, e.g. [\"venture-backed\"], [\"remote-first\"]."
+            },
+            "exclude_company_keywords": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Exclude employers matching these descriptors, e.g. [\"gambling\"], [\"tobacco\"]."
+            },
+            "exclude_investors": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Exclude companies backed by these investors."
+            },
+            "weekend_availability": {
+              "type": "string",
+              "enum": [
+                "Required",
+                "Not Indicated",
+                "Doesn't Matter"
+              ],
+              "description": "Weekend availability expectation."
+            },
+            "holiday_availability": {
+              "type": "string",
+              "enum": [
+                "Required",
+                "Not Indicated",
+                "Doesn't Matter"
+              ],
+              "description": "Holiday availability expectation."
+            },
+            "overtime": {
+              "type": "string",
+              "enum": [
+                "Required",
+                "Not Indicated",
+                "Doesn't Matter"
+              ],
+              "description": "Overtime expectation."
+            },
+            "language_requirements_operator": {
+              "type": "string",
+              "enum": [
+                "AND",
+                "OR"
+              ],
+              "description": "Whether ALL listed languages are required (AND) or any one of them (OR). Defaults to AND."
+            },
+            "company_hq_countries": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Only companies headquartered in these countries. Accepts a country name or an ISO 3166-1 alpha-2 code, e.g. [\"United States\"] or [\"us\"]."
+            },
+            "exclude_company_hq_countries": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Exclude companies headquartered in these countries. Accepts names or ISO codes."
+            },
+            "limit": {
+              "type": "number",
+              "description": "How many jobs to return (1-25, default 10)."
+            },
+            "max_per_company": {
+              "type": "number",
+              "description": "Maximum jobs to return from one employer (1-5, default 1). Increase this when the user wants multiple relevant vacancies at the same company."
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "get_job_details",
+        "title": "Get a HiringCafe job posting",
+        "annotations": {
+          "title": "Get a HiringCafe job posting",
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": true
+        },
+        "description": "Retrieve the full posting for one HiringCafe job: complete description, requirements, compensation, and the application link. Call this after search_jobs when the user wants to know more about a specific role, or to tailor a resume or cover letter to it.\n\nOutput: the posting is returned as markdown, with the job title already linked to its HiringCafe page. The query parameters on that URL are part of the link.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "job_id": {
+              "type": "string",
+              "description": "The HiringCafe job ID, reported as 'Job ID' by search_jobs. It is also the final segment of a hiringcafe.com/job/... URL."
+            }
+          },
+          "required": [
+            "job_id"
+          ],
+          "additionalProperties": false
+        }
+      }
+    ]
+  }
+}

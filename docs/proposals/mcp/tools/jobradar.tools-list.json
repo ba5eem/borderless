@@ -1,0 +1,896 @@
+{
+  "result": {
+    "tools": [
+      {
+        "name": "search_jobs",
+        "title": "Search jobs",
+        "description": "Searches open jobs, newest first, or best match first for a query in any language (by keywords and by meaning), with filters for places, workplace, pay, experience, technologies and job attributes. Pass nextCursor back as cursor for the next page.",
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "q": {
+              "description": "What to search for, in any language. Best matches first: jobs with every word in the title or company name, and jobs closest in meaning; then the other jobs with every word.",
+              "type": "string",
+              "maxLength": 200
+            },
+            "titles": {
+              "description": "Phrases the title must contain (any of them, or all with all: true) or must not contain.",
+              "type": "object",
+              "properties": {
+                "include": {
+                  "type": "object",
+                  "properties": {
+                    "values": {
+                      "minItems": 1,
+                      "maxItems": 25,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100
+                      }
+                    },
+                    "all": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "values",
+                    "all"
+                  ]
+                },
+                "exclude": {
+                  "minItems": 1,
+                  "maxItems": 25,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  }
+                }
+              }
+            },
+            "technologies": {
+              "description": "Tools and technologies the posting must name (any of them, or all with all: true) or must not name, such as Python, Excel or Salesforce; other ways of writing a name match too (golang is Go).",
+              "type": "object",
+              "properties": {
+                "include": {
+                  "type": "object",
+                  "properties": {
+                    "values": {
+                      "minItems": 1,
+                      "maxItems": 25,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100
+                      }
+                    },
+                    "all": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "values",
+                    "all"
+                  ]
+                },
+                "exclude": {
+                  "minItems": 1,
+                  "maxItems": 25,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  }
+                }
+              }
+            },
+            "locations": {
+              "description": "Jobs in any of these places; locations_suggest gives their codes and coordinates.",
+              "type": "object",
+              "properties": {
+                "places": {
+                  "maxItems": 25,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "country": {
+                        "type": "string",
+                        "pattern": "^[A-Z]{2}$",
+                        "description": "ISO 3166 alpha-2 code."
+                      },
+                      "admin1": {
+                        "description": "A GeoNames first-level division code, such as CA in the US.",
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 20
+                      },
+                      "near": {
+                        "description": "Within km of a point, such as a city.",
+                        "type": "object",
+                        "properties": {
+                          "lat": {
+                            "type": "number",
+                            "minimum": -90,
+                            "maximum": 90
+                          },
+                          "lng": {
+                            "type": "number",
+                            "minimum": -180,
+                            "maximum": 180
+                          },
+                          "km": {
+                            "type": "number",
+                            "exclusiveMinimum": 0,
+                            "maximum": 500
+                          }
+                        },
+                        "required": [
+                          "lat",
+                          "lng",
+                          "km"
+                        ]
+                      },
+                      "workplace": {
+                        "description": "Only these workplace types here.",
+                        "minItems": 1,
+                        "maxItems": 4,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "onsite",
+                            "hybrid",
+                            "remote",
+                            "unknown"
+                          ]
+                        }
+                      }
+                    },
+                    "required": [
+                      "country"
+                    ]
+                  }
+                },
+                "unlocated": {
+                  "description": "Also jobs that name no place.",
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "places"
+              ]
+            },
+            "postedWithinDays": {
+              "description": "Only jobs posted in the last this many days.",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 365
+            },
+            "pay": {
+              "description": "Annual base pay in US dollars: jobs whose range reaches min; unknown: true also matches jobs that state no pay.",
+              "type": "object",
+              "properties": {
+                "min": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 10000000
+                },
+                "unknown": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "min"
+              ]
+            },
+            "yoe": {
+              "description": "Minimum years of experience the job requires.",
+              "type": "object",
+              "properties": {
+                "min": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 50
+                },
+                "max": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 50
+                },
+                "unknown": {
+                  "type": "boolean"
+                }
+              }
+            },
+            "companyId": {
+              "description": "Only this company's jobs: company.id from a result.",
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            "companies": {
+              "description": "Only the jobs of any of these companies, or none of these companies' jobs: ids from companies_suggest or a result's company.id.",
+              "type": "object",
+              "properties": {
+                "include": {
+                  "minItems": 1,
+                  "maxItems": 25,
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "exclude": {
+                  "minItems": 1,
+                  "maxItems": 25,
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                }
+              }
+            },
+            "attributes": {
+              "description": "Classified facts. A choice matches any of its include values; unknown: true also matches jobs where the fact is unknown, including jobs not classified yet.",
+              "type": "object",
+              "properties": {
+                "occ": {
+                  "description": "Occupation group (US SOC 2018 major group).",
+                  "type": "object",
+                  "properties": {
+                    "include": {
+                      "maxItems": 25,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "management",
+                          "business_finance",
+                          "computer_math",
+                          "architecture_engineering",
+                          "science",
+                          "community_social",
+                          "legal",
+                          "education",
+                          "arts_media",
+                          "healthcare_practitioner",
+                          "healthcare_support",
+                          "protective",
+                          "food_service",
+                          "building_grounds",
+                          "personal_care",
+                          "sales",
+                          "office_admin",
+                          "farming",
+                          "construction",
+                          "installation_repair",
+                          "production",
+                          "transportation",
+                          "military"
+                        ]
+                      }
+                    },
+                    "unknown": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "include"
+                  ]
+                },
+                "wp": {
+                  "description": "Workplace.",
+                  "type": "object",
+                  "properties": {
+                    "include": {
+                      "maxItems": 25,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "onsite",
+                          "hybrid",
+                          "remote",
+                          "unknown"
+                        ]
+                      }
+                    },
+                    "unknown": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "include"
+                  ]
+                },
+                "rs": {
+                  "description": "Where remote or hybrid applicants may be.",
+                  "type": "object",
+                  "properties": {
+                    "include": {
+                      "maxItems": 25,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "region",
+                          "country",
+                          "anywhere",
+                          "unknown"
+                        ]
+                      }
+                    },
+                    "unknown": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "include"
+                  ]
+                },
+                "sch": {
+                  "description": "Schedule.",
+                  "type": "object",
+                  "properties": {
+                    "include": {
+                      "maxItems": 25,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "full_time",
+                          "part_time",
+                          "variable",
+                          "unknown"
+                        ]
+                      }
+                    },
+                    "unknown": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "include"
+                  ]
+                },
+                "arr": {
+                  "description": "Employment arrangement.",
+                  "type": "object",
+                  "properties": {
+                    "include": {
+                      "maxItems": 25,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "permanent",
+                          "contract",
+                          "temporary",
+                          "internship",
+                          "seasonal",
+                          "freelance",
+                          "volunteer",
+                          "unknown"
+                        ]
+                      }
+                    },
+                    "unknown": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "include"
+                  ]
+                },
+                "sen": {
+                  "description": "Seniority.",
+                  "type": "object",
+                  "properties": {
+                    "include": {
+                      "maxItems": 25,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "intern",
+                          "executive",
+                          "director",
+                          "manager",
+                          "lead_staff",
+                          "senior",
+                          "entry",
+                          "mid",
+                          "unknown"
+                        ]
+                      }
+                    },
+                    "unknown": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "include"
+                  ]
+                },
+                "mgr": {
+                  "description": "Manages people.",
+                  "type": "object",
+                  "properties": {
+                    "value": {
+                      "type": "boolean"
+                    },
+                    "unknown": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "value"
+                  ]
+                },
+                "edu": {
+                  "description": "Minimum required education.",
+                  "type": "object",
+                  "properties": {
+                    "include": {
+                      "maxItems": 25,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "none",
+                          "high_school",
+                          "associate",
+                          "bachelor",
+                          "master",
+                          "doctorate",
+                          "unknown"
+                        ]
+                      }
+                    },
+                    "unknown": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "include"
+                  ]
+                },
+                "edu_alt": {
+                  "description": "Equivalent experience can replace the required degree.",
+                  "type": "object",
+                  "properties": {
+                    "value": {
+                      "type": "boolean"
+                    },
+                    "unknown": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "value"
+                  ]
+                },
+                "visa": {
+                  "description": "Visa sponsorship.",
+                  "type": "object",
+                  "properties": {
+                    "include": {
+                      "maxItems": 25,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "offered",
+                          "not_offered",
+                          "unknown"
+                        ]
+                      }
+                    },
+                    "unknown": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "include"
+                  ]
+                },
+                "clr": {
+                  "description": "Security clearance required.",
+                  "type": "object",
+                  "properties": {
+                    "include": {
+                      "maxItems": 25,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "none",
+                          "public_trust",
+                          "secret",
+                          "top_secret",
+                          "ts_sci",
+                          "other"
+                        ]
+                      }
+                    },
+                    "unknown": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "include"
+                  ]
+                },
+                "trv": {
+                  "description": "Travel: light is under 25%, moderate 25-50%, heavy over 50%.",
+                  "type": "object",
+                  "properties": {
+                    "include": {
+                      "maxItems": 25,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "none",
+                          "light",
+                          "moderate",
+                          "heavy",
+                          "unknown"
+                        ]
+                      }
+                    },
+                    "unknown": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "include"
+                  ]
+                },
+                "sf": {
+                  "description": "Schedule flags the posting states.",
+                  "type": "object",
+                  "properties": {
+                    "include": {
+                      "type": "object",
+                      "properties": {
+                        "values": {
+                          "minItems": 1,
+                          "maxItems": 25,
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "nights",
+                              "weekends",
+                              "on_call",
+                              "overtime",
+                              "rotating_shifts",
+                              "flexible_hours",
+                              "four_day_week"
+                            ]
+                          }
+                        },
+                        "all": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "values",
+                        "all"
+                      ]
+                    },
+                    "exclude": {
+                      "minItems": 1,
+                      "maxItems": 25,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "nights",
+                          "weekends",
+                          "on_call",
+                          "overtime",
+                          "rotating_shifts",
+                          "flexible_hours",
+                          "four_day_week"
+                        ]
+                      }
+                    }
+                  }
+                },
+                "ben": {
+                  "description": "Benefits the posting names.",
+                  "type": "object",
+                  "properties": {
+                    "include": {
+                      "type": "object",
+                      "properties": {
+                        "values": {
+                          "minItems": 1,
+                          "maxItems": 25,
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "health",
+                              "dental",
+                              "vision",
+                              "life",
+                              "disability",
+                              "401k",
+                              "401k_match",
+                              "pension",
+                              "pto",
+                              "unlimited_pto",
+                              "sick_leave",
+                              "paid_holidays",
+                              "parental_leave",
+                              "fertility",
+                              "childcare",
+                              "hsa",
+                              "fsa",
+                              "eap",
+                              "mental_health",
+                              "wellness_stipend",
+                              "gym",
+                              "tuition",
+                              "learning_budget",
+                              "equity",
+                              "bonus",
+                              "commission",
+                              "profit_sharing",
+                              "espp",
+                              "remote_stipend",
+                              "home_office",
+                              "commuter",
+                              "relocation",
+                              "meals",
+                              "pet_insurance",
+                              "sabbatical",
+                              "volunteer_time"
+                            ]
+                          }
+                        },
+                        "all": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "values",
+                        "all"
+                      ]
+                    },
+                    "exclude": {
+                      "minItems": 1,
+                      "maxItems": 25,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "health",
+                          "dental",
+                          "vision",
+                          "life",
+                          "disability",
+                          "401k",
+                          "401k_match",
+                          "pension",
+                          "pto",
+                          "unlimited_pto",
+                          "sick_leave",
+                          "paid_holidays",
+                          "parental_leave",
+                          "fertility",
+                          "childcare",
+                          "hsa",
+                          "fsa",
+                          "eap",
+                          "mental_health",
+                          "wellness_stipend",
+                          "gym",
+                          "tuition",
+                          "learning_budget",
+                          "equity",
+                          "bonus",
+                          "commission",
+                          "profit_sharing",
+                          "espp",
+                          "remote_stipend",
+                          "home_office",
+                          "commuter",
+                          "relocation",
+                          "meals",
+                          "pet_insurance",
+                          "sabbatical",
+                          "volunteer_time"
+                        ]
+                      }
+                    }
+                  }
+                },
+                "flags": {
+                  "description": "Warnings and requirements the posting states.",
+                  "type": "object",
+                  "properties": {
+                    "include": {
+                      "type": "object",
+                      "properties": {
+                        "values": {
+                          "minItems": 1,
+                          "maxItems": 25,
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "staffing_agency",
+                              "commission_only",
+                              "pay_to_apply",
+                              "mlm",
+                              "evergreen_pool",
+                              "drivers_license",
+                              "own_vehicle"
+                            ]
+                          }
+                        },
+                        "all": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "values",
+                        "all"
+                      ]
+                    },
+                    "exclude": {
+                      "minItems": 1,
+                      "maxItems": 25,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "staffing_agency",
+                          "commission_only",
+                          "pay_to_apply",
+                          "mlm",
+                          "evergreen_pool",
+                          "drivers_license",
+                          "own_vehicle"
+                        ]
+                      }
+                    }
+                  }
+                },
+                "lang": {
+                  "description": "Posting language, ISO 639-1.",
+                  "type": "object",
+                  "properties": {
+                    "include": {
+                      "maxItems": 25,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^[a-z]{2}$"
+                      }
+                    },
+                    "unknown": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "include"
+                  ]
+                }
+              }
+            },
+            "cursor": {
+              "description": "nextCursor from the previous page.",
+              "type": "string",
+              "maxLength": 200
+            },
+            "limit": {
+              "description": "Results per page, 20 by default.",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50
+            }
+          }
+        },
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "get_job",
+        "title": "Get job",
+        "description": "Gets one open job by the id from search_jobs: its facts, company, places and links, and its description only where the source's licence allows.",
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991,
+              "description": "The id of a job from search results."
+            }
+          },
+          "required": [
+            "id"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "companies_suggest",
+        "title": "Suggest companies",
+        "description": "Finds companies with open jobs by the start of each word of their name, most open jobs first. Use their ids in Search jobs' companies filter.",
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "q": {
+              "default": "",
+              "description": "The start of each word of the company name.",
+              "type": "string",
+              "maxLength": 100
+            }
+          }
+        },
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "locations_suggest",
+        "title": "Suggest locations",
+        "description": "Finds countries, states or provinces, and cities whose name starts with q, largest first; text after a comma narrows by state or country (\"Portland, OR\"). Use them as places in Search jobs: a country by its code, a state or province by its admin1 code, and a city by its coordinates with a radius.",
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "q": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "description": "The start of a place name, optionally narrowed after a comma by state or country."
+            }
+          },
+          "required": [
+            "q"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
+      }
+    ]
+  },
+  "jsonrpc": "2.0",
+  "id": 2
+}
