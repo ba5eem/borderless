@@ -61,7 +61,7 @@ What a scan records (tables are in `db/migrations/001_init.sql`):
 - **`posting_events`**: `opened`, `changed` (with old and new title, location or workplace), `closed` and `reopened`, one row per posting per day. These rows are never edited; trends come from them.
 - **`careers_pages`** and **`page_snapshots`**: text of the careers pages of companies with no board, saved only when it changes.
   - Pages are compared with numbers and long tokens masked, so counters, prices and security tokens don't count as changes.
-- **`labels`**: empty until milestone 6, when the owner's browser saves worldwide checks.
+- **`labels`**: worldwide checks saved by the owner's browser (made with Claude) and the owner's own corrections (milestone 6).
 
 Safeguards:
 
@@ -91,7 +91,8 @@ your watchlist, applied marks, notes, profile, Claude key and Claude results in 
 | `GET /api/open` | Every open posting as compact rows (`fields` + `rows`: id, board, title, location, workplace, first seen, content hash) and which companies share each board. Cached until the next scan, with an ETag. |
 | `GET /api/careers-pages` | Careers pages of companies without a readable board, with the hash, size and change day of their current text. |
 | `GET /api/careers-pages/:id` | The current text of one company's careers page. |
-| `GET /health` | Scan health; HTTP 503 when the last scan failed or is late. |
+| `GET /api/labels` | Worldwide labels saved on the server for open postings (`fields` + `rows`: id, hash, source `claude` or `owner`, prompt version, model, result). Only labels made from a posting's current text; the owner's correction wins. Cached with an ETag. |
+| `GET /health` | Scan health; HTTP 503 when the last full scan failed or is late. Scans the owner starts for one company do not count. |
 
 How the numbers are counted, so nothing is guessed:
 
@@ -110,3 +111,52 @@ server and `api.anthropic.com`; no third-party scripts, styles or fonts (the two
 `web/vendor/anthropic-sdk.js` is the official `@anthropic-ai/sdk` (version pinned in `package.json`)
 bundled for the browser, so the page loads nothing from other hosts. Rebuild after changing the
 version with `npm run vendor:sdk`.
+
+## Owner sign-in and admin (milestone 6)
+
+Only the owner signs in; everything above stays public. Settings, in the server's env file:
+
+| Variable | What it is |
+|---|---|
+| `ADMIN_EMAIL` | The owner's address. Not stored in the database. Without it, sign-in is off. |
+| `MAIL_FROM` | Sender, on a domain verified in Resend, e.g. `Borderless <login@cyclebyte.dev>` |
+| `RESEND_API_KEY` | A Resend key with sending access only |
+| `COOKIE_SECURE=0` | Only to try sign-in over plain http on a host other than localhost |
+
+Sign-in (`src/auth.js`):
+
+- A 6-digit code, emailed through Resend, valid 10 minutes, single use. Five wrong tries cancel it, a new code replaces the old one, and at most five are sent an hour. Codes are stored as salted hashes.
+- Every address gets the same reply, sent before the email goes out, so the reply does not tell which address is the owner's and the slow email call does not show in its timing.
+- A correct code starts a 30-day session: cookie `__Host-borderless`, `HttpOnly`, `Secure`, `SameSite=Strict`. Only a hash of the token is stored, with a short browser name ("Chrome on macOS") so sessions can be told apart.
+- Writes must be JSON from this site's own pages: requests with another `Origin`, or none, are refused. The auth endpoints allow 10 requests per 15 minutes per address.
+
+| Endpoint | |
+|---|---|
+| `GET /api/auth/me` | `{ signedIn, session, sessions }`, or `{ signedIn: false, available }` |
+| `POST /api/auth/request` `{ email }` | Emails a code if the address is the owner's. Same reply either way. |
+| `POST /api/auth/verify` `{ email, code }` | Sets the session cookie |
+| `POST /api/auth/signout`, `POST /api/auth/signout-everywhere` | Ends this session, or all of them |
+
+Admin (`src/admin.js`), owner only:
+
+| Endpoint | |
+|---|---|
+| `GET /api/admin/overview` | Running and recent scans, boards needing attention, the owner's changes, label counts, recent actions |
+| `POST /api/admin/rescan` `{ company? }` | Scans everything or one company in the background. 409 while any scan runs. |
+| `POST /api/admin/companies` `{ name, website, careers_url?, jobs_url?, status?, evidence_url?, note? }` | Adds a company, finds its job board, loads it and scans it |
+| `POST /api/admin/companies/:id/recheck` | Finds the company's job board again |
+| `POST /api/admin/companies/:id/remove` `{ reason? }`, `…/restore` | Hides a company and stops scanning it; its history is kept |
+| `POST /api/admin/companies/:id/worldwide` `{ status, confidence, evidence_url?, quote?, note? }`, `…/worldwide-clear` | The owner's own check of the worldwide status. `high` needs an evidence URL (PROJECT.md §11). |
+| `POST /api/admin/postings/:id/label` `{ scope, regions, timezone?, evidence?, note? }`, `…/label-clear` | The owner's correction of one posting's worldwide label |
+| `POST /api/admin/labels` `{ labels: [{ id, hash, promptVersion, model, result }] }` | Saves worldwide checks the owner's browser made with Claude. A check made from text that has since changed is skipped. Up to 1,000 at a time. |
+
+How changes last:
+
+- `companies.json` and `data/job_boards.json` are reloaded every night, so the owner's changes are kept in `company_edits` and applied on top of them (`src/catalog.js`) by both the nightly job and the admin.
+- A removed company keeps its rows and history, marked `removed_at`, and drops out of the public API. Its board stops being scanned unless another company shares it.
+- The weekly re-check also re-checks companies the owner added. For a board, the newer of the weekly check and the owner's check wins.
+- Only one scan runs at a time (a Postgres advisory lock). The nightly scan waits for one the owner started; the owner's waits for nothing and is refused while another runs.
+- Every change is written to `admin_log`.
+
+The browser (`web/admin.js`) shows **Sign in** at the right of the bar under the header (or open `/#owner`). Signed in, the company panel gets an **Owner** section (rescan, re-check job board, remove, check worldwide status), each role gets a **Label** button, and the browser sends its new Claude worldwide checks to the server after each run. Every visitor's browser uses the labels saved on the server instead of paying for them again.
+

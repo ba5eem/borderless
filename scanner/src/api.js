@@ -61,14 +61,16 @@ function companyFacts(row) {
     flags: s.data_quality_flags ?? [],
     known: s.recognition?.label === 'Well-known',
     atsWarning: !!s.careers?.ats_warning,
+    ownerCheck: w.owner_check ? { on: w.owner_check.on, note: w.owner_check.note || null } : null,
+    addedByOwner: s.added_by_owner ?? null,
   };
 }
 
 /** Loads everything the Pulse payload needs in a handful of queries. */
 async function load(db) {
   const [{ rows: [run] }, { rows: companies }, { rows: links }, { rows: pages }, { rows: postings }, { rows: starts }] = await Promise.all([
-    db.query(`SELECT id, day::text, finished_at, stats FROM scan_runs WHERE status = 'done' ORDER BY id DESC LIMIT 1`),
-    db.query(`SELECT id, name, website, careers_url, worldwide_status, seed FROM companies ORDER BY lower(name)`),
+    db.query(`SELECT id, day::text, finished_at, stats FROM scan_runs WHERE status = 'done' ORDER BY (only_companies IS NULL) DESC, id DESC LIMIT 1`),
+    db.query(`SELECT id, name, website, careers_url, worldwide_status, seed FROM companies WHERE removed_at IS NULL ORDER BY lower(name)`),
     db.query(`SELECT bc.company_id, b.id, b.platform, b.token, b.last_status, b.last_scanned_at, b.consecutive_errors
                 FROM board_companies bc JOIN boards b ON b.id = bc.board_id WHERE b.active ORDER BY b.platform, b.token`),
     db.query(`SELECT company_id, url, last_status, changed_on::text, last_fetched_at, left(current_hash, 16) AS hash FROM careers_pages`),
@@ -84,7 +86,7 @@ async function load(db) {
        FROM posting_events e WHERE e.day >= $1 AND e.day <= $2 AND e.kind IN ('opened', 'closed', 'reopened')`,
     [since30, asOf],
   );
-  const { rows: [first] } = await db.query(`SELECT min(day)::text AS day FROM scan_runs WHERE status = 'done'`);
+  const { rows: [first] } = await db.query(`SELECT min(day)::text AS day FROM scan_runs WHERE status = 'done' AND only_companies IS NULL`);
   return { run, asOf, trackingSince: first?.day ?? null, companies, links, pages, postings, starts, events };
 }
 
@@ -167,9 +169,9 @@ export function buildPulse(data) {
 
 /** One company with its open roles and the last 30 days of changes. */
 export async function companyDetail(db, id) {
-  const { rows: [row] } = await db.query('SELECT id, name, website, careers_url, worldwide_status, seed FROM companies WHERE id = $1', [id]);
+  const { rows: [row] } = await db.query('SELECT id, name, website, careers_url, worldwide_status, seed FROM companies WHERE id = $1 AND removed_at IS NULL', [id]);
   if (!row) return null;
-  const { rows: [run] } = await db.query(`SELECT day::text FROM scan_runs WHERE status = 'done' ORDER BY id DESC LIMIT 1`);
+  const { rows: [run] } = await db.query(`SELECT day::text FROM scan_runs WHERE status = 'done' ORDER BY (only_companies IS NULL) DESC, id DESC LIMIT 1`);
   const asOf = run?.day ?? new Date().toISOString().slice(0, 10);
   const since = addDays(asOf, -29);
   const { rows: boards } = await db.query(
@@ -299,12 +301,19 @@ async function loadOpen(db) {
   };
 }
 
-/** Caches a payload builder until a newer scan finishes, like the Pulse payload. */
-function perScan(builder) {
+// What a cached payload depends on: the last finished scan and the last catalog change
+// (the owner can add, remove or correct companies between scans).
+const SCAN_KEY = `(SELECT coalesce(max(id), 0) || '-' || coalesce(floor(extract(epoch FROM max(finished_at)))::bigint, 0) FROM scan_runs WHERE status = 'done')
+  || '-' || (SELECT coalesce(floor(extract(epoch FROM max(updated_at)) * 1000)::bigint, 0) FROM companies)
+  || '-' || (SELECT coalesce(floor(extract(epoch FROM max(updated_at)) * 1000)::bigint, 0) FROM company_edits)`;
+const LABELS_KEY = `(SELECT count(*) || '-' || coalesce(floor(extract(epoch FROM max(created_at)) * 1000)::bigint, 0) FROM labels)`;
+
+/** Caches a payload builder until what it depends on changes, like the Pulse payload. */
+function perScan(builder, keySql = SCAN_KEY) {
   let key = null, body = null, building = null;
   return async (db) => {
-    const { rows: [k] } = await db.query(`SELECT coalesce(max(id), 0) AS id, coalesce(floor(extract(epoch FROM max(finished_at)))::bigint, 0) AS at FROM scan_runs WHERE status = 'done'`);
-    const want = `${k.id}-${k.at}`;
+    const { rows: [k] } = await db.query(`SELECT ${keySql} AS key`);
+    const want = k.key;
     if (want === key && body) return { key, body };
     if (!building) {
       building = builder(db).then((d) => { body = JSON.stringify(d); key = want; return { key, body }; })
@@ -314,6 +323,27 @@ function perScan(builder) {
   };
 }
 export const openCache = () => perScan(loadOpen);
+
+/**
+ * Worldwide labels saved on the server for open postings (milestone 6): checks the owner's
+ * browser made with Claude, and the owner's own corrections, which win. Only labels made from
+ * a posting's current text are listed. Rows: [postingId, hash, source, promptVersion, model, result].
+ */
+async function loadLabels(db) {
+  const { rows } = await db.query(
+    `SELECT DISTINCT ON (l.posting_id) l.posting_id, left(p.content_hash, 16) AS hash, l.source, l.prompt_version, l.model, l.result
+       FROM labels l JOIN postings p ON p.id = l.posting_id AND p.content_hash = l.content_hash
+       JOIN boards b ON b.id = p.board_id
+      WHERE l.kind = 'worldwide' AND p.closed_on IS NULL AND b.active
+      ORDER BY l.posting_id, (l.source = 'owner') DESC, l.created_at DESC`,
+  );
+  return {
+    fields: ['id', 'hash', 'source', 'promptVersion', 'model', 'result'],
+    rows: rows.map((r) => [Number(r.posting_id), r.hash, r.source, r.prompt_version, r.model, r.result]),
+  };
+}
+// Labels change whenever the owner's browser saves some, not only after a scan.
+export const labelsCache = () => perScan(loadLabels, `${SCAN_KEY} || '|' || ${LABELS_KEY}`);
 
 /** Up to 100 postings by id, with descriptions, for the browser to send to Claude. */
 export async function postingsByIds(db, ids) {

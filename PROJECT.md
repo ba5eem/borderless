@@ -451,7 +451,7 @@ Borderless is first a personal job-search tool for its owner, hosted publicly so
 | Nightly scanner | Server (DigitalOcean droplet, 138.68.15.152) | Nothing personal | No |
 | Database | Postgres on the server | Companies, job boards, postings, change events, careers-page text, worldwide labels | No |
 | Public API + site | Server, at `borderless.cyclebyte.dev` | Read-only access to the above | No |
-| Admin | Server, behind an emailed sign-in code | Rescan, add/remove companies, fix labels, save labels | No |
+| Admin | Server, behind an emailed sign-in code | Rescan, add/remove companies, fix labels, save labels (milestone 6) | No |
 | Pulse app | The visitor's browser | API key, profile, fit scores, applied/hidden jobs, watchlist, notes | Yes, with the visitor's own key |
 
 DNS: an **A record** for `borderless.cyclebyte.dev` pointing at 138.68.15.152 (a CNAME cannot point at an IP address).
@@ -497,7 +497,7 @@ Storage and the key:
 
 - The API key is entered once and stored in the browser. It is sent **only to `api.anthropic.com`**, enforced by a Content-Security-Policy that allows connections only to the Borderless server and `api.anthropic.com`. No third-party scripts.
 - Profile, fit scores, applied/hidden jobs, watchlist and notes live in IndexedDB, with export/import so a cleared browser does not lose them.
-- Worldwide labels are facts about a job, not about the user. When the owner is signed in, the browser saves them back to the server so they are not paid for twice.
+- Worldwide labels are facts about a job, not about the user. When the owner is signed in, the browser saves them back to the server so they are not paid for twice. Every visitor's browser loads them from `/api/labels` (milestone 6).
 - Budget: the owner's account has $100 a month of API credit; Haiku labeling plus Sonnet scoring of pre-filtered jobs is expected to stay well inside it.
 
 ### 15.5 Sign-in: emailed code, owner only
@@ -557,7 +557,14 @@ Code and table descriptions: [`scanner/README.md`](./scanner/README.md). Measure
    - ✦ Matches: scored roles by score (80+, 60+, all), new since last visit, mark applied, hide; each role opens its description and the evidence. Job rows in the company panel show the worldwide label and score.
    - Export and import everything (optionally with the key) as one JSON file; clear results. Nothing personal is sent to the server.
    - Tested with Claude mocked in a browser: the full run, persistence across a reload with no repeat calls, no CSP violations, no requests to other hosts. Not yet run against the real API. The first run over today's ~3,800 filtered roles is estimated at about $15 (mostly Sonnet); later visits only pay for new roles.
-6. **Owner sign-in and admin.** Emailed codes through Resend, sessions, rescan, add/remove company, fix labels, label write-back.
+6. **Owner sign-in and admin.** *Built 2026-12-15; sign-in works once the Resend settings are on the droplet.* Emailed codes through Resend, sessions, rescan, add/remove company, fix labels, label write-back.
+   - Sign-in as in §15.5: codes stored as salted hashes, at most five sent an hour, the same reply for every address (sent before the email goes out, so the slow email call does not show in its timing), a `__Host-` session cookie, and writes accepted only as JSON from this site's own pages. Sessions list the browser name only.
+   - Admin: rescan everything or one company in the background (one scan at a time; the nightly scan waits for one the owner started); add a company, which finds its job board, loads it and scans it at once; re-check a company's job board; remove a company (history kept) and restore it; record the owner's own check of a company's worldwide status (`high` confidence needs the careers page or a job post as evidence, §11), and undo it; correct one role's worldwide label. Every change is logged.
+   - Catalog changes live in the `company_edits` table and are applied on top of `companies.json` and `data/job_boards.json` at every reload, so the nightly job keeps them. The weekly re-check covers added companies too.
+   - Label write-back: while the owner is signed in, the browser sends its new Claude worldwide checks to the server after each run (only checks made from the posting's current text). Every visitor's browser then uses them instead of paying again; the owner's corrections replace Claude's. Labels carry a prompt version (`ww-1`), so changing the prompt starts afresh.
+   - Partial scans (one company) do not count for the health check or the start of tracking.
+   - Owner steps: verify `cyclebyte.dev` in Resend (SPF and DKIM records), create a sending-only API key, set `ADMIN_EMAIL`, `MAIL_FROM` and `RESEND_API_KEY` in `/etc/borderless/borderless.env`, restart the web server (deploy/README.md).
+   - Tested: 14 new tests (sign-in, codes, sessions, cross-site refusal, add/remove/restore, worldwide checks, label write-back, rescan locking, health). In headless Chromium against a local copy with a real scan: sign-in, adding Tailscale (its Greenhouse board found and scanned: 95 roles), a worldwide check, a label correction, write-back, remove and restore, sign-out; no console errors, CSP violations or outside requests. Not yet tested with a real Resend email.
 7. **Themes and alerts.** Light and terminal themes for Pulse (§9.1); optional push alerts for new worldwide matches.
 8. **Trends, health and forecasts.** Hiring trends, seasonality and forecasts once enough history exists; company health and growth (§6); scoring weights (§7).
 

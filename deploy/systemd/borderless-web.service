@@ -1,5 +1,5 @@
 [Unit]
-Description=Borderless web server (health check now; public API and app from milestone 4)
+Description=Borderless web server: Pulse app, public API, owner sign-in and admin
 After=network-online.target postgresql.service
 Wants=network-online.target
 
