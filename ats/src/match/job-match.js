@@ -138,9 +138,15 @@ function statedTotalYears(resume) {
 }
 
 function findExplicitYears(lines, ids, tax) {
-  const labels = ids.flatMap((id) => { const c = tax.get(id); return [c.label, ...c.aliasTexts]; }).filter((s) => s.length > 1).map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-  const re = new RegExp(`(\\d{1,2})\\+?\\s*(?:years?|yrs?)(?:\\s+of)?(?:\\s+(?:professional|hands-on|production|commercial))?(?:\\s+experience)?\\s+(?:with|in|using|of|building with|developing (?:with|in))?\\s*(?:${labels.join('|')})\\b|(?:${labels.join('|')})\\s*[:(\\-–]\\s*(\\d{1,2})\\+?\\s*(?:years?|yrs?)`, 'i');
-  for (let i = 0; i < lines.length; i++) { const m = re.exec(lines[i].text); if (m) return { years: +(m[1] || m[2]), lineIndex: i, text: m[0] }; }
+  const labels = ids.flatMap((id) => { const c = tax.get(id); return [c.label, ...c.aliasTexts]; }).filter((s) => s.length > 0).map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  if (!labels.length) return null;
+  const alt = labels.join('|');
+  const re = new RegExp(`(\\d{1,2})\\+?\\s*(?:years?|yrs?)(?:\\s+of)?(?:\\s+(?:professional|hands-on|production|commercial))?(?:\\s+experience)?\\s+(?:with|in|using|of|building with|developing (?:with|in))?\\s*(?:${alt})(?![A-Za-z0-9_+#])|(?<![A-Za-z0-9_+#])(?:${alt})\\s*[:(\\-–]\\s*(\\d{1,2})\\+?\\s*(?:years?|yrs?)`, 'i');
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i].hidden) continue;
+    const m = re.exec(lines[i].text);
+    if (m) return { years: +(m[1] || m[2]), lineIndex: i, text: m[0] };
+  }
   return null;
 }
 

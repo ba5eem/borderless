@@ -33,7 +33,8 @@ export async function ingestDocx(bytes, meta, limits) {
   for (const r of Object.values(rels)) if (r.external && /image|oleObject|attachedTemplate|frame/.test(r.type)) doc.layout.externalResources.push({ type: r.type.split('/').pop(), target: r.target });
 
   const body = find(documentXml, 'w:body');
-  const ctx = { doc, styles, numbering, themeFonts, rels, lineNo: 0, tableNo: 0, paraNo: 0, region: 'body', table: null, pageBreaks: 0, renderedBreaks: 0, imageSeq: 0, out: [] };
+  if (!body) throw Object.assign(new Error('word/document.xml missing w:body'), { code: 'corrupt' });
+  const ctx = { doc, styles, numbering, themeFonts, rels, lineNo: 0, tableNo: 0, paraNo: 0, region: 'body', table: null, cellShade: null, pageBreaks: 0, renderedBreaks: 0, imageSeq: 0, out: [] };
   // Section properties (page size, margins, columns); there may be several sections.
   const sectPrs = findAll(body, 'w:sectPr');
   const sections = sectPrs.map(parseSectPr);
@@ -51,10 +52,13 @@ export async function ingestDocx(bytes, meta, limits) {
       const rel = rels[ref.attrs['r:id']];
       if (!rel || seenParts.has(rel.target)) continue;
       seenParts.add(rel.target);
-      const partXml = await xml('word/' + rel.target.replace(/^\/?word\//, ''));
+      const partPath = resolveDocxTarget('word/', rel.target);
+      const partXml = await xml(partPath);
       if (!partXml) continue;
       const region = ref.name === 'w:headerReference' ? 'header' : 'footer';
-      const partRels = parseRels(await xml('word/_rels/' + rel.target.replace(/^.*\//, '') + '.rels'));
+      const dir = partPath.includes('/') ? partPath.slice(0, partPath.lastIndexOf('/') + 1) : '';
+      const base = partPath.slice(dir.length);
+      const partRels = parseRels(await xml(`${dir}_rels/${base}.rels`));
       const sub = { ...ctx, region, rels: partRels, out: [] };
       walkBlock(partXml.children.find((x) => typeof x !== 'string') || partXml, sub);
       hfLines[region].push(...sub.out);
@@ -169,6 +173,23 @@ function walkBlock(el, ctx) {
   }
 }
 
+function resolveDocxTarget(baseDir, target) {
+  const raw = target.startsWith('/') ? target.slice(1) : baseDir + target;
+  const parts = [];
+  for (const seg of raw.split('/')) {
+    if (!seg || seg === '.') continue;
+    if (seg === '..') parts.pop();
+    else parts.push(seg);
+  }
+  return parts.join('/');
+}
+
+function shadeOf(el) {
+  const shd = el && child(el, 'w:shd');
+  const fill = shd?.attrs['w:fill'];
+  return fill && fill !== 'auto' ? fill.toUpperCase() : null;
+}
+
 function table(tbl, ctx) {
   const id = ++ctx.tableNo;
   const nested = !!ctx.table;
@@ -177,15 +198,18 @@ function table(tbl, ctx) {
   const info = { id, rows: rows.length, cols, nested, parent: ctx.table?.id ?? null, region: ctx.region, lineStart: ctx.out.length, textChars: 0, headingsInside: 0, bordered: hasBorders(tbl) };
   ctx.doc.layout.tables.push(info);
   const prev = ctx.table;
+  const prevShade = ctx.cellShade;
   rows.forEach((tr, ri) => {
     children(tr, 'w:tc').forEach((tc, ci) => {
       ctx.table = { id, row: ri, col: ci, nested };
+      ctx.cellShade = shadeOf(child(tc, 'w:tcPr')) || prevShade;
       const before = ctx.out.length;
       walkBlock(tc, ctx);
       for (let k = before; k < ctx.out.length; k++) { info.textChars += ctx.out[k].text.length; if (ctx.out[k].styleHeading) info.headingsInside++; }
     });
   });
   ctx.table = prev;
+  ctx.cellShade = prevShade;
   info.lineEnd = ctx.out.length;
 }
 
@@ -197,6 +221,7 @@ function hasBorders(tbl) {
 
 function paragraph(p, ctx) {
   const pPr = child(p, 'w:pPr');
+  const pShade = shadeOf(pPr) || ctx.cellShade || null;
   const styleId = pPr ? child(pPr, 'w:pStyle')?.attrs['w:val'] : null;
   const styleName = styleId ? (ctx.styles.byId[styleId]?.name || styleId) : null;
   const pStyleRpr = styleId ? resolveStyle(ctx.styles, styleId) : {};
@@ -253,7 +278,7 @@ function paragraph(p, ctx) {
   const run = (r, linkTarget) => {
     const rPr = child(r, 'w:rPr');
     const own = rPrOf(rPr);
-    const eff = { size: ctx.styles.defaults.size, font: ctx.styles.defaults.font, ...pStyleRpr, ...(own.rStyle ? resolveStyle(ctx.styles, own.rStyle) : {}), ...paraRpr, ...own };
+    const eff = { size: ctx.styles.defaults.size, font: ctx.styles.defaults.font, shade: pShade, ...pStyleRpr, ...(own.rStyle ? resolveStyle(ctx.styles, own.rStyle) : {}), ...paraRpr, ...own };
     for (const c of r.children) {
       if (typeof c === 'string') continue;
       switch (c.name) {

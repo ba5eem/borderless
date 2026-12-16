@@ -101,7 +101,11 @@ export function fmtMonths(n) {
 export function dateFormatSignature(d) {
   if (!d || d.present) return 'present';
   const t = d.text.trim();
-  if (/^[A-Za-zÀ-ÿ]+\.?\s/.test(t)) return /^[A-Za-z]{3}\.?\s/.test(t) && t.split(/\s/)[0].replace('.', '').length <= 4 ? 'Mon YYYY' : 'Month YYYY';
+  if (/^[A-Za-zÀ-ÿ]+\.?\s/.test(t)) {
+    const first = t.split(/\s/)[0];
+    if (/^may$/i.test(first)) return 'May YYYY';
+    return /^[A-Za-z]{3,4}\.?\s/.test(t) && (first.endsWith('.') || first.length === 3 || /^sept$/i.test(first)) ? 'Mon YYYY' : 'Month YYYY';
+  }
   if (/^\d{1,2}\//.test(t)) return 'MM/YYYY';
   if (/^\d{1,2}\./.test(t)) return 'MM.YYYY';
   if (/^\d{1,2}-/.test(t)) return 'MM-YYYY';

@@ -51,8 +51,8 @@ export async function simulateAdditions(report, docLines, libraryEntries, analyz
   const baseText = docLines.map((l) => l.text).join('\n');
   const previewText = insertIntoText(docLines, libraryEntries);
   const [before, after] = await Promise.all([
-    analyze({ text: baseText, jobText: analyzeInput.jobText }, options),
-    analyze({ text: previewText, jobText: analyzeInput.jobText }, options),
+    analyze({ text: baseText, jobText: analyzeInput.jobText, jobUrl: analyzeInput.jobUrl }, options),
+    analyze({ text: previewText, jobText: analyzeInput.jobText, jobUrl: analyzeInput.jobUrl }, options),
   ]);
   return {
     previewText,

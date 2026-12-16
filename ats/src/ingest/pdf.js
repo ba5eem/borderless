@@ -64,9 +64,10 @@ export async function ingestPdf(bytes, meta, limits, pdfjs) {
       // pdf.js keeps only the on-page glyphs of a run that crosses the edge; flag those runs as partly outside.
       if (it.x1 < 0 || it.x0 > W || it.base < 0 || it.top > H) doc.layout.outsidePage.push({ page: p, text: it.str.slice(0, 80), where: it.x1 < 0 ? 'left' : it.x0 > W ? 'right' : it.base < 0 ? 'top' : 'bottom' });
       else if (it.x0 < -2 || it.x1 > W + 2) doc.layout.outsidePage.push({ page: p, text: it.str.slice(0, 80), where: (it.x0 < -2 ? 'left' : 'right') + ' (partly)' });
-      if (g.hiddenStrings.size && [...g.hiddenStrings].some((h) => h.length >= 2 && (h === it.str.trim() || (it.str.trim().length >= 4 && h.includes(it.str.trim()))))) it.hidden = true;
+      const t = it.str.trim();
+      if (t && g.hiddenRuns.length && g.hiddenRuns.some((h) => h.text.length >= 2 && (h.text === t || (t.length >= 2 && h.text.includes(t) && overlapsBox(it, h.bbox))))) it.hidden = true;
       if (it.size > 0 && it.size < 2) it.hidden = true, it.tiny = true;
-      if (!it.hidden && g.lightStrings.size) { const t = it.str.trim(); for (const [h, col] of g.lightStrings) if (h.length >= 2 && (h === t || (t.length >= 4 && h.includes(t)))) { it.light = col; break; } }
+      if (!it.hidden && g.lightStrings.size && t) { for (const [h, col] of g.lightStrings) if (h.length >= 2 && h === t) { it.light = col; break; } }
     }
     for (const o of g.offPage) if (!doc.layout.outsidePage.some((x) => x.page === p && x.text === o.text.slice(0, 80))) doc.layout.outsidePage.push({ page: p, text: o.text.slice(0, 80), where: o.where, note: 'not returned by text extraction' });
     // Different text drawn over other text (layered text boxes, a stray line placed on top of another).
@@ -138,8 +139,12 @@ export async function ingestPdf(bytes, meta, limits, pdfjs) {
   return doc;
 }
 
+function overlapsBox(it, b) {
+  return it.x0 <= b[2] + 4 && it.x1 >= b[0] - 4 && it.top <= b[3] + 4 && it.bottom >= b[1] - 4;
+}
+
 function analyzeOps(opList, OPS, W, H) {
-  const images = []; const hiddenStrings = new Set(); const lightStrings = new Map(); const rects = []; const offPage = [];
+  const images = []; const hiddenRuns = []; const lightStrings = new Map(); const rects = []; const offPage = [];
   // Text state, tracked so that runs pdf.js culls from getTextContent (wholly off the page) are still seen.
   let tm = [1, 0, 0, 1, 0, 0], tlm = tm, fontSize = 0, leading = 0;
   let fill = [0, 0, 0]; let mode = 0; let ctm = [1, 0, 0, 1, 0, 0];
@@ -153,6 +158,10 @@ function analyzeOps(opList, OPS, W, H) {
     if (Array.isArray(args) && args.length >= 3) return args.slice(0, 3).map((v) => (v > 1 ? v / 255 : v));
     if (Array.isArray(args) && args.length === 1) { const v = args[0] > 1 ? args[0] / 255 : args[0]; return [v, v, v]; }
     return null;
+  };
+  const onDarkRect = (bbox) => {
+    const cx = (bbox[0] + bbox[2]) / 2, cy = (bbox[1] + bbox[3]) / 2;
+    return rects.some((r) => relLum(r.fill) < 0.6 && cx >= r.x - 2 && cx <= r.x + r.w + 2 && cy >= r.y - 2 && cy <= r.y + r.h + 2);
   };
   const fn = opList.fnArray, ar = opList.argsArray;
   for (let k = 0; k < fn.length; k++) {
@@ -171,26 +180,21 @@ function analyzeOps(opList, OPS, W, H) {
     else if (op === OPS.nextLine) { tm = tlm = mul([1, 0, 0, 1, 0, -leading], tlm); }
     else if (op === OPS.showText || op === OPS.showSpacedText || op === OPS.nextLineShowText || op === OPS.nextLineSetSpacingShowText) {
       if (op === OPS.nextLineShowText || op === OPS.nextLineSetSpacingShowText) tm = tlm = mul([1, 0, 0, 1, 0, -leading], tlm);
-      {
-        const glyphs = (op === OPS.nextLineSetSpacingShowText ? args[2] : args[0]) || [];
-        let adv = 0; let str = '';
-        for (const gl of glyphs) { if (gl && typeof gl === 'object') { adv += ((gl.width || 0) / 1000) * fontSize; str += gl.unicode || ''; } else if (typeof gl === 'number') { adv -= (gl / 1000) * fontSize; if (gl < -200) str += ' '; } }
-        const m = mul(tm, ctm); const a0 = pt(m, 0, 0), a1 = pt(m, adv, fontSize * 0.7);
-        const x0 = Math.min(a0[0], a1[0]), x1 = Math.max(a0[0], a1[0]), y0 = Math.min(a0[1], a1[1]), y1 = Math.max(a0[1], a1[1]);
-        str = str.trim();
-        if (str && (x1 < 0 || x0 > W || y1 < 0 || y0 > H)) offPage.push({ text: str, where: x1 < 0 ? 'left' : x0 > W ? 'right' : y1 < 0 ? 'bottom' : 'top' });
-        tm = mul([1, 0, 0, 1, adv, 0], tm);
-      }
+      const glyphs = (op === OPS.nextLineSetSpacingShowText ? args[2] : args[0]) || [];
+      let adv = 0; let str = '';
+      for (const gl of glyphs) { if (gl && typeof gl === 'object') { adv += ((gl.width || 0) / 1000) * fontSize; str += gl.unicode || ''; } else if (typeof gl === 'number') { adv -= (gl / 1000) * fontSize; if (gl < -200) str += ' '; } }
+      const m = mul(tm, ctm); const a0 = pt(m, 0, 0), a1 = pt(m, adv, fontSize * 0.7);
+      const x0 = Math.min(a0[0], a1[0]), x1 = Math.max(a0[0], a1[0]), y0 = Math.min(a0[1], a1[1]), y1 = Math.max(a0[1], a1[1]);
+      const topBox = [x0, H - y1, x1, H - y0];
+      str = str.trim();
+      if (str && (x1 < 0 || x0 > W || y1 < 0 || y0 > H)) offPage.push({ text: str, where: x1 < 0 ? 'left' : x0 > W ? 'right' : y1 < 0 ? 'bottom' : 'top' });
+      tm = mul([1, 0, 0, 1, adv, 0], tm);
       const white = fill.every((v) => v > 0.96);
-      if (white || mode === 3 || mode === 7) {
-        const glyphs = (op === OPS.nextLineSetSpacingShowText ? args[2] : args[0]) || [];
-        const s = glyphs.map((gl) => (gl && typeof gl === 'object' ? gl.unicode || '' : typeof gl === 'number' && gl < -200 ? ' ' : '')).join('').trim();
-        if (s) hiddenStrings.add(s);
-      } else if (relLum(fill) > 0.6) { // contrast ratio against white below about 1.6:1
+      if (str && (mode === 3 || mode === 7 || (white && !onDarkRect(topBox)))) {
+        hiddenRuns.push({ text: str, bbox: topBox });
+      } else if (str && !white && relLum(fill) > 0.6 && !onDarkRect(topBox)) { // contrast ratio against white below about 1.6:1
         // Visible but very light text (e.g. pale grey on white): a readability and print risk.
-        const glyphs = (op === OPS.nextLineSetSpacingShowText ? args[2] : args[0]) || [];
-        const s = glyphs.map((gl) => (gl && typeof gl === 'object' ? gl.unicode || '' : typeof gl === 'number' && gl < -200 ? ' ' : '')).join('').trim();
-        if (s) lightStrings.set(s, '#' + fill.map((v) => Math.round(v * 255).toString(16).padStart(2, '0')).join('').toUpperCase());
+        lightStrings.set(str, '#' + fill.map((v) => Math.round(v * 255).toString(16).padStart(2, '0')).join('').toUpperCase());
       }
     } else if (op === OPS.paintImageXObject || op === OPS.paintInlineImageXObject || op === OPS.paintImageMaskXObject || op === OPS.paintJpegXObject) {
       const corners = [pt(ctm, 0, 0), pt(ctm, 1, 0), pt(ctm, 0, 1), pt(ctm, 1, 1)];
@@ -208,7 +212,7 @@ function analyzeOps(opList, OPS, W, H) {
       }
     }
   }
-  return { images, hiddenStrings, lightStrings, rects, offPage };
+  return { images, hiddenRuns, lightStrings, rects, offPage };
 }
 
 function relLum(rgb) {

@@ -195,15 +195,15 @@ const TABS = [['overview', 'Overview'], ['requirements', 'Requirements'], ['chec
 function renderResults() {
   const host = document.getElementById('results'); if (!host) return;
   const r = state.report;
+  const visibleTabs = TABS.filter(([k]) => !((k === 'requirements' || k === 'search') && !r.requirements));
+  if (!visibleTabs.some(([k]) => k === state.tab)) state.tab = 'overview';
   const tablist = h('div', { class: 'tabs', role: 'tablist', 'aria-label': 'Report sections' });
   const panels = {};
-  for (const [k, label] of TABS) {
-    if ((k === 'requirements' || k === 'search') && !r.requirements) continue;
+  for (const [k, label] of visibleTabs) {
     const b = h('button', { type: 'button', role: 'tab', class: 'tab', id: 'tab-' + k, 'aria-controls': 'panel-' + k, 'aria-selected': String(state.tab === k), tabindex: state.tab === k ? '0' : '-1', onclick: () => select(k), onkeydown: (e) => { const keys = [...tablist.querySelectorAll('[role=tab]')]; const i = keys.indexOf(e.currentTarget); if (e.key === 'ArrowRight') keys[(i + 1) % keys.length].focus(); if (e.key === 'ArrowLeft') keys[(i - 1 + keys.length) % keys.length].focus(); } }, label);
     tablist.append(b);
     panels[k] = h('section', { class: 'panel', role: 'tabpanel', id: 'panel-' + k, 'aria-labelledby': 'tab-' + k, hidden: state.tab !== k });
   }
-  if (!panels[state.tab]) state.tab = 'overview';
   function select(k) { state.tab = k; for (const [key, p] of Object.entries(panels)) { p.hidden = key !== k; const t = document.getElementById('tab-' + key); t.setAttribute('aria-selected', String(key === k)); t.tabIndex = key === k ? 0 : -1; } fill(k); }
   const filled = new Set();
   function fill(k) { if (filled.has(k)) return; filled.add(k); ({ overview: pOverview, requirements: pRequirements, checks: pChecks, text: pText, search: pSearch, whatif: pWhatif, export: pExport })[k](panels[k], r); }
@@ -255,12 +255,13 @@ function pOverview(el, r) {
 const monthsText = (n) => (n == null ? '—' : `${Math.floor(n / 12)} yr ${n % 12} mo`);
 
 function pRequirements(el, r) {
-  el.append(h('p', { class: 'intro', text: 'One row per requirement found in the posting. Alternatives (A or B) are one row. Change importance, override a status you can verify, or exclude a row; the scan reruns.' }));
+  const canRescan = !!state.input;
+  el.append(h('p', { class: 'intro', text: canRescan ? 'One row per requirement found in the posting. Alternatives (A or B) are one row. Change importance, override a status you can verify, or exclude a row; the scan reruns.' : 'One row per requirement found in the posting. Viewing a saved scan from history — rescan the original resume to change overrides.' }));
   const ov = state.overrides.requirements;
   const rows = r.requirements.map((q) => {
-    const imp = h('select', { 'aria-label': 'Importance for ' + (q.labels?.join(' or ') || q.text), onchange: (e) => { ov.importance[q.id] = e.target.value; rescan(); } }, ['mandatory', 'preferred', 'unknown'].map((v) => h('option', { value: v, selected: q.importance === v }, v)));
-    const stat = h('select', { 'aria-label': 'Override status', onchange: (e) => { if (e.target.value) ov.status[q.id] = { status: e.target.value, credit: e.target.value === 'met' ? 1 : 0, note: 'confirmed by user' }; else delete ov.status[q.id]; rescan(); } }, h('option', { value: '' }, 'automatic'), h('option', { value: 'met', selected: q.overridden && q.status === 'met' }, 'I meet this'), h('option', { value: 'not_met', selected: q.overridden && q.status === 'not_met' }, 'I do not'));
-    const ex = h('input', { type: 'checkbox', 'aria-label': 'Exclude', checked: ov.excluded.includes(q.id), onchange: (e) => { e.target.checked ? ov.excluded.push(q.id) : ov.excluded.splice(ov.excluded.indexOf(q.id), 1); rescan(); } });
+    const imp = h('select', { 'aria-label': 'Importance for ' + (q.labels?.join(' or ') || q.text), disabled: !canRescan, onchange: (e) => { ov.importance[q.id] = e.target.value; rescan(); } }, ['mandatory', 'preferred', 'unknown'].map((v) => h('option', { value: v, selected: q.importance === v }, v)));
+    const stat = h('select', { 'aria-label': 'Override status', disabled: !canRescan, onchange: (e) => { if (e.target.value) ov.status[q.id] = { status: e.target.value, credit: e.target.value === 'met' ? 1 : 0, note: 'confirmed by user' }; else delete ov.status[q.id]; rescan(); } }, h('option', { value: '' }, 'automatic'), h('option', { value: 'met', selected: q.overridden && q.status === 'met' }, 'I meet this'), h('option', { value: 'not_met', selected: q.overridden && q.status === 'not_met' }, 'I do not'));
+    const ex = h('input', { type: 'checkbox', 'aria-label': 'Exclude', disabled: !canRescan, checked: ov.excluded.includes(q.id), onchange: (e) => { e.target.checked ? ov.excluded.push(q.id) : ov.excluded.splice(ov.excluded.indexOf(q.id), 1); rescan(); } });
     return h('tr', { class: q.status === 'excluded' ? 'ignored' : '' },
       h('td', { class: 't' }, q.labels?.join(' or ') || q.text,
         q.original && q.original !== (q.labels?.join(' or ') || q.text) ? h('p', { class: 'small muted', text: (q.edited ? 'You edited: ' : 'Posting says: ') + q.original }) : null,
@@ -301,6 +302,7 @@ function jumpToLine(i) {
 }
 
 async function rescan() {
+  if (!state.input) return;
   const host = document.getElementById('results');
   host?.setAttribute('aria-busy', 'true');
   try { await runScan(() => {}); } catch (e) { alert('Rescan failed: ' + e.message); } finally { host?.removeAttribute('aria-busy'); }
@@ -337,7 +339,7 @@ function finding(x) {
       x.totalItems > (x.items?.length || 0) ? h('p', { class: 'small muted', text: `${x.totalItems - x.items.length} more not shown.` }) : null,
       x.recommendation && ['fail', 'warning', 'info'].includes(x.status) ? h('p', {}, h('strong', {}, 'What to do: '), x.recommendation) : null,
       h('div', { class: 'meta' }, h('span', { class: 'mono', text: `${x.ruleId} v${x.ruleVersion}` }), h('span', { text: EVIDENCE_LABEL[x.evidenceClass] || '' }), h('span', { text: 'Severity ' + x.severity }), x.confidence != null ? h('span', { text: 'Confidence ' + fmt(x.confidence, 2) }) : null, x.suppressedBy ? h('span', { text: 'Grouped under ' + x.suppressedBy }) : null, x.source ? h('a', { href: x.source, target: '_blank', rel: 'noopener noreferrer' }, `Source (checked ${x.sourceVerifiedAt})`) : null),
-      ['fail', 'warning', 'info'].includes(x.status) || x.ignored ? h('div', {}, h('button', { type: 'button', class: 'btn small', onclick: () => { const L = state.overrides.ignoredRules; ign ? L.splice(L.indexOf(x.ruleId), 1) : L.push(x.ruleId); rescan(); } }, ign ? 'Count this check again' : 'Ignore this check for this resume')) : null));
+      (['fail', 'warning', 'info'].includes(x.status) || x.ignored) && state.input ? h('div', {}, h('button', { type: 'button', class: 'btn small', onclick: () => { const L = state.overrides.ignoredRules; ign ? L.splice(L.indexOf(x.ruleId), 1) : L.push(x.ruleId); rescan(); } }, ign ? 'Count this check again' : 'Ignore this check for this resume')) : null));
 }
 
 function pText(el, r) {
@@ -384,7 +386,7 @@ function pSearch(el, r) {
   el.append(h('div', { class: 'scroll' }, h('table', { class: 'register' }, h('thead', {}, h('tr', {}, ['Search', 'Query', 'Exact match', 'With synonyms', 'Terms (exact)'].map((t) => h('th', { text: t })))), h('tbody', {}, s.results.map(row)))));
   const input = h('input', { type: 'search', id: 'q', placeholder: '("product manager" OR "product owner") AND SQL -intern', 'aria-describedby': 'qh' });
   const out = h('div', { 'aria-live': 'polite' });
-  el.append(h('h3', { style: 'margin-top: var(--space-xl)', text: 'Try your own Boolean search' }), h('form', { class: 'actions', onsubmit: async (e) => { e.preventDefault(); out.replaceChildren(); try { const res = await call('search', { query: input.value }); if (!res.exact.ok) { out.append(h('p', { class: 'error', text: res.exact.error })); return; } out.append(h('p', {}, h('strong', {}, `Exact: ${res.exact.match ? 'match' : 'no match'}. With synonyms: ${res.synonyms.match ? 'match' : 'no match'}.`)), ...res.exact.warnings.map((w) => h('p', { class: 'small muted', text: w.message })), h('ul', { class: 'items small' }, res.exact.terms.map((t, i) => h('li', {}, `${t.term} in ${t.field}: ${t.matched ? 'found' : 'not found'} exactly; ${res.synonyms.terms[i]?.matched ? 'found' : 'not found'} with synonyms`, t.why ? h('span', { class: 'muted', text: ' — ' + t.why }) : null, t.note ? h('span', { class: 'muted', text: ' — ' + t.note }) : null, ...(t.at || []).map((a) => hitLine(r, a)))))); } catch (err) { out.append(h('p', { class: 'error', text: err.message })); } } }, h('label', { for: 'q', class: 'visually-hidden', text: 'Boolean query' }), h('div', { style: 'flex: 1 1 320px' }, input), h('button', { class: 'btn', type: 'submit' }, 'Run search')),
+  el.append(h('h3', { style: 'margin-top: var(--space-xl)', text: 'Try your own Boolean search' }), h('form', { class: 'actions', onsubmit: async (e) => { e.preventDefault(); out.replaceChildren(); try { const res = await call('search', { query: input.value, report: r }); if (!res.exact.ok) { out.append(h('p', { class: 'error', text: res.exact.error })); return; } out.append(h('p', {}, h('strong', {}, `Exact: ${res.exact.match ? 'match' : 'no match'}. With synonyms: ${res.synonyms.match ? 'match' : 'no match'}.`)), ...res.exact.warnings.map((w) => h('p', { class: 'small muted', text: w.message })), h('ul', { class: 'items small' }, res.exact.terms.map((t, i) => h('li', {}, `${t.term} in ${t.field}: ${t.matched ? 'found' : 'not found'} exactly; ${res.synonyms.terms[i]?.matched ? 'found' : 'not found'} with synonyms`, t.why ? h('span', { class: 'muted', text: ' — ' + t.why }) : null, t.note ? h('span', { class: 'muted', text: ' — ' + t.note }) : null, ...(t.at || []).map((a) => hitLine(r, a)))))); } catch (err) { out.append(h('p', { class: 'error', text: err.message })); } } }, h('label', { for: 'q', class: 'visually-hidden', text: 'Boolean query' }), h('div', { style: 'flex: 1 1 320px' }, input), h('button', { class: 'btn', type: 'submit' }, 'Run search')),
     h('p', { id: 'qh', class: 'hint', text: 'AND, OR, NOT (or a leading minus), "quoted phrases", parentheses, trailing * wildcard, and fields title:, skills:, experience:, education:, company:, location:. NOT binds tightest, then AND, then OR.' }), out);
 }
 
@@ -399,7 +401,7 @@ async function pWhatif(el, r) {
   if (r.status === 'blocked') { el.append(h('p', { text: 'Nothing to simulate: the document could not be read.' })); return; }
   el.append(h('p', { class: 'muted', text: 'Calculating…' }));
   const entries = await store.all('library').catch(() => []);
-  let w; try { w = await call('whatif', { entries }); } catch (e) { el.replaceChildren(h('p', { class: 'error', text: e.message })); return; }
+  let w; try { w = await call('whatif', { entries, report: r }); } catch (e) { el.replaceChildren(h('p', { class: 'error', text: e.message })); return; }
   el.replaceChildren(h('p', { class: 'intro', text: `Each row recomputes the ${w.fixes.metric} as if that one finding were fully fixed. "All together" is recomputed once, so overlapping fixes are not double counted. ${w.fixes.note}` }));
   el.append(h('div', { class: 'scores' }, scoreCell('Now', w.fixes.base), scoreCell('All findings fixed', w.fixes.allFixed), w.best ? scoreCell('Best with verified content', w.best.best, null, `${w.best.rulesFixed} findings fixed; ${w.best.requirementsEvidenced} requirement(s) your library evidences`) : null));
   if (w.best) el.append(h('p', { class: 'small muted', text: w.best.note + (entries.length ? '' : ' Your library is empty, so no requirement is credited.') }));
@@ -458,7 +460,7 @@ async function renderLibrary() {
         sug.results.length ? h('ul', { class: 'list' }, sug.results.map((g) => h('li', {}, h('strong', { text: `${g.requirement} (${g.importance})` }), h('p', { class: 'small muted', text: g.explanation }), h('ul', { class: 'items' }, g.suggestions.map((s) => h('li', {}, h('label', { style: 'display: flex; gap: var(--space-xs)' }, h('input', { type: 'checkbox', onchange: (e) => (e.target.checked ? chosen.add(s.entry) : chosen.delete(s.entry)) }), h('span', {}, s.entry.text, h('span', { class: 'small muted', text: ' — ' + provenance(s.entry) })))))))))
           : h('p', { class: 'muted', text: 'No stored content matches the unmet requirements.' }),
         sug.gaps.length ? h('div', {}, h('h3', { style: 'margin-top: var(--space-lg)', text: 'Possible genuine gaps' }), h('p', { class: 'small muted', text: 'Nothing in your library evidences these. Add them only if they are true.' }), h('p', { text: sug.gaps.map((g) => g.requirement).join(', ') })) : null,
-        sug.results.length ? h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn', onclick: async () => { out.replaceChildren(h('p', { class: 'muted', text: 'Recomputing…' })); try { const w = await call('whatif-add', { entries: [...chosen] }); state.lastPreview = w.previewText; out.replaceChildren(h('p', {}, h('strong', {}, `Compatibility (text only): ${fmt(w.compatibilityBefore)} → ${fmt(w.compatibilityAfter)}`)), h('p', { class: 'small muted', text: w.note }), w.changedRequirements.length ? h('ul', { class: 'list small' }, w.changedRequirements.map((c) => h('li', { text: `${c.label}: ${c.from} → ${c.to}` }))) : null, h('h3', { text: 'Preview (your resume is not changed)' }), h('pre', { class: 'preview', text: w.previewText }), h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn small', onclick: () => navigator.clipboard?.writeText(w.previewText) }, 'Copy preview text'), h('button', { type: 'button', class: 'btn small', onclick: async () => { const r0 = state.report; show('scan'); await scanCorrected(w.previewText, r0); } }, 'Scan this preview'))); } catch (e) { out.replaceChildren(h('p', { class: 'error', text: e.message })); } } }, 'Preview with selected')) : null, out);
+        sug.results.length ? h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn', onclick: async () => { out.replaceChildren(h('p', { class: 'muted', text: 'Recomputing…' })); try { const w = await call('whatif-add', { entries: [...chosen], report: state.report }); state.lastPreview = w.previewText; out.replaceChildren(h('p', {}, h('strong', {}, `Compatibility (text only): ${fmt(w.compatibilityBefore)} → ${fmt(w.compatibilityAfter)}`)), h('p', { class: 'small muted', text: w.note }), w.changedRequirements.length ? h('ul', { class: 'list small' }, w.changedRequirements.map((c) => h('li', { text: `${c.label}: ${c.from} → ${c.to}` }))) : null, h('h3', { text: 'Preview (your resume is not changed)' }), h('pre', { class: 'preview', text: w.previewText }), h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn small', onclick: () => navigator.clipboard?.writeText(w.previewText) }, 'Copy preview text'), h('button', { type: 'button', class: 'btn small', onclick: async () => { const r0 = state.report; show('scan'); await scanCorrected(w.previewText, r0); } }, 'Scan this preview'))); } catch (e) { out.replaceChildren(h('p', { class: 'error', text: e.message })); } } }, 'Preview with selected')) : null, out);
     }
   } else if (entries.length) $main.append(h('p', { class: 'muted', style: 'margin-top: var(--space-lg)', text: 'Scan a resume against a job posting to see matching library content.' }));
   $main.append(h('h2', { class: 'sec', text: 'All entries' }), h('label', { for: 'lib-q', class: 'visually-hidden', text: 'Search library' }), q, results);
@@ -524,14 +526,14 @@ async function renderHistory() {
 }
 
 // ---------- settings ----------
-function renderSettings() {
+function renderSettings(initialMsg = '') {
   const s = state.settings;
   const hist = h('input', { type: 'checkbox', id: 's-hist', checked: s.saveHistory });
   const dict = h('textarea', { id: 's-dict', style: 'min-height: 120px' }); dict.value = s.userDictionary;
   const skills = h('textarea', { id: 's-skills', style: 'min-height: 120px' }); skills.value = s.customSkills;
   const region = h('select', { id: 's-region' }, [['US', 'American English'], ['GB', 'British English']].map(([v, t]) => h('option', { value: v, selected: s.spellingRegion === v }, t)));
   const cfg = h('textarea', { id: 's-cfg', style: 'min-height: 160px', class: 'mono', placeholder: '{ "readinessWeights": { "compatibility": 60 } }' }); cfg.value = s.config;
-  const msg = h('p', { class: 'status', role: 'status', 'aria-live': 'polite' });
+  const msg = h('p', { class: 'status', role: 'status', 'aria-live': 'polite', text: initialMsg });
   $main.append(h('h1', { class: 'view-title', text: 'Settings' }), h('p', { class: 'intro', text: 'Everything here is stored in this browser. Clearing site data or using "Delete all data" removes it.' }),
     h('div', { class: 'block' },
       h('div', { class: 'cell s12' }, h('label', { style: 'display: flex; gap: var(--space-xs); align-items: center' }, hist, 'Save scans to history on this device')),
@@ -540,8 +542,8 @@ function renderSettings() {
       h('div', { class: 'cell s4' }, h('label', { for: 's-region', text: 'Spelling region' }), region),
       h('div', { class: 'cell s8' }, h('label', { for: 's-cfg', text: 'Scoring weights (JSON, merged over the defaults)' }), cfg, h('p', { class: 'hint', text: 'Defaults: readiness parseability 20, compatibility 50, content 15, formatting 10, consistency 5; credit exact/equivalent 1, contextual 0.6, related 0.25. These are adjustable product estimates, not industry standards.' }))),
     h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn primary', onclick: () => { if (cfg.value.trim()) { try { JSON.parse(cfg.value); } catch { msg.textContent = 'Scoring weights are not valid JSON.'; cfg.setAttribute('aria-invalid', 'true'); return; } } cfg.removeAttribute('aria-invalid'); Object.assign(s, { saveHistory: hist.checked, userDictionary: dict.value, customSkills: skills.value, spellingRegion: region.value, config: cfg.value }); saveSettings(); msg.textContent = 'Saved.'; } }, 'Save settings'),
-      h('button', { type: 'button', class: 'btn', onclick: async () => { const dump = { exportedAt: new Date().toISOString(), settings: s, scans: await store.all('scans'), library: await store.all('library') }; const a = h('a', { href: URL.createObjectURL(new Blob([JSON.stringify(dump)], { type: 'application/json' })), download: 'eleve-ats-data.json' }); document.body.append(a); a.click(); a.remove(); } }, 'Export my data'),
-      h('button', { type: 'button', class: 'btn', onclick: async () => { if (!confirm('Delete all scans, library entries and settings stored by this app in this browser?')) return; await store.wipeAll(); state.report = null; await loadSettings(); msg.textContent = 'All local data deleted.'; } }, 'Delete all data'), msg));
+      h('button', { type: 'button', class: 'btn', onclick: async () => { const dump = { exportedAt: new Date().toISOString(), settings: s, scans: await store.all('scans'), library: await store.all('library') }; const url = URL.createObjectURL(new Blob([JSON.stringify(dump)], { type: 'application/json' })); const a = h('a', { href: url, download: 'eleve-ats-data.json' }); document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 1000); } }, 'Export my data'),
+      h('button', { type: 'button', class: 'btn', onclick: async () => { if (!confirm('Delete all scans, library entries and settings stored by this app in this browser?')) return; await store.wipeAll(); fileBuf = null; fileName = null; state.input = null; state.report = null; state.lastPreview = null; await call('clear').catch(() => {}); await loadSettings(); $main.replaceChildren(); renderSettings('All local data deleted.'); } }, 'Delete all data'), msg));
 }
 
 await loadSettings();

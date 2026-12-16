@@ -15,9 +15,10 @@ import nspell from './vendor/nspell.mjs';
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
 let dataP = null, spellP = null;
-const data = () => (dataP ||= Promise.all([fetch('../src/data/onet.json').then((r) => r.json()), fetch('../src/data/linguist.json').then((r) => r.json())]).then(([onet, linguist]) => ({ onet, linguist })));
-const spell = () => (spellP ||= Promise.all([fetch('./vendor/en.aff').then((r) => r.text()), fetch('./vendor/en.dic').then((r) => r.text())]).then(([aff, dic]) => nspell({ aff, dic })).catch(() => null));
-let last = null; // { input, options, doc }
+const fetchOk = (url, kind) => fetch(url).then((r) => { if (!r.ok) throw new Error(`Failed to load ${url} (HTTP ${r.status})`); return r[kind](); });
+const data = () => (dataP ||= Promise.all([fetchOk('../src/data/onet.json', 'json'), fetchOk('../src/data/linguist.json', 'json')]).then(([onet, linguist]) => ({ onet, linguist })).catch((e) => { dataP = null; throw e; }));
+const spell = () => (spellP ||= Promise.all([fetchOk('./vendor/en.aff', 'text'), fetchOk('./vendor/en.dic', 'text')]).then(([aff, dic]) => nspell({ aff, dic })).catch(() => { spellP = null; return null; }));
+let last = null; // { input, options, report }
 let controller = null;
 
 const opts = async (o = {}) => ({ ...o, data: await data(), pdfjs, spell: await spell() });
@@ -29,23 +30,29 @@ self.onmessage = async (ev) => {
   try {
     if (type === 'warmup') { await Promise.all([data(), spell()]); getTaxonomy(await data()); return reply({ ready: true }); }
     if (type === 'cancel') { controller?.abort(); return reply({ cancelled: true }); }
+    if (type === 'clear') { controller?.abort(); last = null; return reply({ cleared: true }); }
     if (type === 'analyze') {
-      controller = new AbortController();
-      const o = await opts({ ...payload.options, signal: controller.signal, onProgress: (p) => self.postMessage({ id, progress: { phase: p.phase, done: p.done, total: p.total } }) });
+      controller?.abort();
+      const myController = new AbortController();
+      controller = myController;
+      const o = await opts({ ...payload.options, signal: myController.signal, onProgress: (p) => self.postMessage({ id, progress: { phase: p.phase, done: p.done, total: p.total } }) });
       const common = { jobText: payload.input.jobText, jobUrl: payload.input.jobUrl, correctedFrom: payload.input.correctedFrom || undefined };
       const input = payload.input.file ? { file: new Uint8Array(payload.input.file), fileName: payload.input.fileName, ...common } : { text: payload.input.text, ...common };
       const fileCopy = input.file ? input.file.slice() : null;
       const report = await analyze(input, o);
-      last = { input: { ...input, file: fileCopy }, options: o, report };
+      if (!myController.signal.aborted) last = { input: { ...input, file: fileCopy }, options: o, report };
       return reply(report);
     }
     if (type === 'catalog') return reply(ruleCatalog(ALL_RULES));
     if (type === 'search') {
-      if (!last) throw new Error('Run a scan first.');
-      const { tax } = getTaxonomy(last.options.data, last.options.customSkills || []);
-      const doc = await ingestLast();
-      const index = buildSearchIndex(doc, buildResume(doc, tax, { effectiveDate: last.report.effectiveDate }));
-      const operators = PROVIDERS[last.report.provider?.id]?.facts?.find((f) => f.key === 'boolean')?.operators || null;
+      const rep = payload?.report || last?.report;
+      if (!rep) throw new Error('Run a scan first.');
+      const d = await data();
+      const sameAsLast = last && last.report?.inputHashes?.resume === rep.inputHashes?.resume && last.report?.effectiveDate === rep.effectiveDate;
+      const { tax } = getTaxonomy(d, sameAsLast ? (last.options.customSkills || []) : []);
+      const doc = sameAsLast ? await ingestLast() : { ...rep.document, lines: rep.document.lines || [] };
+      const index = buildSearchIndex(doc, buildResume(doc, tax, { effectiveDate: rep.effectiveDate }));
+      const operators = PROVIDERS[rep.provider?.id]?.facts?.find((f) => f.key === 'boolean')?.operators || null;
       return reply({ exact: runQuery(payload.query, index, { mode: 'exact', tax, operators }), synonyms: runQuery(payload.query, index, { mode: 'synonyms', tax, operators }) });
     }
     if (type === 'library-import') {
@@ -57,11 +64,11 @@ self.onmessage = async (ev) => {
     }
     if (type === 'library-search') { const o = await opts(); return reply(searchLibrary(payload.entries, payload.report || last?.report, getTaxonomy(o.data).tax, { query: payload.query })); }
     if (type === 'whatif') {
-      if (!last) throw new Error('Run a scan first.');
-      const r = last.report;
+      const rep = payload?.report || last?.report;
+      if (!rep) throw new Error('Run a scan first.');
       let verified = [];
-      if (payload?.entries?.length && r.requirements) { const o = await opts(); verified = searchLibrary(payload.entries, r, getTaxonomy(o.data).tax).results.map((x) => x.requirementId); }
-      return reply({ fixes: ruleFixImpacts(r), unresolvable: unresolvable(r), requirements: requirementImpacts(r), best: bestAttainable(r, verified), libraryEvidenced: verified.length });
+      if (payload?.entries?.length && rep.requirements) { const o = await opts(); verified = searchLibrary(payload.entries, rep, getTaxonomy(o.data).tax).results.map((x) => x.requirementId); }
+      return reply({ fixes: ruleFixImpacts(rep), unresolvable: unresolvable(rep), requirements: requirementImpacts(rep), best: bestAttainable(rep, verified), libraryEvidenced: verified.length });
     }
     if (type === 'ingest-text') {
       const doc = await ingest(new Uint8Array(payload.file), { fileName: payload.name, pdfjs });
@@ -69,10 +76,13 @@ self.onmessage = async (ev) => {
       return reply({ text: doc.lines.filter((l) => !l.hidden).map((l) => l.text).join('\n') });
     }
     if (type === 'whatif-add') {
-      if (!last) throw new Error('Run a scan first.');
+      const rep = payload?.report;
+      if (!last || (rep && (last.report?.inputHashes?.resume !== rep.inputHashes?.resume || last.report?.inputHashes?.job !== rep.inputHashes?.job))) {
+        throw new Error('Rescan the resume with the job posting to preview library additions.');
+      }
       const doc = await ingestLast();
       const { signal, onProgress, ...rest } = last.options;
-      return reply(await simulateAdditions(last.report, doc.lines.filter((l) => !l.hidden), payload.entries, { jobText: last.input.jobText }, rest));
+      return reply(await simulateAdditions(last.report, doc.lines.filter((l) => !l.hidden), payload.entries, { jobText: last.input.jobText, jobUrl: last.input.jobUrl }, rest));
     }
     if (type === 'compare') return reply(compareReports(payload.a, payload.b));
     throw new Error('Unknown request ' + type);

@@ -12,8 +12,26 @@ import { strongestForJob } from '../src/compare.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
-const flag = (n) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : null; };
-const has = (n) => args.includes(n);
+const VALUE_FLAGS = new Set(['--job', '--job-url', '--date', '--format', '--profile', '--provider', '--out', '--batch']);
+const BOOL_FLAGS = new Set(['--help', '--redact', '--no-spell']);
+const flags = new Map();
+const positional = [];
+for (let i = 0; i < args.length; i++) {
+  const a = args[i];
+  if (VALUE_FLAGS.has(a)) {
+    const v = args[++i];
+    if (v == null || (v.startsWith('--') && (VALUE_FLAGS.has(v) || BOOL_FLAGS.has(v)))) { console.error(`Missing value for ${a}`); process.exit(1); }
+    flags.set(a, v);
+  } else if (BOOL_FLAGS.has(a)) {
+    flags.set(a, true);
+  } else if (a.startsWith('--')) {
+    console.error(`Unknown option: ${a}`); process.exit(1);
+  } else {
+    positional.push(a);
+  }
+}
+const flag = (n) => (typeof flags.get(n) === 'string' ? flags.get(n) : null);
+const has = (n) => flags.has(n);
 if (!args.length || has('--help')) { console.log(readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').slice(1, 6).join('\n').replace(/^\/\/ ?/gm, '')); process.exit(0); }
 
 const data = { onet: JSON.parse(readFileSync(join(ROOT, 'src/data/onet.json'))), linguist: JSON.parse(readFileSync(join(ROOT, 'src/data/linguist.json'))) };
@@ -34,7 +52,8 @@ if (flag('--batch')) {
   for (const f of readdirSync(dir).sort()) { const p = join(dir, f); if (!statSync(p).isFile()) continue; const r = await scan(p); reports.push(r); console.log([f, r.status, 'readiness=' + (r.scores.readiness?.score ?? '—'), 'compat=' + (r.scores.compatibility?.score ?? '—'), 'fails=' + r.rules.filter((x) => x.status === 'fail').length].join('\t')); }
   if (jobText) console.log('\n' + JSON.stringify(strongestForJob(reports), null, 2));
 } else {
-  let report = await scan(args[0]);
+  if (!positional[0]) { console.error('Missing resume path (or "-" for stdin). Run with --help for usage.'); process.exit(1); }
+  let report = await scan(positional[0]);
   if (has('--redact')) report = redact(report);
   const fmt = flag('--format') || 'md';
   const out = fmt === 'json' ? JSON.stringify(report, null, 2) : fmt === 'txt' ? toText(report) : toMarkdown(report);

@@ -2,8 +2,19 @@
 // contact details and resume line text before sharing.
 export function redact(report) {
   const r = structuredClone(report);
-  const secrets = [...(r.resume.contact.emails || []), ...(r.resume.contact.phones || []), r.resume.contact.name, ...(r.resume.contact.urls || []), r.input.fileName].filter(Boolean);
-  const scrub = (s) => { if (typeof s !== 'string') return s; let t = s; for (const x of secrets) t = t.split(x).join('[redacted]'); return t; };
+  const secrets = [
+    ...(r.resume.contact.emails || []),
+    ...(r.resume.contact.phones || []),
+    r.resume.contact.name,
+    ...(r.resume.contact.locations || []),
+    ...(r.resume.contact.urls || []),
+    r.resume.contact.linkedin,
+    r.resume.contact.github,
+    r.resume.contact.portfolio,
+    r.input.fileName,
+  ].filter((x) => typeof x === 'string' && x.length >= 2);
+  const secretRes = [...new Set(secrets)].sort((a, b) => b.length - a.length).map((x) => new RegExp(x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'));
+  const scrub = (s) => { if (typeof s !== 'string') return s; let t = s; for (const re of secretRes) t = t.replace(re, '[redacted]'); return t; };
   r.resume.contact = { name: '[redacted]', emails: [], phones: [], locations: [], urls: [], linkedin: null, github: null, portfolio: null };
   r.document.lines = r.document.lines.map((l) => ({ ...l, text: '[redacted]' }));
   r.document.links = [];
@@ -14,6 +25,12 @@ export function redact(report) {
   r.recommendations = walk(r.recommendations).map((x) => ({ ...x, items: hideSpans(x.items) }));
   r.requirements = r.requirements && walk(r.requirements).map((x) => ({ ...x, evidence: hideSpans(x.evidence) }));
   if (r.resume.summary) r.resume.summary = { ...r.resume.summary, text: '[redacted]' };
+  if (r.resume.headline) r.resume.headline = '[redacted]';
+  if (Array.isArray(r.resume.sections)) r.resume.sections = r.resume.sections.map((s) => ({ ...s, heading: scrub(s.heading) }));
+  if (Array.isArray(r.resume.experience)) r.resume.experience = r.resume.experience.map((e) => ({ ...e, employer: e.employer ? '[redacted]' : null, location: e.location ? '[redacted]' : null }));
+  if (Array.isArray(r.resume.education)) r.resume.education = r.resume.education.map((e) => ({ ...e, institution: e.institution ? '[redacted]' : null }));
+  if (Array.isArray(r.resume.projects)) r.resume.projects = r.resume.projects.map((p) => ({ ...p, title: p.title ? '[redacted]' : null }));
+  if (Array.isArray(r.resume.certifications)) r.resume.certifications = r.resume.certifications.map((c) => ({ ...c, text: '[redacted]' }));
   r.searches = null;
   r.redacted = true;
   return r;

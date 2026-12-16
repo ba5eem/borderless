@@ -32,8 +32,8 @@ export function spellCheckLines(lines, spell, { exempt = new Set(), userWords = 
       const atStart = m.index === 0 || /^[\s•\-–*]*$/.test(text.slice(0, m.index)) || /[.!?:]\s*$/.test(text.slice(0, m.index));
       if (/^[A-Z]/.test(w) && !atStart) continue; // proper nouns mid-sentence
       if (ok(w) || ok(lower)) {
-        if (region === 'US' && BRITISH_AMERICAN.has(lower)) regional.push({ lineIndex: li, word: w, variant: 'british', suggestion: BRITISH_AMERICAN.get(lower) });
-        if (region === 'GB' && AMERICAN_BRITISH.has(lower)) regional.push({ lineIndex: li, word: w, variant: 'american', suggestion: AMERICAN_BRITISH.get(lower) });
+        if (BRITISH_AMERICAN.has(lower)) regional.push({ lineIndex: li, word: w, variant: 'british', suggestion: BRITISH_AMERICAN.get(lower) });
+        if (AMERICAN_BRITISH.has(lower)) regional.push({ lineIndex: li, word: w, variant: 'american', suggestion: AMERICAN_BRITISH.get(lower) });
         continue;
       }
       if (BRITISH_AMERICAN.has(lower)) { regional.push({ lineIndex: li, word: w, variant: 'british', suggestion: BRITISH_AMERICAN.get(lower) }); continue; }

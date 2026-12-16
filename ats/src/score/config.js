@@ -18,6 +18,22 @@ export const DEFAULT_CONFIG = {
 };
 export function mergeConfig(user = {}) {
   const c = structuredClone(DEFAULT_CONFIG);
-  for (const [k, v] of Object.entries(user || {})) c[k] = v && typeof v === 'object' && !Array.isArray(v) ? { ...c[k], ...v } : v;
+  if (user == null) return c;
+  if (typeof user !== 'object' || Array.isArray(user)) throw new Error('Scoring config must be a JSON object.');
+  for (const [k, v] of Object.entries(user)) {
+    if (!Object.hasOwn(DEFAULT_CONFIG, k)) continue;
+    const def = DEFAULT_CONFIG[k];
+    if (def && typeof def === 'object') {
+      if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Error(`Config "${k}" must be an object.`);
+      for (const [sk, sv] of Object.entries(v)) {
+        if (!Object.hasOwn(def, sk)) continue;
+        if (typeof sv !== 'number' || !Number.isFinite(sv) || sv < 0) throw new Error(`Config "${k}.${sk}" must be a non-negative number.`);
+        c[k][sk] = sv;
+      }
+    } else {
+      if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) throw new Error(`Config "${k}" must be a non-negative number.`);
+      c[k] = v;
+    }
+  }
   return c;
 }

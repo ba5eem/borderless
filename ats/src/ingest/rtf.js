@@ -60,7 +60,7 @@ export function ingestRtf(bytes, meta, limits) {
     }
     if (ch === '\\') {
       const nx = src[i + 1];
-      if (nx === '\'') { const hex = src.substr(i + 2, 2); if (ucSkip > 0) ucSkip--; else if (!state.skip) pendingBytes.push(parseInt(hex, 16)); i += 4; continue; }
+      if (nx === '\'') { const hex = src.slice(i + 2, i + 4); if (ucSkip > 0) ucSkip--; else if (!state.skip && /^[0-9a-f]{2}$/i.test(hex)) pendingBytes.push(parseInt(hex, 16)); i += 4; continue; }
       if (nx === '*') { state.skip = true; i += 2; continue; }
       if (nx === '\\' || nx === '{' || nx === '}') { flushBytes(); emit(nx); i += 2; continue; }
       if (nx === '~') { flushBytes(); emit('\u00A0'); i += 2; continue; }
@@ -110,7 +110,7 @@ export function ingestRtf(bytes, meta, limits) {
         case 'f': state.f = param; break;
         case 'plain': state.b = false; state.i = false; state.fs = 24; state.v = false; state.cf = 0; break;
         case 'uc': state.uc = param ?? 1; break;
-        case 'u': { let cp = param; if (cp < 0) cp += 65536; emit(String.fromCharCode(cp)); ucSkip = state.uc; break; }
+        case 'u': { if (param == null) break; let cp = param; if (cp < 0) cp += 65536; if (cp > 0 && cp <= 0xFFFF) emit(String.fromCharCode(cp)); ucSkip = state.uc; break; }
         case 'emdash': emit('—'); break; case 'endash': emit('–'); break; case 'bullet': emit('•'); break;
         case 'lquote': emit('‘'); break; case 'rquote': emit('’'); break; case 'ldblquote': emit('“'); break; case 'rdblquote': emit('”'); break;
         case 'cols': if (param > 1) doc.layout.columns.push({ section: doc.layout.columns.length + 1, count: param, source: '\\cols' }); break;

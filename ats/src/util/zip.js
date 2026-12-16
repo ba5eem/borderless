@@ -23,6 +23,7 @@ export function readZipDirectory(bytes, limits = ZIP_LIMITS) {
   let p = cdOff;
   const dec = new TextDecoder('utf-8');
   for (let k = 0; k < count; k++) {
+    if (p + 46 > bytes.length) throw new ZipError('Truncated central directory record', 'corrupt');
     if (dv.getUint32(p, true) !== 0x02014b50) throw new ZipError('Bad central directory record', 'corrupt');
     const flags = dv.getUint16(p + 8, true);
     const method = dv.getUint16(p + 10, true);
@@ -32,9 +33,11 @@ export function readZipDirectory(bytes, limits = ZIP_LIMITS) {
     const extraLen = dv.getUint16(p + 30, true);
     const commentLen = dv.getUint16(p + 32, true);
     const localOff = dv.getUint32(p + 42, true);
+    const recEnd = p + 46 + nameLen + extraLen + commentLen;
+    if (recEnd > bytes.length) throw new ZipError('Truncated central directory entry', 'corrupt');
     const name = dec.decode(bytes.subarray(p + 46, p + 46 + nameLen));
     entries.set(name, { name, flags, method, compSize, size, localOff, encrypted: (flags & 1) === 1 });
-    p += 46 + nameLen + extraLen + commentLen;
+    p = recEnd;
   }
   return entries;
 }
@@ -45,13 +48,18 @@ export async function readZipEntry(bytes, entry, limits = ZIP_LIMITS, budget = {
   if (o + 30 > bytes.length || dv.getUint32(o, true) !== 0x04034b50) throw new ZipError('Bad local header for ' + entry.name, 'corrupt');
   if (entry.encrypted) throw new ZipError('ZIP entry is encrypted', 'encrypted');
   const start = o + 30 + dv.getUint16(o + 26, true) + dv.getUint16(o + 28, true);
+  if (start > bytes.length || start + entry.compSize > bytes.length) throw new ZipError('Truncated ZIP entry ' + entry.name, 'corrupt');
   const data = bytes.subarray(start, start + entry.compSize);
-  if (data.length !== entry.compSize) throw new ZipError('Truncated ZIP entry ' + entry.name, 'corrupt');
   if (entry.size > limits.maxEntryBytes) throw new ZipError(`ZIP entry ${entry.name} declares ${entry.size} bytes (limit exceeded)`, 'limits');
   if (entry.compSize > 0 && entry.size / entry.compSize > limits.maxRatio && entry.size > 1024 * 1024) throw new ZipError(`Suspicious compression ratio in ${entry.name}`, 'limits');
+  const remaining = limits.maxTotalBytes - budget.used;
+  if (remaining <= 0) throw new ZipError('Total decompressed size limit exceeded', 'limits');
   let out;
-  if (entry.method === 0) out = data.slice();
-  else if (entry.method === 8) out = await inflateCapped(data, Math.min(limits.maxEntryBytes, limits.maxTotalBytes - budget.used));
+  if (entry.method === 0) {
+    if (data.length > limits.maxEntryBytes || data.length > remaining) throw new ZipError('Total decompressed size limit exceeded', 'limits');
+    out = data.slice();
+  }
+  else if (entry.method === 8) out = await inflateCapped(data, Math.min(limits.maxEntryBytes, remaining));
   else throw new ZipError(`Unsupported ZIP compression method ${entry.method}`, 'unsupported');
   budget.used += out.length;
   if (budget.used > limits.maxTotalBytes) throw new ZipError('Total decompressed size limit exceeded', 'limits');
