@@ -29,6 +29,8 @@ export function passesCodeFilter(p, profile) {
 }
 
 const US = /\b(us|u\.s\.|usa|united states|north america|americas)\b/i;
+const EXCLUDE_SPLIT = /\b(?:except|exclud(?:ing|ed)?|not in|outside(?:\s+of)?)\b/i;
+const AMBIGUOUS_REV = new Set(['pacific', 'atlantic', 'north', 'south', 'east', 'west', 'central']);
 
 /**
  * Can this person apply, from a worldwide label: 'yes', 'maybe' or 'no'.
@@ -41,9 +43,19 @@ export function eligibility(label, profile) {
   if (label.scope === 'unclear') return 'maybe';
   const regions = (label.regions ?? []).map(norm);
   const mine = [...words(profile.regions), norm(profile.livesIn)].filter(Boolean);
-  // Whole words only: "us" must not match inside "australia".
-  if (regions.some((r) => mine.some((m) => has(r, m) || has(m, r)))) return 'yes';
-  if (profile.usAuthorized && regions.some((r) => US.test(r))) return 'maybe';
+  const lives = norm(profile.livesIn);
+  const matchesRegion = (r, m) => has(r, m) || (!AMBIGUOUS_REV.has(r) && has(m, r));
+  for (const r of regions) {
+    if (EXCLUDE_SPLIT.test(r)) {
+      const [inc, exc] = r.split(EXCLUDE_SPLIT);
+      if (exc && ((lives && has(exc, lives)) || mine.some((m) => has(exc, m)))) return 'no';
+      if (inc && mine.some((m) => matchesRegion(inc.trim(), m))) return 'yes';
+      continue;
+    }
+    // Whole words only: "us" must not match inside "australia".
+    if (mine.some((m) => matchesRegion(r, m))) return 'yes';
+  }
+  if (profile.usAuthorized && regions.some((r) => !EXCLUDE_SPLIT.test(r) && US.test(r))) return 'maybe';
   return 'no';
 }
 

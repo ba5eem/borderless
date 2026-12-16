@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import crypto from 'node:crypto';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { connect } from './db.js';
 import { pulseCache, openCache, labelsCache, companyDetail, listPostings, postingDetail, postingsByIds, careersPages, careersPageText } from './api.js';
 import { createAuth, sessionCookie, cookieName, readCookie, rateLimiter } from './auth.js';
@@ -215,7 +215,8 @@ export function createServer(db, { webDir = WEB_DIR, auth = createAuth(db), admi
           if (!ids.length || ids.length > 100 || !ids.every((x) => /^\d{1,18}$/.test(x))) return send(400, { error: 'ids is 1 to 100 posting ids, comma separated' });
           return send(200, await postingsByIds(db, ids), { cache: 'public, max-age=300' });
         }
-        if (q.since && !/^\d{4}-\d{2}-\d{2}$/.test(q.since)) return send(400, { error: 'since must be YYYY-MM-DD' });
+        const isIsoDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s + 'T00:00:00Z')) && new Date(s + 'T00:00:00Z').toISOString().slice(0, 10) === s;
+        if (q.since && !isIsoDate(q.since)) return send(400, { error: 'since must be YYYY-MM-DD' });
         if (q.company && !COMPANY_ID.test(q.company)) return send(400, { error: 'company is a company id' });
         if (q.before && !/^\d{1,18}$/.test(q.before)) return send(400, { error: 'before is a posting id' });
         if (q.state && !['open', 'closed', 'all'].includes(q.state)) return send(400, { error: 'state is open, closed or all' });
@@ -308,10 +309,15 @@ export function createServer(db, { webDir = WEB_DIR, auth = createAuth(db), admi
 
 // The nightly run is late if the last finished one is older than this.
 const STALE_AFTER_HOURS = 36;
+// A scan left in 'running' past TimeoutStartSec (2h) likely crashed (SIGKILL / OOM / reboot).
+const STUCK_RUNNING_HOURS = 3;
 
 export async function health(db, now = new Date()) {
   const { rows: [last] } = await db.query(
     `SELECT id, day, status, finished_at, stats FROM scan_runs WHERE status <> 'running' AND only_companies IS NULL ORDER BY id DESC LIMIT 1`,
+  );
+  const { rows: [running] } = await db.query(
+    `SELECT id, day, started_at FROM scan_runs WHERE status = 'running' ORDER BY id DESC LIMIT 1`,
   );
   const { rows: [counts] } = await db.query(
     `SELECT (SELECT count(*)::int FROM postings WHERE closed_on IS NULL) AS open_postings,
@@ -331,20 +337,35 @@ export async function health(db, now = new Date()) {
     const s = last.stats ?? {};
     if (s.boards && s.board_errors / s.boards > 0.5) { status = 'failing'; problems.push(`${s.board_errors} of ${s.boards} boards failed`); }
   }
+  if (running) {
+    const runningHours = (now - new Date(running.started_at)) / 3_600_000;
+    if (runningHours > STUCK_RUNNING_HOURS) {
+      status = 'failing';
+      problems.push(`scan stuck in running state for ${Math.round(runningHours)} hours`);
+    }
+  }
+  const publicStats = last?.stats ? (({ error: _e, ...rest }) => rest)(last.stats) : null;
   return {
     status,
     problems,
-    last_scan: last ? { day: last.day, status: last.status, finished_at: last.finished_at, stats: last.stats } : null,
+    last_scan: last ? { day: last.day, status: last.status, finished_at: last.finished_at, stats: publicStats } : null,
     ...counts,
   };
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const db = connect();
   const port = Number(process.env.PORT) || 3000;
   const host = process.env.HOST || '127.0.0.1';
-  createServer(db).listen(port, host, () => console.log(`Borderless listening on http://${host}:${port}`));
-  const stop = () => { db.end().finally(() => process.exit(0)); };
+  const server = createServer(db).listen(port, host, () => console.log(`Borderless listening on http://${host}:${port}`));
+  let stopping = false;
+  const stop = () => {
+    if (stopping) return;
+    stopping = true;
+    const force = setTimeout(() => process.exit(1), 10_000);
+    force.unref();
+    server.close(() => { db.end().finally(() => process.exit(0)); });
+  };
   process.on('SIGTERM', stop);
   process.on('SIGINT', stop);
 }

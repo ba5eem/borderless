@@ -1,6 +1,6 @@
 [Unit]
 Description=Borderless nightly scan of every job board and careers page
-After=network-online.target postgresql.service
+After=network-online.target postgresql.service borderless-weekly.service
 Wants=network-online.target
 
 [Service]

@@ -44,7 +44,7 @@ async function discover(opts) {
   const results = await pool(todo, Number(opts.concurrency) || 12, async (c) => {
     let r;
     try {
-      r = await discoverCompany(c);
+      r = await discoverCompany(c, overrides[c.id]);
     } catch (err) {
       r = { boards: [], page: null, errors: [`discovery failed: ${err.message}`] };
     }
@@ -55,7 +55,11 @@ async function discover(opts) {
   });
   if (process.stderr.isTTY) process.stderr.write('\n');
 
-  const merged = { ...previous, ...Object.fromEntries(results) };
+  const validIds = new Set(companies.map((c) => c.id));
+  const keptPrevious = only
+    ? Object.fromEntries(Object.entries(previous).filter(([id]) => validIds.has(id)))
+    : {};
+  const merged = { ...keptPrevious, ...Object.fromEntries(results) };
   const sorted = Object.fromEntries(Object.keys(merged).sort().map((k) => [k, merged[k]]));
   const all = Object.values(sorted);
   const summary = {
@@ -73,13 +77,15 @@ async function discover(opts) {
     summary.by_platform[b.platform] = (summary.by_platform[b.platform] ?? 0) + 1;
     summary.by_method[b.found_via] = (summary.by_method[b.found_via] ?? 0) + 1;
   }
-  fs.writeFileSync(outPath, JSON.stringify({
+  const tmpPath = `${outPath}.tmp.${process.pid}`;
+  fs.writeFileSync(tmpPath, JSON.stringify({
     generated_on: today,
     generated_by: 'scanner/src/cli.js discover',
     note: 'open_jobs is the count seen when the board was checked, not a live number.',
     summary,
     companies: sorted,
   }, null, 2) + '\n');
+  fs.renameSync(tmpPath, outPath);
   console.log(JSON.stringify(summary, null, 2));
 }
 

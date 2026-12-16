@@ -84,7 +84,7 @@ async function probe(company) {
     }
     for (const c of candidates) {
       const hay = c.texts.join('\n').toLowerCase();
-      const domain = domains.find((d) => hay.includes(d));
+      const domain = domains.find((d) => new RegExp(`(^|[^a-z0-9.-])${escapeRe(d)}([^a-z0-9-]|$)`, 'i').test(hay));
       if (domain) hits.push({ platform: c.platform, token: c.token, evidence: `${c.named}; mentions ${domain}` });
       else guesses.push({ platform: c.platform, token: c.token, evidence: `${c.named}; does not mention ${domains.join(' or ') || 'the company domain'}` });
     }
@@ -99,17 +99,18 @@ async function probe(company) {
  * Keeps looking past a board that is empty or unreadable (seed URLs go stale), and returns
  * the boards that have openings, or, if none do, the readable empty ones.
  */
-export async function discoverCompany(company) {
+export async function discoverCompany(company, override = null) {
   const errors = [];
   const seen = new Map();
   const careers = company.careers ?? {};
+  const blocked = new Set([...(override?.remove ?? []), ...(override?.reject ?? [])].map((k) => k.toLowerCase()));
   let page = null;
   let guesses = [];
 
   async function consider(boards, foundVia) {
     for (const b of boards) {
       const key = `${b.platform}:${b.token.toLowerCase()}`;
-      if (seen.has(key)) continue;
+      if (seen.has(key) || blocked.has(key)) continue;
       try {
         const jobs = await fetchJobs(b.platform, b.token, { preview: true });
         seen.set(key, { platform: b.platform, token: b.token, foundVia, evidence: b.evidence ?? null, jobs: jobs.total });
@@ -123,7 +124,12 @@ export async function discoverCompany(company) {
   const boardsIn = (html, finalUrl) => {
     const boards = findBoards(`${finalUrl} ${html}`);
     if (/teamtailor-cdn\.com/.test(html)) {
-      try { boards.push({ platform: 'teamtailor', token: new URL(finalUrl).host }); } catch { /* bad url */ }
+      try {
+        const host = new URL(finalUrl).host;
+        if (!host.toLowerCase().endsWith('.teamtailor.com') && host.toLowerCase() !== 'teamtailor.com') {
+          boards.push({ platform: 'teamtailor', token: host });
+        }
+      } catch { /* bad url */ }
     }
     return boards;
   };
@@ -189,7 +195,7 @@ export const KNOWN_PLATFORMS = Object.keys(PLATFORMS);
 export async function applyOverride(result, override) {
   if (!override) return result;
   const lower = (list) => new Set((list ?? []).map((k) => k.toLowerCase()));
-  const drop = lower(override.remove);
+  const drop = lower([...(override.remove ?? []), ...(override.reject ?? [])]);
   const reviewed = lower([...(override.reject ?? []), ...(override.add ?? []).map((a) => `${a.platform}:${a.token}`)]);
   const key = (b) => `${b.platform}:${b.token}`.toLowerCase();
   const boards = result.boards.filter((b) => !drop.has(key(b)));

@@ -224,7 +224,7 @@ export const PLATFORMS = {
       const host = token.includes('.') ? token : `${token}.teamtailor.com`;
       const { html: xml } = await getHtml(`https://${host}/jobs.rss`);
       const tag = (s, name) => {
-        const m = s.match(new RegExp(`<${name}>([\\s\\S]*?)</${name}>`));
+        const m = s.match(new RegExp(`<${name}(?:\\s[^>]*)?>([\\s\\S]*?)</${name}>`));
         return m ? decodeEntities(m[1].replace(/^<!\[CDATA\[|\]\]>$/g, '')).trim() : '';
       };
       return [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].map(([, it]) => {
@@ -260,7 +260,7 @@ export const PLATFORMS = {
         for (const j of page) {
           if (!j.externalPath) continue;
           out.push({
-            externalId: j.bulletFields?.[0] || j.externalPath,
+            externalId: j.externalPath,
             title: j.title,
             url: `${base}/${site}${j.externalPath}`,
             location: j.locationsText ?? '',
@@ -268,7 +268,7 @@ export const PLATFORMS = {
             workplace: workplaceFrom(j.remoteType ?? j.locationsText),
             description: '', // list endpoint has no body
             postedAt: null,  // only relative text ("Posted 2 Days Ago"); first_seen is used instead
-            raw: { externalPath: j.externalPath, postedOn: j.postedOn, remoteType: j.remoteType ?? null },
+            raw: { externalPath: j.externalPath, bulletFields: j.bulletFields ?? null, postedOn: j.postedOn, remoteType: j.remoteType ?? null },
           });
         }
         if (offset === 0) total = data.total ?? Infinity; // later pages report total 0

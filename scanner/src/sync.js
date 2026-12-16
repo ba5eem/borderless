@@ -39,7 +39,7 @@ export async function syncCatalog(pool, companies, jobBoards, { removed = [] } =
       for (const b of entry.boards ?? []) {
         const { rows } = await c.query(
           `INSERT INTO boards (platform, token) VALUES ($1, $2)
-           ON CONFLICT (platform, lower(token)) DO UPDATE SET active = true
+           ON CONFLICT (platform, lower(token)) DO UPDATE SET active = true, token = EXCLUDED.token
            RETURNING id`,
           [b.platform, b.token],
         );
@@ -50,7 +50,9 @@ export async function syncCatalog(pool, companies, jobBoards, { removed = [] } =
       if (!(entry.boards ?? []).length && entry.careers_page?.url) {
         await c.query(
           `INSERT INTO careers_pages (company_id, url, final_url) VALUES ($1, $2, $3)
-           ON CONFLICT (company_id) DO UPDATE SET url = $2, final_url = $3`,
+           ON CONFLICT (company_id) DO UPDATE
+           SET url = EXCLUDED.url,
+               final_url = CASE WHEN careers_pages.url IS DISTINCT FROM EXCLUDED.url THEN EXCLUDED.final_url ELSE careers_pages.final_url END`,
           [companyId, entry.careers_page.url, entry.careers_page.final_url ?? null],
         );
       } else {
