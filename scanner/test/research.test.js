@@ -264,7 +264,7 @@ test('keys in custom server addresses are refused, and ones stored before are re
   const { rows: [{ id: uid }] } = await db.query('SELECT id FROM users WHERE email = $1', [OWNER]);
   await db.query(`INSERT INTO mcp_providers (id, user_id, name, url, enabled) VALUES ('c-old1', $1, 'Old', 'https://jobs.example.test/mcp?format=json&api_key=DEMO', true),
     ('c-old2', $1, 'Fine', 'https://jobs.example.test/mcp?format=json', true)`, [uid]);
-  await db.query(fs.readFileSync(new URL('../db/migrations/008_mcp_url_secrets.sql', import.meta.url), 'utf8'));
+  await db.query(fs.readFileSync(new URL('../db/migrations/009_mcp_url_secrets.sql', import.meta.url), 'utf8'));
   const { rows } = await db.query(`SELECT id, url, enabled, last_error FROM mcp_providers WHERE id IN ('c-old1', 'c-old2') ORDER BY id`);
   assert.equal(rows[0].url, 'https://jobs.example.test/mcp');
   assert.equal(rows[0].enabled, false);
