@@ -10,7 +10,9 @@ import { connect, migrate } from '../src/db.js';
 import { createServer } from '../src/server.js';
 import { createAuth, rateLimiter } from '../src/auth.js';
 import { createResearch } from '../src/research.js';
-import { blockedAddress, checkUrl, publicAddress, parseRpc, discover, UnsafeUrl } from '../src/mcp.js';
+import { EventEmitter } from 'node:events';
+import { PassThrough } from 'node:stream';
+import { blockedAddress, checkUrl, publicAddress, parseRpc, discover, sseReader, UnsafeUrl, McpError } from '../src/mcp.js';
 import { PRESETS, NEVER } from '../src/providers.js';
 
 // ---------- unit: SSRF guard ----------
@@ -45,7 +47,83 @@ test('JSON-RPC replies are read from plain JSON or server-sent events', () => {
   assert.deepEqual(parseRpc('{"jsonrpc":"2.0","id":1,"result":{"tools":[]}}', 'application/json').result, { tools: [] });
   const sse = 'event: message\ndata: {"jsonrpc":"2.0","method":"notifications/progress"}\n\nevent: message\ndata: {"jsonrpc":"2.0","id":2,"result":{"ok":true}}\n\n';
   assert.deepEqual(parseRpc(sse, 'text/event-stream').result, { ok: true });
+  assert.deepEqual(parseRpc(sse, 'text/event-stream', 2).result, { ok: true });
+  assert.throws(() => parseRpc(sse, 'text/event-stream', 3), 'only the reply to the request counts');
+  assert.throws(() => parseRpc('{"jsonrpc":"2.0","id":7,"result":{}}', 'application/json', 1));
   assert.throws(() => parseRpc('<html>', 'text/html'));
+});
+
+// An in-memory stand-in for https.request: `reply(msg)` → { status, headers, chunks, open }.
+// With open: true the stream never ends, as some servers keep an event stream open.
+const publicDns = async () => [{ address: '93.184.216.34', family: 4 }];
+function transport(reply) {
+  const seen = [];
+  const request = (opts, cb) => {
+    const req = new EventEmitter();
+    let open = null; // an open socket keeps the process alive; this stands in for it
+    req.destroy = (err) => { clearTimeout(open); req.destroyed = true; if (err) req.emit('error', err); };
+    opts.signal?.addEventListener('abort', () => { clearTimeout(open); req.emit('error', opts.signal.reason); });
+    req.end = (body) => setImmediate(() => {
+      const msg = JSON.parse(body);
+      seen.push(msg);
+      const r = reply(msg);
+      const res = new PassThrough();
+      res.statusCode = r.status ?? 200;
+      res.headers = { 'content-type': 'application/json', ...(r.headers ?? {}) };
+      cb(res);
+      for (const c of r.chunks ?? []) res.write(c);
+      if (r.open) open = setTimeout(() => {}, 5000); else res.end();
+    });
+    return req;
+  };
+  return { request, seen };
+}
+const TOOLS = { tools: [{ name: 'search_jobs', description: 'search', annotations: { readOnlyHint: true } }] };
+const json = (body, extra = {}) => ({ chunks: [JSON.stringify(body)], ...extra });
+const normal = (msg, { list = TOOLS, id = msg.id } = {}) => {
+  if (msg.method === 'initialize') return json({ jsonrpc: '2.0', id, result: { protocolVersion: '2025-06-18', serverInfo: { name: 'fake' } } });
+  if (msg.method === 'notifications/initialized') return { status: 202, chunks: [] };
+  return json({ jsonrpc: '2.0', id, result: list });
+};
+const disc = (reply, o = {}) => discover('https://jobs.example.test/mcp', { lookup: publicDns, request: transport(reply).request, timeoutMs: 500, ...o });
+
+test('discovery: a normal handshake lists the tools', async () => {
+  const r = await disc((m) => normal(m));
+  assert.equal(r.status, 'ok');
+  assert.deepEqual(r.tools.map((t) => t.name), ['search_jobs']);
+  assert.equal(r.serverInfo.name, 'fake');
+});
+
+test('discovery fails on replies to another request, failed notifications and missing tool lists (#115)', async () => {
+  await assert.rejects(disc((m) => normal(m, { id: 99 })), McpError, 'reply ids must match');
+  await assert.rejects(disc((m) => (m.method === 'notifications/initialized' ? { status: 500, chunks: ['boom'] } : normal(m))), /HTTP 500 from notifications\/initialized/);
+  await assert.rejects(disc((m) => normal(m, { list: {} })), /no tools list/, 'a missing tools field is not an empty server');
+  await assert.rejects(disc((m) => (m.method === 'initialize' ? json({ jsonrpc: '2.0', id: m.id, result: {} }) : normal(m))), /protocol version/);
+  const empty = await disc((m) => normal(m, { list: { tools: [] } }));
+  assert.equal(empty.status, 'ok');
+  assert.deepEqual(empty.tools, [], 'a genuine empty list is fine');
+  assert.equal((await disc((m) => (m.method === 'initialize' ? { status: 401, chunks: [] } : normal(m)))).status, 'auth_required');
+});
+
+test('discovery reads server-sent events as they arrive, even when the stream stays open (#116)', async () => {
+  const sse = { 'content-type': 'text/event-stream' };
+  const ev = (o) => `event: message\ndata: ${JSON.stringify(o)}\n\n`;
+  // Split frames, a notification and a reply to another id first, and the stream never ends.
+  const r = await disc((m) => {
+    if (m.method === 'notifications/initialized') return { status: 202, chunks: [] };
+    const body = normal(m).chunks[0];
+    const frames = ev({ jsonrpc: '2.0', method: 'notifications/progress', params: {} }) + ev({ jsonrpc: '2.0', id: 999, result: {} }) + `event: message\ndata: ${body}\n\n`;
+    return { headers: sse, chunks: [frames.slice(0, 7), frames.slice(7, 60), frames.slice(60)], open: true };
+  });
+  assert.equal(r.status, 'ok');
+  assert.equal(r.tools.length, 1);
+  // A stream that stays open without the reply still times out.
+  await assert.rejects(disc((m) => ({ headers: sse, chunks: [ev({ jsonrpc: '2.0', method: 'ping' })], open: true }), { timeoutMs: 100 }), /did not answer in time/);
+  // An event split across chunks inside a multi-byte character.
+  const reader = sseReader();
+  const bytes = Buffer.from('data: {"jsonrpc":"2.0","id":1,"result":{"n":"é"}}\r\n\r\n');
+  assert.deepEqual(reader.feed(bytes.subarray(0, 10).toString()), []);
+  assert.deepEqual(reader.feed(bytes.subarray(10).toString())[0].result, { n: 'é' });
 });
 
 test('presets: only read-only search tools are on by default; account and money tools never', () => {
@@ -107,7 +185,7 @@ before(async () => {
     tools: [{ name: 'search_jobs', description: 'search', readOnly: true }, { name: 'get_job', description: 'one', readOnly: true }, { name: 'rank_jobs', description: 'writes', readOnly: false }, { name: 'withdraw_application', description: 'x', readOnly: false }] };
   const auth = createAuth(db, { ownerEmail: OWNER, mailer: async (m) => { mail.push(m); }, log: () => {} });
   const admin = { addCompany: async (input) => { added.push(input); return { id: input.name.toLowerCase().replace(/[^a-z0-9]+/g, '-') }; } };
-  const research = createResearch(db, { admin, discover: async () => discovered });
+  const research = createResearch(db, { admin, discover: async (u) => (typeof discovered === 'function' ? discovered(u) : discovered) });
   server = createServer(db, { webDir: '/nonexistent', auth, admin, research, authLimit: rateLimiter({ limit: 1000, windowMs: 60_000 }) });
   await new Promise((res) => server.listen(0, '127.0.0.1', res));
   base = `http://127.0.0.1:${server.address().port}`;
@@ -185,6 +263,20 @@ test('tool rules: discovered tools only, read-only only, never account or money 
   const back = await call('POST', '/api/research/providers/jobradar/update', { cookie: owner, body: { readOnlyOnly: true } });
   assert.deepEqual(back.json.allowedTools, [], 'turning read-only back on drops write tools');
   assert.equal((await call('POST', '/api/research/providers/jobradar/update', { cookie: owner, body: { maxRunsDay: 99 } })).status, 400);
+});
+
+test('a failed connection test keeps the tools and selection known from before (#115)', { skip }, async () => {
+  const owner = await signInOwner();
+  const before = (await call('POST', '/api/research/providers/workable/test', { cookie: owner, body: {} })).json.provider;
+  assert.ok(before.tools.length && before.allowedTools.length);
+  const saved = discovered;
+  discovered = () => { throw new McpError('tools/list: the reply has no tools list'); };
+  const t = await call('POST', '/api/research/providers/workable/test', { cookie: owner, body: {} });
+  discovered = saved;
+  assert.equal(t.json.status, 'error');
+  assert.match(t.json.error, /no tools list/);
+  assert.deepEqual(t.json.provider.tools, before.tools);
+  assert.deepEqual(t.json.provider.allowedTools, before.allowedTools);
 });
 
 test('run tickets respect on/off, tools and the daily cap; runs are per user', { skip }, async () => {

@@ -12,6 +12,7 @@
 import https from 'node:https';
 import dns from 'node:dns/promises';
 import net from 'node:net';
+import { StringDecoder } from 'node:string_decoder';
 
 export class UnsafeUrl extends Error {}
 export class McpError extends Error {
@@ -109,43 +110,104 @@ export async function publicAddress(host, { lookup = (h) => dns.lookup(h, { all:
 
 // ---------- one guarded HTTPS POST ----------
 
-function post(url, addr, body, headers, { signal }) {
+/**
+ * Posts one JSON-RPC message. For a request (`id` set), resolves with { status, headers, reply }
+ * as soon as the reply with that id arrives: a server may keep an event stream open after it, so
+ * server-sent events are read as they come, and the stream is released once the reply is in.
+ * For a notification (`id` null) only the status matters, so it resolves on the response headers.
+ */
+function post(url, addr, body, headers, { signal, id = null, request = https.request }) {
   return new Promise((resolve, reject) => {
-    const req = https.request({
+    let settled = false;
+    const settle = (fn, v) => { if (!settled) { settled = true; fn(v); } };
+    const fail = (err) => settle(reject, err instanceof McpError ? err
+      : err?.name === 'AbortError' || err?.name === 'TimeoutError' ? new McpError('The server did not answer in time')
+        : new McpError(`Could not connect: ${err?.code ?? err?.message ?? err}`));
+    const req = request({
       host: url.hostname, servername: url.hostname, port: 443, path: url.pathname + url.search, method: 'POST',
       headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'user-agent': 'Borderless-MCP-check/1', ...headers, 'content-length': Buffer.byteLength(body) },
       // Pinned: connect only to the address that was checked.
       lookup: (_h, opts, cb) => (opts?.all ? cb(null, [{ address: addr.address, family: addr.family }]) : cb(null, addr.address, addr.family)),
       timeout: CONNECT_MS, signal,
     }, (res) => {
-      if (res.statusCode >= 300 && res.statusCode < 400) { res.resume(); return reject(new McpError(`The server redirected (HTTP ${res.statusCode}); redirects are not followed`, { status: res.statusCode })); }
-      const chunks = []; let n = 0;
+      const status = res.statusCode;
+      res.on('error', fail);
+      if (status >= 300 && status < 400) { res.resume(); return fail(new McpError(`The server redirected (HTTP ${status}); redirects are not followed`, { status })); }
+      const done = (out) => { settle(resolve, { status, headers: res.headers, ...out }); res.resume(); req.destroy(); };
+      if (id === null || status !== 200) {
+        // Nothing to read: a notification's reply, or an HTTP error the caller reports by status.
+        return done({ reply: null });
+      }
+      const sse = /text\/event-stream/i.test(res.headers['content-type'] ?? '');
+      const decoder = new StringDecoder('utf8');
+      const events = sse ? sseReader() : null;
+      let text = '', n = 0;
       res.on('data', (c) => {
+        if (settled) return;
         n += c.length;
-        if (n > MAX_BYTES) { req.destroy(new McpError('The reply was larger than 1 MB')); return; }
-        chunks.push(c);
+        if (n > MAX_BYTES) { fail(new McpError('The reply was larger than 1 MB')); req.destroy(); return; }
+        const chunk = decoder.write(c);
+        if (!events) { text += chunk; return; }
+        for (const msg of events.feed(chunk)) {
+          const m = pickReply(msg, id);
+          if (m) return done({ reply: m });
+        }
       });
-      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, text: Buffer.concat(chunks).toString('utf8') }));
-      res.on('error', reject);
+      res.on('end', () => {
+        if (settled) return;
+        if (events) {
+          for (const msg of events.feed(decoder.end() + '\n\n')) { const m = pickReply(msg, id); if (m) return done({ reply: m }); }
+          return fail(new McpError('The reply was not valid MCP'));
+        }
+        try { done({ reply: parseRpc(text + decoder.end(), res.headers['content-type'], id) }); } catch (err) { fail(err); }
+      });
+      res.on('aborted', () => fail(new McpError('The server closed the connection')));
     });
-    req.on('timeout', () => req.destroy(new McpError('The server did not answer in time')));
-    req.on('error', (err) => reject(err instanceof McpError ? err : new McpError(`Could not connect: ${err.code ?? err.message}`)));
+    req.on('timeout', () => { fail(new McpError('The server did not answer in time')); req.destroy(); });
+    req.on('error', fail);
     req.end(body);
   });
 }
 
-/** Reads a JSON-RPC reply sent as plain JSON or as server-sent events. */
-export function parseRpc(text, contentType = '') {
-  const pick = (msg) => (Array.isArray(msg) ? msg.find((m) => m && ('result' in m || 'error' in m)) : msg);
+/** Splits server-sent events as text arrives; feed() returns the JSON messages completed so far. */
+export function sseReader() {
+  let buf = '';
+  return {
+    feed(chunk) {
+      buf += chunk;
+      const out = [];
+      let m;
+      while ((m = /\r?\n\r?\n/.exec(buf))) {
+        const block = buf.slice(0, m.index);
+        buf = buf.slice(m.index + m[0].length);
+        const data = block.split(/\r?\n/).filter((l) => l.startsWith('data:')).map((l) => l.slice(5).replace(/^ /, '')).join('\n');
+        if (!data.trim()) continue;
+        try { out.push(JSON.parse(data)); } catch { /* not JSON: skip the event */ }
+      }
+      return out;
+    },
+  };
+}
+
+/** The reply to request `id` in a message or batch: a result or an error with that id. Any id if `id` is undefined. */
+function pickReply(msg, id) {
+  for (const m of Array.isArray(msg) ? msg : [msg]) {
+    if (m && typeof m === 'object' && ('result' in m || 'error' in m) && (id === undefined || m.id === id)) return m;
+  }
+  return null;
+}
+
+/** Reads a JSON-RPC reply sent as plain JSON or as server-sent events; with `id`, only the reply to that request. */
+export function parseRpc(text, contentType = '', id) {
   if (/text\/event-stream/i.test(contentType) || /^\s*(event|data):/m.test(text)) {
-    for (const block of text.split(/\r?\n\r?\n/)) {
-      const data = block.split(/\r?\n/).filter((l) => l.startsWith('data:')).map((l) => l.slice(5).trim()).join('\n');
-      if (!data) continue;
-      try { const m = pick(JSON.parse(data)); if (m && ('result' in m || 'error' in m)) return m; } catch { /* next event */ }
-    }
+    for (const msg of sseReader().feed(text + '\n\n')) { const m = pickReply(msg, id); if (m) return m; }
     throw new McpError('The reply was not valid MCP');
   }
-  try { return pick(JSON.parse(text)); } catch { throw new McpError('The reply was not valid MCP'); }
+  let msg;
+  try { msg = JSON.parse(text); } catch { throw new McpError('The reply was not valid MCP'); }
+  const m = pickReply(msg, id);
+  if (!m) throw new McpError(id === undefined ? 'The reply was not valid MCP' : 'The reply did not answer the request');
+  return m;
 }
 
 // ---------- discovery ----------
@@ -153,9 +215,9 @@ export function parseRpc(text, contentType = '') {
 /**
  * Connects to an MCP server and lists its tools: initialize, notifications/initialized, tools/list
  * (following up to 5 pages). Returns { status: 'ok' | 'auth_required', serverInfo, tools, ms }.
- * `lookup` replaces DNS (for tests).
+ * `lookup` replaces DNS and `request` replaces https.request (for tests).
  */
-export async function discover(rawUrl, { lookup, timeoutMs = TOTAL_MS } = {}) {
+export async function discover(rawUrl, { lookup, request, timeoutMs = TOTAL_MS } = {}) {
   const url = checkUrl(rawUrl);
   const host = url.hostname.replace(/^\[|\]$/g, '');
   const addr = await publicAddress(host, lookup ? { lookup } : undefined);
@@ -167,27 +229,35 @@ export async function discover(rawUrl, { lookup, timeoutMs = TOTAL_MS } = {}) {
     const msg = notify ? { jsonrpc: '2.0', method, params } : { jsonrpc: '2.0', id: ++id, method, params };
     const headers = { 'mcp-protocol-version': version };
     if (sessionId) headers['mcp-session-id'] = sessionId;
-    const r = await post(url, addr, JSON.stringify(msg), headers, { signal });
+    const r = await post(url, addr, JSON.stringify(msg), headers, { signal, id: notify ? null : msg.id, ...(request ? { request } : {}) });
     if (r.status === 401 || r.status === 403) throw new McpError('The server needs a token', { status: r.status, kind: 'auth_required' });
-    if (notify) return null;
+    if (notify) {
+      if (r.status < 200 || r.status > 299) throw new McpError(`HTTP ${r.status} from ${method}`, { status: r.status });
+      return null;
+    }
     if (r.status !== 200) throw new McpError(`HTTP ${r.status} from ${method}`, { status: r.status });
     const sid = r.headers['mcp-session-id'];
     if (typeof sid === 'string' && /^[\x21-\x7e]{1,256}$/.test(sid)) sessionId = sid;
-    const reply = parseRpc(r.text, r.headers['content-type']);
+    const reply = r.reply;
     if (!reply || reply.jsonrpc !== '2.0') throw new McpError(`${method}: not a JSON-RPC 2.0 reply`);
+    if (reply.id !== msg.id) throw new McpError(`${method}: the reply did not answer the request`);
     if (reply.error) throw new McpError(`${method}: ${String(reply.error.message ?? 'error').slice(0, 200)}`);
+    if (!reply.result || typeof reply.result !== 'object' || Array.isArray(reply.result)) throw new McpError(`${method}: the reply has no result`);
     return reply.result;
   };
 
   try {
     const init = await call('initialize', { protocolVersion: PROTOCOL_VERSION, capabilities: {}, clientInfo: { name: 'borderless', version: '1' } });
-    if (typeof init?.protocolVersion === 'string') version = init.protocolVersion.slice(0, 20);
+    if (typeof init.protocolVersion !== 'string' || !init.protocolVersion) throw new McpError('initialize: the reply has no protocol version');
+    version = init.protocolVersion.slice(0, 20);
     await call('notifications/initialized', {}, { notify: true });
     const tools = [];
     let cursor;
     for (let page = 0; page < 5; page++) {
       const res = await call('tools/list', cursor ? { cursor } : {});
-      for (const t of Array.isArray(res?.tools) ? res.tools : []) {
+      // A missing list is a broken reply, not an empty server: keep the tools known from before.
+      if (!Array.isArray(res.tools)) throw new McpError('tools/list: the reply has no tools list');
+      for (const t of res.tools) {
         if (!t || typeof t.name !== 'string' || !TOOL_NAME.test(t.name)) continue;
         tools.push({
           name: t.name,
