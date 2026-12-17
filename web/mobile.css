@@ -78,7 +78,7 @@ select.se { height: 40px; width: 100%; padding: 0 8px; background: var(--panel);
 .frow { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; align-items: center; }
 .clear { margin-left: auto; height: 34px; padding: 0 4px; color: var(--blue); font-size: 13px; }
 .clear:disabled { color: var(--mut2); }
-.fnote { display: flex; align-items: center; gap: 8px; padding: 8px var(--pad); background: #121B26; border-bottom: 1px solid var(--line); font-size: 12.5px; color: var(--fg2); }
+.fnote { display: flex; align-items: center; gap: 8px; height: 48px; box-sizing: border-box; padding: 0 var(--pad); background: #121B26; border-bottom: 1px solid var(--line); font-size: 12.5px; color: var(--fg2); }
 .fnote span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fnote button { color: var(--blue); height: 32px; }
 

@@ -723,8 +723,9 @@ function filterLabel(k, v) {
 /** "Showing 41 of 569 companies" and each applied filter with × under the header (#151). */
 function renderNote(list) {
   const act = activeFilters();
-  if (!act.length) { noteEl.hidden = true; return; }
+  // The bar is always there, one line high, so adding a filter never pushes the page down (#194).
   noteEl.hidden = false;
+  if (!act.length) { noteEl.replaceChildren(h('span', { class: 'mut' }, `Showing all ${C.length} companies · no filters`)); return; }
   // The search box finds companies; a role title finds its roles in Opportunities (#150).
   const roles = S.q.trim() && S.view !== 'opportunities' ? opps?.count(S.q) : null;
   noteEl.replaceChildren(...[h('strong', null, `Showing ${list.length} of ${C.length} companies`), searches.chips(),
@@ -838,7 +839,7 @@ async function start() {
   });
   await startIntel(() => render()).catch(() => {});
   topEl = h('div', { class: 'top' });
-  noteEl = h('div', { class: 'fnote', role: 'status', hidden: true });
+  noteEl = h('div', { class: 'fnote', role: 'status' });
   mainEl = h('section', { class: 'main', 'aria-label': 'Company hiring matrix' });
   asideEl = h('aside', { 'aria-label': 'Company detail' });
   tour = createTour({ S, set, select, companies: () => C, isWatched: (id) => !!mine.watch[id] });
