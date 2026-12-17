@@ -334,8 +334,10 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
         try {
           const list = [...companies.values()].slice(0, 25);
           const d = await api('POST', '/api/research/companies', { companies: list });
-          totals.companiesAdded = d.added.map((a) => a.name);
-          if (d.added.length) onCompanies(d.added);
+          // New employers wait, private, in Admin → Review until the owner approves them (#144).
+          totals.companiesQueued = (d.queued ?? []).map((a) => a.name);
+          totals.companiesAdded = (d.added ?? []).map((a) => a.name);
+          if (totals.companiesAdded.length) onCompanies(d.added);
         } catch (err) { totals.errors.push(`Adding companies: ${err.message}`); }
       }
       R.last = new Date().toISOString();
@@ -355,6 +357,7 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
     return [`Found ${t.found}, kept ${t.kept}, ${t.fresh} new to you · ${usd(t.usd)}.`,
       drops.length ? `Left out: ${drops.join(', ')}.` : '',
       t.companiesAdded?.length ? `Added to the list: ${t.companiesAdded.join(', ')}.` : '',
+      t.companiesQueued?.length ? `Waiting for your review in Admin: ${t.companiesQueued.join(', ')}.` : '',
       t.errors.length ? t.errors.join(' · ') : ''].filter(Boolean).join(' ');
   }
 
@@ -487,7 +490,7 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
       getKey() ? null : h('p', { class: 'err' }, 'Needs your Claude API key: add it in ✦ Settings.'),
       p ? detailView(p) : [
         h('section', null,
-          h('p', { class: 'mut hint' }, 'Searches more job boards through their MCP servers, with your Claude key, while a Borderless tab is open. Your browser talks only to api.anthropic.com; Anthropic calls the providers. New roles go into the New jobs popup, credited to where they came from. Employers not yet on Borderless are added to the list, so the hourly scan covers their own job boards from then on.'),
+          h('p', { class: 'mut hint' }, 'Searches more job boards through their MCP servers, with your Claude key, while a Borderless tab is open. Your browser talks only to api.anthropic.com; Anthropic calls the providers. New roles go into the New jobs popup, credited to where they came from. Employers not yet on Borderless wait in Admin → Review, private, while their own site is checked; once you approve one, the hourly scan covers its job board.'),
           h('div', { class: 'row' },
             h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: R.on, onchange: async (e) => { R.on = e.target.checked; await save(); schedule(); render(); } }), ' Run automatically'),
             h('label', null, ' every ', h('select', { class: 'se', onchange: async (e) => { R.every = e.target.value; await save(); schedule(); } }, [['1h', 'hour'], ['6h', '6 hours'], ['24h', 'day']].map(([k, t]) => h('option', { value: k, selected: R.every === k }, t)))),
@@ -498,7 +501,7 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
             mode('us', 'US Remote', 'Remote, for people who can work in the US'),
             mode('unverified', 'Unverified Remote', 'Remote, but where you may work from is not stated')),
           h('p', { class: 'mut hint' }, 'Expired, unpaid, hybrid and onsite roles are always left out, and counted.'),
-          h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: R.addCompanies, onchange: async (e) => { R.addCompanies = e.target.checked; await save(); } }), ' Add employers research finds to the Borderless list (up to 25 a run)'),
+          h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: R.addCompanies, onchange: async (e) => { R.addCompanies = e.target.checked; await save(); } }), ' Send employers research finds to your review queue (up to 25 a run)'),
           h('div', { class: 'row' }, h('button', { class: 'sg on', type: 'button', disabled: running || !getKey(), onclick: () => run({ manual: true }) }, running ? 'Running…' : 'Run all now')),
           h('p', { class: 'mut' }, R.last ? `Last run ${fmtDay(R.last.slice(0, 10))} ${R.last.slice(11, 16)} UTC` : 'Not run yet.',
             lr ? ` · ${lr.found} found, ${lr.kept} kept, ${lr.fresh} new` : '', ` · ${usd(R.spent[today()] ?? 0)} today`)),

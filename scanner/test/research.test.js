@@ -193,7 +193,7 @@ before(async () => {
   discovered = { status: 'ok', ms: 5, serverInfo: { name: 'fake', version: '1', protocol: '2025-06-18' },
     tools: [{ name: 'search_jobs', description: 'search', readOnly: true }, { name: 'get_job', description: 'one', readOnly: true }, { name: 'rank_jobs', description: 'writes', readOnly: false }, { name: 'withdraw_application', description: 'x', readOnly: false }] };
   const auth = createAuth(db, { ownerEmail: OWNER, mailer: async (m) => { mail.push(m); }, log: () => {} });
-  const admin = { addCompany: async (input) => { added.push(input); return { id: input.name.toLowerCase().replace(/[^a-z0-9]+/g, '-') }; } };
+  const admin = { queueCandidate: async (input) => { added.push(input); return { id: input.name.toLowerCase().replace(/[^a-z0-9]+/g, '-'), state: 'queued' }; } };
   const research = createResearch(db, { admin, testsPerMin: 1000, discover: async (u) => (typeof discovered === 'function' ? discovered(u) : discovered) });
   server = createServer(db, { webDir: '/nonexistent', auth, admin, research, authLimit: rateLimiter({ limit: 1000, windowMs: 60_000 }) });
   await new Promise((res) => server.listen(0, '127.0.0.1', res));
@@ -436,7 +436,7 @@ test('runs started at the same time stay within the daily cap (#111)', { skip },
   await call('POST', '/api/research/providers/jobicy/update', { cookie: owner, body: { enabled: false, maxRunsDay: 6 } });
 });
 
-test('companies research finds join the master list; known ones and job-board hosts are skipped', { skip }, async () => {
+test('companies research finds wait for review; known ones and job-board hosts are skipped', { skip }, async () => {
   const owner = await signInOwner();
   added.length = 0;
   const r = await call('POST', '/api/research/companies', { cookie: owner, body: { companies: [
@@ -449,20 +449,15 @@ test('companies research finds join the master list; known ones and job-board ho
     { name: 'Aggregator Site', website: 'https://himalayas.app/companies/x', postingSite: 'https://jobicy.com' },
   ] } });
   assert.equal(r.status, 200);
-  assert.deepEqual(r.json.added.map((a) => a.name), ['New Remote Co', 'Own Site Jobs', 'Old Client']);
-  // Only the name and website reach the public record: no posting link, no provider (#112).
-  for (const a of added) {
-    assert.deepEqual(Object.keys(a).sort(), ['name', 'note', 'status', 'via', 'website']);
-    assert.equal(a.via, 'research');
-    assert.doesNotMatch(a.note, /himalayas|jobicy/);
-    const rec = newCompanyRecord(a, '2026-12-17');
-    assert.deepEqual(rec.worldwide_hiring.evidence, []);
-    assert.equal(rec.careers.careers_url, null);
-  }
-  assert.equal(added[0].status, 'requires_verification');
+  // Queued for the owner's review, not listed (#144).
+  assert.deepEqual(r.json.queued.map((a) => a.name), ['New Remote Co', 'Own Site Jobs', 'Old Client']);
+  assert.deepEqual(r.json.added, []);
+  // Only the name and website are taken: no posting link, no provider (#112).
+  for (const a of added) assert.deepEqual(Object.keys(a).sort(), ['name', 'website']);
   assert.equal(added[1].website, 'https://careers.ownsite.test/');
   assert.equal(added[2].website, 'https://jobs.oldclient.test/', 'an older client sending a posting link: only its site is kept');
-  const { rows: logged } = await db.query(`SELECT detail FROM admin_log WHERE action = 'research_add_company'`);
+  const { rows: logged } = await db.query(`SELECT detail FROM admin_log WHERE action = 'research_queue_company'`);
+  assert.equal(logged.length, 3);
   assert.ok(logged.every((l) => !/job\/9|jobs\/1|provider/.test(JSON.stringify(l.detail))));
   const reasons = Object.fromEntries(r.json.skipped.map((s) => [s.name, s.reason]));
   assert.equal(reasons['Known Co'], 'already on the list');

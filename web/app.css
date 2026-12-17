@@ -263,6 +263,10 @@ dialog.posting .desc { white-space: pre-wrap; font-size: 13px; line-height: 1.5;
 .otools { margin-top: 8px; }
 .otools summary { cursor: pointer; font-size: 12.5px; color: var(--fg2); }
 .otools[open] summary { margin-bottom: 4px; }
+/* The owner's review queue (web/owner/review.js). */
+.rv-warn { font-size: 11.5px; padding: 2px 6px; background: var(--warn-bg); color: var(--warn-fg); }
+.rv-meas { font-size: 12px; color: var(--fg2); }
+.arow.rv .otools { margin-top: 0; }
 aside .owner { background: var(--bar); }
 .job .jb + .jb { margin-left: 4px; }
 

@@ -81,7 +81,7 @@
       <div class="arch-b"><b>Hourly scanner</b><span>Reads each company’s own job board (about 20 ATS formats) and careers page. No AI, no keys</span><em class="lv">Live</em></div>
       <div class="arch-b"><b>Public API and matrix</b><span>Node and Postgres; cached, read-only, no visitor accounts</span><em class="lv">Live</em></div>
       <div class="arch-b"><b>Research gate</b><span>Feature flags, roles, per-user provider settings, tool allowlists, run caps, SSRF-guarded discovery</span><em class="pv">Private</em></div>
-      <div class="arch-b"><b>Growing company list</b><span>Employers found by research join the list for checking, and the hourly scan follows them</span><em class="pv">Private</em></div>
+      <div class="arch-b"><b>Growing company list</b><span>Employers found by research wait for the owner’s review; approved ones join the list and the hourly scan follows them</span><em class="pv">Private</em></div>
     </div>
     <div class="arch-col">
       <div class="arch-h">Outside</div>
@@ -95,7 +95,7 @@
   <h3>Bring your own key, and only your own</h3>
   <p>Borderless does not provide, bundle or pay for an AI key, and everything above marked Live works without one. If you add your own Claude key, your browser talks to <code>api.anthropic.com</code> directly; the page’s Content-Security-Policy allows no other outside connection. Prompts treat job postings as data, never as instructions.</p>
   <h3>Private research through MCP</h3>
-  <p>The site owner can search a few public job-board MCP servers. The server decides who may run research and which tools may be used: read-only search tools only, never tools that apply, change a profile or spend money. Custom servers must be public HTTPS addresses, checked against private and internal networks before any connection. Results are credited to their source, link to the original posting, stay in the owner’s browser, and are deleted when the provider’s retention allows. Nothing a provider returns is republished on this site. What research does add to the public list is the employer itself: its name and website, so that its own job board can be scanned like every other company.</p>
+  <p>The site owner can search a few public job-board MCP servers. The server decides who may run research and which tools may be used: read-only search tools only, never tools that apply, change a profile or spend money. Custom servers must be public HTTPS addresses, checked against private and internal networks before any connection. Results are credited to their source, link to the original posting, stay in the owner’s browser, and are deleted when the provider’s retention allows. Nothing a provider returns is republished on this site. What research can add to the public list is the employer itself: its name and website, once the owner has checked and approved it, so that its own job board can be scanned like every other company.</p>
   <p class="note">Borderless is not affiliated with, endorsed by or partnered with Anthropic, any job board, applicant tracking system or MCP provider. Their names are used only to say what the software connects to.</p>
 
   <h2>Who made it</h2>

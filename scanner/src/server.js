@@ -328,6 +328,7 @@ export function createServer(db, { webDir = WEB_DIR, auth = createAuth(db), admi
     if (!session) throw new HttpError(401, 'Sign in first');
     if (p.startsWith('/api/research/')) return researchRoutes(req, p, body, session, send);
     if (session.role !== 'owner') throw new HttpError(403, 'Owner only');
+    let m;
     // A bad listing reported from the app becomes a GitHub issue. Owner only: it is filed with the owner's token.
     if (p === '/api/reports') {
       if (!write) throw new HttpError(405, 'method not allowed');
@@ -340,7 +341,23 @@ export function createServer(db, { webDir = WEB_DIR, auth = createAuth(db), admi
       return send(200, { signedIn: false }, { setCookie: clear });
     }
     if (p === '/api/admin/overview' && !write) return send(200, await admin.overview());
+    // The owner's review queue (#144, #162): research finds waiting for approval, stale evidence, failures, reports.
+    if (p === '/api/admin/review' && !write) return send(200, await admin.review.queue());
     if (!write) throw new HttpError(404, 'not found');
+    if (p === '/api/admin/review/culture-check') { const { job } = admin.review.checkCultureLinks(); return send(202, { started: job }); }
+    if ((m = /^\/api\/admin\/review\/(defer|resolve|reopen|recheck|correct)$/.exec(p))) {
+      if (typeof body.key !== 'string' || body.key.length > 300) throw new BadInput('key is a review item');
+      const r = await admin.review[{ defer: 'defer', resolve: 'resolve', reopen: 'reopenItem', recheck: 'recheckItem', correct: 'correct' }[m[1]]](body.key, body);
+      delete r.done;
+      return send(200, r);
+    }
+    if ((m = /^\/api\/admin\/candidates\/([^/]+)\/(approve|reject|recheck|reopen)$/.exec(p))) {
+      const [, id, action] = m;
+      if (!COMPANY_ID.test(id)) throw new NotFound('No such employer in the queue');
+      const r = await admin.review[{ approve: 'approve', reject: 'reject', recheck: 'recheckCandidate', reopen: 'reopen' }[action]](id, body);
+      delete r.done;
+      return send(200, r);
+    }
     if (p === '/api/admin/rescan') {
       if (body.company !== undefined && body.company !== null && !COMPANY_ID.test(String(body.company))) throw new BadInput('company is a company id');
       const { job } = await admin.rescan(body.company ?? null);
@@ -351,14 +368,14 @@ export function createServer(db, { webDir = WEB_DIR, auth = createAuth(db), admi
       return send(201, { id: r.id, checking: true });
     }
     if (p === '/api/admin/labels') return send(200, await admin.saveLabels(body.labels));
-    let m;
-    if ((m = /^\/api\/admin\/companies\/([^/]+)\/(recheck|remove|restore|worldwide|worldwide-clear)$/.exec(p))) {
+    if ((m = /^\/api\/admin\/companies\/([^/]+)\/(recheck|remove|restore|worldwide|worldwide-clear|confirm-import)$/.exec(p))) {
       const [, id, action] = m;
       if (!COMPANY_ID.test(id)) throw new NotFound('No such company');
       if (action === 'recheck') { await admin.recheck(id); return send(202, { id, checking: true }); }
       if (action === 'remove') return send(200, await admin.removeCompany(id, body.reason));
       if (action === 'restore') return send(200, await admin.restoreCompany(id));
       if (action === 'worldwide') return send(200, await admin.setWorldwide(id, body));
+      if (action === 'confirm-import') return send(200, await admin.review.confirmImport(id));
       return send(200, await admin.clearWorldwide(id));
     }
     if ((m = /^\/api\/admin\/postings\/(\d{1,18})\/(label|label-clear)$/.exec(p))) {

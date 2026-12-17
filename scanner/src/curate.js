@@ -4,22 +4,32 @@
 //   - companies with no job board and no careers page; a site's front page is not a
 //     careers page, so checking it nightly tells nothing (issue #52)
 //   - companies listed by hand in data/company_exclusions.json (issue #56)
+// Companies the owner added by hand are their choice and stay. Employers research found are
+// not: once the owner approves one in the review queue it follows the rules above like any
+// other (issue #144). Ones research imported before that queue existed stay until reviewed.
 // Excluded companies keep their rows and history but are not scanned or shown, like
 // companies the owner removed in the admin.
 
 import { isHomepage } from './pageroles.js';
 
-const BLOCKED = /HTTP (401|403|408|429|5\d\d)\b|fetch failed|timed? ?out|aborted|ECONN|ENOTFOUND|certificate/i;
+export const BLOCKED = /HTTP (401|403|408|429|5\d\d)\b|fetch failed|timed? ?out|aborted|ECONN|ENOTFOUND|certificate/i;
 
 export const REASONS = {
   hybrid: 'Hybrid, not remote',
   no_careers_page: 'No job board or careers page',
 };
 
+/** True for a company the owner added by hand, or a research import not yet reviewed. */
+export function ownersChoice(company) {
+  if (!company.added_by_owner) return false;
+  if (!String(company.added_via ?? '').startsWith('research')) return true;
+  return !company.research_review;
+}
+
 /** The reason a company is left out, or null. */
 export function exclusionReason(company, boardEntry, manual = {}) {
   if (Object.hasOwn(manual, company.id)) return String(manual[company.id]);
-  if (company.added_by_owner) return null; // the owner chose to add it
+  if (ownersChoice(company)) return null;
   if (company.remote_model?.value === 'hybrid') return REASONS.hybrid;
   if (!boardEntry) return null; // not checked yet
   if ((boardEntry.boards ?? []).length) return null;
