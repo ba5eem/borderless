@@ -143,6 +143,8 @@ export function canonicalUrl(u) {
     return x.href.replace(/\/$/, '');
   } catch { return null; }
 }
+const US = /^(us|usa|u\.s\.a?\.?|united states( of america)?)$/i;
+const ANYWHERE = /^(worldwide|anywhere|global|all countries|any country|remote)$/i;
 const squash = (s) => String(s ?? '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '');
 
 /**
@@ -154,16 +156,16 @@ export function classify(j, facts, profile) {
   if (j.paid === false) return { drop: 'unpaid' };
   if (j.workplace === 'hybrid') return { drop: 'hybrid' };
   if (j.workplace === 'onsite') return { drop: 'onsite' };
-  const limit = facts.limit;
-  const countries = (j.countries ?? []).map((c) => String(c).trim()).filter(Boolean);
-  const onlyUs = (limit && limit.where === 'United States') || (countries.length === 1 && /^(us|usa|u\.s\.a?\.?|united states( of america)?)$/i.test(countries[0]));
-  if (onlyUs) return { mode: 'us' };
-  if (limit) return limitFits(limit, profile) === 'yes' ? { mode: 'worldwide', why: `open in ${limit.where}` } : { drop: 'elsewhere' };
-  if (j.worldwide) return { mode: 'worldwide' };
-  if (countries.length) {
-    const lim = { scope: 'region', where: countries.join(', ') };
-    return limitFits(lim, profile) === 'yes' ? { mode: 'worldwide', why: `open in ${lim.where}` } : { drop: 'elsewhere' };
+  // Restrictions come first: a worldwide flag never beats a country list or a limit in the text.
+  // When they disagree, every one of them has to allow where you live.
+  const countries = (j.countries ?? []).map((c) => String(c).trim()).filter((c) => c && !ANYWHERE.test(c));
+  const limits = [facts.limit, countries.length ? { scope: 'region', where: countries.join(', ') } : null].filter(Boolean);
+  const onlyUs = (l) => l.where === 'United States' || US.test(l.where);
+  if (limits.length && limits.every(onlyUs)) return { mode: 'us' };
+  if (limits.length) {
+    return limits.every((l) => limitFits(l, profile) === 'yes') ? { mode: 'worldwide', why: `open in ${limits.map((l) => l.where).join('; ')}` } : { drop: 'elsewhere' };
   }
+  if (j.worldwide) return { mode: 'worldwide' };
   return { mode: 'unverified', missing: j.location ? 'no country rule stated' : 'no location stated' };
 }
 

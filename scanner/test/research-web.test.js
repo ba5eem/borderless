@@ -33,6 +33,18 @@ test('search modes: worldwide, US remote, unverified, and places you can or cann
   assert.deepEqual(cls({ worldwide: true, location: 'Remote', description: 'You must be located in Canada.' }), { drop: 'elsewhere' });
 });
 
+test('country restrictions beat a worldwide flag (#114)', () => {
+  assert.deepEqual(cls({ worldwide: true, countries: ['Canada'] }), { drop: 'elsewhere' }, 'one country, you are outside it');
+  assert.deepEqual(cls({ worldwide: true, countries: ['Canada', 'Mexico'] }), { drop: 'elsewhere' }, 'several, you are outside them');
+  const inOne = cls({ worldwide: true, countries: ['Philippines'] });
+  assert.equal(inOne.mode, 'worldwide');
+  assert.match(inOne.why, /Philippines/, 'open to you, but not worldwide');
+  assert.equal(cls({ worldwide: true, countries: ['Canada', 'Philippines'] }).mode, 'worldwide');
+  assert.equal(cls({ worldwide: true, countries: ['United States'] }).mode, 'us');
+  assert.deepEqual(cls({ worldwide: true, countries: ['Philippines'], description: 'You must be located in Canada.' }), { drop: 'elsewhere' }, 'contradictions: every restriction must fit');
+  assert.deepEqual(cls({ worldwide: true, countries: ['Worldwide'] }), { mode: 'worldwide' }, '"Worldwide" is not a restriction');
+});
+
 test('posting links are compared without tracking parameters', () => {
   assert.equal(canonicalUrl('https://Jobs.Example.com/a/1/?utm_source=x&gh_src=y&id=3#apply'), 'https://jobs.example.com/a/1/?id=3');
   assert.equal(canonicalUrl('https://example.com/job/'), 'https://example.com/job');
