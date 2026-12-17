@@ -14,7 +14,7 @@ import { syncCatalog } from '../src/sync.js';
 import { applyBoardScan } from '../src/scan.js';
 import { createServer } from '../src/server.js';
 import { createAuth, rateLimiter } from '../src/auth.js';
-import { createReports, issueFor, REASONS } from '../src/reports.js';
+import { createReports, issueFor, REASONS, reportKey, reportMarker, MAX_URL } from '../src/reports.js';
 import { REASONS as WEB_REASONS, issueLink } from '../../web/report.js';
 import { autoApplied } from '../../web/tracker.js';
 import { summarize } from '../../web/stats.js';
@@ -216,7 +216,7 @@ test('when GitHub fails or no token is set, the app is told to fall back', { ski
   const cookie = await signIn();
   const down = await call('POST', '/api/reports', { cookie, body: { title: 'GitHub down', url: 'https://elsewhere.test/j/10', reason: 'closed' } });
   assert.equal(down.status, 503);
-  assert.equal((await db.query(`SELECT 1 FROM listing_reports WHERE job_key = 'url:https://elsewhere.test/j/10'`)).rowCount, 0);
+  assert.equal((await db.query(`SELECT 1 FROM listing_reports WHERE title = 'GitHub down' AND status = 'filed'`)).rowCount, 0);
 
   const auth = createAuth(db, { ownerEmail: OWNER, mailer: async (m) => { mail.push(m); }, log: () => {} });
   const bare = createServer(db, { webDir, auth, reports: createReports(db, { token: '', fetchFn: async () => { throw new Error('must not be called'); } }) });
@@ -225,4 +225,138 @@ test('when GitHub fails or no token is set, the app is told to fall back', { ski
   const r = await fetch(b + '/api/reports', { method: 'POST', headers: { 'content-type': 'application/json', origin: b, cookie }, body: JSON.stringify({ id: postingId, reason: 'onsite' }) });
   assert.equal(r.status, 503);
   await new Promise((res) => bare.close(res));
+});
+
+// ---------- one issue per role and reason (#141, #142) ----------
+
+test('roles sharing a careers page link, or a long link prefix, are reported apart', () => {
+  const page = 'https://acme.test/careers';
+  const a = { title: 'Support Lead', url: page, company: 'acme' }, b = { title: 'Designer', url: page, company: 'acme' };
+  assert.notEqual(reportKey(a), reportKey(b));
+  assert.equal(reportKey(a), reportKey({ ...a, title: '  support   LEAD ' }), 'an exact retry is the same role');
+  const long = 'https://jobs.test/apply?' + 'x'.repeat(900);
+  assert.notEqual(reportKey({ title: 'X', url: long + '1' }), reportKey({ title: 'X', url: long + '2' }));
+  assert.ok(reportKey({ title: 'X', url: long + '1' }).length < 80, 'long links become a digest');
+  assert.equal(reportKey({ id: 7, title: 'X', url: page }), 'p:7');
+  assert.notEqual(reportMarker('p:7', 'hybrid'), reportMarker('p:7', 'onsite'));
+});
+
+// A fake GitHub: POST files an issue (optionally held until released, or answered with an error),
+// GET lists what was filed.
+function fakeGitHub() {
+  const G = { issues: [], posts: 0, hold: null, fail: null };
+  G.fetchFn = async (u, init = {}) => {
+    if (init.method !== 'POST') {
+      const reason = new URL(u).searchParams.get('labels').replace('listing:', '');
+      return { ok: true, status: 200, json: async () => G.issues.filter((i) => i.labels.includes(`listing:${reason}`)) };
+    }
+    G.posts++;
+    const body = JSON.parse(init.body);
+    if (G.hold) await G.hold;
+    const fail = G.fail?.(); // 'reject' (4xx), 'timeout-after' (filed, answer lost), 'timeout-before'
+    if (fail === 'reject') return { ok: false, status: 422, json: async () => ({ message: 'nope' }) };
+    if (fail === 'timeout-before') throw new Error('The operation was aborted due to timeout');
+    const issue = { number: 500 + G.issues.length, html_url: `https://github.com/o/r/issues/${500 + G.issues.length}`, body: body.body, labels: body.labels };
+    G.issues.push(issue);
+    if (fail === 'timeout-after') throw new Error('The operation was aborted due to timeout');
+    return { ok: true, status: 201, json: async () => ({ number: issue.number, html_url: issue.html_url }) };
+  };
+  return G;
+}
+const role = (title) => ({ title, url: `https://elsewhere.test/careers#${title.length}`, companyName: 'Elsewhere', reason: 'hybrid' });
+
+test('simultaneous reports of one role file one issue; another reason is its own', { skip }, async () => {
+  const G = fakeGitHub();
+  let release;
+  G.hold = new Promise((res) => { release = res; });
+  const R = createReports(db, { token: 't', repo: 'o/r', fetchFn: G.fetchFn, log: () => {}, pollMs: 5 });
+  const input = role('Concurrent Role');
+  const both = Promise.all([R.report(null, input), R.report(null, input), R.report(null, { ...input, reason: 'closed' })]);
+  await new Promise((res) => setTimeout(res, 50));
+  release();
+  const [a, b, c] = await both;
+  assert.equal(G.posts, 2, 'one issue per reason');
+  assert.deepEqual(a.issue, b.issue);
+  assert.notDeepEqual(a.issue, c.issue);
+  assert.deepEqual([a.already, b.already].sort(), [false, true]);
+});
+
+test('a waiting report gives up politely while the first is still out', { skip }, async () => {
+  const G = fakeGitHub();
+  let release;
+  G.hold = new Promise((res) => { release = res; });
+  const R = createReports(db, { token: 't', repo: 'o/r', fetchFn: G.fetchFn, log: () => {}, pollMs: 5, waitMs: 30 });
+  const first = R.report(null, role('Slow Role'));
+  await new Promise((res) => setTimeout(res, 20));
+  await assert.rejects(R.report(null, role('Slow Role')), /already being reported/);
+  release();
+  assert.equal((await first).already, false);
+  assert.equal(G.posts, 1);
+});
+
+test('an answer lost after GitHub filed the issue is found again, not filed twice', { skip }, async () => {
+  const G = fakeGitHub();
+  G.fail = () => 'timeout-after';
+  const R = createReports(db, { token: 't', repo: 'o/r', fetchFn: G.fetchFn, log: () => {}, pollMs: 5 });
+  await assert.rejects(R.report(null, role('Lost Answer')), /could not be reached/);
+  assert.equal((await db.query(`SELECT status FROM listing_reports WHERE title = 'Lost Answer'`)).rows[0].status, 'unknown');
+  G.fail = null;
+  const again = await R.report(null, role('Lost Answer'));
+  assert.equal(G.posts, 1);
+  assert.equal(again.issue.number, G.issues[0].number);
+  assert.equal((await R.report(null, role('Lost Answer'))).already, true);
+
+  // Lost before GitHub got it: the check finds nothing, so it is filed once.
+  G.fail = () => 'timeout-before';
+  await assert.rejects(R.report(null, role('Never Arrived')));
+  G.fail = null;
+  const filed = await R.report(null, role('Never Arrived'));
+  assert.equal(G.posts, 3);
+  assert.equal(filed.issue.number, G.issues.at(-1).number);
+});
+
+test('a database failure after GitHub said yes still returns the issue, and a later report finds it', { skip }, async () => {
+  const G = fakeGitHub();
+  let broken = true;
+  const flaky = { query: (sql, params) => (broken && sql.includes("status = 'filed', issue_number") ? Promise.reject(new Error('connection lost')) : db.query(sql, params)) };
+  const R = createReports(flaky, { token: 't', repo: 'o/r', fetchFn: G.fetchFn, log: () => {}, pollMs: 5, staleMs: 0 });
+  const first = await R.report(null, role('Unrecorded'));
+  assert.equal(first.issue.number, G.issues[0].number);
+  broken = false;
+  const again = await R.report(null, role('Unrecorded'));
+  assert.deepEqual(again.issue, first.issue);
+  assert.equal(G.posts, 1);
+});
+
+test('a refused issue frees the role for a retry; too-long links are refused, not cut', { skip }, async () => {
+  const G = fakeGitHub();
+  G.fail = () => 'reject';
+  const R = createReports(db, { token: 't', repo: 'o/r', fetchFn: G.fetchFn, log: () => {}, pollMs: 5 });
+  await assert.rejects(R.report(null, role('Refused')), /refused/);
+  assert.equal((await db.query(`SELECT 1 FROM listing_reports WHERE title = 'Refused'`)).rowCount, 0);
+  G.fail = null;
+  assert.equal((await R.report(null, role('Refused'))).already, false);
+
+  await assert.rejects(R.report(null, { ...role('Long'), url: 'https://jobs.test/' + 'x'.repeat(MAX_URL) }), /longer than/);
+  const long = 'https://jobs.test/apply?' + 'y'.repeat(900);
+  const a = await R.report(null, { ...role('Long'), url: long + 'A' });
+  const b = await R.report(null, { ...role('Long'), url: long + 'B' });
+  assert.notEqual(a.issue.number, b.issue.number);
+  assert.ok(G.issues.at(-1).body.includes(long + 'B'), 'the whole link is in the issue');
+});
+
+test('a report from before role keys still counts for the same link and title only', { skip }, async () => {
+  await db.query(`INSERT INTO listing_reports (job_key, reason, title, issue_number, issue_url) VALUES ('url:https://legacy.test/careers', 'hybrid', 'Old Role', 9, 'https://github.com/o/r/issues/9')`);
+  const G = fakeGitHub();
+  const R = createReports(db, { token: 't', repo: 'o/r', fetchFn: G.fetchFn, log: () => {} });
+  const same = await R.report(null, { title: 'old  role', url: 'https://legacy.test/careers', reason: 'hybrid' });
+  assert.deepEqual(same, { issue: { number: 9, url: 'https://github.com/o/r/issues/9' }, already: true });
+  const other = await R.report(null, { title: 'Another Role', url: 'https://legacy.test/careers', reason: 'hybrid' });
+  assert.equal(other.already, false);
+  assert.equal(G.posts, 1);
+});
+
+test('health tells the app which repository pre-filled reports go to', { skip }, async () => {
+  assert.equal((await call('GET', '/health')).json.reports.repo, 'o/r');
+  assert.equal(createReports(db, { token: '', repo: 'not a repo' }).repo, 'ba5eem/borderless');
 });
