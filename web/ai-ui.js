@@ -339,6 +339,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
     if (!A.open) return [h('p', { class: 'empty' }, 'Loading roles…')];
     const seenSince = A.lastVisit;
     const rows = [];
+    let hiddenN = 0;
     for (const p of A.candidates) {
       const fit = A.fits.get(fitKey(p, A.profHash));
       if (!fit) continue;
@@ -348,7 +349,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
       if (M.tier === 'good' && fit.score < 80) continue;
       if (M.tier === 'ok' && fit.score < 60) continue;
       if (M.hideApplied && mine.applied[p.id]) continue;
-      if (!M.showHidden && (mine.hidden[p.id] || tracker.get({ id: p.id })?.reported)) continue;
+      if (!M.showHidden && (mine.hidden[p.id] || tracker.isHidden({ id: p.id }))) { hiddenN++; continue; }
       if (M.newOnly && seenSince && p.firstSeen < seenSince) continue;
       rows.push({ p, fit, label, e });
     }
@@ -399,6 +400,8 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
         h('div', { class: 'mctl' }, seg('tier', [['good', '80+'], ['ok', '60+'], ['all', 'All scored']]), tog('newOnly', 'New since last visit'), tog('hideApplied', 'Hide applied'), tog('showHidden', 'Show hidden'))),
       rows.length ? rows.slice(0, M.lim).map(item) : h('p', { class: 'empty' }, A.fits.size ? 'No roles match these filters.' : A.apiKey ? 'Nothing scored yet. Run Claude from the bar above.' : 'Add your Claude API key (✦ Settings) to score roles against your profile.'),
       rows.length > M.lim ? h('button', { class: 'sg more', onclick: () => { M.lim += 60; onChange(); } }, `Show 60 more of ${num(rows.length - M.lim)}`) : null,
+      hiddenN ? h('p', { class: 'mut note', style: { margin: '10px 14px' } }, `${num(hiddenN)} role${hiddenN === 1 ? '' : 's'} you hid or reported, hidden. `,
+        h('button', { class: 'lk', type: 'button', onclick: () => { M.showHidden = true; M.lim = 60; onChange(); } }, 'Show them')) : null,
       pageItems.length ? [h('h3', { class: 'h', style: { margin: '18px 14px 4px' } }, `From careers pages · ${pageItems.length}`), pageItems] : null,
     ];
   }

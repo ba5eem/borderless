@@ -367,9 +367,13 @@ function pageRolesBlock(c, d) {
     out.push(h('p', { class: 'none-note', title: 'The careers page itself says so; checked every night' }, h('strong', null, 'No open roles right now.'), ' The careers page says it has no openings',
       page.fetchedAt ? ` (checked ${fmtDay(page.fetchedAt.slice(0, 10))})` : '', '.'));
   } else if (free?.length) {
+    // A role without its own link gets the page's, shared with the page's other roles (#141).
+    const jobs = free.map((r) => ({ r, job: { id: null, title: r.title, company: c.id, companyName: c.name, url: r.url || page.finalUrl || page.url, sharedUrl: !r.url, cats: r.cats ?? [] } }));
+    const hidden = jobs.filter((x) => tracker.isHidden(x.job)).length;
     out.push(h('div', { class: 'lbl', style: { marginTop: '6px' }, title: 'Read from the page’s links and headings every night, no AI. Titles only: open the page for details.' }, `${free.length} role${free.length === 1 ? '' : 's'} listed on the careers page`),
-      free.map((r) => h('div', { class: 'job' }, h('div', null, h('div', { class: 'jt' }, ext(r.url || page.finalUrl || page.url, r.title) ?? r.title), h('div', { class: 'meta mut' }, catChips(r.cats))),
-        h('div', { class: 'jbs' }, jobActions({ id: null, title: r.title, company: c.id, companyName: c.name, url: r.url || page.finalUrl || page.url, cats: r.cats ?? [] }, { tracker, onChange: onTracked })))));
+      jobs.filter((x) => S.showReported || !tracker.isHidden(x.job)).map(({ r, job }) => h('div', { class: 'job' }, h('div', null, h('div', { class: 'jt' }, ext(job.url, r.title) ?? r.title), h('div', { class: 'meta mut' }, catChips(r.cats))),
+        h('div', { class: 'jbs' }, jobActions(job, { tracker, onChange: onTracked })))),
+      reportedNote(hidden));
   } else if (d) {
     out.push(h('p', { class: 'mut note' }, 'The roles on this page could not be read without AI (they may load with JavaScript). Open the page to see them.'));
   }
@@ -381,6 +385,13 @@ function pageRolesBlock(c, d) {
     out.push(h('p', { class: 'mut note' }, 'Claude has not read this page yet. It reads changed careers pages when you run it (✦ in the bar above).'));
   }
   return out;
+}
+
+/** "2 roles you reported hidden. Show them": the way back to roles you reported or hid. */
+function reportedNote(n) {
+  if (!n) return null;
+  return h('p', { class: 'mut note' }, S.showReported ? `Showing ${n} role${n === 1 ? '' : 's'} you reported or hid. ` : `${n} role${n === 1 ? '' : 's'} you reported or hid, hidden. `,
+    h('button', { class: 'lk', type: 'button', onclick: () => { S.showReported = !S.showReported; renderAside(); } }, S.showReported ? 'Hide them' : 'Show them'));
 }
 
 const ago = (day) => {
@@ -489,7 +500,7 @@ function renderAside() {
     all.forEach((j) => (j.cats ?? []).forEach((k) => { roleCats[k] = (roleCats[k] || 0) + 1; }));
     const cat = S.roleCat !== 'all' && roleCats[S.roleCat] ? S.roleCat : 'all';
     const limitedOut = (j) => !S.showLimited && limitFits(j.facts?.limit, ai?.profile) === 'no';
-    const isReported = (j) => !!tracker.get({ id: j.id })?.reported;
+    const isReported = (j) => tracker.isHidden(jobOf(j, c));
     const hiddenReported = all.filter(isReported).length;
     const open = all.filter((j) => (!S.remoteOnly || isRemoteRole(j)) && !limitedOut(j) && (S.showReported || !isReported(j)) && (!S.hideApplied || !mine.applied[j.id]) && (cat === 'all' || (j.cats ?? []).includes(cat)));
     const hiddenLimited = d ? all.filter((j) => (!S.remoteOnly || isRemoteRole(j)) && limitedOut(j)).length : 0;
@@ -508,7 +519,7 @@ function renderAside() {
         open.length ? null : h('p', { class: 'mut' }, d.open.length ? 'No roles match these toggles.' : 'No open roles right now. The matrix row shows when it usually posts.'),
         S.remoteOnly && hiddenOffice ? h('p', { class: 'mut note' }, `${hiddenOffice} office or hybrid role${hiddenOffice === 1 ? '' : 's'} hidden. `, h('button', { class: 'lk', type: 'button', onclick: () => { S.remoteOnly = false; renderAside(); } }, 'Show them')) : null,
         hiddenLimited ? h('p', { class: 'mut note', title: 'Read from the location and the description, no AI: e.g. “Remote within the United States”. Set where you can work from in ✦ Settings.' }, `${hiddenLimited} remote role${hiddenLimited === 1 ? '' : 's'} limited to a country or region outside your profile hidden. `, h('button', { class: 'lk', type: 'button', onclick: () => { S.showLimited = true; renderAside(); } }, 'Show them')) : null,
-        hiddenReported ? h('p', { class: 'mut note' }, S.showReported ? `Showing ${hiddenReported} role${hiddenReported === 1 ? '' : 's'} you reported. ` : `${hiddenReported} role${hiddenReported === 1 ? '' : 's'} you reported hidden. `, h('button', { class: 'lk', type: 'button', onclick: () => { S.showReported = !S.showReported; renderAside(); } }, S.showReported ? 'Hide them' : 'Show them')) : null,
+        reportedNote(hiddenReported),
         S.showLimited ? h('p', { class: 'mut note' }, 'Showing roles limited to other countries. ', h('button', { class: 'lk', type: 'button', onclick: () => { S.showLimited = false; renderAside(); } }, 'Hide them')) : null,
         closed.length ? h('button', { class: 'sg sm more', onclick: () => { S.showClosed = !S.showClosed; renderAside(); } }, `${S.showClosed ? '▾' : '▸'} Closed in the last 30 days (${closed.length})`) : null,
         S.showClosed ? closed.map((j) => jobRow(j, c)) : null,
@@ -720,7 +731,7 @@ async function startPhone(app) {
   owner = createOwner({ companyName, selectCompany: openCompany, reloadPulse, uploadLabels: (o) => ai.uploadLabels(o), onChange: () => render() });
   ai = createAI({ companyName, selectCompany: openCompany, onChange: () => render(), owner, tracker, onTracked: () => syncApplied() });
   ai.setPageHashLookup((id) => C.find((c) => c.id === id)?.page?.hash);
-  mobile = await startMobile({ app, pulse: () => P, companies: () => C, S, FILTERS, filtered, mine, save, details, loadDetail, ai, owner, setApplied: (job, on) => tracker.setApplied(job, on) });
+  mobile = await startMobile({ app, pulse: () => P, companies: () => C, S, FILTERS, filtered, mine, save, details, loadDetail, ai, owner, setApplied: (job, on) => tracker.setApplied(job, on), isHidden: (job) => tracker.isHidden(job), unhide: (job) => tracker.setHidden(job, false) });
   await owner.init().catch(() => {});
   render();
   ai.init(mine, () => { save(); C = C.map((c) => derive(c)); }).catch((e) => console.error(e));

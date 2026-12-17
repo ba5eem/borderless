@@ -10,7 +10,8 @@
 //   applyFix: { at, keys, done, ordered } the one-time clean-up of marks made by clicking Apply
 // }
 //
-// A job record may also carry `reported: { reason, at, issue }` (report.js).
+// A job record may also carry `reported: { reason, at, issue, number, manual }` (report.js) and
+// `hiddenAt`, a role hidden here without reporting it. Either keeps it out of the roles lists.
 
 import * as store from './store.js';
 
@@ -28,8 +29,17 @@ export const OUTCOMES = [
 ];
 export const OUTCOME_LABEL = Object.fromEntries(OUTCOMES.filter(([k]) => k));
 
-/** The key a posting is tracked by: its Borderless id, or its link for roles from elsewhere. */
-export const jobKey = (j) => (j.key ? j.key : j.id !== null && j.id !== undefined ? String(j.id) : j.url ? `url:${j.url}` : `t:${j.company ?? ''}:${j.title ?? ''}`);
+const normTitle = (s) => String(s ?? '').normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
+/**
+ * The key a posting is tracked by: its Borderless id, or its link for roles from elsewhere. A role
+ * whose link is its careers page (`sharedUrl`) shares it with the page's other roles, so its
+ * employer and title are part of the key (issue #141).
+ */
+export const jobKey = (j) => (j.key ? j.key : j.id !== null && j.id !== undefined ? String(j.id)
+  : j.url ? (j.sharedUrl ? `page:${j.company ?? ''}:${normTitle(j.title)}:${j.url}` : `url:${j.url}`) : `t:${j.company ?? ''}:${j.title ?? ''}`);
+
+/** Whether you took a role out of your lists: reported it, or hid it here. */
+export const hiddenByYou = (r) => !!(r?.reported || r?.hiddenAt);
 
 /** The local calendar day, YYYY-MM-DD, so "today" starts at midnight where you are. */
 export const localDay = (t = new Date()) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -115,9 +125,22 @@ export function createTracker() {
     startBrowseClock();
   }
 
+  // A careers-page role used to be kept under the page's link, shared with the page's other roles.
+  // Its old record moves to it only when that record names it; otherwise it stays as it was.
+  function legacy(job, key) {
+    if (!job.sharedUrl || !job.url || T.jobs[key]) return;
+    const old = T.jobs[`url:${job.url}`];
+    if (!old || normTitle(old.title) !== normTitle(job.title)) return;
+    delete T.jobs[old.key];
+    T.jobs[key] = { ...old, key };
+    for (const o of T.opens) if (o.key === old.key) o.key = key;
+    save();
+  }
+
   /** Fills in what we know about a posting, and returns its record. */
   function touch(job) {
     const key = jobKey(job);
+    legacy(job, key);
     const r = T.jobs[key] ?? { key, prepMs: 0 };
     for (const f of ['id', 'title', 'company', 'companyName', 'url', 'platform', 'source']) if (job[f] !== undefined && job[f] !== null && job[f] !== '') r[f] = job[f];
     if (job.cats?.length) r.cats = job.cats;
@@ -191,7 +214,15 @@ export function createTracker() {
     changed();
   }
 
-  const get = (job) => T.jobs[jobKey(job)] ?? null;
+  /** Hides a role in this browser without reporting it; off shows it again (and forgets a report). */
+  function setHidden(job, on) {
+    const r = touch(job);
+    if (on) r.hiddenAt = new Date().toISOString(); else { delete r.hiddenAt; delete r.reported; }
+    changed();
+  }
+
+  const get = (job) => { const key = jobKey(job); legacy(job, key); return T.jobs[key] ?? null; };
+  const isHidden = (job) => hiddenByYou(get(job));
   const isApplied = (job) => !!get(job)?.appliedAt;
   /** Milliseconds of prep so far, counting a timer that is running. */
   const prepMs = (r) => (r ? (r.prepMs ?? 0) + (r.prepAt ? Date.now() - r.prepAt : 0) : 0);
@@ -217,7 +248,7 @@ export function createTracker() {
   }
 
   return {
-    load, open, prep, setApplied, setOutcome, settleApplyFix, reviewApplyFix, setReported, get, isApplied, prepMs, forCompany, touch,
+    load, open, prep, setApplied, setOutcome, settleApplyFix, reviewApplyFix, setReported, setHidden, get, isHidden, isApplied, prepMs, forCompany, touch,
     onChange: (fn) => { listeners.add(fn); return () => listeners.delete(fn); },
     get data() { return T; },
   };

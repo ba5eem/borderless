@@ -192,8 +192,9 @@ export function createServer(db, { webDir = WEB_DIR, auth = createAuth(db), admi
       if (req.method !== 'GET' && req.method !== 'HEAD') return send(405, { error: 'method not allowed' });
       if (p === '/health') {
         const h = await health(db);
-        // 503 lets an uptime monitor alert on a missed or failed night.
-        return send(h.status === 'failing' ? 503 : 200, h);
+        // 503 lets an uptime monitor alert on a missed or failed night. The app reads where
+        // pre-filled reports go from here (GITHUB_REPO, validated in reports.js).
+        return send(h.status === 'failing' ? 503 : 200, { ...h, reports: { repo: reports.repo } });
       }
       if (p === '/api/pulse') {
         const { key, body } = await pulse(db);
