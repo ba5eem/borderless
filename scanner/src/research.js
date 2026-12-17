@@ -12,6 +12,7 @@ import crypto from 'node:crypto';
 import { PRESETS, presetById, NEVER } from './providers.js';
 import { discover as discoverMcp, checkUrl, UnsafeUrl, McpError, TOOL_NAME } from './mcp.js';
 import { slug, BadInput, NotFound as NotFoundR } from './admin.js';
+import { tx } from './db.js';
 
 export class Forbidden extends Error {}
 
@@ -28,7 +29,7 @@ const hostOf = (u) => { try { return new URL(u).hostname.toLowerCase().replace(/
 const cleanStr = (v, max) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max) : '');
 const httpsUrl = (v) => { try { const u = new URL(String(v)); return u.protocol === 'https:' || u.protocol === 'http:' ? u.href : null; } catch { return null; } };
 
-export function createResearch(db, { admin, discover = discoverMcp, now = () => new Date() } = {}) {
+export function createResearch(db, { admin, discover = discoverMcp, now = () => new Date(), testsPerMin = TESTS_PER_MIN } = {}) {
   const testTimes = new Map(); // userId → recent test timestamps
 
   // ---------- access ----------
@@ -77,6 +78,7 @@ export function createResearch(db, { admin, discover = discoverMcp, now = () => 
       enabled: row?.enabled ?? false,
       readOnlyOnly: row?.read_only_only ?? true,
       allowedTools: row ? row.allowed_tools : preset.tools,
+      reviewedTools: preset?.reviewed ?? null,
       maxRunsDay: row?.max_runs_day ?? 6,
       searchTerms: row?.search_terms ?? [],
       tools,
@@ -123,19 +125,37 @@ export function createResearch(db, { admin, discover = discoverMcp, now = () => 
     );
   }
 
+  /**
+   * Why a tool can't be turned on for a provider, or null if it can. `p` has preset, tools (the
+   * last tools/list, or null), readOnlyOnly, authKind and lastStatus. The same rules decide what
+   * a user may pick, what a test keeps and what a run ticket carries.
+   */
+  function toolProblem(name, p) {
+    if (typeof name !== 'string' || !TOOL_NAME.test(name)) return 'Bad tool name';
+    if (NEVER.test(name)) return `${name} can act on an account or spend money, so it can't be turned on`;
+    const preset = p.preset ? presetById(p.preset) : null;
+    // Presets: only the job-search tools reviewed for that server, whatever the toggle says.
+    if (preset && !preset.reviewed.includes(name)) return `${name} is not one of the job-search tools reviewed for ${preset.name}`;
+    const known = Array.isArray(p.tools) ? p.tools.find((t) => t.name === name) : undefined;
+    if (Array.isArray(p.tools) && !known) return `${name} is not one of this server's tools; test the connection again`;
+    if (preset) return null;
+    if (known) return p.readOnlyOnly && !known.readOnly ? `${name} is not marked read-only` : null;
+    // A custom server that lists its tools only with a token: the token stays in the browser, so
+    // Borderless can't see the list. The user may name tools from the server's documentation, but
+    // only with the read-only check off, since nothing here can confirm it.
+    if (p.authKind !== 'bearer' || p.lastStatus !== 'auth_required') return 'Test the connection first, so Borderless can check the tools';
+    if (p.readOnlyOnly) return `${name} can't be checked as read-only without the token; turn off “Read-only tools only” to allow it by name`;
+    return null;
+  }
+  const rowTools = (row) => ({ preset: row.preset, tools: row.tools, readOnlyOnly: row.read_only_only, authKind: row.auth_kind, lastStatus: row.last_status });
+
   /** Checks a tool list a user wants to allow against what the server has and the safety rules. */
-  function cleanTools(list, row, readOnlyOnly) {
+  function cleanTools(list, p) {
     if (!Array.isArray(list) || list.length > 50) throw new BadInput('allowedTools is a list of tool names');
-    const known = Array.isArray(row?.tools) ? new Map(row.tools.map((t) => [t.name, t])) : null;
     const out = [];
     for (const name of list) {
-      if (typeof name !== 'string' || !TOOL_NAME.test(name)) throw new BadInput('Bad tool name');
-      if (NEVER.test(name)) throw new BadInput(`${name} can act on an account or spend money, so it can't be turned on`);
-      if (known) {
-        const t = known.get(name);
-        if (!t) throw new BadInput(`${name} is not one of this server's tools; test the connection again`);
-        if (readOnlyOnly && !t.readOnly) throw new BadInput(`${name} is not marked read-only`);
-      }
+      const problem = toolProblem(name, p);
+      if (problem) throw new BadInput(problem);
       if (!out.includes(name)) out.push(name);
     }
     return out;
@@ -148,12 +168,13 @@ export function createResearch(db, { admin, discover = discoverMcp, now = () => 
     const set = {};
     if (patch.enabled !== undefined) set.enabled = !!patch.enabled;
     if (patch.readOnlyOnly !== undefined) set.read_only_only = !!patch.readOnlyOnly;
-    const ro = set.read_only_only ?? cur.read_only_only;
-    if (patch.allowedTools !== undefined) set.allowed_tools = cleanTools(patch.allowedTools, cur, ro);
-    else if (set.read_only_only === true && Array.isArray(cur.tools)) {
-      const ok = new Set(cur.tools.filter((t) => t.readOnly).map((t) => t.name));
-      set.allowed_tools = cur.allowed_tools.filter((n) => ok.has(n));
+    if (patch.authKind !== undefined && !preset) {
+      if (!['none', 'bearer'].includes(patch.authKind)) throw new BadInput('authKind is none or bearer');
+      set.auth_kind = patch.authKind;
     }
+    const next = { ...rowTools(cur), readOnlyOnly: set.read_only_only ?? cur.read_only_only, authKind: set.auth_kind ?? cur.auth_kind };
+    if (patch.allowedTools !== undefined) set.allowed_tools = cleanTools(patch.allowedTools, next);
+    else if (set.read_only_only !== undefined || set.auth_kind !== undefined) set.allowed_tools = cur.allowed_tools.filter((n) => !toolProblem(n, next));
     if (patch.maxRunsDay !== undefined) {
       const n = Number(patch.maxRunsDay);
       if (!Number.isInteger(n) || n < 0 || n > 48) throw new BadInput('maxRunsDay is 0 to 48');
@@ -164,10 +185,6 @@ export function createResearch(db, { admin, discover = discoverMcp, now = () => 
       set.search_terms = patch.searchTerms.map((t) => cleanStr(t, 80)).filter(Boolean).slice(0, MAX_TERMS);
     }
     if (patch.name !== undefined && !preset) set.name = cleanStr(patch.name, 60) || cur.name;
-    if (patch.authKind !== undefined && !preset) {
-      if (!['none', 'bearer'].includes(patch.authKind)) throw new BadInput('authKind is none or bearer');
-      set.auth_kind = patch.authKind;
-    }
     const cols = Object.keys(set);
     if (cols.length) {
       await db.query(
@@ -196,17 +213,21 @@ export function createResearch(db, { admin, discover = discoverMcp, now = () => 
     return (await list(user)).providers.find((p) => p.id === id);
   }
 
-  /** Revokes a custom server: its row and run history go. Presets go back to their defaults. */
+  /** Revokes a custom server: its row and run history go. Presets go back to their defaults
+   *  (their run history stays, so the daily cap still counts today's runs). */
   async function remove(user, id) {
-    await find(user, id);
-    await db.query('DELETE FROM mcp_providers WHERE user_id = $1 AND id = $2', [user.userId, id]);
+    const { preset } = await find(user, id);
+    await tx(db, async (c) => {
+      await c.query('DELETE FROM mcp_providers WHERE user_id = $1 AND id = $2', [user.userId, id]);
+      if (!preset) await c.query('DELETE FROM research_runs WHERE user_id = $1 AND provider_id = $2', [user.userId, id]);
+    });
     return { id, removed: true };
   }
 
   async function test(user, id) {
     const { preset, row } = await find(user, id);
     const recent = (testTimes.get(user.userId) ?? []).filter((t) => Date.now() - t < 60_000);
-    if (recent.length >= TESTS_PER_MIN) throw new BadInput('Too many tests; wait a minute');
+    if (recent.length >= testsPerMin) throw new BadInput('Too many tests; wait a minute');
     recent.push(Date.now()); testTimes.set(user.userId, recent);
     if (preset && !row) await ensureRow(user, preset);
     const url = row?.url ?? preset.url;
@@ -223,10 +244,7 @@ export function createResearch(db, { admin, discover = discoverMcp, now = () => 
     // Keep only allowed tools that still exist and pass the rules.
     let allowedTools;
     const cur = (await rows(user.userId)).get(id);
-    if (tools) {
-      const byName = new Map(tools.map((t) => [t.name, t]));
-      allowedTools = cur.allowed_tools.filter((n) => byName.has(n) && !NEVER.test(n) && (!cur.read_only_only || byName.get(n).readOnly));
-    }
+    if (tools) allowedTools = cur.allowed_tools.filter((n) => !toolProblem(n, { ...rowTools(cur), tools }));
     await db.query(
       `UPDATE mcp_providers SET tools = coalesce($3, tools), server_info = coalesce($4, server_info), last_check_at = now(),
               last_status = $5, last_error = $6, allowed_tools = coalesce($7, allowed_tools), updated_at = now()
@@ -245,10 +263,19 @@ export function createResearch(db, { admin, discover = discoverMcp, now = () => 
     for (const p of providers) {
       if (want && !want.has(p.id)) continue;
       if (!p.enabled) { if (want) skipped.push({ id: p.id, reason: 'off' }); continue; }
-      const tools = p.allowedTools.filter((n) => !NEVER.test(n) && (!p.readOnlyOnly || !p.tools || p.tools.find((t) => t.name === n)?.readOnly));
+      const tools = p.allowedTools.filter((n) => !toolProblem(n, p));
       if (!tools.length) { skipped.push({ id: p.id, reason: 'no tools allowed' }); continue; }
-      if ((p.stats?.today ?? 0) >= p.maxRunsDay) { skipped.push({ id: p.id, reason: `daily limit of ${p.maxRunsDay} runs reached` }); continue; }
-      const { rows: [r] } = await db.query('INSERT INTO research_runs (user_id, provider_id) VALUES ($1, $2) RETURNING id', [user.userId, p.id]);
+      // Check the cap and take a slot in one step: the provider's row is locked, so runs started
+      // at the same time from other tabs or devices wait and then see this one.
+      const r = await tx(db, async (c) => {
+        const { rows: [row] } = await c.query('SELECT max_runs_day FROM mcp_providers WHERE user_id = $1 AND id = $2 FOR UPDATE', [user.userId, p.id]);
+        if (!row) return null;
+        const { rows: [{ n }] } = await c.query(
+          `SELECT count(*)::int AS n FROM research_runs WHERE user_id = $1 AND provider_id = $2 AND started_at >= date_trunc('day', now())`, [user.userId, p.id]);
+        if (n >= row.max_runs_day) return null;
+        return (await c.query('INSERT INTO research_runs (user_id, provider_id) VALUES ($1, $2) RETURNING id', [user.userId, p.id])).rows[0];
+      });
+      if (!r) { skipped.push({ id: p.id, reason: `daily limit of ${p.maxRunsDay} runs reached` }); continue; }
       tickets.push({
         runId: String(r.id), id: p.id, name: p.name, url: p.url, authKind: p.authKind, tools,
         searchTerms: p.searchTerms, attribution: p.attribution, link: p.link, retentionDays: p.retentionDays, cacheHours: p.cacheHours,
@@ -290,7 +317,8 @@ export function createResearch(db, { admin, discover = discoverMcp, now = () => 
    * Adds companies found by research to the master list (owner only). Each is checked like an
    * owner-added company: its job board is discovered and scanned, and the hourly scan covers it
    * from then on. Companies with no followable board drop out on their own (curation).
-   * Only the company's identity is taken from research, never a provider's listings.
+   * Only the company's name and website are taken from research: never a provider's listings,
+   * posting links or which provider found it, since the company record is public.
    */
   async function addCompanies(user, list) {
     await gate(user);
@@ -303,29 +331,27 @@ export function createResearch(db, { admin, discover = discoverMcp, now = () => 
     let room = Math.max(0, COMPANIES_PER_DAY - n);
     const known = await knownCompanies();
     const added = [], skipped = [];
+    const site = (u) => { const x = httpsUrl(u); return x && !NOT_EMPLOYER.test(hostOf(x) ?? '') ? new URL(x).origin + '/' : null; };
     for (const raw of list.slice(0, COMPANIES_PER_CALL)) {
       const name = cleanStr(raw?.name, 120);
-      const provider = cleanStr(raw?.provider, 40);
-      const jobUrl = httpsUrl(raw?.jobUrl);
-      let website = httpsUrl(raw?.website);
-      if (website && NOT_EMPLOYER.test(hostOf(website) ?? '')) website = null;
-      if (!website && jobUrl && !NOT_EMPLOYER.test(hostOf(jobUrl) ?? '')) website = new URL(jobUrl).origin + '/';
+      // The employer's site as a tool gave it, else the site a posting was on if that is the
+      // employer's own (a job board's is not). Only the site's root is kept, never the posting.
+      const given = httpsUrl(raw?.website);
+      const website = (given && !NOT_EMPLOYER.test(hostOf(given) ?? '') ? given : null) ?? site(raw?.postingSite ?? raw?.jobUrl);
       const id = slug(name);
       const host = website ? hostOf(website) : null;
       if (!name || !id) { skipped.push({ name, reason: 'no name' }); continue; }
       if (known.ids.has(id) || known.names.has(id) || (host && known.hosts.has(host))) { skipped.push({ name, reason: 'already on the list' }); continue; }
       if (!website) { skipped.push({ name, reason: 'no company website found' }); continue; }
       if (!room) { skipped.push({ name, reason: 'daily limit reached' }); continue; }
-      const atsJobs = jobUrl && NOT_EMPLOYER.test(hostOf(jobUrl) ?? '') && !/himalayas|jobicy|hiringcafe|jobradar|devglobaljobs|linkedin|indeed|glassdoor|ziprecruiter|wellfound|angel\.co|remoteok|weworkremotely|remotive|otta|welcometothejungle/i.test(hostOf(jobUrl)) ? jobUrl : null;
       try {
         const r = await admin.addCompany({
-          name, website, jobs_url: atsJobs ?? undefined,
-          evidence_url: raw?.worldwide && jobUrl ? jobUrl : undefined,
+          name, website,
           status: 'requires_verification',
-          note: `Found through owner research${provider ? ` (${provider})` : ''} on ${now().toISOString().slice(0, 10)}. Worldwide hiring not yet checked.`,
-          via: provider ? `research:${provider}` : 'research',
+          note: `Found through owner research on ${now().toISOString().slice(0, 10)}. Worldwide hiring not yet checked.`,
+          via: 'research',
         });
-        await db.query('INSERT INTO admin_log (action, target, detail) VALUES ($1, $2, $3)', ['research_add_company', r.id, { provider, jobUrl }]);
+        await db.query('INSERT INTO admin_log (action, target, detail) VALUES ($1, $2, $3)', ['research_add_company', r.id, { website }]);
         added.push({ id: r.id, name });
         known.ids.add(r.id); known.names.add(r.id); if (host) known.hosts.add(host);
         room--;

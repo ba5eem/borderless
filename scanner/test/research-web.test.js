@@ -3,7 +3,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { classify, canonicalUrl, defaultSearches } from '../../web/owner/research.js';
+import { classify, canonicalUrl, defaultSearches, secretInUrl, searchProvider, migrateLegacy } from '../../web/owner/research.js';
+import { HAIKU, cost } from '../../web/claude.js';
 import { jobFacts } from '../../web/facts.js';
 import { freshClass } from '../../web/jobui.js';
 import { growth } from '../../web/growth.js';
@@ -38,11 +39,83 @@ test('search modes: worldwide, US remote, unverified, and places you can or cann
   assert.deepEqual(cls({ worldwide: true, location: 'Remote', description: 'You must be located in Canada.' }), { drop: 'elsewhere' });
 });
 
+test('country restrictions beat a worldwide flag (#114)', () => {
+  assert.deepEqual(cls({ worldwide: true, countries: ['Canada'] }), { drop: 'elsewhere' }, 'one country, you are outside it');
+  assert.deepEqual(cls({ worldwide: true, countries: ['Canada', 'Mexico'] }), { drop: 'elsewhere' }, 'several, you are outside them');
+  const inOne = cls({ worldwide: true, countries: ['Philippines'] });
+  assert.equal(inOne.mode, 'worldwide');
+  assert.match(inOne.why, /Philippines/, 'open to you, but not worldwide');
+  assert.equal(cls({ worldwide: true, countries: ['Canada', 'Philippines'] }).mode, 'worldwide');
+  assert.equal(cls({ worldwide: true, countries: ['United States'] }).mode, 'us');
+  assert.deepEqual(cls({ worldwide: true, countries: ['Philippines'], description: 'You must be located in Canada.' }), { drop: 'elsewhere' }, 'contradictions: every restriction must fit');
+  assert.deepEqual(cls({ worldwide: true, countries: ['Worldwide'] }), { mode: 'worldwide' }, '"Worldwide" is not a restriction');
+});
+
 test('posting links are compared without tracking parameters', () => {
   assert.equal(canonicalUrl('https://Jobs.Example.com/a/1/?utm_source=x&gh_src=y&id=3#apply'), 'https://jobs.example.com/a/1/?id=3');
   assert.equal(canonicalUrl('https://example.com/job/'), 'https://example.com/job');
   assert.equal(canonicalUrl('javascript:alert(1)'), null);
   assert.equal(canonicalUrl('not a url'), null);
+});
+
+test('server addresses with a key or token are caught before they are sent (#123)', () => {
+  assert.equal(secretInUrl('https://jobs.example.test/mcp?key=DEMO'), true);
+  assert.equal(secretInUrl('https://jobs.example.test/mcp?q=x&access_token=DEMO'), true);
+  assert.equal(secretInUrl('https://jobs.example.test/mcp?limit=5'), false);
+  assert.equal(secretInUrl('not a url'), false);
+});
+
+test('a failed run still reports what its finished turns cost (#113)', async () => {
+  const ticket = { id: 'jobicy', url: 'https://jobicy.com/mcp', tools: ['search_jobs'] };
+  const turn = (o) => ({ model: HAIKU, usage: { input_tokens: 100_000, output_tokens: 500 }, content: [], ...o });
+  const one = cost(HAIKU, { input_tokens: 100_000, output_tokens: 500 });
+  const client = (replies) => ({ beta: { messages: { create: async () => { const r = replies.shift(); if (r instanceof Error) throw r; return r; } } } });
+  // Interrupted continuation: one paused turn, then the connection fails.
+  const err = await searchProvider(client([turn({ stop_reason: 'pause_turn' }), new Error('connection reset')]), ticket, { searches: ['x'] }).catch((e) => e);
+  assert.equal(err.message, 'connection reset');
+  assert.equal(err.usd, one);
+  assert.deepEqual(err.usage, { input: 100_000, output: 500, cache: 0 });
+  assert.equal(err.model, HAIKU);
+  // Two turns, then output that isn't valid JSON: both turns are counted, once.
+  const bad = await searchProvider(client([turn({ stop_reason: 'pause_turn' }), turn({ stop_reason: 'end_turn', content: [{ type: 'text', text: 'not json' }] })]), ticket, { searches: ['x'] }).catch((e) => e);
+  assert.ok(Math.abs(bad.usd - 2 * one) < 1e-12);
+  assert.equal(bad.usage.input, 200_000);
+  // A first request that fails costs nothing.
+  const none = await searchProvider(client([new Error('down')]), ticket, { searches: ['x'] }).catch((e) => e);
+  assert.equal(none.usd, 0);
+  assert.equal(none.model, null);
+});
+
+test('the HiringCafe migration keeps the old settings until it has fully worked (#121)', async () => {
+  const kv = new Map([['hiringcafe', { on: true, every: '1h', dailyCap: 0.5, searches: ['remote support'], last: '2026-12-10T08:00:00.000Z', spent: { '2026-12-10': 0.1 } }],
+    ['hiringcafeSeen', ['https://hiring.cafe/job/1?utm_source=x', 'https://hiring.cafe/job/2/']]]);
+  const updates = [];
+  const deps = (o = {}) => ({
+    old: kv.get('hiringcafe'), oldSeen: kv.get('hiringcafeSeen'), saved: kv.has('research'), now: 5,
+    providers: [{ id: 'hiringcafe' }], update: async (p) => { updates.push(p); },
+    put: async (k, v) => { kv.set(k, v); }, del: async (k) => { kv.delete(k); }, ...o,
+  });
+  const fresh = () => ({ R: { on: false, every: '6h', dailyCap: 0.25, last: null, spent: {} }, seen: new Map() });
+  // A provider outage: nothing is lost and nothing is deleted, but this session uses the old settings.
+  let st = fresh();
+  await assert.rejects(migrateLegacy(st, deps({ providers: null })));
+  assert.equal(st.R.on, true);
+  assert.ok(kv.has('hiringcafe') && kv.has('hiringcafeSeen') && !kv.has('research'));
+  // A failed provider update or local write: same.
+  st = fresh();
+  await assert.rejects(migrateLegacy(st, deps({ update: async () => { throw new Error('HTTP 503'); } })));
+  await assert.rejects(migrateLegacy(fresh(), deps({ put: async () => { throw new Error('quota'); } })));
+  assert.ok(kv.has('hiringcafe') && !kv.has('research'));
+  // The next load succeeds: settings, searches, last run and seen links all carry over.
+  st = fresh();
+  await migrateLegacy(st, deps());
+  assert.deepEqual(updates.at(-1), { enabled: true, searchTerms: ['remote support'] });
+  const R = kv.get('research');
+  assert.equal(R.on, true); assert.equal(R.every, '1h'); assert.equal(R.dailyCap, 0.5);
+  assert.equal(R.last, '2026-12-10T08:00:00.000Z', 'the last run time carries over, so it is not repeated at once');
+  assert.deepEqual(R.spent, { '2026-12-10': 0.1 });
+  assert.deepEqual(kv.get('researchSeen'), [['https://hiring.cafe/job/1', 5], ['https://hiring.cafe/job/2', 5]]);
+  assert.ok(!kv.has('hiringcafe') && !kv.has('hiringcafeSeen'));
 });
 
 test('searches default to the profile', () => {

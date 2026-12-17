@@ -14,7 +14,8 @@
 //      and is deleted when that provider's retention runs out.
 //   4. Run stats (counts, tokens, cost; no results) go back to the server for the reliability
 //      table, and the names and websites of employers not yet on Borderless go to the master
-//      list, so the hourly scan covers their own job boards from then on.
+//      list, so the hourly scan covers their own job boards from then on. Posting links and
+//      which provider found an employer are not sent.
 
 import { h, usd, fmtDay, num } from '../dom.js';
 import * as store from '../store.js';
@@ -33,6 +34,13 @@ export const MODELS = [
 ];
 // Providers that take their key in the URL rather than a bearer token.
 const QUERY_KEY = { jobradar: 'key' };
+// Query parameters that carry a key or token (the server refuses them too: scanner/src/mcp.js).
+const SECRET_PARAM = /^(x-?)?(api[-_]?)?(key|apikey|token|access[-_]?token|auth|authorization|secret|client[-_]?secret|password|passwd|pwd|pass|sig|signature|session|sessionid|jwt|bearer|credentials?|code)$|[-_](key|token|secret|password)$/i;
+
+/** True if a server address carries a key or token, which must not be sent to Borderless. */
+export function secretInUrl(raw) {
+  try { return [...new URL(String(raw).trim()).searchParams.keys()].some((k) => SECRET_PARAM.test(k)); } catch { return false; }
+}
 
 const SYSTEM = `You search one job board for one job seeker, using only the tools you are given.
 
@@ -102,18 +110,24 @@ export async function searchProvider(client, ticket, { searches, livesIn = '', m
   if (model !== HAIKU) { params.betas.push(FALLBACK_BETA); params.fallbacks = 'default'; }
   let spent = 0, res = null;
   const usage = { input: 0, output: 0, cache: 0 };
-  // A server-side tool loop can pause; send the conversation back to let it finish.
-  for (let turn = 0; turn < 4; turn++) {
-    res = await client.beta.messages.create(params, signal ? { signal } : undefined);
-    spent += cost(res.model, res.usage);
-    usage.input += res.usage?.input_tokens ?? 0;
-    usage.output += res.usage?.output_tokens ?? 0;
-    usage.cache += (res.usage?.cache_read_input_tokens ?? 0) + (res.usage?.cache_creation_input_tokens ?? 0);
-    if (res.stop_reason !== 'pause_turn') break;
-    params.messages = [...params.messages, { role: 'assistant', content: res.content }];
+  try {
+    // A server-side tool loop can pause; send the conversation back to let it finish.
+    for (let turn = 0; turn < 4; turn++) {
+      res = await client.beta.messages.create(params, signal ? { signal } : undefined);
+      spent += cost(res.model, res.usage);
+      usage.input += res.usage?.input_tokens ?? 0;
+      usage.output += res.usage?.output_tokens ?? 0;
+      usage.cache += (res.usage?.cache_read_input_tokens ?? 0) + (res.usage?.cache_creation_input_tokens ?? 0);
+      if (res.stop_reason !== 'pause_turn') break;
+      params.messages = [...params.messages, { role: 'assistant', content: res.content }];
+    }
+    const out = jsonOut(res, spent);
+    return { jobs: Array.isArray(out.jobs) ? out.jobs : [], usd: spent, usage, model: res.model };
+  } catch (err) {
+    // Turns that finished before the failure were billed: the error carries them, once.
+    if (err && typeof err === 'object') Object.assign(err, { usd: spent, usage, model: res?.model ?? null });
+    throw err;
   }
-  const out = jsonOut(res, spent);
-  return { jobs: Array.isArray(out.jobs) ? out.jobs : [], usd: spent, usage, model: res.model };
 }
 
 // ---------- normalizing ----------
@@ -129,6 +143,8 @@ export function canonicalUrl(u) {
     return x.href.replace(/\/$/, '');
   } catch { return null; }
 }
+const US = /^(us|usa|u\.s\.a?\.?|united states( of america)?)$/i;
+const ANYWHERE = /^(worldwide|anywhere|global|all countries|any country|remote)$/i;
 const squash = (s) => String(s ?? '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '');
 
 /**
@@ -140,21 +156,20 @@ export function classify(j, facts, profile) {
   if (j.paid === false) return { drop: 'unpaid' };
   if (j.workplace === 'hybrid') return { drop: 'hybrid' };
   if (j.workplace === 'onsite') return { drop: 'onsite' };
-  const limit = facts.limit;
-  const countries = (j.countries ?? []).map((c) => String(c).trim()).filter(Boolean);
-  const onlyUs = (limit && limit.where === 'United States') || (countries.length === 1 && /^(us|usa|u\.s\.a?\.?|united states( of america)?)$/i.test(countries[0]));
-  if (onlyUs) return { mode: 'us' };
-  // With no country in the profile a place limit cannot rule a role out (#129): it stays unverified.
-  const byPlace = (lim) => {
-    const fit = limitFits(lim, profile);
-    return fit === 'yes' ? { mode: 'worldwide', why: `open in ${lim.where}` } : fit === 'maybe' ? { mode: 'unverified', missing: `limited to ${lim.where}; set your country to check` } : { drop: 'elsewhere' };
-  };
-  if (limit) return byPlace(limit);
-  if (j.worldwide) return { mode: 'worldwide' };
-  if (countries.length) {
-    const lim = { scope: 'region', where: countries.join(', ') };
-    return byPlace(lim);
+  // Restrictions come first: a worldwide flag never beats a country list or a limit in the text.
+  // When they disagree, every one of them has to allow where you live. With no country in the
+  // profile a place limit cannot rule a role out (#129): it stays unverified.
+  const countries = (j.countries ?? []).map((c) => String(c).trim()).filter((c) => c && !ANYWHERE.test(c));
+  const limits = [facts.limit, countries.length ? { scope: 'region', where: countries.join(', ') } : null].filter(Boolean);
+  const onlyUs = (l) => l.where === 'United States' || US.test(l.where);
+  if (limits.length && limits.every(onlyUs)) return { mode: 'us' };
+  if (limits.length) {
+    const fits = limits.map((l) => limitFits(l, profile));
+    const where = limits.map((l) => l.where).join('; ');
+    if (fits.includes('no')) return { drop: 'elsewhere' };
+    return fits.every((f) => f === 'yes') ? { mode: 'worldwide', why: `open in ${where}` } : { mode: 'unverified', missing: `limited to ${where}; set your country to check` };
   }
+  if (j.worldwide) return { mode: 'worldwide' };
   return { mode: 'unverified', missing: j.location ? 'no country rule stated' : 'no location stated' };
 }
 
@@ -166,6 +181,8 @@ const KEY = 'research';
 const SEEN_KEY = 'researchSeen';
 const TOKENS = 'researchTokens';
 const SEEN_MAX = 5000;
+const LEGACY = 'hiringcafe';
+const LEGACY_SEEN = 'hiringcafeSeen';
 const LOCK = 'borderless.researchLock';
 const LOCK_MS = 15 * 60_000;
 const EVERY = { '1h': 3600e3, '6h': 6 * 3600e3, '24h': 24 * 3600e3 };
@@ -180,6 +197,30 @@ export function defaultSearches(profile) {
   return stack.length ? [`remote ${stack.join(' ')} developer`] : ['remote worldwide'];
 }
 
+/**
+ * Carries over the HiringCafe searches from before research had its own panel (issue #121).
+ * `st` holds { R, seen } and is updated in place, also when a step fails, so this session runs
+ * with the old settings either way. The old keys are deleted only once the provider and both
+ * local writes succeeded; until then they stay and the next load tries again.
+ * `providers` is null if they could not be loaded.
+ */
+export async function migrateLegacy(st, { old, oldSeen, saved, providers, update, put, del, now = Date.now() }) {
+  if (!saved) {
+    st.R = { ...st.R, on: !!old.on, every: EVERY[old.every] ? old.every : st.R.every, dailyCap: Number(old.dailyCap) > 0 ? Number(old.dailyCap) : st.R.dailyCap,
+      spent: { ...(old.spent ?? {}), ...st.R.spent }, last: st.R.last ?? (typeof old.last === 'string' ? old.last : null) };
+  }
+  if (Array.isArray(oldSeen)) {
+    // The old list held raw posting links; research compares canonical ones, with when they were seen.
+    for (const u of oldSeen) { const k = canonicalUrl(u); if (k && !st.seen.has(k)) st.seen.set(k, now); }
+  }
+  if (!providers) throw new Error('providers not loaded');
+  if (providers.some((p) => p.id === 'hiringcafe')) await update({ enabled: !!old.on, searchTerms: Array.isArray(old.searches) ? old.searches : [] });
+  await put(KEY, st.R);
+  await put(SEEN_KEY, [...st.seen].slice(-SEEN_MAX));
+  await del(LEGACY);
+  await del(LEGACY_SEEN);
+}
+
 async function api(method, path, body) {
   const r = await fetch(path, { method, headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined, credentials: 'same-origin' });
   let d = null; try { d = await r.json(); } catch { /* */ }
@@ -189,7 +230,7 @@ async function api(method, path, body) {
 
 export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, onCompanies = () => {} }) {
   let R = { ...DEFAULTS }, seen = new Map(), tokens = {}, providers = [], byomcp = false;
-  let timer = null, running = false, stopped = false, note = '', detail = null, loadErr = '', results = [];
+  let timer = null, kick = null, running = false, stopped = false, note = '', detail = null, loadErr = '', results = [];
   const dialog = h('dialog', { class: 'settings research', 'aria-label': 'Research' });
   const button = h('button', { class: 'sg sm', type: 'button', title: 'Search more job boards through MCP with your Claude key (owner only)', onclick: () => open() }, '🔎 Research');
   const today = () => new Date().toISOString().slice(0, 10);
@@ -213,6 +254,7 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
   // ---------- running ----------
   async function run({ manual = false, only = null } = {}) {
     if (stopped || running) return;
+    if (!manual && !due()) return;
     const key = getKey();
     if (!key) { note = 'Add your Claude API key in ✦ Settings first.'; render(); return; }
     if ((R.spent[today()] ?? 0) >= R.dailyCap && !manual) { note = `Daily limit of ${usd(R.dailyCap)} reached; it starts again tomorrow.`; render(); return; }
@@ -224,10 +266,16 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
       for (const s of skipped) totals.errors.push(`${providers.find((p) => p.id === s.id)?.name ?? s.id}: ${s.reason}`);
       if (!tickets.length) { note = only ? totals.errors.join(' · ') || 'Nothing to run.' : 'No providers are on. Turn one on below.'; return; }
       const client = await makeClient(key);
+      // What a provider's turns cost, counted once whether it succeeded or failed.
+      const spend = (stat, r) => {
+        R.spent[today()] = (R.spent[today()] ?? 0) + r.usd; onSpend(r.usd); totals.usd += r.usd;
+        Object.assign(stat, { inputTokens: r.usage.input, outputTokens: r.usage.output, cacheTokens: r.usage.cache, usd: r.usd, model: r.model });
+      };
       const kept = new Map(); // dedupe key → item
       const companies = new Map();
       for (const t of tickets) {
         if (stopped) break;
+        if (!manual && !R.on) { await api('POST', `/api/research/runs/${t.runId}/finish`, { ok: false, error: 'automatic runs turned off' }).catch(() => {}); continue; }
         if (!manual && (R.spent[today()] ?? 0) >= R.dailyCap) { totals.errors.push(`${t.name}: daily $ limit reached`); await api('POST', `/api/research/runs/${t.runId}/finish`, { ok: false, error: 'daily $ limit' }).catch(() => {}); continue; }
         note = `Searching ${t.name}…`; render();
         const started = performance.now();
@@ -237,8 +285,8 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
           const token = tokens[t.id] ? await vault.unseal(tokens[t.id]) : '';
           if (t.authKind === 'bearer' && !token) throw new Error('needs a token; add it in its settings');
           const r = await searchProvider(client, t, { searches, livesIn: profile()?.livesIn ?? '', model: R.model, token });
-          R.spent[today()] = (R.spent[today()] ?? 0) + r.usd; onSpend(r.usd); totals.usd += r.usd;
-          Object.assign(stat, { ok: true, results: r.jobs.length, inputTokens: r.usage.input, outputTokens: r.usage.output, cacheTokens: r.usage.cache, usd: r.usd, model: r.model });
+          spend(stat, r);
+          Object.assign(stat, { ok: true, results: r.jobs.length });
           totals.found += r.jobs.length;
           const expiresAt = new Date(Date.now() + t.retentionDays * 86400e3).toISOString();
           for (const j of r.jobs) {
@@ -250,7 +298,9 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
             // isn't in a mode you have on. Hybrid, onsite, expired and region-limited roles add nothing.
             if (j.company && c.mode) {
               const k = squash(j.company), prev = companies.get(k);
-              companies.set(k, { name: prev?.name ?? j.company, website: prev?.website || j.company_website, jobUrl: prev?.jobUrl ?? url, provider: prev?.provider ?? t.id, worldwide: !!prev?.worldwide || (c.mode === 'worldwide' && !c.why) });
+              // Only what the privacy page discloses goes to the server: the employer's name and
+              // website. A posting's own address stays here; at most the site it is on is sent.
+              companies.set(k, { name: prev?.name ?? j.company, website: prev?.website || j.company_website, postingSite: prev?.postingSite ?? new URL(url).origin });
             }
             const drop = c.drop ?? (R.modes[c.mode] ? null : 'mode');
             if (drop) { totals.drops[drop] = (totals.drops[drop] ?? 0) + 1; if (drop !== 'mode') stat.ineligible++; continue; }
@@ -266,7 +316,7 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
           }
         } catch (err) {
           const d = await describeError(err);
-          if (err?.usd) { R.spent[today()] = (R.spent[today()] ?? 0) + err.usd; onSpend(err.usd); totals.usd += err.usd; }
+          if (err?.usage) spend(stat, err);
           stat.error = d.text; totals.errors.push(`${t.name}: ${d.text}`);
           if (d.stop) { await api('POST', `/api/research/runs/${t.runId}/finish`, { ...stat, latencyMs: performance.now() - started }).catch(() => {}); break; }
         }
@@ -309,15 +359,19 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
   }
 
   /** Sign-out: no more runs from this tab. */
-  function stop() { stopped = true; clearInterval(timer); }
+  function stop() { stopped = true; clearInterval(timer); clearTimeout(kick); kick = null; }
   function due() {
     if (!R.on || !getKey() || stopped) return false;
     return !R.last || Date.now() - Date.parse(R.last) >= EVERY[R.every];
   }
+  // Automatic runs check again just before they start: the setting may have been turned off,
+  // a manual run may have just finished, or the tab may be in the background.
+  const autoRun = () => { if (document.visibilityState === 'visible' && due()) run(); };
   function schedule() {
-    clearInterval(timer);
-    timer = setInterval(() => { if (document.visibilityState === 'visible' && due()) run(); }, 60_000);
-    if (due()) setTimeout(() => run(), 8000);
+    clearInterval(timer); clearTimeout(kick); kick = null;
+    if (stopped) return;
+    timer = setInterval(autoRun, 60_000);
+    if (due()) kick = setTimeout(() => { kick = null; autoRun(); }, 8000);
   }
 
   // ---------- provider actions ----------
@@ -363,16 +417,30 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
       h('td', { class: 'm' }, st ? usd(st.usd) : '–'));
   }
 
+  /** A server that lists its tools only with a token: its token never reaches Borderless, so the
+   *  tools are named by hand, from the server's documentation. */
+  function byName(p) {
+    const names = h('input', { class: 'inp', value: p.allowedTools.join(', '), placeholder: 'search_jobs, get_job', 'aria-label': 'Tool names, separated by commas' });
+    return h('div', { class: 'fld' },
+      h('p', { class: 'mut hint' }, 'This server lists its tools only with a token. Your token stays in this browser, so Borderless can’t see the list or check which tools only read. Name the read-only search tools you want from the server’s documentation; this needs “Read-only tools only” off.'),
+      h('div', { class: 'row' }, names, h('button', { class: 'sg', type: 'button', disabled: p.readOnlyOnly, onclick: () => update(p.id, { allowedTools: names.value.split(/[\s,]+/).filter(Boolean) }, 'Tools saved.') }, 'Allow these tools')));
+  }
+
   function detailView(p) {
     const terms = h('textarea', { class: 'inp', rows: '3', 'aria-label': 'Searches, one per line', value: p.searchTerms.join('\n'), placeholder: defaultSearches(profile()).join('\n') });
     const tokenIn = h('input', { class: 'inp', type: 'password', autocomplete: 'off', placeholder: tokens[p.id] ? 'saved (encrypted) · paste to replace' : QUERY_KEY[p.id] ? 'optional key' : 'token' });
     const tools = p.tools;
     const allowed = new Set(p.allowedTools);
+    const reviewed = p.reviewedTools ? new Set(p.reviewedTools) : null;
     const toolRows = tools
-      ? tools.map((t) => h('label', { class: 'chk tool' + (t.readOnly ? '' : ' wr') },
-        h('input', { type: 'checkbox', checked: allowed.has(t.name), disabled: p.readOnlyOnly && !t.readOnly, onchange: (e) => { const next = new Set(allowed); if (e.target.checked) next.add(t.name); else next.delete(t.name); update(p.id, { allowedTools: [...next] }); } }),
-        ' ', h('code', null, t.name), t.readOnly ? '' : ' (can change things)', t.description ? h('span', { class: 'mut' }, ` · ${t.description.slice(0, 120)}`) : null))
-      : [h('p', { class: 'mut' }, `Allowed: ${p.allowedTools.join(', ') || 'none'}. Test the connection to see every tool.`)];
+      ? tools.map((t) => {
+        const unreviewed = reviewed && !reviewed.has(t.name);
+        return h('label', { class: 'chk tool' + (t.readOnly && !unreviewed ? '' : ' wr') },
+          h('input', { type: 'checkbox', checked: allowed.has(t.name), disabled: unreviewed || (p.readOnlyOnly && !t.readOnly), onchange: (e) => { const next = new Set(allowed); if (e.target.checked) next.add(t.name); else next.delete(t.name); update(p.id, { allowedTools: [...next] }); } }),
+          ' ', h('code', null, t.name), unreviewed ? ' (not a reviewed job-search tool)' : t.readOnly ? '' : ' (can change things)', t.description ? h('span', { class: 'mut' }, ` · ${t.description.slice(0, 120)}`) : null);
+      })
+      : !p.preset && p.authKind === 'bearer' && p.lastStatus === 'auth_required' ? [byName(p)]
+        : [h('p', { class: 'mut' }, `Allowed: ${p.allowedTools.join(', ') || 'none'}. Test the connection to see every tool.`)];
     return h('section', { class: 'rdetail' },
       h('div', { class: 'row' }, h('button', { class: 'jb', type: 'button', onclick: () => { detail = null; render(); } }, '← All providers'), h('h3', { class: 'h' }, p.name), health(p)),
       h('p', { class: 'mut' }, h('code', null, p.url)),
@@ -391,7 +459,7 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
         : null,
       h('h4', { class: 'h' }, 'Tools'),
       h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: p.readOnlyOnly, onchange: (e) => update(p.id, { readOnlyOnly: e.target.checked }) }), ' Read-only tools only'),
-      h('p', { class: 'mut hint' }, 'Tools that can apply, save, change a profile or spend money are never allowed, whatever this says.'),
+      h('p', { class: 'mut hint' }, 'Tools that can apply, save, change a profile or spend money are never allowed, whatever this says.', p.reviewedTools ? ' For this provider only its reviewed job-search tools can be turned on.' : ''),
       h('div', { class: 'tools' }, toolRows),
       p.preset ? null : h('button', { class: 'sg reset-btn', type: 'button', onclick: () => { if (confirm(`Remove ${p.name}? Its settings and run history go.`)) { detail = null; delete tokens[p.id]; saveTokens(); act(() => api('POST', `/api/research/providers/${p.id}/remove`, {}), 'Removed.'); } } }, 'Remove this server'));
   }
@@ -402,8 +470,9 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
     const auth = h('select', { class: 'se' }, h('option', { value: 'none' }, 'No token'), h('option', { value: 'bearer' }, 'Bearer token'));
     return h('details', { class: 'radd' }, h('summary', null, 'Add an MCP server'),
       h('p', { class: 'mut hint' }, 'A remote MCP server over HTTPS. Borderless checks the address (public internet only), lists its tools, and only ever allows the read-only ones you pick. You need the right to use it this way.'),
+      h('p', { class: 'mut hint' }, 'Leave keys and tokens out of the address: Borderless stores the address. Pick Bearer token instead and save the token in the server’s settings, where it stays encrypted in this browser.'),
       h('div', { class: 'row' }, name, url, auth,
-        h('button', { class: 'sg on', type: 'button', onclick: () => act(async () => { const p = await api('POST', '/api/research/providers', { name: name.value, url: url.value, authKind: auth.value }); detail = p.id; await test(p.id); }, '') }, 'Add and test')));
+        h('button', { class: 'sg on', type: 'button', onclick: () => act(async () => { if (secretInUrl(url.value)) throw new Error('Take the key or token out of the address. Pick Bearer token and save it in the server’s settings instead.'); const p = await api('POST', '/api/research/providers', { name: name.value, url: url.value, authKind: auth.value }); detail = p.id; await test(p.id); }, '') }, 'Add and test')));
   }
 
   function render() {
@@ -453,7 +522,7 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
   async function open() { if (!dialog.open) dialog.showModal(); render(); await loadProviders(); render(); }
 
   async function init() {
-    const [saved, s, t, old] = await Promise.all([KEY, SEEN_KEY, TOKENS, 'hiringcafe'].map((k) => store.get('kv', k).catch(() => null)));
+    const [saved, s, t, old] = await Promise.all([KEY, SEEN_KEY, TOKENS, LEGACY].map((k) => store.get('kv', k).catch(() => null)));
     const cutoff = new Date(Date.now() - 30 * 86400e3).toISOString().slice(0, 10);
     R = { ...DEFAULTS, ...(saved ?? {}), modes: { ...DEFAULTS.modes, ...(saved?.modes ?? {}) } };
     R.spent = Object.fromEntries(Object.entries(R.spent ?? {}).filter(([d]) => d >= cutoff));
@@ -462,12 +531,16 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
     for (const [k, at] of seen) if (Date.now() - at > 30 * 86400e3) seen.delete(k);
     tokens = t && typeof t === 'object' ? t : {};
     await loadProviders();
-    if (!saved && old) {
-      // Carry over the HiringCafe search settings from before research had its own panel.
-      R = { ...R, on: !!old.on, every: old.every ?? R.every, dailyCap: old.dailyCap ?? R.dailyCap, spent: old.spent ?? {} };
-      if (providers.some((p) => p.id === 'hiringcafe')) await api('POST', '/api/research/providers/hiringcafe/update', { enabled: !!old.on, searchTerms: old.searches ?? [] }).catch(() => {});
-      await save();
-      await store.del?.('kv', 'hiringcafe').catch(() => {});
+    if (old) {
+      const st = { R, seen };
+      try {
+        await migrateLegacy(st, {
+          old, oldSeen: await store.get('kv', LEGACY_SEEN).catch(() => null), saved: !!saved, providers: loadErr ? null : providers,
+          update: (patch) => api('POST', '/api/research/providers/hiringcafe/update', patch),
+          put: (k, v) => store.put('kv', k, v), del: (k) => store.del('kv', k),
+        });
+      } catch { /* the old settings stay, and the next load tries again */ }
+      ({ R, seen } = st);
       await loadProviders();
     }
     schedule();
