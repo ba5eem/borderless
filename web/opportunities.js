@@ -169,7 +169,7 @@ export function createOpportunities(ctx) {
         b ? factChips(b.facts, { profile }) : null),
       h('div', { class: 'ma' },
         jobActions(job, { tracker: ctx.tracker, openPosting: ctx.openPosting, onChange: ctx.onTracked }),
-        h('button', { class: 'jb', type: 'button', 'aria-pressed': String(hid), title: hid ? 'Show again' : 'Hide this role (this browser only)', onclick: () => { if (hid) delete ctx.mine.hidden[r.id]; else ctx.mine.hidden[r.id] = true; ctx.save(); paint(); } }, hid ? 'Unhide' : 'Hide')));
+        h('button', { class: 'jb jx', type: 'button', 'aria-pressed': String(hid), title: hid ? 'Show again' : 'Hide this role (this browser only)', onclick: () => { if (hid) delete ctx.mine.hidden[r.id]; else ctx.mine.hidden[r.id] = true; ctx.save(); paint(); } }, hid ? 'Unhide' : 'Hide')));
   }
 
   function groupBlock(g, cos) {
