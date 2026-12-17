@@ -593,9 +593,11 @@ export async function startMobile(ctx) {
     hostEl.querySelector(':scope > [slot=ctools]')?.remove();
     const tools = owner?.signedIn ? owner.companyTools(c) : null;
     if (tools) { tools.setAttribute('slot', 'ctools'); hostEl.append(tools); }
-    put(profEl, pbar, head, kpi, h('div', { class: 'pcols' }, eligSec, prof, heat, activity, depts), rolesSec, evidence, news,
+    const failed = !d && ctx.detailFailed?.(c.id);
+    const retry = failed ? h('p', { class: 'callout', role: 'alert' }, 'This company’s details could not be loaded. ', h('button', { class: 'more', type: 'button', onclick: () => { loadDetail(c.id, { retry: true }); renderProfile(); } }, 'Retry')) : null;
+    put(profEl, pbar, head, retry, kpi, h('div', { class: 'pcols' }, eligSec, prof, heat, activity, depts), rolesSec, evidence, news,
       tools ? h('div', { class: 'otools' }, h('slot', { name: 'ctools' })) : null);
-    if (!d) loadDetail(c.id);
+    if (!d && !failed) loadDetail(c.id);
   }
   function roleRow(j, c) {
     const ap = !!mine.applied[j.id];

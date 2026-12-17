@@ -388,7 +388,10 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
 
   // A posting's full text in a dialog, so you can read it before applying.
   const postingDialog = h('dialog', { class: 'settings posting' });
+  let postingReq = 0; // only the latest request may fill the dialog, and not once it is closed (#102)
   async function openPosting(id) {
+    const req = ++postingReq;
+    const current = () => req === postingReq && postingDialog.open;
     postingDialog.replaceChildren(
       h('div', { class: 'shead' }, h('h2', null, 'Loading…'), h('button', { class: 'jb', type: 'button', onclick: () => postingDialog.close() }, 'Close')),
     );
@@ -397,6 +400,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
       const r = await fetch(`/api/postings/${id}`);
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       const d = await r.json();
+      if (!current()) return;
       const fit = fitOf(id), label = labelOf(id);
       // replaceChildren would print a null as the text "null", so leave them out.
       postingDialog.replaceChildren(...[
@@ -408,6 +412,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
         owner?.postingTools(id, label, async () => { await mergeServerLabels(); onChange(); await openPosting(id); }),
         h('div', { class: 'desc' }, d.description || 'No description.')].filter(Boolean));
     } catch (err) {
+      if (!current()) return;
       postingDialog.replaceChildren(
         h('div', { class: 'shead' }, h('h2', null, 'Could not load posting'), h('button', { class: 'jb', type: 'button', onclick: () => postingDialog.close() }, 'Close')),
         h('p', { class: 'mut' }, String(err?.message ?? err)),

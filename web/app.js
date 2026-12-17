@@ -94,6 +94,7 @@ const RAMP_TEXT = ['0', '1', '2', '3–4', '5–8', '9–16', '17–32', '33–6
 let P = null;        // /api/pulse payload
 let C = [];          // companies with derived fields
 const details = new Map();
+const detailFailed = new Set(); // ids whose detail fetch failed: shown with Retry, not refetched on every render (#102)
 const FILTERS = { q: '', fStatus: 'all', fCat: 'all', fTech: 'all', fSize: 'all', fRemote: 'all', fAts: 'all', fWatch: false, fWarn: false, fHiring: false, sort: 'open' };
 const S = { ...FILTERS, view: 'matrix', sel: null, lim: 60, dem: 'shown', remoteOnly: true, hideApplied: false, showClosed: false, roleCat: 'all', showLimited: false, showReported: false };
 const activeFilters = () => Object.keys(FILTERS).filter((k) => S[k] !== FILTERS[k]);
@@ -394,6 +395,7 @@ function renderAside() {
   const c = C.find((x) => x.id === S.sel);
   if (!c) { asideEl.replaceChildren(h('div', { class: 'loading' }, 'Pick a company.')); return; }
   const d = details.get(c.id);
+  const failed = !d && detailFailed.has(c.id), wait = failed ? 'Could not load' : 'Loading…';
   const watched = !!mine.watch[c.id], f = freshness(c), st = STATUS[c.status];
   const dept = c.depts ? P.depts.map((x, k) => ({ ...x, n: c.depts[k] })).filter((x) => x.n) : [];
   const dTot = sum(dept.map((x) => x.n));
@@ -406,6 +408,7 @@ function renderAside() {
 
   const header = h('div', { class: 'hdr' },
     alert,
+    failed ? h('p', { class: 'mut note', role: 'alert' }, 'This company’s details could not be loaded. ', h('button', { class: 'lk', type: 'button', onclick: () => { loadDetail(c.id, { retry: true }); renderAside(); } }, 'Retry')) : null,
     h('div', { class: 'row' },
       h('div', { class: 'who' },
         h('h1', null, c.name, flagEl(c.hq)),
@@ -424,7 +427,7 @@ function renderAside() {
 
   const news = h('section', { 'data-sec': 'news' },
     h('div', { class: 'ph' }, h('h2', { class: 'h' }, 'News and releases'), h('span', { class: 'tag real', title: 'From the company’s own blog, news or release feeds, read every night' }, 'Feeds')),
-    !d ? h('div', { class: 'loading' }, 'Loading…')
+    !d ? h('div', { class: 'loading' }, wait)
       : d.news?.length ? [h('ul', { class: 'news' }, d.news.slice(0, S.newsAll ? 8 : 3).map((n) => h('li', null, ext(n.url, n.title), ' ', h('span', { class: 'm mut', title: n.approx ? 'Date first seen; the feed gives none' : `Published ${n.day}, ${ago(n.day)}` }, fmtDay(n.day))))),
         d.news.length > 3 ? h('button', { class: 'lk sm', type: 'button', onclick: () => { S.newsAll = !S.newsAll; renderAside(); } }, S.newsAll ? 'Show fewer' : `Show ${Math.min(8, d.news.length) - 3} more`) : null]
         : h('p', { class: 'mut note' }, d.feeds?.length ? 'Nothing posted in the last six months.' : 'No news feed found on this company’s site.'));
@@ -447,7 +450,7 @@ function renderAside() {
         ? ['No readable job board was found. The careers page ', ext(c.page?.url, host(c.page?.url)), ' is checked every night',
           c.page?.changedOn ? `; it last changed on ${fmtDay(c.page.changedOn)}` : '', '.']
         : 'Neither a job board nor a careers page could be reached for this company.'),
-      c.tracked === 'page' ? (d ? pageRolesBlock(c, d) : h('div', { class: 'loading' }, 'Loading…')) : null);
+      c.tracked === 'page' ? (d ? pageRolesBlock(c, d) : h('div', { class: 'loading' }, wait)) : null);
   } else {
     const daily = d?.daily;
     const dmax = daily ? Math.max(1, ...daily.map((x) => Math.max(x.opened, x.closed))) : 1;
@@ -458,7 +461,7 @@ function renderAside() {
         return h('div', { class: 'd' + (before ? ' before' : ''), title: before ? `${fmtDay(x.day)}: before tracking began` : `${fmtDay(x.day)}: ${x.opened} new (green, up), ${x.closed} closed (red, down)` },
           h('div', { class: 'up' }, h('span', { style: { height: Math.round(x.opened / dmax * 100) + '%' } })), h('div', { class: 'zero' }),
           h('div', { class: 'dn' }, h('span', { style: { height: Math.round(x.closed / dmax * 100) + '%' } })));
-      })) : h('div', { class: 'loading' }, daily ? 'No activity yet' : 'Loading…'),
+      })) : h('div', { class: 'loading' }, daily ? 'No activity yet' : wait),
       daily?.length ? h('div', { class: 'm mut ends' }, h('span', null, fmtDay(daily[0].day)), h('span', null, 'today')) : null,
       dTot ? [h('div', { style: { marginTop: '8px', fontSize: '11.5px' }, class: 'mut' }, 'Open roles by department'),
         h('div', { class: 'mix' }, dept.map((x) => h('span', { class: x.key, title: `${x.label}: ${x.n} open (${Math.round(x.n / dTot * 100)}%)`, style: { width: (x.n / dTot * 100) + '%' } }))),
@@ -513,7 +516,7 @@ function renderAside() {
         closed.length ? h('button', { class: 'sg sm more', onclick: () => { S.showClosed = !S.showClosed; renderAside(); } }, `${S.showClosed ? '▾' : '▸'} Closed in the last 30 days (${closed.length})`) : null,
         S.showClosed ? closed.map((j) => jobRow(j, c)) : null,
         h('p', { class: 'mut note' }, 'Whether each role is truly open worldwide can be checked by Claude in your browser (✦ in the bar above). Applied marks stay in this browser.'),
-      ] : h('div', { class: 'loading' }, 'Loading roles…'));
+      ] : h('div', { class: 'loading' }, failed ? wait : 'Loading roles…'));
   }
 
   const evidence = h('section', { 'data-sec': 'evidence' },
@@ -530,11 +533,12 @@ function renderAside() {
   const sections = layout.arrange('aside', { news, profile, activity, signals, roles, evidence }).map(([, el]) => el);
   asideEl.replaceChildren(...[header, ...sections, owner?.companyTools(c)].filter(Boolean));
   layout.decorate(asideEl, 'aside');
-  if (!d) loadDetail(c.id);
+  if (!d && !failed) loadDetail(c.id);
 }
 
-async function loadDetail(id) {
-  if (details.has(id)) return;
+async function loadDetail(id, { retry = false } = {}) {
+  if (details.has(id) || (detailFailed.has(id) && !retry)) return;
+  detailFailed.delete(id);
   details.set(id, null);
   try {
     const r = await fetch(`/api/companies/${encodeURIComponent(id)}`);
@@ -542,7 +546,7 @@ async function loadDetail(id) {
     details.set(id, await r.json());
   } catch {
     details.delete(id);
-    return;
+    detailFailed.add(id);
   }
   if (mobile) mobile.onDetail(id);
   else if (S.sel === id) renderAside();
@@ -623,6 +627,7 @@ async function reloadPulse() {
   P = await fetchPulse();
   C = P.companies.map(derive);
   details.clear();
+  detailFailed.clear();
   if (!C.some((c) => c.id === S.sel)) S.sel = filtered()[0]?.id ?? null;
   render();
 }
@@ -721,7 +726,7 @@ async function startPhone(app) {
   owner = createOwner({ companyName, selectCompany: openCompany, reloadPulse, uploadLabels: (o) => ai.uploadLabels(o), onChange: () => render() });
   ai = createAI({ companyName, selectCompany: openCompany, onChange: () => render(), owner, tracker, onTracked: () => syncApplied() });
   ai.setPageHashLookup((id) => C.find((c) => c.id === id)?.page?.hash);
-  mobile = await startMobile({ app, pulse: () => P, companies: () => C, S, FILTERS, filtered, mine, save, details, loadDetail, ai, owner, setApplied: (job, on) => tracker.setApplied(job, on) });
+  mobile = await startMobile({ app, pulse: () => P, companies: () => C, S, FILTERS, filtered, mine, save, details, detailFailed: (id) => detailFailed.has(id), loadDetail, ai, owner, setApplied: (job, on) => tracker.setApplied(job, on) });
   await owner.init().catch(() => {});
   render();
   ai.init(mine, () => { save(); C = C.map((c) => derive(c)); }).catch((e) => console.error(e));

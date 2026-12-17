@@ -48,7 +48,10 @@ export function createNewJobs({ busy = () => false, companyName, selectCompany, 
     renderButton();
   }
 
+  let checking = false, showTimer = 0; // one check and one waiting popup at a time (#102)
   async function check({ popup = true } = {}) {
+    if (checking) return;
+    checking = true;
     try {
       const q = N.seen === null ? '' : `?after=${N.seen}`;
       const r = await fetch('/api/postings/new' + q);
@@ -67,7 +70,7 @@ export function createNewJobs({ busy = () => false, companyName, selectCompany, 
       renderButton();
       if (dialog.open) render();
       else if (popup && count() > before && count() > 0) show();
-    } catch { /* offline or server restarting: try again next time */ }
+    } catch { /* offline or server restarting: try again next time */ } finally { checking = false; }
   }
 
   /** Roles found elsewhere (owner research through MCP providers) that Borderless does not have. */
@@ -93,7 +96,8 @@ export function createNewJobs({ busy = () => false, companyName, selectCompany, 
 
   function show() {
     // Wait for the guided tour to finish rather than stacking on top of it.
-    if (busy()) { setTimeout(show, 3000); return; }
+    clearTimeout(showTimer);
+    if (busy()) { showTimer = setTimeout(show, 3000); return; }
     render();
     if (!dialog.open) dialog.showModal();
   }
