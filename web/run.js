@@ -25,7 +25,7 @@ export async function loadOpen() {
   const at = Object.fromEntries(d.fields.map((f, i) => [f, i]));
   const out = d.rows.map((r) => ({
     id: r[at.id], title: r[at.title], location: r[at.location], workplace: r[at.workplace],
-    firstSeen: r[at.firstSeen], hash: r[at.hash], companies: d.boards[r[at.board]] ?? [], platform: d.platforms?.[r[at.board]] ?? null,
+    firstSeen: r[at.firstSeen], hash: r[at.hash], limit: at.limit === undefined || !r[at.limit] ? null : { where: r[at.limit] }, companies: d.boards[r[at.board]] ?? [], platform: d.platforms?.[r[at.board]] ?? null,
   }));
   out.pages = d.pages ?? {};
   return out;

@@ -46,7 +46,7 @@ test('a Germany-only opening at a worldwide employer is restricted, and says bot
   assert.equal(roleReach({ location: 'Remote, Anywhere', facts: null }, {}).key, 'worldwide');
   assert.equal(roleReach({ location: 'Berlin', workplace: 'hybrid' }, {}).key, 'restricted');
   const us = { location: 'Remote (US)', facts: { limit: { scope: 'country', where: 'United States', quote: '' } } };
-  assert.equal(roleReach(us, { livesIn: 'Philippines', usAuthorized: true }).key, 'check');
+  assert.equal(roleReach(us, { livesIn: 'Philippines', where: { us: true } }).key, 'check');
 });
 
 // ---------- skills (#161) ----------

@@ -299,6 +299,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
   // ---------- Matches view (matches.js, issue #168) ----------
   const matches = createMatches({
     openPrefs: () => openPrefs?.(),
+    updateProfile: (patch) => updateProfile(patch),
     state: () => A, whereBadge, companyName, selectCompany, openPosting, openSettings, tracker, mine: () => mine, saveMine: () => saveMine(), onChange, onTracked, summary,
     preview: (list) => shortlistPlan({ list, profile: A.profile, profHash: A.profHash, labels: A.labels, fits: A.fits }),
     runPlan: (p) => { if (!A.apiKey || A.status === 'running') return; A.plan = p; start(); },

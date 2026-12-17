@@ -9,7 +9,7 @@ import { jobFacts } from '../../web/facts.js';
 import { freshClass } from '../../web/jobui.js';
 import { growth } from '../../web/growth.js';
 
-const me = { livesIn: 'Philippines', regions: ['apac'], usAuthorized: true };
+const me = { livesIn: 'Philippines', regions: ['apac'], where: { us: true } };
 const job = (o) => ({ title: 'Engineer', company: 'Acme', location: 'Remote', workplace: 'remote', worldwide: false, countries: [], paid: true, expired: false, description: '', ...o });
 const cls = (o) => { const j = job(o); return classify(j, jobFacts({ title: j.title, location: j.location, workplace: j.workplace, description: j.description }), me); };
 

@@ -11,7 +11,9 @@
 import { h, fmtDay, num } from './dom.js';
 import * as store from './store.js';
 import { sourceInfo } from './sources.js';
-import { freshClass, ageText, factChips, jobActions, appliedBefore, limitFits, isRemoteRole } from './jobui.js';
+import { freshClass, ageText, factChips, jobActions, appliedBefore, isRemoteRole } from './jobui.js';
+import { reachKind, whereShows } from './filters.js';
+import { whereTally, whereControl, whereNote } from './where.js';
 import { dedupeKeys, canonicalLink, pruneSources } from './dedupe.js';
 
 const KEY = 'newJobsMark';
@@ -22,10 +24,10 @@ const RECENT_DAYS = 7;
 const RECENT_MAX = 300;
 const POLL_MS = 5 * 60_000;
 
-export function createNewJobs({ busy = () => false, companyName, selectCompany, isWatched, openPosting, tracker, profile = () => null, onChange = () => {} }) {
+export function createNewJobs({ busy = () => false, companyName, selectCompany, isWatched, openPosting, tracker, profile = () => null, labelOf = () => null, updateProfile = null, onChange = () => {} }) {
   // mark: reviewed up to here. postings: loaded, unreviewed, after mark up to `through`.
   // more: unread roles after `through` not loaded yet. latest: the newest mark the server gave.
-  const N = { mark: null, legacy: null, through: null, latest: null, more: 0, postings: [], recent: [], extra: [], timer: null, showLimited: false, showOffice: false, showReported: false };
+  const N = { mark: null, legacy: null, through: null, latest: null, more: 0, postings: [], recent: [], extra: [], timer: null, showOffice: false, showReported: false };
   const dialog = h('dialog', { class: 'settings newjobs', 'aria-label': 'New jobs' });
   const button = h('button', { class: 'sg sm newjobs-btn', type: 'button', title: 'New roles since you last looked, and the ones from earlier this week', onclick: () => show() });
 
@@ -151,14 +153,16 @@ export function createNewJobs({ busy = () => false, companyName, selectCompany, 
 
   // Three separate rules: roles you reported or hid; hybrid and office roles, hidden like on the
   // roles list (#134, #169) with the board's own hybrid flag winning over a location that says
-  // remote; and roles limited to places outside your profile.
-  const limitedOut = (p) => limitFits(p.facts?.limit, profile()) === 'no';
+  // remote; and the Where filter, worldwide first (where.js), as on every other list.
+  const whereJob = (p) => ({ label: p.source ? null : labelOf(p.id), location: p.location, workplace: p.workplace, limit: p.facts?.limit ?? null });
+  const limitedOut = (p) => !whereShows(reachKind(whereJob(p), profile()), profile());
   const reportedOut = (p) => !N.showReported && tracker.isHidden(job(p));
   const officeOut = (p) => !N.showOffice && !isRemoteRole(p);
-  const visible = (p) => !reportedOut(p) && !officeOut(p) && (N.showLimited || !limitedOut(p));
-  // Arrivals, loaded or not, shown or hidden by your profile: hiding by profile never drops one.
-  // Roles you reported or hid yourself are not counted (#140).
-  const count = () => N.postings.filter((p) => !tracker.isHidden(job(p))).length + N.more + N.extra.filter((p) => !tracker.isHidden(job(p))).length;
+  const visible = (p) => !reportedOut(p) && !officeOut(p) && !limitedOut(p);
+  // Arrivals, loaded or not. Roles you reported or hid yourself are not counted (#140), nor
+  // loaded roles the Where filter hides: the button counts what you would see.
+  const counted = (p) => !tracker.isHidden(job(p)) && !limitedOut(p);
+  const count = () => N.postings.filter(counted).length + N.more + N.extra.filter(counted).length;
 
   function renderButton() {
     const n = count();
@@ -200,11 +204,13 @@ export function createNewJobs({ busy = () => false, companyName, selectCompany, 
     const shown = list.filter(visible);
     const reported = list.filter((p) => tracker.isHidden(job(p))).length;
     const office = list.filter((p) => !reportedOut(p) && officeOut(p)).length;
-    const hidden = list.filter((p) => !reportedOut(p) && !officeOut(p) && !N.showLimited && limitedOut(p)).length;
+    const where = whereTally(profile());
+    list.filter((p) => !reportedOut(p) && !officeOut(p)).forEach((p) => where.keep(whereJob(p)));
+    const hidden = whereNote(profile(), where.hidden);
     // Watchlist companies first, then newest first.
     shown.sort((a, b) => ((b.companies ?? []).some(isWatched) - (a.companies ?? []).some(isWatched)) || String(b.first_seen ?? b.seenAt ?? '').localeCompare(String(a.first_seen ?? a.seenAt ?? '')) || (b.id ?? 0) - (a.id ?? 0));
     return [title ? h('h3', { class: 'h nsec' }, title, h('span', { class: 'mut' }, ` · ${shown.length}`)) : null, h('div', { class: 'nlist' }, shown.map(row)),
-      hidden ? h('p', { class: 'mut nnote' }, `${hidden} limited to a country or region you can’t work from, hidden. `) : null,
+      hidden ? h('p', { class: 'mut nnote' }, hidden) : null,
       office ? h('p', { class: 'mut nnote' }, `${office} office or hybrid role${office === 1 ? '' : 's'} hidden. `) : null,
       reported ? h('p', { class: 'mut nnote' }, N.showReported ? `Showing ${reported} you reported or hid. ` : `${reported} you reported or hid, hidden. `,
         h('button', { class: 'lk', type: 'button', onclick: () => { N.showReported = !N.showReported; render(); renderButton(); } }, N.showReported ? 'Hide them' : 'Show them')) : null];
@@ -215,14 +221,15 @@ export function createNewJobs({ busy = () => false, companyName, selectCompany, 
     const shownKeys = new Set(fresh.map(keyOf));
     const earlier = N.recent.filter((p) => !shownKeys.has(keyOf(p)));
     const n = count();
-    const limited = [...fresh, ...earlier].filter((p) => isRemoteRole(p) && limitedOut(p)).length;
+    const where = whereTally(profile());
+    [...fresh, ...earlier].filter((p) => isRemoteRole(p)).forEach((p) => where.keep(whereJob(p)));
     dialog.replaceChildren(...[
       h('div', { class: 'shead' },
         h('h2', null, n ? `${num(n)} new ${n === 1 ? 'job' : 'jobs'} since you last looked` : 'No new jobs since you last looked'),
         h('button', { class: 'jb', type: 'button', onclick: () => dismiss() }, 'Done')),
       h('p', { class: 'mut nnote' }, 'Boards are scanned every hour. Closing this marks the roles shown seen; they stay under “Earlier” for a week and the New jobs button brings this back. Roles not shown yet stay unread. Brighter titles are newer. Apply opens the posting; press Mark applied once you have applied.',
-        limited ? [' ', h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: N.showLimited, onchange: (e) => { N.showLimited = e.target.checked; render(); renderButton(); } }), ` Show ${limited} limited to places outside your ✦ profile`)] : null,
         null),
+      updateProfile ? h('div', { class: 'nnote opp-where' }, whereControl(profile(), (patch) => updateProfile(patch).then(() => { render(); renderButton(); }), where.hidden)) : null,
       section(null, fresh),
       N.more > 0 ? h('p', { class: 'mut nnote' }, `${num(N.more)} more after these, oldest first. They stay unread until you see them. `,
         h('button', { class: 'jb', type: 'button', onclick: () => check({ popup: false, more: true }) }, `Show ${num(Math.min(N.more, PAGE))} more`), ' ',

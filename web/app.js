@@ -20,7 +20,8 @@ import { createNewJobs } from './newjobs.js';
 import { growthEl } from './growth.js';
 import { CATEGORIES } from './categories.js';
 import { createTracker } from './tracker.js';
-import { jobFrom, PLATFORM, companyAts, freshClass, ageText, factChips, jobActions, appliedBefore, limitFits, isRemoteRole, postedLabel, coverageText } from './jobui.js';
+import { jobFrom, PLATFORM, companyAts, freshClass, ageText, factChips, jobActions, appliedBefore, isRemoteRole, postedLabel, coverageText } from './jobui.js';
+import { whereTally, whereControl, whereNote } from './where.js';
 import { createThemes } from './themes.js';
 import { createStats } from './stats.js';
 import { createArcade } from './arcade.js';
@@ -121,7 +122,7 @@ let C = [];          // companies with derived fields
 const details = new Map();
 const detailFailed = new Set(); // ids whose detail fetch failed: shown with Retry, not refetched on every render (#102)
 const FILTERS = { q: '', fStatus: 'all', fCat: 'all', fTech: 'all', fSize: 'all', fRemote: 'all', fAts: 'all', fWatch: false, fWarn: false, fHiring: false, fAbroad: false, sort: 'open' };
-const S = { ...FILTERS, view: 'matrix', sel: null, lim: 60, dem: 'shown', remoteOnly: true, hideApplied: false, showClosed: false, roleCat: 'all', showLimited: false, showReported: false };
+const S = { ...FILTERS, view: 'matrix', sel: null, lim: 60, dem: 'shown', remoteOnly: true, hideApplied: false, showClosed: false, roleCat: 'all', showReported: false };
 // Views that list roles rather than companies: the company panel follows your clicks there.
 const jobsView = () => S.view === 'matches' || S.view === 'opportunities' || S.view === 'applications';
 const activeFilters = () => Object.keys(FILTERS).filter((k) => S[k] !== FILTERS[k]);
@@ -548,11 +549,14 @@ function renderAside() {
     const roleCats = {};
     all.forEach((j) => (j.cats ?? []).forEach((k) => { roleCats[k] = (roleCats[k] || 0) + 1; }));
     const cat = S.roleCat !== 'all' && roleCats[S.roleCat] ? S.roleCat : 'all';
-    const limitedOut = (j) => !S.showLimited && limitFits(j.facts?.limit, ai?.profile) === 'no';
+    // Worldwide first (where.js): the same Where filter as Opportunities and Matches.
+    const where = whereTally(ai?.profile);
+    const whereOk = new Map(all.map((j) => [j, !isRemoteRole(j) || where.keep({ label: ai?.labelOf(j.id) ?? null, location: j.location, workplace: j.workplace, limit: j.facts?.limit ?? null })]));
+    const limitedOut = (j) => !whereOk.get(j);
     const isReported = (j) => tracker.isHidden(jobOf(j, c));
     const hiddenReported = all.filter(isReported).length;
     const open = all.filter((j) => (!S.remoteOnly || isRemoteRole(j)) && !limitedOut(j) && (S.showReported || !isReported(j)) && (!S.hideApplied || !mine.applied[j.id]) && (cat === 'all' || (j.cats ?? []).includes(cat)));
-    const hiddenLimited = d ? all.filter((j) => (!S.remoteOnly || isRemoteRole(j)) && limitedOut(j)).length : 0;
+    const wNote = whereNote(ai?.profile, where.hidden);
     const closed = d ? d.closed : [];
     const tog = (key, label, title) => h('button', { class: 'sg sm' + (S[key] ? ' on' : ''), 'aria-pressed': String(S[key]), title, onclick: () => { S[key] = !S[key]; renderAside(); } }, label);
     const hiddenOffice = d ? all.filter((j) => !isRemoteRole(j)).length : 0;
@@ -567,9 +571,9 @@ function renderAside() {
         open.length > (S.roleLim ?? 40) ? h('button', { class: 'sg more', onclick: () => { S.roleLim = (S.roleLim ?? 40) + 80; renderAside(); } }, `Show more (${open.length - (S.roleLim ?? 40)})`) : null,
         open.length ? null : h('p', { class: 'mut' }, d.open.length ? 'No roles match these toggles.' : 'No open roles right now. The matrix row shows when it usually posts.'),
         hiddenOffice ? h('p', { class: 'mut note' }, `${hiddenOffice} office or hybrid role${hiddenOffice === 1 ? '' : 's'} not listed: Borderless is remote-only.`) : null,
-        hiddenLimited ? h('p', { class: 'mut note', title: 'Read from the location and the description, no AI: e.g. “Remote within the United States”. Set where you can work from in ✦ Settings.' }, `${hiddenLimited} remote role${hiddenLimited === 1 ? '' : 's'} limited to a country or region outside your profile hidden. `, h('button', { class: 'lk', type: 'button', onclick: () => { S.showLimited = true; renderAside(); } }, 'Show them')) : null,
+        all.length ? h('div', { class: 'mut note', title: 'Read from the location line and the description, no AI: e.g. “Remote within the United States”.' }, wNote ? h('span', { class: 'wnote' }, wNote) : null, ' ',
+          whereControl(ai?.profile, (patch) => ai?.updateProfile(patch).then(() => renderAside()), where.hidden, { compact: true })) : null,
         reportedNote(hiddenReported),
-        S.showLimited ? h('p', { class: 'mut note' }, 'Showing roles limited to other countries. ', h('button', { class: 'lk', type: 'button', onclick: () => { S.showLimited = false; renderAside(); } }, 'Hide them')) : null,
         closed.length ? h('button', { class: 'sg sm more', onclick: () => { S.showClosed = !S.showClosed; renderAside(); } }, `${S.showClosed ? '▾' : '▸'} Closed in the last 30 days (${closed.length})`) : null,
         S.showClosed ? closed.map((j) => jobRow(j, c)) : null,
         h('p', { class: 'mut note' }, 'Whether each role is truly open worldwide can be checked by Claude in your browser (Opportunities → ✦ Matches). Applied marks stay in this browser.'),
@@ -859,7 +863,7 @@ async function start() {
   newJobs = createNewJobs({
     busy: () => tour.open || [...document.querySelectorAll('dialog[open]')].some((d) => d !== newJobs.dialog),
     companyName, selectCompany: (id) => select(id), isWatched: (id) => !!mine.watch[id],
-    openPosting: (id) => ai.openPosting(id), tracker, profile: () => ai?.profile, onChange: () => { syncApplied(); renderAside(); },
+    openPosting: (id) => ai.openPosting(id), tracker, profile: () => ai?.profile, labelOf: (id) => ai?.labelOf(id) ?? null, updateProfile: (p) => ai.updateProfile(p), onChange: () => { syncApplied(); renderAside(); },
   });
   stats = createStats({ tracker, companyName, selectCompany: (id) => select(id), companyOf: (id) => C.find((c) => c.id === id) ?? null });
   // Applications (#154) is its own area (#147); its reminders open it there.
@@ -999,7 +1003,7 @@ async function startPhone(app) {
   newJobs = createNewJobs({
     busy: () => [...document.querySelectorAll('dialog[open]')].some((d) => d !== newJobs.dialog),
     companyName, selectCompany: openCompany, isWatched: (id) => !!mine.watch[id],
-    openPosting: (id) => ai.openPosting(id), tracker, profile: () => ai?.profile, onChange: () => { syncApplied(); mobile?.update(); },
+    openPosting: (id) => ai.openPosting(id), tracker, profile: () => ai?.profile, labelOf: (id) => ai?.labelOf(id) ?? null, updateProfile: (p) => ai.updateProfile(p), onChange: () => { syncApplied(); mobile?.update(); },
   });
   // The phone list asks for filtered() whenever a filter changes: the moment to note them for a reload.
   mobile = await startMobile({

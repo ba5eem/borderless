@@ -233,7 +233,7 @@ test('open list is compact rows with board to company map and an ETag', { skip }
   const r = await get('/api/open');
   assert.equal(r.status, 200);
   const O = r.json;
-  assert.deepEqual(O.fields, ['id', 'board', 'title', 'location', 'workplace', 'firstSeen', 'hash']);
+  assert.deepEqual(O.fields, ['id', 'board', 'title', 'location', 'workplace', 'firstSeen', 'hash', 'limit']);
   assert.equal(O.rows.length, 3, 'b closed on night 2');
   const at = (row, f) => row[O.fields.indexOf(f)];
   assert.ok(O.rows.every((row) => O.boards[at(row, 'board')]?.includes('acme')));

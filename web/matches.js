@@ -11,6 +11,7 @@ import { jobActions, jobFrom, appliedBefore, freshClass, ageText, factChips } fr
 import { whereReason, staleFits, STALE_WHY, postingFacts, preferenceReasons, contradictions, matchState, STATES } from './explain.js';
 import { eligibility, textLabel } from './filters.js';
 import { loadBriefs, briefOf, onBriefs } from './links.js';
+import { whereTally, whereControl, whereNote } from './where.js';
 
 const RANK = { good: 0, ok: 1, unscored: 2, stale: 3, unknown: 4, low: 5, ineligible: 6 };
 const TIER = { all: null, scored: ['good', 'ok', 'low'], ok: ['good', 'ok'], good: ['good'] };
@@ -32,12 +33,14 @@ export function createMatches(ctx) {
     return stale.map;
   }
 
-  function rowsOf(A, counts, seen) {
+  function rowsOf(A, counts, seen, where) {
     const st = staleMap(A), mine = ctx.mine();
     const tier = M.tier ?? (A.candidates.some((p) => A.fits.has(fitKey(p, A.profHash))) ? 'good' : 'all');
     const rows = [];
     for (const p of A.candidates) {
       const label = A.labels.get(labelKey(p)) ?? null;
+      // Worldwide first (where.js): roles the Where filter hides are not counted in any state.
+      if (!where.keep({ label, location: p.location, workplace: p.workplace, limit: p.limit })) continue;
       const fit = A.fits.get(fitKey(p, A.profHash)) ?? null;
       const old = fit ? null : st.get(p.id) ?? null;
       const state = matchState({ label, fit, stale: old, profile: A.profile, p });
@@ -138,7 +141,8 @@ export function createMatches(ctx) {
     live = true;
     if (!A.open) return [h('p', { class: 'empty' }, 'Loading roles…')];
     const counts = {}, seen = { hidden: 0 };
-    const { rows, tier } = rowsOf(A, counts, seen);
+    const where = whereTally(A.profile);
+    const { rows, tier } = rowsOf(A, counts, seen, where);
     const checked = A.candidates.filter((p) => A.labels.has(labelKey(p))).length;
     const seg = (opts) => h('span', { class: 'segs' }, opts.map(([v, t, tip]) => h('button', { class: 'sg sm' + (!M.state && tier === v ? ' on' : ''), title: tip, 'aria-pressed': String(!M.state && tier === v), onclick: () => { M.tier = v; M.state = null; M.lim = 60; M.preview = null; ctx.onChange(); } }, t)));
     const tog = (key, t) => h('button', { class: 'sg sm' + (M[key] ? ' on' : ''), 'aria-pressed': String(M[key]), onclick: () => { M[key] = !M[key]; M.lim = 60; M.preview = null; ctx.onChange(); } }, t);
@@ -154,7 +158,7 @@ export function createMatches(ctx) {
       const [company, hash] = key.split(':');
       if (A.currentPageHash?.(company) !== hash) continue;
       for (const r of v.roles) {
-        if (eligibility(r, A.profile) === 'no') continue;
+        if (eligibility(r, A.profile) === 'no' || !where.keep({ label: r, location: r.location ?? '', workplace: null })) continue;
         pageItems.push(h('div', { class: 'match page' },
           h('span', { class: 'score big sna', title: 'Not scored: careers pages give no description' }, '–'),
           h('div', { class: 'mb' }, h('div', { class: 'mt' }, ext(v.url, r.title) ?? r.title, ' ', h('button', { class: 'co', onclick: () => ctx.selectCompany(company) }, ctx.companyName(company))),
@@ -167,6 +171,7 @@ export function createMatches(ctx) {
         h('div', null, h('strong', null, `${num(rows.length)} roles`), h('span', { class: 'mut' }, ` · ${num(A.open.length)} open → ${num(A.candidates.length)} pass your title filters → ${num(checked)} location-checked → ${ctx.summary()}`)),
         h('div', { class: 'mctl' }, seg([['all', 'Everything', 'Every role that passes your title filters, scored or not'], ['scored', 'Scored', 'Only roles with a current score'], ['ok', '60+'], ['good', '80+']]),
           tog('showInel', 'Not open to you'), tog('newOnly', 'New since last visit'), tog('hideApplied', 'Hide applied'), tog('showHidden', 'Show hidden'))),
+      h('div', { class: 'mhead2 opp-where' }, whereControl(A.profile, (patch) => ctx.updateProfile(patch), where.hidden), whereNote(A.profile, where.hidden) ? h('span', { class: 'mut' }, ' ', whereNote(A.profile, where.hidden)) : null),
       h('div', { class: 'mhead2' }, legend, scorePanel(rows, A)),
       rows.length ? rows.slice(0, M.lim).map((r) => item(r, A)) : h('p', { class: 'empty' }, A.candidates.length ? 'No roles match these filters. Try “Everything”.' : 'No open roles pass your title filters. Change them in ✦ Settings, or search every role in Opportunities.'),
       rows.length > M.lim ? h('button', { class: 'sg more', onclick: () => { M.lim += 60; ctx.onChange(); } }, `Show 60 more of ${num(rows.length - M.lim)}`) : null,

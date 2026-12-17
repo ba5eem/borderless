@@ -7,13 +7,14 @@ import { h } from './dom.js';
 import { CATEGORIES } from './categories.js';
 import { placesOf } from './filters.js';
 import { tipsOn, setTips } from './tips.js';
+import { whereControl } from './where.js';
 
 const list = (v) => (v ?? []).join(', ');
 const parse = (v) => v.split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
 
 /** The preference fields of a profile, from what a form holds. Pure, for tests. */
-export function readPrefs({ livesIn = '', regions = '', usAuthorized = false, categories = [], include = '', exclude = '', stack = '' }) {
-  return { livesIn: String(livesIn).trim(), regions: parse(String(regions)), usAuthorized: !!usAuthorized, categories: [...categories], include: parse(String(include)), exclude: parse(String(exclude)), stack: parse(String(stack)) };
+export function readPrefs({ livesIn = '', regions = '', categories = [], include = '', exclude = '', stack = '' }) {
+  return { livesIn: String(livesIn).trim(), regions: parse(String(regions)), categories: [...categories], include: parse(String(include)), exclude: parse(String(exclude)), stack: parse(String(stack)) };
 }
 
 /**
@@ -32,7 +33,6 @@ export function createPrefs(ctx) {
     const f = {
       livesIn: h('input', { id: 'pr-lives', class: 'inp', value: pf.livesIn ?? '', placeholder: 'e.g. Germany', autocomplete: 'country-name' }),
       regions: h('input', { id: 'pr-regions', class: 'inp', value: list(pf.regions), placeholder: 'e.g. emea, latam' }),
-      usAuthorized: h('input', { id: 'pr-us', type: 'checkbox', checked: !!pf.usAuthorized }),
       categories: h('div', { class: 'catpick', id: 'pr-cats', role: 'group', 'aria-label': 'Role types you want' },
         CATEGORIES.map((c) => h('label', { class: 'chk' }, h('input', { type: 'checkbox', value: c.key, checked: (pf.categories ?? []).includes(c.key) }), ' ', c.label))),
       include: h('input', { id: 'pr-inc', class: 'inp', value: list(pf.include) }),
@@ -40,7 +40,7 @@ export function createPrefs(ctx) {
       stack: h('input', { id: 'pr-stack', class: 'inp', value: list(pf.stack), placeholder: 'e.g. zendesk, salesforce, react' }),
     };
     const places = placesOf(pf);
-    const read = () => readPrefs({ livesIn: f.livesIn.value, regions: f.regions.value, usAuthorized: f.usAuthorized.checked, categories: [...f.categories.querySelectorAll('input:checked')].map((i) => i.value), include: f.include.value, exclude: f.exclude.value, stack: f.stack.value });
+    const read = () => readPrefs({ livesIn: f.livesIn.value, regions: f.regions.value, categories: [...f.categories.querySelectorAll('input:checked')].map((i) => i.value), include: f.include.value, exclude: f.exclude.value, stack: f.stack.value });
     const status = h('p', { class: 'snote', role: 'status', hidden: !note }, note);
     const save = async () => {
       try { await ctx.update(read()); note = 'Saved in this browser. Lists and “open to you” checks use them now.'; } catch (err) { note = `Could not save: ${err?.message ?? err}`; }
@@ -50,10 +50,12 @@ export function createPrefs(ctx) {
       status,
       h('section', null,
         h('h3', { class: 'h' }, 'Where you work'),
-        h('p', { class: 'mut hint' }, 'Used to tell which remote roles are open to you. Leave it empty and no role is hidden for where it can be done from.'),
+        h('p', { class: 'mut hint' }, 'Used to tell which remote roles are open to you, and for the + button that adds roles limited to your country.'),
         h('div', { class: 'two' }, field('pr-lives', 'Country you work from', f.livesIn), field('pr-regions', 'More regions you can be hired in', f.regions, 'Your country’s own regions are added for you (Germany: Europe and EMEA).')),
         places.length ? h('p', { class: 'mut hint' }, 'Counts as open to you now: ', places.join(', ')) : null,
-        h('label', { class: 'chk' }, f.usAuthorized, ' I can work for US employers (citizen or green card, living abroad): treat US-only remote roles as “maybe”'),
+        h('div', { class: 'fld' }, h('span', { class: 'lbl' }, 'Which roles to list'),
+          whereControl(pf, async (patch) => { await ctx.update(patch); if (dialog.open) draw(); }),
+          h('span', { class: 'mut hint' }, 'Worldwide only lists roles open from anywhere. The + buttons add US-only roles, roles limited to your country and roles that do not say where. Saved as soon as you click; Opportunities, Matches, company panels and New jobs all use it.')),
         h('p', { class: 'mut hint' }, 'Borderless lists remote roles only; office and hybrid roles are always left out of matches.')),
       h('section', null,
         h('h3', { class: 'h' }, 'Roles you want'),

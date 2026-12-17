@@ -117,7 +117,7 @@ export function limitFits(limit, profile) {
   const mine = placesOf(profile);
   if (!mine.length) return 'maybe';
   if (mine.some((m) => where === m || where.split(', ').includes(m) || (m.length > 2 && where.includes(m)))) return 'yes';
-  if (where === 'united states' && profile?.usAuthorized) return 'maybe';
+  if (where === 'united states' && profile?.where?.us) return 'maybe';
   return 'no';
 }
 
@@ -128,7 +128,7 @@ export function factChips(facts, { profile, platform } = {}) {
   if (f.limit) {
     const fit = limitFits(f.limit, profile);
     const label = f.limit.scope === 'country' ? `${f.limit.where === 'United States' ? 'US' : f.limit.where} only` : `${f.limit.where} only`;
-    chips.push(h('span', { class: `fx lim l-${fit}`, title: `Remote is limited to ${f.limit.where}${fit === 'yes' ? ', which matches your profile' : fit === 'maybe' ? (placesOf(profile).length ? '; you said you can work for US employers, but check whether it also asks you to live there' : '; set the country you work from (✦ Settings) to check it') : ''}.\n“${f.limit.quote}”` }, '⌖ ', label));
+    chips.push(h('span', { class: `fx lim l-${fit}`, title: `Remote is limited to ${f.limit.where}${fit === 'yes' ? ', which matches your profile' : fit === 'maybe' ? (placesOf(profile).length ? '; you turned on US-only roles, but check whether it also asks you to live there' : '; set the country you work from (✦ Settings) to check it') : ''}.\n“${f.limit.quote}”` }, '⌖ ', label));
   }
   if (f.years) chips.push(h('span', { class: 'fx', title: `Asks for at least ${f.years} years of experience` }, `${f.years}+ yrs`));
   if (f.seniority) chips.push(h('span', { class: 'fx', title: 'Seniority, read from the title' }, SENIORITY_LABEL[f.seniority]));

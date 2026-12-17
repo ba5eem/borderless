@@ -60,8 +60,8 @@ test('the setup is offered once, never after the old tour or for /?tour', () => 
 });
 
 test('preferences read from the form need no key and are normalised', () => {
-  assert.deepEqual(readPrefs({ livesIn: ' Germany ', regions: 'EMEA, , LatAm', usAuthorized: 1, categories: ['support'], include: 'Support', exclude: 'Intern', stack: 'Zendesk, SQL' }),
-    { livesIn: 'Germany', regions: ['emea', 'latam'], usAuthorized: true, categories: ['support'], include: ['support'], exclude: ['intern'], stack: ['zendesk', 'sql'] });
+  assert.deepEqual(readPrefs({ livesIn: ' Germany ', regions: 'EMEA, , LatAm', categories: ['support'], include: 'Support', exclude: 'Intern', stack: 'Zendesk, SQL' }),
+    { livesIn: 'Germany', regions: ['emea', 'latam'], categories: ['support'], include: ['support'], exclude: ['intern'], stack: ['zendesk', 'sql'] });
 });
 
 test('backups carry saved searches: counted, checked and merged by id', () => {

@@ -11,7 +11,7 @@ export const DEFAULT_PROFILE = {
   exclude: ['intern', 'internship', 'working student'],
   livesIn: '',                     // country you work from, e.g. "Germany"; unset = nothing is ruled out by place
   regions: [],                     // more regions you can be hired in; the country's own regions are added (regionsFor)
-  usAuthorized: false,             // count US-only remote roles as "maybe" (citizen living abroad)
+  where: { mode: 'worldwide', us: false, home: false, unstated: false }, // the Where filter (whereShows)
   scoreUnclear: true,              // also score roles whose location the posting doesn't state
 };
 
@@ -22,8 +22,11 @@ const norm = (s) => (s ?? '').toLowerCase();
 // assumed APAC, are moved to the neutral one; regions you typed yourself are kept.
 const OLD_DEFAULT_REGIONS = ['worldwide', 'anywhere', 'global', 'apac', 'asia', 'asia pacific', 'southeast asia'];
 export function upgradeProfile(p) {
-  const out = { ...DEFAULT_PROFILE, ...p };
+  const out = { ...DEFAULT_PROFILE, ...p, where: whereOf(p) };
   if (Array.isArray(p?.regions) && p.regions.join('|') === OLD_DEFAULT_REGIONS.join('|')) out.regions = [];
+  // The old "I can work for US employers" box forced US-only roles in. They are now one switch
+  // of the Where filter, off until you turn it on.
+  delete out.usAuthorized;
   return out;
 }
 
@@ -108,9 +111,78 @@ export function eligibility(label, profile) {
     // Whole words only: "us" must not match inside "australia".
     if (mine.some((m) => matchesRegion(r, m))) return 'yes';
   }
-  if (profile.usAuthorized && regions.some((r) => !EXCLUDE_SPLIT.test(r) && US.test(r))) return 'maybe';
+  if (whereOf(profile).us && regions.some((r) => !EXCLUDE_SPLIT.test(r) && US.test(r))) return 'maybe';
   return 'no';
 }
+
+// ---------- the Where filter: worldwide first ----------
+// Most "remote" roles are remote inside one country. The Where filter shows only roles open
+// worldwide unless you turn on more: US-only roles, roles limited to where you live, roles that
+// do not say. "Anywhere" shows every remote role. Every list uses it, so none disagree.
+export const DEFAULT_WHERE = { mode: 'worldwide', us: false, home: false, unstated: false };
+export const whereOf = (profile) => ({ ...DEFAULT_WHERE, ...(profile?.where ?? {}) });
+const US_PLACE = /\b(us|u\.s\.?|usa|united states(?: of america)?|north america)\b/i;
+const OPEN_WORDS = /\b(worldwide|anywhere|global(?:ly)?|international|all countries|any country)\b/i;
+const LIMITED_SCOPES = new Set(['regional', 'single_country', 'regions']);
+
+/**
+ * Where one role can be done from, in one word, from every source together: the label (the
+ * owner's, Claude's, or one read from the location line), and the limit read from the location
+ * and the description (facts.js). A limit anywhere wins over a worldwide label, except the
+ * owner's: a role that says "France only" in its text is not worldwide.
+ *   worldwide: open from anywhere (or "worldwide except" places that are not yours)
+ *   unstated:  the posting does not say where it can be done from
+ *   home:      limited to places that include where you work from (⚙ Preferences)
+ *   us:        limited to the United States or North America
+ *   elsewhere: limited to other countries or regions, or excludes yours
+ *   office:    office or hybrid
+ * job: { label, location, workplace, limit } (label null = read the location line).
+ */
+export function reachKind(job, profile) {
+  const { label = null, limit = null } = job ?? {};
+  if (job?.workplace === 'onsite' || job?.workplace === 'hybrid') return 'office';
+  const l = label ?? textLabel(job ?? {});
+  if (l.scope === 'onsite_or_hybrid') return 'office';
+  const owner = l.source === 'owner' && l.src !== 'text';
+  const places = [];
+  if (LIMITED_SCOPES.has(l.scope)) places.push(...(l.regions ?? []).map((r) => norm(r).trim()).filter(Boolean));
+  if (limit?.where && !owner) places.push(...norm(limit.where).split(/,\s*/).filter(Boolean));
+  if (!places.length) return l.scope === 'worldwide' ? 'worldwide' : LIMITED_SCOPES.has(l.scope) ? 'elsewhere' : 'unstated';
+  const mine = placesOf(profile);
+  const lives = norm(profile?.livesIn).trim();
+  const matches = (r) => mine.some((m) => has(r, m) || (!AMBIGUOUS_REV.has(r) && has(m, r)));
+  let open = 0, home = false, us = false;
+  for (const r of places) {
+    if (EXCLUDE_SPLIT.test(r)) {
+      const [inc, exc] = r.split(EXCLUDE_SPLIT);
+      if (exc && ((lives && has(exc, lives)) || mine.some((m) => has(exc, m)))) return 'elsewhere';
+      if (OPEN_WORDS.test(inc ?? '')) { open++; continue; }
+      if (inc && matches(inc.trim())) home = true;
+      else if (inc && US_PLACE.test(inc)) us = true;
+      continue;
+    }
+    if (OPEN_WORDS.test(r)) { open++; continue; }
+    if (matches(r)) home = true;
+    else if (US_PLACE.test(r)) us = true;
+  }
+  if (open === places.length) return 'worldwide';
+  return home ? 'home' : us ? 'us' : 'elsewhere';
+}
+
+/** Whether the Where filter shows a role of this kind. Office roles go by the remote-only toggles. */
+export function whereShows(kind, profile) {
+  const w = whereOf(profile);
+  if (w.mode === 'anywhere' || kind === 'worldwide' || kind === 'office') return true;
+  return (kind === 'unstated' && w.unstated) || (kind === 'us' && w.us) || (kind === 'home' && w.home);
+}
+
+/** The Where filter in words, for counts and notes. */
+export const WHERE_KINDS = {
+  us: 'US-only',
+  home: 'limited to where you live',
+  elsewhere: 'limited to other countries or regions',
+  unstated: 'not saying where',
+};
 
 /**
  * A stand-in label read from a role's location line only, for roles Claude or the owner has not
@@ -129,7 +201,7 @@ export function textLabel(p) {
 export function worthScoring(label, profile) {
   const e = eligibility(label, profile);
   if (e === 'yes') return true;
-  if (e === 'maybe') return label.scope === 'unclear' || !located(profile) ? profile.scoreUnclear : profile.usAuthorized;
+  if (e === 'maybe') return label.scope === 'unclear' || !located(profile) ? profile.scoreUnclear : whereOf(profile).us;
   return false;
 }
 
@@ -157,7 +229,7 @@ export function fitExcerpt(text, max = 6000) {
 
 /** A short stable hash of the profile parts that change fit scores. */
 export async function profileHash(profile) {
-  const basis = JSON.stringify([profile.about.trim(), [...profile.stack].sort(), norm(profile.livesIn), profile.usAuthorized, ...(profile.categories?.length ? [[...profile.categories].sort()] : [])]);
+  const basis = JSON.stringify([profile.about.trim(), [...profile.stack].sort(), norm(profile.livesIn), false, /* was usAuthorized: kept so earlier scores stay current */ ...(profile.categories?.length ? [[...profile.categories].sort()] : [])]);
   const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(basis));
   return [...new Uint8Array(buf)].slice(0, 8).map((b) => b.toString(16).padStart(2, '0')).join('');
 }

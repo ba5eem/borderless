@@ -88,7 +88,8 @@ async function preferences(page) {
 }
 /** Waits until the watchlist in this browser's storage has `id` (saves are batched). */
 const stored = (page, id) => until(() => page.evaluate(async (k) => !!(await (await import('/store.js')).get('kv', 'mine'))?.watch?.[k], id), `${id} saved`);
-const limitedNote = (page) => page.getByText(/remote roles? limited to a country or region outside your profile hidden/);
+const limitedNote = (page) => aside(page).locator('.wnote');
+const whereCtl = (page) => aside(page).locator('.where-ctl');
 
 journey('first launch: three optional steps, saved in this browser only', async () => {
   const { page, problems } = await app();
@@ -127,14 +128,14 @@ journey('skipping the setup goes straight to the results and saves nothing', asy
   assert.equal(await d.isVisible(), false);
   await pick(page, 'Northwind Remote');
   assert.equal(await watchBtn(page).innerText(), '★ Watch');
-  assert.equal(await limitedNote(page).count(), 0, 'no location: nothing hidden for where it can be done from');
+  // Worldwide only from the start: 108 of Northwind's 162 roles are limited somewhere or do not say.
+  await until(async () => /^Worldwide only: 108 hidden/.test(await limitedNote(page).innerText()), '108 hidden by default');
   clean(problems);
 });
 
-journey('changing location changes which roles are open to you', async () => {
+journey('Where: worldwide only by default; US-only, your country and not stated are switches', async () => {
   const { page, problems } = await app({ kv: RETURNING });
   await pick(page, 'Northwind Remote');
-  await aside(page).getByText(/^Roles · 162$/).waitFor();
   const setPlace = async (place) => {
     const d = await preferences(page);
     await page.locator('#pr-lives').fill(place);
@@ -142,24 +143,35 @@ journey('changing location changes which roles are open to you', async () => {
     await d.getByText(/^Saved in this browser/).waitFor();
     await d.getByRole('button', { name: 'Close' }).click();
   };
-  // 27 of Northwind's 162 roles are US-only, 27 Germany-only and 27 EMEA-only.
+  // Northwind's 162 roles: 27 each worldwide, "Anywhere", not stated, US-only, Germany-only and EMEA-only.
+  await aside(page).getByText(/^Roles · 54$/).waitFor();
+  await until(async () => /^Worldwide only: 108 hidden/.test(await limitedNote(page).innerText()), '108 hidden');
+  await whereCtl(page).getByRole('button', { name: '+ US-only · 27' }).click();
+  await aside(page).getByText(/^Roles · 81$/).waitFor();
+  // Germany covers EMEA too.
   await setPlace('Germany');
-  await until(async () => /^27 remote roles/.test(await limitedNote(page).innerText()), '27 hidden for Germany');
+  await whereCtl(page).getByRole('button', { name: '+ Germany-only · 54' }).click();
   await aside(page).getByText(/^Roles · 135$/).waitFor();
-  await setPlace('United States');
-  await until(async () => /^54 remote roles/.test(await limitedNote(page).innerText()), '54 hidden for the United States');
-  await limitedNote(page).getByRole('button', { name: 'Show them' }).click();
+  await whereCtl(page).getByRole('button', { name: '+ Not stated · 27' }).click();
   await aside(page).getByText(/^Roles · 162$/).waitFor();
-  await setPlace('');
+  assert.equal(await limitedNote(page).count(), 0, 'nothing hidden');
+
+  // Saved in this browser: a reload keeps it. Anywhere shows every role; Worldwide only goes back.
   await page.reload();
   await pick(page, 'Northwind Remote');
   await aside(page).getByText(/^Roles · 162$/).waitFor();
-  assert.equal(await limitedNote(page).count(), 0);
+  await whereCtl(page).getByRole('button', { name: '+ US-only', exact: true }).click();
+  await aside(page).getByText(/^Roles · 135$/).waitFor();
+  await whereCtl(page).getByRole('button', { name: 'Anywhere', exact: true }).click();
+  await aside(page).getByText(/^Roles · 162$/).waitFor();
+  await whereCtl(page).getByRole('button', { name: 'Worldwide only', exact: true }).click();
+  await aside(page).getByText(/^Roles · 135$/).waitFor();
   clean(problems);
 });
 
 journey(`New jobs: a ${BACKLOG}-role backlog loads 100 at a time and stays unread until seen`, async () => {
-  const { page, problems } = await app({ kv: { ...RETURNING, newJobsMark: fx.markBefore } });
+  // Anywhere: this is about paging the backlog, not the Where filter.
+  const { page, problems } = await app({ kv: { ...RETURNING, newJobsMark: fx.markBefore, profile: { where: { mode: 'anywhere' } } } });
   const d = page.getByRole('dialog', { name: 'New jobs' });
   const rows = d.locator('.nlist').first().locator('.nrow');
   await d.getByRole('heading', { name: `${BACKLOG} new jobs since you last looked` }).waitFor();
@@ -419,7 +431,7 @@ journey('error recovery: a failing API shows what failed and Try again / Retry w
   await alert.waitFor();
   await context.unroute('**/api/companies/globex');
   await alert.getByRole('button', { name: 'Retry' }).click();
-  await aside(page).getByText(/^Roles · 107$/).waitFor();
+  await aside(page).getByText(/^Roles · 35$/).waitFor();
 
   // New jobs failing to check does not break the page or lose the mark.
   await context.route('**/api/postings/new*', (r) => r.abort('failed'));
@@ -446,7 +458,7 @@ for (const [width, height, phone] of [[390, 844, true], [820, 1180, true], [1100
       }
     } else {
       await page.locator('button.rn', { hasText: 'Globex Anywhere' }).click();
-      await aside(page).getByText(/^Roles · 107$/).waitFor();
+      await aside(page).getByText(/^Roles · 35$/).waitFor();
       assert.equal(await overflow(), 0, 'no sideways scroll');
       for (const tab of ['Watchlist', 'Opportunities', 'Applications', 'Intelligence', 'Discover']) {
         await page.locator('button.area', { hasText: tab }).click();
@@ -471,7 +483,7 @@ journey('keyboard: search, pick a company and use dialogs without a mouse', asyn
   for (let i = 0; i < 40 && !(await focused()).startsWith('button.rn:Globex'); i++) await page.keyboard.press('Tab');
   assert.match(await focused(), /^button\.rn:Globex/);
   await page.keyboard.press('Enter');
-  await aside(page).getByText(/^Roles · 107$/).waitFor();
+  await aside(page).getByText(/^Roles · 35$/).waitFor();
 
   // A dialog opened from the keyboard takes focus and gives it back on Escape.
   await page.locator('.newjobs-btn').focus();
