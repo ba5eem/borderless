@@ -242,5 +242,8 @@ export function createLayout({ onChange }) {
   }
 
   const button = h('button', { class: 'sg sm layout-btn', type: 'button', title: 'Edit the layout on the page: drag sections, close them, add them back, resize, save views', onclick: () => setEditing(!editing) }, '▦ Layout');
-  return { load, apply, arrange, visible, splitter, dialog, button, open, decorate, editBar, get editing() { return editing; }, get: () => L };
+  // For saved searches (searches.js, #151): a search may name a view; using it changes the layout only.
+  const viewNames = () => Object.keys(views).sort((a, b) => a.localeCompare(b));
+  const useView = (name) => { if (!Object.hasOwn(views, name)) return false; change(structuredClone(views[name])); return true; };
+  return { load, apply, arrange, visible, splitter, dialog, button, open, decorate, editBar, viewNames, useView, get editing() { return editing; }, get: () => L };
 }
