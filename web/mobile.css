@@ -379,3 +379,19 @@ textarea.note { width: 100%; min-height: 64px; margin-top: 8px; background: var(
 @media (max-width: 419px) { .brand { font-size: 17px; } .brand + .cnt { display: none; } }
 .bar .row .brand { overflow: hidden; } /* never under the header buttons */
 @media (max-width: 359px) { .brand { font-size: 16px; } .bar .row .brand span { display: none; } }
+
+/* ---------- match the iOS app (#182, #183) ---------- */
+/* Headers scroll away with the page, as in the Swift app; only the matrix column header stays pinned. */
+.bar { position: relative; z-index: auto; }
+/* The iOS tab bar: 49pt above the home indicator, tinted icon and label, no box or rule on the
+   selected tab, a hairline on top over the bar colour. */
+.tabbar { --tab: 49px; height: calc(49px + var(--sab)); background: color-mix(in srgb, var(--bar) 94%, transparent);
+  -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px); border-top: .5px solid var(--line2); }
+.tabbar button { gap: 3px; justify-content: flex-start; padding-top: 6px; color: var(--mut);
+  font: 500 10px/1.1 -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Archivo', sans-serif; letter-spacing: .1px; text-transform: none; }
+.tabbar button svg.i { width: 24px; height: 24px; }
+.tabbar button[aria-current=page] { color: var(--blue); background: none; }
+.tabbar button[aria-current=page]::before { content: none; }
+.tabbar .badge { top: 2px; left: calc(50% + 6px); min-width: 18px; text-align: center; font: 600 11px/18px -apple-system, BlinkMacSystemFont, sans-serif; padding: 0 5px; border-radius: 9px; background: var(--red); color: #fff; }
+.shell { padding-bottom: calc(49px + var(--sab)); }
+.prof { bottom: calc(49px + var(--sab)); }
