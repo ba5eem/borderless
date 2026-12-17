@@ -95,14 +95,11 @@ function syncApplied() {
   mine.applied = a;
   save();
 }
-// The watchlist, hidden companies and notes are written when you change them: a timer still
-// pending when the page is reloaded or closed never runs. Only typing a note waits for a pause
-// (save.soon), and that is written when the page goes away or is hidden.
 let saveTimer = null;
-const save = () => { clearTimeout(saveTimer); saveTimer = null; return store.put('kv', 'mine', { ...mine }).catch(() => {}); };
-save.soon = () => { clearTimeout(saveTimer); saveTimer = setTimeout(save, 300); };
-addEventListener('pagehide', () => { if (saveTimer) save(); });
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && saveTimer) save(); });
+const writeMine = () => { clearTimeout(saveTimer); saveTimer = null; return store.put('kv', 'mine', { ...mine }).catch(() => {}); };
+/** Saves `mine` after 300 ms (typing a note), or at once with { now: true } (Watch), so a reload right after a click keeps it. */
+const save = (opts) => { if (opts?.now) { writeMine(); return; } clearTimeout(saveTimer); saveTimer = setTimeout(writeMine, 300); };
+addEventListener('pagehide', () => { if (saveTimer) writeMine(); });
 
 const sum = (a) => a.reduce((x, y) => x + y, 0);
 const monLabel = (ym) => `${MON[+ym.slice(5, 7) - 1]} ${ym.slice(0, 4)}`;
@@ -467,7 +464,7 @@ function renderAside() {
           safeUrl(c.culture) ? h('a', { href: safeUrl(c.culture), target: '_blank', rel: 'noopener noreferrer', title: 'How the company says it works: its culture, values or about page' }, 'Culture') : null,
           c.aliases.length ? h('span', { class: 'mut' }, 'aka ' + c.aliases.join(', ')) : null),
         h('div', { class: 'hq mut', title: c.hq ? `Headquarters, from Wikidata (${c.hq.wikidata}). Where the company is registered, not where it hires.` : 'Headquarters not known' }, c.hq ? `HQ · ${[c.hq.city, c.hq.country].filter(Boolean).join(', ')} · context only` : 'HQ · not known'),
-        h('span', { class: 'wbtns' }, h('button', { class: 'jb', 'aria-pressed': String(watched), title: watched ? 'Remove from your watchlist' : 'Add to your watchlist (this browser only)', onclick: () => { if (watched) delete mine.watch[c.id]; else mine.watch[c.id] = true; save(); render(); } }, `★ ${watched ? 'Watching' : 'Watch'}`), intel?.compare.toggleButton(c.id))),
+        h('span', { class: 'wbtns' }, h('button', { class: 'jb', 'aria-pressed': String(watched), title: watched ? 'Remove from your watchlist' : 'Add to your watchlist (this browser only)', onclick: () => { if (watched) delete mine.watch[c.id]; else mine.watch[c.id] = true; save({ now: true }); render(); } }, `★ ${watched ? 'Watching' : 'Watch'}`), intel?.compare.toggleButton(c.id))),
       globe.el),
     // Company hiring policy with its dated source, next to Watch; each role says its own reach (#143).
     h('div', { class: 'stat ' + statusCls(c) }, h('span', { class: 'cg' }), intel?.evidence(c, d)),
@@ -574,7 +571,7 @@ function renderAside() {
       h('div', null, h('span', null, `${PLATFORM[b.platform] ?? b.platform} · `, h('span', { class: 'm' }, b.token), b.sharedWith.length ? h('span', { class: 'mut' }, ` (shared with ${b.sharedWith.join(', ')})`) : null),
         h('span', { class: 'm mut', title: b.error ?? 'Last read fine' }, b.status === 'ok' ? `${b.jobCount} jobs` : b.status)))) : null,
     h('label', { class: 'h', for: 'note', style: { display: 'block', marginTop: '12px' } }, 'Private note'),
-    h('textarea', { id: 'note', rows: '2', placeholder: 'Who you know there, when to check back (stays in this browser)', value: mine.notes[c.id] ?? '', oninput: (e) => { if (e.target.value) mine.notes[c.id] = e.target.value; else delete mine.notes[c.id]; save.soon(); } }));
+    h('textarea', { id: 'note', rows: '2', placeholder: 'Who you know there, when to check back (stays in this browser)', value: mine.notes[c.id] ?? '', oninput: (e) => { if (e.target.value) mine.notes[c.id] = e.target.value; else delete mine.notes[c.id]; save(); } }));
 
   const sections = layout.arrange('aside', { news, profile, activity, signals, roles, evidence }).map(([, el]) => el);
   asideEl.replaceChildren(...[header, ...sections, owner?.companyTools(c)].filter(Boolean));
@@ -628,7 +625,8 @@ const MOBILE_Q = window.matchMedia('(max-width: 820px)');
 const KEEP = [...Object.keys(FILTERS), 'dem'];
 let handoff = null, picked = false;
 async function flushSaves() {
-  await Promise.all([save(), tracker.flush?.()]).catch(() => {});
+  clearTimeout(saveTimer);
+  await Promise.all([store.put('kv', 'mine', { ...mine }).catch(() => {}), tracker.flush?.()]).catch(() => {});
 }
 async function crossBreakpoint() {
   // A note being typed is in `mine` already; a debounced save would be lost by the reload.

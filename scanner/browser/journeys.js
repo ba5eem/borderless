@@ -199,6 +199,25 @@ journey('Watch: an employer with no openings stays on the watchlist', async () =
   clean(problems);
 });
 
+journey('Mark applied and Watch survive a reload straight after the click', async () => {
+  const { page, problems } = await app({ kv: RETURNING });
+  await pick(page, 'Globex Anywhere');
+  const row = aside(page).locator('.job').first();
+  const title = await row.locator('.jt a').innerText();
+  await row.getByRole('button', { name: 'Mark applied' }).click();
+  await watchBtn(page).click();
+  // No waiting for storage: the reload comes as soon as the buttons have changed.
+  await row.getByRole('button', { name: 'Applied ✓' }).waitFor();
+  await page.reload();
+  await pick(page, 'Globex Anywhere');
+  await until(async () => (await watchBtn(page).innerText()) === '★ Watching', 'still watching');
+  await page.locator('button.area', { hasText: 'Applications' }).click();
+  const apps = page.locator('section.main');
+  await apps.getByRole('tab', { name: 'Submitted 1' }).click();
+  await apps.getByText(title).first().waitFor();
+  clean(problems);
+});
+
 journey('Apply only opens the posting; Mark applied is what records an application', async () => {
   const { page, context, problems } = await app({ kv: RETURNING });
   await pick(page, 'Globex Anywhere');
@@ -224,33 +243,6 @@ journey('Apply only opens the posting; Mark applied is what records an applicati
   await apps.getByRole('tab', { name: 'Submitted 1' }).click();
   await apps.getByText(title).first().waitFor();
   clean(problems, { outside: [/^https:\/\/jobs\.example\/globex\//] });
-});
-
-// Marking applied or watching, then reloading at once, keeps the mark: these are written when
-// you press them, not on a timer that a reload would cut short.
-journey('Mark applied, then an immediate reload: still applied', async () => {
-  const { page, problems } = await app({ kv: RETURNING });
-  await pick(page, 'Globex Anywhere');
-  const row = aside(page).locator('.job').first();
-  const title = await row.locator('.jt a').innerText();
-  await row.getByRole('button', { name: 'Mark applied' }).click();
-  await row.getByRole('button', { name: 'Applied ✓' }).waitFor();
-  await page.reload();
-  await pick(page, 'Globex Anywhere');
-  const again = aside(page).locator('.job', { hasText: title }).first();
-  await again.getByRole('button', { name: 'Applied ✓' }).waitFor();
-  clean(problems);
-});
-
-journey('Watch, then an immediate reload: still watching', async () => {
-  const { page, problems } = await app({ kv: RETURNING });
-  await pick(page, 'Northwind Remote');
-  await watchBtn(page).click();
-  await until(async () => (await watchBtn(page).innerText()) === '★ Watching', 'watching');
-  await page.reload();
-  await pick(page, 'Northwind Remote');
-  await until(async () => (await watchBtn(page).innerText()) === '★ Watching', 'watching after the reload');
-  clean(problems);
 });
 
 journey('two open tabs: a mark made in one is not written over by the other', async () => {
@@ -453,7 +445,9 @@ journey('keyboard: search, pick a company and use dialogs without a mouse', asyn
   assert.equal(await d.evaluate((el) => el.contains(document.activeElement)), true, 'focus is in the dialog');
   await page.keyboard.press('Escape');
   await d.waitFor({ state: 'hidden' });
-  assert.match(await focused(), /newjobs-btn|New jobs/);
+  // Checked by the element, not its text: the button's label changes as New jobs re-counts, and
+  // on a slow runner focus was once read mid-close (CI run 49967581735) before it landed back.
+  await until(() => page.evaluate(() => document.activeElement?.classList.contains('newjobs-btn')), 'focus back on New jobs', 3000);
   clean(problems);
 });
 

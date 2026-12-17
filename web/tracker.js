@@ -203,12 +203,17 @@ export function createTracker() {
     T.rev = (T.rev ?? 0) + 1; T.by = tabId;
     return store.put('kv', KEY, T).then(() => channel?.postMessage({ rev: T.rev, by: tabId })).catch(() => {});
   };
-  // What you do (Mark applied, an outcome, Save, Hide…) is written at once: a timer still
-  // pending when the page is reloaded or closed never runs. Only the browse clock and the
-  // clean-ups on load are batched, and those are written when the page goes away.
   const save = () => { clearTimeout(saveTimer); saveTimer = setTimeout(flush, 400); };
-  const changed = () => { flush(); for (const fn of listeners) fn(); };
-  globalThis.addEventListener?.('pagehide', () => { if (saveTimer) flush(); });
+  // Something you did (Mark applied, Save, an outcome, a note) is written at once rather than
+  // after the 400 ms wait, so a reload right after the click keeps it. Changes made in the same
+  // task share one write; background upkeep (the browse clock, migrations) still waits.
+  let writing = false;
+  const saveNow = () => {
+    if (writing) return;
+    writing = true;
+    queueMicrotask(() => { writing = false; flush(); });
+  };
+  const changed = () => { saveNow(); for (const fn of listeners) fn(); };
   /** Reads back what another tab saved, if it is newer. A change of ours not saved yet goes first. */
   async function reread() {
     if (saveTimer) await flush();
@@ -419,6 +424,7 @@ export function createTracker() {
     const away = () => { lastTick = null; };
     addEventListener('blur', away);
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { reread(); back(); } else { away(); if (saveTimer) flush(); } });
+    addEventListener('pagehide', () => { if (saveTimer) flush(); });
     addEventListener('focus', () => { reread(); back(); });
     back();
     clock = setInterval(() => {

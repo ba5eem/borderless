@@ -194,7 +194,7 @@ export function createWatchlist({ companies, pulse, mine, save, details, loadDet
           h('p', null, h('strong', null, 'Follow employers before they post.')),
           h('p', { class: 'mut' }, 'Star a company with ★ Watch and this page collects what changes there: new and reopened roles, changes in where it says it hires, its news, nights its job board could not be read, and applications waiting for a follow-up. Employers with no openings stay here too.'),
           h('p', { class: 'mut' }, 'It all stays in this browser. No account, no email, no Claude key.'),
-          h('button', { class: 'sg', type: 'button', onclick: () => { for (const id of ['gitlab', 'automattic', 'zapier']) if (companies().some((c) => c.id === id)) mine.watch[id] = true; save(); rerender(); } }, 'Watch three examples')));
+          h('button', { class: 'sg', type: 'button', onclick: () => { for (const id of ['gitlab', 'automattic', 'zapier']) if (companies().some((c) => c.id === id)) mine.watch[id] = true; save({ now: true }); rerender(); } }, 'Watch three examples')));
     }
     const g = digest();
     const changed = g.rows.filter((r) => (V.kind === 'all' ? r.total : r.counts[V.kind])).sort((a, b) => b.total - a.total || a.c.name.localeCompare(b.c.name));
@@ -205,7 +205,7 @@ export function createWatchlist({ companies, pulse, mine, save, details, loadDet
       h('div', { class: 'vhead' }, h('strong', null, `Watchlist · ${list.length} employer${list.length === 1 ? '' : 's'}`),
         h('span', { class: 'mut' }, ` · ${g.total} unread change${g.total === 1 ? '' : 's'} · last scan ${P.lastScan ? new Date(P.lastScan.finishedAt).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'not finished yet'}`),
         h('span', { class: 'r' }, g.total ? h('button', { class: 'lk sm', type: 'button', onclick: () => markAllRead(g.rows.filter((r) => r.total)) }, 'Mark all read') : null,
-          h('button', { class: 'lk sm', type: 'button', title: 'Un-star every company on your watchlist', onclick: () => { if (!confirm(`Remove all ${list.length} companies from your watchlist?`)) return; for (const c of list) delete mine.watch[c.id]; save(); rerender(); } }, 'Clear'))),
+          h('button', { class: 'lk sm', type: 'button', title: 'Un-star every company on your watchlist', onclick: () => { if (!confirm(`Remove all ${list.length} companies from your watchlist?`)) return; for (const c of list) delete mine.watch[c.id]; save({ now: true }); rerender(); } }, 'Clear'))),
       h('div', { class: 'segs wkinds', role: 'group', 'aria-label': 'Kind of change' }, chip('all', 'All', g.total), KINDS.map(([k, t]) => chip(k, t, g.counts[k]))),
       pending ? h('p', { class: 'mut note' }, `Loading roles and news for ${pending} employer${pending === 1 ? '' : 's'}…`) : null,
       changed.length ? changed.map((r) => employerEl(r, { quiet: false }))
