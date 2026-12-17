@@ -541,9 +541,9 @@ export async function startMobile(ctx) {
     if (U.opp === 'matches' || !ctx.opps) return matchesView();
     const act = activeFilters().length;
     return h('div', { class: 'view' }, h('header', { class: 'bar flow' },
-      h('div', { class: 'row' }, h('h1', { class: 'ttl' }, 'Opportunities'), h('span', { class: 'grow' }),
-        act ? h('button', { class: 'lk', type: 'button', onclick: () => go('discover') }, `${act} company filter${act === 1 ? '' : 's'}`) : null),
-      oppSwitch()), h('div', { class: 'lightwrap' }, slotted('opps', ctx.opps.view())));
+      h('div', { class: 'row' }, h('h1', { class: 'ttl' }, 'Opportunities'), h('span', { class: 'grow' }), oppSwitch()),
+      act ? h('button', { class: 'lk', type: 'button', onclick: () => go('discover') }, `${act} company filter${act === 1 ? '' : 's'} on`) : null),
+    h('div', { class: 'lightwrap' }, slotted('opps', ctx.opps.view())));
   }
   function appsView() {
     if (!ctx.apps) return h('div', { class: 'view' }, h('p', { class: 'empty' }, 'Applications are loading…'));
@@ -758,7 +758,6 @@ export async function startMobile(ctx) {
       h('div', { class: 'fld' }, h('span', { class: 'lbl sm' }, 'Owner'),
         h('button', { class: 'more', type: 'button', onclick: () => { closeSheet(); owner.open(); } }, owner.signedIn ? 'Admin' : 'Owner sign-in'),
         // The Research panel (owner/research.js) is loaded for the signed-in owner only.
-        ctx.arcade ? h('button', { class: 'more', type: 'button', style: { marginTop: '8px' }, onclick: () => { closeSheet(); ctx.arcade(); } }, '☕ Take a break') : null,
         owner.signedIn && ctx.newIssue ? h('button', { class: 'more', type: 'button', style: { marginTop: '8px' }, onclick: () => { closeSheet(); ctx.newIssue(); } }, '+ New issue') : null,
         owner.signedIn && ctx.openResearch ? h('button', { class: 'more', type: 'button', style: { marginTop: '8px' }, onclick: () => { closeSheet(); ctx.openResearch(); } }, '🔎 Research') : null),
       ctx.help ? h('button', { class: 'more', type: 'button', onclick: () => { closeSheet(); ctx.help(); } }, 'How to use Borderless') : null,

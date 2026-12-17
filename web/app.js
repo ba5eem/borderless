@@ -993,7 +993,7 @@ async function startPhone(app) {
   });
   apps = createApplications({ tracker, companyName, selectCompany: openCompany, openPosting: (id) => ai.openPosting(id), openView: () => { mobile?.go('applications'); return !!mobile; } });
   stats = createStats({ tracker, companyName, selectCompany: openCompany, companyOf: (id) => C.find((c) => c.id === id) ?? null });
-  focus = createFocus({ tracker, motive, play: () => arcade.open() });
+  focus = createFocus({ tracker, motive, play: null });  // no games on phones: they need a keyboard or a larger screen
   newJobs = createNewJobs({
     busy: () => [...document.querySelectorAll('dialog[open]')].some((d) => d !== newJobs.dialog),
     companyName, selectCompany: openCompany, isWatched: (id) => !!mine.watch[id],
@@ -1003,7 +1003,7 @@ async function startPhone(app) {
   mobile = await startMobile({
     intel, app, pulse: () => P, companies: () => C, S, FILTERS, filtered: () => { searches.track(); return filtered(); }, searches, prefs, mine, save, details, detailFailed: (id) => detailFailed.has(id), loadDetail, ai, owner, tracker,
     setApplied: (job, on) => tracker.setApplied(job, on), isHidden: (job) => tracker.isHidden(job), unhide: (job) => tracker.setHidden(job, false),
-    opps, apps, stats, focus, newJobs, help: () => setup.openHelp(), explain: () => helpMode.toggle(), newIssue: () => issueForm.open(), arcade: () => arcade.open(), handoff,
+    opps, apps, stats, focus, newJobs, help: () => setup.openHelp(), explain: () => helpMode.toggle(), newIssue: () => issueForm.open(), handoff,
     openResearch: () => ownerTools().then(() => research?.open()),
   });
   handoff = null;

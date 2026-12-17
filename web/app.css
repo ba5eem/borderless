@@ -639,7 +639,10 @@ button.stk { cursor: pointer; } button.stk.on { background: var(--sel); color: v
 .match .conflict { margin-top: 4px; font-size: 12px; color: var(--warn-fg); background: var(--warn-bg); padding: 3px 7px; }
 .opps .opp-head { flex-direction: column; align-items: stretch; }
 .opp-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; } .opp-row .grow { flex: 1; }
-.opp-row .search.opp-q { flex: 1; min-width: 220px; max-width: 560px; }
+.opp-row .search.opp-q { flex: 1; min-width: 160px; max-width: 560px; }
+.opp-row .opp-fbtn { flex: none; }
+.opp-filters { padding: 8px 0 2px; }
+.opp-count { font-size: 12.5px; }
 .opp-g { border-bottom: 1px solid var(--line2); }
 .opp-gh { padding: 8px 14px 4px; font-size: 13px; position: relative; }
 .opp-gh .co { border: 0; background: none; padding: 0; color: var(--blue); font-weight: 600; font-size: 13.5px; } .opp-gh .co:hover { text-decoration: underline; }
