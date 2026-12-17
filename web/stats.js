@@ -4,7 +4,7 @@
 
 import { h, safeUrl, num } from './dom.js';
 import { CATEGORIES } from './categories.js';
-import { OUTCOMES, OUTCOME_LABEL, agoText, durText, localDay } from './tracker.js';
+import { OUTCOMES, OUTCOME_LABEL, agoText, appliedTime, durText, localDay } from './tracker.js';
 import { PLATFORM } from './jobui.js';
 
 const CAT_LABEL = Object.fromEntries(CATEGORIES.map((c) => [c.key, c.label]));
@@ -47,7 +47,7 @@ export function summarize(T, now = Date.now()) {
     if (r.outcome === 'offer') c.offers++;
     if (r.outcome === 'no_reply') c.noReply++;
     c.prepMs += r.prepMs ?? 0;
-    if (String(r.appliedAt) > c.last) c.last = r.appliedAt;
+    if (appliedTime(r) > c.last) c.last = appliedTime(r);
     cos.set(k, c);
   }
   const decided = applied.filter((r) => r.outcome);
@@ -122,7 +122,12 @@ export function createStats({ tracker, companyName, selectCompany }) {
       T.applyFix && !T.applyFix.done && T.applyFix.keys.length ? h('p', { class: 'snote fixnote' },
         `Fixed: clicking Apply ↗ used to mark a role as applied by itself. ${T.applyFix.keys.length} mark${T.applyFix.keys.length === 1 ? '' : 's'} made that way ${T.applyFix.keys.length === 1 ? 'was' : 'were'} removed, so the numbers below count only roles you marked yourself. `,
         h('button', { class: 'lk', type: 'button', onclick: () => { tracker.settleApplyFix(false); render(); } }, 'OK'), ' · ',
-        h('button', { class: 'lk', type: 'button', title: 'If you did apply to them', onclick: () => { tracker.settleApplyFix(true); render(); } }, 'I did apply: put them back')) : null,
+        h('button', { class: 'lk', type: 'button', title: 'If you did apply to them', onclick: () => { tracker.settleApplyFix(true); render(); } }, 'I did apply: put them back'),
+        // Or one by one, for a mix of real applications and marks the click made (#133).
+        h('ul', { class: 'fixlist' }, T.applyFix.keys.map((k) => T.jobs[k]).filter(Boolean).map((r) => h('li', null,
+          `${r.title ?? `Posting ${r.id ?? ''}`}${r.companyName ? ` · ${r.companyName}` : r.company ? ` · ${companyName(r.company)}` : ''}${r.autoAppliedAt ? ` · ${agoText(r.autoAppliedAt)}` : ''} `,
+          h('button', { class: 'lk', type: 'button', onclick: () => { tracker.reviewApplyFix(r.key, true); render(); } }, 'I applied'), ' · ',
+          h('button', { class: 'lk', type: 'button', onclick: () => { tracker.reviewApplyFix(r.key, false); render(); } }, 'I didn’t'))))) : null,
       h('div', { class: 'kpis' },
         tile('Applied', num(t.applied), `${t.appliedWeek} this week`),
         tile('Interviews', num(t.interviews), t.offers ? `${t.offers} offer${t.offers === 1 ? '' : 's'}` : `${pct(t.interviews, t.applied)} of applications`, 'Applications marked Interview or Offer'),

@@ -7,7 +7,7 @@
 //                      opened, prepAt, prepMs, appliedAt, outcome, outcomeAt } }
 //   opens:  [{ at, key, kind }]          kind: apply | read | eleve | link
 //   browse: { 'YYYY-MM-DD': seconds }
-//   applyFix: { at, keys, done }         the one-time clean-up of marks made by clicking Apply
+//   applyFix: { at, keys, done, ordered } the one-time clean-up of marks made by clicking Apply
 // }
 //
 // A job record may also carry `reported: { reason, at, issue }` (report.js).
@@ -35,19 +35,55 @@ export const jobKey = (j) => (j.key ? j.key : j.id !== null && j.id !== undefine
 export const localDay = (t = new Date()) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const today = () => localDay();
 
+/** When you applied, for sorting and comparing: '' for a mark with no date, so it goes last (#99). */
+export const appliedTime = (r) => (r?.appliedAt && r.appliedAt !== 'unknown' ? String(r.appliedAt) : '');
+
+const APPLY_WINDOW_MS = 2000;
+/** Times of the clicks on Apply ↗, per posting key. */
+function applyClicks(T) {
+  const clicks = new Map();
+  for (const o of T.opens ?? []) if (o.kind === 'apply') { const l = clicks.get(o.key) ?? []; l.push(Date.parse(o.at)); clicks.set(o.key, l); }
+  return clicks;
+}
+/** Made by the click itself: at, or just after, a click on Apply. A mark made before the click was yours (#133). */
+const byClick = (clicks, at, windowMs) => { const t = Date.parse(at); return (clicks ?? []).some((o) => t >= o && t - o <= windowMs); };
+
 /**
  * Applied marks that were never yours: until this was fixed, clicking Apply ↗ opened the
- * posting and marked it applied in the same instant. Those marks carry the same time as an
- * "apply" open of the same posting. Marks with an outcome set are left alone. Returns keys.
+ * posting and then marked it applied in the same instant. Those marks carry the time of an
+ * "apply" open of the same posting, or a moment after it. Marks with an outcome set are left
+ * alone. Returns keys.
  */
-export function autoApplied(T, windowMs = 2000) {
-  const opens = new Map();
-  for (const o of T.opens ?? []) if (o.kind === 'apply') { const l = opens.get(o.key) ?? []; l.push(Date.parse(o.at)); opens.set(o.key, l); }
-  return Object.values(T.jobs ?? {}).filter((r) => {
-    if (!r.appliedAt || r.appliedAt === 'unknown' || r.outcome) return false;
-    const t = Date.parse(r.appliedAt);
-    return (opens.get(r.key) ?? []).some((o) => Math.abs(o - t) <= windowMs);
-  }).map((r) => r.key);
+export function autoApplied(T, windowMs = APPLY_WINDOW_MS) {
+  const clicks = applyClicks(T);
+  return Object.values(T.jobs ?? {}).filter((r) => r.appliedAt && r.appliedAt !== 'unknown' && !r.outcome && byClick(clicks.get(r.key), r.appliedAt, windowMs)).map((r) => r.key);
+}
+
+/**
+ * The one-time clean-up of the marks clicking Apply made: they move to autoAppliedAt, and Stats
+ * lists them to put back one by one or all together. A clean-up that ran before the order of
+ * mark and click was checked is redone: marks made before their click go back, where the time
+ * is still there (#133). Running it again changes nothing. Returns true if it changed T.
+ */
+export function fixApplyMarks(T) {
+  if (!T.applyFix) {
+    const keys = autoApplied(T);
+    for (const k of keys) { T.jobs[k].autoAppliedAt = T.jobs[k].appliedAt; delete T.jobs[k].appliedAt; }
+    T.applyFix = { at: new Date().toISOString(), keys, done: !keys.length, ordered: true };
+    return true;
+  }
+  if (T.applyFix.ordered) return false;
+  const clicks = applyClicks(T), keys = [];
+  for (const k of T.applyFix.keys ?? []) {
+    const r = T.jobs[k];
+    if (!r?.autoAppliedAt) continue;
+    if (r.appliedAt) delete r.autoAppliedAt; // marked again since
+    // With no click left in the log it can't be told: left for you to review.
+    else if (clicks.has(k) && !byClick(clicks.get(k), r.autoAppliedAt, APPLY_WINDOW_MS)) { r.appliedAt = r.autoAppliedAt; delete r.autoAppliedAt; }
+    else keys.push(k);
+  }
+  T.applyFix = { ...T.applyFix, keys, done: !!T.applyFix.done || !keys.length, ordered: true };
+  return true;
 }
 
 export function createTracker() {
@@ -67,12 +103,7 @@ export function createTracker() {
     }
     // Once: take back the applied marks that clicking Apply made by itself. Stats offers to
     // put them back, for anyone who did apply each time.
-    if (!T.applyFix) {
-      const keys = autoApplied(T);
-      for (const k of keys) { T.jobs[k].autoAppliedAt = T.jobs[k].appliedAt; delete T.jobs[k].appliedAt; }
-      T.applyFix = { at: new Date().toISOString(), keys, done: !keys.length };
-      save();
-    }
+    if (fixApplyMarks(T)) save();
     // Applied marks from before this tracker: kept, with no date.
     let added = 0;
     for (const id of Object.keys(legacyApplied)) {
@@ -115,6 +146,7 @@ export function createTracker() {
     if (on) {
       if (r.prepAt) { r.prepMs = (r.prepMs ?? 0) + (Date.now() - r.prepAt); r.prepAt = null; }
       if (!r.appliedAt || r.appliedAt === 'unknown') r.appliedAt = new Date().toISOString();
+      if (r.autoAppliedAt) reviewed(r.key);
     } else {
       delete r.appliedAt; delete r.outcome; delete r.outcomeAt;
     }
@@ -126,6 +158,22 @@ export function createTracker() {
     if (!r) return;
     if (outcome) { r.outcome = outcome; r.outcomeAt = new Date().toISOString(); if (!r.appliedAt) r.appliedAt = 'unknown'; }
     else { delete r.outcome; delete r.outcomeAt; }
+    changed();
+  }
+
+  /** Takes one posting off the list of marks the clean-up removed. */
+  function reviewed(key) {
+    delete T.jobs[key]?.autoAppliedAt;
+    if (!T.applyFix?.keys?.includes(key)) return;
+    const keys = T.applyFix.keys.filter((k) => k !== key);
+    T.applyFix = { ...T.applyFix, keys, done: T.applyFix.done || !keys.length };
+  }
+
+  /** One mark the clean-up removed: put it back with its time (you did apply), or drop it. */
+  function reviewApplyFix(key, restore) {
+    const r = T.jobs[key];
+    if (restore && r?.autoAppliedAt && !r.appliedAt) r.appliedAt = r.autoAppliedAt;
+    reviewed(key);
     changed();
   }
 
@@ -152,7 +200,7 @@ export function createTracker() {
   function forCompany(companyId) {
     if (!companyId) return [];
     return Object.values(T.jobs).filter((r) => r.appliedAt && r.company === companyId)
-      .sort((a, b) => String(b.appliedAt).localeCompare(String(a.appliedAt)));
+      .sort((a, b) => appliedTime(b).localeCompare(appliedTime(a)));
   }
 
   // ---------- time spent browsing ----------
@@ -169,7 +217,7 @@ export function createTracker() {
   }
 
   return {
-    load, open, prep, setApplied, setOutcome, settleApplyFix, setReported, get, isApplied, prepMs, forCompany, touch,
+    load, open, prep, setApplied, setOutcome, settleApplyFix, reviewApplyFix, setReported, get, isApplied, prepMs, forCompany, touch,
     onChange: (fn) => { listeners.add(fn); return () => listeners.delete(fn); },
     get data() { return T; },
   };

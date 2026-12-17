@@ -150,3 +150,92 @@ test('restoring a backup never stores the Claude key in plain text', async () =>
   await store.importAll(backup({ keyMode: 'device', apiKey: 'sk-ant-dropped' }));
   assert.equal(kv().get('settings').apiKey, undefined);
 });
+
+// ---------- #99 ----------
+test('applications with no date sort last and do not count as the latest', async () => {
+  const { appliedTime, createTracker } = await import('../../web/tracker.js');
+  const { summarize } = await import('../../web/stats.js');
+  const now = Date.now();
+  const recent = new Date(now - 3600_000).toISOString();
+  const T = { jobs: { 1: { key: '1', company: 9, appliedAt: 'unknown' }, 2: { key: '2', company: 9, appliedAt: recent } }, opens: [], browse: {} };
+  assert.equal(appliedTime(T.jobs[1]), '');
+  const co = summarize(T, now).companies[0];
+  assert.equal(co.last, recent);
+  const tr = createTracker();
+  Object.assign(tr.data.jobs, T.jobs);
+  assert.deepEqual(tr.forCompany(9).map((r) => r.key), ['2', '1']);
+});
+
+// ---------- #133 ----------
+test('the Apply clean-up keeps marks made before the click, and running it again changes nothing', async () => {
+  const { autoApplied, fixApplyMarks } = await import('../../web/tracker.js');
+  const click = '2026-12-10T00:00:01.000Z';
+  const T = {
+    jobs: {
+      a: { key: 'a', appliedAt: '2026-12-10T00:00:00.000Z' },                     // marked by hand, then Apply
+      b: { key: 'b', appliedAt: '2026-12-10T00:00:01.003Z' },                     // made by the click
+      c: { key: 'c', appliedAt: '2026-12-10T00:00:01.003Z', outcome: 'rejected' }, // has an outcome
+      d: { key: 'd', appliedAt: 'unknown' },
+    },
+    opens: ['a', 'b', 'c', 'd'].map((key) => ({ at: click, key, kind: 'apply' })),
+  };
+  assert.deepEqual(autoApplied(T), ['b']);
+  assert.equal(fixApplyMarks(T), true);
+  assert.equal(T.jobs.a.appliedAt, '2026-12-10T00:00:00.000Z');
+  assert.equal(T.jobs.b.appliedAt, undefined);
+  assert.equal(T.jobs.b.autoAppliedAt, '2026-12-10T00:00:01.003Z');
+  assert.equal(T.jobs.c.appliedAt, '2026-12-10T00:00:01.003Z');
+  assert.equal(T.jobs.d.appliedAt, 'unknown');
+  assert.deepEqual(T.applyFix.keys, ['b']);
+  const before = JSON.stringify(T);
+  assert.equal(fixApplyMarks(T), false);
+  assert.equal(JSON.stringify(T), before);
+});
+
+test('a clean-up that already ran is redone: marks made before the click go back', async () => {
+  const { fixApplyMarks } = await import('../../web/tracker.js');
+  const click = '2026-12-10T00:00:01.000Z';
+  const T = {
+    jobs: {
+      a: { key: 'a', autoAppliedAt: '2026-12-10T00:00:00.000Z' }, // removed by the old check, made before the click
+      b: { key: 'b', autoAppliedAt: '2026-12-10T00:00:01.003Z' }, // really made by the click
+      c: { key: 'c', autoAppliedAt: '2026-12-10T00:00:00.000Z' }, // its click fell out of the log: left to review
+    },
+    opens: [{ at: click, key: 'a', kind: 'apply' }, { at: click, key: 'b', kind: 'apply' }],
+    applyFix: { at: click, keys: ['a', 'b', 'c'], done: false },
+  };
+  assert.equal(fixApplyMarks(T), true);
+  assert.equal(T.jobs.a.appliedAt, '2026-12-10T00:00:00.000Z');
+  assert.equal(T.jobs.a.autoAppliedAt, undefined);
+  assert.deepEqual(T.applyFix.keys, ['b', 'c']);
+  assert.equal(T.applyFix.done, false);
+  const before = JSON.stringify(T);
+  assert.equal(fixApplyMarks(T), false);
+  assert.equal(JSON.stringify(T), before);
+});
+
+test('removed marks are reviewed one by one; opening a link is not applying, and marking counts once', async () => {
+  const { createTracker } = await import('../../web/tracker.js');
+  const tr = createTracker();
+  const T = tr.data;
+  Object.assign(T.jobs, { b: { key: 'b', autoAppliedAt: '2026-12-10T00:00:01.003Z' }, c: { key: 'c', autoAppliedAt: '2026-12-10T00:00:02.000Z' } });
+  T.applyFix = { at: '2026-12-10T00:00:00Z', keys: ['b', 'c'], done: false, ordered: true };
+  tr.reviewApplyFix('b', true);
+  assert.equal(T.jobs.b.appliedAt, '2026-12-10T00:00:01.003Z');
+  assert.deepEqual(T.applyFix.keys, ['c']);
+  tr.reviewApplyFix('c', false);
+  assert.equal(T.jobs.c.appliedAt, undefined);
+  assert.equal(T.jobs.c.autoAppliedAt, undefined);
+  assert.equal(T.applyFix.done, true);
+
+  const job = { key: 'url:https://example.com/j', url: 'https://example.com/j', title: 'Engineer' };
+  tr.open(job, 'apply');
+  assert.equal(tr.isApplied(job), false);
+  tr.setApplied(job, true);
+  const at = tr.get(job).appliedAt;
+  tr.setApplied(job, true);
+  assert.equal(tr.get(job).appliedAt, at);
+  const today = Object.values(T.jobs).filter((r) => r.appliedAt && r.appliedAt !== 'unknown' && Date.now() - Date.parse(r.appliedAt) < 60_000);
+  assert.equal(today.length, 1);
+  await new Promise((r) => setTimeout(r, 450)); // let the tracker's delayed save finish
+});
