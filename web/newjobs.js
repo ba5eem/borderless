@@ -8,7 +8,7 @@
 
 import { h, fmtDay, num } from './dom.js';
 import * as store from './store.js';
-import { freshClass, ageText, factChips, jobActions, appliedBefore, limitFits } from './jobui.js';
+import { freshClass, ageText, factChips, jobActions, appliedBefore, limitFits, isRemoteRole } from './jobui.js';
 
 const KEY = 'newJobsSeen';
 const RECENT_KEY = 'newJobsRecent';
@@ -17,7 +17,7 @@ const RECENT_MAX = 300;
 const POLL_MS = 5 * 60_000;
 
 export function createNewJobs({ busy = () => false, companyName, selectCompany, isWatched, openPosting, tracker, profile = () => null, onChange = () => {} }) {
-  const N = { seen: null, latest: null, total: 0, postings: [], recent: [], extra: [], timer: null, showLimited: false };
+  const N = { seen: null, latest: null, total: 0, postings: [], recent: [], extra: [], timer: null, showLimited: false, showOffice: false };
   const dialog = h('dialog', { class: 'settings newjobs', 'aria-label': 'New jobs' });
   const button = h('button', { class: 'sg sm newjobs-btn', type: 'button', title: 'New roles since you last looked, and the ones from earlier this week', onclick: () => show() });
 
@@ -85,7 +85,10 @@ export function createNewJobs({ busy = () => false, companyName, selectCompany, 
     return fresh.length;
   }
 
-  const visible = (p) => N.showLimited || limitFits(p.facts?.limit, profile()) !== 'no';
+  // Hybrid and office roles are hidden like on the roles list (#134, #169); the board's own
+  // hybrid flag wins over a location that says remote.
+  const limitedOut = (p) => limitFits(p.facts?.limit, profile()) === 'no';
+  const visible = (p) => (N.showOffice || isRemoteRole(p)) && (N.showLimited || !limitedOut(p));
   const count = () => N.postings.filter(visible).length + (N.total - N.postings.length) + N.extra.filter(visible).length;
 
   function renderButton() {
@@ -125,11 +128,13 @@ export function createNewJobs({ busy = () => false, companyName, selectCompany, 
 
   function section(title, list) {
     const shown = list.filter(visible);
-    const hidden = list.length - shown.length;
+    const office = N.showOffice ? 0 : list.filter((p) => !isRemoteRole(p)).length;
+    const hidden = list.length - shown.length - office;
     // Watchlist companies first, then newest first.
     shown.sort((a, b) => ((b.companies ?? []).some(isWatched) - (a.companies ?? []).some(isWatched)) || String(b.first_seen ?? b.seenAt ?? '').localeCompare(String(a.first_seen ?? a.seenAt ?? '')) || (b.id ?? 0) - (a.id ?? 0));
     return [title ? h('h3', { class: 'h nsec' }, title, h('span', { class: 'mut' }, ` · ${shown.length}`)) : null, h('div', { class: 'nlist' }, shown.map(row)),
-      hidden ? h('p', { class: 'mut nnote' }, `${hidden} limited to a country or region you can’t work from, hidden. `) : null];
+      hidden ? h('p', { class: 'mut nnote' }, `${hidden} limited to a country or region you can’t work from, hidden. `) : null,
+      office ? h('p', { class: 'mut nnote' }, `${office} office or hybrid role${office === 1 ? '' : 's'} hidden. `) : null];
   }
 
   function render() {
@@ -137,13 +142,15 @@ export function createNewJobs({ busy = () => false, companyName, selectCompany, 
     const shownKeys = new Set(fresh.map(keyOf));
     const earlier = N.recent.filter((p) => !shownKeys.has(keyOf(p)));
     const n = count();
-    const limited = [...fresh, ...earlier].filter((p) => limitFits(p.facts?.limit, profile()) === 'no').length;
+    const limited = [...fresh, ...earlier].filter((p) => isRemoteRole(p) && limitedOut(p)).length;
+    const office = [...fresh, ...earlier].filter((p) => !isRemoteRole(p)).length;
     dialog.replaceChildren(...[
       h('div', { class: 'shead' },
         h('h2', null, n ? `${num(n)} new ${n === 1 ? 'job' : 'jobs'} since you last looked` : 'No new jobs since you last looked'),
         h('button', { class: 'jb', type: 'button', onclick: () => dismiss() }, 'Done')),
       h('p', { class: 'mut nnote' }, 'Boards are scanned every hour. Closing this marks them seen; they stay under “Earlier” for a week and the New jobs button brings this back. Brighter titles are newer. Apply opens the posting; press Mark applied once you have applied.',
-        limited ? [' ', h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: N.showLimited, onchange: (e) => { N.showLimited = e.target.checked; render(); renderButton(); } }), ` Show ${limited} limited to places outside your ✦ profile`)] : null),
+        limited ? [' ', h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: N.showLimited, onchange: (e) => { N.showLimited = e.target.checked; render(); renderButton(); } }), ` Show ${limited} limited to places outside your ✦ profile`)] : null,
+        office ? [' ', h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: N.showOffice, onchange: (e) => { N.showOffice = e.target.checked; render(); renderButton(); } }), ` Show ${office} office or hybrid`)] : null),
       section(null, fresh),
       N.total > N.postings.length ? h('p', { class: 'mut nnote' }, `Showing the newest ${num(N.postings.length)}.`) : null,
       earlier.length ? section(`Earlier this week`, earlier) : null,

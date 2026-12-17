@@ -55,6 +55,23 @@ export function freshClass(j, now) {
 }
 export const ageText = (a) => (a === null ? 'undated' : a < 1 ? 'today' : a < 2 ? '1d ago' : a < 14 ? `${Math.floor(a)}d ago` : a < 60 ? `${Math.floor(a / 7)}w ago` : `${Math.floor(a / 30)}mo ago`);
 
+// ---------- workplace (issues #134, #169) ----------
+/**
+ * remote, hybrid, onsite, or null when nothing says. The board's own hybrid or onsite flag wins
+ * over the location line ("Remote / London", or Remote, OR the city), and hybrid or office
+ * wording in the location wins over a remote flag.
+ */
+export function workplaceOf(j) {
+  const w = String(j?.workplace || '').toLowerCase(), loc = String(j?.location || '');
+  if (w === 'hybrid' || w === 'onsite') return w;
+  if (/\bhybrid\b/i.test(loc)) return 'hybrid';
+  if (/\b(on-?site|in[- ]office|in[- ]person)\b/i.test(loc)) return 'onsite';
+  if (w === 'remote' || /\b(remote|anywhere|worldwide|global(ly)?)\b/i.test(loc)) return 'remote';
+  return null;
+}
+/** For "Remote only": hides hybrid and office roles; a role with no workplace stated stays. */
+export const isRemoteRole = (j) => { const w = workplaceOf(j); return w !== 'hybrid' && w !== 'onsite'; };
+
 // ---------- remote limits (issue #83) ----------
 const norm = (s) => String(s || '').toLowerCase().trim();
 /** Whether a limit still lets you apply, from your ✦ profile: yes, maybe (US work rights) or no. */

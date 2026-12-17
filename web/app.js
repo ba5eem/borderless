@@ -18,7 +18,7 @@ import { createNewJobs } from './newjobs.js';
 import { growthEl } from './growth.js';
 import { CATEGORIES } from './categories.js';
 import { createTracker } from './tracker.js';
-import { PLATFORM, companyAts, freshClass, ageText, factChips, jobActions, appliedBefore, limitFits } from './jobui.js';
+import { PLATFORM, companyAts, freshClass, ageText, factChips, jobActions, appliedBefore, limitFits, isRemoteRole } from './jobui.js';
 import { createThemes } from './themes.js';
 import { createStats } from './stats.js';
 import { createViews, VIEWS } from './views.js';
@@ -332,7 +332,6 @@ function signal(label, val, w, how, what) {
     h('span', { class: 'm v' }, known ? val : 'n/a'));
 }
 
-const isRemoteRole = (j) => j.workplace === 'remote' || (!j.workplace && !/\b(on-?site|in[- ]office|hybrid)\b/i.test(j.location || '')) || /remote|anywhere|worldwide|global/i.test(j.location || '');
 const catChips = (cats) => (cats?.length ? h('span', { class: 'cats' }, cats.slice(0, 3).map((k) => h('span', { class: 'cat', title: `Role type: ${CAT_LABEL[k]} (read from the title)` }, CAT_LABEL[k]))) : null);
 const jobOf = (j, c) => ({ id: j.id ?? null, title: j.title, company: c.id, companyName: c.name, url: j.url, cats: j.cats ?? [], platform: j.platform ?? null });
 const onTracked = () => { syncApplied(); renderAside(); newJobs?.rerender(); };

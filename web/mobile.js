@@ -6,6 +6,7 @@
 
 import { h, safeUrl, host, fmtDay, num } from './dom.js';
 import { eligibility, textLabel } from './filters.js';
+import { isRemoteRole } from './jobui.js';
 import { CATEGORIES, categoriesOf } from './categories.js';
 import { openInEleve } from './eleve.js';
 
@@ -558,9 +559,8 @@ export async function startMobile(ctx) {
     if (roles.length || hasBoard) {
       const cats = {};
       roles.forEach((j) => (j.cats ?? []).forEach((k) => { cats[k] = (cats[k] || 0) + 1; }));
-      const isRemote = (j) => j.workplace === 'remote' || (!j.workplace && !/\b(on-?site|in[- ]office|hybrid)\b/i.test(j.location || '')) || /remote|anywhere|worldwide|global/i.test(j.location || '');
-      const shownRoles = roles.filter((j) => (!PS.remoteOnly || isRemote(j)) && (PS.roleCat === 'all' || (j.cats ?? []).includes(PS.roleCat)));
-      const hiddenOffice = roles.filter((j) => !isRemote(j)).length;
+      const shownRoles = roles.filter((j) => (!PS.remoteOnly || isRemoteRole(j)) && (PS.roleCat === 'all' || (j.cats ?? []).includes(PS.roleCat)));
+      const hiddenOffice = roles.filter((j) => !isRemoteRole(j)).length;
       rolesSec = sec(`Available jobs · ${shownRoles.length}`, h('button', { class: 'chip sm', type: 'button', 'aria-pressed': String(PS.remoteOnly), onclick: () => { PS.remoteOnly = !PS.remoteOnly; renderProfile(); } }, 'Remote only'),
         Object.keys(cats).length > 1 ? h('select', { class: 'se', style: { marginBottom: '6px' }, 'aria-label': 'Role type', onchange: (e) => { PS.roleCat = e.target.value; renderProfile(); } },
           h('option', { value: 'all' }, `Every role type · ${roles.length}`), CATEGORIES.filter((k) => cats[k.key]).map((k) => h('option', { value: k.key, selected: PS.roleCat === k.key }, `${k.label} · ${cats[k.key]}`))) : null,
