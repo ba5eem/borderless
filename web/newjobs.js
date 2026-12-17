@@ -8,7 +8,7 @@
 
 import { h, fmtDay, num } from './dom.js';
 import * as store from './store.js';
-import { freshClass, ageText, factChips, jobActions, appliedBefore, limitFits } from './jobui.js';
+import { freshClass, ageText, factChips, jobActions, appliedBefore, limitFits, isRemoteRole } from './jobui.js';
 
 const KEY = 'newJobsSeen';
 const RECENT_KEY = 'newJobsRecent';
@@ -17,7 +17,7 @@ const RECENT_MAX = 300;
 const POLL_MS = 5 * 60_000;
 
 export function createNewJobs({ busy = () => false, companyName, selectCompany, isWatched, openPosting, tracker, profile = () => null, onChange = () => {} }) {
-  const N = { seen: null, latest: null, total: 0, postings: [], recent: [], extra: [], timer: null, showLimited: false, showReported: false };
+  const N = { seen: null, latest: null, total: 0, postings: [], recent: [], extra: [], timer: null, showLimited: false, showOffice: false, showReported: false };
   const dialog = h('dialog', { class: 'settings newjobs', 'aria-label': 'New jobs' });
   const button = h('button', { class: 'sg sm newjobs-btn', type: 'button', title: 'New roles since you last looked, and the ones from earlier this week', onclick: () => show() });
 
@@ -59,7 +59,10 @@ export function createNewJobs({ busy = () => false, companyName, selectCompany, 
     renderButton();
   }
 
+  let checking = false, showTimer = 0; // one check and one waiting popup at a time (#102)
   async function check({ popup = true } = {}) {
+    if (checking) return;
+    checking = true;
     try {
       const q = N.seen === null ? '' : `?after=${N.seen}`;
       const r = await fetch('/api/postings/new' + q);
@@ -78,7 +81,7 @@ export function createNewJobs({ busy = () => false, companyName, selectCompany, 
       renderButton();
       if (dialog.open) render();
       else if (popup && count() > before && count() > 0) show();
-    } catch { /* offline or server restarting: try again next time */ }
+    } catch { /* offline or server restarting: try again next time */ } finally { checking = false; }
   }
 
   /** Roles found elsewhere (owner research through MCP providers) that Borderless does not have. */
@@ -93,10 +96,13 @@ export function createNewJobs({ busy = () => false, companyName, selectCompany, 
     return fresh.length;
   }
 
-  // Two separate rules: roles limited to places outside your profile, and roles you reported or hid.
-  const limitedOut = (p) => !N.showLimited && limitFits(p.facts?.limit, profile()) === 'no';
+  // Three separate rules: roles you reported or hid; hybrid and office roles, hidden like on the
+  // roles list (#134, #169) with the board's own hybrid flag winning over a location that says
+  // remote; and roles limited to places outside your profile.
+  const limitedOut = (p) => limitFits(p.facts?.limit, profile()) === 'no';
   const reportedOut = (p) => !N.showReported && tracker.isHidden(job(p));
-  const visible = (p) => !limitedOut(p) && !reportedOut(p);
+  const officeOut = (p) => !N.showOffice && !isRemoteRole(p);
+  const visible = (p) => !reportedOut(p) && !officeOut(p) && (N.showLimited || !limitedOut(p));
   const count = () => N.postings.filter(visible).length + (N.total - N.postings.length) + N.extra.filter(visible).length;
 
   function renderButton() {
@@ -107,7 +113,8 @@ export function createNewJobs({ busy = () => false, companyName, selectCompany, 
 
   function show() {
     // Wait for the guided tour to finish rather than stacking on top of it.
-    if (busy()) { setTimeout(show, 3000); return; }
+    clearTimeout(showTimer);
+    if (busy()) { showTimer = setTimeout(show, 3000); return; }
     render();
     if (!dialog.open) dialog.showModal();
   }
@@ -135,12 +142,14 @@ export function createNewJobs({ busy = () => false, companyName, selectCompany, 
 
   function section(title, list) {
     const shown = list.filter(visible);
-    const hidden = list.filter((p) => limitedOut(p) && !reportedOut(p)).length;
     const reported = list.filter((p) => tracker.isHidden(job(p))).length;
+    const office = list.filter((p) => !reportedOut(p) && officeOut(p)).length;
+    const hidden = list.filter((p) => !reportedOut(p) && !officeOut(p) && !N.showLimited && limitedOut(p)).length;
     // Watchlist companies first, then newest first.
     shown.sort((a, b) => ((b.companies ?? []).some(isWatched) - (a.companies ?? []).some(isWatched)) || String(b.first_seen ?? b.seenAt ?? '').localeCompare(String(a.first_seen ?? a.seenAt ?? '')) || (b.id ?? 0) - (a.id ?? 0));
     return [title ? h('h3', { class: 'h nsec' }, title, h('span', { class: 'mut' }, ` · ${shown.length}`)) : null, h('div', { class: 'nlist' }, shown.map(row)),
       hidden ? h('p', { class: 'mut nnote' }, `${hidden} limited to a country or region you can’t work from, hidden. `) : null,
+      office ? h('p', { class: 'mut nnote' }, `${office} office or hybrid role${office === 1 ? '' : 's'} hidden. `) : null,
       reported ? h('p', { class: 'mut nnote' }, N.showReported ? `Showing ${reported} you reported or hid. ` : `${reported} you reported or hid, hidden. `,
         h('button', { class: 'lk', type: 'button', onclick: () => { N.showReported = !N.showReported; render(); renderButton(); } }, N.showReported ? 'Hide them' : 'Show them')) : null];
   }
@@ -150,13 +159,15 @@ export function createNewJobs({ busy = () => false, companyName, selectCompany, 
     const shownKeys = new Set(fresh.map(keyOf));
     const earlier = N.recent.filter((p) => !shownKeys.has(keyOf(p)));
     const n = count();
-    const limited = [...fresh, ...earlier].filter((p) => limitFits(p.facts?.limit, profile()) === 'no').length;
+    const limited = [...fresh, ...earlier].filter((p) => isRemoteRole(p) && limitedOut(p)).length;
+    const office = [...fresh, ...earlier].filter((p) => !isRemoteRole(p)).length;
     dialog.replaceChildren(...[
       h('div', { class: 'shead' },
         h('h2', null, n ? `${num(n)} new ${n === 1 ? 'job' : 'jobs'} since you last looked` : 'No new jobs since you last looked'),
         h('button', { class: 'jb', type: 'button', onclick: () => dismiss() }, 'Done')),
       h('p', { class: 'mut nnote' }, 'Boards are scanned every hour. Closing this marks them seen; they stay under “Earlier” for a week and the New jobs button brings this back. Brighter titles are newer. Apply opens the posting; press Mark applied once you have applied.',
-        limited ? [' ', h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: N.showLimited, onchange: (e) => { N.showLimited = e.target.checked; render(); renderButton(); } }), ` Show ${limited} limited to places outside your ✦ profile`)] : null),
+        limited ? [' ', h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: N.showLimited, onchange: (e) => { N.showLimited = e.target.checked; render(); renderButton(); } }), ` Show ${limited} limited to places outside your ✦ profile`)] : null,
+        office ? [' ', h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: N.showOffice, onchange: (e) => { N.showOffice = e.target.checked; render(); renderButton(); } }), ` Show ${office} office or hybrid`)] : null),
       section(null, fresh),
       N.total > N.postings.length ? h('p', { class: 'mut nnote' }, `Showing the newest ${num(N.postings.length)}.`) : null,
       earlier.length ? section(`Earlier this week`, earlier) : null,

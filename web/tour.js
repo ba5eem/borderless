@@ -35,6 +35,7 @@ function rectOf(t) {
 export function createTour(ctx) {
   const steps = buildSteps(ctx);
   let i = 0, open = false, raf = 0, last = '', done = false, advanceTimer = 0;
+  const stepTimers = [];
 
   const blockers = ['t', 'r', 'b', 'l'].map((k) => h('div', { class: 'tb tb-' + k }));
   const cover = h('div', { class: 'tcover' });
@@ -94,6 +95,7 @@ export function createTour(ctx) {
     if (!open) return;
     open = false;
     clearTimeout(advanceTimer);
+    stepTimers.splice(0).forEach(clearTimeout);
     cancelAnimationFrame(raf);
     root.hidden = true;
     document.removeEventListener('keydown', onKey, true);
@@ -105,6 +107,7 @@ export function createTour(ctx) {
 
   function go(n) {
     clearTimeout(advanceTimer);
+    stepTimers.splice(0).forEach(clearTimeout);
     if (n < 0) return;
     if (n >= steps.length) return end();
     const dir = n >= i ? 1 : -1;
@@ -132,8 +135,10 @@ export function createTour(ctx) {
       // On a phone the card is a sheet at the bottom, so bring the target to the top instead.
       const narrow = window.innerWidth < 640;
       first?.scrollIntoView?.({ block: narrow ? 'start' : step.block ?? 'nearest', inline: 'nearest', behavior: reduced() ? 'auto' : 'smooth' });
-      if (narrow && first) setTimeout(() => window.scrollBy({ top: -16 }), reduced() ? 0 : 300);
-      setTimeout(() => { place(true); card.classList.add('ready'); next.focus({ preventScroll: true }); }, reduced() ? 0 : 320);
+      // A step left or a tour closed before these fire must not move or focus the card (#102).
+      const at = i, still = () => open && i === at;
+      if (narrow && first) stepTimers.push(setTimeout(() => { if (still()) window.scrollBy({ top: -16 }); }, reduced() ? 0 : 300));
+      stepTimers.push(setTimeout(() => { if (!still()) return; place(true); card.classList.add('ready'); next.focus({ preventScroll: true }); }, reduced() ? 0 : 320));
     });
   }
 

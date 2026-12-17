@@ -18,7 +18,7 @@ import { createNewJobs } from './newjobs.js';
 import { growthEl } from './growth.js';
 import { CATEGORIES } from './categories.js';
 import { createTracker } from './tracker.js';
-import { PLATFORM, companyAts, freshClass, ageText, factChips, jobActions, appliedBefore, limitFits } from './jobui.js';
+import { PLATFORM, companyAts, freshClass, ageText, factChips, jobActions, appliedBefore, limitFits, isRemoteRole } from './jobui.js';
 import { createThemes } from './themes.js';
 import { createStats } from './stats.js';
 import { createViews, VIEWS } from './views.js';
@@ -94,6 +94,7 @@ const RAMP_TEXT = ['0', '1', '2', '3–4', '5–8', '9–16', '17–32', '33–6
 let P = null;        // /api/pulse payload
 let C = [];          // companies with derived fields
 const details = new Map();
+const detailFailed = new Set(); // ids whose detail fetch failed: shown with Retry, not refetched on every render (#102)
 const FILTERS = { q: '', fStatus: 'all', fCat: 'all', fTech: 'all', fSize: 'all', fRemote: 'all', fAts: 'all', fWatch: false, fWarn: false, fHiring: false, sort: 'open' };
 const S = { ...FILTERS, view: 'matrix', sel: null, lim: 60, dem: 'shown', remoteOnly: true, hideApplied: false, showClosed: false, roleCat: 'all', showLimited: false, showReported: false };
 const activeFilters = () => Object.keys(FILTERS).filter((k) => S[k] !== FILTERS[k]);
@@ -331,7 +332,6 @@ function signal(label, val, w, how, what) {
     h('span', { class: 'm v' }, known ? val : 'n/a'));
 }
 
-const isRemoteRole = (j) => j.workplace === 'remote' || (!j.workplace && !/\b(on-?site|in[- ]office|hybrid)\b/i.test(j.location || '')) || /remote|anywhere|worldwide|global/i.test(j.location || '');
 const catChips = (cats) => (cats?.length ? h('span', { class: 'cats' }, cats.slice(0, 3).map((k) => h('span', { class: 'cat', title: `Role type: ${CAT_LABEL[k]} (read from the title)` }, CAT_LABEL[k]))) : null);
 const jobOf = (j, c) => ({ id: j.id ?? null, title: j.title, company: c.id, companyName: c.name, url: j.url, cats: j.cats ?? [], platform: j.platform ?? null });
 const onTracked = () => { syncApplied(); renderAside(); newJobs?.rerender(); };
@@ -403,25 +403,35 @@ const NEWS_FRESH_DAYS = 14;
 let asideEl, globe;
 function renderAside() {
   const c = C.find((x) => x.id === S.sel);
-  if (!c) { asideEl.replaceChildren(h('div', { class: 'loading' }, 'Pick a company.')); return; }
+  if (!c) {
+    const none = S.view !== 'matches' && !filtered().length;
+    asideEl.replaceChildren(h('div', { class: 'loading' }, none ? 'No company matches these filters.' : 'Pick a company.',
+      none ? [' ', h('button', { class: 'lk', type: 'button', onclick: () => set({ ...FILTERS, sort: S.sort, lim: 60 }) }, 'Clear filters')] : null));
+    return;
+  }
   const d = details.get(c.id);
+  const failed = !d && detailFailed.has(c.id), wait = failed ? 'Could not load' : 'Loading…';
   const watched = !!mine.watch[c.id], f = freshness(c), st = STATUS[c.status];
   const dept = c.depts ? P.depts.map((x, k) => ({ ...x, n: c.depts[k] })).filter((x) => x.n) : [];
   const dTot = sum(dept.map((x) => x.n));
   globe.focus(c.hq, c.hq ? [c.hq.city, c.hq.country].filter(Boolean).join(', ') : '');
 
   // News alert at the top (issue #67): something from the last two weeks.
-  const fresh = d?.news?.find((n) => !n.approx && Date.parse(P.asOf) - Date.parse(n.day) <= NEWS_FRESH_DAYS * 86400000);
+  const fresh = d?.news?.find((n) => !n.approx && safeUrl(n.url) && Date.parse(P.asOf) - Date.parse(n.day) <= NEWS_FRESH_DAYS * 86400000);
   const alert = fresh ? h('a', { class: 'news-alert', href: fresh.url, target: '_blank', rel: 'noopener noreferrer', title: `From ${host(fresh.url).split('/')[0]}, ${fresh.day}` },
     h('span', { class: 'na' }, 'News'), h('span', { class: 'nt' }, fresh.title), h('span', { class: 'nd m' }, ago(fresh.day))) : null;
 
+  const outside = c.id === pinned && S.view !== 'matches' && !filtered().some((x) => x.id === c.id);
   const header = h('div', { class: 'hdr' },
+    outside ? h('p', { class: 'mut note', role: 'status' }, `${c.name} is outside your current filters. `,
+      h('button', { class: 'lk', type: 'button', onclick: goBack }, back?.id ? `← Back to ${C.find((x) => x.id === back.id)?.name ?? 'the list'}` : '← Back to the list')) : null,
     alert,
+    failed ? h('p', { class: 'mut note', role: 'alert' }, 'This company’s details could not be loaded. ', h('button', { class: 'lk', type: 'button', onclick: () => { loadDetail(c.id, { retry: true }); renderAside(); } }, 'Retry')) : null,
     h('div', { class: 'row' },
       h('div', { class: 'who' },
         h('h1', null, c.name, flagEl(c.hq)),
         h('div', { class: 'links' }, ext(c.site, host(c.site)), ext(c.careers, 'Careers'),
-          c.culture ? h('a', { href: c.culture, target: '_blank', rel: 'noopener noreferrer', title: 'How the company says it works: its culture, values or about page' }, 'Culture') : null,
+          safeUrl(c.culture) ? h('a', { href: safeUrl(c.culture), target: '_blank', rel: 'noopener noreferrer', title: 'How the company says it works: its culture, values or about page' }, 'Culture') : null,
           c.aliases.length ? h('span', { class: 'mut' }, 'aka ' + c.aliases.join(', ')) : null),
         h('div', { class: 'hq mut', title: c.hq ? `Headquarters, from Wikidata (${c.hq.wikidata})` : 'Headquarters not known' }, c.hq ? `HQ · ${[c.hq.city, c.hq.country].filter(Boolean).join(', ')}` : 'HQ · not known'),
         h('button', { class: 'jb', 'aria-pressed': String(watched), title: watched ? 'Remove from your watchlist' : 'Add to your watchlist (this browser only)', onclick: () => { if (watched) delete mine.watch[c.id]; else mine.watch[c.id] = true; save(); render(); } }, `★ ${watched ? 'Watching' : 'Watch'}`)),
@@ -435,7 +445,7 @@ function renderAside() {
 
   const news = h('section', { 'data-sec': 'news' },
     h('div', { class: 'ph' }, h('h2', { class: 'h' }, 'News and releases'), h('span', { class: 'tag real', title: 'From the company’s own blog, news or release feeds, read every night' }, 'Feeds')),
-    !d ? h('div', { class: 'loading' }, 'Loading…')
+    !d ? h('div', { class: 'loading' }, wait)
       : d.news?.length ? [h('ul', { class: 'news' }, d.news.slice(0, S.newsAll ? 8 : 3).map((n) => h('li', null, ext(n.url, n.title), ' ', h('span', { class: 'm mut', title: n.approx ? 'Date first seen; the feed gives none' : `Published ${n.day}, ${ago(n.day)}` }, fmtDay(n.day))))),
         d.news.length > 3 ? h('button', { class: 'lk sm', type: 'button', onclick: () => { S.newsAll = !S.newsAll; renderAside(); } }, S.newsAll ? 'Show fewer' : `Show ${Math.min(8, d.news.length) - 3} more`) : null]
         : h('p', { class: 'mut note' }, d.feeds?.length ? 'Nothing posted in the last six months.' : 'No news feed found on this company’s site.'));
@@ -458,19 +468,19 @@ function renderAside() {
         ? ['No readable job board was found. The careers page ', ext(c.page?.url, host(c.page?.url)), ' is checked every night',
           c.page?.changedOn ? `; it last changed on ${fmtDay(c.page.changedOn)}` : '', '.']
         : 'Neither a job board nor a careers page could be reached for this company.'),
-      c.tracked === 'page' ? (d ? pageRolesBlock(c, d) : h('div', { class: 'loading' }, 'Loading…')) : null);
+      c.tracked === 'page' ? (d ? pageRolesBlock(c, d) : h('div', { class: 'loading' }, wait)) : null);
   } else {
     const daily = d?.daily;
     const dmax = daily ? Math.max(1, ...daily.map((x) => Math.max(x.opened, x.closed))) : 1;
     activity = h('section', { 'data-sec': 'activity' },
       h('div', { class: 'ph' }, h('h2', { class: 'h' }, 'Last 30 days · new vs closed'), h('span', { class: 'tag real', title: REAL_TIP }, 'Real')),
-      daily ? h('div', { class: 'd30' }, daily.map((x) => {
+      daily?.length ? h('div', { class: 'd30' }, daily.map((x) => {
         const before = P.trackingSince && x.day < P.trackingSince;
         return h('div', { class: 'd' + (before ? ' before' : ''), title: before ? `${fmtDay(x.day)}: before tracking began` : `${fmtDay(x.day)}: ${x.opened} new (green, up), ${x.closed} closed (red, down)` },
           h('div', { class: 'up' }, h('span', { style: { height: Math.round(x.opened / dmax * 100) + '%' } })), h('div', { class: 'zero' }),
           h('div', { class: 'dn' }, h('span', { style: { height: Math.round(x.closed / dmax * 100) + '%' } })));
-      })) : h('div', { class: 'loading' }, 'Loading…'),
-      daily ? h('div', { class: 'm mut ends' }, h('span', null, fmtDay(daily[0].day)), h('span', null, 'today')) : null,
+      })) : h('div', { class: 'loading' }, daily ? 'No activity yet' : wait),
+      daily?.length ? h('div', { class: 'm mut ends' }, h('span', null, fmtDay(daily[0].day)), h('span', null, 'today')) : null,
       dTot ? [h('div', { style: { marginTop: '8px', fontSize: '11.5px' }, class: 'mut' }, 'Open roles by department'),
         h('div', { class: 'mix' }, dept.map((x) => h('span', { class: x.key, title: `${x.label}: ${x.n} open (${Math.round(x.n / dTot * 100)}%)`, style: { width: (x.n / dTot * 100) + '%' } }))),
         h('div', { class: 'mixl' }, dept.map((x) => h('span', null, `${x.label} `, h('span', { class: 'm' }, Math.round(x.n / dTot * 100) + '%'))))] : null,
@@ -524,7 +534,7 @@ function renderAside() {
         closed.length ? h('button', { class: 'sg sm more', onclick: () => { S.showClosed = !S.showClosed; renderAside(); } }, `${S.showClosed ? '▾' : '▸'} Closed in the last 30 days (${closed.length})`) : null,
         S.showClosed ? closed.map((j) => jobRow(j, c)) : null,
         h('p', { class: 'mut note' }, 'Whether each role is truly open worldwide can be checked by Claude in your browser (✦ in the bar above). Applied marks stay in this browser.'),
-      ] : h('div', { class: 'loading' }, 'Loading roles…'));
+      ] : h('div', { class: 'loading' }, failed ? wait : 'Loading roles…'));
   }
 
   const evidence = h('section', { 'data-sec': 'evidence' },
@@ -541,11 +551,12 @@ function renderAside() {
   const sections = layout.arrange('aside', { news, profile, activity, signals, roles, evidence }).map(([, el]) => el);
   asideEl.replaceChildren(...[header, ...sections, owner?.companyTools(c)].filter(Boolean));
   layout.decorate(asideEl, 'aside');
-  if (!d) loadDetail(c.id);
+  if (!d && !failed) loadDetail(c.id);
 }
 
-async function loadDetail(id) {
-  if (details.has(id)) return;
+async function loadDetail(id, { retry = false } = {}) {
+  if (details.has(id) || (detailFailed.has(id) && !retry)) return;
+  detailFailed.delete(id);
   details.set(id, null);
   try {
     const r = await fetch(`/api/companies/${encodeURIComponent(id)}`);
@@ -553,7 +564,7 @@ async function loadDetail(id) {
     details.set(id, await r.json());
   } catch {
     details.delete(id);
-    return;
+    detailFailed.add(id);
   }
   if (mobile) mobile.onDetail(id);
   else if (S.sel === id) renderAside();
@@ -576,14 +587,37 @@ function restoreFilters() {
     if (saved && typeof saved === 'object') for (const k of [...Object.keys(FILTERS), 'dem']) if (typeof saved[k] === typeof S[k]) S[k] = saved[k];
   } catch { /* ignore */ }
 }
-function select(id) {
+// Opening a company the filters hide (from the Watchlist, New jobs, Stats...) is a visit on
+// purpose (issue #136): it stays open with a way back to the list as it was, until the filters
+// change. Browser Back returns too.
+let pinned = null, back = null;
+function select(id, { push = true } = {}) {
   if (S.sel !== id) asideEl.scrollTop = 0;
+  const outside = S.view !== 'matches' && !filtered().some((c) => c.id === id);
+  if (outside && id !== pinned) {
+    if (pinned === null) back = { id: S.sel, scroll: mainEl?.scrollTop ?? 0 };
+    pinned = id;
+  } else if (!outside) { pinned = null; back = null; }
   S.sel = id; S.roleLim = 40; S.showClosed = false;
-  history.replaceState(null, '', '#' + encodeURIComponent(id));
+  if (outside && push) history.pushState(null, '', '#' + encodeURIComponent(id));
+  else history.replaceState(null, '', '#' + encodeURIComponent(id));
   render();
   if (window.matchMedia('(max-width: 1100px)').matches) asideEl.scrollIntoView({ behavior: 'smooth' });
 }
-function set(patch) { Object.assign(S, patch); render(); }
+/** Back to the list and the company that was open before an out-of-filter visit. */
+function goBack() {
+  const b = back;
+  pinned = null; back = null;
+  S.sel = b?.id ?? null; S.roleLim = 40; S.showClosed = false;
+  history.replaceState(null, '', S.sel ? '#' + encodeURIComponent(S.sel) : location.pathname + location.search);
+  render();
+  if (b) mainEl.scrollTop = b.scroll;
+  mainEl.querySelector('tr.sel .rn')?.focus({ preventScroll: true });
+}
+function set(patch) {
+  if (Object.keys(patch).some((k) => k in FILTERS)) { pinned = null; back = null; }
+  Object.assign(S, patch); render();
+}
 
 /** "Showing 41 of 569 companies · Unproven · Hiring now" under the header, when filtered. */
 function renderNote(list) {
@@ -602,16 +636,18 @@ function render() {
   const list = filtered();
   // A filter that hides the open company opens the first one it shows instead, so the
   // panel never describes a company the list no longer has (issues #68, #69).
-  if (S.view !== 'matches' && list.length && !list.some((c) => c.id === S.sel)) {
-    S.sel = list[0].id; S.roleLim = 40; S.showClosed = false;
-    history.replaceState(null, '', '#' + encodeURIComponent(S.sel));
+  // With no match at all the panel says so rather than keep the last company (#136).
+  if (S.view !== 'matches' && S.sel !== pinned && !list.some((c) => c.id === S.sel)) {
+    S.sel = list[0]?.id ?? null; S.roleLim = 40; S.showClosed = false;
+    history.replaceState(null, '', S.sel ? '#' + encodeURIComponent(S.sel) : location.pathname + location.search);
     asideEl.scrollTop = 0;
   }
   renderHeader(list);
   renderNote(list);
   const panels = layout.arrange('top', { demand: () => demandPanel(list), watch: watchPanel, days: () => daysPanel(list) });
   topEl.hidden = !panels.length;
-  topEl.style.gridTemplateColumns = panels.map(([id]) => (id === 'demand' ? 'minmax(0, 1.35fr)' : 'minmax(0, 1fr)')).join(' ');
+  // A variable, not an inline grid, so the narrow-screen rule can still stack the panels (#101).
+  topEl.style.setProperty('--top-cols', panels.map(([id]) => (id === 'demand' ? 'minmax(0, 1.35fr)' : 'minmax(0, 1fr)')).join(' '));
   topEl.replaceChildren(...panels.map(([, make]) => make()));
   layout.decorate(topEl, 'top');
   viewEl.replaceChildren(...[...VIEWS, ['matches', '✦ Matches', 'Roles Claude scored against your profile (needs your API key)']].map(([k, t, tip]) =>
@@ -633,6 +669,7 @@ async function reloadPulse() {
   P = await fetchPulse();
   C = P.companies.map(derive);
   details.clear();
+  detailFailed.clear();
   if (!C.some((c) => c.id === S.sel)) S.sel = filtered()[0]?.id ?? null;
   render();
 }
@@ -656,6 +693,13 @@ async function start() {
   let fromHash = '';
   try { fromHash = decodeURIComponent(location.hash.slice(1)); } catch { fromHash = ''; }
   S.sel = C.find((c) => c.id === fromHash)?.id ?? filtered()[0]?.id ?? null;
+  if (S.sel && !filtered().some((c) => c.id === S.sel)) pinned = S.sel; // a shared link opens that company
+  window.addEventListener('popstate', () => {
+    let id = '';
+    try { id = decodeURIComponent(location.hash.slice(1)); } catch { /* ignore */ }
+    if (pinned !== null && (!id || id === back?.id)) goBack();
+    else if (C.some((c) => c.id === id) && id !== S.sel) select(id, { push: false });
+  });
   await loadMine().catch(() => {});
   await tracker.load(mine.applied).catch(() => {});
   syncApplied();
@@ -731,7 +775,7 @@ async function startPhone(app) {
   owner = createOwner({ companyName, selectCompany: openCompany, reloadPulse, uploadLabels: (o) => ai.uploadLabels(o), onChange: () => render() });
   ai = createAI({ companyName, selectCompany: openCompany, onChange: () => render(), owner, tracker, onTracked: () => syncApplied() });
   ai.setPageHashLookup((id) => C.find((c) => c.id === id)?.page?.hash);
-  mobile = await startMobile({ app, pulse: () => P, companies: () => C, S, FILTERS, filtered, mine, save, details, loadDetail, ai, owner, setApplied: (job, on) => tracker.setApplied(job, on), isHidden: (job) => tracker.isHidden(job), unhide: (job) => tracker.setHidden(job, false) });
+  mobile = await startMobile({ app, pulse: () => P, companies: () => C, S, FILTERS, filtered, mine, save, details, detailFailed: (id) => detailFailed.has(id), loadDetail, ai, owner, setApplied: (job, on) => tracker.setApplied(job, on), isHidden: (job) => tracker.isHidden(job), unhide: (job) => tracker.setHidden(job, false) });
   await owner.init().catch(() => {});
   render();
   ai.init(mine, () => { save(); C = C.map((c) => derive(c)); }).catch((e) => console.error(e));

@@ -9,13 +9,55 @@ export const DEFAULT_PROFILE = {
   categories: [],                  // role categories you want (categories.js); none = every kind of role
   include: [],                     // extra words a title must contain one of; none = no word check
   exclude: ['intern', 'internship', 'working student'],
-  livesIn: '',                     // country you work from, e.g. "Philippines"
-  regions: ['worldwide', 'anywhere', 'global', 'apac', 'asia', 'asia pacific', 'southeast asia'],
+  livesIn: '',                     // country you work from, e.g. "Philippines"; unset = nothing is ruled out by place
+  regions: [],                     // more regions you can be hired in; the country's own regions are added (regionsFor)
   usAuthorized: false,             // count US-only remote roles as "maybe" (citizen living abroad)
   scoreUnclear: true,              // also score roles whose location the posting doesn't state
 };
 
 const norm = (s) => (s ?? '').toLowerCase();
+
+// Location is opt-in (issue #129): a fresh profile assumes no country or region, so nothing is
+// hidden by place until you say where you work from. Profiles saved with the old default, which
+// assumed APAC, are moved to the neutral one; regions you typed yourself are kept.
+const OLD_DEFAULT_REGIONS = ['worldwide', 'anywhere', 'global', 'apac', 'asia', 'asia pacific', 'southeast asia'];
+export function upgradeProfile(p) {
+  const out = { ...DEFAULT_PROFILE, ...p };
+  if (Array.isArray(p?.regions) && p.regions.join('|') === OLD_DEFAULT_REGIONS.join('|')) out.regions = [];
+  return out;
+}
+
+// Broad words say nothing about a place: a listing limited to "Americas (global team)" must not
+// count as open to you because "global" is in your regions.
+const BROAD = new Set(['worldwide', 'anywhere', 'global', 'remote', 'international']);
+const EU = 'austria|belgium|bulgaria|croatia|cyprus|czechia|czech republic|denmark|estonia|finland|france|germany|greece|hungary|ireland|italy|latvia|lithuania|luxembourg|malta|netherlands|poland|portugal|romania|slovakia|slovenia|spain|sweden';
+const COUNTRY_REGIONS = [
+  [EU, ['europe', 'eu', 'emea']],
+  ['united kingdom|uk|great britain|england|scotland|wales|norway|switzerland|iceland|serbia|ukraine|albania|bosnia and herzegovina|north macedonia|montenegro|moldova', ['europe', 'emea']],
+  ['philippines|indonesia|vietnam|viet nam|thailand|malaysia|singapore|myanmar|cambodia|laos|brunei', ['apac', 'asia', 'asia pacific', 'southeast asia']],
+  ['india|pakistan|bangladesh|sri lanka|nepal', ['apac', 'asia', 'asia pacific', 'south asia']],
+  ['japan|south korea|korea|china|taiwan|hong kong|mongolia', ['apac', 'asia', 'asia pacific', 'east asia']],
+  ['australia|new zealand', ['apac', 'asia pacific', 'oceania', 'anz']],
+  ['united arab emirates|uae|saudi arabia|qatar|bahrain|kuwait|oman|israel|jordan|lebanon|turkey|türkiye', ['emea', 'middle east', 'mena']],
+  ['egypt|morocco|tunisia|algeria', ['emea', 'africa', 'mena']],
+  ['nigeria|kenya|south africa|ghana|uganda|rwanda|ethiopia|tanzania|senegal|cameroon|zimbabwe|zambia', ['emea', 'africa']],
+  ['united states|usa|us|canada', ['north america', 'americas']],
+  ['mexico', ['north america', 'americas', 'latam', 'latin america']],
+  ['brazil|argentina|chile|colombia|peru|uruguay|paraguay|bolivia|ecuador|venezuela|costa rica|panama|guatemala|el salvador|honduras|nicaragua|dominican republic|puerto rico', ['americas', 'latam', 'latin america', 'south america']],
+].map(([names, regions]) => [new RegExp(`^(?:${names})$`), regions]);
+
+/** The regions a country is part of, e.g. Germany → Europe and EMEA, the Philippines → APAC. */
+export function regionsFor(country) {
+  const c = (country ?? '').trim().toLowerCase();
+  return c ? COUNTRY_REGIONS.find(([re]) => re.test(c))?.[1] ?? [] : [];
+}
+/** Where you can be hired from: your country, its regions and any regions you added. */
+export function placesOf(profile) {
+  const lives = norm(profile?.livesIn).trim();
+  return [...new Set([lives, ...regionsFor(lives), ...(profile?.regions ?? []).map((r) => norm(r).trim())])].filter((m) => m && !BROAD.has(m));
+}
+/** Whether the profile says anything about where you are. */
+export const located = (profile) => placesOf(profile).length > 0;
 const words = (list) => list.map((w) => w.trim().toLowerCase()).filter(Boolean);
 const has = (text, w) => new RegExp(`(^|[^a-z0-9])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^a-z0-9])`).test(text);
 
@@ -49,15 +91,18 @@ export function eligibility(label, profile) {
   if (label.scope === 'worldwide') return 'yes';
   if (label.scope === 'onsite_or_hybrid') return 'no';
   if (label.scope === 'unclear') return 'maybe';
+  // No country or region set: a place limit is shown, not used to rule the role out (#129).
+  if (!located(profile)) return 'maybe';
   const regions = (label.regions ?? []).map(norm);
-  const mine = [...words(profile.regions), norm(profile.livesIn)].filter(Boolean);
-  const lives = norm(profile.livesIn);
+  const mine = placesOf(profile);
+  const lives = norm(profile.livesIn).trim();
   const matchesRegion = (r, m) => has(r, m) || (!AMBIGUOUS_REV.has(r) && has(m, r));
   for (const r of regions) {
     if (EXCLUDE_SPLIT.test(r)) {
       const [inc, exc] = r.split(EXCLUDE_SPLIT);
       if (exc && ((lives && has(exc, lives)) || mine.some((m) => has(exc, m)))) return 'no';
-      if (inc && mine.some((m) => matchesRegion(inc.trim(), m))) return 'yes';
+      // "Worldwide except X" is open to everyone else.
+      if (inc && (/\b(worldwide|anywhere|global)\b/.test(inc) || mine.some((m) => matchesRegion(inc.trim(), m)))) return 'yes';
       continue;
     }
     // Whole words only: "us" must not match inside "australia".
@@ -84,7 +129,7 @@ export function textLabel(p) {
 export function worthScoring(label, profile) {
   const e = eligibility(label, profile);
   if (e === 'yes') return true;
-  if (e === 'maybe') return label.scope === 'unclear' ? profile.scoreUnclear : profile.usAuthorized;
+  if (e === 'maybe') return label.scope === 'unclear' || !located(profile) ? profile.scoreUnclear : profile.usAuthorized;
   return false;
 }
 

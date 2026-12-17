@@ -158,7 +158,8 @@ export async function run(p, { client, profile, profHash, labels, fits, pages, c
   let spendChain = Promise.resolve();
   const spend = (usd) => {
     state.usd += usd;
-    spendChain = spendChain.then(async () => {
+    // A failed write must not reject the chain for every later one (#102).
+    spendChain = spendChain.catch(() => {}).then(async () => {
       const month = new Date().toISOString().slice(0, 7);
       const s = (await store.get('kv', 'spend')) ?? {};
       s[month] = (s[month] ?? 0) + usd;

@@ -4,7 +4,7 @@
 import { h, ext, fmtDay, usd, num } from './dom.js';
 import * as store from './store.js';
 import * as vault from './vault.js';
-import { DEFAULT_PROFILE, eligibility, profileHash, passesCodeFilter } from './filters.js';
+import { DEFAULT_PROFILE, eligibility, profileHash, passesCodeFilter, upgradeProfile } from './filters.js';
 import { loadOpen, plan as makePlan, run as runPlan, labelKey, fitKey, loadServerLabels, uploadLabels as sendLabels } from './run.js';
 import { makeClient, testKey, describeError } from './claude.js';
 import { CATEGORIES } from './categories.js';
@@ -85,7 +85,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
       if (A.settings.apiKeySealed) await store.put('kv', 'settings', A.settings);
       else A.settings.apiKey = A.apiKey; // no WebCrypto here: keep it as it was
     } else A.apiKey = await vault.unseal(A.settings.apiKeySealed);
-    A.profile = { ...DEFAULT_PROFILE, ...profile };
+    A.profile = upgradeProfile(profile);
     A.spend = spend ?? {};
     A.lastRun = lastRun ?? null;
     A.lastVisit = lastVisit ?? null;
@@ -310,7 +310,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
         field('p-about', 'About you', f.about),
         field('p-stack', 'Your skills and tools', f.stack, 'Comma separated, e.g. zendesk, salesforce, react. Also used for the “Your stack” column.'),
         h('div', { class: 'fld' }, h('span', { class: 'lbl' }, 'Role types you want'), f.categories, h('span', { class: 'mut hint' }, 'Leave all unticked for every kind of role. Read from job titles, no AI.')),
-        h('div', { class: 'two' }, field('p-lives', 'Country you work from', f.livesIn), field('p-regions', 'Regions you can be hired in', f.regions, 'A role limited to one of these counts as open to you.')),
+        h('div', { class: 'two' }, field('p-lives', 'Country you work from', f.livesIn), field('p-regions', 'More regions you can be hired in', f.regions, 'A role limited to one of these counts as open to you. Your country’s own regions are added for you (Germany: Europe and EMEA). With no country set, no role is hidden for its place.')),
         h('label', { class: 'chk' }, f.usAuthorized, ' I can work for US employers (citizen or green card, living abroad): treat US-only remote roles as “maybe”'),
         h('label', { class: 'chk' }, f.scoreUnclear, ' Also score roles whose posting does not say where you can work from'),
         h('h3', { class: 'h', style: { marginTop: '12px' } }, 'Free title filters'),
@@ -408,7 +408,10 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
 
   // A posting's full text in a dialog, so you can read it before applying.
   const postingDialog = h('dialog', { class: 'settings posting' });
+  let postingReq = 0; // only the latest request may fill the dialog, and not once it is closed (#102)
   async function openPosting(id) {
+    const req = ++postingReq;
+    const current = () => req === postingReq && postingDialog.open;
     postingDialog.replaceChildren(
       h('div', { class: 'shead' }, h('h2', null, 'Loading…'), h('button', { class: 'jb', type: 'button', onclick: () => postingDialog.close() }, 'Close')),
     );
@@ -417,6 +420,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
       const r = await fetch(`/api/postings/${id}`);
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       const d = await r.json();
+      if (!current()) return;
       const fit = fitOf(id), label = labelOf(id);
       // replaceChildren would print a null as the text "null", so leave them out.
       postingDialog.replaceChildren(...[
@@ -428,6 +432,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
         owner?.postingTools(id, label, async () => { await mergeServerLabels(); onChange(); await openPosting(id); }),
         h('div', { class: 'desc' }, d.description || 'No description.')].filter(Boolean));
     } catch (err) {
+      if (!current()) return;
       postingDialog.replaceChildren(
         h('div', { class: 'shead' }, h('h2', null, 'Could not load posting'), h('button', { class: 'jb', type: 'button', onclick: () => postingDialog.close() }, 'Close')),
         h('p', { class: 'mut' }, String(err?.message ?? err)),

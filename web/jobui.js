@@ -8,6 +8,7 @@ import { SENIORITY_LABEL, EMPLOYMENT_LABEL, salaryText } from './facts.js';
 import { OUTCOMES, durText, agoText } from './tracker.js';
 import { openInEleve } from './eleve.js';
 import { reportButton } from './report.js';
+import { placesOf } from './filters.js';
 
 export const PLATFORM = { greenhouse: 'Greenhouse', lever: 'Lever', ashby: 'Ashby', workable: 'Workable', recruitee: 'Recruitee', smartrecruiters: 'SmartRecruiters', breezy: 'Breezy', teamtailor: 'Teamtailor', workday: 'Workday', rippling: 'Rippling', bamboohr: 'BambooHR', pinpoint: 'Pinpoint', gem: 'Gem', homerun: 'Homerun', jobvite: 'Jobvite', icims: 'iCIMS', personio: 'Personio', jazzhr: 'JazzHR', hiringcafe: 'HiringCafe' };
 // Job systems recognised from a careers link, for companies Borderless reads off a page.
@@ -44,7 +45,8 @@ export const FRESH_STEPS = [
 export function ageDays(j, now = Date.now()) {
   const d = j.posted || j.posted_on || j.firstSeen || j.first_seen;
   if (!d) return null;
-  return Math.max(0, (now - Date.parse(d.length === 10 ? d + 'T00:00:00Z' : d)) / DAY);
+  const posted = Date.parse(d.length === 10 ? d + 'T00:00:00Z' : d);
+  return Number.isFinite(posted) ? Math.max(0, (now - posted) / DAY) : null;
 }
 export function freshClass(j, now) {
   const a = ageDays(j, now);
@@ -54,13 +56,34 @@ export function freshClass(j, now) {
 }
 export const ageText = (a) => (a === null ? 'undated' : a < 1 ? 'today' : a < 2 ? '1d ago' : a < 14 ? `${Math.floor(a)}d ago` : a < 60 ? `${Math.floor(a / 7)}w ago` : `${Math.floor(a / 30)}mo ago`);
 
+// ---------- workplace (issues #134, #169) ----------
+/**
+ * remote, hybrid, onsite, or null when nothing says. The board's own hybrid or onsite flag wins
+ * over the location line ("Remote / London", or Remote, OR the city), and hybrid or office
+ * wording in the location wins over a remote flag.
+ */
+export function workplaceOf(j) {
+  const w = String(j?.workplace || '').toLowerCase(), loc = String(j?.location || '');
+  if (w === 'hybrid' || w === 'onsite') return w;
+  if (/\bhybrid\b/i.test(loc)) return 'hybrid';
+  if (/\b(on-?site|in[- ]office|in[- ]person)\b/i.test(loc)) return 'onsite';
+  if (w === 'remote' || /\b(remote|anywhere|worldwide|global(ly)?)\b/i.test(loc)) return 'remote';
+  return null;
+}
+/** For "Remote only": hides hybrid and office roles; a role with no workplace stated stays. */
+export const isRemoteRole = (j) => { const w = workplaceOf(j); return w !== 'hybrid' && w !== 'onsite'; };
+
 // ---------- remote limits (issue #83) ----------
 const norm = (s) => String(s || '').toLowerCase().trim();
-/** Whether a limit still lets you apply, from your ✦ profile: yes, maybe (US work rights) or no. */
+/**
+ * Whether a limit still lets you apply, from your ✦ profile: yes, maybe or no. Maybe is US work
+ * rights from abroad, or no country set yet: then nothing is ruled out by place (#129).
+ */
 export function limitFits(limit, profile) {
   if (!limit) return 'yes';
   const where = norm(limit.where);
-  const mine = [norm(profile?.livesIn), ...(profile?.regions ?? []).map(norm)].filter(Boolean);
+  const mine = placesOf(profile);
+  if (!mine.length) return 'maybe';
   if (mine.some((m) => where === m || where.split(', ').includes(m) || (m.length > 2 && where.includes(m)))) return 'yes';
   if (where === 'united states' && profile?.usAuthorized) return 'maybe';
   return 'no';
@@ -73,7 +96,7 @@ export function factChips(facts, { profile, platform } = {}) {
   if (f.limit) {
     const fit = limitFits(f.limit, profile);
     const label = f.limit.scope === 'country' ? `${f.limit.where === 'United States' ? 'US' : f.limit.where} only` : `${f.limit.where} only`;
-    chips.push(h('span', { class: `fx lim l-${fit}`, title: `Remote is limited to ${f.limit.where}${fit === 'yes' ? ', which matches your profile' : fit === 'maybe' ? '; you said you can work for US employers' : ''}.\n“${f.limit.quote}”` }, '⌖ ', label));
+    chips.push(h('span', { class: `fx lim l-${fit}`, title: `Remote is limited to ${f.limit.where}${fit === 'yes' ? ', which matches your profile' : fit === 'maybe' ? (placesOf(profile).length ? '; you said you can work for US employers, but check whether it also asks you to live there' : '; set the country you work from (✦ Settings) to check it') : ''}.\n“${f.limit.quote}”` }, '⌖ ', label));
   }
   if (f.years) chips.push(h('span', { class: 'fx', title: `Asks for at least ${f.years} years of experience` }, `${f.years}+ yrs`));
   if (f.seniority) chips.push(h('span', { class: 'fx', title: 'Seniority, read from the title' }, SENIORITY_LABEL[f.seniority]));

@@ -48,6 +48,10 @@ test('seniority from the title', () => {
   assert.equal(seniorityOf('Junior Support Agent'), 'junior');
   assert.equal(seniorityOf('Head of Growth'), 'director');
   assert.equal(seniorityOf('Customer Support Specialist'), null);
+  // #97: mid-level and intermediate anywhere in the title, not only at the end.
+  assert.equal(seniorityOf('Mid-Level Software Engineer'), 'mid');
+  assert.equal(seniorityOf('Intermediate Product Designer'), 'mid');
+  assert.equal(seniorityOf('Engineer 2'), 'mid');
 });
 
 test('salary ranges in several forms', () => {
@@ -57,6 +61,11 @@ test('salary ranges in several forms', () => {
   assert.deepEqual(salaryOf('$25 - $35 per hour'), { min: 25, max: 35, cur: 'USD', per: 'hour' });
   assert.deepEqual(salaryOf('CAD 90,000 to 110,000'), { min: 90000, max: 110000, cur: 'CAD', per: 'year' });
   assert.equal(salaryOf('We have 3 - 5 offices'), null);
+  // #97: a trailing currency code and the pay period are read.
+  assert.deepEqual(salaryOf('$120k - $150k CAD'), { min: 120000, max: 150000, cur: 'CAD', per: 'year' });
+  assert.deepEqual(salaryOf('$4,000 - $6,000 / month'), { min: 4000, max: 6000, cur: 'USD', per: 'month' });
+  assert.deepEqual(salaryOf('₱50,000 - ₱80,000 / month'), { min: 50000, max: 80000, cur: 'PHP', per: 'month' });
+  assert.deepEqual(salaryOf('$30 - $45 / hour'), { min: 30, max: 45, cur: 'USD', per: 'hour' });
   assert.equal(salaryText({ min: 120000, max: 150000, cur: 'USD', per: 'year' }), '$120k–150k/yr');
 });
 

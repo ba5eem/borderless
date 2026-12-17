@@ -6,7 +6,7 @@
 // correct worldwide labels, and save this browser's Claude worldwide checks to the server so
 // no visitor pays for them again.
 
-import { h, fmtDay, num } from './dom.js';
+import { h, fmtDay, num, safeUrl } from './dom.js';
 
 const STATUS_TEXT = {
   source_verified_worldwide: 'Source-verified worldwide',
@@ -220,7 +220,7 @@ export function createOwner({ companyName, selectCompany, reloadPulse, uploadLab
       h('h3', { class: 'h' }, `Left out · ${o.excluded.length}`),
       h('p', { class: 'mut hint' }, 'Hybrid companies, companies with no job board or careers page, and companies listed in data/company_exclusions.json. They are not scanned or shown. A company comes back by itself once the weekly re-check finds its job board or careers page; to force it, add a board in data/job_board_overrides.json.'),
       Object.entries(by).map(([why, list]) => h('details', null, h('summary', null, `${why} · ${list.length}`),
-        h('p', { class: 'mut' }, list.map((c, i) => [i ? ', ' : '', c.website ? h('a', { href: c.website, target: '_blank', rel: 'noopener noreferrer' }, c.name) : c.name])))));
+        h('p', { class: 'mut' }, list.map((c, i) => [i ? ', ' : '', safeUrl(c.website) ? h('a', { href: safeUrl(c.website), target: '_blank', rel: 'noopener noreferrer' }, c.name) : c.name])))));
   }
 
   function labelsSection(o) {

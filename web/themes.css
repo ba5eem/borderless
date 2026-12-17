@@ -67,7 +67,7 @@
 [data-theme="paper"] {
   color-scheme: light;
   --bg: #F3EEE2; --panel: #FBF8F0; --panel2: #EFE9DA; --line: #D8CFBA; --line2: #C7BDA5; --line3: #E7E0CF; --line4: #AFA48A;
-  --fg: #1C1913; --fg2: #3B362B; --mut: #6C6555; --mut2: #8E8673;
+  --fg: #1C1913; --fg2: #3B362B; --mut: #6C6555; --mut2: #867E6B;
   --blue: #1B4DB1; --blue2: #9DB3E0; --gold: #8A5A00; --green: #0F7B6C; --green2: #0B5E53; --red: #C0392B; --red2: #9E2B20; --orange: #B5521B;
   --c-eng: #2F6FD6; --c-pd: #8E44AD; --c-sup: #C98A00; --c-oth: #9A9280;
   --heat: #5DAE9E; --heat-hi: #1F4D3A; --fresh: #0E8F7E; --scrim: rgba(40, 34, 20, .5);
@@ -77,13 +77,14 @@
 [data-theme="glacier"] {
   color-scheme: light;
   --bg: #EDF2F6; --panel: #FFFFFF; --panel2: #F3F7FA; --line: #D2DCE6; --line2: #BECBD8; --line3: #E3EAF1; --line4: #9DAFC2;
-  --fg: #0F1E2E; --fg2: #2B3E52; --mut: #5A6D81; --mut2: #8395A7;
+  --fg: #0F1E2E; --fg2: #2B3E52; --mut: #5A6D81; --mut2: #778A9D;
   --blue: #0B66D8; --blue2: #A9C8F2; --gold: #8A5B00; --green: #0A8F7A; --green2: #076B5C; --red: #D1434B; --red2: #A82C34; --orange: #C2571A;
   --c-eng: #2F7BEA; --c-pd: #9B59D0; --c-sup: #D99A00; --c-oth: #9AA9B8;
   --heat: #4FB3C8; --heat-hi: #0B3D6B; --fresh: #009E8C; --scrim: rgba(15, 30, 46, .45);
 }
-/* Light themes: no neon glow on the newest roles, and softer shadows. */
-[data-theme="paper"], [data-theme="glacier"] { --f-glow: transparent; --hi: #000; }
+/* Light themes: no neon glow on the newest roles, and softer shadows. The top score chip
+   takes the darker green so its number keeps 4.5:1 (issue #137). */
+[data-theme="paper"], [data-theme="glacier"] { --f-glow: transparent; --hi: #000; --score-hi: var(--green2); }
 
 /* The picker. Each card carries its own data-theme, so its colours are that theme's. */
 dialog.themes { width: min(760px, 94vw); }
