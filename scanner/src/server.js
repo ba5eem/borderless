@@ -15,6 +15,7 @@ import crypto from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { connect } from './db.js';
 import { pulseCache, openCache, labelsCache, companyDetail, listPostings, newPostings, postingDetail, postingsByIds, careersPages, careersPageText } from './api.js';
+import { companyHistory, HISTORY_WINDOWS } from './intel.js';
 import { createAuth, sessionCookie, cookieName, readCookie, rateLimiter } from './auth.js';
 import { createAdmin, BadInput, NotFound, Conflict } from './admin.js';
 import { ScanBusy } from './scan.js';
@@ -216,6 +217,13 @@ export function createServer(db, { webDir = WEB_DIR, auth = createAuth(db), admi
       if ((m = /^\/api\/careers-pages\/([^/]+)$/.exec(p))) {
         if (!COMPANY_ID.test(m[1])) return send(404, { error: 'not found' });
         const d = await careersPageText(db, m[1]);
+        return d ? send(200, d, { cache: 'public, max-age=300' }) : send(404, { error: 'not found' });
+      }
+      if ((m = /^\/api\/companies\/([^/]+)\/history$/.exec(p))) {
+        // Coverage, monthly activity and the roles behind them (#160, #161).
+        const days = Number(url.searchParams.get('days') ?? 180);
+        if (!COMPANY_ID.test(m[1]) || !HISTORY_WINDOWS.includes(days)) return send(404, { error: 'not found' });
+        const d = await companyHistory(db, m[1], { days });
         return d ? send(200, d, { cache: 'public, max-age=300' }) : send(404, { error: 'not found' });
       }
       if ((m = /^\/api\/companies\/([^/]+)$/.exec(p))) {
