@@ -1,28 +1,39 @@
 // The Claude layer of Pulse (milestone 5): the run bar, the settings dialog, the Matches view
 // and the worldwide/fit badges on roles. Everything personal stays in this browser.
 
-import { h, ext, fmtDay, usd, num } from './dom.js';
+import { h, ext, usd, num } from './dom.js';
 import * as store from './store.js';
 import * as vault from './vault.js';
-import { DEFAULT_PROFILE, eligibility, profileHash, passesCodeFilter } from './filters.js';
-import { loadOpen, plan as makePlan, run as runPlan, labelKey, fitKey, loadServerLabels, uploadLabels as sendLabels } from './run.js';
+import { DEFAULT_PROFILE, eligibility, profileHash, passesCodeFilter, upgradeProfile } from './filters.js';
+import { createMatches } from './matches.js';
+import { loadOpen, shortlistPlan, plan as makePlan, run as runPlan, labelKey, fitKey, loadServerLabels, uploadLabels as sendLabels } from './run.js';
 import { makeClient, testKey, describeError } from './claude.js';
-import { CATEGORIES } from './categories.js';
-import { jobActions, appliedBefore, freshClass, ageText } from './jobui.js';
+import { createDataUI } from './data-ui.js';
 
 const SESSION_KEY = 'borderless.apiKey';
 
-export function createAI({ companyName, selectCompany, onChange, owner = null, tracker, onTracked = () => {} }) {
+/** A Claude key from a backup file (#124): kept for this tab only, or sealed before it is stored. */
+async function restoreKey(key, keyMode) {
+  if (keyMode === 'session') { sessionStorage.setItem(SESSION_KEY, key); return {}; }
+  sessionStorage.removeItem(SESSION_KEY);
+  const sealed = await vault.seal(key).catch(() => undefined);
+  return sealed ? { apiKeySealed: sealed } : { apiKey: key }; // no WebCrypto here: as init() keeps it
+}
+
+export function createAI({ companyName, selectCompany, onChange, owner = null, tracker, onTracked = () => {}, openPrefs = null }) {
   const A = {
     settings: { keyMode: 'device' }, apiKey: '', profile: { ...DEFAULT_PROFILE }, profHash: '',
     labels: new Map(), fits: new Map(), pages: new Map(), open: null, byId: new Map(), candidates: [], serverLabels: new Map(),
     lastVisit: null, spend: {}, lastRun: null,
     status: 'idle', plan: null, progress: null, message: '', abort: null,
   };
-  const M = { tier: 'good', hideApplied: true, showHidden: false, newOnly: false, lim: 60 };
   let mine = null, saveMine = () => {};
   const bar = h('div', { class: 'runbar', role: 'status', 'aria-live': 'polite' });
+  const dataUI = createDataUI({ apiKey: () => A.apiKey, getMine: () => mine, restoreKey });
   const dialog = h('dialog', { class: 'settings', 'aria-label': 'Claude settings' });
+  // Reset everything ran in another tab (#118): drop what this tab holds and start again empty.
+  // A restore in another tab (#158) keeps this tab's own key; a reset does not.
+  store.onReset((why) => { if (why !== 'restored') try { sessionStorage.clear(); } catch { /* blocked */ } location.reload(); });
 
   // ---------- lookups ----------
   const labelOf = (id) => { const p = A.byId.get(id); return p ? A.labels.get(labelKey(p)) : null; };
@@ -60,15 +71,22 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
     mine = m; saveMine = save;
     const [settings, profile, spend, lastVisit, lastRun] = await Promise.all(['settings', 'profile', 'spend', 'lastVisit', 'lastRun'].map((k) => store.get('kv', k)));
     A.settings = { keyMode: 'device', ...settings };
-    if (A.settings.keyMode === 'session') A.apiKey = sessionStorage.getItem(SESSION_KEY) ?? '';
-    else if (A.settings.apiKey) {
+    if (A.settings.keyMode === 'session') {
+      A.apiKey = sessionStorage.getItem(SESSION_KEY) ?? '';
+      if (A.settings.apiKey) {
+        // Restored from a backup before #124, in plain text: move it into this tab only.
+        if (!A.apiKey) { A.apiKey = A.settings.apiKey; sessionStorage.setItem(SESSION_KEY, A.apiKey); }
+        A.settings = { ...A.settings, apiKey: undefined };
+        await store.put('kv', 'settings', A.settings).catch(() => {});
+      }
+    } else if (A.settings.apiKey) {
       // A key saved before keys were encrypted, or restored from a backup: seal it now.
       A.apiKey = A.settings.apiKey;
       A.settings = { ...A.settings, apiKey: undefined, apiKeySealed: await vault.seal(A.apiKey).catch(() => undefined) };
       if (A.settings.apiKeySealed) await store.put('kv', 'settings', A.settings);
       else A.settings.apiKey = A.apiKey; // no WebCrypto here: keep it as it was
     } else A.apiKey = await vault.unseal(A.settings.apiKeySealed);
-    A.profile = { ...DEFAULT_PROFILE, ...profile };
+    A.profile = upgradeProfile(profile);
     A.spend = spend ?? {};
     A.lastRun = lastRun ?? null;
     A.lastVisit = lastVisit ?? null;
@@ -201,26 +219,17 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
     if (focus === 'key') dialog.querySelector('#k-key')?.focus();
   }
   function renderSettings(note = '', draftProfile = null) {
-    const pf = draftProfile ?? A.profile;
-    const list = (v) => v.join(', ');
-    const parse = (v) => v.split(',').map((x) => x.trim()).filter(Boolean);
+    const pf = { ...A.profile, ...draftProfile };
     const field = (id, label, input, hint) => h('label', { class: 'fld', for: id }, h('span', { class: 'lbl' }, label), input, hint ? h('span', { class: 'mut hint' }, hint) : null);
     const keyStatus = h('span', { class: 'mut' }, A.apiKey ? `Saved ${A.settings.keyMode === 'session' ? 'for this tab' : A.settings.apiKeySealed ? 'on this device, encrypted' : 'on this device'}: ${A.apiKey.slice(0, 10)}…${A.apiKey.slice(-4)}` : 'No key saved.');
     const keyInput = h('input', { id: 'k-key', type: 'password', autocomplete: 'off', spellcheck: 'false', placeholder: 'sk-ant-…', class: 'inp' });
     const mode = h('select', { class: 'se', id: 'k-mode' }, h('option', { value: 'device', selected: A.settings.keyMode !== 'session' }, 'Remember on this device'), h('option', { value: 'session', selected: A.settings.keyMode === 'session' }, 'This tab only'));
     const f = {
       about: h('textarea', { id: 'p-about', rows: '7', class: 'inp', placeholder: 'Paste your résumé summary: years of experience, the stack you are strongest in, the kind of role you want, anything that rules a job out.', value: pf.about }),
-      stack: h('input', { id: 'p-stack', class: 'inp', value: list(pf.stack) }),
-      livesIn: h('input', { id: 'p-lives', class: 'inp', value: pf.livesIn, placeholder: 'e.g. Philippines' }),
-      regions: h('input', { id: 'p-regions', class: 'inp', value: list(pf.regions) }),
-      usAuthorized: h('input', { id: 'p-us', type: 'checkbox', checked: pf.usAuthorized }),
       scoreUnclear: h('input', { id: 'p-unclear', type: 'checkbox', checked: pf.scoreUnclear }),
-      include: h('input', { id: 'p-inc', class: 'inp', value: list(pf.include) }),
-      exclude: h('input', { id: 'p-exc', class: 'inp', value: list(pf.exclude) }),
-      categories: h('div', { class: 'catpick', id: 'p-cats', role: 'group', 'aria-label': 'Role types you want' },
-        CATEGORIES.map((c) => h('label', { class: 'chk' }, h('input', { type: 'checkbox', value: c.key, checked: (pf.categories ?? []).includes(c.key) }), ' ', c.label))),
     };
-    const readDraft = () => ({ about: f.about.value, stack: parse(f.stack.value.toLowerCase()), livesIn: f.livesIn.value.trim(), regions: parse(f.regions.value.toLowerCase()), usAuthorized: f.usAuthorized.checked, scoreUnclear: f.scoreUnclear.checked, include: parse(f.include.value.toLowerCase()), exclude: parse(f.exclude.value.toLowerCase()), categories: [...f.categories.querySelectorAll('input:checked')].map((i) => i.value) });
+    // Where you work, roles, title words and skills are free preferences (prefs.js, #148).
+    const readDraft = () => ({ about: f.about.value, scoreUnclear: f.scoreUnclear.checked });
     const saveKey = async () => {
       const draft = readDraft();
       const k = keyInput.value.trim() || A.apiKey;
@@ -242,36 +251,13 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
       A.apiKey = ''; renderSettings('Key removed from this browser.', draft); refresh();
     };
     const saveProfile = async () => {
-      A.profile = readDraft();
+      A.profile = { ...A.profile, ...readDraft() };
       await store.put('kv', 'profile', A.profile);
       A.profHash = await profileHash(A.profile);
       mine.stack = A.profile.stack; saveMine();
       renderSettings('Profile saved. Scores made for an earlier version of it are kept but not shown.');
       refresh({ auto: false });
     };
-    const includeKey = h('input', { type: 'checkbox', id: 'd-key' });
-    const resetAll = async () => {
-      if (!confirm('Delete everything Borderless keeps in this browser?\n\nWatchlist, applications, stats, notes, profile, layout, your Claude key and all Claude results will be gone. This cannot be undone.')) return;
-      if (prompt('Type RESET to confirm.') !== 'RESET') return;
-      await store.clearAll();
-      location.reload();
-    };
-    const exportData = async () => {
-      if (includeKey.checked && A.apiKey && !confirm('The backup file will hold your Claude API key in plain text. Anyone who gets the file can spend on your Anthropic account. Keep it private, or export without the key.\n\nExport with the key?')) return;
-      const data = await store.exportAll({ apiKey: includeKey.checked ? A.apiKey : '' });
-      data.kv.mine = { ...mine };
-      const a = h('a', { href: URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' })), download: `borderless-backup-${new Date().toISOString().slice(0, 10)}.json` });
-      document.body.append(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-    };
-    const file = h('input', { type: 'file', accept: 'application/json,.json', class: 'vh', id: 'd-file', onchange: async (e) => {
-      const fl = e.target.files[0]; e.target.value = ''; if (!fl) return;
-      try {
-        const n = await store.importAll(JSON.parse(await fl.text()));
-        renderSettings(`Restored ${num(n)} entries. Reloading…`);
-        setTimeout(() => location.reload(), 800);
-      } catch (err) { renderSettings(`Could not import: ${err.message}`, readDraft()); }
-    } });
     const clearResults = async () => {
       if (!confirm('Delete every worldwide check, fit score and careers-page reading saved in this browser? They cost money to redo.')) return;
       for (const s of ['labels', 'fits', 'pages']) { for (const k of (await store.all(s)).keys()) await store.del(s, k); }
@@ -289,106 +275,33 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
         h('div', { class: 'row' }, keyInput, mode), h('div', { class: 'row' }, h('button', { class: 'sg on', type: 'button', onclick: saveKey }, 'Save and test'), A.apiKey ? h('button', { class: 'sg', type: 'button', onclick: removeKey }, 'Remove') : null, keyStatus)),
       h('section', null,
         h('h3', { class: 'h' }, 'Your profile'),
-        h('p', { class: 'mut hint' }, 'Sent to Claude Sonnet with roles to score. Kept in this browser only.'),
+        h('p', { class: 'mut hint' }, 'Sent to Claude Sonnet with roles to score, with your preferences. Kept in this browser only.'),
         field('p-about', 'About you', f.about),
-        field('p-stack', 'Your skills and tools', f.stack, 'Comma separated, e.g. zendesk, salesforce, react. Also used for the “Your stack” column.'),
-        h('div', { class: 'fld' }, h('span', { class: 'lbl' }, 'Role types you want'), f.categories, h('span', { class: 'mut hint' }, 'Leave all unticked for every kind of role. Read from job titles, no AI.')),
-        h('div', { class: 'two' }, field('p-lives', 'Country you work from', f.livesIn), field('p-regions', 'Regions you can be hired in', f.regions, 'A role limited to one of these counts as open to you.')),
-        h('label', { class: 'chk' }, f.usAuthorized, ' I can work for US employers (citizen or green card, living abroad): treat US-only remote roles as “maybe”'),
         h('label', { class: 'chk' }, f.scoreUnclear, ' Also score roles whose posting does not say where you can work from'),
-        h('h3', { class: 'h', style: { marginTop: '12px' } }, 'Free title filters'),
-        h('p', { class: 'mut hint' }, 'Run in the browser before anything goes to Claude. Office and hybrid roles are always left out.'),
-        field('p-inc', 'Title must contain one of', f.include, 'Optional. Leave empty to rely on the role types above.'),
-        field('p-exc', 'Title must not contain', f.exclude),
-        h('button', { class: 'sg on', type: 'button', onclick: saveProfile }, 'Save profile')),
+        h('div', { class: 'row' }, h('button', { class: 'sg on', type: 'button', onclick: saveProfile }, 'Save profile'),
+          openPrefs ? h('button', { class: 'lk', type: 'button', onclick: () => { dialog.close(); openPrefs(); } }, 'Where you work, roles, title words and skills: Preferences (no key needed) →') : null)),
       h('section', null,
         h('h3', { class: 'h' }, 'Spend'),
         h('p', { class: 'mut hint' }, 'Worked out from token counts the API returns, at list prices. Your Anthropic Console has the exact bill.'),
         months.length ? h('div', { class: 'spend m' }, months.map(([m, v]) => h('div', null, h('span', null, m), h('span', null, usd(v))))) : h('p', { class: 'mut' }, 'Nothing spent yet.')),
-      h('section', null,
-        h('h3', { class: 'h' }, 'Your data'),
-        h('p', { class: 'mut hint' }, 'Watchlist, applied marks, notes, hidden roles, profile and every Claude result. Back it up so clearing the browser loses nothing.'),
-        h('div', { class: 'row' }, h('button', { class: 'sg', type: 'button', onclick: exportData }, 'Export backup'), h('label', { class: 'chk', for: 'd-key' }, includeKey, ' include API key'),
-          h('label', { class: 'sg', for: 'd-file', role: 'button', tabindex: '0', onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); file.click(); } } }, 'Import backup'), file),
-        h('button', { class: 'sg', type: 'button', onclick: clearResults }, 'Clear Claude results')),
-      h('section', { class: 'danger' },
-        h('h3', { class: 'h' }, 'Reset everything'),
-        h('p', { class: 'mut hint' }, 'Deletes everything Borderless keeps in this browser: watchlist, applications, stats, notes, profile, layout, saved views, your Claude key and every Claude result. Export a backup first if you might want it back.'),
-        h('button', { class: 'sg reset-btn', type: 'button', onclick: resetAll }, 'Reset everything…'))));
+      // Your data and Reset everything (#158): data-ui.js.
+      dataUI.sections(clearResults)));
   }
 
-  // ---------- Matches view ----------
-  function matchesView() {
-    if (!A.open) return [h('p', { class: 'empty' }, 'Loading roles…')];
-    const seenSince = A.lastVisit;
-    const rows = [];
-    for (const p of A.candidates) {
-      const fit = A.fits.get(fitKey(p, A.profHash));
-      if (!fit) continue;
-      const label = A.labels.get(labelKey(p));
-      const e = eligibility(label, A.profile);
-      if (e === 'no') continue;
-      if (M.tier === 'good' && fit.score < 80) continue;
-      if (M.tier === 'ok' && fit.score < 60) continue;
-      if (M.hideApplied && mine.applied[p.id]) continue;
-      if (!M.showHidden && (mine.hidden[p.id] || tracker.get({ id: p.id })?.reported)) continue;
-      if (M.newOnly && seenSince && p.firstSeen < seenSince) continue;
-      rows.push({ p, fit, label, e });
-    }
-    rows.sort((a, b) => b.fit.score - a.fit.score || b.p.firstSeen.localeCompare(a.p.firstSeen));
-    const checked = A.candidates.filter((p) => A.labels.has(labelKey(p))).length;
-    const seg = (key, opts) => h('span', { class: 'segs' }, opts.map(([v, t]) => h('button', { class: 'sg sm' + (M[key] === v ? ' on' : ''), 'aria-pressed': String(M[key] === v), onclick: () => { M[key] = v; M.lim = 60; onChange(); } }, t)));
-    const tog = (key, t) => h('button', { class: 'sg sm' + (M[key] ? ' on' : ''), 'aria-pressed': String(M[key]), onclick: () => { M[key] = !M[key]; M.lim = 60; onChange(); } }, t);
-
-    const item = ({ p, fit, label, e }) => {
-      const ap = !!mine.applied[p.id], hid = !!mine.hidden[p.id];
-      const isNew = seenSince && p.firstSeen >= seenSince;
-      const fr = freshClass({ firstSeen: p.firstSeen });
-      const job = { id: p.id, title: p.title, company: p.companies[0], companyName: p.companies.map(companyName).join(' / '), url: p.url ?? null, cats: p.cats ?? [] };
-      return h('div', { class: `match ${fr.cls}` + (ap ? ' ap' : '') + (hid ? ' hid' : '') },
-        h('span', { class: `score big s${fit.score >= 80 ? 'hi' : fit.score >= 60 ? 'mid' : 'lo'}`, title: `${fit.verdict} · scored by ${fit.model}` }, fit.score),
-        h('div', { class: 'mb' },
-          h('div', { class: 'mt', title: fr.tip }, h('a', { href: `/api/postings/${p.id}`, class: 'jl fresh-t', onclick: (ev) => { ev.preventDefault(); tracker.open(job, 'read'); openPosting(p.id); } }, p.title),
-            ' ', h('button', { class: 'co', onclick: () => selectCompany(p.companies[0]) }, p.companies.map(companyName).join(' / ')),
-            isNew ? h('span', { class: 'st new' }, 'new') : null),
-          h('div', { class: 'meta mut' }, whereBadge(label), ' ', p.location ?? '', h('span', { class: 'm', title: fr.tip }, ` · seen ${fmtDay(p.firstSeen)} · ${ageText(fr.age)}`), ' ', appliedBefore(tracker, p.companies[0], { exceptKey: String(p.id) })),
-          h('div', { class: 'sum' }, fit.summary),
-          h('div', { class: 'pc' },
-            fit.strengths.map((s) => h('span', { class: 'pro' }, '+ ', s)),
-            fit.gaps.map((s) => h('span', { class: 'con' }, '− ', s)))),
-        h('div', { class: 'ma' },
-          jobActions(job, { tracker, openPosting, onChange: () => { onTracked(); onChange(); } }),
-          h('button', { class: 'jb', 'aria-pressed': String(hid), title: hid ? 'Show again' : 'Hide this role', onclick: () => { if (hid) delete mine.hidden[p.id]; else mine.hidden[p.id] = true; saveMine(); onChange(); } }, hid ? 'Unhide' : 'Hide')));
-    };
-
-    // Roles Claude read from careers pages: no fit score (no description), shown if open to you.
-    const pageItems = [];
-    for (const [key, v] of A.pages) {
-      const [company, hash] = key.split(':');
-      if (A.currentPageHash?.(company) !== hash) continue;
-      for (const r of v.roles) {
-        const e = eligibility(r, A.profile);
-        if (e === 'no') continue;
-        pageItems.push(h('div', { class: 'match page' },
-          h('span', { class: 'score big sna', title: 'Not scored: careers pages give no description' }, '–'),
-          h('div', { class: 'mb' }, h('div', { class: 'mt' }, ext(v.url, r.title) ?? r.title, ' ', h('button', { class: 'co', onclick: () => selectCompany(company) }, companyName(company))),
-            h('div', { class: 'meta mut' }, whereBadge({ ...r, timezone: '', confidence: 'read from careers page', model: v.model }), ' ', r.location, r.team ? ` · ${r.team}` : ''))));
-      }
-    }
-
-    return [
-      h('div', { class: 'mhead' },
-        h('div', null, h('strong', null, `${num(rows.length)} roles`), h('span', { class: 'mut' }, ` · ${num(A.open.length)} open → ${num(A.candidates.length)} pass your title filters → ${num(checked)} location-checked → ${summary()}`)),
-        h('div', { class: 'mctl' }, seg('tier', [['good', '80+'], ['ok', '60+'], ['all', 'All scored']]), tog('newOnly', 'New since last visit'), tog('hideApplied', 'Hide applied'), tog('showHidden', 'Show hidden'))),
-      rows.length ? rows.slice(0, M.lim).map(item) : h('p', { class: 'empty' }, A.fits.size ? 'No roles match these filters.' : A.apiKey ? 'Nothing scored yet. Run Claude from the bar above.' : 'Add your Claude API key (✦ Settings) to score roles against your profile.'),
-      rows.length > M.lim ? h('button', { class: 'sg more', onclick: () => { M.lim += 60; onChange(); } }, `Show 60 more of ${num(rows.length - M.lim)}`) : null,
-      pageItems.length ? [h('h3', { class: 'h', style: { margin: '18px 14px 4px' } }, `From careers pages · ${pageItems.length}`), pageItems] : null,
-    ];
-  }
+  // ---------- Matches view (matches.js, issue #168) ----------
+  const matches = createMatches({
+    state: () => A, whereBadge, companyName, selectCompany, openPosting, openSettings, tracker, mine: () => mine, saveMine: () => saveMine(), onChange, onTracked, summary,
+    preview: (list) => shortlistPlan({ list, profile: A.profile, profHash: A.profHash, labels: A.labels, fits: A.fits }),
+    runPlan: (p) => { if (!A.apiKey || A.status === 'running') return; A.plan = p; start(); },
+  });
+  const matchesView = () => matches.view();
 
   // A posting's full text in a dialog, so you can read it before applying.
   const postingDialog = h('dialog', { class: 'settings posting' });
+  let postingReq = 0; // only the latest request may fill the dialog, and not once it is closed (#102)
   async function openPosting(id) {
+    const req = ++postingReq;
+    const current = () => req === postingReq && postingDialog.open;
     postingDialog.replaceChildren(
       h('div', { class: 'shead' }, h('h2', null, 'Loading…'), h('button', { class: 'jb', type: 'button', onclick: () => postingDialog.close() }, 'Close')),
     );
@@ -397,6 +310,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
       const r = await fetch(`/api/postings/${id}`);
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       const d = await r.json();
+      if (!current()) return;
       const fit = fitOf(id), label = labelOf(id);
       // replaceChildren would print a null as the text "null", so leave them out.
       postingDialog.replaceChildren(...[
@@ -408,6 +322,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
         owner?.postingTools(id, label, async () => { await mergeServerLabels(); onChange(); await openPosting(id); }),
         h('div', { class: 'desc' }, d.description || 'No description.')].filter(Boolean));
     } catch (err) {
+      if (!current()) return;
       postingDialog.replaceChildren(
         h('div', { class: 'shead' }, h('h2', null, 'Could not load posting'), h('button', { class: 'jb', type: 'button', onclick: () => postingDialog.close() }, 'Close')),
         h('p', { class: 'mut' }, String(err?.message ?? err)),

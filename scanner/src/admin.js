@@ -3,12 +3,14 @@
 // checks their browser made with Claude so no one pays for them twice.
 //
 // Catalog changes are stored in company_edits and applied on top of companies.json and
-// data/job_boards.json (catalog.js), so the nightly reload keeps them.
+// data/job_boards.json (catalog.js), so the hourly reload keeps them. The review queue for
+// research finds and for stale or broken evidence (issues #144, #162) is in review.js.
 
 import fs from 'node:fs';
 import { discoverCompany, applyOverride, boardEntry } from './discover.js';
 import { runScan, ScanBusy, scanDay } from './scan.js';
-import { syncAll, readSeed, repoFile, WORLDWIDE_STATUSES, CONFIDENCES } from './catalog.js';
+import { syncAll, readSeed, readJobBoards, repoFile, WORLDWIDE_STATUSES, CONFIDENCES } from './catalog.js';
+import { createReview } from './review.js';
 
 export const SCOPES = ['worldwide', 'regional', 'single_country', 'onsite_or_hybrid', 'unclear'];
 export const LABEL_CONFIDENCES = ['high', 'medium', 'low'];
@@ -107,7 +109,7 @@ export function cleanLabel(r) {
   };
 }
 
-export function createAdmin(db, { log = console.error, discover = discoverCompany, scan = runScan, sync = syncAll, seed = readSeed, scanConcurrency = 4 } = {}) {
+export function createAdmin(db, { log = console.error, discover = discoverCompany, scan = runScan, sync = syncAll, seed = readSeed, jobBoards = readJobBoards, fetchPage, scanConcurrency = 4 } = {}) {
   // Work started from the admin runs in the background; its state is kept here for the page.
   let job = null, lastJob = null;
   const checks = new Map(); // company id → { state, at, error, boards }
@@ -134,7 +136,7 @@ export function createAdmin(db, { log = console.error, discover = discoverCompan
     const mine = job;
     const done = scan(db, { only: company ? [company] : null, concurrency: scanConcurrency, startedBy: 'owner', log: () => {} })
       .then((stats) => { lastJob = { ...mine, finishedAt: new Date().toISOString(), stats }; })
-      .catch((err) => { lastJob = { ...mine, finishedAt: new Date().toISOString(), error: err instanceof ScanBusy ? 'The nightly scan was running; try again when it ends.' : err.message }; if (!(err instanceof ScanBusy)) log(err); })
+      .catch((err) => { lastJob = { ...mine, finishedAt: new Date().toISOString(), error: err instanceof ScanBusy ? 'The scheduled scan was running; try again when it ends.' : err.message }; if (!(err instanceof ScanBusy)) log(err); })
       .finally(() => { job = null; });
     return { job: mine, done };
   }
@@ -151,8 +153,9 @@ export function createAdmin(db, { log = console.error, discover = discoverCompan
   }
 
   /** Finds a company's job board again, saves it as the owner's check, reloads and scans it. */
+  const checking = (company) => ['checking', 'scanning'].includes(checks.get(company)?.state);
   function startCheck(company, record) {
-    if (checks.get(company)?.state === 'checking') throw new Conflict('Already checking this company');
+    if (checking(company)) throw new Conflict('Already checking this company');
     const state = { state: 'checking', at: new Date().toISOString() };
     checks.set(company, state);
     const done = (async () => {
@@ -160,15 +163,32 @@ export function createAdmin(db, { log = console.error, discover = discoverCompan
       try { r = await discover(record); } catch (err) { r = { boards: [], page: null, errors: [`discovery failed: ${err.message}`] }; }
       const overrides = readOverrides();
       r = await applyOverride(r, overrides[company]);
-      const entry = boardEntry(record, r, scanDay());
+      let entry = boardEntry(record, r, scanDay());
+      // A check that could not read anything keeps the last board or page that worked, with a
+      // warning, rather than dropping a company that was fine yesterday (#162).
+      const last = await lastEntry(company);
+      if (!followable(entry) && entry.errors.length && followable(last)) {
+        entry = { ...last, failed_check: { on: scanDay(), errors: entry.errors.slice(0, 6) } };
+        state.warning = 'The re-check could not read anything; the last board or page that worked is kept.';
+        await note('recheck_failed', company, { errors: entry.failed_check.errors });
+      }
       await edit(company, { discovery: entry });
       await sync(db);
       Object.assign(state, { state: 'scanning', boards: entry.boards, page: entry.careers_page });
-      // Scan just this company so its roles show at once; if a scan is running, tonight's picks it up.
+      // Scan just this company so its roles show at once; if a scan is running, the next hourly one picks it up.
       try { await startRescan(company, { reason: 'check' }).done; } catch (err) { if (!(err instanceof ScanBusy)) throw err; }
       Object.assign(state, { state: 'done', at: new Date().toISOString() });
     })().catch((err) => { Object.assign(state, { state: 'failed', error: err.message }); log(err); });
     return { state, done };
+  }
+  const followable = (e) => !!(e && ((e.boards ?? []).length || e.careers_page));
+  /** The board entry in use now: the newer of the owner's check and data/job_boards.json. */
+  async function lastEntry(id) {
+    const { rows: [e] } = await db.query('SELECT discovery FROM company_edits WHERE company_id = $1', [id]);
+    const all = jobBoards();
+    const file = Object.hasOwn(all, id) ? all[id] : null;
+    const mine = e?.discovery ?? null;
+    return mine && (!file || (mine.checked_on ?? '') >= (file.checked_on ?? '')) ? mine : file;
   }
   function readOverrides() {
     try { return JSON.parse(fs.readFileSync(repoFile('data', 'job_board_overrides.json'), 'utf8')).companies ?? {}; } catch { return {}; }
@@ -179,21 +199,41 @@ export function createAdmin(db, { log = console.error, discover = discoverCompan
     return e?.added ?? seed().find((c) => c.id === id) ?? null;
   }
 
-  async function addCompany(input) {
-    const record = newCompanyRecord(input ?? {}, scanDay());
-    const { rows: [taken] } = await db.query(
-      'SELECT 1 FROM companies WHERE id = $1 UNION ALL SELECT 1 FROM company_edits WHERE company_id = $1 AND added IS NOT NULL', [record.id],
+  async function taken(id) {
+    const { rows: [t] } = await db.query(
+      'SELECT 1 FROM companies WHERE id = $1 UNION ALL SELECT 1 FROM company_edits WHERE company_id = $1 AND added IS NOT NULL', [id],
     );
-    if (taken || seed().some((c) => c.id === record.id)) throw new Conflict(`A company with the id "${record.id}" already exists`);
-    await edit(record.id, { added: record, removed_at: null });
+    return !!t || seed().some((c) => c.id === id);
+  }
+
+  /**
+   * Puts a new company record on the list. With a board entry already found (an approved
+   * research find, #144) it is scanned straight away; without one its board is looked for first.
+   */
+  async function addRecord(record, discovery = null) {
+    if (await taken(record.id)) throw new Conflict(`A company with the id "${record.id}" already exists`);
+    await edit(record.id, { added: record, removed_at: null, ...(discovery ? { discovery } : {}) });
     await sync(db);
-    await note('add_company', record.id, { name: record.name, website: record.website });
+    if (discovery) {
+      let done = Promise.resolve();
+      try { done = startRescan(record.id, { reason: 'check' }).done; } catch (err) { if (!(err instanceof ScanBusy)) throw err; }
+      return { id: record.id, record, done };
+    }
     const { done } = startCheck(record.id, record);
     return { id: record.id, record, done };
   }
 
+  async function addCompany(input) {
+    const record = newCompanyRecord(input ?? {}, scanDay());
+    const r = await addRecord(record);
+    await note('add_company', record.id, { name: record.name, website: record.website });
+    // The owner's own addition settles any research find of the same employer.
+    await review.settleCandidates(record);
+    return r;
+  }
+
   async function recheck(id) {
-    if (checks.get(id)?.state === 'checking') throw new Conflict('Already checking this company');
+    if (checking(id)) throw new Conflict('Already checking this company');
     const row = await companyRow(id);
     if (row?.removed_at) throw new NotFound('No such company');
     const record = await recordFor(id);
@@ -322,5 +362,7 @@ export function createAdmin(db, { log = console.error, discover = discoverCompan
     };
   }
 
-  return { overview, rescan, addCompany, recheck, removeCompany, restoreCompany, setWorldwide, clearWorldwide, labelPosting, clearPostingLabel, saveLabels, get busy() { return !!job; } };
+  const review = createReview(db, { discover, sync, note, edit, addRecord, taken, recheck, setWorldwide, readOverrides, fetchPage, log });
+
+  return { overview, rescan, addCompany, review, queueCandidate: review.queueCandidate, recheck, removeCompany, restoreCompany, setWorldwide, clearWorldwide, labelPosting, clearPostingLabel, saveLabels, get busy() { return !!job; } };
 }

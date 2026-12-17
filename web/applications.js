@@ -1,0 +1,212 @@
+// Applications (#154): the roles you saved, are preparing, applied to, and need to follow up
+// on, in one place. Built on the tracker (tracker.js), so the job buttons everywhere, Stats and
+// this workspace show the same records; everything stays in this browser.
+//
+// Opening a posting with Apply ↗ is not applying. When you come back to Borderless after one,
+// a note asks whether you applied: only "Yes" marks it (and stops its prep timer), with Undo.
+// "Mark applied" on any role still works without it.
+//
+// One entry point: createApplications() returns { el, render } for embedding (the Applications
+// area, #147, and the phone tab, #149), or { button, dialog, open } for a dialog, plus `banner`,
+// the return-from-Apply and follow-up reminders. With `openView`, open() shows the area instead.
+//
+//   kv 'applications' { remindedDay }   the day the follow-up reminder was last dismissed
+
+import { h, safeUrl, fmtDay } from './dom.js';
+import * as store from './store.js';
+import { OUTCOME_LABEL, agoText, durText, localDay, eventsOf, currentOutcome, sameRoles, hiddenByYou } from './tracker.js';
+import { jobActions } from './jobui.js';
+import { sourceInfo } from './sources.js';
+
+const DAY = 86400000;
+const ASK_HOURS = 24;
+const EV = { submitted: 'Submitted', follow_up: 'Followed up', ...OUTCOME_LABEL };
+
+/** The day `n` days after `from` (YYYY-MM-DD). */
+export const dayPlus = (n, from = Date.now()) => localDay(from + n * DAY);
+
+/** Which list a record is in, or null: saved, preparing, submitted. Follow-up due is across them. */
+export function stageOf(r) {
+  if (!r || (hiddenByYou(r) && !r.appliedAt)) return null;
+  if (r.appliedAt) return 'submitted';
+  if (r.prepAt || r.prepMs > 0) return 'preparing';
+  if (r.savedAt) return 'saved';
+  return null;
+}
+/** Whether its follow-up day has come. */
+export const followUpDue = (r, today = localDay()) => !!(r?.followUp?.due && r.followUp.due <= today);
+
+/** The workspace's lists from the tracker data: one entry per role (#154), the fullest record first. */
+export function workspace(T, today = localDay()) {
+  const recs = Object.values(T.jobs ?? {}).filter((r) => stageOf(r) || r.followUp);
+  const L = { saved: [], preparing: [], submitted: [], due: [] };
+  for (const g of sameRoles(recs)) {
+    const r = g[0], st = stageOf(r);
+    const item = { r, also: g.slice(1) };
+    if (st) L[st].push(item);
+    if (g.some((x) => followUpDue(x, today))) L.due.push(item);
+  }
+  const t = (r) => String(r.appliedAt && r.appliedAt !== 'unknown' ? r.appliedAt : r.savedAt ?? r.opened ?? '');
+  for (const k of ['saved', 'preparing', 'submitted']) L[k].sort((a, b) => t(b.r).localeCompare(t(a.r)));
+  L.due.sort((a, b) => String(a.r.followUp?.due ?? '').localeCompare(String(b.r.followUp?.due ?? '')));
+  return L;
+}
+
+/** Roles opened with Apply ↗ in the last day and not marked yet: newest first. */
+export function pendingAsks(T, now = Date.now()) {
+  return Object.values(T.jobs ?? {}).filter((r) => r.askAt && !r.appliedAt && now - Date.parse(r.askAt) < ASK_HOURS * 3600e3)
+    .sort((a, b) => b.askAt.localeCompare(a.askAt));
+}
+
+export function createApplications({ tracker, companyName = (id) => id, selectCompany = () => {}, openPosting = null, openView = null }) {
+  const Q = { tab: 'saved', showClosed: true };
+  let A = { remindedDay: null };
+  let undo = null; // { key, snapshot, title } after "Yes, I applied" from the note
+  let hiddenSince = null;
+  const el = h('div', { class: 'apps' });
+  const dialog = h('dialog', { class: 'settings apps-dlg', 'aria-label': 'Applications' });
+  const button = h('button', { class: 'sg sm apps-btn', type: 'button', title: 'Roles you saved, are preparing, applied to, and need to follow up on (this browser only)', onclick: () => open() }, '▦ Applications');
+  const banner = h('div', { class: 'focus-banner apps-banner', role: 'status', 'aria-live': 'polite', hidden: true });
+  const saveA = () => store.put('kv', 'applications', A).catch(() => {});
+
+  const jobOf = (r) => ({ key: r.key, id: r.id ?? null, title: r.title, company: r.company ?? null, companyName: r.companyName ?? (r.company ? companyName(r.company) : null), url: r.url, cats: r.cats ?? [], platform: r.platform ?? null, source: r.source, sourceName: r.sourceName, sourceLabel: r.sourceLabel });
+  const nameOf = (r) => r.title ?? (r.id ? `Posting ${r.id}` : 'A role');
+  const coName = (r) => r.companyName ?? (r.company ? companyName(r.company) : '');
+
+  // ---------- the lists ----------
+  function followUpCtl(r) {
+    const date = h('input', { class: 'inp', type: 'date', value: r.followUp?.due ?? '', 'aria-label': `Follow-up day for ${nameOf(r)}`, min: localDay() });
+    const set = (d) => { tracker.setFollowUp(r.key, d); };
+    if (followUpDue(r)) {
+      return h('div', { class: 'fu due' },
+        h('strong', null, `Follow-up due${r.followUp.due < localDay() ? ` since ${fmtDay(r.followUp.due)}` : ' today'}.`), ' ',
+        h('button', { class: 'sg sm on', type: 'button', title: 'You followed up: noted in this application’s history', onclick: () => tracker.followedUp(r.key) }, 'Done'),
+        h('button', { class: 'sg sm', type: 'button', onclick: () => set(dayPlus(3)) }, 'In 3 days'),
+        h('label', { class: 'fu-re' }, 'or ', date, h('button', { class: 'sg sm', type: 'button', onclick: () => set(date.value) }, 'Reschedule')),
+        h('button', { class: 'lk', type: 'button', title: 'Drop this reminder without noting a follow-up', onclick: () => set('') }, 'Dismiss'));
+    }
+    return h('div', { class: 'fu' },
+      r.followUp ? h('span', null, `Follow up ${fmtDay(r.followUp.due)}. `) : h('span', { class: 'mut' }, 'Follow up: '),
+      r.followUp ? null : [h('button', { class: 'lk', type: 'button', onclick: () => set(dayPlus(7)) }, 'in a week'), ' · ', h('button', { class: 'lk', type: 'button', onclick: () => set(dayPlus(14)) }, 'in two weeks'), ' · '],
+      h('label', null, r.followUp ? 'move to ' : 'on ', date), h('button', { class: 'sg sm', type: 'button', onclick: () => set(date.value) }, 'Set'),
+      r.followUp ? [' ', h('button', { class: 'lk', type: 'button', onclick: () => set('') }, 'Remove')] : null);
+  }
+
+  function history(r) {
+    const ev = eventsOf(r);
+    if (!ev.length) return null;
+    return h('ol', { class: 'evs', 'aria-label': 'What happened' }, ev.map((e, i) => h('li', null,
+      h('span', null, EV[e.type] ?? e.type), ' ', h('span', { class: 'm mut' }, e.at ? fmtDay(localDay(e.at)) : 'date unknown'),
+      e.type !== 'submitted' && Array.isArray(r.events) ? h('button', { class: 'lk sm', type: 'button', title: 'Entered by mistake: remove it', 'aria-label': `Remove ${EV[e.type] ?? e.type}`, onclick: () => tracker.removeEvent(r.key, i) }, '×') : null)));
+  }
+
+  function row({ r, also }) {
+    const si = sourceInfo(r), co = coName(r);
+    const st = stageOf(r);
+    const cur = currentOutcome(eventsOf(r));
+    const note = h('textarea', { class: 'inp note', rows: '2', maxlength: '4000', placeholder: 'Private note: contacts, salary, what to say when you follow up…', 'aria-label': `Note on ${nameOf(r)}`,
+      onchange: (e) => tracker.setNote(r.key, e.target.value) });
+    note.value = r.note ?? '';
+    const meta = [
+      st === 'submitted' ? (r.appliedAt === 'unknown' ? 'Applied, date unknown' : `Applied ${agoText(r.appliedAt)}`) : r.savedAt ? `Saved ${agoText(r.savedAt)}` : r.opened ? `Opened ${agoText(r.opened)}` : null,
+      tracker.prepMs(r) ? `${durText(tracker.prepMs(r))} prep${r.prepAt ? ' (running)' : ''}` : null,
+      cur ? OUTCOME_LABEL[cur] : st === 'submitted' ? 'Waiting' : null,
+    ].filter(Boolean).join(' · ');
+    return h('li', { class: 'arow-app' + (cur === 'rejected' ? ' closed' : '') },
+      h('div', { class: 'at' },
+        safeUrl(r.url) ? h('a', { href: safeUrl(r.url), target: '_blank', rel: 'noopener noreferrer', onclick: () => tracker.open(jobOf(r), 'link') }, nameOf(r)) : nameOf(r),
+        si ? h('span', { class: 'src-tag', title: si.tip }, si.name) : null),
+      h('div', { class: 'mut am' },
+        r.company ? h('button', { class: 'co', type: 'button', onclick: () => { close(); selectCompany(r.company); } }, co) : co,
+        meta ? `${co ? ' · ' : ''}${meta}` : '',
+        also.length ? h('span', { title: 'The same role, opened from another list or source: shown once' }, ` · also tracked ${also.length === 1 ? 'once more' : `${also.length} more times`}`) : null),
+      h('div', { class: 'jbs' }, jobActions(jobOf(r), { tracker, openPosting, onChange: () => {} })),
+      st === 'submitted' || r.followUp ? followUpCtl(r) : null,
+      h('details', { class: 'more', open: !!r.note || null }, h('summary', null, r.note ? 'Note and history' : 'Add a note · history'), note, history(r)));
+  }
+
+  function render() {
+    const L = workspace(tracker.data);
+    const tabs = [['saved', 'Saved'], ['preparing', 'Preparing'], ['submitted', 'Submitted'], ['due', 'Follow-up due']];
+    let list = L[Q.tab];
+    const closed = Q.tab === 'submitted' ? list.filter((x) => currentOutcome(eventsOf(x.r)) === 'rejected').length : 0;
+    if (closed && !Q.showClosed) list = list.filter((x) => currentOutcome(eventsOf(x.r)) !== 'rejected');
+    const empty = {
+      saved: 'Nothing saved. Use ☆ Save on any role to keep it here without applying.',
+      preparing: 'Nothing in preparation. Start ⏱ Prep on a role to time your application; it shows here until you mark it applied.',
+      submitted: 'No applications yet. After you apply on the company’s site, press “Mark applied” (or “Yes, I applied” when Borderless asks).',
+      due: 'No follow-ups due. Set a follow-up day on a submitted application and it shows here when it comes.',
+    }[Q.tab];
+    el.replaceChildren(...[
+      h('div', { class: 'segs apps-tabs', role: 'tablist', 'aria-label': 'Applications' }, tabs.map(([k, l]) => h('button', { class: 'sg sm' + (Q.tab === k ? ' on' : '') + (k === 'due' && L.due.length ? ' due' : ''), type: 'button', role: 'tab', 'aria-selected': String(Q.tab === k),
+        onclick: () => { Q.tab = k; render(); } }, l, h('span', { class: 'n' }, ` ${L[k].length}`)))),
+      closed ? h('p', { class: 'mut apps-note' }, `${closed} marked not a fit. They stay in your records. `, h('button', { class: 'lk', type: 'button', onclick: () => { Q.showClosed = !Q.showClosed; render(); } }, Q.showClosed ? 'Hide them' : 'Show them')) : null,
+      list.length ? h('ul', { class: 'apps-list' }, list.map(row)) : h('p', { class: 'mut apps-empty' }, empty)].filter(Boolean));
+    renderButton(L);
+  }
+
+  function renderButton(L = workspace(tracker.data)) {
+    const due = L.due.length;
+    button.textContent = due ? `▦ Applications · ${due} due` : '▦ Applications';
+    button.classList.toggle('has', due > 0);
+  }
+
+  function open(tab) {
+    if (tab) Q.tab = tab;
+    // Where Applications is an area of its own (#147, #149), the reminders open it there.
+    if (openView?.(Q.tab)) { render(); return; }
+    render();
+    dialog.replaceChildren(h('div', { class: 'shead' }, h('h2', { class: 'h' }, 'Applications'), h('button', { class: 'jb', type: 'button', onclick: () => dialog.close() }, 'Close')),
+      h('p', { class: 'mut snote' }, 'Kept in this browser only. Only roles you confirm count as applied; opening a posting or saving it never does. Back it up in ✦ Settings → Your data.'), el);
+    if (!dialog.open) dialog.showModal();
+  }
+  function close() { if (dialog.open) dialog.close(); }
+
+  // ---------- the note on return, and follow-up reminders ----------
+  function show(kind, ...kids) {
+    banner.className = `focus-banner apps-banner ${kind}`;
+    banner.replaceChildren(...kids.filter(Boolean));
+    banner.hidden = false;
+  }
+  function renderBanner() {
+    if (undo) {
+      return show('done', h('span', null, h('strong', null, 'Marked applied: '), undo.title, '.'),
+        h('button', { class: 'sg sm', type: 'button', onclick: () => { tracker.restore(undo.key, undo.snapshot); undo = null; renderBanner(); } }, 'Undo'),
+        h('button', { class: 'sg sm', type: 'button', onclick: () => { undo = null; open('submitted'); renderBanner(); } }, 'Set a follow-up'),
+        h('button', { class: 'lk dismiss', type: 'button', 'aria-label': 'Dismiss', onclick: () => { undo = null; renderBanner(); } }, '×'));
+    }
+    const asks = pendingAsks(tracker.data);
+    if (asks.length) {
+      const r = asks[0], job = { key: r.key };
+      const title = `${nameOf(r)}${coName(r) ? ` at ${coName(r)}` : ''}`;
+      return show('ask', h('span', null, h('strong', null, 'Did you apply? '), `You opened ${title}.`, asks.length > 1 ? ` (${asks.length - 1} more)` : ''),
+        h('button', { class: 'sg sm on', type: 'button', onclick: () => { const snap = structuredClone(r); delete snap.askAt; undo = { key: r.key, snapshot: snap, title }; tracker.setApplied(job, true); renderBanner(); } }, 'Yes, I applied'),
+        h('button', { class: 'sg sm', type: 'button', title: 'Keep it in Applications → Saved', onclick: () => { tracker.setSaved(job, true); tracker.clearAsk(r.key); renderBanner(); } }, 'Not yet: save it'),
+        h('button', { class: 'sg sm', type: 'button', onclick: () => { tracker.clearAsk(r.key); renderBanner(); } }, 'No'),
+        h('button', { class: 'lk dismiss', type: 'button', 'aria-label': 'Dismiss', title: 'Stop asking about this role', onclick: () => { tracker.clearAsk(r.key); renderBanner(); } }, '×'));
+    }
+    const due = workspace(tracker.data).due.length;
+    if (due && A.remindedDay !== localDay()) {
+      return show('remind', h('span', null, h('strong', null, `${due} follow-up${due === 1 ? '' : 's'} due.`), ' A short, polite note is enough.'),
+        h('button', { class: 'sg sm on', type: 'button', onclick: () => open('due') }, 'Open'),
+        h('button', { class: 'sg sm', type: 'button', onclick: () => { A.remindedDay = localDay(); saveA(); renderBanner(); } }, 'Later today'));
+    }
+    banner.hidden = true;
+  }
+
+  async function init() {
+    const saved = await store.get('kv', 'applications').catch(() => null);
+    if (saved && typeof saved === 'object') A = { ...A, ...saved };
+    // Ask only after you have been away from the page: a link opened in a new tab hides it.
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') hiddenSince = Date.now();
+      else if (hiddenSince) { hiddenSince = null; renderBanner(); }
+    });
+    tracker.onChange(() => { renderButton(); if (dialog.open || el.isConnected) render(); if (!banner.hidden || undo) renderBanner(); });
+    renderButton();
+    renderBanner();
+    setInterval(() => { if (document.visibilityState === 'visible' && banner.hidden) renderBanner(); }, 60_000);
+  }
+
+  return { el, render, button, dialog, banner, open, close, init };
+}

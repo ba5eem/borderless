@@ -184,8 +184,13 @@ test('health is waiting before any scan, ok after a recent one, failing when lat
   await db.query(`DELETE FROM scan_runs`);
 
   await db.query(`INSERT INTO scan_runs (day, status, finished_at, stats) VALUES ('2026-02-01', 'done', '2026-02-01T18:00:00Z', '{"boards": 10, "board_errors": 1}')`);
-  assert.equal((await health(db, new Date('2026-02-02T10:00:00Z'))).status, 'ok');
-  const late = await health(db, new Date('2026-02-03T10:00:00Z'));
+  assert.equal((await health(db, new Date('2026-02-01T20:00:00Z'))).status, 'ok');
+  // Hourly scans: a few missed runs are late by default; the threshold can be raised for nightly scans.
+  const missed = await health(db, new Date('2026-02-01T22:00:00Z'));
+  assert.equal(missed.status, 'failing');
+  assert.match(missed.problems[0], /4 hours ago/);
+  assert.equal((await health(db, new Date('2026-02-02T10:00:00Z'), { staleAfterHours: 36 })).status, 'ok');
+  const late = await health(db, new Date('2026-02-03T10:00:00Z'), { staleAfterHours: 36 });
   assert.equal(late.status, 'failing');
   assert.match(late.problems[0], /40 hours ago/);
   await db.query(`INSERT INTO scan_runs (day, status, finished_at, stats) VALUES ('2026-02-02', 'failed', '2026-02-02T18:00:00Z', '{"boards": 10, "board_errors": 6, "error": "secret pg detail"}')`);

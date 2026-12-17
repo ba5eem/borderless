@@ -14,7 +14,8 @@ import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { connect } from './db.js';
-import { pulseCache, openCache, labelsCache, companyDetail, listPostings, newPostings, postingDetail, postingsByIds, careersPages, careersPageText } from './api.js';
+import { pulseCache, openCache, labelsCache, companyDetail, listPostings, newPostings, postingDetail, postingsByIds, postingBriefs, careersPages, careersPageText } from './api.js';
+import { companyHistory, HISTORY_WINDOWS } from './intel.js';
 import { createAuth, sessionCookie, cookieName, readCookie, rateLimiter } from './auth.js';
 import { createAdmin, BadInput, NotFound, Conflict } from './admin.js';
 import { ScanBusy } from './scan.js';
@@ -77,7 +78,10 @@ function readJson(req, limit) {
     req.on('end', () => {
       if (tooLarge) return;
       const text = Buffer.concat(chunks).toString('utf8');
-      try { resolve(text ? JSON.parse(text) : {}); } catch { reject(new HttpError(400, 'body is not JSON')); }
+      let body;
+      try { body = text ? JSON.parse(text) : {}; } catch { return reject(new HttpError(400, 'body is not JSON')); }
+      if (body === null || typeof body !== 'object' || Array.isArray(body)) return reject(new HttpError(400, 'body must be a JSON object'));
+      resolve(body);
     });
     req.on('error', reject);
   });
@@ -192,8 +196,9 @@ export function createServer(db, { webDir = WEB_DIR, auth = createAuth(db), admi
       if (req.method !== 'GET' && req.method !== 'HEAD') return send(405, { error: 'method not allowed' });
       if (p === '/health') {
         const h = await health(db);
-        // 503 lets an uptime monitor alert on a missed or failed night.
-        return send(h.status === 'failing' ? 503 : 200, h);
+        // 503 lets an uptime monitor alert on a missed or failed night. The app reads where
+        // pre-filled reports go from here (GITHUB_REPO, validated in reports.js).
+        return send(h.status === 'failing' ? 503 : 200, { ...h, reports: { repo: reports.repo } });
       }
       if (p === '/api/pulse') {
         const { key, body } = await pulse(db);
@@ -214,22 +219,30 @@ export function createServer(db, { webDir = WEB_DIR, auth = createAuth(db), admi
         const d = await careersPageText(db, m[1]);
         return d ? send(200, d, { cache: 'public, max-age=300' }) : send(404, { error: 'not found' });
       }
+      if ((m = /^\/api\/companies\/([^/]+)\/history$/.exec(p))) {
+        // Coverage, monthly activity and the roles behind them (#160, #161).
+        const days = Number(url.searchParams.get('days') ?? 180);
+        if (!COMPANY_ID.test(m[1]) || !HISTORY_WINDOWS.includes(days)) return send(404, { error: 'not found' });
+        const d = await companyHistory(db, m[1], { days });
+        return d ? send(200, d, { cache: 'public, max-age=300' }) : send(404, { error: 'not found' });
+      }
       if ((m = /^\/api\/companies\/([^/]+)$/.exec(p))) {
         if (!COMPANY_ID.test(m[1])) return send(404, { error: 'not found' });
         const d = await companyDetail(db, m[1]);
         return d ? send(200, d, { cache: 'public, max-age=300' }) : send(404, { error: 'not found' });
       }
       if (p === '/api/postings/new') {
-        const after = url.searchParams.get('after');
-        if (after !== null && !/^\d{1,18}$/.test(after)) return send(400, { error: 'after is a posting id' });
-        return send(200, await newPostings(db, { after }), { cache: 'no-store' });
-      }
-      if (p === '/api/postings') {
         const q = Object.fromEntries(url.searchParams);
-        if (q.ids !== undefined) {
-          const ids = q.ids.split(',').filter(Boolean);
+        for (const k of ['since', 'after', 'upto']) if (q[k] !== undefined && !/^\d{1,18}$/.test(q[k])) return send(400, { error: `${k} is an id` });
+        if (q.limit !== undefined && !/^\d{1,3}$/.test(q.limit)) return send(400, { error: 'limit is 0 to 200' });
+        return send(200, await newPostings(db, { since: q.since, after: q.after, upto: q.upto, limit: q.limit }), { cache: 'no-store' });
+      }
+      if (p === '/api/postings' || p === '/api/postings/brief') {
+        const q = Object.fromEntries(url.searchParams);
+        if (q.ids !== undefined || p === '/api/postings/brief') {
+          const ids = (q.ids ?? '').split(',').filter(Boolean);
           if (!ids.length || ids.length > 100 || !ids.every((x) => /^\d{1,18}$/.test(x))) return send(400, { error: 'ids is 1 to 100 posting ids, comma separated' });
-          return send(200, await postingsByIds(db, ids), { cache: 'public, max-age=300' });
+          return send(200, await (p === '/api/postings' ? postingsByIds : postingBriefs)(db, ids), { cache: 'public, max-age=300' });
         }
         const isIsoDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s + 'T00:00:00Z')) && new Date(s + 'T00:00:00Z').toISOString().slice(0, 10) === s;
         if (q.since && !isIsoDate(q.since)) return send(400, { error: 'since must be YYYY-MM-DD' });
@@ -279,7 +292,13 @@ export function createServer(db, { webDir = WEB_DIR, auth = createAuth(db), admi
         return send(200, await research.remove(session, id));
       }
       if (p === '/api/research/runs' && write) return send(200, await research.startRun(session, body.providers));
-      if ((m = /^\/api\/research\/runs\/(\d{1,18})\/finish$/.exec(p)) && write) return send(200, await research.finishRun(session, m[1], body));
+      if (p === '/api/research/runs' && !write) return send(200, await research.history(session));
+      if (p === '/api/research/runs/evaluate' && write) return send(200, await research.evaluateRuns(session, body.runs));
+      if ((m = /^\/api\/research\/runs\/(\d{1,18})\/(start|release|finish)$/.exec(p)) && write) {
+        if (m[2] === 'start') return send(200, await research.dispatchRun(session, m[1]));
+        if (m[2] === 'release') return send(200, await research.releaseRun(session, m[1], body.reason));
+        return send(200, await research.finishRun(session, m[1], body));
+      }
       if (p === '/api/research/companies' && write) return send(200, await research.addCompanies(session, body.companies));
     } catch (err) {
       if (err instanceof Forbidden) throw new HttpError(403, err.message);
@@ -323,6 +342,7 @@ export function createServer(db, { webDir = WEB_DIR, auth = createAuth(db), admi
     if (!session) throw new HttpError(401, 'Sign in first');
     if (p.startsWith('/api/research/')) return researchRoutes(req, p, body, session, send);
     if (session.role !== 'owner') throw new HttpError(403, 'Owner only');
+    let m;
     // A bad listing reported from the app becomes a GitHub issue. Owner only: it is filed with the owner's token.
     if (p === '/api/reports') {
       if (!write) throw new HttpError(405, 'method not allowed');
@@ -335,7 +355,23 @@ export function createServer(db, { webDir = WEB_DIR, auth = createAuth(db), admi
       return send(200, { signedIn: false }, { setCookie: clear });
     }
     if (p === '/api/admin/overview' && !write) return send(200, await admin.overview());
+    // The owner's review queue (#144, #162): research finds waiting for approval, stale evidence, failures, reports.
+    if (p === '/api/admin/review' && !write) return send(200, await admin.review.queue());
     if (!write) throw new HttpError(404, 'not found');
+    if (p === '/api/admin/review/culture-check') { const { job } = admin.review.checkCultureLinks(); return send(202, { started: job }); }
+    if ((m = /^\/api\/admin\/review\/(defer|resolve|reopen|recheck|correct)$/.exec(p))) {
+      if (typeof body.key !== 'string' || body.key.length > 300) throw new BadInput('key is a review item');
+      const r = await admin.review[{ defer: 'defer', resolve: 'resolve', reopen: 'reopenItem', recheck: 'recheckItem', correct: 'correct' }[m[1]]](body.key, body);
+      delete r.done;
+      return send(200, r);
+    }
+    if ((m = /^\/api\/admin\/candidates\/([^/]+)\/(approve|reject|recheck|reopen)$/.exec(p))) {
+      const [, id, action] = m;
+      if (!COMPANY_ID.test(id)) throw new NotFound('No such employer in the queue');
+      const r = await admin.review[{ approve: 'approve', reject: 'reject', recheck: 'recheckCandidate', reopen: 'reopen' }[action]](id, body);
+      delete r.done;
+      return send(200, r);
+    }
     if (p === '/api/admin/rescan') {
       if (body.company !== undefined && body.company !== null && !COMPANY_ID.test(String(body.company))) throw new BadInput('company is a company id');
       const { job } = await admin.rescan(body.company ?? null);
@@ -346,14 +382,14 @@ export function createServer(db, { webDir = WEB_DIR, auth = createAuth(db), admi
       return send(201, { id: r.id, checking: true });
     }
     if (p === '/api/admin/labels') return send(200, await admin.saveLabels(body.labels));
-    let m;
-    if ((m = /^\/api\/admin\/companies\/([^/]+)\/(recheck|remove|restore|worldwide|worldwide-clear)$/.exec(p))) {
+    if ((m = /^\/api\/admin\/companies\/([^/]+)\/(recheck|remove|restore|worldwide|worldwide-clear|confirm-import)$/.exec(p))) {
       const [, id, action] = m;
       if (!COMPANY_ID.test(id)) throw new NotFound('No such company');
       if (action === 'recheck') { await admin.recheck(id); return send(202, { id, checking: true }); }
       if (action === 'remove') return send(200, await admin.removeCompany(id, body.reason));
       if (action === 'restore') return send(200, await admin.restoreCompany(id));
       if (action === 'worldwide') return send(200, await admin.setWorldwide(id, body));
+      if (action === 'confirm-import') return send(200, await admin.review.confirmImport(id));
       return send(200, await admin.clearWorldwide(id));
     }
     if ((m = /^\/api\/admin\/postings\/(\d{1,18})\/(label|label-clear)$/.exec(p))) {
@@ -363,12 +399,13 @@ export function createServer(db, { webDir = WEB_DIR, auth = createAuth(db), admi
   }
 }
 
-// The nightly run is late if the last finished one is older than this.
-const STALE_AFTER_HOURS = 36;
+// The scan runs hourly; the last full one is late once this many hours have passed since it
+// finished (about two missed runs). HEALTH_STALE_HOURS changes it, e.g. 36 for a nightly scan.
+const STALE_AFTER_HOURS = Number(process.env.HEALTH_STALE_HOURS) > 0 ? Number(process.env.HEALTH_STALE_HOURS) : 3;
 // A scan left in 'running' past TimeoutStartSec (2h) likely crashed (SIGKILL / OOM / reboot).
 const STUCK_RUNNING_HOURS = 3;
 
-export async function health(db, now = new Date()) {
+export async function health(db, now = new Date(), { staleAfterHours = STALE_AFTER_HOURS } = {}) {
   const { rows: [last] } = await db.query(
     `SELECT id, day, status, finished_at, stats FROM scan_runs WHERE status <> 'running' AND only_companies IS NULL ORDER BY id DESC LIMIT 1`,
   );
@@ -389,7 +426,7 @@ export async function health(db, now = new Date()) {
   } else {
     const ageHours = (now - new Date(last.finished_at)) / 3_600_000;
     if (last.status !== 'done') { status = 'failing'; problems.push(`last scan ${last.status}`); }
-    if (ageHours > STALE_AFTER_HOURS) { status = 'failing'; problems.push(`last scan finished ${Math.round(ageHours)} hours ago`); }
+    if (ageHours > staleAfterHours) { status = 'failing'; problems.push(`last scan finished ${Math.round(ageHours)} hours ago`); }
     const s = last.stats ?? {};
     if (s.boards && s.board_errors / s.boards > 0.5) { status = 'failing'; problems.push(`${s.board_errors} of ${s.boards} boards failed`); }
   }

@@ -1,7 +1,11 @@
 // Small fetch helpers: timeouts, a polite user agent, SSRF checks, and a concurrency pool.
 
 import dns from 'node:dns/promises';
+import http from 'node:http';
+import https from 'node:https';
 import net from 'node:net';
+import { Readable } from 'node:stream';
+import zlib from 'node:zlib';
 
 export const USER_AGENT =
   process.env.SCANNER_USER_AGENT ||
@@ -38,6 +42,7 @@ export function isPrivateIp(ip) {
   return true;
 }
 
+/** Checks a URL and resolves its host. Returns the URL; `address` is the checked public address to pin (null for IP literals). */
 export async function assertPublicUrl(rawUrl) {
   let u;
   try { u = new URL(rawUrl); } catch { throw new Error(`Invalid URL: ${rawUrl}`); }
@@ -46,25 +51,66 @@ export async function assertPublicUrl(rawUrl) {
   if (host === 'localhost' || host.endsWith('.localhost')) throw new Error(`Blocked private host: ${host}`);
   if (net.isIP(host)) {
     if (isPrivateIp(host)) throw new Error(`Blocked private IP: ${host}`);
+    u.address = null;
     return u;
   }
   const records = await dns.lookup(host, { all: true });
   if (!records.length || records.some((r) => isPrivateIp(r.address))) {
     throw new Error(`Blocked non-public address for ${host}`);
   }
+  u.address = records[0];
   return u;
+}
+
+const NULL_BODY = new Set([101, 204, 205, 304]);
+
+/**
+ * One HTTP(S) exchange over node:http(s), connected to the address assertPublicUrl checked, so a
+ * second DNS answer (rebinding) can never redirect the socket. Returns a fetch-style Response.
+ * Does no checks of its own: call it only with a URL from assertPublicUrl (exported for tests).
+ */
+export function sendPinned(u, { method = 'GET', body, headers = {}, signal } = {}) {
+  const addr = u.address;
+  const lookup = addr
+    ? (_h, opts, cb) => (opts?.all ? cb(null, [{ address: addr.address, family: addr.family }]) : cb(null, addr.address, addr.family))
+    : undefined;
+  const mod = u.protocol === 'https:' ? https : http;
+  const hdrs = { 'accept-encoding': 'gzip, deflate, br', ...headers };
+  if (body != null) hdrs['content-length'] = Buffer.byteLength(body);
+  return new Promise((resolve, reject) => {
+    const req = mod.request(u, { method, headers: hdrs, signal, lookup }, (res) => {
+      const out = new Headers();
+      for (const [k, v] of Object.entries(res.headers)) out.set(k, Array.isArray(v) ? v.join(', ') : String(v));
+      if (method === 'HEAD' || NULL_BODY.has(res.statusCode)) {
+        res.resume();
+        return resolve(new Response(null, { status: res.statusCode, headers: out }));
+      }
+      const enc = String(res.headers['content-encoding'] ?? '').trim().toLowerCase();
+      let stream = res;
+      if (enc === 'gzip' || enc === 'x-gzip' || enc === 'deflate') stream = res.pipe(zlib.createUnzip());
+      else if (enc === 'br') stream = res.pipe(zlib.createBrotliDecompress());
+      if (stream !== res) res.on('error', (err) => stream.destroy(err));
+      try {
+        resolve(new Response(Readable.toWeb(stream), { status: res.statusCode, headers: out }));
+      } catch (err) {
+        res.destroy();
+        reject(err);
+      }
+    });
+    req.on('error', reject);
+    req.end(body ?? undefined);
+  });
 }
 
 async function request(url, { timeoutMs = 20000, headers = {}, method = 'GET', body } = {}) {
   let current = url;
   const deadline = Date.now() + timeoutMs;
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-    await assertPublicUrl(current);
+    const u = await assertPublicUrl(current);
     const remaining = Math.max(1000, deadline - Date.now());
-    const res = await fetch(current, {
+    const res = await sendPinned(u, {
       method,
       body,
-      redirect: 'manual',
       signal: AbortSignal.timeout(remaining),
       headers: { 'user-agent': USER_AGENT, ...headers },
     });

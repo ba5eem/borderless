@@ -1,6 +1,6 @@
 # Borderless scanner
 
-Node 20+ tools that read companies' public job boards every night and record what changed. They use no Claude and no API key. See PROJECT.md §15 for the architecture and §16 for the milestones.
+Node 20+ tools that read companies' public job boards and careers pages every hour and record what changed. They use no Claude and no API key. See PROJECT.md §15 for the architecture and §16 for the milestones.
 
 ```bash
 cd scanner
@@ -11,7 +11,7 @@ npm test
 ## Job board discovery (milestone 1)
 
 ```bash
-node src/cli.js discover                       # all 569 companies, about 2 minutes
+node src/cli.js discover                       # every seed company (569), about 2 minutes
 node src/cli.js discover --only zapier,gitlab  # just these; other entries are kept
 ```
 
@@ -60,14 +60,14 @@ node src/cli.js enrich                 # all companies, about 20 minutes; no dat
 node src/cli.js enrich --only gitlab
 ```
 
-Writes `data/company_links.json` (or `COMPANY_LINKS_FILE`): per company, its culture / values / about page, up to three RSS or Atom feeds from its own site, and its headquarters from Wikidata (matched by website). `weekly` runs it after `discover`. The nightly scan reads the feeds into `company_news`.
+Writes `data/company_links.json` (or `COMPANY_LINKS_FILE`): per company, its culture / values / about page, up to three RSS or Atom feeds from its own site, and its headquarters from Wikidata (matched by website). `weekly` runs it after `discover`. Every scan reads the feeds into `company_news`.
 
-## Nightly scan (milestone 2)
+## Hourly scan (milestone 2)
 
-Needs Postgres. Set `DATABASE_URL`, for example `postgres://borderless:pw@localhost/borderless`. `SCAN_TZ` sets which calendar day a scan counts as; the default is UTC.
+Needs Postgres. Set `DATABASE_URL`, for example `postgres://borderless:pw@localhost/borderless`. Despite its name, `daily` is what both deployments run every hour, at :05 (`deploy/docker/crontab`, `deploy/systemd/borderless-daily.timer`); every run reads every board, careers page and news feed. `weekly` (Sundays 01:15 Manila time) finds boards, culture pages and feeds again. `SCAN_TZ` sets which calendar day a scan counts as; the default is UTC. `HEALTH_STALE_HOURS` (default 3) is how old the last full scan may be before `/health` reports it late.
 
 ```bash
-node src/cli.js daily    # migrate + load companies.json and data/job_boards.json + scan: the nightly job
+node src/cli.js daily    # migrate + load companies.json and data/job_boards.json + scan: the hourly job
 node src/cli.js weekly   # discover again, then load the new board list
 node src/cli.js status   # last runs, open postings, boards that need attention
 node src/cli.js scan --only zapier,gitlab
@@ -79,15 +79,15 @@ What a scan records (tables are in `db/migrations/001_init.sql`):
   - Postings belong to a board, not a company, because two companies can share one board.
 - **`posting_events`**: `opened`, `changed` (with old and new title, location or workplace), `closed` and `reopened`, one row per posting per day. These rows are never edited; trends come from them.
 - **`careers_pages`** and **`page_snapshots`**: text of the careers pages of companies with no board, saved only when it changes.
-  - Each night the roles on the page are also read without AI (`src/pageroles.js`: schema.org JobPosting data, headings followed by an Apply link, or job links), or the page's own "no openings" wording is noted. A careers address that now redirects to the front page is marked `gone`.
+  - On every scan the roles on the page are also read without AI (`src/pageroles.js`: schema.org JobPosting data, headings followed by an Apply link, or job links), or the page's own "no openings" wording is noted. A careers address that now redirects to the front page is marked `gone`.
 - **`company_news`**: recent items (180 days) from each company's feeds.
   - Pages are compared with numbers and long tokens masked, so counters, prices and security tokens don't count as changes.
 - **`labels`**: worldwide checks saved by the owner's browser (made with Claude) and the owner's own corrections (milestone 6).
 
 Safeguards:
 
-- **A failed read changes nothing.** The board is marked `error` and retried the next night.
-- **A board that drops to zero jobs** after having three or more is marked `suspect_empty`. Its postings close only after it stays empty three nights in a row.
+- **A failed read changes nothing.** The board is marked `error` and retried on the next scan.
+- **A board that drops to zero jobs** after having three or more is marked `suspect_empty`. Its postings close only after it stays empty on three different days in a row (scan days, in `SCAN_TZ`); hourly reads on the same day count once.
 - **A cut-short list never closes anything.** Workday and SmartRecruiters stop at 2,000 jobs. Openings recorded from such a read carry `{"truncated_read": true}` so trends can leave them out.
 - **Running twice on one day is harmless.** Unchanged postings produce no events.
 
@@ -108,6 +108,7 @@ your watchlist, applied marks, notes, profile, Claude key and Claude results in 
 | `GET /api/companies/:id` | One company: its boards, careers page, open roles (with `new`/`reopened` state), roles closed in the last 30 days, and new/closed per day for 30 days. |
 | `GET /api/postings?company=&since=YYYY-MM-DD&state=open\|closed\|all&limit=&before=` | Postings without descriptions, newest first, paged with `before=<id>` (the `next` field). `since` keeps postings opened, changed or reopened on or after that day. |
 | `GET /api/postings/:id` | One posting with its description and its event history. |
+| `GET /api/postings/new?since=<mark>&upto=<mark>&limit=` | Roles that opened or reopened after event mark `since` and are still open, oldest first, a batch at a time: keep `through` as the next mark, and pass `latest` as `upto` to page a stable snapshot. Initial inventory and cut-short reads are left out. Without `since`, only `latest`; `after=<posting id>` converts the older mark. |
 | `GET /api/postings?ids=1,2,…` | Up to 100 postings by id with their descriptions, for the browser to send to Claude. |
 | `GET /api/open` | Every open posting as compact rows (`fields` + `rows`: id, board, title, location, workplace, first seen, content hash) and which companies share each board. Cached until the next scan, with an ETag. |
 | `GET /api/careers-pages` | Careers pages of companies without a readable board, with the hash, size and change day of their current text. |
@@ -117,7 +118,7 @@ your watchlist, applied marks, notes, profile, Claude key and Claude results in 
 
 How the numbers are counted, so nothing is guessed:
 
-- **Posted month.** The board's own posted date when it gives one. Workday only says "Posted 12 Days Ago", which is counted back from the day the posting was first seen (shown with `~`). Postings that appeared after a board's first scan are dated by that night. Anything else is undated and left out of the months.
+- **Posted month.** The board's own posted date when it gives one. Workday only says "Posted 12 Days Ago", which is counted back from the day the posting was first seen (shown with `~`). Postings that appeared after a board's first scan are dated by the day they were first seen. Anything else is undated and left out of the months.
 - **Before tracking began,** only roles still open on the first scan are known, so those months are undercounts. The app fades them.
 - **New roles** are openings recorded after a board's first scan, excluding openings from a list cut short at 2,000 jobs.
 - **Unknown is not zero.** Companies with only a careers page have `months: null`, and `open: null` unless the roles on the page could be read (then `open` is that count and `page.roles` says so).
@@ -143,8 +144,8 @@ Only the owner signs in; everything above stays public. Settings, in the server'
 | `MAIL_FROM` | Sender, on a domain verified in Resend, e.g. `Borderless <login@cyclebyte.dev>` |
 | `RESEND_API_KEY` | A Resend key with sending access only |
 | `COOKIE_SECURE=0` | Only to try sign-in over plain http on a host other than localhost |
-| `GITHUB_TOKEN` | Optional. A fine-grained GitHub token with **Issues: read and write** on this repository only. With it, **⚑ Report** on a job row files an issue for the signed-in user (`src/reports.js`). Without it, the app offers a pre-filled issue link instead. |
-| `GITHUB_REPO` | Where those issues go, `owner/name`. Default `ba5eem/borderless`. |
+| `GITHUB_TOKEN` | Optional. A fine-grained GitHub token with **Issues: read and write** on this repository only. With it, **⚑ Report** on a job row files the issue from the server while the owner is signed in (`src/reports.js`). Visitors, and the owner without a token, get a draft to read first and send from their own GitHub account. |
+| `GITHUB_REPO` | Where those issues go, `owner/name`, for both the server and the drafts (the app reads it from `/health`). Default `ba5eem/borderless`. |
 
 Sign-in (`src/auth.js`):
 
@@ -175,11 +176,32 @@ Admin (`src/admin.js`), owner only:
 
 How changes last:
 
-- `companies.json` and `data/job_boards.json` are reloaded every night, so the owner's changes are kept in `company_edits` and applied on top of them (`src/catalog.js`) by both the nightly job and the admin.
+- `companies.json` and `data/job_boards.json` are reloaded on every scan, so the owner's changes are kept in `company_edits` and applied on top of them (`src/catalog.js`) by both the hourly job and the admin.
 - A removed company keeps its rows and history, marked `removed_at`, and drops out of the public API. Its board stops being scanned unless another company shares it.
 - The weekly re-check also re-checks companies the owner added. For a board, the newer of the weekly check and the owner's check wins.
-- Only one scan runs at a time (a Postgres advisory lock). The nightly scan waits for one the owner started; the owner's waits for nothing and is refused while another runs.
+- Only one scan runs at a time (a Postgres advisory lock). The scheduled scan waits for one the owner started; the owner's waits for nothing and is refused while another runs.
 - Every change is written to `admin_log`.
 
 The browser (`web/admin.js`) shows **Sign in** at the right of the bar under the header (or open `/#owner`). Signed in, the company panel gets an **Owner** section (rescan, re-check job board, remove, check worldwide status), each role gets a **Label** button, and the browser sends its new Claude worldwide checks to the server after each run. Every visitor's browser uses the labels saved on the server instead of paying for them again.
 
+
+## Tests and CI
+
+```bash
+DATABASE_URL=postgres://user:pw@localhost/postgres npm test           # unit and PostgreSQL tests
+DATABASE_URL=postgres://user:pw@localhost/postgres npm run test:browser  # browser journeys
+```
+
+Both need a Postgres user that may create databases: every run makes its own throwaway databases and drops them. Without `DATABASE_URL` the database tests and journeys are skipped, which CI treats as a failure.
+
+**Browser journeys** (`browser/journeys.js`) drive the app in Chromium through Playwright, against this server started in-process on a synthetic fixture (`browser/fixture.js`): eleven made-up employers on made-up boards, read on two nights, so a browser that last looked after the first night has a 292-role New jobs backlog. They cover first launch and setup, changing location, paging the backlog, Watch, Apply vs Mark applied, reporting (as a visitor, and as the owner with GitHub stubbed), backup and restore, Reset everything across two tabs, a failing API, the 390, 820 and 1100 px layouts, keyboard use and themes. Nothing leaves the machine: any request a page makes to anywhere but this server is refused and fails the journey, the owner's sign-in code comes from a stub mailer, and the browser's clock is fixed at the fixture's morning.
+
+Playwright is not a dependency of the scanner. Install it once, globally, at the version CI uses (`PLAYWRIGHT_VERSION` in `.github/workflows/test.yml`):
+
+```bash
+npm install -g playwright@1.63.0 && npx playwright install chromium
+```
+
+A failed journey leaves a screenshot of each of its pages in `JOURNEY_ARTIFACTS`, if set. To look at the fixture yourself, seed an empty database with `npm run seed:fixture` and start the server on it.
+
+**CI** (`.github/workflows/test.yml`, every push and pull request): `npm ci` and the suite on Node 20 and 22 with PostgreSQL 16, a clean migrate of an empty database (twice: the second run changes nothing), an upgrade from the previous commit's schema (`.github/scripts/upgrade-check.sh`: migrated and seeded by the old code, migrated forward by the new, then read through the API), and the browser journeys. Each job publishes its run, failure and skip counts to the job summary and fails if any test was skipped (`.github/scripts/test-summary.mjs`).

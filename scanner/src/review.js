@@ -1,0 +1,533 @@
+// The owner's review queue (issues #144 and #162). Owner only: nothing here is read by a public
+// endpoint, and nothing about visitors is collected.
+//
+// Employers research finds wait in employer_candidates until the owner approves them (#144).
+// Each is checked against its own website (discovery, the same public first-party check every
+// company gets); only one with a job board or careers page there can be approved. One that
+// cannot be read stays pending and is tried again later. Finding an employer again, under its
+// name or its website, never makes a second row.
+//
+// The queue also lists what needs the owner's eye on the public list (#162), found each time
+// from the tables that hold it: weak or conflicting worldwide evidence, boards and careers pages
+// that keep failing, culture links that no longer open, listing reports, and research imports
+// from before the queue. review_items remembers when each problem was first seen and what the
+// owner decided (corrected, verified, deferred), with the evidence before a correction.
+
+import { slug, BadInput, NotFound, Conflict, newCompanyRecord } from './admin.js';
+import { applyOverride, boardEntry } from './discover.js';
+import { isHomepage } from './pageroles.js';
+import { BLOCKED } from './curate.js';
+import { scanDay } from './scan.js';
+import { getHtml, pool } from './http.js';
+import { REASONS as REPORT_REASONS } from './reports.js';
+
+export const KINDS = ['employer', 'import', 'evidence', 'board', 'page', 'culture', 'report'];
+export const RESOLUTIONS = ['corrected', 'verified', 'rechecked', 'wont_fix'];
+const RETRY_DAYS = [1, 3, 7, 14];
+const MAX_DEFER_DAYS = 180;
+const FRESH_FROM = '2024-01-01';
+// Flags that say the sources disagree about where the company hires.
+const CONFLICT_FLAGS = new Set([
+  'worldwide_region_but_source_policy_is_hybrid_review_needed',
+  'worldwide_region_but_source_policy_is_remote_friendly_review_needed',
+  'large_enterprise_remote_roles_often_country_specific',
+]);
+
+export const hostOf = (u) => { try { return new URL(u).hostname.toLowerCase().replace(/^www\./, ''); } catch { return null; } };
+const day = (d) => (d ? new Date(d).toISOString().slice(0, 10) : null);
+const text = (v, max) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max) : '');
+
+/** The root cause of a board or page failure, from its last error. */
+export function failureCause(error, status = null) {
+  const e = String(error ?? '');
+  if (status === 'suspect_empty') return 'Board reads empty';
+  if (/HTTP (404|410)\b/.test(e)) return 'Gone (404)';
+  if (/HTTP (401|403)\b/.test(e)) return 'Blocked (401/403)';
+  if (/HTTP 429\b/.test(e)) return 'Rate limited (429)';
+  if (/ENOTFOUND|certificate|EAI_AGAIN/i.test(e)) return 'Site unreachable';
+  if (/HTTP 5\d\d|timed? ?out|aborted|ECONN|fetch failed/i.test(e)) return 'Server errors or timeouts';
+  return 'Other errors';
+}
+
+/**
+ * What a check of a research find's own site says: confirmed (a board or careers page found from
+ * its site), guess (only a board guessed from its name), unreachable, or no_source.
+ */
+export function candidateState(entry) {
+  const own = (entry.boards ?? []).filter((b) => b.found_via !== 'name_probe');
+  const page = entry.careers_page;
+  if (own.length || (page && !isHomepage(page.final_url || page.url))) return 'confirmed';
+  if ((entry.boards ?? []).length) return 'guess';
+  if ((entry.errors ?? []).some((e) => BLOCKED.test(e))) return 'unreachable';
+  return 'no_source';
+}
+
+/** Why a company's worldwide evidence is weak, or null when it is fine (#162). */
+export function evidenceProblem(seed) {
+  const wh = seed?.worldwide_hiring ?? {};
+  if (wh.owner_check) return null;
+  if ((seed?.data_quality_flags ?? []).some((f) => CONFLICT_FLAGS.has(f))) return 'Sources disagree';
+  if (!wh.source_last_updated) return 'Undated evidence';
+  if (String(wh.source_last_updated) < FRESH_FROM) return 'Evidence older than 2024';
+  return null;
+}
+
+export function createReview(db, { discover, sync, note, edit, addRecord, taken, recheck, setWorldwide, readOverrides = () => ({}), fetchPage = getHtml, now = () => new Date(), log = console.error } = {}) {
+  const checking = new Set(); // candidate ids being checked
+  let cultureJob = null, lastCultureJob = null;
+
+  // ---------- employers research found (#144) ----------
+  async function candidate(id) {
+    const { rows: [c] } = await db.query('SELECT * FROM employer_candidates WHERE id = $1', [id]);
+    if (!c) throw new NotFound('No such employer in the queue');
+    return c;
+  }
+
+  /**
+   * Queues an employer research found, or counts it again if it is already known. Only the name
+   * and website are taken. Returns { id, state }: queued (new), pending, approved or rejected.
+   */
+  async function queueCandidate(input) {
+    const name = text(input?.name, 120);
+    const id = slug(name);
+    const website = (() => { try { const u = new URL(String(input?.website)); return /^https?:$/.test(u.protocol) ? u.origin + '/' : null; } catch { return null; } })();
+    const host = website && hostOf(website);
+    if (!id) throw new BadInput('Name needs at least one letter or digit');
+    if (!host) throw new BadInput('Website is not a URL');
+    const again = () => db.query(
+      `UPDATE employer_candidates SET seen = seen + 1, last_seen = now() WHERE id = $1 OR host = $2 RETURNING id, status`, [id, host],
+    );
+    let { rows: [hit] } = await again();
+    if (hit) return { id: hit.id, state: hit.status };
+    const { rowCount } = await db.query(
+      `INSERT INTO employer_candidates (id, name, website, host, next_check_at) VALUES ($1, $2, $3, $4, now()) ON CONFLICT DO NOTHING`,
+      [id, name, website, host],
+    );
+    if (!rowCount) { ({ rows: [hit] } = await again()); return { id: hit?.id ?? id, state: hit?.status ?? 'pending' }; }
+    const { done } = startCandidateCheck(id);
+    return { id, state: 'queued', done };
+  }
+
+  /** Checks a queued employer's own site in the background. */
+  function startCandidateCheck(id) {
+    if (checking.has(id)) throw new Conflict('Already checking this employer');
+    checking.add(id);
+    const done = (async () => {
+      const c = await candidate(id);
+      await db.query(`UPDATE employer_candidates SET check_state = 'checking' WHERE id = $1`, [id]);
+      const record = newCompanyRecord({ name: c.name, website: c.website }, scanDay());
+      let r;
+      try { r = await discover(record); } catch (err) { r = { boards: [], page: null, errors: [`discovery failed: ${err.message}`] }; }
+      r = await applyOverride(r, readOverrides()[id]);
+      const entry = boardEntry(record, r, scanDay());
+      const state = candidateState(entry);
+      const found = state === 'confirmed' || state === 'guess';
+      // An employer that cannot be confirmed yet is tried again later, less often each time.
+      const wait = RETRY_DAYS[Math.min(c.checks, RETRY_DAYS.length - 1)];
+      await db.query(
+        `UPDATE employer_candidates SET check_state = $2::text, discovery = CASE WHEN $3::boolean THEN $4::jsonb ELSE discovery END,
+                last_error = $5, checks = checks + 1, checked_at = now(),
+                next_check_at = CASE WHEN $2::text = 'confirmed' THEN NULL ELSE now() + make_interval(days => $6::int) END
+          WHERE id = $1`,
+        [id, state, found, entry, found ? null : (entry.errors ?? []).slice(0, 3).join('; ').slice(0, 500) || null, wait],
+      );
+      return state;
+    })().catch(async (err) => {
+      log(err);
+      await db.query(`UPDATE employer_candidates SET check_state = 'unreachable', last_error = $2 WHERE id = $1`, [id, err.message.slice(0, 500)]).catch(() => {});
+      return 'unreachable';
+    }).finally(() => checking.delete(id));
+    return { done };
+  }
+
+  /** Checks again the pending employers whose retry is due (the hourly job calls this). */
+  async function retryDue({ limit = 20 } = {}) {
+    const { rows } = await db.query(
+      `SELECT id FROM employer_candidates WHERE status = 'pending' AND check_state <> 'checking' AND next_check_at <= now() ORDER BY next_check_at LIMIT $1`, [limit],
+    );
+    const states = [];
+    for (const r of rows) if (!checking.has(r.id)) states.push(await startCandidateCheck(r.id).done);
+    return { checked: states.length, confirmed: states.filter((s) => s === 'confirmed').length };
+  }
+
+  async function recheckCandidate(id) {
+    const c = await candidate(id);
+    if (c.status !== 'pending') throw new Conflict('Only a pending employer is checked');
+    const r = startCandidateCheck(id);
+    await note('recheck_employer', id);
+    return { id, checking: true, done: r.done };
+  }
+
+  /** Puts a confirmed employer on the public list. Approving twice makes one company. */
+  async function approve(id, input = {}) {
+    const reason = text(input.reason, 500);
+    const c = await candidate(id);
+    if (c.status === 'approved') return { id, companyId: c.company_id, already: true };
+    if (c.status !== 'pending') throw new Conflict('That employer was rejected; reopen it first');
+    if (c.check_state !== 'confirmed') throw new BadInput('Not confirmed yet: no job board or careers page was found on its own site. Check again, or add it by hand if you know better.');
+    // Claim it first, so two approvals at once add it once.
+    const { rowCount } = await db.query(
+      `UPDATE employer_candidates SET status = 'approved', decided_at = now(), reason = $2, company_id = id WHERE id = $1 AND status = 'pending' AND check_state = 'confirmed'`,
+      [id, reason || null],
+    );
+    if (!rowCount) return { id, companyId: (await candidate(id)).company_id, already: true };
+    // Already on the list under its id (added by hand meanwhile): one company, nothing added.
+    if (await taken(id)) {
+      await note('approve_employer', id, { merged: true });
+      return { id, companyId: id, merged: true };
+    }
+    const on = scanDay();
+    const record = newCompanyRecord({
+      name: c.name, website: c.website, status: 'requires_verification', via: 'research',
+      note: `Found through owner research; its own site checked and approved on ${on}. Worldwide hiring not yet checked.`,
+    }, on);
+    // Its own careers page is public and first-party; anything research returned is not kept.
+    record.careers.careers_url = c.discovery?.careers_page?.url ?? null;
+    record.research_review = { on, decision: 'approved' };
+    try {
+      const r = await addRecord(record, { ...c.discovery, name: c.name, checked_on: on });
+      await note('approve_employer', id, { reason: reason || null });
+      return { id, companyId: r.id, done: r.done };
+    } catch (err) {
+      await db.query(`UPDATE employer_candidates SET status = 'pending', decided_at = NULL, company_id = NULL WHERE id = $1`, [id]);
+      throw err;
+    }
+  }
+
+  async function reject(id, input = {}) {
+    const reason = text(input.reason, 500);
+    if (!reason) throw new BadInput('Say why it is rejected');
+    const c = await candidate(id);
+    if (c.status === 'approved') throw new Conflict('It is already on the list; remove the company instead');
+    await db.query(`UPDATE employer_candidates SET status = 'rejected', decided_at = now(), reason = $2, next_check_at = NULL WHERE id = $1`, [id, reason]);
+    await note('reject_employer', id, { reason });
+    return { id, rejected: true };
+  }
+
+  /** Takes a rejected employer back into the queue and checks it again. */
+  async function reopen(id) {
+    const { rowCount } = await db.query(
+      `UPDATE employer_candidates SET status = 'pending', decided_at = NULL, reason = NULL, next_check_at = now() WHERE id = $1 AND status = 'rejected'`, [id],
+    );
+    if (!rowCount) throw new NotFound('That employer is not rejected');
+    await note('reopen_employer', id);
+    return { id, pending: true, done: checking.has(id) ? null : startCandidateCheck(id).done };
+  }
+
+  /** The owner added a company by hand: a pending research find of it is settled. */
+  async function settleCandidates(record) {
+    await db.query(
+      `UPDATE employer_candidates SET status = 'approved', decided_at = now(), reason = 'Added by hand', company_id = $1, next_check_at = NULL
+        WHERE status = 'pending' AND (id = $1 OR host = $2)`, [record.id, hostOf(record.website)],
+    );
+  }
+
+  /** A research import from before the queue, reviewed: it follows the usual rules from now on. */
+  async function confirmImport(companyId) {
+    const { rows: [e] } = await db.query('SELECT added FROM company_edits WHERE company_id = $1 AND added IS NOT NULL', [companyId]);
+    if (!e || !String(e.added.added_via ?? '').startsWith('research')) throw new NotFound('Not a research import');
+    await edit(companyId, { added: { ...e.added, research_review: { on: scanDay(), decision: 'kept' } } });
+    await sync(db);
+    await note('confirm_import', companyId);
+    await settle(`import:${companyId}`, 'import', companyId, { resolution: 'verified' });
+    return { id: companyId, reviewed: true };
+  }
+
+  // ---------- culture links (#162) ----------
+  /** Opens each culture link once; ones that fail go in the queue, ones that work again leave it. */
+  function checkCultureLinks({ only = null, concurrency = 6 } = {}) {
+    if (cultureJob) throw new Conflict('Already checking culture links');
+    const job = cultureJob = { startedAt: now().toISOString(), done: 0, total: 0, broken: 0 };
+    const finished = (async () => {
+      const { rows } = await db.query(
+        `SELECT id, links->>'culture' AS url FROM companies WHERE removed_at IS NULL AND links->>'culture' IS NOT NULL ${only ? 'AND id = ANY($1)' : ''} ORDER BY id`,
+        only ? [only] : [],
+      );
+      job.total = rows.length;
+      await pool(rows, concurrency, async (r) => {
+        let error = null;
+        try {
+          const { finalUrl } = await fetchPage(r.url, { timeoutMs: 15000, maxBytes: 200_000 });
+          // A culture page that now lands on the front page is gone too.
+          if (!isHomepage(r.url) && isHomepage(finalUrl)) error = `Now redirects to the front page (${finalUrl})`;
+        } catch (err) { error = err.message; }
+        job.done++;
+        const key = `culture:${r.id}`;
+        if (error) {
+          job.broken++;
+          const detail = { url: r.url, error: error.slice(0, 300), on: scanDay() };
+          await db.query(
+            `INSERT INTO review_items (key, kind, company_id, detail) VALUES ($1, 'culture', $2, $3)
+             ON CONFLICT (key) DO UPDATE SET detail = EXCLUDED.detail, updated_at = now(),
+               state = CASE WHEN review_items.state = 'resolved' AND review_items.signature IS DISTINCT FROM $4::text THEN 'open' ELSE review_items.state END,
+               opened_at = CASE WHEN review_items.state = 'resolved' AND review_items.signature IS DISTINCT FROM $4::text THEN now() ELSE review_items.opened_at END`,
+            [key, r.id, detail, r.url],
+          );
+        } else {
+          await db.query(
+            `UPDATE review_items SET state = 'resolved', resolution = 'recovered', resolved_at = now(), signature = $2, updated_at = now()
+              WHERE key = $1 AND state <> 'resolved'`, [key, r.url],
+          );
+        }
+      });
+    })().catch((err) => { job.error = err.message; log(err); }).finally(() => { lastCultureJob = { ...job, finishedAt: now().toISOString() }; cultureJob = null; });
+    return { job, done: finished };
+  }
+
+  // ---------- the queue (#162) ----------
+  /** Every problem found now, each { key, kind, companyId, cause, signature, ... }. */
+  async function found() {
+    const [cos, boards, pages, culture, reports, cands] = await Promise.all([
+      db.query(`SELECT c.id, c.name, c.website, c.seed, c.links,
+                       (SELECT count(*) FROM board_companies bc JOIN postings p ON p.board_id = bc.board_id AND p.closed_on IS NULL WHERE bc.company_id = c.id)::int AS open,
+                       e.discovery->'failed_check' AS failed_check
+                  FROM companies c LEFT JOIN company_edits e ON e.company_id = c.id WHERE c.removed_at IS NULL`),
+      db.query(`SELECT b.id, b.platform, b.token, b.last_status, b.last_error, b.consecutive_errors, b.consecutive_empty, b.last_ok_at,
+                       array_agg(bc.company_id ORDER BY bc.company_id) AS companies
+                  FROM boards b JOIN board_companies bc ON bc.board_id = b.id
+                 WHERE b.active AND (b.consecutive_errors >= 2 OR (b.last_status = 'suspect_empty' AND b.consecutive_empty >= 2))
+                 GROUP BY b.id`),
+      db.query(`SELECT p.company_id, p.url, p.final_url, p.last_error, p.last_ok_at, p.last_fetched_at FROM careers_pages p
+                  JOIN companies c ON c.id = p.company_id AND c.removed_at IS NULL
+                 WHERE p.last_status = 'error' AND (p.last_ok_at IS NULL OR p.last_ok_at < now() - interval '2 days')`),
+      db.query(`SELECT r.key, r.company_id, r.detail, c.links->>'culture' AS url FROM review_items r JOIN companies c ON c.id = r.company_id AND c.removed_at IS NULL
+                 WHERE r.kind = 'culture' AND r.state <> 'resolved'`),
+      db.query(`SELECT r.id, r.reason, r.note, r.title, r.issue_number, r.issue_url, r.created_at, r.posting_id,
+                       p.title AS posting_title, p.url AS posting_url, p.closed_on, p.workplace, p.location,
+                       (SELECT bc.company_id FROM board_companies bc WHERE bc.board_id = p.board_id ORDER BY bc.company_id LIMIT 1) AS company_id,
+                       (SELECT l.result FROM labels l WHERE l.posting_id = p.id AND l.kind = 'worldwide' AND l.source = 'owner' ORDER BY l.created_at DESC LIMIT 1) AS owner_label
+                  FROM listing_reports r LEFT JOIN postings p ON p.id = r.posting_id WHERE r.status = 'filed'`),
+      db.query(`SELECT * FROM employer_candidates WHERE status = 'pending'`),
+    ]);
+    const co = new Map(cos.rows.map((c) => [c.id, c]));
+    const ref = (id) => { const c = co.get(id); return c ? { id, name: c.name, website: c.website } : { id, name: id }; };
+    const items = [];
+
+    for (const c of cands.rows) {
+      const d = c.discovery ?? {};
+      items.push({
+        key: `employer:${c.id}`, kind: 'employer', companyId: null, candidateId: c.id,
+        cause: { checking: 'Being checked', unchecked: 'Not checked yet', confirmed: 'Confirmed on its own site', guess: 'Only a board guessed from its name', unreachable: 'Site could not be read', no_source: 'No job board or careers page found' }[c.check_state] ?? c.check_state,
+        title: c.name, company: { name: c.name, website: c.website },
+        detail: [
+          (d.boards ?? []).length ? `Board ${d.boards.map((b) => `${b.platform}/${b.token} (${b.open_jobs ?? '?'} open)`).join(', ')}` : null,
+          d.careers_page ? `Careers page ${d.careers_page.final_url || d.careers_page.url}` : null,
+          c.last_error ? `Last check: ${c.last_error}` : null,
+          `Found ${c.seen}× since ${day(c.first_seen)}`,
+          c.next_check_at ? `next check ${day(c.next_check_at)}` : null,
+        ].filter(Boolean).join(' · '),
+        sources: [{ label: 'Website', url: c.website }, ...(d.careers_page ? [{ label: 'Careers page', url: d.careers_page.final_url || d.careers_page.url }] : [])],
+        canApprove: c.check_state === 'confirmed', since: day(c.first_seen), signature: `${c.check_state}`, weight: c.check_state === 'confirmed' ? 1 : 0,
+      });
+    }
+
+    for (const c of cos.rows) {
+      const s = c.seed ?? {};
+      if (s.added_by_owner && String(s.added_via ?? '').startsWith('research') && !s.research_review) {
+        items.push({ key: `import:${c.id}`, kind: 'import', companyId: c.id, company: ref(c.id), cause: 'Imported by research before review',
+          title: c.name, detail: `Added ${s.added_by_owner}; ${c.open} open roles. Kept until you review it.`, sources: [{ label: 'Website', url: c.website }],
+          since: s.added_by_owner, signature: 'import', weight: c.open });
+      }
+      const why = evidenceProblem(s);
+      if (why) {
+        const wh = s.worldwide_hiring ?? {};
+        items.push({ key: `evidence:${c.id}`, kind: 'evidence', companyId: c.id, company: ref(c.id), cause: why, title: c.name,
+          detail: `${String(wh.status ?? 'no status').replace(/_/g, ' ')}, ${wh.confidence ?? 'unrated'} confidence, source dated ${wh.source_last_updated ?? 'never'} · ${c.open} open roles`,
+          sources: (wh.evidence ?? []).slice(0, 3).filter((e) => e?.url).map((e) => ({ label: e.source_name || 'Evidence', url: e.url })),
+          since: wh.source_last_updated ?? null, signature: `${wh.source_last_updated ?? ''}|${(s.data_quality_flags ?? []).filter((f) => CONFLICT_FLAGS.has(f)).join(',')}`, weight: c.open,
+          current: { status: wh.status ?? null, confidence: wh.confidence ?? null } });
+      }
+      if (c.failed_check) {
+        items.push({ key: `recheck:${c.id}`, kind: 'board', companyId: c.id, company: ref(c.id), cause: 'Re-check failed; last good kept', title: c.name,
+          detail: (c.failed_check.errors ?? []).join('; ').slice(0, 300), warning: `The re-check on ${c.failed_check.on} could not read anything. The board or page that last worked is still used.`,
+          sources: [{ label: 'Website', url: c.website }], since: c.failed_check.on, signature: c.failed_check.on, weight: c.open });
+      }
+    }
+
+    for (const b of boards.rows) {
+      const first = b.companies[0];
+      items.push({ key: `board:${b.platform}/${b.token.toLowerCase()}`, kind: 'board', companyId: first, company: ref(first), companies: b.companies.map(ref),
+        cause: failureCause(b.last_error, b.last_error ? null : b.last_status), title: `${b.platform}/${b.token}`,
+        detail: `${b.last_status}${b.consecutive_errors ? `, failed ${b.consecutive_errors} times in a row` : ''}${b.consecutive_empty >= 2 ? `, empty ${b.consecutive_empty} times` : ''}${b.last_error ? ` · ${String(b.last_error).slice(0, 200)}` : ''}`,
+        warning: b.last_ok_at ? `Last read cleanly ${day(b.last_ok_at)}; its roles from then are still shown.` : 'Never read cleanly.',
+        sources: [], since: day(b.last_ok_at), signature: day(b.last_ok_at) ?? 'never', weight: b.consecutive_errors });
+    }
+    for (const p of pages.rows) {
+      items.push({ key: `page:${p.company_id}`, kind: 'page', companyId: p.company_id, company: ref(p.company_id), cause: failureCause(p.last_error), title: ref(p.company_id).name,
+        detail: String(p.last_error ?? '').slice(0, 200), warning: p.last_ok_at ? `Last read cleanly ${day(p.last_ok_at)}.` : 'Never read cleanly.',
+        sources: [{ label: 'Careers page', url: p.final_url || p.url }], since: day(p.last_ok_at), signature: day(p.last_ok_at) ?? 'never', weight: co.get(p.company_id)?.open ?? 0 });
+    }
+    for (const r of culture.rows) {
+      // A link the owner or the weekly re-check changed since it failed is no longer the problem.
+      if (r.url !== r.detail?.url) continue;
+      items.push({ key: r.key, kind: 'culture', companyId: r.company_id, company: ref(r.company_id), cause: /HTTP (404|410)\b|front page|ENOTFOUND/.test(r.detail.error) ? 'Link is gone' : 'Link could not be read',
+        title: ref(r.company_id).name, detail: r.detail.error, sources: [{ label: 'Culture link', url: r.detail.url }], since: r.detail.on, signature: r.detail.url, weight: 0, current: { culture: r.url } });
+    }
+    for (const r of reports.rows) {
+      const state = r.posting_id == null ? 'A role from outside the database: check it by its link.'
+        : r.closed_on ? `The role closed on ${day(r.closed_on)}.`
+          : `Still open${r.workplace ? `, board says ${r.workplace}` : ''}${r.location ? ` (${r.location})` : ''}${r.owner_label ? `; your label: ${r.owner_label.scope}` : ''}.`;
+      items.push({ key: `report:${r.id}`, kind: 'report', companyId: r.company_id, company: r.company_id ? ref(r.company_id) : null,
+        cause: REPORT_REASONS[r.reason]?.label ?? r.reason, title: r.posting_title || r.title || 'Reported role',
+        detail: `${r.note ? `“${r.note}” · ` : ''}Now: ${state}`, issue: r.issue_url ? { number: r.issue_number, url: r.issue_url } : null,
+        sources: r.posting_url ? [{ label: 'Posting', url: r.posting_url }] : [], since: day(r.created_at), signature: `${day(r.closed_on) ?? ''}|${r.workplace ?? ''}|${r.owner_label?.scope ?? ''}`, weight: 1 });
+    }
+    return items;
+  }
+
+  /** The queue: open problems grouped by kind and cause, deferred ones, and the measures. */
+  async function queue() {
+    const items = await found();
+    const { rows } = await db.query('SELECT * FROM review_items');
+    const row = new Map(rows.map((r) => [r.key, r]));
+    const today = scanDay();
+    // First sight of a problem is remembered; a resolved one that changed since comes back.
+    const fresh = items.filter((i) => !row.has(i.key));
+    if (fresh.length) {
+      await db.query(
+        `INSERT INTO review_items (key, kind, company_id) SELECT * FROM unnest($1::text[], $2::text[], $3::text[]) ON CONFLICT (key) DO NOTHING`,
+        [fresh.map((i) => i.key), fresh.map((i) => i.kind), fresh.map((i) => i.companyId ?? null)],
+      );
+    }
+    const back = items.filter((i) => row.get(i.key)?.state === 'resolved' && row.get(i.key).signature !== i.signature);
+    if (back.length) {
+      await db.query(`UPDATE review_items SET state = 'open', resolution = NULL, resolved_at = NULL, opened_at = now(), updated_at = now() WHERE key = ANY($1)`, [back.map((i) => i.key)]);
+    }
+    // A problem that is no longer found has been dealt with, by the owner or by itself.
+    const current = new Set(items.map((i) => i.key));
+    const gone = rows.filter((r) => r.state !== 'resolved' && !current.has(r.key));
+    for (const r of gone) {
+      const resolution = r.kind === 'board' || r.kind === 'page' ? 'recovered' : r.kind === 'evidence' || r.kind === 'culture' ? 'corrected' : r.kind === 'employer' || r.kind === 'import' ? 'decided' : 'gone';
+      await db.query(`UPDATE review_items SET state = 'resolved', resolution = $2, resolved_at = now(), updated_at = now() WHERE key = $1`, [r.key, resolution]);
+    }
+    const { rows: fresh2 } = await db.query('SELECT key, state, defer_until::text, opened_at, note, resolution FROM review_items');
+    const cur = new Map(fresh2.map((r) => [r.key, r]));
+    const open = [], deferred = [];
+    for (const i of items) {
+      const r = cur.get(i.key);
+      if (r?.state === 'resolved') continue;
+      const item = { ...i, openedAt: day(r?.opened_at) ?? today, note: r?.note ?? null };
+      if (r?.state === 'deferred' && r.defer_until > today) deferred.push({ ...item, deferUntil: r.defer_until });
+      else open.push(item);
+    }
+    // Most-read employers first; then the longest-standing.
+    const order = (a, b) => (b.weight - a.weight) || String(a.since ?? '').localeCompare(String(b.since ?? ''));
+    const groups = [];
+    for (const kind of KINDS) {
+      const of = open.filter((i) => i.kind === kind);
+      const weight = (c) => of.filter((i) => i.cause === c).reduce((n, i) => n + i.weight, 0);
+      const causes = [...new Set(of.map((i) => i.cause))].sort((a, b) => weight(b) - weight(a));
+      for (const cause of causes) groups.push({ kind, cause, items: of.filter((i) => i.cause === cause).sort(order) });
+    }
+    const { rows: [m] } = await db.query(
+      `SELECT count(*)::int AS active,
+              count(*) FILTER (WHERE seed#>>'{worldwide_hiring,owner_check}' IS NOT NULL OR seed#>>'{worldwide_hiring,source_last_updated}' >= $1)::int AS dated,
+              count(*) FILTER (WHERE seed#>>'{worldwide_hiring,source_last_updated}' IS NULL AND seed#>>'{worldwide_hiring,owner_check}' IS NULL)::int AS undated
+         FROM companies WHERE removed_at IS NULL`, [FRESH_FROM],
+    );
+    const { rows: [rec] } = await db.query(
+      `SELECT count(*)::int AS opened, count(*) FILTER (WHERE state = 'resolved')::int AS resolved,
+              count(*) FILTER (WHERE resolution = 'recovered')::int AS recovered
+         FROM review_items WHERE opened_at > now() - interval '90 days'`,
+    );
+    const oldest = open.slice().sort((a, b) => String(a.openedAt).localeCompare(String(b.openedAt)))[0] ?? null;
+    const { rows: recent } = await db.query(
+      `SELECT key, kind, resolution, note, resolved_at, previous FROM review_items WHERE state = 'resolved' AND resolved_at IS NOT NULL ORDER BY resolved_at DESC LIMIT 15`,
+    );
+    const { rows: rejected } = await db.query(`SELECT id, name, website, reason, decided_at FROM employer_candidates WHERE status = 'rejected' ORDER BY decided_at DESC LIMIT 30`);
+    return {
+      groups, deferred,
+      rejected: rejected.map((r) => ({ ...r, decided_at: day(r.decided_at) })),
+      recent: recent.map((r) => ({ ...r, resolved_at: day(r.resolved_at) })),
+      culture: { job: cultureJob, last: lastCultureJob },
+      measures: {
+        active: m.active, dated: m.dated, undated: m.undated,
+        open: open.length, deferred: deferred.length,
+        oldest: oldest ? { key: oldest.key, title: oldest.title, openedAt: oldest.openedAt } : null,
+        opened90: rec.opened, resolved90: rec.resolved, recovered90: rec.recovered,
+      },
+    };
+  }
+
+  async function itemNow(key) {
+    const item = (await found()).find((i) => i.key === key);
+    if (!item) throw new NotFound('That problem is no longer in the queue');
+    return item;
+  }
+  async function settle(key, kind, companyId, { state = 'resolved', resolution = null, note: why = null, signature = null, previous = null, deferUntil = null } = {}) {
+    await db.query(
+      `INSERT INTO review_items (key, kind, company_id, state, resolution, note, signature, previous, defer_until, resolved_at)
+       VALUES ($1, $2, $3, $4::text, $5, $6::text, $7, $8::jsonb, $9::date, CASE WHEN $4::text = 'resolved' THEN now() END)
+       ON CONFLICT (key) DO UPDATE SET state = $4::text, resolution = $5, note = coalesce($6::text, review_items.note), signature = $7,
+         previous = coalesce($8::jsonb, review_items.previous), defer_until = $9::date, resolved_at = CASE WHEN $4::text = 'resolved' THEN now() END, updated_at = now()`,
+      [key, kind, companyId, state, resolution, why, signature, previous, deferUntil],
+    );
+  }
+
+  /** Puts a problem off for some days. */
+  async function defer(key, input = {}) {
+    const days = Number(input.days ?? 14);
+    if (!Number.isInteger(days) || days < 1 || days > MAX_DEFER_DAYS) throw new BadInput(`days is 1 to ${MAX_DEFER_DAYS}`);
+    const i = await itemNow(key);
+    const until = new Date(now().getTime() + days * 86_400_000).toISOString().slice(0, 10);
+    await settle(key, i.kind, i.companyId, { state: 'deferred', note: text(input.note, 500) || null, signature: i.signature, deferUntil: until });
+    await note('review_defer', key, { until });
+    return { key, deferUntil: until };
+  }
+
+  /** Marks a problem dealt with: verified as fine, corrected elsewhere, or not worth fixing. */
+  async function resolve(key, input = {}) {
+    const resolution = input.resolution ?? 'verified';
+    if (!RESOLUTIONS.includes(resolution)) throw new BadInput(`resolution is one of ${RESOLUTIONS.join(', ')}`);
+    const i = await itemNow(key);
+    await settle(key, i.kind, i.companyId, { resolution, note: text(input.note, 500) || null, signature: i.signature });
+    await note('review_resolve', key, { resolution });
+    return { key, resolution };
+  }
+
+  async function reopenItem(key) {
+    const { rowCount } = await db.query(`UPDATE review_items SET state = 'open', defer_until = NULL, resolution = NULL, resolved_at = NULL, updated_at = now() WHERE key = $1 AND state <> 'open'`, [key]);
+    if (!rowCount) throw new NotFound('Nothing to reopen');
+    return { key };
+  }
+
+  /** Checks the source again: the board and page by discovery and a scan, a culture link by opening it. */
+  async function recheckItem(key) {
+    const i = await itemNow(key);
+    if (i.kind === 'employer') return recheckCandidate(i.candidateId);
+    if (i.kind === 'culture') { const r = checkCultureLinks({ only: [i.companyId] }); return { key, checking: true, done: r.done }; }
+    if (!i.companyId) throw new BadInput('Nothing to check again for this one');
+    const r = await recheck(i.companyId);
+    return { key, checking: true, done: r.done };
+  }
+
+  /** The owner's correction: worldwide evidence (#162) or a culture link. Keeps what was there before. */
+  async function correct(key, input = {}) {
+    const i = await itemNow(key);
+    if (i.kind === 'evidence') {
+      const { rows: [c] } = await db.query('SELECT seed FROM companies WHERE id = $1', [i.companyId]);
+      const before = c?.seed?.worldwide_hiring ?? null;
+      await setWorldwide(i.companyId, input);
+      const previous = before && { status: before.status, confidence: before.confidence, source_last_updated: before.source_last_updated ?? null, evidence: (before.evidence ?? []).slice(0, 5) };
+      await settle(key, i.kind, i.companyId, { resolution: 'corrected', note: text(input.note, 500) || null, signature: i.signature, previous });
+      return { key, corrected: true };
+    }
+    if (i.kind === 'culture') {
+      let url = null;
+      if (input.culture) {
+        try { const u = new URL(String(input.culture)); if (!/^https?:$/.test(u.protocol)) throw new Error(); url = u.href; } catch { throw new BadInput('Culture link must be a URL starting with https://'); }
+      }
+      await edit(i.companyId, { links: { culture: url } });
+      await sync(db);
+      await settle(key, i.kind, i.companyId, { resolution: 'corrected', note: url ? null : 'Link removed', signature: i.signature, previous: { culture: i.current?.culture ?? null } });
+      await note('correct_culture', i.companyId, { culture: url });
+      return { key, corrected: true, culture: url };
+    }
+    throw new BadInput('Correct this one from the company’s owner tools, then mark it verified');
+  }
+
+  return {
+    queueCandidate, approve, reject, reopen, recheckCandidate, retryDue, settleCandidates, confirmImport,
+    checkCultureLinks, queue, defer, resolve, reopenItem, recheckItem, correct,
+  };
+}

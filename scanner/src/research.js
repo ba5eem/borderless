@@ -4,14 +4,18 @@
 //   - each user's provider settings and custom MCP servers (rows are always scoped to the user);
 //   - connection tests and tool discovery (SSRF-guarded, no AI, see mcp.js);
 //   - run tickets: which providers and tools a run may use, within each provider's daily cap;
-//   - run stats for reliability tracking;
+//     a ticket holds a slot until it is started, given back or expires (#164);
+//   - run stats for reliability, cost and what each provider adds (#165, #167);
+//   - compatibility checks per provider (#163, compat.js);
 //   - adding the companies research finds to the master list, so the hourly scan covers them.
 // No secrets are stored or accepted: Claude keys and provider tokens stay in the browser.
 
 import crypto from 'node:crypto';
 import { PRESETS, presetById, NEVER } from './providers.js';
 import { discover as discoverMcp, checkUrl, UnsafeUrl, McpError, TOOL_NAME } from './mcp.js';
-import { slug, BadInput, NotFound as NotFoundR } from './admin.js';
+import { validate } from './compat.js';
+import { slug, BadInput, Conflict, NotFound as NotFoundR } from './admin.js';
+import { tx } from './db.js';
 
 export class Forbidden extends Error {}
 
@@ -20,7 +24,22 @@ const MAX_TERMS = 6;
 const TESTS_PER_MIN = 6;
 const COMPANIES_PER_CALL = 25;
 const COMPANIES_PER_DAY = 150;
+// A ticket not started within this long is freed: the tab closed, or the run stopped and could
+// not say so (signed out). Longer than a whole run takes. A started run never finished after
+// ABANDON_MIN is marked abandoned: it may have been billed, so its slot stays used.
+const RESERVE_MIN = 20;
+const ABANDON_MIN = 60;
+// States that hold a daily slot (migration 011).
+const HOLDS = `('reserved', 'started', 'finished', 'abandoned')`;
 
+/** Strips anything shaped like a key or token from text that is stored or shown (#165). */
+export function scrub(text) {
+  return String(text ?? '')
+    .replace(/sk-ant-[A-Za-z0-9_-]+/g, '[key]')
+    .replace(/\b(bearer|token|authorization)(\s*[:=]?\s*)[A-Za-z0-9._~+/-]{12,}=*/gi, '$1$2[token]')
+    .replace(/([?&][^=&#\s]*(key|token|secret|auth|sig)[^=&#\s]*=)[^&#\s]+/gi, '$1[redacted]')
+    .replace(/\b[A-Za-z0-9_-]{40,}\b/g, '[redacted]');
+}
 // Job boards and aggregators: their host is not the employer's website.
 const NOT_EMPLOYER = /(^|\.)(greenhouse\.io|lever\.co|ashbyhq\.com|workable\.com|smartrecruiters\.com|myworkdayjobs\.com|workday\.com|bamboohr\.com|recruitee\.com|breezy\.hr|jobvite\.com|icims\.com|teamtailor\.com|personio\.(de|com)|rippling\.com|rippling-ats\.com|pinpointhq\.com|homerun\.co|join\.com|jazzhr\.com|applytojob\.com|gem\.com|dover\.com|wellfound\.com|angel\.co|linkedin\.com|indeed\.com|glassdoor\.com|ziprecruiter\.com|himalayas\.app|jobicy\.com|hiringcafe\.com|jobradar\.ai|devglobaljobs\.com|remoteok\.com|weworkremotely\.com|remotive\.com|otta\.com|welcometothejungle\.com|google\.com|notion\.site|notion\.so|github\.io|ycombinator\.com|workatastartup\.com)$/i;
 
@@ -28,7 +47,7 @@ const hostOf = (u) => { try { return new URL(u).hostname.toLowerCase().replace(/
 const cleanStr = (v, max) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max) : '');
 const httpsUrl = (v) => { try { const u = new URL(String(v)); return u.protocol === 'https:' || u.protocol === 'http:' ? u.href : null; } catch { return null; } };
 
-export function createResearch(db, { admin, discover = discoverMcp, now = () => new Date() } = {}) {
+export function createResearch(db, { admin, discover = discoverMcp, now = () => new Date(), testsPerMin = TESTS_PER_MIN } = {}) {
   const testTimes = new Map(); // userId → recent test timestamps
 
   // ---------- access ----------
@@ -51,16 +70,43 @@ export function createResearch(db, { admin, discover = discoverMcp, now = () => 
     const { rows: r } = await db.query('SELECT * FROM mcp_providers WHERE user_id = $1 ORDER BY created_at', [userId]);
     return new Map(r.map((x) => [x.id, x]));
   }
+  /** Frees tickets never started and marks started runs that never finished (#164). */
+  async function reconcile(c, userId) {
+    await c.query(
+      `UPDATE research_runs SET state = 'expired', skip_reason = coalesce(skip_reason, 'never started')
+        WHERE user_id = $1 AND state = 'reserved' AND started_at < now() - make_interval(mins => $2)`, [userId, RESERVE_MIN]);
+    await c.query(
+      `UPDATE research_runs SET state = 'abandoned'
+        WHERE user_id = $1 AND state = 'started' AND dispatched_at < now() - make_interval(mins => $2)`, [userId, ABANDON_MIN]);
+  }
+  // Runs: providers actually contacted. Skips (given back, expired) are counted apart and are
+  // never errors; abandoned runs are unknown, not errors (#167).
   async function stats(userId) {
+    await reconcile(db, userId);
     const { rows: r } = await db.query(
       `SELECT provider_id,
-              count(*)::int AS runs,
-              count(*) FILTER (WHERE ok IS FALSE)::int AS errors,
-              count(*) FILTER (WHERE started_at >= date_trunc('day', now()))::int AS today,
+              count(*) FILTER (WHERE state IN ('started', 'finished', 'abandoned'))::int AS runs,
+              count(*) FILTER (WHERE state = 'finished')::int AS finished,
+              count(*) FILTER (WHERE state = 'finished' AND ok IS FALSE)::int AS errors,
+              count(*) FILTER (WHERE state IN ('released', 'expired'))::int AS skipped,
+              count(*) FILTER (WHERE state = 'abandoned')::int AS unknown,
+              count(*) FILTER (WHERE state IN ${HOLDS} AND started_at >= date_trunc('day', now()))::int AS today,
               coalesce(sum(results), 0)::int AS results, coalesce(sum(kept), 0)::int AS kept,
               coalesce(sum(ineligible), 0)::int AS ineligible,
-              percentile_cont(0.5) WITHIN GROUP (ORDER BY latency_ms)::int AS median_ms,
-              coalesce(sum(usd), 0)::float AS usd
+              percentile_cont(0.5) WITHIN GROUP (ORDER BY latency_ms) FILTER (WHERE state = 'finished' AND ok)::int AS median_ms,
+              coalesce(sum(usd), 0)::float AS usd,
+              coalesce(sum(usd) FILTER (WHERE started_at >= date_trunc('day', now())), 0)::float AS usd_today,
+              count(usd) FILTER (WHERE usd > 0)::int AS priced,
+              min(usd) FILTER (WHERE usd > 0)::float AS usd_min,
+              percentile_cont(0.5) WITHIN GROUP (ORDER BY usd) FILTER (WHERE usd > 0)::float AS usd_med,
+              max(usd) FILTER (WHERE usd > 0)::float AS usd_max,
+              (array_agg(model ORDER BY started_at DESC) FILTER (WHERE model IS NOT NULL))[1] AS model,
+              count(*) FILTER (WHERE evaluated_at IS NOT NULL)::int AS evaluated,
+              coalesce(sum(eligible), 0)::int AS eligible, coalesce(sum(unique_new), 0)::int AS unique_new,
+              coalesce(sum(dupes), 0)::int AS dupes, coalesce(sum(unresolved), 0)::int AS unresolved,
+              coalesce(sum(stale), 0)::int AS stale,
+              coalesce(sum(usd) FILTER (WHERE evaluated_at IS NOT NULL), 0)::float AS usd_evaluated,
+              min(started_at) AS since
          FROM research_runs WHERE user_id = $1 AND started_at > now() - interval '14 days' GROUP BY provider_id`, [userId]);
     return new Map(r.map((x) => [x.provider_id, x]));
   }
@@ -77,6 +123,7 @@ export function createResearch(db, { admin, discover = discoverMcp, now = () => 
       enabled: row?.enabled ?? false,
       readOnlyOnly: row?.read_only_only ?? true,
       allowedTools: row ? row.allowed_tools : preset.tools,
+      reviewedTools: preset?.reviewed ?? null,
       maxRunsDay: row?.max_runs_day ?? 6,
       searchTerms: row?.search_terms ?? [],
       tools,
@@ -84,6 +131,9 @@ export function createResearch(db, { admin, discover = discoverMcp, now = () => 
       lastCheckAt: row?.last_check_at ?? null,
       lastStatus: row?.last_status ?? null,
       lastError: row?.last_error ?? null,
+      validation: row?.validation ?? null,
+      validatedAt: row?.validated_at ?? null,
+      compat: preset?.compat ?? null,
       terms: preset?.terms ?? 'A server you added. Its own terms apply; you are responsible for having the right to use it this way.',
       termsUrl: preset?.termsUrl ?? null,
       attribution: preset?.attribution ?? `via ${row?.name ?? 'custom server'}`,
@@ -123,19 +173,37 @@ export function createResearch(db, { admin, discover = discoverMcp, now = () => 
     );
   }
 
+  /**
+   * Why a tool can't be turned on for a provider, or null if it can. `p` has preset, tools (the
+   * last tools/list, or null), readOnlyOnly, authKind and lastStatus. The same rules decide what
+   * a user may pick, what a test keeps and what a run ticket carries.
+   */
+  function toolProblem(name, p) {
+    if (typeof name !== 'string' || !TOOL_NAME.test(name)) return 'Bad tool name';
+    if (NEVER.test(name)) return `${name} can act on an account or spend money, so it can't be turned on`;
+    const preset = p.preset ? presetById(p.preset) : null;
+    // Presets: only the job-search tools reviewed for that server, whatever the toggle says.
+    if (preset && !preset.reviewed.includes(name)) return `${name} is not one of the job-search tools reviewed for ${preset.name}`;
+    const known = Array.isArray(p.tools) ? p.tools.find((t) => t.name === name) : undefined;
+    if (Array.isArray(p.tools) && !known) return `${name} is not one of this server's tools; test the connection again`;
+    if (preset) return null;
+    if (known) return p.readOnlyOnly && !known.readOnly ? `${name} is not marked read-only` : null;
+    // A custom server that lists its tools only with a token: the token stays in the browser, so
+    // Borderless can't see the list. The user may name tools from the server's documentation, but
+    // only with the read-only check off, since nothing here can confirm it.
+    if (p.authKind !== 'bearer' || p.lastStatus !== 'auth_required') return 'Test the connection first, so Borderless can check the tools';
+    if (p.readOnlyOnly) return `${name} can't be checked as read-only without the token; turn off “Read-only tools only” to allow it by name`;
+    return null;
+  }
+  const rowTools = (row) => ({ preset: row.preset, tools: row.tools, readOnlyOnly: row.read_only_only, authKind: row.auth_kind, lastStatus: row.last_status });
+
   /** Checks a tool list a user wants to allow against what the server has and the safety rules. */
-  function cleanTools(list, row, readOnlyOnly) {
+  function cleanTools(list, p) {
     if (!Array.isArray(list) || list.length > 50) throw new BadInput('allowedTools is a list of tool names');
-    const known = Array.isArray(row?.tools) ? new Map(row.tools.map((t) => [t.name, t])) : null;
     const out = [];
     for (const name of list) {
-      if (typeof name !== 'string' || !TOOL_NAME.test(name)) throw new BadInput('Bad tool name');
-      if (NEVER.test(name)) throw new BadInput(`${name} can act on an account or spend money, so it can't be turned on`);
-      if (known) {
-        const t = known.get(name);
-        if (!t) throw new BadInput(`${name} is not one of this server's tools; test the connection again`);
-        if (readOnlyOnly && !t.readOnly) throw new BadInput(`${name} is not marked read-only`);
-      }
+      const problem = toolProblem(name, p);
+      if (problem) throw new BadInput(problem);
       if (!out.includes(name)) out.push(name);
     }
     return out;
@@ -148,12 +216,13 @@ export function createResearch(db, { admin, discover = discoverMcp, now = () => 
     const set = {};
     if (patch.enabled !== undefined) set.enabled = !!patch.enabled;
     if (patch.readOnlyOnly !== undefined) set.read_only_only = !!patch.readOnlyOnly;
-    const ro = set.read_only_only ?? cur.read_only_only;
-    if (patch.allowedTools !== undefined) set.allowed_tools = cleanTools(patch.allowedTools, cur, ro);
-    else if (set.read_only_only === true && Array.isArray(cur.tools)) {
-      const ok = new Set(cur.tools.filter((t) => t.readOnly).map((t) => t.name));
-      set.allowed_tools = cur.allowed_tools.filter((n) => ok.has(n));
+    if (patch.authKind !== undefined && !preset) {
+      if (!['none', 'bearer'].includes(patch.authKind)) throw new BadInput('authKind is none or bearer');
+      set.auth_kind = patch.authKind;
     }
+    const next = { ...rowTools(cur), readOnlyOnly: set.read_only_only ?? cur.read_only_only, authKind: set.auth_kind ?? cur.auth_kind };
+    if (patch.allowedTools !== undefined) set.allowed_tools = cleanTools(patch.allowedTools, next);
+    else if (set.read_only_only !== undefined || set.auth_kind !== undefined) set.allowed_tools = cur.allowed_tools.filter((n) => !toolProblem(n, next));
     if (patch.maxRunsDay !== undefined) {
       const n = Number(patch.maxRunsDay);
       if (!Number.isInteger(n) || n < 0 || n > 48) throw new BadInput('maxRunsDay is 0 to 48');
@@ -164,10 +233,6 @@ export function createResearch(db, { admin, discover = discoverMcp, now = () => 
       set.search_terms = patch.searchTerms.map((t) => cleanStr(t, 80)).filter(Boolean).slice(0, MAX_TERMS);
     }
     if (patch.name !== undefined && !preset) set.name = cleanStr(patch.name, 60) || cur.name;
-    if (patch.authKind !== undefined && !preset) {
-      if (!['none', 'bearer'].includes(patch.authKind)) throw new BadInput('authKind is none or bearer');
-      set.auth_kind = patch.authKind;
-    }
     const cols = Object.keys(set);
     if (cols.length) {
       await db.query(
@@ -196,48 +261,70 @@ export function createResearch(db, { admin, discover = discoverMcp, now = () => 
     return (await list(user)).providers.find((p) => p.id === id);
   }
 
-  /** Revokes a custom server: its row and run history go. Presets go back to their defaults. */
+  /** Revokes a custom server: its row and run history go. Presets go back to their defaults
+   *  (their run history stays, so the daily cap still counts today's runs). */
   async function remove(user, id) {
-    await find(user, id);
-    await db.query('DELETE FROM mcp_providers WHERE user_id = $1 AND id = $2', [user.userId, id]);
+    const { preset } = await find(user, id);
+    await tx(db, async (c) => {
+      await c.query('DELETE FROM mcp_providers WHERE user_id = $1 AND id = $2', [user.userId, id]);
+      if (!preset) await c.query('DELETE FROM research_runs WHERE user_id = $1 AND provider_id = $2', [user.userId, id]);
+    });
     return { id, removed: true };
   }
 
   async function test(user, id) {
     const { preset, row } = await find(user, id);
     const recent = (testTimes.get(user.userId) ?? []).filter((t) => Date.now() - t < 60_000);
-    if (recent.length >= TESTS_PER_MIN) throw new BadInput('Too many tests; wait a minute');
+    if (recent.length >= testsPerMin) throw new BadInput('Too many tests; wait a minute');
     recent.push(Date.now()); testTimes.set(user.userId, recent);
     if (preset && !row) await ensureRow(user, preset);
     const url = row?.url ?? preset.url;
-    let result, status, error = null;
+    let result, status, error = null, thrown = null;
     try {
       result = await discover(url);
       status = result.status;
     } catch (err) {
       status = 'error';
+      thrown = err;
       error = err instanceof UnsafeUrl || err instanceof McpError ? err.message : 'The test failed';
       result = { tools: null, serverInfo: null };
     }
-    const tools = status === 'ok' ? result.tools : null;
+    const cur = (await rows(user.userId)).get(id);
+    const v = validate({ preset: preset?.id ?? null, authKind: cur.auth_kind, allowedTools: cur.allowed_tools, tools: cur.tools },
+      thrown ? { error: thrown.kind ? thrown : { message: error } } : { result });
+    // A preset whose approved tools went missing keeps its last good tool list and selection:
+    // the change is shown for review instead of quietly taking effect (#163).
+    const keepLastGood = preset && v.status === 'changed' && v.missing.length && Array.isArray(cur.tools);
+    const tools = status === 'ok' && !keepLastGood ? result.tools : null;
     // Keep only allowed tools that still exist and pass the rules.
     let allowedTools;
-    const cur = (await rows(user.userId)).get(id);
-    if (tools) {
-      const byName = new Map(tools.map((t) => [t.name, t]));
-      allowedTools = cur.allowed_tools.filter((n) => byName.has(n) && !NEVER.test(n) && (!cur.read_only_only || byName.get(n).readOnly));
-    }
+    if (tools) allowedTools = cur.allowed_tools.filter((n) => !toolProblem(n, { ...rowTools(cur), tools }));
+    const at = new Date().toISOString();
     await db.query(
       `UPDATE mcp_providers SET tools = coalesce($3, tools), server_info = coalesce($4, server_info), last_check_at = now(),
-              last_status = $5, last_error = $6, allowed_tools = coalesce($7, allowed_tools), updated_at = now()
+              last_status = $5, last_error = $6, allowed_tools = coalesce($7, allowed_tools), validation = $8,
+              validated_at = CASE WHEN $9 THEN now() ELSE validated_at END, updated_at = now()
         WHERE user_id = $1 AND id = $2`,
-      [user.userId, id, tools ? JSON.stringify(tools) : null, result.serverInfo ? JSON.stringify(result.serverInfo) : null, status, error, allowedTools ?? null],
+      [user.userId, id, tools ? JSON.stringify(tools) : null, result.serverInfo ? JSON.stringify(result.serverInfo) : null, status, error, allowedTools ?? null,
+        JSON.stringify({ ...v, at }), v.status === 'verified'],
     );
-    return { status, error, ms: result.ms ?? null, serverInfo: result.serverInfo, toolCount: tools?.length ?? null, provider: (await list(user)).providers.find((p) => p.id === id) };
+    return { status, error, validation: v.status, ms: result.ms ?? null, serverInfo: result.serverInfo, toolCount: result.tools?.length ?? null, provider: (await list(user)).providers.find((p) => p.id === id) };
   }
 
   // ---------- runs ----------
-  /** Which of the asked-for providers may run now, with the tools they may use. */
+  /** Today's slots a provider holds, after freeing stale tickets. Call with its provider row locked. */
+  async function used(c, userId, providerId) {
+    await reconcile(c, userId);
+    const { rows: [{ n }] } = await c.query(
+      `SELECT count(*)::int AS n FROM research_runs WHERE user_id = $1 AND provider_id = $2 AND state IN ${HOLDS} AND started_at >= date_trunc('day', now())`, [userId, providerId]);
+    return n;
+  }
+
+  /**
+   * Which of the asked-for providers may run now, with the tools they may use. Each ticket holds
+   * a slot (reserved); the browser starts it just before it contacts the provider, or gives it
+   * back. Tickets neither started nor given back free themselves after RESERVE_MIN.
+   */
   async function startRun(user, ids) {
     const { providers } = await list(user);
     const want = Array.isArray(ids) && ids.length ? new Set(ids.map(String)) : null;
@@ -245,10 +332,19 @@ export function createResearch(db, { admin, discover = discoverMcp, now = () => 
     for (const p of providers) {
       if (want && !want.has(p.id)) continue;
       if (!p.enabled) { if (want) skipped.push({ id: p.id, reason: 'off' }); continue; }
-      const tools = p.allowedTools.filter((n) => !NEVER.test(n) && (!p.readOnlyOnly || !p.tools || p.tools.find((t) => t.name === n)?.readOnly));
+      // Tools a check found gone stay out until the list is reviewed (#163).
+      const gone = new Set(p.validation?.status === 'changed' ? p.validation.missing ?? [] : []);
+      const tools = p.allowedTools.filter((n) => !toolProblem(n, p) && !gone.has(n));
       if (!tools.length) { skipped.push({ id: p.id, reason: 'no tools allowed' }); continue; }
-      if ((p.stats?.today ?? 0) >= p.maxRunsDay) { skipped.push({ id: p.id, reason: `daily limit of ${p.maxRunsDay} runs reached` }); continue; }
-      const { rows: [r] } = await db.query('INSERT INTO research_runs (user_id, provider_id) VALUES ($1, $2) RETURNING id', [user.userId, p.id]);
+      // Check the cap and take a slot in one step: the provider's row is locked, so runs started
+      // at the same time from other tabs or devices wait and then see this one.
+      const r = await tx(db, async (c) => {
+        const { rows: [row] } = await c.query('SELECT max_runs_day FROM mcp_providers WHERE user_id = $1 AND id = $2 FOR UPDATE', [user.userId, p.id]);
+        if (!row) return null;
+        if (await used(c, user.userId, p.id) >= row.max_runs_day) return null;
+        return (await c.query('INSERT INTO research_runs (user_id, provider_id) VALUES ($1, $2) RETURNING id', [user.userId, p.id])).rows[0];
+      });
+      if (!r) { skipped.push({ id: p.id, reason: `daily limit of ${p.maxRunsDay} runs reached` }); continue; }
       tickets.push({
         runId: String(r.id), id: p.id, name: p.name, url: p.url, authKind: p.authKind, tools,
         searchTerms: p.searchTerms, attribution: p.attribution, link: p.link, retentionDays: p.retentionDays, cacheHours: p.cacheHours,
@@ -257,19 +353,110 @@ export function createResearch(db, { admin, discover = discoverMcp, now = () => 
     return { tickets, skipped };
   }
 
+  const runIdOk = (runId) => { if (!/^\d{1,18}$/.test(String(runId))) throw new BadInput('runId'); };
+  const int = (v, max = 1e9) => (Number.isFinite(Number(v)) ? Math.max(0, Math.min(max, Math.round(Number(v)))) : null);
+
+  /**
+   * The browser is about to contact the provider: the ticket's slot is now a billable attempt.
+   * A ticket that expired meanwhile gets its slot back only if the provider still has room.
+   * → { ok: true }, or Conflict when it can no longer run.
+   */
+  async function dispatchRun(user, runId) {
+    await gate(user);
+    runIdOk(runId);
+    const off = await tx(db, async (c) => {
+      const { rows: [run] } = await c.query('SELECT provider_id, state FROM research_runs WHERE id = $1 AND user_id = $2', [runId, user.userId]);
+      if (!run) throw new NotFoundR('No such run');
+      const { rows: [prov] } = await c.query('SELECT max_runs_day, enabled FROM mcp_providers WHERE user_id = $1 AND id = $2 FOR UPDATE', [user.userId, run.provider_id]);
+      const { rows: [cur] } = await c.query('SELECT state FROM research_runs WHERE id = $1 FOR UPDATE', [runId]);
+      if (cur.state === 'started') return false;
+      if (!prov?.enabled) {
+        // Given back (kept, unlike a throw inside the transaction), then refused below.
+        if (cur.state === 'reserved') await c.query(`UPDATE research_runs SET state = 'released', skip_reason = 'turned off' WHERE id = $1`, [runId]);
+        return true;
+      }
+      if (cur.state === 'expired') {
+        if (await used(c, user.userId, run.provider_id) >= prov.max_runs_day) throw new Conflict(`Daily limit of ${prov.max_runs_day} runs reached`);
+      } else if (cur.state !== 'reserved') throw new Conflict('This run ticket was already used or given back');
+      await c.query(`UPDATE research_runs SET state = 'started', dispatched_at = now(), skip_reason = NULL WHERE id = $1`, [runId]);
+      return false;
+    });
+    if (off) throw new Conflict('This provider was turned off');
+    return { ok: true };
+  }
+
+  /** Gives back a ticket that was never started: a deliberate skip, not a failure (#164). */
+  async function releaseRun(user, runId, reason) {
+    await gate(user);
+    runIdOk(runId);
+    const r = await db.query(
+      `UPDATE research_runs SET state = 'released', skip_reason = $3 WHERE id = $1 AND user_id = $2 AND state IN ('reserved', 'expired') RETURNING id`,
+      [runId, user.userId, scrub(cleanStr(reason, 120)) || 'skipped'],
+    );
+    if (!r.rowCount) {
+      const { rows: [x] } = await db.query('SELECT state FROM research_runs WHERE id = $1 AND user_id = $2', [runId, user.userId]);
+      if (!x) throw new NotFoundR('No such run');
+      return { ok: true, state: x.state };
+    }
+    return { ok: true, state: 'released' };
+  }
+
   async function finishRun(user, runId, s = {}) {
     await gate(user);
-    if (!/^\d{1,18}$/.test(String(runId))) throw new BadInput('runId');
-    const int = (v, max = 1e9) => (Number.isFinite(Number(v)) ? Math.max(0, Math.min(max, Math.round(Number(v)))) : null);
+    runIdOk(runId);
+    // The request never left the browser (no connection to Anthropic) and nothing was billed:
+    // the provider was not contacted, so this is a skip and the slot is free again (#164).
+    if (s.notSent === true && !(Number(s.usd) > 0) && !(Number(s.inputTokens) > 0)) {
+      const r = await db.query(
+        `UPDATE research_runs SET state = 'released', skip_reason = $3, finished_at = now()
+          WHERE id = $1 AND user_id = $2 AND finished_at IS NULL AND state IN ('reserved', 'started')`,
+        [runId, user.userId, scrub(cleanStr(`not sent: ${s.error ?? 'no connection'}`, 120))],
+      );
+      if (!r.rowCount) throw new NotFoundR('No such run');
+      return { ok: true, state: 'released' };
+    }
+    // A ticket finished without being started (older browsers) counts as started now. Error text
+    // is scrubbed of anything shaped like a key or token before it is stored.
     const r = await db.query(
-      `UPDATE research_runs SET finished_at = now(), ok = $3, error = $4, latency_ms = $5, results = $6, kept = $7, ineligible = $8,
+      `UPDATE research_runs SET state = 'finished', finished_at = now(), dispatched_at = coalesce(dispatched_at, now()), ok = $3, error = $4, latency_ms = $5, results = $6, kept = $7, ineligible = $8,
               input_tokens = $9, output_tokens = $10, cache_tokens = $11, usd = $12, model = $13
-        WHERE id = $1 AND user_id = $2 AND finished_at IS NULL`,
-      [runId, user.userId, !!s.ok, s.error ? cleanStr(s.error, 300) : null, int(s.latencyMs, 600_000), int(s.results, 10_000), int(s.kept, 10_000), int(s.ineligible, 10_000),
+        WHERE id = $1 AND user_id = $2 AND finished_at IS NULL AND state IN ('reserved', 'started', 'abandoned', 'expired')`,
+      [runId, user.userId, !!s.ok, s.error ? scrub(cleanStr(s.error, 300)) : null, int(s.latencyMs, 600_000), int(s.results, 10_000), int(s.kept, 10_000), int(s.ineligible, 10_000),
         int(s.inputTokens), int(s.outputTokens), int(s.cacheTokens), Number.isFinite(Number(s.usd)) ? Math.max(0, Math.min(100, Number(s.usd))) : null, cleanStr(s.model, 60) || null],
     );
     if (!r.rowCount) throw new NotFoundR('No such run');
     return { ok: true };
+  }
+
+  /**
+   * What each provider added to a finished run, counted in the browser after every provider had
+   * answered (#167). Aggregates only; each run is evaluated once.
+   */
+  async function evaluateRuns(user, list) {
+    await gate(user);
+    if (!Array.isArray(list) || list.length > 50) throw new BadInput('runs is a list');
+    let n = 0;
+    for (const e of list) {
+      runIdOk(e?.runId);
+      const r = await db.query(
+        `UPDATE research_runs SET kept = coalesce($3, kept), eligible = $4, unique_new = $5, dupes = $6, unresolved = $7, stale = $8, evaluated_at = now()
+          WHERE id = $1 AND user_id = $2 AND state = 'finished' AND ok AND evaluated_at IS NULL`,
+        [e.runId, user.userId, int(e.kept, 10_000), int(e.eligible, 10_000), int(e.unique, 10_000), int(e.dupes, 10_000), int(e.unresolved, 10_000), int(e.stale, 10_000)],
+      );
+      n += r.rowCount;
+    }
+    return { ok: true, evaluated: n };
+  }
+
+  /** The last 14 days of runs, newest first: usage and outcome per run, never results (#165). */
+  async function history(user) {
+    await gate(user);
+    await reconcile(db, user.userId);
+    const { rows: r } = await db.query(
+      `SELECT id::text, provider_id, state, started_at, dispatched_at, finished_at, ok, error, skip_reason, latency_ms, results, kept,
+              input_tokens, output_tokens, cache_tokens, usd::float AS usd, model, eligible, unique_new, dupes
+         FROM research_runs WHERE user_id = $1 AND started_at > now() - interval '14 days' ORDER BY started_at DESC, id DESC LIMIT 200`, [user.userId]);
+    return { runs: r };
   }
 
   // ---------- companies research found ----------
@@ -287,10 +474,11 @@ export function createResearch(db, { admin, discover = discoverMcp, now = () => 
   }
 
   /**
-   * Adds companies found by research to the master list (owner only). Each is checked like an
-   * owner-added company: its job board is discovered and scanned, and the hourly scan covers it
-   * from then on. Companies with no followable board drop out on their own (curation).
-   * Only the company's identity is taken from research, never a provider's listings.
+   * Queues companies found by research for the owner's review (owner only, issue #144). Each
+   * waits, private, in the admin's review queue while its own site is checked for a job board or
+   * careers page; only the owner's approval puts it on the public list. Only the company's name
+   * and website are taken from research: never a provider's listings, posting links or which
+   * provider found it.
    */
   async function addCompanies(user, list) {
     await gate(user);
@@ -298,43 +486,38 @@ export function createResearch(db, { admin, discover = discoverMcp, now = () => 
     if (!admin) throw new Error('admin not configured');
     if (!Array.isArray(list)) throw new BadInput('companies is a list');
     const { rows: [{ n }] } = await db.query(
-      `SELECT count(*)::int AS n FROM admin_log WHERE action = 'research_add_company' AND at > now() - interval '1 day'`,
+      `SELECT count(*)::int AS n FROM admin_log WHERE action IN ('research_add_company', 'research_queue_company') AND at > now() - interval '1 day'`,
     );
     let room = Math.max(0, COMPANIES_PER_DAY - n);
     const known = await knownCompanies();
-    const added = [], skipped = [];
+    const queued = [], skipped = [];
+    const site = (u) => { const x = httpsUrl(u); return x && !NOT_EMPLOYER.test(hostOf(x) ?? '') ? new URL(x).origin + '/' : null; };
     for (const raw of list.slice(0, COMPANIES_PER_CALL)) {
       const name = cleanStr(raw?.name, 120);
-      const provider = cleanStr(raw?.provider, 40);
-      const jobUrl = httpsUrl(raw?.jobUrl);
-      let website = httpsUrl(raw?.website);
-      if (website && NOT_EMPLOYER.test(hostOf(website) ?? '')) website = null;
-      if (!website && jobUrl && !NOT_EMPLOYER.test(hostOf(jobUrl) ?? '')) website = new URL(jobUrl).origin + '/';
+      // The employer's site as a tool gave it, else the site a posting was on if that is the
+      // employer's own (a job board's is not). Only the site's root is kept, never the posting.
+      const given = httpsUrl(raw?.website);
+      const website = (given && !NOT_EMPLOYER.test(hostOf(given) ?? '') ? given : null) ?? site(raw?.postingSite ?? raw?.jobUrl);
       const id = slug(name);
       const host = website ? hostOf(website) : null;
       if (!name || !id) { skipped.push({ name, reason: 'no name' }); continue; }
       if (known.ids.has(id) || known.names.has(id) || (host && known.hosts.has(host))) { skipped.push({ name, reason: 'already on the list' }); continue; }
       if (!website) { skipped.push({ name, reason: 'no company website found' }); continue; }
       if (!room) { skipped.push({ name, reason: 'daily limit reached' }); continue; }
-      const atsJobs = jobUrl && NOT_EMPLOYER.test(hostOf(jobUrl) ?? '') && !/himalayas|jobicy|hiringcafe|jobradar|devglobaljobs|linkedin|indeed|glassdoor|ziprecruiter|wellfound|angel\.co|remoteok|weworkremotely|remotive|otta|welcometothejungle/i.test(hostOf(jobUrl)) ? jobUrl : null;
       try {
-        const r = await admin.addCompany({
-          name, website, jobs_url: atsJobs ?? undefined,
-          evidence_url: raw?.worldwide && jobUrl ? jobUrl : undefined,
-          status: 'requires_verification',
-          note: `Found through owner research${provider ? ` (${provider})` : ''} on ${now().toISOString().slice(0, 10)}. Worldwide hiring not yet checked.`,
-          via: provider ? `research:${provider}` : 'research',
-        });
-        await db.query('INSERT INTO admin_log (action, target, detail) VALUES ($1, $2, $3)', ['research_add_company', r.id, { provider, jobUrl }]);
-        added.push({ id: r.id, name });
-        known.ids.add(r.id); known.names.add(r.id); if (host) known.hosts.add(host);
+        const r = await admin.queueCandidate({ name, website });
+        known.ids.add(r.id); known.names.add(id); if (host) known.hosts.add(host);
+        if (r.state !== 'queued') { skipped.push({ name, reason: { pending: 'already waiting for review', rejected: 'rejected before', approved: 'already on the list' }[r.state] ?? r.state }); continue; }
+        await db.query('INSERT INTO admin_log (action, target, detail) VALUES ($1, $2, $3)', ['research_queue_company', r.id, { website }]);
+        queued.push({ id: r.id, name });
         room--;
       } catch (err) {
         skipped.push({ name, reason: err.message });
       }
     }
-    return { added, skipped };
+    // `added` stays for older pages: nothing research finds is listed until the owner approves it.
+    return { added: [], queued, skipped };
   }
 
-  return { list, update, addCustom, remove, test, startRun, finishRun, addCompanies, gate };
+  return { list, update, addCustom, remove, test, startRun, dispatchRun, releaseRun, finishRun, evaluateRuns, history, addCompanies, gate };
 }

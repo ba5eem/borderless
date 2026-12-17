@@ -3,11 +3,13 @@
 // "remote" is limited to a country (#83), which job system it uses (#80), and the actions:
 // Apply, Read, Prep timer, Open in Éleve, Applied and what came back (#72, #74, #77).
 
-import { h, safeUrl } from './dom.js';
+import { h, safeUrl, fmtDay } from './dom.js';
 import { SENIORITY_LABEL, EMPLOYMENT_LABEL, salaryText } from './facts.js';
 import { OUTCOMES, durText, agoText } from './tracker.js';
 import { openInEleve } from './eleve.js';
 import { reportButton } from './report.js';
+import { placesOf } from './filters.js';
+import { linkOf, resolveLink, lookupFailed } from './links.js';
 
 export const PLATFORM = { greenhouse: 'Greenhouse', lever: 'Lever', ashby: 'Ashby', workable: 'Workable', recruitee: 'Recruitee', smartrecruiters: 'SmartRecruiters', breezy: 'Breezy', teamtailor: 'Teamtailor', workday: 'Workday', rippling: 'Rippling', bamboohr: 'BambooHR', pinpoint: 'Pinpoint', gem: 'Gem', homerun: 'Homerun', jobvite: 'Jobvite', icims: 'iCIMS', personio: 'Personio', jazzhr: 'JazzHR', hiringcafe: 'HiringCafe' };
 // Job systems recognised from a careers link, for companies Borderless reads off a page.
@@ -44,23 +46,76 @@ export const FRESH_STEPS = [
 export function ageDays(j, now = Date.now()) {
   const d = j.posted || j.posted_on || j.firstSeen || j.first_seen;
   if (!d) return null;
-  return Math.max(0, (now - Date.parse(d.length === 10 ? d + 'T00:00:00Z' : d)) / DAY);
+  const t = Date.parse(String(d).length === 10 ? d + 'T00:00:00Z' : d);
+  return Number.isFinite(t) ? Math.max(0, (now - t) / DAY) : null;
 }
+/** Whether a posting's age comes from the day Borderless first saw it rather than a posted date. */
+const fromFirstSeen = (j) => j.postedSource === 'first_seen' || !(j.posted || j.posted_on);
 export function freshClass(j, now) {
   const a = ageDays(j, now);
   if (a === null) return { cls: 'f5', tip: 'No posted date', age: null };
   const [, cls, tip] = FRESH_STEPS.find(([max]) => a < max);
-  return { cls, tip, age: a };
+  return { cls, tip: fromFirstSeen(j) ? tip.replace(/^Posted/, 'First seen') : tip, age: a };
+}
+
+const isDay = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d ?? '') && Number.isFinite(Date.parse(d + 'T00:00:00Z'));
+/**
+ * The date shown on a role and where it came from (issue #135): the employer's date, a date
+ * counted back from "Posted 3 days ago", the day Borderless first saw it, or unknown.
+ */
+export function postedLabel(j) {
+  const day = j.posted ?? j.posted_on ?? null;
+  const source = j.postedSource ?? (day ? (j.postedApprox ? 'relative' : 'board') : null);
+  if (!isDay(day) || !source) return { text: 'undated', tip: 'The board gives no posted date', source: null };
+  if (source === 'relative') return { text: '~' + fmtDay(day), tip: 'Approximate: the board only says how many days ago it was posted.', source };
+  if (source === 'first_seen') return { text: 'seen ' + fmtDay(day), tip: 'First seen by Borderless on this day. The board gives no posted date, so it may have been posted a little earlier.', source };
+  return { text: fmtDay(day), tip: 'Posted date from the job board.', source };
+}
+
+// ---------- coverage (issue #132) ----------
+const when = (t) => (t ? new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '');
+/** What a company's numbers rest on: when its board or careers page was last read, and how that went. */
+export function coverageText(cov) {
+  if (!cov) return '';
+  switch (cov.state) {
+    case 'unchecked': return 'Not read yet: the scan has not reached it, so the number of roles is unknown.';
+    case 'failed': return 'Could not be read yet, so the number of roles is unknown.';
+    case 'stale': return `The last read failed; these numbers are from the last good read, ${when(cov.checkedAt)}.`;
+    case 'truncated': return `Read ${when(cov.checkedAt)}, but the board lists more roles than were read.`;
+    case 'gone': return 'The careers address now leads to the front page.';
+    default: return `Checked ${when(cov.checkedAt)}.`;
+  }
 }
 export const ageText = (a) => (a === null ? 'undated' : a < 1 ? 'today' : a < 2 ? '1d ago' : a < 14 ? `${Math.floor(a)}d ago` : a < 60 ? `${Math.floor(a / 7)}w ago` : `${Math.floor(a / 30)}mo ago`);
 
+// ---------- workplace (issues #134, #169) ----------
+/**
+ * remote, hybrid, onsite, or null when nothing says. The board's own hybrid or onsite flag wins
+ * over the location line ("Remote / London", or Remote, OR the city), and hybrid or office
+ * wording in the location wins over a remote flag.
+ */
+export function workplaceOf(j) {
+  const w = String(j?.workplace || '').toLowerCase(), loc = String(j?.location || '');
+  if (w === 'hybrid' || w === 'onsite') return w;
+  if (/\bhybrid\b/i.test(loc)) return 'hybrid';
+  if (/\b(on-?site|in[- ]office|in[- ]person)\b/i.test(loc)) return 'onsite';
+  if (w === 'remote' || /\b(remote|anywhere|worldwide|global(ly)?)\b/i.test(loc)) return 'remote';
+  return null;
+}
+/** For "Remote only": hides hybrid and office roles; a role with no workplace stated stays. */
+export const isRemoteRole = (j) => { const w = workplaceOf(j); return w !== 'hybrid' && w !== 'onsite'; };
+
 // ---------- remote limits (issue #83) ----------
 const norm = (s) => String(s || '').toLowerCase().trim();
-/** Whether a limit still lets you apply, from your ✦ profile: yes, maybe (US work rights) or no. */
+/**
+ * Whether a limit still lets you apply, from your ✦ profile: yes, maybe or no. Maybe is US work
+ * rights from abroad, or no country set yet: then nothing is ruled out by place (#129).
+ */
 export function limitFits(limit, profile) {
   if (!limit) return 'yes';
   const where = norm(limit.where);
-  const mine = [norm(profile?.livesIn), ...(profile?.regions ?? []).map(norm)].filter(Boolean);
+  const mine = placesOf(profile);
+  if (!mine.length) return 'maybe';
   if (mine.some((m) => where === m || where.split(', ').includes(m) || (m.length > 2 && where.includes(m)))) return 'yes';
   if (where === 'united states' && profile?.usAuthorized) return 'maybe';
   return 'no';
@@ -73,7 +128,7 @@ export function factChips(facts, { profile, platform } = {}) {
   if (f.limit) {
     const fit = limitFits(f.limit, profile);
     const label = f.limit.scope === 'country' ? `${f.limit.where === 'United States' ? 'US' : f.limit.where} only` : `${f.limit.where} only`;
-    chips.push(h('span', { class: `fx lim l-${fit}`, title: `Remote is limited to ${f.limit.where}${fit === 'yes' ? ', which matches your profile' : fit === 'maybe' ? '; you said you can work for US employers' : ''}.\n“${f.limit.quote}”` }, '⌖ ', label));
+    chips.push(h('span', { class: `fx lim l-${fit}`, title: `Remote is limited to ${f.limit.where}${fit === 'yes' ? ', which matches your profile' : fit === 'maybe' ? (placesOf(profile).length ? '; you said you can work for US employers, but check whether it also asks you to live there' : '; set the country you work from (✦ Settings) to check it') : ''}.\n“${f.limit.quote}”` }, '⌖ ', label));
   }
   if (f.years) chips.push(h('span', { class: 'fx', title: `Asks for at least ${f.years} years of experience` }, `${f.years}+ yrs`));
   if (f.seniority) chips.push(h('span', { class: 'fx', title: 'Seniority, read from the title' }, SENIORITY_LABEL[f.seniority]));
@@ -85,31 +140,98 @@ export function factChips(facts, { profile, platform } = {}) {
 
 // ---------- actions ----------
 /**
- * The action buttons for a job. `job`: { id?, key?, title, company, companyName, url, cats, platform, source }.
- * ctx: { tracker, openPosting?, onChange }
+ * One job record for every view (issue #152): a company panel row, a row of the /api/open index
+ * (Matches, Opportunities) or a careers-page role. Its tracker key, link and job system are the
+ * same wherever the posting is shown. `link` is the official link when the row itself has none.
+ */
+export function jobFrom(p, { company = null, companyName = '', link = null, page = null } = {}) {
+  const id = p.id ?? null;
+  const url = safeUrl(p.url) ?? safeUrl(link) ?? (id !== null ? linkOf(id) : null) ?? (page ? safeUrl(page) : null);
+  return {
+    id, title: p.title, company: company ?? p.companies?.[0] ?? null, companyName, url,
+    // A careers-page role without its own link shares the page's (#141).
+    ...(id === null && page && !safeUrl(p.url) ? { sharedUrl: true } : {}),
+    cats: p.cats ?? [], platform: p.platform ?? null,
+  };
+}
+
+const tracked = (job) => job.id !== null && job.id !== undefined && !job.source;
+
+/**
+ * Apply for a posting whose link is not loaded yet (Matches, Opportunities): the tab opens at
+ * once, so pop-up blockers allow it, and goes to the official link once it is found. A failed
+ * lookup closes the tab and says so; a blocked tab leaves a plain link to click. Neither marks
+ * anything applied: "Mark applied" is the only way to say you did.
+ */
+function applyLater(job, tracker, onChange, cls) {
+  const btn = h('button', { class: cls, type: 'button', title: 'Look up the posting on the company’s site and open it. Come back and press “Mark applied” once you have applied.',
+    onclick: async () => {
+      const win = window.open('about:blank', '_blank');
+      btn.disabled = true; btn.textContent = 'Opening…';
+      const url = await resolveLink(job.id);
+      btn.disabled = false;
+      if (!url) {
+        win?.close();
+        btn.textContent = 'Apply ↗ ⟳';
+        btn.title = lookupFailed(job.id) ? 'This posting is no longer on the board, so there is no link to open. Read it here, or report it as closed.' : 'The link could not be looked up. Click to try again, or Read the posting.';
+        return;
+      }
+      if (win) { win.opener = null; win.location.href = url; tracker.open({ ...job, url }, 'apply'); }
+      btn.replaceWith(h('a', { class: cls, href: url, target: '_blank', rel: 'noopener noreferrer', title: win ? 'Opened in a new tab. Come back and press “Mark applied” once you have applied.' : 'Your browser blocked the new tab. Click to open the posting.',
+        onclick: () => { tracker.open({ ...job, url }, 'apply'); onChange?.(); } }, win ? 'Apply ↗' : 'Open posting ↗'));
+      if (win) onChange?.();
+    } }, 'Apply ↗');
+  return btn;
+}
+
+/**
+ * Apply for one job: the official link, or a button that looks it up first, or a note saying
+ * why there is none. `cls` styles it for the layout (the phone uses its own buttons).
+ */
+export function applyControl(job, { tracker, onChange, cls = 'jb apply' }) {
+  if (!safeUrl(job.url) && tracked(job) && linkOf(job.id)) job = { ...job, url: linkOf(job.id) };
+  const url = safeUrl(job.url);
+  if (url) return h('a', { class: cls, href: url, target: '_blank', rel: 'noopener noreferrer', title: 'Open the posting on the company’s site. Come back and press “Mark applied” once you have applied.',
+    onclick: () => { tracker.open(job, 'apply'); onChange?.(); } }, 'Apply ↗');
+  if (tracked(job)) return applyLater(job, tracker, onChange, cls);
+  return h('span', { class: cls.replace(/\bapply\b/, '') + ' off', title: 'No link to this posting: the careers page lists the title only. Open the company’s careers page to apply.' }, 'No link');
+}
+
+/**
+ * The action buttons for a job, the same in every view (issue #152): Apply, Read, Prep, Open in
+ * Éleve, Mark applied and Report, with what came back once applied. An action a role cannot
+ * have says why instead of disappearing. `job`: { id?, key?, title, company, companyName, url,
+ * cats, platform, source }. ctx: { tracker, openPosting?, onChange, reportReason? }
  * Apply only opens the posting. It used to mark the role applied too, which counted every
  * posting you looked at as an application; "Mark applied" is now the only way to say you did.
  */
 export function jobActions(job, ctx) {
   const { tracker, openPosting, onChange } = ctx;
+  // A tracked posting whose link this list did not carry: use the one looked up since.
+  if (!safeUrl(job.url) && tracked(job) && linkOf(job.id)) job = { ...job, url: linkOf(job.id) };
   const r = tracker.get(job);
   const applied = !!r?.appliedAt;
   const url = safeUrl(job.url);
   const out = [];
-  if (url) out.push(h('a', { class: 'jb apply', href: url, target: '_blank', rel: 'noopener noreferrer', title: 'Open the posting on the company’s site. Come back and press “Mark applied” once you have applied.',
-    onclick: () => { tracker.open(job, 'apply'); onChange?.(); } }, 'Apply ↗'));
-  if (openPosting && job.id !== null && job.id !== undefined && !job.source) out.push(h('button', { class: 'jb', type: 'button', title: 'Read the whole posting here', onclick: () => { tracker.open(job, 'read'); openPosting(job.id); } }, 'Read'));
+  out.push(applyControl(job, { tracker, onChange }));
+  if (openPosting && tracked(job)) out.push(h('button', { class: 'jb', type: 'button', title: 'Read the whole posting here', onclick: () => { tracker.open(job, 'read'); openPosting(job.id); } }, 'Read'));
+  if (!applied && tracker.setSaved) {
+    const saved = !!r?.savedAt;
+    out.push(h('button', { class: 'jb save', type: 'button', 'aria-pressed': String(saved), title: saved ? 'Saved in Applications. Click to unsave.' : 'Save it to Applications to come back to, without applying (this browser only)',
+      onclick: () => { tracker.setSaved(job, !saved); onChange?.(); } }, saved ? '★ Saved' : '☆ Save'));
+  }
   if (!applied) {
     const running = !!r?.prepAt, ms = tracker.prepMs(r);
     out.push(h('button', { class: 'jb prep' + (running ? ' on' : ''), type: 'button', 'aria-pressed': String(running),
       title: running ? 'Prep timer running: click to pause. It stops when you mark the job applied.' : 'Start a prep timer for this application. Stats show how long each one takes.',
       onclick: () => { tracker.prep(job); onChange?.(); } }, running ? `⏱ ${durText(ms)}` : ms ? `⏱ Prep ${durText(ms)}` : '⏱ Prep'));
   }
-  out.push(h('button', { class: 'jb', type: 'button', title: 'Tailor your résumé to this posting in Éleve (opens eleve.cyclebyte.dev/app/ with the job filled in; nothing you paste there leaves your browser)',
-    onclick: () => { tracker.open(job, 'eleve'); openInEleve({ id: job.source ? null : job.id ?? null, title: job.title, company: job.companyName, url: job.url, jd: job.jd }); } }, 'Open in Éleve'));
+  out.push(h('button', { class: 'jb', type: 'button', title: tracked(job) || job.jd ? 'Tailor your résumé to this posting in Éleve (opens eleve.cyclebyte.dev/app/ with the job and its description filled in; nothing you paste there leaves your browser)'
+    : 'Tailor your résumé to this role in Éleve (opens eleve.cyclebyte.dev/app/ with the title and link filled in; there is no description to send, so paste it there)',
+  onclick: () => { tracker.open(job, 'eleve'); openInEleve({ id: tracked(job) ? job.id : null, title: job.title, company: job.companyName, url: job.url, jd: job.jd }); } }, 'Open in Éleve'));
   out.push(h('button', { class: 'jb', type: 'button', 'aria-pressed': String(applied), title: applied ? `Applied ${agoText(r.appliedAt)}${r.prepMs ? ` after ${durText(r.prepMs)} of prep` : ''}. Click to undo.` : 'Remember that you applied (this browser only)',
     onclick: () => { tracker.setApplied(job, !applied); onChange?.(); } }, applied ? 'Applied ✓' : 'Mark applied'));
-  out.push(reportButton(job, ctx));
+  out.push(reportButton(job, ctx.reportReason ? { ...ctx, reason: ctx.reportReason } : ctx));
   if (applied) {
     out.push(h('select', { class: 'se sm outcome o-' + (r.outcome || 'wait'), 'aria-label': 'What came back', title: 'What came back from this application. Feeds the response score in Stats.',
       onchange: (e) => { tracker.setOutcome(r.key, e.target.value); onChange?.(); } },

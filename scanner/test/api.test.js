@@ -11,17 +11,46 @@ import { connect, migrate, tx } from '../src/db.js';
 import { syncCatalog } from '../src/sync.js';
 import { applyBoardScan } from '../src/scan.js';
 import { createServer, CSP } from '../src/server.js';
-import { postedOn, monthsEnding } from '../src/api.js';
+import { postedOn, monthsEnding, isOpening, boardCoverage, pageCoverage } from '../src/api.js';
 import { deptOf } from '../src/depts.js';
 
-test('posted day: board date, Workday relative text, seen after the first scan, else unknown', () => {
-  assert.deepEqual(postedOn({ posted_on: '2026-03-04', first_seen: '2026-05-01' }, '2026-05-01'), { day: '2026-03-04', approx: false });
-  assert.deepEqual(postedOn({ posted_text: 'Posted Today', first_seen: '2026-05-10' }, '2026-05-01'), { day: '2026-05-10', approx: true });
-  assert.deepEqual(postedOn({ posted_text: 'Posted Yesterday', first_seen: '2026-05-01' }, '2026-05-01'), { day: '2026-04-30', approx: true });
-  assert.deepEqual(postedOn({ posted_text: 'Posted 12 Days Ago', first_seen: '2026-05-01' }, '2026-05-01'), { day: '2026-04-19', approx: true });
-  assert.deepEqual(postedOn({ posted_text: 'Posted 30+ Days Ago', first_seen: '2026-05-01' }, '2026-05-01'), { day: null, approx: false });
-  assert.deepEqual(postedOn({ first_seen: '2026-05-03' }, '2026-05-01'), { day: '2026-05-03', approx: false });
-  assert.deepEqual(postedOn({ first_seen: '2026-05-01' }, '2026-05-01'), { day: null, approx: false });
+test('posted day: board date, Workday relative text, seen after the first read, else unknown, each with its source', () => {
+  assert.deepEqual(postedOn({ posted_on: '2026-03-04', first_seen: '2026-05-01' }, '2026-05-01'), { day: '2026-03-04', approx: false, source: 'board' });
+  assert.deepEqual(postedOn({ posted_text: 'Posted Today', first_seen: '2026-05-10' }, '2026-05-01'), { day: '2026-05-10', approx: true, source: 'relative' });
+  assert.deepEqual(postedOn({ posted_text: 'Posted Yesterday', first_seen: '2026-05-01' }, '2026-05-01'), { day: '2026-04-30', approx: true, source: 'relative' });
+  assert.deepEqual(postedOn({ posted_text: 'Posted 12 Days Ago', first_seen: '2026-05-01' }, '2026-05-01'), { day: '2026-04-19', approx: true, source: 'relative' });
+  assert.deepEqual(postedOn({ posted_text: 'Posted 30+ Days Ago', first_seen: '2026-05-01' }, '2026-05-01'), { day: null, approx: false, source: null });
+  assert.deepEqual(postedOn({ first_seen: '2026-05-03' }, '2026-05-01'), { day: '2026-05-03', approx: false, source: 'first_seen' });
+  assert.deepEqual(postedOn({ first_seen: '2026-05-01' }, '2026-05-01'), { day: null, approx: false, source: null });
+  // Issue #135: seen on 2026-12-17 after a November baseline is a first-seen date, not a posted one.
+  assert.deepEqual(postedOn({ first_seen: '2026-12-17', baseline: false }), { day: '2026-12-17', approx: false, source: 'first_seen' });
+  assert.deepEqual(postedOn({ first_seen: '2026-11-02', baseline: true }), { day: null, approx: false, source: null });
+  // Issue #131: the baseline flag decides, not the calendar day of the first read.
+  assert.equal(postedOn({ first_seen: '2026-05-01', baseline: false }, '2026-05-01').source, 'first_seen');
+});
+
+test('openings: initial inventory and cut-short reads are not new; reopenings are', () => {
+  assert.equal(isOpening({ kind: 'opened', baseline: true }), false);
+  assert.equal(isOpening({ kind: 'opened', baseline: false }), true);
+  assert.equal(isOpening({ kind: 'opened', baseline: false, truncated: true }), false);
+  assert.equal(isOpening({ kind: 'reopened', baseline: true }), true);
+  assert.equal(isOpening({ kind: 'closed' }), false);
+});
+
+test('coverage tells unchecked, failed, stale, truncated and ok apart', () => {
+  const t = '2026-12-17T09:00:00.000Z', t2 = '2026-12-17T10:00:00.000Z';
+  assert.equal(boardCoverage([]), null);
+  assert.deepEqual(boardCoverage([{ last_status: null, last_ok_at: null }]), { state: 'unchecked', checkedAt: null });
+  assert.deepEqual(boardCoverage([{ last_status: 'error', last_ok_at: null }]), { state: 'failed', checkedAt: null });
+  assert.deepEqual(boardCoverage([{ last_status: 'ok', last_ok_at: t }]), { state: 'ok', checkedAt: t });
+  assert.deepEqual(boardCoverage([{ last_status: 'error', last_ok_at: t }]), { state: 'stale', checkedAt: t });
+  assert.deepEqual(boardCoverage([{ last_status: 'suspect_empty', last_ok_at: t }]), { state: 'stale', checkedAt: t });
+  assert.deepEqual(boardCoverage([{ last_status: 'truncated', last_ok_at: t2 }, { last_status: 'ok', last_ok_at: t }]), { state: 'truncated', checkedAt: t });
+  assert.deepEqual(boardCoverage([{ last_status: 'ok', last_ok_at: t }, { last_status: null, last_ok_at: null }]), { state: 'stale', checkedAt: t });
+  assert.deepEqual(pageCoverage({ last_status: 'error', last_ok_at: null }), { state: 'failed', checkedAt: null });
+  assert.deepEqual(pageCoverage({ last_status: 'error', last_ok_at: t }), { state: 'stale', checkedAt: t });
+  assert.deepEqual(pageCoverage({ last_status: 'ok', last_ok_at: t }), { state: 'ok', checkedAt: t });
+  assert.deepEqual(pageCoverage({ last_status: null, last_ok_at: null }), { state: 'unchecked', checkedAt: null });
 });
 
 test('months ending with a day cross the year', () => {
@@ -178,18 +207,24 @@ test('new postings: latest mark on a first visit, then open roles opened after i
   const first = await get('/api/postings/new');
   assert.equal(first.status, 200);
   assert.deepEqual(first.json.postings, []);
+  const { rows: [ev] } = await db.query('SELECT max(id)::int AS max FROM posting_events');
+  assert.equal(first.json.latest, ev.max, 'the mark is an event id');
+  // An old mark (a posting id) after the baseline night's last posting: only d, still open (b closed on night 2).
   const ids = (await get('/api/postings?state=all')).json.postings.map((p) => p.id);
-  assert.equal(first.json.latest, Math.max(...ids));
-  // After the baseline night's last id: only d, which is still open (b closed on night 2).
   const baselineMax = Math.min(...ids) + 2;
   const r = await get(`/api/postings/new?after=${baselineMax}`);
   assert.equal(r.json.total, 1);
   assert.deepEqual(r.json.postings.map((p) => p.url), ['https://jobs.test/d']);
   assert.deepEqual(r.json.postings[0].companies, ['acme']);
+  assert.equal(r.json.postings[0].reopened, false);
   assert.ok(r.json.postings[0].facts, 'new postings carry their facts');
   assert.equal(r.json.postings[0].fact_text, undefined, 'the description is not sent');
-  assert.equal((await get(`/api/postings/new?after=${first.json.latest}`)).json.total, 0);
+  assert.equal(r.json.through, r.json.latest, 'all of it was sent');
+  // From the very start: the baseline night is initial inventory, so still only d.
+  assert.deepEqual((await get('/api/postings/new?since=0')).json.postings.map((p) => p.url), ['https://jobs.test/d']);
+  assert.equal((await get(`/api/postings/new?since=${first.json.latest}`)).json.total, 0);
   assert.equal((await get('/api/postings/new?after=x')).status, 400);
+  assert.equal((await get('/api/postings/new?since=1&limit=x')).status, 400);
 });
 
 test('open list is compact rows with board to company map and an ETag', { skip }, async () => {
@@ -216,6 +251,30 @@ test('postings by ids return descriptions; bad id lists are refused', { skip }, 
   assert.equal((await get('/api/postings?ids=')).status, 400);
   assert.equal((await get('/api/postings?ids=1,x')).status, 400);
   assert.equal((await get(`/api/postings?ids=${Array.from({ length: 101 }, (_, i) => i + 1).join(',')}`)).status, 400);
+});
+
+test('posting briefs carry the official link, job system, dates and facts, without descriptions (#152, #168)', { skip }, async () => {
+  const { rows } = await db.query(`SELECT id, url FROM postings WHERE closed_on IS NULL ORDER BY id`);
+  const r = await get(`/api/postings/brief?ids=${rows.map((x) => x.id).join(',')}`);
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.json.postings.map((p) => [p.id, p.url]).sort((a, b) => a[0] - b[0]), rows.map((x) => [Number(x.id), x.url]));
+  for (const p of r.json.postings) {
+    assert.equal(p.platform, 'greenhouse');
+    assert.equal(p.description, undefined, 'no description in a brief');
+    assert.ok(p.facts && typeof p.facts === 'object');
+    assert.ok('postedSource' in p && 'firstSeen' in p);
+  }
+  assert.equal((await get('/api/postings/brief')).status, 400);
+  assert.equal((await get('/api/postings/brief?ids=1,x')).status, 400);
+});
+
+test('open list has job systems per board and careers-page roles only for companies without a board (#150)', { skip }, async () => {
+  await db.query(`UPDATE careers_pages SET roles = $1 WHERE company_id = 'pageonly'`, [JSON.stringify([{ title: 'Support Lead', url: 'https://page.test/careers/1' }, { title: 'Writer', url: null }])]);
+  await db.query(`UPDATE companies SET updated_at = now() WHERE id = 'pageonly'`);
+  const O = (await get('/api/open')).json;
+  assert.ok(Object.values(O.platforms).every((x) => x === 'greenhouse'));
+  assert.deepEqual(O.pages, { pageonly: [['Support Lead', 'https://page.test/careers/1'], ['Writer', null]] });
+  assert.ok(!JSON.stringify(O).includes('description'), 'no descriptions in the index');
 });
 
 test('careers pages list their text hash; one page returns its text', { skip }, async () => {

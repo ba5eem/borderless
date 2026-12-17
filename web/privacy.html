@@ -36,26 +36,27 @@
     <li><strong>No third parties in the page.</strong> Fonts, scripts and styles are served from this site. The page’s Content-Security-Policy blocks every other connection, except <code>api.anthropic.com</code> for people who add their own Claude key.</li>
     <li><strong>No visitor cookies.</strong> The only cookie is the site owner’s sign-in cookie, and visitors never sign in.</li>
     <li><strong>The owner’s account</strong> is an email address and a role, kept on the server so it can tell the owner from everyone else. Sign-in codes expire in 10 minutes.</li>
-    <li><strong>Your personal data stays local.</strong> Your watchlist, applied marks, notes, profile and optional API key are saved in your own browser. They are never sent to the Borderless server.</li>
-    <li><strong>Reporting a listing is the one thing you send.</strong> If you press ⚑ Report on a role, the role, the reason you pick and the note you type become a public issue on the project’s GitHub repository. Signed in, the server files it; otherwise GitHub opens with the issue filled in and you send it from your own GitHub account. Nothing is sent until you press Send.</li>
+    <li><strong>Your personal data stays local.</strong> Your watchlist, applications, notes, preferences, saved searches and optional API key are saved in your own browser. They are never sent to the Borderless server. None of it needs an account or a Claude key.</li>
+    <li><strong>Reporting a listing is the one thing you send.</strong> If you press ⚑ Report on a role and then Send report, the role, the reason you pick and the note you type are offered to the Borderless server. It files them as a public GitHub issue only when the site owner is signed in; for everyone else it refuses them and keeps nothing. You then see the whole issue as a draft, and only if you open it on GitHub and submit it from your own GitHub account does it become public, on the repository the dialog names. Nothing is sent until you press Send report.</li>
   </ul>
 
   <h2>What your browser stores</h2>
   <p>This data is kept in your browser’s IndexedDB, in a database named <code>borderless</code>. Only this site can read it.</p>
   <table>
-    <tr><th>Watchlist, applied marks, hidden roles, notes</th><td>The things you track. Saved as you use them.</td></tr>
-    <tr><th>Applications and Stats</th><td>For each role you open, prep or apply to: when, how long the ⏱ Prep timer ran, and the outcome you pick (no reply, not a fit, interview, offer). Plus how many job links you opened and how many minutes this tab was in active use each day. Counted only in your browser and shown only to you in ▤ Stats.</td></tr>
+    <tr><th>Watchlist, hidden roles, notes</th><td>The things you track. Saved as you use them.</td></tr>
+    <tr><th>Watchlist changes</th><td>When you last marked each watched employer read, a copy of its hiring-policy evidence to compare against, and the changes you dismissed. Worked out in your browser from public data; no email, no key.</td></tr>
+    <tr><th>Applications and Stats</th><td>For each role you save, open, prep or apply to: when, how long the ⏱ Prep timer ran, the dated steps you record and the outcome you pick (no reply, not a fit, interview, offer), and when to follow up. Opening a posting with Apply ↗ is not counted as applying: only “Mark applied”, or “Yes” when the app asks after you come back, marks it. Plus how many job links you opened and how many minutes this tab was in active use each day. Counted only in your browser and shown only to you in Applications and ▤ Stats.</td></tr>
     <tr><th>New jobs popup</th><td>The roles from the last week’s popups, so you can reopen them.</td></tr>
-    <tr><th>Theme</th><td>The name of the theme you picked in ◐ Theme, in the browser’s localStorage so the page can colour itself before it loads.</td></tr>
-    <tr><th>Reported roles</th><td>Which roles you reported with ⚑ Report and why, so they stay hidden for you.</td></tr>
-    <tr><th>Focus</th><td>Your break length, work length and daily application goal, and when your last break ended.</td></tr>
-    <tr><th>Profile</th><td>Your skills, the role types you want, where you live and title words. Used to filter roles in your browser.</td></tr>
-    <tr><th>Layout and saved views</th><td>Which sections you show, their order and sizes, and the layouts you saved by name.</td></tr>
-    <tr><th>Claude API key (optional)</th><td>Saved only if you add one. You choose “Remember on this device” or “This tab only” (session storage, gone when you close the tab). On this device it is encrypted (AES-GCM) with a key your browser creates and will not hand out, so the stored files and backups hold only ciphertext. That protects a copied profile or backup file; it can’t protect against someone using your unlocked browser. Remove it any time in ✦ Settings. Backups leave it out unless you tick “include API key”, which writes it in plain text.</td></tr>
+    <tr><th>Theme, navigation and filters in use</th><td>The theme you picked in ◐ Theme, the view you last used in each area, whether the charts are open, and the filters in use, in the browser’s localStorage so a reload looks the same. The employers you are comparing are kept for this tab only (session storage).</td></tr>
+    <tr><th>Reported roles</th><td>Which roles you reported with ⚑ Report and why, and the issue link if the server filed it, so they stay hidden for you.</td></tr>
+    <tr><th>Focus</th><td>Whether breaks, the daily application goal and the encouraging line are on (the goal is off until you turn it on), their lengths and goal, quiet mode, a planned session, and when your last break ended.</td></tr>
+    <tr><th>Preferences</th><td>Where you work from, the role types you want, title words and your skills, from the first-visit setup or Preferences. Used to filter roles and check where they are open, in your browser. Whether you finished or skipped the setup.</td></tr>
+    <tr><th>Saved searches, layout and saved views</th><td>The filters you saved by name; which sections you show, their order and sizes, and the layouts you saved by name.</td></tr>
+    <tr><th>Claude API key (optional)</th><td>Saved only if you add one. You choose “Remember on this device” or “This tab only” (session storage, gone when you close the tab). On this device it is encrypted (AES-GCM) with a key your browser creates and will not hand out, so the stored files and backups hold only ciphertext. That protects a copied profile or backup file; it can’t protect against someone using your unlocked browser. Remove it any time in ☰ More → ✦ Claude settings. Backups leave it out unless you tick “include API key”, which writes it in plain text.</td></tr>
     <tr><th>Claude results (optional)</th><td>Worldwide checks and fit scores, cached so you don’t pay for the same role twice, plus a monthly spend counter.</td></tr>
-    <tr><th>Last visit date and tour seen</th><td>Used to show what’s new since you last came, and to skip the tour once you’ve seen it.</td></tr>
+    <tr><th>Last visit, New jobs mark and tour seen</th><td>Used to show what’s new since you last came, and not to offer the first-visit setup again once you have used the app.</td></tr>
   </table>
-  <p class="note">To delete all of it, use <strong>✦ Settings → Reset everything</strong>, or clear this site’s data in your browser settings (usually under the padlock icon next to the address bar, then “Site settings” or “Cookies and site data”).</p>
+  <p class="note">To see what is kept, or move it to another browser, use <strong>☰ More → ✦ Claude settings → Your data</strong>: Export backup writes one file, and Import backup shows what it would change before anything is written. To delete all of it, use <strong>Reset everything</strong> there (it also clears the theme and the other localStorage and session storage above), or clear this site’s data in your browser settings (usually under the padlock icon next to the address bar, then “Site settings” or “Cookies and site data”).</p>
 
   <h2>What the server sees</h2>
   <p>Your browser asks the Borderless server for public data only: the list of companies, roles and trends. Those requests carry nothing about you beyond what every web request carries, such as your IP address and browser type.</p>
@@ -77,9 +78,9 @@
   <p>The site owner can sign in and search a few job-board MCP servers with the owner’s own Claude key. This is not offered to visitors, and the server refuses it to anyone else. When it runs:</p>
   <ul>
     <li>The owner’s browser sends the searches (such as “remote support”) and the owner’s country to Anthropic, which calls the job board’s MCP server with read-only search tools. The job board sees those searches, coming from Anthropic.</li>
-    <li>Any token for a job board is kept encrypted in the owner’s browser and passed only to Anthropic with the request. The Borderless server never receives Claude keys, provider tokens or search results.</li>
+    <li>Any token for a job board is kept encrypted in the owner’s browser and passed only to Anthropic with the request. The Borderless server never receives Claude keys, provider tokens or search results, and it refuses a server address with a key or token in it.</li>
     <li>The server keeps, per run: which provider, when, how many results, how many were kept, tokens used and cost. No postings.</li>
-    <li>Employers the research finds that aren’t on Borderless yet are added to the public company list (name and website only), marked as not yet checked. From then on they are scanned like every other company, from their own job boards.</li>
+    <li>Employers the research finds that aren’t on Borderless yet wait in the owner’s private review queue (name and website only) while their own website is checked for a job board or careers page. For this the owner’s browser sends the employer’s name, its website if a tool gave one, and the site a posting was on, never the posting’s own address or which provider found it. Nothing in the queue is public. Only an employer the owner approves joins the company list, marked as not yet checked, and from then on it is scanned like every other company, from its own job board; one the owner rejects stays private.</li>
   </ul>
 
   <h2>Data about companies and jobs</h2>
@@ -87,7 +88,7 @@
 
   <h2>Check it yourself</h2>
   <p>Borderless is open source. The server, the scanner and this page are all on <a href="https://github.com/ba5eem/borderless">GitHub</a>, including the Content-Security-Policy that enforces the rules above (<code>scanner/src/server.js</code>). Questions or concerns: open an <a href="https://github.com/ba5eem/borderless/issues">issue</a>.</p>
-  <p class="note">Last updated December 16, 2026.</p>
+  <p class="note">Last updated December 17, 2026.</p>
 </main>
 
 <footer class="foot">

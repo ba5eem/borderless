@@ -1,4 +1,4 @@
-// The nightly scan: read every active job board and careers page, and record what changed.
+// The scan (hourly in deploy/): read every active job board and careers page, and record what changed.
 // No Claude and no API key here (PROJECT.md §15.2).
 
 import crypto from 'node:crypto';
@@ -57,7 +57,7 @@ export async function applyBoardScan(client, { boardId, jobs, day, runId = null,
 
   // Lock the board row BEFORE reading postings so concurrent scans cannot read a stale snapshot.
   const { rows: [board] } = await client.query(
-    'SELECT consecutive_empty, last_empty_day FROM boards WHERE id = $1 FOR UPDATE',
+    'SELECT consecutive_empty, last_empty_day, baselined_at FROM boards WHERE id = $1 FOR UPDATE',
     [boardId],
   );
 
@@ -66,6 +66,8 @@ export async function applyBoardScan(client, { boardId, jobs, day, runId = null,
     [boardId],
   );
   const known = new Map(existing.map((r) => [r.external_id, r]));
+  // The first read of a board is its initial inventory, not new openings (issue #131).
+  const baseline = !board?.baselined_at;
   const openBefore = existing.filter((r) => !r.closed_on).length;
 
   const sameEmptyDay = board?.last_empty_day === day;
@@ -105,9 +107,9 @@ export async function applyBoardScan(client, { boardId, jobs, day, runId = null,
 
     if (!prev) {
       const { rows } = await client.query(
-        `INSERT INTO postings (board_id, external_id, title, url, location, departments, workplace, description, content_hash, posted_at, raw, first_seen, last_seen, facts)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $12, $13) RETURNING id`,
-        [boardId, externalId, ...fields, day, facts()],
+        `INSERT INTO postings (board_id, external_id, title, url, location, departments, workplace, description, content_hash, posted_at, raw, first_seen, last_seen, facts, baseline)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $12, $13, $14) RETURNING id`,
+        [boardId, externalId, ...fields, day, facts(), baseline],
       );
       // From a cut-short list, "new" may only mean "inside the 2,000 read this time",
       // so these openings are marked for trends to leave out.
@@ -171,13 +173,27 @@ export async function applyBoardScan(client, { boardId, jobs, day, runId = null,
 
   counts.status = truncated ? 'truncated' : 'ok';
   await client.query(
-    `UPDATE boards SET last_scanned_at = now(), last_status = $2, last_error = null, last_job_count = $3,
-       consecutive_errors = 0, consecutive_empty = $4, last_empty_day = $5 WHERE id = $1`,
+    `UPDATE boards SET last_scanned_at = now(), last_ok_at = now(), baselined_at = coalesce(baselined_at, now()), last_status = $2,
+       last_error = null, last_job_count = $3, consecutive_errors = 0, consecutive_empty = $4, last_empty_day = $5 WHERE id = $1`,
     [boardId, counts.status, byId.size, nextEmpty, byId.size === 0 ? day : null],
   );
   return counts;
 }
 
+/**
+ * One line of a board's read history (issue #160): which nights it was read, and how. A failed
+ * write here never fails the scan; the month view then says the day was not recorded.
+ */
+export async function recordRead(client, boardId, runId, day, status, jobCount) {
+  if (runId === null || runId === undefined) return;
+  await client.query(
+    `INSERT INTO board_reads (board_id, run_id, day, status, job_count) VALUES ($1, $2, $3, $4, $5)
+     ON CONFLICT (board_id, run_id) DO UPDATE SET status = EXCLUDED.status, job_count = EXCLUDED.job_count`,
+    [boardId, runId, day, status, jobCount],
+  ).catch(() => {});
+}
+
+/** A failed read: last_scanned_at is the attempt; last_ok_at keeps the last good read. */
 export async function recordBoardError(client, boardId, err) {
   await client.query(
     `UPDATE boards SET last_scanned_at = now(), last_status = 'error', last_error = $2,
@@ -225,7 +241,7 @@ export async function scanCareersPage(pool, page, day) {
       );
     }
     await c.query(
-      `UPDATE careers_pages SET last_fetched_at = now(), last_status = 'ok', last_error = null, final_url = $2,
+      `UPDATE careers_pages SET last_fetched_at = now(), last_ok_at = now(), last_status = 'ok', last_error = null, final_url = $2,
          current_hash = $3, changed_on = CASE WHEN $4 THEN $5::date ELSE changed_on END,
          roles = $6, roles_none = $7, roles_method = $8
        WHERE company_id = $1`,
@@ -258,7 +274,7 @@ export async function scanFeed(pool, { company_id: companyId, feed }, day) {
   return added;
 }
 
-// Only one scan runs at a time, whether the nightly timer or the owner started it.
+// Only one scan runs at a time, whether the hourly timer or the owner started it.
 const SCAN_LOCK = 4_202_602;
 export class ScanBusy extends Error {
   constructor() { super('A scan is already running'); }
@@ -306,6 +322,7 @@ async function scanLocked(pool, { only, concurrency, log, startedBy }) {
       } catch (err) {
         stats.board_errors++;
         await recordBoardError(pool, b.id, err);
+        await recordRead(pool, b.id, run.id, day, 'error', null);
         log(`  ${b.platform}/${b.token}: ${err.message}`);
         return;
       }
@@ -314,9 +331,11 @@ async function scanLocked(pool, { only, concurrency, log, startedBy }) {
         for (const k of ['seen', 'opened', 'changed', 'reopened', 'closed']) stats[k] += r[k];
         if (r.status === 'suspect_empty') stats.suspect_empty++;
         if (r.status === 'truncated') stats.truncated++;
+        await recordRead(pool, b.id, run.id, day, r.status, r.seen);
       } catch (err) {
         stats.board_errors++;
         await recordBoardError(pool, b.id, err).catch(() => {});
+        await recordRead(pool, b.id, run.id, day, 'error', null);
         log(`  ${b.platform}/${b.token}: saving failed: ${err.message}`);
       }
     });

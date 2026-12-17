@@ -1,7 +1,7 @@
 # Borderless — Project Requirements
 
-> Status: **requirements, seed data, a chosen design direction (Pulse) and an agreed architecture (§15).** No application code exists yet.
-> Next phase: milestone 6, owner sign-in and admin (see §16). Milestones 3, 4 and 5 are built; they go live when the A record exists and `deploy/setup.sh` has run on the droplet. Last updated: 2026-12-15.
+> Status: **built and running.** Milestones 1 to 6 (§16) are built: the hourly scanner, the public API and Pulse app, the browser Claude layer, owner sign-in and admin. Since then: five task areas (Discover, Watchlist, Opportunities, Applications, Intelligence), first-visit setup and key-free Preferences, saved searches, the Applications workspace, the Watchlist digest, Compare, Trends and Skills, dated evidence instead of scores, listing reports, the owner's review queue and owner-only MCP research. Milestones 7 and 8 are open; the roadmap is issue #128.
+> This file keeps the original requirements (§1–§13) and the architecture as agreed (§15); where the code has moved on, §15 and §16 say so. What the app does today is in [README.md](./README.md), [deploy/README.md](./deploy/README.md) and [scanner/README.md](./scanner/README.md); [docs/RELEASE.md](./docs/RELEASE.md) keeps them current. Last updated: 2026-12-17.
 
 ---
 
@@ -448,30 +448,31 @@ Borderless is first a personal job-search tool for its owner, hosted publicly so
 
 | Part | Runs where | Holds | Uses Claude? |
 |---|---|---|---|
-| Nightly scanner | Server (DigitalOcean droplet, 138.68.15.152) | Nothing personal | No |
+| Hourly scanner | Server (DigitalOcean droplet, 138.68.15.152) | Nothing personal | No |
 | Database | Postgres on the server | Companies, job boards, postings, change events, careers-page text, worldwide labels | No |
 | Public API + site | Server, at `borderless.cyclebyte.dev` | Read-only access to the above | No |
-| Admin | Server, behind an emailed sign-in code | Rescan, add/remove companies, fix labels, save labels (milestone 6) | No |
-| Pulse app | The visitor's browser | API key, profile, fit scores, applied/hidden jobs, watchlist, notes | Yes, with the visitor's own key |
+| Admin | Server, behind an emailed sign-in code | Rescan, add/remove companies, fix labels, save labels (milestone 6); the review queue and research run stats, never research results | No |
+| Pulse app | The visitor's browser | API key, preferences, fit scores, applications, hidden jobs, watchlist, saved searches, notes | Only if the visitor adds their own key |
 
 DNS: an **A record** for `borderless.cyclebyte.dev` pointing at 138.68.15.152 (a CNAME cannot point at an IP address).
 
-### 15.2 Server: nightly scan (no Claude, no API key)
+### 15.2 Server: hourly scan (no Claude, no API key)
 
-- Runs once a night on a timer, whether or not anyone opens the app, so the history has no gaps.
+- Runs every hour at :05 on a timer (agreed as nightly; hourly since 2026-12-16), whether or not anyone opens the app, so the history has no gaps. Every run reads every board, careers page and news feed.
 - **Job boards:** reads each company's public job-board feed (Greenhouse, Lever, Ashby, Workable, Recruitee, SmartRecruiters, Breezy, Teamtailor, Workday, Rippling, BambooHR, Pinpoint, Gem, Homerun). Workday is paged slowly; it rate-limits fast paging.
-- **Careers pages:** for companies with no job board, fetches the careers page with a plain request and stores its text and a hash. Turning that text into a job list is done later by Claude in the browser, only when the text changed.
+- **Careers pages:** for companies with no job board, fetches the careers page with a plain request and stores its text and a hash. The scan also reads role titles off the page without AI (`scanner/src/pageroles.js`); Claude in the browser can read it further, only when the text changed.
 - **Pulls every job**, relevant or not. Filtering and labeling happen later, so labels can be redone without losing raw data.
 - **Stores changes as events:** posting opened, changed, closed, reposted. Raw daily data is never edited; labels live in their own table.
 - A board that suddenly returns zero jobs after having several is flagged, not treated as "all jobs closed".
 - Weekly: re-check which job board each company uses, so stale links fix themselves.
 
-Job board discovery (milestone 1, run 2026-12-15, output in [`data/job_boards.json`](./data/job_boards.json), code in [`scanner/`](./scanner/)):
+Job board discovery (milestone 1, first run 2026-12-15; the numbers below are that day's snapshot, not current coverage; output in [`data/job_boards.json`](./data/job_boards.json), code in [`scanner/`](./scanner/)):
 
 - **265 companies have a job board**; 245 of them had openings, about 17,700 in total. Counts are a snapshot, and Workday reports at most 2,000 per board.
 - Boards by platform: Greenhouse 99, Ashby 71, Lever 27, Workday 21, Workable 15, Teamtailor 9, Rippling 6, Recruitee 5, BambooHR 3, Breezy 3, Gem 3, Pinpoint 3, SmartRecruiters 2, Homerun 1.
 - Found by: careers page 129, a guessed board name confirmed by the company's own domain 54, a linked jobs page 43, confirmed by hand 22, the seed jobs URL 13, the homepage 7.
-- **276 companies have only a careers page** (ATS such as UltiPro, SuccessFactors, iCIMS, Jobvite, JazzHR, or plain HTML). The nightly scan stores their text for Claude to read.
+- **276 companies have only a careers page** (ATS such as UltiPro, SuccessFactors, iCIMS, Jobvite, JazzHR, or plain HTML). The scan stores their text and reads role titles from it.
+- Later, curation (`scanner/src/curate.js`) left out hybrid companies and ones with nothing to follow. The 2026-12-16 re-check listed 460 of the 569 seeds: 243 with a board, 201 careers page only, 16 kept because their site blocked the check. README.md (How many companies) has the current snapshot; the app and `/health` have the live counts.
 - **28 are unreachable** (HTTP 403 bot blocking, dead sites).
 - **Name guesses needed checking.** A matching name alone pointed at the wrong company several times, for example Ghost, Float, Calibre and Lightspeed. Those guesses were dropped, and every remaining name-only match was checked by reading the postings.
 - Hand-checked corrections live in [`data/job_board_overrides.json`](./data/job_board_overrides.json).
@@ -510,17 +511,17 @@ Storage and the key:
 - A successful code sets a ~30-day `HttpOnly`, `Secure`, `SameSite=Strict` session cookie, with "sign out everywhere".
 - Passkeys (Touch ID) can be added later.
 
-### 15.6 Nightly scan: how it behaves (milestone 2)
+### 15.6 The scan: how it behaves (milestone 2)
 
 Code and table descriptions: [`scanner/README.md`](./scanner/README.md). Measured on 2026-12-15 against the live boards:
 
 - **A full scan takes about 3 minutes.** It reads 267 boards (17,500–17,600 postings) and 276 careers pages.
 - **Day-to-day noise is low.** A second scan an hour later recorded 3 genuinely new postings, 0–1 changes and 0–1 closures. Accenture was the exception (next point).
-- **Boards with more than 2,000 jobs can't be tracked completely.** Workday reads stop at 2,000, so Accenture and Concentrix show a different subset each night. Their reads never close postings, and their "opened" events are marked so trends leave them out. Today they are the only two.
+- **Boards with more than 2,000 jobs can't be tracked completely.** Workday reads stop at 2,000, so Accenture and Concentrix show a different subset on each read. Their reads never close postings, and their "opened" events are marked so trends leave them out. Today they are the only two.
 - **Careers pages change on every load.** Visitor counters, crypto prices and security tokens are masked before comparing. That cut changes between two scans from 9 to 5 of 276 pages; the rest are real wording or A/B-test changes.
 - **Safeguards:**
   - A failed read changes nothing.
-  - A board that suddenly lists zero jobs only closes its postings after three empty nights.
+  - A board that suddenly lists zero jobs only closes its postings after it is empty on three different days.
   - Running twice on one day adds no events.
 
 ### 15.7 Considered and not chosen
@@ -536,18 +537,18 @@ Code and table descriptions: [`scanner/README.md`](./scanner/README.md). Measure
 ## 16. Milestones
 
 1. **Job board discovery.** *Done 2026-12-15.* Find each company's job board from its jobs URL, careers page, one linked page or a verified name guess; store the result; review name-guess matches by hand. Result: §15.2.
-2. **Nightly scanner and database.** *Done 2026-12-15.* Postgres schema (companies, boards, postings, events, page snapshots, labels), the nightly scan, change events, safeguards for empty or failing boards. Result: §15.6.
-3. **Server deployment.** *Built 2026-12-15; live once run on the droplet.* Setup script for the droplet (Node, Postgres, Caddy for HTTPS, nightly timer, backups), the A record, a health check. The scan starts collecting history from this point.
-   - `deploy/setup.sh` (run as root, safe to repeat; Ubuntu 22.04/24.04, Debian 12): Node 22, PostgreSQL, Caddy, a `borderless` service user, the code in `/opt/borderless`, a random database password in `/etc/borderless/borderless.env`, ufw (SSH, 80, 443), 1 GB swap on small droplets, and systemd timers: scan 02:15, weekly board re-check Sunday 01:15, backup 04:00, all Manila time. Backups keep 14 days in `/var/backups/borderless`.
+2. **Scanner and database.** *Done 2026-12-15.* Postgres schema (companies, boards, postings, events, page snapshots, labels), the scan (now hourly), change events, safeguards for empty or failing boards. Result: §15.6.
+3. **Server deployment.** *Built 2026-12-15; live once run on the droplet.* Setup script for the droplet (Node, Postgres, Caddy for HTTPS, scan timer, backups), the A record, a health check. The scan starts collecting history from this point.
+   - `deploy/setup.sh` (run as root, safe to repeat; Ubuntu 22.04/24.04, Debian 12): Node 22, PostgreSQL, Caddy, a `borderless` service user, the code in `/opt/borderless`, a random database password in `/etc/borderless/borderless.env`, ufw (SSH, 80, 443), 1 GB swap on small droplets, and systemd timers: scan every hour at :05 (02:15 Manila time when first built), weekly board re-check Sunday 01:15 and backup 04:00 Manila time. Docker Compose (`deploy/docker/`) runs the same schedule. Backups keep 14 days in `/var/backups/borderless`.
    - `deploy/update.sh` pulls, migrates and restarts. `deploy/README.md` has the day-to-day commands.
-   - `GET /health` reports `waiting` before the first scan, `ok`, or `failing` (HTTP 503) when the last scan failed, is over 36 hours old, or over half the boards errored, so an uptime monitor can alert.
+   - `GET /health` reports `waiting` before the first scan, `ok`, or `failing` (HTTP 503) when the last scan failed, finished over `HEALTH_STALE_HOURS` (default 3) hours ago, or over half the boards errored, so an uptime monitor can alert.
    - Tested here with systemd and ufw stubbed out: two runs of the setup script, the update script, the web server, status and a backup, as the service user. Not yet run on the droplet itself.
    - Owner steps: add the A record `borderless.cyclebyte.dev → 138.68.15.152`; run the script on the droplet; open `/health`.
 4. **Public API and Pulse on real data.** *Built 2026-12-15.* Read-only API; Pulse showing real companies, postings and history, with unknown values shown as unknown instead of simulated.
    - API: `/api/pulse`, `/api/companies/:id`, `/api/postings`, `/api/postings/:id` (scanner/README.md). Served by `scanner/src/server.js` with a strict Content-Security-Policy; the app is plain HTML, CSS and JS in `web/` with self-hosted fonts and no build step.
    - Pulse shows real data only: roles posted per month by department, the watchlist's open roles, daily new and closed roles, and the company × month matrix. Companies with only a careers page show hatched "unknown" cells, not zeros.
    - Dropped from the mockup until the data exists: forecasts and "likely to hire" (milestone 8), hiring consistency, financial health, growth, confirmed hires, and the combined score (its weights are still an open question, §17).
-   - Limits of the first weeks: months before tracking began count only roles still open on the first night; Workday dates are approximate within 30 days; Rippling, BambooHR and Pinpoint give no dates.
+   - Limits of the first weeks: months before tracking began count only roles still open on the first scan; Workday dates are approximate within 30 days; Rippling, BambooHR and Pinpoint give no dates.
    - Watchlist, applied marks, notes and your stack stay in the browser (moved to IndexedDB in milestone 5).
 5. **Browser Claude layer.** *Built 2026-12-15.* Key storage and Content-Security-Policy, sync since last visit, code filters, Haiku worldwide check and careers-page reading, Sonnet fit scoring, cost estimate before large batches, IndexedDB storage with export/import.
    - Your key: entered in ✦ Settings, kept in this browser's IndexedDB ("Remember on this device") or only for the tab ("This tab only"), sent only to `api.anthropic.com` by the official Anthropic SDK (vendored in `web/vendor/`, rebuilt with `npm run vendor:sdk` in `scanner/`). The page's Content-Security-Policy allows no other outside connection. The server never sees it.
@@ -559,8 +560,8 @@ Code and table descriptions: [`scanner/README.md`](./scanner/README.md). Measure
    - Tested with Claude mocked in a browser: the full run, persistence across a reload with no repeat calls, no CSP violations, no requests to other hosts. Not yet run against the real API. The first run over today's ~3,800 filtered roles is estimated at about $15 (mostly Sonnet); later visits only pay for new roles.
 6. **Owner sign-in and admin.** *Built 2026-12-15; sign-in works once the Resend settings are on the droplet.* Emailed codes through Resend, sessions, rescan, add/remove company, fix labels, label write-back.
    - Sign-in as in §15.5: codes stored as salted hashes, at most five sent an hour, the same reply for every address (sent before the email goes out, so the slow email call does not show in its timing), a `__Host-` session cookie, and writes accepted only as JSON from this site's own pages. Sessions list the browser name only.
-   - Admin: rescan everything or one company in the background (one scan at a time; the nightly scan waits for one the owner started); add a company, which finds its job board, loads it and scans it at once; re-check a company's job board; remove a company (history kept) and restore it; record the owner's own check of a company's worldwide status (`high` confidence needs the careers page or a job post as evidence, §11), and undo it; correct one role's worldwide label. Every change is logged.
-   - Catalog changes live in the `company_edits` table and are applied on top of `companies.json` and `data/job_boards.json` at every reload, so the nightly job keeps them. The weekly re-check covers added companies too.
+   - Admin: rescan everything or one company in the background (one scan at a time; the scheduled scan waits for one the owner started); add a company, which finds its job board, loads it and scans it at once; re-check a company's job board; remove a company (history kept) and restore it; record the owner's own check of a company's worldwide status (`high` confidence needs the careers page or a job post as evidence, §11), and undo it; correct one role's worldwide label. Every change is logged.
+   - Catalog changes live in the `company_edits` table and are applied on top of `companies.json` and `data/job_boards.json` at every reload, so the hourly job keeps them. The weekly re-check covers added companies too.
    - Label write-back: while the owner is signed in, the browser sends its new Claude worldwide checks to the server after each run (only checks made from the posting's current text). Every visitor's browser then uses them instead of paying again; the owner's corrections replace Claude's. Labels carry a prompt version (`ww-1`), so changing the prompt starts afresh.
    - Partial scans (one company) do not count for the health check or the start of tracking.
    - Owner steps: verify `cyclebyte.dev` in Resend (SPF and DKIM records), create a sending-only API key, set `ADMIN_EMAIL`, `MAIL_FROM` and `RESEND_API_KEY` in `/etc/borderless/borderless.env`, restart the web server (deploy/README.md).

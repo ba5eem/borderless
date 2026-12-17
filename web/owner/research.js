@@ -8,13 +8,14 @@
 //   2. For each ticket this browser makes one Claude request with your own key, straight to
 //      api.anthropic.com. Anthropic's servers call the provider's MCP server with only the
 //      allowed tools. The Borderless server never sees your key, provider tokens or results.
-//   3. Results are normalized, de-duplicated, sorted into search modes (Worldwide Remote on;
+//   3. Results are normalized, de-duplicated across providers by requisition ID and link (#166), sorted into search modes (Worldwide Remote on;
 //      US Remote and Unverified Remote off), and expired, unpaid, hybrid and onsite roles are
 //      dropped and counted. What's left goes into the New jobs popup, credited to the provider,
 //      and is deleted when that provider's retention runs out.
 //   4. Run stats (counts, tokens, cost; no results) go back to the server for the reliability
 //      table, and the names and websites of employers not yet on Borderless go to the master
-//      list, so the hourly scan covers their own job boards from then on.
+//      list, so the hourly scan covers their own job boards from then on. Posting links and
+//      which provider found an employer are not sent.
 
 import { h, usd, fmtDay, num } from '../dom.js';
 import * as store from '../store.js';
@@ -23,6 +24,12 @@ import { makeClient, describeError, HAIKU, SONNET, OPUS, cost, jsonOut } from '.
 import { jobFacts } from '../facts.js';
 import { CATEGORIES } from '../categories.js';
 import { limitFits } from '../jobui.js';
+import { dedupeKeys, canonicalLink } from '../dedupe.js';
+import { combine } from './evaluate.js';
+import { estimate, spentToday, plan, mayDispatch, redact } from './budget.js';
+import { evalSection, previewSection, overrideBox, runsTable, budgetLine } from './research-panels.js';
+import { nextRun } from './budget.js';
+import { compatTable, compatChecks } from './compat.js';
 
 export const MCP_BETA = 'mcp-client-2025-11-20';
 const FALLBACK_BETA = 'server-side-fallback-2026-07-01';
@@ -33,6 +40,13 @@ export const MODELS = [
 ];
 // Providers that take their key in the URL rather than a bearer token.
 const QUERY_KEY = { jobradar: 'key' };
+// Query parameters that carry a key or token (the server refuses them too: scanner/src/mcp.js).
+const SECRET_PARAM = /^(x-?)?(api[-_]?)?(key|apikey|token|access[-_]?token|auth|authorization|secret|client[-_]?secret|password|passwd|pwd|pass|sig|signature|session|sessionid|jwt|bearer|credentials?|code)$|[-_](key|token|secret|password)$/i;
+
+/** True if a server address carries a key or token, which must not be sent to Borderless. */
+export function secretInUrl(raw) {
+  try { return [...new URL(String(raw).trim()).searchParams.keys()].some((k) => SECRET_PARAM.test(k)); } catch { return false; }
+}
 
 const SYSTEM = `You search one job board for one job seeker, using only the tools you are given.
 
@@ -41,6 +55,7 @@ Run each search you are given, for remote roles posted in the last few days. Use
 For each posting return:
 - title, company, and company_website: the employer's own website if a tool gave it, else "".
 - url: the link to the posting exactly as a tool gave it.
+- requisition_id: the employer's requisition or job reference if the posting states one (like "R-1234" or "JR5678"), else "". Not the job board's own listing id.
 - location: as written. posted: YYYY-MM-DD, or "" if unknown.
 - workplace: remote, hybrid, onsite or unknown.
 - worldwide: true only if the tool's data or the posting says people in any country may apply.
@@ -61,14 +76,14 @@ const SCHEMA = {
       items: {
         type: 'object',
         properties: {
-          title: { type: 'string' }, company: { type: 'string' }, company_website: { type: 'string' }, url: { type: 'string' },
+          title: { type: 'string' }, company: { type: 'string' }, company_website: { type: 'string' }, url: { type: 'string' }, requisition_id: { type: 'string' },
           location: { type: 'string' }, posted: { type: 'string' },
           workplace: { type: 'string', enum: ['remote', 'hybrid', 'onsite', 'unknown'] },
           worldwide: { type: 'boolean' }, countries: { type: 'array', items: { type: 'string' } },
           employment: { type: 'string', enum: ['full_time', 'part_time', 'contract', 'internship', 'unknown'] },
           paid: { type: 'boolean' }, expired: { type: 'boolean' }, description: { type: 'string' },
         },
-        required: ['title', 'company', 'company_website', 'url', 'location', 'posted', 'workplace', 'worldwide', 'countries', 'employment', 'paid', 'expired', 'description'],
+        required: ['title', 'company', 'company_website', 'url', 'requisition_id', 'location', 'posted', 'workplace', 'worldwide', 'countries', 'employment', 'paid', 'expired', 'description'],
         additionalProperties: false,
       },
     },
@@ -102,18 +117,24 @@ export async function searchProvider(client, ticket, { searches, livesIn = '', m
   if (model !== HAIKU) { params.betas.push(FALLBACK_BETA); params.fallbacks = 'default'; }
   let spent = 0, res = null;
   const usage = { input: 0, output: 0, cache: 0 };
-  // A server-side tool loop can pause; send the conversation back to let it finish.
-  for (let turn = 0; turn < 4; turn++) {
-    res = await client.beta.messages.create(params, signal ? { signal } : undefined);
-    spent += cost(res.model, res.usage);
-    usage.input += res.usage?.input_tokens ?? 0;
-    usage.output += res.usage?.output_tokens ?? 0;
-    usage.cache += (res.usage?.cache_read_input_tokens ?? 0) + (res.usage?.cache_creation_input_tokens ?? 0);
-    if (res.stop_reason !== 'pause_turn') break;
-    params.messages = [...params.messages, { role: 'assistant', content: res.content }];
+  try {
+    // A server-side tool loop can pause; send the conversation back to let it finish.
+    for (let turn = 0; turn < 4; turn++) {
+      res = await client.beta.messages.create(params, signal ? { signal } : undefined);
+      spent += cost(res.model, res.usage);
+      usage.input += res.usage?.input_tokens ?? 0;
+      usage.output += res.usage?.output_tokens ?? 0;
+      usage.cache += (res.usage?.cache_read_input_tokens ?? 0) + (res.usage?.cache_creation_input_tokens ?? 0);
+      if (res.stop_reason !== 'pause_turn') break;
+      params.messages = [...params.messages, { role: 'assistant', content: res.content }];
+    }
+    const out = jsonOut(res, spent);
+    return { jobs: Array.isArray(out.jobs) ? out.jobs : [], usd: spent, usage, model: res.model };
+  } catch (err) {
+    // Turns that finished before the failure were billed: the error carries them, once.
+    if (err && typeof err === 'object') Object.assign(err, { usd: spent, usage, model: res?.model ?? null });
+    throw err;
   }
-  const out = jsonOut(res, spent);
-  return { jobs: Array.isArray(out.jobs) ? out.jobs : [], usd: spent, usage, model: res.model };
 }
 
 // ---------- normalizing ----------
@@ -129,6 +150,8 @@ export function canonicalUrl(u) {
     return x.href.replace(/\/$/, '');
   } catch { return null; }
 }
+const US = /^(us|usa|u\.s\.a?\.?|united states( of america)?)$/i;
+const ANYWHERE = /^(worldwide|anywhere|global|all countries|any country|remote)$/i;
 const squash = (s) => String(s ?? '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '');
 
 /**
@@ -140,16 +163,20 @@ export function classify(j, facts, profile) {
   if (j.paid === false) return { drop: 'unpaid' };
   if (j.workplace === 'hybrid') return { drop: 'hybrid' };
   if (j.workplace === 'onsite') return { drop: 'onsite' };
-  const limit = facts.limit;
-  const countries = (j.countries ?? []).map((c) => String(c).trim()).filter(Boolean);
-  const onlyUs = (limit && limit.where === 'United States') || (countries.length === 1 && /^(us|usa|u\.s\.a?\.?|united states( of america)?)$/i.test(countries[0]));
-  if (onlyUs) return { mode: 'us' };
-  if (limit) return limitFits(limit, profile) === 'yes' ? { mode: 'worldwide', why: `open in ${limit.where}` } : { drop: 'elsewhere' };
-  if (j.worldwide) return { mode: 'worldwide' };
-  if (countries.length) {
-    const lim = { scope: 'region', where: countries.join(', ') };
-    return limitFits(lim, profile) === 'yes' ? { mode: 'worldwide', why: `open in ${lim.where}` } : { drop: 'elsewhere' };
+  // Restrictions come first: a worldwide flag never beats a country list or a limit in the text.
+  // When they disagree, every one of them has to allow where you live. With no country in the
+  // profile a place limit cannot rule a role out (#129): it stays unverified.
+  const countries = (j.countries ?? []).map((c) => String(c).trim()).filter((c) => c && !ANYWHERE.test(c));
+  const limits = [facts.limit, countries.length ? { scope: 'region', where: countries.join(', ') } : null].filter(Boolean);
+  const onlyUs = (l) => l.where === 'United States' || US.test(l.where);
+  if (limits.length && limits.every(onlyUs)) return { mode: 'us' };
+  if (limits.length) {
+    const fits = limits.map((l) => limitFits(l, profile));
+    const where = limits.map((l) => l.where).join('; ');
+    if (fits.includes('no')) return { drop: 'elsewhere' };
+    return fits.every((f) => f === 'yes') ? { mode: 'worldwide', why: `open in ${where}` } : { mode: 'unverified', missing: `limited to ${where}; set your country to check` };
   }
+  if (j.worldwide) return { mode: 'worldwide' };
   return { mode: 'unverified', missing: j.location ? 'no country rule stated' : 'no location stated' };
 }
 
@@ -161,6 +188,8 @@ const KEY = 'research';
 const SEEN_KEY = 'researchSeen';
 const TOKENS = 'researchTokens';
 const SEEN_MAX = 5000;
+const LEGACY = 'hiringcafe';
+const LEGACY_SEEN = 'hiringcafeSeen';
 const LOCK = 'borderless.researchLock';
 const LOCK_MS = 15 * 60_000;
 const EVERY = { '1h': 3600e3, '6h': 6 * 3600e3, '24h': 24 * 3600e3 };
@@ -175,6 +204,30 @@ export function defaultSearches(profile) {
   return stack.length ? [`remote ${stack.join(' ')} developer`] : ['remote worldwide'];
 }
 
+/**
+ * Carries over the HiringCafe searches from before research had its own panel (issue #121).
+ * `st` holds { R, seen } and is updated in place, also when a step fails, so this session runs
+ * with the old settings either way. The old keys are deleted only once the provider and both
+ * local writes succeeded; until then they stay and the next load tries again.
+ * `providers` is null if they could not be loaded.
+ */
+export async function migrateLegacy(st, { old, oldSeen, saved, providers, update, put, del, now = Date.now() }) {
+  if (!saved) {
+    st.R = { ...st.R, on: !!old.on, every: EVERY[old.every] ? old.every : st.R.every, dailyCap: Number(old.dailyCap) > 0 ? Number(old.dailyCap) : st.R.dailyCap,
+      spent: { ...(old.spent ?? {}), ...st.R.spent }, last: st.R.last ?? (typeof old.last === 'string' ? old.last : null) };
+  }
+  if (Array.isArray(oldSeen)) {
+    // The old list held raw posting links; research compares canonical ones, with when they were seen.
+    for (const u of oldSeen) { const k = canonicalUrl(u); if (k && !st.seen.has(k)) st.seen.set(k, now); }
+  }
+  if (!providers) throw new Error('providers not loaded');
+  if (providers.some((p) => p.id === 'hiringcafe')) await update({ enabled: !!old.on, searchTerms: Array.isArray(old.searches) ? old.searches : [] });
+  await put(KEY, st.R);
+  await put(SEEN_KEY, [...st.seen].slice(-SEEN_MAX));
+  await del(LEGACY);
+  await del(LEGACY_SEEN);
+}
+
 async function api(method, path, body) {
   const r = await fetch(path, { method, headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined, credentials: 'same-origin' });
   let d = null; try { d = await r.json(); } catch { /* */ }
@@ -184,12 +237,19 @@ async function api(method, path, body) {
 
 export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, onCompanies = () => {} }) {
   let R = { ...DEFAULTS }, seen = new Map(), tokens = {}, providers = [], byomcp = false;
-  let timer = null, running = false, stopped = false, note = '', detail = null, loadErr = '', results = [];
+  let timer = null, kick = null, running = false, stopped = false, note = '', detail = null, loadErr = '', results = [];
+  // cancel: stop before the next provider. ask: a manual run that could pass the daily limit,
+  // waiting for "Run anyway". preview: the cost preview is open. runs: the last 14 days of runs.
+  let cancel = false, ctl = null, ask = null, preview = false, runs = [];
   const dialog = h('dialog', { class: 'settings research', 'aria-label': 'Research' });
   const button = h('button', { class: 'sg sm', type: 'button', title: 'Search more job boards through MCP with your Claude key (owner only)', onclick: () => open() }, '🔎 Research');
   const today = () => new Date().toISOString().slice(0, 10);
   const save = () => store.put('kv', KEY, R).catch(() => {});
   const saveTokens = () => store.put('kv', TOKENS, tokens).catch(() => {});
+
+  async function loadRuns() {
+    try { runs = (await api('GET', '/api/research/runs')).runs; } catch { /* the table just stays as it was */ }
+  }
 
   async function loadProviders() {
     try { const d = await api('GET', '/api/research/providers'); providers = d.providers; byomcp = d.byomcp; loadErr = ''; }
@@ -206,34 +266,68 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
   const releaseLock = () => localStorage.removeItem(LOCK);
 
   // ---------- running ----------
-  async function run({ manual = false, only = null } = {}) {
+  /** Asks the server to give a ticket back: never started, so a skip, not a failure (#164). */
+  const release = (t, reason) => api('POST', `/api/research/runs/${t.runId}/release`, { reason }).catch(() => {});
+
+  async function run({ manual = false, only = null, override = false } = {}) {
     if (stopped || running) return;
+    if (!manual && !due()) return;
     const key = getKey();
     if (!key) { note = 'Add your Claude API key in ✦ Settings first.'; render(); return; }
-    if ((R.spent[today()] ?? 0) >= R.dailyCap && !manual) { note = `Daily limit of ${usd(R.dailyCap)} reached; it starts again tomorrow.`; render(); return; }
+    // Before any ticket: automatic runs stop at the daily limit; a manual run that could pass it
+    // asks first, and runs over it only when you choose to (#165).
+    const base = spentToday(R.spent[today()], providers);
+    const pl = plan(providers, { model: R.model, only, hasToken: (id) => !!tokens[id] });
+    const pre = mayDispatch({ manual, override, cap: R.dailyCap, spent: base, est: manual ? { low: pl.low, high: pl.high } : { low: 0, high: 0 } });
+    if (pre && !manual) { note = `Daily limit of ${usd(R.dailyCap)} reached; automatic runs start again tomorrow.`; render(); return; }
+    if (pre && pl.run.length) { ask = { only, high: pl.high, low: pl.low, spent: base, reason: base >= R.dailyCap ? pre.reason : `This run could pass your daily limit of ${usd(R.dailyCap)}` }; preview = false; note = ''; render(); return; }
     if (!holdLock() && !manual) return;
-    running = true; note = 'Getting run tickets…'; render(); button.classList.add('busy');
+    ask = null;
+    running = true; cancel = false; note = 'Getting run tickets…'; render(); button.classList.add('busy');
     const totals = { found: 0, kept: 0, fresh: 0, usd: 0, drops: {}, providers: [], errors: [] };
+    const pending = new Map(); // runId → ticket not yet started: given back if the run ends early
+    const startKeys = { ...tokens };
+    const spentNow = () => base + totals.usd;
     try {
       const { tickets, skipped } = await api('POST', '/api/research/runs', { providers: only ?? [] });
+      for (const t of tickets) pending.set(t.runId, t);
       for (const s of skipped) totals.errors.push(`${providers.find((p) => p.id === s.id)?.name ?? s.id}: ${s.reason}`);
       if (!tickets.length) { note = only ? totals.errors.join(' · ') || 'Nothing to run.' : 'No providers are on. Turn one on below.'; return; }
       const client = await makeClient(key);
-      const kept = new Map(); // dedupe key → item
+      // What a provider's turns cost, counted once whether it succeeded or failed.
+      const spend = (stat, r) => {
+        R.spent[today()] = (R.spent[today()] ?? 0) + r.usd; onSpend(r.usd); totals.usd += r.usd;
+        Object.assign(stat, { inputTokens: r.usage.input, outputTokens: r.usage.output, cacheTokens: r.usage.cache, usd: r.usd, model: r.model });
+      };
+      const rows = []; // every result of every provider, compared once all have answered
+      const done = []; // tickets that finished without an error, for the evaluation
       const companies = new Map();
       for (const t of tickets) {
-        if (stopped) break;
-        if (!manual && (R.spent[today()] ?? 0) >= R.dailyCap) { totals.errors.push(`${t.name}: daily $ limit reached`); await api('POST', `/api/research/runs/${t.runId}/finish`, { ok: false, error: 'daily $ limit' }).catch(() => {}); continue; }
+        if (stopped || cancel) break;
+        const skip = async (reason, why) => { pending.delete(t.runId); await release(t, reason); if (why) totals.errors.push(`${t.name}: ${why}`); };
+        if (!manual && !R.on) { await skip('automatic runs turned off'); continue; }
+        // Credentials changed since the run began: nothing pending may use them (#165).
+        if (getKey() !== key) { totals.errors.push('Your Claude key changed or was removed, so the run stopped.'); break; }
+        if (tokens[t.id] !== startKeys[t.id]) { await skip('token changed', 'its token changed during the run; run it again'); continue; }
+        const p = providers.find((x) => x.id === t.id) ?? { preset: t.id, stats: null };
+        const gate = mayDispatch({ manual, override, cap: R.dailyCap, spent: spentNow(), est: estimate(p, R.model) });
+        if (gate) { await skip('daily $ limit', gate.reason); continue; }
+        let token = '';
+        try { token = tokens[t.id] ? await vault.unseal(tokens[t.id]) : ''; } catch { token = ''; }
+        if (t.authKind === 'bearer' && !token) { await skip('no token', 'needs a token; add it in its settings'); continue; }
+        // From here the provider is contacted and the attempt counts (#164).
+        try { await api('POST', `/api/research/runs/${t.runId}/start`, {}); } catch (err) { pending.delete(t.runId); totals.errors.push(`${t.name}: ${err.message}`); continue; }
+        pending.delete(t.runId);
         note = `Searching ${t.name}…`; render();
         const started = performance.now();
-        const stat = { ok: false, results: 0, kept: 0, ineligible: 0 };
+        const stat = { ok: false, results: 0, ineligible: 0 };
+        let halt = false;
+        ctl = new AbortController();
         try {
           const searches = t.searchTerms.length ? t.searchTerms : defaultSearches(profile());
-          const token = tokens[t.id] ? await vault.unseal(tokens[t.id]) : '';
-          if (t.authKind === 'bearer' && !token) throw new Error('needs a token; add it in its settings');
-          const r = await searchProvider(client, t, { searches, livesIn: profile()?.livesIn ?? '', model: R.model, token });
-          R.spent[today()] = (R.spent[today()] ?? 0) + r.usd; onSpend(r.usd); totals.usd += r.usd;
-          Object.assign(stat, { ok: true, results: r.jobs.length, inputTokens: r.usage.input, outputTokens: r.usage.output, cacheTokens: r.usage.cache, usd: r.usd, model: r.model });
+          const r = await searchProvider(client, t, { searches, livesIn: profile()?.livesIn ?? '', model: R.model, token }, { signal: ctl.signal });
+          spend(stat, r);
+          Object.assign(stat, { ok: true, results: r.jobs.length });
           totals.found += r.jobs.length;
           const expiresAt = new Date(Date.now() + t.retentionDays * 86400e3).toISOString();
           for (const j of r.jobs) {
@@ -245,53 +339,71 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
             // isn't in a mode you have on. Hybrid, onsite, expired and region-limited roles add nothing.
             if (j.company && c.mode) {
               const k = squash(j.company), prev = companies.get(k);
-              companies.set(k, { name: prev?.name ?? j.company, website: prev?.website || j.company_website, jobUrl: prev?.jobUrl ?? url, provider: prev?.provider ?? t.id, worldwide: !!prev?.worldwide || (c.mode === 'worldwide' && !c.why) });
+              // Only what the privacy page discloses goes to the server: the employer's name and
+              // website. A posting's own address stays here; at most the site it is on is sent.
+              companies.set(k, { name: prev?.name ?? j.company, website: prev?.website || j.company_website, postingSite: prev?.postingSite ?? new URL(url).origin });
             }
-            const drop = c.drop ?? (R.modes[c.mode] ? null : 'mode');
-            if (drop) { totals.drops[drop] = (totals.drops[drop] ?? 0) + 1; if (drop !== 'mode') stat.ineligible++; continue; }
-            const dk = [url, `${squash(j.company)}|${squash(j.title)}`];
-            if (dk.some((k) => kept.has(k))) { totals.drops.dupe = (totals.drops.dupe ?? 0) + 1; continue; }
-            const item = {
-              source: `research:${t.id}`, sourceName: t.name, sourceLabel: t.attribution, id: null, url: j.url, title: j.title, companyName: j.company, companies: [],
-              location: j.location, workplace: j.workplace === 'unknown' ? null : j.workplace, posted: /^\d{4}-\d{2}-\d{2}$/.test(j.posted) ? j.posted : null,
-              first_seen: today(), jd: j.description, platform: t.id, facts, mode: c.mode, modeNote: c.why ?? c.missing ?? null, expiresAt,
-            };
-            for (const k of dk) kept.set(k, item);
-            stat.kept++;
+            if (c.drop) stat.ineligible++;
+            const requisitionId = typeof j.requisition_id === 'string' ? j.requisition_id.trim().slice(0, 60) : '';
+            rows.push({
+              provider: t.id, c, keys: dedupeKeys({ url: j.url, companyName: j.company, requisitionId }),
+              item: {
+                source: `research:${t.id}`, sourceName: t.name, sourceLabel: t.attribution, id: null, url: j.url, title: j.title, companyName: j.company, companies: [],
+                location: j.location, workplace: j.workplace === 'unknown' ? null : j.workplace, posted: /^\d{4}-\d{2}-\d{2}$/.test(j.posted) ? j.posted : null,
+                first_seen: today(), jd: j.description, platform: t.id, facts, mode: c.mode, modeNote: c.why ?? c.missing ?? null, expiresAt, requisitionId: requisitionId || null,
+              },
+            });
           }
+          done.push(t);
         } catch (err) {
-          const d = await describeError(err);
-          if (err?.usd) { R.spent[today()] = (R.spent[today()] ?? 0) + err.usd; onSpend(err.usd); totals.usd += err.usd; }
-          stat.error = d.text; totals.errors.push(`${t.name}: ${d.text}`);
-          if (d.stop) { await api('POST', `/api/research/runs/${t.runId}/finish`, { ...stat, latencyMs: performance.now() - started }).catch(() => {}); break; }
-        }
+          const d = err?.name === 'AbortError' ? { stop: true, text: 'stopped' } : await describeError(err);
+          if (err?.usage) spend(stat, err);
+          // No connection to Anthropic before any turn: the provider was never contacted (#164).
+          const A = (await import('../vendor/anthropic-sdk.js')).default;
+          if (err instanceof A.APIConnectionError && !(err instanceof A.APIConnectionTimeoutError) && !stat.usd) stat.notSent = true;
+          // Keys and tokens never leave in an error message.
+          stat.error = redact(d.text, [key, token]); totals.errors.push(`${t.name}: ${stat.error}`);
+          halt = d.stop;
+        } finally { ctl = null; }
         totals.providers.push(t.name);
         await api('POST', `/api/research/runs/${t.runId}/finish`, { ...stat, latencyMs: performance.now() - started }).catch(() => {});
+        if (halt) break;
       }
-      const items = [...new Set(kept.values())];
+      // Compare everything at once: the same opening from two providers is one role, credited to
+      // both, and what each provider added does not depend on which answered first (#166, #167).
+      const internal = new Set((newJobs.recent ?? []).filter((x) => !x.source && x.url).flatMap((x) => dedupeKeys(x)));
+      const out = combine(rows, { modes: R.modes, isSeen: (keys) => keys.some((k) => seen.has(k) || internal.has(k)) });
+      totals.drops = out.drops;
+      const items = out.items.map((x) => x.item);
+      const fresh = out.items.filter((x) => !x.seen).map((x) => x.item);
       const now = Date.now();
-      const fresh = items.filter((p) => !seen.has(canonicalUrl(p.url)));
-      for (const p of items) seen.set(canonicalUrl(p.url), now);
+      for (const x of out.items) for (const k of x.keys) seen.set(k, now);
       totals.kept = items.length; totals.fresh = fresh.length;
       newJobs.addExtra(fresh, { popup: true });
       results = items;
+      const evals = done.map((t) => { const e = out.per.get(t.id) ?? {}; return { runId: t.runId, kept: e.kept ?? 0, eligible: e.eligible ?? 0, unique: e.unique ?? 0, dupes: e.dupes ?? 0, unresolved: e.unresolved ?? 0, stale: e.stale ?? 0 }; });
+      if (evals.length) await api('POST', '/api/research/runs/evaluate', { runs: evals }).catch(() => {});
       if (R.addCompanies && companies.size) {
         try {
           const list = [...companies.values()].slice(0, 25);
           const d = await api('POST', '/api/research/companies', { companies: list });
-          totals.companiesAdded = d.added.map((a) => a.name);
-          if (d.added.length) onCompanies(d.added);
+          // New employers wait, private, in Admin → Review until the owner approves them (#144).
+          totals.companiesQueued = (d.queued ?? []).map((a) => a.name);
+          totals.companiesAdded = (d.added ?? []).map((a) => a.name);
+          if (totals.companiesAdded.length) onCompanies(d.added);
         } catch (err) { totals.errors.push(`Adding companies: ${err.message}`); }
       }
       R.last = new Date().toISOString();
       R.lastResult = totals;
-      note = summary(totals);
+      note = summary(totals) + (cancel ? ' Stopped before the remaining providers; they were not contacted or charged a run.' : '');
       await Promise.all([save(), store.put('kv', SEEN_KEY, [...seen].slice(-SEEN_MAX))]);
     } catch (err) {
       note = err.status ? err.message : (await describeError(err)).text;
     } finally {
-      running = false; releaseLock(); button.classList.remove('busy');
-      await loadProviders(); render();
+      // Tickets never started go back, so their slots stay free for a real attempt (#164).
+      await Promise.all([...pending.values()].map((t) => release(t, stopped ? 'signed out' : cancel ? 'stopped' : 'run ended early')));
+      running = false; cancel = false; releaseLock(); button.classList.remove('busy');
+      await Promise.all([loadProviders(), loadRuns()]); render();
     }
   }
 
@@ -300,19 +412,24 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
     return [`Found ${t.found}, kept ${t.kept}, ${t.fresh} new to you · ${usd(t.usd)}.`,
       drops.length ? `Left out: ${drops.join(', ')}.` : '',
       t.companiesAdded?.length ? `Added to the list: ${t.companiesAdded.join(', ')}.` : '',
+      t.companiesQueued?.length ? `Waiting for your review in Admin: ${t.companiesQueued.join(', ')}.` : '',
       t.errors.length ? t.errors.join(' · ') : ''].filter(Boolean).join(' ');
   }
 
-  /** Sign-out: no more runs from this tab. */
-  function stop() { stopped = true; clearInterval(timer); }
+  /** Sign-out: no more runs from this tab; a search under way is abandoned. */
+  function stop() { stopped = true; ctl?.abort(); clearInterval(timer); clearTimeout(kick); kick = null; }
   function due() {
     if (!R.on || !getKey() || stopped) return false;
     return !R.last || Date.now() - Date.parse(R.last) >= EVERY[R.every];
   }
+  // Automatic runs check again just before they start: the setting may have been turned off,
+  // a manual run may have just finished, or the tab may be in the background.
+  const autoRun = () => { if (document.visibilityState === 'visible' && due()) run(); };
   function schedule() {
-    clearInterval(timer);
-    timer = setInterval(() => { if (document.visibilityState === 'visible' && due()) run(); }, 60_000);
-    if (due()) setTimeout(() => run(), 8000);
+    clearInterval(timer); clearTimeout(kick); kick = null;
+    if (stopped) return;
+    timer = setInterval(autoRun, 60_000);
+    if (due()) kick = setTimeout(() => { kick = null; autoRun(); }, 8000);
   }
 
   // ---------- provider actions ----------
@@ -325,14 +442,17 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
     note = 'Testing the connection…'; render();
     try {
       const d = await api('POST', `/api/research/providers/${encodeURIComponent(id)}/test`, {});
-      note = d.status === 'ok' ? `Connected in ${d.ms} ms · ${d.toolCount} tools${d.serverInfo?.name ? ` · ${d.serverInfo.name}` : ''}.` : d.status === 'auth_required' ? 'The server wants a sign-in or token.' : `Failed: ${d.error}`;
+      const v = d.provider?.validation;
+      note = d.status === 'ok' ? `Connected in ${d.ms} ms · ${d.toolCount} tools${d.serverInfo?.name ? ` · ${d.serverInfo.name}` : ''}.${v && v.status !== 'verified' ? ` ${v.summary}` : ' Every check passed.'}`
+        : d.status === 'auth_required' ? (v?.summary ?? 'The server wants a sign-in or token.') : `${v?.status === 'unverified' ? 'Unverified' : 'Failed'}: ${d.error}${v?.status === 'unverified' ? ' (may be this network, not the provider)' : ''}`;
     } catch (err) { note = err.message; }
     await loadProviders(); render();
   }
   async function setToken(id, value) {
     if (value) tokens[id] = await vault.seal(value); else delete tokens[id];
     await saveTokens();
-    note = value ? 'Token saved in this browser, encrypted. It is sent only to Anthropic with your research requests.' : 'Token removed.'; render();
+    note = (value ? 'Token saved in this browser, encrypted. It is sent only to Anthropic with your research requests.' : 'Token removed.')
+      + (running ? ' A run under way will not use the old one for this provider.' : ''); render();
   }
 
   // ---------- view ----------
@@ -352,10 +472,19 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
         p.ownerOnly ? h('span', { class: 'tag-own', title: 'Only you see this provider' }, 'owner') : null),
       h('td', null, health(p)),
       h('td', { class: 'm' }, st ? `${st.today}/${p.maxRunsDay}` : `0/${p.maxRunsDay}`),
-      h('td', { class: 'm' }, st ? `${st.runs} · ${pct(st.errors, st.runs)} err` : '–'),
+      h('td', { class: 'm', title: st ? `${st.runs} contacted · ${st.errors} of ${st.finished} finished failed · ${st.skipped} skipped (not errors)` : '' }, st?.runs ? `${st.runs} · ${pct(st.errors, st.finished)} err` : st?.skipped ? `– · ${st.skipped} skipped` : '–'),
       h('td', { class: 'm' }, st?.median_ms ? `${(st.median_ms / 1000).toFixed(1)} s` : '–'),
-      h('td', { class: 'm' }, st ? `${st.kept}/${st.results}` : '–'),
-      h('td', { class: 'm' }, st ? usd(st.usd) : '–'));
+      h('td', { class: 'm' }, st?.runs ? `${st.kept}/${st.results}` : '–'),
+      h('td', { class: 'm' }, st?.runs ? usd(st.usd) : '–'));
+  }
+
+  /** A server that lists its tools only with a token: its token never reaches Borderless, so the
+   *  tools are named by hand, from the server's documentation. */
+  function byName(p) {
+    const names = h('input', { class: 'inp', value: p.allowedTools.join(', '), placeholder: 'search_jobs, get_job', 'aria-label': 'Tool names, separated by commas' });
+    return h('div', { class: 'fld' },
+      h('p', { class: 'mut hint' }, 'This server lists its tools only with a token. Your token stays in this browser, so Borderless can’t see the list or check which tools only read. Name the read-only search tools you want from the server’s documentation; this needs “Read-only tools only” off.'),
+      h('div', { class: 'row' }, names, h('button', { class: 'sg', type: 'button', disabled: p.readOnlyOnly, onclick: () => update(p.id, { allowedTools: names.value.split(/[\s,]+/).filter(Boolean) }, 'Tools saved.') }, 'Allow these tools')));
   }
 
   function detailView(p) {
@@ -363,11 +492,16 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
     const tokenIn = h('input', { class: 'inp', type: 'password', autocomplete: 'off', placeholder: tokens[p.id] ? 'saved (encrypted) · paste to replace' : QUERY_KEY[p.id] ? 'optional key' : 'token' });
     const tools = p.tools;
     const allowed = new Set(p.allowedTools);
+    const reviewed = p.reviewedTools ? new Set(p.reviewedTools) : null;
     const toolRows = tools
-      ? tools.map((t) => h('label', { class: 'chk tool' + (t.readOnly ? '' : ' wr') },
-        h('input', { type: 'checkbox', checked: allowed.has(t.name), disabled: p.readOnlyOnly && !t.readOnly, onchange: (e) => { const next = new Set(allowed); if (e.target.checked) next.add(t.name); else next.delete(t.name); update(p.id, { allowedTools: [...next] }); } }),
-        ' ', h('code', null, t.name), t.readOnly ? '' : ' (can change things)', t.description ? h('span', { class: 'mut' }, ` · ${t.description.slice(0, 120)}`) : null))
-      : [h('p', { class: 'mut' }, `Allowed: ${p.allowedTools.join(', ') || 'none'}. Test the connection to see every tool.`)];
+      ? tools.map((t) => {
+        const unreviewed = reviewed && !reviewed.has(t.name);
+        return h('label', { class: 'chk tool' + (t.readOnly && !unreviewed ? '' : ' wr') },
+          h('input', { type: 'checkbox', checked: allowed.has(t.name), disabled: unreviewed || (p.readOnlyOnly && !t.readOnly), onchange: (e) => { const next = new Set(allowed); if (e.target.checked) next.add(t.name); else next.delete(t.name); update(p.id, { allowedTools: [...next] }); } }),
+          ' ', h('code', null, t.name), unreviewed ? ' (not a reviewed job-search tool)' : t.readOnly ? '' : ' (can change things)', t.description ? h('span', { class: 'mut' }, ` · ${t.description.slice(0, 120)}`) : null);
+      })
+      : !p.preset && p.authKind === 'bearer' && p.lastStatus === 'auth_required' ? [byName(p)]
+        : [h('p', { class: 'mut' }, `Allowed: ${p.allowedTools.join(', ') || 'none'}. Test the connection to see every tool.`)];
     return h('section', { class: 'rdetail' },
       h('div', { class: 'row' }, h('button', { class: 'jb', type: 'button', onclick: () => { detail = null; render(); } }, '← All providers'), h('h3', { class: 'h' }, p.name), health(p)),
       h('p', { class: 'mut' }, h('code', null, p.url)),
@@ -384,9 +518,13 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
           h('div', { class: 'row' }, tokenIn, h('button', { class: 'sg', type: 'button', onclick: () => setToken(p.id, tokenIn.value.trim()) }, 'Save'), tokens[p.id] ? h('button', { class: 'sg', type: 'button', onclick: () => setToken(p.id, '') }, 'Remove') : null),
           h('span', { class: 'mut hint' }, 'Kept in this browser only, encrypted, and never sent to the Borderless server. Each research request passes it to Anthropic, which uses it to call this server.'))
         : null,
+      h('h4', { class: 'h' }, 'Compatibility'),
+      compatChecks(p),
+      h('h4', { class: 'h' }, 'Recent runs'),
+      runsTable(runs, providers, { only: p.id, limit: 10 }),
       h('h4', { class: 'h' }, 'Tools'),
       h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: p.readOnlyOnly, onchange: (e) => update(p.id, { readOnlyOnly: e.target.checked }) }), ' Read-only tools only'),
-      h('p', { class: 'mut hint' }, 'Tools that can apply, save, change a profile or spend money are never allowed, whatever this says.'),
+      h('p', { class: 'mut hint' }, 'Tools that can apply, save, change a profile or spend money are never allowed, whatever this says.', p.reviewedTools ? ' For this provider only its reviewed job-search tools can be turned on.' : ''),
       h('div', { class: 'tools' }, toolRows),
       p.preset ? null : h('button', { class: 'sg reset-btn', type: 'button', onclick: () => { if (confirm(`Remove ${p.name}? Its settings and run history go.`)) { detail = null; delete tokens[p.id]; saveTokens(); act(() => api('POST', `/api/research/providers/${p.id}/remove`, {}), 'Removed.'); } } }, 'Remove this server'));
   }
@@ -397,8 +535,9 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
     const auth = h('select', { class: 'se' }, h('option', { value: 'none' }, 'No token'), h('option', { value: 'bearer' }, 'Bearer token'));
     return h('details', { class: 'radd' }, h('summary', null, 'Add an MCP server'),
       h('p', { class: 'mut hint' }, 'A remote MCP server over HTTPS. Borderless checks the address (public internet only), lists its tools, and only ever allows the read-only ones you pick. You need the right to use it this way.'),
+      h('p', { class: 'mut hint' }, 'Leave keys and tokens out of the address: Borderless stores the address. Pick Bearer token instead and save the token in the server’s settings, where it stays encrypted in this browser.'),
       h('div', { class: 'row' }, name, url, auth,
-        h('button', { class: 'sg on', type: 'button', onclick: () => act(async () => { const p = await api('POST', '/api/research/providers', { name: name.value, url: url.value, authKind: auth.value }); detail = p.id; await test(p.id); }, '') }, 'Add and test')));
+        h('button', { class: 'sg on', type: 'button', onclick: () => act(async () => { if (secretInUrl(url.value)) throw new Error('Take the key or token out of the address. Pick Bearer token and save it in the server’s settings instead.'); const p = await api('POST', '/api/research/providers', { name: name.value, url: url.value, authKind: auth.value }); detail = p.id; await test(p.id); }, '') }, 'Add and test')));
   }
 
   function render() {
@@ -413,7 +552,7 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
       getKey() ? null : h('p', { class: 'err' }, 'Needs your Claude API key: add it in ✦ Settings.'),
       p ? detailView(p) : [
         h('section', null,
-          h('p', { class: 'mut hint' }, 'Searches more job boards through their MCP servers, with your Claude key, while a Borderless tab is open. Your browser talks only to api.anthropic.com; Anthropic calls the providers. New roles go into the New jobs popup, credited to where they came from. Employers not yet on Borderless are added to the list, so the hourly scan covers their own job boards from then on.'),
+          h('p', { class: 'mut hint' }, 'Searches more job boards through their MCP servers, with your Claude key, while a Borderless tab is open. Your browser talks only to api.anthropic.com; Anthropic calls the providers. New roles go into the New jobs popup, credited to where they came from. Employers not yet on Borderless wait in Admin → Review, private, while their own site is checked; once you approve one, the hourly scan covers its job board.'),
           h('div', { class: 'row' },
             h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: R.on, onchange: async (e) => { R.on = e.target.checked; await save(); schedule(); render(); } }), ' Run automatically'),
             h('label', null, ' every ', h('select', { class: 'se', onchange: async (e) => { R.every = e.target.value; await save(); schedule(); } }, [['1h', 'hour'], ['6h', '6 hours'], ['24h', 'day']].map(([k, t]) => h('option', { value: k, selected: R.every === k }, t)))),
@@ -424,17 +563,34 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
             mode('us', 'US Remote', 'Remote, for people who can work in the US'),
             mode('unverified', 'Unverified Remote', 'Remote, but where you may work from is not stated')),
           h('p', { class: 'mut hint' }, 'Expired, unpaid, hybrid and onsite roles are always left out, and counted.'),
-          h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: R.addCompanies, onchange: async (e) => { R.addCompanies = e.target.checked; await save(); } }), ' Add employers research finds to the Borderless list (up to 25 a run)'),
-          h('div', { class: 'row' }, h('button', { class: 'sg on', type: 'button', disabled: running || !getKey(), onclick: () => run({ manual: true }) }, running ? 'Running…' : 'Run all now')),
+          h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: R.addCompanies, onchange: async (e) => { R.addCompanies = e.target.checked; await save(); } }), ' Send employers research finds to your review queue (up to 25 a run)'),
+          h('div', { class: 'row' },
+            h('button', { class: 'sg', type: 'button', disabled: running, onclick: () => { preview = !preview; ask = null; render(); } }, preview ? 'Hide preview' : 'Preview cost'),
+            h('button', { class: 'sg on', type: 'button', disabled: running || !getKey(), onclick: () => run({ manual: true }) }, running ? 'Running…' : 'Run all now'),
+            running ? h('button', { class: 'sg', type: 'button', disabled: cancel, onclick: () => { cancel = true; note = 'Stopping after this provider…'; render(); } }, cancel ? 'Stopping…' : 'Stop after this provider') : null),
+          budgetLine(R.dailyCap, spentToday(R.spent[today()], providers)),
           h('p', { class: 'mut' }, R.last ? `Last run ${fmtDay(R.last.slice(0, 10))} ${R.last.slice(11, 16)} UTC` : 'Not run yet.',
-            lr ? ` · ${lr.found} found, ${lr.kept} kept, ${lr.fresh} new` : '', ` · ${usd(R.spent[today()] ?? 0)} today`)),
+            lr ? ` · ${lr.found} found, ${lr.kept} kept, ${lr.fresh} new` : '')),
+        ask ? overrideBox(ask, R.dailyCap, { onRun: () => { const o = ask.only; ask = null; run({ manual: true, only: o, override: true }); }, onCancel: () => { ask = null; note = 'Not run.'; render(); } }) : null,
+        preview && !running ? previewSection({
+          pl: plan(providers, { model: R.model, hasToken: (id) => !!tokens[id] }), model: R.model, modelName: MODELS.find(([m]) => m === R.model)?.[1].split(':')[0],
+          base: spentToday(R.spent[today()], providers), cap: R.dailyCap, next: nextRun(R, EVERY[R.every]),
+          searchesFor: (p) => (p.searchTerms.length ? p.searchTerms : defaultSearches(profile())), livesIn: profile()?.livesIn ?? '',
+          onRun: () => { preview = false; run({ manual: true }); }, onClose: () => { preview = false; render(); },
+        }) : null,
         h('section', null,
           h('h3', { class: 'h' }, 'Providers'),
           h('div', { class: 'tw' }, h('table', { class: 'rtab' },
-            h('thead', null, h('tr', null, ['Provider', 'Health', 'Today', 'Runs (14 d)', 'Median', 'Kept', 'Cost'].map((t) => h('th', null, t)))),
+            h('thead', null, h('tr', null, ['Provider', 'Setup', 'Today', 'Paid runs (14 d)', 'Median', 'Kept', 'Cost'].map((t) => h('th', null, t)))),
             h('tbody', null, providers.map(providerRow)))),
-          h('p', { class: 'mut hint' }, 'Kept: results that survived filters and duplicates, of all returned. Borderless is not affiliated with any of these providers.'),
+          h('p', { class: 'mut hint' }, 'Setup: the last connection check (free). Paid runs: searches sent through Claude; skipped tickets are not errors. Kept: results that survived filters and duplicates, of all returned. Borderless is not affiliated with any of these providers.'),
           byomcp ? addForm() : null),
+        evalSection(providers),
+        h('section', null,
+          h('h3', { class: 'h' }, 'Compatibility'),
+          h('p', { class: 'mut hint' }, 'Each check lists a server’s tools from the Borderless server and compares them with what was reviewed: identity, transport, sign-in, paging, approved tools, required arguments, terms and retention. No Claude request, nothing billed, no account used. A server that can’t be reached from here stays unverified, not failed.'),
+          compatTable(providers, { busy: running, onCheck: (id) => test(id), onOpen: (id) => { detail = id; render(); } })),
+        h('section', null, h('h3', { class: 'h' }, 'Recent runs'), runsTable(runs, providers, { limit: 12 })),
         results.length ? h('section', null, h('h3', { class: 'h' }, `Last run · ${num(results.length)}`),
           h('ul', { class: 'rres' }, results.slice(0, 60).map((j) => h('li', null,
             h('a', { href: j.url, target: '_blank', rel: 'noopener noreferrer' }, j.title), ` · ${j.companyName}`,
@@ -445,24 +601,29 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
     ].flat().filter(Boolean));
   }
 
-  async function open() { if (!dialog.open) dialog.showModal(); render(); await loadProviders(); render(); }
+  async function open() { if (!dialog.open) dialog.showModal(); render(); await Promise.all([loadProviders(), loadRuns()]); render(); }
 
   async function init() {
-    const [saved, s, t, old] = await Promise.all([KEY, SEEN_KEY, TOKENS, 'hiringcafe'].map((k) => store.get('kv', k).catch(() => null)));
+    const [saved, s, t, old] = await Promise.all([KEY, SEEN_KEY, TOKENS, LEGACY].map((k) => store.get('kv', k).catch(() => null)));
     const cutoff = new Date(Date.now() - 30 * 86400e3).toISOString().slice(0, 10);
     R = { ...DEFAULTS, ...(saved ?? {}), modes: { ...DEFAULTS.modes, ...(saved?.modes ?? {}) } };
     R.spent = Object.fromEntries(Object.entries(R.spent ?? {}).filter(([d]) => d >= cutoff));
-    seen = new Map(Array.isArray(s) ? s.filter((x) => Array.isArray(x)) : []);
+    // Older entries are bare posting links; they are kept as link keys (#166).
+    seen = new Map((Array.isArray(s) ? s.filter((x) => Array.isArray(x)) : []).map(([k, at]) => [/^(req|rid|link):/.test(k) ? k : `link:${canonicalLink(k) ?? k}`, at]));
     // Results seen are forgotten after 30 days, so a re-posted role can show again.
     for (const [k, at] of seen) if (Date.now() - at > 30 * 86400e3) seen.delete(k);
     tokens = t && typeof t === 'object' ? t : {};
     await loadProviders();
-    if (!saved && old) {
-      // Carry over the HiringCafe search settings from before research had its own panel.
-      R = { ...R, on: !!old.on, every: old.every ?? R.every, dailyCap: old.dailyCap ?? R.dailyCap, spent: old.spent ?? {} };
-      if (providers.some((p) => p.id === 'hiringcafe')) await api('POST', '/api/research/providers/hiringcafe/update', { enabled: !!old.on, searchTerms: old.searches ?? [] }).catch(() => {});
-      await save();
-      await store.del?.('kv', 'hiringcafe').catch(() => {});
+    if (old) {
+      const st = { R, seen };
+      try {
+        await migrateLegacy(st, {
+          old, oldSeen: await store.get('kv', LEGACY_SEEN).catch(() => null), saved: !!saved, providers: loadErr ? null : providers,
+          update: (patch) => api('POST', '/api/research/providers/hiringcafe/update', patch),
+          put: (k, v) => store.put('kv', k, v), del: (k) => store.del('kv', k),
+        });
+      } catch { /* the old settings stay, and the next load tries again */ }
+      ({ R, seen } = st);
       await loadProviders();
     }
     schedule();

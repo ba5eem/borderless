@@ -16,6 +16,8 @@
     "weekly": "node src/cli.js weekly",
     "status": "node src/cli.js status",
     "test": "node --test",
+    "test:browser": "node --test --test-concurrency=1 browser/journeys.js",
+    "seed:fixture": "node browser/seed.js",
     "vendor:sdk": "node vendor-sdk.mjs"
   },
   "dependencies": {

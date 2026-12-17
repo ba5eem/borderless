@@ -2,7 +2,7 @@
 -- Each report becomes a GitHub issue; this table remembers which, so the same role and reason
 -- is never filed twice. job_key is 'p:<posting id>' or 'url:<link>' for roles from elsewhere.
 
-CREATE TABLE listing_reports (
+CREATE TABLE IF NOT EXISTS listing_reports (
   id            bigserial PRIMARY KEY,
   job_key       text NOT NULL,
   posting_id    bigint,

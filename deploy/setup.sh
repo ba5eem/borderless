@@ -7,7 +7,7 @@
 # Without --branch it uses the repository's default branch.
 #
 # Supports Ubuntu 22.04 / 24.04 and Debian 12. Installs Node 22, PostgreSQL, Caddy (HTTPS),
-# a firewall, and systemd timers for the nightly scan, the weekly board re-check and backups.
+# a firewall, and systemd timers for the hourly scan, the weekly board re-check and backups.
 set -euo pipefail
 
 BRANCH=

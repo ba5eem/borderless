@@ -21,11 +21,12 @@ const isoOrNull = (v) => {
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
 };
 
-const workplaceFrom = (v) => {
+// Hybrid is checked first: "Hybrid Remote" or "Remote / Hybrid" still asks for office days (#134).
+export const workplaceFrom = (v) => {
   const s = String(v ?? '').toLowerCase();
   if (!s) return null;
-  if (s.includes('remote') || s === 'fully' || s === 'true') return 'remote';
   if (s.includes('hybrid')) return 'hybrid';
+  if (s.includes('remote') || s === 'fully' || s === 'true') return 'remote';
   if (s.includes('onsite') || s.includes('on-site') || s.includes('office') || s === 'none') return 'onsite';
   return null;
 };

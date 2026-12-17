@@ -20,6 +20,17 @@ const DEFAULT = () => ({
 });
 const clamp = (v, lo, hi, d) => (Number.isFinite(+v) ? Math.max(lo, Math.min(hi, Math.round(+v))) : d);
 
+/** Follows the pointer until it is released, cancelled or loses capture (issue #100). */
+function drag(el, e, onMove) {
+  el.setPointerCapture(e.pointerId);
+  const end = () => {
+    el.removeEventListener('pointermove', onMove);
+    for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) el.removeEventListener(t, end);
+  };
+  el.addEventListener('pointermove', onMove);
+  for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) el.addEventListener(t, end);
+}
+
 /** A saved layout with anything unknown or missing put right. */
 function clean(x) {
   const d = DEFAULT();
@@ -79,20 +90,20 @@ export function createLayout({ onChange }) {
     },
     onpointerdown: (e) => {
       e.preventDefault();
-      splitter.setPointerCapture(e.pointerId);
       const x0 = e.clientX, w0 = L.asideW;
-      const move = (ev) => change({ asideW: w0 + (x0 - ev.clientX) }, { quiet: true });
-      const up = () => { splitter.removeEventListener('pointermove', move); splitter.removeEventListener('pointerup', up); };
-      splitter.addEventListener('pointermove', move);
-      splitter.addEventListener('pointerup', up);
+      drag(splitter, e, (ev) => change({ asideW: w0 + (x0 - ev.clientX) }, { quiet: true }));
     },
   });
 
   // ---------- dialog ----------
   const dialog = h('dialog', { class: 'dlg layout-dlg', 'aria-label': 'Layout' });
   let dragId = null, viewName = '';
-  function move(group, id, by) {
-    const o = [...L.order[group]], i = o.indexOf(id), j = i + by;
+  // On the page only the shown sections are there to swap with, so hidden ones are skipped
+  // (issue #100); the dialog lists every section and swaps with the next one.
+  function move(group, id, by, { skipHidden = false } = {}) {
+    const o = [...L.order[group]], i = o.indexOf(id);
+    let j = i + by;
+    while (skipHidden && j >= 0 && j < o.length && L.hidden[o[j]]) j += by;
     if (j < 0 || j >= o.length) return;
     [o[i], o[j]] = [o[j], o[i]];
     change({ order: { ...L.order, [group]: o } });
@@ -205,8 +216,8 @@ export function createLayout({ onChange }) {
         ondragstart: (e) => { pageDrag = { group, id }; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', id); sec.classList.add('dragging'); },
         ondragend: () => { pageDrag = null; sec.classList.remove('dragging'); } },
       h('span', { class: 'grip', 'aria-hidden': 'true' }, '⋮⋮'), h('span', null, def.items[id]),
-      h('button', { class: 'jb', type: 'button', 'aria-label': `Move ${def.items[id]} earlier`, onclick: () => move(group, id, -1) }, group === 'top' ? '←' : '↑'),
-      h('button', { class: 'jb', type: 'button', 'aria-label': `Move ${def.items[id]} later`, onclick: () => move(group, id, 1) }, group === 'top' ? '→' : '↓'),
+      h('button', { class: 'jb', type: 'button', 'aria-label': `Move ${def.items[id]} earlier`, onclick: () => move(group, id, -1, { skipHidden: true }) }, group === 'top' ? '←' : '↑'),
+      h('button', { class: 'jb', type: 'button', 'aria-label': `Move ${def.items[id]} later`, onclick: () => move(group, id, 1, { skipHidden: true }) }, group === 'top' ? '→' : '↓'),
       h('button', { class: 'jb', type: 'button', 'aria-label': `Close ${def.items[id]}`, title: 'Close (add it back from + Add)', onclick: () => { change({ hidden: { ...L.hidden, [id]: true } }); renderEditBar(); } }, '×')));
       sec.addEventListener('dragover', (e) => { if (pageDrag?.group === group && pageDrag.id !== id) { e.preventDefault(); sec.classList.add('over'); } });
       sec.addEventListener('dragleave', () => sec.classList.remove('over'));
@@ -224,15 +235,15 @@ export function createLayout({ onChange }) {
         onkeydown: (e) => { const d = e.key === 'ArrowUp' ? -8 : e.key === 'ArrowDown' ? 8 : 0; if (d) { e.preventDefault(); change({ chartH: L.chartH + d }, { quiet: true }); } },
         onpointerdown: (e) => {
           e.preventDefault();
-          const el = e.currentTarget; el.setPointerCapture(e.pointerId);
           const y0 = e.clientY, h0 = L.chartH;
-          const mv = (ev) => change({ chartH: h0 + (ev.clientY - y0) }, { quiet: true });
-          const up = () => { el.removeEventListener('pointermove', mv); el.removeEventListener('pointerup', up); };
-          el.addEventListener('pointermove', mv); el.addEventListener('pointerup', up);
+          drag(e.currentTarget, e, (ev) => change({ chartH: h0 + (ev.clientY - y0) }, { quiet: true }));
         } }));
     }
   }
 
   const button = h('button', { class: 'sg sm layout-btn', type: 'button', title: 'Edit the layout on the page: drag sections, close them, add them back, resize, save views', onclick: () => setEditing(!editing) }, '▦ Layout');
-  return { load, apply, arrange, visible, splitter, dialog, button, open, decorate, editBar, get editing() { return editing; }, get: () => L };
+  // For saved searches (searches.js, #151): a search may name a view; using it changes the layout only.
+  const viewNames = () => Object.keys(views).sort((a, b) => a.localeCompare(b));
+  const useView = (name) => { if (!Object.hasOwn(views, name)) return false; change(structuredClone(views[name])); return true; };
+  return { load, apply, arrange, visible, splitter, dialog, button, open, decorate, editBar, viewNames, useView, get editing() { return editing; }, get: () => L };
 }

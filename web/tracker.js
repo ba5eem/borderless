@@ -4,15 +4,27 @@
 //
 // kv 'tracker' = {
 //   jobs:   { [key]: { key, id, title, company, companyName, url, cats, platform, source,
-//                      opened, prepAt, prepMs, appliedAt, outcome, outcomeAt } }
+//                      sourceName, sourceLabel, expiresAt, opened, prepAt, prepMs, appliedAt,
+//                      outcome, outcomeAt, events, savedAt, note, followUp, askAt } }
 //   opens:  [{ at, key, kind }]          kind: apply | read | eleve | link
 //   browse: { 'YYYY-MM-DD': seconds }
-//   applyFix: { at, keys, done }         the one-time clean-up of marks made by clicking Apply
+//   applyFix: { at, keys, done, ordered } the one-time clean-up of marks made by clicking Apply
 // }
 //
-// A job record may also carry `reported: { reason, at, issue }` (report.js).
+// events (#155): what happened, oldest first, [{ type, at }] with type submitted, no_reply,
+// rejected, interview, offer or follow_up, and at an ISO time or null when it is not known. A
+// later outcome is added, not written over, so an interview then a rejection keeps both;
+// outcome and outcomeAt mirror the latest one for code that only needs the current status.
+// Records from before events are mapped once, from what they hold, with nothing made up.
+//
+// Applications workspace (#154): savedAt (saved without applying), note (private), followUp
+// { due: 'YYYY-MM-DD' } and askAt (Apply ↗ was clicked: ask on return whether you applied).
+//
+// A job record may also carry `reported: { reason, at, issue, number, manual }` (report.js) and
+// `hiddenAt`, a role hidden here without reporting it. Either keeps it out of the roles lists.
 
 import * as store from './store.js';
+import { cleanSourceName, pruneExpiredJobs } from './sources.js';
 
 const KEY = 'tracker';
 const MAX_OPENS = 5000;
@@ -28,51 +40,202 @@ export const OUTCOMES = [
 ];
 export const OUTCOME_LABEL = Object.fromEntries(OUTCOMES.filter(([k]) => k));
 
-/** The key a posting is tracked by: its Borderless id, or its link for roles from elsewhere. */
-export const jobKey = (j) => (j.key ? j.key : j.id !== null && j.id !== undefined ? String(j.id) : j.url ? `url:${j.url}` : `t:${j.company ?? ''}:${j.title ?? ''}`);
+export const OUTCOME_TYPES = ['no_reply', 'rejected', 'interview', 'offer'];
+const REPLY_TYPES = new Set(['rejected', 'interview', 'offer']);
+
+/** A record's events: its own, or mapped from the fields kept before events (no dates made up). */
+export function eventsOf(r) {
+  if (Array.isArray(r?.events)) return r.events;
+  const out = [];
+  if (r?.appliedAt) out.push({ type: 'submitted', at: r.appliedAt === 'unknown' ? null : r.appliedAt });
+  if (r?.outcome && OUTCOME_TYPES.includes(r.outcome)) out.push({ type: r.outcome, at: r.outcomeAt ?? null });
+  return out;
+}
+/** The current status from the events: the latest outcome, or '' while waiting. */
+export const currentOutcome = (events) => [...events].reverse().find((e) => OUTCOME_TYPES.includes(e.type))?.type ?? '';
+/** What an application reached, each counted once however often it was edited. */
+export function milestones(r) {
+  const ev = eventsOf(r), types = new Set(ev.map((e) => e.type)), cur = currentOutcome(ev);
+  return {
+    submitted: !!r?.appliedAt, interview: types.has('interview') || types.has('offer'), offer: types.has('offer'), rejected: types.has('rejected'),
+    replied: ev.some((e) => REPLY_TYPES.has(e.type)), noReply: cur === 'no_reply', waiting: !cur, current: cur,
+  };
+}
+/**
+ * Sets the current outcome of an application's events. Choosing an outcome it already reached
+ * goes back to it (a correction: what came after is dropped); Waiting goes back to submitted.
+ * Otherwise the new outcome is added after the others. Returns the new events.
+ */
+export function withOutcome(events, outcome, at = new Date().toISOString()) {
+  const ev = events.slice();
+  const back = outcome ? ev.map((e) => e.type).lastIndexOf(outcome) : -1;
+  if (!outcome) return ev.filter((e) => !OUTCOME_TYPES.includes(e.type));
+  if (back >= 0) return ev.filter((e, i) => i <= back || !OUTCOME_TYPES.includes(e.type));
+  ev.push({ type: outcome, at });
+  return ev;
+}
+/** Moves outcome and outcomeAt to match the events. */
+function mirror(r) {
+  const cur = currentOutcome(r.events ?? []);
+  if (cur) { r.outcome = cur; r.outcomeAt = [...r.events].reverse().find((e) => e.type === cur).at ?? undefined; if (!r.outcomeAt) delete r.outcomeAt; }
+  else { delete r.outcome; delete r.outcomeAt; }
+}
+/** Gives every record its events, mapped from the old fields where it has none, and keeps
+ *  outcome in step with them (a restored or edited file may not). Returns the count changed. */
+export function mapEvents(T) {
+  let n = 0;
+  for (const r of Object.values(T.jobs ?? {})) {
+    if (!Array.isArray(r.events) && (r.appliedAt || r.outcome)) { r.events = eventsOf(r); n++; }
+    if (Array.isArray(r.events) && (r.outcome ?? '') !== currentOutcome(r.events)) { mirror(r); n++; }
+  }
+  return n;
+}
+
+const normTitle = (s) => String(s ?? '').normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
+/**
+ * The key a posting is tracked by: its Borderless id, or its link for roles from elsewhere. A role
+ * whose link is its careers page (`sharedUrl`) shares it with the page's other roles, so its
+ * employer and title are part of the key (issue #141).
+ */
+export const jobKey = (j) => (j.key ? j.key : j.id !== null && j.id !== undefined ? String(j.id)
+  : j.url ? (j.sharedUrl ? `page:${j.company ?? ''}:${normTitle(j.title)}:${j.url}` : `url:${j.url}`) : `t:${j.company ?? ''}:${j.title ?? ''}`);
+
+const canonLink = (u) => { try { const x = new URL(u); x.hash = ''; for (const k of [...x.searchParams.keys()]) if (/^(utm_|ref$|source$|gh_src$|lever-source|fbclid|gclid)/i.test(k)) x.searchParams.delete(k); return x.toString().replace(/\/$/, '').toLowerCase(); } catch { return null; } };
+const squash = (s) => String(s ?? '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+/**
+ * Records that are one role (#154): the same posting link, or a role found by a search provider
+ * that has the same employer and title as one from a board. Two board roles with the same title
+ * stay apart (a company may list the same title twice). Returns groups of records, the one with
+ * the most to it first.
+ */
+export function sameRoles(records) {
+  const parent = records.map((_, i) => i);
+  const find = (i) => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+  const join = (a, b) => { parent[find(a)] = find(b); };
+  const byLink = new Map(), byName = new Map();
+  records.forEach((r, i) => {
+    const l = !r.sharedUrl && r.url ? canonLink(r.url) : null;
+    if (l) { if (byLink.has(l)) join(i, byLink.get(l)); else byLink.set(l, i); }
+    const co = squash(r.companyName), t = squash(r.title);
+    if (co && t) { const k = `${co}|${t}`; (byName.get(k) ?? byName.set(k, []).get(k)).push(i); }
+  });
+  for (const ids of byName.values()) {
+    const ext = ids.filter((i) => records[i].source), nat = ids.filter((i) => !records[i].source);
+    const anchor = nat[0] ?? ext[0];
+    if (ids.length > 1 && ext.length) for (const i of ext) join(i, anchor);
+  }
+  const groups = new Map();
+  records.forEach((r, i) => { const g = find(i); (groups.get(g) ?? groups.set(g, []).get(g)).push(r); });
+  const weight = (r) => (r.appliedAt ? 8 : 0) + (r.events?.length ?? 0) + (r.savedAt ? 2 : 0) + (r.source ? 0 : 1);
+  return [...groups.values()].map((g) => g.sort((a, b) => weight(b) - weight(a)));
+}
+
+/** Whether you took a role out of your lists: reported it, or hid it here. */
+export const hiddenByYou = (r) => !!(r?.reported || r?.hiddenAt);
 
 /** The local calendar day, YYYY-MM-DD, so "today" starts at midnight where you are. */
 export const localDay = (t = new Date()) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const today = () => localDay();
 
+/** When you applied, for sorting and comparing: '' for a mark with no date, so it goes last (#99). */
+export const appliedTime = (r) => (r?.appliedAt && r.appliedAt !== 'unknown' ? String(r.appliedAt) : '');
+
+const APPLY_WINDOW_MS = 2000;
+/** Times of the clicks on Apply ↗, per posting key. */
+function applyClicks(T) {
+  const clicks = new Map();
+  for (const o of T.opens ?? []) if (o.kind === 'apply') { const l = clicks.get(o.key) ?? []; l.push(Date.parse(o.at)); clicks.set(o.key, l); }
+  return clicks;
+}
+/** Made by the click itself: at, or just after, a click on Apply. A mark made before the click was yours (#133). */
+const byClick = (clicks, at, windowMs) => { const t = Date.parse(at); return (clicks ?? []).some((o) => t >= o && t - o <= windowMs); };
+
 /**
  * Applied marks that were never yours: until this was fixed, clicking Apply ↗ opened the
- * posting and marked it applied in the same instant. Those marks carry the same time as an
- * "apply" open of the same posting. Marks with an outcome set are left alone. Returns keys.
+ * posting and then marked it applied in the same instant. Those marks carry the time of an
+ * "apply" open of the same posting, or a moment after it. Marks with an outcome set are left
+ * alone. Returns keys.
  */
-export function autoApplied(T, windowMs = 2000) {
-  const opens = new Map();
-  for (const o of T.opens ?? []) if (o.kind === 'apply') { const l = opens.get(o.key) ?? []; l.push(Date.parse(o.at)); opens.set(o.key, l); }
-  return Object.values(T.jobs ?? {}).filter((r) => {
-    if (!r.appliedAt || r.appliedAt === 'unknown' || r.outcome) return false;
-    const t = Date.parse(r.appliedAt);
-    return (opens.get(r.key) ?? []).some((o) => Math.abs(o - t) <= windowMs);
-  }).map((r) => r.key);
+export function autoApplied(T, windowMs = APPLY_WINDOW_MS) {
+  const clicks = applyClicks(T);
+  return Object.values(T.jobs ?? {}).filter((r) => r.appliedAt && r.appliedAt !== 'unknown' && !r.outcome && byClick(clicks.get(r.key), r.appliedAt, windowMs)).map((r) => r.key);
+}
+
+/**
+ * The one-time clean-up of the marks clicking Apply made: they move to autoAppliedAt, and Stats
+ * lists them to put back one by one or all together. A clean-up that ran before the order of
+ * mark and click was checked is redone: marks made before their click go back, where the time
+ * is still there (#133). Running it again changes nothing. Returns true if it changed T.
+ */
+export function fixApplyMarks(T) {
+  if (!T.applyFix) {
+    const keys = autoApplied(T);
+    for (const k of keys) { T.jobs[k].autoAppliedAt = T.jobs[k].appliedAt; delete T.jobs[k].appliedAt; }
+    T.applyFix = { at: new Date().toISOString(), keys, done: !keys.length, ordered: true };
+    return true;
+  }
+  if (T.applyFix.ordered) return false;
+  const clicks = applyClicks(T), keys = [];
+  for (const k of T.applyFix.keys ?? []) {
+    const r = T.jobs[k];
+    if (!r?.autoAppliedAt) continue;
+    if (r.appliedAt) delete r.autoAppliedAt; // marked again since
+    // With no click left in the log it can't be told: left for you to review.
+    else if (clicks.has(k) && !byClick(clicks.get(k), r.autoAppliedAt, APPLY_WINDOW_MS)) { r.appliedAt = r.autoAppliedAt; delete r.autoAppliedAt; }
+    else keys.push(k);
+  }
+  T.applyFix = { ...T.applyFix, keys, done: !!T.applyFix.done || !keys.length, ordered: true };
+  return true;
 }
 
 export function createTracker() {
   let T = { jobs: Object.create(null), opens: [], browse: {} };
   const listeners = new Set();
   let saveTimer = null;
-  const save = () => {
-    clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => store.put('kv', KEY, T).catch(() => {}), 400);
+  // Two tabs each hold the tracker; each save says so to the others, which read it back, so a
+  // tab left open in the background never writes its older copy over newer work (#157).
+  const tabId = Math.random().toString(36).slice(2);
+  const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('borderless-tracker') : null;
+  channel?.unref?.();
+  const adopt = (saved) => ({ jobs: Object.assign(Object.create(null), saved.jobs ?? {}), opens: Array.isArray(saved.opens) ? saved.opens : [], browse: saved.browse ?? {}, applyFix: saved.applyFix, rev: saved.rev ?? 0, by: saved.by });
+  const flush = () => {
+    clearTimeout(saveTimer); saveTimer = null;
+    T.rev = (T.rev ?? 0) + 1; T.by = tabId;
+    return store.put('kv', KEY, T).then(() => channel?.postMessage({ rev: T.rev, by: tabId })).catch(() => {});
   };
-  const changed = () => { save(); for (const fn of listeners) fn(); };
+  const save = () => { clearTimeout(saveTimer); saveTimer = setTimeout(flush, 400); };
+  // Something you did (Mark applied, Save, an outcome, a note) is written at once rather than
+  // after the 400 ms wait, so a reload right after the click keeps it. Changes made in the same
+  // task share one write; background upkeep (the browse clock, migrations) still waits.
+  let writing = false;
+  const saveNow = () => {
+    if (writing) return;
+    writing = true;
+    queueMicrotask(() => { writing = false; flush(); });
+  };
+  const changed = () => { saveNow(); for (const fn of listeners) fn(); };
+  /** Reads back what another tab saved, if it is newer. A change of ours not saved yet goes first. */
+  async function reread() {
+    if (saveTimer) await flush();
+    const saved = await store.get('kv', KEY).catch(() => null);
+    if (!saved || typeof saved !== 'object' || (saved.rev ?? 0) <= (T.rev ?? 0) || saved.by === tabId) return;
+    T = adopt(saved);
+    for (const fn of listeners) fn();
+  }
+  if (channel) channel.onmessage = (e) => { if (e.data?.by !== tabId) reread(); };
 
   async function load(legacyApplied = {}) {
     const saved = await store.get('kv', KEY).catch(() => null);
     if (saved && typeof saved === 'object') {
-      T = { jobs: Object.assign(Object.create(null), saved.jobs ?? {}), opens: Array.isArray(saved.opens) ? saved.opens : [], browse: saved.browse ?? {}, applyFix: saved.applyFix };
+      T = adopt(saved);
     }
+    // Once: every application gets its dated events (#155), from what it holds.
+    if (mapEvents(T)) save();
+    // Roles a provider let us keep for a while, never acted on, go when that runs out (#156).
+    if (pruneExpiredJobs(T)) save();
     // Once: take back the applied marks that clicking Apply made by itself. Stats offers to
     // put them back, for anyone who did apply each time.
-    if (!T.applyFix) {
-      const keys = autoApplied(T);
-      for (const k of keys) { T.jobs[k].autoAppliedAt = T.jobs[k].appliedAt; delete T.jobs[k].appliedAt; }
-      T.applyFix = { at: new Date().toISOString(), keys, done: !keys.length };
-      save();
-    }
+    if (fixApplyMarks(T)) save();
     // Applied marks from before this tracker: kept, with no date.
     let added = 0;
     for (const id of Object.keys(legacyApplied)) {
@@ -84,11 +247,26 @@ export function createTracker() {
     startBrowseClock();
   }
 
+  // A careers-page role used to be kept under the page's link, shared with the page's other roles.
+  // Its old record moves to it only when that record names it; otherwise it stays as it was.
+  function legacy(job, key) {
+    if (!job.sharedUrl || !job.url || T.jobs[key]) return;
+    const old = T.jobs[`url:${job.url}`];
+    if (!old || normTitle(old.title) !== normTitle(job.title)) return;
+    delete T.jobs[old.key];
+    T.jobs[key] = { ...old, key };
+    for (const o of T.opens) if (o.key === old.key) o.key = key;
+    save();
+  }
+
   /** Fills in what we know about a posting, and returns its record. */
   function touch(job) {
     const key = jobKey(job);
+    legacy(job, key);
     const r = T.jobs[key] ?? { key, prepMs: 0 };
-    for (const f of ['id', 'title', 'company', 'companyName', 'url', 'platform', 'source']) if (job[f] !== undefined && job[f] !== null && job[f] !== '') r[f] = job[f];
+    for (const f of ['id', 'title', 'company', 'companyName', 'url', 'platform', 'source', 'expiresAt']) if (job[f] !== undefined && job[f] !== null && job[f] !== '') r[f] = job[f];
+    // Only a short display name is kept for where it came from, never an address or token (#156).
+    for (const f of ['sourceName', 'sourceLabel']) { const v = cleanSourceName(job[f]); if (v) r[f] = v; }
     if (job.cats?.length) r.cats = job.cats;
     T.jobs[key] = r;
     return r;
@@ -97,6 +275,8 @@ export function createTracker() {
   function open(job, kind = 'link') {
     const r = touch(job);
     r.opened ??= new Date().toISOString();
+    // Opening the posting to apply is not applying: on your return you are asked (#154).
+    if (kind === 'apply' && !r.appliedAt) r.askAt = new Date().toISOString();
     T.opens.push({ at: new Date().toISOString(), key: r.key, kind });
     if (T.opens.length > MAX_OPENS) T.opens.splice(0, T.opens.length - MAX_OPENS);
     changed();
@@ -112,11 +292,15 @@ export function createTracker() {
 
   function setApplied(job, on) {
     const r = touch(job);
+    delete r.askAt;
     if (on) {
       if (r.prepAt) { r.prepMs = (r.prepMs ?? 0) + (Date.now() - r.prepAt); r.prepAt = null; }
       if (!r.appliedAt || r.appliedAt === 'unknown') r.appliedAt = new Date().toISOString();
+      r.events = eventsOf(r).filter((e) => e.type !== 'submitted');
+      r.events.unshift({ type: 'submitted', at: r.appliedAt === 'unknown' ? null : r.appliedAt });
+      if (r.autoAppliedAt) reviewed(r.key);
     } else {
-      delete r.appliedAt; delete r.outcome; delete r.outcomeAt;
+      delete r.appliedAt; delete r.outcome; delete r.outcomeAt; delete r.events; delete r.followUp;
     }
     changed();
   }
@@ -124,8 +308,73 @@ export function createTracker() {
   function setOutcome(key, outcome) {
     const r = T.jobs[key];
     if (!r) return;
-    if (outcome) { r.outcome = outcome; r.outcomeAt = new Date().toISOString(); if (!r.appliedAt) r.appliedAt = 'unknown'; }
-    else { delete r.outcome; delete r.outcomeAt; }
+    if (outcome && !r.appliedAt) r.appliedAt = 'unknown';
+    r.events = eventsOf(r);
+    if (r.appliedAt && !r.events.some((e) => e.type === 'submitted')) r.events.unshift({ type: 'submitted', at: r.appliedAt === 'unknown' ? null : r.appliedAt });
+    r.events = withOutcome(r.events, outcome);
+    mirror(r);
+    changed();
+  }
+
+  /** Removes one event entered by mistake (not the submission: undo Applied for that). */
+  function removeEvent(key, i) {
+    const r = T.jobs[key];
+    if (!r?.events?.[i] || r.events[i].type === 'submitted') return;
+    r.events = r.events.filter((_, j) => j !== i);
+    mirror(r);
+    changed();
+  }
+
+  // ---------- the Applications workspace (#154) ----------
+  /** Saves a role to come back to, without applying; off forgets it was saved. */
+  function setSaved(job, on) {
+    const r = touch(job);
+    if (on) r.savedAt ??= new Date().toISOString(); else delete r.savedAt;
+    changed();
+  }
+  function setNote(key, text) {
+    const r = T.jobs[key];
+    if (!r) return;
+    const t = String(text ?? '').slice(0, 4000);
+    if (t.trim()) r.note = t; else delete r.note;
+    changed();
+  }
+  /** Sets a follow-up day (YYYY-MM-DD), or clears it with ''. */
+  function setFollowUp(key, due) {
+    const r = T.jobs[key];
+    if (!r) return;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(due ?? '')) r.followUp = { due }; else delete r.followUp;
+    changed();
+  }
+  /** You followed up: recorded as an event, and the reminder goes. */
+  function followedUp(key) {
+    const r = T.jobs[key];
+    if (!r) return;
+    r.events = [...eventsOf(r), { type: 'follow_up', at: new Date().toISOString() }];
+    delete r.followUp;
+    changed();
+  }
+  /** Stops asking whether you applied after opening a posting. */
+  function clearAsk(key) { if (T.jobs[key]?.askAt) { delete T.jobs[key].askAt; changed(); } }
+  /** Puts a record back as it was (Undo). */
+  function restore(key, snapshot) {
+    if (snapshot) T.jobs[key] = snapshot; else delete T.jobs[key];
+    changed();
+  }
+
+  /** Takes one posting off the list of marks the clean-up removed. */
+  function reviewed(key) {
+    delete T.jobs[key]?.autoAppliedAt;
+    if (!T.applyFix?.keys?.includes(key)) return;
+    const keys = T.applyFix.keys.filter((k) => k !== key);
+    T.applyFix = { ...T.applyFix, keys, done: T.applyFix.done || !keys.length };
+  }
+
+  /** One mark the clean-up removed: put it back with its time (you did apply), or drop it. */
+  function reviewApplyFix(key, restore) {
+    const r = T.jobs[key];
+    if (restore && r?.autoAppliedAt && !r.appliedAt) r.appliedAt = r.autoAppliedAt;
+    reviewed(key);
     changed();
   }
 
@@ -143,7 +392,15 @@ export function createTracker() {
     changed();
   }
 
-  const get = (job) => T.jobs[jobKey(job)] ?? null;
+  /** Hides a role in this browser without reporting it; off shows it again (and forgets a report). */
+  function setHidden(job, on) {
+    const r = touch(job);
+    if (on) r.hiddenAt = new Date().toISOString(); else { delete r.hiddenAt; delete r.reported; }
+    changed();
+  }
+
+  const get = (job) => { const key = jobKey(job); legacy(job, key); return T.jobs[key] ?? null; };
+  const isHidden = (job) => hiddenByYou(get(job));
   const isApplied = (job) => !!get(job)?.appliedAt;
   /** Milliseconds of prep so far, counting a timer that is running. */
   const prepMs = (r) => (r ? (r.prepMs ?? 0) + (r.prepAt ? Date.now() - r.prepAt : 0) : 0);
@@ -152,27 +409,50 @@ export function createTracker() {
   function forCompany(companyId) {
     if (!companyId) return [];
     return Object.values(T.jobs).filter((r) => r.appliedAt && r.company === companyId)
-      .sort((a, b) => String(b.appliedAt).localeCompare(String(a.appliedAt)));
+      .sort((a, b) => appliedTime(b).localeCompare(appliedTime(a)));
   }
 
   // ---------- time spent browsing ----------
-  let lastInput = Date.now(), clock = null;
+  // Counted only while this tab is in front, focused and in use, and only for the time since the
+  // last tick it was so: a tab that just came back counts from then, not a whole tick (#157).
+  // Coming back, it first reads what other tabs saved, so their time is not written over.
+  let lastInput = Date.now(), clock = null, lastTick = null;
   function startBrowseClock() {
     if (clock) return;
-    for (const ev of ['pointerdown', 'keydown', 'wheel', 'pointermove', 'scroll']) addEventListener(ev, () => { lastInput = Date.now(); }, { passive: true, capture: true });
+    const back = () => { if (lastTick === null && document.visibilityState === 'visible' && document.hasFocus()) lastTick = Date.now(); };
+    for (const ev of ['pointerdown', 'keydown', 'wheel', 'pointermove', 'scroll']) addEventListener(ev, () => { lastInput = Date.now(); back(); }, { passive: true, capture: true });
+    const away = () => { lastTick = null; };
+    addEventListener('blur', away);
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { reread(); back(); } else { away(); if (saveTimer) flush(); } });
+    addEventListener('pagehide', () => { if (saveTimer) flush(); });
+    addEventListener('focus', () => { reread(); back(); });
+    back();
     clock = setInterval(() => {
-      if (document.visibilityState !== 'visible' || !document.hasFocus() || Date.now() - lastInput > IDLE_MS) return;
-      const d = today();
-      T.browse[d] = (T.browse[d] ?? 0) + TICK_S;
+      const now = Date.now();
+      const active = document.visibilityState === 'visible' && document.hasFocus() && now - lastInput <= IDLE_MS;
+      if (!active) { lastTick = null; return; }
+      const prev = lastTick ?? now; lastTick = now;
+      addBrowse(T.browse, prev, now);
       save();
     }, TICK_S * 1000);
+    clock.unref?.();
   }
 
   return {
-    load, open, prep, setApplied, setOutcome, settleApplyFix, setReported, get, isApplied, prepMs, forCompany, touch,
+    load, open, prep, setApplied, setOutcome, removeEvent, settleApplyFix, reviewApplyFix, setReported, setHidden, get, isHidden, isApplied, prepMs, forCompany, touch,
+    setSaved, setNote, setFollowUp, followedUp, clearAsk, restore, reread, flush,
     onChange: (fn) => { listeners.add(fn); return () => listeners.delete(fn); },
     get data() { return T; },
   };
+}
+
+/** Adds the active seconds from `from` to `to` (ms) to browse, split at local midnight. At most two ticks' worth. */
+export function addBrowse(browse, from, to) {
+  const span = Math.min(to - from, 2 * TICK_S * 1000);
+  if (!(span > 0)) return;
+  const start = to - span, mid = new Date(to); mid.setHours(0, 0, 0, 0);
+  const parts = start < mid.getTime() ? [[start, mid.getTime()], [mid.getTime(), to]] : [[start, to]];
+  for (const [a, b] of parts) { const d = localDay(a); browse[d] = Math.round(((browse[d] ?? 0) + (b - a) / 1000) * 10) / 10; }
 }
 
 /** "2 weeks ago" from an ISO time. */

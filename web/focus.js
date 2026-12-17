@@ -1,111 +1,208 @@
-// Focus: a job-search Pomodoro and a daily application goal (#91). Counted from the tracker's
-// active-time clock (only while this tab is visible, focused and in use), in this browser only.
+// Focus: a job-search Pomodoro, an optional daily application goal and an optional planned
+// session (#91, #157). Counted from the tracker's active-time clock (only while this tab is in
+// front, focused and in use, once across tabs), in this browser only. Each part is your choice:
+// quiet mode turns every prompt and the encouraging footer off, and the numbers stay in the
+// dialog for when you want them.
 //
-//   kv 'focus' { work: minutes, rest: minutes, goal: applications a day, on: boolean,
-//                mark: { day, s }  active seconds at the end of the last break,
-//                breakUntil: ms, snoozeTo: active seconds, doneDay: day the goal was hit }
+//   kv 'focus' { quiet, breaks, work: minutes, rest: minutes, goalOn, goal: applications a day,
+//                motivation, mark: { day, s } active seconds at the end of the last break,
+//                breakUntil: ms, breakAt: { day, s } active seconds when it began,
+//                snoozeTo: active seconds, doneDay: day the goal was hit,
+//                session: { kind, minutes, day, s, paused, doneDay } }
+// Saved before #157 as { on, work, rest, goal }: `on` turned both break and goal prompts on or
+// off, so it becomes breaks and goalOn, and everything else is kept.
 
 import { h } from './dom.js';
 import * as store from './store.js';
 import { localDay } from './tracker.js';
 
-const DEFAULTS = { on: true, work: 25, rest: 5, goal: 5 };
+// A first visit has no goal: research and preparation count as much as applying.
+const DEFAULTS = { quiet: false, breaks: true, work: 25, rest: 5, goalOn: false, goal: 5, motivation: true, session: null };
+export const SESSION_KINDS = { research: 'Research employers', prep: 'Prepare applications', apply: 'Apply' };
 
-export function createFocus({ tracker }) {
+/** Settings as saved, brought up to date: an older `on` keeps its meaning (#157). */
+export function upgradeFocus(saved) {
+  if (!saved || typeof saved !== 'object') return { ...DEFAULTS };
+  const F = { ...DEFAULTS, ...saved };
+  if ('on' in saved) {
+    if (saved.breaks === undefined) F.breaks = saved.on !== false;
+    if (saved.goalOn === undefined) F.goalOn = saved.on !== false && (saved.goal ?? 5) > 0;
+    delete F.on;
+  }
+  if (!(F.goal > 0)) F.goalOn = false;
+  return F;
+}
+
+/** On a new local day the active-time count starts again from 0, and so does a snooze, which
+ *  counts in the same seconds (#119). A break under way (breakUntil, a clock time) is kept.
+ *  Returns true if it changed F. */
+export function rollDay(F, day) {
+  if (F.mark?.day === day) return false;
+  F.mark = { day, s: 0 };
+  F.snoozeTo = 0;
+  return true;
+}
+
+/** Active seconds since `from` ({ day, s }), across midnight, from the browse log. */
+export function activeSince(from, browse, today) {
+  if (!from) return 0;
+  if (from.day === today) return Math.max(0, (browse[today] ?? 0) - from.s);
+  let s = Math.max(0, (browse[from.day] ?? 0) - from.s);
+  for (const [d, v] of Object.entries(browse)) if (d > from.day && d <= today) s += v;
+  return s;
+}
+
+/** Minutes of a planned session so far, breaks taken during it left out. */
+export const sessionSeconds = (ses, browse, today) => (ses ? Math.max(0, activeSince(ses, browse, today) - (ses.paused ?? 0)) : 0);
+
+/** What the bar should say now, if anything: break, goal or session. Pure, for tests. */
+export function prompt(F, { since, applied, sessionS, now = Date.now(), day }) {
+  if (F.quiet) return null;
+  if (F.goalOn && F.goal > 0 && applied >= F.goal && F.doneDay !== day) return 'goal';
+  if (F.breakUntil && now < F.breakUntil) return 'rest';
+  if (F.breakUntil) return 'back';
+  if (F.session && F.session.doneDay !== day && sessionS >= F.session.minutes * 60) return 'session';
+  if (F.breaks && since >= F.work * 60 && since >= (F.snoozeTo ?? 0)) return 'work';
+  return null;
+}
+
+export function createFocus({ tracker, motive = null }) {
   let F = { ...DEFAULTS };
   let note = '';
-  const button = h('button', { class: 'sg sm focus-btn', type: 'button', title: 'Pomodoro and today’s goal' });
+  const button = h('button', { class: 'sg sm focus-btn', type: 'button', title: 'Breaks, today’s goal and planned sessions' });
   const banner = h('div', { class: 'focus-banner', role: 'status', 'aria-live': 'polite', hidden: true });
   const dialog = h('dialog', { class: 'settings focus', 'aria-label': 'Focus' });
   button.addEventListener('click', () => { render(); dialog.showModal(); });
   const save = () => store.put('kv', 'focus', F).catch(() => {});
 
-  const activeToday = () => tracker.data.browse[localDay()] ?? 0;
+  const browse = () => tracker.data.browse;
+  const activeToday = () => browse()[localDay()] ?? 0;
+  // Only applications you confirmed count (#157): opening or saving a role does not.
   const appliedToday = () => Object.values(tracker.data.jobs).filter((r) => r.appliedAt && r.appliedAt !== 'unknown' && localDay(r.appliedAt) === localDay()).length;
   /** Active seconds since the last break ended (resets each day). */
   const sinceBreak = () => {
-    const d = localDay();
-    if (F.mark?.day !== d) F.mark = { day: d, s: 0 };
+    if (rollDay(F, localDay())) save();
     return Math.max(0, activeToday() - F.mark.s);
   };
+  const sessionS = () => sessionSeconds(F.session, browse(), localDay());
   const mins = (s) => Math.floor(s / 60);
   const tile = (label, value) => h('div', { class: 'kpi' }, h('div', { class: 'lbl' }, label), h('div', { class: 'kv' }, value));
+  const here = () => ({ day: localDay(), s: activeToday() });
 
   function endBreak() {
-    F.breakUntil = 0; F.snoozeTo = 0;
-    F.mark = { day: localDay(), s: activeToday() };
+    // Time used during the break does not count toward a planned session.
+    if (F.session && F.breakAt) F.session.paused = (F.session.paused ?? 0) + activeSince(F.breakAt, browse(), localDay());
+    F.breakUntil = 0; F.snoozeTo = 0; F.breakAt = null;
+    F.mark = here();
     save(); tick();
   }
   function startBreak() {
     F.breakUntil = Date.now() + F.rest * 60_000;
+    F.breakAt = here();
     save(); tick();
   }
   function snooze() { F.snoozeTo = sinceBreak() + 5 * 60; save(); tick(); }
+  function startSession(kind, minutes) { F.session = { kind, minutes, ...here(), paused: 0 }; save(); tick(); }
+  function endSession() { F.session = null; save(); tick(); }
 
+  const dismiss = (fn, label) => h('button', { class: 'lk dismiss', type: 'button', 'aria-label': label, title: label, onclick: fn }, '×');
   function show(kind, ...kids) {
     banner.className = `focus-banner ${kind}`;
-    banner.replaceChildren(...kids);
+    banner.replaceChildren(...kids.filter(Boolean));
     banner.hidden = false;
   }
 
   function tick() {
-    const s = sinceBreak(), applied = appliedToday(), d = localDay();
-    button.textContent = `⏲ ${mins(activeToday())}m · ${applied}/${F.goal}`;
-    button.title = `Active job searching today: ${mins(activeToday())} min. Applied today: ${applied} of your goal of ${F.goal}.`;
-    button.classList.toggle('done', applied >= F.goal && F.goal > 0);
-    if (!F.on) { banner.hidden = true; return; }
-    if (F.goal > 0 && applied >= F.goal && F.doneDay !== d) {
+    const s = sinceBreak(), applied = appliedToday(), d = localDay(), ss = sessionS();
+    if (motive) motive.hidden = F.quiet || !F.motivation;
+    const parts = [`${mins(activeToday())}m`];
+    if (F.session) parts.push(`${SESSION_KINDS[F.session.kind] ?? 'Session'} ${mins(ss)}/${F.session.minutes}m`);
+    else if (F.goalOn && F.goal > 0) parts.push(`${applied}/${F.goal}`);
+    button.textContent = F.quiet ? '⏲ Focus' : `⏲ ${parts.join(' · ')}`;
+    button.title = F.quiet ? 'Focus is quiet: no prompts. Open it to see today’s numbers.'
+      : `Active job searching today: ${mins(activeToday())} min.${F.goalOn && F.goal > 0 ? ` Applied today: ${applied} of your goal of ${F.goal}.` : ` Applied today: ${applied}.`}`;
+    button.classList.toggle('quiet', F.quiet);
+    button.classList.toggle('done', !F.quiet && F.goalOn && F.goal > 0 && applied >= F.goal);
+    const what = prompt(F, { since: s, applied, sessionS: ss, day: d });
+    if (what === 'goal') {
+      const thanks = () => { F.doneDay = d; save(); tick(); };
       return show('goal', h('strong', null, `Goal reached: ${applied} application${applied === 1 ? '' : 's'} today.`), ' You’re done for the day. Close the laptop and do something good for yourself.',
-        h('button', { class: 'sg sm', type: 'button', onclick: () => { F.doneDay = d; save(); tick(); } }, 'Thanks'));
+        h('button', { class: 'sg sm', type: 'button', onclick: thanks }, 'Thanks'), dismiss(thanks, 'Dismiss'));
     }
-    if (F.breakUntil && Date.now() < F.breakUntil) {
+    if (what === 'rest') {
       const left = Math.ceil((F.breakUntil - Date.now()) / 60_000);
       return show('rest', h('strong', null, `Break: ${left} min left.`), ' Stand up, drink some water, look at something far away.',
         h('button', { class: 'sg sm', type: 'button', onclick: endBreak }, 'End break'));
     }
-    if (F.breakUntil) {
-      return show('back', h('strong', null, 'Break’s over.'), ' Back to it, one application at a time.',
-        h('button', { class: 'sg sm', type: 'button', onclick: endBreak }, 'Start'));
+    if (what === 'back') {
+      return show('back', h('strong', null, 'Break’s over.'), ' Back to it, one step at a time.',
+        h('button', { class: 'sg sm', type: 'button', onclick: endBreak }, 'Start'), dismiss(endBreak, 'Dismiss'));
     }
-    if (s >= F.work * 60 && s >= (F.snoozeTo ?? 0)) {
+    if (what === 'session') {
+      const ses = F.session;
+      const finish = () => { F.session = { ...ses, doneDay: d }; endSession(); };
+      return show('session', h('strong', null, `Your ${ses.minutes}-minute session is done.`), ` ${SESSION_KINDS[ses.kind] ?? 'Session'}: that’s the plan done.`,
+        h('button', { class: 'sg sm on', type: 'button', onclick: finish }, 'Finish'),
+        h('button', { class: 'sg sm', type: 'button', onclick: () => { F.session = { ...ses, minutes: ses.minutes + 10 }; save(); tick(); } }, '10 more minutes'), dismiss(finish, 'Finish the session'));
+    }
+    if (what === 'work') {
       return show('work', h('strong', null, `You’ve been looking for a job for ${mins(s)} minutes.`), ` Take a ${F.rest}-minute break.`,
         h('button', { class: 'sg sm on', type: 'button', onclick: startBreak }, 'Take a break'),
-        h('button', { class: 'sg sm', type: 'button', onclick: snooze }, '5 more minutes'));
+        h('button', { class: 'sg sm', type: 'button', onclick: snooze }, '5 more minutes'), dismiss(snooze, 'Remind me in 5 minutes'));
     }
     banner.hidden = true;
   }
 
   function render() {
     const num = (id, v, min, max) => h('input', { id, class: 'inp n', type: 'number', min: String(min), max: String(max), value: String(v), style: { width: '5em' } });
-    const on = h('input', { id: 'f-on', type: 'checkbox', checked: F.on });
-    const work = num('f-work', F.work, 5, 120), rest = num('f-rest', F.rest, 1, 60), goal = num('f-goal', F.goal, 0, 100);
+    const chk = (id, on) => h('input', { id, type: 'checkbox', checked: on });
+    const quiet = chk('f-quiet', F.quiet), breaks = chk('f-breaks', F.breaks), goalOn = chk('f-goalon', F.goalOn), motiv = chk('f-motive', F.motivation);
+    const work = num('f-work', F.work, 5, 120), rest = num('f-rest', F.rest, 1, 60), goal = num('f-goal', F.goal, 1, 100);
+    const kind = h('select', { id: 'f-kind', class: 'se' }, Object.entries(SESSION_KINDS).map(([k, l]) => h('option', { value: k, selected: F.session?.kind === k }, l)));
+    const len = num('f-len', F.session?.minutes ?? 45, 10, 240);
+    const clamp = (el, lo, hi, dflt) => { const n = Math.round(Number(el.value)); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : dflt; };
     const apply = () => {
-      const clamp = (el, lo, hi, dflt) => { const n = Math.round(Number(el.value)); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : dflt; };
-      F.on = on.checked; F.work = clamp(work, 5, 120, 25); F.rest = clamp(rest, 1, 60, 5); F.goal = clamp(goal, 0, 100, 5);
+      F.quiet = quiet.checked; F.breaks = breaks.checked; F.goalOn = goalOn.checked; F.motivation = motiv.checked;
+      F.work = clamp(work, 5, 120, 25); F.rest = clamp(rest, 1, 60, 5); F.goal = clamp(goal, 1, 100, 5);
       if (F.doneDay === localDay() && appliedToday() < F.goal) F.doneDay = null;
       save(); note = 'Saved.'; render(); tick();
     };
-    const s = sinceBreak();
+    const s = sinceBreak(), ss = sessionS();
     dialog.replaceChildren(
       h('div', { class: 'shead' }, h('h2', { class: 'h' }, '⏲ Focus'), h('button', { class: 'jb', type: 'button', onclick: () => dialog.close() }, 'Close')),
       h('section', null,
         h('div', { class: 'kpis', style: { padding: '0 0 8px' } },
-          tile('Searching today', `${mins(activeToday())} min`), tile('Since your last break', `${mins(s)} min`), tile('Applied today', `${appliedToday()} / ${F.goal}`)),
-        h('p', { class: 'mut hint' }, 'Time counts only while this tab is open, focused and in use. Everything stays in this browser.')),
+          tile('Searching today', `${mins(activeToday())} min`), tile('Since your last break', `${mins(s)} min`),
+          tile('Applied today', F.goalOn ? `${appliedToday()} / ${F.goal}` : String(appliedToday())),
+          F.session ? tile(SESSION_KINDS[F.session.kind] ?? 'Session', `${mins(ss)} / ${F.session.minutes} min`) : null),
+        h('p', { class: 'mut hint' }, 'Time counts only while this tab is in front, focused and in use, and once however many tabs are open. Applied counts only roles you confirmed. Everything stays in this browser.')),
       h('section', null,
-        h('label', { class: 'chk', for: 'f-on' }, on, ' Remind me to take breaks and tell me when I hit my goal'),
-        h('div', { class: 'row' }, h('label', { for: 'f-work' }, 'Break after '), work, h('span', null, ' minutes of searching, for '), rest, h('span', null, ' minutes')),
-        h('div', { class: 'row' }, h('label', { for: 'f-goal' }, 'Today’s goal: apply to '), goal, h('span', null, ' jobs (0 = no goal)')),
+        h('label', { class: 'chk', for: 'f-quiet' }, quiet, ' Quiet mode: no prompts and no encouraging lines. Your numbers stay here.'),
+        h('fieldset', null, h('legend', null, 'Breaks'),
+          h('label', { class: 'chk', for: 'f-breaks' }, breaks, ' Remind me to take breaks'),
+          h('div', { class: 'row' }, h('label', { for: 'f-work' }, 'Break after '), work, h('span', null, ' minutes of searching, for '), rest, h('span', null, ' minutes'))),
+        h('fieldset', null, h('legend', null, 'Daily goal'),
+          h('label', { class: 'chk', for: 'f-goalon' }, goalOn, ' Set a goal for applications a day'),
+          h('div', { class: 'row' }, h('label', { for: 'f-goal' }, 'Apply to '), goal, h('span', null, ' jobs a day. With the goal off, nothing is celebrated or counted against you.'))),
+        h('fieldset', null, h('legend', null, 'Encouragement'),
+          h('label', { class: 'chk', for: 'f-motive' }, motiv, ' Show a short encouraging line at the bottom of the page')),
         h('div', { class: 'row' }, h('button', { class: 'sg on', type: 'button', onclick: apply }, 'Save'),
           h('button', { class: 'sg', type: 'button', onclick: () => { dialog.close(); startBreak(); } }, 'Take a break now'),
           h('button', { class: 'sg', type: 'button', onclick: () => { endBreak(); render(); } }, 'Restart the timer')),
-        note ? h('p', { class: 'mut' }, note) : null));
+        note ? h('p', { class: 'mut' }, note) : null),
+      h('section', null,
+        h('h3', { class: 'h' }, 'Plan a session'),
+        h('p', { class: 'mut hint' }, 'A block of time for one kind of work, with no number of applications to hit. You’re told when it’s done (not in quiet mode).'),
+        F.session ? h('div', { class: 'row' }, h('span', null, `${SESSION_KINDS[F.session.kind] ?? 'Session'}: ${mins(ss)} of ${F.session.minutes} minutes.`),
+          h('button', { class: 'sg', type: 'button', onclick: () => { endSession(); render(); } }, 'End session'))
+          : h('div', { class: 'row' }, kind, h('label', { for: 'f-len' }, ' for '), len, h('span', null, ' minutes'),
+            h('button', { class: 'sg on', type: 'button', onclick: () => { startSession(kind.value, clamp(len, 10, 240, 45)); render(); } }, 'Start'))));
     note = '';
   }
 
   async function init() {
     const saved = await store.get('kv', 'focus').catch(() => null);
-    if (saved && typeof saved === 'object') F = { ...DEFAULTS, ...saved };
+    F = upgradeFocus(saved);
     tick();
     setInterval(tick, 15_000);
     tracker.onChange(tick);

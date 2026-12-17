@@ -1,0 +1,122 @@
+/* Company intelligence (intel.js): evidence and role reach (#143), Watchlist (#153), Compare
+   (#159), Trends (#160) and Skills (#161). Loaded by index.html and inside the phone layout's
+   shadow root, so it only uses the theme variables both share. */
+
+/* Evidence next to Watch */
+.stat:has(> .evb) { align-items: flex-start; }
+.stat > .cg { margin-top: 5px; flex: none; }
+.evb { font-size: 12.5px; min-width: 0; flex: 1; }
+.evb .evh { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.evb .evq { margin: 4px 0 0; color: var(--fg2); font-style: italic; }
+.evb .evs { margin: 3px 0 0; font-size: 11.5px; }
+.evb .evn { margin: 3px 0 0; font-size: 11.5px; color: var(--fg2); padding-left: 10px; border-left: 2px solid var(--line4); }
+.evb.a-stale .evn:first-of-type, .evb.a-undated .evn:first-of-type { border-left-color: var(--gold2); }
+.evb .evhq, .evb .evr { margin: 4px 0 0; font-size: 11.5px; }
+.evb .evo { margin-top: 4px; font-size: 11.5px; } .evb .evo summary { cursor: pointer; color: var(--mut); }
+.evb .evo ul { margin: 4px 0 0; padding-left: 16px; }
+.wbtns { display: flex; gap: 6px; flex-wrap: wrap; }
+.evy { font-size: 9.5px; color: var(--mut); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* A role's reach, in words */
+.fx.reach { font: 500 10.5px/1 'Red Hat Mono', ui-monospace, monospace; padding: 3px 5px; border: 1px solid var(--line2); white-space: nowrap; }
+.fx.reach.r-ww, .fx.reach.r-fit { color: var(--green2); border-color: var(--green3); }
+.fx.reach.r-lim { color: var(--red2); border-color: var(--red3); }
+.fx.reach.r-chk { color: var(--gold); border-color: var(--gold2); border-style: dashed; }
+
+/* Shared by the views */
+.intel { padding: 0 14px 16px; font-size: 12.5px; }
+.intel > .vhead { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 10px 0 8px; }
+.intel > .vhead .r { margin-left: auto; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.intel .note { font-size: 11.5px; }
+.intel .wempty { padding: 18px 0; max-width: 60ch; }
+.intel .wempty p { margin: 0 0 8px; }
+.intel h3.h { margin: 16px 0 6px; }
+.intel .drill td { background: var(--panel); padding: 6px 10px; }
+.tsum { margin: 4px 0 6px; }
+
+/* Watchlist */
+.wkinds { flex-wrap: wrap; gap: 0; margin-bottom: 8px; }
+.we { border: 1px solid var(--line2); background: var(--panel); padding: 8px 10px; margin-top: 8px; }
+.we.quiet { background: transparent; border-style: dashed; padding: 6px 10px; }
+.weh { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+.weh .wn { font-weight: 600; font-size: 13px; text-decoration: none; color: var(--fg); }
+.weh .wn:hover { text-decoration: underline; }
+.weh .wu { color: var(--green2); font-size: 11.5px; }
+.weh .r { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+.wl2 { list-style: none; margin: 6px 0 0; padding: 0; }
+.wi { display: grid; grid-template-columns: 104px minmax(0, 1fr) auto auto; gap: 8px; align-items: baseline; padding: 3px 0; border-top: 1px solid var(--line3); }
+.wi .wk { font: 500 10px/1.3 'Red Hat Mono', ui-monospace, monospace; letter-spacing: .05em; text-transform: uppercase; color: var(--mut); }
+.wi.k-new .wk, .wi.k-reopened .wk { color: var(--green2); } .wi.k-policy .wk { color: var(--gold); } .wi.k-coverage .wk { color: var(--red2); } .wi.k-followup .wk { color: var(--blue); }
+.wi .wt { min-width: 0; } .wi .wt .fx { margin-left: 6px; }
+.wi .wd { font-size: 11px; }
+.wmeta { margin: 6px 0 0; }
+.wnote { color: var(--fg2); }
+.wquiet { margin-top: 14px; } .wquiet > summary { cursor: pointer; color: var(--fg2); font-weight: 600; }
+
+/* Compare */
+.cpick { display: inline-flex; gap: 4px; align-items: center; }
+.cpick .search { height: 24px; width: 180px; background: var(--panel); border: 1px solid var(--line2); padding: 0 7px; }
+.ctab-wrap { overflow-x: auto; }
+.ctab { border-collapse: collapse; width: 100%; table-layout: fixed; }
+.ctab th, .ctab td { text-align: left; vertical-align: top; padding: 7px 8px; border-top: 1px solid var(--line); }
+.ctab thead th { border-top: 0; }
+.ctab tbody th { width: 130px; color: var(--fg2); font-weight: 600; font-size: 11.5px; }
+.cch { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; font-size: 13px; }
+.cch > .lk:first-child { font-weight: 600; text-decoration: none; color: var(--fg); }
+.ctab .cl, .ccard .cl { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+.unkv { color: var(--fg2); font-style: italic; }
+.ccard { border: 1px solid var(--line2); background: var(--panel); padding: 10px 12px; margin-top: 10px; }
+.ccard dl { margin: 6px 0 0; }
+.ccard dt { font: 500 10.5px/1.3 'Red Hat Mono', ui-monospace, monospace; letter-spacing: .06em; text-transform: uppercase; color: var(--mut); margin-top: 10px; }
+.ccard dd { margin: 3px 0 0; }
+
+/* Trends */
+/* the table scrolls sideways on its own when the panel is narrow */
+.ttab-wrap { overflow-x: auto; }
+.ttab { border-collapse: collapse; width: 100%; font-size: 11.5px; }
+.ttab th, .ttab td { padding: 4px 4px; border-top: 1px solid var(--line3); text-align: center; white-space: nowrap; }
+.ttab tbody th { text-align: left; max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
+.ttab td.tc button { border: 0; background: none; padding: 2px 3px; width: 100%; }
+.ttab td.tc button:hover, .ttab td.tc.on button { background: var(--sel); }
+.ttab .drill td { text-align: left; white-space: normal; }
+.tc.s-full, .tm.s-full { background: var(--r1); }
+.tc.s-partial, .tm.s-partial { background: repeating-linear-gradient(135deg, var(--r1) 0 4px, transparent 4px 8px); }
+.tc.s-first, .tm.s-first { box-shadow: inset 0 0 0 1px var(--gold2); }
+.tc.s-missing, .tm.s-missing { color: var(--red2); background: var(--warn-bg); }
+.tc.s-before, .tm.s-before { color: var(--mut2); }
+.tstrip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 3px; margin-top: 8px; }
+.tm { display: flex; flex-direction: column; gap: 1px; padding: 3px 4px; border: 1px solid var(--line3); text-align: left; font-size: 10.5px; min-width: 0; background: none; color: inherit; }
+.tm .tml { color: var(--mut); } .tm .tmv { overflow-wrap: anywhere; }
+.tm.act .tmv { color: var(--green2); }
+button.tm:hover, .tm.on { border-color: var(--blue); }
+.tleg { color: var(--mut); }
+.troles { margin: 4px 0 6px; padding-left: 16px; font-size: 12px; }
+
+/* Skills */
+.stitles { margin: 0; padding-left: 16px; columns: 2; column-gap: 24px; }
+.stab { border-collapse: collapse; width: 100%; max-width: 760px; }
+.stab th, .stab td { text-align: left; padding: 4px 8px; border-top: 1px solid var(--line3); }
+.stab thead th { color: var(--mut); font-weight: 500; font-size: 11px; border-top: 0; }
+.stab tbody th .lk { text-decoration: none; color: var(--fg); } .stab tbody th .lk:hover { text-decoration: underline; }
+.rp { font: 500 10px/1 'Red Hat Mono', ui-monospace, monospace; padding: 2px 5px; border: 1px solid var(--line2); text-transform: uppercase; letter-spacing: .05em; }
+.rp-recurring { color: var(--green2); border-color: var(--green3); } .rp-isolated { color: var(--mut); border-style: dashed; }
+.sev { margin: 0; padding-left: 16px; } .sev li { margin: 3px 0; } .sev q { color: var(--fg2); font-style: italic; }
+
+/* Phones: the Watchlist tab and its sub-views, inside mobile.js's shadow root */
+.intel-m { padding: 8px var(--pad, 16px) 96px; }
+.intel-m .intel { padding: 0; }
+.intel-m .segs { display: flex; flex-wrap: wrap; }
+.intel-m .sg { border: 1px solid var(--line2); background: var(--panel); min-height: 34px; padding: 0 12px; margin-left: -1px; font-size: 13px; color: var(--fg2); }
+.intel-m .sg.on { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+.intel-m .sg.sm { min-height: 30px; font-size: 12px; padding: 0 9px; }
+.intel-m .se { border: 1px solid var(--line2); background: var(--panel); min-height: 32px; font-size: 13px; }
+.intel-m .lk { min-height: 0; }
+.intel-m .note { font-size: 12px; } .intel-m .h { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--fg2); }
+.intel-m .isub { margin-bottom: 4px; }
+.intel-m .fxs, .intel-m .fx { font-size: 10.5px; }
+.intel-m .wi { grid-template-columns: minmax(0, 1fr) auto; }
+.intel-m .wi .wk { grid-column: 1 / -1; }
+.intel-m .ttab { display: block; overflow-x: auto; }
+.intel-m .stitles { columns: 1; }
+.intel-m .cpick { width: 100%; } .intel-m .cpick .search { flex: 1; height: 34px; }
+@media (max-width: 1100px) { .stitles { columns: 1; } }

@@ -6,7 +6,7 @@
 //   3. A guessed board name (from the company id, name or domain) answers on
 //      Greenhouse, Lever or Ashby AND the board names the company. Guesses that cannot
 //      be tied to the company are dropped, since a slug like "pilot" can belong to anyone.
-// Companies with no board keep their careers page; the nightly scan stores its text and
+// Companies with no board keep their careers page; the hourly scan stores its text and
 // the browser has Claude read it (PROJECT.md §15.2, §15.4).
 // data/job_board_overrides.json holds hand-checked corrections, applied last.
 

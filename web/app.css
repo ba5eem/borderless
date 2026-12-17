@@ -50,7 +50,7 @@ header { display: flex; align-items: center; gap: 8px 10px; padding: 8px 14px; b
 .tag.unk { color: var(--mut); border: 1px dashed var(--mut2); }
 
 /* Top band */
-.top { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr) minmax(0, 1fr); gap: 1px; background: var(--line); border-bottom: 1px solid var(--line); flex: none; }
+.top { display: grid; grid-template-columns: var(--top-cols, minmax(0, 1.35fr) minmax(0, 1fr) minmax(0, 1fr)); gap: 1px; background: var(--line); border-bottom: 1px solid var(--line); flex: none; }
 .top > section { background: var(--panel); padding: 9px 14px 8px; min-width: 0; }
 .ph { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .ph .r { display: flex; gap: 6px; align-items: center; }
@@ -119,7 +119,8 @@ td.pad { padding: 0 8px; } td.c { text-align: center; }
 .hc.unk { background: repeating-linear-gradient(135deg, transparent 0 3px, var(--line) 3px 4px); }
 .opn { display: flex; gap: 5px; align-items: center; } .opn .track { flex: 1; height: 6px; } .opn .track > span { height: 6px; background: var(--gold); }
 .opn .m { font-size: 11px; min-width: 22px; text-align: right; }
-.opn .q { color: var(--mut2); font-size: 11px; }
+.opn .q { color: var(--mut); font-size: 11px; }
+.opn.stale { opacity: .55; }
 .mfoot { display: flex; gap: 6px 14px; align-items: center; flex-wrap: wrap; padding: 8px 10px; font-size: 11.5px; color: var(--mut); }
 .mfoot .ramp { display: flex; gap: 2px; align-items: center; } .mfoot .ramp i { width: 12px; height: 10px; display: inline-block; }
 .mfoot .ramp i.unk { width: 14px; }
@@ -205,7 +206,7 @@ textarea { width: 100%; margin-top: 4px; background: var(--panel); border: 1px s
 .where.e-no { color: var(--red2); border-color: var(--red3); }
 .match .meta .where { margin-left: 0; }
 .score { display: inline-block; font: 600 11px/1.5 'Red Hat Mono', monospace; padding: 0 5px; margin-left: 6px; color: var(--bg); }
-.score.shi { background: var(--green); } .score.smid { background: var(--gold); } .score.slo { background: var(--mut2); } .score.sna { background: var(--dim); color: var(--mut); }
+.score.shi { background: var(--score-hi, var(--green)); } .score.smid { background: var(--gold); } .score.slo { background: var(--mut); } .score.sna { background: var(--dim); color: var(--mut); }
 .score.big { font-size: 15px; width: 42px; text-align: center; padding: 6px 0; margin: 0; flex: none; }
 .badges { white-space: nowrap; }
 
@@ -232,7 +233,7 @@ dialog.settings { width: min(680px, 94vw); max-height: 90vh; overflow-y: auto; b
 dialog.settings::backdrop { background: var(--scrim); }
 .sform section, dialog.posting > * { padding: 0 18px; }
 .sform section { padding: 12px 18px 14px; border-top: 1px solid var(--line); }
-.shead { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 12px 18px; position: sticky; top: 0; background: var(--bg); border-bottom: 1px solid var(--line); }
+.shead { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 12px 18px; position: sticky; top: 0; z-index: 2; background: var(--bg); border-bottom: 1px solid var(--line); }
 .shead h2:not(.h) { margin: 0; font-size: 18px; font-stretch: 85%; }
 .snote { margin: 10px 18px 0; padding: 6px 10px; background: var(--sel); color: var(--fg); font-size: 12.5px; }
 .sform h3 { margin-bottom: 6px; }
@@ -262,6 +263,10 @@ dialog.posting .desc { white-space: pre-wrap; font-size: 13px; line-height: 1.5;
 .otools { margin-top: 8px; }
 .otools summary { cursor: pointer; font-size: 12.5px; color: var(--fg2); }
 .otools[open] summary { margin-bottom: 4px; }
+/* The owner's review queue (web/owner/review.js). */
+.rv-warn { font-size: 11.5px; padding: 2px 6px; background: var(--warn-bg); color: var(--warn-fg); }
+.rv-meas { font-size: 12px; color: var(--fg2); }
+.arow.rv .otools { margin-top: 0; }
 aside .owner { background: var(--bar); }
 .job .jb + .jb { margin-left: 4px; }
 
@@ -422,7 +427,8 @@ dialog.newjobs .nnote .chk { display: inline-flex; gap: 4px; align-items: center
 .job.f2 .jt a, .nrow.f2 .fresh-t, .match.f2 .fresh-t { color: var(--f2t); }
 .job.f4 .jt a, .nrow.f4 .fresh-t, .match.f4 .fresh-t, .job.f5 .jt a, .nrow.f5 .fresh-t, .match.f5 .fresh-t { color: var(--fg2); }
 .job { padding-left: 8px; } .nrow { padding-left: 10px; } .match.f0, .match.f1, .match.f2, .match.f3, .match.f4 { padding-left: 10px; }
-.f0 .age { color: var(--f0t); } .f1 .age { color: var(--f1t); } .f4 .age, .f5 .age { color: var(--mut2); }
+.f0 .age { color: var(--f0t); } .f1 .age { color: var(--f1t); } /* --mut2 is for marks and borders; ages are text, so they use --mut (issue #137). */
+.f4 .age, .f5 .age { color: var(--mut); }
 @media (prefers-reduced-motion: no-preference) { .job.f0, .nrow.f0 { animation: fresh-in .6s ease-out; } }
 @keyframes fresh-in { from { background: color-mix(in srgb, var(--f0) 8%, transparent); } to { background: transparent; } }
 
@@ -442,6 +448,7 @@ dialog.newjobs .nnote .chk { display: inline-flex; gap: 4px; align-items: center
 .se.outcome { height: 22px; font-size: 11.5px; }
 .se.outcome.o-rejected { color: var(--red2); } .se.outcome.o-interview, .se.outcome.o-offer { color: var(--green2); } .se.outcome.o-no_reply { color: var(--mut); }
 .match .ma { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; max-width: 46%; }
+@media (max-width: 700px) { .match .ma { max-width: none; justify-content: flex-start; } }
 
 /* Other views (issue #85) */
 .vhead { padding: 10px 14px 6px; font-size: 12.5px; }
@@ -552,7 +559,7 @@ h1 .cflag { font-size: .7em; vertical-align: 2px; }
 .rtab td.m { text-align: right; }
 .settings.research .tw { overflow-x: auto; }
 .settings.research .lk { background: none; border: 0; padding: 0; color: var(--blue); text-decoration: underline; text-underline-offset: 2px; }
-.hl { font-size: 12px; color: var(--mut); } .hl.ok { color: var(--green2); } .hl.warn { color: var(--gold); } .hl.bad { color: var(--red2); }
+.hl { font-size: 12px; color: var(--mut); } .hl.ok { color: var(--green2); } .hl.warn { color: var(--gold); background: none; padding: 0; margin: 0; } .hl.bad { color: var(--red2); }
 .tag-own { margin-left: 6px; font: 500 10px/1 'Red Hat Mono', monospace; padding: 2px 4px; border: 1px solid var(--line2); color: var(--mut); text-transform: uppercase; }
 .rdetail .tools { display: grid; gap: 4px; margin: 6px 0 10px; }
 .rdetail .tool code { color: var(--fg); } .rdetail .tool.wr code { color: var(--gold); }
@@ -563,6 +570,8 @@ h1 .cflag { font-size: .7em; vertical-align: 2px; }
 .rres .chip.m-us { color: var(--blue); border-color: var(--blue2); }
 .rres .chip.m-unverified { color: var(--gold); border-color: var(--gold2); }
 .rtab td.pn input { vertical-align: middle; margin: 0 6px 0 0; }
+.rtab.compat td .hint { white-space: normal; min-width: 16em; max-width: 26em; margin-top: 2px; }
+.settings.research .rpreview { border: 1px solid var(--line2); margin: 6px 16px 10px; padding: 8px 12px; }
 
 /* Report a listing (report.js) */
 dialog.report { width: min(520px, 94vw); }
@@ -575,11 +584,51 @@ dialog.report { width: min(520px, 94vw); }
 .ropt .rl { font-weight: 500; } .ropt .rh { margin-left: 8px; font-size: 11.5px; }
 .rnote { width: 100%; background: var(--panel); border: 1px solid var(--line2); padding: 6px 8px; resize: vertical; }
 .rmsg { margin: 8px 0; padding: 6px 10px; font-size: 12.5px; } .rmsg.bad { background: var(--warn-bg); color: var(--warn-fg); }
+.rdraft { margin: 8px 0; } .rdraft .row { margin-top: 6px; }
+.rpre { max-height: 180px; overflow: auto; margin: 6px 0; padding: 6px 8px; background: var(--panel); border: 1px solid var(--line2); font-size: 11.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .jb.rep { color: var(--mut); } .jb.rep:hover { color: var(--fg); }
 .jb.rep[aria-pressed="true"] { border-color: var(--orange); color: var(--orange); }
 .fixnote .lk { color: inherit; font-weight: 600; }
 /* Mobile layout (mobile.js, ≤ 820px). The shell has its own stylesheet (mobile.css) inside a
    shadow root; these rules cover only the document and the desktop dialogs it reuses. */
+/* Matches states and reasons (#168), Opportunities (#150), job actions (#152) */
+.where.txt, .elig-k.txt { border-style: dashed; }
+.match .meta .where { margin-right: 5px; }
+.jb.off { color: var(--mut); border-style: dashed; display: inline-flex; align-items: center; cursor: help; }
+.score.st-stale { background: none; color: var(--mut); border: 1px dashed var(--line4); text-decoration: line-through; }
+.score.st-unscored { background: var(--dim); color: var(--mut); }
+.score.st-unknown { background: none; color: var(--gold); border: 1px dashed var(--gold2); }
+.score.st-ineligible { background: none; color: var(--red2); border: 1px solid var(--red3); }
+.match.m-ineligible .mb { opacity: .75; }
+.stk { display: inline-block; font: 500 9.5px/1.4 'Red Hat Mono', monospace; letter-spacing: .04em; padding: 1px 5px; border: 1px solid var(--line4); color: var(--mut); background: none; vertical-align: 1px; }
+.stk.k-good { color: var(--green2); border-color: var(--green3); } .stk.k-ok { color: var(--gold); border-color: var(--gold2); } .stk.k-low { color: var(--mut); }
+.stk.k-stale { border-style: dashed; } .stk.k-unknown { color: var(--gold); border-style: dashed; border-color: var(--gold2); } .stk.k-ineligible { color: var(--red2); border-color: var(--red3); }
+button.stk { cursor: pointer; } button.stk.on { background: var(--sel); color: var(--fg); }
+.mhead2 { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; padding: 7px 14px; border-bottom: 1px solid var(--line3); font-size: 12px; }
+.mstates { display: flex; flex-wrap: wrap; gap: 4px; }
+.mscore { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; }
+.mscore.pv { background: var(--note-bg); padding: 5px 8px; border: 1px solid var(--line2); }
+.match .whyb { margin-top: 3px; }
+.match .ma:has(> .jb:nth-child(5)) { flex-direction: row; flex-wrap: wrap; justify-content: flex-end; max-width: 250px; }
+.why4 { margin-top: 4px; display: grid; grid-template-columns: max-content 1fr; gap: 3px 10px; font-size: 12px; border-left: 2px solid var(--line2); padding-left: 8px; }
+.why4 .wl { display: contents; } .why4 .wk { color: var(--mut); font: 500 10.5px/1.6 'Red Hat Mono', monospace; text-transform: uppercase; letter-spacing: .04em; cursor: help; }
+.match .conflict { margin-top: 4px; font-size: 12px; color: var(--warn-fg); background: var(--warn-bg); padding: 3px 7px; }
+.opps .opp-head { flex-direction: column; align-items: stretch; }
+.opp-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; } .opp-row .grow { flex: 1; }
+.opp-row .search.opp-q { flex: 1; min-width: 220px; max-width: 560px; }
+.opp-g { border-bottom: 1px solid var(--line2); }
+.opp-gh { padding: 8px 14px 4px; font-size: 13px; position: relative; }
+.opp-gh .co { border: 0; background: none; padding: 0; color: var(--blue); font-weight: 600; font-size: 13.5px; } .opp-gh .co:hover { text-decoration: underline; }
+.opp-gh .warnt, .match .warnt { color: var(--warn-fg); }
+.opp-more { margin: 2px 14px 8px; }
+.elig-k { flex: none; width: 26px; height: 26px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid; font: 600 13px/1 'Red Hat Mono', monospace; }
+.elig-k.e-yes { color: var(--green2); border-color: var(--green3); } .elig-k.e-maybe, .elig-k.e-na { color: var(--gold); border-color: var(--gold2); } .elig-k.e-no { color: var(--red2); border-color: var(--red3); }
+.match.opp .why { font-size: 12px; margin-top: 2px; } .match.opp .why .by.txt { font-style: italic; }
+.src-k { font: 500 9.5px/1.4 'Red Hat Mono', monospace; color: var(--mut); border: 1px solid var(--line3); padding: 0 4px; vertical-align: 1px; white-space: nowrap; }
+.src-k.page { border-style: dashed; }
+.opp-emp { padding: 8px 14px; border-bottom: 1px solid var(--line2); } .opp-e { font-size: 12.5px; padding: 2px 0; }
+.opp-e .co { border: 0; background: none; padding: 0; color: var(--blue); font-weight: 600; }
+@media (max-width: 700px) { .why4 { grid-template-columns: 1fr; } .why4 .wl { display: block; } }
 html.mb { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 html.mb, html.mb body { height: auto; min-height: 100%; }
 html.mb body { overflow-x: clip; overscroll-behavior-y: none; font-size: 14px; -webkit-tap-highlight-color: transparent; }
@@ -594,5 +643,3 @@ html.mb input.inp { height: 40px; }
 html.mb .row .inp { min-width: 0; flex-basis: 100%; }
 html.mb .runbar .sg { min-height: 30px; height: auto; }
 html.mb .runbar .spark { display: none; }
-/* New jobs on phones: the button sits beside the settings gear in the Pulse header. */
-html.mb .newjobs-btn { min-height: 36px; margin-right: 6px; }

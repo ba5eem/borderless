@@ -218,6 +218,11 @@ test('writes from other sites, without an origin, or not JSON are refused', { sk
   assert.equal(r.status, 415);
   const big = await call('POST', '/api/auth/request', { body: { email: 'x'.repeat(20_000) } });
   assert.equal(big.status, 413);
+  for (const body of [null, 123, '"str"', []]) {
+    for (const p of ['/api/auth/request', '/api/auth/verify']) {
+      assert.equal((await call('POST', p, { body })).status, 400, `${p} with ${JSON.stringify(body)}`);
+    }
+  }
 });
 
 test('admin needs a session; sign out ends it; sign out everywhere ends all', { skip }, async () => {
@@ -375,4 +380,22 @@ test('concurrent requestCode() calls respect CODES_PER_HOUR atomically, and http
   assert.equal(mail.length - beforeMail, 5, 'at most CODES_PER_HOUR emails sent under concurrency');
   const { rows: [{ active }] } = await db.query('SELECT count(*)::int AS active FROM login_codes WHERE used_at IS NULL AND cancelled_at IS NULL');
   assert.equal(active, 1, 'only the newest code remains active');
+});
+
+test('a re-check is refused while the same company is still scanning', { skip }, async () => {
+  let release;
+  const slow = createAdmin(db, {
+    seed: () => seed,
+    sync: async () => {},
+    log: () => {},
+    discover: async (c) => ({ boards: [{ platform: 'ashby', token: c.id, foundVia: 'jobs_url', jobs: 1 }], page: null, guesses: [], errors: [] }),
+    scan: async () => { await new Promise((res) => { release = res; }); return { boards: 1 }; },
+  });
+  const first = await slow.recheck('gamma-labs');
+  for (let i = 0; i < 100 && first.state.state !== 'scanning'; i++) await new Promise((res) => setTimeout(res, 10));
+  assert.equal(first.state.state, 'scanning');
+  await assert.rejects(() => slow.recheck('gamma-labs'), /Already checking/);
+  release();
+  await first.done;
+  assert.equal(first.state.state, 'done');
 });

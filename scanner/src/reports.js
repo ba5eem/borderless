@@ -9,6 +9,7 @@
 // What the issue says about a tracked posting comes from the database, not from the browser:
 // the location, workplace and remote limit the scanner recorded are what explain why it showed.
 
+import { createHash } from 'node:crypto';
 import { BadInput, NotFound } from './admin.js';
 
 // Keep in step with REASONS in web/report.js.
@@ -23,11 +24,26 @@ export const REASONS = {
   other: { label: 'Something else', check: 'See the note.' },
 };
 export const LABELS = ['from-app', 'bad-listing'];
+export const DEFAULT_REPO = 'ba5eem/borderless';
+// owner/name as GitHub allows them; no '.' or '..' that could step out of the path.
+const REPO_RE = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/(?!\.\.?$)[\w.-]{1,100}$/;
+// Links are kept whole: cutting one could make two roles one (issue #141). Longer ones are refused.
+export const MAX_URL = 2000;
 
 export class Unavailable extends Error {}
 
 const clip = (v, n) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, n) : '');
-const httpUrl = (v) => { const s = clip(v, 600); return /^https?:\/\/[^\s<>"`]+$/i.test(s) ? s : ''; };
+const httpUrl = (v) => { const s = typeof v === 'string' ? v.trim() : ''; return s.length <= MAX_URL && /^https?:\/\/[^\s<>"`]+$/i.test(s) ? s : ''; };
+const digest = (s) => createHash('sha256').update(s).digest('hex');
+const norm = (s) => String(s ?? '').normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
+
+/**
+ * What a report is deduplicated by. Postings by id; other roles by employer, source, title and the
+ * full link, since roles on one careers page share its link (issue #141). Pure, exported for tests.
+ */
+export const reportKey = (job) => (job.id ? `p:${job.id}` : `role:${digest([job.company || norm(job.companyName), job.source ?? '', norm(job.title), job.url].join('\n'))}`);
+/** A mark in the issue body, so an issue whose creation was not confirmed can be found again. */
+export const reportMarker = (key, reason) => `borderless-report:${digest(`${key}\n${reason}`).slice(0, 24)}`;
 // Text from job boards and from the reporter is never trusted as markdown: shown as code, so
 // it cannot add links, images, mentions or headings to the issue.
 const code = (v) => (v ? '`' + String(v).replace(/`/g, "'").replace(/[\r\n|]+/g, ' ') + '`' : '–');
@@ -67,8 +83,9 @@ export function issueFor(job, reason, note, { site = '' } = {}) {
   };
 }
 
-export function createReports(db, { token = process.env.GITHUB_TOKEN, repo = process.env.GITHUB_REPO || 'ba5eem/borderless', site = process.env.SITE_URL || '', fetchFn = fetch, log = console.error } = {}) {
-  const configured = !!token && /^[\w.-]+\/[\w.-]+$/.test(repo);
+export function createReports(db, { token = process.env.GITHUB_TOKEN, repo = process.env.GITHUB_REPO || DEFAULT_REPO, site = process.env.SITE_URL || '', fetchFn = fetch, log = console.error, waitMs = 20_000, pollMs = 250, staleMs = 60_000 } = {}) {
+  const configured = !!token && REPO_RE.test(repo);
+  const headers = { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28', 'user-agent': 'borderless-reports' };
 
   async function postingJob(id) {
     const { rows: [p] } = await db.query(
@@ -84,7 +101,23 @@ export function createReports(db, { token = process.env.GITHUB_TOKEN, repo = pro
     };
   }
 
-  /** Files the issue (or returns the one already filed for this role and reason). */
+  /** The issue carrying `marker`, if GitHub has one: how a lost answer is recovered without filing again. */
+  async function findFiled(marker, reason, since) {
+    const q = new URLSearchParams({ state: 'all', labels: `listing:${reason}`, since: new Date(since.getTime() - 60_000).toISOString(), per_page: '100' });
+    const res = await fetchFn(`https://api.github.com/repos/${repo}/issues?${q}`, { headers, signal: AbortSignal.timeout(15_000) });
+    const list = await res.json().catch(() => null);
+    if (!res.ok || !Array.isArray(list)) throw new Error(`GitHub answered ${res.status}`);
+    const i = list.find((x) => !x?.pull_request && typeof x?.body === 'string' && x.body.includes(marker));
+    return i ? { number: i.number, url: i.html_url } : null;
+  }
+
+  /**
+   * Files the issue (or returns the one already filed for this role and reason). The role and
+   * reason are claimed in the database before GitHub is asked, so simultaneous reports wait for
+   * the first and get its issue (issue #142). A lost answer (timeout, GitHub 5xx, the database
+   * failing after GitHub said yes) leaves the claim; the next report looks for the issue by its
+   * marker before filing again. A definite refusal frees the claim.
+   */
   async function report(session, input) {
     const reason = String(input?.reason ?? '');
     if (!Object.hasOwn(REASONS, reason)) throw new BadInput('Pick what is wrong with the listing');
@@ -97,40 +130,97 @@ export function createReports(db, { token = process.env.GITHUB_TOKEN, repo = pro
       if (!/^\d{1,18}$/.test(String(input.id))) throw new BadInput('id is a posting id');
       job = await postingJob(String(input.id));
     } else {
+      if (typeof input.url === 'string' && input.url.trim().length > MAX_URL) throw new BadInput(`The link is longer than ${MAX_URL} characters`);
       job = { title: clip(input.title, 200), url: httpUrl(input.url), company: /^[a-z0-9][a-z0-9-]{0,80}$/.test(input.company ?? '') ? input.company : '',
         companyName: clip(input.companyName, 120), location: clip(input.location, 200), workplace: clip(input.workplace, 40), source: clip(input.source, 40) };
       if (!job.title || !job.url) throw new BadInput('A role needs a title and a link to be reported');
     }
-    const key = job.id ? `p:${job.id}` : `url:${job.url}`;
-    const found = async () => (await db.query('SELECT issue_number AS number, issue_url AS url FROM listing_reports WHERE job_key = $1 AND reason = $2', [key, reason])).rows[0];
-    const before = await found();
-    if (before) return { issue: before, already: true };
-    if (!configured) throw new Unavailable('Automatic reports are not set up on this server');
-
-    const issue = issueFor(job, reason, note, { site });
-    let res, data = null;
-    try {
-      res = await fetchFn(`https://api.github.com/repos/${repo}/issues`, {
-        method: 'POST',
-        headers: { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28', 'content-type': 'application/json', 'user-agent': 'borderless-reports' },
-        body: JSON.stringify(issue),
-        signal: AbortSignal.timeout(15_000),
-      });
-      data = await res.json().catch(() => null);
-    } catch (err) {
-      log(`report: GitHub could not be reached: ${err.message}`);
-      throw new Unavailable('GitHub could not be reached');
+    const key = reportKey(job);
+    // Reports from before #141 were keyed by link alone: the same link and title is the same role.
+    if (!job.id && job.url.length <= 600) {
+      const { rows } = await db.query(`SELECT issue_number AS number, issue_url AS url, title FROM listing_reports WHERE job_key = $1 AND reason = $2 AND status = 'filed'`, [`url:${job.url}`, reason]);
+      if (rows[0] && norm(rows[0].title) === norm(job.title)) return { issue: { number: rows[0].number, url: rows[0].url }, already: true };
     }
-    if (!res.ok || !data?.number) {
-      log(`report: GitHub answered ${res.status}: ${String(data?.message ?? '').slice(0, 200)}`);
+    const marker = reportMarker(key, reason);
+    const deadline = Date.now() + waitMs;
+
+    for (;;) {
+      const { rows: [r] } = await db.query(
+        `SELECT id, status, attempt, issue_number AS number, issue_url AS url, created_at, claimed_at < now() - $3 * interval '1 millisecond' AS stale
+           FROM listing_reports WHERE job_key = $1 AND reason = $2`, [key, reason, staleMs]);
+      if (r?.status === 'filed') return { issue: { number: r.number, url: r.url }, already: true };
+      if (!configured) throw new Unavailable('Automatic reports are not set up on this server');
+
+      let claim = null;
+      if (!r) {
+        ({ rows: [claim] } = await db.query(
+          `INSERT INTO listing_reports (job_key, posting_id, reason, note, title, user_id, status) VALUES ($1, $2, $3, $4, $5, $6, 'pending')
+           ON CONFLICT (job_key, reason) DO NOTHING RETURNING id, attempt, created_at`,
+          [key, job.id ?? null, reason, note, job.title, session?.userId ?? null]));
+        if (!claim) continue; // someone else claimed it first: wait for theirs
+      } else if (r.status === 'unknown' || r.stale) {
+        ({ rows: [claim] } = await db.query(
+          `UPDATE listing_reports SET status = 'pending', attempt = attempt + 1, claimed_at = now() WHERE id = $1 AND attempt = $2 AND status <> 'filed' RETURNING id, attempt, created_at`, [r.id, r.attempt]));
+        if (!claim) continue;
+        claim.recover = true;
+      } else {
+        if (Date.now() >= deadline) throw new Unavailable('This role is already being reported. Try again in a minute.');
+        await new Promise((res) => setTimeout(res, pollMs));
+        continue;
+      }
+      return file(claim);
+    }
+
+    async function file(claim) {
+      const lost = async (why) => {
+        log(`report: ${why}`);
+        await db.query(`UPDATE listing_reports SET status = 'unknown' WHERE id = $1 AND attempt = $2 AND status = 'pending'`, [claim.id, claim.attempt]).catch(() => {});
+      };
+      const filed = async (issue, already) => {
+        try {
+          await db.query(`UPDATE listing_reports SET status = 'filed', issue_number = $3, issue_url = $4 WHERE id = $1 AND attempt = $2`, [claim.id, claim.attempt, issue.number, issue.url]);
+        } catch (err) {
+          // The issue exists; the claim goes stale and the next report finds it by its marker.
+          log(`report: issue #${issue.number} filed but not recorded: ${err.message}`);
+        }
+        return { issue, already };
+      };
+
+      if (claim.recover) {
+        let found;
+        try { found = await findFiled(marker, reason, claim.created_at); } catch (err) {
+          await lost(`could not check GitHub for an earlier issue: ${err.message}`);
+          throw new Unavailable('GitHub could not be reached');
+        }
+        if (found) return filed(found, true);
+      }
+
+      const issue = issueFor(job, reason, note, { site });
+      issue.body += `\n\n<!-- ${marker} -->`;
+      let res, data = null;
+      try {
+        res = await fetchFn(`https://api.github.com/repos/${repo}/issues`, {
+          method: 'POST',
+          headers: { ...headers, 'content-type': 'application/json' },
+          body: JSON.stringify(issue),
+          signal: AbortSignal.timeout(15_000),
+        });
+        data = await res.json().catch(() => null);
+      } catch (err) {
+        await lost(`GitHub could not be reached: ${err.message}`);
+        throw new Unavailable('GitHub could not be reached');
+      }
+      if (res.ok && data?.number) return filed({ number: data.number, url: data.html_url }, false);
+      if (res.ok || res.status >= 500) {
+        await lost(`GitHub answered ${res.status} without an issue: ${String(data?.message ?? '').slice(0, 200)}`);
+      } else {
+        log(`report: GitHub answered ${res.status}: ${String(data?.message ?? '').slice(0, 200)}`);
+        await db.query(`DELETE FROM listing_reports WHERE id = $1 AND attempt = $2 AND status = 'pending'`, [claim.id, claim.attempt]);
+      }
       throw new Unavailable(`GitHub refused the issue (${res.status})`);
     }
-    await db.query(
-      `INSERT INTO listing_reports (job_key, posting_id, reason, note, title, issue_number, issue_url, user_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-       ON CONFLICT (job_key, reason) DO NOTHING`,
-      [key, job.id ?? null, reason, note, job.title, data.number, data.html_url, session?.userId ?? null]);
-    return { issue: { number: data.number, url: data.html_url }, already: false };
   }
 
-  return { report, configured };
+  // The repository the app's pre-filled issues go to: the configured one when it is valid.
+  return { report, configured, repo: REPO_RE.test(repo) ? repo : DEFAULT_REPO };
 }

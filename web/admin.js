@@ -6,7 +6,7 @@
 // correct worldwide labels, and save this browser's Claude worldwide checks to the server so
 // no visitor pays for them again.
 
-import { h, fmtDay, num } from './dom.js';
+import { h, fmtDay, num, safeUrl } from './dom.js';
 
 const STATUS_TEXT = {
   source_verified_worldwide: 'Source-verified worldwide',
@@ -120,14 +120,17 @@ export function createOwner({ companyName, selectCompany, reloadPulse, uploadLab
   async function loadOverview() {
     clearTimeout(O.poll);
     try {
-      O.overview = await api('GET', '/api/admin/overview');
+      // The review queue (#144, #162) is an owner-only module, loaded once signed in.
+      [O.overview, O.review] = await Promise.all([api('GET', '/api/admin/overview'), api('GET', '/api/admin/review').catch(() => null)]);
+      O.reviewUi ??= await import('./owner/review.js').catch(() => null);
     } catch (err) {
       if (err.status === 401) { O.signedIn = false; renderButton(); }
       O.note = err.message;
     }
     if (dialog.open) render();
     // Follow background work until it ends, then reload Pulse once.
-    const busy = O.overview && (O.overview.job || Object.values(O.overview.checks).some((c) => c.state === 'checking' || c.state === 'scanning'));
+    const busy = O.overview && (O.overview.job || Object.values(O.overview.checks).some((c) => c.state === 'checking' || c.state === 'scanning')
+      || O.review?.culture?.job || O.review?.groups.some((g) => g.kind === 'employer' && g.cause === 'Being checked'));
     if (busy && dialog.open) { O.wasBusy = true; O.poll = setTimeout(loadOverview, 2500); } else if (O.wasBusy) { O.wasBusy = false; reloadPulse().then(onChange); }
   }
 
@@ -135,7 +138,7 @@ export function createOwner({ companyName, selectCompany, reloadPulse, uploadLab
     const s = r.stats ?? {};
     const scope = r.only_companies ? r.only_companies.map(companyName).join(', ') : 'everything';
     const what = r.status === 'done' ? `${num(s.seen ?? 0)} roles seen, +${s.opened ?? 0} / −${s.closed ?? 0}, ${s.board_errors ?? 0} board errors` : r.status === 'failed' ? `failed: ${s.error ?? ''}` : 'running…';
-    return h('div', { class: 'arow' }, h('span', { class: 'm' }, r.day), h('span', null, `${r.started_by === 'owner' ? 'you' : 'nightly'} · ${scope}`), h('span', { class: 'mut' }, what));
+    return h('div', { class: 'arow' }, h('span', { class: 'm' }, r.day), h('span', null, `${r.started_by === 'owner' ? 'you' : 'scheduled'} · ${scope}`), h('span', { class: 'mut' }, what));
   };
 
   function scanSection(o) {
@@ -145,7 +148,7 @@ export function createOwner({ companyName, selectCompany, reloadPulse, uploadLab
       job ? h('p', null, h('span', { class: 'beat', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')), ` Scanning ${job.company ? companyName(job.company) : 'everything'} since ${new Date(job.startedAt).toLocaleTimeString()}…`)
         : last ? h('p', { class: 'mut' }, `Last scan you started: ${last.company ? companyName(last.company) : 'everything'}, ${last.error ? 'failed: ' + last.error : 'done'}.`) : null,
       h('div', { class: 'row' }, h('button', { class: 'sg on', type: 'button', disabled: !!job, onclick: () => act(() => api('POST', '/api/admin/rescan', {}), 'Full scan started. It takes about 3 minutes.', { reload: false }) }, 'Rescan everything'),
-        h('span', { class: 'mut hint' }, 'The nightly scan runs anyway; this is for checking a fix now.')),
+        h('span', { class: 'mut hint' }, 'The hourly scan runs anyway; this is for checking a fix now.')),
       h('div', { class: 'alist' }, o.runs.slice(0, 8).map(runText)));
   }
 
@@ -200,6 +203,7 @@ export function createOwner({ companyName, selectCompany, reloadPulse, uploadLab
           e.worldwide ? `checked: ${STATUS_TEXT[e.worldwide.status] ?? e.worldwide.status}, ${e.worldwide.confidence}` : null,
           e.boards ? (e.boards.length ? `board ${e.boards.map((b) => `${b.platform}/${b.token}`).join(', ')}` : e.page ? 'careers page only' : 'no board found') : null,
           check && check.state !== 'done' ? (check.state === 'failed' ? `check failed: ${check.error}` : `${check.state}…`) : null,
+          check?.warning ?? null,
         ].filter(Boolean).join(' · ');
         const id = encodeURIComponent(e.id);
         return h('div', { class: 'arow' },
@@ -220,8 +224,12 @@ export function createOwner({ companyName, selectCompany, reloadPulse, uploadLab
       h('h3', { class: 'h' }, `Left out · ${o.excluded.length}`),
       h('p', { class: 'mut hint' }, 'Hybrid companies, companies with no job board or careers page, and companies listed in data/company_exclusions.json. They are not scanned or shown. A company comes back by itself once the weekly re-check finds its job board or careers page; to force it, add a board in data/job_board_overrides.json.'),
       Object.entries(by).map(([why, list]) => h('details', null, h('summary', null, `${why} · ${list.length}`),
-        h('p', { class: 'mut' }, list.map((c, i) => [i ? ', ' : '', c.website ? h('a', { href: c.website, target: '_blank', rel: 'noopener noreferrer' }, c.name) : c.name])))));
+        h('p', { class: 'mut' }, list.map((c, i) => [i ? ', ' : '', safeUrl(c.website) ? h('a', { href: safeUrl(c.website), target: '_blank', rel: 'noopener noreferrer' }, c.name) : c.name])))));
   }
+
+  const reviewSection = () => (O.review && O.reviewUi ? O.reviewUi.reviewSection(O.review, {
+    api, act, companyName, selectCompany, field, STATUS_TEXT, CONF_TEXT, close: () => dialog.close(), rerender: render,
+  }) : null);
 
   function labelsSection(o) {
     const L = o.labels;
@@ -267,7 +275,7 @@ export function createOwner({ companyName, selectCompany, reloadPulse, uploadLab
       head(O.signedIn ? 'Owner admin' : 'Owner sign-in'),
       O.note ? h('p', { class: 'snote', role: 'status' }, O.note) : null,
       ...(O.signedIn
-        ? (o ? [scanSection(o), attentionSection(o), addSection(), editsSection(o), excludedSection(o), labelsSection(o), logSection(o), accountSection()] : [h('section', null, h('p', { class: 'mut' }, 'Loading…'))])
+        ? (o ? [scanSection(o), reviewSection(), attentionSection(o), addSection(), editsSection(o), excludedSection(o), labelsSection(o), logSection(o), accountSection()] : [h('section', null, h('p', { class: 'mut' }, 'Loading…'))])
         : signInForm())));
   }
 

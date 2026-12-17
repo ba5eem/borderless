@@ -6,9 +6,29 @@
 //   fits    fit score per posting version+profile key `${postingId}:${hash}:${profileHash}`
 //   pages   roles read from a careers page         key `${companyId}:${pageHash}`
 
+import { FORMAT, VERSION, STORES, NOT_IN_BACKUP, validateBackup, mergeKv } from './backup.js';
+import { pruneExpiredJobs } from './sources.js';
+
 const NAME = 'borderless';
-const STORES = ['kv', 'labels', 'fits', 'pages'];
 let dbp = null;
+
+// Reset everything in one tab must not be undone by another tab that still holds the old data
+// in memory (#118). The database carries a random generation id, and every write checks, in
+// the same transaction, that it is still the one this tab opened. After a reset it is not: the
+// write is dropped, and the tab is told (onReset) so it can stop and reload.
+const GEN = 'dbGeneration';
+let gen = null, stale = false;
+const resetFns = new Set();
+const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('borderless-store') : null;
+channel?.unref?.();
+if (channel) channel.onmessage = (e) => { if (e.data === 'reset' || e.data === 'restored') markStale(e.data); };
+function markStale(why = 'reset') {
+  if (stale) return;
+  stale = true;
+  for (const fn of resetFns) fn(why);
+}
+/** Calls fn once, when Reset everything (fn('reset')) or a restore (fn('restored')) has run in another tab. */
+export const onReset = (fn) => { resetFns.add(fn); };
 
 function open() {
   if (dbp) return dbp;
@@ -16,9 +36,17 @@ function open() {
     const req = indexedDB.open(NAME, 1);
     req.onupgradeneeded = () => { for (const s of STORES) if (!req.result.objectStoreNames.contains(s)) req.result.createObjectStore(s); };
     req.onsuccess = () => resolve(req.result);
-    req.onerror = () => { dbp = null; reject(req.error); };
-    req.onblocked = () => { dbp = null; reject(new Error('IndexedDB open blocked')); };
-  });
+    req.onerror = () => reject(req.error);
+    req.onblocked = () => reject(new Error('IndexedDB open blocked'));
+  }).then(async (db) => {
+    // The generation this tab works in: the one stored, or a new one if there is none yet.
+    const tx = db.transaction('kv', 'readwrite');
+    const os = tx.objectStore('kv');
+    const r = os.get(GEN);
+    r.onsuccess = () => { gen = r.result; if (typeof gen !== 'string') os.put(gen = crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`, GEN); };
+    await txDone(tx);
+    return db;
+  }).catch((err) => { dbp = null; throw err; });
   return dbp;
 }
 
@@ -34,28 +62,38 @@ export async function get(store, key) {
   return done(db.transaction(store).objectStore(store).get(key));
 }
 
-export async function put(store, key, value) {
+/** Runs fn(tx) in a write transaction, unless Reset everything has run since this tab opened the database. */
+async function write(stores, fn) {
   const db = await open();
-  const tx = db.transaction(store, 'readwrite');
-  tx.objectStore(store).put(value, key);
+  if (stale) throw new Error('Borderless was reset in another tab');
+  const tx = db.transaction([...new Set(['kv', ...stores])], 'readwrite');
+  const r = tx.objectStore('kv').get(GEN);
+  r.onsuccess = () => { if (r.result === gen) fn(tx); else { tx.abort(); markStale(r.result === undefined ? 'reset' : 'restored'); } };
   return txDone(tx);
 }
+
+export const put = (store, key, value) => write([store], (tx) => { tx.objectStore(store).put(value, key); });
 
 export async function putMany(store, entries) {
   if (!entries.length) return;
-  const db = await open();
-  const tx = db.transaction(store, 'readwrite');
-  const os = tx.objectStore(store);
-  for (const [k, v] of entries) os.put(v, k);
-  return txDone(tx);
+  return write([store], (tx) => { const os = tx.objectStore(store); for (const [k, v] of entries) os.put(v, k); });
 }
 
-export async function del(store, key) {
-  const db = await open();
-  const tx = db.transaction(store, 'readwrite');
-  tx.objectStore(store).delete(key);
-  return txDone(tx);
+export const del = (store, key) => write([store], (tx) => { tx.objectStore(store).delete(key); });
+
+/** Stores value unless a valid one is there already, in one transaction, so two tabs doing this
+ *  at once agree on one. Returns what is stored. */
+export async function putIfAbsent(store, key, value, valid = (v) => v !== undefined) {
+  let out;
+  await write([store], (tx) => {
+    const os = tx.objectStore(store);
+    const r = os.get(key);
+    r.onsuccess = () => { if (valid(r.result)) out = r.result; else os.put(out = value, key); };
+  });
+  return out;
 }
+
+const isPlainObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /** Every entry of a store as a Map. */
 export async function all(store) {
@@ -65,45 +103,80 @@ export async function all(store) {
   return new Map(keys.map((k, i) => [k, values[i]]));
 }
 
-// Kept out of backups: the browser's own encryption key and anything sealed with it (they
-// would not open in another browser anyway), and research tokens for MCP servers.
-const NOT_IN_BACKUP = ['vaultKey', 'researchTokens'];
+// Kept out of backups (backup.js NOT_IN_BACKUP): the browser's own encryption key and anything
+// sealed with it (they would not open in another browser anyway), research tokens for MCP
+// servers, and the database generation.
+
+/** False for a research result whose provider's retention has run out (expiresAt). */
+export const notExpired = (p, now = Date.now()) => !(p?.expiresAt && Date.parse(p.expiresAt) < now);
 
 /** Everything, for a backup file. The Claude key is left out unless passed in (in plain text). */
 export async function exportAll({ apiKey = '' } = {}) {
-  const out = { format: 'borderless-backup', version: 1, exportedAt: new Date().toISOString() };
+  const out = { format: FORMAT, version: VERSION, exportedAt: new Date().toISOString() };
   for (const s of STORES) out[s] = Object.fromEntries(await all(s));
   for (const k of NOT_IN_BACKUP) delete out.kv[k];
+  // Research results past their retention are hidden, so they are not exported either (#120),
+  // nor tracked roles from them you never acted on (#156).
+  if (Array.isArray(out.kv.newJobsRecent)) out.kv.newJobsRecent = out.kv.newJobsRecent.filter((p) => notExpired(p));
+  if (out.kv.tracker?.jobs) pruneExpiredJobs(out.kv.tracker);
   if (out.kv.settings) out.kv.settings = { ...out.kv.settings, apiKey: apiKey || undefined, apiKeySealed: undefined };
   return out;
 }
 
-const isPlainObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
+/**
+ * Restores a backup (#158). The whole file is checked first (backup.js validateBackup) and
+ * written in one transaction, so a damaged file or a failed write leaves everything as it was.
+ *   mode 'merge' (default): adds to what is here; where both have an entry, `prefer` says which
+ *     wins: 'backup' or 'local'. Applications, watchlist, notes and saved views merge entry by entry.
+ *   mode 'replace': this browser's data is replaced by the file's (its own keys and tokens stay).
+ * A Claude key in the file is never stored here in plain text (#124): it goes to
+ * restoreKey(key, keyMode), which keeps it for this tab or seals it and returns the settings
+ * fields to store with it. Without restoreKey it is dropped. A file without a key never changes
+ * the key, or how it is kept, in this browser. With `lock` (Settings, which reloads next), other
+ * open tabs reload and this tab writes nothing more, so no copy held in memory goes over it.
+ */
+export async function importAll(data, { restoreKey = null, mode = 'merge', prefer = 'backup', lock = false } = {}) {
+  const check = validateBackup(data);
+  if (!check.ok) throw new Error(check.errors[0]);
+  const current = {};
+  for (const s of STORES) current[s] = Object.fromEntries(await all(s));
+  const incoming = {};
+  for (const s of STORES) incoming[s] = { ...(data[s] ?? {}) };
+  for (const k of NOT_IN_BACKUP) delete incoming.kv[k];
 
-/** Restores a backup. Existing entries with the same key are replaced; others are kept. */
-export async function importAll(data) {
-  if (!isPlainObject(data) || data.format !== 'borderless-backup') throw new Error('Not a Borderless backup file');
-  for (const s of STORES) {
-    if (data[s] !== undefined && !isPlainObject(data[s])) throw new Error(`Invalid backup store: ${s}`);
+  // The key: decided here, before anything is written.
+  const cur = current.kv.settings;
+  if (isPlainObject(incoming.kv.settings)) {
+    const { apiKey, apiKeySealed, ...rest } = incoming.kv.settings;
+    const keep = { keyMode: cur?.keyMode ?? rest.keyMode, apiKey: cur?.apiKey, apiKeySealed: cur?.apiKeySealed };
+    if (!apiKey) incoming.kv.settings = { ...rest, ...keep };
+    else if (mode === 'merge' && prefer === 'local' && cur) incoming.kv.settings = { ...rest, ...keep };
+    else incoming.kv.settings = { ...rest, ...(restoreKey ? await restoreKey(String(apiKey), rest.keyMode) : {}) };
   }
+
+  let kv = incoming.kv;
+  if (mode === 'merge') kv = mergeKv(current.kv, incoming.kv, prefer).kv;
+  // Other tabs read the history back only if it is newer than theirs.
+  if (isPlainObject(kv.tracker)) kv.tracker = { ...kv.tracker, rev: Math.max(current.kv.tracker?.rev ?? 0, kv.tracker.rev ?? 0) + 1 };
+  if (mode === 'replace') {
+    for (const k of [...NOT_IN_BACKUP, 'settings']) if (current.kv[k] !== undefined && kv[k] === undefined) kv[k] = current.kv[k];
+  }
+  const next = crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
   let n = 0;
-  for (const s of STORES) {
-    const entries = Object.entries(data[s] ?? {});
-    if (s === 'kv') {
-      // Keep the key already saved here if the backup has none.
-      const settings = entries.find(([k]) => k === 'settings');
-      if (settings && isPlainObject(settings[1])) {
-        const cur = await get('kv', 'settings');
-        settings[1] = { ...settings[1], apiKeySealed: cur?.apiKeySealed };
-        if (!settings[1].apiKey && cur?.apiKey) settings[1].apiKey = cur.apiKey;
-        else if (settings[1].apiKey) settings[1].apiKeySealed = undefined; // sealed again on load
-      }
-      // Never take these from a file.
-      for (let i = entries.length - 1; i >= 0; i--) if (NOT_IN_BACKUP.includes(entries[i][0])) entries.splice(i, 1);
+  await write(STORES, (tx) => {
+    for (const s of STORES) {
+      const os = tx.objectStore(s);
+      if (mode === 'replace') { os.clear(); if (s === 'kv') for (const k of NOT_IN_BACKUP) if (current.kv[k] !== undefined && k !== GEN) os.put(current.kv[k], k); }
+      const entries = Object.entries(s === 'kv' ? kv : incoming[s]);
+      if (mode === 'merge' && s !== 'kv' && prefer === 'local') for (let i = entries.length - 1; i >= 0; i--) if (entries[i][0] in current[s]) entries.splice(i, 1);
+      for (const [k, v] of entries) os.put(v, k);
+      n += entries.length;
     }
-    await putMany(s, entries);
-    n += entries.length;
-  }
+    // With lock, a new generation: writes other tabs still hold from before are dropped, and they reload.
+    if (lock) tx.objectStore('kv').put(next, GEN);
+  });
+  // With lock (the page reloads next), nothing this tab still holds in memory is written over it.
+  if (lock) { gen = next; stale = true; channel?.postMessage('restored'); }
   return n;
 }
 
@@ -114,6 +187,9 @@ export async function clearAll() {
   const tx = db.transaction(STORES, 'readwrite');
   for (const s of STORES) tx.objectStore(s).clear();
   await txDone(tx);
+  // Nothing more is written from this tab, and the others stop too.
+  stale = true;
+  channel?.postMessage('reset');
   try { sessionStorage.clear(); } catch { /* blocked */ }
   try { localStorage.clear(); } catch { /* blocked */ }
 }

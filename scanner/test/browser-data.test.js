@@ -1,0 +1,312 @@
+// Personal data kept in the browser (web/store.js, vault.js, tracker.js, focus.js, stats.js):
+// reset across tabs, the vault key, backups, expiry, applied marks and the Focus snooze. Run
+// against a small in-memory IndexedDB, with each "tab" a separate copy of the modules.
+
+import { test, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+
+// ---------- an in-memory IndexedDB: transactions run one at a time, writes land on commit ----------
+const data = new Map();
+let turn = Promise.resolve();
+const clone = (v) => { try { return structuredClone(v); } catch { return v; } };
+const later = (fn) => setImmediate(fn);
+
+function transaction(names, mode = 'readonly') {
+  names = [].concat(names);
+  const ops = [];
+  let stage = null, aborted = false;
+  const tx = { error: null, oncomplete: null, onerror: null, onabort: null, abort: () => { aborted = true; } };
+  const request = (fn) => {
+    const r = { result: undefined, error: null, onsuccess: null, onerror: null };
+    ops.push(() => {
+      try { r.result = fn(); } catch (err) { r.error = err; aborted = true; r.onerror?.(); return; }
+      r.onsuccess?.();
+    });
+    return r;
+  };
+  const write = () => { if (mode !== 'readwrite') throw new Error('ReadOnlyError'); };
+  tx.objectStore = (n) => ({
+    get: (k) => request(() => clone(stage.get(n).get(k))),
+    put: (v, k) => request(() => { write(); if (k === 'fail-here') throw new Error('QuotaExceededError'); stage.get(n).set(k, clone(v)); return k; }),
+    delete: (k) => request(() => { write(); stage.get(n).delete(k); }),
+    clear: () => request(() => { write(); stage.get(n).clear(); }),
+    getAll: () => request(() => [...stage.get(n).values()].map(clone)),
+    getAllKeys: () => request(() => [...stage.get(n).keys()]),
+  });
+  turn = turn.then(() => new Promise((resolve) => {
+    stage = new Map(names.map((n) => [n, new Map(data.get(n))]));
+    const step = () => {
+      if (aborted) { tx.error ??= new Error('AbortError'); tx.onabort?.(); return resolve(); }
+      if (!ops.length) { if (mode === 'readwrite') for (const [n, m] of stage) data.set(n, m); tx.oncomplete?.(); return resolve(); }
+      ops.shift()();
+      later(step);
+    };
+    later(step);
+  }));
+  return tx;
+}
+
+const db = { objectStoreNames: { contains: (n) => data.has(n) }, createObjectStore: (n) => data.set(n, new Map()), transaction };
+globalThis.indexedDB = {
+  open() {
+    const req = { result: db, onupgradeneeded: null, onsuccess: null, onerror: null };
+    later(() => { req.onupgradeneeded?.(); req.onsuccess?.(); });
+    return req;
+  },
+};
+const memStorage = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k), clear: () => m.clear() }; };
+globalThis.sessionStorage = memStorage();
+globalThis.localStorage = memStorage();
+// Enough of a page for the tracker's activity clock.
+globalThis.addEventListener ??= () => {};
+globalThis.document ??= { visibilityState: 'hidden', hasFocus: () => false, addEventListener: () => {} };
+
+let tabs = 0;
+/** A fresh copy of a web module, as a newly opened tab would load it. */
+const tab = (file) => import(`../../web/${file}?tab=${++tabs}`);
+const kv = () => data.get('kv') ?? new Map();
+
+beforeEach(async () => {
+  await turn;
+  // Everything but the database generation, which the copies already loaded are working in.
+  for (const n of data.keys()) data.set(n, new Map(n === 'kv' && kv().has('dbGeneration') ? [['dbGeneration', kv().get('dbGeneration')]] : []));
+  globalThis.sessionStorage = memStorage();
+});
+
+// ---------- #118 ----------
+test('after Reset everything, a tab opened before it cannot write the old data back', async () => {
+  const [old, other] = [await tab('store.js'), await tab('store.js')];
+  let told = 0;
+  old.onReset(() => told++);
+  await old.put('kv', 'tracker', { jobs: { 1: { appliedAt: '2026-12-01T00:00:00Z' } } });
+  await other.get('kv', 'tracker');
+  await other.clearAll();
+  assert.equal(kv().has('tracker'), false);
+  // The stale tab's next browse-clock save is refused, and it is told to reload.
+  await assert.rejects(old.put('kv', 'tracker', { jobs: { 1: { appliedAt: '2026-12-01T00:00:00Z' } }, browse: { d: 15 } }));
+  assert.equal(kv().has('tracker'), false);
+  assert.equal(told, 1);
+  await assert.rejects(old.putMany('labels', [['a', 1]]));
+  // So is the tab that ran the reset, until it reloads; the reloaded tab writes as usual.
+  await assert.rejects(other.put('kv', 'x', 1));
+  const fresh = await tab('store.js');
+  await fresh.put('kv', 'tracker', { jobs: {} });
+  assert.deepEqual(kv().get('tracker'), { jobs: {} });
+  await assert.rejects(old.put('kv', 'tracker', { jobs: { 1: {} } }));
+});
+
+// ---------- #122 ----------
+test('two tabs making the vault key at once agree on one, so both sealed values open later', async () => {
+  const [a, b] = [await tab('vault.js'), await tab('vault.js')];
+  const [sa, sb] = await Promise.all([a.seal('token-a'), b.seal('token-b')]);
+  const reloaded = await tab('vault.js');
+  assert.equal(await reloaded.unseal(sa), 'token-a');
+  assert.equal(await reloaded.unseal(sb), 'token-b');
+});
+
+// ---------- #120 ----------
+test('backups leave out research results past their retention', async () => {
+  const store = await tab('store.js');
+  const past = new Date(Date.now() - 60_000).toISOString(), future = new Date(Date.now() + 86400000).toISOString();
+  await store.put('kv', 'newJobsRecent', [{ url: 'a', expiresAt: past }, { url: 'b', expiresAt: future }, { id: 3 }]);
+  const out = await store.exportAll();
+  assert.deepEqual(out.kv.newJobsRecent.map((p) => p.url ?? p.id), ['b', 3]);
+  assert.equal(out.kv.dbGeneration, undefined);
+  assert.equal(store.notExpired({ expiresAt: past }), false);
+  assert.equal(store.notExpired({ expiresAt: future }, Date.parse(future) + 1), false);
+  assert.equal(store.notExpired({}), true);
+});
+
+// ---------- #124 ----------
+test('restoring a backup never stores the Claude key in plain text', async () => {
+  const store = await tab('store.js');
+  const vault = await import(`../../web/vault.js?tab=${tabs}`);
+  const restoreKey = async (key, keyMode) => {
+    if (keyMode === 'session') { sessionStorage.setItem('borderless.apiKey', key); return {}; }
+    return { apiKeySealed: await vault.seal(key) };
+  };
+  const backup = (settings) => ({ format: 'borderless-backup', version: 1, kv: { settings } });
+
+  // "This tab only": the key goes to this tab, not to IndexedDB.
+  await store.importAll(backup({ keyMode: 'session', apiKey: 'sk-ant-session' }), { restoreKey });
+  assert.equal(sessionStorage.getItem('borderless.apiKey'), 'sk-ant-session');
+  assert.equal(kv().get('settings').apiKey, undefined);
+  assert.equal(kv().get('settings').apiKeySealed, undefined);
+  assert.equal(kv().get('settings').keyMode, 'session');
+
+  // "Remember on this device": sealed before it is stored.
+  await store.importAll(backup({ keyMode: 'device', apiKey: 'sk-ant-device' }), { restoreKey });
+  const s = kv().get('settings');
+  assert.equal(s.apiKey, undefined);
+  assert.ok(vault.isSealed(s.apiKeySealed));
+  assert.equal(await vault.unseal(s.apiKeySealed), 'sk-ant-device');
+  assert.ok(!JSON.stringify([...kv().values()], (k, v) => (v instanceof ArrayBuffer ? null : v)).includes('sk-ant-device'));
+
+  // A backup without a key keeps the one saved here, and how it is kept.
+  await store.importAll(backup({ keyMode: 'session', theme: 'dark' }), { restoreKey });
+  const kept = kv().get('settings');
+  assert.equal(kept.keyMode, 'device');
+  assert.equal(kept.theme, 'dark');
+  assert.equal(await vault.unseal(kept.apiKeySealed), 'sk-ant-device');
+
+  // Without restoreKey a key in the file is dropped, not stored.
+  await store.importAll(backup({ keyMode: 'device', apiKey: 'sk-ant-dropped' }));
+  assert.equal(kv().get('settings').apiKey, undefined);
+});
+
+// ---------- #99 ----------
+test('applications with no date sort last and do not count as the latest', async () => {
+  const { appliedTime, createTracker } = await import('../../web/tracker.js');
+  const { summarize } = await import('../../web/stats.js');
+  const now = Date.now();
+  const recent = new Date(now - 3600_000).toISOString();
+  const T = { jobs: { 1: { key: '1', company: 9, appliedAt: 'unknown' }, 2: { key: '2', company: 9, appliedAt: recent } }, opens: [], browse: {} };
+  assert.equal(appliedTime(T.jobs[1]), '');
+  const co = summarize(T, now).companies[0];
+  assert.equal(co.last, recent);
+  const tr = createTracker();
+  Object.assign(tr.data.jobs, T.jobs);
+  assert.deepEqual(tr.forCompany(9).map((r) => r.key), ['2', '1']);
+});
+
+// ---------- #133 ----------
+test('the Apply clean-up keeps marks made before the click, and running it again changes nothing', async () => {
+  const { autoApplied, fixApplyMarks } = await import('../../web/tracker.js');
+  const click = '2026-12-10T00:00:01.000Z';
+  const T = {
+    jobs: {
+      a: { key: 'a', appliedAt: '2026-12-10T00:00:00.000Z' },                     // marked by hand, then Apply
+      b: { key: 'b', appliedAt: '2026-12-10T00:00:01.003Z' },                     // made by the click
+      c: { key: 'c', appliedAt: '2026-12-10T00:00:01.003Z', outcome: 'rejected' }, // has an outcome
+      d: { key: 'd', appliedAt: 'unknown' },
+    },
+    opens: ['a', 'b', 'c', 'd'].map((key) => ({ at: click, key, kind: 'apply' })),
+  };
+  assert.deepEqual(autoApplied(T), ['b']);
+  assert.equal(fixApplyMarks(T), true);
+  assert.equal(T.jobs.a.appliedAt, '2026-12-10T00:00:00.000Z');
+  assert.equal(T.jobs.b.appliedAt, undefined);
+  assert.equal(T.jobs.b.autoAppliedAt, '2026-12-10T00:00:01.003Z');
+  assert.equal(T.jobs.c.appliedAt, '2026-12-10T00:00:01.003Z');
+  assert.equal(T.jobs.d.appliedAt, 'unknown');
+  assert.deepEqual(T.applyFix.keys, ['b']);
+  const before = JSON.stringify(T);
+  assert.equal(fixApplyMarks(T), false);
+  assert.equal(JSON.stringify(T), before);
+});
+
+test('a clean-up that already ran is redone: marks made before the click go back', async () => {
+  const { fixApplyMarks } = await import('../../web/tracker.js');
+  const click = '2026-12-10T00:00:01.000Z';
+  const T = {
+    jobs: {
+      a: { key: 'a', autoAppliedAt: '2026-12-10T00:00:00.000Z' }, // removed by the old check, made before the click
+      b: { key: 'b', autoAppliedAt: '2026-12-10T00:00:01.003Z' }, // really made by the click
+      c: { key: 'c', autoAppliedAt: '2026-12-10T00:00:00.000Z' }, // its click fell out of the log: left to review
+    },
+    opens: [{ at: click, key: 'a', kind: 'apply' }, { at: click, key: 'b', kind: 'apply' }],
+    applyFix: { at: click, keys: ['a', 'b', 'c'], done: false },
+  };
+  assert.equal(fixApplyMarks(T), true);
+  assert.equal(T.jobs.a.appliedAt, '2026-12-10T00:00:00.000Z');
+  assert.equal(T.jobs.a.autoAppliedAt, undefined);
+  assert.deepEqual(T.applyFix.keys, ['b', 'c']);
+  assert.equal(T.applyFix.done, false);
+  const before = JSON.stringify(T);
+  assert.equal(fixApplyMarks(T), false);
+  assert.equal(JSON.stringify(T), before);
+});
+
+test('removed marks are reviewed one by one; opening a link is not applying, and marking counts once', async () => {
+  const { createTracker } = await import('../../web/tracker.js');
+  const tr = createTracker();
+  const T = tr.data;
+  Object.assign(T.jobs, { b: { key: 'b', autoAppliedAt: '2026-12-10T00:00:01.003Z' }, c: { key: 'c', autoAppliedAt: '2026-12-10T00:00:02.000Z' } });
+  T.applyFix = { at: '2026-12-10T00:00:00Z', keys: ['b', 'c'], done: false, ordered: true };
+  tr.reviewApplyFix('b', true);
+  assert.equal(T.jobs.b.appliedAt, '2026-12-10T00:00:01.003Z');
+  assert.deepEqual(T.applyFix.keys, ['c']);
+  tr.reviewApplyFix('c', false);
+  assert.equal(T.jobs.c.appliedAt, undefined);
+  assert.equal(T.jobs.c.autoAppliedAt, undefined);
+  assert.equal(T.applyFix.done, true);
+
+  const job = { key: 'url:https://example.com/j', url: 'https://example.com/j', title: 'Engineer' };
+  tr.open(job, 'apply');
+  assert.equal(tr.isApplied(job), false);
+  tr.setApplied(job, true);
+  const at = tr.get(job).appliedAt;
+  tr.setApplied(job, true);
+  assert.equal(tr.get(job).appliedAt, at);
+  const today = Object.values(T.jobs).filter((r) => r.appliedAt && r.appliedAt !== 'unknown' && Date.now() - Date.parse(r.appliedAt) < 60_000);
+  assert.equal(today.length, 1);
+  await new Promise((r) => setTimeout(r, 450)); // let the tracker's delayed save finish
+});
+
+// ---------- #119 ----------
+test('a snooze from yesterday is cleared at the new day; a break under way is kept', async () => {
+  const { rollDay } = await import('../../web/focus.js');
+  const F = { work: 25, mark: { day: '2026-12-16', s: 3000 }, snoozeTo: 2400, breakUntil: 123 };
+  assert.equal(rollDay(F, '2026-12-17'), true);
+  assert.deepEqual(F.mark, { day: '2026-12-17', s: 0 });
+  assert.equal(F.snoozeTo, 0);
+  assert.equal(F.breakUntil, 123);
+  // 1,500 active seconds today: the 25-minute break reminder is due again.
+  const since = 1500 - F.mark.s;
+  assert.ok(since >= F.work * 60 && since >= F.snoozeTo);
+  // The same day (a reload): a snooze is kept.
+  F.snoozeTo = 1800;
+  assert.equal(rollDay(F, '2026-12-17'), false);
+  assert.equal(F.snoozeTo, 1800);
+});
+
+// ---------- #158 ----------
+test('a pre-upgrade and a current backup round-trip with watchlist, layout, searches, reminders and history', async () => {
+  const store = await tab('store.js');
+  const old = { format: 'borderless-backup', version: 1, kv: {
+    mine: { watch: { 4: true }, notes: { 4: 'nice team' } }, layout: { order: ['a'] }, layoutViews: { mine: { order: ['b'] } }, research: { searches: ['support'] },
+    tracker: { jobs: { 9: { key: '9', id: 9, appliedAt: 'unknown', outcome: 'interview' } }, opens: [], browse: { '2026-12-01': 60 } },
+  } };
+  await store.importAll(old);
+  const T = kv().get('tracker');
+  assert.equal(T.jobs[9].appliedAt, 'unknown');
+  const { createTracker } = await import(`../../web/tracker.js?tab=${tabs}`);
+  const tr = createTracker();
+  await tr.load();
+  assert.deepEqual(tr.data.jobs[9].events, [{ type: 'submitted', at: null }, { type: 'interview', at: null }]);
+  tr.setFollowUp('9', '2026-12-30');
+  await tr.flush();
+  const out = await store.exportAll();
+  assert.equal(out.version, 2);
+  assert.deepEqual(out.kv.tracker.jobs[9].followUp, { due: '2026-12-30' });
+  // Into an empty browser, and back out again unchanged.
+  for (const n of data.keys()) data.set(n, new Map(n === 'kv' ? [['dbGeneration', kv().get('dbGeneration')]] : []));
+  await store.importAll(out);
+  const again = await store.exportAll();
+  for (const k of ['mine', 'layout', 'layoutViews', 'research']) assert.deepEqual(again.kv[k], out.kv[k]);
+  assert.deepEqual(again.kv.tracker.jobs, out.kv.tracker.jobs);
+});
+
+test('a damaged backup, or one that fails while writing, leaves everything as it was', async () => {
+  const store = await tab('store.js');
+  await store.put('kv', 'mine', { watch: { 1: true } });
+  await store.put('labels', 'x', { scope: 'worldwide' });
+  const before = JSON.stringify([...data.entries()].map(([n, m]) => [n, [...m]]));
+  await assert.rejects(store.importAll({ format: 'borderless-backup', version: 2, kv: { mine: { watch: { 2: true } }, tracker: { jobs: { a: 'broken' } } } }));
+  await assert.rejects(store.importAll({ format: 'borderless-backup', version: 2, kv: { mine: { watch: { 2: true } } }, labels: [] }));
+  // A write that fails half way (here: a value the store cannot keep) is undone in full.
+  await assert.rejects(store.importAll({ format: 'borderless-backup', version: 2, kv: { mine: { watch: { 3: true } } }, labels: { y: {}, 'fail-here': {} } }, { mode: 'replace' }));
+  assert.equal(JSON.stringify([...data.entries()].map(([n, m]) => [n, [...m]])), before);
+});
+
+test('replace keeps this browser’s own keys and its Claude key when the file has none', async () => {
+  const store = await tab('store.js');
+  await store.put('kv', 'vaultKey', 'K');
+  await store.put('kv', 'settings', { keyMode: 'device', apiKeySealed: 'SEALED' });
+  await store.put('kv', 'layout', { a: 1 });
+  await store.importAll({ format: 'borderless-backup', version: 2, kv: { profile: { about: 'x' } } }, { mode: 'replace' });
+  assert.equal(kv().get('vaultKey'), 'K');
+  assert.equal(kv().get('settings').apiKeySealed, 'SEALED');
+  assert.equal(kv().get('layout'), undefined);
+  assert.deepEqual(kv().get('profile'), { about: 'x' });
+});
