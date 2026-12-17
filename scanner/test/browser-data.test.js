@@ -27,7 +27,7 @@ function transaction(names, mode = 'readonly') {
   const write = () => { if (mode !== 'readwrite') throw new Error('ReadOnlyError'); };
   tx.objectStore = (n) => ({
     get: (k) => request(() => clone(stage.get(n).get(k))),
-    put: (v, k) => request(() => { write(); stage.get(n).set(k, clone(v)); return k; }),
+    put: (v, k) => request(() => { write(); if (k === 'fail-here') throw new Error('QuotaExceededError'); stage.get(n).set(k, clone(v)); return k; }),
     delete: (k) => request(() => { write(); stage.get(n).delete(k); }),
     clear: () => request(() => { write(); stage.get(n).clear(); }),
     getAll: () => request(() => [...stage.get(n).values()].map(clone)),
@@ -57,6 +57,9 @@ globalThis.indexedDB = {
 const memStorage = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k), clear: () => m.clear() }; };
 globalThis.sessionStorage = memStorage();
 globalThis.localStorage = memStorage();
+// Enough of a page for the tracker's activity clock.
+globalThis.addEventListener ??= () => {};
+globalThis.document ??= { visibilityState: 'hidden', hasFocus: () => false, addEventListener: () => {} };
 
 let tabs = 0;
 /** A fresh copy of a web module, as a newly opened tab would load it. */
@@ -255,4 +258,55 @@ test('a snooze from yesterday is cleared at the new day; a break under way is ke
   F.snoozeTo = 1800;
   assert.equal(rollDay(F, '2026-12-17'), false);
   assert.equal(F.snoozeTo, 1800);
+});
+
+// ---------- #158 ----------
+test('a pre-upgrade and a current backup round-trip with watchlist, layout, searches, reminders and history', async () => {
+  const store = await tab('store.js');
+  const old = { format: 'borderless-backup', version: 1, kv: {
+    mine: { watch: { 4: true }, notes: { 4: 'nice team' } }, layout: { order: ['a'] }, layoutViews: { mine: { order: ['b'] } }, research: { searches: ['support'] },
+    tracker: { jobs: { 9: { key: '9', id: 9, appliedAt: 'unknown', outcome: 'interview' } }, opens: [], browse: { '2026-12-01': 60 } },
+  } };
+  await store.importAll(old);
+  const T = kv().get('tracker');
+  assert.equal(T.jobs[9].appliedAt, 'unknown');
+  const { createTracker } = await import(`../../web/tracker.js?tab=${tabs}`);
+  const tr = createTracker();
+  await tr.load();
+  assert.deepEqual(tr.data.jobs[9].events, [{ type: 'submitted', at: null }, { type: 'interview', at: null }]);
+  tr.setFollowUp('9', '2026-12-30');
+  await tr.flush();
+  const out = await store.exportAll();
+  assert.equal(out.version, 2);
+  assert.deepEqual(out.kv.tracker.jobs[9].followUp, { due: '2026-12-30' });
+  // Into an empty browser, and back out again unchanged.
+  for (const n of data.keys()) data.set(n, new Map(n === 'kv' ? [['dbGeneration', kv().get('dbGeneration')]] : []));
+  await store.importAll(out);
+  const again = await store.exportAll();
+  for (const k of ['mine', 'layout', 'layoutViews', 'research']) assert.deepEqual(again.kv[k], out.kv[k]);
+  assert.deepEqual(again.kv.tracker.jobs, out.kv.tracker.jobs);
+});
+
+test('a damaged backup, or one that fails while writing, leaves everything as it was', async () => {
+  const store = await tab('store.js');
+  await store.put('kv', 'mine', { watch: { 1: true } });
+  await store.put('labels', 'x', { scope: 'worldwide' });
+  const before = JSON.stringify([...data.entries()].map(([n, m]) => [n, [...m]]));
+  await assert.rejects(store.importAll({ format: 'borderless-backup', version: 2, kv: { mine: { watch: { 2: true } }, tracker: { jobs: { a: 'broken' } } } }));
+  await assert.rejects(store.importAll({ format: 'borderless-backup', version: 2, kv: { mine: { watch: { 2: true } } }, labels: [] }));
+  // A write that fails half way (here: a value the store cannot keep) is undone in full.
+  await assert.rejects(store.importAll({ format: 'borderless-backup', version: 2, kv: { mine: { watch: { 3: true } } }, labels: { y: {}, 'fail-here': {} } }, { mode: 'replace' }));
+  assert.equal(JSON.stringify([...data.entries()].map(([n, m]) => [n, [...m]])), before);
+});
+
+test('replace keeps this browser’s own keys and its Claude key when the file has none', async () => {
+  const store = await tab('store.js');
+  await store.put('kv', 'vaultKey', 'K');
+  await store.put('kv', 'settings', { keyMode: 'device', apiKeySealed: 'SEALED' });
+  await store.put('kv', 'layout', { a: 1 });
+  await store.importAll({ format: 'borderless-backup', version: 2, kv: { profile: { about: 'x' } } }, { mode: 'replace' });
+  assert.equal(kv().get('vaultKey'), 'K');
+  assert.equal(kv().get('settings').apiKeySealed, 'SEALED');
+  assert.equal(kv().get('layout'), undefined);
+  assert.deepEqual(kv().get('profile'), { about: 'x' });
 });

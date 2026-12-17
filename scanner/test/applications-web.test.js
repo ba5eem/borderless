@@ -1,0 +1,212 @@
+// The personal job-search records in the browser (web/tracker.js, stats.js, applications.js,
+// sources.js, focus.js, backup.js): dated application events (#155), the Applications
+// workspace (#154), source labels (#156), Focus settings (#157) and backup checks (#158).
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { eventsOf, withOutcome, milestones, mapEvents, sameRoles, addBrowse, localDay, createTracker } from '../../web/tracker.js';
+import { summarize, applications } from '../../web/stats.js';
+import { workspace, stageOf, followUpDue, pendingAsks, dayPlus } from '../../web/applications.js';
+import { sourceInfo, cleanSourceName, pruneExpiredJobs } from '../../web/sources.js';
+import { upgradeFocus, prompt, activeSince, rollDay } from '../../web/focus.js';
+import { validateBackup, mergeKv, summarize as dataSummary } from '../../web/backup.js';
+
+const at = (d) => `${d}T12:00:00.000Z`;
+
+// ---------- #155 ----------
+test('interview then rejection keeps one interview, one rejection and one application', () => {
+  let ev = [{ type: 'submitted', at: at('2026-12-01') }];
+  ev = withOutcome(ev, 'interview', at('2026-12-05'));
+  ev = withOutcome(ev, 'rejected', at('2026-12-09'));
+  assert.deepEqual(ev.map((e) => e.type), ['submitted', 'interview', 'rejected']);
+  const m = milestones({ appliedAt: at('2026-12-01'), events: ev });
+  assert.equal(m.interview, true); assert.equal(m.rejected, true); assert.equal(m.current, 'rejected'); assert.equal(m.waiting, false);
+  // Picking the same outcome again adds nothing; going back to Interview corrects the rejection.
+  assert.deepEqual(withOutcome(ev, 'rejected').map((e) => e.type), ['submitted', 'interview', 'rejected']);
+  assert.deepEqual(withOutcome(ev, 'interview').map((e) => e.type), ['submitted', 'interview']);
+  assert.deepEqual(withOutcome(ev, '').map((e) => e.type), ['submitted']);
+});
+
+test('the tracker records events, repeated edits do not inflate totals, and corrections work', () => {
+  const tr = createTracker();
+  const job = { key: 'url:https://x.test/1', url: 'https://x.test/1', title: 'Engineer', company: 7, companyName: 'Acme' };
+  tr.setApplied(job, true);
+  const k = job.key;
+  for (const o of ['interview', 'interview', 'rejected', 'rejected']) tr.setOutcome(k, o);
+  const r = tr.data.jobs[k];
+  assert.deepEqual(r.events.map((e) => e.type), ['submitted', 'interview', 'rejected']);
+  assert.equal(r.outcome, 'rejected');
+  const t = summarize(tr.data).totals;
+  assert.deepEqual([t.applied, t.interviews, t.rejected, t.replied, t.waiting], [1, 1, 1, 1, 0]);
+  tr.removeEvent(k, 2);
+  assert.equal(tr.data.jobs[k].outcome, 'interview');
+  tr.removeEvent(k, 0); // the submission stays: undo Applied for that
+  assert.equal(tr.data.jobs[k].events[0].type, 'submitted');
+});
+
+test('legacy records map to events without inventing history; unknown dates stay undated', () => {
+  const T = { jobs: {
+    a: { key: 'a', appliedAt: 'unknown' },
+    b: { key: 'b', appliedAt: at('2026-12-01'), outcome: 'interview' },
+    c: { key: 'c', opened: at('2026-12-02') },
+  } };
+  assert.equal(mapEvents(T), 2);
+  assert.deepEqual(T.jobs.a.events, [{ type: 'submitted', at: null }]);
+  assert.deepEqual(T.jobs.b.events, [{ type: 'submitted', at: at('2026-12-01') }, { type: 'interview', at: null }]);
+  assert.equal(T.jobs.c.events, undefined);
+  assert.equal(mapEvents(T), 0);
+  assert.deepEqual(eventsOf({ appliedAt: at('2026-12-01'), outcome: 'offer', outcomeAt: at('2026-12-03') }).map((e) => e.at), [at('2026-12-01'), at('2026-12-03')]);
+});
+
+test('weekly, company and category totals reconcile, with waiting, no reply and replies apart', () => {
+  const now = Date.parse(at('2026-12-17'));
+  const T = { opens: [], browse: {}, jobs: {
+    1: { key: '1', company: 1, companyName: 'A', cats: ['eng'], appliedAt: at('2026-12-15'), events: [{ type: 'submitted', at: at('2026-12-15') }] },
+    2: { key: '2', company: 1, companyName: 'A', cats: ['eng'], appliedAt: at('2026-12-10'), events: [{ type: 'submitted', at: at('2026-12-10') }, { type: 'no_reply', at: at('2026-12-16') }] },
+    3: { key: '3', company: 2, companyName: 'B', cats: ['sup'], appliedAt: 'unknown', outcome: 'interview' },
+    4: { key: '4', company: 2, companyName: 'B', title: 'x', opened: at('2026-12-16') },
+  } };
+  const S = summarize(T, now);
+  const t = S.totals;
+  assert.deepEqual([t.applied, t.waiting, t.noReply, t.replied, t.undated], [3, 1, 1, 1, 2 - 1]);
+  assert.equal(t.inWeeks + t.undated, t.applied);
+  assert.equal(S.appliedPerWeek.reduce((a, b) => a + b, 0), t.inWeeks);
+  assert.equal(S.companies.reduce((s, c) => s + c.applied, 0), t.applied);
+  assert.equal(Object.values(S.byCat).reduce((s, c) => s + c.applied, 0), t.applied);
+  assert.equal(t.first, '2026-12-10'); assert.equal(t.last, '2026-12-15');
+});
+
+// ---------- #154 ----------
+test('the workspace lists saved, preparing, submitted and follow-ups due; one entry per role', () => {
+  const today = '2026-12-17';
+  const T = { jobs: {
+    s: { key: 's', savedAt: at('2026-12-16'), title: 'Saved role' },
+    p: { key: 'p', savedAt: at('2026-12-16'), prepMs: 60000 },
+    a: { key: 'a', appliedAt: at('2026-12-01'), followUp: { due: '2026-12-15' }, title: 'Engineer', companyName: 'Acme', url: 'https://acme.test/jobs/1' },
+    // The same role found by a search provider, with a tracking parameter on its link.
+    dup: { key: 'url:https://acme.test/jobs/1?utm_source=x', source: 'research:himalayas', savedAt: at('2026-12-02'), title: 'Engineer', companyName: 'Acme', url: 'https://acme.test/jobs/1?utm_source=x' },
+    o: { key: 'o', opened: at('2026-12-16') },
+    h: { key: 'h', savedAt: at('2026-12-16'), hiddenAt: at('2026-12-16') },
+  } };
+  const L = workspace(T, today);
+  assert.deepEqual(L.saved.map((x) => x.r.key), ['s']);
+  assert.deepEqual(L.preparing.map((x) => x.r.key), ['p']);
+  assert.deepEqual(L.submitted.map((x) => x.r.key), ['a']);
+  assert.equal(L.submitted[0].also.length, 1);
+  assert.deepEqual(L.due.map((x) => x.r.key), ['a']);
+  assert.equal(stageOf(T.jobs.o), null);
+  assert.equal(followUpDue(T.jobs.a, '2026-12-14'), false);
+  assert.equal(dayPlus(7, Date.parse('2026-12-17T12:00:00')), '2026-12-24');
+  // Two board roles with the same title stay two.
+  assert.equal(sameRoles([{ key: 1, title: 'Eng', companyName: 'A' }, { key: 2, title: 'Eng', companyName: 'A' }]).length, 2);
+  // Stats count the duplicate once.
+  assert.equal(applications({ jobs: { a: T.jobs.a, b: { ...T.jobs.dup, appliedAt: 'unknown', key: 'b' } } }).length, 1);
+});
+
+test('an abandoned Apply link never counts; only confirming does, stops prep, and undo restores', () => {
+  const tr = createTracker();
+  const job = { key: 'k1', title: 'Designer', url: 'https://d.test/1' };
+  tr.prep(job);
+  tr.open(job, 'apply');
+  const r = tr.get(job);
+  assert.ok(r.askAt); assert.equal(r.appliedAt, undefined); assert.ok(r.prepAt);
+  assert.equal(summarize(tr.data).totals.applied, 0);
+  assert.deepEqual(pendingAsks(tr.data).map((x) => x.key), ['k1']);
+  const snap = structuredClone(r); delete snap.askAt;
+  tr.setApplied(job, true);
+  assert.equal(tr.get(job).prepAt, null); assert.equal(tr.get(job).askAt, undefined);
+  assert.equal(summarize(tr.data).totals.applied, 1);
+  tr.restore('k1', snap);
+  assert.equal(tr.get(job).appliedAt, undefined);
+  assert.equal(pendingAsks(tr.data).length, 0);
+  tr.setSaved(job, true); tr.setNote('k1', ' call Sam '); tr.setFollowUp('k1', '2026-12-20'); tr.setFollowUp('k1', 'soon');
+  assert.ok(tr.get(job).savedAt); assert.equal(tr.get(job).note, ' call Sam '); assert.equal(tr.get(job).followUp, undefined);
+  tr.setApplied(job, true); tr.setFollowUp('k1', '2026-12-20'); tr.followedUp('k1');
+  assert.deepEqual(tr.get(job).events.map((e) => e.type), ['submitted', 'follow_up']);
+  assert.equal(tr.get(job).followUp, undefined);
+});
+
+// ---------- #156 ----------
+test('source labels: providers by name, legacy HiringCafe, removed providers, none for board roles', () => {
+  assert.equal(sourceInfo({ source: 'research:jobicy', sourceName: 'Jobicy', sourceLabel: 'via Jobicy' }).name, 'Jobicy');
+  assert.equal(sourceInfo({ source: 'research:himalayas' }).name, 'Himalayas');
+  assert.equal(sourceInfo({ source: 'hiringcafe' }).name, 'HiringCafe');
+  assert.equal(sourceInfo({ source: true }).name, 'HiringCafe');
+  assert.equal(sourceInfo({ source: 'research:c_81' }).name, 'External search');
+  assert.equal(sourceInfo({ source: 'research:c_81', sourceName: 'https://mcp.example.com/?key=abc' }).name, 'External search');
+  assert.equal(sourceInfo({ id: 5, platform: 'greenhouse' }), null);
+  assert.equal(cleanSourceName('sk-ant-api03-aaaaaaaaaaaaaaaaaaaaaaaaaaaa'), null);
+  const tr = createTracker();
+  tr.open({ key: 'url:https://j.test/1', url: 'https://j.test/1', source: 'research:jobicy', sourceName: 'Jobicy', sourceLabel: 'token=abc' });
+  assert.equal(tr.data.jobs['url:https://j.test/1'].sourceName, 'Jobicy');
+  assert.equal(tr.data.jobs['url:https://j.test/1'].sourceLabel, undefined);
+});
+
+test('tracked provider roles you never acted on go at expiry; your applications stay', () => {
+  const past = new Date(Date.now() - 1000).toISOString();
+  const T = { jobs: {
+    seen: { key: 'seen', source: 'research:jobicy', expiresAt: past, opened: past, title: 't' },
+    mine: { key: 'mine', source: 'research:jobicy', expiresAt: past, appliedAt: past },
+    board: { key: 'board', expiresAt: past, opened: past },
+  }, opens: [{ key: 'seen', at: past }] };
+  assert.equal(pruneExpiredJobs(T), 1);
+  assert.deepEqual(Object.keys(T.jobs).sort(), ['board', 'mine']);
+  assert.equal(T.opens[0].key, 'expired');
+});
+
+// ---------- #157 ----------
+test('Focus keeps earlier preferences, and a disabled goal or quiet mode never prompts', () => {
+  assert.deepEqual([upgradeFocus({ on: false, goal: 3 }).breaks, upgradeFocus({ on: false, goal: 3 }).goalOn, upgradeFocus({ on: false, goal: 3 }).goal], [false, false, 3]);
+  assert.equal(upgradeFocus({ on: true, goal: 5 }).goalOn, true);
+  assert.equal(upgradeFocus({ on: true, goal: 0 }).goalOn, false);
+  assert.equal(upgradeFocus(null).goalOn, false);
+  const base = { ...upgradeFocus(null), mark: { day: '2026-12-17', s: 0 } };
+  const day = '2026-12-17';
+  assert.equal(prompt({ ...base, goal: 1 }, { since: 0, applied: 3, sessionS: 0, day }), null);
+  assert.equal(prompt({ ...base, goalOn: true, goal: 1 }, { since: 0, applied: 3, sessionS: 0, day }), 'goal');
+  assert.equal(prompt({ ...base, quiet: true, goalOn: true, goal: 1 }, { since: 9999, applied: 3, sessionS: 0, day }), null);
+  assert.equal(prompt({ ...base }, { since: 1500, applied: 0, sessionS: 0, day }), 'work');
+  assert.equal(prompt({ ...base, breaks: false }, { since: 1500, applied: 0, sessionS: 0, day }), null);
+  assert.equal(prompt({ ...base, session: { kind: 'research', minutes: 30 } }, { since: 0, applied: 0, sessionS: 1800, day }), 'session');
+  const F = { mark: { day: '2026-12-16', s: 10 } };
+  assert.equal(rollDay(F, day), true);
+});
+
+test('active time counts once, splits at midnight, and sessions run across it', () => {
+  const b = {};
+  const midnight = new Date(2026, 11, 18, 0, 0, 0).getTime();
+  addBrowse(b, midnight - 10_000, midnight + 5_000);
+  assert.equal(b[localDay(midnight - 1)], 10);
+  assert.equal(b[localDay(midnight)], 5);
+  // A tab that comes back after an hour counts at most two ticks, not the hour.
+  const c = {};
+  addBrowse(c, midnight + 60_000, midnight + 3_660_000);
+  assert.equal(c[localDay(midnight)], 30);
+  addBrowse(c, 100, 100);
+  assert.equal(activeSince({ day: '2026-12-17', s: 100 }, { '2026-12-17': 400, '2026-12-18': 50 }, '2026-12-18'), 350);
+});
+
+// ---------- #158 ----------
+test('backups are checked before restoring, and merging keeps what is here', () => {
+  assert.equal(validateBackup({}).ok, false);
+  assert.equal(validateBackup({ format: 'borderless-backup', version: 99 }).ok, false);
+  assert.equal(validateBackup({ format: 'borderless-backup', version: 1, kv: { tracker: { jobs: [] } } }).ok, false);
+  assert.equal(validateBackup({ format: 'borderless-backup', kv: { tracker: { jobs: { a: { events: 'x' } } } } }).ok, false);
+  const ok = validateBackup({ format: 'borderless-backup', version: 1, kv: { tracker: { jobs: {} }, settings: { keyMode: 'device' } } });
+  assert.equal(ok.ok, true);
+  assert.ok(ok.warnings.some((w) => /no Claude API key/.test(w)));
+  const local = { tracker: { jobs: { a: { key: 'a', appliedAt: 'x' }, b: { key: 'b', note: 'here' } }, browse: { d1: 10 }, opens: [] }, mine: { watch: { 1: true }, notes: { 1: 'mine' } }, layout: { w: 1 } };
+  const file = { tracker: { jobs: { b: { key: 'b', note: 'file' }, c: { key: 'c', savedAt: 'y' } }, browse: { d1: 5, d2: 7 }, opens: [] }, mine: { watch: { 2: true }, notes: { 1: 'file' } }, layout: { w: 2 }, vaultKey: 'no' };
+  const m = mergeKv(local, file, 'local');
+  assert.deepEqual(Object.keys(m.kv.tracker.jobs).sort(), ['a', 'b', 'c']);
+  assert.equal(m.kv.tracker.jobs.b.note, 'here');
+  assert.deepEqual(m.kv.tracker.browse, { d1: 10, d2: 7 });
+  assert.deepEqual(m.kv.mine.watch, { 1: true, 2: true });
+  assert.equal(m.kv.mine.notes[1], 'mine');
+  assert.equal(m.kv.layout, undefined);
+  assert.equal(m.kv.vaultKey, undefined);
+  assert.deepEqual(m.conflicts, { applications: 1, notes: 1, layout: 1 });
+  assert.equal(mergeKv(local, file, 'backup').kv.tracker.jobs.b.note, 'file');
+  const S = Object.fromEntries(dataSummary({ kv: local }).map(([k, , n]) => [k, n]));
+  assert.deepEqual([S.applied, S.watch, S.appNotes, S.layout], [1, 1, 1, 1]);
+});

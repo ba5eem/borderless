@@ -9,6 +9,7 @@ import { createMatches } from './matches.js';
 import { loadOpen, shortlistPlan, plan as makePlan, run as runPlan, labelKey, fitKey, loadServerLabels, uploadLabels as sendLabels } from './run.js';
 import { makeClient, testKey, describeError } from './claude.js';
 import { CATEGORIES } from './categories.js';
+import { createDataUI } from './data-ui.js';
 
 const SESSION_KEY = 'borderless.apiKey';
 
@@ -29,9 +30,11 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
   };
   let mine = null, saveMine = () => {};
   const bar = h('div', { class: 'runbar', role: 'status', 'aria-live': 'polite' });
+  const dataUI = createDataUI({ apiKey: () => A.apiKey, getMine: () => mine, restoreKey });
   const dialog = h('dialog', { class: 'settings', 'aria-label': 'Claude settings' });
   // Reset everything ran in another tab (#118): drop what this tab holds and start again empty.
-  store.onReset(() => { try { sessionStorage.clear(); } catch { /* blocked */ } location.reload(); });
+  // A restore in another tab (#158) keeps this tab's own key; a reset does not.
+  store.onReset((why) => { if (why !== 'restored') try { sessionStorage.clear(); } catch { /* blocked */ } location.reload(); });
 
   // ---------- lookups ----------
   const labelOf = (id) => { const p = A.byId.get(id); return p ? A.labels.get(labelKey(p)) : null; };
@@ -265,29 +268,6 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
       renderSettings('Profile saved. Scores made for an earlier version of it are kept but not shown.');
       refresh({ auto: false });
     };
-    const includeKey = h('input', { type: 'checkbox', id: 'd-key' });
-    const resetAll = async () => {
-      if (!confirm('Delete everything Borderless keeps in this browser?\n\nWatchlist, applications, stats, notes, profile, layout, your Claude key and all Claude results will be gone. This cannot be undone.')) return;
-      if (prompt('Type RESET to confirm.') !== 'RESET') return;
-      await store.clearAll();
-      location.reload();
-    };
-    const exportData = async () => {
-      if (includeKey.checked && A.apiKey && !confirm('The backup file will hold your Claude API key in plain text. Anyone who gets the file can spend on your Anthropic account. Keep it private, or export without the key.\n\nExport with the key?')) return;
-      const data = await store.exportAll({ apiKey: includeKey.checked ? A.apiKey : '' });
-      data.kv.mine = { ...mine };
-      const a = h('a', { href: URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' })), download: `borderless-backup-${new Date().toISOString().slice(0, 10)}.json` });
-      document.body.append(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-    };
-    const file = h('input', { type: 'file', accept: 'application/json,.json', class: 'vh', id: 'd-file', onchange: async (e) => {
-      const fl = e.target.files[0]; e.target.value = ''; if (!fl) return;
-      try {
-        const n = await store.importAll(JSON.parse(await fl.text()), { restoreKey });
-        renderSettings(`Restored ${num(n)} entries. Reloading…`);
-        setTimeout(() => location.reload(), 800);
-      } catch (err) { renderSettings(`Could not import: ${err.message}`, readDraft()); }
-    } });
     const clearResults = async () => {
       if (!confirm('Delete every worldwide check, fit score and careers-page reading saved in this browser? They cost money to redo.')) return;
       for (const s of ['labels', 'fits', 'pages']) { for (const k of (await store.all(s)).keys()) await store.del(s, k); }
@@ -321,16 +301,8 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
         h('h3', { class: 'h' }, 'Spend'),
         h('p', { class: 'mut hint' }, 'Worked out from token counts the API returns, at list prices. Your Anthropic Console has the exact bill.'),
         months.length ? h('div', { class: 'spend m' }, months.map(([m, v]) => h('div', null, h('span', null, m), h('span', null, usd(v))))) : h('p', { class: 'mut' }, 'Nothing spent yet.')),
-      h('section', null,
-        h('h3', { class: 'h' }, 'Your data'),
-        h('p', { class: 'mut hint' }, 'Watchlist, applied marks, notes, hidden roles, profile and every Claude result. Back it up so clearing the browser loses nothing.'),
-        h('div', { class: 'row' }, h('button', { class: 'sg', type: 'button', onclick: exportData }, 'Export backup'), h('label', { class: 'chk', for: 'd-key' }, includeKey, ' include API key'),
-          h('label', { class: 'sg', for: 'd-file', role: 'button', tabindex: '0', onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); file.click(); } } }, 'Import backup'), file),
-        h('button', { class: 'sg', type: 'button', onclick: clearResults }, 'Clear Claude results')),
-      h('section', { class: 'danger' },
-        h('h3', { class: 'h' }, 'Reset everything'),
-        h('p', { class: 'mut hint' }, 'Deletes everything Borderless keeps in this browser: watchlist, applications, stats, notes, profile, layout, saved views, your Claude key and every Claude result. Export a backup first if you might want it back.'),
-        h('button', { class: 'sg reset-btn', type: 'button', onclick: resetAll }, 'Reset everything…'))));
+      // Your data and Reset everything (#158): data-ui.js.
+      dataUI.sections(clearResults)));
   }
 
   // ---------- Matches view (matches.js, issue #168) ----------

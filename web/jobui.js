@@ -215,6 +215,11 @@ export function jobActions(job, ctx) {
   const out = [];
   out.push(applyControl(job, { tracker, onChange }));
   if (openPosting && tracked(job)) out.push(h('button', { class: 'jb', type: 'button', title: 'Read the whole posting here', onclick: () => { tracker.open(job, 'read'); openPosting(job.id); } }, 'Read'));
+  if (!applied && tracker.setSaved) {
+    const saved = !!r?.savedAt;
+    out.push(h('button', { class: 'jb save', type: 'button', 'aria-pressed': String(saved), title: saved ? 'Saved in Applications. Click to unsave.' : 'Save it to Applications to come back to, without applying (this browser only)',
+      onclick: () => { tracker.setSaved(job, !saved); onChange?.(); } }, saved ? '★ Saved' : '☆ Save'));
+  }
   if (!applied) {
     const running = !!r?.prepAt, ms = tracker.prepMs(r);
     out.push(h('button', { class: 'jb prep' + (running ? ' on' : ''), type: 'button', 'aria-pressed': String(running),
