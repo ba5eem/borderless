@@ -195,7 +195,7 @@ struct PulseView: View {
         Sec("Reading the data") {
             VStack(alignment: .leading, spacing: 10) {
                 keyRow(AnyView(Tag(kind: .real)), "Counted nightly from each company’s own job board.")
-                keyRow(AnyView(Tag(kind: .seed)), "From the seed list of remote companies; not yet checked by hand.")
+                keyRow(AnyView(Tag(kind: .seed)), "Listed from public evidence; not yet checked by hand.")
                 keyRow(AnyView(Tag(kind: .unknown)), "No data. Shown as ? or a hatched cell, never guessed.")
                 keyRow(AnyView(EBadge(e: .yes, text: "text")), "Dashed: read from the location text only. Solid: checked by Claude or the owner.")
             }

@@ -29,7 +29,7 @@ export function createPrefs(ctx) {
     const pf = ctx.profile() ?? {};
     const field = (id, label, input, hint) => h('label', { class: 'fld', for: id }, h('span', { class: 'lbl' }, label), input, hint ? h('span', { class: 'mut hint' }, hint) : null);
     const f = {
-      livesIn: h('input', { id: 'pr-lives', class: 'inp', value: pf.livesIn ?? '', placeholder: 'e.g. Philippines', autocomplete: 'country-name' }),
+      livesIn: h('input', { id: 'pr-lives', class: 'inp', value: pf.livesIn ?? '', placeholder: 'e.g. Germany', autocomplete: 'country-name' }),
       regions: h('input', { id: 'pr-regions', class: 'inp', value: list(pf.regions), placeholder: 'e.g. emea, latam' }),
       usAuthorized: h('input', { id: 'pr-us', type: 'checkbox', checked: !!pf.usAuthorized }),
       categories: h('div', { class: 'catpick', id: 'pr-cats', role: 'group', 'aria-label': 'Role types you want' },

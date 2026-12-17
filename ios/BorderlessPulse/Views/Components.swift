@@ -19,7 +19,7 @@ struct Tag: View {
         let (t, c, dashed): (String, Color, Bool) = {
             switch kind {
             case .real: return ("Real", T.blue, false)
-            case .seed: return ("Seed · unverified", T.gold, false)
+            case .seed: return ("Unverified", T.gold, false)
             case .unknown: return ("Unknown", T.mut, true)
             case .sample: return ("Sample", Color(hex: 0xF2B8A0), false)
             }

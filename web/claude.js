@@ -105,7 +105,7 @@ For each posting return:
   - single_country: limited to one country.
   - onsite_or_hybrid: the person must work from an office some or all of the time.
   - unclear: the posting does not say.
-- regions: the countries or regions it allows, as written (e.g. "United States", "EMEA", "Philippines"). Empty for worldwide and unclear.
+- regions: the countries or regions it allows, as written (e.g. "United States", "EMEA", "Germany"). Empty for worldwide and unclear.
 - timezone: the required hours or time-zone overlap if stated, else "".
 - evidence: the shortest quote from the posting that decides it, at most 200 characters, or "" if nothing does.
 - confidence: high, medium or low.

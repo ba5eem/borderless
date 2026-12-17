@@ -182,7 +182,7 @@ function buildHeader() {
   // Stack, size, remote model and job system fold into "Filters" (#147); the note under the
   // header still names every filter that is on.
   hdr.more = popover(['Filters', hdr.moreN], [
-    h('span', { title: 'Tech tags from the seed list' }, sel('Tech stack', 'fTech', [['all', 'Any stack'], ...techs.map((t) => [t, t])])),
+    h('span', { title: 'Tech tags on the company list' }, sel('Tech stack', 'fTech', [['all', 'Any stack'], ...techs.map((t) => [t, t])])),
     h('span', { title: 'Company size band (employees)' }, sel('Company size', 'fSize', [['all', 'Any size'], ...SIZES.map((s) => [s, s])])),
     h('span', { title: 'How the company says it works. Hybrid companies are not listed: Borderless is remote-only.' }, sel('Remote model', 'fRemote', REMOTE_FILTER)),
     h('span', { title: 'The job system applications go through (Greenhouse, Lever, Ashby…), from the board Borderless reads or the careers link' },

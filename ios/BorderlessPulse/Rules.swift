@@ -7,7 +7,7 @@ struct Profile: Codable, Equatable {
     var include: [String] = []
     var exclude: [String] = ["intern", "internship", "working student"]
     var livesIn: String = ""
-    var regions: [String] = ["worldwide", "anywhere", "global", "apac", "asia", "asia pacific", "southeast asia"]
+    var regions: [String] = []
     var usAuthorized: Bool = false
 }
 

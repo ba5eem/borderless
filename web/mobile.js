@@ -141,7 +141,7 @@ export async function startMobile(ctx) {
   const glyph = (c) => h('span', { class: 'cg ' + statusCls(c), title: STATUS[c.status]?.label });
   const track = (pct, cls = '') => h('span', { class: 'track ' + cls }, h('span', { style: { width: pct + '%' } }));
   const tagReal = () => h('span', { class: 'tag real', title: 'Counted from the companies’ own job boards, read every hour' }, 'Real');
-  const tagSeed = () => h('span', { class: 'tag part', title: 'From the seed list; not yet checked by hand' }, 'Seed · unverified');
+  const tagSeed = () => h('span', { class: 'tag part', title: 'Not yet checked by hand' }, 'Unverified');
   const tagUnk = (t = 'Unknown') => h('span', { class: 'tag unk' }, t);
   const pips = (on, n) => h('span', { class: 'pips' }, Array.from({ length: n }, (_, i) => h('i', { class: i < on ? 'on' : '' })));
   const sec = (label, right, ...kids) => h('section', { class: 'sec' }, h('div', { class: 'sh' }, h('h2', { class: 'lbl' }, label), right ? h('div', { class: 'r' }, right) : null), ...kids);
@@ -292,7 +292,7 @@ export async function startMobile(ctx) {
   function keySec() {
     return sec('Reading the data', null, h('div', { class: 'key' },
       h('div', null, tagReal(), h('span', null, 'Counted every hour from each company’s own job board.')),
-      h('div', null, tagSeed(), h('span', null, 'From the seed list of remote companies; not yet checked by hand.')),
+      h('div', null, tagSeed(), h('span', null, 'Listed from public evidence; not yet checked by hand.')),
       h('div', null, tagUnk(), h('span', null, 'No data. Shown as ? or a hatched cell, never guessed.')),
       h('div', null, h('span', { class: 'eb yes txt' }, 'text'), h('span', null, 'Dashed: read from the location text only. Solid: checked by Claude or the owner.'))));
   }
@@ -731,7 +731,7 @@ export async function startMobile(ctx) {
     const d = ai.data;
     openSheet('Profile and settings',
       h('div', { class: 'fld' }, h('label', { class: 'lbl sm', for: 'livesIn' }, 'You work from'),
-        h('input', { type: 'text', id: 'livesIn', value: pf.livesIn ?? '', placeholder: 'e.g. Philippines', autocomplete: 'country-name', onchange: (e) => set({ livesIn: e.target.value.trim() }) })),
+        h('input', { type: 'text', id: 'livesIn', value: pf.livesIn ?? '', placeholder: 'e.g. Germany', autocomplete: 'country-name', onchange: (e) => set({ livesIn: e.target.value.trim() }) })),
       tgl(!!pf.usAuthorized, 'US work rights (count US-only remote roles as uncertain)', () => set({ usAuthorized: !pf.usAuthorized })),
       h('div', { class: 'fld', style: { marginTop: '14px' } }, h('span', { class: 'lbl sm' }, 'Role types you want · none = every kind'),
         h('div', { class: 'frow', style: { marginTop: 0 } }, top.map((c) => h('button', { class: 'chip sm', type: 'button', 'aria-pressed': String(cats.includes(c.key)),

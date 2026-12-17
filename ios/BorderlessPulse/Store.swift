@@ -56,12 +56,12 @@ final class AppStore {
 
     init() {
         if let d = UserDefaults.standard.data(forKey: "mine"), let m = try? JSONDecoder().decode(Mine.self, from: d) { mine = m }
-        else {
-            // Sample profile so a first launch shows matches; edit it in Settings.
-            mine.profile.categories = ["swe"]
-            mine.profile.stack = ["javascript", "nodejs", "react", "typescript", "sql"]
-            mine.profile.livesIn = "Philippines"
-            mine.profile.usAuthorized = true
+        // Earlier builds started with a sample profile tied to one country (#187). A profile still
+        // exactly that sample was never edited, so it goes back to the empty default: nothing is
+        // assumed about where you work from until you say so in Settings.
+        if mine.profile.livesIn == "Philippines" && mine.profile.stack == ["javascript", "nodejs", "react", "typescript", "sql"]
+            && mine.profile.categories == ["swe"] && mine.profile.usAuthorized {
+            mine.profile = Profile()
         }
     }
     private func save() { if let d = try? JSONEncoder().encode(mine) { UserDefaults.standard.set(d, forKey: "mine") } }
