@@ -61,11 +61,18 @@ struct CompanyView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 let w = store.mine.watch.contains(c.id)
+                // No background of its own (#184): the toolbar already draws one (a capsule on
+                // iOS 26), so a square box here showed a square on an oval. The star carries the state.
                 Button { store.toggleWatch(c.id) } label: {
-                    HStack(spacing: 6) { Image(systemName: w ? "star.fill" : "star"); Text(w ? "Watching" : "Watch") }
-                        .font(T.sans(13, w ? .semibold : .regular)).foregroundStyle(w ? T.bg : T.fg2)
-                        .padding(.horizontal, 10).frame(height: 32).background(w ? T.gold : T.panel).overlay(Rectangle().strokeBorder(w ? T.gold : T.line2))
+                    HStack(spacing: 6) {
+                        Image(systemName: w ? "star.fill" : "star").foregroundStyle(w ? T.gold : T.fg2)
+                        Text(w ? "Watching" : "Watch").foregroundStyle(w ? T.gold : T.fg2)
+                    }
+                    .font(T.sans(14, w ? .semibold : .regular))
+                    .padding(.horizontal, 4)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
                 .accessibilityLabel(w ? "Stop watching" : "Watch")
             }
         }
