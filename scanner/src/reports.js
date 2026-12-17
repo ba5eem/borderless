@@ -86,6 +86,48 @@ export function issueFor(job, reason, note, { site = '' } = {}) {
 export const FEEDBACK_KINDS = { bug: 'Bug', idea: 'Idea', question: 'Question' };
 export const MAX_FEEDBACK = 5000;
 
+// What the app may attach to a new issue (#213): the parts of the page you picked, as plain
+// facts. Every value is cut short, stripped of backticks and shown in a code span, so nothing
+// in it can format or link the issue; notes lose < and >.
+const MAX_PICKS = 10;
+const codeSpan = (v, n = 120) => {
+  const t = clip(v, n).replace(/`/g, '');
+  return t ? `\`${t}\`` : '';
+};
+const whole = (v) => (Number.isFinite(+v) ? Math.round(+v) : 0);
+
+/** The "Selected on the page" part of an issue, or '' when nothing was picked. Pure. */
+export function contextText(c) {
+  if (!c || typeof c !== 'object') return '';
+  const items = Array.isArray(c.items) ? c.items.slice(0, MAX_PICKS).filter((x) => x && typeof x === 'object') : [];
+  if (!items.length) return '';
+  const out = ['### Selected on the page', ''];
+  items.forEach((x, i) => {
+    const r = x.rect ?? {};
+    const where = `${whole(r.w)}×${whole(r.h)} at ${whole(r.x)},${whole(r.y)}`;
+    const head = x.kind === 'area' ? `**${i + 1}. Area** ${where}` : `**${i + 1}. ${clip(x.type, 30).replace(/[^\w -]/g, '') || 'Element'}** ${codeSpan(x.label, 80)}`;
+    out.push(head);
+    const facts = [
+      x.kind === 'area' ? (Array.isArray(x.contains) && x.contains.length ? `contains ${x.contains.slice(0, 6).map((t) => codeSpan(t, 60)).filter(Boolean).join(', ')}` : '') : '',
+      x.selector ? `selector ${codeSpan(x.selector, 200)}` : '',
+      x.section ? `in ${codeSpan(x.section, 60)}` : '',
+      x.kind === 'area' ? '' : `box ${where}`,
+      x.shadow ? 'inside the phone layout (shadow DOM)' : '',
+    ].filter(Boolean);
+    if (facts.length) out.push(`- ${facts.join(' · ')}`);
+    const note = clip(x.note, 300).replace(/[<>]/g, '');
+    if (note) out.push(`- Note: ${note}`);
+    out.push('');
+  });
+  const env = [
+    c.url ? `page ${codeSpan(c.url, 200)}` : '',
+    c.viewport ? `viewport ${whole(c.viewport.w)}×${whole(c.viewport.h)} @${Math.round((+c.viewport.dpr || 1) * 100) / 100}x` : '',
+    c.browser ? `browser ${codeSpan(c.browser, 120)}` : '',
+  ].filter(Boolean);
+  if (env.length) out.push(`<sub>${env.join(' · ')}</sub>`);
+  return out.join('\n').trim();
+}
+
 /** The GitHub issue for a new issue written in the app (#176). Pure; throws BadInput. */
 export function feedbackIssue(input) {
   const title = clip(input?.title, 120);
@@ -95,8 +137,10 @@ export function feedbackIssue(input) {
   if (text.length > MAX_FEEDBACK) throw new BadInput(`Keep the description under ${MAX_FEEDBACK} characters`);
   const kind = Object.hasOwn(FEEDBACK_KINDS, input.kind) ? input.kind : 'idea';
   const page = clip(input.page, 200).replace(/[`<>]/g, '');
+  const ctx = contextText(input.context);
   const body = [
     text || '_No description._',
+    ...(ctx ? ['', ctx] : []),
     '',
     '---',
     `Filed from the app (${FEEDBACK_KINDS[kind].toLowerCase()})${page ? ` on \`${page}\`` : ''} by a signed-in user.`,

@@ -66,7 +66,7 @@ export function prompt(F, { since, applied, sessionS, now = Date.now(), day }) {
   return null;
 }
 
-export function createFocus({ tracker, motive = null }) {
+export function createFocus({ tracker, motive = null, play = null }) {
   let F = { ...DEFAULTS };
   let note = '';
   const button = h('button', { class: 'sg sm focus-btn', type: 'button', title: 'Breaks, today’s goal and planned sessions' });
@@ -132,6 +132,7 @@ export function createFocus({ tracker, motive = null }) {
     if (what === 'rest') {
       const left = Math.ceil((F.breakUntil - Date.now()) / 60_000);
       return show('rest', h('strong', null, `Break: ${left} min left.`), ' Stand up, drink some water, look at something far away.',
+        play ? h('button', { class: 'sg sm', type: 'button', title: 'Seven small games for the break', onclick: play }, '☕ Play a game') : null,
         h('button', { class: 'sg sm', type: 'button', onclick: endBreak }, 'End break'));
     }
     if (what === 'back') {

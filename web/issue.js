@@ -1,61 +1,132 @@
 // New issue (#176): a signed-in user writes a bug, idea or question in the app and the server
-// files it as a GitHub issue with its own token (POST /api/issues, scanner/src/reports.js). The
-// button only shows while signed in; the page it was written from goes with it.
+// files it as a GitHub issue with its own token (POST /api/issues, scanner/src/reports.js).
+// It opens from the More menu or with ⌥⇧I (Alt+Shift+I), and ⌘/Ctrl+Enter files it (#214).
+// "Pick on the page" attaches the parts of the page the issue is about (#213, picker.js). Once
+// filed, the popup closes and a short notice slides in at the top right (#215).
 
 import { h } from './dom.js';
+import { startPicker, environment } from './picker.js';
 
 const KINDS = [['bug', 'Bug'], ['idea', 'Idea'], ['question', 'Question']];
+const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+/** The shortcut, as it is written on this computer. */
+export const SHORTCUT = mac ? '⌥⇧I' : 'Alt+Shift+I';
+export const SUBMIT_SHORTCUT = mac ? '⌘↩' : 'Ctrl+Enter';
+
+/** True for the key press that opens a new issue: Alt+Shift+I, which browsers leave alone. */
+export const isIssueShortcut = (e) => e.code === 'KeyI' && e.altKey && e.shiftKey && !e.metaKey && !e.ctrlKey;
+
+/** A notice that slides in at the top right and slides away by itself (#215). */
+export function toast(content, { ms = 3500 } = {}) {
+  const el = h('div', { class: 'toast', role: 'status' }, content);
+  document.body.append(el);
+  requestAnimationFrame(() => el.classList.add('in'));
+  let timer = setTimeout(go, ms);
+  el.addEventListener('pointerenter', () => clearTimeout(timer));
+  el.addEventListener('pointerleave', () => { timer = setTimeout(go, 1200); });
+  function go() { el.classList.remove('in'); el.addEventListener('transitionend', () => el.remove(), { once: true }); setTimeout(() => el.remove(), 600); }
+  return el;
+}
 
 /** ctx: { signedIn() → bool, page() → where in the app, e.g. "matrix" or a company id }. */
 export function createIssueForm(ctx) {
   const dialog = h('dialog', { class: 'settings issue-dlg', 'aria-label': 'New issue' });
-  const button = h('button', { class: 'sg sm issue-btn', type: 'button', title: 'Report a bug or suggest something: filed as a GitHub issue', hidden: true, onclick: () => open() }, '+ New issue');
+  // Kept for the phone layout and older callers; the desktop opens the form from the menu.
+  const button = h('button', { class: 'sg sm issue-btn', type: 'button', title: `Report a bug or suggest something (${SHORTCUT})`, hidden: true, onclick: () => open() }, '+ New issue');
   let busy = false;
+  // What you have typed and picked stays while you pick, and until the issue is filed.
+  let draft = { kind: 'bug', title: '', body: '', picks: [] };
 
-  function draw(note = '', done = null) {
-    const kind = h('select', { class: 'inp', id: 'is-kind', 'aria-label': 'Kind' }, KINDS.map(([k, t]) => h('option', { value: k }, t)));
-    const title = h('input', { class: 'inp', id: 'is-title', maxlength: 120, required: true, placeholder: 'Short summary', autocomplete: 'off' });
-    const body = h('textarea', { class: 'inp', id: 'is-body', rows: 7, maxlength: 5000, placeholder: 'What happened, what you expected, or what you would like' });
+  function draw(note = '') {
+    const kind = h('select', { class: 'inp', id: 'is-kind', 'aria-label': 'Kind', onchange: (e) => { draft.kind = e.target.value; } },
+      KINDS.map(([k, t]) => h('option', { value: k, selected: draft.kind === k }, t)));
+    const title = h('input', { class: 'inp', id: 'is-title', maxlength: 120, required: true, placeholder: 'Short summary', autocomplete: 'off', value: draft.title, oninput: (e) => { draft.title = e.target.value; } });
+    const body = h('textarea', { class: 'inp', id: 'is-body', rows: 6, maxlength: 5000, placeholder: 'What happened, what you expected, or what you would like', oninput: (e) => { draft.body = e.target.value; } });
+    body.value = draft.body;
     const status = h('p', { class: 'snote', role: 'status', hidden: !note }, note);
-    const submit = h('button', { class: 'sg on', type: 'submit' }, 'File issue');
+    const submit = h('button', { class: 'sg on', type: 'submit', title: `File it (${SUBMIT_SHORTCUT})` }, 'File issue');
+    const picks = h('div', { class: 'picks' },
+      h('div', { class: 'row' },
+        h('button', { class: 'sg', type: 'button', title: 'Point at the button, chart or area the issue is about. Optional.', onclick: pick }, '◎ Pick on the page'),
+        h('span', { class: 'mut hint' }, draft.picks.length ? `${draft.picks.length} picked` : 'Optional: show exactly which part of the page you mean.')),
+      draft.picks.length ? h('ol', { class: 'pick-list' }, draft.picks.map((p, i) => h('li', null,
+        h('span', { class: 'pk' }, p.kind === 'area' ? `Area ${Math.round(p.rect.w)}×${Math.round(p.rect.h)}` : `${p.type}${p.label ? `: “${p.label}”` : ''}`),
+        h('input', { class: 'inp sm', type: 'text', maxlength: 300, placeholder: 'What is wrong here? (optional)', 'aria-label': `Note for pick ${i + 1}`, value: p.note ?? '', oninput: (e) => { p.note = e.target.value; } }),
+        h('button', { class: 'jb', type: 'button', 'aria-label': `Remove pick ${i + 1}`, onclick: () => { draft.picks.splice(i, 1); draw(); } }, '×')))) : null);
     const form = h('form', { class: 'sform', onsubmit: async (e) => {
       e.preventDefault();
       if (busy) return;
       busy = true; submit.disabled = true; status.hidden = false; status.textContent = 'Filing…';
       try {
+        const context = draft.picks.length ? { ...environment(), items: draft.picks } : null;
         const r = await fetch('/api/issues', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ kind: kind.value, title: title.value, body: body.value, page: ctx.page?.() ?? '' }) });
+          body: JSON.stringify({ kind: draft.kind, title: draft.title, body: draft.body, page: ctx.page?.() ?? '', context }) });
         const data = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(data.error || `The server answered ${r.status}`);
-        draw('', data.issue);
+        draft = { kind: 'bug', title: '', body: '', picks: [] };
+        dialog.close();
+        toast([h('strong', null, `Filed as #${data.issue.number}`), ' ', h('a', { href: data.issue.url, target: '_blank', rel: 'noopener noreferrer' }, 'Open ↗')]);
       } catch (err) {
         status.textContent = `Not filed: ${err.message}`;
         submit.disabled = false;
       } finally { busy = false; }
-    } },
+    }, onkeydown: (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); form.requestSubmit(); } } },
       status,
       h('section', null,
         h('label', { class: 'fld', for: 'is-kind' }, h('span', { class: 'lbl' }, 'Kind'), kind),
         h('label', { class: 'fld', for: 'is-title' }, h('span', { class: 'lbl' }, 'Title'), title),
         h('label', { class: 'fld', for: 'is-body' }, h('span', { class: 'lbl' }, 'Description'), body),
-        h('div', { class: 'row' }, submit, h('span', { class: 'mut hint' }, 'Filed as a public GitHub issue. Don’t include personal details.'))));
+        picks,
+        h('div', { class: 'row' }, submit, h('span', { class: 'mut hint' }, `${SUBMIT_SHORTCUT} files it. Filed as a public GitHub issue; don’t include personal details.`))));
     dialog.replaceChildren(
       h('div', { class: 'shead' }, h('h2', { class: 'h' }, 'New issue'), h('button', { class: 'jb', type: 'button', onclick: () => dialog.close() }, 'Close')),
-      done ? h('div', { class: 'sform' }, h('section', null,
-        h('p', null, `Filed as issue #${done.number}. Thank you.`),
-        h('p', null, h('a', { href: done.url, target: '_blank', rel: 'noopener noreferrer' }, 'Open it on GitHub ↗')),
-        h('div', { class: 'row' }, h('button', { class: 'sg', type: 'button', onclick: () => draw() }, 'File another'))))
-        : form);
-    if (!done) setTimeout(() => title.focus(), 0);
+      form);
+    setTimeout(() => (draft.title ? body : title).focus({ preventScroll: true }), 0);
   }
+
+  // The popup steps aside while you pick, then comes back with what you picked.
+  function pick() {
+    dialog.close();
+    startPicker({ picks: draft.picks, done: (list) => { draft.picks = list; reopen(); }, cancel: reopen });
+  }
+  function reopen() { draw(); if (!dialog.open) dialog.showModal(); }
 
   function open() {
     if (!ctx.signedIn()) return;
     draw();
     if (!dialog.open) dialog.showModal();
   }
-  /** Shows the button only while signed in. */
-  function sync() { button.hidden = !ctx.signedIn(); }
+  // In the More menu, with its shortcut beside it; only while signed in.
+  const menuItem = h('button', { class: 'sg sm menu-kbd', type: 'button', title: 'Report a bug or suggest something: filed as a GitHub issue', hidden: true, onclick: () => open() },
+    '+ New issue', h('kbd', null, SHORTCUT));
 
-  return { button, dialog, open, sync };
+  // ⌨ Keyboard shortcuts, also in the More menu (#214).
+  const keys = h('dialog', { class: 'settings keys-dlg', 'aria-label': 'Keyboard shortcuts' });
+  function openKeys() {
+    const row = (k, t) => h('tr', null, h('td', null, h('kbd', null, k)), h('td', null, t));
+    keys.replaceChildren(
+      h('div', { class: 'shead' }, h('h2', { class: 'h' }, '⌨ Keyboard shortcuts'), h('button', { class: 'jb', type: 'button', onclick: () => keys.close() }, 'Close')),
+      h('div', { class: 'sform' }, h('section', null, h('table', { class: 'keys' }, h('tbody', null,
+        ctx.signedIn() ? row(SHORTCUT, 'New issue') : null,
+        ctx.signedIn() ? row(SUBMIT_SHORTCUT, 'File the issue (in the New issue popup)') : null,
+        row('Esc', 'Close a popup or menu; leave picking on the page'),
+        row('Tab / Shift+Tab', 'Move between buttons and fields'))),
+      ctx.signedIn() ? null : h('p', { class: 'mut hint' }, 'Sign in to file issues from the app.'))));
+    keys.showModal();
+  }
+  const keysItem = h('button', { class: 'sg sm', type: 'button', title: 'The keyboard shortcuts', onclick: openKeys }, '⌨ Keyboard shortcuts');
+
+  /** Shows the menu item and the phone layout's button only while signed in. */
+  function sync() { button.hidden = !ctx.signedIn(); menuItem.hidden = !ctx.signedIn(); }
+
+  // ⌥⇧I / Alt+Shift+I opens the form anywhere in the app while signed in (#214).
+  if (typeof document !== 'undefined') {
+    document.addEventListener('keydown', (e) => {
+      if (!isIssueShortcut(e) || !ctx.signedIn() || document.documentElement.classList.contains('picking')) return;
+      e.preventDefault();
+      if (!dialog.open) open();
+    });
+  }
+
+  return { button, menuItem, keysItem, keys, dialog, open, sync };
 }

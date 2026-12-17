@@ -1,0 +1,158 @@
+// Pick parts of the page for a new issue (#213). While picking, the page is covered by a
+// transparent layer: moving over it outlines the element underneath, a click picks that element
+// and a drag picks an area. Nothing on the page is clicked, typed into or navigated, because the
+// layer takes every pointer event. Esc, or Cancel, leaves without changes.
+//
+// What is kept for each pick is plain facts: the element's kind, its label, a CSS selector, the
+// section it is in and its box. Field values are never read; emails and long numbers in labels
+// are blanked out, so a profile or a key cannot end up in a public issue.
+
+import { h } from './dom.js';
+
+const MAX = 10;
+
+/** Text that is safe to show in a public issue: short, no emails, no long digit runs. */
+export function redact(s, n = 80) {
+  return String(s ?? '').replace(/\s+/g, ' ').trim()
+    .replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, '[email]')
+    .replace(/\b(sk-ant-|ghp_|github_pat_)\S*/gi, '[key]')
+    .replace(/\d[\d\s-]{7,}\d/g, '[number]')
+    .slice(0, n);
+}
+
+/** A short, readable CSS selector for `el`, within its own root (document or shadow root). */
+export function selectorOf(el) {
+  const parts = [];
+  for (let e = el, i = 0; e && e.nodeType === 1 && i < 5; e = e.parentElement, i++) {
+    let s = e.localName;
+    if (e.id && /^[A-Za-z][\w-]*$/.test(e.id)) { parts.unshift(`${s}#${e.id}`); break; }
+    const sec = e.getAttribute('data-sec');
+    if (sec) s += `[data-sec="${sec}"]`;
+    const cls = [...e.classList].filter((c) => /^[A-Za-z][\w-]*$/.test(c) && !/^(sel|on|open|w|hid|ap|busy|pick-)/.test(c)).slice(0, 2);
+    if (cls.length) s += '.' + cls.join('.');
+    parts.unshift(s);
+  }
+  return parts.join(' > ');
+}
+
+const TYPES = { a: 'link', button: 'button', input: 'input', select: 'select', textarea: 'text area', img: 'image', svg: 'image', canvas: 'chart', table: 'table', tr: 'table row', td: 'table cell', th: 'table cell', dialog: 'popup', summary: 'menu' };
+
+/** The facts kept about one picked element. */
+export function describe(el, { shadow = false } = {}) {
+  const r = el.getBoundingClientRect();
+  const field = /^(input|textarea|select)$/.test(el.localName);
+  const label = el.getAttribute('aria-label') || el.getAttribute('title')
+    || (field ? (el.labels?.[0]?.textContent || el.getAttribute('placeholder') || el.name || '') : el.textContent);
+  const secEl = el.closest('[data-sec], section, dialog, nav, aside, header');
+  const section = secEl?.getAttribute('data-sec') || secEl?.getAttribute('aria-label') || secEl?.querySelector('h2, .h')?.textContent || secEl?.localName || '';
+  return {
+    kind: 'element',
+    type: el.getAttribute('role') || TYPES[el.localName] || (el.children.length ? 'container' : 'text'),
+    label: redact(label),
+    selector: selectorOf(el),
+    section: redact(section, 60),
+    rect: { x: r.x, y: r.y, w: r.width, h: r.height },
+    shadow,
+  };
+}
+
+/** The deepest element at a point, looking inside shadow roots (the phone layout). */
+function elementAt(x, y, layer) {
+  layer.style.pointerEvents = 'none';
+  let el = document.elementFromPoint(x, y), shadow = false;
+  while (el?.shadowRoot) { const inner = el.shadowRoot.elementFromPoint(x, y); if (!inner || inner === el) break; el = inner; shadow = true; }
+  layer.style.pointerEvents = '';
+  return el && el !== document.documentElement && el !== document.body ? { el, shadow } : null;
+}
+
+/** The labelled things wholly inside an area, for describing it. */
+function inside(rect) {
+  const out = [];
+  for (const el of document.querySelectorAll('h2, h3, button, a, th[scope=row], label, .nm, .t')) {
+    const r = el.getBoundingClientRect();
+    if (r.width && r.x >= rect.x && r.y >= rect.y && r.right <= rect.x + rect.w && r.bottom <= rect.y + rect.h) {
+      const t = redact(el.getAttribute('aria-label') || el.textContent, 50);
+      if (t && !out.includes(t)) out.push(t);
+      if (out.length >= 6) break;
+    }
+  }
+  return out;
+}
+
+/**
+ * Starts picking. `picks` are the ones already made; `done(picks)` is called with the new list
+ * when you press Done, `cancel()` when you leave without changes.
+ */
+export function startPicker({ picks = [], done, cancel }) {
+  const list = picks.slice();
+  const box = h('div', { class: 'pick-box', hidden: true });
+  const marks = h('div', { class: 'pick-marks' });
+  const count = h('span', { class: 'm' });
+  const layer = h('div', { class: 'pick-layer', 'aria-hidden': 'true' });
+  const bar = h('div', { class: 'pick-bar', role: 'toolbar', 'aria-label': 'Pick parts of the page' },
+    h('span', null, 'Click a part of the page, or drag over an area. '), count,
+    h('button', { class: 'sg sm', type: 'button', onclick: () => { list.pop(); paint(); } }, 'Undo'),
+    h('button', { class: 'sg sm', type: 'button', onclick: () => end(false) }, 'Cancel'),
+    h('button', { class: 'sg sm on', type: 'button', onclick: () => end(true) }, 'Done'));
+  let start = null, hover = null;
+
+  function paint() {
+    count.textContent = `${list.length} picked${list.length >= MAX ? ' (the most)' : ''}`;
+    marks.replaceChildren(...list.map((p, i) => h('div', { class: 'pick-mark' + (p.kind === 'area' ? ' area' : ''), style: { left: `${p.rect.x}px`, top: `${p.rect.y}px`, width: `${p.rect.w}px`, height: `${p.rect.h}px` } }, h('span', null, String(i + 1)))));
+  }
+  const show = (r) => { if (!r) { box.hidden = true; return; } box.hidden = false; Object.assign(box.style, { left: `${r.x}px`, top: `${r.y}px`, width: `${r.width ?? r.w}px`, height: `${r.height ?? r.h}px` }); };
+
+  const onMove = (e) => {
+    if (start) {
+      const x = Math.min(start.x, e.clientX), y = Math.min(start.y, e.clientY);
+      show({ x, y, w: Math.abs(e.clientX - start.x), h: Math.abs(e.clientY - start.y) });
+      return;
+    }
+    hover = elementAt(e.clientX, e.clientY, layer);
+    show(hover?.el.getBoundingClientRect());
+  };
+  const onDown = (e) => { e.preventDefault(); start = { x: e.clientX, y: e.clientY }; layer.setPointerCapture?.(e.pointerId); };
+  const onUp = (e) => {
+    e.preventDefault();
+    if (!start) return;
+    const w = Math.abs(e.clientX - start.x), hgt = Math.abs(e.clientY - start.y);
+    const x = Math.min(start.x, e.clientX), y = Math.min(start.y, e.clientY);
+    start = null;
+    if (list.length >= MAX) return;
+    if (w > 12 && hgt > 12) list.push({ kind: 'area', rect: { x, y, w, h: hgt }, contains: inside({ x, y, w, h: hgt }) });
+    else { const t = elementAt(e.clientX, e.clientY, layer); if (t) list.push(describe(t.el, { shadow: t.shadow })); }
+    paint(); onMove(e);
+  };
+  const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); end(false); } };
+  // The layer takes the pointer, so no click reaches the page; this stops anything that slips by.
+  const swallow = (e) => { if (!bar.contains(e.target)) { e.preventDefault(); e.stopPropagation(); } };
+
+  layer.addEventListener('pointermove', onMove);
+  layer.addEventListener('pointerdown', onDown);
+  layer.addEventListener('pointerup', onUp);
+  document.addEventListener('keydown', onKey, true);
+  document.addEventListener('click', swallow, true);
+  const root = h('div', { class: 'picker' }, marks, box, layer, bar);
+  document.body.append(root);
+  document.documentElement.classList.add('picking');
+  paint();
+
+  function end(ok) {
+    root.remove();
+    document.documentElement.classList.remove('picking');
+    document.removeEventListener('keydown', onKey, true);
+    // Removed after this click has finished, so the click that pressed Done reaches nothing.
+    setTimeout(() => document.removeEventListener('click', swallow, true), 0);
+    if (ok) done(list); else cancel?.();
+  }
+  return { end };
+}
+
+/** Where the issue was written: page, window size and browser, without any personal details. */
+export function environment() {
+  const ua = navigator.userAgent;
+  const m = (re, name) => { const x = re.exec(ua); return x ? `${name} ${x[1]}` : null; };
+  const browser = m(/Edg\/(\d+)/, 'Edge') || m(/Firefox\/(\d+)/, 'Firefox') || m(/Chrome\/(\d+)/, 'Chrome') || m(/Version\/(\d+).*Safari/, 'Safari') || 'Other browser';
+  const os = /iPhone|iPad/.test(ua) ? 'iOS' : /Android/.test(ua) ? 'Android' : /Mac OS X/.test(ua) ? 'macOS' : /Windows/.test(ua) ? 'Windows' : /Linux/.test(ua) ? 'Linux' : 'other';
+  return { url: location.pathname + location.hash, viewport: { w: innerWidth, h: innerHeight, dpr: devicePixelRatio }, browser: `${browser} · ${os}` };
+}

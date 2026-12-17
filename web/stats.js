@@ -7,6 +7,7 @@ import { CATEGORIES } from './categories.js';
 import { OUTCOMES, OUTCOME_LABEL, agoText, appliedTime, durText, localDay, milestones, sameRoles, currentOutcome, eventsOf } from './tracker.js';
 import { sourceInfo } from './sources.js';
 import { PLATFORM } from './jobui.js';
+import { analytics } from './analytics.js';
 
 const CAT_LABEL = Object.fromEntries(CATEGORIES.map((c) => [c.key, c.label]));
 const DAY = 86400000;
@@ -98,9 +99,9 @@ export const SMALL_SAMPLE = 10;
 
 const pct = (a, b) => (b ? `${Math.round(a / b * 100)}%` : '–');
 
-export function createStats({ tracker, companyName, selectCompany }) {
-  const dialog = h('dialog', { class: 'settings stats', 'aria-label': 'Your stats' });
-  const button = h('button', { class: 'sg sm', type: 'button', title: 'Your applications, prep time, interviews and response score per company (this browser only)', onclick: () => open() }, '▤ Stats');
+export function createStats({ tracker, companyName, selectCompany, companyOf = () => null }) {
+  const dialog = h('dialog', { class: 'settings stats', 'aria-label': 'Analytics' });
+  const button = h('button', { class: 'sg sm', type: 'button', title: 'Analytics: how you use Borderless, what you look at, your applications, prep time and what came back (this browser only)', onclick: () => open() }, '▤ Analytics');
   const Q = { filter: 'applied', lim: 50 };
 
   const tile = (label, value, sub, tip) => h('div', { class: 'kpi', title: tip }, h('div', { class: 'lbl' }, label), h('div', { class: 'm kv' }, value), sub ? h('div', { class: 'mut ks' }, sub) : null);
@@ -116,6 +117,20 @@ export function createStats({ tracker, companyName, selectCompany }) {
   /** What happened, in order: "Submitted Dec 2 → Interview Dec 9 → Not a fit". */
   const EV = { submitted: 'Submitted', follow_up: 'Followed up', ...OUTCOME_LABEL };
   const trail = (r) => { const ev = eventsOf(r); return ev.length > 1 ? h('div', { class: 'mut trail' }, ev.map((e) => `${EV[e.type] ?? e.type}${e.at ? ` ${fmt(localDay(e.at))}` : ''}`).join(' → ')) : null; };
+
+  /** The top 40 (#212), in four groups; a number with nothing to go on says why. */
+  function top40(T) {
+    let n = 0;
+    const groups = analytics(T, { companyOf });
+    return h('section', { class: 'top40' },
+      h('h3', { class: 'h' }, 'Top 40 job search analytics'),
+      h('div', { class: 'a40' }, groups.map((g) => h('div', { class: 'a40g', 'data-group': g.key },
+        h('h4', null, g.title),
+        h('ol', { start: n + 1 }, g.rows.map((r) => { n++; return h('li', { class: r.missing ? 'na' : null, title: r.tip ?? '' },
+          h('span', { class: 'al' }, r.label),
+          h('span', { class: 'ar' }, r.missing ? h('span', { class: 'mut as' }, r.missing) : [h('span', { class: /^[\d–]/.test(r.value) ? 'm av' : 'av' }, r.value), r.sub ? h('span', { class: 'mut as' }, r.sub) : null])); }))))),
+      h('p', { class: 'mut note' }, 'Kept in this browser only. Usage (sessions, hours, features, searches) is counted from when Analytics was added; what you type in a search is never kept. Response and interview numbers come only from outcomes you record.'));
+  }
 
   function render() {
     const T = tracker.data;
@@ -147,7 +162,7 @@ export function createStats({ tracker, companyName, selectCompany }) {
     const range = t.first ? `${fmt(t.first)}${t.last !== t.first ? ` – ${fmt(t.last)}` : ''}${t.undated ? `, plus ${t.undated} with no date` : ''}` : t.undated ? `${t.undated} with no date` : '';
     const small = t.applied && t.applied < SMALL_SAMPLE ? h('span', { class: 'small-n', title: 'Rates from so few applications can swing a lot with one more answer' }, ` Small sample (${t.applied}): read the rates loosely.`) : null;
     dialog.replaceChildren(...[
-      h('div', { class: 'shead' }, h('h2', null, 'Your stats'), h('button', { class: 'jb', type: 'button', onclick: () => dialog.close() }, 'Close')),
+      h('div', { class: 'shead' }, h('h2', null, 'Analytics'), h('button', { class: 'jb', type: 'button', onclick: () => dialog.close() }, 'Close')),
       h('p', { class: 'mut snote' }, 'Kept in this browser only, like your watchlist. Use ⏱ Prep on a role to time an application; set what came back with the menu next to Applied ✓. Export a backup in ✦ Settings.'),
       t.applied || t.undated ? h('p', { class: 'mut snote basis' }, `Rates below are out of ${t.applied} submitted application${t.applied === 1 ? '' : 's'}${range ? ` (${range})` : ''}. Browsing time, prep and opened links are counted apart from them.`, small) : null,
       T.applyFix && !T.applyFix.done && T.applyFix.keys.length ? h('p', { class: 'snote fixnote' },
@@ -161,12 +176,13 @@ export function createStats({ tracker, companyName, selectCompany }) {
           h('button', { class: 'lk', type: 'button', onclick: () => { tracker.reviewApplyFix(r.key, false); render(); } }, 'I didn’t'))))) : null,
       h('div', { class: 'kpis' },
         tile('Applied', num(t.applied), `${t.appliedWeek} this week`, 'Applications you confirmed. Opening a posting or saving it does not count.'),
-        tile('Interviews', num(t.interviews), t.offers ? `${t.offers} offer${t.offers === 1 ? '' : 's'}` : t.applied ? `${pct(t.interviews, t.applied)} ${base}` : base, 'Applications that reached an interview or an offer, each counted once, even if a rejection came after'),
-        tile('Response rate', pct(t.replied, t.applied), t.applied ? `${t.replied} repl${t.replied === 1 ? 'y' : 'ies'} ${base}` : base, 'Applications with a reply you recorded (not a fit, interview or offer), out of every application you submitted. Waiting and No reply are not replies.'),
+        tile('Interviews', t.decided ? num(t.interviews) : '–', !t.decided ? 'record what came back' : t.offers ? `${t.offers} offer${t.offers === 1 ? '' : 's'}` : `${pct(t.interviews, t.applied)} ${base}`, 'Applications that reached an interview or an offer, each counted once, even if a rejection came after'),
+        tile('Response rate', t.decided ? pct(t.replied, t.applied) : '–', !t.decided ? (t.applied ? 'record what came back with the menu next to Applied ✓' : base) : `${t.replied} repl${t.replied === 1 ? 'y' : 'ies'} ${base}`, 'Applications with a reply you recorded (not a fit, interview or offer), out of every application you submitted. Waiting and No reply are not replies.'),
         tile('Avg prep', t.prepped ? durText(t.avgPrep) : '–', t.prepped ? `over ${t.prepped} timed` : 'use ⏱ Prep on a role', 'From ⏱ Prep to Applied, pauses left out'),
         tile('Browsing', durText(t.browse7 * 1000), `last 7 days · ${durText(t.browseToday * 1000)} today`, 'Time this tab was in front and you were using it (idle over 5 minutes is not counted)'),
         tile('Links opened', num(t.opens7), 'last 7 days', 'Apply, Read and Open in Éleve clicks'),
         top ? tile('Mostly', CAT_LABEL[top[0]] ?? top[0], `${top[1].applied} applied · ${top[1].opened} opened`, 'The role type you apply to most') : null),
+      top40(T),
       h('div', { class: 'sgrid' },
         h('section', null, h('h3', { class: 'h' }, 'Applications per week'), bars(S.appliedPerWeek, wkLabels.map((l, i) => (i % 2 ? '' : l)), { unit: ' applied' })),
         h('section', null, h('h3', { class: 'h' }, 'Links opened per week'), bars(S.opensPerWeek, wkLabels.map((l, i) => (i % 2 ? '' : l)), { unit: ' opened', cls: 'alt' })),
@@ -175,7 +191,7 @@ export function createStats({ tracker, companyName, selectCompany }) {
           cats.length ? h('div', { class: 'hbars' }, cats.slice(0, 10).map(([k, v]) => hbar(CAT_LABEL[k] ?? k, v.opened, catMax, `${v.applied}/${v.opened}`, `${CAT_LABEL[k] ?? k}: opened ${v.opened}, applied to ${v.applied}`)),
             h('p', { class: 'mut note' }, 'Bar: roles opened. Number: applied / opened.')) : h('p', { class: 'mut' }, 'Open or apply to a few roles to see this.')),
         h('section', null, h('h3', { class: 'h' }, 'Does prep time help?'),
-          t.prepped ? h('table', { class: 'stbl' }, h('thead', null, h('tr', null, ['Prep time', 'Applied', 'Replied', 'Interview'].map((x) => h('th', null, x)))),
+          t.prepped && t.decided ? h('table', { class: 'stbl' }, h('thead', null, h('tr', null, ['Prep time', 'Applied', 'Replied', 'Interview'].map((x) => h('th', null, x)))),
             h('tbody', null, S.prepRows.map((r) => h('tr', null, h('td', null, r.label), h('td', { class: 'm' }, r.n), h('td', { class: 'm' }, r.n ? `${r.replied} · ${pct(r.replied, r.n)}` : '–'), h('td', { class: 'm' }, r.n ? `${r.interviews} · ${pct(r.interviews, r.n)}` : '–')))))
             : h('p', { class: 'mut' }, 'Time a few applications with ⏱ Prep, then mark what came back. This compares reply and interview rates by how long you prepared.')),
         h('section', null, h('h3', { class: 'h' }, 'Where you stand'),

@@ -275,6 +275,61 @@ journey('reporting: the signed-in owner files an issue through the server (GitHu
   clean(problems);
 });
 
+journey('new issue: the shortcut opens it, a pick on the page goes with it, Ctrl+Enter files it (#213, #214, #215)', async () => {
+  const { page, problems } = await app({ kv: RETURNING, cookie: await fx.ownerCookie() });
+  await page.locator('tbody th button.rn').first().waitFor();
+  assert.equal(await page.locator('.nav .issue-btn').count(), 0, 'no New issue button in the bar');
+  await page.keyboard.press('Alt+Shift+KeyI');
+  const d = page.getByRole('dialog', { name: 'New issue' });
+  await d.locator('#is-title').fill('Charts button does nothing');
+  await d.locator('#is-body').fill('Steps in the picked part');
+  await d.getByRole('button', { name: '◎ Pick on the page' }).click();
+  const target = page.locator('tbody th button.rn', { hasText: 'Northwind Remote' });
+  const box = await target.boundingBox();
+  const before = await page.locator('aside h2').first().innerText();
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  assert.equal(await page.locator('aside h2').first().innerText(), before, 'picking did not click the row');
+  await page.getByRole('toolbar', { name: 'Pick parts of the page' }).getByRole('button', { name: 'Done' }).click();
+  await d.getByText('1 picked').waitFor();
+  await d.getByRole('textbox', { name: 'Note for pick 1' }).fill('this one');
+  const n = fx.filed.length;
+  await d.locator('#is-body').press('Control+Enter');
+  await page.locator('.toast', { hasText: /Filed as #/ }).waitFor();
+  assert.equal(await d.isVisible(), false, 'the popup closed');
+  const issue = fx.filed[n];
+  assert.match(issue.body, /Selected on the page/);
+  assert.match(issue.body, /Northwind Remote/);
+  assert.match(issue.body, /Note: this one/);
+  clean(problems);
+});
+
+journey('analytics and a break: the top 40 in More, and a game that plays (#210, #212)', async () => {
+  const { page, problems } = await app({ kv: RETURNING });
+  await page.locator('tbody th button.rn').first().waitFor();
+  await page.locator('tbody th button.rn', { hasText: 'Globex Anywhere' }).click();
+  await more(page).click();
+  await page.getByRole('button', { name: '▤ Analytics', exact: true }).click();
+  const a = page.getByRole('dialog', { name: 'Analytics' });
+  await a.getByRole('heading', { name: 'Top 40 job search analytics' }).waitFor();
+  assert.equal(await a.locator('.a40g li').count(), 40);
+  assert.equal(await a.locator('.a40g li', { hasText: 'Companies explored' }).locator('.av').innerText(), '1');
+  await a.getByRole('button', { name: 'Close' }).click();
+  await more(page).click();
+  await page.getByRole('button', { name: '☕ Take a break', exact: true }).click();
+  const g = page.getByRole('dialog', { name: 'Take a break' });
+  assert.equal(await g.locator('.arc-card').count(), 8, 'seven games and Surprise me');
+  await g.getByRole('button', { name: /Bubble Pop/ }).click();
+  const canvas = g.locator('canvas.arc-canvas');
+  await canvas.waitFor();
+  await canvas.click({ position: { x: 20, y: 20 } });
+  await g.getByRole('button', { name: '❚❚ Pause' }).click();
+  await g.getByRole('button', { name: '▶ Resume' }).waitFor();
+  await g.getByRole('button', { name: '← Games' }).click();
+  await g.getByRole('button', { name: /Surprise me/ }).waitFor();
+  await g.getByRole('button', { name: 'Close' }).click();
+  clean(problems);
+});
+
 journey('backup and restore: export, reset, then import brings the watchlist back', async () => {
   const { page, problems } = await app({ kv: RETURNING });
   await pick(page, 'Northwind Remote');
