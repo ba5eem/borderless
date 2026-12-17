@@ -6,7 +6,7 @@
 
 import { h, safeUrl, host, fmtDay, num } from './dom.js';
 import { eligibility, textLabel } from './filters.js';
-import { isRemoteRole } from './jobui.js';
+import { isRemoteRole, applyControl, jobFrom } from './jobui.js';
 import { CATEGORIES, categoriesOf } from './categories.js';
 import { openInEleve } from './eleve.js';
 import { postedLabel } from './jobui.js';
@@ -424,6 +424,7 @@ export async function startMobile(ctx) {
       fit && (fit.strengths?.length || fit.gaps?.length) ? h('div', { class: 'pc' }, (fit.strengths ?? []).map((s) => h('span', { class: 'pro' }, '+ ', s)), (fit.gaps ?? []).map((s) => h('span', { class: 'con' }, '− ', s))) : null,
       h('div', { class: 'acts' },
         h('button', { class: 'ab', type: 'button', onclick: () => ai.openPosting(p.id) }, icon('doc'), 'Read'),
+        ctx.tracker ? applyControl(jobFrom(p, { companyName: coName(p) }), { tracker: ctx.tracker, onChange: () => update(), cls: 'ab apply' }) : null,
         h('button', { class: 'ab', type: 'button', title: 'Check your résumé against this posting in Éleve', onclick: () => eleve(p, coName(p)) }, 'Éleve'),
         h('span', { class: 'sp' }),
         h('button', { class: 'ab', type: 'button', 'aria-pressed': String(ap), 'aria-label': ap ? 'Applied' : 'Mark applied', onclick: () => { markApplied({ id: p.id, title: p.title, company: p.companies[0], companyName: coName(p), url: p.url ?? null, cats: p.cats ?? [] }, !ap); update(); } }, icon('check'), ap ? 'Applied' : h('span', { class: 'wide' }, 'Mark applied')),

@@ -253,6 +253,30 @@ test('postings by ids return descriptions; bad id lists are refused', { skip }, 
   assert.equal((await get(`/api/postings?ids=${Array.from({ length: 101 }, (_, i) => i + 1).join(',')}`)).status, 400);
 });
 
+test('posting briefs carry the official link, job system, dates and facts, without descriptions (#152, #168)', { skip }, async () => {
+  const { rows } = await db.query(`SELECT id, url FROM postings WHERE closed_on IS NULL ORDER BY id`);
+  const r = await get(`/api/postings/brief?ids=${rows.map((x) => x.id).join(',')}`);
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.json.postings.map((p) => [p.id, p.url]).sort((a, b) => a[0] - b[0]), rows.map((x) => [Number(x.id), x.url]));
+  for (const p of r.json.postings) {
+    assert.equal(p.platform, 'greenhouse');
+    assert.equal(p.description, undefined, 'no description in a brief');
+    assert.ok(p.facts && typeof p.facts === 'object');
+    assert.ok('postedSource' in p && 'firstSeen' in p);
+  }
+  assert.equal((await get('/api/postings/brief')).status, 400);
+  assert.equal((await get('/api/postings/brief?ids=1,x')).status, 400);
+});
+
+test('open list has job systems per board and careers-page roles only for companies without a board (#150)', { skip }, async () => {
+  await db.query(`UPDATE careers_pages SET roles = $1 WHERE company_id = 'pageonly'`, [JSON.stringify([{ title: 'Support Lead', url: 'https://page.test/careers/1' }, { title: 'Writer', url: null }])]);
+  await db.query(`UPDATE companies SET updated_at = now() WHERE id = 'pageonly'`);
+  const O = (await get('/api/open')).json;
+  assert.ok(Object.values(O.platforms).every((x) => x === 'greenhouse'));
+  assert.deepEqual(O.pages, { pageonly: [['Support Lead', 'https://page.test/careers/1'], ['Writer', null]] });
+  assert.ok(!JSON.stringify(O).includes('description'), 'no descriptions in the index');
+});
+
 test('careers pages list their text hash; one page returns its text', { skip }, async () => {
   const list = await get('/api/careers-pages');
   assert.deepEqual(list.json.pages.map((x) => [x.company, x.hash, x.changedOn, x.chars]), [['pageonly', 'abcdef0123456789', '2026-03-02', 32]]);

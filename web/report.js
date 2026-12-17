@@ -7,6 +7,7 @@
 
 import { h, safeUrl } from './dom.js';
 import { jobKey } from './tracker.js';
+import { resolveLink } from './links.js';
 
 export const DEFAULT_REPO = 'ba5eem/borderless';
 // owner/name as GitHub allows them; no '.' or '..' that could step out of the path.
@@ -98,11 +99,13 @@ const forms = new Map();
 let dialog = null, shown = null;
 const rerender = (key) => { if (shown?.key === key && dialog?.open) shown.render(); };
 
-function open(job, { tracker, onChange }) {
+function open(job, { tracker, onChange, reason: preset = null }) {
   if (!dialog) { dialog = h('dialog', { class: 'settings report', 'aria-label': 'Report a listing' }); document.body.append(dialog); }
   const key = jobKey(job);
+  // A list without links (Matches, Opportunities) still drafts with the official link (#152).
+  if (!safeUrl(job.url) && tracked(job)) resolveLink(job.id).then((u) => { if (u) { job = { ...job, url: u }; rerender(key); } });
   const inflight = sending.get(key);
-  const F = forms.get(key) ?? { reason: inflight?.reason ?? tracker.get(job)?.reported?.reason ?? 'hybrid', note: inflight?.note ?? '', fail: null, error: null, drafted: false, includeLink: false };
+  const F = forms.get(key) ?? { reason: inflight?.reason ?? tracker.get(job)?.reported?.reason ?? preset ?? 'hybrid', note: inflight?.note ?? '', fail: null, error: null, drafted: false, includeLink: false };
   forms.set(key, F);
   const done = () => { onChange?.(); };
   let repo = DEFAULT_REPO;

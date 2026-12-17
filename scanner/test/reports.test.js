@@ -153,9 +153,13 @@ test('opening a posting with Apply is not an application', () => {
 
 test('the Apply button no longer marks a role applied', () => {
   const src = webFile('jobui.js');
-  const apply = src.slice(src.indexOf("class: 'jb apply'"), src.indexOf("'Apply ↗'"));
+  // A link the row carries, and one looked up when Apply is pressed (#152): neither marks it applied.
+  const apply = src.slice(src.indexOf('export function applyControl'), src.indexOf('export function jobActions'));
   assert.ok(apply.includes("tracker.open(job, 'apply')"));
   assert.ok(!apply.includes('setApplied'));
+  const later = src.slice(src.indexOf('function applyLater'), src.indexOf('export function applyControl'));
+  assert.ok(later.includes("tracker.open({ ...job, url }, 'apply')"));
+  assert.ok(!later.includes('setApplied'));
 });
 
 test('every theme in the picker has its colours, and the pages load them', () => {
