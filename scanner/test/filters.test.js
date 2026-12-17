@@ -72,3 +72,34 @@ test('textLabel reads only the location line and marks itself unverified', () =>
   assert.equal(eligibility(textLabel({ location: 'Remote, Philippines' }), P), 'yes');
   assert.equal(eligibility(textLabel({ location: 'Remote - Germany' }), P), 'no');
 });
+
+test('no country set rules nothing out by place; a country brings its regions (#129)', async () => {
+  const { limitFits } = await import('../../web/jobui.js');
+  const { regionsFor, upgradeProfile } = await import('../../web/filters.js');
+  const L = (scope, regions = []) => ({ scope, regions });
+  // A fresh profile assumes no place.
+  assert.deepEqual(DEFAULT_PROFILE.regions, []);
+  assert.equal(eligibility(L('regional', ['EMEA']), DEFAULT_PROFILE), 'maybe');
+  assert.equal(eligibility(L('single_country', ['Germany']), DEFAULT_PROFILE), 'maybe');
+  assert.equal(limitFits({ scope: 'country', where: 'United States' }, DEFAULT_PROFILE), 'maybe');
+  assert.equal(limitFits({ scope: 'country', where: 'United States' }, null), 'maybe');
+  assert.equal(worthScoring(L('regional', ['EMEA']), DEFAULT_PROFILE), true);
+  // Germany covers Europe, the Philippines covers APAC.
+  const de = { ...DEFAULT_PROFILE, livesIn: 'Germany' }, ph = { ...DEFAULT_PROFILE, livesIn: 'Philippines' };
+  assert.ok(regionsFor('Germany').includes('europe'));
+  assert.equal(eligibility(L('regional', ['Europe']), de), 'yes');
+  assert.equal(eligibility(L('regional', ['EMEA']), de), 'yes');
+  assert.equal(eligibility(L('regional', ['APAC']), de), 'no');
+  assert.equal(limitFits({ scope: 'region', where: 'Europe' }, de), 'yes');
+  assert.equal(eligibility(L('regional', ['APAC']), ph), 'yes');
+  assert.equal(eligibility(L('regional', ['Europe']), ph), 'no');
+  assert.equal(limitFits({ scope: 'country', where: 'United States' }, ph), 'no');
+  // A US citizen abroad: US-only roles are a maybe, not a yes.
+  assert.equal(limitFits({ scope: 'country', where: 'United States' }, { ...ph, usAuthorized: true }), 'maybe');
+  assert.equal(eligibility(L('single_country', ['United States']), { ...ph, usAuthorized: true }), 'maybe');
+  // A broad word in your regions never opens a listing limited somewhere else.
+  assert.equal(eligibility(L('regional', ['Americas (global team)']), { ...ph, regions: ['global', 'worldwide'] }), 'no');
+  // Profiles saved with the old APAC default move to the neutral one; your own regions stay.
+  assert.deepEqual(upgradeProfile({ livesIn: '', regions: ['worldwide', 'anywhere', 'global', 'apac', 'asia', 'asia pacific', 'southeast asia'] }).regions, []);
+  assert.deepEqual(upgradeProfile({ livesIn: 'Philippines', regions: ['apac', 'latam'] }).regions, ['apac', 'latam']);
+});

@@ -8,6 +8,7 @@ import { SENIORITY_LABEL, EMPLOYMENT_LABEL, salaryText } from './facts.js';
 import { OUTCOMES, durText, agoText } from './tracker.js';
 import { openInEleve } from './eleve.js';
 import { reportButton } from './report.js';
+import { placesOf } from './filters.js';
 
 export const PLATFORM = { greenhouse: 'Greenhouse', lever: 'Lever', ashby: 'Ashby', workable: 'Workable', recruitee: 'Recruitee', smartrecruiters: 'SmartRecruiters', breezy: 'Breezy', teamtailor: 'Teamtailor', workday: 'Workday', rippling: 'Rippling', bamboohr: 'BambooHR', pinpoint: 'Pinpoint', gem: 'Gem', homerun: 'Homerun', jobvite: 'Jobvite', icims: 'iCIMS', personio: 'Personio', jazzhr: 'JazzHR', hiringcafe: 'HiringCafe' };
 // Job systems recognised from a careers link, for companies Borderless reads off a page.
@@ -74,11 +75,15 @@ export const isRemoteRole = (j) => { const w = workplaceOf(j); return w !== 'hyb
 
 // ---------- remote limits (issue #83) ----------
 const norm = (s) => String(s || '').toLowerCase().trim();
-/** Whether a limit still lets you apply, from your ✦ profile: yes, maybe (US work rights) or no. */
+/**
+ * Whether a limit still lets you apply, from your ✦ profile: yes, maybe or no. Maybe is US work
+ * rights from abroad, or no country set yet: then nothing is ruled out by place (#129).
+ */
 export function limitFits(limit, profile) {
   if (!limit) return 'yes';
   const where = norm(limit.where);
-  const mine = [norm(profile?.livesIn), ...(profile?.regions ?? []).map(norm)].filter(Boolean);
+  const mine = placesOf(profile);
+  if (!mine.length) return 'maybe';
   if (mine.some((m) => where === m || where.split(', ').includes(m) || (m.length > 2 && where.includes(m)))) return 'yes';
   if (where === 'united states' && profile?.usAuthorized) return 'maybe';
   return 'no';
@@ -91,7 +96,7 @@ export function factChips(facts, { profile, platform } = {}) {
   if (f.limit) {
     const fit = limitFits(f.limit, profile);
     const label = f.limit.scope === 'country' ? `${f.limit.where === 'United States' ? 'US' : f.limit.where} only` : `${f.limit.where} only`;
-    chips.push(h('span', { class: `fx lim l-${fit}`, title: `Remote is limited to ${f.limit.where}${fit === 'yes' ? ', which matches your profile' : fit === 'maybe' ? '; you said you can work for US employers' : ''}.\n“${f.limit.quote}”` }, '⌖ ', label));
+    chips.push(h('span', { class: `fx lim l-${fit}`, title: `Remote is limited to ${f.limit.where}${fit === 'yes' ? ', which matches your profile' : fit === 'maybe' ? (placesOf(profile).length ? '; you said you can work for US employers, but check whether it also asks you to live there' : '; set the country you work from (✦ Settings) to check it') : ''}.\n“${f.limit.quote}”` }, '⌖ ', label));
   }
   if (f.years) chips.push(h('span', { class: 'fx', title: `Asks for at least ${f.years} years of experience` }, `${f.years}+ yrs`));
   if (f.seniority) chips.push(h('span', { class: 'fx', title: 'Seniority, read from the title' }, SENIORITY_LABEL[f.seniority]));
