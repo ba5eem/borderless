@@ -61,13 +61,16 @@ export function createIntel(ctx) {
     },
     /** A role's reach chip: Worldwide, Fits your location, Location restricted or Check requirements. */
     reach: (j, c) => reachChip(j, ctx.profile(), c.status === 'source_verified_worldwide' ? 'worldwide' : null),
-    /** Phones: the Watchlist tab with the other intelligence views one tap away. */
-    mobile() {
-      const tabs = [['watchlist', 'Changes'], ['compare', 'Compare'], ['trends', 'Trends'], ['skills', 'Skills']];
-      M.tab = tabs.some(([k]) => k === M.tab) ? M.tab : 'watchlist';
+    /**
+     * Phones: the views of one tab (#149): the Watchlist tab shows the digest, the Intelligence
+     * tab Compare, Trends and Skills. `tab` and `onTab` let the caller keep which one is open.
+     */
+    mobile({ tabs: keys = ['watchlist', 'compare', 'trends', 'skills'], tab = M.tab, onTab = null } = {}) {
+      const tabs = [['watchlist', 'Changes'], ['compare', 'Compare'], ['trends', 'Trends'], ['skills', 'Skills']].filter(([k]) => keys.includes(k));
+      M.tab = tabs.some(([k]) => k === tab) ? tab : tabs[0][0];
       return h('div', { class: 'intel-m' },
-        h('div', { class: 'segs isub', role: 'group', 'aria-label': 'Watchlist views' }, tabs.map(([k, t]) =>
-          h('button', { class: 'sg sm' + (M.tab === k ? ' on' : ''), type: 'button', 'aria-pressed': String(M.tab === k), onclick: () => { M.tab = k; ctx.rerender(); } }, t))),
+        tabs.length > 1 ? h('div', { class: 'segs isub', role: 'group', 'aria-label': 'Views' }, tabs.map(([k, t]) =>
+          h('button', { class: 'sg sm' + (M.tab === k ? ' on' : ''), type: 'button', 'aria-pressed': String(M.tab === k), onclick: () => { M.tab = k; onTab?.(k); ctx.rerender(); } }, t))) : null,
         M.tab === 'compare' ? compare.view({ stacked: true }) : M.tab === 'trends' ? trends.view(ctx.companies().filter((c) => watched(c.id)), { stacked: true }) : M.tab === 'skills' ? skills.view() : watchlist.view());
     },
   };

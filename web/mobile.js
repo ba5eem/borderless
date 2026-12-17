@@ -1,5 +1,6 @@
-// Borderless Pulse on phones and small tablets (≤ 820px): four tabs (Pulse, Matrix, Matches,
-// Watchlist) and a full-screen company profile. It is a different layout over the same state
+// Borderless Pulse on phones and small tablets (≤ 820px): the five areas of the desktop (nav.js,
+// #147, #149) as tabs (Discover, Watchlist, Opportunities, Applications, Intelligence) and a
+// full-screen company profile. Discover opens on the employer list, the charts folded above it. It is a different layout over the same state
 // as the desktop page: app.js hands over its companies, filters, watchlist and details, and the
 // Claude layer (ai-ui.js) and owner tools (admin.js) are the same objects the desktop uses.
 // The shell lives in a shadow root so mobile.css and app.css never touch each other.
@@ -9,7 +10,10 @@ import { eligibility, textLabel } from './filters.js';
 import { isRemoteRole, applyControl, jobFrom } from './jobui.js';
 import { CATEGORIES, categoriesOf } from './categories.js';
 import { openInEleve } from './eleve.js';
-import { postedLabel } from './jobui.js';
+import { postedLabel, PLATFORM as JOB_SYSTEMS } from './jobui.js';
+import { AREAS, LEGACY_TABS, loadPrefs, savePrefs, viewFor, areaOf } from './nav.js';
+import { durText } from './tracker.js';
+import { openReport } from './report.js';
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const SIZES = ['1-10', '11-50', '51-250', '251-1000', '1001-5000', '5001-10000', '10000+', 'unknown'];
@@ -34,7 +38,8 @@ const FLAGS = {
 };
 const PLATFORM = { greenhouse: 'Greenhouse', lever: 'Lever', ashby: 'Ashby', workable: 'Workable', recruitee: 'Recruitee', smartrecruiters: 'SmartRecruiters', breezy: 'Breezy', teamtailor: 'Teamtailor', workday: 'Workday', rippling: 'Rippling', bamboohr: 'BambooHR', pinpoint: 'Pinpoint', gem: 'Gem', homerun: 'Homerun' };
 const CAT_LABEL = Object.fromEntries(CATEGORIES.map((c) => [c.key, c.label]));
-const TABS = [['pulse', 'Pulse'], ['matrix', 'Matrix'], ['matches', 'Matches'], ['watchlist', 'Watchlist']];
+const TABS = AREAS.map(([k, t]) => [k, t]);
+const TAB_ICON = { discover: 'matrix', watchlist: 'star', opportunities: 'matches', applications: 'apps', intelligence: 'pulse' };
 const bucket = (n) => (n <= 0 ? 0 : n === 1 ? 1 : n === 2 ? 2 : n <= 4 ? 3 : n <= 8 ? 4 : n <= 16 ? 5 : n <= 32 ? 6 : n <= 64 ? 7 : 8);
 const put = (el, ...kids) => el.replaceChildren(...kids.flat(Infinity).filter((k) => k !== null && k !== undefined && k !== false));
 const sum = (a) => a.reduce((x, y) => x + y, 0);
@@ -58,6 +63,8 @@ const ICON = {
   doc: 'M7 3h7l4 4v14H7zM14 3v4h4M9.5 12h6M9.5 15.5h6',
   warn: 'M12 4l9 16H3zM12 10v4M12 17h.01',
   close: 'M6 6l12 12M18 6L6 18',
+  apps: 'M4 8h16v11H4zM9 8V5h6v3M4 13h16',
+  help: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17h.01',
 };
 const svgNS = 'http://www.w3.org/2000/svg';
 function icon(name, filled = false) {
@@ -83,8 +90,11 @@ export async function startMobile(ctx) {
   const companies = () => ctx.companies();
   const profile = () => ai.profile;
 
-  // Mobile-only view state; the filters themselves are ctx.S, shared with the desktop.
-  const U = { tab: 'pulse', filtersOpen: false, lim: 80 };
+  // Mobile-only view state; the filters themselves are ctx.S, shared with the desktop. The view
+  // inside Opportunities and Intelligence is the one remembered for the desktop areas too.
+  const prefs = loadPrefs();
+  const U = { tab: 'discover', filtersOpen: false, lim: 80, charts: false, opp: viewFor('opportunities', prefs), intel: viewFor('intelligence', prefs) };
+  const pick = (view) => { U[areaOf(view) === 'opportunities' ? 'opp' : 'intel'] = view; prefs.pick[areaOf(view)] = view; savePrefs(prefs); update(); };
   const M = { elig: 'ok', sort: 'best', scored: false, newOnly: false, hideApplied: false, showHidden: false, lim: 40 };
   const PS = { remoteOnly: true, roleCat: 'all', lim: 25, showClosed: false, showReported: false };
   const isHidden = (job) => !!ctx.isHidden?.(job);
@@ -96,7 +106,7 @@ export async function startMobile(ctx) {
   const byId = () => { const C = companies(); if (idx.C !== C) idx = { C, byId: new Map(C.map((c) => [c.id, c])) }; return idx.byId; };
   let memo = { key: '', C: null, list: [] };
   function list() {
-    const key = JSON.stringify([S.q, S.fStatus, S.fCat, S.fTech, S.fSize, S.fRemote, S.fWatch, S.fWarn, S.fHiring, S.sort, S.fWatch ? Object.keys(mine.watch) : 0]);
+    const key = JSON.stringify([S.q, S.fStatus, S.fCat, S.fTech, S.fSize, S.fRemote, S.fAts, S.fWatch, S.fWarn, S.fHiring, S.sort, S.fWatch ? Object.keys(mine.watch) : 0]);
     if (memo.key !== key || memo.C !== companies()) memo = { key, C: companies(), list: ctx.filtered() };
     return memo.list;
   }
@@ -157,6 +167,7 @@ export async function startMobile(ctx) {
       opts.map(([v, t]) => h('option', { value: v, selected: S[key] === v }, t))));
     const techCount = {}; C.forEach((c) => c.tech.forEach((t) => { techCount[t] = (techCount[t] || 0) + 1; }));
     const catCount = {}; C.forEach((c) => Object.keys(c.cats ?? {}).forEach((k) => { catCount[k] = (catCount[k] || 0) + 1; }));
+    const atsCount = {}; C.forEach((c) => (c.ats ?? []).forEach((k) => { atsCount[k] = (atsCount[k] || 0) + 1; }));
     const tog = (key, label) => h('button', { class: 'chip sm', type: 'button', 'aria-pressed': String(S[key]), onclick: () => { S[key] = !S[key]; U.lim = 80; update(); } }, label);
     function draw() {
       const act = activeFilters().filter((k) => k !== 'q' && k !== 'fStatus');
@@ -168,8 +179,12 @@ export async function startMobile(ctx) {
           sel('Role type', 'fCat', [['all', 'Any role type'], ...CATEGORIES.filter((c) => catCount[c.key]).map((c) => [c.key, `${c.label} · ${catCount[c.key]}`])]),
           sel('Stack', 'fTech', [['all', 'Any stack'], ...Object.keys(techCount).sort((a, b) => techCount[b] - techCount[a]).slice(0, 16).map((t) => [t, t])]),
           sel('Company size', 'fSize', [['all', 'Any size'], ...SIZES.map((s) => [s, s])]),
-          sel('Remote model', 'fRemote', REMOTE_FILTER)),
+          sel('Remote model', 'fRemote', REMOTE_FILTER),
+          // The job system filter set on the desktop comes along when you rotate (#149).
+          sel('Job system', 'fAts', [['all', 'Any job system'], ...Object.keys(atsCount).sort((a, b) => atsCount[b] - atsCount[a]).map((k) => [k, `${JOB_SYSTEMS[k] ?? k} · ${atsCount[k]}`]), ['none', 'Careers page only']])),
         h('div', { class: 'frow' }, tog('fHiring', 'Hiring now'), tog('fWatch', '★ Watchlist'), tog('fWarn', 'ATS warning'),
+          // Saved searches (#151) plug in through ctx.hooks.savedSearches.
+          ctx.hooks?.savedSearches ? h('button', { class: 'chip sm', type: 'button', onclick: (e) => ctx.hooks.savedSearches(e.currentTarget) }, '☆ Saved searches') : null,
           h('button', { class: 'clear', type: 'button', disabled: !activeFilters().length, onclick: clearFilters }, 'Clear all')));
       const n = (k) => C.filter((c) => c.status === k).length;
       chipRow.replaceChildren(...[['all', 'All', C.length], ...Object.entries(STATUS).map(([k, v]) => [k, v.tiny, n(k)])].map(([k, t, cnt]) =>
@@ -186,18 +201,15 @@ export async function startMobile(ctx) {
   function filterNote() {
     const act = activeFilters();
     if (!act.length) return null;
-    const name = { q: `“${S.q.trim()}”`, fStatus: STATUS[S.fStatus]?.tiny, fCat: CAT_LABEL[S.fCat], fTech: S.fTech, fSize: `${S.fSize} staff`, fRemote: REMOTE_FILTER.find(([k]) => k === S.fRemote)?.[1], fWatch: 'Watchlist', fWarn: 'ATS warning', fHiring: 'Hiring now' };
-    return h('div', { class: 'fnote', role: 'status' }, h('span', null, h('b', null, `${list().length} of ${companies().length}`), ' · ', act.map((k) => name[k]).join(' · ')),
+    const name = { q: `“${S.q.trim()}”`, fStatus: STATUS[S.fStatus]?.tiny, fCat: CAT_LABEL[S.fCat], fTech: S.fTech, fSize: `${S.fSize} staff`, fRemote: REMOTE_FILTER.find(([k]) => k === S.fRemote)?.[1],
+      fAts: S.fAts === 'none' ? 'Careers page only' : JOB_SYSTEMS[S.fAts] ?? S.fAts, fWatch: 'Watchlist', fWarn: 'ATS warning', fHiring: 'Hiring now' };
+    return h('div', { class: 'fnote', role: 'status' }, h('span', null, h('b', null, `${list().length} of ${companies().length}`), ' · ', act.map((k) => name[k]).filter(Boolean).join(' · ')),
       h('button', { type: 'button', onclick: clearFilters }, 'Clear'));
   }
 
-  // ---------- PULSE ----------
-  function pulseView() {
-    const L = list(), C = companies(), p = P();
-    const bar = h('header', { class: 'bar' },
-      h('div', { class: 'row' }, h('h1', { class: 'brand' }, 'BORDERLESS ', h('span', null, 'PULSE')), h('span', { class: 'grow' }),
-        h('button', { class: 'ib', type: 'button', 'aria-label': 'Settings and profile', onclick: () => openSettings() }, icon('gear'))),
-      filterBlock());
+  // ---------- DISCOVER: the charts and overview, folded above the list ----------
+  function overview(L) {
+    const C = companies(), p = P();
     const status = h('div', { class: 'fnote', style: { background: 'var(--bg)' } },
       h('span', { class: 'lbl sm', style: { color: 'var(--fg2)' } }, h('i', { class: 'live' }), 'Market overview'),
       h('span', { class: 'asof', title: p.lastScan ? `Last nightly scan finished ${new Date(p.lastScan.finishedAt).toLocaleString()}` : '' }, `${fmtDay(p.asOf).toUpperCase()} ${p.asOf.slice(0, 4)} · NIGHTLY`));
@@ -226,11 +238,11 @@ export async function startMobile(ctx) {
       h('div', { class: 'sh' }, h('h2', { class: 'lbl' }, 'Your opportunity radar'), h('button', { class: 'lk', type: 'button', onclick: () => openSettings() }, 'Title filters')),
       radarBody,
       h('div', { class: 'kpis' },
-        h('button', { type: 'button', onclick: () => go('matrix') }, h('div', { class: 'k' }, 'Companies'), h('div', { class: 'v' }, L.length, L.length !== C.length ? h('small', null, `/${C.length}`) : null)),
-        h('button', { type: 'button', onclick: () => { S.fStatus = 'source_verified_worldwide'; go('matrix'); } }, h('div', { class: 'k' }, 'Sourced'), h('div', { class: 'v blue' }, L.filter((c) => c.status === 'source_verified_worldwide').length)),
+        h('button', { type: 'button', onclick: () => { U.charts = false; update(); } }, h('div', { class: 'k' }, 'Companies'), h('div', { class: 'v' }, L.length, L.length !== C.length ? h('small', null, `/${C.length}`) : null)),
+        h('button', { type: 'button', onclick: () => { S.fStatus = 'source_verified_worldwide'; U.charts = false; update(); } }, h('div', { class: 'k' }, 'Sourced'), h('div', { class: 'v blue' }, L.filter((c) => c.status === 'source_verified_worldwide').length)),
         h('button', { type: 'button', onclick: () => go('watchlist') }, h('div', { class: 'k' }, 'Watching'), h('div', { class: 'v' }, Object.keys(mine.watch).length))));
 
-    return h('div', { class: 'view' }, bar, filterNote(), status, radar, demandSec(L), watchSec(), daysSec(L), keySec(), foot());
+    return h('div', { class: 'charts', id: 'mcharts' }, status, radar, demandSec(L), watchSec(), daysSec(L), keySec());
   }
 
   function demandSec(L) {
@@ -289,18 +301,25 @@ export async function startMobile(ctx) {
   const foot = () => h('footer', { class: 'foot' }, h('span', null, 'Free · No tracking · Open source'), h('a', { href: '/about' }, 'About'), h('a', { href: '/privacy' }, 'Privacy'),
     h('a', { href: 'https://github.com/ba5eem/borderless', target: '_blank', rel: 'noopener noreferrer' }, 'Source'));
 
-  // ---------- MATRIX ----------
-  function matrixView() {
+  // ---------- DISCOVER: the employer list ----------
+  // Search, filters and compact rows come first, so two employers or more show before any
+  // scrolling at 390×844 (#149); the charts fold open above the list.
+  function discoverView() {
     const L = list(), p = P();
     const sort = h('label', null, h('span', { class: 'vh' }, 'Sort'), h('select', { class: 'se', 'aria-label': 'Sort companies', onchange: (e) => { S.sort = e.target.value; update(); } },
       SORTS.map(([v, t]) => h('option', { value: v, selected: S.sort === v }, 'Sort: ' + t))));
-    const bar = h('header', { class: 'bar flow' }, h('div', { class: 'row' }, h('h1', { class: 'ttl' }, 'Matrix', h('span', { class: 'm' }, `${L.length} companies`)), h('span', { class: 'grow' }),
-      h('span', { class: 'asof' }, `as of ${fmtDay(p.asOf)}`)), filterBlock(), h('div', { class: 'mxctl' }, sort));
+    const chartsBtn = h('button', { class: 'fbtn charts', type: 'button', 'aria-expanded': String(U.charts), 'aria-controls': 'mcharts', onclick: () => { U.charts = !U.charts; update(); } }, icon('pulse'), 'Charts');
+    const bar = h('header', { class: 'bar flow' },
+      h('div', { class: 'row' }, h('h1', { class: 'brand' }, 'BORDERLESS ', h('span', null, 'PULSE')), h('span', { class: 'm cnt' }, `${L.length}`), h('span', { class: 'grow' }),
+        ctx.newJobs ? slotted('newjobs', ctx.newJobs.button) : null,
+        ctx.hooks?.help ? h('button', { class: 'ib', type: 'button', 'aria-label': 'Help', onclick: () => ctx.hooks.help() }, icon('help')) : null,
+        h('button', { class: 'ib', type: 'button', 'aria-label': 'Settings and profile', onclick: () => openSettings() }, icon('gear'))),
+      filterBlock(), h('div', { class: 'mxctl' }, sort, chartsBtn));
     const tm = trackMonth();
     const head = h('div', { class: 'mxh', 'aria-hidden': 'true' }, h('span', { class: 'co' }, 'COMPANY'),
       p.months.map((ym) => h('span', { class: ym === tm ? 'cur' : '' }, MON[+ym.slice(5, 7) - 1][0])), h('span', { class: 'op' }, 'OPEN'));
     const body = h('div', { role: 'list', 'aria-label': 'Company hiring matrix' });
-    const row = (c) => h('button', { class: 'mxr ' + statusCls(c), type: 'button', role: 'listitem', onclick: () => openCompany(c.id),
+    const row = (c) => h('button', { class: 'mxr ' + statusCls(c), type: 'button', role: 'listitem', 'data-co': c.id, onclick: () => openCompany(c.id),
       'aria-label': `${c.name}, ${STATUS[c.status]?.label}, ${c.open === null ? 'open roles unknown' : c.open + ' open'}` },
       h('span', { class: 'nm' }, h('span', { class: 'cg' }), h('span', { class: 't' }, c.name), mine.watch[c.id] ? h('span', { class: 'st' }, '★') : null, c.atsWarning ? h('span', { class: 'warnmk', title: 'ATS warning' }, '▲') : null),
       p.months.map((ym, i) => (c.months ? h('span', { class: 'hc r' + bucket(c.monthTotals[i]) + (ym < tm ? ' partial' : '') }) : h('span', { class: 'hc unk' }))),
@@ -316,13 +335,13 @@ export async function startMobile(ctx) {
     // Rows append as you near the end, so hundreds of companies never render at once.
     const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting) && shown < L.length) grow(); }, { rootMargin: '600px' });
     io.observe(moreBtn);
-    const v = h('div', { class: 'view' }, bar, filterNote(), head, body,
+    const v = h('div', { class: 'view' }, bar, filterNote(), U.charts ? overview(L) : null, head, body,
       L.length ? null : h('p', { class: 'empty' }, 'No companies match these filters. ', activeFilters().length ? h('button', { class: 'lk', type: 'button', onclick: clearFilters }, 'Clear filters') : null),
       h('div', { class: 'mxfoot' }, moreBtn,
         h('div', { class: 'ramp' }, 'Roles posted per month ', [0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => h('i', { class: 'r' + i })), ' 0 → 65+'),
         h('div', { class: 'ramp' }, h('i', { class: 'hc unk' }), ' unknown: no readable job board'),
         h('div', { class: 'ramp' }, h('span', { class: 'cg k-medium' }), ' sourced · ', h('span', { class: 'cg' }), ' unproven · ', h('span', { class: 'cg s-reg' }), ' regional · ', h('span', { class: 'warnmk' }, '▲'), ' ATS warning'),
-        h('p', { class: 'hint', style: { margin: 0 } }, `Open in grey: read off a careers page, no history. Months before ${monLabel(tm)} count only roles still open when tracking began.`)));
+        h('p', { class: 'hint', style: { margin: 0 } }, `Open in grey: read off a careers page, no history. Months before ${monLabel(tm)} count only roles still open when tracking began.`)), foot());
     v.cleanup = () => io.disconnect();
     return v;
   }
@@ -332,11 +351,11 @@ export async function startMobile(ctx) {
     const L = list();
     const cand = candidates(L);
     const act = activeFilters().length;
-    const top = h('div', { class: 'row' }, h('h1', { class: 'ttl' }, 'Matches'), h('span', { class: 'grow' }),
-      act ? h('button', { class: 'lk', type: 'button', onclick: () => go('pulse') }, `${act} company filter${act === 1 ? '' : 's'}`) : null,
+    const top = h('div', { class: 'row' }, h('h1', { class: 'ttl' }, 'Opportunities'), h('span', { class: 'grow' }),
+      act ? h('button', { class: 'lk', type: 'button', onclick: () => go('discover') }, `${act} company filter${act === 1 ? '' : 's'}`) : null,
       h('button', { class: 'ib', type: 'button', 'aria-label': 'Profile and title filters', onclick: () => openSettings() }, icon('gear')));
     const runbar = h('div', { class: 'runwrap' }, h('slot', { name: 'run' }));
-    if (!cand) return h('div', { class: 'view' }, h('header', { class: 'bar flow' }, top, runbar), h('div', { class: 'empty' }, loadingNote()));
+    if (!cand) return h('div', { class: 'view' }, h('header', { class: 'bar flow' }, top, oppSwitch(), runbar), h('div', { class: 'empty' }, loadingNote()));
 
     // New since your last visit; on a first visit, new since tracking began (first-scan roles are not new).
     const lv = ai.data.lastVisit, ts = P().trackingSince;
@@ -365,7 +384,7 @@ export async function startMobile(ctx) {
     const checked = cand.filter((p) => ai.labelOf(p.id)).length;
     const chip = (key, val, label, n) => h('button', { class: 'chip sm', type: 'button', 'aria-pressed': String(M[key] === val), onclick: () => { M[key] = val; M.lim = 40; update(); } }, label, n !== undefined ? h('span', { class: 'm' }, num(n)) : null);
     const tog = (key, label) => h('button', { class: 'chip sm', type: 'button', 'aria-pressed': String(M[key]), onclick: () => { M[key] = !M[key]; M.lim = 40; update(); } }, label);
-    const bar = h('header', { class: 'bar flow' }, top,
+    const bar = h('header', { class: 'bar flow' }, top, oppSwitch(),
       h('div', { class: 'big', style: { marginTop: '8px' } }, h('strong', { style: { fontSize: '36px' } }, num(rows.length)), h('span', null, 'matching roles')),
       h('div', { class: 'funnel' }, h('span', null, h('b', null, num(cand.length)), ' title match'), h('span', null, h('b', null, num(excluded)), ' elsewhere'),
         h('span', null, h('b', null, num(checked)), ' checked'), h('span', null, h('b', null, num(scoredN)), ' scored')),
@@ -428,7 +447,23 @@ export async function startMobile(ctx) {
         h('button', { class: 'ab', type: 'button', title: 'Check your résumé against this posting in Éleve', onclick: () => eleve(p, coName(p)) }, 'Éleve'),
         h('span', { class: 'sp' }),
         h('button', { class: 'ab', type: 'button', 'aria-pressed': String(ap), 'aria-label': ap ? 'Applied' : 'Mark applied', onclick: () => { markApplied({ id: p.id, title: p.title, company: p.companies[0], companyName: coName(p), url: p.url ?? null, cats: p.cats ?? [] }, !ap); update(); } }, icon('check'), ap ? 'Applied' : h('span', { class: 'wide' }, 'Mark applied')),
-        h('button', { class: 'ab', type: 'button', 'aria-label': hid ? 'Unhide' : 'Hide', 'aria-pressed': String(hid), onclick: () => { if (isHidden({ id: p.id })) { ctx.unhide({ id: p.id }); delete mine.hidden[p.id]; save(); } else toggle(mine.hidden, p.id); update(); } }, icon(hid ? 'eye' : 'hide'))));
+        h('button', { class: 'ab', type: 'button', 'aria-label': hid ? 'Unhide' : 'Hide', 'aria-pressed': String(hid), onclick: () => { if (isHidden({ id: p.id })) { ctx.unhide({ id: p.id }); delete mine.hidden[p.id]; save(); } else toggle(mine.hidden, p.id); update(); } }, icon(hid ? 'eye' : 'hide'))),
+      ctx.tracker ? trackRow(jobFrom(p, { companyName: coName(p) }), ap) : null);
+  }
+
+  /** ☆ Save, ⏱ Prep and ⚑ Report, as on the desktop's job rows (jobui.js), sized for touch (#149). */
+  function trackRow(job, applied) {
+    const T = ctx.tracker, r = T.get(job);
+    const saved = !!r?.savedAt, running = !!r?.prepAt, ms = T.prepMs(r);
+    const rep = r?.reported;
+    return h('div', { class: 'acts acts2' },
+      applied ? null : h('button', { class: 'ab', type: 'button', 'aria-pressed': String(saved), title: saved ? 'Saved in Applications. Tap to unsave.' : 'Save it to Applications without applying (this browser only)',
+        onclick: () => { T.setSaved(job, !saved); update(); } }, icon('star', saved), saved ? 'Saved' : 'Save'),
+      applied ? null : h('button', { class: 'ab', type: 'button', 'aria-pressed': String(running), title: running ? 'Prep timer running: tap to pause' : 'Time your application. Stats show how long each one takes.',
+        onclick: () => { T.prep(job); update(); } }, '⏱ ', running ? durText(ms) : ms ? `Prep ${durText(ms)}` : 'Prep'),
+      h('span', { class: 'sp' }),
+      h('button', { class: 'ab', type: 'button', 'aria-pressed': String(!!rep), title: 'Should this role not be here? Report it (hybrid, office, dead link…)',
+        onclick: () => openReport(job, { tracker: T, onChange: () => update() }) }, '⚑ ', rep ? 'Reported' : 'Report'));
   }
 
   // ---------- WATCHLIST ----------
@@ -437,7 +472,7 @@ export async function startMobile(ctx) {
     const W = companies().filter((c) => mine.watch[c.id]).sort((a, b) => (b.open ?? -1) - (a.open ?? -1) || a.name.localeCompare(b.name));
     if (ctx.intel) {
       return h('div', { class: 'view' }, h('header', { class: 'bar' }, h('div', { class: 'row' }, h('h1', { class: 'ttl' }, 'Watchlist', h('span', { class: 'm' }, `${W.length} companies`)), h('span', { class: 'grow' }),
-        h('span', { class: 'asof' }, fmtDay(p.asOf)))), ctx.intel.mobile());
+        h('span', { class: 'asof' }, fmtDay(p.asOf)))), ctx.intel.mobile({ tabs: ['watchlist'] }));
     }
     W.forEach((c) => loadDetail(c.id));
     const max = Math.max(1, ...W.map((c) => c.open ?? 0));
@@ -476,7 +511,45 @@ export async function startMobile(ctx) {
         h('span', null, j.title, h('div', { class: 'c' }, c.name, ' · ', j.location || 'location n/s')), h('span', { class: 'w' }, fmtDay(day)))))
         : h('p', { class: 'callout', style: { marginTop: 0 } }, pending ? 'Loading…' : `No roles opened or closed at your companies since tracking began ${fmtDay(p.trackingSince)}.`));
     return h('div', { class: 'view' }, bar, digest, rows, changes,
-      h('div', { class: 'mxfoot' }, h('button', { class: 'more', type: 'button', onclick: () => { S.fWatch = false; go('matrix'); } }, 'Add companies from the Matrix')));
+      h('div', { class: 'mxfoot' }, h('button', { class: 'more', type: 'button', onclick: () => { S.fWatch = false; go('discover'); } }, 'Add companies from Discover')));
+  }
+
+  // ---------- OPPORTUNITIES, APPLICATIONS, INTELLIGENCE ----------
+  // The desktop's own elements (opportunities.js, applications.js) are shown through slots, so
+  // phones get the same search and workspace without a second implementation; app.css styles them.
+  function slotted(name, el) {
+    if (el.parentNode !== hostEl || el.getAttribute('slot') !== name) { el.setAttribute('slot', name); hostEl.append(el); }
+    return h('slot', { name });
+  }
+  const seg = (on, label, onclick) => h('button', { class: 'chip sm', type: 'button', 'aria-pressed': String(on), onclick }, label);
+  /** Search roles (no key) or ✦ Matches (scored with a key): one area, two views (#147). */
+  function oppSwitch() {
+    if (!ctx.opps) return null;
+    return h('div', { class: 'chips', role: 'group', 'aria-label': 'Opportunities view' },
+      seg(U.opp === 'opportunities', 'Search roles', () => pick('opportunities')), seg(U.opp === 'matches', '✦ Matches', () => pick('matches')));
+  }
+  function oppView() {
+    if (U.opp === 'matches' || !ctx.opps) return matchesView();
+    const act = activeFilters().length;
+    return h('div', { class: 'view' }, h('header', { class: 'bar flow' },
+      h('div', { class: 'row' }, h('h1', { class: 'ttl' }, 'Opportunities'), h('span', { class: 'grow' }),
+        act ? h('button', { class: 'lk', type: 'button', onclick: () => go('discover') }, `${act} company filter${act === 1 ? '' : 's'}`) : null),
+      oppSwitch()), h('div', { class: 'lightwrap' }, slotted('opps', ctx.opps.view())));
+  }
+  function appsView() {
+    if (!ctx.apps) return h('div', { class: 'view' }, h('p', { class: 'empty' }, 'Applications are loading…'));
+    ctx.apps.render();
+    return h('div', { class: 'view' }, h('header', { class: 'bar flow' },
+      h('div', { class: 'row' }, h('h1', { class: 'ttl' }, 'Applications'), h('span', { class: 'grow' }),
+        ctx.stats ? h('button', { class: 'lk', type: 'button', onclick: () => ctx.stats.open() }, 'Stats') : null,
+        ctx.focus ? slotted('focus', ctx.focus.button) : null),
+      h('p', { class: 'hint' }, 'Kept in this browser only. Only roles you confirm count as applied; opening or saving one never does.')),
+    h('div', { class: 'lightwrap' }, slotted('apps', ctx.apps.el)), foot());
+  }
+  function intelView() {
+    return h('div', { class: 'view' }, h('header', { class: 'bar' }, h('div', { class: 'row' }, h('h1', { class: 'ttl' }, 'Intelligence'), h('span', { class: 'grow' }),
+      h('span', { class: 'asof' }, fmtDay(P().asOf)))),
+    ctx.intel ? ctx.intel.mobile({ tabs: ['compare', 'trends', 'skills'], tab: U.intel, onTab: (k) => { U.intel = k; prefs.pick.intelligence = k; savePrefs(prefs); } }) : null);
   }
 
   // ---------- COMPANY PROFILE ----------
@@ -621,9 +694,15 @@ export async function startMobile(ctx) {
       h('div', { class: 'rb' }, eligBadges(e, true),
         j.state === 'closed' ? null : h('span', { class: 'ra' },
           j.id ? h('button', { class: 'ab sm', type: 'button', title: 'Read the full posting', 'aria-label': 'Read', onclick: () => ai.openPosting(j.id) }, icon('doc')) : null,
+          ctx.tracker && !ap ? saveIcon(jobFrom(j, { company: c.id, companyName: c.name })) : null,
           h('button', { class: 'ab sm', type: 'button', title: 'Check your résumé against this posting in Éleve', onclick: () => eleve(j, c.name, j.url) }, 'Éleve'),
           h('button', { class: 'ab sm', type: 'button', 'aria-pressed': String(ap), 'aria-label': ap ? 'Applied' : 'Mark applied', onclick: () => { markApplied({ id: j.id ?? null, title: j.title, company: c.id, companyName: c.name, url: j.url, cats: j.cats ?? [] }, !ap); renderProfile(); } }, icon('check'), ap ? 'Applied' : null),
           hid ? h('button', { class: 'ab sm', type: 'button', title: 'You reported or hid this role. Show it again in this browser; a GitHub issue stays open.', onclick: () => { ctx.unhide({ id: j.id ?? null, url: j.url }); renderProfile(); } }, 'Show again') : null)));
+  }
+  function saveIcon(job) {
+    const sv = !!ctx.tracker.get(job)?.savedAt;
+    return h('button', { class: 'ab sm', type: 'button', 'aria-pressed': String(sv), 'aria-label': sv ? 'Saved in Applications' : 'Save to Applications', title: sv ? 'Saved in Applications. Tap to unsave.' : 'Save it to Applications without applying',
+      onclick: () => { ctx.tracker.setSaved(job, !sv); renderProfile(); } }, icon('star', sv));
   }
   function openCompany(id) { location.hash = encodeURIComponent(id); }
   function closeCompany() {
@@ -666,7 +745,10 @@ export async function startMobile(ctx) {
         h('p', { class: 'keyline' }, d.hasKey ? `Key saved · ${d.summary}` : 'No key saved.'),
         h('button', { class: 'more', type: 'button', onclick: () => { closeSheet(); ai.openSettings(d.hasKey ? undefined : 'key'); } }, d.hasKey ? 'Claude settings, about you, spend and backup' : 'Add API key and full profile')),
       h('div', { class: 'fld' }, h('span', { class: 'lbl sm' }, 'Owner'),
-        h('button', { class: 'more', type: 'button', onclick: () => { closeSheet(); owner.open(); } }, owner.signedIn ? 'Admin' : 'Owner sign-in')),
+        h('button', { class: 'more', type: 'button', onclick: () => { closeSheet(); owner.open(); } }, owner.signedIn ? 'Admin' : 'Owner sign-in'),
+        // The Research panel (owner/research.js) is loaded for the signed-in owner only.
+        owner.signedIn && ctx.openResearch ? h('button', { class: 'more', type: 'button', style: { marginTop: '8px' }, onclick: () => { closeSheet(); ctx.openResearch(); } }, '🔎 Research') : null),
+      ctx.hooks?.help ? h('button', { class: 'more', type: 'button', onclick: () => { closeSheet(); ctx.hooks.help(); } }, 'How to use Borderless') : null,
       h('p', { class: 'hint' }, 'Everything here is saved in this browser only and shared with the desktop layout.'),
       h('div', { class: 'setlinks' }, h('a', { href: '/about' }, 'About'), h('a', { href: '/privacy' }, 'Privacy'), h('a', { href: 'https://github.com/ba5eem/borderless', target: '_blank', rel: 'noopener noreferrer' }, 'Source')));
     sheet.scrollTop = keepY;
@@ -679,8 +761,8 @@ export async function startMobile(ctx) {
   const scrollY = {};
   let cur = null;
   function drawTabs() {
-    tabbar.replaceChildren(...TABS.map(([k, t]) => h('button', { type: 'button', 'aria-current': U.tab === k ? 'page' : null, onclick: () => go(k) },
-      icon(k === 'watchlist' ? 'star' : k), t)));
+    tabbar.replaceChildren(...TABS.map(([k, t]) => h('button', { type: 'button', 'data-area': k, 'aria-current': U.tab === k ? 'page' : null, onclick: () => go(k) },
+      icon(TAB_ICON[k]), h('span', { class: 'tl' }, t))));
   }
   function go(tab) {
     if (location.hash.slice(1) !== tab) location.hash = tab; else route();
@@ -699,7 +781,7 @@ export async function startMobile(ctx) {
   }
   function render(animate = true) {
     cur?.cleanup?.();
-    cur = { pulse: pulseView, matrix: matrixView, matches: matchesView, watchlist: watchView }[U.tab]();
+    cur = { discover: discoverView, watchlist: watchView, opportunities: oppView, applications: appsView, intelligence: intelView }[U.tab]();
     if (!animate) cur.style.animation = 'none';
     shell.replaceChildren(cur);
     drawTabs();
@@ -707,14 +789,23 @@ export async function startMobile(ctx) {
   function route() {
     let hash = '';
     try { hash = decodeURIComponent(location.hash.slice(1)); } catch { hash = ''; }
+    // Links and the iOS app may still use the tabs from before the areas.
+    if (LEGACY_TABS[hash]) {
+      if (hash === 'matches') U.opp = 'matches';
+      hash = LEGACY_TABS[hash];
+      history.replaceState(history.state, '', '#' + hash);
+    }
     if (!TABS.some(([k]) => k === hash) && byId().has(hash)) {
       if (!cur) render(false);
       if (profId !== hash) { profId = hash; Object.assign(PS, { remoteOnly: true, roleCat: 'all', lim: 25, showClosed: false }); renderProfile(); profEl.scrollTop = 0; }
       profEl.classList.add('open'); document.documentElement.style.overflow = 'hidden';
       return;
     }
+    const closed = profId;
     if (profId) hostEl.querySelector(':scope > [slot=ctools]')?.remove();
     profEl.classList.remove('open'); document.documentElement.style.overflow = ''; profId = null;
+    // Back from a profile: the row you opened it from has the focus again, where you left it.
+    if (closed) shell.querySelector(`[data-co="${CSS.escape(closed)}"]`)?.focus({ preventScroll: true });
     const tab = TABS.some(([k]) => k === hash) ? hash : U.tab;
     if (tab !== U.tab || !cur) {
       if (cur) scrollY[U.tab] = window.scrollY;
@@ -748,10 +839,41 @@ export async function startMobile(ctx) {
   await cssReady;
   root.append(shell, tabbar, profEl, scrim, sheet);
   ctx.app.replaceChildren(hostEl, ai.dialog, ai.postingDialog, owner.dialog);
+  // Coming from the desktop layout (a rotation or a resize, #149): the same area and view, the
+  // company you had opened, the same rows in view and the same focus.
+  const hand = ctx.handoff;
+  if (hand) {
+    if (TABS.some(([k]) => k === hand.area)) U.tab = hand.area;
+    if (areaOf(hand.view) === 'opportunities') U.opp = hand.view;
+    if (areaOf(hand.view) === 'intelligence') U.intel = hand.view;
+    history.replaceState(null, '', '#' + encodeURIComponent(hand.sel && byId().has(hand.sel) ? hand.sel : U.tab));
+  }
   route();
+  if (hand) restore(hand);
+
+  function restore({ anchor, focus }) {
+    const find = (id) => shell.querySelector(`[data-co="${CSS.escape(id)}"]`);
+    if (anchor && U.tab === 'discover' && list().some((c) => c.id === anchor)) {
+      let el = find(anchor);
+      for (let more = shell.querySelector('.mxfoot .more'); !el && more && !more.hidden; el = find(anchor)) more.click();
+      if (el) window.scrollTo(0, Math.max(0, el.getBoundingClientRect().top + window.scrollY - (shell.querySelector('.mxh')?.offsetHeight ?? 30)));
+    }
+    const f = focus ?? '';
+    const el = f === 'search' ? shell.querySelector('input[type=search]') : f.startsWith('co:') ? find(f.slice(3)) : f.startsWith('area:') ? tabbar.querySelector(`[data-area="${CSS.escape(f.slice(5))}"]`) : null;
+    el?.focus({ preventScroll: true });
+  }
 
   return {
     update,
+    go,
+    /** What to carry to the desktop layout when the breakpoint is crossed. */
+    handoff() {
+      const a = root.activeElement;
+      const focus = a?.type === 'search' ? 'search' : a?.dataset?.co ? `co:${a.dataset.co}` : a?.dataset?.area ? `area:${a.dataset.area}` : null;
+      const anchor = U.tab === 'discover' ? [...shell.querySelectorAll('[data-co]')].find((r) => r.getBoundingClientRect().bottom > 60)?.dataset.co ?? null : null;
+      const view = U.tab === 'opportunities' ? U.opp : U.tab === 'intelligence' ? U.intel : U.tab === 'discover' ? null : U.tab;
+      return { area: U.tab, view, sel: profId, anchor, focus };
+    },
     open: (id) => { closeSheet(); openCompany(id); },
     onDetail(id) {
       if (profId === id) { const py = profEl.scrollTop; renderProfile(); profEl.scrollTop = py; }

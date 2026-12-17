@@ -360,3 +360,18 @@ textarea.note { width: 100%; min-height: 64px; margin-top: 8px; background: var(
 .shell::before { content: ''; position: fixed; z-index: 15; top: 0; left: 0; right: 0; height: var(--sat); background: var(--bg); }
 .ab { white-space: nowrap; }
 @media (max-width: 359px) { .acts .wide { display: none; } }
+
+/* ---------- five areas (#147, #149) ---------- */
+.tabbar { grid-template-columns: repeat(5, 1fr); }
+.tabbar button { font: 500 10.5px/1.1 'Archivo', sans-serif; letter-spacing: 0; text-transform: none; padding: 0 2px; }
+.tabbar .tl { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 359px) { .tabbar button { font-size: 9.5px; } .brand { font-size: 17px; } .brand + .cnt { display: none; } }
+.brand + .cnt { font-size: 11.5px; color: var(--mut); align-self: flex-end; margin-bottom: 2px; }
+.bar .row ::slotted(.newjobs-btn) { min-height: 32px; }
+.mxctl .fbtn.charts { flex: none; height: 40px; }
+.mxctl .se { height: 40px; }
+.charts { border-bottom: 1px solid var(--line); }
+.acts.acts2 { margin-top: 6px; }
+/* The desktop's Opportunities and Applications elements, shown through slots (app.css styles them) */
+.lightwrap { min-height: 40vh; }
+::slotted(.opps), ::slotted(.apps) { display: block; }

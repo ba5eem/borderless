@@ -195,6 +195,9 @@ function open(job, { tracker, onChange, reason: preset = null }) {
 }
 
 /** The Report button of a job row. Shows as pressed once you have reported the role. */
+/** The report dialog on its own, for layouts with their own buttons (the phone, #149). */
+export const openReport = (job, ctx) => open(job, ctx);
+
 export function reportButton(job, ctx) {
   const rep = ctx.tracker.get(job)?.reported;
   return h('button', { class: 'jb rep', type: 'button', 'aria-pressed': String(!!rep),
