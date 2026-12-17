@@ -15,8 +15,8 @@ import { applyBoardScan } from '../src/scan.js';
 import { createServer } from '../src/server.js';
 import { createAuth, rateLimiter } from '../src/auth.js';
 import { createReports, issueFor, REASONS, reportKey, reportMarker, MAX_URL } from '../src/reports.js';
-import { REASONS as WEB_REASONS, issueLink } from '../../web/report.js';
-import { autoApplied } from '../../web/tracker.js';
+import { REASONS as WEB_REASONS, issueLink, issueDraft, submitReport, isSending, validRepo } from '../../web/report.js';
+import { autoApplied, createTracker, jobKey, hiddenByYou } from '../../web/tracker.js';
 import { summarize } from '../../web/stats.js';
 import { THEMES } from '../../web/themes.js';
 
@@ -50,6 +50,86 @@ test('the fallback link is a pre-filled GitHub issue with the same labels', () =
   assert.equal(u.searchParams.get('labels'), 'from-app,bad-listing,listing:closed');
   assert.match(u.searchParams.get('title'), /^Bad listing \(closed\): Engineer at Acme$/);
   assert.match(u.searchParams.get('body'), /Borderless posting id: `7`/);
+});
+
+test('the draft goes to the configured repository and keeps private results private', () => {
+  const job = { id: 7, title: 'Engineer', companyName: 'Acme', url: 'https://jobs.test/7' };
+  assert.equal(new URL(issueLink(job, 'closed', '', { repo: 'someone/fork' })).pathname, '/someone/fork/issues/new');
+  for (const bad of ['', 'evil.test/x/y', '../x', null]) assert.equal(validRepo(bad), 'ba5eem/borderless');
+  assert.equal(new URL(issueLink(job, 'closed', '', { repo: 'evil.test/x/y' })).pathname, '/ba5eem/borderless/issues/new');
+  // A role from your own research: its link is left out unless you add it.
+  const found = { id: null, key: 'url:https://board.test/secret', source: 'jobicy', title: 'Writer', companyName: 'Elsewhere', url: 'https://board.test/secret' };
+  assert.ok(!issueDraft(found, 'hybrid', 'note').body.includes('board.test'));
+  assert.ok(!new URL(issueLink(found, 'hybrid', '')).searchParams.get('body').includes('board.test'));
+  assert.ok(issueDraft(found, 'hybrid', '', { includeLink: true }).body.includes('https://board.test/secret'));
+  assert.match(issueDraft(found, 'other', 'it is a pool').body, /Note: it is a pool/);
+});
+
+test('roles sharing a careers page link are tracked apart; old shared records move only by name', async () => {
+  const page = 'https://acme.test/careers';
+  const A = { id: null, title: 'Support Lead', company: 'acme', url: page, sharedUrl: true };
+  const B = { ...A, title: 'Designer' };
+  assert.notEqual(jobKey(A), jobKey(B));
+  assert.equal(jobKey({ ...A, title: 'support  lead' }), jobKey(A));
+  assert.equal(jobKey({ id: 5, url: page, sharedUrl: true }), '5');
+  const T = createTracker();
+  T.setReported(A, { reason: 'hybrid', at: 'x', issue: null, manual: true });
+  T.prep(B);
+  assert.ok(T.get(A).reported && !T.get(B).reported);
+  assert.ok(T.get(B).prepAt && !T.get(A).prepAt);
+  // A record from before, kept under the page link: it goes to the role it names, and only that one.
+  T.data.jobs[`url:${page}`] = { key: `url:${page}`, title: 'Engineer', appliedAt: 'unknown' };
+  assert.equal(T.get({ ...A, title: 'Recruiter' }), null);
+  assert.ok(T.data.jobs[`url:${page}`], 'an ambiguous old record is left for review');
+  assert.equal(T.get({ ...A, title: 'Engineer' }).appliedAt, 'unknown');
+  assert.equal(T.data.jobs[`url:${page}`], undefined);
+});
+
+test('reported and hidden roles are hidden alike, and come back together', () => {
+  assert.equal(hiddenByYou(null), false);
+  assert.equal(hiddenByYou({ reported: { reason: 'hybrid' } }), true);
+  assert.equal(hiddenByYou({ hiddenAt: '2026-12-17' }), true);
+  const T = createTracker();
+  const board = { id: 3, title: 'Board role' }, page = { id: null, title: 'Page role', company: 'acme', url: 'https://acme.test/jobs', sharedUrl: true };
+  const found = { id: null, key: 'url:https://board.test/9', source: 'jobicy', title: 'Found role', url: 'https://board.test/9' };
+  T.setReported(board, { reason: 'onsite' }); T.setHidden(page, true); T.setReported(found, { reason: 'closed' });
+  assert.deepEqual([board, page, found].map(T.isHidden), [true, true, true]);
+  assert.equal(T.isHidden({ id: 4 }), false);
+  for (const j of [board, page, found]) T.setHidden(j, false);
+  assert.deepEqual([board, page, found].map(T.isHidden), [false, false, false]);
+  assert.equal(T.get(board).reported, undefined, 'showing it again forgets the report here');
+});
+
+test('a report sends what the form said when sent, and its answer lands on its own role', async () => {
+  const T = createTracker();
+  const A = { id: 11, title: 'A' }, B = { id: 12, title: 'B' };
+  let answer;
+  const sent = [];
+  const post = (payload) => { sent.push(payload); return new Promise((res) => { answer = res; }); };
+  const form = { reason: 'hybrid', note: ' three days ' };
+  const p = submitReport(A, form, { tracker: T, post });
+  form.reason = 'duplicate'; form.note = 'changed'; // edits while it sends change nothing
+  assert.equal(isSending(A), true);
+  assert.equal(submitReport(A, form, { tracker: T, post }), p, 'reopening the role while it sends does not send again');
+  assert.deepEqual(sent, [{ id: 11, reason: 'hybrid', note: 'three days' }]);
+  T.setHidden(B, true); // another role, meanwhile
+  answer({ status: 201, data: { issue: { number: 9, url: 'https://github.com/o/r/issues/9' } } });
+  const r = await p;
+  assert.equal(r.ok, true);
+  assert.deepEqual([T.get(A).reported.reason, T.get(A).reported.issue, T.get(A).reported.number], ['hybrid', 'https://github.com/o/r/issues/9', 9]);
+  assert.equal(T.get(B).reported, undefined);
+  assert.equal(isSending(A), false);
+
+  // A failure, a refused login or a blocked server: nothing is marked, and it can be sent again.
+  for (const status of [0, 401, 503]) {
+    const f = await submitReport(B, { reason: 'closed', note: 'gone' }, { tracker: T, post: async () => ({ status, data: { error: 'no' } }) });
+    assert.equal(f.ok, false);
+    assert.deepEqual([f.reason, f.note], ['closed', 'gone']);
+    assert.equal(T.get(B).reported, undefined);
+  }
+  const ok = await submitReport(B, { reason: 'closed', note: '' }, { tracker: T, post: async () => ({ status: 200, data: { issue: { number: 4, url: 'javascript:alert(1)' }, already: true } }) });
+  assert.equal(ok.ok, true);
+  assert.equal(T.get(B).reported.issue, null, 'only a web link is kept');
 });
 
 test('opening a posting with Apply is not an application', () => {
@@ -358,5 +438,6 @@ test('a report from before role keys still counts for the same link and title on
 
 test('health tells the app which repository pre-filled reports go to', { skip }, async () => {
   assert.equal((await call('GET', '/health')).json.reports.repo, 'o/r');
-  assert.equal(createReports(db, { token: '', repo: 'not a repo' }).repo, 'ba5eem/borderless');
+  for (const repo of ['not a repo', 'o/..', '../r']) assert.equal(createReports(db, { token: 't', repo }).repo, 'ba5eem/borderless');
+  assert.equal(createReports(db, { token: 't', repo: 'o/..' }).configured, false);
 });

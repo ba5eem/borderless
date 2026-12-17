@@ -25,7 +25,8 @@ export const REASONS = {
 };
 export const LABELS = ['from-app', 'bad-listing'];
 export const DEFAULT_REPO = 'ba5eem/borderless';
-const REPO_RE = /^[\w.-]+\/[\w.-]+$/;
+// owner/name as GitHub allows them; no '.' or '..' that could step out of the path.
+const REPO_RE = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/(?!\.\.?$)[\w.-]{1,100}$/;
 // Links are kept whole: cutting one could make two roles one (issue #141). Longer ones are refused.
 export const MAX_URL = 2000;
 
