@@ -376,3 +376,5 @@ textarea.note { width: 100%; min-height: 64px; margin-top: 8px; background: var(
 .lightwrap { min-height: 40vh; }
 ::slotted(.opps), ::slotted(.apps) { display: block; }
 @media (max-width: 419px) { .brand { font-size: 17px; } .brand + .cnt { display: none; } }
+.bar .row .brand { overflow: hidden; } /* never under the header buttons */
+@media (max-width: 359px) { .brand { font-size: 16px; } .bar .row .brand span { display: none; } }
