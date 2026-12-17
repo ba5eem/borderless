@@ -21,12 +21,13 @@ import { createTracker } from './tracker.js';
 import { jobFrom, PLATFORM, companyAts, freshClass, ageText, factChips, jobActions, appliedBefore, limitFits, isRemoteRole, postedLabel, coverageText } from './jobui.js';
 import { createThemes } from './themes.js';
 import { createStats } from './stats.js';
-import { createApplications } from './applications.js';
+import { createApplications, workspace } from './applications.js';
 import { createViews, VIEWS } from './views.js';
 import { startMobile } from './mobile.js';
 import { createOpportunities } from './opportunities.js';
 import { createIntel, INTEL_VIEWS } from './intel.js';
 import { companyEvidence, evidenceShort } from './evidence.js';
+import { createNav, areaOf, viewFor, loadPrefs, popover, keepHandoff, takeHandoff, filtersFrom } from './nav.js';
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const SIZES = ['1-10', '11-50', '51-250', '251-1000', '1001-5000', '5001-10000', '10000+', 'unknown'];
@@ -102,7 +103,7 @@ const detailFailed = new Set(); // ids whose detail fetch failed: shown with Ret
 const FILTERS = { q: '', fStatus: 'all', fCat: 'all', fTech: 'all', fSize: 'all', fRemote: 'all', fAts: 'all', fWatch: false, fWarn: false, fHiring: false, sort: 'open' };
 const S = { ...FILTERS, view: 'matrix', sel: null, lim: 60, dem: 'shown', remoteOnly: true, hideApplied: false, showClosed: false, roleCat: 'all', showLimited: false, showReported: false };
 // Views that list roles rather than companies: the company panel follows your clicks there.
-const jobsView = () => S.view === 'matches' || S.view === 'opportunities';
+const jobsView = () => S.view === 'matches' || S.view === 'opportunities' || S.view === 'applications';
 const activeFilters = () => Object.keys(FILTERS).filter((k) => S[k] !== FILTERS[k]);
 
 function derive(c) {
@@ -164,7 +165,17 @@ function buildHeader() {
     sels,
     count: h('span', { class: 'm mut asof' }),
     growth: h('span', { class: 'growth-slot' }),
+    moreN: h('span', { class: 'm n' }),
   };
+  // Stack, size, remote model and job system fold into "Filters" (#147); the note under the
+  // header still names every filter that is on.
+  hdr.more = popover(['Filters', hdr.moreN], [
+    h('span', { title: 'Tech tags from the seed list' }, sel('Tech stack', 'fTech', [['all', 'Any stack'], ...techs.map((t) => [t, t])])),
+    h('span', { title: 'Company size band (employees)' }, sel('Company size', 'fSize', [['all', 'Any size'], ...SIZES.map((s) => [s, s])])),
+    h('span', { title: 'How the company says it works. Hybrid companies are not listed: Borderless is remote-only.' }, sel('Remote model', 'fRemote', REMOTE_FILTER)),
+    h('span', { title: 'The job system applications go through (Greenhouse, Lever, Ashby…), from the board Borderless reads or the careers link' },
+      sel('Job system', 'fAts', [['all', 'Any job system'], ...Object.keys(atsCount).sort((a, b) => atsCount[b] - atsCount[a]).map((k) => [k, `${PLATFORM[k] ?? k} · ${atsCount[k]}`]), ['none', 'Careers page only']])),
+  ], { cls: 'morefilt', label: 'More filters: stack, size, remote model, job system' });
   return h('header', null,
     h('span', { class: 'brand' }, 'BORDERLESS ', h('span', null, 'PULSE')),
     hdr.growth,
@@ -172,12 +183,10 @@ function buildHeader() {
     hdr.segs,
     h('span', { title: 'Companies with open roles of this kind right now. Read from job titles, no AI.' },
       sel('Role type', 'fCat', [['all', 'Any role type'], ...CATEGORIES.filter((c) => catCount[c.key]).map((c) => [c.key, `${c.label} · ${catCount[c.key]}`])])),
-    h('span', { title: 'Tech tags from the seed list' }, sel('Tech stack', 'fTech', [['all', 'Any stack'], ...techs.map((t) => [t, t])])),
-    h('span', { title: 'Company size band (employees)' }, sel('Company size', 'fSize', [['all', 'Any size'], ...SIZES.map((s) => [s, s])])),
-    h('span', { title: 'How the company says it works. Hybrid companies are not listed: Borderless is remote-only.' }, sel('Remote model', 'fRemote', REMOTE_FILTER)),
-    h('span', { title: 'The job system applications go through (Greenhouse, Lever, Ashby…), from the board Borderless reads or the careers link' },
-      sel('Job system', 'fAts', [['all', 'Any job system'], ...Object.keys(atsCount).sort((a, b) => atsCount[b] - atsCount[a]).map((k) => [k, `${PLATFORM[k] ?? k} · ${atsCount[k]}`]), ['none', 'Careers page only']])),
+    hdr.more,
     hdr.togs,
+    // Saved searches (#151) plug in here: fill this slot, or set hooks.savedSearches (see start()).
+    savedSlot,
     hdr.clear,
     hdr.count);
 }
@@ -191,6 +200,9 @@ function renderHeader(list) {
   const search = document.querySelector('header .search');
   if (search && search.value !== S.q) search.value = S.q;
   const act = activeFilters();
+  const adv = ['fTech', 'fSize', 'fRemote', 'fAts'].filter((k) => S[k] !== FILTERS[k]).length;
+  hdr.moreN.textContent = adv ? ` ${adv}` : '';
+  hdr.more.summaryEl.classList.toggle('on', adv > 0);
   hdr.clear.textContent = act.length ? `✕ Clear ${act.length} filter${act.length === 1 ? '' : 's'}` : 'No filters';
   hdr.clear.disabled = !act.length;
   hdr.clear.title = act.length ? 'Reset search, status, role type, stack, size, remote model, job system, toggles and sort' : 'Nothing to clear';
@@ -285,7 +297,7 @@ function matrix(list) {
   const rows = list.slice(0, S.lim).map((c) => {
     const f = freshness(c);
     // The whole row opens the company (issue #59); the name stays a real button for keyboards.
-    return h('tr', { class: (c.id === S.sel ? 'sel ' : '') + (mine.watch[c.id] ? 'w ' : '') + statusCls(c), onclick: (e) => { if (!e.target.closest('button, a')) select(c.id); } },
+    return h('tr', { 'data-co': c.id, class: (c.id === S.sel ? 'sel ' : '') + (mine.watch[c.id] ? 'w ' : '') + statusCls(c), onclick: (e) => { if (!e.target.closest('button, a')) select(c.id); } },
       h('th', { scope: 'row' }, h('button', { class: 'rn', onclick: () => select(c.id), title: `${c.name} · ${STATUS[c.status]?.label ?? 'status unknown'}${c.conf ? `, ${c.conf} confidence` : ''}. Click for details.` }, h('span', { class: 'cg' }), h('span', { class: 't' }, c.name), flagEl(c.hq))),
       h('td', { class: 'pad', title: `${f.tip}. A longer bar is more recent. ${companyEvidence(c, P.asOf).notes.join(' ')}` }, h('div', { class: 'fr ' + f.cls }, h('span', { style: { width: f.w + '%' } })), h('div', { class: 'evy m' }, c.updated ? `${c.updated.slice(0, 4)}${c.conf ? ' · ' + c.conf : ''}` : c.status ? 'undated' : 'none')),
       h('td', { class: 'c', title: c.size === 'unknown' ? 'Company size not known' : `Size: ${c.size} employees` }, pips(c.sizeIdx === 7 ? 0 : c.sizeIdx + 1, 7)),
@@ -574,7 +586,7 @@ async function loadDetail(id, { retry = false } = {}) {
 
 // ---------- app ----------
 let opps = null;
-let topEl, mainEl, viewEl, noteEl, intel = null, ai = null, owner = null, tour = null, layout = null, newJobs = null, stats = null, focus = null, research = null, mobile = null;
+let topEl, mainEl, noteEl, nav = null, apps = null, themes = null, intel = null, ai = null, owner = null, tour = null, layout = null, newJobs = null, stats = null, focus = null, research = null, mobile = null;
 const views = createViews({ select: (id) => select(id), isWatched: (id) => !!mine.watch[id], selected: () => S.sel, more: () => render(), monthLabel: (i) => monLabel(P.months[i]), evidence: (c) => evidenceShort(companyEvidence(c, P.asOf)) });
 /** Watchlist, Compare, Trends, Skills and the panel's evidence and consistency (intel.js). */
 function startIntel(rerender) {
@@ -590,18 +602,36 @@ function startIntel(rerender) {
   return intel.load();
 }
 // Phones and small tablets get the mobile layout (mobile.js) over the same state. Crossing the
-// breakpoint reloads the page in the other layout, keeping the filters for this tab.
+// breakpoint (#149) saves what is pending, then reloads the page in the other layout with the
+// filters, area, opened company, scroll and focus of this tab (nav.js).
 const MOBILE_Q = window.matchMedia('(max-width: 820px)');
-const FILTER_KEY = 'borderless.filters';
-function keepFilters() {
-  try { sessionStorage.setItem(FILTER_KEY, JSON.stringify(Object.fromEntries([...Object.keys(FILTERS), 'dem'].map((k) => [k, S[k]])))); } catch { /* private mode */ }
+const KEEP = [...Object.keys(FILTERS), 'dem'];
+let handoff = null, picked = false;
+async function flushSaves() {
+  clearTimeout(saveTimer);
+  await Promise.all([store.put('kv', 'mine', { ...mine }).catch(() => {}), tracker.flush?.()]).catch(() => {});
+}
+async function crossBreakpoint() {
+  // A note being typed is in `mine` already; a debounced save would be lost by the reload.
+  document.activeElement?.blur?.();
+  const state = mobile ? mobile.handoff() : desktopHandoff();
+  keepHandoff({ f: Object.fromEntries(KEEP.map((k) => [k, S[k]])), ...state });
+  await flushSaves();
+  location.reload();
+}
+/** What the desktop was showing: the company only if you opened it, the first row in view. */
+function desktopHandoff() {
+  const top = mainEl?.getBoundingClientRect().top ?? 0;
+  const anchor = [...(mainEl?.querySelectorAll('[data-co]') ?? [])].find((r) => r.getBoundingClientRect().bottom > top + 30)?.dataset.co ?? null;
+  const a = document.activeElement;
+  const focus = a?.matches?.('header .search') ? 'search' : a?.closest?.('[data-co]') ? `co:${a.closest('[data-co]').dataset.co}` : a?.dataset?.area ? `area:${a.dataset.area}` : null;
+  return { view: S.view, area: areaOf(S.view), sel: picked || pinned ? S.sel : null, anchor, focus, lim: S.lim };
 }
 function restoreFilters() {
-  try {
-    const saved = JSON.parse(sessionStorage.getItem(FILTER_KEY) ?? 'null');
-    sessionStorage.removeItem(FILTER_KEY);
-    if (saved && typeof saved === 'object') for (const k of [...Object.keys(FILTERS), 'dem']) if (typeof saved[k] === typeof S[k]) S[k] = saved[k];
-  } catch { /* ignore */ }
+  handoff = takeHandoff();
+  // Before areas the handoff was the filters alone.
+  const f = handoff?.f ?? handoff;
+  Object.assign(S, filtersFrom(f, S, KEEP));
 }
 // Opening a company the filters hide (from the Watchlist, New jobs, Stats...) is a visit on
 // purpose (issue #136): it stays open with a way back to the list as it was, until the filters
@@ -614,9 +644,9 @@ function select(id, { push = true } = {}) {
     if (pinned === null) back = { id: S.sel, scroll: mainEl?.scrollTop ?? 0 };
     pinned = id;
   } else if (!outside) { pinned = null; back = null; }
-  S.sel = id; S.roleLim = 40; S.showClosed = false;
-  if (outside && push) history.pushState(null, '', '#' + encodeURIComponent(id));
-  else history.replaceState(null, '', '#' + encodeURIComponent(id));
+  S.sel = id; S.roleLim = 40; S.showClosed = false; picked = true;
+  if (outside && push) history.pushState({ view: S.view }, '', '#' + encodeURIComponent(id));
+  else history.replaceState(history.state, '', '#' + encodeURIComponent(id));
   render();
   if (window.matchMedia('(max-width: 1100px)').matches) asideEl.scrollIntoView({ behavior: 'smooth' });
 }
@@ -625,13 +655,28 @@ function goBack() {
   const b = back;
   pinned = null; back = null;
   S.sel = b?.id ?? null; S.roleLim = 40; S.showClosed = false;
-  history.replaceState(null, '', S.sel ? '#' + encodeURIComponent(S.sel) : location.pathname + location.search);
+  history.replaceState(history.state, '', S.sel ? '#' + encodeURIComponent(S.sel) : location.pathname + location.search);
   render();
   if (b) mainEl.scrollTop = b.scroll;
   mainEl.querySelector('tr.sel .rn')?.focus({ preventScroll: true });
 }
+/**
+ * Switches view or area (#147). Filters, the open company and its panel stay; each view keeps
+ * its own scroll, and browser Back returns to the view before.
+ */
+const viewScroll = {};
+function goView(view, { push = true } = {}) {
+  if (view === S.view) return;
+  viewScroll[S.view] = mainEl?.scrollTop ?? 0;
+  nav?.remember(view);
+  if (push) history.pushState({ view }, '', location.href);
+  set({ view });
+  if (mainEl) mainEl.scrollTop = viewScroll[view] ?? 0;
+}
 function set(patch) {
   if (Object.keys(patch).some((k) => k in FILTERS)) { pinned = null; back = null; }
+  // The tour and links set a view directly; remember it as if chosen (#147).
+  if (patch.view && patch.view !== S.view) nav?.remember(patch.view);
   if ('fCat' in patch) S.roleCat = patch.fCat; // the role type you filter by carries into the company panel (#150)
   Object.assign(S, patch); render();
 }
@@ -649,7 +694,7 @@ function renderNote(list) {
   const roles = S.q.trim() && S.view !== 'opportunities' ? opps?.count(S.q) : null;
   noteEl.replaceChildren(h('span', null, h('strong', null, `Showing ${list.length} of ${C.length} companies`), ' · ', act.map((k) => name[k]).filter(Boolean).join(' · ')),
     roles?.roles ? h('button', { class: 'lk', type: 'button', title: 'Search open roles by this title across every employer', onclick: () => { opps.search(S.q.trim()); set({ q: '', view: 'opportunities', lim: 60 }); } },
-      `${roles.roles} role${roles.roles === 1 ? '' : 's'} titled “${S.q.trim()}” at ${roles.employers} employer${roles.employers === 1 ? '' : 's'} →`) : null,
+      `${roles.roles} role${roles.roles === 1 ? '' : 's'} titled “${S.q.trim()}” at ${roles.employers} employer${roles.employers === 1 ? '' : 's'} →`) : '',
     h('button', { class: 'lk', type: 'button', onclick: () => set({ ...FILTERS, sort: S.sort, lim: 60 }) }, 'Clear filters'));
 }
 function render() {
@@ -660,25 +705,35 @@ function render() {
   // With no match at all the panel says so rather than keep the last company (#136).
   if (!jobsView() && S.sel !== pinned && !list.some((c) => c.id === S.sel)) {
     S.sel = list[0]?.id ?? null; S.roleLim = 40; S.showClosed = false;
-    history.replaceState(null, '', S.sel ? '#' + encodeURIComponent(S.sel) : location.pathname + location.search);
+    history.replaceState(history.state, '', S.sel ? '#' + encodeURIComponent(S.sel) : location.pathname + location.search);
     asideEl.scrollTop = 0;
   }
   renderHeader(list);
   renderNote(list);
-  const panels = layout.arrange('top', { demand: () => demandPanel(list), watch: watchPanel, days: () => daysPanel(list) });
+  // The charts belong to Discover and fold away there; folding never changes the saved layout.
+  const charts = areaOf(S.view) === 'discover' && (nav.prefs.charts || layout.editing);
+  const panels = charts ? layout.arrange('top', { demand: () => demandPanel(list), watch: watchPanel, days: () => daysPanel(list) }) : [];
   topEl.hidden = !panels.length;
   // A variable, not an inline grid, so the narrow-screen rule can still stack the panels (#101).
   topEl.style.setProperty('--top-cols', panels.map(([id]) => (id === 'demand' ? 'minmax(0, 1.35fr)' : 'minmax(0, 1fr)')).join(' '));
   topEl.replaceChildren(...panels.map(([, make]) => make()));
   layout.decorate(topEl, 'top');
-  // Watchlist, Compare, Trends, Skills (intel.js) and Opportunities sit next to the other views until #147.
-  const OPPS = ['opportunities', 'Opportunities', 'Search open roles by title across every employer. No key needed.'];
-  viewEl.replaceChildren(...[...VIEWS, ...INTEL_VIEWS, ['matches', '✦ Matches', 'Roles that fit your profile, with why: free filters, and Claude scores with your API key'], OPPS].map(([k, t, tip]) =>
-    h('button', { class: 'sg sm' + (S.view === k ? ' on' : ''), 'aria-pressed': String(S.view === k), title: tip, onclick: () => set({ view: k }) }, intel ? intel.label(k, t) : t)));
-  mainEl.setAttribute('aria-label', S.view === 'matches' ? 'Roles matched to your profile' : S.view === 'opportunities' ? 'Open roles across employers' : [...VIEWS, ...INTEL_VIEWS].find(([k]) => k === S.view)?.[2] ?? 'Company hiring matrix');
-  const body = S.view === 'matches' && ai ? ai.matchesView() : S.view === 'opportunities' && opps ? opps.view() : intel?.views[S.view] ? intel.views[S.view](list) : views[S.view] ? views[S.view](list) : matrix(list);
-  mainEl.replaceChildren(...[body].flat(Infinity).filter(Boolean));
+  nav.render();
+  mainEl.setAttribute('aria-label', S.view === 'matches' ? 'Roles matched to your profile' : S.view === 'opportunities' ? 'Open roles across employers' : S.view === 'applications' ? 'Your applications' : [...VIEWS, ...INTEL_VIEWS].find(([k]) => k === S.view)?.[2] ?? 'Company hiring matrix');
+  const body = S.view === 'matches' && ai ? ai.matchesView() : S.view === 'opportunities' && opps ? opps.view() : S.view === 'applications' && apps ? appsView()
+    : intel?.views[S.view] ? intel.views[S.view](list) : views[S.view] ? views[S.view](list) : matrix(list);
+  // The Claude key prompt and run status sit with the roles they are about, not above every view.
+  const runbar = areaOf(S.view) === 'opportunities' && ai ? ai.bar : null;
+  mainEl.replaceChildren(...[runbar, body].flat(Infinity).filter(Boolean));
   renderAside();
+}
+
+/** The Applications area: the workspace (applications.js) with Stats and Focus in the bar. */
+function appsView() {
+  apps.render();
+  return h('div', { class: 'apps-view' },
+    h('div', { class: 'vhead' }, h('strong', null, 'Applications'), h('span', { class: 'mut' }, ' · kept in this browser only. Only roles you confirm count as applied; opening or saving one never does.')),
+    apps.el);
 }
 
 async function fetchPulse() {
@@ -707,17 +762,24 @@ async function start() {
   }
   C = P.companies.map(derive);
   restoreFilters();
-  MOBILE_Q.addEventListener('change', () => { keepFilters(); location.reload(); });
+  // Desktop opens on employer data, in the Discover view you used last (#147).
+  S.view = viewFor('discover', loadPrefs());
+  MOBILE_Q.addEventListener('change', () => { crossBreakpoint(); });
   if (MOBILE_Q.matches) { await startPhone(app); return; }
+  if (handoff?.view) S.view = handoff.view;
   installTips();
   layout = createLayout({ onChange: () => render() });
   await layout.load().catch(() => {});
   globe = createGlobe();
   let fromHash = '';
   try { fromHash = decodeURIComponent(location.hash.slice(1)); } catch { fromHash = ''; }
+  if (handoff?.sel) fromHash = handoff.sel;
   S.sel = C.find((c) => c.id === fromHash)?.id ?? filtered()[0]?.id ?? null;
+  picked = S.sel === fromHash;
+  history.replaceState({ view: S.view }, '', S.sel ? '#' + encodeURIComponent(S.sel) : location.pathname + location.search);
   if (S.sel && !filtered().some((c) => c.id === S.sel)) pinned = S.sel; // a shared link opens that company
-  window.addEventListener('popstate', () => {
+  window.addEventListener('popstate', (e) => {
+    if (e.state?.view && e.state.view !== S.view) goView(e.state.view, { push: false });
     let id = '';
     try { id = decodeURIComponent(location.hash.slice(1)); } catch { /* ignore */ }
     if (pinned !== null && (!id || id === back?.id)) goBack();
@@ -738,7 +800,6 @@ async function start() {
   });
   await startIntel(() => render()).catch(() => {});
   topEl = h('div', { class: 'top' });
-  viewEl = h('div', { class: 'segs', role: 'group', 'aria-label': 'View' });
   noteEl = h('div', { class: 'fnote', role: 'status', hidden: true });
   mainEl = h('section', { class: 'main', 'aria-label': 'Company hiring matrix' });
   asideEl = h('aside', { 'aria-label': 'Company detail' });
@@ -749,13 +810,15 @@ async function start() {
     openPosting: (id) => ai.openPosting(id), tracker, profile: () => ai?.profile, onChange: () => { syncApplied(); renderAside(); },
   });
   stats = createStats({ tracker, companyName, selectCompany: (id) => select(id) });
-  // Applications (#154): a dialog behind a button next to Stats for now; #147 moves it to a view.
-  const apps = createApplications({ tracker, companyName, selectCompany: (id) => select(id), openPosting: (id) => ai.openPosting(id) });
-  const themes = createThemes({ onChange: () => globe?.redraw() });
+  // Applications (#154) is its own area (#147); its reminders open it there.
+  apps = createApplications({ tracker, companyName, selectCompany: (id) => select(id), openPosting: (id) => ai.openPosting(id), openView: () => { goView('applications'); return true; } });
+  themes = createThemes({ onChange: () => globe?.redraw() });
   focus = createFocus({ tracker, motive });
-  const tourBtn = h('button', { class: 'sg sm tour-btn', type: 'button', title: 'A short guided tour of this page', onclick: () => tour.start() }, '? How to use');
-  app.replaceChildren(buildHeader(), noteEl, h('div', { class: 'viewbar' }, viewEl, newJobs.button, apps.button, stats.button, focus.button, ownerSlot, ai.bar, layout.button, themes.button, tourBtn, owner.button), apps.banner, focus.banner, layout.editBar, topEl, h('div', { class: 'body' }, mainEl, layout.splitter, asideEl), footer(), newJobs.dialog, apps.dialog, stats.dialog, focus.dialog, ownerDialogs, ai.dialog, ai.postingDialog, owner.dialog, layout.dialog, themes.dialog);
+  nav = createDesktopNav();
+  if (hooks.savedSearches) savedSlot.replaceChildren(h('button', { class: 'sg sm', type: 'button', title: 'Your saved searches', onclick: (e) => hooks.savedSearches(e.currentTarget) }, '☆ Saved searches'));
+  app.replaceChildren(buildHeader(), noteEl, nav.el, apps.banner, focus.banner, layout.editBar, topEl, h('div', { class: 'body' }, mainEl, layout.splitter, asideEl), footer(), newJobs.dialog, apps.dialog, stats.dialog, focus.dialog, ownerDialogs, ai.dialog, ai.postingDialog, owner.dialog, layout.dialog, themes.dialog);
   render();
+  restoreView();
   await owner.init().catch(() => {});
   focus.init().catch(() => {});
   apps.init().catch(() => {});
@@ -763,6 +826,66 @@ async function start() {
   ai.init(mine, () => { save(); C = C.map((c) => derive(c)); }).catch((e) => console.error(e));
   // The tour goes first on a first visit; the new-jobs popup waits until it ends.
   setTimeout(async () => { await Promise.resolve(tour.maybeAutoStart()).catch(() => {}); await newJobs.init().catch(() => {}); ownerTools(); }, 400);
+}
+
+// Entry points other work plugs into, left empty here: first-visit setup and help (#148) and
+// saved searches (#151). help() replaces the tour in the More menu; savedSearches(anchor) adds a
+// "Saved searches" button next to the filters (desktop) and in the phone filter panel.
+const hooks = { help: null, savedSearches: null };
+const savedSlot = h('span', { class: 'saved-slot' });
+const help = () => (hooks.help ? hooks.help() : tour?.start());
+
+/** The area tabs, the views inside an area, and the More menu (nav.js, #147). */
+function createDesktopNav() {
+  const chartsBtn = h('button', { class: 'sg sm charts-btn', type: 'button', title: 'Show or fold the charts above the list. Folding them keeps your saved layout.', onclick: () => { n.setCharts(!n.prefs.charts); render(); } });
+  const item = (label, title, onclick) => h('button', { class: 'sg sm', type: 'button', title, onclick }, label);
+  const n = createNav({
+    view: () => S.view,
+    go: (v) => goView(v),
+    subs: {
+      ...Object.fromEntries(VIEWS.map(([k, t, tip]) => [k, [t, tip]])),
+      ...Object.fromEntries(INTEL_VIEWS.map(([k, t, tip]) => [k, [t, tip]])),
+      opportunities: ['Search roles', 'Search open roles by title across every employer. No key needed.'],
+      matches: ['✦ Matches', 'Roles that fit your profile, with why: free filters, and Claude scores with your API key'],
+    },
+    label: (area) => {
+      if (area === 'watchlist') return intel?.watchlist.count() || null;
+      if (area === 'applications') { const due = workspace(tracker.data).due.length; return due ? `${due} due` : null; }
+      return null;
+    },
+    tools: (area) => {
+      if (area === 'discover') {
+        chartsBtn.textContent = `${n.prefs.charts ? '▾' : '▸'} Charts`;
+        chartsBtn.setAttribute('aria-expanded', String(!!n.prefs.charts));
+        return chartsBtn;
+      }
+      if (area === 'applications') return [stats.button, focus.button];
+      return ai?.data.status === 'running' && area !== 'opportunities' ? ai.bar : null;
+    },
+    notify: [newJobs.button],
+    menu: [
+      item('✦ Claude settings', 'Your Claude API key, profile, spend and backups. Optional: nothing else needs a key.', () => ai.openSettings()),
+      themes.button, layout.button,
+      item('? How to use', 'A short guided tour of this page', help),
+      ownerSlot, owner.button,
+    ],
+  });
+  return n;
+}
+/** After a breakpoint crossing: the same rows in view and the same thing focused (#149). */
+function restoreView() {
+  const s = handoff;
+  handoff = null;
+  if (!s) return;
+  if (s.anchor) {
+    const i = filtered().findIndex((c) => c.id === s.anchor);
+    if (i >= S.lim) { S.lim = Math.ceil((i + 1) / 60) * 60; render(); }
+    mainEl.querySelector(`[data-co="${CSS.escape(s.anchor)}"]`)?.scrollIntoView({ block: 'start' });
+  }
+  const f = s.focus ?? '';
+  const el = f === 'search' ? document.querySelector('header .search') : f.startsWith('co:') ? mainEl.querySelector(`[data-co="${CSS.escape(f.slice(3))}"] .rn`)
+    : f.startsWith('area:') ? nav.el.querySelector(`[data-area="${CSS.escape(f.slice(5))}"]`) : null;
+  el?.focus({ preventScroll: true });
 }
 
 /** Adds a HiringCafe search's cost to this month's Claude spend (✦ Settings → Spend). */
@@ -785,15 +908,20 @@ async function ownerTools() {
     if (research) { research.stop(); research = null; ownerSlot.replaceChildren(); ownerDialogs.replaceChildren(); }
     return;
   }
-  if (research || ownerLoading || !newJobs) return;
+  if (research || !newJobs) return;
+  if (ownerLoading) return ownerLoading;
   ownerLoading = import('./owner/research.js').then(({ createResearch }) => {
     research = createResearch({ getKey: () => ai.apiKey, profile: () => ai.profile, newJobs, onSpend: addSpend, onCompanies: () => setTimeout(() => reloadPulse().catch(() => {}), 1500) });
     ownerSlot.replaceChildren(research.button);
     ownerDialogs.replaceChildren(research.dialog);
     return research.init();
   }).catch(() => {}).finally(() => { ownerLoading = null; });
+  return ownerLoading;
 }
-/** The mobile layout: same data, filters, watchlist, Claude layer and owner tools; no tour or globe. */
+/**
+ * The mobile layout: same data, filters, watchlist, Claude layer and owner tools, in the same
+ * five areas (#149); no tour, globe, layout editing or themes.
+ */
 async function startPhone(app) {
   document.documentElement.classList.add('mb');
   await loadMine().catch(() => {});
@@ -803,18 +931,38 @@ async function startPhone(app) {
   C = P.companies.map(derive);
   const companyName = (id) => C.find((c) => c.id === id)?.name ?? id;
   const openCompany = (id) => mobile?.open(id);
-  owner = createOwner({ companyName, selectCompany: openCompany, reloadPulse, uploadLabels: (o) => ai.uploadLabels(o), onChange: () => render() });
+  owner = createOwner({ companyName, selectCompany: openCompany, reloadPulse, uploadLabels: (o) => ai.uploadLabels(o), onChange: () => { render(); ownerTools(); } });
   ai = createAI({ companyName, selectCompany: openCompany, onChange: () => render(), owner, tracker, onTracked: () => syncApplied() });
   ai.setPageHashLookup((id) => C.find((c) => c.id === id)?.page?.hash);
   await startIntel(() => mobile?.update()).catch(() => {});
-  mobile = await startMobile({ intel, app, pulse: () => P, companies: () => C, S, FILTERS, filtered, mine, save, details, detailFailed: (id) => detailFailed.has(id), loadDetail, ai, owner, tracker, setApplied: (job, on) => tracker.setApplied(job, on), isHidden: (job) => tracker.isHidden(job), unhide: (job) => tracker.setHidden(job, false) });
-  // Applications (#154): its return note and dialog; the phone tabs get an entry with #147.
-  const apps = createApplications({ tracker, companyName, selectCompany: openCompany, openPosting: (id) => ai.openPosting(id) });
-  app.prepend(apps.banner); app.append(apps.dialog);
+  // Opportunities, Applications, Stats, Focus and New jobs are the desktop's own modules (#149).
+  opps = createOpportunities({
+    ai, tracker, mine, save, companies: () => C, allowed: () => filtered(), companyName, getCat: () => S.fCat, setCat: (k) => { S.fCat = k; mobile?.update(); },
+    openCompany: (id) => openCompany(id), openPosting: (id) => ai.openPosting(id), onTracked: () => { syncApplied(); mobile?.update(); },
+  });
+  apps = createApplications({ tracker, companyName, selectCompany: openCompany, openPosting: (id) => ai.openPosting(id), openView: () => { mobile?.go('applications'); return !!mobile; } });
+  stats = createStats({ tracker, companyName, selectCompany: openCompany });
+  focus = createFocus({ tracker, motive });
+  newJobs = createNewJobs({
+    busy: () => [...document.querySelectorAll('dialog[open]')].some((d) => d !== newJobs.dialog),
+    companyName, selectCompany: openCompany, isWatched: (id) => !!mine.watch[id],
+    openPosting: (id) => ai.openPosting(id), tracker, profile: () => ai?.profile, onChange: () => { syncApplied(); mobile?.update(); },
+  });
+  mobile = await startMobile({
+    intel, app, pulse: () => P, companies: () => C, S, FILTERS, filtered, mine, save, details, detailFailed: (id) => detailFailed.has(id), loadDetail, ai, owner, tracker,
+    setApplied: (job, on) => tracker.setApplied(job, on), isHidden: (job) => tracker.isHidden(job), unhide: (job) => tracker.setHidden(job, false),
+    opps, apps, stats, focus, newJobs, hooks, handoff,
+    openResearch: () => ownerTools().then(() => research?.open()),
+  });
+  handoff = null;
+  app.prepend(apps.banner, focus.banner);
+  app.append(apps.dialog, stats.dialog, focus.dialog, newJobs.dialog, ownerDialogs);
   apps.init().catch(() => {});
+  focus.init().catch(() => {});
   await owner.init().catch(() => {});
   render();
   ai.init(mine, () => { save(); C = C.map((c) => derive(c)); }).catch((e) => console.error(e));
+  setTimeout(async () => { await newJobs.init().catch(() => {}); ownerTools(); }, 400);
 }
 
 function footer() {

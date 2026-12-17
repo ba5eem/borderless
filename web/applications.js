@@ -6,9 +6,9 @@
 // a note asks whether you applied: only "Yes" marks it (and stops its prep timer), with Undo.
 // "Mark applied" on any role still works without it.
 //
-// One entry point, so the workspace can move to its own view (#147): createApplications()
-// returns { el, render } for embedding, or { button, dialog, open } for the dialog used today,
-// plus `banner`, the return-from-Apply and follow-up reminders.
+// One entry point: createApplications() returns { el, render } for embedding (the Applications
+// area, #147, and the phone tab, #149), or { button, dialog, open } for a dialog, plus `banner`,
+// the return-from-Apply and follow-up reminders. With `openView`, open() shows the area instead.
 //
 //   kv 'applications' { remindedDay }   the day the follow-up reminder was last dismissed
 
@@ -58,7 +58,7 @@ export function pendingAsks(T, now = Date.now()) {
     .sort((a, b) => b.askAt.localeCompare(a.askAt));
 }
 
-export function createApplications({ tracker, companyName = (id) => id, selectCompany = () => {}, openPosting = null }) {
+export function createApplications({ tracker, companyName = (id) => id, selectCompany = () => {}, openPosting = null, openView = null }) {
   const Q = { tab: 'saved', showClosed: true };
   let A = { remindedDay: null };
   let undo = null; // { key, snapshot, title } after "Yes, I applied" from the note
@@ -153,6 +153,8 @@ export function createApplications({ tracker, companyName = (id) => id, selectCo
 
   function open(tab) {
     if (tab) Q.tab = tab;
+    // Where Applications is an area of its own (#147, #149), the reminders open it there.
+    if (openView?.(Q.tab)) { render(); return; }
     render();
     dialog.replaceChildren(h('div', { class: 'shead' }, h('h2', { class: 'h' }, 'Applications'), h('button', { class: 'jb', type: 'button', onclick: () => dialog.close() }, 'Close')),
       h('p', { class: 'mut snote' }, 'Kept in this browser only. Only roles you confirm count as applied; opening a posting or saving it never does. Back it up in ✦ Settings → Your data.'), el);
