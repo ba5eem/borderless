@@ -77,7 +77,10 @@ function readJson(req, limit) {
     req.on('end', () => {
       if (tooLarge) return;
       const text = Buffer.concat(chunks).toString('utf8');
-      try { resolve(text ? JSON.parse(text) : {}); } catch { reject(new HttpError(400, 'body is not JSON')); }
+      let body;
+      try { body = text ? JSON.parse(text) : {}; } catch { return reject(new HttpError(400, 'body is not JSON')); }
+      if (body === null || typeof body !== 'object' || Array.isArray(body)) return reject(new HttpError(400, 'body must be a JSON object'));
+      resolve(body);
     });
     req.on('error', reject);
   });
