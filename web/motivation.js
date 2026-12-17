@@ -34,12 +34,15 @@ export const LINES = [
 export function motivationLine({ every = 60_000 } = {}) {
   let i = Math.floor(Math.random() * LINES.length);
   const el = h('span', { class: 'motive', 'aria-live': 'off', title: 'Click for another line' }, LINES[i]);
+  const still = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
   const next = () => {
     i = (i + 1 + Math.floor(Math.random() * (LINES.length - 1))) % LINES.length;
+    if (still()) { el.textContent = LINES[i]; return; }
     el.classList.add('fade');
     setTimeout(() => { el.textContent = LINES[i]; el.classList.remove('fade'); }, 250);
   };
   el.addEventListener('click', next);
-  setInterval(() => { if (document.visibilityState === 'visible') next(); }, every);
+  // Hidden when Focus is quiet or encouragement is off (#157): then it does not change either.
+  setInterval(() => { if (document.visibilityState === 'visible' && !el.hidden) next(); }, every);
   return el;
 }
