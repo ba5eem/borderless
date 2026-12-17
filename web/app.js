@@ -32,6 +32,7 @@ import { createSetup, startingWatch } from './setup.js';
 import { createPrefs } from './prefs.js';
 import { createLanding } from './landing.js';
 import { createHelpMode } from './helpmode.js';
+import { createIssueForm } from './issue.js';
 import { createSearches } from './searches.js';
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -612,7 +613,9 @@ const landing = createLanding({ kind: 'desktop', label: viewName, valid: (v) => 
 const helpMode = createHelpMode({ view: () => (mobile ? mobile.view() : S.view), roots: () => (mobile ? [mobile.root] : []), guide: () => setup?.openHelp() });
 const prefs = createPrefs({ profile: () => ai?.profile, update: (p) => ai.updateProfile(p), startField: () => landing.field(START_PAGES) });
 let setup = null;
-const personalDialogs = () => [searches.dialog, prefs.dialog, setup.dialog, setup.help];
+// New issue (#176): only while signed in; filed by the server.
+const issueForm = createIssueForm({ signedIn: () => !!owner?.signedIn, page: () => (mobile ? mobile.view() : S.view) + (S.sel ? ` · ${S.sel}` : '') });
+const personalDialogs = () => [searches.dialog, prefs.dialog, setup.dialog, setup.help, issueForm.dialog];
 const views = createViews({ select: (id) => select(id), isWatched: (id) => !!mine.watch[id], selected: () => S.sel, more: () => render(), monthLabel: (i) => monLabel(P.months[i]), evidence: (c) => evidenceShort(companyEvidence(c, P.asOf)) });
 /** Watchlist, Compare, Trends, Skills and the panel's evidence and consistency (intel.js). */
 function startIntel(rerender) {
@@ -730,6 +733,7 @@ function renderNote(list) {
 }
 function render() {
   searches.track();
+  issueForm.sync();
   if (mobile) { mobile.update(); return; }
   const list = filtered();
   // A filter that hides the open company opens the first one it shows instead, so the
@@ -890,7 +894,7 @@ function createDesktopNav() {
       if (area === 'applications') return [stats.button, focus.button];
       return ai?.data.status === 'running' && area !== 'opportunities' ? ai.bar : null;
     },
-    notify: [helpMode.button, newJobs.button],
+    notify: [issueForm.button, helpMode.button, newJobs.button],
     menu: [
       item('✦ Claude settings', 'Your Claude API key, profile, spend and backups. Optional: nothing else needs a key.', () => ai.openSettings()),
       themes.button, layout.button,
@@ -982,7 +986,7 @@ async function startPhone(app) {
   mobile = await startMobile({
     intel, app, pulse: () => P, companies: () => C, S, FILTERS, filtered: () => { searches.track(); return filtered(); }, searches, prefs, mine, save, details, detailFailed: (id) => detailFailed.has(id), loadDetail, ai, owner, tracker,
     setApplied: (job, on) => tracker.setApplied(job, on), isHidden: (job) => tracker.isHidden(job), unhide: (job) => tracker.setHidden(job, false),
-    opps, apps, stats, focus, newJobs, help: () => setup.openHelp(), explain: () => helpMode.toggle(), handoff,
+    opps, apps, stats, focus, newJobs, help: () => setup.openHelp(), explain: () => helpMode.toggle(), newIssue: () => issueForm.open(), handoff,
     openResearch: () => ownerTools().then(() => research?.open()),
   });
   handoff = null;
