@@ -1,7 +1,7 @@
 name: iOS app
+# Run by hand (Actions → iOS app → Run workflow): the macOS build is slow, so pushes and pull
+# requests do not wait for it.
 on:
-  push:
-    paths: ['ios/**', 'web/categories.js', '.github/workflows/ios.yml']
   workflow_dispatch:
 permissions:
   contents: read
