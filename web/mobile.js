@@ -151,8 +151,8 @@ export async function startMobile(ctx) {
     ? h('p', { class: 'hint' }, ai.data.error, ' ', h('button', { class: 'lk', type: 'button', onclick: () => ai.refresh() }, 'Retry'))
     : h('p', { class: 'hint' }, 'Loading open roles…'));
 
-  function toggleWatch(id) { if (mine.watch[id]) delete mine.watch[id]; else mine.watch[id] = true; save(); }
-  function toggle(dict, id) { if (dict[id]) delete dict[id]; else dict[id] = true; save(); }
+  function toggleWatch(id) { if (mine.watch[id]) delete mine.watch[id]; else mine.watch[id] = true; save({ now: true }); }
+  function toggle(dict, id) { if (dict[id]) delete dict[id]; else dict[id] = true; save({ now: true }); }
 
   /** Search, collapsible filters and the status chips: the same state on every tab. */
   function filterBlock() {

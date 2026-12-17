@@ -201,6 +201,25 @@ journey('Watch: an employer with no openings stays on the watchlist', async () =
   clean(problems);
 });
 
+journey('Mark applied and Watch survive a reload straight after the click', async () => {
+  const { page, problems } = await app({ kv: RETURNING });
+  await pick(page, 'Globex Anywhere');
+  const row = aside(page).locator('.job').first();
+  const title = await row.locator('.jt a').innerText();
+  await row.getByRole('button', { name: 'Mark applied' }).click();
+  await watchBtn(page).click();
+  // No waiting for storage: the reload comes as soon as the buttons have changed.
+  await row.getByRole('button', { name: 'Applied ✓' }).waitFor();
+  await page.reload();
+  await pick(page, 'Globex Anywhere');
+  await until(async () => (await watchBtn(page).innerText()) === '★ Watching', 'still watching');
+  await page.locator('button.area', { hasText: 'Applications' }).click();
+  const apps = page.locator('section.main');
+  await apps.getByRole('tab', { name: 'Submitted 1' }).click();
+  await apps.getByText(title).first().waitFor();
+  clean(problems);
+});
+
 journey('Apply only opens the posting; Mark applied is what records an application', async () => {
   const { page, context, problems } = await app({ kv: RETURNING });
   await pick(page, 'Globex Anywhere');
