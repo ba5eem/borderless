@@ -71,10 +71,13 @@ struct Posting: Decodable, Identifiable, Hashable {
     let location: String?
     let workplace: String?
     let firstSeen: String
+    /// The place the posting's text limits remote work to ("France"), or nil (facts.js).
+    let limit: String?
     var companies: [String] = []
     var cats: [Int] = []
 
-    // Rows are arrays in the order of OpenList.fields: id, board, title, location, workplace, firstSeen, hash.
+    // Rows are arrays in the order of OpenList.fields: id, board, title, location, workplace, firstSeen, hash, limit.
+    // A server from before `limit` sends seven fields.
     init(from decoder: Decoder) throws {
         var c = try decoder.unkeyedContainer()
         id = try c.decode(Int.self)
@@ -83,6 +86,8 @@ struct Posting: Decodable, Identifiable, Hashable {
         location = try c.decodeIfPresent(String.self)
         workplace = try c.decodeIfPresent(String.self)
         firstSeen = try c.decode(String.self)
+        if !c.isAtEnd { _ = try c.decodeIfPresent(String.self) }   // hash
+        limit = c.isAtEnd ? nil : try c.decodeIfPresent(String.self)
     }
     static func == (a: Posting, b: Posting) -> Bool { a.id == b.id }
     func hash(into h: inout Hasher) { h.combine(id) }
@@ -116,6 +121,14 @@ struct Job: Decodable, Identifiable, Hashable {
     let firstSeen: String?
     let closedOn: String?
     let state: String?
+    let facts: Facts?
+
+    /// What the posting's text says (facts.js); only the remote limit is read here.
+    struct Facts: Decodable, Hashable {
+        struct Limit: Decodable, Hashable { let `where`: String? }
+        let limit: Limit?
+    }
+    var limit: String? { facts?.limit?.where }
 }
 
 /// A worldwide label: from Claude, the owner, or (when neither) read from the location text.

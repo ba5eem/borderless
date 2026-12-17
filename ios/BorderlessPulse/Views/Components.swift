@@ -137,6 +137,44 @@ struct Chip: View {
     }
 }
 
+// MARK: the Where filter (web/where.js): one row of chips, the same choice on every screen
+
+struct WhereBar: View {
+    @Environment(AppStore.self) private var store
+    /// Roles hidden by kind (AppStore.whereHidden), for the counts on the + chips.
+    var hidden: [Reach: Int] = [:]
+    var body: some View {
+        let w = store.mine.profile.where
+        let lives = store.mine.profile.livesIn.trimmingCharacters(in: .whitespaces)
+        let n: (Reach) -> Int? = { k in hidden[k].flatMap { $0 > 0 ? $0 : nil } }
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                Chip(text: "Worldwide only", on: w.mode == "worldwide", small: true) { set { $0.mode = "worldwide" } }
+                Chip(text: "Anywhere", on: w.mode == "anywhere", small: true) { set { $0.mode = "anywhere" } }
+                if w.mode == "worldwide" {
+                    Chip(text: "+ US-only", count: w.us ? nil : n(.us), on: w.us, small: true) { set { $0.us.toggle() } }
+                    Chip(text: lives.isEmpty ? "+ Your country" : "+ \(lives)-only", count: w.home ? nil : n(.home), on: w.home, small: true) { set { $0.home.toggle() } }
+                    Chip(text: "+ Not stated", count: w.unstated ? nil : n(.unstated), on: w.unstated, small: true) { set { $0.unstated.toggle() } }
+                }
+            }.padding(.horizontal, T.pad)
+        }
+        .padding(.horizontal, -T.pad)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Where the role can be done from")
+    }
+    /// Saved with the profile, on this device; every screen reads it from there.
+    private func set(_ f: (inout WhereFilter) -> Void) { var p = store.mine.profile; f(&p.where); store.mine.profile = p }
+}
+
+/// One line saying what the Where filter hid, or nil (web/where.js whereNote).
+func whereNote(_ hidden: [Reach: Int], _ profile: Profile) -> String? {
+    guard profile.where.mode != "anywhere" else { return nil }
+    let words: [(Reach, String)] = [(.us, "US-only"), (.home, "limited to where you live"), (.elsewhere, "limited to other countries or regions"), (.unstated, "not saying where")]
+    let parts = words.compactMap { k, t in (hidden[k] ?? 0) > 0 ? "\(num(hidden[k]!)) \(t)" : nil }
+    guard !parts.isEmpty else { return nil }
+    return "Worldwide only: \(num(hidden.values.reduce(0, +))) hidden (\(parts.joined(separator: ", ")))."
+}
+
 // MARK: shared company filters (search + collapsible panel + status chips)
 
 struct FilterBlock: View {
@@ -287,7 +325,7 @@ struct EligRow: View {
         FlowRow(spacing: 6) {
             EBadge(e: b.ww, text: "Worldwide", fromText: b.label.fromText)
             EBadge(e: b.here, text: here.count > 12 ? String(here.prefix(2)).uppercased() : here, fromText: b.label.fromText)
-            if b.you == .maybe && b.here == .no { EBadge(e: .maybe, text: "US work rights", fromText: b.label.fromText) }
+            if b.you == .maybe && b.here == .no { EBadge(e: .maybe, text: "US-only", fromText: b.label.fromText) }
             if verify && b.label.scope == .unclear { EBadge(e: .maybe, text: "Verify before applying", fromText: b.label.fromText) }
         }
         .accessibilityElement(children: .combine)

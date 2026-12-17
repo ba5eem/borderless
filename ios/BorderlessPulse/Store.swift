@@ -87,7 +87,7 @@ final class AppStore {
     var tab: Tab = .discover
     var discoverCharts = false            // Discover shows the overview charts instead of the employer list
     var paths: [Tab: [String]] = [:]       // company ids pushed on each tab's stack
-    var mine = Mine() { didSet { save(); if oldValue.profile != mine.profile { passCache = nil; cache = nil; candCache = nil; badgeCache = [:] } } }
+    var mine = Mine() { didSet { save(); if oldValue.profile != mine.profile { passCache = nil; cache = nil; candCache = nil; badgeCache = [:]; reachCache = [:] } } }
     var marks = Marks() { didSet { if let d = try? JSONEncoder().encode(marks) { UserDefaults.standard.set(d, forKey: "marks") } } }
 
     @ObservationIgnored private var cache: [Company]?
@@ -95,6 +95,7 @@ final class AppStore {
     @ObservationIgnored private var labelCache: [Int: WhereLabel] = [:]
     @ObservationIgnored private var candCache: (key: [String], list: [Posting])?
     @ObservationIgnored private var badgeCache: [Int: Badges] = [:]
+    @ObservationIgnored private var reachCache: [Int: Reach] = [:]
     @ObservationIgnored private var infoCache: [Int: PostingInfo] = [:]
 
     init() {
@@ -103,7 +104,7 @@ final class AppStore {
         // exactly that sample was never edited, so it goes back to the empty default: nothing is
         // assumed about where you work from until you say so in Settings.
         if mine.profile.livesIn == "Philippines" && mine.profile.stack == ["javascript", "nodejs", "react", "typescript", "sql"]
-            && mine.profile.categories == ["swe"] && mine.profile.usAuthorized {
+            && mine.profile.categories == ["swe"] && mine.profile.legacyUSAuthorized {
             mine.profile = Profile()
         }
         if let d = UserDefaults.standard.data(forKey: "marks"), let m = try? JSONDecoder().decode(Marks.self, from: d) { marks = m }
@@ -133,7 +134,7 @@ final class AppStore {
             self.companies = pulse.companies
             self.byId = Dictionary(uniqueKeysWithValues: pulse.companies.map { ($0.id, $0) })
             self.postings = posts
-            cache = nil; passCache = nil; labelCache = [:]; candCache = nil; badgeCache = [:]
+            cache = nil; passCache = nil; labelCache = [:]; candCache = nil; badgeCache = [:]; reachCache = [:]
         } catch {
             loadError = error.localizedDescription
         }
@@ -215,11 +216,32 @@ final class AppStore {
     func badges(_ id: Int, location: String?, workplace: String?) -> Badges {
         if let b = badgeCache[id] { return b }
         let l = label(id, location: location, workplace: workplace)
-        var here = mine.profile; here.usAuthorized = false
+        var here = mine.profile; here.where.us = false
         let b = Badges(label: l, ww: l.scope == .worldwide ? .yes : l.scope == .unclear ? .maybe : .no,
                       here: Rules.eligibility(l, here), you: Rules.eligibility(l, mine.profile))
         badgeCache[id] = b
         return b
+    }
+
+    // MARK: the Where filter: worldwide first (web/where.js)
+    func reach(_ id: Int, location: String?, workplace: String?, limit: String?) -> Reach {
+        if let r = reachCache[id] { return r }
+        let r = Rules.reach(location: location, workplace: workplace, limit: limit, mine.profile)
+        reachCache[id] = r
+        return r
+    }
+    /// Whether the Where filter shows this role.
+    func whereShows(_ id: Int, location: String?, workplace: String?, limit: String?) -> Bool {
+        Rules.shows(reach(id, location: location, workplace: workplace, limit: limit), mine.profile)
+    }
+    /// How many of these roles the Where filter hides, by kind.
+    func whereHidden(_ roles: [(id: Int, location: String?, workplace: String?, limit: String?)]) -> [Reach: Int] {
+        var out: [Reach: Int] = [:]
+        for r in roles {
+            let k = reach(r.id, location: r.location, workplace: r.workplace, limit: r.limit)
+            if !Rules.shows(k, mine.profile) { out[k, default: 0] += 1 }
+        }
+        return out
     }
 
     // MARK: what you do with a role (#186), as in the web app's job actions

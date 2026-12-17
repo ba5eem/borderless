@@ -22,9 +22,11 @@ struct SettingsView: View {
                     TextField("", text: Binding(get: { store.mine.profile.livesIn }, set: { store.mine.profile.livesIn = $0 }), prompt: Text("Country").foregroundStyle(T.mut))
                         .font(T.sans(16)).padding(.horizontal, 10).frame(height: 44).background(T.bg).overlay(Rectangle().strokeBorder(T.line2))
                 }
-                Toggle(isOn: Binding(get: { store.mine.profile.usAuthorized }, set: { store.mine.profile.usAuthorized = $0 })) {
-                    Text("US work rights: count US-only remote roles as uncertain").font(T.sans(14))
-                }.tint(T.blue)
+                VStack(alignment: .leading, spacing: 6) {
+                    Lbl("Which roles to list", small: true)
+                    WhereBar()
+                    Hint("Worldwide only lists roles open from anywhere. The + chips add US-only roles, roles limited to your country and roles that do not say where.")
+                }
                 VStack(alignment: .leading, spacing: 8) {
                     Lbl("Role types you want · none = every kind", small: true)
                     FlowRow(spacing: 6) {

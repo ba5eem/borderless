@@ -259,12 +259,20 @@ struct CompanyView: View {
             return j.workplace == "remote" || (j.workplace == nil && loc.range(of: #"\b(on-?site|in[- ]office|hybrid)\b"#, options: [.regularExpression, .caseInsensitive]) == nil)
                 || loc.range(of: "remote|anywhere|worldwide|global", options: [.regularExpression, .caseInsensitive]) != nil
         }
-        let shown = roles.filter { (!remoteOnly || isRemote($0)) && (roleCat == "all" || $0.cats.contains(roleCat)) }
+        // Worldwide first: the Where filter, as in the web app (web/where.js).
+        let remote = roles.filter(isRemote)
+        let hidden = store.whereHidden(remote.map { (id: $0.id, location: $0.location, workplace: $0.workplace, limit: $0.limit) })
+        let shown = roles.filter { (!remoteOnly || isRemote($0)) && (roleCat == "all" || $0.cats.contains(roleCat))
+            && (!isRemote($0) || store.whereShows($0.id, location: $0.location, workplace: $0.workplace, limit: $0.limit)) }
         let office = roles.filter { !isRemote($0) }.count
         if !roles.isEmpty || c.tracked == "board" {
             Sec("Available jobs · \(shown.count)") {
                 if cats.count > 1 {
                     Picker2(label: "Role type", value: $roleCat, options: [("all", "Every role type · \(roles.count)")] + Categories.all.filter { cats[$0.key] != nil }.map { ($0.key, "\($0.label) · \(cats[$0.key]!)") })
+                }
+                if !remote.isEmpty {
+                    WhereBar(hidden: hidden)
+                    if let note = whereNote(hidden, store.mine.profile) { Hint(note) }
                 }
                 VStack(spacing: 0) {
                     ForEach(shown.prefix(lim)) { j in RoleRow(j: j, companyName: c.name) }
@@ -313,9 +321,9 @@ struct CompanyView: View {
 
 /// One role on a profile: from the company detail (with link and posted date), or from the nightly open list.
 struct RoleItem: Identifiable {
-    let id: Int, title: String, url: String?, location: String?, workplace: String?, posted: String?, approx: Bool, state: String, closedOn: String?, cats: [String]
-    init(job j: Job) { id = j.id; title = j.title; url = j.url; location = j.location; workplace = j.workplace; posted = j.posted; approx = j.postedApprox ?? false; state = j.state ?? "open"; closedOn = j.closedOn; cats = j.cats ?? [] }
-    init(posting p: Posting) { id = p.id; title = p.title; url = nil; location = p.location; workplace = p.workplace; posted = nil; approx = false; state = "open"; closedOn = nil; cats = p.cats.map { Categories.all[$0].key } }
+    let id: Int, title: String, url: String?, location: String?, workplace: String?, posted: String?, approx: Bool, state: String, closedOn: String?, cats: [String], limit: String?
+    init(job j: Job) { id = j.id; title = j.title; url = j.url; location = j.location; workplace = j.workplace; posted = j.posted; approx = j.postedApprox ?? false; state = j.state ?? "open"; closedOn = j.closedOn; cats = j.cats ?? []; limit = j.limit }
+    init(posting p: Posting) { id = p.id; title = p.title; url = nil; location = p.location; workplace = p.workplace; posted = nil; approx = false; state = "open"; closedOn = nil; cats = p.cats.map { Categories.all[$0].key }; limit = p.limit }
 }
 
 struct RoleRow: View {
