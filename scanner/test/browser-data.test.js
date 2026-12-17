@@ -239,3 +239,20 @@ test('removed marks are reviewed one by one; opening a link is not applying, and
   assert.equal(today.length, 1);
   await new Promise((r) => setTimeout(r, 450)); // let the tracker's delayed save finish
 });
+
+// ---------- #119 ----------
+test('a snooze from yesterday is cleared at the new day; a break under way is kept', async () => {
+  const { rollDay } = await import('../../web/focus.js');
+  const F = { work: 25, mark: { day: '2026-12-16', s: 3000 }, snoozeTo: 2400, breakUntil: 123 };
+  assert.equal(rollDay(F, '2026-12-17'), true);
+  assert.deepEqual(F.mark, { day: '2026-12-17', s: 0 });
+  assert.equal(F.snoozeTo, 0);
+  assert.equal(F.breakUntil, 123);
+  // 1,500 active seconds today: the 25-minute break reminder is due again.
+  const since = 1500 - F.mark.s;
+  assert.ok(since >= F.work * 60 && since >= F.snoozeTo);
+  // The same day (a reload): a snooze is kept.
+  F.snoozeTo = 1800;
+  assert.equal(rollDay(F, '2026-12-17'), false);
+  assert.equal(F.snoozeTo, 1800);
+});

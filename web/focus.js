@@ -11,6 +11,16 @@ import { localDay } from './tracker.js';
 
 const DEFAULTS = { on: true, work: 25, rest: 5, goal: 5 };
 
+/** On a new local day the active-time count starts again from 0, and so does a snooze, which
+ *  counts in the same seconds (#119). A break under way (breakUntil, a clock time) is kept.
+ *  Returns true if it changed F. */
+export function rollDay(F, day) {
+  if (F.mark?.day === day) return false;
+  F.mark = { day, s: 0 };
+  F.snoozeTo = 0;
+  return true;
+}
+
 export function createFocus({ tracker }) {
   let F = { ...DEFAULTS };
   let note = '';
@@ -24,8 +34,7 @@ export function createFocus({ tracker }) {
   const appliedToday = () => Object.values(tracker.data.jobs).filter((r) => r.appliedAt && r.appliedAt !== 'unknown' && localDay(r.appliedAt) === localDay()).length;
   /** Active seconds since the last break ended (resets each day). */
   const sinceBreak = () => {
-    const d = localDay();
-    if (F.mark?.day !== d) F.mark = { day: d, s: 0 };
+    if (rollDay(F, localDay())) save();
     return Math.max(0, activeToday() - F.mark.s);
   };
   const mins = (s) => Math.floor(s / 60);
