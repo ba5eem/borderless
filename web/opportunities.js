@@ -14,6 +14,7 @@ import { categoriesOf, CATEGORIES } from './categories.js';
 import { jobActions, jobFrom, factChips, coverageText, freshClass, ageText, isRemoteRole, PLATFORM, appliedBefore } from './jobui.js';
 import { whereReason } from './explain.js';
 import { loadBriefs, briefOf, onBriefs } from './links.js';
+import { whereTally, whereControl, whereNote } from './where.js';
 
 // ---------- search (no DOM) ----------
 const fold = (s) => String(s ?? '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -108,7 +109,7 @@ export const catsOf = (r) => (r._ck ??= categoriesOf(r.title).map((i) => CATEGOR
  *        openPosting(id), companyName(id), onTracked() }
  */
 export function createOpportunities(ctx) {
-  const O = { q: '', elig: 'ok', src: 'all', remoteOnly: true, newOnly: false, hideApplied: false, showHidden: false, lim: 25, open: new Set(), filters: false };
+  const O = { q: '', src: 'all', remoteOnly: true, newOnly: false, hideApplied: false, showHidden: false, lim: 25, open: new Set(), filters: false };
   const input = h('input', { type: 'search', class: 'search opp-q', 'aria-label': 'Search role titles or employers', placeholder: 'Search role titles or employers, e.g. Backend Engineer or Customer Support',
     oninput: (e) => { O.q = e.target.value; O.lim = 25; O.open.clear(); paint(); } });
   const head = h('div', { class: 'mhead opp-head' });
@@ -120,7 +121,7 @@ export function createOpportunities(ctx) {
   const coById = () => new Map(ctx.companies().map((c) => [c.id, c]));
   const nameOf = (ids) => ids.map(ctx.companyName).join(' / ');
 
-  function keepFn(profile, seen) {
+  function keepFn(profile, seen, where) {
     const cat = ctx.getCat();
     const lv = ctx.ai.data.lastVisit;
     return (r) => {
@@ -131,11 +132,10 @@ export function createOpportunities(ctx) {
       const job = jobOf(r);
       if (O.hideApplied && ctx.tracker.isApplied(job)) return false;
       if (!O.showHidden && (ctx.tracker.isHidden(job) || (r.id !== null && ctx.mine.hidden[r.id]))) { seen.hidden++; return false; }
-      if (r.kind === 'board' && O.elig !== 'all') {
-        const e = whereReason(ctx.ai.labelOf(r.id), profile, r).e;
-        if (e === 'no' || (O.elig === 'yes' && e !== 'yes')) { seen.elsewhere++; return false; }
-      }
-      return true;
+      // Worldwide first: the Where filter (where.js). A careers-page role gives a title only, so
+      // where it can be done from is not stated.
+      if (r.kind === 'board') return where.keep({ label: ctx.ai.labelOf(r.id), location: r.location, workplace: r.workplace, limit: r.limit });
+      return where.keep({ location: '', workplace: null });
     };
   }
   const jobOf = (r) => jobFrom(r, { companyName: nameOf(r.companies), page: r.page });
@@ -195,6 +195,8 @@ export function createOpportunities(ctx) {
     return h('div', { class: 'opp-e' }, h('button', { class: 'co', type: 'button', onclick: () => ctx.openCompany(c.id, 'all') }, c.name), ' ', h('span', { class: 'mut' }, why));
   }
 
+  const setWhere = (patch) => { O.lim = 25; ctx.ai.updateProfile(patch).then(() => { if (root.isConnected) paint(); }); };
+
   function paint() {
     const d = ctx.ai.data;
     const seg = (key, opts, label) => h('span', { class: 'segs', role: 'group', 'aria-label': label }, opts.map(([v, t, tip]) => h('button', { class: 'sg sm' + (O[key] === v ? ' on' : ''), type: 'button', title: tip, 'aria-pressed': String(O[key] === v), onclick: () => { O[key] = v; O.lim = 25; paint(); } }, t)));
@@ -214,19 +216,21 @@ export function createOpportunities(ctx) {
     const cos = coById();
     const pageUrl = (id) => { const c = cos.get(id); return c?.page?.url ?? c?.careers ?? null; };
     if (O._open !== d.open) { O._open = d.open; O.roles = indexRoles(d.open, d.open.pages, pageUrl); }
-    const seen = { hidden: 0, elsewhere: 0 };
-    const res = searchRoles({ roles: O.roles, companies: ctx.companies(), allowed: ctx.allowed(), q: O.q, keep: keepFn(ctx.ai.profile, seen) });
+    const seen = { hidden: 0 };
+    const where = whereTally(ctx.ai.profile);
+    const res = searchRoles({ roles: O.roles, companies: ctx.companies(), allowed: ctx.allowed(), q: O.q, keep: keepFn(ctx.ai.profile, seen, where) });
     const groups = res.groups.slice(0, O.lim);
     // A search box, one Filters button and the count; the filters themselves fold away (#220).
-    const active = (cat !== 'all') + (O.elig !== 'ok') + (O.src !== 'all') + O.newOnly + O.hideApplied;
-    const reset = () => { O.elig = 'ok'; O.src = 'all'; O.newOnly = false; O.hideApplied = false; O.lim = 25; if (cat !== 'all') ctx.setCat('all'); paint(); };
+    const active = (cat !== 'all') + (O.src !== 'all') + O.newOnly + O.hideApplied;
+    const reset = () => { O.src = 'all'; O.newOnly = false; O.hideApplied = false; O.lim = 25; if (cat !== 'all') ctx.setCat('all'); paint(); };
     head.replaceChildren(...[
       h('div', { class: 'opp-row' }, input,
         h('button', { class: 'sg sm opp-fbtn' + (O.filters || active ? ' on' : ''), type: 'button', 'aria-expanded': String(O.filters), title: 'Role type, where you can work from, where the listing comes from, new and applied',
           onclick: () => { O.filters = !O.filters; paint(); } }, active ? `Filters · ${active}` : 'Filters')),
+      // Always in view: what the list is limited to matters more than any other filter.
+      h('div', { class: 'opp-row opp-where' }, whereControl(ctx.ai.profile, setWhere, where.hidden)),
       O.filters ? h('div', { class: 'opp-row opp-filters' },
         catSel(),
-        seg('elig', [['ok', 'Open or uncertain', 'Hide roles limited to places outside your profile'], ['yes', 'Open to you', 'Only roles open worldwide or where you work from'], ['all', 'Anywhere', 'Every role, wherever it can be done from']], 'Where you can work from'),
         seg('src', [['all', 'All listings'], ['board', 'Job boards', 'Read every hour from the employer’s job board'], ['page', 'Careers pages', 'Titles listed on a careers page, with no description']], 'Where the listing comes from'),
         tog('newOnly', 'New', 'Only roles first seen since your last visit'), tog('hideApplied', 'Hide applied', 'Hide roles you marked as applied'),
         active ? h('button', { class: 'lk', type: 'button', onclick: reset }, 'Reset') : null) : null,
@@ -237,17 +241,17 @@ export function createOpportunities(ctx) {
     const ids = groups.flatMap((g) => (O.open.has(g.key) ? g.roles : g.roles.slice(0, 5))).filter((r) => r.id !== null && !briefOf(r.id)).map((r) => r.id);
     if (ids.length) loadBriefs(ids).catch(() => {});
     const notes = [
-      seen.elsewhere ? h('span', null, `${num(seen.elsewhere)} limited to places outside your profile, hidden. `, h('button', { class: 'lk', type: 'button', onclick: () => { O.elig = 'all'; paint(); } }, 'Show them')) : null,
+      whereNote(ctx.ai.profile, where.hidden) ? h('span', null, whereNote(ctx.ai.profile, where.hidden), ' ') : null,
       seen.hidden ? h('span', null, ` ${num(seen.hidden)} you hid or reported, hidden. `, h('button', { class: 'lk', type: 'button', onclick: () => { O.showHidden = true; paint(); } }, 'Show them')) : null,
     ].filter(Boolean);
     body.replaceChildren(...[
       res.empty.length ? h('div', { class: 'opp-emp' }, h('div', { class: 'lbl' }, `Employers named “${O.q.trim()}” with no matching roles`), res.empty.slice(0, 12).map(emptyEmployer)) : null,
       groups.map((g) => groupBlock(g, cos)),
       !res.groups.length && !res.empty.length ? h('p', { class: 'empty' }, O.q.trim() ? `No open role or employer matches “${O.q.trim()}” with these filters.` : 'No open roles match these filters.',
-        O.q.trim() || cat !== 'all' ? [' ', h('button', { class: 'lk', type: 'button', onclick: () => { O.q = ''; input.value = ''; O.elig = 'all'; O.src = 'all'; O.newOnly = false; ctx.setCat('all'); paint(); } }, 'Clear the search and filters')] : null) : null,
+        O.q.trim() || cat !== 'all' ? [' ', h('button', { class: 'lk', type: 'button', onclick: () => { O.q = ''; input.value = ''; O.src = 'all'; O.newOnly = false; ctx.setCat('all'); paint(); } }, 'Clear the search and filters')] : null) : null,
       res.groups.length > O.lim ? h('button', { class: 'sg more', type: 'button', onclick: () => { O.lim += 25; paint(); } }, `Show more employers (${num(res.groups.length - O.lim)} left)`) : null,
       notes.length ? h('p', { class: 'mut note', style: { margin: '10px 14px' } }, notes) : null,
-      h('p', { class: 'mut note', style: { margin: '10px 14px' } }, 'No AI and no account needed. ✓ ? ✕ say whether a role is open to you, from the location line until Claude or the owner checks it (dashed). Read opens the full posting here; Apply opens it on the employer’s site.'),
+      h('p', { class: 'mut note', style: { margin: '10px 14px' } }, 'No AI and no account needed. Worldwide only hides every role limited to a country or region, read from its location line and its description, and roles that do not say; the + buttons add them back. ✓ ? ✕ say whether a role is open to you, from the location line until Claude or the owner checks it (dashed). Read opens the full posting here; Apply opens it on the employer’s site.'),
     ].flat().filter(Boolean));
   }
 

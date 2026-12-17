@@ -31,7 +31,7 @@ export function whereReason(label, profile, p = null) {
   else if (l.scope === 'onsite_or_hybrid') text = `Office or hybrid${l.regions?.length ? ` in ${l.regions.join(', ')}` : ''}: not remote.`;
   else if (!located(profile)) text = `Limited to ${placeText(l)} (set your country in ⚙ Preferences to check it).`;
   else if (e === 'yes') text = `Limited to ${placeText(l)}, which includes where ${you}.`;
-  else if (e === 'maybe') text = `Limited to ${placeText(l)}: counted as maybe because you can work for US employers.`;
+  else if (e === 'maybe') text = `Limited to ${placeText(l)}: counted as maybe because you turned on US-only roles.`;
   else text = `Limited to ${placeText(l)}; ${you}.`;
   const evidence = src === 'text' ? (p?.location ? `Location: “${p.location}”` : 'No location given.') : l.evidence ? `“${l.evidence}”` : 'The posting does not say.';
   const by = src === 'claude' ? `${SOURCE_TEXT.claude}${l.model ? ` (${l.model}` : ''}${l.confidence ? `${l.model ? ', ' : ' ('}${l.confidence} confidence)` : l.model ? ')' : ''}` : SOURCE_TEXT[src];

@@ -256,7 +256,7 @@ export function profileText(profile) {
     profile.about.trim() || '(No summary given.)',
     `Core stack: ${profile.stack.join(', ') || 'not given'}.`,
     `Works from: ${profile.livesIn || 'not given'}.`,
-    profile.usAuthorized ? 'Authorized to work for US employers (citizen living abroad).' : '',
+    profile.where?.us ? 'Authorized to work for US employers (citizen living abroad).' : '',
   ].filter(Boolean).join('\n');
 }
 

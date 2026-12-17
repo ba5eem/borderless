@@ -486,9 +486,12 @@ export const pulseCache = () => perScan(async (db) => buildPulse(await load(db))
  */
 async function loadOpen(db) {
   const { rows } = await db.query(
-    `SELECT p.id, p.board_id, p.title, p.location, p.workplace, p.first_seen::text, left(p.content_hash, 16) AS hash
+    `SELECT p.id, p.board_id, p.title, p.location, p.workplace, p.first_seen::text, left(p.content_hash, 16) AS hash, ${FACT_COLS}
        FROM postings p JOIN boards b ON b.id = p.board_id WHERE b.active AND p.closed_on IS NULL ORDER BY p.id`,
   );
+  // The place a role's text limits remote work to (facts.js), so the Where filter can hide
+  // "France only" roles before their details are loaded.
+  await ensureFacts(db, rows);
   const { rows: links } = await db.query(
     `SELECT bc.board_id, b.platform, array_agg(bc.company_id ORDER BY bc.company_id) AS companies
        FROM board_companies bc JOIN boards b ON b.id = bc.board_id WHERE b.active GROUP BY bc.board_id, b.platform`,
@@ -501,11 +504,11 @@ async function loadOpen(db) {
       ORDER BY cp.company_id`,
   );
   return {
-    fields: ['id', 'board', 'title', 'location', 'workplace', 'firstSeen', 'hash'],
+    fields: ['id', 'board', 'title', 'location', 'workplace', 'firstSeen', 'hash', 'limit'],
     boards: Object.fromEntries(links.map((l) => [l.board_id, l.companies])),
     platforms: Object.fromEntries(links.map((l) => [l.board_id, l.platform])),
     pages: Object.fromEntries(pages.map((p) => [p.company_id, p.roles.filter((r) => r?.title).map((r) => [String(r.title), r.url || null])])),
-    rows: rows.map((p) => [Number(p.id), p.board_id, p.title, p.location || null, p.workplace, p.first_seen, p.hash]),
+    rows: rows.map((p) => [Number(p.id), p.board_id, p.title, p.location || null, p.workplace, p.first_seen, p.hash, p.facts?.limit?.where ?? null]),
   };
 }
 

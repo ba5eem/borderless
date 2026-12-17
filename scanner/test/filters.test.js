@@ -24,7 +24,7 @@ test('eligibility: worldwide yes, office no, own country or region yes, exclusio
   assert.equal(eligibility(L('single_country', ['Philippines']), P), 'yes');
   assert.equal(eligibility(L('regional', ['EMEA']), P), 'no');
   assert.equal(eligibility(L('single_country', ['US']), P), 'no');
-  assert.equal(eligibility(L('single_country', ['US']), { ...P, usAuthorized: true }), 'maybe');
+  assert.equal(eligibility(L('single_country', ['US']), { ...P, where: { us: true } }), 'maybe');
   assert.equal(eligibility(L('single_country', ['US']), { ...P, regions: ['australia'] }), 'no', '"us" is not inside "australia"');
   assert.equal(eligibility(L('regional', ['Worldwide except Philippines']), P), 'no', 'explicitly excluded country must not match');
   assert.equal(eligibility(L('regional', ['Worldwide (excluding Cuba)']), P), 'yes', 'non-excluded country still matches');
@@ -36,7 +36,7 @@ test('only yes, and maybe when the profile allows it, go on to scoring', () => {
   assert.equal(worthScoring({ scope: 'unclear' }, P), true);
   assert.equal(worthScoring({ scope: 'unclear' }, { ...P, scoreUnclear: false }), false);
   assert.equal(worthScoring({ scope: 'single_country', regions: ['US'] }, P), false);
-  assert.equal(worthScoring({ scope: 'single_country', regions: ['US'] }, { ...P, usAuthorized: true }), true);
+  assert.equal(worthScoring({ scope: 'single_country', regions: ['US'] }, { ...P, where: { us: true } }), true);
 });
 
 test('excerpts keep short text whole and keep location sentences from long text', () => {
@@ -95,11 +95,56 @@ test('no country set rules nothing out by place; a country brings its regions (#
   assert.equal(eligibility(L('regional', ['Europe']), ph), 'no');
   assert.equal(limitFits({ scope: 'country', where: 'United States' }, ph), 'no');
   // A US citizen abroad: US-only roles are a maybe, not a yes.
-  assert.equal(limitFits({ scope: 'country', where: 'United States' }, { ...ph, usAuthorized: true }), 'maybe');
-  assert.equal(eligibility(L('single_country', ['United States']), { ...ph, usAuthorized: true }), 'maybe');
+  assert.equal(limitFits({ scope: 'country', where: 'United States' }, { ...ph, where: { us: true } }), 'maybe');
+  assert.equal(eligibility(L('single_country', ['United States']), { ...ph, where: { us: true } }), 'maybe');
   // A broad word in your regions never opens a listing limited somewhere else.
   assert.equal(eligibility(L('regional', ['Americas (global team)']), { ...ph, regions: ['global', 'worldwide'] }), 'no');
   // Profiles saved with the old APAC default move to the neutral one; your own regions stay.
   assert.deepEqual(upgradeProfile({ livesIn: '', regions: ['worldwide', 'anywhere', 'global', 'apac', 'asia', 'asia pacific', 'southeast asia'] }).regions, []);
   assert.deepEqual(upgradeProfile({ livesIn: 'Philippines', regions: ['apac', 'latam'] }).regions, ['apac', 'latam']);
+});
+
+test('Where filter: worldwide only by default; US-only, your country and unstated are switches (#where)', async () => {
+  const { reachKind, whereShows, upgradeProfile } = await import('../../web/filters.js');
+  const ph = { ...DEFAULT_PROFILE, livesIn: 'Philippines' };
+  const k = (job, pf = ph) => reachKind(job, pf);
+  const shown = (job, pf = ph) => whereShows(reachKind(job, pf), pf);
+  // Open from anywhere.
+  assert.equal(k({ location: 'Remote - Worldwide' }), 'worldwide');
+  assert.equal(k({ label: { scope: 'worldwide', regions: [] }, location: 'Remote' }), 'worldwide');
+  assert.equal(k({ label: { scope: 'regional', regions: ['Worldwide (excluding Cuba)'] } }), 'worldwide');
+  // "France only" read from the description wins over a bare "Remote" location and over Claude.
+  assert.equal(k({ location: 'Remote', limit: { where: 'France' } }), 'elsewhere');
+  assert.equal(k({ label: { scope: 'worldwide', regions: [] }, location: 'Remote', limit: { where: 'Germany' } }), 'elsewhere');
+  // The owner's own reading wins over the text.
+  assert.equal(k({ label: { scope: 'worldwide', regions: [], source: 'owner' }, location: 'Remote', limit: { where: 'Germany' } }), 'worldwide');
+  assert.equal(k({ location: 'Remote - Poland, Romania' }), 'elsewhere');
+  assert.equal(k({ label: { scope: 'regional', regions: ['Worldwide except Philippines'] } }), 'elsewhere');
+  // US-only, your own country, not stated, office.
+  assert.equal(k({ location: 'Remote', limit: { where: 'United States' } }), 'us');
+  assert.equal(k({ location: 'Remote (US or Canada)' }), 'us');
+  assert.equal(k({ location: 'Remote, Philippines' }), 'home');
+  assert.equal(k({ label: { scope: 'regional', regions: ['APAC'] } }), 'home');
+  assert.equal(k({ location: 'Remote' }), 'unstated');
+  assert.equal(k({ location: '' }), 'unstated');
+  assert.equal(k({ location: 'Remote', workplace: 'hybrid' }), 'office');
+  // Worldwide only hides everything but worldwide...
+  assert.equal(shown({ location: 'Remote - Worldwide' }), true);
+  for (const job of [{ location: 'Remote', limit: { where: 'France' } }, { location: 'Remote', limit: { where: 'United States' } }, { location: 'Remote, Philippines' }, { location: 'Remote' }]) {
+    assert.equal(shown(job), false, JSON.stringify(job));
+    assert.equal(shown(job, { ...ph, where: { mode: 'anywhere' } }), true, 'Anywhere shows it');
+  }
+  // ...until a switch adds a kind back, and only that kind.
+  const us = { ...ph, where: { mode: 'worldwide', us: true } };
+  assert.equal(shown({ location: 'Remote', limit: { where: 'United States' } }, us), true);
+  assert.equal(shown({ location: 'Remote', limit: { where: 'France' } }, us), false);
+  assert.equal(shown({ location: 'Remote, Philippines' }, { ...ph, where: { home: true } }), true);
+  assert.equal(shown({ location: 'Remote' }, { ...ph, where: { unstated: true } }), true);
+  // With no country set, a Philippines-only role is just another country.
+  assert.equal(k({ location: 'Remote, Philippines' }, DEFAULT_PROFILE), 'elsewhere');
+  // Old profiles: the "US work rights" box no longer forces US-only roles in.
+  const up = upgradeProfile({ livesIn: 'Philippines', usAuthorized: true });
+  assert.equal(up.usAuthorized, undefined);
+  assert.deepEqual(up.where, { mode: 'worldwide', us: false, home: false, unstated: false });
+  assert.equal(upgradeProfile({ where: { us: true } }).where.mode, 'worldwide');
 });

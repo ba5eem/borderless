@@ -10,6 +10,7 @@ import { VERSION, RELEASED } from './version.js';
 import { usLine, ABROAD_LABEL } from './uscitizen.js';
 import { summaryControl } from './summary.js';
 import { eligibility, textLabel } from './filters.js';
+import { whereTally, whereControl, whereNote } from './where.js';
 import { isRemoteRole, applyControl, jobFrom } from './jobui.js';
 import { CATEGORIES, categoriesOf } from './categories.js';
 import { openInEleve } from './eleve.js';
@@ -101,7 +102,7 @@ export async function startMobile(ctx) {
   const landing = createLanding({ kind: 'phone', label: (k) => TABS.find(([t]) => t === k)?.[1] ?? k, valid: (k) => TABS.some(([t]) => t === k) });
   const U = { tab: 'discover', filtersOpen: false, lim: 80, charts: false, opp: viewFor('opportunities', prefs), intel: viewFor('intelligence', prefs) };
   const pick = (view) => { U[areaOf(view) === 'opportunities' ? 'opp' : 'intel'] = view; prefs.pick[areaOf(view)] = view; savePrefs(prefs); update(); };
-  const M = { elig: 'ok', sort: 'best', scored: false, newOnly: false, hideApplied: false, showHidden: false, lim: 40 };
+  const M = { sort: 'best', scored: false, newOnly: false, hideApplied: false, showHidden: false, lim: 40 };
   const PS = { remoteOnly: true, roleCat: 'all', lim: 25, showClosed: false, showReported: false };
   const isHidden = (job) => !!ctx.isHidden?.(job);
   const activeFilters = () => Object.keys(FILTERS).filter((k) => k !== 'sort' && S[k] !== FILTERS[k]);
@@ -137,7 +138,7 @@ export async function startMobile(ctx) {
     const l = real ?? (p._tl ??= textLabel(p));
     const pf = profile();
     if (p._e && p._e.l === l && p._e.pf === pf) return p._e.v;
-    const v = { l, ww: l.scope === 'worldwide' ? 'yes' : l.scope === 'unclear' ? 'maybe' : 'no', here: eligibility(l, { ...pf, usAuthorized: false }), you: eligibility(l, pf) };
+    const v = { l, ww: l.scope === 'worldwide' ? 'yes' : l.scope === 'unclear' ? 'maybe' : 'no', here: eligibility(l, { ...pf, where: { ...pf.where, us: false } }), you: eligibility(l, pf) };
     p._e = { l, pf, v };
     return v;
   }
@@ -371,16 +372,14 @@ export async function startMobile(ctx) {
     const lv = ai.data.lastVisit, ts = P().trackingSince;
     const isNew = (p) => (lv ? p.firstSeen >= lv : !!ts && p.firstSeen > ts);
     const rows = [];
-    let excluded = 0, scoredN = 0;
-    const counts = { yes: 0, maybe: 0 };
+    let scoredN = 0;
+    // Worldwide first: the same Where filter as every other list (where.js).
+    const where = whereTally(profile());
     for (const p of cand) {
       const e = eligOf(p);
       const fit = ai.fitOf(p.id);
       if (fit) scoredN++;
-      if (e.you in counts) counts[e.you]++;
-      if (e.you === 'no') { excluded++; if (M.elig !== 'all') continue; }
-      if (M.elig === 'yes' && e.you !== 'yes') continue;
-      if (M.elig === 'maybe' && e.you !== 'maybe') continue;
+      if (!where.keep({ label: ai.labelOf(p.id), location: p.location, workplace: p.workplace, limit: p.limit })) continue;
       if (M.scored && !fit) continue;
       if (M.hideApplied && mine.applied[p.id]) continue;
       if (!M.showHidden && (mine.hidden[p.id] || isHidden({ id: p.id }))) continue;
@@ -396,11 +395,11 @@ export async function startMobile(ctx) {
     const tog = (key, label) => h('button', { class: 'chip sm', type: 'button', 'aria-pressed': String(M[key]), onclick: () => { M[key] = !M[key]; M.lim = 40; update(); } }, label);
     const bar = h('header', { class: 'bar flow' }, top, oppSwitch(),
       h('div', { class: 'big', style: { marginTop: '8px' } }, h('strong', { style: { fontSize: '36px' } }, num(rows.length)), h('span', null, 'matching roles')),
-      h('div', { class: 'funnel' }, h('span', null, h('b', null, num(cand.length)), ' title match'), h('span', null, h('b', null, num(excluded)), ' elsewhere'),
+      h('div', { class: 'funnel' }, h('span', null, h('b', null, num(cand.length)), ' title match'), h('span', null, h('b', null, num(cand.length - rows.length)), ' hidden'),
         h('span', null, h('b', null, num(checked)), ' checked'), h('span', null, h('b', null, num(scoredN)), ' scored')),
       runbar,
-      h('div', { class: 'chips', role: 'group', 'aria-label': 'Where you can work from' },
-        chip('elig', 'ok', 'Open or uncertain', counts.yes + counts.maybe), chip('elig', 'yes', 'Open to you', counts.yes), chip('elig', 'maybe', 'Uncertain', counts.maybe), chip('elig', 'all', 'All', cand.length)),
+      whereControl(profile(), (patch) => ai.updateProfile(patch).then(() => update()), where.hidden, { chips: true }),
+      whereNote(profile(), where.hidden) ? h('p', { class: 'hint', style: { margin: '4px 0 0' } }, whereNote(profile(), where.hidden)) : null,
       h('div', { class: 'chips' }, h('label', { style: { flex: 'none' } }, h('span', { class: 'vh' }, 'Sort'),
         h('select', { class: 'se', style: { height: '30px', fontSize: '13px', width: 'auto' }, onchange: (e) => { M.sort = e.target.value; update(); } },
           [['best', 'Best match'], ['new', 'Newest'], ['company', 'Company']].map(([v, t]) => h('option', { value: v, selected: M.sort === v }, t)))),
@@ -651,13 +650,17 @@ export async function startMobile(ctx) {
       const cats = {};
       roles.forEach((j) => (j.cats ?? []).forEach((k) => { cats[k] = (cats[k] || 0) + 1; }));
       const reportedN = roles.filter((j) => isHidden({ id: j.id ?? null, url: j.url })).length;
-      const shownRoles = roles.filter((j) => (!PS.remoteOnly || isRemoteRole(j)) && (PS.showReported || !isHidden({ id: j.id ?? null, url: j.url })) && (PS.roleCat === 'all' || (j.cats ?? []).includes(PS.roleCat)));
+      const where = whereTally(profile());
+      const shownRoles = roles.filter((j) => (!PS.remoteOnly || isRemoteRole(j)) && (PS.showReported || !isHidden({ id: j.id ?? null, url: j.url })) && (PS.roleCat === 'all' || (j.cats ?? []).includes(PS.roleCat))
+        && (!isRemoteRole(j) || where.keep({ label: ai.labelOf(j.id), location: j.location, workplace: j.workplace, limit: j.facts?.limit ?? j.limit ?? null })));
       const hiddenOffice = roles.filter((j) => !isRemoteRole(j)).length;
       rolesSec = sec(`Available jobs · ${shownRoles.length}`, null,
         Object.keys(cats).length > 1 ? h('select', { class: 'se', style: { marginBottom: '6px' }, 'aria-label': 'Role type', onchange: (e) => { PS.roleCat = e.target.value; renderProfile(); } },
           h('option', { value: 'all' }, `Every role type · ${roles.length}`), CATEGORIES.filter((k) => cats[k.key]).map((k) => h('option', { value: k.key, selected: PS.roleCat === k.key }, `${k.label} · ${cats[k.key]}`))) : null,
         shownRoles.slice(0, PS.lim).map((j) => roleRow(j, c)),
         shownRoles.length > PS.lim ? h('button', { class: 'more', type: 'button', onclick: () => { PS.lim += 50; renderProfile(); } }, `Show more · ${shownRoles.length - PS.lim} left`) : null,
+        roles.length ? h('div', { style: { margin: '8px 0' } }, whereControl(profile(), (patch) => ai.updateProfile(patch).then(() => renderProfile()), where.hidden, { chips: true }),
+          whereNote(profile(), where.hidden) ? h('p', { class: 'hint' }, whereNote(profile(), where.hidden)) : null) : null,
         PS.remoteOnly && hiddenOffice ? h('p', { class: 'hint' }, `${hiddenOffice} office or hybrid role${hiddenOffice === 1 ? '' : 's'} not listed: Borderless is remote-only.`) : null,
         reportedN ? h('p', { class: 'hint' }, PS.showReported ? `Showing ${reportedN} you reported or hid. ` : `${reportedN} you reported or hid, hidden. `,
           h('button', { class: 'lk', type: 'button', onclick: () => { PS.showReported = !PS.showReported; renderProfile(); } }, PS.showReported ? 'Hide them' : 'Show them')) : null,
@@ -745,7 +748,7 @@ export async function startMobile(ctx) {
     openSheet('Profile and settings',
       h('div', { class: 'fld' }, h('label', { class: 'lbl sm', for: 'livesIn' }, 'You work from'),
         h('input', { type: 'text', id: 'livesIn', value: pf.livesIn ?? '', placeholder: 'e.g. Germany', autocomplete: 'country-name', onchange: (e) => set({ livesIn: e.target.value.trim() }) })),
-      tgl(!!pf.usAuthorized, 'US work rights (count US-only remote roles as uncertain)', () => set({ usAuthorized: !pf.usAuthorized })),
+      h('div', { class: 'fld' }, h('span', { class: 'lbl sm' }, 'Which roles to list'), whereControl(pf, set, null, { chips: true })),
       h('div', { class: 'fld', style: { marginTop: '14px' } }, h('span', { class: 'lbl sm' }, 'Role types you want · none = every kind'),
         h('div', { class: 'frow', style: { marginTop: 0 } }, top.map((c) => h('button', { class: 'chip sm', type: 'button', 'aria-pressed': String(cats.includes(c.key)),
           onclick: () => set({ categories: cats.includes(c.key) ? cats.filter((k) => k !== c.key) : [...cats, c.key] }) }, c.label, c.n ? h('span', { class: 'm' }, num(c.n)) : null)))),
