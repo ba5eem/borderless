@@ -77,6 +77,7 @@ export function createResearch(db, { admin, discover = discoverMcp, now = () => 
       enabled: row?.enabled ?? false,
       readOnlyOnly: row?.read_only_only ?? true,
       allowedTools: row ? row.allowed_tools : preset.tools,
+      reviewedTools: preset?.reviewed ?? null,
       maxRunsDay: row?.max_runs_day ?? 6,
       searchTerms: row?.search_terms ?? [],
       tools,
@@ -123,19 +124,37 @@ export function createResearch(db, { admin, discover = discoverMcp, now = () => 
     );
   }
 
+  /**
+   * Why a tool can't be turned on for a provider, or null if it can. `p` has preset, tools (the
+   * last tools/list, or null), readOnlyOnly, authKind and lastStatus. The same rules decide what
+   * a user may pick, what a test keeps and what a run ticket carries.
+   */
+  function toolProblem(name, p) {
+    if (typeof name !== 'string' || !TOOL_NAME.test(name)) return 'Bad tool name';
+    if (NEVER.test(name)) return `${name} can act on an account or spend money, so it can't be turned on`;
+    const preset = p.preset ? presetById(p.preset) : null;
+    // Presets: only the job-search tools reviewed for that server, whatever the toggle says.
+    if (preset && !preset.reviewed.includes(name)) return `${name} is not one of the job-search tools reviewed for ${preset.name}`;
+    const known = Array.isArray(p.tools) ? p.tools.find((t) => t.name === name) : undefined;
+    if (Array.isArray(p.tools) && !known) return `${name} is not one of this server's tools; test the connection again`;
+    if (preset) return null;
+    if (known) return p.readOnlyOnly && !known.readOnly ? `${name} is not marked read-only` : null;
+    // A custom server that lists its tools only with a token: the token stays in the browser, so
+    // Borderless can't see the list. The user may name tools from the server's documentation, but
+    // only with the read-only check off, since nothing here can confirm it.
+    if (p.authKind !== 'bearer' || p.lastStatus !== 'auth_required') return 'Test the connection first, so Borderless can check the tools';
+    if (p.readOnlyOnly) return `${name} can't be checked as read-only without the token; turn off “Read-only tools only” to allow it by name`;
+    return null;
+  }
+  const rowTools = (row) => ({ preset: row.preset, tools: row.tools, readOnlyOnly: row.read_only_only, authKind: row.auth_kind, lastStatus: row.last_status });
+
   /** Checks a tool list a user wants to allow against what the server has and the safety rules. */
-  function cleanTools(list, row, readOnlyOnly) {
+  function cleanTools(list, p) {
     if (!Array.isArray(list) || list.length > 50) throw new BadInput('allowedTools is a list of tool names');
-    const known = Array.isArray(row?.tools) ? new Map(row.tools.map((t) => [t.name, t])) : null;
     const out = [];
     for (const name of list) {
-      if (typeof name !== 'string' || !TOOL_NAME.test(name)) throw new BadInput('Bad tool name');
-      if (NEVER.test(name)) throw new BadInput(`${name} can act on an account or spend money, so it can't be turned on`);
-      if (known) {
-        const t = known.get(name);
-        if (!t) throw new BadInput(`${name} is not one of this server's tools; test the connection again`);
-        if (readOnlyOnly && !t.readOnly) throw new BadInput(`${name} is not marked read-only`);
-      }
+      const problem = toolProblem(name, p);
+      if (problem) throw new BadInput(problem);
       if (!out.includes(name)) out.push(name);
     }
     return out;
@@ -148,12 +167,13 @@ export function createResearch(db, { admin, discover = discoverMcp, now = () => 
     const set = {};
     if (patch.enabled !== undefined) set.enabled = !!patch.enabled;
     if (patch.readOnlyOnly !== undefined) set.read_only_only = !!patch.readOnlyOnly;
-    const ro = set.read_only_only ?? cur.read_only_only;
-    if (patch.allowedTools !== undefined) set.allowed_tools = cleanTools(patch.allowedTools, cur, ro);
-    else if (set.read_only_only === true && Array.isArray(cur.tools)) {
-      const ok = new Set(cur.tools.filter((t) => t.readOnly).map((t) => t.name));
-      set.allowed_tools = cur.allowed_tools.filter((n) => ok.has(n));
+    if (patch.authKind !== undefined && !preset) {
+      if (!['none', 'bearer'].includes(patch.authKind)) throw new BadInput('authKind is none or bearer');
+      set.auth_kind = patch.authKind;
     }
+    const next = { ...rowTools(cur), readOnlyOnly: set.read_only_only ?? cur.read_only_only, authKind: set.auth_kind ?? cur.auth_kind };
+    if (patch.allowedTools !== undefined) set.allowed_tools = cleanTools(patch.allowedTools, next);
+    else if (set.read_only_only !== undefined || set.auth_kind !== undefined) set.allowed_tools = cur.allowed_tools.filter((n) => !toolProblem(n, next));
     if (patch.maxRunsDay !== undefined) {
       const n = Number(patch.maxRunsDay);
       if (!Number.isInteger(n) || n < 0 || n > 48) throw new BadInput('maxRunsDay is 0 to 48');
@@ -164,10 +184,6 @@ export function createResearch(db, { admin, discover = discoverMcp, now = () => 
       set.search_terms = patch.searchTerms.map((t) => cleanStr(t, 80)).filter(Boolean).slice(0, MAX_TERMS);
     }
     if (patch.name !== undefined && !preset) set.name = cleanStr(patch.name, 60) || cur.name;
-    if (patch.authKind !== undefined && !preset) {
-      if (!['none', 'bearer'].includes(patch.authKind)) throw new BadInput('authKind is none or bearer');
-      set.auth_kind = patch.authKind;
-    }
     const cols = Object.keys(set);
     if (cols.length) {
       await db.query(
@@ -223,10 +239,7 @@ export function createResearch(db, { admin, discover = discoverMcp, now = () => 
     // Keep only allowed tools that still exist and pass the rules.
     let allowedTools;
     const cur = (await rows(user.userId)).get(id);
-    if (tools) {
-      const byName = new Map(tools.map((t) => [t.name, t]));
-      allowedTools = cur.allowed_tools.filter((n) => byName.has(n) && !NEVER.test(n) && (!cur.read_only_only || byName.get(n).readOnly));
-    }
+    if (tools) allowedTools = cur.allowed_tools.filter((n) => !toolProblem(n, { ...rowTools(cur), tools }));
     await db.query(
       `UPDATE mcp_providers SET tools = coalesce($3, tools), server_info = coalesce($4, server_info), last_check_at = now(),
               last_status = $5, last_error = $6, allowed_tools = coalesce($7, allowed_tools), updated_at = now()
@@ -245,7 +258,7 @@ export function createResearch(db, { admin, discover = discoverMcp, now = () => 
     for (const p of providers) {
       if (want && !want.has(p.id)) continue;
       if (!p.enabled) { if (want) skipped.push({ id: p.id, reason: 'off' }); continue; }
-      const tools = p.allowedTools.filter((n) => !NEVER.test(n) && (!p.readOnlyOnly || !p.tools || p.tools.find((t) => t.name === n)?.readOnly));
+      const tools = p.allowedTools.filter((n) => !toolProblem(n, p));
       if (!tools.length) { skipped.push({ id: p.id, reason: 'no tools allowed' }); continue; }
       if ((p.stats?.today ?? 0) >= p.maxRunsDay) { skipped.push({ id: p.id, reason: `daily limit of ${p.maxRunsDay} runs reached` }); continue; }
       const { rows: [r] } = await db.query('INSERT INTO research_runs (user_id, provider_id) VALUES ($1, $2) RETURNING id', [user.userId, p.id]);

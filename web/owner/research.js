@@ -365,16 +365,30 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
       h('td', { class: 'm' }, st ? usd(st.usd) : '–'));
   }
 
+  /** A server that lists its tools only with a token: its token never reaches Borderless, so the
+   *  tools are named by hand, from the server's documentation. */
+  function byName(p) {
+    const names = h('input', { class: 'inp', value: p.allowedTools.join(', '), placeholder: 'search_jobs, get_job', 'aria-label': 'Tool names, separated by commas' });
+    return h('div', { class: 'fld' },
+      h('p', { class: 'mut hint' }, 'This server lists its tools only with a token. Your token stays in this browser, so Borderless can’t see the list or check which tools only read. Name the read-only search tools you want from the server’s documentation; this needs “Read-only tools only” off.'),
+      h('div', { class: 'row' }, names, h('button', { class: 'sg', type: 'button', disabled: p.readOnlyOnly, onclick: () => update(p.id, { allowedTools: names.value.split(/[\s,]+/).filter(Boolean) }, 'Tools saved.') }, 'Allow these tools')));
+  }
+
   function detailView(p) {
     const terms = h('textarea', { class: 'inp', rows: '3', 'aria-label': 'Searches, one per line', value: p.searchTerms.join('\n'), placeholder: defaultSearches(profile()).join('\n') });
     const tokenIn = h('input', { class: 'inp', type: 'password', autocomplete: 'off', placeholder: tokens[p.id] ? 'saved (encrypted) · paste to replace' : QUERY_KEY[p.id] ? 'optional key' : 'token' });
     const tools = p.tools;
     const allowed = new Set(p.allowedTools);
+    const reviewed = p.reviewedTools ? new Set(p.reviewedTools) : null;
     const toolRows = tools
-      ? tools.map((t) => h('label', { class: 'chk tool' + (t.readOnly ? '' : ' wr') },
-        h('input', { type: 'checkbox', checked: allowed.has(t.name), disabled: p.readOnlyOnly && !t.readOnly, onchange: (e) => { const next = new Set(allowed); if (e.target.checked) next.add(t.name); else next.delete(t.name); update(p.id, { allowedTools: [...next] }); } }),
-        ' ', h('code', null, t.name), t.readOnly ? '' : ' (can change things)', t.description ? h('span', { class: 'mut' }, ` · ${t.description.slice(0, 120)}`) : null))
-      : [h('p', { class: 'mut' }, `Allowed: ${p.allowedTools.join(', ') || 'none'}. Test the connection to see every tool.`)];
+      ? tools.map((t) => {
+        const unreviewed = reviewed && !reviewed.has(t.name);
+        return h('label', { class: 'chk tool' + (t.readOnly && !unreviewed ? '' : ' wr') },
+          h('input', { type: 'checkbox', checked: allowed.has(t.name), disabled: unreviewed || (p.readOnlyOnly && !t.readOnly), onchange: (e) => { const next = new Set(allowed); if (e.target.checked) next.add(t.name); else next.delete(t.name); update(p.id, { allowedTools: [...next] }); } }),
+          ' ', h('code', null, t.name), unreviewed ? ' (not a reviewed job-search tool)' : t.readOnly ? '' : ' (can change things)', t.description ? h('span', { class: 'mut' }, ` · ${t.description.slice(0, 120)}`) : null);
+      })
+      : !p.preset && p.authKind === 'bearer' && p.lastStatus === 'auth_required' ? [byName(p)]
+        : [h('p', { class: 'mut' }, `Allowed: ${p.allowedTools.join(', ') || 'none'}. Test the connection to see every tool.`)];
     return h('section', { class: 'rdetail' },
       h('div', { class: 'row' }, h('button', { class: 'jb', type: 'button', onclick: () => { detail = null; render(); } }, '← All providers'), h('h3', { class: 'h' }, p.name), health(p)),
       h('p', { class: 'mut' }, h('code', null, p.url)),
@@ -393,7 +407,7 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
         : null,
       h('h4', { class: 'h' }, 'Tools'),
       h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: p.readOnlyOnly, onchange: (e) => update(p.id, { readOnlyOnly: e.target.checked }) }), ' Read-only tools only'),
-      h('p', { class: 'mut hint' }, 'Tools that can apply, save, change a profile or spend money are never allowed, whatever this says.'),
+      h('p', { class: 'mut hint' }, 'Tools that can apply, save, change a profile or spend money are never allowed, whatever this says.', p.reviewedTools ? ' For this provider only its reviewed job-search tools can be turned on.' : ''),
       h('div', { class: 'tools' }, toolRows),
       p.preset ? null : h('button', { class: 'sg reset-btn', type: 'button', onclick: () => { if (confirm(`Remove ${p.name}? Its settings and run history go.`)) { detail = null; delete tokens[p.id]; saveTokens(); act(() => api('POST', `/api/research/providers/${p.id}/remove`, {}), 'Removed.'); } } }, 'Remove this server'));
   }

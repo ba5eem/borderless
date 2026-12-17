@@ -283,12 +283,78 @@ test('tool rules: discovered tools only, read-only only, never account or money 
   const up = (allowedTools, extra = {}) => call('POST', '/api/research/providers/jobradar/update', { cookie: owner, body: { allowedTools, ...extra } });
   assert.equal((await up(['nope'])).status, 400, 'unknown tool');
   assert.equal((await up(['rank_jobs'])).status, 400, 'not read-only');
+  assert.equal((await up(['rank_jobs'], { readOnlyOnly: false })).status, 400, 'presets: reviewed tools only, even with read-only off');
   assert.equal((await up(['withdraw_application'], { readOnlyOnly: false })).status, 400, 'never, even with read-only off');
-  const fine = await up(['rank_jobs'], { readOnlyOnly: false });
+  await up(['search_jobs'], { readOnlyOnly: true });
+
+  const c = (await call('POST', '/api/research/providers', { cookie: owner, body: { name: 'Writes', url: 'https://writes.example.test/mcp' } })).json;
+  const cup = (body) => call('POST', `/api/research/providers/${c.id}/update`, { cookie: owner, body });
+  assert.equal((await cup({ allowedTools: ['search_jobs'] })).status, 400, 'a custom server is tested before tools are picked');
+  await call('POST', `/api/research/providers/${c.id}/test`, { cookie: owner, body: {} });
+  assert.equal((await cup({ allowedTools: ['rank_jobs'] })).status, 400, 'not read-only');
+  assert.equal((await cup({ allowedTools: ['withdraw_application'], readOnlyOnly: false })).status, 400, 'never, even with read-only off');
+  const fine = await cup({ allowedTools: ['rank_jobs'], readOnlyOnly: false });
   assert.equal(fine.status, 200);
-  const back = await call('POST', '/api/research/providers/jobradar/update', { cookie: owner, body: { readOnlyOnly: true } });
+  const back = await cup({ readOnlyOnly: true });
   assert.deepEqual(back.json.allowedTools, [], 'turning read-only back on drops write tools');
+  await call('POST', `/api/research/providers/${c.id}/remove`, { cookie: owner, body: {} });
   assert.equal((await call('POST', '/api/research/providers/jobradar/update', { cookie: owner, body: { maxRunsDay: 99 } })).status, 400);
+});
+
+test('preset tickets carry only reviewed job-search tools, checked against the Himalayas tool list (#110)', { skip }, async () => {
+  const owner = await signInOwner();
+  const fixture = JSON.parse(fs.readFileSync(new URL('../../docs/proposals/mcp/tools/himalayas.tools-list.json', import.meta.url), 'utf8'));
+  const list = (fixture.tools ?? fixture.result.tools).map((t) => ({ name: t.name, description: '', readOnly: t.annotations?.readOnlyHint === true }));
+  const saved = discovered;
+  discovered = { ...saved, tools: list };
+  assert.equal((await call('POST', '/api/research/providers/himalayas/test', { cookie: owner, body: {} })).json.status, 'ok');
+  discovered = saved;
+  const up = (body) => call('POST', '/api/research/providers/himalayas/update', { cookie: owner, body });
+  for (const name of ['add_experience', 'import_profile', 'mark_notifications_read', 'get_salary_data', 'get_new_matches', 'list_documents']) {
+    assert.equal((await up({ allowedTools: ['search_jobs', name], readOnlyOnly: false })).status, 400, name);
+  }
+  const ok = await up({ allowedTools: ['search_jobs', 'get_jobs'], readOnlyOnly: false, enabled: true });
+  assert.equal(ok.status, 200);
+  // Even a selection stored before these rules can't reach a ticket.
+  await db.query(`UPDATE mcp_providers SET allowed_tools = allowed_tools || '{add_experience,import_profile,mark_notifications_read}' WHERE id = 'himalayas'`);
+  const r = await call('POST', '/api/research/runs', { cookie: owner, body: { providers: ['himalayas'] } });
+  assert.deepEqual(r.json.tickets[0].tools, ['search_jobs', 'get_jobs']);
+  await db.query(`DELETE FROM research_runs WHERE provider_id = 'himalayas'`);
+  await db.query(`DELETE FROM mcp_providers WHERE id = 'himalayas'`);
+  // Every reviewed tool is a read-only tool the provider really lists, and none is ever refused.
+  for (const p of PRESETS) {
+    const f = JSON.parse(fs.readFileSync(new URL(`../../docs/proposals/mcp/tools/${p.id}.tools-list.json`, import.meta.url), 'utf8'));
+    const byName = new Map((f.tools ?? f.result.tools).map((t) => [t.name, t]));
+    for (const n of p.reviewed) {
+      assert.equal(byName.get(n)?.annotations?.readOnlyHint, true, `${p.id}:${n}`);
+      assert.equal(NEVER.test(n), false, `${p.id}:${n}`);
+    }
+    for (const n of p.tools) assert.ok(p.reviewed.includes(n), `${p.id}:${n} is on by default but not reviewed`);
+  }
+});
+
+test('a server that needs a token for its tool list can be set up through to a ticket (#109)', { skip }, async () => {
+  const owner = await signInOwner();
+  const saved = discovered;
+  discovered = { status: 'auth_required', ms: 3, serverInfo: null, tools: [] };
+  const c = (await call('POST', '/api/research/providers', { cookie: owner, body: { name: 'Token only', url: 'https://token.example.test/mcp', authKind: 'bearer' } })).json;
+  const t = await call('POST', `/api/research/providers/${c.id}/test`, { cookie: owner, body: {} });
+  discovered = saved;
+  assert.equal(t.json.status, 'auth_required');
+  assert.equal(t.json.provider.tools, null);
+  const up = (body) => call('POST', `/api/research/providers/${c.id}/update`, { cookie: owner, body });
+  assert.match((await up({ allowedTools: ['search_jobs'] })).json.error, /read-only/, 'naming tools needs the read-only check off');
+  assert.equal((await up({ allowedTools: ['withdraw_application'], readOnlyOnly: false })).status, 400);
+  const ok = await up({ allowedTools: ['search_jobs', 'get_job'], readOnlyOnly: false, enabled: true });
+  assert.equal(ok.status, 200);
+  assert.deepEqual(ok.json.allowedTools, ['search_jobs', 'get_job']);
+  const r = await call('POST', '/api/research/runs', { cookie: owner, body: { providers: [c.id] } });
+  assert.equal(r.json.tickets.length, 1);
+  assert.equal(r.json.tickets[0].authKind, 'bearer');
+  assert.deepEqual(r.json.tickets[0].tools, ['search_jobs', 'get_job']);
+  // Switching to no token drops tools nobody could check.
+  assert.deepEqual((await up({ authKind: 'none' })).json.allowedTools, []);
+  await call('POST', `/api/research/providers/${c.id}/remove`, { cookie: owner, body: {} });
 });
 
 test('a failed connection test keeps the tools and selection known from before (#115)', { skip }, async () => {
