@@ -1,0 +1,31 @@
+/* First-visit setup and Help (setup.js), preferences (prefs.js), saved searches and the
+   applied-filter chips (searches.js): #148, #151. */
+.fnote .fchips { display: inline-flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }
+.fchip { border: 1px solid var(--line2); background: var(--panel); height: 22px; padding: 0 7px; font-size: 11.5px; color: var(--fg); white-space: nowrap; }
+.fchip:hover, .fchip:focus-visible { border-color: var(--fg); }
+.fchip span { color: var(--fg2); }
+.searches-btn { margin-left: 6px; }
+.searches-btn .n { font-weight: 400; }
+dialog.searches .sslist, dialog.setup .su-list, dialog.help-dlg .help-list { list-style: none; margin: 0; padding: 0; }
+dialog.searches .sslist li { padding: 8px 0; border-top: 1px solid var(--line); }
+dialog.searches .sslist li:first-child { border-top: 0; }
+dialog.searches .sslist li.on { box-shadow: inset 3px 0 0 var(--blue); padding-left: 10px; }
+dialog.searches .ssn { display: flex; gap: 8px; align-items: center; font-weight: 600; }
+dialog.searches .ssn .lk { font-size: 14px; }
+dialog.setup { width: min(560px, 94vw); }
+dialog.setup h3 { margin: 4px 0 6px; font-size: 17px; }
+dialog.setup .su-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+dialog.setup .su-chips .sg { margin: 0; }
+dialog.setup .su-list li { display: grid; grid-template-columns: 1fr auto auto; gap: 10px; align-items: center; padding: 5px 0; border-top: 1px solid var(--line); }
+dialog.setup .su-list .nm { display: flex; gap: 6px; align-items: center; }
+dialog.setup .su-nav { margin-top: 14px; }
+dialog.help-dlg { width: min(520px, 94vw); }
+dialog.help-dlg .help-list li { display: grid; grid-template-columns: 9em 1fr; gap: 10px; align-items: center; padding: 6px 0; }
+.note.suggest { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.note.suggest .jb { height: 22px; font-size: 11.5px; }
+dialog.prefs .catpick { max-height: 180px; overflow-y: auto; }
+@media (max-width: 640px) {
+  dialog.setup .su-list li { grid-template-columns: 1fr auto; }
+  dialog.setup .su-list li .m { display: none; }
+  dialog.help-dlg .help-list li, dialog.prefs .two { grid-template-columns: 1fr; }
+}

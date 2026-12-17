@@ -1,7 +1,9 @@
-// The guided tour: a spotlight that walks through the app on the real data. It runs by itself
-// on a first visit, again from "? How to use" or /?tour, and can be replayed any number of
-// times. Some steps ask you to try the thing; the spotlit area stays clickable for those.
-// Whether you have seen it is kept in this browser's IndexedDB, like everything else personal.
+// The guided tour: a spotlight that walks through the app on the real data. It starts from
+// ? Help or /?tour and can be replayed any number of times; a first visit gets the short setup
+// instead (setup.js, #148). Some steps ask you to try the thing; the spotlit area stays
+// clickable for those, and a step only says it worked once the saved state shows it did. Esc
+// leaves it, and focus goes back where it was. Whether you have seen it is kept in this
+// browser's IndexedDB, like everything else personal.
 
 import { h } from './dom.js';
 import * as store from './store.js';
@@ -30,11 +32,11 @@ function rectOf(t) {
 }
 
 /**
- * ctx: { S, set(patch), select(id), companies() } from app.js.
+ * ctx: { S, set(patch), select(id), companies(), isWatched(id) } from app.js.
  */
 export function createTour(ctx) {
   const steps = buildSteps(ctx);
-  let i = 0, open = false, raf = 0, last = '', done = false, advanceTimer = 0;
+  let i = 0, open = false, raf = 0, last = '', done = false, advanceTimer = 0, task = null, failed = false, returnTo = null;
   const stepTimers = [];
 
   const blockers = ['t', 'r', 'b', 'l'].map((k) => h('div', { class: 'tb tb-' + k }));
@@ -44,12 +46,12 @@ export function createTour(ctx) {
   const dots = h('div', { class: 'tdots', 'aria-hidden': 'true' });
   const title = h('h2', { id: 'tour-title' });
   const body = h('div', { class: 'tbody' });
-  const task = h('div', { class: 'ttask', 'aria-live': 'polite' });
+  const taskEl = h('div', { class: 'ttask', 'aria-live': 'polite' });
   const back = h('button', { class: 'sg', type: 'button', onclick: () => go(i - 1) }, 'Back');
   const next = h('button', { class: 'sg on', type: 'button', onclick: () => go(i + 1) }, 'Next');
   const skip = h('button', { class: 'tskip', type: 'button', onclick: () => end() }, 'Skip tour');
   const card = h('div', { class: 'tcard', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'tour-title' },
-    h('div', { class: 'thead' }, count, dots, skip), title, body, task, h('div', { class: 'tnav' }, back, next));
+    h('div', { class: 'thead' }, count, dots, skip), title, body, taskEl, h('div', { class: 'tnav' }, back, next));
   const root = h('div', { class: 'tour', hidden: true }, ...blockers, cover, ring, card);
   document.body.append(root);
 
@@ -60,8 +62,7 @@ export function createTour(ctx) {
     else if (e.key === 'ArrowLeft' && !/input|textarea|select/i.test(e.target.tagName)) { e.preventDefault(); go(i - 1); }
     else if (e.key === 'Tab') {
       // Keep focus in the card, or in the spotlit area on a try-it step.
-      const step = steps[i];
-      if (step.task) return;
+      if (task?.match) return;
       const f = [...card.querySelectorAll('button')].filter((b) => !b.hidden);
       const at = f.indexOf(document.activeElement);
       e.preventDefault();
@@ -69,19 +70,23 @@ export function createTour(ctx) {
     }
   }
   function onClick(e) {
-    const step = steps[i];
-    if (!open || !step.task || done || card.contains(e.target)) return;
-    if (!e.target.closest?.(step.task.match)) return;
-    done = true;
-    renderTask();
+    const step = steps[i], t = task;
+    if (!open || !t?.match || done || card.contains(e.target)) return;
+    if (!e.target.closest?.(t.match)) return;
     clearTimeout(advanceTimer);
-    // Let the app re-render from the click first, then move on.
-    advanceTimer = setTimeout(() => { if (open && steps[i] === step) go(i + 1); }, 900);
+    // Let the app re-render and save from the click first, then check what actually changed.
+    advanceTimer = setTimeout(() => {
+      if (!open || steps[i] !== step) return;
+      if (t.check && !t.check(ctx)) { failed = true; renderTask(); return; }
+      done = true; failed = false; renderTask();
+      advanceTimer = setTimeout(() => { if (open && steps[i] === step) go(i + 1); }, 900);
+    }, 250);
   }
 
   function start(at = 0) {
     if (open) return;
     open = true;
+    returnTo = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
     for (const d of document.querySelectorAll('dialog[open]')) d.close();
     root.hidden = false;
     document.addEventListener('keydown', onKey, true);
@@ -102,6 +107,8 @@ export function createTour(ctx) {
     document.removeEventListener('click', onClick, true);
     window.removeEventListener('resize', schedule);
     store.put('kv', SEEN_KEY, new Date().toISOString().slice(0, 10)).catch(() => {});
+    const t = returnTo; returnTo = null;
+    (t?.isConnected ? t : document.querySelector('header .search'))?.focus({ preventScroll: true });
     ctx.onEnd?.();
   }
 
@@ -114,9 +121,10 @@ export function createTour(ctx) {
     // Skip steps whose part of the page is missing (for example a company with no job board).
     while (n >= 0 && n < steps.length && steps[n].need && !steps[n].need()) n += dir;
     if (n < 0 || n >= steps.length) return n < 0 ? undefined : end();
-    i = n; done = false; last = '';
+    i = n; done = false; failed = false; last = '';
     const step = steps[i];
     step.before?.(ctx);
+    try { task = typeof step.task === 'function' ? step.task(ctx) : step.task ?? null; } catch { task = null; }
     const total = steps.length;
     count.textContent = `${i + 1} / ${total}`;
     dots.replaceChildren(...steps.map((_, k) => h('i', { class: k === i ? 'on' : k < i ? 'past' : '' })));
@@ -143,11 +151,11 @@ export function createTour(ctx) {
   }
 
   function renderTask() {
-    const step = steps[i];
-    if (!step.task) { task.hidden = true; return; }
-    task.hidden = false;
-    task.classList.toggle('done', done);
-    task.replaceChildren(h('span', { class: 'tk' }, done ? '✓' : '→'), h('span', null, done ? step.task.doneText ?? 'Nice.' : ['Try it: ', step.task.text]));
+    if (!task) { taskEl.hidden = true; return; }
+    taskEl.hidden = false;
+    taskEl.classList.toggle('done', done);
+    if (!task.match) { taskEl.replaceChildren(h('span', { class: 'tk' }, 'i'), h('span', null, task.text)); return; }
+    taskEl.replaceChildren(h('span', { class: 'tk' }, done ? '✓' : '→'), h('span', null, done ? task.doneText ?? 'Nice.' : failed ? task.failText ?? ['Not yet. ', task.text] : ['Try it: ', task.text]));
   }
 
   const resolve = (step) => {
@@ -183,7 +191,7 @@ export function createTour(ctx) {
       const box = { top: hole.top + 'px', left: hole.left + 'px', width: (hole.right - hole.left) + 'px', height: (hole.bottom - hole.top) + 'px' };
       Object.assign(ring.style, box); ring.hidden = false;
       // On a try-it step the spotlit area stays clickable; otherwise it is look-only.
-      Object.assign(cover.style, box); cover.hidden = !!step.task;
+      Object.assign(cover.style, box); cover.hidden = !!task?.match;
     }
     positionCard(hole, vw, vh);
   }
@@ -208,17 +216,15 @@ export function createTour(ctx) {
     Object.assign(card.style, { top: top + 'px', left: left + 'px', bottom: 'auto', right: 'auto', width: cw + 'px' });
   }
 
+  /** Starts the tour for /?tour and says whether it did. A first visit gets setup.js instead. */
   async function maybeAutoStart() {
     const params = new URLSearchParams(location.search);
-    if (params.has('tour')) {
-      params.delete('tour');
-      const q = params.toString();
-      history.replaceState(null, '', location.pathname + (q ? '?' + q : '') + location.hash);
-      return start();
-    }
-    if (location.hash === '#owner') return;
-    const seen = await store.get('kv', SEEN_KEY).catch(() => 'unknown');
-    if (!seen) start();
+    if (!params.has('tour')) return false;
+    params.delete('tour');
+    const q = params.toString();
+    history.replaceState(null, '', location.pathname + (q ? '?' + q : '') + location.hash);
+    start();
+    return true;
   }
 
   return { start, end, maybeAutoStart, get open() { return open; } };
@@ -237,8 +243,8 @@ function buildSteps(ctx) {
       nextLabel: 'Show me around',
       body: () => [
         p('This page answers one question: ', b('which companies that hire worldwide are hiring right now?')),
-        p(`It follows ${ctx.companies().length} companies with a record of hiring internationally and reads their own job boards every night.`),
-        p('It looks like a lot at first. This tour takes about 90 seconds and uses the real data. You can replay it any time from ', b('? How to use'), '.'),
+        p(`It follows ${ctx.companies().length} companies with a record of hiring internationally and checks their own job boards about every hour.`),
+        p('It looks like a lot at first. This tour takes about 90 seconds and uses the real data. Esc leaves it; replay it any time from ', b('? Help'), '.'),
       ],
     },
     {
@@ -261,7 +267,7 @@ function buildSteps(ctx) {
       },
       body: () => [
         p('Each square is one month. ', b('Darker = few roles posted, gold = lots.'), ' Striped squares mean the company has no readable job board, so it is unknown rather than zero.'),
-        p('The last column, ', b('Open'), ', is how many roles are live on their board tonight. Hover any square for the exact number.'),
+        p('The last column, ', b('Open'), ', is how many roles were live on their board at the last check. ', b('0'), ' means the board was read and lists nothing; ', b('?'), ' means it could not be read. Hover any square for the exact number.'),
       ],
     },
     {
@@ -269,13 +275,16 @@ function buildSteps(ctx) {
       target: () => $('header'),
       body: () => [
         p('Search by name, or filter by worldwide status (', b('Sourced'), ', ', b('Unproven'), ', ', b('Regional'), '), ', b('role type'), ' (support, sales, operations, teaching and 60 more, not only engineering), tech stack, size and remote model.'),
-        p('The count next to each status tells you how many companies are in it. ', b('Clear filters'), ' resets them all at once.'),
+        p('The count next to each status tells you how many companies are in it. Each filter you apply shows under the header with an ', b('×'), ' to remove it, and ', b('Clear all'), ' resets them at once. ', b('⌕ Searches'), ' saves a set of filters under a name.'),
       ],
     },
     {
       title: 'Only companies hiring now',
       target: () => $('[data-tour="toggles"]'),
-      task: { text: 'click “Hiring now”. Click it again later to turn it off.', match: '[data-tour="toggles"] button', doneText: 'The list now hides companies with no open roles.' },
+      task: {
+        text: 'click “Hiring now”. Click it again later to turn it off.', match: '[data-tour="toggles"] button',
+        check: () => ctx.S.fHiring, doneText: 'The list now hides companies with no open roles.', failText: '“Hiring now” is off. Click it to show only companies hiring right now, or press Next.',
+      },
       body: () => [
         p(b('Hiring now'), ' hides companies with nothing open. ', b('★ Watchlist'), ' shows only companies you star. ', b('ATS warning'), ' shows companies whose applications go through a third-party platform.'),
       ],
@@ -292,7 +301,7 @@ function buildSteps(ctx) {
     {
       title: 'Open a company',
       target: () => firstRows().map((r) => r.querySelector('th')),
-      task: { text: 'click any company row.', match: '.mx tbody tr', doneText: 'Its details are open on the right.' },
+      task: { text: 'click any company row.', match: '.mx tbody tr', check: () => !!ctx.S.sel, doneText: 'Its details are open on the right.' },
       body: () => [p('Click anywhere on a row to see everything about that company in the side panel.')],
     },
     {
@@ -313,9 +322,19 @@ function buildSteps(ctx) {
     },
     {
       title: 'Watch the ones you like',
-      target: () => $('aside .hdr .jb'),
-      task: { text: 'click the ★ button. Click it again any time to stop watching.', match: 'aside .hdr .jb', doneText: 'Done. Watched companies show in the Watchlist panel at the top.' },
-      body: () => [p('Starred companies get a ★ in the list and show in the ', b('Watchlist'), ' panel at the top, with their open roles. Saved in this browser only.')],
+      target: () => $('aside .hdr .wbtns .jb') ?? $('aside .hdr .jb'),
+      // What the step asks depends on what is saved: clicking ★ on a company you already watch
+      // would remove it, so the step says so instead of asking for the click.
+      task: () => {
+        const c = selected();
+        if (c && ctx.isWatched?.(c.id)) return { text: `${c.name} is already on your watchlist. Clicking ★ Watching would remove it, so leave it and press Next.` };
+        return {
+          text: 'click ★ Watch. Click it again any time to stop watching.', match: 'aside .hdr .wbtns .jb, aside .hdr .jb',
+          check: () => !!(selected() && ctx.isWatched?.(selected().id)),
+          doneText: 'Saved in this browser: it stays on your watchlist after a reload.', failText: 'It is not on your watchlist now. Click ★ Watch to add it, or press Next to leave it.',
+        };
+      },
+      body: () => [p('Starred companies get a ★ in the list and show in the ', b('Watchlist'), ' panel at the top, with their open roles, including employers with none open right now. Saved in this browser only.')],
     },
     {
       title: 'Every open role, straight from their board',
@@ -351,7 +370,7 @@ function buildSteps(ctx) {
       title: 'Claude is optional',
       target: () => $('.viewbar'),
       body: () => [
-        p('Everything so far works ', b('with no AI and no account'), '.'),
+        p('Everything so far works ', b('with no AI and no account'), '. Where you work, the roles you want and your skills are in ', b('Preferences'), ' under ', b('? Help'), ', no key needed.'),
         p('If you want more, open ', b('✦ Settings'), ' and add your own Claude API key. Your browser then checks which new roles are truly open worldwide and scores them against your profile in the ', b('✦ Matches'), ' view. It shows the cost before it runs. The key goes only to Anthropic, never to this server.'),
       ],
     },
@@ -362,8 +381,8 @@ function buildSteps(ctx) {
         h('ol', { class: 'tlist' },
           h('li', null, 'Filter to ', b('Sourced'), ' + ', b('Hiring now'), ' + your stack.'),
           h('li', null, 'Sort by ', b('new, 30 days'), ' and ★ watch the companies that fit.'),
-          h('li', null, 'Come back every few days and check the ', b('Watchlist'), ' panel for green numbers.')),
-        p('Replay this tour any time from ', b('? How to use'), '. More in ', h('a', { href: '/about' }, 'About'), ' and ', h('a', { href: '/privacy' }, 'Privacy'), '.'),
+          h('li', null, 'Come back every few days and check the ', b('Watchlist'), ' panel for green numbers. Job boards are checked about every hour.')),
+        p('Replay this tour any time from ', b('? Help'), '. More in ', h('a', { href: '/about' }, 'About'), ' and ', h('a', { href: '/privacy' }, 'Privacy'), '.'),
       ],
     },
   ];

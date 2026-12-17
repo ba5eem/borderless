@@ -1,0 +1,80 @@
+// Your preferences (#148): where you work from, the roles you want, title words and your skills.
+// They need no account and no Claude key: the free filters, the “open to you” checks, the
+// Your stack column and Opportunities use them, and Claude reads them too if you add a key.
+// They live in the profile (kv `profile`) in this browser only, so backups carry them.
+
+import { h } from './dom.js';
+import { CATEGORIES } from './categories.js';
+import { placesOf } from './filters.js';
+
+const list = (v) => (v ?? []).join(', ');
+const parse = (v) => v.split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
+
+/** The preference fields of a profile, from what a form holds. Pure, for tests. */
+export function readPrefs({ livesIn = '', regions = '', usAuthorized = false, categories = [], include = '', exclude = '', stack = '' }) {
+  return { livesIn: String(livesIn).trim(), regions: parse(String(regions)), usAuthorized: !!usAuthorized, categories: [...categories], include: parse(String(include)), exclude: parse(String(exclude)), stack: parse(String(stack)) };
+}
+
+/**
+ * ctx: { profile() (the current profile), update(patch) (ai-ui.js updateProfile: saves, then
+ * re-plans) }. Returns { section(), open(), dialog, button }: section() is a fresh form each call,
+ * for a settings page; open() shows it in its own dialog.
+ */
+export function createPrefs(ctx) {
+  let note = '';
+  const dialog = h('dialog', { class: 'settings prefs', 'aria-label': 'Your preferences' });
+  dialog.addEventListener('close', () => { note = ''; });
+
+  function section() {
+    const pf = ctx.profile() ?? {};
+    const field = (id, label, input, hint) => h('label', { class: 'fld', for: id }, h('span', { class: 'lbl' }, label), input, hint ? h('span', { class: 'mut hint' }, hint) : null);
+    const f = {
+      livesIn: h('input', { id: 'pr-lives', class: 'inp', value: pf.livesIn ?? '', placeholder: 'e.g. Philippines', autocomplete: 'country-name' }),
+      regions: h('input', { id: 'pr-regions', class: 'inp', value: list(pf.regions), placeholder: 'e.g. emea, latam' }),
+      usAuthorized: h('input', { id: 'pr-us', type: 'checkbox', checked: !!pf.usAuthorized }),
+      categories: h('div', { class: 'catpick', id: 'pr-cats', role: 'group', 'aria-label': 'Role types you want' },
+        CATEGORIES.map((c) => h('label', { class: 'chk' }, h('input', { type: 'checkbox', value: c.key, checked: (pf.categories ?? []).includes(c.key) }), ' ', c.label))),
+      include: h('input', { id: 'pr-inc', class: 'inp', value: list(pf.include) }),
+      exclude: h('input', { id: 'pr-exc', class: 'inp', value: list(pf.exclude) }),
+      stack: h('input', { id: 'pr-stack', class: 'inp', value: list(pf.stack), placeholder: 'e.g. zendesk, salesforce, react' }),
+    };
+    const places = placesOf(pf);
+    const read = () => readPrefs({ livesIn: f.livesIn.value, regions: f.regions.value, usAuthorized: f.usAuthorized.checked, categories: [...f.categories.querySelectorAll('input:checked')].map((i) => i.value), include: f.include.value, exclude: f.exclude.value, stack: f.stack.value });
+    const status = h('p', { class: 'snote', role: 'status', hidden: !note }, note);
+    const save = async () => {
+      try { await ctx.update(read()); note = 'Saved in this browser. Lists and “open to you” checks use them now.'; } catch (err) { note = `Could not save: ${err?.message ?? err}`; }
+      if (dialog.open) draw(); else { status.hidden = false; status.textContent = note; }
+    };
+    return h('form', { class: 'sform prefs-form', onsubmit: (e) => { e.preventDefault(); save(); } },
+      status,
+      h('section', null,
+        h('h3', { class: 'h' }, 'Where you work'),
+        h('p', { class: 'mut hint' }, 'Used to tell which remote roles are open to you. Leave it empty and no role is hidden for where it can be done from.'),
+        h('div', { class: 'two' }, field('pr-lives', 'Country you work from', f.livesIn), field('pr-regions', 'More regions you can be hired in', f.regions, 'Your country’s own regions are added for you (Germany: Europe and EMEA).')),
+        places.length ? h('p', { class: 'mut hint' }, 'Counts as open to you now: ', places.join(', ')) : null,
+        h('label', { class: 'chk' }, f.usAuthorized, ' I can work for US employers (citizen or green card, living abroad): treat US-only remote roles as “maybe”'),
+        h('p', { class: 'mut hint' }, 'Borderless lists remote roles only; office and hybrid roles are always left out of matches.')),
+      h('section', null,
+        h('h3', { class: 'h' }, 'Roles you want'),
+        h('div', { class: 'fld' }, f.categories, h('span', { class: 'mut hint' }, 'Leave all unticked for every kind of role. Read from job titles, no AI.')),
+        h('div', { class: 'two' }, field('pr-inc', 'Title must contain one of', f.include, 'Optional, comma separated.'), field('pr-exc', 'Title must not contain', f.exclude))),
+      h('section', null,
+        h('h3', { class: 'h' }, 'Your skills and tools'),
+        field('pr-stack', 'Skills and tools', f.stack, 'Comma separated. Used for the “Your stack” column and the stack-fit sort.'),
+        h('div', { class: 'row' }, h('button', { class: 'sg on', type: 'submit' }, 'Save preferences'),
+          h('span', { class: 'mut hint' }, 'Kept in this browser only. No key or account needed.'))));
+  }
+
+  function draw() {
+    dialog.replaceChildren(
+      h('div', { class: 'shead' }, h('h2', { class: 'h' }, 'Your preferences'), h('button', { class: 'jb', type: 'button', onclick: () => dialog.close() }, 'Close')),
+      section());
+  }
+  function open() {
+    draw();
+    if (!dialog.open) dialog.showModal();
+    dialog.querySelector('#pr-lives')?.focus();
+  }
+  const button = h('button', { class: 'sg sm prefs-btn', type: 'button', title: 'Where you work, the roles you want and your skills. No key needed.', onclick: open }, 'Preferences');
+  return { section, open, dialog, button };
+}

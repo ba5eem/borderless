@@ -8,7 +8,6 @@ import { DEFAULT_PROFILE, eligibility, profileHash, passesCodeFilter, upgradePro
 import { createMatches } from './matches.js';
 import { loadOpen, shortlistPlan, plan as makePlan, run as runPlan, labelKey, fitKey, loadServerLabels, uploadLabels as sendLabels } from './run.js';
 import { makeClient, testKey, describeError } from './claude.js';
-import { CATEGORIES } from './categories.js';
 import { createDataUI } from './data-ui.js';
 
 const SESSION_KEY = 'borderless.apiKey';
@@ -21,7 +20,7 @@ async function restoreKey(key, keyMode) {
   return sealed ? { apiKeySealed: sealed } : { apiKey: key }; // no WebCrypto here: as init() keeps it
 }
 
-export function createAI({ companyName, selectCompany, onChange, owner = null, tracker, onTracked = () => {} }) {
+export function createAI({ companyName, selectCompany, onChange, owner = null, tracker, onTracked = () => {}, openPrefs = null }) {
   const A = {
     settings: { keyMode: 'device' }, apiKey: '', profile: { ...DEFAULT_PROFILE }, profHash: '',
     labels: new Map(), fits: new Map(), pages: new Map(), open: null, byId: new Map(), candidates: [], serverLabels: new Map(),
@@ -220,26 +219,17 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
     if (focus === 'key') dialog.querySelector('#k-key')?.focus();
   }
   function renderSettings(note = '', draftProfile = null) {
-    const pf = draftProfile ?? A.profile;
-    const list = (v) => v.join(', ');
-    const parse = (v) => v.split(',').map((x) => x.trim()).filter(Boolean);
+    const pf = { ...A.profile, ...draftProfile };
     const field = (id, label, input, hint) => h('label', { class: 'fld', for: id }, h('span', { class: 'lbl' }, label), input, hint ? h('span', { class: 'mut hint' }, hint) : null);
     const keyStatus = h('span', { class: 'mut' }, A.apiKey ? `Saved ${A.settings.keyMode === 'session' ? 'for this tab' : A.settings.apiKeySealed ? 'on this device, encrypted' : 'on this device'}: ${A.apiKey.slice(0, 10)}…${A.apiKey.slice(-4)}` : 'No key saved.');
     const keyInput = h('input', { id: 'k-key', type: 'password', autocomplete: 'off', spellcheck: 'false', placeholder: 'sk-ant-…', class: 'inp' });
     const mode = h('select', { class: 'se', id: 'k-mode' }, h('option', { value: 'device', selected: A.settings.keyMode !== 'session' }, 'Remember on this device'), h('option', { value: 'session', selected: A.settings.keyMode === 'session' }, 'This tab only'));
     const f = {
       about: h('textarea', { id: 'p-about', rows: '7', class: 'inp', placeholder: 'Paste your résumé summary: years of experience, the stack you are strongest in, the kind of role you want, anything that rules a job out.', value: pf.about }),
-      stack: h('input', { id: 'p-stack', class: 'inp', value: list(pf.stack) }),
-      livesIn: h('input', { id: 'p-lives', class: 'inp', value: pf.livesIn, placeholder: 'e.g. Philippines' }),
-      regions: h('input', { id: 'p-regions', class: 'inp', value: list(pf.regions) }),
-      usAuthorized: h('input', { id: 'p-us', type: 'checkbox', checked: pf.usAuthorized }),
       scoreUnclear: h('input', { id: 'p-unclear', type: 'checkbox', checked: pf.scoreUnclear }),
-      include: h('input', { id: 'p-inc', class: 'inp', value: list(pf.include) }),
-      exclude: h('input', { id: 'p-exc', class: 'inp', value: list(pf.exclude) }),
-      categories: h('div', { class: 'catpick', id: 'p-cats', role: 'group', 'aria-label': 'Role types you want' },
-        CATEGORIES.map((c) => h('label', { class: 'chk' }, h('input', { type: 'checkbox', value: c.key, checked: (pf.categories ?? []).includes(c.key) }), ' ', c.label))),
     };
-    const readDraft = () => ({ about: f.about.value, stack: parse(f.stack.value.toLowerCase()), livesIn: f.livesIn.value.trim(), regions: parse(f.regions.value.toLowerCase()), usAuthorized: f.usAuthorized.checked, scoreUnclear: f.scoreUnclear.checked, include: parse(f.include.value.toLowerCase()), exclude: parse(f.exclude.value.toLowerCase()), categories: [...f.categories.querySelectorAll('input:checked')].map((i) => i.value) });
+    // Where you work, roles, title words and skills are free preferences (prefs.js, #148).
+    const readDraft = () => ({ about: f.about.value, scoreUnclear: f.scoreUnclear.checked });
     const saveKey = async () => {
       const draft = readDraft();
       const k = keyInput.value.trim() || A.apiKey;
@@ -261,7 +251,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
       A.apiKey = ''; renderSettings('Key removed from this browser.', draft); refresh();
     };
     const saveProfile = async () => {
-      A.profile = readDraft();
+      A.profile = { ...A.profile, ...readDraft() };
       await store.put('kv', 'profile', A.profile);
       A.profHash = await profileHash(A.profile);
       mine.stack = A.profile.stack; saveMine();
@@ -285,18 +275,11 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
         h('div', { class: 'row' }, keyInput, mode), h('div', { class: 'row' }, h('button', { class: 'sg on', type: 'button', onclick: saveKey }, 'Save and test'), A.apiKey ? h('button', { class: 'sg', type: 'button', onclick: removeKey }, 'Remove') : null, keyStatus)),
       h('section', null,
         h('h3', { class: 'h' }, 'Your profile'),
-        h('p', { class: 'mut hint' }, 'Sent to Claude Sonnet with roles to score. Kept in this browser only.'),
+        h('p', { class: 'mut hint' }, 'Sent to Claude Sonnet with roles to score, with your preferences. Kept in this browser only.'),
         field('p-about', 'About you', f.about),
-        field('p-stack', 'Your skills and tools', f.stack, 'Comma separated, e.g. zendesk, salesforce, react. Also used for the “Your stack” column.'),
-        h('div', { class: 'fld' }, h('span', { class: 'lbl' }, 'Role types you want'), f.categories, h('span', { class: 'mut hint' }, 'Leave all unticked for every kind of role. Read from job titles, no AI.')),
-        h('div', { class: 'two' }, field('p-lives', 'Country you work from', f.livesIn), field('p-regions', 'More regions you can be hired in', f.regions, 'A role limited to one of these counts as open to you. Your country’s own regions are added for you (Germany: Europe and EMEA). With no country set, no role is hidden for its place.')),
-        h('label', { class: 'chk' }, f.usAuthorized, ' I can work for US employers (citizen or green card, living abroad): treat US-only remote roles as “maybe”'),
         h('label', { class: 'chk' }, f.scoreUnclear, ' Also score roles whose posting does not say where you can work from'),
-        h('h3', { class: 'h', style: { marginTop: '12px' } }, 'Free title filters'),
-        h('p', { class: 'mut hint' }, 'Run in the browser before anything goes to Claude. Office and hybrid roles are always left out.'),
-        field('p-inc', 'Title must contain one of', f.include, 'Optional. Leave empty to rely on the role types above.'),
-        field('p-exc', 'Title must not contain', f.exclude),
-        h('button', { class: 'sg on', type: 'button', onclick: saveProfile }, 'Save profile')),
+        h('div', { class: 'row' }, h('button', { class: 'sg on', type: 'button', onclick: saveProfile }, 'Save profile'),
+          openPrefs ? h('button', { class: 'lk', type: 'button', onclick: () => { dialog.close(); openPrefs(); } }, 'Where you work, roles, title words and skills: Preferences (no key needed) →') : null)),
       h('section', null,
         h('h3', { class: 'h' }, 'Spend'),
         h('p', { class: 'mut hint' }, 'Worked out from token counts the API returns, at list prices. Your Anthropic Console has the exact bill.'),
