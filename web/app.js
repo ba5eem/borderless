@@ -27,9 +27,10 @@ import { startMobile } from './mobile.js';
 import { createOpportunities } from './opportunities.js';
 import { createIntel, INTEL_VIEWS } from './intel.js';
 import { companyEvidence, evidenceShort } from './evidence.js';
-import { createNav, areaOf, viewFor, loadPrefs, popover, keepHandoff, takeHandoff, filtersFrom } from './nav.js';
+import { createNav, areaOf, viewFor, loadPrefs, popover, keepHandoff, takeHandoff, filtersFrom, AREA_VIEWS } from './nav.js';
 import { createSetup, startingWatch } from './setup.js';
 import { createPrefs } from './prefs.js';
+import { createLanding } from './landing.js';
 import { createSearches } from './searches.js';
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -601,7 +602,12 @@ let topEl, mainEl, noteEl, nav = null, apps = null, themes = null, intel = null,
 // Saved searches and applied-filter chips (searches.js, #151), free preferences (prefs.js) and the
 // first-visit setup with Help (setup.js, #148): self-contained, mounted where the toolbar has room.
 const searches = createSearches({ S, FILTERS, set, filtered, companies: () => C, labelOf: filterLabel, layout: () => layout });
-const prefs = createPrefs({ profile: () => ai?.profile, update: (p) => ai.updateProfile(p) });
+// Start page (#181): the desktop views by name, for the prompt and Preferences.
+const viewName = (v) => ({ watchlist: 'Watchlist', opportunities: 'Opportunities', matches: '✦ Matches', applications: 'Applications' }[v]
+  ?? [...VIEWS, ...INTEL_VIEWS].find(([k]) => k === v)?.[1] ?? v);
+const START_PAGES = Object.values(AREA_VIEWS).flat().map((v) => [v, viewName(v)]);
+const landing = createLanding({ kind: 'desktop', label: viewName, valid: (v) => START_PAGES.some(([k]) => k === v) });
+const prefs = createPrefs({ profile: () => ai?.profile, update: (p) => ai.updateProfile(p), startField: () => landing.field(START_PAGES) });
 let setup = null;
 const personalDialogs = () => [searches.dialog, prefs.dialog, setup.dialog, setup.help];
 const views = createViews({ select: (id) => select(id), isWatched: (id) => !!mine.watch[id], selected: () => S.sel, more: () => render(), monthLabel: (i) => monLabel(P.months[i]), evidence: (c) => evidenceShort(companyEvidence(c, P.asOf)) });
@@ -684,6 +690,7 @@ function goBack() {
 const viewScroll = {};
 function goView(view, { push = true } = {}) {
   if (view === S.view) return;
+  if (push) landing.noteFirst(view);
   viewScroll[S.view] = mainEl?.scrollTop ?? 0;
   nav?.remember(view);
   if (push) history.pushState({ view }, '', location.href);
@@ -790,6 +797,7 @@ async function start() {
   MOBILE_Q.addEventListener('change', () => { crossBreakpoint(); });
   if (MOBILE_Q.matches) { await startPhone(app); return; }
   if (handoff?.view) S.view = handoff.view;
+  else if (landing.start() && S.view !== 'compare') S.view = landing.start();
   installTips();
   layout = createLayout({ onChange: () => render() });
   await layout.load().catch(() => {});

@@ -61,6 +61,7 @@ export function createPrefs(ctx) {
       h('section', null,
         h('h3', { class: 'h' }, 'Your skills and tools'),
         field('pr-stack', 'Skills and tools', f.stack, 'Comma separated. Used for the “Your stack” column and the stack-fit sort.'),
+        ctx.startField ? h('section', null, h('h3', { class: 'h' }, 'Start page'), ctx.startField()) : null,
         h('div', { class: 'row' }, h('button', { class: 'sg on', type: 'submit' }, 'Save preferences'),
           h('span', { class: 'mut hint' }, 'Kept in this browser only. No key or account needed.'))));
   }

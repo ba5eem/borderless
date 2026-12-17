@@ -14,6 +14,7 @@ import { postedLabel, PLATFORM as JOB_SYSTEMS } from './jobui.js';
 import { AREAS, LEGACY_TABS, loadPrefs, savePrefs, viewFor, areaOf } from './nav.js';
 import { durText } from './tracker.js';
 import { openReport } from './report.js';
+import { createLanding } from './landing.js';
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const SIZES = ['1-10', '11-50', '51-250', '251-1000', '1001-5000', '5001-10000', '10000+', 'unknown'];
@@ -93,6 +94,8 @@ export async function startMobile(ctx) {
   // Mobile-only view state; the filters themselves are ctx.S, shared with the desktop. The view
   // inside Opportunities and Intelligence is the one remembered for the desktop areas too.
   const prefs = loadPrefs();
+  // Start page (#181): learn the tab opened first, offer to open there.
+  const landing = createLanding({ kind: 'phone', label: (k) => TABS.find(([t]) => t === k)?.[1] ?? k, valid: (k) => TABS.some(([t]) => t === k) });
   const U = { tab: 'discover', filtersOpen: false, lim: 80, charts: false, opp: viewFor('opportunities', prefs), intel: viewFor('intelligence', prefs) };
   const pick = (view) => { U[areaOf(view) === 'opportunities' ? 'opp' : 'intel'] = view; prefs.pick[areaOf(view)] = view; savePrefs(prefs); update(); };
   const M = { elig: 'ok', sort: 'best', scored: false, newOnly: false, hideApplied: false, showHidden: false, lim: 40 };
@@ -739,6 +742,7 @@ export async function startMobile(ctx) {
       h('div', { class: 'fld' }, h('label', { class: 'lbl sm', for: 'stack' }, 'Your skills and tools'),
         h('input', { type: 'text', id: 'stack', value: (pf.stack ?? []).join(', '), placeholder: 'e.g. react, nodejs, postgres', onchange: (e) => set({ stack: e.target.value.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean) }) })),
       ctx.prefs ? h('button', { class: 'more', type: 'button', onclick: () => { closeSheet(); ctx.prefs.open(); } }, 'All preferences: regions and title words') : null,
+      h('div', { class: 'fld' }, landing.field(TABS)),
       h('div', { class: 'fld' }, h('span', { class: 'lbl sm' }, '✦ Claude'),
         h('p', { class: 'src mut', style: { margin: 0 } }, 'With your own API key, Claude checks where each role can be done from and scores it against your profile. The key stays in this browser.'),
         h('p', { class: 'keyline' }, d.hasKey ? `Key saved · ${d.summary}` : 'No key saved.'),
@@ -764,6 +768,7 @@ export async function startMobile(ctx) {
       icon(TAB_ICON[k]), h('span', { class: 'tl' }, t))));
   }
   function go(tab) {
+    if (tab !== U.tab) landing.noteFirst(tab);
     if (location.hash.slice(1) !== tab) location.hash = tab; else route();
   }
   /** Re-renders the open tab in place, keeping focus and scroll (search typing, toggles). */
@@ -846,7 +851,7 @@ export async function startMobile(ctx) {
     if (areaOf(hand.view) === 'opportunities') U.opp = hand.view;
     if (areaOf(hand.view) === 'intelligence') U.intel = hand.view;
     history.replaceState(null, '', '#' + encodeURIComponent(hand.sel && byId().has(hand.sel) ? hand.sel : U.tab));
-  }
+  } else if (!location.hash.slice(1) && landing.start()) history.replaceState(null, '', '#' + landing.start());
   route();
   if (hand) restore(hand);
 

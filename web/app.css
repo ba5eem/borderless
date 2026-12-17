@@ -647,3 +647,10 @@ html.mb input.inp { height: 40px; }
 html.mb .row .inp { min-width: 0; flex-basis: 100%; }
 html.mb .runbar .sg { min-height: 30px; height: auto; }
 html.mb .runbar .spark { display: none; }
+
+/* Start page offer (web/landing.js, #181) */
+.startpage-offer { position: fixed; z-index: 900; left: 50%; bottom: calc(72px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); width: min(420px, calc(100vw - 24px));
+  background: var(--panel); color: var(--fg); border: 1px solid var(--line2); box-shadow: 0 10px 30px rgba(0, 0, 0, .45); padding: 12px 14px; font-size: 13px; line-height: 1.45; }
+.startpage-offer p { margin: 0; } .startpage-offer p.mut { margin-top: 6px; font-size: 11.5px; }
+.startpage-offer .row { display: flex; gap: 8px; margin-top: 10px; }
+.startpage-offer .primary { background: var(--blue); color: var(--bg); border-color: var(--blue); font-weight: 600; }
