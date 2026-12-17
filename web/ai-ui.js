@@ -209,7 +209,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
         lr?.skipped ? h('span', { class: 'mut', title: 'Declined by Claude or no usable answer; they are tried again next run' }, `${lr.skipped} skipped`) : null,
         pending ? btn('Run', () => refresh().then(() => A.status === 'ready' && start()), 'on') : null];
     }
-    bar.replaceChildren(h('div', { class: 'rb' }, ...body.flat().filter(Boolean)), btn('✦ Settings', () => openSettings()));
+    bar.replaceChildren(h('div', { class: 'rb' }, ...body.flat().filter(Boolean)), btn('✦ Claude', () => openSettings()));
   }
 
   // ---------- settings dialog ----------
@@ -267,8 +267,16 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
     const months = Object.entries(A.spend).sort().reverse().slice(0, 6);
 
     dialog.replaceChildren(h('form', { method: 'dialog', class: 'sform', onsubmit: (e) => e.preventDefault() },
-      h('div', { class: 'shead' }, h('h2', { class: 'h' }, '✦ Claude settings'), h('button', { class: 'jb', type: 'button', onclick: () => dialog.close() }, 'Close')),
+      h('div', { class: 'shead' }, h('h2', { class: 'h' }, '✦ Claude (optional)'), h('button', { class: 'jb', type: 'button', onclick: () => dialog.close() }, 'Close')),
       note ? h('p', { class: 'snote' }, note) : null,
+      // What this is for, said plainly (#197).
+      h('section', { class: 'claude-intro' },
+        h('p', null, h('strong', null, 'Optional. '), 'Borderless works fully without this. If you add your own Anthropic API key, Claude reads each job posting for you and:'),
+        h('ul', null,
+          h('li', null, 'checks where the role can really be done from (the full text often narrows “Remote” to a country or time zone), and'),
+          h('li', null, 'scores how well it fits you, with a short reason, using your Preferences and the “About you” text below.')),
+        h('p', { class: 'mut hint' }, 'You pay Anthropic directly for what it reads; this page shows the spend. Your skills, role types and location live in ',
+          openPrefs ? h('button', { class: 'lk', type: 'button', onclick: () => { dialog.close(); openPrefs({ back: { label: 'Back to Claude', go: () => openSettings() } }); } }, '⚙ Preferences') : 'Preferences', ', not here.')),
       h('section', null,
         h('h3', { class: 'h' }, 'API key'),
         h('p', { class: 'mut hint' }, 'Your own key from console.anthropic.com. It stays in this browser and is sent only to api.anthropic.com; the page is not allowed to connect anywhere else.'),
@@ -279,7 +287,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
         field('p-about', 'About you', f.about),
         h('label', { class: 'chk' }, f.scoreUnclear, ' Also score roles whose posting does not say where you can work from'),
         h('div', { class: 'row' }, h('button', { class: 'sg on', type: 'button', onclick: saveProfile }, 'Save profile'),
-          openPrefs ? h('button', { class: 'lk', type: 'button', onclick: () => { dialog.close(); openPrefs(); } }, 'Where you work, roles, title words and skills: Preferences (no key needed) →') : null)),
+          openPrefs ? h('button', { class: 'lk', type: 'button', onclick: () => { dialog.close(); openPrefs({ back: { label: 'Back to Claude', go: () => openSettings() } }); } }, 'Edit your skills, roles and location in ⚙ Preferences →') : null)),
       h('section', null,
         h('h3', { class: 'h' }, 'Spend'),
         h('p', { class: 'mut hint' }, 'Worked out from token counts the API returns, at list prices. Your Anthropic Console has the exact bill.'),
@@ -290,6 +298,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
 
   // ---------- Matches view (matches.js, issue #168) ----------
   const matches = createMatches({
+    openPrefs: () => openPrefs?.(),
     state: () => A, whereBadge, companyName, selectCompany, openPosting, openSettings, tracker, mine: () => mine, saveMine: () => saveMine(), onChange, onTracked, summary,
     preview: (list) => shortlistPlan({ list, profile: A.profile, profHash: A.profHash, labels: A.labels, fits: A.fits }),
     runPlan: (p) => { if (!A.apiKey || A.status === 'running') return; A.plan = p; start(); },

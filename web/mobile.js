@@ -746,7 +746,7 @@ export async function startMobile(ctx) {
           onclick: () => set({ categories: cats.includes(c.key) ? cats.filter((k) => k !== c.key) : [...cats, c.key] }) }, c.label, c.n ? h('span', { class: 'm' }, num(c.n)) : null)))),
       h('div', { class: 'fld' }, h('label', { class: 'lbl sm', for: 'stack' }, 'Your skills and tools'),
         h('input', { type: 'text', id: 'stack', value: (pf.stack ?? []).join(', '), placeholder: 'e.g. react, nodejs, postgres', onchange: (e) => set({ stack: e.target.value.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean) }) })),
-      ctx.prefs ? h('button', { class: 'more', type: 'button', onclick: () => { closeSheet(); ctx.prefs.open(); } }, 'All preferences: regions and title words') : null,
+      ctx.prefs ? h('button', { class: 'more', type: 'button', onclick: () => { closeSheet(); ctx.prefs.open({ back: { label: 'Settings', go: () => openSettings() } }); } }, 'All preferences: regions and title words') : null,
       h('div', { class: 'fld' }, landing.field(TABS)),
       h('div', { class: 'fld' }, h('span', { class: 'lbl sm' }, '✦ Claude'),
         h('p', { class: 'src mut', style: { margin: 0 } }, 'With your own API key, Claude checks where each role can be done from and scores it against your profile. The key stays in this browser.'),

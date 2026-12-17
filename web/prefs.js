@@ -6,6 +6,7 @@
 import { h } from './dom.js';
 import { CATEGORIES } from './categories.js';
 import { placesOf } from './filters.js';
+import { tipsOn, setTips } from './tips.js';
 
 const list = (v) => (v ?? []).join(', ');
 const parse = (v) => v.split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
@@ -21,9 +22,9 @@ export function readPrefs({ livesIn = '', regions = '', usAuthorized = false, ca
  * for a settings page; open() shows it in its own dialog.
  */
 export function createPrefs(ctx) {
-  let note = '';
+  let note = '', back = null;
   const dialog = h('dialog', { class: 'settings prefs', 'aria-label': 'Your preferences' });
-  dialog.addEventListener('close', () => { note = ''; });
+  dialog.addEventListener('close', () => { note = ''; back = null; });
 
   function section() {
     const pf = ctx.profile() ?? {};
@@ -61,21 +62,29 @@ export function createPrefs(ctx) {
       h('section', null,
         h('h3', { class: 'h' }, 'Your skills and tools'),
         field('pr-stack', 'Skills and tools', f.stack, 'Comma separated. Used for the “Your stack” column and the stack-fit sort.'),
-        ctx.startField ? h('section', null, h('h3', { class: 'h' }, 'Start page'), ctx.startField()) : null,
+        h('section', null, h('h3', { class: 'h' }, 'Display'),
+          h('label', { class: 'chk' }, h('input', { type: 'checkbox', id: 'pr-tips', checked: tipsOn(), onchange: (e) => setTips(e.target.checked) }),
+            ' Show explanations when hovering over things (turn off once you know the app)'),
+          ctx.startField ? ctx.startField() : null),
         h('div', { class: 'row' }, h('button', { class: 'sg on', type: 'submit' }, 'Save preferences'),
           h('span', { class: 'mut hint' }, 'Kept in this browser only. No key or account needed.'))));
   }
 
   function draw() {
     dialog.replaceChildren(
-      h('div', { class: 'shead' }, h('h2', { class: 'h' }, 'Your preferences'), h('button', { class: 'jb', type: 'button', onclick: () => dialog.close() }, 'Close')),
+      h('div', { class: 'shead' },
+        back ? h('button', { class: 'jb', type: 'button', onclick: () => { const b = back; dialog.close(); b.go(); } }, `← ${back.label}`) : null,
+        h('h2', { class: 'h', style: back ? { flex: '1', marginLeft: '10px' } : null }, 'Your preferences'),
+        h('button', { class: 'jb', type: 'button', onclick: () => dialog.close() }, back ? 'Done' : 'Close')),
       section());
   }
-  function open() {
+  /** opts.back: { label, go } — a way back to where Preferences was opened from (#198). */
+  function open(opts = {}) {
+    back = opts.back ?? null;
     draw();
     if (!dialog.open) dialog.showModal();
     dialog.querySelector('#pr-lives')?.focus();
   }
-  const button = h('button', { class: 'sg sm prefs-btn', type: 'button', title: 'Where you work, the roles you want and your skills. No key needed.', onclick: open }, 'Preferences');
+  const button = h('button', { class: 'sg sm prefs-btn', type: 'button', title: 'Your skills and stack, the roles you want and where you work: used for matches, “Your stack” and “open to you”. No key needed.', onclick: () => open() }, '⚙ Preferences');
   return { section, open, dialog, button };
 }

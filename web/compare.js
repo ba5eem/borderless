@@ -94,7 +94,7 @@ export function createCompare({ companies, pulse, mine, details, loadDetail, his
       ['Hiring policy', evidenceBlock(ev, { compact: true }), 'Where the company says it hires, the source and its date'],
       ['Headquarters', c.hq ? h('span', null, flagEl(c.hq), ' ', [c.hq.city, c.hq.country].filter(Boolean).join(', '), h('span', { class: 'mut' }, ' · context only')) : UNKNOWN('not known'), 'Where the company is registered. Not where it hires.'],
       ['Open roles now', c.open === null || c.open === undefined ? UNKNOWN(c.coverage ? coverageText(c.coverage) : 'no role list') : h('span', { class: 'm' }, String(c.open)), null],
-      ['Where roles can be done from', reach, 'Read from each open role, against your location in ✦ Settings'],
+      ['Where roles can be done from', reach, 'Read from each open role, against your location in ⚙ Preferences'],
       ['Hiring activity', activity, null],
       ['Consistency', cons, 'Months with openings of the months observed'],
       ['Role mix', mix, 'Open roles by role type, from job titles'],

@@ -4,6 +4,11 @@
 // the tooltip is up so the browser's own slow tooltip does not show on top of it.
 
 const DELAY = 120;
+const KEY = 'borderless.tips';
+
+/** Hover tips can be turned off in Preferences once you know the app (#191). */
+export function tipsOn() { try { return localStorage.getItem(KEY) !== 'off'; } catch { return true; } }
+export function setTips(on) { try { if (on) localStorage.removeItem(KEY); else localStorage.setItem(KEY, 'off'); } catch { /* private mode */ } }
 
 export function installTips(root = document) {
   const tip = document.createElement('div');
@@ -45,6 +50,8 @@ export function installTips(root = document) {
       el.dataset.tip = el.getAttribute('title');
       el.removeAttribute('title');
     }
+    // Off: the title is still lifted off the element (so the browser's own tooltip stays away), but nothing shows.
+    if (!tipsOn()) { tip.hidden = true; return; }
     tip.textContent = text;
     tip.hidden = false;
     el.setAttribute('aria-describedby', 'tip');

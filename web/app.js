@@ -59,7 +59,7 @@ const FLAGS = {
   merged_duplicate_rows: 'Merged from duplicate rows in the source list',
   website_uses_http: 'Website uses a legacy http:// URL',
 };
-const DEFAULT_STACK = []; // set yours in ✦ Settings; Borderless is not only for programmers (issue #62)
+const DEFAULT_STACK = []; // set yours in ⚙ Preferences; Borderless is not only for programmers (issue #62)
 
 // ---------- personal state, this browser only ----------
 const LEGACY = 'borderless.pulse.v1'; // milestone 4 kept these in localStorage
@@ -315,7 +315,7 @@ function matrix(list) {
       h('th', { scope: 'row' }, h('button', { class: 'rn', onclick: () => select(c.id), title: `${c.name} · ${STATUS[c.status]?.label ?? 'status unknown'}${c.conf ? `, ${c.conf} confidence` : ''}. Click for details.` }, h('span', { class: 'cg' }), h('span', { class: 't' }, c.name), flagEl(c.hq))),
       h('td', { class: 'pad', title: `${f.tip}. A longer bar is more recent. ${companyEvidence(c, P.asOf).notes.join(' ')}` }, h('div', { class: 'fr ' + f.cls }, h('span', { style: { width: f.w + '%' } }))),
       h('td', { class: 'c', title: c.size === 'unknown' ? 'Company size not known' : `Size: ${c.size} employees` }, pips(c.sizeIdx === 7 ? 0 : c.sizeIdx + 1, 7)),
-      h('td', { class: 'c', title: !mine.stack.length ? 'Add your stack in ✦ Settings to see the overlap' : c.tech.length ? `${c.overlap.length} of your stack tags: ${c.overlap.join(', ') || 'none'}` : 'No stack data for this company' }, pips(c.overlap.length, 4, 'op')),
+      h('td', { class: 'c', title: !mine.stack.length ? 'Add your skills in ⚙ Preferences to see the overlap' : c.tech.length ? `${c.overlap.length} of your stack tags: ${c.overlap.join(', ') || 'none'}` : 'No stack data for this company' }, pips(c.overlap.length, 4, 'op')),
       P.months.map((ym, i) => {
         if (!c.months) return h('td', { title: `${monLabel(ym)}: unknown. ${unknownTip(c)}` }, h('span', { class: 'hc unk' }));
         const n = c.monthTotals[i];
@@ -333,7 +333,7 @@ function matrix(list) {
           .map(([v, t]) => h('option', { value: v, selected: S.sort === v }, t))))),
     h('th', { scope: 'col', class: 'w8', title: 'How recent the evidence that the company hires worldwide is. Full bar = this year; short bar = years old.' }, 'Evidence'),
     h('th', { scope: 'col', class: 'w7', title: 'Company size: one pip per band, from 1–10 up to 10,000+ employees' }, 'Size'),
-    h('th', { scope: 'col', class: 'w6', title: 'How many of your stack tags (✦ Settings) the company uses, up to 4 pips' }, 'Your stack'),
+    h('th', { scope: 'col', class: 'w6', title: 'How many of your skills (⚙ Preferences) the company uses, up to 4 pips' }, 'Your stack'),
     P.months.map((ym) => h('th', { scope: 'col', class: 'w3' + (ym === tm ? ' track-start' : ''), title: `${monLabel(ym)}: each square is roles posted that month. Brighter = more.` + (ym === tm ? ' Tracking began this month.' : '') }, MON[+ym.slice(5, 7) - 1][0])),
     h('th', { scope: 'col', class: 'w8', title: 'Open roles right now: on the job board, or read off the careers page (dimmer bar)' }, 'Open'));
   return [
@@ -491,7 +491,7 @@ function renderAside() {
       h('div', { title: 'Company size band (employees)' }, h('div', { class: 'lbl' }, 'Size'), h('div', { class: 'm val' }, c.size), h('div', { style: { marginTop: '2px' } }, pips(c.sizeIdx === 7 ? 0 : c.sizeIdx + 1, 7))),
       h('div', { title: 'How the company says it works. Remote-friendly: some roles are remote, others are not.' }, h('div', { class: 'lbl' }, 'Remote model'), h('div', { class: 'val' }, REMOTE[c.remote] ?? 'Not collected'))),
     h('div', { class: 'line' }, h('span', { class: 'mut' }, 'Stack '), h('span', { class: 'm' }, c.tech.length ? c.tech.map((t, i) => [i ? ', ' : '', h('span', { class: mine.stack.includes(t) ? 'mine' : '', title: mine.stack.includes(t) ? 'In your stack' : null }, t)]) : 'Not collected')),
-    h('div', { class: 'line' }, h('span', { class: 'mut' }, 'Overlap with you '), !mine.stack.length ? 'add your stack in ✦ Settings' : c.tech.length ? (c.overlap.join(', ') || 'none') : 'unknown, no stack data'));
+    h('div', { class: 'line' }, h('span', { class: 'mut' }, 'Overlap with you '), !mine.stack.length ? h('button', { class: 'lk', type: 'button', onclick: () => prefs.open() }, 'add your skills in ⚙ Preferences') : c.tech.length ? (c.overlap.join(', ') || 'none') : 'unknown, no stack data'));
 
   // Activity
   let activity;
@@ -831,7 +831,7 @@ async function start() {
   C = P.companies.map(derive);
   const companyName = (id) => C.find((c) => c.id === id)?.name ?? id;
   owner = createOwner({ companyName, selectCompany: (id) => select(id), reloadPulse, uploadLabels: (o) => ai.uploadLabels(o), onChange: () => { render(); ownerTools(); } });
-  ai = createAI({ companyName, selectCompany: (id) => select(id), onChange: () => render(), owner, tracker, onTracked: () => syncApplied(), openPrefs: () => prefs.open() });
+  ai = createAI({ companyName, selectCompany: (id) => select(id), onChange: () => render(), owner, tracker, onTracked: () => syncApplied(), openPrefs: (o) => prefs.open(o) });
   ai.setPageHashLookup((id) => C.find((c) => c.id === id)?.page?.hash);
   opps = createOpportunities({
     ai, tracker, mine, save, companies: () => C, allowed: () => filtered(), companyName, getCat: () => S.fCat, setCat: (k) => set({ fCat: k, lim: 60 }),
@@ -843,7 +843,7 @@ async function start() {
   mainEl = h('section', { class: 'main', 'aria-label': 'Company hiring matrix' });
   asideEl = h('aside', { 'aria-label': 'Company detail' });
   tour = createTour({ S, set, select, companies: () => C, isWatched: (id) => !!mine.watch[id] });
-  setup = createSetup({ companies: () => C, profile: () => ai.profile, updateProfile: (p) => ai.updateProfile(p), mine, save, set, select, startTour: () => tour.start(), openPrefs: () => prefs.open() });
+  setup = createSetup({ companies: () => C, profile: () => ai.profile, updateProfile: (p) => ai.updateProfile(p), mine, save, set, select, startTour: () => tour.start(), openPrefs: (o) => prefs.open(o) });
   newJobs = createNewJobs({
     busy: () => tour.open || [...document.querySelectorAll('dialog[open]')].some((d) => d !== newJobs.dialog),
     companyName, selectCompany: (id) => select(id), isWatched: (id) => !!mine.watch[id],
@@ -895,9 +895,10 @@ function createDesktopNav() {
       if (area === 'applications') return [stats.button, focus.button];
       return ai?.data.status === 'running' && area !== 'opportunities' ? ai.bar : null;
     },
-    notify: [issueForm.button, helpMode.button, newJobs.button],
+    notify: [issueForm.button, prefs.button, helpMode.button, newJobs.button],
     menu: [
-      item('✦ Claude settings', 'Your Claude API key, profile, spend and backups. Optional: nothing else needs a key.', () => ai.openSettings()),
+      item('⚙ Preferences', 'Your skills and stack, the roles you want and where you work. No key needed.', () => prefs.open()),
+      item('✦ Claude (optional AI)', 'Optional: add your own Anthropic key so Claude reads postings for where they can be done from and scores them against you. Also spend and backups.', () => ai.openSettings()),
       themes.button, layout.button,
       setup.helpButton,
       ownerSlot, owner.button,
@@ -965,10 +966,10 @@ async function startPhone(app) {
   const companyName = (id) => C.find((c) => c.id === id)?.name ?? id;
   const openCompany = (id) => mobile?.open(id);
   owner = createOwner({ companyName, selectCompany: openCompany, reloadPulse, uploadLabels: (o) => ai.uploadLabels(o), onChange: () => { render(); ownerTools(); } });
-  ai = createAI({ companyName, selectCompany: openCompany, onChange: () => render(), owner, tracker, onTracked: () => syncApplied(), openPrefs: () => prefs.open() });
+  ai = createAI({ companyName, selectCompany: openCompany, onChange: () => render(), owner, tracker, onTracked: () => syncApplied(), openPrefs: (o) => prefs.open(o) });
   ai.setPageHashLookup((id) => C.find((c) => c.id === id)?.page?.hash);
   await startIntel(() => mobile?.update()).catch(() => {});
-  setup = createSetup({ companies: () => C, profile: () => ai.profile, updateProfile: (p) => ai.updateProfile(p), mine, save, set: (patch) => { Object.assign(S, patch); render(); }, select: openCompany, openPrefs: () => prefs.open() });
+  setup = createSetup({ companies: () => C, profile: () => ai.profile, updateProfile: (p) => ai.updateProfile(p), mine, save, set: (patch) => { Object.assign(S, patch); render(); }, select: openCompany, openPrefs: (o) => prefs.open(o) });
   searches.menu.className = 'chip sm searches-btn'; // styled by mobile.css inside the phone shell
   // Opportunities, Applications, Stats, Focus and New jobs are the desktop's own modules (#149).
   opps = createOpportunities({

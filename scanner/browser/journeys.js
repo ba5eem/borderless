@@ -75,7 +75,7 @@ const aside = (page) => page.locator('aside[aria-label="Company detail"]');
 const watchBtn = (page) => aside(page).getByRole('button', { name: /^★ (Watch|Watching)$/ });
 async function settings(page) {
   await more(page).click();
-  await page.getByRole('button', { name: '✦ Claude settings' }).click();
+  await page.getByRole('button', { name: '✦ Claude (optional AI)' }).click();
   const d = page.getByRole('dialog', { name: 'Claude settings' });
   await d.getByRole('button', { name: 'Export backup' }).waitFor();
   return d;

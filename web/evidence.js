@@ -105,7 +105,7 @@ export function roleReach(job, profile, companyPolicy = null) {
     const quote = lim.quote ? ` “${lim.quote}”` : '';
     if (fits) return { key: 'fits', ...REACH.fits, why: `Limited to ${lim.where}, which is where you said you can work from.${quote}` };
     if (where === 'united states' && profile?.usAuthorized) return { key: 'check', ...REACH.check, why: `Limited to the United States. You said you can work for US employers; check whether it also asks you to live there.${quote}` };
-    return { key: 'restricted', ...REACH.restricted, why: `${lim.where} only.${mine.length ? '' : ' Set where you work from (✦ Settings) to see whether it fits you.'}${said}${quote}` };
+    return { key: 'restricted', ...REACH.restricted, why: `${lim.where} only.${mine.length ? '' : ' Set where you work from (⚙ Preferences) to see whether it fits you.'}${said}${quote}` };
   }
   if (WORLDWIDE_LOC.test(loc)) return { key: 'worldwide', ...REACH.worldwide, why: `The posting’s location says “${loc}”. Still read it for tax or time-zone conditions.` };
   return { key: 'check', ...REACH.check, why: `The posting does not say where it can be done from.${companyPolicy === 'worldwide' ? ' The company says it hires worldwide, which is not a promise for this role.' : ''} Read its requirements.` };
