@@ -559,7 +559,7 @@ h1 .cflag { font-size: .7em; vertical-align: 2px; }
 .rtab td.m { text-align: right; }
 .settings.research .tw { overflow-x: auto; }
 .settings.research .lk { background: none; border: 0; padding: 0; color: var(--blue); text-decoration: underline; text-underline-offset: 2px; }
-.hl { font-size: 12px; color: var(--mut); } .hl.ok { color: var(--green2); } .hl.warn { color: var(--gold); } .hl.bad { color: var(--red2); }
+.hl { font-size: 12px; color: var(--mut); } .hl.ok { color: var(--green2); } .hl.warn { color: var(--gold); background: none; padding: 0; margin: 0; } .hl.bad { color: var(--red2); }
 .tag-own { margin-left: 6px; font: 500 10px/1 'Red Hat Mono', monospace; padding: 2px 4px; border: 1px solid var(--line2); color: var(--mut); text-transform: uppercase; }
 .rdetail .tools { display: grid; gap: 4px; margin: 6px 0 10px; }
 .rdetail .tool code { color: var(--fg); } .rdetail .tool.wr code { color: var(--gold); }
@@ -570,6 +570,8 @@ h1 .cflag { font-size: .7em; vertical-align: 2px; }
 .rres .chip.m-us { color: var(--blue); border-color: var(--blue2); }
 .rres .chip.m-unverified { color: var(--gold); border-color: var(--gold2); }
 .rtab td.pn input { vertical-align: middle; margin: 0 6px 0 0; }
+.rtab.compat td .hint { white-space: normal; min-width: 16em; max-width: 26em; margin-top: 2px; }
+.settings.research .rpreview { border: 1px solid var(--line2); margin: 6px 16px 10px; padding: 8px 12px; }
 
 /* Report a listing (report.js) */
 dialog.report { width: min(520px, 94vw); }

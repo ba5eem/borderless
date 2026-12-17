@@ -392,7 +392,8 @@ test('run tickets respect on/off, tools and the daily cap; runs are per user', {
   assert.match(r.json.skipped[0].reason, /daily limit/);
   const list = await call('GET', '/api/research/providers', { cookie: owner });
   const h = list.json.providers.find((p) => p.id === 'himalayas');
-  assert.equal(h.stats.runs, 2);
+  assert.equal(h.stats.runs, 1, 'only contacted runs count as runs (#164)');
+  assert.equal(h.stats.today, 2, 'the unstarted ticket still holds its slot');
   assert.equal(h.stats.kept, 7);
 
   await setFlag('research.mcp', 'members');
@@ -497,4 +498,143 @@ test('companies imported by research before are cleaned of posting links and pro
 test('the company count is recorded per day', { skip }, async () => {
   const { rows } = await db.query('SELECT companies FROM catalog_counts WHERE day = current_date');
   assert.equal(rows.length, 1);
+});
+
+// ---------- run slots, usage, evaluation and validation (#163, #164, #165, #167) ----------
+
+const uidOf = async (email) => (await db.query('SELECT id FROM users WHERE email = $1', [email])).rows[0].id;
+const runState = async (id) => (await db.query('SELECT state, skip_reason, ok FROM research_runs WHERE id = $1', [id])).rows[0];
+const providerOf = async (cookie, id) => (await call('GET', '/api/research/providers', { cookie })).json.providers.find((p) => p.id === id);
+
+test('a run stopped before a provider gives its slot back: the next real attempt runs, with no phantom failure (#164)', { skip }, async () => {
+  const owner = await signInOwner();
+  for (const id of ['jobradar', 'devglobaljobs']) await call('POST', `/api/research/providers/${id}/update`, { cookie: owner, body: { enabled: true, maxRunsDay: 1 } });
+  const { tickets } = (await call('POST', '/api/research/runs', { cookie: owner, body: { providers: ['jobradar', 'devglobaljobs'] } })).json;
+  const a = tickets.find((t) => t.id === 'jobradar'), b = tickets.find((t) => t.id === 'devglobaljobs');
+  assert.ok(a && b);
+  // A is contacted and finishes; the run stops before B.
+  assert.equal((await call('POST', `/api/research/runs/${a.runId}/start`, { cookie: owner, body: {} })).status, 200);
+  await call('POST', `/api/research/runs/${a.runId}/finish`, { cookie: owner, body: { ok: true, results: 3, usd: 0.002, inputTokens: 900, outputTokens: 100 } });
+  assert.equal((await call('POST', `/api/research/runs/${b.runId}/release`, { cookie: owner, body: { reason: 'stopped' } })).json.state, 'released');
+  assert.equal((await call('POST', `/api/research/runs/${b.runId}/start`, { cookie: owner, body: {} })).status, 409, 'a given-back ticket cannot be used');
+  assert.equal((await call('POST', `/api/research/runs/${a.runId}/release`, { cookie: owner, body: {} })).json.state, 'finished', 'a contacted run cannot be given back');
+  // B's first real attempt is still there; A's slot is used.
+  const again = (await call('POST', '/api/research/runs', { cookie: owner, body: { providers: ['jobradar', 'devglobaljobs'] } })).json;
+  assert.deepEqual(again.tickets.map((t) => t.id), ['devglobaljobs']);
+  assert.match(again.skipped[0].reason, /daily limit/);
+  const st = (await providerOf(owner, 'devglobaljobs')).stats;
+  assert.equal(st.errors, 0, 'no phantom failure');
+  assert.equal(st.runs, 0, 'never contacted');
+  assert.equal(st.skipped, 1);
+  // Started, but the request never reached Anthropic: a skip, and the slot is free again.
+  const c = again.tickets[0];
+  await call('POST', `/api/research/runs/${c.runId}/start`, { cookie: owner, body: {} });
+  assert.equal((await call('POST', `/api/research/runs/${c.runId}/finish`, { cookie: owner, body: { ok: false, notSent: true, error: 'Could not reach api.anthropic.com.' } })).json.state, 'released');
+  const st2 = (await providerOf(owner, 'devglobaljobs')).stats;
+  assert.equal(st2.errors, 0); assert.equal(st2.today, 0);
+  // With usage it was billed, so it stays a failed run.
+  const d = (await call('POST', '/api/research/runs', { cookie: owner, body: { providers: ['devglobaljobs'] } })).json.tickets[0];
+  await call('POST', `/api/research/runs/${d.runId}/start`, { cookie: owner, body: {} });
+  await call('POST', `/api/research/runs/${d.runId}/finish`, { cookie: owner, body: { ok: false, notSent: true, usd: 0.001, inputTokens: 500, error: 'reset' } });
+  assert.equal((await runState(d.runId)).state, 'finished');
+});
+
+test('tickets nobody starts or gives back free themselves; started runs that never report back keep their slot (#164)', { skip }, async () => {
+  const owner = await signInOwner();
+  const uid = await uidOf(OWNER);
+  await db.query(`DELETE FROM research_runs WHERE user_id = $1 AND provider_id = 'devglobaljobs'`, [uid]);
+  // A tab closed with a ticket out (or a sign-out the browser could not report): it expires.
+  const { rows: [old] } = await db.query(`INSERT INTO research_runs (user_id, provider_id, started_at) VALUES ($1, 'devglobaljobs', now() - interval '30 minutes') RETURNING id`, [uid]);
+  const t = (await call('POST', '/api/research/runs', { cookie: owner, body: { providers: ['devglobaljobs'] } })).json.tickets[0];
+  assert.ok(t, 'the stale reservation no longer holds the only slot');
+  assert.equal((await runState(old.id)).state, 'expired');
+  // An expired ticket started late only runs if there is room: there is none now.
+  assert.equal((await call('POST', `/api/research/runs/${old.id}/start`, { cookie: owner, body: {} })).status, 409);
+  // Started, then the tab died: after an hour it is abandoned, keeps the slot, and is not an error.
+  await call('POST', `/api/research/runs/${t.runId}/start`, { cookie: owner, body: {} });
+  await db.query(`UPDATE research_runs SET dispatched_at = now() - interval '2 hours' WHERE id = $1`, [t.runId]);
+  const st = (await providerOf(owner, 'devglobaljobs')).stats;
+  assert.equal((await runState(t.runId)).state, 'abandoned');
+  assert.equal(st.unknown, 1);
+  assert.equal(st.errors, 0);
+  assert.equal(st.today, 1);
+  assert.match((await call('POST', '/api/research/runs', { cookie: owner, body: { providers: ['devglobaljobs'] } })).json.skipped[0].reason, /daily limit/);
+  // A provider turned off between ticket and start: the ticket goes back, the start is refused.
+  await call('POST', '/api/research/providers/devglobaljobs/update', { cookie: owner, body: { maxRunsDay: 3 } });
+  const t2 = (await call('POST', '/api/research/runs', { cookie: owner, body: { providers: ['devglobaljobs'] } })).json.tickets[0];
+  await call('POST', '/api/research/providers/devglobaljobs/update', { cookie: owner, body: { enabled: false } });
+  assert.equal((await call('POST', `/api/research/runs/${t2.runId}/start`, { cookie: owner, body: {} })).status, 409);
+  assert.deepEqual(await runState(t2.runId), { state: 'released', skip_reason: 'turned off', ok: null });
+});
+
+test('run history shows usage per run, with keys and tokens scrubbed from errors (#165)', { skip }, async () => {
+  const owner = await signInOwner();
+  await call('POST', '/api/research/providers/jobradar/update', { cookie: owner, body: { maxRunsDay: 5 } });
+  const t = (await call('POST', '/api/research/runs', { cookie: owner, body: { providers: ['jobradar'] } })).json.tickets[0];
+  await call('POST', `/api/research/runs/${t.runId}/start`, { cookie: owner, body: {} });
+  await call('POST', `/api/research/runs/${t.runId}/finish`, { cookie: owner, body: {
+    ok: false, error: 'API error 500: bad sk-ant-api03-abcdefghijklmnop at https://jobradar.ai/v1/mcp?key=abc123secret, Bearer eyJhbGciOiJIUzI1NiJ9.xyz', usd: 0.004, inputTokens: 2000, outputTokens: 50, cacheTokens: 300 } });
+  const runs = (await call('GET', '/api/research/runs', { cookie: owner })).json.runs;
+  const r = runs.find((x) => x.id === t.runId);
+  assert.equal(r.state, 'finished');
+  assert.equal(r.input_tokens, 2000); assert.equal(r.cache_tokens, 300); assert.equal(r.usd, 0.004);
+  assert.doesNotMatch(r.error, /abcdefghijklmnop|abc123secret|eyJhbGci/);
+  assert.match(r.error, /\[key\]/);
+  assert.ok(!('results_list' in r) && !('jobs' in r));
+  const st = (await providerOf(owner, 'jobradar')).stats;
+  assert.ok(st.usd_today >= 0.006 - 1e-9, 'today’s recorded spend, for reconciling the daily limit');
+  // Another user sees none of it.
+  await setFlag('research.mcp', 'members');
+  const other = await memberCookie('history-other@example.test');
+  assert.deepEqual((await call('GET', '/api/research/runs', { cookie: other })).json.runs, []);
+  await setFlag('research.mcp', 'owner');
+});
+
+test('what each provider added is stored once per finished run, as counts only (#167)', { skip }, async () => {
+  const owner = await signInOwner();
+  const t = (await call('POST', '/api/research/runs', { cookie: owner, body: { providers: ['jobradar'] } })).json.tickets[0];
+  await call('POST', `/api/research/runs/${t.runId}/start`, { cookie: owner, body: {} });
+  await call('POST', `/api/research/runs/${t.runId}/finish`, { cookie: owner, body: { ok: true, results: 12, usd: 0.01 } });
+  const ev = { runId: t.runId, kept: 6, eligible: 10, unique: 4, dupes: 6, unresolved: 2, stale: 1 };
+  assert.equal((await call('POST', '/api/research/runs/evaluate', { cookie: owner, body: { runs: [ev] } })).json.evaluated, 1);
+  assert.equal((await call('POST', '/api/research/runs/evaluate', { cookie: owner, body: { runs: [{ ...ev, unique: 99 }] } })).json.evaluated, 0, 'once only');
+  const st = (await providerOf(owner, 'jobradar')).stats;
+  assert.equal(st.unique_new, 4); assert.equal(st.eligible, 10); assert.equal(st.dupes, 6); assert.equal(st.stale, 1);
+  assert.equal(st.evaluated, 1);
+  assert.ok(Math.abs(st.usd_evaluated - 0.01) < 1e-9);
+  assert.equal((await call('POST', '/api/research/runs/evaluate', { cookie: owner, body: { runs: [{ runId: 'x' }] } })).status, 400);
+});
+
+test('connection checks keep the last good setup and a dated, check-by-check status (#163)', { skip }, async () => {
+  const owner = await signInOwner();
+  const fx = JSON.parse(fs.readFileSync(new URL('../../docs/proposals/mcp/tools/hiringcafe.tools-list.json', import.meta.url), 'utf8')).result.tools;
+  const tools = fx.map((t) => ({ name: t.name, description: t.description, readOnly: t.annotations?.readOnlyHint === true, required: t.inputSchema?.required ?? [] }));
+  const ok = { status: 'ok', ms: 5, transport: 'json', pages: 1, serverInfo: { name: 'hiringcafe', version: '1', protocol: '2025-06-18' }, tools };
+  const saved = discovered;
+  discovered = ok;
+  let r = (await call('POST', '/api/research/providers/hiringcafe/test', { cookie: owner, body: {} })).json;
+  assert.equal(r.validation, 'verified');
+  const verifiedAt = r.provider.validatedAt;
+  assert.ok(verifiedAt);
+  assert.ok(r.provider.validation.checks.length >= 6);
+  // Renamed tool: shown as changed, the tool list and selection from before stay, runs leave it out.
+  discovered = { ...ok, tools: tools.map((t) => (t.name === 'get_job_details' ? { ...t, name: 'job_details' } : t)) };
+  r = (await call('POST', '/api/research/providers/hiringcafe/test', { cookie: owner, body: {} })).json;
+  assert.equal(r.validation, 'changed');
+  assert.deepEqual(r.provider.validation.missing, ['get_job_details']);
+  assert.deepEqual(r.provider.tools.map((t) => t.name), tools.map((t) => t.name), 'last good tool list kept');
+  assert.deepEqual(r.provider.allowedTools, ['search_jobs', 'get_job_details'], 'selection kept');
+  assert.equal(r.provider.validatedAt, verifiedAt, 'the last verified date does not move');
+  await call('POST', '/api/research/providers/hiringcafe/update', { cookie: owner, body: { enabled: true } });
+  const t = (await call('POST', '/api/research/runs', { cookie: owner, body: { providers: ['hiringcafe'] } })).json.tickets[0];
+  assert.deepEqual(t.tools, ['search_jobs']);
+  await call('POST', `/api/research/runs/${t.runId}/release`, { cookie: owner, body: { reason: 'test' } });
+  // Unreachable from here: unverified, not failed; nothing else changes.
+  discovered = () => { throw new McpError('Could not connect: EAI_AGAIN', { kind: 'unreachable' }); };
+  r = (await call('POST', '/api/research/providers/hiringcafe/test', { cookie: owner, body: {} })).json;
+  assert.equal(r.validation, 'unverified');
+  assert.deepEqual(r.provider.tools.map((t) => t.name), tools.map((t) => t.name));
+  assert.equal(r.provider.validatedAt, verifiedAt);
+  discovered = saved;
+  await call('POST', '/api/research/providers/hiringcafe/update', { cookie: owner, body: { enabled: false } });
 });

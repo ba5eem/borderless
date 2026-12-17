@@ -312,3 +312,23 @@ Suggested allowlists for the others:
 - Whether Anthropic's connector egress uses shared IPs that hit per-IP limits. This is inferred, not tested: I didn't call the Messages API.
 - Browser CORS header name for the Messages API (secondary sources only).
 - Dev Global Jobs result shape via MCP (the one allowed search returned 0 results; fields are taken from their OpenAPI).
+
+### Compatibility checks (issue #163)
+Each preset carries what this probe saw (`compat` in `scanner/src/providers.js`): server name, reply framing, sign-in, search paging and whether its terms could be read. A connection check (Research → Compatibility → Check, or Test connection in a provider's settings) lists the server's tools from the Borderless server with no Claude request, nothing billed and no account, and `scanner/src/compat.js` compares it check by check: identity, transport, sign-in, paging, approved tools, required arguments, terms, attribution and retention. Outcomes:
+
+| Status | Meaning | What happens |
+|---|---|---|
+| verified | Every check passed | The "verified" date moves |
+| changed | Another identity, or an approved tool is renamed or gone | Presets keep the last good tool list and selection; runs leave the missing tools out until someone reviews them |
+| needs token | The tool list asks for a token or OAuth | Presets keep the last good setup; custom servers name their tools by hand |
+| unverified | No answer: DNS, network or timeout | Not an outage: may be the network the check ran from. Nothing changes |
+| failed | The server answered, but not with working MCP | Nothing changes |
+
+`scanner/test/compat.test.js` replays the six `tools/` snapshots offline, as JSON and as server-sent events, paged, behind an auth challenge, renamed, slow and unreachable. It makes no live or paid calls. A live check from a given network is the Check button; it should run only where that network allows the hosts.
+
+### Adding a provider
+No provider is added until the six above are reviewed. A proposal for another one needs all of:
+- **Documented terms** that allow this use (an agent acting for one person, results shown with credit), read by a person, quoted and linked here.
+- **Added coverage**: evidence from the provider evaluation in the research panel ("What each provider adds") that the current set misses roles it has: unique eligible roles, not volume.
+- **A maintenance owner**: someone who re-runs its compatibility check, reviews tool-list changes and watches its terms.
+- A `tools/list` snapshot under `tools/` and a `compat` entry, so the offline tests cover it.

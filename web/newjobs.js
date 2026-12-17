@@ -12,6 +12,7 @@ import { h, fmtDay, num } from './dom.js';
 import * as store from './store.js';
 import { sourceInfo } from './sources.js';
 import { freshClass, ageText, factChips, jobActions, appliedBefore, limitFits, isRemoteRole } from './jobui.js';
+import { dedupeKeys, canonicalLink, pruneSources } from './dedupe.js';
 
 const KEY = 'newJobsMark';
 const OLD_KEY = 'newJobsSeen'; // the earlier mark, a posting id: turned into an event mark once
@@ -34,7 +35,10 @@ export function createNewJobs({ busy = () => false, companyName, selectCompany, 
   dialog.addEventListener('cancel', () => { dismissed = true; });
   dialog.addEventListener('close', () => { if (dismissed) markSeen(); dismissed = false; });
 
-  const keyOf = (p) => (p.source ? `${p.source}:${p.url}` : String(p.id));
+  // Research results are keyed by their link without tracking parameters, so one posting found
+  // through two providers is one role (#166). Borderless's own postings keep their id.
+  const keyOf = (p) => (p.source ? `link:${canonicalLink(p.url) ?? p.url}` : String(p.id));
+  const keysOf = (p) => [keyOf(p), ...dedupeKeys(p)];
   async function remember(list) {
     const cutoff = Date.now() - RECENT_DAYS * 86400000;
     const by = new Map(N.recent.map((p) => [keyOf(p), p]));
@@ -46,10 +50,12 @@ export function createNewJobs({ busy = () => false, companyName, selectCompany, 
 
   /** Research results go when their provider's retention runs out, from storage too (#120). */
   async function pruneExpired() {
-    const n = N.recent.length + N.extra.length;
-    N.recent = N.recent.filter((p) => store.notExpired(p));
-    N.extra = N.extra.filter((p) => store.notExpired(p));
-    if (N.recent.length + N.extra.length === n) return;
+    // Each provider's credit goes on its own date; a role stays while any source may keep it (#166).
+    const prune = (list) => list.map((p) => pruneSources(p)).filter((p) => p && store.notExpired(p));
+    const changed = (a, b) => a.length !== b.length || a.some((p, i) => p !== b[i]);
+    const r = prune(N.recent), x = prune(N.extra);
+    if (!changed(r, N.recent) && !changed(x, N.extra)) return;
+    N.recent = r; N.extra = x;
     renderButton();
     if (dialog.open) render();
     await store.put('kv', RECENT_KEY, N.recent).catch(() => {});
@@ -118,6 +124,9 @@ export function createNewJobs({ busy = () => false, companyName, selectCompany, 
       // A role already loaded that reopened since replaces its older row.
       const ids = new Set(d.postings.map((p) => p.id));
       N.postings = [...N.postings.filter((p) => !ids.has(p.id)), ...d.postings];
+      // A research copy of a role Borderless now tracks itself gives way to the public posting.
+      const own = new Set(d.postings.flatMap(dedupeKeys));
+      if (own.size) N.extra = N.extra.filter((p) => !dedupeKeys(p).some((k) => own.has(k)));
       N.through = d.through;
       N.more = d.total - d.postings.length;
       renderButton();
@@ -128,8 +137,10 @@ export function createNewJobs({ busy = () => false, companyName, selectCompany, 
 
   /** Roles found elsewhere (owner research through MCP providers) that Borderless does not have. */
   function addExtra(list, { popup = true } = {}) {
-    const known = new Set([...N.extra, ...N.recent].map(keyOf));
-    const fresh = list.filter((p) => !known.has(keyOf(p)));
+    // Already here from any source, Borderless's own postings included (those win: they are
+    // public and tracked), by requisition ID or link: not added again.
+    const known = new Set([...N.extra, ...N.recent, ...N.postings].flatMap(keysOf));
+    const fresh = list.filter((p) => !keysOf(p).some((k) => known.has(k)));
     if (!fresh.length) return 0;
     N.extra = [...fresh, ...N.extra];
     renderButton();
@@ -173,7 +184,7 @@ export function createNewJobs({ busy = () => false, companyName, selectCompany, 
     return h('div', { class: `nrow ${fr.cls}` + (watched ? ' w' : '') + (tracker.isApplied(j) ? ' ap' : '') },
       h('div', { class: 'nmain' },
         h('div', { class: 'ntitle', title: fr.tip }, watched ? h('span', { class: 'star', title: 'On your watchlist' }, '★ ') : null, h('span', { class: 'fresh-t' }, p.title),
-          (() => { const si = sourceInfo(p); return si ? h('span', { class: 'src-tag', title: si.tip }, si.name) : null; })()),
+          (() => { const si = sourceInfo(p); if (!si) return null; const all = (p.sources ?? [p]).map(sourceInfo).filter(Boolean); return h('span', { class: 'src-tag', title: all.map((x) => x.tip).join('\n') }, si.name, all.length > 1 ? ` +${all.length - 1}` : ''); })()),
         h('div', { class: 'mut nmeta' },
           cos.length ? cos.map((id, i) => [i ? ' / ' : '', h('button', { class: 'co', type: 'button', onclick: () => { dismiss(); selectCompany(id); } }, companyName(id))]) : h('span', null, p.companyName ?? ''),
           p.location ? ` · ${p.location}` : '', p.workplace ? ` · ${p.workplace}` : '',

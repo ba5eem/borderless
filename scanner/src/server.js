@@ -284,7 +284,13 @@ export function createServer(db, { webDir = WEB_DIR, auth = createAuth(db), admi
         return send(200, await research.remove(session, id));
       }
       if (p === '/api/research/runs' && write) return send(200, await research.startRun(session, body.providers));
-      if ((m = /^\/api\/research\/runs\/(\d{1,18})\/finish$/.exec(p)) && write) return send(200, await research.finishRun(session, m[1], body));
+      if (p === '/api/research/runs' && !write) return send(200, await research.history(session));
+      if (p === '/api/research/runs/evaluate' && write) return send(200, await research.evaluateRuns(session, body.runs));
+      if ((m = /^\/api\/research\/runs\/(\d{1,18})\/(start|release|finish)$/.exec(p)) && write) {
+        if (m[2] === 'start') return send(200, await research.dispatchRun(session, m[1]));
+        if (m[2] === 'release') return send(200, await research.releaseRun(session, m[1], body.reason));
+        return send(200, await research.finishRun(session, m[1], body));
+      }
       if (p === '/api/research/companies' && write) return send(200, await research.addCompanies(session, body.companies));
     } catch (err) {
       if (err instanceof Forbidden) throw new HttpError(403, err.message);
