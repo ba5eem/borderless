@@ -11,6 +11,11 @@
 // preset offers, such as profile, inbox or billing tools, stays off whatever the read-only toggle says.
 // cacheHours and retentionDays are Borderless's own conservative defaults, not numbers from the
 // providers' terms (only Himalayas says how: remove jobs once they expire; Jobicy sets no limit).
+// `compat` is what the probe of 2026-12-16 saw (docs/proposals/mcp/providers.md): the server's
+// name, its reply framing, sign-in, how its search pages, and whether its terms could be read.
+// Connection tests compare against it (compat.js); a difference is shown for review, not trusted.
+// A new preset needs documented terms, coverage the current set lacks, and someone to maintain
+// it (docs/proposals/mcp/providers.md, "Adding a provider"); none is added until the six are reviewed.
 
 export const PRESETS = [
   {
@@ -20,6 +25,7 @@ export const PRESETS = [
     terms: 'Terms §30A allow use of the MCP server within its documented rate limits by an agent acting for one person, with no bulk collection or republishing. Credit and link Himalayas.',
     termsUrl: 'https://himalayas.app/terms', attribution: 'via Himalayas', link: 'https://himalayas.app',
     cacheHours: 24, retentionDays: 30, geo: 'good',
+    compat: { server: 'Himalayas Remote Jobs MCP Server', transport: 'sse', auth: 'none', paging: 'page number', terms: 'documented', checked: '2026-12-16' },
   },
   {
     id: 'jobicy', name: 'Jobicy', url: 'https://jobicy.com/mcp', audience: 'flag',
@@ -28,6 +34,7 @@ export const PRESETS = [
     terms: 'Commercial use, caching and AI processing are allowed. Credit Jobicy as the source and keep its job links.',
     termsUrl: 'https://jobicy.com/terms-and-conditions', attribution: 'via Jobicy', link: 'https://jobicy.com',
     cacheHours: 24, retentionDays: 90, geo: 'medium',
+    compat: { server: 'Jobicy Remote Jobs', transport: 'sse', auth: 'none', paging: 'cursor', terms: 'documented', checked: '2026-12-16' },
   },
   {
     id: 'hiringcafe', name: 'HiringCafe', url: 'https://hiringcafe.com/api/mcp', audience: 'owner',
@@ -36,6 +43,7 @@ export const PRESETS = [
     terms: 'Terms could not be read (the pages block automated access). Owner-only until they are confirmed.',
     termsUrl: 'https://hiringcafe.com/terms-and-conditions', attribution: 'via HiringCafe', link: 'https://hiringcafe.com',
     cacheHours: 24, retentionDays: 7, geo: 'weak',
+    compat: { server: 'hiringcafe', transport: 'json', auth: 'none', paging: 'none (limit up to 25)', terms: 'unclear', checked: '2026-12-16' },
   },
   {
     id: 'jobradar', name: 'JobRadar', url: 'https://jobradar.ai/v1/mcp', audience: 'owner',
@@ -44,6 +52,7 @@ export const PRESETS = [
     terms: 'No terms page exists. Owner-only. A free JobRadar key in the URL (?key=) gives its own limit of 1,000 jobs a month instead of the shared per-IP limit.',
     termsUrl: 'https://jobradar.ai/mcp', attribution: 'via JobRadar', link: 'https://jobradar.ai',
     cacheHours: 24, retentionDays: 7, geo: 'medium',
+    compat: { server: 'jobradar', transport: 'json', auth: 'optional key in the address', paging: 'cursor', terms: 'none found', checked: '2026-12-16' },
   },
   {
     id: 'workable', name: 'Workable Jobs', url: 'https://jobs.workable.com/mcp', audience: 'owner',
@@ -52,6 +61,7 @@ export const PRESETS = [
     terms: 'Licence is "only for the purpose of looking for a job and applying". Owner-only, for your own job search. Replies are large (about 256 KB a search), which costs tokens.',
     termsUrl: 'https://jobs.workable.com/terms', attribution: 'via Workable', link: 'https://jobs.workable.com',
     cacheHours: 24, retentionDays: 7, geo: 'weak',
+    compat: { server: 'workable-jobs', transport: 'sse', auth: 'none', paging: 'cursor (pageToken)', terms: 'unclear', checked: '2026-12-16' },
   },
   {
     id: 'devglobaljobs', name: 'Dev Global Jobs', url: 'https://devglobaljobs.com/api/v1/mcp', audience: 'owner',
@@ -60,6 +70,7 @@ export const PRESETS = [
     terms: 'Its API is for internal, research and non-commercial use and asks for "Powered by Dev Global Jobs". MCP is not named. Owner-only.',
     termsUrl: 'https://devglobaljobs.com/terms', attribution: 'Powered by Dev Global Jobs', link: 'https://devglobaljobs.com',
     cacheHours: 24, retentionDays: 7, geo: 'weak',
+    compat: { server: 'dev-global-jobs', transport: 'json', auth: 'none', paging: 'offset', terms: 'unclear', checked: '2026-12-16' },
   },
 ];
 

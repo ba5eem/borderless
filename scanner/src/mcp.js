@@ -16,6 +16,8 @@ import net from 'node:net';
 import { StringDecoder } from 'node:string_decoder';
 
 export class UnsafeUrl extends Error {}
+// kind: 'error' (the server answered wrongly), 'auth_required', or 'unreachable' (no answer at all:
+// DNS, a refused connection, a timeout). Unreachable may be this network, not the provider (#163).
 export class McpError extends Error {
   constructor(message, { status = null, kind = 'error' } = {}) { super(message); this.status = status; this.kind = kind; }
 }
@@ -107,8 +109,10 @@ export function checkUrl(raw) {
 /** Resolves a hostname and returns one public address, or throws UnsafeUrl if any is not public. */
 export async function publicAddress(host, { lookup = (h) => dns.lookup(h, { all: true, verbatim: true }) } = {}) {
   let addrs;
-  try { addrs = await lookup(host); } catch { throw new UnsafeUrl('That hostname does not resolve'); }
-  if (!addrs?.length) throw new UnsafeUrl('That hostname does not resolve');
+  // Not resolving may be this network's DNS, not the server: such a check stays unverified (#163).
+  const unresolved = () => Object.assign(new UnsafeUrl('That hostname does not resolve'), { kind: 'unreachable' });
+  try { addrs = await lookup(host); } catch { throw unresolved(); }
+  if (!addrs?.length) throw unresolved();
   // Every address must be public: a mix could be used to reach an internal one.
   if (addrs.some((a) => blockedAddress(a.address))) throw new UnsafeUrl('That hostname points to a private or reserved address');
   return addrs[0];
@@ -127,8 +131,8 @@ function post(url, addr, body, headers, { signal, id = null, request = https.req
     let settled = false;
     const settle = (fn, v) => { if (!settled) { settled = true; fn(v); } };
     const fail = (err) => settle(reject, err instanceof McpError ? err
-      : err?.name === 'AbortError' || err?.name === 'TimeoutError' ? new McpError('The server did not answer in time')
-        : new McpError(`Could not connect: ${err?.code ?? err?.message ?? err}`));
+      : err?.name === 'AbortError' || err?.name === 'TimeoutError' ? new McpError('The server did not answer in time', { kind: 'unreachable' })
+        : new McpError(`Could not connect: ${err?.code ?? err?.message ?? err}`, { kind: 'unreachable' }));
     const req = request({
       host: url.hostname, servername: url.hostname, port: 443, path: url.pathname + url.search, method: 'POST',
       headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'user-agent': 'Borderless-MCP-check/1', ...headers, 'content-length': Buffer.byteLength(body) },
@@ -139,7 +143,7 @@ function post(url, addr, body, headers, { signal, id = null, request = https.req
       const status = res.statusCode;
       res.on('error', fail);
       if (status >= 300 && status < 400) { res.resume(); return fail(new McpError(`The server redirected (HTTP ${status}); redirects are not followed`, { status })); }
-      const done = (out) => { settle(resolve, { status, headers: res.headers, ...out }); res.resume(); req.destroy(); };
+      const done = (out) => { settle(resolve, { status, headers: res.headers, sse: /text\/event-stream/i.test(res.headers['content-type'] ?? ''), ...out }); res.resume(); req.destroy(); };
       if (id === null || status !== 200) {
         // Nothing to read: a notification's reply, or an HTTP error the caller reports by status.
         return done({ reply: null });
@@ -169,7 +173,7 @@ function post(url, addr, body, headers, { signal, id = null, request = https.req
       });
       res.on('aborted', () => fail(new McpError('The server closed the connection')));
     });
-    req.on('timeout', () => { fail(new McpError('The server did not answer in time')); req.destroy(); });
+    req.on('timeout', () => { fail(new McpError('The server did not answer in time', { kind: 'unreachable' })); req.destroy(); });
     req.on('error', fail);
     req.end(body);
   });
@@ -220,7 +224,8 @@ export function parseRpc(text, contentType = '', id) {
 
 /**
  * Connects to an MCP server and lists its tools: initialize, notifications/initialized, tools/list
- * (following up to 5 pages). Returns { status: 'ok' | 'auth_required', serverInfo, tools, ms }.
+ * (following up to 5 pages). Returns { status: 'ok' | 'auth_required', serverInfo, tools, ms,
+ * transport: 'json' | 'sse', pages, challenge }. Each tool has its required argument names.
  * `lookup` replaces DNS and `request` replaces https.request (for tests).
  */
 export async function discover(rawUrl, { lookup, request, timeoutMs = TOTAL_MS } = {}) {
@@ -229,19 +234,25 @@ export async function discover(rawUrl, { lookup, request, timeoutMs = TOTAL_MS }
   const addr = await publicAddress(host, lookup ? { lookup } : undefined);
   const started = Date.now();
   const signal = AbortSignal.timeout(timeoutMs);
-  let sessionId = null, version = PROTOCOL_VERSION, id = 0;
+  let sessionId = null, version = PROTOCOL_VERSION, id = 0, transport = null, challenge = null;
 
   const call = async (method, params, { notify = false } = {}) => {
     const msg = notify ? { jsonrpc: '2.0', method, params } : { jsonrpc: '2.0', id: ++id, method, params };
     const headers = { 'mcp-protocol-version': version };
     if (sessionId) headers['mcp-session-id'] = sessionId;
     const r = await post(url, addr, JSON.stringify(msg), headers, { signal, id: notify ? null : msg.id, ...(request ? { request } : {}) });
-    if (r.status === 401 || r.status === 403) throw new McpError('The server needs a token', { status: r.status, kind: 'auth_required' });
+    if (r.status === 401 || r.status === 403) {
+      // Only the scheme is kept (Bearer, or OAuth metadata), never the challenge's text.
+      const wa = String(r.headers['www-authenticate'] ?? '');
+      challenge = /resource_metadata/i.test(wa) ? 'oauth' : /^\s*bearer/i.test(wa) ? 'bearer' : null;
+      throw new McpError('The server needs a token', { status: r.status, kind: 'auth_required' });
+    }
     if (notify) {
       if (r.status < 200 || r.status > 299) throw new McpError(`HTTP ${r.status} from ${method}`, { status: r.status });
       return null;
     }
     if (r.status !== 200) throw new McpError(`HTTP ${r.status} from ${method}`, { status: r.status });
+    transport ??= r.sse ? 'sse' : 'json';
     const sid = r.headers['mcp-session-id'];
     if (typeof sid === 'string' && /^[\x21-\x7e]{1,256}$/.test(sid)) sessionId = sid;
     const reply = r.reply;
@@ -258,8 +269,9 @@ export async function discover(rawUrl, { lookup, request, timeoutMs = TOTAL_MS }
     version = init.protocolVersion.slice(0, 20);
     await call('notifications/initialized', {}, { notify: true });
     const tools = [];
-    let cursor;
+    let cursor, pages = 0;
     for (let page = 0; page < 5; page++) {
+      pages++;
       const res = await call('tools/list', cursor ? { cursor } : {});
       // A missing list is a broken reply, not an empty server: keep the tools known from before.
       if (!Array.isArray(res.tools)) throw new McpError('tools/list: the reply has no tools list');
@@ -269,6 +281,7 @@ export async function discover(rawUrl, { lookup, request, timeoutMs = TOTAL_MS }
           name: t.name,
           description: typeof t.description === 'string' ? t.description.replace(/\s+/g, ' ').slice(0, 300) : '',
           readOnly: t.annotations?.readOnlyHint === true,
+          required: Array.isArray(t.inputSchema?.required) ? t.inputSchema.required.filter((a) => typeof a === 'string' && TOOL_NAME.test(a)).slice(0, 10) : [],
         });
       }
       cursor = typeof res?.nextCursor === 'string' && res.nextCursor ? res.nextCursor : null;
@@ -276,13 +289,13 @@ export async function discover(rawUrl, { lookup, request, timeoutMs = TOTAL_MS }
     }
     const info = init?.serverInfo ?? {};
     return {
-      status: 'ok', ms: Date.now() - started,
+      status: 'ok', ms: Date.now() - started, transport, pages, challenge: null,
       serverInfo: { name: String(info.name ?? '').slice(0, 100), version: String(info.version ?? '').slice(0, 40), protocol: version },
       tools: tools.slice(0, 500),
     };
   } catch (err) {
-    if (err instanceof McpError && err.kind === 'auth_required') return { status: 'auth_required', ms: Date.now() - started, serverInfo: null, tools: [] };
-    if (err?.name === 'TimeoutError' || err?.name === 'AbortError') throw new McpError('The server did not answer in time');
+    if (err instanceof McpError && err.kind === 'auth_required') return { status: 'auth_required', ms: Date.now() - started, serverInfo: null, tools: [], transport, pages: 0, challenge };
+    if (err?.name === 'TimeoutError' || err?.name === 'AbortError') throw new McpError('The server did not answer in time', { kind: 'unreachable' });
     throw err;
   }
 }
