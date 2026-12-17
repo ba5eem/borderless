@@ -1,4 +1,4 @@
-// The nightly scan: read every active job board and careers page, and record what changed.
+// The scan (hourly in deploy/): read every active job board and careers page, and record what changed.
 // No Claude and no API key here (PROJECT.md §15.2).
 
 import crypto from 'node:crypto';
@@ -274,7 +274,7 @@ export async function scanFeed(pool, { company_id: companyId, feed }, day) {
   return added;
 }
 
-// Only one scan runs at a time, whether the nightly timer or the owner started it.
+// Only one scan runs at a time, whether the hourly timer or the owner started it.
 const SCAN_LOCK = 4_202_602;
 export class ScanBusy extends Error {
   constructor() { super('A scan is already running'); }

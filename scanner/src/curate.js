@@ -2,7 +2,7 @@
 // hiring can be followed, so it drops:
 //   - companies whose remote model is hybrid (remote-only, issue #63)
 //   - companies with no job board and no careers page; a site's front page is not a
-//     careers page, so checking it nightly tells nothing (issue #52)
+//     careers page, so checking it every hour tells nothing (issue #52)
 //   - companies listed by hand in data/company_exclusions.json (issue #56)
 // Companies the owner added by hand are their choice and stay. Employers research found are
 // not: once the owner approves one in the review queue it follows the rules above like any

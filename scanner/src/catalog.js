@@ -1,6 +1,6 @@
 // The catalog: companies.json and data/job_boards.json with the owner's changes from the admin
-// (company_edits, milestone 6) applied on top. Both the nightly job and the admin load it
-// from here, so a change made in the admin survives the next nightly reload.
+// (company_edits, milestone 6) applied on top. Both the hourly job and the admin load it
+// from here, so a change made in the admin survives the next hourly reload.
 
 import fs from 'node:fs';
 import path from 'node:path';

@@ -578,7 +578,7 @@ export async function startMobile(ctx) {
       h('div', null, h('div', { class: 'k' }, 'Closed 30d'), h('div', { class: 'v', style: { color: hasBoard ? 'var(--red2)' : 'var(--mut)' } }, hasBoard ? c.closed30 : '–')),
       h('div', null, h('div', { class: 'k' }, 'Source'), h('div', { class: 'v', style: { fontSize: '13px', marginTop: '10px' } }, hasBoard ? 'Job board' : c.tracked === 'page' ? 'Careers pg' : 'None')));
 
-    // Roles: the detail endpoint when loaded, else the nightly open list.
+    // Roles: the detail endpoint when loaded, else the open list from the last scan.
     const roles = d ? (d.open ?? []) : postsOf(c.id).map((x) => ({ ...x, state: 'open' }));
     const geo = { yes: 0, maybe: 0, no: 0 };
     let anyReal = false;
@@ -624,7 +624,7 @@ export async function startMobile(ctx) {
         daily.every((x) => !x.opened && !x.closed) ? h('p', { class: 'callout' }, `No roles opened or closed since tracking began ${fmtDay(p.trackingSince)}.`) : null]
           : h('div', { class: 'loading' }, d ? 'No daily history yet.' : 'Loading…'));
     } else {
-      activity = sec('Recent activity', tagUnk('No history'), h('p', { class: 'src' }, c.tracked === 'page' ? ['No readable job board. The careers page is checked every night', c.page?.changedOn ? `; it last changed ${fmtDay(c.page.changedOn)}` : '', '.'] : 'Neither a job board nor a careers page could be reached.'));
+      activity = sec('Recent activity', tagUnk('No history'), h('p', { class: 'src' }, c.tracked === 'page' ? ['No readable job board. The careers page is checked every hour', c.page?.changedOn ? `; it last changed ${fmtDay(c.page.changedOn)}` : '', '.'] : 'Neither a job board nor a careers page could be reached.'));
     }
     const dept = c.depts ? p.depts.map((x, k) => ({ ...x, n: c.depts[k] })).filter((x) => x.n) : [];
     const dTot = sum(dept.map((x) => x.n));

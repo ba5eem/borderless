@@ -4,7 +4,7 @@
 
 import { tx } from './db.js';
 
-// Two syncs at once (the nightly one and one started from the admin) would both rebuild
+// Two syncs at once (the hourly one and one started from the admin) would both rebuild
 // board_companies; this lock makes the second wait for the first.
 const SYNC_LOCK = 4_202_601;
 

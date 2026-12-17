@@ -1,0 +1,73 @@
+# Release checklist
+
+Before merging a release to the default branch or running `deploy/update.sh` on the droplet. The
+point is to keep what the documents promise true: the scan schedule, the company counts, the tour,
+what is stored where, what leaves the browser, and where reports and research data go.
+
+Install: [README.md, Run it yourself](../README.md#run-it-yourself) (local or Docker Compose) and
+[deploy/README.md](../deploy/README.md) (one server with systemd and Caddy). Recovery:
+[deploy/README.md, Backups and the restore drill](../deploy/README.md#backups-and-the-restore-drill).
+
+## 1. Tests and pages
+
+- [ ] `cd scanner && DATABASE_URL=postgres://… npm test` passes, with a Postgres so the database tests run too.
+- [ ] `node --check` passes for every changed file in `web/`.
+- [ ] With a local server on a scanned database, `/`, `/about`, `/privacy` and `/terms` load with no console
+      errors or Content-Security-Policy violations, at desktop width and at phone width (390 px).
+
+## 2. Claims to check against the code
+
+Each line names where the claim is made and where the truth is. Fix the document, not the code,
+unless the code is wrong.
+
+- [ ] **Scan schedule.** `deploy/docker/crontab` and `deploy/systemd/borderless-*.timer` (today: scan every hour
+      at :05, weekly re-check Sundays 01:15 Manila time, backup 04:00 Manila time) match README.md,
+      deploy/README.md, scanner/README.md, PROJECT.md §15–16, `web/about.html`, the tour (`web/tour.js`),
+      Help (`web/setup.js`) and the "every hour" tooltips in `web/*.js`. `grep -rn -i "nightly\|every night" web/ *.md deploy/ scanner/src`
+      should only find the nightly backup.
+- [ ] **Late threshold.** `HEALTH_STALE_HOURS` default in `scanner/src/server.js` (today 3) matches
+      deploy/README.md, scanner/README.md and README.md.
+- [ ] **Company counts.** Recompute the snapshot from the repository data and update README.md (How many
+      companies), `web/about.html` (How it works, 1) and PROJECT.md §15.2, with the date of
+      `data/job_boards.json` (`generated_on`):
+
+      ```bash
+      cd scanner && node --input-type=module -e "
+      import { readSeed, readJobBoards, readManualExclusions } from './src/catalog.js';
+      import { exclusions } from './src/curate.js';
+      const seed = readSeed(), boards = readJobBoards(), out = exclusions(seed, boards, readManualExclusions());
+      const kept = seed.filter((c) => !out[c.id]), e = (c) => boards[c.id] ?? {};
+      const board = kept.filter((c) => e(c).boards?.length).length, page = kept.filter((c) => !e(c).boards?.length && e(c).careers_page?.url).length;
+      console.log({ seed: seed.length, listed: kept.length, board, page, none: kept.length - board - page });"
+      ```
+
+      This leaves out companies the owner added in the admin; production's live count is in the app header
+      and `/health`. Never present a static number as current production coverage: date it, and point to the live one.
+- [ ] **Tour.** The number of steps in `buildSteps` (`web/tour.js`; today 15) matches README.md (The tour). Where the tour
+      starts from (Help, `/?tour`) and that phones get Help without the tour match README.md and `web/setup.js`.
+- [ ] **First visit.** The setup steps in `web/setup.js` (today 3, all optional) match README.md and `web/about.html`.
+      No sample employer is saved for a new visitor.
+- [ ] **Applications.** Apply only opens the posting; Mark applied (or Yes after coming back) is what marks a role
+      applied (`web/jobui.js`, `web/applications.js`). README.md, `web/about.html` and `web/privacy.html` say so.
+- [ ] **Browser storage.** Every IndexedDB key, localStorage and sessionStorage key the app writes (`grep -rn "store.put('kv'\|localStorage\|sessionStorage" web/`)
+      is in the table on `web/privacy.html`, and Reset everything and the backup (`web/data-ui.js`, `web/backup.js`) still
+      cover what the page says.
+- [ ] **What leaves the browser.** The Content-Security-Policy in `scanner/src/server.js` still allows only this
+      server and `api.anthropic.com`. Any new request that carries something personal is on `web/privacy.html`.
+- [ ] **Reports.** Who the server files for (`/api/reports` in `scanner/src/server.js`: the signed-in owner only),
+      where drafts go (`GITHUB_REPO`, read from `/health` by `web/report.js`) and the labels match deploy/README.md,
+      scanner/README.md, README.md and `web/privacy.html`.
+- [ ] **Research.** Owner-only routes and files (`web/owner/`, `/api/research/*`), tokens kept in the owner's browser,
+      what the server stores per run, and that research finds wait in the private review queue until approved
+      (`scanner/src/review.js`) match README.md, `web/about.html`, `web/privacy.html` and `web/terms.html`.
+- [ ] **Dates.** "Last updated" on `web/privacy.html` and `web/terms.html` changes whenever their content does,
+      and PROJECT.md's status line is current.
+
+## 3. Deploy
+
+- [ ] New migrations in `scanner/db/migrations` are re-runnable (the test suite applies them twice) and the release
+      notes say what they change.
+- [ ] Before a release with migrations, run the restore drill on the droplet, so a known-good backup exists and the
+      steps still work.
+- [ ] After `deploy/update.sh`: `systemctl list-timers 'borderless-*'` shows the three timers, and `/health` says `ok`
+      after the next scan.

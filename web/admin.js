@@ -138,7 +138,7 @@ export function createOwner({ companyName, selectCompany, reloadPulse, uploadLab
     const s = r.stats ?? {};
     const scope = r.only_companies ? r.only_companies.map(companyName).join(', ') : 'everything';
     const what = r.status === 'done' ? `${num(s.seen ?? 0)} roles seen, +${s.opened ?? 0} / −${s.closed ?? 0}, ${s.board_errors ?? 0} board errors` : r.status === 'failed' ? `failed: ${s.error ?? ''}` : 'running…';
-    return h('div', { class: 'arow' }, h('span', { class: 'm' }, r.day), h('span', null, `${r.started_by === 'owner' ? 'you' : 'nightly'} · ${scope}`), h('span', { class: 'mut' }, what));
+    return h('div', { class: 'arow' }, h('span', { class: 'm' }, r.day), h('span', null, `${r.started_by === 'owner' ? 'you' : 'scheduled'} · ${scope}`), h('span', { class: 'mut' }, what));
   };
 
   function scanSection(o) {
@@ -148,7 +148,7 @@ export function createOwner({ companyName, selectCompany, reloadPulse, uploadLab
       job ? h('p', null, h('span', { class: 'beat', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')), ` Scanning ${job.company ? companyName(job.company) : 'everything'} since ${new Date(job.startedAt).toLocaleTimeString()}…`)
         : last ? h('p', { class: 'mut' }, `Last scan you started: ${last.company ? companyName(last.company) : 'everything'}, ${last.error ? 'failed: ' + last.error : 'done'}.`) : null,
       h('div', { class: 'row' }, h('button', { class: 'sg on', type: 'button', disabled: !!job, onclick: () => act(() => api('POST', '/api/admin/rescan', {}), 'Full scan started. It takes about 3 minutes.', { reload: false }) }, 'Rescan everything'),
-        h('span', { class: 'mut hint' }, 'The nightly scan runs anyway; this is for checking a fix now.')),
+        h('span', { class: 'mut hint' }, 'The hourly scan runs anyway; this is for checking a fix now.')),
       h('div', { class: 'alist' }, o.runs.slice(0, 8).map(runText)));
   }
 

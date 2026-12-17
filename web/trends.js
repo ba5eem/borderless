@@ -133,7 +133,7 @@ function roleList(rows, month) {
 export function consistencySection(c, hist, state, { cat = 'all', pick, picked, retry, sec = 'consistency', title = 'Hiring consistency', before = null } = {}) {
   const head = [h('div', { class: 'ph' }, h('h2', { class: 'h' }, title), h('span', { class: 'tag real', title: 'Openings and closures Borderless saw on the company’s own job board' }, 'Real')), before];
   if (title !== 'Hiring consistency') head.push(h('div', { class: 'lbl', style: { marginTop: '8px' } }, 'Hiring consistency'));
-  if (c.tracked !== 'board') return h('section', { 'data-sec': sec }, head, h('p', { class: 'mut note' }, 'No job board, so there is no history of roles opening and closing. The careers page is still checked every night.'), h('p', { class: 'mut note' }, LIMITS_NOTE));
+  if (c.tracked !== 'board') return h('section', { 'data-sec': sec }, head, h('p', { class: 'mut note' }, 'No job board, so there is no history of roles opening and closing. The careers page is still checked every hour.'), h('p', { class: 'mut note' }, LIMITS_NOTE));
   if (!hist) return h('section', { 'data-sec': sec }, head, state === 'failed' ? h('p', { class: 'mut note', role: 'alert' }, 'Could not load the history. ', h('button', { class: 'lk', type: 'button', onclick: retry }, 'Retry')) : h('div', { class: 'loading' }, 'Loading…'));
   const k = consistency(hist, cat);
   const rows = picked ? supporting(hist, picked, cat) : null;
@@ -177,7 +177,7 @@ export function createTrends({ companies, watched, history, select, rerender, ca
           h('select', { class: 'se sm', 'aria-label': 'Role family', onchange: (e) => { T.cat = e.target.value; T.month = null; rerender(); } },
             h('option', { value: 'all' }, 'Every role family'), fams.map((k) => h('option', { value: k.key, selected: T.cat === k.key }, k.label))))),
       !pool.length ? h('p', { class: 'empty' }, T.scope === 'watch' ? 'Your watchlist is empty. Star companies (★ Watch) to see their trends here.' : 'No companies match the filters.') : null,
-      pool.length && !boards.length ? h('p', { class: 'empty' }, 'None of these companies has a readable job board, so there is no opening history. Their careers pages are still checked every night.') : null,
+      pool.length && !boards.length ? h('p', { class: 'empty' }, 'None of these companies has a readable job board, so there is no opening history. Their careers pages are still checked every hour.') : null,
       // Phones: one card per company with its month strip, instead of a wide table.
       boards.length && stacked ? hs.map(([c, x]) => h('section', { class: 'ccard' }, h('div', { class: 'cch' }, h('button', { class: 'lk', type: 'button', onclick: () => select(c.id) }, c.name)),
         x ? [h('p', { class: 'tsum' }, consistencySentence(consistency(x, T.cat), T.cat === 'all' ? '' : CAT_LABEL[T.cat])),

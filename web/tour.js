@@ -372,7 +372,7 @@ function buildSteps(ctx) {
       target: () => $('.viewbar'),
       body: () => [
         p('Everything so far works ', b('with no AI and no account'), '. Where you work, the roles you want and your skills are in ', b('Preferences'), ' under ', b('☰ More → ? Help'), ', no key needed.'),
-        p('If you want more, open ', b('☰ More → ✦ Claude settings'), ' and add your own Claude API key. Your browser then checks which new roles are truly open worldwide and scores them against your profile in the ', b('✦ Matches'), ' view. It shows the cost before it runs. The key goes only to Anthropic, never to this server.'),
+        p(b('✦ Matches'), ' (under ', b('Opportunities'), ') lists the roles that fit your preferences and says why, also without a key. If you want more, open ', b('☰ More → ✦ Claude settings'), ' and add your own Claude API key: your browser can then check where roles can really be done from and score a shortlist against your profile. It shows the cost before it runs. The key goes only to Anthropic, never to this server.'),
       ],
     },
     {
@@ -382,7 +382,7 @@ function buildSteps(ctx) {
         h('ol', { class: 'tlist' },
           h('li', null, 'Filter to ', b('Sourced'), ' + ', b('Hiring now'), ' + your stack.'),
           h('li', null, 'Sort by ', b('new, 30 days'), ' and ★ watch the companies that fit.'),
-          h('li', null, 'Come back every few days and check the ', b('Watchlist'), ' panel for green numbers. Job boards are checked about every hour.')),
+          h('li', null, 'Come back every few days and open ', b('Watchlist'), ' to see what changed since you last looked. Job boards are checked about every hour.')),
         p('Replay this tour any time from ', b('? Help'), '. More in ', h('a', { href: '/about' }, 'About'), ' and ', h('a', { href: '/privacy' }, 'Privacy'), '.'),
       ],
     },

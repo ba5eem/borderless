@@ -4,7 +4,7 @@
 
 **Which companies that hire worldwide are hiring right now?**
 
-Borderless reads the job boards of 569 remote-first companies every night and shows who is hiring, what kind of roles, and how that changes month by month.
+Borderless reads the job boards and careers pages of a few hundred remote-first companies every hour and shows who is hiring, what kind of roles, and how that changes month by month. Employers with no openings stay on the list.
 
 **[borderless.cyclebyte.dev](https://borderless.cyclebyte.dev)** · [About](https://borderless.cyclebyte.dev/about) · [Privacy](https://borderless.cyclebyte.dev/privacy) · [Take the tour](https://borderless.cyclebyte.dev/?tour)
 
@@ -12,7 +12,7 @@ Borderless reads the job boards of 569 remote-first companies every night and sh
 
 <br>
 
-![Borderless Pulse: 569 companies in a month-by-month hiring matrix, with GitLab's detail panel open](docs/screenshots/overview.png)
+![Borderless Pulse: companies in a month-by-month hiring matrix, with GitLab's detail panel open](docs/screenshots/overview.png)
 
 </div>
 
@@ -28,23 +28,27 @@ Borderless starts from the other end. It begins with **companies** that have a p
 
 | | |
 |---|---|
+| **Five areas** | **Discover** (employers and their hiring), **Watchlist**, **Opportunities**, **Applications** and **Intelligence**. Settings, theme, layout and help are in **☰ More**. On a phone the areas are tabs. |
 | **A hiring matrix** | One row per company, one square per month. Brighter means more roles posted. Striped means there's no readable job board, so the value is unknown, not zero. |
-| **Live open roles** | Every open role, read straight from the company's own board (Greenhouse, Lever, Ashby, Workable, Workday, SmartRecruiters and about a dozen more), with links to apply on their site. Companies without a board get the roles on their careers page read every night, or a clear "no openings right now". |
+| **Live open roles** | Every open role, read straight from the company's own board (Greenhouse, Lever, Ashby, Workable, Workday, SmartRecruiters and about a dozen more), with links to apply on their site. Companies without a board get the roles on their careers page read every hour (titles only), or a clear "no openings right now". |
 | **Not only for programmers** | Each role is sorted into 65 role types from its title (support, customer success, sales, operations, project management, QA, technical writing, recruiting, teaching, AI training, virtual assistant and more). Filter companies and roles by type. |
 | **Company context** | Culture page, headquarters on a small globe, and news and releases from the company's own feeds, with an alert when something is recent. |
 | **Job facts** | Each role shows what its posting says: years of experience, seniority, salary, contract or full-time, which job system it goes through (Greenhouse, Ashby…), and how new it is (newer is brighter). Roles that say "remote within the United States" or another country or region are hidden from worldwide lists unless they fit where you live. |
 | **New jobs since you last looked** | A popup lists roles posted since your last visit. Close it and reopen it any time from **New jobs**; the last week stays under *Earlier this week*. |
 | **Open in Elevé** | One click opens [Elevé](https://eleve.cyclebyte.dev/app/) ("Paste a job. Get the packet.") with that job filled in. |
-| **Focus** | A job-search Pomodoro ("you've been looking for a job for 25 minutes, take a break") and a daily goal ("apply to 5 jobs, then you're done"), plus a short encouraging line in the bottom bar. |
+| **Opportunities** | Search open role titles across every employer, no key needed, grouped by employer, with where each listing comes from (a job board, or a careers page that only gives titles) and why it may or may not be open to you. **✦ Matches** lists the roles that fit your preferences with the reasons kept apart. |
+| **Watchlist** | What changed at the employers you watch since you last looked: new and reopened roles, changes in their hiring-policy evidence, news and gaps in coverage. Quiet employers stay listed. |
+| **Intelligence** | **Compare** two or three employers side by side with dated sources, **Trends** (openings, closures and how much of each month was observed) and **Skills** that keep coming up in watched employers' postings. |
+| **Focus** | A job-search Pomodoro ("you've been looking for a job for 25 minutes, take a break"), an optional daily goal (off until you set one) and a short encouraging line in the bottom bar. Quiet mode turns every prompt off. |
 | **Stats** | Applications per week, links opened, time spent browsing, prep time, role types, and what happened next (no reply, not a fit, interview, offer), with a response score per company. Counted in your browser only. |
-| **Report a bad listing** | A hybrid role, a dead link, a duplicate? **⚑ Report** on any job row, pick what is wrong, and it becomes a GitHub issue tagged `from-app` with what the scanner recorded about the role. The role is then hidden for you. |
+| **Report a bad listing** | A hybrid role, a dead link, a duplicate? **⚑ Report** on any job row and pick what is wrong. The server files it as a public GitHub issue (tagged `from-app`, with what the scanner recorded) only for the signed-in owner; everyone else sees the issue as a draft and sends it from their own GitHub account, to the repository the server is configured with (`GITHUB_REPO`). Once reported, the role is hidden for you; **Just hide it here** hides it without reporting. |
 | **Themes** | Seven looks in **◐ Theme**: Night Shift, Departures, Blueprint, Island Dusk, Terminal, Paper and Glacier. |
-| **Other views** | Besides the matrix: a ranking of who's hiring, role types across companies, and company cards. |
-| **Worldwide status with evidence** | Each company is *Sourced*, *Unproven* or *Regional*, with a link to the evidence and its date. |
+| **Other views** | Besides the matrix, Discover has a ranking of who's hiring, role types across companies, and company cards. |
+| **Worldwide status with evidence** | Each company is *Sourced*, *Unproven* or *Regional*, with the dated source and an explanation of how strong it is, not a percentage. Each role says separately where it can be done from: *Worldwide*, *Fits your location*, *Location restricted* or *Check requirements*. |
 | **Filters that matter** | Search, worldwide status, role type, tech stack, company size, remote model, *Hiring now*, and *ATS warning* for applications that go through a third-party platform. One click clears them all. Sort by open roles, new in the last 30 days, or fit with your stack. |
-| **Your own layer** | Watchlist, applications (with when you applied and "applied there 2 weeks ago" reminders), private notes and your own layout: press **Layout** to drag sections, close them, add them back, resize charts and save named views. All saved in your browser only. Hover or tap anything to see what it means. |
-| **A guided tour** | An interactive spotlight tour on the real data. It runs on your first visit, and you can replay it any time from **? How to use**. |
-| **Optional Claude** | Bring your own Claude API key to check which new roles are truly worldwide and score them against your profile, The key goes from your browser to Anthropic only. |
+| **Your own layer** | Preferences (where you work from, role types, title words, skills; no key needed), watchlist, saved searches, private notes and your own layout: **▦ Layout** drags sections, closes them, adds them back, resizes charts and saves named views. **Applications** keeps the roles you saved, are preparing, applied to and need to follow up on. **Apply ↗** only opens the posting; a role counts as applied when you press **Mark applied**, or answer *Yes* when the app asks after you come back. All saved in your browser only, with a backup you can preview before restoring. Hover or tap anything to see what it means. |
+| **Setup and a guided tour** | A first visit offers three optional questions (where you work from, the kind of role, an employer to watch); Skip goes straight to the results. The interactive spotlight tour on the real data is under **? Help**. |
+| **Optional Claude** | Bring your own Claude API key to check which new roles are truly worldwide and score a shortlist against your profile, with the cost shown first. The key goes from your browser to Anthropic only. |
 
 <table>
 <tr>
@@ -55,24 +59,22 @@ Borderless starts from the other end. It begins with **companies** that have a p
 
 ## The tour
 
-The page shows a lot at once, so it comes with a 14-step guided tour. It spotlights each part of the real page, explains it in plain words, and asks you to try a few things yourself: turn on *Hiring now*, open a company, watch it. Use the arrow keys to move and Esc to leave. Replay it from **? How to use**, the *Tour* link in the footer, or [`/?tour`](https://borderless.cyclebyte.dev/?tour).
+The page shows a lot at once, so it comes with a guided tour of up to 15 steps (a step is skipped when its part of the page isn't there, for example a company with no job board). It spotlights each part of the real page, explains it in plain words, and asks you to try a few things yourself: turn on *Hiring now*, open a company, watch it. Use the arrow keys to move and Esc to leave. Start it from **☰ More → ? Help**, the *Help* link in the footer, or [`/?tour`](https://borderless.cyclebyte.dev/?tour). The tour is for the desktop layout; on a phone (820 px wide or less) Help offers the quick setup and Preferences instead.
 
 <table>
 <tr>
-<td width="62%"><img src="docs/screenshots/tour-try-it.png" alt="The tour spotlighting the company list with a 'Try it: click any company name' task"></td>
-<td width="38%"><img src="docs/screenshots/mobile.png" alt="The tour on a phone, with the card as a bottom sheet"></td>
+<td><img src="docs/screenshots/tour-try-it.png" alt="The tour spotlighting the company list with a 'Try it: click any company name' task"></td>
 </tr>
 <tr>
 <td><sub>Try-it steps leave the spotlit area clickable and move on when you do the thing.</sub></td>
-<td><sub>On phones the card becomes a bottom sheet.</sub></td>
 </tr>
 </table>
 
 ## Free, no AI required, no tracking, open source
 
 - **Free.** No account, no paywall, no paid tier.
-- **No AI required.** The nightly scanner is plain code: HTTP requests to public job-board APIs and careers pages, no models and no API keys. Everything in the matrix works without AI. Claude is an opt-in layer that runs in *your* browser with *your* key.
-- **No tracking.** No analytics, no ads, no visitor cookies, no third-party scripts, styles or fonts. A strict Content-Security-Policy (`scanner/src/server.js`) allows the page to connect only to its own server and, if you add a key, `api.anthropic.com`. Watchlist, notes, profile and key live in your browser's IndexedDB. See [/privacy](https://borderless.cyclebyte.dev/privacy).
+- **No AI required.** The hourly scanner is plain code: HTTP requests to public job-board APIs and careers pages, no models and no API keys. Everything in the matrix works without AI. Claude is an opt-in layer that runs in *your* browser with *your* key.
+- **No tracking.** No analytics, no ads, no visitor cookies, no third-party scripts, styles or fonts. A strict Content-Security-Policy (`scanner/src/server.js`) allows the page to connect only to its own server and, if you add a key, `api.anthropic.com`. Watchlist, applications, notes, preferences, saved searches and key live in your browser's IndexedDB. The one thing you can send is a listing report (above). See [/privacy](https://borderless.cyclebyte.dev/privacy).
 - **Open source.** MIT licensed. Run your own copy with the steps below.
 
 <details>
@@ -88,7 +90,7 @@ The page shows a lot at once, so it comes with a 14-step guided tour. It spotlig
 2. **Claude Haiku** reads each remaining posting and says where it can really be done from (worldwide, a region, or office-based), quoting the text.
 3. **Claude Sonnet** scores fit against the profile you wrote, with reasons.
 4. Before a run, the bar shows the number of roles and the estimated cost, and asks first. Results are cached per posting, so you pay for a role once.
-5. **MCP research (owner only, #95):** the server's owner, once signed in, gets **🔎 Research**. Visitors don't: the server sends its code (`web/owner/`) only to a signed-in owner, and every `/api/research` route checks the session, its role and a feature flag (`feature_flags`: `research.mcp`, `research.byomcp`). Six presets: Himalayas and Jobicy (their terms allow it), plus HiringCafe, JobRadar, Workable Jobs and Dev Global Jobs, which stay owner-only. The owner can also add their own MCP servers (HTTPS, public addresses only, checked before any connection). The server hands out run tickets with read-only allowlisted tools and daily caps; the owner's browser then asks Claude (Haiku by default; Sonnet or Opus if chosen) through Anthropic's MCP connector, with the owner's own key. Anthropic calls the providers; the browser and the Borderless server never do. Results are sorted into search modes (Worldwide Remote on; US Remote and Unverified Remote off), with expired, unpaid, hybrid and onsite roles dropped and counted, credited to their source, and deleted when the provider's retention runs out. Employers research finds that aren't listed yet are added to the master list as not yet verified, so the hourly scan follows their own job boards; the header shows the company count and how it has grown.
+5. **MCP research (owner only, #95):** the server's owner, once signed in, gets **🔎 Research**. Visitors don't: the server sends its code (`web/owner/`) only to a signed-in owner, and every `/api/research` route checks the session, its role and a feature flag (`feature_flags`: `research.mcp`, `research.byomcp`). Six presets: Himalayas and Jobicy (their terms allow it), plus HiringCafe, JobRadar, Workable Jobs and Dev Global Jobs, which stay owner-only. The owner can also add their own MCP servers (HTTPS, public addresses only, checked before any connection). The server hands out run tickets with read-only allowlisted tools and daily caps; the owner's browser then asks Claude (Haiku by default; Sonnet or Opus if chosen) through Anthropic's MCP connector, with the owner's own key. Anthropic calls the providers; the browser and the Borderless server never do. Results are sorted into search modes (Worldwide Remote on; US Remote and Unverified Remote off), with expired, unpaid, hybrid and onsite roles dropped and counted, credited to their source, and deleted when the provider's retention runs out. Before a run the owner sees a cost range and a daily spending limit stops automatic runs. Provider tokens stay encrypted in the owner's browser. Employers research finds that aren't listed yet wait in the owner's private review queue (name and website only) while their own site is checked; only those the owner approves join the public list, and from then on the hourly scan follows their own job boards. Nothing a provider returns is published.
 
 </details>
 
@@ -96,12 +98,12 @@ The page shows a lot at once, so it comes with a 14-step guided tour. It spotlig
 
 ```
  companies.json ──► discover ──► job_boards.json
- (569 companies)    (weekly)     (which board each company uses)
+ (569 seeds)        (weekly)     (which board each company uses)
                 ──► enrich   ──► company_links.json
                     (weekly)     (culture page, news feeds, HQ from Wikidata)
                                         │
                                         ▼
-                         nightly scan (no AI, no keys)
+                    hourly scan, at :05 (no AI, no keys)
                Greenhouse · Lever · Ashby · Workday · …  + careers pages + news feeds
                                         │
                                         ▼
@@ -118,8 +120,20 @@ The page shows a lot at once, so it comes with a 14-step guided tour. It spotlig
 
 - **Remote-only and followable.** Hybrid companies are left out, and so are companies with no job board or careers page to follow (`scanner/src/curate.js`, plus a hand list in `data/company_exclusions.json`). A site that blocked the check is kept until a check gets through.
 - **No guessing.** Unknown values show as unknown. Months before tracking began only count roles that were still open on the first scan, so they are faded.
-- **Safe scans.** A failed read changes nothing. A board that suddenly drops to zero must stay empty three nights before its roles close. Running a scan twice on one day is harmless.
+- **Safe scans.** A failed read changes nothing. A board that suddenly drops to zero must stay empty on three different days before its roles close. Running a scan twice on one day is harmless.
 - **No build step.** The app in `web/` is plain ES modules and CSS. The server has one runtime dependency (`pg`).
+
+### How many companies
+
+Three different numbers, easy to mix up:
+
+| | Count | Where it comes from |
+|---|---|---|
+| **Seed list** | 569 | `companies.json`, built from a CSV and Remote In Tech ([PROJECT.md §12](PROJECT.md#12-seed-dataset-companiesjson)). It only changes when the seed is rebuilt. |
+| **Listed employers** | 460 on 2026-12-16 | The seeds left after `scanner/src/curate.js` drops hybrid companies, ones with no job board or careers page, and the hand list in `data/company_exclusions.json`, plus companies the owner added or approved. |
+| **How each is followed** | 243 job board · 201 careers page only · 16 no working source | From `data/job_boards.json` (checked 2026-12-16). The 16 are sites that blocked the check; they stay listed until a check gets through. |
+
+The second and third rows are a dated snapshot, computed from the repository data with the catalog and curation code. They move with every weekly re-check and every company the owner adds, approves or removes. The live numbers are in the app (the company count next to the logo, with its growth) and in [`/health`](https://borderless.cyclebyte.dev/health) (active boards, open postings and the last scan's counts of boards and careers pages read). Recompute the snapshot with the snippet in [`docs/RELEASE.md`](docs/RELEASE.md).
 
 ## Run it yourself
 
@@ -147,7 +161,7 @@ PORT=3000 node src/server.js
 
 `daily` creates the tables, loads the companies and their boards, and runs the first scan (a few minutes). Then open http://127.0.0.1:3000.
 
-**With Docker Compose** (Postgres, web server and the nightly scheduler):
+**With Docker Compose** (Postgres, web server and the scheduler: a scan every hour, the weekly re-check and a nightly backup):
 
 ```bash
 cd deploy/docker && cp .env.example .env
@@ -161,7 +175,7 @@ docker compose -p borderless up -d --build
 docker compose -p borderless exec cron sh -c 'cd /app/scanner && node src/cli.js daily'
 ```
 
-The last command runs the first scan now instead of waiting for the night. A single-server setup with systemd and Caddy is in [`deploy/`](deploy/README.md).
+The last command runs the first scan now instead of waiting for the next hour. A single-server setup with systemd and Caddy, backups and a restore drill are in [`deploy/README.md`](deploy/README.md); what to check before a release is in [`docs/RELEASE.md`](docs/RELEASE.md).
 
 **Tests:**
 
@@ -175,12 +189,13 @@ Set `DATABASE_URL` to a Postgres where the user can create databases to also run
 
 | Path | What it is |
 |---|---|
-| [`web/`](web) | The app: `app.js` (matrix and detail), `views.js` (other views), `tour.js` (guided tour), `layout.js` (your layout), `tips.js` (tooltips), `globe.js`, `categories.js` and `facts.js` (role types and posting facts, shared with the server), `tracker.js` + `stats.js` (applications and stats), `focus.js` + `motivation.js`, `flags.js`, `newjobs.js`, `jobui.js`, `eleve.js`, `ai-ui.js` + `claude.js` (optional Claude layer), `owner/` (owner-only tools, served only to a signed-in owner), `about.html`, `privacy.html`, `terms.html`, `vault.js` (keys encrypted in the browser), `growth.js` (company count), `mobile.js` + `mobile.css` (the phone layout and PWA, ≤ 820 px) |
+| [`web/`](web) | The app: `app.js` (matrix and detail), `nav.js` (the five areas), `views.js` (other views), `setup.js` + `prefs.js` (first-visit setup, Help and Preferences), `searches.js` (saved searches), `opportunities.js` + `matches.js` + `explain.js`, `watchlist.js`, `applications.js`, `compare.js` + `trends.js` + `skills.js` (Intelligence), `evidence.js`, `report.js` (⚑ Report), `backup.js` + `data-ui.js` (Your data), `tour.js` (guided tour), `layout.js` (your layout), `tips.js` (tooltips), `globe.js`, `categories.js` and `facts.js` (role types and posting facts, shared with the server), `tracker.js` + `stats.js` (applications and stats), `focus.js` + `motivation.js`, `flags.js`, `newjobs.js`, `jobui.js`, `eleve.js`, `ai-ui.js` + `claude.js` (optional Claude layer), `owner/` (owner-only tools, served only to a signed-in owner), `about.html`, `privacy.html`, `terms.html`, `vault.js` (keys encrypted in the browser), `growth.js` (company count), `mobile.js` + `mobile.css` (the phone layout and PWA, ≤ 820 px) |
 | [`ios/`](ios/README.md) | SwiftUI app for iPhone and iPad: open `ios/BorderlessPulse.xcodeproj` in Xcode |
-| [`scanner/`](scanner/README.md) | Board discovery, nightly scan, the web server and its API, owner sign-in and admin |
-| [`companies.json`](companies.json) | The seed list of 569 companies with their evidence and data-quality flags |
+| [`scanner/`](scanner/README.md) | Board discovery, the hourly scan, the web server and its API, owner sign-in, admin and the review queue |
+| [`companies.json`](companies.json) | The seed list of 569 companies with their evidence and data-quality flags. Not all are listed: see [How many companies](#how-many-companies) |
 | [`data/`](data) | Source CSV, discovered job boards, company links (culture, feeds, HQ), hand-checked overrides and exclusions |
-| [`deploy/`](deploy/README.md) | Docker Compose, or systemd + Caddy on one server |
+| [`deploy/`](deploy/README.md) | Docker Compose, or systemd + Caddy on one server; backups and the restore drill |
+| [`docs/RELEASE.md`](docs/RELEASE.md) | The release checklist that keeps this README, the tour and the About, Privacy and Terms pages true |
 | [`PROJECT.md`](PROJECT.md) | Requirements, architecture and milestones |
 
 ## API
@@ -193,7 +208,7 @@ Everything is public and read-only. The main endpoints:
 | `GET /api/companies/:id` | One company's boards, open and recently closed roles, roles read off its careers page, recent news, and 30 days of activity |
 | `GET /api/postings` | Postings, filterable by company, date and state, paged |
 | `GET /api/open` | Every open posting in a compact form |
-| `GET /health` | Scan health, with HTTP 503 when the last scan failed or is late |
+| `GET /health` | Scan health: the last full scan, open postings and active boards, with HTTP 503 when the last scan failed or finished more than `HEALTH_STALE_HOURS` (default 3) hours ago |
 
 Full reference in [`scanner/README.md`](scanner/README.md).
 

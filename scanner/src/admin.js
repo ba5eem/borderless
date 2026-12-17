@@ -3,7 +3,7 @@
 // checks their browser made with Claude so no one pays for them twice.
 //
 // Catalog changes are stored in company_edits and applied on top of companies.json and
-// data/job_boards.json (catalog.js), so the nightly reload keeps them. The review queue for
+// data/job_boards.json (catalog.js), so the hourly reload keeps them. The review queue for
 // research finds and for stale or broken evidence (issues #144, #162) is in review.js.
 
 import fs from 'node:fs';
@@ -136,7 +136,7 @@ export function createAdmin(db, { log = console.error, discover = discoverCompan
     const mine = job;
     const done = scan(db, { only: company ? [company] : null, concurrency: scanConcurrency, startedBy: 'owner', log: () => {} })
       .then((stats) => { lastJob = { ...mine, finishedAt: new Date().toISOString(), stats }; })
-      .catch((err) => { lastJob = { ...mine, finishedAt: new Date().toISOString(), error: err instanceof ScanBusy ? 'The nightly scan was running; try again when it ends.' : err.message }; if (!(err instanceof ScanBusy)) log(err); })
+      .catch((err) => { lastJob = { ...mine, finishedAt: new Date().toISOString(), error: err instanceof ScanBusy ? 'The scheduled scan was running; try again when it ends.' : err.message }; if (!(err instanceof ScanBusy)) log(err); })
       .finally(() => { job = null; });
     return { job: mine, done };
   }
@@ -175,7 +175,7 @@ export function createAdmin(db, { log = console.error, discover = discoverCompan
       await edit(company, { discovery: entry });
       await sync(db);
       Object.assign(state, { state: 'scanning', boards: entry.boards, page: entry.careers_page });
-      // Scan just this company so its roles show at once; if a scan is running, tonight's picks it up.
+      // Scan just this company so its roles show at once; if a scan is running, the next hourly one picks it up.
       try { await startRescan(company, { reason: 'check' }).done; } catch (err) { if (!(err instanceof ScanBusy)) throw err; }
       Object.assign(state, { state: 'done', at: new Date().toISOString() });
     })().catch((err) => { Object.assign(state, { state: 'failed', error: err.message }); log(err); });

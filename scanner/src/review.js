@@ -140,7 +140,7 @@ export function createReview(db, { discover, sync, note, edit, addRecord, taken,
     return { done };
   }
 
-  /** Checks again the pending employers whose retry is due (the nightly job calls this). */
+  /** Checks again the pending employers whose retry is due (the hourly job calls this). */
   async function retryDue({ limit = 20 } = {}) {
     const { rows } = await db.query(
       `SELECT id FROM employer_candidates WHERE status = 'pending' AND check_state <> 'checking' AND next_check_at <= now() ORDER BY next_check_at LIMIT $1`, [limit],

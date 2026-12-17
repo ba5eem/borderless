@@ -1,5 +1,11 @@
 # Deploying Borderless
 
+Two ways to run it: **systemd and Caddy on one server** (this page, `setup.sh`) or **Docker Compose**
+(`deploy/docker/`, quick start in the [main README](../README.md#run-it-yourself)). Both scan every hour at :05,
+re-check job boards on Sundays and back up the database every night. Recovery is under
+[Backups and the restore drill](#backups-and-the-restore-drill); before a release, see
+[`docs/RELEASE.md`](../docs/RELEASE.md).
+
 One droplet runs everything: PostgreSQL, the hourly scan, the web server and Caddy for HTTPS.
 `setup.sh` installs and configures it; running it again is safe.
 
@@ -65,9 +71,10 @@ Without `ADMIN_EMAIL` the page shows no Sign in button (open `/#owner` to see wh
 ### Reporting a bad listing (⚑ Report)
 
 Every job row has a **⚑ Report** button: pick what is wrong (hybrid, office, limited to one
-country, dead link, duplicate, not a job, wrong role type) and the role becomes a GitHub issue
-labelled `from-app`, `bad-listing` and `listing:<reason>`, with what the scanner recorded about
-it. To have the server file the issue for you while you are signed in:
+country, dead link, duplicate, not a job, wrong role type, something else) and the role becomes a
+public GitHub issue labelled `from-app`, `bad-listing` and `listing:<reason>`, in the repository
+named by `GITHUB_REPO` (default `ba5eem/borderless`). Only the signed-in owner's reports are filed
+by the server, with what the scanner recorded about the role. To turn that on:
 
 1. On GitHub: Settings → Developer settings → Fine-grained tokens → Generate new token.
    Repository access: only this repository. Permissions: **Issues: Read and write**. Nothing else.
@@ -79,11 +86,15 @@ it. To have the server file the issue for you while you are signed in:
    GITHUB_REPO=ba5eem/borderless
    ```
 
-Without the token, or when you are not signed in, the button still works: it opens a pre-filled
-GitHub issue to send from your own account. The same role and reason is never filed twice.
+Visitors, and the owner without a token, get the issue as a draft in the dialog: they read what it
+shares, then open it on GitHub to send from their own account (`GITHUB_REPO` reaches the app through
+`/health`, so drafts go to the same repository). Nothing is sent until they press Submit on GitHub,
+and a link to a private research find is left out unless they add it. The server never files the
+same role and reason twice.
 
-Visitors never have accounts: their watchlist, applications, stats and Claude key stay in
-their own browser, and Settings → Export backup / Import backup moves them between browsers.
+Visitors never have accounts: their watchlist, applications, saved searches, preferences, stats
+and Claude key stay in their own browser, and ☰ More → ✦ Claude settings → Your data → Export
+backup / Import backup moves them between browsers (a restore shows a preview first).
 
 ## What it sets up
 
@@ -122,11 +133,95 @@ sudo systemctl start borderless-daily
 sudo -u borderless bash -c 'set -a; . /etc/borderless/borderless.env; cd /opt/borderless/scanner && node src/cli.js status'
 ```
 
-Restore a backup:
+## Backups and the restore drill
+
+`deploy/backup.sh` writes `borderless-YYYY-MM-DD.dump` (`pg_dump` custom format, dated in
+`SCAN_TZ`) every night at 04:00 Manila time and deletes dumps older than 14 days. With systemd they
+are in `/var/backups/borderless`; with Docker Compose in the `backups` volume, at `/backups` in the
+`cron` container. They hold only the server's public data and the owner's admin data: visitors'
+watchlists and applications are in their browsers and are never on the server.
+
+Backups stay on the droplet. To survive losing the droplet, also turn on DigitalOcean's droplet
+backups, or copy the dumps elsewhere.
+
+**Restore drill** (about once a month, and before a release with migrations). Restore the newest
+dump into a scratch database next to the live one, check it, and drop it. Nothing live is touched.
+
+```bash
+sudo ls -l /var/backups/borderless/
+```
+
+```bash
+sudo -u postgres createdb -O borderless borderless_drill
+```
+
+```bash
+sudo -u borderless bash -c 'set -a; . /etc/borderless/borderless.env; pg_restore --no-owner -d "${DATABASE_URL%/*}/borderless_drill" /var/backups/borderless/borderless-YYYY-MM-DD.dump'
+```
+
+```bash
+sudo -u borderless bash -c 'set -a; . /etc/borderless/borderless.env; cd /opt/borderless/scanner && DATABASE_URL="${DATABASE_URL%/*}/borderless_drill" node src/cli.js status'
+```
+
+`status` should list the last scans up to the night of the dump and a plausible number of open
+postings. Then drop the scratch copy:
+
+```bash
+sudo -u postgres dropdb borderless_drill
+```
+
+With Docker Compose, the same drill:
+
+```bash
+docker compose -p borderless exec cron ls -l /backups
+```
+
+```bash
+docker compose -p borderless exec db createdb -U borderless borderless_drill
+```
+
+```bash
+docker compose -p borderless exec cron sh -c 'pg_restore --no-owner -d "${DATABASE_URL%/*}/borderless_drill" /backups/borderless-YYYY-MM-DD.dump && cd /app/scanner && DATABASE_URL="${DATABASE_URL%/*}/borderless_drill" node src/cli.js status'
+```
+
+```bash
+docker compose -p borderless exec db dropdb -U borderless borderless_drill
+```
+
+**Restoring for real** replaces the live database with the dump. Stop the scan and the web server
+first, so nothing writes while it runs, then start them again; the next hourly scan catches up on
+whatever changed since the dump.
+
+```bash
+sudo systemctl stop borderless-daily.timer borderless-daily.service borderless-web
+```
 
 ```bash
 sudo -u borderless bash -c 'set -a; . /etc/borderless/borderless.env; pg_restore --clean --if-exists -d "$DATABASE_URL" /var/backups/borderless/borderless-YYYY-MM-DD.dump'
 ```
 
-Backups stay on the droplet. To survive losing the droplet, also turn on DigitalOcean's droplet
-backups, or copy the dumps elsewhere.
+```bash
+sudo systemctl start borderless-web borderless-daily.timer
+```
+
+With Docker Compose, stop `web` and `cron`, restore from a one-off `cron` container, and start them:
+
+```bash
+docker compose -p borderless stop web cron
+```
+
+```bash
+docker compose -p borderless run --rm --no-deps --entrypoint sh cron -c 'pg_restore --clean --if-exists -d "$DATABASE_URL" /backups/borderless-YYYY-MM-DD.dump'
+```
+
+```bash
+docker compose -p borderless start cron web
+```
+
+`/health` reports `failing` until the first scan after the restore finishes, because the last scan
+in the dump is older than `HEALTH_STALE_HOURS`. That is expected; `sudo systemctl start
+borderless-daily` runs one now.
+
+To rebuild a lost server: run `setup.sh` on the new one (First time, above), copy the dump to
+`/var/backups/borderless/`, restore it as above, and copy back `/etc/borderless/borderless.env` if
+you kept it (owner email, Resend key and GitHub token; the database password can stay the new one).

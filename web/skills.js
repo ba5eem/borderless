@@ -128,7 +128,7 @@ export function createSkills({ companies, watched, history, profile, mine, selec
         WINDOWS.map(([d, t]) => h('option', { value: String(d), selected: V.days === d }, t))));
     const head = h('div', { class: 'vhead' }, h('strong', null, 'Skills · what postings at your watched employers ask for'), controls);
     if (!W.length) return h('div', { class: 'intel skills' }, head, h('div', { class: 'wempty' }, h('p', null, h('strong', null, 'Watch a few employers first.')), h('p', { class: 'mut' }, 'This page reads the postings of the employers you watch and shows which titles, skills, experience and certifications keep coming up for the kind of role you want.')));
-    if (!boards.length) return h('div', { class: 'intel skills' }, head, h('p', { class: 'wempty mut' }, 'None of your watched employers has a readable job board, so there are no postings to read. Their careers pages are still checked every night.'));
+    if (!boards.length) return h('div', { class: 'intel skills' }, head, h('p', { class: 'wempty mut' }, 'None of your watched employers has a readable job board, so there are no postings to read. Their careers pages are still checked every hour.'));
     const sample = h('p', { class: 'tsum' },
       `${a.reqs} distinct requisition${a.reqs === 1 ? '' : 's'}`, cat !== 'all' ? ` for ${CAT_LABEL[cat] ?? cat}` : '', ` at ${a.employers} of ${boards.length} watched employer${boards.length === 1 ? '' : 's'} with a job board`,
       from ? `, ${fmtDay(from)} ${from.slice(0, 4)} to ${fmtDay(to)} ${to.slice(0, 4)}` : '', '.',

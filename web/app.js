@@ -216,7 +216,7 @@ function renderHeader(list) {
   hdr.clear.title = act.length ? 'Reset search, status, role type, stack, size, remote model, job system, toggles and sort' : 'Nothing to clear';
   hdr.growth.replaceChildren(growthEl(P.catalog, C.length));
   hdr.count.textContent = `as of ${fmtDay(P.asOf)} ${P.asOf.slice(0, 4)}`;
-  hdr.count.title = P.lastScan ? `Last nightly scan finished ${new Date(P.lastScan.finishedAt).toLocaleString()}` : 'No scan has finished yet';
+  hdr.count.title = P.lastScan ? `Last scan finished ${new Date(P.lastScan.finishedAt).toLocaleString()}` : 'No scan has finished yet';
 }
 
 // ---------- top band ----------
@@ -297,7 +297,7 @@ const statusCls = (c) => `k-${c.conf} s-${STATUS[c.status]?.sk ?? 'req'}`;
 
 function matrix(list) {
   const tm = trackMonth(), maxOpen = 40;
-  const unknownTip = (c) => (c.tracked === 'page' ? 'No readable job board: only a careers page, checked every night. Roles per month are not known.' : c.tracked === 'board' ? coverageText(c.coverage) : 'No job board or careers page could be reached');
+  const unknownTip = (c) => (c.tracked === 'page' ? 'No readable job board: only a careers page, checked every hour. Roles per month are not known.' : c.tracked === 'board' ? coverageText(c.coverage) : 'No job board or careers page could be reached');
   const openTip = (c) => (c.tracked === 'page'
     ? (c.open === null ? 'No readable job board, and the careers page could not be read into a list of roles' : c.page?.none ? 'The careers page says there are no openings right now' : `${c.open} role${c.open === 1 ? '' : 's'} listed on the careers page (read without AI; no history)`)
     : c.open === null ? unknownTip(c) : `${c.open} open now` + (c.undated ? `, ${c.undated} with no posted date` : '') + (c.new30 ? `, ${c.new30} new in 30 days` : ''))
@@ -382,7 +382,7 @@ function jobRow(j, c) {
       j.state === 'closed' ? null : jobActions(job, { tracker, openPosting: (id) => ai.openPosting(id), onChange: onTracked })));
 }
 
-/** Roles on a careers page: read nightly without AI (issue #54), or by Claude if you ran it. */
+/** Roles on a careers page: read on every hourly scan without AI (issue #54), or by Claude if you ran it. */
 function pageRolesBlock(c, d) {
   const page = d?.page;
   const free = page?.roles;
@@ -391,13 +391,13 @@ function pageRolesBlock(c, d) {
   if (page?.status === 'gone') {
     out.push(h('p', { class: 'warn' }, 'The careers address now leads to the front page, so this company has no careers page to watch.'));
   } else if (page?.none) {
-    out.push(h('p', { class: 'none-note', title: 'The careers page itself says so; checked every night' }, h('strong', null, 'No open roles right now.'), ' The careers page says it has no openings',
+    out.push(h('p', { class: 'none-note', title: 'The careers page itself says so; checked every hour' }, h('strong', null, 'No open roles right now.'), ' The careers page says it has no openings',
       page.fetchedAt ? ` (checked ${fmtDay(page.fetchedAt.slice(0, 10))})` : '', '.'));
   } else if (free?.length) {
     // A role without its own link gets the page's, shared with the page's other roles (#141).
     const jobs = free.map((r) => ({ r, job: { id: null, title: r.title, company: c.id, companyName: c.name, url: r.url || page.finalUrl || page.url, sharedUrl: !r.url, cats: r.cats ?? [] } }));
     const hidden = jobs.filter((x) => tracker.isHidden(x.job)).length;
-    out.push(h('div', { class: 'lbl', style: { marginTop: '6px' }, title: 'Read from the page’s links and headings every night, no AI. Titles only: open the page for details.' }, `${free.length} role${free.length === 1 ? '' : 's'} listed on the careers page`),
+    out.push(h('div', { class: 'lbl', style: { marginTop: '6px' }, title: 'Read from the page’s links and headings every hour, no AI. Titles only: open the page for details.' }, `${free.length} role${free.length === 1 ? '' : 's'} listed on the careers page`),
       jobs.filter((x) => S.showReported || !tracker.isHidden(x.job)).map(({ r, job }) => h('div', { class: 'job' }, h('div', null, h('div', { class: 'jt' }, ext(job.url, r.title) ?? r.title), h('div', { class: 'meta mut' }, catChips(r.cats))),
         h('div', { class: 'jbs' }, jobActions(job, { tracker, onChange: onTracked })))),
       reportedNote(hidden));
@@ -466,13 +466,13 @@ function renderAside() {
     // Company hiring policy with its dated source, next to Watch; each role says its own reach (#143).
     h('div', { class: 'stat ' + statusCls(c) }, h('span', { class: 'cg' }), intel?.evidence(c, d)),
     h('div', { class: 'applyvia' },
-      c.ats.length ? h('span', { class: 'fx ats', title: c.tracked === 'board' ? 'Read nightly from this job system; you apply through it' : 'Seen in the careers link' }, 'Applies via ', c.ats.map((k) => PLATFORM[k] ?? k).join(', '))
+      c.ats.length ? h('span', { class: 'fx ats', title: c.tracked === 'board' ? 'Read every hour from this job system; you apply through it' : 'Seen in the careers link' }, 'Applies via ', c.ats.map((k) => PLATFORM[k] ?? k).join(', '))
         : h('span', { class: 'fx', title: 'No known job system: applications go through the company’s own careers page' }, 'Applies on its careers page'),
       appliedBefore(tracker, c.id)),
     c.atsWarning ? h('div', { class: 'warn' }, 'ATS warning · applications go through a third-party platform') : null);
 
   const news = h('section', { 'data-sec': 'news' },
-    h('div', { class: 'ph' }, h('h2', { class: 'h' }, 'News and releases'), h('span', { class: 'tag real', title: 'From the company’s own blog, news or release feeds, read every night' }, 'Feeds')),
+    h('div', { class: 'ph' }, h('h2', { class: 'h' }, 'News and releases'), h('span', { class: 'tag real', title: 'From the company’s own blog, news or release feeds, read every hour' }, 'Feeds')),
     !d ? h('div', { class: 'loading' }, wait)
       : d.news?.length ? [h('ul', { class: 'news' }, d.news.slice(0, S.newsAll ? 8 : 3).map((n) => h('li', null, ext(n.url, n.title), ' ', h('span', { class: 'm mut', title: n.approx ? 'Date first seen; the feed gives none' : `Published ${n.day}, ${ago(n.day)}` }, fmtDay(n.day))))),
         d.news.length > 3 ? h('button', { class: 'lk sm', type: 'button', onclick: () => { S.newsAll = !S.newsAll; renderAside(); } }, S.newsAll ? 'Show fewer' : `Show ${Math.min(8, d.news.length) - 3} more`) : null]
@@ -493,7 +493,7 @@ function renderAside() {
     activity = h('section', { 'data-sec': 'activity', 'data-tour': 'roles' },
       h('div', { class: 'ph' }, h('h2', { class: 'h' }, c.tracked === 'page' && c.open !== null ? `Roles · ${c.open}` : 'Hiring activity'), h('span', { class: 'tag unk', title: 'No job board, so there is no history of roles opening and closing' }, 'No history')),
       h('p', { class: 'src' }, c.tracked === 'page'
-        ? ['No readable job board was found. The careers page ', ext(c.page?.url, host(c.page?.url)), ' is checked every night',
+        ? ['No readable job board was found. The careers page ', ext(c.page?.url, host(c.page?.url)), ' is checked every hour',
           c.page?.changedOn ? `; it last changed on ${fmtDay(c.page.changedOn)}` : '', '. ', coverageText(c.coverage)]
         : 'Neither a job board nor a careers page could be reached for this company.'),
       c.tracked === 'page' ? (d ? pageRolesBlock(c, d) : h('div', { class: 'loading' }, wait)) : null);
@@ -522,7 +522,7 @@ function renderAside() {
   const hasBoard = c.tracked === 'board';
   // Hiring consistency from observed months replaces the eligibility score and the placeholders (#143, #160).
   const signals = intel.consistency(c, { sec: 'signals', title: 'Signals', before: h('div', { class: 'sig' },
-    signal('Open roles now', hasBoard ? c.open : null, Math.min(100, Math.log2(1 + c.open) / Math.log2(65) * 100), 'Open on the job board tonight.', 'How many roles are open'),
+    signal('Open roles now', hasBoard ? c.open : null, Math.min(100, Math.log2(1 + c.open) / Math.log2(65) * 100), 'Open on the job board at the last check.', 'How many roles are open'),
     signal('New roles, 30 days', hasBoard ? c.new30 : null, Math.min(100, Math.log2(1 + c.new30) / Math.log2(33) * 100), 'Appeared after tracking began.', 'How fast it is adding roles'),
     signal('Stack fit', c.fit, c.fit, 'Stack tags vs. yours.', 'How well its tech matches yours')) });
 
@@ -564,7 +564,7 @@ function renderAside() {
     h('h2', { class: 'h' }, 'Evidence'),
     h('p', { class: 'src' }, c.basis ?? '', ' ', ext(c.ev, 'Open source')),
     c.flags.map((k) => h('div', { class: 'flag' }, h('span', null, '▲'), h('span', null, FLAGS[k] ?? k))),
-    d?.boards?.length ? h('div', { class: 'boards' }, h('div', { class: 'lbl' }, 'Read nightly from'), d.boards.map((b) =>
+    d?.boards?.length ? h('div', { class: 'boards' }, h('div', { class: 'lbl' }, 'Read every hour from'), d.boards.map((b) =>
       h('div', null, h('span', null, `${PLATFORM[b.platform] ?? b.platform} · `, h('span', { class: 'm' }, b.token), b.sharedWith.length ? h('span', { class: 'mut' }, ` (shared with ${b.sharedWith.join(', ')})`) : null),
         h('span', { class: 'm mut', title: b.error ?? 'Last read fine' }, b.status === 'ok' ? `${b.jobCount} jobs` : b.status)))) : null,
     h('label', { class: 'h', for: 'note', style: { display: 'block', marginTop: '12px' } }, 'Private note'),

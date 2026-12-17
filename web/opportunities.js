@@ -5,7 +5,7 @@
 //
 // Employer research stays first: the same search finds employers by name, including those
 // with no openings, and each group links to the company's page. A role says where its listing
-// comes from (a job board read nightly, or a careers page that only gives titles) and why it
+// comes from (a job board read every hour, or a careers page that only gives titles) and why it
 // may or may not be open to you, with the evidence, read from the location line when no one
 // has checked it.
 
@@ -149,7 +149,7 @@ export function createOpportunities(ctx) {
       return h('div', { class: 'match opp page' + (ap ? ' ap' : '') },
         h('span', { class: 'elig-k e-na txt', title: 'Listed on the careers page: titles only, so where it can be done from is not known' }, '?'),
         h('div', { class: 'mb' },
-          h('div', { class: 'mt' }, ext(job.url, r.title) ?? r.title, ' ', h('span', { class: 'src-k page', title: 'Read nightly from the company’s careers page, no AI. Titles only: open the page for the details.' }, 'Careers page · titles only')),
+          h('div', { class: 'mt' }, ext(job.url, r.title) ?? r.title, ' ', h('span', { class: 'src-k page', title: 'Read every hour from the company’s careers page, no AI. Titles only: open the page for the details.' }, 'Careers page · titles only')),
           h('div', { class: 'meta mut' }, 'Where it can be done from is not stated here: open the posting to check.', c?.coverage && c.coverage.state !== 'ok' ? h('span', { class: 'warnt' }, ' ', coverageText(c.coverage)) : null)),
         h('div', { class: 'ma' }, jobActions(job, { tracker: ctx.tracker, onChange: ctx.onTracked })));
     }
@@ -163,7 +163,7 @@ export function createOpportunities(ctx) {
       h('div', { class: 'mb' },
         h('div', { class: 'mt', title: fr.tip },
           h('a', { href: `/api/postings/${r.id}`, class: 'jl fresh-t', title: 'Read the whole posting here', onclick: (ev) => { ev.preventDefault(); ctx.tracker.open(job, 'read'); ctx.openPosting(r.id); } }, r.title),
-          ' ', h('span', { class: 'src-k', title: `Read nightly from the employer’s job board${r.platform ? ` (${PLATFORM[r.platform] ?? r.platform})` : ''}` }, `Job board${r.platform ? ' · ' + (PLATFORM[r.platform] ?? r.platform) : ''}`)),
+          ' ', h('span', { class: 'src-k', title: `Read every hour from the employer’s job board${r.platform ? ` (${PLATFORM[r.platform] ?? r.platform})` : ''}` }, `Job board${r.platform ? ' · ' + (PLATFORM[r.platform] ?? r.platform) : ''}`)),
         h('div', { class: 'meta mut' }, r.location || 'Location not given', h('span', { class: 'm', title: fr.tip }, ` · seen ${fmtDay(r.firstSeen)} · ${ageText(fr.age)}`), ' ', appliedBefore(ctx.tracker, r.companies[0], { exceptKey: String(r.id) })),
         h('div', { class: 'why' }, h('span', null, why.text), ' ', h('span', { class: 'mut ev' }, why.evidence), ' ', h('span', { class: 'mut by' + (why.src === 'text' ? ' txt' : '') }, `· ${why.srcText}`)),
         b ? factChips(b.facts, { profile }) : null),
@@ -221,10 +221,10 @@ export function createOpportunities(ctx) {
       h('div', { class: 'opp-row' }, input, catSel()),
       h('div', { class: 'opp-row' },
         h('span', null, h('strong', null, `${num(res.roleCount)} role${res.roleCount === 1 ? '' : 's'}`), ` at ${num(res.employerCount)} employer${res.employerCount === 1 ? '' : 's'}`,
-          h('span', { class: 'mut', title: 'Open roles at the companies your filters show: job boards read nightly, and titles listed on careers pages' }, ` · of ${num(res.total)} open`)),
+          h('span', { class: 'mut', title: 'Open roles at the companies your filters show: job boards read every hour, and titles listed on careers pages' }, ` · of ${num(res.total)} open`)),
         h('span', { class: 'grow' }),
         seg('elig', [['ok', 'Open or uncertain', 'Hide roles limited to places outside your profile'], ['yes', 'Open to you', 'Only roles open worldwide or where you work from'], ['all', 'Anywhere', 'Every role, wherever it can be done from']], 'Where you can work from'),
-        seg('src', [['all', 'All listings'], ['board', 'Job boards', 'Read nightly from the employer’s job board'], ['page', 'Careers pages', 'Titles listed on a careers page, with no description']], 'Where the listing comes from'),
+        seg('src', [['all', 'All listings'], ['board', 'Job boards', 'Read every hour from the employer’s job board'], ['page', 'Careers pages', 'Titles listed on a careers page, with no description']], 'Where the listing comes from'),
         tog('remoteOnly', 'Remote only', 'Hide roles the board marks as office or hybrid'), tog('newOnly', 'New', 'Only roles first seen since your last visit'), tog('hideApplied', 'Hide applied', 'Hide roles you marked as applied')));
     // Links and facts for the board roles on screen, a batch or two (links.js).
     const ids = groups.flatMap((g) => (O.open.has(g.key) ? g.roles : g.roles.slice(0, 5))).filter((r) => r.id !== null && !briefOf(r.id)).map((r) => r.id);
