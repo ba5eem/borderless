@@ -11,11 +11,11 @@
 import { h, num } from './dom.js';
 import * as store from './store.js';
 
-export const SEARCH_KEYS = ['q', 'fStatus', 'fCat', 'fTech', 'fSize', 'fRemote', 'fAts', 'fWatch', 'fWarn', 'fHiring', 'sort'];
+export const SEARCH_KEYS = ['q', 'fStatus', 'fCat', 'fTech', 'fSize', 'fRemote', 'fAts', 'fWatch', 'fWarn', 'fHiring', 'fAbroad', 'sort'];
 const KEY = 'savedSearches';
 const CURRENT = 'borderless.search';
 const isObj = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
-const NAMES = { q: 'Search', fStatus: 'Worldwide status', fCat: 'Role type', fTech: 'Stack', fSize: 'Company size', fRemote: 'Remote model', fAts: 'Job system', fWatch: 'Watchlist', fWarn: 'ATS warning', fHiring: 'Hiring now', sort: 'Sort' };
+const NAMES = { q: 'Search', fStatus: 'Worldwide status', fCat: 'Role type', fTech: 'Stack', fSize: 'Company size', fRemote: 'Remote model', fAts: 'Job system', fWatch: 'Watchlist', fWarn: 'ATS warning', fHiring: 'Hiring now', fAbroad: 'US citizens abroad', sort: 'Sort' };
 
 /** A saved search with anything damaged put right, or null if it cannot be used at all. */
 export function cleanSearch(x, id = x?.id) {

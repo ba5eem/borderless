@@ -32,6 +32,9 @@ unless the code is wrong.
       should only find the nightly backup.
 - [ ] **Late threshold.** `HEALTH_STALE_HOURS` default in `scanner/src/server.js` (today 3) matches
       deploy/README.md, scanner/README.md and README.md.
+- [ ] **US-citizen research.** When a newer research file arrives, replace `data/us_citizen_research.csv`, run
+      `python3 -I scripts/import_research.py data/us_citizen_research.csv <checked on, YYYY-MM-DD>` from the repository root
+      (it undoes the previous import first, so it can run again), then `cd scanner && node src/cli.js discover --only <the new ids it prints on stderr>`.
 - [ ] **Company counts.** Recompute the snapshot from the repository data and update README.md (How many
       companies), `web/about.html` (How it works, 1) and PROJECT.md §15.2, with the date of
       `data/job_boards.json` (`generated_on`):

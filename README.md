@@ -45,6 +45,7 @@ Borderless starts from the other end. It begins with **companies** that have a p
 | **Themes** | Seven looks in **◐ Theme**: Night Shift, Departures, Blueprint, Island Dusk, Terminal, Paper and Glacier. |
 | **Other views** | Besides the matrix, Discover has a ranking of who's hiring, role types across companies, and company cards. |
 | **Worldwide status with evidence** | Each company is *Sourced*, *Unproven* or *Regional*, with the dated source and an explanation of how strong it is, not a percentage. Each role says separately where it can be done from: *Worldwide*, *Fits your location*, *Location restricted* or *Check requirements*. |
+| **US citizens abroad** | For employers in the US-citizen research, the company panel says whether they accept US citizens and whether a US citizen may live outside the US, with *unconfirmed* where it isn't settled. The **US citizens abroad** filter keeps only those checked against their own sources to allow both. Unknown is shown as unanswered, never as no, and a single role can still say otherwise (some crypto employers exclude US persons for some roles). |
 | **Filters that matter** | Search, worldwide status, role type, tech stack, company size, remote model, *Hiring now*, and *ATS warning* for applications that go through a third-party platform. One click clears them all. Sort by open roles, new in the last 30 days, or fit with your stack. |
 | **Your own layer** | Preferences (where you work from, role types, title words, skills; no key needed), watchlist, saved searches, private notes and your own layout: **▦ Layout** drags sections, closes them, adds them back, resizes charts and saves named views. **Applications** keeps the roles you saved, are preparing, applied to and need to follow up on. **Apply ↗** only opens the posting; a role counts as applied when you press **Mark applied**, or answer *Yes* when the app asks after you come back. All saved in your browser only, with a backup you can preview before restoring. Hover or tap anything to see what it means. |
 | **Setup and a guided tour** | A first visit offers three optional questions (where you work from, the kind of role, an employer to watch); Skip goes straight to the results. The interactive spotlight tour on the real data is under **? Help**. |
@@ -98,7 +99,7 @@ The page shows a lot at once, so it comes with a guided tour of up to 15 steps (
 
 ```
  companies.json ──► discover ──► job_boards.json
- (569 seeds)        (weekly)     (which board each company uses)
+ (2,329 seeds)      (weekly)     (which board each company uses)
                 ──► enrich   ──► company_links.json
                     (weekly)     (culture page, news feeds, HQ from Wikidata)
                                         │
@@ -129,9 +130,9 @@ Three different numbers, easy to mix up:
 
 | | Count | Where it comes from |
 |---|---|---|
-| **Seed list** | 569 | `companies.json`, built from a CSV and Remote In Tech ([PROJECT.md §12](PROJECT.md#12-seed-dataset-companiesjson)). It only changes when the seed is rebuilt. |
-| **Listed employers** | 460 on 2026-12-16 | The seeds left after `scanner/src/curate.js` drops hybrid companies, ones with no job board or careers page, and the hand list in `data/company_exclusions.json`, plus companies the owner added or approved. |
-| **How each is followed** | 243 job board · 201 careers page only · 16 no working source | From `data/job_boards.json` (checked 2026-12-16). The 16 are sites that blocked the check; they stay listed until a check gets through. |
+| **Seed list** | 2,329 | `companies.json`: 569 built from a CSV and Remote In Tech ([PROJECT.md §12](PROJECT.md#12-seed-dataset-companiesjson)), plus 1,760 from the US-citizen research of 2026-12-17 (`data/us_citizen_research.csv`, merged by `scripts/import_research.py`). It only changes when the seed is rebuilt or the research is re-imported. |
+| **Listed employers** | 1,780 on 2026-12-17 | The seeds left after `scanner/src/curate.js` drops hybrid companies, ones the research rejected or found not remote, ones with no job board or careers page, and the hand list in `data/company_exclusions.json`, plus companies the owner added or approved. 148 of them are on the *US citizens abroad* list. |
+| **How each is followed** | 740 job board · 944 careers page only · 96 no working source | From `data/job_boards.json` (checked 2026-12-17). The 96 are sites that blocked the check; they stay listed until a check gets through. |
 
 The second and third rows are a dated snapshot, computed from the repository data with the catalog and curation code. They move with every weekly re-check and every company the owner adds, approves or removes. The live numbers are in the app (the company count next to the logo, with its growth) and in [`/health`](https://borderless.cyclebyte.dev/health) (active boards, open postings and the last scan's counts of boards and careers pages read). Recompute the snapshot with the snippet in [`docs/RELEASE.md`](docs/RELEASE.md).
 
@@ -192,7 +193,7 @@ Set `DATABASE_URL` to a Postgres where the user can create databases to also run
 | [`web/`](web) | The app: `app.js` (matrix and detail), `nav.js` (the five areas), `views.js` (other views), `setup.js` + `prefs.js` (first-visit setup, Help and Preferences), `searches.js` (saved searches), `opportunities.js` + `matches.js` + `explain.js`, `watchlist.js`, `applications.js`, `compare.js` + `trends.js` + `skills.js` (Intelligence), `evidence.js`, `report.js` (⚑ Report), `backup.js` + `data-ui.js` (Your data), `tour.js` (guided tour), `layout.js` (your layout), `tips.js` (tooltips), `globe.js`, `categories.js` and `facts.js` (role types and posting facts, shared with the server), `tracker.js` + `stats.js` (applications and stats), `focus.js` + `motivation.js`, `flags.js`, `newjobs.js`, `jobui.js`, `eleve.js`, `ai-ui.js` + `claude.js` (optional Claude layer), `owner/` (owner-only tools, served only to a signed-in owner), `features.html` (the feature tour and Hire me, screenshots in `shots/`), `about.html`, `privacy.html`, `terms.html`, `version.js` (the version in the bottom bar), `vault.js` (keys encrypted in the browser), `growth.js` (company count), `mobile.js` + `mobile.css` (the phone layout and PWA, ≤ 820 px) |
 | [`ios/`](ios/README.md) | SwiftUI app for iPhone and iPad: open `ios/BorderlessPulse.xcodeproj` in Xcode |
 | [`scanner/`](scanner/README.md) | Board discovery, the hourly scan, the web server and its API, owner sign-in, admin and the review queue |
-| [`companies.json`](companies.json) | The seed list of 569 companies with their evidence and data-quality flags. Not all are listed: see [How many companies](#how-many-companies) |
+| [`companies.json`](companies.json) | The seed list of 2,329 companies with their evidence, US-citizen research and data-quality flags. Not all are listed: see [How many companies](#how-many-companies) |
 | [`data/`](data) | Source CSV, discovered job boards, company links (culture, feeds, HQ), hand-checked overrides and exclusions |
 | [`deploy/`](deploy/README.md) | Docker Compose, or systemd + Caddy on one server; backups and the restore drill |
 | [`docs/RELEASE.md`](docs/RELEASE.md) | The release checklist that keeps this README, the tour and the About, Privacy and Terms pages true |

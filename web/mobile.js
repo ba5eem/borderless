@@ -7,6 +7,7 @@
 
 import { h, safeUrl, host, fmtDay, num } from './dom.js';
 import { VERSION, RELEASED } from './version.js';
+import { usLine, ABROAD_LABEL } from './uscitizen.js';
 import { summaryControl } from './summary.js';
 import { eligibility, textLabel } from './filters.js';
 import { isRemoteRole, applyControl, jobFrom } from './jobui.js';
@@ -111,7 +112,7 @@ export async function startMobile(ctx) {
   const byId = () => { const C = companies(); if (idx.C !== C) idx = { C, byId: new Map(C.map((c) => [c.id, c])) }; return idx.byId; };
   let memo = { key: '', C: null, list: [] };
   function list() {
-    const key = JSON.stringify([S.q, S.fStatus, S.fCat, S.fTech, S.fSize, S.fRemote, S.fAts, S.fWatch, S.fWarn, S.fHiring, S.sort, S.fWatch ? Object.keys(mine.watch) : 0]);
+    const key = JSON.stringify([S.q, S.fStatus, S.fCat, S.fTech, S.fSize, S.fRemote, S.fAts, S.fWatch, S.fWarn, S.fHiring, S.fAbroad, S.sort, S.fWatch ? Object.keys(mine.watch) : 0]);
     if (memo.key !== key || memo.C !== companies()) memo = { key, C: companies(), list: ctx.filtered() };
     return memo.list;
   }
@@ -190,7 +191,7 @@ export async function startMobile(ctx) {
           sel('Remote model', 'fRemote', REMOTE_FILTER),
           // The job system filter set on the desktop comes along when you rotate (#149).
           sel('Job system', 'fAts', [['all', 'Any job system'], ...Object.keys(atsCount).sort((a, b) => atsCount[b] - atsCount[a]).map((k) => [k, `${JOB_SYSTEMS[k] ?? k} · ${atsCount[k]}`]), ['none', 'Careers page only']])),
-        h('div', { class: 'frow' }, tog('fHiring', 'Hiring now'), tog('fWatch', '★ Watchlist'), tog('fWarn', 'ATS warning'),
+        h('div', { class: 'frow' }, tog('fHiring', 'Hiring now'), tog('fAbroad', ABROAD_LABEL), tog('fWatch', '★ Watchlist'), tog('fWarn', 'ATS warning'),
           h('button', { class: 'clear', type: 'button', disabled: !activeFilters().length, onclick: clearFilters }, 'Clear all'), ctx.searches?.menu));
       const n = (k) => C.filter((c) => c.status === k).length;
       chipRow.replaceChildren(...[['all', 'All', C.length], ...Object.entries(STATUS).map(([k, v]) => [k, v.tiny, n(k)])].map(([k, t, cnt]) =>
@@ -209,7 +210,7 @@ export async function startMobile(ctx) {
     // Always one line, so a filter never pushes the list down (#194).
     if (!act.length) return h('div', { class: 'fnote', role: 'status' }, h('span', { class: 'mut' }, `${companies().length} companies · no filters`));
     const name = { q: `“${S.q.trim()}”`, fStatus: STATUS[S.fStatus]?.tiny, fCat: CAT_LABEL[S.fCat], fTech: S.fTech, fSize: `${S.fSize} staff`, fRemote: REMOTE_FILTER.find(([k]) => k === S.fRemote)?.[1],
-      fAts: S.fAts === 'none' ? 'Careers page only' : JOB_SYSTEMS[S.fAts] ?? S.fAts, fWatch: 'Watchlist', fWarn: 'ATS warning', fHiring: 'Hiring now' };
+      fAts: S.fAts === 'none' ? 'Careers page only' : JOB_SYSTEMS[S.fAts] ?? S.fAts, fWatch: 'Watchlist', fWarn: 'ATS warning', fHiring: 'Hiring now', fAbroad: ABROAD_LABEL };
     return h('div', { class: 'fnote', role: 'status' }, h('span', null, h('b', null, `${list().length} of ${companies().length}`), ' · ', act.map((k) => name[k]).filter(Boolean).join(' · ')),
       h('button', { type: 'button', onclick: clearFilters }, 'Clear'));
   }
@@ -581,6 +582,7 @@ export async function startMobile(ctx) {
       h('div', { class: 'stat ' + statusCls(c) }, h('span', { class: 'cg' }), h('strong', null, st?.label ?? 'Unknown'), h('span', { class: 'mut' }, `· ${c.conf ?? 'unknown'} confidence`),
         h('span', { class: 'mut m', style: { fontSize: '11.5px' } }, c.updated ? `· ${c.updated.slice(0, 7)}` : '· undated')),
       c.hq ? h('div', { class: 'mut', style: { fontSize: '12.5px', marginTop: '4px' } }, 'HQ · ', [c.hq.city, c.hq.country].filter(Boolean).join(', ')) : null,
+      usLine(c),
       c.atsWarning ? h('div', { class: 'warn' }, icon('warn'), h('span', null, h('b', null, 'ATS warning. '), 'Applications go through a third-party platform; your résumé is parsed by software before a person sees it.')) : null);
     const hasBoard = c.tracked === 'board';
     const kpi = h('div', { class: 'kpi4' },

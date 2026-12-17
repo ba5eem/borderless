@@ -134,6 +134,26 @@ function companyFacts(row) {
     addedVia: s.added_via ?? null,
     culture: row.links?.culture ?? null,
     hq: row.links?.hq ?? null,
+    us: usCitizen(s.us_citizen_research),
+  };
+}
+
+/**
+ * What the US-citizen research says (scripts/import_research.py), or null. `abroad` is true only
+ * for a Verified row that accepts US citizens and lets them live outside the US: the
+ * "can apply from abroad" list. Unknown stays unknown, never no.
+ */
+export function usCitizen(r) {
+  if (!r || r.status === 'Rejected') return null;
+  return {
+    verified: r.status === 'Verified',
+    accepted: r.us_citizens_accepted ?? 'Unknown',
+    livingAbroad: r.us_citizen_abroad_ok ?? 'Unknown',
+    scope: r.remote_scope ?? 'Unconfirmed',
+    hiring: r.hiring_now ?? 'unknown',
+    score: r.opportunity_score ?? null,
+    on: r.checked_on ?? null,
+    abroad: r.status === 'Verified' && r.us_citizens_accepted === 'Yes' && r.us_citizen_abroad_ok === 'Yes',
   };
 }
 

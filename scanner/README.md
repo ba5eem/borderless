@@ -11,7 +11,7 @@ npm test
 ## Job board discovery (milestone 1)
 
 ```bash
-node src/cli.js discover                       # every seed company (569), about 2 minutes
+node src/cli.js discover                       # every seed company (2,329), about 10 minutes
 node src/cli.js discover --only zapier,gitlab  # just these; other entries are kept
 ```
 

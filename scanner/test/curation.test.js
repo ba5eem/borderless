@@ -106,3 +106,26 @@ test('role categories go beyond engineering, and a role can be in several (#62)'
   assert.equal(passesCodeFilter({ title: 'Backend Engineer', location: 'Remote' }, P), false);
   assert.equal(passesCodeFilter({ title: 'Backend Engineer', location: 'Remote' }, DEFAULT_PROFILE), true, 'no categories: every kind of role');
 });
+
+test('the US-citizen research leaves out rejected and not-remote employers, and nothing else', () => {
+  const board = { boards: [{ platform: 'ashby', token: 'x' }], careers_page: null };
+  const co = (status, remote_scope, extra = {}) => ({ id: 'r', remote_model: { value: null }, us_citizen_research: { status, remote_scope }, ...extra });
+  assert.equal(exclusionReason(co('Rejected', 'Rejected'), board), REASONS.rejected);
+  assert.equal(exclusionReason(co('Verified', 'Not remote'), board), REASONS.not_remote);
+  assert.equal(exclusionReason(co('Unconfirmed', 'Not remote'), board), null, 'unsettled is not an answer');
+  assert.equal(exclusionReason(co('Verified', 'Country-restricted'), board), null, 'shown as Regional, not hidden');
+  assert.equal(exclusionReason(co('Verified', 'Worldwide remote'), board), null);
+  assert.equal(exclusionReason(co('Rejected', 'Rejected', { added_by_owner: '2026-01-01' }), board), null, 'the owner added it on purpose');
+});
+
+test('US citizens abroad: Verified, accepted Yes and living abroad Yes only; Unknown is unanswered', async () => {
+  const { usCitizen } = await import('../src/api.js');
+  const r = (status, accepted, abroad) => ({ status, remote_scope: 'Worldwide remote', us_citizens_accepted: accepted, us_citizen_abroad_ok: abroad, checked_on: '2026-12-17' });
+  assert.equal(usCitizen(r('Verified', 'Yes', 'Yes')).abroad, true);
+  assert.equal(usCitizen(r('Unconfirmed', 'Yes', 'Yes')).abroad, false);
+  assert.equal(usCitizen(r('Verified', 'Yes', 'Unknown')).abroad, false);
+  assert.equal(usCitizen(r('Verified', 'Yes', 'Unknown')).livingAbroad, 'Unknown', 'kept as unknown, not turned into no');
+  assert.equal(usCitizen(r('Verified', 'Conditional', 'Yes')).abroad, false);
+  assert.equal(usCitizen(r('Rejected', 'Yes', 'Yes')), null);
+  assert.equal(usCitizen(undefined), null);
+});

@@ -8,6 +8,7 @@ import { createFocus } from './focus.js';
 import { flagEl } from './flags.js';
 import { h, safeUrl, ext, host, fmtDay } from './dom.js';
 import { VERSION, RELEASED } from './version.js';
+import { usLine, ABROAD_LABEL, ABROAD_TIP } from './uscitizen.js';
 import * as store from './store.js';
 import { createAI } from './ai-ui.js';
 import { createOwner } from './admin.js';
@@ -119,7 +120,7 @@ let P = null;        // /api/pulse payload
 let C = [];          // companies with derived fields
 const details = new Map();
 const detailFailed = new Set(); // ids whose detail fetch failed: shown with Retry, not refetched on every render (#102)
-const FILTERS = { q: '', fStatus: 'all', fCat: 'all', fTech: 'all', fSize: 'all', fRemote: 'all', fAts: 'all', fWatch: false, fWarn: false, fHiring: false, sort: 'open' };
+const FILTERS = { q: '', fStatus: 'all', fCat: 'all', fTech: 'all', fSize: 'all', fRemote: 'all', fAts: 'all', fWatch: false, fWarn: false, fHiring: false, fAbroad: false, sort: 'open' };
 const S = { ...FILTERS, view: 'matrix', sel: null, lim: 60, dem: 'shown', remoteOnly: true, hideApplied: false, showClosed: false, roleCat: 'all', showLimited: false, showReported: false };
 // Views that list roles rather than companies: the company panel follows your clicks there.
 const jobsView = () => S.view === 'matches' || S.view === 'opportunities' || S.view === 'applications';
@@ -146,7 +147,7 @@ function filtered() {
     && (S.fStatus === 'all' || c.status === S.fStatus) && (S.fTech === 'all' || c.tech.includes(S.fTech))
     && (S.fSize === 'all' || c.size === S.fSize) && remoteMatches(c) && (S.fCat === 'all' || (c.cats?.[S.fCat] ?? 0) > 0)
     && (S.fAts === 'all' || (S.fAts === 'none' ? !c.ats.length : c.ats.includes(S.fAts)))
-    && (!S.fWatch || mine.watch[c.id]) && (!S.fWarn || c.atsWarning) && (!S.fHiring || c.open > 0));
+    && (!S.fWatch || mine.watch[c.id]) && (!S.fWarn || c.atsWarning) && (!S.fHiring || c.open > 0) && (!S.fAbroad || c.us?.abroad));
   const num = (v) => (v === null || v === undefined ? -1 : v);
   const by = {
     open: (a, b) => num(b.open) - num(a.open),
@@ -213,7 +214,7 @@ function renderHeader(list) {
   hdr.segs.replaceChildren(...[['all', 'All', C.length], ...Object.entries(STATUS).map(([k, v]) => [k, v.tiny, n(k)])].map(([k, t, cnt]) =>
     h('button', { class: 'sg' + (S.fStatus === k ? ' on' : ''), 'aria-pressed': String(S.fStatus === k), title: STATUS[k]?.label ?? 'All companies', onclick: () => set({ fStatus: k, lim: 60 }) }, t, ' ', h('span', { class: 'm n' }, cnt))));
   const tog = (key, label, title) => h('button', { class: 'sg' + (S[key] ? ' on' : ''), 'aria-pressed': String(S[key]), title, onclick: () => set({ [key]: !S[key], lim: 60 }) }, label);
-  hdr.togs.replaceChildren(tog('fWatch', '★ Watchlist', 'Only companies you watch'), tog('fHiring', 'Hiring now', 'Only companies with open roles right now (on their job board or read off their careers page)'), tog('fWarn', 'ATS warning', 'Applications go through a third-party platform'));
+  hdr.togs.replaceChildren(tog('fWatch', '★ Watchlist', 'Only companies you watch'), tog('fHiring', 'Hiring now', 'Only companies with open roles right now (on their job board or read off their careers page)'), tog('fAbroad', ABROAD_LABEL, ABROAD_TIP), tog('fWarn', 'ATS warning', 'Applications go through a third-party platform'));
   for (const [el, key] of hdr.sels) if (el.value !== S[key]) el.value = S[key];
   const search = document.querySelector('header .search');
   if (search && search.value !== S.q) search.value = S.q;
@@ -478,6 +479,7 @@ function renderAside() {
       globe.el),
     // Company hiring policy with its dated source, next to Watch; each role says its own reach (#143).
     h('div', { class: 'stat ' + statusCls(c) }, h('span', { class: 'cg' }), intel?.evidence(c, d)),
+    usLine(c),
     h('div', { class: 'applyvia' },
       c.ats.length ? h('span', { class: 'fx ats', title: c.tracked === 'board' ? 'Read every hour from this job system; you apply through it' : 'Seen in the careers link' }, 'Applies via ', c.ats.map((k) => PLATFORM[k] ?? k).join(', '))
         : h('span', { class: 'fx', title: 'No known job system: applications go through the company’s own careers page' }, 'Applies on its careers page'),
@@ -725,7 +727,7 @@ const SORTS = { open: 'open roles', new: 'new, 30 days', recent: 'posted, 3 mont
 function filterLabel(k, v) {
   return {
     q: () => `“${String(v).trim()}”`, fStatus: () => STATUS[v]?.label ?? v, fCat: () => CAT_LABEL[v] ?? v, fTech: () => `Stack: ${v}`, fSize: () => `${v} employees`,
-    fRemote: () => REMOTE_FILTER.find(([k2]) => k2 === v)?.[1] ?? v, fAts: () => (v === 'none' ? 'Careers page only' : PLATFORM[v] ?? v), fWatch: () => 'Watchlist', fWarn: () => 'ATS warning', fHiring: () => 'Hiring now',
+    fRemote: () => REMOTE_FILTER.find(([k2]) => k2 === v)?.[1] ?? v, fAts: () => (v === 'none' ? 'Careers page only' : PLATFORM[v] ?? v), fWatch: () => 'Watchlist', fWarn: () => 'ATS warning', fHiring: () => 'Hiring now', fAbroad: () => ABROAD_LABEL,
     sort: () => `Sorted by ${SORTS[v] ?? v}`,
   }[k]?.() ?? `${k}: ${v}`;
 }

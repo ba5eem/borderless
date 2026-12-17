@@ -408,3 +408,8 @@ textarea.note { width: 100%; min-height: 64px; margin-top: 8px; background: var(
 .asum .asum-p { display: block; } .asum .asum-p + .asum-p { margin-top: 4px; }
 .asum ul { margin: 4px 0; padding-left: 18px; }
 .asum[hidden] { display: none; }
+/* US-citizen research line in the company profile (uscitizen.js) */
+.usline { margin: 6px 0 0; font-size: 12.5px; color: var(--fg2); }
+.usline b { color: var(--fg); font-weight: 600; }
+.usline.ok b { color: var(--green2); }
+.usline.no b { color: var(--gold); }
