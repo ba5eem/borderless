@@ -153,6 +153,11 @@ export function jobActions(job, ctx) {
   if (url) out.push(h('a', { class: 'jb apply', href: url, target: '_blank', rel: 'noopener noreferrer', title: 'Open the posting on the company’s site. Come back and press “Mark applied” once you have applied.',
     onclick: () => { tracker.open(job, 'apply'); onChange?.(); } }, 'Apply ↗'));
   if (openPosting && job.id !== null && job.id !== undefined && !job.source) out.push(h('button', { class: 'jb', type: 'button', title: 'Read the whole posting here', onclick: () => { tracker.open(job, 'read'); openPosting(job.id); } }, 'Read'));
+  if (!applied && tracker.setSaved) {
+    const saved = !!r?.savedAt;
+    out.push(h('button', { class: 'jb save', type: 'button', 'aria-pressed': String(saved), title: saved ? 'Saved in Applications. Click to unsave.' : 'Save it to Applications to come back to, without applying (this browser only)',
+      onclick: () => { tracker.setSaved(job, !saved); onChange?.(); } }, saved ? '★ Saved' : '☆ Save'));
+  }
   if (!applied) {
     const running = !!r?.prepAt, ms = tracker.prepMs(r);
     out.push(h('button', { class: 'jb prep' + (running ? ' on' : ''), type: 'button', 'aria-pressed': String(running),

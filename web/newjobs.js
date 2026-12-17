@@ -10,6 +10,7 @@
 
 import { h, fmtDay, num } from './dom.js';
 import * as store from './store.js';
+import { sourceInfo } from './sources.js';
 import { freshClass, ageText, factChips, jobActions, appliedBefore, limitFits, isRemoteRole } from './jobui.js';
 
 const KEY = 'newJobsMark';
@@ -162,7 +163,7 @@ export function createNewJobs({ busy = () => false, companyName, selectCompany, 
     if (!dialog.open) dialog.showModal();
   }
 
-  const job = (p) => ({ id: p.source ? null : p.id, key: p.source ? `url:${p.url}` : undefined, title: p.title, company: p.companies?.[0] ?? null, companyName: p.companyName ?? (p.companies ?? []).map(companyName).join(' / '), url: p.url, platform: p.platform, source: p.source, jd: p.jd });
+  const job = (p) => ({ id: p.source ? null : p.id, key: p.source ? `url:${p.url}` : undefined, title: p.title, company: p.companies?.[0] ?? null, companyName: p.companyName ?? (p.companies ?? []).map(companyName).join(' / '), url: p.url, platform: p.platform, source: p.source, sourceName: p.sourceName, sourceLabel: p.sourceLabel, expiresAt: p.expiresAt, jd: p.jd });
 
   function row(p) {
     const cos = p.companies ?? [];
@@ -172,7 +173,7 @@ export function createNewJobs({ busy = () => false, companyName, selectCompany, 
     return h('div', { class: `nrow ${fr.cls}` + (watched ? ' w' : '') + (tracker.isApplied(j) ? ' ap' : '') },
       h('div', { class: 'nmain' },
         h('div', { class: 'ntitle', title: fr.tip }, watched ? h('span', { class: 'star', title: 'On your watchlist' }, '★ ') : null, h('span', { class: 'fresh-t' }, p.title),
-          p.source ? h('span', { class: 'src-tag', title: `${p.sourceLabel ? `Found ${p.sourceLabel}` : 'Found on HiringCafe'} with your Claude key; not tracked by Borderless` }, p.sourceName ?? 'HiringCafe') : null),
+          (() => { const si = sourceInfo(p); return si ? h('span', { class: 'src-tag', title: si.tip }, si.name) : null; })()),
         h('div', { class: 'mut nmeta' },
           cos.length ? cos.map((id, i) => [i ? ' / ' : '', h('button', { class: 'co', type: 'button', onclick: () => { dismiss(); selectCompany(id); } }, companyName(id))]) : h('span', null, p.companyName ?? ''),
           p.location ? ` · ${p.location}` : '', p.workplace ? ` · ${p.workplace}` : '',

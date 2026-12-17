@@ -21,6 +21,7 @@ import { createTracker } from './tracker.js';
 import { PLATFORM, companyAts, freshClass, ageText, factChips, jobActions, appliedBefore, limitFits, isRemoteRole, postedLabel, coverageText } from './jobui.js';
 import { createThemes } from './themes.js';
 import { createStats } from './stats.js';
+import { createApplications } from './applications.js';
 import { createViews, VIEWS } from './views.js';
 import { startMobile } from './mobile.js';
 
@@ -723,13 +724,16 @@ async function start() {
     openPosting: (id) => ai.openPosting(id), tracker, profile: () => ai?.profile, onChange: () => { syncApplied(); renderAside(); },
   });
   stats = createStats({ tracker, companyName, selectCompany: (id) => select(id) });
+  // Applications (#154): a dialog behind a button next to Stats for now; #147 moves it to a view.
+  const apps = createApplications({ tracker, companyName, selectCompany: (id) => select(id), openPosting: (id) => ai.openPosting(id) });
   const themes = createThemes({ onChange: () => globe?.redraw() });
-  focus = createFocus({ tracker });
+  focus = createFocus({ tracker, motive });
   const tourBtn = h('button', { class: 'sg sm tour-btn', type: 'button', title: 'A short guided tour of this page', onclick: () => tour.start() }, '? How to use');
-  app.replaceChildren(buildHeader(), noteEl, h('div', { class: 'viewbar' }, viewEl, newJobs.button, stats.button, focus.button, ownerSlot, ai.bar, layout.button, themes.button, tourBtn, owner.button), focus.banner, layout.editBar, topEl, h('div', { class: 'body' }, mainEl, layout.splitter, asideEl), footer(), newJobs.dialog, stats.dialog, focus.dialog, ownerDialogs, ai.dialog, ai.postingDialog, owner.dialog, layout.dialog, themes.dialog);
+  app.replaceChildren(buildHeader(), noteEl, h('div', { class: 'viewbar' }, viewEl, newJobs.button, apps.button, stats.button, focus.button, ownerSlot, ai.bar, layout.button, themes.button, tourBtn, owner.button), apps.banner, focus.banner, layout.editBar, topEl, h('div', { class: 'body' }, mainEl, layout.splitter, asideEl), footer(), newJobs.dialog, apps.dialog, stats.dialog, focus.dialog, ownerDialogs, ai.dialog, ai.postingDialog, owner.dialog, layout.dialog, themes.dialog);
   render();
   await owner.init().catch(() => {});
   focus.init().catch(() => {});
+  apps.init().catch(() => {});
   render();
   ai.init(mine, () => { save(); C = C.map((c) => derive(c)); }).catch((e) => console.error(e));
   // The tour goes first on a first visit; the new-jobs popup waits until it ends.
@@ -778,6 +782,10 @@ async function startPhone(app) {
   ai = createAI({ companyName, selectCompany: openCompany, onChange: () => render(), owner, tracker, onTracked: () => syncApplied() });
   ai.setPageHashLookup((id) => C.find((c) => c.id === id)?.page?.hash);
   mobile = await startMobile({ app, pulse: () => P, companies: () => C, S, FILTERS, filtered, mine, save, details, detailFailed: (id) => detailFailed.has(id), loadDetail, ai, owner, setApplied: (job, on) => tracker.setApplied(job, on), isHidden: (job) => tracker.isHidden(job), unhide: (job) => tracker.setHidden(job, false) });
+  // Applications (#154): its return note and dialog; the phone tabs get an entry with #147.
+  const apps = createApplications({ tracker, companyName, selectCompany: openCompany, openPosting: (id) => ai.openPosting(id) });
+  app.prepend(apps.banner); app.append(apps.dialog);
+  apps.init().catch(() => {});
   await owner.init().catch(() => {});
   render();
   ai.init(mine, () => { save(); C = C.map((c) => derive(c)); }).catch((e) => console.error(e));

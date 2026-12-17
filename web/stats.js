@@ -4,7 +4,8 @@
 
 import { h, safeUrl, num } from './dom.js';
 import { CATEGORIES } from './categories.js';
-import { OUTCOMES, OUTCOME_LABEL, agoText, appliedTime, durText, localDay } from './tracker.js';
+import { OUTCOMES, OUTCOME_LABEL, agoText, appliedTime, durText, localDay, milestones, sameRoles, currentOutcome, eventsOf } from './tracker.js';
+import { sourceInfo } from './sources.js';
 import { PLATFORM } from './jobui.js';
 
 const CAT_LABEL = Object.fromEntries(CATEGORIES.map((c) => [c.key, c.label]));
@@ -12,14 +13,29 @@ const DAY = 86400000;
 const dayOf = (iso) => (iso && iso !== 'unknown' ? localDay(iso) : null);
 const weekStart = (d) => { const t = new Date(d + 'T00:00:00Z'); t.setUTCDate(t.getUTCDate() - ((t.getUTCDay() + 6) % 7)); return t.toISOString().slice(0, 10); };
 const fmt = (d) => new Date(d + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
-const REPLIED = new Set(['rejected', 'interview', 'offer']);
 const PREP_BUCKETS = [[0, 5 * 60e3, 'Under 5 min'], [5 * 60e3, 30 * 60e3, '5–30 min'], [30 * 60e3, 2 * 3600e3, '30 min–2 h'], [2 * 3600e3, Infinity, 'Over 2 h']];
+
+/**
+ * One entry per application (#154, #155): records of the same role are one, and what they
+ * reached is counted once, however often it was edited. Exported for tests.
+ */
+export function applications(T) {
+  const out = [];
+  for (const g of sameRoles(Object.values(T.jobs ?? {}).filter((r) => r.appliedAt))) {
+    const r = g[0], m = milestones(r);
+    for (const o of g.slice(1)) { const x = milestones(o); for (const k of ['interview', 'offer', 'rejected', 'replied']) m[k] ||= x[k]; }
+    if (m.replied) m.noReply = false;
+    m.waiting = !m.replied && !m.noReply;
+    out.push({ r, m, prepMs: Math.max(...g.map((x) => x.prepMs ?? 0)), keys: g.map((x) => x.key) });
+  }
+  return out;
+}
 
 /** Everything the page shows, worked out from the tracker data. Exported for tests. */
 export function summarize(T, now = Date.now()) {
   const jobs = Object.values(T.jobs ?? {});
-  const applied = jobs.filter((r) => r.appliedAt);
-  const dated = applied.filter((r) => dayOf(r.appliedAt));
+  const apps = applications(T);
+  const dated = apps.filter((a) => dayOf(a.r.appliedAt));
   const todayD = localDay(now);
   const weeks = Array.from({ length: 12 }, (_, i) => weekStart(localDay(now - (11 - i) * 7 * DAY)));
   const perWeek = (items, dayFn) => weeks.map((w) => items.filter((x) => { const d = dayFn(x); return d && weekStart(d) === w; }).length);
@@ -27,52 +43,58 @@ export function summarize(T, now = Date.now()) {
 
   const byCat = {};
   const add = (k, f) => { byCat[k] ??= { opened: 0, applied: 0 }; byCat[k][f]++; };
-  for (const r of jobs) for (const k of (r.cats?.length ? r.cats : ['_none'])) { if (r.opened) add(k, 'opened'); if (r.appliedAt) add(k, 'applied'); }
+  for (const r of jobs) if (r.opened) for (const k of (r.cats?.length ? r.cats : ['_none'])) add(k, 'opened');
+  for (const { r } of apps) for (const k of (r.cats?.length ? r.cats : ['_none'])) add(k, 'applied');
 
-  const withPrep = applied.filter((r) => r.prepMs > 0);
+  const withPrep = apps.filter((a) => a.prepMs > 0);
   const prepRows = PREP_BUCKETS.map(([lo, hi, label]) => {
-    const rs = withPrep.filter((r) => r.prepMs >= lo && r.prepMs < hi);
-    const decided = rs.filter((r) => r.outcome);
-    return { label, n: rs.length, replied: rs.filter((r) => REPLIED.has(r.outcome)).length, interviews: rs.filter((r) => r.outcome === 'interview' || r.outcome === 'offer').length, decided: decided.length };
+    const rs = withPrep.filter((a) => a.prepMs >= lo && a.prepMs < hi);
+    return { label, n: rs.length, replied: rs.filter((a) => a.m.replied).length, interviews: rs.filter((a) => a.m.interview).length, decided: rs.filter((a) => !a.m.waiting).length };
   });
 
   const cos = new Map();
-  for (const r of applied) {
+  for (const { r, m, prepMs } of apps) {
     const k = r.company ?? r.companyName ?? '?';
-    const c = cos.get(k) ?? { id: r.company, name: r.companyName ?? (k === '?' ? 'Marked before Stats existed' : null), applied: 0, replied: 0, rejected: 0, interviews: 0, offers: 0, noReply: 0, last: '', prepMs: 0 };
+    const c = cos.get(k) ?? { id: r.company, name: r.companyName ?? (k === '?' ? 'Marked before Stats existed' : null), applied: 0, replied: 0, rejected: 0, interviews: 0, offers: 0, noReply: 0, waiting: 0, last: '', prepMs: 0 };
     c.applied++;
-    if (REPLIED.has(r.outcome)) c.replied++;
-    if (r.outcome === 'rejected') c.rejected++;
-    if (r.outcome === 'interview' || r.outcome === 'offer') c.interviews++;
-    if (r.outcome === 'offer') c.offers++;
-    if (r.outcome === 'no_reply') c.noReply++;
-    c.prepMs += r.prepMs ?? 0;
+    if (m.replied) c.replied++;
+    if (m.rejected) c.rejected++;
+    if (m.interview) c.interviews++;
+    if (m.offer) c.offers++;
+    if (m.noReply) c.noReply++;
+    if (m.waiting) c.waiting++;
+    c.prepMs += prepMs;
     if (appliedTime(r) > c.last) c.last = appliedTime(r);
     cos.set(k, c);
   }
-  const decided = applied.filter((r) => r.outcome);
+  const days = dated.map((a) => dayOf(a.r.appliedAt)).sort();
   const opens7 = (T.opens ?? []).filter((o) => now - Date.parse(o.at) < 7 * DAY).length;
   const browse7 = days14.slice(-7).reduce((s, d) => s + (T.browse?.[d] ?? 0), 0);
+  const count = (k) => apps.filter((a) => a.m[k]).length;
   return {
-    weeks, appliedPerWeek: perWeek(dated, (r) => dayOf(r.appliedAt)), opensPerWeek: perWeek(T.opens ?? [], (o) => dayOf(o.at)),
+    weeks, appliedPerWeek: perWeek(dated, (a) => dayOf(a.r.appliedAt)), opensPerWeek: perWeek(T.opens ?? [], (o) => dayOf(o.at)),
     days14, browse: days14.map((d) => T.browse?.[d] ?? 0),
     byCat, prepRows,
     companies: [...cos.values()].sort((a, b) => b.applied - a.applied || String(b.last).localeCompare(String(a.last))),
     totals: {
-      applied: applied.length,
-      appliedWeek: dated.filter((r) => now - Date.parse(r.appliedAt) < 7 * DAY).length,
+      applied: apps.length,
+      undated: apps.length - dated.length,
+      first: days[0] ?? null, last: days.at(-1) ?? null,
+      inWeeks: perWeek(dated, (a) => dayOf(a.r.appliedAt)).reduce((x, y) => x + y, 0),
+      appliedWeek: dated.filter((a) => now - Date.parse(a.r.appliedAt) < 7 * DAY).length,
       opened: jobs.filter((r) => r.opened).length,
       opens7, browse7, browseToday: T.browse?.[todayD] ?? 0,
-      replied: applied.filter((r) => REPLIED.has(r.outcome)).length,
-      interviews: applied.filter((r) => r.outcome === 'interview' || r.outcome === 'offer').length,
-      offers: applied.filter((r) => r.outcome === 'offer').length,
-      rejected: applied.filter((r) => r.outcome === 'rejected').length,
-      decided: decided.length,
-      avgPrep: withPrep.length ? withPrep.reduce((s, r) => s + r.prepMs, 0) / withPrep.length : 0,
+      replied: count('replied'), interviews: count('interview'), offers: count('offer'), rejected: count('rejected'),
+      noReply: count('noReply'), waiting: count('waiting'),
+      decided: apps.length - count('waiting'),
+      avgPrep: withPrep.length ? withPrep.reduce((s, a) => s + a.prepMs, 0) / withPrep.length : 0,
       prepped: withPrep.length,
     },
   };
 }
+
+/** Below this many applications a rate says little; the page says so. */
+export const SMALL_SAMPLE = 10;
 
 const pct = (a, b) => (b ? `${Math.round(a / b * 100)}%` : '–');
 
@@ -91,6 +113,10 @@ export function createStats({ tracker, companyName, selectCompany }) {
   }
   const hbar = (label, v, max, right, tip) => h('div', { class: 'hb', title: tip }, h('span', { class: 'nm' }, label), h('span', { class: 'bar' }, h('span', { class: 'old', style: { width: (v / Math.max(1, max) * 100) + '%' } })), h('span', { class: 'm n' }, right));
 
+  /** What happened, in order: "Submitted Dec 2 → Interview Dec 9 → Not a fit". */
+  const EV = { submitted: 'Submitted', follow_up: 'Followed up', ...OUTCOME_LABEL };
+  const trail = (r) => { const ev = eventsOf(r); return ev.length > 1 ? h('div', { class: 'mut trail' }, ev.map((e) => `${EV[e.type] ?? e.type}${e.at ? ` ${fmt(localDay(e.at))}` : ''}`).join(' → ')) : null; };
+
   function render() {
     const T = tracker.data;
     const S = summarize(T);
@@ -106,19 +132,24 @@ export function createStats({ tracker, companyName, selectCompany }) {
 
     const histRow = (r) => h('tr', null,
       h('td', null, safeUrl(r.url) ? h('a', { href: safeUrl(r.url), target: '_blank', rel: 'noopener noreferrer' }, r.title ?? 'Untitled role') : (r.title ?? `Posting ${r.id ?? ''} (marked before Stats existed)`),
-        r.source ? h('span', { class: 'src-tag' }, 'HiringCafe') : null,
+        (() => { const si = sourceInfo(r); return si ? h('span', { class: 'src-tag', title: si.tip }, si.name) : null; })(),
         h('div', { class: 'mut' }, r.company ? h('button', { class: 'co', type: 'button', onclick: () => { dialog.close(); selectCompany(r.company); } }, r.companyName ?? companyName(r.company)) : (r.companyName ?? ''),
-          (r.cats ?? []).length ? ` · ${(r.cats ?? []).map((k) => CAT_LABEL[k] ?? k).join(', ')}` : '', r.platform ? ` · ${PLATFORM[r.platform] ?? r.platform}` : '')),
+          (r.cats ?? []).length ? ` · ${(r.cats ?? []).map((k) => CAT_LABEL[k] ?? k).join(', ')}` : '', r.platform && !r.source ? ` · ${PLATFORM[r.platform] ?? r.platform}` : '')),
       h('td', { class: 'm' }, r.opened ? agoText(r.opened) : '–', opensBy.get(r.key) ? h('div', { class: 'mut' }, `${opensBy.get(r.key)} opens`) : null),
       h('td', { class: 'm', title: r.prepAt ? 'Timer running' : '' }, r.prepMs || r.prepAt ? durText(tracker.prepMs(r)) + (r.prepAt ? ' ⏱' : '') : '–'),
       h('td', { class: 'm' }, r.appliedAt ? (r.appliedAt === 'unknown' ? 'yes, date unknown' : agoText(r.appliedAt)) : '–'),
-      h('td', null, r.appliedAt ? h('select', { class: 'se sm outcome o-' + (r.outcome || 'wait'), 'aria-label': `Outcome of ${r.title ?? 'this application'}`, onchange: (e) => { tracker.setOutcome(r.key, e.target.value); render(); } },
-        OUTCOMES.map(([k, l]) => h('option', { value: k, selected: (r.outcome || '') === k }, l))) : null));
+      h('td', null, r.appliedAt ? [h('select', { class: 'se sm outcome o-' + (currentOutcome(eventsOf(r)) || 'wait'), 'aria-label': `Outcome of ${r.title ?? 'this application'}`, onchange: (e) => { tracker.setOutcome(r.key, e.target.value); render(); } },
+        OUTCOMES.map(([k, l]) => h('option', { value: k, selected: currentOutcome(eventsOf(r)) === k }, l))), trail(r)] : null));
 
     const wkLabels = S.weeks.map((w) => fmt(w));
+    // What the rates rest on (#155): how many applications, over which days, and how many undated.
+    const base = t.applied ? `of ${t.applied} submitted application${t.applied === 1 ? '' : 's'}` : 'no applications yet';
+    const range = t.first ? `${fmt(t.first)}${t.last !== t.first ? ` – ${fmt(t.last)}` : ''}${t.undated ? `, plus ${t.undated} with no date` : ''}` : t.undated ? `${t.undated} with no date` : '';
+    const small = t.applied && t.applied < SMALL_SAMPLE ? h('span', { class: 'small-n', title: 'Rates from so few applications can swing a lot with one more answer' }, ` Small sample (${t.applied}): read the rates loosely.`) : null;
     dialog.replaceChildren(...[
       h('div', { class: 'shead' }, h('h2', null, 'Your stats'), h('button', { class: 'jb', type: 'button', onclick: () => dialog.close() }, 'Close')),
       h('p', { class: 'mut snote' }, 'Kept in this browser only, like your watchlist. Use ⏱ Prep on a role to time an application; set what came back with the menu next to Applied ✓. Export a backup in ✦ Settings.'),
+      t.applied || t.undated ? h('p', { class: 'mut snote basis' }, `Rates below are out of ${t.applied} submitted application${t.applied === 1 ? '' : 's'}${range ? ` (${range})` : ''}. Browsing time, prep and opened links are counted apart from them.`, small) : null,
       T.applyFix && !T.applyFix.done && T.applyFix.keys.length ? h('p', { class: 'snote fixnote' },
         `Fixed: clicking Apply ↗ used to mark a role as applied by itself. ${T.applyFix.keys.length} mark${T.applyFix.keys.length === 1 ? '' : 's'} made that way ${T.applyFix.keys.length === 1 ? 'was' : 'were'} removed, so the numbers below count only roles you marked yourself. `,
         h('button', { class: 'lk', type: 'button', onclick: () => { tracker.settleApplyFix(false); render(); } }, 'OK'), ' · ',
@@ -129,9 +160,9 @@ export function createStats({ tracker, companyName, selectCompany }) {
           h('button', { class: 'lk', type: 'button', onclick: () => { tracker.reviewApplyFix(r.key, true); render(); } }, 'I applied'), ' · ',
           h('button', { class: 'lk', type: 'button', onclick: () => { tracker.reviewApplyFix(r.key, false); render(); } }, 'I didn’t'))))) : null,
       h('div', { class: 'kpis' },
-        tile('Applied', num(t.applied), `${t.appliedWeek} this week`),
-        tile('Interviews', num(t.interviews), t.offers ? `${t.offers} offer${t.offers === 1 ? '' : 's'}` : `${pct(t.interviews, t.applied)} of applications`, 'Applications marked Interview or Offer'),
-        tile('Response rate', pct(t.replied, t.applied), `${t.replied} replies · ${t.rejected} not a fit`, 'Replies (not a fit, interview or offer) out of everything you applied to'),
+        tile('Applied', num(t.applied), `${t.appliedWeek} this week`, 'Applications you confirmed. Opening a posting or saving it does not count.'),
+        tile('Interviews', num(t.interviews), t.offers ? `${t.offers} offer${t.offers === 1 ? '' : 's'}` : t.applied ? `${pct(t.interviews, t.applied)} ${base}` : base, 'Applications that reached an interview or an offer, each counted once, even if a rejection came after'),
+        tile('Response rate', pct(t.replied, t.applied), t.applied ? `${t.replied} repl${t.replied === 1 ? 'y' : 'ies'} ${base}` : base, 'Applications with a reply you recorded (not a fit, interview or offer), out of every application you submitted. Waiting and No reply are not replies.'),
         tile('Avg prep', t.prepped ? durText(t.avgPrep) : '–', t.prepped ? `over ${t.prepped} timed` : 'use ⏱ Prep on a role', 'From ⏱ Prep to Applied, pauses left out'),
         tile('Browsing', durText(t.browse7 * 1000), `last 7 days · ${durText(t.browseToday * 1000)} today`, 'Time this tab was in front and you were using it (idle over 5 minutes is not counted)'),
         tile('Links opened', num(t.opens7), 'last 7 days', 'Apply, Read and Open in Éleve clicks'),
@@ -148,14 +179,15 @@ export function createStats({ tracker, companyName, selectCompany }) {
             h('tbody', null, S.prepRows.map((r) => h('tr', null, h('td', null, r.label), h('td', { class: 'm' }, r.n), h('td', { class: 'm' }, r.n ? `${r.replied} · ${pct(r.replied, r.n)}` : '–'), h('td', { class: 'm' }, r.n ? `${r.interviews} · ${pct(r.interviews, r.n)}` : '–')))))
             : h('p', { class: 'mut' }, 'Time a few applications with ⏱ Prep, then mark what came back. This compares reply and interview rates by how long you prepared.')),
         h('section', null, h('h3', { class: 'h' }, 'Where you stand'),
-          h('div', { class: 'funnel' }, [['Applied', t.applied], ['Heard back', t.replied], ['Interview', t.interviews], ['Offer', t.offers]].map(([l, n]) => hbar(l, n, t.applied, num(n), `${l}: ${n}`))),
-          h('p', { class: 'mut note' }, `${t.applied - t.decided} still waiting for an answer.`))),
+          h('div', { class: 'funnel' }, [['Applied', t.applied], ['Heard back', t.replied], ['Interview', t.interviews], ['Offer', t.offers]].map(([l, n]) => hbar(l, n, t.applied, num(n), `${l}: ${n} ${base}`))),
+          h('p', { class: 'mut note' }, `Of ${t.applied}: ${t.waiting} waiting, ${t.noReply} marked no reply, ${t.replied} with a recorded reply (${t.rejected} not a fit).`),
+          t.undated ? h('p', { class: 'mut note' }, `${t.undated} application${t.undated === 1 ? ' has' : 's have'} no date (marked before dates were kept): counted in totals, not in the weeks.`) : null)),
       h('section', null, h('h3', { class: 'h' }, 'Response score by company'),
         S.companies.length ? h('table', { class: 'stbl' },
-          h('thead', null, h('tr', null, ['Company', 'Applied', 'Response', 'Not a fit', 'Interviews', 'Prep', 'Last applied'].map((x) => h('th', null, x)))),
+          h('thead', null, h('tr', null, ['Company', 'Applied', 'Response', 'Not a fit', 'Interviews', 'Waiting', 'Prep', 'Last applied'].map((x) => h('th', null, x)))),
           h('tbody', null, S.companies.slice(0, 40).map((c) => h('tr', null,
             h('td', null, c.id ? h('button', { class: 'co', type: 'button', onclick: () => { dialog.close(); selectCompany(c.id); } }, c.name ?? companyName(c.id)) : c.name ?? '?'),
-            h('td', { class: 'm' }, c.applied), h('td', { class: 'm', title: 'Replies out of applications' }, pct(c.replied, c.applied)), h('td', { class: 'm' }, c.rejected), h('td', { class: 'm' }, c.interviews),
+            h('td', { class: 'm' }, c.applied), h('td', { class: 'm', title: `${c.replied} recorded repl${c.replied === 1 ? 'y' : 'ies'} out of ${c.applied} application${c.applied === 1 ? '' : 's'}` }, pct(c.replied, c.applied)), h('td', { class: 'm' }, c.rejected), h('td', { class: 'm' }, c.interviews), h('td', { class: 'm' }, c.waiting),
             h('td', { class: 'm' }, c.prepMs ? durText(c.prepMs) : '–'), h('td', { class: 'm' }, agoText(c.last))))))
           : h('p', { class: 'mut' }, 'No applications yet.')),
       h('section', null,
