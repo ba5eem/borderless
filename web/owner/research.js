@@ -177,6 +177,8 @@ const KEY = 'research';
 const SEEN_KEY = 'researchSeen';
 const TOKENS = 'researchTokens';
 const SEEN_MAX = 5000;
+const LEGACY = 'hiringcafe';
+const LEGACY_SEEN = 'hiringcafeSeen';
 const LOCK = 'borderless.researchLock';
 const LOCK_MS = 15 * 60_000;
 const EVERY = { '1h': 3600e3, '6h': 6 * 3600e3, '24h': 24 * 3600e3 };
@@ -191,6 +193,30 @@ export function defaultSearches(profile) {
   return stack.length ? [`remote ${stack.join(' ')} developer`] : ['remote worldwide'];
 }
 
+/**
+ * Carries over the HiringCafe searches from before research had its own panel (issue #121).
+ * `st` holds { R, seen } and is updated in place, also when a step fails, so this session runs
+ * with the old settings either way. The old keys are deleted only once the provider and both
+ * local writes succeeded; until then they stay and the next load tries again.
+ * `providers` is null if they could not be loaded.
+ */
+export async function migrateLegacy(st, { old, oldSeen, saved, providers, update, put, del, now = Date.now() }) {
+  if (!saved) {
+    st.R = { ...st.R, on: !!old.on, every: EVERY[old.every] ? old.every : st.R.every, dailyCap: Number(old.dailyCap) > 0 ? Number(old.dailyCap) : st.R.dailyCap,
+      spent: { ...(old.spent ?? {}), ...st.R.spent }, last: st.R.last ?? (typeof old.last === 'string' ? old.last : null) };
+  }
+  if (Array.isArray(oldSeen)) {
+    // The old list held raw posting links; research compares canonical ones, with when they were seen.
+    for (const u of oldSeen) { const k = canonicalUrl(u); if (k && !st.seen.has(k)) st.seen.set(k, now); }
+  }
+  if (!providers) throw new Error('providers not loaded');
+  if (providers.some((p) => p.id === 'hiringcafe')) await update({ enabled: !!old.on, searchTerms: Array.isArray(old.searches) ? old.searches : [] });
+  await put(KEY, st.R);
+  await put(SEEN_KEY, [...st.seen].slice(-SEEN_MAX));
+  await del(LEGACY);
+  await del(LEGACY_SEEN);
+}
+
 async function api(method, path, body) {
   const r = await fetch(path, { method, headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined, credentials: 'same-origin' });
   let d = null; try { d = await r.json(); } catch { /* */ }
@@ -200,7 +226,7 @@ async function api(method, path, body) {
 
 export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, onCompanies = () => {} }) {
   let R = { ...DEFAULTS }, seen = new Map(), tokens = {}, providers = [], byomcp = false;
-  let timer = null, running = false, stopped = false, note = '', detail = null, loadErr = '', results = [];
+  let timer = null, kick = null, running = false, stopped = false, note = '', detail = null, loadErr = '', results = [];
   const dialog = h('dialog', { class: 'settings research', 'aria-label': 'Research' });
   const button = h('button', { class: 'sg sm', type: 'button', title: 'Search more job boards through MCP with your Claude key (owner only)', onclick: () => open() }, '🔎 Research');
   const today = () => new Date().toISOString().slice(0, 10);
@@ -224,6 +250,7 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
   // ---------- running ----------
   async function run({ manual = false, only = null } = {}) {
     if (stopped || running) return;
+    if (!manual && !due()) return;
     const key = getKey();
     if (!key) { note = 'Add your Claude API key in ✦ Settings first.'; render(); return; }
     if ((R.spent[today()] ?? 0) >= R.dailyCap && !manual) { note = `Daily limit of ${usd(R.dailyCap)} reached; it starts again tomorrow.`; render(); return; }
@@ -244,6 +271,7 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
       const companies = new Map();
       for (const t of tickets) {
         if (stopped) break;
+        if (!manual && !R.on) { await api('POST', `/api/research/runs/${t.runId}/finish`, { ok: false, error: 'automatic runs turned off' }).catch(() => {}); continue; }
         if (!manual && (R.spent[today()] ?? 0) >= R.dailyCap) { totals.errors.push(`${t.name}: daily $ limit reached`); await api('POST', `/api/research/runs/${t.runId}/finish`, { ok: false, error: 'daily $ limit' }).catch(() => {}); continue; }
         note = `Searching ${t.name}…`; render();
         const started = performance.now();
@@ -327,15 +355,19 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
   }
 
   /** Sign-out: no more runs from this tab. */
-  function stop() { stopped = true; clearInterval(timer); }
+  function stop() { stopped = true; clearInterval(timer); clearTimeout(kick); kick = null; }
   function due() {
     if (!R.on || !getKey() || stopped) return false;
     return !R.last || Date.now() - Date.parse(R.last) >= EVERY[R.every];
   }
+  // Automatic runs check again just before they start: the setting may have been turned off,
+  // a manual run may have just finished, or the tab may be in the background.
+  const autoRun = () => { if (document.visibilityState === 'visible' && due()) run(); };
   function schedule() {
-    clearInterval(timer);
-    timer = setInterval(() => { if (document.visibilityState === 'visible' && due()) run(); }, 60_000);
-    if (due()) setTimeout(() => run(), 8000);
+    clearInterval(timer); clearTimeout(kick); kick = null;
+    if (stopped) return;
+    timer = setInterval(autoRun, 60_000);
+    if (due()) kick = setTimeout(() => { kick = null; autoRun(); }, 8000);
   }
 
   // ---------- provider actions ----------
@@ -486,7 +518,7 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
   async function open() { if (!dialog.open) dialog.showModal(); render(); await loadProviders(); render(); }
 
   async function init() {
-    const [saved, s, t, old] = await Promise.all([KEY, SEEN_KEY, TOKENS, 'hiringcafe'].map((k) => store.get('kv', k).catch(() => null)));
+    const [saved, s, t, old] = await Promise.all([KEY, SEEN_KEY, TOKENS, LEGACY].map((k) => store.get('kv', k).catch(() => null)));
     const cutoff = new Date(Date.now() - 30 * 86400e3).toISOString().slice(0, 10);
     R = { ...DEFAULTS, ...(saved ?? {}), modes: { ...DEFAULTS.modes, ...(saved?.modes ?? {}) } };
     R.spent = Object.fromEntries(Object.entries(R.spent ?? {}).filter(([d]) => d >= cutoff));
@@ -495,12 +527,16 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
     for (const [k, at] of seen) if (Date.now() - at > 30 * 86400e3) seen.delete(k);
     tokens = t && typeof t === 'object' ? t : {};
     await loadProviders();
-    if (!saved && old) {
-      // Carry over the HiringCafe search settings from before research had its own panel.
-      R = { ...R, on: !!old.on, every: old.every ?? R.every, dailyCap: old.dailyCap ?? R.dailyCap, spent: old.spent ?? {} };
-      if (providers.some((p) => p.id === 'hiringcafe')) await api('POST', '/api/research/providers/hiringcafe/update', { enabled: !!old.on, searchTerms: old.searches ?? [] }).catch(() => {});
-      await save();
-      await store.del?.('kv', 'hiringcafe').catch(() => {});
+    if (old) {
+      const st = { R, seen };
+      try {
+        await migrateLegacy(st, {
+          old, oldSeen: await store.get('kv', LEGACY_SEEN).catch(() => null), saved: !!saved, providers: loadErr ? null : providers,
+          update: (patch) => api('POST', '/api/research/providers/hiringcafe/update', patch),
+          put: (k, v) => store.put('kv', k, v), del: (k) => store.del('kv', k),
+        });
+      } catch { /* the old settings stay, and the next load tries again */ }
+      ({ R, seen } = st);
       await loadProviders();
     }
     schedule();

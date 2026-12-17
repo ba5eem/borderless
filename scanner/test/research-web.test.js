@@ -3,7 +3,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { classify, canonicalUrl, defaultSearches, secretInUrl, searchProvider } from '../../web/owner/research.js';
+import { classify, canonicalUrl, defaultSearches, secretInUrl, searchProvider, migrateLegacy } from '../../web/owner/research.js';
 import { HAIKU, cost } from '../../web/claude.js';
 import { jobFacts } from '../../web/facts.js';
 import { growth } from '../../web/growth.js';
@@ -78,6 +78,38 @@ test('a failed run still reports what its finished turns cost (#113)', async () 
   const none = await searchProvider(client([new Error('down')]), ticket, { searches: ['x'] }).catch((e) => e);
   assert.equal(none.usd, 0);
   assert.equal(none.model, null);
+});
+
+test('the HiringCafe migration keeps the old settings until it has fully worked (#121)', async () => {
+  const kv = new Map([['hiringcafe', { on: true, every: '1h', dailyCap: 0.5, searches: ['remote support'], last: '2026-12-10T08:00:00.000Z', spent: { '2026-12-10': 0.1 } }],
+    ['hiringcafeSeen', ['https://hiring.cafe/job/1?utm_source=x', 'https://hiring.cafe/job/2/']]]);
+  const updates = [];
+  const deps = (o = {}) => ({
+    old: kv.get('hiringcafe'), oldSeen: kv.get('hiringcafeSeen'), saved: kv.has('research'), now: 5,
+    providers: [{ id: 'hiringcafe' }], update: async (p) => { updates.push(p); },
+    put: async (k, v) => { kv.set(k, v); }, del: async (k) => { kv.delete(k); }, ...o,
+  });
+  const fresh = () => ({ R: { on: false, every: '6h', dailyCap: 0.25, last: null, spent: {} }, seen: new Map() });
+  // A provider outage: nothing is lost and nothing is deleted, but this session uses the old settings.
+  let st = fresh();
+  await assert.rejects(migrateLegacy(st, deps({ providers: null })));
+  assert.equal(st.R.on, true);
+  assert.ok(kv.has('hiringcafe') && kv.has('hiringcafeSeen') && !kv.has('research'));
+  // A failed provider update or local write: same.
+  st = fresh();
+  await assert.rejects(migrateLegacy(st, deps({ update: async () => { throw new Error('HTTP 503'); } })));
+  await assert.rejects(migrateLegacy(fresh(), deps({ put: async () => { throw new Error('quota'); } })));
+  assert.ok(kv.has('hiringcafe') && !kv.has('research'));
+  // The next load succeeds: settings, searches, last run and seen links all carry over.
+  st = fresh();
+  await migrateLegacy(st, deps());
+  assert.deepEqual(updates.at(-1), { enabled: true, searchTerms: ['remote support'] });
+  const R = kv.get('research');
+  assert.equal(R.on, true); assert.equal(R.every, '1h'); assert.equal(R.dailyCap, 0.5);
+  assert.equal(R.last, '2026-12-10T08:00:00.000Z', 'the last run time carries over, so it is not repeated at once');
+  assert.deepEqual(R.spent, { '2026-12-10': 0.1 });
+  assert.deepEqual(kv.get('researchSeen'), [['https://hiring.cafe/job/1', 5], ['https://hiring.cafe/job/2', 5]]);
+  assert.ok(!kv.has('hiringcafe') && !kv.has('hiringcafeSeen'));
 });
 
 test('searches default to the profile', () => {
