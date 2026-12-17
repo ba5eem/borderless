@@ -6,6 +6,8 @@
 // The shell lives in a shadow root so mobile.css and app.css never touch each other.
 
 import { h, safeUrl, host, fmtDay, num } from './dom.js';
+import { VERSION, RELEASED } from './version.js';
+import { usLine, ABROAD_LABEL } from './uscitizen.js';
 import { summaryControl } from './summary.js';
 import { eligibility, textLabel } from './filters.js';
 import { isRemoteRole, applyControl, jobFrom } from './jobui.js';
@@ -110,7 +112,7 @@ export async function startMobile(ctx) {
   const byId = () => { const C = companies(); if (idx.C !== C) idx = { C, byId: new Map(C.map((c) => [c.id, c])) }; return idx.byId; };
   let memo = { key: '', C: null, list: [] };
   function list() {
-    const key = JSON.stringify([S.q, S.fStatus, S.fCat, S.fTech, S.fSize, S.fRemote, S.fAts, S.fWatch, S.fWarn, S.fHiring, S.sort, S.fWatch ? Object.keys(mine.watch) : 0]);
+    const key = JSON.stringify([S.q, S.fStatus, S.fCat, S.fTech, S.fSize, S.fRemote, S.fAts, S.fWatch, S.fWarn, S.fHiring, S.fAbroad, S.sort, S.fWatch ? Object.keys(mine.watch) : 0]);
     if (memo.key !== key || memo.C !== companies()) memo = { key, C: companies(), list: ctx.filtered() };
     return memo.list;
   }
@@ -189,7 +191,7 @@ export async function startMobile(ctx) {
           sel('Remote model', 'fRemote', REMOTE_FILTER),
           // The job system filter set on the desktop comes along when you rotate (#149).
           sel('Job system', 'fAts', [['all', 'Any job system'], ...Object.keys(atsCount).sort((a, b) => atsCount[b] - atsCount[a]).map((k) => [k, `${JOB_SYSTEMS[k] ?? k} · ${atsCount[k]}`]), ['none', 'Careers page only']])),
-        h('div', { class: 'frow' }, tog('fHiring', 'Hiring now'), tog('fWatch', '★ Watchlist'), tog('fWarn', 'ATS warning'),
+        h('div', { class: 'frow' }, tog('fHiring', 'Hiring now'), tog('fAbroad', ABROAD_LABEL), tog('fWatch', '★ Watchlist'), tog('fWarn', 'ATS warning'),
           h('button', { class: 'clear', type: 'button', disabled: !activeFilters().length, onclick: clearFilters }, 'Clear all'), ctx.searches?.menu));
       const n = (k) => C.filter((c) => c.status === k).length;
       chipRow.replaceChildren(...[['all', 'All', C.length], ...Object.entries(STATUS).map(([k, v]) => [k, v.tiny, n(k)])].map(([k, t, cnt]) =>
@@ -208,7 +210,7 @@ export async function startMobile(ctx) {
     // Always one line, so a filter never pushes the list down (#194).
     if (!act.length) return h('div', { class: 'fnote', role: 'status' }, h('span', { class: 'mut' }, `${companies().length} companies · no filters`));
     const name = { q: `“${S.q.trim()}”`, fStatus: STATUS[S.fStatus]?.tiny, fCat: CAT_LABEL[S.fCat], fTech: S.fTech, fSize: `${S.fSize} staff`, fRemote: REMOTE_FILTER.find(([k]) => k === S.fRemote)?.[1],
-      fAts: S.fAts === 'none' ? 'Careers page only' : JOB_SYSTEMS[S.fAts] ?? S.fAts, fWatch: 'Watchlist', fWarn: 'ATS warning', fHiring: 'Hiring now' };
+      fAts: S.fAts === 'none' ? 'Careers page only' : JOB_SYSTEMS[S.fAts] ?? S.fAts, fWatch: 'Watchlist', fWarn: 'ATS warning', fHiring: 'Hiring now', fAbroad: ABROAD_LABEL };
     return h('div', { class: 'fnote', role: 'status' }, h('span', null, h('b', null, `${list().length} of ${companies().length}`), ' · ', act.map((k) => name[k]).filter(Boolean).join(' · ')),
       h('button', { type: 'button', onclick: clearFilters }, 'Clear'));
   }
@@ -304,8 +306,9 @@ export async function startMobile(ctx) {
       h('div', null, tagUnk(), h('span', null, 'No data. Shown as ? or a hatched cell, never guessed.')),
       h('div', null, h('span', { class: 'eb yes txt' }, 'text'), h('span', null, 'Dashed: read from the location text only. Solid: checked by Claude or the owner.'))));
   }
-  const foot = () => h('footer', { class: 'foot' }, h('span', null, 'Free · No tracking · Open source'), h('a', { href: '/about' }, 'About'), h('a', { href: '/privacy' }, 'Privacy'),
-    h('a', { href: 'https://github.com/ba5eem/borderless', target: '_blank', rel: 'noopener noreferrer' }, 'Source'));
+  const foot = () => h('footer', { class: 'foot' }, h('span', null, 'Free · No tracking · Open source'), h('a', { href: '/features' }, 'Features'), h('a', { href: '/about' }, 'About'), h('a', { href: '/privacy' }, 'Privacy'),
+    h('a', { href: 'https://github.com/ba5eem/borderless', target: '_blank', rel: 'noopener noreferrer' }, 'Source'),
+    h('span', { class: 'ver', title: `Released ${RELEASED}` }, `v${VERSION}`));
 
   // ---------- DISCOVER: the employer list ----------
   // Search, filters and compact rows come first, so two employers or more show before any
@@ -539,9 +542,9 @@ export async function startMobile(ctx) {
     if (U.opp === 'matches' || !ctx.opps) return matchesView();
     const act = activeFilters().length;
     return h('div', { class: 'view' }, h('header', { class: 'bar flow' },
-      h('div', { class: 'row' }, h('h1', { class: 'ttl' }, 'Opportunities'), h('span', { class: 'grow' }),
-        act ? h('button', { class: 'lk', type: 'button', onclick: () => go('discover') }, `${act} company filter${act === 1 ? '' : 's'}`) : null),
-      oppSwitch()), h('div', { class: 'lightwrap' }, slotted('opps', ctx.opps.view())));
+      h('div', { class: 'row' }, h('h1', { class: 'ttl' }, 'Opportunities'), h('span', { class: 'grow' }), oppSwitch()),
+      act ? h('button', { class: 'lk', type: 'button', onclick: () => go('discover') }, `${act} company filter${act === 1 ? '' : 's'} on`) : null),
+    h('div', { class: 'lightwrap' }, slotted('opps', ctx.opps.view())));
   }
   function appsView() {
     if (!ctx.apps) return h('div', { class: 'view' }, h('p', { class: 'empty' }, 'Applications are loading…'));
@@ -579,6 +582,7 @@ export async function startMobile(ctx) {
       h('div', { class: 'stat ' + statusCls(c) }, h('span', { class: 'cg' }), h('strong', null, st?.label ?? 'Unknown'), h('span', { class: 'mut' }, `· ${c.conf ?? 'unknown'} confidence`),
         h('span', { class: 'mut m', style: { fontSize: '11.5px' } }, c.updated ? `· ${c.updated.slice(0, 7)}` : '· undated')),
       c.hq ? h('div', { class: 'mut', style: { fontSize: '12.5px', marginTop: '4px' } }, 'HQ · ', [c.hq.city, c.hq.country].filter(Boolean).join(', ')) : null,
+      usLine(c),
       c.atsWarning ? h('div', { class: 'warn' }, icon('warn'), h('span', null, h('b', null, 'ATS warning. '), 'Applications go through a third-party platform; your résumé is parsed by software before a person sees it.')) : null);
     const hasBoard = c.tracked === 'board';
     const kpi = h('div', { class: 'kpi4' },
@@ -756,12 +760,11 @@ export async function startMobile(ctx) {
       h('div', { class: 'fld' }, h('span', { class: 'lbl sm' }, 'Owner'),
         h('button', { class: 'more', type: 'button', onclick: () => { closeSheet(); owner.open(); } }, owner.signedIn ? 'Admin' : 'Owner sign-in'),
         // The Research panel (owner/research.js) is loaded for the signed-in owner only.
-        ctx.arcade ? h('button', { class: 'more', type: 'button', style: { marginTop: '8px' }, onclick: () => { closeSheet(); ctx.arcade(); } }, '☕ Take a break') : null,
         owner.signedIn && ctx.newIssue ? h('button', { class: 'more', type: 'button', style: { marginTop: '8px' }, onclick: () => { closeSheet(); ctx.newIssue(); } }, '+ New issue') : null,
         owner.signedIn && ctx.openResearch ? h('button', { class: 'more', type: 'button', style: { marginTop: '8px' }, onclick: () => { closeSheet(); ctx.openResearch(); } }, '🔎 Research') : null),
       ctx.help ? h('button', { class: 'more', type: 'button', onclick: () => { closeSheet(); ctx.help(); } }, 'How to use Borderless') : null,
       h('p', { class: 'hint' }, 'Everything here is saved in this browser only and shared with the desktop layout.'),
-      h('div', { class: 'setlinks' }, h('a', { href: '/about' }, 'About'), h('a', { href: '/privacy' }, 'Privacy'), h('a', { href: 'https://github.com/ba5eem/borderless', target: '_blank', rel: 'noopener noreferrer' }, 'Source')));
+      h('div', { class: 'setlinks' }, h('a', { href: '/features' }, 'Features'), h('a', { href: '/about' }, 'About'), h('a', { href: '/privacy' }, 'Privacy'), h('a', { href: 'https://github.com/ba5eem/borderless', target: '_blank', rel: 'noopener noreferrer' }, 'Source')));
     sheet.scrollTop = keepY;
   }
 

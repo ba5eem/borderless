@@ -81,3 +81,58 @@ th { color: var(--fg); font-weight: 600; width: 34%; }
 .arch .pl { color: var(--mut); border-color: var(--line2); border-style: dashed; }
 .arch figcaption { grid-column: 1 / -1; font-size: 13px; color: var(--mut); display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 @media (max-width: 680px) { .arch { grid-template-columns: 1fr; } }
+
+/* Features page: a wider, marketing-style layout on the same type and colours. */
+main.wide { max-width: 1080px; }
+.foot .ver { font: 400 12px/1 'Red Hat Mono', monospace; color: var(--mut2); }
+.hero h1 { max-width: 15em; font-size: clamp(36px, 6.4vw, 64px); }
+.hero .lede { max-width: 36em; }
+.stats { list-style: none; padding: 0; margin: 36px 0 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); }
+.stats li { margin: 0; max-width: none; background: var(--panel); padding: 14px 16px 16px; }
+.stats b { display: block; color: var(--fg); font-size: 30px; line-height: 1.1; font-stretch: 80%; font-weight: 700; }
+.stats span { display: block; margin-top: 4px; font-size: 13px; line-height: 1.35; color: var(--mut); }
+.shot { margin: 0; }
+.shot img { display: block; width: 100%; height: auto; border: 1px solid var(--line2); background: var(--panel); }
+.shot figcaption { margin-top: 8px; font-size: 13px; color: var(--mut); }
+.hero-shot { margin: 40px 0 0; }
+.hero-shot img { box-shadow: 0 24px 60px -24px rgba(0, 0, 0, .6); }
+.jump { position: sticky; top: 0; z-index: 2; display: flex; gap: 4px 18px; flex-wrap: wrap; margin: 40px 0 0; padding: 12px 0; background: var(--bg); border-bottom: 1px solid var(--line); font: 500 12px/1.4 'Red Hat Mono', monospace; letter-spacing: .04em; text-transform: uppercase; }
+.jump a { color: var(--fg2); text-decoration: none; }
+.jump a:hover { color: var(--fg); text-decoration: underline; }
+.area { padding: 56px 0 0; scroll-margin-top: 48px; }
+.area-h h2 { margin: 0 0 10px; font-size: clamp(24px, 3.4vw, 34px); line-height: 1.1; font-stretch: 80%; }
+.area-h p:not(.kicker) { max-width: 44em; }
+.area-h em, .f em { font-style: normal; color: var(--fg); }
+.fgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); margin-top: 18px; align-content: start; }
+.fgrid.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.fgrid.one { grid-template-columns: minmax(0, 1fr); }
+.f { background: var(--panel); padding: 16px 18px 18px; }
+.f h3 { margin: 0 0 4px; font-size: 16px; font-stretch: 90%; }
+.f p { margin: 0; font-size: 14.5px; line-height: 1.5; }
+.split { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 24px; align-items: start; }
+.split .shot.side { margin-top: 18px; }
+.split.rev { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+.split.rev .shot { margin-top: 18px; }
+.split .phone { max-width: 300px; justify-self: center; }
+.hire { scroll-margin-top: 48px; margin: 72px 0 0; padding: 28px 28px 30px; border: 1px solid var(--gold2); background: var(--panel); display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 24px; align-items: end; }
+.hire .kicker { color: var(--gold); }
+.hire h2 { margin: 0 0 10px; font-size: clamp(24px, 3.4vw, 34px); line-height: 1.1; font-stretch: 80%; }
+.chips { list-style: none; padding: 0; margin: 16px 0 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.chips li { margin: 0; font: 500 12px/1 'Red Hat Mono', monospace; color: var(--fg2); border: 1px solid var(--line2); padding: 6px 8px; }
+.hire-cta { display: grid; gap: 10px; }
+.btn.big { height: 48px; padding: 0 20px; font-size: 16px; }
+.closing { margin: 72px 0 0; text-align: center; }
+.closing h2 { font-size: clamp(24px, 3.4vw, 34px); font-stretch: 80%; margin: 0; }
+.closing .cta { justify-content: center; }
+@media (max-width: 860px) {
+  .stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .fgrid.three { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .split, .split.rev { grid-template-columns: minmax(0, 1fr); }
+  .hire { grid-template-columns: minmax(0, 1fr); align-items: start; }
+}
+@media (max-width: 560px) {
+  .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .fgrid, .fgrid.three { grid-template-columns: minmax(0, 1fr); }
+  .jump { position: static; }
+  .hire { padding: 20px; }
+}

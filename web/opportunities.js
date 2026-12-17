@@ -108,7 +108,7 @@ export const catsOf = (r) => (r._ck ??= categoriesOf(r.title).map((i) => CATEGOR
  *        openPosting(id), companyName(id), onTracked() }
  */
 export function createOpportunities(ctx) {
-  const O = { q: '', elig: 'ok', src: 'all', remoteOnly: true, newOnly: false, hideApplied: false, showHidden: false, lim: 25, open: new Set() };
+  const O = { q: '', elig: 'ok', src: 'all', remoteOnly: true, newOnly: false, hideApplied: false, showHidden: false, lim: 25, open: new Set(), filters: false };
   const input = h('input', { type: 'search', class: 'search opp-q', 'aria-label': 'Search role titles or employers', placeholder: 'Search role titles or employers, e.g. Backend Engineer or Customer Support',
     oninput: (e) => { O.q = e.target.value; O.lim = 25; O.open.clear(); paint(); } });
   const head = h('div', { class: 'mhead opp-head' });
@@ -217,15 +217,22 @@ export function createOpportunities(ctx) {
     const seen = { hidden: 0, elsewhere: 0 };
     const res = searchRoles({ roles: O.roles, companies: ctx.companies(), allowed: ctx.allowed(), q: O.q, keep: keepFn(ctx.ai.profile, seen) });
     const groups = res.groups.slice(0, O.lim);
-    head.replaceChildren(
-      h('div', { class: 'opp-row' }, input, catSel()),
-      h('div', { class: 'opp-row' },
-        h('span', null, h('strong', null, `${num(res.roleCount)} role${res.roleCount === 1 ? '' : 's'}`), ` at ${num(res.employerCount)} employer${res.employerCount === 1 ? '' : 's'}`,
-          h('span', { class: 'mut', title: 'Open roles at the companies your filters show: job boards read every hour, and titles listed on careers pages' }, ` · of ${num(res.total)} open`)),
-        h('span', { class: 'grow' }),
+    // A search box, one Filters button and the count; the filters themselves fold away (#220).
+    const active = (cat !== 'all') + (O.elig !== 'ok') + (O.src !== 'all') + O.newOnly + O.hideApplied;
+    const reset = () => { O.elig = 'ok'; O.src = 'all'; O.newOnly = false; O.hideApplied = false; O.lim = 25; if (cat !== 'all') ctx.setCat('all'); paint(); };
+    head.replaceChildren(...[
+      h('div', { class: 'opp-row' }, input,
+        h('button', { class: 'sg sm opp-fbtn' + (O.filters || active ? ' on' : ''), type: 'button', 'aria-expanded': String(O.filters), title: 'Role type, where you can work from, where the listing comes from, new and applied',
+          onclick: () => { O.filters = !O.filters; paint(); } }, active ? `Filters · ${active}` : 'Filters')),
+      O.filters ? h('div', { class: 'opp-row opp-filters' },
+        catSel(),
         seg('elig', [['ok', 'Open or uncertain', 'Hide roles limited to places outside your profile'], ['yes', 'Open to you', 'Only roles open worldwide or where you work from'], ['all', 'Anywhere', 'Every role, wherever it can be done from']], 'Where you can work from'),
         seg('src', [['all', 'All listings'], ['board', 'Job boards', 'Read every hour from the employer’s job board'], ['page', 'Careers pages', 'Titles listed on a careers page, with no description']], 'Where the listing comes from'),
-        tog('newOnly', 'New', 'Only roles first seen since your last visit'), tog('hideApplied', 'Hide applied', 'Hide roles you marked as applied')));
+        tog('newOnly', 'New', 'Only roles first seen since your last visit'), tog('hideApplied', 'Hide applied', 'Hide roles you marked as applied'),
+        active ? h('button', { class: 'lk', type: 'button', onclick: reset }, 'Reset') : null) : null,
+      h('div', { class: 'opp-row opp-count' },
+        h('span', null, h('strong', null, `${num(res.roleCount)} role${res.roleCount === 1 ? '' : 's'}`), ` at ${num(res.employerCount)} employer${res.employerCount === 1 ? '' : 's'}`,
+          h('span', { class: 'mut', title: 'Open roles at the companies your filters show: job boards read every hour, and titles listed on careers pages' }, ` · of ${num(res.total)} open`)))].filter(Boolean));
     // Links and facts for the board roles on screen, a batch or two (links.js).
     const ids = groups.flatMap((g) => (O.open.has(g.key) ? g.roles : g.roles.slice(0, 5))).filter((r) => r.id !== null && !briefOf(r.id)).map((r) => r.id);
     if (ids.length) loadBriefs(ids).catch(() => {});

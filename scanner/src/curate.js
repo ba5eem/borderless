@@ -4,6 +4,8 @@
 //   - companies with no job board and no careers page; a site's front page is not a
 //     careers page, so checking it every hour tells nothing (issue #52)
 //   - companies listed by hand in data/company_exclusions.json (issue #56)
+//   - companies the US-citizen research (scripts/import_research.py) rejected as defunct, a
+//     duplicate or not a real employer, or found not to hire remotely
 // Companies the owner added by hand are their choice and stay. Employers research found are
 // not: once the owner approves one in the review queue it follows the rules above like any
 // other (issue #144). Ones research imported before that queue existed stay until reviewed.
@@ -16,6 +18,8 @@ export const BLOCKED = /HTTP (401|403|408|429|5\d\d)\b|fetch failed|timed? ?out|
 
 export const REASONS = {
   hybrid: 'Hybrid, not remote',
+  rejected: 'Rejected in research: defunct, a duplicate or not a real employer',
+  not_remote: 'Not remote, by research checked against its own sources',
   no_careers_page: 'No job board or careers page',
 };
 
@@ -31,6 +35,9 @@ export function exclusionReason(company, boardEntry, manual = {}) {
   if (Object.hasOwn(manual, company.id)) return String(manual[company.id]);
   if (ownersChoice(company)) return null;
   if (company.remote_model?.value === 'hybrid') return REASONS.hybrid;
+  const research = company.us_citizen_research;
+  if (research?.status === 'Rejected') return REASONS.rejected;
+  if (research?.status === 'Verified' && research.remote_scope === 'Not remote') return REASONS.not_remote;
   if (!boardEntry) return null; // not checked yet
   if ((boardEntry.boards ?? []).length) return null;
   const page = boardEntry.careers_page;
