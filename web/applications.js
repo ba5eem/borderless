@@ -14,7 +14,7 @@
 
 import { h, safeUrl, fmtDay } from './dom.js';
 import * as store from './store.js';
-import { OUTCOME_LABEL, agoText, durText, localDay, eventsOf, currentOutcome, sameRoles, hiddenByYou } from './tracker.js';
+import { OUTCOME_LABEL, DECISIONS, agoText, durText, localDay, eventsOf, currentOutcome, sameRoles, hiddenByYou } from './tracker.js';
 import { jobActions } from './jobui.js';
 import { sourceInfo } from './sources.js';
 
@@ -181,8 +181,13 @@ export function createApplications({ tracker, companyName = (id) => id, selectCo
       const title = `${nameOf(r)}${coName(r) ? ` at ${coName(r)}` : ''}`;
       return show('ask', h('span', null, h('strong', null, 'Did you apply? '), `You opened ${title}.`, asks.length > 1 ? ` (${asks.length - 1} more)` : ''),
         h('button', { class: 'sg sm on', type: 'button', onclick: () => { const snap = structuredClone(r); delete snap.askAt; undo = { key: r.key, snapshot: snap, title }; tracker.setApplied(job, true); renderBanner(); } }, 'Yes, I applied'),
-        h('button', { class: 'sg sm', type: 'button', title: 'Keep it in Applications → Saved', onclick: () => { tracker.setSaved(job, true); tracker.clearAsk(r.key); renderBanner(); } }, 'Not yet: save it'),
-        h('button', { class: 'sg sm', type: 'button', onclick: () => { tracker.clearAsk(r.key); renderBanner(); } }, 'No'),
+        h('button', { class: 'sg sm', type: 'button', title: 'Keep it in Applications → Saved', onclick: () => { tracker.setSaved(job, true); tracker.setDecision(r.key, 'planning'); renderBanner(); } }, 'Planning to apply'),
+        // Why not (#217): one pick, counted by category in Analytics.
+        h('select', { class: 'se sm ask-no', 'aria-label': 'No, I didn’t apply: why?', title: 'Why you didn’t apply. Counted in ▤ Analytics, in this browser only.',
+          onchange: (e) => { if (e.target.value) { tracker.setDecision(r.key, e.target.value); renderBanner(); } } },
+          h('option', { value: '' }, 'No, because…'),
+          Object.entries(DECISIONS).filter(([k]) => k !== 'planning' && k !== 'unsure').map(([k, [label]]) => h('option', { value: k }, label.replace(/^No, /, '')))),
+        h('button', { class: 'sg sm', type: 'button', title: 'Not decided: stop asking for now', onclick: () => { tracker.setDecision(r.key, 'unsure'); renderBanner(); } }, 'Not sure yet'),
         h('button', { class: 'lk dismiss', type: 'button', 'aria-label': 'Dismiss', title: 'Stop asking about this role', onclick: () => { tracker.clearAsk(r.key); renderBanner(); } }, '×'));
     }
     const due = workspace(tracker.data).due.length;

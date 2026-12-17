@@ -21,6 +21,8 @@
 //
 // Applications workspace (#154): savedAt (saved without applying), note (private), followUp
 // { due: 'YYYY-MM-DD' } and askAt (Apply ↗ was clicked: ask on return whether you applied).
+// decision (#217): { reason, at }, your answer when you said you did not apply, or not yet;
+// reason is a key of DECISIONS. Analytics counts them by category.
 //
 // A job record may also carry `reported: { reason, at, issue, number, manual }` (report.js) and
 // `hiddenAt`, a role hidden here without reporting it. Either keeps it out of the roles lists.
@@ -74,6 +76,23 @@ export const OUTCOMES = [
   ['offer', 'Offer'],
 ];
 export const OUTCOME_LABEL = Object.fromEntries(OUTCOMES.filter(([k]) => k));
+
+/** Answers to "Did you apply?" other than yes (#217): key → [label, category]. */
+export const DECISIONS = {
+  planning: ['Planning to apply', 'Positive'],
+  not_remote: ['No, not remote', 'Work arrangement'],
+  salary: ['No, salary too low', 'Compensation'],
+  experience: ['No, lack of required experience', 'Qualifications'],
+  skills: ['No, missing required skills', 'Qualifications'],
+  role: ['No, not the right role', 'Role fit'],
+  location: ['No, location not suitable', 'Location'],
+  company: ['No, company not appealing', 'Company fit'],
+  requirements: ['No, requirements too restrictive', 'Requirements'],
+  filled: ['No, position already filled', 'Availability'],
+  broken_link: ['No, the link is broken', 'Broken link'],
+  decided: ['No, decided against it', 'Other'],
+  unsure: ['Not sure yet', 'Pending'],
+};
 
 export const OUTCOME_TYPES = ['no_reply', 'rejected', 'interview', 'offer'];
 const REPLY_TYPES = new Set(['rejected', 'interview', 'offer']);
@@ -389,6 +408,14 @@ export function createTracker() {
     delete r.followUp;
     changed();
   }
+  /** Records why you did not apply (or not yet), and stops asking (#217). */
+  function setDecision(key, reason) {
+    const r = T.jobs[key];
+    if (!r || !Object.hasOwn(DECISIONS, reason)) return;
+    r.decision = { reason, at: new Date().toISOString() };
+    delete r.askAt;
+    changed();
+  }
   /** Stops asking whether you applied after opening a posting. */
   function clearAsk(key) { if (T.jobs[key]?.askAt) { delete T.jobs[key].askAt; changed(); } }
   /** Puts a record back as it was (Undo). */
@@ -527,7 +554,7 @@ export function createTracker() {
 
   return {
     load, open, prep, setApplied, setOutcome, removeEvent, settleApplyFix, reviewApplyFix, setReported, setHidden, get, isHidden, isApplied, prepMs, forCompany, touch,
-    setSaved, setNote, setFollowUp, followedUp, clearAsk, restore, reread, flush, use, searched, viewCompany,
+    setSaved, setNote, setFollowUp, followedUp, clearAsk, setDecision, restore, reread, flush, use, searched, viewCompany,
     onChange: (fn) => { listeners.add(fn); return () => listeners.delete(fn); },
     get data() { return T; },
   };
