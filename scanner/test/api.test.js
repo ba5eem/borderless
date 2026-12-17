@@ -115,8 +115,10 @@ before(async () => {
 
   webDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bl-web-'));
   fs.writeFileSync(path.join(webDir, 'index.html'), '<!doctype html><title>t</title>');
-  for (const page of ['about', 'privacy']) fs.writeFileSync(path.join(webDir, page + '.html'), `<!doctype html><title>${page}</title>`);
+  for (const page of ['about', 'privacy', 'features']) fs.writeFileSync(path.join(webDir, page + '.html'), `<!doctype html><title>${page}</title>`);
   fs.writeFileSync(path.join(webDir, 'manifest.webmanifest'), '{"name":"t"}');
+  fs.mkdirSync(path.join(webDir, 'shots'));
+  fs.writeFileSync(path.join(webDir, 'shots', 'a.jpg'), Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
   server = createServer(db, { webDir });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${server.address().port}`;
@@ -323,11 +325,12 @@ test('static files are served from web/ only; writes are refused', { skip }, asy
   assert.match(idx.headers.get('content-type'), /text\/html/);
   assert.equal(idx.headers.get('x-frame-options') ?? 'none', 'none');
   assert.match(idx.headers.get('content-security-policy'), /frame-ancestors 'none'/);
-  for (const page of ['/about', '/about/', '/privacy', '/about.html']) {
+  for (const page of ['/about', '/about/', '/privacy', '/about.html', '/features']) {
     const r = await get(page);
     assert.equal(r.status, 200, page);
     assert.match(r.headers.get('content-type'), /text\/html/);
   }
+  assert.equal((await get('/shots/a.jpg')).headers.get('content-type'), 'image/jpeg', 'screenshots on Features are JPEGs');
   const man = await get('/manifest.webmanifest');
   assert.equal(man.status, 200);
   assert.match(man.headers.get('content-type'), /^application\/manifest\+json/, 'the PWA manifest has its own type');

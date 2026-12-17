@@ -284,6 +284,8 @@ aside .owner { background: var(--bar); }
 .appfoot a:hover, .appfoot .lk:hover { color: var(--fg); text-decoration: underline; }
 .appfoot .by { margin-left: auto; }
 .appfoot .by a { color: var(--fg); font-weight: 600; }
+.appfoot .ver { font: 400 11px/1 'Red Hat Mono', monospace; color: var(--mut); letter-spacing: .02em; }
+.appfoot a.ver:hover { color: var(--fg2); }
 .tour-btn { margin-left: auto; color: var(--gold); border-color: var(--gold2); }
 .tour-btn:hover { background: var(--gold-bg); }
 .runbar + .tour-btn { margin-left: 0; }

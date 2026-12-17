@@ -6,6 +6,7 @@
 // The shell lives in a shadow root so mobile.css and app.css never touch each other.
 
 import { h, safeUrl, host, fmtDay, num } from './dom.js';
+import { VERSION, RELEASED } from './version.js';
 import { summaryControl } from './summary.js';
 import { eligibility, textLabel } from './filters.js';
 import { isRemoteRole, applyControl, jobFrom } from './jobui.js';
@@ -304,8 +305,9 @@ export async function startMobile(ctx) {
       h('div', null, tagUnk(), h('span', null, 'No data. Shown as ? or a hatched cell, never guessed.')),
       h('div', null, h('span', { class: 'eb yes txt' }, 'text'), h('span', null, 'Dashed: read from the location text only. Solid: checked by Claude or the owner.'))));
   }
-  const foot = () => h('footer', { class: 'foot' }, h('span', null, 'Free · No tracking · Open source'), h('a', { href: '/about' }, 'About'), h('a', { href: '/privacy' }, 'Privacy'),
-    h('a', { href: 'https://github.com/ba5eem/borderless', target: '_blank', rel: 'noopener noreferrer' }, 'Source'));
+  const foot = () => h('footer', { class: 'foot' }, h('span', null, 'Free · No tracking · Open source'), h('a', { href: '/features' }, 'Features'), h('a', { href: '/about' }, 'About'), h('a', { href: '/privacy' }, 'Privacy'),
+    h('a', { href: 'https://github.com/ba5eem/borderless', target: '_blank', rel: 'noopener noreferrer' }, 'Source'),
+    h('span', { class: 'ver', title: `Released ${RELEASED}` }, `v${VERSION}`));
 
   // ---------- DISCOVER: the employer list ----------
   // Search, filters and compact rows come first, so two employers or more show before any
@@ -761,7 +763,7 @@ export async function startMobile(ctx) {
         owner.signedIn && ctx.openResearch ? h('button', { class: 'more', type: 'button', style: { marginTop: '8px' }, onclick: () => { closeSheet(); ctx.openResearch(); } }, '🔎 Research') : null),
       ctx.help ? h('button', { class: 'more', type: 'button', onclick: () => { closeSheet(); ctx.help(); } }, 'How to use Borderless') : null,
       h('p', { class: 'hint' }, 'Everything here is saved in this browser only and shared with the desktop layout.'),
-      h('div', { class: 'setlinks' }, h('a', { href: '/about' }, 'About'), h('a', { href: '/privacy' }, 'Privacy'), h('a', { href: 'https://github.com/ba5eem/borderless', target: '_blank', rel: 'noopener noreferrer' }, 'Source')));
+      h('div', { class: 'setlinks' }, h('a', { href: '/features' }, 'Features'), h('a', { href: '/about' }, 'About'), h('a', { href: '/privacy' }, 'Privacy'), h('a', { href: 'https://github.com/ba5eem/borderless', target: '_blank', rel: 'noopener noreferrer' }, 'Source')));
     sheet.scrollTop = keepY;
   }
 

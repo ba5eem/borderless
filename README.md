@@ -6,7 +6,7 @@
 
 Borderless reads the job boards and careers pages of a few hundred remote-first companies every hour and shows who is hiring, what kind of roles, and how that changes month by month. Employers with no openings stay on the list.
 
-**[borderless.cyclebyte.dev](https://borderless.cyclebyte.dev)** · [About](https://borderless.cyclebyte.dev/about) · [Privacy](https://borderless.cyclebyte.dev/privacy) · [Take the tour](https://borderless.cyclebyte.dev/?tour)
+**[borderless.cyclebyte.dev](https://borderless.cyclebyte.dev)** · [Features](https://borderless.cyclebyte.dev/features) · [About](https://borderless.cyclebyte.dev/about) · [Privacy](https://borderless.cyclebyte.dev/privacy) · [Take the tour](https://borderless.cyclebyte.dev/?tour)
 
 `Free` · `No AI required` · `No tracking` · `Open source (MIT)`
 
@@ -189,7 +189,7 @@ Set `DATABASE_URL` to a Postgres where the user can create databases to also run
 
 | Path | What it is |
 |---|---|
-| [`web/`](web) | The app: `app.js` (matrix and detail), `nav.js` (the five areas), `views.js` (other views), `setup.js` + `prefs.js` (first-visit setup, Help and Preferences), `searches.js` (saved searches), `opportunities.js` + `matches.js` + `explain.js`, `watchlist.js`, `applications.js`, `compare.js` + `trends.js` + `skills.js` (Intelligence), `evidence.js`, `report.js` (⚑ Report), `backup.js` + `data-ui.js` (Your data), `tour.js` (guided tour), `layout.js` (your layout), `tips.js` (tooltips), `globe.js`, `categories.js` and `facts.js` (role types and posting facts, shared with the server), `tracker.js` + `stats.js` (applications and stats), `focus.js` + `motivation.js`, `flags.js`, `newjobs.js`, `jobui.js`, `eleve.js`, `ai-ui.js` + `claude.js` (optional Claude layer), `owner/` (owner-only tools, served only to a signed-in owner), `about.html`, `privacy.html`, `terms.html`, `vault.js` (keys encrypted in the browser), `growth.js` (company count), `mobile.js` + `mobile.css` (the phone layout and PWA, ≤ 820 px) |
+| [`web/`](web) | The app: `app.js` (matrix and detail), `nav.js` (the five areas), `views.js` (other views), `setup.js` + `prefs.js` (first-visit setup, Help and Preferences), `searches.js` (saved searches), `opportunities.js` + `matches.js` + `explain.js`, `watchlist.js`, `applications.js`, `compare.js` + `trends.js` + `skills.js` (Intelligence), `evidence.js`, `report.js` (⚑ Report), `backup.js` + `data-ui.js` (Your data), `tour.js` (guided tour), `layout.js` (your layout), `tips.js` (tooltips), `globe.js`, `categories.js` and `facts.js` (role types and posting facts, shared with the server), `tracker.js` + `stats.js` (applications and stats), `focus.js` + `motivation.js`, `flags.js`, `newjobs.js`, `jobui.js`, `eleve.js`, `ai-ui.js` + `claude.js` (optional Claude layer), `owner/` (owner-only tools, served only to a signed-in owner), `features.html` (the feature tour and Hire me, screenshots in `shots/`), `about.html`, `privacy.html`, `terms.html`, `version.js` (the version in the bottom bar), `vault.js` (keys encrypted in the browser), `growth.js` (company count), `mobile.js` + `mobile.css` (the phone layout and PWA, ≤ 820 px) |
 | [`ios/`](ios/README.md) | SwiftUI app for iPhone and iPad: open `ios/BorderlessPulse.xcodeproj` in Xcode |
 | [`scanner/`](scanner/README.md) | Board discovery, the hourly scan, the web server and its API, owner sign-in, admin and the review queue |
 | [`companies.json`](companies.json) | The seed list of 569 companies with their evidence and data-quality flags. Not all are listed: see [How many companies](#how-many-companies) |

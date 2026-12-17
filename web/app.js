@@ -7,6 +7,7 @@ import { motivationLine } from './motivation.js';
 import { createFocus } from './focus.js';
 import { flagEl } from './flags.js';
 import { h, safeUrl, ext, host, fmtDay } from './dom.js';
+import { VERSION, RELEASED } from './version.js';
 import * as store from './store.js';
 import { createAI } from './ai-ui.js';
 import { createOwner } from './admin.js';
@@ -1022,11 +1023,13 @@ function footer() {
     h('span', { class: 'pr' }, h('span', null, 'Free'), h('span', null, 'No AI required'), h('span', null, 'No tracking'), h('span', null, 'Open source')),
     h('nav', { 'aria-label': 'Site' },
       h('button', { class: 'lk', type: 'button', onclick: () => setup.openHelp() }, 'Help'),
+      h('a', { href: '/features' }, 'Features'),
       h('a', { href: '/about' }, 'About'),
       h('a', { href: '/privacy' }, 'Privacy'),
       h('a', { href: '/terms' }, 'Terms'),
       h('a', { href: 'https://github.com/ba5eem/borderless', target: '_blank', rel: 'noopener noreferrer' }, 'Source')),
     motive,
-    h('span', { class: 'by' }, 'Built by ', h('a', { href: 'https://cyclebyte.dev', target: '_blank', rel: 'noopener' }, 'Cyclebyte')));
+    h('span', { class: 'by' }, 'Built by ', h('a', { href: 'https://cyclebyte.dev', target: '_blank', rel: 'noopener' }, 'Cyclebyte')),
+    h('a', { class: 'ver', href: '/features', title: `Borderless v${VERSION}, released ${RELEASED}. See what it does.` }, `v${VERSION}`));
 }
 start();

@@ -12,11 +12,13 @@
 <link rel="stylesheet" href="pages.css">
 <link rel="stylesheet" href="themes.css">
 <script src="theme.js"></script>
+<script type="module" src="version.js"></script>
 </head>
 <body>
 <header class="top">
   <a class="brand" href="/">BORDERLESS <span>PULSE</span></a>
   <nav aria-label="Site">
+    <a href="/features">Features</a>
     <a href="/about" aria-current="page">About</a>
     <a href="/privacy">Privacy</a>
     <a href="/terms">Terms</a>
@@ -28,7 +30,7 @@
 <main>
   <p class="kicker">About</p>
   <h1>Find the companies that hire from anywhere, and see who is hiring right now.</h1>
-  <p class="lede">Borderless watches the job boards of hundreds of remote-first companies that say they hire worldwide. Every hour it reads their boards directly, records what opened and what closed, and shows you the pattern month by month.</p>
+  <p class="lede">Borderless watches the job boards of hundreds of remote-first companies that hire worldwide. Every hour it reads their boards directly, records what opened and what closed, and shows you the pattern month by month. Around that data it gives you a full job-search workspace: a watchlist, open roles that fit where you live, an application tracker, employer research and a way to keep your search at a healthy pace.</p>
 
   <div class="promises">
     <div><div class="t">Free <i>$0</i></div><p>No account, no paywall, no “pro” tier. Open the page and use all of it.</p></div>
@@ -39,6 +41,7 @@
 
   <div class="cta">
     <a class="btn on" href="/?tour">Take the 90-second tour</a>
+    <a class="btn" href="/features">See every feature</a>
     <a class="btn" href="/">Open the app</a>
   </div>
 
@@ -55,9 +58,20 @@
   <p>Each row is a company and each column a month. The brighter the square, the more roles it posted that month. Striped squares mean there is no readable board, so the number is unknown and isn’t guessed.</p>
   <h3>4. Not only for programmers</h3>
   <p>Every role is sorted into types from its title: support, customer success, sales, account management, operations, project and program management, QA, technical writing, recruiting, teaching, AI training and data annotation, trust and safety, virtual and executive assistants, and about fifty more. Filter companies by the kind of role you want, and pick role types in your profile.</p>
-  <h3>5. Your own layer, in your browser</h3>
-  <p>The app is arranged in five areas: <strong>Discover</strong> (employers and their hiring), <strong>Watchlist</strong> (what changed at the employers you watch since you last looked), <strong>Opportunities</strong> (open roles across every employer, searchable by title), <strong>Applications</strong> and <strong>Intelligence</strong> (compare employers, hiring trends and the skills that keep coming up). A first visit offers three optional setup questions: where you work from, the kind of role, and an employer to watch. Change them any time in Preferences, with no account and no key. Watch companies, save searches, save roles and track the ones you apply to: Apply opens the posting on the employer’s site, and a role counts as applied only when you say so. Time your prep, see your own stats, write private notes, and arrange the page the way you like (Layout drags, closes, adds back and resizes sections, and saves views). All of that is saved in your browser only, and Your data in the settings makes a backup you can check before restoring.</p>
-  <p><strong>Open in Elevé</strong> on any role opens <a href="https://eleve.cyclebyte.dev/app/">Elevé</a>, Cyclebyte’s free app that turns a job posting into an application packet, with that job filled in. If you add your own Claude API key, your browser can also check which new roles are truly open worldwide and score them against your profile. Break reminders (a Pomodoro you can turn off) and a daily goal you can turn on keep the search to a healthy pace. The key goes from your browser straight to Anthropic; the Borderless server never sees it.</p>
+  <h3>5. Five areas for the whole search</h3>
+  <p>The app is arranged the way a job search goes:</p>
+  <ul>
+    <li><strong>Discover:</strong> the employers and their hiring, as the matrix, a ranking of who’s hiring, role types across companies, or company cards. A role first seen in the last hour, six hours or day makes its company’s status dot glow.</li>
+    <li><strong>Watchlist:</strong> what changed at the employers you watch since you last looked: new and reopened roles, hiring-policy evidence, news and gaps in coverage.</li>
+    <li><strong>Opportunities:</strong> open roles across every employer, searchable by title, with <strong>✦ Matches</strong> for the ones that fit your preferences and a <strong>New jobs</strong> popup for roles posted since your last visit.</li>
+    <li><strong>Applications:</strong> the roles you saved, are preparing, applied to and need to follow up on. Apply opens the posting on the employer’s site, and a role counts as applied only when you say so. When you come back from a posting the app asks <em>Did you apply?</em>, and if not, why not.</li>
+    <li><strong>Intelligence:</strong> compare two or three employers side by side, hiring trends, and the skills that keep coming up in the postings of employers you watch.</li>
+  </ul>
+  <h3>6. Your own layer, in your browser</h3>
+  <p>A first visit offers three optional setup questions: where you work from, the kind of role, and an employer to watch. Change them any time in Preferences, with no account and no key. Save searches, write private notes, pick one of seven themes, and arrange the page the way you like (Layout drags, closes, adds back and resizes sections, and saves views). <strong>Stats</strong> and <strong>▤ Analytics</strong> show your own numbers: applications per week, time spent, what happened next and why you did or didn’t apply. A job-search Pomodoro, an optional daily goal and <strong>☕ Take a break</strong> (seven small games) keep the search to a healthy pace; Quiet mode turns every prompt off. All of that is saved in your browser only, and Your data in the settings makes a backup you can check before restoring.</p>
+  <p><strong>⚑ Report</strong> on any role flags a hybrid role, a dead link or a duplicate as a public GitHub issue and hides it for you. On a phone the five areas are tabs, and the page installs like an app; there is also a SwiftUI app for iPhone and iPad in the repository.</p>
+  <p><strong>Open in Elevé</strong> on any role opens <a href="https://eleve.cyclebyte.dev/app/">Elevé</a>, Cyclebyte’s free app that turns a job posting into an application packet, with that job filled in. If you add your own Claude API key, your browser can also check which new roles are truly open worldwide, score them against your profile and summarize a company’s news. The key goes from your browser straight to Anthropic; the Borderless server never sees it.</p>
+  <p>The full list, with screenshots, is on <a href="/features">Features</a>.</p>
 
   <h2>Things to know</h2>
   <ul>
@@ -100,16 +114,19 @@
   <p class="note">Borderless is not affiliated with, endorsed by or partnered with Anthropic, any job board, applicant tracking system or MCP provider. Their names are used only to say what the software connects to.</p>
 
   <h2>Who made it</h2>
-  <p>Borderless is built by <a href="https://cyclebyte.dev">Cyclebyte</a>. It’s open source under the MIT license. Bug reports and ideas are welcome as <a href="https://github.com/ba5eem/borderless/issues">GitHub issues</a>.</p>
+  <p>Borderless is built by <a href="https://cyclebyte.dev">Cyclebyte</a>: one developer, who designed, built and runs the scanner, the API, the app and the iOS app. It’s open source under the MIT license. Bug reports and ideas are welcome as <a href="https://github.com/ba5eem/borderless/issues">GitHub issues</a>.</p>
+  <p><strong>Hiring?</strong> The developer behind Borderless has eight years of experience with JavaScript, Node.js, React, PostgreSQL and bash, and is open to remote roles. See the portfolio at <a href="https://baseem.dev">baseem.dev</a>.</p>
 </main>
 
 <footer class="foot">
   <span>Borderless · free · no tracking · open source</span>
+  <a href="/features">Features</a>
   <a href="/about">About</a>
   <a href="/privacy">Privacy</a>
   <a href="/terms">Terms</a>
   <a href="https://github.com/ba5eem/borderless">Source on GitHub</a>
-  <span class="by">Built by <a href="https://cyclebyte.dev">Cyclebyte</a></span>
+  <span class="by">Built by <a href="https://cyclebyte.dev">Cyclebyte</a> · <a href="https://baseem.dev">Hire me</a></span>
+  <span class="ver" data-version></span>
 </footer>
 </body>
 </html>

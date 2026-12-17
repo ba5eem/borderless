@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Features · Borderless</title>
+<meta name="description" content="Everything Borderless does: an hourly scan of hundreds of worldwide employers' own job boards, a hiring matrix, live roles, a watchlist, application tracking, analytics and more. Free, no tracking, open source.">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="icon" href="favicon-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preload" href="fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="pages.css">
+<link rel="stylesheet" href="themes.css">
+<script src="theme.js"></script>
+<script type="module" src="version.js"></script>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="/">BORDERLESS <span>PULSE</span></a>
+  <nav aria-label="Site">
+    <a href="/features" aria-current="page">Features</a>
+    <a href="/about">About</a>
+    <a href="/privacy">Privacy</a>
+    <a href="/terms">Terms</a>
+    <a href="https://github.com/ba5eem/borderless">Source</a>
+    <a class="open" href="/">Open the app</a>
+  </nav>
+</header>
+
+<main class="wide">
+  <section class="hero">
+    <p class="kicker">Features</p>
+    <h1>Every employer that hires worldwide. Checked every hour. On one screen.</h1>
+    <p class="lede">Borderless reads the job boards of hundreds of remote-first companies straight from the source, then gives you the tools to research them, track your applications and keep your search at a healthy pace. Free, with no account and no tracking.</p>
+    <div class="cta">
+      <a class="btn on" href="/">Open the app</a>
+      <a class="btn" href="/?tour">Take the 90-second tour</a>
+      <a class="btn" href="#hire">Hire the developer</a>
+    </div>
+    <ul class="stats" aria-label="At a glance">
+      <li><b>460</b><span>employers listed<br>on 2026-12-16</span></li>
+      <li><b>Hourly</b><span>scan of their<br>own job boards</span></li>
+      <li><b>~20</b><span>job-board formats<br>read directly</span></li>
+      <li><b>65</b><span>role types,<br>not only coding</span></li>
+      <li><b>0</b><span>trackers, ads<br>or cookies</span></li>
+    </ul>
+  </section>
+
+  <figure class="shot hero-shot">
+    <img src="shots/overview.jpg" width="1600" height="1000" alt="Borderless Pulse: companies in a month-by-month hiring matrix, with GitLab's detail panel open">
+  </figure>
+
+  <nav class="jump" aria-label="On this page">
+    <a href="#discover">Discover</a>
+    <a href="#watchlist">Watchlist</a>
+    <a href="#opportunities">Opportunities</a>
+    <a href="#applications">Applications</a>
+    <a href="#intelligence">Intelligence</a>
+    <a href="#pace">Your pace</a>
+    <a href="#yours">Make it yours</a>
+    <a href="#claude">Optional Claude</a>
+    <a href="#built">How it’s built</a>
+  </nav>
+
+  <section class="area" id="discover">
+    <div class="area-h">
+      <p class="kicker">01 · Discover</p>
+      <h2>See who is hiring, and how often.</h2>
+      <p>Start from companies, not listings. Every employer on the list has public evidence of hiring internationally, and every row tells you what its own job board said this hour.</p>
+    </div>
+    <div class="split">
+      <div class="fgrid">
+        <div class="f"><h3>The hiring matrix</h3><p>One row per company, one square per month. Brighter means more roles posted. Striped means there is no readable board, so the value is unknown, never a guessed zero.</p></div>
+        <div class="f"><h3>Live open roles</h3><p>Read straight from Greenhouse, Lever, Ashby, Workable, Workday, SmartRecruiters and about a dozen more. Careers pages without a board are read every hour too.</p></div>
+        <div class="f"><h3>Evidence, not scores</h3><p>Each company is <em>Sourced</em>, <em>Unproven</em> or <em>Regional</em>, with the dated source. Each role says where it can be done from: <em>Worldwide</em>, <em>Fits your location</em> or <em>Location restricted</em>.</p></div>
+        <div class="f"><h3>Fresh roles glow</h3><p>A role first seen in the last hour, six hours or day lights up its company’s status dot, so new openings find you.</p></div>
+        <div class="f"><h3>Company context</h3><p>Culture page, headquarters on a small globe, and news and releases from the company’s own feeds, with an alert when something is recent.</p></div>
+        <div class="f"><h3>Filters that matter</h3><p>Worldwide status, role type, tech stack, size, remote model, <em>Hiring now</em> and an <em>ATS warning</em>. Sort by open roles, new in 30 days, or fit with your stack.</p></div>
+      </div>
+      <figure class="shot side"><img src="shots/company.jpg" width="600" height="819" loading="lazy" alt="The company panel for GitLab: status, profile, 30-day activity, department mix and signals"><figcaption>The company panel: status, profile, 30-day activity and signals.</figcaption></figure>
+    </div>
+  </section>
+
+  <section class="area" id="watchlist">
+    <div class="area-h">
+      <p class="kicker">02 · Watchlist</p>
+      <h2>Follow a short list. Be ready first.</h2>
+      <p>Watch the employers that could really hire you. Come back to a digest of what changed since you last looked: new and reopened roles, changes in their hiring-policy evidence, news, and gaps in coverage. Quiet employers stay listed, because the role you want might open next month.</p>
+    </div>
+  </section>
+
+  <section class="area" id="opportunities">
+    <div class="area-h">
+      <p class="kicker">03 · Opportunities</p>
+      <h2>Every open role, searchable, honest about fit.</h2>
+    </div>
+    <div class="fgrid three">
+      <div class="f"><h3>Search across every employer</h3><p>Role titles grouped by employer, with where each listing comes from and why it may or may not be open to you.</p></div>
+      <div class="f"><h3>✦ Matches</h3><p>Roles that fit your preferences: where you work from, role types, title words and skills. No key needed, reasons shown.</p></div>
+      <div class="f"><h3>Not only for programmers</h3><p>65 role types from support and sales to QA, technical writing, recruiting, teaching, AI training and virtual assistance.</p></div>
+      <div class="f"><h3>Job facts</h3><p>Experience, seniority, salary, contract or full-time, which job system it goes through, and how new it is.</p></div>
+      <div class="f"><h3>New jobs since you last looked</h3><p>A popup lists roles posted since your last visit. The last week stays under <em>Earlier this week</em>.</p></div>
+      <div class="f"><h3>Open in Elevé</h3><p>One click hands the job to <a href="https://eleve.cyclebyte.dev/app/">Elevé</a>, which turns a posting into an application packet.</p></div>
+    </div>
+  </section>
+
+  <section class="area" id="applications">
+    <div class="area-h">
+      <p class="kicker">04 · Applications</p>
+      <h2>Your pipeline, without a spreadsheet.</h2>
+      <p>Save roles, mark the ones you are preparing, applied to and need to follow up on. <strong>Apply</strong> only opens the posting; a role counts as applied when you say so. Come back from a posting and Borderless asks <em>Did you apply?</em> If not, pick why (not remote, salary too low, missing skills, already filled…) and the reasons add up in Analytics.</p>
+    </div>
+  </section>
+
+  <section class="area" id="intelligence">
+    <div class="area-h">
+      <p class="kicker">05 · Intelligence</p>
+      <h2>Research employers like an analyst.</h2>
+    </div>
+    <div class="split rev">
+      <figure class="shot"><img src="shots/matrix.jpg" width="1200" height="630" loading="lazy" alt="The matrix filtered to Sourced companies that are hiring now, sorted by new roles in 30 days"><figcaption>Filtered: Sourced and hiring now, sorted by new roles in the last 30 days.</figcaption></figure>
+      <div class="fgrid one">
+        <div class="f"><h3>Compare</h3><p>Two or three employers side by side, every number with its dated source.</p></div>
+        <div class="f"><h3>Trends</h3><p>Openings, closures and how much of each month was actually observed.</p></div>
+        <div class="f"><h3>Skills</h3><p>The skills that keep coming up in your watched employers’ postings, so you know what to learn next.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="area" id="pace">
+    <div class="area-h">
+      <p class="kicker">06 · Your pace</p>
+      <h2>A job search is a marathon. Pace it.</h2>
+    </div>
+    <div class="fgrid">
+      <div class="f"><h3>Focus</h3><p>A job-search Pomodoro (“you’ve been looking for 25 minutes, take a break”), an optional daily goal and a short encouraging line in the bottom bar. Quiet mode turns every prompt off.</p></div>
+      <div class="f"><h3>☕ Take a break</h3><p>Seven small original games, playable by keyboard or touch, best scores kept in your browser. No ads, accounts or leaderboards.</p></div>
+      <div class="f"><h3>Stats</h3><p>Applications per week, links opened, time browsing, prep time, and what happened next, with a response score per company.</p></div>
+      <div class="f"><h3>▤ Analytics</h3><p>The top 40 numbers about your search in four groups, including why you did or didn’t apply. Counted in your browser only.</p></div>
+    </div>
+  </section>
+
+  <section class="area" id="yours">
+    <div class="area-h">
+      <p class="kicker">07 · Make it yours</p>
+      <h2>Your layout, your look, your data.</h2>
+    </div>
+    <div class="split">
+      <div class="fgrid">
+        <div class="f"><h3>Seven themes</h3><p>Night Shift, Departures, Blueprint, Island Dusk, Terminal, Paper and Glacier.</p></div>
+        <div class="f"><h3>▦ Layout</h3><p>Drag sections, close them, add them back, resize charts and save named views. Pick a start page.</p></div>
+        <div class="f"><h3>Preferences without a key</h3><p>Three optional questions on a first visit, then change them any time. Saved searches and private notes too.</p></div>
+        <div class="f"><h3>Your data stays yours</h3><p>Everything lives in your browser’s IndexedDB, with a backup you can preview before restoring.</p></div>
+        <div class="f"><h3>On your phone</h3><p>A phone layout with the five areas as tabs, installable as an app, plus a SwiftUI app for iPhone and iPad.</p></div>
+        <div class="f"><h3>Help where you are</h3><p>A spotlight tour on the real data, tooltips on everything, and <em>?</em> on any chart to see how it is worked out.</p></div>
+        <div class="f"><h3>⚑ Report a bad listing</h3><p>Hybrid role, dead link, duplicate? Report it as a public GitHub issue and it is hidden for you.</p></div>
+        <div class="f"><h3>Point at the problem</h3><p>File an issue with ⌥⇧I and pick the part of the page it is about. Field values are never read.</p></div>
+      </div>
+      <figure class="shot side phone"><img src="shots/mobile.jpg" width="600" height="1021" loading="lazy" alt="Borderless on a phone, with the five areas as tabs"><figcaption>The phone layout.</figcaption></figure>
+    </div>
+  </section>
+
+  <section class="area" id="claude">
+    <div class="area-h">
+      <p class="kicker">08 · Optional Claude</p>
+      <h2>AI only if you want it, with your own key.</h2>
+      <p>Everything above works without AI. Add your own Claude API key and your browser can check which new roles are truly open worldwide, score a shortlist against your profile, and summarize a company’s news. The cost is shown before every run, results are cached per posting, and the key goes from your browser to Anthropic only, encrypted at rest.</p>
+    </div>
+  </section>
+
+  <section class="area" id="built">
+    <div class="area-h">
+      <p class="kicker">09 · How it’s built</p>
+      <h2>Small, fast, and boring in the right places.</h2>
+    </div>
+    <div class="fgrid three">
+      <div class="f"><h3>No framework, no build step</h3><p>Plain ES modules and CSS in the browser. The server has a single runtime dependency (<code>pg</code>).</p></div>
+      <div class="f"><h3>Node and Postgres</h3><p>A read-only JSON API over postings, events and snapshots: every role that opened, changed, closed or reopened.</p></div>
+      <div class="f"><h3>A careful scanner</h3><p>About 20 job-board formats, no AI and no keys. A failed read changes nothing; a board must stay empty three days before its roles close.</p></div>
+      <div class="f"><h3>Strict by default</h3><p>A Content-Security-Policy that allows only this server and <code>api.anthropic.com</code>. No third-party scripts, styles or fonts.</p></div>
+      <div class="f"><h3>Owner-only research</h3><p>MCP job-board research behind feature flags, roles, read-only tool allowlists, run caps and SSRF-guarded discovery.</p></div>
+      <div class="f"><h3>Open source</h3><p>MIT licensed, with Docker Compose or systemd and Caddy for one server, backups and a restore drill. <a href="https://github.com/ba5eem/borderless">Read the code</a>.</p></div>
+    </div>
+  </section>
+
+  <section class="hire" id="hire" aria-labelledby="hire-h">
+    <div>
+      <p class="kicker">Hire me</p>
+      <h2 id="hire-h">Like what you see? The person who built it is looking for work.</h2>
+      <p>Borderless was designed, built and is run by one developer: the hourly scanner, the API, the database, the web app, the phone layout and the iOS app. I have eight years of experience shipping products with <strong>JavaScript, Node.js, React, PostgreSQL and bash</strong>, and I’m open to remote roles.</p>
+      <ul class="chips" aria-label="Skills">
+        <li>JavaScript</li><li>Node.js</li><li>React</li><li>PostgreSQL</li><li>bash</li><li>APIs and scrapers</li><li>Claude API and MCP</li><li>SwiftUI</li>
+      </ul>
+    </div>
+    <div class="hire-cta">
+      <a class="btn on big" href="https://baseem.dev">See my portfolio · baseem.dev</a>
+      <a class="btn" href="https://github.com/ba5eem/borderless">Read the Borderless code</a>
+    </div>
+  </section>
+
+  <section class="closing">
+    <h2>Start with the companies that can hire you.</h2>
+    <div class="cta">
+      <a class="btn on" href="/">Open the app</a>
+      <a class="btn" href="/about">How it works</a>
+    </div>
+  </section>
+</main>
+
+<footer class="foot">
+  <span>Borderless · free · no tracking · open source</span>
+  <a href="/features">Features</a>
+  <a href="/about">About</a>
+  <a href="/privacy">Privacy</a>
+  <a href="/terms">Terms</a>
+  <a href="https://github.com/ba5eem/borderless">Source on GitHub</a>
+  <span class="by">Built by <a href="https://cyclebyte.dev">Cyclebyte</a> · <a href="https://baseem.dev">Hire me</a></span>
+  <span class="ver" data-version></span>
+</footer>
+</body>
+</html>
