@@ -64,6 +64,7 @@ final class AppStore {
 
     /// Sign-in, Claude key and the admin's MCP research (#188).
     let account = Account()
+    let research = Research()
 
     // data
     var pulse: Pulse?

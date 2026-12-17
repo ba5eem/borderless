@@ -125,7 +125,23 @@ struct SettingsView: View {
                 }
                 .padding(.vertical, 4)
             }
-            Text("Research runs use your Claude key with each provider’s MCP server. Start a run from the web app; results show in its New jobs list.")
+            let r = store.research
+            HStack(spacing: 6) {
+                if r.running { ActionButton(title: "Stop", systemImage: "stop") { r.stop() } }
+                else { ActionButton(title: "Run now", systemImage: "magnifyingglass") { Task { await r.run(account: a, profile: store.mine.profile) } } }
+                if r.running { ProgressView() }
+            }
+            if !r.note.isEmpty { Text(r.note).font(T.sans(13)) }
+            ForEach(r.errors, id: \.self) { Text($0).font(T.sans(12)).foregroundStyle(T.mut) }
+            ForEach(r.results) { j in
+                VStack(alignment: .leading, spacing: 2) {
+                    if let u = URL(string: j.url) { Link(j.title, destination: u).font(T.sans(14, .semibold)) }
+                    Text([j.company, j.location, j.mode == "us" ? "US only" : nil, j.provider].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
+                        .font(T.mono(11)).foregroundStyle(T.mut)
+                }
+                .padding(.vertical, 3)
+            }
+            Text("Runs use your Claude key, from this phone, with each provider’s MCP server. Only remote roles open where you live are kept. Providers that need a token run from the web app.")
                 .font(T.sans(12.5)).foregroundStyle(T.mut)
         }
     }
