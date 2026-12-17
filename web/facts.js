@@ -200,7 +200,7 @@ const SENIORITY = [
   ['manager', /\bmanager\b/i],
   ['senior', /\b(senior|sr\.?|snr)\b|\b(iii|iv|3|4)\s*$/i],
   ['junior', /\b(junior|jr\.?|entry[- ]level|graduate|associate)\b|\b(i|1)\s*$/i],
-  ['mid', /\b(mid[- ]?level|intermediate|ii|2)\b\s*$/i],
+  ['mid', /\b(mid[- ]?level|intermediate)\b|\b(ii|2)\s*$/i],
 ];
 export const SENIORITY_LABEL = { intern: 'Intern', junior: 'Junior', mid: 'Mid', senior: 'Senior', staff: 'Staff', principal: 'Principal', lead: 'Lead', manager: 'Manager', director: 'Director', vp: 'Executive' };
 
@@ -228,14 +228,14 @@ function amount(s, k) {
 export function salaryOf(text) {
   const m = SALARY_RE.exec(String(text || ''));
   if (!m) return null;
-  const code = (m[1] || m[8] || '').toLowerCase();
+  const code = (m[1] || m[7] || '').toLowerCase();
   const sym = (m[2] || '').toLowerCase();
   const cur = CUR[code] || (sym === 'ca$' ? 'CAD' : sym === 'a$' ? 'AUD' : sym === 'us$' ? 'USD' : CUR[sym]) || 'USD';
   let min = amount(m[3], m[4]), max = amount(m[5], m[6] || m[4]);
   if (min === null || max === null) return null;
   if (m[6] && !m[4] && min < 1000) min *= 1000; // "$120 - 150k"
   if (min > max) [min, max] = [max, min];
-  const unit = (m[9] || '').toLowerCase();
+  const unit = (m[8] || '').toLowerCase();
   const per = /^(hour|hr)$/.test(unit) ? 'hour' : /^(month|mo)$/.test(unit) ? 'month' : max < 500 ? 'hour' : 'year';
   if (per === 'year' && max < 10000) return null; // a stray number, not a salary
   return { min, max, cur, per };
