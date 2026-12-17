@@ -3,7 +3,8 @@
 // browser, through Anthropic's MCP connector; this file only checks a server and lists its tools.
 //
 // A user can type any URL here, so every request is guarded against server-side request forgery:
-//   - https only, port 443, a hostname (not an IP literal), no user:password, at most 2048 chars;
+//   - https only, port 443, a hostname (not an IP literal), no user:password, no key or token in the
+//     query string, at most 2048 chars;
 //   - DNS is resolved once and every address must be public (no loopback, private, link-local,
 //     CGNAT, multicast, reserved, metadata or IPv4-mapped ranges);
 //   - the connection is pinned to the checked address, so a second lookup can't swap it;
@@ -81,6 +82,10 @@ export function blockedAddress(ip) {
   return true;
 }
 
+/** Query parameters that carry a key or token. Such a URL would be stored and shown in plain text,
+ *  so it is refused: a token goes in the browser's encrypted token field instead. */
+export const SECRET_PARAM = /^(x-?)?(api[-_]?)?(key|apikey|token|access[-_]?token|auth|authorization|secret|client[-_]?secret|password|passwd|pwd|pass|sig|signature|session|sessionid|jwt|bearer|credentials?|code)$|[-_](key|token|secret|password)$/i;
+
 /** Checks the shape of an MCP server URL. Returns the parsed URL or throws UnsafeUrl. */
 export function checkUrl(raw) {
   if (typeof raw !== 'string' || !raw.trim() || raw.length > MAX_URL) throw new UnsafeUrl('Enter the server URL');
@@ -88,6 +93,7 @@ export function checkUrl(raw) {
   try { u = new URL(raw.trim()); } catch { throw new UnsafeUrl('That is not a URL'); }
   if (u.protocol !== 'https:') throw new UnsafeUrl('Use an https:// URL');
   if (u.username || u.password) throw new UnsafeUrl('Leave the user name and password out of the URL');
+  if ([...u.searchParams.keys()].some((k) => SECRET_PARAM.test(k))) throw new UnsafeUrl('Leave keys and tokens out of the URL; save a token in the server’s settings instead');
   if (u.port && u.port !== '443') throw new UnsafeUrl('Use the standard https port');
   const host = u.hostname.replace(/^\[|\]$/g, '');
   if (net.isIP(host)) throw new UnsafeUrl('Use a hostname, not an IP address');

@@ -33,6 +33,13 @@ export const MODELS = [
 ];
 // Providers that take their key in the URL rather than a bearer token.
 const QUERY_KEY = { jobradar: 'key' };
+// Query parameters that carry a key or token (the server refuses them too: scanner/src/mcp.js).
+const SECRET_PARAM = /^(x-?)?(api[-_]?)?(key|apikey|token|access[-_]?token|auth|authorization|secret|client[-_]?secret|password|passwd|pwd|pass|sig|signature|session|sessionid|jwt|bearer|credentials?|code)$|[-_](key|token|secret|password)$/i;
+
+/** True if a server address carries a key or token, which must not be sent to Borderless. */
+export function secretInUrl(raw) {
+  try { return [...new URL(String(raw).trim()).searchParams.keys()].some((k) => SECRET_PARAM.test(k)); } catch { return false; }
+}
 
 const SYSTEM = `You search one job board for one job seeker, using only the tools you are given.
 
@@ -397,8 +404,9 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
     const auth = h('select', { class: 'se' }, h('option', { value: 'none' }, 'No token'), h('option', { value: 'bearer' }, 'Bearer token'));
     return h('details', { class: 'radd' }, h('summary', null, 'Add an MCP server'),
       h('p', { class: 'mut hint' }, 'A remote MCP server over HTTPS. Borderless checks the address (public internet only), lists its tools, and only ever allows the read-only ones you pick. You need the right to use it this way.'),
+      h('p', { class: 'mut hint' }, 'Leave keys and tokens out of the address: Borderless stores the address. Pick Bearer token instead and save the token in the server’s settings, where it stays encrypted in this browser.'),
       h('div', { class: 'row' }, name, url, auth,
-        h('button', { class: 'sg on', type: 'button', onclick: () => act(async () => { const p = await api('POST', '/api/research/providers', { name: name.value, url: url.value, authKind: auth.value }); detail = p.id; await test(p.id); }, '') }, 'Add and test')));
+        h('button', { class: 'sg on', type: 'button', onclick: () => act(async () => { if (secretInUrl(url.value)) throw new Error('Take the key or token out of the address. Pick Bearer token and save it in the server’s settings instead.'); const p = await api('POST', '/api/research/providers', { name: name.value, url: url.value, authKind: auth.value }); detail = p.id; await test(p.id); }, '') }, 'Add and test')));
   }
 
   function render() {

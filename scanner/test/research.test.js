@@ -6,6 +6,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import pg from 'pg';
+import fs from 'node:fs';
 import { connect, migrate } from '../src/db.js';
 import { createServer } from '../src/server.js';
 import { createAuth, rateLimiter } from '../src/auth.js';
@@ -124,6 +125,13 @@ test('discovery reads server-sent events as they arrive, even when the stream st
   const bytes = Buffer.from('data: {"jsonrpc":"2.0","id":1,"result":{"n":"é"}}\r\n\r\n');
   assert.deepEqual(reader.feed(bytes.subarray(0, 10).toString()), []);
   assert.deepEqual(reader.feed(bytes.subarray(10).toString())[0].result, { n: 'é' });
+});
+
+test('URLs with a key or token in the query string are refused (#123)', () => {
+  for (const bad of ['https://jobs.example.test/mcp?key=DEMO', 'https://jobs.example.test/mcp?api_key=x', 'https://jobs.example.test/mcp?a=1&access_token=x', 'https://jobs.example.test/mcp?X-Api-Key=x']) {
+    assert.throws(() => checkUrl(bad), UnsafeUrl, bad);
+  }
+  assert.equal(checkUrl('https://jobs.example.test/mcp?format=json&limit=5').search, '?format=json&limit=5');
 });
 
 test('presets: only read-only search tools are on by default; account and money tools never', () => {
@@ -246,6 +254,24 @@ test('custom servers: URL rules, tenant isolation, revocation', { skip }, async 
 
   assert.equal((await call('POST', `/api/research/providers/${id}/remove`, { cookie: owner, body: {} })).json.removed, true);
   assert.ok(!(await call('GET', '/api/research/providers', { cookie: owner })).json.providers.some((p) => p.id === id));
+});
+
+test('keys in custom server addresses are refused, and ones stored before are removed (#123)', { skip }, async () => {
+  const owner = await signInOwner();
+  const r = await call('POST', '/api/research/providers', { cookie: owner, body: { name: 'Keyed', url: 'https://jobs.example.test/mcp?key=DEMO' } });
+  assert.equal(r.status, 400);
+  assert.match(r.json.error, /keys and tokens/);
+  const { rows: [{ id: uid }] } = await db.query('SELECT id FROM users WHERE email = $1', [OWNER]);
+  await db.query(`INSERT INTO mcp_providers (id, user_id, name, url, enabled) VALUES ('c-old1', $1, 'Old', 'https://jobs.example.test/mcp?format=json&api_key=DEMO', true),
+    ('c-old2', $1, 'Fine', 'https://jobs.example.test/mcp?format=json', true)`, [uid]);
+  await db.query(fs.readFileSync(new URL('../db/migrations/008_mcp_url_secrets.sql', import.meta.url), 'utf8'));
+  const { rows } = await db.query(`SELECT id, url, enabled, last_error FROM mcp_providers WHERE id IN ('c-old1', 'c-old2') ORDER BY id`);
+  assert.equal(rows[0].url, 'https://jobs.example.test/mcp');
+  assert.equal(rows[0].enabled, false);
+  assert.ok(!rows[0].last_error.includes('DEMO'));
+  assert.equal(rows[1].url, 'https://jobs.example.test/mcp?format=json', 'addresses without a key are left alone');
+  assert.equal(rows[1].enabled, true);
+  await db.query(`DELETE FROM mcp_providers WHERE id IN ('c-old1', 'c-old2')`);
 });
 
 test('tool rules: discovered tools only, read-only only, never account or money tools', { skip }, async () => {

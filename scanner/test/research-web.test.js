@@ -3,7 +3,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { classify, canonicalUrl, defaultSearches } from '../../web/owner/research.js';
+import { classify, canonicalUrl, defaultSearches, secretInUrl } from '../../web/owner/research.js';
 import { jobFacts } from '../../web/facts.js';
 import { growth } from '../../web/growth.js';
 
@@ -37,6 +37,13 @@ test('posting links are compared without tracking parameters', () => {
   assert.equal(canonicalUrl('https://example.com/job/'), 'https://example.com/job');
   assert.equal(canonicalUrl('javascript:alert(1)'), null);
   assert.equal(canonicalUrl('not a url'), null);
+});
+
+test('server addresses with a key or token are caught before they are sent (#123)', () => {
+  assert.equal(secretInUrl('https://jobs.example.test/mcp?key=DEMO'), true);
+  assert.equal(secretInUrl('https://jobs.example.test/mcp?q=x&access_token=DEMO'), true);
+  assert.equal(secretInUrl('https://jobs.example.test/mcp?limit=5'), false);
+  assert.equal(secretInUrl('not a url'), false);
 });
 
 test('searches default to the profile', () => {
