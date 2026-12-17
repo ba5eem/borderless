@@ -453,13 +453,13 @@ function renderAside() {
     const dmax = daily ? Math.max(1, ...daily.map((x) => Math.max(x.opened, x.closed))) : 1;
     activity = h('section', { 'data-sec': 'activity' },
       h('div', { class: 'ph' }, h('h2', { class: 'h' }, 'Last 30 days · new vs closed'), h('span', { class: 'tag real', title: REAL_TIP }, 'Real')),
-      daily ? h('div', { class: 'd30' }, daily.map((x) => {
+      daily?.length ? h('div', { class: 'd30' }, daily.map((x) => {
         const before = P.trackingSince && x.day < P.trackingSince;
         return h('div', { class: 'd' + (before ? ' before' : ''), title: before ? `${fmtDay(x.day)}: before tracking began` : `${fmtDay(x.day)}: ${x.opened} new (green, up), ${x.closed} closed (red, down)` },
           h('div', { class: 'up' }, h('span', { style: { height: Math.round(x.opened / dmax * 100) + '%' } })), h('div', { class: 'zero' }),
           h('div', { class: 'dn' }, h('span', { style: { height: Math.round(x.closed / dmax * 100) + '%' } })));
-      })) : h('div', { class: 'loading' }, 'Loading…'),
-      daily ? h('div', { class: 'm mut ends' }, h('span', null, fmtDay(daily[0].day)), h('span', null, 'today')) : null,
+      })) : h('div', { class: 'loading' }, daily ? 'No activity yet' : 'Loading…'),
+      daily?.length ? h('div', { class: 'm mut ends' }, h('span', null, fmtDay(daily[0].day)), h('span', null, 'today')) : null,
       dTot ? [h('div', { style: { marginTop: '8px', fontSize: '11.5px' }, class: 'mut' }, 'Open roles by department'),
         h('div', { class: 'mix' }, dept.map((x) => h('span', { class: x.key, title: `${x.label}: ${x.n} open (${Math.round(x.n / dTot * 100)}%)`, style: { width: (x.n / dTot * 100) + '%' } }))),
         h('div', { class: 'mixl' }, dept.map((x) => h('span', null, `${x.label} `, h('span', { class: 'm' }, Math.round(x.n / dTot * 100) + '%'))))] : null,

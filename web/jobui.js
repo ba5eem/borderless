@@ -44,7 +44,8 @@ export const FRESH_STEPS = [
 export function ageDays(j, now = Date.now()) {
   const d = j.posted || j.posted_on || j.firstSeen || j.first_seen;
   if (!d) return null;
-  return Math.max(0, (now - Date.parse(d.length === 10 ? d + 'T00:00:00Z' : d)) / DAY);
+  const posted = Date.parse(d.length === 10 ? d + 'T00:00:00Z' : d);
+  return Number.isFinite(posted) ? Math.max(0, (now - posted) / DAY) : null;
 }
 export function freshClass(j, now) {
   const a = ageDays(j, now);
