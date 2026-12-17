@@ -1,0 +1,129 @@
+import Foundation
+
+// Shapes of the public read-only API (scanner/src/api.js). Optional where the server sends null.
+
+struct Pulse: Decodable {
+    let asOf: String
+    let trackingSince: String?
+    let lastScan: LastScan?
+    let months: [String]
+    let days: [String]
+    let depts: [Dept]
+    let companies: [Company]
+
+    struct LastScan: Decodable { let day: String?; let finishedAt: String? }
+    struct Dept: Decodable, Hashable { let key: String; let label: String }
+}
+
+struct Company: Decodable, Identifiable, Hashable {
+    let id: String
+    let name: String
+    let aliases: [String]
+    let site: String?
+    let careers: String?
+    let size: String
+    let remote: String?
+    let status: String
+    let conf: String?
+    let basis: String?
+    let updated: String?
+    let ev: String?
+    let quote: String?
+    let tech: [String]
+    let flags: [String]
+    let atsWarning: Bool
+    let culture: String?
+    let hq: HQ?
+    let tracked: String          // "board" | "page" | "none"
+    let cats: [String: Int]?
+    let page: Page?
+    let open: Int?
+    let undated: Int?
+    let depts: [Int]?
+    let months: [[Int]]?
+    let daily: [[Int]]?          // [new, closed] per day in Pulse.days
+    let new7: Int?
+    let new30: Int?
+    let closed30: Int?
+
+    struct HQ: Decodable, Hashable { let city: String?; let country: String? }
+    struct Page: Decodable, Hashable { let url: String?; let status: String?; let changedOn: String?; let none: Bool? }
+
+    static func == (a: Company, b: Company) -> Bool { a.id == b.id }
+    func hash(into h: inout Hasher) { h.combine(id) }
+
+    // Derived, as web/app.js derive()
+    var monthTotals: [Int]? { months?.map { $0.reduce(0, +) } }
+    var recent3: Int { monthTotals.map { $0.suffix(3).reduce(0, +) } ?? -1 }
+    var sizeIdx: Int { Rules.sizes.firstIndex(of: size) ?? 7 }
+}
+
+/// /api/open: every open posting, compact (fields + rows).
+struct OpenList: Decodable {
+    let boards: [String: [String]]
+    let rows: [Posting]
+}
+
+struct Posting: Decodable, Identifiable, Hashable {
+    let id: Int
+    let board: Int
+    let title: String
+    let location: String?
+    let workplace: String?
+    let firstSeen: String
+    var companies: [String] = []
+    var cats: [Int] = []
+
+    // Rows are arrays in the order of OpenList.fields: id, board, title, location, workplace, firstSeen, hash.
+    init(from decoder: Decoder) throws {
+        var c = try decoder.unkeyedContainer()
+        id = try c.decode(Int.self)
+        board = try c.decode(Int.self)
+        title = try c.decode(String.self)
+        location = try c.decodeIfPresent(String.self)
+        workplace = try c.decodeIfPresent(String.self)
+        firstSeen = try c.decode(String.self)
+    }
+    static func == (a: Posting, b: Posting) -> Bool { a.id == b.id }
+    func hash(into h: inout Hasher) { h.combine(id) }
+}
+
+/// /api/companies/:id
+struct CompanyDetail: Decodable {
+    let open: [Job]
+    let closed: [Job]
+    let daily: [Day]?
+    let news: [News]?
+    let boards: [Board]?
+    let page: PageDetail?
+
+    struct Day: Decodable, Hashable { let day: String; let opened: Int; let closed: Int }
+    struct News: Decodable, Hashable { let title: String; let url: String?; let day: String; let approx: Bool? }
+    struct Board: Decodable, Hashable { let platform: String; let token: String; let status: String; let jobCount: Int? }
+    struct PageDetail: Decodable { let url: String?; let roles: [PageRole]?; let none: Bool? }
+    struct PageRole: Decodable, Hashable { let title: String; let url: String? }
+}
+
+struct Job: Decodable, Identifiable, Hashable {
+    let id: Int
+    let title: String
+    let url: String?
+    let location: String?
+    let workplace: String?
+    let cats: [String]?
+    let posted: String?
+    let postedApprox: Bool?
+    let firstSeen: String?
+    let closedOn: String?
+    let state: String?
+}
+
+/// A worldwide label: from Claude, the owner, or (when neither) read from the location text.
+struct WhereLabel: Hashable {
+    enum Scope: String { case worldwide, regions, unclear, onsiteOrHybrid = "onsite_or_hybrid" }
+    var scope: Scope
+    var regions: [String]
+    var fromText: Bool
+}
+
+enum Elig: String { case yes, maybe, no }

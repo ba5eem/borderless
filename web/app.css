@@ -578,3 +578,19 @@ dialog.report { width: min(520px, 94vw); }
 .jb.rep { color: var(--mut); } .jb.rep:hover { color: var(--fg); }
 .jb.rep[aria-pressed="true"] { border-color: var(--orange); color: var(--orange); }
 .fixnote .lk { color: inherit; font-weight: 600; }
+/* Mobile layout (mobile.js, ≤ 820px). The shell has its own stylesheet (mobile.css) inside a
+   shadow root; these rules cover only the document and the desktop dialogs it reuses. */
+html.mb { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+html.mb, html.mb body { height: auto; min-height: 100%; }
+html.mb body { overflow-x: clip; overscroll-behavior-y: none; font-size: 14px; -webkit-tap-highlight-color: transparent; }
+html.mb .app { height: auto; display: block; }
+html.mb dialog.settings { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; border: 0;
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px); }
+html.mb .shead { padding: 10px 14px; }
+html.mb .sform section, html.mb dialog.posting > * { padding-left: 14px; padding-right: 14px; }
+html.mb .jb, html.mb .sg { min-height: 36px; }
+html.mb .inp, html.mb dialog input, html.mb dialog textarea, html.mb dialog select { font-size: 16px; }
+html.mb input.inp { height: 40px; }
+html.mb .row .inp { min-width: 0; flex-basis: 100%; }
+html.mb .runbar .sg { min-height: 30px; height: auto; }
+html.mb .runbar .spark { display: none; }

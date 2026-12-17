@@ -1,0 +1,25 @@
+name: iOS app
+on:
+  push:
+    paths: ['ios/**', 'web/categories.js', '.github/workflows/ios.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Categories match the web app
+        run: node ios/scripts/gen-categories.mjs && git diff --exit-code ios/BorderlessPulse/Categories.swift
+      - name: Xcode project lists every Swift file
+        run: python3 ios/scripts/gen-xcodeproj.py && git diff --exit-code ios/BorderlessPulse.xcodeproj
+      - name: Build and screenshot in the Simulator
+        run: bash ios/scripts/screenshots.sh "$RUNNER_TEMP/screens"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-screens
+          path: ${{ runner.temp }}/screens
+          if-no-files-found: ignore
