@@ -184,3 +184,24 @@ How changes last:
 
 The browser (`web/admin.js`) shows **Sign in** at the right of the bar under the header (or open `/#owner`). Signed in, the company panel gets an **Owner** section (rescan, re-check job board, remove, check worldwide status), each role gets a **Label** button, and the browser sends its new Claude worldwide checks to the server after each run. Every visitor's browser uses the labels saved on the server instead of paying for them again.
 
+
+## Tests and CI
+
+```bash
+DATABASE_URL=postgres://user:pw@localhost/postgres npm test           # unit and PostgreSQL tests
+DATABASE_URL=postgres://user:pw@localhost/postgres npm run test:browser  # browser journeys
+```
+
+Both need a Postgres user that may create databases: every run makes its own throwaway databases and drops them. Without `DATABASE_URL` the database tests and journeys are skipped, which CI treats as a failure.
+
+**Browser journeys** (`browser/journeys.js`) drive the app in Chromium through Playwright, against this server started in-process on a synthetic fixture (`browser/fixture.js`): eleven made-up employers on made-up boards, read on two nights, so a browser that last looked after the first night has a 292-role New jobs backlog. They cover first launch and setup, changing location, paging the backlog, Watch, Apply vs Mark applied, reporting (as a visitor, and as the owner with GitHub stubbed), backup and restore, Reset everything across two tabs, a failing API, the 390, 820 and 1100 px layouts, keyboard use and themes. Nothing leaves the machine: any request a page makes to anywhere but this server is refused and fails the journey, the owner's sign-in code comes from a stub mailer, and the browser's clock is fixed at the fixture's morning.
+
+Playwright is not a dependency of the scanner. Install it once, globally, at the version CI uses (`PLAYWRIGHT_VERSION` in `.github/workflows/test.yml`):
+
+```bash
+npm install -g playwright@1.63.0 && npx playwright install chromium
+```
+
+A failed journey leaves a screenshot of each of its pages in `JOURNEY_ARTIFACTS`, if set. To look at the fixture yourself, seed an empty database with `npm run seed:fixture` and start the server on it.
+
+**CI** (`.github/workflows/test.yml`, every push and pull request): `npm ci` and the suite on Node 20 and 22 with PostgreSQL 16, a clean migrate of an empty database (twice: the second run changes nothing), an upgrade from the previous commit's schema (`.github/scripts/upgrade-check.sh`: migrated and seeded by the old code, migrated forward by the new, then read through the API), and the browser journeys. Each job publishes its run, failure and skip counts to the job summary and fails if any test was skipped (`.github/scripts/test-summary.mjs`).
