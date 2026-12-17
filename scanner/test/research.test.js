@@ -11,6 +11,7 @@ import { connect, migrate } from '../src/db.js';
 import { createServer } from '../src/server.js';
 import { createAuth, rateLimiter } from '../src/auth.js';
 import { createResearch } from '../src/research.js';
+import { newCompanyRecord } from '../src/admin.js';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { blockedAddress, checkUrl, publicAddress, parseRpc, discover, sseReader, UnsafeUrl, McpError } from '../src/mcp.js';
@@ -442,17 +443,27 @@ test('companies research finds join the master list; known ones and job-board ho
     { name: 'New Remote Co', website: 'https://newremote.test', jobUrl: 'https://boards.greenhouse.io/newremote/jobs/1', provider: 'himalayas', worldwide: true },
     { name: 'Known Co', website: 'https://known.test' },
     { name: 'Other Name', website: 'https://known.test/about' },
-    { name: 'Board Only', jobUrl: 'https://jobs.lever.co/boardonly/1' },
-    { name: 'Own Site Jobs', jobUrl: 'https://careers.ownsite.test/job/9', provider: 'jobicy' },
-    { name: 'Aggregator Site', website: 'https://himalayas.app/companies/x' },
+    { name: 'Board Only', postingSite: 'https://jobs.lever.co' },
+    { name: 'Own Site Jobs', postingSite: 'https://careers.ownsite.test' },
+    { name: 'Old Client', jobUrl: 'https://jobs.oldclient.test/job/9?ref=x', provider: 'jobicy', worldwide: true },
+    { name: 'Aggregator Site', website: 'https://himalayas.app/companies/x', postingSite: 'https://jobicy.com' },
   ] } });
   assert.equal(r.status, 200);
-  assert.deepEqual(r.json.added.map((a) => a.name), ['New Remote Co', 'Own Site Jobs']);
-  assert.equal(added[0].jobs_url, 'https://boards.greenhouse.io/newremote/jobs/1', 'an ATS link helps find the board');
-  assert.equal(added[0].evidence_url, 'https://boards.greenhouse.io/newremote/jobs/1');
+  assert.deepEqual(r.json.added.map((a) => a.name), ['New Remote Co', 'Own Site Jobs', 'Old Client']);
+  // Only the name and website reach the public record: no posting link, no provider (#112).
+  for (const a of added) {
+    assert.deepEqual(Object.keys(a).sort(), ['name', 'note', 'status', 'via', 'website']);
+    assert.equal(a.via, 'research');
+    assert.doesNotMatch(a.note, /himalayas|jobicy/);
+    const rec = newCompanyRecord(a, '2026-12-17');
+    assert.deepEqual(rec.worldwide_hiring.evidence, []);
+    assert.equal(rec.careers.careers_url, null);
+  }
   assert.equal(added[0].status, 'requires_verification');
-  assert.equal(added[0].via, 'research:himalayas');
   assert.equal(added[1].website, 'https://careers.ownsite.test/');
+  assert.equal(added[2].website, 'https://jobs.oldclient.test/', 'an older client sending a posting link: only its site is kept');
+  const { rows: logged } = await db.query(`SELECT detail FROM admin_log WHERE action = 'research_add_company'`);
+  assert.ok(logged.every((l) => !/job\/9|jobs\/1|provider/.test(JSON.stringify(l.detail))));
   const reasons = Object.fromEntries(r.json.skipped.map((s) => [s.name, s.reason]));
   assert.equal(reasons['Known Co'], 'already on the list');
   assert.equal(reasons['Other Name'], 'already on the list', 'matched by website');
@@ -463,6 +474,29 @@ test('companies research finds join the master list; known ones and job-board ho
   const member = await memberCookie('m2@example.test');
   assert.equal((await call('POST', '/api/research/companies', { cookie: member, body: { companies: [{ name: 'X', website: 'https://x.test' }] } })).status, 403);
   await setFlag('research.mcp', 'owner');
+});
+
+test('companies imported by research before are cleaned of posting links and providers (#112)', { skip }, async () => {
+  const rec = { ...newCompanyRecord({ name: 'Leaky Co', website: 'https://leaky.test', jobs_url: 'https://boards.greenhouse.io/leaky/jobs/7', evidence_url: 'https://jobicy.com/jobs/123',
+    note: 'Found through owner research (jobicy) on 2026-12-16. Worldwide hiring not yet checked.', via: 'research:jobicy' }, '2026-12-16') };
+  await db.query('INSERT INTO company_edits (company_id, added) VALUES ($1, $2)', [rec.id, rec]);
+  await db.query('INSERT INTO companies (id, name, website, careers_url, worldwide_status, seed) VALUES ($1, $2, $3, $4, $5, $6)', [rec.id, rec.name, rec.website, rec.careers.careers_url, 'requires_verification', rec]);
+  await db.query(`INSERT INTO admin_log (action, target, detail) VALUES ('research_add_company', $1, $2)`, [rec.id, { provider: 'jobicy', jobUrl: 'https://jobicy.com/jobs/123' }]);
+  await db.query(fs.readFileSync(new URL('../db/migrations/010_research_company_links.sql', import.meta.url), 'utf8'));
+  const detail = await call('GET', `/api/companies/${rec.id}`);
+  assert.equal(detail.status, 200);
+  const pulse = await call('GET', '/api/pulse');
+  const fromPulse = pulse.json.companies.find((c) => c.id === rec.id);
+  for (const text of [JSON.stringify(detail.json), JSON.stringify(fromPulse)]) {
+    assert.doesNotMatch(text, /jobicy|greenhouse\.io\/leaky\/jobs/);
+  }
+  assert.equal(fromPulse.ev, null);
+  assert.equal(fromPulse.addedVia, 'research');
+  assert.match(fromPulse.basis, /^Found through owner research on 2026-12-16/);
+  const { rows: [e] } = await db.query('SELECT added FROM company_edits WHERE company_id = $1', [rec.id]);
+  assert.equal(e.added.careers.careers_url, null);
+  const { rows: logs } = await db.query(`SELECT detail FROM admin_log WHERE target = $1`, [rec.id]);
+  assert.ok(logs.every((l) => !JSON.stringify(l.detail).includes('jobicy')));
 });
 
 test('the company count is recorded per day', { skip }, async () => {

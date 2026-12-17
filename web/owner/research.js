@@ -14,7 +14,8 @@
 //      and is deleted when that provider's retention runs out.
 //   4. Run stats (counts, tokens, cost; no results) go back to the server for the reliability
 //      table, and the names and websites of employers not yet on Borderless go to the master
-//      list, so the hourly scan covers their own job boards from then on.
+//      list, so the hourly scan covers their own job boards from then on. Posting links and
+//      which provider found an employer are not sent.
 
 import { h, usd, fmtDay, num } from '../dom.js';
 import * as store from '../store.js';
@@ -252,7 +253,9 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
             // isn't in a mode you have on. Hybrid, onsite, expired and region-limited roles add nothing.
             if (j.company && c.mode) {
               const k = squash(j.company), prev = companies.get(k);
-              companies.set(k, { name: prev?.name ?? j.company, website: prev?.website || j.company_website, jobUrl: prev?.jobUrl ?? url, provider: prev?.provider ?? t.id, worldwide: !!prev?.worldwide || (c.mode === 'worldwide' && !c.why) });
+              // Only what the privacy page discloses goes to the server: the employer's name and
+              // website. A posting's own address stays here; at most the site it is on is sent.
+              companies.set(k, { name: prev?.name ?? j.company, website: prev?.website || j.company_website, postingSite: prev?.postingSite ?? new URL(url).origin });
             }
             const drop = c.drop ?? (R.modes[c.mode] ? null : 'mode');
             if (drop) { totals.drops[drop] = (totals.drops[drop] ?? 0) + 1; if (drop !== 'mode') stat.ineligible++; continue; }

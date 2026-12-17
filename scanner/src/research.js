@@ -317,7 +317,8 @@ export function createResearch(db, { admin, discover = discoverMcp, now = () => 
    * Adds companies found by research to the master list (owner only). Each is checked like an
    * owner-added company: its job board is discovered and scanned, and the hourly scan covers it
    * from then on. Companies with no followable board drop out on their own (curation).
-   * Only the company's identity is taken from research, never a provider's listings.
+   * Only the company's name and website are taken from research: never a provider's listings,
+   * posting links or which provider found it, since the company record is public.
    */
   async function addCompanies(user, list) {
     await gate(user);
@@ -330,29 +331,27 @@ export function createResearch(db, { admin, discover = discoverMcp, now = () => 
     let room = Math.max(0, COMPANIES_PER_DAY - n);
     const known = await knownCompanies();
     const added = [], skipped = [];
+    const site = (u) => { const x = httpsUrl(u); return x && !NOT_EMPLOYER.test(hostOf(x) ?? '') ? new URL(x).origin + '/' : null; };
     for (const raw of list.slice(0, COMPANIES_PER_CALL)) {
       const name = cleanStr(raw?.name, 120);
-      const provider = cleanStr(raw?.provider, 40);
-      const jobUrl = httpsUrl(raw?.jobUrl);
-      let website = httpsUrl(raw?.website);
-      if (website && NOT_EMPLOYER.test(hostOf(website) ?? '')) website = null;
-      if (!website && jobUrl && !NOT_EMPLOYER.test(hostOf(jobUrl) ?? '')) website = new URL(jobUrl).origin + '/';
+      // The employer's site as a tool gave it, else the site a posting was on if that is the
+      // employer's own (a job board's is not). Only the site's root is kept, never the posting.
+      const given = httpsUrl(raw?.website);
+      const website = (given && !NOT_EMPLOYER.test(hostOf(given) ?? '') ? given : null) ?? site(raw?.postingSite ?? raw?.jobUrl);
       const id = slug(name);
       const host = website ? hostOf(website) : null;
       if (!name || !id) { skipped.push({ name, reason: 'no name' }); continue; }
       if (known.ids.has(id) || known.names.has(id) || (host && known.hosts.has(host))) { skipped.push({ name, reason: 'already on the list' }); continue; }
       if (!website) { skipped.push({ name, reason: 'no company website found' }); continue; }
       if (!room) { skipped.push({ name, reason: 'daily limit reached' }); continue; }
-      const atsJobs = jobUrl && NOT_EMPLOYER.test(hostOf(jobUrl) ?? '') && !/himalayas|jobicy|hiringcafe|jobradar|devglobaljobs|linkedin|indeed|glassdoor|ziprecruiter|wellfound|angel\.co|remoteok|weworkremotely|remotive|otta|welcometothejungle/i.test(hostOf(jobUrl)) ? jobUrl : null;
       try {
         const r = await admin.addCompany({
-          name, website, jobs_url: atsJobs ?? undefined,
-          evidence_url: raw?.worldwide && jobUrl ? jobUrl : undefined,
+          name, website,
           status: 'requires_verification',
-          note: `Found through owner research${provider ? ` (${provider})` : ''} on ${now().toISOString().slice(0, 10)}. Worldwide hiring not yet checked.`,
-          via: provider ? `research:${provider}` : 'research',
+          note: `Found through owner research on ${now().toISOString().slice(0, 10)}. Worldwide hiring not yet checked.`,
+          via: 'research',
         });
-        await db.query('INSERT INTO admin_log (action, target, detail) VALUES ($1, $2, $3)', ['research_add_company', r.id, { provider, jobUrl }]);
+        await db.query('INSERT INTO admin_log (action, target, detail) VALUES ($1, $2, $3)', ['research_add_company', r.id, { website }]);
         added.push({ id: r.id, name });
         known.ids.add(r.id); known.names.add(r.id); if (host) known.hosts.add(host);
         room--;

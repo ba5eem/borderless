@@ -79,7 +79,7 @@
     <li>The owner’s browser sends the searches (such as “remote support”) and the owner’s country to Anthropic, which calls the job board’s MCP server with read-only search tools. The job board sees those searches, coming from Anthropic.</li>
     <li>Any token for a job board is kept encrypted in the owner’s browser and passed only to Anthropic with the request. The Borderless server never receives Claude keys, provider tokens or search results, and it refuses a server address with a key or token in it.</li>
     <li>The server keeps, per run: which provider, when, how many results, how many were kept, tokens used and cost. No postings.</li>
-    <li>Employers the research finds that aren’t on Borderless yet are added to the public company list (name and website only), marked as not yet checked. From then on they are scanned like every other company, from their own job boards.</li>
+    <li>Employers the research finds that aren’t on Borderless yet are added to the public company list (name and website only), marked as not yet checked. For this the owner’s browser sends the employer’s name, its website if a tool gave one, and the site a posting was on, never the posting’s own address or which provider found it. From then on they are scanned like every other company, from their own job boards.</li>
   </ul>
 
   <h2>Data about companies and jobs</h2>
