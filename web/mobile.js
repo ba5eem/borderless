@@ -648,12 +648,12 @@ export async function startMobile(ctx) {
       const reportedN = roles.filter((j) => isHidden({ id: j.id ?? null, url: j.url })).length;
       const shownRoles = roles.filter((j) => (!PS.remoteOnly || isRemoteRole(j)) && (PS.showReported || !isHidden({ id: j.id ?? null, url: j.url })) && (PS.roleCat === 'all' || (j.cats ?? []).includes(PS.roleCat)));
       const hiddenOffice = roles.filter((j) => !isRemoteRole(j)).length;
-      rolesSec = sec(`Available jobs · ${shownRoles.length}`, h('button', { class: 'chip sm', type: 'button', 'aria-pressed': String(PS.remoteOnly), onclick: () => { PS.remoteOnly = !PS.remoteOnly; renderProfile(); } }, 'Remote only'),
+      rolesSec = sec(`Available jobs · ${shownRoles.length}`, null,
         Object.keys(cats).length > 1 ? h('select', { class: 'se', style: { marginBottom: '6px' }, 'aria-label': 'Role type', onchange: (e) => { PS.roleCat = e.target.value; renderProfile(); } },
           h('option', { value: 'all' }, `Every role type · ${roles.length}`), CATEGORIES.filter((k) => cats[k.key]).map((k) => h('option', { value: k.key, selected: PS.roleCat === k.key }, `${k.label} · ${cats[k.key]}`))) : null,
         shownRoles.slice(0, PS.lim).map((j) => roleRow(j, c)),
         shownRoles.length > PS.lim ? h('button', { class: 'more', type: 'button', onclick: () => { PS.lim += 50; renderProfile(); } }, `Show more · ${shownRoles.length - PS.lim} left`) : null,
-        PS.remoteOnly && hiddenOffice ? h('p', { class: 'hint' }, `${hiddenOffice} office or hybrid role${hiddenOffice === 1 ? '' : 's'} hidden.`) : null,
+        PS.remoteOnly && hiddenOffice ? h('p', { class: 'hint' }, `${hiddenOffice} office or hybrid role${hiddenOffice === 1 ? '' : 's'} not listed: Borderless is remote-only.`) : null,
         reportedN ? h('p', { class: 'hint' }, PS.showReported ? `Showing ${reportedN} you reported or hid. ` : `${reportedN} you reported or hid, hidden. `,
           h('button', { class: 'lk', type: 'button', onclick: () => { PS.showReported = !PS.showReported; renderProfile(); } }, PS.showReported ? 'Hide them' : 'Show them')) : null,
         d?.closed?.length ? h('button', { class: 'more', type: 'button', style: { marginTop: '8px' }, onclick: () => { PS.showClosed = !PS.showClosed; renderProfile(); } }, `${PS.showClosed ? 'Hide' : 'Show'} closed in 30 days (${d.closed.length})`) : null,

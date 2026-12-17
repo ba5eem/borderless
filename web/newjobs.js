@@ -216,14 +216,13 @@ export function createNewJobs({ busy = () => false, companyName, selectCompany, 
     const earlier = N.recent.filter((p) => !shownKeys.has(keyOf(p)));
     const n = count();
     const limited = [...fresh, ...earlier].filter((p) => isRemoteRole(p) && limitedOut(p)).length;
-    const office = [...fresh, ...earlier].filter((p) => !isRemoteRole(p)).length;
     dialog.replaceChildren(...[
       h('div', { class: 'shead' },
         h('h2', null, n ? `${num(n)} new ${n === 1 ? 'job' : 'jobs'} since you last looked` : 'No new jobs since you last looked'),
         h('button', { class: 'jb', type: 'button', onclick: () => dismiss() }, 'Done')),
       h('p', { class: 'mut nnote' }, 'Boards are scanned every hour. Closing this marks the roles shown seen; they stay under “Earlier” for a week and the New jobs button brings this back. Roles not shown yet stay unread. Brighter titles are newer. Apply opens the posting; press Mark applied once you have applied.',
         limited ? [' ', h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: N.showLimited, onchange: (e) => { N.showLimited = e.target.checked; render(); renderButton(); } }), ` Show ${limited} limited to places outside your ✦ profile`)] : null,
-        office ? [' ', h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: N.showOffice, onchange: (e) => { N.showOffice = e.target.checked; render(); renderButton(); } }), ` Show ${office} office or hybrid`)] : null),
+        null),
       section(null, fresh),
       N.more > 0 ? h('p', { class: 'mut nnote' }, `${num(N.more)} more after these, oldest first. They stay unread until you see them. `,
         h('button', { class: 'jb', type: 'button', onclick: () => check({ popup: false, more: true }) }, `Show ${num(Math.min(N.more, PAGE))} more`), ' ',

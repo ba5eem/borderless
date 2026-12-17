@@ -56,3 +56,12 @@ test('the New jobs popup and the roles lists use the shared workplace rule', asy
     assert.doesNotMatch(read(f), /j\.workplace === 'remote' \|\|/);
   }
 });
+
+import { cleanLocation } from '../src/ats/index.js';
+test('placeholder location parts are dropped (#174)', () => {
+  assert.equal(cleanLocation('BLANK,BLANK,Multiple Locations'), 'Multiple Locations');
+  assert.equal(cleanLocation('Remote - US'), 'Remote - US');
+  assert.equal(cleanLocation('Berlin, Germany'), 'Berlin, Germany');
+  assert.equal(cleanLocation(null), '');
+  assert.equal(cleanLocation('London | Remote'), 'London | Remote');
+});

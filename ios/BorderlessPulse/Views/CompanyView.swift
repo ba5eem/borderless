@@ -18,7 +18,7 @@ struct CompanyView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.horizontalSizeClass) private var hsc
     let id: String
-    @State private var remoteOnly = true
+    private let remoteOnly = true // Borderless is remote-only: no toggle (#171)
     @State private var roleCat = "all"
     @State private var lim = 25
     @State private var showClosed = false
@@ -262,7 +262,7 @@ struct CompanyView: View {
         let shown = roles.filter { (!remoteOnly || isRemote($0)) && (roleCat == "all" || $0.cats.contains(roleCat)) }
         let office = roles.filter { !isRemote($0) }.count
         if !roles.isEmpty || c.tracked == "board" {
-            Sec("Available jobs · \(shown.count)", right: { Chip(text: "Remote only", on: remoteOnly, small: true) { remoteOnly.toggle() } }) {
+            Sec("Available jobs · \(shown.count)") {
                 if cats.count > 1 {
                     Picker2(label: "Role type", value: $roleCat, options: [("all", "Every role type · \(roles.count)")] + Categories.all.filter { cats[$0.key] != nil }.map { ($0.key, "\($0.label) · \(cats[$0.key]!)") })
                 }
@@ -270,7 +270,7 @@ struct CompanyView: View {
                     ForEach(shown.prefix(lim)) { j in RoleRow(j: j, companyName: c.name) }
                 }
                 if shown.count > lim { moreButton("Show more · \(shown.count - lim) left") { lim += 50 } }
-                if remoteOnly && office > 0 { Hint("\(office) office or hybrid role\(office == 1 ? "" : "s") hidden.") }
+                if office > 0 { Hint("\(office) office or hybrid role\(office == 1 ? "" : "s") not listed: Borderless is remote-only.") }
                 if let closed = d?.closed, !closed.isEmpty {
                     moreButton("\(showClosed ? "Hide" : "Show") closed in 30 days (\(closed.count))") { showClosed.toggle() }
                     if showClosed { ForEach(closed) { j in RoleRow(j: RoleItem(job: j), companyName: c.name) } }
