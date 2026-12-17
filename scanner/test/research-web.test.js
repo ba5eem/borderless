@@ -3,7 +3,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { classify, canonicalUrl, defaultSearches, secretInUrl } from '../../web/owner/research.js';
+import { classify, canonicalUrl, defaultSearches, secretInUrl, searchProvider } from '../../web/owner/research.js';
+import { HAIKU, cost } from '../../web/claude.js';
 import { jobFacts } from '../../web/facts.js';
 import { growth } from '../../web/growth.js';
 
@@ -44,6 +45,27 @@ test('server addresses with a key or token are caught before they are sent (#123
   assert.equal(secretInUrl('https://jobs.example.test/mcp?q=x&access_token=DEMO'), true);
   assert.equal(secretInUrl('https://jobs.example.test/mcp?limit=5'), false);
   assert.equal(secretInUrl('not a url'), false);
+});
+
+test('a failed run still reports what its finished turns cost (#113)', async () => {
+  const ticket = { id: 'jobicy', url: 'https://jobicy.com/mcp', tools: ['search_jobs'] };
+  const turn = (o) => ({ model: HAIKU, usage: { input_tokens: 100_000, output_tokens: 500 }, content: [], ...o });
+  const one = cost(HAIKU, { input_tokens: 100_000, output_tokens: 500 });
+  const client = (replies) => ({ beta: { messages: { create: async () => { const r = replies.shift(); if (r instanceof Error) throw r; return r; } } } });
+  // Interrupted continuation: one paused turn, then the connection fails.
+  const err = await searchProvider(client([turn({ stop_reason: 'pause_turn' }), new Error('connection reset')]), ticket, { searches: ['x'] }).catch((e) => e);
+  assert.equal(err.message, 'connection reset');
+  assert.equal(err.usd, one);
+  assert.deepEqual(err.usage, { input: 100_000, output: 500, cache: 0 });
+  assert.equal(err.model, HAIKU);
+  // Two turns, then output that isn't valid JSON: both turns are counted, once.
+  const bad = await searchProvider(client([turn({ stop_reason: 'pause_turn' }), turn({ stop_reason: 'end_turn', content: [{ type: 'text', text: 'not json' }] })]), ticket, { searches: ['x'] }).catch((e) => e);
+  assert.ok(Math.abs(bad.usd - 2 * one) < 1e-12);
+  assert.equal(bad.usage.input, 200_000);
+  // A first request that fails costs nothing.
+  const none = await searchProvider(client([new Error('down')]), ticket, { searches: ['x'] }).catch((e) => e);
+  assert.equal(none.usd, 0);
+  assert.equal(none.model, null);
 });
 
 test('searches default to the profile', () => {

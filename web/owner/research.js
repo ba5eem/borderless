@@ -110,18 +110,24 @@ export async function searchProvider(client, ticket, { searches, livesIn = '', m
   if (model !== HAIKU) { params.betas.push(FALLBACK_BETA); params.fallbacks = 'default'; }
   let spent = 0, res = null;
   const usage = { input: 0, output: 0, cache: 0 };
-  // A server-side tool loop can pause; send the conversation back to let it finish.
-  for (let turn = 0; turn < 4; turn++) {
-    res = await client.beta.messages.create(params, signal ? { signal } : undefined);
-    spent += cost(res.model, res.usage);
-    usage.input += res.usage?.input_tokens ?? 0;
-    usage.output += res.usage?.output_tokens ?? 0;
-    usage.cache += (res.usage?.cache_read_input_tokens ?? 0) + (res.usage?.cache_creation_input_tokens ?? 0);
-    if (res.stop_reason !== 'pause_turn') break;
-    params.messages = [...params.messages, { role: 'assistant', content: res.content }];
+  try {
+    // A server-side tool loop can pause; send the conversation back to let it finish.
+    for (let turn = 0; turn < 4; turn++) {
+      res = await client.beta.messages.create(params, signal ? { signal } : undefined);
+      spent += cost(res.model, res.usage);
+      usage.input += res.usage?.input_tokens ?? 0;
+      usage.output += res.usage?.output_tokens ?? 0;
+      usage.cache += (res.usage?.cache_read_input_tokens ?? 0) + (res.usage?.cache_creation_input_tokens ?? 0);
+      if (res.stop_reason !== 'pause_turn') break;
+      params.messages = [...params.messages, { role: 'assistant', content: res.content }];
+    }
+    const out = jsonOut(res, spent);
+    return { jobs: Array.isArray(out.jobs) ? out.jobs : [], usd: spent, usage, model: res.model };
+  } catch (err) {
+    // Turns that finished before the failure were billed: the error carries them, once.
+    if (err && typeof err === 'object') Object.assign(err, { usd: spent, usage, model: res?.model ?? null });
+    throw err;
   }
-  const out = jsonOut(res, spent);
-  return { jobs: Array.isArray(out.jobs) ? out.jobs : [], usd: spent, usage, model: res.model };
 }
 
 // ---------- normalizing ----------
@@ -227,6 +233,11 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
       for (const s of skipped) totals.errors.push(`${providers.find((p) => p.id === s.id)?.name ?? s.id}: ${s.reason}`);
       if (!tickets.length) { note = only ? totals.errors.join(' · ') || 'Nothing to run.' : 'No providers are on. Turn one on below.'; return; }
       const client = await makeClient(key);
+      // What a provider's turns cost, counted once whether it succeeded or failed.
+      const spend = (stat, r) => {
+        R.spent[today()] = (R.spent[today()] ?? 0) + r.usd; onSpend(r.usd); totals.usd += r.usd;
+        Object.assign(stat, { inputTokens: r.usage.input, outputTokens: r.usage.output, cacheTokens: r.usage.cache, usd: r.usd, model: r.model });
+      };
       const kept = new Map(); // dedupe key → item
       const companies = new Map();
       for (const t of tickets) {
@@ -240,8 +251,8 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
           const token = tokens[t.id] ? await vault.unseal(tokens[t.id]) : '';
           if (t.authKind === 'bearer' && !token) throw new Error('needs a token; add it in its settings');
           const r = await searchProvider(client, t, { searches, livesIn: profile()?.livesIn ?? '', model: R.model, token });
-          R.spent[today()] = (R.spent[today()] ?? 0) + r.usd; onSpend(r.usd); totals.usd += r.usd;
-          Object.assign(stat, { ok: true, results: r.jobs.length, inputTokens: r.usage.input, outputTokens: r.usage.output, cacheTokens: r.usage.cache, usd: r.usd, model: r.model });
+          spend(stat, r);
+          Object.assign(stat, { ok: true, results: r.jobs.length });
           totals.found += r.jobs.length;
           const expiresAt = new Date(Date.now() + t.retentionDays * 86400e3).toISOString();
           for (const j of r.jobs) {
@@ -271,7 +282,7 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
           }
         } catch (err) {
           const d = await describeError(err);
-          if (err?.usd) { R.spent[today()] = (R.spent[today()] ?? 0) + err.usd; onSpend(err.usd); totals.usd += err.usd; }
+          if (err?.usage) spend(stat, err);
           stat.error = d.text; totals.errors.push(`${t.name}: ${d.text}`);
           if (d.stop) { await api('POST', `/api/research/runs/${t.runId}/finish`, { ...stat, latencyMs: performance.now() - started }).catch(() => {}); break; }
         }
