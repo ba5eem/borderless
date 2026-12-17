@@ -11,6 +11,7 @@
 		C88A508D365DE2E78A65B852 /* App.swift in Sources */ = {isa = PBXBuildFile; fileRef = 78D22E568110F8DC4ABD529E /* App.swift */; };
 		A1F11F5C427CC1B3C39D12D3 /* Categories.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2A3975193007BE5D153BA18 /* Categories.swift */; };
 		7FCA99F642FA2B3B5E5281AC /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = C22586ABB49CABC9DB8DB398 /* Models.swift */; };
+		CC1838250579A380FB48CA2B /* Research.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36D843F8381ED777CC788175 /* Research.swift */; };
 		A77B72078D74C71509BF476A /* Rules.swift in Sources */ = {isa = PBXBuildFile; fileRef = EED7943BF8D5A05DC47A9817 /* Rules.swift */; };
 		43C3A85F0FE3282985C23A7C /* Store.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC8F0E63DDDD49316709A10C /* Store.swift */; };
 		838086257F85A3779D3875E5 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = BDDE7558A6403A54860ADEA3 /* Theme.swift */; };
@@ -32,6 +33,7 @@
 		78D22E568110F8DC4ABD529E /* App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App.swift; sourceTree = "<group>"; };
 		E2A3975193007BE5D153BA18 /* Categories.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Categories.swift; sourceTree = "<group>"; };
 		C22586ABB49CABC9DB8DB398 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
+		36D843F8381ED777CC788175 /* Research.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Research.swift; sourceTree = "<group>"; };
 		EED7943BF8D5A05DC47A9817 /* Rules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Rules.swift; sourceTree = "<group>"; };
 		FC8F0E63DDDD49316709A10C /* Store.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Store.swift; sourceTree = "<group>"; };
 		BDDE7558A6403A54860ADEA3 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
@@ -71,6 +73,7 @@
 				78D22E568110F8DC4ABD529E /* App.swift */,
 				E2A3975193007BE5D153BA18 /* Categories.swift */,
 				C22586ABB49CABC9DB8DB398 /* Models.swift */,
+				36D843F8381ED777CC788175 /* Research.swift */,
 				EED7943BF8D5A05DC47A9817 /* Rules.swift */,
 				FC8F0E63DDDD49316709A10C /* Store.swift */,
 				BDDE7558A6403A54860ADEA3 /* Theme.swift */,
@@ -176,6 +179,7 @@
 				C88A508D365DE2E78A65B852 /* App.swift in Sources */,
 				A1F11F5C427CC1B3C39D12D3 /* Categories.swift in Sources */,
 				7FCA99F642FA2B3B5E5281AC /* Models.swift in Sources */,
+				CC1838250579A380FB48CA2B /* Research.swift in Sources */,
 				A77B72078D74C71509BF476A /* Rules.swift in Sources */,
 				43C3A85F0FE3282985C23A7C /* Store.swift in Sources */,
 				838086257F85A3779D3875E5 /* Theme.swift in Sources */,

@@ -676,3 +676,13 @@ dialog.helpmode-dlg button { cursor: pointer !important; }
 dialog { overscroll-behavior: contain; }
 dialog > * { overscroll-behavior: contain; }
 html:has(dialog[open]:modal), html:has(dialog[open]:modal) body { overflow: hidden; }
+
+/* Job actions on a phone: Apply, Save and ⋯; the rest open under ⋯. */
+.jb.jmore { display: none; }
+@media (max-width: 640px) {
+  .jb.jmore { display: inline-flex; align-items: center; justify-content: center; min-width: 36px; order: 99; font-size: 15px; }
+  .jx { display: none !important; }
+  .jopen > .jx { display: inline-flex !important; align-items: center; }
+  .match .ma, .match .ma:has(> .jb:nth-child(5)) { flex-direction: row; flex-wrap: wrap; justify-content: flex-start; gap: 6px; max-width: 100%; flex: 1 1 100%; min-width: 0; }
+  .match .ma .jb + .jb { margin-left: 0; }
+}

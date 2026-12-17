@@ -198,7 +198,13 @@ function open(job, { tracker, onChange, reason: preset = null }) {
 /** The report dialog on its own, for layouts with their own buttons (the phone, #149). */
 export const openReport = (job, ctx) => open(job, ctx);
 
+// Reporting is for signed-in users only (#199): app.js says when that changes.
+let signedIn = false;
+export function setReportsAllowed(on) { signedIn = !!on; }
+export const reportsAllowed = () => signedIn;
+
 export function reportButton(job, ctx) {
+  if (!signedIn) return null;
   const rep = ctx.tracker.get(job)?.reported;
   return h('button', { class: 'jb rep', type: 'button', 'aria-pressed': String(!!rep),
     title: rep ? `You reported this as “${LABEL[rep.reason] ?? rep.reason}”. Click for the issue.` : 'Should this role not be here? Report it (hybrid, office, dead link…) and an issue is opened for it.',

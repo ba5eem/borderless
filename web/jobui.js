@@ -237,7 +237,17 @@ export function jobActions(job, ctx) {
       onchange: (e) => { tracker.setOutcome(r.key, e.target.value); onChange?.(); } },
     OUTCOMES.map(([k, t]) => h('option', { value: k, selected: (r.outcome || '') === k }, t))));
   }
-  return out;
+  // On a phone only Apply, Save and the outcome show; the rest sit behind ⋯ (crowded rows).
+  const list = out.filter(Boolean);
+  for (const el of list.slice(1)) if (!el.classList.contains('save') && !el.classList.contains('outcome')) el.classList.add('jx');
+  list.push(moreToggle());
+  return list;
+}
+
+/** The ⋯ button that shows a job's other actions on a narrow screen. Shown only there (CSS). */
+export function moreToggle() {
+  return h('button', { class: 'jb jmore', type: 'button', 'aria-expanded': 'false', 'aria-label': 'More actions', title: 'More actions',
+    onclick: (e) => { const b = e.currentTarget, open = b.parentElement.classList.toggle('jopen'); b.setAttribute('aria-expanded', String(open)); b.textContent = open ? '✕' : '⋯'; } }, '⋯');
 }
 
 /** "You applied here 2 weeks ago" for a company, from the tracker (issue #76). */

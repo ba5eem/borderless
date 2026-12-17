@@ -248,26 +248,13 @@ journey('Apply only opens the posting; Mark applied is what records an applicati
   clean(problems, { outside: [/^https:\/\/jobs\.example\/globex\//] });
 });
 
-journey('reporting: a visitor gets a draft to send themselves; nothing is posted', async () => {
-  const { page, context, problems } = await app({ kv: RETURNING });
+journey('reporting: a visitor sees no Report button (#199)', async () => {
+  const { page, problems } = await app({ kv: RETURNING });
   await pick(page, 'Globex Anywhere');
   const row = aside(page).locator('.job').first();
-  await row.getByRole('button', { name: '⚑ Report' }).click();
-  const d = page.getByRole('dialog', { name: 'Report a listing' });
-  await d.getByText('Hybrid', { exact: true }).click();
-  await d.getByRole('button', { name: 'Send report' }).click();
-  const draft = d.getByRole('link', { name: 'Open the draft on GitHub ↗' });
-  await draft.waitFor();
-  const href = new URL(await draft.getAttribute('href'));
-  assert.equal(href.origin + href.pathname, `https://github.com/${REPO}/issues/new`);
-  assert.match(href.searchParams.get('title'), /^Bad listing \(hybrid\): /);
-  assert.equal(href.searchParams.get('labels'), 'from-app,bad-listing,listing:hybrid');
-  const [tab] = await Promise.all([context.waitForEvent('page'), draft.click()]);
-  await tab.close();
-  await d.getByRole('button', { name: 'Yes, I submitted it' }).click();
-  await d.getByRole('heading', { name: 'Reported' }).waitFor();
-  assert.equal(fx.filed.length, 0, 'the server filed nothing');
-  clean(problems, { outside: [/^https:\/\/github\.com\/example\/borderless\/issues\/new\?/], errors: [/status of 401/] });
+  await row.getByRole('button', { name: 'Mark applied' }).waitFor();
+  assert.equal(await row.getByRole('button', { name: '⚑ Report' }).count(), 0);
+  clean(problems, { errors: [/status of 401/] });
 });
 
 journey('reporting: the signed-in owner files an issue through the server (GitHub stubbed)', async () => {

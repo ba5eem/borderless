@@ -169,7 +169,7 @@ export function createOpportunities(ctx) {
         b ? factChips(b.facts, { profile }) : null),
       h('div', { class: 'ma' },
         jobActions(job, { tracker: ctx.tracker, openPosting: ctx.openPosting, onChange: ctx.onTracked }),
-        h('button', { class: 'jb', type: 'button', 'aria-pressed': String(hid), title: hid ? 'Show again' : 'Hide this role (this browser only)', onclick: () => { if (hid) delete ctx.mine.hidden[r.id]; else ctx.mine.hidden[r.id] = true; ctx.save(); paint(); } }, hid ? 'Unhide' : 'Hide')));
+        h('button', { class: 'jb jx', type: 'button', 'aria-pressed': String(hid), title: hid ? 'Show again' : 'Hide this role (this browser only)', onclick: () => { if (hid) delete ctx.mine.hidden[r.id]; else ctx.mine.hidden[r.id] = true; ctx.save(); paint(); } }, hid ? 'Unhide' : 'Hide')));
   }
 
   function groupBlock(g, cos) {
@@ -225,7 +225,7 @@ export function createOpportunities(ctx) {
         h('span', { class: 'grow' }),
         seg('elig', [['ok', 'Open or uncertain', 'Hide roles limited to places outside your profile'], ['yes', 'Open to you', 'Only roles open worldwide or where you work from'], ['all', 'Anywhere', 'Every role, wherever it can be done from']], 'Where you can work from'),
         seg('src', [['all', 'All listings'], ['board', 'Job boards', 'Read every hour from the employer’s job board'], ['page', 'Careers pages', 'Titles listed on a careers page, with no description']], 'Where the listing comes from'),
-        tog('remoteOnly', 'Remote only', 'Hide roles the board marks as office or hybrid'), tog('newOnly', 'New', 'Only roles first seen since your last visit'), tog('hideApplied', 'Hide applied', 'Hide roles you marked as applied')));
+        tog('newOnly', 'New', 'Only roles first seen since your last visit'), tog('hideApplied', 'Hide applied', 'Hide roles you marked as applied')));
     // Links and facts for the board roles on screen, a batch or two (links.js).
     const ids = groups.flatMap((g) => (O.open.has(g.key) ? g.roles : g.roles.slice(0, 5))).filter((r) => r.id !== null && !briefOf(r.id)).map((r) => r.id);
     if (ids.length) loadBriefs(ids).catch(() => {});
@@ -237,7 +237,7 @@ export function createOpportunities(ctx) {
       res.empty.length ? h('div', { class: 'opp-emp' }, h('div', { class: 'lbl' }, `Employers named “${O.q.trim()}” with no matching roles`), res.empty.slice(0, 12).map(emptyEmployer)) : null,
       groups.map((g) => groupBlock(g, cos)),
       !res.groups.length && !res.empty.length ? h('p', { class: 'empty' }, O.q.trim() ? `No open role or employer matches “${O.q.trim()}” with these filters.` : 'No open roles match these filters.',
-        O.q.trim() || cat !== 'all' ? [' ', h('button', { class: 'lk', type: 'button', onclick: () => { O.q = ''; input.value = ''; O.elig = 'all'; O.src = 'all'; O.remoteOnly = false; O.newOnly = false; ctx.setCat('all'); paint(); } }, 'Clear the search and filters')] : null) : null,
+        O.q.trim() || cat !== 'all' ? [' ', h('button', { class: 'lk', type: 'button', onclick: () => { O.q = ''; input.value = ''; O.elig = 'all'; O.src = 'all'; O.newOnly = false; ctx.setCat('all'); paint(); } }, 'Clear the search and filters')] : null) : null,
       res.groups.length > O.lim ? h('button', { class: 'sg more', type: 'button', onclick: () => { O.lim += 25; paint(); } }, `Show more employers (${num(res.groups.length - O.lim)} left)`) : null,
       notes.length ? h('p', { class: 'mut note', style: { margin: '10px 14px' } }, notes) : null,
       h('p', { class: 'mut note', style: { margin: '10px 14px' } }, 'No AI and no account needed. ✓ ? ✕ say whether a role is open to you, from the location line until Claude or the owner checks it (dashed). Read opens the full posting here; Apply opens it on the employer’s site.'),

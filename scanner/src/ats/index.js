@@ -31,6 +31,15 @@ export const workplaceFrom = (v) => {
   return null;
 };
 
+/** Placeholder parts some boards fill in ("BLANK,BLANK,Multiple Locations", #174) are dropped. */
+export function cleanLocation(v) {
+  const s = String(v ?? '');
+  const junk = (x) => /^(blank|null|undefined|n\/?a|-+)$/i.test(x.trim());
+  const parts = s.split(',');
+  if (!parts.some(junk)) return s; // untouched unless there is a placeholder, so nothing else changes
+  return parts.map((x) => x.trim()).filter((x) => x && !junk(x)).join(', ');
+}
+
 const uniq = (arr) => [...new Set(arr.filter(Boolean))];
 
 export const PLATFORMS = {
@@ -266,7 +275,9 @@ export const PLATFORMS = {
             url: `${base}/${site}${j.externalPath}`,
             location: j.locationsText ?? '',
             departments: [],
-            workplace: workplaceFrom(j.remoteType ?? j.locationsText),
+            // Workday says remote or hybrid in remoteType; a role with neither, at a named place,
+            // is an office role (#177).
+            workplace: workplaceFrom(j.remoteType) ?? workplaceFrom(j.locationsText) ?? (j.locationsText ? 'onsite' : null),
             description: '', // list endpoint has no body
             postedAt: null,  // only relative text ("Posted 2 Days Ago"); first_seen is used instead
             raw: { externalPath: j.externalPath, bulletFields: j.bulletFields ?? null, postedOn: j.postedOn, remoteType: j.remoteType ?? null },
@@ -434,6 +445,7 @@ export async function fetchJobs(platform, token, opts = {}) {
   if (!def) throw new Error(`Unknown platform ${platform}`);
   const jobs = await def.fetchJobs(token, opts);
   const valid = jobs.filter((j) => j.externalId && j.title);
+  for (const j of valid) j.location = cleanLocation(j.location);
   valid.total = jobs.total ?? valid.length;
   // True when the platform listed more jobs than were read (Workday and SmartRecruiters stop at 2,000).
   // A truncated list must not be used to close postings.

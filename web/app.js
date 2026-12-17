@@ -33,6 +33,7 @@ import { createPrefs } from './prefs.js';
 import { createLanding } from './landing.js';
 import { createHelpMode } from './helpmode.js';
 import { createIssueForm } from './issue.js';
+import { setReportsAllowed } from './report.js';
 import { createSearches } from './searches.js';
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -548,7 +549,7 @@ function renderAside() {
     const hiddenOffice = d ? all.filter((j) => !isRemoteRole(j)).length : 0;
     roles = h('section', { 'data-sec': 'roles', 'data-tour': 'roles' },
       h('div', { class: 'ph' }, h('h2', { class: 'h' }, `Roles · ${d ? open.length : c.open}`), h('div', { class: 'segs' },
-        tog('remoteOnly', 'Remote only', 'Hide office and hybrid roles (Borderless is remote-only)'), tog('hideApplied', 'Hide applied', 'Hide roles you marked as applied'))),
+        tog('hideApplied', 'Hide applied', 'Hide roles you marked as applied'))),
       d && Object.keys(roleCats).length > 1 ? h('select', { class: 'se sm rcat', 'aria-label': 'Role type', title: 'Show one kind of role', onchange: (e) => { S.roleCat = e.target.value; renderAside(); } },
         h('option', { value: 'all' }, `Every role type · ${all.length}`),
         CATEGORIES.filter((k) => roleCats[k.key]).map((k) => h('option', { value: k.key, selected: cat === k.key }, `${k.label} · ${roleCats[k.key]}`))) : null,
@@ -556,7 +557,7 @@ function renderAside() {
         open.slice(0, S.roleLim ?? 40).map((j) => jobRow(j, c)),
         open.length > (S.roleLim ?? 40) ? h('button', { class: 'sg more', onclick: () => { S.roleLim = (S.roleLim ?? 40) + 80; renderAside(); } }, `Show more (${open.length - (S.roleLim ?? 40)})`) : null,
         open.length ? null : h('p', { class: 'mut' }, d.open.length ? 'No roles match these toggles.' : 'No open roles right now. The matrix row shows when it usually posts.'),
-        S.remoteOnly && hiddenOffice ? h('p', { class: 'mut note' }, `${hiddenOffice} office or hybrid role${hiddenOffice === 1 ? '' : 's'} hidden. `, h('button', { class: 'lk', type: 'button', onclick: () => { S.remoteOnly = false; renderAside(); } }, 'Show them')) : null,
+        hiddenOffice ? h('p', { class: 'mut note' }, `${hiddenOffice} office or hybrid role${hiddenOffice === 1 ? '' : 's'} not listed: Borderless is remote-only.`) : null,
         hiddenLimited ? h('p', { class: 'mut note', title: 'Read from the location and the description, no AI: e.g. “Remote within the United States”. Set where you can work from in ✦ Settings.' }, `${hiddenLimited} remote role${hiddenLimited === 1 ? '' : 's'} limited to a country or region outside your profile hidden. `, h('button', { class: 'lk', type: 'button', onclick: () => { S.showLimited = true; renderAside(); } }, 'Show them')) : null,
         reportedNote(hiddenReported),
         S.showLimited ? h('p', { class: 'mut note' }, 'Showing roles limited to other countries. ', h('button', { class: 'lk', type: 'button', onclick: () => { S.showLimited = false; renderAside(); } }, 'Hide them')) : null,
@@ -735,6 +736,7 @@ function renderNote(list) {
 function render() {
   searches.track();
   issueForm.sync();
+  setReportsAllowed(!!owner?.signedIn);
   if (mobile) { mobile.update(); return; }
   const list = filtered();
   // A filter that hides the open company opens the first one it shows instead, so the
