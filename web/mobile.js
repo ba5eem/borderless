@@ -147,7 +147,10 @@ export async function startMobile(ctx) {
   const tagSeed = () => h('span', { class: 'tag part', title: 'Not yet checked by hand' }, 'Unverified');
   const tagUnk = (t = 'Unknown') => h('span', { class: 'tag unk' }, t);
   const pips = (on, n) => h('span', { class: 'pips' }, Array.from({ length: n }, (_, i) => h('i', { class: i < on ? 'on' : '' })));
-  const sec = (label, right, ...kids) => h('section', { class: 'sec' }, h('div', { class: 'sh' }, h('h2', { class: 'lbl' }, label), right ? h('div', { class: 'r' }, right) : null), ...kids);
+  // data-sec names the chart for the explain mode (helpmode.js), as in the desktop page.
+  const SEC_KEY = [['Hiring · 12', 'demand'], ['Watchlist · open', 'watch'], ['Daily changes', 'days'], ['Worldwide hiring evidence', 'evidence'], ['Company profile', 'profile'],
+    ['Recent activity', 'activity'], ['Open roles by department', 'dept'], ['Available jobs', 'roles'], ['Research evidence', 'evidence'], ['News and', 'news']];
+  const sec = (label, right, ...kids) => h('section', { class: 'sec', 'data-sec': SEC_KEY.find(([t]) => label.startsWith(t))?.[1] ?? null }, h('div', { class: 'sh' }, h('h2', { class: 'lbl' }, label), right ? h('div', { class: 'r' }, right) : null), ...kids);
   const trackMonth = () => (P().trackingSince ? P().trackingSince.slice(0, 7) : P().months.at(-1));
   const coName = (p) => p.companies.map((id) => byId().get(id)?.name ?? id).join(' / ');
   const loadingNote = () => (ai.data.error
@@ -313,7 +316,8 @@ export async function startMobile(ctx) {
     const bar = h('header', { class: 'bar flow' },
       h('div', { class: 'row' }, h('h1', { class: 'brand' }, 'BORDERLESS ', h('span', null, 'PULSE')), h('span', { class: 'm cnt' }, `${L.length}`), h('span', { class: 'grow' }),
         ctx.newJobs ? slotted('newjobs', ctx.newJobs.button) : null,
-        ctx.help ? h('button', { class: 'ib', type: 'button', 'aria-label': 'Help', onclick: () => ctx.help() }, icon('help')) : null,
+        ctx.explain ? h('button', { class: 'ib helpmode-btn', type: 'button', 'aria-label': 'Explain a chart: tap, then tap any chart', onclick: () => ctx.explain() }, icon('help'))
+          : ctx.help ? h('button', { class: 'ib', type: 'button', 'aria-label': 'Help', onclick: () => ctx.help() }, icon('help')) : null,
         h('button', { class: 'ib', type: 'button', 'aria-label': 'Settings and profile', onclick: () => openSettings() }, icon('gear'))),
       filterBlock(), h('div', { class: 'mxctl' }, sort, chartsBtn));
     const tm = trackMonth();
@@ -590,7 +594,7 @@ export async function startMobile(ctx) {
     const eligSec = sec('Worldwide hiring evidence', c.status === 'source_verified_worldwide' ? tagSeed() : tagUnk('Unverified'),
       // Dated evidence in words, no score (#143); each role below says its own reach.
       ctx.intel?.evidence(c, d),
-      h('div', { class: 'sh', style: { marginTop: '14px', marginBottom: '6px' } }, h('h3', { class: 'lbl sm' }, `Geographic eligibility · ${gTot} roles`),
+      h('div', { class: 'sh', 'data-help': 'geo', style: { marginTop: '14px', marginBottom: '6px' } }, h('h3', { class: 'lbl sm' }, `Geographic eligibility · ${gTot} roles`),
         anyReal ? h('span', { class: 'tag real', title: 'Some roles checked by Claude or the owner; the rest read from the location line' }, 'Partly checked') : h('span', { class: 'tag unk', title: 'Read from each role’s location line; not verified' }, 'Text')),
       gTot ? [h('div', { class: 'geo', role: 'img', 'aria-label': `${geo.yes} open to you, ${geo.maybe} uncertain, ${geo.no} elsewhere` },
         ['yes', 'maybe', 'no'].map((k) => (geo[k] ? h('span', { class: 'g-' + k, style: { flex: String(geo[k]) } }) : null))),
@@ -870,6 +874,9 @@ export async function startMobile(ctx) {
   return {
     update,
     go,
+    root,
+    /** The view on screen, for the explain mode (helpmode.js). */
+    view: () => (U.tab === 'opportunities' ? U.opp : U.tab === 'intelligence' ? U.intel : U.tab),
     /** What to carry to the desktop layout when the breakpoint is crossed. */
     handoff() {
       const a = root.activeElement;

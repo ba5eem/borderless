@@ -31,6 +31,7 @@ import { createNav, areaOf, viewFor, loadPrefs, popover, keepHandoff, takeHandof
 import { createSetup, startingWatch } from './setup.js';
 import { createPrefs } from './prefs.js';
 import { createLanding } from './landing.js';
+import { createHelpMode } from './helpmode.js';
 import { createSearches } from './searches.js';
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -607,6 +608,8 @@ const viewName = (v) => ({ watchlist: 'Watchlist', opportunities: 'Opportunities
   ?? [...VIEWS, ...INTEL_VIEWS].find(([k]) => k === v)?.[1] ?? v);
 const START_PAGES = Object.values(AREA_VIEWS).flat().map((v) => [v, viewName(v)]);
 const landing = createLanding({ kind: 'desktop', label: viewName, valid: (v) => START_PAGES.some(([k]) => k === v) });
+// "How is this worked out?" (#175): ? then click any chart.
+const helpMode = createHelpMode({ view: () => (mobile ? mobile.view() : S.view), roots: () => (mobile ? [mobile.root] : []), guide: () => setup?.openHelp() });
 const prefs = createPrefs({ profile: () => ai?.profile, update: (p) => ai.updateProfile(p), startField: () => landing.field(START_PAGES) });
 let setup = null;
 const personalDialogs = () => [searches.dialog, prefs.dialog, setup.dialog, setup.help];
@@ -887,7 +890,7 @@ function createDesktopNav() {
       if (area === 'applications') return [stats.button, focus.button];
       return ai?.data.status === 'running' && area !== 'opportunities' ? ai.bar : null;
     },
-    notify: [newJobs.button],
+    notify: [helpMode.button, newJobs.button],
     menu: [
       item('✦ Claude settings', 'Your Claude API key, profile, spend and backups. Optional: nothing else needs a key.', () => ai.openSettings()),
       themes.button, layout.button,
@@ -979,7 +982,7 @@ async function startPhone(app) {
   mobile = await startMobile({
     intel, app, pulse: () => P, companies: () => C, S, FILTERS, filtered: () => { searches.track(); return filtered(); }, searches, prefs, mine, save, details, detailFailed: (id) => detailFailed.has(id), loadDetail, ai, owner, tracker,
     setApplied: (job, on) => tracker.setApplied(job, on), isHidden: (job) => tracker.isHidden(job), unhide: (job) => tracker.setHidden(job, false),
-    opps, apps, stats, focus, newJobs, help: () => setup.openHelp(), handoff,
+    opps, apps, stats, focus, newJobs, help: () => setup.openHelp(), explain: () => helpMode.toggle(), handoff,
     openResearch: () => ownerTools().then(() => research?.open()),
   });
   handoff = null;

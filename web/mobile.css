@@ -395,3 +395,8 @@ textarea.note { width: 100%; min-height: 64px; margin-top: 8px; background: var(
 .tabbar .badge { top: 2px; left: calc(50% + 6px); min-width: 18px; text-align: center; font: 600 11px/18px -apple-system, BlinkMacSystemFont, sans-serif; padding: 0 5px; border-radius: 9px; background: var(--red); color: #fff; }
 .shell { padding-bottom: calc(49px + var(--sab)); }
 .prof { bottom: calc(49px + var(--sab)); }
+
+/* Explain mode (web/helpmode.js, #175): the shadow root gets its own cursor and outline. */
+:host(.helpmode) * { cursor: help !important; }
+.helpmode-lit { outline: 2px dashed var(--blue) !important; outline-offset: 2px; }
+.ib.helpmode-btn[aria-pressed=true] { color: var(--bg); background: var(--blue); border-color: var(--blue); }
