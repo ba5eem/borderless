@@ -14,7 +14,7 @@ import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { connect } from './db.js';
-import { pulseCache, openCache, labelsCache, companyDetail, listPostings, newPostings, postingDetail, postingsByIds, careersPages, careersPageText } from './api.js';
+import { pulseCache, openCache, labelsCache, companyDetail, listPostings, newPostings, postingDetail, postingsByIds, postingBriefs, careersPages, careersPageText } from './api.js';
 import { createAuth, sessionCookie, cookieName, readCookie, rateLimiter } from './auth.js';
 import { createAdmin, BadInput, NotFound, Conflict } from './admin.js';
 import { ScanBusy } from './scan.js';
@@ -229,12 +229,12 @@ export function createServer(db, { webDir = WEB_DIR, auth = createAuth(db), admi
         if (q.limit !== undefined && !/^\d{1,3}$/.test(q.limit)) return send(400, { error: 'limit is 0 to 200' });
         return send(200, await newPostings(db, { since: q.since, after: q.after, upto: q.upto, limit: q.limit }), { cache: 'no-store' });
       }
-      if (p === '/api/postings') {
+      if (p === '/api/postings' || p === '/api/postings/brief') {
         const q = Object.fromEntries(url.searchParams);
-        if (q.ids !== undefined) {
-          const ids = q.ids.split(',').filter(Boolean);
+        if (q.ids !== undefined || p === '/api/postings/brief') {
+          const ids = (q.ids ?? '').split(',').filter(Boolean);
           if (!ids.length || ids.length > 100 || !ids.every((x) => /^\d{1,18}$/.test(x))) return send(400, { error: 'ids is 1 to 100 posting ids, comma separated' });
-          return send(200, await postingsByIds(db, ids), { cache: 'public, max-age=300' });
+          return send(200, await (p === '/api/postings' ? postingsByIds : postingBriefs)(db, ids), { cache: 'public, max-age=300' });
         }
         const isIsoDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s + 'T00:00:00Z')) && new Date(s + 'T00:00:00Z').toISOString().slice(0, 10) === s;
         if (q.since && !isIsoDate(q.since)) return send(400, { error: 'since must be YYYY-MM-DD' });

@@ -451,9 +451,11 @@ export async function postingDetail(db, id) {
 export const pulseCache = () => perScan(async (db) => buildPulse(await load(db)));
 
 /**
- * Every open posting in a compact form, for the browser's free code filters (milestone 5).
- * Rows: [id, boardId, title, location, workplace, firstSeen, contentHash]; `boards` maps a
- * board id to the companies that use it.
+ * Every open posting in a compact form, for the browser's free code filters (milestone 5) and
+ * the Opportunities search (issue #150). Rows: [id, boardId, title, location, workplace,
+ * firstSeen, contentHash]; `boards` maps a board id to the companies that use it, `platforms` a
+ * board id to its job system, and `pages` a company to the roles read off its careers page
+ * without AI ([title, link or null]). Links and descriptions are fetched on demand.
  */
 async function loadOpen(db) {
   const { rows } = await db.query(
@@ -461,11 +463,21 @@ async function loadOpen(db) {
        FROM postings p JOIN boards b ON b.id = p.board_id WHERE b.active AND p.closed_on IS NULL ORDER BY p.id`,
   );
   const { rows: links } = await db.query(
-    'SELECT bc.board_id, array_agg(bc.company_id ORDER BY bc.company_id) AS companies FROM board_companies bc JOIN boards b ON b.id = bc.board_id WHERE b.active GROUP BY bc.board_id',
+    `SELECT bc.board_id, b.platform, array_agg(bc.company_id ORDER BY bc.company_id) AS companies
+       FROM board_companies bc JOIN boards b ON b.id = bc.board_id WHERE b.active GROUP BY bc.board_id, b.platform`,
+  );
+  // Careers-page roles only count for companies without a board, as in the Pulse payload.
+  const { rows: pages } = await db.query(
+    `SELECT cp.company_id, cp.roles FROM careers_pages cp JOIN companies c ON c.id = cp.company_id
+      WHERE c.removed_at IS NULL AND cp.roles IS NOT NULL AND jsonb_array_length(cp.roles) > 0
+        AND NOT EXISTS (SELECT 1 FROM board_companies bc JOIN boards b ON b.id = bc.board_id WHERE bc.company_id = cp.company_id AND b.active)
+      ORDER BY cp.company_id`,
   );
   return {
     fields: ['id', 'board', 'title', 'location', 'workplace', 'firstSeen', 'hash'],
     boards: Object.fromEntries(links.map((l) => [l.board_id, l.companies])),
+    platforms: Object.fromEntries(links.map((l) => [l.board_id, l.platform])),
+    pages: Object.fromEntries(pages.map((p) => [p.company_id, p.roles.filter((r) => r?.title).map((r) => [String(r.title), r.url || null])])),
     rows: rows.map((p) => [Number(p.id), p.board_id, p.title, p.location || null, p.workplace, p.first_seen, p.hash]),
   };
 }
@@ -523,6 +535,26 @@ export async function postingsByIds(db, ids) {
     [ids],
   );
   return { postings: rows.map((p) => ({ ...p, id: Number(p.id) })) };
+}
+
+/**
+ * Up to 100 postings by id without descriptions (issues #152, #168): the official link, the job
+ * system, the dates and the facts read from the text, for the rows a list is showing.
+ */
+export async function postingBriefs(db, ids) {
+  const { rows } = await db.query(
+    `SELECT p.id, p.url, p.posted_at::date::text AS posted_on, p.raw->>'postedOn' AS posted_text, p.first_seen::text, p.baseline,
+            p.closed_on::text, b.platform, p.title, p.location, p.workplace, ${FACT_COLS}
+       FROM postings p JOIN boards b ON b.id = p.board_id WHERE p.id = ANY($1::bigint[])`,
+    [ids],
+  );
+  await ensureFacts(db, rows);
+  return {
+    postings: rows.map((p) => {
+      const posted = postedOn(p);
+      return { id: Number(p.id), url: p.url, platform: p.platform, posted: posted.day, postedApprox: posted.approx, postedSource: posted.source, firstSeen: p.first_seen, closedOn: p.closed_on, facts: p.facts ?? null };
+    }),
+  };
 }
 
 /** Careers pages of companies without a readable board, with the hash of their current text. */

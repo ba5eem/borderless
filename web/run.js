@@ -16,14 +16,19 @@ async function getJson(url, signal) {
   return r.json();
 }
 
-/** Open postings from the server, as objects with their companies. */
+/**
+ * Open postings from the server, as objects with their companies and job system. The roles
+ * read off careers pages (company → [title, link]) ride along as the list's `pages` (#150).
+ */
 export async function loadOpen() {
   const d = await getJson('/api/open');
   const at = Object.fromEntries(d.fields.map((f, i) => [f, i]));
-  return d.rows.map((r) => ({
+  const out = d.rows.map((r) => ({
     id: r[at.id], title: r[at.title], location: r[at.location], workplace: r[at.workplace],
-    firstSeen: r[at.firstSeen], hash: r[at.hash], companies: d.boards[r[at.board]] ?? [],
+    firstSeen: r[at.firstSeen], hash: r[at.hash], companies: d.boards[r[at.board]] ?? [], platform: d.platforms?.[r[at.board]] ?? null,
   }));
+  out.pages = d.pages ?? {};
+  return out;
 }
 
 export const labelKey = (p) => `${p.id}:${p.hash}`;
@@ -79,8 +84,12 @@ export async function plan({ open, profile, profHash, labels, fits, pages }) {
   const { pages: pageList } = await getJson('/api/careers-pages');
   const needPage = pageList.filter((pg) => pg.status === 'ok' && pg.hash && pg.chars > 200 && !pages.has(`${pg.company}:${pg.hash}`));
 
-  // Guesses for the estimate: a trimmed posting is ~3,000 characters for the location check and
-  // ~5,000 for fit; about half of newly checked roles go on to fit scoring.
+  return costed({ candidates, needLabel, needFit, needPage });
+}
+
+// Guesses for the estimate: a trimmed posting is ~3,000 characters for the location check and
+// ~5,000 for fit; about half of newly checked roles go on to fit scoring.
+function costed({ candidates, needLabel, needFit, needPage, ...rest }) {
   const fitGuess = needFit.length + Math.round(needLabel.length * 0.5);
   const est = {
     labels: estimate(HAIKU, needLabel.length * 3200, needLabel.length * 250),
@@ -89,9 +98,22 @@ export async function plan({ open, profile, profHash, labels, fits, pages }) {
   };
   est.total = est.labels + est.fits + est.pages;
   return {
-    candidates, needLabel, needFit, needPage, fitGuess, est,
+    ...rest, candidates, needLabel, needFit, needPage, fitGuess, est,
+    models: { labels: HAIKU, fits: SONNET },
     needsConfirm: est.total > CONFIRM_USD || needLabel.length + fitGuess > CONFIRM_JOBS,
   };
+}
+
+/**
+ * A plan for only the roles you picked (issue #168: scoring is optional, per shortlist): their
+ * location checks and fit scores that are missing or out of date, and no careers pages. Its
+ * cost is shown before anything is sent, and it always asks first.
+ */
+export function shortlistPlan({ list, profile, profHash, labels, fits }) {
+  const needLabel = list.filter((p) => !labels.has(labelKey(p)));
+  const needFit = list.filter((p) => { const l = labels.get(labelKey(p)); return l && worthScoring(l, profile) && !fits.has(fitKey(p, profHash)); });
+  const p = costed({ candidates: list, needLabel, needFit, needPage: [], shortlist: true });
+  return { ...p, needsConfirm: true };
 }
 
 const chunks = (a, n) => Array.from({ length: Math.ceil(a.length / n) }, (_, i) => a.slice(i * n, i * n + n));

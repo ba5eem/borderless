@@ -1,14 +1,14 @@
 // The Claude layer of Pulse (milestone 5): the run bar, the settings dialog, the Matches view
 // and the worldwide/fit badges on roles. Everything personal stays in this browser.
 
-import { h, ext, fmtDay, usd, num } from './dom.js';
+import { h, ext, usd, num } from './dom.js';
 import * as store from './store.js';
 import * as vault from './vault.js';
 import { DEFAULT_PROFILE, eligibility, profileHash, passesCodeFilter, upgradeProfile } from './filters.js';
-import { loadOpen, plan as makePlan, run as runPlan, labelKey, fitKey, loadServerLabels, uploadLabels as sendLabels } from './run.js';
+import { createMatches } from './matches.js';
+import { loadOpen, shortlistPlan, plan as makePlan, run as runPlan, labelKey, fitKey, loadServerLabels, uploadLabels as sendLabels } from './run.js';
 import { makeClient, testKey, describeError } from './claude.js';
 import { CATEGORIES } from './categories.js';
-import { jobActions, appliedBefore, freshClass, ageText } from './jobui.js';
 
 const SESSION_KEY = 'borderless.apiKey';
 
@@ -27,7 +27,6 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
     lastVisit: null, spend: {}, lastRun: null,
     status: 'idle', plan: null, progress: null, message: '', abort: null,
   };
-  const M = { tier: 'good', hideApplied: true, showHidden: false, newOnly: false, lim: 60 };
   let mine = null, saveMine = () => {};
   const bar = h('div', { class: 'runbar', role: 'status', 'aria-live': 'polite' });
   const dialog = h('dialog', { class: 'settings', 'aria-label': 'Claude settings' });
@@ -334,77 +333,13 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
         h('button', { class: 'sg reset-btn', type: 'button', onclick: resetAll }, 'Reset everything…'))));
   }
 
-  // ---------- Matches view ----------
-  function matchesView() {
-    if (!A.open) return [h('p', { class: 'empty' }, 'Loading roles…')];
-    const seenSince = A.lastVisit;
-    const rows = [];
-    let hiddenN = 0;
-    for (const p of A.candidates) {
-      const fit = A.fits.get(fitKey(p, A.profHash));
-      if (!fit) continue;
-      const label = A.labels.get(labelKey(p));
-      const e = eligibility(label, A.profile);
-      if (e === 'no') continue;
-      if (M.tier === 'good' && fit.score < 80) continue;
-      if (M.tier === 'ok' && fit.score < 60) continue;
-      if (M.hideApplied && mine.applied[p.id]) continue;
-      if (!M.showHidden && (mine.hidden[p.id] || tracker.isHidden({ id: p.id }))) { hiddenN++; continue; }
-      if (M.newOnly && seenSince && p.firstSeen < seenSince) continue;
-      rows.push({ p, fit, label, e });
-    }
-    rows.sort((a, b) => b.fit.score - a.fit.score || b.p.firstSeen.localeCompare(a.p.firstSeen));
-    const checked = A.candidates.filter((p) => A.labels.has(labelKey(p))).length;
-    const seg = (key, opts) => h('span', { class: 'segs' }, opts.map(([v, t]) => h('button', { class: 'sg sm' + (M[key] === v ? ' on' : ''), 'aria-pressed': String(M[key] === v), onclick: () => { M[key] = v; M.lim = 60; onChange(); } }, t)));
-    const tog = (key, t) => h('button', { class: 'sg sm' + (M[key] ? ' on' : ''), 'aria-pressed': String(M[key]), onclick: () => { M[key] = !M[key]; M.lim = 60; onChange(); } }, t);
-
-    const item = ({ p, fit, label, e }) => {
-      const ap = !!mine.applied[p.id], hid = !!mine.hidden[p.id];
-      const isNew = seenSince && p.firstSeen >= seenSince;
-      const fr = freshClass({ firstSeen: p.firstSeen });
-      const job = { id: p.id, title: p.title, company: p.companies[0], companyName: p.companies.map(companyName).join(' / '), url: p.url ?? null, cats: p.cats ?? [] };
-      return h('div', { class: `match ${fr.cls}` + (ap ? ' ap' : '') + (hid ? ' hid' : '') },
-        h('span', { class: `score big s${fit.score >= 80 ? 'hi' : fit.score >= 60 ? 'mid' : 'lo'}`, title: `${fit.verdict} · scored by ${fit.model}` }, fit.score),
-        h('div', { class: 'mb' },
-          h('div', { class: 'mt', title: fr.tip }, h('a', { href: `/api/postings/${p.id}`, class: 'jl fresh-t', onclick: (ev) => { ev.preventDefault(); tracker.open(job, 'read'); openPosting(p.id); } }, p.title),
-            ' ', h('button', { class: 'co', onclick: () => selectCompany(p.companies[0]) }, p.companies.map(companyName).join(' / ')),
-            isNew ? h('span', { class: 'st new' }, 'new') : null),
-          h('div', { class: 'meta mut' }, whereBadge(label), ' ', p.location ?? '', h('span', { class: 'm', title: fr.tip }, ` · seen ${fmtDay(p.firstSeen)} · ${ageText(fr.age)}`), ' ', appliedBefore(tracker, p.companies[0], { exceptKey: String(p.id) })),
-          h('div', { class: 'sum' }, fit.summary),
-          h('div', { class: 'pc' },
-            fit.strengths.map((s) => h('span', { class: 'pro' }, '+ ', s)),
-            fit.gaps.map((s) => h('span', { class: 'con' }, '− ', s)))),
-        h('div', { class: 'ma' },
-          jobActions(job, { tracker, openPosting, onChange: () => { onTracked(); onChange(); } }),
-          h('button', { class: 'jb', 'aria-pressed': String(hid), title: hid ? 'Show again' : 'Hide this role', onclick: () => { if (hid) delete mine.hidden[p.id]; else mine.hidden[p.id] = true; saveMine(); onChange(); } }, hid ? 'Unhide' : 'Hide')));
-    };
-
-    // Roles Claude read from careers pages: no fit score (no description), shown if open to you.
-    const pageItems = [];
-    for (const [key, v] of A.pages) {
-      const [company, hash] = key.split(':');
-      if (A.currentPageHash?.(company) !== hash) continue;
-      for (const r of v.roles) {
-        const e = eligibility(r, A.profile);
-        if (e === 'no') continue;
-        pageItems.push(h('div', { class: 'match page' },
-          h('span', { class: 'score big sna', title: 'Not scored: careers pages give no description' }, '–'),
-          h('div', { class: 'mb' }, h('div', { class: 'mt' }, ext(v.url, r.title) ?? r.title, ' ', h('button', { class: 'co', onclick: () => selectCompany(company) }, companyName(company))),
-            h('div', { class: 'meta mut' }, whereBadge({ ...r, timezone: '', confidence: 'read from careers page', model: v.model }), ' ', r.location, r.team ? ` · ${r.team}` : ''))));
-      }
-    }
-
-    return [
-      h('div', { class: 'mhead' },
-        h('div', null, h('strong', null, `${num(rows.length)} roles`), h('span', { class: 'mut' }, ` · ${num(A.open.length)} open → ${num(A.candidates.length)} pass your title filters → ${num(checked)} location-checked → ${summary()}`)),
-        h('div', { class: 'mctl' }, seg('tier', [['good', '80+'], ['ok', '60+'], ['all', 'All scored']]), tog('newOnly', 'New since last visit'), tog('hideApplied', 'Hide applied'), tog('showHidden', 'Show hidden'))),
-      rows.length ? rows.slice(0, M.lim).map(item) : h('p', { class: 'empty' }, A.fits.size ? 'No roles match these filters.' : A.apiKey ? 'Nothing scored yet. Run Claude from the bar above.' : 'Add your Claude API key (✦ Settings) to score roles against your profile.'),
-      rows.length > M.lim ? h('button', { class: 'sg more', onclick: () => { M.lim += 60; onChange(); } }, `Show 60 more of ${num(rows.length - M.lim)}`) : null,
-      hiddenN ? h('p', { class: 'mut note', style: { margin: '10px 14px' } }, `${num(hiddenN)} role${hiddenN === 1 ? '' : 's'} you hid or reported, hidden. `,
-        h('button', { class: 'lk', type: 'button', onclick: () => { M.showHidden = true; M.lim = 60; onChange(); } }, 'Show them')) : null,
-      pageItems.length ? [h('h3', { class: 'h', style: { margin: '18px 14px 4px' } }, `From careers pages · ${pageItems.length}`), pageItems] : null,
-    ];
-  }
+  // ---------- Matches view (matches.js, issue #168) ----------
+  const matches = createMatches({
+    state: () => A, whereBadge, companyName, selectCompany, openPosting, openSettings, tracker, mine: () => mine, saveMine: () => saveMine(), onChange, onTracked, summary,
+    preview: (list) => shortlistPlan({ list, profile: A.profile, profHash: A.profHash, labels: A.labels, fits: A.fits }),
+    runPlan: (p) => { if (!A.apiKey || A.status === 'running') return; A.plan = p; start(); },
+  });
+  const matchesView = () => matches.view();
 
   // A posting's full text in a dialog, so you can read it before applying.
   const postingDialog = h('dialog', { class: 'settings posting' });
