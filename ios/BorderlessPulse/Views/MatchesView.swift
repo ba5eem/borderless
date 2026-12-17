@@ -2,7 +2,6 @@ import SwiftUI
 
 struct MatchesView: View {
     @Environment(AppStore.self) private var store
-    @State private var elig = "ok"          // ok = open or uncertain, yes, maybe, all
     @State private var sort = "best"
     @State private var newOnly = false
     @State private var hideApplied = false
@@ -14,11 +13,12 @@ struct MatchesView: View {
 
     var body: some View {
         let cand = store.candidates(store.filtered)
-        let all = cand.map { Row(p: $0, b: store.badges($0.id, location: $0.location, workplace: $0.workplace)) }
-        let yes = all.filter { $0.b.you == .yes }.count, maybe = all.filter { $0.b.you == .maybe }.count
+        // Worldwide first: the Where filter, as in the web app (web/where.js).
+        let hidden = store.whereHidden(cand.map { (id: $0.id, location: $0.location, workplace: $0.workplace, limit: $0.limit) })
+        let all = cand.filter { store.whereShows($0.id, location: $0.location, workplace: $0.workplace, limit: $0.limit) }
+            .map { Row(p: $0, b: store.badges($0.id, location: $0.location, workplace: $0.workplace)) }
         let since = store.pulse?.trackingSince ?? ""
         let rows = all.filter { r in
-            switch elig { case "yes": if r.b.you != .yes { return false }; case "maybe": if r.b.you != .maybe { return false }; case "all": break; default: if r.b.you == .no { return false } }
             if hideApplied && store.marks.applied.contains(r.p.id) { return false }
             if !showHidden && store.marks.hidden.contains(r.p.id) { return false }
             if newOnly && !(r.p.firstSeen > since) { return false }
@@ -40,15 +40,9 @@ struct MatchesView: View {
                         Text(num(rows.count)).font(.system(size: 36, weight: .semibold).width(.condensed)).monospacedDigit()
                         Text("matching roles").font(T.sans(15, .medium)).foregroundStyle(T.blue)
                     }
-                    Text("\(num(cand.count)) title match → \(num(cand.count - yes - maybe)) elsewhere → 0 checked by Claude").font(T.mono(11)).foregroundStyle(T.mut)
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 6) {
-                            Chip(text: "Open or uncertain", count: yes + maybe, on: elig == "ok", small: true) { elig = "ok" }
-                            Chip(text: "Open to you", count: yes, on: elig == "yes", small: true) { elig = "yes" }
-                            Chip(text: "Uncertain", count: maybe, on: elig == "maybe", small: true) { elig = "maybe" }
-                            Chip(text: "All", count: cand.count, on: elig == "all", small: true) { elig = "all" }
-                        }.padding(.horizontal, T.pad)
-                    }.padding(.horizontal, -T.pad)
+                    Text("\(num(cand.count)) title match → \(num(cand.count - all.count)) hidden by Where → 0 checked by Claude").font(T.mono(11)).foregroundStyle(T.mut)
+                    WhereBar(hidden: hidden)
+                    if let note = whereNote(hidden, store.mine.profile) { Hint(note) }
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 6) {
                             Menu {
@@ -68,7 +62,7 @@ struct MatchesView: View {
 
                 ForEach(rows) { r in JobCard(p: r.p, b: r.b) { posting = r.p } }
                 if rows.isEmpty {
-                    Text(cand.isEmpty ? "No roles pass your title filters at the companies shown." : "No roles match these toggles.")
+                    Text(cand.isEmpty ? "No roles pass your title filters at the companies shown." : all.isEmpty ? "No worldwide roles here yet. The + chips add US-only roles, roles limited to your country and roles that do not say where." : "No roles match these toggles.")
                         .font(T.sans(14)).foregroundStyle(T.mut).frame(maxWidth: .infinity).padding(28)
                 }
                 Hint("Dashed badges come from the location text only. With your Claude key, each posting’s full text is checked and scored against your profile.").padding(T.pad)

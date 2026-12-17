@@ -93,7 +93,7 @@ final class Research {
                         guard let u = Self.canonicalUrl(j.url), !j.title.isEmpty else { continue }
                         guard let mode = Self.classify(j, profile) else { bad += 1; continue }
                         if !j.company.isEmpty { companies[j.company.lowercased()] = ["name": j.company, "website": j.company_website] }
-                        let wanted = mode == "worldwide" || (mode == "us" && profile.usAuthorized)
+                        let wanted = mode == "worldwide" || (mode == "us" && profile.where.us)
                         guard wanted, seen.insert(u).inserted else { continue }
                         j.provider = ticket.name; j.mode = mode
                         kept.append(j)
