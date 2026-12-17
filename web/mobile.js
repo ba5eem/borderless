@@ -434,6 +434,10 @@ export async function startMobile(ctx) {
   function watchView() {
     const p = P();
     const W = companies().filter((c) => mine.watch[c.id]).sort((a, b) => (b.open ?? -1) - (a.open ?? -1) || a.name.localeCompare(b.name));
+    if (ctx.intel) {
+      return h('div', { class: 'view' }, h('header', { class: 'bar' }, h('div', { class: 'row' }, h('h1', { class: 'ttl' }, 'Watchlist', h('span', { class: 'm' }, `${W.length} companies`)), h('span', { class: 'grow' }),
+        h('span', { class: 'asof' }, fmtDay(p.asOf)))), ctx.intel.mobile());
+    }
     W.forEach((c) => loadDetail(c.id));
     const max = Math.max(1, ...W.map((c) => c.open ?? 0));
     const today = (c) => (c.daily ? c.daily.at(-1) : [0, 0]);
@@ -477,7 +481,6 @@ export async function startMobile(ctx) {
   // ---------- COMPANY PROFILE ----------
   const profEl = h('div', { class: 'prof', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Company profile' });
   let profId = null;
-  function eligScore(c) { return c.status === 'source_verified_worldwide' ? (c.conf === 'medium' ? 70 : 50) : c.status === 'requires_verification' ? 20 : 10; }
   function renderProfile() {
     const c = byId().get(profId);
     if (!c) { profEl.replaceChildren(h('p', { class: 'empty' }, 'Company not found.')); return; }
@@ -510,8 +513,8 @@ export async function startMobile(ctx) {
     roles.forEach((j) => { const e = eligOf(j); geo[e.you]++; if (e.l.src !== 'text') anyReal = true; });
     const gTot = roles.length;
     const eligSec = sec('Worldwide hiring evidence', c.status === 'source_verified_worldwide' ? tagSeed() : tagUnk('Unverified'),
-      h('div', { class: 'sig' }, h('span', null, 'Worldwide eligibility'), h('span', { class: 'ln' }, h('span', { style: { width: eligScore(c) + '%' } })), h('span', { class: 'v' }, eligScore(c) + '%')),
-      h('div', { class: 'sig' }, h('span', null, 'Evidence age'), c.updated ? h('span', { class: 'ln' }, h('span', { style: { width: Math.max(5, 100 - (+p.asOf.slice(0, 4) - +c.updated.slice(0, 4)) * 12) + '%' } })) : h('span', { class: 'ln unk' }), h('span', { class: 'v' }, c.updated ? c.updated.slice(0, 4) : 'n/a')),
+      // Dated evidence in words, no score (#143); each role below says its own reach.
+      ctx.intel?.evidence(c, d),
       h('div', { class: 'sh', style: { marginTop: '14px', marginBottom: '6px' } }, h('h3', { class: 'lbl sm' }, `Geographic eligibility · ${gTot} roles`),
         anyReal ? h('span', { class: 'tag real', title: 'Some roles checked by Claude or the owner; the rest read from the location line' }, 'Partly checked') : h('span', { class: 'tag unk', title: 'Read from each role’s location line; not verified' }, 'Text')),
       gTot ? [h('div', { class: 'geo', role: 'img', 'aria-label': `${geo.yes} open to you, ${geo.maybe} uncertain, ${geo.no} elsewhere` },
@@ -611,7 +614,7 @@ export async function startMobile(ctx) {
     const e = eligOf(j);
     return h('div', { class: 'role' },
       safeUrl(j.url) ? h('a', { class: 'rt', href: j.url, target: '_blank', rel: 'noopener noreferrer' }, j.title, icon('ext')) : h('span', { class: 'rt' }, j.title),
-      h('div', { class: 'rm' }, h('span', null, j.location || 'Location not given'),
+      h('div', { class: 'rm' }, h('span', null, j.location || 'Location not given'), ctx.intel?.reach(j, c),
         j.posted || j.url ? (() => { const pl = postedLabel(j); return h('span', { class: 'm', title: pl.tip }, '· ' + pl.text); })() : null,
         j.state && j.state !== 'open' ? h('span', { class: 'st ' + j.state }, j.state === 'closed' ? 'closed ' + fmtDay(j.closedOn) : j.state) : null),
       h('div', { class: 'rb' }, eligBadges(e, true),
@@ -735,6 +738,7 @@ export async function startMobile(ctx) {
   const hostEl = h('div', { class: 'mb-host' });
   const root = hostEl.attachShadow({ mode: 'open' });
   const css = h('link', { rel: 'stylesheet', href: 'mobile.css' });
+  root.append(h('link', { rel: 'stylesheet', href: 'intel.css' })); // Watchlist, Compare, Trends, Skills (intel.js)
   const cssReady = new Promise((r) => { css.onload = r; css.onerror = r; });
   root.append(css);
   ai.bar.setAttribute('slot', 'run');

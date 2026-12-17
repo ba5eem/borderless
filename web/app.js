@@ -23,6 +23,8 @@ import { createThemes } from './themes.js';
 import { createStats } from './stats.js';
 import { createViews, VIEWS } from './views.js';
 import { startMobile } from './mobile.js';
+import { createIntel, INTEL_VIEWS } from './intel.js';
+import { companyEvidence, evidenceShort } from './evidence.js';
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const SIZES = ['1-10', '11-50', '51-250', '251-1000', '1001-5000', '5001-10000', '10000+', 'unknown'];
@@ -218,7 +220,9 @@ function demandPanel(list) {
 }
 
 function watchPanel() {
-  const rows = C.filter((c) => mine.watch[c.id]).sort((a, b) => (b.open ?? -1) - (a.open ?? -1) || a.name.localeCompare(b.name)).slice(0, 8);
+  // New roles first, so a small employer's first vacancy is not hidden behind big ones (#153).
+  const all = C.filter((c) => mine.watch[c.id]).sort((a, b) => (b.new7 ?? 0) - (a.new7 ?? 0) || (b.open ?? -1) - (a.open ?? -1) || a.name.localeCompare(b.name));
+  const rows = all.slice(0, 8);
   const max = Math.max(1, ...rows.map((c) => c.open ?? 0));
   return h('section', { 'aria-label': 'Watchlist', 'data-sec': 'watch' },
     h('div', { class: 'ph' }, h('h2', { class: 'h' }, 'Watchlist · open roles now'), h('span', { class: 'r' },
@@ -233,7 +237,8 @@ function watchPanel() {
         h('span', { class: 'track' }, h('span', { style: { width: c.open ? Math.max(2, c.open / max * 100) + '%' : '0' } })),
         h('span', { class: 'm n' }, c.open ?? '?'),
         h('span', { class: 'm n nw' }, c.new7 ? '+' + c.new7 : '')))) : h('p', { class: 'mut note' }, 'Star a company (★ Watch) to follow it here.'),
-    h('div', { class: 'mut note' }, 'Open roles on each company’s own job board; green = new this week. Saved in this browser only.'));
+    h('div', { class: 'mut note' }, 'Open roles on each company’s own job board; green = new this week. Saved in this browser only. ',
+      all.length ? h('button', { class: 'lk', type: 'button', onclick: () => set({ view: 'watchlist' }) }, all.length > rows.length ? `All ${all.length} and what changed →` : 'What changed →') : null));
 }
 
 function daysPanel(list) {
@@ -278,7 +283,7 @@ function matrix(list) {
     // The whole row opens the company (issue #59); the name stays a real button for keyboards.
     return h('tr', { class: (c.id === S.sel ? 'sel ' : '') + (mine.watch[c.id] ? 'w ' : '') + statusCls(c), onclick: (e) => { if (!e.target.closest('button, a')) select(c.id); } },
       h('th', { scope: 'row' }, h('button', { class: 'rn', onclick: () => select(c.id), title: `${c.name} · ${STATUS[c.status]?.label ?? 'status unknown'}${c.conf ? `, ${c.conf} confidence` : ''}. Click for details.` }, h('span', { class: 'cg' }), h('span', { class: 't' }, c.name), flagEl(c.hq))),
-      h('td', { class: 'pad', title: `${f.tip}. A longer bar is more recent.` }, h('div', { class: 'fr ' + f.cls }, h('span', { style: { width: f.w + '%' } }))),
+      h('td', { class: 'pad', title: `${f.tip}. A longer bar is more recent. ${companyEvidence(c, P.asOf).notes.join(' ')}` }, h('div', { class: 'fr ' + f.cls }, h('span', { style: { width: f.w + '%' } })), h('div', { class: 'evy m' }, c.updated ? `${c.updated.slice(0, 4)}${c.conf ? ' · ' + c.conf : ''}` : c.status ? 'undated' : 'none')),
       h('td', { class: 'c', title: c.size === 'unknown' ? 'Company size not known' : `Size: ${c.size} employees` }, pips(c.sizeIdx === 7 ? 0 : c.sizeIdx + 1, 7)),
       h('td', { class: 'c', title: !mine.stack.length ? 'Add your stack in ✦ Settings to see the overlap' : c.tech.length ? `${c.overlap.length} of your stack tags: ${c.overlap.join(', ') || 'none'}` : 'No stack data for this company' }, pips(c.overlap.length, 4, 'op')),
       P.months.map((ym, i) => {
@@ -322,9 +327,6 @@ function profileTag(c) {
   return h('span', { class: 'tag ' + cls, title: tip }, `${how} · ${where}`);
 }
 
-function eligibility(c) {
-  return c.status === 'source_verified_worldwide' ? (c.conf === 'medium' ? 70 : 50) : c.status === 'requires_verification' ? 20 : 10;
-}
 function signal(label, val, w, how, what) {
   const known = val !== null && val !== undefined;
   return h('div', { title: `${what}. ${known ? how : 'Unknown: not filled with a guess.'}` },
@@ -349,7 +351,7 @@ function jobRow(j, c) {
         where || 'Location not given',
         (() => { const pl = postedLabel(j); return pl.source ? [' · ', h('span', { class: 'm age', title: `${pl.tip} ${fr.tip}` }, pl.text, ' · ', ageText(fr.age))] : [' · ', h('span', { class: 'm', title: pl.tip }, pl.text)]; })(),
         j.state !== 'open' ? [' ', h('span', { class: 'st ' + j.state, title: j.state === 'new' ? 'Appeared in the last 30 days' : j.state === 'reopened' ? 'Closed, then posted again' : 'No longer on the board' }, j.state === 'closed' ? 'closed ' + fmtDay(j.closedOn) : j.state)] : null,
-        ' ', catChips(j.cats)),
+        ' ', catChips(j.cats), ' ', intel?.reach(j, c)),
       factChips(j.facts, { profile: ai?.profile })),
     h('div', { class: 'jbs' },
       owner?.signedIn ? h('button', { class: 'jb', title: 'Read it and correct where it can be done from', onclick: () => ai.openPosting(j.id) }, 'Label') : null,
@@ -412,7 +414,7 @@ function renderAside() {
   }
   const d = details.get(c.id);
   const failed = !d && detailFailed.has(c.id), wait = failed ? 'Could not load' : 'Loading…';
-  const watched = !!mine.watch[c.id], f = freshness(c), st = STATUS[c.status];
+  const watched = !!mine.watch[c.id], f = freshness(c);
   const dept = c.depts ? P.depts.map((x, k) => ({ ...x, n: c.depts[k] })).filter((x) => x.n) : [];
   const dTot = sum(dept.map((x) => x.n));
   globe.focus(c.hq, c.hq ? [c.hq.city, c.hq.country].filter(Boolean).join(', ') : '');
@@ -434,10 +436,11 @@ function renderAside() {
         h('div', { class: 'links' }, ext(c.site, host(c.site)), ext(c.careers, 'Careers'),
           safeUrl(c.culture) ? h('a', { href: safeUrl(c.culture), target: '_blank', rel: 'noopener noreferrer', title: 'How the company says it works: its culture, values or about page' }, 'Culture') : null,
           c.aliases.length ? h('span', { class: 'mut' }, 'aka ' + c.aliases.join(', ')) : null),
-        h('div', { class: 'hq mut', title: c.hq ? `Headquarters, from Wikidata (${c.hq.wikidata})` : 'Headquarters not known' }, c.hq ? `HQ · ${[c.hq.city, c.hq.country].filter(Boolean).join(', ')}` : 'HQ · not known'),
-        h('button', { class: 'jb', 'aria-pressed': String(watched), title: watched ? 'Remove from your watchlist' : 'Add to your watchlist (this browser only)', onclick: () => { if (watched) delete mine.watch[c.id]; else mine.watch[c.id] = true; save(); render(); } }, `★ ${watched ? 'Watching' : 'Watch'}`)),
+        h('div', { class: 'hq mut', title: c.hq ? `Headquarters, from Wikidata (${c.hq.wikidata}). Where the company is registered, not where it hires.` : 'Headquarters not known' }, c.hq ? `HQ · ${[c.hq.city, c.hq.country].filter(Boolean).join(', ')} · context only` : 'HQ · not known'),
+        h('span', { class: 'wbtns' }, h('button', { class: 'jb', 'aria-pressed': String(watched), title: watched ? 'Remove from your watchlist' : 'Add to your watchlist (this browser only)', onclick: () => { if (watched) delete mine.watch[c.id]; else mine.watch[c.id] = true; save(); render(); } }, `★ ${watched ? 'Watching' : 'Watch'}`), intel?.compare.toggleButton(c.id))),
       globe.el),
-    h('div', { class: 'stat ' + statusCls(c), title: `${st?.label ?? 'Unknown'}: ${c.status === 'source_verified_worldwide' ? 'a source says this company hires worldwide' : c.status === 'likely_region_restricted' ? 'evidence suggests hiring is limited to some regions' : 'only a list says it hires worldwide; not yet checked'}. Confidence: ${c.conf ?? 'unknown'}.` }, h('span', { class: 'cg' }), h('strong', null, st?.label ?? 'Unknown'), h('span', { class: 'mut' }, `· ${c.conf ?? 'unknown'} confidence`)),
+    // Company hiring policy with its dated source, next to Watch; each role says its own reach (#143).
+    h('div', { class: 'stat ' + statusCls(c) }, h('span', { class: 'cg' }), intel?.evidence(c, d)),
     h('div', { class: 'applyvia' },
       c.ats.length ? h('span', { class: 'fx ats', title: c.tracked === 'board' ? 'Read nightly from this job system; you apply through it' : 'Seen in the careers link' }, 'Applies via ', c.ats.map((k) => PLATFORM[k] ?? k).join(', '))
         : h('span', { class: 'fx', title: 'No known job system: applications go through the company’s own careers page' }, 'Applies on its careers page'),
@@ -493,17 +496,11 @@ function renderAside() {
   }
 
   const hasBoard = c.tracked === 'board';
-  const signals = h('section', { 'data-sec': 'signals' },
-    h('div', { class: 'ph' }, h('h2', { class: 'h' }, 'Signals'), h('span', { class: 'mut', style: { fontSize: '11.5px' }, title: 'Signals with real data; the rest are shown as unknown, never guessed' }, `${4 - (c.fit === null) - !hasBoard * 2}/7 known`)),
-    h('div', { class: 'sig' },
-      signal('Worldwide eligibility', eligibility(c), eligibility(c), 'From the seed evidence, not yet re-checked.', 'How likely you can be hired from anywhere'),
-      signal('Open roles now', hasBoard ? c.open : null, Math.min(100, Math.log2(1 + c.open) / Math.log2(65) * 100), 'Open on the job board tonight.', 'How many roles are open'),
-      signal('New roles, 30 days', hasBoard ? c.new30 : null, Math.min(100, Math.log2(1 + c.new30) / Math.log2(33) * 100), 'Appeared after tracking began.', 'How fast it is adding roles'),
-      signal('Stack fit', c.fit, c.fit, 'Stack tags vs. yours.', 'How well its tech matches yours'),
-      signal('Hiring consistency', null, 0, '', 'Whether it hires steadily month to month (needs months of history)'),
-      signal('Financial health', null, 0, '', 'Funding and revenue signals (later)'),
-      signal('Growth', null, 0, '', 'Headcount trend (later)')),
-    h('div', { class: 'mut note' }, 'Dashed = unknown, not guessed. Consistency needs months of history; health and growth come later (milestone 8).'));
+  // Hiring consistency from observed months replaces the eligibility score and the placeholders (#143, #160).
+  const signals = intel.consistency(c, { sec: 'signals', title: 'Signals', before: h('div', { class: 'sig' },
+    signal('Open roles now', hasBoard ? c.open : null, Math.min(100, Math.log2(1 + c.open) / Math.log2(65) * 100), 'Open on the job board tonight.', 'How many roles are open'),
+    signal('New roles, 30 days', hasBoard ? c.new30 : null, Math.min(100, Math.log2(1 + c.new30) / Math.log2(33) * 100), 'Appeared after tracking began.', 'How fast it is adding roles'),
+    signal('Stack fit', c.fit, c.fit, 'Stack tags vs. yours.', 'How well its tech matches yours')) });
 
   let roles = null;
   if (hasBoard) {
@@ -542,7 +539,6 @@ function renderAside() {
   const evidence = h('section', { 'data-sec': 'evidence' },
     h('h2', { class: 'h' }, 'Evidence'),
     h('p', { class: 'src' }, c.basis ?? '', ' ', ext(c.ev, 'Open source')),
-    c.quote ? h('p', { class: 'src mut' }, `“${c.quote}”`) : null,
     c.flags.map((k) => h('div', { class: 'flag' }, h('span', null, '▲'), h('span', null, FLAGS[k] ?? k))),
     d?.boards?.length ? h('div', { class: 'boards' }, h('div', { class: 'lbl' }, 'Read nightly from'), d.boards.map((b) =>
       h('div', null, h('span', null, `${PLATFORM[b.platform] ?? b.platform} · `, h('span', { class: 'm' }, b.token), b.sharedWith.length ? h('span', { class: 'mut' }, ` (shared with ${b.sharedWith.join(', ')})`) : null),
@@ -573,8 +569,21 @@ async function loadDetail(id, { retry = false } = {}) {
 }
 
 // ---------- app ----------
-let topEl, mainEl, viewEl, noteEl, ai = null, owner = null, tour = null, layout = null, newJobs = null, stats = null, focus = null, research = null, mobile = null;
-const views = createViews({ select: (id) => select(id), isWatched: (id) => !!mine.watch[id], selected: () => S.sel, more: () => render(), monthLabel: (i) => monLabel(P.months[i]) });
+let topEl, mainEl, viewEl, noteEl, intel = null, ai = null, owner = null, tour = null, layout = null, newJobs = null, stats = null, focus = null, research = null, mobile = null;
+const views = createViews({ select: (id) => select(id), isWatched: (id) => !!mine.watch[id], selected: () => S.sel, more: () => render(), monthLabel: (i) => monLabel(P.months[i]), evidence: (c) => evidenceShort(companyEvidence(c, P.asOf)) });
+/** Watchlist, Compare, Trends, Skills and the panel's evidence and consistency (intel.js). */
+function startIntel(rerender) {
+  intel = createIntel({ companies: () => C, pulse: () => P, mine, save, details, loadDetail, tracker, profile: () => ai?.profile, select: (id) => (mobile ? mobile.open(id) : select(id)), rerender });
+  // A shared comparison link carries public company ids only (#159); it opens Compare.
+  const q = new URLSearchParams(location.search);
+  if (q.has('compare')) {
+    if (intel.compare.fromLink(q.get('compare'))) S.view = 'compare';
+    q.delete('compare');
+    const rest = q.toString();
+    history.replaceState(null, '', location.pathname + (rest ? `?${rest}` : '') + location.hash);
+  }
+  return intel.load();
+}
 // Phones and small tablets get the mobile layout (mobile.js) over the same state. Crossing the
 // breakpoint reloads the page in the other layout, keeping the filters for this tab.
 const MOBILE_Q = window.matchMedia('(max-width: 820px)');
@@ -652,10 +661,11 @@ function render() {
   topEl.style.setProperty('--top-cols', panels.map(([id]) => (id === 'demand' ? 'minmax(0, 1.35fr)' : 'minmax(0, 1fr)')).join(' '));
   topEl.replaceChildren(...panels.map(([, make]) => make()));
   layout.decorate(topEl, 'top');
-  viewEl.replaceChildren(...[...VIEWS, ['matches', '✦ Matches', 'Roles Claude scored against your profile (needs your API key)']].map(([k, t, tip]) =>
-    h('button', { class: 'sg sm' + (S.view === k ? ' on' : ''), 'aria-pressed': String(S.view === k), title: tip, onclick: () => set({ view: k }) }, t)));
-  mainEl.setAttribute('aria-label', S.view === 'matches' ? 'Roles matched to your profile' : VIEWS.find(([k]) => k === S.view)?.[2] ?? 'Company hiring matrix');
-  const body = S.view === 'matches' && ai ? ai.matchesView() : views[S.view] ? views[S.view](list) : matrix(list);
+  // Watchlist, Compare, Trends and Skills (intel.js) sit next to the other views until #147.
+  viewEl.replaceChildren(...[...VIEWS, ...INTEL_VIEWS, ['matches', '✦ Matches', 'Roles Claude scored against your profile (needs your API key)']].map(([k, t, tip]) =>
+    h('button', { class: 'sg sm' + (S.view === k ? ' on' : ''), 'aria-pressed': String(S.view === k), title: tip, onclick: () => set({ view: k }) }, intel ? intel.label(k, t) : t)));
+  mainEl.setAttribute('aria-label', S.view === 'matches' ? 'Roles matched to your profile' : [...VIEWS, ...INTEL_VIEWS].find(([k]) => k === S.view)?.[2] ?? 'Company hiring matrix');
+  const body = S.view === 'matches' && ai ? ai.matchesView() : intel?.views[S.view] ? intel.views[S.view](list) : views[S.view] ? views[S.view](list) : matrix(list);
   mainEl.replaceChildren(...[body].flat(Infinity).filter(Boolean));
   renderAside();
 }
@@ -711,6 +721,7 @@ async function start() {
   owner = createOwner({ companyName, selectCompany: (id) => select(id), reloadPulse, uploadLabels: (o) => ai.uploadLabels(o), onChange: () => { render(); ownerTools(); } });
   ai = createAI({ companyName, selectCompany: (id) => select(id), onChange: () => render(), owner, tracker, onTracked: () => syncApplied() });
   ai.setPageHashLookup((id) => C.find((c) => c.id === id)?.page?.hash);
+  await startIntel(() => render()).catch(() => {});
   topEl = h('div', { class: 'top' });
   viewEl = h('div', { class: 'segs', role: 'group', 'aria-label': 'View' });
   noteEl = h('div', { class: 'fnote', role: 'status', hidden: true });
@@ -777,7 +788,8 @@ async function startPhone(app) {
   owner = createOwner({ companyName, selectCompany: openCompany, reloadPulse, uploadLabels: (o) => ai.uploadLabels(o), onChange: () => render() });
   ai = createAI({ companyName, selectCompany: openCompany, onChange: () => render(), owner, tracker, onTracked: () => syncApplied() });
   ai.setPageHashLookup((id) => C.find((c) => c.id === id)?.page?.hash);
-  mobile = await startMobile({ app, pulse: () => P, companies: () => C, S, FILTERS, filtered, mine, save, details, detailFailed: (id) => detailFailed.has(id), loadDetail, ai, owner, setApplied: (job, on) => tracker.setApplied(job, on), isHidden: (job) => tracker.isHidden(job), unhide: (job) => tracker.setHidden(job, false) });
+  await startIntel(() => mobile?.update()).catch(() => {});
+  mobile = await startMobile({ intel, app, pulse: () => P, companies: () => C, S, FILTERS, filtered, mine, save, details, detailFailed: (id) => detailFailed.has(id), loadDetail, ai, owner, setApplied: (job, on) => tracker.setApplied(job, on), isHidden: (job) => tracker.isHidden(job), unhide: (job) => tracker.setHidden(job, false) });
   await owner.init().catch(() => {});
   render();
   ai.init(mine, () => { save(); C = C.map((c) => derive(c)); }).catch((e) => console.error(e));
