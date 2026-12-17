@@ -28,7 +28,7 @@ svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-widt
 .shell { min-height: 100dvh; padding-bottom: calc(var(--tab) + var(--sab)); padding-left: var(--sal); padding-right: var(--sar); }
 .view { animation: vin .16s ease-out; }
 @keyframes vin { from { opacity: 0; transform: translateY(4px); } }
-.tabbar { position: fixed; z-index: 20; left: 0; right: 0; bottom: 0; height: calc(var(--tab) + var(--sab)); padding: 0 var(--sar) var(--sab) var(--sal);
+.tabbar { position: fixed; z-index: 35; left: 0; right: 0; bottom: 0; height: calc(var(--tab) + var(--sab)); padding: 0 var(--sar) var(--sab) var(--sal);
   display: grid; grid-template-columns: repeat(4, 1fr); background: var(--bar); border-top: 1px solid var(--line); }
 .tabbar button { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; color: var(--mut);
   font: 500 10px/1 var(--mono); letter-spacing: .07em; text-transform: uppercase; }
@@ -240,7 +240,8 @@ a.ab { text-decoration: none; } .ab.apply { color: var(--blue); border-color: va
 .feed .c { color: var(--mut); font-size: 12px; }
 
 /* ---------- company profile (full screen) ---------- */
-.prof { position: fixed; inset: 0; z-index: 30; background: var(--bg); overflow-y: auto; overscroll-behavior: contain; padding: 0 var(--sar) calc(24px + var(--sab)) var(--sal);
+/* Stops above the tab bar, which stays on top, so every area is one tap away from a profile (#180). */
+.prof { position: fixed; inset: 0 0 calc(var(--tab) + var(--sab)) 0; z-index: 30; background: var(--bg); overflow-y: auto; overscroll-behavior: contain; padding: 0 var(--sar) 24px var(--sal);
   transform: translateX(100%); visibility: hidden; transition: transform .24s cubic-bezier(.2, .8, .2, 1), visibility 0s linear .24s; }
 .prof.open { transform: none; visibility: visible; transition: transform .24s cubic-bezier(.2, .8, .2, 1), visibility 0s; }
 .pbar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 8px; padding: calc(var(--sat) + 8px) var(--pad) 8px 6px; background: var(--bg); border-bottom: 1px solid var(--line); }
