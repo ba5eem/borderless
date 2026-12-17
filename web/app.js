@@ -95,8 +95,14 @@ function syncApplied() {
   mine.applied = a;
   save();
 }
+// The watchlist, hidden companies and notes are written when you change them: a timer still
+// pending when the page is reloaded or closed never runs. Only typing a note waits for a pause
+// (save.soon), and that is written when the page goes away or is hidden.
 let saveTimer = null;
-const save = () => { clearTimeout(saveTimer); saveTimer = setTimeout(() => store.put('kv', 'mine', { ...mine }).catch(() => {}), 300); };
+const save = () => { clearTimeout(saveTimer); saveTimer = null; return store.put('kv', 'mine', { ...mine }).catch(() => {}); };
+save.soon = () => { clearTimeout(saveTimer); saveTimer = setTimeout(save, 300); };
+addEventListener('pagehide', () => { if (saveTimer) save(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && saveTimer) save(); });
 
 const sum = (a) => a.reduce((x, y) => x + y, 0);
 const monLabel = (ym) => `${MON[+ym.slice(5, 7) - 1]} ${ym.slice(0, 4)}`;
@@ -568,7 +574,7 @@ function renderAside() {
       h('div', null, h('span', null, `${PLATFORM[b.platform] ?? b.platform} · `, h('span', { class: 'm' }, b.token), b.sharedWith.length ? h('span', { class: 'mut' }, ` (shared with ${b.sharedWith.join(', ')})`) : null),
         h('span', { class: 'm mut', title: b.error ?? 'Last read fine' }, b.status === 'ok' ? `${b.jobCount} jobs` : b.status)))) : null,
     h('label', { class: 'h', for: 'note', style: { display: 'block', marginTop: '12px' } }, 'Private note'),
-    h('textarea', { id: 'note', rows: '2', placeholder: 'Who you know there, when to check back (stays in this browser)', value: mine.notes[c.id] ?? '', oninput: (e) => { if (e.target.value) mine.notes[c.id] = e.target.value; else delete mine.notes[c.id]; save(); } }));
+    h('textarea', { id: 'note', rows: '2', placeholder: 'Who you know there, when to check back (stays in this browser)', value: mine.notes[c.id] ?? '', oninput: (e) => { if (e.target.value) mine.notes[c.id] = e.target.value; else delete mine.notes[c.id]; save.soon(); } }));
 
   const sections = layout.arrange('aside', { news, profile, activity, signals, roles, evidence }).map(([, el]) => el);
   asideEl.replaceChildren(...[header, ...sections, owner?.companyTools(c)].filter(Boolean));
@@ -622,8 +628,7 @@ const MOBILE_Q = window.matchMedia('(max-width: 820px)');
 const KEEP = [...Object.keys(FILTERS), 'dem'];
 let handoff = null, picked = false;
 async function flushSaves() {
-  clearTimeout(saveTimer);
-  await Promise.all([store.put('kv', 'mine', { ...mine }).catch(() => {}), tracker.flush?.()]).catch(() => {});
+  await Promise.all([save(), tracker.flush?.()]).catch(() => {});
 }
 async function crossBreakpoint() {
   // A note being typed is in `mine` already; a debounced save would be lost by the reload.

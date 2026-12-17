@@ -666,7 +666,7 @@ export async function startMobile(ctx) {
       d?.boards?.length ? h('div', { class: 'boards', style: { marginTop: '12px' } }, h('div', { class: 'lbl sm', style: { marginBottom: '4px' } }, 'Read every hour from'),
         d.boards.map((b) => h('div', null, h('span', null, `${PLATFORM[b.platform] ?? b.platform} · `, h('span', { class: 'm' }, b.token)), h('span', { class: 'm mut' }, b.status === 'ok' ? `${b.jobCount} jobs` : b.status)))) : null,
       h('label', { class: 'lbl sm', for: 'pnote', style: { display: 'block', marginTop: '14px' } }, 'Private note'),
-      h('textarea', { class: 'note', id: 'pnote', rows: '2', placeholder: 'Who you know there, when to check back', value: mine.notes[c.id] ?? '', oninput: (e) => { if (e.target.value) mine.notes[c.id] = e.target.value; else delete mine.notes[c.id]; save(); } }));
+      h('textarea', { class: 'note', id: 'pnote', rows: '2', placeholder: 'Who you know there, when to check back', value: mine.notes[c.id] ?? '', oninput: (e) => { if (e.target.value) mine.notes[c.id] = e.target.value; else delete mine.notes[c.id]; (save.soon ?? save)(); } }));
     const news = d?.news?.length ? sec('News and releases', h('span', { class: 'tag real' }, 'Feeds'),
       h('ul', { class: 'news' }, d.news.slice(0, 4).map((n) => h('li', null, safeUrl(n.url) ? h('a', { href: n.url, target: '_blank', rel: 'noopener noreferrer' }, n.title) : n.title, h('span', { class: 'm mut' }, fmtDay(n.day)))))) : null;
 

@@ -86,8 +86,6 @@ async function preferences(page) {
   await page.getByRole('dialog', { name: 'Help' }).getByRole('button', { name: 'Preferences' }).click();
   return page.getByRole('dialog', { name: 'Your preferences' });
 }
-/** Waits until the watchlist in this browser's storage has `id` (saves are batched). */
-const stored = (page, id) => until(() => page.evaluate(async (k) => !!(await (await import('/store.js')).get('kv', 'mine'))?.watch?.[k], id), `${id} saved`);
 const limitedNote = (page) => page.getByText(/remote roles? limited to a country or region outside your profile hidden/);
 
 journey('first launch: three optional steps, saved in this browser only', async () => {
@@ -220,13 +218,63 @@ journey('Apply only opens the posting; Mark applied is what records an applicati
   await page.locator('button.area', { hasText: 'Applications' }).click();
   const apps = page.locator('section.main');
   for (const [seg, n] of [['Saved', 0], ['Preparing', 0], ['Submitted', 1]]) await apps.getByRole('tab', { name: `${seg} ${n}` }).waitFor();
-  // Kept after a reload once written (the tracker batches its writes).
-  await until(() => page.evaluate(async (t) => JSON.stringify(await (await import('/store.js')).get('kv', 'tracker')).includes(t), title), 'the application saved');
+  // Kept after a reload straight away: what you mark is written at once.
   await page.reload();
   await page.locator('button.area', { hasText: 'Applications' }).click();
   await apps.getByRole('tab', { name: 'Submitted 1' }).click();
   await apps.getByText(title).first().waitFor();
   clean(problems, { outside: [/^https:\/\/jobs\.example\/globex\//] });
+});
+
+// Marking applied or watching, then reloading at once, keeps the mark: these are written when
+// you press them, not on a timer that a reload would cut short.
+journey('Mark applied, then an immediate reload: still applied', async () => {
+  const { page, problems } = await app({ kv: RETURNING });
+  await pick(page, 'Globex Anywhere');
+  const row = aside(page).locator('.job').first();
+  const title = await row.locator('.jt a').innerText();
+  await row.getByRole('button', { name: 'Mark applied' }).click();
+  await row.getByRole('button', { name: 'Applied ✓' }).waitFor();
+  await page.reload();
+  await pick(page, 'Globex Anywhere');
+  const again = aside(page).locator('.job', { hasText: title }).first();
+  await again.getByRole('button', { name: 'Applied ✓' }).waitFor();
+  clean(problems);
+});
+
+journey('Watch, then an immediate reload: still watching', async () => {
+  const { page, problems } = await app({ kv: RETURNING });
+  await pick(page, 'Northwind Remote');
+  await watchBtn(page).click();
+  await until(async () => (await watchBtn(page).innerText()) === '★ Watching', 'watching');
+  await page.reload();
+  await pick(page, 'Northwind Remote');
+  await until(async () => (await watchBtn(page).innerText()) === '★ Watching', 'watching after the reload');
+  clean(problems);
+});
+
+journey('two open tabs: a mark made in one is not written over by the other', async () => {
+  const { page: a, context, problems } = await app({ kv: RETURNING });
+  await pick(a, 'Globex Anywhere');
+  const b = await context.newPage();
+  await b.goto(fx.base + '/#globex');
+  const rows = (p) => aside(p).locator('.job');
+  await rows(b).first().getByRole('button', { name: 'Mark applied' }).waitFor();
+  const [first, second] = [await rows(a).nth(0).locator('.jt a').innerText(), await rows(a).nth(1).locator('.jt a').innerText()];
+  const row = (p, t) => rows(p).filter({ hasText: t }).first();
+  // A marks one; B, open all along, hears of it and marks another. Neither write loses the other.
+  await row(a, first).getByRole('button', { name: 'Mark applied' }).click();
+  await row(a, first).getByRole('button', { name: 'Applied ✓' }).waitFor();
+  await until(() => b.evaluate(async (t) => JSON.stringify(await (await import('/store.js')).get('kv', 'tracker')).includes(t), first), 'A’s mark stored');
+  await b.waitForTimeout(300); // the message reaches B, which reads it back, before B writes
+  await row(b, second).getByRole('button', { name: 'Mark applied' }).click();
+  await row(b, second).getByRole('button', { name: 'Applied ✓' }).waitFor();
+  for (const p of [a, b]) {
+    await p.reload();
+    await pick(p, 'Globex Anywhere');
+    for (const t of [first, second]) await row(p, t).getByRole('button', { name: 'Applied ✓' }).waitFor();
+  }
+  clean(problems);
 });
 
 journey('reporting: a visitor gets a draft to send themselves; nothing is posted', async () => {
@@ -305,7 +353,7 @@ journey('Reset everything in one tab empties the other open tab too', async () =
   const { page: a, context, problems } = await app({ kv: RETURNING });
   await pick(a, 'Northwind Remote');
   await watchBtn(a).click();
-  await stored(a, 'northwind');
+  await until(async () => (await watchBtn(a).innerText()) === '★ Watching', 'watching');
   const b = await context.newPage();
   await b.goto(fx.base + '/#northwind');
   await until(async () => (await watchBtn(b).innerText()) === '★ Watching', 'the second tab sees the watch');

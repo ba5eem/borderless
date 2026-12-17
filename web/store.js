@@ -11,6 +11,9 @@ import { pruneExpiredJobs } from './sources.js';
 
 const NAME = 'borderless';
 let dbp = null;
+// The database once open, so a write can start its transaction in the same task as the click
+// that made it: one started on a later tick may never run if the page is reloaded or closed.
+let opened = null;
 
 // Reset everything in one tab must not be undone by another tab that still holds the old data
 // in memory (#118). The database carries a random generation id, and every write checks, in
@@ -45,6 +48,7 @@ function open() {
     const r = os.get(GEN);
     r.onsuccess = () => { gen = r.result; if (typeof gen !== 'string') os.put(gen = crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`, GEN); };
     await txDone(tx);
+    opened = db;
     return db;
   }).catch((err) => { dbp = null; throw err; });
   return dbp;
@@ -62,9 +66,15 @@ export async function get(store, key) {
   return done(db.transaction(store).objectStore(store).get(key));
 }
 
-/** Runs fn(tx) in a write transaction, unless Reset everything has run since this tab opened the database. */
-async function write(stores, fn) {
-  const db = await open();
+/**
+ * Runs fn(tx) in a write transaction, unless Reset everything has run since this tab opened the
+ * database. With the database open, the transaction starts before this returns.
+ */
+function write(stores, fn) {
+  if (opened) { try { return run(opened, stores, fn); } catch (err) { return Promise.reject(err); } }
+  return open().then((db) => run(db, stores, fn));
+}
+function run(db, stores, fn) {
   if (stale) throw new Error('Borderless was reset in another tab');
   const tx = db.transaction([...new Set(['kv', ...stores])], 'readwrite');
   const r = tx.objectStore('kv').get(GEN);
