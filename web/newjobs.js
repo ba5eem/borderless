@@ -37,6 +37,17 @@ export function createNewJobs({ busy = () => false, companyName, selectCompany, 
     await store.put('kv', RECENT_KEY, N.recent).catch(() => {});
   }
 
+  /** Research results go when their provider's retention runs out, from storage too (#120). */
+  async function pruneExpired() {
+    const n = N.recent.length + N.extra.length;
+    N.recent = N.recent.filter((p) => store.notExpired(p));
+    N.extra = N.extra.filter((p) => store.notExpired(p));
+    if (N.recent.length + N.extra.length === n) return;
+    renderButton();
+    if (dialog.open) render();
+    await store.put('kv', RECENT_KEY, N.recent).catch(() => {});
+  }
+
   async function markSeen() {
     const batch = [...N.postings, ...N.extra];
     if (batch.length) await remember(batch);
@@ -150,10 +161,11 @@ export function createNewJobs({ busy = () => false, companyName, selectCompany, 
   async function init() {
     const [saved, recent] = await Promise.all([store.get('kv', KEY).catch(() => undefined), store.get('kv', RECENT_KEY).catch(() => null)]);
     N.seen = Number.isSafeInteger(saved) ? saved : null;
-    N.recent = (Array.isArray(recent) ? recent : []).filter((p) => !(p.expiresAt && Date.parse(p.expiresAt) < Date.now()));
+    N.recent = Array.isArray(recent) ? recent : [];
+    await pruneExpired();
     renderButton();
     await check();
-    N.timer = setInterval(() => { if (document.visibilityState === 'visible') check(); }, POLL_MS);
+    N.timer = setInterval(() => { pruneExpired(); if (document.visibilityState === 'visible') check(); }, POLL_MS);
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
   }
 

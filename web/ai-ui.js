@@ -12,6 +12,14 @@ import { jobActions, appliedBefore, freshClass, ageText } from './jobui.js';
 
 const SESSION_KEY = 'borderless.apiKey';
 
+/** A Claude key from a backup file (#124): kept for this tab only, or sealed before it is stored. */
+async function restoreKey(key, keyMode) {
+  if (keyMode === 'session') { sessionStorage.setItem(SESSION_KEY, key); return {}; }
+  sessionStorage.removeItem(SESSION_KEY);
+  const sealed = await vault.seal(key).catch(() => undefined);
+  return sealed ? { apiKeySealed: sealed } : { apiKey: key }; // no WebCrypto here: as init() keeps it
+}
+
 export function createAI({ companyName, selectCompany, onChange, owner = null, tracker, onTracked = () => {} }) {
   const A = {
     settings: { keyMode: 'device' }, apiKey: '', profile: { ...DEFAULT_PROFILE }, profHash: '',
@@ -23,6 +31,8 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
   let mine = null, saveMine = () => {};
   const bar = h('div', { class: 'runbar', role: 'status', 'aria-live': 'polite' });
   const dialog = h('dialog', { class: 'settings', 'aria-label': 'Claude settings' });
+  // Reset everything ran in another tab (#118): drop what this tab holds and start again empty.
+  store.onReset(() => { try { sessionStorage.clear(); } catch { /* blocked */ } location.reload(); });
 
   // ---------- lookups ----------
   const labelOf = (id) => { const p = A.byId.get(id); return p ? A.labels.get(labelKey(p)) : null; };
@@ -60,8 +70,15 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
     mine = m; saveMine = save;
     const [settings, profile, spend, lastVisit, lastRun] = await Promise.all(['settings', 'profile', 'spend', 'lastVisit', 'lastRun'].map((k) => store.get('kv', k)));
     A.settings = { keyMode: 'device', ...settings };
-    if (A.settings.keyMode === 'session') A.apiKey = sessionStorage.getItem(SESSION_KEY) ?? '';
-    else if (A.settings.apiKey) {
+    if (A.settings.keyMode === 'session') {
+      A.apiKey = sessionStorage.getItem(SESSION_KEY) ?? '';
+      if (A.settings.apiKey) {
+        // Restored from a backup before #124, in plain text: move it into this tab only.
+        if (!A.apiKey) { A.apiKey = A.settings.apiKey; sessionStorage.setItem(SESSION_KEY, A.apiKey); }
+        A.settings = { ...A.settings, apiKey: undefined };
+        await store.put('kv', 'settings', A.settings).catch(() => {});
+      }
+    } else if (A.settings.apiKey) {
       // A key saved before keys were encrypted, or restored from a backup: seal it now.
       A.apiKey = A.settings.apiKey;
       A.settings = { ...A.settings, apiKey: undefined, apiKeySealed: await vault.seal(A.apiKey).catch(() => undefined) };
@@ -267,7 +284,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
     const file = h('input', { type: 'file', accept: 'application/json,.json', class: 'vh', id: 'd-file', onchange: async (e) => {
       const fl = e.target.files[0]; e.target.value = ''; if (!fl) return;
       try {
-        const n = await store.importAll(JSON.parse(await fl.text()));
+        const n = await store.importAll(JSON.parse(await fl.text()), { restoreKey });
         renderSettings(`Restored ${num(n)} entries. Reloading…`);
         setTimeout(() => location.reload(), 800);
       } catch (err) { renderSettings(`Could not import: ${err.message}`, readDraft()); }

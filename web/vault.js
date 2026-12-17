@@ -9,15 +9,16 @@ import * as store from './store.js';
 
 const KEY_NAME = 'vaultKey';
 let keyp = null;
+const isKey = (v) => !!v && typeof v === 'object' && v.type === 'secret';
 
 async function vaultKey() {
   if (!keyp) {
     keyp = (async () => {
       const cur = await store.get('kv', KEY_NAME).catch(() => null);
-      if (cur && typeof cur === 'object' && cur.type === 'secret') return cur;
+      if (isKey(cur)) return cur;
       const k = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
-      await store.put('kv', KEY_NAME, k);
-      return k;
+      // Another tab may be making one at the same moment (#122): use whichever was stored first.
+      return store.putIfAbsent('kv', KEY_NAME, k, isKey);
     })().catch((err) => { keyp = null; throw err; });
   }
   return keyp;
