@@ -71,9 +71,9 @@ struct PulseView: View {
                     EBadge(e: .no, text: "\(num(no)) elsewhere")
                 }.padding(.top, 4)
                 HStack(spacing: 0) {
-                    kpi("Companies", L.count == store.companies.count ? "\(L.count)" : "\(L.count)/\(store.companies.count)", T.fg) { store.go(.matrix) }
+                    kpi("Companies", L.count == store.companies.count ? "\(L.count)" : "\(L.count)/\(store.companies.count)", T.fg) { store.discover(charts: false) }
                     Rectangle().fill(T.line).frame(width: 1)
-                    kpi("Sourced", "\(L.filter { $0.status == "source_verified_worldwide" }.count)", T.blue) { store.filters.status = "source_verified_worldwide"; store.go(.matrix) }
+                    kpi("Sourced", "\(L.filter { $0.status == "source_verified_worldwide" }.count)", T.blue) { store.filters.status = "source_verified_worldwide"; store.discover(charts: false) }
                     Rectangle().fill(T.line).frame(width: 1)
                     kpi("Watching", "\(store.mine.watch.count)", T.fg) { store.go(.watchlist) }
                 }

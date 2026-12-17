@@ -56,7 +56,14 @@ struct Marks: Codable {
     }
 }
 
-enum Tab: String, CaseIterable, Hashable { case pulse, matrix, matches, watchlist }
+/// The five areas, named and ordered as in the web app (#183).
+enum Tab: String, CaseIterable, Hashable {
+    case discover, watchlist, opportunities, applications, intelligence
+    /// Names from before the areas, for -screen launch arguments.
+    init?(legacy v: String) {
+        switch v { case "pulse", "matrix": self = .discover; case "matches": self = .opportunities; default: self.init(rawValue: v) }
+    }
+}
 
 @Observable
 final class AppStore {
@@ -77,7 +84,8 @@ final class AppStore {
 
     // state
     var filters = Filters() { didSet { cache = nil } }
-    var tab: Tab = .pulse
+    var tab: Tab = .discover
+    var discoverCharts = false            // Discover shows the overview charts instead of the employer list
     var paths: [Tab: [String]] = [:]       // company ids pushed on each tab's stack
     var mine = Mine() { didSet { save(); if oldValue.profile != mine.profile { passCache = nil; cache = nil; candCache = nil; badgeCache = [:] } } }
     var marks = Marks() { didSet { if let d = try? JSONEncoder().encode(marks) { UserDefaults.standard.set(d, forKey: "marks") } } }
@@ -242,4 +250,6 @@ final class AppStore {
     func toggleWatch(_ id: String) { if mine.watch.contains(id) { mine.watch.remove(id) } else { mine.watch.insert(id) }; cache = nil }
     func open(_ id: String) { paths[tab, default: []].append(id) }
     func go(_ t: Tab) { tab = t }
+    /// Discover, on the employer list or the overview.
+    func discover(charts: Bool) { discoverCharts = charts; tab = .discover }
 }

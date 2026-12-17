@@ -28,7 +28,7 @@ for want in "iPhone SE" "iPhone 16 \\(" "iPhone 16 Pro Max" "iPad mini"; do
   xcrun simctl status_bar "$UDID" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 || true
   xcrun simctl install "$UDID" "$APP"
   DATA=$(xcrun simctl get_app_container "$UDID" "$BUNDLE" data)
-  for s in pulse matrix matches watchlist company:gitlab company:stripe; do
+  for s in discover pulse watchlist opportunities applications intelligence company:gitlab company:stripe; do
     for attempt in 1 2; do
       xcrun simctl terminate "$UDID" "$BUNDLE" 2>/dev/null || true
       sleep 2

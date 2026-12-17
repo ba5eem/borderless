@@ -31,7 +31,7 @@ struct MatchesView: View {
                         Text("MATCHES").font(.system(size: 15, weight: .semibold).width(.condensed)).tracking(0.9)
                         Spacer()
                         if store.filters.activeCount > 0 {
-                            Button("\(store.filters.activeCount) COMPANY FILTER\(store.filters.activeCount == 1 ? "" : "S")") { store.go(.pulse) }.font(T.mono(11, .medium)).foregroundStyle(T.blue)
+                            Button("\(store.filters.activeCount) COMPANY FILTER\(store.filters.activeCount == 1 ? "" : "S")") { store.discover(charts: false) }.font(T.mono(11, .medium)).foregroundStyle(T.blue)
                         }
                         Button { settings = true } label: { Image(systemName: "gearshape").frame(width: 40, height: 40).foregroundStyle(T.fg2).background(T.panel).overlay(Rectangle().strokeBorder(T.line2)) }
                             .accessibilityLabel("Profile and title filters")
