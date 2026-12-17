@@ -27,12 +27,13 @@ struct JobActions: View {
             // The label keeps one width in both states so the row does not jump (#186).
             ActionButton(title: ap ? "Applied" : "Mark applied", systemImage: "checkmark", on: ap) { quiet { store.toggle(\.applied, id) } }
                 .accessibilityLabel(ap ? "Applied. Tap to undo" : "Mark applied")
-            Menu {
+            // Only when signed in, as on the web (#199).
+            if store.account.signedIn { Menu {
                 ForEach(Self.reasons, id: \.0) { r in Button(r.1) { report(r.0) } }
             } label: {
                 ActionLabel(title: m.reported[id] != nil ? "Reported" : "Report", systemImage: "flag", on: m.reported[id] != nil)
             }
-            .accessibilityLabel("Report a problem with this listing")
+            .accessibilityLabel("Report a problem with this listing") }
             ActionButton(title: nil, systemImage: hid ? "eye" : "eye.slash") { quiet { store.toggle(\.hidden, id) } }
                 .accessibilityLabel(hid ? "Show again" : "Hide")
         }

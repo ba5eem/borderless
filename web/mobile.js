@@ -13,7 +13,7 @@ import { openInEleve } from './eleve.js';
 import { postedLabel, PLATFORM as JOB_SYSTEMS } from './jobui.js';
 import { AREAS, LEGACY_TABS, loadPrefs, savePrefs, viewFor, areaOf } from './nav.js';
 import { durText } from './tracker.js';
-import { openReport } from './report.js';
+import { openReport, reportsAllowed } from './report.js';
 import { createLanding } from './landing.js';
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -468,7 +468,7 @@ export async function startMobile(ctx) {
       applied ? null : h('button', { class: 'ab', type: 'button', 'aria-pressed': String(running), title: running ? 'Prep timer running: tap to pause' : 'Time your application. Stats show how long each one takes.',
         onclick: () => { T.prep(job); update(); } }, '⏱ ', running ? durText(ms) : ms ? `Prep ${durText(ms)}` : 'Prep'),
       h('span', { class: 'sp' }),
-      h('button', { class: 'ab', type: 'button', 'aria-pressed': String(!!rep), title: 'Should this role not be here? Report it (hybrid, office, dead link…)',
+      !reportsAllowed() ? null : h('button', { class: 'ab', type: 'button', 'aria-pressed': String(!!rep), title: 'Should this role not be here? Report it (hybrid, office, dead link…)',
         onclick: () => openReport(job, { tracker: T, onChange: () => update() }) }, '⚑ ', rep ? 'Reported' : 'Report'));
   }
 

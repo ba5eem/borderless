@@ -237,7 +237,7 @@ export function jobActions(job, ctx) {
       onchange: (e) => { tracker.setOutcome(r.key, e.target.value); onChange?.(); } },
     OUTCOMES.map(([k, t]) => h('option', { value: k, selected: (r.outcome || '') === k }, t))));
   }
-  return out;
+  return out.filter(Boolean);
 }
 
 /** "You applied here 2 weeks ago" for a company, from the tracker (issue #76). */

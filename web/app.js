@@ -33,6 +33,7 @@ import { createPrefs } from './prefs.js';
 import { createLanding } from './landing.js';
 import { createHelpMode } from './helpmode.js';
 import { createIssueForm } from './issue.js';
+import { setReportsAllowed } from './report.js';
 import { createSearches } from './searches.js';
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -735,6 +736,7 @@ function renderNote(list) {
 function render() {
   searches.track();
   issueForm.sync();
+  setReportsAllowed(!!owner?.signedIn);
   if (mobile) { mobile.update(); return; }
   const list = filtered();
   // A filter that hides the open company opens the first one it shows instead, so the
