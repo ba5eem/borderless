@@ -57,7 +57,7 @@ export async function applyBoardScan(client, { boardId, jobs, day, runId = null,
 
   // Lock the board row BEFORE reading postings so concurrent scans cannot read a stale snapshot.
   const { rows: [board] } = await client.query(
-    'SELECT consecutive_empty, last_empty_day FROM boards WHERE id = $1 FOR UPDATE',
+    'SELECT consecutive_empty, last_empty_day, baselined_at FROM boards WHERE id = $1 FOR UPDATE',
     [boardId],
   );
 
@@ -66,6 +66,8 @@ export async function applyBoardScan(client, { boardId, jobs, day, runId = null,
     [boardId],
   );
   const known = new Map(existing.map((r) => [r.external_id, r]));
+  // The first read of a board is its initial inventory, not new openings (issue #131).
+  const baseline = !board?.baselined_at;
   const openBefore = existing.filter((r) => !r.closed_on).length;
 
   const sameEmptyDay = board?.last_empty_day === day;
@@ -105,9 +107,9 @@ export async function applyBoardScan(client, { boardId, jobs, day, runId = null,
 
     if (!prev) {
       const { rows } = await client.query(
-        `INSERT INTO postings (board_id, external_id, title, url, location, departments, workplace, description, content_hash, posted_at, raw, first_seen, last_seen, facts)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $12, $13) RETURNING id`,
-        [boardId, externalId, ...fields, day, facts()],
+        `INSERT INTO postings (board_id, external_id, title, url, location, departments, workplace, description, content_hash, posted_at, raw, first_seen, last_seen, facts, baseline)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $12, $13, $14) RETURNING id`,
+        [boardId, externalId, ...fields, day, facts(), baseline],
       );
       // From a cut-short list, "new" may only mean "inside the 2,000 read this time",
       // so these openings are marked for trends to leave out.
@@ -171,13 +173,14 @@ export async function applyBoardScan(client, { boardId, jobs, day, runId = null,
 
   counts.status = truncated ? 'truncated' : 'ok';
   await client.query(
-    `UPDATE boards SET last_scanned_at = now(), last_status = $2, last_error = null, last_job_count = $3,
-       consecutive_errors = 0, consecutive_empty = $4, last_empty_day = $5 WHERE id = $1`,
+    `UPDATE boards SET last_scanned_at = now(), last_ok_at = now(), baselined_at = coalesce(baselined_at, now()), last_status = $2,
+       last_error = null, last_job_count = $3, consecutive_errors = 0, consecutive_empty = $4, last_empty_day = $5 WHERE id = $1`,
     [boardId, counts.status, byId.size, nextEmpty, byId.size === 0 ? day : null],
   );
   return counts;
 }
 
+/** A failed read: last_scanned_at is the attempt; last_ok_at keeps the last good read. */
 export async function recordBoardError(client, boardId, err) {
   await client.query(
     `UPDATE boards SET last_scanned_at = now(), last_status = 'error', last_error = $2,
@@ -225,7 +228,7 @@ export async function scanCareersPage(pool, page, day) {
       );
     }
     await c.query(
-      `UPDATE careers_pages SET last_fetched_at = now(), last_status = 'ok', last_error = null, final_url = $2,
+      `UPDATE careers_pages SET last_fetched_at = now(), last_ok_at = now(), last_status = 'ok', last_error = null, final_url = $2,
          current_hash = $3, changed_on = CASE WHEN $4 THEN $5::date ELSE changed_on END,
          roles = $6, roles_none = $7, roles_method = $8
        WHERE company_id = $1`,

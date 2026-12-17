@@ -77,7 +77,10 @@ function readJson(req, limit) {
     req.on('end', () => {
       if (tooLarge) return;
       const text = Buffer.concat(chunks).toString('utf8');
-      try { resolve(text ? JSON.parse(text) : {}); } catch { reject(new HttpError(400, 'body is not JSON')); }
+      let body;
+      try { body = text ? JSON.parse(text) : {}; } catch { return reject(new HttpError(400, 'body is not JSON')); }
+      if (body === null || typeof body !== 'object' || Array.isArray(body)) return reject(new HttpError(400, 'body must be a JSON object'));
+      resolve(body);
     });
     req.on('error', reject);
   });
@@ -221,9 +224,10 @@ export function createServer(db, { webDir = WEB_DIR, auth = createAuth(db), admi
         return d ? send(200, d, { cache: 'public, max-age=300' }) : send(404, { error: 'not found' });
       }
       if (p === '/api/postings/new') {
-        const after = url.searchParams.get('after');
-        if (after !== null && !/^\d{1,18}$/.test(after)) return send(400, { error: 'after is a posting id' });
-        return send(200, await newPostings(db, { after }), { cache: 'no-store' });
+        const q = Object.fromEntries(url.searchParams);
+        for (const k of ['since', 'after', 'upto']) if (q[k] !== undefined && !/^\d{1,18}$/.test(q[k])) return send(400, { error: `${k} is an id` });
+        if (q.limit !== undefined && !/^\d{1,3}$/.test(q.limit)) return send(400, { error: 'limit is 0 to 200' });
+        return send(200, await newPostings(db, { since: q.since, after: q.after, upto: q.upto, limit: q.limit }), { cache: 'no-store' });
       }
       if (p === '/api/postings') {
         const q = Object.fromEntries(url.searchParams);
@@ -364,12 +368,13 @@ export function createServer(db, { webDir = WEB_DIR, auth = createAuth(db), admi
   }
 }
 
-// The nightly run is late if the last finished one is older than this.
-const STALE_AFTER_HOURS = 36;
+// The scan runs hourly; the last full one is late once this many hours have passed since it
+// finished (about two missed runs). HEALTH_STALE_HOURS changes it, e.g. 36 for a nightly scan.
+const STALE_AFTER_HOURS = Number(process.env.HEALTH_STALE_HOURS) > 0 ? Number(process.env.HEALTH_STALE_HOURS) : 3;
 // A scan left in 'running' past TimeoutStartSec (2h) likely crashed (SIGKILL / OOM / reboot).
 const STUCK_RUNNING_HOURS = 3;
 
-export async function health(db, now = new Date()) {
+export async function health(db, now = new Date(), { staleAfterHours = STALE_AFTER_HOURS } = {}) {
   const { rows: [last] } = await db.query(
     `SELECT id, day, status, finished_at, stats FROM scan_runs WHERE status <> 'running' AND only_companies IS NULL ORDER BY id DESC LIMIT 1`,
   );
@@ -390,7 +395,7 @@ export async function health(db, now = new Date()) {
   } else {
     const ageHours = (now - new Date(last.finished_at)) / 3_600_000;
     if (last.status !== 'done') { status = 'failing'; problems.push(`last scan ${last.status}`); }
-    if (ageHours > STALE_AFTER_HOURS) { status = 'failing'; problems.push(`last scan finished ${Math.round(ageHours)} hours ago`); }
+    if (ageHours > staleAfterHours) { status = 'failing'; problems.push(`last scan finished ${Math.round(ageHours)} hours ago`); }
     const s = last.stats ?? {};
     if (s.boards && s.board_errors / s.boards > 0.5) { status = 'failing'; problems.push(`${s.board_errors} of ${s.boards} boards failed`); }
   }

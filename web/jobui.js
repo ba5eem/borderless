@@ -3,7 +3,7 @@
 // "remote" is limited to a country (#83), which job system it uses (#80), and the actions:
 // Apply, Read, Prep timer, Open in Éleve, Applied and what came back (#72, #74, #77).
 
-import { h, safeUrl } from './dom.js';
+import { h, safeUrl, fmtDay } from './dom.js';
 import { SENIORITY_LABEL, EMPLOYMENT_LABEL, salaryText } from './facts.js';
 import { OUTCOMES, durText, agoText } from './tracker.js';
 import { openInEleve } from './eleve.js';
@@ -45,14 +45,45 @@ export const FRESH_STEPS = [
 export function ageDays(j, now = Date.now()) {
   const d = j.posted || j.posted_on || j.firstSeen || j.first_seen;
   if (!d) return null;
-  const posted = Date.parse(d.length === 10 ? d + 'T00:00:00Z' : d);
-  return Number.isFinite(posted) ? Math.max(0, (now - posted) / DAY) : null;
+  const t = Date.parse(String(d).length === 10 ? d + 'T00:00:00Z' : d);
+  return Number.isFinite(t) ? Math.max(0, (now - t) / DAY) : null;
 }
+/** Whether a posting's age comes from the day Borderless first saw it rather than a posted date. */
+const fromFirstSeen = (j) => j.postedSource === 'first_seen' || !(j.posted || j.posted_on);
 export function freshClass(j, now) {
   const a = ageDays(j, now);
   if (a === null) return { cls: 'f5', tip: 'No posted date', age: null };
   const [, cls, tip] = FRESH_STEPS.find(([max]) => a < max);
-  return { cls, tip, age: a };
+  return { cls, tip: fromFirstSeen(j) ? tip.replace(/^Posted/, 'First seen') : tip, age: a };
+}
+
+const isDay = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d ?? '') && Number.isFinite(Date.parse(d + 'T00:00:00Z'));
+/**
+ * The date shown on a role and where it came from (issue #135): the employer's date, a date
+ * counted back from "Posted 3 days ago", the day Borderless first saw it, or unknown.
+ */
+export function postedLabel(j) {
+  const day = j.posted ?? j.posted_on ?? null;
+  const source = j.postedSource ?? (day ? (j.postedApprox ? 'relative' : 'board') : null);
+  if (!isDay(day) || !source) return { text: 'undated', tip: 'The board gives no posted date', source: null };
+  if (source === 'relative') return { text: '~' + fmtDay(day), tip: 'Approximate: the board only says how many days ago it was posted.', source };
+  if (source === 'first_seen') return { text: 'seen ' + fmtDay(day), tip: 'First seen by Borderless on this day. The board gives no posted date, so it may have been posted a little earlier.', source };
+  return { text: fmtDay(day), tip: 'Posted date from the job board.', source };
+}
+
+// ---------- coverage (issue #132) ----------
+const when = (t) => (t ? new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '');
+/** What a company's numbers rest on: when its board or careers page was last read, and how that went. */
+export function coverageText(cov) {
+  if (!cov) return '';
+  switch (cov.state) {
+    case 'unchecked': return 'Not read yet: the scan has not reached it, so the number of roles is unknown.';
+    case 'failed': return 'Could not be read yet, so the number of roles is unknown.';
+    case 'stale': return `The last read failed; these numbers are from the last good read, ${when(cov.checkedAt)}.`;
+    case 'truncated': return `Read ${when(cov.checkedAt)}, but the board lists more roles than were read.`;
+    case 'gone': return 'The careers address now leads to the front page.';
+    default: return `Checked ${when(cov.checkedAt)}.`;
+  }
 }
 export const ageText = (a) => (a === null ? 'undated' : a < 1 ? 'today' : a < 2 ? '1d ago' : a < 14 ? `${Math.floor(a)}d ago` : a < 60 ? `${Math.floor(a / 7)}w ago` : `${Math.floor(a / 30)}mo ago`);
 

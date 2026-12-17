@@ -151,8 +151,9 @@ export function createAdmin(db, { log = console.error, discover = discoverCompan
   }
 
   /** Finds a company's job board again, saves it as the owner's check, reloads and scans it. */
+  const checking = (company) => ['checking', 'scanning'].includes(checks.get(company)?.state);
   function startCheck(company, record) {
-    if (checks.get(company)?.state === 'checking') throw new Conflict('Already checking this company');
+    if (checking(company)) throw new Conflict('Already checking this company');
     const state = { state: 'checking', at: new Date().toISOString() };
     checks.set(company, state);
     const done = (async () => {
@@ -193,7 +194,7 @@ export function createAdmin(db, { log = console.error, discover = discoverCompan
   }
 
   async function recheck(id) {
-    if (checks.get(id)?.state === 'checking') throw new Conflict('Already checking this company');
+    if (checking(id)) throw new Conflict('Already checking this company');
     const row = await companyRow(id);
     if (row?.removed_at) throw new NotFound('No such company');
     const record = await recordFor(id);

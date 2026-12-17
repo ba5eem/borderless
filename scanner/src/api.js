@@ -3,8 +3,13 @@
 //
 // Dates: a posting's "posted" day comes from the board when it reports one. Workday only says
 // "Posted 3 Days Ago", which is turned into a day counted back from when it was first seen
-// (marked approximate). Postings that appear after a board's first scan are dated by the day
-// they were first seen. Everything else is left unknown rather than guessed.
+// (marked approximate). Postings that appear after a board's first read are dated by the day
+// they were first seen, and say so (source 'first_seen', issue #135). Everything else is left
+// unknown rather than guessed.
+//
+// Openings (issue #131): a board's first read is its initial inventory (postings.baseline) and is
+// never counted as new; a role that appears in any later read, even the same day, is. A reopened
+// role counts once and says it reopened. Openings from a cut-short read are left out everywhere.
 
 import { deptOf, DEPTS } from './depts.js';
 // The role categories are shared with the browser, so they live with the web files.
@@ -44,19 +49,50 @@ const addDays = (iso, n) => new Date(Date.parse(iso + 'T00:00:00Z') + n * DAY).t
 const daysBetween = (a, b) => Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / DAY);
 const DEPT_KEYS = DEPTS.map((d) => d[0]);
 
-/** The posted day of a posting and whether it is exact, from what the board gave us. */
+/**
+ * The posted day of a posting, whether it is exact, and where it came from: 'board' (the
+ * employer's date), 'relative' (counted back from "Posted 3 Days Ago"), 'first_seen' (the day
+ * Borderless first saw it, after the board's first read) or null (unknown).
+ */
 export function postedOn(p, boardStart) {
-  if (p.posted_on) return { day: p.posted_on, approx: false };
+  if (p.posted_on) return { day: p.posted_on, approx: false, source: 'board' };
   const rel = p.posted_text;
   if (rel) {
-    if (/today/i.test(rel)) return { day: p.first_seen, approx: true };
-    if (/yesterday/i.test(rel)) return { day: addDays(p.first_seen, -1), approx: true };
+    if (/today/i.test(rel)) return { day: p.first_seen, approx: true, source: 'relative' };
+    if (/yesterday/i.test(rel)) return { day: addDays(p.first_seen, -1), approx: true, source: 'relative' };
     const m = /posted (\d+) days? ago/i.exec(rel);
-    if (m) return { day: addDays(p.first_seen, -Number(m[1])), approx: true };
+    if (m) return { day: addDays(p.first_seen, -Number(m[1])), approx: true, source: 'relative' };
   }
-  // Appeared after the board's first scan: it was posted within a day of being seen.
-  if (boardStart && p.first_seen > boardStart) return { day: p.first_seen, approx: false };
-  return { day: null, approx: false };
+  // Appeared after the board's first read: it opened within a scan of being seen.
+  const later = p.baseline === undefined || p.baseline === null ? !!boardStart && p.first_seen > boardStart : !p.baseline;
+  if (later) return { day: p.first_seen, approx: false, source: 'first_seen' };
+  return { day: null, approx: false, source: null };
+}
+
+/** Whether a posting event is a new opening (see the top of this file). */
+export const isOpening = (e) => !e.truncated && (e.kind === 'reopened' || (e.kind === 'opened' && !e.baseline));
+
+const iso = (t) => (t ? new Date(t).toISOString() : null);
+/**
+ * How far a company's numbers can be trusted (issue #132), from its boards' last reads:
+ * 'unchecked' (never read), 'failed' (never read successfully), 'stale' (the last read failed or
+ * looked broken; earlier numbers are kept), 'truncated' (cut short) or 'ok'. `checkedAt` is the
+ * oldest last good read.
+ */
+export function boardCoverage(boards) {
+  if (!boards.length) return null;
+  const good = boards.filter((b) => b.last_ok_at).map((b) => new Date(b.last_ok_at).getTime());
+  if (!good.length) return { state: boards.some((b) => b.last_status === 'error') ? 'failed' : 'unchecked', checkedAt: null };
+  const checkedAt = iso(Math.min(...good));
+  if (good.length < boards.length || boards.some((b) => b.last_status === 'error' || b.last_status === 'suspect_empty')) return { state: 'stale', checkedAt };
+  if (boards.some((b) => b.last_status === 'truncated')) return { state: 'truncated', checkedAt };
+  return { state: 'ok', checkedAt };
+}
+/** The same for a careers page. */
+export function pageCoverage(page) {
+  if (!page) return null;
+  if (!page.last_ok_at) return { state: page.last_status === 'error' ? 'failed' : page.last_status === 'gone' ? 'gone' : 'unchecked', checkedAt: null };
+  return { state: page.last_status === 'ok' ? 'ok' : page.last_status === 'gone' ? 'gone' : 'stale', checkedAt: iso(page.last_ok_at) };
 }
 
 /** The last `n` months ending with the month of `day`, as YYYY-MM. */
@@ -102,22 +138,22 @@ function companyFacts(row) {
 
 /** Loads everything the Pulse payload needs in a handful of queries. */
 async function load(db) {
-  const [{ rows: [run] }, { rows: companies }, { rows: links }, { rows: pages }, { rows: postings }, { rows: starts }] = await Promise.all([
+  const [{ rows: [run] }, { rows: companies }, { rows: links }, { rows: pages }, { rows: postings }] = await Promise.all([
     db.query(`SELECT id, day::text, finished_at, stats FROM scan_runs WHERE status = 'done' ORDER BY (only_companies IS NULL) DESC, id DESC LIMIT 1`),
     db.query(`SELECT id, name, website, careers_url, worldwide_status, seed, links FROM companies WHERE removed_at IS NULL ORDER BY lower(name)`),
-    db.query(`SELECT bc.company_id, b.id, b.platform, b.token, b.last_status, b.last_scanned_at, b.consecutive_errors
+    db.query(`SELECT bc.company_id, b.id, b.platform, b.token, b.last_status, b.last_scanned_at, b.last_ok_at, b.consecutive_errors
                 FROM board_companies bc JOIN boards b ON b.id = bc.board_id WHERE b.active ORDER BY b.platform, b.token`),
-    db.query(`SELECT company_id, url, last_status, changed_on::text, last_fetched_at, left(current_hash, 16) AS hash, roles, roles_none FROM careers_pages`),
+    db.query(`SELECT company_id, url, last_status, changed_on::text, last_fetched_at, last_ok_at, left(current_hash, 16) AS hash, roles, roles_none FROM careers_pages`),
     db.query(`SELECT p.id, p.board_id, p.title, p.departments, p.workplace, p.location, p.posted_at::date::text AS posted_on,
-                     p.raw->>'postedOn' AS posted_text, p.first_seen::text, p.closed_on::text, p.reopened_count
+                     p.raw->>'postedOn' AS posted_text, p.first_seen::text, p.closed_on::text, p.reopened_count, p.baseline
                 FROM postings p JOIN boards b ON b.id = p.board_id WHERE b.active`),
-    db.query(`SELECT board_id, min(first_seen)::text AS start FROM postings GROUP BY board_id`),
   ]);
   const asOf = run?.day ?? new Date().toISOString().slice(0, 10);
   const since30 = addDays(asOf, -29);
   const { rows: events } = await db.query(
-    `SELECT e.posting_id, e.day::text, e.kind, (e.detail->>'truncated_read') IS NOT NULL AS truncated
-       FROM posting_events e WHERE e.day >= $1 AND e.day <= $2 AND e.kind IN ('opened', 'closed', 'reopened')`,
+    `SELECT e.posting_id, e.day::text, e.kind, (e.detail->>'truncated_read') IS NOT NULL AS truncated, p.baseline
+       FROM posting_events e JOIN postings p ON p.id = e.posting_id
+      WHERE e.day >= $1 AND e.day <= $2 AND e.kind IN ('opened', 'closed', 'reopened')`,
     [since30, asOf],
   );
   const { rows: [first] } = await db.query(`SELECT min(day)::text AS day FROM scan_runs WHERE status = 'done' AND only_companies IS NULL`);
@@ -128,7 +164,7 @@ async function load(db) {
             count(*) FILTER (WHERE seed->>'added_by_owner' IS NOT NULL AND (seed->>'added_by_owner')::date > current_date - 30)::int AS added30
        FROM companies WHERE removed_at IS NULL`,
   );
-  return { run, asOf, trackingSince: first?.day ?? null, companies, links, pages, postings, starts, events, news, counts, via };
+  return { run, asOf, trackingSince: first?.day ?? null, companies, links, pages, postings, events, news, counts, via };
 }
 
 /**
@@ -136,25 +172,24 @@ async function load(db) {
  * open roles, roles posted per month (by department) and new/closed roles per day.
  */
 export function buildPulse(data) {
-  const { run, asOf, trackingSince, companies, links, pages, postings, starts, events, news = [], counts = [], via = null } = data;
+  const { run, asOf, trackingSince, companies, links, pages, postings, events, news = [], counts = [], via = null } = data;
   const newsBy = new Map(news.map((n) => [n.company_id, n.day]));
   const months = monthsEnding(asOf, 12);
   const monthIdx = new Map(months.map((m, i) => [m, i]));
   const days14 = Array.from({ length: 14 }, (_, i) => addDays(asOf, i - 13));
   const dayIdx = new Map(days14.map((d, i) => [d, i]));
-  const boardStart = new Map(starts.map((r) => [r.board_id, r.start]));
 
   // Per board: open count, per-month-per-department counts, undated open count, open by department.
   const boardAgg = new Map();
   const postingBoard = new Map();
   const agg = (id) => {
-    if (!boardAgg.has(id)) boardAgg.set(id, { titles: [], open: 0, undated: 0, depts: Array(DEPT_KEYS.length).fill(0), months: months.map(() => Array(DEPT_KEYS.length).fill(0)), daily: days14.map(() => [0, 0]), new7: 0, new30: 0, closed30: 0 });
+    if (!boardAgg.has(id)) boardAgg.set(id, { titles: [], open: 0, undated: 0, depts: Array(DEPT_KEYS.length).fill(0), months: months.map(() => Array(DEPT_KEYS.length).fill(0)), daily: days14.map(() => [0, 0]), new7: 0, new30: 0, closed30: 0, seen7: new Set(), seen30: new Set(), seenDay: new Set() });
     return boardAgg.get(id);
   };
   for (const p of postings) {
     postingBoard.set(String(p.id), p.board_id);
     const a = agg(p.board_id), d = DEPT_KEYS.indexOf(deptOf(p.title, p.departments));
-    const { day } = postedOn(p, boardStart.get(p.board_id));
+    const { day } = postedOn(p);
     if (!p.closed_on) { a.open++; a.depts[d]++; a.titles.push([p.title, p.departments]); if (!day) a.undated++; }
     const mi = day ? monthIdx.get(day.slice(0, 7)) : undefined;
     if (mi !== undefined) a.months[mi][d]++;
@@ -162,11 +197,14 @@ export function buildPulse(data) {
   for (const e of events) {
     const b = postingBoard.get(String(e.posting_id));
     if (b === undefined) continue;
-    const a = agg(b);
-    // The first scan of a board records what was already open, not new roles.
-    const isNew = (e.kind === 'opened' || e.kind === 'reopened') && !e.truncated && e.day > (boardStart.get(b) ?? '');
+    const a = agg(b), id = String(e.posting_id);
     const di = dayIdx.get(e.day), age = daysBetween(e.day, asOf);
-    if (isNew) { a.new30++; if (age < 7) a.new7++; if (di !== undefined) a.daily[di][0]++; }
+    // A role that opened, closed and reopened in the window counts once.
+    if (isOpening(e)) {
+      if (!a.seen30.has(id)) { a.seen30.add(id); a.new30++; }
+      if (age < 7 && !a.seen7.has(id)) { a.seen7.add(id); a.new7++; }
+      if (di !== undefined && !a.seenDay.has(`${e.day}|${id}`)) { a.seenDay.add(`${e.day}|${id}`); a.daily[di][0]++; }
+    }
     if (e.kind === 'closed') { a.closed30++; if (di !== undefined) a.daily[di][1]++; }
   }
 
@@ -189,6 +227,9 @@ export function buildPulse(data) {
       a.daily.forEach(([n, x], i) => { t.daily[i][0] += n; t.daily[i][1] += x; });
     }
     const tracked = bs.length ? 'board' : page ? 'page' : 'none';
+    // Never read successfully: the counts are unknown, not zero (issue #132).
+    const coverage = tracked === 'board' ? boardCoverage(bs) : pageCoverage(page);
+    const unread = coverage && (coverage.state === 'unchecked' || coverage.state === 'failed');
     // Open roles per category (issue #62): from the boards, or the roles read off the careers page.
     const titles = tracked === 'board' ? bs.flatMap((b) => boardAgg.get(b.id)?.titles ?? []) : (page?.roles ?? []).map((r) => [r.title, []]);
     return {
@@ -196,9 +237,10 @@ export function buildPulse(data) {
       tracked,
       newsOn: newsBy.get(row.id) ?? null,
       cats: countCats(titles),
-      boards: bs.map((b) => ({ platform: b.platform, token: b.token, status: b.last_status, errors: b.consecutive_errors })),
-      page: page ? { url: page.url, status: page.last_status, changedOn: page.changed_on, hash: page.hash, roles: page.roles?.length ?? null, none: !!page.roles_none } : null,
-      ...(tracked === 'board' ? t : { open: page?.roles ? page.roles.length : null, undated: null, depts: null, months: null, daily: null, new7: null, new30: null, closed30: null }),
+      coverage,
+      boards: bs.map((b) => ({ platform: b.platform, token: b.token, status: b.last_status, errors: b.consecutive_errors, checkedAt: iso(b.last_ok_at) })),
+      page: page ? { url: page.url, status: page.last_status, changedOn: page.changed_on, hash: page.hash, roles: page.roles?.length ?? null, none: !!page.roles_none, checkedAt: iso(page.last_ok_at) } : null,
+      ...(tracked === 'board' && !unread ? t : { open: tracked === 'page' && page?.roles ? page.roles.length : null, undated: null, depts: null, months: null, daily: null, new7: null, new30: null, closed30: null }),
     };
   });
 
@@ -224,17 +266,16 @@ export async function companyDetail(db, id) {
   const asOf = run?.day ?? new Date().toISOString().slice(0, 10);
   const since = addDays(asOf, -29);
   const { rows: boards } = await db.query(
-    `SELECT b.id, b.platform, b.token, b.last_status, b.last_error, b.last_scanned_at, b.last_job_count, b.consecutive_errors,
+    `SELECT b.id, b.platform, b.token, b.last_status, b.last_error, b.last_scanned_at, b.last_ok_at, b.last_job_count, b.consecutive_errors,
             bc.found_via, (SELECT min(first_seen)::text FROM postings WHERE board_id = b.id) AS start,
             (SELECT array_agg(company_id ORDER BY company_id) FROM board_companies WHERE board_id = b.id AND company_id <> $1) AS shared_with
        FROM board_companies bc JOIN boards b ON b.id = bc.board_id WHERE bc.company_id = $1 AND b.active ORDER BY b.platform`,
     [id],
   );
-  const boardStart = new Map(boards.map((b) => [b.id, b.start]));
   const ids = boards.map((b) => b.id);
   const { rows: postings } = ids.length ? await db.query(
     `SELECT p.id, p.board_id, p.title, p.url, p.location, p.departments, p.workplace, p.posted_at::date::text AS posted_on,
-            p.raw->>'postedOn' AS posted_text, p.first_seen::text, p.last_seen::text, p.closed_on::text, p.reopened_count, ${FACT_COLS}
+            p.raw->>'postedOn' AS posted_text, p.first_seen::text, p.last_seen::text, p.closed_on::text, p.reopened_count, p.baseline, ${FACT_COLS}
        FROM postings p WHERE p.board_id = ANY($1::int[]) AND (p.closed_on IS NULL OR p.closed_on >= $2)
       ORDER BY p.closed_on NULLS FIRST, p.first_seen DESC, p.posted_at DESC NULLS LAST, p.title`,
     [ids, since],
@@ -242,13 +283,14 @@ export async function companyDetail(db, id) {
   await ensureFacts(db, postings);
   const platformOf = new Map(boards.map((b) => [b.id, b.platform]));
   const { rows: events } = ids.length ? await db.query(
-    `SELECT e.posting_id, e.day::text, e.kind, (e.detail->>'truncated_read') IS NOT NULL AS truncated, p.board_id
+    `SELECT e.posting_id, e.day::text, e.kind, (e.detail->>'truncated_read') IS NOT NULL AS truncated, p.board_id, p.baseline
        FROM posting_events e JOIN postings p ON p.id = e.posting_id
-      WHERE p.board_id = ANY($1::int[]) AND e.day >= $2 AND e.day <= $3 AND e.kind IN ('opened', 'closed', 'reopened')`,
+      WHERE p.board_id = ANY($1::int[]) AND e.day >= $2 AND e.day <= $3 AND e.kind IN ('opened', 'closed', 'reopened')
+      ORDER BY e.id`,
     [ids, since, asOf],
   ) : { rows: [] };
   const { rows: [page] } = await db.query(
-    'SELECT url, final_url, last_status, last_error, changed_on::text, last_fetched_at, roles, roles_none, roles_method FROM careers_pages WHERE company_id = $1', [id],
+    'SELECT url, final_url, last_status, last_error, changed_on::text, last_fetched_at, last_ok_at, roles, roles_none, roles_method FROM careers_pages WHERE company_id = $1', [id],
   );
   const { rows: news } = await db.query(
     `SELECT title, url, coalesce(published_on, first_seen)::text AS day, published_on IS NULL AS approx
@@ -258,15 +300,18 @@ export async function companyDetail(db, id) {
   const days = Array.from({ length: 30 }, (_, i) => addDays(asOf, i - 29));
   const dayIdx = new Map(days.map((d, i) => [d, i]));
   const daily = days.map((day) => ({ day, opened: 0, closed: 0 }));
-  const newIds = new Set();
+  // Each posting's latest opening in the window: 'opened' or 'reopened'.
+  const newKind = new Map(), counted = new Set();
   for (const e of events) {
     const i = dayIdx.get(e.day);
-    const isNew = (e.kind === 'opened' || e.kind === 'reopened') && !e.truncated && e.day > (boardStart.get(e.board_id) ?? '');
-    if (isNew) { newIds.add(e.posting_id); if (i !== undefined) daily[i].opened++; }
+    if (isOpening(e)) {
+      newKind.set(e.posting_id, e.kind);
+      if (i !== undefined && !counted.has(`${e.day}|${e.posting_id}`)) { counted.add(`${e.day}|${e.posting_id}`); daily[i].opened++; }
+    }
     if (e.kind === 'closed' && i !== undefined) daily[i].closed++;
   }
   const shape = (p) => {
-    const posted = postedOn(p, boardStart.get(p.board_id));
+    const posted = postedOn(p);
     return {
       id: Number(p.id),
       title: p.title,
@@ -278,22 +323,24 @@ export async function companyDetail(db, id) {
       cats: catKeys(p.title, p.departments),
       posted: posted.day,
       postedApprox: posted.approx,
+      postedSource: posted.source,
       firstSeen: p.first_seen,
       closedOn: p.closed_on,
       platform: platformOf.get(p.board_id) ?? null,
       facts: p.facts ?? null,
-      state: p.closed_on ? 'closed' : p.reopened_count && newIds.has(p.id) ? 'reopened' : newIds.has(p.id) ? 'new' : 'open',
+      state: p.closed_on ? 'closed' : newKind.get(p.id) === 'reopened' ? 'reopened' : newKind.has(p.id) ? 'new' : 'open',
     };
   };
   return {
     asOf,
     company: { ...companyFacts(row) },
+    coverage: boards.length ? boardCoverage(boards) : pageCoverage(page),
     boards: boards.map((b) => ({
-      platform: b.platform, token: b.token, status: b.last_status, error: b.last_error, lastScannedAt: b.last_scanned_at,
+      platform: b.platform, token: b.token, status: b.last_status, error: b.last_error, lastScannedAt: b.last_scanned_at, lastOkAt: b.last_ok_at,
       jobCount: b.last_job_count, errors: b.consecutive_errors, foundVia: b.found_via, trackedSince: b.start, sharedWith: b.shared_with ?? [],
     })),
     page: page ? {
-      url: page.url, finalUrl: page.final_url, status: page.last_status, error: page.last_error, changedOn: page.changed_on, fetchedAt: page.last_fetched_at,
+      url: page.url, finalUrl: page.final_url, status: page.last_status, error: page.last_error, changedOn: page.changed_on, fetchedAt: page.last_fetched_at, okAt: page.last_ok_at,
       roles: page.roles ? page.roles.map((r) => ({ ...r, cats: catKeys(r.title) })) : null, none: !!page.roles_none, method: page.roles_method ?? null,
     } : null,
     news,
@@ -327,29 +374,61 @@ export async function listPostings(db, { company, since, state = 'open', limit =
   return { postings: page, next: rows.length > n ? page.at(-1).id : null };
 }
 
+// Events of a scan still running are left out of the "new jobs" mark: they commit board by
+// board, so a mark taken mid-scan could pass over one that commits later. (A run "running" for
+// hours crashed; health reports it.)
+const SETTLED = `(e.run_id IS NULL OR e.run_id NOT IN (SELECT id FROM scan_runs WHERE status = 'running' AND started_at > now() - interval '3 hours'))`;
+
 /**
- * Postings opened after posting id `after` and still open, newest first, for the "new jobs" popup.
- * `latest` is the highest posting id so far: a browser keeps it as its "seen up to" mark.
- * Without `after` only `latest` is returned, so a first visit starts from now.
+ * Roles that opened or reopened after event mark `since` and are still open, for the "new jobs"
+ * popup (issues #130, #131), oldest first so a browser can review them a batch at a time:
+ * after reviewing a batch it keeps `through` as its new mark, and the rest stay unread.
+ * `latest` is the newest settled event; pass it back as `upto` to page a stable snapshot.
+ * `total` counts every unread role up to `upto`, loaded or not. Each role counts once, at its
+ * latest opening, and says whether it reopened. Initial inventory and cut-short reads are left
+ * out (isOpening). Without `since` only `latest` is returned, so a first visit starts from now.
+ * `after` is the older mark, a posting id: it is turned into the matching event mark (`since`).
  */
-export async function newPostings(db, { after, limit = 100 } = {}) {
-  const { rows: [{ latest }] } = await db.query('SELECT coalesce(max(id), 0)::bigint AS latest FROM postings');
-  if (after === undefined || after === null || after === '') return { latest: Number(latest), total: 0, postings: [] };
-  const n = Math.min(Math.max(Number(limit) || 100, 1), 200);
+export async function newPostings(db, { since, after, upto, limit = 100 } = {}) {
+  const { rows: [{ latest }] } = await db.query(`SELECT coalesce(max(e.id), 0)::bigint AS latest FROM posting_events e WHERE ${SETTLED}`);
+  const none = (v) => v === undefined || v === null || v === '';
+  if (none(since) && !none(after)) {
+    const { rows: [m] } = await db.query(
+      `SELECT coalesce((SELECT max(e.id) FROM posting_events e WHERE e.kind = 'opened'
+                         AND e.posting_id = (SELECT max(id) FROM postings WHERE id <= $1)), 0)::bigint AS since`, [after],
+    );
+    since = m.since;
+  }
+  if (none(since)) return { latest: Number(latest), since: null, through: Number(latest), total: 0, postings: [] };
+  const top = none(upto) ? Number(latest) : Math.min(Number(upto), Number(latest));
+  const n = Math.min(Math.max(Number(limit ?? 100), 0), 200);
   const { rows } = await db.query(
-    `SELECT p.id, p.title, p.url, p.location, p.workplace, p.first_seen::text, p.posted_at::date::text AS posted_on, b.platform,
+    `WITH ev AS (
+       SELECT DISTINCT ON (e.posting_id) e.posting_id, e.id AS event, e.kind
+         FROM posting_events e JOIN postings p ON p.id = e.posting_id
+        WHERE e.id > $1 AND e.id <= $2 AND ${SETTLED}
+          AND (e.kind = 'reopened' OR (e.kind = 'opened' AND NOT p.baseline)) AND e.detail->>'truncated_read' IS NULL
+        ORDER BY e.posting_id, e.id DESC
+     )
+     SELECT p.id, p.title, p.url, p.location, p.workplace, p.first_seen::text, p.posted_at::date::text AS posted_on, b.platform,
+            ev.event, ev.kind = 'reopened' AS reopened,
             (SELECT array_agg(company_id ORDER BY company_id) FROM board_companies WHERE board_id = p.board_id) AS companies,
             ${FACT_COLS}, count(*) OVER () AS total
-       FROM postings p JOIN boards b ON b.id = p.board_id
-      WHERE b.active AND p.closed_on IS NULL AND p.id > $1 AND p.id <= $2
-      ORDER BY p.id DESC LIMIT ${n}`,
-    [after, latest],
+       FROM ev JOIN postings p ON p.id = ev.posting_id JOIN boards b ON b.id = p.board_id
+      WHERE b.active AND p.closed_on IS NULL
+      ORDER BY ev.event LIMIT ${Math.max(n, 1)}`,
+    [since, top],
   );
-  await ensureFacts(db, rows);
+  const total = rows.length ? Number(rows[0].total) : 0;
+  const page = n ? rows : [];
+  await ensureFacts(db, page);
   return {
-    latest: Number(latest),
-    total: rows.length ? Number(rows[0].total) : 0,
-    postings: rows.map(({ total, ...p }) => ({ ...p, id: Number(p.id) })),
+    latest: top,
+    since: Number(since),
+    // The mark once this batch is reviewed: the last one sent, or the snapshot top if that was all.
+    through: page.length < total ? Number(page.at(-1)?.event ?? since) : top,
+    total,
+    postings: page.map(({ total: _t, event, ...p }) => ({ ...p, id: Number(p.id), event: Number(event) })),
   };
 }
 
