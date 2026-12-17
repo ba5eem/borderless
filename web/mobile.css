@@ -318,7 +318,7 @@ textarea.note { width: 100%; min-height: 64px; margin-top: 8px; background: var(
 /* sheets (settings, posting) */
 .scrim { position: fixed; inset: 0; z-index: 40; background: rgba(5, 8, 12, .6); opacity: 0; visibility: hidden; transition: opacity .2s, visibility 0s linear .2s; }
 .scrim.open { opacity: 1; visibility: visible; transition: opacity .2s; }
-.sheet { position: fixed; z-index: 41; left: 0; right: 0; bottom: 0; max-height: 88dvh; overflow-y: auto; background: var(--panel); border-top: 1px solid var(--line2);
+.sheet { overscroll-behavior: contain; position: fixed; z-index: 41; left: 0; right: 0; bottom: 0; max-height: 88dvh; overflow-y: auto; background: var(--panel); border-top: 1px solid var(--line2);
   padding: 0 calc(var(--pad) + var(--sar)) calc(20px + var(--sab)) calc(var(--pad) + var(--sal)); transform: translateY(100%); visibility: hidden;
   transition: transform .24s cubic-bezier(.2, .8, .2, 1), visibility 0s linear .24s; }
 .sheet.open { transform: none; visibility: visible; transition: transform .24s cubic-bezier(.2, .8, .2, 1), visibility 0s; }
