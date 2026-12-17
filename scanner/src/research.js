@@ -314,11 +314,11 @@ export function createResearch(db, { admin, discover = discoverMcp, now = () => 
   }
 
   /**
-   * Adds companies found by research to the master list (owner only). Each is checked like an
-   * owner-added company: its job board is discovered and scanned, and the hourly scan covers it
-   * from then on. Companies with no followable board drop out on their own (curation).
-   * Only the company's name and website are taken from research: never a provider's listings,
-   * posting links or which provider found it, since the company record is public.
+   * Queues companies found by research for the owner's review (owner only, issue #144). Each
+   * waits, private, in the admin's review queue while its own site is checked for a job board or
+   * careers page; only the owner's approval puts it on the public list. Only the company's name
+   * and website are taken from research: never a provider's listings, posting links or which
+   * provider found it.
    */
   async function addCompanies(user, list) {
     await gate(user);
@@ -326,11 +326,11 @@ export function createResearch(db, { admin, discover = discoverMcp, now = () => 
     if (!admin) throw new Error('admin not configured');
     if (!Array.isArray(list)) throw new BadInput('companies is a list');
     const { rows: [{ n }] } = await db.query(
-      `SELECT count(*)::int AS n FROM admin_log WHERE action = 'research_add_company' AND at > now() - interval '1 day'`,
+      `SELECT count(*)::int AS n FROM admin_log WHERE action IN ('research_add_company', 'research_queue_company') AND at > now() - interval '1 day'`,
     );
     let room = Math.max(0, COMPANIES_PER_DAY - n);
     const known = await knownCompanies();
-    const added = [], skipped = [];
+    const queued = [], skipped = [];
     const site = (u) => { const x = httpsUrl(u); return x && !NOT_EMPLOYER.test(hostOf(x) ?? '') ? new URL(x).origin + '/' : null; };
     for (const raw of list.slice(0, COMPANIES_PER_CALL)) {
       const name = cleanStr(raw?.name, 120);
@@ -345,21 +345,18 @@ export function createResearch(db, { admin, discover = discoverMcp, now = () => 
       if (!website) { skipped.push({ name, reason: 'no company website found' }); continue; }
       if (!room) { skipped.push({ name, reason: 'daily limit reached' }); continue; }
       try {
-        const r = await admin.addCompany({
-          name, website,
-          status: 'requires_verification',
-          note: `Found through owner research on ${now().toISOString().slice(0, 10)}. Worldwide hiring not yet checked.`,
-          via: 'research',
-        });
-        await db.query('INSERT INTO admin_log (action, target, detail) VALUES ($1, $2, $3)', ['research_add_company', r.id, { website }]);
-        added.push({ id: r.id, name });
-        known.ids.add(r.id); known.names.add(r.id); if (host) known.hosts.add(host);
+        const r = await admin.queueCandidate({ name, website });
+        known.ids.add(r.id); known.names.add(id); if (host) known.hosts.add(host);
+        if (r.state !== 'queued') { skipped.push({ name, reason: { pending: 'already waiting for review', rejected: 'rejected before', approved: 'already on the list' }[r.state] ?? r.state }); continue; }
+        await db.query('INSERT INTO admin_log (action, target, detail) VALUES ($1, $2, $3)', ['research_queue_company', r.id, { website }]);
+        queued.push({ id: r.id, name });
         room--;
       } catch (err) {
         skipped.push({ name, reason: err.message });
       }
     }
-    return { added, skipped };
+    // `added` stays for older pages: nothing research finds is listed until the owner approves it.
+    return { added: [], queued, skipped };
   }
 
   return { list, update, addCustom, remove, test, startRun, finishRun, addCompanies, gate };

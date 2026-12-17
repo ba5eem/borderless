@@ -120,14 +120,17 @@ export function createOwner({ companyName, selectCompany, reloadPulse, uploadLab
   async function loadOverview() {
     clearTimeout(O.poll);
     try {
-      O.overview = await api('GET', '/api/admin/overview');
+      // The review queue (#144, #162) is an owner-only module, loaded once signed in.
+      [O.overview, O.review] = await Promise.all([api('GET', '/api/admin/overview'), api('GET', '/api/admin/review').catch(() => null)]);
+      O.reviewUi ??= await import('./owner/review.js').catch(() => null);
     } catch (err) {
       if (err.status === 401) { O.signedIn = false; renderButton(); }
       O.note = err.message;
     }
     if (dialog.open) render();
     // Follow background work until it ends, then reload Pulse once.
-    const busy = O.overview && (O.overview.job || Object.values(O.overview.checks).some((c) => c.state === 'checking' || c.state === 'scanning'));
+    const busy = O.overview && (O.overview.job || Object.values(O.overview.checks).some((c) => c.state === 'checking' || c.state === 'scanning')
+      || O.review?.culture?.job || O.review?.groups.some((g) => g.kind === 'employer' && g.cause === 'Being checked'));
     if (busy && dialog.open) { O.wasBusy = true; O.poll = setTimeout(loadOverview, 2500); } else if (O.wasBusy) { O.wasBusy = false; reloadPulse().then(onChange); }
   }
 
@@ -200,6 +203,7 @@ export function createOwner({ companyName, selectCompany, reloadPulse, uploadLab
           e.worldwide ? `checked: ${STATUS_TEXT[e.worldwide.status] ?? e.worldwide.status}, ${e.worldwide.confidence}` : null,
           e.boards ? (e.boards.length ? `board ${e.boards.map((b) => `${b.platform}/${b.token}`).join(', ')}` : e.page ? 'careers page only' : 'no board found') : null,
           check && check.state !== 'done' ? (check.state === 'failed' ? `check failed: ${check.error}` : `${check.state}…`) : null,
+          check?.warning ?? null,
         ].filter(Boolean).join(' · ');
         const id = encodeURIComponent(e.id);
         return h('div', { class: 'arow' },
@@ -222,6 +226,10 @@ export function createOwner({ companyName, selectCompany, reloadPulse, uploadLab
       Object.entries(by).map(([why, list]) => h('details', null, h('summary', null, `${why} · ${list.length}`),
         h('p', { class: 'mut' }, list.map((c, i) => [i ? ', ' : '', safeUrl(c.website) ? h('a', { href: safeUrl(c.website), target: '_blank', rel: 'noopener noreferrer' }, c.name) : c.name])))));
   }
+
+  const reviewSection = () => (O.review && O.reviewUi ? O.reviewUi.reviewSection(O.review, {
+    api, act, companyName, selectCompany, field, STATUS_TEXT, CONF_TEXT, close: () => dialog.close(), rerender: render,
+  }) : null);
 
   function labelsSection(o) {
     const L = o.labels;
@@ -267,7 +275,7 @@ export function createOwner({ companyName, selectCompany, reloadPulse, uploadLab
       head(O.signedIn ? 'Owner admin' : 'Owner sign-in'),
       O.note ? h('p', { class: 'snote', role: 'status' }, O.note) : null,
       ...(O.signedIn
-        ? (o ? [scanSection(o), attentionSection(o), addSection(), editsSection(o), excludedSection(o), labelsSection(o), logSection(o), accountSection()] : [h('section', null, h('p', { class: 'mut' }, 'Loading…'))])
+        ? (o ? [scanSection(o), reviewSection(), attentionSection(o), addSection(), editsSection(o), excludedSection(o), labelsSection(o), logSection(o), accountSection()] : [h('section', null, h('p', { class: 'mut' }, 'Loading…'))])
         : signInForm())));
   }
 

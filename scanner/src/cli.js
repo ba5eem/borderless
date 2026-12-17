@@ -5,7 +5,8 @@
 //   migrate                      Creates or updates the database tables.
 //   sync                         Loads companies.json and data/job_boards.json into the database.
 //   scan [--only id1,id2]        Reads every active board and careers page and records changes.
-//   daily                        migrate + sync + scan: what the hourly timer runs.
+//   daily                        migrate + sync + scan: what the hourly timer runs. Also checks
+//                                again research finds waiting for review whose retry is due (#144).
 //   enrich [--only id1,id2]      Finds each company's culture page, news feeds and headquarters and
 //                                writes data/company_links.json. No database needed.
 //   weekly                       discover + enrich + sync: re-checks boards, links and feeds.
@@ -19,6 +20,7 @@ import { pool } from './http.js';
 import { connect, migrate as runMigrations } from './db.js';
 import { repoFile as file, jobBoardsPath, companyLinksPath, readSeed, syncAll, addedCompanies } from './catalog.js';
 import { runScan } from './scan.js';
+import { createAdmin } from './admin.js';
 import { enrichSite, headquarters } from './enrich.js';
 
 function args(argv) {
@@ -170,6 +172,8 @@ const daily = (opts) => withDb(async (db) => {
   await runMigrations(db);
   await doSync(db);
   await doScan(db, opts);
+  const r = await createAdmin(db).review.retryDue().catch((err) => { console.error(`Checking research finds: ${err.message}`); return null; });
+  if (r?.checked) console.log(`Checked ${r.checked} research finds waiting for review; ${r.confirmed} confirmed`);
 });
 
 const weekly = async (opts) => {
