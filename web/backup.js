@@ -1,0 +1,128 @@
+// Backups of what Borderless keeps in this browser (#158): what is in one, whether a file is a
+// backup this version can read, and how a restore meets what is here already. Pure: store.js
+// writes, data-ui.js shows. Nothing here reads or writes storage.
+//
+// Version 1 backups predate dated application events and the Applications workspace; they
+// restore as they are and the tracker maps them on the next load (tracker.js mapEvents).
+// Version 2 adds nothing a version 1 reader would trip on.
+
+export const FORMAT = 'borderless-backup';
+export const VERSION = 2;
+export const STORES = ['kv', 'labels', 'fits', 'pages'];
+/** Never in a backup and never taken from one: this browser's own key, tokens, the db generation. */
+export const NOT_IN_BACKUP = ['vaultKey', 'researchTokens', 'dbGeneration'];
+
+const isObj = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
+const n = (o) => (isObj(o) ? Object.values(o).filter(Boolean).length : 0);
+
+/** What a set of stores holds, by category, for the summary and the restore preview. */
+export function summarize(d) {
+  const kv = isObj(d?.kv) ? d.kv : {};
+  const mine = isObj(kv.mine) ? kv.mine : {}, T = isObj(kv.tracker) ? kv.tracker : {}, jobs = isObj(T.jobs) ? Object.values(T.jobs).filter(isObj) : [];
+  const count = (f) => jobs.filter(f).length;
+  const settings = isObj(kv.settings) ? kv.settings : {};
+  return [
+    ['watch', 'Watchlist', n(mine.watch)],
+    ['notes', 'Notes on companies', isObj(mine.notes) ? Object.values(mine.notes).filter((x) => String(x ?? '').trim()).length : 0],
+    ['hidden', 'Hidden companies', n(mine.hidden)],
+    ['applied', 'Applications', count((r) => r.appliedAt)],
+    ['undated', 'of them with no date', count((r) => r.appliedAt === 'unknown')],
+    ['saved', 'Saved roles', count((r) => r.savedAt && !r.appliedAt)],
+    ['followUps', 'Follow-up reminders', count((r) => r.followUp)],
+    ['appNotes', 'Notes on applications', count((r) => r.note)],
+    ['roles', 'Roles opened or tracked', jobs.length],
+    ['reported', 'Roles you reported or hid', count((r) => r.reported || r.hiddenAt)],
+    ['browse', 'Days of browsing time', isObj(T.browse) ? Object.keys(T.browse).length : 0],
+    ['profile', 'Profile', isObj(kv.profile) ? 1 : 0],
+    ['layout', 'Layout', isObj(kv.layout) ? 1 : 0],
+    ['views', 'Saved views', n(kv.layoutViews)],
+    ['searches', 'Saved searches (research)', isObj(kv.research) ? 1 : 0],
+    ['focus', 'Focus settings', isObj(kv.focus) ? 1 : 0],
+    ['newJobs', 'Roles in New jobs (this week)', Array.isArray(kv.newJobsRecent) ? kv.newJobsRecent.length : 0],
+    ['results', 'Claude results (checks, scores, pages)', ['labels', 'fits', 'pages'].reduce((s, k) => s + (isObj(d?.[k]) ? Object.keys(d[k]).length : 0), 0)],
+    ['spend', 'Months of Claude spend', n(kv.spend)],
+    ['key', 'Claude API key', settings.apiKey || settings.apiKeySealed ? 1 : 0],
+  ];
+}
+
+/**
+ * Checks a parsed file before anything is written. Returns { ok, errors, warnings, version,
+ * exportedAt }. A file that fails here is never restored, in part or whole.
+ */
+export function validateBackup(data) {
+  const errors = [], warnings = [];
+  if (!isObj(data) || data.format !== FORMAT) return { ok: false, errors: ['This is not a Borderless backup file.'], warnings, version: null };
+  const version = data.version ?? 1;
+  if (!Number.isInteger(version) || version < 1) errors.push('The backup’s version is not one Borderless knows.');
+  else if (version > VERSION) errors.push('This backup was made by a newer Borderless. Reload the page to get the latest version, then try again.');
+  for (const s of STORES) if (data[s] !== undefined && !isObj(data[s])) errors.push(`The “${s}” part of the file is damaged.`);
+  const kv = isObj(data.kv) ? data.kv : {};
+  const shape = { mine: isObj, tracker: isObj, settings: isObj, profile: isObj, layout: isObj, layoutViews: isObj, focus: isObj, spend: isObj, newJobsRecent: Array.isArray, applications: isObj };
+  for (const [k, ok] of Object.entries(shape)) if (kv[k] !== undefined && kv[k] !== null && !ok(kv[k])) errors.push(`The saved “${k}” in the file is damaged.`);
+  const T = isObj(kv.tracker) ? kv.tracker : null;
+  if (T) {
+    if (T.jobs !== undefined && !isObj(T.jobs)) errors.push('The application history in the file is damaged.');
+    if (T.opens !== undefined && !Array.isArray(T.opens)) errors.push('The list of opened links in the file is damaged.');
+    if (T.browse !== undefined && !isObj(T.browse)) errors.push('The browsing time in the file is damaged.');
+    const bad = isObj(T.jobs) ? Object.values(T.jobs).filter((r) => !isObj(r) || (r.events !== undefined && !Array.isArray(r.events))).length : 0;
+    if (bad) errors.push(`${bad} application record${bad === 1 ? ' is' : 's are'} damaged.`);
+  }
+  if (isObj(kv.mine)) for (const k of ['watch', 'notes', 'hidden', 'applied']) if (kv.mine[k] !== undefined && !isObj(kv.mine[k])) errors.push(`The saved ${k} list in the file is damaged.`);
+  if (version === 1) warnings.push('Made by an earlier version: application history is brought up to date after the restore, with no dates made up.');
+  const s = isObj(kv.settings) ? kv.settings : null;
+  if (s?.apiKey) warnings.push('The file holds a Claude API key. It is sealed in this browser when restored, never stored in plain text.');
+  else warnings.push('The file holds no Claude API key: the key and key setting in this browser stay as they are.');
+  for (const k of NOT_IN_BACKUP) if (kv[k] !== undefined) warnings.push(`“${k}” in the file is ignored: it is never taken from a backup.`);
+  return { ok: !errors.length, errors, warnings, version, exportedAt: typeof data.exportedAt === 'string' ? data.exportedAt : null };
+}
+
+/**
+ * Merges the tracker and lists where both have entries, so a restore adds to what is here.
+ * prefer: 'backup' (the file's entry wins where both have one) or 'local' (this browser's wins).
+ * Returns { kv, conflicts: { [category]: n } } with only the kv entries to write.
+ */
+export function mergeKv(local, incoming, prefer = 'backup') {
+  const out = {}, conflicts = {};
+  const pick = (a, b) => (prefer === 'local' ? a : b);
+  for (const [k, v] of Object.entries(incoming ?? {})) {
+    if (NOT_IN_BACKUP.includes(k)) continue;
+    const cur = local?.[k];
+    if (cur === undefined || cur === null) { out[k] = v; continue; }
+    if (k === 'tracker' && isObj(cur) && isObj(v)) {
+      const jobs = { ...(cur.jobs ?? {}) };
+      let c = 0;
+      for (const [jk, r] of Object.entries(v.jobs ?? {})) { if (jobs[jk] && JSON.stringify(jobs[jk]) !== JSON.stringify(r)) c++; jobs[jk] = jobs[jk] ? pick(jobs[jk], r) : r; }
+      const browse = { ...(cur.browse ?? {}) };
+      for (const [d, s] of Object.entries(v.browse ?? {})) browse[d] = Math.max(browse[d] ?? 0, s);
+      const seen = new Set((cur.opens ?? []).map((o) => `${o.at}|${o.key}`));
+      const opens = [...(cur.opens ?? []), ...(v.opens ?? []).filter((o) => !seen.has(`${o.at}|${o.key}`))].sort((a, b) => String(a.at).localeCompare(String(b.at))).slice(-5000);
+      out[k] = { ...cur, jobs, browse, opens, applyFix: cur.applyFix ?? v.applyFix, rev: (cur.rev ?? 0) + 1 };
+      if (c) conflicts.applications = c;
+      continue;
+    }
+    if (k === 'mine' && isObj(cur) && isObj(v)) {
+      const m = { ...cur };
+      for (const f of ['watch', 'notes', 'hidden', 'applied']) {
+        const a = isObj(cur[f]) ? cur[f] : {}, b = isObj(v[f]) ? v[f] : {};
+        let c = 0;
+        for (const key of Object.keys(b)) if (key in a && JSON.stringify(a[key]) !== JSON.stringify(b[key])) c++;
+        m[f] = prefer === 'local' ? { ...b, ...a } : { ...a, ...b };
+        if (c) conflicts[f] = (conflicts[f] ?? 0) + c;
+      }
+      if (Array.isArray(v.stack) && prefer !== 'local') m.stack = v.stack;
+      out[k] = m;
+      continue;
+    }
+    if (k === 'layoutViews' && isObj(cur) && isObj(v)) {
+      const c = Object.keys(v).filter((x) => x in cur && JSON.stringify(cur[x]) !== JSON.stringify(v[x])).length;
+      out[k] = prefer === 'local' ? { ...v, ...cur } : { ...cur, ...v };
+      if (c) conflicts.views = c;
+      continue;
+    }
+    if (JSON.stringify(cur) !== JSON.stringify(v)) { conflicts[k] = 1; if (prefer === 'local') continue; }
+    out[k] = v;
+  }
+  return { kv: out, conflicts };
+}
+
+export const CONFLICT_LABEL = { applications: 'applications', watch: 'watchlist entries', notes: 'company notes', hidden: 'hidden companies', applied: 'applied marks', views: 'saved views', settings: 'settings', profile: 'profile', layout: 'layout', focus: 'Focus settings' };
