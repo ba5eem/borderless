@@ -18,7 +18,7 @@ import { createNewJobs } from './newjobs.js';
 import { growthEl } from './growth.js';
 import { CATEGORIES } from './categories.js';
 import { createTracker } from './tracker.js';
-import { PLATFORM, companyAts, freshClass, ageText, factChips, jobActions, appliedBefore, limitFits } from './jobui.js';
+import { PLATFORM, companyAts, freshClass, ageText, factChips, jobActions, appliedBefore, limitFits, postedLabel, coverageText } from './jobui.js';
 import { createThemes } from './themes.js';
 import { createStats } from './stats.js';
 import { createViews, VIEWS } from './views.js';
@@ -267,10 +267,11 @@ const statusCls = (c) => `k-${c.conf} s-${STATUS[c.status]?.sk ?? 'req'}`;
 
 function matrix(list) {
   const tm = trackMonth(), maxOpen = 40;
-  const unknownTip = (c) => (c.tracked === 'page' ? 'No readable job board: only a careers page, checked every night. Roles per month are not known.' : 'No job board or careers page could be reached');
+  const unknownTip = (c) => (c.tracked === 'page' ? 'No readable job board: only a careers page, checked every night. Roles per month are not known.' : c.tracked === 'board' ? coverageText(c.coverage) : 'No job board or careers page could be reached');
   const openTip = (c) => (c.tracked === 'page'
     ? (c.open === null ? 'No readable job board, and the careers page could not be read into a list of roles' : c.page?.none ? 'The careers page says there are no openings right now' : `${c.open} role${c.open === 1 ? '' : 's'} listed on the careers page (read without AI; no history)`)
-    : c.open === null ? unknownTip(c) : `${c.open} open now` + (c.undated ? `, ${c.undated} with no posted date` : '') + (c.new30 ? `, ${c.new30} new in 30 days` : ''));
+    : c.open === null ? unknownTip(c) : `${c.open} open now` + (c.undated ? `, ${c.undated} with no posted date` : '') + (c.new30 ? `, ${c.new30} new in 30 days` : ''))
+    + (c.open !== null && c.coverage ? ` · ${coverageText(c.coverage)}` : '');
   const rows = list.slice(0, S.lim).map((c) => {
     const f = freshness(c);
     // The whole row opens the company (issue #59); the name stays a real button for keyboards.
@@ -282,12 +283,12 @@ function matrix(list) {
       P.months.map((ym, i) => {
         if (!c.months) return h('td', { title: `${monLabel(ym)}: unknown. ${unknownTip(c)}` }, h('span', { class: 'hc unk' }));
         const n = c.monthTotals[i];
-        return h('td', { title: `${monLabel(ym)}: ${n} role${n === 1 ? '' : 's'} posted` + (ym < tm ? ` (only roles still open on ${P.trackingSince ? fmtDay(P.trackingSince) : 'the first scan'})` : '') },
+        return h('td', { title: `${monLabel(ym)}: ${n} role${n === 1 ? '' : 's'} posted (by the board's date; estimated from "posted N days ago" or the day first seen when it gives none)` + (ym < tm ? ` (only roles still open on ${P.trackingSince ? fmtDay(P.trackingSince) : 'the first scan'})` : '') },
           h('span', { class: 'hc r' + bucket(n) }));
       }),
       h('td', { class: 'pad', title: openTip(c) },
         c.open === null ? h('div', { class: 'opn' }, h('span', { class: 'q m' }, '?')) :
-          h('div', { class: 'opn' + (c.tracked === 'page' ? ' pg' : '') }, h('span', { class: 'track' }, h('span', { style: { width: Math.min(100, c.open / maxOpen * 100) + '%' } })), h('span', { class: 'm' }, c.open))));
+          h('div', { class: 'opn' + (c.tracked === 'page' ? ' pg' : '') + (c.coverage?.state === 'stale' ? ' stale' : '') }, h('span', { class: 'track' }, h('span', { style: { width: Math.min(100, c.open / maxOpen * 100) + '%' } })), h('span', { class: 'm' }, c.open))));
   });
   const head = h('tr', null,
     h('th', { scope: 'col', class: 'co' }, h('span', { class: 'coh' }, `Company · ${list.length}`,
@@ -346,7 +347,7 @@ function jobRow(j, c) {
       h('div', { class: 'jt', title: fr.tip }, ext(j.url, j.title) ?? j.title, ai ? ai.jobBadges(j.id) : null),
       h('div', { class: 'meta mut' },
         where || 'Location not given',
-        j.posted ? [' · ', h('span', { class: 'm age', title: (j.postedApprox ? 'Approximate: the board only says how many days ago. ' : 'Posted date from the job board. ') + fr.tip }, (j.postedApprox ? '~' : '') + fmtDay(j.posted), ' · ', ageText(fr.age))] : [' · ', h('span', { class: 'm', title: 'The board gives no posted date' }, 'undated')],
+        (() => { const pl = postedLabel(j); return pl.source ? [' · ', h('span', { class: 'm age', title: `${pl.tip} ${fr.tip}` }, pl.text, ' · ', ageText(fr.age))] : [' · ', h('span', { class: 'm', title: pl.tip }, pl.text)]; })(),
         j.state !== 'open' ? [' ', h('span', { class: 'st ' + j.state, title: j.state === 'new' ? 'Appeared in the last 30 days' : j.state === 'reopened' ? 'Closed, then posted again' : 'No longer on the board' }, j.state === 'closed' ? 'closed ' + fmtDay(j.closedOn) : j.state)] : null,
         ' ', catChips(j.cats)),
       factChips(j.facts, { profile: ai?.profile })),
@@ -445,7 +446,7 @@ function renderAside() {
       h('div', { class: 'ph' }, h('h2', { class: 'h' }, c.tracked === 'page' && c.open !== null ? `Roles · ${c.open}` : 'Hiring activity'), h('span', { class: 'tag unk', title: 'No job board, so there is no history of roles opening and closing' }, 'No history')),
       h('p', { class: 'src' }, c.tracked === 'page'
         ? ['No readable job board was found. The careers page ', ext(c.page?.url, host(c.page?.url)), ' is checked every night',
-          c.page?.changedOn ? `; it last changed on ${fmtDay(c.page.changedOn)}` : '', '.']
+          c.page?.changedOn ? `; it last changed on ${fmtDay(c.page.changedOn)}` : '', '. ', coverageText(c.coverage)]
         : 'Neither a job board nor a careers page could be reached for this company.'),
       c.tracked === 'page' ? (d ? pageRolesBlock(c, d) : h('div', { class: 'loading' }, 'Loading…')) : null);
   } else {
@@ -463,10 +464,11 @@ function renderAside() {
       dTot ? [h('div', { style: { marginTop: '8px', fontSize: '11.5px' }, class: 'mut' }, 'Open roles by department'),
         h('div', { class: 'mix' }, dept.map((x) => h('span', { class: x.key, title: `${x.label}: ${x.n} open (${Math.round(x.n / dTot * 100)}%)`, style: { width: (x.n / dTot * 100) + '%' } }))),
         h('div', { class: 'mixl' }, dept.map((x) => h('span', null, `${x.label} `, h('span', { class: 'm' }, Math.round(x.n / dTot * 100) + '%'))))] : null,
+      c.coverage ? h('div', { class: 'mut cov' + (c.coverage.state === 'ok' ? '' : ' warn'), style: { fontSize: '11.5px' } }, coverageText(c.coverage)) : null,
       h('div', { class: 'big' },
-        h('span', { title: 'Open on the job board tonight' }, h('strong', { class: 'm' }, c.open), ' open'),
-        h('span', { class: 'mut', title: 'Appeared in the last 30 days' }, h('strong', { class: 'm', style: { color: 'var(--green2)' } }, c.new30), ' new · 30d'),
-        h('span', { class: 'mut', title: 'Taken down in the last 30 days' }, h('strong', { class: 'm', style: { color: 'var(--red2)' } }, c.closed30), ' closed · 30d')));
+        h('span', { title: c.open === null ? coverageText(c.coverage) : 'Open on the job board now' }, h('strong', { class: 'm' }, c.open ?? '?'), ' open'),
+        h('span', { class: 'mut', title: 'Appeared in the last 30 days' }, h('strong', { class: 'm', style: { color: 'var(--green2)' } }, c.new30 ?? '?'), ' new · 30d'),
+        h('span', { class: 'mut', title: 'Taken down in the last 30 days' }, h('strong', { class: 'm', style: { color: 'var(--red2)' } }, c.closed30 ?? '?'), ' closed · 30d')));
   }
 
   const hasBoard = c.tracked === 'board';

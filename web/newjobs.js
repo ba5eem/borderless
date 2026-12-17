@@ -1,23 +1,29 @@
 // "New jobs" popup: roles that opened since this browser last looked, so you can apply right away.
 // The scan runs hourly; this checks /api/postings/new on load and every few minutes while the tab
-// is visible. The "seen up to" mark is a posting id kept in this browser only (IndexedDB kv).
+// is visible. The "seen up to" mark is an event id kept in this browser only (IndexedDB kv);
+// a role that reopens under the same id comes back as reopened (issue #131).
 //
-// Closing it marks the jobs seen, but they are kept for a week under "Earlier", and the
-// "New jobs" button in the bar always reopens it (issue #75). Roles found on HiringCafe with
-// your Claude key are added here too (issue #88).
+// Roles load a batch at a time, oldest first (issue #130). Closing it marks the loaded batch
+// seen and keeps it for a week under "Earlier"; roles not loaded yet stay unread and come next.
+// "Mark all seen" skips the rest on purpose. The "New jobs" button in the bar always reopens it
+// (issue #75). Roles found on HiringCafe with your Claude key are added here too (issue #88).
 
 import { h, fmtDay, num } from './dom.js';
 import * as store from './store.js';
 import { freshClass, ageText, factChips, jobActions, appliedBefore, limitFits } from './jobui.js';
 
-const KEY = 'newJobsSeen';
+const KEY = 'newJobsMark';
+const OLD_KEY = 'newJobsSeen'; // the earlier mark, a posting id: turned into an event mark once
+const PAGE = 100;
 const RECENT_KEY = 'newJobsRecent';
 const RECENT_DAYS = 7;
 const RECENT_MAX = 300;
 const POLL_MS = 5 * 60_000;
 
 export function createNewJobs({ busy = () => false, companyName, selectCompany, isWatched, openPosting, tracker, profile = () => null, onChange = () => {} }) {
-  const N = { seen: null, latest: null, total: 0, postings: [], recent: [], extra: [], timer: null, showLimited: false };
+  // mark: reviewed up to here. postings: loaded, unreviewed, after mark up to `through`.
+  // more: unread roles after `through` not loaded yet. latest: the newest mark the server gave.
+  const N = { mark: null, legacy: null, through: null, latest: null, more: 0, postings: [], recent: [], extra: [], timer: null, showLimited: false };
   const dialog = h('dialog', { class: 'settings newjobs', 'aria-label': 'New jobs' });
   const button = h('button', { class: 'sg sm newjobs-btn', type: 'button', title: 'New roles since you last looked, and the ones from earlier this week', onclick: () => show() });
 
@@ -37,33 +43,68 @@ export function createNewJobs({ busy = () => false, companyName, selectCompany, 
     await store.put('kv', RECENT_KEY, N.recent).catch(() => {});
   }
 
+  async function saveMark(mark) {
+    N.mark = mark;
+    await store.put('kv', KEY, mark).catch(() => {});
+  }
+
+  /** Done or Escape: the loaded batch is reviewed; anything not loaded yet stays unread. */
   async function markSeen() {
     const batch = [...N.postings, ...N.extra];
     if (batch.length) await remember(batch);
     N.extra = [];
-    if (N.latest !== null && N.latest !== N.seen) {
-      N.seen = N.latest; N.total = 0; N.postings = [];
-      await store.put('kv', KEY, N.seen).catch(() => {});
-    }
+    const next = N.postings.length ? N.through : N.more === 0 ? N.latest : N.mark;
+    N.postings = [];
+    if (next !== null && next !== N.mark) await saveMark(next);
+    N.through = N.mark;
+    renderButton();
+    if (N.more > 0) check({ popup: false });
+  }
+
+  /** Marks every unread role seen, loaded or not: only when asked. */
+  async function markAllSeen() {
+    const batch = [...N.postings, ...N.extra];
+    if (batch.length) await remember(batch);
+    N.extra = []; N.postings = []; N.more = 0;
+    if (N.latest !== null) await saveMark(Math.max(N.latest, N.mark ?? 0));
+    N.through = N.mark;
+    dismissed = false;
+    dialog.close();
     renderButton();
   }
 
-  async function check({ popup = true } = {}) {
+  async function check({ popup = true, more = false } = {}) {
     try {
-      const q = N.seen === null ? '' : `?after=${N.seen}`;
+      let q;
+      if (N.legacy !== null) q = `?after=${N.legacy}&limit=${PAGE}`;
+      else if (N.mark === null) q = '';
+      else {
+        // Keep one batch loaded; past that only count, unless asked for more.
+        const lim = more ? PAGE : Math.max(0, PAGE - N.postings.length);
+        q = `?since=${N.postings.length ? N.through : N.mark}&limit=${lim}`;
+      }
       const r = await fetch('/api/postings/new' + q);
       if (!r.ok) return;
       const d = await r.json();
       N.latest = d.latest;
-      if (N.seen === null) {
+      if (N.legacy !== null) {
+        N.legacy = null;
+        await saveMark(d.since);
+        await store.del('kv', OLD_KEY).catch(() => {});
+        N.through = N.mark;
+      } else if (N.mark === null) {
         // First visit: start counting from now rather than showing every open role.
-        N.seen = d.latest;
-        await store.put('kv', KEY, N.seen).catch(() => {});
+        await saveMark(d.latest);
+        N.through = N.mark;
         renderButton();
         return;
       }
       const before = count();
-      N.total = d.total; N.postings = d.postings;
+      // A role already loaded that reopened since replaces its older row.
+      const ids = new Set(d.postings.map((p) => p.id));
+      N.postings = [...N.postings.filter((p) => !ids.has(p.id)), ...d.postings];
+      N.through = d.through;
+      N.more = d.total - d.postings.length;
       renderButton();
       if (dialog.open) render();
       else if (popup && count() > before && count() > 0) show();
@@ -83,7 +124,8 @@ export function createNewJobs({ busy = () => false, companyName, selectCompany, 
   }
 
   const visible = (p) => N.showLimited || limitFits(p.facts?.limit, profile()) !== 'no';
-  const count = () => N.postings.filter(visible).length + (N.total - N.postings.length) + N.extra.filter(visible).length;
+  // Arrivals, loaded or not, shown or hidden by your profile: hiding never drops one.
+  const count = () => N.postings.length + N.more + N.extra.length;
 
   function renderButton() {
     const n = count();
@@ -114,6 +156,7 @@ export function createNewJobs({ busy = () => false, companyName, selectCompany, 
           p.location ? ` · ${p.location}` : '', p.workplace ? ` · ${p.workplace}` : '',
           ' · ', h('span', { class: 'm age', title: fr.tip }, ageText(fr.age)),
           p.first_seen ? ` · seen ${fmtDay(p.first_seen)}` : '',
+          p.reopened ? [' ', h('span', { class: 'st reopened', title: 'Closed, then posted again under the same id' }, 'reopened')] : null,
           ' ', cos.length ? appliedBefore(tracker, cos[0], { exceptKey: j.id != null ? String(j.id) : undefined }) : null),
         factChips(p.facts, { profile: profile(), platform: p.source ? null : p.platform })),
       h('div', { class: 'nact' }, jobActions(j, { tracker, openPosting, onChange: () => { render(); onChange(); } })));
@@ -138,10 +181,12 @@ export function createNewJobs({ busy = () => false, companyName, selectCompany, 
       h('div', { class: 'shead' },
         h('h2', null, n ? `${num(n)} new ${n === 1 ? 'job' : 'jobs'} since you last looked` : 'No new jobs since you last looked'),
         h('button', { class: 'jb', type: 'button', onclick: () => dismiss() }, 'Done')),
-      h('p', { class: 'mut nnote' }, 'Boards are scanned every hour. Closing this marks them seen; they stay under “Earlier” for a week and the New jobs button brings this back. Brighter titles are newer. Apply opens the posting; press Mark applied once you have applied.',
+      h('p', { class: 'mut nnote' }, 'Boards are scanned every hour. Closing this marks the roles shown seen; they stay under “Earlier” for a week and the New jobs button brings this back. Roles not shown yet stay unread. Brighter titles are newer. Apply opens the posting; press Mark applied once you have applied.',
         limited ? [' ', h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: N.showLimited, onchange: (e) => { N.showLimited = e.target.checked; render(); renderButton(); } }), ` Show ${limited} limited to places outside your ✦ profile`)] : null),
       section(null, fresh),
-      N.total > N.postings.length ? h('p', { class: 'mut nnote' }, `Showing the newest ${num(N.postings.length)}.`) : null,
+      N.more > 0 ? h('p', { class: 'mut nnote' }, `${num(N.more)} more after these, oldest first. They stay unread until you see them. `,
+        h('button', { class: 'jb', type: 'button', onclick: () => check({ popup: false, more: true }) }, `Show ${num(Math.min(N.more, PAGE))} more`), ' ',
+        h('button', { class: 'jb', type: 'button', title: 'Mark every unread role seen, including the ones not shown', onclick: () => markAllSeen() }, 'Mark all seen')) : null,
       earlier.length ? section(`Earlier this week`, earlier) : null,
       !fresh.length && !earlier.length ? h('p', { class: 'mut nnote' }, 'Nothing yet. New roles show up here as the hourly scan finds them.') : null,
     ].flat().filter(Boolean));
@@ -149,7 +194,12 @@ export function createNewJobs({ busy = () => false, companyName, selectCompany, 
 
   async function init() {
     const [saved, recent] = await Promise.all([store.get('kv', KEY).catch(() => undefined), store.get('kv', RECENT_KEY).catch(() => null)]);
-    N.seen = Number.isSafeInteger(saved) ? saved : null;
+    N.mark = Number.isSafeInteger(saved) ? saved : null;
+    N.through = N.mark;
+    if (N.mark === null) {
+      const old = await store.get('kv', OLD_KEY).catch(() => undefined);
+      if (Number.isSafeInteger(old)) N.legacy = old;
+    }
     N.recent = (Array.isArray(recent) ? recent : []).filter((p) => !(p.expiresAt && Date.parse(p.expiresAt) < Date.now()));
     renderButton();
     await check();

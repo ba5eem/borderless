@@ -120,6 +120,7 @@ td.pad { padding: 0 8px; } td.c { text-align: center; }
 .opn { display: flex; gap: 5px; align-items: center; } .opn .track { flex: 1; height: 6px; } .opn .track > span { height: 6px; background: var(--gold); }
 .opn .m { font-size: 11px; min-width: 22px; text-align: right; }
 .opn .q { color: var(--mut2); font-size: 11px; }
+.opn.stale { opacity: .55; }
 .mfoot { display: flex; gap: 6px 14px; align-items: center; flex-wrap: wrap; padding: 8px 10px; font-size: 11.5px; color: var(--mut); }
 .mfoot .ramp { display: flex; gap: 2px; align-items: center; } .mfoot .ramp i { width: 12px; height: 10px; display: inline-block; }
 .mfoot .ramp i.unk { width: 14px; }

@@ -8,6 +8,7 @@ import { h, safeUrl, host, fmtDay, num } from './dom.js';
 import { eligibility, textLabel } from './filters.js';
 import { CATEGORIES, categoriesOf } from './categories.js';
 import { openInEleve } from './eleve.js';
+import { postedLabel } from './jobui.js';
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const SIZES = ['1-10', '11-50', '51-250', '251-1000', '1001-5000', '5001-10000', '10000+', 'unknown'];
@@ -603,7 +604,7 @@ export async function startMobile(ctx) {
     return h('div', { class: 'role' },
       safeUrl(j.url) ? h('a', { class: 'rt', href: j.url, target: '_blank', rel: 'noopener noreferrer' }, j.title, icon('ext')) : h('span', { class: 'rt' }, j.title),
       h('div', { class: 'rm' }, h('span', null, j.location || 'Location not given'),
-        j.posted ? h('span', { class: 'm' }, '· ' + (j.postedApprox ? '~' : '') + fmtDay(j.posted)) : j.url ? h('span', { class: 'm' }, '· undated') : null,
+        j.posted || j.url ? (() => { const pl = postedLabel(j); return h('span', { class: 'm', title: pl.tip }, '· ' + pl.text); })() : null,
         j.state && j.state !== 'open' ? h('span', { class: 'st ' + j.state }, j.state === 'closed' ? 'closed ' + fmtDay(j.closedOn) : j.state) : null),
       h('div', { class: 'rb' }, eligBadges(e, true),
         j.state === 'closed' ? null : h('span', { class: 'ra' },

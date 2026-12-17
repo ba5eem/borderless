@@ -19,7 +19,7 @@ One droplet runs everything: PostgreSQL, the hourly scan, the web server and Cad
 3. **Check** `https://borderless.cyclebyte.dev/` (the Pulse app) and `/health`. Health says `waiting` until the first scan
    finishes, then `ok`. Caddy gets the certificate on the first HTTPS request after DNS resolves.
 4. **Optional:** point a free uptime monitor (UptimeRobot, Better Stack) at `/health`. It returns
-   HTTP 503 when the last scan failed, is over 36 hours old, or more than half the boards errored.
+   HTTP 503 when the last scan failed, finished over 3 hours ago (two missed hourly runs; set `HEALTH_STALE_HOURS` to change it), or more than half the boards errored.
 
 ## Owner sign-in (milestone 6)
 

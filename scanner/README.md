@@ -64,7 +64,7 @@ Writes `data/company_links.json` (or `COMPANY_LINKS_FILE`): per company, its cul
 
 ## Nightly scan (milestone 2)
 
-Needs Postgres. Set `DATABASE_URL`, for example `postgres://borderless:pw@localhost/borderless`. `SCAN_TZ` sets which calendar day a scan counts as; the default is UTC.
+Needs Postgres. Set `DATABASE_URL`, for example `postgres://borderless:pw@localhost/borderless`. `SCAN_TZ` sets which calendar day a scan counts as; the default is UTC. `HEALTH_STALE_HOURS` (default 3) is how old the last full scan may be before `/health` reports it late.
 
 ```bash
 node src/cli.js daily    # migrate + load companies.json and data/job_boards.json + scan: the nightly job
@@ -108,6 +108,7 @@ your watchlist, applied marks, notes, profile, Claude key and Claude results in 
 | `GET /api/companies/:id` | One company: its boards, careers page, open roles (with `new`/`reopened` state), roles closed in the last 30 days, and new/closed per day for 30 days. |
 | `GET /api/postings?company=&since=YYYY-MM-DD&state=open\|closed\|all&limit=&before=` | Postings without descriptions, newest first, paged with `before=<id>` (the `next` field). `since` keeps postings opened, changed or reopened on or after that day. |
 | `GET /api/postings/:id` | One posting with its description and its event history. |
+| `GET /api/postings/new?since=<mark>&upto=<mark>&limit=` | Roles that opened or reopened after event mark `since` and are still open, oldest first, a batch at a time: keep `through` as the next mark, and pass `latest` as `upto` to page a stable snapshot. Initial inventory and cut-short reads are left out. Without `since`, only `latest`; `after=<posting id>` converts the older mark. |
 | `GET /api/postings?ids=1,2,…` | Up to 100 postings by id with their descriptions, for the browser to send to Claude. |
 | `GET /api/open` | Every open posting as compact rows (`fields` + `rows`: id, board, title, location, workplace, first seen, content hash) and which companies share each board. Cached until the next scan, with an ETag. |
 | `GET /api/careers-pages` | Careers pages of companies without a readable board, with the hash, size and change day of their current text. |
