@@ -405,7 +405,9 @@ journey('keyboard: search, pick a company and use dialogs without a mouse', asyn
   assert.equal(await d.evaluate((el) => el.contains(document.activeElement)), true, 'focus is in the dialog');
   await page.keyboard.press('Escape');
   await d.waitFor({ state: 'hidden' });
-  assert.match(await focused(), /newjobs-btn|New jobs/);
+  // Checked by the element, not its text: the button's label changes as New jobs re-counts, and
+  // on a slow runner focus was once read mid-close (CI run 49967581735) before it landed back.
+  await until(() => page.evaluate(() => document.activeElement?.classList.contains('newjobs-btn')), 'focus back on New jobs', 3000);
   clean(problems);
 });
 
