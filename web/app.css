@@ -672,10 +672,11 @@ dialog.helpmode-dlg, dialog.helpmode-dlg * { cursor: auto !important; }
 dialog.helpmode-dlg button { cursor: pointer !important; }
 
 /* A popup keeps its scrolling to itself (#195): the end of a dialog's list never scrolls the page
-   behind it, and the page is held still while a modal dialog is open. */
+   behind it. The page is not locked with overflow: hidden while a dialog is open: on a phone that
+   brings back the browser's toolbar and the page jumps, and with a classic scrollbar the page
+   moves sideways by its width (#202, #203). */
 dialog { overscroll-behavior: contain; }
 dialog > * { overscroll-behavior: contain; }
-html:has(dialog[open]:modal), html:has(dialog[open]:modal) body { overflow: hidden; }
 
 /* Job actions on a phone: Apply, Save and ⋯; the rest open under ⋯. */
 .jb.jmore { display: none; }
@@ -686,3 +687,27 @@ html:has(dialog[open]:modal), html:has(dialog[open]:modal) body { overflow: hidd
   .match .ma, .match .ma:has(> .jb:nth-child(5)) { flex-direction: row; flex-wrap: wrap; justify-content: flex-start; gap: 6px; max-width: 100%; flex: 1 1 100%; min-width: 0; }
   .match .ma .jb + .jb { margin-left: 0; }
 }
+
+/* A company that posted a role recently glows (#205): red within the hour, yellow within 6 hours,
+   green within the day. */
+.card.glow-1d, .mx tr.glow-1d > th { --glow: var(--green); }
+.card.glow-6h, .mx tr.glow-6h > th { --glow: var(--gold); }
+.card.glow-1h, .mx tr.glow-1h > th { --glow: var(--red); }
+.card[class*="glow-"] { border-color: var(--glow); box-shadow: 0 0 6px var(--glow), 0 0 14px color-mix(in srgb, var(--glow) 45%, transparent), inset 0 0 6px color-mix(in srgb, var(--glow) 25%, transparent); }
+.mx tr.glow-1d > td, .mx tr.glow-1d > th { --glow: var(--green); }
+.mx tr.glow-6h > td, .mx tr.glow-6h > th { --glow: var(--gold); }
+.mx tr.glow-1h > td, .mx tr.glow-1h > th { --glow: var(--red); }
+.mx tr[class*="glow-"] > th, .mx tr[class*="glow-"] > td { box-shadow: inset 0 1px 0 var(--glow), inset 0 -1px 0 var(--glow), inset 0 8px 10px -8px color-mix(in srgb, var(--glow) 60%, transparent), inset 0 -8px 10px -8px color-mix(in srgb, var(--glow) 60%, transparent); }
+.mx tr[class*="glow-"] > th { box-shadow: inset 3px 0 0 var(--glow), inset 0 1px 0 var(--glow), inset 0 -1px 0 var(--glow), inset 14px 0 14px -10px var(--glow); }
+.mx tr[class*="glow-"] .rn .t { color: var(--fg); text-shadow: 0 0 8px var(--glow), 0 0 2px var(--glow); }
+@media (prefers-reduced-motion: no-preference) {
+  .card.glow-1h, .mx tr.glow-1h > th { animation: glowpulse 2.4s ease-in-out infinite; }
+}
+@keyframes glowpulse { 50% { filter: brightness(1.25); } }
+
+/* ✦ Summary of a news article (#206). */
+.asum-btn { margin-left: 4px; }
+.asum { display: block; margin: 6px 0 4px; padding: 8px 10px; border-left: 2px solid var(--blue); background: var(--panel2); font-size: 12.5px; line-height: 1.5; }
+.asum .asum-p { display: block; } .asum .asum-p + .asum-p { margin-top: 4px; }
+.asum ul { margin: 4px 0; padding-left: 18px; }
+.asum[hidden] { display: none; }

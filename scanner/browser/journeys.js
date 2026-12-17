@@ -81,9 +81,9 @@ async function settings(page) {
   return d;
 }
 async function preferences(page) {
+  // Preferences live only in the More menu (#201).
   await more(page).click();
-  await page.getByRole('button', { name: '? Help' }).click();
-  await page.getByRole('dialog', { name: 'Help' }).getByRole('button', { name: 'Preferences' }).click();
+  await page.getByRole('button', { name: '⚙ Preferences', exact: true }).click();
   return page.getByRole('dialog', { name: 'Your preferences' });
 }
 /** Waits until the watchlist in this browser's storage has `id` (saves are batched). */

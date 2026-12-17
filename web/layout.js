@@ -46,7 +46,7 @@ function clean(x) {
   return { order, hidden, chartH: clamp(x.chartH, 40, 220, d.chartH), asideW: clamp(x.asideW, 280, 760, d.asideW), compact: !!x.compact };
 }
 
-export function createLayout({ onChange }) {
+export function createLayout({ onChange, onShowTop = () => {} }) {
   let L = DEFAULT(), views = {}, saveTimer = null;
   const persist = () => {
     clearTimeout(saveTimer);
@@ -59,8 +59,13 @@ export function createLayout({ onChange }) {
     root.setProperty('--aside-w', `${L.asideW}px`);
     document.body.classList.toggle('compact', L.compact);
   }
-  function change(patch, { quiet = false, redraw = true } = {}) {
+  const topShown = () => L.order.top.filter((id) => !L.hidden[id]);
+  /** opts.show: the change should be seen, so folded charts unfold (Reset, Use a view: #204). */
+  function change(patch, { quiet = false, redraw = true, show = false } = {}) {
+    const before = new Set(topShown());
     L = clean({ ...L, ...patch });
+    // A chart you just turned on, or a reset, unfolds the charts so you see what changed (#204).
+    if (topShown().length && (show || topShown().some((id) => !before.has(id)))) onShowTop();
     apply();
     persist();
     if (!quiet) onChange();
@@ -151,7 +156,7 @@ export function createLayout({ onChange }) {
       h('fieldset', null, h('legend', null, 'Saved views'),
         viewList.length ? h('ul', { class: 'views' }, viewList.map((name) => h('li', null,
           h('span', null, name),
-          h('button', { class: 'jb', type: 'button', onclick: () => change(structuredClone(views[name])) }, 'Use'),
+          h('button', { class: 'jb', type: 'button', onclick: () => change(structuredClone(views[name]), { show: true }) }, 'Use'),
           h('button', { class: 'jb', type: 'button', 'aria-label': `Delete view ${name}`, onclick: () => { delete views[name]; store.put('kv', 'layoutViews', views).catch(() => {}); renderDialog(); } }, 'Delete')))) : h('p', { class: 'mut note' }, 'No saved views yet.'),
         h('form', { class: 'vsave', onsubmit: (e) => {
           e.preventDefault();
@@ -164,7 +169,7 @@ export function createLayout({ onChange }) {
         } },
         h('input', { type: 'text', placeholder: 'Name this layout, e.g. “Focus”', 'aria-label': 'View name', value: viewName, maxlength: '40', oninput: (e) => { viewName = e.target.value; } }),
         h('button', { class: 'sg', type: 'submit' }, 'Save view'))),
-      h('div', { class: 'acts' }, h('button', { class: 'sg', type: 'button', onclick: () => change(DEFAULT()) }, 'Reset layout'), h('button', { class: 'sg on', type: 'button', onclick: () => dialog.close() }, 'Done')));
+      h('div', { class: 'acts' }, h('button', { class: 'sg', type: 'button', onclick: () => change(DEFAULT(), { show: true }) }, 'Reset layout'), h('button', { class: 'sg on', type: 'button', onclick: () => dialog.close() }, 'Done')));
   }
   function open() { renderDialog(); dialog.showModal(); }
 
@@ -172,6 +177,9 @@ export function createLayout({ onChange }) {
   let editing = false, pageDrag = null;
   const editBar = h('div', { class: 'editbar', role: 'toolbar', 'aria-label': 'Edit layout', hidden: true });
   function setEditing(on) {
+    // The charts are shown while you edit; leaving with charts in the layout keeps them shown,
+    // so Done never folds away what you just arranged (#204).
+    if (editing && !on && topShown().length) onShowTop();
     editing = on;
     document.body.classList.toggle('editing', on);
     editBar.hidden = !on;
@@ -190,7 +198,7 @@ export function createLayout({ onChange }) {
       h('span', { class: 'mut' }, 'Drag a section by its bar · × closes it · drag the line under the charts to resize'),
       hidden.length ? h('select', { class: 'se sm', 'aria-label': 'Add a section back', onchange: (e) => { const id = e.target.value; if (id) change({ hidden: { ...L.hidden, [id]: false } }); renderEditBar(); } },
         h('option', { value: '' }, `+ Add (${hidden.length})`), hidden.map(([g, id, label]) => h('option', { value: id }, `${GROUPS[g].label}: ${label}`))) : null,
-      viewList.length ? h('select', { class: 'se sm', 'aria-label': 'Use a saved view', onchange: (e) => { if (e.target.value) change(structuredClone(views[e.target.value])); renderEditBar(); } },
+      viewList.length ? h('select', { class: 'se sm', 'aria-label': 'Use a saved view', onchange: (e) => { if (e.target.value) change(structuredClone(views[e.target.value]), { show: true }); renderEditBar(); } },
         h('option', { value: '' }, 'Saved views…'), viewList.map((v) => h('option', { value: v }, v))) : null,
       h('form', { class: 'vsave', onsubmit: (e) => {
         e.preventDefault();
@@ -200,7 +208,7 @@ export function createLayout({ onChange }) {
         store.put('kv', 'layoutViews', views).catch(() => {});
         renderEditBar();
       } }, name, h('button', { class: 'sg sm', type: 'submit' }, 'Save view')),
-      h('button', { class: 'sg sm', type: 'button', onclick: () => { change(DEFAULT()); renderEditBar(); } }, 'Reset'),
+      h('button', { class: 'sg sm', type: 'button', onclick: () => { change(DEFAULT(), { show: true }); renderEditBar(); } }, 'Reset'),
       h('button', { class: 'sg sm', type: 'button', onclick: open }, 'More…'),
       h('button', { class: 'sg sm on', type: 'button', onclick: () => setEditing(false) }, 'Done')].filter(Boolean));
   }
@@ -245,5 +253,7 @@ export function createLayout({ onChange }) {
   // For saved searches (searches.js, #151): a search may name a view; using it changes the layout only.
   const viewNames = () => Object.keys(views).sort((a, b) => a.localeCompare(b));
   const useView = (name) => { if (!Object.hasOwn(views, name)) return false; change(structuredClone(views[name])); return true; };
-  return { load, apply, arrange, visible, splitter, dialog, button, open, decorate, editBar, viewNames, useView, get editing() { return editing; }, get: () => L };
+  /** True if the layout shows any top chart: with none, the Charts button has nothing to fold. */
+  const hasTop = () => topShown().length > 0;
+  return { load, apply, arrange, visible, hasTop, splitter, dialog, button, open, decorate, editBar, viewNames, useView, get editing() { return editing; }, get: () => L };
 }

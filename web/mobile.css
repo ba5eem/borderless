@@ -400,3 +400,10 @@ textarea.note { width: 100%; min-height: 64px; margin-top: 8px; background: var(
 :host(.helpmode) * { cursor: help !important; }
 .helpmode-lit { outline: 2px dashed var(--blue) !important; outline-offset: 2px; }
 .ib.helpmode-btn[aria-pressed=true] { color: var(--bg); background: var(--blue); border-color: var(--blue); }
+
+/* ✦ Summary of a news article (#206). */
+.asum-btn { margin-left: 4px; }
+.asum { display: block; margin: 6px 0 4px; padding: 8px 10px; border-left: 2px solid var(--blue); background: var(--panel2); font-size: 12.5px; line-height: 1.5; }
+.asum .asum-p { display: block; } .asum .asum-p + .asum-p { margin-top: 4px; }
+.asum ul { margin: 4px 0; padding-left: 18px; }
+.asum[hidden] { display: none; }

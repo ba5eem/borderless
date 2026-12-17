@@ -6,6 +6,7 @@
 // The shell lives in a shadow root so mobile.css and app.css never touch each other.
 
 import { h, safeUrl, host, fmtDay, num } from './dom.js';
+import { summaryControl } from './summary.js';
 import { eligibility, textLabel } from './filters.js';
 import { isRemoteRole, applyControl, jobFrom } from './jobui.js';
 import { CATEGORIES, categoriesOf } from './categories.js';
@@ -676,7 +677,7 @@ export async function startMobile(ctx) {
       h('label', { class: 'lbl sm', for: 'pnote', style: { display: 'block', marginTop: '14px' } }, 'Private note'),
       h('textarea', { class: 'note', id: 'pnote', rows: '2', placeholder: 'Who you know there, when to check back', value: mine.notes[c.id] ?? '', oninput: (e) => { if (e.target.value) mine.notes[c.id] = e.target.value; else delete mine.notes[c.id]; save(); } }));
     const news = d?.news?.length ? sec('News and releases', h('span', { class: 'tag real' }, 'Feeds'),
-      h('ul', { class: 'news' }, d.news.slice(0, 4).map((n) => h('li', null, safeUrl(n.url) ? h('a', { href: n.url, target: '_blank', rel: 'noopener noreferrer' }, n.title) : n.title, h('span', { class: 'm mut' }, fmtDay(n.day)))))) : null;
+      h('ul', { class: 'news' }, d.news.slice(0, 4).map((n) => h('li', null, safeUrl(n.url) ? h('a', { href: n.url, target: '_blank', rel: 'noopener noreferrer' }, n.title) : n.title, h('span', { class: 'm mut' }, fmtDay(n.day)), summaryControl({ url: safeUrl(n.url), title: n.title, company: c.name }, { getKey: () => (ai?.hasKey() ? ai.apiKey : '') }))))) : null;
 
     // Owner tools (admin.js) are app.css-styled light-DOM elements shown through a slot.
     hostEl.querySelector(':scope > [slot=ctools]')?.remove();
