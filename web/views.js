@@ -9,6 +9,19 @@ import { h } from './dom.js';
 import { CATEGORIES } from './categories.js';
 import { PLATFORM } from './jobui.js';
 
+/**
+ * How recently a company's newest role was first seen (#205): red in the last hour, yellow in
+ * the last 6 hours, green in the last day. → { cls, tip } or null.
+ */
+export function postedGlow(c, now = Date.now()) {
+  const t = c?.newAt ? Date.parse(c.newAt) : NaN;
+  if (!Number.isFinite(t)) return null;
+  const age = now - t;
+  if (age < 0 || age >= 864e5) return null;
+  const tip = age < 36e5 ? 'New role in the last hour' : age < 216e5 ? 'New role in the last 6 hours' : 'New role in the last day';
+  return { cls: age < 36e5 ? 'glow-1h' : age < 216e5 ? 'glow-6h' : 'glow-1d', tip };
+}
+
 export const VIEWS = [
   ['matrix', 'Matrix', 'Every company, month by month'],
   ['rank', 'Ranking', 'Companies as bars: open roles now, and how many are new in 30 days'],
@@ -64,7 +77,7 @@ export function createViews({ select, isWatched, selected, more, monthLabel, evi
   function cards(list) {
     return [
       h('div', { class: 'vhead' }, h('strong', null, `${list.length} companies`), h('span', { class: 'mut' }, ' · same order as the matrix')),
-      h('div', { class: 'cards' }, list.slice(0, lim.cards).map((c) => h('button', { class: 'card' + (c.id === selected() ? ' sel' : '') + (isWatched(c.id) ? ' w' : ''), type: 'button', onclick: () => select(c.id) },
+      h('div', { class: 'cards' }, list.slice(0, lim.cards).map((c) => h('button', { class: 'card' + (c.id === selected() ? ' sel' : '') + (isWatched(c.id) ? ' w' : '') + (postedGlow(c) ? ' ' + postedGlow(c).cls : ''), title: postedGlow(c)?.tip, type: 'button', onclick: () => select(c.id) },
         h('div', { class: 'ct' }, h('span', { class: 'nm' }, isWatched(c.id) ? '★ ' : '', c.name, flagEl(c.hq)), h('span', { class: 'm big' }, c.open ?? '?')),
         h('div', { class: 'mut cm' }, c.new30 ? h('span', { class: 'nwn' }, `+${c.new30} new · `) : null, c.ats.length ? c.ats.map((k) => PLATFORM[k] ?? k).join(', ') : 'careers page', c.size !== 'unknown' ? ` · ${c.size}` : ''),
         evidence ? h('div', { class: 'mut cm', title: 'Where the company says it hires, the source date and its confidence (#143)' }, evidence(c)) : null,

@@ -22,8 +22,9 @@ import { jobFrom, PLATFORM, companyAts, freshClass, ageText, factChips, jobActio
 import { createThemes } from './themes.js';
 import { createStats } from './stats.js';
 import { createApplications, workspace } from './applications.js';
-import { createViews, VIEWS } from './views.js';
+import { createViews, VIEWS, postedGlow } from './views.js';
 import { startMobile } from './mobile.js';
+import { summaryControl } from './summary.js';
 import { createOpportunities } from './opportunities.js';
 import { createIntel, INTEL_VIEWS } from './intel.js';
 import { companyEvidence, evidenceShort } from './evidence.js';
@@ -312,7 +313,8 @@ function matrix(list) {
   const rows = list.slice(0, S.lim).map((c) => {
     const f = freshness(c);
     // The whole row opens the company (issue #59); the name stays a real button for keyboards.
-    return h('tr', { 'data-co': c.id, class: (c.id === S.sel ? 'sel ' : '') + (mine.watch[c.id] ? 'w ' : '') + statusCls(c), onclick: (e) => { if (!e.target.closest('button, a')) select(c.id); } },
+    const glow = postedGlow(c);
+    return h('tr', { 'data-co': c.id, class: (c.id === S.sel ? 'sel ' : '') + (mine.watch[c.id] ? 'w ' : '') + (glow ? glow.cls + ' ' : '') + statusCls(c), title: glow?.tip, onclick: (e) => { if (!e.target.closest('button, a')) select(c.id); } },
       h('th', { scope: 'row' }, h('button', { class: 'rn', onclick: () => select(c.id), title: `${c.name} · ${STATUS[c.status]?.label ?? 'status unknown'}${c.conf ? `, ${c.conf} confidence` : ''}. Click for details.` }, h('span', { class: 'cg' }), h('span', { class: 't' }, c.name), flagEl(c.hq))),
       h('td', { class: 'pad', title: `${f.tip}. A longer bar is more recent. ${companyEvidence(c, P.asOf).notes.join(' ')}` }, h('div', { class: 'fr ' + f.cls }, h('span', { style: { width: f.w + '%' } }))),
       h('td', { class: 'c', title: c.size === 'unknown' ? 'Company size not known' : `Size: ${c.size} employees` }, pips(c.sizeIdx === 7 ? 0 : c.sizeIdx + 1, 7)),
@@ -454,12 +456,14 @@ function renderAside() {
   const fresh = d?.news?.find((n) => !n.approx && safeUrl(n.url) && Date.parse(P.asOf) - Date.parse(n.day) <= NEWS_FRESH_DAYS * 86400000);
   const alert = fresh ? h('a', { class: 'news-alert', href: fresh.url, target: '_blank', rel: 'noopener noreferrer', title: `From ${host(fresh.url).split('/')[0]}, ${fresh.day}` },
     h('span', { class: 'na' }, 'News'), h('span', { class: 'nt' }, fresh.title), h('span', { class: 'nd m' }, ago(fresh.day))) : null;
+  const sumKey = { getKey: () => (ai?.hasKey() ? ai.apiKey : '') };
+  const alertSum = fresh ? summaryControl({ url: fresh.url, title: fresh.title, company: c.name }, sumKey) : null;
 
   const outside = c.id === pinned && !jobsView() && !filtered().some((x) => x.id === c.id);
   const header = h('div', { class: 'hdr' },
     outside ? h('p', { class: 'mut note', role: 'status' }, `${c.name} is outside your current filters. `,
       h('button', { class: 'lk', type: 'button', onclick: goBack }, back?.id ? `← Back to ${C.find((x) => x.id === back.id)?.name ?? 'the list'}` : '← Back to the list')) : null,
-    alert,
+    alert, alertSum,
     failed ? h('p', { class: 'mut note', role: 'alert' }, 'This company’s details could not be loaded. ', h('button', { class: 'lk', type: 'button', onclick: () => { loadDetail(c.id, { retry: true }); renderAside(); } }, 'Retry')) : null,
     h('div', { class: 'row' },
       h('div', { class: 'who' },
@@ -481,7 +485,7 @@ function renderAside() {
   const news = h('section', { 'data-sec': 'news' },
     h('div', { class: 'ph' }, h('h2', { class: 'h' }, 'News and releases'), h('span', { class: 'tag real', title: 'From the company’s own blog, news or release feeds, read every hour' }, 'Feeds')),
     !d ? h('div', { class: 'loading' }, wait)
-      : d.news?.length ? [h('ul', { class: 'news' }, d.news.slice(0, S.newsAll ? 8 : 3).map((n) => h('li', null, ext(n.url, n.title), ' ', h('span', { class: 'm mut', title: n.approx ? 'Date first seen; the feed gives none' : `Published ${n.day}, ${ago(n.day)}` }, fmtDay(n.day))))),
+      : d.news?.length ? [h('ul', { class: 'news' }, d.news.slice(0, S.newsAll ? 8 : 3).map((n) => h('li', null, ext(n.url, n.title), ' ', h('span', { class: 'm mut', title: n.approx ? 'Date first seen; the feed gives none' : `Published ${n.day}, ${ago(n.day)}` }, fmtDay(n.day)), ' ', n === fresh ? null : summaryControl({ url: safeUrl(n.url), title: n.title, company: c.name }, sumKey)))),
         d.news.length > 3 ? h('button', { class: 'lk sm', type: 'button', onclick: () => { S.newsAll = !S.newsAll; renderAside(); } }, S.newsAll ? 'Show fewer' : `Show ${Math.min(8, d.news.length) - 3} more`) : null]
         : h('p', { class: 'mut note' }, d.feeds?.length ? 'Nothing posted in the last six months.' : 'No news feed found on this company’s site.'));
 
@@ -809,7 +813,7 @@ async function start() {
   if (handoff?.view) S.view = handoff.view;
   else if (landing.start() && S.view !== 'compare') S.view = landing.start();
   installTips();
-  layout = createLayout({ onChange: () => render() });
+  layout = createLayout({ onChange: () => render(), onShowTop: () => { if (nav && !nav.prefs.charts) nav.setCharts(true); } });
   await layout.load().catch(() => {});
   globe = createGlobe();
   let fromHash = '';
@@ -890,6 +894,8 @@ function createDesktopNav() {
     },
     tools: (area) => {
       if (area === 'discover') {
+        // With every chart removed from the layout there is nothing to fold (#204).
+        if (!layout.hasTop()) return null;
         chartsBtn.textContent = `${n.prefs.charts ? '▾' : '▸'} Charts`;
         chartsBtn.setAttribute('aria-expanded', String(!!n.prefs.charts));
         return chartsBtn;
@@ -897,7 +903,7 @@ function createDesktopNav() {
       if (area === 'applications') return [stats.button, focus.button];
       return ai?.data.status === 'running' && area !== 'opportunities' ? ai.bar : null;
     },
-    notify: [issueForm.button, prefs.button, helpMode.button, newJobs.button],
+    notify: [issueForm.button, helpMode.button, newJobs.button],
     menu: [
       item('⚙ Preferences', 'Your skills and stack, the roles you want and where you work. No key needed.', () => prefs.open()),
       item('✦ Claude (optional AI)', 'Optional: add your own Anthropic key so Claude reads postings for where they can be done from and scores them against you. Also spend and backups.', () => ai.openSettings()),

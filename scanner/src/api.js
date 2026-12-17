@@ -152,8 +152,8 @@ async function load(db) {
   const asOf = run?.day ?? new Date().toISOString().slice(0, 10);
   const since30 = addDays(asOf, -29);
   const { rows: events } = await db.query(
-    `SELECT e.posting_id, e.day::text, e.kind, (e.detail->>'truncated_read') IS NOT NULL AS truncated, p.baseline
-       FROM posting_events e JOIN postings p ON p.id = e.posting_id
+    `SELECT e.posting_id, e.day::text, e.kind, (e.detail->>'truncated_read') IS NOT NULL AS truncated, p.baseline, r.started_at AS at
+       FROM posting_events e JOIN postings p ON p.id = e.posting_id LEFT JOIN scan_runs r ON r.id = e.run_id
       WHERE e.day >= $1 AND e.day <= $2 AND e.kind IN ('opened', 'closed', 'reopened')`,
     [since30, asOf],
   );
@@ -184,7 +184,7 @@ export function buildPulse(data) {
   const boardAgg = new Map();
   const postingBoard = new Map();
   const agg = (id) => {
-    if (!boardAgg.has(id)) boardAgg.set(id, { titles: [], open: 0, undated: 0, depts: Array(DEPT_KEYS.length).fill(0), months: months.map(() => Array(DEPT_KEYS.length).fill(0)), daily: days14.map(() => [0, 0]), new7: 0, new30: 0, closed30: 0, seen7: new Set(), seen30: new Set(), seenDay: new Set() });
+    if (!boardAgg.has(id)) boardAgg.set(id, { titles: [], open: 0, undated: 0, depts: Array(DEPT_KEYS.length).fill(0), months: months.map(() => Array(DEPT_KEYS.length).fill(0)), daily: days14.map(() => [0, 0]), new7: 0, new30: 0, closed30: 0, newAt: null, seen7: new Set(), seen30: new Set(), seenDay: new Set() });
     return boardAgg.get(id);
   };
   for (const p of postings) {
@@ -202,6 +202,9 @@ export function buildPulse(data) {
     const di = dayIdx.get(e.day), age = daysBetween(e.day, asOf);
     // A role that opened, closed and reopened in the window counts once.
     if (isOpening(e)) {
+      // When the newest role was first seen, to the scan's time: the cards and matrix glow (#205).
+      const at = iso(e.at);
+      if (at && (!a.newAt || at > a.newAt)) a.newAt = at;
       if (!a.seen30.has(id)) { a.seen30.add(id); a.new30++; }
       if (age < 7 && !a.seen7.has(id)) { a.seen7.add(id); a.new7++; }
       if (di !== undefined && !a.seenDay.has(`${e.day}|${id}`)) { a.seenDay.add(`${e.day}|${id}`); a.daily[di][0]++; }
@@ -218,11 +221,12 @@ export function buildPulse(data) {
 
   const out = companies.map((row) => {
     const c = companyFacts(row), bs = boardsBy.get(row.id) ?? [], page = pageBy.get(row.id);
-    const t = { open: 0, undated: 0, depts: Array(DEPT_KEYS.length).fill(0), months: months.map(() => Array(DEPT_KEYS.length).fill(0)), daily: days14.map(() => [0, 0]), new7: 0, new30: 0, closed30: 0 };
+    const t = { open: 0, undated: 0, depts: Array(DEPT_KEYS.length).fill(0), months: months.map(() => Array(DEPT_KEYS.length).fill(0)), daily: days14.map(() => [0, 0]), new7: 0, new30: 0, closed30: 0, newAt: null };
     for (const b of bs) {
       const a = boardAgg.get(b.id);
       if (!a) continue;
       for (const k of ['open', 'undated', 'new7', 'new30', 'closed30']) t[k] += a[k];
+      if (a.newAt && (!t.newAt || a.newAt > t.newAt)) t.newAt = a.newAt;
       a.depts.forEach((n, i) => { t.depts[i] += n; });
       a.months.forEach((row2, mi) => row2.forEach((n, i) => { t.months[mi][i] += n; }));
       a.daily.forEach(([n, x], i) => { t.daily[i][0] += n; t.daily[i][1] += x; });
@@ -241,7 +245,7 @@ export function buildPulse(data) {
       coverage,
       boards: bs.map((b) => ({ platform: b.platform, token: b.token, status: b.last_status, errors: b.consecutive_errors, checkedAt: iso(b.last_ok_at) })),
       page: page ? { url: page.url, status: page.last_status, changedOn: page.changed_on, hash: page.hash, roles: page.roles?.length ?? null, none: !!page.roles_none, checkedAt: iso(page.last_ok_at) } : null,
-      ...(tracked === 'board' && !unread ? t : { open: tracked === 'page' && page?.roles ? page.roles.length : null, undated: null, depts: null, months: null, daily: null, new7: null, new30: null, closed30: null }),
+      ...(tracked === 'board' && !unread ? t : { open: tracked === 'page' && page?.roles ? page.roles.length : null, undated: null, depts: null, months: null, daily: null, new7: null, new30: null, closed30: null, newAt: null }),
     };
   });
 

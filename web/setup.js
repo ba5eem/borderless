@@ -148,12 +148,11 @@ export function createSetup(ctx) {
       h('div', { class: 'shead' }, h('h2', { class: 'h' }, '? Help'), h('button', { class: 'jb', type: 'button', onclick: () => help.close() }, 'Close')),
       h('section', null, h('ul', { class: 'help-list' },
         ctx.startTour ? item('Take the tour', 'About 90 seconds on the real data. Esc leaves it any time.', () => ctx.startTour()) : null,
-        item('Quick setup', 'Where you work, a role and an employer to watch.', () => open()),
-        ctx.openPrefs ? item('Preferences', 'Where you work, roles, title words and skills. No key needed.', () => ctx.openPrefs()) : null),
+        item('Quick setup', 'Where you work, a role and an employer to watch.', () => open())),
       h('p', { class: 'mut hint' }, 'Borderless checks each employer’s own job board about every hour. More in ', h('a', { href: '/about' }, 'About'), ' and ', h('a', { href: '/privacy' }, 'Privacy'), '.'))));
     help.showModal();
   }
-  const helpButton = h('button', { class: 'sg sm tour-btn', type: 'button', title: 'The tour, quick setup and preferences', 'aria-haspopup': 'dialog', onclick: openHelp }, '? Help');
+  const helpButton = h('button', { class: 'sg sm tour-btn', type: 'button', title: 'The tour and quick setup', 'aria-haspopup': 'dialog', onclick: openHelp }, '? Help');
 
   return { shouldOffer, open, dialog, help, helpButton, openHelp, suggest, get isOpen() { return dialog.open; } };
 }

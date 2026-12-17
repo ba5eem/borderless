@@ -83,7 +83,9 @@ export function createPrefs(ctx) {
     back = opts.back ?? null;
     draw();
     if (!dialog.open) dialog.showModal();
-    dialog.querySelector('#pr-lives')?.focus();
+    // On a touch screen focusing a field opens the keyboard and the browser scrolls the page under
+    // the popup to make room (#202): only a mouse-and-keyboard screen starts in the first field.
+    if (!matchMedia('(pointer: coarse)').matches) dialog.querySelector('#pr-lives')?.focus({ preventScroll: true });
   }
   const button = h('button', { class: 'sg sm prefs-btn', type: 'button', title: 'Your skills and stack, the roles you want and where you work: used for matches, “Your stack” and “open to you”. No key needed.', onclick: () => open() }, '⚙ Preferences');
   return { section, open, dialog, button };
