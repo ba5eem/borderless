@@ -9,6 +9,8 @@
 //   opens:  [{ at, key, kind }]          kind: apply | read | eleve | link
 //   browse: { 'YYYY-MM-DD': seconds }
 //   applyFix: { at, keys, done, ordered } the one-time clean-up of marks made by clicking Apply
+//   usage:  { hours: { 'YYYY-MM-DDTHH': seconds }, sessions: [{ s, e }] (ms), feat: { [name]: n },
+//             cos: { [companyId]: { n, at } }, search: { n, toView, at, days: { day: n } } }   for Analytics (#212)
 // }
 //
 // events (#155): what happened, oldest first, [{ type, at }] with type submitted, no_reply,
@@ -30,6 +32,39 @@ const KEY = 'tracker';
 const MAX_OPENS = 5000;
 const TICK_S = 15;
 const IDLE_MS = 5 * 60_000;
+/** A gap longer than this between active ticks starts a new session (#212). */
+export const SESSION_GAP_MS = 30 * 60_000;
+const MAX_SESSIONS = 1000, MAX_FEAT = 80, KEEP_HOURS_DAYS = 120;
+/** A company opened this soon after a search counts as found by searching. */
+const SEARCH_VIEW_MS = 2 * 60_000;
+const freshUsage = () => ({ hours: {}, sessions: [], feat: {}, cos: {}, search: { n: 0, toView: 0, at: 0 } });
+/** The usage record, filled in where older saves lack parts of it. */
+export function usageOf(T) {
+  const u = T.usage && typeof T.usage === 'object' ? T.usage : (T.usage = freshUsage());
+  u.hours ??= {}; u.sessions = Array.isArray(u.sessions) ? u.sessions : []; u.feat ??= {}; u.cos ??= {}; u.search ??= { n: 0, toView: 0, at: 0 };
+  return u;
+}
+/** Active seconds by local hour, and the session they belong to: a gap over 30 minutes starts a new one. Pure, for tests. */
+export function addActivity(u, from, to) {
+  const span = Math.min(to - from, 2 * TICK_S * 1000);
+  if (!(span > 0)) return;
+  const d = new Date(to), key = `${localDay(to)}T${String(d.getHours()).padStart(2, '0')}`;
+  u.hours[key] = Math.round(((u.hours[key] ?? 0) + span / 1000) * 10) / 10;
+  const last = u.sessions.at(-1);
+  if (last && to - span - last.e <= SESSION_GAP_MS) last.e = to;
+  else u.sessions.push({ s: to - span, e: to });
+  if (u.sessions.length > MAX_SESSIONS) u.sessions.splice(0, u.sessions.length - MAX_SESSIONS);
+}
+/** A button's words as a feature name: letters only, short, or null. */
+export function featureName(text) {
+  const t = String(text ?? '').replace(/[^A-Za-z' ]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return t.length >= 3 && t.length <= 32 && /[a-z]/i.test(t) ? t : null;
+}
+/** Drops hour counts older than the window kept. */
+function pruneHours(u, now = Date.now()) {
+  const cut = localDay(now - KEEP_HOURS_DAYS * 86400000);
+  for (const k of Object.keys(u.hours)) if (k.slice(0, 10) < cut) delete u.hours[k];
+}
 
 export const OUTCOMES = [
   ['', 'Waiting'],
@@ -197,7 +232,7 @@ export function createTracker() {
   const tabId = Math.random().toString(36).slice(2);
   const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('borderless-tracker') : null;
   channel?.unref?.();
-  const adopt = (saved) => ({ jobs: Object.assign(Object.create(null), saved.jobs ?? {}), opens: Array.isArray(saved.opens) ? saved.opens : [], browse: saved.browse ?? {}, applyFix: saved.applyFix, rev: saved.rev ?? 0, by: saved.by });
+  const adopt = (saved) => ({ jobs: Object.assign(Object.create(null), saved.jobs ?? {}), opens: Array.isArray(saved.opens) ? saved.opens : [], browse: saved.browse ?? {}, applyFix: saved.applyFix, usage: saved.usage, rev: saved.rev ?? 0, by: saved.by });
   const flush = () => {
     clearTimeout(saveTimer); saveTimer = null;
     T.rev = (T.rev ?? 0) + 1; T.by = tabId;
@@ -264,7 +299,7 @@ export function createTracker() {
     const key = jobKey(job);
     legacy(job, key);
     const r = T.jobs[key] ?? { key, prepMs: 0 };
-    for (const f of ['id', 'title', 'company', 'companyName', 'url', 'platform', 'source', 'expiresAt']) if (job[f] !== undefined && job[f] !== null && job[f] !== '') r[f] = job[f];
+    for (const f of ['id', 'title', 'company', 'companyName', 'url', 'platform', 'source', 'expiresAt', 'location', 'workplace']) if (job[f] !== undefined && job[f] !== null && job[f] !== '') r[f] = job[f];
     // Only a short display name is kept for where it came from, never an address or token (#156).
     for (const f of ['sourceName', 'sourceLabel']) { const v = cleanSourceName(job[f]); if (v) r[f] = v; }
     if (job.cats?.length) r.cats = job.cats;
@@ -286,7 +321,7 @@ export function createTracker() {
   function prep(job) {
     const r = touch(job);
     if (r.prepAt) { r.prepMs = (r.prepMs ?? 0) + (Date.now() - r.prepAt); r.prepAt = null; }
-    else { r.prepAt = Date.now(); r.opened ??= new Date().toISOString(); }
+    else { r.prepAt = Date.now(); r.opened ??= new Date().toISOString(); r.prepStartedAt ??= new Date().toISOString(); }
     changed();
   }
 
@@ -399,6 +434,32 @@ export function createTracker() {
     changed();
   }
 
+  // ---------- how the app is used (#212): kept here, like everything else in the tracker ----------
+  /** Counts one use of a feature (a view, a filter, a dialog). */
+  function use(name) {
+    if (!name) return;
+    const f = usageOf(T).feat;
+    f[name] = (f[name] ?? 0) + 1;
+    const keys = Object.keys(f);
+    if (keys.length > MAX_FEAT) delete f[keys.filter((k) => k !== name).sort((a, b) => f[a] - f[b])[0]];
+    save();
+  }
+  /** A search was made (the box settled on a non-empty query). */
+  function searched() {
+    const u = usageOf(T), d = localDay();
+    u.search.n++; u.search.at = Date.now(); u.search.counted = false;
+    u.search.days ??= {}; u.search.days[d] = (u.search.days[d] ?? 0) + 1;
+    save();
+  }
+  /** A company was opened; one opened soon after a search counts for that search, once. */
+  function viewCompany(id) {
+    if (!id) return;
+    const u = usageOf(T), c = u.cos[id] ?? { n: 0, at: null };
+    c.n++; c.at = new Date().toISOString(); u.cos[id] = c;
+    if (u.search.at && Date.now() - u.search.at < SEARCH_VIEW_MS && !u.search.counted) { u.search.toView++; u.search.counted = true; }
+    save();
+  }
+
   const get = (job) => { const key = jobKey(job); legacy(job, key); return T.jobs[key] ?? null; };
   const isHidden = (job) => hiddenByYou(get(job));
   const isApplied = (job) => !!get(job)?.appliedAt;
@@ -427,12 +488,38 @@ export function createTracker() {
     addEventListener('pagehide', () => { if (saveTimer) flush(); });
     addEventListener('focus', () => { reread(); back(); });
     back();
+    // What you use, for Analytics (#212): a button's own words (numbers and symbols dropped; a
+    // company name button is not a feature), a filter set, and a search once the box settles.
+    // Never what you type: a search counts as one, its words are not kept.
+    const target = (e) => e.composedPath?.()[0] ?? e.target;
+    addEventListener('click', (e) => {
+      const b = target(e)?.closest?.('button');
+      if (!b || b.classList.contains('co') || b.closest('.pick-bar')) return;
+      const name = featureName(b.getAttribute('aria-label') || b.textContent);
+      if (name) use(name);
+    }, { capture: true, passive: true });
+    addEventListener('change', (e) => {
+      const el = target(e);
+      if (el?.tagName !== 'SELECT' || el.value === 'all' || !el.closest?.('header, .opp-head, .mhead, .mb-filters')) return;
+      const name = featureName(el.getAttribute('aria-label') || el.name || '');
+      if (name) use('Filter: ' + name);
+    }, { capture: true, passive: true });
+    let searchTimer = null;
+    addEventListener('input', (e) => {
+      const el = target(e);
+      if (el?.type !== 'search') return;
+      clearTimeout(searchTimer);
+      if (el.value.trim().length >= 2) searchTimer = setTimeout(searched, 1200);
+    }, { capture: true, passive: true });
     clock = setInterval(() => {
       const now = Date.now();
       const active = document.visibilityState === 'visible' && document.hasFocus() && now - lastInput <= IDLE_MS;
       if (!active) { lastTick = null; return; }
       const prev = lastTick ?? now; lastTick = now;
       addBrowse(T.browse, prev, now);
+      const u = usageOf(T);
+      addActivity(u, prev, now);
+      pruneHours(u, now);
       save();
     }, TICK_S * 1000);
     clock.unref?.();
@@ -440,7 +527,7 @@ export function createTracker() {
 
   return {
     load, open, prep, setApplied, setOutcome, removeEvent, settleApplyFix, reviewApplyFix, setReported, setHidden, get, isHidden, isApplied, prepMs, forCompany, touch,
-    setSaved, setNote, setFollowUp, followedUp, clearAsk, restore, reread, flush,
+    setSaved, setNote, setFollowUp, followedUp, clearAsk, restore, reread, flush, use, searched, viewCompany,
     onChange: (fn) => { listeners.add(fn); return () => listeners.delete(fn); },
     get data() { return T; },
   };

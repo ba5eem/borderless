@@ -21,6 +21,7 @@ import { createTracker } from './tracker.js';
 import { jobFrom, PLATFORM, companyAts, freshClass, ageText, factChips, jobActions, appliedBefore, limitFits, isRemoteRole, postedLabel, coverageText } from './jobui.js';
 import { createThemes } from './themes.js';
 import { createStats } from './stats.js';
+import { createArcade } from './arcade.js';
 import { createApplications, workspace } from './applications.js';
 import { createViews, VIEWS, postedGlow } from './views.js';
 import { startMobile } from './mobile.js';
@@ -518,8 +519,9 @@ function renderAside() {
         return h('div', { class: 'd' + (before ? ' before' : ''), title: before ? `${fmtDay(x.day)}: before tracking began` : `${fmtDay(x.day)}: ${x.opened} new (green, up), ${x.closed} closed (red, down)` },
           h('div', { class: 'up' }, h('span', { style: { height: Math.round(x.opened / dmax * 100) + '%' } })), h('div', { class: 'zero' }),
           h('div', { class: 'dn' }, h('span', { style: { height: Math.round(x.closed / dmax * 100) + '%' } })));
-      })) : h('div', { class: 'loading' }, daily ? 'No activity yet' : wait),
-      daily?.length ? h('div', { class: 'm mut ends' }, h('span', null, fmtDay(daily[0].day)), h('span', null, 'today')) : null,
+      })) : h('div', { class: 'loading d30-wait' }, daily ? 'No activity yet' : wait),
+      // While loading, the chart's place is kept so the panel does not jump when it arrives (#208).
+      h('div', { class: 'm mut ends', style: daily?.length ? null : { visibility: 'hidden' } }, h('span', null, daily?.length ? fmtDay(daily[0].day) : '·'), h('span', null, 'today')),
       dTot ? [h('div', { style: { marginTop: '8px', fontSize: '11.5px' }, class: 'mut' }, 'Open roles by department'),
         h('div', { class: 'mix' }, dept.map((x) => h('span', { class: x.key, title: `${x.label}: ${x.n} open (${Math.round(x.n / dTot * 100)}%)`, style: { width: (x.n / dTot * 100) + '%' } }))),
         h('div', { class: 'mixl' }, dept.map((x) => h('span', null, `${x.label} `, h('span', { class: 'm' }, Math.round(x.n / dTot * 100) + '%'))))] : null,
@@ -620,7 +622,8 @@ const prefs = createPrefs({ profile: () => ai?.profile, update: (p) => ai.update
 let setup = null;
 // New issue (#176): only while signed in; filed by the server.
 const issueForm = createIssueForm({ signedIn: () => !!owner?.signedIn, page: () => (mobile ? mobile.view() : S.view) + (S.sel ? ` · ${S.sel}` : '') });
-const personalDialogs = () => [searches.dialog, prefs.dialog, setup.dialog, setup.help, issueForm.dialog];
+const arcade = createArcade();
+const personalDialogs = () => [searches.dialog, prefs.dialog, setup.dialog, setup.help, issueForm.dialog, issueForm.keys, arcade.dialog];
 const views = createViews({ select: (id) => select(id), isWatched: (id) => !!mine.watch[id], selected: () => S.sel, more: () => render(), monthLabel: (i) => monLabel(P.months[i]), evidence: (c) => evidenceShort(companyEvidence(c, P.asOf)) });
 /** Watchlist, Compare, Trends, Skills and the panel's evidence and consistency (intel.js). */
 function startIntel(rerender) {
@@ -672,7 +675,7 @@ function restoreFilters() {
 // change. Browser Back returns too.
 let pinned = null, back = null;
 function select(id, { push = true } = {}) {
-  if (S.sel !== id) asideEl.scrollTop = 0;
+  if (S.sel !== id) { asideEl.scrollTop = 0; tracker.viewCompany(id); }
   const outside = !jobsView() && !filtered().some((c) => c.id === id);
   if (outside && id !== pinned) {
     if (pinned === null) back = { id: S.sel, scroll: mainEl?.scrollTop ?? 0 };
@@ -855,11 +858,11 @@ async function start() {
     companyName, selectCompany: (id) => select(id), isWatched: (id) => !!mine.watch[id],
     openPosting: (id) => ai.openPosting(id), tracker, profile: () => ai?.profile, onChange: () => { syncApplied(); renderAside(); },
   });
-  stats = createStats({ tracker, companyName, selectCompany: (id) => select(id) });
+  stats = createStats({ tracker, companyName, selectCompany: (id) => select(id), companyOf: (id) => C.find((c) => c.id === id) ?? null });
   // Applications (#154) is its own area (#147); its reminders open it there.
   apps = createApplications({ tracker, companyName, selectCompany: (id) => select(id), openPosting: (id) => ai.openPosting(id), openView: () => { goView('applications'); return true; } });
   themes = createThemes({ onChange: () => globe?.redraw() });
-  focus = createFocus({ tracker, motive });
+  focus = createFocus({ tracker, motive, play: () => arcade.open() });
   nav = createDesktopNav();
   app.replaceChildren(buildHeader(), noteEl, nav.el, apps.banner, focus.banner, layout.editBar, topEl, h('div', { class: 'body' }, mainEl, layout.splitter, asideEl), footer(), newJobs.dialog, apps.dialog, stats.dialog, focus.dialog, ownerDialogs, ai.dialog, ai.postingDialog, owner.dialog, layout.dialog, themes.dialog, ...personalDialogs());
   render();
@@ -903,12 +906,15 @@ function createDesktopNav() {
       if (area === 'applications') return [stats.button, focus.button];
       return ai?.data.status === 'running' && area !== 'opportunities' ? ai.bar : null;
     },
-    notify: [issueForm.button, helpMode.button, newJobs.button],
+    notify: [helpMode.button, newJobs.button],
     menu: [
       item('⚙ Preferences', 'Your skills and stack, the roles you want and where you work. No key needed.', () => prefs.open()),
       item('✦ Claude (optional AI)', 'Optional: add your own Anthropic key so Claude reads postings for where they can be done from and scores them against you. Also spend and backups.', () => ai.openSettings()),
+      item('☕ Take a break', 'Seven small games for a few minutes away from the search. Best scores stay in this browser.', () => arcade.open()),
+      item('▤ Analytics', 'How you use Borderless, what you look at, your applications and prep time. Kept in this browser only.', () => stats.open()),
       themes.button, layout.button,
       setup.helpButton,
+      issueForm.menuItem, issueForm.keysItem,
       ownerSlot, owner.button,
     ],
   });
@@ -985,8 +991,8 @@ async function startPhone(app) {
     openCompany: (id) => openCompany(id), openPosting: (id) => ai.openPosting(id), onTracked: () => { syncApplied(); mobile?.update(); },
   });
   apps = createApplications({ tracker, companyName, selectCompany: openCompany, openPosting: (id) => ai.openPosting(id), openView: () => { mobile?.go('applications'); return !!mobile; } });
-  stats = createStats({ tracker, companyName, selectCompany: openCompany });
-  focus = createFocus({ tracker, motive });
+  stats = createStats({ tracker, companyName, selectCompany: openCompany, companyOf: (id) => C.find((c) => c.id === id) ?? null });
+  focus = createFocus({ tracker, motive, play: () => arcade.open() });
   newJobs = createNewJobs({
     busy: () => [...document.querySelectorAll('dialog[open]')].some((d) => d !== newJobs.dialog),
     companyName, selectCompany: openCompany, isWatched: (id) => !!mine.watch[id],
@@ -996,7 +1002,7 @@ async function startPhone(app) {
   mobile = await startMobile({
     intel, app, pulse: () => P, companies: () => C, S, FILTERS, filtered: () => { searches.track(); return filtered(); }, searches, prefs, mine, save, details, detailFailed: (id) => detailFailed.has(id), loadDetail, ai, owner, tracker,
     setApplied: (job, on) => tracker.setApplied(job, on), isHidden: (job) => tracker.isHidden(job), unhide: (job) => tracker.setHidden(job, false),
-    opps, apps, stats, focus, newJobs, help: () => setup.openHelp(), explain: () => helpMode.toggle(), newIssue: () => issueForm.open(), handoff,
+    opps, apps, stats, focus, newJobs, help: () => setup.openHelp(), explain: () => helpMode.toggle(), newIssue: () => issueForm.open(), arcade: () => arcade.open(), handoff,
     openResearch: () => ownerTools().then(() => research?.open()),
   });
   handoff = null;

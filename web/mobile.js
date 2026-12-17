@@ -548,7 +548,7 @@ export async function startMobile(ctx) {
     ctx.apps.render();
     return h('div', { class: 'view' }, h('header', { class: 'bar flow' },
       h('div', { class: 'row' }, h('h1', { class: 'ttl' }, 'Applications'), h('span', { class: 'grow' }),
-        ctx.stats ? h('button', { class: 'lk', type: 'button', onclick: () => ctx.stats.open() }, 'Stats') : null,
+        ctx.stats ? h('button', { class: 'lk', type: 'button', onclick: () => ctx.stats.open() }, 'Analytics') : null,
         ctx.focus ? slotted('focus', ctx.focus.button) : null),
       h('p', { class: 'hint' }, 'Kept in this browser only. Only roles you confirm count as applied; opening or saving one never does.')),
     h('div', { class: 'lightwrap' }, slotted('apps', ctx.apps.el)), foot());
@@ -756,6 +756,7 @@ export async function startMobile(ctx) {
       h('div', { class: 'fld' }, h('span', { class: 'lbl sm' }, 'Owner'),
         h('button', { class: 'more', type: 'button', onclick: () => { closeSheet(); owner.open(); } }, owner.signedIn ? 'Admin' : 'Owner sign-in'),
         // The Research panel (owner/research.js) is loaded for the signed-in owner only.
+        ctx.arcade ? h('button', { class: 'more', type: 'button', style: { marginTop: '8px' }, onclick: () => { closeSheet(); ctx.arcade(); } }, '☕ Take a break') : null,
         owner.signedIn && ctx.newIssue ? h('button', { class: 'more', type: 'button', style: { marginTop: '8px' }, onclick: () => { closeSheet(); ctx.newIssue(); } }, '+ New issue') : null,
         owner.signedIn && ctx.openResearch ? h('button', { class: 'more', type: 'button', style: { marginTop: '8px' }, onclick: () => { closeSheet(); ctx.openResearch(); } }, '🔎 Research') : null),
       ctx.help ? h('button', { class: 'more', type: 'button', onclick: () => { closeSheet(); ctx.help(); } }, 'How to use Borderless') : null,
@@ -808,7 +809,7 @@ export async function startMobile(ctx) {
     }
     if (!TABS.some(([k]) => k === hash) && byId().has(hash)) {
       if (!cur) render(false);
-      if (profId !== hash) { profId = hash; Object.assign(PS, { remoteOnly: true, roleCat: 'all', lim: 25, showClosed: false }); renderProfile(); profEl.scrollTop = 0; }
+      if (profId !== hash) { ctx.tracker?.viewCompany?.(hash); profId = hash; Object.assign(PS, { remoteOnly: true, roleCat: 'all', lim: 25, showClosed: false }); renderProfile(); profEl.scrollTop = 0; }
       profEl.classList.add('open'); document.documentElement.style.overflow = 'hidden';
       return;
     }
