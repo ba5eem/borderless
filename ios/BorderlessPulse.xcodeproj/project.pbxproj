@@ -15,8 +15,11 @@
 		A77B72078D74C71509BF476A /* Rules.swift in Sources */ = {isa = PBXBuildFile; fileRef = EED7943BF8D5A05DC47A9817 /* Rules.swift */; };
 		43C3A85F0FE3282985C23A7C /* Store.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC8F0E63DDDD49316709A10C /* Store.swift */; };
 		838086257F85A3779D3875E5 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = BDDE7558A6403A54860ADEA3 /* Theme.swift */; };
+		1AAB9FD34E6001F766510A68 /* ApplicationsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F33118CA9B48BAE3975F2040 /* ApplicationsView.swift */; };
 		4871C3E98EDD9C9C8EBCA248 /* CompanyView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E54DC64DD70D0F228CCBDC33 /* CompanyView.swift */; };
 		C1E4FD6A1C33DFA0CAAC5501 /* Components.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F9A4AC51F713056EB8FF110 /* Components.swift */; };
+		63B2BF2F0C89235E76699E4A /* DiscoverView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2884FA972D1D9AFCFE61536 /* DiscoverView.swift */; };
+		896652A9A13F8ECB4C3A2C8E /* IntelligenceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6654FA342100F06DEEDB41BD /* IntelligenceView.swift */; };
 		60596EDE12490159E479FF36 /* JobActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 97DD83EA88FAFED5711720EA /* JobActions.swift */; };
 		88F52518FC0F10A6003E1332 /* MatchesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D74AB7251350C1ABF3E5BC2A /* MatchesView.swift */; };
 		AF54F145A44F5811FB039ABA /* MatrixView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DD491163037E946C2A2FCAF /* MatrixView.swift */; };
@@ -37,8 +40,11 @@
 		EED7943BF8D5A05DC47A9817 /* Rules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Rules.swift; sourceTree = "<group>"; };
 		FC8F0E63DDDD49316709A10C /* Store.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Store.swift; sourceTree = "<group>"; };
 		BDDE7558A6403A54860ADEA3 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
+		F33118CA9B48BAE3975F2040 /* ApplicationsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationsView.swift; sourceTree = "<group>"; };
 		E54DC64DD70D0F228CCBDC33 /* CompanyView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanyView.swift; sourceTree = "<group>"; };
 		8F9A4AC51F713056EB8FF110 /* Components.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components.swift; sourceTree = "<group>"; };
+		B2884FA972D1D9AFCFE61536 /* DiscoverView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiscoverView.swift; sourceTree = "<group>"; };
+		6654FA342100F06DEEDB41BD /* IntelligenceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IntelligenceView.swift; sourceTree = "<group>"; };
 		97DD83EA88FAFED5711720EA /* JobActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JobActions.swift; sourceTree = "<group>"; };
 		D74AB7251350C1ABF3E5BC2A /* MatchesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MatchesView.swift; sourceTree = "<group>"; };
 		0DD491163037E946C2A2FCAF /* MatrixView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MatrixView.swift; sourceTree = "<group>"; };
@@ -94,8 +100,11 @@
 		38DF21AEF4612506D6BE5CBE /* Views */ = {
 			isa = PBXGroup;
 			children = (
+				F33118CA9B48BAE3975F2040 /* ApplicationsView.swift */,
 				E54DC64DD70D0F228CCBDC33 /* CompanyView.swift */,
 				8F9A4AC51F713056EB8FF110 /* Components.swift */,
+				B2884FA972D1D9AFCFE61536 /* DiscoverView.swift */,
+				6654FA342100F06DEEDB41BD /* IntelligenceView.swift */,
 				97DD83EA88FAFED5711720EA /* JobActions.swift */,
 				D74AB7251350C1ABF3E5BC2A /* MatchesView.swift */,
 				0DD491163037E946C2A2FCAF /* MatrixView.swift */,
@@ -183,8 +192,11 @@
 				A77B72078D74C71509BF476A /* Rules.swift in Sources */,
 				43C3A85F0FE3282985C23A7C /* Store.swift in Sources */,
 				838086257F85A3779D3875E5 /* Theme.swift in Sources */,
+				1AAB9FD34E6001F766510A68 /* ApplicationsView.swift in Sources */,
 				4871C3E98EDD9C9C8EBCA248 /* CompanyView.swift in Sources */,
 				C1E4FD6A1C33DFA0CAAC5501 /* Components.swift in Sources */,
+				63B2BF2F0C89235E76699E4A /* DiscoverView.swift in Sources */,
+				896652A9A13F8ECB4C3A2C8E /* IntelligenceView.swift in Sources */,
 				60596EDE12490159E479FF36 /* JobActions.swift in Sources */,
 				88F52518FC0F10A6003E1332 /* MatchesView.swift in Sources */,
 				AF54F145A44F5811FB039ABA /* MatrixView.swift in Sources */,

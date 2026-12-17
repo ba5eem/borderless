@@ -40,7 +40,7 @@ struct WatchlistView: View {
                 Rectangle().fill(T.line).frame(height: 1)
 
                 changes(W, since: since)
-                Button { store.filters.watch = false; store.go(.matrix) } label: {
+                Button { store.filters.watch = false; store.discover(charts: false) } label: {
                     Text("Add companies from the Matrix").font(T.sans(14)).foregroundStyle(T.fg2).frame(maxWidth: .infinity).frame(height: 44).background(T.panel).overlay(Rectangle().strokeBorder(T.line2))
                 }.buttonStyle(.plain).padding(T.pad)
             }

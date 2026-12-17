@@ -13,7 +13,7 @@ struct BorderlessPulseApp: App {
     }
 }
 
-/// Four tabs, each its own navigation stack; a company profile is pushed full screen.
+/// The web app's five areas as tabs (#183), each its own navigation stack; a company profile is pushed full screen.
 struct RootView: View {
     @Environment(AppStore.self) private var store
 
@@ -22,10 +22,11 @@ struct RootView: View {
         Group {
             if store.pulse != nil {
                 TabView(selection: $store.tab) {
-                    stack(.pulse) { PulseView() }.tabItem { Label("Pulse", systemImage: "waveform.path.ecg") }.tag(Tab.pulse)
-                    stack(.matrix) { MatrixView() }.tabItem { Label("Matrix", systemImage: "square.grid.3x3") }.tag(Tab.matrix)
-                    stack(.matches) { MatchesView() }.tabItem { Label("Matches", systemImage: "scope") }.tag(Tab.matches)
+                    stack(.discover) { DiscoverView() }.tabItem { Label("Discover", systemImage: "square.grid.3x3") }.tag(Tab.discover)
                     stack(.watchlist) { WatchlistView() }.tabItem { Label("Watchlist", systemImage: "star") }.tag(Tab.watchlist)
+                    stack(.opportunities) { MatchesView() }.tabItem { Label("Opportunities", systemImage: "scope") }.tag(Tab.opportunities)
+                    stack(.applications) { ApplicationsView() }.tabItem { Label("Applications", systemImage: "briefcase") }.tag(Tab.applications)
+                    stack(.intelligence) { IntelligenceView() }.tabItem { Label("Intelligence", systemImage: "waveform.path.ecg") }.tag(Tab.intelligence)
                 }
             } else if let err = store.loadError {
                 VStack(spacing: 12) {
@@ -53,14 +54,15 @@ struct RootView: View {
     }
 }
 
-/// Launch arguments for screenshots and UI checks: -screen pulse|matrix|matches|watchlist|company:<id>
+/// Launch arguments for screenshots and UI checks: -screen discover|watchlist|opportunities|applications|intelligence (or pulse|matrix|matches)|company:<id>
 enum Launch {
     static func apply(_ store: AppStore) {
         let a = ProcessInfo.processInfo.arguments
         guard let i = a.firstIndex(of: "-screen"), i + 1 < a.count else { return }
         let v = a[i + 1]
-        if v.hasPrefix("company:") { store.tab = .matrix; store.paths[.matrix] = [String(v.dropFirst(8))] }
-        else if let t = Tab(rawValue: v) { store.tab = t }
+        if v.hasPrefix("company:") { store.tab = .discover; store.paths[.discover] = [String(v.dropFirst(8))] }
+        else if v == "pulse" { store.discover(charts: true) }
+        else if let t = Tab(legacy: v) { store.tab = t }
         // For the screenshot script: say the data is on screen, so it need not guess a wait.
         if store.pulse != nil, let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
             try? "ready".write(to: dir.appendingPathComponent("screenshot-ready"), atomically: true, encoding: .utf8)

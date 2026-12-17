@@ -1,7 +1,7 @@
 # Borderless Pulse for iPhone and iPad
 
 A SwiftUI app over the same public API as the web app (`https://borderless.cyclebyte.dev`).
-Four tabs (Pulse, Matrix, Matches, Watchlist) and a company profile, like the mobile web layout.
+The web app's five areas as tabs (Discover, Watchlist, Opportunities, Applications, Intelligence) and a company profile, like the mobile web layout.
 The watchlist, applied marks, notes and profile are saved on the device.
 
 ## Run it
