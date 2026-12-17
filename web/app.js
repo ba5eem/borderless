@@ -18,11 +18,12 @@ import { createNewJobs } from './newjobs.js';
 import { growthEl } from './growth.js';
 import { CATEGORIES } from './categories.js';
 import { createTracker } from './tracker.js';
-import { PLATFORM, companyAts, freshClass, ageText, factChips, jobActions, appliedBefore, limitFits, isRemoteRole, postedLabel, coverageText } from './jobui.js';
+import { jobFrom, PLATFORM, companyAts, freshClass, ageText, factChips, jobActions, appliedBefore, limitFits, isRemoteRole, postedLabel, coverageText } from './jobui.js';
 import { createThemes } from './themes.js';
 import { createStats } from './stats.js';
 import { createViews, VIEWS } from './views.js';
 import { startMobile } from './mobile.js';
+import { createOpportunities } from './opportunities.js';
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const SIZES = ['1-10', '11-50', '51-250', '251-1000', '1001-5000', '5001-10000', '10000+', 'unknown'];
@@ -97,6 +98,8 @@ const details = new Map();
 const detailFailed = new Set(); // ids whose detail fetch failed: shown with Retry, not refetched on every render (#102)
 const FILTERS = { q: '', fStatus: 'all', fCat: 'all', fTech: 'all', fSize: 'all', fRemote: 'all', fAts: 'all', fWatch: false, fWarn: false, fHiring: false, sort: 'open' };
 const S = { ...FILTERS, view: 'matrix', sel: null, lim: 60, dem: 'shown', remoteOnly: true, hideApplied: false, showClosed: false, roleCat: 'all', showLimited: false, showReported: false };
+// Views that list roles rather than companies: the company panel follows your clicks there.
+const jobsView = () => S.view === 'matches' || S.view === 'opportunities';
 const activeFilters = () => Object.keys(FILTERS).filter((k) => S[k] !== FILTERS[k]);
 
 function derive(c) {
@@ -334,7 +337,7 @@ function signal(label, val, w, how, what) {
 }
 
 const catChips = (cats) => (cats?.length ? h('span', { class: 'cats' }, cats.slice(0, 3).map((k) => h('span', { class: 'cat', title: `Role type: ${CAT_LABEL[k]} (read from the title)` }, CAT_LABEL[k]))) : null);
-const jobOf = (j, c) => ({ id: j.id ?? null, title: j.title, company: c.id, companyName: c.name, url: j.url, cats: j.cats ?? [], platform: j.platform ?? null });
+const jobOf = (j, c) => jobFrom(j, { company: c.id, companyName: c.name });
 const onTracked = () => { syncApplied(); renderAside(); newJobs?.rerender(); };
 
 function jobRow(j, c) {
@@ -405,7 +408,7 @@ let asideEl, globe;
 function renderAside() {
   const c = C.find((x) => x.id === S.sel);
   if (!c) {
-    const none = S.view !== 'matches' && !filtered().length;
+    const none = !jobsView() && !filtered().length;
     asideEl.replaceChildren(h('div', { class: 'loading' }, none ? 'No company matches these filters.' : 'Pick a company.',
       none ? [' ', h('button', { class: 'lk', type: 'button', onclick: () => set({ ...FILTERS, sort: S.sort, lim: 60 }) }, 'Clear filters')] : null));
     return;
@@ -422,7 +425,7 @@ function renderAside() {
   const alert = fresh ? h('a', { class: 'news-alert', href: fresh.url, target: '_blank', rel: 'noopener noreferrer', title: `From ${host(fresh.url).split('/')[0]}, ${fresh.day}` },
     h('span', { class: 'na' }, 'News'), h('span', { class: 'nt' }, fresh.title), h('span', { class: 'nd m' }, ago(fresh.day))) : null;
 
-  const outside = c.id === pinned && S.view !== 'matches' && !filtered().some((x) => x.id === c.id);
+  const outside = c.id === pinned && !jobsView() && !filtered().some((x) => x.id === c.id);
   const header = h('div', { class: 'hdr' },
     outside ? h('p', { class: 'mut note', role: 'status' }, `${c.name} is outside your current filters. `,
       h('button', { class: 'lk', type: 'button', onclick: goBack }, back?.id ? `← Back to ${C.find((x) => x.id === back.id)?.name ?? 'the list'}` : '← Back to the list')) : null,
@@ -573,6 +576,7 @@ async function loadDetail(id, { retry = false } = {}) {
 }
 
 // ---------- app ----------
+let opps = null;
 let topEl, mainEl, viewEl, noteEl, ai = null, owner = null, tour = null, layout = null, newJobs = null, stats = null, focus = null, research = null, mobile = null;
 const views = createViews({ select: (id) => select(id), isWatched: (id) => !!mine.watch[id], selected: () => S.sel, more: () => render(), monthLabel: (i) => monLabel(P.months[i]) });
 // Phones and small tablets get the mobile layout (mobile.js) over the same state. Crossing the
@@ -595,7 +599,7 @@ function restoreFilters() {
 let pinned = null, back = null;
 function select(id, { push = true } = {}) {
   if (S.sel !== id) asideEl.scrollTop = 0;
-  const outside = S.view !== 'matches' && !filtered().some((c) => c.id === id);
+  const outside = !jobsView() && !filtered().some((c) => c.id === id);
   if (outside && id !== pinned) {
     if (pinned === null) back = { id: S.sel, scroll: mainEl?.scrollTop ?? 0 };
     pinned = id;
@@ -618,6 +622,7 @@ function goBack() {
 }
 function set(patch) {
   if (Object.keys(patch).some((k) => k in FILTERS)) { pinned = null; back = null; }
+  if ('fCat' in patch) S.roleCat = patch.fCat; // the role type you filter by carries into the company panel (#150)
   Object.assign(S, patch); render();
 }
 
@@ -630,7 +635,11 @@ function renderNote(list) {
     fRemote: REMOTE_FILTER.find(([k]) => k === S.fRemote)?.[1], fAts: S.fAts === 'none' ? 'Careers page only' : PLATFORM[S.fAts] ?? S.fAts, fWatch: 'Watchlist', fWarn: 'ATS warning', fHiring: 'Hiring now',
   };
   noteEl.hidden = false;
+  // The search box finds companies; a role title finds its roles in Opportunities (#150).
+  const roles = S.q.trim() && S.view !== 'opportunities' ? opps?.count(S.q) : null;
   noteEl.replaceChildren(h('span', null, h('strong', null, `Showing ${list.length} of ${C.length} companies`), ' · ', act.map((k) => name[k]).filter(Boolean).join(' · ')),
+    roles?.roles ? h('button', { class: 'lk', type: 'button', title: 'Search open roles by this title across every employer', onclick: () => { opps.search(S.q.trim()); set({ q: '', view: 'opportunities', lim: 60 }); } },
+      `${roles.roles} role${roles.roles === 1 ? '' : 's'} titled “${S.q.trim()}” at ${roles.employers} employer${roles.employers === 1 ? '' : 's'} →`) : null,
     h('button', { class: 'lk', type: 'button', onclick: () => set({ ...FILTERS, sort: S.sort, lim: 60 }) }, 'Clear filters'));
 }
 function render() {
@@ -639,7 +648,7 @@ function render() {
   // A filter that hides the open company opens the first one it shows instead, so the
   // panel never describes a company the list no longer has (issues #68, #69).
   // With no match at all the panel says so rather than keep the last company (#136).
-  if (S.view !== 'matches' && S.sel !== pinned && !list.some((c) => c.id === S.sel)) {
+  if (!jobsView() && S.sel !== pinned && !list.some((c) => c.id === S.sel)) {
     S.sel = list[0]?.id ?? null; S.roleLim = 40; S.showClosed = false;
     history.replaceState(null, '', S.sel ? '#' + encodeURIComponent(S.sel) : location.pathname + location.search);
     asideEl.scrollTop = 0;
@@ -652,10 +661,10 @@ function render() {
   topEl.style.setProperty('--top-cols', panels.map(([id]) => (id === 'demand' ? 'minmax(0, 1.35fr)' : 'minmax(0, 1fr)')).join(' '));
   topEl.replaceChildren(...panels.map(([, make]) => make()));
   layout.decorate(topEl, 'top');
-  viewEl.replaceChildren(...[...VIEWS, ['matches', '✦ Matches', 'Roles Claude scored against your profile (needs your API key)']].map(([k, t, tip]) =>
+  viewEl.replaceChildren(...[...VIEWS, ['matches', '✦ Matches', 'Roles that fit your profile, with why: free filters, and Claude scores with your API key'], ['opportunities', 'Opportunities', 'Search open roles by title across every employer. No key needed.']].map(([k, t, tip]) =>
     h('button', { class: 'sg sm' + (S.view === k ? ' on' : ''), 'aria-pressed': String(S.view === k), title: tip, onclick: () => set({ view: k }) }, t)));
-  mainEl.setAttribute('aria-label', S.view === 'matches' ? 'Roles matched to your profile' : VIEWS.find(([k]) => k === S.view)?.[2] ?? 'Company hiring matrix');
-  const body = S.view === 'matches' && ai ? ai.matchesView() : views[S.view] ? views[S.view](list) : matrix(list);
+  mainEl.setAttribute('aria-label', S.view === 'matches' ? 'Roles matched to your profile' : S.view === 'opportunities' ? 'Open roles across employers' : VIEWS.find(([k]) => k === S.view)?.[2] ?? 'Company hiring matrix');
+  const body = S.view === 'matches' && ai ? ai.matchesView() : S.view === 'opportunities' && opps ? opps.view() : views[S.view] ? views[S.view](list) : matrix(list);
   mainEl.replaceChildren(...[body].flat(Infinity).filter(Boolean));
   renderAside();
 }
@@ -711,6 +720,10 @@ async function start() {
   owner = createOwner({ companyName, selectCompany: (id) => select(id), reloadPulse, uploadLabels: (o) => ai.uploadLabels(o), onChange: () => { render(); ownerTools(); } });
   ai = createAI({ companyName, selectCompany: (id) => select(id), onChange: () => render(), owner, tracker, onTracked: () => syncApplied() });
   ai.setPageHashLookup((id) => C.find((c) => c.id === id)?.page?.hash);
+  opps = createOpportunities({
+    ai, tracker, mine, save, companies: () => C, allowed: () => filtered(), companyName, getCat: () => S.fCat, setCat: (k) => set({ fCat: k, lim: 60 }),
+    openCompany: (id, cat) => { if (cat && cat !== 'all') S.roleCat = cat; select(id); }, openPosting: (id) => ai.openPosting(id), onTracked,
+  });
   topEl = h('div', { class: 'top' });
   viewEl = h('div', { class: 'segs', role: 'group', 'aria-label': 'View' });
   noteEl = h('div', { class: 'fnote', role: 'status', hidden: true });
@@ -777,7 +790,7 @@ async function startPhone(app) {
   owner = createOwner({ companyName, selectCompany: openCompany, reloadPulse, uploadLabels: (o) => ai.uploadLabels(o), onChange: () => render() });
   ai = createAI({ companyName, selectCompany: openCompany, onChange: () => render(), owner, tracker, onTracked: () => syncApplied() });
   ai.setPageHashLookup((id) => C.find((c) => c.id === id)?.page?.hash);
-  mobile = await startMobile({ app, pulse: () => P, companies: () => C, S, FILTERS, filtered, mine, save, details, detailFailed: (id) => detailFailed.has(id), loadDetail, ai, owner, setApplied: (job, on) => tracker.setApplied(job, on), isHidden: (job) => tracker.isHidden(job), unhide: (job) => tracker.setHidden(job, false) });
+  mobile = await startMobile({ app, pulse: () => P, companies: () => C, S, FILTERS, filtered, mine, save, details, detailFailed: (id) => detailFailed.has(id), loadDetail, ai, owner, tracker, setApplied: (job, on) => tracker.setApplied(job, on), isHidden: (job) => tracker.isHidden(job), unhide: (job) => tracker.setHidden(job, false) });
   await owner.init().catch(() => {});
   render();
   ai.init(mine, () => { save(); C = C.map((c) => derive(c)); }).catch((e) => console.error(e));

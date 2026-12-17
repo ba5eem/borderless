@@ -585,6 +585,44 @@ dialog.report { width: min(520px, 94vw); }
 .fixnote .lk { color: inherit; font-weight: 600; }
 /* Mobile layout (mobile.js, ≤ 820px). The shell has its own stylesheet (mobile.css) inside a
    shadow root; these rules cover only the document and the desktop dialogs it reuses. */
+/* Matches states and reasons (#168), Opportunities (#150), job actions (#152) */
+.where.txt, .elig-k.txt { border-style: dashed; }
+.match .meta .where { margin-right: 5px; }
+.jb.off { color: var(--mut); border-style: dashed; display: inline-flex; align-items: center; cursor: help; }
+.score.st-stale { background: none; color: var(--mut); border: 1px dashed var(--line4); text-decoration: line-through; }
+.score.st-unscored { background: var(--dim); color: var(--mut); }
+.score.st-unknown { background: none; color: var(--gold); border: 1px dashed var(--gold2); }
+.score.st-ineligible { background: none; color: var(--red2); border: 1px solid var(--red3); }
+.match.m-ineligible .mb { opacity: .75; }
+.stk { display: inline-block; font: 500 9.5px/1.4 'Red Hat Mono', monospace; letter-spacing: .04em; padding: 1px 5px; border: 1px solid var(--line4); color: var(--mut); background: none; vertical-align: 1px; }
+.stk.k-good { color: var(--green2); border-color: var(--green3); } .stk.k-ok { color: var(--gold); border-color: var(--gold2); } .stk.k-low { color: var(--mut); }
+.stk.k-stale { border-style: dashed; } .stk.k-unknown { color: var(--gold); border-style: dashed; border-color: var(--gold2); } .stk.k-ineligible { color: var(--red2); border-color: var(--red3); }
+button.stk { cursor: pointer; } button.stk.on { background: var(--sel); color: var(--fg); }
+.mhead2 { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; padding: 7px 14px; border-bottom: 1px solid var(--line3); font-size: 12px; }
+.mstates { display: flex; flex-wrap: wrap; gap: 4px; }
+.mscore { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; }
+.mscore.pv { background: var(--note-bg); padding: 5px 8px; border: 1px solid var(--line2); }
+.match .whyb { margin-top: 3px; }
+.match .ma:has(> .jb:nth-child(5)) { flex-direction: row; flex-wrap: wrap; justify-content: flex-end; max-width: 250px; }
+.why4 { margin-top: 4px; display: grid; grid-template-columns: max-content 1fr; gap: 3px 10px; font-size: 12px; border-left: 2px solid var(--line2); padding-left: 8px; }
+.why4 .wl { display: contents; } .why4 .wk { color: var(--mut); font: 500 10.5px/1.6 'Red Hat Mono', monospace; text-transform: uppercase; letter-spacing: .04em; cursor: help; }
+.match .conflict { margin-top: 4px; font-size: 12px; color: var(--warn-fg); background: var(--warn-bg); padding: 3px 7px; }
+.opps .opp-head { flex-direction: column; align-items: stretch; }
+.opp-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; } .opp-row .grow { flex: 1; }
+.opp-row .search.opp-q { flex: 1; min-width: 220px; max-width: 560px; }
+.opp-g { border-bottom: 1px solid var(--line2); }
+.opp-gh { padding: 8px 14px 4px; font-size: 13px; position: relative; }
+.opp-gh .co { border: 0; background: none; padding: 0; color: var(--blue); font-weight: 600; font-size: 13.5px; } .opp-gh .co:hover { text-decoration: underline; }
+.opp-gh .warnt, .match .warnt { color: var(--warn-fg); }
+.opp-more { margin: 2px 14px 8px; }
+.elig-k { flex: none; width: 26px; height: 26px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid; font: 600 13px/1 'Red Hat Mono', monospace; }
+.elig-k.e-yes { color: var(--green2); border-color: var(--green3); } .elig-k.e-maybe, .elig-k.e-na { color: var(--gold); border-color: var(--gold2); } .elig-k.e-no { color: var(--red2); border-color: var(--red3); }
+.match.opp .why { font-size: 12px; margin-top: 2px; } .match.opp .why .by.txt { font-style: italic; }
+.src-k { font: 500 9.5px/1.4 'Red Hat Mono', monospace; color: var(--mut); border: 1px solid var(--line3); padding: 0 4px; vertical-align: 1px; white-space: nowrap; }
+.src-k.page { border-style: dashed; }
+.opp-emp { padding: 8px 14px; border-bottom: 1px solid var(--line2); } .opp-e { font-size: 12.5px; padding: 2px 0; }
+.opp-e .co { border: 0; background: none; padding: 0; color: var(--blue); font-weight: 600; }
+@media (max-width: 700px) { .why4 { grid-template-columns: 1fr; } .why4 .wl { display: block; } }
 html.mb { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 html.mb, html.mb body { height: auto; min-height: 100%; }
 html.mb body { overflow-x: clip; overscroll-behavior-y: none; font-size: 14px; -webkit-tap-highlight-color: transparent; }
