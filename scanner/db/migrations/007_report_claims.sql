@@ -8,6 +8,6 @@
 ALTER TABLE listing_reports
   ALTER COLUMN issue_number DROP NOT NULL,
   ALTER COLUMN issue_url DROP NOT NULL,
-  ADD COLUMN status text NOT NULL DEFAULT 'filed' CHECK (status IN ('pending', 'unknown', 'filed')),
-  ADD COLUMN attempt int NOT NULL DEFAULT 0,
-  ADD COLUMN claimed_at timestamptz NOT NULL DEFAULT now();
+  ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 'filed' CHECK (status IN ('pending', 'unknown', 'filed')),
+  ADD COLUMN IF NOT EXISTS attempt int NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS claimed_at timestamptz NOT NULL DEFAULT now();
