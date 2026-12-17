@@ -170,7 +170,7 @@ export async function startMobile(ctx) {
           sel('Company size', 'fSize', [['all', 'Any size'], ...SIZES.map((s) => [s, s])]),
           sel('Remote model', 'fRemote', REMOTE_FILTER)),
         h('div', { class: 'frow' }, tog('fHiring', 'Hiring now'), tog('fWatch', '★ Watchlist'), tog('fWarn', 'ATS warning'),
-          h('button', { class: 'clear', type: 'button', disabled: !activeFilters().length, onclick: clearFilters }, 'Clear all')));
+          h('button', { class: 'clear', type: 'button', disabled: !activeFilters().length, onclick: clearFilters }, 'Clear all'), ctx.searches?.menu));
       const n = (k) => C.filter((c) => c.status === k).length;
       chipRow.replaceChildren(...[['all', 'All', C.length], ...Object.entries(STATUS).map(([k, v]) => [k, v.tiny, n(k)])].map(([k, t, cnt]) =>
         h('button', { class: 'chip', type: 'button', 'aria-pressed': String(S.fStatus === k), title: STATUS[k]?.label ?? 'All companies', onclick: () => { S.fStatus = k; U.lim = 80; update(); } },
@@ -661,6 +661,7 @@ export async function startMobile(ctx) {
           onclick: () => set({ categories: cats.includes(c.key) ? cats.filter((k) => k !== c.key) : [...cats, c.key] }) }, c.label, c.n ? h('span', { class: 'm' }, num(c.n)) : null)))),
       h('div', { class: 'fld' }, h('label', { class: 'lbl sm', for: 'stack' }, 'Your skills and tools'),
         h('input', { type: 'text', id: 'stack', value: (pf.stack ?? []).join(', '), placeholder: 'e.g. react, nodejs, postgres', onchange: (e) => set({ stack: e.target.value.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean) }) })),
+      ctx.prefs ? h('button', { class: 'more', type: 'button', onclick: () => { closeSheet(); ctx.prefs.open(); } }, 'All preferences: regions and title words') : null,
       h('div', { class: 'fld' }, h('span', { class: 'lbl sm' }, '✦ Claude'),
         h('p', { class: 'src mut', style: { margin: 0 } }, 'With your own API key, Claude checks where each role can be done from and scores it against your profile. The key stays in this browser.'),
         h('p', { class: 'keyline' }, d.hasKey ? `Key saved · ${d.summary}` : 'No key saved.'),

@@ -33,10 +33,12 @@ export function summarize(d) {
     ['roles', 'Roles opened or tracked', jobs.length],
     ['reported', 'Roles you reported or hid', count((r) => r.reported || r.hiddenAt)],
     ['browse', 'Days of browsing time', isObj(T.browse) ? Object.keys(T.browse).length : 0],
-    ['profile', 'Profile', isObj(kv.profile) ? 1 : 0],
+    ['profile', 'Profile and preferences', isObj(kv.profile) ? 1 : 0],
     ['layout', 'Layout', isObj(kv.layout) ? 1 : 0],
     ['views', 'Saved views', n(kv.layoutViews)],
-    ['searches', 'Saved searches (research)', isObj(kv.research) ? 1 : 0],
+    ['savedSearches', 'Saved searches', n(kv.savedSearches)],
+    ['setup', 'First-visit setup', isObj(kv.setup) ? 1 : 0],
+    ['searches', 'Research searches (owner)', isObj(kv.research) ? 1 : 0],
     ['focus', 'Focus settings', isObj(kv.focus) ? 1 : 0],
     ['newJobs', 'Roles in New jobs (this week)', Array.isArray(kv.newJobsRecent) ? kv.newJobsRecent.length : 0],
     ['results', 'Claude results (checks, scores, pages)', ['labels', 'fits', 'pages'].reduce((s, k) => s + (isObj(d?.[k]) ? Object.keys(d[k]).length : 0), 0)],
@@ -57,7 +59,7 @@ export function validateBackup(data) {
   else if (version > VERSION) errors.push('This backup was made by a newer Borderless. Reload the page to get the latest version, then try again.');
   for (const s of STORES) if (data[s] !== undefined && !isObj(data[s])) errors.push(`The “${s}” part of the file is damaged.`);
   const kv = isObj(data.kv) ? data.kv : {};
-  const shape = { mine: isObj, tracker: isObj, settings: isObj, profile: isObj, layout: isObj, layoutViews: isObj, focus: isObj, spend: isObj, newJobsRecent: Array.isArray, applications: isObj };
+  const shape = { mine: isObj, tracker: isObj, settings: isObj, profile: isObj, layout: isObj, layoutViews: isObj, savedSearches: isObj, setup: isObj, focus: isObj, spend: isObj, newJobsRecent: Array.isArray, applications: isObj };
   for (const [k, ok] of Object.entries(shape)) if (kv[k] !== undefined && kv[k] !== null && !ok(kv[k])) errors.push(`The saved “${k}” in the file is damaged.`);
   const T = isObj(kv.tracker) ? kv.tracker : null;
   if (T) {
@@ -113,10 +115,11 @@ export function mergeKv(local, incoming, prefer = 'backup') {
       out[k] = m;
       continue;
     }
-    if (k === 'layoutViews' && isObj(cur) && isObj(v)) {
+    // Saved views (layout.js) and saved searches (searches.js, #151) merge by name or id.
+    if ((k === 'layoutViews' || k === 'savedSearches') && isObj(cur) && isObj(v)) {
       const c = Object.keys(v).filter((x) => x in cur && JSON.stringify(cur[x]) !== JSON.stringify(v[x])).length;
       out[k] = prefer === 'local' ? { ...v, ...cur } : { ...cur, ...v };
-      if (c) conflicts.views = c;
+      if (c) conflicts[k === 'layoutViews' ? 'views' : 'savedSearches'] = c;
       continue;
     }
     if (JSON.stringify(cur) !== JSON.stringify(v)) { conflicts[k] = 1; if (prefer === 'local') continue; }
@@ -125,4 +128,4 @@ export function mergeKv(local, incoming, prefer = 'backup') {
   return { kv: out, conflicts };
 }
 
-export const CONFLICT_LABEL = { applications: 'applications', watch: 'watchlist entries', notes: 'company notes', hidden: 'hidden companies', applied: 'applied marks', views: 'saved views', settings: 'settings', profile: 'profile', layout: 'layout', focus: 'Focus settings' };
+export const CONFLICT_LABEL = { applications: 'applications', watch: 'watchlist entries', notes: 'company notes', hidden: 'hidden companies', applied: 'applied marks', views: 'saved views', savedSearches: 'saved searches', setup: 'first-visit setup', settings: 'settings', profile: 'profile', layout: 'layout', focus: 'Focus settings' };
