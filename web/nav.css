@@ -24,7 +24,7 @@
 .navmenu > .pop .sg, .navmenu > .pop .owner-slot .sg { width: 100%; text-align: left; margin: 0; height: 28px; font-size: 12.5px; }
 .navmenu > .pop .owner-slot:empty { display: none; }
 .morefilt > .pop select.se { width: 100%; max-width: none; }
-.morefilt > summary.on { border-color: var(--blue2); color: var(--blue); }
+.morefilt > summary.on { border-color: var(--blue2); color: var(--blue); background: var(--panel); font-weight: 400; }
 .saved-slot:empty { display: none; }
 .editbar[hidden] { display: none; } /* it took 13px under the bar while hidden */
 

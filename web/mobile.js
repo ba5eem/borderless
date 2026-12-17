@@ -140,7 +140,7 @@ export async function startMobile(ctx) {
   const statusCls = (c) => `k-${c.conf} s-${STATUS[c.status]?.sk ?? 'req'}`;
   const glyph = (c) => h('span', { class: 'cg ' + statusCls(c), title: STATUS[c.status]?.label });
   const track = (pct, cls = '') => h('span', { class: 'track ' + cls }, h('span', { style: { width: pct + '%' } }));
-  const tagReal = () => h('span', { class: 'tag real', title: 'Counted from the companies’ own job boards every night' }, 'Real');
+  const tagReal = () => h('span', { class: 'tag real', title: 'Counted from the companies’ own job boards, read every hour' }, 'Real');
   const tagSeed = () => h('span', { class: 'tag part', title: 'From the seed list; not yet checked by hand' }, 'Seed · unverified');
   const tagUnk = (t = 'Unknown') => h('span', { class: 'tag unk' }, t);
   const pips = (on, n) => h('span', { class: 'pips' }, Array.from({ length: n }, (_, i) => h('i', { class: i < on ? 'on' : '' })));
@@ -183,9 +183,7 @@ export async function startMobile(ctx) {
           // The job system filter set on the desktop comes along when you rotate (#149).
           sel('Job system', 'fAts', [['all', 'Any job system'], ...Object.keys(atsCount).sort((a, b) => atsCount[b] - atsCount[a]).map((k) => [k, `${JOB_SYSTEMS[k] ?? k} · ${atsCount[k]}`]), ['none', 'Careers page only']])),
         h('div', { class: 'frow' }, tog('fHiring', 'Hiring now'), tog('fWatch', '★ Watchlist'), tog('fWarn', 'ATS warning'),
-          // Saved searches (#151) plug in through ctx.hooks.savedSearches.
-          ctx.hooks?.savedSearches ? h('button', { class: 'chip sm', type: 'button', onclick: (e) => ctx.hooks.savedSearches(e.currentTarget) }, '☆ Saved searches') : null,
-          h('button', { class: 'clear', type: 'button', disabled: !activeFilters().length, onclick: clearFilters }, 'Clear all')));
+          h('button', { class: 'clear', type: 'button', disabled: !activeFilters().length, onclick: clearFilters }, 'Clear all'), ctx.searches?.menu));
       const n = (k) => C.filter((c) => c.status === k).length;
       chipRow.replaceChildren(...[['all', 'All', C.length], ...Object.entries(STATUS).map(([k, v]) => [k, v.tiny, n(k)])].map(([k, t, cnt]) =>
         h('button', { class: 'chip', type: 'button', 'aria-pressed': String(S.fStatus === k), title: STATUS[k]?.label ?? 'All companies', onclick: () => { S.fStatus = k; U.lim = 80; update(); } },
@@ -212,7 +210,7 @@ export async function startMobile(ctx) {
     const C = companies(), p = P();
     const status = h('div', { class: 'fnote', style: { background: 'var(--bg)' } },
       h('span', { class: 'lbl sm', style: { color: 'var(--fg2)' } }, h('i', { class: 'live' }), 'Market overview'),
-      h('span', { class: 'asof', title: p.lastScan ? `Last nightly scan finished ${new Date(p.lastScan.finishedAt).toLocaleString()}` : '' }, `${fmtDay(p.asOf).toUpperCase()} ${p.asOf.slice(0, 4)} · NIGHTLY`));
+      h('span', { class: 'asof', title: p.lastScan ? `Last scan finished ${new Date(p.lastScan.finishedAt).toLocaleString()}` : '' }, `${fmtDay(p.asOf).toUpperCase()} ${p.asOf.slice(0, 4)} · HOURLY`));
 
     // Radar: roles at the companies shown that pass your title filters.
     const cand = candidates(L);
@@ -288,12 +286,12 @@ export async function startMobile(ctx) {
         h('div', { class: 'dn' }, h('i', { style: { height: Math.round(D[i][1] / max * 100) + '%' } }))))),
       h('div', { class: 'ends' }, h('span', null, fmtDay(p.days[0])), h('span', null, 'today')),
       h('div', { class: 'dsum' }, h('span', { class: 'u' }, `▲ ${nw} new`), h('span', { class: 'x' }, `▼ ${rm} closed`)),
-      fresh ? h('p', { class: 'callout' }, `Tracking began ${fmtDay(p.trackingSince)}. Roles open on the first scan are not counted as new, so changes appear from the next nightly scan.`) : null);
+      fresh ? h('p', { class: 'callout' }, `Tracking began ${fmtDay(p.trackingSince)}. Roles open on the first scan are not counted as new, so changes appear from the next scan.`) : null);
   }
 
   function keySec() {
     return sec('Reading the data', null, h('div', { class: 'key' },
-      h('div', null, tagReal(), h('span', null, 'Counted nightly from each company’s own job board.')),
+      h('div', null, tagReal(), h('span', null, 'Counted every hour from each company’s own job board.')),
       h('div', null, tagSeed(), h('span', null, 'From the seed list of remote companies; not yet checked by hand.')),
       h('div', null, tagUnk(), h('span', null, 'No data. Shown as ? or a hatched cell, never guessed.')),
       h('div', null, h('span', { class: 'eb yes txt' }, 'text'), h('span', null, 'Dashed: read from the location text only. Solid: checked by Claude or the owner.'))));
@@ -312,7 +310,7 @@ export async function startMobile(ctx) {
     const bar = h('header', { class: 'bar flow' },
       h('div', { class: 'row' }, h('h1', { class: 'brand' }, 'BORDERLESS ', h('span', null, 'PULSE')), h('span', { class: 'm cnt' }, `${L.length}`), h('span', { class: 'grow' }),
         ctx.newJobs ? slotted('newjobs', ctx.newJobs.button) : null,
-        ctx.hooks?.help ? h('button', { class: 'ib', type: 'button', 'aria-label': 'Help', onclick: () => ctx.hooks.help() }, icon('help')) : null,
+        ctx.help ? h('button', { class: 'ib', type: 'button', 'aria-label': 'Help', onclick: () => ctx.help() }, icon('help')) : null,
         h('button', { class: 'ib', type: 'button', 'aria-label': 'Settings and profile', onclick: () => openSettings() }, icon('gear'))),
       filterBlock(), h('div', { class: 'mxctl' }, sort, chartsBtn));
     const tm = trackMonth();
@@ -665,7 +663,7 @@ export async function startMobile(ctx) {
       h('p', { class: 'src' }, c.basis ?? ''), safeUrl(c.ev) ? h('a', { href: c.ev, target: '_blank', rel: 'noopener noreferrer', class: 'lk', style: { marginTop: '4px' } }, 'Open source', icon('ext')) : null,
       c.quote ? h('p', { class: 'quote' }, `“${c.quote}”`) : null,
       (c.flags ?? []).map((k) => h('div', { class: 'flag' }, h('span', null, '▲'), h('span', null, FLAGS[k] ?? k))),
-      d?.boards?.length ? h('div', { class: 'boards', style: { marginTop: '12px' } }, h('div', { class: 'lbl sm', style: { marginBottom: '4px' } }, 'Read nightly from'),
+      d?.boards?.length ? h('div', { class: 'boards', style: { marginTop: '12px' } }, h('div', { class: 'lbl sm', style: { marginBottom: '4px' } }, 'Read every hour from'),
         d.boards.map((b) => h('div', null, h('span', null, `${PLATFORM[b.platform] ?? b.platform} · `, h('span', { class: 'm' }, b.token)), h('span', { class: 'm mut' }, b.status === 'ok' ? `${b.jobCount} jobs` : b.status)))) : null,
       h('label', { class: 'lbl sm', for: 'pnote', style: { display: 'block', marginTop: '14px' } }, 'Private note'),
       h('textarea', { class: 'note', id: 'pnote', rows: '2', placeholder: 'Who you know there, when to check back', value: mine.notes[c.id] ?? '', oninput: (e) => { if (e.target.value) mine.notes[c.id] = e.target.value; else delete mine.notes[c.id]; save(); } }));
@@ -740,6 +738,7 @@ export async function startMobile(ctx) {
           onclick: () => set({ categories: cats.includes(c.key) ? cats.filter((k) => k !== c.key) : [...cats, c.key] }) }, c.label, c.n ? h('span', { class: 'm' }, num(c.n)) : null)))),
       h('div', { class: 'fld' }, h('label', { class: 'lbl sm', for: 'stack' }, 'Your skills and tools'),
         h('input', { type: 'text', id: 'stack', value: (pf.stack ?? []).join(', '), placeholder: 'e.g. react, nodejs, postgres', onchange: (e) => set({ stack: e.target.value.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean) }) })),
+      ctx.prefs ? h('button', { class: 'more', type: 'button', onclick: () => { closeSheet(); ctx.prefs.open(); } }, 'All preferences: regions and title words') : null,
       h('div', { class: 'fld' }, h('span', { class: 'lbl sm' }, '✦ Claude'),
         h('p', { class: 'src mut', style: { margin: 0 } }, 'With your own API key, Claude checks where each role can be done from and scores it against your profile. The key stays in this browser.'),
         h('p', { class: 'keyline' }, d.hasKey ? `Key saved · ${d.summary}` : 'No key saved.'),
@@ -748,7 +747,7 @@ export async function startMobile(ctx) {
         h('button', { class: 'more', type: 'button', onclick: () => { closeSheet(); owner.open(); } }, owner.signedIn ? 'Admin' : 'Owner sign-in'),
         // The Research panel (owner/research.js) is loaded for the signed-in owner only.
         owner.signedIn && ctx.openResearch ? h('button', { class: 'more', type: 'button', style: { marginTop: '8px' }, onclick: () => { closeSheet(); ctx.openResearch(); } }, '🔎 Research') : null),
-      ctx.hooks?.help ? h('button', { class: 'more', type: 'button', onclick: () => { closeSheet(); ctx.hooks.help(); } }, 'How to use Borderless') : null,
+      ctx.help ? h('button', { class: 'more', type: 'button', onclick: () => { closeSheet(); ctx.help(); } }, 'How to use Borderless') : null,
       h('p', { class: 'hint' }, 'Everything here is saved in this browser only and shared with the desktop layout.'),
       h('div', { class: 'setlinks' }, h('a', { href: '/about' }, 'About'), h('a', { href: '/privacy' }, 'Privacy'), h('a', { href: 'https://github.com/ba5eem/borderless', target: '_blank', rel: 'noopener noreferrer' }, 'Source')));
     sheet.scrollTop = keepY;
