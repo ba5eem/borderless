@@ -119,7 +119,7 @@ td.pad { padding: 0 8px; } td.c { text-align: center; }
 .hc.unk { background: repeating-linear-gradient(135deg, transparent 0 3px, var(--line) 3px 4px); }
 .opn { display: flex; gap: 5px; align-items: center; } .opn .track { flex: 1; height: 6px; } .opn .track > span { height: 6px; background: var(--gold); }
 .opn .m { font-size: 11px; min-width: 22px; text-align: right; }
-.opn .q { color: var(--mut2); font-size: 11px; }
+.opn .q { color: var(--mut); font-size: 11px; }
 .mfoot { display: flex; gap: 6px 14px; align-items: center; flex-wrap: wrap; padding: 8px 10px; font-size: 11.5px; color: var(--mut); }
 .mfoot .ramp { display: flex; gap: 2px; align-items: center; } .mfoot .ramp i { width: 12px; height: 10px; display: inline-block; }
 .mfoot .ramp i.unk { width: 14px; }
@@ -205,7 +205,7 @@ textarea { width: 100%; margin-top: 4px; background: var(--panel); border: 1px s
 .where.e-no { color: var(--red2); border-color: var(--red3); }
 .match .meta .where { margin-left: 0; }
 .score { display: inline-block; font: 600 11px/1.5 'Red Hat Mono', monospace; padding: 0 5px; margin-left: 6px; color: var(--bg); }
-.score.shi { background: var(--green); } .score.smid { background: var(--gold); } .score.slo { background: var(--mut2); } .score.sna { background: var(--dim); color: var(--mut); }
+.score.shi { background: var(--score-hi, var(--green)); } .score.smid { background: var(--gold); } .score.slo { background: var(--mut); } .score.sna { background: var(--dim); color: var(--mut); }
 .score.big { font-size: 15px; width: 42px; text-align: center; padding: 6px 0; margin: 0; flex: none; }
 .badges { white-space: nowrap; }
 
@@ -422,7 +422,8 @@ dialog.newjobs .nnote .chk { display: inline-flex; gap: 4px; align-items: center
 .job.f2 .jt a, .nrow.f2 .fresh-t, .match.f2 .fresh-t { color: var(--f2t); }
 .job.f4 .jt a, .nrow.f4 .fresh-t, .match.f4 .fresh-t, .job.f5 .jt a, .nrow.f5 .fresh-t, .match.f5 .fresh-t { color: var(--fg2); }
 .job { padding-left: 8px; } .nrow { padding-left: 10px; } .match.f0, .match.f1, .match.f2, .match.f3, .match.f4 { padding-left: 10px; }
-.f0 .age { color: var(--f0t); } .f1 .age { color: var(--f1t); } .f4 .age, .f5 .age { color: var(--mut2); }
+.f0 .age { color: var(--f0t); } .f1 .age { color: var(--f1t); } /* --mut2 is for marks and borders; ages are text, so they use --mut (issue #137). */
+.f4 .age, .f5 .age { color: var(--mut); }
 @media (prefers-reduced-motion: no-preference) { .job.f0, .nrow.f0 { animation: fresh-in .6s ease-out; } }
 @keyframes fresh-in { from { background: color-mix(in srgb, var(--f0) 8%, transparent); } to { background: transparent; } }
 
