@@ -175,7 +175,8 @@ Set `DATABASE_URL` to a Postgres where the user can create databases to also run
 
 | Path | What it is |
 |---|---|
-| [`web/`](web) | The app: `app.js` (matrix and detail), `views.js` (other views), `tour.js` (guided tour), `layout.js` (your layout), `tips.js` (tooltips), `globe.js`, `categories.js` and `facts.js` (role types and posting facts, shared with the server), `tracker.js` + `stats.js` (applications and stats), `focus.js` + `motivation.js`, `flags.js`, `newjobs.js`, `jobui.js`, `eleve.js`, `ai-ui.js` + `claude.js` (optional Claude layer), `owner/` (owner-only tools, served only to a signed-in owner), `about.html`, `privacy.html`, `terms.html`, `vault.js` (keys encrypted in the browser), `growth.js` (company count) |
+| [`web/`](web) | The app: `app.js` (matrix and detail), `views.js` (other views), `tour.js` (guided tour), `layout.js` (your layout), `tips.js` (tooltips), `globe.js`, `categories.js` and `facts.js` (role types and posting facts, shared with the server), `tracker.js` + `stats.js` (applications and stats), `focus.js` + `motivation.js`, `flags.js`, `newjobs.js`, `jobui.js`, `eleve.js`, `ai-ui.js` + `claude.js` (optional Claude layer), `owner/` (owner-only tools, served only to a signed-in owner), `about.html`, `privacy.html`, `terms.html`, `vault.js` (keys encrypted in the browser), `growth.js` (company count), `mobile.js` + `mobile.css` (the phone layout and PWA, ≤ 820 px) |
+| [`ios/`](ios/README.md) | SwiftUI app for iPhone and iPad: open `ios/BorderlessPulse.xcodeproj` in Xcode |
 | [`scanner/`](scanner/README.md) | Board discovery, nightly scan, the web server and its API, owner sign-in and admin |
 | [`companies.json`](companies.json) | The seed list of 569 companies with their evidence and data-quality flags |
 | [`data/`](data) | Source CSV, discovered job boards, company links (culture, feeds, HQ), hand-checked overrides and exclusions |

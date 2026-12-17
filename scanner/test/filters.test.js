@@ -1,7 +1,7 @@
 // The browser's free filters decide what is sent to Claude, so they are tested here too.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_PROFILE, passesCodeFilter, eligibility, worthScoring, locationExcerpt, fitExcerpt, profileHash } from '../../web/filters.js';
+import { DEFAULT_PROFILE, passesCodeFilter, eligibility, worthScoring, locationExcerpt, fitExcerpt, profileHash, textLabel } from '../../web/filters.js';
 import { cost, estimate, HAIKU, SONNET } from '../../web/claude.js';
 
 const P = { ...DEFAULT_PROFILE, include: ['engineer', 'developer'], exclude: ['intern'], livesIn: 'Philippines' };
@@ -60,4 +60,15 @@ test('claude cost() and estimate() match snapshot model IDs by prefix', () => {
   assert.equal(cost('claude-haiku-5-5-20261001', usage), cost(HAIKU, usage));
   assert.equal(cost('claude-sonnet-5-5-20261001', usage), cost(SONNET, usage));
   assert.ok(estimate('claude-unknown-model', 4000, 100) > 0);
+});
+
+test('textLabel reads only the location line and marks itself unverified', () => {
+  assert.deepEqual(textLabel({ location: 'Remote - Worldwide' }), { scope: 'worldwide', regions: [], src: 'text' });
+  assert.deepEqual(textLabel({ location: 'Remote' }), { scope: 'unclear', regions: [], src: 'text' });
+  assert.deepEqual(textLabel({ location: '' }), { scope: 'unclear', regions: [], src: 'text' });
+  assert.equal(textLabel({ location: 'Berlin', workplace: 'hybrid' }).scope, 'onsite_or_hybrid');
+  assert.equal(textLabel({ location: 'London (on-site)' }).scope, 'onsite_or_hybrid');
+  assert.deepEqual(textLabel({ location: 'Remote (US or Canada)' }).regions, ['US', 'Canada']);
+  assert.equal(eligibility(textLabel({ location: 'Remote, Philippines' }), P), 'yes');
+  assert.equal(eligibility(textLabel({ location: 'Remote - Germany' }), P), 'no');
 });

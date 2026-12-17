@@ -1,0 +1,746 @@
+// Borderless Pulse on phones and small tablets (≤ 820px): four tabs (Pulse, Matrix, Matches,
+// Watchlist) and a full-screen company profile. It is a different layout over the same state
+// as the desktop page: app.js hands over its companies, filters, watchlist and details, and the
+// Claude layer (ai-ui.js) and owner tools (admin.js) are the same objects the desktop uses.
+// The shell lives in a shadow root so mobile.css and app.css never touch each other.
+
+import { h, safeUrl, host, fmtDay, num } from './dom.js';
+import { eligibility, textLabel } from './filters.js';
+import { CATEGORIES, categoriesOf } from './categories.js';
+import { openInEleve } from './eleve.js';
+
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const SIZES = ['1-10', '11-50', '51-250', '251-1000', '1001-5000', '5001-10000', '10000+', 'unknown'];
+const STATUS = {
+  source_verified_worldwide: { label: 'Source-verified worldwide', tiny: 'Sourced', sk: 'ok' },
+  requires_verification: { label: 'Requires verification', tiny: 'Unproven', sk: 'req' },
+  likely_region_restricted: { label: 'Likely region-restricted', tiny: 'Regional', sk: 'reg' },
+};
+const REMOTE = { fully_remote: 'Fully remote', remote_first: 'Remote-first', remote_friendly: 'Remote-friendly', hybrid: 'Hybrid' };
+const REMOTE_FILTER = [['all', 'Any remote model'], ['remote', 'Fully remote or remote-first'], ['remote_friendly', 'Remote-friendly'], ['unknown', 'Model not stated']];
+const SORTS = [['open', 'Open roles'], ['new', 'New, 30 days'], ['recent', 'Posted, 3 months'], ['fit', 'Stack fit'], ['updated', 'Evidence date'], ['size', 'Size'], ['name', 'Name']];
+const FLAGS = {
+  worldwide_evidence_older_than_2024: 'Worldwide evidence is older than 2024; policy may have changed',
+  worldwide_region_but_source_policy_is_hybrid_review_needed: 'Source says “worldwide” but policy “hybrid”: contradictory',
+  worldwide_region_but_source_policy_is_remote_friendly_review_needed: '“Worldwide” but only remote-friendly; worldwide roles may be the exception',
+  large_enterprise_remote_roles_often_country_specific: 'Large enterprise; remote roles are usually tied to a country',
+  company_size_unknown: 'Company size is unknown in the source list',
+  jobs_url_is_homepage_no_careers_page_found: 'Jobs URL is the homepage; no careers page found',
+  no_direct_careers_page_jobs_url_is_third_party_platform: 'No direct careers page; jobs URL is a third-party platform',
+  merged_duplicate_rows: 'Merged from duplicate rows in the source list',
+  website_uses_http: 'Website uses a legacy http:// URL',
+};
+const PLATFORM = { greenhouse: 'Greenhouse', lever: 'Lever', ashby: 'Ashby', workable: 'Workable', recruitee: 'Recruitee', smartrecruiters: 'SmartRecruiters', breezy: 'Breezy', teamtailor: 'Teamtailor', workday: 'Workday', rippling: 'Rippling', bamboohr: 'BambooHR', pinpoint: 'Pinpoint', gem: 'Gem', homerun: 'Homerun' };
+const CAT_LABEL = Object.fromEntries(CATEGORIES.map((c) => [c.key, c.label]));
+const TABS = [['pulse', 'Pulse'], ['matrix', 'Matrix'], ['matches', 'Matches'], ['watchlist', 'Watchlist']];
+const bucket = (n) => (n <= 0 ? 0 : n === 1 ? 1 : n === 2 ? 2 : n <= 4 ? 3 : n <= 8 ? 4 : n <= 16 ? 5 : n <= 32 ? 6 : n <= 64 ? 7 : 8);
+const put = (el, ...kids) => el.replaceChildren(...kids.flat(Infinity).filter((k) => k !== null && k !== undefined && k !== false));
+const sum = (a) => a.reduce((x, y) => x + y, 0);
+const monLabel = (ym) => `${MON[+ym.slice(5, 7) - 1]} ${ym.slice(0, 4)}`;
+
+// ---------- line icons (one 24px grid, 1.5 stroke) ----------
+const ICON = {
+  pulse: 'M3 12h4l2.5-6 4 12 2.5-6H21',
+  matrix: 'M4 4h16v16H4zM4 9.33h16M4 14.66h16M9.33 4v16M14.66 4v16',
+  matches: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 12h.01',
+  star: 'M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z',
+  gear: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 13.5l1.6 1.2-2 3.4-1.9-.8a7.5 7.5 0 0 1-2 1.2L14.8 21h-4l-.3-2.5a7.5 7.5 0 0 1-2-1.2l-1.9.8-2-3.4 1.6-1.2a7.6 7.6 0 0 1 0-2.4L4.6 9.9l2-3.4 1.9.8a7.5 7.5 0 0 1 2-1.2L10.8 3h4l.3 2.5a7.5 7.5 0 0 1 2 1.2l1.9-.8 2 3.4-1.6 1.2a7.6 7.6 0 0 1 0 2.4z',
+  search: 'M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM15.5 15.5L20 20',
+  filter: 'M4 6h16M7 12h10M10 18h4',
+  back: 'M15 5l-7 7 7 7',
+  chev: 'M9 5l7 7-7 7',
+  ext: 'M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5',
+  check: 'M5 12.5l4.5 4.5L19 7',
+  eye: 'M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
+  hide: 'M4 4l16 16M10 5.6A9.7 9.7 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a17 17 0 0 1-2.6 3.4M6.6 6.6A17 17 0 0 0 2.5 12s3.5 6.5 9.5 6.5c1.6 0 3-.4 4.3-1.1',
+  doc: 'M7 3h7l4 4v14H7zM14 3v4h4M9.5 12h6M9.5 15.5h6',
+  warn: 'M12 4l9 16H3zM12 10v4M12 17h.01',
+  close: 'M6 6l12 12M18 6L6 18',
+};
+const svgNS = 'http://www.w3.org/2000/svg';
+function icon(name, filled = false) {
+  const s = document.createElementNS(svgNS, 'svg');
+  s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('class', 'i'); s.setAttribute('aria-hidden', 'true');
+  const p = document.createElementNS(svgNS, 'path'); p.setAttribute('d', ICON[name]);
+  if (filled) p.setAttribute('fill', 'currentColor');
+  s.append(p);
+  return s;
+}
+
+/**
+ * Starts the mobile layout in `app`. ctx comes from app.js:
+ * pulse(), companies(), S and FILTERS (the shared filter state), filtered(), mine, save(),
+ * details, loadDetail(id), ai, owner, setApplied(job, on). Returns { update, onDetail, open }.
+ */
+export async function startMobile(ctx) {
+  const { S, FILTERS, mine, save, details, loadDetail, ai, owner } = ctx;
+  // Applied marks go through the shared tracker (tracker.js), so Stats and the desktop see them.
+  const markApplied = (job, on) => { ctx.setApplied(job, on); };
+  const P = () => ctx.pulse();
+  const companies = () => ctx.companies();
+  const profile = () => ai.profile;
+
+  // Mobile-only view state; the filters themselves are ctx.S, shared with the desktop.
+  const U = { tab: 'pulse', filtersOpen: false, lim: 80 };
+  const M = { elig: 'ok', sort: 'best', scored: false, newOnly: false, hideApplied: false, showHidden: false, lim: 40 };
+  const PS = { remoteOnly: true, roleCat: 'all', lim: 25, showClosed: false };
+  const activeFilters = () => Object.keys(FILTERS).filter((k) => k !== 'sort' && S[k] !== FILTERS[k]);
+  const clearFilters = () => { Object.assign(S, FILTERS, { sort: S.sort }); U.lim = 80; update(); };
+
+  // ---------- lookups, cached by the identity of what they read ----------
+  let idx = { C: null, byId: new Map() };
+  const byId = () => { const C = companies(); if (idx.C !== C) idx = { C, byId: new Map(C.map((c) => [c.id, c])) }; return idx.byId; };
+  let memo = { key: '', C: null, list: [] };
+  function list() {
+    const key = JSON.stringify([S.q, S.fStatus, S.fCat, S.fTech, S.fSize, S.fRemote, S.fWatch, S.fWarn, S.fHiring, S.sort, S.fWatch ? Object.keys(mine.watch) : 0]);
+    if (memo.key !== key || memo.C !== companies()) memo = { key, C: companies(), list: ctx.filtered() };
+    return memo.list;
+  }
+  let cmemo = { L: null, cand: null, out: [] };
+  /** Roles that pass your title filters (ai-ui.js), at the companies the filters show. */
+  function candidates(L) {
+    const cand = ai.data.candidates;
+    if (!ai.data.open) return null;
+    if (cmemo.L !== L || cmemo.cand !== cand) {
+      const ok = new Set(L.map((c) => c.id));
+      cmemo = { L, cand, out: cand.filter((p) => p.companies.some((id) => ok.has(id))) };
+    }
+    return cmemo.out;
+  }
+  const postsOf = (id) => (ai.data.open ?? []).filter((p) => p.companies.includes(id));
+
+  // ---------- where a role can be done from ----------
+  // A Claude or owner label when there is one; otherwise only what the location text says,
+  // shown dashed and never counted as checked.
+  function eligOf(p) {
+    const real = ai.labelOf(p.id);
+    const l = real ?? (p._tl ??= textLabel(p));
+    const pf = profile();
+    if (p._e && p._e.l === l && p._e.pf === pf) return p._e.v;
+    const v = { l, ww: l.scope === 'worldwide' ? 'yes' : l.scope === 'unclear' ? 'maybe' : 'no', here: eligibility(l, { ...pf, usAuthorized: false }), you: eligibility(l, pf) };
+    p._e = { l, pf, v };
+    return v;
+  }
+
+  // ---------- shared pieces ----------
+  const statusCls = (c) => `k-${c.conf} s-${STATUS[c.status]?.sk ?? 'req'}`;
+  const glyph = (c) => h('span', { class: 'cg ' + statusCls(c), title: STATUS[c.status]?.label });
+  const track = (pct, cls = '') => h('span', { class: 'track ' + cls }, h('span', { style: { width: pct + '%' } }));
+  const tagReal = () => h('span', { class: 'tag real', title: 'Counted from the companies’ own job boards every night' }, 'Real');
+  const tagSeed = () => h('span', { class: 'tag part', title: 'From the seed list; not yet checked by hand' }, 'Seed · unverified');
+  const tagUnk = (t = 'Unknown') => h('span', { class: 'tag unk' }, t);
+  const pips = (on, n) => h('span', { class: 'pips' }, Array.from({ length: n }, (_, i) => h('i', { class: i < on ? 'on' : '' })));
+  const sec = (label, right, ...kids) => h('section', { class: 'sec' }, h('div', { class: 'sh' }, h('h2', { class: 'lbl' }, label), right ? h('div', { class: 'r' }, right) : null), ...kids);
+  const trackMonth = () => (P().trackingSince ? P().trackingSince.slice(0, 7) : P().months.at(-1));
+  const coName = (p) => p.companies.map((id) => byId().get(id)?.name ?? id).join(' / ');
+  const loadingNote = () => (ai.data.error
+    ? h('p', { class: 'hint' }, ai.data.error, ' ', h('button', { class: 'lk', type: 'button', onclick: () => ai.refresh() }, 'Retry'))
+    : h('p', { class: 'hint' }, 'Loading open roles…'));
+
+  function toggleWatch(id) { if (mine.watch[id]) delete mine.watch[id]; else mine.watch[id] = true; save(); }
+  function toggle(dict, id) { if (dict[id]) delete dict[id]; else dict[id] = true; save(); }
+
+  /** Search, collapsible filters and the status chips: the same state on every tab. */
+  function filterBlock() {
+    const C = companies();
+    const wrap = h('div');
+    const input = h('input', { type: 'search', 'aria-label': 'Search companies', placeholder: `Search ${C.length} companies`, value: S.q, enterkeyhint: 'search',
+      oninput: (e) => { S.q = e.target.value; U.lim = 80; update(); } });
+    const fbtn = h('button', { class: 'fbtn', type: 'button', 'aria-expanded': String(U.filtersOpen), 'aria-controls': 'fp', onclick: () => { U.filtersOpen = !U.filtersOpen; draw(); } });
+    const panel = h('div', { class: 'fpanel' + (U.filtersOpen ? ' open' : ''), id: 'fp' }, h('div'));
+    const chipRow = h('div', { class: 'chips', role: 'group', 'aria-label': 'Worldwide evidence' });
+    const sel = (label, key, opts) => h('label', null, h('span', null, label), h('select', { class: 'se', onchange: (e) => { S[key] = e.target.value; U.lim = 80; update(); } },
+      opts.map(([v, t]) => h('option', { value: v, selected: S[key] === v }, t))));
+    const techCount = {}; C.forEach((c) => c.tech.forEach((t) => { techCount[t] = (techCount[t] || 0) + 1; }));
+    const catCount = {}; C.forEach((c) => Object.keys(c.cats ?? {}).forEach((k) => { catCount[k] = (catCount[k] || 0) + 1; }));
+    const tog = (key, label) => h('button', { class: 'chip sm', type: 'button', 'aria-pressed': String(S[key]), onclick: () => { S[key] = !S[key]; U.lim = 80; update(); } }, label);
+    function draw() {
+      const act = activeFilters().filter((k) => k !== 'q' && k !== 'fStatus');
+      fbtn.setAttribute('aria-expanded', String(U.filtersOpen));
+      put(fbtn, icon('filter'), 'Filters', act.length ? h('span', { class: 'm' }, act.length) : null);
+      panel.classList.toggle('open', U.filtersOpen);
+      panel.firstChild.replaceChildren(
+        h('div', { class: 'fgrid' },
+          sel('Role type', 'fCat', [['all', 'Any role type'], ...CATEGORIES.filter((c) => catCount[c.key]).map((c) => [c.key, `${c.label} · ${catCount[c.key]}`])]),
+          sel('Stack', 'fTech', [['all', 'Any stack'], ...Object.keys(techCount).sort((a, b) => techCount[b] - techCount[a]).slice(0, 16).map((t) => [t, t])]),
+          sel('Company size', 'fSize', [['all', 'Any size'], ...SIZES.map((s) => [s, s])]),
+          sel('Remote model', 'fRemote', REMOTE_FILTER)),
+        h('div', { class: 'frow' }, tog('fHiring', 'Hiring now'), tog('fWatch', '★ Watchlist'), tog('fWarn', 'ATS warning'),
+          h('button', { class: 'clear', type: 'button', disabled: !activeFilters().length, onclick: clearFilters }, 'Clear all')));
+      const n = (k) => C.filter((c) => c.status === k).length;
+      chipRow.replaceChildren(...[['all', 'All', C.length], ...Object.entries(STATUS).map(([k, v]) => [k, v.tiny, n(k)])].map(([k, t, cnt]) =>
+        h('button', { class: 'chip', type: 'button', 'aria-pressed': String(S.fStatus === k), title: STATUS[k]?.label ?? 'All companies', onclick: () => { S.fStatus = k; U.lim = 80; update(); } },
+          k !== 'all' ? h('span', { class: 'cg ' + (k === 'source_verified_worldwide' ? 'k-low' : k === 'likely_region_restricted' ? 's-reg' : '') }) : null, t, h('span', { class: 'm' }, cnt))));
+      if (input.value !== S.q) input.value = S.q;
+    }
+    draw();
+    wrap.append(h('div', { class: 'srch' }, h('label', null, icon('search'), input), fbtn), panel, chipRow);
+    return wrap;
+  }
+
+  /** "41 of 461 · Unproven · Hiring now" under a bar when filters narrow the list. */
+  function filterNote() {
+    const act = activeFilters();
+    if (!act.length) return null;
+    const name = { q: `“${S.q.trim()}”`, fStatus: STATUS[S.fStatus]?.tiny, fCat: CAT_LABEL[S.fCat], fTech: S.fTech, fSize: `${S.fSize} staff`, fRemote: REMOTE_FILTER.find(([k]) => k === S.fRemote)?.[1], fWatch: 'Watchlist', fWarn: 'ATS warning', fHiring: 'Hiring now' };
+    return h('div', { class: 'fnote', role: 'status' }, h('span', null, h('b', null, `${list().length} of ${companies().length}`), ' · ', act.map((k) => name[k]).join(' · ')),
+      h('button', { type: 'button', onclick: clearFilters }, 'Clear'));
+  }
+
+  // ---------- PULSE ----------
+  function pulseView() {
+    const L = list(), C = companies(), p = P();
+    const bar = h('header', { class: 'bar' },
+      h('div', { class: 'row' }, h('h1', { class: 'brand' }, 'BORDERLESS ', h('span', null, 'PULSE')), h('span', { class: 'grow' }),
+        h('button', { class: 'ib', type: 'button', 'aria-label': 'Settings and profile', onclick: () => openSettings() }, icon('gear'))),
+      filterBlock());
+    const status = h('div', { class: 'fnote', style: { background: 'var(--bg)' } },
+      h('span', { class: 'lbl sm', style: { color: 'var(--fg2)' } }, h('i', { class: 'live' }), 'Market overview'),
+      h('span', { class: 'asof', title: p.lastScan ? `Last nightly scan finished ${new Date(p.lastScan.finishedAt).toLocaleString()}` : '' }, `${fmtDay(p.asOf).toUpperCase()} ${p.asOf.slice(0, 4)} · NIGHTLY`));
+
+    // Radar: roles at the companies shown that pass your title filters.
+    const cand = candidates(L);
+    const openAt = sum(L.map((c) => c.open ?? 0));
+    let radarBody;
+    if (!cand) radarBody = [h('div', { class: 'big' }, h('strong', null, '–'), h('span', null, 'roles')), loadingNote()];
+    else {
+      let yes = 0, maybe = 0, no = 0, checked = 0;
+      for (const x of cand) { const e = eligOf(x).you; if (ai.labelOf(x.id)) checked++; if (e === 'yes') yes++; else if (e === 'maybe') maybe++; else no++; }
+      const allChecked = checked === cand.length && cand.length > 0;
+      const dashed = allChecked ? '' : ' txt';
+      radarBody = [
+        h('div', { class: 'big' }, h('strong', null, num(cand.length)), h('span', null, 'roles')),
+        h('div', { class: 'sub' }, checked ? `Pass your title filters · ${num(checked)} location-checked by Claude` : 'Pass your title filters · location not yet checked by Claude'),
+        h('div', { class: 'funnel' }, h('span', null, h('b', null, num(openAt)), ' open'), h('span', null, h('b', null, num(cand.length)), ' title match'),
+          h('span', null, h('b', null, num(checked)), ' checked')),
+        h('div', { class: 'elig', style: { marginTop: '10px' } },
+          h('span', { class: 'eb yes' + dashed, title: 'Worldwide, or a country or region you are in' }, num(yes), h('small', null, 'open to you')),
+          h('span', { class: 'eb maybe' + dashed, title: 'Location not stated, or US-only (you have US work rights)' }, num(maybe), h('small', null, 'verify')),
+          h('span', { class: 'eb no' + dashed, title: 'Limited to somewhere else, or office/hybrid' }, num(no), h('small', null, 'elsewhere')))];
+    }
+    const radar = h('section', { class: 'sec' },
+      h('div', { class: 'sh' }, h('h2', { class: 'lbl' }, 'Your opportunity radar'), h('button', { class: 'lk', type: 'button', onclick: () => openSettings() }, 'Title filters')),
+      radarBody,
+      h('div', { class: 'kpis' },
+        h('button', { type: 'button', onclick: () => go('matrix') }, h('div', { class: 'k' }, 'Companies'), h('div', { class: 'v' }, L.length, L.length !== C.length ? h('small', null, `/${C.length}`) : null)),
+        h('button', { type: 'button', onclick: () => { S.fStatus = 'source_verified_worldwide'; go('matrix'); } }, h('div', { class: 'k' }, 'Sourced'), h('div', { class: 'v blue' }, L.filter((c) => c.status === 'source_verified_worldwide').length)),
+        h('button', { type: 'button', onclick: () => go('watchlist') }, h('div', { class: 'k' }, 'Watching'), h('div', { class: 'v' }, Object.keys(mine.watch).length))));
+
+    return h('div', { class: 'view' }, bar, filterNote(), status, radar, demandSec(L), watchSec(), daysSec(L), keySec(), foot());
+  }
+
+  function demandSec(L) {
+    const p = P();
+    const rows = S.dem === 'watch' ? companies().filter((c) => mine.watch[c.id]) : L;
+    const agg = p.months.map(() => p.depts.map(() => 0));
+    let boards = 0;
+    rows.forEach((c) => { if (!c.months) return; boards++; c.months.forEach((m, i) => m.forEach((n, k) => { agg[i][k] += n; })); });
+    const tot = agg.map(sum), max = Math.max(1, ...tot), tm = trackMonth();
+    const seg = h('span', { class: 'chips', style: { margin: 0, padding: 0 } }, [['shown', 'Shown'], ['watch', 'Watchlist']].map(([k, t]) =>
+      h('button', { class: 'chip sm', type: 'button', 'aria-pressed': String(S.dem === k), onclick: () => { S.dem = k; update(); } }, t)));
+    return sec('Hiring · 12 months', [seg, tagReal()],
+      h('div', { class: 'dem', role: 'img', 'aria-label': `Roles posted per month: ${p.months.map((ym, i) => `${monLabel(ym)} ${tot[i]}`).join(', ')}` },
+        p.months.map((ym, i) => h('div', { class: 'col' + (ym < tm ? ' partial' : '') + (ym === tm ? ' cur' : '') },
+          h('span', { class: 't' }, tot[i] ? (tot[i] >= 1000 ? (tot[i] / 1000).toFixed(1) + 'k' : tot[i]) : ''),
+          h('div', { class: 'stack', style: { height: Math.round(tot[i] / max * 86) + '%' } }, p.depts.map((d, k) => h('span', { class: d.key, style: { height: tot[i] ? (agg[i][k] / tot[i] * 100).toFixed(1) + '%' : '0' } })))))),
+      h('div', { class: 'axis' }, p.months.map((ym) => h('span', { style: ym === tm ? { color: 'var(--gold)' } : null }, MON[+ym.slice(5, 7) - 1][0]))),
+      h('div', { class: 'legend' }, p.depts.map((d) => h('span', null, h('span', { class: 'sw ' + d.key }), d.label))),
+      h('p', { class: 'hint' }, `${boards} job boards. Faded months count only roles still open when tracking began (${p.trackingSince ? fmtDay(p.trackingSince) : 'first scan'}); gold marks tracking start.`));
+  }
+
+  function watchSec() {
+    const rows = companies().filter((c) => mine.watch[c.id]).sort((a, b) => (b.open ?? -1) - (a.open ?? -1) || a.name.localeCompare(b.name)).slice(0, 6);
+    const max = Math.max(1, ...rows.map((c) => c.open ?? 0));
+    return sec('Watchlist · open roles', h('button', { class: 'lk', type: 'button', onclick: () => go('watchlist') }, 'View all', icon('chev')),
+      rows.length ? rows.map((c) => h('button', { class: 'hb', type: 'button', onclick: () => openCompany(c.id) },
+        h('span', { class: 'nm' }, glyph(c), h('span', null, c.name)),
+        track(c.open ? Math.max(2, c.open / max * 100) : 0, c.tracked === 'page' ? 'pg' : ''),
+        h('span', { class: 'n m' + (c.open === null ? ' q' : '') }, c.open ?? '?'),
+        h('span', { class: 'nw m' }, c.new7 ? '+' + c.new7 : ''))) : h('p', { class: 'hint' }, 'Star a company to follow it here.'));
+  }
+
+  function daysSec(L) {
+    const p = P();
+    const D = p.days.map(() => [0, 0]);
+    L.forEach((c) => c.daily && c.daily.forEach(([n, x], i) => { D[i][0] += n; D[i][1] += x; }));
+    const max = Math.max(1, ...D.map(([n, x]) => Math.max(n, x)));
+    const nw = sum(D.map((d) => d[0])), rm = sum(D.map((d) => d[1]));
+    const fresh = p.trackingSince && p.trackingSince >= p.days.at(-2);
+    return sec('Daily changes · 14 days', p.trackingSince > p.days[0] ? h('span', { class: 'tag unk' }, `Since ${fmtDay(p.trackingSince)}`) : tagReal(),
+      h('div', { class: 'days', role: 'img', 'aria-label': `${nw} new and ${rm} closed in 14 days` }, p.days.map((d, i) => h('div', { class: 'd' + (p.trackingSince && d < p.trackingSince ? ' before' : '') },
+        h('div', { class: 'up' }, h('i', { style: { height: Math.round(D[i][0] / max * 100) + '%' } })), h('div', { class: 'z' }),
+        h('div', { class: 'dn' }, h('i', { style: { height: Math.round(D[i][1] / max * 100) + '%' } }))))),
+      h('div', { class: 'ends' }, h('span', null, fmtDay(p.days[0])), h('span', null, 'today')),
+      h('div', { class: 'dsum' }, h('span', { class: 'u' }, `▲ ${nw} new`), h('span', { class: 'x' }, `▼ ${rm} closed`)),
+      fresh ? h('p', { class: 'callout' }, `Tracking began ${fmtDay(p.trackingSince)}. Roles open on the first scan are not counted as new, so changes appear from the next nightly scan.`) : null);
+  }
+
+  function keySec() {
+    return sec('Reading the data', null, h('div', { class: 'key' },
+      h('div', null, tagReal(), h('span', null, 'Counted nightly from each company’s own job board.')),
+      h('div', null, tagSeed(), h('span', null, 'From the seed list of remote companies; not yet checked by hand.')),
+      h('div', null, tagUnk(), h('span', null, 'No data. Shown as ? or a hatched cell, never guessed.')),
+      h('div', null, h('span', { class: 'eb yes txt' }, 'text'), h('span', null, 'Dashed: read from the location text only. Solid: checked by Claude or the owner.'))));
+  }
+  const foot = () => h('footer', { class: 'foot' }, h('span', null, 'Free · No tracking · Open source'), h('a', { href: '/about' }, 'About'), h('a', { href: '/privacy' }, 'Privacy'),
+    h('a', { href: 'https://github.com/ba5eem/borderless', target: '_blank', rel: 'noopener noreferrer' }, 'Source'));
+
+  // ---------- MATRIX ----------
+  function matrixView() {
+    const L = list(), p = P();
+    const sort = h('label', null, h('span', { class: 'vh' }, 'Sort'), h('select', { class: 'se', 'aria-label': 'Sort companies', onchange: (e) => { S.sort = e.target.value; update(); } },
+      SORTS.map(([v, t]) => h('option', { value: v, selected: S.sort === v }, 'Sort: ' + t))));
+    const bar = h('header', { class: 'bar flow' }, h('div', { class: 'row' }, h('h1', { class: 'ttl' }, 'Matrix', h('span', { class: 'm' }, `${L.length} companies`)), h('span', { class: 'grow' }),
+      h('span', { class: 'asof' }, `as of ${fmtDay(p.asOf)}`)), filterBlock(), h('div', { class: 'mxctl' }, sort));
+    const tm = trackMonth();
+    const head = h('div', { class: 'mxh', 'aria-hidden': 'true' }, h('span', { class: 'co' }, 'COMPANY'),
+      p.months.map((ym) => h('span', { class: ym === tm ? 'cur' : '' }, MON[+ym.slice(5, 7) - 1][0])), h('span', { class: 'op' }, 'OPEN'));
+    const body = h('div', { role: 'list', 'aria-label': 'Company hiring matrix' });
+    const row = (c) => h('button', { class: 'mxr ' + statusCls(c), type: 'button', role: 'listitem', onclick: () => openCompany(c.id),
+      'aria-label': `${c.name}, ${STATUS[c.status]?.label}, ${c.open === null ? 'open roles unknown' : c.open + ' open'}` },
+      h('span', { class: 'nm' }, h('span', { class: 'cg' }), h('span', { class: 't' }, c.name), mine.watch[c.id] ? h('span', { class: 'st' }, '★') : null, c.atsWarning ? h('span', { class: 'warnmk', title: 'ATS warning' }, '▲') : null),
+      p.months.map((ym, i) => (c.months ? h('span', { class: 'hc r' + bucket(c.monthTotals[i]) + (ym < tm ? ' partial' : '') }) : h('span', { class: 'hc unk' }))),
+      h('span', { class: 'open' + (c.open === null ? ' q' : c.tracked === 'page' ? ' pg' : '') }, c.open ?? '?'));
+    let shown = 0;
+    const moreBtn = h('button', { class: 'more', type: 'button', onclick: () => grow() });
+    function grow() {
+      const next = L.slice(shown, shown + U.lim);
+      body.append(...next.map(row)); shown += next.length;
+      moreBtn.hidden = shown >= L.length; moreBtn.textContent = `Show ${Math.min(U.lim, L.length - shown)} more of ${L.length - shown}`;
+    }
+    grow();
+    // Rows append as you near the end, so hundreds of companies never render at once.
+    const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting) && shown < L.length) grow(); }, { rootMargin: '600px' });
+    io.observe(moreBtn);
+    const v = h('div', { class: 'view' }, bar, filterNote(), head, body,
+      L.length ? null : h('p', { class: 'empty' }, 'No companies match these filters. ', activeFilters().length ? h('button', { class: 'lk', type: 'button', onclick: clearFilters }, 'Clear filters') : null),
+      h('div', { class: 'mxfoot' }, moreBtn,
+        h('div', { class: 'ramp' }, 'Roles posted per month ', [0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => h('i', { class: 'r' + i })), ' 0 → 65+'),
+        h('div', { class: 'ramp' }, h('i', { class: 'hc unk' }), ' unknown: no readable job board'),
+        h('div', { class: 'ramp' }, h('span', { class: 'cg k-medium' }), ' sourced · ', h('span', { class: 'cg' }), ' unproven · ', h('span', { class: 'cg s-reg' }), ' regional · ', h('span', { class: 'warnmk' }, '▲'), ' ATS warning'),
+        h('p', { class: 'hint', style: { margin: 0 } }, `Open in grey: read off a careers page, no history. Months before ${monLabel(tm)} count only roles still open when tracking began.`)));
+    v.cleanup = () => io.disconnect();
+    return v;
+  }
+
+  // ---------- MATCHES ----------
+  function matchesView() {
+    const L = list();
+    const cand = candidates(L);
+    const act = activeFilters().length;
+    const top = h('div', { class: 'row' }, h('h1', { class: 'ttl' }, 'Matches'), h('span', { class: 'grow' }),
+      act ? h('button', { class: 'lk', type: 'button', onclick: () => go('pulse') }, `${act} company filter${act === 1 ? '' : 's'}`) : null,
+      h('button', { class: 'ib', type: 'button', 'aria-label': 'Profile and title filters', onclick: () => openSettings() }, icon('gear')));
+    const runbar = h('div', { class: 'runwrap' }, h('slot', { name: 'run' }));
+    if (!cand) return h('div', { class: 'view' }, h('header', { class: 'bar flow' }, top, runbar), h('div', { class: 'empty' }, loadingNote()));
+
+    // New since your last visit; on a first visit, new since tracking began (first-scan roles are not new).
+    const lv = ai.data.lastVisit, ts = P().trackingSince;
+    const isNew = (p) => (lv ? p.firstSeen >= lv : !!ts && p.firstSeen > ts);
+    const rows = [];
+    let excluded = 0, scoredN = 0;
+    const counts = { yes: 0, maybe: 0 };
+    for (const p of cand) {
+      const e = eligOf(p);
+      const fit = ai.fitOf(p.id);
+      if (fit) scoredN++;
+      if (e.you in counts) counts[e.you]++;
+      if (e.you === 'no') { excluded++; if (M.elig !== 'all') continue; }
+      if (M.elig === 'yes' && e.you !== 'yes') continue;
+      if (M.elig === 'maybe' && e.you !== 'maybe') continue;
+      if (M.scored && !fit) continue;
+      if (M.hideApplied && mine.applied[p.id]) continue;
+      if (!M.showHidden && mine.hidden[p.id]) continue;
+      if (M.newOnly && !isNew(p)) continue;
+      rows.push({ p, e, fit });
+    }
+    const rank = { yes: 0, maybe: 1, no: 2 };
+    rows.sort(M.sort === 'best' ? (a, b) => (b.fit?.score ?? -1) - (a.fit?.score ?? -1) || rank[a.e.you] - rank[b.e.you] || b.p.firstSeen.localeCompare(a.p.firstSeen)
+      : M.sort === 'new' ? (a, b) => b.p.firstSeen.localeCompare(a.p.firstSeen) || b.p.id - a.p.id
+        : (a, b) => coName(a.p).localeCompare(coName(b.p)));
+    const checked = cand.filter((p) => ai.labelOf(p.id)).length;
+    const chip = (key, val, label, n) => h('button', { class: 'chip sm', type: 'button', 'aria-pressed': String(M[key] === val), onclick: () => { M[key] = val; M.lim = 40; update(); } }, label, n !== undefined ? h('span', { class: 'm' }, num(n)) : null);
+    const tog = (key, label) => h('button', { class: 'chip sm', type: 'button', 'aria-pressed': String(M[key]), onclick: () => { M[key] = !M[key]; M.lim = 40; update(); } }, label);
+    const bar = h('header', { class: 'bar flow' }, top,
+      h('div', { class: 'big', style: { marginTop: '8px' } }, h('strong', { style: { fontSize: '36px' } }, num(rows.length)), h('span', null, 'matching roles')),
+      h('div', { class: 'funnel' }, h('span', null, h('b', null, num(cand.length)), ' title match'), h('span', null, h('b', null, num(excluded)), ' elsewhere'),
+        h('span', null, h('b', null, num(checked)), ' checked'), h('span', null, h('b', null, num(scoredN)), ' scored')),
+      runbar,
+      h('div', { class: 'chips', role: 'group', 'aria-label': 'Where you can work from' },
+        chip('elig', 'ok', 'Open or uncertain', counts.yes + counts.maybe), chip('elig', 'yes', 'Open to you', counts.yes), chip('elig', 'maybe', 'Uncertain', counts.maybe), chip('elig', 'all', 'All', cand.length)),
+      h('div', { class: 'chips' }, h('label', { style: { flex: 'none' } }, h('span', { class: 'vh' }, 'Sort'),
+        h('select', { class: 'se', style: { height: '30px', fontSize: '13px', width: 'auto' }, onchange: (e) => { M.sort = e.target.value; update(); } },
+          [['best', 'Best match'], ['new', 'Newest'], ['company', 'Company']].map(([v, t]) => h('option', { value: v, selected: M.sort === v }, t)))),
+        scoredN ? tog('scored', 'Scored') : null, tog('newOnly', 'New'), tog('hideApplied', 'Hide applied'), tog('showHidden', 'Show hidden')));
+    const body = h('div', { class: 'mlist' });
+    let shown = 0;
+    const moreBtn = h('button', { class: 'more', type: 'button', onclick: () => grow() });
+    function grow() {
+      const next = rows.slice(shown, shown + M.lim);
+      body.append(...next.map((r) => jobCard(r, isNew(r.p)))); shown += next.length;
+      moreBtn.hidden = shown >= rows.length; moreBtn.textContent = `Show more · ${num(rows.length - shown)} left`;
+    }
+    grow();
+    const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting) && shown < rows.length) grow(); }, { rootMargin: '800px' });
+    io.observe(moreBtn);
+    const v = h('div', { class: 'view' }, bar, body,
+      rows.length ? null : h('p', { class: 'empty' }, cand.length ? 'No roles match these toggles.' : 'No roles pass your title filters at the companies shown.'),
+      h('div', { class: 'mxfoot' }, moreBtn, h('p', { class: 'hint', style: { margin: 0 } }, 'Dashed badges come from the location text only. With your Claude API key (⚙ settings), Claude reads each posting to check where it can be done from and scores it against your profile.')));
+    v.cleanup = () => io.disconnect();
+    return v;
+  }
+  const E_TXT = { yes: '✓', maybe: '?', no: '✕' };
+  function eligBadges(e, compact = false) {
+    const pf = profile();
+    const src = e.l.src === 'text' ? ' txt' : '';
+    const where = e.l.scope === 'worldwide' ? 'Worldwide' : e.l.scope === 'unclear' ? 'Location not stated' : e.l.scope === 'onsite_or_hybrid' ? 'Office or hybrid' : (e.l.regions ?? []).join(', ');
+    const tip = (e.l.src === 'text' ? 'Read from the location text only; not verified. ' : e.l.source === 'owner' ? 'Checked by the owner. ' : 'Checked by Claude. ') + `Location: ${where}` + (e.l.evidence ? `\n“${e.l.evidence}”` : '');
+    const place = pf.livesIn ? (pf.livesIn.length > 11 ? pf.livesIn.slice(0, 2).toUpperCase() : pf.livesIn) : 'You';
+    return h('div', { class: 'elig' },
+      h('span', { class: `eb ${e.ww}${src}`, title: tip }, E_TXT[e.ww], ' Worldwide'),
+      pf.livesIn ? h('span', { class: `eb ${e.here}${src}`, title: tip }, E_TXT[e.here], ` ${place}`) : h('span', { class: `eb ${e.you}${src}`, title: tip + '\nSet where you work from in settings.' }, E_TXT[e.you], ' You'),
+      e.you === 'maybe' && e.here === 'no' ? h('span', { class: 'eb maybe' + src, title: 'US-only remote role: counts for you because you have US work rights (settings)' }, '? US work rights') : null,
+      compact ? null : (e.l.scope === 'unclear' ? h('span', { class: 'eb maybe' + src }, 'Verify before applying') : null));
+  }
+  const eleve = (p, company, url = null) => openInEleve({ id: p.id ?? null, title: p.title, company, url });
+  function jobCard({ p, e, fit }, isNew) {
+    const ap = !!mine.applied[p.id], hid = !!mine.hidden[p.id];
+    const cats = (p._cats ??= categoriesOf(p.title)).slice(0, 2).map((i) => CATEGORIES[i].label);
+    const type = /\bcontract(or)?\b/i.test(p.title) ? 'Contract' : /\bpart[- ]time\b/i.test(p.title) ? 'Part-time' : /\bfreelanc/i.test(p.title) ? 'Freelance' : null;
+    const c = byId().get(p.companies[0]);
+    return h('article', { class: 'job' + (ap ? ' ap' : '') + (hid ? ' hid' : '') },
+      h('button', { class: 'co', type: 'button', onclick: () => openCompany(p.companies[0]) }, c ? glyph(c) : null, h('span', { class: 't' }, coName(p))),
+      fit ? h('div', { class: `score s${fit.score >= 80 ? 'hi' : fit.score >= 60 ? 'mid' : 'lo'}`, title: `${fit.verdict ?? ''} · scored by ${fit.model ?? 'Claude'}` }, fit.score, h('small', null, 'FIT'))
+        : h('div', { class: 'score sna', title: 'Not scored yet: Claude scores roles against your profile when you add your key' }, '—'),
+      h('button', { class: 'jt', type: 'button', onclick: () => ai.openPosting(p.id) }, p.title),
+      h('div', { class: 'meta' }, isNew ? h('span', { class: 'new' }, 'new') : null, cats.map((t) => h('span', { class: 'pill' }, t)), h('span', { class: 'pill', title: type ? 'From the job title' : 'Employment type not stated on the board' }, type ?? 'Type n/s'),
+        h('span', null, p.location || 'Location not given'), h('span', { class: 'dot m' }, fmtDay(p.firstSeen))),
+      eligBadges(e),
+      fit?.summary ? h('p', { class: 'why' }, fit.summary) : null,
+      fit && (fit.strengths?.length || fit.gaps?.length) ? h('div', { class: 'pc' }, (fit.strengths ?? []).map((s) => h('span', { class: 'pro' }, '+ ', s)), (fit.gaps ?? []).map((s) => h('span', { class: 'con' }, '− ', s))) : null,
+      h('div', { class: 'acts' },
+        h('button', { class: 'ab', type: 'button', onclick: () => ai.openPosting(p.id) }, icon('doc'), 'Read'),
+        h('button', { class: 'ab', type: 'button', title: 'Check your résumé against this posting in Éleve', onclick: () => eleve(p, coName(p)) }, 'Éleve'),
+        h('span', { class: 'sp' }),
+        h('button', { class: 'ab', type: 'button', 'aria-pressed': String(ap), 'aria-label': ap ? 'Applied' : 'Mark applied', onclick: () => { markApplied({ id: p.id, title: p.title, company: p.companies[0], companyName: coName(p), url: p.url ?? null, cats: p.cats ?? [] }, !ap); update(); } }, icon('check'), ap ? 'Applied' : h('span', { class: 'wide' }, 'Mark applied')),
+        h('button', { class: 'ab', type: 'button', 'aria-label': hid ? 'Unhide' : 'Hide', 'aria-pressed': String(hid), onclick: () => { toggle(mine.hidden, p.id); update(); } }, icon(hid ? 'eye' : 'hide'))));
+  }
+
+  // ---------- WATCHLIST ----------
+  function watchView() {
+    const p = P();
+    const W = companies().filter((c) => mine.watch[c.id]).sort((a, b) => (b.open ?? -1) - (a.open ?? -1) || a.name.localeCompare(b.name));
+    W.forEach((c) => loadDetail(c.id));
+    const max = Math.max(1, ...W.map((c) => c.open ?? 0));
+    const today = (c) => (c.daily ? c.daily.at(-1) : [0, 0]);
+    const nToday = sum(W.map((c) => today(c)[0])), xToday = sum(W.map((c) => today(c)[1]));
+    const n7 = sum(W.map((c) => c.new7 ?? 0)), open = sum(W.map((c) => c.open ?? 0));
+    const bar = h('header', { class: 'bar' }, h('div', { class: 'row' }, h('h1', { class: 'ttl' }, 'Watchlist', h('span', { class: 'm' }, `${W.length} companies`)), h('span', { class: 'grow' }),
+      h('span', { class: 'asof' }, `digest · ${fmtDay(p.asOf)}`)));
+    const digest = sec(`Daily digest · ${fmtDay(p.asOf)}`, tagReal(),
+      h('div', { class: 'digest' },
+        h('div', null, h('div', { class: 'k' }, 'Open now'), h('div', { class: 'v' }, num(open))),
+        h('div', null, h('div', { class: 'k' }, 'New today'), h('div', { class: 'v', style: { color: nToday ? 'var(--green2)' : 'var(--mut)' } }, '+' + nToday)),
+        h('div', null, h('div', { class: 'k' }, 'Closed today'), h('div', { class: 'v', style: { color: xToday ? 'var(--red2)' : 'var(--mut)' } }, '−' + xToday))),
+      h('p', { class: 'hint' }, `${n7} new in the last 7 days across your watchlist.` + (p.trackingSince >= p.days.at(-2) ? ` Tracking began ${fmtDay(p.trackingSince)}: changes show from the next scan.` : '')));
+    const rows = h('section', { class: 'sec', style: { padding: '0' } },
+      h('div', { class: 'sh', style: { padding: '16px var(--pad) 0' } }, h('h2', { class: 'lbl' }, 'Tracked companies'), h('span', { class: 'lbl sm' }, 'open · 7d · 30d closed')),
+      W.length ? W.map((c) => h('div', { class: 'wrow' },
+        h('button', { class: 'star', type: 'button', 'aria-pressed': 'true', 'aria-label': `Stop watching ${c.name}`, onclick: () => { toggleWatch(c.id); update(); } }, icon('star', true)),
+        h('button', { class: 'body', type: 'button', onclick: () => openCompany(c.id) },
+          h('span', { class: 'top' }, glyph(c), h('span', { class: 't' }, c.name), c.atsWarning ? h('span', { class: 'warnmk' }, '▲') : null, h('span', { class: 'chev' }, icon('chev'))),
+          h('span', { class: 'bars' }, track(c.open ? Math.max(2, c.open / max * 100) : 0, c.tracked === 'page' ? 'pg' : ''),
+            h('span', { class: 'nums' }, h('span', { class: 'o' }, c.open ?? '?'), h('span', { class: c.new7 ? 'u' : 'mut' }, c.new7 === null ? '–' : '+' + c.new7), h('span', { class: c.closed30 ? 'x' : 'mut' }, c.closed30 === null ? '–' : '−' + c.closed30))),
+          c.tracked !== 'board' ? h('span', { class: 'mut', style: { fontSize: '12px' } }, c.tracked === 'page' ? 'Careers page only: no history' : 'No job board or careers page reached') : null))) :
+        h('p', { class: 'empty' }, 'No companies yet. Open one from the Matrix and tap ★ Watch.'));
+    // Recent hiring changes from each watched company's detail: new, reopened and closed roles.
+    const feed = [];
+    W.forEach((c) => {
+      const d = details.get(c.id); if (!d) return;
+      (d.open ?? []).filter((j) => j.state === 'new' || j.state === 'reopened').forEach((j) => feed.push({ c, j, day: j.firstSeen ?? j.posted ?? '', k: 'u' }));
+      (d.closed ?? []).forEach((j) => feed.push({ c, j, day: j.closedOn ?? '', k: 'x' }));
+    });
+    feed.sort((a, b) => b.day.localeCompare(a.day));
+    const pending = W.some((c) => details.get(c.id) === null);
+    const changes = sec('Recent hiring changes', tagReal(),
+      feed.length ? h('ul', { class: 'feed' }, feed.slice(0, 25).map(({ c, j, day, k }) => h('li', null, h('span', { class: 'g ' + k }, k === 'u' ? '▲' : '▼'),
+        h('span', null, j.title, h('div', { class: 'c' }, c.name, ' · ', j.location || 'location n/s')), h('span', { class: 'w' }, fmtDay(day)))))
+        : h('p', { class: 'callout', style: { marginTop: 0 } }, pending ? 'Loading…' : `No roles opened or closed at your companies since tracking began ${fmtDay(p.trackingSince)}.`));
+    return h('div', { class: 'view' }, bar, digest, rows, changes,
+      h('div', { class: 'mxfoot' }, h('button', { class: 'more', type: 'button', onclick: () => { S.fWatch = false; go('matrix'); } }, 'Add companies from the Matrix')));
+  }
+
+  // ---------- COMPANY PROFILE ----------
+  const profEl = h('div', { class: 'prof', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Company profile' });
+  let profId = null;
+  function eligScore(c) { return c.status === 'source_verified_worldwide' ? (c.conf === 'medium' ? 70 : 50) : c.status === 'requires_verification' ? 20 : 10; }
+  function renderProfile() {
+    const c = byId().get(profId);
+    if (!c) { profEl.replaceChildren(h('p', { class: 'empty' }, 'Company not found.')); return; }
+    const p = P();
+    const d = details.get(c.id);
+    const watched = !!mine.watch[c.id], st = STATUS[c.status];
+    const pbar = h('div', { class: 'pbar' },
+      h('button', { class: 'back', type: 'button', onclick: closeCompany }, icon('back'), tabName()),
+      h('span', { class: 'nm' }, c.name),
+      h('button', { class: 'watch', type: 'button', 'aria-pressed': String(watched), onclick: () => { toggleWatch(c.id); renderProfile(); } }, icon('star', watched), watched ? 'Watching' : 'Watch'));
+    const link = (href, text) => (safeUrl(href) ? h('a', { href, target: '_blank', rel: 'noopener noreferrer' }, text, icon('ext')) : null);
+    const head = h('div', { class: 'phead' },
+      h('h1', null, c.name),
+      h('div', { class: 'links' }, link(c.site, host(c.site)), link(c.careers, 'Careers'), link(c.culture, 'Culture')),
+      h('div', { class: 'stat ' + statusCls(c) }, h('span', { class: 'cg' }), h('strong', null, st?.label ?? 'Unknown'), h('span', { class: 'mut' }, `· ${c.conf ?? 'unknown'} confidence`),
+        h('span', { class: 'mut m', style: { fontSize: '11.5px' } }, c.updated ? `· ${c.updated.slice(0, 7)}` : '· undated')),
+      c.hq ? h('div', { class: 'mut', style: { fontSize: '12.5px', marginTop: '4px' } }, 'HQ · ', [c.hq.city, c.hq.country].filter(Boolean).join(', ')) : null,
+      c.atsWarning ? h('div', { class: 'warn' }, icon('warn'), h('span', null, h('b', null, 'ATS warning. '), 'Applications go through a third-party platform; your résumé is parsed by software before a person sees it.')) : null);
+    const hasBoard = c.tracked === 'board';
+    const kpi = h('div', { class: 'kpi4' },
+      h('div', null, h('div', { class: 'k' }, 'Open'), h('div', { class: 'v' }, c.open ?? '?')),
+      h('div', null, h('div', { class: 'k' }, 'New 30d'), h('div', { class: 'v', style: { color: hasBoard ? 'var(--green2)' : 'var(--mut)' } }, hasBoard ? c.new30 : '–')),
+      h('div', null, h('div', { class: 'k' }, 'Closed 30d'), h('div', { class: 'v', style: { color: hasBoard ? 'var(--red2)' : 'var(--mut)' } }, hasBoard ? c.closed30 : '–')),
+      h('div', null, h('div', { class: 'k' }, 'Source'), h('div', { class: 'v', style: { fontSize: '13px', marginTop: '10px' } }, hasBoard ? 'Job board' : c.tracked === 'page' ? 'Careers pg' : 'None')));
+
+    // Roles: the detail endpoint when loaded, else the nightly open list.
+    const roles = d ? (d.open ?? []) : postsOf(c.id).map((x) => ({ ...x, state: 'open' }));
+    const geo = { yes: 0, maybe: 0, no: 0 };
+    let anyReal = false;
+    roles.forEach((j) => { const e = eligOf(j); geo[e.you]++; if (e.l.src !== 'text') anyReal = true; });
+    const gTot = roles.length;
+    const eligSec = sec('Worldwide hiring evidence', c.status === 'source_verified_worldwide' ? tagSeed() : tagUnk('Unverified'),
+      h('div', { class: 'sig' }, h('span', null, 'Worldwide eligibility'), h('span', { class: 'ln' }, h('span', { style: { width: eligScore(c) + '%' } })), h('span', { class: 'v' }, eligScore(c) + '%')),
+      h('div', { class: 'sig' }, h('span', null, 'Evidence age'), c.updated ? h('span', { class: 'ln' }, h('span', { style: { width: Math.max(5, 100 - (+p.asOf.slice(0, 4) - +c.updated.slice(0, 4)) * 12) + '%' } })) : h('span', { class: 'ln unk' }), h('span', { class: 'v' }, c.updated ? c.updated.slice(0, 4) : 'n/a')),
+      h('div', { class: 'sh', style: { marginTop: '14px', marginBottom: '6px' } }, h('h3', { class: 'lbl sm' }, `Geographic eligibility · ${gTot} roles`),
+        anyReal ? h('span', { class: 'tag real', title: 'Some roles checked by Claude or the owner; the rest read from the location line' }, 'Partly checked') : h('span', { class: 'tag unk', title: 'Read from each role’s location line; not verified' }, 'Text')),
+      gTot ? [h('div', { class: 'geo', role: 'img', 'aria-label': `${geo.yes} open to you, ${geo.maybe} uncertain, ${geo.no} elsewhere` },
+        ['yes', 'maybe', 'no'].map((k) => (geo[k] ? h('span', { class: 'g-' + k, style: { flex: String(geo[k]) } }) : null))),
+      h('div', { class: 'geol' }, h('span', null, h('span', { class: 'sw g-yes' }), 'Open to you', h('span', { class: 'm' }, geo.yes)), h('span', null, h('span', { class: 'sw g-maybe' }), 'Uncertain', h('span', { class: 'm' }, geo.maybe)),
+        h('span', null, h('span', { class: 'sw g-no' }), 'Elsewhere', h('span', { class: 'm' }, geo.no)))]
+        : h('p', { class: 'hint' }, c.tracked === 'board' ? 'No open roles to read right now.' : 'No role list: eligibility per role is unknown.'));
+
+    const stack = mine.stack ?? [];
+    const prof = sec('Company profile', tagSeed(),
+      h('div', { class: 'pgrid' },
+        h('div', null, h('div', { class: 'lbl sm' }, 'Size'), h('div', { class: 'val m' }, c.size), pips(c.sizeIdx === 7 ? 0 : c.sizeIdx + 1, 7)),
+        h('div', null, h('div', { class: 'lbl sm' }, 'Remote model'), h('div', { class: 'val' }, REMOTE[c.remote] ?? 'Not stated')),
+        h('div', null, h('div', { class: 'lbl sm' }, 'Your overlap'), h('div', { class: 'val m' }, !stack.length ? 'set stack' : c.tech.length ? `${c.overlap.length} of ${stack.length}` : 'unknown'), pips(c.overlap.length, 4))),
+      h('div', { class: 'lbl sm', style: { marginTop: '14px' } }, 'Technology'),
+      c.tech.length ? h('div', { class: 'tech' }, c.tech.map((t) => h('span', { class: stack.includes(t) ? 'mine' : '', title: stack.includes(t) ? 'In your stack' : null }, t))) : h('p', { class: 'hint' }, 'Not collected for this company.'));
+
+    const tm = trackMonth();
+    const heat = sec('Hiring · 12 months', c.months ? tagReal() : tagUnk('No history'),
+      h('div', { class: 'hm' }, p.months.map((ym, i) => h('div', null,
+        c.months ? h('span', { class: 'hc r' + bucket(c.monthTotals[i]) + (ym < tm ? ' partial' : '') }) : h('span', { class: 'hc unk' }),
+        h('div', { class: 'n' }, c.months ? c.monthTotals[i] : '·'), h('div', { class: 'l', style: ym === tm ? { color: 'var(--gold)' } : null }, MON[+ym.slice(5, 7) - 1][0])))),
+      h('p', { class: 'hint' }, c.months ? `Roles posted each month. Before ${monLabel(tm)}: only roles still open when tracking began.` : 'No readable job board, so months are unknown.'));
+
+    let activity;
+    if (hasBoard) {
+      const daily = d?.daily;
+      const dm = daily ? Math.max(1, ...daily.map((x) => Math.max(x.opened, x.closed))) : 1;
+      activity = sec('Recent activity · 30 days', tagReal(),
+        daily?.length ? [h('div', { class: 'd30' }, daily.map((x) => h('div', { class: 'd' + (p.trackingSince && x.day < p.trackingSince ? ' before' : ''), title: `${fmtDay(x.day)}: ${x.opened} new, ${x.closed} closed` },
+          h('div', { class: 'up', style: { display: 'flex', flexDirection: 'column', justifyContent: 'flex-end' } }, h('i', { style: { display: 'block', background: 'var(--green)', height: Math.round(x.opened / dm * 100) + '%' } })),
+          h('div', { style: { background: 'var(--line2)' } }),
+          h('div', null, h('i', { style: { display: 'block', background: 'var(--red)', height: Math.round(x.closed / dm * 100) + '%' } }))))),
+        h('div', { class: 'ends' }, h('span', null, fmtDay(daily[0].day)), h('span', null, 'today')),
+        daily.every((x) => !x.opened && !x.closed) ? h('p', { class: 'callout' }, `No roles opened or closed since tracking began ${fmtDay(p.trackingSince)}.`) : null]
+          : h('div', { class: 'loading' }, d ? 'No daily history yet.' : 'Loading…'));
+    } else {
+      activity = sec('Recent activity', tagUnk('No history'), h('p', { class: 'src' }, c.tracked === 'page' ? ['No readable job board. The careers page is checked every night', c.page?.changedOn ? `; it last changed ${fmtDay(c.page.changedOn)}` : '', '.'] : 'Neither a job board nor a careers page could be reached.'));
+    }
+    const dept = c.depts ? p.depts.map((x, k) => ({ ...x, n: c.depts[k] })).filter((x) => x.n) : [];
+    const dTot = sum(dept.map((x) => x.n));
+    const depts = dTot ? sec('Open roles by department', tagReal(),
+      h('div', { class: 'mix' }, dept.map((x) => h('span', { class: x.key, style: { flex: String(x.n) } }))),
+      h('div', { class: 'mixl' }, dept.map((x) => h('span', null, h('span', { class: 'sw ' + x.key }), x.label, h('span', { class: 'm' }, x.n))))) : null;
+
+    // Roles list
+    let rolesSec = null;
+    if (roles.length || hasBoard) {
+      const cats = {};
+      roles.forEach((j) => (j.cats ?? []).forEach((k) => { cats[k] = (cats[k] || 0) + 1; }));
+      const isRemote = (j) => j.workplace === 'remote' || (!j.workplace && !/\b(on-?site|in[- ]office|hybrid)\b/i.test(j.location || '')) || /remote|anywhere|worldwide|global/i.test(j.location || '');
+      const shownRoles = roles.filter((j) => (!PS.remoteOnly || isRemote(j)) && (PS.roleCat === 'all' || (j.cats ?? []).includes(PS.roleCat)));
+      const hiddenOffice = roles.filter((j) => !isRemote(j)).length;
+      rolesSec = sec(`Available jobs · ${shownRoles.length}`, h('button', { class: 'chip sm', type: 'button', 'aria-pressed': String(PS.remoteOnly), onclick: () => { PS.remoteOnly = !PS.remoteOnly; renderProfile(); } }, 'Remote only'),
+        Object.keys(cats).length > 1 ? h('select', { class: 'se', style: { marginBottom: '6px' }, 'aria-label': 'Role type', onchange: (e) => { PS.roleCat = e.target.value; renderProfile(); } },
+          h('option', { value: 'all' }, `Every role type · ${roles.length}`), CATEGORIES.filter((k) => cats[k.key]).map((k) => h('option', { value: k.key, selected: PS.roleCat === k.key }, `${k.label} · ${cats[k.key]}`))) : null,
+        shownRoles.slice(0, PS.lim).map((j) => roleRow(j, c)),
+        shownRoles.length > PS.lim ? h('button', { class: 'more', type: 'button', onclick: () => { PS.lim += 50; renderProfile(); } }, `Show more · ${shownRoles.length - PS.lim} left`) : null,
+        PS.remoteOnly && hiddenOffice ? h('p', { class: 'hint' }, `${hiddenOffice} office or hybrid role${hiddenOffice === 1 ? '' : 's'} hidden.`) : null,
+        d?.closed?.length ? h('button', { class: 'more', type: 'button', style: { marginTop: '8px' }, onclick: () => { PS.showClosed = !PS.showClosed; renderProfile(); } }, `${PS.showClosed ? 'Hide' : 'Show'} closed in 30 days (${d.closed.length})`) : null,
+        PS.showClosed && d ? d.closed.map((j) => roleRow(j, c)) : null,
+        !d ? h('div', { class: 'loading' }, 'Loading posted dates and links…') : null);
+    } else if (c.tracked === 'page') {
+      const pr = d?.page?.roles;
+      const claude = ai.pageRoles(c);
+      const list = claude?.roles?.length ? claude.roles.map((r) => ({ title: r.title, url: claude.url })) : pr;
+      rolesSec = sec('Available jobs', tagUnk(claude ? 'Read by Claude' : 'Careers page'), list?.length ? list.map((r) => h('div', { class: 'role' }, h('a', { class: 'rt', href: safeUrl(r.url) ?? safeUrl(d?.page?.finalUrl) ?? safeUrl(d?.page?.url) ?? safeUrl(c.page?.url) ?? safeUrl(c.careers) ?? '#', target: '_blank', rel: 'noopener noreferrer' }, r.title, icon('ext'))))
+        : h('p', { class: 'src' }, d?.page?.none ? 'The careers page says there are no openings right now.' : 'The roles on this page could not be read without AI. Open the careers page to see them.'));
+    }
+
+    const evidence = sec('Research evidence', null,
+      h('p', { class: 'src' }, c.basis ?? ''), safeUrl(c.ev) ? h('a', { href: c.ev, target: '_blank', rel: 'noopener noreferrer', class: 'lk', style: { marginTop: '4px' } }, 'Open source', icon('ext')) : null,
+      c.quote ? h('p', { class: 'quote' }, `“${c.quote}”`) : null,
+      (c.flags ?? []).map((k) => h('div', { class: 'flag' }, h('span', null, '▲'), h('span', null, FLAGS[k] ?? k))),
+      d?.boards?.length ? h('div', { class: 'boards', style: { marginTop: '12px' } }, h('div', { class: 'lbl sm', style: { marginBottom: '4px' } }, 'Read nightly from'),
+        d.boards.map((b) => h('div', null, h('span', null, `${PLATFORM[b.platform] ?? b.platform} · `, h('span', { class: 'm' }, b.token)), h('span', { class: 'm mut' }, b.status === 'ok' ? `${b.jobCount} jobs` : b.status)))) : null,
+      h('label', { class: 'lbl sm', for: 'pnote', style: { display: 'block', marginTop: '14px' } }, 'Private note'),
+      h('textarea', { class: 'note', id: 'pnote', rows: '2', placeholder: 'Who you know there, when to check back', value: mine.notes[c.id] ?? '', oninput: (e) => { if (e.target.value) mine.notes[c.id] = e.target.value; else delete mine.notes[c.id]; save(); } }));
+    const news = d?.news?.length ? sec('News and releases', h('span', { class: 'tag real' }, 'Feeds'),
+      h('ul', { class: 'news' }, d.news.slice(0, 4).map((n) => h('li', null, safeUrl(n.url) ? h('a', { href: n.url, target: '_blank', rel: 'noopener noreferrer' }, n.title) : n.title, h('span', { class: 'm mut' }, fmtDay(n.day)))))) : null;
+
+    // Owner tools (admin.js) are app.css-styled light-DOM elements shown through a slot.
+    hostEl.querySelector(':scope > [slot=ctools]')?.remove();
+    const tools = owner?.signedIn ? owner.companyTools(c) : null;
+    if (tools) { tools.setAttribute('slot', 'ctools'); hostEl.append(tools); }
+    put(profEl, pbar, head, kpi, h('div', { class: 'pcols' }, eligSec, prof, heat, activity, depts), rolesSec, evidence, news,
+      tools ? h('div', { class: 'otools' }, h('slot', { name: 'ctools' })) : null);
+    if (!d) loadDetail(c.id);
+  }
+  function roleRow(j, c) {
+    const ap = !!mine.applied[j.id];
+    const e = eligOf(j);
+    return h('div', { class: 'role' },
+      safeUrl(j.url) ? h('a', { class: 'rt', href: j.url, target: '_blank', rel: 'noopener noreferrer' }, j.title, icon('ext')) : h('span', { class: 'rt' }, j.title),
+      h('div', { class: 'rm' }, h('span', null, j.location || 'Location not given'),
+        j.posted ? h('span', { class: 'm' }, '· ' + (j.postedApprox ? '~' : '') + fmtDay(j.posted)) : j.url ? h('span', { class: 'm' }, '· undated') : null,
+        j.state && j.state !== 'open' ? h('span', { class: 'st ' + j.state }, j.state === 'closed' ? 'closed ' + fmtDay(j.closedOn) : j.state) : null),
+      h('div', { class: 'rb' }, eligBadges(e, true),
+        j.state === 'closed' ? null : h('span', { class: 'ra' },
+          j.id ? h('button', { class: 'ab sm', type: 'button', title: 'Read the full posting', 'aria-label': 'Read', onclick: () => ai.openPosting(j.id) }, icon('doc')) : null,
+          h('button', { class: 'ab sm', type: 'button', title: 'Check your résumé against this posting in Éleve', onclick: () => eleve(j, c.name, j.url) }, 'Éleve'),
+          h('button', { class: 'ab sm', type: 'button', 'aria-pressed': String(ap), 'aria-label': ap ? 'Applied' : 'Mark applied', onclick: () => { markApplied({ id: j.id ?? null, title: j.title, company: c.id, companyName: c.name, url: j.url, cats: j.cats ?? [] }, !ap); renderProfile(); } }, icon('check'), ap ? 'Applied' : null))));
+  }
+  function openCompany(id) { location.hash = encodeURIComponent(id); }
+  function closeCompany() {
+    if (history.state?.fromApp) history.back();
+    else location.hash = U.tab;
+  }
+  profEl.addEventListener('scroll', () => profEl.querySelector('.pbar')?.classList.toggle('scrolled', profEl.scrollTop > 60), { passive: true });
+
+  // ---------- sheets ----------
+  const scrim = h('div', { class: 'scrim', onclick: () => closeSheet() });
+  const sheet = h('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true' });
+  function openSheet(title, ...kids) {
+    put(sheet, h('div', { class: 'shd' }, h('h2', { class: 'lbl' }, title), h('button', { class: 'ib', type: 'button', 'aria-label': 'Close', onclick: () => closeSheet() }, icon('close'))), ...kids);
+    sheet.setAttribute('aria-label', title);
+    scrim.classList.add('open'); sheet.classList.add('open');
+  }
+  function closeSheet() { scrim.classList.remove('open'); sheet.classList.remove('open'); }
+  /** Quick profile edits, then the full Claude settings and owner sign-in as on the desktop. */
+  function openSettings() {
+    const pf = profile();
+    const keepY = sheet.classList.contains('open') ? sheet.scrollTop : 0;
+    const set = (patch) => { ai.updateProfile(patch).then(() => { if (sheet.classList.contains('open')) openSettings(); }); };
+    const tgl = (on, label, fn) => h('button', { class: 'tgl', type: 'button', role: 'switch', 'aria-checked': String(on), onclick: fn }, h('span', null, label), h('span', { class: 'sw2' }));
+    const catCount = {};
+    (ai.data.open ?? []).forEach((p) => (p._cats ??= categoriesOf(p.title)).forEach((i) => { catCount[i] = (catCount[i] || 0) + 1; }));
+    const cats = pf.categories ?? [];
+    const top = CATEGORIES.map((c, i) => ({ ...c, n: catCount[i] ?? 0 })).filter((c) => c.n || cats.includes(c.key)).sort((a, b) => b.n - a.n).slice(0, Math.max(18, cats.length));
+    const d = ai.data;
+    openSheet('Profile and settings',
+      h('div', { class: 'fld' }, h('label', { class: 'lbl sm', for: 'livesIn' }, 'You work from'),
+        h('input', { type: 'text', id: 'livesIn', value: pf.livesIn ?? '', placeholder: 'e.g. Philippines', autocomplete: 'country-name', onchange: (e) => set({ livesIn: e.target.value.trim() }) })),
+      tgl(!!pf.usAuthorized, 'US work rights (count US-only remote roles as uncertain)', () => set({ usAuthorized: !pf.usAuthorized })),
+      h('div', { class: 'fld', style: { marginTop: '14px' } }, h('span', { class: 'lbl sm' }, 'Role types you want · none = every kind'),
+        h('div', { class: 'frow', style: { marginTop: 0 } }, top.map((c) => h('button', { class: 'chip sm', type: 'button', 'aria-pressed': String(cats.includes(c.key)),
+          onclick: () => set({ categories: cats.includes(c.key) ? cats.filter((k) => k !== c.key) : [...cats, c.key] }) }, c.label, c.n ? h('span', { class: 'm' }, num(c.n)) : null)))),
+      h('div', { class: 'fld' }, h('label', { class: 'lbl sm', for: 'stack' }, 'Your skills and tools'),
+        h('input', { type: 'text', id: 'stack', value: (pf.stack ?? []).join(', '), placeholder: 'e.g. react, nodejs, postgres', onchange: (e) => set({ stack: e.target.value.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean) }) })),
+      h('div', { class: 'fld' }, h('span', { class: 'lbl sm' }, '✦ Claude'),
+        h('p', { class: 'src mut', style: { margin: 0 } }, 'With your own API key, Claude checks where each role can be done from and scores it against your profile. The key stays in this browser.'),
+        h('p', { class: 'keyline' }, d.hasKey ? `Key saved · ${d.summary}` : 'No key saved.'),
+        h('button', { class: 'more', type: 'button', onclick: () => { closeSheet(); ai.openSettings(d.hasKey ? undefined : 'key'); } }, d.hasKey ? 'Claude settings, about you, spend and backup' : 'Add API key and full profile')),
+      h('div', { class: 'fld' }, h('span', { class: 'lbl sm' }, 'Owner'),
+        h('button', { class: 'more', type: 'button', onclick: () => { closeSheet(); owner.open(); } }, owner.signedIn ? 'Admin' : 'Owner sign-in')),
+      h('p', { class: 'hint' }, 'Everything here is saved in this browser only and shared with the desktop layout.'),
+      h('div', { class: 'setlinks' }, h('a', { href: '/about' }, 'About'), h('a', { href: '/privacy' }, 'Privacy'), h('a', { href: 'https://github.com/ba5eem/borderless', target: '_blank', rel: 'noopener noreferrer' }, 'Source')));
+    sheet.scrollTop = keepY;
+  }
+
+  // ---------- shell + routing ----------
+  const tabName = () => TABS.find(([k]) => k === U.tab)[1];
+  const shell = h('div', { class: 'shell' });
+  const tabbar = h('nav', { class: 'tabbar', 'aria-label': 'Sections' });
+  const scrollY = {};
+  let cur = null;
+  function drawTabs() {
+    tabbar.replaceChildren(...TABS.map(([k, t]) => h('button', { type: 'button', 'aria-current': U.tab === k ? 'page' : null, onclick: () => go(k) },
+      icon(k === 'watchlist' ? 'star' : k), t)));
+  }
+  function go(tab) {
+    if (location.hash.slice(1) !== tab) location.hash = tab; else route();
+  }
+  /** Re-renders the open tab in place, keeping focus and scroll (search typing, toggles). */
+  function update() {
+    if (!cur) return;
+    const act = root.activeElement, isSearch = act?.type === 'search', sel = isSearch ? [act.selectionStart, act.selectionEnd] : null;
+    const y = window.scrollY;
+    const keepChips = [...shell.querySelectorAll('.chips')].map((x) => x.scrollLeft);
+    render(false);
+    window.scrollTo(0, y);
+    shell.querySelectorAll('.chips').forEach((x, i) => { x.scrollLeft = keepChips[i] ?? 0; });
+    if (isSearch) { const n = shell.querySelector('input[type=search]'); n?.focus({ preventScroll: true }); n?.setSelectionRange(...sel); }
+    if (profId && root.activeElement?.id !== 'pnote') { const py = profEl.scrollTop; renderProfile(); profEl.scrollTop = py; }
+  }
+  function render(animate = true) {
+    cur?.cleanup?.();
+    cur = { pulse: pulseView, matrix: matrixView, matches: matchesView, watchlist: watchView }[U.tab]();
+    if (!animate) cur.style.animation = 'none';
+    shell.replaceChildren(cur);
+    drawTabs();
+  }
+  function route() {
+    let hash = '';
+    try { hash = decodeURIComponent(location.hash.slice(1)); } catch { hash = ''; }
+    if (!TABS.some(([k]) => k === hash) && byId().has(hash)) {
+      if (!cur) render(false);
+      if (profId !== hash) { profId = hash; Object.assign(PS, { remoteOnly: true, roleCat: 'all', lim: 25, showClosed: false }); renderProfile(); profEl.scrollTop = 0; }
+      profEl.classList.add('open'); document.documentElement.style.overflow = 'hidden';
+      return;
+    }
+    if (profId) hostEl.querySelector(':scope > [slot=ctools]')?.remove();
+    profEl.classList.remove('open'); document.documentElement.style.overflow = ''; profId = null;
+    const tab = TABS.some(([k]) => k === hash) ? hash : U.tab;
+    if (tab !== U.tab || !cur) {
+      if (cur) scrollY[U.tab] = window.scrollY;
+      U.tab = tab;
+      render();
+      window.scrollTo(0, scrollY[tab] ?? 0);
+    }
+  }
+  window.addEventListener('hashchange', () => {
+    // Remember that the profile was opened from inside the app, so Back can pop it.
+    const h0 = location.hash.slice(1);
+    if (h0 && !TABS.some(([k]) => k === h0) && !history.state?.fromApp) history.replaceState({ fromApp: true }, '');
+    route();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || document.querySelector('dialog[open]')) return;
+    if (sheet.classList.contains('open')) closeSheet(); else if (profId) closeCompany();
+  });
+
+  // The shell: a shadow root with its own stylesheet. The Claude run bar is the desktop's own
+  // element, shown in the Matches tab through a slot.
+  const hostEl = h('div', { class: 'mb-host' });
+  const root = hostEl.attachShadow({ mode: 'open' });
+  const css = h('link', { rel: 'stylesheet', href: 'mobile.css' });
+  const cssReady = new Promise((r) => { css.onload = r; css.onerror = r; });
+  root.append(css);
+  ai.bar.setAttribute('slot', 'run');
+  hostEl.append(ai.bar);
+  ctx.app.append(hostEl); // the stylesheet only loads once the shadow root is in the document
+  await cssReady;
+  root.append(shell, tabbar, profEl, scrim, sheet);
+  ctx.app.replaceChildren(hostEl, ai.dialog, ai.postingDialog, owner.dialog);
+  route();
+
+  return {
+    update,
+    open: (id) => { closeSheet(); openCompany(id); },
+    onDetail(id) {
+      if (profId === id) { const py = profEl.scrollTop; renderProfile(); profEl.scrollTop = py; }
+      if (U.tab === 'watchlist' && mine.watch[id] && !profId) update();
+    },
+  };
+}
