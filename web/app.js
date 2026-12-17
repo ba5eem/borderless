@@ -392,7 +392,12 @@ const NEWS_FRESH_DAYS = 14;
 let asideEl, globe;
 function renderAside() {
   const c = C.find((x) => x.id === S.sel);
-  if (!c) { asideEl.replaceChildren(h('div', { class: 'loading' }, 'Pick a company.')); return; }
+  if (!c) {
+    const none = S.view !== 'matches' && !filtered().length;
+    asideEl.replaceChildren(h('div', { class: 'loading' }, none ? 'No company matches these filters.' : 'Pick a company.',
+      none ? [' ', h('button', { class: 'lk', type: 'button', onclick: () => set({ ...FILTERS, sort: S.sort, lim: 60 }) }, 'Clear filters')] : null));
+    return;
+  }
   const d = details.get(c.id);
   const failed = !d && detailFailed.has(c.id), wait = failed ? 'Could not load' : 'Loading…';
   const watched = !!mine.watch[c.id], f = freshness(c), st = STATUS[c.status];
@@ -405,7 +410,10 @@ function renderAside() {
   const alert = fresh ? h('a', { class: 'news-alert', href: fresh.url, target: '_blank', rel: 'noopener noreferrer', title: `From ${host(fresh.url).split('/')[0]}, ${fresh.day}` },
     h('span', { class: 'na' }, 'News'), h('span', { class: 'nt' }, fresh.title), h('span', { class: 'nd m' }, ago(fresh.day))) : null;
 
+  const outside = c.id === pinned && S.view !== 'matches' && !filtered().some((x) => x.id === c.id);
   const header = h('div', { class: 'hdr' },
+    outside ? h('p', { class: 'mut note', role: 'status' }, `${c.name} is outside your current filters. `,
+      h('button', { class: 'lk', type: 'button', onclick: goBack }, back?.id ? `← Back to ${C.find((x) => x.id === back.id)?.name ?? 'the list'}` : '← Back to the list')) : null,
     alert,
     failed ? h('p', { class: 'mut note', role: 'alert' }, 'This company’s details could not be loaded. ', h('button', { class: 'lk', type: 'button', onclick: () => { loadDetail(c.id, { retry: true }); renderAside(); } }, 'Retry')) : null,
     h('div', { class: 'row' },
@@ -568,14 +576,37 @@ function restoreFilters() {
     if (saved && typeof saved === 'object') for (const k of [...Object.keys(FILTERS), 'dem']) if (typeof saved[k] === typeof S[k]) S[k] = saved[k];
   } catch { /* ignore */ }
 }
-function select(id) {
+// Opening a company the filters hide (from the Watchlist, New jobs, Stats...) is a visit on
+// purpose (issue #136): it stays open with a way back to the list as it was, until the filters
+// change. Browser Back returns too.
+let pinned = null, back = null;
+function select(id, { push = true } = {}) {
   if (S.sel !== id) asideEl.scrollTop = 0;
+  const outside = S.view !== 'matches' && !filtered().some((c) => c.id === id);
+  if (outside && id !== pinned) {
+    if (pinned === null) back = { id: S.sel, scroll: mainEl?.scrollTop ?? 0 };
+    pinned = id;
+  } else if (!outside) { pinned = null; back = null; }
   S.sel = id; S.roleLim = 40; S.showClosed = false;
-  history.replaceState(null, '', '#' + encodeURIComponent(id));
+  if (outside && push) history.pushState(null, '', '#' + encodeURIComponent(id));
+  else history.replaceState(null, '', '#' + encodeURIComponent(id));
   render();
   if (window.matchMedia('(max-width: 1100px)').matches) asideEl.scrollIntoView({ behavior: 'smooth' });
 }
-function set(patch) { Object.assign(S, patch); render(); }
+/** Back to the list and the company that was open before an out-of-filter visit. */
+function goBack() {
+  const b = back;
+  pinned = null; back = null;
+  S.sel = b?.id ?? null; S.roleLim = 40; S.showClosed = false;
+  history.replaceState(null, '', S.sel ? '#' + encodeURIComponent(S.sel) : location.pathname + location.search);
+  render();
+  if (b) mainEl.scrollTop = b.scroll;
+  mainEl.querySelector('tr.sel .rn')?.focus({ preventScroll: true });
+}
+function set(patch) {
+  if (Object.keys(patch).some((k) => k in FILTERS)) { pinned = null; back = null; }
+  Object.assign(S, patch); render();
+}
 
 /** "Showing 41 of 569 companies · Unproven · Hiring now" under the header, when filtered. */
 function renderNote(list) {
@@ -594,9 +625,10 @@ function render() {
   const list = filtered();
   // A filter that hides the open company opens the first one it shows instead, so the
   // panel never describes a company the list no longer has (issues #68, #69).
-  if (S.view !== 'matches' && list.length && !list.some((c) => c.id === S.sel)) {
-    S.sel = list[0].id; S.roleLim = 40; S.showClosed = false;
-    history.replaceState(null, '', '#' + encodeURIComponent(S.sel));
+  // With no match at all the panel says so rather than keep the last company (#136).
+  if (S.view !== 'matches' && S.sel !== pinned && !list.some((c) => c.id === S.sel)) {
+    S.sel = list[0]?.id ?? null; S.roleLim = 40; S.showClosed = false;
+    history.replaceState(null, '', S.sel ? '#' + encodeURIComponent(S.sel) : location.pathname + location.search);
     asideEl.scrollTop = 0;
   }
   renderHeader(list);
@@ -650,6 +682,13 @@ async function start() {
   let fromHash = '';
   try { fromHash = decodeURIComponent(location.hash.slice(1)); } catch { fromHash = ''; }
   S.sel = C.find((c) => c.id === fromHash)?.id ?? filtered()[0]?.id ?? null;
+  if (S.sel && !filtered().some((c) => c.id === S.sel)) pinned = S.sel; // a shared link opens that company
+  window.addEventListener('popstate', () => {
+    let id = '';
+    try { id = decodeURIComponent(location.hash.slice(1)); } catch { /* ignore */ }
+    if (pinned !== null && (!id || id === back?.id)) goBack();
+    else if (C.some((c) => c.id === id) && id !== S.sel) select(id, { push: false });
+  });
   await loadMine().catch(() => {});
   await tracker.load(mine.applied).catch(() => {});
   syncApplied();
