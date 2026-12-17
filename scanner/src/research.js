@@ -12,6 +12,7 @@ import crypto from 'node:crypto';
 import { PRESETS, presetById, NEVER } from './providers.js';
 import { discover as discoverMcp, checkUrl, UnsafeUrl, McpError, TOOL_NAME } from './mcp.js';
 import { slug, BadInput, NotFound as NotFoundR } from './admin.js';
+import { tx } from './db.js';
 
 export class Forbidden extends Error {}
 
@@ -28,7 +29,7 @@ const hostOf = (u) => { try { return new URL(u).hostname.toLowerCase().replace(/
 const cleanStr = (v, max) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max) : '');
 const httpsUrl = (v) => { try { const u = new URL(String(v)); return u.protocol === 'https:' || u.protocol === 'http:' ? u.href : null; } catch { return null; } };
 
-export function createResearch(db, { admin, discover = discoverMcp, now = () => new Date() } = {}) {
+export function createResearch(db, { admin, discover = discoverMcp, now = () => new Date(), testsPerMin = TESTS_PER_MIN } = {}) {
   const testTimes = new Map(); // userId → recent test timestamps
 
   // ---------- access ----------
@@ -212,17 +213,21 @@ export function createResearch(db, { admin, discover = discoverMcp, now = () => 
     return (await list(user)).providers.find((p) => p.id === id);
   }
 
-  /** Revokes a custom server: its row and run history go. Presets go back to their defaults. */
+  /** Revokes a custom server: its row and run history go. Presets go back to their defaults
+   *  (their run history stays, so the daily cap still counts today's runs). */
   async function remove(user, id) {
-    await find(user, id);
-    await db.query('DELETE FROM mcp_providers WHERE user_id = $1 AND id = $2', [user.userId, id]);
+    const { preset } = await find(user, id);
+    await tx(db, async (c) => {
+      await c.query('DELETE FROM mcp_providers WHERE user_id = $1 AND id = $2', [user.userId, id]);
+      if (!preset) await c.query('DELETE FROM research_runs WHERE user_id = $1 AND provider_id = $2', [user.userId, id]);
+    });
     return { id, removed: true };
   }
 
   async function test(user, id) {
     const { preset, row } = await find(user, id);
     const recent = (testTimes.get(user.userId) ?? []).filter((t) => Date.now() - t < 60_000);
-    if (recent.length >= TESTS_PER_MIN) throw new BadInput('Too many tests; wait a minute');
+    if (recent.length >= testsPerMin) throw new BadInput('Too many tests; wait a minute');
     recent.push(Date.now()); testTimes.set(user.userId, recent);
     if (preset && !row) await ensureRow(user, preset);
     const url = row?.url ?? preset.url;
@@ -260,8 +265,17 @@ export function createResearch(db, { admin, discover = discoverMcp, now = () => 
       if (!p.enabled) { if (want) skipped.push({ id: p.id, reason: 'off' }); continue; }
       const tools = p.allowedTools.filter((n) => !toolProblem(n, p));
       if (!tools.length) { skipped.push({ id: p.id, reason: 'no tools allowed' }); continue; }
-      if ((p.stats?.today ?? 0) >= p.maxRunsDay) { skipped.push({ id: p.id, reason: `daily limit of ${p.maxRunsDay} runs reached` }); continue; }
-      const { rows: [r] } = await db.query('INSERT INTO research_runs (user_id, provider_id) VALUES ($1, $2) RETURNING id', [user.userId, p.id]);
+      // Check the cap and take a slot in one step: the provider's row is locked, so runs started
+      // at the same time from other tabs or devices wait and then see this one.
+      const r = await tx(db, async (c) => {
+        const { rows: [row] } = await c.query('SELECT max_runs_day FROM mcp_providers WHERE user_id = $1 AND id = $2 FOR UPDATE', [user.userId, p.id]);
+        if (!row) return null;
+        const { rows: [{ n }] } = await c.query(
+          `SELECT count(*)::int AS n FROM research_runs WHERE user_id = $1 AND provider_id = $2 AND started_at >= date_trunc('day', now())`, [user.userId, p.id]);
+        if (n >= row.max_runs_day) return null;
+        return (await c.query('INSERT INTO research_runs (user_id, provider_id) VALUES ($1, $2) RETURNING id', [user.userId, p.id])).rows[0];
+      });
+      if (!r) { skipped.push({ id: p.id, reason: `daily limit of ${p.maxRunsDay} runs reached` }); continue; }
       tickets.push({
         runId: String(r.id), id: p.id, name: p.name, url: p.url, authKind: p.authKind, tools,
         searchTerms: p.searchTerms, attribution: p.attribution, link: p.link, retentionDays: p.retentionDays, cacheHours: p.cacheHours,

@@ -193,7 +193,7 @@ before(async () => {
     tools: [{ name: 'search_jobs', description: 'search', readOnly: true }, { name: 'get_job', description: 'one', readOnly: true }, { name: 'rank_jobs', description: 'writes', readOnly: false }, { name: 'withdraw_application', description: 'x', readOnly: false }] };
   const auth = createAuth(db, { ownerEmail: OWNER, mailer: async (m) => { mail.push(m); }, log: () => {} });
   const admin = { addCompany: async (input) => { added.push(input); return { id: input.name.toLowerCase().replace(/[^a-z0-9]+/g, '-') }; } };
-  const research = createResearch(db, { admin, discover: async (u) => (typeof discovered === 'function' ? discovered(u) : discovered) });
+  const research = createResearch(db, { admin, testsPerMin: 1000, discover: async (u) => (typeof discovered === 'function' ? discovered(u) : discovered) });
   server = createServer(db, { webDir: '/nonexistent', auth, admin, research, authLimit: rateLimiter({ limit: 1000, windowMs: 60_000 }) });
   await new Promise((res) => server.listen(0, '127.0.0.1', res));
   base = `http://127.0.0.1:${server.address().port}`;
@@ -398,6 +398,41 @@ test('run tickets respect on/off, tools and the daily cap; runs are per user', {
   const other = await memberCookie('third@example.test');
   assert.equal((await call('POST', `/api/research/runs/${ticket.runId}/finish`, { cookie: other, body: { ok: true } })).status, 404, "another user's run");
   await setFlag('research.mcp', 'owner');
+});
+
+test('removing a custom server removes its run history, and only its own (#108)', { skip }, async () => {
+  const owner = await signInOwner();
+  const c = (await call('POST', '/api/research/providers', { cookie: owner, body: { name: 'Gone soon', url: 'https://gone.example.test/mcp' } })).json;
+  // As after a connection test (tests are rate-limited per user, so set it directly).
+  await db.query(`UPDATE mcp_providers SET tools = $2, last_status = 'ok' WHERE id = $1`, [c.id, JSON.stringify(discovered.tools)]);
+  await call('POST', `/api/research/providers/${c.id}/update`, { cookie: owner, body: { allowedTools: ['search_jobs'], enabled: true } });
+  const [a] = (await call('POST', '/api/research/runs', { cookie: owner, body: { providers: [c.id] } })).json.tickets;
+  await call('POST', `/api/research/runs/${a.runId}/finish`, { cookie: owner, body: { ok: false, error: 'boom', usd: 0.01 } });
+  await call('POST', '/api/research/runs', { cookie: owner, body: { providers: [c.id] } }); // left unfinished
+  const { rows: [{ id: uid }] } = await db.query('SELECT id FROM users WHERE email = $1', [OWNER]);
+  const { rows: [{ id: other }] } = await db.query(`INSERT INTO users (email) VALUES ('runs-other@example.test') RETURNING id`);
+  await db.query('INSERT INTO research_runs (user_id, provider_id) VALUES ($1, $2), ($3, $2), ($1, $4)', [uid, c.id, other, 'jobicy']);
+  const count = async (u, p) => (await db.query('SELECT count(*)::int AS n FROM research_runs WHERE user_id = $1 AND provider_id = $2', [u, p])).rows[0].n;
+  assert.equal(await count(uid, c.id), 3);
+  const jobicyBefore = await count(uid, 'jobicy');
+  assert.equal((await call('POST', `/api/research/providers/${c.id}/remove`, { cookie: owner, body: {} })).json.removed, true);
+  assert.equal(await count(uid, c.id), 0, 'finished and unfinished runs go');
+  assert.equal(await count(other, c.id), 1, "another user's runs stay");
+  assert.equal(await count(uid, 'jobicy'), jobicyBefore, 'other providers stay');
+  await db.query('DELETE FROM research_runs WHERE user_id = $1 OR (user_id = $2 AND provider_id = $3)', [other, uid, 'jobicy']);
+  await db.query('DELETE FROM users WHERE id = $1', [other]);
+});
+
+test('runs started at the same time stay within the daily cap (#111)', { skip }, async () => {
+  const owner = await signInOwner();
+  await call('POST', '/api/research/providers/jobicy/update', { cookie: owner, body: { enabled: true, maxRunsDay: 1 } });
+  const rs = await Promise.all([1, 2, 3, 4].map(() => call('POST', '/api/research/runs', { cookie: owner, body: { providers: ['jobicy'] } })));
+  assert.equal(rs.flatMap((r) => r.json.tickets).length, 1);
+  const skipped = rs.flatMap((r) => r.json.skipped);
+  assert.equal(skipped.length, 3);
+  for (const s of skipped) assert.match(s.reason, /daily limit/);
+  await db.query(`DELETE FROM research_runs WHERE provider_id = 'jobicy'`);
+  await call('POST', '/api/research/providers/jobicy/update', { cookie: owner, body: { enabled: false, maxRunsDay: 6 } });
 });
 
 test('companies research finds join the master list; known ones and job-board hosts are skipped', { skip }, async () => {
