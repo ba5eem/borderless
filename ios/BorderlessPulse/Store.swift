@@ -62,6 +62,9 @@ enum Tab: String, CaseIterable, Hashable { case pulse, matrix, matches, watchlis
 final class AppStore {
     static let base = URL(string: "https://borderless.cyclebyte.dev")!
 
+    /// Sign-in, Claude key and the admin's MCP research (#188).
+    let account = Account()
+
     // data
     var pulse: Pulse?
     var companies: [Company] = []

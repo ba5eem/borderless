@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		9F4E3A72B73DE0F841A0051F /* Account.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A556B7C641C7782885B8190 /* Account.swift */; };
 		C88A508D365DE2E78A65B852 /* App.swift in Sources */ = {isa = PBXBuildFile; fileRef = 78D22E568110F8DC4ABD529E /* App.swift */; };
 		A1F11F5C427CC1B3C39D12D3 /* Categories.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2A3975193007BE5D153BA18 /* Categories.swift */; };
 		7FCA99F642FA2B3B5E5281AC /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = C22586ABB49CABC9DB8DB398 /* Models.swift */; };
@@ -27,6 +28,7 @@
 /* Begin PBXFileReference section */
 		D2A57DC1D883FD21FB995169 /* BorderlessPulse.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = BorderlessPulse.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		2F301B82F7840B0ACF30666A /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		9A556B7C641C7782885B8190 /* Account.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Account.swift; sourceTree = "<group>"; };
 		78D22E568110F8DC4ABD529E /* App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App.swift; sourceTree = "<group>"; };
 		E2A3975193007BE5D153BA18 /* Categories.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Categories.swift; sourceTree = "<group>"; };
 		C22586ABB49CABC9DB8DB398 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
@@ -65,6 +67,7 @@
 		75D0DFDF086E5CFC0ABEE85B /* BorderlessPulse */ = {
 			isa = PBXGroup;
 			children = (
+				9A556B7C641C7782885B8190 /* Account.swift */,
 				78D22E568110F8DC4ABD529E /* App.swift */,
 				E2A3975193007BE5D153BA18 /* Categories.swift */,
 				C22586ABB49CABC9DB8DB398 /* Models.swift */,
@@ -169,6 +172,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				9F4E3A72B73DE0F841A0051F /* Account.swift in Sources */,
 				C88A508D365DE2E78A65B852 /* App.swift in Sources */,
 				A1F11F5C427CC1B3C39D12D3 /* Categories.swift in Sources */,
 				7FCA99F642FA2B3B5E5281AC /* Models.swift in Sources */,
