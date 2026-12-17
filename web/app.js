@@ -720,10 +720,16 @@ async function startPhone(app) {
   owner = createOwner({ companyName, selectCompany: openCompany, reloadPulse, uploadLabels: (o) => ai.uploadLabels(o), onChange: () => render() });
   ai = createAI({ companyName, selectCompany: openCompany, onChange: () => render(), owner, tracker, onTracked: () => syncApplied() });
   ai.setPageHashLookup((id) => C.find((c) => c.id === id)?.page?.hash);
-  mobile = await startMobile({ app, pulse: () => P, companies: () => C, S, FILTERS, filtered, mine, save, details, loadDetail, ai, owner, setApplied: (job, on) => tracker.setApplied(job, on) });
+  newJobs = createNewJobs({
+    busy: () => [...document.querySelectorAll('dialog[open]')].some((d) => d !== newJobs.dialog),
+    companyName, selectCompany: openCompany, isWatched: (id) => !!mine.watch[id],
+    openPosting: (id) => ai.openPosting(id), tracker, profile: () => ai?.profile, onChange: () => { syncApplied(); mobile?.update(); },
+  });
+  mobile = await startMobile({ app, pulse: () => P, companies: () => C, S, FILTERS, filtered, mine, save, details, loadDetail, ai, owner, newJobs, setApplied: (job, on) => tracker.setApplied(job, on) });
   await owner.init().catch(() => {});
   render();
   ai.init(mine, () => { save(); C = C.map((c) => derive(c)); }).catch((e) => console.error(e));
+  newJobs.init().catch(() => {});
 }
 
 function footer() {

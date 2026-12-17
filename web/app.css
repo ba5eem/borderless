@@ -594,3 +594,5 @@ html.mb input.inp { height: 40px; }
 html.mb .row .inp { min-width: 0; flex-basis: 100%; }
 html.mb .runbar .sg { min-height: 30px; height: auto; }
 html.mb .runbar .spark { display: none; }
+/* New jobs on phones: the button sits beside the settings gear in the Pulse header. */
+html.mb .newjobs-btn { min-height: 36px; margin-right: 6px; }

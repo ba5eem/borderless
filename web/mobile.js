@@ -192,6 +192,7 @@ export async function startMobile(ctx) {
     const L = list(), C = companies(), p = P();
     const bar = h('header', { class: 'bar' },
       h('div', { class: 'row' }, h('h1', { class: 'brand' }, 'BORDERLESS ', h('span', null, 'PULSE')), h('span', { class: 'grow' }),
+        ctx.newJobs ? h('slot', { name: 'newjobs' }) : null,
         h('button', { class: 'ib', type: 'button', 'aria-label': 'Settings and profile', onclick: () => openSettings() }, icon('gear'))),
       filterBlock());
     const status = h('div', { class: 'fnote', style: { background: 'var(--bg)' } },
@@ -729,10 +730,12 @@ export async function startMobile(ctx) {
   root.append(css);
   ai.bar.setAttribute('slot', 'run');
   hostEl.append(ai.bar);
+  // The new-jobs button (newjobs.js, app.css) sits in the Pulse header through a slot.
+  if (ctx.newJobs) { ctx.newJobs.button.setAttribute('slot', 'newjobs'); hostEl.append(ctx.newJobs.button); }
   ctx.app.append(hostEl); // the stylesheet only loads once the shadow root is in the document
   await cssReady;
   root.append(shell, tabbar, profEl, scrim, sheet);
-  ctx.app.replaceChildren(hostEl, ai.dialog, ai.postingDialog, owner.dialog);
+  ctx.app.replaceChildren(hostEl, ...(ctx.newJobs ? [ctx.newJobs.dialog] : []), ai.dialog, ai.postingDialog, owner.dialog);
   route();
 
   return {
