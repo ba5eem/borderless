@@ -313,7 +313,7 @@ function matrix(list) {
     // The whole row opens the company (issue #59); the name stays a real button for keyboards.
     return h('tr', { 'data-co': c.id, class: (c.id === S.sel ? 'sel ' : '') + (mine.watch[c.id] ? 'w ' : '') + statusCls(c), onclick: (e) => { if (!e.target.closest('button, a')) select(c.id); } },
       h('th', { scope: 'row' }, h('button', { class: 'rn', onclick: () => select(c.id), title: `${c.name} · ${STATUS[c.status]?.label ?? 'status unknown'}${c.conf ? `, ${c.conf} confidence` : ''}. Click for details.` }, h('span', { class: 'cg' }), h('span', { class: 't' }, c.name), flagEl(c.hq))),
-      h('td', { class: 'pad', title: `${f.tip}. A longer bar is more recent. ${companyEvidence(c, P.asOf).notes.join(' ')}` }, h('div', { class: 'fr ' + f.cls }, h('span', { style: { width: f.w + '%' } })), h('div', { class: 'evy m' }, c.updated ? `${c.updated.slice(0, 4)}${c.conf ? ' · ' + c.conf : ''}` : c.status ? 'undated' : 'none')),
+      h('td', { class: 'pad', title: `${f.tip}. A longer bar is more recent. ${companyEvidence(c, P.asOf).notes.join(' ')}` }, h('div', { class: 'fr ' + f.cls }, h('span', { style: { width: f.w + '%' } }))),
       h('td', { class: 'c', title: c.size === 'unknown' ? 'Company size not known' : `Size: ${c.size} employees` }, pips(c.sizeIdx === 7 ? 0 : c.sizeIdx + 1, 7)),
       h('td', { class: 'c', title: !mine.stack.length ? 'Add your stack in ✦ Settings to see the overlap' : c.tech.length ? `${c.overlap.length} of your stack tags: ${c.overlap.join(', ') || 'none'}` : 'No stack data for this company' }, pips(c.overlap.length, 4, 'op')),
       P.months.map((ym, i) => {

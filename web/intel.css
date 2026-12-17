@@ -15,7 +15,6 @@
 .evb .evo { margin-top: 4px; font-size: 11.5px; } .evb .evo summary { cursor: pointer; color: var(--mut); }
 .evb .evo ul { margin: 4px 0 0; padding-left: 16px; }
 .wbtns { display: flex; gap: 6px; flex-wrap: wrap; }
-.evy { font-size: 9.5px; color: var(--mut); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* A role's reach, in words */
 .fx.reach { font: 500 10.5px/1 'Red Hat Mono', ui-monospace, monospace; padding: 3px 5px; border: 1px solid var(--line2); white-space: nowrap; }
