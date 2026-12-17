@@ -62,3 +62,19 @@ test('feature names keep words, not numbers or a whole sentence', () => {
   assert.equal(seniorityOf('Backend Engineer'), 'Mid-level');
   assert.equal(titleCore('Senior Backend Engineer - Remote'), 'Backend Engineer');
 });
+
+test('"Did you apply?" answers add up by category (#217)', async () => {
+  const { decisions } = await import('../../web/analytics.js');
+  const T = { jobs: {
+    a: { key: 'a', appliedAt: iso(D) },
+    b: { key: 'b', decision: { reason: 'skills', at: iso(D) } },
+    c: { key: 'c', decision: { reason: 'experience', at: iso(D) } },
+    d: { key: 'd', decision: { reason: 'planning', at: iso(D) } },
+    e: { key: 'e', decision: { reason: 'nonsense', at: iso(D) } },
+    f: { key: 'f', appliedAt: iso(D), decision: { reason: 'unsure', at: iso(2 * D) } },
+  } };
+  const out = decisions(T);
+  const by = Object.fromEntries(out.rows.map((r) => [r.cat, r.n]));
+  assert.deepEqual(by, { Positive: 3, Qualifications: 2 });
+  assert.equal(out.notApplied, 2);
+});

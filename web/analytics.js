@@ -4,7 +4,7 @@
 // shown only once you have recorded what came back from your applications.
 
 import { CATEGORIES } from './categories.js';
-import { localDay, durText, usageOf, milestones } from './tracker.js';
+import { localDay, durText, usageOf, milestones, DECISIONS } from './tracker.js';
 import { PLATFORM } from './jobui.js';
 
 const DAY = 86400000;
@@ -169,4 +169,24 @@ export function analytics(T, { now = Date.now(), companyOf = () => null } = {}) 
     { key: 'application', title: 'Application and preparation', rows: application },
     { key: 'preferences', title: 'Employer and career preferences', rows: preferences },
   ];
+}
+
+/**
+ * Your answers to "Did you apply?" (#217), by category: Positive counts roles you applied to and
+ * roles you plan to apply to; the rest are the reasons you gave for not applying. Pure, for tests.
+ */
+export function decisions(T) {
+  const jobs = Object.values(T.jobs ?? {});
+  const byReason = {};
+  for (const r of jobs) if (!r.appliedAt && r.decision && Object.hasOwn(DECISIONS, r.decision.reason)) byReason[r.decision.reason] = (byReason[r.decision.reason] ?? 0) + 1;
+  const applied = jobs.filter((r) => r.appliedAt).length;
+  const cats = new Map([['Positive', { n: applied, reasons: applied ? [['Applied', applied]] : [] }]]);
+  for (const [k, n] of Object.entries(byReason)) {
+    const [label, cat] = DECISIONS[k];
+    const c = cats.get(cat) ?? { n: 0, reasons: [] };
+    c.n += n; c.reasons.push([label, n]); cats.set(cat, c);
+  }
+  const rows = [...cats].map(([cat, c]) => ({ cat, ...c })).filter((c) => c.n).sort((a, b) => b.n - a.n);
+  const notApplied = Object.entries(byReason).filter(([k]) => k !== 'planning' && k !== 'unsure').reduce((a, [, n]) => a + n, 0);
+  return { rows, applied, notApplied, answered: Object.values(byReason).reduce((a, b) => a + b, 0) };
 }

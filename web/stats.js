@@ -7,7 +7,7 @@ import { CATEGORIES } from './categories.js';
 import { OUTCOMES, OUTCOME_LABEL, agoText, appliedTime, durText, localDay, milestones, sameRoles, currentOutcome, eventsOf } from './tracker.js';
 import { sourceInfo } from './sources.js';
 import { PLATFORM } from './jobui.js';
-import { analytics } from './analytics.js';
+import { analytics, decisions } from './analytics.js';
 
 const CAT_LABEL = Object.fromEntries(CATEGORIES.map((c) => [c.key, c.label]));
 const DAY = 86400000;
@@ -183,6 +183,14 @@ export function createStats({ tracker, companyName, selectCompany, companyOf = (
         tile('Links opened', num(t.opens7), 'last 7 days', 'Apply, Read and Open in Éleve clicks'),
         top ? tile('Mostly', CAT_LABEL[top[0]] ?? top[0], `${top[1].applied} applied · ${top[1].opened} opened`, 'The role type you apply to most') : null),
       top40(T),
+      (() => {
+        // "Did you apply?" answers (#217), by category.
+        const D = decisions(T), max = Math.max(1, ...D.rows.map((r) => r.n));
+        return h('section', { class: 'decisions' }, h('h3', { class: 'h' }, 'Why you did or didn’t apply'),
+          D.answered ? [h('div', { class: 'hbars' }, D.rows.map((r) => hbar(r.cat, r.n, max, num(r.n), r.reasons.map(([l, n]) => `${l}: ${n}`).join('\n')))),
+            h('p', { class: 'mut note' }, `From your answers to “Did you apply?” after opening a posting: ${D.notApplied} passed on, with a reason. Positive counts roles you applied to (${D.applied}) and plan to apply to.`)]
+            : h('p', { class: 'mut' }, 'When you come back from a posting, Borderless asks whether you applied. Say why not, and the reasons add up here.'));
+      })(),
       h('div', { class: 'sgrid' },
         h('section', null, h('h3', { class: 'h' }, 'Applications per week'), bars(S.appliedPerWeek, wkLabels.map((l, i) => (i % 2 ? '' : l)), { unit: ' applied' })),
         h('section', null, h('h3', { class: 'h' }, 'Links opened per week'), bars(S.opensPerWeek, wkLabels.map((l, i) => (i % 2 ? '' : l)), { unit: ' opened', cls: 'alt' })),

@@ -330,6 +330,21 @@ journey('analytics and a break: the top 40 in More, and a game that plays (#210,
   clean(problems);
 });
 
+journey('did you apply: say why not, and Analytics counts it by category (#217)', async () => {
+  const at = new Date().toISOString();
+  const tracker = { jobs: { 'url:https://example.com/j1': { key: 'url:https://example.com/j1', title: 'Support Lead', companyName: 'Acme', url: 'https://example.com/j1', opened: at, askAt: at, prepMs: 0 } }, opens: [], browse: {} };
+  const { page, problems } = await app({ kv: { ...RETURNING, tracker } });
+  const banner = page.locator('.apps-banner');
+  await banner.getByText('Did you apply?').waitFor();
+  await banner.getByRole('combobox', { name: /why/ }).selectOption({ label: 'missing required skills' });
+  await banner.waitFor({ state: 'hidden' });
+  await more(page).click();
+  await page.getByRole('button', { name: '▤ Analytics', exact: true }).click();
+  const sec = page.getByRole('dialog', { name: 'Analytics' }).locator('section.decisions');
+  await sec.getByText('Qualifications').waitFor();
+  clean(problems);
+});
+
 journey('backup and restore: export, reset, then import brings the watchlist back', async () => {
   const { page, problems } = await app({ kv: RETURNING });
   await pick(page, 'Northwind Remote');
