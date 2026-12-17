@@ -600,7 +600,8 @@ function render() {
   renderNote(list);
   const panels = layout.arrange('top', { demand: () => demandPanel(list), watch: watchPanel, days: () => daysPanel(list) });
   topEl.hidden = !panels.length;
-  topEl.style.gridTemplateColumns = panels.map(([id]) => (id === 'demand' ? 'minmax(0, 1.35fr)' : 'minmax(0, 1fr)')).join(' ');
+  // A variable, not an inline grid, so the narrow-screen rule can still stack the panels (#101).
+  topEl.style.setProperty('--top-cols', panels.map(([id]) => (id === 'demand' ? 'minmax(0, 1.35fr)' : 'minmax(0, 1fr)')).join(' '));
   topEl.replaceChildren(...panels.map(([, make]) => make()));
   layout.decorate(topEl, 'top');
   viewEl.replaceChildren(...[...VIEWS, ['matches', '✦ Matches', 'Roles Claude scored against your profile (needs your API key)']].map(([k, t, tip]) =>
