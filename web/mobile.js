@@ -14,6 +14,7 @@ import { postedLabel, PLATFORM as JOB_SYSTEMS } from './jobui.js';
 import { AREAS, LEGACY_TABS, loadPrefs, savePrefs, viewFor, areaOf } from './nav.js';
 import { durText } from './tracker.js';
 import { openReport } from './report.js';
+import { createLanding } from './landing.js';
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const SIZES = ['1-10', '11-50', '51-250', '251-1000', '1001-5000', '5001-10000', '10000+', 'unknown'];
@@ -93,6 +94,8 @@ export async function startMobile(ctx) {
   // Mobile-only view state; the filters themselves are ctx.S, shared with the desktop. The view
   // inside Opportunities and Intelligence is the one remembered for the desktop areas too.
   const prefs = loadPrefs();
+  // Start page (#181): learn the tab opened first, offer to open there.
+  const landing = createLanding({ kind: 'phone', label: (k) => TABS.find(([t]) => t === k)?.[1] ?? k, valid: (k) => TABS.some(([t]) => t === k) });
   const U = { tab: 'discover', filtersOpen: false, lim: 80, charts: false, opp: viewFor('opportunities', prefs), intel: viewFor('intelligence', prefs) };
   const pick = (view) => { U[areaOf(view) === 'opportunities' ? 'opp' : 'intel'] = view; prefs.pick[areaOf(view)] = view; savePrefs(prefs); update(); };
   const M = { elig: 'ok', sort: 'best', scored: false, newOnly: false, hideApplied: false, showHidden: false, lim: 40 };
@@ -141,10 +144,13 @@ export async function startMobile(ctx) {
   const glyph = (c) => h('span', { class: 'cg ' + statusCls(c), title: STATUS[c.status]?.label });
   const track = (pct, cls = '') => h('span', { class: 'track ' + cls }, h('span', { style: { width: pct + '%' } }));
   const tagReal = () => h('span', { class: 'tag real', title: 'Counted from the companies’ own job boards, read every hour' }, 'Real');
-  const tagSeed = () => h('span', { class: 'tag part', title: 'From the seed list; not yet checked by hand' }, 'Seed · unverified');
+  const tagSeed = () => h('span', { class: 'tag part', title: 'Not yet checked by hand' }, 'Unverified');
   const tagUnk = (t = 'Unknown') => h('span', { class: 'tag unk' }, t);
   const pips = (on, n) => h('span', { class: 'pips' }, Array.from({ length: n }, (_, i) => h('i', { class: i < on ? 'on' : '' })));
-  const sec = (label, right, ...kids) => h('section', { class: 'sec' }, h('div', { class: 'sh' }, h('h2', { class: 'lbl' }, label), right ? h('div', { class: 'r' }, right) : null), ...kids);
+  // data-sec names the chart for the explain mode (helpmode.js), as in the desktop page.
+  const SEC_KEY = [['Hiring · 12', 'demand'], ['Watchlist · open', 'watch'], ['Daily changes', 'days'], ['Worldwide hiring evidence', 'evidence'], ['Company profile', 'profile'],
+    ['Recent activity', 'activity'], ['Open roles by department', 'dept'], ['Available jobs', 'roles'], ['Research evidence', 'evidence'], ['News and', 'news']];
+  const sec = (label, right, ...kids) => h('section', { class: 'sec', 'data-sec': SEC_KEY.find(([t]) => label.startsWith(t))?.[1] ?? null }, h('div', { class: 'sh' }, h('h2', { class: 'lbl' }, label), right ? h('div', { class: 'r' }, right) : null), ...kids);
   const trackMonth = () => (P().trackingSince ? P().trackingSince.slice(0, 7) : P().months.at(-1));
   const coName = (p) => p.companies.map((id) => byId().get(id)?.name ?? id).join(' / ');
   const loadingNote = () => (ai.data.error
@@ -198,7 +204,8 @@ export async function startMobile(ctx) {
   /** "41 of 461 · Unproven · Hiring now" under a bar when filters narrow the list. */
   function filterNote() {
     const act = activeFilters();
-    if (!act.length) return null;
+    // Always one line, so a filter never pushes the list down (#194).
+    if (!act.length) return h('div', { class: 'fnote', role: 'status' }, h('span', { class: 'mut' }, `${companies().length} companies · no filters`));
     const name = { q: `“${S.q.trim()}”`, fStatus: STATUS[S.fStatus]?.tiny, fCat: CAT_LABEL[S.fCat], fTech: S.fTech, fSize: `${S.fSize} staff`, fRemote: REMOTE_FILTER.find(([k]) => k === S.fRemote)?.[1],
       fAts: S.fAts === 'none' ? 'Careers page only' : JOB_SYSTEMS[S.fAts] ?? S.fAts, fWatch: 'Watchlist', fWarn: 'ATS warning', fHiring: 'Hiring now' };
     return h('div', { class: 'fnote', role: 'status' }, h('span', null, h('b', null, `${list().length} of ${companies().length}`), ' · ', act.map((k) => name[k]).filter(Boolean).join(' · ')),
@@ -292,7 +299,7 @@ export async function startMobile(ctx) {
   function keySec() {
     return sec('Reading the data', null, h('div', { class: 'key' },
       h('div', null, tagReal(), h('span', null, 'Counted every hour from each company’s own job board.')),
-      h('div', null, tagSeed(), h('span', null, 'From the seed list of remote companies; not yet checked by hand.')),
+      h('div', null, tagSeed(), h('span', null, 'Listed from public evidence; not yet checked by hand.')),
       h('div', null, tagUnk(), h('span', null, 'No data. Shown as ? or a hatched cell, never guessed.')),
       h('div', null, h('span', { class: 'eb yes txt' }, 'text'), h('span', null, 'Dashed: read from the location text only. Solid: checked by Claude or the owner.'))));
   }
@@ -310,7 +317,8 @@ export async function startMobile(ctx) {
     const bar = h('header', { class: 'bar flow' },
       h('div', { class: 'row' }, h('h1', { class: 'brand' }, 'BORDERLESS ', h('span', null, 'PULSE')), h('span', { class: 'm cnt' }, `${L.length}`), h('span', { class: 'grow' }),
         ctx.newJobs ? slotted('newjobs', ctx.newJobs.button) : null,
-        ctx.help ? h('button', { class: 'ib', type: 'button', 'aria-label': 'Help', onclick: () => ctx.help() }, icon('help')) : null,
+        ctx.explain ? h('button', { class: 'ib helpmode-btn', type: 'button', 'aria-label': 'Explain a chart: tap, then tap any chart', onclick: () => ctx.explain() }, icon('help'))
+          : ctx.help ? h('button', { class: 'ib', type: 'button', 'aria-label': 'Help', onclick: () => ctx.help() }, icon('help')) : null,
         h('button', { class: 'ib', type: 'button', 'aria-label': 'Settings and profile', onclick: () => openSettings() }, icon('gear'))),
       filterBlock(), h('div', { class: 'mxctl' }, sort, chartsBtn));
     const tm = trackMonth();
@@ -587,7 +595,7 @@ export async function startMobile(ctx) {
     const eligSec = sec('Worldwide hiring evidence', c.status === 'source_verified_worldwide' ? tagSeed() : tagUnk('Unverified'),
       // Dated evidence in words, no score (#143); each role below says its own reach.
       ctx.intel?.evidence(c, d),
-      h('div', { class: 'sh', style: { marginTop: '14px', marginBottom: '6px' } }, h('h3', { class: 'lbl sm' }, `Geographic eligibility · ${gTot} roles`),
+      h('div', { class: 'sh', 'data-help': 'geo', style: { marginTop: '14px', marginBottom: '6px' } }, h('h3', { class: 'lbl sm' }, `Geographic eligibility · ${gTot} roles`),
         anyReal ? h('span', { class: 'tag real', title: 'Some roles checked by Claude or the owner; the rest read from the location line' }, 'Partly checked') : h('span', { class: 'tag unk', title: 'Read from each role’s location line; not verified' }, 'Text')),
       gTot ? [h('div', { class: 'geo', role: 'img', 'aria-label': `${geo.yes} open to you, ${geo.maybe} uncertain, ${geo.no} elsewhere` },
         ['yes', 'maybe', 'no'].map((k) => (geo[k] ? h('span', { class: 'g-' + k, style: { flex: String(geo[k]) } }) : null))),
@@ -731,14 +739,15 @@ export async function startMobile(ctx) {
     const d = ai.data;
     openSheet('Profile and settings',
       h('div', { class: 'fld' }, h('label', { class: 'lbl sm', for: 'livesIn' }, 'You work from'),
-        h('input', { type: 'text', id: 'livesIn', value: pf.livesIn ?? '', placeholder: 'e.g. Philippines', autocomplete: 'country-name', onchange: (e) => set({ livesIn: e.target.value.trim() }) })),
+        h('input', { type: 'text', id: 'livesIn', value: pf.livesIn ?? '', placeholder: 'e.g. Germany', autocomplete: 'country-name', onchange: (e) => set({ livesIn: e.target.value.trim() }) })),
       tgl(!!pf.usAuthorized, 'US work rights (count US-only remote roles as uncertain)', () => set({ usAuthorized: !pf.usAuthorized })),
       h('div', { class: 'fld', style: { marginTop: '14px' } }, h('span', { class: 'lbl sm' }, 'Role types you want · none = every kind'),
         h('div', { class: 'frow', style: { marginTop: 0 } }, top.map((c) => h('button', { class: 'chip sm', type: 'button', 'aria-pressed': String(cats.includes(c.key)),
           onclick: () => set({ categories: cats.includes(c.key) ? cats.filter((k) => k !== c.key) : [...cats, c.key] }) }, c.label, c.n ? h('span', { class: 'm' }, num(c.n)) : null)))),
       h('div', { class: 'fld' }, h('label', { class: 'lbl sm', for: 'stack' }, 'Your skills and tools'),
         h('input', { type: 'text', id: 'stack', value: (pf.stack ?? []).join(', '), placeholder: 'e.g. react, nodejs, postgres', onchange: (e) => set({ stack: e.target.value.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean) }) })),
-      ctx.prefs ? h('button', { class: 'more', type: 'button', onclick: () => { closeSheet(); ctx.prefs.open(); } }, 'All preferences: regions and title words') : null,
+      ctx.prefs ? h('button', { class: 'more', type: 'button', onclick: () => { closeSheet(); ctx.prefs.open({ back: { label: 'Settings', go: () => openSettings() } }); } }, 'All preferences: regions and title words') : null,
+      h('div', { class: 'fld' }, landing.field(TABS)),
       h('div', { class: 'fld' }, h('span', { class: 'lbl sm' }, '✦ Claude'),
         h('p', { class: 'src mut', style: { margin: 0 } }, 'With your own API key, Claude checks where each role can be done from and scores it against your profile. The key stays in this browser.'),
         h('p', { class: 'keyline' }, d.hasKey ? `Key saved · ${d.summary}` : 'No key saved.'),
@@ -746,6 +755,7 @@ export async function startMobile(ctx) {
       h('div', { class: 'fld' }, h('span', { class: 'lbl sm' }, 'Owner'),
         h('button', { class: 'more', type: 'button', onclick: () => { closeSheet(); owner.open(); } }, owner.signedIn ? 'Admin' : 'Owner sign-in'),
         // The Research panel (owner/research.js) is loaded for the signed-in owner only.
+        owner.signedIn && ctx.newIssue ? h('button', { class: 'more', type: 'button', style: { marginTop: '8px' }, onclick: () => { closeSheet(); ctx.newIssue(); } }, '+ New issue') : null,
         owner.signedIn && ctx.openResearch ? h('button', { class: 'more', type: 'button', style: { marginTop: '8px' }, onclick: () => { closeSheet(); ctx.openResearch(); } }, '🔎 Research') : null),
       ctx.help ? h('button', { class: 'more', type: 'button', onclick: () => { closeSheet(); ctx.help(); } }, 'How to use Borderless') : null,
       h('p', { class: 'hint' }, 'Everything here is saved in this browser only and shared with the desktop layout.'),
@@ -764,6 +774,7 @@ export async function startMobile(ctx) {
       icon(TAB_ICON[k]), h('span', { class: 'tl' }, t))));
   }
   function go(tab) {
+    if (tab !== U.tab) landing.noteFirst(tab);
     if (location.hash.slice(1) !== tab) location.hash = tab; else route();
   }
   /** Re-renders the open tab in place, keeping focus and scroll (search typing, toggles). */
@@ -846,7 +857,7 @@ export async function startMobile(ctx) {
     if (areaOf(hand.view) === 'opportunities') U.opp = hand.view;
     if (areaOf(hand.view) === 'intelligence') U.intel = hand.view;
     history.replaceState(null, '', '#' + encodeURIComponent(hand.sel && byId().has(hand.sel) ? hand.sel : U.tab));
-  }
+  } else if (!location.hash.slice(1) && landing.start()) history.replaceState(null, '', '#' + landing.start());
   route();
   if (hand) restore(hand);
 
@@ -865,6 +876,9 @@ export async function startMobile(ctx) {
   return {
     update,
     go,
+    root,
+    /** The view on screen, for the explain mode (helpmode.js). */
+    view: () => (U.tab === 'opportunities' ? U.opp : U.tab === 'intelligence' ? U.intel : U.tab),
     /** What to carry to the desktop layout when the breakpoint is crossed. */
     handoff() {
       const a = root.activeElement;

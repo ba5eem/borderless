@@ -234,6 +234,10 @@ dialog.settings::backdrop { background: var(--scrim); }
 .sform section, dialog.posting > * { padding: 0 18px; }
 .sform section { padding: 12px 18px 14px; border-top: 1px solid var(--line); }
 .shead { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 12px 18px; position: sticky; top: 0; z-index: 2; background: var(--bg); border-bottom: 1px solid var(--line); }
+/* Safari paints scrolled content over a sticky header inside a scrolling dialog unless the header has
+   its own layer (#179). The list is isolated so nothing in a card can stack above the header. */
+.shead { background-color: var(--bg); z-index: 5; transform: translateZ(0); -webkit-transform: translateZ(0); }
+dialog.newjobs .nlist, dialog.newjobs .nnote { position: relative; z-index: 0; isolation: isolate; }
 .shead h2:not(.h) { margin: 0; font-size: 18px; font-stretch: 85%; }
 .snote { margin: 10px 18px 0; padding: 6px 10px; background: var(--sel); color: var(--fg); font-size: 12.5px; }
 .sform h3 { margin-bottom: 6px; }
@@ -336,6 +340,9 @@ header .clear[disabled] { opacity: .45; cursor: default; }
 header .clear:not([disabled]) { border-color: var(--blue2); color: var(--blue); }
 .fnote { display: flex; gap: 12px; align-items: center; padding: 5px 14px; background: var(--note-bg); border-bottom: 1px solid var(--line); font-size: 12.5px; color: var(--fg2); flex: none; }
 .fnote[hidden] { display: none; }
+/* One fixed line: chips scroll sideways instead of wrapping, so the page below never moves (#194). */
+.fnote { height: 32px; box-sizing: border-box; white-space: nowrap; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.fnote .fchips { flex-wrap: nowrap !important; }
 .lk { border: 0; background: none; padding: 0; color: var(--blue); text-decoration: underline; font-size: inherit; }
 .lk.sm { font-size: 11.5px; }
 
@@ -643,3 +650,29 @@ html.mb input.inp { height: 40px; }
 html.mb .row .inp { min-width: 0; flex-basis: 100%; }
 html.mb .runbar .sg { min-height: 30px; height: auto; }
 html.mb .runbar .spark { display: none; }
+
+/* Start page offer (web/landing.js, #181) */
+.startpage-offer { position: fixed; z-index: 900; left: 50%; bottom: calc(72px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); width: min(420px, calc(100vw - 24px));
+  background: var(--panel); color: var(--fg); border: 1px solid var(--line2); box-shadow: 0 10px 30px rgba(0, 0, 0, .45); padding: 12px 14px; font-size: 13px; line-height: 1.45; }
+.startpage-offer p { margin: 0; } .startpage-offer p.mut { margin-top: 6px; font-size: 11.5px; }
+.startpage-offer .row { display: flex; gap: 8px; margin-top: 10px; }
+.startpage-offer .primary { background: var(--blue); color: var(--bg); border-color: var(--blue); font-weight: 600; }
+
+/* Explain mode (web/helpmode.js, #175) */
+.helpmode-btn { min-width: 28px; font-weight: 700; }
+.helpmode-btn[aria-pressed=true] { background: var(--blue); color: var(--bg); border-color: var(--blue); }
+html.helpmode, html.helpmode * { cursor: help !important; }
+.helpmode-lit { outline: 2px dashed var(--blue) !important; outline-offset: 2px; }
+.helpmode-banner { position: fixed; z-index: 950; top: 10px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: center;
+  max-width: calc(100vw - 20px); padding: 8px 12px; background: var(--panel); color: var(--fg); border: 1px solid var(--blue); box-shadow: 0 8px 24px rgba(0, 0, 0, .4); font-size: 13px; }
+.helpmode-banner[hidden] { display: none; }
+dialog.helpmode-dlg { width: min(560px, 94vw); }
+dialog.helpmode-dlg .helpmode-body { padding: 4px 18px 16px; font-size: 13.5px; line-height: 1.55; color: var(--fg2); }
+dialog.helpmode-dlg, dialog.helpmode-dlg * { cursor: auto !important; }
+dialog.helpmode-dlg button { cursor: pointer !important; }
+
+/* A popup keeps its scrolling to itself (#195): the end of a dialog's list never scrolls the page
+   behind it, and the page is held still while a modal dialog is open. */
+dialog { overscroll-behavior: contain; }
+dialog > * { overscroll-behavior: contain; }
+html:has(dialog[open]:modal), html:has(dialog[open]:modal) body { overflow: hidden; }

@@ -211,7 +211,7 @@ export function createOwner({ companyName, selectCompany, reloadPulse, uploadLab
           h('span', { class: 'mut' }, bits),
           h('span', { class: 'acts' },
             e.removed_at ? h('button', { class: 'jb', type: 'button', onclick: () => act(() => api('POST', `/api/admin/companies/${id}/restore`, {}), `Restored ${e.name ?? e.id}.`) }, 'Restore') : null,
-            e.worldwide ? h('button', { class: 'jb', type: 'button', onclick: () => act(() => api('POST', `/api/admin/companies/${id}/worldwide-clear`, {}), 'Your check was undone; the seed evidence shows again.') }, 'Undo check') : null));
+            e.worldwide ? h('button', { class: 'jb', type: 'button', onclick: () => act(() => api('POST', `/api/admin/companies/${id}/worldwide-clear`, {}), 'Your check was undone; the original evidence shows again.') }, 'Undo check') : null));
       })));
   }
 

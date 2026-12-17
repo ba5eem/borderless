@@ -83,6 +83,27 @@ export function issueFor(job, reason, note, { site = '' } = {}) {
   };
 }
 
+export const FEEDBACK_KINDS = { bug: 'Bug', idea: 'Idea', question: 'Question' };
+export const MAX_FEEDBACK = 5000;
+
+/** The GitHub issue for a new issue written in the app (#176). Pure; throws BadInput. */
+export function feedbackIssue(input) {
+  const title = clip(input?.title, 120);
+  if (title.length < 4) throw new BadInput('Give the issue a short title');
+  if (input.body !== undefined && typeof input.body !== 'string') throw new BadInput('body is text');
+  const text = String(input.body ?? '').replace(/\r/g, '').trim();
+  if (text.length > MAX_FEEDBACK) throw new BadInput(`Keep the description under ${MAX_FEEDBACK} characters`);
+  const kind = Object.hasOwn(FEEDBACK_KINDS, input.kind) ? input.kind : 'idea';
+  const page = clip(input.page, 200).replace(/[`<>]/g, '');
+  const body = [
+    text || '_No description._',
+    '',
+    '---',
+    `Filed from the app (${FEEDBACK_KINDS[kind].toLowerCase()})${page ? ` on \`${page}\`` : ''} by a signed-in user.`,
+  ].join('\n');
+  return { title, body, labels: ['from-app', 'feedback', `feedback:${kind}`] };
+}
+
 export function createReports(db, { token = process.env.GITHUB_TOKEN, repo = process.env.GITHUB_REPO || DEFAULT_REPO, site = process.env.SITE_URL || '', fetchFn = fetch, log = console.error, waitMs = 20_000, pollMs = 250, staleMs = 60_000 } = {}) {
   const configured = !!token && REPO_RE.test(repo);
   const headers = { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28', 'user-agent': 'borderless-reports' };
@@ -221,6 +242,28 @@ export function createReports(db, { token = process.env.GITHUB_TOKEN, repo = pro
     }
   }
 
+  /**
+   * A new issue written in the app by a signed-in user (#176): a title, a description and the
+   * page it was written from. Filed with the server's token, so the token never reaches a browser.
+   */
+  async function feedback(session, input) {
+    const issue = feedbackIssue(input);
+    if (!configured) throw new Unavailable('Filing issues is not set up on this server');
+    let res, data = null;
+    try {
+      res = await fetchFn(`https://api.github.com/repos/${repo}/issues`, {
+        method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(issue), signal: AbortSignal.timeout(15_000),
+      });
+      data = await res.json().catch(() => null);
+    } catch (err) {
+      log(`feedback: GitHub could not be reached: ${err.message}`);
+      throw new Unavailable('GitHub could not be reached');
+    }
+    if (res.ok && data?.number) return { issue: { number: data.number, url: data.html_url } };
+    log(`feedback: GitHub answered ${res.status}: ${String(data?.message ?? '').slice(0, 200)}`);
+    throw new Unavailable(`GitHub refused the issue (${res.status})`);
+  }
+
   // The repository the app's pre-filled issues go to: the configured one when it is valid.
-  return { report, configured, repo: REPO_RE.test(repo) ? repo : DEFAULT_REPO };
+  return { report, feedback, configured, repo: REPO_RE.test(repo) ? repo : DEFAULT_REPO };
 }

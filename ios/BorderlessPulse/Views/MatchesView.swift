@@ -19,8 +19,8 @@ struct MatchesView: View {
         let since = store.pulse?.trackingSince ?? ""
         let rows = all.filter { r in
             switch elig { case "yes": if r.b.you != .yes { return false }; case "maybe": if r.b.you != .maybe { return false }; case "all": break; default: if r.b.you == .no { return false } }
-            if hideApplied && store.mine.applied.contains(r.p.id) { return false }
-            if !showHidden && store.mine.hidden.contains(r.p.id) { return false }
+            if hideApplied && store.marks.applied.contains(r.p.id) { return false }
+            if !showHidden && store.marks.hidden.contains(r.p.id) { return false }
             if newOnly && !(r.p.firstSeen > since) { return false }
             return true
         }.sorted(by: order)
@@ -80,8 +80,9 @@ struct MatchesView: View {
         .sheet(item: $posting) { p in PostingSheet(p: p).presentationDetents([.medium, .large]) }
     }
 
+    private static let rank: [Elig: Int] = [.yes: 0, .maybe: 1, .no: 2]
     private func order(_ a: Row, _ b: Row) -> Bool {
-        let rank: [Elig: Int] = [.yes: 0, .maybe: 1, .no: 2]
+        let rank = Self.rank
         switch sort {
         case "new": return a.p.firstSeen != b.p.firstSeen ? a.p.firstSeen > b.p.firstSeen : a.p.id > b.p.id
         case "company": return (store.byId[a.p.companies[0]]?.name ?? "") < (store.byId[b.p.companies[0]]?.name ?? "")
@@ -96,7 +97,7 @@ struct JobCard: View {
     let b: AppStore.Badges
     let read: () -> Void
     var body: some View {
-        let ap = store.mine.applied.contains(p.id), hid = store.mine.hidden.contains(p.id)
+        let ap = store.marks.applied.contains(p.id), hid = store.marks.hidden.contains(p.id)
         let c = store.byId[p.companies[0]]
         let type = p.title.range(of: #"\bcontract(or)?\b"#, options: [.regularExpression, .caseInsensitive]) != nil ? "Contract"
             : p.title.range(of: #"\bpart[- ]time\b"#, options: [.regularExpression, .caseInsensitive]) != nil ? "Part-time" : nil
@@ -121,15 +122,8 @@ struct JobCard: View {
                 Text("· " + fmtDay(p.firstSeen)).font(T.mono(12)).foregroundStyle(T.mut)
             }
             EligRow(b: b).padding(.top, 2)
-            HStack(spacing: 6) {
-                ActionButton(title: "Read", systemImage: "doc.text", action: read)
-                ActionButton(title: "Éleve") {}
-                Spacer()
-                ActionButton(title: ap ? "Applied" : "Mark applied", systemImage: "checkmark", on: ap) { if ap { store.mine.applied.remove(p.id) } else { store.mine.applied.insert(p.id) } }
-                ActionButton(title: nil, systemImage: hid ? "eye" : "eye.slash") { if hid { store.mine.hidden.remove(p.id) } else { store.mine.hidden.insert(p.id) } }
-                    .accessibilityLabel(hid ? "Unhide" : "Hide")
-            }
-            .padding(.top, 4)
+            JobActions(id: p.id, title: p.title, company: p.companies.compactMap { store.byId[$0]?.name }.joined(separator: " / "), read: read)
+                .padding(.top, 4)
         }
         .padding(.horizontal, T.pad).padding(.vertical, 12)
         .background(ap ? Color(hex: 0x121B22) : .clear).opacity(hid ? 0.55 : 1)
@@ -160,11 +154,9 @@ struct PostingSheet: View {
                 EligRow(b: b)
                 Text("Where this role can be done from has not been checked. The badges come from the location line only; the full posting often narrows it (time zones, payroll countries).")
                     .font(T.sans(13)).foregroundStyle(T.fg2).padding(.top, 6)
-                FlowRow(spacing: 6) {
-                    if let u = j?.url, let url = URL(string: u) { ActionButton(title: "Apply on job board", systemImage: "arrow.up.right") { openURL(url) } }
-                    ActionButton(title: "Open in Éleve") {}
-                    ActionButton(title: "Company profile") { dismiss(); store.open(p.companies[0]) }
-                }.padding(.top, 8)
+                JobActions(id: p.id, title: p.title, company: p.companies.compactMap { store.byId[$0]?.name }.joined(separator: " / "), url: j?.url)
+                    .padding(.top, 8)
+                ActionButton(title: "Company profile") { dismiss(); store.open(p.companies[0]) }
             }
             .padding(T.pad)
         }

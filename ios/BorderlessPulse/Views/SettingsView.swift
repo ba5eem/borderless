@@ -5,6 +5,9 @@ struct SettingsView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var stackText = ""
+    @State private var code = ""
+    @State private var keyText = ""
+    @State private var keyNote = ""
 
     var body: some View {
         let profile = store.mine.profile
@@ -40,17 +43,90 @@ struct SettingsView: View {
                         .padding(.horizontal, 10).frame(height: 44).background(T.bg).overlay(Rectangle().strokeBorder(T.line2))
                         .onSubmit { store.mine.profile.stack = stackText.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty } }
                 }
-                VStack(alignment: .leading, spacing: 6) {
-                    Lbl("Claude", small: true)
-                    Text("With your API key, Claude checks where each role can be done from and scores it against your profile. Not in this preview build yet.")
-                        .font(T.sans(13)).foregroundStyle(T.mut)
-                }
-                Hint("Saved on this device only.")
+                claudeSection
+                accountSection
+                if store.account.isAdmin { researchSection }
+                Hint("Your profile and marks are saved on this device only.")
             }
             .padding(T.pad)
         }
         .background(T.panel)
         .onAppear { stackText = profile.stack.joined(separator: ", ") }
+        .task { await store.account.refresh() }
         .presentationDetents([.large])
+    }
+
+    private func field(_ text: Binding<String>, _ prompt: String, secure: Bool = false) -> some View {
+        Group {
+            if secure { SecureField("", text: text, prompt: Text(prompt).foregroundStyle(T.mut)) }
+            else { TextField("", text: text, prompt: Text(prompt).foregroundStyle(T.mut)) }
+        }
+        .font(T.sans(16)).textInputAutocapitalization(.never).autocorrectionDisabled()
+        .padding(.horizontal, 10).frame(height: 44).background(T.bg).overlay(Rectangle().strokeBorder(T.line2))
+    }
+
+    /// ✦ Claude: your own API key, in the Keychain on this phone only.
+    private var claudeSection: some View {
+        let a = store.account
+        return VStack(alignment: .leading, spacing: 8) {
+            Lbl("✦ Claude", small: true)
+            Text(a.claudeKeySaved ? "Key saved in this phone’s Keychain. It goes only to Anthropic, never to Borderless." : "Add your Anthropic API key. It is kept in this phone’s Keychain and sent only to Anthropic.")
+                .font(T.sans(13)).foregroundStyle(T.mut)
+            field($keyText, a.claudeKeySaved ? "Replace key (sk-ant-…)" : "sk-ant-…", secure: true)
+            HStack(spacing: 6) {
+                ActionButton(title: "Save key", systemImage: "key") { a.saveClaudeKey(keyText); keyText = ""; keyNote = a.claudeKeySaved ? "Saved." : "Removed." }
+                if a.claudeKeySaved {
+                    ActionButton(title: "Test") { Task { keyNote = await a.testClaudeKey() } }
+                    ActionButton(title: "Remove") { a.saveClaudeKey(""); keyNote = "Removed." }
+                }
+            }
+            if !keyNote.isEmpty { Text(keyNote).font(T.mono(12)).foregroundStyle(T.fg2) }
+        }
+    }
+
+    /// Sign in with the web app's email code.
+    private var accountSection: some View {
+        @Bindable var a = store.account
+        return VStack(alignment: .leading, spacing: 8) {
+            Lbl("Account", small: true)
+            if a.signedIn {
+                Text(a.isAdmin ? "Signed in as the admin." : "Signed in.").font(T.sans(14))
+                ActionButton(title: "Sign out", systemImage: "rectangle.portrait.and.arrow.right") { Task { await a.signOut() } }
+            } else if a.step == .email {
+                field($a.email, "you@example.com").keyboardType(.emailAddress).textContentType(.emailAddress)
+                ActionButton(title: a.busy ? "Sending…" : "Email me a sign-in code", systemImage: "envelope") { Task { await a.sendCode() } }
+            } else {
+                field($code, "6-digit code").keyboardType(.numberPad).textContentType(.oneTimeCode)
+                HStack(spacing: 6) {
+                    ActionButton(title: a.busy ? "Checking…" : "Sign in", systemImage: "checkmark") { Task { await a.verify(code); code = "" } }
+                    ActionButton(title: "Use another address") { a.step = .email }
+                }
+            }
+            if !a.note.isEmpty { Text(a.note).font(T.mono(12)).foregroundStyle(T.fg2) }
+        }
+    }
+
+    /// MCP research providers (HiringCafe and the others): the admin only, checked by the server too.
+    private var researchSection: some View {
+        let a = store.account
+        return VStack(alignment: .leading, spacing: 8) {
+            Lbl("Research · MCP (admin)", small: true)
+            if a.providers.isEmpty { Text("No providers loaded.").font(T.sans(13)).foregroundStyle(T.mut) }
+            ForEach(a.providers) { p in
+                HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(p.name).font(T.sans(14, .semibold))
+                        Text([p.lastStatus.map { "last check: \($0)" }, p.lastCheckAt.map { fmtDay(String($0.prefix(10))) }].compactMap { $0 }.joined(separator: " · "))
+                            .font(T.mono(11)).foregroundStyle(T.mut)
+                    }
+                    Spacer()
+                    ActionButton(title: "Test") { Task { await a.test(p) } }
+                    Toggle("", isOn: Binding(get: { p.enabled }, set: { on in Task { await a.setEnabled(p, on) } })).labelsHidden().tint(T.blue)
+                }
+                .padding(.vertical, 4)
+            }
+            Text("Research runs use your Claude key with each provider’s MCP server. Start a run from the web app; results show in its New jobs list.")
+                .font(T.sans(12.5)).foregroundStyle(T.mut)
+        }
     }
 }

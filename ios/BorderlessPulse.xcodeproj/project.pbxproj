@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		9F4E3A72B73DE0F841A0051F /* Account.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A556B7C641C7782885B8190 /* Account.swift */; };
 		C88A508D365DE2E78A65B852 /* App.swift in Sources */ = {isa = PBXBuildFile; fileRef = 78D22E568110F8DC4ABD529E /* App.swift */; };
 		A1F11F5C427CC1B3C39D12D3 /* Categories.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2A3975193007BE5D153BA18 /* Categories.swift */; };
 		7FCA99F642FA2B3B5E5281AC /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = C22586ABB49CABC9DB8DB398 /* Models.swift */; };
@@ -15,6 +16,7 @@
 		838086257F85A3779D3875E5 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = BDDE7558A6403A54860ADEA3 /* Theme.swift */; };
 		4871C3E98EDD9C9C8EBCA248 /* CompanyView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E54DC64DD70D0F228CCBDC33 /* CompanyView.swift */; };
 		C1E4FD6A1C33DFA0CAAC5501 /* Components.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F9A4AC51F713056EB8FF110 /* Components.swift */; };
+		60596EDE12490159E479FF36 /* JobActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 97DD83EA88FAFED5711720EA /* JobActions.swift */; };
 		88F52518FC0F10A6003E1332 /* MatchesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D74AB7251350C1ABF3E5BC2A /* MatchesView.swift */; };
 		AF54F145A44F5811FB039ABA /* MatrixView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DD491163037E946C2A2FCAF /* MatrixView.swift */; };
 		00CA4CE52A94D0BF78EFF812 /* PulseView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 439AD444015B5DA443F62A30 /* PulseView.swift */; };
@@ -26,6 +28,7 @@
 /* Begin PBXFileReference section */
 		D2A57DC1D883FD21FB995169 /* BorderlessPulse.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = BorderlessPulse.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		2F301B82F7840B0ACF30666A /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		9A556B7C641C7782885B8190 /* Account.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Account.swift; sourceTree = "<group>"; };
 		78D22E568110F8DC4ABD529E /* App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App.swift; sourceTree = "<group>"; };
 		E2A3975193007BE5D153BA18 /* Categories.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Categories.swift; sourceTree = "<group>"; };
 		C22586ABB49CABC9DB8DB398 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
@@ -34,6 +37,7 @@
 		BDDE7558A6403A54860ADEA3 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		E54DC64DD70D0F228CCBDC33 /* CompanyView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanyView.swift; sourceTree = "<group>"; };
 		8F9A4AC51F713056EB8FF110 /* Components.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components.swift; sourceTree = "<group>"; };
+		97DD83EA88FAFED5711720EA /* JobActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JobActions.swift; sourceTree = "<group>"; };
 		D74AB7251350C1ABF3E5BC2A /* MatchesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MatchesView.swift; sourceTree = "<group>"; };
 		0DD491163037E946C2A2FCAF /* MatrixView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MatrixView.swift; sourceTree = "<group>"; };
 		439AD444015B5DA443F62A30 /* PulseView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PulseView.swift; sourceTree = "<group>"; };
@@ -63,6 +67,7 @@
 		75D0DFDF086E5CFC0ABEE85B /* BorderlessPulse */ = {
 			isa = PBXGroup;
 			children = (
+				9A556B7C641C7782885B8190 /* Account.swift */,
 				78D22E568110F8DC4ABD529E /* App.swift */,
 				E2A3975193007BE5D153BA18 /* Categories.swift */,
 				C22586ABB49CABC9DB8DB398 /* Models.swift */,
@@ -88,6 +93,7 @@
 			children = (
 				E54DC64DD70D0F228CCBDC33 /* CompanyView.swift */,
 				8F9A4AC51F713056EB8FF110 /* Components.swift */,
+				97DD83EA88FAFED5711720EA /* JobActions.swift */,
 				D74AB7251350C1ABF3E5BC2A /* MatchesView.swift */,
 				0DD491163037E946C2A2FCAF /* MatrixView.swift */,
 				439AD444015B5DA443F62A30 /* PulseView.swift */,
@@ -166,6 +172,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				9F4E3A72B73DE0F841A0051F /* Account.swift in Sources */,
 				C88A508D365DE2E78A65B852 /* App.swift in Sources */,
 				A1F11F5C427CC1B3C39D12D3 /* Categories.swift in Sources */,
 				7FCA99F642FA2B3B5E5281AC /* Models.swift in Sources */,
@@ -174,6 +181,7 @@
 				838086257F85A3779D3875E5 /* Theme.swift in Sources */,
 				4871C3E98EDD9C9C8EBCA248 /* CompanyView.swift in Sources */,
 				C1E4FD6A1C33DFA0CAAC5501 /* Components.swift in Sources */,
+				60596EDE12490159E479FF36 /* JobActions.swift in Sources */,
 				88F52518FC0F10A6003E1332 /* MatchesView.swift in Sources */,
 				AF54F145A44F5811FB039ABA /* MatrixView.swift in Sources */,
 				00CA4CE52A94D0BF78EFF812 /* PulseView.swift in Sources */,

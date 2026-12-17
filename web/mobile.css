@@ -28,7 +28,7 @@ svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-widt
 .shell { min-height: 100dvh; padding-bottom: calc(var(--tab) + var(--sab)); padding-left: var(--sal); padding-right: var(--sar); }
 .view { animation: vin .16s ease-out; }
 @keyframes vin { from { opacity: 0; transform: translateY(4px); } }
-.tabbar { position: fixed; z-index: 20; left: 0; right: 0; bottom: 0; height: calc(var(--tab) + var(--sab)); padding: 0 var(--sar) var(--sab) var(--sal);
+.tabbar { position: fixed; z-index: 35; left: 0; right: 0; bottom: 0; height: calc(var(--tab) + var(--sab)); padding: 0 var(--sar) var(--sab) var(--sal);
   display: grid; grid-template-columns: repeat(4, 1fr); background: var(--bar); border-top: 1px solid var(--line); }
 .tabbar button { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; color: var(--mut);
   font: 500 10px/1 var(--mono); letter-spacing: .07em; text-transform: uppercase; }
@@ -78,7 +78,7 @@ select.se { height: 40px; width: 100%; padding: 0 8px; background: var(--panel);
 .frow { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; align-items: center; }
 .clear { margin-left: auto; height: 34px; padding: 0 4px; color: var(--blue); font-size: 13px; }
 .clear:disabled { color: var(--mut2); }
-.fnote { display: flex; align-items: center; gap: 8px; padding: 8px var(--pad); background: #121B26; border-bottom: 1px solid var(--line); font-size: 12.5px; color: var(--fg2); }
+.fnote { display: flex; align-items: center; gap: 8px; height: 48px; box-sizing: border-box; padding: 0 var(--pad); background: #121B26; border-bottom: 1px solid var(--line); font-size: 12.5px; color: var(--fg2); }
 .fnote span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fnote button { color: var(--blue); height: 32px; }
 
@@ -240,7 +240,8 @@ a.ab { text-decoration: none; } .ab.apply { color: var(--blue); border-color: va
 .feed .c { color: var(--mut); font-size: 12px; }
 
 /* ---------- company profile (full screen) ---------- */
-.prof { position: fixed; inset: 0; z-index: 30; background: var(--bg); overflow-y: auto; overscroll-behavior: contain; padding: 0 var(--sar) calc(24px + var(--sab)) var(--sal);
+/* Stops above the tab bar, which stays on top, so every area is one tap away from a profile (#180). */
+.prof { position: fixed; inset: 0 0 calc(var(--tab) + var(--sab)) 0; z-index: 30; background: var(--bg); overflow-y: auto; overscroll-behavior: contain; padding: 0 var(--sar) 24px var(--sal);
   transform: translateX(100%); visibility: hidden; transition: transform .24s cubic-bezier(.2, .8, .2, 1), visibility 0s linear .24s; }
 .prof.open { transform: none; visibility: visible; transition: transform .24s cubic-bezier(.2, .8, .2, 1), visibility 0s; }
 .pbar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 8px; padding: calc(var(--sat) + 8px) var(--pad) 8px 6px; background: var(--bg); border-bottom: 1px solid var(--line); }
@@ -317,7 +318,7 @@ textarea.note { width: 100%; min-height: 64px; margin-top: 8px; background: var(
 /* sheets (settings, posting) */
 .scrim { position: fixed; inset: 0; z-index: 40; background: rgba(5, 8, 12, .6); opacity: 0; visibility: hidden; transition: opacity .2s, visibility 0s linear .2s; }
 .scrim.open { opacity: 1; visibility: visible; transition: opacity .2s; }
-.sheet { position: fixed; z-index: 41; left: 0; right: 0; bottom: 0; max-height: 88dvh; overflow-y: auto; background: var(--panel); border-top: 1px solid var(--line2);
+.sheet { overscroll-behavior: contain; position: fixed; z-index: 41; left: 0; right: 0; bottom: 0; max-height: 88dvh; overflow-y: auto; background: var(--panel); border-top: 1px solid var(--line2);
   padding: 0 calc(var(--pad) + var(--sar)) calc(20px + var(--sab)) calc(var(--pad) + var(--sal)); transform: translateY(100%); visibility: hidden;
   transition: transform .24s cubic-bezier(.2, .8, .2, 1), visibility 0s linear .24s; }
 .sheet.open { transform: none; visibility: visible; transition: transform .24s cubic-bezier(.2, .8, .2, 1), visibility 0s; }
@@ -378,3 +379,24 @@ textarea.note { width: 100%; min-height: 64px; margin-top: 8px; background: var(
 @media (max-width: 419px) { .brand { font-size: 17px; } .brand + .cnt { display: none; } }
 .bar .row .brand { overflow: hidden; } /* never under the header buttons */
 @media (max-width: 359px) { .brand { font-size: 16px; } .bar .row .brand span { display: none; } }
+
+/* ---------- match the iOS app (#182, #183) ---------- */
+/* Headers scroll away with the page, as in the Swift app; only the matrix column header stays pinned. */
+.bar { position: relative; z-index: auto; }
+/* The iOS tab bar: 49pt above the home indicator, tinted icon and label, no box or rule on the
+   selected tab, a hairline on top over the bar colour. */
+.tabbar { --tab: 49px; height: calc(49px + var(--sab)); background: color-mix(in srgb, var(--bar) 94%, transparent);
+  -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px); border-top: .5px solid var(--line2); }
+.tabbar button { gap: 3px; justify-content: flex-start; padding-top: 6px; color: var(--mut);
+  font: 500 10px/1.1 -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Archivo', sans-serif; letter-spacing: .1px; text-transform: none; }
+.tabbar button svg.i { width: 24px; height: 24px; }
+.tabbar button[aria-current=page] { color: var(--blue); background: none; }
+.tabbar button[aria-current=page]::before { content: none; }
+.tabbar .badge { top: 2px; left: calc(50% + 6px); min-width: 18px; text-align: center; font: 600 11px/18px -apple-system, BlinkMacSystemFont, sans-serif; padding: 0 5px; border-radius: 9px; background: var(--red); color: #fff; }
+.shell { padding-bottom: calc(49px + var(--sab)); }
+.prof { bottom: calc(49px + var(--sab)); }
+
+/* Explain mode (web/helpmode.js, #175): the shadow root gets its own cursor and outline. */
+:host(.helpmode) * { cursor: help !important; }
+.helpmode-lit { outline: 2px dashed var(--blue) !important; outline-offset: 2px; }
+.ib.helpmode-btn[aria-pressed=true] { color: var(--bg); background: var(--blue); border-color: var(--blue); }

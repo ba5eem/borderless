@@ -73,7 +73,8 @@ export function createMatches(ctx) {
       line('Where', 'Eligibility: whether you can be hired from where you are. Checked by Claude or the owner, or read from the location line.', why.text, ' ', h('span', { class: 'mut' }, why.evidence, ' · ', why.srcText)),
       line('Posting', 'Facts read from the posting itself, no AI', facts.known.length ? facts.known.join(' · ') : 'Nothing read yet.',
         facts.missing.length ? h('span', { class: 'mut' }, ` · Not stated: ${facts.missing.join(', ')}`) : null, !facts.loaded ? h('span', { class: 'mut' }, ' · loading…') : null),
-      line('You asked', 'Your preferences from ✦ Settings: role types, title words, stack', prefs.join(' · ')),
+      line('You asked', 'From your ⚙ Preferences: role types, title words, skills and stack', prefs.join(' · '), ' ',
+        ctx.openPrefs ? h('button', { class: 'lk sm', type: 'button', onclick: () => ctx.openPrefs() }, 'Edit in Preferences') : null),
       line('Claude', 'Model judgment: Claude’s reading of the posting against your profile. An opinion, not a fact.', ...[model].flat()));
   }
 

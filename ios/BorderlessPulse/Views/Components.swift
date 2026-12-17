@@ -19,7 +19,7 @@ struct Tag: View {
         let (t, c, dashed): (String, Color, Bool) = {
             switch kind {
             case .real: return ("Real", T.blue, false)
-            case .seed: return ("Seed · unverified", T.gold, false)
+            case .seed: return ("Unverified", T.gold, false)
             case .unknown: return ("Unknown", T.mut, true)
             case .sample: return ("Sample", Color(hex: 0xF2B8A0), false)
             }
@@ -327,16 +327,27 @@ struct ActionButton: View {
     let title: String?
     var systemImage: String? = nil
     var on = false
+    var tint: Color? = nil
     let action: () -> Void
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                if let systemImage { Image(systemName: systemImage).font(.system(size: 13)) }
-                if let title { Text(title).font(T.sans(13)) }
-            }
-            .foregroundStyle(on ? T.green2 : T.fg2).padding(.horizontal, 10).frame(minWidth: 36, minHeight: 34)
-            .background(T.panel).overlay(Rectangle().strokeBorder(on ? T.greenLine : T.line2))
+        Button(action: action) { ActionLabel(title: title, systemImage: systemImage, on: on, tint: tint) }
+            .buttonStyle(.plain)
+    }
+}
+
+/// The look of an action button, also used as a Menu label.
+struct ActionLabel: View {
+    let title: String?
+    var systemImage: String? = nil
+    var on = false
+    var tint: Color? = nil
+    var body: some View {
+        HStack(spacing: 6) {
+            if let systemImage { Image(systemName: systemImage).font(.system(size: 13)) }
+            if let title { Text(title).font(T.sans(13)).lineLimit(1) }
         }
-        .buttonStyle(.plain)
+        .foregroundStyle(on ? T.green2 : tint ?? T.fg2).padding(.horizontal, 10).frame(minWidth: 36, minHeight: 34)
+        .background(T.panel).overlay(Rectangle().strokeBorder(on ? T.greenLine : tint?.opacity(0.6) ?? T.line2))
+        .contentShape(Rectangle())
     }
 }

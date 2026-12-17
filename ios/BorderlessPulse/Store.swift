@@ -29,11 +29,41 @@ struct Mine: Codable {
     var profile = Profile()
 }
 
+/// What you did with each role (web/tracker.js): applied, saved, hidden or reported, and prep time.
+/// Kept apart from `Mine` (#186) so marking a role does not redraw every view that reads your
+/// profile or watchlist, which made the check mark stutter in long lists.
+struct Marks: Codable {
+    struct Prep: Codable, Equatable { var seconds: Double = 0; var since: Date? = nil }
+    var applied: Set<Int> = []
+    var saved: Set<Int> = []
+    var hidden: Set<Int> = []
+    var reported: [Int: String] = [:]   // posting id → reason
+    var prep: [Int: Prep] = [:]
+
+    init() {}
+    init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        applied = try c.decodeIfPresent(Set<Int>.self, forKey: .applied) ?? []
+        saved = try c.decodeIfPresent(Set<Int>.self, forKey: .saved) ?? []
+        hidden = try c.decodeIfPresent(Set<Int>.self, forKey: .hidden) ?? []
+        reported = try c.decodeIfPresent([Int: String].self, forKey: .reported) ?? [:]
+        prep = try c.decodeIfPresent([Int: Prep].self, forKey: .prep) ?? [:]
+    }
+    /// Seconds of prep for a role, including a timer that is running now.
+    func prepSeconds(_ id: Int, now: Date = Date()) -> Double {
+        guard let p = prep[id] else { return 0 }
+        return p.seconds + (p.since.map { now.timeIntervalSince($0) } ?? 0)
+    }
+}
+
 enum Tab: String, CaseIterable, Hashable { case pulse, matrix, matches, watchlist }
 
 @Observable
 final class AppStore {
     static let base = URL(string: "https://borderless.cyclebyte.dev")!
+
+    /// Sign-in, Claude key and the admin's MCP research (#188).
+    let account = Account()
 
     // data
     var pulse: Pulse?
@@ -48,21 +78,27 @@ final class AppStore {
     var filters = Filters() { didSet { cache = nil } }
     var tab: Tab = .pulse
     var paths: [Tab: [String]] = [:]       // company ids pushed on each tab's stack
-    var mine = Mine() { didSet { save(); if oldValue.profile != mine.profile { passCache = nil; cache = nil } } }
+    var mine = Mine() { didSet { save(); if oldValue.profile != mine.profile { passCache = nil; cache = nil; candCache = nil; badgeCache = [:] } } }
+    var marks = Marks() { didSet { if let d = try? JSONEncoder().encode(marks) { UserDefaults.standard.set(d, forKey: "marks") } } }
 
     @ObservationIgnored private var cache: [Company]?
     @ObservationIgnored private var passCache: Set<Int>?
     @ObservationIgnored private var labelCache: [Int: WhereLabel] = [:]
+    @ObservationIgnored private var candCache: (key: [String], list: [Posting])?
+    @ObservationIgnored private var badgeCache: [Int: Badges] = [:]
+    @ObservationIgnored private var infoCache: [Int: PostingInfo] = [:]
 
     init() {
         if let d = UserDefaults.standard.data(forKey: "mine"), let m = try? JSONDecoder().decode(Mine.self, from: d) { mine = m }
-        else {
-            // Sample profile so a first launch shows matches; edit it in Settings.
-            mine.profile.categories = ["swe"]
-            mine.profile.stack = ["javascript", "nodejs", "react", "typescript", "sql"]
-            mine.profile.livesIn = "Philippines"
-            mine.profile.usAuthorized = true
+        // Earlier builds started with a sample profile tied to one country (#187). A profile still
+        // exactly that sample was never edited, so it goes back to the empty default: nothing is
+        // assumed about where you work from until you say so in Settings.
+        if mine.profile.livesIn == "Philippines" && mine.profile.stack == ["javascript", "nodejs", "react", "typescript", "sql"]
+            && mine.profile.categories == ["swe"] && mine.profile.usAuthorized {
+            mine.profile = Profile()
         }
+        if let d = UserDefaults.standard.data(forKey: "marks"), let m = try? JSONDecoder().decode(Marks.self, from: d) { marks = m }
+        else if !mine.applied.isEmpty || !mine.hidden.isEmpty { marks.applied = mine.applied; marks.hidden = mine.hidden } // from before Marks
     }
     private func save() { if let d = try? JSONEncoder().encode(mine) { UserDefaults.standard.set(d, forKey: "mine") } }
 
@@ -88,7 +124,7 @@ final class AppStore {
             self.companies = pulse.companies
             self.byId = Dictionary(uniqueKeysWithValues: pulse.companies.map { ($0.id, $0) })
             self.postings = posts
-            cache = nil; passCache = nil; labelCache = [:]
+            cache = nil; passCache = nil; labelCache = [:]; candCache = nil; badgeCache = [:]
         } catch {
             loadError = error.localizedDescription
         }
@@ -152,8 +188,12 @@ final class AppStore {
     /// Postings at the companies shown that pass the title filters (ai-ui.js candidates).
     func candidates(_ list: [Company]) -> [Posting] {
         if passCache == nil { passCache = Set(postings.filter { Rules.passesCodeFilter($0, mine.profile) }.map(\.id)) }
-        let ok = Set(list.map(\.id)), pass = passCache!
-        return postings.filter { pass.contains($0.id) && $0.companies.contains(where: ok.contains) }
+        let key = list.map(\.id)
+        if let c = candCache, c.key == key { return c.list }
+        let ok = Set(key), pass = passCache!
+        let out = postings.filter { pass.contains($0.id) && $0.companies.contains(where: ok.contains) }
+        candCache = (key, out)
+        return out
     }
 
     func label(_ id: Int, location: String?, workplace: String?) -> WhereLabel {
@@ -164,10 +204,36 @@ final class AppStore {
     }
     struct Badges { let label: WhereLabel; let ww: Elig; let here: Elig; let you: Elig }
     func badges(_ id: Int, location: String?, workplace: String?) -> Badges {
+        if let b = badgeCache[id] { return b }
         let l = label(id, location: location, workplace: workplace)
         var here = mine.profile; here.usAuthorized = false
-        return Badges(label: l, ww: l.scope == .worldwide ? .yes : l.scope == .unclear ? .maybe : .no,
+        let b = Badges(label: l, ww: l.scope == .worldwide ? .yes : l.scope == .unclear ? .maybe : .no,
                       here: Rules.eligibility(l, here), you: Rules.eligibility(l, mine.profile))
+        badgeCache[id] = b
+        return b
+    }
+
+    // MARK: what you do with a role (#186), as in the web app's job actions
+    func toggle(_ set: WritableKeyPath<Marks, Set<Int>>, _ id: Int) {
+        var m = marks
+        if m[keyPath: set].contains(id) { m[keyPath: set].remove(id) } else { m[keyPath: set].insert(id) }
+        marks = m
+    }
+    func togglePrep(_ id: Int) {
+        var m = marks, p = m.prep[id] ?? .init()
+        if let s = p.since { p.seconds += Date().timeIntervalSince(s); p.since = nil } else { p.since = Date() }
+        m.prep[id] = p
+        marks = m
+    }
+    func report(_ id: Int, _ reason: String) { var m = marks; m.reported[id] = reason; m.hidden.insert(id); marks = m }
+
+    /// A posting's link and full text (/api/postings/:id), for Apply and Éleve.
+    struct PostingInfo: Decodable { let url: String?; let description: String? }
+    func postingInfo(_ id: Int) async -> PostingInfo? {
+        if let i = infoCache[id] { return i }
+        guard let i: PostingInfo = try? await fetch("/api/postings/\(id)") else { return nil }
+        infoCache[id] = i
+        return i
     }
 
     var trackMonth: String { pulse?.trackingSince.map { String($0.prefix(7)) } ?? pulse?.months.last ?? "" }

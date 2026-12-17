@@ -84,7 +84,7 @@ export function createSetup(ctx) {
       h('button', { class: 'jb', type: 'button', title: 'Skip the setup and go to the results', onclick: () => close('skipped') }, 'Skip'));
     let body;
     if (step === 0) {
-      const inp = h('input', { class: 'inp', id: 'su-where', value: draft.livesIn, placeholder: 'e.g. Philippines, Germany, Brazil', autocomplete: 'country-name', oninput: (e) => { draft.livesIn = e.target.value; }, onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); next(); } } });
+      const inp = h('input', { class: 'inp', id: 'su-where', value: draft.livesIn, placeholder: 'e.g. Germany, Brazil, Canada', autocomplete: 'country-name', oninput: (e) => { draft.livesIn = e.target.value; }, onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); next(); } } });
       body = [h('h3', null, 'Where do you work from?'),
         h('p', { class: 'mut' }, 'Roles limited to somewhere else are marked as not open to you. Leave it empty and nothing is hidden for where it can be done from.'),
         h('label', { class: 'fld', for: 'su-where' }, h('span', { class: 'lbl' }, 'Country'), inp)];

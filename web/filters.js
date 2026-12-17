@@ -9,7 +9,7 @@ export const DEFAULT_PROFILE = {
   categories: [],                  // role categories you want (categories.js); none = every kind of role
   include: [],                     // extra words a title must contain one of; none = no word check
   exclude: ['intern', 'internship', 'working student'],
-  livesIn: '',                     // country you work from, e.g. "Philippines"; unset = nothing is ruled out by place
+  livesIn: '',                     // country you work from, e.g. "Germany"; unset = nothing is ruled out by place
   regions: [],                     // more regions you can be hired in; the country's own regions are added (regionsFor)
   usAuthorized: false,             // count US-only remote roles as "maybe" (citizen living abroad)
   scoreUnclear: true,              // also score roles whose location the posting doesn't state

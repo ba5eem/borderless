@@ -61,11 +61,18 @@ struct CompanyView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 let w = store.mine.watch.contains(c.id)
+                // No background of its own (#184): the toolbar already draws one (a capsule on
+                // iOS 26), so a square box here showed a square on an oval. The star carries the state.
                 Button { store.toggleWatch(c.id) } label: {
-                    HStack(spacing: 6) { Image(systemName: w ? "star.fill" : "star"); Text(w ? "Watching" : "Watch") }
-                        .font(T.sans(13, w ? .semibold : .regular)).foregroundStyle(w ? T.bg : T.fg2)
-                        .padding(.horizontal, 10).frame(height: 32).background(w ? T.gold : T.panel).overlay(Rectangle().strokeBorder(w ? T.gold : T.line2))
+                    HStack(spacing: 6) {
+                        Image(systemName: w ? "star.fill" : "star").foregroundStyle(w ? T.gold : T.fg2)
+                        Text(w ? "Watching" : "Watch").foregroundStyle(w ? T.gold : T.fg2)
+                    }
+                    .font(T.sans(14, w ? .semibold : .regular))
+                    .padding(.horizontal, 4)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
                 .accessibilityLabel(w ? "Stop watching" : "Watch")
             }
         }
@@ -260,13 +267,13 @@ struct CompanyView: View {
                     Picker2(label: "Role type", value: $roleCat, options: [("all", "Every role type · \(roles.count)")] + Categories.all.filter { cats[$0.key] != nil }.map { ($0.key, "\($0.label) · \(cats[$0.key]!)") })
                 }
                 VStack(spacing: 0) {
-                    ForEach(shown.prefix(lim)) { j in RoleRow(j: j) }
+                    ForEach(shown.prefix(lim)) { j in RoleRow(j: j, companyName: c.name) }
                 }
                 if shown.count > lim { moreButton("Show more · \(shown.count - lim) left") { lim += 50 } }
                 if remoteOnly && office > 0 { Hint("\(office) office or hybrid role\(office == 1 ? "" : "s") hidden.") }
                 if let closed = d?.closed, !closed.isEmpty {
                     moreButton("\(showClosed ? "Hide" : "Show") closed in 30 days (\(closed.count))") { showClosed.toggle() }
-                    if showClosed { ForEach(closed) { j in RoleRow(j: RoleItem(job: j)) } }
+                    if showClosed { ForEach(closed) { j in RoleRow(j: RoleItem(job: j), companyName: c.name) } }
                 }
                 if d == nil { Text("Loading posted dates and links…").font(T.mono(12)).foregroundStyle(T.mut) }
             }
@@ -314,8 +321,8 @@ struct RoleItem: Identifiable {
 struct RoleRow: View {
     @Environment(AppStore.self) private var store
     let j: RoleItem
+    var companyName = ""
     var body: some View {
-        let ap = store.mine.applied.contains(j.id)
         VStack(alignment: .leading, spacing: 5) {
             if let u = j.url, u.hasPrefix("http"), let url = URL(string: u) {
                 Link(destination: url) { (Text(j.title) + Text(" ↗").foregroundStyle(T.mut)).font(T.sans(14, .semibold)).foregroundStyle(T.blue).multilineTextAlignment(.leading) }
@@ -329,14 +336,9 @@ struct RoleRow: View {
                         .overlay(Rectangle().strokeBorder(j.state == "closed" ? T.redLine : j.state == "new" ? T.greenLine : T.goldLine))
                 }
             }
-            HStack(alignment: .bottom, spacing: 8) {
-                EligRow(b: store.badges(j.id, location: j.location, workplace: j.workplace), verify: false)
-                Spacer(minLength: 0)
-                if j.state != "closed" {
-                    ActionButton(title: "Éleve") {}
-                    ActionButton(title: ap ? "Applied" : nil, systemImage: "checkmark", on: ap) { if ap { store.mine.applied.remove(j.id) } else { store.mine.applied.insert(j.id) } }
-                        .accessibilityLabel(ap ? "Applied" : "Mark applied")
-                }
+            EligRow(b: store.badges(j.id, location: j.location, workplace: j.workplace), verify: false)
+            if j.state != "closed" {
+                JobActions(id: j.id, title: j.title, company: companyName, url: j.url).padding(.top, 2)
             }
         }
         .padding(.vertical, 11)

@@ -29,7 +29,7 @@ export function whereReason(label, profile, p = null) {
   if (l.scope === 'worldwide') text = 'Open worldwide.';
   else if (l.scope === 'unclear') text = 'The posting does not say where you can work from.';
   else if (l.scope === 'onsite_or_hybrid') text = `Office or hybrid${l.regions?.length ? ` in ${l.regions.join(', ')}` : ''}: not remote.`;
-  else if (!located(profile)) text = `Limited to ${placeText(l)} (set your country in ✦ Settings to check it).`;
+  else if (!located(profile)) text = `Limited to ${placeText(l)} (set your country in ⚙ Preferences to check it).`;
   else if (e === 'yes') text = `Limited to ${placeText(l)}, which includes where ${you}.`;
   else if (e === 'maybe') text = `Limited to ${placeText(l)}: counted as maybe because you can work for US employers.`;
   else text = `Limited to ${placeText(l)}; ${you}.`;

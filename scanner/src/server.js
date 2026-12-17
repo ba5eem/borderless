@@ -192,7 +192,7 @@ export function createServer(db, { webDir = WEB_DIR, auth = createAuth(db), admi
     const p = url.pathname;
     let m;
     try {
-      if (p.startsWith('/api/auth/') || p.startsWith('/api/admin/') || p.startsWith('/api/research/') || p === '/api/reports') return await ownerRoutes(req, p, send);
+      if (p.startsWith('/api/auth/') || p.startsWith('/api/admin/') || p.startsWith('/api/research/') || p === '/api/reports' || p === '/api/issues') return await ownerRoutes(req, p, send);
       if (req.method !== 'GET' && req.method !== 'HEAD') return send(405, { error: 'method not allowed' });
       if (p === '/health') {
         const h = await health(db);
@@ -340,6 +340,12 @@ export function createServer(db, { webDir = WEB_DIR, auth = createAuth(db), admi
     }
 
     if (!session) throw new HttpError(401, 'Sign in first');
+    // A new issue written in the app (#176): any signed-in user; filed with the server's token.
+    if (p === '/api/issues') {
+      if (!write) throw new HttpError(405, 'method not allowed');
+      if (!reportLimit(`f:${session.userId ?? session.id}`)) throw new HttpError(429, 'Too many issues this hour. Try again later.');
+      return send(201, await reports.feedback(session, body));
+    }
     if (p.startsWith('/api/research/')) return researchRoutes(req, p, body, session, send);
     if (session.role !== 'owner') throw new HttpError(403, 'Owner only');
     let m;

@@ -27,9 +27,12 @@ import { startMobile } from './mobile.js';
 import { createOpportunities } from './opportunities.js';
 import { createIntel, INTEL_VIEWS } from './intel.js';
 import { companyEvidence, evidenceShort } from './evidence.js';
-import { createNav, areaOf, viewFor, loadPrefs, popover, keepHandoff, takeHandoff, filtersFrom } from './nav.js';
+import { createNav, areaOf, viewFor, loadPrefs, popover, keepHandoff, takeHandoff, filtersFrom, AREA_VIEWS } from './nav.js';
 import { createSetup, startingWatch } from './setup.js';
 import { createPrefs } from './prefs.js';
+import { createLanding } from './landing.js';
+import { createHelpMode } from './helpmode.js';
+import { createIssueForm } from './issue.js';
 import { createSearches } from './searches.js';
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -56,7 +59,7 @@ const FLAGS = {
   merged_duplicate_rows: 'Merged from duplicate rows in the source list',
   website_uses_http: 'Website uses a legacy http:// URL',
 };
-const DEFAULT_STACK = []; // set yours in ✦ Settings; Borderless is not only for programmers (issue #62)
+const DEFAULT_STACK = []; // set yours in ⚙ Preferences; Borderless is not only for programmers (issue #62)
 
 // ---------- personal state, this browser only ----------
 const LEGACY = 'borderless.pulse.v1'; // milestone 4 kept these in localStorage
@@ -182,7 +185,7 @@ function buildHeader() {
   // Stack, size, remote model and job system fold into "Filters" (#147); the note under the
   // header still names every filter that is on.
   hdr.more = popover(['Filters', hdr.moreN], [
-    h('span', { title: 'Tech tags from the seed list' }, sel('Tech stack', 'fTech', [['all', 'Any stack'], ...techs.map((t) => [t, t])])),
+    h('span', { title: 'Tech tags on the company list' }, sel('Tech stack', 'fTech', [['all', 'Any stack'], ...techs.map((t) => [t, t])])),
     h('span', { title: 'Company size band (employees)' }, sel('Company size', 'fSize', [['all', 'Any size'], ...SIZES.map((s) => [s, s])])),
     h('span', { title: 'How the company says it works. Hybrid companies are not listed: Borderless is remote-only.' }, sel('Remote model', 'fRemote', REMOTE_FILTER)),
     h('span', { title: 'The job system applications go through (Greenhouse, Lever, Ashby…), from the board Borderless reads or the careers link' },
@@ -310,9 +313,9 @@ function matrix(list) {
     // The whole row opens the company (issue #59); the name stays a real button for keyboards.
     return h('tr', { 'data-co': c.id, class: (c.id === S.sel ? 'sel ' : '') + (mine.watch[c.id] ? 'w ' : '') + statusCls(c), onclick: (e) => { if (!e.target.closest('button, a')) select(c.id); } },
       h('th', { scope: 'row' }, h('button', { class: 'rn', onclick: () => select(c.id), title: `${c.name} · ${STATUS[c.status]?.label ?? 'status unknown'}${c.conf ? `, ${c.conf} confidence` : ''}. Click for details.` }, h('span', { class: 'cg' }), h('span', { class: 't' }, c.name), flagEl(c.hq))),
-      h('td', { class: 'pad', title: `${f.tip}. A longer bar is more recent. ${companyEvidence(c, P.asOf).notes.join(' ')}` }, h('div', { class: 'fr ' + f.cls }, h('span', { style: { width: f.w + '%' } })), h('div', { class: 'evy m' }, c.updated ? `${c.updated.slice(0, 4)}${c.conf ? ' · ' + c.conf : ''}` : c.status ? 'undated' : 'none')),
+      h('td', { class: 'pad', title: `${f.tip}. A longer bar is more recent. ${companyEvidence(c, P.asOf).notes.join(' ')}` }, h('div', { class: 'fr ' + f.cls }, h('span', { style: { width: f.w + '%' } }))),
       h('td', { class: 'c', title: c.size === 'unknown' ? 'Company size not known' : `Size: ${c.size} employees` }, pips(c.sizeIdx === 7 ? 0 : c.sizeIdx + 1, 7)),
-      h('td', { class: 'c', title: !mine.stack.length ? 'Add your stack in ✦ Settings to see the overlap' : c.tech.length ? `${c.overlap.length} of your stack tags: ${c.overlap.join(', ') || 'none'}` : 'No stack data for this company' }, pips(c.overlap.length, 4, 'op')),
+      h('td', { class: 'c', title: !mine.stack.length ? 'Add your skills in ⚙ Preferences to see the overlap' : c.tech.length ? `${c.overlap.length} of your stack tags: ${c.overlap.join(', ') || 'none'}` : 'No stack data for this company' }, pips(c.overlap.length, 4, 'op')),
       P.months.map((ym, i) => {
         if (!c.months) return h('td', { title: `${monLabel(ym)}: unknown. ${unknownTip(c)}` }, h('span', { class: 'hc unk' }));
         const n = c.monthTotals[i];
@@ -330,7 +333,7 @@ function matrix(list) {
           .map(([v, t]) => h('option', { value: v, selected: S.sort === v }, t))))),
     h('th', { scope: 'col', class: 'w8', title: 'How recent the evidence that the company hires worldwide is. Full bar = this year; short bar = years old.' }, 'Evidence'),
     h('th', { scope: 'col', class: 'w7', title: 'Company size: one pip per band, from 1–10 up to 10,000+ employees' }, 'Size'),
-    h('th', { scope: 'col', class: 'w6', title: 'How many of your stack tags (✦ Settings) the company uses, up to 4 pips' }, 'Your stack'),
+    h('th', { scope: 'col', class: 'w6', title: 'How many of your skills (⚙ Preferences) the company uses, up to 4 pips' }, 'Your stack'),
     P.months.map((ym) => h('th', { scope: 'col', class: 'w3' + (ym === tm ? ' track-start' : ''), title: `${monLabel(ym)}: each square is roles posted that month. Brighter = more.` + (ym === tm ? ' Tracking began this month.' : '') }, MON[+ym.slice(5, 7) - 1][0])),
     h('th', { scope: 'col', class: 'w8', title: 'Open roles right now: on the job board, or read off the careers page (dimmer bar)' }, 'Open'));
   return [
@@ -488,7 +491,7 @@ function renderAside() {
       h('div', { title: 'Company size band (employees)' }, h('div', { class: 'lbl' }, 'Size'), h('div', { class: 'm val' }, c.size), h('div', { style: { marginTop: '2px' } }, pips(c.sizeIdx === 7 ? 0 : c.sizeIdx + 1, 7))),
       h('div', { title: 'How the company says it works. Remote-friendly: some roles are remote, others are not.' }, h('div', { class: 'lbl' }, 'Remote model'), h('div', { class: 'val' }, REMOTE[c.remote] ?? 'Not collected'))),
     h('div', { class: 'line' }, h('span', { class: 'mut' }, 'Stack '), h('span', { class: 'm' }, c.tech.length ? c.tech.map((t, i) => [i ? ', ' : '', h('span', { class: mine.stack.includes(t) ? 'mine' : '', title: mine.stack.includes(t) ? 'In your stack' : null }, t)]) : 'Not collected')),
-    h('div', { class: 'line' }, h('span', { class: 'mut' }, 'Overlap with you '), !mine.stack.length ? 'add your stack in ✦ Settings' : c.tech.length ? (c.overlap.join(', ') || 'none') : 'unknown, no stack data'));
+    h('div', { class: 'line' }, h('span', { class: 'mut' }, 'Overlap with you '), !mine.stack.length ? h('button', { class: 'lk', type: 'button', onclick: () => prefs.open() }, 'add your skills in ⚙ Preferences') : c.tech.length ? (c.overlap.join(', ') || 'none') : 'unknown, no stack data'));
 
   // Activity
   let activity;
@@ -601,9 +604,18 @@ let topEl, mainEl, noteEl, nav = null, apps = null, themes = null, intel = null,
 // Saved searches and applied-filter chips (searches.js, #151), free preferences (prefs.js) and the
 // first-visit setup with Help (setup.js, #148): self-contained, mounted where the toolbar has room.
 const searches = createSearches({ S, FILTERS, set, filtered, companies: () => C, labelOf: filterLabel, layout: () => layout });
-const prefs = createPrefs({ profile: () => ai?.profile, update: (p) => ai.updateProfile(p) });
+// Start page (#181): the desktop views by name, for the prompt and Preferences.
+const viewName = (v) => ({ watchlist: 'Watchlist', opportunities: 'Opportunities', matches: '✦ Matches', applications: 'Applications' }[v]
+  ?? [...VIEWS, ...INTEL_VIEWS].find(([k]) => k === v)?.[1] ?? v);
+const START_PAGES = Object.values(AREA_VIEWS).flat().map((v) => [v, viewName(v)]);
+const landing = createLanding({ kind: 'desktop', label: viewName, valid: (v) => START_PAGES.some(([k]) => k === v) });
+// "How is this worked out?" (#175): ? then click any chart.
+const helpMode = createHelpMode({ view: () => (mobile ? mobile.view() : S.view), roots: () => (mobile ? [mobile.root] : []), guide: () => setup?.openHelp() });
+const prefs = createPrefs({ profile: () => ai?.profile, update: (p) => ai.updateProfile(p), startField: () => landing.field(START_PAGES) });
 let setup = null;
-const personalDialogs = () => [searches.dialog, prefs.dialog, setup.dialog, setup.help];
+// New issue (#176): only while signed in; filed by the server.
+const issueForm = createIssueForm({ signedIn: () => !!owner?.signedIn, page: () => (mobile ? mobile.view() : S.view) + (S.sel ? ` · ${S.sel}` : '') });
+const personalDialogs = () => [searches.dialog, prefs.dialog, setup.dialog, setup.help, issueForm.dialog];
 const views = createViews({ select: (id) => select(id), isWatched: (id) => !!mine.watch[id], selected: () => S.sel, more: () => render(), monthLabel: (i) => monLabel(P.months[i]), evidence: (c) => evidenceShort(companyEvidence(c, P.asOf)) });
 /** Watchlist, Compare, Trends, Skills and the panel's evidence and consistency (intel.js). */
 function startIntel(rerender) {
@@ -684,6 +696,7 @@ function goBack() {
 const viewScroll = {};
 function goView(view, { push = true } = {}) {
   if (view === S.view) return;
+  if (push) landing.noteFirst(view);
   viewScroll[S.view] = mainEl?.scrollTop ?? 0;
   nav?.remember(view);
   if (push) history.pushState({ view }, '', location.href);
@@ -710,8 +723,9 @@ function filterLabel(k, v) {
 /** "Showing 41 of 569 companies" and each applied filter with × under the header (#151). */
 function renderNote(list) {
   const act = activeFilters();
-  if (!act.length) { noteEl.hidden = true; return; }
+  // The bar is always there, one line high, so adding a filter never pushes the page down (#194).
   noteEl.hidden = false;
+  if (!act.length) { noteEl.replaceChildren(h('span', { class: 'mut' }, `Showing all ${C.length} companies · no filters`)); return; }
   // The search box finds companies; a role title finds its roles in Opportunities (#150).
   const roles = S.q.trim() && S.view !== 'opportunities' ? opps?.count(S.q) : null;
   noteEl.replaceChildren(...[h('strong', null, `Showing ${list.length} of ${C.length} companies`), searches.chips(),
@@ -720,6 +734,7 @@ function renderNote(list) {
 }
 function render() {
   searches.track();
+  issueForm.sync();
   if (mobile) { mobile.update(); return; }
   const list = filtered();
   // A filter that hides the open company opens the first one it shows instead, so the
@@ -790,6 +805,7 @@ async function start() {
   MOBILE_Q.addEventListener('change', () => { crossBreakpoint(); });
   if (MOBILE_Q.matches) { await startPhone(app); return; }
   if (handoff?.view) S.view = handoff.view;
+  else if (landing.start() && S.view !== 'compare') S.view = landing.start();
   installTips();
   layout = createLayout({ onChange: () => render() });
   await layout.load().catch(() => {});
@@ -815,7 +831,7 @@ async function start() {
   C = P.companies.map(derive);
   const companyName = (id) => C.find((c) => c.id === id)?.name ?? id;
   owner = createOwner({ companyName, selectCompany: (id) => select(id), reloadPulse, uploadLabels: (o) => ai.uploadLabels(o), onChange: () => { render(); ownerTools(); } });
-  ai = createAI({ companyName, selectCompany: (id) => select(id), onChange: () => render(), owner, tracker, onTracked: () => syncApplied(), openPrefs: () => prefs.open() });
+  ai = createAI({ companyName, selectCompany: (id) => select(id), onChange: () => render(), owner, tracker, onTracked: () => syncApplied(), openPrefs: (o) => prefs.open(o) });
   ai.setPageHashLookup((id) => C.find((c) => c.id === id)?.page?.hash);
   opps = createOpportunities({
     ai, tracker, mine, save, companies: () => C, allowed: () => filtered(), companyName, getCat: () => S.fCat, setCat: (k) => set({ fCat: k, lim: 60 }),
@@ -823,11 +839,11 @@ async function start() {
   });
   await startIntel(() => render()).catch(() => {});
   topEl = h('div', { class: 'top' });
-  noteEl = h('div', { class: 'fnote', role: 'status', hidden: true });
+  noteEl = h('div', { class: 'fnote', role: 'status' });
   mainEl = h('section', { class: 'main', 'aria-label': 'Company hiring matrix' });
   asideEl = h('aside', { 'aria-label': 'Company detail' });
   tour = createTour({ S, set, select, companies: () => C, isWatched: (id) => !!mine.watch[id] });
-  setup = createSetup({ companies: () => C, profile: () => ai.profile, updateProfile: (p) => ai.updateProfile(p), mine, save, set, select, startTour: () => tour.start(), openPrefs: () => prefs.open() });
+  setup = createSetup({ companies: () => C, profile: () => ai.profile, updateProfile: (p) => ai.updateProfile(p), mine, save, set, select, startTour: () => tour.start(), openPrefs: (o) => prefs.open(o) });
   newJobs = createNewJobs({
     busy: () => tour.open || [...document.querySelectorAll('dialog[open]')].some((d) => d !== newJobs.dialog),
     companyName, selectCompany: (id) => select(id), isWatched: (id) => !!mine.watch[id],
@@ -879,9 +895,10 @@ function createDesktopNav() {
       if (area === 'applications') return [stats.button, focus.button];
       return ai?.data.status === 'running' && area !== 'opportunities' ? ai.bar : null;
     },
-    notify: [newJobs.button],
+    notify: [issueForm.button, prefs.button, helpMode.button, newJobs.button],
     menu: [
-      item('✦ Claude settings', 'Your Claude API key, profile, spend and backups. Optional: nothing else needs a key.', () => ai.openSettings()),
+      item('⚙ Preferences', 'Your skills and stack, the roles you want and where you work. No key needed.', () => prefs.open()),
+      item('✦ Claude (optional AI)', 'Optional: add your own Anthropic key so Claude reads postings for where they can be done from and scores them against you. Also spend and backups.', () => ai.openSettings()),
       themes.button, layout.button,
       setup.helpButton,
       ownerSlot, owner.button,
@@ -949,10 +966,10 @@ async function startPhone(app) {
   const companyName = (id) => C.find((c) => c.id === id)?.name ?? id;
   const openCompany = (id) => mobile?.open(id);
   owner = createOwner({ companyName, selectCompany: openCompany, reloadPulse, uploadLabels: (o) => ai.uploadLabels(o), onChange: () => { render(); ownerTools(); } });
-  ai = createAI({ companyName, selectCompany: openCompany, onChange: () => render(), owner, tracker, onTracked: () => syncApplied(), openPrefs: () => prefs.open() });
+  ai = createAI({ companyName, selectCompany: openCompany, onChange: () => render(), owner, tracker, onTracked: () => syncApplied(), openPrefs: (o) => prefs.open(o) });
   ai.setPageHashLookup((id) => C.find((c) => c.id === id)?.page?.hash);
   await startIntel(() => mobile?.update()).catch(() => {});
-  setup = createSetup({ companies: () => C, profile: () => ai.profile, updateProfile: (p) => ai.updateProfile(p), mine, save, set: (patch) => { Object.assign(S, patch); render(); }, select: openCompany, openPrefs: () => prefs.open() });
+  setup = createSetup({ companies: () => C, profile: () => ai.profile, updateProfile: (p) => ai.updateProfile(p), mine, save, set: (patch) => { Object.assign(S, patch); render(); }, select: openCompany, openPrefs: (o) => prefs.open(o) });
   searches.menu.className = 'chip sm searches-btn'; // styled by mobile.css inside the phone shell
   // Opportunities, Applications, Stats, Focus and New jobs are the desktop's own modules (#149).
   opps = createOpportunities({
@@ -971,7 +988,7 @@ async function startPhone(app) {
   mobile = await startMobile({
     intel, app, pulse: () => P, companies: () => C, S, FILTERS, filtered: () => { searches.track(); return filtered(); }, searches, prefs, mine, save, details, detailFailed: (id) => detailFailed.has(id), loadDetail, ai, owner, tracker,
     setApplied: (job, on) => tracker.setApplied(job, on), isHidden: (job) => tracker.isHidden(job), unhide: (job) => tracker.setHidden(job, false),
-    opps, apps, stats, focus, newJobs, help: () => setup.openHelp(), handoff,
+    opps, apps, stats, focus, newJobs, help: () => setup.openHelp(), explain: () => helpMode.toggle(), newIssue: () => issueForm.open(), handoff,
     openResearch: () => ownerTools().then(() => research?.open()),
   });
   handoff = null;
