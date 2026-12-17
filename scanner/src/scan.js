@@ -180,6 +180,19 @@ export async function applyBoardScan(client, { boardId, jobs, day, runId = null,
   return counts;
 }
 
+/**
+ * One line of a board's read history (issue #160): which nights it was read, and how. A failed
+ * write here never fails the scan; the month view then says the day was not recorded.
+ */
+export async function recordRead(client, boardId, runId, day, status, jobCount) {
+  if (runId === null || runId === undefined) return;
+  await client.query(
+    `INSERT INTO board_reads (board_id, run_id, day, status, job_count) VALUES ($1, $2, $3, $4, $5)
+     ON CONFLICT (board_id, run_id) DO UPDATE SET status = EXCLUDED.status, job_count = EXCLUDED.job_count`,
+    [boardId, runId, day, status, jobCount],
+  ).catch(() => {});
+}
+
 /** A failed read: last_scanned_at is the attempt; last_ok_at keeps the last good read. */
 export async function recordBoardError(client, boardId, err) {
   await client.query(
@@ -309,6 +322,7 @@ async function scanLocked(pool, { only, concurrency, log, startedBy }) {
       } catch (err) {
         stats.board_errors++;
         await recordBoardError(pool, b.id, err);
+        await recordRead(pool, b.id, run.id, day, 'error', null);
         log(`  ${b.platform}/${b.token}: ${err.message}`);
         return;
       }
@@ -317,9 +331,11 @@ async function scanLocked(pool, { only, concurrency, log, startedBy }) {
         for (const k of ['seen', 'opened', 'changed', 'reopened', 'closed']) stats[k] += r[k];
         if (r.status === 'suspect_empty') stats.suspect_empty++;
         if (r.status === 'truncated') stats.truncated++;
+        await recordRead(pool, b.id, run.id, day, r.status, r.seen);
       } catch (err) {
         stats.board_errors++;
         await recordBoardError(pool, b.id, err).catch(() => {});
+        await recordRead(pool, b.id, run.id, day, 'error', null);
         log(`  ${b.platform}/${b.token}: saving failed: ${err.message}`);
       }
     });

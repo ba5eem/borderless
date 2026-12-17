@@ -1,0 +1,42 @@
+// One company's coverage, monthly activity and supporting roles (/api/companies/:id/history),
+// fetched once per company and window and shared by Trends, Skills, Compare and the company
+// panel. Public data only: the requests name one public company id each, the same as opening
+// a company, and nothing personal goes with them.
+
+export function createHistory({ onLoad } = {}) {
+  const data = new Map();   // key -> payload, or null while loading
+  const failed = new Set();
+  const key = (id, days) => `${id}|${days}`;
+
+  async function load(id, days) {
+    const k = key(id, days);
+    if (data.has(k) || failed.has(k)) return;
+    data.set(k, null);
+    try {
+      const r = await fetch(`/api/companies/${encodeURIComponent(id)}/history?days=${days}`);
+      if (!r.ok) throw new Error(r.status);
+      data.set(k, await r.json());
+    } catch {
+      data.delete(k);
+      failed.add(k);
+    }
+    onLoad?.(id, days);
+  }
+
+  /** The payload, or null while it loads (and starts loading it). */
+  function get(id, days = 180) {
+    const k = key(id, days);
+    if (!data.has(k) && !failed.has(k)) load(id, days);
+    return data.get(k) ?? null;
+  }
+  /** 'ok', 'loading' or 'failed'. */
+  const state = (id, days = 180) => (data.get(key(id, days)) ? 'ok' : failed.has(key(id, days)) ? 'failed' : 'loading');
+  /** Loads many, a few at a time, so a long watchlist does not open dozens of requests at once. */
+  async function loadMany(ids, days = 180, at = 4) {
+    const todo = ids.filter((id) => !data.has(key(id, days)) && !failed.has(key(id, days)));
+    let i = 0;
+    await Promise.all(Array.from({ length: Math.min(at, todo.length) }, async () => { while (i < todo.length) await load(todo[i++], days); }));
+  }
+  function retry(id, days = 180) { failed.delete(key(id, days)); return load(id, days); }
+  return { get, state, loadMany, retry, clear: () => { data.clear(); failed.clear(); } };
+}

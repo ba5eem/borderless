@@ -15,6 +15,7 @@ import { deptOf, DEPTS } from './depts.js';
 // The role categories are shared with the browser, so they live with the web files.
 import { CATEGORIES, categoriesOf } from '../../web/categories.js';
 import { jobFacts, FACTS_VERSION } from '../../web/facts.js';
+import { evidenceFacts } from './evidence.js';
 
 // Facts are stored with each posting by the scan; rows from before that (or an older version
 // of the rules) carry their description instead, are read here and saved for next time.
@@ -301,11 +302,12 @@ export async function companyDetail(db, id) {
   const dayIdx = new Map(days.map((d, i) => [d, i]));
   const daily = days.map((day) => ({ day, opened: 0, closed: 0 }));
   // Each posting's latest opening in the window: 'opened' or 'reopened'.
-  const newKind = new Map(), counted = new Set();
+  const newKind = new Map(), newDay = new Map(), counted = new Set();
   for (const e of events) {
     const i = dayIdx.get(e.day);
     if (isOpening(e)) {
       newKind.set(e.posting_id, e.kind);
+      newDay.set(e.posting_id, e.day);
       if (i !== undefined && !counted.has(`${e.day}|${e.posting_id}`)) { counted.add(`${e.day}|${e.posting_id}`); daily[i].opened++; }
     }
     if (e.kind === 'closed' && i !== undefined) daily[i].closed++;
@@ -329,11 +331,12 @@ export async function companyDetail(db, id) {
       platform: platformOf.get(p.board_id) ?? null,
       facts: p.facts ?? null,
       state: p.closed_on ? 'closed' : newKind.get(p.id) === 'reopened' ? 'reopened' : newKind.has(p.id) ? 'new' : 'open',
+      openedOn: newDay.get(p.id) ?? null, // the day of its latest opening in these 30 days (Watchlist, #153)
     };
   };
   return {
     asOf,
-    company: { ...companyFacts(row) },
+    company: { ...companyFacts(row), ...evidenceFacts(row) }, // every dated source (#143)
     coverage: boards.length ? boardCoverage(boards) : pageCoverage(page),
     boards: boards.map((b) => ({
       platform: b.platform, token: b.token, status: b.last_status, error: b.last_error, lastScannedAt: b.last_scanned_at, lastOkAt: b.last_ok_at,

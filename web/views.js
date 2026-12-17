@@ -16,7 +16,7 @@ export const VIEWS = [
   ['cards', 'Cards', 'One card per company with its last 12 months'],
 ];
 
-export function createViews({ select, isWatched, selected, more, monthLabel }) {
+export function createViews({ select, isWatched, selected, more, monthLabel, evidence = null }) {
   const lim = { rank: 60, cards: 48 };
 
   function rank(list) {
@@ -67,6 +67,7 @@ export function createViews({ select, isWatched, selected, more, monthLabel }) {
       h('div', { class: 'cards' }, list.slice(0, lim.cards).map((c) => h('button', { class: 'card' + (c.id === selected() ? ' sel' : '') + (isWatched(c.id) ? ' w' : ''), type: 'button', onclick: () => select(c.id) },
         h('div', { class: 'ct' }, h('span', { class: 'nm' }, isWatched(c.id) ? '★ ' : '', c.name, flagEl(c.hq)), h('span', { class: 'm big' }, c.open ?? '?')),
         h('div', { class: 'mut cm' }, c.new30 ? h('span', { class: 'nwn' }, `+${c.new30} new · `) : null, c.ats.length ? c.ats.map((k) => PLATFORM[k] ?? k).join(', ') : 'careers page', c.size !== 'unknown' ? ` · ${c.size}` : ''),
+        evidence ? h('div', { class: 'mut cm', title: 'Where the company says it hires, the source date and its confidence (#143)' }, evidence(c)) : null,
         spark(c)))),
       list.length > lim.cards ? h('button', { class: 'sg more', type: 'button', onclick: () => { lim.cards += 48; more(); } }, `Show 48 more of ${list.length - lim.cards}`) : null,
     ];

@@ -1,0 +1,221 @@
+// The Watchlist (issue #153): every watched employer, with what changed since you last marked
+// it read: new roles, reopened roles, changes in its hiring-policy evidence, news, interruptions
+// in coverage and applications waiting for a follow-up. Quiet employers stay listed: following a
+// company that rarely hires is the point.
+//
+// Everything is worked out in this browser from the public data the page already loads (Pulse
+// and each company's detail) and kept in IndexedDB: the marks, a snapshot of each employer's
+// policy evidence to compare against, and the changes you dismissed. Nothing is sent anywhere,
+// there is no email and no key is needed.
+//
+// Dismissing one change keeps the others unread. "Mark read" moves that employer's mark to the
+// last scan; counts always come from the same list that is shown.
+
+import { h, ext, fmtDay } from './dom.js';
+import { flagEl } from './flags.js';
+import { roleReach, REACH } from './evidence.js';
+import { coverageText } from './jobui.js';
+import * as store from './store.js';
+
+const KEY = 'watchlist';
+export const KINDS = [
+  ['new', 'New roles'],
+  ['reopened', 'Reopened'],
+  ['policy', 'Policy evidence'],
+  ['news', 'News'],
+  ['coverage', 'Coverage'],
+  ['followup', 'Follow-ups'],
+];
+const KIND_LABEL = Object.fromEntries(KINDS);
+const BAD_COVERAGE = new Set(['stale', 'failed', 'truncated', 'gone']);
+export const FIRST_LOOK_DAYS = 7;     // a newly watched employer shows its last week
+export const FOLLOW_UP_DAYS = 14;     // an application with no reply after this long is a follow-up
+const DAY = 86400000;
+const addDays = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * DAY).toISOString().slice(0, 10);
+
+/** What a policy-change check compares: the evidence fields, not the job counts. */
+export const policySnap = (c) => ({ status: c.status ?? null, conf: c.conf ?? null, updated: c.updated ?? null, owner: c.ownerCheck?.on ?? null, cov: c.coverage?.state ?? null });
+const POLICY_WORDS = { source_verified_worldwide: 'says it hires worldwide', likely_region_restricted: 'hires in some regions only', requires_verification: 'worldwide hiring not confirmed' };
+
+/**
+ * The changes for one employer since its mark: [{ key, kind, day, title, text, url, job? }].
+ * `c` is the Pulse company, `d` its detail (or null while loading), `mark` { at, snap }.
+ */
+export function changesFor(c, d, mark, { asOf, profile = null, applications = [], now = Date.now() } = {}) {
+  const since = mark?.at ?? addDays(asOf, -FIRST_LOOK_DAYS);
+  const out = [];
+  for (const j of d?.open ?? []) {
+    if (j.state !== 'new' && j.state !== 'reopened') continue;
+    const day = j.openedOn ?? j.firstSeen;
+    if (!day || day <= since) continue;
+    const kind = j.state === 'reopened' ? 'reopened' : 'new';
+    const r = roleReach(j, profile, c.status === 'source_verified_worldwide' ? 'worldwide' : null);
+    out.push({ key: `${kind}:${c.id}:${j.id}:${day}`, kind, day, title: j.title, text: `${j.location || 'Location not given'} · ${r.label}`, reach: r, url: j.url, job: j });
+  }
+  const snap = mark?.snap, cur = policySnap(c);
+  if (snap && (snap.status !== cur.status || snap.conf !== cur.conf || snap.updated !== cur.updated || snap.owner !== cur.owner)) {
+    const what = [];
+    if (snap.status !== cur.status) what.push(`now ${POLICY_WORDS[cur.status] ?? 'no evidence'} (was: ${POLICY_WORDS[snap.status] ?? 'no evidence'})`);
+    if (snap.conf !== cur.conf) what.push(`confidence ${snap.conf ?? 'none'} → ${cur.conf ?? 'none'}`);
+    if (snap.updated !== cur.updated) what.push(`source date ${snap.updated ?? 'none'} → ${cur.updated ?? 'none'}`);
+    if (snap.owner !== cur.owner) what.push(cur.owner ? `checked by the site owner on ${cur.owner}` : 'owner check removed');
+    out.push({ key: `policy:${c.id}:${cur.status}|${cur.conf}|${cur.updated}|${cur.owner}`, kind: 'policy', day: asOf, title: 'Hiring-policy evidence changed', text: what.join('; '), url: c.ev });
+  }
+  for (const n of d?.news ?? []) {
+    if (!n.day || n.day <= since) continue;
+    out.push({ key: `news:${c.id}:${n.url}`, kind: 'news', day: n.day, title: n.title, text: n.approx ? 'date first seen' : 'published', url: n.url });
+  }
+  const cov = c.coverage;
+  if (cov && BAD_COVERAGE.has(cov.state)) {
+    out.push({ key: `coverage:${c.id}:${cov.state}:${cov.checkedAt ?? ''}`, kind: 'coverage', day: cov.checkedAt?.slice(0, 10) ?? asOf, title: cov.state === 'gone' ? 'Careers page gone' : 'Coverage interrupted', text: coverageText(cov) });
+  } else if (snap?.cov && BAD_COVERAGE.has(snap.cov) && cov?.state === 'ok') {
+    out.push({ key: `coverage:${c.id}:back:${cov.checkedAt ?? ''}`, kind: 'coverage', day: cov.checkedAt?.slice(0, 10) ?? asOf, title: 'Coverage back', text: `Read again after a gap. ${coverageText(cov)} Roles that opened during the gap may show as new now.` });
+  }
+  for (const r of applications) {
+    if (r.outcome || !r.appliedAt || r.appliedAt === 'unknown') continue;
+    const t = Date.parse(r.appliedAt);
+    if (!Number.isFinite(t) || now - t < FOLLOW_UP_DAYS * DAY) continue;
+    const days = Math.floor((now - t) / DAY);
+    out.push({ key: `followup:${r.key}`, kind: 'followup', day: new Date(t).toISOString().slice(0, 10), title: r.title ?? 'An application', text: `Applied ${days} days ago, no reply recorded. Follow up, or record what came back.`, url: r.url });
+  }
+  return out.sort((a, b) => KINDS.findIndex(([k]) => k === a.kind) - KINDS.findIndex(([k]) => k === b.kind) || (b.day ?? '').localeCompare(a.day ?? ''));
+}
+
+/** Unread changes: not dismissed. Counts by kind come from the same list. */
+export function unread(items, dismissed) {
+  const list = items.filter((x) => !dismissed[x.key]);
+  const counts = Object.fromEntries(KINDS.map(([k]) => [k, 0]));
+  for (const x of list) counts[x.kind]++;
+  return { list, counts, total: list.length };
+}
+
+export function createWatchlist({ companies, pulse, mine, save, details, loadDetail, tracker, profile, select, rerender, compare }) {
+  let W = { v: 1, marks: Object.create(null), dismissed: Object.create(null) };
+  let loaded = false;
+  const V = { kind: 'all', quiet: true };
+  let saveTimer = null;
+  const persist = () => { clearTimeout(saveTimer); saveTimer = setTimeout(() => store.put('kv', KEY, W).catch(() => {}), 300); };
+
+  async function load() {
+    const saved = await store.get('kv', KEY).catch(() => null);
+    if (saved && typeof saved === 'object') {
+      W = { v: 1, marks: Object.assign(Object.create(null), saved.marks ?? {}), dismissed: Object.assign(Object.create(null), saved.dismissed ?? {}) };
+    }
+    loaded = true;
+  }
+
+  const watchedList = () => companies().filter((c) => mine.watch[c.id]);
+  /** Loads the details of every watched company, a few at a time. */
+  let queue = null;
+  function loadAll(list) {
+    const todo = list.filter((c) => !details.has(c.id));
+    if (!todo.length || queue) return;
+    let i = 0;
+    queue = Promise.all(Array.from({ length: Math.min(4, todo.length) }, async () => { while (i < todo.length) await loadDetail(todo[i++].id).catch(() => {}); }))
+      .finally(() => { queue = null; });
+  }
+
+  function digest() {
+    const P = pulse(), list = watchedList();
+    const rows = list.map((c) => {
+      const d = details.get(c.id) ?? null;
+      // A company watched before this module existed (or from another device's backup) starts
+      // from its current evidence, so the first visit does not report every field as changed.
+      if (loaded && !W.marks[c.id]) { W.marks[c.id] = { at: addDays(P.asOf, -FIRST_LOOK_DAYS), snap: policySnap(c), added: P.asOf }; persist(); }
+      const items = changesFor(c, d, W.marks[c.id], { asOf: P.asOf, profile: profile(), applications: tracker.forCompany(c.id) });
+      return { c, d, mark: W.marks[c.id], ...unread(items, W.dismissed), all: items.length };
+    });
+    const counts = Object.fromEntries(KINDS.map(([k]) => [k, rows.reduce((a, r) => a + r.counts[k], 0)]));
+    return { rows, counts, total: rows.reduce((a, r) => a + r.total, 0) };
+  }
+
+  function dismiss(key) { W.dismissed[key] = pulse().asOf; persist(); rerender(); }
+  function markRead(row) {
+    const P = pulse();
+    W.marks[row.c.id] = { at: P.asOf, snap: policySnap(row.c), added: row.mark?.added ?? P.asOf };
+    for (const x of row.list) if (x.kind === 'coverage' || x.kind === 'followup') W.dismissed[x.key] = P.asOf;
+    persist(); rerender();
+  }
+  function markAllRead(rows) {
+    if (!confirm(`Mark every change at ${rows.length} employer${rows.length === 1 ? '' : 's'} as read?`)) return;
+    rows.forEach((r) => { const P = pulse(); W.marks[r.c.id] = { at: P.asOf, snap: policySnap(r.c), added: r.mark?.added ?? P.asOf }; for (const x of r.list) if (x.kind === 'coverage' || x.kind === 'followup') W.dismissed[x.key] = P.asOf; });
+    persist(); rerender();
+  }
+  // Dismissed keys of changes that can no longer appear are dropped after 90 days.
+  function prune() {
+    const cut = addDays(pulse().asOf, -90);
+    for (const [k, day] of Object.entries(W.dismissed)) if (day < cut) delete W.dismissed[k];
+  }
+
+  function itemEl(x) {
+    return h('li', { class: `wi k-${x.kind}` },
+      h('span', { class: 'wk' }, KIND_LABEL[x.kind]),
+      h('span', { class: 'wt' }, x.url ? ext(x.url, x.title) : x.title,
+        x.reach ? h('span', { class: `fx reach ${REACH[x.reach.key].cls}`, title: x.reach.why }, x.reach.label) : null,
+        h('span', { class: 'mut' }, ' · ', x.reach ? (x.job?.location || 'Location not given') : x.text)),
+      h('span', { class: 'm mut wd' }, fmtDay(x.day)),
+      h('button', { class: 'lk sm', type: 'button', 'aria-label': `Dismiss: ${x.title}`, title: 'Dismiss this change; the others stay unread', onclick: () => dismiss(x.key) }, '✕'));
+  }
+
+  function openLine(c) {
+    if (c.open === null || c.open === undefined) return c.tracked === 'none' ? 'no job board or careers page reached' : 'open roles unknown';
+    return `${c.open} open${c.tracked === 'page' ? ' on the careers page' : ''}`;
+  }
+  function employerEl(row, { quiet }) {
+    const { c, d } = row;
+    const note = mine.notes[c.id];
+    const news = d?.news?.[0];
+    const checked = c.coverage?.checkedAt ? new Date(c.coverage.checkedAt).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : null;
+    const shown = V.kind === 'all' ? row.list : row.list.filter((x) => x.kind === V.kind);
+    return h('section', { class: 'we' + (quiet ? ' quiet' : '') },
+      h('div', { class: 'weh' },
+        h('button', { class: 'lk wn', type: 'button', onclick: () => select(c.id), title: 'Open the company' }, c.name, flagEl(c.hq)),
+        h('span', { class: 'm mut' }, openLine(c)),
+        row.total ? h('span', { class: 'm wu' }, `${row.total} unread`) : h('span', { class: 'mut' }, `no changes since ${fmtDay(row.mark?.at)}`),
+        h('span', { class: 'r' },
+          compare ? compare.toggleButton(c.id) : null,
+          row.total ? h('button', { class: 'lk sm', type: 'button', onclick: () => markRead(row), title: 'Move this employer’s mark to the last scan' }, 'Mark read') : null)),
+      shown.length ? h('ul', { class: 'wl2' }, shown.map(itemEl)) : null,
+      !d && details.get(c.id) === null ? h('p', { class: 'mut note' }, 'Loading its roles and news…') : null,
+      h('p', { class: 'mut note wmeta' },
+        checked ? `Last checked ${checked}` : c.coverage ? coverageText(c.coverage) : 'Not read yet',
+        news ? [' · latest news ', ext(news.url, news.title), ` (${fmtDay(news.day)})`] : '',
+        note ? [' · ', h('span', { class: 'wnote', title: 'Your private note (this browser only)' }, `✎ ${note.length > 90 ? note.slice(0, 89) + '…' : note}`)] : ''));
+  }
+
+  function view() {
+    const P = pulse(), list = watchedList();
+    prune();
+    loadAll(list);
+    if (!list.length) {
+      return h('div', { class: 'intel wlist' },
+        h('div', { class: 'vhead' }, h('strong', null, 'Watchlist')),
+        h('div', { class: 'wempty' },
+          h('p', null, h('strong', null, 'Follow employers before they post.')),
+          h('p', { class: 'mut' }, 'Star a company with ★ Watch and this page collects what changes there: new and reopened roles, changes in where it says it hires, its news, nights its job board could not be read, and applications waiting for a follow-up. Employers with no openings stay here too.'),
+          h('p', { class: 'mut' }, 'It all stays in this browser. No account, no email, no Claude key.'),
+          h('button', { class: 'sg', type: 'button', onclick: () => { for (const id of ['gitlab', 'automattic', 'zapier']) if (companies().some((c) => c.id === id)) mine.watch[id] = true; save(); rerender(); } }, 'Watch three examples')));
+    }
+    const g = digest();
+    const changed = g.rows.filter((r) => (V.kind === 'all' ? r.total : r.counts[V.kind])).sort((a, b) => b.total - a.total || a.c.name.localeCompare(b.c.name));
+    const quiet = g.rows.filter((r) => !changed.includes(r)).sort((a, b) => a.c.name.localeCompare(b.c.name));
+    const pending = list.filter((c) => !details.get(c.id)).length;
+    const chip = (k, t, n) => h('button', { class: 'sg sm' + (V.kind === k ? ' on' : ''), type: 'button', 'aria-pressed': String(V.kind === k), onclick: () => { V.kind = k; rerender(); } }, t, ' ', h('span', { class: 'm n' }, n));
+    return h('div', { class: 'intel wlist' },
+      h('div', { class: 'vhead' }, h('strong', null, `Watchlist · ${list.length} employer${list.length === 1 ? '' : 's'}`),
+        h('span', { class: 'mut' }, ` · ${g.total} unread change${g.total === 1 ? '' : 's'} · last scan ${P.lastScan ? new Date(P.lastScan.finishedAt).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'not finished yet'}`),
+        h('span', { class: 'r' }, g.total ? h('button', { class: 'lk sm', type: 'button', onclick: () => markAllRead(g.rows.filter((r) => r.total)) }, 'Mark all read') : null,
+          h('button', { class: 'lk sm', type: 'button', title: 'Un-star every company on your watchlist', onclick: () => { if (!confirm(`Remove all ${list.length} companies from your watchlist?`)) return; for (const c of list) delete mine.watch[c.id]; save(); rerender(); } }, 'Clear'))),
+      h('div', { class: 'segs wkinds', role: 'group', 'aria-label': 'Kind of change' }, chip('all', 'All', g.total), KINDS.map(([k, t]) => chip(k, t, g.counts[k]))),
+      pending ? h('p', { class: 'mut note' }, `Loading roles and news for ${pending} employer${pending === 1 ? '' : 's'}…`) : null,
+      changed.length ? changed.map((r) => employerEl(r, { quiet: false }))
+        : h('p', { class: 'wempty mut' }, V.kind === 'all' ? `Nothing new at your ${list.length} employer${list.length === 1 ? '' : 's'} since you last marked them read. They stay listed below.` : `No unread ${KIND_LABEL[V.kind].toLowerCase()}.`),
+      quiet.length ? h('details', { class: 'wquiet', open: V.quiet || null, ontoggle: (e) => { V.quiet = e.target.open; } },
+        h('summary', null, `${quiet.length} quiet employer${quiet.length === 1 ? '' : 's'}`), quiet.map((r) => employerEl(r, { quiet: true }))) : null,
+      h('p', { class: 'mut note' }, `New and reopened roles come from each company’s own job board (the last 30 days). A newly watched employer shows its last ${FIRST_LOOK_DAYS} days. Follow-ups are applications with no reply recorded after ${FOLLOW_UP_DAYS} days. Saved in this browser only.`));
+  }
+
+  /** Unread total, for the button label. */
+  const count = () => { const list = watchedList(); if (!list.length || !loaded) return 0; loadAll(list); return digest().total; };
+  return { load, view, count, digest };
+}

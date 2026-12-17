@@ -20,7 +20,7 @@ export function growthEl(catalog, now) {
   const research = catalog?.fromResearch ?? 0;
   const label = `${num(now)} companies`;
   const change = delta === null ? (catalog?.added30 ? `+${catalog.added30} in 30 days` : '') : delta > 0 ? `+${num(delta)} since ${fmt(since)}` : delta < 0 ? `${num(delta)} since ${fmt(since)}` : `no change since ${fmt(since)}`;
-  const tip = [`Borderless follows ${label}.`, change ? change.replace(/^\+/, 'Up ') + '.' : '', research ? `${num(research)} were found through research and are being checked.` : '', 'Companies without a followable job board drop off.'].filter(Boolean).join(' ');
+  const tip = [`Borderless follows ${label}.`, change ? change.replace(/^\+/, 'Up ') + '.' : '', research ? `${num(research)} were found through research and are being checked.` : '', 'Companies without a followable job board drop off.', 'This is the catalog growing, not the employers.'].filter(Boolean).join(' ');
   const kids = [h('span', { class: 'gn m' }, label)];
   if (pts.length >= 2) {
     const W = 64, H = 16, P = 2;
