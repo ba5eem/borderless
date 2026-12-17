@@ -17,7 +17,7 @@ const RECENT_MAX = 300;
 const POLL_MS = 5 * 60_000;
 
 export function createNewJobs({ busy = () => false, companyName, selectCompany, isWatched, openPosting, tracker, profile = () => null, onChange = () => {} }) {
-  const N = { seen: null, latest: null, total: 0, postings: [], recent: [], extra: [], timer: null, showLimited: false };
+  const N = { seen: null, latest: null, total: 0, postings: [], recent: [], extra: [], timer: null, showLimited: false, showReported: false };
   const dialog = h('dialog', { class: 'settings newjobs', 'aria-label': 'New jobs' });
   const button = h('button', { class: 'sg sm newjobs-btn', type: 'button', title: 'New roles since you last looked, and the ones from earlier this week', onclick: () => show() });
 
@@ -82,7 +82,10 @@ export function createNewJobs({ busy = () => false, companyName, selectCompany, 
     return fresh.length;
   }
 
-  const visible = (p) => N.showLimited || limitFits(p.facts?.limit, profile()) !== 'no';
+  // Two separate rules: roles limited to places outside your profile, and roles you reported or hid.
+  const limitedOut = (p) => !N.showLimited && limitFits(p.facts?.limit, profile()) === 'no';
+  const reportedOut = (p) => !N.showReported && tracker.isHidden(job(p));
+  const visible = (p) => !limitedOut(p) && !reportedOut(p);
   const count = () => N.postings.filter(visible).length + (N.total - N.postings.length) + N.extra.filter(visible).length;
 
   function renderButton() {
@@ -116,16 +119,19 @@ export function createNewJobs({ busy = () => false, companyName, selectCompany, 
           p.first_seen ? ` · seen ${fmtDay(p.first_seen)}` : '',
           ' ', cos.length ? appliedBefore(tracker, cos[0], { exceptKey: j.id != null ? String(j.id) : undefined }) : null),
         factChips(p.facts, { profile: profile(), platform: p.source ? null : p.platform })),
-      h('div', { class: 'nact' }, jobActions(j, { tracker, openPosting, onChange: () => { render(); onChange(); } })));
+      h('div', { class: 'nact' }, jobActions(j, { tracker, openPosting, onChange: () => { renderButton(); if (dialog.open) render(); onChange(); } })));
   }
 
   function section(title, list) {
     const shown = list.filter(visible);
-    const hidden = list.length - shown.length;
+    const hidden = list.filter((p) => limitedOut(p) && !reportedOut(p)).length;
+    const reported = list.filter((p) => tracker.isHidden(job(p))).length;
     // Watchlist companies first, then newest first.
     shown.sort((a, b) => ((b.companies ?? []).some(isWatched) - (a.companies ?? []).some(isWatched)) || String(b.first_seen ?? b.seenAt ?? '').localeCompare(String(a.first_seen ?? a.seenAt ?? '')) || (b.id ?? 0) - (a.id ?? 0));
     return [title ? h('h3', { class: 'h nsec' }, title, h('span', { class: 'mut' }, ` · ${shown.length}`)) : null, h('div', { class: 'nlist' }, shown.map(row)),
-      hidden ? h('p', { class: 'mut nnote' }, `${hidden} limited to a country or region you can’t work from, hidden. `) : null];
+      hidden ? h('p', { class: 'mut nnote' }, `${hidden} limited to a country or region you can’t work from, hidden. `) : null,
+      reported ? h('p', { class: 'mut nnote' }, N.showReported ? `Showing ${reported} you reported or hid. ` : `${reported} you reported or hid, hidden. `,
+        h('button', { class: 'lk', type: 'button', onclick: () => { N.showReported = !N.showReported; render(); renderButton(); } }, N.showReported ? 'Hide them' : 'Show them')) : null];
   }
 
   function render() {

@@ -70,7 +70,8 @@ function icon(name, filled = false) {
 /**
  * Starts the mobile layout in `app`. ctx comes from app.js:
  * pulse(), companies(), S and FILTERS (the shared filter state), filtered(), mine, save(),
- * details, loadDetail(id), ai, owner, setApplied(job, on). Returns { update, onDetail, open }.
+ * details, loadDetail(id), ai, owner, setApplied(job, on), isHidden(job) and unhide(job) (roles you
+ * reported or hid on the desktop, tracker.js). Returns { update, onDetail, open }.
  */
 export async function startMobile(ctx) {
   const { S, FILTERS, mine, save, details, loadDetail, ai, owner } = ctx;
@@ -83,7 +84,8 @@ export async function startMobile(ctx) {
   // Mobile-only view state; the filters themselves are ctx.S, shared with the desktop.
   const U = { tab: 'pulse', filtersOpen: false, lim: 80 };
   const M = { elig: 'ok', sort: 'best', scored: false, newOnly: false, hideApplied: false, showHidden: false, lim: 40 };
-  const PS = { remoteOnly: true, roleCat: 'all', lim: 25, showClosed: false };
+  const PS = { remoteOnly: true, roleCat: 'all', lim: 25, showClosed: false, showReported: false };
+  const isHidden = (job) => !!ctx.isHidden?.(job);
   const activeFilters = () => Object.keys(FILTERS).filter((k) => k !== 'sort' && S[k] !== FILTERS[k]);
   const clearFilters = () => { Object.assign(S, FILTERS, { sort: S.sort }); U.lim = 80; update(); };
 
@@ -350,7 +352,7 @@ export async function startMobile(ctx) {
       if (M.elig === 'maybe' && e.you !== 'maybe') continue;
       if (M.scored && !fit) continue;
       if (M.hideApplied && mine.applied[p.id]) continue;
-      if (!M.showHidden && mine.hidden[p.id]) continue;
+      if (!M.showHidden && (mine.hidden[p.id] || isHidden({ id: p.id }))) continue;
       if (M.newOnly && !isNew(p)) continue;
       rows.push({ p, e, fit });
     }
@@ -404,7 +406,7 @@ export async function startMobile(ctx) {
   }
   const eleve = (p, company, url = null) => openInEleve({ id: p.id ?? null, title: p.title, company, url });
   function jobCard({ p, e, fit }, isNew) {
-    const ap = !!mine.applied[p.id], hid = !!mine.hidden[p.id];
+    const ap = !!mine.applied[p.id], hid = !!mine.hidden[p.id] || isHidden({ id: p.id });
     const cats = (p._cats ??= categoriesOf(p.title)).slice(0, 2).map((i) => CATEGORIES[i].label);
     const type = /\bcontract(or)?\b/i.test(p.title) ? 'Contract' : /\bpart[- ]time\b/i.test(p.title) ? 'Part-time' : /\bfreelanc/i.test(p.title) ? 'Freelance' : null;
     const c = byId().get(p.companies[0]);
@@ -423,7 +425,7 @@ export async function startMobile(ctx) {
         h('button', { class: 'ab', type: 'button', title: 'Check your résumé against this posting in Éleve', onclick: () => eleve(p, coName(p)) }, 'Éleve'),
         h('span', { class: 'sp' }),
         h('button', { class: 'ab', type: 'button', 'aria-pressed': String(ap), 'aria-label': ap ? 'Applied' : 'Mark applied', onclick: () => { markApplied({ id: p.id, title: p.title, company: p.companies[0], companyName: coName(p), url: p.url ?? null, cats: p.cats ?? [] }, !ap); update(); } }, icon('check'), ap ? 'Applied' : h('span', { class: 'wide' }, 'Mark applied')),
-        h('button', { class: 'ab', type: 'button', 'aria-label': hid ? 'Unhide' : 'Hide', 'aria-pressed': String(hid), onclick: () => { toggle(mine.hidden, p.id); update(); } }, icon(hid ? 'eye' : 'hide'))));
+        h('button', { class: 'ab', type: 'button', 'aria-label': hid ? 'Unhide' : 'Hide', 'aria-pressed': String(hid), onclick: () => { if (isHidden({ id: p.id })) { ctx.unhide({ id: p.id }); delete mine.hidden[p.id]; save(); } else toggle(mine.hidden, p.id); update(); } }, icon(hid ? 'eye' : 'hide'))));
   }
 
   // ---------- WATCHLIST ----------
@@ -559,7 +561,8 @@ export async function startMobile(ctx) {
       const cats = {};
       roles.forEach((j) => (j.cats ?? []).forEach((k) => { cats[k] = (cats[k] || 0) + 1; }));
       const isRemote = (j) => j.workplace === 'remote' || (!j.workplace && !/\b(on-?site|in[- ]office|hybrid)\b/i.test(j.location || '')) || /remote|anywhere|worldwide|global/i.test(j.location || '');
-      const shownRoles = roles.filter((j) => (!PS.remoteOnly || isRemote(j)) && (PS.roleCat === 'all' || (j.cats ?? []).includes(PS.roleCat)));
+      const reportedN = roles.filter((j) => isHidden({ id: j.id ?? null, url: j.url })).length;
+      const shownRoles = roles.filter((j) => (!PS.remoteOnly || isRemote(j)) && (PS.showReported || !isHidden({ id: j.id ?? null, url: j.url })) && (PS.roleCat === 'all' || (j.cats ?? []).includes(PS.roleCat)));
       const hiddenOffice = roles.filter((j) => !isRemote(j)).length;
       rolesSec = sec(`Available jobs · ${shownRoles.length}`, h('button', { class: 'chip sm', type: 'button', 'aria-pressed': String(PS.remoteOnly), onclick: () => { PS.remoteOnly = !PS.remoteOnly; renderProfile(); } }, 'Remote only'),
         Object.keys(cats).length > 1 ? h('select', { class: 'se', style: { marginBottom: '6px' }, 'aria-label': 'Role type', onchange: (e) => { PS.roleCat = e.target.value; renderProfile(); } },
@@ -567,6 +570,8 @@ export async function startMobile(ctx) {
         shownRoles.slice(0, PS.lim).map((j) => roleRow(j, c)),
         shownRoles.length > PS.lim ? h('button', { class: 'more', type: 'button', onclick: () => { PS.lim += 50; renderProfile(); } }, `Show more · ${shownRoles.length - PS.lim} left`) : null,
         PS.remoteOnly && hiddenOffice ? h('p', { class: 'hint' }, `${hiddenOffice} office or hybrid role${hiddenOffice === 1 ? '' : 's'} hidden.`) : null,
+        reportedN ? h('p', { class: 'hint' }, PS.showReported ? `Showing ${reportedN} you reported or hid. ` : `${reportedN} you reported or hid, hidden. `,
+          h('button', { class: 'lk', type: 'button', onclick: () => { PS.showReported = !PS.showReported; renderProfile(); } }, PS.showReported ? 'Hide them' : 'Show them')) : null,
         d?.closed?.length ? h('button', { class: 'more', type: 'button', style: { marginTop: '8px' }, onclick: () => { PS.showClosed = !PS.showClosed; renderProfile(); } }, `${PS.showClosed ? 'Hide' : 'Show'} closed in 30 days (${d.closed.length})`) : null,
         PS.showClosed && d ? d.closed.map((j) => roleRow(j, c)) : null,
         !d ? h('div', { class: 'loading' }, 'Loading posted dates and links…') : null);
@@ -599,6 +604,7 @@ export async function startMobile(ctx) {
   }
   function roleRow(j, c) {
     const ap = !!mine.applied[j.id];
+    const hid = isHidden({ id: j.id ?? null, url: j.url });
     const e = eligOf(j);
     return h('div', { class: 'role' },
       safeUrl(j.url) ? h('a', { class: 'rt', href: j.url, target: '_blank', rel: 'noopener noreferrer' }, j.title, icon('ext')) : h('span', { class: 'rt' }, j.title),
@@ -609,7 +615,8 @@ export async function startMobile(ctx) {
         j.state === 'closed' ? null : h('span', { class: 'ra' },
           j.id ? h('button', { class: 'ab sm', type: 'button', title: 'Read the full posting', 'aria-label': 'Read', onclick: () => ai.openPosting(j.id) }, icon('doc')) : null,
           h('button', { class: 'ab sm', type: 'button', title: 'Check your résumé against this posting in Éleve', onclick: () => eleve(j, c.name, j.url) }, 'Éleve'),
-          h('button', { class: 'ab sm', type: 'button', 'aria-pressed': String(ap), 'aria-label': ap ? 'Applied' : 'Mark applied', onclick: () => { markApplied({ id: j.id ?? null, title: j.title, company: c.id, companyName: c.name, url: j.url, cats: j.cats ?? [] }, !ap); renderProfile(); } }, icon('check'), ap ? 'Applied' : null))));
+          h('button', { class: 'ab sm', type: 'button', 'aria-pressed': String(ap), 'aria-label': ap ? 'Applied' : 'Mark applied', onclick: () => { markApplied({ id: j.id ?? null, title: j.title, company: c.id, companyName: c.name, url: j.url, cats: j.cats ?? [] }, !ap); renderProfile(); } }, icon('check'), ap ? 'Applied' : null),
+          hid ? h('button', { class: 'ab sm', type: 'button', title: 'You reported or hid this role. Show it again in this browser; a GitHub issue stays open.', onclick: () => { ctx.unhide({ id: j.id ?? null, url: j.url }); renderProfile(); } }, 'Show again') : null)));
   }
   function openCompany(id) { location.hash = encodeURIComponent(id); }
   function closeCompany() {
