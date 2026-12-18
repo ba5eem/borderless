@@ -37,7 +37,7 @@ struct MatchesView: View {
                             .accessibilityLabel("Profile and title filters")
                     }
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(num(rows.count)).font(.system(size: 36, weight: .semibold).width(.condensed)).monospacedDigit()
+                        Text(num(rows.count)).font(.system(size: 36, weight: .semibold).width(.condensed)).monospacedDigit().accessibilityIdentifier("match-count")
                         Text("matching roles").font(T.sans(15, .medium)).foregroundStyle(T.blue)
                     }
                     Text("\(num(cand.count)) title match → \(num(cand.count - all.count)) hidden by Where → 0 checked by Claude").font(T.mono(11)).foregroundStyle(T.mut)

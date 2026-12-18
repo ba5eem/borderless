@@ -38,6 +38,16 @@
                ReferencedContainer = "container:BorderlessPulse.xcodeproj">
             </BuildableReference>
          </TestableReference>
+         <TestableReference
+            skipped = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "678B4DE61235C519CC844609"
+               BuildableName = "BorderlessPulseUITests.xctest"
+               BlueprintName = "BorderlessPulseUITests"
+               ReferencedContainer = "container:BorderlessPulse.xcodeproj">
+            </BuildableReference>
+         </TestableReference>
       </Testables>
    </TestAction>
    <LaunchAction

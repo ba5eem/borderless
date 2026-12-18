@@ -88,7 +88,7 @@ final class AppStore {
     var discoverCharts = false            // Discover shows the overview charts instead of the employer list
     var paths: [Tab: [String]] = [:]       // company ids pushed on each tab's stack
     var mine = Mine() { didSet { save(); if oldValue.profile != mine.profile { passCache = nil; cache = nil; candCache = nil; badgeCache = [:]; reachCache = [:] } } }
-    var marks = Marks() { didSet { if let d = try? JSONEncoder().encode(marks) { UserDefaults.standard.set(d, forKey: "marks") } } }
+    var marks = Marks() { didSet { if let d = try? JSONEncoder().encode(marks) { Launch.defaults.set(d, forKey: "marks") } } }
 
     @ObservationIgnored private var cache: [Company]?
     @ObservationIgnored private var passCache: Set<Int>?
@@ -99,7 +99,8 @@ final class AppStore {
     @ObservationIgnored private var infoCache: [Int: PostingInfo] = [:]
 
     init() {
-        if let d = UserDefaults.standard.data(forKey: "mine"), let m = try? JSONDecoder().decode(Mine.self, from: d) { mine = m }
+        if Launch.resetData { for k in ["mine", "marks"] { Launch.defaults.removeObject(forKey: k) } }
+        if let d = Launch.defaults.data(forKey: "mine"), let m = try? JSONDecoder().decode(Mine.self, from: d) { mine = m }
         // Earlier builds started with a sample profile tied to one country (#187). A profile still
         // exactly that sample was never edited, so it goes back to the empty default: nothing is
         // assumed about where you work from until you say so in Settings.
@@ -107,10 +108,10 @@ final class AppStore {
             && mine.profile.categories == ["swe"] && mine.profile.legacyUSAuthorized {
             mine.profile = Profile()
         }
-        if let d = UserDefaults.standard.data(forKey: "marks"), let m = try? JSONDecoder().decode(Marks.self, from: d) { marks = m }
+        if let d = Launch.defaults.data(forKey: "marks"), let m = try? JSONDecoder().decode(Marks.self, from: d) { marks = m }
         else if !mine.applied.isEmpty || !mine.hidden.isEmpty { marks.applied = mine.applied; marks.hidden = mine.hidden } // from before Marks
     }
-    private func save() { if let d = try? JSONEncoder().encode(mine) { UserDefaults.standard.set(d, forKey: "mine") } }
+    private func save() { if let d = try? JSONEncoder().encode(mine) { Launch.defaults.set(d, forKey: "mine") } }
 
     // MARK: loading
     func load() async {
@@ -147,6 +148,10 @@ final class AppStore {
     }
 
     private func fetch<T: Decodable>(_ path: String) async throws -> T {
+        if Launch.demoData {
+            guard let data = Launch.demo(path) else { throw URLError(.fileDoesNotExist) }
+            return try JSONDecoder().decode(T.self, from: data)
+        }
         let (data, resp) = try await URLSession.shared.data(from: AppStore.base.appending(path: path))
         if let h = resp as? HTTPURLResponse, h.statusCode != 200 { throw URLError(.badServerResponse) }
         return try JSONDecoder().decode(T.self, from: data)

@@ -15,7 +15,7 @@ struct MatrixView: View {
                     VStack(alignment: .leading, spacing: 10) {
                         HStack(alignment: .firstTextBaseline) {
                             Text("MATRIX").font(.system(size: 15, weight: .semibold).width(.condensed)).tracking(0.9)
-                            Text("\(L.count) companies").font(T.mono(12)).foregroundStyle(T.mut)
+                            Text("\(L.count) companies").font(T.mono(12)).foregroundStyle(T.mut).accessibilityIdentifier("company-count")
                             Spacer()
                             Text("as of \(fmtDay(P.asOf))").font(T.mono(11)).foregroundStyle(T.mut)
                         }
