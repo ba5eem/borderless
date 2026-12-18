@@ -451,7 +451,9 @@ function renderAside() {
     return;
   }
   const d = details.get(c.id);
-  const failed = !d && detailFailed.has(c.id), wait = failed ? 'Could not load' : 'Loading…';
+  const failed = !d && detailFailed.has(c.id);
+  const held = !d && !failed && !details.has(c.id) && heldBack(c);
+  const wait = failed ? 'Could not load' : held ? 'Not loaded yet' : 'Loading…';
   const watched = !!mine.watch[c.id], f = freshness(c);
   const dept = c.depts ? P.depts.map((x, k) => ({ ...x, n: c.depts[k] })).filter((x) => x.n) : [];
   const dTot = sum(dept.map((x) => x.n));
@@ -470,6 +472,7 @@ function renderAside() {
       h('button', { class: 'lk', type: 'button', onclick: goBack }, back?.id ? `← Back to ${C.find((x) => x.id === back.id)?.name ?? 'the list'}` : '← Back to the list')) : null,
     alert, alertSum,
     failed ? h('p', { class: 'mut note', role: 'alert' }, 'This company’s details could not be loaded. ', h('button', { class: 'lk', type: 'button', onclick: () => { loadDetail(c.id, { retry: true }); renderAside(); } }, 'Retry')) : null,
+    held ? h('p', { class: 'mut note', role: 'status' }, `Its ${c.open.toLocaleString('en-US')} open roles are a large download, so they wait until you ask. `, loadRolesBtn(c)) : null,
     h('div', { class: 'row' },
       h('div', { class: 'who' },
         h('h1', null, c.name, flagEl(c.hq)),
@@ -582,7 +585,7 @@ function renderAside() {
         closed.length ? h('button', { class: 'sg sm more', onclick: () => { S.showClosed = !S.showClosed; renderAside(); } }, `${S.showClosed ? '▾' : '▸'} Closed in the last 30 days (${closed.length})`) : null,
         S.showClosed ? closed.map((j) => jobRow(j, c)) : null,
         h('p', { class: 'mut note' }, 'Whether each role is truly open worldwide can be checked by Claude in your browser (Opportunities → ✦ Matches). Applied marks stay in this browser.'),
-      ] : h('div', { class: 'loading' }, failed ? wait : 'Loading roles…'));
+      ] : h('div', { class: 'loading' }, failed ? wait : held ? loadRolesBtn(c) : 'Loading roles…'));
   }
 
   const evidence = h('section', { 'data-sec': 'evidence' },
@@ -598,13 +601,23 @@ function renderAside() {
   const sections = layout.arrange('aside', { news, profile, activity, signals, roles, evidence }).map(([, el]) => el);
   asideEl.replaceChildren(...[header, ...sections, owner?.companyTools(c)].filter(Boolean));
   layout.decorate(asideEl, 'aside');
-  if (!d && !failed) loadDetail(c.id);
+  if (!d && !failed && !held) loadDetail(c.id, { idle: !picked });
 }
 
-async function loadDetail(id, { retry = false } = {}) {
+// First open: the panel shows the company the list starts on, which nobody picked. Its roles load
+// once the page is idle, so they never hold up the matrix, and a company with more than
+// HELD_ROLES open roles (the biggest are tens of megabytes) waits for a click on Load roles.
+// A company you pick loads at once, whatever its size.
+const HELD_ROLES = 1000;
+const heldBack = (c) => !picked && c.tracked === 'board' && c.open > HELD_ROLES;
+const loadRolesBtn = (c) => h('button', { class: 'sg sm', type: 'button', onclick: () => { picked = true; renderAside(); } }, `Load ${c.open.toLocaleString('en-US')} roles`);
+const whenIdle = () => new Promise((ok) => (window.requestIdleCallback ? requestIdleCallback(() => ok(), { timeout: 2000 }) : setTimeout(ok, 300)));
+
+async function loadDetail(id, { retry = false, idle = false } = {}) {
   if (details.has(id) || (detailFailed.has(id) && !retry)) return;
   detailFailed.delete(id);
   details.set(id, null);
+  if (idle) await whenIdle();
   try {
     const r = await fetch(`/api/companies/${encodeURIComponent(id)}`);
     if (!r.ok) throw new Error(r.status);
