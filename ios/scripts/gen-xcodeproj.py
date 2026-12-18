@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Writes ios/BorderlessPulse.xcodeproj from the Swift files in ios/BorderlessPulse (the app) and
-# ios/BorderlessPulseTests (its unit tests), so the project is committed and opens in Xcode as is. Run it after adding, removing or renaming a Swift file:
+# ios/BorderlessPulseTests (its unit tests), so the project is committed and opens in Xcode as is. Run it after adding, removing or renaming a Swift file or a test fixture:
 #   python3 ios/scripts/gen-xcodeproj.py
 # CI runs it and fails if the committed project differs.
 import hashlib, os, sys
@@ -13,6 +13,9 @@ tests = sorted(f for f in os.listdir(os.path.join(root, 'BorderlessPulseTests'))
 TTGT, TGRP, XCT = I('target:tests'), I('group:BorderlessPulseTests'), I('xctest')
 TSRCPH, TFWPH, TCL2, TTD, TTR = I('ph:tests:sources'), I('ph:tests:frameworks'), I('cl:tests'), I('cfg:ttd'), I('cfg:ttr')
 TDEP, TPROXY = I('dep:tests'), I('proxy:tests')
+# The tests' fixtures are copied into the test bundle, so the Simulator reads them from there and not from the Mac's source tree.
+fixtures = sorted(os.listdir(os.path.join(root, 'BorderlessPulseTests', 'Fixtures')))
+TRESPH, FIXGRP = I('ph:tests:resources'), I('group:Fixtures')
 PROJ, TGT, MAIN, GRP, PRODS, APP = I('proj'), I('target'), I('maingroup'), I('group:BorderlessPulse'), I('products'), I('app')
 SRCPH, RESPH, FWPH = I('ph:sources'), I('ph:resources'), I('ph:frameworks')
 ASSETS, ASSETS_B = I('file:Assets'), I('build:Assets')
@@ -27,6 +30,8 @@ for f in src:
     w(f'\t\t{I("build:"+f)} /* {os.path.basename(f)} in Sources */ = {{isa = PBXBuildFile; fileRef = {I("file:"+f)} /* {os.path.basename(f)} */; }};\n')
 for f in tests:
     w(f'\t\t{I("build:test:"+f)} /* {f} in Sources */ = {{isa = PBXBuildFile; fileRef = {I("file:test:"+f)} /* {f} */; }};\n')
+for f in fixtures:
+    w(f'\t\t{I("build:fixture:"+f)} /* {f} in Resources */ = {{isa = PBXBuildFile; fileRef = {I("file:fixture:"+f)} /* {f} */; }};\n')
 w(f'\t\t{ASSETS_B} /* Assets.xcassets in Resources */ = {{isa = PBXBuildFile; fileRef = {ASSETS} /* Assets.xcassets */; }};\n')
 w('/* End PBXBuildFile section */\n\n/* Begin PBXContainerItemProxy section */\n')
 w(f'\t\t{TPROXY} /* PBXContainerItemProxy */ = {{\n\t\t\tisa = PBXContainerItemProxy;\n\t\t\tcontainerPortal = {PROJ} /* Project object */;\n\t\t\tproxyType = 1;\n\t\t\tremoteGlobalIDString = {TGT};\n\t\t\tremoteInfo = BorderlessPulse;\n\t\t}};\n')
@@ -34,6 +39,8 @@ w('/* End PBXContainerItemProxy section */\n\n/* Begin PBXFileReference section 
 w(f'\t\t{XCT} /* BorderlessPulseTests.xctest */ = {{isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = BorderlessPulseTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; }};\n')
 for f in tests:
     w(f'\t\t{I("file:test:"+f)} /* {f} */ = {{isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = {f}; sourceTree = "<group>"; }};\n')
+for f in fixtures:
+    w(f'\t\t{I("file:fixture:"+f)} /* {f} */ = {{isa = PBXFileReference; lastKnownFileType = text.json; path = {f}; sourceTree = "<group>"; }};\n')
 w(f'\t\t{APP} /* BorderlessPulse.app */ = {{isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = BorderlessPulse.app; sourceTree = BUILT_PRODUCTS_DIR; }};\n')
 w(f'\t\t{ASSETS} /* Assets.xcassets */ = {{isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; }};\n')
 for f in src:
@@ -51,7 +58,8 @@ top = [f for f in src if '/' not in f]; views = [f for f in src if f.startswith(
 assert len(top) + len(views) == len(src)
 group(MAIN, '', [(GRP, 'BorderlessPulse'), (TGRP, 'BorderlessPulseTests'), (PRODS, 'Products')])
 group(GRP, 'BorderlessPulse', [(I('file:'+f), f) for f in top] + [(VIEWS, 'Views'), (ASSETS, 'Assets.xcassets')], path='BorderlessPulse')
-group(TGRP, 'BorderlessPulseTests', [(I('file:test:'+f), f) for f in tests], path='BorderlessPulseTests')
+group(TGRP, 'BorderlessPulseTests', [(I('file:test:'+f), f) for f in tests] + [(FIXGRP, 'Fixtures')], path='BorderlessPulseTests')
+group(FIXGRP, 'Fixtures', [(I('file:fixture:'+f), f) for f in fixtures], path='Fixtures')
 group(PRODS, 'Products', [(APP, 'BorderlessPulse.app'), (XCT, 'BorderlessPulseTests.xctest')])
 group(VIEWS, 'Views', [(I('file:'+f), os.path.basename(f)) for f in views], path='Views')
 w('/* End PBXGroup section */\n\n/* Begin PBXNativeTarget section */\n')
@@ -78,6 +86,7 @@ w(f'''\t\t{TGT} /* BorderlessPulse */ = {{
 \t\t\tbuildPhases = (
 \t\t\t\t{TSRCPH} /* Sources */,
 \t\t\t\t{TFWPH} /* Frameworks */,
+\t\t\t\t{TRESPH} /* Resources */,
 \t\t\t);
 \t\t\tbuildRules = (
 \t\t\t);
@@ -136,6 +145,11 @@ w(f'''\t\t{TGT} /* BorderlessPulse */ = {{
 \t\t\t);
 \t\t\trunOnlyForDeploymentPostprocessing = 0;
 \t\t}};
+'''
+)
+w(f'\t\t{TRESPH} /* Resources */ = {{\n\t\t\tisa = PBXResourcesBuildPhase;\n\t\t\tbuildActionMask = 2147483647;\n\t\t\tfiles = (\n')
+for f in fixtures: w(f'\t\t\t\t{I("build:fixture:"+f)} /* {f} in Resources */,\n')
+w(f'''\t\t\t);\n\t\t\trunOnlyForDeploymentPostprocessing = 0;\n\t\t}};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */

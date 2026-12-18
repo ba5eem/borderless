@@ -14,28 +14,41 @@ final class ParityTests: XCTestCase {
         let regions: [RegionCase]
     }
 
-    /// Read from the source tree: the Simulator runs on the Mac and sees its files.
-    static let cases: Cases = {
-        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Fixtures/parity.json")
-        return try! JSONDecoder().decode(Cases.self, from: Data(contentsOf: url))
-    }()
+    /// In Xcode the fixture is copied into the test bundle: the test host in the Simulator cannot be
+    /// counted on to read the Mac's source tree. With Swift on Linux (ios/scripts/test-linux.sh)
+    /// there is no bundle copy, so it is read next to this file.
+    static func fixtureURL() -> URL {
+        Bundle(for: ParityTests.self).url(forResource: "parity", withExtension: "json")
+            ?? URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Fixtures/parity.json")
+    }
 
-    func testWhereFilterMatchesTheWebApp() {
-        XCTAssertGreaterThanOrEqual(Self.cases.reach.count, 20)
-        for c in Self.cases.reach {
+    struct Unreadable: Error, CustomStringConvertible { let description: String }
+
+    /// Throws, so a missing or broken fixture fails these tests and not the whole run.
+    static func load() throws -> Cases {
+        let url = fixtureURL()
+        do { return try JSONDecoder().decode(Cases.self, from: Data(contentsOf: url)) } catch {
+            throw Unreadable(description: "could not read \(url.path) (\(error.localizedDescription)); `node ios/scripts/gen-parity.mjs` writes it")
+        }
+    }
+
+    func testWhereFilterMatchesTheWebApp() throws {
+        let cases = try Self.load()
+        XCTAssertGreaterThanOrEqual(cases.reach.count, 20)
+        for c in cases.reach {
             let p = Make.profile(livesIn: c.livesIn, regions: c.regions)
             let got = Rules.reach(location: c.location, workplace: c.workplace, limit: c.limit, p)
             XCTAssertEqual(got.rawValue, c.expect, "\"\(c.location)\" limit \(c.limit ?? "none") from \(c.livesIn.isEmpty ? "nowhere" : c.livesIn)")
         }
     }
 
-    func testRoleCategoriesMatchTheWebApp() {
-        for c in Self.cases.categories {
+    func testRoleCategoriesMatchTheWebApp() throws {
+        for c in try Self.load().categories {
             XCTAssertEqual(Categories.of(c.title, departments: c.departments).map { Categories.all[$0].key }, c.expect, c.title)
         }
     }
 
-    func testRegionsMatchTheWebApp() {
-        for c in Self.cases.regions { XCTAssertEqual(Rules.regionsFor(c.country), c.expect, c.country) }
+    func testRegionsMatchTheWebApp() throws {
+        for c in try Self.load().regions { XCTAssertEqual(Rules.regionsFor(c.country), c.expect, c.country) }
     }
 }
