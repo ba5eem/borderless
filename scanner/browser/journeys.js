@@ -403,9 +403,13 @@ journey('Reset everything in one tab empties the other open tab too', async () =
   const bReloaded = b.waitForEvent('load');
   await Promise.all([a.waitForEvent('load'), d.getByRole('button', { name: 'Reset everything…' }).click()]);
   await bReloaded;
-  // Both tabs start over: the setup is offered again and nothing is watched.
+  // Both tabs start over: the setup is offered again and nothing is watched. Wait for it in both
+  // before skipping it in either: a skip is saved for every tab, so a tab still loading would
+  // read it and rightly not offer the setup any more.
+  const setup = (p) => p.getByRole('dialog', { name: /Get started/ });
+  await Promise.all([a, b].map((p) => setup(p).waitFor()));
   for (const p of [a, b]) {
-    await p.getByRole('dialog', { name: /Get started/ }).getByRole('button', { name: 'Skip' }).click();
+    await setup(p).getByRole('button', { name: 'Skip' }).click();
     await pick(p, 'Northwind Remote');
     await until(async () => (await watchBtn(p).innerText()) === '★ Watch', 'nothing watched');
   }
