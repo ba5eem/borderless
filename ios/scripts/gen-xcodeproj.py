@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-# Writes ios/BorderlessPulse.xcodeproj from the Swift files in ios/BorderlessPulse, so the project
-# is committed and opens in Xcode as is. Run it after adding, removing or renaming a Swift file:
+# Writes ios/BorderlessPulse.xcodeproj from the Swift files in ios/BorderlessPulse (the app) and
+# ios/BorderlessPulseTests (its unit tests), so the project is committed and opens in Xcode as is. Run it after adding, removing or renaming a Swift file:
 #   python3 ios/scripts/gen-xcodeproj.py
 # CI runs it and fails if the committed project differs.
 import hashlib, os, sys
@@ -9,6 +9,10 @@ root = os.path.normpath(root)
 def I(s): return hashlib.md5(s.encode()).hexdigest()[:24].upper()
 src = sorted(os.path.relpath(os.path.join(d, f), os.path.join(root, 'BorderlessPulse'))
              for d, _, fs in os.walk(os.path.join(root, 'BorderlessPulse')) for f in fs if f.endswith('.swift'))
+tests = sorted(f for f in os.listdir(os.path.join(root, 'BorderlessPulseTests')) if f.endswith('.swift'))
+TTGT, TGRP, XCT = I('target:tests'), I('group:BorderlessPulseTests'), I('xctest')
+TSRCPH, TFWPH, TCL2, TTD, TTR = I('ph:tests:sources'), I('ph:tests:frameworks'), I('cl:tests'), I('cfg:ttd'), I('cfg:ttr')
+TDEP, TPROXY = I('dep:tests'), I('proxy:tests')
 PROJ, TGT, MAIN, GRP, PRODS, APP = I('proj'), I('target'), I('maingroup'), I('group:BorderlessPulse'), I('products'), I('app')
 SRCPH, RESPH, FWPH = I('ph:sources'), I('ph:resources'), I('ph:frameworks')
 ASSETS, ASSETS_B = I('file:Assets'), I('build:Assets')
@@ -21,8 +25,15 @@ w('// !$*UTF8*$!\n{\n\tarchiveVersion = 1;\n\tclasses = {\n\t};\n\tobjectVersion
 w('\n/* Begin PBXBuildFile section */\n')
 for f in src:
     w(f'\t\t{I("build:"+f)} /* {os.path.basename(f)} in Sources */ = {{isa = PBXBuildFile; fileRef = {I("file:"+f)} /* {os.path.basename(f)} */; }};\n')
+for f in tests:
+    w(f'\t\t{I("build:test:"+f)} /* {f} in Sources */ = {{isa = PBXBuildFile; fileRef = {I("file:test:"+f)} /* {f} */; }};\n')
 w(f'\t\t{ASSETS_B} /* Assets.xcassets in Resources */ = {{isa = PBXBuildFile; fileRef = {ASSETS} /* Assets.xcassets */; }};\n')
-w('/* End PBXBuildFile section */\n\n/* Begin PBXFileReference section */\n')
+w('/* End PBXBuildFile section */\n\n/* Begin PBXContainerItemProxy section */\n')
+w(f'\t\t{TPROXY} /* PBXContainerItemProxy */ = {{\n\t\t\tisa = PBXContainerItemProxy;\n\t\t\tcontainerPortal = {PROJ} /* Project object */;\n\t\t\tproxyType = 1;\n\t\t\tremoteGlobalIDString = {TGT};\n\t\t\tremoteInfo = BorderlessPulse;\n\t\t}};\n')
+w('/* End PBXContainerItemProxy section */\n\n/* Begin PBXFileReference section */\n')
+w(f'\t\t{XCT} /* BorderlessPulseTests.xctest */ = {{isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = BorderlessPulseTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; }};\n')
+for f in tests:
+    w(f'\t\t{I("file:test:"+f)} /* {f} */ = {{isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = {f}; sourceTree = "<group>"; }};\n')
 w(f'\t\t{APP} /* BorderlessPulse.app */ = {{isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = BorderlessPulse.app; sourceTree = BUILT_PRODUCTS_DIR; }};\n')
 w(f'\t\t{ASSETS} /* Assets.xcassets */ = {{isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; }};\n')
 for f in src:
@@ -30,6 +41,7 @@ for f in src:
     w(f'\t\t{I("file:"+f)} /* {b} */ = {{isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = {b}; sourceTree = "<group>"; }};\n')
 w('/* End PBXFileReference section */\n\n/* Begin PBXFrameworksBuildPhase section */\n')
 w(f'\t\t{FWPH} /* Frameworks */ = {{\n\t\t\tisa = PBXFrameworksBuildPhase;\n\t\t\tbuildActionMask = 2147483647;\n\t\t\tfiles = (\n\t\t\t);\n\t\t\trunOnlyForDeploymentPostprocessing = 0;\n\t\t}};\n')
+w(f'\t\t{TFWPH} /* Frameworks */ = {{\n\t\t\tisa = PBXFrameworksBuildPhase;\n\t\t\tbuildActionMask = 2147483647;\n\t\t\tfiles = (\n\t\t\t);\n\t\t\trunOnlyForDeploymentPostprocessing = 0;\n\t\t}};\n')
 w('/* End PBXFrameworksBuildPhase section */\n\n/* Begin PBXGroup section */\n')
 def group(id, name, children, path=None):
     w(f'\t\t{id} /* {name} */ = {{\n\t\t\tisa = PBXGroup;\n\t\t\tchildren = (\n')
@@ -37,9 +49,10 @@ def group(id, name, children, path=None):
     w('\t\t\t);\n' + (f'\t\t\tpath = {path};\n' if path else (f'\t\t\tname = {name};\n' if name != '' else '')) + '\t\t\tsourceTree = "<group>";\n\t\t};\n')
 top = [f for f in src if '/' not in f]; views = [f for f in src if f.startswith('Views/')]
 assert len(top) + len(views) == len(src)
-group(MAIN, '', [(GRP, 'BorderlessPulse'), (PRODS, 'Products')])
+group(MAIN, '', [(GRP, 'BorderlessPulse'), (TGRP, 'BorderlessPulseTests'), (PRODS, 'Products')])
 group(GRP, 'BorderlessPulse', [(I('file:'+f), f) for f in top] + [(VIEWS, 'Views'), (ASSETS, 'Assets.xcassets')], path='BorderlessPulse')
-group(PRODS, 'Products', [(APP, 'BorderlessPulse.app')])
+group(TGRP, 'BorderlessPulseTests', [(I('file:test:'+f), f) for f in tests], path='BorderlessPulseTests')
+group(PRODS, 'Products', [(APP, 'BorderlessPulse.app'), (XCT, 'BorderlessPulseTests.xctest')])
 group(VIEWS, 'Views', [(I('file:'+f), os.path.basename(f)) for f in views], path='Views')
 w('/* End PBXGroup section */\n\n/* Begin PBXNativeTarget section */\n')
 w(f'''\t\t{TGT} /* BorderlessPulse */ = {{
@@ -59,6 +72,23 @@ w(f'''\t\t{TGT} /* BorderlessPulse */ = {{
 \t\t\tproductReference = {APP} /* BorderlessPulse.app */;
 \t\t\tproductType = "com.apple.product-type.application";
 \t\t}};
+\t\t{TTGT} /* BorderlessPulseTests */ = {{
+\t\t\tisa = PBXNativeTarget;
+\t\t\tbuildConfigurationList = {TCL2} /* Build configuration list for PBXNativeTarget "BorderlessPulseTests" */;
+\t\t\tbuildPhases = (
+\t\t\t\t{TSRCPH} /* Sources */,
+\t\t\t\t{TFWPH} /* Frameworks */,
+\t\t\t);
+\t\t\tbuildRules = (
+\t\t\t);
+\t\t\tdependencies = (
+\t\t\t\t{TDEP} /* PBXTargetDependency */,
+\t\t\t);
+\t\t\tname = BorderlessPulseTests;
+\t\t\tproductName = BorderlessPulseTests;
+\t\t\tproductReference = {XCT} /* BorderlessPulseTests.xctest */;
+\t\t\tproductType = "com.apple.product-type.bundle.unit-test";
+\t\t}};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -71,6 +101,10 @@ w(f'''\t\t{TGT} /* BorderlessPulse */ = {{
 \t\t\t\tTargetAttributes = {{
 \t\t\t\t\t{TGT} = {{
 \t\t\t\t\t\tCreatedOnToolsVersion = 16.0;
+\t\t\t\t\t}};
+\t\t\t\t\t{TTGT} = {{
+\t\t\t\t\t\tCreatedOnToolsVersion = 16.0;
+\t\t\t\t\t\tTestTargetID = {TGT};
 \t\t\t\t\t}};
 \t\t\t\t}};
 \t\t\t}};
@@ -88,6 +122,7 @@ w(f'''\t\t{TGT} /* BorderlessPulse */ = {{
 \t\t\tprojectRoot = "";
 \t\t\ttargets = (
 \t\t\t\t{TGT} /* BorderlessPulse */,
+\t\t\t\t{TTGT} /* BorderlessPulseTests */,
 \t\t\t);
 \t\t}};
 /* End PBXProject section */
@@ -110,7 +145,12 @@ w(f'''\t\t{TGT} /* BorderlessPulse */ = {{
 \t\t\tfiles = (
 ''')
 for f in src: w(f'\t\t\t\t{I("build:"+f)} /* {os.path.basename(f)} in Sources */,\n')
-w('\t\t\t);\n\t\t\trunOnlyForDeploymentPostprocessing = 0;\n\t\t};\n/* End PBXSourcesBuildPhase section */\n\n/* Begin XCBuildConfiguration section */\n')
+w('\t\t\t);\n\t\t\trunOnlyForDeploymentPostprocessing = 0;\n\t\t};\n')
+w(f'\t\t{TSRCPH} /* Sources */ = {{\n\t\t\tisa = PBXSourcesBuildPhase;\n\t\t\tbuildActionMask = 2147483647;\n\t\t\tfiles = (\n')
+for f in tests: w(f'\t\t\t\t{I("build:test:"+f)} /* {f} in Sources */,\n')
+w('\t\t\t);\n\t\t\trunOnlyForDeploymentPostprocessing = 0;\n\t\t};\n/* End PBXSourcesBuildPhase section */\n\n/* Begin PBXTargetDependency section */\n')
+w(f'\t\t{TDEP} /* PBXTargetDependency */ = {{\n\t\t\tisa = PBXTargetDependency;\n\t\t\ttarget = {TGT} /* BorderlessPulse */;\n\t\t\ttargetProxy = {TPROXY} /* PBXContainerItemProxy */;\n\t\t}};\n')
+w('/* End PBXTargetDependency section */\n\n/* Begin XCBuildConfiguration section */\n')
 common = {
  'ALWAYS_SEARCH_USER_PATHS': 'NO', 'CLANG_ENABLE_MODULES': 'YES', 'CLANG_ENABLE_OBJC_ARC': 'YES',
  'COPY_PHASE_STRIP': 'NO', 'CURRENT_PROJECT_VERSION': '1', 'ENABLE_STRICT_OBJC_MSGSEND': 'YES',
@@ -132,14 +172,21 @@ tgt = {
  'PRODUCT_BUNDLE_IDENTIFIER': 'dev.cyclebyte.borderless.pulse', 'PRODUCT_NAME': '"$(TARGET_NAME)"',
  'SWIFT_EMIT_LOC_STRINGS': 'YES', 'TARGETED_DEVICE_FAMILY': '"1,2"',
 }
+# The unit tests run inside the app (TEST_HOST), with @testable import BorderlessPulse.
+ttgt = {
+ 'BUNDLE_LOADER': '"$(TEST_HOST)"', 'CODE_SIGN_STYLE': 'Automatic', 'DEVELOPMENT_TEAM': '""', 'GENERATE_INFOPLIST_FILE': 'YES',
+ 'PRODUCT_BUNDLE_IDENTIFIER': 'dev.cyclebyte.borderless.pulse.tests', 'PRODUCT_NAME': '"$(TARGET_NAME)"',
+ 'SWIFT_EMIT_LOC_STRINGS': 'NO', 'TARGETED_DEVICE_FAMILY': '"1,2"',
+ 'TEST_HOST': '"$(BUILT_PRODUCTS_DIR)/BorderlessPulse.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/BorderlessPulse"',
+}
 def cfg(id, name, s):
     w(f'\t\t{id} /* {name} */ = {{\n\t\t\tisa = XCBuildConfiguration;\n\t\t\tbuildSettings = {{\n')
     for k in sorted(s): w(f'\t\t\t\t{k} = {s[k]};\n')
     w(f'\t\t\t}};\n\t\t\tname = {name};\n\t\t}};\n')
-cfg(PD, 'Debug', dbg); cfg(PR, 'Release', rel); cfg(TD, 'Debug', tgt); cfg(TR, 'Release', tgt)
+cfg(PD, 'Debug', dbg); cfg(PR, 'Release', rel); cfg(TD, 'Debug', tgt); cfg(TR, 'Release', tgt); cfg(TTD, 'Debug', ttgt); cfg(TTR, 'Release', ttgt)
 w('/* End XCBuildConfiguration section */\n\n/* Begin XCConfigurationList section */\n')
-for id, what, d, r in [(PCL, 'PBXProject', PD, PR), (TCL, 'PBXNativeTarget', TD, TR)]:
-    w(f'\t\t{id} /* Build configuration list for {what} "BorderlessPulse" */ = {{\n\t\t\tisa = XCConfigurationList;\n\t\t\tbuildConfigurations = (\n\t\t\t\t{d} /* Debug */,\n\t\t\t\t{r} /* Release */,\n\t\t\t);\n\t\t\tdefaultConfigurationIsVisible = 0;\n\t\t\tdefaultConfigurationName = Release;\n\t\t}};\n')
+for id, what, d, r, nm in [(PCL, 'PBXProject', PD, PR, 'BorderlessPulse'), (TCL, 'PBXNativeTarget', TD, TR, 'BorderlessPulse'), (TCL2, 'PBXNativeTarget', TTD, TTR, 'BorderlessPulseTests')]:
+    w(f'\t\t{id} /* Build configuration list for {what} "{nm}" */ = {{\n\t\t\tisa = XCConfigurationList;\n\t\t\tbuildConfigurations = (\n\t\t\t\t{d} /* Debug */,\n\t\t\t\t{r} /* Release */,\n\t\t\t);\n\t\t\tdefaultConfigurationIsVisible = 0;\n\t\t\tdefaultConfigurationName = Release;\n\t\t}};\n')
 w('/* End XCConfigurationList section */\n\t};\n\trootObject = ' + PROJ + ' /* Project object */;\n}\n')
 out = os.path.join(root, 'BorderlessPulse.xcodeproj')
 os.makedirs(os.path.join(out, 'xcshareddata', 'xcschemes'), exist_ok=True)
@@ -176,6 +223,18 @@ open(os.path.join(out, 'xcshareddata', 'xcschemes', 'BorderlessPulse.xcscheme'),
       selectedDebuggerIdentifier = "Xcode.DebuggerFoundation.Debugger.LLDB"
       selectedLauncherIdentifier = "Xcode.DebuggerFoundation.Launcher.LLDB"
       shouldUseLaunchSchemeArgsEnv = "YES">
+      <Testables>
+         <TestableReference
+            skipped = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "{TTGT}"
+               BuildableName = "BorderlessPulseTests.xctest"
+               BlueprintName = "BorderlessPulseTests"
+               ReferencedContainer = "container:BorderlessPulse.xcodeproj">
+            </BuildableReference>
+         </TestableReference>
+      </Testables>
    </TestAction>
    <LaunchAction
       buildConfiguration = "Debug"
@@ -212,4 +271,4 @@ open(os.path.join(out, 'xcshareddata', 'xcschemes', 'BorderlessPulse.xcscheme'),
    </ArchiveAction>
 </Scheme>
 ''')
-print(len(src), 'swift files')
+print(len(src), 'swift files,', len(tests), 'test files')

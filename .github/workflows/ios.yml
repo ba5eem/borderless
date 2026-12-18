@@ -15,6 +15,8 @@ jobs:
         run: node ios/scripts/gen-categories.mjs && git diff --exit-code ios/BorderlessPulse/Categories.swift
       - name: Xcode project lists every Swift file
         run: python3 ios/scripts/gen-xcodeproj.py && git diff --exit-code ios/BorderlessPulse.xcodeproj
+      - name: Unit tests in the Simulator
+        run: bash ios/scripts/test.sh "$RUNNER_TEMP/tests"
       - name: Build and screenshot in the Simulator
         run: bash ios/scripts/screenshots.sh "$RUNNER_TEMP/screens"
       - uses: actions/upload-artifact@v4
@@ -22,4 +24,10 @@ jobs:
         with:
           name: ios-screens
           path: ${{ runner.temp }}/screens
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: ios-tests
+          path: ${{ runner.temp }}/tests
           if-no-files-found: ignore

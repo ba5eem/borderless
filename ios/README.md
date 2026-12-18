@@ -17,10 +17,17 @@ On your own iPhone: plug it in, select the **BorderlessPulse** target, open
 `dev.cyclebyte.borderless.pulse` to something of your own. Then pick the phone and press Run.
 On the phone, trust the developer in Settings → General → VPN & Device Management.
 
+## Tests
+
+Unit tests are in `ios/BorderlessPulseTests` (XCTest). They cover the Where filter and the other rules, the API models and the saved profile, the store's filters, marks and lists, and research parsing.
+In Xcode, press ⌘U. From the command line on a Mac, run `bash ios/scripts/test.sh`.
+`ParityTests` checks the app against `Fixtures/parity.json`, which holds the web app's answers for the same Where filter, category and region cases. The scanner suite checks the web side against the same file, so the phone and the browser cannot drift apart unnoticed. After changing a rule on purpose on both sides, run `node ios/scripts/gen-parity.mjs`.
+Every pull request runs the tests that need no Apple framework with Swift on Linux (`bash ios/scripts/test-linux.sh`). The iOS app workflow runs the full suite in the Simulator.
+
 ## Changing files
 
-The project is generated from the Swift files in `BorderlessPulse/`. After adding, removing or
-renaming one, run `python3 ios/scripts/gen-xcodeproj.py`; CI fails if the committed project is
+The project is generated from the Swift files in `BorderlessPulse/` and `BorderlessPulseTests/`.
+After adding, removing or renaming one, run `python3 ios/scripts/gen-xcodeproj.py`; CI fails if the committed project is
 out of date. `node ios/scripts/gen-categories.mjs` regenerates `Categories.swift` from
 `web/categories.js`.
 
