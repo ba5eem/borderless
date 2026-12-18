@@ -25,7 +25,7 @@ In Xcode, press ⌘U. From the command line on a Mac, run `bash ios/scripts/test
 Every pull request runs the tests that need no Apple framework with Swift on Linux (`bash ios/scripts/test-linux.sh`). The iOS app workflow runs the full suite in the Simulator.
 
 UI tests are in `ios/BorderlessPulseUITests` (XCUITest). They launch the app and use it as a person would:
-- `ReleaseTour` opens every screen and keeps scrolling screenshots of each, runs Xcode's accessibility audit on each (a missing label or trait fails; contrast and size issues go into an attached report), and shoots the main screens at the largest text sizes.
+- `ReleaseTour` opens every screen and keeps scrolling screenshots of each, and shoots the main screens at the largest text sizes.
 - `FlowTests` watches and unwatches a company, searches and filters the employers, changes the Where filter, saves, preps, applies and hides roles, and checks the profile and marks are still there after the app is closed.
 - `LiveDataTests` loads the live API, as you use the app.
 

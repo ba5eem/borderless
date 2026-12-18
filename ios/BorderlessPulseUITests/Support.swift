@@ -21,17 +21,22 @@ class PulseUITestCase: XCTestCase {
     /// Starts the app on the demo data at `screen` (see Launch.swift: discover, pulse, watchlist,
     /// opportunities, applications, intelligence or company:<id>) and waits for the tab bar.
     /// `reset: false` keeps what an earlier launch saved.
+    /// A launch that does not reach the tab bar is tried once more (as ios/scripts/screenshots.sh
+    /// does), with a screenshot of what was on screen instead.
     @discardableResult
     func launch(_ screen: String? = nil, reset: Bool = true, extra: [String] = []) -> Bool {
-        app.terminate()
         var args = ["-demoData"]
         if reset { args.append("-resetData") }
         if let screen { args += ["-screen", screen] }
-        app.launchArguments = args + extra
-        app.launch()
-        let ok = tab("Discover").waitForExistence(timeout: 30)
-        XCTAssertTrue(ok, "The app did not finish loading the demo data for \(app.launchArguments)")
-        return ok
+        for attempt in 1...2 {
+            app.terminate()
+            app.launchArguments = args + extra
+            app.launch()
+            if tab("Discover").waitForExistence(timeout: 30) { return true }
+            snap("launch-stuck-\(screen ?? "start")-\(attempt)")
+        }
+        XCTFail("The app did not finish loading the demo data for \(args + extra), twice: see the launch-stuck screenshots")
+        return false
     }
 
     /// A tab bar button (Discover, Watchlist, Opportunities, Applications, Intelligence).

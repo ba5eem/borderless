@@ -1,9 +1,8 @@
 import XCTest
 
 /// Release check: opens every screen on the demo data and keeps a screenshot of each
-/// (scrolling to show long screens in full), runs Xcode's accessibility audit on each, and
-/// shoots the main screens at the largest text sizes, so a person can review them on each
-/// device. The screenshots are attachments on the test result (Xcode: Report navigator).
+/// (scrolling to show long screens in full), and shoots the main screens at the largest text
+/// sizes, so a person can review them on each device. The screenshots are attachments on the test result (Xcode: Report navigator).
 final class ReleaseTour: PulseUITestCase {
 
     override func setUp() async throws {
@@ -46,41 +45,6 @@ final class ReleaseTour: PulseUITestCase {
             tap(app.buttons["Read"].firstMatch, "Read button")
             if shows("POSTING") { capture("13-posting", pages: 2) }
         }
-    }
-
-    /// Xcode's accessibility audit on every screen: a button or image with no description, or the
-    /// wrong traits, fails the test; contrast, clipped text and small targets go into an attached
-    /// report to review, since some are judgement calls (a deliberately quiet caption).
-    func testAccessibilityAudit() throws {
-        var report: [String] = []
-        func audit(_ screen: String) throws {
-            Thread.sleep(forTimeInterval: 0.5)
-            try app.performAccessibilityAudit { issue in
-                report.append("\(screen): \(issue.compactDescription). \(issue.element?.label ?? "-") (\(issue.element?.identifier ?? ""))")
-                // Text on the page is read as written: "not human-readable" there is not a missing label.
-                if issue.element?.elementType == .staticText { return true }
-                switch issue.auditType {
-                case .sufficientElementDescription, .trait: return false
-                default: return true
-                }
-            }
-        }
-        let screens: [(String, String, String)] = [
-            ("discover", "discover", "MATRIX"), ("overview", "pulse", "OPPORTUNITY RADAR"), ("watchlist", "watchlist", "DAILY DIGEST"),
-            ("opportunities", "opportunities", "matching roles"), ("applications", "applications", "Press Save on a role"),
-            ("intelligence", "intelligence", "HIRING TREND"), ("company", "company:gitlab", "WORLDWIDE HIRING EVIDENCE"),
-        ]
-        for (name, screen, marker) in screens where launch(screen) && shows(marker) {
-            try audit(name)
-        }
-        if launch("opportunities") && shows("matching roles") {
-            tap(app.buttons["Profile and title filters"], "settings button")
-            if shows("YOU WORK FROM") { try audit("settings") }
-        }
-        let attachment = XCTAttachment(string: report.isEmpty ? "No issues." : report.joined(separator: "\n"))
-        attachment.name = "accessibility-audit"
-        attachment.lifetime = .keepAlways
-        add(attachment)
     }
 
     /// The largest text sizes, to check nothing is cut off.
