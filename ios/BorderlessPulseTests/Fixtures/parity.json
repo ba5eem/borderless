@@ -186,6 +186,46 @@
    "expect": "worldwide"
   },
   {
+   "location": "Anywhere except United States",
+   "workplace": "remote",
+   "limit": null,
+   "livesIn": "United States",
+   "regions": [],
+   "expect": "elsewhere"
+  },
+  {
+   "location": "Anywhere except United States",
+   "workplace": "remote",
+   "limit": null,
+   "livesIn": "Philippines",
+   "regions": [],
+   "expect": "worldwide"
+  },
+  {
+   "location": "Remote - Worldwide (excluding Philippines)",
+   "workplace": "remote",
+   "limit": null,
+   "livesIn": "Philippines",
+   "regions": [],
+   "expect": "elsewhere"
+  },
+  {
+   "location": "Remote - Worldwide (excluding Philippines)",
+   "workplace": "remote",
+   "limit": null,
+   "livesIn": "Germany",
+   "regions": [],
+   "expect": "worldwide"
+  },
+  {
+   "location": "Global, not in India",
+   "workplace": "remote",
+   "limit": null,
+   "livesIn": "India",
+   "regions": [],
+   "expect": "elsewhere"
+  },
+  {
    "location": "Distributed",
    "workplace": null,
    "limit": null,

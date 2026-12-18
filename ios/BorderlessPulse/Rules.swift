@@ -104,7 +104,8 @@ enum Rules {
             if let hit = excludeSplit.firstMatch(in: r, range: range), let hr = Range(hit.range, in: r) {
                 let inc = String(r[..<hr.lowerBound]).trimmingCharacters(in: .whitespaces), exc = String(r[hr.upperBound...])
                 if !exc.isEmpty && ((!lives.isEmpty && has(exc, lives)) || mine.contains(where: { has(exc, $0) })) { return .no }
-                if !inc.isEmpty && mine.contains(where: { matches(inc, $0) }) { return .yes }
+                // "Worldwide except X" is open to everyone else.
+                if !inc.isEmpty && (inc.range(of: #"\b(worldwide|anywhere|global)\b"#, options: .regularExpression) != nil || mine.contains(where: { matches(inc, $0) })) { return .yes }
                 continue
             }
             if mine.contains(where: { matches(r, $0) }) { return .yes }
@@ -121,14 +122,19 @@ enum Rules {
         if workplace == "onsite" || workplace == "hybrid" || loc.range(of: officeRe, options: [.regularExpression, .caseInsensitive]) != nil {
             return WhereLabel(scope: .onsiteOrHybrid, regions: [], fromText: true)
         }
-        if loc.range(of: #"\b(worldwide|anywhere|global(ly)?|international|all countries)\b"#, options: [.regularExpression, .caseInsensitive]) != nil {
+        // "Anywhere except the US" is not open to someone in the US: an exclusion keeps the whole
+        // line as one place, so reach and eligibility read both sides of it (web/filters.js).
+        let excludes = excludeSplit.firstMatch(in: loc, range: NSRange(loc.startIndex..., in: loc)) != nil
+        if !excludes && loc.range(of: #"\b(worldwide|anywhere|global(ly)?|international|all countries)\b"#, options: [.regularExpression, .caseInsensitive]) != nil {
             return WhereLabel(scope: .worldwide, regions: [], fromText: true)
         }
         let rest = loc
             .replacingOccurrences(of: #"\b(remote|fully remote|remote[- ]first|work from home|wfh|distributed)\b"#, with: " ", options: [.regularExpression, .caseInsensitive])
             .replacingOccurrences(of: #"[()\-–—:]+"#, with: " ", options: .regularExpression)
+            .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
             .trimmingCharacters(in: .whitespaces)
         if rest.isEmpty { return WhereLabel(scope: .unclear, regions: [], fromText: true) }
+        if excludes { return WhereLabel(scope: .regions, regions: [rest], fromText: true) }
         let parts = rest.replacingOccurrences(of: #"\s+(or|and)\s+"#, with: ",", options: [.regularExpression, .caseInsensitive])
             .split(whereSeparator: { ",;/|".contains($0) }).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         return WhereLabel(scope: .regions, regions: parts, fromText: true)

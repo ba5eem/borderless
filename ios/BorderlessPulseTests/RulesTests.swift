@@ -60,6 +60,18 @@ final class RulesTests: XCTestCase {
         XCTAssertTrue(l.fromText)
     }
 
+    func testAWorldwideLocationWithAnExceptionKeepsTheException() {
+        let l = Rules.textLabel(location: "Remote - Anywhere (except United States)", workplace: nil)
+        XCTAssertEqual(l.scope, .regions)
+        XCTAssertEqual(l.regions, ["Anywhere except United States"])
+        let us = Make.profile(livesIn: "United States"), ph = Make.profile(livesIn: "Philippines")
+        XCTAssertEqual(Rules.eligibility(l, us), .no)
+        XCTAssertEqual(Rules.eligibility(l, ph), .yes)
+        XCTAssertEqual(Rules.reach(location: "Anywhere except United States", workplace: nil, limit: nil, us), .elsewhere)
+        XCTAssertEqual(Rules.reach(location: "Anywhere except United States", workplace: nil, limit: nil, ph), .worldwide)
+        XCTAssertEqual(Rules.textLabel(location: "Worldwide", workplace: nil).scope, .worldwide, "no exception: still worldwide")
+    }
+
     // MARK: eligibility
 
     func testEligibilityFromALabel() {
