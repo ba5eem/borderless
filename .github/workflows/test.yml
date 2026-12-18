@@ -2,8 +2,9 @@ name: Tests
 # Every pull request and every push (#145): the scanner suite on PostgreSQL on each supported
 # Node, a clean install and an upgrade from the previous schema, and the browser journeys on a
 # synthetic fixture. No step reaches a job board, Claude, GitHub's API or any other third party:
-# the journeys refuse every request that is not to the local server. The iOS build is separate
-# (ios.yml, run by hand).
+# the journeys refuse every request that is not to the local server. The iOS app's logic tests
+# run with Swift on Linux here; its build and full tests in the Simulator are separate (ios.yml,
+# run by hand).
 on:
   pull_request:
   push:
@@ -108,3 +109,14 @@ jobs:
           name: journey-screenshots
           path: ${{ runner.temp }}/journeys
           if-no-files-found: ignore
+
+  ios-logic:
+    name: iOS logic on Linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Swift version
+        run: swift --version
+      - name: Rules, models, store and research tests (ios/BorderlessPulseTests)
+        run: bash ios/scripts/test-linux.sh

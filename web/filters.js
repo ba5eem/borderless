@@ -191,9 +191,13 @@ export const WHERE_KINDS = {
 export function textLabel(p) {
   const loc = (p.location ?? '').trim();
   if (p.workplace === 'onsite' || p.workplace === 'hybrid' || /\b(on-?site|in[- ]office|hybrid)\b/i.test(loc)) return { scope: 'onsite_or_hybrid', regions: [], src: 'text' };
-  if (/\b(worldwide|anywhere|global(ly)?|international|all countries)\b/i.test(loc)) return { scope: 'worldwide', regions: [], src: 'text' };
-  const rest = loc.replace(/\b(remote|fully remote|remote[- ]first|work from home|wfh|distributed)\b/gi, ' ').replace(/[()\-–—:]+/g, ' ').trim();
+  // "Anywhere except the US" is not open to someone in the US: an exclusion keeps the whole line
+  // as one place, so reachKind and eligibility read both sides of it.
+  const excludes = EXCLUDE_SPLIT.test(loc);
+  if (!excludes && /\b(worldwide|anywhere|global(ly)?|international|all countries)\b/i.test(loc)) return { scope: 'worldwide', regions: [], src: 'text' };
+  const rest = loc.replace(/\b(remote|fully remote|remote[- ]first|work from home|wfh|distributed)\b/gi, ' ').replace(/[()\-–—:]+/g, ' ').replace(/\s+/g, ' ').trim();
   if (!rest) return { scope: 'unclear', regions: [], src: 'text' };
+  if (excludes) return { scope: 'regions', regions: [rest], src: 'text' };
   return { scope: 'regions', regions: rest.split(/[,;/|]|\s+or\s+|\s+and\s+/i).map((r) => r.trim()).filter(Boolean), src: 'text' };
 }
 

@@ -1,0 +1,441 @@
+{
+ "note": "Cases both the web app (web/filters.js, web/categories.js) and the iOS app (Rules.swift, Categories.swift) must answer the same way. Checked by scanner/test/ios-parity.test.js and BorderlessPulseTests/ParityTests.swift.",
+ "reach": [
+  {
+   "location": "Remote",
+   "workplace": "remote",
+   "limit": null,
+   "livesIn": "",
+   "regions": [],
+   "expect": "unstated"
+  },
+  {
+   "location": "Worldwide",
+   "workplace": "remote",
+   "limit": null,
+   "livesIn": "",
+   "regions": [],
+   "expect": "worldwide"
+  },
+  {
+   "location": "Remote - Anywhere",
+   "workplace": null,
+   "limit": null,
+   "livesIn": "",
+   "regions": [],
+   "expect": "worldwide"
+  },
+  {
+   "location": "Dublin, Ireland",
+   "workplace": null,
+   "limit": "Ireland",
+   "livesIn": "",
+   "regions": [],
+   "expect": "elsewhere"
+  },
+  {
+   "location": "Bangalore, India",
+   "workplace": null,
+   "limit": "India",
+   "livesIn": "",
+   "regions": [],
+   "expect": "elsewhere"
+  },
+  {
+   "location": "Prague, Czech Republic",
+   "workplace": null,
+   "limit": null,
+   "livesIn": "",
+   "regions": [],
+   "expect": "elsewhere"
+  },
+  {
+   "location": "Remote (USA)",
+   "workplace": "remote",
+   "limit": "United States",
+   "livesIn": "",
+   "regions": [],
+   "expect": "us"
+  },
+  {
+   "location": "Remote US",
+   "workplace": "remote",
+   "limit": "United States",
+   "livesIn": "",
+   "regions": [],
+   "expect": "us"
+  },
+  {
+   "location": "Remote - North America",
+   "workplace": "remote",
+   "limit": null,
+   "livesIn": "",
+   "regions": [],
+   "expect": "us"
+  },
+  {
+   "location": "Canada / United States",
+   "workplace": "remote",
+   "limit": "Canada, United States",
+   "livesIn": "",
+   "regions": [],
+   "expect": "us"
+  },
+  {
+   "location": "Remote",
+   "workplace": "remote",
+   "limit": "France",
+   "livesIn": "",
+   "regions": [],
+   "expect": "elsewhere"
+  },
+  {
+   "location": "Worldwide",
+   "workplace": "remote",
+   "limit": "Germany",
+   "livesIn": "",
+   "regions": [],
+   "expect": "elsewhere"
+  },
+  {
+   "location": "Hybrid",
+   "workplace": "hybrid",
+   "limit": null,
+   "livesIn": "",
+   "regions": [],
+   "expect": "office"
+  },
+  {
+   "location": "London (in-office)",
+   "workplace": "remote",
+   "limit": null,
+   "livesIn": "",
+   "regions": [],
+   "expect": "office"
+  },
+  {
+   "location": "Austin, TX",
+   "workplace": "onsite",
+   "limit": null,
+   "livesIn": "",
+   "regions": [],
+   "expect": "office"
+  },
+  {
+   "location": "Remote, Philippines",
+   "workplace": "remote",
+   "limit": "Philippines",
+   "livesIn": "Philippines",
+   "regions": [],
+   "expect": "home"
+  },
+  {
+   "location": "Remote - APAC",
+   "workplace": "remote",
+   "limit": null,
+   "livesIn": "Philippines",
+   "regions": [],
+   "expect": "home"
+  },
+  {
+   "location": "Remote - APAC",
+   "workplace": "remote",
+   "limit": null,
+   "livesIn": "",
+   "regions": [],
+   "expect": "elsewhere"
+  },
+  {
+   "location": "Remote - EMEA",
+   "workplace": "remote",
+   "limit": null,
+   "livesIn": "Germany",
+   "regions": [],
+   "expect": "home"
+  },
+  {
+   "location": "Remote - Europe",
+   "workplace": "remote",
+   "limit": null,
+   "livesIn": "Philippines",
+   "regions": [],
+   "expect": "elsewhere"
+  },
+  {
+   "location": "Remote (US)",
+   "workplace": "remote",
+   "limit": "United States",
+   "livesIn": "United States",
+   "regions": [],
+   "expect": "home"
+  },
+  {
+   "location": "Remote, Philippines",
+   "workplace": "remote",
+   "limit": "Philippines",
+   "livesIn": "Germany",
+   "regions": [],
+   "expect": "elsewhere"
+  },
+  {
+   "location": "Worldwide except Russia",
+   "workplace": "remote",
+   "limit": null,
+   "livesIn": "Philippines",
+   "regions": [],
+   "expect": "worldwide"
+  },
+  {
+   "location": "Anywhere except United States",
+   "workplace": "remote",
+   "limit": null,
+   "livesIn": "United States",
+   "regions": [],
+   "expect": "elsewhere"
+  },
+  {
+   "location": "Anywhere except United States",
+   "workplace": "remote",
+   "limit": null,
+   "livesIn": "Philippines",
+   "regions": [],
+   "expect": "worldwide"
+  },
+  {
+   "location": "Remote - Worldwide (excluding Philippines)",
+   "workplace": "remote",
+   "limit": null,
+   "livesIn": "Philippines",
+   "regions": [],
+   "expect": "elsewhere"
+  },
+  {
+   "location": "Remote - Worldwide (excluding Philippines)",
+   "workplace": "remote",
+   "limit": null,
+   "livesIn": "Germany",
+   "regions": [],
+   "expect": "worldwide"
+  },
+  {
+   "location": "Global, not in India",
+   "workplace": "remote",
+   "limit": null,
+   "livesIn": "India",
+   "regions": [],
+   "expect": "elsewhere"
+  },
+  {
+   "location": "Distributed",
+   "workplace": null,
+   "limit": null,
+   "livesIn": "",
+   "regions": [],
+   "expect": "unstated"
+  },
+  {
+   "location": "",
+   "workplace": null,
+   "limit": null,
+   "livesIn": "",
+   "regions": [],
+   "expect": "unstated"
+  },
+  {
+   "location": "Remote",
+   "workplace": "remote",
+   "limit": "LATAM",
+   "livesIn": "",
+   "regions": [
+    "latam"
+   ],
+   "expect": "home"
+  },
+  {
+   "location": "Remote, Australia",
+   "workplace": "remote",
+   "limit": null,
+   "livesIn": "",
+   "regions": [
+    "asia pacific"
+   ],
+   "expect": "elsewhere"
+  }
+ ],
+ "categories": [
+  {
+   "title": "Senior Software Engineer",
+   "departments": [],
+   "expect": [
+    "swe"
+   ]
+  },
+  {
+   "title": "Sales Engineer",
+   "departments": [],
+   "expect": [
+    "sales",
+    "se"
+   ]
+  },
+  {
+   "title": "Customer Support Specialist",
+   "departments": [],
+   "expect": [
+    "csup"
+   ]
+  },
+  {
+   "title": "Technical Account Manager",
+   "departments": [],
+   "expect": [
+    "tam"
+   ]
+  },
+  {
+   "title": "Account Manager",
+   "departments": [],
+   "expect": [
+    "am"
+   ]
+  },
+  {
+   "title": "Engineering Manager, Platform",
+   "departments": [],
+   "expect": [
+    "swe"
+   ]
+  },
+  {
+   "title": "Help Desk Technician",
+   "departments": [],
+   "expect": [
+    "help"
+   ]
+  },
+  {
+   "title": "QA Engineer",
+   "departments": [],
+   "expect": [
+    "qa"
+   ]
+  },
+  {
+   "title": "Technical Writer",
+   "departments": [],
+   "expect": [
+    "tw"
+   ]
+  },
+  {
+   "title": "Product Manager",
+   "departments": [],
+   "expect": [
+    "pm"
+   ]
+  },
+  {
+   "title": "Data Annotator",
+   "departments": [],
+   "expect": [
+    "annot"
+   ]
+  },
+  {
+   "title": "Barista",
+   "departments": [],
+   "expect": []
+  },
+  {
+   "title": "Specialist",
+   "departments": [
+    "Customer Support"
+   ],
+   "expect": [
+    "csup"
+   ]
+  },
+  {
+   "title": "Developer Advocate",
+   "departments": [],
+   "expect": [
+    "devadv"
+   ]
+  },
+  {
+   "title": "DevOps Engineer",
+   "departments": [],
+   "expect": [
+    "swe"
+   ]
+  }
+ ],
+ "regions": [
+  {
+   "country": "Germany",
+   "expect": [
+    "europe",
+    "eu",
+    "emea"
+   ]
+  },
+  {
+   "country": "Philippines",
+   "expect": [
+    "apac",
+    "asia",
+    "asia pacific",
+    "southeast asia"
+   ]
+  },
+  {
+   "country": "India",
+   "expect": [
+    "apac",
+    "asia",
+    "asia pacific",
+    "south asia"
+   ]
+  },
+  {
+   "country": "United States",
+   "expect": [
+    "north america",
+    "americas"
+   ]
+  },
+  {
+   "country": "Mexico",
+   "expect": [
+    "north america",
+    "americas",
+    "latam",
+    "latin america"
+   ]
+  },
+  {
+   "country": "Brazil",
+   "expect": [
+    "americas",
+    "latam",
+    "latin america",
+    "south america"
+   ]
+  },
+  {
+   "country": "Nigeria",
+   "expect": [
+    "emea",
+    "africa"
+   ]
+  },
+  {
+   "country": "Atlantis",
+   "expect": []
+  },
+  {
+   "country": "",
+   "expect": []
+  }
+ ]
+}

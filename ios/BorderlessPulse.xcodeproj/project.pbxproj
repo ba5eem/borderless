@@ -26,10 +26,33 @@
 		00CA4CE52A94D0BF78EFF812 /* PulseView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 439AD444015B5DA443F62A30 /* PulseView.swift */; };
 		0366047E1EAD5CC5EA2D8838 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8A190201E6D76FCFD340ACF /* SettingsView.swift */; };
 		A645024CCA82B52BD995EC93 /* WatchlistView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 756C6592E2221E6A674B21DB /* WatchlistView.swift */; };
+		BB1B069B42C1FB3A536FB6A5 /* Helpers.swift in Sources */ = {isa = PBXBuildFile; fileRef = 38CE99A7FFD59478FBA1D2BC /* Helpers.swift */; };
+		E7F108073674532316179DC2 /* ModelsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 01AB6FAE0B8AB6E13FD87401 /* ModelsTests.swift */; };
+		A888197BEA6260249C61FA0C /* ParityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10789BB556B155BF996E61BA /* ParityTests.swift */; };
+		AD442EB2FFCF0356DBFFCA34 /* ResearchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 901B918BAA628F0F9F4F949C /* ResearchTests.swift */; };
+		95BFE80BCD6A8937E808C9CC /* RulesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69DC6290A40E58876F64B5E0 /* RulesTests.swift */; };
+		51A5BF5F7BE03D6EB3992AB9 /* StoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 268ABEC7783360BC3385D004 /* StoreTests.swift */; };
 		51EEB38EB1D290F7AEDDF660 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 2F301B82F7840B0ACF30666A /* Assets.xcassets */; };
 /* End PBXBuildFile section */
 
+/* Begin PBXContainerItemProxy section */
+		193D0A8035DE97CF1A3652FD /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 4DC844ABCCFC0D132D087C1C /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 42AEFBAE01D2DFD981F7DA7D;
+			remoteInfo = BorderlessPulse;
+		};
+/* End PBXContainerItemProxy section */
+
 /* Begin PBXFileReference section */
+		E003D315337BA37C4A86DF21 /* BorderlessPulseTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = BorderlessPulseTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		38CE99A7FFD59478FBA1D2BC /* Helpers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Helpers.swift; sourceTree = "<group>"; };
+		01AB6FAE0B8AB6E13FD87401 /* ModelsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelsTests.swift; sourceTree = "<group>"; };
+		10789BB556B155BF996E61BA /* ParityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ParityTests.swift; sourceTree = "<group>"; };
+		901B918BAA628F0F9F4F949C /* ResearchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ResearchTests.swift; sourceTree = "<group>"; };
+		69DC6290A40E58876F64B5E0 /* RulesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RulesTests.swift; sourceTree = "<group>"; };
+		268ABEC7783360BC3385D004 /* StoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoreTests.swift; sourceTree = "<group>"; };
 		D2A57DC1D883FD21FB995169 /* BorderlessPulse.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = BorderlessPulse.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		2F301B82F7840B0ACF30666A /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		9A556B7C641C7782885B8190 /* Account.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Account.swift; sourceTree = "<group>"; };
@@ -61,6 +84,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		85B639A90E82E29F471F3E39 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -68,6 +98,7 @@
 			isa = PBXGroup;
 			children = (
 				75D0DFDF086E5CFC0ABEE85B /* BorderlessPulse */,
+				0D92426A7AE55EE54C0D2EFA /* BorderlessPulseTests */,
 				86024CAD1E83101D97359D73 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -89,10 +120,24 @@
 			path = BorderlessPulse;
 			sourceTree = "<group>";
 		};
+		0D92426A7AE55EE54C0D2EFA /* BorderlessPulseTests */ = {
+			isa = PBXGroup;
+			children = (
+				38CE99A7FFD59478FBA1D2BC /* Helpers.swift */,
+				01AB6FAE0B8AB6E13FD87401 /* ModelsTests.swift */,
+				10789BB556B155BF996E61BA /* ParityTests.swift */,
+				901B918BAA628F0F9F4F949C /* ResearchTests.swift */,
+				69DC6290A40E58876F64B5E0 /* RulesTests.swift */,
+				268ABEC7783360BC3385D004 /* StoreTests.swift */,
+			);
+			path = BorderlessPulseTests;
+			sourceTree = "<group>";
+		};
 		86024CAD1E83101D97359D73 /* Products */ = {
 			isa = PBXGroup;
 			children = (
 				D2A57DC1D883FD21FB995169 /* BorderlessPulse.app */,
+				E003D315337BA37C4A86DF21 /* BorderlessPulseTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -135,6 +180,23 @@
 			productReference = D2A57DC1D883FD21FB995169 /* BorderlessPulse.app */;
 			productType = "com.apple.product-type.application";
 		};
+		A700229C3AC2DAE057FE5B27 /* BorderlessPulseTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 259BF4564684EE09F4ACC229 /* Build configuration list for PBXNativeTarget "BorderlessPulseTests" */;
+			buildPhases = (
+				BFF07FA790AC30E0F406CD4C /* Sources */,
+				85B639A90E82E29F471F3E39 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				8678047D32B85C938E34C4D0 /* PBXTargetDependency */,
+			);
+			name = BorderlessPulseTests;
+			productName = BorderlessPulseTests;
+			productReference = E003D315337BA37C4A86DF21 /* BorderlessPulseTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -147,6 +209,10 @@
 				TargetAttributes = {
 					42AEFBAE01D2DFD981F7DA7D = {
 						CreatedOnToolsVersion = 16.0;
+					};
+					A700229C3AC2DAE057FE5B27 = {
+						CreatedOnToolsVersion = 16.0;
+						TestTargetID = 42AEFBAE01D2DFD981F7DA7D;
 					};
 				};
 			};
@@ -164,6 +230,7 @@
 			projectRoot = "";
 			targets = (
 				42AEFBAE01D2DFD981F7DA7D /* BorderlessPulse */,
+				A700229C3AC2DAE057FE5B27 /* BorderlessPulseTests */,
 			);
 		};
 /* End PBXProject section */
@@ -206,7 +273,28 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		BFF07FA790AC30E0F406CD4C /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				BB1B069B42C1FB3A536FB6A5 /* Helpers.swift in Sources */,
+				E7F108073674532316179DC2 /* ModelsTests.swift in Sources */,
+				A888197BEA6260249C61FA0C /* ParityTests.swift in Sources */,
+				AD442EB2FFCF0356DBFFCA34 /* ResearchTests.swift in Sources */,
+				95BFE80BCD6A8937E808C9CC /* RulesTests.swift in Sources */,
+				51A5BF5F7BE03D6EB3992AB9 /* StoreTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		8678047D32B85C938E34C4D0 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 42AEFBAE01D2DFD981F7DA7D /* BorderlessPulse */;
+			targetProxy = 193D0A8035DE97CF1A3652FD /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		06DB87319F2818D2126BDA3E /* Debug */ = {
@@ -304,6 +392,36 @@
 			};
 			name = Release;
 		};
+		D3B1F872F9407B6682648E74 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.cyclebyte.borderless.pulse.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/BorderlessPulse.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/BorderlessPulse";
+			};
+			name = Debug;
+		};
+		3B4B65EC9B510C132B84B244 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.cyclebyte.borderless.pulse.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/BorderlessPulse.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/BorderlessPulse";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -321,6 +439,15 @@
 			buildConfigurations = (
 				968426D8A36492C5C326175F /* Debug */,
 				038CE5F9D645F2DABC3BB617 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		259BF4564684EE09F4ACC229 /* Build configuration list for PBXNativeTarget "BorderlessPulseTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				D3B1F872F9407B6682648E74 /* Debug */,
+				3B4B65EC9B510C132B84B244 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
