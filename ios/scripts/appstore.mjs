@@ -17,15 +17,17 @@ const RAW = process.argv[2];
 const OUT = process.argv[3] ?? path.join(here, '../AppStore');
 if (!RAW) { console.error('usage: node ios/scripts/appstore.mjs RAW_DIR [OUT_DIR]'); process.exit(1); }
 
-/** In App Store order: the screen, then the caption over it. */
+/**
+ * In App Store order: the screen, the caption over it, and the devices it is used on. Applications
+ * is left out: on demo data it has nothing in it. The iPad Watchlist is mostly empty space.
+ */
 export const SHOTS = [
-  ['discover', 'Remote companies that hire worldwide.', 'Checked against their own job boards.'],
-  ['pulse', 'See who is hiring, month by month.', 'A year of openings at a glance.'],
-  ['company-gitlab', 'Every open role, straight from the source.', 'Posted dates, locations and links.'],
-  ['opportunities', 'The roles that fit you.', 'Matched to your skills and where you live.'],
-  ['watchlist', 'Watch a company. Catch new roles first.', 'Know the day something opens.'],
-  ['applications', 'Track every application.', 'Prep, apply and follow up in one place.'],
-  ['intelligence', 'Know the market before you apply.', 'Trends across every tracked company.'],
+  ['discover', 'Remote companies that hire worldwide.', 'Checked against their own job boards.', 'phone ipad'],
+  ['pulse', 'See who is hiring, month by month.', 'A year of openings at a glance.', 'phone ipad'],
+  ['company-gitlab', 'Proof, not promises.', 'Each company checked against its own sources.', 'phone ipad'],
+  ['opportunities', 'The roles that fit you.', 'Filtered by where you can work from.', 'phone ipad'],
+  ['watchlist', 'Watch a company. Catch new roles first.', 'A daily digest of what opened and closed.', 'phone'],
+  ['intelligence', 'Know the market before you apply.', 'Trends across every tracked company.', 'phone ipad'],
 ];
 const DEVICES = {
   'iPhone-16-Pro-Max': { out: 'iphone-6.9', w: 1320, h: 2868, phone: true },
@@ -53,8 +55,6 @@ function page({ w, h, phone }, img, imgW, imgH, title, sub, i) {
     background: radial-gradient(120% 70% at 85% 8%, hsl(${hue} 100% 94%) 0%, transparent 60%),
       radial-gradient(90% 60% at 0% 100%, hsl(${hue + 14} 80% 74%) 0%, transparent 70%),
       linear-gradient(170deg, hsl(${hue} 92% 88%) 0%, hsl(${hue} 78% 76%) 55%, hsl(${hue + 6} 62% 62%) 100%); }
-  .bars { position: absolute; right: ${Math.round(w * 0.06)}px; top: ${Math.round(h * 0.035)}px; display: flex; align-items: flex-end; gap: ${Math.round(w * 0.008)}px; opacity: .5; }
-  .bars i { display: block; width: ${Math.round(w * 0.016)}px; border-radius: ${Math.round(w * 0.004)}px; }
   .cap { position: absolute; left: 0; right: 0; top: ${Math.round(h * (phone ? 0.055 : 0.05))}px; text-align: center; padding: 0 ${Math.round(w * 0.08)}px; }
   h1 { margin: 0; font-size: ${Math.round(w * (phone ? 0.068 : 0.046))}px; line-height: 1.12; font-weight: 650; letter-spacing: -0.02em; text-wrap: balance; }
   p { margin: ${Math.round(w * 0.018)}px 0 0; font-size: ${Math.round(w * (phone ? 0.034 : 0.022))}px; font-weight: 450; color: #24364A; text-wrap: balance; }
@@ -66,9 +66,18 @@ function page({ w, h, phone }, img, imgW, imgH, title, sub, i) {
   .island { position: absolute; left: 50%; transform: translateX(-50%); top: ${Math.round(sw * 0.025)}px; width: ${Math.round(sw * 0.286)}px; height: ${Math.round(sw * 0.084)}px; border-radius: 999px; background: #000; }
   .cam { position: absolute; left: 50%; top: ${Math.round(bez / 2)}px; transform: translate(-50%, -50%); width: ${Math.round(bez * 0.35)}px; height: ${Math.round(bez * 0.35)}px; border-radius: 50%; background: #1E2630; }
   </style></head><body>
-  ${phone ? '' : '<!--'}<div class="bars"><i style="height:${Math.round(w * 0.03)}px;background:#245B66"></i><i style="height:${Math.round(w * 0.046)}px;background:#4A8E75"></i><i style="height:${Math.round(w * 0.062)}px;background:#B8C27A"></i><i style="height:${Math.round(w * 0.05)}px;background:#3B5F8C"></i></div>${phone ? '' : '-->'}
   <div class="cap"><h1>${title}</h1><p>${sub}</p></div>
   <div class="dev">${phone ? '' : '<div class="cam"></div>'}<div class="scr"><img src="${img}">${phone ? '<div class="island"></div>' : ''}</div></div>
+  <script>
+  window.place = () => {
+  // Under the caption, however many lines it takes; smaller if it would run off the bottom.
+  const cap = document.querySelector('.cap'), dev = document.querySelector('.dev'), scr = document.querySelector('.scr');
+  const top = Math.max(${top}, cap.getBoundingClientRect().bottom + ${Math.round(h * 0.035)});
+  const room = ${h} - top - ${Math.round(h * 0.045)} - 2 * ${bez};
+  if (${sh} > room) { scr.style.height = room + 'px'; scr.style.width = Math.round(room * ${imgW} / ${imgH}) + 'px'; }
+  dev.style.top = top + 'px';
+  };
+  </script>
   </body></html>`;
 }
 
@@ -82,12 +91,13 @@ for (const [prefix, dev] of Object.entries(DEVICES)) {
   const ctx = await browser.newContext({ viewport: { width: dev.w, height: dev.h }, deviceScaleFactor: 1 });
   const p = await ctx.newPage();
   let i = 0;
-  for (const [screen, title, sub] of SHOTS) {
+  for (const [screen, title, sub, on] of SHOTS) {
+    if (!on.split(' ').includes(dev.phone ? 'phone' : 'ipad')) continue;
     const raw = path.join(RAW, `${prefix}_${screen}.png`);
     if (!fs.existsSync(raw)) { console.warn(`missing ${raw}`); continue; }
     const [iw, ih] = size(raw);
     await p.setContent(page(dev, png(raw), iw, ih, title, sub, i), { waitUntil: 'load' });
-    await p.evaluate(() => document.fonts.ready);
+    await p.evaluate(async () => { await document.fonts.ready; window.place(); });
     i++;
     // JPEG: App Store Connect takes it, and it has no alpha channel to reject.
     const file = path.join(OUT, `${dev.out}-${String(i).padStart(2, '0')}-${screen}.jpg`);
