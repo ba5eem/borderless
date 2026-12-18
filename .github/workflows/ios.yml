@@ -8,7 +8,7 @@ permissions:
 jobs:
   build:
     runs-on: macos-15
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - name: Categories match the web app
@@ -28,6 +28,22 @@ jobs:
       - name: Build and screenshot in the Simulator
         if: always()
         run: bash ios/scripts/screenshots.sh "$RUNNER_TEMP/screens"
+      # Raw screens for the App Store, on demo data so every run shows the same companies. Framed
+      # with captions by ios/scripts/appstore.mjs into the sizes App Store Connect takes.
+      - name: App Store screens (iPhone 6.9", iPad 13")
+        if: always()
+        env:
+          SHOT_DEVICES: "iPhone 16 Pro Max;iPad Pro 13"
+          SHOT_SCREENS: "discover pulse company:gitlab opportunities intelligence watchlist applications"
+          SHOT_ARGS: "-demoData"
+          SHOT_REUSE: "1"
+        run: bash ios/scripts/screenshots.sh "$RUNNER_TEMP/appstore-raw"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: appstore-raw
+          path: ${{ runner.temp }}/appstore-raw
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         if: always()
         with:
