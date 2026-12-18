@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How it was tested · Borderless</title>
+<meta name="description" content="How Borderless was audited, tested and fixed in the open: 197 GitHub issues from independent review agents, daily use and in-app reports, all closed; 282 server tests, 22 browser journeys and 58 iOS tests.">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="icon" href="favicon-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preload" href="fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="pages.css">
+<link rel="stylesheet" href="themes.css">
+<link rel="stylesheet" href="showcase.css">
+<script src="theme.js"></script>
+<script type="module" src="version.js"></script>
+<script type="module" src="quality.js"></script>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="/">BORDERLESS <span>PULSE</span></a>
+  <nav aria-label="Site">
+    <a href="/features">Features</a>
+    <a href="/visualize">Visuals</a>
+    <a href="/quality" aria-current="page">Quality</a>
+    <a href="/about">About</a>
+    <a href="https://github.com/ba5eem/borderless">Source</a>
+    <a class="open" href="/">Open the app</a>
+  </nav>
+</header>
+
+<main class="sc">
+  <section class="sc-hero solo" aria-labelledby="h-hero">
+    <h1 id="h-hero">197 issues found. 197 closed.</h1>
+    <p class="lede">How Borderless was audited, tested and fixed, in the open.</p>
+    <div class="cta">
+      <a class="btn on" href="https://github.com/ba5eem/borderless/issues?q=is%3Aissue">Read every issue</a>
+      <a class="btn" href="/">Open the app</a>
+    </div>
+    <div class="figs">
+      <div><b>197</b><span>GitHub issues filed between Dec 15 and Dec 18, 2026</span></div>
+      <div><b>0</b><span>still open on Dec 18</span></div>
+      <div><b>1.9 h</b><span>median time from filed to closed</span></div>
+      <div><b>362</b><span>automated tests: server, browser and iOS</span></div>
+    </div>
+  </section>
+
+  <section class="sc-sec" aria-labelledby="h-tl">
+    <header>
+      <h2 id="h-tl">Four days, every issue.</h2>
+      <p>Each line is one issue, from the hour it was filed to the hour it was closed. Hover one to read it.</p>
+    </header>
+    <figure class="tl" id="tl">
+      <div id="tl-chart" role="img" aria-label="Timeline of 197 issues in six waves from Dec 15 to Dec 18, 2026. The table below lists the same waves."></div>
+      <p class="tl-tip" id="tl-tip" aria-live="polite">Times in UTC.</p>
+    </figure>
+  </section>
+
+  <section class="sc-sec" aria-labelledby="h-waves">
+    <header>
+      <h2 id="h-waves">Six waves of review.</h2>
+      <p>Four were audits by independent review agents, each reading the code cold and filing what it found. Two came from using the app.</p>
+    </header>
+    <div class="tw">
+      <table class="waves">
+        <thead><tr><th scope="col">Wave</th><th scope="col" class="num">Issues</th><th scope="col" class="num">Bugs</th><th scope="col" class="num">Security</th><th scope="col" class="num">Median to close</th></tr></thead>
+        <tbody>
+          <tr class="w0"><td><span class="wv"><i></i>Code audit, milestones 1 to 6</span><span class="by">Review agent, Dec 15: scanner, database, deploy scripts, API, Claude layer, sign-in</span></td><td class="num">31</td><td class="num">31</td><td class="num">5</td><td class="num">3.5 h</td></tr>
+          <tr class="w1"><td><span class="wv"><i></i>ATS scanner audit</span><span class="by">Review agent, Dec 16: parsers, redaction, eligibility rules</span></td><td class="num">11</td><td class="num">11</td><td class="num">4</td><td class="num">0.7 h</td></tr>
+          <tr class="w2"><td><span class="wv"><i></i>First requests from using it</span><span class="by">The developer, Dec 16: layout, role types, themes, stats</span></td><td class="num">43</td><td class="num">10</td><td class="num">0</td><td class="num">0.8 h</td></tr>
+          <tr class="w3"><td><span class="wv"><i></i>Desktop and MCP audit</span><span class="by">Review agent, Dec 16 to 17: web app, SSRF, migrations, research connectors</span></td><td class="num">27</td><td class="num">26</td><td class="num">7</td><td class="num">16.7 h</td></tr>
+          <tr class="w4"><td><span class="wv"><i></i>Product review and roadmap</span><span class="by">Review agent, Dec 17: every area checked in a browser against one commit</span></td><td class="num">41</td><td class="num">18</td><td class="num">0</td><td class="num">2.3 h</td></tr>
+          <tr class="w5"><td><span class="wv"><i></i>Using it every day</span><span class="by">Dec 17 to 18: 14 filed from inside the app, the rest by the developer</span></td><td class="num">44</td><td class="num">0</td><td class="num">0</td><td class="num">1.4 h</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="small">Counted from GitHub on Dec 18, 2026. Bugs and security are the issues labelled so; the last wave’s reports carry their own labels.</p>
+  </section>
+
+  <section class="sc-sec" aria-labelledby="h-tests">
+    <header>
+      <h2 id="h-tests">Three layers of tests.</h2>
+      <p>They run on every pull request. A skipped test fails the run.</p>
+    </header>
+    <div class="layers">
+      <div class="layer">
+        <b class="big">282</b>
+        <h3>Server and data</h3>
+        <ul>
+          <li>Node 20 and 22, on a real PostgreSQL 16</li>
+          <li>A clean install, and an upgrade from the previous schema</li>
+          <li>Up from 100 tests at the product review’s baseline</li>
+        </ul>
+      </div>
+      <div class="layer">
+        <b class="big">22</b>
+        <h3>Browser journeys</h3>
+        <ul>
+          <li>At 390, 820, 1100 and 1400 px wide</li>
+          <li>Every request to a third party is refused, so a test fails if the app reaches out</li>
+          <li>GitHub and email are stubbed; the clock is fixed</li>
+        </ul>
+      </div>
+      <div class="layer">
+        <b class="big">58</b>
+        <h3>iOS app</h3>
+        <ul>
+          <li>49 logic tests, also run with Swift on Linux on every pull request</li>
+          <li>9 UI tests in the Simulator: a screen tour, large text, the main flows</li>
+          <li>Parity tests keep its rules equal to the web app’s</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="sc-sec sc-split" aria-labelledby="h-report">
+    <div>
+      <h2 id="h-report">Report it where you see it.</h2>
+      <p>Signed in, press <code>⌥⇧I</code> (Alt+Shift+I) anywhere in the app and write what is wrong.</p>
+      <ul class="sc-list">
+        <li><b>Pick on the page.</b> Click the chart or button you mean, or drag over an area, even inside a popup.</li>
+        <li><b>The issue records it.</b> What you picked, where it sits, the page, the window size and the browser.</li>
+        <li><b>Nothing private.</b> Field values are never read; emails, keys and long numbers are blanked out.</li>
+        <li><b>Bad listings too.</b> Report on any role flags it as hybrid, onsite, dead or duplicate.</li>
+      </ul>
+    </div>
+    <div class="issue" aria-label="A real issue filed from the app">
+      <p class="it">Says 1300+ open roles</p>
+      <p class="im">ba5eem/borderless #223, filed from the app on Dec 18, 2026, closed</p>
+      <pre>I set to anywhere, but shows no job listings.</pre>
+      <h3>Selected on the page</h3>
+      <pre>1. Area 681×475 at 1220,204
+   contains ◐ Theme, ▦ Layout, ? Help, …</pre>
+      <p class="sub">page /#concentrix, viewport 1920×929 @1x, browser Chrome 159, macOS</p>
+    </div>
+  </section>
+
+  <section class="sc-sec" aria-labelledby="h-loop">
+    <header>
+      <h2 id="h-loop">Every report becomes a test.</h2>
+      <p>A fix lands with a browser journey that replays the report, so the bug cannot quietly return.</p>
+    </header>
+    <ol class="loop">
+      <li><span><b>#223 Says 1300+ open roles</b>A company showed an empty list.</span><span class="j">a company whose open roles are all in an office says so, instead of an empty list</span></li>
+      <li><span><b>#229 Information overload</b>Picking did not work over the Analytics popup.</span><span class="j">new issue over a popup: picking works inside Analytics, and Esc keeps the popup</span></li>
+      <li><span><b>#213, #214, #215 File an issue</b>Pick on the page, a shortcut, a quiet notice.</span><span class="j">new issue: the shortcut opens it, a pick on the page goes with it, Ctrl+Enter files it</span></li>
+      <li><span><b>#199 Report button only when signed in</b>Visitors saw a button they could not use.</span><span class="j">reporting: a visitor sees no Report button</span></li>
+    </ol>
+  </section>
+
+  <section class="close" aria-labelledby="h-close">
+    <div>
+      <h2 id="h-close">Found something? Tell it from inside the app.</h2>
+      <p class="small">Or read how the data is drawn on <a href="/visualize">Visuals</a>.</p>
+    </div>
+    <div class="cta"><a class="btn on" href="/">Open the app</a></div>
+  </section>
+</main>
+
+<footer class="foot">
+  <span>Borderless: free, no tracking, open source</span>
+  <a href="/features">Features</a>
+  <a href="/visualize">Visuals</a>
+  <a href="/about">About</a>
+  <a href="/privacy">Privacy</a>
+  <a href="/terms">Terms</a>
+  <a href="https://github.com/ba5eem/borderless">Source on GitHub</a>
+  <span class="by">Built by <a href="https://cyclebyte.dev">Cyclebyte</a></span>
+  <span class="ver" data-version></span>
+</footer>
+</body>
+</html>

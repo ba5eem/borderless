@@ -1,0 +1,57 @@
+#!/usr/bin/env node
+// Bumps the app's version in web/version.js, the one the bottom bar and the plain pages show.
+//
+//   node scripts/bump-version.mjs patch   fixes                          1.2.3 -> 1.2.4
+//   node scripts/bump-version.mjs minor   new features                   1.2.3 -> 1.3.0
+//   node scripts/bump-version.mjs major   breaks saved data or links     1.2.3 -> 2.0.0
+//
+// RELEASED becomes today's date (UTC). Every pull request that changes the app needs exactly one
+// bump from the version on its base branch; CI checks it (.github/scripts/version-check.mjs).
+
+import fs from 'node:fs';
+import path from 'node:path';
+
+const FILE = path.join(import.meta.dirname, '..', 'web', 'version.js');
+const KINDS = ['major', 'minor', 'patch'];
+
+/** The version one `kind` step after `v` ('1.2.3', 'minor' -> '1.3.0'). */
+export function bump(v, kind) {
+  const m = /^(\d+)\.(\d+)\.(\d+)$/.exec(v);
+  if (!m) throw new Error(`not a version: ${v}`);
+  const [a, b, c] = m.slice(1).map(Number);
+  if (kind === 'major') return `${a + 1}.0.0`;
+  if (kind === 'minor') return `${a}.${b + 1}.0`;
+  if (kind === 'patch') return `${a}.${b}.${c + 1}`;
+  throw new Error(`kind is one of ${KINDS.join(', ')}`);
+}
+
+/** web/version.js's text with the new version and release date. */
+export function rewrite(src, version, released) {
+  const out = src
+    .replace(/export const VERSION = '[^']*';/, `export const VERSION = '${version}';`)
+    .replace(/export const RELEASED = '[^']*';/, `export const RELEASED = '${released}';`);
+  if (out === src && !src.includes(`'${version}'`)) throw new Error('VERSION and RELEASED not found in web/version.js');
+  return out;
+}
+
+/** VERSION and RELEASED as written in a copy of web/version.js. */
+export function readVersion(src) {
+  return {
+    version: /export const VERSION = '([^']*)';/.exec(src)?.[1] ?? null,
+    released: /export const RELEASED = '([^']*)';/.exec(src)?.[1] ?? null,
+  };
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  const kind = process.argv[2];
+  if (!KINDS.includes(kind)) {
+    console.error('Usage: node scripts/bump-version.mjs major|minor|patch');
+    process.exit(2);
+  }
+  const src = fs.readFileSync(FILE, 'utf8');
+  const { version } = readVersion(src);
+  const next = bump(version, kind);
+  const today = new Date().toISOString().slice(0, 10);
+  fs.writeFileSync(FILE, rewrite(src, next, today));
+  console.log(`${version} -> ${next} (${kind}), released ${today}`);
+}

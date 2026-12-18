@@ -1,0 +1,43 @@
+#!/usr/bin/env node
+// A pull request that changes the app must bump its version exactly one step from the base
+// branch's: MAJOR when it breaks saved data or links, MINOR for features, PATCH for fixes
+// (docs/RELEASE.md). Run with the base commit: node .github/scripts/version-check.mjs <base-sha>.
+// Changes to tests, docs, CI or the iOS app (which has its own version) need no bump.
+
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import { bump, readVersion } from '../../scripts/bump-version.mjs';
+
+/** Paths that ship in the web app or the server: changing one is a release. */
+export const APP = /^(web\/|scanner\/src\/|scanner\/db\/|scanner\/package(-lock)?\.json$|data\/|companies\.json$)/;
+
+/** What is wrong with the bump, or null. Pure: base and head are web/version.js's text. */
+export function problem(changed, base, head) {
+  const app = changed.filter((f) => APP.test(f));
+  if (!app.length) return null;
+  const was = readVersion(base), now = readVersion(head);
+  if (!now.version || !now.released) return 'web/version.js has no VERSION or RELEASED';
+  const steps = ['patch', 'minor', 'major'].map((k) => [k, bump(was.version, k)]);
+  if (now.version === was.version) {
+    return `This pull request changes the app (${app.slice(0, 3).join(', ')}${app.length > 3 ? ', …' : ''}) but VERSION is still ${was.version}.\n`
+      + `Run one of: ${steps.map(([k, v]) => `node scripts/bump-version.mjs ${k} (${v})`).join('; ')}.`;
+  }
+  if (!steps.some(([, v]) => v === now.version)) {
+    return `VERSION went from ${was.version} to ${now.version}; one step is ${steps.map(([k, v]) => `${v} (${k})`).join(', ')}.`;
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(now.released) || now.released < was.released) return `RELEASED ${now.released} is not a date on or after ${was.released}.`;
+  return null;
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  const baseSha = process.argv[2];
+  if (!baseSha) { console.log('No base commit (not a pull request): nothing to check.'); process.exit(0); }
+  const git = (...a) => execFileSync('git', a, { encoding: 'utf8' });
+  const changed = git('diff', '--name-only', `${baseSha}...HEAD`).split('\n').filter(Boolean);
+  let base;
+  try { base = git('show', `${baseSha}:web/version.js`); } catch { console.log('The base has no web/version.js: nothing to check.'); process.exit(0); }
+  const p = problem(changed, base, fs.readFileSync('web/version.js', 'utf8'));
+  if (p) { console.error(p); process.exit(1); }
+  const { version } = readVersion(fs.readFileSync('web/version.js', 'utf8'));
+  console.log(`Version ${version}: ok.`);
+}
