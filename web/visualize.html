@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The data, drawn · Borderless</title>
+<meta name="description" content="Borderless turns an hourly scan of worldwide employers' own job boards into pictures you read at a glance: a hiring matrix, freshness glow, department mix and seven themes. On iPhone and iPad soon.">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="icon" href="favicon-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preload" href="fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="pages.css">
+<link rel="stylesheet" href="themes.css">
+<link rel="stylesheet" href="showcase.css">
+<script src="theme.js"></script>
+<script type="module" src="version.js"></script>
+<script type="module" src="visualize.js"></script>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="/">BORDERLESS <span>PULSE</span></a>
+  <nav aria-label="Site">
+    <a href="/features">Features</a>
+    <a href="/visualize" aria-current="page">Visuals</a>
+    <a href="/quality">Quality</a>
+    <a href="/about">About</a>
+    <a href="https://github.com/ba5eem/borderless">Source</a>
+    <a class="open" href="/">Open the app</a>
+  </nav>
+</header>
+
+<main class="sc">
+  <section class="sc-hero" aria-labelledby="h-hero">
+    <div>
+      <h1 id="h-hero">The job market, drawn every hour.</h1>
+      <p class="lede">Worldwide employers’ own job boards, read hourly and turned into pictures.</p>
+      <div class="cta">
+        <a class="btn on" href="/">Open the matrix</a>
+        <a class="btn" href="/?tour">Take the tour</a>
+      </div>
+    </div>
+
+    <figure class="lm" id="live" aria-labelledby="live-cap">
+      <img class="fallback" src="shots/matrix.jpg" width="1200" height="630" alt="The hiring matrix: one row per company, one square per month, brighter for more roles posted">
+      <div class="lm-live" aria-hidden="true">
+        <div class="lm-head" id="live-head"></div>
+        <div id="live-rows"></div>
+      </div>
+      <figcaption class="lm-foot">
+        <span id="live-cap">The hiring matrix: one row per company, one square per month.</span>
+        <span class="ramp" aria-hidden="true"><i class="r0"></i><i class="r2"></i><i class="r4"></i><i class="r6"></i><i class="r8"></i></span>
+      </figcaption>
+    </figure>
+  </section>
+
+  <section class="sc-sec" aria-labelledby="h-ramp">
+    <header>
+      <h2 id="h-ramp">One square per month.</h2>
+      <p>Each step on the ramp doubles. A busy month glows gold; a quiet one stays near the background.</p>
+    </header>
+    <div class="anat" role="img" aria-label="Nine shades from 0 roles in a month to 65 or more">
+      <div><i class="r0"></i><span>0</span></div>
+      <div><i class="r1"></i><span>1</span></div>
+      <div><i class="r2"></i><span>2</span></div>
+      <div><i class="r3"></i><span>3–4</span></div>
+      <div><i class="r4"></i><span>5–8</span></div>
+      <div><i class="r5"></i><span>9–16</span></div>
+      <div><i class="r6"></i><span>17–32</span></div>
+      <div><i class="r7"></i><span>33–64</span></div>
+      <div><i class="r8"></i><span>65+</span></div>
+    </div>
+    <div class="keys">
+      <div class="key"><i class="unk"></i><h3>Striped is unknown</h3><p>No readable job board, so the month is unknown. Never a guessed zero.</p></div>
+      <div class="key"><i class="glow"></i><h3>New roles glow</h3><p>A company that posted in the last day lights up on the matrix and the cards.</p></div>
+      <div class="key"><i class="fade"></i><h3>Then they fade</h3><p>Each role dims from bright to stale across a day, three days, a week, two and four.</p></div>
+    </div>
+  </section>
+
+  <section class="sc-sec sc-split" aria-labelledby="h-company">
+    <div>
+      <h2 id="h-company">Every company, opened up.</h2>
+      <p>Click a row and its panel tells the rest of the story.</p>
+      <ul class="sc-list">
+        <li><b>Thirty days of change.</b> Roles opened and closed, day by day.</li>
+        <li><b>Where the hiring is.</b> Open roles split by department:</li>
+      </ul>
+      <div class="dept" id="dept" aria-hidden="true"><i class="eng"></i><i class="pd"></i><i class="dat"></i><i class="sup"></i><i class="gtm"></i><i class="oth"></i></div>
+      <ul class="legend" id="dept-legend">
+        <li class="eng">Engineering</li><li class="pd">Product &amp; design</li><li class="dat">Data</li>
+        <li class="sup">Support</li><li class="gtm">Sales &amp; marketing</li><li class="oth">Other</li>
+      </ul>
+      <p class="small" id="dept-note">Across every open role in the latest scan.</p>
+    </div>
+    <figure class="shot-f">
+      <img src="shots/company.jpg" width="600" height="819" loading="lazy" alt="A company panel: worldwide status with its dated source, profile, 30 days of new and closed roles, department mix and signals">
+    </figure>
+  </section>
+
+  <section class="sc-sec" aria-labelledby="h-themes">
+    <header>
+      <h2 id="h-themes">Seven palettes, the same truth.</h2>
+      <p>Each theme redraws every chart. These swatches are the app’s own theme colours.</p>
+    </header>
+    <div class="themes">
+      <div class="theme" data-theme="night"><b>Night Shift</b><div class="cells"><i class="r0"></i><i class="r2"></i><i class="r4"></i><i class="r5"></i><i class="r7"></i><i class="r8"></i></div></div>
+      <div class="theme" data-theme="departures"><b>Departures</b><div class="cells"><i class="r0"></i><i class="r2"></i><i class="r4"></i><i class="r5"></i><i class="r7"></i><i class="r8"></i></div></div>
+      <div class="theme" data-theme="blueprint"><b>Blueprint</b><div class="cells"><i class="r0"></i><i class="r2"></i><i class="r4"></i><i class="r5"></i><i class="r7"></i><i class="r8"></i></div></div>
+      <div class="theme" data-theme="dusk"><b>Island Dusk</b><div class="cells"><i class="r0"></i><i class="r2"></i><i class="r4"></i><i class="r5"></i><i class="r7"></i><i class="r8"></i></div></div>
+      <div class="theme" data-theme="terminal"><b>Terminal</b><div class="cells"><i class="r0"></i><i class="r2"></i><i class="r4"></i><i class="r5"></i><i class="r7"></i><i class="r8"></i></div></div>
+      <div class="theme" data-theme="paper"><b>Paper</b><div class="cells"><i class="r0"></i><i class="r2"></i><i class="r4"></i><i class="r5"></i><i class="r7"></i><i class="r8"></i></div></div>
+      <div class="theme" data-theme="glacier"><b>Glacier</b><div class="cells"><i class="r0"></i><i class="r2"></i><i class="r4"></i><i class="r5"></i><i class="r7"></i><i class="r8"></i></div></div>
+    </div>
+  </section>
+
+  <section class="sc-sec ios" aria-labelledby="h-ios">
+    <div>
+      <span class="soon">Coming soon to the App Store</span>
+      <h2 id="h-ios">In your pocket next.</h2>
+      <p>A native app for iPhone and iPad, with the same matrix, the same numbers and the same five areas.</p>
+    </div>
+    <div class="phones">
+      <figure><img src="shots/ios-01-discover.jpg" width="600" height="1209" loading="lazy" alt="The iPhone app: the matrix of employers, month by month"></figure>
+      <figure><img src="shots/ios-02-pulse.jpg" width="600" height="1209" loading="lazy" alt="The iPhone app: the overview, with roles posted per month by department"></figure>
+      <figure><img src="shots/ios-06-intelligence.jpg" width="600" height="1209" loading="lazy" alt="The iPhone app: Intelligence, with the hiring trend, role types and skills"></figure>
+    </div>
+  </section>
+
+  <section class="close" aria-labelledby="h-close">
+    <div>
+      <h2 id="h-close">See this hour’s matrix.</h2>
+      <p class="small">Free, no account, no tracking. <a href="/quality">How it was tested</a>.</p>
+    </div>
+    <div class="cta"><a class="btn on" href="/">Open the app</a></div>
+  </section>
+</main>
+
+<footer class="foot">
+  <span>Borderless: free, no tracking, open source</span>
+  <a href="/features">Features</a>
+  <a href="/quality">Quality</a>
+  <a href="/about">About</a>
+  <a href="/privacy">Privacy</a>
+  <a href="/terms">Terms</a>
+  <a href="https://github.com/ba5eem/borderless">Source on GitHub</a>
+  <span class="by">Built by <a href="https://cyclebyte.dev">Cyclebyte</a></span>
+  <span class="ver" data-version></span>
+</footer>
+</body>
+</html>

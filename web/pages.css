@@ -19,7 +19,8 @@ code { color: var(--fg); background: var(--panel); padding: 1px 5px; border: 1px
 .top { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; padding: 12px 24px; border-bottom: 1px solid var(--line); }
 .brand { font-weight: 700; font-size: 16px; font-stretch: 85%; letter-spacing: .02em; color: var(--fg); text-decoration: none; }
 .brand span { color: var(--blue); }
-.top nav { display: flex; gap: 16px; margin-left: auto; font-size: 14px; }
+.top nav { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-left: auto; font-size: 14px; }
+.top .open { white-space: nowrap; }
 .top nav a { color: var(--fg2); text-decoration: none; }
 .top nav a:hover, .top nav a[aria-current="page"] { color: var(--fg); text-decoration: underline; }
 .open { border: 1px solid var(--fg); background: var(--fg); color: var(--bg) !important; padding: 3px 10px; font-weight: 600; }
