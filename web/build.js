@@ -1,0 +1,65 @@
+// A tab left open across a deploy keeps running the code it loaded, so a fix (a filter, a count)
+// never reaches it until a reload. This asks the server which build it serves (/api/build, a hash
+// of web/) when the tab comes back into view and every few minutes, and once it changes:
+//   - coming back to the tab with nothing open or being typed: reload onto the new code at once,
+//     keeping the view and filters (the same handoff as crossing the phone breakpoint);
+//   - otherwise: a bar with a Reload button, and the reload waits for the next return to the tab.
+// While stale, `stale` is true so popups such as New jobs wait rather than show old results.
+
+import { h } from './dom.js';
+
+const EVERY_MS = 10 * 60_000;
+
+async function fetchBuild() {
+  try {
+    const r = await fetch('/api/build', { cache: 'no-store' });
+    if (!r.ok) return null;
+    const d = await r.json();
+    return typeof d?.build === 'string' && d.build ? d.build : null;
+  } catch { return null; }
+}
+
+/** Nothing would be lost by reloading now: no dialog open and no field being typed in. */
+export function safeToReload(doc = document) {
+  if (doc.querySelector('dialog[open]')) return false;
+  const a = doc.activeElement;
+  if (a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) return false;
+  return true;
+}
+
+/**
+ * Starts watching. reload() saves what is pending and reloads (app.js). Returns { bar, stale }.
+ * fetchFn and doc are for tests.
+ */
+export function watchBuild({ reload, fetchFn = fetchBuild, doc = document, every = EVERY_MS } = {}) {
+  let loaded = null, stale = false, reloading = false;
+  const bar = h('div', { class: 'build-bar', role: 'status', hidden: '' },
+    h('span', null, 'Borderless was updated. Reload to get the latest filters and fixes.'),
+    h('button', { class: 'jb', type: 'button', onclick: () => go() }, 'Reload'));
+
+  function go() {
+    if (reloading) return;
+    reloading = true;
+    Promise.resolve(reload()).catch(() => { reloading = false; });
+  }
+
+  async function check({ returning = false } = {}) {
+    const b = await fetchFn();
+    if (!b) return;
+    if (loaded === null) { loaded = b; return; }
+    if (b === loaded) return;
+    stale = true;
+    if (returning && safeToReload(doc)) return go();
+    bar.hidden = false;
+  }
+
+  check();
+  const timer = setInterval(() => { if (doc.visibilityState === 'visible') check(); }, every);
+  doc.addEventListener('visibilitychange', () => {
+    if (doc.visibilityState !== 'visible') return;
+    if (stale && safeToReload(doc)) return go();
+    check({ returning: true });
+  });
+
+  return { bar, get stale() { return stale; }, check, stop: () => clearInterval(timer) };
+}

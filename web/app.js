@@ -8,6 +8,7 @@ import { createFocus } from './focus.js';
 import { flagEl } from './flags.js';
 import { h, safeUrl, ext, host, fmtDay } from './dom.js';
 import { VERSION, RELEASED } from './version.js';
+import { watchBuild } from './build.js';
 import { usLine, ABROAD_LABEL, ABROAD_TIP } from './uscitizen.js';
 import * as store from './store.js';
 import { createAI } from './ai-ui.js';
@@ -650,7 +651,7 @@ function startIntel(rerender) {
 // filters, area, opened company, scroll and focus of this tab (nav.js).
 const MOBILE_Q = window.matchMedia('(max-width: 820px)');
 const KEEP = [...Object.keys(FILTERS), 'dem'];
-let handoff = null, picked = false;
+let handoff = null, picked = false, build = null;
 async function flushSaves() {
   clearTimeout(saveTimer);
   await Promise.all([store.put('kv', 'mine', { ...mine }).catch(() => {}), tracker.flush?.()]).catch(() => {});
@@ -819,6 +820,9 @@ async function start() {
   // Desktop opens on employer data, in the Discover view you used last (#147).
   S.view = viewFor('discover', loadPrefs());
   MOBILE_Q.addEventListener('change', () => { crossBreakpoint(); });
+  // A tab left open across a deploy reloads onto the new code, the same way (build.js).
+  build = watchBuild({ reload: crossBreakpoint });
+  document.body.append(build.bar);
   if (MOBILE_Q.matches) { await startPhone(app); return; }
   if (handoff?.view) S.view = handoff.view;
   else if (landing.start() && S.view !== 'compare') S.view = landing.start();
@@ -861,7 +865,7 @@ async function start() {
   tour = createTour({ S, set, select, companies: () => C, isWatched: (id) => !!mine.watch[id] });
   setup = createSetup({ companies: () => C, profile: () => ai.profile, updateProfile: (p) => ai.updateProfile(p), mine, save, set, select, startTour: () => tour.start(), openPrefs: (o) => prefs.open(o) });
   newJobs = createNewJobs({
-    busy: () => tour.open || [...document.querySelectorAll('dialog[open]')].some((d) => d !== newJobs.dialog),
+    busy: () => build?.stale || tour.open || [...document.querySelectorAll('dialog[open]')].some((d) => d !== newJobs.dialog),
     companyName, selectCompany: (id) => select(id), isWatched: (id) => !!mine.watch[id],
     openPosting: (id) => ai.openPosting(id), tracker, profile: () => ai?.profile, labelOf: (id) => ai?.labelOf(id) ?? null, updateProfile: (p) => ai.updateProfile(p), onChange: () => { syncApplied(); renderAside(); },
   });
@@ -1001,7 +1005,7 @@ async function startPhone(app) {
   stats = createStats({ tracker, companyName, selectCompany: openCompany, companyOf: (id) => C.find((c) => c.id === id) ?? null });
   focus = createFocus({ tracker, motive, play: null });  // no games on phones: they need a keyboard or a larger screen
   newJobs = createNewJobs({
-    busy: () => [...document.querySelectorAll('dialog[open]')].some((d) => d !== newJobs.dialog),
+    busy: () => build?.stale || [...document.querySelectorAll('dialog[open]')].some((d) => d !== newJobs.dialog),
     companyName, selectCompany: openCompany, isWatched: (id) => !!mine.watch[id],
     openPosting: (id) => ai.openPosting(id), tracker, profile: () => ai?.profile, labelOf: (id) => ai?.labelOf(id) ?? null, updateProfile: (p) => ai.updateProfile(p), onChange: () => { syncApplied(); mobile?.update(); },
   });

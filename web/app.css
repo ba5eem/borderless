@@ -785,3 +785,7 @@ dialog.arcade { width: min(760px, 96vw); }
 .usline b { color: var(--fg); font-weight: 600; }
 .usline.ok b { color: var(--green2); }
 .usline.no b { color: var(--warn-fg, var(--gold)); }
+
+/* A newer build is deployed: reload onto it (web/build.js). */
+.build-bar { position: fixed; left: 50%; bottom: 40px; transform: translateX(-50%); z-index: 1000; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; max-width: min(560px, 94vw); padding: 8px 14px; font-size: 13px; background: var(--panel); color: var(--fg); border: 1px solid var(--blue); border-radius: 6px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35); }
+.build-bar[hidden] { display: none; }
