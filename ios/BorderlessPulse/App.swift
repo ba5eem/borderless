@@ -53,19 +53,3 @@ struct RootView: View {
         .toolbarBackground(.visible, for: .tabBar)
     }
 }
-
-/// Launch arguments for screenshots and UI checks: -screen discover|watchlist|opportunities|applications|intelligence (or pulse|matrix|matches)|company:<id>
-enum Launch {
-    static func apply(_ store: AppStore) {
-        let a = ProcessInfo.processInfo.arguments
-        guard let i = a.firstIndex(of: "-screen"), i + 1 < a.count else { return }
-        let v = a[i + 1]
-        if v.hasPrefix("company:") { store.tab = .discover; store.paths[.discover] = [String(v.dropFirst(8))] }
-        else if v == "pulse" { store.discover(charts: true) }
-        else if let t = Tab(legacy: v) { store.tab = t }
-        // For the screenshot script: say the data is on screen, so it need not guess a wait.
-        if store.pulse != nil, let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
-            try? "ready".write(to: dir.appendingPathComponent("screenshot-ready"), atomically: true, encoding: .utf8)
-        }
-    }
-}

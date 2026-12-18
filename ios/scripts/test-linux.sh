@@ -9,7 +9,7 @@ IOS="$(cd "$(dirname "$0")/.." && pwd)"
 PKG="$(mktemp -d)"
 trap 'rm -rf "$PKG"' EXIT
 mkdir -p "$PKG/Sources/BorderlessPulse" "$PKG/Tests"
-for f in Rules Models Categories Store Research; do ln -s "$IOS/BorderlessPulse/$f.swift" "$PKG/Sources/BorderlessPulse/$f.swift"; done
+for f in Rules Models Categories Store Research Launch; do ln -s "$IOS/BorderlessPulse/$f.swift" "$PKG/Sources/BorderlessPulse/$f.swift"; done
 ln -s "$IOS/BorderlessPulseTests" "$PKG/Tests/BorderlessPulseTests"
 cat > "$PKG/Sources/BorderlessPulse/LinuxStandIns.swift" <<'SWIFT'
 @_exported import FoundationNetworking

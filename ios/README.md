@@ -24,9 +24,19 @@ In Xcode, press ⌘U. From the command line on a Mac, run `bash ios/scripts/test
 `ParityTests` checks the app against `Fixtures/parity.json`, which holds the web app's answers for the same Where filter, category and region cases. The scanner suite checks the web side against the same file, so the phone and the browser cannot drift apart unnoticed. After changing a rule on purpose on both sides, run `node ios/scripts/gen-parity.mjs`.
 Every pull request runs the tests that need no Apple framework with Swift on Linux (`bash ios/scripts/test-linux.sh`). The iOS app workflow runs the full suite in the Simulator.
 
+UI tests are in `ios/BorderlessPulseUITests` (XCUITest). They launch the app and use it as a person would:
+- `ReleaseTour` opens every screen and keeps scrolling screenshots of each, and shoots the main screens at the largest text sizes.
+- `FlowTests` watches and unwatches a company, searches and filters the employers, changes the Where filter, saves, preps, applies and hides roles, and checks the profile and marks are still there after the app is closed.
+- `LiveDataTests` loads the live API, as you use the app.
+
+Apart from `LiveDataTests`, they run on `DemoData`, a small fixed slice of the live API bundled with the app (`node ios/scripts/gen-demo-data.mjs` rewrites it), so every run sees the same companies, offline. The app reads it when launched with `-demoData`, and then keeps its watchlist, marks and profile apart from yours, so the tests leave your own data on the phone alone. `-resetData` (only with `-demoData`) starts from nothing saved.
+
+From the command line on a Mac: `bash ios/scripts/ui-tests.sh` (Simulator; the screenshots land in `build/ui-tests/screens`).
+On your iPhone: in Xcode, set the signing Team (see Run it) on all three targets, BorderlessPulse, BorderlessPulseTests and BorderlessPulseUITests, pick the phone and press ⌘U (or run one class from the Test navigator, ⌘6). Keep the phone unlocked while they run. The screenshots are on each test in the Report navigator (⌘9).
+
 ## Changing files
 
-The project is generated from the Swift files in `BorderlessPulse/` and `BorderlessPulseTests/`.
+The project is generated from the Swift files in `BorderlessPulse/`, `BorderlessPulseTests/` and `BorderlessPulseUITests/`.
 After adding, removing or renaming one, run `python3 ios/scripts/gen-xcodeproj.py`; CI fails if the committed project is
 out of date. `node ios/scripts/gen-categories.mjs` regenerates `Categories.swift` from
 `web/categories.js`.

@@ -17,7 +17,16 @@ jobs:
         run: python3 ios/scripts/gen-xcodeproj.py && git diff --exit-code ios/BorderlessPulse.xcodeproj
       - name: Unit tests in the Simulator
         run: bash ios/scripts/test.sh "$RUNNER_TEMP/tests"
+      - name: UI tests in the Simulator
+        run: bash ios/scripts/ui-tests.sh "$RUNNER_TEMP/ui-tests"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-ui-tests
+          path: ${{ runner.temp }}/ui-tests
+          if-no-files-found: ignore
       - name: Build and screenshot in the Simulator
+        if: always()
         run: bash ios/scripts/screenshots.sh "$RUNNER_TEMP/screens"
       - uses: actions/upload-artifact@v4
         if: always()
