@@ -21,7 +21,7 @@ import { createNewJobs } from './newjobs.js';
 import { growthEl } from './growth.js';
 import { CATEGORIES } from './categories.js';
 import { createTracker } from './tracker.js';
-import { jobFrom, PLATFORM, companyAts, freshClass, ageText, factChips, jobActions, appliedBefore, isRemoteRole, postedLabel, coverageText } from './jobui.js';
+import { jobFrom, PLATFORM, companyAts, freshClass, ageText, factChips, jobActions, appliedBefore, isRemoteRole, officeOnly, postedLabel, coverageText } from './jobui.js';
 import { whereTally, whereControl, whereNote } from './where.js';
 import { createThemes } from './themes.js';
 import { createStats } from './stats.js';
@@ -532,7 +532,9 @@ function renderAside() {
         h('div', { class: 'mixl' }, dept.map((x) => h('span', null, `${x.label} `, h('span', { class: 'm' }, Math.round(x.n / dTot * 100) + '%'))))] : null,
       c.coverage ? h('div', { class: 'mut cov' + (c.coverage.state === 'ok' ? '' : ' warn'), style: { fontSize: '11.5px' } }, coverageText(c.coverage)) : null,
       h('div', { class: 'big' },
-        h('span', { title: c.open === null ? coverageText(c.coverage) : 'Open on the job board now' }, h('strong', { class: 'm' }, c.open ?? '?'), ' open'),
+        h('span', { title: c.open === null ? coverageText(c.coverage) : 'Open on the job board now' }, h('strong', { class: 'm' }, c.open ?? '?'), ' open',
+          // Office and on-site roles count as open but are never listed (#223): say how many are remote.
+          d?.open?.length && d.open.some((j) => !isRemoteRole(j)) ? h('span', { class: 'mut', title: 'Borderless lists remote roles only' }, ` · ${d.open.filter(isRemoteRole).length} remote`) : null),
         h('span', { class: 'mut', title: 'Appeared in the last 30 days' }, h('strong', { class: 'm', style: { color: 'var(--green2)' } }, c.new30 ?? '?'), ' new · 30d'),
         h('span', { class: 'mut', title: 'Taken down in the last 30 days' }, h('strong', { class: 'm', style: { color: 'var(--red2)' } }, c.closed30 ?? '?'), ' closed · 30d')));
   }
@@ -561,18 +563,20 @@ function renderAside() {
     const closed = d ? d.closed : [];
     const tog = (key, label, title) => h('button', { class: 'sg sm' + (S[key] ? ' on' : ''), 'aria-pressed': String(S[key]), title, onclick: () => { S[key] = !S[key]; renderAside(); } }, label);
     const hiddenOffice = d ? all.filter((j) => !isRemoteRole(j)).length : 0;
+    // Every open role is in an office (#223): nothing the toggles or the Where filter do can list one.
+    const allOffice = all.length > 0 && hiddenOffice === all.length;
     roles = h('section', { 'data-sec': 'roles', 'data-tour': 'roles' },
       h('div', { class: 'ph' }, h('h2', { class: 'h' }, `Roles · ${d ? open.length : c.open}`), h('div', { class: 'segs' },
         tog('hideApplied', 'Hide applied', 'Hide roles you marked as applied'))),
-      d && Object.keys(roleCats).length > 1 ? h('select', { class: 'se sm rcat', 'aria-label': 'Role type', title: 'Show one kind of role', onchange: (e) => { S.roleCat = e.target.value; renderAside(); } },
+      d && !allOffice && Object.keys(roleCats).length > 1 ? h('select', { class: 'se sm rcat', 'aria-label': 'Role type', title: 'Show one kind of role', onchange: (e) => { S.roleCat = e.target.value; renderAside(); } },
         h('option', { value: 'all' }, `Every role type · ${all.length}`),
         CATEGORIES.filter((k) => roleCats[k.key]).map((k) => h('option', { value: k.key, selected: cat === k.key }, `${k.label} · ${roleCats[k.key]}`))) : null,
       d ? [
         open.slice(0, S.roleLim ?? 40).map((j) => jobRow(j, c)),
         open.length > (S.roleLim ?? 40) ? h('button', { class: 'sg more', onclick: () => { S.roleLim = (S.roleLim ?? 40) + 80; renderAside(); } }, `Show more (${open.length - (S.roleLim ?? 40)})`) : null,
-        open.length ? null : h('p', { class: 'mut' }, d.open.length ? 'No roles match these toggles.' : 'No open roles right now. The matrix row shows when it usually posts.'),
-        hiddenOffice ? h('p', { class: 'mut note' }, `${hiddenOffice} office or hybrid role${hiddenOffice === 1 ? '' : 's'} not listed: Borderless is remote-only.`) : null,
-        all.length ? h('div', { class: 'mut note', title: 'Read from the location line and the description, no AI: e.g. “Remote within the United States”.' }, wNote ? h('span', { class: 'wnote' }, wNote) : null, ' ',
+        open.length ? null : h('p', { class: 'mut' }, allOffice ? officeOnly(all.length) : d.open.length ? 'No roles match these toggles.' : 'No open roles right now. The matrix row shows when it usually posts.'),
+        hiddenOffice && !allOffice ? h('p', { class: 'mut note' }, `${hiddenOffice} office or hybrid role${hiddenOffice === 1 ? '' : 's'} not listed: Borderless is remote-only.`) : null,
+        all.length && !allOffice ? h('div', { class: 'mut note', title: 'Read from the location line and the description, no AI: e.g. “Remote within the United States”.' }, wNote ? h('span', { class: 'wnote' }, wNote) : null, ' ',
           whereControl(ai?.profile, (patch) => ai?.updateProfile(patch).then(() => renderAside()), where.hidden, { compact: true })) : null,
         reportedNote(hiddenReported),
         closed.length ? h('button', { class: 'sg sm more', onclick: () => { S.showClosed = !S.showClosed; renderAside(); } }, `${S.showClosed ? '▾' : '▸'} Closed in the last 30 days (${closed.length})`) : null,

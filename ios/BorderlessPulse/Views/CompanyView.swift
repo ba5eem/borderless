@@ -265,11 +265,14 @@ struct CompanyView: View {
         let shown = roles.filter { (!remoteOnly || isRemote($0)) && (roleCat == "all" || $0.cats.contains(roleCat))
             && (!isRemote($0) || store.whereShows($0.id, location: $0.location, workplace: $0.workplace, limit: $0.limit)) }
         let office = roles.filter { !isRemote($0) }.count
+        // Every open role in an office (#223): say so up front, not as an empty list.
+        let allOffice = !roles.isEmpty && office == roles.count
         if !roles.isEmpty || c.tracked == "board" {
             Sec("Available jobs · \(shown.count)") {
-                if cats.count > 1 {
+                if cats.count > 1 && !allOffice {
                     Picker2(label: "Role type", value: $roleCat, options: [("all", "Every role type · \(roles.count)")] + Categories.all.filter { cats[$0.key] != nil }.map { ($0.key, "\($0.label) · \(cats[$0.key]!)") })
                 }
+                if allOffice { Hint("All \(roles.count.formatted()) open role\(roles.count == 1 ? " is" : "s are") in an office, on-site or hybrid, so none are listed: Borderless lists remote roles only. The Where filter cannot change that.") }
                 if !remote.isEmpty {
                     WhereBar(hidden: hidden)
                     if let note = whereNote(hidden, store.mine.profile) { Hint(note) }
@@ -278,7 +281,7 @@ struct CompanyView: View {
                     ForEach(shown.prefix(lim)) { j in RoleRow(j: j, companyName: c.name) }
                 }
                 if shown.count > lim { moreButton("Show more · \(shown.count - lim) left") { lim += 50 } }
-                if office > 0 { Hint("\(office) office or hybrid role\(office == 1 ? "" : "s") not listed: Borderless is remote-only.") }
+                if office > 0 && !allOffice { Hint("\(office) office or hybrid role\(office == 1 ? "" : "s") not listed: Borderless is remote-only.") }
                 if let closed = d?.closed, !closed.isEmpty {
                     moreButton("\(showClosed ? "Hide" : "Show") closed in 30 days (\(closed.count))") { showClosed.toggle() }
                     if showClosed { ForEach(closed) { j in RoleRow(j: RoleItem(job: j), companyName: c.name) } }

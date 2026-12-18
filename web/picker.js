@@ -79,6 +79,12 @@ function inside(rect) {
   return out;
 }
 
+/** The open modal popup on top, or the page when there is none. */
+function topPopup() {
+  const open = [...document.querySelectorAll('dialog[open]')].filter((d) => { try { return d.matches(':modal'); } catch { return true; } });
+  return open.at(-1) ?? document.body;
+}
+
 /**
  * Starts picking. `picks` are the ones already made; `done(picks)` is called with the new list
  * when you press Done, `cancel()` when you leave without changes.
@@ -133,7 +139,10 @@ export function startPicker({ picks = [], done, cancel }) {
   document.addEventListener('keydown', onKey, true);
   document.addEventListener('click', swallow, true);
   const root = h('div', { class: 'picker' }, marks, box, layer, bar);
-  document.body.append(root);
+  // An open popup (Analytics, Settings…) sits in the top layer and makes the rest of the page
+  // inert, so a layer in the page could neither be seen nor clicked over it (#229). Inside the
+  // topmost popup, the layer covers it and can pick what is in it.
+  topPopup().append(root);
   document.documentElement.classList.add('picking');
   paint();
 
