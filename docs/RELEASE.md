@@ -15,8 +15,10 @@ Install: [README.md, Run it yourself](../README.md#run-it-yourself) (local or Do
 - [ ] With a local server on a scanned database, `/`, `/features`, `/about`, `/privacy` and `/terms` load with no console
       errors or Content-Security-Policy violations, at desktop width and at phone width (390 px).
 
-- [ ] **Version.** `VERSION` and `RELEASED` in `web/version.js` are bumped (MAJOR breaks saved data or links,
-      MINOR adds features, PATCH fixes). It shows in the app's bottom bar, the phone footer and the plain pages' footers.
+- [ ] **Version.** Every pull request that changes the app (`web/`, `scanner/src/`, `scanner/db/`, `data/`) bumps
+      `VERSION` one step: `node scripts/bump-version.mjs patch` for fixes, `minor` for new features, `major` for a change
+      that breaks saved data or links. It also sets `RELEASED` to today. CI's *Version bumped* check fails a pull request
+      that forgets, or skips a step. The version shows in the app's bottom bar, the phone footer and the plain pages' footers.
 - [ ] **Features page.** `web/features.html` lists what this release adds, and its dated numbers (companies, role types,
       themes, games) match README.md.
 

@@ -44,6 +44,8 @@ const SECURITY_HEADERS = {
   'cross-origin-opener-policy': 'same-origin',
   'permissions-policy': 'camera=(), microphone=(), geolocation=(), payment=()',
 };
+/** Below this many bytes a response goes out as it is: gzip would save less than it costs. */
+const GZIP_MIN = 1400;
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.png': 'image/png', '.jpg': 'image/jpeg',
@@ -119,6 +121,39 @@ function agentName(ua = '') {
   return os ? `${b} on ${os}` : b;
 }
 
+/**
+ * Every module app.js loads through static imports, in the order they are found. The browser
+ * only finds an import once the file that names it has arrived, so without help it loads the
+ * app's ~65 modules five round trips deep; listing them all up front fetches them at once.
+ * Dynamic import() and the owner's files (web/owner/, served only to the owner) are left out.
+ */
+export function moduleGraph(dir, entry = 'app.js') {
+  const seen = new Set(), out = [];
+  const visit = (rel) => {
+    if (seen.has(rel)) return;
+    seen.add(rel);
+    let src;
+    try { src = fs.readFileSync(path.join(dir, rel), 'utf8'); } catch { return; }
+    if (rel !== entry) out.push(rel);
+    const re = /(?:^|[;\n])\s*(?:import|export)\s+(?:[^'"();]*?\s+from\s+)?['"](\.{1,2}\/[^'"]+\.js)['"]/g;
+    for (const [, spec] of src.matchAll(re)) {
+      const next = path.posix.normalize(path.posix.join(path.posix.dirname(rel), spec));
+      if (next.startsWith('../') || next.startsWith('owner/')) continue;
+      visit(next);
+    }
+  };
+  visit(entry);
+  return out;
+}
+
+/** index.html with a modulepreload link for every module app.js imports (moduleGraph). */
+export function withModulePreloads(html, dir) {
+  const tag = '<script type="module" src="app.js"></script>';
+  if (!html.includes(tag)) return html;
+  const links = moduleGraph(dir).map((m) => `<link rel="modulepreload" href="${m}">`).join('\n');
+  return html.replace(tag, `${links}\n${tag}`);
+}
+
 /** Serves files from web/, kept in memory with their gzip form until they change. Paths outside web/ are refused. */
 function staticFiles(dir) {
   const cache = new Map();
@@ -141,6 +176,7 @@ function staticFiles(dir) {
     if (hit && hit.mtime === stat.mtimeMs) return hit;
     let body;
     try { body = fs.readFileSync(full); } catch { return null; }
+    if (full === path.join(dir, 'index.html')) body = Buffer.from(withModulePreloads(body.toString('utf8'), dir));
     const type = TYPES[path.extname(full)] ?? 'application/octet-stream';
     const f = {
       body, type, mtime: stat.mtimeMs,
@@ -196,12 +232,17 @@ export function createServer(db, { webDir = WEB_DIR, auth = createAuth(db), admi
     let url;
     try { url = new URL(req.url, 'http://localhost'); } catch { res.writeHead(400, SECURITY_HEADERS); return res.end(); }
     const gzipOk = /\bgzip\b/.test(req.headers['accept-encoding'] ?? '');
-    const send = (code, body, { type = 'application/json; charset=utf-8', cache = 'no-store', etag, gz, setCookie } = {}) => {
+    const send = async (code, body, { type = 'application/json; charset=utf-8', cache = 'no-store', etag, gz, setCookie } = {}) => {
       if (etag && req.headers['if-none-match'] === etag) {
         res.writeHead(304, { ...SECURITY_HEADERS, etag, 'cache-control': cache });
         return res.end();
       }
       const raw = typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body);
+      // Answers made per request (a company's roles can be megabytes of JSON) are compressed
+      // here, off the main thread; the big shared ones come with their gzip already made.
+      if (!gz && gzipOk && /json|text/.test(type) && Buffer.byteLength(raw) > GZIP_MIN) {
+        gz = await new Promise((ok) => zlib.gzip(raw, (err, z) => ok(err ? null : z)));
+      }
       const zipped = gz && gzipOk;
       const out = zipped ? gz : raw;
       const headers = { ...SECURITY_HEADERS, 'content-type': type, 'cache-control': cache, 'content-length': Buffer.byteLength(out) };

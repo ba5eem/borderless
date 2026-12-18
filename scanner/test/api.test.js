@@ -10,7 +10,7 @@ import pg from 'pg';
 import { connect, migrate, tx } from '../src/db.js';
 import { syncCatalog } from '../src/sync.js';
 import { applyBoardScan } from '../src/scan.js';
-import { createServer, CSP } from '../src/server.js';
+import { createServer, CSP, moduleGraph, withModulePreloads } from '../src/server.js';
 import { postedOn, monthsEnding, isOpening, boardCoverage, pageCoverage } from '../src/api.js';
 import { deptOf } from '../src/depts.js';
 
@@ -324,6 +324,42 @@ test('page roles, culture, headquarters, news and role categories reach pulse an
   assert.deepEqual(d.feeds, ['https://page.test/feed']);
   const acme = (await get('/api/companies/acme')).json;
   assert.ok(acme.open.every((j) => Array.isArray(j.cats)));
+});
+
+test('first load: index.html lists every statically imported module up front, not the owner files or dynamic imports', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bl-graph-'));
+  fs.mkdirSync(path.join(dir, 'owner'));
+  fs.writeFileSync(path.join(dir, 'app.js'), "import { a } from './a.js';\nimport './b.js';\nconst later = () => import('./lazy.js');\nexport { x } from './c.js';\n// import { no } from './comment.js' is still read: harmless\n");
+  fs.writeFileSync(path.join(dir, 'a.js'), "import { b } from './b.js';\nimport { o } from './owner/tool.js';\nexport const a = 1;");
+  fs.writeFileSync(path.join(dir, 'b.js'), "import { a } from './a.js';\nexport const b = 1;");
+  fs.writeFileSync(path.join(dir, 'c.js'), 'export const x = 1;');
+  try {
+    const g = moduleGraph(dir);
+    assert.deepEqual(g.filter((m) => m !== 'comment.js').sort(), ['a.js', 'b.js', 'c.js'], 'imports and re-exports, each once, cycles included');
+    assert.ok(!g.includes('lazy.js') && !g.some((m) => m.startsWith('owner/')));
+    const html = withModulePreloads('<head>\n<script type="module" src="app.js"></script>\n</head>', dir);
+    assert.match(html, /<link rel="modulepreload" href="a\.js">[\s\S]*<script type="module" src="app\.js"><\/script>/);
+    assert.equal(withModulePreloads('<p>no app</p>', dir), '<p>no app</p>');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('first load: the real app lists all its modules, and big API answers go out gzipped', { skip }, async () => {
+  const web = path.join(import.meta.dirname, '..', '..', 'web');
+  const g = moduleGraph(web);
+  assert.ok(g.length > 40 && g.includes('dom.js') && g.includes('store.js'), `found ${g.length} modules`);
+  for (const m of g) assert.ok(fs.existsSync(path.join(web, m)), m);
+  const html = fs.readFileSync(path.join(web, 'index.html'), 'utf8');
+  assert.match(html, /<link rel="preload" href="\/api\/pulse" as="fetch" crossorigin>/, 'Pulse starts loading with the page, not after the modules');
+
+  const zipped = await fetch(base + '/api/companies/acme', { headers: { 'accept-encoding': 'gzip' } });
+  assert.equal(zipped.headers.get('content-encoding'), 'gzip');
+  assert.equal(zipped.headers.get('vary'), 'accept-encoding');
+  assert.ok(Array.isArray((await zipped.json()).open));
+  const plain = await fetch(base + '/api/companies/acme', { headers: { 'accept-encoding': 'identity' } });
+  assert.equal(plain.headers.get('content-encoding'), null);
+  assert.ok(Array.isArray((await plain.json()).open));
+  const small = await fetch(base + '/api/companies/nope', { headers: { 'accept-encoding': 'gzip' } });
+  assert.equal(small.headers.get('content-encoding'), null, 'a short answer is not worth compressing');
 });
 
 test('static files are served from web/ only; writes are refused', { skip }, async () => {

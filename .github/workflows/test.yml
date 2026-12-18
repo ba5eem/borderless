@@ -19,6 +19,23 @@ env:
   PLAYWRIGHT_VERSION: 1.63.0
 
 jobs:
+  version:
+    name: Version bumped
+    # A pull request that changes the app moves web/version.js one step: MAJOR, MINOR or PATCH
+    # (docs/RELEASE.md). Run node scripts/bump-version.mjs <kind> to make the bump.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: One version step from the base branch
+        run: node .github/scripts/version-check.mjs "${{ github.event.pull_request.base.sha }}"
+
   scanner:
     name: Scanner on Node ${{ matrix.node }}
     runs-on: ubuntu-24.04
