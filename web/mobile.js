@@ -11,7 +11,7 @@ import { usLine, ABROAD_LABEL } from './uscitizen.js';
 import { summaryControl } from './summary.js';
 import { eligibility, textLabel } from './filters.js';
 import { whereTally, whereControl, whereNote } from './where.js';
-import { isRemoteRole, applyControl, jobFrom } from './jobui.js';
+import { isRemoteRole, officeOnly, applyControl, jobFrom } from './jobui.js';
 import { CATEGORIES, categoriesOf } from './categories.js';
 import { openInEleve } from './eleve.js';
 import { postedLabel, PLATFORM as JOB_SYSTEMS } from './jobui.js';
@@ -585,7 +585,9 @@ export async function startMobile(ctx) {
       c.atsWarning ? h('div', { class: 'warn' }, icon('warn'), h('span', null, h('b', null, 'ATS warning. '), 'Applications go through a third-party platform; your résumé is parsed by software before a person sees it.')) : null);
     const hasBoard = c.tracked === 'board';
     const kpi = h('div', { class: 'kpi4' },
-      h('div', null, h('div', { class: 'k' }, 'Open'), h('div', { class: 'v' }, c.open ?? '?')),
+      h('div', null, h('div', { class: 'k' }, 'Open'), h('div', { class: 'v' }, c.open ?? '?'),
+        // Office and on-site roles count as open but are never listed (#223).
+        d?.open?.length && d.open.some((j) => !isRemoteRole(j)) ? h('div', { class: 'mut', style: { fontSize: '11.5px' } }, `${d.open.filter(isRemoteRole).length} remote`) : null),
       h('div', null, h('div', { class: 'k' }, 'New 30d'), h('div', { class: 'v', style: { color: hasBoard ? 'var(--green2)' : 'var(--mut)' } }, hasBoard ? c.new30 : '–')),
       h('div', null, h('div', { class: 'k' }, 'Closed 30d'), h('div', { class: 'v', style: { color: hasBoard ? 'var(--red2)' : 'var(--mut)' } }, hasBoard ? c.closed30 : '–')),
       h('div', null, h('div', { class: 'k' }, 'Source'), h('div', { class: 'v', style: { fontSize: '13px', marginTop: '10px' } }, hasBoard ? 'Job board' : c.tracked === 'page' ? 'Careers pg' : 'None')));
@@ -654,14 +656,16 @@ export async function startMobile(ctx) {
       const shownRoles = roles.filter((j) => (!PS.remoteOnly || isRemoteRole(j)) && (PS.showReported || !isHidden({ id: j.id ?? null, url: j.url })) && (PS.roleCat === 'all' || (j.cats ?? []).includes(PS.roleCat))
         && (!isRemoteRole(j) || where.keep({ label: ai.labelOf(j.id), location: j.location, workplace: j.workplace, limit: j.facts?.limit ?? j.limit ?? null })));
       const hiddenOffice = roles.filter((j) => !isRemoteRole(j)).length;
+      const allOffice = PS.remoteOnly && roles.length > 0 && hiddenOffice === roles.length;   // #223
       rolesSec = sec(`Available jobs · ${shownRoles.length}`, null,
-        Object.keys(cats).length > 1 ? h('select', { class: 'se', style: { marginBottom: '6px' }, 'aria-label': 'Role type', onchange: (e) => { PS.roleCat = e.target.value; renderProfile(); } },
+        !allOffice && Object.keys(cats).length > 1 ? h('select', { class: 'se', style: { marginBottom: '6px' }, 'aria-label': 'Role type', onchange: (e) => { PS.roleCat = e.target.value; renderProfile(); } },
           h('option', { value: 'all' }, `Every role type · ${roles.length}`), CATEGORIES.filter((k) => cats[k.key]).map((k) => h('option', { value: k.key, selected: PS.roleCat === k.key }, `${k.label} · ${cats[k.key]}`))) : null,
         shownRoles.slice(0, PS.lim).map((j) => roleRow(j, c)),
         shownRoles.length > PS.lim ? h('button', { class: 'more', type: 'button', onclick: () => { PS.lim += 50; renderProfile(); } }, `Show more · ${shownRoles.length - PS.lim} left`) : null,
-        roles.length ? h('div', { style: { margin: '8px 0' } }, whereControl(profile(), (patch) => ai.updateProfile(patch).then(() => renderProfile()), where.hidden, { chips: true }),
+        allOffice ? h('p', { class: 'hint' }, officeOnly(roles.length)) : null,
+        roles.length && !allOffice ? h('div', { style: { margin: '8px 0' } }, whereControl(profile(), (patch) => ai.updateProfile(patch).then(() => renderProfile()), where.hidden, { chips: true }),
           whereNote(profile(), where.hidden) ? h('p', { class: 'hint' }, whereNote(profile(), where.hidden)) : null) : null,
-        PS.remoteOnly && hiddenOffice ? h('p', { class: 'hint' }, `${hiddenOffice} office or hybrid role${hiddenOffice === 1 ? '' : 's'} not listed: Borderless is remote-only.`) : null,
+        PS.remoteOnly && hiddenOffice && !allOffice ? h('p', { class: 'hint' }, `${hiddenOffice} office or hybrid role${hiddenOffice === 1 ? '' : 's'} not listed: Borderless is remote-only.`) : null,
         reportedN ? h('p', { class: 'hint' }, PS.showReported ? `Showing ${reportedN} you reported or hid. ` : `${reportedN} you reported or hid, hidden. `,
           h('button', { class: 'lk', type: 'button', onclick: () => { PS.showReported = !PS.showReported; renderProfile(); } }, PS.showReported ? 'Hide them' : 'Show them')) : null,
         d?.closed?.length ? h('button', { class: 'more', type: 'button', style: { marginTop: '8px' }, onclick: () => { PS.showClosed = !PS.showClosed; renderProfile(); } }, `${PS.showClosed ? 'Hide' : 'Show'} closed in 30 days (${d.closed.length})`) : null,

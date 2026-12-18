@@ -104,6 +104,8 @@ export function workplaceOf(j) {
 }
 /** For "Remote only": hides hybrid and office roles; a role with no workplace stated stays. */
 export const isRemoteRole = (j) => { const w = workplaceOf(j); return w !== 'hybrid' && w !== 'onsite'; };
+/** Why a company with open roles lists none (#223): every one is in an office. */
+export const officeOnly = (n) => `All ${n.toLocaleString('en-US')} open role${n === 1 ? ' is' : 's are'} in an office, on-site or hybrid, so none are listed: Borderless lists remote roles only. The Where filter cannot change that.`;
 
 // ---------- remote limits (issue #83) ----------
 const norm = (s) => String(s || '').toLowerCase().trim();

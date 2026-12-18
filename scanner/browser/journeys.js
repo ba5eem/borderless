@@ -315,6 +315,57 @@ journey('new issue: the shortcut opens it, a pick on the page goes with it, Ctrl
   clean(problems);
 });
 
+journey('a company whose open roles are all in an office says so, instead of an empty list (#223)', async () => {
+  const { page, problems } = await app({ kv: RETURNING });
+  await page.route('**/api/companies/cedarworks', async (route) => {
+    const r = await route.fetch(), d = await r.json();
+    d.open = d.open.map((j) => ({ ...j, workplace: 'onsite', location: 'Cebu City (on-site)' }));
+    await route.fulfill({ response: r, json: d });
+  });
+  await pick(page, 'Cedar Works');
+  const roles = aside(page).locator('section[data-sec="roles"]');
+  await roles.getByText(/^All 4 open roles are in an office, on-site or hybrid, so none are listed/).waitFor();
+  assert.equal(await roles.getByText(/office or hybrid roles? not listed/).count(), 0, 'no second, smaller note');
+  assert.equal(await roles.locator('.wnote, select').count(), 0, 'no Where or role-type control that cannot change anything');
+  await aside(page).getByText('· 0 remote').waitFor();
+  clean(problems);
+});
+
+journey('new issue over a popup: picking works inside Analytics, and Esc keeps the popup (#229)', async () => {
+  const { page, problems } = await app({ kv: RETURNING, cookie: await fx.ownerCookie() });
+  await page.locator('tbody th button.rn').first().waitFor();
+  await more(page).click();
+  await page.getByRole('button', { name: '▤ Analytics', exact: true }).click();
+  const a = page.getByRole('dialog', { name: 'Analytics' });
+  await a.getByRole('heading', { name: 'Your pipeline' }).waitFor();
+  await page.keyboard.press('Alt+Shift+KeyI');
+  const d = page.getByRole('dialog', { name: 'New issue' });
+  await d.locator('#is-title').fill('Analytics is a lot');
+  await d.getByRole('button', { name: '◎ Pick on the page' }).click();
+  const bar = page.getByRole('toolbar', { name: 'Pick parts of the page' });
+  await bar.waitFor();
+  assert.ok(await a.isVisible(), 'Analytics stays open while picking');
+  const box = await a.getByRole('heading', { name: 'Your pipeline' }).boundingBox();
+  await page.mouse.click(box.x + 10, box.y + box.height / 2);
+  await bar.getByText('1 picked').waitFor();
+  const tab = await a.getByRole('tab', { name: 'History' }).boundingBox();
+  await page.mouse.click(tab.x + tab.width / 2, tab.y + tab.height / 2);
+  await bar.getByText('2 picked').waitFor();
+  assert.equal(await a.getByRole('tab', { name: 'Overview' }).getAttribute('aria-selected'), 'true', 'picking did not switch the tab');
+  await page.keyboard.press('Escape');
+  await bar.waitFor({ state: 'hidden' });
+  assert.ok(await a.isVisible(), 'Esc left picking, not Analytics');
+  await d.getByRole('button', { name: '◎ Pick on the page' }).click();
+  await page.mouse.click(box.x + 10, box.y + box.height / 2);
+  await bar.getByRole('button', { name: 'Done' }).click();
+  await d.getByText('1 picked').waitFor();
+  const n = fx.filed.length;
+  await d.locator('#is-title').press('Control+Enter');
+  await page.locator('.toast', { hasText: /Filed as #/ }).waitFor();
+  assert.match(fx.filed[n].body, /Your pipeline/);
+  clean(problems);
+});
+
 journey('analytics and a break: the top 40 in More, and a game that plays (#210, #212)', async () => {
   const { page, problems } = await app({ kv: RETURNING });
   await page.locator('tbody th button.rn').first().waitFor();
@@ -322,6 +373,9 @@ journey('analytics and a break: the top 40 in More, and a game that plays (#210,
   await more(page).click();
   await page.getByRole('button', { name: '▤ Analytics', exact: true }).click();
   const a = page.getByRole('dialog', { name: 'Analytics' });
+  await a.getByRole('heading', { name: 'Your pipeline' }).waitFor();
+  assert.equal(await a.locator('.a40g').count(), 0, 'the 40 numbers wait behind their tab');
+  await a.getByRole('tab', { name: 'All 40 numbers' }).click();
   await a.getByRole('heading', { name: 'Top 40 job search analytics' }).waitFor();
   assert.equal(await a.locator('.a40g li').count(), 40);
   assert.equal(await a.locator('.a40g li', { hasText: 'Companies explored' }).locator('.av').innerText(), '1');
