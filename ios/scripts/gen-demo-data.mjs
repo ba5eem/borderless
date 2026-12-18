@@ -1,59 +1,124 @@
 // Writes ios/BorderlessPulse/DemoData: a small, fixed copy of the public API for the app's
-// -demoData launch argument, so the UI tests (ios/BorderlessPulseUITests) see the same
-// companies and roles on every run, offline. A slice of the live data, not made up:
+// -demoData launch argument, so the UI tests (ios/BorderlessPulseUITests) and the App Store
+// screenshots (ios/AppStore) see the same companies and roles on every run, offline.
 //   node ios/scripts/gen-demo-data.mjs [https://borderless.cyclebyte.dev]
-// Rerun it when the API's shapes change; the UI tests name only companies listed in KEEP.
+//   node ios/scripts/gen-demo-data.mjs --rename   (rename the files already there, no network)
+// The numbers, roles and charts are a slice of the live data; every employer is renamed to a
+// made-up company (FAKE) with an .example site, so no real company or trademark appears in a
+// screenshot. Ids stay as they are: the app's default watchlist and the UI tests use them.
 import fs from 'node:fs';
 
-const BASE = process.argv[2] ?? 'https://borderless.cyclebyte.dev';
+/** Made-up names, one per kept company. The UI tests search for "Kestrel". */
+export const FAKE = {
+  gitlab: 'Northwind Code', automattic: 'Inkwell', zapier: 'Relaywork', canonical: 'Basalt OS', stripe: 'Meridian Pay',
+  toptal: 'Talentgrid', doist: 'Tasklane', supabase: 'Kestrel DB', railway: 'Trackyard', vrchat: 'Holoroom',
+  'trust-wallet': 'Vaultkey', coinmarketcap: 'Ledgerview', alpaca: 'Quarry Markets', superside: 'Studio Cove',
+  '20four7va': 'Roundclock Assist', nibiru: 'Starfold', abstractops: 'Plainops',
+};
 const OUT = new URL('../BorderlessPulse/DemoData/', import.meta.url);
 // The default watchlist (gitlab, automattic, zapier), a large employer, a region-restricted
 // one, careers-page and untracked ones, and boards with worldwide roles, some with ATS warnings.
-const KEEP = ['gitlab', 'automattic', 'zapier', 'canonical', 'stripe', 'toptal', 'doist', 'supabase', 'railway',
-  'vrchat', 'trust-wallet', 'coinmarketcap', 'alpaca', 'superside', '20four7va', 'welo-global-welo-data', 'nibiru', 'abstractops'];
+const KEEP = Object.keys(FAKE);
 // Companies whose profile (/api/companies/:id) is kept: the watchlist and the ones the tests open.
 const DETAIL = ['gitlab', 'automattic', 'zapier', 'canonical', 'stripe', 'supabase'];
 const ROWS_PER_COMPANY = 30;
 
-const get = async (path) => {
-  const r = await fetch(BASE + path);
-  if (!r.ok) throw new Error(`${path}: ${r.status}`);
-  return r.json();
-};
 
-const pulse = await get('/api/pulse');
-const open = await get('/api/open');
-const keep = new Set(KEEP);
-const missing = KEEP.filter((id) => !pulse.companies.some((c) => c.id === id));
-if (missing.length) throw new Error(`not in /api/pulse any more: ${missing.join(', ')}`);
-
-const { catalog, ...rest } = pulse;
-const demoPulse = { ...rest, companies: pulse.companies.filter((c) => keep.has(c.id)) };
-
-// Postings: each kept company's, at most ROWS_PER_COMPANY, worldwide-sounding ones first so the
-// Where filter has roles to show and roles to hide.
-const boards = Object.fromEntries(Object.entries(open.boards).map(([b, cs]) => [b, cs.filter((c) => keep.has(c))]).filter(([, cs]) => cs.length));
-const perCompany = new Map();
-const ww = (r) => (/worldwide|anywhere|global/i.test(r[3] ?? '') ? 0 : 1);
-for (const r of [...open.rows].sort((a, b) => ww(a) - ww(b) || a[0] - b[0])) {
-  const cs = boards[String(r[1])];
-  if (!cs) continue;
-  const c = cs[0];
-  const n = perCompany.get(c) ?? 0;
-  if (n >= ROWS_PER_COMPANY) continue;
-  perCompany.set(c, n + 1);
-  perCompany.set(`rows:${c}`, [...(perCompany.get(`rows:${c}`) ?? []), r]);
+/**
+ * Every trace of the real employers, replaced: names in any text (titles, quotes, news), their
+ * sites and job links (made-up .example ones), board tokens and logos. Pure: data in, data out.
+ */
+export function rename(pulse, open, details) {
+  const cos = pulse.companies;
+  const words = new Map();   // a real name or token, lower case → the made-up name
+  const slug = (fake) => fake.toLowerCase().replace(/[^a-z0-9]+/g, '');
+  for (const c of cos) {
+    const fake = FAKE[c.id];
+    const d = details[c.id]?.company;
+    const host = (u) => { try { return new URL(u).hostname.replace(/^(www|about|jobs|careers)\./, '').split('.')[0]; } catch { return null; } };
+    for (const w of [c.name, ...(c.aliases ?? []), c.id, c.id.replace(/-/g, ' '), host(c.site), host(c.careers), ...(c.boards ?? []).map((b) => b.token), ...(details[c.id]?.boards ?? []).map((b) => b.token), d?.name])
+      if (w && w.length >= 4 && !/^(jobs|careers|apply|boards)$/i.test(w)) words.set(w.toLowerCase(), fake);
+  }
+  const names = [...words.keys()].sort((a, b) => b.length - a.length).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  const re = new RegExp(names.join('|'), 'gi');
+  // The whole word a name is part of, so "GitLabbers" goes too, not only its "GitLab".
+  const wordRe = new RegExp(`[A-Za-z0-9]*(?:${names.join('|')})[A-Za-z0-9]*`, 'gi');
+  const URL_RE = /https?:\/\/[^\s"')]+/g;
+  const text = (s) => s.replace(URL_RE, (u) => { const m = u.match(re); return m ? `https://${slug(words.get(m[0].toLowerCase()))}.example/` : u; })
+    .replace(wordRe, (w) => words.get(w.match(re)[0].toLowerCase()));
+  const tokenOf = (t) => (t && words.has(t.toLowerCase()) ? slug(words.get(t.toLowerCase())) : t);
+  const walk = (v, key) => {
+    if (typeof v === 'string') return key === 'id' ? v : key === 'token' ? tokenOf(v) : text(v);
+    if (Array.isArray(v)) return v.map((x) => walk(x, key));
+    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).filter(([k]) => k !== 'wikidata' && k !== 'logo').map(([k, x]) => [k, walk(x, k)]));
+    return v;
+  };
+  const company = (c) => ({ ...walk(c), id: c.id, name: FAKE[c.id], aliases: [], site: c.site ? `https://${slug(FAKE[c.id])}.example` : null });
+  return {
+    pulse: { ...walk({ ...pulse, companies: [] }), companies: cos.map(company) },
+    // Board ids map to company ids: left alone. Titles and locations: renamed.
+    open: { ...open, rows: open.rows.map((r) => r.map((x) => (typeof x === 'string' ? text(x) : x))) },
+    details: Object.fromEntries(Object.entries(details).map(([id, d]) => [id, { ...walk(d), company: company(d.company) }])),
+  };
 }
-const rows = KEEP.flatMap((c) => perCompany.get(`rows:${c}`) ?? []).sort((a, b) => a[0] - b[0]);
-const demoOpen = { fields: open.fields, boards, rows };
 
+const write = (name, data) => fs.writeFileSync(new URL(name, OUT), JSON.stringify(data) + '\n');
+const read = (name) => JSON.parse(fs.readFileSync(new URL(name, OUT), 'utf8'));
+let src;
+if (process.argv[2] === '--rename') {
+  // The files already there, kept to the companies in FAKE.
+  const p = read('pulse.json'), o = read('open.json');
+  const keep = new Set(KEEP);
+  const boards = Object.fromEntries(Object.entries(o.boards).map(([b, cs]) => [b, cs.filter((c) => keep.has(c))]).filter(([, cs]) => cs.length));
+  src = {
+    pulse: { ...p, companies: p.companies.filter((c) => keep.has(c.id)) },
+    open: { ...o, boards, rows: o.rows.filter((r) => boards[String(r[1])]) },
+    details: Object.fromEntries(DETAIL.map((id) => [id, read(`company-${id}.json`)])),
+  };
+} else {
+  const get = async (path) => {
+    const r = await fetch(BASE + path);
+    if (!r.ok) throw new Error(`${path}: ${r.status}`);
+    return r.json();
+  };
+
+  const pulse = await get('/api/pulse');
+  const open = await get('/api/open');
+  const keep = new Set(KEEP);
+  const missing = KEEP.filter((id) => !pulse.companies.some((c) => c.id === id));
+  if (missing.length) throw new Error(`not in /api/pulse any more: ${missing.join(', ')}`);
+
+  const { catalog, ...rest } = pulse;
+  const demoPulse = { ...rest, companies: pulse.companies.filter((c) => keep.has(c.id)) };
+
+  // Postings: each kept company's, at most ROWS_PER_COMPANY, worldwide-sounding ones first so the
+  // Where filter has roles to show and roles to hide.
+  const boards = Object.fromEntries(Object.entries(open.boards).map(([b, cs]) => [b, cs.filter((c) => keep.has(c))]).filter(([, cs]) => cs.length));
+  const perCompany = new Map();
+  const ww = (r) => (/worldwide|anywhere|global/i.test(r[3] ?? '') ? 0 : 1);
+  for (const r of [...open.rows].sort((a, b) => ww(a) - ww(b) || a[0] - b[0])) {
+    const cs = boards[String(r[1])];
+    if (!cs) continue;
+    const c = cs[0];
+    const n = perCompany.get(c) ?? 0;
+    if (n >= ROWS_PER_COMPANY) continue;
+    perCompany.set(c, n + 1);
+    perCompany.set(`rows:${c}`, [...(perCompany.get(`rows:${c}`) ?? []), r]);
+  }
+  const rows = KEEP.flatMap((c) => perCompany.get(`rows:${c}`) ?? []).sort((a, b) => a[0] - b[0]);
+  const demoOpen = { fields: open.fields, boards, rows };
+
+  const details = {};
+  for (const id of DETAIL) {
+    const d = await get(`/api/companies/${encodeURIComponent(id)}`);
+    details[id] = { ...d, open: (d.open ?? []).slice(0, ROWS_PER_COMPANY), closed: (d.closed ?? []).slice(0, 10) };
+  }
+  src = { pulse: demoPulse, open: demoOpen, details };
+}
+const out = rename(src.pulse, src.open, src.details);
 fs.rmSync(OUT, { recursive: true, force: true });
 fs.mkdirSync(OUT, { recursive: true });
-const write = (name, data) => fs.writeFileSync(new URL(name, OUT), JSON.stringify(data) + '\n');
-write('pulse.json', demoPulse);
-write('open.json', demoOpen);
-for (const id of DETAIL) {
-  const d = await get(`/api/companies/${encodeURIComponent(id)}`);
-  write(`company-${id}.json`, { ...d, open: (d.open ?? []).slice(0, ROWS_PER_COMPANY), closed: (d.closed ?? []).slice(0, 10) });
-}
-console.log(`${demoPulse.companies.length} companies, ${rows.length} roles, ${DETAIL.length} profiles in ios/BorderlessPulse/DemoData`);
+write('pulse.json', out.pulse);
+write('open.json', out.open);
+for (const [id, d] of Object.entries(out.details)) write(`company-${id}.json`, d);
+console.log(`${out.pulse.companies.length} companies, ${out.open.rows.length} roles, ${DETAIL.length} profiles in ios/BorderlessPulse/DemoData`);

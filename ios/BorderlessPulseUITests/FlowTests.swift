@@ -19,14 +19,14 @@ final class FlowTests: PulseUITestCase {
         snap("watch-profile")
 
         tab("Watchlist").tap()
-        // The default watchlist (GitLab, Automattic, Zapier) and Supabase.
+        // The default watchlist (gitlab, automattic, zapier: Northwind Code, Inkwell, Relaywork on demo data) and Kestrel DB.
         XCTAssertTrue(app.staticTexts["4 companies"].waitForExistence(timeout: 10))
-        let stop = app.buttons["Stop watching Supabase"]
-        XCTAssertTrue(stop.exists, "Supabase is not on the Watchlist")
+        let stop = app.buttons["Stop watching Kestrel DB"]
+        XCTAssertTrue(stop.exists, "Kestrel DB is not on the Watchlist")
         snap("watch-list")
-        tap(stop, "Stop watching Supabase")
+        tap(stop, "Stop watching Kestrel DB")
         XCTAssertTrue(app.staticTexts["3 companies"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["Stop watching Supabase"].exists)
+        XCTAssertFalse(app.buttons["Stop watching Kestrel DB"].exists)
     }
 
     /// Search the employers, narrow them with a filter, and clear it.
@@ -39,9 +39,9 @@ final class FlowTests: PulseUITestCase {
 
         let search = app.textFields.firstMatch
         tap(search, "search field")
-        search.typeText("supa")
-        eventually("the search finds Supabase alone") { number(count) == 1 }
-        XCTAssertTrue(button(startingWith: "Supabase,").exists, "Supabase is not listed")
+        search.typeText("kest")
+        eventually("the search finds Kestrel DB alone") { number(count) == 1 }
+        XCTAssertTrue(button(startingWith: "Kestrel DB,").exists, "Kestrel DB is not listed")
         snap("search")
         tap(app.buttons["Clear search"], "Clear search")
         eventually("every employer is back") { number(count) == all }
