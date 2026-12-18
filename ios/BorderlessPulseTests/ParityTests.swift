@@ -25,7 +25,7 @@ final class ParityTests: XCTestCase {
     struct Unreadable: Error, CustomStringConvertible { let description: String }
 
     /// Throws, so a missing or broken fixture fails these tests and not the whole run.
-    static func load() throws -> Cases {
+    static func fixtureCases() throws -> Cases {
         let url = fixtureURL()
         do { return try JSONDecoder().decode(Cases.self, from: Data(contentsOf: url)) } catch {
             throw Unreadable(description: "could not read \(url.path) (\(error.localizedDescription)); `node ios/scripts/gen-parity.mjs` writes it")
@@ -33,7 +33,7 @@ final class ParityTests: XCTestCase {
     }
 
     func testWhereFilterMatchesTheWebApp() throws {
-        let cases = try Self.load()
+        let cases = try Self.fixtureCases()
         XCTAssertGreaterThanOrEqual(cases.reach.count, 20)
         for c in cases.reach {
             let p = Make.profile(livesIn: c.livesIn, regions: c.regions)
@@ -43,12 +43,12 @@ final class ParityTests: XCTestCase {
     }
 
     func testRoleCategoriesMatchTheWebApp() throws {
-        for c in try Self.load().categories {
+        for c in try Self.fixtureCases().categories {
             XCTAssertEqual(Categories.of(c.title, departments: c.departments).map { Categories.all[$0].key }, c.expect, c.title)
         }
     }
 
     func testRegionsMatchTheWebApp() throws {
-        for c in try Self.load().regions { XCTAssertEqual(Rules.regionsFor(c.country), c.expect, c.country) }
+        for c in try Self.fixtureCases().regions { XCTAssertEqual(Rules.regionsFor(c.country), c.expect, c.country) }
     }
 }
