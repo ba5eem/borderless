@@ -154,12 +154,35 @@ function staticFiles(dir) {
   };
 }
 
+/**
+ * One id for the app's code as deployed: a hash of every page, script and stylesheet in web/.
+ * A tab left open across a deploy asks for it (/api/build) and reloads onto the new code, so a
+ * filter fixed on the server is not left running in yesterday's copy (web/build.js).
+ */
+export function webBuild(dir) {
+  const hash = crypto.createHash('sha1');
+  const walk = (d) => {
+    let names;
+    try { names = fs.readdirSync(d, { withFileTypes: true }); } catch { return; }
+    for (const e of names.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
+      const full = path.join(d, e.name);
+      if (e.isDirectory()) walk(full);
+      else if (/\.(js|css|html)$/.test(e.name)) {
+        try { hash.update(path.relative(dir, full)).update('\0').update(fs.readFileSync(full)).update('\0'); } catch { /* gone */ }
+      }
+    }
+  };
+  walk(dir);
+  return hash.digest('base64url').slice(0, 12);
+}
+
 export function createServer(db, { webDir = WEB_DIR, auth = createAuth(db), admin = createAdmin(db), research = createResearch(db, { admin }), reports = createReports(db), reportLimit = rateLimiter({ limit: 40, windowMs: 60 * 60_000 }), secureCookie = process.env.COOKIE_SECURE !== '0', authLimit = rateLimiter({ limit: 10, windowMs: 15 * 60_000 }) } = {}) {
   const pulse = pulseCache();
   const openList = openCache();
   const labels = labelsCache();
   const cookie = cookieName(secureCookie);
   const files = staticFiles(path.resolve(webDir));
+  const build = webBuild(path.resolve(webDir));
   const gzCache = new Map();
   const gzFor = (name, key, body) => {
     const hit = gzCache.get(name);
@@ -200,6 +223,7 @@ export function createServer(db, { webDir = WEB_DIR, auth = createAuth(db), admi
         // pre-filled reports go from here (GITHUB_REPO, validated in reports.js).
         return send(h.status === 'failing' ? 503 : 200, { ...h, reports: { repo: reports.repo } });
       }
+      if (p === '/api/build') return send(200, { build });
       if (p === '/api/pulse') {
         const { key, body } = await pulse(db);
         // Changes once a night; browsers revalidate with the ETag.

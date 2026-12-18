@@ -133,6 +133,13 @@ after(async () => {
   fs.rmSync(webDir, { recursive: true, force: true });
 });
 
+test('/api/build names the deployed code, never cached', { skip }, async () => {
+  const r = await get('/api/build');
+  assert.equal(r.status, 200);
+  assert.match(r.json.build, /^[\w-]{12}$/);
+  assert.equal(r.headers.get('cache-control'), 'no-store');
+});
+
 test('pulse lists every company; baseline roles are not counted as new', { skip }, async () => {
   const r = await get('/api/pulse');
   assert.equal(r.status, 200);

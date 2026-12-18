@@ -160,8 +160,8 @@ export function createNewJobs({ busy = () => false, companyName, selectCompany, 
   const officeOut = (p) => !N.showOffice && !isRemoteRole(p);
   const visible = (p) => !reportedOut(p) && !officeOut(p) && !limitedOut(p);
   // Arrivals, loaded or not. Roles you reported or hid yourself are not counted (#140), nor
-  // loaded roles the Where filter hides: the button counts what you would see.
-  const counted = (p) => !tracker.isHidden(job(p)) && !limitedOut(p);
+  // loaded roles the Where filter or the office rule hides: the button counts what you would see.
+  const counted = (p) => !tracker.isHidden(job(p)) && !limitedOut(p) && !officeOut(p);
   const count = () => N.postings.filter(counted).length + N.more + N.extra.filter(counted).length;
 
   function renderButton() {
