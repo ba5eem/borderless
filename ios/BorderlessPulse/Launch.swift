@@ -25,6 +25,7 @@ enum Launch {
         return try? Data(contentsOf: url)
     }
 
+    /// Opens the screen named by -screen, before the data loads.
     static func apply(_ store: AppStore) {
         let a = ProcessInfo.processInfo.arguments
         guard let i = a.firstIndex(of: "-screen"), i + 1 < a.count else { return }
@@ -32,8 +33,13 @@ enum Launch {
         if v.hasPrefix("company:") { store.tab = .discover; store.paths[.discover] = [String(v.dropFirst(8))] }
         else if v == "pulse" { store.discover(charts: true) }
         else if let t = Tab(legacy: v) { store.tab = t }
-        // For the screenshot script: say the data is on screen, so it need not guess a wait.
-        if store.pulse != nil, let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
+    }
+
+    /// For the screenshot script and the UI tests: called once the data is on screen.
+    static func ready(_ store: AppStore) {
+        guard has("-screen") else { return }
+        // Say the data is on screen, so it need not guess a wait.
+        if store.pulse != nil, store.rolesReady, let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
             try? "ready".write(to: dir.appendingPathComponent("screenshot-ready"), atomically: true, encoding: .utf8)
         }
     }

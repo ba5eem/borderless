@@ -6,7 +6,6 @@ struct ApplicationsView: View {
     @Environment(AppStore.self) private var store
 
     var body: some View {
-        let byId = Dictionary(store.postings.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let applied = store.marks.applied
         let preparing = Set(store.marks.prep.keys).subtracting(applied)
         let saved = store.marks.saved.subtracting(applied).subtracting(preparing)
@@ -19,9 +18,9 @@ struct ApplicationsView: View {
                 }
                 .padding(.horizontal, T.pad).padding(.vertical, 12)
                 .overlay(alignment: .bottom) { Rectangle().fill(T.line).frame(height: 1) }
-                group("Saved", saved, byId, empty: "Press Save on a role to keep it here.")
-                group("Preparing", preparing, byId, empty: "Press Prep on a role to time your application.")
-                group("Applied", applied, byId, empty: "Press Mark applied once you have applied on the company’s site.")
+                group("Saved", saved, empty: "Press Save on a role to keep it here.")
+                group("Preparing", preparing, empty: "Press Prep on a role to time your application.")
+                group("Applied", applied, empty: "Press Mark applied once you have applied on the company’s site.")
                 Hint("Saved on this phone only.").padding(T.pad)
             }
         }
@@ -29,15 +28,15 @@ struct ApplicationsView: View {
         .toolbar(.hidden, for: .navigationBar)
     }
 
-    private func group(_ title: String, _ ids: Set<Int>, _ byId: [Int: Posting], empty: String) -> some View {
+    private func group(_ title: String, _ ids: Set<Int>, empty: String) -> some View {
         let rows = ids.sorted(by: >)
         return Sec("\(title) · \(rows.count)") {
             if rows.isEmpty { Text(empty).font(T.sans(13)).foregroundStyle(T.mut) }
             ForEach(rows, id: \.self) { id in
-                let p = byId[id]
+                let p = store.posting(id)
                 let company = p?.companies.compactMap { store.byId[$0]?.name }.joined(separator: " / ") ?? ""
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(p?.title ?? "A role that is no longer open").font(T.sans(15, .semibold)).foregroundStyle(p == nil ? T.mut : T.fg)
+                    Text(p?.title ?? (!store.rolesReady ? "Loading this role…" : "A role that is no longer open")).font(T.sans(15, .semibold)).foregroundStyle(p == nil ? T.mut : T.fg)
                     if !company.isEmpty { Text(company).font(T.mono(11.5)).foregroundStyle(T.mut) }
                     if let p { JobActions(id: id, title: p.title, company: company, compact: true) }
                 }

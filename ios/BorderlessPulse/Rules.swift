@@ -63,6 +63,7 @@ enum Rules {
     private static func words(_ list: [String]) -> [String] { list.map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty } }
     /// Whole-word test: `(^|[^a-z0-9])w($|[^a-z0-9])`, so "us" never matches inside "australia".
     static func has(_ text: String, _ w: String) -> Bool {
+        guard text.contains(w) else { return false }   // most texts: no need for the expression
         let pattern = "(^|[^a-z0-9])" + NSRegularExpression.escapedPattern(for: w) + "($|[^a-z0-9])"
         return text.range(of: pattern, options: .regularExpression) != nil
     }

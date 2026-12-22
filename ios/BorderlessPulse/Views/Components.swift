@@ -73,6 +73,21 @@ struct Pips: View {
     }
 }
 
+/// In place of roles that are still loading, or could not be loaded (#236).
+struct RolesPending: View {
+    @Environment(AppStore.self) private var store
+    var body: some View {
+        if let err = store.rolesError {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Could not load the open roles. \(err)").font(T.sans(13)).foregroundStyle(T.fg2)
+                Button("Try again") { Task { await store.load() } }.font(T.sans(14, .medium)).foregroundStyle(T.blue)
+            }
+        } else {
+            HStack(spacing: 8) { ProgressView().tint(T.blue); Text("Loading roles…").font(T.mono(12)).foregroundStyle(T.mut) }
+        }
+    }
+}
+
 // MARK: section
 
 struct Sec<Right: View, Content: View>: View {

@@ -74,13 +74,7 @@ struct MatrixRow: View {
                     if c.atsWarning { Text("▲").font(.system(size: 8)).foregroundStyle(T.gold) }
                 }
                 .frame(width: nameW, alignment: .leading)
-                if let mt = c.monthTotals {
-                    ForEach(Array(months.enumerated()), id: \.offset) { i, ym in
-                        Rectangle().fill(T.ramp[bucket(i < mt.count ? mt[i] : 0)]).opacity(ym < tm ? 0.7 : 1).frame(maxWidth: .infinity).frame(height: 20)
-                    }
-                } else {
-                    ForEach(0..<months.count, id: \.self) { _ in Hatch().frame(maxWidth: .infinity).frame(height: 20) }
-                }
+                MonthCells(totals: c.monthTotals, months: months, tm: tm).frame(height: 20)
                 Text(c.open.map(String.init) ?? "?").font(T.mono(12.5, .medium))
                     .foregroundStyle(c.open == nil ? T.mut2 : c.tracked == "page" ? T.fg2 : T.fg)
                     .frame(width: 40, alignment: .trailing)
@@ -94,15 +88,36 @@ struct MatrixRow: View {
     }
 }
 
-/// The hatched "unknown" cell (web/app.css .hc.unk).
-struct Hatch: View {
+/// A row's twelve months in one drawing: a view for each made 200 of them on the first screen (#236).
+struct MonthCells: View {
+    let totals: [Int]?, months: [String], tm: String
     var body: some View {
         Canvas { ctx, size in
-            var p = Path()
-            var x: CGFloat = -size.height
-            while x < size.width { p.move(to: CGPoint(x: x, y: size.height)); p.addLine(to: CGPoint(x: x + size.height, y: 0)); x += 4 }
-            ctx.stroke(p, with: .color(T.line), lineWidth: 1)
+            let gap: CGFloat = 2, w = (size.width - gap * CGFloat(months.count - 1)) / CGFloat(max(1, months.count))
+            for (i, ym) in months.enumerated() {
+                let cell = CGRect(x: CGFloat(i) * (w + gap), y: 0, width: w, height: size.height)
+                if let totals {
+                    ctx.fill(Path(cell), with: .color(T.ramp[bucket(i < totals.count ? totals[i] : 0)].opacity(ym < tm ? 0.7 : 1)))
+                } else {
+                    var part = ctx
+                    part.clip(to: Path(cell))
+                    part.stroke(Hatch.lines(in: cell), with: .color(T.line), lineWidth: 1)
+                }
+            }
         }
+    }
+}
+
+/// The hatched "unknown" cell (web/app.css .hc.unk).
+struct Hatch: View {
+    static func lines(in r: CGRect) -> Path {
+        var p = Path()
+        var x = r.minX - r.height
+        while x < r.maxX { p.move(to: CGPoint(x: x, y: r.maxY)); p.addLine(to: CGPoint(x: x + r.height, y: r.minY)); x += 4 }
+        return p
+    }
+    var body: some View {
+        Canvas { ctx, size in ctx.stroke(Self.lines(in: CGRect(origin: .zero, size: size)), with: .color(T.line), lineWidth: 1) }
         .clipped()
     }
 }

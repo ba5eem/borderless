@@ -47,7 +47,7 @@ struct WatchlistView: View {
         }
         .background(T.bg)
         .toolbar(.hidden, for: .navigationBar)
-        .task(id: W.map(\.id)) { for c in W { await store.detail(c.id) } }
+        .task(id: W.map(\.id)) { await store.details(W.map(\.id)) }
     }
 
     private func cell(_ k: String, _ v: String, _ c: Color) -> some View {
