@@ -10,7 +10,7 @@ import pg from 'pg';
 import { connect, migrate, tx } from '../src/db.js';
 import { syncCatalog } from '../src/sync.js';
 import { applyBoardScan } from '../src/scan.js';
-import { createServer, CSP, moduleGraph, withModulePreloads } from '../src/server.js';
+import { createServer, clientIp, CSP, moduleGraph, withModulePreloads, webBuild } from '../src/server.js';
 import { postedOn, monthsEnding, isOpening, boardCoverage, pageCoverage } from '../src/api.js';
 import { deptOf } from '../src/depts.js';
 
@@ -20,6 +20,8 @@ test('posted day: board date, Workday relative text, seen after the first read, 
   assert.deepEqual(postedOn({ posted_text: 'Posted Yesterday', first_seen: '2026-05-01' }, '2026-05-01'), { day: '2026-04-30', approx: true, source: 'relative' });
   assert.deepEqual(postedOn({ posted_text: 'Posted 12 Days Ago', first_seen: '2026-05-01' }, '2026-05-01'), { day: '2026-04-19', approx: true, source: 'relative' });
   assert.deepEqual(postedOn({ posted_text: 'Posted 30+ Days Ago', first_seen: '2026-05-01' }, '2026-05-01'), { day: null, approx: false, source: null });
+  // Issue #242: counted from the day the text was read.
+  assert.equal(postedOn({ posted_text: 'Posted 3 Days Ago', posted_read: '2026-05-20', first_seen: '2026-05-01' }).day, '2026-05-17');
   assert.deepEqual(postedOn({ first_seen: '2026-05-03' }, '2026-05-01'), { day: '2026-05-03', approx: false, source: 'first_seen' });
   assert.deepEqual(postedOn({ first_seen: '2026-05-01' }, '2026-05-01'), { day: null, approx: false, source: null });
   // Issue #135: seen on 2026-12-17 after a November baseline is a first-seen date, not a posted one.
@@ -51,6 +53,30 @@ test('coverage tells unchecked, failed, stale, truncated and ok apart', () => {
   assert.deepEqual(pageCoverage({ last_status: 'error', last_ok_at: t }), { state: 'stale', checkedAt: t });
   assert.deepEqual(pageCoverage({ last_status: 'ok', last_ok_at: t }), { state: 'ok', checkedAt: t });
   assert.deepEqual(pageCoverage({ last_status: null, last_ok_at: null }), { state: 'unchecked', checkedAt: null });
+});
+
+test('the visitor address is read from the proxy only where there is one', () => {
+  const req = (peer, xff) => ({ socket: { remoteAddress: peer }, headers: xff ? { 'x-forwarded-for': xff } : {} });
+  assert.equal(clientIp(req('127.0.0.1', '6.6.6.6, 9.9.9.9'), false), '9.9.9.9', 'the address the proxy added, not the ones the visitor sent');
+  assert.equal(clientIp(req('::ffff:127.0.0.1', '9.9.9.9'), false), '9.9.9.9');
+  assert.equal(clientIp(req('172.18.0.5', '9.9.9.9'), false), '172.18.0.5');
+  assert.equal(clientIp(req('::ffff:172.18.0.5', '9.9.9.9'), true), '9.9.9.9', 'Docker: the proxy is another container');
+  assert.equal(clientIp(req('8.8.8.8', '9.9.9.9'), true), '8.8.8.8', 'a public peer is never the proxy');
+  assert.equal(clientIp(req('172.18.0.5'), true), '172.18.0.5');
+});
+
+test('every public page has a link preview, and robots.txt and the sitemap list them (#251)', () => {
+  const web = new URL('../../web/', import.meta.url);
+  const map = fs.readFileSync(new URL('sitemap.xml', web), 'utf8');
+  assert.match(fs.readFileSync(new URL('robots.txt', web), 'utf8'), /^Sitemap: https:/m);
+  for (const f of fs.readdirSync(web).filter((x) => x.endsWith('.html'))) {
+    const html = fs.readFileSync(new URL(f, web), 'utf8');
+    const url = `https://borderless.cyclebyte.dev/${f === 'index.html' ? '' : f.replace('.html', '')}`;
+    assert.ok(html.includes(`<link rel="canonical" href="${url}">`), f);
+    for (const p of ['og:title', 'og:description', 'og:url', 'og:image']) assert.ok(html.includes(`property="${p}"`), `${f} ${p}`);
+    assert.ok(map.includes(`<loc>${url}</loc>`), f);
+  }
+  assert.ok(fs.existsSync(new URL('og.png', web)));
 });
 
 test('months ending with a day cross the year', () => {
@@ -169,6 +195,7 @@ test('pulse answers 304 to a matching ETag and gzips when asked', { skip }, asyn
   assert.equal(first.headers.get('content-encoding'), 'gzip');
   const etag = first.headers.get('etag');
   assert.ok(etag);
+  assert.ok(etag.includes(webBuild(webDir)), 'a release changes the ETag (#248)');
   const again = await fetch(base + '/api/pulse', { headers: { 'if-none-match': etag } });
   assert.equal(again.status, 304);
 });

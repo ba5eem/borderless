@@ -57,6 +57,9 @@ export function createLayout({ onChange, onShowTop = () => {} }) {
     root.setProperty('--chart-h', `${L.chartH}px`);
     root.setProperty('--days-h', `${Math.round(L.chartH * 112 / 104)}px`);
     root.setProperty('--aside-w', `${L.asideW}px`);
+    // How far each handle is dragged, for screen readers.
+    splitter.setAttribute('aria-valuenow', String(L.asideW));
+    for (const el of document.querySelectorAll('.resize-h')) el.setAttribute('aria-valuenow', String(L.chartH));
     document.body.classList.toggle('compact', L.compact);
   }
   const topShown = () => L.order.top.filter((id) => !L.hidden[id]);
@@ -88,6 +91,7 @@ export function createLayout({ onChange, onShowTop = () => {} }) {
   // ---------- side panel width ----------
   const splitter = h('div', {
     class: 'split', role: 'separator', tabindex: '0', 'aria-orientation': 'vertical', 'aria-label': 'Resize the company panel',
+    'aria-valuemin': '280', 'aria-valuemax': '760', 'aria-valuenow': String(L.asideW),
     title: 'Drag to resize the company panel (or use ← →)',
     onkeydown: (e) => {
       const d = e.key === 'ArrowLeft' ? 24 : e.key === 'ArrowRight' ? -24 : 0;
@@ -239,7 +243,7 @@ export function createLayout({ onChange, onShowTop = () => {} }) {
       });
     }
     if (group === 'top') {
-      container.append(h('div', { class: 'resize-h', role: 'separator', 'aria-orientation': 'horizontal', tabindex: '0', 'aria-label': 'Chart height', title: 'Drag to change the chart height (or use ↑ ↓)',
+      container.append(h('div', { class: 'resize-h', role: 'separator', 'aria-orientation': 'horizontal', tabindex: '0', 'aria-label': 'Chart height', 'aria-valuemin': '40', 'aria-valuemax': '220', 'aria-valuenow': String(L.chartH), title: 'Drag to change the chart height (or use ↑ ↓)',
         onkeydown: (e) => { const d = e.key === 'ArrowUp' ? -8 : e.key === 'ArrowDown' ? 8 : 0; if (d) { e.preventDefault(); change({ chartH: L.chartH + d }, { quiet: true }); } },
         onpointerdown: (e) => {
           e.preventDefault();

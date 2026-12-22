@@ -33,6 +33,7 @@ export function summarize(d) {
     ['roles', 'Roles opened or tracked', jobs.length],
     ['reported', 'Roles you reported or hid', count((r) => r.reported || r.hiddenAt)],
     ['browse', 'Days of browsing time', isObj(T.browse) ? Object.keys(T.browse).length : 0],
+    ['usage', 'Days in Analytics', isObj(T.usage?.hours) ? new Set(Object.keys(T.usage.hours).map((x) => x.slice(0, 10))).size : 0],
     ['profile', 'Profile and preferences', isObj(kv.profile) ? 1 : 0],
     ['layout', 'Layout', isObj(kv.layout) ? 1 : 0],
     ['views', 'Saved views', n(kv.layoutViews)],
@@ -78,6 +79,28 @@ export function validateBackup(data) {
   return { ok: !errors.length, errors, warnings, version, exportedAt: typeof data.exportedAt === 'string' ? data.exportedAt : null };
 }
 
+/** The larger of each count two records hold: both may cover the same days, so they are not added up. */
+const maxEach = (a, b) => { const o = { ...(isObj(a) ? a : {}) }; for (const [k, x] of Object.entries(isObj(b) ? b : {})) o[k] = Math.max(o[k] ?? 0, Number(x) || 0); return o; };
+
+/** How the app was used (tracker.js usageOf), from both sides. Merging one file twice changes nothing. */
+export function mergeUsage(a, b) {
+  if (!isObj(a) || !isObj(b)) return isObj(a) ? a : isObj(b) ? b : null;
+  // Sessions that overlap are one session.
+  const sessions = [];
+  for (const s of [...(Array.isArray(a.sessions) ? a.sessions : []), ...(Array.isArray(b.sessions) ? b.sessions : [])].filter((x) => x?.e >= x?.s).sort((x, y) => x.s - y.s)) {
+    const last = sessions.at(-1);
+    if (last && s.s <= last.e) last.e = Math.max(last.e, s.e); else sessions.push({ ...s });
+  }
+  const cos = { ...(isObj(a.cos) ? a.cos : {}) };
+  for (const [id, c] of Object.entries(isObj(b.cos) ? b.cos : {})) {
+    const have = cos[id];
+    cos[id] = have ? { ...have, n: Math.max(have.n ?? 0, c?.n ?? 0), at: [have.at, c?.at].filter(Boolean).sort().at(-1) ?? null } : c;
+  }
+  const x = isObj(a.search) ? a.search : {}, y = isObj(b.search) ? b.search : {};
+  const search = { ...y, ...x, n: Math.max(x.n ?? 0, y.n ?? 0), toView: Math.max(x.toView ?? 0, y.toView ?? 0), at: Math.max(x.at ?? 0, y.at ?? 0), days: maxEach(x.days, y.days) };
+  return { ...b, ...a, hours: maxEach(a.hours, b.hours), feat: maxEach(a.feat, b.feat), sessions, cos, search };
+}
+
 /**
  * Merges the tracker and lists where both have entries, so a restore adds to what is here.
  * prefer: 'backup' (the file's entry wins where both have one) or 'local' (this browser's wins).
@@ -99,6 +122,8 @@ export function mergeKv(local, incoming, prefer = 'backup') {
       const seen = new Set((cur.opens ?? []).map((o) => `${o.at}|${o.key}`));
       const opens = [...(cur.opens ?? []), ...(v.opens ?? []).filter((o) => !seen.has(`${o.at}|${o.key}`))].sort((a, b) => String(a.at).localeCompare(String(b.at))).slice(-5000);
       out[k] = { ...cur, jobs, browse, opens, applyFix: cur.applyFix ?? v.applyFix, rev: (cur.rev ?? 0) + 1 };
+      const usage = mergeUsage(cur.usage, v.usage);
+      if (usage) out[k].usage = usage;
       if (c) conflicts.applications = c;
       continue;
     }

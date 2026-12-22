@@ -59,10 +59,12 @@ export function postedOn(p, boardStart) {
   if (p.posted_on) return { day: p.posted_on, approx: false, source: 'board' };
   const rel = p.posted_text;
   if (rel) {
-    if (/today/i.test(rel)) return { day: p.first_seen, approx: true, source: 'relative' };
-    if (/yesterday/i.test(rel)) return { day: addDays(p.first_seen, -1), approx: true, source: 'relative' };
+    // Counted from the day the text was read, not the day the posting was first seen (#242).
+    const read = p.posted_read ?? p.first_seen;
+    if (/today/i.test(rel)) return { day: read, approx: true, source: 'relative' };
+    if (/yesterday/i.test(rel)) return { day: addDays(read, -1), approx: true, source: 'relative' };
     const m = /posted (\d+) days? ago/i.exec(rel);
-    if (m) return { day: addDays(p.first_seen, -Number(m[1])), approx: true, source: 'relative' };
+    if (m) return { day: addDays(read, -Number(m[1])), approx: true, source: 'relative' };
   }
   // Appeared after the board's first read: it opened within a scan of being seen.
   const later = p.baseline === undefined || p.baseline === null ? !!boardStart && p.first_seen > boardStart : !p.baseline;
@@ -85,7 +87,7 @@ export function boardCoverage(boards) {
   const good = boards.filter((b) => b.last_ok_at).map((b) => new Date(b.last_ok_at).getTime());
   if (!good.length) return { state: boards.some((b) => b.last_status === 'error') ? 'failed' : 'unchecked', checkedAt: null };
   const checkedAt = iso(Math.min(...good));
-  if (good.length < boards.length || boards.some((b) => b.last_status === 'error' || b.last_status === 'suspect_empty')) return { state: 'stale', checkedAt };
+  if (good.length < boards.length || boards.some((b) => b.last_status === 'error' || b.last_status === 'suspect_empty' || b.last_status === 'suspect_drop')) return { state: 'stale', checkedAt };
   if (boards.some((b) => b.last_status === 'truncated')) return { state: 'truncated', checkedAt };
   return { state: 'ok', checkedAt };
 }
@@ -166,7 +168,7 @@ async function load(db) {
                 FROM board_companies bc JOIN boards b ON b.id = bc.board_id WHERE b.active ORDER BY b.platform, b.token`),
     db.query(`SELECT company_id, url, last_status, changed_on::text, last_fetched_at, last_ok_at, left(current_hash, 16) AS hash, roles, roles_none FROM careers_pages`),
     db.query(`SELECT p.id, p.board_id, p.title, p.departments, p.workplace, p.location, p.posted_at::date::text AS posted_on,
-                     p.raw->>'postedOn' AS posted_text, p.first_seen::text, p.closed_on::text, p.reopened_count, p.baseline
+                     p.raw->>'postedOn' AS posted_text, p.raw->>'postedReadOn' AS posted_read, p.first_seen::text, p.closed_on::text, p.reopened_count, p.baseline
                 FROM postings p JOIN boards b ON b.id = p.board_id WHERE b.active`),
   ]);
   const asOf = run?.day ?? new Date().toISOString().slice(0, 10);
@@ -300,7 +302,7 @@ export async function companyDetail(db, id) {
   const ids = boards.map((b) => b.id);
   const { rows: postings } = ids.length ? await db.query(
     `SELECT p.id, p.board_id, p.title, p.url, p.location, p.departments, p.workplace, p.posted_at::date::text AS posted_on,
-            p.raw->>'postedOn' AS posted_text, p.first_seen::text, p.last_seen::text, p.closed_on::text, p.reopened_count, p.baseline, ${FACT_COLS}
+            p.raw->>'postedOn' AS posted_text, p.raw->>'postedReadOn' AS posted_read, p.first_seen::text, p.last_seen::text, p.closed_on::text, p.reopened_count, p.baseline, ${FACT_COLS}
        FROM postings p WHERE p.board_id = ANY($1::int[]) AND (p.closed_on IS NULL OR p.closed_on >= $2)
       ORDER BY p.closed_on NULLS FIRST, p.first_seen DESC, p.posted_at DESC NULLS LAST, p.title`,
     [ids, since],
@@ -573,7 +575,7 @@ export async function postingsByIds(db, ids) {
  */
 export async function postingBriefs(db, ids) {
   const { rows } = await db.query(
-    `SELECT p.id, p.url, p.posted_at::date::text AS posted_on, p.raw->>'postedOn' AS posted_text, p.first_seen::text, p.baseline,
+    `SELECT p.id, p.url, p.posted_at::date::text AS posted_on, p.raw->>'postedOn' AS posted_text, p.raw->>'postedReadOn' AS posted_read, p.first_seen::text, p.baseline,
             p.closed_on::text, b.platform, p.title, p.location, p.workplace, ${FACT_COLS}
        FROM postings p JOIN boards b ON b.id = p.board_id WHERE p.id = ANY($1::bigint[])`,
     [ids],

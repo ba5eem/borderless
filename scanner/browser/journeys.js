@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { createRequire } from 'node:module';
 import { startFixture, openApp, loadPlaywright, RETURNING, REPO } from './harness.js';
 import { BACKLOG } from './fixture.js';
 
@@ -576,4 +577,36 @@ journey('theme: picking one recolours the page and survives a reload; Night Shif
   await until(async () => (await page.locator('html').getAttribute('data-theme')) === null, 'night is the default');
   assert.equal(await bg(), night);
   clean(problems);
+});
+
+// The rules a machine can check of WCAG 2.2 AA (#250): contrast, names, roles, target sizes.
+const axe = fs.readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
+async function accessible(page, where) {
+  const cdp = await page.context().newCDPSession(page); // not addScriptTag: the page's CSP refuses it
+  const { result, exceptionDetails } = await cdp.send('Runtime.evaluate', { awaitPromise: true, returnByValue: true,
+    expression: `${axe};axe.run(document, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'] }).then((r) => r.violations.flatMap((v) => v.nodes.map((n) => v.id + ': ' + n.html.slice(0, 160))))` });
+  await cdp.detach();
+  assert.equal(exceptionDetails, undefined, where);
+  assert.deepEqual(result.value, [], `accessibility of ${where}`);
+}
+
+journey('accessibility: the main views and the plain pages pass the automatic checks', async () => {
+  const { page } = await app({ kv: RETURNING });
+  await page.locator('button.rn').first().waitFor();
+  await accessible(page, 'the matrix');
+  await page.locator('button.rn').first().click();
+  await aside(page).getByText(/^Roles · /).waitFor();
+  await accessible(page, 'a company');
+  const splitter = page.getByRole('separator', { name: 'Resize the company panel' });
+  const width = Number(await splitter.getAttribute('aria-valuenow'));
+  await splitter.focus();
+  await page.keyboard.press('ArrowLeft');
+  assert.ok(Number(await splitter.getAttribute('aria-valuenow')) > width, 'the splitter says how far it is');
+  for (const p of ['about', 'features', 'quality', 'privacy', 'terms', 'visualize']) {
+    await page.goto(`${fx.base}/${p}`);
+    await accessible(page, p);
+  }
+  const phone = (await app({ width: 390, height: 844, kv: RETURNING })).page;
+  await phone.locator('[data-co]').first().waitFor();
+  await accessible(phone, 'the phone matrix');
 });

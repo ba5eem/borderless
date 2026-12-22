@@ -141,7 +141,7 @@ export async function companyHistory(db, id, { days = 180 } = {}) {
   // Roles behind the numbers: anything that opened, reopened or closed in the window, or is open now.
   const { rows: postings } = await db.query(
     `SELECT p.id, p.title, p.url, p.location, p.workplace, p.departments, p.first_seen::text, p.closed_on::text, p.baseline,
-            p.posted_at::date::text AS posted_on, p.raw->>'postedOn' AS posted_text, p.description
+            p.posted_at::date::text AS posted_on, p.raw->>'postedOn' AS posted_text, p.raw->>'postedReadOn' AS posted_read, p.description
        FROM postings p
       WHERE p.board_id = ANY($1::int[])
         AND (p.closed_on IS NULL OR p.closed_on >= $2 OR EXISTS (SELECT 1 FROM posting_events e WHERE e.posting_id = p.id AND e.day >= $2))

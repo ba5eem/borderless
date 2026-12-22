@@ -82,7 +82,7 @@
 .tc.s-partial, .tm.s-partial { background: repeating-linear-gradient(135deg, var(--r1) 0 4px, transparent 4px 8px); }
 .tc.s-first, .tm.s-first { box-shadow: inset 0 0 0 1px var(--gold2); }
 .tc.s-missing, .tm.s-missing { color: var(--red2); background: var(--warn-bg); }
-.tc.s-before, .tm.s-before { color: var(--mut2); }
+.tc.s-before, .tm.s-before { color: var(--mut); }
 .tstrip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 3px; margin-top: 8px; }
 .tm { display: flex; flex-direction: column; gap: 1px; padding: 3px 4px; border: 1px solid var(--line3); text-align: left; font-size: 10.5px; min-width: 0; background: none; color: inherit; }
 .tm .tml { color: var(--mut); } .tm .tmv { overflow-wrap: anywhere; }

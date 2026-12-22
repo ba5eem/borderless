@@ -310,3 +310,18 @@ test('replace keeps this browser’s own keys and its Claude key when the file h
   assert.equal(kv().get('layout'), undefined);
   assert.deepEqual(kv().get('profile'), { about: 'x' });
 });
+
+test('merging a backup merges the usage record, and doing it twice changes nothing (#249)', async () => {
+  const { mergeUsage } = await import('../../web/backup.js');
+  const here = { hours: { '2026-12-01T09': 5, '2026-12-01T10': 2 }, sessions: [{ s: 10, e: 20 }, { s: 50, e: 60 }], feat: { map: 1 }, cos: { a: { n: 2, at: 5 } }, search: { n: 3, toView: 1, at: 9, days: { '2026-12-01': 3 } } };
+  const file = { hours: { '2026-12-01T09': 3, '2026-12-02T09': 7 }, sessions: [{ s: 15, e: 30 }, { s: 100, e: 110 }], feat: { map: 4, days: 1 }, cos: { a: { n: 1, at: 8 }, b: { n: 1, at: 1 } }, search: { n: 1, toView: 2, at: 12, days: { '2026-12-02': 1 } } };
+  const m = mergeUsage(here, file);
+  assert.deepEqual(m.hours, { '2026-12-01T09': 5, '2026-12-01T10': 2, '2026-12-02T09': 7 });
+  assert.deepEqual(m.sessions, [{ s: 10, e: 30 }, { s: 50, e: 60 }, { s: 100, e: 110 }]);
+  assert.deepEqual(m.feat, { map: 4, days: 1 });
+  assert.deepEqual([m.cos.a.n, m.cos.a.at, m.cos.b.n], [2, 8, 1]);
+  assert.deepEqual(m.search.days, { '2026-12-01': 3, '2026-12-02': 1 });
+  assert.deepEqual(mergeUsage(m, file), m);
+  assert.deepEqual(mergeUsage(null, file), file);
+  assert.deepEqual(mergeUsage(here, undefined), here);
+});

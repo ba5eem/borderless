@@ -8,12 +8,17 @@ import { htmlToText } from './text.js';
 import { extractPageRoles, redirectedHome } from './pageroles.js';
 import { parseFeed } from './enrich.js';
 import { tx } from './db.js';
-import { jobFacts } from '../../web/facts.js';
+import { jobFacts, FACTS_VERSION } from '../../web/facts.js';
 
 // A board that drops from several openings to none is more likely broken than empty.
 // Postings are only closed once it has stayed empty this many nights in a row.
 export const EMPTY_NIGHTS_BEFORE_CLOSING = 3;
 const SUSPECT_EMPTY_MIN_OPEN = 3;
+// A sizeable board that suddenly lists less than half of its open postings was more likely read
+// in part than emptied (#239). Nothing closes until a read on a later day says the same.
+const SUSPECT_DROP_MIN_OPEN = 20;
+// A list cut short cannot say what closed. A posting not seen in it for this long is closed (#238).
+export const TRUNCATED_EXPIRE_DAYS = 30;
 const MAX_PAGE_TEXT = 300_000;
 
 const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
@@ -57,12 +62,13 @@ export async function applyBoardScan(client, { boardId, jobs, day, runId = null,
 
   // Lock the board row BEFORE reading postings so concurrent scans cannot read a stale snapshot.
   const { rows: [board] } = await client.query(
-    'SELECT consecutive_empty, last_empty_day, baselined_at FROM boards WHERE id = $1 FOR UPDATE',
+    'SELECT consecutive_empty, last_empty_day, baselined_at, suspect_drop_day FROM boards WHERE id = $1 FOR UPDATE',
     [boardId],
   );
 
   const { rows: existing } = await client.query(
-    'SELECT id, external_id, title, url, location, departments, workplace, content_hash, closed_on FROM postings WHERE board_id = $1',
+    `SELECT id, external_id, title, url, location, departments, workplace, content_hash, closed_on, last_seen,
+            raw->>'postedOn' AS posted_text, raw->>'postedReadOn' AS posted_read FROM postings WHERE board_id = $1`,
     [boardId],
   );
   const known = new Map(existing.map((r) => [r.external_id, r]));
@@ -102,6 +108,13 @@ export async function applyBoardScan(client, { boardId, jobs, day, runId = null,
     const hash = contentHash({ title, location, workplace, description });
     const raw = cleanJson(j.raw ?? null);
     const prev = known.get(externalId);
+    // "Posted 3 Days Ago" means nothing without the day it was read. The first pair is kept, so an
+    // edit does not move the date; a posting that comes back is read afresh (#242).
+    if (raw?.postedOn) {
+      const keep = prev && !prev.closed_on && prev.posted_text && prev.posted_read;
+      raw.postedOn = keep ? prev.posted_text : raw.postedOn;
+      raw.postedReadOn = keep ? prev.posted_read : day;
+    }
     const fields = [title, url, location, departments, workplace, description, hash, j.postedAt ?? null, raw];
     const facts = () => JSON.stringify(jobFacts({ title, location, workplace, description }));
 
@@ -161,20 +174,30 @@ export async function applyBoardScan(client, { boardId, jobs, day, runId = null,
     await client.query('UPDATE postings SET last_seen = $2 WHERE id = ANY($1::bigint[]) AND last_seen < $2', [unchanged, day]);
   }
 
-  // Close what disappeared, unless the list was cut short.
-  if (!truncated) {
-    const gone = existing.filter((r) => !r.closed_on && !byId.has(r.external_id)).map((r) => r.id);
-    if (gone.length) {
-      await client.query('UPDATE postings SET closed_on = $2 WHERE id = ANY($1::bigint[])', [gone, day]);
-      for (const id of gone) await event(id, 'closed');
-      counts.closed = gone.length;
-    }
+  // Close what disappeared. From a list cut short, only what has not been seen for a long time.
+  let gone = existing.filter((r) => !r.closed_on && !byId.has(r.external_id));
+  const oldest = new Date(Date.parse(day) - TRUNCATED_EXPIRE_DAYS * 86_400_000).toISOString().slice(0, 10);
+  if (truncated) gone = gone.filter((r) => r.last_seen < oldest);
+  const bigDrop = !truncated && byId.size > 0 && openBefore >= SUSPECT_DROP_MIN_OPEN && gone.length > openBefore / 2;
+  const suspectDrop = bigDrop && !(board?.suspect_drop_day && board.suspect_drop_day < day);
+  if (gone.length && !suspectDrop) {
+    await client.query('UPDATE postings SET closed_on = $2 WHERE id = ANY($1::bigint[])', [gone.map((r) => r.id), day]);
+    for (const r of gone) await event(r.id, 'closed', truncated ? { truncated_read: true } : null);
+    counts.closed = gone.length;
+  }
+  if (suspectDrop) {
+    await client.query(
+      `UPDATE boards SET last_scanned_at = now(), last_status = 'suspect_drop', last_error = null, last_job_count = $2,
+         consecutive_errors = 0, consecutive_empty = 0, last_empty_day = null, suspect_drop_day = coalesce(suspect_drop_day, $3) WHERE id = $1`,
+      [boardId, byId.size, day],
+    );
+    return { ...counts, status: 'suspect_drop' };
   }
 
   counts.status = truncated ? 'truncated' : 'ok';
   await client.query(
     `UPDATE boards SET last_scanned_at = now(), last_ok_at = now(), baselined_at = coalesce(baselined_at, now()), last_status = $2,
-       last_error = null, last_job_count = $3, consecutive_errors = 0, consecutive_empty = $4, last_empty_day = $5 WHERE id = $1`,
+       last_error = null, last_job_count = $3, consecutive_errors = 0, consecutive_empty = $4, last_empty_day = $5, suspect_drop_day = null WHERE id = $1`,
     [boardId, counts.status, byId.size, nextEmpty, byId.size === 0 ? day : null],
   );
   return counts;
@@ -202,6 +225,25 @@ export async function recordBoardError(client, boardId, err) {
   );
 }
 
+/** Reads the facts of postings stored under older rules again, a batch at a time. Returns how many. */
+export async function refreshFacts(pool, batch = 500) {
+  let n = 0;
+  for (let after = 0; ;) {
+    const { rows } = await pool.query(
+      `SELECT id, title, location, workplace, description FROM postings
+        WHERE id > $1 AND closed_on IS NULL AND (facts IS NULL OR coalesce((facts->>'v')::int, 0) < $2) ORDER BY id LIMIT $3`,
+      [after, FACTS_VERSION, batch],
+    );
+    if (!rows.length) return n;
+    await pool.query(
+      'UPDATE postings p SET facts = v.facts FROM unnest($1::bigint[], $2::jsonb[]) AS v(id, facts) WHERE p.id = v.id',
+      [rows.map((r) => r.id), rows.map((r) => JSON.stringify(jobFacts(r)))],
+    );
+    n += rows.length;
+    after = rows.at(-1).id;
+  }
+}
+
 /** Stores a careers page's text when it changed. Returns 'changed' | 'same' | 'error'. */
 export async function scanCareersPage(pool, page, day) {
   let text;
@@ -211,13 +253,14 @@ export async function scanCareersPage(pool, page, day) {
     const res = await getHtml(page.final_url || page.url);
     finalUrl = res.finalUrl;
     // A careers address that now sends you to the front page has no careers page behind it
-    // (issue #51): say so instead of watching the front page.
+    // (issue #51): say so instead of watching the front page. Where it led is not kept, so the next scan
+    // tries the careers address itself again (#246).
     if (redirectedHome(page.url, finalUrl)) {
       await pool.query(
-        `UPDATE careers_pages SET last_fetched_at = now(), last_status = 'gone', final_url = $2,
+        `UPDATE careers_pages SET last_fetched_at = now(), last_status = 'gone', final_url = null,
            last_error = 'The careers address now leads to the front page', roles = null, roles_none = null, roles_method = null
          WHERE company_id = $1`,
-        [page.company_id, finalUrl],
+        [page.company_id],
       );
       return 'gone';
     }
@@ -302,10 +345,12 @@ export async function runScan(pool, { only = null, concurrency = 8, log = consol
 
 async function scanLocked(pool, { only, concurrency, log, startedBy }) {
   const day = scanDay();
+  // This scan holds the lock, so a run still marked running was killed (#244).
+  await pool.query(`UPDATE scan_runs SET finished_at = now(), status = 'failed', stats = coalesce(stats, '{}'::jsonb) || '{"error": "interrupted"}' WHERE status = 'running'`);
   const { rows: [run] } = await pool.query(
     'INSERT INTO scan_runs (day, only_companies, started_by) VALUES ($1, $2, $3) RETURNING id', [day, only, startedBy],
   );
-  const stats = { day, boards: 0, board_errors: 0, suspect_empty: 0, truncated: 0, seen: 0, opened: 0, changed: 0, reopened: 0, closed: 0, pages: 0, pages_changed: 0, page_errors: 0 };
+  const stats = { day, boards: 0, board_errors: 0, suspect_empty: 0, suspect_drop: 0, truncated: 0, seen: 0, opened: 0, changed: 0, reopened: 0, closed: 0, pages: 0, pages_changed: 0, page_errors: 0 };
   const started = Date.now();
 
   try {
@@ -330,6 +375,7 @@ async function scanLocked(pool, { only, concurrency, log, startedBy }) {
         const r = await tx(pool, (c) => applyBoardScan(c, { boardId: b.id, jobs, day, runId: run.id, truncated: jobs.truncated }));
         for (const k of ['seen', 'opened', 'changed', 'reopened', 'closed']) stats[k] += r[k];
         if (r.status === 'suspect_empty') stats.suspect_empty++;
+        if (r.status === 'suspect_drop') stats.suspect_drop++;
         if (r.status === 'truncated') stats.truncated++;
         await recordRead(pool, b.id, run.id, day, r.status, r.seen);
       } catch (err) {

@@ -329,8 +329,8 @@ export async function startMobile(ctx) {
     const tm = trackMonth();
     const head = h('div', { class: 'mxh', 'aria-hidden': 'true' }, h('span', { class: 'co' }, 'COMPANY'),
       p.months.map((ym) => h('span', { class: ym === tm ? 'cur' : '' }, MON[+ym.slice(5, 7) - 1][0])), h('span', { class: 'op' }, 'OPEN'));
-    const body = h('div', { role: 'list', 'aria-label': 'Company hiring matrix' });
-    const row = (c) => h('button', { class: 'mxr ' + statusCls(c), type: 'button', role: 'listitem', 'data-co': c.id, onclick: () => openCompany(c.id),
+    const body = h('div', { role: 'group', 'aria-label': 'Company hiring matrix' });
+    const row = (c) => h('button', { class: 'mxr ' + statusCls(c), type: 'button', 'data-co': c.id, onclick: () => openCompany(c.id),
       'aria-label': `${c.name}, ${STATUS[c.status]?.label}, ${c.open === null ? 'open roles unknown' : c.open + ' open'}` },
       h('span', { class: 'nm' }, h('span', { class: 'cg' }), h('span', { class: 't' }, c.name), mine.watch[c.id] ? h('span', { class: 'st' }, '★') : null, c.atsWarning ? h('span', { class: 'warnmk', title: 'ATS warning' }, '▲') : null),
       p.months.map((ym, i) => (c.months ? h('span', { class: 'hc r' + bucket(c.monthTotals[i]) + (ym < tm ? ' partial' : '') }) : h('span', { class: 'hc unk' }))),

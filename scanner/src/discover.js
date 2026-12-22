@@ -8,10 +8,13 @@
 //      be tied to the company are dropped, since a slug like "pilot" can belong to anyone.
 // Companies with no board keep their careers page; the hourly scan stores its text and
 // the browser has Claude read it (PROJECT.md §15.2, §15.4).
+// A page that links to many employers' boards (a directory, a wall of customer logos) says nothing
+// about whose board is whose, so only the ones named like the company count (ownboards.js, #237).
 // data/job_board_overrides.json holds hand-checked corrections, applied last.
 
 import { findBoards, fetchJobs, PLATFORMS } from './ats/index.js';
 import { getHtml, getJson } from './http.js';
+import { keepOwnBoards, isDirectory, boardKey } from './ownboards.js';
 import { jobsLinks } from './text.js';
 import { isHomepage, careersAddress } from './pageroles.js';
 
@@ -62,7 +65,11 @@ function companyDomains(company) {
  * name alone produced wrong boards in testing (Ghost, Float, Calibre, Lightspeed are
  * all other companies' boards). Name-only matches come back as `guesses` for review.
  */
-async function probe(company) {
+async function probe(company, errors) {
+  // "Not found" is an answer; anything else means this place could not be checked.
+  const failed = (platform, token, err) => {
+    if (!(err.status >= 400 && err.status < 500 && err.status !== 429)) errors.push(`${platform}/${token}: ${err.message}`);
+  };
   const domains = companyDomains(company);
   const hits = [];
   const guesses = [];
@@ -74,14 +81,14 @@ async function probe(company) {
         const jobs = await fetchJobs('greenhouse', token).catch(() => []);
         candidates.push({ platform: 'greenhouse', token, named: `board name "${meta.name}"`, texts: [meta.content ?? '', ...jobs.map((j) => `${j.url}\n${j.description}`)] });
       }
-    } catch { /* not on Greenhouse */ }
+    } catch (err) { failed('greenhouse', token, err); }
     for (const platform of ['lever', 'ashby']) {
       try {
         const jobs = await fetchJobs(platform, token);
         const named = jobs.length ? textNamesCompany(company, jobs.slice(0, 8).map((j) => `${j.title}\n${j.description}`)) : null;
         // Board URLs contain the guessed token, so only the posting text counts here.
         if (named) candidates.push({ platform, token, named: `postings mention "${named}"`, texts: jobs.map((j) => j.description) });
-      } catch { /* not on this platform */ }
+      } catch (err) { failed(platform, token, err); }
     }
     for (const c of candidates) {
       const hay = c.texts.join('\n').toLowerCase();
@@ -107,8 +114,11 @@ export async function discoverCompany(company, override = null) {
   const blocked = new Set([...(override?.remove ?? []), ...(override?.reject ?? [])].map((k) => k.toLowerCase()));
   let page = null;
   let guesses = [];
+  const held = [];
 
-  async function consider(boards, foundVia) {
+  async function consider(found, foundVia) {
+    const { boards, held: others } = keepOwnBoards(company, found, foundVia);
+    held.push(...others);
     for (const b of boards) {
       const key = `${b.platform}:${b.token.toLowerCase()}`;
       if (seen.has(key) || blocked.has(key)) continue;
@@ -147,6 +157,7 @@ export async function discoverCompany(company, override = null) {
         const { html, finalUrl } = await getHtml(url);
         // A front page is not a careers page, even when the careers link redirects there.
         if (!page && !isHomepage(finalUrl)) page = { url, finalUrl };
+        if (isDirectory(finalUrl, company)) continue; // it lists other employers too
         await consider(boardsIn(html, finalUrl), url === careers.careers_url ? 'careers_page' : 'homepage');
         if (hasOpenings()) break;
         const links = jobsLinks(html, finalUrl);
@@ -168,7 +179,7 @@ export async function discoverCompany(company, override = null) {
 
   // 3. Name guesses, keeping only the platform with the most openings.
   if (!hasOpenings()) {
-    const p = await probe(company);
+    const p = await probe(company, errors);
     guesses = p.guesses;
     await consider(p.hits, 'name_probe');
   }
@@ -181,6 +192,13 @@ export async function discoverCompany(company, override = null) {
     boards = [probed.sort((a, b) => b.jobs - a.jobs)[0]];
   }
   const kept = new Set(boards.map((b) => `${b.platform}:${b.token}`.toLowerCase()));
+  // Boards held back are kept with the guesses, for a person to look at.
+  const seenHeld = new Set();
+  for (const b of held) {
+    if (seenHeld.has(boardKey(b)) || blocked.has(boardKey(b)) || seenHeld.size >= 10) continue;
+    seenHeld.add(boardKey(b));
+    guesses.push({ platform: b.platform, token: b.token, evidence: `linked from the company's page with ${held.length} boards of other names` });
+  }
   guesses = guesses.filter((g) => !kept.has(`${g.platform}:${g.token}`.toLowerCase()));
   return { boards, page, guesses, errors };
 }
@@ -221,4 +239,34 @@ export function boardEntry(company, r, checkedOn) {
     careers_page: r.page ? { url: r.page.url, final_url: r.page.finalUrl } : null,
     errors: r.errors,
   };
+}
+
+const isFinal = (e) => /HTTP (404|410)\b/.test(e);
+/**
+ * The weekly re-check's new entry for a company, keeping what worked before where this check could
+ * not tell (#247): a board or page that failed to answer is not one that is gone. A board that
+ * answers "not found" goes the second time in a row. `override` is the hand-checked correction,
+ * which always wins.
+ */
+export function keepLastGood(company, prev, entry, override = null) {
+  if (!prev) return entry;
+  const have = new Set(entry.boards.map(boardKey));
+  const drop = new Set([...(override?.remove ?? []), ...(override?.reject ?? [])].map((k) => k.toLowerCase()));
+  const errors = entry.errors ?? [];
+  const pageFailed = errors.some((e) => /^(page|discovery failed)/.test(e) && !isFinal(e));
+  const linkFailed = errors.some((e) => e.startsWith('link ') && !isFinal(e));
+  const nothingBetter = entry.boards.every((b) => b.found_via === 'name_probe');
+  const kept = [];
+  for (const b of keepOwnBoards(company, prev.boards ?? []).boards) {
+    const key = boardKey(b);
+    if (have.has(key) || drop.has(key)) continue;
+    const own = errors.filter((e) => e.toLowerCase().startsWith(`${key.replace(':', '/')}: `));
+    if (own.length) {
+      if (own.some((e) => !isFinal(e))) kept.push(b);
+      else if (!b.misses) kept.push({ ...b, misses: 1 });
+    } else if (nothingBetter && b.found_via !== 'name_probe' && (pageFailed || (linkFailed && b.found_via === 'linked_page'))) kept.push(b);
+  }
+  const page = !entry.careers_page && prev.careers_page && pageFailed ? prev.careers_page : entry.careers_page;
+  if (!kept.length && page === entry.careers_page) return entry;
+  return { ...entry, boards: [...entry.boards, ...kept], careers_page: page, kept_from: prev.kept_from ?? prev.checked_on };
 }

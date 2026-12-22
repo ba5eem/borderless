@@ -122,7 +122,7 @@ The page shows a lot at once, so it comes with a guided tour of up to 15 steps (
 
 - **Remote-only and followable.** Hybrid companies are left out, and so are companies with no job board or careers page to follow (`scanner/src/curate.js`, plus a hand list in `data/company_exclusions.json`). A site that blocked the check is kept until a check gets through.
 - **No guessing.** Unknown values show as unknown. Months before tracking began only count roles that were still open on the first scan, so they are faded.
-- **Safe scans.** A failed read changes nothing. A board that suddenly drops to zero must stay empty on three different days before its roles close. Running a scan twice on one day is harmless.
+- **Safe scans.** A failed read changes nothing. A board of three or more roles that suddenly drops to zero must stay empty on three different days before its roles close; one of twenty or more that loses over half must still say so on a later day. Running a scan twice on one day is harmless.
 - **No build step.** The app in `web/` is plain ES modules and CSS. The server has one runtime dependency (`pg`).
 
 ### How many companies
@@ -133,7 +133,7 @@ Three different numbers, easy to mix up:
 |---|---|---|
 | **Seed list** | 2,329 | `companies.json`: 569 built from a CSV and Remote In Tech ([PROJECT.md §12](PROJECT.md#12-seed-dataset-companiesjson)), plus 1,760 from the US-citizen research of 2026-12-17 (`data/us_citizen_research.csv`, merged by `scripts/import_research.py`). It only changes when the seed is rebuilt or the research is re-imported. |
 | **Listed employers** | 1,780 on 2026-12-17 | The seeds left after `scanner/src/curate.js` drops hybrid companies, ones the research rejected or found not remote, ones with no job board or careers page, and the hand list in `data/company_exclusions.json`, plus companies the owner added or approved. 148 of them are on the *US citizens abroad* list. |
-| **How each is followed** | 740 job board · 944 careers page only · 96 no working source | From `data/job_boards.json` (checked 2026-12-17). The 96 are sites that blocked the check; they stay listed until a check gets through. |
+| **How each is followed** | 736 job board · 948 careers page only · 96 no working source | From `data/job_boards.json` (checked 2026-12-17, corrected 2026-12-22). The 96 are sites that blocked the check; they stay listed until a check gets through. |
 
 The second and third rows are a dated snapshot, computed from the repository data with the catalog and curation code. They move with every weekly re-check and every company the owner adds, approves or removes. The live numbers are in the app (the company count next to the logo, with its growth) and in [`/health`](https://borderless.cyclebyte.dev/health) (active boards, open postings and the last scan's counts of boards and careers pages read). Recompute the snapshot with the snippet in [`docs/RELEASE.md`](docs/RELEASE.md).
 

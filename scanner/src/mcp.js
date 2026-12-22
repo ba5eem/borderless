@@ -14,6 +14,9 @@ import https from 'node:https';
 import dns from 'node:dns/promises';
 import net from 'node:net';
 import { StringDecoder } from 'node:string_decoder';
+import { blockedAddress } from './addresses.js';
+
+export { blockedAddress };
 
 export class UnsafeUrl extends Error {}
 // kind: 'error' (the server answered wrongly), 'auth_required', or 'unreachable' (no answer at all:
@@ -29,60 +32,7 @@ const TOTAL_MS = 15_000;
 export const PROTOCOL_VERSION = '2025-06-18';
 export const TOOL_NAME = /^[A-Za-z0-9_.-]{1,64}$/;
 
-// ---------- address checks ----------
-
-const v4 = (ip) => ip.split('.').map(Number);
-function blockedV4(ip) {
-  const [a, b, c] = v4(ip);
-  return a === 0 || a === 10 || a === 127 || a >= 224 // this network, private, loopback, multicast + reserved
-    || (a === 100 && b >= 64 && b <= 127)              // CGNAT
-    || (a === 169 && b === 254)                        // link-local, cloud metadata
-    || (a === 172 && b >= 16 && b <= 31)
-    || (a === 192 && b === 168)
-    || (a === 192 && b === 0 && (c === 0 || c === 2))  // IETF, TEST-NET-1
-    || (a === 192 && b === 88 && c === 99)             // 6to4 relay
-    || (a === 198 && (b === 18 || b === 19))           // benchmarking
-    || (a === 198 && b === 51 && c === 100)            // TEST-NET-2
-    || (a === 203 && b === 0 && c === 113);            // TEST-NET-3
-}
-function expandV6(ip) {
-  let s = ip.toLowerCase().split('%')[0];
-  if (s.includes('.')) { // trailing dotted IPv4
-    const i = s.lastIndexOf(':');
-    const [a, b, c, d] = v4(s.slice(i + 1));
-    s = `${s.slice(0, i)}:${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`;
-  }
-  const [head, tail] = s.split('::');
-  const h = head ? head.split(':') : [];
-  const t = tail !== undefined ? (tail ? tail.split(':') : []) : [];
-  const fill = tail !== undefined ? Array(8 - h.length - t.length).fill('0') : [];
-  return [...h, ...fill, ...t].map((x) => parseInt(x || '0', 16));
-}
-function blockedV6(ip) {
-  const w = expandV6(ip);
-  if (w.length !== 8 || w.some((x) => Number.isNaN(x))) return true;
-  if (w.every((x) => x === 0)) return true;                                   // ::
-  if (w.slice(0, 7).every((x) => x === 0) && w[7] === 1) return true;         // ::1
-  if (w.slice(0, 5).every((x) => x === 0) && w[5] === 0xffff) {               // ::ffff:a.b.c.d
-    return blockedV4(`${w[6] >> 8}.${w[6] & 255}.${w[7] >> 8}.${w[7] & 255}`);
-  }
-  if (w.slice(0, 6).every((x) => x === 0)) return true;                       // IPv4-compatible (deprecated)
-  if ((w[0] & 0xfe00) === 0xfc00) return true;                                // fc00::/7 unique local
-  if ((w[0] & 0xffc0) === 0xfe80) return true;                                // fe80::/10 link-local
-  if ((w[0] & 0xff00) === 0xff00) return true;                                // multicast
-  if (w[0] === 0x2001 && w[1] === 0x0db8) return true;                        // documentation
-  if (w[0] === 0x0064 && w[1] === 0xff9b) return true;                        // NAT64
-  if (w[0] === 0x2002) return true;                                           // 6to4 (embeds IPv4)
-  if (w[0] === 0x2001 && w[1] === 0) return true;                             // Teredo
-  return false;
-}
-/** True if an address must not be reached from the server. */
-export function blockedAddress(ip) {
-  const fam = net.isIP(ip);
-  if (fam === 4) return blockedV4(ip);
-  if (fam === 6) return blockedV6(ip);
-  return true;
-}
+// ---------- address checks (addresses.js) ----------
 
 /** Query parameters that carry a key or token. Such a URL would be stored and shown in plain text,
  *  so it is refused: a token goes in the browser's encrypted token field instead. */

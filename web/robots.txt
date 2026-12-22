@@ -1,0 +1,4 @@
+User-agent: *
+Disallow: /api/
+
+Sitemap: https://borderless.cyclebyte.dev/sitemap.xml

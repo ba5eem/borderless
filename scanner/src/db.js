@@ -13,7 +13,14 @@ const migrationsDir = path.join(here, '..', 'db', 'migrations');
 
 export function connect(connectionString = process.env.DATABASE_URL) {
   if (!connectionString) throw new Error('DATABASE_URL is not set (for example postgres://borderless:pw@localhost/borderless)');
-  return new pg.Pool({ connectionString, max: 10 });
+  const pool = new pg.Pool({ connectionString, max: 10 });
+  // PostgreSQL closing a connection (a restart, a failover) emits 'error' on the pool for an idle
+  // one and on the client for one in use. With no listener Node ends the process (#245); with one,
+  // the query in progress fails and the next query opens a new connection.
+  const lost = (err) => console.error(`Database connection lost: ${err.message}`);
+  pool.on('error', lost);
+  pool.on('connect', (client) => client.on('error', () => {}));
+  return pool;
 }
 
 export async function tx(pool, fn) {

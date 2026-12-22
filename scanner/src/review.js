@@ -41,6 +41,7 @@ const text = (v, max) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007
 export function failureCause(error, status = null) {
   const e = String(error ?? '');
   if (status === 'suspect_empty') return 'Board reads empty';
+  if (status === 'suspect_drop') return 'Board lost most of its roles';
   if (/HTTP (404|410)\b/.test(e)) return 'Gone (404)';
   if (/HTTP (401|403)\b/.test(e)) return 'Blocked (401/403)';
   if (/HTTP 429\b/.test(e)) return 'Rate limited (429)';
@@ -285,7 +286,7 @@ export function createReview(db, { discover, sync, note, edit, addRecord, taken,
       db.query(`SELECT b.id, b.platform, b.token, b.last_status, b.last_error, b.consecutive_errors, b.consecutive_empty, b.last_ok_at,
                        array_agg(bc.company_id ORDER BY bc.company_id) AS companies
                   FROM boards b JOIN board_companies bc ON bc.board_id = b.id
-                 WHERE b.active AND (b.consecutive_errors >= 2 OR (b.last_status = 'suspect_empty' AND b.consecutive_empty >= 2))
+                 WHERE b.active AND (b.consecutive_errors >= 2 OR (b.last_status = 'suspect_empty' AND b.consecutive_empty >= 2) OR b.last_status = 'suspect_drop')
                  GROUP BY b.id`),
       db.query(`SELECT p.company_id, p.url, p.final_url, p.last_error, p.last_ok_at, p.last_fetched_at FROM careers_pages p
                   JOIN companies c ON c.id = p.company_id AND c.removed_at IS NULL

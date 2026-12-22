@@ -42,6 +42,8 @@ export function cleanLocation(v) {
 
 const uniq = (arr) => [...new Set(arr.filter(Boolean))];
 
+const WORKDAY_CAP = 2000;
+
 export const PLATFORMS = {
   greenhouse: {
     label: 'Greenhouse',
@@ -257,16 +259,19 @@ export const PLATFORMS = {
     label: 'Workday',
     // Token: "<tenant>.wd<N>/<site>", e.g. "salesforce.wd12/Slack".
     patterns: [/(?<![A-Za-z0-9-])([A-Za-z0-9-]+\.wd\d+)\.myworkdayjobs\.com\/(?:[a-z]{2}-[A-Z]{2}\/)?([A-Za-z0-9_-]+)/g],
-    async fetchJobs(token, { preview = false } = {}) {
+    async fetchJobs(token, { preview = false, post = postJson, pause = 250 } = {}) {
       const [hostPart, site] = token.split('/');
       const tenant = hostPart.split('.')[0];
       const base = `https://${hostPart}.myworkdayjobs.com`;
       const out = [];
       let total = Infinity;
+      let read = 0; // rows seen, the unusable ones too, so that one of those does not look like a cut
       // Big employers list thousands of roles; 100 pages (2,000 jobs) is the cap per night.
-      for (let offset = 0; offset < 2000; offset += 20) {
-        const data = await postJson(`${base}/wday/cxs/${tenant}/${site}/jobs`, { limit: 20, offset, searchText: '', appliedFacets: {} });
+      // Workday itself never reports a total above 2,000, so reaching it means "or more" (#238).
+      for (let offset = 0; offset < WORKDAY_CAP; offset += 20) {
+        const data = await post(`${base}/wday/cxs/${tenant}/${site}/jobs`, { limit: 20, offset, searchText: '', appliedFacets: {} });
         const page = data.jobPostings ?? [];
+        read += page.length;
         for (const j of page) {
           if (!j.externalPath) continue;
           out.push({
@@ -285,10 +290,13 @@ export const PLATFORMS = {
         }
         if (offset === 0) total = data.total ?? Infinity; // later pages report total 0
         if (preview) { out.total = Number.isFinite(total) ? total : out.length; break; }
-        if (page.length < 20 || out.length >= total) break;
-        await new Promise((r) => setTimeout(r, 250)); // Workday rate-limits fast paging (HTTP 503)
+        if (page.length < 20 || read >= total) break;
+        await new Promise((r) => setTimeout(r, pause)); // Workday rate-limits fast paging (HTTP 503)
       }
-      if (!preview) out.total = Number.isFinite(total) ? total : out.length;
+      if (!preview) {
+        out.total = Number.isFinite(total) ? total : out.length;
+        out.truncated = read >= WORKDAY_CAP || out.total > read;
+      }
       return out;
     },
   },
@@ -449,6 +457,6 @@ export async function fetchJobs(platform, token, opts = {}) {
   valid.total = jobs.total ?? valid.length;
   // True when the platform listed more jobs than were read (Workday and SmartRecruiters stop at 2,000).
   // A truncated list must not be used to close postings.
-  valid.truncated = (jobs.total ?? jobs.length) > jobs.length;
+  valid.truncated = jobs.truncated ?? (jobs.total ?? jobs.length) > jobs.length;
   return valid;
 }
