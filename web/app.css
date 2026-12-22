@@ -40,7 +40,7 @@ header { display: flex; align-items: center; gap: 8px 10px; padding: 8px 14px; b
 .sg:hover { background: var(--hover); }
 .sg.on { background: var(--fg); color: var(--bg); border-color: var(--fg); position: relative; font-weight: 600; }
 .sg .n { font-size: 11px; opacity: .75; }
-.sg.sm { height: 22px; font-size: 11.5px; padding: 0 8px; }
+.sg.sm { height: 24px; font-size: 11.5px; padding: 0 8px; }
 .se { border: 1px solid var(--line2); background: var(--panel); height: 28px; padding: 0 4px; font-size: 12.5px; }
 .asof { margin-left: auto; font-size: 11.5px; }
 
@@ -218,7 +218,7 @@ textarea { width: 100%; margin-top: 4px; background: var(--panel); border: 1px s
 .match.hid { opacity: .5; }
 .match .mb { flex: 1; min-width: 0; }
 .match .mt { font-weight: 500; font-size: 13.5px; }
-.match .jl { color: var(--fg); text-decoration: none; } .match .jl:hover { color: var(--blue); text-decoration: underline; }
+.match .jl { color: var(--fg); text-decoration: underline; text-decoration-color: var(--mut2); text-underline-offset: 3px; } .match .jl:hover { color: var(--blue); text-decoration-color: currentColor; }
 .match.ap .jl { text-decoration: line-through; color: var(--mut); }
 .match .co { border: 0; background: none; padding: 0; color: var(--blue); font-size: 12.5px; }
 .match .co:hover { text-decoration: underline; }

@@ -85,7 +85,7 @@ th { color: var(--fg); font-weight: 600; width: 34%; }
 
 /* Features page: a wider, marketing-style layout on the same type and colours. */
 main.wide { max-width: 1080px; }
-.foot .ver { font: 400 12px/1 'Red Hat Mono', monospace; color: var(--mut2); }
+.foot .ver { font: 400 12px/1 'Red Hat Mono', monospace; color: var(--mut); }
 .hero h1 { max-width: 15em; font-size: clamp(36px, 6.4vw, 64px); }
 .hero .lede { max-width: 36em; }
 .stats { list-style: none; padding: 0; margin: 36px 0 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); }
@@ -98,7 +98,7 @@ main.wide { max-width: 1080px; }
 .hero-shot { margin: 40px 0 0; }
 .hero-shot img { box-shadow: 0 24px 60px -24px rgba(0, 0, 0, .6); }
 .jump { position: sticky; top: 0; z-index: 2; display: flex; gap: 4px 18px; flex-wrap: wrap; margin: 40px 0 0; padding: 12px 0; background: var(--bg); border-bottom: 1px solid var(--line); font: 500 12px/1.4 'Red Hat Mono', monospace; letter-spacing: .04em; text-transform: uppercase; }
-.jump a { color: var(--fg2); text-decoration: none; }
+.jump a { display: inline-flex; align-items: center; min-height: 24px; color: var(--fg2); text-decoration: none; }
 .jump a:hover { color: var(--fg); text-decoration: underline; }
 .area { padding: 56px 0 0; scroll-margin-top: 48px; }
 .area-h h2 { margin: 0 0 10px; font-size: clamp(24px, 3.4vw, 34px); line-height: 1.1; font-stretch: 80%; }

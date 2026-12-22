@@ -23,6 +23,10 @@ For each company it tries, in order, until it finds a board with openings:
 2. the careers page, plus up to four job-looking links on it. A front page, or a careers address that redirects to the front page, is not kept as the careers page (`src/pageroles.js`).
 3. guessed board names on Greenhouse, Lever and Ashby. A guess is accepted only if the board names the company **and** mentions the company's own domain. Guesses that only match the name are listed under `unverified_guesses` for review.
 
+A page can link to other employers' boards: a directory, a portfolio, a wall of customer logos. A board that isn't named like the company is kept only when the page has at most two of them; otherwise they are listed under `unverified_guesses` (`src/ownboards.js`). `sync` applies the same rule and the corrections below, so a server's own `job_boards.json` is cleaned too.
+
+When a check can't read a site, the board or page that worked before is kept (`kept_from` holds its date). A board that answers "not found" is dropped the second time in a row.
+
 Hand-checked corrections go in `data/job_board_overrides.json`:
 
 - `add`: boards confirmed by hand
@@ -88,7 +92,8 @@ Safeguards:
 
 - **A failed read changes nothing.** The board is marked `error` and retried on the next scan.
 - **A board that drops to zero jobs** after having three or more is marked `suspect_empty`. Its postings close only after it stays empty on three different days in a row (scan days, in `SCAN_TZ`); hourly reads on the same day count once.
-- **A cut-short list never closes anything.** Workday and SmartRecruiters stop at 2,000 jobs. Openings recorded from such a read carry `{"truncated_read": true}` so trends can leave them out.
+- **A board that loses more than half of 20 or more open roles in one read** is marked `suspect_drop`. New and changed roles are saved, but nothing closes until a read on a later day still shows the drop.
+- **A cut-short list closes nothing it merely left out.** Workday and SmartRecruiters stop at 2,000 jobs. A role not seen in such a list for 30 days is closed. Openings recorded from such a read carry `{"truncated_read": true}` so trends can leave them out.
 - **Running twice on one day is harmless.** Unchanged postings produce no events.
 
 `npm test` also runs the database tests when `DATABASE_URL` points at a Postgres where the user can create databases; each run creates a throwaway database and drops it.
@@ -143,6 +148,7 @@ Only the owner signs in; everything above stays public. Settings, in the server'
 | `ADMIN_EMAIL` | The owner's address. Not stored in the database. Without it, sign-in is off. |
 | `MAIL_FROM` | Sender, on a domain verified in Resend, e.g. `Borderless <login@cyclebyte.dev>` |
 | `RESEND_API_KEY` | A Resend key with sending access only |
+| `TRUST_PROXY=1` | When the reverse proxy runs on another machine or container, so the sign-in limits count each visitor and not the proxy. `deploy/docker/` sets it. Leave it out when visitors can reach the server directly |
 | `COOKIE_SECURE=0` | Only to try sign-in over plain http on a host other than localhost |
 | `GITHUB_TOKEN` | Optional. A fine-grained GitHub token with **Issues: read and write** on this repository only. With it, **⚑ Report** on a job row files the issue from the server while the owner is signed in (`src/reports.js`). Visitors, and the owner without a token, get a draft to read first and send from their own GitHub account. |
 | `GITHUB_REPO` | Where those issues go, `owner/name`, for both the server and the drafts (the app reads it from `/health`). Default `ba5eem/borderless`. |

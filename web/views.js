@@ -39,9 +39,9 @@ export function createViews({ select, isWatched, selected, more, monthLabel, evi
     return [
       h('div', { class: 'vhead' }, h('strong', null, `${rows.length} companies by open roles`), h('span', { class: 'mut' }, ' · bar = open now; green part = new in the last 30 days'),
         unknown ? h('span', { class: 'mut' }, ` · ${unknown} without a readable board left out`) : null),
-      h('div', { class: 'rank', role: 'list' }, rows.slice(0, lim.rank).map((c) => {
+      h('div', { class: 'rank', role: 'group', 'aria-label': 'Companies by open roles' }, rows.slice(0, lim.rank).map((c) => {
         const nw = Math.min(c.open, c.new30 ?? 0);
-        return h('button', { class: 'rk' + (c.id === selected() ? ' sel' : '') + (isWatched(c.id) ? ' w' : ''), role: 'listitem', type: 'button', onclick: () => select(c.id),
+        return h('button', { class: 'rk' + (c.id === selected() ? ' sel' : '') + (isWatched(c.id) ? ' w' : ''), type: 'button', onclick: () => select(c.id),
           title: `${c.name}: ${c.open} open now${c.new30 !== null && c.new30 !== undefined ? `, ${c.new30} new in 30 days` : ''}${c.tracked === 'page' ? ' (read off the careers page)' : ''}` },
         h('span', { class: 'nm' }, isWatched(c.id) ? '★ ' : '', c.name, flagEl(c.hq)),
         h('span', { class: 'bar' }, h('span', { class: 'old', style: { width: ((c.open - nw) / max * 100) + '%' } }), h('span', { class: 'nw', style: { width: (nw / max * 100) + '%' } })),

@@ -3,10 +3,10 @@
 // Rules and word lists only. Shared by the scanner (which stores the result with each posting)
 // and the browser (for roles that come from elsewhere, like HiringCafe).
 
-export const FACTS_VERSION = 1;
+export const FACTS_VERSION = 2;
 
 const COUNTRIES = {
-  'United States': ['united states', 'united states of america', 'usa', 'u\\.s\\.a\\.', 'u\\.s\\.', 'us', 'america'],
+  'United States': ['united states', 'united states of america', 'usa', 'u\\.s\\.a\\.', 'u\\.s\\.', 'us'],
   Canada: ['canada'],
   'United Kingdom': ['united kingdom', 'uk', 'u\\.k\\.', 'great britain', 'england', 'scotland', 'wales'],
   Ireland: ['ireland'],
@@ -55,6 +55,40 @@ const COUNTRIES = {
   Kenya: ['kenya'],
   Egypt: ['egypt'],
   'United Arab Emirates': ['united arab emirates', 'uae'],
+  'Saudi Arabia': ['saudi arabia'],
+  Qatar: ['qatar'],
+  Morocco: ['morocco'],
+  Tunisia: ['tunisia'],
+  Ghana: ['ghana'],
+  Greece: ['greece'],
+  Czechia: ['czechia', 'czech republic'],
+  Slovakia: ['slovakia'],
+  Slovenia: ['slovenia'],
+  Hungary: ['hungary'],
+  Bulgaria: ['bulgaria'],
+  Serbia: ['serbia'],
+  Croatia: ['croatia'],
+  Lithuania: ['lithuania'],
+  Latvia: ['latvia'],
+  Luxembourg: ['luxembourg'],
+  Malta: ['malta'],
+  Cyprus: ['cyprus'],
+  Iceland: ['iceland'],
+  Armenia: ['armenia'],
+  Georgia: ['tbilisi', 'batumi', 'kutaisi'], // "Georgia" alone is the US state
+  Thailand: ['thailand'],
+  'Sri Lanka': ['sri lanka'],
+  Nepal: ['nepal'],
+  'Costa Rica': ['costa rica'],
+  Uruguay: ['uruguay'],
+  Paraguay: ['paraguay'],
+  Bolivia: ['bolivia'],
+  Ecuador: ['ecuador'],
+  Guatemala: ['guatemala'],
+  Panama: ['panama'],
+  'El Salvador': ['el salvador'],
+  Honduras: ['honduras'],
+  'Dominican Republic': ['dominican republic'],
 };
 const US_STATES = ['alabama', 'alaska', 'arizona', 'arkansas', 'california', 'colorado', 'connecticut', 'delaware', 'florida', 'georgia', 'hawaii', 'idaho', 'illinois', 'indiana', 'iowa', 'kansas', 'kentucky', 'louisiana', 'maine', 'maryland', 'massachusetts', 'michigan', 'minnesota', 'mississippi', 'missouri', 'montana', 'nebraska', 'nevada', 'new hampshire', 'new jersey', 'new mexico', 'new york', 'north carolina', 'north dakota', 'ohio', 'oklahoma', 'oregon', 'pennsylvania', 'rhode island', 'south carolina', 'south dakota', 'tennessee', 'texas', 'utah', 'vermont', 'virginia', 'washington', 'west virginia', 'wisconsin', 'wyoming'];
 const CA_PROVINCES = ['ontario', 'quebec', 'british columbia', 'alberta', 'manitoba', 'saskatchewan', 'nova scotia'];
@@ -78,7 +112,7 @@ const CITIES = {
   Poland: ['warsaw', 'krakow', 'kraków'],
 };
 const REGIONS = {
-  EMEA: ['emea'], APAC: ['apac', 'asia[- ]pacific'], LATAM: ['latam', 'latin america'], Americas: ['the americas', 'americas'],
+  EMEA: ['emea'], APAC: ['apac', 'asia[- ]pacific'], LATAM: ['latam', 'latin america', 'south america', 'central america'], Americas: ['the americas', 'americas'],
   'North America': ['north america'], Europe: ['europe', 'european union', 'the eu', 'eu'], 'European time zones': ['cet', 'european time ?zones?'],
 };
 const LOC_WORLDWIDE = /\b(anywhere|global|worldwide|world ?wide|international|distributed|any ?where in the world)\b/i;
@@ -91,6 +125,27 @@ NAME_TO.push(['United States', US_STATES], ['Canada', CA_PROVINCES]);
 for (const [c, names] of Object.entries(CITIES)) if (names.length) NAME_TO.push([c, names]);
 const PLACE_RE = new RegExp(`\\b(${NAME_TO.flatMap(([, n]) => n).sort((a, b) => b.length - a.length).join('|')})\\b`, 'i');
 const REGION_RE = new RegExp(`\\b(${Object.values(REGIONS).flat().join('|')})\\b`, 'i');
+
+// "Paris, Texas" is not in France: a state or province right after a city says which one it is.
+// Only abbreviations that are not also a country's code ("Berlin, DE") are read. New York is
+// left out, since "London, New York" is two places.
+const states = [...US_STATES, ...CA_PROVINCES].filter((s) => s !== 'new york');
+const CITY_STATE = new RegExp(`\\b(?:${alt(Object.values(CITIES).flat())}),?\\s+(${alt(states)})\\b`, 'i');
+const CITY_ABBR = new RegExp(`\\b(?:${alt(Object.values(CITIES).flat())}),\\s*(WA|TX|OH|KY|NY|NJ|FL|OR|AZ|WI|MI|ON|BC|QC)\\b`, 'i');
+const IN_GEORGIA = /\b(tbilisi|batumi|kutaisi)\b/i;
+
+/** The places one part of a location line names: a country first, else every region in it. */
+function placesIn(part, loc) {
+  if (IN_GEORGIA.test(loc) && /\bgeorgia\b/i.test(part)) return [{ kind: 'country', where: 'Georgia' }];
+  const st = part.match(CITY_STATE) || part.match(CITY_ABBR);
+  if (st) return [{ kind: 'country', where: CA_PROVINCES.includes(st[1].toLowerCase()) || /^(on|bc|qc)$/i.test(st[1]) ? 'Canada' : 'United States' }];
+  const m = part.match(PLACE_RE);
+  if (m && !(LOOKS_LIKE_US_PRONOUN.test(m[1]) && !/\bUS\b|\bU\.S\./.test(part))) return [placeOf(m[1])].filter(Boolean);
+  if (m) return [];
+  const regions = [...part.matchAll(new RegExp(REGION_RE.source, 'gi'))].map((x) => placeOf(x[1])).filter(Boolean);
+  // "America" by itself is the US; in "Latin America" it is part of a region's name.
+  return !regions.length && /\bamerica\b/i.test(part) ? [{ kind: 'country', where: 'United States' }] : regions;
+}
 
 /** The country (or region) a place name means. */
 function placeOf(word) {
@@ -136,11 +191,7 @@ export function remoteLimit({ location = '', workplace = null, description = '' 
     const found = new Map();
     for (const part of parts) {
       if (LOC_WORLDWIDE.test(part)) return null;
-      const m = part.match(PLACE_RE) || part.match(REGION_RE);
-      if (!m) continue;
-      if (LOOKS_LIKE_US_PRONOUN.test(m[1]) && !/\bUS\b|\bU\.S\./.test(part)) continue;
-      const p = placeOf(m[1]);
-      if (p) found.set(p.where, p);
+      for (const p of placesIn(part, loc)) found.set(p.where, p);
     }
     if (found.size === 1) { const [p] = found.values(); return { scope: p.kind, where: p.where, quote: loc, from: 'location' }; }
     if (found.size > 1) return { scope: 'region', where: [...found.keys()].join(', '), quote: loc, from: 'location' };
@@ -174,6 +225,10 @@ const YEARS_RES = [
 ];
 const toNum = (s) => (/^\d+$/.test(s) ? Number(s) : NUM_WORDS[s.toLowerCase()] ?? null);
 
+// "18 years of age" is a legal minimum, and "for over 10 years we have…" is the company's history.
+const NOT_EXPERIENCE_AFTER = /^\s*(?:of age|old\b|or older|ago\b|(?:we|we['’]ve|our|us)\b)/i;
+const NOT_EXPERIENCE_BEFORE = /\b(?:for|in|past|last)\s+(?:the\s+(?:past|last)\s+)?$/i;
+
 /** The fewest years of experience the posting asks for, or null. */
 export function yearsAsked(text) {
   const t = String(text || '');
@@ -182,6 +237,9 @@ export function yearsAsked(text) {
     const g = new RegExp(re.source, 'gi');
     let m;
     while ((m = g.exec(t))) {
+      const after = t.slice(g.lastIndex, g.lastIndex + 30);
+      if (NOT_EXPERIENCE_AFTER.test(after)) continue;
+      if (/^(?:over|more than)/i.test(m[0]) && NOT_EXPERIENCE_BEFORE.test(t.slice(Math.max(0, m.index - 20), m.index)) && !/^\s*(?:of\s+)?(?:[a-z/,-]+\s+){0,5}?experience/i.test(after)) continue;
       const n = toNum(m[1]);
       if (n && n <= 20 && (best === null || n < best)) best = n;
     }

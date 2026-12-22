@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import zlib from 'node:zlib';
-import { assertPublicUrl, sendPinned } from '../src/http.js';
+import crypto from 'node:crypto';
+import { assertPublicUrl, sendPinned, readJson, isPrivateIp } from '../src/http.js';
 
 test('assertPublicUrl returns the checked address to pin, and null for IP literals', async () => {
   const lit = await assertPublicUrl('http://1.1.1.1/x');
@@ -32,4 +33,45 @@ test('sendPinned connects to the pinned address, never a fresh DNS answer, and d
   } finally {
     server.close();
   }
+});
+
+test('every address that is not public is refused, however it is written', () => {
+  for (const ip of ['127.0.0.1', '10.1.2.3', '100.64.0.1', '169.254.169.254', '192.0.0.8', '198.18.0.1', '224.0.0.1', '0.0.0.0',
+    '::1', '[::1]', '::', 'fe80::1', 'fd00::1', '::ffff:10.0.0.1', '::ffff:7f00:1', '64:ff9b::a00:1', '2002:7f00:1::', '2001::1', 'not-an-ip', '', null]) {
+    assert.equal(isPrivateIp(ip), true, String(ip));
+  }
+  for (const ip of ['1.1.1.1', '8.8.8.8', '2606:4700:4700::1111', '[2606:4700:4700::1111]', '::ffff:8.8.8.8']) assert.equal(isPrivateIp(ip), false, ip);
+});
+
+test('a JSON reply is refused past the size limit, counted unpacked', async () => {
+  const body = zlib.gzipSync(JSON.stringify({ pad: 'x'.repeat(200_000) }));
+  const server = http.createServer((req, res) => { res.writeHead(200, { 'content-encoding': 'gzip' }); res.end(body); });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  try {
+    const u = new URL(`http://big.invalid:${server.address().port}/`);
+    u.address = { address: '127.0.0.1', family: 4 };
+    assert.ok(body.length < 10_000, 'small on the wire');
+    await assert.rejects(async () => readJson(await sendPinned(u, {}), u.href, 100_000), /larger than 100000 bytes/);
+    assert.equal((await readJson(await sendPinned(u, {}), u.href, 300_000)).pad.length, 200_000);
+  } finally { server.close(); }
+});
+
+test('a reply that is not read lets go of its connection', async () => {
+  let closed;
+  const gone = new Promise((r) => { closed = r; });
+  const server = http.createServer((req, res) => {
+    res.writeHead(500, { 'content-encoding': 'gzip' });
+    const gz = zlib.createGzip();
+    gz.pipe(res);
+    const t = setInterval(() => gz.write(crypto.randomBytes(65_536)), 2);
+    res.on('close', () => { clearInterval(t); closed(); });
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  try {
+    const u = new URL(`http://endless.invalid:${server.address().port}/`);
+    u.address = { address: '127.0.0.1', family: 4 };
+    const res = await sendPinned(u, {});
+    await res.body.cancel();
+    await gone;
+  } finally { server.close(); }
 });

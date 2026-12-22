@@ -80,3 +80,22 @@ test('employment type and the whole fact set', () => {
   assert.equal(f.type, 'full_time');
   assert.equal(f.limit.where, 'United States');
 });
+
+test('regions are not the United States, and a state or province says which city (#240)', () => {
+  const where = (location) => remoteLimit({ location })?.where ?? null;
+  for (const [loc, want] of [
+    ['Remote - Latin America', 'LATAM'], ['Remote, South America', 'LATAM'], ['Remote - North America', 'North America'], ['LATAM', 'LATAM'],
+    ['Remote - US', 'United States'], ['Remote - America', 'United States'], ['Remote - Atlanta, Georgia', 'United States'],
+    ['Tbilisi, Georgia', 'Georgia'], ['London, Ontario', 'Canada'], ['London', 'United Kingdom'], ['Vancouver', 'Canada'],
+    ['Vancouver, WA', 'United States'], ['Vancouver, Washington', 'United States'], ['Paris, Texas', 'United States'], ['Berlin, DE', 'Germany'],
+    ['Remote - Greece', 'Greece'], ['Remote - Costa Rica', 'Costa Rica'],
+  ]) assert.equal(where(loc), want, loc);
+});
+
+test('an age or the company\'s history is not years of experience (#241)', () => {
+  for (const [text, want] of [
+    ['You must be at least 18 years of age.', null], ['Must be at least 21 years old. 5+ years experience.', 5],
+    ['For over 10 years we have built software. 3+ years of experience required.', 3], ['For over 10 years we have built software.', null],
+    ['At least 5 years building APIs', 5], ['5-7 years of experience', 5], ['Over 6 years of experience', 6],
+  ]) assert.equal(yearsAsked(text), want, text);
+});

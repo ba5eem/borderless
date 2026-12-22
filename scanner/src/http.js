@@ -6,12 +6,16 @@ import https from 'node:https';
 import net from 'node:net';
 import { Readable } from 'node:stream';
 import zlib from 'node:zlib';
+import { blockedAddress } from './addresses.js';
 
 export const USER_AGENT =
   process.env.SCANNER_USER_AGENT ||
   'BorderlessBot/0.1 (job-board monitor; +https://borderless.cyclebyte.dev)';
 
 const MAX_REDIRECTS = 10;
+// Unpacked size. The largest real boards are some tens of megabytes; past this a reply is refused
+// rather than held in memory.
+const MAX_JSON_BYTES = 64_000_000;
 
 export class HttpError extends Error {
   constructor(status, url) {
@@ -21,26 +25,8 @@ export class HttpError extends Error {
   }
 }
 
-/** True for loopback, private, link-local, or unspecified IPv4/IPv6 addresses. */
-export function isPrivateIp(ip) {
-  const addr = String(ip ?? '').toLowerCase().replace(/^\[|\]$/g, '');
-  if (addr.startsWith('::ffff:')) return isPrivateIp(addr.slice(7));
-  if (net.isIPv4(addr)) {
-    const [a, b] = addr.split('.').map(Number);
-    return (
-      a === 0 || a === 10 || a === 127 ||
-      (a === 100 && b >= 64 && b <= 127) ||
-      (a === 169 && b === 254) ||
-      (a === 172 && b >= 16 && b <= 31) ||
-      (a === 192 && b === 168) ||
-      a >= 224
-    );
-  }
-  if (net.isIPv6(addr)) {
-    return addr === '::' || addr === '::1' || addr.startsWith('fc') || addr.startsWith('fd') || /^fe[89ab]/.test(addr);
-  }
-  return true;
-}
+/** True for any address that is not a public one (addresses.js), with or without [brackets]. */
+export const isPrivateIp = (ip) => blockedAddress(String(ip ?? '').replace(/^\[|\]$/g, ''));
 
 /** Checks a URL and resolves its host. Returns the URL; `address` is the checked public address to pin (null for IP literals). */
 export async function assertPublicUrl(rawUrl) {
@@ -89,7 +75,11 @@ export function sendPinned(u, { method = 'GET', body, headers = {}, signal } = {
       let stream = res;
       if (enc === 'gzip' || enc === 'x-gzip' || enc === 'deflate') stream = res.pipe(zlib.createUnzip());
       else if (enc === 'br') stream = res.pipe(zlib.createBrotliDecompress());
-      if (stream !== res) res.on('error', (err) => stream.destroy(err));
+      if (stream !== res) {
+        res.on('error', (err) => stream.destroy(err));
+        // Cancelling the body early must also let go of the socket behind the unpacker.
+        stream.on('close', () => res.destroy());
+      }
       try {
         resolve(new Response(Readable.toWeb(stream), { status: res.statusCode, headers: out }));
       } catch (err) {
@@ -115,7 +105,7 @@ async function request(url, { timeoutMs = 20000, headers = {}, method = 'GET', b
       headers: { 'user-agent': USER_AGENT, ...headers },
     });
     if (res.status >= 300 && res.status < 400 && res.headers.get('location')) {
-      await res.arrayBuffer().catch(() => {});
+      await res.body?.cancel().catch(() => {});
       current = new URL(res.headers.get('location'), current).href;
       if (res.status === 303 || ((res.status === 301 || res.status === 302) && method === 'POST')) {
         method = 'GET';
@@ -124,8 +114,8 @@ async function request(url, { timeoutMs = 20000, headers = {}, method = 'GET', b
       continue;
     }
     if (!res.ok) {
-      // Drain the body so the socket is released.
-      await res.arrayBuffer().catch(() => {});
+      // Not read: releases the socket, however long the error page is.
+      await res.body?.cancel().catch(() => {});
       throw new HttpError(res.status, current);
     }
     return { res, finalUrl: current };
@@ -133,9 +123,21 @@ async function request(url, { timeoutMs = 20000, headers = {}, method = 'GET', b
   throw new Error(`Too many redirects for ${url}`);
 }
 
+/** Parses a JSON reply, refusing one larger than `maxBytes` once unpacked (exported for tests). */
+export async function readJson(res, url, maxBytes = MAX_JSON_BYTES) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of res.body ?? []) {
+    size += chunk.byteLength;
+    if (size > maxBytes) throw new Error(`Reply larger than ${maxBytes} bytes from ${url}`);
+    chunks.push(chunk);
+  }
+  return JSON.parse(new TextDecoder().decode(Buffer.concat(chunks)));
+}
+
 export async function getJson(url, opts) {
-  const { res } = await request(url, { ...opts, headers: { accept: 'application/json', ...opts?.headers } });
-  return res.json();
+  const { res, finalUrl } = await request(url, { ...opts, headers: { accept: 'application/json', ...opts?.headers } });
+  return readJson(res, finalUrl);
 }
 
 /** Returns { html, finalUrl }. Streams and cancels at maxBytes so huge pages cannot exhaust memory. */
@@ -185,22 +187,22 @@ export async function pool(items, limit, fn) {
 }
 
 export async function postJson(url, body, opts) {
-  const { res } = await request(url, {
+  const { res, finalUrl } = await request(url, {
     ...opts,
     method: 'POST',
     headers: { accept: 'application/json', 'content-type': 'application/json', ...opts?.headers },
     body: JSON.stringify(body),
   });
-  return res.json();
+  return readJson(res, finalUrl);
 }
 
 /** POSTs a form (application/x-www-form-urlencoded) and reads JSON back. */
 export async function postFormJson(url, fields, opts) {
-  const { res } = await request(url, {
+  const { res, finalUrl } = await request(url, {
     ...opts,
     method: 'POST',
     headers: { accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded', ...opts?.headers },
     body: new URLSearchParams(fields).toString(),
   });
-  return res.json();
+  return readJson(res, finalUrl);
 }

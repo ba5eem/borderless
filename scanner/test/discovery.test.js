@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { findBoards } from '../src/ats/index.js';
+import { findBoards, PLATFORMS } from '../src/ats/index.js';
 import { htmlToText, decodeEntities, jobsLinks } from '../src/text.js';
 import { sameName, textNamesCompany, applyOverride } from '../src/discover.js';
 import { isPrivateIp, assertPublicUrl } from '../src/http.js';
@@ -87,4 +87,15 @@ test('SSRF guard blocks private, loopback, metadata IPs and non-http protocols',
   await assert.rejects(() => assertPublicUrl('http://169.254.169.254/metadata/v1/'));
   await assert.rejects(() => assertPublicUrl('http://localhost:3000/health'));
   await assert.rejects(() => assertPublicUrl('file:///etc/passwd'));
+});
+
+test('Workday: a list that reaches 2,000 is cut short, and an unusable row is not a missing one (#238)', async () => {
+  const workday = (all, total = Math.min(all, 2000), skip = -1) => PLATFORMS.workday.fetchJobs('acme.wd5/Careers', { pause: 0,
+    post: async (url, { offset, limit }) => ({ total: offset ? 0 : total,
+      jobPostings: Array.from({ length: Math.max(0, Math.min(limit, all - offset)) }, (_, i) => ({ title: 'T', externalPath: offset + i === skip ? null : `/job/${offset + i}` })) }) });
+  const huge = await workday(2671);
+  assert.deepEqual([huge.length, huge.truncated], [2000, true]);
+  const whole = await workday(76, 76, 5);
+  assert.deepEqual([whole.length, whole.truncated], [75, false]);
+  assert.equal((await workday(40, 60)).truncated, true, 'fewer than it said');
 });

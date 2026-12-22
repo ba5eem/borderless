@@ -7,7 +7,7 @@ import pg from 'pg';
 import { connect, migrate, tx } from '../src/db.js';
 import { syncCatalog } from '../src/sync.js';
 import { health } from '../src/server.js';
-import { applyBoardScan, EMPTY_NIGHTS_BEFORE_CLOSING, scanDay, comparablePageText } from '../src/scan.js';
+import { applyBoardScan, refreshFacts, runScan, EMPTY_NIGHTS_BEFORE_CLOSING, scanDay, comparablePageText } from '../src/scan.js';
 
 const url = process.env.DATABASE_URL;
 const skip = url ? false : 'DATABASE_URL not set';
@@ -197,4 +197,104 @@ test('health is waiting before any scan, ok after a recent one, failing when lat
   const broken = await health(db, new Date('2026-02-02T19:00:00Z'));
   assert.match(broken.problems.join(), /6 of 10 boards failed/);
   assert.equal(broken.last_scan.stats.error, undefined);
+});
+
+// ---------- the audit of 2026-12 ----------
+const newBoard = async (token) => (await db.query("INSERT INTO boards (platform, token) VALUES ('greenhouse', $1) RETURNING id", [token])).rows[0].id;
+const scanBoard = (id, day, jobs, opts = {}) => tx(db, (c) => applyBoardScan(c, { boardId: id, jobs, day, ...opts }));
+const openOn = async (id) => (await db.query('SELECT count(*)::int AS n FROM postings WHERE board_id = $1 AND closed_on IS NULL', [id])).rows[0].n;
+const some = (n, from = 0) => Array.from({ length: n }, (_, i) => job(`p${from + i}`));
+
+test('a board that loses most of its roles in one read closes them only when a later day agrees (#239)', { skip }, async () => {
+  const id = await newBoard('partial');
+  await scanBoard(id, '2026-03-01', some(30));
+  let r = await scanBoard(id, '2026-03-02', [...some(5), job('fresh')]);
+  assert.deepEqual([r.status, r.closed, r.opened], ['suspect_drop', 0, 1]);
+  assert.equal(await openOn(id), 31);
+  r = await scanBoard(id, '2026-03-02', some(5));
+  assert.equal(r.status, 'suspect_drop', 'the same day does not confirm it');
+  r = await scanBoard(id, '2026-03-03', some(30));
+  assert.equal(r.status, 'ok');
+  assert.equal((await db.query('SELECT suspect_drop_day FROM boards WHERE id = $1', [id])).rows[0].suspect_drop_day, null, 'a full read clears it');
+  await scanBoard(id, '2026-03-04', some(5));
+  r = await scanBoard(id, '2026-03-05', some(5));
+  assert.equal(r.status, 'ok');
+  assert.equal(await openOn(id), 5);
+  // An ordinary drop closes at once.
+  const other = await newBoard('ordinary');
+  await scanBoard(other, '2026-03-01', some(30));
+  assert.equal((await scanBoard(other, '2026-03-02', some(20))).closed, 10);
+});
+
+test('a role not seen in a cut-short list for a month is closed (#238)', { skip }, async () => {
+  const id = await newBoard('huge');
+  await scanBoard(id, '2026-03-01', some(3));
+  assert.equal((await scanBoard(id, '2026-03-31', some(2), { truncated: true })).closed, 0);
+  assert.equal((await scanBoard(id, '2026-04-01', some(2), { truncated: true })).closed, 1);
+  assert.equal(await openOn(id), 2);
+});
+
+test('relative posted text keeps the day it was read through an edit, and starts over on a reopening (#242)', { skip }, async () => {
+  const id = await newBoard('relative');
+  const j = (posted, extra = {}) => [job('w1', { raw: { postedOn: posted }, ...extra }), job('w2')];
+  const raw = async () => (await db.query("SELECT raw FROM postings WHERE board_id = $1 AND external_id = 'w1'", [id])).rows[0].raw;
+  await scanBoard(id, '2026-03-01', j('Posted 3 Days Ago'));
+  await scanBoard(id, '2026-03-10', j('Posted 12 Days Ago', { title: 'Edited' }));
+  assert.deepEqual(await raw(), { postedOn: 'Posted 3 Days Ago', postedReadOn: '2026-03-01' });
+  await scanBoard(id, '2026-03-11', [job('w2')]);
+  await scanBoard(id, '2026-04-01', j('Posted Today', { title: 'Edited' }));
+  assert.deepEqual(await raw(), { postedOn: 'Posted Today', postedReadOn: '2026-04-01' });
+});
+
+test('stored facts read under older rules are read again', { skip }, async () => {
+  const id = await newBoard('oldfacts');
+  await scanBoard(id, '2026-03-01', [job('f1', { location: 'Remote - Latin America' })]);
+  await db.query(`UPDATE postings SET facts = '{"v": 1, "limit": {"where": "United States"}}' WHERE board_id = $1`, [id]);
+  assert.ok(await refreshFacts(db, 2) >= 1);
+  const { rows: [p] } = await db.query('SELECT facts FROM postings WHERE board_id = $1', [id]);
+  assert.match(JSON.stringify(p.facts), /LATAM/);
+  assert.equal(await refreshFacts(db), 0);
+});
+
+test('a company deleted from the lists is hidden and comes back with them, unless most went at once (#243)', { skip }, async () => {
+  const cos = (n) => Array.from({ length: n }, (_, i) => ({ id: `c${i}`, name: `C ${i}`, website: `https://c${i}.test`, careers: {}, worldwide_hiring: {} }));
+  const page = (n) => Object.fromEntries(cos(n).map((c) => [c.id, { boards: [], careers_page: { url: `${c.website}/jobs` } }]));
+  const shown = async () => (await db.query("SELECT count(*)::int AS n FROM companies WHERE removed_at IS NULL AND id ~ '^c[0-9]'")).rows[0].n;
+  await syncCatalog(db, cos(60), page(60));
+  assert.equal(await shown(), 60);
+  const r = await syncCatalog(db, cos(58), page(58));
+  assert.ok(r.dropped >= 2);
+  assert.equal(await shown(), 58);
+  assert.equal((await db.query("SELECT count(*)::int AS n FROM careers_pages WHERE company_id IN ('c58', 'c59')")).rows[0].n, 0);
+  await syncCatalog(db, cos(60), page(60));
+  assert.equal(await shown(), 60);
+  assert.equal((await syncCatalog(db, cos(3), page(3))).dropped, 0);
+  assert.equal(await shown(), 60, 'a list that lost most companies is not trusted');
+});
+
+test('a run killed midway does not make health fail once a later one has finished (#244)', { skip }, async () => {
+  await db.query('DELETE FROM posting_events'); await db.query('DELETE FROM scan_runs');
+  await db.query(`INSERT INTO scan_runs (day, status, started_at) VALUES ('2026-02-01', 'running', '2026-02-01T00:00:00Z')`);
+  await db.query(`INSERT INTO scan_runs (day, status, started_at, finished_at, stats) VALUES ('2026-02-01', 'done', '2026-02-01T10:00:00Z', '2026-02-01T10:05:00Z', '{"boards": 10, "board_errors": 0}')`);
+  assert.equal((await health(db, new Date('2026-02-01T11:00:00Z'))).status, 'ok');
+  // The next scan holds the lock, so it closes the old one, and that is not the last result.
+  await db.query('UPDATE boards SET active = false');
+  await db.query('DELETE FROM careers_pages'); await db.query("UPDATE companies SET links = NULL");
+  await runScan(db, { only: ['nobody'], log: () => {} });
+  const { rows } = await db.query('SELECT status, stats FROM scan_runs ORDER BY id');
+  assert.deepEqual([rows[0].status, rows[0].stats.error], ['failed', 'interrupted']);
+  await db.query('DELETE FROM scan_runs WHERE id > (SELECT min(id) FROM scan_runs)');
+  assert.equal((await health(db)).status, 'waiting', 'a killed run is no result');
+});
+
+test('the pool survives PostgreSQL closing its connections (#245)', { skip }, async () => {
+  const errors = [];
+  const was = console.error; console.error = (m) => errors.push(m);
+  try {
+    const { rows: [{ pid }] } = await db.query('SELECT pg_backend_pid() AS pid');
+    await admin.query('SELECT pg_terminate_backend($1)', [pid]);
+    await new Promise((r) => setTimeout(r, 200));
+    assert.equal((await db.query('SELECT 1 AS ok')).rows[0].ok, 1);
+    assert.match(errors.join('\n'), /Database connection lost/);
+  } finally { console.error = was; }
 });

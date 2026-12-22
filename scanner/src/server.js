@@ -3,6 +3,7 @@
 //
 //   PORT (default 3000), HOST (default 127.0.0.1), DATABASE_URL, WEB_DIR (default ../web)
 //   ADMIN_EMAIL, RESEND_API_KEY, MAIL_FROM   the owner's sign-in (codes are emailed through Resend)
+//   TRUST_PROXY=1                            the proxy is on another machine or container (deploy/docker)
 //   COOKIE_SECURE=0                          only for trying it over plain http on another host
 //   GITHUB_TOKEN, GITHUB_REPO                bad listings reported from the app become GitHub issues (reports.js)
 
@@ -19,6 +20,7 @@ import { companyHistory, HISTORY_WINDOWS } from './intel.js';
 import { createAuth, sessionCookie, cookieName, readCookie, rateLimiter } from './auth.js';
 import { createAdmin, BadInput, NotFound, Conflict } from './admin.js';
 import { ScanBusy } from './scan.js';
+import { isPrivateIp } from './http.js';
 import { createReports, Unavailable } from './reports.js';
 
 const WEB_DIR = process.env.WEB_DIR || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'web');
@@ -49,7 +51,7 @@ const GZIP_MIN = 1400;
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.png': 'image/png', '.jpg': 'image/jpeg',
-  '.ico': 'image/x-icon', '.txt': 'text/plain; charset=utf-8', '.webmanifest': 'application/manifest+json; charset=utf-8',
+  '.ico': 'image/x-icon', '.txt': 'text/plain; charset=utf-8', '.xml': 'application/xml; charset=utf-8', '.webmanifest': 'application/manifest+json; charset=utf-8',
 };
 const COMPANY_ID = /^[a-z0-9][a-z0-9-]{0,80}$/;
 const BODY_LIMIT = 16 * 1024, LABELS_BODY_LIMIT = 1024 * 1024;
@@ -106,11 +108,16 @@ function sameOrigin(req, secure = true) {
   } catch { return false; }
 }
 
-/** The visitor's address: Caddy, on this machine, passes it in X-Forwarded-For. */
-function clientIp(req) {
+/**
+ * The visitor's address, which the sign-in limits count by. The proxy adds it at the end of
+ * X-Forwarded-For. That header is believed only from this machine (Caddy) or, with TRUST_PROXY=1,
+ * from a private address: with Docker Compose the proxy is another container, and without this every
+ * visitor would share its address and one limit.
+ */
+export function clientIp(req, trustProxy = process.env.TRUST_PROXY === '1') {
   const peer = req.socket.remoteAddress ?? '';
-  const fwd = req.headers['x-forwarded-for'];
-  if (fwd && /^(::1|127\.|::ffff:127\.)/.test(peer)) return String(fwd).split(',').pop().trim();
+  const fwd = String(req.headers['x-forwarded-for'] ?? '').split(',').pop().trim();
+  if (fwd && (/^(::1$|127\.|::ffff:127\.)/.test(peer) || (trustProxy && isPrivateIp(peer)))) return fwd;
   return peer;
 }
 
@@ -180,7 +187,7 @@ function staticFiles(dir) {
     const type = TYPES[path.extname(full)] ?? 'application/octet-stream';
     const f = {
       body, type, mtime: stat.mtimeMs,
-      gz: /text|json|svg/.test(type) ? zlib.gzipSync(body) : null,
+      gz: /text|json|svg|xml/.test(type) ? zlib.gzipSync(body) : null,
       etag: '"' + crypto.createHash('sha1').update(body).digest('base64url').slice(0, 16) + '"',
       immutable: rel.startsWith('fonts/'),
       ownerOnly: full.startsWith(ownerDir),
@@ -267,16 +274,17 @@ export function createServer(db, { webDir = WEB_DIR, auth = createAuth(db), admi
       if (p === '/api/build') return send(200, { build });
       if (p === '/api/pulse') {
         const { key, body } = await pulse(db);
-        // Changes once a night; browsers revalidate with the ETag.
-        return send(200, body, { etag: `"pulse-${key}"`, cache: 'public, no-cache', gz: gzFor('pulse', key, body) });
+        // Browsers revalidate with the ETag: the data's key and the app's build, since a release
+        // may change the shape of the same data (#248).
+        return send(200, body, { etag: `"pulse-${build}-${key}"`, cache: 'public, no-cache', gz: gzFor('pulse', key, body) });
       }
       if (p === '/api/open') {
         const { key, body } = await openList(db);
-        return send(200, body, { etag: `"open-${key}"`, cache: 'public, no-cache', gz: gzFor('open', key, body) });
+        return send(200, body, { etag: `"open-${build}-${key}"`, cache: 'public, no-cache', gz: gzFor('open', key, body) });
       }
       if (p === '/api/labels') {
         const { key, body } = await labels(db);
-        return send(200, body, { etag: `"labels-${key}"`, cache: 'public, no-cache', gz: gzFor('labels', key, body) });
+        return send(200, body, { etag: `"labels-${build}-${key}"`, cache: 'public, no-cache', gz: gzFor('labels', key, body) });
       }
       if (p === '/api/careers-pages') return send(200, await careersPages(db), { cache: 'public, max-age=300' });
       if ((m = /^\/api\/careers-pages\/([^/]+)$/.exec(p))) {
@@ -478,13 +486,17 @@ const STUCK_RUNNING_HOURS = 3;
 
 export async function health(db, now = new Date(), { staleAfterHours = STALE_AFTER_HOURS } = {}) {
   const { rows: [last] } = await db.query(
-    `SELECT id, day, status, finished_at, stats FROM scan_runs WHERE status <> 'running' AND only_companies IS NULL ORDER BY id DESC LIMIT 1`,
+    // A killed run is left out: what matters is whether one has finished since, which age tells.
+    `SELECT id, day, status, finished_at, stats FROM scan_runs WHERE status <> 'running' AND only_companies IS NULL
+        AND stats->>'error' IS DISTINCT FROM 'interrupted' ORDER BY id DESC LIMIT 1`,
   );
   const { rows: [running] } = await db.query(
-    `SELECT id, day, started_at FROM scan_runs WHERE status = 'running' ORDER BY id DESC LIMIT 1`,
+    // One scan runs at a time, so a run left behind by a later one that ended was killed (#244).
+    `SELECT id, day, started_at FROM scan_runs WHERE status = 'running'
+        AND id > coalesce((SELECT max(id) FROM scan_runs WHERE status <> 'running'), 0) ORDER BY id DESC LIMIT 1`,
   );
   const { rows: [counts] } = await db.query(
-    `SELECT (SELECT count(*)::int FROM postings WHERE closed_on IS NULL) AS open_postings,
+    `SELECT (SELECT count(*)::int FROM postings p JOIN boards b ON b.id = p.board_id WHERE p.closed_on IS NULL AND b.active) AS open_postings,
             (SELECT count(*)::int FROM boards WHERE active) AS boards,
             (SELECT count(*)::int FROM boards WHERE active AND consecutive_errors >= 3) AS boards_failing,
             (SELECT min(day)::text FROM scan_runs WHERE status = 'done' AND only_companies IS NULL) AS history_since`,

@@ -25,6 +25,9 @@ services:
     environment:
       DATABASE_URL: postgres://borderless:${POSTGRES_PASSWORD}@db:5432/borderless
       TZ: Asia/Manila
+      # The proxy is another container: believe the visitor address it passes on, so the sign-in
+      # limits count each visitor and not the proxy. Only a proxy may reach this container.
+      TRUST_PROXY: "1"
     depends_on:
       db: { condition: service_healthy }
       cron: { condition: service_started }

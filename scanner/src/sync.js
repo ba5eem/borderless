@@ -7,6 +7,9 @@ import { tx } from './db.js';
 // Two syncs at once (the hourly one and one started from the admin) would both rebuild
 // board_companies; this lock makes the second wait for the first.
 const SYNC_LOCK = 4_202_601;
+// Companies no longer in the lists are hidden, unless so many went at once that the lists look
+// damaged: more than this many and more than this share of what is shown.
+const MAX_DROPPED = 20, MAX_DROPPED_SHARE = 0.1;
 
 /**
  * @param companies   companies.json `companies` array (plus companies the owner added)
@@ -83,14 +86,22 @@ export async function syncCatalog(pool, companies, jobBoards, { removed = [], ex
     const { rowCount: deactivated } = await c.query(
       'UPDATE boards SET active = false WHERE active AND NOT (id = ANY($1::int[]))', [[...activeBoards]],
     );
+    // Companies deleted from the lists go like removed ones (#243).
+    const { rows: shown } = await c.query('SELECT id FROM companies WHERE removed_at IS NULL');
+    let dropped = shown.map((r) => r.id).filter((id) => !known.has(id));
+    if (dropped.length > MAX_DROPPED && dropped.length > shown.length * MAX_DROPPED_SHARE) {
+      console.error(`${dropped.length} of ${shown.length} companies are missing from the lists; not hiding them. Check companies.json.`);
+      dropped = [];
+    }
+    if (dropped.length) await c.query('DELETE FROM careers_pages WHERE company_id = ANY($1)', [dropped]);
     // Removed companies keep their rows and history but drop out of the public API.
-    await c.query('UPDATE companies SET removed_at = now(), updated_at = now() WHERE id = ANY($1) AND removed_at IS NULL', [[...gone]]);
-    await c.query('UPDATE companies SET removed_at = NULL, updated_at = now() WHERE NOT (id = ANY($1)) AND removed_at IS NOT NULL', [[...gone]]);
+    await c.query('UPDATE companies SET removed_at = now(), updated_at = now() WHERE id = ANY($1) AND removed_at IS NULL', [[...gone, ...dropped]]);
+    await c.query('UPDATE companies SET removed_at = NULL, updated_at = now() WHERE id = ANY($1) AND removed_at IS NOT NULL', [[...known].filter((id) => !gone.has(id))]);
     // The size of the list, per day, so it can be seen growing (issue #95).
     await c.query(
       `INSERT INTO catalog_counts (day, companies) SELECT current_date, count(*) FROM companies WHERE removed_at IS NULL
        ON CONFLICT (day) DO UPDATE SET companies = EXCLUDED.companies`,
     );
-    return { companies: companies.length - [...known].filter((id) => gone.has(id)).length, removed: gone.size, boards: activeBoards.size, deactivated };
+    return { companies: companies.length - [...known].filter((id) => gone.has(id)).length, removed: gone.size, dropped: dropped.length, boards: activeBoards.size, deactivated };
   });
 }

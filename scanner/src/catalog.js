@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { syncCatalog } from './sync.js';
 import { exclusions } from './curate.js';
+import { ownEntries } from './ownboards.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const repoFile = (...p) => path.join(root, ...p);
@@ -21,6 +22,8 @@ export function readJobBoards() {
 const readJson = (p, fallback) => (fs.existsSync(p) ? JSON.parse(fs.readFileSync(p, 'utf8')) : fallback);
 /** Companies left out by hand: { id: reason }. */
 export const readManualExclusions = () => readJson(repoFile('data', 'company_exclusions.json'), {}).companies ?? {};
+/** Hand-checked corrections of found boards (see discover.js applyOverride). */
+export const readOverrides = () => readJson(repoFile('data', 'job_board_overrides.json'), {}).companies ?? {};
 /** Culture page, news feeds and headquarters per company, from `cli.js enrich`. */
 export const companyLinksPath = () => process.env.COMPANY_LINKS_FILE || repoFile('data', 'company_links.json');
 export const readCompanyLinks = () => readJson(companyLinksPath(), {}).companies ?? {};
@@ -92,6 +95,8 @@ export async function addedCompanies(db) {
 /** Loads the files and the owner's edits into the database. */
 export async function syncAll(db) {
   const merged = applyEdits(readSeed(), readJobBoards(), await loadEdits(db));
+  // The server's own copy of the list may hold boards found before a rule or correction changed.
+  merged.jobBoards = ownEntries(merged.companies, merged.jobBoards, readOverrides());
   // Companies Borderless leaves out by rule or by hand are handled like removed ones.
   const excluded = exclusions(merged.companies, merged.jobBoards, readManualExclusions());
   const removed = [...new Set([...merged.removed, ...Object.keys(excluded)])];

@@ -15,11 +15,11 @@
 // (the server keeps it outside the git checkout so the weekly re-check can rewrite it).
 
 import fs from 'node:fs';
-import { discoverCompany, applyOverride, boardEntry } from './discover.js';
+import { discoverCompany, applyOverride, boardEntry, keepLastGood } from './discover.js';
 import { pool } from './http.js';
 import { connect, migrate as runMigrations } from './db.js';
-import { repoFile as file, jobBoardsPath, companyLinksPath, readSeed, syncAll, addedCompanies } from './catalog.js';
-import { runScan } from './scan.js';
+import { jobBoardsPath, companyLinksPath, readSeed, syncAll, addedCompanies, readOverrides } from './catalog.js';
+import { runScan, refreshFacts } from './scan.js';
 import { createAdmin } from './admin.js';
 import { enrichSite, headquarters } from './enrich.js';
 
@@ -36,8 +36,7 @@ async function discover(opts) {
   // Companies the owner added in the admin are re-checked too, when the database is reachable.
   const added = process.env.DATABASE_URL ? await withDb(addedCompanies) : [];
   const companies = [...readSeed(), ...added];
-  const overridesPath = file('data', 'job_board_overrides.json');
-  const overrides = fs.existsSync(overridesPath) ? JSON.parse(fs.readFileSync(overridesPath, 'utf8')).companies ?? {} : {};
+  const overrides = readOverrides();
   const outPath = jobBoardsPath();
   const previous = fs.existsSync(outPath) ? JSON.parse(fs.readFileSync(outPath, 'utf8')).companies : {};
 
@@ -56,7 +55,7 @@ async function discover(opts) {
     r = await applyOverride(r, overrides[c.id]);
     done++;
     if (process.stderr.isTTY) process.stderr.write(`\r${done}/${todo.length} ${c.id.padEnd(40)}`);
-    return [c.id, boardEntry(c, r, today)];
+    return [c.id, keepLastGood(c, Object.hasOwn(previous, c.id) ? previous[c.id] : null, boardEntry(c, r, today), overrides[c.id])];
   });
   if (process.stderr.isTTY) process.stderr.write('\n');
 
@@ -74,6 +73,7 @@ async function discover(opts) {
     open_jobs: all.reduce((s, c) => s + c.boards.reduce((t, b) => t + (b.open_jobs ?? 0), 0), 0),
     careers_page_only: all.filter((c) => !c.boards.length && c.careers_page).length,
     unreachable: all.filter((c) => !c.boards.length && !c.careers_page).length,
+    kept_from_last_check: all.filter((c) => c.kept_from).length,
     unverified_guesses: all.filter((c) => c.unverified_guesses?.length).length,
     by_platform: {},
     by_method: {},
@@ -149,7 +149,13 @@ async function withDb(fn) {
 const migrate = () => withDb(async (db) => {
   const applied = await runMigrations(db);
   console.log(applied.length ? `Applied ${applied.join(', ')}` : 'Database is up to date');
+  await reread(db);
 });
+/** After a change to the rules in web/facts.js, reads stored postings again. */
+async function reread(db) {
+  const n = await refreshFacts(db);
+  if (n) console.log(`Read the facts of ${n} postings again`);
+}
 
 async function doSync(db) {
   const r = await syncAll(db);
@@ -170,6 +176,7 @@ const scan = (opts) => withDb((db) => doScan(db, opts));
 
 const daily = (opts) => withDb(async (db) => {
   await runMigrations(db);
+  await reread(db);
   await doSync(db);
   await doScan(db, opts);
   const r = await createAdmin(db).review.retryDue().catch((err) => { console.error(`Checking research finds: ${err.message}`); return null; });

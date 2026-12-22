@@ -96,11 +96,11 @@ export function monthStrip(hist, cat = 'all', { onPick, picked } = {}) {
   // Months before tracking began are said once, not as a row of empty cells.
   const first = hist.monthly.findIndex((m) => m.state !== 'before');
   const shown = first < 0 ? [] : hist.monthly.slice(first);
-  return h('div', { class: 'tstrip', role: 'list' }, first > 0 ? h('div', { class: 'tm s-before', role: 'listitem' }, h('span', { class: 'tml' }, `${MON[+hist.monthly[0].month.slice(5, 7) - 1]}–${MON[+hist.monthly[first - 1].month.slice(5, 7) - 1]}`), h('span', { class: 'tmv m' }, 'not tracked')) : null,
-    first < 0 ? h('div', { class: 'tm s-before', role: 'listitem' }, h('span', { class: 'tmv m' }, 'not read yet')) : null,
+  return h('div', { class: 'tstrip', role: 'group', 'aria-label': 'Openings by month' }, first > 0 ? h('div', { class: 'tm s-before' }, h('span', { class: 'tml' }, `${MON[+hist.monthly[0].month.slice(5, 7) - 1]}–${MON[+hist.monthly[first - 1].month.slice(5, 7) - 1]}`), h('span', { class: 'tmv m' }, 'not tracked')) : null,
+    first < 0 ? h('div', { class: 'tm s-before' }, h('span', { class: 'tmv m' }, 'not read yet')) : null,
     shown.map((m) => {
     const x = monthFor(m, cat), n = x.opened + x.reopened;
-    const attrs = { class: `tm s-${m.state}${n ? ' act' : ''}${picked === m.month ? ' on' : ''}`, role: 'listitem', title: monthTip(m, cat) };
+    const attrs = { class: `tm s-${m.state}${n ? ' act' : ''}${picked === m.month ? ' on' : ''}`, title: monthTip(m, cat) };
     const kids = [h('span', { class: 'tml' }, MON[+m.month.slice(5, 7) - 1]), h('span', { class: 'tmv m' }, monthText(m, cat)), h('span', { class: 'vh' }, monthTip(m, cat))];
     return onPick && m.state !== 'before' && m.state !== 'missing'
       ? h('button', { ...attrs, type: 'button', 'aria-pressed': String(picked === m.month), onclick: () => onPick(m.month) }, kids)
