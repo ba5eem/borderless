@@ -2,28 +2,14 @@ import SwiftUI
 
 struct MatchesView: View {
     @Environment(AppStore.self) private var store
-    @State private var sort = "best"
-    @State private var newOnly = false
-    @State private var hideApplied = false
-    @State private var showHidden = false
+    @State private var o = AppStore.MatchOptions()
     @State private var settings = false
     @State private var posting: Posting?
 
-    struct Row: Identifiable { let p: Posting; let b: AppStore.Badges; var id: Int { p.id } }
-
     var body: some View {
-        let cand = store.candidates(store.filtered)
         // Worldwide first: the Where filter, as in the web app (web/where.js).
-        let hidden = store.whereHidden(cand.map { (id: $0.id, location: $0.location, workplace: $0.workplace, limit: $0.limit) })
-        let all = cand.filter { store.whereShows($0.id, location: $0.location, workplace: $0.workplace, limit: $0.limit) }
-            .map { Row(p: $0, b: store.badges($0.id, location: $0.location, workplace: $0.workplace)) }
-        let since = store.pulse?.trackingSince ?? ""
-        let rows = all.filter { r in
-            if hideApplied && store.marks.applied.contains(r.p.id) { return false }
-            if !showHidden && store.marks.hidden.contains(r.p.id) { return false }
-            if newOnly && !(r.p.firstSeen > since) { return false }
-            return true
-        }.sorted(by: order)
+        let m = store.rolesReady ? store.matches(o) : .init()
+        let rows = m.rows, hidden = m.hidden
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 VStack(alignment: .leading, spacing: 8) {
@@ -36,24 +22,24 @@ struct MatchesView: View {
                         Button { settings = true } label: { Image(systemName: "gearshape").frame(width: 40, height: 40).foregroundStyle(T.fg2).background(T.panel).overlay(Rectangle().strokeBorder(T.line2)) }
                             .accessibilityLabel("Profile and title filters")
                     }
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    if !store.rolesReady { RolesPending() } else { HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(num(rows.count)).font(.system(size: 36, weight: .semibold).width(.condensed)).monospacedDigit().accessibilityIdentifier("match-count")
                         Text("matching roles").font(T.sans(15, .medium)).foregroundStyle(T.blue)
                     }
-                    Text("\(num(cand.count)) title match → \(num(cand.count - all.count)) hidden by Where → 0 checked by Claude").font(T.mono(11)).foregroundStyle(T.mut)
+                    Text("\(num(m.candidates)) title match → \(num(m.candidates - m.shown)) hidden by Where → 0 checked by Claude").font(T.mono(11)).foregroundStyle(T.mut) }
                     WhereBar(hidden: hidden)
                     if let note = whereNote(hidden, store.mine.profile) { Hint(note) }
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 6) {
                             Menu {
-                                Picker("Sort", selection: $sort) { Text("Best match").tag("best"); Text("Newest").tag("new"); Text("Company").tag("company") }
+                                Picker("Sort", selection: $o.sort) { Text("Best match").tag("best"); Text("Newest").tag("new"); Text("Company").tag("company") }
                             } label: {
-                                HStack(spacing: 4) { Text(sort == "best" ? "Best match" : sort == "new" ? "Newest" : "Company"); Image(systemName: "chevron.down").font(.system(size: 10)) }
+                                HStack(spacing: 4) { Text(o.sort == "best" ? "Best match" : o.sort == "new" ? "Newest" : "Company"); Image(systemName: "chevron.down").font(.system(size: 10)) }
                                     .font(T.sans(12.5)).foregroundStyle(T.fg2).padding(.horizontal, 9).frame(height: 32).background(T.panel).overlay(Rectangle().strokeBorder(T.line2))
                             }
-                            Chip(text: "New", on: newOnly, small: true) { newOnly.toggle() }
-                            Chip(text: "Hide applied", on: hideApplied, small: true) { hideApplied.toggle() }
-                            Chip(text: "Show hidden", on: showHidden, small: true) { showHidden.toggle() }
+                            Chip(text: "New", on: o.newOnly, small: true) { o.newOnly.toggle() }
+                            Chip(text: "Hide applied", on: o.hideApplied, small: true) { o.hideApplied.toggle() }
+                            Chip(text: "Show hidden", on: o.showHidden, small: true) { o.showHidden.toggle() }
                         }.padding(.horizontal, T.pad)
                     }.padding(.horizontal, -T.pad)
                 }
@@ -61,8 +47,8 @@ struct MatchesView: View {
                 .overlay(alignment: .bottom) { Rectangle().fill(T.line).frame(height: 1) }
 
                 ForEach(rows) { r in JobCard(p: r.p, b: r.b) { posting = r.p } }
-                if rows.isEmpty {
-                    Text(cand.isEmpty ? "No roles pass your title filters at the companies shown." : all.isEmpty ? "No worldwide roles here yet. The + chips add US-only roles, roles limited to your country and roles that do not say where." : "No roles match these toggles.")
+                if store.rolesReady && rows.isEmpty {
+                    Text(m.candidates == 0 ? "No roles pass your title filters at the companies shown." : m.shown == 0 ? "No worldwide roles here yet. The + chips add US-only roles, roles limited to your country and roles that do not say where." : "No roles match these toggles.")
                         .font(T.sans(14)).foregroundStyle(T.mut).frame(maxWidth: .infinity).padding(28)
                 }
                 Hint("Dashed badges come from the location text only. With your Claude key, each posting’s full text is checked and scored against your profile.").padding(T.pad)
@@ -72,16 +58,6 @@ struct MatchesView: View {
         .toolbar(.hidden, for: .navigationBar)
         .sheet(isPresented: $settings) { SettingsView() }
         .sheet(item: $posting) { p in PostingSheet(p: p).presentationDetents([.medium, .large]) }
-    }
-
-    private static let rank: [Elig: Int] = [.yes: 0, .maybe: 1, .no: 2]
-    private func order(_ a: Row, _ b: Row) -> Bool {
-        let rank = Self.rank
-        switch sort {
-        case "new": return a.p.firstSeen != b.p.firstSeen ? a.p.firstSeen > b.p.firstSeen : a.p.id > b.p.id
-        case "company": return (store.byId[a.p.companies[0]]?.name ?? "") < (store.byId[b.p.companies[0]]?.name ?? "")
-        default: return rank[a.b.you]! != rank[b.b.you]! ? rank[a.b.you]! < rank[b.b.you]! : a.p.firstSeen != b.p.firstSeen ? a.p.firstSeen > b.p.firstSeen : a.p.id > b.p.id
-        }
     }
 }
 

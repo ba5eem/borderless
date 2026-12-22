@@ -29,7 +29,7 @@ struct CompanyView: View {
 
     @ViewBuilder private func content(_ c: Company) -> some View {
         let d = store.details[c.id]
-        let roles: [RoleItem] = d.map { $0.open.map(RoleItem.init(job:)) } ?? store.postings.filter { $0.companies.contains(c.id) }.map(RoleItem.init(posting:))
+        let roles: [RoleItem] = d.map { $0.open.map(RoleItem.init(job:)) } ?? store.openRoles(at: c.id).map(RoleItem.init(posting:))
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 head(c)
@@ -144,7 +144,8 @@ struct CompanyView: View {
             signal("Evidence age", value: c.updated.map { String($0.prefix(4)) } ?? "n/a",
                    fraction: c.updated.flatMap { Int($0.prefix(4)) }.map { max(0.05, 1 - Double(asOfYear - $0) * 0.12) })
             HStack { Lbl("Geographic eligibility · \(roles.count) roles", small: true); Spacer(); Tag(kind: .unknown, text: "Text") }.padding(.top, 4)
-            if roles.isEmpty {
+            if roles.isEmpty && store.details[c.id] == nil && !store.rolesReady && c.tracked == "board" { RolesPending() }
+            else if roles.isEmpty {
                 Hint(c.tracked == "board" ? "No open roles to read right now." : "No role list: eligibility per role is unknown.")
             } else {
                 GeometryReader { g in
@@ -260,11 +261,11 @@ struct CompanyView: View {
                 || loc.range(of: "remote|anywhere|worldwide|global", options: [.regularExpression, .caseInsensitive]) != nil
         }
         // Worldwide first: the Where filter, as in the web app (web/where.js).
-        let remote = roles.filter(isRemote)
+        let remote = roles.filter(isRemote), remoteIds = Set(remote.map(\.id))
         let hidden = store.whereHidden(remote.map { (id: $0.id, location: $0.location, workplace: $0.workplace, limit: $0.limit) })
-        let shown = roles.filter { (!remoteOnly || isRemote($0)) && (roleCat == "all" || $0.cats.contains(roleCat))
-            && (!isRemote($0) || store.whereShows($0.id, location: $0.location, workplace: $0.workplace, limit: $0.limit)) }
-        let office = roles.filter { !isRemote($0) }.count
+        let shown = roles.filter { (!remoteOnly || remoteIds.contains($0.id)) && (roleCat == "all" || $0.cats.contains(roleCat))
+            && (!remoteIds.contains($0.id) || store.whereShows($0.id, location: $0.location, workplace: $0.workplace, limit: $0.limit)) }
+        let office = roles.count - remote.count
         // Every open role in an office (#223): say so up front, not as an empty list.
         let allOffice = !roles.isEmpty && office == roles.count
         if !roles.isEmpty || c.tracked == "board" {
@@ -277,7 +278,8 @@ struct CompanyView: View {
                     WhereBar(hidden: hidden)
                     if let note = whereNote(hidden, store.mine.profile) { Hint(note) }
                 }
-                VStack(spacing: 0) {
+                // Lazy: a row holds eight buttons, and drawing 25 of them held up opening the page (#235).
+                LazyVStack(spacing: 0) {
                     ForEach(shown.prefix(lim)) { j in RoleRow(j: j, companyName: c.name) }
                 }
                 if shown.count > lim { moreButton("Show more · \(shown.count - lim) left") { lim += 50 } }

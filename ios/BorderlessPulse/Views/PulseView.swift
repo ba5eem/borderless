@@ -53,13 +53,13 @@ struct PulseView: View {
     }
 
     private func radar(_ L: [Company]) -> some View {
-        let cand = store.candidates(L)
+        let cand = store.rolesReady ? store.candidates(L) : []
         var yes = 0, maybe = 0, no = 0
         for p in cand { switch store.badges(p.id, location: p.location, workplace: p.workplace).you { case .yes: yes += 1; case .maybe: maybe += 1; case .no: no += 1 } }
         let openAt = L.reduce(0) { $0 + ($1.open ?? 0) }
         return Sec("Your opportunity radar", right: { Button("TITLE FILTERS") { settings = true }.font(T.mono(11, .medium)).foregroundStyle(T.blue) }) {
             VStack(alignment: .leading, spacing: 6) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                if !store.rolesReady { RolesPending() } else { HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(num(cand.count)).font(.system(size: 46, weight: .semibold).width(.condensed)).monospacedDigit()
                     Text("roles").font(T.sans(15, .medium)).foregroundStyle(T.blue)
                 }
@@ -69,7 +69,7 @@ struct PulseView: View {
                     EBadge(e: .yes, text: "\(num(yes)) open to you")
                     EBadge(e: .maybe, text: "\(num(maybe)) verify")
                     EBadge(e: .no, text: "\(num(no)) elsewhere")
-                }.padding(.top, 4)
+                }.padding(.top, 4) }
                 HStack(spacing: 0) {
                     kpi("Companies", L.count == store.companies.count ? "\(L.count)" : "\(L.count)/\(store.companies.count)", T.fg) { store.discover(charts: false) }
                     Rectangle().fill(T.line).frame(width: 1)

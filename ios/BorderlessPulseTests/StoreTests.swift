@@ -219,4 +219,64 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(s.tab, .discover)
         XCTAssertTrue(s.discoverCharts)
     }
+
+    // MARK: loading in the background (#234, #235, #236)
+
+    func testTheRoleIndexSaysWhatTheStoreWorksOutOneByOne() {
+        let s = store()
+        s.postings = [
+            Make.posting(1, "Backend Engineer", location: "Worldwide", companies: ["acme"]),
+            Make.posting(2, "Software Engineering Intern", companies: ["acme"]),
+            Make.posting(3, "Frontend Engineer", location: "Remote (USA)", limit: "United States", companies: ["beta"]),
+            Make.posting(4, "Engineer", workplace: "hybrid", companies: ["acme"]),
+            Make.posting(5, "Designer", location: "Remote - Europe", companies: ["beta"]),
+        ]
+        s.mine.profile = Make.profile(livesIn: "Germany") { $0.where.us = true }
+        let index = RoleIndex.build(s.postings, s.mine.profile)
+        XCTAssertEqual(index.pass, Set(s.candidates(s.companies).map(\.id)))
+        for p in s.postings {
+            XCTAssertEqual(index.reach[p.id], s.reach(p.id, location: p.location, workplace: p.workplace, limit: p.limit), p.title)
+            let b = s.badges(p.id, location: p.location, workplace: p.workplace)
+            XCTAssertEqual(index.badges[p.id]?.label, b.label, p.title)
+            XCTAssertEqual([index.badges[p.id]?.ww, index.badges[p.id]?.here, index.badges[p.id]?.you], [b.ww, b.here, b.you], p.title)
+        }
+    }
+
+    func testMatchesListsWhatTheTogglesAsk() {
+        let s = store()
+        s.postings = [
+            Make.posting(1, "Backend Engineer", location: "Worldwide", companies: ["beta"]),
+            Make.posting(2, "Frontend Engineer", location: "Worldwide", companies: ["acme"]),
+            Make.posting(3, "Designer", location: "Remote (USA)", limit: "United States", companies: ["acme"]),
+        ]
+        var o = AppStore.MatchOptions()
+        XCTAssertEqual(s.matches(o).rows.map(\.id), [2, 1], "newest first")
+        XCTAssertEqual(s.matches(o).hidden, [.us: 1])
+        XCTAssertEqual([s.matches(o).candidates, s.matches(o).shown], [3, 2])
+        o.sort = "company"
+        XCTAssertEqual(s.matches(o).rows.map(\.id), [2, 1], "Acme before Beta")
+        s.toggle(\.applied, 2)
+        XCTAssertEqual(s.matches(o).rows.count, 2)
+        o.hideApplied = true
+        XCTAssertEqual(s.matches(o).rows.map(\.id), [1])
+        s.toggle(\.hidden, 1)
+        XCTAssertEqual(s.matches(o).rows.map(\.id), [])
+        o.showHidden = true
+        XCTAssertEqual(s.matches(o).rows.map(\.id), [1])
+        s.mine.profile.where.us = true
+        XCTAssertEqual(Set(s.matches(o).rows.map(\.id)), [1, 3])
+        s.filters.q = "beta"
+        XCTAssertEqual(s.matches(o).rows.map(\.id), [1], "the company filters apply")
+    }
+
+    func testRolesAreFoundByCompanyAndId() {
+        let s = store()
+        XCTAssertEqual(s.openRoles(at: "acme").count, 0)
+        s.postings = [Make.posting(1, "A", companies: ["acme", "beta"]), Make.posting(2, "B", companies: ["beta"])]
+        XCTAssertEqual(s.openRoles(at: "beta").map(\.id), [1, 2])
+        XCTAssertEqual(s.posting(1)?.title, "A")
+        XCTAssertNil(s.posting(9))
+        s.postings = []
+        XCTAssertNil(s.posting(1), "new data replaces the old")
+    }
 }
