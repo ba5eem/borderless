@@ -3,12 +3,13 @@
 // GitHub access and no key, so text on a page has nothing to take over; and what it reports is a
 // proposal that plain code checks (evidence.js proof, fix.js).
 
+import fs from 'node:fs';
 import Anthropic from '@anthropic-ai/sdk';
-import { OPUS, cost } from '../../web/claude.js';
+import { cost } from '../../web/claude.js';
 import { PLATFORMS } from '../src/ats/index.js';
 import { firstLook, shown } from './evidence.js';
 
-export const MODEL = OPUS;
+export const MODEL = JSON.parse(fs.readFileSync(new URL('./config.json', import.meta.url), 'utf8')).model;
 export const VERDICTS = ['moved', 'unsupported', 'gone', 'unsure'];
 const MAX_TOKENS = 8000, MAX_CALLS = 12;
 

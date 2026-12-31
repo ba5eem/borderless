@@ -2,6 +2,7 @@
   "repo": "ba5eem/borderless",
   "owner": "ba5eem",
   "site": "https://borderless.cyclebyte.dev",
+  "model": "claude-haiku-5-5",
   "switchIssue": 270,
   "usdPerRun": 3,
   "usdPerMonth": 30,
