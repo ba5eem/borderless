@@ -11,7 +11,10 @@ import { connect, migrate, tx } from '../src/db.js';
 import { syncCatalog } from '../src/sync.js';
 import { applyBoardScan } from '../src/scan.js';
 import { applyEdits, withOwnerCheck, loadEdits } from '../src/catalog.js';
-import { createServer, health } from '../src/server.js';
+import crypto from 'node:crypto';
+import net from 'node:net';
+import { EventEmitter } from 'node:events';
+import { createServer, health, readJson } from '../src/server.js';
 import { createAuth, rateLimiter, readCookie, sessionCookie } from '../src/auth.js';
 import { createAdmin, newCompanyRecord, slug, cleanLabel, BadInput } from '../src/admin.js';
 
@@ -266,6 +269,90 @@ test('codes used up by wrong tries make the next one wait, never over 15 minutes
   await ask();
   assert.equal(mail.length, n + 1, 'a new code after at most 15 minutes');
   assert.equal(await tryCode(lastCode()), 200);
+});
+
+test('the rate limiter holds a fixed number of keys, and drops old ones without a pass per request (#309)', () => {
+  const ok = rateLimiter({ limit: 2, windowMs: 1000, maxKeys: 100 });
+  for (let i = 0; i < 5000; i++) assert.equal(ok(`ip${i}`, i / 100), true);
+  assert.equal(ok.size(), 100, 'a flood of addresses inside the window stays within the cap');
+  assert.equal(ok('ip4999', 60), true);
+  assert.equal(ok('ip4999', 61), false, 'a recent key is still counted');
+  ok('later', 70_000);
+  assert.equal(ok.size(), 1, 'keys whose window has passed go');
+});
+
+test('a wrong address does the same work as the owner’s, and uses up none of the tries (#308)', { skip }, async () => {
+  await db.query('DELETE FROM login_codes');
+  await call('POST', '/api/auth/request', { body: { email: OWNER } });
+  const queries = async (email, code) => {
+    const seen = [];
+    const spy = { query: (...a) => db.query(...a), connect: async () => { const c = await db.connect(); return { query: (q, a) => { seen.push(String(q).trim().split(/\s+/).slice(0, 4).join(' ')); return c.query(q, a); }, release: () => c.release() }; } };
+    assert.equal(await createAuth(spy, { ownerEmail: OWNER, mailer: async () => {} }).verifyCode(email, code), null);
+    return seen;
+  };
+  const code = lastCode(), wrong = code === '000000' ? '111111' : '000000';
+  assert.deepEqual(await queries('someone@else.test', wrong), await queries(OWNER, wrong));
+  for (let i = 0; i < 10; i++) await queries('someone@else.test', i % 2 ? code : wrong);
+  const { rows: [row] } = await db.query('SELECT attempts, cancelled_at FROM login_codes');
+  assert.deepEqual([row.attempts, row.cancelled_at], [1, null]);
+  assert.equal((await call('POST', '/api/auth/verify', { body: { email: OWNER, code } })).status, 200);
+});
+
+test('each user sees only their own sessions; a big body is for the owner alone (#308)', { skip }, async () => {
+  const owner = await signIn();
+  const { rows: [u] } = await db.query(`INSERT INTO users (email, role) VALUES ('m@example.test', 'member') RETURNING id`);
+  const token = crypto.randomBytes(32).toString('base64url');
+  await db.query(`INSERT INTO sessions (token_hash, expires_at, agent, user_id) VALUES ($1, now() + interval '1 day', 'Theirs', $2)`, [crypto.createHash('sha256').update(token).digest('hex'), u.id]);
+  const member = `__Host-borderless=${token}`;
+  assert.deepEqual((await call('GET', '/api/auth/me', { cookie: member })).json.sessions.map((s) => s.agent), ['Theirs']);
+  assert.ok((await call('GET', '/api/auth/me', { cookie: owner })).json.sessions.every((s) => s.agent !== 'Theirs'));
+  const big = { labels: [], pad: 'x'.repeat(100_000) };
+  assert.equal((await call('POST', '/api/admin/labels', { body: big })).status, 413);
+  assert.equal((await call('POST', '/api/admin/labels', { body: big, cookie: member })).status, 413);
+  assert.notEqual((await call('POST', '/api/admin/labels', { body: big, cookie: owner })).status, 413);
+  await db.query('DELETE FROM users WHERE id = $1', [u.id]).catch(() => db.query('DELETE FROM sessions WHERE user_id = $1', [u.id]));
+});
+
+/** A raw request, for bodies fetch would not send. → what came back and when the server hung up */
+function raw(head, body, { leave = false } = {}) {
+  return new Promise((resolve, reject) => {
+    const s = net.connect(new URL(base).port, '127.0.0.1');
+    const at = Date.now();
+    let text = '';
+    s.on('data', (d) => { text += d; });
+    s.on('error', () => {});
+    s.on('close', () => resolve({ text, ms: Date.now() - at }));
+    s.setTimeout(8000, () => { s.destroy(); reject(new Error('the server never hung up')); });
+    s.write(`POST /api/auth/request HTTP/1.1\r\nhost: ${new URL(base).host}\r\norigin: ${base}\r\ncontent-type: application/json\r\n${head}\r\n\r\n${body}`);
+    if (leave) setTimeout(() => s.destroy(), 100);
+  });
+}
+
+test('a body that is too large is answered, then cut off; one that stops halfway ends too (#311)', { skip }, async () => {
+  const r = await raw('content-length: 999999999', 'x'.repeat(1000));
+  assert.match(r.text, /^HTTP\/1\.1 413 /);
+  assert.ok(r.ms < 6000, `${r.ms} ms`);
+  const chunk = 'x'.repeat(20_000);
+  assert.match((await raw('transfer-encoding: chunked', `${chunk.length.toString(16)}\r\n${chunk}\r\n`)).text, /^HTTP\/1\.1 413 /);
+
+  const req = Object.assign(new EventEmitter(), { headers: { 'content-type': 'application/json' } });
+  const read = readJson(req, 100);
+  req.emit('data', Buffer.from('{"a"'));
+  req.emit('close');
+  await assert.rejects(read, /cut off/);
+  await raw('content-length: 100', '{"email"', { leave: true });
+  assert.equal((await call('GET', '/api/auth/me')).status, 200, 'the server is still up');
+});
+
+test('an answer that cannot be sent does not stop the server (#311)', { skip }, async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const broken = createServer(db, { webDir, auth: { session: async () => ({ role: 'member' }), listSessions: async () => [1n], configured: true }, admin });
+  await new Promise((r) => broken.listen(0, '127.0.0.1', r));
+  const at = `http://127.0.0.1:${broken.address().port}`;
+  const r = await fetch(`${at}/api/auth/me`, { headers: { connection: 'close' } });
+  assert.equal(r.status, 500, 'JSON cannot hold a BigInt');
+  assert.equal((await fetch(`${at}/api/build`, { headers: { connection: 'close' } })).status, 200);
+  await new Promise((done) => broken.close(done));
 });
 
 test('writes from other sites, without an origin, or not JSON are refused', { skip }, async () => {

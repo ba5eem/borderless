@@ -57,14 +57,18 @@ const TYPES = {
 };
 const COMPANY_ID = /^[a-z0-9][a-z0-9-]{0,80}$/;
 const BODY_LIMIT = 16 * 1024, LABELS_BODY_LIMIT = 1024 * 1024, ISSUE_BODY_LIMIT = 6 * 1024 * 1024; // an issue may hold pictures (#287)
+const HANG_UP_MS = 2000;
 
 class HttpError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
 
-/** Reads a JSON request body, refusing anything larger than `limit` bytes. */
-function readJson(req, limit) {
+/** Reads a JSON request body, refusing anything larger than `limit` bytes. Always settles, also when the visitor goes away (#311). */
+export function readJson(req, limit) {
   return new Promise((resolve, reject) => {
+    const cutOff = () => reject(new HttpError(400, 'the request was cut off'));
+    req.on('error', cutOff);
+    req.on('close', cutOff); // after a full body this comes too late to change anything
     if (!/^application\/json\b/i.test(req.headers['content-type'] ?? '')) return reject(new HttpError(415, 'send JSON'));
     if (Number(req.headers['content-length'] ?? 0) > limit) return reject(new HttpError(413, 'too large'));
     const chunks = [];
@@ -89,7 +93,6 @@ function readJson(req, limit) {
       if (body === null || typeof body !== 'object' || Array.isArray(body)) return reject(new HttpError(400, 'body must be a JSON object'));
       resolve(body);
     });
-    req.on('error', reject);
   });
 }
 
@@ -260,12 +263,22 @@ export function createServer(db, { webDir = WEB_DIR, auth = createAuth(db), admi
       if (zipped) headers['content-encoding'] = 'gzip';
       if (etag) headers.etag = etag;
       if (setCookie) headers['set-cookie'] = setCookie;
+      // A body refused as too large may still be on its way: give the visitor a moment to read
+      // the answer, then hang up instead of receiving the rest.
+      if (code === 413) {
+        res.once('finish', () => {
+          if (req.complete) return;
+          const t = setTimeout(() => req.destroy(), HANG_UP_MS);
+          t.unref();
+          req.once('close', () => clearTimeout(t));
+        });
+      }
       res.writeHead(code, headers);
       res.end(req.method === 'HEAD' ? undefined : out);
     };
     const p = url.pathname;
     let m;
-    try {
+    const route = async () => {
       if (p.startsWith('/api/auth/') || p.startsWith('/api/admin/') || (p.startsWith('/api/research/') && p !== '/api/research/public') || p === '/api/reports' || p === '/api/issues') return await ownerRoutes(req, p, send);
       if (p === '/mcp') {
         // MCP for AI apps (#298). They send no Origin; a web page of another site is refused.
@@ -335,6 +348,7 @@ export function createServer(db, { webDir = WEB_DIR, auth = createAuth(db), admi
         if (q.since && !isIsoDate(q.since)) return send(400, { error: 'since must be YYYY-MM-DD' });
         if (q.company && !COMPANY_ID.test(q.company)) return send(400, { error: 'company is a company id' });
         if (q.before && !/^\d{1,18}$/.test(q.before)) return send(400, { error: 'before is a posting id' });
+        if (q.limit && !/^\d{1,4}$/.test(q.limit)) return send(400, { error: 'limit is a whole number, 1 to 1000' });
         if (q.state && !['open', 'closed', 'all'].includes(q.state)) return send(400, { error: 'state is open, closed or all' });
         return send(200, await listPostings(db, q), { cache: 'public, max-age=300' });
       }
@@ -361,15 +375,22 @@ export function createServer(db, { webDir = WEB_DIR, auth = createAuth(db), admi
       }
       if (f) return send(200, f.body, { type: f.type, etag: f.etag, gz: f.gz, cache: f.immutable ? 'public, max-age=31536000, immutable' : 'no-cache' });
       return send(404, 'Not found\n', { type: 'text/plain; charset=utf-8' });
+    };
+    // Whatever fails, sending the answer included, ends here: an error that got out of this
+    // function would stop the whole server (#311).
+    try {
+      await route();
     } catch (err) {
-      if (err instanceof HttpError) return send(err.status, { error: err.message });
-      if (err instanceof BadInput) return send(400, { error: err.message });
-      if (err instanceof NotFound) return send(404, { error: err.message });
-      if (err instanceof Conflict) return send(409, { error: err.message });
-      if (err instanceof Unavailable) return send(503, { error: err.message });
-      if (err instanceof ScanBusy) return send(409, { error: 'A scan is already running' });
-      console.error(err);
-      return send(500, { error: 'internal error' });
+      const status = err instanceof HttpError ? err.status : err instanceof BadInput ? 400 : err instanceof NotFound ? 404
+        : err instanceof Conflict || err instanceof ScanBusy ? 409 : err instanceof Unavailable ? 503 : 500;
+      if (status === 500) console.error(err);
+      if (res.headersSent) return res.destroy();
+      try {
+        await send(status, { error: err instanceof ScanBusy ? 'A scan is already running' : status === 500 ? 'internal error' : err.message });
+      } catch (again) {
+        console.error(again);
+        res.destroy();
+      }
     }
   });
 
@@ -409,13 +430,13 @@ export function createServer(db, { webDir = WEB_DIR, auth = createAuth(db), admi
     const write = req.method === 'POST';
     if (!write && req.method !== 'GET') throw new HttpError(405, 'method not allowed');
     if (write && !sameOrigin(req, secureCookie)) throw new HttpError(403, 'cross-site request refused');
-    // Only someone signed in may send more than a form's worth.
-    const body = write ? await readJson(req, p === '/api/admin/labels' ? LABELS_BODY_LIMIT : p === '/api/issues' && session ? ISSUE_BODY_LIMIT : BODY_LIMIT) : null;
+    // Only someone signed in may send more than a form's worth, and only the owner may send labels.
+    const body = write ? await readJson(req, p === '/api/admin/labels' && session?.role === 'owner' ? LABELS_BODY_LIMIT : p === '/api/issues' && session ? ISSUE_BODY_LIMIT : BODY_LIMIT) : null;
     const clear = sessionCookie('', { secure: secureCookie, maxAge: 0 });
 
     if (p === '/api/auth/me' && !write) {
       if (!session) return send(200, { signedIn: false, available: auth.configured });
-      return send(200, { signedIn: true, session, sessions: await auth.listSessions() });
+      return send(200, { signedIn: true, session, sessions: await auth.listSessions(session.userId) });
     }
     if (p === '/api/auth/request' && write) {
       if (!authLimit(clientIp(req))) throw new HttpError(429, 'Too many tries. Wait a few minutes.');

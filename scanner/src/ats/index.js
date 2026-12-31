@@ -108,7 +108,7 @@ export const PLATFORMS = {
       /jobs\.ashbyhq\.com\/([A-Za-z0-9_.%-]+)/g,
     ],
     async fetchJobs(token) {
-      const data = await getJson(`https://api.ashbyhq.com/posting-api/job-board/${token}?includeCompensation=true`);
+      const data = await getJson(`https://api.ashbyhq.com/posting-api/job-board/${encodeURIComponent(token)}?includeCompensation=true`);
       return (data.jobs ?? [])
         .filter((j) => j.isListed !== false)
         .map((j) => ({
@@ -435,6 +435,9 @@ export function findBoards(text) {
         let token;
         try { token = decodeURIComponent(m.slice(1).filter(Boolean).join('/')).replace(/[.]+$/, ''); } catch { continue; }
         if (!token || NOT_A_TOKEN.has(token.toLowerCase())) continue;
+        // An encoded slash, ? or # in a link must not send the read to another address on the platform (#310).
+        // Workday's token is two parts; the slash between them is ours.
+        if (/[?#\\\u0000-\u001f]|\.\./.test(token) || token.split('/').length !== m.slice(1).filter(Boolean).length) continue;
         // Case varies between links to the same board; tokens are case-insensitive on every platform here.
         const key = `${platform}:${token.toLowerCase()}`;
         if (!found.has(key)) found.set(key, { platform, token });

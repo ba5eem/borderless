@@ -69,17 +69,29 @@ export function resendMailer({ apiKey = process.env.RESEND_API_KEY, from = proce
   };
 }
 
-/** Counts requests per key in a sliding window, in memory. Keeps the auth endpoints from being hammered. */
-export function rateLimiter({ limit, windowMs }) {
-  const hits = new Map();
-  return (key, now = Date.now()) => {
+/**
+ * Counts requests per key in a sliding window, in memory. Keeps the auth endpoints from being hammered.
+ * It never holds more than `maxKeys` keys: past that the one let through longest ago makes room, so a
+ * flood of new addresses costs neither memory nor a pass over every key for each request (#309).
+ */
+export function rateLimiter({ limit, windowMs, maxKeys = 10_000 }) {
+  const hits = new Map(); // the order is by the last request let through: each one moves its key to the end
+  let sweptAt = -Infinity;
+  const check = (key, now = Date.now()) => {
     const list = (hits.get(key) ?? []).filter((t) => now - t < windowMs);
     if (list.length >= limit) { hits.set(key, list); return false; }
     list.push(now);
+    hits.delete(key);
     hits.set(key, list);
-    if (hits.size > 10_000) for (const [k, v] of hits) if (!v.some((t) => now - t < windowMs)) hits.delete(k);
+    if (now - sweptAt >= 60_000) {
+      sweptAt = now;
+      for (const [k, v] of hits) { if (now - v.at(-1) < windowMs) break; hits.delete(k); }
+    }
+    if (hits.size > maxKeys) hits.delete(hits.keys().next().value);
     return true;
   };
+  check.size = () => hits.size;
+  return check;
 }
 
 const AUTH_CODE_LOCK = 4_202_603;
@@ -147,7 +159,10 @@ export function createAuth(db, { ownerEmail = process.env.ADMIN_EMAIL, mailer = 
 
   /** Checks a code. Returns a new session token, or null. */
   async function verifyCode(email, code, agent = '') {
-    if (!owner || normalEmail(email) !== owner || !/^\d{6}$/.test(String(code ?? '').trim())) return null;
+    if (!owner || !/^\d{6}$/.test(String(code ?? '').trim())) return null;
+    // Another address does the same work in the database, so the time of the answer never tells
+    // which one is the owner's (#308). It uses up none of the owner's tries.
+    const known = sameText(normalEmail(email), owner);
     const client = await db.connect();
     try {
       await client.query('BEGIN');
@@ -156,10 +171,11 @@ export function createAuth(db, { ownerEmail = process.env.ADMIN_EMAIL, mailer = 
           WHERE used_at IS NULL AND cancelled_at IS NULL AND expires_at > now() ORDER BY id DESC LIMIT 1 FOR UPDATE`,
       );
       if (!row) { await client.query('COMMIT'); return null; }
-      if (!sameText(sha256(row.salt + String(code).trim()), row.code_hash)) {
+      const right = sameText(sha256(row.salt + String(code).trim()), row.code_hash);
+      if (!known || !right) {
         await client.query(
-          `UPDATE login_codes SET attempts = attempts + 1, cancelled_at = CASE WHEN attempts + 1 >= $2 THEN now() END WHERE id = $1`,
-          [row.id, CODE_TRIES],
+          `UPDATE login_codes SET attempts = attempts + $3::int, cancelled_at = CASE WHEN attempts + $3::int >= $2 THEN now() END WHERE id = $1`,
+          [row.id, CODE_TRIES, known ? 1 : 0],
         );
         await client.query('COMMIT');
         return null;
@@ -214,8 +230,9 @@ export function createAuth(db, { ownerEmail = process.env.ADMIN_EMAIL, mailer = 
 
   const signOut = (token) => db.query('DELETE FROM sessions WHERE token_hash = $1', [sha256(String(token))]);
   const signOutEverywhere = () => db.query('DELETE FROM sessions');
-  async function listSessions() {
-    const { rows } = await db.query('SELECT left(token_hash, 12) AS id, created_at, last_seen_at, expires_at, agent FROM sessions WHERE expires_at > now() ORDER BY last_seen_at DESC');
+  /** One user's own sessions, never anyone else's (#308). */
+  async function listSessions(userId) {
+    const { rows } = await db.query('SELECT left(token_hash, 12) AS id, created_at, last_seen_at, expires_at, agent FROM sessions WHERE user_id = $1 AND expires_at > now() ORDER BY last_seen_at DESC', [userId]);
     return rows;
   }
 
