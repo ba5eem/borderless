@@ -1093,8 +1093,8 @@ journey('another AI service, and asking questions about the page (#303, #304)', 
   await d.getByRole('textbox', { name: 'Your question' }).press('Escape');
   await d.waitFor({ state: 'hidden' });
   // Remembered after a reload, and on a phone width.
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.reload();
+  // Crossing 820 px makes the app reload itself: a second reload from here would race with it.
+  await Promise.all([page.waitForEvent('load'), page.setViewportSize({ width: 390, height: 844 })]);
   await askBtn.click();
   await d.getByText('go to OpenAI.').waitFor();
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'fits a phone');
