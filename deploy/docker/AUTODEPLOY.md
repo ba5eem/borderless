@@ -11,6 +11,9 @@ GitHub; GitHub has no key to the server and nothing new is open to the internet.
 5. **Go back.** If the site does not come up, the version before goes live again, with its lists. The database is never
    restored by itself. A failed commit is not tried again; the next merge is.
 
+**Email.** The owner (`ADMIN_EMAIL` in `.env`) gets one email when a deploy fails, when the tests of a merge fail, or when the
+script itself stops by an error. It goes through the Resend account that sends the sign-in codes. A deploy that works sends nothing.
+
 It works in its own checkout, `~/borderless-live`, and only with the Compose project `borderless`.
 
 ## On the server
@@ -18,6 +21,7 @@ It works in its own checkout, `~/borderless-live`, and only with the Compose pro
 ```bash
 ~/bin/borderless-autodeploy status   # what is live, what is waiting, the last log lines
 ~/bin/borderless-autodeploy pause    # stop deploying; resume starts it again
+~/bin/borderless-autodeploy test-email   # see whether the emails arrive
 ```
 
 The log is `~/.local/state/borderless-deploy/log`, the last build's output `build.log` next to it. To try a failed commit

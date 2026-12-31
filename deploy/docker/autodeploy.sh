@@ -5,6 +5,7 @@
 #   autodeploy.sh           one check, and a deploy if there is something new
 #   autodeploy.sh status    what is live, what is waiting, the end of the log
 #   autodeploy.sh pause | resume
+#   autodeploy.sh test-email
 set -euo pipefail
 export PATH="${AUTODEPLOY_TEST_PATH:+$AUTODEPLOY_TEST_PATH:}/usr/local/bin:/usr/bin:/bin"
 
@@ -24,6 +25,26 @@ log() { echo "$(date -u '+%F %T') $*" >> "$STATE/log"; }
 clear_note() { rm -f "${STATE:?}/$1"; }
 # Says the same thing once, not every two minutes.
 waiting() { [ "$(cat "$STATE/waiting" 2>/dev/null)" = "$*" ] || log "waiting: $*"; echo "$*" > "$STATE/waiting"; exit 0; }
+setting() { sed -n "s/^$1=//p" "$ENV_FILE" | tail -1 | sed -E "s/^(['\"])(.*)\1\$/\2/"; }
+# An email to the owner, through the Resend account that sends the sign-in codes. The key goes in on
+# standard input, so that it is not in the list of processes. A failure to send is only logged.
+email() { # $1 subject, $2 text
+  local key to from body
+  key=$(setting RESEND_API_KEY) to=$(setting ADMIN_EMAIL) from=$(setting MAIL_FROM)
+  [ -n "$key" ] && [ -n "$to" ] && [ -n "$from" ] || { log 'no email sent: RESEND_API_KEY, ADMIN_EMAIL or MAIL_FROM is not set'; return 1; }
+  body=$(jq -n --arg from "$from" --arg to "$to" --arg subject "$1" --arg text "$2" '{from: $from, to: [$to], subject: $subject, text: $text}')
+  if curl -sf -m 20 --retry 3 -o /dev/null -H @- -H 'content-type: application/json' -d "$body" https://api.resend.com/emails <<< "authorization: Bearer $key"; then log "email sent: $1"
+  else log "the email could not be sent: $1"; return 1; fi
+}
+# Once per commit and reason, whatever happens every two minutes.
+tell() { # $1 commit, $2 reason, $3 subject, $4 text
+  [ "$(cat "$STATE/told" 2>/dev/null)" != "$1 $2" ] || return 0
+  echo "$1 $2" > "$STATE/told"
+  email "$3" "$4
+
+Commit: https://github.com/$SLUG/commit/$1
+On the server: ~/bin/borderless-autodeploy status" || true
+}
 dc() { (cd "$LIVE/deploy/docker" && docker compose -p borderless "$@"); }
 g() { git -C "$LIVE" "$@"; }
 
@@ -31,6 +52,9 @@ tests_passed() { # returns only if they did
   local answer
   answer=$(curl -sf -m 20 "https://api.github.com/repos/$SLUG/actions/runs?head_sha=$1&event=push&per_page=50") || waiting "GitHub does not answer about ${1:0:7}"
   answer=$(jq -r '[.workflow_runs[] | select(.path == ".github/workflows/test.yml")] | sort_by(.run_number) | last | if . == null then "not started" elif .status != "completed" then "running" else .conclusion end' <<< "$answer") || waiting "GitHub's answer about ${1:0:7} makes no sense"
+  case "$answer" in failure | timed_out | startup_failure)
+    tell "$1" tests "Borderless: ${1:0:7} is not deployed, its tests failed" "The tests of ${1:0:7} on main ended with: $answer. The version before is still live. It is deployed if you run them again and they pass, or with the next merge." ;;
+  esac
   [ "$answer" = success ] || waiting "tests of ${1:0:7}: $answer"
 }
 
@@ -97,11 +121,14 @@ go_back() { # $1 the commit that was live
 failed() { # $1 commit, $2 what happened
   echo "$1" > "$STATE/failed"; clear_note waiting
   log "FAILED ${1:0:7}: $2. It is not tried again; the next merge is. Details: $STATE/build.log"
-  exit 1
+  tell "$1" failed "Borderless: deploying ${1:0:7} failed" "What happened: $2.
+
+It is not tried again; the next merge is. The details are in $STATE/build.log."
+  handled=1; exit 1
 }
 
 deploy() {
-  local old new n f
+  local n f
   [ ! -f "$STATE/paused" ] || exit 0
   [ -d "$LIVE/.git" ] || git clone -q "$REPO_URL" "$LIVE"
   [ -e "$LIVE/deploy/docker/.env" ] || ln -s "$ENV_FILE" "$LIVE/deploy/docker/.env"
@@ -109,6 +136,9 @@ deploy() {
   old=$(cat "$STATE/deployed") new=$(g rev-parse origin/main)
   [ "$new" != "$old" ] || { clear_note waiting; exit 0; }
   [ "$new" != "$(cat "$STATE/failed" 2>/dev/null)" ] || exit 0
+  # Any other error stops the script: say so too. The next run tries again.
+  handled=''
+  trap '[ $? = 0 ] || [ -n "$handled" ] || { log "stopped by an error at ${new:0:7}, see cron.log"; tell "$new" error "Borderless: deploying ${new:0:7} hit an error" "The deploy script stopped by an error. It tries again every 2 minutes. The details are in $STATE/cron.log."; }' EXIT
   g merge-base --is-ancestor "$old" "$new" || failed "$new" "main was rewritten and no longer contains ${old:0:7}, which is live"
 
   if [ -z "$(g diff --name-only "$old" "$new" | grep -vE "$NOT_SHIPPED")" ]; then
@@ -158,12 +188,13 @@ main() {
       tail -n 15 "$STATE/log" ;;
     pause) touch "$STATE/paused"; log paused ;;
     resume) clear_note paused; log resumed ;;
+    test-email) email 'Borderless: test of the deploy emails' 'This is what an email about a failed automatic deploy looks like. Nothing is wrong.' && echo sent ;;
     '')
       exec 9> "$STATE/lock"
       flock -n 9 || exit 0
       [ -s "$STATE/deployed" ] || { echo "write the commit that is live to $STATE/deployed first" >&2; exit 1; }
       deploy ;;
-    *) echo "usage: $0 [status|pause|resume]" >&2; exit 2 ;;
+    *) echo "usage: $0 [status|pause|resume|test-email]" >&2; exit 2 ;;
   esac
 }
 main "$@"
