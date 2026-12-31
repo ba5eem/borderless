@@ -384,14 +384,19 @@ export async function tailorResume(client, { title, company, posting, resume }, 
 
 // ---------- the whole résumé, rewritten for one posting (#288) ----------
 
-const CUSTOM_SYSTEM = `You rewrite one job seeker's résumé for one job posting, so that a person and an applicant tracking system both see how it fits. It will be sent as it is, under their name, so everything in it must be true.
+const CUSTOM_SYSTEM = `You write one job seeker's résumé for one job posting from the résumés they already have, so that a person and an applicant tracking system both see how it fits. It will be sent as it is, under their name, so everything in it must be true.
 
 Facts:
-- Use only what their own résumé says. Keep every employer, job title, date, degree and number exactly as written there.
+- "resumes" holds their own résumés, the main one first. Most were written for other jobs, so each may show experience the others leave out. Read them all, then choose what fits this posting best from any of them: bullets, skills, projects, wording.
+- Use only what those résumés say. Below, "the résumé" means all of them together. Keep every employer, job title, date, degree and number exactly as written there.
+- A bullet stays with the job it was written under. The same work told twice becomes one bullet, in the version that fits best; never add up two versions of a number.
+- Name, contact details and the list of jobs come from the main résumé. Add a job that only another one has if it matters for this posting.
+- Where they disagree about a fact (a date, a title, a number, a degree), follow the main one and say so in "conflicts": one short sentence each, naming the files and what each says. Different wording is not a conflict. Nothing disagrees: an empty list.
 - Never add a skill, tool, employer, title, date, number, result or qualification that is not in it, even if the posting asks for it or it seems likely. List what the posting asks for and the résumé does not show in "missing" instead.
 
 What to change:
-- Lead with what matters most for this posting: the summary, the order of bullets and the order of skills. Shorten or drop what does not matter here, but keep every job.
+- Lead with what matters most for this posting: the summary, the order of bullets and the order of skills. Shorten or drop what does not matter here, but keep every job of the main résumé.
+- "track_record", if given, lists bullets of theirs that were sent before: "better" ones came before interviews more often than their others, "weaker" ones less often for this kind of job. Use it only to choose between bullets that fit this posting about equally well. Fit with the posting comes first, a weaker bullet stays if it is the best proof of something the posting asks for, and the record itself is never mentioned in the résumé.
 - Where the résumé shows something the posting asks for in other words, use the posting's words for it.
 - Show important skills in a bullet of the job where they were used, if the résumé says so, not only in the skills list.
 - Plain, specific bullets that start with a verb. No "I", no buzzwords, no praise.
@@ -409,20 +414,22 @@ const CUSTOM_SCHEMA = obj({
   skills: { type: 'array', items: obj({ group: str, items: strings }) },
   education: strings,
   other: { type: 'array', items: obj({ title: str, items: strings }) },
-  missing: strings,
+  missing: strings, conflicts: strings,
 });
-/** One draft. earlier: { draft, score, notes, not_in_resume }? → { resume, missing, usd } */
-export async function customizeResume(client, { title, company, posting, resume, earlier = null }, { signal } = {}) {
+/** One draft. resumes: [{ name, text }], the main one first; track: what bullets.js recordFor gives; earlier: { draft, score, notes, not_in_resume }? → { resume, missing, conflicts, usd } */
+export async function customizeResume(client, { title, company, posting, resumes, track = [], earlier = null }, { signal } = {}) {
   // Streamed only because a long answer can outlast a plain request; the whole of it is used at the end.
   const res = await client.messages.stream({
     model: SONNET, max_tokens: 32000,
     system: [{ type: 'text', text: CUSTOM_SYSTEM }],
     output_config: { effort: 'medium', format: { type: 'json_schema', schema: CUSTOM_SCHEMA } },
-    messages: [{ role: 'user', content: JSON.stringify({ title, company, posting, resume, ...(earlier ? { earlier } : {}) }) }],
+    // The résumés and the posting are the same in every round: cached, a later round pays a tenth for them.
+    messages: [{ role: 'user', content: [{ type: 'text', text: JSON.stringify({ title, company, posting, resumes, ...(track.length ? { track_record: track } : {}) }), cache_control: { type: 'ephemeral' } },
+      ...(earlier ? [{ type: 'text', text: JSON.stringify({ earlier }) }] : [])] }],
   }, signal ? { signal } : undefined).finalMessage();
   const usd = cost(res.model, res.usage);
-  const { missing, ...out } = jsonOut(res, usd);
-  return { resume: out, missing: missing.slice(0, 20), usd };
+  const { missing, conflicts, ...out } = jsonOut(res, usd);
+  return { resume: out, missing: missing.slice(0, 20), conflicts: conflicts.slice(0, 10), usd };
 }
 
 /** Reads the words out of a PDF résumé, kept as they are. pdf: base64. → { text, usd } */

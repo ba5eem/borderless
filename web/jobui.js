@@ -220,7 +220,7 @@ export function applyControl(job, { tracker, onChange, cls = 'jb apply' }) {
 let customizer = null;
 export const setCustomizer = (fn) => { customizer = fn; };
 export const customizeResume = (job) => customizer?.(job);
-export const CUSTOMIZE_TIP = 'Claude rewrites your general résumé for this posting, with your own key, and an ATS scanner scores it. You get it as Word or PDF, to check and send.';
+export const CUSTOMIZE_TIP = 'Claude writes a résumé for this posting from all the ones you have saved, with your own key, and an ATS scanner scores it. You get it as Word or PDF, to check and send.';
 
 export function jobActions(job, ctx) {
   const { tracker, openPosting, onChange } = ctx;
