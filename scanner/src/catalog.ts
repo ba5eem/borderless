@@ -5,31 +5,54 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { syncCatalog } from './sync.js';
-import { exclusions } from './curate.js';
-import { ownEntries } from './ownboards.js';
+import { syncCatalog } from './sync.ts';
+import { exclusions } from './curate.ts';
+import { ownEntries } from './ownboards.ts';
+import type { Day, IsoTime } from '../../web/types.ts';
+import type { BoardEntry, BoardOverride, CompanyLinks, JobBoards, Pool, Queryable, SeedCompany } from './types.ts';
+
+/** The owner's own check of a company's worldwide status, as company_edits.worldwide holds it. */
+export interface OwnerWorldwide {
+  status: string;
+  confidence: string;
+  note?: string | null;
+  evidence_url?: string | null;
+  quote?: string | null;
+  on: Day;
+}
+/** A row of company_edits: what the owner changed about one company. */
+export interface CompanyEdit {
+  company_id: string;
+  added?: SeedCompany | null;
+  discovery?: BoardEntry | null;
+  removed_at?: Date | IsoTime | null;
+  worldwide?: OwnerWorldwide | null;
+  links?: CompanyLinks | null;
+}
+/** A company's entry in data/verifications.json. */
+export interface Verification { verdict: string; on: Day; url?: string | null; quote?: string | null; regions?: string[] }
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-export const repoFile = (...p) => path.join(root, ...p);
+export const repoFile = (...p: string[]) => path.join(root, ...p);
 export const jobBoardsPath = () => process.env.JOB_BOARDS_FILE || repoFile('data', 'job_boards.json');
 
-export const readSeed = () => JSON.parse(fs.readFileSync(repoFile('companies.json'), 'utf8')).companies;
-export function readJobBoards() {
+export const readSeed = (): SeedCompany[] => JSON.parse(fs.readFileSync(repoFile('companies.json'), 'utf8')).companies;
+export function readJobBoards(): JobBoards {
   const p = jobBoardsPath();
   return fs.existsSync(p) ? JSON.parse(fs.readFileSync(p, 'utf8')).companies ?? {} : {};
 }
 
-const readJson = (p, fallback) => (fs.existsSync(p) ? JSON.parse(fs.readFileSync(p, 'utf8')) : fallback);
+const readJson = <T>(p: string, fallback: { companies?: Record<string, T> }): { companies?: Record<string, T> } => (fs.existsSync(p) ? JSON.parse(fs.readFileSync(p, 'utf8')) : fallback);
 /** Companies left out by hand: { id: reason }. */
-export const readManualExclusions = () => readJson(repoFile('data', 'company_exclusions.json'), {}).companies ?? {};
-/** Hand-checked corrections of found boards (see discover.js applyOverride). */
-export const readOverrides = () => readJson(repoFile('data', 'job_board_overrides.json'), {}).companies ?? {};
+export const readManualExclusions = () => readJson<string>(repoFile('data', 'company_exclusions.json'), {}).companies ?? {};
+/** Hand-checked corrections of found boards (see discover.ts applyOverride). */
+export const readOverrides = () => readJson<BoardOverride>(repoFile('data', 'job_board_overrides.json'), {}).companies ?? {};
 /** Culture page, news feeds and headquarters per company, from `cli.js enrich`. */
 export const companyLinksPath = () => process.env.COMPANY_LINKS_FILE || repoFile('data', 'company_links.json');
-export const readCompanyLinks = () => readJson(companyLinksPath(), {}).companies ?? {};
+export const readCompanyLinks = () => readJson<CompanyLinks>(companyLinksPath(), {}).companies ?? {};
 
 /** What the verification loop found on companies' own pages, merged by the owner (#302, docs/VERIFY-LOOP.md). */
-export const readVerifications = () => readJson(repoFile('data', 'verifications.json'), {}).companies ?? {};
+export const readVerifications = () => readJson<Verification>(repoFile('data', 'verifications.json'), {}).companies ?? {};
 
 export const WORLDWIDE_STATUSES = ['source_verified_worldwide', 'requires_verification', 'likely_region_restricted'];
 export const CONFIDENCES = ['high', 'medium', 'low', 'unverified'];
@@ -42,7 +65,7 @@ const EVIDENCE_FLAGS = new Set([
 ]);
 
 /** A company record with the owner's worldwide check applied. */
-export function withOwnerCheck(company, w) {
+export function withOwnerCheck(company: SeedCompany, w: OwnerWorldwide): SeedCompany {
   const wh = company.worldwide_hiring ?? {};
   const evidence = w.evidence_url
     ? [{ url: w.evidence_url, source_name: 'Checked by the owner', source_type: 'owner_check', region_text: w.quote ?? '', source_updated_at: w.on }, ...(wh.evidence ?? [])]
@@ -64,13 +87,13 @@ export function withOwnerCheck(company, w) {
 }
 
 const FRESH_DAYS = 90; // how long a check counts as "high" (PROJECT.md §11)
-const FOUND = {
+const FOUND: Record<string, [status: string, says: string]> = {
   worldwide_confirmed: ['source_verified_worldwide', 'Its own pages say it hires worldwide'],
   regional_only: ['likely_region_restricted', 'Its own pages limit where it hires'],
   hybrid_or_onsite: ['likely_region_restricted', 'Its own pages ask people to be in an office'],
 };
 /** A company record with a check of its own pages applied. An older check stays, with less confidence. */
-export function withVerification(company, v, today = new Date().toISOString().slice(0, 10)) {
+export function withVerification(company: SeedCompany, v: Verification, today: Day = new Date().toISOString().slice(0, 10)) {
   if (!FOUND[v.verdict]) return company;
   const wh = company.worldwide_hiring ?? {}, [status, says] = FOUND[v.verdict], old = (Date.parse(today) - Date.parse(v.on)) / 86_400_000 > FRESH_DAYS;
   return {
@@ -89,10 +112,10 @@ export function withVerification(company, v, today = new Date().toISOString().sl
  * Applies the owner's edits to the seed lists.
  * Returns { companies, jobBoards, removed } ready for syncCatalog.
  */
-export function applyEdits(seed, jobBoards, edits) {
+export function applyEdits(seed: SeedCompany[], jobBoards: JobBoards, edits: CompanyEdit[]) {
   const byId = new Map(edits.map((e) => [e.company_id, e]));
   const seedIds = new Set(seed.map((c) => c.id));
-  const added = edits.filter((e) => e.added && !seedIds.has(e.company_id)).map((e) => e.added);
+  const added = edits.filter((e) => e.added && !seedIds.has(e.company_id)).map((e) => e.added!);
   const companies = [...seed, ...added].map((c) => {
     const w = byId.get(c.id)?.worldwide;
     return w ? withOwnerCheck(c, w) : c;
@@ -103,22 +126,22 @@ export function applyEdits(seed, jobBoards, edits) {
     if (e.discovery && (!boards[e.company_id] || (e.discovery.checked_on ?? '') >= (boards[e.company_id].checked_on ?? ''))) boards[e.company_id] = e.discovery;
   }
   // The owner's link corrections (a broken culture page, #162) replace the found ones field by field.
-  const links = Object.fromEntries(edits.filter((e) => e.links).map((e) => [e.company_id, e.links]));
+  const links = Object.fromEntries(edits.filter((e) => e.links).map((e) => [e.company_id, e.links!]));
   return { companies, jobBoards: boards, removed: edits.filter((e) => e.removed_at).map((e) => e.company_id), links };
 }
 
-export async function loadEdits(db) {
-  const { rows } = await db.query('SELECT company_id, added, discovery, removed_at, worldwide, links FROM company_edits ORDER BY company_id');
+export async function loadEdits(db: Queryable): Promise<CompanyEdit[]> {
+  const { rows } = await db.query<CompanyEdit>('SELECT company_id, added, discovery, removed_at, worldwide, links FROM company_edits ORDER BY company_id');
   return rows;
 }
 
 /** Companies the owner added, for the weekly re-check. */
-export async function addedCompanies(db) {
-  return (await loadEdits(db)).filter((e) => e.added && !e.removed_at).map((e) => e.added);
+export async function addedCompanies(db: Queryable): Promise<SeedCompany[]> {
+  return (await loadEdits(db)).filter((e) => e.added && !e.removed_at).map((e) => e.added!);
 }
 
 /** Loads the files and the owner's edits into the database. */
-export async function syncAll(db) {
+export async function syncAll(db: Pool) {
   // Checks of companies' own pages first: the owner's word goes over them.
   const checks = readVerifications(), seed = readSeed().map((c) => (Object.hasOwn(checks, c.id) ? withVerification(c, checks[c.id]) : c));
   const merged = applyEdits(seed, readJobBoards(), await loadEdits(db));

@@ -12,7 +12,8 @@
 // Excluded companies keep their rows and history but are not scanned or shown, like
 // companies the owner removed in the admin.
 
-import { isHomepage } from './pageroles.js';
+import { isHomepage } from './pageroles.ts';
+import type { BoardEntry, JobBoards, SeedCompany } from './types.ts';
 
 export const BLOCKED = /HTTP (401|403|408|429|5\d\d)\b|fetch failed|timed? ?out|aborted|ECONN|ENOTFOUND|certificate/i;
 
@@ -24,14 +25,14 @@ export const REASONS = {
 };
 
 /** True for a company the owner added by hand, or a research import not yet reviewed. */
-export function ownersChoice(company) {
+export function ownersChoice(company: SeedCompany): boolean {
   if (!company.added_by_owner) return false;
   if (!String(company.added_via ?? '').startsWith('research')) return true;
   return !company.research_review;
 }
 
 /** The reason a company is left out, or null. */
-export function exclusionReason(company, boardEntry, manual = {}) {
+export function exclusionReason(company: SeedCompany, boardEntry: BoardEntry | null | undefined, manual: Record<string, string> = {}): string | null {
   if (Object.hasOwn(manual, company.id)) return String(manual[company.id]);
   if (ownersChoice(company)) return null;
   if (company.remote_model?.value === 'hybrid') return REASONS.hybrid;
@@ -50,8 +51,8 @@ export function exclusionReason(company, boardEntry, manual = {}) {
 }
 
 /** { id: reason } for every company left out. */
-export function exclusions(companies, jobBoards, manual = {}) {
-  const out = {};
+export function exclusions(companies: SeedCompany[], jobBoards: JobBoards, manual: Record<string, string> = {}): Record<string, string> {
+  const out: Record<string, string> = {};
   for (const c of companies) {
     const r = exclusionReason(c, jobBoards[c.id], manual);
     if (r) out[c.id] = r;

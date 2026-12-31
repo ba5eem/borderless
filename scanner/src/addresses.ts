@@ -1,10 +1,10 @@
 // Which IP addresses the server must never connect to. One list for every outgoing request: the
-// scanner's fetches (http.js) and the checks of MCP servers (mcp.js).
+// scanner's fetches (http.ts) and the checks of MCP servers (mcp.ts).
 
 import net from 'node:net';
 
-const v4 = (ip) => ip.split('.').map(Number);
-function blockedV4(ip) {
+const v4 = (ip: string) => ip.split('.').map(Number);
+function blockedV4(ip: string) {
   const [a, b, c] = v4(ip);
   return a === 0 || a === 10 || a === 127 || a >= 224 // this network, private, loopback, multicast + reserved
     || (a === 100 && b >= 64 && b <= 127)              // CGNAT
@@ -17,7 +17,7 @@ function blockedV4(ip) {
     || (a === 198 && b === 51 && c === 100)            // TEST-NET-2
     || (a === 203 && b === 0 && c === 113);            // TEST-NET-3
 }
-function expandV6(ip) {
+function expandV6(ip: string) {
   let s = ip.toLowerCase().split('%')[0];
   if (s.includes('.')) { // trailing dotted IPv4
     const i = s.lastIndexOf(':');
@@ -30,7 +30,7 @@ function expandV6(ip) {
   const fill = tail !== undefined ? Array(8 - h.length - t.length).fill('0') : [];
   return [...h, ...fill, ...t].map((x) => parseInt(x || '0', 16));
 }
-function blockedV6(ip) {
+function blockedV6(ip: string) {
   const w = expandV6(ip);
   if (w.length !== 8 || w.some((x) => Number.isNaN(x))) return true;
   if (w.every((x) => x === 0)) return true;                                   // ::
@@ -49,7 +49,7 @@ function blockedV6(ip) {
   return false;
 }
 /** True if an address must not be reached from the server. */
-export function blockedAddress(ip) {
+export function blockedAddress(ip: string): boolean {
   const fam = net.isIP(ip);
   if (fam === 4) return blockedV4(ip);
   if (fam === 6) return blockedV6(ip);

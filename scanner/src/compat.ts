@@ -1,4 +1,4 @@
-// Compatibility checks for MCP providers (issue #163). A connection test (mcp.js discover: no AI,
+// Compatibility checks for MCP providers (issue #163). A connection test (mcp.ts discover: no AI,
 // nothing billed, no account) is read check by check against what Borderless relies on:
 // identity, transport, sign-in, paging, the approved tools, their required arguments, attribution
 // and retention. The outcome is one actionable status:
@@ -11,7 +11,23 @@
 //   failed       the server answered, but not with working MCP
 // Pure: no network, no database.
 
-import { presetById } from './providers.js';
+import { presetById } from './providers.ts';
+import type { Discovery, DiscoveredTool, McpTransport } from './mcp.ts';
+
+export type CheckState = 'ok' | 'warn' | 'fail' | 'unknown';
+export interface CompatCheck { key: string; label: string; state: CheckState; note: string }
+export interface CompatTarget { preset?: string | null; authKind?: string | null; allowedTools?: string[] | null; tools?: DiscoveredTool[] | null }
+/** What a connection test ended in: what discover() returned, or the error it threw. */
+export interface CompatOutcome { result?: Discovery | null; error?: { kind?: string; message?: string } | null }
+export interface CompatReport {
+  status: 'verified' | 'changed' | 'needs_token' | 'unverified' | 'failed';
+  summary: string;
+  checks: CompatCheck[];
+  missing: string[];
+  transport: McpTransport | null;
+  pages: number;
+  server: string | null;
+}
 
 const SEARCH = /search/i;
 // Arguments a search tool can be called with from what Borderless sends (the searches and your country).
@@ -22,11 +38,11 @@ const FILLABLE = /^(q|query|keyword|keywords|search|term|terms|text|title|role|c
  * outcome: { result } from discover(), or { error } it threw.
  * → { status, summary, checks: [{ key, label, state: 'ok' | 'warn' | 'fail' | 'unknown', note }], missing, transport, pages, server }
  */
-export function validate(target, { result = null, error = null } = {}) {
+export function validate(target: CompatTarget, { result = null, error = null }: CompatOutcome = {}): CompatReport {
   const preset = target.preset ? presetById(target.preset) : null;
   const doc = preset?.compat ?? null;
-  const checks = [];
-  const add = (key, label, state, note) => checks.push({ key, label, state, note });
+  const checks: CompatCheck[] = [];
+  const add = (key: string, label: string, state: CheckState, note: string) => checks.push({ key, label, state, note });
   const terms = () => {
     if (preset) add('terms', 'Terms, attribution, retention', doc?.terms === 'documented' ? 'ok' : 'warn',
       `${doc?.terms === 'documented' ? 'Terms read' : `Terms ${doc?.terms ?? 'unknown'}: owner-only`}. Credited “${preset.attribution}”; kept ${preset.retentionDays} days in the browser.`);
@@ -86,7 +102,7 @@ export function validate(target, { result = null, error = null } = {}) {
     missing.length ? `Missing: ${missing.join(', ')} (renamed or removed)` : want.length ? `${want.length} of ${tools.length} present` : `${tools.length} tools; none turned on yet`);
 
   // Required arguments: a search tool must be callable from searches and a country alone.
-  const odd = want.filter((n) => byName.has(n) && SEARCH.test(n)).flatMap((n) => (byName.get(n).required ?? []).filter((a) => !FILLABLE.test(a)).map((a) => `${n}.${a}`));
+  const odd = want.filter((n) => byName.has(n) && SEARCH.test(n)).flatMap((n) => (byName.get(n)!.required ?? []).filter((a) => !FILLABLE.test(a)).map((a) => `${n}.${a}`));
   add('arguments', 'Required arguments', odd.length ? 'warn' : 'ok', odd.length ? `Search needs ${odd.join(', ')}` : 'Search runs from your searches alone');
 
   terms();

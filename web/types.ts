@@ -75,7 +75,7 @@ export type SomeProfile = Partial<Omit<Profile, 'where'>> & { where?: Partial<Wh
 export type Tracked = 'board' | 'page' | 'none';
 export type CoverageState = 'unchecked' | 'failed' | 'stale' | 'truncated' | 'gone' | 'ok';
 export interface Coverage { state: CoverageState; checkedAt: IsoTime | null }
-export interface Headquarters { city?: string | null; country?: string | null; lat?: number; lon?: number; [more: string]: unknown }
+export interface Headquarters { city?: string | null; country?: string | null; lat?: number | null; lon?: number | null; wikidata?: string }
 export interface UsCitizen {
   verified: boolean;
   accepted: string;
@@ -210,8 +210,23 @@ export interface DetailPage {
 }
 export interface NewsItem { title: string; url: string; day: Day; approx: boolean }
 /** One dated source for a company's worldwide status (scanner/src/evidence.ts). */
-export interface EvidenceItem { url: string | null; name: string | null; text: string | null; [more: string]: unknown }
-export interface EvidenceFacts { [more: string]: unknown }
+export interface EvidenceItem {
+  /** The source Pulse shows. */
+  main: boolean;
+  url: string | null;
+  source: string | null;
+  type: string | null;
+  text: string | null;
+  updated: Day | null;
+}
+/** Every source, newest first, and the dates around them. */
+export interface EvidenceFacts {
+  evidence: EvidenceItem[];
+  region: string | null;
+  restrictions: string[];
+  checkedOn: Day | null;
+  verifiedOn: Day | null;
+}
 export interface CompanyDetail {
   asOf: Day;
   company: CompanyFacts & EvidenceFacts;
@@ -219,7 +234,7 @@ export interface CompanyDetail {
   boards: DetailBoard[];
   page: DetailPage | null;
   news: NewsItem[];
-  feeds: unknown[];
+  feeds: string[];
   open: DetailPosting[];
   closed: DetailPosting[];
   daily: { day: Day; opened: number; closed: number }[];
@@ -308,3 +323,191 @@ export interface CareersPageText { company: string; url: string; finalUrl: strin
 // ---------- small helpers ----------
 /** An error with the HTTP status that came with it. */
 export type StatusError = Error & { status?: number };
+
+// ---------- a role, as the app's lists and buttons pass it around ----------
+/** One job for the tracker and the job buttons (jobui.ts jobFrom makes them). Only what is known is set. */
+export interface Job {
+  id?: number | null;
+  /** The tracker's own key, when the job comes from a record. */
+  key?: string;
+  title?: string | null;
+  /** The company's id, or null when Borderless does not follow it. */
+  company?: string | null;
+  companyName?: string | null;
+  url?: string | null;
+  /** The link is the careers page's own, shared with its other roles (#141). */
+  sharedUrl?: boolean;
+  cats?: string[];
+  platform?: string | null;
+  location?: string | null;
+  workplace?: string | null;
+  source?: string | null;
+  sourceName?: string | null;
+  sourceLabel?: string | null;
+  expiresAt?: IsoTime | null;
+  /** The posting's words, when the caller has them. */
+  jd?: string | null;
+}
+/** An open role in the browser: a row of /api/open with its companies and job system (run.ts loadOpen). */
+export interface OpenRole {
+  id: number;
+  title: string;
+  location: string | null;
+  workplace: Workplace | null;
+  firstSeen: Day;
+  hash: string;
+  limit: { where: string } | null;
+  companies: string[];
+  platform: string | null;
+}
+export type OpenRoles = OpenRole[] & { pages: OpenList['pages'] };
+
+// ---------- what this browser keeps (store.ts) ----------
+// Saved data may come from an older version or a backup file, so what is optional here may be missing.
+
+/** Labels, scores and pages an AI service read for you, one per posting version. */
+export interface AiLabel extends WorldwideLabel {
+  regions: string[];
+  timezone?: string;
+  evidence?: string;
+  note?: string | null;
+  model?: string | null;
+  server?: boolean;
+  v?: string | null;
+}
+export interface Fit { score: number; summary: string; [more: string]: unknown }
+export interface PageRead { roles: { title: string; url?: string | null; location?: string | null; remote?: string | null }[]; note?: string; url: string; day: Day; model?: string; at: IsoTime }
+
+export type Outcome = 'no_reply' | 'rejected' | 'interview' | 'offer';
+export type JobEventType = 'submitted' | 'follow_up' | Outcome;
+/** Something that happened to an application; `at` is null when the time is not known. */
+export interface JobEvent { type: JobEventType; at: IsoTime | null }
+export interface Reported { reason: string; at: IsoTime; issue?: string | null; number?: number | null; manual?: boolean; [more: string]: unknown }
+/** What you did with one posting (tracker.ts). */
+export interface JobRecord extends Omit<Job, 'jd'> {
+  key: string;
+  opened?: IsoTime;
+  /** When the running prep timer started, in ms; null while it is stopped. */
+  prepAt?: number | null;
+  prepMs?: number;
+  prepStartedAt?: IsoTime;
+  /** 'unknown' for a mark with no date. */
+  appliedAt?: IsoTime | 'unknown';
+  autoAppliedAt?: IsoTime;
+  outcome?: Outcome;
+  outcomeAt?: IsoTime;
+  events?: JobEvent[];
+  savedAt?: IsoTime;
+  note?: string;
+  followUp?: { due: Day };
+  docs?: { resume?: string; cover?: string };
+  askAt?: IsoTime;
+  decision?: { reason: string; at: IsoTime };
+  reported?: Reported;
+  hiddenAt?: IsoTime;
+}
+export type OpenKind = 'apply' | 'read' | 'resume' | 'link' | (string & {});
+/** How the app was used, for Analytics (#212). */
+export interface Usage {
+  hours: Record<string, number>;
+  sessions: { s: number; e: number }[];
+  feat: Record<string, number>;
+  cos: Record<string, { n: number; at: IsoTime | null }>;
+  search: { n: number; toView: number; at: number; counted?: boolean; days?: Record<Day, number> };
+}
+export interface ApplyFix { at?: IsoTime; keys?: string[]; done?: boolean; ordered?: boolean }
+export interface TrackerData {
+  jobs: Record<string, JobRecord>;
+  opens: { at: IsoTime; key: string; kind: OpenKind }[];
+  /** Seconds in use per day. */
+  browse: Record<Day, number>;
+  applyFix?: ApplyFix;
+  usage?: Usage;
+  /** Employers you hid, and how often one lets you apply (avoid.ts). */
+  away: Record<string, { at: IsoTime }>;
+  limits: Record<string, ApplyLimit>;
+  rev?: number;
+  by?: string;
+}
+export interface ApplyLimit { max: number; days: number }
+
+/** Your marks on companies and roles. */
+export interface Mine {
+  watch: Record<string, boolean>;
+  applied: Record<string, boolean>;
+  notes: Record<string, string>;
+  hidden: Record<string, boolean>;
+  stack: string[];
+}
+export type DocKind = 'resume' | 'cover';
+/** A résumé or letter (documents.ts); the file itself is under `docfile:<id>`. */
+export interface Doc {
+  id: string;
+  name: string;
+  kind: DocKind;
+  type?: string;
+  size: number;
+  text: string;
+  textFrom?: string | null;
+  addedAt: IsoTime;
+  updatedAt: IsoTime;
+  forJob?: string | null;
+  score?: number | null;
+  resume?: any; // the résumé's parts, for the PDF: resume-pdf.ts gives their shape
+  general?: boolean;
+  off?: boolean;
+  noText?: string;
+  missing?: string[];
+  [more: string]: unknown;
+}
+export interface DraftPart { base: string | null; text: string }
+/** Unsaved edits to one application's documents (workspace.ts). */
+export interface Draft { resume: DraftPart; cover: DraftPart; posting?: string; at: IsoTime }
+
+/** A Claude key sealed with this browser's own key (vault.ts). */
+export interface Sealed { v: number; iv: Uint8Array<ArrayBuffer>; ct: ArrayBuffer }
+export interface Settings { keyMode?: 'device' | 'session'; apiKey?: string; apiKeySealed?: Sealed; [more: string]: unknown }
+
+// ---------- the app's own state (app.ts, mobile.ts) ----------
+/** The filters over the company list; a saved search keeps these (searches.ts). */
+export interface Filters {
+  q: string;
+  fStatus: string;
+  fCat: string;
+  fTech: string;
+  fSize: string;
+  fRemote: string;
+  fAts: string;
+  fWatch: boolean;
+  fWarn: boolean;
+  fHiring: boolean;
+  fAbroad: boolean;
+  fStartup: boolean;
+  sort: string;
+}
+/** What the page shows right now. */
+export interface AppState extends Filters {
+  view: string;
+  /** The company in the panel. */
+  sel: string | null;
+  lim: number;
+  dem: 'shown' | 'watch';
+  remoteOnly: boolean;
+  hideApplied: boolean;
+  showClosed: boolean;
+  roleCat: string;
+  showReported: boolean;
+  newsAll?: boolean;
+  roleLim?: number;
+}
+/** A Pulse company with what the app works out once for its lists. */
+export interface Company extends PulseCompany {
+  sizeIdx: number;
+  /** Your skills it uses, and a rough match from them. */
+  overlap: string[];
+  fit: number | null;
+  monthTotals: number[] | null;
+  recent3: number;
+  /** The job systems applications go through. */
+  ats: string[];
+}

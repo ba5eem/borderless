@@ -2,13 +2,16 @@
 // dates around it, for the company detail. No numbers are made from it: the browser shows the
 // excerpt, the source, its date and the confidence, and says in words what each one is worth.
 
-const clip = (s, n) => { const t = String(s ?? '').trim(); return t.length > n ? t.slice(0, n - 1).trimEnd() + '…' : t; };
+import type { EvidenceFacts, EvidenceItem } from '../../web/types.ts';
+import type { CompanyRow } from './types.ts';
+
+const clip = (s: string | null | undefined, n: number) => { const t = String(s ?? '').trim(); return t.length > n ? t.slice(0, n - 1).trimEnd() + '…' : t; };
 
 /** Every worldwide-hiring source for a company, newest first, and the dates around them. */
-export function evidenceFacts(row) {
+export function evidenceFacts(row: Pick<CompanyRow, 'seed'>): EvidenceFacts {
   const w = row.seed?.worldwide_hiring ?? {};
-  // The first one is the source Pulse shows (companyFacts in api.js): `main` marks it.
-  const list = (w.evidence ?? []).map((e, i) => ({
+  // The first one is the source Pulse shows (companyFacts in api.ts): `main` marks it.
+  const list = (w.evidence ?? []).map((e, i): EvidenceItem => ({
     main: i === 0,
     url: e.url ?? null,
     source: e.source_name ?? null,

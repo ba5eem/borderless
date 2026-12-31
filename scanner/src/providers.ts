@@ -13,11 +13,28 @@
 // providers' terms (only Himalayas says how: remove jobs once they expire; Jobicy sets no limit).
 // `compat` is what the probe of 2026-12-16 saw (docs/proposals/mcp/providers.md): the server's
 // name, its reply framing, sign-in, how its search pages, and whether its terms could be read.
-// Connection tests compare against it (compat.js); a difference is shown for review, not trusted.
+// Connection tests compare against it (compat.ts); a difference is shown for review, not trusted.
 // A new preset needs documented terms, coverage the current set lacks, and someone to maintain
 // it (docs/proposals/mcp/providers.md, "Adding a provider"); none is added until the six are reviewed.
 
-export const PRESETS = [
+export interface Preset {
+  id: string;
+  name: string;
+  url: string;
+  audience: 'flag' | 'owner';
+  tools: string[];
+  reviewed: string[];
+  terms: string;
+  termsUrl: string;
+  attribution: string;
+  link: string;
+  cacheHours: number;
+  retentionDays: number;
+  geo: 'good' | 'medium' | 'weak';
+  compat: { server: string; transport: 'sse' | 'json'; auth: string; paging: string; terms: string; checked: string };
+}
+
+export const PRESETS: Preset[] = [
   {
     id: 'himalayas', name: 'Himalayas', url: 'https://mcp.himalayas.app/mcp', audience: 'flag',
     tools: ['search_jobs', 'get_job_details', 'search_companies', 'get_correct_country_name'],
@@ -78,4 +95,4 @@ export const PRESETS = [
  *  account, money, applications or another AI. */
 export const NEVER = /(^|_)(my|apply|application|applications|checkout|payment|pay|purchase|subscribe|billing|save|saved|skip|withdraw|update|delete|remove|post|create|send|message|messages|reply|submit|join|waitlist|feedback|generate|ask|prepare|login|auth|add|import|upload|mark|set|edit|use|start|cancel|invite|accept|decline|follow|verification|profile|account|inbox|notifications|conversation|conversations|documents?|headshots?)(_|$)/i;
 
-export const presetById = (id) => PRESETS.find((p) => p.id === id) ?? null;
+export const presetById = (id: string | null | undefined): Preset | null => PRESETS.find((p) => p.id === id) ?? null;

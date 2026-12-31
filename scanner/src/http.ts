@@ -1,12 +1,18 @@
 // Small fetch helpers: timeouts, a polite user agent, SSRF checks, and a concurrency pool.
 
+import type { LookupAddress } from 'node:dns';
 import dns from 'node:dns/promises';
 import http from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
+import type { LookupFunction } from 'node:net';
 import { Readable } from 'node:stream';
 import zlib from 'node:zlib';
-import { blockedAddress } from './addresses.js';
+import { blockedAddress } from './addresses.ts';
+import type { FetchOptions } from './types.ts';
+
+/** A checked URL. `address` is the public address to connect to; null for an IP literal. */
+export interface PublicUrl extends URL { address: LookupAddress | null }
 
 export const USER_AGENT =
   process.env.SCANNER_USER_AGENT ||
@@ -18,20 +24,22 @@ const MAX_REDIRECTS = 10;
 const MAX_JSON_BYTES = 64_000_000;
 
 export class HttpError extends Error {
-  constructor(status, url) {
+  declare status: number;
+  declare url: string;
+  constructor(status: number, url: string) {
     super(`HTTP ${status} for ${url}`);
     this.status = status;
     this.url = url;
   }
 }
 
-/** True for any address that is not a public one (addresses.js), with or without [brackets]. */
-export const isPrivateIp = (ip) => blockedAddress(String(ip ?? '').replace(/^\[|\]$/g, ''));
+/** True for any address that is not a public one (addresses.ts), with or without [brackets]. */
+export const isPrivateIp = (ip: string | null | undefined): boolean => blockedAddress(String(ip ?? '').replace(/^\[|\]$/g, ''));
 
 /** Checks a URL and resolves its host. Returns the URL; `address` is the checked public address to pin (null for IP literals). */
-export async function assertPublicUrl(rawUrl) {
-  let u;
-  try { u = new URL(rawUrl); } catch { throw new Error(`Invalid URL: ${rawUrl}`); }
+export async function assertPublicUrl(rawUrl: string): Promise<PublicUrl> {
+  let u: PublicUrl;
+  try { u = new URL(rawUrl) as PublicUrl; } catch { throw new Error(`Invalid URL: ${rawUrl}`); }
   if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error(`Blocked protocol: ${u.protocol}`);
   const host = u.hostname.replace(/^\[|\]$/g, '');
   if (host === 'localhost' || host.endsWith('.localhost')) throw new Error(`Blocked private host: ${host}`);
@@ -55,24 +63,24 @@ const NULL_BODY = new Set([101, 204, 205, 304]);
  * second DNS answer (rebinding) can never redirect the socket. Returns a fetch-style Response.
  * Does no checks of its own: call it only with a URL from assertPublicUrl (exported for tests).
  */
-export function sendPinned(u, { method = 'GET', body, headers = {}, signal } = {}) {
+export function sendPinned(u: PublicUrl, { method = 'GET', body, headers = {}, signal }: FetchOptions = {}): Promise<Response> {
   const addr = u.address;
-  const lookup = addr
+  const lookup: LookupFunction | undefined = addr
     ? (_h, opts, cb) => (opts?.all ? cb(null, [{ address: addr.address, family: addr.family }]) : cb(null, addr.address, addr.family))
     : undefined;
   const mod = u.protocol === 'https:' ? https : http;
-  const hdrs = { 'accept-encoding': 'gzip, deflate, br', ...headers };
+  const hdrs: Record<string, string | number> = { 'accept-encoding': 'gzip, deflate, br', ...headers };
   if (body != null) hdrs['content-length'] = Buffer.byteLength(body);
   return new Promise((resolve, reject) => {
     const req = mod.request(u, { method, headers: hdrs, signal, lookup }, (res) => {
       const out = new Headers();
       for (const [k, v] of Object.entries(res.headers)) out.set(k, Array.isArray(v) ? v.join(', ') : String(v));
-      if (method === 'HEAD' || NULL_BODY.has(res.statusCode)) {
+      if (method === 'HEAD' || NULL_BODY.has(res.statusCode!)) {
         res.resume();
         return resolve(new Response(null, { status: res.statusCode, headers: out }));
       }
       const enc = String(res.headers['content-encoding'] ?? '').trim().toLowerCase();
-      let stream = res;
+      let stream: Readable = res;
       if (enc === 'gzip' || enc === 'x-gzip' || enc === 'deflate') stream = res.pipe(zlib.createUnzip());
       else if (enc === 'br') stream = res.pipe(zlib.createBrotliDecompress());
       if (stream !== res) {
@@ -81,7 +89,7 @@ export function sendPinned(u, { method = 'GET', body, headers = {}, signal } = {
         stream.on('close', () => res.destroy());
       }
       try {
-        resolve(new Response(Readable.toWeb(stream), { status: res.statusCode, headers: out }));
+        resolve(new Response(Readable.toWeb(stream) as ReadableStream<Uint8Array>, { status: res.statusCode, headers: out }));
       } catch (err) {
         res.destroy();
         reject(err);
@@ -92,7 +100,7 @@ export function sendPinned(u, { method = 'GET', body, headers = {}, signal } = {
   });
 }
 
-async function request(url, { timeoutMs = 20000, headers = {}, method = 'GET', body } = {}) {
+async function request(url: string, { timeoutMs = 20000, headers = {}, method = 'GET', body }: FetchOptions = {}): Promise<{ res: Response; finalUrl: string }> {
   let current = url;
   const deadline = Date.now() + timeoutMs;
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
@@ -106,7 +114,7 @@ async function request(url, { timeoutMs = 20000, headers = {}, method = 'GET', b
     });
     if (res.status >= 300 && res.status < 400 && res.headers.get('location')) {
       await res.body?.cancel().catch(() => {});
-      current = new URL(res.headers.get('location'), current).href;
+      current = new URL(res.headers.get('location')!, current).href;
       if (res.status === 303 || ((res.status === 301 || res.status === 302) && method === 'POST')) {
         method = 'GET';
         body = undefined;
@@ -124,8 +132,8 @@ async function request(url, { timeoutMs = 20000, headers = {}, method = 'GET', b
 }
 
 /** Parses a JSON reply, refusing one larger than `maxBytes` once unpacked (exported for tests). */
-export async function readJson(res, url, maxBytes = MAX_JSON_BYTES) {
-  const chunks = [];
+export async function readJson(res: Response, url: string, maxBytes = MAX_JSON_BYTES): Promise<any> {
+  const chunks: Uint8Array[] = [];
   let size = 0;
   for await (const chunk of res.body ?? []) {
     size += chunk.byteLength;
@@ -135,13 +143,13 @@ export async function readJson(res, url, maxBytes = MAX_JSON_BYTES) {
   return JSON.parse(new TextDecoder().decode(Buffer.concat(chunks)));
 }
 
-export async function getJson(url, opts) {
+export async function getJson(url: string, opts?: FetchOptions): Promise<any> {
   const { res, finalUrl } = await request(url, { ...opts, headers: { accept: 'application/json', ...opts?.headers } });
   return readJson(res, finalUrl);
 }
 
 /** Returns { html, finalUrl }. Streams and cancels at maxBytes so huge pages cannot exhaust memory. */
-export async function getHtml(url, { maxBytes = 3_000_000, ...opts } = {}) {
+export async function getHtml(url: string, { maxBytes = 3_000_000, ...opts }: FetchOptions = {}): Promise<{ html: string; finalUrl: string }> {
   const { res, finalUrl } = await request(url, { ...opts, headers: { accept: 'text/html,*/*;q=0.8', ...opts?.headers } });
   const ctype = (res.headers.get('content-type') ?? '').toLowerCase();
   if (ctype && !/(text\/|html|xml|json)/.test(ctype)) {
@@ -173,8 +181,8 @@ export async function getHtml(url, { maxBytes = 3_000_000, ...opts } = {}) {
 }
 
 /** Runs fn over items with at most `limit` in flight. Results keep input order. */
-export async function pool(items, limit, fn) {
-  const results = new Array(items.length);
+export async function pool<T, R>(items: readonly T[], limit: number, fn: (item: T, index: number) => R | Promise<R>): Promise<R[]> {
+  const results: R[] = new Array(items.length);
   let next = 0;
   async function worker() {
     while (next < items.length) {
@@ -186,7 +194,7 @@ export async function pool(items, limit, fn) {
   return results;
 }
 
-export async function postJson(url, body, opts) {
+export async function postJson(url: string, body: unknown, opts?: FetchOptions): Promise<any> {
   const { res, finalUrl } = await request(url, {
     ...opts,
     method: 'POST',
@@ -197,7 +205,7 @@ export async function postJson(url, body, opts) {
 }
 
 /** POSTs a form (application/x-www-form-urlencoded) and reads JSON back. */
-export async function postFormJson(url, fields, opts) {
+export async function postFormJson(url: string, fields: Record<string, string>, opts?: FetchOptions): Promise<any> {
   const { res, finalUrl } = await request(url, {
     ...opts,
     method: 'POST',

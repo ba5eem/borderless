@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
+import type { Pool, PoolClient } from 'pg';
 
 // Return DATE columns as 'YYYY-MM-DD' strings instead of local-time Date objects.
 pg.types.setTypeParser(1082, (v) => v);
@@ -11,19 +12,19 @@ pg.types.setTypeParser(1082, (v) => v);
 const here = path.dirname(fileURLToPath(import.meta.url));
 const migrationsDir = path.join(here, '..', 'db', 'migrations');
 
-export function connect(connectionString = process.env.DATABASE_URL) {
+export function connect(connectionString: string | undefined = process.env.DATABASE_URL): Pool {
   if (!connectionString) throw new Error('DATABASE_URL is not set (for example postgres://borderless:pw@localhost/borderless)');
   const pool = new pg.Pool({ connectionString, max: 10 });
   // PostgreSQL closing a connection (a restart, a failover) emits 'error' on the pool for an idle
   // one and on the client for one in use. With no listener Node ends the process (#245); with one,
   // the query in progress fails and the next query opens a new connection.
-  const lost = (err) => console.error(`Database connection lost: ${err.message}`);
+  const lost = (err: Error) => console.error(`Database connection lost: ${err.message}`);
   pool.on('error', lost);
   pool.on('connect', (client) => client.on('error', () => {}));
   return pool;
 }
 
-export async function tx(pool, fn) {
+export async function tx<T>(pool: Pool, fn: (client: PoolClient) => Promise<T>): Promise<T> {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -44,15 +45,15 @@ const MIGRATE_LOCK = 4_202_601;
  * Applies db/migrations/*.sql in name order, each once, each in its own transaction. Holds an
  * advisory lock throughout, so two processes starting together apply each migration once.
  */
-export async function migrate(pool) {
+export async function migrate(pool: Pool): Promise<string[]> {
   const c = await pool.connect();
   try {
     await c.query('SELECT pg_advisory_lock($1)', [MIGRATE_LOCK]);
     try {
       await c.query('CREATE TABLE IF NOT EXISTS schema_migrations (name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())');
-      const done = new Set((await c.query('SELECT name FROM schema_migrations')).rows.map((r) => r.name));
+      const done = new Set((await c.query<{ name: string }>('SELECT name FROM schema_migrations')).rows.map((r) => r.name));
       const files = fs.readdirSync(migrationsDir).filter((f) => f.endsWith('.sql')).sort();
-      const applied = [];
+      const applied: string[] = [];
       for (const f of files) {
         if (done.has(f)) continue;
         const sql = fs.readFileSync(path.join(migrationsDir, f), 'utf8');

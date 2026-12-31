@@ -6,8 +6,66 @@
 //   { externalId, title, url, location, departments[], workplace ('remote'|'hybrid'|'onsite'|null),
 //     description (plain text, may be ''), postedAt (ISO string or null), raw }
 
-import { getJson, getHtml, postJson } from '../http.js';
-import { htmlToText, decodeEntities } from '../text.js';
+import { getJson, getHtml, postJson } from '../http.ts';
+import { htmlToText, decodeEntities } from '../text.ts';
+import type { IsoTime, StatusError, Workplace } from '../../../web/types.ts';
+import type { AdapterJobs, BoardJobs, BoardRef, Platform, ReadOptions } from '../types.ts';
+
+// What each platform sends, as far as it is read here. Everything is optional: job boards change
+// their feeds without notice.
+type Id = string | number;
+type Text = string | null;
+type Named = { name?: Text } | null;
+type Labelled = { label?: Text } | null;
+interface GreenhouseJob {
+  id?: Id; title?: Text; absolute_url?: Text; location?: Named; departments?: { name?: Text }[] | null; content?: Text;
+  first_published?: Text; updated_at?: Text; [more: string]: unknown;
+}
+interface LeverJob {
+  id?: Id; text?: Text; hostedUrl?: Text; lists?: { text?: Text; content?: Text }[] | null;
+  categories?: { location?: Text; allLocations?: Text[] | null; department?: Text; team?: Text; [more: string]: unknown } | null;
+  workplaceType?: Text; country?: Text; descriptionPlain?: Text; additionalPlain?: Text; createdAt?: number | string | null;
+}
+interface AshbyJob {
+  id?: Id; title?: Text; jobUrl?: Text; isListed?: boolean; location?: Text; secondaryLocations?: { location?: Text }[] | null;
+  department?: Text; team?: Text; workplaceType?: Text; isRemote?: boolean | null; descriptionPlain?: Text; descriptionHtml?: Text;
+  publishedAt?: Text; address?: unknown; employmentType?: Text; compensation?: { compensationTierSummary?: Text } | null;
+}
+interface WorkableJob {
+  id?: Id; shortcode?: Text; code?: Text; title?: Text; url?: Text; shortlink?: Text; application_url?: Text;
+  locations?: { hidden?: boolean; city?: Text; region?: Text; country?: Text }[] | null; city?: Text; state?: Text; country?: Text;
+  department?: Text; function?: Text; telecommuting?: boolean | null; workplace?: Text; description?: Text;
+  published_on?: Text; created_at?: Text; employment_type?: Text;
+}
+interface RecruiteeJob {
+  id?: Id; status?: Text; title?: Text; careers_url?: Text; location?: Text; locations?: { name?: Text }[] | null; department?: Text;
+  remote?: boolean | null; hybrid?: boolean | null; on_site?: boolean | null; description?: Text; requirements?: Text;
+  published_at?: Text; created_at?: Text; country_code?: Text;
+}
+interface SmartRecruitersJob {
+  id?: Id; name?: Text; department?: Labelled; function?: Labelled; releasedDate?: Text; typeOfEmployment?: Labelled;
+  location?: { fullLocation?: Text; city?: Text; region?: Text; country?: Text; remote?: boolean; hybrid?: boolean } | null;
+}
+interface BreezyJob {
+  id?: Id; friendly_id?: Text; name?: Text; url?: Text; department?: Text; published_date?: Text; type?: Named;
+  location?: { name?: Text; city?: Text; country?: Named; is_remote?: boolean } | null;
+}
+interface WorkdayJob { externalPath?: Text; title?: Text; locationsText?: Text; remoteType?: Text; bulletFields?: unknown; postedOn?: Text }
+interface RipplingJob { uuid?: Id; name?: Text; url?: Text; workLocation?: Labelled; department?: Labelled }
+interface BambooPlace { city?: Text; state?: Text; province?: Text; country?: Text }
+interface BambooJob {
+  id?: Id; jobOpeningName?: Text; location?: BambooPlace | null; atsLocation?: BambooPlace | null; departmentLabel?: Text;
+  isRemote?: boolean | null; locationType?: unknown; employmentStatusLabel?: Text;
+}
+interface PinpointJob {
+  id?: Id; title?: Text; url?: Text; location?: { city?: Text; name?: Text; province?: Text; country?: Text } | null;
+  job?: { department?: Named; division?: Named } | null; workplace_type?: Text; description?: Text; key_responsibilities?: Text;
+  skills_knowledge_expertise?: Text; benefits?: Text; compensation_visible?: boolean; compensation?: unknown; employment_type?: Text;
+}
+interface GemJob {
+  id?: Id; absolute_url?: Text; title?: Text; location?: Named; departments?: { name?: Text }[] | null; location_type?: Text;
+  content?: Text; first_published_at?: Text; created_at?: Text; updated_at?: Text;
+}
 
 // Tokens that show up in these URL shapes but are never a company's board.
 const NOT_A_TOKEN = new Set([
@@ -15,14 +73,14 @@ const NOT_A_TOKEN = new Set([
   'postings', 'j', 'static', 'wday', 'job', 'feed', 'careers-api', 'assets', 'cdn', 'app', 'help', 'support', 'blog', 'en', 'de', 'fr',
 ]);
 
-const isoOrNull = (v) => {
+const isoOrNull = (v: unknown): IsoTime | null => {
   if (v === null || v === undefined || v === '') return null;
   const d = new Date(typeof v === 'number' ? v : String(v));
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
 };
 
 // Hybrid is checked first: "Hybrid Remote" or "Remote / Hybrid" still asks for office days (#134).
-export const workplaceFrom = (v) => {
+export const workplaceFrom = (v: unknown): Workplace | null => {
   const s = String(v ?? '').toLowerCase();
   if (!s) return null;
   if (s.includes('hybrid')) return 'hybrid';
@@ -32,19 +90,19 @@ export const workplaceFrom = (v) => {
 };
 
 /** Placeholder parts some boards fill in ("BLANK,BLANK,Multiple Locations", #174) are dropped. */
-export function cleanLocation(v) {
+export function cleanLocation(v: unknown): string {
   const s = String(v ?? '');
-  const junk = (x) => /^(blank|null|undefined|n\/?a|-+)$/i.test(x.trim());
+  const junk = (x: string) => /^(blank|null|undefined|n\/?a|-+)$/i.test(x.trim());
   const parts = s.split(',');
   if (!parts.some(junk)) return s; // untouched unless there is a placeholder, so nothing else changes
   return parts.map((x) => x.trim()).filter((x) => x && !junk(x)).join(', ');
 }
 
-const uniq = (arr) => [...new Set(arr.filter(Boolean))];
+const uniq = (arr: (string | null | undefined)[]) => [...new Set(arr.filter(Boolean))] as string[];
 
 const WORKDAY_CAP = 2000;
 
-export const PLATFORMS = {
+export const PLATFORMS: Record<string, Platform> = {
   greenhouse: {
     label: 'Greenhouse',
     patterns: [
@@ -53,7 +111,7 @@ export const PLATFORMS = {
       /(?:job-boards|boards)(?:\.eu)?\.greenhouse\.io\/([A-Za-z0-9_-]+)/g,
     ],
     async fetchJobs(token) {
-      const data = await getJson(`https://boards-api.greenhouse.io/v1/boards/${token}/jobs?content=true`);
+      const data = await getJson(`https://boards-api.greenhouse.io/v1/boards/${token}/jobs?content=true`) as { jobs?: GreenhouseJob[] };
       return (data.jobs ?? []).map((j) => ({
         externalId: String(j.id),
         title: j.title,
@@ -75,11 +133,11 @@ export const PLATFORMS = {
       /jobs(?:\.eu)?\.lever\.co\/([A-Za-z0-9_.-]+)/g,
     ],
     async fetchJobs(token) {
-      let data;
+      let data: LeverJob[];
       try {
         data = await getJson(`https://api.lever.co/v0/postings/${token}?mode=json`);
       } catch (err) {
-        if (err.status !== 404) throw err;
+        if ((err as StatusError).status !== 404) throw err;
         data = await getJson(`https://api.eu.lever.co/v0/postings/${token}?mode=json`);
       }
       if (!Array.isArray(data)) return [];
@@ -108,7 +166,7 @@ export const PLATFORMS = {
       /jobs\.ashbyhq\.com\/([A-Za-z0-9_.%-]+)/g,
     ],
     async fetchJobs(token) {
-      const data = await getJson(`https://api.ashbyhq.com/posting-api/job-board/${encodeURIComponent(token)}?includeCompensation=true`);
+      const data = await getJson(`https://api.ashbyhq.com/posting-api/job-board/${encodeURIComponent(token)}?includeCompensation=true`) as { jobs?: AshbyJob[] };
       return (data.jobs ?? [])
         .filter((j) => j.isListed !== false)
         .map((j) => ({
@@ -137,7 +195,7 @@ export const PLATFORMS = {
       /\/\/([A-Za-z0-9-]+)\.workable\.com/g,
     ],
     async fetchJobs(token) {
-      const data = await getJson(`https://apply.workable.com/api/v1/widget/accounts/${token}?details=true`);
+      const data = await getJson(`https://apply.workable.com/api/v1/widget/accounts/${token}?details=true`) as { jobs?: WorkableJob[] };
       return (data.jobs ?? []).map((j) => {
         const locs = (j.locations ?? []).filter((l) => !l.hidden).map((l) => [l.city, l.region, l.country].filter(Boolean).join(', '));
         return {
@@ -159,7 +217,7 @@ export const PLATFORMS = {
     label: 'Recruitee',
     patterns: [/\/\/([A-Za-z0-9-]+)\.recruitee\.com/g],
     async fetchJobs(token) {
-      const data = await getJson(`https://${token}.recruitee.com/api/offers/`);
+      const data = await getJson(`https://${token}.recruitee.com/api/offers/`) as { offers?: RecruiteeJob[] };
       return (data.offers ?? [])
         .filter((j) => !j.status || j.status === 'published')
         .map((j) => ({
@@ -183,9 +241,9 @@ export const PLATFORMS = {
       /(?:careers|jobs)\.smartrecruiters\.com\/([A-Za-z0-9_-]+)/g,
     ],
     async fetchJobs(token) {
-      const out = [];
+      const out: AdapterJobs = [];
       for (let offset = 0; offset < 2000; offset += 100) {
-        const data = await getJson(`https://api.smartrecruiters.com/v1/companies/${token}/postings?limit=100&offset=${offset}`);
+        const data = await getJson(`https://api.smartrecruiters.com/v1/companies/${token}/postings?limit=100&offset=${offset}`) as { content?: SmartRecruitersJob[]; totalFound?: number };
         for (const j of data.content ?? []) {
           const l = j.location ?? {};
           out.push({
@@ -211,7 +269,7 @@ export const PLATFORMS = {
     label: 'Breezy HR',
     patterns: [/\/\/([A-Za-z0-9-]+)\.breezy\.hr/g],
     async fetchJobs(token) {
-      const data = await getJson(`https://${token}.breezy.hr/json`);
+      const data = await getJson(`https://${token}.breezy.hr/json`) as BreezyJob[];
       if (!Array.isArray(data)) return [];
       return data.map((j) => ({
         externalId: String(j.id ?? j.friendly_id),
@@ -235,7 +293,7 @@ export const PLATFORMS = {
     async fetchJobs(token) {
       const host = token.includes('.') ? token : `${token}.teamtailor.com`;
       const { html: xml } = await getHtml(`https://${host}/jobs.rss`);
-      const tag = (s, name) => {
+      const tag = (s: string, name: string) => {
         const m = s.match(new RegExp(`<${name}(?:\\s[^>]*)?>([\\s\\S]*?)</${name}>`));
         return m ? decodeEntities(m[1].replace(/^<!\[CDATA\[|\]\]>$/g, '')).trim() : '';
       };
@@ -263,13 +321,13 @@ export const PLATFORMS = {
       const [hostPart, site] = token.split('/');
       const tenant = hostPart.split('.')[0];
       const base = `https://${hostPart}.myworkdayjobs.com`;
-      const out = [];
+      const out: AdapterJobs = [];
       let total = Infinity;
       let read = 0; // rows seen, the unusable ones too, so that one of those does not look like a cut
       // Big employers list thousands of roles; 100 pages (2,000 jobs) is the cap per night.
       // Workday itself never reports a total above 2,000, so reaching it means "or more" (#238).
       for (let offset = 0; offset < WORKDAY_CAP; offset += 20) {
-        const data = await post(`${base}/wday/cxs/${tenant}/${site}/jobs`, { limit: 20, offset, searchText: '', appliedFacets: {} });
+        const data = await post(`${base}/wday/cxs/${tenant}/${site}/jobs`, { limit: 20, offset, searchText: '', appliedFacets: {} }) as { jobPostings?: WorkdayJob[]; total?: number };
         const page = data.jobPostings ?? [];
         read += page.length;
         for (const j of page) {
@@ -308,10 +366,10 @@ export const PLATFORMS = {
       /ats\.rippling\.com\/([A-Za-z0-9_-]+)/g,
     ],
     async fetchJobs(token) {
-      const data = await getJson(`https://api.rippling.com/platform/api/ats/v1/board/${token}/jobs`);
+      const data = await getJson(`https://api.rippling.com/platform/api/ats/v1/board/${token}/jobs`) as RipplingJob[];
       if (!Array.isArray(data)) return [];
       // The feed repeats a job once per location; merge them.
-      const byId = new Map();
+      const byId = new Map<Id | undefined, { j: RipplingJob; locs: string[] }>();
       for (const j of data) {
         const prev = byId.get(j.uuid);
         const loc = j.workLocation?.label;
@@ -336,9 +394,9 @@ export const PLATFORMS = {
     label: 'BambooHR',
     patterns: [/(?<![A-Za-z0-9-])([A-Za-z0-9-]+)\.bamboohr\.com/g],
     async fetchJobs(token) {
-      const data = await getJson(`https://${token}.bamboohr.com/careers/list`);
+      const data = await getJson(`https://${token}.bamboohr.com/careers/list`) as { result?: BambooJob[] };
       return (data.result ?? []).map((j) => {
-        const l = j.atsLocation ?? j.location ?? {};
+        const l: BambooPlace = j.atsLocation ?? j.location ?? {};
         const location = [l.city, l.state ?? l.province, l.country].filter(Boolean).join(', ');
         return {
           externalId: String(j.id),
@@ -360,7 +418,7 @@ export const PLATFORMS = {
     label: 'Pinpoint',
     patterns: [/\/\/([A-Za-z0-9-]+)\.pinpointhq\.com/g],
     async fetchJobs(token) {
-      const data = await getJson(`https://${token}.pinpointhq.com/postings.json`);
+      const data = await getJson(`https://${token}.pinpointhq.com/postings.json`) as { data?: PinpointJob[] };
       return (data.data ?? []).map((j) => ({
         externalId: String(j.id),
         title: j.title,
@@ -382,7 +440,7 @@ export const PLATFORMS = {
       /jobs\.gem\.com\/([A-Za-z0-9_-]+)/g,
     ],
     async fetchJobs(token) {
-      const data = await getJson(`https://api.gem.com/job_board/v0/${token}/job_posts/`);
+      const data = await getJson(`https://api.gem.com/job_board/v0/${token}/job_posts/`) as GemJob[];
       if (!Array.isArray(data)) return [];
       return data.map((j) => ({
         externalId: String(j.id ?? j.absolute_url),
@@ -403,7 +461,7 @@ export const PLATFORMS = {
     patterns: [/feed\.homerun\.co\/([A-Za-z0-9-]+)/g],
     async fetchJobs(token) {
       const { html: xml } = await getHtml(`https://feed.homerun.co/${token}`);
-      const tag = (s, name) => {
+      const tag = (s: string, name: string) => {
         const m = s.match(new RegExp(`<${name}[^>]*>([\\s\\S]*?)</${name}>`));
         return m ? decodeEntities(m[1].replace(/^\s*<!\[CDATA\[|\]\]>\s*$/g, '')).trim() : '';
       };
@@ -422,9 +480,12 @@ export const PLATFORMS = {
   },
 };
 
+/** A board as read: how many jobs it has, and whether some were left out, are always known. */
+export type ReadJobs = BoardJobs & { total: number; truncated: boolean };
+
 /** Finds every (platform, token) pair referenced in a URL or a block of HTML. */
-export function findBoards(text) {
-  const found = new Map();
+export function findBoards(text: string | null | undefined): BoardRef[] {
+  const found = new Map<string, BoardRef>();
   if (!text) return [];
   // Pages embed links inside JSON, so slashes arrive as \/ or \u002F.
   text = text.replace(/\\u002F/gi, '/').replace(/\\\//g, '/');
@@ -432,7 +493,7 @@ export function findBoards(text) {
     for (const re of def.patterns) {
       re.lastIndex = 0;
       for (const m of text.matchAll(re)) {
-        let token;
+        let token: string;
         try { token = decodeURIComponent(m.slice(1).filter(Boolean).join('/')).replace(/[.]+$/, ''); } catch { continue; }
         if (!token || NOT_A_TOKEN.has(token.toLowerCase())) continue;
         // An encoded slash, ? or # in a link must not send the read to another address on the platform (#310).
@@ -451,11 +512,11 @@ export function findBoards(text) {
  * Reads a board. With { preview: true }, platforms that page (Workday) read only the first
  * page and report the board's full count as `.total`; others ignore it.
  */
-export async function fetchJobs(platform, token, opts = {}) {
+export async function fetchJobs(platform: string, token: string, opts: ReadOptions = {}): Promise<ReadJobs> {
   const def = PLATFORMS[platform];
   if (!def) throw new Error(`Unknown platform ${platform}`);
   const jobs = await def.fetchJobs(token, opts);
-  const valid = jobs.filter((j) => j.externalId && j.title);
+  const valid = jobs.filter((j) => j.externalId && j.title) as ReadJobs;
   for (const j of valid) j.location = cleanLocation(j.location);
   valid.total = jobs.total ?? valid.length;
   // True when the platform listed more jobs than were read (Workday and SmartRecruiters stop at 2,000).

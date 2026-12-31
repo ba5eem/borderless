@@ -1,12 +1,24 @@
 // Finds, for each company, a page about how it works (its culture link, issue #66), its news
 // and release feeds (issue #67) and where its headquarters is (issue #64). Writes
-// data/company_links.json; sync.js loads it into companies.links. Run weekly; no AI involved.
+// data/company_links.json; sync.ts loads it into companies.links. Run weekly; no AI involved.
 //   culture  the company site's own culture / values / handbook / "life at" page
 //   feeds    RSS or Atom feeds the site announces (blog, news, changelog, releases)
 //   hq       { city, country, lat, lon } from Wikidata, matched by the company's website
 
-import { getHtml, postFormJson } from './http.js';
-import { decodeEntities } from './text.js';
+import { getHtml, postFormJson } from './http.ts';
+import { decodeEntities } from './text.ts';
+import type { Day } from '../../web/types.ts';
+
+interface Anchor { url: string; text: string; path: string }
+/** An item of an RSS or Atom feed. */
+export interface FeedItem { title: string; url: string; published: Day | null }
+/** What enrichSite finds. */
+export interface SiteLinks { culture: string | null; feeds: string[]; error?: string }
+/** A company's headquarters as Wikidata has it. */
+export interface FoundHeadquarters { city: string | null; country: string | null; lat: number | null; lon: number | null; wikidata: string }
+type Cell = { value: string };
+/** A row of the Wikidata answer. Only site and item are always there. */
+interface WikidataRow { site: Cell; item: Cell; hqLabel?: Cell; countryLabel?: Cell; hqCountryLabel?: Cell; coord?: Cell; hqCoord?: Cell; countryCoord?: Cell }
 
 const CULTURE = [
   // Best first: a page about how the company works beats a generic about page.
@@ -15,15 +27,15 @@ const CULTURE = [
 ];
 const CULTURE_PATH = [/\/(culture|values|our-values|company-values|handbook|manifesto|how-we-work|life-at[\w-]*|working-at[\w-]*|team-culture)\/?$/i, /\/(about|about-us|company|our-story|who-we-are)\/?$/i];
 
-const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
-const site = (h) => h.split('.').slice(-2).join('.');
+const host = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
+const site = (h: string) => h.split('.').slice(-2).join('.');
 
-function anchors(html, base) {
-  const out = [];
+function anchors(html: string, base: string): Anchor[] {
+  const out: Anchor[] = [];
   for (const m of html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)) {
     const href = /\bhref\s*=\s*["']([^"']+)["']/i.exec(m[1])?.[1];
     if (!href || href.startsWith('#') || /^(mailto|tel|javascript):/i.test(href)) continue;
-    let url;
+    let url: URL;
     try { url = new URL(decodeEntities(href), base); } catch { continue; }
     if (!/^https?:$/.test(url.protocol)) continue;
     url.hash = '';
@@ -34,7 +46,7 @@ function anchors(html, base) {
 }
 
 /** The site's culture page (or failing that, its about page), or null. */
-export function cultureLink(html, baseUrl) {
+export function cultureLink(html: string, baseUrl: string): string | null {
   const s = site(host(baseUrl));
   const own = anchors(html, baseUrl).filter((a) => site(host(a.url)) === s && a.text.length <= 40 && !/\b(blog|careers?|jobs?)\b/i.test(a.path));
   for (let i = 0; i < CULTURE.length; i++) {
@@ -47,8 +59,8 @@ export function cultureLink(html, baseUrl) {
 }
 
 /** RSS / Atom feeds announced with <link rel="alternate">. */
-export function announcedFeeds(html, baseUrl) {
-  const out = [];
+export function announcedFeeds(html: string, baseUrl: string): string[] {
+  const out: string[] = [];
   for (const m of html.matchAll(/<link\b([^>]*)>/gi)) {
     const a = m[1];
     if (!/\brel\s*=\s*["']?alternate/i.test(a) || !/application\/(rss|atom)\+xml/i.test(a)) continue;
@@ -60,22 +72,22 @@ export function announcedFeeds(html, baseUrl) {
 }
 
 /** Links to the site's blog, news, changelog or release notes. */
-export function newsPages(html, baseUrl) {
+export function newsPages(html: string, baseUrl: string): string[] {
   const s = site(host(baseUrl));
   const hits = anchors(html, baseUrl).filter((a) => site(host(a.url)) === s
     && /^\/?(blog|news|newsroom|press|changelog|releases?|release-notes|updates|whats-new)\/?$/i.test(a.path.replace(/^\/[a-z]{2}(-[a-z]{2})?\//i, '/')));
   return [...new Set(hits.map((a) => a.url))].slice(0, 3);
 }
 
-const tag = (xml, name) => {
+const tag = (xml: string, name: string) => {
   const m = new RegExp(`<${name}\\b[^>]*>([\\s\\S]*?)</${name}>`, 'i').exec(xml);
   return m ? decodeEntities(m[1].replace(/^\s*<!\[CDATA\[([\s\S]*?)\]\]>\s*$/, '$1')).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim() : null;
 };
 
 /** Items of an RSS or Atom feed: [{ title, url, published }] (published as YYYY-MM-DD or null). */
-export function parseFeed(xml, feedUrl) {
+export function parseFeed(xml: string, feedUrl: string): FeedItem[] | null {
   if (!/<(rss|feed|rdf:RDF)\b/i.test(xml)) return null;
-  const items = [];
+  const items: FeedItem[] = [];
   for (const m of xml.matchAll(/<(item|entry)\b[^>]*>([\s\S]*?)<\/\1>/gi)) {
     const body = m[2];
     const title = tag(body, 'title');
@@ -94,7 +106,7 @@ export function parseFeed(xml, feedUrl) {
 
 const COMMON_FEEDS = ['/feed', '/blog/feed', '/rss.xml', '/blog/rss.xml', '/feed.xml', '/blog/feed.xml', '/atom.xml', '/index.xml', '/blog/index.xml'];
 
-async function isFeed(url) {
+async function isFeed(url: string) {
   try {
     const { html } = await getHtml(url, { maxBytes: 400_000, timeoutMs: 10000 });
     return (parseFeed(html, url)?.length ?? 0) > 0;
@@ -102,18 +114,18 @@ async function isFeed(url) {
 }
 
 /** Culture link and feeds for one company. */
-export async function enrichSite(company) {
-  const out = { culture: null, feeds: [] };
+export async function enrichSite(company: { website?: string | null }): Promise<SiteLinks> {
+  const out: SiteLinks = { culture: null, feeds: [] };
   if (!company.website) return out;
-  let html, finalUrl;
+  let html: string, finalUrl: string;
   try {
     ({ html, finalUrl } = await getHtml(company.website, { timeoutMs: 15000 }));
   } catch (err) {
-    out.error = String(err.message).slice(0, 200);
+    out.error = String((err as Error).message).slice(0, 200);
     return out;
   }
   out.culture = cultureLink(html, finalUrl);
-  const feeds = new Set(announcedFeeds(html, finalUrl));
+  const feeds = new Set<string>(announcedFeeds(html, finalUrl));
   // A feed announced on the blog or changelog page, if the front page has none.
   if (!feeds.size) {
     for (const p of newsPages(html, finalUrl)) {
@@ -132,7 +144,7 @@ export async function enrichSite(company) {
   }
   // Keep feeds on the company's own site, at most three.
   const s = site(host(finalUrl));
-  const twin = (f) => f.replace(/\.(xml|atom|rss)$/, '');
+  const twin = (f: string) => f.replace(/\.(xml|atom|rss)$/, '');
   out.feeds = [...feeds].filter((f) => site(host(f)) === s || /(substack|medium|ghost|github)\.(com|io)$/.test(host(f)))
     .filter((f, i, all) => all.findIndex((g) => twin(g) === twin(f)) === i) // an .atom twin of an .rss feed
     .slice(0, 3);
@@ -140,11 +152,11 @@ export async function enrichSite(company) {
 }
 
 /** Website spellings to look up on Wikidata (it stores whichever the editor typed). */
-export function websiteVariants(url) {
-  let u;
+export function websiteVariants(url: string): string[] {
+  let u: URL;
   try { u = new URL(url); } catch { return []; }
   const h = u.hostname.replace(/^www\./, '');
-  const out = [];
+  const out: string[] = [];
   for (const scheme of ['https', 'http']) for (const w of ['', 'www.']) for (const slash of ['', '/']) out.push(`${scheme}://${w}${h}${slash}`);
   return out;
 }
@@ -152,11 +164,11 @@ export function websiteVariants(url) {
 const WIKIDATA = 'https://query.wikidata.org/sparql';
 
 /** { companyId: { city, country, lat, lon, wikidata } } for the companies Wikidata knows. */
-export async function headquarters(companies, { batch = 25 } = {}) {
-  const bySite = new Map();
+export async function headquarters(companies: { id: string; website?: string | null }[], { batch = 25 }: { batch?: number } = {}): Promise<Record<string, FoundHeadquarters>> {
+  const bySite = new Map<string, string>();
   for (const c of companies) for (const v of websiteVariants(c.website ?? '')) bySite.set(v, c.id);
   const sites = [...bySite.keys()];
-  const found = {};
+  const found: Record<string, FoundHeadquarters> = {};
   for (let i = 0; i < sites.length; i += batch * 8) {
     const chunk = sites.slice(i, i + batch * 8);
     const query = `SELECT ?site ?item ?hqLabel ?countryLabel ?hqCountryLabel ?coord ?hqCoord ?countryCoord WHERE {
@@ -166,21 +178,21 @@ export async function headquarters(companies, { batch = 25 } = {}) {
       OPTIONAL { ?item wdt:P17 ?country . OPTIONAL { ?country wdt:P625 ?countryCoord } }
       SERVICE wikibase:label { bd:serviceParam wikibase:language "en". }
     }`;
-    let rows;
+    let rows: WikidataRow[];
     try {
       // POST: a batch of website spellings is too long for a GET address.
-      const res = await postFormJson(WIKIDATA, { query, format: 'json' }, { timeoutMs: 60000, headers: { accept: 'application/sparql-results+json' } });
+      const res = await postFormJson(WIKIDATA, { query, format: 'json' }, { timeoutMs: 60000, headers: { accept: 'application/sparql-results+json' } }) as { results: { bindings: WikidataRow[] } };
       await new Promise((r) => setTimeout(r, 1000)); // be gentle with the public endpoint
       rows = res.results.bindings;
     } catch (err) {
-      console.error(`wikidata batch ${i / (batch * 8)} failed: ${err.message}`);
+      console.error(`wikidata batch ${i / (batch * 8)} failed: ${(err as Error).message}`);
       continue;
     }
     for (const r of rows) {
-      const id = bySite.get(r.site.value);
+      const id = bySite.get(r.site.value)!;
       const point = (r.coord ?? r.hqCoord ?? r.countryCoord)?.value;
       const m = point && /Point\(([-\d.]+) ([-\d.]+)\)/.exec(point);
-      const cand = {
+      const cand: FoundHeadquarters = {
         city: r.hqLabel?.value && !/^Q\d+$/.test(r.hqLabel.value) ? r.hqLabel.value : null,
         country: r.hqCountryLabel?.value ?? r.countryLabel?.value ?? null,
         lat: m ? Math.round(Number(m[2]) * 100) / 100 : null,
@@ -188,7 +200,7 @@ export async function headquarters(companies, { batch = 25 } = {}) {
         wikidata: r.item.value.replace('http://www.wikidata.org/entity/', ''),
       };
       if (cand.lat === null || !cand.country) continue;
-      const score = (x) => (x.city ? 2 : 0) + (x.country ? 1 : 0);
+      const score = (x: FoundHeadquarters) => (x.city ? 2 : 0) + (x.country ? 1 : 0);
       if (!found[id] || score(cand) > score(found[id])) found[id] = cand;
     }
   }

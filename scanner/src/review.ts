@@ -13,16 +13,130 @@
 // from before the queue. review_items remembers when each problem was first seen and what the
 // owner decided (corrected, verified, deferred), with the evidence before a correction.
 
-import { slug, BadInput, NotFound, Conflict, newCompanyRecord } from './admin.js';
-import { applyOverride, boardEntry } from './discover.js';
-import { isHomepage } from './pageroles.js';
-import { BLOCKED } from './curate.js';
-import { scanDay } from './scan.js';
-import { getHtml, pool } from './http.js';
-import { REASONS as REPORT_REASONS } from './reports.js';
+import { slug, BadInput, NotFound, Conflict, newCompanyRecord } from './admin.ts';
+import { applyOverride, boardEntry } from './discover.ts';
+import { isHomepage } from './pageroles.ts';
+import { BLOCKED } from './curate.ts';
+import { scanDay } from './scan.ts';
+import { getHtml, pool } from './http.ts';
+import { REASONS as REPORT_REASONS } from './reports.ts';
+import type { NewCompanyInput, WorldwideInput } from './admin.ts';
+import type { Discovery } from './discover.ts';
+import type { BoardEntry, BoardOverride, CompanyLinks, FetchOptions, Pool, SeedCompany } from './types.ts';
+import type { Day, IsoTime, WorldwideLabel } from '../../web/types.ts';
 
-export const KINDS = ['employer', 'import', 'evidence', 'board', 'page', 'culture', 'report'];
-export const RESOLUTIONS = ['corrected', 'verified', 'rechecked', 'wont_fix'];
+export type ReviewKind = 'employer' | 'import' | 'evidence' | 'board' | 'page' | 'culture' | 'report';
+export type Resolution = 'corrected' | 'verified' | 'rechecked' | 'wont_fix';
+/** What the last check of a research find's own site said. */
+export type CheckState = 'unchecked' | 'checking' | 'confirmed' | 'guess' | 'no_source' | 'unreachable';
+/** A row of employer_candidates. */
+export interface CandidateRow {
+  id: string;
+  name: string;
+  website: string;
+  host: string;
+  status: 'pending' | 'approved' | 'rejected';
+  check_state: CheckState;
+  discovery: BoardEntry | null;
+  last_error: string | null;
+  checks: number;
+  checked_at: Date | null;
+  next_check_at: Date | null;
+  seen: number;
+  first_seen: Date;
+  last_seen: Date;
+  decided_at: Date | null;
+  reason: string | null;
+  company_id: string | null;
+}
+/** A row of review_items. */
+export interface ReviewRow {
+  key: string;
+  kind: ReviewKind;
+  company_id: string | null;
+  state: 'open' | 'deferred' | 'resolved';
+  signature: string | null;
+  defer_until: Day | null;
+  resolution: string | null;
+  note: string | null;
+  previous: unknown;
+  detail: CultureFailure | null;
+  opened_at: Date;
+  resolved_at: Date | null;
+  updated_at: Date;
+}
+interface CultureFailure { url: string; error: string; on: Day }
+export interface CompanyRef { id?: string; name: string; website?: string | null }
+/** One problem in the queue, as found now. */
+export interface ReviewItem {
+  key: string;
+  kind: ReviewKind;
+  companyId: string | null;
+  candidateId?: string;
+  cause: string;
+  title: string;
+  company: CompanyRef | null;
+  companies?: CompanyRef[];
+  detail: string;
+  warning?: string;
+  sources: { label: string; url?: string | null }[];
+  issue?: { number: number; url: string } | null;
+  canApprove?: boolean;
+  since: Day | null;
+  /** What the problem looks like now: a resolved one with another signature comes back. */
+  signature: string;
+  weight: number;
+  current?: { status?: string | null; confidence?: string | null; culture?: string | null };
+}
+export type OpenItem = ReviewItem & { openedAt: Day; note: string | null };
+export type DeferredItem = OpenItem & { deferUntil: Day };
+export interface ReviewGroup { kind: ReviewKind; cause: string; items: OpenItem[] }
+export interface CultureJob { startedAt: IsoTime; done: number; total: number; broken: number; error?: string }
+interface Settlement {
+  state?: ReviewRow['state'];
+  resolution?: string | null;
+  note?: string | null;
+  signature?: string | null;
+  previous?: unknown;
+  deferUntil?: Day | null;
+}
+/** What the review queue needs of the admin (admin.ts). */
+export interface ReviewOptions {
+  discover: (company: SeedCompany) => Promise<Discovery>;
+  sync: (db: Pool) => Promise<unknown>;
+  note: (action: string, target: string | null, detail?: unknown) => Promise<unknown>;
+  edit: (id: string, patch: Record<string, unknown>) => Promise<void>;
+  addRecord: (record: SeedCompany, discovery?: BoardEntry | null) => Promise<{ id: string; done: Promise<void> }>;
+  taken: (id: string) => Promise<boolean>;
+  recheck: (id: string) => Promise<{ id: string; done: Promise<void> }>;
+  setWorldwide: (id: string, input: WorldwideInput) => Promise<unknown>;
+  readOverrides?: () => Record<string, BoardOverride>;
+  fetchPage?: (url: string, opts?: FetchOptions) => Promise<{ finalUrl: string }>;
+  now?: () => Date;
+  log?: (message: unknown) => void;
+}
+/** A filed listing report with what is known of its posting; all of that is null for a role from elsewhere. */
+interface ReportRow {
+  id: string;
+  reason: string;
+  note: string;
+  title: string | null;
+  issue_number: number | null;
+  issue_url: string | null;
+  created_at: Date;
+  posting_id: string | null;
+  posting_title: string | null;
+  posting_url: string | null;
+  closed_on: Day | null;
+  workplace: string | null;
+  location: string | null;
+  company_id: string | null;
+  owner_label: WorldwideLabel | null;
+}
+export type Review = ReturnType<typeof createReview>;
+
+export const KINDS: ReviewKind[] = ['employer', 'import', 'evidence', 'board', 'page', 'culture', 'report'];
+export const RESOLUTIONS: Resolution[] = ['corrected', 'verified', 'rechecked', 'wont_fix'];
 const RETRY_DAYS = [1, 3, 7, 14];
 const MAX_DEFER_DAYS = 180;
 const FRESH_FROM = '2024-01-01';
@@ -33,12 +147,12 @@ const CONFLICT_FLAGS = new Set([
   'large_enterprise_remote_roles_often_country_specific',
 ]);
 
-export const hostOf = (u) => { try { return new URL(u).hostname.toLowerCase().replace(/^www\./, ''); } catch { return null; } };
-const day = (d) => (d ? new Date(d).toISOString().slice(0, 10) : null);
-const text = (v, max) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max) : '');
+export const hostOf = (u: string | null | undefined) => { try { return new URL(u!).hostname.toLowerCase().replace(/^www\./, ''); } catch { return null; } };
+const day = (d: Date | string | null | undefined): Day | null => (d ? new Date(d).toISOString().slice(0, 10) : null);
+const text = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max) : '');
 
 /** The root cause of a board or page failure, from its last error. */
-export function failureCause(error, status = null) {
+export function failureCause(error: string | null | undefined, status: string | null = null) {
   const e = String(error ?? '');
   if (status === 'suspect_empty') return 'Board reads empty';
   if (status === 'suspect_drop') return 'Board lost most of its roles';
@@ -54,7 +168,7 @@ export function failureCause(error, status = null) {
  * What a check of a research find's own site says: confirmed (a board or careers page found from
  * its site), guess (only a board guessed from its name), unreachable, or no_source.
  */
-export function candidateState(entry) {
+export function candidateState(entry: BoardEntry): 'confirmed' | 'guess' | 'unreachable' | 'no_source' {
   const own = (entry.boards ?? []).filter((b) => b.found_via !== 'name_probe');
   const page = entry.careers_page;
   if (own.length || (page && !isHomepage(page.final_url || page.url))) return 'confirmed';
@@ -64,7 +178,7 @@ export function candidateState(entry) {
 }
 
 /** Why a company's worldwide evidence is weak, or null when it is fine (#162). */
-export function evidenceProblem(seed) {
+export function evidenceProblem(seed: Pick<SeedCompany, 'worldwide_hiring' | 'data_quality_flags'> | null | undefined) {
   const wh = seed?.worldwide_hiring ?? {};
   if (wh.owner_check) return null;
   if ((seed?.data_quality_flags ?? []).some((f) => CONFLICT_FLAGS.has(f))) return 'Sources disagree';
@@ -73,13 +187,13 @@ export function evidenceProblem(seed) {
   return null;
 }
 
-export function createReview(db, { discover, sync, note, edit, addRecord, taken, recheck, setWorldwide, readOverrides = () => ({}), fetchPage = getHtml, now = () => new Date(), log = console.error } = {}) {
-  const checking = new Set(); // candidate ids being checked
-  let cultureJob = null, lastCultureJob = null;
+export function createReview(db: Pool, { discover, sync, note, edit, addRecord, taken, recheck, setWorldwide, readOverrides = () => ({}), fetchPage = getHtml, now = () => new Date(), log = console.error }: ReviewOptions = {} as ReviewOptions) {
+  const checking = new Set<string>(); // candidate ids being checked
+  let cultureJob: CultureJob | null = null, lastCultureJob: (CultureJob & { finishedAt: IsoTime }) | null = null;
 
   // ---------- employers research found (#144) ----------
-  async function candidate(id) {
-    const { rows: [c] } = await db.query('SELECT * FROM employer_candidates WHERE id = $1', [id]);
+  async function candidate(id: string) {
+    const { rows: [c] } = await db.query<CandidateRow>('SELECT * FROM employer_candidates WHERE id = $1', [id]);
     if (!c) throw new NotFound('No such employer in the queue');
     return c;
   }
@@ -88,14 +202,14 @@ export function createReview(db, { discover, sync, note, edit, addRecord, taken,
    * Queues an employer research found, or counts it again if it is already known. Only the name
    * and website are taken. Returns { id, state }: queued (new), pending, approved or rejected.
    */
-  async function queueCandidate(input) {
+  async function queueCandidate(input: Pick<NewCompanyInput, 'name' | 'website'> | null | undefined): Promise<{ id: string; state: string; done?: Promise<string> }> {
     const name = text(input?.name, 120);
     const id = slug(name);
     const website = (() => { try { const u = new URL(String(input?.website)); return /^https?:$/.test(u.protocol) ? u.origin + '/' : null; } catch { return null; } })();
     const host = website && hostOf(website);
     if (!id) throw new BadInput('Name needs at least one letter or digit');
     if (!host) throw new BadInput('Website is not a URL');
-    const again = () => db.query(
+    const again = () => db.query<{ id: string; status: string }>(
       `UPDATE employer_candidates SET seen = seen + 1, last_seen = now() WHERE id = $1 OR host = $2 RETURNING id, status`, [id, host],
     );
     let { rows: [hit] } = await again();
@@ -110,15 +224,15 @@ export function createReview(db, { discover, sync, note, edit, addRecord, taken,
   }
 
   /** Checks a queued employer's own site in the background. */
-  function startCandidateCheck(id) {
+  function startCandidateCheck(id: string) {
     if (checking.has(id)) throw new Conflict('Already checking this employer');
     checking.add(id);
     const done = (async () => {
       const c = await candidate(id);
       await db.query(`UPDATE employer_candidates SET check_state = 'checking' WHERE id = $1`, [id]);
       const record = newCompanyRecord({ name: c.name, website: c.website }, scanDay());
-      let r;
-      try { r = await discover(record); } catch (err) { r = { boards: [], page: null, errors: [`discovery failed: ${err.message}`] }; }
+      let r: Discovery;
+      try { r = await discover(record); } catch (err) { r = { boards: [], page: null, errors: [`discovery failed: ${(err as Error).message}`] }; }
       r = await applyOverride(r, readOverrides()[id]);
       const entry = boardEntry(record, r, scanDay());
       const state = candidateState(entry);
@@ -143,15 +257,15 @@ export function createReview(db, { discover, sync, note, edit, addRecord, taken,
 
   /** Checks again the pending employers whose retry is due (the hourly job calls this). */
   async function retryDue({ limit = 20 } = {}) {
-    const { rows } = await db.query(
+    const { rows } = await db.query<{ id: string }>(
       `SELECT id FROM employer_candidates WHERE status = 'pending' AND check_state <> 'checking' AND next_check_at <= now() ORDER BY next_check_at LIMIT $1`, [limit],
     );
-    const states = [];
+    const states: string[] = [];
     for (const r of rows) if (!checking.has(r.id)) states.push(await startCandidateCheck(r.id).done);
     return { checked: states.length, confirmed: states.filter((s) => s === 'confirmed').length };
   }
 
-  async function recheckCandidate(id) {
+  async function recheckCandidate(id: string) {
     const c = await candidate(id);
     if (c.status !== 'pending') throw new Conflict('Only a pending employer is checked');
     const r = startCandidateCheck(id);
@@ -160,7 +274,7 @@ export function createReview(db, { discover, sync, note, edit, addRecord, taken,
   }
 
   /** Puts a confirmed employer on the public list. Approving twice makes one company. */
-  async function approve(id, input = {}) {
+  async function approve(id: string, input: { reason?: unknown } = {}) {
     const reason = text(input.reason, 500);
     const c = await candidate(id);
     if (c.status === 'approved') return { id, companyId: c.company_id, already: true };
@@ -195,7 +309,7 @@ export function createReview(db, { discover, sync, note, edit, addRecord, taken,
     }
   }
 
-  async function reject(id, input = {}) {
+  async function reject(id: string, input: { reason?: unknown } = {}) {
     const reason = text(input.reason, 500);
     if (!reason) throw new BadInput('Say why it is rejected');
     const c = await candidate(id);
@@ -206,7 +320,7 @@ export function createReview(db, { discover, sync, note, edit, addRecord, taken,
   }
 
   /** Takes a rejected employer back into the queue and checks it again. */
-  async function reopen(id) {
+  async function reopen(id: string) {
     const { rowCount } = await db.query(
       `UPDATE employer_candidates SET status = 'pending', decided_at = NULL, reason = NULL, next_check_at = now() WHERE id = $1 AND status = 'rejected'`, [id],
     );
@@ -216,7 +330,7 @@ export function createReview(db, { discover, sync, note, edit, addRecord, taken,
   }
 
   /** The owner added a company by hand: a pending research find of it is settled. */
-  async function settleCandidates(record) {
+  async function settleCandidates(record: SeedCompany) {
     await db.query(
       `UPDATE employer_candidates SET status = 'approved', decided_at = now(), reason = 'Added by hand', company_id = $1, next_check_at = NULL
         WHERE status = 'pending' AND (id = $1 OR host = $2)`, [record.id, hostOf(record.website)],
@@ -224,8 +338,8 @@ export function createReview(db, { discover, sync, note, edit, addRecord, taken,
   }
 
   /** A research import from before the queue, reviewed: it follows the usual rules from now on. */
-  async function confirmImport(companyId) {
-    const { rows: [e] } = await db.query('SELECT added FROM company_edits WHERE company_id = $1 AND added IS NOT NULL', [companyId]);
+  async function confirmImport(companyId: string) {
+    const { rows: [e] } = await db.query<{ added: SeedCompany }>('SELECT added FROM company_edits WHERE company_id = $1 AND added IS NOT NULL', [companyId]);
     if (!e || !String(e.added.added_via ?? '').startsWith('research')) throw new NotFound('Not a research import');
     await edit(companyId, { added: { ...e.added, research_review: { on: scanDay(), decision: 'kept' } } });
     await sync(db);
@@ -236,22 +350,22 @@ export function createReview(db, { discover, sync, note, edit, addRecord, taken,
 
   // ---------- culture links (#162) ----------
   /** Opens each culture link once; ones that fail go in the queue, ones that work again leave it. */
-  function checkCultureLinks({ only = null, concurrency = 6 } = {}) {
+  function checkCultureLinks({ only = null, concurrency = 6 }: { only?: string[] | null; concurrency?: number } = {}) {
     if (cultureJob) throw new Conflict('Already checking culture links');
-    const job = cultureJob = { startedAt: now().toISOString(), done: 0, total: 0, broken: 0 };
+    const job: CultureJob = cultureJob = { startedAt: now().toISOString(), done: 0, total: 0, broken: 0 };
     const finished = (async () => {
-      const { rows } = await db.query(
+      const { rows } = await db.query<{ id: string; url: string }>(
         `SELECT id, links->>'culture' AS url FROM companies WHERE removed_at IS NULL AND links->>'culture' IS NOT NULL ${only ? 'AND id = ANY($1)' : ''} ORDER BY id`,
         only ? [only] : [],
       );
       job.total = rows.length;
       await pool(rows, concurrency, async (r) => {
-        let error = null;
+        let error: string | null = null;
         try {
           const { finalUrl } = await fetchPage(r.url, { timeoutMs: 15000, maxBytes: 200_000 });
           // A culture page that now lands on the front page is gone too.
           if (!isHomepage(r.url) && isHomepage(finalUrl)) error = `Now redirects to the front page (${finalUrl})`;
-        } catch (err) { error = err.message; }
+        } catch (err) { error = (err as Error).message; }
         job.done++;
         const key = `culture:${r.id}`;
         if (error) {
@@ -277,41 +391,41 @@ export function createReview(db, { discover, sync, note, edit, addRecord, taken,
 
   // ---------- the queue (#162) ----------
   /** Every problem found now, each { key, kind, companyId, cause, signature, ... }. */
-  async function found() {
+  async function found(): Promise<ReviewItem[]> {
     const [cos, boards, pages, culture, reports, cands] = await Promise.all([
-      db.query(`SELECT c.id, c.name, c.website, c.seed, c.links,
+      db.query<{ id: string; name: string; website: string | null; seed: SeedCompany | null; links: CompanyLinks | null; open: number; failed_check: BoardEntry['failed_check'] | null }>(`SELECT c.id, c.name, c.website, c.seed, c.links,
                        (SELECT count(*) FROM board_companies bc JOIN postings p ON p.board_id = bc.board_id AND p.closed_on IS NULL WHERE bc.company_id = c.id)::int AS open,
                        e.discovery->'failed_check' AS failed_check
                   FROM companies c LEFT JOIN company_edits e ON e.company_id = c.id WHERE c.removed_at IS NULL`),
-      db.query(`SELECT b.id, b.platform, b.token, b.last_status, b.last_error, b.consecutive_errors, b.consecutive_empty, b.last_ok_at,
+      db.query<{ id: number; platform: string; token: string; last_status: string | null; last_error: string | null; consecutive_errors: number; consecutive_empty: number; last_ok_at: Date | null; companies: string[] }>(`SELECT b.id, b.platform, b.token, b.last_status, b.last_error, b.consecutive_errors, b.consecutive_empty, b.last_ok_at,
                        array_agg(bc.company_id ORDER BY bc.company_id) AS companies
                   FROM boards b JOIN board_companies bc ON bc.board_id = b.id
                  WHERE b.active AND (b.consecutive_errors >= 2 OR (b.last_status = 'suspect_empty' AND b.consecutive_empty >= 2) OR b.last_status = 'suspect_drop')
                  GROUP BY b.id`),
-      db.query(`SELECT p.company_id, p.url, p.final_url, p.last_error, p.last_ok_at, p.last_fetched_at FROM careers_pages p
+      db.query<{ company_id: string; url: string; final_url: string | null; last_error: string | null; last_ok_at: Date | null; last_fetched_at: Date | null }>(`SELECT p.company_id, p.url, p.final_url, p.last_error, p.last_ok_at, p.last_fetched_at FROM careers_pages p
                   JOIN companies c ON c.id = p.company_id AND c.removed_at IS NULL
                  WHERE p.last_status = 'error' AND (p.last_ok_at IS NULL OR p.last_ok_at < now() - interval '2 days')`),
-      db.query(`SELECT r.key, r.company_id, r.detail, c.links->>'culture' AS url FROM review_items r JOIN companies c ON c.id = r.company_id AND c.removed_at IS NULL
+      db.query<{ key: string; company_id: string; detail: CultureFailure | null; url: string | null }>(`SELECT r.key, r.company_id, r.detail, c.links->>'culture' AS url FROM review_items r JOIN companies c ON c.id = r.company_id AND c.removed_at IS NULL
                  WHERE r.kind = 'culture' AND r.state <> 'resolved'`),
-      db.query(`SELECT r.id, r.reason, r.note, r.title, r.issue_number, r.issue_url, r.created_at, r.posting_id,
+      db.query<ReportRow>(`SELECT r.id, r.reason, r.note, r.title, r.issue_number, r.issue_url, r.created_at, r.posting_id,
                        p.title AS posting_title, p.url AS posting_url, p.closed_on, p.workplace, p.location,
                        (SELECT bc.company_id FROM board_companies bc WHERE bc.board_id = p.board_id ORDER BY bc.company_id LIMIT 1) AS company_id,
                        (SELECT l.result FROM labels l WHERE l.posting_id = p.id AND l.kind = 'worldwide' AND l.source = 'owner' ORDER BY l.created_at DESC LIMIT 1) AS owner_label
                   FROM listing_reports r LEFT JOIN postings p ON p.id = r.posting_id WHERE r.status = 'filed'`),
-      db.query(`SELECT * FROM employer_candidates WHERE status = 'pending'`),
+      db.query<CandidateRow>(`SELECT * FROM employer_candidates WHERE status = 'pending'`),
     ]);
     const co = new Map(cos.rows.map((c) => [c.id, c]));
-    const ref = (id) => { const c = co.get(id); return c ? { id, name: c.name, website: c.website } : { id, name: id }; };
-    const items = [];
+    const ref = (id: string): CompanyRef => { const c = co.get(id); return c ? { id, name: c.name, website: c.website } : { id, name: id }; };
+    const items: ReviewItem[] = [];
 
     for (const c of cands.rows) {
       const d = c.discovery ?? {};
       items.push({
         key: `employer:${c.id}`, kind: 'employer', companyId: null, candidateId: c.id,
-        cause: { checking: 'Being checked', unchecked: 'Not checked yet', confirmed: 'Confirmed on its own site', guess: 'Only a board guessed from its name', unreachable: 'Site could not be read', no_source: 'No job board or careers page found' }[c.check_state] ?? c.check_state,
+        cause: { checking: 'Being checked', unchecked: 'Not checked yet', confirmed: 'Confirmed on its own site', guess: 'Only a board guessed from its name', unreachable: 'Site could not be read', no_source: 'No job board or careers page found' }[c.check_state as CheckState] ?? c.check_state,
         title: c.name, company: { name: c.name, website: c.website },
         detail: [
-          (d.boards ?? []).length ? `Board ${d.boards.map((b) => `${b.platform}/${b.token} (${b.open_jobs ?? '?'} open)`).join(', ')}` : null,
+          (d.boards ?? []).length ? `Board ${d.boards!.map((b) => `${b.platform}/${b.token} (${b.open_jobs ?? '?'} open)`).join(', ')}` : null,
           d.careers_page ? `Careers page ${d.careers_page.final_url || d.careers_page.url}` : null,
           c.last_error ? `Last check: ${c.last_error}` : null,
           `Found ${c.seen}× since ${day(c.first_seen)}`,
@@ -323,7 +437,7 @@ export function createReview(db, { discover, sync, note, edit, addRecord, taken,
     }
 
     for (const c of cos.rows) {
-      const s = c.seed ?? {};
+      const s: Partial<SeedCompany> = c.seed ?? {};
       if (s.added_by_owner && String(s.added_via ?? '').startsWith('research') && !s.research_review) {
         items.push({ key: `import:${c.id}`, kind: 'import', companyId: c.id, company: ref(c.id), cause: 'Imported by research before review',
           title: c.name, detail: `Added ${s.added_by_owner}; ${c.open} open roles. Kept until you review it.`, sources: [{ label: 'Website', url: c.website }],
@@ -361,16 +475,16 @@ export function createReview(db, { discover, sync, note, edit, addRecord, taken,
     for (const r of culture.rows) {
       // A link the owner or the weekly re-check changed since it failed is no longer the problem.
       if (r.url !== r.detail?.url) continue;
-      items.push({ key: r.key, kind: 'culture', companyId: r.company_id, company: ref(r.company_id), cause: /HTTP (404|410)\b|front page|ENOTFOUND/.test(r.detail.error) ? 'Link is gone' : 'Link could not be read',
-        title: ref(r.company_id).name, detail: r.detail.error, sources: [{ label: 'Culture link', url: r.detail.url }], since: r.detail.on, signature: r.detail.url, weight: 0, current: { culture: r.url } });
+      items.push({ key: r.key, kind: 'culture', companyId: r.company_id, company: ref(r.company_id), cause: /HTTP (404|410)\b|front page|ENOTFOUND/.test(r.detail!.error) ? 'Link is gone' : 'Link could not be read',
+        title: ref(r.company_id).name, detail: r.detail!.error, sources: [{ label: 'Culture link', url: r.detail!.url }], since: r.detail!.on, signature: r.detail!.url, weight: 0, current: { culture: r.url } });
     }
     for (const r of reports.rows) {
       const state = r.posting_id == null ? 'A role from outside the database: check it by its link.'
         : r.closed_on ? `The role closed on ${day(r.closed_on)}.`
           : `Still open${r.workplace ? `, board says ${r.workplace}` : ''}${r.location ? ` (${r.location})` : ''}${r.owner_label ? `; your label: ${r.owner_label.scope}` : ''}.`;
       items.push({ key: `report:${r.id}`, kind: 'report', companyId: r.company_id, company: r.company_id ? ref(r.company_id) : null,
-        cause: REPORT_REASONS[r.reason]?.label ?? r.reason, title: r.posting_title || r.title || 'Reported role',
-        detail: `${r.note ? `“${r.note}” · ` : ''}Now: ${state}`, issue: r.issue_url ? { number: r.issue_number, url: r.issue_url } : null,
+        cause: REPORT_REASONS[r.reason as keyof typeof REPORT_REASONS]?.label ?? r.reason, title: r.posting_title || r.title || 'Reported role',
+        detail: `${r.note ? `“${r.note}” · ` : ''}Now: ${state}`, issue: r.issue_url ? { number: r.issue_number!, url: r.issue_url } : null,
         sources: r.posting_url ? [{ label: 'Posting', url: r.posting_url }] : [], since: day(r.created_at), signature: `${day(r.closed_on) ?? ''}|${r.workplace ?? ''}|${r.owner_label?.scope ?? ''}`, weight: 1 });
     }
     return items;
@@ -379,7 +493,7 @@ export function createReview(db, { discover, sync, note, edit, addRecord, taken,
   /** The queue: open problems grouped by kind and cause, deferred ones, and the measures. */
   async function queue() {
     const items = await found();
-    const { rows } = await db.query('SELECT * FROM review_items');
+    const { rows } = await db.query<ReviewRow>('SELECT * FROM review_items');
     const row = new Map(rows.map((r) => [r.key, r]));
     const today = scanDay();
     // First sight of a problem is remembered; a resolved one that changed since comes back.
@@ -390,7 +504,7 @@ export function createReview(db, { discover, sync, note, edit, addRecord, taken,
         [fresh.map((i) => i.key), fresh.map((i) => i.kind), fresh.map((i) => i.companyId ?? null)],
       );
     }
-    const back = items.filter((i) => row.get(i.key)?.state === 'resolved' && row.get(i.key).signature !== i.signature);
+    const back = items.filter((i) => row.get(i.key)?.state === 'resolved' && row.get(i.key)!.signature !== i.signature);
     if (back.length) {
       await db.query(`UPDATE review_items SET state = 'open', resolution = NULL, resolved_at = NULL, opened_at = now(), updated_at = now() WHERE key = ANY($1)`, [back.map((i) => i.key)]);
     }
@@ -401,41 +515,41 @@ export function createReview(db, { discover, sync, note, edit, addRecord, taken,
       const resolution = r.kind === 'board' || r.kind === 'page' ? 'recovered' : r.kind === 'evidence' || r.kind === 'culture' ? 'corrected' : r.kind === 'employer' || r.kind === 'import' ? 'decided' : 'gone';
       await db.query(`UPDATE review_items SET state = 'resolved', resolution = $2, resolved_at = now(), updated_at = now() WHERE key = $1`, [r.key, resolution]);
     }
-    const { rows: fresh2 } = await db.query('SELECT key, state, defer_until::text, opened_at, note, resolution FROM review_items');
+    const { rows: fresh2 } = await db.query<Pick<ReviewRow, 'key' | 'state' | 'defer_until' | 'opened_at' | 'note' | 'resolution'>>('SELECT key, state, defer_until::text, opened_at, note, resolution FROM review_items');
     const cur = new Map(fresh2.map((r) => [r.key, r]));
-    const open = [], deferred = [];
+    const open: OpenItem[] = [], deferred: DeferredItem[] = [];
     for (const i of items) {
       const r = cur.get(i.key);
       if (r?.state === 'resolved') continue;
-      const item = { ...i, openedAt: day(r?.opened_at) ?? today, note: r?.note ?? null };
-      if (r?.state === 'deferred' && r.defer_until > today) deferred.push({ ...item, deferUntil: r.defer_until });
+      const item: OpenItem = { ...i, openedAt: day(r?.opened_at) ?? today, note: r?.note ?? null };
+      if (r?.state === 'deferred' && r.defer_until! > today) deferred.push({ ...item, deferUntil: r.defer_until! });
       else open.push(item);
     }
     // Most-read employers first; then the longest-standing.
-    const order = (a, b) => (b.weight - a.weight) || String(a.since ?? '').localeCompare(String(b.since ?? ''));
-    const groups = [];
+    const order = (a: ReviewItem, b: ReviewItem) => (b.weight - a.weight) || String(a.since ?? '').localeCompare(String(b.since ?? ''));
+    const groups: ReviewGroup[] = [];
     for (const kind of KINDS) {
       const of = open.filter((i) => i.kind === kind);
-      const weight = (c) => of.filter((i) => i.cause === c).reduce((n, i) => n + i.weight, 0);
+      const weight = (c: string) => of.filter((i) => i.cause === c).reduce((n, i) => n + i.weight, 0);
       const causes = [...new Set(of.map((i) => i.cause))].sort((a, b) => weight(b) - weight(a));
       for (const cause of causes) groups.push({ kind, cause, items: of.filter((i) => i.cause === cause).sort(order) });
     }
-    const { rows: [m] } = await db.query(
+    const { rows: [m] } = await db.query<{ active: number; dated: number; undated: number }>(
       `SELECT count(*)::int AS active,
               count(*) FILTER (WHERE seed#>>'{worldwide_hiring,owner_check}' IS NOT NULL OR seed#>>'{worldwide_hiring,source_last_updated}' >= $1)::int AS dated,
               count(*) FILTER (WHERE seed#>>'{worldwide_hiring,source_last_updated}' IS NULL AND seed#>>'{worldwide_hiring,owner_check}' IS NULL)::int AS undated
          FROM companies WHERE removed_at IS NULL`, [FRESH_FROM],
     );
-    const { rows: [rec] } = await db.query(
+    const { rows: [rec] } = await db.query<{ opened: number; resolved: number; recovered: number }>(
       `SELECT count(*)::int AS opened, count(*) FILTER (WHERE state = 'resolved')::int AS resolved,
               count(*) FILTER (WHERE resolution = 'recovered')::int AS recovered
          FROM review_items WHERE opened_at > now() - interval '90 days'`,
     );
     const oldest = open.slice().sort((a, b) => String(a.openedAt).localeCompare(String(b.openedAt)))[0] ?? null;
-    const { rows: recent } = await db.query(
+    const { rows: recent } = await db.query<Pick<ReviewRow, 'key' | 'kind' | 'resolution' | 'note' | 'resolved_at' | 'previous'>>(
       `SELECT key, kind, resolution, note, resolved_at, previous FROM review_items WHERE state = 'resolved' AND resolved_at IS NOT NULL ORDER BY resolved_at DESC LIMIT 15`,
     );
-    const { rows: rejected } = await db.query(`SELECT id, name, website, reason, decided_at FROM employer_candidates WHERE status = 'rejected' ORDER BY decided_at DESC LIMIT 30`);
+    const { rows: rejected } = await db.query<Pick<CandidateRow, 'id' | 'name' | 'website' | 'reason' | 'decided_at'>>(`SELECT id, name, website, reason, decided_at FROM employer_candidates WHERE status = 'rejected' ORDER BY decided_at DESC LIMIT 30`);
     return {
       groups, deferred,
       rejected: rejected.map((r) => ({ ...r, decided_at: day(r.decided_at) })),
@@ -450,12 +564,12 @@ export function createReview(db, { discover, sync, note, edit, addRecord, taken,
     };
   }
 
-  async function itemNow(key) {
+  async function itemNow(key: string) {
     const item = (await found()).find((i) => i.key === key);
     if (!item) throw new NotFound('That problem is no longer in the queue');
     return item;
   }
-  async function settle(key, kind, companyId, { state = 'resolved', resolution = null, note: why = null, signature = null, previous = null, deferUntil = null } = {}) {
+  async function settle(key: string, kind: ReviewKind, companyId: string | null, { state = 'resolved', resolution = null, note: why = null, signature = null, previous = null, deferUntil = null }: Settlement = {}) {
     await db.query(
       `INSERT INTO review_items (key, kind, company_id, state, resolution, note, signature, previous, defer_until, resolved_at)
        VALUES ($1, $2, $3, $4::text, $5, $6::text, $7, $8::jsonb, $9::date, CASE WHEN $4::text = 'resolved' THEN now() END)
@@ -466,7 +580,7 @@ export function createReview(db, { discover, sync, note, edit, addRecord, taken,
   }
 
   /** Puts a problem off for some days. */
-  async function defer(key, input = {}) {
+  async function defer(key: string, input: { days?: unknown; note?: unknown } = {}) {
     const days = Number(input.days ?? 14);
     if (!Number.isInteger(days) || days < 1 || days > MAX_DEFER_DAYS) throw new BadInput(`days is 1 to ${MAX_DEFER_DAYS}`);
     const i = await itemNow(key);
@@ -477,8 +591,8 @@ export function createReview(db, { discover, sync, note, edit, addRecord, taken,
   }
 
   /** Marks a problem dealt with: verified as fine, corrected elsewhere, or not worth fixing. */
-  async function resolve(key, input = {}) {
-    const resolution = input.resolution ?? 'verified';
+  async function resolve(key: string, input: { resolution?: unknown; note?: unknown } = {}) {
+    const resolution = input.resolution as Resolution | undefined ?? 'verified';
     if (!RESOLUTIONS.includes(resolution)) throw new BadInput(`resolution is one of ${RESOLUTIONS.join(', ')}`);
     const i = await itemNow(key);
     await settle(key, i.kind, i.companyId, { resolution, note: text(input.note, 500) || null, signature: i.signature });
@@ -486,39 +600,39 @@ export function createReview(db, { discover, sync, note, edit, addRecord, taken,
     return { key, resolution };
   }
 
-  async function reopenItem(key) {
+  async function reopenItem(key: string) {
     const { rowCount } = await db.query(`UPDATE review_items SET state = 'open', defer_until = NULL, resolution = NULL, resolved_at = NULL, updated_at = now() WHERE key = $1 AND state <> 'open'`, [key]);
     if (!rowCount) throw new NotFound('Nothing to reopen');
     return { key };
   }
 
   /** Checks the source again: the board and page by discovery and a scan, a culture link by opening it. */
-  async function recheckItem(key) {
+  async function recheckItem(key: string) {
     const i = await itemNow(key);
-    if (i.kind === 'employer') return recheckCandidate(i.candidateId);
-    if (i.kind === 'culture') { const r = checkCultureLinks({ only: [i.companyId] }); return { key, checking: true, done: r.done }; }
+    if (i.kind === 'employer') return recheckCandidate(i.candidateId!);
+    if (i.kind === 'culture') { const r = checkCultureLinks({ only: [i.companyId!] }); return { key, checking: true, done: r.done }; }
     if (!i.companyId) throw new BadInput('Nothing to check again for this one');
     const r = await recheck(i.companyId);
     return { key, checking: true, done: r.done };
   }
 
   /** The owner's correction: worldwide evidence (#162) or a culture link. Keeps what was there before. */
-  async function correct(key, input = {}) {
+  async function correct(key: string, input: WorldwideInput & { culture?: unknown } = {}) {
     const i = await itemNow(key);
     if (i.kind === 'evidence') {
-      const { rows: [c] } = await db.query('SELECT seed FROM companies WHERE id = $1', [i.companyId]);
+      const { rows: [c] } = await db.query<{ seed: SeedCompany | null }>('SELECT seed FROM companies WHERE id = $1', [i.companyId]);
       const before = c?.seed?.worldwide_hiring ?? null;
-      await setWorldwide(i.companyId, input);
+      await setWorldwide(i.companyId!, input);
       const previous = before && { status: before.status, confidence: before.confidence, source_last_updated: before.source_last_updated ?? null, evidence: (before.evidence ?? []).slice(0, 5) };
       await settle(key, i.kind, i.companyId, { resolution: 'corrected', note: text(input.note, 500) || null, signature: i.signature, previous });
       return { key, corrected: true };
     }
     if (i.kind === 'culture') {
-      let url = null;
+      let url: string | null = null;
       if (input.culture) {
         try { const u = new URL(String(input.culture)); if (!/^https?:$/.test(u.protocol)) throw new Error(); url = u.href; } catch { throw new BadInput('Culture link must be a URL starting with https://'); }
       }
-      await edit(i.companyId, { links: { culture: url } });
+      await edit(i.companyId!, { links: { culture: url } });
       await sync(db);
       await settle(key, i.kind, i.companyId, { resolution: 'corrected', note: url ? null : 'Link removed', signature: i.signature, previous: { culture: i.current?.culture ?? null } });
       await note('correct_culture', i.companyId, { culture: url });

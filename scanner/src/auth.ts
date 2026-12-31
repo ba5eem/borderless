@@ -8,6 +8,7 @@
 // SameSite=Strict cookie. Codes and session tokens are stored only as hashes.
 
 import crypto from 'node:crypto';
+import type { Pool } from './types.ts';
 
 export const CODE_MINUTES = 10;
 export const CODE_TRIES = 5;
@@ -17,25 +18,25 @@ export const SENDS_PER_CODE = 2;
  * It grows, so waiting a minute does not buy endless guesses, and stops at 15, so it never keeps
  * the owner out for long.
  */
-export const waitMinutes = (burned) => Math.min(15, 2 ** Math.max(0, burned - 1));
+export const waitMinutes = (burned: number): number => Math.min(15, 2 ** Math.max(0, burned - 1));
 export const SESSION_DAYS = 30;
 const SEEN_EVERY_MS = 10 * 60_000;
 
-const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
-export const normalEmail = (e) => String(e ?? '').trim().toLowerCase();
-const sameText = (a, b) => {
+const sha256 = (s: string) => crypto.createHash('sha256').update(s).digest('hex');
+export const normalEmail = (e: unknown): string => String(e ?? '').trim().toLowerCase();
+const sameText = (a: unknown, b: unknown) => {
   const x = Buffer.from(sha256(String(a))), y = Buffer.from(sha256(String(b)));
   return crypto.timingSafeEqual(x, y);
 };
 
 /** The cookie name. Browsers only accept a __Host- cookie that is Secure, on path /, with no domain. */
-export function cookieName(secure) { return secure ? '__Host-borderless' : 'borderless'; }
+export function cookieName(secure: boolean): string { return secure ? '__Host-borderless' : 'borderless'; }
 
-export function sessionCookie(token, { secure = true, maxAge = SESSION_DAYS * 86400 } = {}) {
+export function sessionCookie(token: string, { secure = true, maxAge = SESSION_DAYS * 86400 }: { secure?: boolean; maxAge?: number } = {}): string {
   return [`${cookieName(secure)}=${token}`, 'Path=/', 'HttpOnly', 'SameSite=Strict', `Max-Age=${maxAge}`, secure ? 'Secure' : null].filter(Boolean).join('; ');
 }
 
-export function readCookie(header, name) {
+export function readCookie(header: string | null | undefined, name: string): string | null {
   for (const part of String(header ?? '').split(';')) {
     const i = part.indexOf('=');
     if (i > 0 && part.slice(0, i).trim() === name) return part.slice(i + 1).trim();
@@ -43,13 +44,16 @@ export function readCookie(header, name) {
   return null;
 }
 
+export type Mailer = (mail: { to: string; code: string }) => Promise<void>;
+export interface MailerOptions { apiKey?: string; from?: string; fetchFn?: typeof fetch; log?: (message: string) => void }
+
 /**
  * Sends a sign-in code through Resend (DigitalOcean blocks outgoing mail ports).
  * RESEND_API_KEY and MAIL_FROM come from the server's config file. Until they are set, the code
  * goes to the server's own log instead, which only whoever runs the server can read (#94):
  *   journalctl -u borderless-web --since '10 min ago' | grep 'sign-in code'
  */
-export function resendMailer({ apiKey = process.env.RESEND_API_KEY, from = process.env.MAIL_FROM, fetchFn = fetch, log = console.error } = {}) {
+export function resendMailer({ apiKey = process.env.RESEND_API_KEY, from = process.env.MAIL_FROM, fetchFn = fetch, log = console.error }: MailerOptions = {}): Mailer {
   return async ({ to, code }) => {
     if (!apiKey || !from) {
       log(`sign-in code (email not set up, so it is logged here): ${code}. Works once, for ${CODE_MINUTES} minutes.`);
@@ -74,10 +78,10 @@ export function resendMailer({ apiKey = process.env.RESEND_API_KEY, from = proce
  * It never holds more than `maxKeys` keys: past that the one let through longest ago makes room, so a
  * flood of new addresses costs neither memory nor a pass over every key for each request (#309).
  */
-export function rateLimiter({ limit, windowMs, maxKeys = 10_000 }) {
-  const hits = new Map(); // the order is by the last request let through: each one moves its key to the end
+export function rateLimiter({ limit, windowMs, maxKeys = 10_000 }: { limit: number; windowMs: number; maxKeys?: number }) {
+  const hits = new Map<string, number[]>(); // the order is by the last request let through: each one moves its key to the end
   let sweptAt = -Infinity;
-  const check = (key, now = Date.now()) => {
+  const check = (key: string, now = Date.now()): boolean => {
     const list = (hits.get(key) ?? []).filter((t) => now - t < windowMs);
     if (list.length >= limit) { hits.set(key, list); return false; }
     list.push(now);
@@ -85,9 +89,9 @@ export function rateLimiter({ limit, windowMs, maxKeys = 10_000 }) {
     hits.set(key, list);
     if (now - sweptAt >= 60_000) {
       sweptAt = now;
-      for (const [k, v] of hits) { if (now - v.at(-1) < windowMs) break; hits.delete(k); }
+      for (const [k, v] of hits) { if (now - v.at(-1)! < windowMs) break; hits.delete(k); }
     }
-    if (hits.size > maxKeys) hits.delete(hits.keys().next().value);
+    if (hits.size > maxKeys) hits.delete(hits.keys().next().value!);
     return true;
   };
   check.size = () => hits.size;
@@ -96,20 +100,28 @@ export function rateLimiter({ limit, windowMs, maxKeys = 10_000 }) {
 
 const AUTH_CODE_LOCK = 4_202_603;
 
-export function createAuth(db, { ownerEmail = process.env.ADMIN_EMAIL, mailer = resendMailer(), log = console.error } = {}) {
+export interface AuthOptions { ownerEmail?: string; mailer?: Mailer; log?: (message: string) => void }
+export type UserRole = 'owner' | 'member';
+/** Who is signed in, as every request sees it. */
+export interface Session { id: string; createdAt: Date; expiresAt: Date; userId: number | null; role: UserRole }
+/** One of a user's sessions, for the list of them. */
+export interface SessionRow { id: string; created_at: Date; last_seen_at: Date; expires_at: Date; agent: string | null }
+export type Auth = ReturnType<typeof createAuth>;
+
+export function createAuth(db: Pool, { ownerEmail = process.env.ADMIN_EMAIL, mailer = resendMailer(), log = console.error }: AuthOptions = {}) {
   const owner = normalEmail(ownerEmail);
   // Codes are worked out from their salt with a key only this process has, so one can be sent again
   // while the database keeps only its hash.
   const codeKey = crypto.randomBytes(32);
-  const codeFor = (salt) => String(crypto.createHmac('sha256', codeKey).update(salt).digest().readUIntBE(0, 6) % 1_000_000).padStart(6, '0');
+  const codeFor = (salt: string) => String(crypto.createHmac('sha256', codeKey).update(salt).digest().readUIntBE(0, 6) % 1_000_000).padStart(6, '0');
 
   /**
    * Asks for a code. Always resolves the same way whatever the address; the email, when one
    * is sent, goes out after the reply, so its slow delivery does not show in the reply time.
    */
-  async function requestCode(email) {
+  async function requestCode(email: unknown): Promise<{ sent: boolean; waiting?: boolean; delivery?: Promise<void> }> {
     const client = await db.connect();
-    let code = null;
+    let code: string | null = null;
     try {
       await client.query('BEGIN');
       await client.query('SELECT pg_advisory_xact_lock($1)', [AUTH_CODE_LOCK]);
@@ -153,12 +165,12 @@ export function createAuth(db, { ownerEmail = process.env.ADMIN_EMAIL, mailer = 
     } finally {
       client.release();
     }
-    const delivery = Promise.resolve().then(() => mailer({ to: owner, code })).catch((err) => log(`sign-in code not sent: ${err.message}`));
+    const delivery = Promise.resolve().then(() => mailer({ to: owner, code } as { to: string; code: string })).catch((err) => log(`sign-in code not sent: ${err.message}`));
     return { sent: true, delivery };
   }
 
   /** Checks a code. Returns a new session token, or null. */
-  async function verifyCode(email, code, agent = '') {
+  async function verifyCode(email: unknown, code: unknown, agent = ''): Promise<string | null> {
     if (!owner || !/^\d{6}$/.test(String(code ?? '').trim())) return null;
     // Another address does the same work in the database, so the time of the answer never tells
     // which one is the owner's (#308). It uses up none of the owner's tries.
@@ -203,7 +215,7 @@ export function createAuth(db, { ownerEmail = process.env.ADMIN_EMAIL, mailer = 
   }
 
   /** The session for a cookie token, or null. */
-  async function session(token) {
+  async function session(token: string | null | undefined): Promise<Session | null> {
     if (!token || !/^[A-Za-z0-9_-]{43}$/.test(token)) return null;
     const { rows: [s] } = await db.query(
       `SELECT s.token_hash, s.created_at, s.expires_at, s.last_seen_at, u.id AS user_id, u.role, u.email
@@ -211,7 +223,7 @@ export function createAuth(db, { ownerEmail = process.env.ADMIN_EMAIL, mailer = 
         WHERE s.token_hash = $1 AND s.expires_at > now()`, [sha256(token)],
     );
     if (!s) return null;
-    if (Date.now() - new Date(s.last_seen_at) > SEEN_EVERY_MS) {
+    if (Date.now() - (new Date(s.last_seen_at) as unknown as number) > SEEN_EVERY_MS) {
       await db.query('UPDATE sessions SET last_seen_at = now() WHERE token_hash = $1', [s.token_hash]);
     }
     // A session from before accounts existed belongs to the owner: only the owner could sign in.
@@ -228,11 +240,11 @@ export function createAuth(db, { ownerEmail = process.env.ADMIN_EMAIL, mailer = 
     return { id: s.token_hash.slice(0, 12), createdAt: s.created_at, expiresAt: s.expires_at, userId, role: role ?? 'member' };
   }
 
-  const signOut = (token) => db.query('DELETE FROM sessions WHERE token_hash = $1', [sha256(String(token))]);
+  const signOut = (token: string | null | undefined) => db.query('DELETE FROM sessions WHERE token_hash = $1', [sha256(String(token))]);
   const signOutEverywhere = () => db.query('DELETE FROM sessions');
   /** One user's own sessions, never anyone else's (#308). */
-  async function listSessions(userId) {
-    const { rows } = await db.query('SELECT left(token_hash, 12) AS id, created_at, last_seen_at, expires_at, agent FROM sessions WHERE user_id = $1 AND expires_at > now() ORDER BY last_seen_at DESC', [userId]);
+  async function listSessions(userId: number | null): Promise<SessionRow[]> {
+    const { rows } = await db.query<SessionRow>('SELECT left(token_hash, 12) AS id, created_at, last_seen_at, expires_at, agent FROM sessions WHERE user_id = $1 AND expires_at > now() ORDER BY last_seen_at DESC', [userId]);
     return rows;
   }
 

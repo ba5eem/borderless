@@ -2,13 +2,69 @@
 // No Claude and no API key here (PROJECT.md §15.2).
 
 import crypto from 'node:crypto';
-import { fetchJobs } from './ats/index.js';
-import { getHtml, pool as runPool } from './http.js';
-import { htmlToText } from './text.js';
-import { extractPageRoles, redirectedHome } from './pageroles.js';
-import { parseFeed } from './enrich.js';
-import { tx } from './db.js';
+import { fetchJobs, type ReadJobs } from './ats/index.ts';
+import { getHtml, pool as runPool } from './http.ts';
+import { htmlToText } from './text.ts';
+import { extractPageRoles, redirectedHome } from './pageroles.ts';
+import { parseFeed } from './enrich.ts';
+import { tx } from './db.ts';
 import { jobFacts, FACTS_VERSION } from '../../web/facts.ts';
+import type { Day, Workplace } from '../../web/types.ts';
+import type { BoardPosting, Pool, Queryable } from './types.ts';
+
+/** What applyBoardScan did with a board's list. */
+export interface BoardScan {
+  seen: number;
+  opened: number;
+  changed: number;
+  reopened: number;
+  closed: number;
+  status: string;
+}
+/** A scan's numbers, saved on scan_runs.stats. The optional ones come in as the scan goes on. */
+export interface ScanStats extends Omit<BoardScan, 'status'> {
+  day: Day;
+  boards: number;
+  board_errors: number;
+  suspect_empty: number;
+  suspect_drop: number;
+  truncated: number;
+  pages: number;
+  pages_changed: number;
+  page_errors: number;
+  pages_gone?: number;
+  feeds?: number;
+  news?: number;
+  feed_errors?: number;
+  seconds?: number;
+  error?: string;
+}
+export interface ScanOptions {
+  /** Company ids to scan; null scans everything. */
+  only?: string[] | null;
+  concurrency?: number;
+  log?: (line: string) => void;
+  wait?: boolean;
+  startedBy?: string;
+}
+/** A careers page to read, as careers_pages holds it. */
+export interface PageToScan { company_id: string; url: string; final_url?: string | null; current_hash?: string | null }
+export type PageScan = 'changed' | 'same' | 'gone' | 'error';
+interface BoardState { consecutive_empty: number | null; last_empty_day: Day | null; baselined_at: Date | null; suspect_drop_day: Day | null }
+interface KnownPosting {
+  id: string;
+  external_id: string;
+  title: string;
+  url: string | null;
+  location: string | null;
+  departments: string[] | null;
+  workplace: Workplace | null;
+  content_hash: string;
+  closed_on: Day | null;
+  last_seen: Day;
+  posted_text: string | null;
+  posted_read: Day | null;
+}
 
 // A board that drops from several openings to none is more likely broken than empty.
 // Postings are only closed once it has stayed empty this many nights in a row.
@@ -21,26 +77,26 @@ const SUSPECT_DROP_MIN_OPEN = 20;
 export const TRUNCATED_EXPIRE_DAYS = 30;
 const MAX_PAGE_TEXT = 300_000;
 
-const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
-const cleanText = (s) => (s === null || s === undefined ? s : String(s).replace(/\u0000/g, ''));
-const cleanJson = (v) => (v === null || v === undefined ? null : JSON.parse(JSON.stringify(v).replace(/\\u0000/g, '')));
-const sameArr = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
+const sha256 = (s: string) => crypto.createHash('sha256').update(s).digest('hex');
+const cleanText = <T extends string | null | undefined>(s: T): T => (s === null || s === undefined ? s : String(s).replace(/\u0000/g, '')) as T;
+const cleanJson = (v: Record<string, unknown> | null): Record<string, unknown> | null => (v === null || v === undefined ? null : JSON.parse(JSON.stringify(v).replace(/\\u0000/g, '')));
+const sameArr = (a: string[], b: string[]) => a.length === b.length && a.every((v, i) => v === b[i]);
 
 /**
  * What a careers page is compared by. Numbers and long hex tokens are masked, since pages
  * change them on every load (counters, prices, CSRF tokens) and those changes would
  * otherwise send unchanged pages to Claude. The stored text is the real text.
  */
-export function comparablePageText(text) {
+export function comparablePageText(text: string): string {
   return text.replace(/\b[0-9a-f]{16,}\b/gi, '#').replace(/\d+(?:[.,]\d+)*/g, '#');
 }
 
-export function contentHash(job) {
+export function contentHash(job: Pick<Partial<BoardPosting>, 'title' | 'location' | 'workplace' | 'description'>): string {
   return sha256(JSON.stringify([cleanText(job.title ?? ''), cleanText(job.location ?? ''), cleanText(job.workplace ?? null), cleanText(job.description ?? '')]));
 }
 
 /** Today's date as YYYY-MM-DD in SCAN_TZ (default UTC). */
-export function scanDay(date = new Date(), timeZone = process.env.SCAN_TZ || 'UTC') {
+export function scanDay(date = new Date(), timeZone = process.env.SCAN_TZ || 'UTC'): Day {
   return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(date);
 }
 
@@ -49,11 +105,11 @@ export function scanDay(date = new Date(), timeZone = process.env.SCAN_TZ || 'UT
  * Returns counts of what happened. Safe to run twice on the same day: unchanged postings
  * produce no events.
  */
-export async function applyBoardScan(client, { boardId, jobs, day, runId = null, truncated = false }) {
-  const counts = { seen: 0, opened: 0, changed: 0, reopened: 0, closed: 0, status: 'ok' };
+export async function applyBoardScan(client: Queryable, { boardId, jobs, day, runId = null, truncated = false }: { boardId: number; jobs: BoardPosting[]; day: Day; runId?: number | null; truncated?: boolean }): Promise<BoardScan> {
+  const counts: BoardScan = { seen: 0, opened: 0, changed: 0, reopened: 0, closed: 0, status: 'ok' };
 
   // The same id twice in one feed (Rippling lists a job once per location) counts once.
-  const byId = new Map();
+  const byId = new Map<string, BoardPosting>();
   for (const j of jobs) {
     const ext = cleanText(String(j.externalId));
     if (!byId.has(ext)) byId.set(ext, j);
@@ -61,12 +117,12 @@ export async function applyBoardScan(client, { boardId, jobs, day, runId = null,
   counts.seen = byId.size;
 
   // Lock the board row BEFORE reading postings so concurrent scans cannot read a stale snapshot.
-  const { rows: [board] } = await client.query(
+  const { rows: [board] } = await client.query<BoardState>(
     'SELECT consecutive_empty, last_empty_day, baselined_at, suspect_drop_day FROM boards WHERE id = $1 FOR UPDATE',
     [boardId],
   );
 
-  const { rows: existing } = await client.query(
+  const { rows: existing } = await client.query<KnownPosting>(
     `SELECT id, external_id, title, url, location, departments, workplace, content_hash, closed_on, last_seen,
             raw->>'postedOn' AS posted_text, raw->>'postedReadOn' AS posted_read FROM postings WHERE board_id = $1`,
     [boardId],
@@ -92,11 +148,11 @@ export async function applyBoardScan(client, { boardId, jobs, day, runId = null,
     }
   }
 
-  const event = (postingId, kind, detail = null) => client.query(
+  const event = (postingId: string, kind: string, detail: Record<string, unknown> | null = null) => client.query(
     'INSERT INTO posting_events (posting_id, run_id, day, kind, detail) VALUES ($1, $2, $3, $4, $5)',
     [postingId, runId, day, kind, detail],
   );
-  const unchanged = [];
+  const unchanged: string[] = [];
 
   for (const [externalId, j] of byId) {
     const title = cleanText(j.title ?? '');
@@ -119,7 +175,7 @@ export async function applyBoardScan(client, { boardId, jobs, day, runId = null,
     const facts = () => JSON.stringify(jobFacts({ title, location, workplace, description }));
 
     if (!prev) {
-      const { rows } = await client.query(
+      const { rows } = await client.query<{ id: string }>(
         `INSERT INTO postings (board_id, external_id, title, url, location, departments, workplace, description, content_hash, posted_at, raw, first_seen, last_seen, facts, baseline)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $12, $13, $14) RETURNING id`,
         [boardId, externalId, ...fields, day, facts(), baseline],
@@ -153,7 +209,7 @@ export async function applyBoardScan(client, { boardId, jobs, day, runId = null,
        WHERE id = $1`,
       [prev.id, ...fields, day, reopened ? 1 : 0, facts()],
     );
-    const detail = changed ? {
+    const detail: Record<string, unknown> | null = changed ? {
       title: prev.title !== title ? { from: prev.title, to: title } : undefined,
       location: (prev.location ?? '') !== location ? { from: prev.location ?? '', to: location } : undefined,
       workplace: (prev.workplace ?? null) !== workplace ? { from: prev.workplace ?? null, to: workplace } : undefined,
@@ -207,7 +263,7 @@ export async function applyBoardScan(client, { boardId, jobs, day, runId = null,
  * One line of a board's read history (issue #160): which nights it was read, and how. A failed
  * write here never fails the scan; the month view then says the day was not recorded.
  */
-export async function recordRead(client, boardId, runId, day, status, jobCount) {
+export async function recordRead(client: Queryable, boardId: number, runId: number | null | undefined, day: Day, status: string, jobCount: number | null): Promise<void> {
   if (runId === null || runId === undefined) return;
   await client.query(
     `INSERT INTO board_reads (board_id, run_id, day, status, job_count) VALUES ($1, $2, $3, $4, $5)
@@ -217,19 +273,20 @@ export async function recordRead(client, boardId, runId, day, status, jobCount) 
 }
 
 /** A failed read: last_scanned_at is the attempt; last_ok_at keeps the last good read. */
-export async function recordBoardError(client, boardId, err) {
+export async function recordBoardError(client: Queryable, boardId: number, err: unknown): Promise<void> {
   await client.query(
     `UPDATE boards SET last_scanned_at = now(), last_status = 'error', last_error = $2,
        consecutive_errors = consecutive_errors + 1 WHERE id = $1`,
-    [boardId, String(err?.message ?? err).slice(0, 500)],
+    [boardId, String((err as Error | null)?.message ?? err).slice(0, 500)],
   );
 }
 
+interface StoredWords { id: string; title: string; location: string | null; workplace: Workplace | null; description: string | null }
 /** Reads the facts of postings stored under older rules again, a batch at a time. Returns how many. */
-export async function refreshFacts(pool, batch = 500) {
+export async function refreshFacts(pool: Queryable, batch = 500): Promise<number> {
   let n = 0;
-  for (let after = 0; ;) {
-    const { rows } = await pool.query(
+  for (let after: number | string = 0; ;) {
+    const { rows }: { rows: StoredWords[] } = await pool.query<StoredWords>(
       `SELECT id, title, location, workplace, description FROM postings
         WHERE id > $1 AND closed_on IS NULL AND (facts IS NULL OR coalesce((facts->>'v')::int, 0) < $2) ORDER BY id LIMIT $3`,
       [after, FACTS_VERSION, batch],
@@ -240,15 +297,15 @@ export async function refreshFacts(pool, batch = 500) {
       [rows.map((r) => r.id), rows.map((r) => JSON.stringify(jobFacts(r)))],
     );
     n += rows.length;
-    after = rows.at(-1).id;
+    after = rows.at(-1)!.id;
   }
 }
 
 /** Stores a careers page's text when it changed. Returns 'changed' | 'same' | 'error'. */
-export async function scanCareersPage(pool, page, day) {
-  let text;
-  let finalUrl;
-  let found;
+export async function scanCareersPage(pool: Pool, page: PageToScan, day: Day): Promise<PageScan> {
+  let text: string;
+  let finalUrl: string;
+  let found: ReturnType<typeof extractPageRoles>;
   try {
     const res = await getHtml(page.final_url || page.url);
     finalUrl = res.finalUrl;
@@ -269,7 +326,7 @@ export async function scanCareersPage(pool, page, day) {
   } catch (err) {
     await pool.query(
       `UPDATE careers_pages SET last_fetched_at = now(), last_status = 'error', last_error = $2 WHERE company_id = $1`,
-      [page.company_id, String(err.message).slice(0, 500)],
+      [page.company_id, String((err as Error).message).slice(0, 500)],
     );
     return 'error';
   }
@@ -298,7 +355,7 @@ const NEWS_DAYS = 180;
 const NEWS_PER_FEED = 10;
 
 /** Reads one feed and saves its recent items; returns how many were new. */
-export async function scanFeed(pool, { company_id: companyId, feed }, day) {
+export async function scanFeed(pool: Queryable, { company_id: companyId, feed }: { company_id: string; feed: string }, day: Day): Promise<number> {
   const { html, finalUrl } = await getHtml(feed, { maxBytes: 2_000_000, timeoutMs: 15000 });
   const items = parseFeed(html, finalUrl);
   if (!items) throw new Error('not a feed');
@@ -312,7 +369,7 @@ export async function scanFeed(pool, { company_id: companyId, feed }, day) {
        ON CONFLICT (company_id, url) DO UPDATE SET title = EXCLUDED.title WHERE company_news.title IS DISTINCT FROM EXCLUDED.title`,
       [companyId, i.url, i.title, i.published, feed, day],
     );
-    added += rowCount;
+    added += rowCount!;
   }
   return added;
 }
@@ -328,7 +385,7 @@ export class ScanBusy extends Error {
  * Returns the run's stats, which are also saved on scan_runs. With `wait` it waits for a
  * scan already running to finish; without, it throws ScanBusy.
  */
-export async function runScan(pool, { only = null, concurrency = 8, log = console.log, wait = false, startedBy = 'timer' } = {}) {
+export async function runScan(pool: Pool, { only = null, concurrency = 8, log = console.log, wait = false, startedBy = 'timer' }: ScanOptions = {}): Promise<ScanStats> {
   const lock = await pool.connect();
   try {
     if (wait) await lock.query('SELECT pg_advisory_lock($1)', [SCAN_LOCK]);
@@ -343,37 +400,37 @@ export async function runScan(pool, { only = null, concurrency = 8, log = consol
   }
 }
 
-async function scanLocked(pool, { only, concurrency, log, startedBy }) {
+async function scanLocked(pool: Pool, { only, concurrency, log, startedBy }: Required<Omit<ScanOptions, 'wait'>>): Promise<ScanStats> {
   const day = scanDay();
   // This scan holds the lock, so a run still marked running was killed (#244).
   await pool.query(`UPDATE scan_runs SET finished_at = now(), status = 'failed', stats = coalesce(stats, '{}'::jsonb) || '{"error": "interrupted"}' WHERE status = 'running'`);
-  const { rows: [run] } = await pool.query(
+  const { rows: [run] } = await pool.query<{ id: number }>(
     'INSERT INTO scan_runs (day, only_companies, started_by) VALUES ($1, $2, $3) RETURNING id', [day, only, startedBy],
   );
-  const stats = { day, boards: 0, board_errors: 0, suspect_empty: 0, suspect_drop: 0, truncated: 0, seen: 0, opened: 0, changed: 0, reopened: 0, closed: 0, pages: 0, pages_changed: 0, page_errors: 0 };
+  const stats: ScanStats = { day, boards: 0, board_errors: 0, suspect_empty: 0, suspect_drop: 0, truncated: 0, seen: 0, opened: 0, changed: 0, reopened: 0, closed: 0, pages: 0, pages_changed: 0, page_errors: 0 };
   const started = Date.now();
 
   try {
     const filter = only ? 'AND b.id IN (SELECT board_id FROM board_companies WHERE company_id = ANY($1))' : '';
-    const { rows: boards } = await pool.query(
+    const { rows: boards } = await pool.query<{ id: number; platform: string; token: string }>(
       `SELECT b.id, b.platform, b.token FROM boards b WHERE b.active ${filter} ORDER BY b.id`,
       only ? [only] : [],
     );
     await runPool(boards, concurrency, async (b) => {
       stats.boards++;
-      let jobs;
+      let jobs: ReadJobs;
       try {
         jobs = await fetchJobs(b.platform, b.token);
       } catch (err) {
         stats.board_errors++;
         await recordBoardError(pool, b.id, err);
         await recordRead(pool, b.id, run.id, day, 'error', null);
-        log(`  ${b.platform}/${b.token}: ${err.message}`);
+        log(`  ${b.platform}/${b.token}: ${(err as Error).message}`);
         return;
       }
       try {
         const r = await tx(pool, (c) => applyBoardScan(c, { boardId: b.id, jobs, day, runId: run.id, truncated: jobs.truncated }));
-        for (const k of ['seen', 'opened', 'changed', 'reopened', 'closed']) stats[k] += r[k];
+        for (const k of ['seen', 'opened', 'changed', 'reopened', 'closed'] as const) stats[k] += r[k];
         if (r.status === 'suspect_empty') stats.suspect_empty++;
         if (r.status === 'suspect_drop') stats.suspect_drop++;
         if (r.status === 'truncated') stats.truncated++;
@@ -382,12 +439,12 @@ async function scanLocked(pool, { only, concurrency, log, startedBy }) {
         stats.board_errors++;
         await recordBoardError(pool, b.id, err).catch(() => {});
         await recordRead(pool, b.id, run.id, day, 'error', null);
-        log(`  ${b.platform}/${b.token}: saving failed: ${err.message}`);
+        log(`  ${b.platform}/${b.token}: saving failed: ${(err as Error).message}`);
       }
     });
 
     const pageFilter = only ? 'WHERE company_id = ANY($1)' : '';
-    const { rows: pages } = await pool.query(
+    const { rows: pages } = await pool.query<PageToScan>(
       `SELECT company_id, url, final_url, current_hash FROM careers_pages ${pageFilter} ORDER BY company_id`,
       only ? [only] : [],
     );
@@ -401,7 +458,7 @@ async function scanLocked(pool, { only, concurrency, log, startedBy }) {
 
     // News and releases from each company's feeds (issue #67). A failed feed only costs its news.
     const newsFilter = only ? 'AND id = ANY($1)' : '';
-    const { rows: feeds } = await pool.query(
+    const { rows: feeds } = await pool.query<{ company_id: string; feed: string }>(
       `SELECT id AS company_id, jsonb_array_elements_text(links->'feeds') AS feed FROM companies
         WHERE removed_at IS NULL AND jsonb_typeof(links->'feeds') = 'array' ${newsFilter}`,
       only ? [only] : [],
@@ -409,14 +466,14 @@ async function scanLocked(pool, { only, concurrency, log, startedBy }) {
     stats.feeds = feeds.length;
     stats.news = 0;
     await runPool(feeds, concurrency, async (f) => {
-      try { const n = await scanFeed(pool, f, day); stats.news += n; } catch { stats.feed_errors = (stats.feed_errors ?? 0) + 1; }
+      try { const n = await scanFeed(pool, f, day); stats.news! += n; } catch { stats.feed_errors = (stats.feed_errors ?? 0) + 1; }
     });
 
     stats.seconds = Math.round((Date.now() - started) / 1000);
     await pool.query(`UPDATE scan_runs SET finished_at = now(), status = 'done', stats = $2 WHERE id = $1`, [run.id, stats]);
     return stats;
   } catch (err) {
-    stats.error = err.message;
+    stats.error = (err as Error).message;
     await pool.query(`UPDATE scan_runs SET finished_at = now(), status = 'failed', stats = $2 WHERE id = $1`, [run.id, stats]);
     throw err;
   }

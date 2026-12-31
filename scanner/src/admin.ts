@@ -3,16 +3,58 @@
 // checks their browser made with Claude so no one pays for them twice.
 //
 // Catalog changes are stored in company_edits and applied on top of companies.json and
-// data/job_boards.json (catalog.js), so the hourly reload keeps them. The review queue for
-// research finds and for stale or broken evidence (issues #144, #162) is in review.js.
+// data/job_boards.json (catalog.ts), so the hourly reload keeps them. The review queue for
+// research finds and for stale or broken evidence (issues #144, #162) is in review.ts.
 
 import fs from 'node:fs';
-import { discoverCompany, applyOverride, boardEntry } from './discover.js';
-import { runScan, ScanBusy, scanDay } from './scan.js';
-import { syncAll, readSeed, readJobBoards, repoFile, WORLDWIDE_STATUSES, CONFIDENCES } from './catalog.js';
-import { createReview } from './review.js';
+import { discoverCompany, applyOverride, boardEntry } from './discover.ts';
+import { runScan, ScanBusy, scanDay } from './scan.ts';
+import { syncAll, readSeed, readJobBoards, repoFile, WORLDWIDE_STATUSES, CONFIDENCES } from './catalog.ts';
+import { createReview } from './review.ts';
+import type { OwnerWorldwide } from './catalog.ts';
+import type { Discovery } from './discover.ts';
+import type { FetchOptions, BoardEntry, BoardOverride, FoundBoard, JobBoards, Pool, SeedCompany } from './types.ts';
+import type { Day, IsoTime, LabelScope } from '../../web/types.ts';
 
-export const SCOPES = ['worldwide', 'regional', 'single_country', 'onsite_or_hybrid', 'unclear'];
+/** What the owner, or an approved research find, says about a new company: checked field by field. */
+export interface NewCompanyInput {
+  name?: unknown;
+  website?: unknown;
+  careers_url?: unknown;
+  jobs_url?: unknown;
+  evidence_url?: unknown;
+  status?: unknown;
+  note?: unknown;
+  via?: unknown;
+}
+export type NewCompany = SeedCompany & { careers: NonNullable<SeedCompany['careers']> };
+export interface LabelInput { scope?: unknown; regions?: unknown; timezone?: unknown; evidence?: unknown; confidence?: unknown; note?: unknown }
+export interface WorldwideInput { status?: unknown; confidence?: unknown; note?: unknown; evidence_url?: unknown; quote?: unknown }
+export interface AdminJob { kind: string; company: string | null; startedAt: IsoTime }
+export interface FinishedJob extends AdminJob { finishedAt: IsoTime; stats?: unknown; error?: string }
+/** How far the re-check of one company's board has got. */
+export interface BoardCheck {
+  state: 'checking' | 'scanning' | 'done' | 'failed';
+  at: IsoTime;
+  boards?: FoundBoard[];
+  page?: BoardEntry['careers_page'];
+  warning?: string;
+  error?: string;
+}
+export interface AdminOptions {
+  log?: (message: unknown) => void;
+  discover?: (company: SeedCompany) => Promise<Discovery>;
+  scan?: (db: Pool, opts: { only: string[] | null; concurrency: number; startedBy: string; log: (message: string) => void }) => Promise<unknown>;
+  sync?: (db: Pool) => Promise<unknown>;
+  seed?: () => SeedCompany[];
+  jobBoards?: () => JobBoards;
+  fetchPage?: (url: string, opts?: FetchOptions) => Promise<{ finalUrl: string }>;
+  scanConcurrency?: number;
+}
+export type Admin = ReturnType<typeof createAdmin>;
+interface CompanyHead { id: string; name: string; removed_at: Date | null; seed: SeedCompany | null }
+
+export const SCOPES: LabelScope[] = ['worldwide', 'regional', 'single_country', 'onsite_or_hybrid', 'unclear'];
 export const LABEL_CONFIDENCES = ['high', 'medium', 'low'];
 export const MAX_LABELS_PER_SAVE = 1000;
 
@@ -20,7 +62,7 @@ export class BadInput extends Error {}
 export class NotFound extends Error {}
 export class Conflict extends Error {}
 
-const str = (v, max, name, { required = false } = {}) => {
+const str = (v: unknown, max: number, name: string, { required = false }: { required?: boolean } = {}): string => {
   if (v === undefined || v === null || v === '') {
     if (required) throw new BadInput(`${name} is required`);
     return '';
@@ -31,7 +73,7 @@ const str = (v, max, name, { required = false } = {}) => {
   if (required && !t) throw new BadInput(`${name} is required`);
   return t;
 };
-const httpUrl = (v, name, opts) => {
+const httpUrl = (v: unknown, name: string, opts?: { required?: boolean }): string | null => {
   const t = str(v, 500, name, opts);
   if (!t) return null;
   let u;
@@ -39,15 +81,15 @@ const httpUrl = (v, name, opts) => {
   if (u.protocol !== 'https:' && u.protocol !== 'http:') throw new BadInput(`${name} must start with https://`);
   return u.toString();
 };
-const oneOf = (v, list, name) => {
-  if (!list.includes(v)) throw new BadInput(`${name} must be one of ${list.join(', ')}`);
-  return v;
+const oneOf = <T extends string>(v: unknown, list: readonly T[], name: string): T => {
+  if (!list.includes(v as T)) throw new BadInput(`${name} must be one of ${list.join(', ')}`);
+  return v as T;
 };
-export const slug = (name) => name.toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '')
+export const slug = (name: string): string => name.toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '')
   .replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
 
 /** A companies.json-shaped record for a company the owner adds. Unknown fields stay null. */
-export function newCompanyRecord(input, today) {
+export function newCompanyRecord(input: NewCompanyInput, today: Day): NewCompany {
   const name = str(input.name, 120, 'Name', { required: true });
   const id = slug(name);
   if (!id) throw new BadInput('Name needs at least one letter or digit');
@@ -95,7 +137,7 @@ export function newCompanyRecord(input, today) {
 }
 
 /** A worldwide label from the browser or the owner, checked field by field. */
-export function cleanLabel(r) {
+export function cleanLabel(r: LabelInput | null | undefined) {
   if (!r || typeof r !== 'object') throw new BadInput('label must be an object');
   const regions = r.regions ?? [];
   if (!Array.isArray(regions) || regions.length > 30) throw new BadInput('regions must be a list of at most 30');
@@ -109,18 +151,18 @@ export function cleanLabel(r) {
   };
 }
 
-export function createAdmin(db, { log = console.error, discover = discoverCompany, scan = runScan, sync = syncAll, seed = readSeed, jobBoards = readJobBoards, fetchPage, scanConcurrency = 4 } = {}) {
+export function createAdmin(db: Pool, { log = console.error, discover = discoverCompany, scan = runScan, sync = syncAll, seed = readSeed, jobBoards = readJobBoards, fetchPage, scanConcurrency = 4 }: AdminOptions = {}) {
   // Work started from the admin runs in the background; its state is kept here for the page.
-  let job = null, lastJob = null;
-  const checks = new Map(); // company id → { state, at, error, boards }
+  let job: AdminJob | null = null, lastJob: FinishedJob | null = null;
+  const checks = new Map<string, BoardCheck>(); // by company id
 
-  const note = (action, target, detail = null) => db.query('INSERT INTO admin_log (action, target, detail) VALUES ($1, $2, $3)', [action, target, detail]);
+  const note = (action: string, target: string | null, detail: unknown = null) => db.query('INSERT INTO admin_log (action, target, detail) VALUES ($1, $2, $3)', [action, target, detail]);
 
-  async function companyRow(id) {
-    const { rows: [r] } = await db.query('SELECT id, name, removed_at, seed FROM companies WHERE id = $1', [id]);
+  async function companyRow(id: string): Promise<CompanyHead | null> {
+    const { rows: [r] } = await db.query<CompanyHead>('SELECT id, name, removed_at, seed FROM companies WHERE id = $1', [id]);
     return r ?? null;
   }
-  async function edit(id, patch) {
+  async function edit(id: string, patch: Record<string, unknown>) {
     const cols = Object.keys(patch);
     await db.query(
       `INSERT INTO company_edits (company_id, ${cols.join(', ')}) VALUES ($1, ${cols.map((_, i) => '$' + (i + 2)).join(', ')})
@@ -130,7 +172,7 @@ export function createAdmin(db, { log = console.error, discover = discoverCompan
   }
 
   /** Starts a scan of everything, or of one company. Throws ScanBusy if one is running. */
-  function startRescan(company = null, { reason = 'rescan' } = {}) {
+  function startRescan(company: string | null = null, { reason = 'rescan' } = {}) {
     if (job) throw new ScanBusy();
     job = { kind: reason, company, startedAt: new Date().toISOString() };
     const mine = job;
@@ -141,7 +183,7 @@ export function createAdmin(db, { log = console.error, discover = discoverCompan
     return { job: mine, done };
   }
 
-  async function rescan(company) {
+  async function rescan(company: string | null) {
     if (job) throw new ScanBusy();
     if (company) {
       const row = await companyRow(company);
@@ -153,24 +195,24 @@ export function createAdmin(db, { log = console.error, discover = discoverCompan
   }
 
   /** Finds a company's job board again, saves it as the owner's check, reloads and scans it. */
-  const checking = (company) => ['checking', 'scanning'].includes(checks.get(company)?.state);
-  function startCheck(company, record) {
+  const checking = (company: string) => ['checking', 'scanning'].includes(checks.get(company)?.state as string);
+  function startCheck(company: string, record: SeedCompany) {
     if (checking(company)) throw new Conflict('Already checking this company');
-    const state = { state: 'checking', at: new Date().toISOString() };
+    const state: BoardCheck = { state: 'checking', at: new Date().toISOString() };
     checks.set(company, state);
     const done = (async () => {
-      let r;
-      try { r = await discover(record); } catch (err) { r = { boards: [], page: null, errors: [`discovery failed: ${err.message}`] }; }
+      let r: Discovery;
+      try { r = await discover(record); } catch (err) { r = { boards: [], page: null, errors: [`discovery failed: ${(err as Error).message}`] }; }
       const overrides = readOverrides();
       r = await applyOverride(r, overrides[company]);
-      let entry = boardEntry(record, r, scanDay());
+      let entry: BoardEntry = boardEntry(record, r, scanDay());
       // A check that could not read anything keeps the last board or page that worked, with a
       // warning, rather than dropping a company that was fine yesterday (#162).
       const last = await lastEntry(company);
-      if (!followable(entry) && entry.errors.length && followable(last)) {
-        entry = { ...last, failed_check: { on: scanDay(), errors: entry.errors.slice(0, 6) } };
+      if (!followable(entry) && entry.errors!.length && followable(last)) {
+        entry = { ...last, failed_check: { on: scanDay(), errors: entry.errors!.slice(0, 6) } };
         state.warning = 'The re-check could not read anything; the last board or page that worked is kept.';
-        await note('recheck_failed', company, { errors: entry.failed_check.errors });
+        await note('recheck_failed', company, { errors: entry.failed_check!.errors });
       }
       await edit(company, { discovery: entry });
       await sync(db);
@@ -181,25 +223,25 @@ export function createAdmin(db, { log = console.error, discover = discoverCompan
     })().catch((err) => { Object.assign(state, { state: 'failed', error: err.message }); log(err); });
     return { state, done };
   }
-  const followable = (e) => !!(e && ((e.boards ?? []).length || e.careers_page));
+  const followable = (e: BoardEntry | null | undefined) => !!(e && ((e.boards ?? []).length || e.careers_page));
   /** The board entry in use now: the newer of the owner's check and data/job_boards.json. */
-  async function lastEntry(id) {
-    const { rows: [e] } = await db.query('SELECT discovery FROM company_edits WHERE company_id = $1', [id]);
+  async function lastEntry(id: string): Promise<BoardEntry | null> {
+    const { rows: [e] } = await db.query<{ discovery: BoardEntry | null }>('SELECT discovery FROM company_edits WHERE company_id = $1', [id]);
     const all = jobBoards();
     const file = Object.hasOwn(all, id) ? all[id] : null;
     const mine = e?.discovery ?? null;
     return mine && (!file || (mine.checked_on ?? '') >= (file.checked_on ?? '')) ? mine : file;
   }
-  function readOverrides() {
+  function readOverrides(): Record<string, BoardOverride> {
     try { return JSON.parse(fs.readFileSync(repoFile('data', 'job_board_overrides.json'), 'utf8')).companies ?? {}; } catch { return {}; }
   }
 
-  async function recordFor(id) {
-    const { rows: [e] } = await db.query('SELECT added FROM company_edits WHERE company_id = $1', [id]);
+  async function recordFor(id: string): Promise<SeedCompany | null> {
+    const { rows: [e] } = await db.query<{ added: SeedCompany | null }>('SELECT added FROM company_edits WHERE company_id = $1', [id]);
     return e?.added ?? seed().find((c) => c.id === id) ?? null;
   }
 
-  async function taken(id) {
+  async function taken(id: string) {
     const { rows: [t] } = await db.query(
       'SELECT 1 FROM companies WHERE id = $1 UNION ALL SELECT 1 FROM company_edits WHERE company_id = $1 AND added IS NOT NULL', [id],
     );
@@ -210,7 +252,7 @@ export function createAdmin(db, { log = console.error, discover = discoverCompan
    * Puts a new company record on the list. With a board entry already found (an approved
    * research find, #144) it is scanned straight away; without one its board is looked for first.
    */
-  async function addRecord(record, discovery = null) {
+  async function addRecord(record: SeedCompany, discovery: BoardEntry | null = null) {
     if (await taken(record.id)) throw new Conflict(`A company with the id "${record.id}" already exists`);
     await edit(record.id, { added: record, removed_at: null, ...(discovery ? { discovery } : {}) });
     await sync(db);
@@ -223,7 +265,7 @@ export function createAdmin(db, { log = console.error, discover = discoverCompan
     return { id: record.id, record, done };
   }
 
-  async function addCompany(input) {
+  async function addCompany(input: NewCompanyInput | null | undefined) {
     const record = newCompanyRecord(input ?? {}, scanDay());
     const r = await addRecord(record);
     await note('add_company', record.id, { name: record.name, website: record.website });
@@ -232,7 +274,7 @@ export function createAdmin(db, { log = console.error, discover = discoverCompan
     return r;
   }
 
-  async function recheck(id) {
+  async function recheck(id: string) {
     if (checking(id)) throw new Conflict('Already checking this company');
     const row = await companyRow(id);
     if (row?.removed_at) throw new NotFound('No such company');
@@ -243,7 +285,7 @@ export function createAdmin(db, { log = console.error, discover = discoverCompan
     return { id, ...r };
   }
 
-  async function removeCompany(id, reason = '') {
+  async function removeCompany(id: string, reason: unknown = '') {
     const cleanReason = str(reason, 500, 'Reason') || null;
     const row = await companyRow(id);
     if (!row) throw new NotFound('No such company');
@@ -253,7 +295,7 @@ export function createAdmin(db, { log = console.error, discover = discoverCompan
     return { id, removed: true };
   }
 
-  async function restoreCompany(id) {
+  async function restoreCompany(id: string) {
     const { rowCount } = await db.query('UPDATE company_edits SET removed_at = NULL, updated_at = now() WHERE company_id = $1 AND removed_at IS NOT NULL', [id]);
     if (!rowCount) throw new NotFound('That company is not removed');
     await sync(db);
@@ -262,7 +304,7 @@ export function createAdmin(db, { log = console.error, discover = discoverCompan
   }
 
   /** The owner's own check of a company's worldwide status. */
-  async function setWorldwide(id, input) {
+  async function setWorldwide(id: string, input: WorldwideInput | null | undefined) {
     const row = await companyRow(id);
     if (!row || row.removed_at) throw new NotFound('No such company');
     const w = {
@@ -281,7 +323,7 @@ export function createAdmin(db, { log = console.error, discover = discoverCompan
     return { id, worldwide: w };
   }
 
-  async function clearWorldwide(id) {
+  async function clearWorldwide(id: string) {
     const { rowCount } = await db.query('UPDATE company_edits SET worldwide = NULL, updated_at = now() WHERE company_id = $1 AND worldwide IS NOT NULL', [id]);
     if (!rowCount) throw new NotFound('No owner check to undo');
     await sync(db);
@@ -290,8 +332,8 @@ export function createAdmin(db, { log = console.error, discover = discoverCompan
   }
 
   /** The owner's correction of one posting's worldwide label. */
-  async function labelPosting(postingId, input) {
-    const { rows: [p] } = await db.query('SELECT id, content_hash FROM postings WHERE id = $1', [postingId]);
+  async function labelPosting(postingId: string | number, input: LabelInput | null | undefined) {
+    const { rows: [p] } = await db.query<{ id: string; content_hash: string }>('SELECT id, content_hash FROM postings WHERE id = $1', [postingId]);
     if (!p) throw new NotFound('No such posting');
     const result = { ...cleanLabel({ ...input, confidence: 'high' }), at: new Date().toISOString() };
     await db.query(
@@ -304,7 +346,7 @@ export function createAdmin(db, { log = console.error, discover = discoverCompan
     return { id: Number(p.id), result };
   }
 
-  async function clearPostingLabel(postingId) {
+  async function clearPostingLabel(postingId: string | number) {
     const { rowCount } = await db.query(`DELETE FROM labels WHERE posting_id = $1 AND kind = 'worldwide' AND source = 'owner'`, [postingId]);
     if (!rowCount) throw new NotFound('No owner label on this posting');
     await note('clear_posting_label', String(postingId));
@@ -315,7 +357,7 @@ export function createAdmin(db, { log = console.error, discover = discoverCompan
    * Saves worldwide checks the owner's browser made with Claude. Each is
    * { id, hash, promptVersion, model, result }; a check made from text that has since changed is skipped.
    */
-  async function saveLabels(list) {
+  async function saveLabels(list: unknown) {
     if (!Array.isArray(list) || !list.length) throw new BadInput('labels must be a non-empty list');
     if (list.length > MAX_LABELS_PER_SAVE) throw new BadInput(`at most ${MAX_LABELS_PER_SAVE} labels at a time`);
     const clean = list.map((l) => {
@@ -338,17 +380,17 @@ export function createAdmin(db, { log = console.error, discover = discoverCompan
   /** Everything the admin page shows. */
   async function overview() {
     const [runs, attention, edits, labels, log, excluded] = await Promise.all([
-      db.query(`SELECT id, day::text, status, started_by, only_companies, started_at, finished_at, stats FROM scan_runs ORDER BY id DESC LIMIT 12`),
-      db.query(`SELECT b.platform, b.token, b.last_status, b.consecutive_errors, b.consecutive_empty, left(b.last_error, 160) AS error,
+      db.query<{ id: number; day: Day; status: string; started_by: string; only_companies: string[] | null; started_at: Date; finished_at: Date | null; stats: Record<string, unknown> | null }>(`SELECT id, day::text, status, started_by, only_companies, started_at, finished_at, stats FROM scan_runs ORDER BY id DESC LIMIT 12`),
+      db.query<{ platform: string; token: string; last_status: string | null; consecutive_errors: number; consecutive_empty: number; error: string | null; companies: string[] | null }>(`SELECT b.platform, b.token, b.last_status, b.consecutive_errors, b.consecutive_empty, left(b.last_error, 160) AS error,
                        (SELECT array_agg(company_id ORDER BY company_id) FROM board_companies WHERE board_id = b.id) AS companies
                   FROM boards b WHERE b.active AND (b.last_status <> 'ok' OR b.consecutive_errors > 0)
                  ORDER BY b.consecutive_errors DESC, b.platform, b.token LIMIT 100`),
-      db.query(`SELECT e.company_id AS id, coalesce(c.name, e.added->>'name') AS name, e.added IS NOT NULL AS added, e.removed_at, e.worldwide,
+      db.query<{ id: string; name: string | null; added: boolean; removed_at: Date | null; worldwide: OwnerWorldwide | null; boards: FoundBoard[] | null; page: BoardEntry['careers_page']; updated_at: Date }>(`SELECT e.company_id AS id, coalesce(c.name, e.added->>'name') AS name, e.added IS NOT NULL AS added, e.removed_at, e.worldwide,
                        e.discovery->'boards' AS boards, e.discovery->'careers_page' AS page, e.updated_at
                   FROM company_edits e LEFT JOIN companies c ON c.id = e.company_id ORDER BY e.updated_at DESC`),
-      db.query(`SELECT source, count(*)::int AS n, count(DISTINCT posting_id)::int AS postings FROM labels GROUP BY source`),
-      db.query(`SELECT at, action, target FROM admin_log ORDER BY id DESC LIMIT 30`),
-      db.query(`SELECT id, name, website, excluded FROM companies WHERE excluded IS NOT NULL ORDER BY excluded, lower(name)`),
+      db.query<{ source: string; n: number; postings: number }>(`SELECT source, count(*)::int AS n, count(DISTINCT posting_id)::int AS postings FROM labels GROUP BY source`),
+      db.query<{ at: Date; action: string; target: string | null }>(`SELECT at, action, target FROM admin_log ORDER BY id DESC LIMIT 30`),
+      db.query<{ id: string; name: string; website: string | null; excluded: string }>(`SELECT id, name, website, excluded FROM companies WHERE excluded IS NOT NULL ORDER BY excluded, lower(name)`),
     ]);
     return {
       job, lastJob,

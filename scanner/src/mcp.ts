@@ -11,18 +11,43 @@
 //   - no redirects, short timeouts, a response size cap, and a JSON-RPC shape check.
 
 import https from 'node:https';
+import type { IncomingHttpHeaders } from 'node:http';
+import type { LookupAddress } from 'node:dns';
 import dns from 'node:dns/promises';
 import net from 'node:net';
 import { StringDecoder } from 'node:string_decoder';
-import { blockedAddress } from './addresses.js';
+import { blockedAddress } from './addresses.ts';
 
 export { blockedAddress };
+
+export type McpErrorKind = 'error' | 'auth_required' | 'unreachable';
+export type McpTransport = 'json' | 'sse';
+/** A tool as a server lists it. `required` names its required arguments. */
+export interface DiscoveredTool { name: string; description: string; readOnly: boolean; required: string[] }
+/** What a connection test found out about a server. */
+export interface Discovery {
+  status: 'ok' | 'auth_required';
+  ms: number;
+  transport: McpTransport | null;
+  pages: number;
+  /** How a server that wants a token asks for it. */
+  challenge: 'oauth' | 'bearer' | null;
+  serverInfo: { name: string; version: string; protocol: string } | null;
+  tools: DiscoveredTool[];
+}
+export type HostLookup = (host: string) => Promise<LookupAddress[]>;
+export interface DiscoverOptions { lookup?: HostLookup; request?: typeof https.request; timeoutMs?: number }
+/** A JSON-RPC reply, as an unchecked server sent it. */
+export interface RpcReply { jsonrpc?: unknown; id?: unknown; result?: unknown; error?: { message?: unknown } | null }
+interface PostReply { status: number; headers: IncomingHttpHeaders; sse: boolean; reply: RpcReply | null }
 
 export class UnsafeUrl extends Error {}
 // kind: 'error' (the server answered wrongly), 'auth_required', or 'unreachable' (no answer at all:
 // DNS, a refused connection, a timeout). Unreachable may be this network, not the provider (#163).
 export class McpError extends Error {
-  constructor(message, { status = null, kind = 'error' } = {}) { super(message); this.status = status; this.kind = kind; }
+  declare status: number | null;
+  declare kind: McpErrorKind;
+  constructor(message: string, { status = null, kind = 'error' }: { status?: number | null; kind?: McpErrorKind } = {}) { super(message); this.status = status; this.kind = kind; }
 }
 
 const MAX_URL = 2048;
@@ -32,16 +57,16 @@ const TOTAL_MS = 15_000;
 export const PROTOCOL_VERSION = '2025-06-18';
 export const TOOL_NAME = /^[A-Za-z0-9_.-]{1,64}$/;
 
-// ---------- address checks (addresses.js) ----------
+// ---------- address checks (addresses.ts) ----------
 
 /** Query parameters that carry a key or token. Such a URL would be stored and shown in plain text,
  *  so it is refused: a token goes in the browser's encrypted token field instead. */
 export const SECRET_PARAM = /^(x-?)?(api[-_]?)?(key|apikey|token|access[-_]?token|auth|authorization|secret|client[-_]?secret|password|passwd|pwd|pass|sig|signature|session|sessionid|jwt|bearer|credentials?|code)$|[-_](key|token|secret|password)$/i;
 
 /** Checks the shape of an MCP server URL. Returns the parsed URL or throws UnsafeUrl. */
-export function checkUrl(raw) {
+export function checkUrl(raw: unknown): URL {
   if (typeof raw !== 'string' || !raw.trim() || raw.length > MAX_URL) throw new UnsafeUrl('Enter the server URL');
-  let u;
+  let u: URL;
   try { u = new URL(raw.trim()); } catch { throw new UnsafeUrl('That is not a URL'); }
   if (u.protocol !== 'https:') throw new UnsafeUrl('Use an https:// URL');
   if (u.username || u.password) throw new UnsafeUrl('Leave the user name and password out of the URL');
@@ -57,8 +82,8 @@ export function checkUrl(raw) {
 }
 
 /** Resolves a hostname and returns one public address, or throws UnsafeUrl if any is not public. */
-export async function publicAddress(host, { lookup = (h) => dns.lookup(h, { all: true, verbatim: true }) } = {}) {
-  let addrs;
+export async function publicAddress(host: string, { lookup = (h) => dns.lookup(h, { all: true, verbatim: true }) }: { lookup?: HostLookup } = {}): Promise<LookupAddress> {
+  let addrs: LookupAddress[];
   // Not resolving may be this network's DNS, not the server: such a check stays unverified (#163).
   const unresolved = () => Object.assign(new UnsafeUrl('That hostname does not resolve'), { kind: 'unreachable' });
   try { addrs = await lookup(host); } catch { throw unresolved(); }
@@ -76,11 +101,11 @@ export async function publicAddress(host, { lookup = (h) => dns.lookup(h, { all:
  * server-sent events are read as they come, and the stream is released once the reply is in.
  * For a notification (`id` null) only the status matters, so it resolves on the response headers.
  */
-function post(url, addr, body, headers, { signal, id = null, request = https.request }) {
+function post(url: URL, addr: LookupAddress, body: string, headers: Record<string, string>, { signal, id = null, request = https.request }: { signal: AbortSignal; id?: number | null; request?: typeof https.request }): Promise<PostReply> {
   return new Promise((resolve, reject) => {
     let settled = false;
-    const settle = (fn, v) => { if (!settled) { settled = true; fn(v); } };
-    const fail = (err) => settle(reject, err instanceof McpError ? err
+    const settle = <T>(fn: (v: T) => void, v: T) => { if (!settled) { settled = true; fn(v); } };
+    const fail = (err: any) => settle(reject, err instanceof McpError ? err
       : err?.name === 'AbortError' || err?.name === 'TimeoutError' ? new McpError('The server did not answer in time', { kind: 'unreachable' })
         : new McpError(`Could not connect: ${err?.code ?? err?.message ?? err}`, { kind: 'unreachable' }));
     const req = request({
@@ -90,10 +115,10 @@ function post(url, addr, body, headers, { signal, id = null, request = https.req
       lookup: (_h, opts, cb) => (opts?.all ? cb(null, [{ address: addr.address, family: addr.family }]) : cb(null, addr.address, addr.family)),
       timeout: CONNECT_MS, signal,
     }, (res) => {
-      const status = res.statusCode;
+      const status = res.statusCode!;
       res.on('error', fail);
       if (status >= 300 && status < 400) { res.resume(); return fail(new McpError(`The server redirected (HTTP ${status}); redirects are not followed`, { status })); }
-      const done = (out) => { settle(resolve, { status, headers: res.headers, sse: /text\/event-stream/i.test(res.headers['content-type'] ?? ''), ...out }); res.resume(); req.destroy(); };
+      const done = (out: { reply: RpcReply | null }) => { settle(resolve, { status, headers: res.headers, sse: /text\/event-stream/i.test(res.headers['content-type'] ?? ''), ...out }); res.resume(); req.destroy(); };
       if (id === null || status !== 200) {
         // Nothing to read: a notification's reply, or an HTTP error the caller reports by status.
         return done({ reply: null });
@@ -102,7 +127,7 @@ function post(url, addr, body, headers, { signal, id = null, request = https.req
       const decoder = new StringDecoder('utf8');
       const events = sse ? sseReader() : null;
       let text = '', n = 0;
-      res.on('data', (c) => {
+      res.on('data', (c: Buffer) => {
         if (settled) return;
         n += c.length;
         if (n > MAX_BYTES) { fail(new McpError('The reply was larger than 1 MB')); req.destroy(); return; }
@@ -133,10 +158,10 @@ function post(url, addr, body, headers, { signal, id = null, request = https.req
 export function sseReader() {
   let buf = '';
   return {
-    feed(chunk) {
+    feed(chunk: string): unknown[] {
       buf += chunk;
-      const out = [];
-      let m;
+      const out: unknown[] = [];
+      let m: RegExpExecArray | null;
       while ((m = /\r?\n\r?\n/.exec(buf))) {
         const block = buf.slice(0, m.index);
         buf = buf.slice(m.index + m[0].length);
@@ -150,7 +175,7 @@ export function sseReader() {
 }
 
 /** The reply to request `id` in a message or batch: a result or an error with that id. Any id if `id` is undefined. */
-function pickReply(msg, id) {
+function pickReply(msg: unknown, id: number | undefined): RpcReply | null {
   for (const m of Array.isArray(msg) ? msg : [msg]) {
     if (m && typeof m === 'object' && ('result' in m || 'error' in m) && (id === undefined || m.id === id)) return m;
   }
@@ -158,12 +183,12 @@ function pickReply(msg, id) {
 }
 
 /** Reads a JSON-RPC reply sent as plain JSON or as server-sent events; with `id`, only the reply to that request. */
-export function parseRpc(text, contentType = '', id) {
+export function parseRpc(text: string, contentType = '', id?: number): RpcReply {
   if (/text\/event-stream/i.test(contentType) || /^\s*(event|data):/m.test(text)) {
     for (const msg of sseReader().feed(text + '\n\n')) { const m = pickReply(msg, id); if (m) return m; }
     throw new McpError('The reply was not valid MCP');
   }
-  let msg;
+  let msg: unknown;
   try { msg = JSON.parse(text); } catch { throw new McpError('The reply was not valid MCP'); }
   const m = pickReply(msg, id);
   if (!m) throw new McpError(id === undefined ? 'The reply was not valid MCP' : 'The reply did not answer the request');
@@ -178,19 +203,19 @@ export function parseRpc(text, contentType = '', id) {
  * transport: 'json' | 'sse', pages, challenge }. Each tool has its required argument names.
  * `lookup` replaces DNS and `request` replaces https.request (for tests).
  */
-export async function discover(rawUrl, { lookup, request, timeoutMs = TOTAL_MS } = {}) {
+export async function discover(rawUrl: unknown, { lookup, request, timeoutMs = TOTAL_MS }: DiscoverOptions = {}): Promise<Discovery> {
   const url = checkUrl(rawUrl);
   const host = url.hostname.replace(/^\[|\]$/g, '');
   const addr = await publicAddress(host, lookup ? { lookup } : undefined);
   const started = Date.now();
   const signal = AbortSignal.timeout(timeoutMs);
-  let sessionId = null, version = PROTOCOL_VERSION, id = 0, transport = null, challenge = null;
+  let sessionId: string | null = null, version = PROTOCOL_VERSION, id = 0, transport: McpTransport | null = null, challenge: Discovery['challenge'] = null;
 
-  const call = async (method, params, { notify = false } = {}) => {
+  const call = async (method: string, params: Record<string, unknown>, { notify = false } = {}): Promise<any> => {
     const msg = notify ? { jsonrpc: '2.0', method, params } : { jsonrpc: '2.0', id: ++id, method, params };
-    const headers = { 'mcp-protocol-version': version };
+    const headers: Record<string, string> = { 'mcp-protocol-version': version };
     if (sessionId) headers['mcp-session-id'] = sessionId;
-    const r = await post(url, addr, JSON.stringify(msg), headers, { signal, id: notify ? null : msg.id, ...(request ? { request } : {}) });
+    const r = await post(url, addr, JSON.stringify(msg), headers, { signal, id: notify ? null : msg.id!, ...(request ? { request } : {}) });
     if (r.status === 401 || r.status === 403) {
       // Only the scheme is kept (Bearer, or OAuth metadata), never the challenge's text.
       const wa = String(r.headers['www-authenticate'] ?? '');
@@ -218,8 +243,8 @@ export async function discover(rawUrl, { lookup, request, timeoutMs = TOTAL_MS }
     if (typeof init.protocolVersion !== 'string' || !init.protocolVersion) throw new McpError('initialize: the reply has no protocol version');
     version = init.protocolVersion.slice(0, 20);
     await call('notifications/initialized', {}, { notify: true });
-    const tools = [];
-    let cursor, pages = 0;
+    const tools: DiscoveredTool[] = [];
+    let cursor: string | null | undefined, pages = 0;
     for (let page = 0; page < 5; page++) {
       pages++;
       const res = await call('tools/list', cursor ? { cursor } : {});
@@ -231,13 +256,13 @@ export async function discover(rawUrl, { lookup, request, timeoutMs = TOTAL_MS }
           name: t.name,
           description: typeof t.description === 'string' ? t.description.replace(/\s+/g, ' ').slice(0, 300) : '',
           readOnly: t.annotations?.readOnlyHint === true,
-          required: Array.isArray(t.inputSchema?.required) ? t.inputSchema.required.filter((a) => typeof a === 'string' && TOOL_NAME.test(a)).slice(0, 10) : [],
+          required: Array.isArray(t.inputSchema?.required) ? t.inputSchema.required.filter((a: unknown) => typeof a === 'string' && TOOL_NAME.test(a)).slice(0, 10) : [],
         });
       }
       cursor = typeof res?.nextCursor === 'string' && res.nextCursor ? res.nextCursor : null;
       if (!cursor || tools.length > 500) break;
     }
-    const info = init?.serverInfo ?? {};
+    const info: { name?: unknown; version?: unknown } = init?.serverInfo ?? {};
     return {
       status: 'ok', ms: Date.now() - started, transport, pages, challenge: null,
       serverInfo: { name: String(info.name ?? '').slice(0, 100), version: String(info.version ?? '').slice(0, 40), protocol: version },
@@ -245,7 +270,7 @@ export async function discover(rawUrl, { lookup, request, timeoutMs = TOTAL_MS }
     };
   } catch (err) {
     if (err instanceof McpError && err.kind === 'auth_required') return { status: 'auth_required', ms: Date.now() - started, serverInfo: null, tools: [], transport, pages: 0, challenge };
-    if (err?.name === 'TimeoutError' || err?.name === 'AbortError') throw new McpError('The server did not answer in time', { kind: 'unreachable' });
+    if ((err as Error | null)?.name === 'TimeoutError' || (err as Error | null)?.name === 'AbortError') throw new McpError('The server did not answer in time', { kind: 'unreachable' });
     throw err;
   }
 }

@@ -1,8 +1,12 @@
 // Loads companies.json and data/job_boards.json into the database, with the owner's changes
-// from the admin applied on top (catalog.js). Runs at the start of every scan, so editing those
+// from the admin applied on top (catalog.ts). Runs at the start of every scan, so editing those
 // files and redeploying is enough to change what gets scanned.
 
-import { tx } from './db.js';
+import { tx } from './db.ts';
+import type { CompanyLinks, JobBoards, Pool, SeedCompany } from './types.ts';
+
+export interface SyncOptions { removed?: string[]; excluded?: Record<string, string>; links?: Record<string, CompanyLinks> }
+export interface SyncResult { companies: number; removed: number; dropped: number; boards: number; deactivated: number | null }
 
 // Two syncs at once (the hourly one and one started from the admin) would both rebuild
 // board_companies; this lock makes the second wait for the first.
@@ -15,10 +19,10 @@ const MAX_DROPPED = 20, MAX_DROPPED_SHARE = 0.1;
  * @param companies   companies.json `companies` array (plus companies the owner added)
  * @param jobBoards   data/job_boards.json `companies` object
  * @param removed     ids of companies the owner removed: kept in the table but hidden, not scanned
- * @param excluded    { id: reason } for companies Borderless leaves out (curate.js); also in removed
+ * @param excluded    { id: reason } for companies Borderless leaves out (curate.ts); also in removed
  * @param links       { id: { culture, feeds, hq } } from data/company_links.json
  */
-export async function syncCatalog(pool, companies, jobBoards, { removed = [], excluded = {}, links: companyLinks = {} } = {}) {
+export async function syncCatalog(pool: Pool, companies: SeedCompany[], jobBoards: JobBoards, { removed = [], excluded = {}, links: companyLinks = {} }: SyncOptions = {}): Promise<SyncResult> {
   const gone = new Set(removed);
   return tx(pool, async (c) => {
     await c.query('SELECT pg_advisory_xact_lock($1)', [SYNC_LOCK]);
@@ -33,7 +37,7 @@ export async function syncCatalog(pool, companies, jobBoards, { removed = [], ex
     }
 
     for (const co of companies) {
-      const own = (o) => (Object.hasOwn(o, co.id) ? o[co.id] : null); // ids like "constructor" are not object keys
+      const own = <T>(o: Record<string, T>) => (Object.hasOwn(o, co.id) ? o[co.id] : null); // ids like "constructor" are not object keys
       const l = own(companyLinks);
       await c.query(
         `UPDATE companies SET links = $2, excluded = $3, updated_at = now() WHERE id = $1
@@ -43,8 +47,8 @@ export async function syncCatalog(pool, companies, jobBoards, { removed = [], ex
     }
 
     const known = new Set(companies.map((co) => co.id));
-    const activeBoards = new Set();
-    const links = [];
+    const activeBoards = new Set<number>();
+    const links: [boardId: number, companyId: string, foundVia: string | null, evidence: string | null][] = [];
     for (const [companyId, entry] of Object.entries(jobBoards)) {
       if (!known.has(companyId)) continue;
       if (gone.has(companyId)) {
@@ -87,7 +91,7 @@ export async function syncCatalog(pool, companies, jobBoards, { removed = [], ex
       'UPDATE boards SET active = false WHERE active AND NOT (id = ANY($1::int[]))', [[...activeBoards]],
     );
     // Companies deleted from the lists go like removed ones (#243).
-    const { rows: shown } = await c.query('SELECT id FROM companies WHERE removed_at IS NULL');
+    const { rows: shown } = await c.query<{ id: string }>('SELECT id FROM companies WHERE removed_at IS NULL');
     let dropped = shown.map((r) => r.id).filter((id) => !known.has(id));
     if (dropped.length > MAX_DROPPED && dropped.length > shown.length * MAX_DROPPED_SHARE) {
       console.error(`${dropped.length} of ${shown.length} companies are missing from the lists; not hiding them. Check companies.json.`);
