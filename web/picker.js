@@ -138,7 +138,7 @@ export function startPicker({ picks = [], done, cancel, camera = null, maxShots 
     p.shooting = true;
     // One at a time: each hides the picking tools for a moment so that they are not in the picture.
     const last = shots.at(-1) ?? Promise.resolve();
-    shots.push(last.then(() => camera.grab(p.rect, (on) => root.classList.toggle('away', on))).then((url) => { p.shot = url; }, () => {}).then(() => { delete p.shooting; }));
+    shots.push(last.then(() => camera.grab(p.rect, (on) => root.classList.toggle('away', on))).then((url) => { p.shot = url; }, (err) => { console.warn('No picture of this pick:', err); p.noShot = true; }).then(() => { delete p.shooting; }));
   }
   // Enter is Done, unless a button of the bar has the focus and takes it (#259).
   const onKey = (e) => {

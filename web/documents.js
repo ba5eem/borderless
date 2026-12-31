@@ -216,7 +216,7 @@ export function createDocuments({ tracker, getKey = () => '', addSpend = () => {
   /** The two pickers of an application: which résumé and which letter it used. */
   function pickers(r) {
     return h('div', { class: 'docpick' }, KINDS.map(([k, t]) => h('label', null, h('span', { class: 'mut' }, `${t} `),
-      h('select', { class: 'se sm', 'aria-label': `${t} for ${r.title ?? 'this role'}`, onchange: (e) => { if (e.target.value === '+') { e.target.value = r.docs?.[k] ?? ''; open(); return; } tracker.setDocs(r.key, { [k]: e.target.value }); } },
+      h('select', { class: 'se sm', 'aria-label': `${t} for ${r.title ?? 'this role'}`, title: D[r.docs?.[k]]?.name ?? null, onchange: (e) => { if (e.target.value === '+') { e.target.value = r.docs?.[k] ?? ''; open(); return; } tracker.setDocs(r.key, { [k]: e.target.value }); } },
         h('option', { value: '' }, '–'), list(k).map((d) => h('option', { value: d.id, selected: r.docs?.[k] === d.id }, d.name)), h('option', { value: '+' }, 'Add a file…')))));
   }
   return { dialog, button, open, load, list, get: (id) => D[id] ?? null, addFile, saveText, save, saveButtons, generals, setGeneral, sources, setUse, readText, remove, pickers, onChange: (fn) => { listeners.add(fn); return () => listeners.delete(fn); } };
