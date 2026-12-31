@@ -29,6 +29,18 @@ export function withOverride(text, company, entry) {
   return out;
 }
 
+/** data/job_boards.json with the dead board replaced by the new one, so that the list and the correction agree. */
+export function withBoard(text, company, old, now, { note, total, today }) {
+  const d = JSON.parse(text), e = Object.hasOwn(d.companies, company) ? d.companies[company] : null;
+  if (JSON.stringify(d, null, 2) + '\n' !== text) throw new Error('job_boards.json has another format than expected');
+  if (!e) return text;
+  const rest = e.boards.filter((b) => ![boardKey(old), boardKey(now)].includes(boardKey(b)));
+  e.boards = [{ ...now, found_via: 'manual', evidence: note, open_jobs: total }, ...rest];
+  e.unverified_guesses = (e.unverified_guesses ?? []).filter((g) => boardKey(g) !== boardKey(now));
+  e.checked_on = today;
+  return JSON.stringify(d, null, 2) + '\n';
+}
+
 /** What Claude wrote, made safe to show on GitHub: plain words only, no links, mentions or markup. */
 export const plain = (s) => String(s ?? '').replace(/https?:\/\/\S+/g, '(link)').replace(/[^\p{L}\p{N} .,;:'"()?!%$€£&/+-]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 500);
 
@@ -62,7 +74,9 @@ export async function propose(row, { today = new Date().toISOString().slice(0, 1
   fs.writeFileSync(recording, JSON.stringify({ company: company.id, old, error: row.error, new: now, titles: board.titles.slice(0, 5), total: board.total, recordedOn: today, run: row.id }, null, 1) + '\n');
   const before = runTest(company.id);
   if (before.code === 0 || !before.assertion || !before.line.startsWith('not ok')) throw new Error('the test does not fail without the correction');
-  fs.writeFileSync(overrides, withOverride(fs.readFileSync(overrides, 'utf8'), company.id, { add: [{ ...now, note: `Moved from ${boardKey(old)}; ${why}; checked ${today} by the maintenance loop` }], remove: [boardKey(old)] }));
+  const note = `Moved from ${boardKey(old)}; ${why}; checked ${today} by the maintenance loop`, list = repoFile('data/job_boards.json');
+  fs.writeFileSync(overrides, withOverride(fs.readFileSync(overrides, 'utf8'), company.id, { add: [{ ...now, note }], remove: [boardKey(old)] }));
+  fs.writeFileSync(list, withBoard(fs.readFileSync(list, 'utf8'), company.id, old, now, { note, total: board.total, today }));
   const after = runTest(company.id);
   if (after.code !== 0 || !after.line.startsWith('ok')) throw new Error('the test does not pass with the correction');
   return { company, old, now, why, board, before, after };
