@@ -4,14 +4,14 @@ Counted from `runs.jsonl` on 2026-12-31. Nothing here is written by hand.
 
 - **10 runs** on 10 failing job boards, 0 of them started by the schedule.
 - **2 found to have moved**, 0 of those with proof that plain code confirmed.
-- **1 draft pull requests**, 1 of them after the owner confirmed the board by hand: 0 merged as proposed, 0 merged with changes, 0 closed.
+- **1 draft pull requests**, 1 of them after the owner confirmed the board by hand: 1 merged as proposed, 0 merged with changes, 0 closed.
 - **1 judged by the owner:** 1 accepted, 0 changed, 0 rejected. 9 not judged yet.
 - **Evals:** 6 of 6 cases pass on the current version (24 case runs so far).
 - **Cost:** $0.93 in all, evals included; $0.04 on average for a run that used Claude.
 
 | Run | Started by | Company | Verdict | Result | Model | Cost | Owner |
 |---|---|---|---|---|---|---|---|
-| 202612310507-1 | owner accepted | pandadoc | moved (ashby:pandadoc) | draft #277 | none | $0.00 |  |
+| 202612310507-1 | owner accepted | pandadoc | moved (ashby:pandadoc) | draft #277 | none | $0.00 | accepted: merged as proposed |
 | 202612310321-1 | owner accepted | pandadoc | moved (ashby:pandadoc) | not proposed | none | $0.00 |  |
 | 202612310307-10 | label | nvidia | temporary | diagnosed | none | $0.00 |  |
 | 202612310307-9 | label | concentrix | recovered | diagnosed | none | $0.00 |  |
