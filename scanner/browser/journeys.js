@@ -1074,6 +1074,27 @@ journey('article summaries and Ideas count in the month’s spend, on desktop an
   }
 });
 
+journey('the employers you hid stay listed when the page is drawn again right after the click', async () => {
+  const { page, problems } = await app({ kv: RETURNING });
+  const states = await page.evaluate(async () => {
+    const { hiddenList } = await import('/avoid.js');
+    const draw = () => hiddenList({ data: { away: { globex: {} } } }, () => 'Globex', () => {});
+    let el = draw();
+    document.body.append(el);
+    const seen = [];
+    for (let i = 0; i < 2; i++) { // the browser tells about a toggle later than the click: draw before that
+      el.querySelector('summary').click();
+      const next = draw();
+      el.replaceWith(next); el = next;
+      await new Promise((r) => setTimeout(r, 50));
+      seen.push(el.open);
+    }
+    return seen;
+  });
+  assert.deepEqual(states, [true, false]);
+  clean(problems);
+});
+
 journey('Opportunities: roles you hid can be shown, and hidden again (#316)', async () => {
   const { page, problems } = await app({ kv: RETURNING });
   await page.locator('button.area', { hasText: 'Opportunities' }).click();
