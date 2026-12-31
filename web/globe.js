@@ -6,6 +6,44 @@
 const RAD = Math.PI / 180;
 const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+/** Where [lon, lat] lands on a globe of radius r at (cx, cy) seen from above `view`, and whether it is on the near side. */
+export function projectFrom(view, lon, lat, r, cx, cy) {
+  const l = (lon - view.lon) * RAD, p = lat * RAD, p0 = view.lat * RAD;
+  const cosc = Math.sin(p0) * Math.sin(p) + Math.cos(p0) * Math.cos(p) * Math.cos(l);
+  let x = Math.cos(p) * Math.sin(l);
+  let y = Math.cos(p0) * Math.sin(p) - Math.sin(p0) * Math.cos(p) * Math.cos(l);
+  // Points on the far side go outside the rim, further out the further round they are, so a coast
+  // that runs over the horizon leaves the disc where it should. Clip to the disc when filling.
+  if (cosc < 0) { const n = Math.hypot(x, y) || 1e-9, out = (1 - cosc) / n; x *= out / n; y *= out / n; }
+  return [cx + x * r, cy - y * r, cosc >= 0];
+}
+
+const wrap = (lon) => ((lon % 360) + 540) % 360 - 180;
+
+/** Whether a [lon, lat] ring encloses a place: coasts crossed going from it to the north pole, which is sea. Works across 180°. */
+export const encloses = (ring, lon, lat) => ring.reduce((odd, [x, y], i) => {
+  const [px, py] = ring.at(i - 1), a = wrap(px - lon), b = wrap(x - lon);
+  return (a > 0) !== (b > 0) && Math.abs(a - b) < 180 && py + (y - py) * a / (a - b) > lat ? !odd : odd;
+}, false);
+
+/** Fills one land outline on a globe already clipped to its disc. */
+export function fillRing(ctx, view, ring, r, cx, cy) {
+  ctx.beginPath();
+  // Land around the point opposite the viewer comes out inside out: fill all but the traced shape.
+  if (encloses(ring, view.lon + 180, -view.lat)) ctx.rect(cx - r, cy - r, 2 * r, 2 * r);
+  let was = null;
+  for (const [lon, lat] of ring) {
+    const [x, y] = projectFrom(view, lon, lat, r, cx, cy), far = Math.hypot(x - cx, y - cy) > 4 * r;
+    if (!was) ctx.moveTo(x, y);
+    // Close to the opposite point a straight edge would cut across the disc: go in small steps.
+    else if (far && was.far) for (let k = 1; k <= 16; k++) ctx.lineTo(...projectFrom(view, was.lon + wrap(lon - was.lon) * k / 16, was.lat + (lat - was.lat) * k / 16, r, cx, cy).slice(0, 2));
+    else ctx.lineTo(x, y);
+    was = { lon, lat, far };
+  }
+  ctx.closePath();
+  ctx.fill('evenodd');
+}
+
 export function createGlobe({ size = 112 } = {}) {
   const canvas = document.createElement('canvas');
   canvas.className = 'globe';
@@ -20,15 +58,7 @@ export function createGlobe({ size = 112 } = {}) {
 
   const css = (name, fallback) => getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
 
-  function project(lon, lat, r, cx, cy) {
-    const l = (lon - view.lon) * RAD, p = lat * RAD, p0 = view.lat * RAD;
-    const cosc = Math.sin(p0) * Math.sin(p) + Math.cos(p0) * Math.cos(p) * Math.cos(l);
-    let x = Math.cos(p) * Math.sin(l);
-    let y = Math.cos(p0) * Math.sin(p) - Math.sin(p0) * Math.cos(p) * Math.cos(l);
-    // Points on the far side are pushed to the rim, which keeps filled shapes closed.
-    if (cosc < 0) { const n = Math.hypot(x, y) || 1; x /= n; y /= n; }
-    return [cx + x * r, cy - y * r, cosc >= 0];
-  }
+  const project = (...at) => projectFrom(view, ...at);
 
   function draw() {
     const W = canvas.width, r = W / 2 - 2 * (W / size), c = W / 2;
@@ -43,16 +73,7 @@ export function createGlobe({ size = 112 } = {}) {
     for (let lat = -60; lat <= 60; lat += 30) line(Array.from({ length: 73 }, (_, i) => [-180 + i * 5, lat]), r, c);
     if (land) {
       ctx.fillStyle = css('--blue2', '#3B5F8C');
-      for (const ring of land) {
-        let any = false;
-        ctx.beginPath();
-        ring.forEach(([lo, la], i) => {
-          const [x, y, front] = project(lo, la, r, c, c);
-          any ||= front;
-          if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y);
-        });
-        if (any) ctx.fill();
-      }
+      for (const ring of land) fillRing(ctx, view, ring, r, c, c);
     }
     ctx.restore();
     if (marker) {

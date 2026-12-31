@@ -13,7 +13,8 @@ Install: [README.md, Run it yourself](../README.md#run-it-yourself) (local or Do
 - [ ] `cd scanner && DATABASE_URL=postgres://… npm test` passes, with a Postgres so the database tests run too.
 - [ ] `node --check` passes for every changed file in `web/`.
 - [ ] With a local server on a scanned database, `/`, `/features`, `/wiring`, `/loops`, `/about`, `/privacy` and `/terms` load with no console
-      errors or Content-Security-Policy violations, at desktop width and at phone width (390 px).
+      errors or Content-Security-Policy violations, at desktop width and at phone width (390 px). An address that
+      does not exist shows the 404 page (`web/404.html`, `web/lost.js`), and its globe finds the island.
 
 - [ ] **Version.** Every pull request that changes the app (`web/`, `scanner/src/`, `scanner/db/`, `data/`) bumps
       `VERSION` one step: `node scripts/bump-version.mjs patch` for fixes, `minor` for new features, `major` for a change

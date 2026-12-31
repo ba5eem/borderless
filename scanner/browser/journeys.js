@@ -470,8 +470,9 @@ journey('a long résumé name stays in its field on an application (#291)', asyn
   await page.getByRole('tab', { name: 'Submitted 1' }).click();
   const field = page.getByRole('button', { name: `📄 ${name}` });
   assert.equal(await field.getAttribute('title'), `Download ${name}`);
-  assert.equal(await field.evaluate((e) => getComputedStyle(e).overflowX), 'hidden');
-  const a = await field.boundingBox(), b = await page.locator('.docp[data-kind=cover]').boundingBox();
+  // The list may be drawn again just as it is measured, and a replaced button has no style or box: measure again.
+  await until(async () => (await field.evaluate((e) => getComputedStyle(e).overflowX)) === 'hidden', 'the name cut off inside its field');
+  const [a, b] = await until(async () => { const boxes = [await field.boundingBox(), await page.locator('.docp[data-kind=cover]').boundingBox()]; return boxes.every(Boolean) && boxes; }, 'both fields on the page');
   assert.ok(a.x + a.width <= b.x || a.y + a.height <= b.y, 'beside or above the next field, not over it');
   if (shots) await page.locator('.arow-app').screenshot({ path: path.join(shots, 'docpick.png') });
   clean(problems);
@@ -821,6 +822,23 @@ journey('accessibility: the main views and the plain pages pass the automatic ch
   await accessible(phone, 'the phone matrix');
 });
 
+journey('a dead link: the 404 page hides an island to find, by hand or shown', async () => {
+  const { page } = await app({ kv: RETURNING }); // not clean(): the browser logs the 404 itself
+  assert.equal((await page.goto(`${fx.base}/jobs/long-gone`)).status(), 404);
+  await page.getByText('/jobs/long-gone').waitFor();
+  const word = page.getByRole('status');
+  await word.getByText('Drag the globe').waitFor();
+  await page.getByRole('application').press('ArrowRight');
+  await word.getByText(/pulse/).waitFor();
+  await accessible(page, 'the 404 page');
+  await page.getByRole('button', { name: 'Show me where it is' }).click();
+  await word.getByText(/404 Island/).waitFor();
+  await page.getByRole('button', { name: 'Lose it again' }).click();
+  await word.getByText('Drag the globe').waitFor();
+  await page.getByRole('link', { name: 'See who is hiring' }).click();
+  await page.locator('button.rn').first().waitFor();
+});
+
 journey('employers with nothing open are left out, said, and one click away (#261); sort by smallest (#258)', async () => {
   const { page, problems } = await app({ kv: RETURNING });
   const names = () => page.locator('button.rn').allInnerTexts();
@@ -1076,8 +1094,8 @@ journey('another AI service, and asking questions about the page (#303, #304)', 
   await d.getByRole('textbox', { name: 'Your question' }).press('Escape');
   await d.waitFor({ state: 'hidden' });
   // Remembered after a reload, and on a phone width.
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.reload();
+  // Crossing 820 px makes the app reload itself: a second reload from here would race with it.
+  await Promise.all([page.waitForEvent('load'), page.setViewportSize({ width: 390, height: 844 })]);
   await askBtn.click();
   await d.getByText('go to OpenAI.').waitFor();
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'fits a phone');
