@@ -198,7 +198,7 @@ const call = async (method, p, { body, cookie, origin = base } = {}) => {
   return { status: r.status, headers: r.headers, json: await r.json().catch(() => null) };
 };
 async function signIn() {
-  await db.query(`UPDATE login_codes SET created_at = now() - interval '2 hours'`);
+  await db.query('DELETE FROM login_codes');
   await call('POST', '/api/auth/request', { body: { email: OWNER } });
   const r = await call('POST', '/api/auth/verify', { body: { email: OWNER, code: mail.at(-1).code } });
   assert.equal(r.status, 200);

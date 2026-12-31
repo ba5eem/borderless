@@ -1,4 +1,4 @@
-// Parts of the research panel (web/owner/research.js): the spending line, the cost preview
+// Parts of the research panel (web/research/research.js): the spending line, the cost preview
 // (#165), recent runs with their usage (#165) and what each provider adds (#167).
 
 import { h, usd, num } from '../dom.js';
@@ -79,7 +79,7 @@ export function runsTable(runs, providers, { only = null, limit = 20 } = {}) {
 }
 
 /** What each provider adds, over 14 days, with denominators; ranked only with enough history. */
-export function evalSection(providers) {
+export function evalSection(providers, { local = false } = {}) {
   const list = providers.map((p) => ({ id: p.id, p, report: report(p.stats) }));
   const order = rank(list);
   const sorted = [...list].sort((a, b) => {
@@ -106,5 +106,5 @@ export function evalSection(providers) {
     h('div', { class: 'tw' }, h('table', { class: 'rtab' },
       h('thead', null, h('tr', null, ['Provider', 'Runs', 'Failed', 'Median', 'Unique of eligible', 'Dupes · unclear · closed', 'Per unique role', ''].map((t) => h('th', null, t)))),
       h('tbody', null, sorted.map(row)))),
-    h('p', { class: 'mut hint' }, 'Only counts are kept on the server, never the roles. A new provider is proposed only with documented terms, coverage these do not have, and someone to maintain it.'));
+    h('p', { class: 'mut hint' }, local ? 'These counts are kept in this browser only.' : 'Only counts are kept on the server, never the roles. A new provider is proposed only with documented terms, coverage these do not have, and someone to maintain it.'));
 }

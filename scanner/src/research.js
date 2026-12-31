@@ -55,13 +55,26 @@ export function createResearch(db, { admin, discover = discoverMcp, now = () => 
     const { rows } = await db.query('SELECT key, audience FROM feature_flags');
     return Object.fromEntries(rows.map((r) => [r.key, r.audience]));
   }
-  const allowed = (audience, user) => audience === 'members' ? !!user : audience === 'owner' ? user?.role === 'owner' : false;
+  const allowed = (audience, user) => audience === 'members' || audience === 'public' ? !!user : audience === 'owner' ? user?.role === 'owner' : false;
   /** The signed-in user, if the research feature is open to them; otherwise throws Forbidden. */
   async function gate(user, key = 'research.mcp') {
     if (!user?.userId) throw new Forbidden('Sign in first');
     const f = await flags();
     if (!allowed(f[key] ?? 'nobody', user)) throw new Forbidden('Research is not open to this account');
     return f;
+  }
+  /**
+   * For a visitor who is not signed in (#282): the presets whose terms allow anyone, with their
+   * reviewed tools, and the names of the ones they do not. Nothing about the visitor is asked or
+   * kept; their runs stay in their browser (web/research/local.js).
+   */
+  async function publicList() {
+    const f = await flags();
+    if (f['research.mcp'] !== 'public') throw new Forbidden('Research is not open to visitors');
+    return {
+      providers: PRESETS.filter((p) => p.audience === 'flag').map((p) => view(p.id, null, null)),
+      closed: PRESETS.filter((p) => p.audience === 'owner').map((p) => ({ name: p.name, terms: p.terms })),
+    };
   }
   const presetAllowed = (p, user, f) => (p.audience === 'owner' ? user.role === 'owner' : allowed(f['research.mcp'] ?? 'nobody', user));
 
@@ -519,5 +532,5 @@ export function createResearch(db, { admin, discover = discoverMcp, now = () => 
     return { added: [], queued, skipped };
   }
 
-  return { list, update, addCustom, remove, test, startRun, dispatchRun, releaseRun, finishRun, evaluateRuns, history, addCompanies, gate };
+  return { list, publicList, update, addCustom, remove, test, startRun, dispatchRun, releaseRun, finishRun, evaluateRuns, history, addCompanies, gate };
 }

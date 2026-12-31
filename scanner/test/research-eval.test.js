@@ -4,9 +4,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { canonicalLink, requisitionKey, dedupeKeys, groupRows, pruneSources, withSources } from '../../web/dedupe.js';
-import { combine, report, rank } from '../../web/owner/evaluate.js';
-import { estimate, budget, mayDispatch, plan, spentToday, redact, nextRun } from '../../web/owner/budget.js';
-import { compatState } from '../../web/owner/compat.js';
+import { combine, report, rank } from '../../web/research/evaluate.js';
+import { estimate, budget, mayDispatch, plan, spentToday, redact, nextRun } from '../../web/research/budget.js';
+import { compatState } from '../../web/research/compat.js';
 import { HAIKU, OPUS } from '../../web/claude.js';
 
 test('links: tracking parameters and spelling differences go; meaningful identifiers stay (#166)', () => {

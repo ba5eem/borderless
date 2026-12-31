@@ -15,21 +15,29 @@ const ALIASES = {
   netherlands: ['the netherlands', 'holland', 'dutch'],
   germany: ['german'], canada: ['canadian'], australia: ['australian'], india: ['indian'], france: ['french'], spain: ['spanish'], brazil: ['brazilian'], ireland: ['irish'], mexico: ['mexican'], nigeria: ['nigerian'],
   czechia: ['czech republic'], 'united arab emirates': ['uae'],
+  'bosnia and herzegovina': ['bosnia', 'bosnia-herzegovina'], 'trinidad and tobago': ['trinidad'], 'antigua and barbuda': ['antigua'],
+  'saint kitts and nevis': ['st kitts and nevis', 'st. kitts and nevis'], 'são tomé and príncipe': ['sao tome and principe'],
+  'saint vincent and the grenadines': ['st vincent and the grenadines', 'st. vincent and the grenadines'],
 };
 const CANON = new Map(Object.entries(ALIASES).flatMap(([k, l]) => l.map((a) => [a, k])));
 /** Short names a job post uses for the same country. */
 const SHORT = { 'united states': ['us', 'usa', 'u.s.'], 'united kingdom': ['uk'], 'united arab emirates': ['uae'] };
 
+/** Names with an "and" of their own, which does not part two countries (#271). */
+const WITH_AND = new RegExp(`(?<!\\p{L})(?:${[...Object.keys(ALIASES), ...CANON.keys()].filter((n) => n.includes(' and ')).map((n) => n.replace(/\./g, '\\.').replace(' and ', '\\s+(?:and|&)\\s+')).join('|')})(?!\\p{L})`, 'giu');
+const AND = '\u0001';
+
 /** The countries in a "Citizenship" field ("US, Ireland"), lower case, each once. */
 export function citizenOf(profile) {
-  return [...new Set(String(profile?.citizenship ?? '').split(/[,;/]|\band\b/i).map(norm).filter(Boolean).map((c) => CANON.get(c) ?? c))];
+  const text = String(profile?.citizenship ?? '').replace(WITH_AND, (m) => m.replace(/\s+(?:and|&)\s+/i, AND));
+  return [...new Set(text.split(/[,;/]|\band\b/i).map((c) => norm(c.replace(AND, ' and '))).filter(Boolean).map((c) => CANON.get(c) ?? c))];
 }
 /** Every name a posting may use for those countries. */
 export const countryNames = (c) => [c, ...(SHORT[c] ?? [])];
 export const isUSCitizen = (profile) => citizenOf(profile).includes('united states');
 
 const NAME = { 'united states': 'US', 'united kingdom': 'UK', 'united arab emirates': 'UAE' };
-export const countryLabel = (c) => NAME[c] ?? c.replace(/(^|[\s-])\p{L}/gu, (m) => m.toUpperCase());
+export const countryLabel = (c) => NAME[c] ?? c.replace(/(^|[\s-])(?!(?:and|the)\s)\p{L}/gu, (m) => m.toUpperCase());
 
 // ---------- languages ----------
 export const LANGUAGES = ['english', 'spanish', 'french', 'german', 'portuguese', 'italian', 'dutch', 'polish', 'swedish', 'norwegian', 'danish', 'finnish', 'russian', 'ukrainian', 'turkish', 'arabic', 'hebrew', 'hindi', 'mandarin', 'cantonese', 'chinese', 'japanese', 'korean', 'vietnamese', 'thai', 'indonesian', 'tagalog', 'romanian', 'czech', 'hungarian', 'greek'];

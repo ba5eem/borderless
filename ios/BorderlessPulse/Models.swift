@@ -34,6 +34,7 @@ struct Company: Decodable, Identifiable, Hashable {
     let atsWarning: Bool
     let culture: String?
     let hq: HQ?
+    let startup: Startup?        // nil: not known to be a startup
     let tracked: String          // "board" | "page" | "none"
     let cats: [String: Int]?
     let page: Page?
@@ -47,6 +48,15 @@ struct Company: Decodable, Identifiable, Hashable {
     let closed30: Int?
 
     struct HQ: Decodable, Hashable { let city: String?; let country: String? }
+    /// What the startup research says (scanner/src/api.js startupFacts); every part may be unknown.
+    struct Startup: Decodable, Hashable {
+        let founded: Int?; let team: String?; let stage: String?; let detail: String?; let source: String?
+        /// "Startup · founded 2021 · Series B · team of 254", leaving out what is not known (web/startup.js startupText).
+        var text: String {
+            let size = team.flatMap { $0.split(whereSeparator: { "(;".contains($0) }).first }.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
+            return ["Startup", founded.map { "founded \($0)" }, stage, size.isEmpty ? nil : "team of \(size)"].compactMap { $0 }.joined(separator: " · ")
+        }
+    }
     struct Page: Decodable, Hashable { let url: String?; let status: String?; let changedOn: String?; let none: Bool? }
 
     static func == (a: Company, b: Company) -> Bool { a.id == b.id }

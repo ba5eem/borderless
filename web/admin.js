@@ -146,7 +146,7 @@ export function createOwner({ companyName, selectCompany, reloadPulse, uploadLab
     if (!openResearch) return null;
     return h('section', null, h('h3', { class: 'h' }, 'Job search services'),
       h('p', { class: 'mut hint' }, 'HiringCafe and the other providers, searched with your own Claude key. Finds go to Matches; new employers wait in Review below.'),
-      h('div', { class: 'row' }, h('button', { class: 'sg on', type: 'button', onclick: () => { dialog.close(); openResearch(); } }, '🔎 Open HiringCafe & more')));
+      h('div', { class: 'row' }, h('button', { class: 'sg on', type: 'button', onclick: () => { dialog.close(); openResearch(); } }, '🔎 Open Research')));
   }
 
   function scanSection(o) {

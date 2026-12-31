@@ -2,7 +2,7 @@
 // server started in-process, and Chromium through Playwright. Nothing leaves the machine:
 //
 //   - every request a page makes to anywhere but this server is refused and recorded, so a test
-//     fails if the app reaches for a third party (Claude, GitHub, Éleve, a job board);
+//     fails if the app reaches for a third party (Claude, GitHub, a job board);
 //   - GitHub issue filing goes to a stub that records the issue (no token, no real post);
 //   - the owner's sign-in code is captured from a stub mailer (no email is sent);
 //   - the browser's clock is fixed at the fixture's morning (fixture.js NOW).
@@ -65,8 +65,10 @@ export async function startFixture(url = process.env.DATABASE_URL) {
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${server.address().port}`;
 
-  /** Signs the owner in through the real code flow; returns the session cookie for a browser. */
-  async function ownerCookie() {
+  /** Signs the owner in through the real code flow, once: the server limits sign-ins. Returns the session cookie for a browser. */
+  let cookie = null;
+  const ownerCookie = () => (cookie ??= signIn());
+  async function signIn() {
     const post = (p, body) => fetch(base + p, { method: 'POST', headers: { 'content-type': 'application/json', origin: base }, body: JSON.stringify(body) });
     await post('/api/auth/request', { email: OWNER });
     const r = await post('/api/auth/verify', { email: OWNER, code: codes.at(-1) });

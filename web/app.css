@@ -174,11 +174,6 @@ textarea { width: 100%; margin-top: 4px; background: var(--panel); border: 1px s
 .loading { color: var(--mut); padding: 6px 0; }
 .loading.d30-wait { height: 62px; margin-top: 8px; box-sizing: border-box; }
 .boot { margin: auto; text-align: center; color: var(--mut); }
-.boot .pulse { display: inline-flex; gap: 3px; height: 30px; align-items: flex-end; margin-bottom: 10px; }
-.boot .pulse i { width: 6px; background: var(--blue); animation: beat 1s ease-in-out infinite; }
-.boot .pulse i:nth-child(2) { animation-delay: .1s; } .boot .pulse i:nth-child(3) { animation-delay: .2s; } .boot .pulse i:nth-child(4) { animation-delay: .3s; } .boot .pulse i:nth-child(5) { animation-delay: .4s; }
-@keyframes beat { 0%, 100% { height: 6px; } 50% { height: 30px; } }
-@media (prefers-reduced-motion: reduce) { .boot .pulse i { animation: none; height: 18px; } }
 
 @media (max-width: 1100px) {
   .app { height: auto; }
@@ -328,7 +323,7 @@ aside .owner { background: var(--bar); }
 
 /* ---------- issues #51–#69 ---------- */
 /* Tooltip (tips.js) */
-.tip { position: fixed; z-index: 1000; max-width: min(320px, 90vw); padding: 6px 9px; background: var(--tip-bg); color: var(--fg); border: 1px solid var(--line2); font-size: 12px; line-height: 1.4; pointer-events: none; box-shadow: 0 6px 18px rgba(0, 0, 0, .35); white-space: pre-line; }
+.tip { position: fixed; inset: auto; margin: 0; overflow: visible; z-index: 1000; max-width: min(320px, 90vw); padding: 6px 9px; background: var(--tip-bg); color: var(--fg); border: 1px solid var(--line2); font-size: 12px; line-height: 1.4; pointer-events: none; box-shadow: 0 6px 18px rgba(0, 0, 0, .35); white-space: pre-line; }
 .tip[hidden] { display: none; }
 
 /* Whole matrix row opens the company (#59); compact rows (#61) */
@@ -367,9 +362,11 @@ ul.news li { padding: 4px 0; border-top: 1px solid var(--line3); font-size: 12.5
 ul.news a { color: var(--fg); text-decoration: none; } ul.news a:hover { color: var(--blue); text-decoration: underline; }
 .none-note { margin: 8px 0 0; padding: 6px 9px; border: 1px dashed var(--mut2); font-size: 12.5px; }
 
-/* Roles: categories (#62), Éleve (#60) */
+/* Roles: categories (#62) */
 .job .jbs { display: flex; gap: 4px; flex: none; flex-wrap: wrap; justify-content: flex-end; max-width: 55%; }
 .job .jbs .jb + .jb { margin-left: 0; }
+/* In the side panel the buttons go under the role: beside it they left the text a column too narrow to read (#286). */
+aside .job { flex-wrap: wrap; row-gap: 6px; } aside .job > div:first-child { flex: 1 0 100%; } aside .job .jbs { flex: 1 1 100%; max-width: none; justify-content: flex-start; }
 .cats { display: inline-flex; gap: 4px; flex-wrap: wrap; vertical-align: middle; }
 .cat { font-size: 10.5px; padding: 0 5px; border: 1px solid var(--line2); color: var(--fg2); white-space: nowrap; }
 .rcat { margin: 6px 0 2px; max-width: 100%; }
@@ -444,6 +441,8 @@ dialog.newjobs .nnote .chk { display: inline-flex; gap: 4px; align-items: center
 
 /* Facts read from the posting (issue #82) and job systems (#80) */
 .fxs { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+/* Inline boxes do not push the lines apart, so tags that wrapped were drawn over each other (#286). */
+.fx, .cat { display: inline-block; vertical-align: middle; margin-block: 2px; }
 .fx { font: 500 10.5px/1 'Red Hat Mono', monospace; padding: 3px 5px; border: 1px solid var(--line2); color: var(--fg2); white-space: nowrap; }
 .fx.pay { color: var(--green2); border-color: var(--green3); }
 .fx.ats { color: var(--blue); border-color: var(--blue2); }
@@ -591,13 +590,25 @@ h1 .cflag { font-size: .7em; vertical-align: 2px; }
 .growth .gd.up { color: var(--green2); }
 @media (max-width: 720px) { .growth .gd { display: none; } }
 
-/* MCP research (owner only, #95) */
+/* MCP research (#95, open to everyone with a key: #282) */
 .settings.research { width: min(860px, 96vw); }
 .settings.research section { padding: 4px 16px 10px; }
 .settings.research .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 6px 0; }
 .settings.research .row .inp.n { width: 5.5em; min-width: 0; flex: none; }
 .settings.research .row .inp { min-width: 0; flex: 1 1 160px; }
 .settings.research .lbl { color: var(--fg2); }
+.settings.research .sg:disabled { opacity: .5; }
+.rprog h3 { margin: 6px 0; } .rprog ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.rprog li { display: grid; grid-template-columns: 9.5em minmax(60px, 1fr) minmax(0, 15em) 4.5em; gap: 12px; align-items: center; font-size: 13px; }
+.rprog .rp-t { color: var(--fg2); } .rprog .rp-c { text-align: right; color: var(--mut); font-size: 12px; }
+.rprog .rp-bar { height: 8px; background: var(--line3); overflow: hidden; } .rprog .rp-bar i { display: block; height: 100%; background: var(--green2); transition: width .4s ease-out; }
+.rprog .st-searching .rp-bar i { width: 30% !important; background: var(--blue); animation: rp-go 1.4s ease-in-out infinite alternate; }
+.rprog .st-failed .rp-t { color: var(--red2); } .rprog .st-waiting .rp-t, .rprog .st-skipped .rp-t { color: var(--mut); }
+@keyframes rp-go { to { transform: translateX(233%); } }
+@media (prefers-reduced-motion: reduce) { .rprog .rp-bar i { transition: none; } .rprog .st-searching .rp-bar i { animation: none; width: 100% !important; opacity: .5; } }
+@media (max-width: 560px) { .rprog li { grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; } .rprog .rp-bar, .rprog .rp-t { grid-column: 1 / -1; } .rprog .rp-c { grid-area: 1 / 2; } }
+.rkey { margin: 8px 16px; padding: 10px 12px; border: 1px solid var(--blue2); display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; } .rkey p { margin: 0; flex: 1 1 320px; font-size: 13px; }
+.rhow { margin: 8px 16px; font-size: 13px; } .rhow summary { cursor: pointer; font-weight: 600; } .rhow ol { margin: 8px 0; padding-left: 20px; display: grid; gap: 6px; color: var(--fg2); } .rhow b { color: var(--fg); }
 .rtab { width: 100%; border-collapse: collapse; font-size: 12.5px; }
 .rtab th { text-align: left; font-weight: 500; color: var(--mut); padding: 4px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
 .rtab td { padding: 5px 8px; border-bottom: 1px solid var(--line3); white-space: nowrap; }
@@ -753,7 +764,7 @@ dialog > * { overscroll-behavior: contain; }
 .asum[hidden] { display: none; }
 
 /* A short notice that slides in at the top right and away again (#215). */
-.toast { position: fixed; z-index: 1000; top: 64px; right: 16px; max-width: min(360px, calc(100vw - 32px)); display: flex; gap: 10px; align-items: baseline;
+.toast { position: fixed; z-index: 1000; inset: 64px 16px auto auto; margin: 0; max-width: min(360px, calc(100vw - 32px)); display: flex; gap: 10px; align-items: baseline;
   padding: 10px 14px; background: var(--panel2); color: var(--fg); border: 1px solid var(--line2); border-left: 3px solid var(--green);
   box-shadow: 0 8px 24px rgb(0 0 0 / .35); font-size: 13px; transform: translateX(calc(100% + 24px)); opacity: 0;
   transition: transform .28s cubic-bezier(.2, .8, .2, 1), opacity .2s; }
@@ -780,6 +791,10 @@ html.picking { cursor: crosshair; }
 .picks { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 8px; }
 .pick-list { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
 .pick-list li { grid-template-columns: minmax(0, 14em) minmax(0, 1fr) auto; align-items: center; gap: 6px; }
+.pick-list .pic { grid-column: 1 / -1; }
+.pic { margin: 0; display: flex; flex-direction: column; gap: 4px; align-items: flex-start; } .pic img { max-width: 100%; max-height: 220px; border: 1px solid var(--line2); }
+.picks .sg.off { opacity: .45; pointer-events: none; }
+.picker.away { opacity: 0; }
 .pick-list .pk { font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .inp.sm { height: 28px; font-size: 12.5px; }
 
@@ -820,3 +835,16 @@ h1 .startup-mk svg { width: 17px; height: 17px; }
 .startup-line { display: flex; gap: 6px; margin: 6px 0 0; font-size: 12.5px; color: var(--fg2); overflow-wrap: anywhere; }
 .startup-line svg { flex: none; width: 13px; height: 13px; margin-top: 2px; color: var(--green); }
 .startup-line b { color: var(--green); font-weight: 600; }
+
+/* Customize résumé (customize.js, #288) */
+.settings.customize { width: min(720px, 96vw); }
+.cz { padding: 4px 18px 18px; font-size: 13.5px; } .cz > * { margin: 10px 0; } .cz .hint { font-size: 12.5px; } .cz .sg:disabled { opacity: .5; }
+.cz .row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; } .cz .row .hint { flex: 1 1 240px; }
+.cz-run { display: flex; gap: 14px; align-items: flex-start; padding: 14px; background: var(--panel2); } .cz-run p { margin: 0 0 8px; }
+.cz-spin { flex: none; width: 20px; height: 20px; margin-top: 2px; border: 2px solid var(--line2); border-top-color: var(--blue); border-radius: 50%; animation: cz-turn .9s linear infinite; }
+@keyframes cz-turn { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .cz-spin { animation: none; } }
+.cz-ready { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; justify-content: space-between; padding: 12px 14px; background: var(--green-bg); } .cz-ready p { margin: 0; font-size: 15px; }
+.cz-score { display: flex; gap: 14px; align-items: center; } .cz-score p { margin: 2px 0 0; } .cz-n { font: 600 34px/1 'Red Hat Mono', monospace; min-width: 2.2ch; color: var(--gold); } .cz-n.good { color: var(--green2); }
+.cz-warn, .cz-need { padding: 10px 12px; border: 1px solid var(--gold2); } .cz-need { border-color: var(--blue2); } .cz-need p { margin: 0 0 8px; }
+.cz-text summary { cursor: pointer; font-weight: 600; } .cz-text pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; line-height: 1.5; max-height: 340px; overflow: auto; margin: 8px 0 0; padding: 12px; border: 1px solid var(--line2); }

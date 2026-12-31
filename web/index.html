@@ -26,6 +26,23 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="preload" href="fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="boot.css">
+<script src="theme.js"></script>
+<link rel="preload" href="/api/pulse" as="fetch" crossorigin>
+<link rel="modulepreload" href="mobile.js" media="(max-width: 820px)">
+<link rel="preload" href="mobile.css" as="style" media="(max-width: 820px)">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<div class="app" id="app">
+  <!-- The screen's outline, painted before any script or data has arrived (#279). app.js replaces it. -->
+  <div class="sk" id="boot">
+    <div class="sk-top"><span class="brand">BORDERLESS <span>PULSE</span></span><span class="sk-load" role="status">Loading hiring data…</span></div>
+    <div class="sk-tabs" aria-hidden="true"><b>Discover</b><span>Watchlist</span><span>Opportunities</span><span>Applications</span><span>Intelligence</span></div>
+    <div class="sk-body" aria-hidden="true"><div class="sk-rows"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="sk-side"><i></i><i></i><i></i><i></i><i></i></div></div>
+  </div>
+</div>
+<!-- After the outline, so it is painted without waiting for these. -->
 <link rel="stylesheet" href="app.css">
 <link rel="stylesheet" href="personal.css">
 <link rel="stylesheet" href="themes.css">
@@ -33,17 +50,6 @@
 <link rel="stylesheet" href="nav.css">
 <link rel="stylesheet" href="setup.css">
 <link rel="stylesheet" href="sections.css">
-<script src="theme.js"></script>
-<link rel="preload" href="/api/pulse" as="fetch" crossorigin>
-<script type="module" src="app.js"></script>
-</head>
-<body>
-<div class="app" id="app">
-  <div class="boot" id="boot" role="status">
-    <div class="pulse" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
-    <div>Loading hiring data…</div>
-  </div>
-</div>
 <noscript>Borderless Pulse needs JavaScript. The data is also available as JSON at <a href="/api/pulse">/api/pulse</a>. <a href="/about">About</a> · <a href="/privacy">Privacy</a></noscript>
 </body>
 </html>

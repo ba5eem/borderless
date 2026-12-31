@@ -38,7 +38,7 @@ struct ApplicationsView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(p?.title ?? (!store.rolesReady ? "Loading this role…" : "A role that is no longer open")).font(T.sans(15, .semibold)).foregroundStyle(p == nil ? T.mut : T.fg)
                     if !company.isEmpty { Text(company).font(T.mono(11.5)).foregroundStyle(T.mut) }
-                    if let p { JobActions(id: id, title: p.title, company: company, compact: true) }
+                    if let p { JobActions(id: id, title: p.title, company: company) }
                 }
                 .padding(.vertical, 6)
                 .overlay(alignment: .bottom) { Rectangle().fill(T.line).frame(height: 1) }

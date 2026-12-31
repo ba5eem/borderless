@@ -54,7 +54,7 @@ const TYPES = {
   '.ico': 'image/x-icon', '.txt': 'text/plain; charset=utf-8', '.xml': 'application/xml; charset=utf-8', '.webmanifest': 'application/manifest+json; charset=utf-8',
 };
 const COMPANY_ID = /^[a-z0-9][a-z0-9-]{0,80}$/;
-const BODY_LIMIT = 16 * 1024, LABELS_BODY_LIMIT = 1024 * 1024;
+const BODY_LIMIT = 16 * 1024, LABELS_BODY_LIMIT = 1024 * 1024, ISSUE_BODY_LIMIT = 6 * 1024 * 1024; // an issue may hold pictures (#287)
 
 class HttpError extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -263,7 +263,7 @@ export function createServer(db, { webDir = WEB_DIR, auth = createAuth(db), admi
     const p = url.pathname;
     let m;
     try {
-      if (p.startsWith('/api/auth/') || p.startsWith('/api/admin/') || p.startsWith('/api/research/') || p === '/api/reports' || p === '/api/issues') return await ownerRoutes(req, p, send);
+      if (p.startsWith('/api/auth/') || p.startsWith('/api/admin/') || (p.startsWith('/api/research/') && p !== '/api/research/public') || p === '/api/reports' || p === '/api/issues') return await ownerRoutes(req, p, send);
       if (req.method !== 'GET' && req.method !== 'HEAD') return send(405, { error: 'method not allowed' });
       if (p === '/health') {
         const h = await health(db);
@@ -328,6 +328,14 @@ export function createServer(db, { webDir = WEB_DIR, auth = createAuth(db), admi
         const d = await postingDetail(db, m[1]);
         return d ? send(200, d, { cache: 'public, max-age=300' }) : send(404, { error: 'not found' });
       }
+      if (p === '/api/research/public') {
+        if (!research) return send(404, { error: 'not found' });
+        try { return send(200, await research.publicList()); } catch (err) { if (err instanceof Forbidden) return send(403, { error: err.message }); throw err; }
+      }
+      if ((m = /^\/api\/issue-pictures\/([0-9a-f]{32})$/.exec(p))) {
+        const pic = await reports.picture(m[1]);
+        return pic ? send(200, pic.data, { type: pic.type, cache: 'public, max-age=31536000, immutable' }) : send(404, { error: 'not found' });
+      }
       if (p.startsWith('/api/')) return send(404, { error: 'not found' });
       const f = files(p);
       // web/owner/ holds owner-only tools (#94). Decided on the resolved file, so no spelling of
@@ -387,7 +395,8 @@ export function createServer(db, { webDir = WEB_DIR, auth = createAuth(db), admi
     const write = req.method === 'POST';
     if (!write && req.method !== 'GET') throw new HttpError(405, 'method not allowed');
     if (write && !sameOrigin(req, secureCookie)) throw new HttpError(403, 'cross-site request refused');
-    const body = write ? await readJson(req, p === '/api/admin/labels' ? LABELS_BODY_LIMIT : BODY_LIMIT) : null;
+    // Only someone signed in may send more than a form's worth.
+    const body = write ? await readJson(req, p === '/api/admin/labels' ? LABELS_BODY_LIMIT : p === '/api/issues' && session ? ISSUE_BODY_LIMIT : BODY_LIMIT) : null;
     const clear = sessionCookie('', { secure: secureCookie, maxAge: 0 });
 
     if (p === '/api/auth/me' && !write) {
@@ -399,7 +408,7 @@ export function createServer(db, { webDir = WEB_DIR, auth = createAuth(db), admi
       if (typeof body.email !== 'string' || body.email.length > 254 || !/^[^@\s]+@[^@\s]+$/.test(body.email.trim())) throw new HttpError(400, 'Enter an email address');
       await auth.requestCode(body.email);
       // The same reply for every address, so the form never tells which one is the owner's.
-      return send(200, { ok: true, message: 'If that address may sign in, a code is on its way. It works for 10 minutes.' });
+      return send(200, { ok: true, message: 'If that address may sign in, a code is on its way. It works for 10 minutes. If you asked a moment ago, use the code you already have.' });
     }
     if (p === '/api/auth/verify' && write) {
       if (!authLimit(clientIp(req))) throw new HttpError(429, 'Too many tries. Wait a few minutes.');
@@ -417,7 +426,7 @@ export function createServer(db, { webDir = WEB_DIR, auth = createAuth(db), admi
     if (p === '/api/issues') {
       if (!write) throw new HttpError(405, 'method not allowed');
       if (!reportLimit(`f:${session.userId ?? session.id}`)) throw new HttpError(429, 'Too many issues this hour. Try again later.');
-      return send(201, await reports.feedback(session, body));
+      return send(201, await reports.feedback(session, body, { origin: req.headers.origin }));
     }
     if (p.startsWith('/api/research/')) return researchRoutes(req, p, body, session, send);
     if (session.role !== 'owner') throw new HttpError(403, 'Owner only');

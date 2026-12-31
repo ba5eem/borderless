@@ -37,7 +37,7 @@ final class ReleaseTour: PulseUITestCase {
         // Profile and settings, from Opportunities.
         if launch("opportunities") && shows("matching roles") {
             tap(app.buttons["Profile and title filters"], "settings button")
-            if shows("YOU WORK FROM") { capture("12-settings", pages: 3) }
+            if shows("COUNTRY YOU ARE BASED IN") { capture("12-settings", pages: 3) }
         }
 
         // A posting, opened with Read.

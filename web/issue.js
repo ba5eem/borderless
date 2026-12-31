@@ -1,11 +1,12 @@
 // New issue (#176): a signed-in user writes a bug, idea or question in the app and the server
 // files it as a GitHub issue with its own token (POST /api/issues, scanner/src/reports.js).
 // It opens from the More menu or with ⌥⇧I (Alt+Shift+I), and ⌘/Ctrl+Enter files it (#214).
-// "Pick on the page" attaches the parts of the page the issue is about (#213, picker.js). Once
-// filed, the popup closes and a short notice slides in at the top right (#215).
+// "Pick on the page" attaches the parts of the page the issue is about (#213, picker.js), each with
+// a picture of it where the browser can take one (#287, capture.js). Once filed, the popup closes and a short notice slides in at the top right (#215).
 
 import { h } from './dom.js';
 import { startPicker, environment } from './picker.js';
+import { startCapture, canCapture, fromFile, MAX_PICTURES } from './capture.js';
 
 const KINDS = [['bug', 'Bug'], ['idea', 'Idea'], ['question', 'Question']];
 const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
@@ -23,7 +24,10 @@ export const isPickShortcut = (e) => e.code === 'KeyP' && e.altKey && e.shiftKey
 /** A notice that slides in at the top right and slides away by itself (#215). */
 export function toast(content, { ms = 3500 } = {}) {
   const el = h('div', { class: 'toast', role: 'status' }, content);
+  // In the top layer, so it shows over an open dialog as well (#280).
+  if (typeof el.showPopover === 'function') el.popover = 'manual';
   document.body.append(el);
+  el.showPopover?.();
   requestAnimationFrame(() => el.classList.add('in'));
   let timer = setTimeout(go, ms);
   el.addEventListener('pointerenter', () => clearTimeout(timer));
@@ -39,7 +43,9 @@ export function createIssueForm(ctx) {
   const button = h('button', { class: 'sg sm issue-btn', type: 'button', title: `Report a bug or suggest something (${SHORTCUT})`, hidden: true, onclick: () => open() }, '+ New issue');
   let busy = false;
   // What you have typed and picked stays while you pick, and until the issue is filed.
-  let draft = { kind: 'bug', title: '', body: '', picks: [] };
+  const fresh = () => ({ kind: 'bug', title: '', body: '', picks: [], pictures: [] });
+  let draft = fresh();
+  const room = () => MAX_PICTURES - draft.pictures.length - draft.picks.filter((p) => p.shot).length;
 
   function draw(note = '', { picked = false } = {}) {
     const kind = h('select', { class: 'inp', id: 'is-kind', 'aria-label': 'Kind', onchange: (e) => { draft.kind = e.target.value; } },
@@ -49,33 +55,47 @@ export function createIssueForm(ctx) {
     body.value = draft.body;
     const status = h('p', { class: 'snote', role: 'status', hidden: !note }, note);
     const submit = h('button', { class: 'sg on', type: 'submit', title: `File it (${SUBMIT_SHORTCUT})` }, 'File issue');
+    const add = async (files) => {
+      let bad = '';
+      for (const f of [...files]) { if (room() <= 0) { bad = `An issue holds ${MAX_PICTURES} pictures.`; break; } try { draft.pictures.push(await fromFile(f)); } catch (err) { bad = err.message; } }
+      draw(bad);
+    };
+    const file = h('input', { type: 'file', class: 'vh', id: 'is-file', accept: 'image/*', multiple: true, disabled: room() <= 0, onchange: (e) => add(e.target.files) });
+    const picture = (url, alt, remove) => h('figure', { class: 'pic' }, h('img', { src: url, alt }), h('button', { class: 'jb', type: 'button', 'aria-label': `Remove: ${alt}`, onclick: remove }, 'Remove picture'));
     const picks = h('div', { class: 'picks' },
       h('div', { class: 'row' },
         h('button', { class: 'sg', type: 'button', title: `Point at the button, chart or area the issue is about (${PICK_SHORTCUT}). Optional.`, onclick: pick }, '◎ Pick on the page'),
         h('kbd', { 'aria-hidden': 'true' }, PICK_SHORTCUT),
-        h('span', { class: 'mut hint' }, draft.picks.length ? `${draft.picks.length} picked` : 'Optional: show exactly which part of the page you mean.')),
+        h('span', { class: 'mut hint' }, draft.picks.length ? `${draft.picks.length} picked` : canCapture() ? 'Optional: show which part of the page you mean. Your browser asks to share this tab, for a picture of it.' : 'Optional: show exactly which part of the page you mean.')),
       draft.picks.length ? h('ol', { class: 'pick-list' }, draft.picks.map((p, i) => h('li', null,
         h('span', { class: 'pk' }, p.kind === 'area' ? `Area ${Math.round(p.rect.w)}×${Math.round(p.rect.h)}` : `${p.type}${p.label ? `: “${p.label}”` : ''}`),
         h('input', { class: 'inp sm', type: 'text', maxlength: 300, placeholder: 'What is wrong here? (optional)', 'aria-label': `Note for pick ${i + 1}`, value: p.note ?? '', oninput: (e) => { p.note = e.target.value; } }),
-        h('button', { class: 'jb', type: 'button', 'aria-label': `Remove pick ${i + 1}`, onclick: () => { draft.picks.splice(i, 1); draw(); } }, '×')))) : null);
+        h('button', { class: 'jb', type: 'button', 'aria-label': `Remove pick ${i + 1}`, onclick: () => { draft.picks.splice(i, 1); draw(); } }, '×'),
+        p.shot ? picture(p.shot, `Picture of pick ${i + 1}`, () => { delete p.shot; draw(); }) : null))) : null,
+      h('div', { class: 'row' }, file, h('label', { class: 'sg' + (room() > 0 ? '' : ' off'), for: 'is-file' }, '🖼 Add a picture'), h('span', { class: 'mut hint' }, 'Or paste one here.')),
+      draft.pictures.map((url, i) => picture(url, `Picture ${i + 1} you added`, () => { draft.pictures.splice(i, 1); draw(); })),
+      draft.pictures.length || draft.picks.some((p) => p.shot) ? h('p', { class: 'mut hint pic-note' }, 'Pictures are public with the issue. Look them over and remove any that show something private.') : null);
     const form = h('form', { class: 'sform', onsubmit: async (e) => {
       e.preventDefault();
       if (busy) return;
       busy = true; submit.disabled = true; status.hidden = false; status.textContent = 'Filing…';
       try {
-        const context = draft.picks.length ? { ...environment(), items: draft.picks } : null;
+        const pictures = [...draft.pictures];
+        const items = draft.picks.map(({ shot, shooting, ...p }) => (shot ? { ...p, picture: pictures.push(shot) - 1 } : p));
+        const context = items.length || pictures.length ? { ...environment(), items } : null;
         const r = await fetch('/api/issues', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ kind: draft.kind, title: draft.title, body: draft.body, page: ctx.page?.() ?? '', context }) });
+          body: JSON.stringify({ kind: draft.kind, title: draft.title, body: draft.body, page: ctx.page?.() ?? '', context, pictures }) });
         const data = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(data.error || `The server answered ${r.status}`);
-        draft = { kind: 'bug', title: '', body: '', picks: [] };
+        draft = fresh();
         dialog.close();
         toast([h('strong', null, `Filed as #${data.issue.number}`), ' ', h('a', { href: data.issue.url, target: '_blank', rel: 'noopener noreferrer' }, 'Open ↗')]);
       } catch (err) {
         status.textContent = `Not filed: ${err.message}`;
         submit.disabled = false;
       } finally { busy = false; }
-    }, onkeydown: (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); form.requestSubmit(); } } },
+    }, onkeydown: (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); form.requestSubmit(); } },
+    onpaste: (e) => { const files = [...(e.clipboardData?.files ?? [])].filter((f) => /^image\//.test(f.type)); if (files.length) { e.preventDefault(); add(files); } } },
       status,
       h('section', null,
         h('label', { class: 'fld', for: 'is-kind' }, h('span', { class: 'lbl' }, 'Kind'), kind),
@@ -91,11 +111,19 @@ export function createIssueForm(ctx) {
   }
 
   // The popup steps aside while you pick, then comes back with what you picked.
-  function pick() {
+  // Your browser asks to share the tab first: saying no still lets you pick, without pictures.
+  let asking = false;
+  async function pick() {
+    if (asking) return;
+    asking = true;
+    let camera = null, note = '';
+    try { if (canCapture() && room() > 0) camera = await startCapture(); } catch (err) { note = err.message; }
+    asking = false;
     if (dialog.open) dialog.close();
-    startPicker({ picks: draft.picks, done: (list) => { draft.picks = list; reopen(); }, cancel: reopen });
+    const back = () => reopen(note);
+    startPicker({ picks: draft.picks, camera, maxShots: MAX_PICTURES - draft.pictures.length, done: (list) => { draft.picks = list; back(); }, cancel: back });
   }
-  function reopen() { draw('', { picked: true }); if (!dialog.open) dialog.showModal(); }
+  function reopen(note = '') { draw(note, { picked: true }); if (!dialog.open) dialog.showModal(); }
 
   function open() {
     if (!ctx.signedIn()) return;

@@ -210,3 +210,29 @@ test('backups are checked before restoring, and merging keeps what is here', () 
   const S = Object.fromEntries(dataSummary({ kv: local }).map(([k, , n]) => [k, n]));
   assert.deepEqual([S.applied, S.watch, S.appNotes, S.layout], [1, 1, 1, 1]);
 });
+
+test('an application made elsewhere: added, counted, changed and removed, with no dates made up (#284)', () => {
+  const tr = createTracker();
+  const key = tr.saveManual({ title: ' Staff  Engineer ', companyName: 'Umbrella', url: 'https://umbrella.test/1', appliedOn: '2026-11-03', outcome: 'interview', outcomeOn: '2026-11-20', note: 'via a friend' });
+  const r = tr.data.jobs[key];
+  assert.equal(r.title, 'Staff Engineer');
+  assert.equal(localDay(r.appliedAt), '2026-11-03');
+  assert.deepEqual(r.events.map((e) => [e.type, localDay(e.at)]), [['submitted', '2026-11-03'], ['interview', '2026-11-20']]);
+  assert.equal(r.opened, undefined, 'it was never opened from Borderless');
+  assert.equal(sourceInfo(r).name, 'Added by you');
+  assert.equal(applications(tr.data)[0].m.interview, true);
+  // The same title at the same company again, months later, is another application.
+  const second = tr.saveManual({ title: 'Staff Engineer', companyName: 'Umbrella', appliedOn: '' });
+  assert.equal(tr.data.jobs[second].appliedAt, 'unknown');
+  assert.equal(tr.data.jobs[second].events[0].at, null);
+  assert.equal(applications(tr.data).length, 2);
+  // Changing it keeps what came back and its day.
+  assert.equal(tr.saveManual({ title: 'Principal Engineer', companyName: 'Umbrella', appliedOn: '2026-11-04', outcome: 'interview' }, key), key);
+  assert.deepEqual(tr.data.jobs[key].events.map((e) => localDay(e.at)), ['2026-11-04', '2026-11-20']);
+  assert.equal(tr.data.jobs[key].note, undefined);
+  assert.throws(() => tr.saveManual({ title: '', companyName: 'X' }), /company and the job title/);
+  // Only yours can be removed this way.
+  tr.setApplied({ key: 'board', title: 'B' }, true);
+  tr.removeManual('board'); tr.removeManual(second);
+  assert.deepEqual(Object.keys(tr.data.jobs), [key, 'board']);
+});

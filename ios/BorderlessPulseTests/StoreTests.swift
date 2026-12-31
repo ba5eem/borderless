@@ -103,6 +103,30 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(s.filtered.map(\.id), ["acme"])
     }
 
+    func testStartupsCanBeFiltered() {
+        let s = store()
+        s.companies.append(Make.company("delta", extra: ["open": 1, "startup": ["founded": 2021, "team": NSNull(), "stage": "Seed", "detail": NSNull(), "source": NSNull(), "on": "2026-12-27"]]))
+        XCTAssertNil(s.companies[0].startup)
+        s.filters.startup = true
+        XCTAssertEqual(s.filtered.map(\.id), ["delta"])
+        XCTAssertEqual(s.filtered.first?.startup?.text, "Startup · founded 2021 · Seed")
+        XCTAssertEqual(s.filters.panelCount, 1)
+    }
+
+    func testANewProfileFieldRebuildsTheRoleIndex() {
+        let key = RoleIndex.Key(Profile())
+        let edits: [(inout Profile) -> Void] = [{ $0.citizenship = "US" }, { $0.languages = ["english"] }, { $0.level = "mid" }, { $0.urgency = "any" }]
+        for (i, edit) in edits.enumerated() { XCTAssertNotEqual(key, RoleIndex.Key(Make.profile(edit)), "edit \(i)") }
+    }
+
+    func testTheWholeProfileIsSavedAndAnOlderOneStillOpens() throws {
+        let p = Make.profile(livesIn: "Philippines") { $0.citizenship = "US, Ireland"; $0.languages = ["english"]; $0.level = "senior"; $0.urgency = "any" }
+        XCTAssertEqual(try JSONDecoder().decode(Profile.self, from: JSONEncoder().encode(p)), p)
+        let old = try Make.decode(Profile.self, ["livesIn": "Kenya", "stack": ["swift"]])
+        XCTAssertEqual([old.livesIn, old.citizenship, old.level, old.urgency], ["Kenya", "", "", ""])
+        XCTAssertEqual(old.languages, [])
+    }
+
     func testWatchingRedrawsTheWatchlistFilter() {
         let s = store()
         s.mine.watch = []

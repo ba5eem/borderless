@@ -93,6 +93,12 @@ export async function putIfAbsent(store, key, value, valid = (v) => v !== undefi
   return out;
 }
 
+/** Changes one value in place: fn gets what is stored now, whichever tab wrote it, and returns what to store. */
+export const update = (store, key, fn) => write([store], (tx) => {
+  const os = tx.objectStore(store), r = os.get(key);
+  r.onsuccess = () => { os.put(fn(r.result), key); };
+});
+
 const isPlainObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /** Every entry of a store as a Map. */

@@ -11,7 +11,20 @@ import { skillsIn, SKILL_BY_KEY } from './skillwords.js';
 import { jobKey } from './tracker.js';
 import { download, tidy } from './documents.js';
 
-const MAX_DRAFTS = 40;
+export const MAX_DRAFTS = 40;
+
+const draftsIn = (x) => (x && typeof x === 'object' && !Array.isArray(x) ? x : {});
+/**
+ * Saves the draft of one role, or removes it (null). The others are read again in the same
+ * transaction, so what another tab saved in the meantime stays (#272).
+ */
+export const saveDraft = (db, key, draft) => db.update('kv', 'workspace', (now) => {
+  const all = { ...draftsIn(now) };
+  if (draft) all[key] = draft; else delete all[key];
+  const keys = Object.keys(all).sort((a, b) => String(all[b].at).localeCompare(String(all[a].at)));
+  for (const k of keys.slice(MAX_DRAFTS)) delete all[k];
+  return all;
+});
 
 // In a résumé a bare name in a list is the skill; a posting needs the context (skillwords.js).
 const LOOSE = [['node', /\bnode\b/i], ['go', /(?:^|[,;|•-]\s*)Go(?=\s*(?:[,;|•]|$))/m], ['excel', /\bExcel\b/], ['rust', /\bRust\b/], ['swift', /\bSwift\b/]];
@@ -47,24 +60,19 @@ export function scanResume(text, { title = '' } = {}) {
 /** ctx: { docs, tracker, getKey(), addSpend(usd), companyName(id) } */
 export function createWorkspace(ctx) {
   const dialog = h('dialog', { class: 'settings workspace', 'aria-label': 'Work on an application' });
-  let W = null, all = null, timer = null, req = 0;
+  let W = null, timer = null, req = 0;
 
-  async function drafts() {
-    if (!all) { const x = await store.get('kv', 'workspace').catch(() => null); all = x && typeof x === 'object' ? x : {}; }
-    return all;
-  }
+  // Read again each time the workspace opens: another tab may have saved since.
+  const drafts = () => store.get('kv', 'workspace').then(draftsIn, () => ({}));
   function keep() {
     clearTimeout(timer);
     timer = setTimeout(flush, 400);
   }
   function flush() {
     clearTimeout(timer); timer = null;
-    if (!W || !all) return;
-    if (W.resume.text || W.cover.text || W.pasted) all[W.key] = { resume: W.resume, cover: W.cover, ...(W.pasted ? { posting: W.posting } : {}), at: new Date().toISOString() };
-    else delete all[W.key];
-    const keys = Object.keys(all).sort((a, b) => String(all[b].at).localeCompare(String(all[a].at)));
-    for (const k of keys.slice(MAX_DRAFTS)) delete all[k];
-    store.put('kv', 'workspace', all).catch(() => { if (W) say('Could not save your edits: this browser is not keeping data. Copy your text before you close.'); });
+    if (!W) return;
+    const draft = W.resume.text || W.cover.text || W.pasted ? { resume: { ...W.resume }, cover: { ...W.cover }, ...(W.pasted ? { posting: W.posting } : {}), at: new Date().toISOString() } : null;
+    saveDraft(store, W.key, draft).catch(() => { if (W) say('Could not save your edits: this browser is not keeping data. Copy your text before you close.'); });
   }
   dialog.addEventListener('close', () => { if (timer) flush(); req++; });
   const say = (t) => { const el = dialog.querySelector('.ws-note'); if (el) { el.textContent = t; el.hidden = !t; } };

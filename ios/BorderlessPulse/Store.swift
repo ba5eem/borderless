@@ -12,12 +12,13 @@ struct Filters: Equatable {
     var watch = false
     var warn = false
     var hiring = false
+    var startup = false
     var sort = "open"
 
     var activeCount: Int {
-        [q != "", status != "all", cat != "all", tech != "all", size != "all", remote != "all", watch, warn, hiring].filter { $0 }.count
+        [q != "", status != "all", cat != "all", tech != "all", size != "all", remote != "all", watch, warn, hiring, startup].filter { $0 }.count
     }
-    var panelCount: Int { [cat != "all", tech != "all", size != "all", remote != "all", watch, warn, hiring].filter { $0 }.count }
+    var panelCount: Int { [cat != "all", tech != "all", size != "all", remote != "all", watch, warn, hiring, startup].filter { $0 }.count }
 }
 
 /// What stays on this phone: the web app keeps the same things in the browser's IndexedDB.
@@ -94,8 +95,10 @@ struct RoleIndex {
 
     /// The parts of a profile the index is built from: a change to anything else keeps it.
     struct Key: Equatable {
-        let categories: [String], include: [String], exclude: [String], livesIn: String, regions: [String], us: Bool
-        init(_ p: Profile) { categories = p.categories; include = p.include; exclude = p.exclude; livesIn = p.livesIn; regions = p.regions; us = p.where.us }
+        let categories: [String], include: [String], exclude: [String], citizenship: String, livesIn: String, regions: [String], us: Bool
+        let languages: [String], level: String, urgency: String
+        init(_ p: Profile) { categories = p.categories; include = p.include; exclude = p.exclude; citizenship = p.citizenship; livesIn = p.livesIn; regions = p.regions; us = p.where.us
+            languages = p.languages; level = p.level; urgency = p.urgency }
     }
 }
 
@@ -288,7 +291,7 @@ final class AppStore {
             (q.isEmpty || c.name.lowercased().contains(q) || c.id.contains(q) || c.aliases.contains { $0.lowercased().contains(q) })
             && (f.status == "all" || c.status == f.status) && (f.tech == "all" || c.tech.contains(f.tech))
             && (f.size == "all" || c.size == f.size) && remoteMatches(c) && (f.cat == "all" || (c.cats?[f.cat] ?? 0) > 0)
-            && (!f.watch || mine.watch.contains(c.id)) && (!f.warn || c.atsWarning) && (!f.hiring || (c.open ?? 0) > 0)
+            && (!f.watch || mine.watch.contains(c.id)) && (!f.warn || c.atsWarning) && (!f.hiring || (c.open ?? 0) > 0) && (!f.startup || c.startup != nil)
         }
         let n: (Int?) -> Int = { $0 ?? -1 }
         let sorted = L.sorted { a, b in
@@ -440,7 +443,7 @@ final class AppStore {
     }
     func report(_ id: Int, _ reason: String) { var m = marks; m.reported[id] = reason; m.hidden.insert(id); marks = m }
 
-    /// A posting's link and full text (/api/postings/:id), for Apply and Éleve.
+    /// A posting's link and full text (/api/postings/:id), for Apply.
     struct PostingInfo: Decodable { let url: String?; let description: String? }
     func postingInfo(_ id: Int) async -> PostingInfo? {
         if let i = infoCache[id] { return i }

@@ -64,7 +64,7 @@ struct WatchlistView: View {
             Button { store.open(c.id) } label: {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 7) {
-                        Glyph(c: c); Text(c.name).font(T.sans(14.5, .semibold)).lineLimit(1)
+                        Glyph(c: c); Text(c.name).font(T.sans(14.5, .semibold)).lineLimit(1); StartupMark(c: c)
                         if c.atsWarning { Text("▲").font(.system(size: 9)).foregroundStyle(T.gold) }
                         Spacer(); Image(systemName: "chevron.right").font(.system(size: 12)).foregroundStyle(T.mut)
                     }

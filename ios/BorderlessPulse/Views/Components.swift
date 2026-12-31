@@ -41,6 +41,13 @@ struct Glyph: View {
             .accessibilityLabel(statusLabel(c.status))
     }
 }
+/// The sprout that follows a startup's name (web/startup.js); nothing for the others.
+struct StartupMark: View {
+    let c: Company
+    var body: some View {
+        if let s = c.startup { Image(systemName: "leaf.fill").font(.system(size: 10)).foregroundStyle(T.green2).accessibilityLabel(s.text) }
+    }
+}
 func statusLabel(_ s: String) -> String {
     switch s {
     case "source_verified_worldwide": return "Source-verified worldwide"
@@ -160,15 +167,16 @@ struct WhereBar: View {
     var hidden: [Reach: Int] = [:]
     var body: some View {
         let w = store.mine.profile.where
-        let lives = store.mine.profile.livesIn.trimmingCharacters(in: .whitespaces)
+        // For a US citizen "US-only" and "your own countries" are one question, so one switch.
+        let name = Seeker.homeName(store.mine.profile), us = Seeker.isUSCitizen(store.mine.profile), home = Rules.homeOn(store.mine.profile)
         let n: (Reach) -> Int? = { k in hidden[k].flatMap { $0 > 0 ? $0 : nil } }
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
                 Chip(text: "Worldwide only", on: w.mode == "worldwide", small: true) { set { $0.mode = "worldwide" } }
                 Chip(text: "Anywhere", on: w.mode == "anywhere", small: true) { set { $0.mode = "anywhere" } }
                 if w.mode == "worldwide" {
-                    Chip(text: "+ US-only", count: w.us ? nil : n(.us), on: w.us, small: true) { set { $0.us.toggle() } }
-                    Chip(text: lives.isEmpty ? "+ Your country" : "+ \(lives)-only", count: w.home ? nil : n(.home), on: w.home, small: true) { set { $0.home.toggle() } }
+                    if !us { Chip(text: "+ US-only", count: w.us ? nil : n(.us), on: w.us, small: true) { set { $0.us.toggle() } } }
+                    Chip(text: name.map { "+ \($0)-only" } ?? "+ Your country", count: home ? nil : n(.home), on: home, small: true) { set { $0.home = !home; if us { $0.us = !home } } }
                     Chip(text: "+ Not stated", count: w.unstated ? nil : n(.unstated), on: w.unstated, small: true) { set { $0.unstated.toggle() } }
                 }
             }.padding(.horizontal, T.pad)
@@ -184,7 +192,7 @@ struct WhereBar: View {
 /// One line saying what the Where filter hid, or nil (web/where.js whereNote).
 func whereNote(_ hidden: [Reach: Int], _ profile: Profile) -> String? {
     guard profile.where.mode != "anywhere" else { return nil }
-    let words: [(Reach, String)] = [(.us, "US-only"), (.home, "limited to where you live"), (.elsewhere, "limited to other countries or regions"), (.unstated, "not saying where")]
+    let words: [(Reach, String)] = [(.us, "US-only"), (.home, "limited to your own countries"), (.elsewhere, "limited to other countries or regions"), (.unstated, "not saying where")]
     let parts = words.compactMap { k, t in (hidden[k] ?? 0) > 0 ? "\(num(hidden[k]!)) \(t)" : nil }
     guard !parts.isEmpty else { return nil }
     return "Worldwide only: \(num(hidden.values.reduce(0, +))) hidden (\(parts.joined(separator: ", ")))."
@@ -262,9 +270,12 @@ struct FilterPanel: View {
                 Picker2(label: "Remote model", value: $store.filters.remote, options: [("all", "Any remote model"), ("remote", "Fully remote or remote-first"), ("remote_friendly", "Remote-friendly"), ("unknown", "Model not stated")])
             }
             HStack(spacing: 6) {
+                Chip(text: "Startups", on: store.filters.startup, small: true) { store.filters.startup.toggle() }
+                Chip(text: "ATS warning", on: store.filters.warn, small: true) { store.filters.warn.toggle() }
+            }
+            HStack(spacing: 6) {
                 Chip(text: "Hiring now", on: store.filters.hiring, small: true) { store.filters.hiring.toggle() }
                 Chip(text: "★ Watchlist", on: store.filters.watch, small: true) { store.filters.watch.toggle() }
-                Chip(text: "ATS warning", on: store.filters.warn, small: true) { store.filters.warn.toggle() }
                 Spacer(minLength: 0)
                 Button("Clear") { let s = store.filters.sort; store.filters = Filters(); store.filters.sort = s }
                     .font(T.sans(13)).foregroundStyle(store.filters.activeCount > 0 ? T.blue : T.mut2).disabled(store.filters.activeCount == 0)
@@ -302,7 +313,7 @@ struct FilterNote: View {
         if f.activeCount > 0 {
             let parts = [f.q.isEmpty ? nil : "“\(f.q)”", f.status == "all" ? nil : statusTiny(f.status), f.cat == "all" ? nil : Categories.label[f.cat],
                          f.tech == "all" ? nil : f.tech, f.size == "all" ? nil : "\(f.size) staff", f.remote == "all" ? nil : f.remote.replacingOccurrences(of: "_", with: " "),
-                         f.watch ? "Watchlist" : nil, f.warn ? "ATS warning" : nil, f.hiring ? "Hiring now" : nil].compactMap { $0 }
+                         f.watch ? "Watchlist" : nil, f.warn ? "ATS warning" : nil, f.hiring ? "Hiring now" : nil, f.startup ? "Startups" : nil].compactMap { $0 }
             HStack(spacing: 8) {
                 (Text("\(store.filtered.count) of \(store.companies.count)").bold() + Text(" · " + parts.joined(separator: " · ")))
                     .font(T.sans(12.5)).foregroundStyle(T.fg2).lineLimit(1)
@@ -336,7 +347,8 @@ struct EligRow: View {
     let b: AppStore.Badges
     var verify = true
     var body: some View {
-        let here = store.mine.profile.livesIn.isEmpty ? "Your region" : store.mine.profile.livesIn
+        let p = store.mine.profile
+        let here = !p.livesIn.isEmpty ? p.livesIn : Seeker.citizenOf(p).first.map(Seeker.countryLabel) ?? "Your region"
         FlowRow(spacing: 6) {
             EBadge(e: b.ww, text: "Worldwide", fromText: b.label.fromText)
             EBadge(e: b.here, text: here.count > 12 ? String(here.prefix(2)).uppercased() : here, fromText: b.label.fromText)

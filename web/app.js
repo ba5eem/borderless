@@ -14,7 +14,6 @@ import { usLine, ABROAD_LABEL, ABROAD_TIP } from './uscitizen.js';
 import * as store from './store.js';
 import { createAI } from './ai-ui.js';
 import { createOwner } from './admin.js';
-import { createTour } from './tour.js';
 import { installTips } from './tips.js';
 import { createGlobe } from './globe.js';
 import { createLayout } from './layout.js';
@@ -22,19 +21,17 @@ import { createNewJobs } from './newjobs.js';
 import { growthEl } from './growth.js';
 import { CATEGORIES } from './categories.js';
 import { createTracker } from './tracker.js';
-import { jobFrom, PLATFORM, companyAts, freshClass, ageText, factChips, jobActions, appliedBefore, isRemoteRole, officeOnly, postedLabel, coverageText } from './jobui.js';
+import { jobFrom, PLATFORM, companyAts, freshClass, ageText, factChips, jobActions, appliedBefore, isRemoteRole, officeOnly, postedLabel, coverageText, setCustomizer } from './jobui.js';
 import { whereTally, whereControl, whereNote } from './where.js';
 import { createThemes } from './themes.js';
 import { createStats } from './stats.js';
-import { createArcade } from './arcade.js';
 import { createApplications, workspace } from './applications.js';
 import { createViews, VIEWS, postedGlow } from './views.js';
-import { startMobile } from './mobile.js';
 import { summaryControl } from './summary.js';
 import { createOpportunities } from './opportunities.js';
 import { createIntel, INTEL_VIEWS } from './intel.js';
 import { createDocuments } from './documents.js';
-import { createWorkspace } from './workspace.js';
+import { onDemand } from './ondemand.js';
 import { createAhead, whenTheyHire } from './season.js';
 import { prepareBlock } from './prepare.js';
 import { companyEvidence, evidenceShort } from './evidence.js';
@@ -665,12 +662,16 @@ const prefs = createPrefs({ profile: () => ai?.profile, update: (p) => ai.update
 let setup = null;
 // New issue (#176): only while signed in; filed by the server.
 const issueForm = createIssueForm({ signedIn: () => !!owner?.signedIn, page: () => (mobile ? mobile.view() : S.view) + (S.sel ? ` · ${S.sel}` : '') });
-const arcade = createArcade();
-const personalDialogs = () => [searches.dialog, prefs.dialog, setup.dialog, setup.help, issueForm.dialog, issueForm.keys, arcade.dialog, work.dialog, docs.dialog];
+// Parts most visits never open load the first time they are opened (#279).
+const arcade = onDemand(() => import('./arcade.js').then((m) => m.createArcade()));
+const personalDialogs = () => [searches.dialog, prefs.dialog, setup.dialog, setup.help, issueForm.dialog, issueForm.keys, arcade.dialog, work.dialog, docs.dialog, customize.dialog];
 // Résumés and letters, and the job workspace (#264, #267): kept in this browser.
 const claudeKey = () => (ai?.hasKey() ? ai.apiKey : '');
 const docs = createDocuments({ tracker, getKey: claudeKey, addSpend: (usd) => addSpend(usd) });
-const work = createWorkspace({ docs, tracker, getKey: claudeKey, addSpend: (usd) => addSpend(usd), companyName: (id) => C.find((c) => c.id === id)?.name ?? id });
+const work = onDemand(() => import('./workspace.js').then((m) => m.createWorkspace({ docs, tracker, getKey: claudeKey, addSpend: (usd) => addSpend(usd), companyName: (id) => C.find((c) => c.id === id)?.name ?? id })));
+// Your general résumé rewritten for one posting (#288), from the button on every role.
+const customize = onDemand(() => import('./customize.js').then((m) => m.createCustomize({ docs, tracker, getKey: claudeKey, addSpend: (usd) => addSpend(usd), openKey: () => ai.openSettings('key'), openWork: (job) => work.open(job), companyName: (id) => C.find((c) => c.id === id)?.name ?? id })));
+setCustomizer((job) => customize.open(job));
 const views = createViews({ select: (id) => select(id), isWatched: (id) => !!mine.watch[id], selected: () => S.sel, more: () => render(), monthLabel: (i) => monLabel(P.months[i]), evidence: (c) => evidenceShort(companyEvidence(c, P.asOf)) });
 /** Look ahead (#262): over the employers the filters show, open roles now or not. */
 const ahead = createAhead({ companies: () => C, pulse: () => P, pool: () => filtered({ hiring: false }), select: (id) => (mobile ? mobile.open(id) : select(id)),
@@ -693,6 +694,19 @@ function startIntel(rerender) {
 // breakpoint (#149) saves what is pending, then reloads the page in the other layout with the
 // filters, area, opened company, scroll and focus of this tab (nav.js).
 const MOBILE_Q = window.matchMedia('(max-width: 820px)');
+// Only phones load the phone layout (index.html preloads it there).
+const phoneCode = MOBILE_Q.matches ? import('./mobile.js') : null;
+phoneCode?.catch(() => {}); // start() waits for it and says so if it failed
+/** The tour, loaded when it starts: from Help, or a /?tour link. */
+function lazyTour(ctx) {
+  let t = null;
+  const get = async () => (t ??= (await import('./tour.js')).createTour(ctx()));
+  return {
+    start: async () => (await get()).start(),
+    maybeAutoStart: async () => (new URLSearchParams(location.search).has('tour') ? (await get()).maybeAutoStart() : false),
+    get open() { return !!t?.open; },
+  };
+}
 const KEEP = [...Object.keys(FILTERS), 'dem'];
 let handoff = null, picked = false, build = null;
 async function flushSaves() {
@@ -858,6 +872,7 @@ async function start() {
   const app = document.getElementById('app');
   try {
     P = await fetchPulse();
+    await phoneCode;
   } catch (e) {
     app.replaceChildren(h('div', { class: 'boot' }, h('p', null, 'Could not load hiring data.'), h('p', { class: 'mut' }, String(e.message || e)), h('button', { class: 'sg', onclick: () => location.reload() }, 'Try again')));
     return;
@@ -910,7 +925,7 @@ async function start() {
   noteEl = h('div', { class: 'fnote', role: 'status' });
   mainEl = h('section', { class: 'main', 'aria-label': 'Company hiring matrix' });
   asideEl = h('aside', { 'aria-label': 'Company detail' });
-  tour = createTour({ S, set, select, companies: () => C, isWatched: (id) => !!mine.watch[id] });
+  tour = lazyTour(() => ({ S, set, select, companies: () => C, isWatched: (id) => !!mine.watch[id] }));
   setup = createSetup({ companies: () => C, profile: () => ai.profile, updateProfile: (p) => ai.updateProfile(p), mine, save, set, select, startTour: () => tour.start(), openPrefs: (o) => prefs.open(o) });
   newJobs = createNewJobs({
     busy: () => build?.stale || tour.open || [...document.querySelectorAll('dialog[open]')].some((d) => d !== newJobs.dialog),
@@ -919,7 +934,7 @@ async function start() {
   });
   stats = createStats({ tracker, companyName, selectCompany: (id) => select(id), companyOf: (id) => C.find((c) => c.id === id) ?? null });
   // Applications (#154) is its own area (#147); its reminders open it there.
-  apps = createApplications({ tracker, companyName, selectCompany: (id) => select(id), openPosting: (id) => ai.openPosting(id), openView: () => { goView('applications'); return true; }, docs, openWork: (job) => work.open(job) });
+  apps = createApplications({ tracker, companyName, selectCompany: (id) => select(id), openPosting: (id) => ai.openPosting(id), openView: () => { goView('applications'); return true; }, docs, openWork: (job) => work.open(job), companies: () => C });
   themes = createThemes({ onChange: () => globe?.redraw() });
   focus = createFocus({ tracker, motive, play: () => arcade.open() });
   nav = createDesktopNav();
@@ -963,7 +978,7 @@ function createDesktopNav() {
         return chartsBtn;
       }
       if (area === 'applications') return [docs.button, stats.button, focus.button];
-      if (area === 'opportunities') return owner?.signedIn ? researchBtn : null;
+      if (area === 'opportunities') return researchBtn;
       return ai?.data.status === 'running' ? ai.bar : null;
     },
     notify: [helpMode.button, newJobs.button],
@@ -1006,38 +1021,45 @@ async function addSpend(usdAmount) {
 
 const motive = motivationLine();
 
-// Owner-only tools (#94, #95). The server sends web/owner/ files only to a signed-in owner, so
-// visitors never get the code. MCP research (HiringCafe and the other providers) lives there.
+// Research (#95): job boards searched through their MCP servers with your own Claude key. Open to
+// everyone (#282). The signed-in owner's runs go through the server, with every provider; a
+// visitor's stay in their browser, with the providers whose terms allow it (research/local.js).
 const ownerSlot = h('span', { class: 'owner-slot' });
 const ownerDialogs = h('div', { class: 'owner-dialogs' });
-let ownerLoading = null, researchError = '';
-/** Opens Research (HiringCafe and the other providers), loading it first if it is not there yet (#254). */
+let researchLoading = null, researchError = '';
+/** Opens Research, loading it first if it is not there yet (#254). */
 async function openResearch() {
-  await ownerTools();
+  await loadResearch();
   if (research) research.open();
-  else toast(researchError ? `Research could not load: ${researchError}` : 'Sign in as the owner to use Research.', { ms: 6000 });
+  else toast(`Research could not load: ${researchError || 'try again'}`, { ms: 6000 });
 }
-const researchBtn = h('button', { class: 'sg sm research-open', type: 'button', title: 'Search HiringCafe and other job search services from here, with your own Claude key', onclick: () => openResearch() }, '🔎 HiringCafe search');
-async function ownerTools() {
-  if (!owner?.signedIn) {
-    if (research) { research.stop(); research = null; ownerSlot.replaceChildren(); ownerDialogs.replaceChildren(); }
-    return;
-  }
-  if (research || !newJobs) return;
-  if (ownerLoading) return ownerLoading;
-  ownerLoading = import('./owner/research.js').then(({ createResearch }) => {
+const researchBtn = h('button', { class: 'sg sm research-open', type: 'button', title: 'Search more job boards through MCP, with your own Claude key. Look around without one.', onclick: () => openResearch() }, '🔎 Research');
+function dropResearch() { if (research) { research.stop(); research = null; ownerSlot.replaceChildren(); ownerDialogs.replaceChildren(); } }
+async function loadResearch() {
+  if (!newJobs) return;
+  if (researchLoading) await researchLoading;
+  const visitor = !owner?.signedIn;
+  if (research && research.visitor !== visitor) dropResearch(); // signed in or out since
+  if (research) return;
+  researchLoading = import('./research/research.js').then(({ createResearch }) => {
     researchError = '';
-    research = createResearch({ getKey: () => ai.apiKey, profile: () => ai.profile, newJobs, onSpend: addSpend, onCompanies: () => setTimeout(() => reloadPulse().catch(() => {}), 1500) });
-    ownerSlot.replaceChildren(research.button);
+    research = createResearch({ visitor, getKey: () => ai.apiKey, profile: () => ai.profile, newJobs, onSpend: addSpend, openKey: () => ai.openSettings('key'), onCompanies: () => setTimeout(() => reloadPulse().catch(() => {}), 1500) });
+    if (!visitor) ownerSlot.replaceChildren(research.button);
     ownerDialogs.replaceChildren(research.dialog);
     return research.init();
   }).catch((err) => {
     // Said out loud (#254): a tool that quietly fails to load looks as if it had been removed.
     if (research) { console.error('Research:', err); return; }
     researchError = err?.message || String(err);
-    ownerSlot.replaceChildren(h('button', { class: 'sg sm', type: 'button', title: researchError, onclick: () => openResearch() }, '🔎 Research did not load · Retry'));
-  }).finally(() => { ownerLoading = null; });
-  return ownerLoading;
+    if (!visitor) ownerSlot.replaceChildren(h('button', { class: 'sg sm', type: 'button', title: researchError, onclick: () => openResearch() }, '🔎 Research did not load · Retry'));
+  }).finally(() => { researchLoading = null; });
+  return researchLoading;
+}
+/** At start and when you sign in or out: loads Research for the owner, or for a visitor who set it to run by itself. */
+async function ownerTools() {
+  if (owner?.signedIn) return loadResearch();
+  if (research && !research.visitor) dropResearch();
+  if ((await store.get('kv', 'research').catch(() => null))?.on) return loadResearch();
 }
 /**
  * The mobile layout: same data, filters, watchlist, Claude layer and owner tools, in the same
@@ -1063,7 +1085,7 @@ async function startPhone(app) {
     ai, tracker, mine, save, companies: () => C, allowed: () => filtered(), companyName, getCat: () => S.fCat, setCat: (k) => { S.fCat = k; mobile?.update(); },
     openCompany: (id) => openCompany(id), openPosting: (id) => ai.openPosting(id), onTracked: () => { syncApplied(); mobile?.update(); },
   });
-  apps = createApplications({ tracker, companyName, selectCompany: openCompany, openPosting: (id) => ai.openPosting(id), openView: () => { mobile?.go('applications'); return !!mobile; }, docs, openWork: (job) => work.open(job) });
+  apps = createApplications({ tracker, companyName, selectCompany: openCompany, openPosting: (id) => ai.openPosting(id), openView: () => { mobile?.go('applications'); return !!mobile; }, docs, openWork: (job) => work.open(job), companies: () => C });
   stats = createStats({ tracker, companyName, selectCompany: openCompany, companyOf: (id) => C.find((c) => c.id === id) ?? null });
   focus = createFocus({ tracker, motive, play: null });  // no games on phones: they need a keyboard or a larger screen
   newJobs = createNewJobs({
@@ -1072,7 +1094,7 @@ async function startPhone(app) {
     openPosting: (id) => ai.openPosting(id), tracker, profile: () => ai?.profile, labelOf: (id) => ai?.labelOf(id) ?? null, updateProfile: (p) => ai.updateProfile(p), onChange: () => { syncApplied(); mobile?.update(); },
   });
   // The phone list asks for filtered() whenever a filter changes: the moment to note them for a reload.
-  mobile = await startMobile({
+  mobile = await (await phoneCode).startMobile({
     intel, app, pulse: () => P, companies: () => C, S, FILTERS, filtered: () => { searches.track(); return filtered(); }, searches, prefs, mine, save, details, detailFailed: (id) => detailFailed.has(id), loadDetail, ai, owner, tracker,
     setApplied: (job, on) => tracker.setApplied(job, on), isHidden: (job) => tracker.isHidden(job), unhide: (job) => tracker.setHidden(job, false),
     opps, apps, stats, focus, newJobs, help: () => setup.openHelp(), explain: () => helpMode.toggle(), newIssue: () => issueForm.open(), handoff,
