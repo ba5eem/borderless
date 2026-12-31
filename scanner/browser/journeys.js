@@ -782,6 +782,63 @@ journey('résumé beside the posting: add a file, compare, save a version for th
   clean(problems);
 });
 
+const JORDAN = {
+  name: 'Jordan Sample', headline: 'Backend Engineer', contact: ['jordan@samplemail.org', '+1 415 555 2671', 'Lisbon, Portugal'],
+  summary: 'Backend engineer who builds APIs with Node.js and PostgreSQL.',
+  experience: [
+    { role: 'Backend Engineer', company: 'Umbrella Health', location: 'Remote', dates: 'Mar 2021 - Present', bullets: ['Built a Node.js and PostgreSQL billing API that handles 2 million invoices a month.', 'Reduced page load time by 45% in the React dashboard.'] },
+    { role: 'Web Developer', company: 'Acme Tools', location: 'Lisbon', dates: 'Jun 2017 - Feb 2021', bullets: ['Developed REST APIs in JavaScript for 1,200 shops.'] },
+  ],
+  skills: [{ group: 'Languages', items: ['JavaScript', 'SQL'] }, { group: 'Tools', items: ['Node.js', 'React', 'PostgreSQL'] }],
+  education: ['BSc Computer Science, University of Lisbon, 2017'], other: [], missing: ['Kubernetes'],
+};
+const JORDAN_TEXT = 'Jordan Sample\nBackend Engineer\njordan@samplemail.org, +1 415 555 2671, Lisbon, Portugal\nI build APIs with Node.js and PostgreSQL.\nUmbrella Health, Remote. Backend Engineer. Mar 2021 - Present\nBuilt a Node.js and PostgreSQL billing API, 2 million invoices a month. Cut React dashboard load time by 45%.\nAcme Tools, Lisbon. Web Developer. Jun 2017 - Feb 2021\nREST APIs in JavaScript for 1,200 shops.\nSkills: JavaScript, SQL, Node.js, React, PostgreSQL\nBSc Computer Science, University of Lisbon, 2017';
+
+journey('Customize résumé: one press, up to three scored rounds, a Word file; nothing made up gets through (#288)', async () => {
+  const doc = { id: 'd1', name: 'General', kind: 'resume', type: 'text/plain', size: 0, text: JORDAN_TEXT, textFrom: 'typed', addedAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z' };
+  const { page, context, problems } = await app({ kv: { ...RETURNING, documents: { d1: doc }, settings: { keyMode: 'device', apiKey: 'sk-ant-test-0000' } } });
+  const asked = [], toServer = [];
+  page.on('request', (r) => { if (r.method() !== 'GET' && !r.url().includes('api.anthropic.com')) toServer.push(r.postData() ?? ''); });
+  await context.route('https://api.anthropic.com/**', async (route) => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' } });
+    const b = route.request().postDataJSON(); asked.push(b);
+    // The first draft claims a skill and an employer that are not in the résumé.
+    const made = asked.length === 1 ? { ...JORDAN, skills: [...JORDAN.skills, { group: 'More', items: ['Kubernetes'] }], experience: [...JORDAN.experience, { role: 'Web Developer', company: 'Initech', location: '', dates: 'Jan 2016 - May 2017', bullets: ['Wrote code.'] }] } : JORDAN;
+    return route.fulfill(claudeStreams(made));
+  });
+  await page.locator('button.area', { hasText: 'Opportunities' }).click();
+  await page.getByRole('button', { name: 'Customize résumé' }).first().click();
+  const d = page.getByRole('dialog', { name: 'Customize résumé' });
+  const paste = d.getByRole('textbox', { name: 'The job description' });
+  const ready = d.getByText('Your résumé is ready.');
+  await ready.or(paste).first().waitFor();
+  if (await paste.isVisible()) { await paste.fill('Requirements\n- 5+ years with Node.js and PostgreSQL\n- React\nNice to have\n- Kubernetes'); await d.getByRole('button', { name: 'Customize my résumé' }).click(); }
+  await ready.waitFor({ timeout: 30_000 });
+  assert.ok(asked.length >= 2 && asked.length <= 3, `${asked.length} rounds`);
+  assert.equal(asked[0].model, 'claude-sonnet-5-5');
+  const second = JSON.parse(asked[1].messages[0].content);
+  assert.equal(typeof second.earlier.score, 'number', 'the scanner ran in its worker');
+  assert.match(second.earlier.not_in_resume.join('|'), /Initech/);
+  assert.match(second.earlier.not_in_resume.join('|'), /Kubernetes/);
+  assert.match(await d.locator('.cz-n').textContent(), /^\d+$/);
+  await d.getByText(/Your general résumé scores \d+ for this posting/).waitFor();
+  assert.doesNotMatch(await d.locator('.cz-text pre').textContent(), /Initech|Kubernetes/);
+  assert.equal(await d.locator('.cz-warn').count(), 0);
+  if (shots) await page.screenshot({ path: path.join(shots, 'customize.png') });
+  const [file] = await Promise.all([page.waitForEvent('download'), d.getByRole('button', { name: 'Download (Word)' }).click()]);
+  assert.match(file.suggestedFilename(), /^Jordan Sample - .+\.docx$/);
+  assert.equal(fs.readFileSync(await file.path()).subarray(0, 2).toString(), 'PK');
+  // Closed and opened again: the one made before, and nothing spent.
+  const n = asked.length;
+  await d.getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('button', { name: 'Customize résumé' }).first().click();
+  await ready.waitFor();
+  assert.equal(asked.length, n);
+  assert.ok(!toServer.some((b) => /Jordan|sk-ant/.test(b)), 'the résumé and key stay away from Borderless');
+  assert.equal(await page.getByRole('button', { name: /leve/ }).count(), 0);
+  clean(problems);
+});
+
 journey('applications timeline: a line for each, with what came back in words (#267)', async () => {
   const job = (k, events) => ({ key: k, title: `Role ${k}`, companyName: `Co ${k}`, appliedAt: events[0].at, events, prepMs: 0 });
   const tracker = { jobs: { a: { ...job('a', [{ type: 'submitted', at: '2026-10-01T09:00:00Z' }, { type: 'interview', at: '2026-10-12T09:00:00Z' }, { type: 'rejected', at: '2026-10-20T09:00:00Z' }]), outcome: 'rejected' }, b: job('b', [{ type: 'submitted', at: '2026-12-01T09:00:00Z' }]) }, opens: [], browse: {}, applyFix: { at: '2026-01-01', keys: [], done: true, ordered: true } };
@@ -849,6 +906,18 @@ const claudeSays = (out, usage = { input_tokens: 40_000, output_tokens: 2_000 })
   status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' },
   body: JSON.stringify({ id: 'msg_1', type: 'message', role: 'assistant', model: 'claude-haiku-5-5', content: [{ type: 'text', text: JSON.stringify(out) }], stop_reason: 'end_turn', stop_sequence: null, usage }),
 });
+// The same as a stream, the way long answers come.
+const claudeStreams = (out, usage = { input_tokens: 5000, output_tokens: 3000 }) => ({
+  status: 200, contentType: 'text/event-stream', headers: { 'access-control-allow-origin': '*' },
+  body: [
+    ['message_start', { message: { id: 'msg_1', type: 'message', role: 'assistant', model: 'claude-sonnet-5-5', content: [], stop_reason: null, stop_sequence: null, usage: { ...usage, output_tokens: 1 } } }],
+    ['content_block_start', { index: 0, content_block: { type: 'text', text: '' } }],
+    ['content_block_delta', { index: 0, delta: { type: 'text_delta', text: JSON.stringify(out) } }],
+    ['content_block_stop', { index: 0 }],
+    ['message_delta', { delta: { stop_reason: 'end_turn', stop_sequence: null }, usage }],
+    ['message_stop', {}],
+  ].map(([type, d]) => `event: ${type}\ndata: ${JSON.stringify({ type, ...d })}\n\n`).join(''),
+});
 const found = (title, n, extra = {}) => ({ title, company: 'Umbrella', company_website: '', url: `https://jobs.example/r/${n}`, requisition_id: '', location: 'Remote', posted: '2026-12-15', workplace: 'remote', worldwide: true, countries: [], employment: 'full_time', paid: true, expired: false, description: 'Work from anywhere.', ...extra });
 
 journey('a visitor looks around Research without a key, then runs it with one: jobs per provider, nothing sent to Borderless (#281, #282)', async () => {
@@ -913,6 +982,14 @@ journey('phone: look ahead, résumés and preferences work and fit (#255, #262, 
   await page.locator('.ahead').getByRole('button', { name: 'Northwind Remote' }).click();
   await page.getByText('Ideas to prepare').waitFor();
   await fits('company');
+  await page.getByRole('button', { name: 'Customize résumé' }).first().click();
+  const cz = page.getByRole('dialog', { name: 'Customize résumé' });
+  await cz.getByText('It needs your Claude API key.').waitFor();
+  assert.equal(await cz.getByRole('button', { name: 'Customize my résumé' }).isDisabled(), true, 'nothing to start with yet');
+  await fits('customize');
+  if (shots) await page.screenshot({ path: path.join(shots, 'customize-phone.png') });
+  await cz.getByRole('button', { name: 'Close' }).click();
+  if (shots) { await page.getByRole('button', { name: 'Customize résumé' }).first().scrollIntoViewIfNeeded(); await page.screenshot({ path: path.join(shots, 'role-phone.png') }); }
   await page.goBack();
   await page.getByRole('button', { name: 'Applications', exact: true }).last().click();
   await page.getByRole('button', { name: 'Résumés', exact: true }).click();

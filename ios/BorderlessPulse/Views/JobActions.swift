@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The actions on a role, the same as the web app's (web/jobui.js jobActions, #186):
-/// Apply, Read, Save, Prep, Open in Éleve, Mark applied, Report, Hide.
+/// Apply, Read, Save, Prep, Mark applied, Report, Hide.
 struct JobActions: View {
     @Environment(AppStore.self) private var store
     @Environment(\.openURL) private var openURL
@@ -10,7 +10,6 @@ struct JobActions: View {
     let company: String
     var url: String? = nil
     var read: (() -> Void)? = nil
-    var compact = false
 
     var body: some View {
         let m = store.marks
@@ -23,7 +22,6 @@ struct JobActions: View {
                 .accessibilityLabel(sv ? "Saved. Tap to unsave" : "Save to Applications")
             ActionButton(title: prepping ? "Prepping \(mins(prepSec))" : prepSec > 0 ? "Prep \(mins(prepSec))" : "Prep", systemImage: "timer", on: prepping) { quiet { store.togglePrep(id) } }
                 .accessibilityLabel(prepping ? "Stop the prep timer" : "Start a prep timer for this role")
-            if !compact { ActionButton(title: "Open in Éleve") { Task { await eleve() } } }
             // The label keeps one width in both states so the row does not jump (#186).
             ActionButton(title: ap ? "Applied" : "Mark applied", systemImage: "checkmark", on: ap) { quiet { store.toggle(\.applied, id) } }
                 .accessibilityLabel(ap ? "Applied. Tap to undo" : "Mark applied")
@@ -47,20 +45,6 @@ struct JobActions: View {
         var u = url
         if u == nil { u = await store.postingInfo(id)?.url }
         if let u, u.hasPrefix("http"), let link = URL(string: u) { openURL(link) }
-    }
-    /// web/eleve.js eleveUrl: title, company and link in the query; the description in the fragment.
-    private func eleve() async {
-        let info = await store.postingInfo(id)
-        var q = URLComponents(string: "https://eleve.cyclebyte.dev/app/")!
-        q.queryItems = [URLQueryItem(name: "title", value: company.isEmpty ? title : "\(title) at \(company)")]
-        let link = url ?? info?.url
-        if let link { q.queryItems?.append(URLQueryItem(name: "url", value: link)) }
-        var frag = URLComponents()
-        frag.queryItems = [URLQueryItem(name: "title", value: title), URLQueryItem(name: "company", value: company)]
-            + (link.map { [URLQueryItem(name: "url", value: $0)] } ?? [])
-            + (info?.description.map { [URLQueryItem(name: "jd", value: String($0.prefix(20000)))] } ?? [])
-        q.percentEncodedFragment = frag.percentEncodedQuery
-        if let u = q.url { openURL(u) }
     }
 
     // Keep in step with REASONS in web/report.js.

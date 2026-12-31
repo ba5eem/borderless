@@ -3,7 +3,8 @@
 // server. Text comes out of .txt, .md and .docx files right here; a PDF is kept as it is and
 // its text is pasted by you, or read by Claude with your own key if you press that button.
 //
-//   kv 'documents'     { [id]: { id, name, kind, type, size, text, textFrom, addedAt, updatedAt } }
+//   kv 'documents'     { [id]: { id, name, kind, type, size, text, textFrom, addedAt, updatedAt,
+//                                forJob?, score?, general? } }   a résumé made for one role (#288), or the one to make them from
 //   kv 'docfile:<id>'  { type, data }   the file itself, base64, so a backup file can hold it
 //
 // An application remembers which ones it used: tracker.setDocs(key, { resume, cover }).
@@ -104,7 +105,7 @@ export function createDocuments({ tracker, getKey = () => '', addSpend = () => {
   const list = (kind) => Object.values(D).filter((d) => !kind || d.kind === kind).sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
 
   /** Saves a file from the picker. Returns its record. */
-  async function addFile(file, kind = guessKind(file.name)) {
+  async function addFile(file, kind = guessKind(file.name), extra = {}) {
     await load();
     if (file.size > MAX_FILE) throw new Error(`${file.name} is ${kb(file.size)}; the most is ${kb(MAX_FILE)}.`);
     if (Object.keys(D).length >= MAX_DOCS) throw new Error(`You have ${MAX_DOCS} documents, the most kept here. Remove one first.`);
@@ -113,7 +114,7 @@ export function createDocuments({ tracker, getKey = () => '', addSpend = () => {
     try { text = await textOf(file.name, buf); } catch { /* kept without its text */ }
     const id = crypto.randomUUID(), at = new Date().toISOString(), type = file.type || 'application/octet-stream';
     await store.put('kv', fileKey(id), { type, data: toBase64(buf) });
-    await write((all) => { all[id] = { id, name: file.name.slice(0, 160), kind, type, size: file.size, text, textFrom: text ? 'file' : null, addedAt: at, updatedAt: at }; });
+    await write((all) => { all[id] = { id, name: file.name.slice(0, 160), kind, type, size: file.size, text, textFrom: text ? 'file' : null, addedAt: at, updatedAt: at, ...extra }; });
     changed();
     return D[id];
   }
@@ -127,6 +128,9 @@ export function createDocuments({ tracker, getKey = () => '', addSpend = () => {
     return D[key];
   }
   async function patch(id, p) { await write((all) => { if (all[id]) Object.assign(all[id], p, { updatedAt: new Date().toISOString() }); }); changed(); }
+  /** The résumés to customize from: your own, not ones made for a role; the one you chose first. */
+  const generals = () => list('resume').filter((d) => d.text && !d.forJob).sort((a, b) => !!b.general - !!a.general);
+  const setGeneral = (id) => write((all) => { for (const d of Object.values(all)) if (d.id === id) d.general = true; else delete d.general; });
   async function remove(id) {
     await write((all) => { delete all[id]; });
     await store.del('kv', fileKey(id));
@@ -191,5 +195,5 @@ export function createDocuments({ tracker, getKey = () => '', addSpend = () => {
       h('select', { class: 'se sm', 'aria-label': `${t} for ${r.title ?? 'this role'}`, onchange: (e) => { if (e.target.value === '+') { e.target.value = r.docs?.[k] ?? ''; open(); return; } tracker.setDocs(r.key, { [k]: e.target.value }); } },
         h('option', { value: '' }, '–'), list(k).map((d) => h('option', { value: d.id, selected: r.docs?.[k] === d.id }, d.name)), h('option', { value: '+' }, 'Add a file…')))));
   }
-  return { dialog, button, open, load, list, get: (id) => D[id] ?? null, addFile, saveText, remove, pickers, onChange: (fn) => { listeners.add(fn); return () => listeners.delete(fn); } };
+  return { dialog, button, open, load, list, get: (id) => D[id] ?? null, addFile, saveText, save, generals, setGeneral, remove, pickers, onChange: (fn) => { listeners.add(fn); return () => listeners.delete(fn); } };
 }

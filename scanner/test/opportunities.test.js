@@ -7,7 +7,6 @@ import { titleMatcher, employerMatcher, indexRoles, searchRoles, groupKey } from
 import { jobFrom, isOldNews } from '../../web/jobui.js';
 import { jobKey } from '../../web/tracker.js';
 import { loadBriefs, linkOf, briefOf, resolveLink, lookupFailed, resetBriefs } from '../../web/links.js';
-import { eleveUrl, openInEleve } from '../../web/eleve.js';
 import { issueDraft } from '../../web/report.js';
 import { whereReason, staleFits, postingFacts, preferenceReasons, contradictions, matchState, labelSource } from '../../web/explain.js';
 import { shortlistPlan, labelKey, fitKey } from '../../web/run.js';
@@ -150,31 +149,6 @@ test('a failed or empty lookup gives no link and can be retried; a careers-page 
   assert.equal(j.url, 'https://page.test/careers');
   assert.equal(j.sharedUrl, true);
   assert.match(jobKey(j), /^page:pageco:content writer:/);
-});
-
-test('Éleve gets the role and its description only when asked, cut to size, and nothing private', async () => {
-  const long = 'x'.repeat(25000);
-  const u = new URL(eleveUrl({ title: 'Backend Engineer', company: 'Acme', url: 'https://jobs.test/1', jd: long }));
-  const frag = new URLSearchParams(u.hash.slice(1));
-  assert.equal(frag.get('jd').length, 20000);
-  assert.equal(u.searchParams.get('jd'), null, 'the description never goes in the query a server sees');
-  assert.equal(u.searchParams.get('title'), 'Backend Engineer at Acme');
-  const nolink = new URL(eleveUrl({ title: 'Writer', company: 'Page Co' }));
-  assert.equal(nolink.searchParams.get('url'), null);
-  // Opening it: the description is fetched from this site for a tracked posting, never for one from elsewhere.
-  const fetched = [], opened = [];
-  const win = { location: { href: '' }, opener: 'x' };
-  globalThis.window = { open: (...a) => { opened.push(a); return win; }, location: { href: '' } };
-  globalThis.fetch = async (url) => { fetched.push(url); return { ok: true, json: async () => ({ description: 'About the role', url: 'https://jobs.test/1' }) }; };
-  try {
-    await openInEleve({ id: 1, title: 'Backend Engineer', company: 'Acme', url: null });
-    assert.deepEqual(fetched, ['/api/postings/1']);
-    assert.match(win.location.href, /^https:\/\/eleve\.cyclebyte\.dev\/app\//);
-    assert.equal(new URLSearchParams(new URL(win.location.href).hash.slice(1)).get('jd'), 'About the role');
-    assert.equal(win.opener, null);
-    await openInEleve({ id: null, title: 'Found elsewhere', company: 'X', url: 'https://x.test/1' });
-    assert.equal(fetched.length, 1, 'a private search result is not looked up here');
-  } finally { delete globalThis.window; delete globalThis.fetch; }
 });
 
 // ---------- #168 ----------

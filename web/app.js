@@ -21,7 +21,7 @@ import { createNewJobs } from './newjobs.js';
 import { growthEl } from './growth.js';
 import { CATEGORIES } from './categories.js';
 import { createTracker } from './tracker.js';
-import { jobFrom, PLATFORM, companyAts, freshClass, ageText, factChips, jobActions, appliedBefore, isRemoteRole, officeOnly, postedLabel, coverageText } from './jobui.js';
+import { jobFrom, PLATFORM, companyAts, freshClass, ageText, factChips, jobActions, appliedBefore, isRemoteRole, officeOnly, postedLabel, coverageText, setCustomizer } from './jobui.js';
 import { whereTally, whereControl, whereNote } from './where.js';
 import { createThemes } from './themes.js';
 import { createStats } from './stats.js';
@@ -664,11 +664,14 @@ let setup = null;
 const issueForm = createIssueForm({ signedIn: () => !!owner?.signedIn, page: () => (mobile ? mobile.view() : S.view) + (S.sel ? ` · ${S.sel}` : '') });
 // Parts most visits never open load the first time they are opened (#279).
 const arcade = onDemand(() => import('./arcade.js').then((m) => m.createArcade()));
-const personalDialogs = () => [searches.dialog, prefs.dialog, setup.dialog, setup.help, issueForm.dialog, issueForm.keys, arcade.dialog, work.dialog, docs.dialog];
+const personalDialogs = () => [searches.dialog, prefs.dialog, setup.dialog, setup.help, issueForm.dialog, issueForm.keys, arcade.dialog, work.dialog, docs.dialog, customize.dialog];
 // Résumés and letters, and the job workspace (#264, #267): kept in this browser.
 const claudeKey = () => (ai?.hasKey() ? ai.apiKey : '');
 const docs = createDocuments({ tracker, getKey: claudeKey, addSpend: (usd) => addSpend(usd) });
 const work = onDemand(() => import('./workspace.js').then((m) => m.createWorkspace({ docs, tracker, getKey: claudeKey, addSpend: (usd) => addSpend(usd), companyName: (id) => C.find((c) => c.id === id)?.name ?? id })));
+// Your general résumé rewritten for one posting (#288), from the button on every role.
+const customize = onDemand(() => import('./customize.js').then((m) => m.createCustomize({ docs, tracker, getKey: claudeKey, addSpend: (usd) => addSpend(usd), openKey: () => ai.openSettings('key'), openWork: (job) => work.open(job), companyName: (id) => C.find((c) => c.id === id)?.name ?? id })));
+setCustomizer((job) => customize.open(job));
 const views = createViews({ select: (id) => select(id), isWatched: (id) => !!mine.watch[id], selected: () => S.sel, more: () => render(), monthLabel: (i) => monLabel(P.months[i]), evidence: (c) => evidenceShort(companyEvidence(c, P.asOf)) });
 /** Look ahead (#262): over the employers the filters show, open roles now or not. */
 const ahead = createAhead({ companies: () => C, pulse: () => P, pool: () => filtered({ hiring: false }), select: (id) => (mobile ? mobile.open(id) : select(id)),

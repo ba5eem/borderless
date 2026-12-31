@@ -443,7 +443,7 @@ final class AppStore {
     }
     func report(_ id: Int, _ reason: String) { var m = marks; m.reported[id] = reason; m.hidden.insert(id); marks = m }
 
-    /// A posting's link and full text (/api/postings/:id), for Apply and Éleve.
+    /// A posting's link and full text (/api/postings/:id), for Apply.
     struct PostingInfo: Decodable { let url: String?; let description: String? }
     func postingInfo(_ id: Int) async -> PostingInfo? {
         if let i = infoCache[id] { return i }

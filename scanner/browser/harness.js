@@ -2,7 +2,7 @@
 // server started in-process, and Chromium through Playwright. Nothing leaves the machine:
 //
 //   - every request a page makes to anywhere but this server is refused and recorded, so a test
-//     fails if the app reaches for a third party (Claude, GitHub, Éleve, a job board);
+//     fails if the app reaches for a third party (Claude, GitHub, a job board);
 //   - GitHub issue filing goes to a stub that records the issue (no token, no real post);
 //   - the owner's sign-in code is captured from a stub mailer (no email is sent);
 //   - the browser's clock is fixed at the fixture's morning (fixture.js NOW).

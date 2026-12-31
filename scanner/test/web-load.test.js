@@ -32,5 +32,5 @@ test('the outline’s colours are the themes’ colours', () => {
 
 test('the first download leaves out the phone layout, the games, the tour and the job workspace', () => {
   const g = moduleGraph(web);
-  for (const m of ['mobile.js', 'arcade.js', 'tour.js', 'workspace.js']) assert.ok(!g.includes(m), m);
+  for (const m of ['mobile.js', 'arcade.js', 'tour.js', 'workspace.js', 'customize.js', 'ats-worker.js', 'vendor/ats/analyze.js']) assert.ok(!g.includes(m), m);
 });

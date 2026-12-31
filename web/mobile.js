@@ -14,8 +14,7 @@ import { eligibility, textLabel } from './filters.js';
 import { whereTally, whereControl, whereNote } from './where.js';
 import { isRemoteRole, officeOnly, applyControl, jobFrom } from './jobui.js';
 import { CATEGORIES, categoriesOf } from './categories.js';
-import { openInEleve } from './eleve.js';
-import { postedLabel, PLATFORM as JOB_SYSTEMS } from './jobui.js';
+import { postedLabel, PLATFORM as JOB_SYSTEMS, customizeResume, CUSTOMIZE_TIP } from './jobui.js';
 import { AREAS, LEGACY_TABS, loadPrefs, savePrefs, viewFor, areaOf } from './nav.js';
 import { durText } from './tracker.js';
 import { openReport, reportsAllowed } from './report.js';
@@ -443,7 +442,6 @@ export async function startMobile(ctx) {
       e.you === 'maybe' && e.here === 'no' ? h('span', { class: 'eb maybe' + src, title: 'US-only remote role: counts for you because you have US work rights (settings)' }, '? US work rights') : null,
       compact ? null : (e.l.scope === 'unclear' ? h('span', { class: 'eb maybe' + src }, 'Verify before applying') : null));
   }
-  const eleve = (p, company, url = null) => openInEleve({ id: p.id ?? null, title: p.title, company, url });
   function jobCard({ p, e, fit }, isNew) {
     const ap = !!mine.applied[p.id], hid = !!mine.hidden[p.id] || isHidden({ id: p.id });
     const cats = (p._cats ??= categoriesOf(p.title)).slice(0, 2).map((i) => CATEGORIES[i].label);
@@ -462,7 +460,7 @@ export async function startMobile(ctx) {
       h('div', { class: 'acts' },
         h('button', { class: 'ab', type: 'button', onclick: () => ai.openPosting(p.id) }, icon('doc'), 'Read'),
         ctx.tracker ? applyControl(jobFrom(p, { companyName: coName(p) }), { tracker: ctx.tracker, onChange: () => update(), cls: 'ab apply' }) : null,
-        h('button', { class: 'ab', type: 'button', title: 'Check your résumé against this posting in Éleve', onclick: () => eleve(p, coName(p)) }, 'Éleve'),
+        h('button', { class: 'ab', type: 'button', title: CUSTOMIZE_TIP, onclick: () => customizeResume(jobFrom(p, { companyName: coName(p) })) }, 'Customize résumé'),
         h('span', { class: 'sp' }),
         h('button', { class: 'ab', type: 'button', 'aria-pressed': String(ap), 'aria-label': ap ? 'Applied' : 'Mark applied', onclick: () => { markApplied({ id: p.id, title: p.title, company: p.companies[0], companyName: coName(p), url: p.url ?? null, cats: p.cats ?? [] }, !ap); update(); } }, icon('check'), ap ? 'Applied' : h('span', { class: 'wide' }, 'Mark applied')),
         h('button', { class: 'ab', type: 'button', 'aria-label': hid ? 'Unhide' : 'Hide', 'aria-pressed': String(hid), onclick: () => { if (isHidden({ id: p.id })) { ctx.unhide({ id: p.id }); delete mine.hidden[p.id]; save(); } else toggle(mine.hidden, p.id); update(); } }, icon(hid ? 'eye' : 'hide'))),
@@ -728,7 +726,7 @@ export async function startMobile(ctx) {
         j.state === 'closed' ? null : h('span', { class: 'ra' },
           j.id ? h('button', { class: 'ab sm', type: 'button', title: 'Read the full posting', 'aria-label': 'Read', onclick: () => ai.openPosting(j.id) }, icon('doc')) : null,
           ctx.tracker && !ap ? saveIcon(jobFrom(j, { company: c.id, companyName: c.name })) : null,
-          h('button', { class: 'ab sm', type: 'button', title: 'Check your résumé against this posting in Éleve', onclick: () => eleve(j, c.name, j.url) }, 'Éleve'),
+          h('button', { class: 'ab sm', type: 'button', title: CUSTOMIZE_TIP, onclick: () => customizeResume(jobFrom(j, { company: c.id, companyName: c.name })) }, 'Customize résumé'),
           h('button', { class: 'ab sm', type: 'button', 'aria-pressed': String(ap), 'aria-label': ap ? 'Applied' : 'Mark applied', onclick: () => { markApplied({ id: j.id ?? null, title: j.title, company: c.id, companyName: c.name, url: j.url, cats: j.cats ?? [] }, !ap); renderProfile(); } }, icon('check'), ap ? 'Applied' : null),
           hid ? h('button', { class: 'ab sm', type: 'button', title: 'You reported or hid this role. Show it again in this browser; a GitHub issue stays open.', onclick: () => { ctx.unhide({ id: j.id ?? null, url: j.url }); renderProfile(); } }, 'Show again') : null)));
   }

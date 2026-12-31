@@ -362,7 +362,7 @@ ul.news li { padding: 4px 0; border-top: 1px solid var(--line3); font-size: 12.5
 ul.news a { color: var(--fg); text-decoration: none; } ul.news a:hover { color: var(--blue); text-decoration: underline; }
 .none-note { margin: 8px 0 0; padding: 6px 9px; border: 1px dashed var(--mut2); font-size: 12.5px; }
 
-/* Roles: categories (#62), Éleve (#60) */
+/* Roles: categories (#62) */
 .job .jbs { display: flex; gap: 4px; flex: none; flex-wrap: wrap; justify-content: flex-end; max-width: 55%; }
 .job .jbs .jb + .jb { margin-left: 0; }
 /* In the side panel the buttons go under the role: beside it they left the text a column too narrow to read (#286). */
@@ -835,3 +835,16 @@ h1 .startup-mk svg { width: 17px; height: 17px; }
 .startup-line { display: flex; gap: 6px; margin: 6px 0 0; font-size: 12.5px; color: var(--fg2); overflow-wrap: anywhere; }
 .startup-line svg { flex: none; width: 13px; height: 13px; margin-top: 2px; color: var(--green); }
 .startup-line b { color: var(--green); font-weight: 600; }
+
+/* Customize résumé (customize.js, #288) */
+.settings.customize { width: min(720px, 96vw); }
+.cz { padding: 4px 18px 18px; font-size: 13.5px; } .cz > * { margin: 10px 0; } .cz .hint { font-size: 12.5px; } .cz .sg:disabled { opacity: .5; }
+.cz .row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; } .cz .row .hint { flex: 1 1 240px; }
+.cz-run { display: flex; gap: 14px; align-items: flex-start; padding: 14px; background: var(--panel2); } .cz-run p { margin: 0 0 8px; }
+.cz-spin { flex: none; width: 20px; height: 20px; margin-top: 2px; border: 2px solid var(--line2); border-top-color: var(--blue); border-radius: 50%; animation: cz-turn .9s linear infinite; }
+@keyframes cz-turn { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .cz-spin { animation: none; } }
+.cz-ready { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; justify-content: space-between; padding: 12px 14px; background: var(--green-bg); } .cz-ready p { margin: 0; font-size: 15px; }
+.cz-score { display: flex; gap: 14px; align-items: center; } .cz-score p { margin: 2px 0 0; } .cz-n { font: 600 34px/1 'Red Hat Mono', monospace; min-width: 2.2ch; color: var(--gold); } .cz-n.good { color: var(--green2); }
+.cz-warn, .cz-need { padding: 10px 12px; border: 1px solid var(--gold2); } .cz-need { border-color: var(--blue2); } .cz-need p { margin: 0 0 8px; }
+.cz-text summary { cursor: pointer; font-weight: 600; } .cz-text pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; line-height: 1.5; max-height: 340px; overflow: auto; margin: 8px 0 0; padding: 12px; border: 1px solid var(--line2); }

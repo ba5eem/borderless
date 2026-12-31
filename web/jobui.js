@@ -6,7 +6,6 @@
 import { h, safeUrl, fmtDay } from './dom.js';
 import { SENIORITY_LABEL, EMPLOYMENT_LABEL, salaryText } from './facts.js';
 import { OUTCOMES, durText, agoText } from './tracker.js';
-import { openInEleve } from './eleve.js';
 import { reportButton } from './report.js';
 import { placesOf } from './filters.js';
 import { linkOf, resolveLink, lookupFailed } from './links.js';
@@ -210,13 +209,19 @@ export function applyControl(job, { tracker, onChange, cls = 'jb apply' }) {
 }
 
 /**
- * The action buttons for a job, the same in every view (issue #152): Apply, Read, Prep, Open in
- * Éleve, Mark applied and Report, with what came back once applied. An action a role cannot
+ * The action buttons for a job, the same in every view (issue #152): Apply, Read, Prep, Customize
+ * résumé, Mark applied and Report, with what came back once applied. An action a role cannot
  * have says why instead of disappearing. `job`: { id?, key?, title, company, companyName, url,
  * cats, platform, source }. ctx: { tracker, openPosting?, onChange, reportReason? }
  * Apply only opens the posting. It used to mark the role applied too, which counted every
  * posting you looked at as an application; "Mark applied" is now the only way to say you did.
  */
+// Set by app.js: opens customize.js for a job. Here so that every list has the button without passing it on.
+let customizer = null;
+export const setCustomizer = (fn) => { customizer = fn; };
+export const customizeResume = (job) => customizer?.(job);
+export const CUSTOMIZE_TIP = 'Claude rewrites your general résumé for this posting, with your own key, and an ATS scanner scores it. You get a Word file to check and send.';
+
 export function jobActions(job, ctx) {
   const { tracker, openPosting, onChange } = ctx;
   // A tracked posting whose link this list did not carry: use the one looked up since.
@@ -238,9 +243,7 @@ export function jobActions(job, ctx) {
       title: running ? 'Prep timer running: click to pause. It stops when you mark the job applied.' : 'Start a prep timer for this application. Stats show how long each one takes.',
       onclick: () => { tracker.prep(job); onChange?.(); } }, running ? `⏱ ${durText(ms)}` : ms ? `⏱ Prep ${durText(ms)}` : '⏱ Prep'));
   }
-  out.push(h('button', { class: 'jb', type: 'button', title: tracked(job) || job.jd ? 'Tailor your résumé to this posting in Éleve (opens eleve.cyclebyte.dev/app/ with the job and its description filled in; nothing you paste there leaves your browser)'
-    : 'Tailor your résumé to this role in Éleve (opens eleve.cyclebyte.dev/app/ with the title and link filled in; there is no description to send, so paste it there)',
-  onclick: () => { tracker.open(job, 'eleve'); openInEleve({ id: tracked(job) ? job.id : null, title: job.title, company: job.companyName, url: job.url, jd: job.jd }); } }, 'Open in Éleve'));
+  out.push(h('button', { class: 'jb', type: 'button', title: CUSTOMIZE_TIP, onclick: () => customizeResume(job) }, 'Customize résumé'));
   out.push(h('button', { class: 'jb', type: 'button', 'aria-pressed': String(applied), title: applied ? `Applied ${agoText(r.appliedAt)}${r.prepMs ? ` after ${durText(r.prepMs)} of prep` : ''}. Click to undo.` : 'Remember that you applied (this browser only)',
     onclick: () => { tracker.setApplied(job, !applied); onChange?.(); } }, applied ? 'Applied ✓' : 'Mark applied'));
   out.push(reportButton(job, ctx.reportReason ? { ...ctx, reason: ctx.reportReason } : ctx));

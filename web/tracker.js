@@ -6,7 +6,7 @@
 //   jobs:   { [key]: { key, id, title, company, companyName, url, cats, platform, source,
 //                      sourceName, sourceLabel, expiresAt, opened, prepAt, prepMs, appliedAt,
 //                      outcome, outcomeAt, events, savedAt, note, followUp, askAt } }
-//   opens:  [{ at, key, kind }]          kind: apply | read | eleve | link
+//   opens:  [{ at, key, kind }]          kind: apply | read | resume | link ('eleve' in older records)
 //   browse: { 'YYYY-MM-DD': seconds }
 //   applyFix: { at, keys, done, ordered } the one-time clean-up of marks made by clicking Apply
 //   usage:  { hours: { 'YYYY-MM-DDTHH': seconds }, sessions: [{ s, e }] (ms), feat: { [name]: n },
