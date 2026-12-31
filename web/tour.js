@@ -341,7 +341,7 @@ function buildSteps(ctx) {
       target: () => $('aside [data-tour="roles"]'),
       need: () => !!$('aside [data-tour="roles"]'),
       body: () => [
-        p('Click a title to read it and apply ', b('on the company’s own site'), '. ', b('Customize résumé'), ' rewrites your general résumé for that posting and gives it an ATS score. ', b('Mark applied'), ' keeps track; office and hybrid roles are hidden unless you turn off ', b('Remote only'), '.'),
+        p('Click a title to read it and apply ', b('on the company’s own site'), '. ', b('Customize résumé'), ' writes one for that posting from all the résumés you have saved, and gives it an ATS score. ', b('Mark applied'), ' keeps track; office and hybrid roles are hidden unless you turn off ', b('Remote only'), '.'),
       ],
     },
     {

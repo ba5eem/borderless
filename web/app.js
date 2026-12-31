@@ -669,7 +669,7 @@ const personalDialogs = () => [searches.dialog, prefs.dialog, setup.dialog, setu
 const claudeKey = () => (ai?.hasKey() ? ai.apiKey : '');
 const docs = createDocuments({ tracker, getKey: claudeKey, addSpend: (usd) => addSpend(usd) });
 const work = onDemand(() => import('./workspace.js').then((m) => m.createWorkspace({ docs, tracker, getKey: claudeKey, addSpend: (usd) => addSpend(usd), companyName: (id) => C.find((c) => c.id === id)?.name ?? id })));
-// Your general résumé rewritten for one posting (#288), from the button on every role.
+// A résumé for one posting, from all the ones you have saved (#288), from the button on every role.
 const customize = onDemand(() => import('./customize.js').then((m) => m.createCustomize({ docs, tracker, getKey: claudeKey, addSpend: (usd) => addSpend(usd), openKey: () => ai.openSettings('key'), openWork: (job) => work.open(job), companyName: (id) => C.find((c) => c.id === id)?.name ?? id })));
 setCustomizer((job) => customize.open(job));
 const views = createViews({ select: (id) => select(id), isWatched: (id) => !!mine.watch[id], selected: () => S.sel, more: () => render(), monthLabel: (i) => monLabel(P.months[i]), evidence: (c) => evidenceShort(companyEvidence(c, P.asOf)) });

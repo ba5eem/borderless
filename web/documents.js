@@ -4,7 +4,8 @@
 // its text is pasted by you, or read by Claude with your own key if you press that button.
 //
 //   kv 'documents'     { [id]: { id, name, kind, type, size, text, textFrom, addedAt, updatedAt,
-//                                forJob?, score?, resume?, general? } }   a résumé made for one role (#288; resume: its parts, for the PDF), or the one to make them from
+//                                forJob?, score?, resume?, general? } }   a résumé made for one role (#288; resume: its parts, for the PDF), or your main one;
+//                                off? } }   not to be used for making others
 //   kv 'docfile:<id>'  { type, data }   the file itself, base64, so a backup file can hold it
 //
 // An application remembers which ones it used: tracker.setDocs(key, { resume, cover }).
@@ -14,7 +15,7 @@ import * as store from './store.js';
 import { toast } from './issue.js';
 
 export const MAX_FILE = 4 * 1024 * 1024;
-export const MAX_DOCS = 60;
+export const MAX_DOCS = 200;
 const MAX_TEXT = 200_000;
 export const KINDS = [['resume', 'Résumé'], ['cover', 'Cover letter']];
 export const fileKey = (id) => `docfile:${id}`;
@@ -129,9 +130,15 @@ export function createDocuments({ tracker, getKey = () => '', addSpend = () => {
     return D[key];
   }
   async function patch(id, p) { await write((all) => { if (all[id]) Object.assign(all[id], p, { updatedAt: new Date().toISOString() }); }); changed(); }
-  /** The résumés to customize from: your own, not ones made for a role; the one you chose first. */
-  const generals = () => list('resume').filter((d) => d.text && !d.forJob).sort((a, b) => !!b.general - !!a.general);
+  /** Your own résumés that have their text, not ones made for a role: the main one first, then the newest. */
+  const generals = () => list('resume').filter((d) => d.text && !d.forJob).sort((a, b) => !!b.general - !!a.general || String(b.addedAt).localeCompare(String(a.addedAt)));
   const setGeneral = (id) => write((all) => { for (const d of Object.values(all)) if (d.id === id) d.general = true; else delete d.general; });
+  /** What Customize résumé works from: { use: [with text], unread: [PDFs without], left: [others without] }, less the ones you turned off. */
+  function sources() {
+    const own = list('resume').filter((d) => !d.forJob && !d.off && !d.text), pdf = (d) => ext(d.name) === 'pdf' && d.size > 0;
+    return { use: generals().filter((d) => !d.off), unread: own.filter(pdf), left: own.filter((d) => !pdf(d)) };
+  }
+  const setUse = (id, on) => patch(id, { off: on ? undefined : true });
   async function remove(id) {
     await write((all) => { delete all[id]; });
     await store.del('kv', fileKey(id));
@@ -149,15 +156,21 @@ export function createDocuments({ tracker, getKey = () => '', addSpend = () => {
     if (f?.data) download(d.name, fromBase64(f.data), f.type);
     else download(/\.\w+$/.test(d.name) ? d.name : `${d.name}.txt`, d.text ?? '');
   }
+  /** Has Claude read a PDF's text and keeps it. → what it cost */
+  async function readText(d, claude, client, opts) {
+    const f = await store.get('kv', fileKey(d.id));
+    if (!f?.data) throw new Error(`The file of ${d.name} is not here any more.`);
+    const r = await claude.readPdf(client, f.data, opts);
+    addSpend(r.usd);
+    await patch(d.id, { text: tidy(r.text), textFrom: 'claude' });
+    return r.usd;
+  }
   async function readPdf(d) {
     const claude = await import('./claude.js');
     note = `Claude is reading ${d.name}…`; render();
     try {
-      const f = await store.get('kv', fileKey(d.id));
-      const r = await claude.readPdf(await claude.makeClient(getKey()), f.data);
-      addSpend(r.usd);
-      note = `Read by Claude ($${r.usd.toFixed(4)}). Check it against the file.`;
-      await patch(d.id, { text: tidy(r.text), textFrom: 'claude' });
+      const usd = await readText(d, claude, await claude.makeClient(getKey()));
+      note = `Read by Claude ($${usd.toFixed(4)}). Check it against the file.`; render();
     } catch (err) { note = String((await claude.describeError(err)).text).split(getKey()).join('[key]'); render(); }
   }
 
@@ -206,5 +219,5 @@ export function createDocuments({ tracker, getKey = () => '', addSpend = () => {
       h('select', { class: 'se sm', 'aria-label': `${t} for ${r.title ?? 'this role'}`, onchange: (e) => { if (e.target.value === '+') { e.target.value = r.docs?.[k] ?? ''; open(); return; } tracker.setDocs(r.key, { [k]: e.target.value }); } },
         h('option', { value: '' }, '–'), list(k).map((d) => h('option', { value: d.id, selected: r.docs?.[k] === d.id }, d.name)), h('option', { value: '+' }, 'Add a file…')))));
   }
-  return { dialog, button, open, load, list, get: (id) => D[id] ?? null, addFile, saveText, save, saveButtons, generals, setGeneral, remove, pickers, onChange: (fn) => { listeners.add(fn); return () => listeners.delete(fn); } };
+  return { dialog, button, open, load, list, get: (id) => D[id] ?? null, addFile, saveText, save, saveButtons, generals, setGeneral, sources, setUse, readText, remove, pickers, onChange: (fn) => { listeners.add(fn); return () => listeners.delete(fn); } };
 }

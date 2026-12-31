@@ -847,4 +847,5 @@ h1 .startup-mk svg { width: 17px; height: 17px; }
 .cz-ready { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; justify-content: space-between; padding: 12px 14px; background: var(--green-bg); } .cz-ready p { margin: 0; font-size: 15px; }
 .cz-score { display: flex; gap: 14px; align-items: center; } .cz-score p { margin: 2px 0 0; } .cz-n { font: 600 34px/1 'Red Hat Mono', monospace; min-width: 2.2ch; color: var(--gold); } .cz-n.good { color: var(--green2); }
 .cz-warn, .cz-need { padding: 10px 12px; border: 1px solid var(--gold2); } .cz-need { border-color: var(--blue2); } .cz-need p { margin: 0 0 8px; }
+.cz-use summary { cursor: pointer; } .cz-use ul, .cz-warn ul { margin: 6px 0 0; padding-left: 18px; } .cz-use ul { list-style: none; padding: 0; max-height: 220px; overflow: auto; } .cz-use li { padding: 3px 0; overflow-wrap: anywhere; }
 .cz-text summary { cursor: pointer; font-weight: 600; } .cz-text pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; line-height: 1.5; max-height: 340px; overflow: auto; margin: 8px 0 0; padding: 12px; border: 1px solid var(--line2); }
