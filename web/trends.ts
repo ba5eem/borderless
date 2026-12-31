@@ -186,8 +186,8 @@ export function createTrends({ companies, watched, history, select, rerender, ca
   function view(list: Company[], { stacked = false } = {}) {
     const pool = T.scope === 'watch' ? companies().filter((c) => watched(c.id)) : list;
     const boards = pool.filter((c) => c.tracked === 'board').slice(0, LIMIT);
-    history.loadMany(boards.map((c) => c.id), 180);
-    const hs = boards.map((c): [Company, CompanyHistory | null] => [c, history.get(c.id, 180)]);
+    history.loadMany(boards.map((c) => c.id), 365);
+    const hs = boards.map((c): [Company, CompanyHistory | null] => [c, history.get(c.id, 365)]);
     const ready = hs.filter(([, x]) => x) as [Company, CompanyHistory][];
     const months = ready[0]?.[1].months ?? [];
     const tot = ready.reduce((a, [, x]) => { const k = consistency(x, T.cat); a.o += k.opened; a.r += k.reopened; a.x += k.closed; a.obs += k.observed; return a; }, { o: 0, r: 0, x: 0, obs: 0 });
@@ -207,11 +207,11 @@ export function createTrends({ companies, watched, history, select, rerender, ca
         x ? [h('p', { class: 'tsum' }, consistencySentence(consistency(x, T.cat), T.cat === 'all' ? '' : CAT_LABEL[T.cat])),
           monthStrip(x, T.cat, { picked: T.open === c.id ? T.month : null, onPick: (m) => { T.month = T.open === c.id && T.month === m ? null : m; T.open = c.id; rerender(); } }),
           T.open === c.id && T.month ? roleList(supporting(x, T.month, T.cat), T.month) : null]
-          : h('p', { class: 'mut' }, history.state(c.id, 180) === 'failed' ? 'Could not load' : 'Loading…'))) : null,
+          : h('p', { class: 'mut' }, history.state(c.id, 365) === 'failed' ? 'Could not load' : 'Loading…'))) : null,
       boards.length && !stacked ? h('div', { class: 'ttab-wrap' }, h('table', { class: 'ttab' },
         h('thead', null, h('tr', null, h('th', { scope: 'col' }, 'Company'), months.map((m) => h('th', { scope: 'col', class: 'm' }, MON[+m.slice(5, 7) - 1])), h('th', { scope: 'col', title: 'Months with an opening or reopening, of months with at least one day read' }, 'Active / observed'))),
         h('tbody', null, hs.map(([c, x]) => {
-          if (!x) return h('tr', null, h('th', { scope: 'row' }, c.name), h('td', { colspan: String(months.length + 1), class: 'mut' }, history.state(c.id, 180) === 'failed' ? 'Could not load' : 'Loading…'));
+          if (!x) return h('tr', null, h('th', { scope: 'row' }, c.name), h('td', { colspan: String(months.length + 1), class: 'mut' }, history.state(c.id, 365) === 'failed' ? 'Could not load' : 'Loading…'));
           const k = consistency(x, T.cat);
           return [h('tr', { class: T.open === c.id ? 'on' : '' },
             h('th', { scope: 'row' }, h('button', { class: 'lk', type: 'button', onclick: () => select(c.id), title: 'Open the company' }, c.name)),
@@ -219,7 +219,7 @@ export function createTrends({ companies, watched, history, select, rerender, ca
             lead(x) ? h('td', { class: 'tc s-before', colspan: String(lead(x)), title: `Before Borderless read this job board: unknown, not zero.` }, h('span', { class: 'm' }, x.start ? `not tracked before ${monLabel(x.monthly[lead(x)]?.month ?? x.months.at(-1)!)}` : 'not read yet')) : null,
             x.monthly.slice(lead(x)).map((m) => h('td', { class: `tc s-${m.state}` + (T.open === c.id && T.month === m.month ? ' on' : ''), title: monthTip(m, T.cat) },
               m.state === 'before' || m.state === 'missing' ? h('span', { class: 'm' }, monthText(m, T.cat))
-                : h('button', { class: 'm', type: 'button', 'aria-label': monthTip(m, T.cat), onclick: () => { T.open = c.id; T.month = T.open === c.id && T.month === m.month ? null : m.month; rerender(); } }, monthText(m, T.cat)))),
+                : h('button', { class: 'm', type: 'button', 'aria-label': monthTip(m, T.cat), onclick: () => { T.month = T.open === c.id && T.month === m.month ? null : m.month; T.open = c.id; rerender(); } }, monthText(m, T.cat)))),
             h('td', { class: 'm' }, `${k.active} / ${k.observed}`)),
           T.open === c.id && T.month ? h('tr', { class: 'drill' }, h('td', { colspan: String(months.length + 2) },
             h('div', { class: 'lbl' }, `${c.name} · ${monLabel(T.month)}${T.cat === 'all' ? '' : ` · ${CAT_LABEL[T.cat]}`}`), roleList(supporting(x, T.month, T.cat), T.month))) : null];

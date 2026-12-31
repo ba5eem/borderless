@@ -47,7 +47,6 @@ import { createSearches } from './searches.ts';
 import { hiringShows, bySize, SORTS } from './listing.ts';
 import { companyChoices, hiddenList } from './avoid.ts';
 import type { Kid } from './dom.ts';
-import type { OwnerContext } from './admin.ts';
 import type { LonLat } from './globe.ts';
 import type { IntelView } from './intel.ts';
 import type { startMobile } from './mobile.ts';
@@ -740,7 +739,7 @@ function startIntel(rerender: () => void) {
 // filters, area, opened company, scroll and focus of this tab (nav.ts).
 const MOBILE_Q = window.matchMedia('(max-width: 820px)');
 // Only phones load the phone layout (index.html preloads it there).
-const phoneCode = MOBILE_Q.matches ? import('./mobile.ts') : null;
+let phoneCode = MOBILE_Q.matches ? import('./mobile.ts') : null;
 phoneCode?.catch(() => {}); // start() waits for it and says so if it failed
 /** The tour, loaded when it starts: from Help, or a /?tour link. */
 function lazyTour(ctx: () => Parameters<typeof createTour>[0]) {
@@ -919,6 +918,7 @@ async function start() {
   const app = document.getElementById('app')!;
   try {
     P = await fetchPulse();
+    if (MOBILE_Q.matches) phoneCode ??= import('./mobile.ts'); // the window got narrow while Pulse loaded
     await phoneCode;
   } catch (e) {
     app.replaceChildren(h('div', { class: 'boot' }, h('p', null, 'Could not load hiring data.'), h('p', { class: 'mut' }, String((e as Error).message || e)), h('button', { class: 'sg', onclick: () => location.reload() }, 'Try again')));
@@ -960,7 +960,7 @@ async function start() {
   tracker.onChange(syncApplied);
   C = P.companies.map(derive);
   const companyName = (id: string) => C.find((c) => c.id === id)?.name ?? id;
-  owner = createOwner({ companyName, selectCompany: (id) => select(id), reloadPulse, uploadLabels: (o) => (ai!.uploadLabels as OwnerContext['uploadLabels'])(o), onChange: () => { render(); ownerTools(); }, openResearch: () => openResearch() });
+  owner = createOwner({ companyName, selectCompany: (id) => select(id), reloadPulse, uploadLabels: () => ai!.uploadLabels(), onChange: () => { render(); ownerTools(); }, openResearch: () => openResearch() });
   ai = createAI({ closeness, companyName, selectCompany: (id) => select(id), onChange: () => render(), owner, tracker, onTracked: () => syncApplied(), openPrefs: (o) => prefs.open(o), openWork: (job) => work.open(job) });
   ai.setPageHashLookup((id) => C.find((c) => c.id === id)?.page?.hash);
   opps = createOpportunities({
@@ -1117,7 +1117,7 @@ async function startPhone(app: HTMLElement) {
   C = P.companies.map(derive);
   const companyName = (id: string) => C.find((c) => c.id === id)?.name ?? id;
   const openCompany = (id: string) => mobile?.open(id);
-  owner = createOwner({ companyName, selectCompany: openCompany, reloadPulse, uploadLabels: (o) => (ai!.uploadLabels as OwnerContext['uploadLabels'])(o), onChange: () => { render(); ownerTools(); }, openResearch: () => openResearch() });
+  owner = createOwner({ companyName, selectCompany: openCompany, reloadPulse, uploadLabels: () => ai!.uploadLabels(), onChange: () => { render(); ownerTools(); }, openResearch: () => openResearch() });
   ai = createAI({ closeness, companyName, selectCompany: openCompany, onChange: () => render(), owner, tracker, onTracked: () => syncApplied(), openPrefs: (o) => prefs.open(o), openWork: (job) => work.open(job) });
   ai.setPageHashLookup((id) => C.find((c) => c.id === id)?.page?.hash);
   await startIntel(() => mobile?.update()).catch(() => {});

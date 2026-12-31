@@ -154,16 +154,17 @@ export async function describeError(err: unknown): Promise<{ stop: boolean; text
 export class Refused extends Error {}
 export class TooLong extends Error {}
 
-function priceFor(model: string | null | undefined): Price {
-  if (!model) return PRICE[SONNET];
+/** The price of a Claude model, or null if Borderless has none for it. */
+export function claudePrice(model: string): Price | null {
   if (PRICE[model]) return PRICE[model];
   const m = String(model).toLowerCase();
   if (m.startsWith('claude-haiku')) return PRICE[HAIKU];
   if (m.startsWith('claude-opus-5-5')) return PRICE[OPUS];
   if (m.startsWith('claude-sonnet-5-5')) return PRICE[SONNET];
   if (m.startsWith('claude-sonnet-5')) return PRICE['claude-sonnet-5'];
-  return PRICE[SONNET];
+  return null;
 }
+const priceFor = (model: string | null | undefined): Price => (model ? claudePrice(model) : null) ?? PRICE[SONNET];
 
 /** What a response cost, from its usage. */
 export function cost(model: string | null | undefined, usage: AiUsage | null | undefined): number {

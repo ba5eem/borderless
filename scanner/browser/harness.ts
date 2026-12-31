@@ -85,7 +85,7 @@ export interface Page extends Finders {
   keyboard: { press(key: string): Promise<void>; type(text: string): Promise<void> };
   mouse: { click(x: number, y: number): Promise<void>; move(x: number, y: number, options?: { steps?: number }): Promise<void>; down(): Promise<void>; up(): Promise<void> };
   context(): Context;
-  goto(url: string): Promise<Response | null>;
+  goto(url: string, options?: { waitUntil?: 'commit' | 'load' }): Promise<Response | null>;
   goBack(): Promise<Response | null>;
   reload(): Promise<Response | null>;
   close(): Promise<void>;
@@ -98,6 +98,7 @@ export interface Page extends Finders {
   setDefaultTimeout(ms: number): void;
   setViewportSize(size: { width: number; height: number }): Promise<void>;
   waitForTimeout(ms: number): Promise<void>;
+  addInitScript(script: () => void): Promise<void>;
   waitForURL(url: string | RegExp | ((url: URL) => boolean)): Promise<void>;
   waitForEvent(event: 'download'): Promise<Download>;
   waitForEvent(event: 'load'): Promise<Page>;

@@ -33,6 +33,14 @@ test('a game played well scores: popping bubbles where they are', () => {
   assert.equal(s.missed, 0);
 });
 
+test('dragging steers the three games that say so', () => {
+  for (const id of ['shooter', 'hopper', 'grow']) {
+    const s = GAMES.find((g) => g.id === id)!.make(C) as any, x = s.x;
+    s.step(1 / 60, { left: false, right: false, up: false, down: false, action: false, tap: false, tapAt: null, pdown: true, px: x + 80, py: 300 });
+    assert.ok(s.x > x, id);
+  }
+});
+
 test('best scores only go up', () => {
   const best: Record<string, number> = {};
   globalThis.localStorage ??= { store: {} as Record<string, string>, getItem(k: string) { return this.store[k] ?? null; }, setItem(k: string, v: string) { this.store[k] = v; } } as any;

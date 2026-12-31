@@ -56,7 +56,7 @@ export interface OwnerContext {
   companyName: (id: string) => string;
   selectCompany: (id: string) => void;
   reloadPulse: () => Promise<unknown>;
-  uploadLabels: (opts: { all: boolean }) => Promise<{ received: number; saved: number }>;
+  uploadLabels: () => Promise<{ received: number; saved: number }>;
   onChange: () => void;
   openResearch?: (() => void) | null;
 }
@@ -314,7 +314,7 @@ export function createOwner({ companyName, selectCompany, reloadPulse, uploadLab
     const save = async () => {
       say('Saving this browser’s worldwide checks…');
       try {
-        const r = await uploadLabels({ all: true });
+        const r = await uploadLabels();
         say(r.received ? `Sent ${num(r.received)} checks; ${num(r.saved)} were new to the server.` : 'Nothing to send: the server already has every check made in this browser.');
       } catch (err) { say((err as Error).message); }
       loadOverview();

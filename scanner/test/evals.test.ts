@@ -2,6 +2,8 @@
 // spending cap holds, and a changed prompt is noticed. A stand-in answers for the model.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import path from 'node:path';
 import type { AiClient } from '../../web/claude.ts';
 import type { Suite } from '../evals/run.ts';
 import { cases, judgeWorldwide, judgeFit, judgeCustomize, runSuite, metered, fingerprint, check, summary, SUITES } from '../evals/run.ts';
@@ -98,6 +100,12 @@ test('another model: swapped in the request', async () => {
   await runSuite('fit', o, { cap: 5, model: 'claude-other' });
   assert.ok(o.sent.every((p) => p.model === 'claude-other'));
   assert.ok(metered(o, { cap: 1 }).client.messages.stream);
+});
+
+test('a Claude model with no known price is refused before anything is sent: the cap could not hold', () => {
+  const r = spawnSync(process.execPath, ['evals/run.ts', '--model', 'claude-unheard-of-9'], { cwd: path.join(import.meta.dirname, '..'), env: { ...process.env, ANTHROPIC_API_KEY: 'not-a-key', HTTPS_PROXY: 'http://127.0.0.1:9' }, encoding: 'utf8' });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /The price of claude-unheard-of-9 is not known/);
 });
 
 test('a prompt that changed since it passed is flagged', async () => {

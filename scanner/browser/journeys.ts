@@ -819,7 +819,7 @@ journey('accessibility: the main views and the plain pages pass the automatic ch
   await splitter.focus();
   await page.keyboard.press('ArrowLeft');
   assert.ok(Number(await splitter.getAttribute('aria-valuenow')) > width, 'the splitter says how far it is');
-  for (const p of ['about', 'features', 'quality', 'privacy', 'terms', 'visualize', 'wiring', 'backend']) {
+  for (const p of ['about', 'features', 'quality', 'privacy', 'terms', 'visualize', 'typescript', 'wiring', 'backend']) {
     await page.goto(`${fx.base}/${p}`);
     await accessible(page, p);
   }
@@ -855,6 +855,43 @@ journey('employers with nothing open are left out, said, and one click away (#26
   await page.locator('button.rn', { hasText: 'Quiet Company' }).waitFor();
   await page.getByRole('combobox', { name: /sort/i }).first().selectOption({ value: 'sizeUp' });
   await until(async () => /^(Alder|Dogwood)/.test((await names())[0]), 'the 11-50 employers first');
+  clean(problems);
+});
+
+journey('Trends: the same month at another company opens on the first click', async () => {
+  const { page, problems } = await app({ kv: RETURNING });
+  await page.locator('button.rn').first().waitFor();
+  await page.getByRole('button', { name: 'Intelligence' }).click();
+  await page.getByRole('button', { name: 'Trends', exact: true }).click();
+  await page.locator('.trends').getByRole('button', { name: 'Shown' }).click();
+  const rows = page.locator('.trends tbody tr:not(.drill):has(button.m)');
+  await rows.nth(1).waitFor();
+  await rows.nth(0).locator('button.m').last().click();
+  const drill = page.locator('.trends tr.drill .lbl');
+  const first = await drill.textContent();
+  await rows.nth(1).locator('button.m').last().click();
+  await until(async () => (await drill.count()) === 1 && (await drill.textContent()) !== first, 'the second company’s month is open');
+  clean(problems);
+});
+
+journey('a window that gets narrow while the data loads still starts, in the phone layout', async () => {
+  const { context, page, problems } = await app({ kv: RETURNING });
+  const late = await context.newPage();
+  let go = () => {};
+  const held = new Promise<void>((ok) => { go = ok; });
+  let asked = false;
+  await late.route('**/api/pulse', async (route) => { asked = true; await held; await route.continue(); });
+  await late.addInitScript(() => {
+    const real = window.matchMedia;
+    window.matchMedia = (q) => { if (q === '(max-width: 820px)') (window as any).widthRead = true; return real.call(window, q); };
+  });
+  await late.goto(`${fx.base}/`, { waitUntil: 'commit' });
+  await until(() => asked, 'the data was asked for');
+  await until(() => late.evaluate(() => (window as any).widthRead), 'app.js looked at the width');
+  await late.setViewportSize({ width: 390, height: 844 });
+  go();
+  await late.locator('[data-co]').first().waitFor();
+  await page.close();
   clean(problems);
 });
 

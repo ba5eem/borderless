@@ -230,7 +230,8 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
 
   /** Owner only: saves this browser's Claude checks of open roles that the server lacks. */
   async function uploadLabels() {
-    if (!owner?.signedIn || !A.open) return { received: 0, saved: 0 };
+    if (!owner?.signedIn) return { received: 0, saved: 0 };
+    if (!A.open) throw new Error('The open roles are not loaded yet. Try again in a moment.');
     const local = await store.all('labels');
     const r = await sendLabels(local, A.open, A.serverLabels);
     if (r.received) await mergeServerLabels();

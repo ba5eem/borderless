@@ -64,7 +64,7 @@ export function saveBest(id: string, score: number, best = loadBest()) {
 const steer = (inp: Input, x: number, speed: number, dt: number) => {
   if (inp.left) return x - speed * dt;
   if (inp.right) return x + speed * dt;
-  if (inp.down && inp.px !== null) return x + clamp(inp.px - x, -speed * dt * 1.6, speed * dt * 1.6);
+  if (inp.pdown && inp.px !== null) return x + clamp(inp.px - x, -speed * dt * 1.6, speed * dt * 1.6);
   return x;
 };
 

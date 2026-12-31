@@ -144,6 +144,7 @@ before(async () => {
   await db.query(`UPDATE careers_pages SET current_hash = 'abcdef0123456789abcdef', changed_on = '2026-03-02', last_status = 'ok' WHERE company_id = 'pageonly'`);
 
   webDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bl-web-'));
+  await buildWeb({ to: path.join(webDir, 'built') });
   fs.writeFileSync(path.join(webDir, 'index.html'), '<!doctype html><title>t</title>');
   for (const page of ['about', 'privacy', 'features']) fs.writeFileSync(path.join(webDir, page + '.html'), `<!doctype html><title>${page}</title>`);
   fs.writeFileSync(path.join(webDir, 'manifest.webmanifest'), '{"name":"t"}');
@@ -377,8 +378,7 @@ test('first load: index.html lists every statically imported module up front, no
 });
 
 test('first load: the real app lists all its modules, and big API answers go out gzipped', { skip }, async () => {
-  const web = path.join(webDir, 'built');
-  await buildWeb({ to: web });
+  const web = path.join(webDir, 'built'); // built in before(): a build blocks this process for seconds, and idle connections die meanwhile
   const g = moduleGraph(web);
   assert.ok(g.length > 40 && g.includes('dom.js') && g.includes('store.js'), `found ${g.length} modules`);
   for (const m of g) assert.ok(fs.existsSync(path.join(web, m)), m);

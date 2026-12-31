@@ -72,10 +72,10 @@ export function createIntel(ctx: IntelContext) {
     /** Company panel: hiring consistency (replaces the placeholder signals). */
     consistency(c: Company, opts: { sec?: string; title?: string; before?: Kid } = {}) {
       if (P.id !== c.id) Object.assign(P, { id: c.id, month: null });
-      const hist = c.tracked === 'board' ? history.get(c.id, 180) : null;
-      return consistencySection(c, hist, history.state(c.id, 180), {
+      const hist = c.tracked === 'board' ? history.get(c.id, 365) : null;
+      return consistencySection(c, hist, history.state(c.id, 365), {
         cat: P.cat, picked: P.month, pick: (m: string) => { P.month = P.month === m ? null : m; rerender(); },
-        retry: () => history.retry(c.id, 180), ...opts,
+        retry: () => history.retry(c.id, 365), ...opts,
       });
     },
     /** A role's reach chip: Worldwide, Fits your location, Location restricted or Check requirements. */
