@@ -214,7 +214,7 @@ export interface JobRecord { … }  // tracker.ts, from the comment at the top o
 **Files (`web/`):** claude, bullets, copilot, copilot-tools, interview, prepare, customize; `llm/`: openai-compat, settings; `semantic/`: embed, hybrid, closeness, worker; `research/`: compat, evaluate, progress, local, budget, research-panels, research.
 
 - [ ] Steps A–F. Model answers are `unknown` until the existing checks have passed them.
-- [ ] `npm run eval -- --check`. Expected: no prompt reported as changed. If the check hashes source text, point it at the built file and say so in the PR; do not pay for a new run.
+- [ ] `npm run eval -- --check`. Expected: no prompt reported as changed. It compares what would be sent to the model, not the source, so a change here means behaviour changed.
 - [ ] Open *Closest to you first* and *Customize résumé* in the built app: both workers load.
 
 ### Task 8: Web features
