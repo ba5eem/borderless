@@ -9,11 +9,13 @@ import_research.py, which rebuilds the companies it added and so drops what this
 
 What it does:
   - A row that matches a listed company (website domain, job board or name) adds `startup` to it,
-    the company size when that was unknown, and "remote friendly" over an older "hybrid". Its worldwide status and other facts stay as they are.
+    the company size when that was unknown, and "remote friendly" over an older "hybrid". Where the
+    row's remote scope gives another worldwide status, the row's wins, with its quoted hiring rule as
+    the evidence. Everything else stays as it is.
   - A row that matches none is added as a company, with the quoted hiring rule as its evidence.
     Find its job board with `node src/cli.js discover --only <the new ids, printed on stderr>`.
 """
-import csv, json, os, re, sys
+import copy, csv, json, os, re, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import import_research as ir
@@ -71,12 +73,8 @@ def own_page(r):
     tail = lambda u: ir.dom(u).split(".")[-2:]
     return tail(rule) == tail(r["Website"]) or any(k in rule.lower() for k, _ in ir.ATS)
 
-def new_company(cid, r, line):
-    ir.SOURCE, ir.CHECKED_ON = SOURCE, r["Jobs checked"] or "2026-12-30"
-    r = {**r, "Careers page": CAREERS.get(r["Company"], r["Careers page"])}
-    c = ir.new_company(cid, r, ir.research_block(r, line), line)
-    c["added_via"] = ADDED_VIA
-    c["source_records"] = [{"source": SOURCE, "file": "data/startups.csv", "csv_line": line}]
+def quote_rule(c, r):
+    """Puts the quoted hiring rule and where it was read on the evidence apply_status wrote."""
     wh = c["worldwide_hiring"]
     e = wh["evidence"][0]
     e.update({"url": r["Hiring rule source"] or e["url"], "region_text": r["Hiring rule (quoted)"] or e["region_text"]})
@@ -86,6 +84,29 @@ def new_company(cid, r, line):
         wh["borderless_verified_on"] = None  # not confirmed on its own careers page
         wh["basis"] = wh["basis"].replace("checked against the company's own sources", f"read in its posting on {where}")
         e["claim"] = f"Read in its posting on {where}: {ir.SCOPE_TEXT[r['Remote scope']].lower()}."
+
+def status_of(r):
+    return "source_verified_worldwide" if r["Remote scope"] in ir.WORLDWIDE else "likely_region_restricted"
+
+def update_status(c, r, line):
+    """The row's worldwide status over an older one, keeping what it replaces for the next run."""
+    keep = c.setdefault("before_startups", {})
+    for k in ("worldwide_hiring", "data_quality_flags", "us_citizen_research"):
+        if k in c:
+            keep[k] = copy.deepcopy(c[k])
+    ir.SOURCE, ir.CHECKED_ON = SOURCE, r["Jobs checked"] or "2026-12-30"
+    ir.apply_status(c, r, ir.research_block(r, line))
+    quote_rule(c, r)
+    if c.get("us_citizen_research"):
+        c["us_citizen_research"]["remote_scope"] = r["Remote scope"]
+
+def new_company(cid, r, line):
+    ir.SOURCE, ir.CHECKED_ON = SOURCE, r["Jobs checked"] or "2026-12-30"
+    r = {**r, "Careers page": CAREERS.get(r["Company"], r["Careers page"])}
+    c = ir.new_company(cid, r, ir.research_block(r, line), line)
+    c["added_via"] = ADDED_VIA
+    c["source_records"] = [{"source": SOURCE, "file": "data/startups.csv", "csv_line": line}]
+    quote_rule(c, r)
     c["startup"] = startup_block(r, line)
     c["company_size"] = size_of(r) or c["company_size"]
     return c
@@ -112,6 +133,7 @@ def main():
             by_name.setdefault(ir.norm(n), c)
 
     ids, added, tagged = {c["id"] for c in companies}, [], 0
+    updated = 0
     for i, r in enumerate(rows):
         line = i + 2
         c = by_dom.get(ir.dom(r["Website"])) or by_board.get(ir.board_of(r["Careers page"])) or by_name.get(ir.norm(r["Company"]))
@@ -122,6 +144,9 @@ def main():
             if size and c["company_size"]["band"] == "unknown":
                 c.setdefault("before_startups", {})["company_size"] = c["company_size"]
                 c["company_size"] = size
+            if c["worldwide_hiring"]["status"] != status_of(r):
+                update_status(c, r, line)
+                updated += 1
             # An older directory called it hybrid; the list quotes its own fully remote roles.
             if (c.get("remote_model") or {}).get("value") == "hybrid" and own_page(r):
                 c.setdefault("before_startups", {})["remote_model"] = c["remote_model"]
@@ -137,13 +162,13 @@ def main():
     data["companies"] = sorted(companies + added, key=lambda c: c["id"])
     meta = data.setdefault("meta", {})
     meta.setdefault("inputs", {})["startups"] = {
-        "file": "data/startups.csv", "rows": len(rows), "matched_listed_companies": tagged, "added_companies": len(added),
-        "use": "Marks startups, with the year founded, team size and funding and where each was read. Only added companies take their hiring status from it.",
+        "file": "data/startups.csv", "rows": len(rows), "matched_listed_companies": tagged, "added_companies": len(added), "statuses_updated": updated,
+        "use": "Marks startups, with the year founded, team size and funding and where each was read. A row that gives another worldwide status than the older one replaces it.",
     }
     meta.setdefault("counts", {})["unique_companies"] = len(data["companies"])
     with open(ir.SEED, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2, ensure_ascii=False)
-    print(json.dumps({"rows": len(rows), "tagged": tagged, "added": len(added), "total": len(data["companies"])}))
+    print(json.dumps({"rows": len(rows), "tagged": tagged, "added": len(added), "status_updated": updated, "total": len(data["companies"])}))
     print(",".join(c["id"] for c in added), file=sys.stderr)
 
 if __name__ == "__main__":

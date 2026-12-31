@@ -41,7 +41,8 @@
         "rows": 167,
         "matched_listed_companies": 114,
         "added_companies": 53,
-        "use": "Marks startups, with the year founded, team size and funding and where each was read. Only added companies take their hiring status from it."
+        "statuses_updated": 29,
+        "use": "Marks startups, with the year founded, team size and funding and where each was read. A row that gives another worldwide status than the older one replaces it."
       }
     },
     "counts": {
@@ -6477,22 +6478,22 @@
         "source": "Borderless US-citizen research"
       },
       "worldwide_hiring": {
-        "status": "likely_region_restricted",
+        "status": "source_verified_worldwide",
         "confidence": "high",
-        "basis": "Hires remotely in a few named countries only, checked against the company's own sources on 2026-12-17. Each role can still say otherwise; read the posting.",
-        "source_region": "restricted",
+        "basis": "Hires remotely in many countries, checked against the company's own sources on 2026-12-29. Each role can still say otherwise; read the posting.",
+        "source_region": "worldwide",
         "location_restriction_notes": [],
-        "source_last_updated": "2026-12-17",
-        "evidence_checked_on": "2026-12-17",
-        "borderless_verified_on": "2026-12-17",
+        "source_last_updated": "2026-12-29",
+        "evidence_checked_on": "2026-12-29",
+        "borderless_verified_on": "2026-12-29",
         "evidence": [
           {
             "url": "https://aikidosecurity.recruitee.com/",
-            "source_name": "Borderless US-citizen research",
+            "source_name": "Borderless startup research",
             "source_type": "owner_research",
-            "region_text": "Hires remotely in a few named countries only",
-            "source_updated_at": "2026-12-17",
-            "claim": "Checked against the company's own sources: hires remotely in a few named countries only. US citizens must live in the US."
+            "region_text": "Dubai (Remote); Warsaw (Remote); Bucharest (Remote); London (Remote); Chicago (Remote); Sydney (Remote); Tokyo (Remote)",
+            "source_updated_at": "2026-12-29",
+            "claim": "Checked against the company's own sources: hires remotely in many countries."
           }
         ]
       },
@@ -6544,7 +6545,7 @@
         "source": "Borderless US-citizen research",
         "csv_line": 485,
         "status": "Verified",
-        "remote_scope": "Country-restricted",
+        "remote_scope": "Broad international",
         "us_citizens_accepted": "Yes",
         "us_citizen_abroad_ok": "No (must live in US)",
         "hiring_now": "currently hiring restricted",
@@ -6572,6 +6573,42 @@
           "other_reported_values": [],
           "source": null,
           "verified": false
+        },
+        "worldwide_hiring": {
+          "status": "likely_region_restricted",
+          "confidence": "high",
+          "basis": "Hires remotely in a few named countries only, checked against the company's own sources on 2026-12-17. Each role can still say otherwise; read the posting.",
+          "source_region": "restricted",
+          "location_restriction_notes": [],
+          "source_last_updated": "2026-12-17",
+          "evidence_checked_on": "2026-12-17",
+          "borderless_verified_on": "2026-12-17",
+          "evidence": [
+            {
+              "url": "https://aikidosecurity.recruitee.com/",
+              "source_name": "Borderless US-citizen research",
+              "source_type": "owner_research",
+              "region_text": "Hires remotely in a few named countries only",
+              "source_updated_at": "2026-12-17",
+              "claim": "Checked against the company's own sources: hires remotely in a few named countries only. US citizens must live in the US."
+            }
+          ]
+        },
+        "data_quality_flags": [],
+        "us_citizen_research": {
+          "checked_on": "2026-12-17",
+          "source": "Borderless US-citizen research",
+          "csv_line": 485,
+          "status": "Verified",
+          "remote_scope": "Country-restricted",
+          "us_citizens_accepted": "Yes",
+          "us_citizen_abroad_ok": "No (must live in US)",
+          "hiring_now": "currently hiring restricted",
+          "hq_country": "BE",
+          "industry": "application security",
+          "opportunity_score": 54.1,
+          "careers_url": "https://aikidosecurity.recruitee.com/",
+          "website": "https://www.aikido.dev/"
         }
       }
     },
@@ -30678,22 +30715,22 @@
         "source": "Borderless US-citizen research"
       },
       "worldwide_hiring": {
-        "status": "source_verified_worldwide",
+        "status": "likely_region_restricted",
         "confidence": "high",
-        "basis": "Hires remotely in many countries, checked against the company's own sources on 2026-12-17. Each role can still say otherwise; read the posting.",
-        "source_region": "worldwide",
+        "basis": "Hires remotely in some regions only, checked against the company's own sources on 2026-12-30. Each role can still say otherwise; read the posting.",
+        "source_region": "restricted",
         "location_restriction_notes": [],
-        "source_last_updated": "2026-12-17",
-        "evidence_checked_on": "2026-12-17",
-        "borderless_verified_on": "2026-12-17",
+        "source_last_updated": "2026-12-30",
+        "evidence_checked_on": "2026-12-30",
+        "borderless_verified_on": "2026-12-30",
         "evidence": [
           {
             "url": "https://botcity.dev/careers",
-            "source_name": "Borderless US-citizen research",
+            "source_name": "Borderless startup research",
             "source_type": "owner_research",
-            "region_text": "Hires remotely in many countries",
-            "source_updated_at": "2026-12-17",
-            "claim": "Checked against the company's own sources: hires remotely in many countries. US citizens living outside the US can apply."
+            "region_text": "Work from wherever you are, from Pacific Time to Eastern Europe.",
+            "source_updated_at": "2026-12-30",
+            "claim": "Checked against the company's own sources: hires remotely in some regions only. US citizens living outside the US can apply."
           }
         ]
       },
@@ -30745,7 +30782,7 @@
         "source": "Borderless US-citizen research",
         "csv_line": 83,
         "status": "Verified",
-        "remote_scope": "Broad international",
+        "remote_scope": "Regional",
         "us_citizens_accepted": "Yes",
         "us_citizen_abroad_ok": "Yes",
         "hiring_now": "currently hiring restricted",
@@ -30773,6 +30810,42 @@
           "other_reported_values": [],
           "source": null,
           "verified": false
+        },
+        "worldwide_hiring": {
+          "status": "source_verified_worldwide",
+          "confidence": "high",
+          "basis": "Hires remotely in many countries, checked against the company's own sources on 2026-12-17. Each role can still say otherwise; read the posting.",
+          "source_region": "worldwide",
+          "location_restriction_notes": [],
+          "source_last_updated": "2026-12-17",
+          "evidence_checked_on": "2026-12-17",
+          "borderless_verified_on": "2026-12-17",
+          "evidence": [
+            {
+              "url": "https://botcity.dev/careers",
+              "source_name": "Borderless US-citizen research",
+              "source_type": "owner_research",
+              "region_text": "Hires remotely in many countries",
+              "source_updated_at": "2026-12-17",
+              "claim": "Checked against the company's own sources: hires remotely in many countries. US citizens living outside the US can apply."
+            }
+          ]
+        },
+        "data_quality_flags": [],
+        "us_citizen_research": {
+          "checked_on": "2026-12-17",
+          "source": "Borderless US-citizen research",
+          "csv_line": 83,
+          "status": "Verified",
+          "remote_scope": "Broad international",
+          "us_citizens_accepted": "Yes",
+          "us_citizen_abroad_ok": "Yes",
+          "hiring_now": "currently hiring restricted",
+          "hq_country": "US",
+          "industry": "Python automation orchestration and AI governance",
+          "opportunity_score": 73.6,
+          "careers_url": "https://botcity.dev/careers",
+          "website": "https://botcity.dev"
         }
       }
     },
@@ -33328,22 +33401,22 @@
         "source": "Borderless US-citizen research"
       },
       "worldwide_hiring": {
-        "status": "source_verified_worldwide",
+        "status": "likely_region_restricted",
         "confidence": "high",
-        "basis": "Hires remotely in many countries, checked against the company's own sources on 2026-12-17. Each role can still say otherwise; read the posting.",
-        "source_region": "worldwide",
+        "basis": "Hires remotely in some regions only, checked against the company's own sources on 2026-12-29. Each role can still say otherwise; read the posting.",
+        "source_region": "restricted",
         "location_restriction_notes": [],
-        "source_last_updated": "2026-12-17",
-        "evidence_checked_on": "2026-12-17",
-        "borderless_verified_on": "2026-12-17",
+        "source_last_updated": "2026-12-29",
+        "evidence_checked_on": "2026-12-29",
+        "borderless_verified_on": "2026-12-29",
         "evidence": [
           {
             "url": "https://www.builder.io/careers",
-            "source_name": "Borderless US-citizen research",
+            "source_name": "Borderless startup research",
             "source_type": "owner_research",
-            "region_text": "Hires remotely in many countries",
-            "source_updated_at": "2026-12-17",
-            "claim": "Checked against the company's own sources: hires remotely in many countries. US citizens must live in the US."
+            "region_text": "Fully remote, across the US and internationally | Senior Software Engineer: \"Hiring Remotely in EU\"",
+            "source_updated_at": "2026-12-29",
+            "claim": "Checked against the company's own sources: hires remotely in some regions only. US citizens living outside the US can apply."
           }
         ]
       },
@@ -33395,7 +33468,7 @@
         "source": "Borderless US-citizen research",
         "csv_line": 556,
         "status": "Verified",
-        "remote_scope": "Broad international",
+        "remote_scope": "Regional",
         "us_citizens_accepted": "Yes",
         "us_citizen_abroad_ok": "No (must live in US)",
         "hiring_now": "no current openings",
@@ -33423,6 +33496,42 @@
           "other_reported_values": [],
           "source": null,
           "verified": false
+        },
+        "worldwide_hiring": {
+          "status": "source_verified_worldwide",
+          "confidence": "high",
+          "basis": "Hires remotely in many countries, checked against the company's own sources on 2026-12-17. Each role can still say otherwise; read the posting.",
+          "source_region": "worldwide",
+          "location_restriction_notes": [],
+          "source_last_updated": "2026-12-17",
+          "evidence_checked_on": "2026-12-17",
+          "borderless_verified_on": "2026-12-17",
+          "evidence": [
+            {
+              "url": "https://www.builder.io/careers",
+              "source_name": "Borderless US-citizen research",
+              "source_type": "owner_research",
+              "region_text": "Hires remotely in many countries",
+              "source_updated_at": "2026-12-17",
+              "claim": "Checked against the company's own sources: hires remotely in many countries. US citizens must live in the US."
+            }
+          ]
+        },
+        "data_quality_flags": [],
+        "us_citizen_research": {
+          "checked_on": "2026-12-17",
+          "source": "Borderless US-citizen research",
+          "csv_line": 556,
+          "status": "Verified",
+          "remote_scope": "Broad international",
+          "us_citizens_accepted": "Yes",
+          "us_citizen_abroad_ok": "No (must live in US)",
+          "hiring_now": "no current openings",
+          "hq_country": "US",
+          "industry": "developer tools / visual CMS and AI dev",
+          "opportunity_score": 51.3,
+          "careers_url": "https://www.builder.io/careers",
+          "website": "https://www.builder.io/"
         }
       }
     },
@@ -37494,22 +37603,22 @@
         "source": "remoteintech"
       },
       "worldwide_hiring": {
-        "status": "likely_region_restricted",
+        "status": "source_verified_worldwide",
         "confidence": "high",
-        "basis": "Hires remotely in some regions only, checked against the company's own sources on 2026-12-17. Each role can still say otherwise; read the posting.",
-        "source_region": "restricted",
+        "basis": "Hires remotely in many countries, checked against the company's own sources on 2026-12-30. Each role can still say otherwise; read the posting.",
+        "source_region": "worldwide",
         "location_restriction_notes": [],
-        "source_last_updated": "2026-12-17",
-        "evidence_checked_on": "2026-12-17",
-        "borderless_verified_on": "2026-12-17",
+        "source_last_updated": "2026-12-30",
+        "evidence_checked_on": "2026-12-30",
+        "borderless_verified_on": "2026-12-30",
         "evidence": [
           {
-            "url": "https://jobs.ashbyhq.com/capchase",
-            "source_name": "Borderless US-citizen research",
+            "url": "https://api.ashbyhq.com/posting-api/job-board/capchase",
+            "source_name": "Borderless startup research",
             "source_type": "owner_research",
-            "region_text": "Hires remotely in some regions only",
-            "source_updated_at": "2026-12-17",
-            "claim": "Checked against the company's own sources: hires remotely in some regions only. US citizens living outside the US can apply."
+            "region_text": "Argentina; Chile, Spain, Madrid, Costa Rica, Colombia, Latin America, Guatemala / United States",
+            "source_updated_at": "2026-12-30",
+            "claim": "Checked against the company's own sources: hires remotely in many countries. US citizens living outside the US can apply."
           },
           {
             "url": "https://remoteintech.company/company/capchase/",
@@ -37631,7 +37740,7 @@
         "source": "Borderless US-citizen research",
         "csv_line": 949,
         "status": "Verified",
-        "remote_scope": "Regional",
+        "remote_scope": "Broad international",
         "us_citizens_accepted": "Unknown",
         "us_citizen_abroad_ok": "Yes",
         "hiring_now": "currently hiring restricted",
@@ -37651,6 +37760,56 @@
         "funding_detail": "$80M Series B in 2022; $200M+ mix of debt and equity, May 2026",
         "source_url": "https://builtin.com/company/capchase",
         "team_source_url": "https://builtin.com/company/capchase"
+      },
+      "before_startups": {
+        "worldwide_hiring": {
+          "status": "likely_region_restricted",
+          "confidence": "high",
+          "basis": "Hires remotely in some regions only, checked against the company's own sources on 2026-12-17. Each role can still say otherwise; read the posting.",
+          "source_region": "restricted",
+          "location_restriction_notes": [],
+          "source_last_updated": "2026-12-17",
+          "evidence_checked_on": "2026-12-17",
+          "borderless_verified_on": "2026-12-17",
+          "evidence": [
+            {
+              "url": "https://jobs.ashbyhq.com/capchase",
+              "source_name": "Borderless US-citizen research",
+              "source_type": "owner_research",
+              "region_text": "Hires remotely in some regions only",
+              "source_updated_at": "2026-12-17",
+              "claim": "Checked against the company's own sources: hires remotely in some regions only. US citizens living outside the US can apply."
+            },
+            {
+              "url": "https://remoteintech.company/company/capchase/",
+              "source_name": "Remote In Tech (remoteintech/remote-jobs)",
+              "source_type": "curated_company_profile",
+              "from_csv_line": 86,
+              "lookup_result": "profile_found",
+              "region_field": "worldwide",
+              "region_text": "For technical hires, we are looking anywhere in CEST (+- 2 hours) timezone.",
+              "source_updated_at": "2020-10-16",
+              "source_added_at": "2020-10-16",
+              "claim": "Profile lists region: Worldwide"
+            }
+          ]
+        },
+        "data_quality_flags": [],
+        "us_citizen_research": {
+          "checked_on": "2026-12-17",
+          "source": "Borderless US-citizen research",
+          "csv_line": 949,
+          "status": "Verified",
+          "remote_scope": "Regional",
+          "us_citizens_accepted": "Unknown",
+          "us_citizen_abroad_ok": "Yes",
+          "hiring_now": "currently hiring restricted",
+          "hq_country": null,
+          "industry": "fintech (vendor financing)",
+          "opportunity_score": 50.4,
+          "careers_url": "https://jobs.ashbyhq.com/capchase",
+          "website": "https://www.capchase.com/"
+        }
       }
     },
     {
@@ -42901,15 +43060,24 @@
         "source": null
       },
       "worldwide_hiring": {
-        "status": "requires_verification",
-        "confidence": "unverified",
-        "basis": "Found in Borderless research; where it hires from is not settled yet.",
-        "source_region": null,
+        "status": "likely_region_restricted",
+        "confidence": "high",
+        "basis": "Hires remotely in some regions only, checked against the company's own sources on 2026-12-21. Each role can still say otherwise; read the posting.",
+        "source_region": "restricted",
         "location_restriction_notes": [],
-        "source_last_updated": null,
-        "evidence_checked_on": "2026-12-17",
-        "borderless_verified_on": null,
-        "evidence": []
+        "source_last_updated": "2026-12-21",
+        "evidence_checked_on": "2026-12-21",
+        "borderless_verified_on": "2026-12-21",
+        "evidence": [
+          {
+            "url": "https://api.ashbyhq.com/posting-api/job-board/chromatic",
+            "source_name": "Borderless startup research",
+            "source_type": "owner_research",
+            "region_text": "This is a fully remote position, and the candidate should be located within the US, Canada, or Europe.",
+            "source_updated_at": "2026-12-21",
+            "claim": "Checked against the company's own sources: hires remotely in some regions only. US citizens living outside the US can apply."
+          }
+        ]
       },
       "hires_us_citizens": {
         "value": "Unknown",
@@ -42959,7 +43127,7 @@
         "source": "Borderless US-citizen research",
         "csv_line": 1495,
         "status": "Unconfirmed",
-        "remote_scope": "Unconfirmed",
+        "remote_scope": "Regional",
         "us_citizens_accepted": "Unknown",
         "us_citizen_abroad_ok": "Unknown",
         "hiring_now": "unknown",
@@ -42987,6 +43155,33 @@
           "other_reported_values": [],
           "source": null,
           "verified": false
+        },
+        "worldwide_hiring": {
+          "status": "requires_verification",
+          "confidence": "unverified",
+          "basis": "Found in Borderless research; where it hires from is not settled yet.",
+          "source_region": null,
+          "location_restriction_notes": [],
+          "source_last_updated": null,
+          "evidence_checked_on": "2026-12-17",
+          "borderless_verified_on": null,
+          "evidence": []
+        },
+        "data_quality_flags": [],
+        "us_citizen_research": {
+          "checked_on": "2026-12-17",
+          "source": "Borderless US-citizen research",
+          "csv_line": 1495,
+          "status": "Unconfirmed",
+          "remote_scope": "Unconfirmed",
+          "us_citizens_accepted": "Unknown",
+          "us_citizen_abroad_ok": "Unknown",
+          "hiring_now": "unknown",
+          "hq_country": null,
+          "industry": "UI testing / developer tools",
+          "opportunity_score": null,
+          "careers_url": "https://www.chromatic.com/company/careers",
+          "website": "https://www.chromatic.com"
         }
       }
     },
@@ -93570,22 +93765,22 @@
         "source": "Borderless US-citizen research"
       },
       "worldwide_hiring": {
-        "status": "source_verified_worldwide",
+        "status": "likely_region_restricted",
         "confidence": "high",
-        "basis": "Hires remotely in many countries, checked against the company's own sources on 2026-12-17. Each role can still say otherwise; read the posting.",
-        "source_region": "worldwide",
+        "basis": "Hires remotely in some regions only, checked against the company's own sources on 2026-12-21. Each role can still say otherwise; read the posting.",
+        "source_region": "restricted",
         "location_restriction_notes": [],
-        "source_last_updated": "2026-12-17",
-        "evidence_checked_on": "2026-12-17",
-        "borderless_verified_on": "2026-12-17",
+        "source_last_updated": "2026-12-21",
+        "evidence_checked_on": "2026-12-21",
+        "borderless_verified_on": "2026-12-21",
         "evidence": [
           {
-            "url": "https://fundraiseup.com/careers",
-            "source_name": "Borderless US-citizen research",
+            "url": "https://fundraiseup.com/careers/4706966005/?gh_jid=4706966005",
+            "source_name": "Borderless startup research",
             "source_type": "owner_research",
-            "region_text": "Hires remotely in many countries",
-            "source_updated_at": "2026-12-17",
-            "claim": "Checked against the company's own sources: hires remotely in many countries."
+            "region_text": "UK Remote; Armenia Remote; Cyprus Remote; Georgia Remote | USA (EST and CST) - Remote",
+            "source_updated_at": "2026-12-21",
+            "claim": "Checked against the company's own sources: hires remotely in some regions only. US citizens living outside the US can apply."
           }
         ]
       },
@@ -93637,7 +93832,7 @@
         "source": "Borderless US-citizen research",
         "csv_line": 246,
         "status": "Verified",
-        "remote_scope": "Broad international",
+        "remote_scope": "Regional",
         "us_citizens_accepted": "Yes",
         "us_citizen_abroad_ok": "Unknown",
         "hiring_now": "currently hiring restricted",
@@ -93665,6 +93860,42 @@
           "other_reported_values": [],
           "source": null,
           "verified": false
+        },
+        "worldwide_hiring": {
+          "status": "source_verified_worldwide",
+          "confidence": "high",
+          "basis": "Hires remotely in many countries, checked against the company's own sources on 2026-12-17. Each role can still say otherwise; read the posting.",
+          "source_region": "worldwide",
+          "location_restriction_notes": [],
+          "source_last_updated": "2026-12-17",
+          "evidence_checked_on": "2026-12-17",
+          "borderless_verified_on": "2026-12-17",
+          "evidence": [
+            {
+              "url": "https://fundraiseup.com/careers",
+              "source_name": "Borderless US-citizen research",
+              "source_type": "owner_research",
+              "region_text": "Hires remotely in many countries",
+              "source_updated_at": "2026-12-17",
+              "claim": "Checked against the company's own sources: hires remotely in many countries."
+            }
+          ]
+        },
+        "data_quality_flags": [],
+        "us_citizen_research": {
+          "checked_on": "2026-12-17",
+          "source": "Borderless US-citizen research",
+          "csv_line": 246,
+          "status": "Verified",
+          "remote_scope": "Broad international",
+          "us_citizens_accepted": "Yes",
+          "us_citizen_abroad_ok": "Unknown",
+          "hiring_now": "currently hiring restricted",
+          "hq_country": "US",
+          "industry": "nonprofit online donation software",
+          "opportunity_score": 68.0,
+          "careers_url": "https://fundraiseup.com/careers",
+          "website": "https://fundraiseup.com/"
         }
       }
     },
@@ -121580,15 +121811,24 @@
         "source": null
       },
       "worldwide_hiring": {
-        "status": "requires_verification",
-        "confidence": "unverified",
-        "basis": "Found in Borderless research; where it hires from is not settled yet.",
-        "source_region": null,
+        "status": "source_verified_worldwide",
+        "confidence": "high",
+        "basis": "Hires remotely in many countries, checked against the company's own sources on 2026-12-28. Each role can still say otherwise; read the posting.",
+        "source_region": "worldwide",
         "location_restriction_notes": [],
-        "source_last_updated": null,
-        "evidence_checked_on": "2026-12-17",
-        "borderless_verified_on": null,
-        "evidence": []
+        "source_last_updated": "2026-12-28",
+        "evidence_checked_on": "2026-12-28",
+        "borderless_verified_on": "2026-12-28",
+        "evidence": [
+          {
+            "url": "https://jobs.lever.co/tryjeeves",
+            "source_name": "Borderless startup research",
+            "source_type": "owner_research",
+            "region_text": "Senior Backend Engineer: Brazil, Colombia, Mexico, Argentina, United States, Canada; Account Executive: London; AI Engineer: India",
+            "source_updated_at": "2026-12-28",
+            "claim": "Checked against the company's own sources: hires remotely in many countries. US citizens living outside the US can apply."
+          }
+        ]
       },
       "hires_us_citizens": {
         "value": "Unknown",
@@ -121638,7 +121878,7 @@
         "source": "Borderless US-citizen research",
         "csv_line": 1831,
         "status": "Unconfirmed",
-        "remote_scope": "Unconfirmed",
+        "remote_scope": "Broad international",
         "us_citizens_accepted": "Unknown",
         "us_citizen_abroad_ok": "Unknown",
         "hiring_now": "no current openings",
@@ -121666,6 +121906,33 @@
           "other_reported_values": [],
           "source": null,
           "verified": false
+        },
+        "worldwide_hiring": {
+          "status": "requires_verification",
+          "confidence": "unverified",
+          "basis": "Found in Borderless research; where it hires from is not settled yet.",
+          "source_region": null,
+          "location_restriction_notes": [],
+          "source_last_updated": null,
+          "evidence_checked_on": "2026-12-17",
+          "borderless_verified_on": null,
+          "evidence": []
+        },
+        "data_quality_flags": [],
+        "us_citizen_research": {
+          "checked_on": "2026-12-17",
+          "source": "Borderless US-citizen research",
+          "csv_line": 1831,
+          "status": "Unconfirmed",
+          "remote_scope": "Unconfirmed",
+          "us_citizens_accepted": "Unknown",
+          "us_citizen_abroad_ok": "Unknown",
+          "hiring_now": "no current openings",
+          "hq_country": null,
+          "industry": "spend management, corporate cards and cross-border payments",
+          "opportunity_score": null,
+          "careers_url": "https://www.tryjeeves.com/careers",
+          "website": "https://www.tryjeeves.com"
         }
       }
     },
@@ -121983,22 +122250,22 @@
         "source": "Borderless US-citizen research"
       },
       "worldwide_hiring": {
-        "status": "source_verified_worldwide",
-        "confidence": "high",
-        "basis": "Hires remotely in many countries, checked against the company's own sources on 2026-12-17. Each role can still say otherwise; read the posting.",
-        "source_region": "worldwide",
+        "status": "likely_region_restricted",
+        "confidence": "medium",
+        "basis": "Hires remotely in some regions only, read in its posting on ycombinator.com on 2026-12-29. Each role can still say otherwise; read the posting.",
+        "source_region": "restricted",
         "location_restriction_notes": [],
-        "source_last_updated": "2026-12-17",
-        "evidence_checked_on": "2026-12-17",
-        "borderless_verified_on": "2026-12-17",
+        "source_last_updated": "2026-12-29",
+        "evidence_checked_on": "2026-12-29",
+        "borderless_verified_on": null,
         "evidence": [
           {
-            "url": "https://jiga.io/careers",
-            "source_name": "Borderless US-citizen research",
+            "url": "https://www.ycombinator.com/companies/jiga/jobs",
+            "source_name": "Borderless startup research",
             "source_type": "owner_research",
-            "region_text": "Hires remotely in many countries",
-            "source_updated_at": "2026-12-17",
-            "claim": "Checked against the company's own sources: hires remotely in many countries."
+            "region_text": "Remote (US; GB; PT; ES; London, England, GB; Dublin, D, IE; Dublin, County Dublin, IE; LT; DE; IL) | Remote (VN; PH) | Remote (US)",
+            "source_updated_at": "2026-12-29",
+            "claim": "Read in its posting on ycombinator.com: hires remotely in some regions only."
           }
         ]
       },
@@ -122050,7 +122317,7 @@
         "source": "Borderless US-citizen research",
         "csv_line": 327,
         "status": "Verified",
-        "remote_scope": "Broad international",
+        "remote_scope": "Regional",
         "us_citizens_accepted": "Yes",
         "us_citizen_abroad_ok": "Unknown",
         "hiring_now": "currently hiring restricted",
@@ -122078,6 +122345,42 @@
           "other_reported_values": [],
           "source": null,
           "verified": false
+        },
+        "worldwide_hiring": {
+          "status": "source_verified_worldwide",
+          "confidence": "high",
+          "basis": "Hires remotely in many countries, checked against the company's own sources on 2026-12-17. Each role can still say otherwise; read the posting.",
+          "source_region": "worldwide",
+          "location_restriction_notes": [],
+          "source_last_updated": "2026-12-17",
+          "evidence_checked_on": "2026-12-17",
+          "borderless_verified_on": "2026-12-17",
+          "evidence": [
+            {
+              "url": "https://jiga.io/careers",
+              "source_name": "Borderless US-citizen research",
+              "source_type": "owner_research",
+              "region_text": "Hires remotely in many countries",
+              "source_updated_at": "2026-12-17",
+              "claim": "Checked against the company's own sources: hires remotely in many countries."
+            }
+          ]
+        },
+        "data_quality_flags": [],
+        "us_citizen_research": {
+          "checked_on": "2026-12-17",
+          "source": "Borderless US-citizen research",
+          "csv_line": 327,
+          "status": "Verified",
+          "remote_scope": "Broad international",
+          "us_citizens_accepted": "Yes",
+          "us_citizen_abroad_ok": "Unknown",
+          "hiring_now": "currently hiring restricted",
+          "hq_country": "IL",
+          "industry": "manufacturing parts sourcing platform",
+          "opportunity_score": 62.9,
+          "careers_url": "https://jiga.io/careers",
+          "website": "https://jiga.io"
         }
       }
     },
@@ -125557,22 +125860,22 @@
         "source": "Borderless US-citizen research"
       },
       "worldwide_hiring": {
-        "status": "likely_region_restricted",
-        "confidence": "high",
-        "basis": "Hires remotely in some regions only, checked against the company's own sources on 2026-12-17. Each role can still say otherwise; read the posting.",
-        "source_region": "restricted",
+        "status": "source_verified_worldwide",
+        "confidence": "medium",
+        "basis": "Hires remotely in many countries, read in its posting on ycombinator.com on 2026-12-29. Each role can still say otherwise; read the posting.",
+        "source_region": "worldwide",
         "location_restriction_notes": [],
-        "source_last_updated": "2026-12-17",
-        "evidence_checked_on": "2026-12-17",
-        "borderless_verified_on": "2026-12-17",
+        "source_last_updated": "2026-12-29",
+        "evidence_checked_on": "2026-12-29",
+        "borderless_verified_on": null,
         "evidence": [
           {
-            "url": "https://www.ycombinator.com/companies/kapa-ai/jobs",
-            "source_name": "Borderless US-citizen research",
+            "url": "https://www.ycombinator.com/companies/kapa-ai/jobs/JPE2ofG-software-engineer-full-stack",
+            "source_name": "Borderless startup research",
             "source_type": "owner_research",
-            "region_text": "Hires remotely in some regions only",
-            "source_updated_at": "2026-12-17",
-            "claim": "Checked against the company's own sources: hires remotely in some regions only."
+            "region_text": "Remote (GB; EG; RU; UA; TR; FR; IT; ES; PL; RO; KZ; NL; BE; SE; CZ; GR; PT; HU; AT; CH; BG; DK; FI; NO; SK; LT; EE; DE); New York, NY, US / Remote (US)",
+            "source_updated_at": "2026-12-29",
+            "claim": "Read in its posting on ycombinator.com: hires remotely in many countries."
           }
         ]
       },
@@ -125624,7 +125927,7 @@
         "source": "Borderless US-citizen research",
         "csv_line": 293,
         "status": "Verified",
-        "remote_scope": "Regional",
+        "remote_scope": "Broad international",
         "us_citizens_accepted": "Yes",
         "us_citizen_abroad_ok": "Unknown",
         "hiring_now": "currently hiring restricted",
@@ -125652,6 +125955,42 @@
           "other_reported_values": [],
           "source": null,
           "verified": false
+        },
+        "worldwide_hiring": {
+          "status": "likely_region_restricted",
+          "confidence": "high",
+          "basis": "Hires remotely in some regions only, checked against the company's own sources on 2026-12-17. Each role can still say otherwise; read the posting.",
+          "source_region": "restricted",
+          "location_restriction_notes": [],
+          "source_last_updated": "2026-12-17",
+          "evidence_checked_on": "2026-12-17",
+          "borderless_verified_on": "2026-12-17",
+          "evidence": [
+            {
+              "url": "https://www.ycombinator.com/companies/kapa-ai/jobs",
+              "source_name": "Borderless US-citizen research",
+              "source_type": "owner_research",
+              "region_text": "Hires remotely in some regions only",
+              "source_updated_at": "2026-12-17",
+              "claim": "Checked against the company's own sources: hires remotely in some regions only."
+            }
+          ]
+        },
+        "data_quality_flags": [],
+        "us_citizen_research": {
+          "checked_on": "2026-12-17",
+          "source": "Borderless US-citizen research",
+          "csv_line": 293,
+          "status": "Verified",
+          "remote_scope": "Regional",
+          "us_citizens_accepted": "Yes",
+          "us_citizen_abroad_ok": "Unknown",
+          "hiring_now": "currently hiring restricted",
+          "hq_country": null,
+          "industry": "AI assistant for technical documentation",
+          "opportunity_score": 64.5,
+          "careers_url": "https://www.ycombinator.com/companies/kapa-ai/jobs",
+          "website": "https://www.kapa.ai"
         }
       }
     },
@@ -135568,15 +135907,24 @@
         "source": null
       },
       "worldwide_hiring": {
-        "status": "requires_verification",
-        "confidence": "unverified",
-        "basis": "Found in Borderless research; where it hires from is not settled yet.",
-        "source_region": null,
+        "status": "source_verified_worldwide",
+        "confidence": "medium",
+        "basis": "Hires remotely worldwide, read in its posting on workatastartup.com on 2026-12-30. Each role can still say otherwise; read the posting.",
+        "source_region": "worldwide",
         "location_restriction_notes": [],
-        "source_last_updated": null,
-        "evidence_checked_on": "2026-12-17",
+        "source_last_updated": "2026-12-30",
+        "evidence_checked_on": "2026-12-30",
         "borderless_verified_on": null,
-        "evidence": []
+        "evidence": [
+          {
+            "url": "https://www.workatastartup.com/jobs/77283",
+            "source_name": "Borderless startup research",
+            "source_type": "owner_research",
+            "region_text": "We hire globally, work remotely, and meet regularly as a team in new locations around the world.",
+            "source_updated_at": "2026-12-30",
+            "claim": "Read in its posting on workatastartup.com: hires remotely worldwide."
+          }
+        ]
       },
       "hires_us_citizens": {
         "value": "Conditional",
@@ -135626,7 +135974,7 @@
         "source": "Borderless US-citizen research",
         "csv_line": 1904,
         "status": "Unconfirmed",
-        "remote_scope": "Unconfirmed",
+        "remote_scope": "Worldwide remote",
         "us_citizens_accepted": "Conditional",
         "us_citizen_abroad_ok": "Unknown",
         "hiring_now": "unknown",
@@ -135654,6 +136002,33 @@
           "other_reported_values": [],
           "source": null,
           "verified": false
+        },
+        "worldwide_hiring": {
+          "status": "requires_verification",
+          "confidence": "unverified",
+          "basis": "Found in Borderless research; where it hires from is not settled yet.",
+          "source_region": null,
+          "location_restriction_notes": [],
+          "source_last_updated": null,
+          "evidence_checked_on": "2026-12-17",
+          "borderless_verified_on": null,
+          "evidence": []
+        },
+        "data_quality_flags": [],
+        "us_citizen_research": {
+          "checked_on": "2026-12-17",
+          "source": "Borderless US-citizen research",
+          "csv_line": 1904,
+          "status": "Unconfirmed",
+          "remote_scope": "Unconfirmed",
+          "us_citizens_accepted": "Conditional",
+          "us_citizen_abroad_ok": "Unknown",
+          "hiring_now": "unknown",
+          "hq_country": "US",
+          "industry": "developer localization infrastructure (AI translation)",
+          "opportunity_score": null,
+          "careers_url": "https://lingo.dev/en/careers",
+          "website": "https://lingo.dev"
         }
       }
     },
@@ -138009,22 +138384,22 @@
         "source": "Borderless US-citizen research"
       },
       "worldwide_hiring": {
-        "status": "source_verified_worldwide",
+        "status": "likely_region_restricted",
         "confidence": "high",
-        "basis": "Hires remotely in many countries, checked against the company's own sources on 2026-12-17. Each role can still say otherwise; read the posting.",
-        "source_region": "worldwide",
+        "basis": "Hires remotely in some regions only, checked against the company's own sources on 2026-12-26. Each role can still say otherwise; read the posting.",
+        "source_region": "restricted",
         "location_restriction_notes": [],
-        "source_last_updated": "2026-12-17",
-        "evidence_checked_on": "2026-12-17",
-        "borderless_verified_on": "2026-12-17",
+        "source_last_updated": "2026-12-26",
+        "evidence_checked_on": "2026-12-26",
+        "borderless_verified_on": "2026-12-26",
         "evidence": [
           {
-            "url": "https://jobs.ashbyhq.com/localstack",
-            "source_name": "Borderless US-citizen research",
+            "url": "https://api.ashbyhq.com/posting-api/job-board/localstack",
+            "source_name": "Borderless startup research",
             "source_type": "owner_research",
-            "region_text": "Hires remotely in many countries",
-            "source_updated_at": "2026-12-17",
-            "claim": "Checked against the company's own sources: hires remotely in many countries."
+            "region_text": "United Kingdom; Canada; United States (Boston, MA); Spain; Poland; Portugal; Mexico (all isRemote: true) | \"remote team members from 25 countries including\"",
+            "source_updated_at": "2026-12-26",
+            "claim": "Checked against the company's own sources: hires remotely in some regions only. US citizens living outside the US can apply."
           }
         ]
       },
@@ -138076,7 +138451,7 @@
         "source": "Borderless US-citizen research",
         "csv_line": 180,
         "status": "Verified",
-        "remote_scope": "Broad international",
+        "remote_scope": "Regional",
         "us_citizens_accepted": "Yes",
         "us_citizen_abroad_ok": "Unknown",
         "hiring_now": "currently hiring restricted",
@@ -138096,6 +138471,44 @@
         "funding_detail": "$25M Series A, Q4 2024; $28.21M raised in total",
         "source_url": "https://www.cbinsights.com/company/localstack",
         "team_source_url": "https://www.cbinsights.com/company/localstack"
+      },
+      "before_startups": {
+        "worldwide_hiring": {
+          "status": "source_verified_worldwide",
+          "confidence": "high",
+          "basis": "Hires remotely in many countries, checked against the company's own sources on 2026-12-17. Each role can still say otherwise; read the posting.",
+          "source_region": "worldwide",
+          "location_restriction_notes": [],
+          "source_last_updated": "2026-12-17",
+          "evidence_checked_on": "2026-12-17",
+          "borderless_verified_on": "2026-12-17",
+          "evidence": [
+            {
+              "url": "https://jobs.ashbyhq.com/localstack",
+              "source_name": "Borderless US-citizen research",
+              "source_type": "owner_research",
+              "region_text": "Hires remotely in many countries",
+              "source_updated_at": "2026-12-17",
+              "claim": "Checked against the company's own sources: hires remotely in many countries."
+            }
+          ]
+        },
+        "data_quality_flags": [],
+        "us_citizen_research": {
+          "checked_on": "2026-12-17",
+          "source": "Borderless US-citizen research",
+          "csv_line": 180,
+          "status": "Verified",
+          "remote_scope": "Broad international",
+          "us_citizens_accepted": "Yes",
+          "us_citizen_abroad_ok": "Unknown",
+          "hiring_now": "currently hiring restricted",
+          "hq_country": null,
+          "industry": "developer tools / cloud emulation",
+          "opportunity_score": 76.0,
+          "careers_url": "https://jobs.ashbyhq.com/localstack",
+          "website": "https://www.localstack.cloud/"
+        }
       }
     },
     {
@@ -150240,22 +150653,22 @@
         "source": "Borderless US-citizen research"
       },
       "worldwide_hiring": {
-        "status": "source_verified_worldwide",
+        "status": "likely_region_restricted",
         "confidence": "high",
-        "basis": "Hires remotely in many countries, checked against the company's own sources on 2026-12-17. Each role can still say otherwise; read the posting.",
-        "source_region": "worldwide",
+        "basis": "Hires remotely in some regions only, checked against the company's own sources on 2026-12-29. Each role can still say otherwise; read the posting.",
+        "source_region": "restricted",
         "location_restriction_notes": [],
-        "source_last_updated": "2026-12-17",
-        "evidence_checked_on": "2026-12-17",
-        "borderless_verified_on": "2026-12-17",
+        "source_last_updated": "2026-12-29",
+        "evidence_checked_on": "2026-12-29",
+        "borderless_verified_on": "2026-12-29",
         "evidence": [
           {
-            "url": "https://jobs.ashbyhq.com/mimica",
-            "source_name": "Borderless US-citizen research",
+            "url": "https://jobs.ashbyhq.com/mimica/25479acf-84a1-477b-9bf9-13d6974755dc",
+            "source_name": "Borderless startup research",
             "source_type": "owner_research",
-            "region_text": "Hires remotely in many countries",
-            "source_updated_at": "2026-12-17",
-            "claim": "Checked against the company's own sources: hires remotely in many countries."
+            "region_text": "You can be based anywhere in the UK, Europe, or the Americas within a UTC-7 to UTC+3 timezone.",
+            "source_updated_at": "2026-12-29",
+            "claim": "Checked against the company's own sources: hires remotely in some regions only. US citizens living outside the US can apply."
           }
         ]
       },
@@ -150307,7 +150720,7 @@
         "source": "Borderless US-citizen research",
         "csv_line": 177,
         "status": "Verified",
-        "remote_scope": "Broad international",
+        "remote_scope": "Regional",
         "us_citizens_accepted": "Yes",
         "us_citizen_abroad_ok": "Unknown",
         "hiring_now": "currently hiring restricted",
@@ -150327,6 +150740,44 @@
         "funding_detail": "$26.2M Series B led by Paladin Capital, September 2025",
         "source_url": "https://www.joinef.com/companies/mimica/?pagenum=2",
         "team_source_url": "https://www.joinef.com/companies/mimica/?pagenum=2"
+      },
+      "before_startups": {
+        "worldwide_hiring": {
+          "status": "source_verified_worldwide",
+          "confidence": "high",
+          "basis": "Hires remotely in many countries, checked against the company's own sources on 2026-12-17. Each role can still say otherwise; read the posting.",
+          "source_region": "worldwide",
+          "location_restriction_notes": [],
+          "source_last_updated": "2026-12-17",
+          "evidence_checked_on": "2026-12-17",
+          "borderless_verified_on": "2026-12-17",
+          "evidence": [
+            {
+              "url": "https://jobs.ashbyhq.com/mimica",
+              "source_name": "Borderless US-citizen research",
+              "source_type": "owner_research",
+              "region_text": "Hires remotely in many countries",
+              "source_updated_at": "2026-12-17",
+              "claim": "Checked against the company's own sources: hires remotely in many countries."
+            }
+          ]
+        },
+        "data_quality_flags": [],
+        "us_citizen_research": {
+          "checked_on": "2026-12-17",
+          "source": "Borderless US-citizen research",
+          "csv_line": 177,
+          "status": "Verified",
+          "remote_scope": "Broad international",
+          "us_citizens_accepted": "Yes",
+          "us_citizen_abroad_ok": "Unknown",
+          "hiring_now": "currently hiring restricted",
+          "hq_country": "GB",
+          "industry": "process intelligence / AI automation",
+          "opportunity_score": 76.5,
+          "careers_url": "https://jobs.ashbyhq.com/mimica",
+          "website": "https://www.mimica.ai/"
+        }
       }
     },
     {
@@ -164491,22 +164942,22 @@
         "source": "Borderless US-citizen research"
       },
       "worldwide_hiring": {
-        "status": "likely_region_restricted",
+        "status": "source_verified_worldwide",
         "confidence": "high",
-        "basis": "Hires remotely in some regions only, checked against the company's own sources on 2026-12-17. Each role can still say otherwise; read the posting.",
-        "source_region": "restricted",
+        "basis": "Hires remotely in many countries, checked against the company's own sources on 2026-12-30. Each role can still say otherwise; read the posting.",
+        "source_region": "worldwide",
         "location_restriction_notes": [],
-        "source_last_updated": "2026-12-17",
-        "evidence_checked_on": "2026-12-17",
-        "borderless_verified_on": "2026-12-17",
+        "source_last_updated": "2026-12-30",
+        "evidence_checked_on": "2026-12-30",
+        "borderless_verified_on": "2026-12-30",
         "evidence": [
           {
-            "url": "https://job-boards.eu.greenhouse.io/nuitee",
-            "source_name": "Borderless US-citizen research",
+            "url": "https://boards-api.greenhouse.io/v1/boards/nuitee/jobs",
+            "source_name": "Borderless startup research",
             "source_type": "owner_research",
-            "region_text": "Hires remotely in some regions only",
-            "source_updated_at": "2026-12-17",
-            "claim": "Checked against the company's own sources: hires remotely in some regions only."
+            "region_text": "APAC remote; MEA, APAC; US (Remote); Remote Europe; EMEA",
+            "source_updated_at": "2026-12-30",
+            "claim": "Checked against the company's own sources: hires remotely in many countries. US citizens living outside the US can apply."
           }
         ]
       },
@@ -164558,7 +165009,7 @@
         "source": "Borderless US-citizen research",
         "csv_line": 280,
         "status": "Verified",
-        "remote_scope": "Regional",
+        "remote_scope": "Broad international",
         "us_citizens_accepted": "Yes",
         "us_citizen_abroad_ok": "Unknown",
         "hiring_now": "currently hiring restricted",
@@ -164586,6 +165037,42 @@
           "other_reported_values": [],
           "source": null,
           "verified": false
+        },
+        "worldwide_hiring": {
+          "status": "likely_region_restricted",
+          "confidence": "high",
+          "basis": "Hires remotely in some regions only, checked against the company's own sources on 2026-12-17. Each role can still say otherwise; read the posting.",
+          "source_region": "restricted",
+          "location_restriction_notes": [],
+          "source_last_updated": "2026-12-17",
+          "evidence_checked_on": "2026-12-17",
+          "borderless_verified_on": "2026-12-17",
+          "evidence": [
+            {
+              "url": "https://job-boards.eu.greenhouse.io/nuitee",
+              "source_name": "Borderless US-citizen research",
+              "source_type": "owner_research",
+              "region_text": "Hires remotely in some regions only",
+              "source_updated_at": "2026-12-17",
+              "claim": "Checked against the company's own sources: hires remotely in some regions only."
+            }
+          ]
+        },
+        "data_quality_flags": [],
+        "us_citizen_research": {
+          "checked_on": "2026-12-17",
+          "source": "Borderless US-citizen research",
+          "csv_line": 280,
+          "status": "Verified",
+          "remote_scope": "Regional",
+          "us_citizens_accepted": "Yes",
+          "us_citizen_abroad_ok": "Unknown",
+          "hiring_now": "currently hiring restricted",
+          "hq_country": null,
+          "industry": "travel APIs and hotel software",
+          "opportunity_score": 65.0,
+          "careers_url": "https://job-boards.eu.greenhouse.io/nuitee",
+          "website": "https://nuitee.com/"
         }
       }
     },
@@ -179210,15 +179697,24 @@
         "source": null
       },
       "worldwide_hiring": {
-        "status": "requires_verification",
-        "confidence": "unverified",
-        "basis": "Found in Borderless research; where it hires from is not settled yet.",
-        "source_region": null,
+        "status": "source_verified_worldwide",
+        "confidence": "high",
+        "basis": "Hires remotely worldwide, checked against the company's own sources on 2026-12-30. Each role can still say otherwise; read the posting.",
+        "source_region": "worldwide",
         "location_restriction_notes": [],
-        "source_last_updated": null,
-        "evidence_checked_on": "2026-12-17",
-        "borderless_verified_on": null,
-        "evidence": []
+        "source_last_updated": "2026-12-30",
+        "evidence_checked_on": "2026-12-30",
+        "borderless_verified_on": "2026-12-30",
+        "evidence": [
+          {
+            "url": "https://tryperdiem.com/careers",
+            "source_name": "Borderless startup research",
+            "source_type": "owner_research",
+            "region_text": "We believe great people can do great work from wherever they are.",
+            "source_updated_at": "2026-12-30",
+            "claim": "Checked against the company's own sources: hires remotely worldwide. US citizens living outside the US can apply."
+          }
+        ]
       },
       "hires_us_citizens": {
         "value": "Conditional",
@@ -179268,7 +179764,7 @@
         "source": "Borderless US-citizen research",
         "csv_line": 2084,
         "status": "Unconfirmed",
-        "remote_scope": "Unconfirmed",
+        "remote_scope": "Worldwide remote",
         "us_citizens_accepted": "Conditional",
         "us_citizen_abroad_ok": "Unknown",
         "hiring_now": "currently hiring restricted",
@@ -179296,6 +179792,33 @@
           "other_reported_values": [],
           "source": null,
           "verified": false
+        },
+        "worldwide_hiring": {
+          "status": "requires_verification",
+          "confidence": "unverified",
+          "basis": "Found in Borderless research; where it hires from is not settled yet.",
+          "source_region": null,
+          "location_restriction_notes": [],
+          "source_last_updated": null,
+          "evidence_checked_on": "2026-12-17",
+          "borderless_verified_on": null,
+          "evidence": []
+        },
+        "data_quality_flags": [],
+        "us_citizen_research": {
+          "checked_on": "2026-12-17",
+          "source": "Borderless US-citizen research",
+          "csv_line": 2084,
+          "status": "Unconfirmed",
+          "remote_scope": "Unconfirmed",
+          "us_citizens_accepted": "Conditional",
+          "us_citizen_abroad_ok": "Unknown",
+          "hiring_now": "currently hiring restricted",
+          "hq_country": "US",
+          "industry": "commerce software for local businesses (subscriptions, online ordering)",
+          "opportunity_score": null,
+          "careers_url": "https://tryperdiem.com/careers",
+          "website": "https://tryperdiem.com"
         }
       }
     },
@@ -179935,22 +180458,22 @@
         "source": null
       },
       "worldwide_hiring": {
-        "status": "source_verified_worldwide",
+        "status": "likely_region_restricted",
         "confidence": "high",
-        "basis": "Hires remotely in many countries, checked against the company's own sources on 2026-12-17. Each role can still say otherwise; read the posting.",
-        "source_region": "worldwide",
+        "basis": "Hires remotely in some regions only, checked against the company's own sources on 2026-10-27. Each role can still say otherwise; read the posting.",
+        "source_region": "restricted",
         "location_restriction_notes": [],
-        "source_last_updated": "2026-12-17",
-        "evidence_checked_on": "2026-12-17",
-        "borderless_verified_on": "2026-12-17",
+        "source_last_updated": "2026-10-27",
+        "evidence_checked_on": "2026-10-27",
+        "borderless_verified_on": "2026-10-27",
         "evidence": [
           {
-            "url": "https://www.phaidra.ai/careers",
-            "source_name": "Borderless US-citizen research",
+            "url": "https://boards-api.greenhouse.io/v1/boards/phaidra/jobs",
+            "source_name": "Borderless startup research",
             "source_type": "owner_research",
-            "region_text": "Hires remotely in many countries",
-            "source_updated_at": "2026-12-17",
-            "claim": "Checked against the company's own sources: hires remotely in many countries."
+            "region_text": "Remote - US/Canada; Remote - United Kingdom; Senior AI Controls Solutions Engineer (Australia/Singapore) | Remote",
+            "source_updated_at": "2026-10-27",
+            "claim": "Checked against the company's own sources: hires remotely in some regions only. US citizens living outside the US can apply."
           },
           {
             "url": "https://www.workingnomads.com/companies-hiring-remote-workers/fully-remote",
@@ -180052,7 +180575,7 @@
         "source": "Borderless US-citizen research",
         "csv_line": 203,
         "status": "Verified",
-        "remote_scope": "Broad international",
+        "remote_scope": "Regional",
         "us_citizens_accepted": "Yes",
         "us_citizen_abroad_ok": "Unknown",
         "hiring_now": "currently hiring restricted",
@@ -180072,6 +180595,51 @@
         "funding_detail": "$50M+ Series B, October 2025",
         "source_url": "https://simplify.jobs/c/Phaidra",
         "team_source_url": "https://simplify.jobs/c/Phaidra"
+      },
+      "before_startups": {
+        "worldwide_hiring": {
+          "status": "source_verified_worldwide",
+          "confidence": "high",
+          "basis": "Hires remotely in many countries, checked against the company's own sources on 2026-12-17. Each role can still say otherwise; read the posting.",
+          "source_region": "worldwide",
+          "location_restriction_notes": [],
+          "source_last_updated": "2026-12-17",
+          "evidence_checked_on": "2026-12-17",
+          "borderless_verified_on": "2026-12-17",
+          "evidence": [
+            {
+              "url": "https://www.phaidra.ai/careers",
+              "source_name": "Borderless US-citizen research",
+              "source_type": "owner_research",
+              "region_text": "Hires remotely in many countries",
+              "source_updated_at": "2026-12-17",
+              "claim": "Checked against the company's own sources: hires remotely in many countries."
+            },
+            {
+              "url": "https://www.workingnomads.com/companies-hiring-remote-workers/fully-remote",
+              "source_name": "Working Nomads companies directory",
+              "source_type": "aggregator_directory",
+              "from_csv_line": 378,
+              "claim": "Company appears on a list of remote / globally hiring employers. List inclusion is not per-company evidence of worldwide eligibility."
+            }
+          ]
+        },
+        "data_quality_flags": [],
+        "us_citizen_research": {
+          "checked_on": "2026-12-17",
+          "source": "Borderless US-citizen research",
+          "csv_line": 203,
+          "status": "Verified",
+          "remote_scope": "Broad international",
+          "us_citizens_accepted": "Yes",
+          "us_citizen_abroad_ok": "Unknown",
+          "hiring_now": "currently hiring restricted",
+          "hq_country": null,
+          "industry": "industrial AI / autonomous control",
+          "opportunity_score": 72.9,
+          "careers_url": "https://www.phaidra.ai/careers",
+          "website": "https://www.phaidra.ai"
+        }
       }
     },
     {
@@ -181155,15 +181723,24 @@
         "source": null
       },
       "worldwide_hiring": {
-        "status": "requires_verification",
-        "confidence": "unverified",
-        "basis": "Found in Borderless research; where it hires from is not settled yet.",
-        "source_region": null,
+        "status": "likely_region_restricted",
+        "confidence": "high",
+        "basis": "Hires remotely in some regions only, checked against the company's own sources on 2026-10-02. Each role can still say otherwise; read the posting.",
+        "source_region": "restricted",
         "location_restriction_notes": [],
-        "source_last_updated": null,
-        "evidence_checked_on": "2026-12-17",
-        "borderless_verified_on": null,
-        "evidence": []
+        "source_last_updated": "2026-10-02",
+        "evidence_checked_on": "2026-10-02",
+        "borderless_verified_on": "2026-10-02",
+        "evidence": [
+          {
+            "url": "https://api.ashbyhq.com/posting-api/job-board/pipekit",
+            "source_name": "Borderless startup research",
+            "source_type": "owner_research",
+            "region_text": "Work from anywhere between the US East Coast and Eastern European time zones, including their Southern Hemisphere",
+            "source_updated_at": "2026-10-02",
+            "claim": "Checked against the company's own sources: hires remotely in some regions only. US citizens living outside the US can apply."
+          }
+        ]
       },
       "hires_us_citizens": {
         "value": "Unknown",
@@ -181213,7 +181790,7 @@
         "source": "Borderless US-citizen research",
         "csv_line": 2094,
         "status": "Unconfirmed",
-        "remote_scope": "Unconfirmed",
+        "remote_scope": "Regional",
         "us_citizens_accepted": "Unknown",
         "us_citizen_abroad_ok": "Unknown",
         "hiring_now": "no current openings",
@@ -181241,6 +181818,33 @@
           "other_reported_values": [],
           "source": null,
           "verified": false
+        },
+        "worldwide_hiring": {
+          "status": "requires_verification",
+          "confidence": "unverified",
+          "basis": "Found in Borderless research; where it hires from is not settled yet.",
+          "source_region": null,
+          "location_restriction_notes": [],
+          "source_last_updated": null,
+          "evidence_checked_on": "2026-12-17",
+          "borderless_verified_on": null,
+          "evidence": []
+        },
+        "data_quality_flags": [],
+        "us_citizen_research": {
+          "checked_on": "2026-12-17",
+          "source": "Borderless US-citizen research",
+          "csv_line": 2094,
+          "status": "Unconfirmed",
+          "remote_scope": "Unconfirmed",
+          "us_citizens_accepted": "Unknown",
+          "us_citizen_abroad_ok": "Unknown",
+          "hiring_now": "no current openings",
+          "hq_country": null,
+          "industry": "managed Argo Workflows / data and CI pipelines on Kubernetes",
+          "opportunity_score": null,
+          "careers_url": "https://pipekit.io/careers",
+          "website": "https://pipekit.io"
         }
       }
     },
@@ -190242,22 +190846,22 @@
         "source": "Borderless US-citizen research"
       },
       "worldwide_hiring": {
-        "status": "likely_region_restricted",
+        "status": "source_verified_worldwide",
         "confidence": "high",
-        "basis": "Hires remotely in some regions only, checked against the company's own sources on 2026-12-17. Each role can still say otherwise; read the posting.",
-        "source_region": "restricted",
+        "basis": "Hires remotely in many countries, checked against the company's own sources on 2026-12-28. Each role can still say otherwise; read the posting.",
+        "source_region": "worldwide",
         "location_restriction_notes": [],
-        "source_last_updated": "2026-12-17",
-        "evidence_checked_on": "2026-12-17",
-        "borderless_verified_on": "2026-12-17",
+        "source_last_updated": "2026-12-28",
+        "evidence_checked_on": "2026-12-28",
+        "borderless_verified_on": "2026-12-28",
         "evidence": [
           {
-            "url": "https://jobs.ashbyhq.com/qdrant.tech",
-            "source_name": "Borderless US-citizen research",
+            "url": "https://api.ashbyhq.com/posting-api/job-board/qdrant.tech",
+            "source_name": "Borderless startup research",
             "source_type": "owner_research",
-            "region_text": "Hires remotely in some regions only",
-            "source_updated_at": "2026-12-17",
-            "claim": "Checked against the company's own sources: hires remotely in some regions only."
+            "region_text": "Remote - Americas; Remote - EMEA; Remote - United States; Remote - Canada; Remote - Brazil; Remote - Argentina; Remote - Colombia; France; Netherlands; Spain; Germany; London",
+            "source_updated_at": "2026-12-28",
+            "claim": "Checked against the company's own sources: hires remotely in many countries. US citizens living outside the US can apply."
           }
         ]
       },
@@ -190309,7 +190913,7 @@
         "source": "Borderless US-citizen research",
         "csv_line": 222,
         "status": "Verified",
-        "remote_scope": "Regional",
+        "remote_scope": "Broad international",
         "us_citizens_accepted": "Yes",
         "us_citizen_abroad_ok": "Unknown",
         "hiring_now": "currently hiring restricted",
@@ -190329,6 +190933,44 @@
         "funding_detail": "$50M Series B led by AVP, March 2026; $87.8M total",
         "source_url": "https://www.cbinsights.com/company/qdrant",
         "team_source_url": "https://siliconangle.com/2026/03/12/qdrant-raises-50m-bring-flexible-vector-search-production-ai-systems"
+      },
+      "before_startups": {
+        "worldwide_hiring": {
+          "status": "likely_region_restricted",
+          "confidence": "high",
+          "basis": "Hires remotely in some regions only, checked against the company's own sources on 2026-12-17. Each role can still say otherwise; read the posting.",
+          "source_region": "restricted",
+          "location_restriction_notes": [],
+          "source_last_updated": "2026-12-17",
+          "evidence_checked_on": "2026-12-17",
+          "borderless_verified_on": "2026-12-17",
+          "evidence": [
+            {
+              "url": "https://jobs.ashbyhq.com/qdrant.tech",
+              "source_name": "Borderless US-citizen research",
+              "source_type": "owner_research",
+              "region_text": "Hires remotely in some regions only",
+              "source_updated_at": "2026-12-17",
+              "claim": "Checked against the company's own sources: hires remotely in some regions only."
+            }
+          ]
+        },
+        "data_quality_flags": [],
+        "us_citizen_research": {
+          "checked_on": "2026-12-17",
+          "source": "Borderless US-citizen research",
+          "csv_line": 222,
+          "status": "Verified",
+          "remote_scope": "Regional",
+          "us_citizens_accepted": "Yes",
+          "us_citizen_abroad_ok": "Unknown",
+          "hiring_now": "currently hiring restricted",
+          "hq_country": "DE",
+          "industry": "vector database",
+          "opportunity_score": 70.4,
+          "careers_url": "https://jobs.ashbyhq.com/qdrant.tech",
+          "website": "https://qdrant.tech/"
+        }
       }
     },
     {
@@ -204151,22 +204793,22 @@
         "source": "Borderless US-citizen research"
       },
       "worldwide_hiring": {
-        "status": "source_verified_worldwide",
+        "status": "likely_region_restricted",
         "confidence": "high",
-        "basis": "Hires remotely in many countries, checked against the company's own sources on 2026-12-17. Each role can still say otherwise; read the posting.",
-        "source_region": "worldwide",
+        "basis": "Hires remotely in some regions only, checked against the company's own sources on 2026-12-30. Each role can still say otherwise; read the posting.",
+        "source_region": "restricted",
         "location_restriction_notes": [],
-        "source_last_updated": "2026-12-17",
-        "evidence_checked_on": "2026-12-17",
-        "borderless_verified_on": "2026-12-17",
+        "source_last_updated": "2026-12-30",
+        "evidence_checked_on": "2026-12-30",
+        "borderless_verified_on": "2026-12-30",
         "evidence": [
           {
-            "url": "https://runway.com/careers",
-            "source_name": "Borderless US-citizen research",
+            "url": "https://api.ashbyhq.com/posting-api/job-board/runway-ml",
+            "source_name": "Borderless startup research",
             "source_type": "owner_research",
-            "region_text": "Hires remotely in many countries",
-            "source_updated_at": "2026-12-17",
-            "claim": "Checked against the company's own sources: hires remotely in many countries."
+            "region_text": "Remote (United States); London (United Kingdom). \"Open to hiring in London or remote across the UK.\"",
+            "source_updated_at": "2026-12-30",
+            "claim": "Checked against the company's own sources: hires remotely in some regions only. US citizens living outside the US can apply."
           }
         ]
       },
@@ -204218,7 +204860,7 @@
         "source": "Borderless US-citizen research",
         "csv_line": 188,
         "status": "Verified",
-        "remote_scope": "Broad international",
+        "remote_scope": "Regional",
         "us_citizens_accepted": "Yes",
         "us_citizen_abroad_ok": "Unknown",
         "hiring_now": "currently hiring restricted",
@@ -204246,6 +204888,42 @@
           "other_reported_values": [],
           "source": null,
           "verified": false
+        },
+        "worldwide_hiring": {
+          "status": "source_verified_worldwide",
+          "confidence": "high",
+          "basis": "Hires remotely in many countries, checked against the company's own sources on 2026-12-17. Each role can still say otherwise; read the posting.",
+          "source_region": "worldwide",
+          "location_restriction_notes": [],
+          "source_last_updated": "2026-12-17",
+          "evidence_checked_on": "2026-12-17",
+          "borderless_verified_on": "2026-12-17",
+          "evidence": [
+            {
+              "url": "https://runway.com/careers",
+              "source_name": "Borderless US-citizen research",
+              "source_type": "owner_research",
+              "region_text": "Hires remotely in many countries",
+              "source_updated_at": "2026-12-17",
+              "claim": "Checked against the company's own sources: hires remotely in many countries."
+            }
+          ]
+        },
+        "data_quality_flags": [],
+        "us_citizen_research": {
+          "checked_on": "2026-12-17",
+          "source": "Borderless US-citizen research",
+          "csv_line": 188,
+          "status": "Verified",
+          "remote_scope": "Broad international",
+          "us_citizens_accepted": "Yes",
+          "us_citizen_abroad_ok": "Unknown",
+          "hiring_now": "currently hiring restricted",
+          "hq_country": "US",
+          "industry": "generative AI video",
+          "opportunity_score": 74.7,
+          "careers_url": "https://runway.com/careers",
+          "website": "https://runway.com"
         }
       }
     },
@@ -206456,22 +207134,22 @@
         "source": "remoteintech"
       },
       "worldwide_hiring": {
-        "status": "source_verified_worldwide",
+        "status": "likely_region_restricted",
         "confidence": "high",
-        "basis": "Hires remotely in many countries, checked against the company's own sources on 2026-12-17. Each role can still say otherwise; read the posting.",
-        "source_region": "worldwide",
+        "basis": "Hires remotely in some regions only, checked against the company's own sources on 2026-12-29. Each role can still say otherwise; read the posting.",
+        "source_region": "restricted",
         "location_restriction_notes": [],
-        "source_last_updated": "2026-12-17",
-        "evidence_checked_on": "2026-12-17",
-        "borderless_verified_on": "2026-12-17",
+        "source_last_updated": "2026-12-29",
+        "evidence_checked_on": "2026-12-29",
+        "borderless_verified_on": "2026-12-29",
         "evidence": [
           {
-            "url": "https://www.sardine.ai/careers",
-            "source_name": "Borderless US-citizen research",
+            "url": "https://jobs.ashbyhq.com/sardine/d913dd28-070b-45c9-8ebf-20f0a2233ed6",
+            "source_name": "Borderless startup research",
             "source_type": "owner_research",
-            "region_text": "Hires remotely in many countries",
-            "source_updated_at": "2026-12-17",
-            "claim": "Checked against the company's own sources: hires remotely in many countries. US citizens living outside the US can apply."
+            "region_text": "North America; secondary: United Kingdom, United States, Portugal, Australia, Canada / \"you'll need to keep a home base in the country you're hired in.\"",
+            "source_updated_at": "2026-12-29",
+            "claim": "Checked against the company's own sources: hires remotely in some regions only. US citizens living outside the US can apply."
           },
           {
             "url": "https://remoteintech.company/company/sardine-ai/",
@@ -206590,7 +207268,7 @@
         "source": "Borderless US-citizen research",
         "csv_line": 68,
         "status": "Verified",
-        "remote_scope": "Broad international",
+        "remote_scope": "Regional",
         "us_citizens_accepted": "Yes",
         "us_citizen_abroad_ok": "Yes",
         "hiring_now": "currently hiring restricted",
@@ -206610,6 +207288,56 @@
         "funding_detail": "$70M Series C, February 2025; a further $25M round led by National Bank of Canada reported May 2026",
         "source_url": "https://www.sardine.ai/blog/series-c-announcement",
         "team_source_url": "https://simplify.jobs/c/Sardine"
+      },
+      "before_startups": {
+        "worldwide_hiring": {
+          "status": "source_verified_worldwide",
+          "confidence": "high",
+          "basis": "Hires remotely in many countries, checked against the company's own sources on 2026-12-17. Each role can still say otherwise; read the posting.",
+          "source_region": "worldwide",
+          "location_restriction_notes": [],
+          "source_last_updated": "2026-12-17",
+          "evidence_checked_on": "2026-12-17",
+          "borderless_verified_on": "2026-12-17",
+          "evidence": [
+            {
+              "url": "https://www.sardine.ai/careers",
+              "source_name": "Borderless US-citizen research",
+              "source_type": "owner_research",
+              "region_text": "Hires remotely in many countries",
+              "source_updated_at": "2026-12-17",
+              "claim": "Checked against the company's own sources: hires remotely in many countries. US citizens living outside the US can apply."
+            },
+            {
+              "url": "https://remoteintech.company/company/sardine-ai/",
+              "source_name": "Remote In Tech (remoteintech/remote-jobs)",
+              "source_type": "curated_company_profile",
+              "from_csv_line": 438,
+              "lookup_result": "profile_found",
+              "region_field": "worldwide",
+              "region_text": "Worldwide",
+              "source_updated_at": "2024-01-25",
+              "source_added_at": "2024-01-25",
+              "claim": "Profile lists region: Worldwide"
+            }
+          ]
+        },
+        "data_quality_flags": [],
+        "us_citizen_research": {
+          "checked_on": "2026-12-17",
+          "source": "Borderless US-citizen research",
+          "csv_line": 68,
+          "status": "Verified",
+          "remote_scope": "Broad international",
+          "us_citizens_accepted": "Yes",
+          "us_citizen_abroad_ok": "Yes",
+          "hiring_now": "currently hiring restricted",
+          "hq_country": "US",
+          "industry": "fraud prevention / compliance platform",
+          "opportunity_score": 76.0,
+          "careers_url": "https://www.sardine.ai/careers",
+          "website": "https://sardine.ai"
+        }
       }
     },
     {
@@ -214467,22 +215195,22 @@
         "source": "Borderless US-citizen research"
       },
       "worldwide_hiring": {
-        "status": "source_verified_worldwide",
+        "status": "likely_region_restricted",
         "confidence": "high",
-        "basis": "Hires remotely in many countries, checked against the company's own sources on 2026-12-17. Each role can still say otherwise; read the posting.",
-        "source_region": "worldwide",
+        "basis": "Hires remotely in some regions only, checked against the company's own sources on 2026-12-29. Each role can still say otherwise; read the posting.",
+        "source_region": "restricted",
         "location_restriction_notes": [],
-        "source_last_updated": "2026-12-17",
-        "evidence_checked_on": "2026-12-17",
-        "borderless_verified_on": "2026-12-17",
+        "source_last_updated": "2026-12-29",
+        "evidence_checked_on": "2026-12-29",
+        "borderless_verified_on": "2026-12-29",
         "evidence": [
           {
-            "url": "https://signoz.io/careers/",
-            "source_name": "Borderless US-citizen research",
+            "url": "https://api.ashbyhq.com/posting-api/job-board/SigNoz",
+            "source_name": "Borderless startup research",
             "source_type": "owner_research",
-            "region_text": "Hires remotely in many countries",
-            "source_updated_at": "2026-12-17",
-            "claim": "Checked against the company's own sources: hires remotely in many countries."
+            "region_text": "India, US, Europe",
+            "source_updated_at": "2026-12-29",
+            "claim": "Checked against the company's own sources: hires remotely in some regions only. US citizens living outside the US can apply."
           }
         ]
       },
@@ -214534,7 +215262,7 @@
         "source": "Borderless US-citizen research",
         "csv_line": 172,
         "status": "Verified",
-        "remote_scope": "Broad international",
+        "remote_scope": "Regional",
         "us_citizens_accepted": "Yes",
         "us_citizen_abroad_ok": "Unknown",
         "hiring_now": "currently hiring restricted",
@@ -214562,6 +215290,42 @@
           "other_reported_values": [],
           "source": null,
           "verified": false
+        },
+        "worldwide_hiring": {
+          "status": "source_verified_worldwide",
+          "confidence": "high",
+          "basis": "Hires remotely in many countries, checked against the company's own sources on 2026-12-17. Each role can still say otherwise; read the posting.",
+          "source_region": "worldwide",
+          "location_restriction_notes": [],
+          "source_last_updated": "2026-12-17",
+          "evidence_checked_on": "2026-12-17",
+          "borderless_verified_on": "2026-12-17",
+          "evidence": [
+            {
+              "url": "https://signoz.io/careers/",
+              "source_name": "Borderless US-citizen research",
+              "source_type": "owner_research",
+              "region_text": "Hires remotely in many countries",
+              "source_updated_at": "2026-12-17",
+              "claim": "Checked against the company's own sources: hires remotely in many countries."
+            }
+          ]
+        },
+        "data_quality_flags": [],
+        "us_citizen_research": {
+          "checked_on": "2026-12-17",
+          "source": "Borderless US-citizen research",
+          "csv_line": 172,
+          "status": "Verified",
+          "remote_scope": "Broad international",
+          "us_citizens_accepted": "Yes",
+          "us_citizen_abroad_ok": "Unknown",
+          "hiring_now": "currently hiring restricted",
+          "hq_country": "US",
+          "industry": "observability software",
+          "opportunity_score": 77.4,
+          "careers_url": "https://signoz.io/careers/",
+          "website": "https://signoz.io"
         }
       }
     },
@@ -224995,15 +225759,24 @@
         "source": null
       },
       "worldwide_hiring": {
-        "status": "requires_verification",
-        "confidence": "unverified",
-        "basis": "Found in Borderless research; where it hires from is not settled yet.",
-        "source_region": null,
+        "status": "source_verified_worldwide",
+        "confidence": "high",
+        "basis": "Hires remotely in many countries, checked against the company's own sources on 2026-11-08. Each role can still say otherwise; read the posting.",
+        "source_region": "worldwide",
         "location_restriction_notes": [],
-        "source_last_updated": null,
-        "evidence_checked_on": "2026-12-17",
-        "borderless_verified_on": null,
-        "evidence": []
+        "source_last_updated": "2026-11-08",
+        "evidence_checked_on": "2026-11-08",
+        "borderless_verified_on": "2026-11-08",
+        "evidence": [
+          {
+            "url": "https://www.storyblok.com/jobs",
+            "source_name": "Borderless startup research",
+            "source_type": "owner_research",
+            "region_text": "Storyblok is a fully remote company, hiring excellent people from all over the world.",
+            "source_updated_at": "2026-11-08",
+            "claim": "Checked against the company's own sources: hires remotely in many countries."
+          }
+        ]
       },
       "hires_us_citizens": {
         "value": "Unknown",
@@ -225053,7 +225826,7 @@
         "source": "Borderless US-citizen research",
         "csv_line": 2260,
         "status": "Unconfirmed",
-        "remote_scope": "Unconfirmed",
+        "remote_scope": "Broad international",
         "us_citizens_accepted": "Unknown",
         "us_citizen_abroad_ok": "Unknown",
         "hiring_now": "unknown",
@@ -225081,6 +225854,33 @@
           "other_reported_values": [],
           "source": null,
           "verified": false
+        },
+        "worldwide_hiring": {
+          "status": "requires_verification",
+          "confidence": "unverified",
+          "basis": "Found in Borderless research; where it hires from is not settled yet.",
+          "source_region": null,
+          "location_restriction_notes": [],
+          "source_last_updated": null,
+          "evidence_checked_on": "2026-12-17",
+          "borderless_verified_on": null,
+          "evidence": []
+        },
+        "data_quality_flags": [],
+        "us_citizen_research": {
+          "checked_on": "2026-12-17",
+          "source": "Borderless US-citizen research",
+          "csv_line": 2260,
+          "status": "Unconfirmed",
+          "remote_scope": "Unconfirmed",
+          "us_citizens_accepted": "Unknown",
+          "us_citizen_abroad_ok": "Unknown",
+          "hiring_now": "unknown",
+          "hq_country": "AT",
+          "industry": "headless CMS",
+          "opportunity_score": null,
+          "careers_url": "https://www.storyblok.com/jobs",
+          "website": "https://www.storyblok.com/"
         }
       }
     },
@@ -238099,22 +238899,22 @@
         "source": "Borderless US-citizen research"
       },
       "worldwide_hiring": {
-        "status": "source_verified_worldwide",
+        "status": "likely_region_restricted",
         "confidence": "high",
-        "basis": "Hires remotely in many countries, checked against the company's own sources on 2026-12-17. Each role can still say otherwise; read the posting.",
-        "source_region": "worldwide",
+        "basis": "Hires remotely in some regions only, checked against the company's own sources on 2026-12-30. Each role can still say otherwise; read the posting.",
+        "source_region": "restricted",
         "location_restriction_notes": [],
-        "source_last_updated": "2026-12-17",
-        "evidence_checked_on": "2026-12-17",
-        "borderless_verified_on": "2026-12-17",
+        "source_last_updated": "2026-12-30",
+        "evidence_checked_on": "2026-12-30",
+        "borderless_verified_on": "2026-12-30",
         "evidence": [
           {
             "url": "https://www.threecolts.com/careers",
-            "source_name": "Borderless US-citizen research",
+            "source_name": "Borderless startup research",
             "source_type": "owner_research",
-            "region_text": "Hires remotely in many countries",
-            "source_updated_at": "2026-12-17",
-            "claim": "Checked against the company's own sources: hires remotely in many countries."
+            "region_text": "We're genuinely global — UK, US, EU, India, Philippines. / All roles are fully remote unless stated.",
+            "source_updated_at": "2026-12-30",
+            "claim": "Checked against the company's own sources: hires remotely in some regions only."
           }
         ]
       },
@@ -238166,7 +238966,7 @@
         "source": "Borderless US-citizen research",
         "csv_line": 367,
         "status": "Verified",
-        "remote_scope": "Broad international",
+        "remote_scope": "Regional",
         "us_citizens_accepted": "Yes",
         "us_citizen_abroad_ok": "Unknown",
         "hiring_now": "currently hiring restricted",
@@ -238194,6 +238994,42 @@
           "other_reported_values": [],
           "source": null,
           "verified": false
+        },
+        "worldwide_hiring": {
+          "status": "source_verified_worldwide",
+          "confidence": "high",
+          "basis": "Hires remotely in many countries, checked against the company's own sources on 2026-12-17. Each role can still say otherwise; read the posting.",
+          "source_region": "worldwide",
+          "location_restriction_notes": [],
+          "source_last_updated": "2026-12-17",
+          "evidence_checked_on": "2026-12-17",
+          "borderless_verified_on": "2026-12-17",
+          "evidence": [
+            {
+              "url": "https://www.threecolts.com/careers",
+              "source_name": "Borderless US-citizen research",
+              "source_type": "owner_research",
+              "region_text": "Hires remotely in many countries",
+              "source_updated_at": "2026-12-17",
+              "claim": "Checked against the company's own sources: hires remotely in many countries."
+            }
+          ]
+        },
+        "data_quality_flags": [],
+        "us_citizen_research": {
+          "checked_on": "2026-12-17",
+          "source": "Borderless US-citizen research",
+          "csv_line": 367,
+          "status": "Verified",
+          "remote_scope": "Broad international",
+          "us_citizens_accepted": "Yes",
+          "us_citizen_abroad_ok": "Unknown",
+          "hiring_now": "currently hiring restricted",
+          "hq_country": null,
+          "industry": "eCommerce software for Amazon and marketplace sellers",
+          "opportunity_score": 60.5,
+          "careers_url": "https://www.threecolts.com/careers",
+          "website": "https://www.threecolts.com"
         }
       }
     },
@@ -244033,22 +244869,22 @@
         "source": "Borderless US-citizen research"
       },
       "worldwide_hiring": {
-        "status": "source_verified_worldwide",
+        "status": "likely_region_restricted",
         "confidence": "high",
-        "basis": "Hires remotely in many countries, checked against the company's own sources on 2026-12-17. Each role can still say otherwise; read the posting.",
-        "source_region": "worldwide",
+        "basis": "Hires remotely in some regions only, checked against the company's own sources on 2026-12-27. Each role can still say otherwise; read the posting.",
+        "source_region": "restricted",
         "location_restriction_notes": [],
-        "source_last_updated": "2026-12-17",
-        "evidence_checked_on": "2026-12-17",
-        "borderless_verified_on": "2026-12-17",
+        "source_last_updated": "2026-12-27",
+        "evidence_checked_on": "2026-12-27",
+        "borderless_verified_on": "2026-12-27",
         "evidence": [
           {
-            "url": "https://jobs.ashbyhq.com/triggerdev",
-            "source_name": "Borderless US-citizen research",
+            "url": "https://jobs.ashbyhq.com/triggerdev/d6edd660-0996-4067-8df3-99095476ae76",
+            "source_name": "Borderless startup research",
             "source_type": "owner_research",
-            "region_text": "Hires remotely in many countries",
-            "source_updated_at": "2026-12-17",
-            "claim": "Checked against the company's own sources: hires remotely in many countries. US citizens living outside the US can apply."
+            "region_text": "If you are remote you must be within CET to ET timezones (GMT+1:00 to GMT-5:00).",
+            "source_updated_at": "2026-12-27",
+            "claim": "Checked against the company's own sources: hires remotely in some regions only. US citizens living outside the US can apply."
           }
         ]
       },
@@ -244100,7 +244936,7 @@
         "source": "Borderless US-citizen research",
         "csv_line": 58,
         "status": "Verified",
-        "remote_scope": "Broad international",
+        "remote_scope": "Regional",
         "us_citizens_accepted": "Yes",
         "us_citizen_abroad_ok": "Yes",
         "hiring_now": "currently hiring restricted",
@@ -244128,6 +244964,42 @@
           "other_reported_values": [],
           "source": null,
           "verified": false
+        },
+        "worldwide_hiring": {
+          "status": "source_verified_worldwide",
+          "confidence": "high",
+          "basis": "Hires remotely in many countries, checked against the company's own sources on 2026-12-17. Each role can still say otherwise; read the posting.",
+          "source_region": "worldwide",
+          "location_restriction_notes": [],
+          "source_last_updated": "2026-12-17",
+          "evidence_checked_on": "2026-12-17",
+          "borderless_verified_on": "2026-12-17",
+          "evidence": [
+            {
+              "url": "https://jobs.ashbyhq.com/triggerdev",
+              "source_name": "Borderless US-citizen research",
+              "source_type": "owner_research",
+              "region_text": "Hires remotely in many countries",
+              "source_updated_at": "2026-12-17",
+              "claim": "Checked against the company's own sources: hires remotely in many countries. US citizens living outside the US can apply."
+            }
+          ]
+        },
+        "data_quality_flags": [],
+        "us_citizen_research": {
+          "checked_on": "2026-12-17",
+          "source": "Borderless US-citizen research",
+          "csv_line": 58,
+          "status": "Verified",
+          "remote_scope": "Broad international",
+          "us_citizens_accepted": "Yes",
+          "us_citizen_abroad_ok": "Yes",
+          "hiring_now": "currently hiring restricted",
+          "hq_country": "GB",
+          "industry": "developer tools / background jobs platform",
+          "opportunity_score": 77.6,
+          "careers_url": "https://jobs.ashbyhq.com/triggerdev",
+          "website": "https://trigger.dev/"
         }
       }
     },
@@ -244248,22 +245120,22 @@
         "source": null
       },
       "worldwide_hiring": {
-        "status": "source_verified_worldwide",
+        "status": "likely_region_restricted",
         "confidence": "high",
-        "basis": "Hires remotely in many countries, checked against the company's own sources on 2026-12-17. Each role can still say otherwise; read the posting.",
-        "source_region": "worldwide",
+        "basis": "Hires remotely in some regions only, checked against the company's own sources on 2026-12-30. Each role can still say otherwise; read the posting.",
+        "source_region": "restricted",
         "location_restriction_notes": [],
-        "source_last_updated": "2026-12-17",
-        "evidence_checked_on": "2026-12-17",
-        "borderless_verified_on": "2026-12-17",
+        "source_last_updated": "2026-12-30",
+        "evidence_checked_on": "2026-12-30",
+        "borderless_verified_on": "2026-12-30",
         "evidence": [
           {
             "url": "https://www.trmlabs.com/careers",
-            "source_name": "Borderless US-citizen research",
+            "source_name": "Borderless startup research",
             "source_type": "owner_research",
-            "region_text": "Hires remotely in many countries",
-            "source_updated_at": "2026-12-17",
-            "claim": "Checked against the company's own sources: hires remotely in many countries."
+            "region_text": "North America (Remote); EMEA (Remote); São Paulo, Brazil (Remote)",
+            "source_updated_at": "2026-12-30",
+            "claim": "Checked against the company's own sources: hires remotely in some regions only. US citizens living outside the US can apply."
           },
           {
             "url": "https://sailonchain.com/jobs/location/remote",
@@ -244365,7 +245237,7 @@
         "source": "Borderless US-citizen research",
         "csv_line": 189,
         "status": "Verified",
-        "remote_scope": "Broad international",
+        "remote_scope": "Regional",
         "us_citizens_accepted": "Yes",
         "us_citizen_abroad_ok": "Unknown",
         "hiring_now": "currently hiring restricted",
@@ -244385,6 +245257,51 @@
         "funding_detail": "$70M Series C at $1B valuation, February 2026; undisclosed add-on at about $2B, September 2026",
         "source_url": "https://fortune.com/2026/09/09/trmlabs-valuation/",
         "team_source_url": "https://fortune.com/2026/09/09/trmlabs-valuation/"
+      },
+      "before_startups": {
+        "worldwide_hiring": {
+          "status": "source_verified_worldwide",
+          "confidence": "high",
+          "basis": "Hires remotely in many countries, checked against the company's own sources on 2026-12-17. Each role can still say otherwise; read the posting.",
+          "source_region": "worldwide",
+          "location_restriction_notes": [],
+          "source_last_updated": "2026-12-17",
+          "evidence_checked_on": "2026-12-17",
+          "borderless_verified_on": "2026-12-17",
+          "evidence": [
+            {
+              "url": "https://www.trmlabs.com/careers",
+              "source_name": "Borderless US-citizen research",
+              "source_type": "owner_research",
+              "region_text": "Hires remotely in many countries",
+              "source_updated_at": "2026-12-17",
+              "claim": "Checked against the company's own sources: hires remotely in many countries."
+            },
+            {
+              "url": "https://sailonchain.com/jobs/location/remote",
+              "source_name": "Sail On Chain",
+              "source_type": "aggregator_listicle",
+              "from_csv_line": 523,
+              "claim": "Company appears on a list of remote / globally hiring employers. List inclusion is not per-company evidence of worldwide eligibility."
+            }
+          ]
+        },
+        "data_quality_flags": [],
+        "us_citizen_research": {
+          "checked_on": "2026-12-17",
+          "source": "Borderless US-citizen research",
+          "csv_line": 189,
+          "status": "Verified",
+          "remote_scope": "Broad international",
+          "us_citizens_accepted": "Yes",
+          "us_citizen_abroad_ok": "Unknown",
+          "hiring_now": "currently hiring restricted",
+          "hq_country": "US",
+          "industry": "blockchain intelligence / crypto compliance",
+          "opportunity_score": 74.7,
+          "careers_url": "https://www.trmlabs.com/careers",
+          "website": "https://www.trmlabs.com"
+        }
       }
     },
     {
@@ -254132,22 +255049,22 @@
         "source": null
       },
       "worldwide_hiring": {
-        "status": "likely_region_restricted",
+        "status": "source_verified_worldwide",
         "confidence": "high",
-        "basis": "Hires remotely in some regions only, checked against the company's own sources on 2026-12-17. Each role can still say otherwise; read the posting.",
-        "source_region": "restricted",
+        "basis": "Hires remotely in many countries, checked against the company's own sources on 2026-12-30. Each role can still say otherwise; read the posting.",
+        "source_region": "worldwide",
         "location_restriction_notes": [],
-        "source_last_updated": "2026-12-17",
-        "evidence_checked_on": "2026-12-17",
-        "borderless_verified_on": "2026-12-17",
+        "source_last_updated": "2026-12-30",
+        "evidence_checked_on": "2026-12-30",
+        "borderless_verified_on": "2026-12-30",
         "evidence": [
           {
-            "url": "https://careers.victoriametrics.com/",
-            "source_name": "Borderless US-citizen research",
+            "url": "https://careers.victoriametrics.com/jobs",
+            "source_name": "Borderless startup research",
             "source_type": "owner_research",
-            "region_text": "Hires remotely in some regions only",
-            "source_updated_at": "2026-12-17",
-            "claim": "Checked against the company's own sources: hires remotely in some regions only. US citizens living outside the US can apply."
+            "region_text": "EMEA, Remote; North America, Remote; APAC, remote; Remote, EMEA/APAC",
+            "source_updated_at": "2026-12-30",
+            "claim": "Checked against the company's own sources: hires remotely in many countries. US citizens living outside the US can apply."
           },
           {
             "url": "https://matcha.fm/companies",
@@ -254251,7 +255168,7 @@
         "source": "Borderless US-citizen research",
         "csv_line": 833,
         "status": "Verified",
-        "remote_scope": "Regional",
+        "remote_scope": "Broad international",
         "us_citizens_accepted": "Conditional",
         "us_citizen_abroad_ok": "Yes",
         "hiring_now": "currently hiring restricted",
@@ -254271,6 +255188,51 @@
         "funding_detail": "Self-funded and profitable",
         "source_url": "https://www.cbinsights.com/company/victoriametrics",
         "team_source_url": "https://www.storagenewsletter.com/2026/11/25/victoriametrics-expands-in-north-america-as-spotify-and-mongodb-use-its-open-source-stack-to-run-observability-at-scale/"
+      },
+      "before_startups": {
+        "worldwide_hiring": {
+          "status": "likely_region_restricted",
+          "confidence": "high",
+          "basis": "Hires remotely in some regions only, checked against the company's own sources on 2026-12-17. Each role can still say otherwise; read the posting.",
+          "source_region": "restricted",
+          "location_restriction_notes": [],
+          "source_last_updated": "2026-12-17",
+          "evidence_checked_on": "2026-12-17",
+          "borderless_verified_on": "2026-12-17",
+          "evidence": [
+            {
+              "url": "https://careers.victoriametrics.com/",
+              "source_name": "Borderless US-citizen research",
+              "source_type": "owner_research",
+              "region_text": "Hires remotely in some regions only",
+              "source_updated_at": "2026-12-17",
+              "claim": "Checked against the company's own sources: hires remotely in some regions only. US citizens living outside the US can apply."
+            },
+            {
+              "url": "https://matcha.fm/companies",
+              "source_name": "matcha.fm",
+              "source_type": "aggregator_listicle",
+              "from_csv_line": 543,
+              "claim": "Company appears on a list of remote / globally hiring employers. List inclusion is not per-company evidence of worldwide eligibility."
+            }
+          ]
+        },
+        "data_quality_flags": [],
+        "us_citizen_research": {
+          "checked_on": "2026-12-17",
+          "source": "Borderless US-citizen research",
+          "csv_line": 833,
+          "status": "Verified",
+          "remote_scope": "Regional",
+          "us_citizens_accepted": "Conditional",
+          "us_citizen_abroad_ok": "Yes",
+          "hiring_now": "currently hiring restricted",
+          "hq_country": null,
+          "industry": "observability / time-series database",
+          "opportunity_score": 59.6,
+          "careers_url": "https://careers.victoriametrics.com/",
+          "website": "https://victoriametrics.com"
+        }
       }
     },
     {
@@ -257396,22 +258358,22 @@
         "source": "Borderless US-citizen research"
       },
       "worldwide_hiring": {
-        "status": "source_verified_worldwide",
+        "status": "likely_region_restricted",
         "confidence": "high",
-        "basis": "Hires remotely in many countries, checked against the company's own sources on 2026-12-17. Each role can still say otherwise; read the posting.",
-        "source_region": "worldwide",
+        "basis": "Hires remotely in some regions only, checked against the company's own sources on 2026-12-27. Each role can still say otherwise; read the posting.",
+        "source_region": "restricted",
         "location_restriction_notes": [],
-        "source_last_updated": "2026-12-17",
-        "evidence_checked_on": "2026-12-17",
-        "borderless_verified_on": "2026-12-17",
+        "source_last_updated": "2026-12-27",
+        "evidence_checked_on": "2026-12-27",
+        "borderless_verified_on": "2026-12-27",
         "evidence": [
           {
-            "url": "https://wand.ai/careers",
-            "source_name": "Borderless US-citizen research",
+            "url": "https://api.ashbyhq.com/posting-api/job-board/wand-ai",
+            "source_name": "Borderless startup research",
             "source_type": "owner_research",
-            "region_text": "Hires remotely in many countries",
-            "source_updated_at": "2026-12-17",
-            "claim": "Checked against the company's own sources: hires remotely in many countries. US citizens living outside the US can apply."
+            "region_text": "Europe Timezone; United States Timezone; India; Remote, Singapore",
+            "source_updated_at": "2026-12-27",
+            "claim": "Checked against the company's own sources: hires remotely in some regions only. US citizens living outside the US can apply."
           }
         ]
       },
@@ -257463,7 +258425,7 @@
         "source": "Borderless US-citizen research",
         "csv_line": 75,
         "status": "Verified",
-        "remote_scope": "Broad international",
+        "remote_scope": "Regional",
         "us_citizens_accepted": "Yes",
         "us_citizen_abroad_ok": "Yes",
         "hiring_now": "currently hiring restricted",
@@ -257491,6 +258453,42 @@
           "other_reported_values": [],
           "source": null,
           "verified": false
+        },
+        "worldwide_hiring": {
+          "status": "source_verified_worldwide",
+          "confidence": "high",
+          "basis": "Hires remotely in many countries, checked against the company's own sources on 2026-12-17. Each role can still say otherwise; read the posting.",
+          "source_region": "worldwide",
+          "location_restriction_notes": [],
+          "source_last_updated": "2026-12-17",
+          "evidence_checked_on": "2026-12-17",
+          "borderless_verified_on": "2026-12-17",
+          "evidence": [
+            {
+              "url": "https://wand.ai/careers",
+              "source_name": "Borderless US-citizen research",
+              "source_type": "owner_research",
+              "region_text": "Hires remotely in many countries",
+              "source_updated_at": "2026-12-17",
+              "claim": "Checked against the company's own sources: hires remotely in many countries. US citizens living outside the US can apply."
+            }
+          ]
+        },
+        "data_quality_flags": [],
+        "us_citizen_research": {
+          "checked_on": "2026-12-17",
+          "source": "Borderless US-citizen research",
+          "csv_line": 75,
+          "status": "Verified",
+          "remote_scope": "Broad international",
+          "us_citizens_accepted": "Yes",
+          "us_citizen_abroad_ok": "Yes",
+          "hiring_now": "currently hiring restricted",
+          "hq_country": null,
+          "industry": "enterprise AI agent platform",
+          "opportunity_score": 75.2,
+          "careers_url": "https://wand.ai/careers",
+          "website": "https://wand.ai"
         }
       }
     },
@@ -257810,15 +258808,24 @@
         "source": null
       },
       "worldwide_hiring": {
-        "status": "requires_verification",
-        "confidence": "unverified",
-        "basis": "Found in Borderless research; where it hires from is not settled yet.",
-        "source_region": null,
+        "status": "likely_region_restricted",
+        "confidence": "medium",
+        "basis": "Hires remotely in some regions only, read in its posting on wasp-lang.notion.site on 2026-12-30. Each role can still say otherwise; read the posting.",
+        "source_region": "restricted",
         "location_restriction_notes": [],
-        "source_last_updated": null,
-        "evidence_checked_on": "2026-12-17",
+        "source_last_updated": "2026-12-30",
+        "evidence_checked_on": "2026-12-30",
         "borderless_verified_on": null,
-        "evidence": []
+        "evidence": [
+          {
+            "url": "https://wasp-lang.notion.site/Framework-Engineer-at-Wasp-12a18a74854c80de9481c33ebe9cccff",
+            "source_name": "Borderless startup research",
+            "source_type": "owner_research",
+            "region_text": "Remote [GMT - 5, GMT + 3]",
+            "source_updated_at": "2026-12-30",
+            "claim": "Read in its posting on wasp-lang.notion.site: hires remotely in some regions only."
+          }
+        ]
       },
       "hires_us_citizens": {
         "value": "Unknown",
@@ -257868,7 +258875,7 @@
         "source": "Borderless US-citizen research",
         "csv_line": 2394,
         "status": "Unconfirmed",
-        "remote_scope": "Unconfirmed",
+        "remote_scope": "Regional",
         "us_citizens_accepted": "Unknown",
         "us_citizen_abroad_ok": "Unknown",
         "hiring_now": "unknown",
@@ -257896,6 +258903,33 @@
           "other_reported_values": [],
           "source": null,
           "verified": false
+        },
+        "worldwide_hiring": {
+          "status": "requires_verification",
+          "confidence": "unverified",
+          "basis": "Found in Borderless research; where it hires from is not settled yet.",
+          "source_region": null,
+          "location_restriction_notes": [],
+          "source_last_updated": null,
+          "evidence_checked_on": "2026-12-17",
+          "borderless_verified_on": null,
+          "evidence": []
+        },
+        "data_quality_flags": [],
+        "us_citizen_research": {
+          "checked_on": "2026-12-17",
+          "source": "Borderless US-citizen research",
+          "csv_line": 2394,
+          "status": "Unconfirmed",
+          "remote_scope": "Unconfirmed",
+          "us_citizens_accepted": "Unknown",
+          "us_citizen_abroad_ok": "Unknown",
+          "hiring_now": "unknown",
+          "hq_country": null,
+          "industry": "open-source full-stack web framework",
+          "opportunity_score": null,
+          "careers_url": "https://wasp-lang.notion.site/Wasp-Careers-59fd1682c80d446f92be5fa65cc17672",
+          "website": "https://wasp.sh/"
         }
       }
     },
@@ -265084,22 +266118,22 @@
         "source": "Borderless US-citizen research"
       },
       "worldwide_hiring": {
-        "status": "source_verified_worldwide",
+        "status": "likely_region_restricted",
         "confidence": "high",
-        "basis": "Hires remotely in many countries, checked against the company's own sources on 2026-12-17. Each role can still say otherwise; read the posting.",
-        "source_region": "worldwide",
+        "basis": "Hires remotely in some regions only, checked against the company's own sources on 2026-12-26. Each role can still say otherwise; read the posting.",
+        "source_region": "restricted",
         "location_restriction_notes": [],
-        "source_last_updated": "2026-12-17",
-        "evidence_checked_on": "2026-12-17",
-        "borderless_verified_on": "2026-12-17",
+        "source_last_updated": "2026-12-26",
+        "evidence_checked_on": "2026-12-26",
+        "borderless_verified_on": "2026-12-26",
         "evidence": [
           {
-            "url": "https://wundergraph.com/jobs",
-            "source_name": "Borderless US-citizen research",
+            "url": "https://api.ashbyhq.com/posting-api/job-board/wundergraph",
+            "source_name": "Borderless startup research",
             "source_type": "owner_research",
-            "region_text": "Hires remotely in many countries",
-            "source_updated_at": "2026-12-17",
-            "claim": "Checked against the company's own sources: hires remotely in many countries."
+            "region_text": "Locations: United States; EMEA. \"We're usually hiring through Deel as our Employer of Record, except for Germany or Florida where we're hiring directly.\"",
+            "source_updated_at": "2026-12-26",
+            "claim": "Checked against the company's own sources: hires remotely in some regions only. US citizens living outside the US can apply."
           }
         ]
       },
@@ -265151,7 +266185,7 @@
         "source": "Borderless US-citizen research",
         "csv_line": 167,
         "status": "Verified",
-        "remote_scope": "Broad international",
+        "remote_scope": "Regional",
         "us_citizens_accepted": "Yes",
         "us_citizen_abroad_ok": "Unknown",
         "hiring_now": "currently hiring restricted",
@@ -265179,6 +266213,42 @@
           "other_reported_values": [],
           "source": null,
           "verified": false
+        },
+        "worldwide_hiring": {
+          "status": "source_verified_worldwide",
+          "confidence": "high",
+          "basis": "Hires remotely in many countries, checked against the company's own sources on 2026-12-17. Each role can still say otherwise; read the posting.",
+          "source_region": "worldwide",
+          "location_restriction_notes": [],
+          "source_last_updated": "2026-12-17",
+          "evidence_checked_on": "2026-12-17",
+          "borderless_verified_on": "2026-12-17",
+          "evidence": [
+            {
+              "url": "https://wundergraph.com/jobs",
+              "source_name": "Borderless US-citizen research",
+              "source_type": "owner_research",
+              "region_text": "Hires remotely in many countries",
+              "source_updated_at": "2026-12-17",
+              "claim": "Checked against the company's own sources: hires remotely in many countries."
+            }
+          ]
+        },
+        "data_quality_flags": [],
+        "us_citizen_research": {
+          "checked_on": "2026-12-17",
+          "source": "Borderless US-citizen research",
+          "csv_line": 167,
+          "status": "Verified",
+          "remote_scope": "Broad international",
+          "us_citizens_accepted": "Yes",
+          "us_citizen_abroad_ok": "Unknown",
+          "hiring_now": "currently hiring restricted",
+          "hq_country": "DE",
+          "industry": "GraphQL federation / API platform",
+          "opportunity_score": 80.1,
+          "careers_url": "https://wundergraph.com/jobs",
+          "website": "https://wundergraph.com/"
         }
       }
     },
@@ -269302,22 +270372,22 @@
         "source": "remoteintech"
       },
       "worldwide_hiring": {
-        "status": "source_verified_worldwide",
+        "status": "likely_region_restricted",
         "confidence": "high",
-        "basis": "Hires remotely worldwide, checked against the company's own sources on 2026-12-17. Each role can still say otherwise; read the posting.",
-        "source_region": "worldwide",
+        "basis": "Hires remotely in some regions only, checked against the company's own sources on 2026-12-30. Each role can still say otherwise; read the posting.",
+        "source_region": "restricted",
         "location_restriction_notes": [],
-        "source_last_updated": "2026-12-17",
-        "evidence_checked_on": "2026-12-17",
-        "borderless_verified_on": "2026-12-17",
+        "source_last_updated": "2026-12-30",
+        "evidence_checked_on": "2026-12-30",
+        "borderless_verified_on": "2026-12-30",
         "evidence": [
           {
-            "url": "https://zenrows.com/careers",
-            "source_name": "Borderless US-citizen research",
+            "url": "https://job-boards.eu.greenhouse.io/zenrows",
+            "source_name": "Borderless startup research",
             "source_type": "owner_research",
-            "region_text": "Hires remotely worldwide",
-            "source_updated_at": "2026-12-17",
-            "claim": "Checked against the company's own sources: hires remotely worldwide. US citizens living outside the US can apply."
+            "region_text": "Remote within EMEA or US; Remote within EMEA",
+            "source_updated_at": "2026-12-30",
+            "claim": "Checked against the company's own sources: hires remotely in some regions only. US citizens living outside the US can apply."
           },
           {
             "url": "https://remoteintech.company/company/zenrows/",
@@ -269438,7 +270508,7 @@
         "source": "Borderless US-citizen research",
         "csv_line": 43,
         "status": "Verified",
-        "remote_scope": "Worldwide remote",
+        "remote_scope": "Regional",
         "us_citizens_accepted": "Yes",
         "us_citizen_abroad_ok": "Yes",
         "hiring_now": "currently hiring worldwide",
@@ -269458,6 +270528,56 @@
         "funding_detail": "$1.14M seed (CB Insights lists it as about 4 years ago)",
         "source_url": "https://www.cbinsights.com/company/zenrows",
         "team_source_url": "https://www.cbinsights.com/company/zenrows"
+      },
+      "before_startups": {
+        "worldwide_hiring": {
+          "status": "source_verified_worldwide",
+          "confidence": "high",
+          "basis": "Hires remotely worldwide, checked against the company's own sources on 2026-12-17. Each role can still say otherwise; read the posting.",
+          "source_region": "worldwide",
+          "location_restriction_notes": [],
+          "source_last_updated": "2026-12-17",
+          "evidence_checked_on": "2026-12-17",
+          "borderless_verified_on": "2026-12-17",
+          "evidence": [
+            {
+              "url": "https://zenrows.com/careers",
+              "source_name": "Borderless US-citizen research",
+              "source_type": "owner_research",
+              "region_text": "Hires remotely worldwide",
+              "source_updated_at": "2026-12-17",
+              "claim": "Checked against the company's own sources: hires remotely worldwide. US citizens living outside the US can apply."
+            },
+            {
+              "url": "https://remoteintech.company/company/zenrows/",
+              "source_name": "Remote In Tech (remoteintech/remote-jobs)",
+              "source_type": "curated_company_profile",
+              "from_csv_line": 571,
+              "lookup_result": "profile_found",
+              "region_field": "worldwide",
+              "region_text": "**Worldwide**",
+              "source_updated_at": "2022-08-31",
+              "source_added_at": "2022-08-31",
+              "claim": "Profile lists region: Worldwide"
+            }
+          ]
+        },
+        "data_quality_flags": [],
+        "us_citizen_research": {
+          "checked_on": "2026-12-17",
+          "source": "Borderless US-citizen research",
+          "csv_line": 43,
+          "status": "Verified",
+          "remote_scope": "Worldwide remote",
+          "us_citizens_accepted": "Yes",
+          "us_citizen_abroad_ok": "Yes",
+          "hiring_now": "currently hiring worldwide",
+          "hq_country": "ES",
+          "industry": "web scraping API",
+          "opportunity_score": 81.2,
+          "careers_url": "https://zenrows.com/careers",
+          "website": "https://zenrows.com"
+        }
       }
     },
     {

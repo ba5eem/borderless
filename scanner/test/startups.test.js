@@ -17,6 +17,14 @@ test('every startup on the list is in the seed once, with where it was read', ()
   assert.equal(added.length, 53);
   for (const c of startups) assert.match(c.startup.source_url, /^https?:/, c.id);
   for (const c of added) assert.ok(c.worldwide_hiring.evidence[0].url && c.worldwide_hiring.evidence[0].region_text, `${c.id} quotes its hiring rule`);
+  // A newer row decides the worldwide status, with its quote as the evidence.
+  const statuses = startups.filter((c) => c.before_startups?.worldwide_hiring);
+  assert.equal(statuses.length, 29);
+  for (const c of statuses) {
+    assert.notEqual(c.worldwide_hiring.status, c.before_startups.worldwide_hiring.status, c.id);
+    assert.equal(c.worldwide_hiring.evidence[0].source_name, 'Borderless startup research', c.id);
+    assert.ok(c.worldwide_hiring.evidence[0].region_text, c.id);
+  }
   const out = exclusions(seed, readJobBoards(), readManualExclusions());
   assert.deepEqual(startups.filter((c) => out[c.id]).map((c) => c.id), ['evaboot', 'iterative'], 'only the two with nothing to follow are left out');
 });

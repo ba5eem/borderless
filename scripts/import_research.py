@@ -193,6 +193,9 @@ def main():
     # Undo an earlier run: drop companies it added and the blocks it wrote, so this run starts clean.
     companies = [c for c in companies if c.get("added_via") != "us_citizen_research"]
     for c in companies:
+        # import_startups.py ran on top of the last run: take its changes off first, then run it again.
+        c.pop("startup", None)
+        c.update(c.pop("before_startups", {}))
         c.pop("us_citizen_research", None)
         before = c.pop("before_us_citizen_research", None)
         if before:
