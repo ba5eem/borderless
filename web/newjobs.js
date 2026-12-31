@@ -200,6 +200,12 @@ export function createNewJobs({ busy = () => false, companyName, selectCompany, 
       h('div', { class: 'nact' }, jobActions(j, { tracker, openPosting, onChange: () => { renderButton(); if (dialog.open) render(); onChange(); } })));
   }
 
+  /** Roles found on other job boards that may still be kept, newest find first, for Opportunities (#305). */
+  const found = () => {
+    const by = new Map([...N.extra, ...N.recent].filter((p) => p.source && store.notExpired(p)).map((p) => [keyOf(p), p]));
+    return [...by.values()].filter((p) => !tracker.isHidden(job(p)));
+  };
+
   function section(title, list) {
     const shown = list.filter(visible);
     const reported = list.filter((p) => tracker.isHidden(job(p))).length;
@@ -255,5 +261,5 @@ export function createNewJobs({ busy = () => false, companyName, selectCompany, 
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
   }
 
-  return { button, dialog, init, show, addExtra, rerender: () => { renderButton(); if (dialog.open) render(); }, get recent() { return N.recent; } };
+  return { button, dialog, init, show, addExtra, found, row, rerender: () => { renderButton(); if (dialog.open) render(); }, get recent() { return N.recent; } };
 }

@@ -1,11 +1,12 @@
 // Your résumés and cover letters (#267, #264), kept in this browser only: the file, and its text so
 // the job workspace can compare it with a posting. Nothing here is sent to the Borderless
-// server. Text comes out of .txt, .md and .docx files right here; a PDF is kept as it is and
-// its text is pasted by you, or read by Claude with your own key if you press that button.
+// server. Text comes out of text, Word and PDF files right here (pdf-text.js, #294); only a PDF
+// with no words in it, like a scan, needs its text pasted, or read by Claude with your own key.
 //
 //   kv 'documents'     { [id]: { id, name, kind, type, size, text, textFrom, addedAt, updatedAt,
 //                                forJob?, score?, resume?, general? } }   a résumé made for one role (#288; resume: its parts, for the PDF), or your main one;
-//                                off? } }   not to be used for making others
+//                                off?,      not to be used for making others
+//                                noText? } }   why a PDF gave no text here, so it is tried once
 //   kv 'docfile:<id>'  { type, data }   the file itself, base64, so a backup file can hold it
 //
 // An application remembers which ones it used: tracker.setDocs(key, { resume, cover }).
@@ -15,8 +16,9 @@ import * as store from './store.js';
 import { toast } from './issue.js';
 
 export const MAX_FILE = 4 * 1024 * 1024;
-export const MAX_DOCS = 200;
+export const MAX_DOCS = 1000;
 const MAX_TEXT = 200_000;
+const ACCEPT = '.pdf,.docx,.doc,.txt,.md,.rtf,.odt';
 export const KINDS = [['resume', 'Résumé'], ['cover', 'Cover letter']];
 export const fileKey = (id) => `docfile:${id}`;
 
@@ -67,7 +69,7 @@ export function docxText(xml) {
     return words.trim() ? bullet + words : '';
   }).join('\n').replace(/&(?:#(\d+)|#x([0-9a-f]+)|(\w+));/gi, (m, d, x, n) => (d || x ? String.fromCodePoint(Math.min(0x10ffff, parseInt(d ?? x, d ? 10 : 16))) : ENT[n] ?? m)));
 }
-/** The text of a file, or '' where it cannot be read here (PDF, .doc, pictures). */
+/** The text of a file, or '' where it cannot be read here (.doc, pictures). PDFs: pdf-text.js. */
 export async function textOf(name, buf) {
   const e = ext(name);
   if (e === 'txt' || e === 'md') return tidy(new TextDecoder().decode(buf));
@@ -89,13 +91,13 @@ export function download(name, data, type = 'text/plain;charset=utf-8') {
 }
 const kb = (n) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 
-/** ctx: { tracker, getKey(), addSpend(usd) }. */
+/** ctx: { tracker, getKey() (a Claude key: only Claude reads a scan here), addSpend(usd) }. */
 export function createDocuments({ tracker, getKey = () => '', addSpend = () => {} }) {
   let D = {}, loaded = null, note = '', openId = null;
   const listeners = new Set();
   const dialog = h('dialog', { class: 'settings docs-dlg', 'aria-label': 'Résumés and cover letters' });
   const button = h('button', { class: 'sg sm', type: 'button', title: 'Your résumés and cover letters, kept in this browser only', onclick: () => open() }, '📄 Résumés & letters');
-  const load = () => (loaded ??= store.get('kv', 'documents').then((x) => { if (x && typeof x === 'object') D = x; }).catch(() => {}));
+  const load = () => (loaded ??= store.get('kv', 'documents').then((x) => { if (x && typeof x === 'object') D = x; }).catch(() => {}).then(() => { setTimeout(() => readStored().catch(() => {}), 1500); }));
   const changed = () => { if (dialog.open) render(); for (const fn of listeners) fn(); };
   // Read again before each write, so two tabs do not drop each other's documents.
   async function write(fn) {
@@ -106,17 +108,36 @@ export function createDocuments({ tracker, getKey = () => '', addSpend = () => {
   }
   const list = (kind) => Object.values(D).filter((d) => !kind || d.kind === kind).sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
 
+  /** What a file says. noText: why a PDF gave nothing; left out when the reader itself did not load, so it is tried again. */
+  async function words(name, buf) {
+    if (ext(name) !== 'pdf') return { text: await textOf(name, buf).catch(() => '') }; // kept without its text if unreadable
+    try { const r = await (await import('./pdf-text.js')).pdfText(name, buf); return { text: tidy(r.text), noText: r.why }; } catch (err) { console.warn('PDF reader:', err); return { text: '' }; }
+  }
+  /** Reads the PDFs added before Borderless could (#294), one at a time, once each. */
+  let reading = null;
+  const readStored = () => (reading ??= (async () => {
+    await load();
+    for (const d of Object.values(D).filter((x) => ext(x.name) === 'pdf' && x.size > 0 && !x.text && !x.noText)) {
+      const f = await store.get('kv', fileKey(d.id)).catch(() => null);
+      if (!f?.data) continue;
+      const { text, noText } = await words(d.name, fromBase64(f.data).buffer);
+      // Not one you gave text to, or removed, in the meantime. When it was added stays as it was.
+      if (text || noText) { await write((all) => { const x = all[d.id]; if (x && !x.text) Object.assign(x, text ? { text, textFrom: 'file' } : { noText }); }); changed(); }
+    }
+  })().finally(() => { reading = null; }));
   /** Saves a file from the picker. Returns its record. */
   async function addFile(file, kind = guessKind(file.name), extra = {}) {
     await load();
     if (file.size > MAX_FILE) throw new Error(`${file.name} is ${kb(file.size)}; the most is ${kb(MAX_FILE)}.`);
     if (Object.keys(D).length >= MAX_DOCS) throw new Error(`You have ${MAX_DOCS} documents, the most kept here. Remove one first.`);
     const buf = await file.arrayBuffer();
-    let text = '';
-    try { text = await textOf(file.name, buf); } catch { /* kept without its text */ }
+    const data = toBase64(buf);
+    // The same file again is the same document (#295).
+    for (const d of Object.values(D)) if (d.kind === kind && !d.forJob && !extra.forJob && d.size === file.size && d.name === file.name.slice(0, 160) && (await store.get('kv', fileKey(d.id)).catch(() => null))?.data === data) return d;
+    const { text, noText } = await words(file.name, buf);
     const id = crypto.randomUUID(), at = new Date().toISOString(), type = file.type || 'application/octet-stream';
-    await store.put('kv', fileKey(id), { type, data: toBase64(buf) });
-    await write((all) => { all[id] = { id, name: file.name.slice(0, 160), kind, type, size: file.size, text, textFrom: text ? 'file' : null, addedAt: at, updatedAt: at, ...extra }; });
+    await store.put('kv', fileKey(id), { type, data });
+    await write((all) => { all[id] = { id, name: file.name.slice(0, 160), kind, type, size: file.size, text, textFrom: text ? 'file' : null, ...(noText ? { noText } : {}), addedAt: at, updatedAt: at, ...extra }; });
     changed();
     return D[id];
   }
@@ -157,10 +178,10 @@ export function createDocuments({ tracker, getKey = () => '', addSpend = () => {
     else download(/\.\w+$/.test(d.name) ? d.name : `${d.name}.txt`, d.text ?? '');
   }
   /** Has Claude read a PDF's text and keeps it. → what it cost */
-  async function readText(d, claude, client, opts) {
+  async function readText(d, claude, opts) {
     const f = await store.get('kv', fileKey(d.id));
     if (!f?.data) throw new Error(`The file of ${d.name} is not here any more.`);
-    const r = await claude.readPdf(client, f.data, opts);
+    const r = await claude.readPdf(await claude.makeClient(getKey(), 'anthropic'), f.data, opts);
     addSpend(r.usd);
     await patch(d.id, { text: tidy(r.text), textFrom: 'claude' });
     return r.usd;
@@ -169,7 +190,7 @@ export function createDocuments({ tracker, getKey = () => '', addSpend = () => {
     const claude = await import('./claude.js');
     note = `Claude is reading ${d.name}…`; render();
     try {
-      const usd = await readText(d, claude, await claude.makeClient(getKey()));
+      const usd = await readText(d, claude);
       note = `Read by Claude ($${usd.toFixed(4)}). Check it against the file.`; render();
     } catch (err) { note = String((await claude.describeError(err)).text).split(getKey()).join('[key]'); render(); }
   }
@@ -181,11 +202,11 @@ export function createDocuments({ tracker, getKey = () => '', addSpend = () => {
   function row(d) {
     const used = Object.values(tracker.data.jobs ?? {}).filter((r) => r.docs?.resume === d.id || r.docs?.cover === d.id).length;
     const isPdf = ext(d.name) === 'pdf';
-    const text = h('textarea', { class: 'inp', rows: '10', 'aria-label': `Text of ${d.name}`, placeholder: isPdf ? 'Open the PDF, select all, copy, and paste its text here' : 'Paste the text here' });
+    const text = h('textarea', { class: 'inp', rows: '10', 'aria-label': `Text of ${d.name}`, placeholder: isPdf ? 'Paste its text here' : 'Paste the text here' });
     text.value = d.text ?? '';
     return h('li', { class: 'doc' },
       h('div', { class: 'doch' }, h('strong', null, d.name),
-        h('span', { class: 'mut' }, [d.size ? kb(d.size) : 'text', `added ${fmtDay(d.addedAt)}`, used ? `used in ${used} application${used === 1 ? '' : 's'}` : null, d.text ? null : 'no text yet'].filter(Boolean).join(' · '))),
+        h('span', { class: 'mut' }, [d.size ? kb(d.size) : 'text', `added ${fmtDay(d.addedAt)}`, used ? `used in ${used} application${used === 1 ? '' : 's'}` : null, d.text ? null : d.noText ?? 'no text yet'].filter(Boolean).join(' · '))),
       h('div', { class: 'row' },
         h('select', { class: 'se sm', 'aria-label': `Kind of ${d.name}`, onchange: (e) => patch(d.id, { kind: e.target.value }) }, KINDS.map(([k, t]) => h('option', { value: k, selected: k === d.kind }, t))),
         saveButtons(d, 'sg sm'),
@@ -197,7 +218,7 @@ export function createDocuments({ tracker, getKey = () => '', addSpend = () => {
   }
 
   function render() {
-    const pick = h('input', { type: 'file', multiple: true, accept: '.pdf,.docx,.doc,.txt,.md,.rtf,.odt', class: 'vh', id: 'doc-file', onchange: async (e) => {
+    const pick = h('input', { type: 'file', multiple: true, accept: ACCEPT, class: 'vh', id: 'doc-file', onchange: async (e) => {
       const files = [...e.target.files], bad = [];
       let n = 0;
       for (const f of files) { try { await addFile(f); n++; } catch (err) { bad.push(err.message); } }
@@ -207,17 +228,26 @@ export function createDocuments({ tracker, getKey = () => '', addSpend = () => {
     dialog.replaceChildren(
       h('div', { class: 'shead' }, h('h2', { class: 'h' }, '📄 Résumés and cover letters'), h('button', { class: 'jb', type: 'button', onclick: () => dialog.close() }, 'Close')),
       h('div', { class: 'sform' }, note ? h('p', { class: 'snote', role: 'status' }, note) : null,
-        h('section', null, h('p', { class: 'mut hint' }, 'Kept in this browser only, never on the Borderless server. They are part of a backup file (✦ Claude → Your data), so keep that file private.'),
-          h('div', { class: 'row' }, pick, h('label', { class: 'sg on', for: 'doc-file' }, 'Add files'), h('span', { class: 'mut hint' }, 'PDF, Word or text, up to 4 MB each. Text is read here from .docx, .txt and .md files.'))),
+        h('section', null, h('p', { class: 'mut hint' }, 'Kept in this browser only, never on the Borderless server. They are part of a backup file (✦ AI → Your data), so keep that file private.'),
+          h('div', { class: 'row' }, pick, h('label', { class: 'sg on', for: 'doc-file' }, 'Add files'), h('span', { class: 'mut hint' }, 'PDF, Word or text, up to 4 MB each. Their text is read here, in your browser, without AI.'))),
         KINDS.map(([k, t]) => h('section', null, h('h3', { class: 'h' }, `${t}s · ${list(k).length}`), list(k).length ? h('ul', { class: 'docs' }, list(k).map(row)) : h('p', { class: 'mut' }, `No ${t.toLowerCase()} yet.`)))));
   }
   async function open() { note = ''; await load(); render(); if (!dialog.open) dialog.showModal(); }
 
-  /** The two pickers of an application: which résumé and which letter it used. */
+  /** An application's résumé and letter (#295): upload the file you sent and it is this application's. No list to look through. */
   function pickers(r) {
-    return h('div', { class: 'docpick' }, KINDS.map(([k, t]) => h('label', null, h('span', { class: 'mut' }, `${t} `),
-      h('select', { class: 'se sm', 'aria-label': `${t} for ${r.title ?? 'this role'}`, title: D[r.docs?.[k]]?.name ?? null, onchange: (e) => { if (e.target.value === '+') { e.target.value = r.docs?.[k] ?? ''; open(); return; } tracker.setDocs(r.key, { [k]: e.target.value }); } },
-        h('option', { value: '' }, '–'), list(k).map((d) => h('option', { value: d.id, selected: r.docs?.[k] === d.id }, d.name)), h('option', { value: '+' }, 'Add a file…')))));
+    const what = r.title ?? 'this role';
+    return h('div', { class: 'docpick' }, KINDS.map(([k, t]) => {
+      const d = D[r.docs?.[k]], name = t.toLowerCase();
+      const file = h('input', { type: 'file', class: 'vh', accept: ACCEPT, 'aria-label': `${d ? 'Replace the' : 'Upload the'} ${name} for ${what}`, onchange: async () => {
+        const f = file.files[0];
+        if (!f) return;
+        try { tracker.setDocs(r.key, { [k]: (await addFile(f, k)).id }); } catch (err) { toast(err.message, { ms: 8000 }); }
+      } });
+      const up = (text, cls) => h('label', { class: cls }, file, text);
+      return h('span', { class: 'docp', 'data-kind': k }, d ? [h('button', { class: 'lk docn', type: 'button', title: `Download ${d.name}`, onclick: () => save(d) }, `📄 ${d.name}`), up('Replace', 'lk'),
+        h('button', { class: 'lk', type: 'button', 'aria-label': `Take the ${name} off ${what}`, title: 'Not this file. It stays in Résumés & letters.', onclick: () => tracker.setDocs(r.key, { [k]: '' }) }, '×')] : up(`↑ Upload ${name}`, 'sg sm'));
+    }));
   }
-  return { dialog, button, open, load, list, get: (id) => D[id] ?? null, addFile, saveText, save, saveButtons, generals, setGeneral, sources, setUse, readText, remove, pickers, onChange: (fn) => { listeners.add(fn); return () => listeners.delete(fn); } };
+  return { dialog, button, open, load, list, get: (id) => D[id] ?? null, addFile, saveText, save, saveButtons, generals, setGeneral, sources, setUse, readText, canRead: () => !!getKey(), readStored, remove, pickers, onChange: (fn) => { listeners.add(fn); return () => listeners.delete(fn); } };
 }

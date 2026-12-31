@@ -1,0 +1,59 @@
+{
+ "id": "clear-worldwide",
+ "about": "The careers page says it plainly and the postings agree.",
+ "company": {
+  "id": "clear-worldwide",
+  "name": "Clear Worldwide",
+  "website": "https://clear-worldwide.example/",
+  "industry": "software",
+  "careers": {
+   "careers_url": "https://clear-worldwide.example/careers",
+   "other_jobs_urls": []
+  },
+  "worldwide_hiring": {
+   "status": "requires_verification",
+   "confidence": "unverified",
+   "source_last_updated": null
+  }
+ },
+ "expect": {
+  "verdicts": [
+   "worldwide_confirmed"
+  ]
+ },
+ "recorded": {
+  "pages": [
+   {
+    "url": "https://clear-worldwide.example/",
+    "text": "Clear Worldwide makes scheduling software for clinics.",
+    "links": [
+     {
+      "url": "https://clear-worldwide.example/careers",
+      "text": "Careers"
+     }
+    ]
+   },
+   {
+    "url": "https://clear-worldwide.example/careers",
+    "text": "Work with us.\nWe are 45 people in 19 countries. You can work from anywhere in the world, as long as you share three hours a day with your team.\nOpen roles: Backend Engineer, Support Lead.",
+    "links": []
+   }
+  ],
+  "postings": {
+   "total": 2,
+   "roles": [
+    {
+     "title": "Backend Engineer",
+     "location": "Remote",
+     "workplace": "remote"
+    },
+    {
+     "title": "Support Lead",
+     "location": "Anywhere",
+     "workplace": "remote"
+    }
+   ],
+   "texts": []
+  }
+ }
+}

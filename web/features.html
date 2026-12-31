@@ -33,6 +33,7 @@
     <a href="/visualize">Visuals</a>
     <a href="/quality">Quality</a>
     <a href="/loops">Loops</a>
+    <a href="/wiring">Wiring</a>
     <a href="/about">About</a>
     <a href="/privacy">Privacy</a>
     <a href="/terms">Terms</a>
@@ -73,7 +74,8 @@
     <a href="#intelligence">Intelligence</a>
     <a href="#pace">Your pace</a>
     <a href="#yours">Make it yours</a>
-    <a href="#claude">Optional Claude</a>
+    <a href="#claude">Optional AI</a>
+    <a href="#mcp">In your AI app</a>
     <a href="#built">How it’s built</a>
   </nav>
 
@@ -131,7 +133,10 @@
       <div class="f"><h3>Not only for programmers</h3><p>65 role types from support and sales to QA, technical writing, recruiting, teaching, AI training and virtual assistance.</p></div>
       <div class="f"><h3>Job facts</h3><p>Experience, seniority, salary, contract or full-time, which job system it goes through, and how new it is.</p></div>
       <div class="f"><h3>New jobs since you last looked</h3><p>A popup lists roles posted since your last visit. The last week stays under <em>Earlier this week</em>.</p></div>
-      <div class="f"><h3>🔎 Research</h3><p>Let Claude search two outside job boards, Himalayas and Jobicy, with your own key, and watch what each one finds. Anyone can look around without a key. <a href="/about#research">How it works</a>.</p></div>
+      <div class="f"><h3>🔎 More job boards</h3><p>With your own Claude key, Claude searches Himalayas and Jobicy too and shows what each one finds. Anyone can look around without a key. <a href="/about#research">How it works</a>.</p></div>
+      <div class="f"><h3>≈ Closest to you first</h3><p>Orders roles by meaning, not only by matching words: “lawyer” finds “Legal Counsel”. A small model runs in your browser, with no key and no cost, and each role says what it is close to. <a href="https://github.com/ba5eem/borderless/blob/main/docs/SEMANTIC-SEARCH.md">How it was measured</a>.</p></div>
+      <div class="f"><h3>Hide an employer</h3><p>Not for you? Hide it from every list, in your browser only. Or note how often it lets you apply, and see where you stand.</p></div>
+      <div class="f"><h3>Says where, or hides it</h3><p>Every list starts with worldwide roles only. Roles for one country or that do not say are one button away, with a count.</p></div>
     </div>
   </section>
 
@@ -142,7 +147,8 @@
       <p>Save roles, mark the ones you are preparing, applied to and need to follow up on. <strong>Apply</strong> only opens the posting; a role counts as applied when you say so. Come back from a posting and Borderless asks <em>Did you apply?</em> If not, pick why (not remote, salary too low, missing skills, already filled…) and the reasons add up in Analytics.</p>
     </div>
     <div class="fgrid three">
-      <div class="f"><h3>Customize résumé</h3><p>One press on any role writes a résumé for that posting from the best of all the ones you have saved, and gives it to you as Word or PDF. An ATS scanner scores it, and Claude improves it up to three rounds, aiming for 90. It uses your own Claude key and only what your résumés already say; what is missing, it tells you. Applications → What works shows which lines came before interviews, and those win a tie.</p></div>
+      <div class="f"><h3>Customize résumé</h3><p>One press on any role writes a résumé for that posting from the best of all the ones you have saved, and gives it to you as Word or PDF. An ATS scanner scores it, and the AI improves it up to three rounds, aiming for 90. It uses your own AI key and only what your résumés already say; what is missing, it tells you. Applications → What works shows which lines came before interviews, and those win a tie.</p></div>
+      <div class="f"><h3>✦ Interview prep</h3><p>Got an interview? See what to say, what they may probe, what to ask and what to review, from the posting and the résumé you sent. Each point quotes your résumé, and code checks that the quote is there. <a href="https://github.com/ba5eem/borderless/blob/main/docs/INTERVIEW-PREP.md">How it works</a>.</p></div>
       <div class="f"><h3>Jobs from anywhere</h3><p>Applied somewhere Borderless does not list? Add it by hand, and it gets the same timeline, reminders and stats.</p></div>
       <div class="f"><h3>A timeline of applications</h3><p>From the day you applied to what came back, one line each.</p></div>
     </div>
@@ -199,24 +205,41 @@
 
   <section class="area" id="claude">
     <div class="area-h">
-      <p class="kicker">09 · Optional Claude</p>
+      <p class="kicker">09 · Optional AI</p>
       <h2>AI only if you want it, with your own key.</h2>
-      <p>Everything above works without AI. Add your own Claude API key and your browser can check which new roles are truly open worldwide, score a shortlist against your profile, customize your résumé for a posting, and summarize a company’s news. The cost is shown before every run, results are cached per posting, and the key goes from your browser to Anthropic only, encrypted at rest.</p>
+      <p>Everything above without a ✦ works without AI, and so do Matches. Add your own key and your browser can check which roles are truly open worldwide, score them against your profile and write with you. You see the price before a run. The key is encrypted in your browser and goes only to the service it belongs to.</p>
+    </div>
+    <div class="fgrid">
+      <div class="f"><h3>Pick your AI</h3><p>Claude is the default. OpenAI, Gemini, OpenRouter, or a model on your own computer with Ollama, do the same work. Searching other job boards and summarizing news need Claude. <a href="https://github.com/ba5eem/borderless/blob/main/docs/AI-PROVIDERS.md">What works with what</a>.</p></div>
+      <div class="f"><h3>✦ Ask Borderless</h3><p>Ask in plain words: “Which companies I watch opened support roles this month?” It can only look things up, never change anything, and a role becomes a link only if it was really found. <a href="https://github.com/ba5eem/borderless/blob/main/docs/COPILOT.md">What it can do</a>.</p></div>
+      <div class="f"><h3>Tested against known answers</h3><p>61 cases check the prompts: wording that only sounds worldwide, seekers of every level, and postings that try to give the AI orders. The suite is ready; its first run with a real key is still to come. <a href="https://github.com/ba5eem/borderless/blob/main/docs/EVALS.md">The evals</a>.</p></div>
+      <div class="f"><h3>Proof next to every answer</h3><p>A location check quotes the posting. A résumé line has to come from your own résumés. What is missing, it tells you.</p></div>
+    </div>
+  </section>
+
+  <section class="area" id="mcp">
+    <div class="area-h">
+      <p class="kicker">10 · In your AI app</p>
+      <h2>Ask Claude or Cursor, and it looks here.</h2>
+      <p>Borderless is also an MCP server. Add one address to the AI app you already use, and it can search worldwide roles, look up a company and see how it has been hiring. No account, no key, read-only.</p>
+      <p><code>https://borderless.cyclebyte.dev/mcp</code></p>
+      <p>In Claude: Settings → Connectors → Add custom connector. For Claude Code, Cursor and others, see <a href="https://github.com/ba5eem/borderless/blob/main/docs/MCP.md">how to connect</a>.</p>
     </div>
   </section>
 
   <section class="area" id="built">
     <div class="area-h">
-      <p class="kicker">10 · How it’s built</p>
+      <p class="kicker">11 · How it’s built</p>
       <h2>Small, fast, and boring in the right places.</h2>
     </div>
     <div class="fgrid three">
       <div class="f"><h3>No framework, no build step</h3><p>Plain ES modules and CSS in the browser. The server has a single runtime dependency (<code>pg</code>).</p></div>
       <div class="f"><h3>Node and Postgres</h3><p>A read-only JSON API over postings, events and snapshots: every role that opened, changed, closed or reopened.</p></div>
       <div class="f"><h3>A careful scanner</h3><p>About 20 job-board formats, no AI and no keys. A failed read changes nothing; a board must stay empty three days before its roles close.</p></div>
-      <div class="f"><h3>Strict by default</h3><p>A Content-Security-Policy that allows only this server and <code>api.anthropic.com</code>. No third-party scripts, styles or fonts.</p></div>
+      <div class="f"><h3>Strict by default</h3><p>A Content-Security-Policy that allows only this server and the five AI addresses you can choose from. No third-party scripts, styles or fonts.</p></div>
       <div class="f"><h3>Research through MCP</h3><p>Claude calls outside job boards with read-only tools only, from your browser. More boards and custom servers are for the owner, behind roles, run caps and SSRF-guarded discovery.</p></div>
-      <div class="f"><h3>Loops that fix it</h3><p>One finds job boards that moved and proposes the fix, with proof. A second, for tickets, is designed. <a href="/loops">See how they work</a>.</p></div>
+      <div class="f"><h3>Loops that fix it</h3><p>One finds job boards that moved and proposes the fix, with proof. A second checks who really hires worldwide; it is built and not switched on yet. <a href="/loops">See how they work</a>.</p></div>
+      <div class="f"><h3>See how it is wired</h3><p>A map of every part and what flows between them. Point at one, or follow a job from the company’s board to your screen. <a href="/wiring">Open the map</a>.</p></div>
       <div class="f"><h3>Open source</h3><p>MIT licensed, with Docker Compose or systemd and Caddy for one server, backups and a restore drill. <a href="https://github.com/ba5eem/borderless">Read the code</a>.</p></div>
     </div>
   </section>
@@ -251,6 +274,7 @@
   <a href="/visualize">Visuals</a>
   <a href="/quality">Quality</a>
   <a href="/loops">Loops</a>
+  <a href="/wiring">Wiring</a>
   <a href="/about">About</a>
   <a href="/privacy">Privacy</a>
   <a href="/terms">Terms</a>

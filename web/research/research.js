@@ -243,7 +243,7 @@ async function serverApi(method, path, body) {
 }
 
 /** `visitor`: not signed in, so everything about a run stays in this browser. `openKey` opens where the Claude key goes. */
-export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, onCompanies = () => {}, visitor = false, openKey = null }) {
+export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, onFound = () => {}, showFound = null, onCompanies = () => {}, visitor = false, openKey = null }) {
   const api = visitor ? localApi({ catalogue: () => serverApi('GET', '/api/research/public') }) : serverApi;
   // What each provider is doing in the run under way, or did in the last one (#281).
   let progress = [], closed = [];
@@ -253,8 +253,8 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
   // cancel: stop before the next provider. ask: a manual run that could pass the daily limit,
   // waiting for "Run anyway". preview: the cost preview is open. runs: the last 14 days of runs.
   let cancel = false, ctl = null, ask = null, preview = false, runs = [];
-  const dialog = h('dialog', { class: 'settings research', 'aria-label': 'Research' });
-  const button = h('button', { class: 'sg sm', type: 'button', title: 'Search more job boards through MCP with your Claude key', onclick: () => open() }, '🔎 Research');
+  const dialog = h('dialog', { class: 'settings research', 'aria-label': 'More job boards' });
+  const button = h('button', { class: 'sg sm', type: 'button', title: 'Claude searches other job boards with your key', onclick: () => open() }, '🔎 More job boards');
   const today = () => new Date().toISOString().slice(0, 10);
   const save = () => store.put('kv', KEY, R).catch(() => {});
   const saveTokens = () => store.put('kv', TOKENS, tokens).catch(() => {});
@@ -265,7 +265,7 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
 
   async function loadProviders() {
     try { const d = await api('GET', '/api/research/providers'); providers = d.providers; byomcp = d.byomcp; closed = d.closed ?? []; loadErr = ''; }
-    catch (err) { loadErr = err.status === 403 || err.status === 401 ? (visitor ? 'Research is closed at the moment.' : 'Research is not open to this session. Sign in again.') : err.message; }
+    catch (err) { loadErr = err.status === 403 || err.status === 401 ? (visitor ? 'This is closed at the moment.' : 'This is not open to this session. Sign in again.') : err.message; }
   }
 
   function holdLock() {
@@ -306,7 +306,7 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
       progress = tickets.map((t) => ({ id: t.id, name: t.name, state: 'waiting' }));
       for (const s of skipped) totals.errors.push(`${providers.find((p) => p.id === s.id)?.name ?? s.id}: ${s.reason}`);
       if (!tickets.length) { note = only ? totals.errors.join(' · ') || 'Nothing to run.' : 'No providers are on. Turn one on below.'; return; }
-      const client = await makeClient(key);
+      const client = await makeClient(key, 'anthropic');
       // What a provider's turns cost, counted once whether it succeeded or failed.
       const spend = (stat, r) => {
         R.spent[today()] = (R.spent[today()] ?? 0) + r.usd; onSpend(r.usd); totals.usd += r.usd;
@@ -394,7 +394,7 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
       const now = Date.now();
       for (const x of out.items) for (const k of x.keys) seen.set(k, now);
       totals.kept = items.length; totals.fresh = fresh.length;
-      newJobs.addExtra(fresh, { popup: true });
+      newJobs.addExtra(fresh, { popup: true }); onFound();
       results = items;
       for (const t of done) step(t.id, { kept: out.per.get(t.id)?.kept ?? 0 });
       const evals = done.map((t) => { const e = out.per.get(t.id) ?? {}; return { runId: t.runId, kept: e.kept ?? 0, eligible: e.eligible ?? 0, unique: e.unique ?? 0, dupes: e.dupes ?? 0, unresolved: e.unresolved ?? 0, stale: e.stale ?? 0 }; });
@@ -564,7 +564,7 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
     const lr = R.lastResult;
     const mode = (k, label, hint) => h('label', { class: 'chk', title: hint }, h('input', { type: 'checkbox', checked: R.modes[k], onchange: async (e) => { R.modes[k] = e.target.checked; await save(); } }), ` ${label}`);
     dialog.replaceChildren(...[
-      h('div', { class: 'shead' }, h('h2', { class: 'h' }, '🔎 Research'), h('button', { class: 'jb', type: 'button', onclick: () => dialog.close() }, 'Close')),
+      h('div', { class: 'shead' }, h('h2', { class: 'h' }, '🔎 More job boards'), h('button', { class: 'jb', type: 'button', onclick: () => dialog.close() }, 'Close')),
       note ? h('p', { class: 'snote', role: 'status' }, note) : null,
       progressList(progress, running),
       loadErr ? h('p', { class: 'err' }, loadErr) : null,
@@ -573,7 +573,9 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
       visitor && !p ? howItWorks(!getKey()) : null,
       p ? detailView(p) : [
         h('section', null,
-          h('p', { class: 'mut hint' }, 'Searches more job boards through their MCP servers, with your Claude key, while a Borderless tab is open. Your browser talks only to api.anthropic.com; Anthropic calls the providers. New roles go into the New jobs popup, credited to where they came from.', visitor ? '' : ' Employers not yet on Borderless wait in Admin → Review, private, while their own site is checked; once you approve one, the hourly scan covers its job board.'),
+          h('p', { class: 'mut hint' }, 'Searches more job boards through their MCP servers, with your Claude key, while a Borderless tab is open. Your browser talks only to api.anthropic.com; Anthropic calls the providers. ', visitor ? '' : ' Employers not yet on Borderless wait in Admin → Review, private, while their own site is checked; once you approve one, the hourly scan covers its job board.'),
+          h('p', { class: 'mut hint rwhere' }, h('b', null, 'Where the roles go: '), 'the New jobs popup once, then the top of Opportunities, under “Found on other job boards”, each credited to its board. They are not in the company matrix: that lists employers whose own job board Borderless reads every hour. ',
+            showFound ? h('button', { class: 'lk', type: 'button', onclick: () => { dialog.close(); showFound(); } }, `See the ${num(newJobs.found().length)} found so far`) : null),
           h('div', { class: 'row' },
             h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: R.on, onchange: async (e) => { R.on = e.target.checked; await save(); schedule(); render(); } }), ' Run automatically'),
             h('label', null, ' every ', h('select', { class: 'se', onchange: async (e) => { R.every = e.target.value; await save(); schedule(); } }, [['1h', 'hour'], ['6h', '6 hours'], ['24h', 'day']].map(([k, t]) => h('option', { value: k, selected: R.every === k }, t)))),

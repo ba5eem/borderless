@@ -23,9 +23,10 @@ export function command(text) {
 
 /** Writes the owner's answer on a run. The last answer counts. */
 export function answer(rows, { what, id, note = '' }) {
-  const hit = rows.find((r) => r.kind === 'board' && (id.startsWith('pr:') ? r.pr === Number(id.slice(3)) : r.id === id));
-  if (!hit) throw new Error(`no run ${id}`);
-  Object.assign(hit, { owner: what, note, ownerAt: new Date().toISOString() });
+  // One draft of the verification loop holds several checks; the answer is on all of them.
+  const hits = rows.filter((r) => (id.startsWith('pr:') ? r.pr === Number(id.slice(3)) : r.kind === 'board' && r.id === id));
+  if (!hits.length) throw new Error(`no run ${id}`);
+  for (const hit of hits) Object.assign(hit, { owner: what, note, ownerAt: new Date().toISOString() });
   return rows;
 }
 
@@ -47,8 +48,9 @@ function main([what, dir, ...a]) {
     const have = new Set(rows.map((r) => r.id));
     for (const { recorded, ...r } of JSON.parse(fs.readFileSync(a[0], 'utf8'))) if (!have.has(r.id)) rows.push({ ...r, owner: null, pr: null }); // only the owner's own answer sets these
     const i = a.indexOf('--pr'), j = a.indexOf('--stopped');
-    if (i > 0) Object.assign(rows.find((r) => r.id === a[i + 1]), { pr: Number(a[i + 2]), result: 'draft' });
-    if (j > 0) Object.assign(rows.find((r) => r.id === a[j + 1]), { result: 'not proposed', why: plain(a[j + 2]) });
+    const at = (ids) => rows.filter((r) => String(ids).split(' ').includes(r.id));
+    if (i > 0) for (const r of at(a[i + 1])) Object.assign(r, { pr: Number(a[i + 2]), result: 'draft' });
+    if (j > 0) for (const r of at(a[j + 1])) Object.assign(r, { result: 'not proposed', why: plain(a[j + 2]) });
   } else if (what === 'owner') rows = answer(rows, { what: a[0], id: a[1], note: plain(a.slice(2).join(' ')) });
   else if (what === 'comment') {
     const c = command(a.join(' '));

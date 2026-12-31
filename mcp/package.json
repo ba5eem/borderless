@@ -1,0 +1,11 @@
+{
+  "name": "borderless-mcp",
+  "version": "1.0.0",
+  "description": "Companies that hire remotely worldwide, with dated evidence and open roles, for AI apps that start MCP servers as a command.",
+  "type": "module",
+  "bin": { "borderless-mcp": "index.js" },
+  "files": ["index.js", "README.md"],
+  "engines": { "node": ">=20" },
+  "repository": { "type": "git", "url": "git+https://github.com/ba5eem/borderless.git", "directory": "mcp" },
+  "license": "MIT"
+}

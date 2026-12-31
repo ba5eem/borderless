@@ -6,7 +6,7 @@
 
 Borderless reads the job boards and careers pages of a few hundred remote-first companies every hour and shows who is hiring, what kind of roles, and how that changes month by month. Employers with no openings stay on the list.
 
-**[borderless.cyclebyte.dev](https://borderless.cyclebyte.dev)** · [Features](https://borderless.cyclebyte.dev/features) · [About](https://borderless.cyclebyte.dev/about) · [Privacy](https://borderless.cyclebyte.dev/privacy) · [Take the tour](https://borderless.cyclebyte.dev/?tour)
+**[borderless.cyclebyte.dev](https://borderless.cyclebyte.dev)** · [Features](https://borderless.cyclebyte.dev/features) · [How it is wired](https://borderless.cyclebyte.dev/wiring) · [About](https://borderless.cyclebyte.dev/about) · [Privacy](https://borderless.cyclebyte.dev/privacy) · [Take the tour](https://borderless.cyclebyte.dev/?tour)
 
 `Free` · `No AI required` · `No tracking` · `Open source (MIT)`
 
@@ -37,9 +37,14 @@ Borderless starts from the other end. It begins with **companies** that have a p
 | **Startups** | A small sprout follows a startup's name everywhere. The company panel says when it was founded, its funding and team size where known, with the source, and the **Startups** filter shows only those. |
 | **Job facts** | Each role shows what its posting says: years of experience, seniority, salary, contract or full-time, which job system it goes through (Greenhouse, Ashby…), and how new it is (newer is brighter). Roles that say "remote within the United States" or another country or region are flagged. |
 | **New jobs since you last looked** | A popup lists roles posted since your last visit. Close it and reopen it any time from **New jobs**; the last week stays under *Earlier this week*. |
-| **Customize résumé** | One press on any role: Claude (Sonnet, your own key) writes a résumé for that posting from all the ones you have saved, an ATS scanner in your browser scores the Word file, and Claude improves it up to three rounds, aiming for 90. Only what your résumés already say goes in; what the posting asks for and you do not show is listed. Download it as Word or PDF. |
+| **Customize résumé** | One press on any role: the AI you picked (your own key) writes a résumé for that posting from all the ones you have saved, an ATS scanner in your browser scores the Word file, and the AI improves it up to three rounds, aiming for 90. Only what your résumés already say goes in; what the posting asks for and you do not show is listed. Download it as Word or PDF. |
 | **What works** | In Applications: the lines of the résumés you sent, with the interviews and rejections that followed, for all jobs or one kind. An interview counts at once; rejections count against a line only after 8 answers for the same kind of job. Customize résumé uses it to choose between lines that fit equally well. Counted in your browser. |
-| **Research** | Anyone can open **🔎 Research** in Opportunities; with your own Claude key it searches Himalayas and Jobicy through MCP and shows each board's progress. |
+| **Interview prep** | **✦ Interview prep** on an application: what to say, what they may probe, what to ask and what to review, from the posting and the résumé you sent. Each point quotes your résumé and code checks the quote. [How](docs/INTERVIEW-PREP.md) |
+| **Closest to you first** | Orders Matches by meaning as well as by words, with a small model that runs in your browser: no key, no cost. A search in Opportunities also lists similar titles. [How it was measured](docs/SEMANTIC-SEARCH.md) |
+| **Ask Borderless** | **✦ Ask** answers questions about companies, roles and your own search, with your own AI key. It can only look things up, and links only to what it found. [How](docs/COPILOT.md) |
+| **In your AI app** | An MCP server at `https://borderless.cyclebyte.dev/mcp`, for Claude, Cursor and others. No key. [Connect it](#use-it-from-claude-or-cursor) |
+| **Hide an employer** | Leave one out of every list, in your browser only, or note how often it lets you apply and see where you stand. |
+| **More job boards** | Anyone can open **🔎 More job boards** in Opportunities; with your own Claude key it searches Himalayas and Jobicy through MCP and shows each board's progress. |
 | **Applications from elsewhere** | Add a job Borderless does not list by hand; it gets the same timeline, reminders and stats. |
 | **Opportunities** | Search open role titles across every employer, no key needed, grouped by employer, with where each listing comes from (a job board, or a careers page that only gives titles) and why it may or may not be open to you. **✦ Matches** lists the roles that fit your preferences with the reasons kept apart. |
 | **Watchlist** | What changed at the employers you watch since you last looked: new and reopened roles, changes in their hiring-policy evidence, news and gaps in coverage. Quiet employers stay listed. |
@@ -55,7 +60,7 @@ Borderless starts from the other end. It begins with **companies** that have a p
 | **Filters that matter** | Search, worldwide status, role type, tech stack, company size, remote model, *Hiring now*, and *ATS warning* for applications that go through a third-party platform. One click clears them all. Companies with nothing open are left out until you ask for them (**Show them too**). Sort by open roles, size, new in the last 30 days, or fit with your stack. |
 | **Your own layer** | Preferences (citizenship, languages, level and how far below it you would go, role types, title words, skills; no key needed), watchlist, saved searches, private notes and your own layout: **▦ Layout** drags sections, closes them, adds them back, resizes charts and saves named views. **Applications** keeps the roles you saved, are preparing, applied to and need to follow up on. **Apply ↗** only opens the posting; a role counts as applied when you press **Mark applied**, or answer *Yes* when the app asks after you come back. **Timeline** draws each application from the day you applied to what came back. **📄 Résumés & letters** keeps your files and which one went with which role, and **✎ Work on it** puts a posting beside your résumé, with the skills it names that yours does not and a quick scan for what a résumé parser needs. All saved in your browser only, with a backup you can preview before restoring. Hover or tap anything to see what it means. |
 | **Setup and a guided tour** | A first visit offers four optional steps (citizenship and languages, the kind of role and your skills, your level and how far you would go, an employer to watch); Skip goes straight to the results. The interactive spotlight tour on the real data is under **? Help**. |
-| **Optional Claude** | Bring your own Claude API key to check which new roles are truly worldwide and score a shortlist against your profile, suggest what to prepare for an employer and lines for your résumé, with the cost shown first. The key goes from your browser to Anthropic only. |
+| **Optional AI** | Bring your own key for Claude, OpenAI, Gemini or OpenRouter, or use a model on your own computer with Ollama, to check which new roles are truly worldwide, score a shortlist against your profile, and write with you. The cost is shown first, and the key goes from your browser to that service only. [What works with what](docs/AI-PROVIDERS.md) |
 
 <table>
 <tr>
@@ -80,12 +85,12 @@ The page shows a lot at once, so it comes with a guided tour of up to 15 steps (
 ## Free, no AI required, no tracking, open source
 
 - **Free.** No account, no paywall, no paid tier.
-- **No AI required.** The hourly scanner is plain code: HTTP requests to public job-board APIs and careers pages, no models and no API keys. Everything in the matrix works without AI. Claude is an opt-in layer that runs in *your* browser with *your* key.
-- **No tracking.** No analytics, no ads, no visitor cookies, no third-party scripts, styles or fonts. A strict Content-Security-Policy (`scanner/src/server.js`) allows the page to connect only to its own server and, if you add a key, `api.anthropic.com`. Watchlist, applications, notes, preferences, saved searches and key live in your browser's IndexedDB. The one thing you can send is a listing report (above). See [/privacy](https://borderless.cyclebyte.dev/privacy).
+- **No AI required.** The hourly scanner is plain code: HTTP requests to public job-board APIs and careers pages, no models and no API keys. Everything in the matrix works without AI. AI is an opt-in layer that runs in *your* browser with *your* key.
+- **No tracking.** No analytics, no ads, no visitor cookies, no third-party scripts, styles or fonts. A strict Content-Security-Policy (`scanner/src/server.js`) allows the page to connect only to its own server and the five AI addresses you can choose from. Watchlist, applications, notes, preferences, saved searches and key live in your browser's IndexedDB. The one thing you can send is a listing report (above). See [/privacy](https://borderless.cyclebyte.dev/privacy).
 - **Open source.** MIT licensed. Run your own copy with the steps below.
 
 <details>
-<summary><b>What Claude does, if you add a key</b></summary>
+<summary><b>What the AI does, if you add a key</b></summary>
 
 <br>
 
@@ -94,10 +99,10 @@ The page shows a lot at once, so it comes with a guided tour of up to 15 steps (
 <sub>The Matches view. Illustration with mocked results.</sub>
 
 1. **Code filters first (free):** title, stack and location wording narrow thousands of open roles down to the ones worth checking.
-2. **Claude Haiku** reads each remaining posting and says where it can really be done from (worldwide, a region, or office-based), quoting the text.
-3. **Claude Sonnet** scores fit against the profile you wrote, with reasons.
+2. A small model (**Claude Haiku** by default) reads each remaining posting and says where it can really be done from (worldwide, a region, or office-based), quoting the text.
+3. A stronger one (**Claude Sonnet** by default) scores fit against the profile you wrote, with reasons.
 4. Before a run, the bar shows the number of roles and the estimated cost, and asks first. Results are cached per posting, so you pay for a role once.
-5. **MCP research (#95, #281):** **🔎 Research** is public. A visitor's run goes from their browser to Anthropic with their own key, using the two providers whose terms allow it (Himalayas, Jobicy); the server only answers `GET /api/research/public` and keeps nothing. To close it to visitors: `UPDATE feature_flags SET audience = 'owner' WHERE key = 'research.mcp'`. The code is in [`web/research/`](web/research). The rest is for the signed-in owner, checked by session, role and feature flag (`research.mcp`, `research.byomcp`) on every other `/api/research` route. Six presets: Himalayas and Jobicy (their terms allow it), plus HiringCafe, JobRadar, Workable Jobs and Dev Global Jobs, which stay owner-only. The owner can also add their own MCP servers (HTTPS, public addresses only, checked before any connection). The server hands out run tickets with read-only allowlisted tools and daily caps; the browser then asks Claude (Haiku by default; Sonnet or Opus if chosen) through Anthropic's MCP connector, with your own key. Anthropic calls the providers; the browser and the Borderless server never do. Results are sorted into search modes (Worldwide Remote on; US Remote and Unverified Remote off), with expired, unpaid, hybrid and onsite roles dropped and counted, credited to their source, and deleted when the provider's retention runs out. Before a run the owner sees a cost range and a daily spending limit stops automatic runs. Provider tokens stay encrypted in the owner's browser. Employers research finds that aren't listed yet wait in the owner's private review queue (name and website only) while their own site is checked; only those the owner approves join the public list, and from then on the hourly scan follows their own job boards. Nothing a provider returns is published.
+5. **MCP research (#95, #281):** **🔎 More job boards** is public and needs a Claude key. A visitor's run goes from their browser to Anthropic with their own key, using the two providers whose terms allow it (Himalayas, Jobicy); the server only answers `GET /api/research/public` and keeps nothing. To close it to visitors: `UPDATE feature_flags SET audience = 'owner' WHERE key = 'research.mcp'`. The code is in [`web/research/`](web/research). The rest is for the signed-in owner, checked by session, role and feature flag (`research.mcp`, `research.byomcp`) on every other `/api/research` route. Six presets: Himalayas and Jobicy (their terms allow it), plus HiringCafe, JobRadar, Workable Jobs and Dev Global Jobs, which stay owner-only. The owner can also add their own MCP servers (HTTPS, public addresses only, checked before any connection). The server hands out run tickets with read-only allowlisted tools and daily caps; the browser then asks Claude (Haiku by default; Sonnet or Opus if chosen) through Anthropic's MCP connector, with your own key. Anthropic calls the providers; the browser and the Borderless server never do. Results are sorted into search modes (Worldwide Remote on; US Remote and Unverified Remote off), with expired, unpaid, hybrid and onsite roles dropped and counted, credited to their source, and deleted when the provider's retention runs out. Before a run the owner sees a cost range and a daily spending limit stops automatic runs. Provider tokens stay encrypted in the owner's browser. Employers research finds that aren't listed yet wait in the owner's private review queue (name and website only) while their own site is checked; only those the owner approves join the public list, and from then on the hourly scan follows their own job boards. Nothing a provider returns is published.
 
 </details>
 
@@ -118,11 +123,11 @@ The page shows a lot at once, so it comes with a guided tour of up to 15 steps (
                      (opened / changed / closed / reopened)
                                         │
                                         ▼
-               Node web server: read-only JSON API + static app (web/)
+               Node web server: read-only JSON API + MCP server + static app (web/)
                                         │
                                         ▼
          Browser: matrix, filters, watchlist, notes  (IndexedDB, local)
-                   └─ optional: your Claude key ──► api.anthropic.com
+                   └─ optional: your AI key ──► the service you picked
 ```
 
 - **Remote-only and followable.** Hybrid companies are left out, and so are companies with no job board or careers page to follow (`scanner/src/curate.js`, plus a hand list in `data/company_exclusions.json`). A site that blocked the check is kept until a check gets through.
@@ -141,6 +146,26 @@ Three different numbers, easy to mix up:
 | **How each is followed** | 785 job board · 958 careers page only · 96 no working source | From `data/job_boards.json` (checked 2026-12-17, corrected 2026-12-22, new employers added 2026-12-31). The 96 are sites that blocked the check; they stay listed until a check gets through. |
 
 The second and third rows are a dated snapshot, computed from the repository data with the catalog and curation code. They move with every weekly re-check and every company the owner adds, approves or removes. The live numbers are in the app (the company count next to the logo, with its growth) and in [`/health`](https://borderless.cyclebyte.dev/health) (active boards, open postings and the last scan's counts of boards and careers pages read). Recompute the snapshot with the snippet in [`docs/RELEASE.md`](docs/RELEASE.md).
+
+## Use it from Claude or Cursor
+
+Borderless is an [MCP](https://modelcontextprotocol.io) server with read-only tools: search open roles, list companies, look one up, see its hiring history. There is no account and no key.
+
+**Claude Code**
+
+```bash
+claude mcp add --transport http borderless https://borderless.cyclebyte.dev/mcp
+```
+
+**Claude (web and desktop):** Settings → Connectors → Add custom connector, and paste `https://borderless.cyclebyte.dev/mcp`.
+
+**Cursor**, in `~/.cursor/mcp.json`:
+
+```json
+{ "mcpServers": { "borderless": { "url": "https://borderless.cyclebyte.dev/mcp" } } }
+```
+
+Then ask, for example, *“Which companies that hire worldwide opened support roles this week?”* Tools, limits and other apps are in [`docs/MCP.md`](docs/MCP.md).
 
 ## Run it yourself
 
@@ -196,7 +221,7 @@ Set `DATABASE_URL` to a Postgres where the user can create databases to also run
 
 | Path | What it is |
 |---|---|
-| [`web/`](web) | The app: `app.js` (matrix and detail), `nav.js` (the five areas), `views.js` (other views), `setup.js` + `prefs.js` (first-visit setup, Help and Preferences), `searches.js` (saved searches), `opportunities.js` + `matches.js` + `explain.js`, `seeker.js` (citizenship, languages, level), `season.js` + `prepare.js` (Look ahead, what to prepare), `documents.js` + `workspace.js` + `timeline.js` (résumés, the job workspace, the timeline), `watchlist.js`, `applications.js`, `compare.js` + `trends.js` + `skills.js` (Intelligence), `evidence.js`, `report.js` (⚑ Report), `backup.js` + `data-ui.js` (Your data), `tour.js` (guided tour), `layout.js` (your layout), `tips.js` (tooltips), `globe.js`, `categories.js` and `facts.js` (role types and posting facts, shared with the server), `tracker.js` + `stats.js` (applications and stats), `focus.js` + `motivation.js`, `flags.js`, `newjobs.js`, `jobui.js`, `customize.js` + `resume-file.js` + `ats-worker.js` + `vendor/ats/` (Customize résumé and its ATS scanner), `picker.js` + `capture.js` + `issue.js` (issues with pictures), `research/` (🔎 Research), `ai-ui.js` + `claude.js` (optional Claude layer), `owner/` (the review queue, served only to a signed-in owner), `loops.html` (how the loops work), `features.html` (the feature tour and Hire me, screenshots in `shots/`), `about.html`, `privacy.html`, `terms.html`, `version.js` (the version in the bottom bar), `vault.js` (keys encrypted in the browser), `growth.js` (company count), `mobile.js` + `mobile.css` (the phone layout and PWA, ≤ 820 px) |
+| [`web/`](web) | The app: `app.js` (matrix and detail), `nav.js` (the five areas), `views.js` (other views), `setup.js` + `prefs.js` (first-visit setup, Help and Preferences), `searches.js` (saved searches), `opportunities.js` + `matches.js` + `explain.js`, `seeker.js` (citizenship, languages, level), `season.js` + `prepare.js` (Look ahead, what to prepare), `documents.js` + `workspace.js` + `timeline.js` (résumés, the job workspace, the timeline), `watchlist.js`, `applications.js`, `compare.js` + `trends.js` + `skills.js` (Intelligence), `evidence.js`, `report.js` (⚑ Report), `backup.js` + `data-ui.js` (Your data), `tour.js` (guided tour), `layout.js` (your layout), `tips.js` (tooltips), `globe.js`, `categories.js` and `facts.js` (role types and posting facts, shared with the server), `tracker.js` + `stats.js` (applications and stats), `focus.js` + `motivation.js`, `flags.js`, `newjobs.js`, `jobui.js`, `customize.js` + `resume-file.js` + `ats-worker.js` + `vendor/ats/` (Customize résumé and its ATS scanner), `picker.js` + `capture.js` + `issue.js` (issues with pictures), `research/` (🔎 More job boards), `ai-ui.js` + `claude.js` + `llm/` (the optional AI and its providers), `copilot.js` + `copilot-tools.js` (✦ Ask), `interview.js`, `semantic/` (≈ Closest to you first and its model), `query.js` (searches shared with the MCP server), `avoid.js` (employers you hid), `pdf-text.js` + `vendor/pdfjs/`, `wiring.html` + `wiring-data.js` (the map), `owner/` (the review queue, served only to a signed-in owner), `loops.html` (how the loops work), `features.html` (the feature tour and Hire me, screenshots in `shots/`), `about.html`, `privacy.html`, `terms.html`, `version.js` (the version in the bottom bar), `vault.js` (keys encrypted in the browser), `growth.js` (company count), `mobile.js` + `mobile.css` (the phone layout and PWA, ≤ 820 px) |
 | [`ios/`](ios/README.md) | SwiftUI app for iPhone and iPad: open `ios/BorderlessPulse.xcodeproj` in Xcode |
 | [`scanner/`](scanner/README.md) | Board discovery, the hourly scan, the web server and its API, owner sign-in, admin and the review queue |
 | [`companies.json`](companies.json) | The seed list of 2,387 companies with their evidence, US-citizen research and data-quality flags. Not all are listed: see [How many companies](#how-many-companies) |
@@ -204,6 +229,10 @@ Set `DATABASE_URL` to a Postgres where the user can create databases to also run
 | [`deploy/`](deploy/README.md) | Docker Compose, or systemd + Caddy on one server; backups and the restore drill |
 | [`docs/RELEASE.md`](docs/RELEASE.md) | The release checklist that keeps this README, the tour and the About, Privacy and Terms pages true |
 | [`docs/BOARD-LOOP.md`](docs/BOARD-LOOP.md) | The maintenance loop for failing job boards: how it works, its limits and its off switch |
+| [`docs/VERIFY-LOOP.md`](docs/VERIFY-LOOP.md) | The loop that checks where companies really hire (built, switched off) |
+| [`docs/EVALS.md`](docs/EVALS.md) | Known answers for the AI prompts, and how to run them |
+| [`docs/MCP.md`](docs/MCP.md) · [`mcp/`](mcp/README.md) | The MCP server, and a wrapper for apps that start a command |
+| [`docs/AI-PROVIDERS.md`](docs/AI-PROVIDERS.md) · [`COPILOT`](docs/COPILOT.md) · [`INTERVIEW-PREP`](docs/INTERVIEW-PREP.md) · [`SEMANTIC-SEARCH`](docs/SEMANTIC-SEARCH.md) | How the AI parts and the on-device search work |
 | [`PROJECT.md`](PROJECT.md) | Requirements, architecture and milestones |
 
 ## API
@@ -216,6 +245,7 @@ Everything is public and read-only. The main endpoints:
 | `GET /api/companies/:id` | One company's boards, open and recently closed roles, roles read off its careers page, recent news, and 30 days of activity |
 | `GET /api/postings` | Postings, filterable by company, date and state, paged |
 | `GET /api/open` | Every open posting in a compact form |
+| `POST /mcp` | The same data as MCP tools ([`docs/MCP.md`](docs/MCP.md)) |
 | `GET /health` | Scan health: the last full scan, open postings and active boards, with HTTP 503 when the last scan failed or finished more than `HEALTH_STALE_HOURS` (default 3) hours ago |
 
 Full reference in [`scanner/README.md`](scanner/README.md).
@@ -226,7 +256,7 @@ Bug reports, wrong job boards, companies that should or shouldn't be on the list
 
 ## License
 
-[MIT](LICENSE). The fonts in `web/fonts/` are under the SIL Open Font License.
+[MIT](LICENSE). The fonts in `web/fonts/` are under the SIL Open Font License, pdf.js in `web/vendor/pdfjs/` under Apache-2.0, and the word model in `web/semantic/model/` under its own [MIT license](web/semantic/model/LICENSE).
 
 ---
 

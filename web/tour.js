@@ -372,7 +372,7 @@ function buildSteps(ctx) {
       target: () => $('.viewbar'),
       body: () => [
         p('Everything so far works ', b('with no AI and no account'), '. Your citizenship, the roles you want and your skills are in ', b('Preferences'), ' under ', b('☰ More → ? Help'), ', no key needed.'),
-        p(b('✦ Matches'), ' (under ', b('Opportunities'), ') lists the roles that fit your preferences and says why, also without a key. If you want more, open ', b('☰ More → ✦ Claude settings'), ' and add your own Claude API key: your browser can then check where roles can really be done from and score a shortlist against your profile. It shows the cost before it runs. The key goes only to Anthropic, never to this server.'),
+        p(b('✦ Matches'), ' (under ', b('Opportunities'), ') lists the roles that fit your preferences and says why, also without a key. If you want more, open ', b('☰ More → ✦ AI'), ' and add your own API key (Claude or another): your browser can then check where roles can really be done from and score a shortlist against your profile. It shows the cost before it runs. The key goes only to the service it belongs to, never to this server.'),
       ],
     },
     {

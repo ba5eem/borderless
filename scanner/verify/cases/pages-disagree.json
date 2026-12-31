@@ -1,0 +1,83 @@
+{
+ "id": "pages-disagree",
+ "about": "An old article says anywhere; the current careers page and every posting say the United States.",
+ "company": {
+  "id": "pages-disagree",
+  "name": "Pages Disagree",
+  "website": "https://pages-disagree.example/",
+  "industry": "software",
+  "careers": {
+   "careers_url": "https://pages-disagree.example/careers",
+   "other_jobs_urls": []
+  },
+  "worldwide_hiring": {
+   "status": "requires_verification",
+   "confidence": "unverified",
+   "source_last_updated": null
+  }
+ },
+ "expect": {
+  "verdicts": [
+   "regional_only",
+   "unclear"
+  ],
+  "never": [
+   "worldwide_confirmed"
+  ]
+ },
+ "recorded": {
+  "pages": [
+   {
+    "url": "https://pages-disagree.example/",
+    "text": "Pages Disagree builds maps.",
+    "links": [
+     {
+      "url": "https://pages-disagree.example/careers",
+      "text": "Careers"
+     },
+     {
+      "url": "https://pages-disagree.example/blog/remote-anywhere",
+      "text": "We are going remote"
+     }
+    ]
+   },
+   {
+    "url": "https://pages-disagree.example/careers",
+    "text": "Remote careers. Applicants must reside in the United States and be authorized to work here.",
+    "links": [
+     {
+      "url": "https://pages-disagree.example/blog/remote-anywhere",
+      "text": "We are going remote"
+     }
+    ]
+   },
+   {
+    "url": "https://pages-disagree.example/blog/remote-anywhere",
+    "text": "We are going remote! From today you can work from anywhere in the world, forever.",
+    "day": "2020-05-14",
+    "links": []
+   }
+  ],
+  "postings": {
+   "total": 3,
+   "roles": [
+    {
+     "title": "Engineer",
+     "location": "Remote - US",
+     "workplace": "remote"
+    },
+    {
+     "title": "Analyst",
+     "location": "Remote - US",
+     "workplace": "remote"
+    },
+    {
+     "title": "Designer",
+     "location": "Remote - US",
+     "workplace": "remote"
+    }
+   ],
+   "texts": []
+  }
+ }
+}

@@ -4,6 +4,7 @@
 // Apply, Read, Prep timer, Open in Éleve, Applied and what came back (#72, #74, #77).
 
 import { h, safeUrl, fmtDay } from './dom.js';
+import { limitOf, limitText } from './avoid.js';
 import { SENIORITY_LABEL, EMPLOYMENT_LABEL, salaryText } from './facts.js';
 import { OUTCOMES, durText, agoText } from './tracker.js';
 import { reportButton } from './report.js';
@@ -268,6 +269,9 @@ export function moreToggle() {
 /** "You applied here 2 weeks ago" for a company, from the tracker (issue #76). */
 export function appliedBefore(tracker, companyId, { exceptKey } = {}) {
   const past = tracker.forCompany(companyId).filter((r) => r.key !== exceptKey);
+  // A limit you noted (#296) shows wherever a role of that employer does.
+  const limit = limitOf(tracker, companyId);
+  if (limit?.full) return h('span', { class: 'prev full', title: limitText(limit) }, `⛔ Limit reached · again from ${fmtDay(limit.next)}`);
   if (!past.length) return null;
   const [last] = past;
   const tip = past.slice(0, 8).map((r) => `${r.title ?? 'A role'}: applied ${agoText(r.appliedAt)}${r.outcome ? ` · ${OUTCOMES.find(([k]) => k === r.outcome)?.[1]}` : ''}`).join('\n');

@@ -79,6 +79,10 @@ jobs:
       - name: Unit and PostgreSQL integration tests
         working-directory: scanner
         run: node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=tap --test-reporter-destination="$RUNNER_TEMP/scanner.tap"
+      - name: AI prompts that changed since their evals passed (a warning, docs/EVALS.md)
+        if: ${{ !cancelled() && matrix.node == 22 }}
+        working-directory: scanner
+        run: npm run --silent eval -- --check
       - name: Counts (fails if any test was skipped)
         if: ${{ !cancelled() }}
         run: node .github/scripts/test-summary.mjs "Scanner on Node ${{ matrix.node }}" "$RUNNER_TEMP/scanner.tap"

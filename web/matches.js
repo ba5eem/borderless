@@ -12,6 +12,7 @@ import { whereReason, staleFits, STALE_WHY, postingFacts, preferenceReasons, con
 import { eligibility, textLabel } from './filters.js';
 import { loadBriefs, briefOf, onBriefs } from './links.js';
 import { whereTally, whereControl, whereNote } from './where.js';
+import { sentTo } from './llm/providers.js';
 
 const RANK = { good: 0, ok: 1, unscored: 2, stale: 3, unknown: 4, low: 5, ineligible: 6 };
 const TIER = { all: null, scored: ['good', 'ok', 'low'], ok: ['good', 'ok'], good: ['good'] };
@@ -33,7 +34,7 @@ export function createMatches(ctx) {
     return stale.map;
   }
 
-  function rowsOf(A, counts, seen, where) {
+  function rowsOf(A, counts, seen, where, order) {
     const st = staleMap(A), mine = ctx.mine();
     const tier = M.tier ?? (A.candidates.some((p) => A.fits.has(fitKey(p, A.profHash))) ? 'good' : 'all');
     const rows = [];
@@ -47,11 +48,13 @@ export function createMatches(ctx) {
       counts[state] = (counts[state] ?? 0) + 1;
       if (M.state ? state !== M.state : (state === 'ineligible' ? !M.showInel : TIER[tier] && !TIER[tier].includes(state))) continue;
       if (M.hideApplied && (mine.applied[p.id] || ctx.tracker.isApplied({ id: p.id }))) continue;
-      if (!M.showHidden && (mine.hidden[p.id] || ctx.tracker.isHidden({ id: p.id }))) { seen.hidden++; continue; }
+      if (!M.showHidden && (mine.hidden[p.id] || ctx.tracker.isHidden({ id: p.id, company: p.companies[0] }))) { seen.hidden++; continue; }
       if (M.newOnly && A.lastVisit && p.firstSeen < A.lastVisit) continue;
       rows.push({ p, label, fit, old, state });
     }
-    rows.sort((a, b) => RANK[a.state] - RANK[b.state] || (b.fit?.score ?? b.old?.fit.score ?? -1) - (a.fit?.score ?? a.old?.fit.score ?? -1) || b.p.firstSeen.localeCompare(a.p.firstSeen));
+    const place = (r) => order?.get(r.p.id)?.place ?? Infinity;
+    // A score says more than closeness; among roles without one, the closest come first (#299).
+    rows.sort((a, b) => RANK[a.state] - RANK[b.state] || (b.fit?.score ?? b.old?.fit.score ?? -1) - (a.fit?.score ?? a.old?.fit.score ?? -1) || (order ? place(a) - place(b) || 0 : 0) || b.p.firstSeen.localeCompare(a.p.firstSeen));
     return { rows, tier };
   }
 
@@ -62,7 +65,13 @@ export function createMatches(ctx) {
     return h('span', { class: `score big st-${state}`, title: `${name}. ${tip}.` }, state === 'ineligible' ? '✕' : state === 'unknown' ? '?' : '–');
   }
 
+  function closeLine(x) {
+    if (!x) return 'Not close to anything you have said about yourself.';
+    return [`Number ${num(x.place)} of the roles that pass your filters. `, x.words.length ? `Its title shares ${x.words.join(', ')} with you. ` : '',
+      x.line ? h('span', { class: 'mut' }, `Closest to: “${x.line.text}” (${x.line.what}).`) : null];
+  }
   function explain({ p, label, fit, old, state }, A) {
+    const order = ctx.closeness?.order(A.candidates);
     const why = whereReason(label, A.profile, p);
     const b = briefOf(p.id);
     const facts = postingFacts(p, b);
@@ -71,14 +80,15 @@ export function createMatches(ctx) {
     const model = fit ? [h('strong', null, `${fit.score} · ${fit.verdict}`), ` ${fit.summary} `, h('span', { class: 'mut' }, `Scored by ${fit.model}${fit.at ? ' on ' + fmtDay(fit.at.slice(0, 10)) : ''} for your current profile and this version of the posting.`)]
       : old ? [h('s', null, String(old.fit.score)), ` Out of date: scored before ${STALE_WHY[old.why]}, so it is not used. `, h('span', { class: 'mut' }, `Earlier summary: ${old.fit.summary}`)]
         : state === 'ineligible' ? 'Not scored: the place it is limited to rules it out.'
-          : [`Not scored. `, h('span', { class: 'mut' }, A.apiKey ? 'Use “Score these” above to score it with Claude.' : 'Scoring needs your Claude key; everything else here works without it.')];
+          : [`Not scored. `, h('span', { class: 'mut' }, A.apiKey ? 'Use “Score these” above to have it scored.' : 'Scoring needs your own AI key; everything else here works without it.')];
     return h('div', { class: 'why4' },
       line('Where', 'Eligibility: whether you can be hired from where you are. Checked by Claude or the owner, or read from the location line.', why.text, ' ', h('span', { class: 'mut' }, why.evidence, ' · ', why.srcText)),
       line('Posting', 'Facts read from the posting itself, no AI', facts.known.length ? facts.known.join(' · ') : 'Nothing read yet.',
         facts.missing.length ? h('span', { class: 'mut' }, ` · Not stated: ${facts.missing.join(', ')}`) : null, !facts.loaded ? h('span', { class: 'mut' }, ' · loading…') : null),
       line('You asked', 'From your ⚙ Preferences: role types, title words, skills and stack', prefs.join(' · '), ' ',
         ctx.openPrefs ? h('button', { class: 'lk sm', type: 'button', onclick: () => ctx.openPrefs() }, 'Edit in Preferences') : null),
-      line('Claude', 'Model judgment: Claude’s reading of the posting against your profile. An opinion, not a fact.', ...[model].flat()));
+      order ? line('Close to you', 'Worked out in this browser from the title, your profile and your main résumé. No key, nothing sent.', ...[closeLine(order.get(p.id))].flat()) : null,
+      line('AI', 'Model judgment: the AI’s reading of the posting against your profile. An opinion, not a fact.', ...[model].flat()));
   }
 
   function item(r, A) {
@@ -122,7 +132,7 @@ export function createMatches(ctx) {
   function scorePanel(rows, A) {
     const todo = rows.slice(0, M.lim).filter((r) => r.state === 'unscored' || r.state === 'stale' || r.state === 'unknown').map((r) => r.p);
     if (!todo.length) return null;
-    if (!A.apiKey) return h('div', { class: 'mscore mut' }, `${num(todo.length)} role${todo.length === 1 ? '' : 's'} on screen not scored. Scoring is optional and needs your own Claude key; filters, reasons, Read, Apply and saving work without it. `, h('button', { class: 'lk', type: 'button', onclick: () => ctx.openSettings('key') }, 'Add a key'));
+    if (!A.apiKey) return h('div', { class: 'mscore mut' }, `${num(todo.length)} role${todo.length === 1 ? '' : 's'} on screen not scored. Scoring is optional and needs your own AI key (Claude or another); filters, reasons, Read, Apply and saving work without it. `, h('button', { class: 'lk', type: 'button', onclick: () => ctx.openSettings('key') }, 'Add a key'));
     if (A.status === 'running') return null;
     if (!M.preview) return h('div', { class: 'mscore' }, h('button', { class: 'sg sm on', type: 'button', title: 'See the model and the cost first', onclick: () => { M.preview = ctx.preview(todo); ctx.onChange(); } }, `✦ Score these ${num(todo.length)}…`),
       h('span', { class: 'mut' }, ' Only the roles on screen that are unscored, out of date or not location-checked.'));
@@ -131,7 +141,7 @@ export function createMatches(ctx) {
       h('span', null, h('strong', null, `Score ${num(pl.candidates.length)} roles`), ': ',
         pl.needLabel.length ? `${num(pl.needLabel.length)} location checks with ${pl.models.labels}, ` : '',
         `about ${num(pl.fitGuess)} fit scores with ${pl.models.fits} · about `, h('strong', null, usd(pl.est.total)),
-        h('span', { class: 'mut' }, '. Sent to Anthropic with your key: each posting’s text and your profile. Nothing goes to Borderless.')),
+        h('span', { class: 'mut' }, `. Sent to ${sentTo()} with your key: each posting’s text and your profile. Nothing goes to Borderless.`)),
       h('button', { class: 'sg sm on', type: 'button', onclick: () => { const p = M.preview; M.preview = null; ctx.runPlan(p); } }, 'Score them'),
       h('button', { class: 'sg sm', type: 'button', onclick: () => { M.preview = null; ctx.onChange(); } }, 'Cancel'));
   }
@@ -142,7 +152,8 @@ export function createMatches(ctx) {
     if (!A.open) return [h('p', { class: 'empty' }, 'Loading roles…')];
     const counts = {}, seen = { hidden: 0 };
     const where = whereTally(A.profile);
-    const { rows, tier } = rowsOf(A, counts, seen, where);
+    const order = ctx.closeness?.order(A.candidates) ?? null;
+    const { rows, tier } = rowsOf(A, counts, seen, where, order);
     const checked = A.candidates.filter((p) => A.labels.has(labelKey(p))).length;
     const seg = (opts) => h('span', { class: 'segs' }, opts.map(([v, t, tip]) => h('button', { class: 'sg sm' + (!M.state && tier === v ? ' on' : ''), title: tip, 'aria-pressed': String(!M.state && tier === v), onclick: () => { M.tier = v; M.state = null; M.lim = 60; M.preview = null; ctx.onChange(); } }, t)));
     const tog = (key, t) => h('button', { class: 'sg sm' + (M[key] ? ' on' : ''), 'aria-pressed': String(M[key]), onclick: () => { M[key] = !M[key]; M.lim = 60; M.preview = null; ctx.onChange(); } }, t);
@@ -172,6 +183,8 @@ export function createMatches(ctx) {
         h('div', { class: 'mctl' }, seg([['all', 'Everything', 'Every role that passes your title filters, scored or not'], ['scored', 'Scored', 'Only roles with a current score'], ['ok', '60+'], ['good', '80+']]),
           tog('showInel', 'Not open to you'), tog('newOnly', 'New since last visit'), tog('hideApplied', 'Hide applied'), tog('showHidden', 'Show hidden'))),
       h('div', { class: 'mhead2 opp-where' }, whereControl(A.profile, (patch) => ctx.updateProfile(patch), where.hidden), whereNote(A.profile, where.hidden) ? h('span', { class: 'mut' }, ' ', whereNote(A.profile, where.hidden)) : null),
+      ctx.closeness ? h('div', { class: 'mhead2 mclose' }, h('button', { class: 'sg sm' + (ctx.closeness.on ? ' on' : ''), type: 'button', 'aria-pressed': String(ctx.closeness.on), title: 'Compares each title with your profile and main résumé, by its words and by what it means. In this browser, no key. Downloads 4 MB the first time.', onclick: () => ctx.closeness.set(!ctx.closeness.on).then(() => ctx.updateProfile({})) }, '≈ Closest to you first'),
+        h('span', { class: 'mut', role: 'status' }, !ctx.closeness.on ? ' Orders roles by what they are about, not only their words. Runs in this browser.' : order ? ' By your profile and main résumé. A score, where there is one, still comes first.' : ctx.closeness.error ? ` ${ctx.closeness.error}` : ' Comparing…')) : null,
       h('div', { class: 'mhead2' }, legend, scorePanel(rows, A)),
       rows.length ? rows.slice(0, M.lim).map((r) => item(r, A)) : h('p', { class: 'empty' }, A.candidates.length ? 'No roles match these filters. Try “Everything”.' : 'No open roles pass your title filters. Change them in ✦ Settings, or search every role in Opportunities.'),
       rows.length > M.lim ? h('button', { class: 'sg more', onclick: () => { M.lim += 60; ctx.onChange(); } }, `Show 60 more of ${num(rows.length - M.lim)}`) : null,

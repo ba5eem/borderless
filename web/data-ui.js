@@ -107,7 +107,7 @@ export function createDataUI({ apiKey = () => '', getMine = () => null, restoreK
       err ? h('p', { class: 'store-warn', role: 'alert' }, UNAVAILABLE) : null,
       d ? (S.length ? h('table', { class: 'data-sum', 'aria-label': 'What this browser keeps' }, h('tbody', null, S.map(([, label, n]) => h('tr', null, h('td', null, label), h('td', { class: 'm' }, num(n))))))
         : h('p', { class: 'mut' }, 'Nothing kept yet.')) : null,
-      h('p', { class: 'mut hint' }, 'Never in a backup: this browser’s own encryption key and the tokens for research servers. Your Claude key only if you tick “include API key”. The colour theme stays with this browser.'),
+      h('p', { class: 'mut hint' }, 'Never in a backup: this browser’s own encryption key, keys for AI services other than Claude, and the tokens for research servers. Your Claude key only if you tick “include API key”. The colour theme stays with this browser.'),
       msg ? h('p', { class: 'snote', role: 'status' }, msg) : null,
       preview ? previewEl() : null,
       h('div', { class: 'row' }, h('button', { class: 'sg', type: 'button', onclick: () => exportData(includeKey.checked) }, 'Export backup'), h('label', { class: 'chk', for: 'd-key' }, includeKey, ' include API key'),

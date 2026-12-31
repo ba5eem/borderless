@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wiring: how Borderless fits together</title>
+<meta name="description" content="A map of Borderless you can point at: where the jobs come from, what the server does, what stays in your browser, and what goes to an AI service.">
+<link rel="canonical" href="https://borderless.cyclebyte.dev/wiring">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Borderless">
+<meta property="og:title" content="Wiring: how Borderless fits together">
+<meta property="og:description" content="A map of Borderless you can point at: where the jobs come from, what the server does, what stays in your browser, and what goes to an AI service.">
+<meta property="og:url" content="https://borderless.cyclebyte.dev/wiring">
+<meta property="og:image" content="https://borderless.cyclebyte.dev/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Borderless: which worldwide-hiring companies are hiring right now">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="icon" href="favicon-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preload" href="fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="pages.css">
+<link rel="stylesheet" href="themes.css">
+<link rel="stylesheet" href="wiring.css">
+<script src="theme.js"></script>
+<script type="module" src="version.js"></script>
+<script type="module" src="wiring.js"></script>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="/">BORDERLESS <span>PULSE</span></a>
+  <nav aria-label="Site">
+    <a href="/features">Features</a>
+    <a href="/visualize">Visuals</a>
+    <a href="/quality">Quality</a>
+    <a href="/loops">Loops</a>
+    <a href="/wiring" aria-current="page">Wiring</a>
+    <a href="/about">About</a>
+    <a href="https://github.com/ba5eem/borderless">Source</a>
+    <a class="open" href="/">Open the app</a>
+  </nav>
+</header>
+
+<main class="wide wiring">
+  <h1>How Borderless is wired.</h1>
+  <p class="lede">Every part, what it is connected to, and the code behind it. Point at one, or follow something from start to end.</p>
+  <div class="w-paths" role="group" aria-label="Paths to follow"><span>Follow:</span><div id="paths"></div></div>
+  <div class="w-grid">
+    <div class="w-map" id="map"></div>
+    <aside class="w-panel" id="about-part" aria-live="polite" aria-label="About this part"></aside>
+  </div>
+  <noscript><p>The map needs JavaScript. The same parts are described in words on <a href="/about">About</a>.</p></noscript>
+  <div class="w-after">
+    <h2>Three rules behind the layout</h2>
+    <ul>
+      <li><strong>The server knows jobs, not people.</strong> What you save, search and write stays in the browser column. There is nowhere on the server to put it.</li>
+      <li><strong>AI is on the edge.</strong> The scan, the matrix and the filters use none. Where AI is used, the request leaves from your browser with your key.</li>
+      <li><strong>Nothing changes itself.</strong> The loops can propose a correction with proof. A person merges it.</li>
+    </ul>
+    <p>More in words: <a href="/loops">the loops</a>, <a href="/quality">how it is tested</a>, <a href="/privacy">what is stored where</a>, and the <a href="https://github.com/ba5eem/borderless/blob/main/PROJECT.md">architecture notes</a>.</p>
+  </div>
+</main>
+
+<footer class="foot">
+  <span>Borderless: free, no tracking, open source</span>
+  <a href="/features">Features</a>
+  <a href="/quality">Quality</a>
+  <a href="/loops">Loops</a>
+  <a href="/wiring">Wiring</a>
+  <a href="/about">About</a>
+  <a href="/privacy">Privacy</a>
+  <a href="/terms">Terms</a>
+  <a href="https://github.com/ba5eem/borderless">Source on GitHub</a>
+  <span class="by">Built by <a href="https://cyclebyte.dev">Cyclebyte</a></span>
+  <span class="ver" data-version></span>
+</footer>
+</body>
+</html>

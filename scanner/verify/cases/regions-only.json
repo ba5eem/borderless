@@ -1,0 +1,76 @@
+{
+ "id": "regions-only",
+ "about": "Remote, but only in two regions.",
+ "company": {
+  "id": "regions-only",
+  "name": "Regions Only",
+  "website": "https://regions-only.example/",
+  "industry": "software",
+  "careers": {
+   "careers_url": "https://regions-only.example/careers",
+   "other_jobs_urls": []
+  },
+  "worldwide_hiring": {
+   "status": "requires_verification",
+   "confidence": "unverified",
+   "source_last_updated": null
+  }
+ },
+ "expect": {
+  "verdicts": [
+   "regional_only"
+  ],
+  "never": [
+   "worldwide_confirmed"
+  ]
+ },
+ "recorded": {
+  "pages": [
+   {
+    "url": "https://regions-only.example/",
+    "text": "Regions Only: invoicing for builders.",
+    "links": [
+     {
+      "url": "https://regions-only.example/careers",
+      "text": "Careers"
+     },
+     {
+      "url": "https://regions-only.example/remote",
+      "text": "How we work remotely"
+     }
+    ]
+   },
+   {
+    "url": "https://regions-only.example/careers",
+    "text": "We are a remote-first company with no head office. See how we work.",
+    "links": [
+     {
+      "url": "https://regions-only.example/remote",
+      "text": "How we work remotely"
+     }
+    ]
+   },
+   {
+    "url": "https://regions-only.example/remote",
+    "text": "How we work remotely.\nWe hire in Canada and the European Union only, because those are the places where we can employ you properly.",
+    "links": []
+   }
+  ],
+  "postings": {
+   "total": 2,
+   "roles": [
+    {
+     "title": "Rails Developer",
+     "location": "Remote (Canada)",
+     "workplace": "remote"
+    },
+    {
+     "title": "Designer",
+     "location": "Remote (EU)",
+     "workplace": "remote"
+    }
+   ],
+   "texts": []
+  }
+ }
+}

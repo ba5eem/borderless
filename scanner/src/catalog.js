@@ -28,6 +28,9 @@ export const readOverrides = () => readJson(repoFile('data', 'job_board_override
 export const companyLinksPath = () => process.env.COMPANY_LINKS_FILE || repoFile('data', 'company_links.json');
 export const readCompanyLinks = () => readJson(companyLinksPath(), {}).companies ?? {};
 
+/** What the verification loop found on companies' own pages, merged by the owner (#302, docs/VERIFY-LOOP.md). */
+export const readVerifications = () => readJson(repoFile('data', 'verifications.json'), {}).companies ?? {};
+
 export const WORLDWIDE_STATUSES = ['source_verified_worldwide', 'requires_verification', 'likely_region_restricted'];
 export const CONFIDENCES = ['high', 'medium', 'low', 'unverified'];
 // Flags about the old worldwide evidence; an owner check answers them.
@@ -55,6 +58,28 @@ export function withOwnerCheck(company, w) {
       borderless_verified_on: w.on,
       owner_check: { on: w.on, note: w.note ?? '', previous_status: wh.status ?? null, previous_confidence: wh.confidence ?? null },
       evidence,
+    },
+    data_quality_flags: (company.data_quality_flags ?? []).filter((f) => !EVIDENCE_FLAGS.has(f)),
+  };
+}
+
+const FRESH_DAYS = 90; // how long a check counts as "high" (PROJECT.md §11)
+const FOUND = {
+  worldwide_confirmed: ['source_verified_worldwide', 'Its own pages say it hires worldwide'],
+  regional_only: ['likely_region_restricted', 'Its own pages limit where it hires'],
+  hybrid_or_onsite: ['likely_region_restricted', 'Its own pages ask people to be in an office'],
+};
+/** A company record with a check of its own pages applied. An older check stays, with less confidence. */
+export function withVerification(company, v, today = new Date().toISOString().slice(0, 10)) {
+  if (!FOUND[v.verdict]) return company;
+  const wh = company.worldwide_hiring ?? {}, [status, says] = FOUND[v.verdict], old = (Date.parse(today) - Date.parse(v.on)) / 86_400_000 > FRESH_DAYS;
+  return {
+    ...company,
+    worldwide_hiring: {
+      ...wh, status, confidence: old ? 'medium' : 'high',
+      basis: `${says}${v.regions?.length ? `: ${v.regions.join(', ')}` : ''}. Checked on ${v.on}. Each role can still say otherwise.`,
+      source_last_updated: v.on, evidence_checked_on: v.on, borderless_verified_on: v.on,
+      evidence: [{ url: v.url, source_name: 'The company’s own page', source_type: 'company_page', region_text: v.quote, source_updated_at: v.on }, ...(wh.evidence ?? [])],
     },
     data_quality_flags: (company.data_quality_flags ?? []).filter((f) => !EVIDENCE_FLAGS.has(f)),
   };
@@ -94,7 +119,9 @@ export async function addedCompanies(db) {
 
 /** Loads the files and the owner's edits into the database. */
 export async function syncAll(db) {
-  const merged = applyEdits(readSeed(), readJobBoards(), await loadEdits(db));
+  // Checks of companies' own pages first: the owner's word goes over them.
+  const checks = readVerifications(), seed = readSeed().map((c) => (Object.hasOwn(checks, c.id) ? withVerification(c, checks[c.id]) : c));
+  const merged = applyEdits(seed, readJobBoards(), await loadEdits(db));
   // The server's own copy of the list may hold boards found before a rule or correction changed.
   merged.jobBoards = ownEntries(merged.companies, merged.jobBoards, readOverrides());
   // Companies Borderless leaves out by rule or by hand are handled like removed ones.
