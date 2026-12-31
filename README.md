@@ -2,11 +2,21 @@
 
 Counted from `runs.jsonl` on 2026-12-31. Nothing here is written by hand.
 
-- **0 runs** on 0 failing job boards, 0 of them started by the schedule.
-- **0 found to have moved**, 0 of those with proof that plain code confirmed; 0 became a draft pull request.
-- **0 judged by the owner:** 0 accepted, 0 changed, 0 rejected. 0 not judged yet.
+- **10 runs** on 10 failing job boards, 0 of them started by the schedule.
+- **2 found to have moved**, 0 of those with proof that plain code confirmed; 0 became a draft pull request.
+- **0 judged by the owner:** 0 accepted, 0 changed, 0 rejected. 10 not judged yet.
 - **Evals:** 6 of 6 cases pass on the current version (6 case runs so far).
-- **Cost:** $0.39 in all, evals included.
+- **Cost:** $0.70 in all, evals included; $0.04 on average for a run that used Claude.
 
 | Run | Started by | Company | Verdict | Result | Model | Cost | Owner |
 |---|---|---|---|---|---|---|---|
+| 202612310307-10 | label | nvidia | temporary | diagnosed | none | $0.00 |  |
+| 202612310307-9 | label | concentrix | recovered | diagnosed | none | $0.00 |  |
+| 202612310307-8 | label | marco-polo | gone | diagnosed | claude-opus-5-5 | $0.03 |  |
+| 202612310307-7 | label | treasury-prime | unsupported (Kula) | diagnosed | claude-opus-5-5 | $0.04 |  |
+| 202612310307-6 | label | swiftsku | unsupported (Zoho Recruit) | diagnosed | claude-opus-5-5 | $0.04 |  |
+| 202612310307-5 | label | pandadoc | moved (ashby:pandadoc) | diagnosed | claude-opus-5-5 | $0.02 |  |
+| 202612310307-4 | label | nuit-e | moved (ashby:nuitee) | diagnosed | claude-opus-5-5 | $0.03 |  |
+| 202612310307-3 | label | apollo-agriculture | gone | diagnosed | claude-opus-5-5 | $0.04 |  |
+| 202612310307-2 | label | sfox | gone | diagnosed | claude-opus-5-5 | $0.04 |  |
+| 202612310307-1 | label | deel | unsupported (Deel's own careers site (deel.com/careers)) | diagnosed | claude-opus-5-5 | $0.07 |  |
