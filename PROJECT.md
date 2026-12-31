@@ -590,4 +590,4 @@ git clone --depth 1 https://github.com/remoteintech/remote-jobs.git /tmp/remote-
 python3 -I scripts/build_companies.py data/global_hiring_companies.csv /tmp/remote-jobs/src/companies "$(git -C /tmp/remote-jobs rev-parse HEAD)" companies.json
 ```
 
-The input CSV is kept unchanged at `data/global_hiring_companies.csv`. For identical output, check out Remote In Tech commit `ebdcfc75ef3f763a56bc0c5503c44ece3e9a4beb` instead of the latest. Requires Python 3 and PyYAML. Duplicate merges and related-entity notes are hand-reviewed lists inside the script.
+The input CSV is kept unchanged at `data/global_hiring_companies.csv`. For identical output, check out Remote In Tech commit `ebdcfc75ef3f763a56bc0c5503c44ece3e9a4beb` instead of the latest, and add the day it was made, `2026-12-15`, as a last argument (the default is today). Requires Python 3 and PyYAML. Duplicate merges and related-entity notes are hand-reviewed lists inside the script.
