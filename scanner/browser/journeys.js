@@ -812,7 +812,7 @@ journey('accessibility: the main views and the plain pages pass the automatic ch
   await splitter.focus();
   await page.keyboard.press('ArrowLeft');
   assert.ok(Number(await splitter.getAttribute('aria-valuenow')) > width, 'the splitter says how far it is');
-  for (const p of ['about', 'features', 'quality', 'privacy', 'terms', 'visualize', 'wiring']) {
+  for (const p of ['about', 'features', 'quality', 'privacy', 'terms', 'visualize', 'wiring', 'backend']) {
     await page.goto(`${fx.base}/${p}`);
     await accessible(page, p);
   }
@@ -1429,6 +1429,28 @@ journey('the map: point at a part, keep it open, follow a path, and use it with 
   await phone.page.goto(`${fx.base}/wiring`);
   await phone.page.locator('.w-part', { hasText: 'Your key' }).click();
   await phone.page.locator('#about-part').getByText('Every AI request starts here').waitFor();
+  assert.equal(await phone.page.evaluate(() => document.documentElement.scrollWidth), 390);
+  await clean(phone.problems);
+});
+
+journey('the backend map: follow a HiringCafe search from the key to the tables, and see what a table holds', async () => {
+  const { page, problems } = await app();
+  await page.goto(`${fx.base}/wiring`);
+  await page.getByRole('navigation', { name: 'Which map' }).getByRole('link', { name: 'Backend' }).click();
+  await page.waitForURL('**/backend');
+  const panel = page.locator('#about-part');
+  await page.getByRole('button', { name: 'The owner searches HiringCafe' }).click();
+  await panel.getByText('What reaches PostgreSQL is a count').waitFor();
+  await panel.getByText('INSERT INTO employer_candidates').waitFor();
+  assert.equal(await page.locator('.w-num').count(), await panel.locator('ol li').count());
+  await page.keyboard.press('Escape');
+  await page.locator('[data-id=t-jobs]').click();
+  await panel.getByText('posting_events', { exact: true }).waitFor();
+  await clean(problems);
+  const phone = await app({ width: 390, height: 844 });
+  await phone.page.goto(`${fx.base}/backend`);
+  await phone.page.locator('[data-id=idb]').click();
+  await phone.page.locator('#about-part').getByText('a file on your computer').waitFor();
   assert.equal(await phone.page.evaluate(() => document.documentElement.scrollWidth), 390);
   await clean(phone.problems);
 });

@@ -6,7 +6,7 @@
 
 Borderless reads the job boards and careers pages of a few hundred remote-first companies every hour and shows who is hiring, what kind of roles, and how that changes month by month. Employers with no openings stay on the list.
 
-**[borderless.cyclebyte.dev](https://borderless.cyclebyte.dev)** · [Features](https://borderless.cyclebyte.dev/features) · [How it is wired](https://borderless.cyclebyte.dev/wiring) · [About](https://borderless.cyclebyte.dev/about) · [Privacy](https://borderless.cyclebyte.dev/privacy) · [Take the tour](https://borderless.cyclebyte.dev/?tour)
+**[borderless.cyclebyte.dev](https://borderless.cyclebyte.dev)** · [Features](https://borderless.cyclebyte.dev/features) · [How it is wired](https://borderless.cyclebyte.dev/wiring) · [The backend](https://borderless.cyclebyte.dev/backend) · [About](https://borderless.cyclebyte.dev/about) · [Privacy](https://borderless.cyclebyte.dev/privacy) · [Take the tour](https://borderless.cyclebyte.dev/?tour)
 
 `Free` · `No AI required` · `No tracking` · `Open source (MIT)`
 
