@@ -15,6 +15,7 @@ export const FAKE: Record<string, string> = {
   'trust-wallet': 'Vaultkey', coinmarketcap: 'Ledgerview', alpaca: 'Quarry Markets', superside: 'Studio Cove',
   '20four7va': 'Roundclock Assist', nibiru: 'Starfold', abstractops: 'Plainops',
 };
+const BASE = process.argv[2] ?? 'https://borderless.cyclebyte.dev';
 const OUT = new URL('../BorderlessPulse/DemoData/', import.meta.url);
 // The default watchlist (gitlab, automattic, zapier), a large employer, a region-restricted
 // one, careers-page and untracked ones, and boards with worldwide roles, some with ATS warnings.
