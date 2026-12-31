@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 // Bumps the app's version in web/version.js, the one the bottom bar and the plain pages show.
 //
-//   node scripts/bump-version.mjs patch   fixes                          1.2.3 -> 1.2.4
-//   node scripts/bump-version.mjs minor   new features                   1.2.3 -> 1.3.0
-//   node scripts/bump-version.mjs major   breaks saved data or links     1.2.3 -> 2.0.0
+//   node scripts/bump-version.mjs patch   fixes, wording, design, pages about the project   1.2.3 -> 1.2.4
+//   node scripts/bump-version.mjs minor   something new that a job seeker would use       1.2.3 -> 1.3.0
+//   node scripts/bump-version.mjs major   breaks saved data or links                      1.2.3 -> 2.0.0
+//
+// When in doubt, patch. Numbers do not stop at 9: 1.2.10 follows 1.2.9.
 //
 // RELEASED becomes today's date (UTC). Every pull request that changes the app needs exactly one
 // bump from the version on its base branch; CI checks it (.github/scripts/version-check.mjs).
@@ -45,7 +47,7 @@ export function readVersion(src) {
 if (import.meta.url === `file://${process.argv[1]}`) {
   const kind = process.argv[2];
   if (!KINDS.includes(kind)) {
-    console.error('Usage: node scripts/bump-version.mjs major|minor|patch');
+    console.error('Usage: node scripts/bump-version.mjs patch|minor|major\n  patch  fixes, wording, design, pages about the project\n  minor  something new that a job seeker would use\n  major  breaks saved data or links');
     process.exit(2);
   }
   const src = fs.readFileSync(FILE, 'utf8');
