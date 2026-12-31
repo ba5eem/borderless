@@ -399,7 +399,7 @@ export function createServer(db, { webDir = WEB_DIR, auth = createAuth(db), admi
       if (typeof body.email !== 'string' || body.email.length > 254 || !/^[^@\s]+@[^@\s]+$/.test(body.email.trim())) throw new HttpError(400, 'Enter an email address');
       await auth.requestCode(body.email);
       // The same reply for every address, so the form never tells which one is the owner's.
-      return send(200, { ok: true, message: 'If that address may sign in, a code is on its way. It works for 10 minutes.' });
+      return send(200, { ok: true, message: 'If that address may sign in, a code is on its way. It works for 10 minutes. If you asked a moment ago, use the code you already have.' });
     }
     if (p === '/api/auth/verify' && write) {
       if (!authLimit(clientIp(req))) throw new HttpError(429, 'Too many tries. Wait a few minutes.');

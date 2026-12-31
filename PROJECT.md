@@ -506,7 +506,7 @@ Storage and the key:
 - Only the owner signs in. Visitors never need to.
 - The owner's email address is in the server's config file, not the database.
 - Codes are sent through **Resend** (DigitalOcean blocks outgoing mail ports, and the owner already has Resend). The cyclebyte.dev domain needs Resend's SPF/DKIM records.
-- 6-digit code, valid 10 minutes, single use, stored only as a hash. Five wrong tries cancels it; requests per hour are capped.
+- 6-digit code, valid 10 minutes, single use, stored only as a hash. Five wrong tries cancels it; asking again resends the code that still works, at most once a minute and twice per code.
 - Every address gets the same "check your inbox" reply, so the form never reveals which address is the admin.
 - A successful code sets a ~30-day `HttpOnly`, `Secure`, `SameSite=Strict` session cookie, with "sign out everywhere".
 - Passkeys (Touch ID) can be added later.
@@ -559,7 +559,7 @@ Code and table descriptions: [`scanner/README.md`](./scanner/README.md). Measure
    - Export and import everything (optionally with the key) as one JSON file; clear results. Nothing personal is sent to the server.
    - Tested with Claude mocked in a browser: the full run, persistence across a reload with no repeat calls, no CSP violations, no requests to other hosts. Not yet run against the real API. The first run over today's ~3,800 filtered roles is estimated at about $15 (mostly Sonnet); later visits only pay for new roles.
 6. **Owner sign-in and admin.** *Built 2026-12-15; sign-in works once the Resend settings are on the droplet.* Emailed codes through Resend, sessions, rescan, add/remove company, fix labels, label write-back.
-   - Sign-in as in §15.5: codes stored as salted hashes, at most five sent an hour, the same reply for every address (sent before the email goes out, so the slow email call does not show in its timing), a `__Host-` session cookie, and writes accepted only as JSON from this site's own pages. Sessions list the browser name only.
+   - Sign-in as in §15.5: codes stored as salted hashes, a working code sent again rather than replaced, the same reply for every address (sent before the email goes out, so the slow email call does not show in its timing), a `__Host-` session cookie, and writes accepted only as JSON from this site's own pages. Sessions list the browser name only.
    - Admin: rescan everything or one company in the background (one scan at a time; the scheduled scan waits for one the owner started); add a company, which finds its job board, loads it and scans it at once; re-check a company's job board; remove a company (history kept) and restore it; record the owner's own check of a company's worldwide status (`high` confidence needs the careers page or a job post as evidence, §11), and undo it; correct one role's worldwide label. Every change is logged.
    - Catalog changes live in the `company_edits` table and are applied on top of `companies.json` and `data/job_boards.json` at every reload, so the hourly job keeps them. The weekly re-check covers added companies too.
    - Label write-back: while the owner is signed in, the browser sends its new Claude worldwide checks to the server after each run (only checks made from the posting's current text). Every visitor's browser then uses them instead of paying again; the owner's corrections replace Claude's. Labels carry a prompt version (`ww-1`), so changing the prompt starts afresh.

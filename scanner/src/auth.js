@@ -2,15 +2,22 @@
 //
 // Only the owner signs in. Their address is ADMIN_EMAIL in the server's config file, never in
 // the database. Every address gets the same reply, so the form does not reveal which one is
-// the owner's. Codes: 6 digits, 10 minutes, single use, five wrong tries cancel it; at most
-// a few are sent per hour. A correct code starts a 30-day session in an HttpOnly, Secure,
+// the owner's. Codes: 6 digits, 10 minutes, single use, five wrong tries cancel it. Asking again
+// sends the code that still works, at most once a minute and twice in all, so nobody who knows the
+// address can use up the owner's codes or replace them (#275). A correct code starts a 30-day session in an HttpOnly, Secure,
 // SameSite=Strict cookie. Codes and session tokens are stored only as hashes.
 
 import crypto from 'node:crypto';
 
 export const CODE_MINUTES = 10;
 export const CODE_TRIES = 5;
-export const CODES_PER_HOUR = 5;
+export const SENDS_PER_CODE = 2;
+/**
+ * Minutes from one email to the next, by how many codes wrong tries have used up in the last hour.
+ * It grows, so waiting a minute does not buy endless guesses, and stops at 15, so it never keeps
+ * the owner out for long.
+ */
+export const waitMinutes = (burned) => Math.min(15, 2 ** Math.max(0, burned - 1));
 export const SESSION_DAYS = 30;
 const SEEN_EVERY_MS = 10 * 60_000;
 
@@ -79,6 +86,10 @@ const AUTH_CODE_LOCK = 4_202_603;
 
 export function createAuth(db, { ownerEmail = process.env.ADMIN_EMAIL, mailer = resendMailer(), log = console.error } = {}) {
   const owner = normalEmail(ownerEmail);
+  // Codes are worked out from their salt with a key only this process has, so one can be sent again
+  // while the database keeps only its hash.
+  const codeKey = crypto.randomBytes(32);
+  const codeFor = (salt) => String(crypto.createHmac('sha256', codeKey).update(salt).digest().readUIntBE(0, 6) % 1_000_000).padStart(6, '0');
 
   /**
    * Asks for a code. Always resolves the same way whatever the address; the email, when one
@@ -87,29 +98,42 @@ export function createAuth(db, { ownerEmail = process.env.ADMIN_EMAIL, mailer = 
   async function requestCode(email) {
     const client = await db.connect();
     let code = null;
-    let capped = false;
     try {
       await client.query('BEGIN');
       await client.query('SELECT pg_advisory_xact_lock($1)', [AUTH_CODE_LOCK]);
       // Asked for every address, so the owner's request is not the only one that touches the database.
-      const { rows: [{ n }] } = await client.query(`SELECT count(*)::int AS n FROM login_codes WHERE created_at > now() - interval '1 hour'`);
+      // Only codes since the last sign-in count: whoever signed in had the owner's inbox.
+      const { rows: [past] } = await client.query(
+        `SELECT count(*) FILTER (WHERE attempts >= $1 AND created_at > now() - interval '1 hour')::int AS burned,
+                (extract(epoch FROM now() - max(sent_at)) / 60)::float AS since
+           FROM login_codes WHERE id > coalesce((SELECT max(id) FROM login_codes WHERE used_at IS NOT NULL), 0)`, [CODE_TRIES],
+      );
+      const { rows: [live] } = await client.query(
+        `SELECT id, salt, code_hash, sends FROM login_codes
+          WHERE used_at IS NULL AND cancelled_at IS NULL AND expires_at > now() ORDER BY id DESC LIMIT 1`,
+      );
       if (!owner || normalEmail(email) !== owner) {
         await client.query('COMMIT');
         return { sent: false };
       }
-      if (n >= CODES_PER_HOUR) {
-        capped = true;
+      // A code this process cannot work out again was made before a restart: it is replaced below.
+      const again = live && sameText(sha256(live.salt + codeFor(live.salt)), live.code_hash);
+      if ((past.since !== null && past.since < waitMinutes(past.burned)) || (again && live.sends >= SENDS_PER_CODE)) {
         await client.query('COMMIT');
-        return { sent: false, capped };
+        return { sent: false, waiting: true };
       }
-      code = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
-      const salt = crypto.randomBytes(16).toString('hex');
-      // A new code replaces any earlier one.
-      await client.query('UPDATE login_codes SET cancelled_at = now() WHERE used_at IS NULL AND cancelled_at IS NULL');
-      await client.query(
-        `INSERT INTO login_codes (salt, code_hash, expires_at) VALUES ($1, $2, now() + make_interval(mins => $3))`,
-        [salt, sha256(salt + code), CODE_MINUTES],
-      );
+      if (again) {
+        code = codeFor(live.salt);
+        await client.query('UPDATE login_codes SET sent_at = now(), sends = sends + 1, expires_at = now() + make_interval(mins => $2) WHERE id = $1', [live.id, CODE_MINUTES]);
+      } else {
+        const salt = crypto.randomBytes(16).toString('hex');
+        code = codeFor(salt);
+        await client.query('UPDATE login_codes SET cancelled_at = now() WHERE used_at IS NULL AND cancelled_at IS NULL');
+        await client.query(
+          `INSERT INTO login_codes (salt, code_hash, expires_at) VALUES ($1, $2, now() + make_interval(mins => $3))`,
+          [salt, sha256(salt + code), CODE_MINUTES],
+        );
+      }
       await client.query('COMMIT');
     } catch (err) {
       await client.query('ROLLBACK').catch(() => {});
