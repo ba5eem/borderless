@@ -20,6 +20,7 @@ Install: [README.md, Run it yourself](../README.md#run-it-yourself) (local or Do
       that breaks saved data or links. It also sets `RELEASED` to today. CI's *Version bumped* check fails a pull request
       that forgets, or skips a step. The version shows in the app's bottom bar, the phone footer and the plain pages' footers.
 - [ ] **The map.** A new part of the code is on `/wiring` too (`web/wiring-data.js`), and a new route, table or outside service on `/backend` (`web/backend-data.js`).
+- [ ] **Quality page.** `node scripts/quality.mjs` counts the GitHub issues again and rewrites `/quality`; the test counts on it are typed by hand.
 - [ ] **Evals.** `npm run eval -- --check` in `scanner/`: a prompt that changed has been run again ([EVALS.md](EVALS.md)).
 - [ ] **Features page.** `web/features.html` lists what this release adds, and its dated numbers (companies, role types,
       themes, games) match README.md.

@@ -148,6 +148,8 @@ html, body { overflow-x: clip; }
 .tl rect.b { rx: 1.5; }
 .tl rect.b:hover { fill: var(--fg); }
 .w0 { --w: var(--blue); } .w1 { --w: var(--c-pd); } .w2 { --w: var(--c-sup); } .w3 { --w: var(--red); } .w4 { --w: var(--green); } .w5 { --w: var(--f0); }
+.w6 { --w: var(--gold); } .w7 { --w: var(--red); } .w8 { --w: var(--blue); } .w9 { --w: var(--c-sup); } .w10 { --w: var(--c-pd); } .w11 { --w: var(--green); }
+.tl .gl.gap { stroke: var(--mut); stroke-dasharray: 3 4; } .tl rect.b.open { opacity: .6; }
 .tl rect.b, .wv i { fill: var(--w); background: var(--w); }
 .tl-tip { min-height: 1.6em; font-size: 14px; color: var(--fg2); margin: 10px 0 0; }
 .tl-tip a { color: var(--blue); }
