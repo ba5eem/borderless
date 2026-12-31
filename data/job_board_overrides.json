@@ -1,6 +1,7 @@
 {
   "about": "Hand-checked corrections for scanner/src/cli.js discover. add: confirmed boards (mostly name guesses whose postings do not mention the company domain). remove: boards linked from a company's page that belong to someone else or duplicate another entry. reject: name guesses that turned out to be a different company. Reviewed 2026-12-15 by reading each board's postings. Boards owned by a parent company (Gatsby to Netlify, Slack to Salesforce, SimpleTexting to Sinch, Kona to 15Five and similar) are kept on purpose: the company's own careers page sends applicants there.",
   "companies": {
+    "nuit-e": {"add":[{"platform":"ashby","token":"nuitee","note":"Moved from greenhouse:nuitee; the owner looked at the board and accepted run 202612310307-4; checked 2026-12-31 by the maintenance loop"}],"remove":["greenhouse:nuitee"]},
     "pandadoc": {"add":[{"platform":"ashby","token":"pandadoc","note":"Moved from greenhouse:pandadoc; the owner looked at the board and accepted run 202612310307-5; checked 2026-12-31 by the maintenance loop"}],"remove":["greenhouse:pandadoc"]},
     "vitvio": { "add": [{ "platform": "ashby", "token": "vitvio", "note": "Postings describe VitVio, the operating room software; checked 2026-12-31" }] },
     "90-seconds": { "add": [{ "platform": "lever", "token": "90seconds", "note": "Postings describe 90 Seconds, the video creation platform" }] },
