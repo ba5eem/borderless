@@ -11,6 +11,7 @@ Counted from `runs.jsonl` on 2026-12-31. Nothing here is written by hand.
 
 | Run | Started by | Company | Verdict | Result | Model | Cost | Owner |
 |---|---|---|---|---|---|---|---|
+| 202612310321-1 | owner accepted | pandadoc | moved (ashby:pandadoc) | ready | none | $0.00 |  |
 | 202612310307-10 | label | nvidia | temporary | diagnosed | none | $0.00 |  |
 | 202612310307-9 | label | concentrix | recovered | diagnosed | none | $0.00 |  |
 | 202612310307-8 | label | marco-polo | gone | diagnosed | claude-opus-5-5 | $0.03 |  |
