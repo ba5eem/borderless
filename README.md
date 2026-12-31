@@ -5,7 +5,7 @@ Counted from `runs.jsonl` on 2026-12-31. Nothing here is written by hand.
 - **10 runs** on 10 failing job boards, 0 of them started by the schedule.
 - **2 found to have moved**, 0 of those with proof that plain code confirmed.
 - **1 draft pull requests**, 1 of them after the owner confirmed the board by hand: 1 merged as proposed, 0 merged with changes, 0 closed.
-- **1 judged by the owner:** 1 accepted, 0 changed, 0 rejected. 9 not judged yet.
+- **2 judged by the owner:** 2 accepted, 0 changed, 0 rejected. 8 not judged yet.
 - **Evals:** 6 of 6 cases pass on the current version (24 case runs so far).
 - **Cost:** $0.93 in all, evals included; $0.04 on average for a run that used Claude.
 
@@ -19,7 +19,7 @@ Counted from `runs.jsonl` on 2026-12-31. Nothing here is written by hand.
 | 202612310307-7 | label | treasury-prime | unsupported (Kula) | diagnosed | claude-opus-5-5 | $0.04 |  |
 | 202612310307-6 | label | swiftsku | unsupported (Zoho Recruit) | diagnosed | claude-opus-5-5 | $0.04 |  |
 | 202612310307-5 | label | pandadoc | moved (ashby:pandadoc) | diagnosed | claude-opus-5-5 | $0.02 | accepted |
-| 202612310307-4 | label | nuit-e | moved (ashby:nuitee) | diagnosed | claude-opus-5-5 | $0.03 |  |
+| 202612310307-4 | label | nuit-e | moved (ashby:nuitee) | diagnosed | claude-opus-5-5 | $0.03 | accepted |
 | 202612310307-3 | label | apollo-agriculture | gone | diagnosed | claude-opus-5-5 | $0.04 |  |
 | 202612310307-2 | label | sfox | gone | diagnosed | claude-opus-5-5 | $0.04 |  |
 | 202612310307-1 | label | deel | unsupported (Deel's own careers site (deel.com/careers)) | diagnosed | claude-opus-5-5 | $0.07 |  |
