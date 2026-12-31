@@ -1,9 +1,10 @@
 # ATS scanner
 
 The résumé scanner from Éleve (`ba5eem/eleve`, `ats-scanner/src`, commit 2a196c1), copied here when
-Éleve was retired (#288). It is plain code with fixed rules: no AI, no network, the same answer every
-time. Borderless uses `analyze()` from [`../../ats-worker.js`](../../ats-worker.js) to score a customized résumé.
-Only the files `analyze.js` needs are here; the command line, the scanner's own app and its tests stay in the Éleve repository.
+Éleve was retired (#288), and turned into TypeScript here on 2026-12-31. This is the copy to change;
+the one in Éleve stays JavaScript. It is plain code with fixed rules: no AI, no network, the same answer every
+time. Borderless uses `analyze()` from [`../../ats-worker.ts`](../../ats-worker.ts) to score a customized résumé.
+Only the files `analyze.ts` needs are here; the command line, the scanner's own app and its tests stay in the Éleve repository.
 
 - Code: MIT, see [LICENSE](LICENSE).
 - `data/linguist.json`: from GitHub Linguist's `languages.yml`, MIT.

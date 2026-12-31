@@ -1,7 +1,7 @@
 import XCTest
 
 /// What the UI tests share: launching the app on the bundled demo data (DemoData, written by
-/// ios/scripts/gen-demo-data.mjs) with nothing saved, finding things by what they say, and
+/// ios/scripts/gen-demo-data.ts) with nothing saved, finding things by what they say, and
 /// keeping screenshots. On demo data the app keeps its watchlist, marks and profile apart from
 /// yours (Launch.swift), so running these on your own phone leaves your data alone.
 ///

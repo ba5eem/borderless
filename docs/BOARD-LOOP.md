@@ -30,7 +30,7 @@ A case passes on the first try or on both of two more. Any change to the prompt,
 schedule and drafts wait until all pass.
 
 **Corrections.** `/loop accept|change|reject <run> <why>` on issue #270, or merging, changing or closing the draft. After a
-change or rejection the loop only looks, until that run is an eval case: `node loop/record.js` with `--from <run>`, in `scanner/`.
+change or rejection the loop only looks, until that run is an eval case: `node loop/record.ts` with `--from <run>`, in `scanner/`.
 
 **Log.** Every run: what started it, model, tokens, cost, result, proof and the owner's answer, on the branch
 [`loop-log`](https://github.com/ba5eem/borderless/tree/loop-log), with a summary counted from it.

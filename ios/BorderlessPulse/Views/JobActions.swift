@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The actions on a role, the same as the web app's (web/jobui.js jobActions, #186):
+/// The actions on a role, the same as the web app's (web/jobui.ts jobActions, #186):
 /// Apply, Read, Save, Prep, Mark applied, Report, Hide.
 struct JobActions: View {
     @Environment(AppStore.self) private var store
@@ -47,13 +47,13 @@ struct JobActions: View {
         if let u, u.hasPrefix("http"), let link = URL(string: u) { openURL(link) }
     }
 
-    // Keep in step with REASONS in web/report.js.
+    // Keep in step with REASONS in web/report.ts.
     static let reasons: [(String, String)] = [
         ("hybrid", "Hybrid"), ("onsite", "Office or on-site"), ("country_limited", "Remote, but one country or region only"),
         ("closed", "Closed or dead link"), ("duplicate", "Duplicate"), ("not_a_job", "Not a real job"),
         ("wrong_category", "Wrong role type"), ("other", "Something else"),
     ]
-    /// A pre-filled GitHub issue (web/report.js issueLink), and the role is hidden as in the web app.
+    /// A pre-filled GitHub issue (web/report.ts issueLink), and the role is hidden as in the web app.
     private func report(_ reason: String) {
         let label = Self.reasons.first { $0.0 == reason }?.1 ?? reason
         let code: (String) -> String = { "`" + $0.replacingOccurrences(of: "`", with: "'") + "`" }

@@ -1,0 +1,241 @@
+// What the browser journeys run on (#145): a throwaway database with the synthetic fixture, this
+// server started in-process, and Chromium through Playwright. Nothing leaves the machine:
+//
+//   - every request a page makes to anywhere but this server is refused and recorded, so a test
+//     fails if the app reaches for a third party (Claude, GitHub, a job board);
+//   - GitHub issue filing goes to a stub that records the issue (no token, no real post);
+//   - the owner's sign-in code is captured from a stub mailer (no email is sent);
+//   - the browser's clock is fixed at the fixture's morning (fixture.ts NOW).
+//
+// Playwright is not a dependency of the scanner: it is used from a global install
+// (npm install -g playwright@<version>; CI pins the version in .github/workflows/test.yml).
+
+import { createRequire } from 'node:module';
+import { execSync } from 'node:child_process';
+import path from 'node:path';
+import type { AddressInfo } from 'node:net';
+import pg from 'pg';
+import { connect, migrate } from '../src/db.ts';
+import { createServer } from '../src/server.ts';
+import { createAuth } from '../src/auth.ts';
+import { createReports } from '../src/reports.ts';
+import { seedFixture, NOW } from './fixture.ts';
+import { buildWeb } from '../../scripts/build-web.ts';
+
+// The part of Playwright's API the journeys use. Its own types come with a global install, which the
+// type check cannot count on.
+interface Timeout { timeout?: number }
+interface ByText { exact?: boolean }
+interface HasText { hasText?: string | RegExp }
+export interface Box { x: number; y: number; width: number; height: number }
+interface FilePayload { name: string; mimeType: string; buffer: Buffer }
+interface Finders {
+  locator(selector: string, options?: HasText): Locator;
+  getByRole(role: string, options?: ByText & { name?: string | RegExp; includeHidden?: boolean; level?: number }): Locator;
+  getByText(text: string | RegExp, options?: ByText): Locator;
+  getByLabel(text: string | RegExp, options?: ByText): Locator;
+}
+export interface Locator extends Finders {
+  first(): Locator;
+  last(): Locator;
+  nth(index: number): Locator;
+  or(other: Locator): Locator;
+  filter(options: HasText): Locator;
+  all(): Promise<Locator[]>;
+  count(): Promise<number>;
+  waitFor(options?: Timeout & { state?: 'attached' | 'detached' | 'visible' | 'hidden' }): Promise<void>;
+  click(options?: Timeout & { position?: { x: number; y: number } }): Promise<void>;
+  check(): Promise<void>;
+  fill(value: string): Promise<void>;
+  focus(): Promise<void>;
+  hover(): Promise<void>;
+  press(key: string): Promise<void>;
+  scrollIntoViewIfNeeded(): Promise<void>;
+  selectOption(value: string | { label?: string; value?: string }): Promise<string[]>;
+  setInputFiles(files: string | FilePayload | FilePayload[]): Promise<void>;
+  allInnerTexts(): Promise<string[]>;
+  innerText(): Promise<string>;
+  textContent(): Promise<string | null>;
+  inputValue(): Promise<string>;
+  getAttribute(name: string): Promise<string | null>;
+  boundingBox(): Promise<Box | null>;
+  isDisabled(): Promise<boolean>;
+  isEnabled(): Promise<boolean>;
+  isVisible(): Promise<boolean>;
+  screenshot(options?: { path?: string }): Promise<Buffer>;
+  evaluate<R, E extends Element = HTMLElement>(fn: (el: E) => R | Promise<R>): Promise<R>;
+  evaluateAll<R, E extends Element = HTMLElement>(fn: (els: E[]) => R | Promise<R>): Promise<R>;
+}
+export interface Request { url(): string; method(): string; headers(): Record<string, string>; postData(): string | null; postDataJSON(): any }
+export interface Response { status(): number; json(): Promise<any> }
+export interface Fulfill { status?: number; contentType?: string; headers?: Record<string, string>; body?: string; json?: unknown; response?: Response }
+export interface Route {
+  request(): Request;
+  fetch(): Promise<Response>;
+  continue(): Promise<void>;
+  fallback(): Promise<void>;
+  abort(errorCode?: string): Promise<void>;
+  fulfill(options: Fulfill): Promise<void>;
+}
+export interface Dialog { type(): string; message(): string; accept(promptText?: string): Promise<void> }
+export interface Download { suggestedFilename(): string; path(): Promise<string>; saveAs(path: string): Promise<void> }
+interface CDPSession { send(method: string, params?: Record<string, unknown>): Promise<any>; detach(): Promise<void> }
+type RouteHandler = (route: Route) => unknown;
+export interface Page extends Finders {
+  keyboard: { press(key: string): Promise<void>; type(text: string): Promise<void> };
+  mouse: { click(x: number, y: number): Promise<void>; move(x: number, y: number, options?: { steps?: number }): Promise<void>; down(): Promise<void>; up(): Promise<void> };
+  context(): Context;
+  goto(url: string, options?: { waitUntil?: 'commit' | 'load' }): Promise<Response | null>;
+  goBack(): Promise<Response | null>;
+  reload(): Promise<Response | null>;
+  close(): Promise<void>;
+  url(): string;
+  evaluate<R>(fn: () => R | Promise<R>): Promise<R>;
+  evaluate<R, const A>(fn: (arg: A) => R | Promise<R>, arg: A): Promise<R>;
+  route(url: string | RegExp, handler: RouteHandler): Promise<void>;
+  unroute(url: string | RegExp): Promise<void>;
+  screenshot(options?: { path?: string; fullPage?: boolean }): Promise<Buffer>;
+  setDefaultTimeout(ms: number): void;
+  setViewportSize(size: { width: number; height: number }): Promise<void>;
+  waitForTimeout(ms: number): Promise<void>;
+  addInitScript(script: () => void): Promise<void>;
+  waitForURL(url: string | RegExp | ((url: URL) => boolean)): Promise<void>;
+  waitForEvent(event: 'download'): Promise<Download>;
+  waitForEvent(event: 'load'): Promise<Page>;
+  on(event: 'pageerror', fn: (err: Error) => void): void;
+  on(event: 'console', fn: (message: { type(): string; text(): string }) => void): void;
+  on(event: 'request', fn: (request: Request) => void): void;
+  on(event: 'dialog', fn: (dialog: Dialog) => void): void;
+}
+export interface Cookie { name: string; value: string; url: string }
+export interface Context {
+  clock: { setFixedTime(time: Date): Promise<void> };
+  addCookies(cookies: Cookie[]): Promise<void>;
+  newPage(): Promise<Page>;
+  newCDPSession(page: Page): Promise<CDPSession>;
+  pages(): Page[];
+  route(url: string | RegExp, handler: RouteHandler): Promise<void>;
+  unroute(url: string | RegExp): Promise<void>;
+  on(event: 'page', fn: (page: Page) => void): void;
+  waitForEvent(event: 'page'): Promise<Page>;
+  setDefaultTimeout(ms: number): void;
+  close(): Promise<void>;
+}
+export interface Browser { newContext(options?: Record<string, unknown>): Promise<Context>; close(): Promise<void> }
+export interface Playwright { chromium: { launch(options?: { channel?: string; args?: string[] }): Promise<Browser> } }
+
+/** An issue as it was sent to GitHub, with the number it got. */
+export interface FiledIssue { number: number; title: string; body: string; labels: string[] }
+/** What went wrong on a journey's pages, and what they asked for outside this server. */
+export interface Problems { errors: string[]; outside: string[] }
+export interface AppOptions { width?: number; height?: number; kv?: Record<string, unknown> | null; cookie?: Cookie | null; hash?: string }
+export type Fixture = Awaited<ReturnType<typeof startFixture>>;
+
+const require = createRequire(import.meta.url);
+export function loadPlaywright(): Playwright {
+  try { return require('playwright'); } catch { /* not installed here: try the global one */ }
+  try { return require(path.join(execSync('npm root -g', { encoding: 'utf8' }).trim(), 'playwright')); } catch {
+    throw new Error('Playwright is not installed. Run: npm install -g playwright && npx playwright install chromium');
+  }
+}
+
+export const OWNER = 'owner@example.test';
+export const REPO = 'example/borderless';
+
+/** A stand-in for api.github.com: files issues into `filed`, finds none when asked. */
+function fakeGitHub(filed: FiledIssue[]) {
+  return async (url: string | URL | globalThis.Request, init: RequestInit = {}) => {
+    const u = new URL(url as string);
+    if (u.hostname !== 'api.github.com') throw new Error(`unexpected request to ${u.hostname}`);
+    const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+    if ((init.method ?? 'GET') === 'GET') return json(200, []);
+    const body = JSON.parse(init.body as string);
+    const number = 1000 + filed.length;
+    filed.push({ number, ...body });
+    return json(201, { number, html_url: `https://github.com/${REPO}/issues/${number}` });
+  };
+}
+
+/** Makes the database, seeds it and starts the server. Returns what the journeys need. */
+export async function startFixture(url = process.env.DATABASE_URL) {
+  const dbName = `borderless_browser_${process.pid}`;
+  const admin = new pg.Client({ connectionString: url });
+  await admin.connect();
+  await admin.query(`DROP DATABASE IF EXISTS ${dbName}`);
+  await admin.query(`CREATE DATABASE ${dbName}`);
+  const u = new URL(url!);
+  u.pathname = `/${dbName}`;
+  const db = connect(u.toString());
+  await migrate(db);
+  const { markBefore } = await seedFixture(db);
+  await buildWeb(); // what the server serves
+
+  const codes: string[] = [], filed: FiledIssue[] = [];
+  const auth = createAuth(db, { ownerEmail: OWNER, mailer: async ({ code }) => { codes.push(code); }, log: () => {} });
+  const reports = createReports(db, { token: 'stub', repo: REPO, fetchFn: fakeGitHub(filed), log: () => {} });
+  const server = createServer(db, { auth, reports, secureCookie: false });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+  /** Signs the owner in through the real code flow, once: the server limits sign-ins. Returns the session cookie for a browser. */
+  let cookie: Promise<Cookie> | null = null;
+  const ownerCookie = () => (cookie ??= signIn());
+  async function signIn(): Promise<Cookie> {
+    const post = (p: string, body: unknown) => fetch(base + p, { method: 'POST', headers: { 'content-type': 'application/json', origin: base }, body: JSON.stringify(body) });
+    await post('/api/auth/request', { email: OWNER });
+    const r = await post('/api/auth/verify', { email: OWNER, code: codes.at(-1) });
+    if (r.status !== 200) throw new Error(`owner sign-in failed: ${r.status}`);
+    const [name, value] = r.headers.get('set-cookie')!.split(';')[0].split('=');
+    return { name, value, url: base };
+  }
+
+  async function close() {
+    server.closeAllConnections?.();
+    await new Promise((r) => server.close(r));
+    await db.end();
+    await admin.query(`DROP DATABASE IF EXISTS ${dbName}`);
+    await admin.end();
+  }
+  return { base, db, markBefore, filed, ownerCookie, close };
+}
+
+/**
+ * A fresh browser profile (its own IndexedDB and localStorage) at a viewport size. Collects page
+ * errors, console errors and refused outside requests in `problems`. kv: entries to put in the
+ * app's IndexedDB `kv` store before the app first loads (a returning visitor).
+ */
+export async function openApp(browser: Browser, base: string, { width = 1400, height = 900, kv = null, cookie = null, hash = '' }: AppOptions = {}) {
+  const context = await browser.newContext({ viewport: { width, height }, acceptDownloads: true, reducedMotion: 'reduce' });
+  const problems: Problems = { errors: [], outside: [] };
+  await context.route('**/*', (route) => {
+    const u = route.request().url();
+    if (u.startsWith(base + '/') || u.startsWith('blob:') || u.startsWith('data:')) return route.continue();
+    problems.outside.push(u);
+    return route.abort('blockedbyclient');
+  });
+  await context.clock.setFixedTime(new Date(NOW));
+  if (cookie) await context.addCookies([cookie]);
+  const watch = (page: Page) => {
+    page.on('pageerror', (e) => problems.errors.push(`pageerror: ${e.message}`));
+    page.on('console', (m) => { if (m.type() === 'error') problems.errors.push(`console: ${m.text()}`); });
+  };
+  context.on('page', watch);
+  const page = await context.newPage();
+  if (kv) await prime(page, base, kv);
+  await page.goto(base + '/' + hash);
+  await page.locator('#app').waitFor();
+  return { context, page, problems };
+}
+
+/** Puts entries in the app's IndexedDB `kv` store from a page that does not run the app. */
+export async function prime(page: Page, base: string, kv: Record<string, unknown>) {
+  await page.goto(base + '/about.html');
+  await page.evaluate(async (entries) => {
+    // @ts-expect-error the page's own module, by its address there
+    const store = await import('/store.js');
+    for (const [k, v] of Object.entries(entries)) await store.put('kv', k, v);
+  }, kv);
+}
+
+/** A visitor who finished the first-visit setup before (no setup dialog). */
+export const RETURNING = { setup: { at: '2026-12-10T09:00:00.000Z', how: 'skipped', steps: [] } };

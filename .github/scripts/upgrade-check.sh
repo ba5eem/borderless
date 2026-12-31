@@ -27,8 +27,9 @@ ln -s "$root/scanner/node_modules" "$old/scanner/node_modules"
 psql "$DATABASE_URL" -qc "CREATE DATABASE $db"
 
 seeded=0
-if [ -f "$old/scanner/browser/seed.js" ]; then
-  (cd "$old/scanner" && DATABASE_URL="$url" node browser/seed.js)
+seed=$(cd "$old/scanner" && ls browser/seed.ts browser/seed.js 2>/dev/null | head -1 || true)
+if [ -n "$seed" ]; then
+  (cd "$old/scanner" && DATABASE_URL="$url" node "$seed")
   seeded=1
 else
   (cd "$old/scanner" && DATABASE_URL="$url" node src/cli.js migrate)
@@ -40,5 +41,5 @@ DATABASE_URL="$url" node src/cli.js status
 files=$(ls db/migrations/*.sql | wc -l)
 recorded=$(psql "$url" -Atc 'SELECT count(*) FROM schema_migrations')
 if [ "$files" != "$recorded" ]; then echo "Expected $files migrations recorded, found $recorded" >&2; exit 1; fi
-DATABASE_URL="$url" node "$root/.github/scripts/api-smoke.mjs" "$seeded"
+DATABASE_URL="$url" node "$root/.github/scripts/api-smoke.ts" "$seeded"
 echo "Upgrade from $(git rev-parse --short "$base") is fine ($recorded migrations)."

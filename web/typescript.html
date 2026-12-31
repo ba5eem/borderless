@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>From JavaScript to TypeScript · Borderless</title>
+<meta name="description" content="How 40,000 lines of JavaScript became strict TypeScript without changing what runs: the method, the proof, and the faults the type checker found.">
+<link rel="canonical" href="https://borderless.cyclebyte.dev/typescript">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Borderless">
+<meta property="og:title" content="From JavaScript to TypeScript · Borderless">
+<meta property="og:description" content="How 40,000 lines of JavaScript became strict TypeScript without changing what runs: the method, the proof, and the faults the type checker found.">
+<meta property="og:url" content="https://borderless.cyclebyte.dev/typescript">
+<meta property="og:image" content="https://borderless.cyclebyte.dev/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Borderless: which worldwide-hiring companies are hiring right now">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="icon" href="favicon-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preload" href="fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="pages.css">
+<link rel="stylesheet" href="themes.css">
+<link rel="stylesheet" href="showcase.css">
+<script src="theme.js"></script>
+<script type="module" src="version.js"></script>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="/">BORDERLESS <span>PULSE</span></a>
+  <nav aria-label="Site">
+    <a href="/features">Features</a>
+    <a href="/visualize">Visuals</a>
+    <a href="/quality">Quality</a>
+    <a href="/loops">Loops</a>
+    <a href="/typescript" aria-current="page">TypeScript</a>
+    <a href="/wiring">Wiring</a>
+    <a href="/about">About</a>
+    <a href="https://github.com/ba5eem/borderless">Source</a>
+    <a class="open" href="/">Open the app</a>
+  </nav>
+</header>
+
+<main class="sc">
+  <section class="sc-hero solo" aria-labelledby="h-hero">
+    <h1 id="h-hero">From JavaScript to TypeScript. Same app.</h1>
+    <p class="lede">On Dec 31, 2026, Borderless moved to strict TypeScript in one day: the server, the web app, their tests and tools, and the résumé scanner. The rule was to add types and change nothing else, and to prove it file by file.</p>
+    <div class="cta">
+      <a class="btn on" href="https://github.com/ba5eem/borderless/pull/328">Read the pull request</a>
+      <a class="btn" href="https://github.com/ba5eem/borderless/blob/main/docs/typescript-log.md">The log</a>
+    </div>
+    <div class="figs">
+      <div><b>262</b><span>files converted, 40,707 lines</span></div>
+      <div><b>0</b><span>type errors left, under the strict setting</span></div>
+      <div><b>11</b><span>faults found and fixed on the way</span></div>
+      <div><b>0</b><span>new packages in the running app</span></div>
+    </div>
+  </section>
+
+  <section class="sc-sec" aria-labelledby="h-why">
+    <header>
+      <h2 id="h-why">Why now.</h2>
+      <p>Borderless grew quickly in plain JavaScript. The tests are many, but a test only checks the path it walks. A type checker reads every line, the ones nobody has run yet too.</p>
+    </header>
+    <div class="layers">
+      <div class="layer">
+        <h3>One shape, both sides</h3>
+        <ul>
+          <li>What the server sends about companies and roles is written down once, in <code>web/types.ts</code></li>
+          <li>The server is checked against it, and so is the page that reads it</li>
+        </ul>
+      </div>
+      <div class="layer">
+        <h3>Nothing to install or bundle</h3>
+        <ul>
+          <li>Node 22 runs the server’s TypeScript as it is</li>
+          <li>The browser gets the same modules at the same addresses, with the types taken out</li>
+        </ul>
+      </div>
+      <div class="layer">
+        <h3>Checked on every change</h3>
+        <ul>
+          <li>The server, the browser code and the tests are each checked with their own settings</li>
+          <li>One error stops a pull request</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="sc-sec sc-split" aria-labelledby="h-proof">
+    <div>
+      <h2 id="h-proof">How we know it is the same app.</h2>
+      <p>Types disappear before the code runs. So take them out again, take the comments out of both versions, and compare: what is left has to match the old JavaScript, line for line.</p>
+      <ul class="sc-list">
+        <li><b>A script compared every file.</b> Of 262 files, 220 came out the same. The other 42 were read one by one. Most name a file in a text, or say the same thing in words the checker accepts; a few hold fixes from the list below.</li>
+        <li><b>Faults were fixed separately.</b> A real one was left alone while its file got types, then fixed in another commit.</li>
+        <li><b>The résumé scanner was run against itself.</b> The old one and the new one read 34 test files and one pasted résumé, each with no posting and with two. All 105 reports were identical.</li>
+        <li><b>The tests ran as before.</b> 468 server tests and 53 browser journeys before; 477 and 55 now, all passing.</li>
+      </ul>
+    </div>
+    <div class="issue" role="group" aria-label="The same function before and after">
+      <p class="it">web/filters</p>
+      <p class="im">before, in JavaScript</p>
+      <pre>export function worthScoring(label, profile) {
+  const e = eligibility(label, profile);
+  if (e === 'yes') return true;
+  …</pre>
+      <p class="im">after, in TypeScript</p>
+      <pre>export function worthScoring(
+  label: WorldwideLabel, profile: SomeProfile,
+): boolean | undefined {
+  const e = eligibility(label, profile);
+  if (e === 'yes') return true;
+  …</pre>
+      <p class="sub">What the browser receives is the first one, still.</p>
+    </div>
+  </section>
+
+  <section class="sc-sec" aria-labelledby="h-steps">
+    <header>
+      <h2 id="h-steps">In what order.</h2>
+      <p>From the rules everything depends on, outwards. “Errors” is what the strict check said about the files before they had types.</p>
+    </header>
+    <div class="tw" tabindex="0" role="region" aria-label="The steps of the move">
+      <table class="waves">
+        <thead><tr><th scope="col">Step</th><th scope="col" class="num">Files</th><th scope="col" class="num">Lines</th><th scope="col" class="num">Errors before</th><th scope="col" class="num">After</th></tr></thead>
+        <tbody>
+          <tr><td><span class="wv">The rules both sides share</span><span class="by">Filters, facts, skills, search</span></td><td class="num">7</td><td class="num">1,119</td><td class="num">174</td><td class="num">0</td></tr>
+          <tr><td><span class="wv">Server and scanner</span><span class="by">API, job board readers, sign-in, database</span></td><td class="num">28</td><td class="num">6,644</td><td class="num">1,216</td><td class="num">0</td></tr>
+          <tr><td><span class="wv">Web app</span><span class="by">Every screen, saved data, the AI features</span></td><td class="num">98</td><td class="num">16,476</td><td class="num">5,646</td><td class="num">0</td></tr>
+          <tr><td><span class="wv">Tests and tools</span><span class="by">Server tests, browser journeys, loops, evals</span></td><td class="num">72</td><td class="num">10,621</td><td class="num">2,475</td><td class="num">0</td></tr>
+          <tr><td><span class="wv">Résumé scanner</span><span class="by">Reads a résumé, scores it against a posting</span></td><td class="num">46</td><td class="num">5,122</td><td class="num">1,634</td><td class="num">0</td></tr>
+          <tr><td><span class="wv">Helper scripts</span><span class="by">Build, version, checks, the iPhone app’s data</span></td><td class="num">11</td><td class="num">725</td><td class="num">137</td><td class="num">0</td></tr>
+          <tr><td><span class="wv">Everything</span></td><td class="num">262</td><td class="num">40,707</td><td class="num">11,282</td><td class="num">0</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="small">Files and lines are the JavaScript that was converted. Errors were counted with the files renamed and nothing else done.</p>
+  </section>
+
+  <section class="sc-sec" aria-labelledby="h-found">
+    <header>
+      <h2 id="h-found">What turned up.</h2>
+      <p>Eleven faults, all fixed. The checker pointed at five. The other six were seen while writing types, which means reading every line. Eight have a test now; the last three on this list do not.</p>
+    </header>
+    <ol class="loop">
+      <li><span><b>An AI run never ended</b>Its last step waited for a name that exists nowhere, so the bar said “running” until a reload. This one was live.</span><span class="j">an AI run ends: it returns its state, saves lastRun, and counts what batches that overlap skipped</span></li>
+      <li><span><b>Some skipped roles were not counted</b>Batches that ran side by side overwrote each other’s count.</span><span class="j">the same test</span></li>
+      <li><span><b>A blank start</b>Make the window narrow while the data loads, and the page stayed on its loading screen.</span><span class="j">a window that gets narrow while the data loads still starts, in the phone layout</span></li>
+      <li><span><b>Three games ignored your finger</b>Dragging was promised and did nothing.</span><span class="j">dragging steers the three games that say so</span></li>
+      <li><span><b>Trends needed two clicks</b>To open the same month at another company.</span><span class="j">Trends: the same month at another company opens on the first click</span></li>
+      <li><span><b>One odd posting could fail a whole job board</b>Six particular characters in its data were cut in the wrong place.</span><span class="j">a backslash and the letters u0000 are text, not a NUL</span></li>
+      <li><span><b>A provider removed in another tab</b>Changing it gave a server error instead of “no such provider”.</span><span class="j">the provider is removed between the two reads of a change</span></li>
+      <li><span><b>A spending cap that could not hold</b>The prompt tests accepted a model whose price was not known.</span><span class="j">a Claude model with no known price is refused before anything is sent</span></li>
+      <li><span><b>“Nothing to send”</b>The owner was told so when the roles had simply not loaded yet.</span><span class="j">no test yet</span></li>
+      <li><span><b>Trends, more than six months back</b>A month could count roles that the list under it left out.</span><span class="j">no test yet</span></li>
+      <li><span><b>A script that could not run</b>The one that fetches the iPhone app’s demo data used an address that was never written down.</span><span class="j">no test yet</span></li>
+    </ol>
+  </section>
+
+  <section class="sc-sec sc-split" aria-labelledby="h-hard">
+    <div>
+      <h2 id="h-hard">What went wrong on the way.</h2>
+      <p>Three things, all in the log too.</p>
+      <ul class="sc-list">
+        <li><b>51 of 53 journeys failed on the first try.</b> The compiler added one line to the small script that sets the theme, and browsers refused it. The new tests for the build had missed it. The journeys, which use the app like a person, did not.</li>
+        <li><b>Two agents wrote the same type twice.</b> They worked at the same time in the same folder. One of them noticed and took its copy out.</li>
+        <li><b>The loops lost their pass marks.</b> A loop may only propose changes while the exact code it was tested with is unchanged. Adding types counts as a change, so the <a href="/loops">job board loop</a> has to pass its tests again before it opens another draft.</li>
+      </ul>
+    </div>
+    <div>
+      <h2>What stayed JavaScript.</h2>
+      <ul class="sc-list">
+        <li><b>Two small files.</b> The theme, which runs before the first paint, and the version number, which the deploy script and the checks read as text.</li>
+        <li><b>The two files that start the server and the scanner.</b> Timers, Docker and the deploy script call them by name. They only load the TypeScript.</li>
+        <li><b>The small MCP package and the design mockups.</b> They are not part of the server or the web app.</li>
+        <li><b>Other people’s code.</b> Anthropic’s SDK and Mozilla’s PDF reader, in <code>web/vendor</code>, got type descriptions, not edits.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="sc-sec" aria-labelledby="h-who">
+    <header>
+      <h2 id="h-who">Who did the work.</h2>
+      <p>The developer asked for a plan, then for all of it. Claude Code wrote the plan, the types and this page, with several agents each taking a group of files under the same written rules. The proof above did not depend on trusting any of them. A person reads the pull request and decides whether to merge it.</p>
+    </header>
+  </section>
+
+  <section class="close" aria-labelledby="h-close">
+    <div>
+      <h2 id="h-close">It is all in the open.</h2>
+      <p class="small">See how the parts connect on <a href="/wiring">Wiring</a>, or how it is tested on <a href="/quality">Quality</a>.</p>
+    </div>
+    <div class="cta"><a class="btn on" href="https://github.com/ba5eem/borderless">Read the source</a></div>
+  </section>
+</main>
+
+<footer class="foot">
+  <span>Borderless: free, no tracking, open source</span>
+  <a href="/features">Features</a>
+  <a href="/visualize">Visuals</a>
+  <a href="/quality">Quality</a>
+  <a href="/loops">Loops</a>
+  <a href="/wiring">Wiring</a>
+  <a href="/about">About</a>
+  <a href="/privacy">Privacy</a>
+  <a href="/terms">Terms</a>
+  <a href="https://github.com/ba5eem/borderless">Source on GitHub</a>
+  <span class="by">Built by <a href="https://cyclebyte.dev">Cyclebyte</a></span>
+  <span class="ver" data-version></span>
+</footer>
+</body>
+</html>

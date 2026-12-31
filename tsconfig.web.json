@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["esnext", "dom", "dom.iterable", "dom.asynciterable"],
+    "types": [],
+    "paths": { "@anthropic-ai/sdk": ["./scanner/node_modules/@anthropic-ai/sdk"] }
+  },
+  "include": ["web"]
+}

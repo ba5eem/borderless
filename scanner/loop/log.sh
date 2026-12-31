@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The run log lives on the branch loop-log. Run from the repository's root.
 #   log.sh read <dir>                          checks the log out into <dir>
-#   log.sh write <what> [arguments of keep.js]  changes it and pushes, again if someone else was first
+#   log.sh write <what> [arguments of keep.ts]  changes it and pushes, again if someone else was first
 # A log that exists but cannot be read stops everything: the monthly budget is counted from it.
 set -euo pipefail
 
@@ -21,7 +21,7 @@ dir=$(mktemp -d)/log
 for try in 1 2 3 4 5; do
   read_log "$dir"
   parent=(); if [ -f "$dir/runs.jsonl" ]; then parent=(-p "$(git rev-parse FETCH_HEAD)"); fi
-  node scanner/loop/keep.js "$what" "$dir" "$@"
+  node scanner/loop/keep.ts "$what" "$dir" "$@"
   export GIT_INDEX_FILE="$dir.index"; rm -f "$GIT_INDEX_FILE"
   git --git-dir="$(git rev-parse --absolute-git-dir)" --work-tree="$dir" -C "$dir" add -f runs.jsonl README.md
   commit=$(git commit-tree "$(git write-tree)" "${parent[@]}" -m "Loop log: $what")

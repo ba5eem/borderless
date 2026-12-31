@@ -6,9 +6,10 @@ HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(cd "$HERE/../.." && pwd)"; OUT="$
 [ -f "$HERE/data/pulse.json" ] || bash "$HERE/snapshot.sh"
 rm -rf "$OUT"; mkdir -p "$OUT/web/fonts"
 cp "$HERE"/{index.html,app.html} "$OUT/"
-sed 's#\.\./\.\./web/#./web/#g' "$HERE/mobile.js" > "$OUT/mobile.js"
+sed 's#\.\./\.\./dist/web/#./web/#g' "$HERE/mobile.js" > "$OUT/mobile.js"
 sed 's#\.\./\.\./web/#./web/#g' "$HERE/mobile.css" > "$OUT/mobile.css"
-cp "$ROOT"/web/{dom.js,filters.js,categories.js} "$OUT/web/"
+node "$ROOT/scripts/build-web.ts" > /dev/null   # the browser needs the JavaScript of web/*.ts
+cp "$ROOT"/dist/web/{dom.js,filters.js,categories.js} "$OUT/web/"
 cp "$ROOT"/web/fonts/*.woff2 "$OUT/web/fonts/"
 cp -r "$HERE/data" "$OUT/data"
 echo "$OUT"

@@ -1,5 +1,5 @@
 {
- "note": "Cases both the web app (web/filters.js, web/seeker.js, web/startup.js, web/categories.js) and the iOS app (Rules.swift, Seeker.swift, Models.swift, Categories.swift) must answer the same way. Checked by scanner/test/ios-parity.test.js and BorderlessPulseTests/ParityTests.swift.",
+ "note": "Cases both the web app (web/filters.ts, web/seeker.ts, web/startup.ts, web/categories.ts) and the iOS app (Rules.swift, Seeker.swift, Models.swift, Categories.swift) must answer the same way. Checked by scanner/test/ios-parity.test.ts and BorderlessPulseTests/ParityTests.swift.",
  "reach": [
   {
    "location": "Remote",

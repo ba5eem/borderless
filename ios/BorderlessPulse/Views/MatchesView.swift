@@ -7,7 +7,7 @@ struct MatchesView: View {
     @State private var posting: Posting?
 
     var body: some View {
-        // Worldwide first: the Where filter, as in the web app (web/where.js).
+        // Worldwide first: the Where filter, as in the web app (web/where.ts).
         let m = store.rolesReady ? store.matches(o) : .init()
         let rows = m.rows, hidden = m.hidden
         ScrollView {

@@ -22,7 +22,7 @@ jobs:
   version:
     name: Version bumped
     # A pull request that changes the app moves web/version.js one step: MAJOR, MINOR or PATCH
-    # (docs/RELEASE.md). Run node scripts/bump-version.mjs <kind> to make the bump.
+    # (docs/RELEASE.md). Run node scripts/bump-version.ts <kind> to make the bump.
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -34,7 +34,7 @@ jobs:
         with:
           node-version: 22
       - name: One version step from the base branch
-        run: node .github/scripts/version-check.mjs "${{ github.event.pull_request.base.sha }}"
+        run: node .github/scripts/version-check.ts "${{ github.event.pull_request.base.sha }}"
 
   scanner:
     name: Scanner on Node ${{ matrix.node }}
@@ -43,7 +43,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: [20, 22]
+        node: [22, 24]
     services:
       postgres:
         image: postgres:16
@@ -66,6 +66,9 @@ jobs:
       - name: Install from the lockfile
         working-directory: scanner
         run: npm ci
+      - name: Types
+        working-directory: scanner
+        run: npm run typecheck
       - name: Clean install migrates an empty database, and a second run changes nothing
         working-directory: scanner
         run: |
@@ -85,7 +88,7 @@ jobs:
         run: npm run --silent eval -- --check
       - name: Counts (fails if any test was skipped)
         if: ${{ !cancelled() }}
-        run: node .github/scripts/test-summary.mjs "Scanner on Node ${{ matrix.node }}" "$RUNNER_TEMP/scanner.tap"
+        run: node .github/scripts/test-summary.ts "Scanner on Node ${{ matrix.node }}" "$RUNNER_TEMP/scanner.tap"
 
   browser:
     name: Browser journeys
@@ -120,10 +123,10 @@ jobs:
         env:
           REQUIRE_DB: '1'
           JOURNEY_ARTIFACTS: ${{ runner.temp }}/journeys
-        run: node --test --test-concurrency=1 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=tap --test-reporter-destination="$RUNNER_TEMP/browser.tap" browser/journeys.js
+        run: node --test --test-concurrency=1 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=tap --test-reporter-destination="$RUNNER_TEMP/browser.tap" browser/journeys.ts
       - name: Counts (fails if any journey was skipped)
         if: ${{ !cancelled() }}
-        run: node .github/scripts/test-summary.mjs "Browser journeys" "$RUNNER_TEMP/browser.tap"
+        run: node .github/scripts/test-summary.ts "Browser journeys" "$RUNNER_TEMP/browser.tap"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: failure()
         with:

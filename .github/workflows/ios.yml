@@ -23,7 +23,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Categories match the web app
-        run: node ios/scripts/gen-categories.mjs && git diff --exit-code ios/BorderlessPulse/Categories.swift
+        run: node ios/scripts/gen-categories.ts && git diff --exit-code ios/BorderlessPulse/Categories.swift
       - name: Xcode project lists every Swift file
         run: python3 ios/scripts/gen-xcodeproj.py && git diff --exit-code ios/BorderlessPulse.xcodeproj
       - name: Unit tests in the Simulator
@@ -42,7 +42,7 @@ jobs:
         if: always() && !inputs.appstore_only
         run: bash ios/scripts/screenshots.sh "$RUNNER_TEMP/screens"
       # Raw screens for the App Store, on demo data so every run shows the same companies. Framed
-      # with captions by ios/scripts/appstore.mjs into the sizes App Store Connect takes.
+      # with captions by ios/scripts/appstore.ts into the sizes App Store Connect takes.
       - name: App Store screens (iPhone 6.9", iPad 13")
         if: always()
         env:

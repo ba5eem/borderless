@@ -18,7 +18,7 @@ The filters (where you can work from, level, languages, role types) work as befo
 
 All 42,000 open titles take about a second on a server; a phone will be slower. Your profile and résumé stay in the browser and nothing is saved but the on/off switch, because working it out again is quicker than storing it.
 
-Code: `web/semantic/` (`embed.js` the numbers, `hybrid.js` the order, `worker.js`, `closeness.js` the switch).
+Code: `web/semantic/` (`embed.ts` the numbers, `hybrid.ts` the order, `worker.ts`, `closeness.ts` the switch).
 
 ## Why this model
 
@@ -46,5 +46,5 @@ So a run finds the same number of right roles for about half the money. Three li
 Run it again on a new sample of `[{ id, title, day, text }]`:
 
 ```bash
-cd scanner && node evals/semantic.js sample.json
+cd scanner && node evals/semantic.ts sample.json
 ```

@@ -12,7 +12,7 @@ enum Launch {
     /// Where the watchlist, marks and profile are saved: a separate store while on demo data.
     static let defaults: UserDefaults = demoData ? (UserDefaults(suiteName: "dev.cyclebyte.borderless.demo") ?? .standard) : .standard
 
-    /// The bundled copy of an API path (ios/scripts/gen-demo-data.mjs), or nil for one it does not hold.
+    /// The bundled copy of an API path (ios/scripts/gen-demo-data.ts), or nil for one it does not hold.
     static func demo(_ path: String) -> Data? {
         let name: String
         switch path {

@@ -1,0 +1,1636 @@
+// Browser journeys (#145): the app in Chromium against this server and the synthetic fixture
+// (fixture.ts), each journey in a fresh browser profile. Run with `npm run test:browser`; needs
+// DATABASE_URL (a throwaway database is made and dropped) and Playwright (harness.ts).
+//
+// Nothing leaves the machine: requests to anywhere but this server are refused and fail the
+// journey unless it expects them (Apply opening a posting, the GitHub draft link).
+
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { startFixture, openApp, loadPlaywright, RETURNING, REPO } from './harness.ts';
+import type { AppOptions, Box, Browser, Context, Fixture, Fulfill, Locator, Page, Problems } from './harness.ts';
+import { BACKLOG } from './fixture.ts';
+import { resumePdf } from '../../web/resume-pdf.ts';
+
+const url = process.env.DATABASE_URL;
+// In CI (REQUIRE_DB=1) a missing database fails the run instead of skipping the journeys.
+if (!url && process.env.REQUIRE_DB === '1') throw new Error('REQUIRE_DB=1 but DATABASE_URL is not set');
+const skip = url ? false : 'DATABASE_URL not set';
+let fx: Fixture, browser: Browser;
+const open: Context[] = [];
+
+before(async () => {
+  if (skip) return;
+  fx = await startFixture(url);
+  browser = await loadPlaywright().chromium.launch();
+});
+after(async () => {
+  if (skip) return;
+  await browser?.close();
+  await fx?.close();
+});
+
+/** A fresh profile; closed after the journey. */
+async function app(opts: AppOptions = {}) {
+  const a = await openApp(browser, fx.base, opts);
+  a.context.setDefaultTimeout(10_000);
+  open.push(a.context);
+  return a;
+}
+/** The page knows the owner is signed in: the issue shortcuts do nothing before that. */
+const signedIn = (page: Page) => until(async () => (await page.locator('.owner-btn').textContent()) === 'Admin', 'signed in');
+/** No page errors, no console errors and no request outside this server, except those listed. */
+function clean(problems: Problems, { errors = [], outside = [] }: { errors?: RegExp[]; outside?: RegExp[] } = {}) {
+  const errs = problems.errors.filter((e) => !errors.some((re) => re.test(e)));
+  const out = problems.outside.filter((u) => !outside.some((re) => re.test(u)));
+  assert.deepEqual(errs, [], 'page or console errors');
+  assert.deepEqual(out, [], 'requests outside this server');
+}
+// Chrome writes this when a page that has switched the camera off asks to share its tab. Sharing works all the same.
+const NO_CAMERA = { errors: [/camera is not allowed in this document/] };
+// A failed journey leaves a screenshot of each of its pages in JOURNEY_ARTIFACTS, if set (CI uploads them).
+const shots = process.env.JOURNEY_ARTIFACTS;
+const journey = (name: string, fn: () => Promise<void>) => test(name, { skip }, async () => {
+  try {
+    await fn();
+  } catch (err) {
+    if (shots) {
+      fs.mkdirSync(shots, { recursive: true });
+      const pages = open.flatMap((c) => c.pages());
+      for (const [i, p] of pages.entries()) await p.screenshot({ path: path.join(shots, `${name.replace(/[^\w]+/g, '-').slice(0, 60)}-${i}.png`) }).catch(() => {});
+    }
+    throw err;
+  } finally { while (open.length) await open.pop()!.close(); }
+});
+/** Waits until fn() is truthy (an assertion that settles), failing with `what`. */
+async function until<T>(fn: () => T | Promise<T>, what: string, ms = 10_000): Promise<Exclude<T, false | null | undefined>> {
+  const end = Date.now() + ms;
+  let last: unknown;
+  while (Date.now() < end) {
+    try { last = await fn(); if (last) return last as Exclude<T, false | null | undefined>; } catch (e) { last = e; }
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  assert.fail(`timed out waiting for ${what} (last: ${last})`);
+}
+const more = (page: Page) => page.locator('summary', { hasText: 'More' });
+const pick = (page: Page, name: string) => page.locator('button.rn', { hasText: name }).click();
+const aside = (page: Page) => page.locator('aside[aria-label="Company detail"]');
+const watchBtn = (page: Page) => aside(page).getByRole('button', { name: /^★ (Watch|Watching)$/ });
+async function settings(page: Page) {
+  await more(page).click();
+  await page.getByRole('button', { name: '✦ AI (optional)' }).click();
+  const d = page.getByRole('dialog', { name: 'AI settings' });
+  await d.getByRole('button', { name: 'Export backup' }).waitFor();
+  return d;
+}
+async function preferences(page: Page) {
+  // Preferences live only in the More menu (#201).
+  await more(page).click();
+  await page.getByRole('button', { name: '⚙ Preferences', exact: true }).click();
+  return page.getByRole('dialog', { name: 'Your preferences' });
+}
+/** Waits until the watchlist in this browser's storage has `id` (saves are batched). */
+// @ts-expect-error the page's own module, by its address there
+const stored = (page: Page, id: string) => until(() => page.evaluate(async (k) => !!(await (await import('/store.js')).get('kv', 'mine'))?.watch?.[k], id), `${id} saved`);
+const limitedNote = (page: Page) => aside(page).locator('.wnote');
+const whereCtl = (page: Page) => aside(page).locator('.where-ctl');
+
+journey('first launch: four optional steps, saved in this browser only', async () => {
+  const { page, problems } = await app();
+  const d = page.getByRole('dialog', { name: /Get started/ });
+  await d.getByText('Where can you be hired?').waitFor();
+  assert.equal(await page.locator('#su-where').evaluate((e) => e === document.activeElement), true, 'the citizenship field has focus');
+  await page.keyboard.type('Germany');
+  await page.locator('#su-lang').fill('English, German');
+  await page.locator('#su-lang').focus();
+  await page.keyboard.press('Enter');
+  await d.getByText('What kind of role?').waitFor();
+  await d.locator('[data-k]', { hasText: 'Software Engineering' }).click();
+  await d.locator('[data-k][aria-pressed="true"]').waitFor();
+  await page.locator('#su-stack').fill('javascript');
+  await d.getByRole('button', { name: 'Next' }).click();
+  await d.getByText('Your level, and how far you would go').waitFor();
+  await d.getByRole('radio', { name: /^Senior/ }).check();
+  await d.getByRole('radio', { name: /I need a job now/ }).check();
+  await d.getByRole('button', { name: 'Next' }).click();
+  await d.getByText('Watch an employer').waitFor();
+  await page.locator('#su-find').fill('northwind');
+  await d.getByRole('button', { name: '☆ Watch' }).click();
+  await d.getByText('1 on your watchlist.').waitFor();
+  await d.getByRole('button', { name: 'Show results' }).click();
+  await d.waitFor({ state: 'hidden' });
+
+  // The choices hold after a reload, and the setup is not offered again.
+  // @ts-expect-error the page's own module, by its address there
+  const pf = await page.evaluate(async () => (await import('/store.js')).get('kv', 'profile'));
+  assert.deepEqual([pf.citizenship, pf.languages, pf.level, pf.urgency, pf.stack], ['Germany', ['english', 'german'], 'senior', 'any', ['javascript']]);
+  await page.reload();
+  await pick(page, 'Northwind Remote');
+  await until(async () => (await watchBtn(page).innerText()) === '★ Watching', 'Northwind watched');
+  await limitedNote(page).waitFor();
+  assert.equal(await page.getByRole('dialog', { name: /Get started/ }).isVisible(), false);
+  clean(problems);
+});
+
+journey('skipping the setup goes straight to the results and saves nothing', async () => {
+  const { page, problems } = await app();
+  const d = page.getByRole('dialog', { name: /Get started/ });
+  await d.getByRole('button', { name: 'Skip' }).click();
+  await d.waitFor({ state: 'hidden' });
+  await page.reload();
+  await page.locator('button.rn').first().waitFor();
+  assert.equal(await d.isVisible(), false);
+  await pick(page, 'Northwind Remote');
+  assert.equal(await watchBtn(page).innerText(), '★ Watch');
+  // Worldwide only from the start: 108 of Northwind's 162 roles are limited somewhere or do not say.
+  await until(async () => /^Worldwide only: 108 hidden/.test(await limitedNote(page).innerText()), '108 hidden by default');
+  clean(problems);
+});
+
+journey('Where: worldwide only by default; US-only, your country and not stated are switches', async () => {
+  const { page, problems } = await app({ kv: RETURNING });
+  await pick(page, 'Northwind Remote');
+  const setPlace = async (place: string) => {
+    const d = await preferences(page);
+    await page.locator('#pr-lives').fill(place);
+    await d.getByRole('button', { name: 'Save preferences' }).click();
+    await d.getByText(/^Saved in this browser/).waitFor();
+    await d.getByRole('button', { name: 'Close' }).click();
+  };
+  // Northwind's 162 roles: 27 each worldwide, "Anywhere", not stated, US-only, Germany-only and EMEA-only.
+  await aside(page).getByText(/^Roles · 54$/).waitFor();
+  await until(async () => /^Worldwide only: 108 hidden/.test(await limitedNote(page).innerText()), '108 hidden');
+  await whereCtl(page).getByRole('button', { name: '+ US-only · 27' }).click();
+  await aside(page).getByText(/^Roles · 81$/).waitFor();
+  // Germany covers EMEA too.
+  await setPlace('Germany');
+  await whereCtl(page).getByRole('button', { name: '+ Germany-only · 54' }).click();
+  await aside(page).getByText(/^Roles · 135$/).waitFor();
+  await whereCtl(page).getByRole('button', { name: '+ Not stated · 27' }).click();
+  await aside(page).getByText(/^Roles · 162$/).waitFor();
+  assert.equal(await limitedNote(page).count(), 0, 'nothing hidden');
+
+  // Saved in this browser: a reload keeps it. Anywhere shows every role; Worldwide only goes back.
+  await page.reload();
+  await pick(page, 'Northwind Remote');
+  await aside(page).getByText(/^Roles · 162$/).waitFor();
+  await whereCtl(page).getByRole('button', { name: '+ US-only', exact: true }).click();
+  await aside(page).getByText(/^Roles · 135$/).waitFor();
+  await whereCtl(page).getByRole('button', { name: 'Anywhere', exact: true }).click();
+  await aside(page).getByText(/^Roles · 162$/).waitFor();
+  await whereCtl(page).getByRole('button', { name: 'Worldwide only', exact: true }).click();
+  await aside(page).getByText(/^Roles · 135$/).waitFor();
+  clean(problems);
+});
+
+journey(`New jobs: a ${BACKLOG}-role backlog loads 100 at a time and stays unread until seen`, async () => {
+  // Anywhere: this is about paging the backlog, not the Where filter.
+  const { page, problems } = await app({ kv: { ...RETURNING, newJobsMark: fx.markBefore, profile: { where: { mode: 'anywhere' } } } });
+  const d = page.getByRole('dialog', { name: 'New jobs' });
+  const rows = d.locator('.nlist').first().locator('.nrow');
+  await d.getByRole('heading', { name: `${BACKLOG} new jobs since you last looked` }).waitFor();
+  assert.equal(await rows.count(), 100);
+  await d.getByText(`${BACKLOG - 100} more after these`).waitFor();
+
+  // Closing marks only the roles shown seen; the rest stay unread.
+  await page.keyboard.press('Escape');
+  const button = page.locator('.newjobs-btn');
+  await until(async () => (await button.innerText()) === `● ${BACKLOG - 100} new`, 'the rest still unread');
+  await page.reload();
+  await until(async () => (await button.innerText()) === `● ${BACKLOG - 100} new`, 'unread after a reload');
+  if (!(await d.isVisible())) await button.click();
+  await d.getByRole('heading', { name: `${BACKLOG - 100} new jobs since you last looked` }).waitFor();
+  assert.equal(await rows.count(), 100);
+  await d.getByRole('button', { name: 'Show 92 more' }).click();
+  await until(async () => (await rows.count()) === BACKLOG - 100, 'the last batch');
+  assert.equal(await d.getByText(/more after these/).count(), 0);
+  await d.getByRole('heading', { name: 'Earlier this week' }).waitFor();
+  await d.getByRole('button', { name: 'Done' }).click();
+  await until(async () => (await button.innerText()) === 'New jobs', 'everything seen');
+
+  await page.reload();
+  await page.locator('button.rn').first().waitFor();
+  await page.waitForTimeout(500);
+  assert.equal(await d.isVisible(), false, 'nothing new: no popup');
+  clean(problems);
+});
+
+journey('Watch: an employer with no openings stays on the watchlist', async () => {
+  const { page, problems } = await app({ kv: RETURNING });
+  // Nothing open, so not in the list (#261); searching for it finds it.
+  await page.locator('button.rn').first().waitFor();
+  assert.equal(await page.locator('button.rn', { hasText: 'Quiet Company' }).count(), 0);
+  await page.locator('header .search').fill('quiet');
+  await pick(page, 'Quiet Company');
+  await watchBtn(page).click();
+  await until(async () => (await watchBtn(page).innerText()) === '★ Watching', 'watching');
+  await page.locator('button.area', { hasText: 'Watchlist' }).click();
+  await page.locator('section.main').getByText('Quiet Company').first().waitFor();
+  await page.reload();
+  await page.locator('section.main').getByText('Quiet Company').first().waitFor();
+  clean(problems);
+});
+
+journey('Mark applied and Watch survive a reload straight after the click', async () => {
+  const { page, problems } = await app({ kv: RETURNING });
+  await pick(page, 'Globex Anywhere');
+  const row = aside(page).locator('.job').first();
+  const title = await row.locator('.jt a').innerText();
+  await row.getByRole('button', { name: 'Mark applied' }).click();
+  await watchBtn(page).click();
+  // No waiting for storage: the reload comes as soon as the buttons have changed.
+  await row.getByRole('button', { name: 'Applied ✓' }).waitFor();
+  await page.reload();
+  await pick(page, 'Globex Anywhere');
+  await until(async () => (await watchBtn(page).innerText()) === '★ Watching', 'still watching');
+  await page.locator('button.area', { hasText: 'Applications' }).click();
+  const apps = page.locator('section.main');
+  await apps.getByRole('tab', { name: 'Submitted 1' }).click();
+  await apps.getByText(title).first().waitFor();
+  clean(problems);
+});
+
+journey('Apply only opens the posting; Mark applied is what records an application', async () => {
+  const { page, context, problems } = await app({ kv: RETURNING });
+  await pick(page, 'Globex Anywhere');
+  const row = aside(page).locator('.job').first();
+  const title = await row.locator('.jt a').innerText();
+  const apply = row.getByRole('link', { name: 'Apply ↗' });
+  assert.match(await apply.getAttribute('href') as string, /^https:\/\/jobs\.example\/globex\//);
+  const [tab] = await Promise.all([context.waitForEvent('page'), apply.click()]);
+  await tab.close();
+  await row.getByRole('button', { name: 'Mark applied' }).waitFor();
+  assert.equal(await row.getByRole('button', { name: 'Applied ✓' }).count(), 0, 'opening is not applying');
+
+  await row.getByRole('button', { name: 'Mark applied' }).click();
+  await row.getByRole('button', { name: 'Applied ✓' }).waitFor();
+  await row.getByRole('combobox', { name: 'What came back' }).waitFor();
+  // Applications counts it as submitted; opening the posting added nothing to Saved or Preparing.
+  await page.locator('button.area', { hasText: 'Applications' }).click();
+  const apps = page.locator('section.main');
+  for (const [seg, n] of [['Saved', 0], ['Preparing', 0], ['Submitted', 1]]) await apps.getByRole('tab', { name: `${seg} ${n}` }).waitFor();
+  // Kept after a reload once written (the tracker batches its writes).
+  // @ts-expect-error the page's own module, by its address there
+  await until(() => page.evaluate(async (t) => JSON.stringify(await (await import('/store.js')).get('kv', 'tracker')).includes(t), title), 'the application saved');
+  await page.reload();
+  await page.locator('button.area', { hasText: 'Applications' }).click();
+  await apps.getByRole('tab', { name: 'Submitted 1' }).click();
+  await apps.getByText(title).first().waitFor();
+  clean(problems, { outside: [/^https:\/\/jobs\.example\/globex\//] });
+});
+
+journey('reporting: a visitor sees no Report button (#199)', async () => {
+  const { page, problems } = await app({ kv: RETURNING });
+  await pick(page, 'Globex Anywhere');
+  const row = aside(page).locator('.job').first();
+  await row.getByRole('button', { name: 'Mark applied' }).waitFor();
+  assert.equal(await row.getByRole('button', { name: '⚑ Report' }).count(), 0);
+  clean(problems, { errors: [/status of 401/] });
+});
+
+journey('reporting: the signed-in owner files an issue through the server (GitHub stubbed)', async () => {
+  const { page, problems } = await app({ kv: RETURNING, cookie: await fx.ownerCookie() });
+  await pick(page, 'Globex Anywhere');
+  const row = aside(page).locator('.job').first();
+  const title = await row.locator('.jt a').innerText();
+  await row.getByRole('button', { name: '⚑ Report' }).click();
+  const d = page.getByRole('dialog', { name: 'Report a listing' });
+  await d.getByText('Closed or dead link').click();
+  await d.locator('textarea').fill('The link 404s');
+  await d.getByRole('button', { name: 'Send report' }).click();
+  await d.getByRole('link', { name: /^Issue #1000/ }).waitFor();
+  assert.equal(fx.filed.length, 1);
+  assert.match(fx.filed[0].title, new RegExp(title));
+  assert.ok(fx.filed[0].labels.includes('listing:closed'));
+  assert.match(fx.filed[0].body, /The link 404s/);
+  clean(problems);
+});
+
+journey('new issue: the shortcut opens it, a pick on the page goes with it, Ctrl+Enter files it (#213, #214, #215)', async () => {
+  const { page, problems } = await app({ kv: RETURNING, cookie: await fx.ownerCookie() });
+  await page.locator('tbody th button.rn').first().waitFor();
+  assert.equal(await page.locator('.nav .issue-btn').count(), 0, 'no New issue button in the bar');
+  await signedIn(page);
+  await page.keyboard.press('Alt+Shift+KeyI');
+  const d = page.getByRole('dialog', { name: 'New issue' });
+  await d.locator('#is-title').fill('Charts button does nothing');
+  await d.locator('#is-body').fill('Steps in the picked part');
+  await d.getByRole('button', { name: '◎ Pick on the page' }).click();
+  await page.getByRole('toolbar', { name: 'Pick parts of the page' }).waitFor();
+  const target = page.locator('tbody th button.rn', { hasText: 'Northwind Remote' });
+  const box = await target.boundingBox() as Box;
+  const before = await page.locator('aside h2').first().innerText();
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  assert.equal(await page.locator('aside h2').first().innerText(), before, 'picking did not click the row');
+  await page.getByRole('toolbar', { name: 'Pick parts of the page' }).getByRole('button', { name: 'Done' }).click();
+  await d.getByText('1 picked').waitFor();
+  await d.getByRole('textbox', { name: 'Note for pick 1' }).fill('this one');
+  const n = fx.filed.length;
+  await d.locator('#is-body').press('Control+Enter');
+  await page.locator('.toast', { hasText: /Filed as #/ }).waitFor();
+  assert.equal(await d.isVisible(), false, 'the popup closed');
+  const issue = fx.filed[n];
+  assert.match(issue.body, /Selected on the page/);
+  assert.match(issue.body, /Northwind Remote/);
+  assert.match(issue.body, /Note: this one/);
+  clean(problems, NO_CAMERA);
+});
+
+journey('new issue: a pick brings a picture of what was picked, and the issue shows it without asking anything (#287, #292)', async () => {
+  {
+    const { page, problems } = await app({ kv: RETURNING, cookie: await fx.ownerCookie() });
+    await page.evaluate(() => { navigator.mediaDevices.getDisplayMedia = () => { throw new Error('asked to share the tab'); }; });
+    await page.locator('tbody th button.rn').first().waitFor();
+    await signedIn(page);
+    await page.keyboard.press('Alt+Shift+KeyI');
+    const d = page.getByRole('dialog', { name: 'New issue' });
+    await d.locator('#is-title').fill('This row looks wrong');
+    await page.keyboard.press('Alt+Shift+KeyP');
+    const bar = page.getByRole('toolbar', { name: 'Pick parts of the page' });
+    await bar.waitFor();
+    const box = await until(() => page.locator('tbody th button.rn', { hasText: 'Northwind Remote' }).boundingBox(), 'the row on screen'); // the list may be redrawing
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await bar.getByRole('button', { name: 'Done' }).click();
+    // The picture of the pick (#287): the row and what is around it, not the picking tools.
+    const shot = d.getByRole('img', { name: 'Picture of pick 1' });
+    await shot.waitFor();
+    const seen = await shot.evaluate(async (img: HTMLImageElement) => {
+      await img.decode();
+      const c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight;
+      const g = c.getContext('2d')!; g.drawImage(img, 0, 0);
+      const colours = new Set(), d = g.getImageData(0, 0, c.width, c.height).data;
+      for (let i = 0; i < d.length; i += 4 * 97) colours.add(`${d[i] >> 4},${d[i + 1] >> 4},${d[i + 2] >> 4}`);
+      return { w: c.width, h: c.height, colours: colours.size };
+    });
+    assert.ok(seen.w >= 700 && seen.h >= 400 && seen.colours > 20, `a picture of the page, not a blank one: ${JSON.stringify(seen)}`);
+    if (shots) { fs.mkdirSync(shots, { recursive: true }); fs.writeFileSync(path.join(shots, 'pick.webp'), Buffer.from((await shot.getAttribute('src'))!.split(',')[1], 'base64')); }
+    const n = fx.filed.length;
+    await d.locator('#is-title').press('Control+Enter');
+    await page.locator('.toast', { hasText: /Filed as #/ }).waitFor();
+    const issue = fx.filed[n];
+    const [, address] = /!\[Picture of pick 1\]\((http[^)]+\/api\/issue-pictures\/[0-9a-f]{32})\)/.exec(issue.body) ?? [];
+    assert.ok(address?.startsWith(fx.base), 'the issue shows the picture from this server');
+    const got = await fetch(address);
+    assert.equal(got.status, 200);
+    assert.equal(got.headers.get('content-type'), 'image/webp');
+    clean(problems);
+  }
+});
+
+journey('new issue: an exact screenshot, taken by the browser once the tab is shared (#287)', async () => {
+  // Sharing a tab needs the whole browser, not the headless shell; the flag presses "Share" for us.
+  const full = await loadPlaywright().chromium.launch({ channel: 'chromium', args: ['--auto-accept-this-tab-capture'] });
+  try {
+    const { page, problems } = await openApp(full, fx.base, { kv: RETURNING, cookie: await fx.ownerCookie() });
+    page.setDefaultTimeout(10_000);
+    await page.locator('tbody th button.rn').first().waitFor();
+    await signedIn(page);
+    await page.keyboard.press('Alt+Shift+KeyI');
+    const d = page.getByRole('dialog', { name: 'New issue' });
+    await d.locator('#is-title').fill('This row looks wrong');
+    await d.getByRole('button', { name: 'Exact screenshot' }).click();
+    const bar = page.getByRole('toolbar', { name: 'Pick parts of the page' });
+    await bar.waitFor();
+    const box = await until(() => page.locator('tbody th button.rn', { hasText: 'Northwind Remote' }).boundingBox(), 'the row on screen'); // the list may be redrawing
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await bar.getByRole('button', { name: 'Done' }).click();
+    // The picture of the pick (#287): the row and what is around it, not the picking tools.
+    const shot = d.getByRole('img', { name: 'Picture of pick 1' });
+    await shot.waitFor();
+    const seen = await shot.evaluate(async (img: HTMLImageElement) => {
+      await img.decode();
+      const c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight;
+      const g = c.getContext('2d')!; g.drawImage(img, 0, 0);
+      const colours = new Set(), d = g.getImageData(0, 0, c.width, c.height).data;
+      for (let i = 0; i < d.length; i += 4 * 97) colours.add(`${d[i] >> 4},${d[i + 1] >> 4},${d[i + 2] >> 4}`);
+      return { w: c.width, h: c.height, colours: colours.size };
+    });
+    assert.ok(seen.w >= 700 && seen.h >= 400 && seen.colours > 20, `a picture of the page, not a blank one: ${JSON.stringify(seen)}`);
+    if (shots) { fs.mkdirSync(shots, { recursive: true }); fs.writeFileSync(path.join(shots, 'pick-exact.webp'), Buffer.from((await shot.getAttribute('src'))!.split(',')[1], 'base64')); }
+    const n = fx.filed.length;
+    await d.locator('#is-title').press('Control+Enter');
+    await page.locator('.toast', { hasText: /Filed as #/ }).waitFor();
+    const issue = fx.filed[n];
+    const [, address] = /!\[Picture of pick 1\]\((http[^)]+\/api\/issue-pictures\/[0-9a-f]{32})\)/.exec(issue.body) ?? [];
+    assert.ok(address?.startsWith(fx.base), 'the issue shows the picture from this server');
+    const got = await fetch(address);
+    assert.equal(got.status, 200);
+    assert.equal(got.headers.get('content-type'), 'image/webp');
+    clean(problems, NO_CAMERA);
+  } finally { await full.close(); }
+});
+
+journey('pictures of picks: over a popup, a dragged area, and in the phone layout (#292)', async () => {
+  const cookie = await fx.ownerCookie();
+  const { page, problems } = await app({ kv: RETURNING, cookie });
+  await page.locator('tbody th button.rn').first().waitFor();
+  await signedIn(page);
+  /** A picture's size and how many colours it has: a blank one has one. */
+  const look = (img: Locator) => img.evaluate(async (el: HTMLImageElement) => {
+    await el.decode();
+    const c = document.createElement('canvas'); c.width = el.naturalWidth; c.height = el.naturalHeight;
+    const g = c.getContext('2d')!; g.drawImage(el, 0, 0);
+    const n = new Map(), d = g.getImageData(0, 0, c.width, c.height).data;
+    for (let i = 0; i < d.length; i += 4 * 31) { const k = `${d[i] >> 4},${d[i + 1] >> 4},${d[i + 2] >> 4}`; n.set(k, (n.get(k) ?? 0) + 1); }
+    return { w: c.width, h: c.height, colours: n.size };
+  });
+  const keep = async (img: Locator, name: string) => { if (shots) { fs.mkdirSync(shots, { recursive: true }); fs.writeFileSync(path.join(shots, name), Buffer.from((await img.getAttribute('src'))!.split(',')[1], 'base64')); } };
+  await page.locator('button.area', { hasText: 'Applications' }).click();
+  await page.getByRole('button', { name: /Résumés & letters/ }).click();
+  await page.getByRole('heading', { name: 'Résumés and cover letters' }).waitFor();
+  await page.keyboard.press('Alt+Shift+KeyP');
+  const bar = page.getByRole('toolbar', { name: 'Pick parts of the page' });
+  await bar.waitFor();
+  await page.mouse.move(500, 200); await page.mouse.down(); await page.mouse.move(900, 420, { steps: 4 }); await page.mouse.up();
+  await bar.getByText('1 picked').waitFor();
+  await page.keyboard.press('Enter');
+  const d = page.getByRole('dialog', { name: 'New issue' }), shot = d.getByRole('img', { name: 'Picture of pick 1' });
+  await shot.waitFor();
+  assert.ok((await look(shot)).colours > 8, 'the popup is in the picture');
+  await keep(shot, 'pick-popup.webp');
+  clean(problems);
+  const phone = await app({ kv: RETURNING, cookie, width: 390, height: 844 });
+  await phone.page.locator('button.mxr').first().waitFor();
+  await until(async () => { await phone.page.keyboard.press('Alt+Shift+KeyP'); return phone.page.getByRole('toolbar', { name: 'Pick parts of the page' }).isVisible(); }, 'picking on the phone');
+  await phone.page.mouse.click(120, 400);
+  await phone.page.keyboard.press('Enter');
+  const small = phone.page.getByRole('dialog', { name: 'New issue' }).getByRole('img', { name: 'Picture of pick 1' });
+  await small.waitFor();
+  assert.ok((await look(small)).colours > 8, 'the phone layout is in the picture');
+  await keep(small, 'pick-phone.webp');
+  clean(phone.problems);
+});
+
+journey('a long résumé name stays in its field on an application (#291)', async () => {
+  const name = 'Jordan_Sample_Resume_Full_Stack_Engineer_With_A_Long_Name.pdf';
+  const doc = { id: 'd1', name, kind: 'resume', type: 'application/pdf', size: 9, text: 'x', addedAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z' };
+  const jobs = { a: { key: 'a', title: 'Founding engineer', companyName: 'Co', appliedAt: '2026-12-01T09:00:00Z', prepMs: 0, docs: { resume: 'd1' }, events: [{ type: 'submitted', at: '2026-12-01T09:00:00Z' }] } };
+  const { page, problems } = await app({ kv: { ...RETURNING, documents: { d1: doc }, tracker: { jobs, opens: [], browse: {}, applyFix: { at: '2026-01-01', keys: [], done: true, ordered: true } } } });
+  await page.locator('button.area', { hasText: 'Applications' }).click();
+  await page.getByRole('tab', { name: 'Submitted 1' }).click();
+  const field = page.getByRole('button', { name: `📄 ${name}` });
+  assert.equal(await field.getAttribute('title'), `Download ${name}`);
+  // The list may be drawn again just as it is measured, and a replaced button has no style or box: measure again.
+  await until(async () => (await field.evaluate((e) => getComputedStyle(e).overflowX)) === 'hidden', 'the name cut off inside its field');
+  const [a, b] = await until(async () => { const boxes = [await field.boundingBox(), await page.locator('.docp[data-kind=cover]').boundingBox()]; return boxes.every(Boolean) && (boxes as Box[]); }, 'both fields on the page');
+  assert.ok(a.x + a.width <= b.x || a.y + a.height <= b.y, 'beside or above the next field, not over it');
+  if (shots) await page.locator('.arow-app').screenshot({ path: path.join(shots, 'docpick.png') });
+  clean(problems);
+});
+
+journey('a company whose open roles are all in an office says so, instead of an empty list (#223)', async () => {
+  const { page, problems } = await app({ kv: RETURNING });
+  await page.route('**/api/companies/cedarworks', async (route) => {
+    const r = await route.fetch(), d = await r.json();
+    d.open = d.open.map((j: object) => ({ ...j, workplace: 'onsite', location: 'Cebu City (on-site)' }));
+    await route.fulfill({ response: r, json: d });
+  });
+  await pick(page, 'Cedar Works');
+  const roles = aside(page).locator('section[data-sec="roles"]');
+  await roles.getByText(/^All 4 open roles are in an office, on-site or hybrid, so none are listed/).waitFor();
+  assert.equal(await roles.getByText(/office or hybrid roles? not listed/).count(), 0, 'no second, smaller note');
+  assert.equal(await roles.locator('.wnote, select').count(), 0, 'no Where or role-type control that cannot change anything');
+  await aside(page).getByText('· 0 remote').waitFor();
+  clean(problems);
+});
+
+journey('new issue over a popup: picking works inside Analytics, and Esc keeps the popup (#229)', async () => {
+  const { page, problems } = await app({ kv: RETURNING, cookie: await fx.ownerCookie() });
+  await page.locator('tbody th button.rn').first().waitFor();
+  await more(page).click();
+  await page.getByRole('button', { name: '▤ Analytics', exact: true }).click();
+  const a = page.getByRole('dialog', { name: 'Analytics' });
+  await a.getByRole('heading', { name: 'Your pipeline' }).waitFor();
+  await signedIn(page);
+  await page.keyboard.press('Alt+Shift+KeyI');
+  const d = page.getByRole('dialog', { name: 'New issue' });
+  await d.locator('#is-title').fill('Analytics is a lot');
+  await d.getByRole('button', { name: '◎ Pick on the page' }).click();
+  const bar = page.getByRole('toolbar', { name: 'Pick parts of the page' });
+  await bar.waitFor();
+  assert.ok(await a.isVisible(), 'Analytics stays open while picking');
+  const box = await a.getByRole('heading', { name: 'Your pipeline' }).boundingBox() as Box;
+  await page.mouse.click(box.x + 10, box.y + box.height / 2);
+  await bar.getByText('1 picked').waitFor();
+  const tab = await a.getByRole('tab', { name: 'History' }).boundingBox() as Box;
+  await page.mouse.click(tab.x + tab.width / 2, tab.y + tab.height / 2);
+  await bar.getByText('2 picked').waitFor();
+  assert.equal(await a.getByRole('tab', { name: 'Overview' }).getAttribute('aria-selected'), 'true', 'picking did not switch the tab');
+  await page.keyboard.press('Escape');
+  await bar.waitFor({ state: 'hidden' });
+  assert.ok(await a.isVisible(), 'Esc left picking, not Analytics');
+  await d.getByRole('button', { name: '◎ Pick on the page' }).click();
+  await bar.waitFor();
+  await page.mouse.click(box.x + 10, box.y + box.height / 2);
+  await bar.getByRole('button', { name: 'Done' }).click();
+  await d.getByText('1 picked').waitFor();
+  const n = fx.filed.length;
+  await d.locator('#is-title').press('Control+Enter');
+  await page.locator('.toast', { hasText: /Filed as #/ }).waitFor();
+  assert.match(fx.filed[n].body, /Your pipeline/);
+  clean(problems, NO_CAMERA);
+});
+
+journey('an application made elsewhere: added by hand, listed as submitted, edited and kept (#284)', async () => {
+  const { page, problems } = await app({ kv: RETURNING });
+  await page.locator('button.area', { hasText: 'Applications' }).click();
+  await page.getByRole('button', { name: '+ Add an application' }).click();
+  const d = page.getByRole('dialog', { name: 'Add an application' });
+  await d.getByLabel('Company', { exact: true }).fill('Umbrella Health');
+  await d.getByLabel('Job title').fill('Staff Engineer');
+  await d.getByLabel(/^The day you applied/).fill('2026-01-15');
+  await d.getByLabel('What came back').selectOption('interview');
+  await d.getByRole('button', { name: 'Add', exact: true }).click();
+  assert.equal(await d.isVisible(), false);
+  const row = page.locator('.apps-list li', { hasText: 'Staff Engineer' });
+  await row.getByText('Added by you').waitFor();
+  assert.match(await row.innerText(), /Umbrella Health/);
+  await row.getByRole('button', { name: /^Edit / }).click();
+  const e = page.getByRole('dialog', { name: 'Edit application' });
+  assert.equal(await e.getByLabel(/^The day you applied/).inputValue(), '2026-01-15');
+  await e.getByLabel('Job title').fill('Principal Engineer');
+  await e.getByRole('button', { name: 'Save' }).click();
+  // Kept after a reload once written.
+  // @ts-expect-error the page's own module, by its address there
+  await until(() => page.evaluate(async () => JSON.stringify(await (await import('/store.js')).get('kv', 'tracker')).includes('Principal Engineer')), 'the change saved');
+  await page.reload();
+  await page.locator('button.area', { hasText: 'Applications' }).click();
+  await page.locator('.apps-tabs button', { hasText: 'Submitted' }).click();
+  await page.locator('.apps-list li', { hasText: 'Principal Engineer' }).waitFor();
+  if (shots) await page.screenshot({ path: path.join(shots, 'apps.png') });
+  clean(problems);
+});
+
+journey('analytics and a break: the top 40 in More, and a game that plays (#210, #212)', async () => {
+  const { page, problems } = await app({ kv: RETURNING });
+  await page.locator('tbody th button.rn').first().waitFor();
+  await page.locator('tbody th button.rn', { hasText: 'Globex Anywhere' }).click();
+  await more(page).click();
+  await page.getByRole('button', { name: '▤ Analytics', exact: true }).click();
+  const a = page.getByRole('dialog', { name: 'Analytics' });
+  await a.getByRole('heading', { name: 'Your pipeline' }).waitFor();
+  assert.equal(await a.locator('.a40g').count(), 0, 'the 40 numbers wait behind their tab');
+  await a.getByRole('tab', { name: 'All 40 numbers' }).click();
+  await a.getByRole('heading', { name: 'Top 40 job search analytics' }).waitFor();
+  assert.equal(await a.locator('.a40g li').count(), 40);
+  assert.equal(await a.locator('.a40g li', { hasText: 'Companies explored' }).locator('.av').innerText(), '1');
+  await a.getByRole('button', { name: 'Close' }).click();
+  await more(page).click();
+  await page.getByRole('button', { name: '☕ Take a break', exact: true }).click();
+  const g = page.getByRole('dialog', { name: 'Take a break' });
+  await g.locator('.arc-card').first().waitFor(); // the games load when first opened (#279)
+  assert.equal(await g.locator('.arc-card').count(), 8, 'seven games and Surprise me');
+  await g.getByRole('button', { name: /Bubble Pop/ }).click();
+  const canvas = g.locator('canvas.arc-canvas');
+  await canvas.waitFor();
+  await canvas.click({ position: { x: 20, y: 20 } });
+  await g.getByRole('button', { name: '❚❚ Pause' }).click();
+  await g.getByRole('button', { name: '▶ Resume' }).waitFor();
+  await g.getByRole('button', { name: '← Games' }).click();
+  await g.getByRole('button', { name: /Surprise me/ }).waitFor();
+  await g.getByRole('button', { name: 'Close' }).click();
+  clean(problems);
+});
+
+journey('did you apply: say why not, and Analytics counts it by category (#217)', async () => {
+  const at = new Date().toISOString();
+  const tracker = { jobs: { 'url:https://example.com/j1': { key: 'url:https://example.com/j1', title: 'Support Lead', companyName: 'Acme', url: 'https://example.com/j1', opened: at, askAt: at, prepMs: 0 } }, opens: [], browse: {} };
+  const { page, problems } = await app({ kv: { ...RETURNING, tracker } });
+  const banner = page.locator('.apps-banner');
+  await banner.getByText('Did you apply?').waitFor();
+  await banner.getByRole('combobox', { name: /why/ }).selectOption({ label: 'missing required skills' });
+  await banner.waitFor({ state: 'hidden' });
+  await more(page).click();
+  await page.getByRole('button', { name: '▤ Analytics', exact: true }).click();
+  const sec = page.getByRole('dialog', { name: 'Analytics' }).locator('section.decisions');
+  await sec.getByText('Qualifications').waitFor();
+  clean(problems);
+});
+
+journey('backup and restore: export, reset, then import brings the watchlist back', async () => {
+  const { page, problems } = await app({ kv: RETURNING });
+  await pick(page, 'Northwind Remote');
+  await watchBtn(page).click();
+  await until(async () => (await watchBtn(page).innerText()) === '★ Watching', 'watching');
+
+  let d = await settings(page);
+  const [download] = await Promise.all([page.waitForEvent('download'), d.getByRole('button', { name: 'Export backup' }).click()]);
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'bl-backup-')), download.suggestedFilename());
+  await download.saveAs(file);
+  const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.equal(data.format, 'borderless-backup');
+  assert.equal(data.kv.mine.watch.northwind, true);
+  assert.equal(data.kv.apiKey, undefined);
+
+  page.on('dialog', (dlg) => dlg.accept(dlg.type() === 'prompt' ? 'RESET' : undefined));
+  await Promise.all([page.waitForEvent('load'), d.getByRole('button', { name: 'Reset everything…' }).click()]);
+  await page.getByRole('dialog', { name: /Get started/ }).getByRole('button', { name: 'Skip' }).click();
+  await pick(page, 'Northwind Remote');
+  assert.equal(await watchBtn(page).innerText(), '★ Watch', 'reset cleared the watchlist');
+
+  d = await settings(page);
+  await page.locator('#d-file').setInputFiles(file);
+  const preview = d.getByRole('region', { name: 'Backup preview' });
+  await preview.getByText(/^Backup: borderless-backup-/).waitFor();
+  await Promise.all([page.waitForEvent('load'), preview.getByRole('button', { name: 'Restore' }).click()]);
+  await pick(page, 'Northwind Remote');
+  await until(async () => (await watchBtn(page).innerText()) === '★ Watching', 'watching again after the restore');
+  fs.rmSync(path.dirname(file), { recursive: true, force: true });
+  clean(problems);
+});
+
+journey('a tab still starting when another one resets drops its writes without an error', async () => {
+  const { page, problems } = await app({ kv: RETURNING });
+  await page.locator('tbody th button.rn').first().waitFor();
+  const said = await page.evaluate(async () => {
+    // Its own copy of the module: the app's would reload the page at the first dropped write.
+    // @ts-expect-error the page's own module, by its address there
+    const store = await import('/store.js?alone');
+    await store.get('kv', 'profile');
+    const db = await new Promise<IDBDatabase>((ok) => { const r = indexedDB.open('borderless'); r.onsuccess = () => ok(r.result); });
+    await new Promise((ok) => { const tx = db.transaction('kv', 'readwrite'); tx.objectStore('kv').put('another', 'dbGeneration'); tx.oncomplete = ok; });
+    const tries = [];
+    for (let i = 0; i < 2; i++) tries.push(await store.put('kv', 'x', 1).then(() => 'written', (e: Error) => [e.name, store.isReset(e)].join()));
+    return tries;
+  });
+  assert.deepEqual(said, ['ResetError,true', 'ResetError,true']);
+  clean(problems);
+});
+
+journey('Reset everything in one tab empties the other open tab too', async () => {
+  const { page: a, context, problems } = await app({ kv: RETURNING });
+  await pick(a, 'Northwind Remote');
+  await watchBtn(a).click();
+  await stored(a, 'northwind');
+  const b = await context.newPage();
+  await b.goto(fx.base + '/#northwind');
+  await until(async () => (await watchBtn(b).innerText()) === '★ Watching', 'the second tab sees the watch');
+
+  const d = await settings(a);
+  a.on('dialog', (dlg) => dlg.accept(dlg.type() === 'prompt' ? 'RESET' : undefined));
+  const bReloaded = b.waitForEvent('load');
+  await Promise.all([a.waitForEvent('load'), d.getByRole('button', { name: 'Reset everything…' }).click()]);
+  await bReloaded;
+  // Both tabs start over: the setup is offered again and nothing is watched. Wait for it in both
+  // before skipping it in either: a skip is saved for every tab, so a tab still loading would
+  // read it and rightly not offer the setup any more.
+  const setup = (p: Page) => p.getByRole('dialog', { name: /Get started/ });
+  await Promise.all([a, b].map((p) => setup(p).waitFor()));
+  for (const p of [a, b]) {
+    await setup(p).getByRole('button', { name: 'Skip' }).click();
+    await pick(p, 'Northwind Remote');
+    await until(async () => (await watchBtn(p).innerText()) === '★ Watch', 'nothing watched');
+  }
+  clean(problems);
+});
+
+journey('error recovery: a failing API shows what failed and Try again / Retry work', async () => {
+  const { page, context, problems } = await app({ kv: RETURNING });
+  await page.locator('button.rn').first().waitFor();
+
+  // The whole page's data.
+  await context.route('**/api/pulse', (r) => r.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"boom"}' }));
+  await page.reload();
+  await page.getByText('Could not load hiring data.').waitFor();
+  await context.unroute('**/api/pulse');
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await page.locator('button.rn', { hasText: 'Globex Anywhere' }).waitFor();
+
+  // One company's details.
+  await context.route('**/api/companies/globex', (r) => r.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"busy"}' }));
+  await pick(page, 'Globex Anywhere');
+  const alert = aside(page).getByRole('alert').filter({ hasText: 'could not be loaded' });
+  await alert.waitFor();
+  await context.unroute('**/api/companies/globex');
+  await alert.getByRole('button', { name: 'Retry' }).click();
+  await aside(page).getByText(/^Roles · 35$/).waitFor();
+
+  // New jobs failing to check does not break the page or lose the mark.
+  await context.route('**/api/postings/new*', (r) => r.abort('failed'));
+  await page.reload();
+  await page.locator('button.rn').first().waitFor();
+  clean(problems, { errors: [/status of 50[03]/, /ERR_FAILED/] });
+});
+
+for (const [width, height, phone] of [[390, 844, true], [820, 1180, true], [1100, 800, false]] as const) {
+  journey(`layout at ${width}px: nothing overflows and the main tasks are reachable`, async () => {
+    const { page, problems } = await app({ kv: RETURNING, width, height });
+    const overflow = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    if (phone) {
+      await page.locator('button.mxr', { hasText: 'Globex Anywhere' }).waitFor();
+      assert.equal(await overflow(), 0, 'no sideways scroll');
+      await page.locator('button.mxr', { hasText: 'Globex Anywhere' }).click();
+      await page.getByRole('heading', { name: 'Globex Anywhere' }).first().waitFor();
+      assert.equal(await overflow(), 0, 'no sideways scroll on a company');
+      await page.goBack();
+      for (const tab of ['Watchlist', 'Opportunities', 'Applications', 'Intelligence', 'Discover']) {
+        await page.getByRole('button', { name: tab, exact: true }).last().click();
+        await page.waitForTimeout(150);
+        assert.equal(await overflow(), 0, `no sideways scroll in ${tab}`);
+      }
+    } else {
+      await page.locator('button.rn', { hasText: 'Globex Anywhere' }).click();
+      await aside(page).getByText(/^Roles · 35$/).waitFor();
+      assert.equal(await overflow(), 0, 'no sideways scroll');
+      for (const tab of ['Watchlist', 'Opportunities', 'Applications', 'Intelligence', 'Discover']) {
+        await page.locator('button.area', { hasText: tab }).click();
+        assert.equal(await overflow(), 0, `no sideways scroll in ${tab}`);
+      }
+    }
+    await page.locator('.newjobs-btn').click();
+    await page.getByRole('dialog', { name: 'New jobs' }).waitFor();
+    assert.equal(await overflow(), 0, 'no sideways scroll with New jobs open');
+    clean(problems);
+  });
+}
+
+journey('keyboard: search, pick a company and use dialogs without a mouse', async () => {
+  const { page, problems } = await app({ kv: RETURNING });
+  await page.locator('button.rn').first().waitFor();
+  const focused = () => page.evaluate(() => { const e = document.activeElement!; return `${e.tagName.toLowerCase()}${e.className ? '.' + e.className.split(' ')[0] : ''}:${(e.getAttribute('aria-label') || e.textContent || '').trim().slice(0, 40)}`; });
+  await page.locator('header .search').focus();
+  await page.keyboard.type('globex');
+  await until(async () => (await page.locator('button.rn').count()) === 1, 'one company left');
+  // Tab moves on through the page to the company's row; Enter opens it.
+  for (let i = 0; i < 40 && !(await focused()).startsWith('button.rn:Globex'); i++) await page.keyboard.press('Tab');
+  assert.match(await focused(), /^button\.rn:Globex/);
+  await page.keyboard.press('Enter');
+  await aside(page).getByText(/^Roles · 35$/).waitFor();
+
+  // A dialog opened from the keyboard takes focus and gives it back on Escape.
+  await page.locator('.newjobs-btn').focus();
+  await page.keyboard.press('Enter');
+  const d = page.getByRole('dialog', { name: 'New jobs' });
+  await d.waitFor();
+  assert.equal(await d.evaluate((el) => el.contains(document.activeElement)), true, 'focus is in the dialog');
+  await page.keyboard.press('Escape');
+  await d.waitFor({ state: 'hidden' });
+  // Checked by the element, not its text: the button's label changes as New jobs re-counts, and
+  // on a slow runner focus was once read mid-close (CI run 49967581735) before it landed back.
+  await until(() => page.evaluate(() => document.activeElement?.classList.contains('newjobs-btn')), 'focus back on New jobs', 3000);
+  clean(problems);
+});
+
+journey('theme: picking one recolours the page and survives a reload; Night Shift goes back', async () => {
+  const { page, problems } = await app({ kv: RETURNING });
+  const bg = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  const night = await bg();
+  await more(page).click();
+  await page.getByRole('button', { name: /Theme/ }).click();
+  const d = page.getByRole('dialog', { name: 'Theme' });
+  await d.locator('[data-theme="paper"]').click();
+  await until(async () => (await page.locator('html').getAttribute('data-theme')) === 'paper', 'paper on <html>');
+  assert.notEqual(await bg(), night);
+  await page.reload();
+  await page.locator('button.rn').first().waitFor();
+  assert.equal(await page.locator('html').getAttribute('data-theme'), 'paper');
+  await more(page).click();
+  await page.getByRole('button', { name: /Theme/ }).click();
+  await d.locator('[data-theme="night"]').click();
+  await until(async () => (await page.locator('html').getAttribute('data-theme')) === null, 'night is the default');
+  assert.equal(await bg(), night);
+  clean(problems);
+});
+
+// The rules a machine can check of WCAG 2.2 AA (#250): contrast, names, roles, target sizes.
+const axe = fs.readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
+async function accessible(page: Page, where: string) {
+  const cdp = await page.context().newCDPSession(page); // not addScriptTag: the page's CSP refuses it
+  const { result, exceptionDetails } = await cdp.send('Runtime.evaluate', { awaitPromise: true, returnByValue: true,
+    expression: `${axe};axe.run(document, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'] }).then((r) => r.violations.flatMap((v) => v.nodes.map((n) => v.id + ': ' + n.html.slice(0, 160))))` });
+  await cdp.detach();
+  assert.equal(exceptionDetails, undefined, where);
+  assert.deepEqual(result.value, [], `accessibility of ${where}`);
+}
+
+journey('accessibility: the main views and the plain pages pass the automatic checks', async () => {
+  const { page } = await app({ kv: RETURNING });
+  await page.locator('button.rn').first().waitFor();
+  await accessible(page, 'the matrix');
+  await page.locator('button.rn').first().click();
+  await aside(page).getByText(/^Roles · /).waitFor();
+  await accessible(page, 'a company');
+  const splitter = page.getByRole('separator', { name: 'Resize the company panel' });
+  const width = Number(await splitter.getAttribute('aria-valuenow'));
+  await splitter.focus();
+  await page.keyboard.press('ArrowLeft');
+  assert.ok(Number(await splitter.getAttribute('aria-valuenow')) > width, 'the splitter says how far it is');
+  for (const p of ['about', 'features', 'quality', 'privacy', 'terms', 'visualize', 'typescript', 'wiring', 'backend']) {
+    await page.goto(`${fx.base}/${p}`);
+    await accessible(page, p);
+  }
+  const phone = (await app({ width: 390, height: 844, kv: RETURNING })).page;
+  await phone.locator('[data-co]').first().waitFor();
+  await accessible(phone, 'the phone matrix');
+});
+
+journey('a dead link: the 404 page hides an island to find, by hand or shown', async () => {
+  const { page } = await app({ kv: RETURNING }); // not clean(): the browser logs the 404 itself
+  assert.equal((await page.goto(`${fx.base}/jobs/long-gone`))!.status(), 404);
+  await page.getByText('/jobs/long-gone').waitFor();
+  const word = page.getByRole('status');
+  await word.getByText('Drag the globe').waitFor();
+  await page.getByRole('application').press('ArrowRight');
+  await word.getByText(/pulse/).waitFor();
+  await accessible(page, 'the 404 page');
+  await page.getByRole('button', { name: 'Show me where it is' }).click();
+  await word.getByText(/404 Island/).waitFor();
+  await page.getByRole('button', { name: 'Lose it again' }).click();
+  await word.getByText('Drag the globe').waitFor();
+  await page.getByRole('link', { name: 'See who is hiring' }).click();
+  await page.locator('button.rn').first().waitFor();
+});
+
+journey('employers with nothing open are left out, said, and one click away (#261); sort by smallest (#258)', async () => {
+  const { page, problems } = await app({ kv: RETURNING });
+  const names = () => page.locator('button.rn').allInnerTexts();
+  await page.locator('button.rn').first().waitFor();
+  assert.ok(!(await names()).some((n) => /Quiet Company|Pagehouse/.test(n)));
+  await page.getByText(/2 more have none, or none that could be read/).waitFor();
+  await page.getByRole('button', { name: 'Show them too' }).click();
+  await page.locator('button.rn', { hasText: 'Quiet Company' }).waitFor();
+  await page.getByRole('combobox', { name: /sort/i }).first().selectOption({ value: 'sizeUp' });
+  await until(async () => /^(Alder|Dogwood)/.test((await names())[0]), 'the 11-50 employers first');
+  clean(problems);
+});
+
+journey('Trends: the same month at another company opens on the first click', async () => {
+  const { page, problems } = await app({ kv: RETURNING });
+  await page.locator('button.rn').first().waitFor();
+  await page.getByRole('button', { name: 'Intelligence' }).click();
+  await page.getByRole('button', { name: 'Trends', exact: true }).click();
+  await page.locator('.trends').getByRole('button', { name: 'Shown' }).click();
+  const rows = page.locator('.trends tbody tr:not(.drill):has(button.m)');
+  await rows.nth(1).waitFor();
+  await rows.nth(0).locator('button.m').last().click();
+  const drill = page.locator('.trends tr.drill .lbl');
+  const first = await drill.textContent();
+  await rows.nth(1).locator('button.m').last().click();
+  await until(async () => (await drill.count()) === 1 && (await drill.textContent()) !== first, 'the second company’s month is open');
+  clean(problems);
+});
+
+journey('a window that gets narrow while the data loads still starts, in the phone layout', async () => {
+  const { context, page, problems } = await app({ kv: RETURNING });
+  const late = await context.newPage();
+  let go = () => {};
+  const held = new Promise<void>((ok) => { go = ok; });
+  let asked = false;
+  await late.route('**/api/pulse', async (route) => { asked = true; await held; await route.continue(); });
+  await late.addInitScript(() => {
+    const real = window.matchMedia;
+    window.matchMedia = (q) => { if (q === '(max-width: 820px)') (window as any).widthRead = true; return real.call(window, q); };
+  });
+  await late.goto(`${fx.base}/`, { waitUntil: 'commit' });
+  await until(() => asked, 'the data was asked for');
+  await until(() => late.evaluate(() => (window as any).widthRead), 'app.js looked at the width');
+  await late.setViewportSize({ width: 390, height: 844 });
+  go();
+  await late.locator('[data-co]').first().waitFor();
+  await page.close();
+  clean(problems);
+});
+
+journey('citizenship: a US citizen has one switch for US-only roles, and it holds (#255)', async () => {
+  const { page, problems } = await app({ kv: RETURNING });
+  await pick(page, 'Northwind Remote');
+  await aside(page).getByText(/^Roles · 54$/).waitFor();
+  const d = await preferences(page);
+  await d.getByLabel('Citizenship', { exact: false }).first().fill('United States');
+  await d.getByRole('button', { name: 'Save preferences' }).click();
+  await d.getByText(/^Saved in this browser/).waitFor();
+  await d.getByRole('button', { name: 'Close' }).click();
+  assert.equal(await whereCtl(page).getByRole('button', { name: /US-only/ }).count(), 1);
+  await whereCtl(page).getByRole('button', { name: '+ US-only · 27' }).click();
+  await aside(page).getByText(/^Roles · 81$/).waitFor();
+  await page.reload();
+  await pick(page, 'Northwind Remote');
+  await aside(page).getByText(/^Roles · 81$/).waitFor();
+  clean(problems);
+});
+
+journey('look ahead: pick a month, open an employer, see what to prepare (#262, #263)', async () => {
+  const { page, problems } = await app({ kv: RETURNING });
+  await page.locator('button.rn').first().waitFor();
+  await page.locator('.nav').getByRole('button', { name: 'Look ahead' }).click();
+  await page.getByText('Look ahead · January 2027').waitFor();
+  const months = page.getByRole('group', { name: 'Month to look ahead to' });
+  assert.equal(await months.getByRole('button').count(), 12);
+  await months.getByRole('button', { name: 'Dec 27' }).click();
+  await page.getByText('Look ahead · December 2027').waitFor();
+  await page.locator('.ahead').getByRole('button', { name: 'Northwind Remote' }).click();
+  const prep = aside(page).locator('section[data-sec="prepare"]');
+  await prep.getByText('Ideas to prepare').waitFor();
+  await prep.getByText('Learn how they work').waitFor();
+  assert.equal(await prep.getByRole('button', { name: '✦ Ideas from Claude' }).count(), 0, 'no Claude button without a key');
+  clean(problems);
+});
+
+journey('résumé beside the posting: add a file, compare, save a version for the role (#264, #267)', async () => {
+  const { page, problems } = await app({ kv: RETURNING });
+  await page.locator('button.area', { hasText: 'Applications' }).click();
+  await page.getByRole('button', { name: '📄 Résumés & letters' }).click();
+  const docs = page.getByRole('dialog', { name: 'Résumés and cover letters' });
+  await docs.locator('#doc-file').setInputFiles({ name: 'my-cv.txt', mimeType: 'text/plain', buffer: Buffer.from('Jo Doe\njo@example.test\n\nExperience\nReact work, 2024\n') });
+  await docs.getByText('Added 1 file.').waitFor();
+  await docs.getByRole('button', { name: 'Close' }).click();
+  await page.locator('button.area', { hasText: 'Discover' }).click();
+  await page.route('**/api/postings/*', async (route) => {
+    if (!/postings\/\d+$/.test(route.request().url())) return route.fallback();
+    const r = await route.fetch(), d = await r.json();
+    await route.fulfill({ response: r, json: { ...d, description: 'You know React and PostgreSQL.\nYou write clearly.' } });
+  });
+  await pick(page, 'Globex Anywhere');
+  await aside(page).locator('.job').first().getByRole('button', { name: 'Read', exact: true }).click();
+  await page.getByRole('button', { name: '✎ Work on it with your résumé' }).click();
+  const w = page.getByRole('dialog', { name: 'Work on an application' });
+  const edit = w.getByRole('textbox', { name: 'Your résumé text' });
+  await until(async () => /React work/.test(await edit.inputValue()), 'the résumé text');
+  await w.getByText(/1 of 2 in your résumé/).waitFor();
+  // Copy a part of the posting over, and the count follows.
+  await w.locator('.ws-post').evaluate((el) => { const r = document.createRange(); r.setStart(el.firstChild!, 0); r.setEnd(el.firstChild!, 30); getSelection()!.removeAllRanges(); getSelection()!.addRange(r); });
+  await w.getByRole('button', { name: 'Copy selection →' }).click();
+  await w.getByText(/2 of 2 in your résumé/).waitFor();
+  await w.getByRole('button', { name: 'Save for this role' }).click();
+  await w.getByText(/^Saved as “Globex Anywhere · résumé”/).waitFor();
+  await w.getByRole('button', { name: 'Close' }).click();
+  await page.reload();
+  await page.locator('button.area', { hasText: 'Applications' }).click();
+  const apps = page.locator('section.main');
+  await apps.getByRole('tab', { name: 'Saved 1' }).click();
+  await apps.locator('.docp[data-kind=resume]').getByText(/Globex Anywhere · résumé/).waitFor(); // the version linked to the role
+  clean(problems);
+});
+
+const JORDAN = {
+  name: 'Jordan Sample', headline: 'Backend Engineer', contact: ['jordan@samplemail.org', '+1 415 555 2671', 'Lisbon, Portugal'],
+  summary: 'Backend engineer who builds APIs with Node.js and PostgreSQL.',
+  experience: [
+    { role: 'Backend Engineer', company: 'Umbrella Health', location: 'Remote', dates: 'Mar 2021 - Present', bullets: ['Built a Node.js and PostgreSQL billing API that handles 2 million invoices a month.', 'Reduced page load time by 45% in the React dashboard.'] },
+    { role: 'Web Developer', company: 'Acme Tools', location: 'Lisbon', dates: 'Jun 2017 - Feb 2021', bullets: ['Developed REST APIs in JavaScript for 1,200 shops.'] },
+  ],
+  skills: [{ group: 'Languages', items: ['JavaScript', 'SQL'] }, { group: 'Tools', items: ['Node.js', 'React', 'PostgreSQL'] }],
+  education: ['BSc Computer Science, University of Lisbon, 2017'], other: [], missing: ['Kubernetes'], conflicts: ['General says Mar 2021 for Umbrella Health, Acme.pdf says Mar 2020.'],
+};
+const JORDAN_TEXT = 'Jordan Sample\nBackend Engineer\njordan@samplemail.org, +1 415 555 2671, Lisbon, Portugal\nI build APIs with Node.js and PostgreSQL.\nUmbrella Health, Remote. Backend Engineer. Mar 2021 - Present\nBuilt a Node.js and PostgreSQL billing API, 2 million invoices a month. Cut React dashboard load time by 45%.\nAcme Tools, Lisbon. Web Developer. Jun 2017 - Feb 2021\nREST APIs in JavaScript for 1,200 shops.\nSkills: JavaScript, SQL, Node.js, React, PostgreSQL\nBSc Computer Science, University of Lisbon, 2017';
+
+journey('Customize résumé: one press, up to three scored rounds, as Word or PDF; nothing made up gets through (#288)', async () => {
+  const doc = { id: 'd1', name: 'General', kind: 'resume', type: 'text/plain', size: 0, text: JORDAN_TEXT, textFrom: 'typed', addedAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z' };
+  const { page, context, problems } = await app({ kv: { ...RETURNING, documents: { d1: doc,
+    // One résumé for each job applied to: a text one, the same text again, a PDF not read yet, one turned off.
+    d2: { ...doc, id: 'd2', name: 'Telnet Co', text: `${JORDAN_TEXT}\nMentored 3 engineers.`, addedAt: '2026-11-30T00:00:00Z' }, d3: { ...doc, id: 'd3', name: 'Copy', addedAt: '2026-11-29T00:00:00Z' },
+    d4: { ...doc, id: 'd4', name: 'Acme.pdf', type: 'application/pdf', size: 9, text: '', textFrom: null, addedAt: '2026-11-28T00:00:00Z' }, d5: { ...doc, id: 'd5', name: 'Old one', text: 'Do not use me', off: true, addedAt: '2026-11-27T00:00:00Z' } },
+    'docfile:d4': { type: 'application/pdf', data: 'JVBERi0xLjQ=' }, settings: { keyMode: 'device', apiKey: 'sk-ant-test-0000' } } });
+  const asked: any[] = [], read: any[] = [], toServer: string[] = [];
+  page.on('request', (r) => { if (r.method() !== 'GET' && !r.url().includes('api.anthropic.com')) toServer.push(r.postData() ?? ''); });
+  await context.route('https://api.anthropic.com/**', async (route) => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' } });
+    const b = route.request().postDataJSON();
+    if (!b.stream) {
+      read.push(b);
+      return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ id: 'm', type: 'message', role: 'assistant', model: b.model, stop_reason: 'end_turn', content: [{ type: 'text', text: 'Jordan Sample\nUmbrella Health. Backend Engineer. Mar 2020 - Present' }], usage: { input_tokens: 900, output_tokens: 60 } }) });
+    }
+    asked.push(b);
+    // The first draft claims a skill and an employer that are not in the résumé.
+    const made = asked.length === 1 ? { ...JORDAN, skills: [...JORDAN.skills, { group: 'More', items: ['Kubernetes'] }], experience: [...JORDAN.experience, { role: 'Web Developer', company: 'Initech', location: '', dates: 'Jan 2016 - May 2017', bullets: ['Wrote code.'] }] } : JORDAN;
+    return route.fulfill(claudeStreams(made));
+  });
+  await page.locator('button.area', { hasText: 'Opportunities' }).click();
+  await page.getByRole('button', { name: 'Customize résumé' }).first().click();
+  const d = page.getByRole('dialog', { name: 'Customize résumé' });
+  const paste = d.getByRole('textbox', { name: 'The job description' });
+  const ready = d.getByText('Your résumé is ready.');
+  await ready.or(paste).first().waitFor();
+  if (await paste.isVisible()) { await paste.fill('Requirements\n- 5+ years with Node.js and PostgreSQL\n- React\nNice to have\n- Kubernetes'); await d.getByRole('button', { name: 'Customize my résumé' }).click(); }
+  await ready.waitFor({ timeout: 30_000 });
+  assert.ok(asked.length >= 2 && asked.length <= 3, `${asked.length} rounds`);
+  assert.equal(asked[0].model, 'claude-sonnet-5-5');
+  const [sent, again] = asked[1].messages[0].content.map((x: { text: string }) => JSON.parse(x.text)), second = again;
+  assert.deepEqual(sent.resumes.map((x: { name: string }) => x.name), ['General', 'Telnet Co', 'Acme.pdf'], 'all of them, the main one first, none twice, not the one turned off');
+  assert.equal(read.length, 1, 'the PDF was read once');
+  await d.getByText('Made from 3 different résumés of yours.').waitFor();
+  await d.getByText(/Acme\.pdf says Mar 2020/).waitFor();
+  await d.getByText('Using 4 of your 5 résumés').waitFor();
+  assert.equal(typeof second.earlier.score, 'number', 'the scanner ran in its worker');
+  assert.match(second.earlier.not_in_resume.join('|'), /Initech/);
+  assert.match(second.earlier.not_in_resume.join('|'), /Kubernetes/);
+  assert.match(await d.locator('.cz-n').textContent() as string, /^\d+$/);
+  await d.getByText(/Your main résumé scores \d+ for this posting/).waitFor();
+  assert.doesNotMatch(await d.locator('.cz-text pre').textContent() as string, /Initech|Kubernetes/);
+  assert.equal(await d.getByText('Check these before you send it.').count(), 0);
+  if (shots) await page.screenshot({ path: path.join(shots, 'customize.png') });
+  const [file] = await Promise.all([page.waitForEvent('download'), d.getByRole('button', { name: 'Download Word' }).click()]);
+  assert.match(file.suggestedFilename(), /^Jordan Sample - .+\.docx$/);
+  assert.equal(fs.readFileSync(await file.path()).subarray(0, 2).toString(), 'PK');
+  const [pdf] = await Promise.all([page.waitForEvent('download'), d.getByRole('button', { name: 'Download PDF' }).click()]);
+  assert.match(pdf.suggestedFilename(), /^Jordan Sample - .+\.pdf$/);
+  assert.equal(fs.readFileSync(await pdf.path()).subarray(0, 5).toString(), '%PDF-');
+  // Closed and opened again: the one made before, and nothing spent.
+  const n = asked.length;
+  await d.getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('button', { name: 'Customize résumé' }).first().click();
+  await ready.waitFor();
+  assert.equal(asked.length, n);
+  assert.ok(!toServer.some((b) => /Jordan|sk-ant/.test(b)), 'the résumé and key stay away from Borderless');
+  assert.equal(await page.getByRole('button', { name: /leve/ }).count(), 0);
+  // What it cost is in ✦ Settings without a reload (#317).
+  await page.keyboard.press('Escape');
+  await page.locator('.runbar').getByRole('button', { name: /^✦/ }).click();
+  assert.match(await page.locator('dialog[open] .spend').innerText(), /^\d{4}-\d\d\s+\$0\.\d*[1-9]/);
+  clean(problems);
+});
+
+journey('an article’s summary: no stray word, and a key deleted meanwhile stays out of the message (#315, #316)', async () => {
+  const { page, context, problems } = await app();
+  const KEY = 'sk-other-shape-0123456789';
+  let fail = false;
+  await context.route('https://api.anthropic.com/**', async (route) => {
+    const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+    if (fail) return route.fulfill({ status: 400, headers, contentType: 'application/json', body: JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: `No luck with ${KEY} today` } }) });
+    return route.fulfill({ status: 200, headers, contentType: 'application/json', body: JSON.stringify({ id: 'm', type: 'message', role: 'assistant', model: 'claude-haiku-5-5', stop_reason: 'end_turn', usage: { input_tokens: 10, output_tokens: 10 }, content: [{ type: 'text', text: JSON.stringify({ summary: 'Acme opened an office.', points: [], fetched: true }) }] }) });
+  });
+  // The key is there when the button is pressed and gone right after.
+  const ask = (n: number) => page.evaluate(async ([key, n]) => {
+    // @ts-expect-error the page's own module, by its address there
+    const { summaryControl } = await import('/summary.js');
+    let has = true;
+    const el = summaryControl({ url: `https://news.example.test/${n}`, title: 'News', company: 'Acme' }, { getKey: () => (has ? key : '') });
+    document.body.append(el);
+    const btn = el.querySelector('button');
+    btn.click(); has = false;
+    while (btn.disabled) await new Promise((r) => setTimeout(r, 20));
+    const text = el.querySelector('.asum').textContent;
+    btn.click(); btn.click(); // closed and opened again, without a key
+    return [text, el.querySelector('.asum').textContent];
+  }, [KEY, n]);
+  const [text, again] = await ask(1);
+  assert.match(text, /^Acme opened an office\.Summary by Claude · \$/);
+  assert.equal(again, text, 'one made before needs no key');
+  fail = true;
+  const [message, later] = await ask(2);
+  assert.match(message, /No luck with \[redacted\] today/);
+  assert.match(later, /^Add your Claude key first/);
+  clean(problems, { errors: [/status of 400/] });
+});
+
+journey('article summaries and Ideas count in the month’s spend, on desktop and phone, also when an answer is no use', async () => {
+  for (const size of [{}, { width: 390, height: 844 }]) {
+    const { page, context, problems } = await app({ ...size, kv: { ...RETURNING, settings: { keyMode: 'device', apiKey: 'sk-ant-test-0000' } } });
+    await context.route(/\/api\/companies\/[a-z-]+$/, async (route) => {
+      const r = await route.fetch(), body = await r.json();
+      return route.fulfill({ response: r, json: { ...body, news: [{ title: 'We opened an office', url: 'https://news.example.test/office', day: '2026-12-10', approx: false }] } });
+    });
+    let refuse = false;
+    await context.route('https://api.anthropic.com/**', async (route) => {
+      const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
+      if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+      const { model } = route.request().postDataJSON();
+      const said = { summary: 'An office opened.', points: [], fetched: true, ideas: [{ title: 'Read their handbook', text: 'It is public.' }] };
+      return route.fulfill({ status: 200, headers, contentType: 'application/json', body: JSON.stringify({ id: 'm', type: 'message', role: 'assistant', model, stop_reason: refuse ? 'refusal' : 'end_turn', usage: { input_tokens: 50_000, output_tokens: 0 }, content: [{ type: 'text', text: JSON.stringify(said) }] }) });
+    });
+    await page.reload(); // the first employer is read at the start, before these routes were there
+    // @ts-expect-error the page's own module, by its address there
+    const spent = () => page.evaluate(async () => Object.values<number>((await (await import('/store.js')).get('kv', 'spend')) ?? {}).reduce((a, b) => a + b, 0));
+    const reaches = (n: number, what: string) => until(async () => Math.abs((await spent()) - n) < 1e-9, `${what}: $${n}`);
+    let at: Page | Locator = page;
+    if (size.width) { await page.locator('[data-co]:visible', { hasText: 'Northwind Remote' }).first().click(); at = page.getByRole('dialog', { name: 'Company profile' }); } else { await pick(page, 'Northwind Remote'); at = aside(page); }
+    // Haiku for the summary (50,000 tokens at $0.10 a million), Sonnet for the ideas (at $2).
+    const sum = at.getByRole('button', { name: '✦ Summary' }).first();
+    await sum.click();
+    await at.getByText('Summary by Claude · $0.0050').waitFor();
+    await reaches(0.005, 'the summary');
+    await sum.click(); await sum.click();
+    await at.getByText('Summary by Claude · $0.0050').waitFor();
+    refuse = true;
+    const ideas = at.getByRole('button', { name: '✦ Ideas from Claude' });
+    await ideas.click();
+    await reaches(0.105, 'a refused answer is paid for too, and a summary opened again is not');
+    refuse = false;
+    await until(async () => ideas.isEnabled(), 'ready for another try');
+    await ideas.click();
+    await at.getByText('Read their handbook').waitFor();
+    await reaches(0.205, 'the ideas');
+    clean(problems);
+  }
+});
+
+journey('the employers you hid stay listed when the page is drawn again right after the click', async () => {
+  const { page, problems } = await app({ kv: RETURNING });
+  const states = await page.evaluate(async () => {
+    // @ts-expect-error the page's own module, by its address there
+    const { hiddenList } = await import('/avoid.js');
+    const draw = () => hiddenList({ data: { away: { globex: {} } } }, () => 'Globex', () => {});
+    let el = draw();
+    document.body.append(el);
+    const seen = [];
+    for (let i = 0; i < 2; i++) { // the browser tells about a toggle later than the click: draw before that
+      el.querySelector('summary').click();
+      const next = draw();
+      el.replaceWith(next); el = next;
+      await new Promise((r) => setTimeout(r, 50));
+      seen.push(el.open);
+    }
+    return seen;
+  });
+  assert.deepEqual(states, [true, false]);
+  clean(problems);
+});
+
+journey('Opportunities: roles you hid can be shown, and hidden again (#316)', async () => {
+  const { page, problems } = await app({ kv: RETURNING });
+  await page.locator('button.area', { hasText: 'Opportunities' }).click();
+  const count = async () => Number((await page.locator('.opp-count strong').textContent())!.replace(/\D/g, ''));
+  await page.getByRole('button', { name: 'Hide', exact: true }).first().waitFor();
+  const all = await count();
+  await page.getByRole('button', { name: 'Hide', exact: true }).first().click();
+  await until(async () => (await count()) === all - 1, 'one fewer');
+  const note = page.locator('span', { hasText: 'you hid or reported' }).last();
+  await note.getByRole('button', { name: 'Show them' }).click();
+  await until(async () => (await count()) === all, 'shown again');
+  await note.getByRole('button', { name: 'Hide them' }).click();
+  await until(async () => (await count()) === all - 1, 'hidden again');
+  clean(problems);
+});
+
+journey('what works: lines of the résumés sent, with what came back, and Customize résumé hears of it', async () => {
+  const doc = (id: string, text: string) => ({ id, name: id, kind: 'resume', type: 'text/plain', size: 0, text, textFrom: 'typed', addedAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z' });
+  const A = '- Built a Node.js billing API that handles 2 million invoices a month', B = '- Migrated 40 Jenkins pipelines to GitHub Actions for six teams', C = '- Mentored three junior engineers through their first year', D = '- Wrote the internal style guide for commit messages';
+  const documents = { a: doc('a', [A, C, D].join('\n')), b: doc('b', [B, C, D].join('\n')), pdf: { ...doc('pdf', ''), name: 'x.pdf' } };
+  const job = (k: string, resume: string | null, title: string, end?: string): [string, object] => [k, { key: k, title, companyName: `Co ${k}`, appliedAt: '2026-11-01T09:00:00Z', prepMs: 0, ...(end ? { outcome: end } : {}), events: [{ type: 'submitted', at: '2026-11-01T09:00:00Z' }, ...(end ? [{ type: end, at: '2026-11-20T09:00:00Z' }] : [])], ...(resume ? { docs: { resume } } : {}) }];
+  const jobs = Object.fromEntries([job('t', 'a', 'Backend Engineer', 'interview'), job('u', 'b', 'Backend Engineer', 'rejected'), job('v', 'b', 'DevOps Engineer', 'rejected'), job('w', 'b', 'DevOps Engineer', 'no_reply'), job('x', null, 'Backend Engineer'), job('y', 'pdf', 'Backend Engineer')]);
+  const kv = { ...RETURNING, documents, tracker: { jobs, opens: [], browse: {}, applyFix: { at: '2026-01-01', keys: [], done: true, ordered: true } }, settings: { keyMode: 'device', apiKey: 'sk-ant-test-0000' } };
+  const { page, context, problems } = await app({ kv });
+  await page.locator('button.area', { hasText: 'Applications' }).click();
+  await page.getByRole('tab', { name: 'What works' }).click();
+  const w = page.locator('.wk');
+  await w.getByText('4 applications: 1 interview, 2 not a fit, 1 no reply, 0 waiting').waitFor();
+  await w.getByText(/Not counted: 1 has no résumé attached, 1 uses a résumé with no text yet/).waitFor();
+  assert.equal(await w.locator('li').count(), 4);
+  assert.match(await w.locator('li').first().innerText(), /^Built a Node\.js billing API[^]*Better than your average · sent 1 time · 1 interview$/);
+  assert.equal(await w.getByText('Weaker so far').count(), 0, 'two rejections say nothing yet');
+  if (shots) await page.screenshot({ path: path.join(shots, 'works.png') });
+  await w.getByRole('combobox', { name: 'Kind of job' }).selectOption({ label: 'DevOps and platform (2)' });
+  await w.getByText('2 applications: 0 interviews, 1 not a fit, 1 no reply, 0 waiting').waitFor();
+  // The next résumé: the counts go along, employers' names do not.
+  const asked: any[] = [];
+  await context.route('https://api.anthropic.com/**', async (route) => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' } });
+    const b = route.request().postDataJSON();
+    if (!b.stream) return route.fulfill({ status: 500, body: '{}' });
+    asked.push(JSON.parse(b.messages[0].content[0].text));
+    return route.fulfill(claudeStreams({ ...JORDAN, conflicts: [], experience: [{ ...JORDAN.experience[0], bullets: [A.slice(2), C.slice(2)] }] }));
+  });
+  await page.locator('button.area', { hasText: 'Opportunities' }).click();
+  await page.getByRole('button', { name: 'Customize résumé' }).first().click();
+  const d = page.getByRole('dialog', { name: 'Customize résumé' });
+  const paste = d.getByRole('textbox', { name: 'The job description' }), ready = d.getByText('Your résumé is ready.');
+  await ready.or(paste).first().waitFor();
+  if (await paste.isVisible()) { await paste.fill('Requirements\n- Node.js'); await d.getByRole('button', { name: 'Customize my résumé' }).click(); }
+  await ready.waitFor({ timeout: 30_000 });
+  assert.deepEqual(asked[0].track_record, [{ bullet: A.slice(2), record: 'better', interviews: 1, answered: 1 }]);
+  await d.getByText('1 of its 2 bullets').waitFor();
+  clean(problems);
+  const phone = await app({ kv, width: 390, height: 844 });
+  await phone.page.locator('.tabbar [data-area=applications]').click();
+  await phone.page.getByRole('tab', { name: 'What works' }).click();
+  await phone.page.locator('.wk li').first().waitFor();
+  assert.ok(await phone.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'fits a phone');
+  if (shots) await phone.page.screenshot({ path: path.join(shots, 'works-phone.png') });
+  clean(phone.problems);
+});
+
+const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
+journey('another AI service, and asking questions about the page (#303, #304)', async () => {
+  const { page, context, problems } = await app({ kv: { ...RETURNING, mine: { watch: { globex: true } } } });
+  const asked: any[] = [], other: string[] = [];
+  page.on('request', (r) => { if (/openai\.com/.test(r.url())) return; if (r.method() !== 'GET') other.push(r.postData() ?? ''); });
+  await context.route('https://api.openai.com/**', async (route) => {
+    const r = route.request();
+    if (r.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    assert.equal(r.headers().authorization, 'Bearer sk-openai-test-9876');
+    const json = (body: unknown) => route.fulfill({ status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify(body) });
+    if (r.url().endsWith('/models')) return json({ data: [{ id: 'gpt-6-luna' }, { id: 'gpt-6.2-sol' }] });
+    const b = r.postDataJSON();
+    asked.push(b);
+    const usage = { prompt_tokens: 4000, completion_tokens: 200 };
+    if (b.messages.at(-1).role !== 'tool') return json({ usage, choices: [{ finish_reason: 'tool_calls', message: { role: 'assistant', content: null, tool_calls: [{ id: 'c1', type: 'function', function: { name: 'get_user_context', arguments: '{"include":["watchlist"]}' } }, { id: 'c2', type: 'function', function: { name: 'query_companies', arguments: '{"query":"northwind"}' } }] } }] });
+    return json({ usage, choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: 'You watch one:\n- [[company:globex|Globex Anywhere]]\nSee also [[company:northwind|Northwind]], not [[company:madeup|Made Up Ltd]].' } }] });
+  });
+  const askBtn = page.getByRole('button', { name: '✦ Ask', exact: true });
+  await page.locator('tbody tr[data-co="globex"]').waitFor();
+  assert.equal(await askBtn.count(), 0, 'no Ask button without a key');
+  const s = await settings(page);
+  await s.getByRole('combobox', { name: 'Service' }).selectOption('openai');
+  await s.getByText('sent only to api.openai.com, never to Borderless').waitFor();
+  await s.getByLabel('OpenAI API key').fill('sk-openai-test-9876');
+  if (shots) await page.screenshot({ path: path.join(shots, 'services.png') });
+  await s.getByRole('button', { name: 'Save and test' }).click();
+  await s.getByText('OpenAI answers. It is used from now on.').waitFor();
+  // @ts-expect-error the page's own module, by its address there
+  const kept = await page.evaluate(async () => JSON.stringify(await (await import('/store.js')).get('kv', 'llm')));
+  assert.ok(!kept.includes('sk-openai-test-9876'), 'the key is sealed');
+  // @ts-expect-error the page's own module, by its address there
+  assert.ok(!(await page.evaluate(async () => JSON.stringify(await (await import('/store.js')).exportAll()))).includes('gpt-6.2-sol'), 'nothing of it is in a backup');
+  await s.getByRole('button', { name: 'Close' }).click();
+
+  await askBtn.click();
+  const d = page.getByRole('dialog', { name: 'Ask Borderless' });
+  await d.getByText('go to OpenAI.').waitFor();
+  assert.ok(await d.locator('.cp-chips .chip').count() >= 2);
+  await d.getByRole('textbox', { name: 'Your question' }).fill('Which companies do I watch?');
+  await page.keyboard.press('Enter');
+  await d.getByText('2 lookups · read your watchlist').waitFor();
+  assert.equal(asked.length, 2);
+  assert.ok(asked[1].messages.some((m: { role: string; content: string }) => m.role === 'tool' && /<data>.*globex/.test(m.content)));
+  assert.equal(await d.getByRole('button', { name: 'Made Up Ltd' }).count(), 0, 'no link to something it did not look up');
+  if (shots) await page.screenshot({ path: path.join(shots, 'ask.png') });
+  await d.getByRole('button', { name: 'Northwind Remote' }).click();
+  await aside(page).getByRole('heading', { name: /Northwind Remote/ }).waitFor();
+  assert.ok(await d.isVisible(), 'the panel stays beside the page');
+  assert.ok(!other.join('').includes('sk-openai'), 'the key never goes to Borderless');
+  await d.getByRole('textbox', { name: 'Your question' }).press('Escape');
+  await d.waitFor({ state: 'hidden' });
+  // Remembered after a reload, and on a phone width.
+  // Crossing 820 px makes the app reload itself: a second reload from here would race with it.
+  await Promise.all([page.waitForEvent('load'), page.setViewportSize({ width: 390, height: 844 })]);
+  await askBtn.click();
+  await d.getByText('go to OpenAI.').waitFor();
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'fits a phone');
+  if (shots) await page.screenshot({ path: path.join(shots, 'ask-phone.png') });
+  clean(problems);
+});
+
+journey('interview prep: from the résumé you sent, with every quote checked, kept and exported (#301)', async () => {
+  const doc = { id: 'd1', name: 'General', kind: 'resume', type: 'text/plain', size: 0, text: JORDAN_TEXT, textFrom: 'typed', addedAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z' };
+  const at = '2026-12-10T09:00:00Z';
+  const tracker = { jobs: { m1: { key: 'm1', title: 'Platform Engineer', companyName: 'Globex Anywhere', company: 'globex', source: 'manual', appliedAt: at, events: [{ type: 'submitted', at }, { type: 'interview', at: '2026-12-14T09:00:00Z' }], outcome: 'interview', docs: { resume: 'd1' }, prepMs: 0 } } };
+  const { page, context, problems } = await app({ kv: { ...RETURNING, tracker, documents: { d1: doc }, settings: { keyMode: 'device', apiKey: 'sk-ant-test-0000' } } });
+  const asked: any[] = [];
+  await context.route('https://api.anthropic.com/**', async (route) => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    asked.push(route.request().postDataJSON());
+    return route.fulfill(claudeSays({
+      talking_points: [{ requirement: 'APIs at scale', say: 'I built the billing API.', resume_quote: 'Built a Node.js and PostgreSQL billing API' }, { requirement: 'Kubernetes', say: 'I ran clusters.', resume_quote: 'Ran 40 Kubernetes clusters' }],
+      gap_probes: [{ question: 'Have you used Kubernetes?', answer: 'Not in production yet.' }], company_questions: [{ question: 'How do you work across time zones?', why: 'The posting says remote.' }], technical_focus: [{ topic: 'PostgreSQL indexes', why: 'The posting names them.' }],
+    }));
+  });
+  await page.locator('button.area', { hasText: 'Applications' }).click();
+  await page.getByRole('tab', { name: /Submitted/ }).click();
+  await page.getByRole('button', { name: '✦ Interview prep' }).click();
+  const d = page.getByRole('dialog', { name: 'Interview prep' });
+  const post = d.getByRole('textbox', { name: 'The job description' });
+  await post.fill('Requirements\n- PostgreSQL\n- Kubernetes');
+  await post.press('Tab');
+  await d.getByText(/About \$0\.\d\d\. Sends that résumé/).waitFor();
+  await d.getByRole('button', { name: 'Prepare me' }).click();
+  await d.getByRole('heading', { name: 'What to say' }).waitFor();
+  assert.equal(await d.getByText('Not in your résumé word for word, so check it:').count(), 1, 'the made-up quote is marked');
+  const sent = JSON.parse(asked[0].messages[0].content[0].text), facts = JSON.parse(asked[0].messages[0].content[1].text);
+  assert.equal(sent.resume, JORDAN_TEXT);
+  assert.deepEqual(facts.company_facts.stack, ['javascript']);
+  if (shots) await page.screenshot({ path: path.join(shots, 'interview.png') });
+  const [file] = await Promise.all([page.waitForEvent('download'), d.getByRole('button', { name: 'Download' }).click()]);
+  assert.match(file.suggestedFilename(), /^Interview prep - Globex Anywhere Platform Engineer\.md$/);
+  await d.getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('button', { name: '✦ Interview prep' }).click();
+  await d.getByRole('heading', { name: 'What to review' }).waitFor();
+  assert.equal(asked.length, 1, 'kept, not paid for twice');
+  clean(problems);
+});
+
+journey('closest to you first: off until asked, ranked here, with why; similar titles in Opportunities (#299)', async () => {
+  const doc = { id: 'd1', name: 'General', kind: 'resume', type: 'text/plain', size: 0, text: JORDAN_TEXT, textFrom: 'typed', addedAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z' };
+  const { page, problems } = await app({ kv: { ...RETURNING, documents: { d1: doc } } });
+  const got: string[] = [], posts: string[] = [];
+  page.on('request', (r) => { if (/semantic\/model/.test(r.url())) got.push(r.url()); if (r.method() !== 'GET') posts.push(r.url()); });
+  await page.locator('button.area', { hasText: 'Opportunities' }).click();
+  await page.getByRole('button', { name: '✦ Matches' }).click();
+  const sw = page.getByRole('button', { name: '≈ Closest to you first' });
+  await sw.waitFor();
+  const first = () => page.locator('.match .mt a').first().innerText();
+  assert.deepEqual(got, [], 'nothing downloaded before it is asked for');
+  await sw.click();
+  await page.getByText('By your profile and main résumé.').waitFor();
+  assert.equal(got.length, 2);
+  assert.match(await first(), /Engineer|Developer/);
+  await page.locator('.match .whyb').first().click();
+  await page.getByText(/^Number 1 of the roles/).waitFor();
+  if (shots) await page.screenshot({ path: path.join(shots, 'closest.png') });
+  await page.getByRole('button', { name: 'Search roles' }).click();
+  await page.getByRole('searchbox', { name: 'Search role titles or employers' }).fill('client success');
+  await page.locator('.opp-near').waitFor();
+  if (shots) await page.screenshot({ path: path.join(shots, 'similar.png') });
+  await page.reload();
+  await page.locator('button.area', { hasText: 'Opportunities' }).click();
+  await page.getByRole('button', { name: '✦ Matches' }).click();
+  await page.getByText('By your profile and main résumé.').waitFor();
+  assert.deepEqual(posts, [], 'nothing is sent');
+  clean(problems);
+});
+
+journey('applications timeline: a line for each, with what came back in words (#267)', async () => {
+  const job = (k: string, events: { type: string; at: string }[]) => ({ key: k, title: `Role ${k}`, companyName: `Co ${k}`, appliedAt: events[0].at, events, prepMs: 0 });
+  const tracker = { jobs: { a: { ...job('a', [{ type: 'submitted', at: '2026-10-01T09:00:00Z' }, { type: 'interview', at: '2026-10-12T09:00:00Z' }, { type: 'rejected', at: '2026-10-20T09:00:00Z' }]), outcome: 'rejected' }, b: job('b', [{ type: 'submitted', at: '2026-12-01T09:00:00Z' }]) }, opens: [], browse: {}, applyFix: { at: '2026-01-01', keys: [], done: true, ordered: true } };
+  const { page, problems } = await app({ kv: { ...RETURNING, tracker } });
+  await page.locator('button.area', { hasText: 'Applications' }).click();
+  await page.getByRole('tab', { name: 'Timeline' }).click();
+  const tl = page.locator('.tl');
+  await tl.getByText(/^2 applications, 1 still open/).waitFor();
+  assert.deepEqual(await tl.locator('.tlrows li strong').allInnerTexts(), ['Co b', 'Co a']);
+  assert.match(await tl.locator('.tlrows li').nth(1).getAttribute('title') as string, /Applied Oct 01, Interview Oct 12, Not a fit Oct 20, 19 days in all/);
+  clean(problems);
+});
+
+journey('issue from the keyboard: ⌥⇧P picks, Enter is done, Enter files (#259)', async () => {
+  const { page, problems } = await app({ kv: RETURNING, cookie: await fx.ownerCookie() });
+  const row = page.locator('tbody th button.rn', { hasText: 'Globex Anywhere' });
+  await row.waitFor();
+  await signedIn(page);
+  await page.keyboard.press('Alt+Shift+KeyI');
+  const d = page.getByRole('dialog', { name: 'New issue' });
+  await d.locator('#is-title').fill('Row is off');
+  await page.keyboard.press('Alt+Shift+KeyP');
+  const bar = page.getByRole('toolbar', { name: 'Pick parts of the page' });
+  await bar.waitFor();
+  const box = await until(() => row.boundingBox(), 'the row on screen'); // the list may be redrawing
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await bar.getByText('1 picked').waitFor();
+  await page.keyboard.press('Enter');
+  await d.getByText('1 picked').waitFor();
+  const n = fx.filed.length;
+  await until(() => page.evaluate(() => (document.activeElement as HTMLButtonElement | null)?.type === 'submit'), 'File issue has the focus');
+  await page.keyboard.press('Enter');
+  await page.locator('.toast', { hasText: /Filed as #/ }).waitFor();
+  assert.match(fx.filed[n].body, /Globex Anywhere/);
+  // From the page, with no form open.
+  await page.keyboard.press('Alt+Shift+KeyP');
+  await bar.waitFor();
+  await page.keyboard.press('Escape');
+  await d.waitFor();
+  clean(problems, NO_CAMERA);
+});
+
+journey('Research is in plain sight for the owner, with HiringCafe, and says so when it cannot load (#254)', async () => {
+  const { page, context, problems } = await app({ kv: RETURNING, cookie: await fx.ownerCookie() });
+  await page.locator('button.area', { hasText: 'Opportunities' }).click();
+  await page.locator('.research-open').click();
+  const r = page.getByRole('dialog', { name: 'More job boards' });
+  await r.getByText('HiringCafe').first().waitFor();
+  await r.getByRole('button', { name: 'Close' }).click();
+  await more(page).click();
+  await page.getByRole('button', { name: 'Admin', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Owner' }).getByRole('button', { name: /Open More job boards/ }).click();
+  await r.waitFor();
+  // A module that fails to load is said, not hidden.
+  await context.route('**/research/research.js', (x) => x.abort('failed'));
+  await page.reload();
+  await page.locator('button.area', { hasText: 'Opportunities' }).click();
+  await page.locator('.research-open').click();
+  await page.locator('.toast', { hasText: /job board search could not load/ }).waitFor();
+  clean(problems, { errors: [/ERR_FAILED/] });
+});
+
+// A made-up answer in the shape Claude gives: jobs one at a time, as data.
+const claudeSays = (out: unknown, usage = { input_tokens: 40_000, output_tokens: 2_000 }): Fulfill => ({
+  status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' },
+  body: JSON.stringify({ id: 'msg_1', type: 'message', role: 'assistant', model: 'claude-haiku-5-5', content: [{ type: 'text', text: JSON.stringify(out) }], stop_reason: 'end_turn', stop_sequence: null, usage }),
+});
+// The same as a stream, the way long answers come.
+const claudeStreams = (out: unknown, usage = { input_tokens: 5000, output_tokens: 3000 }): Fulfill => ({
+  status: 200, contentType: 'text/event-stream', headers: { 'access-control-allow-origin': '*' },
+  body: [
+    ['message_start', { message: { id: 'msg_1', type: 'message', role: 'assistant', model: 'claude-sonnet-5-5', content: [], stop_reason: null, stop_sequence: null, usage: { ...usage, output_tokens: 1 } } }],
+    ['content_block_start', { index: 0, content_block: { type: 'text', text: '' } }],
+    ['content_block_delta', { index: 0, delta: { type: 'text_delta', text: JSON.stringify(out) } }],
+    ['content_block_stop', { index: 0 }],
+    ['message_delta', { delta: { stop_reason: 'end_turn', stop_sequence: null }, usage }],
+    ['message_stop', {}],
+  ].map(([type, d]) => `event: ${type}\ndata: ${JSON.stringify({ type, ...(d as object) })}\n\n`).join(''),
+});
+const found = (title: string, n: number, extra: object = {}) => ({ title, company: 'Umbrella', company_website: '', url: `https://jobs.example/r/${n}`, requisition_id: '', location: 'Remote', posted: '2026-12-15', workplace: 'remote', worldwide: true, countries: [], employment: 'full_time', paid: true, expired: false, description: 'Work from anywhere.', ...extra });
+
+journey('a visitor looks around Research without a key, then runs it with one: jobs per provider, nothing sent to Borderless (#281, #282)', async () => {
+  const { page, context, problems } = await app({ kv: RETURNING });
+  await page.locator('button.area', { hasText: 'Opportunities' }).click();
+  await page.locator('.research-open').click();
+  const r = page.getByRole('dialog', { name: 'More job boards' });
+  await r.getByText('Himalayas', { exact: true }).first().waitFor();
+  await r.getByText('Claude searches the job board.').waitFor();
+  assert.ok(await r.getByRole('button', { name: 'Run all now' }).isDisabled(), 'no key, no run');
+  await r.getByText(/also searches HiringCafe/).waitFor();
+  assert.equal(await r.getByText('Add an MCP server').count(), 0);
+  if (shots) { fs.mkdirSync(shots, { recursive: true }); await page.screenshot({ path: path.join(shots, 'research-look.png') }); }
+  await r.getByRole('button', { name: 'Add your Claude key' }).click();
+  await page.getByRole('dialog', { name: 'AI settings' }).first().waitFor();
+
+  const v = await app({ kv: { ...RETURNING, settings: { keyMode: 'device', apiKey: 'sk-ant-test-0000' } } });
+  const posts: string[] = [], asked: any[] = [];
+  v.page.on('request', (q) => { if (q.url().startsWith(fx.base) && (q.method() === 'POST' || /research/.test(q.url()))) posts.push(`${q.method()} ${new URL(q.url()).pathname}`); });
+  let letGo!: () => void; const held = new Promise<void>((ok) => { letGo = ok; });
+  await v.context.route('https://api.anthropic.com/**', async (route) => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' } });
+    const b = route.request().postDataJSON();
+    asked.push(b);
+    if (/himalayas/.test(b.mcp_servers[0].url)) return route.fulfill(claudeSays({ jobs: [found('Support Lead', 1), found('Designer', 2), found('Office Manager', 3, { workplace: 'onsite', worldwide: false })] }));
+    await held;
+    return route.fulfill(claudeSays({ jobs: [found('Writer', 4)] }));
+  });
+  await v.page.locator('button.area', { hasText: 'Opportunities' }).click();
+  await v.page.locator('.research-open').click();
+  const d = v.page.getByRole('dialog', { name: 'More job boards' });
+  await d.getByRole('button', { name: 'Run all now' }).click();
+  const row = (id: string) => d.locator(`.rprog [data-provider="${id}"]`);
+  await row('himalayas').getByText('3 jobs found').waitFor();
+  await row('jobicy').getByText('searching…').waitFor();
+  await d.getByText('3 jobs so far · 1 of 2 providers done').waitFor();
+  if (shots) await v.page.screenshot({ path: path.join(shots, 'research-run.png') });
+  letGo();
+  await row('jobicy').getByText('1 job found · 1 kept').waitFor();
+  await row('himalayas').getByText('3 jobs found · 2 kept').waitFor();
+  await d.getByText('Last run · 4 jobs found').waitFor();
+  // And where they are afterwards (#305).
+  await d.getByRole('button', { name: 'See the 3 found so far' }).click();
+  await v.page.locator('dialog.newjobs[open]').getByRole('button', { name: 'Done' }).click();
+  await v.page.locator('.opp-out').getByText('Support Lead').waitFor();
+  assert.equal(await v.page.locator('.opp-out .nrow').count(), 3);
+  if (shots) await v.page.screenshot({ path: path.join(shots, 'other-boards.png') });
+  await v.page.locator('.research-open').click();
+  assert.equal(asked.length, 2);
+  assert.equal(asked[0].tools[0].default_config.enabled, false);
+  assert.deepEqual([...new Set(posts)], ['GET /research/research.js', 'GET /research/evaluate.js', 'GET /research/budget.js', 'GET /research/research-panels.js', 'GET /research/compat.js', 'GET /research/progress.js', 'GET /research/local.js', 'GET /api/research/public'].filter((x) => posts.includes(x)), 'the server was asked for code and the provider list only');
+  // Counted against the day's limit after a reload too.
+  await v.page.reload();
+  await v.page.locator('button.area', { hasText: 'Opportunities' }).click();
+  await v.page.locator('.research-open').click();
+  await d.locator('tr', { hasText: 'Himalayas' }).first().getByText('1/6').waitFor();
+  clean(problems); clean(v.problems);
+});
+
+// A real PDF, as this app writes them.
+const pdfOf = (bullet: string) => Buffer.from(resumePdf({ name: 'Jo Doe', headline: 'Engineer', contact: ['jo@example.test'], summary: '', skills: [{ group: 'Tools', items: ['React', 'Postgres'] }], education: [], other: [],
+  experience: [{ role: 'Engineer', company: 'Umbrella Health', location: 'Remote', dates: '2021 - 2024', bullets: [bullet, 'Led the move of the billing system to Postgres with no downtime'] }] }));
+
+journey('a résumé uploaded on an application is that application’s, a PDF is read without a key, and one stored before is read too (#294, #295, #306)', async () => {
+  const at = (d: string) => `2026-12-${d}T12:00:00Z`;
+  const rec = (key: string, title: string, co: string, d: string) => ({ key, title, companyName: co, appliedAt: at(d), prepMs: 0, events: [{ type: 'submitted', at: at(d) }] });
+  const jobs = { a: { ...rec('a', 'Oldest role', 'Zeta', '01'), docs: { resume: 'old' } }, b: rec('b', 'Middle role', 'Beta', '05'), c: rec('c', 'Newest role', 'Alfa', '09') };
+  const old = { id: 'old', name: 'before.pdf', kind: 'resume', type: 'application/pdf', size: 900, text: '', textFrom: null, addedAt: at('01'), updatedAt: at('01') };
+  const { page, problems } = await app({ kv: { ...RETURNING, documents: { old }, 'docfile:old': { type: 'application/pdf', data: pdfOf('Built the claims dashboard used by forty hospitals').toString('base64') },
+    tracker: { jobs, opens: [], browse: {}, applyFix: { at: '2026-01-01', keys: [], done: true, ordered: true } } } });
+  await page.locator('button.area', { hasText: 'Applications' }).click();
+  await page.getByRole('tab', { name: 'Submitted 3' }).click();
+  const order = () => page.locator('.arow-app .at').evaluateAll((l) => l.map((x) => x.textContent!.split(' ')[0]).join());
+  assert.equal(await order(), 'Newest,Middle,Oldest');
+  await page.getByRole('combobox', { name: 'Sort applications' }).selectOption('old');
+  await until(async () => (await order()) === 'Oldest,Middle,Newest', 'oldest first');
+  await page.getByRole('combobox', { name: 'Sort applications' }).selectOption('company');
+  await until(async () => (await order()) === 'Newest,Middle,Oldest', 'by company');
+  const row = page.locator('.arow-app', { hasText: 'Newest role' }), file = { name: 'for-alfa.pdf', mimeType: 'application/pdf', buffer: pdfOf('Built the claims dashboard used by forty hospitals') };
+  await row.getByLabel('Upload the résumé for Newest role').setInputFiles(file);
+  await row.getByRole('button', { name: '📄 for-alfa.pdf' }).waitFor();
+  assert.equal(await page.locator('dialog[open]').count(), 0, 'nothing else to do');
+  // The same file on another application is the same document.
+  await page.locator('.arow-app', { hasText: 'Middle role' }).getByLabel('Upload the résumé for Middle role').setInputFiles(file);
+  await page.locator('.arow-app', { hasText: 'Middle role' }).getByRole('button', { name: '📄 for-alfa.pdf' }).waitFor();
+  if (shots) await page.screenshot({ path: path.join(shots, 'apps-upload.png') });
+  await page.getByRole('tab', { name: 'What works' }).click();
+  await page.getByText(/Built the claims dashboard/).first().waitFor();
+  assert.equal(await page.getByText('Nothing to count yet').count(), 0);
+  await page.getByRole('button', { name: '📄 Résumés & letters', exact: true }).first().click();
+  const docs = page.getByRole('dialog', { name: 'Résumés and cover letters' });
+  assert.equal(await docs.locator('.doc').count(), 2);
+  await until(async () => (await docs.getByText('no text yet').count()) === 0, 'both read');
+  clean(problems);
+});
+
+journey('hide an employer and bring it back; an application limit shows before you apply again (#296)', async () => {
+  const day = (n: number) => new Date(Date.UTC(2026, 11, 14 - n, 12)).toISOString(), ap = (key: string, n: number) => ({ key, title: `Role ${key}`, company: 'globex', companyName: 'Globex Anywhere', appliedAt: day(n), prepMs: 0, events: [{ type: 'submitted', at: day(n) }] });
+  const { page, problems } = await app({ kv: { ...RETURNING, tracker: { jobs: { x: ap('x', 3), y: ap('y', 20) }, opens: [], browse: {}, applyFix: { at: '2026-01-01', keys: [], done: true, ordered: true } } } });
+  const row = page.locator('tr[data-co="globex"]'), aside = page.locator('aside[aria-label="Company detail"]');
+  await row.locator('.rn').click();
+  await aside.getByText('Limits how often you can apply?').click();
+  await aside.getByLabel('Applications allowed').fill('2');
+  await aside.getByRole('button', { name: 'Save', exact: true }).click();
+  await aside.getByText(/Limit reached: 2 of 2 applications in 60 days\. You can apply again from/).waitFor();
+  if (shots) await page.screenshot({ path: path.join(shots, 'limit.png') });
+  await aside.getByRole('button', { name: 'Hide', exact: true }).click();
+  await row.waitFor({ state: 'detached' });
+  await aside.getByText('You hid Globex Anywhere.').waitFor();
+  await page.locator('button.area', { hasText: 'Opportunities' }).click();
+  await page.locator('.opp-gh').first().waitFor();
+  assert.equal(await page.locator('.opp-gh', { hasText: 'Globex' }).count(), 0, 'its roles are out too');
+  await page.locator('button.area', { hasText: 'Discover' }).click();
+  await page.reload();
+  await page.locator('tr[data-co]').first().waitFor();
+  assert.equal(await row.count(), 0, 'after a reload too');
+  await page.locator('.away-list summary').click();
+  await page.getByRole('button', { name: 'Show Globex Anywhere again' }).click();
+  await row.waitFor();
+  clean(problems);
+});
+
+journey('phone: look ahead, résumés and preferences work and fit (#255, #262, #267)', async () => {
+  const { page, problems } = await app({ kv: RETURNING, width: 390, height: 844 });
+  const fits = async (what: string) => assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0, `no sideways scroll: ${what}`);
+  await page.locator('button.mxr').first().waitFor();
+  await page.getByRole('button', { name: 'Look ahead' }).click();
+  await page.getByText('Look ahead · January 2027').waitFor();
+  await page.getByRole('button', { name: 'Dec 27' }).click();
+  await page.locator('.ahead').getByRole('button', { name: 'Northwind Remote' }).waitFor();
+  await fits('look ahead');
+  await page.locator('.ahead').getByRole('button', { name: 'Northwind Remote' }).click();
+  await page.getByText('Ideas to prepare').waitFor();
+  await fits('company');
+  await page.getByRole('button', { name: 'Customize résumé' }).first().click();
+  const cz = page.getByRole('dialog', { name: 'Customize résumé' });
+  await cz.getByText('It needs your own AI key.').waitFor();
+  assert.equal(await cz.getByRole('button', { name: 'Customize my résumé' }).isDisabled(), true, 'nothing to start with yet');
+  await fits('customize');
+  if (shots) await page.screenshot({ path: path.join(shots, 'customize-phone.png') });
+  await cz.getByRole('button', { name: 'Close' }).click();
+  if (shots) { await page.getByRole('button', { name: 'Customize résumé' }).first().scrollIntoViewIfNeeded(); await page.screenshot({ path: path.join(shots, 'role-phone.png') }); }
+  await page.goBack();
+  await page.getByRole('button', { name: 'Applications', exact: true }).last().click();
+  await page.getByRole('button', { name: 'Résumés', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Résumés and cover letters' }).waitFor();
+  await fits('résumés');
+  clean(problems);
+});
+
+journey('startups: a sprout by the name, a filter, and a line with its source, on desktop and phone', async () => {
+  const { page, problems } = await app({ kv: RETURNING });
+  const row = page.locator('tbody tr[data-co="globex"]');
+  await row.getByRole('img', { name: 'Startup' }).waitFor();
+  assert.equal(await page.locator('tbody tr[data-co="northwind"]').getByRole('img', { name: 'Startup' }).count(), 0);
+  await page.locator('header').getByRole('button', { name: 'Startups', exact: true }).click();
+  await until(async () => (await page.locator('button.rn').count()) === 1, 'only the startup');
+  await pick(page, 'Globex Anywhere');
+  const line = aside(page).locator('.startup-line');
+  await line.getByText('Startup · founded 2021 · Series B · team of about 120 · $33M Series B, April 2026 · Source').waitFor();
+  assert.equal(await line.getByRole('link', { name: 'Source' }).getAttribute('href'), 'https://globex.example/about');
+  await page.reload();
+  await until(async () => (await page.locator('button.rn').count()) === 1, 'the filter holds after a reload');
+  clean(problems);
+  const m = await app({ kv: RETURNING, width: 390, height: 844 });
+  await m.page.locator('button.mxr', { hasText: 'Globex Anywhere' }).getByRole('img', { name: 'Startup', includeHidden: true }).waitFor();
+  await m.page.locator('button.mxr', { hasText: 'Globex Anywhere' }).click();
+  await m.page.locator('.startup-line').waitFor();
+  assert.equal(await m.page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0, 'no sideways scroll');
+  clean(m.problems);
+});
+
+journey('the map: point at a part, keep it open, follow a path, and use it with the keyboard or on a phone (#297)', async () => {
+  const { page, problems } = await app();
+  await page.goto(`${fx.base}/wiring`);
+  const panel = page.locator('#about-part'), part = (n: string) => page.locator('.w-part', { hasText: n }), lit = () => page.locator('.w-wire.on').count();
+  await panel.getByText('Point at any part').waitFor();
+  assert.equal(await page.locator('.w-wire').count() > 25, true);
+  await part('Hourly scanner').hover();
+  await panel.getByRole('heading', { name: 'Hourly scanner' }).waitFor();
+  assert.equal(await lit(), 4);
+  await part('Hourly scanner').click();
+  await part('Wikidata').hover();
+  assert.equal(await panel.getByRole('heading', { level: 2 }).textContent(), 'Hourly scanner', 'a pressed part stays');
+  await panel.getByRole('button', { name: 'PostgreSQL' }).click();
+  await panel.getByText('There is no table for visitors').waitFor();
+  await page.keyboard.press('Escape');
+  await panel.getByText('Point at any part').waitFor();
+  await page.getByRole('button', { name: 'When a board moves' }).click();
+  assert.equal(await page.locator('.w-num').count(), 5);
+  await panel.locator('li').nth(1).hover();
+  assert.equal(await lit(), 1);
+  await clean(problems);
+  const phone = await app({ width: 390, height: 844 });
+  await phone.page.goto(`${fx.base}/wiring`);
+  await phone.page.locator('.w-part', { hasText: 'Your key' }).click();
+  await phone.page.locator('#about-part').getByText('Every AI request starts here').waitFor();
+  assert.equal(await phone.page.evaluate(() => document.documentElement.scrollWidth), 390);
+  await clean(phone.problems);
+});
+
+journey('the backend map: follow a HiringCafe search from the key to the tables, and see what a table holds', async () => {
+  const { page, problems } = await app();
+  await page.goto(`${fx.base}/wiring`);
+  await page.getByRole('navigation', { name: 'Which map' }).getByRole('link', { name: 'Backend' }).click();
+  await page.waitForURL('**/backend');
+  const panel = page.locator('#about-part');
+  await page.getByRole('button', { name: 'The owner searches HiringCafe' }).click();
+  await panel.getByText('What reaches PostgreSQL is a count').waitFor();
+  await panel.getByText('INSERT INTO employer_candidates').waitFor();
+  assert.equal(await page.locator('.w-num').count(), await panel.locator('ol li').count());
+  await page.keyboard.press('Escape');
+  await page.locator('[data-id=t-jobs]').click();
+  await panel.getByText('posting_events', { exact: true }).waitFor();
+  await clean(problems);
+  const phone = await app({ width: 390, height: 844 });
+  await phone.page.goto(`${fx.base}/backend`);
+  await phone.page.locator('[data-id=idb]').click();
+  await phone.page.locator('#about-part').getByText('a file on your computer').waitFor();
+  assert.equal(await phone.page.evaluate(() => document.documentElement.scrollWidth), 390);
+  await clean(phone.problems);
+});

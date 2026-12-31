@@ -1,7 +1,7 @@
 import Foundation
 
 /// The person's side of a match, beyond skills: citizenship, languages, level and how far below it
-/// they would go. A port of web/seeker.js (and seniorityOf in web/facts.js); Fixtures/parity.json
+/// they would go. A port of web/seeker.ts (and seniorityOf in web/facts.ts); Fixtures/parity.json
 /// checks both give the same answers.
 enum Seeker {
     private static let aliases: [String: [String]] = [
@@ -54,7 +54,7 @@ enum Seeker {
         if let s = ["united states": "US", "united kingdom": "UK", "united arab emirates": "UAE"][c] { return s }
         return c.split(separator: " ").map { $0 == "and" || $0 == "the" ? String($0) : $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
     }
-    /// The countries roles can be limited to and still be yours, in a word or two, or nil (web/where.js homeName).
+    /// The countries roles can be limited to and still be yours, in a word or two, or nil (web/where.ts homeName).
     static func homeName(_ p: Profile) -> String? {
         let lives = p.livesIn.trimmingCharacters(in: .whitespaces)
         var names = citizenOf(p).map(countryLabel)
@@ -99,7 +99,7 @@ enum Seeker {
         ("junior", #"\b(junior|jr\.?|entry[- ]level|graduate|associate)\b|\b(i|1)\s*$"#),
         ("mid", #"\b(mid[- ]?level|intermediate)\b|\b(ii|2)\s*$"#),
     ].map { ($0.0, regex($0.1)) }
-    /// The level a title names, or nil (web/facts.js seniorityOf).
+    /// The level a title names, or nil (web/facts.ts seniorityOf).
     static func seniorityOf(_ title: String) -> String? { seniority.first { test(title, $0.1) }?.0 }
 
     private static let rank = ["intern": 0, "junior": 1, "mid": 2, "senior": 3, "lead": 4, "staff": 4, "manager": 4, "principal": 4, "director": 5, "vp": 5]

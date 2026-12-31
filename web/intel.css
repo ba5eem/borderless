@@ -1,4 +1,4 @@
-/* Company intelligence (intel.js): evidence and role reach (#143), Watchlist (#153), Compare
+/* Company intelligence (intel.ts): evidence and role reach (#143), Watchlist (#153), Compare
    (#159), Trends (#160) and Skills (#161). Loaded by index.html and inside the phone layout's
    shadow root, so it only uses the theme variables both share. */
 
@@ -101,7 +101,7 @@ button.tm:hover, .tm.on { border-color: var(--blue); }
 .rp-recurring { color: var(--green2); border-color: var(--green3); } .rp-isolated { color: var(--mut); border-style: dashed; }
 .sev { margin: 0; padding-left: 16px; } .sev li { margin: 3px 0; } .sev q { color: var(--fg2); font-style: italic; }
 
-/* Phones: the Watchlist tab and its sub-views, inside mobile.js's shadow root */
+/* Phones: the Watchlist tab and its sub-views, inside mobile.ts's shadow root */
 .intel-m { padding: 8px var(--pad, 16px) 96px; }
 .intel-m .intel { padding: 0; }
 .intel-m .segs { display: flex; flex-wrap: wrap; }
@@ -120,7 +120,7 @@ button.tm:hover, .tm.on { border-color: var(--blue); }
 .intel-m .cpick { width: 100%; } .intel-m .cpick .search { flex: 1; height: 34px; }
 @media (max-width: 1100px) { .stitles { columns: 1; } }
 
-/* Look ahead (#262), when they hire and what to prepare (#263): season.js, prepare.js */
+/* Look ahead (#262), when they hire and what to prepare (#263): season.ts, prepare.ts */
 .amonths { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 8px; padding: 0; }
 .amonths button { margin: 0; padding: 0 8px; height: 26px; font-size: 11.5px; border: 1px solid var(--line2); background: var(--panel); color: var(--fg2); }
 .amonths button.on { background: var(--fg); color: var(--bg); border-color: var(--fg); font-weight: 600; }

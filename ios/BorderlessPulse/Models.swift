@@ -1,6 +1,6 @@
 import Foundation
 
-// Shapes of the public read-only API (scanner/src/api.js). Optional where the server sends null.
+// Shapes of the public read-only API (scanner/src/api.ts). Optional where the server sends null.
 
 struct Pulse: Decodable {
     let asOf: String
@@ -51,10 +51,10 @@ struct Company: Decodable, Identifiable, Hashable {
     let closed30: Int?
 
     struct HQ: Decodable, Hashable { let city: String?; let country: String? }
-    /// What the startup research says (scanner/src/api.js startupFacts); every part may be unknown.
+    /// What the startup research says (scanner/src/api.ts startupFacts); every part may be unknown.
     struct Startup: Decodable, Hashable {
         let founded: Int?; let team: String?; let stage: String?; let detail: String?; let source: String?
-        /// "Startup · founded 2021 · Series B · team of 254", leaving out what is not known (web/startup.js startupText).
+        /// "Startup · founded 2021 · Series B · team of 254", leaving out what is not known (web/startup.ts startupText).
         var text: String {
             let size = team.flatMap { $0.split(whereSeparator: { "(;".contains($0) }).first }.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
             return ["Startup", founded.map { "founded \($0)" }, stage, size.isEmpty ? nil : "team of \(size)"].compactMap { $0 }.joined(separator: " · ")
@@ -65,7 +65,7 @@ struct Company: Decodable, Identifiable, Hashable {
     static func == (a: Company, b: Company) -> Bool { a.id == b.id }
     func hash(into h: inout Hasher) { h.combine(id) }
 
-    // Derived, as web/app.js derive()
+    // Derived, as web/app.ts derive()
     var monthTotals: [Int]? { months?.map { $0.reduce(0, +) } }
     var recent3: Int { monthTotals.map { $0.suffix(3).reduce(0, +) } ?? -1 }
     var sizeIdx: Int { Rules.sizes.firstIndex(of: size) ?? 7 }
@@ -84,7 +84,7 @@ struct Posting: Decodable, Identifiable, Hashable {
     let location: String?
     let workplace: String?
     let firstSeen: String
-    /// The place the posting's text limits remote work to ("France"), or nil (facts.js).
+    /// The place the posting's text limits remote work to ("France"), or nil (facts.ts).
     let limit: String?
     var companies: [String] = []
     var cats: [Int] = []
@@ -140,7 +140,7 @@ struct Job: Decodable, Identifiable, Hashable {
     let state: String?
     let facts: Facts?
 
-    /// What the posting's text says (facts.js); only the remote limit is read here.
+    /// What the posting's text says (facts.ts); only the remote limit is read here.
     struct Facts: Decodable, Hashable {
         struct Limit: Decodable, Hashable { let `where`: String? }
         let limit: Limit?

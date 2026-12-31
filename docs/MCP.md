@@ -56,6 +56,6 @@ Things to try: "Which fully remote companies are hiring support people worldwide
 
 ## How it works
 
-`scanner/src/mcp-server.js` answers `POST /mcp`. It uses the same payloads as the website, parsed once per scan, and the same filters (`web/query.js`) as the in-app copilot. It keeps no sessions. It speaks the versions that start with a handshake (2025-03-26, 2025-06-18, 2025-11-25) and the current one that does not (2026-07-28).
+`scanner/src/mcp-server.ts` answers `POST /mcp`. It uses the same payloads as the website, parsed once per scan, and the same filters (`web/query.ts`) as the in-app copilot. It keeps no sessions. It speaks the versions that start with a handshake (2025-03-26, 2025-06-18, 2025-11-25) and the current one that does not (2026-07-28).
 
-`scanner/test/mcp-server.test.js` runs the handshake, the tool list, every tool, refused arguments, the rate limit and the wrapper against a test database.
+`scanner/test/mcp-server.test.ts` runs the handshake, the tool list, every tool, refused arguments, the rate limit and the wrapper against a test database.
