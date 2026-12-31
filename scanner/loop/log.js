@@ -35,9 +35,9 @@ export const uncovered = (rows, cases = caseFiles().map(readCase)) => {
   return rows.filter((r) => r.kind === 'board' && (r.owner === 'changed' || r.owner === 'rejected') && !from.has(r.id));
 };
 
-/** Moves that code could not prove and the owner accepted by hand, not handed over since. */
+/** Moves that code could not prove and the owner accepted by hand, without a draft yet. Three failed hand-overs are enough. */
 export const confirmed = (rows, overrides = {}) => rows.filter((r) => r.kind === 'board' && r.verdict === 'moved' && !r.proof && r.owner === 'accepted' && !Object.hasOwn(overrides, r.company)
-  && !rows.some((x) => x.confirms === r.id && x.at > r.ownerAt));
+  && !rows.some((x) => x.confirms === r.id && x.pr) && rows.filter((x) => x.confirms === r.id && x.at > r.ownerAt).length < 3);
 
 const usd = (n) => `$${n.toFixed(2)}`;
 const cell = (s) => String(s ?? '').replace(/[|\r\n<>`@\[\]]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 220);

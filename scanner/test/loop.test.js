@@ -10,9 +10,9 @@ import { cost } from '../../web/claude.js';
 import { investigate, MODEL, SYSTEM, TOOLS } from '../loop/agent.js';
 import { failing, due, runBoard, replay, judge, runCase } from '../loop/run.js';
 import { config, readCase, caseFiles, evalState, uncovered, confirmed, spentIn, summary, fingerprint } from '../loop/log.js';
-import { withOverride, plain, propose } from '../loop/fix.js';
+import { withOverride, withBoard, plain, propose } from '../loop/fix.js';
 import { command, answer } from '../loop/keep.js';
-import { readOverrides } from '../src/catalog.js';
+import { readSeed, readOverrides } from '../src/catalog.js';
 
 const issue = (o = {}) => ({ number: 7, state: 'open', user: { login: 'me' }, labels: [{ name: 'loop:pr' }], ...o });
 const at = { owner: 'me', number: 7 };
@@ -180,20 +180,34 @@ test('the correction is one added line, and what Claude wrote cannot carry links
 });
 
 test('the owner\'s accept can stand in for proof: only from the log, for that very board, while it lists roles', async () => {
-  const row = { kind: 'board', id: 'r1', at: '2026-12-31T03:00:00Z', company: 'pandadoc', board: 'greenhouse:pandadoc', found: 'ashby:pandadoc', verdict: 'moved', proof: null, owner: 'accepted', ownerAt: '2026-12-31T04:00:00Z' };
+  // Any company without a correction: the loop itself adds corrections, so none is named here.
+  const SAMPLE = readSeed().find((c) => !Object.hasOwn(readOverrides(), c.id)).id;
+  const row = { kind: 'board', id: 'r1', at: '2026-12-31T03:00:00Z', company: SAMPLE, board: 'greenhouse:old-one', found: 'ashby:new-one', verdict: 'moved', proof: null, owner: 'accepted', ownerAt: '2026-12-31T04:00:00Z' };
   assert.deepEqual(confirmed([row]).map((r) => r.id), ['r1']);
   for (const o of [{ owner: null }, { owner: 'rejected' }, { verdict: 'gone' }, { proof: 'p' }]) assert.equal(confirmed([{ ...row, ...o }]).length, 0);
-  assert.equal(confirmed([row], { pandadoc: {} }).length, 0, 'corrected already');
-  assert.equal(confirmed([row, { confirms: 'r1', at: '2026-12-31T05:00:00Z' }]).length, 0, 'handed over once');
+  assert.equal(confirmed([row], { [SAMPLE]: {} }).length, 0, 'corrected already');
+  const tried = { confirms: 'r1', at: '2026-12-31T05:00:00Z', pr: null };
+  assert.equal(confirmed([row, { ...tried, pr: 5 }]).length, 0, 'it has its draft');
+  assert.equal(confirmed([row, tried, tried]).length, 1, 'a failed hand-over is tried again');
+  assert.equal(confirmed([row, tried, tried, tried]).length, 0, 'but not for ever');
   const refused = async (log, total) => {
-    const look = investigation(acme, replay({ pages: [], boards: [board({ token: 'pandadoc', total })] }));
-    await look.tryBoard('ashby', 'pandadoc');
+    const look = investigation(acme, replay({ pages: [], boards: [board({ token: 'new-one', total })] }));
+    await look.tryBoard('ashby', 'new-one');
     await assert.rejects(propose({ ...row, id: 'r2', confirms: 'r1', owner: 'accepted' }, { look, log }), /proof does not hold/);
   };
   await refused([], 2);
   await refused([{ ...row, owner: null }], 2);
   await refused([{ ...row, found: 'ashby:other' }], 2);
   await refused([row], 0);
+});
+
+test('the list of boards is corrected together with the correction', () => {
+  const text = fs.readFileSync(new URL('../../data/job_boards.json', import.meta.url), 'utf8');
+  const [id, e] = Object.entries(JSON.parse(text).companies).find(([, x]) => x.boards.length === 1);
+  const was = e.boards[0], now = { platform: 'ashby', token: 'new-one' };
+  const out = JSON.parse(withBoard(text, id, was, now, { note: 'n', total: 3, today: '2026-12-31' }));
+  assert.deepEqual(out.companies[id].boards, [{ ...now, found_via: 'manual', evidence: 'n', open_jobs: 3 }]);
+  assert.equal(withBoard(text, 'not-listed', was, now, {}), text);
 });
 
 test('the owner\'s answers go into the log, and the summary counts them', () => {
