@@ -35,13 +35,18 @@ export const uncovered = (rows, cases = caseFiles().map(readCase)) => {
   return rows.filter((r) => r.kind === 'board' && (r.owner === 'changed' || r.owner === 'rejected') && !from.has(r.id));
 };
 
+/** Moves that code could not prove and the owner accepted by hand, not handed over since. */
+export const confirmed = (rows, overrides = {}) => rows.filter((r) => r.kind === 'board' && r.verdict === 'moved' && !r.proof && r.owner === 'accepted' && !Object.hasOwn(overrides, r.company)
+  && !rows.some((x) => x.confirms === r.id && x.at > r.ownerAt));
+
 const usd = (n) => `$${n.toFixed(2)}`;
 const cell = (s) => String(s ?? '').replace(/[|\r\n<>`@\[\]]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 220);
 
 /** The summary, with every number counted from the log. */
 export function summary(rows, { today = new Date().toISOString().slice(0, 10), print } = {}) {
-  const runs = rows.filter((r) => r.kind === 'board'), evals = rows.filter((r) => r.kind === 'eval');
+  const all = rows.filter((r) => r.kind === 'board'), runs = all.filter((r) => !r.confirms), evals = rows.filter((r) => r.kind === 'eval');
   const n = (f) => runs.filter(f).length;
+  const drafts = all.filter((r) => r.pr), d = (o) => drafts.filter((r) => r.owner === o).length;
   const answered = runs.filter((r) => r.owner);
   const e = evalState(rows, print);
   const total = rows.reduce((s, r) => s + (r.usd ?? 0), 0), claude = runs.filter((r) => r.calls > 0);
@@ -49,12 +54,13 @@ export function summary(rows, { today = new Date().toISOString().slice(0, 10), p
     '# Job board loop: what it has done', '',
     `Counted from \`runs.jsonl\` on ${today}. Nothing here is written by hand.`, '',
     `- **${runs.length} runs** on ${new Set(runs.map((r) => r.company)).size} failing job boards, ${n((r) => r.trigger === 'schedule')} of them started by the schedule.`,
-    `- **${n((r) => r.verdict === 'moved')} found to have moved**, ${n((r) => r.verdict === 'moved' && r.proof)} of those with proof that plain code confirmed; ${n((r) => r.pr)} became a draft pull request.`,
+    `- **${n((r) => r.verdict === 'moved')} found to have moved**, ${n((r) => r.verdict === 'moved' && r.proof)} of those with proof that plain code confirmed.`,
+    `- **${drafts.length} draft pull requests**, ${drafts.filter((r) => r.confirms).length} of them after the owner confirmed the board by hand: ${d('accepted')} merged as proposed, ${d('changed')} merged with changes, ${d('rejected')} closed.`,
     `- **${answered.length} judged by the owner:** ${n((r) => r.owner === 'accepted')} accepted, ${n((r) => r.owner === 'changed')} changed, ${n((r) => r.owner === 'rejected')} rejected. ${runs.length - answered.length} not judged yet.`,
     `- **Evals:** ${e.passed} of ${e.total} cases pass on the current version (${evals.length} case runs so far).`,
     `- **Cost:** ${usd(total)} in all, evals included${claude.length ? `; ${usd(claude.reduce((s, r) => s + r.usd, 0) / claude.length)} on average for a run that used Claude` : ''}.`, '',
     '| Run | Started by | Company | Verdict | Result | Model | Cost | Owner |', '|---|---|---|---|---|---|---|---|',
-    ...runs.slice(-60).reverse().map((r) => `| ${cell(r.id)} | ${cell(r.trigger)} | ${cell(r.company)} | ${cell(r.verdict)}${r.found ? ` (${cell(r.found)})` : ''} | ${cell(r.result)}${r.pr ? ` #${Number(r.pr)}` : ''} | ${cell(r.calls ? r.model : 'none')} | ${usd(r.usd ?? 0)} | ${cell(r.owner ?? '')}${r.note ? `: ${cell(r.note)}` : ''} |`),
+    ...all.slice(-60).reverse().map((r) => `| ${cell(r.id)} | ${cell(r.trigger)} | ${cell(r.company)} | ${cell(r.verdict)}${r.found ? ` (${cell(r.found)})` : ''} | ${cell(r.result)}${r.pr ? ` #${Number(r.pr)}` : ''} | ${cell(r.calls ? r.model : 'none')} | ${usd(r.usd ?? 0)} | ${cell(r.owner ?? '')}${r.note ? `: ${cell(r.note)}` : ''} |`),
   ];
   return out.join('\n') + '\n';
 }

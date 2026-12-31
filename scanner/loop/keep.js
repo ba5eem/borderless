@@ -33,10 +33,10 @@ export function report(rows) {
   if (!rows.length) return '';
   const lines = rows.map((r) => r.kind === 'eval'
     ? `| \`${r.id}\` | eval: ${plain(r.company)} | **${r.result}** | $${r.usd.toFixed(3)} | ${plain(r.tries.join('; '))} |`
-    : `| \`${r.id}\` | ${plain(r.company)} | **${plain(r.verdict)}**${r.found ? ` ${plain(r.found)}` : ''} | $${r.usd.toFixed(3)} | ${r.proof ? `Proof: ${plain(r.proof)}. ` : ''}${plain(r.reason)} |`);
+    : `| \`${r.id}\` | ${plain(r.company)} | **${plain(r.verdict)}**${r.confirms ? ` (you accepted \`${plain(r.confirms)}\`)` : ''}${r.found ? ` ${plain(r.found)}` : ''} | $${r.usd.toFixed(3)} | ${r.proof ? `Proof: ${plain(r.proof)}. ` : ''}${plain(r.reason)} |`);
   const boards = rows.some((r) => r.kind === 'board');
   return [`| Run | What | Result | Cost | Why |`, '|---|---|---|---|---|', ...lines, '',
-    ...(boards ? ['Right or wrong? Answer with `/loop accept <run>`, `/loop change <run> <what was off>` or `/loop reject <run> <why>`.'] : [])].join('\n');
+    ...(boards ? ['`/loop accept` on a moved board also says: I opened it, and it is this company. The loop may then open its draft.', '', 'Right or wrong? Answer with `/loop accept <run>`, `/loop change <run> <what was off>` or `/loop reject <run> <why>`.'] : [])].join('\n');
 }
 
 function main([what, dir, ...a]) {
@@ -45,7 +45,7 @@ function main([what, dir, ...a]) {
   let rows = fs.existsSync(file) ? parseLog(fs.readFileSync(file, 'utf8')) : [];
   if (what === 'add') {
     const have = new Set(rows.map((r) => r.id));
-    for (const { recorded, ...r } of JSON.parse(fs.readFileSync(a[0], 'utf8'))) if (!have.has(r.id)) rows.push(r);
+    for (const { recorded, ...r } of JSON.parse(fs.readFileSync(a[0], 'utf8'))) if (!have.has(r.id)) rows.push({ ...r, owner: null, pr: null }); // only the owner's own answer sets these
     const i = a.indexOf('--pr'), j = a.indexOf('--stopped');
     if (i > 0) Object.assign(rows.find((r) => r.id === a[i + 1]), { pr: Number(a[i + 2]), result: 'draft' });
     if (j > 0) Object.assign(rows.find((r) => r.id === a[j + 1]), { result: 'not proposed', why: plain(a[j + 2]) });

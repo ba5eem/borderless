@@ -8,8 +8,8 @@ import { modeOf, readSwitch } from '../loop/switch.js';
 import { investigation, proof, firstLook } from '../loop/evidence.js';
 import { investigate, SYSTEM, TOOLS } from '../loop/agent.js';
 import { failing, due, runBoard, replay, judge, runCase } from '../loop/run.js';
-import { config, readCase, caseFiles, evalState, uncovered, spentIn, summary, fingerprint } from '../loop/log.js';
-import { withOverride, plain } from '../loop/fix.js';
+import { config, readCase, caseFiles, evalState, uncovered, confirmed, spentIn, summary, fingerprint } from '../loop/log.js';
+import { withOverride, plain, propose } from '../loop/fix.js';
 import { command, answer } from '../loop/keep.js';
 import { readOverrides } from '../src/catalog.js';
 
@@ -176,6 +176,23 @@ test('the correction is one added line, and what Claude wrote cannot carry links
   assert.throws(() => withOverride(text, 'ghost', {}), /already has a correction/);
   assert.throws(() => withOverride(text, '"x', {}), /company id/);
   assert.equal(plain('See [this](https://evil.test/a) @ba5eem <img src=x> `rm`\n# hi'), 'See this ((link) ba5eem img src x rm hi');
+});
+
+test('the owner\'s accept can stand in for proof: only from the log, for that very board, while it lists roles', async () => {
+  const row = { kind: 'board', id: 'r1', at: '2026-12-31T03:00:00Z', company: 'pandadoc', board: 'greenhouse:pandadoc', found: 'ashby:pandadoc', verdict: 'moved', proof: null, owner: 'accepted', ownerAt: '2026-12-31T04:00:00Z' };
+  assert.deepEqual(confirmed([row]).map((r) => r.id), ['r1']);
+  for (const o of [{ owner: null }, { owner: 'rejected' }, { verdict: 'gone' }, { proof: 'p' }]) assert.equal(confirmed([{ ...row, ...o }]).length, 0);
+  assert.equal(confirmed([row], { pandadoc: {} }).length, 0, 'corrected already');
+  assert.equal(confirmed([row, { confirms: 'r1', at: '2026-12-31T05:00:00Z' }]).length, 0, 'handed over once');
+  const refused = async (log, total) => {
+    const look = investigation(acme, replay({ pages: [], boards: [board({ token: 'pandadoc', total })] }));
+    await look.tryBoard('ashby', 'pandadoc');
+    await assert.rejects(propose({ ...row, id: 'r2', confirms: 'r1', owner: 'accepted' }, { look, log }), /proof does not hold/);
+  };
+  await refused([], 2);
+  await refused([{ ...row, owner: null }], 2);
+  await refused([{ ...row, found: 'ashby:other' }], 2);
+  await refused([row], 0);
 });
 
 test('the owner\'s answers go into the log, and the summary counts them', () => {

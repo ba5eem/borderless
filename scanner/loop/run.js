@@ -11,7 +11,7 @@ import { fetchJobs } from '../src/ats/index.js';
 import { boardKey } from '../src/ownboards.js';
 import { investigation, live, proof } from './evidence.js';
 import { investigate, MODEL } from './agent.js';
-import { config, fingerprint, parseLog, spentIn, evalState, uncovered, caseFiles, readCase } from './log.js';
+import { config, fingerprint, parseLog, spentIn, evalState, uncovered, confirmed, caseFiles, readCase } from './log.js';
 import { readSwitch } from './switch.js';
 
 const DAY = 86_400_000;
@@ -130,7 +130,7 @@ async function main() {
     console.log(`${rows.length - failed} of ${caseFiles().length} cases passed.`);
     return;
   }
-  if (o.what !== 'boards') throw new Error('Say what to run: boards or evals');
+  if (o.what !== 'boards' && o.what !== 'accepted') throw new Error('Say what to run: boards, accepted or evals');
 
   const e = evalState(log, print), open = uncovered(log);
   let mode = first;
@@ -140,6 +140,11 @@ async function main() {
   if (mode === 'pr' && open.length) { console.log(`Diagnosis only: corrections without an eval case: ${open.map((r) => r.id).join(', ')}`); mode = 'diagnose'; }
   if (mode === 'pr' && o['open-pr'] === 'yes') { console.log('Diagnosis only: a draft of the loop\'s is still waiting for the owner.'); mode = 'diagnose'; }
   if (trigger === 'schedule' && !e.ok) return console.log('The schedule waits until every eval case passes.');
+
+  // A move the owner accepted goes first, and needs no Claude. The other job checks the acceptance in the log itself.
+  const yes = mode === 'pr' ? confirmed(log, readOverrides())[0] : null;
+  if (yes) return add({ kind: 'board', trigger, mode, company: yes.company, board: yes.board, error: yes.error, model: null, usd: 0, calls: 0, tokens: { in: 0, out: 0 }, verdict: 'moved', found: yes.found, reason: yes.reason, proof: null, confirms: yes.id, result: 'ready', pr: null, owner: null });
+  if (o.what === 'accepted') return console.log('No accepted move to hand over.');
 
   const pulse = await (await fetch(`${config.site}/api/pulse`, { signal: AbortSignal.timeout(60_000) })).json();
   const seed = new Map(readSeed().map((c) => [c.id, c]));

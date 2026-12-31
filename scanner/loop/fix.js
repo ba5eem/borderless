@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Turns a proven run into a correction, and proves that the correction matters. It runs in the job without the
 // Claude key, trusts nothing the other job wrote, and reads the boards again itself.
-//   node loop/fix.js results.json <pr body file>
+//   node loop/fix.js results.json <pr body file> <runs.jsonl>
 // Writes: the correction, a recording its test replays, and the version bump. Exits 0 with "branch=" on
 // stdout when there is something to propose.
 
@@ -12,6 +12,7 @@ import { pathToFileURL } from 'node:url';
 import { readSeed, readOverrides, repoFile } from '../src/catalog.js';
 import { PLATFORMS, fetchJobs } from '../src/ats/index.js';
 import { boardKey } from '../src/ownboards.js';
+import { parseLog } from './log.js';
 import { investigation, firstLook, proof, TOKEN } from './evidence.js';
 
 const scanner = path.join(import.meta.dirname, '..');
@@ -37,7 +38,7 @@ function runTest(company) {
   return { code: r.status, line: line.trim(), assertion: r.stdout.includes('ERR_ASSERTION') };
 }
 
-export async function propose(row, { today = new Date().toISOString().slice(0, 10), look = null } = {}) {
+export async function propose(row, { today = new Date().toISOString().slice(0, 10), look = null, log = [] } = {}) {
   const company = readSeed().find((c) => c.id === row.company);
   if (!company) throw new Error('unknown company');
   if (Object.hasOwn(readOverrides(), company.id)) throw new Error(`${company.id} already has a correction`);
@@ -49,7 +50,10 @@ export async function propose(row, { today = new Date().toISOString().slice(0, 1
     await firstLook(inv);
     await inv.tryBoard(now.platform, now.token);
   }
-  const why = proof(inv, now.platform, now.token);
+  // The owner's word counts as proof, but only as the log has it, for this very board, and only if it lists roles.
+  const yes = row.confirms && log.find((r) => r.id === row.confirms && r.owner === 'accepted' && r.verdict === 'moved' && r.company === row.company && r.board === row.board && r.found === row.found);
+  const lists = inv.boards.some((b) => boardKey(b) === boardKey(now) && b.total > 0);
+  const why = proof(inv, now.platform, now.token) ?? (yes && lists ? `the owner looked at the board and accepted run ${yes.id}` : null);
   if (!why) throw new Error('the proof does not hold on a second reading');
   const board = inv.boards.find((b) => boardKey(b) === boardKey(now));
 
@@ -70,8 +74,8 @@ export const body = (p, row) => `${p.company.name}'s job board stopped answering
 |---|---|
 | Before | \`${boardKey(p.old)}\`: ${plain(row.error)} |
 | After | \`${boardKey(p.now)}\`: ${p.board.total} open roles |
-| Proof, checked by code | ${plain(p.why)} |
-| Run | \`${row.id}\`, started by: ${plain(row.trigger)}, \`${plain(row.model)}\`, $${row.usd.toFixed(3)} |
+| Proof | ${plain(p.why)} |
+| Run | \`${row.id}\`, started by: ${plain(row.trigger)}, ${row.model ? `\`${plain(row.model)}\`` : 'no Claude call'}, $${row.usd.toFixed(3)} |
 
 **The same test, before and after the correction**
 
@@ -91,7 +95,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const row = JSON.parse(fs.readFileSync(process.argv[2], 'utf8')).find((r) => r.kind === 'board' && r.result === 'ready');
   if (!row) { console.error('Nothing to propose.'); process.exit(0); }
   try {
-    const p = await propose(row);
+    const p = await propose(row, { log: parseLog(fs.readFileSync(process.argv[4], 'utf8')) });
     execFileSync(process.execPath, [repoFile('scripts/bump-version.mjs'), 'patch'], { cwd: path.join(scanner, '..'), stdio: ['ignore', 'ignore', 'inherit'] });
     fs.writeFileSync(process.argv[3], body(p, row));
     console.log(`branch=loop/${p.company.id}-${String(row.id).replace(/[^0-9-]/g, '')}`);

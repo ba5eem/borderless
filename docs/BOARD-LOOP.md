@@ -8,7 +8,8 @@ It is for the owner only and uses the owner's Claude key. Code: `scanner/loop/`,
    ends there, at no cost. Otherwise code reads the company's own pages and the boards that carry its name.
 3. **Work.** Claude reads that, may look up a few more pages or boards, and reports: moved, unsupported, gone or unsure.
 4. **Check.** Claude's word is not enough. Code accepts a move only if the new board lists roles **and** the company's own
-   site links to it or shows the same job titles, or the postings name the company and its web address. Then it
+   site links to it or shows the same job titles, or the postings name the company and its web address. Some sites turn GitHub's machines
+   away; then the owner can open the board and `/loop accept` the run, which counts as the proof. Either way it
    reads everything a second time, runs a test that must fail without the correction and pass with it,
    and runs the whole scanner suite.
 5. **Hand off.** It opens one draft pull request. Only the owner merges.
