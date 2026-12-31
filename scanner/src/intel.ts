@@ -17,7 +17,7 @@ import { yearsAsked, seniorityOf } from '../../web/facts.ts';
 import { skillsIn } from '../../web/skillwords.ts';
 
 export { evidenceFacts } from './evidence.ts';
-import type { Day, Seniority, Workplace } from '../../web/types.ts';
+import type { CompanyHistory, Day, HistoryMonth, HistoryRole, Workplace } from '../../web/types.ts';
 import type { Queryable } from './types.ts';
 
 /** How a day's reading of a company's boards went (dayStates). */
@@ -29,47 +29,6 @@ export interface PostingEvent { posting_id: string | number; day: Day; kind: str
 type Tally = { opened: number; reopened: number; closed: number };
 /** A month's events, and the same by role family. */
 export interface MonthCount extends Tally { inventory: number; byCat: Record<string, Tally> }
-export interface HistoryMonth extends MonthCount, Record<DayState, number> {
-  /** YYYY-MM */
-  month: string;
-  state: 'before' | 'first' | 'missing' | 'partial' | 'full';
-  inProgress: boolean;
-  days: number;
-  tracked: number;
-  observed: number;
-}
-export interface HistoryRole {
-  id: number;
-  title: string;
-  url: string | null;
-  location: string | null;
-  workplace: Workplace | null;
-  cats: string[];
-  posted: Day | null;
-  firstSeen: Day;
-  closedOn: Day | null;
-  inventory: boolean;
-  events: [day: Day, kind: string][];
-  years: number | null;
-  seniority: Seniority | null;
-  skills: [key: string, quote: string][];
-}
-/** /api/companies/:id/history. */
-export interface CompanyHistory {
-  asOf: Day;
-  id: string;
-  months: string[];
-  window: { from: Day; to: Day; days: number };
-  minSeasonalMonths: number;
-  seasonality: null;
-  tracked: boolean;
-  start: Day | null;
-  boards?: { platform: string; token: string; since: Day | null }[];
-  days: [day: Day, state: DayState][];
-  monthly: HistoryMonth[];
-  last30: ReturnType<typeof last30> | null;
-  roles: HistoryRole[];
-}
 interface HistoryBoardRow { id: number; platform: string; token: string; baselined_on: Day | null; start: Day | null }
 interface HistoryPostingRow {
   id: string;

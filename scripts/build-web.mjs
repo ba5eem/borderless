@@ -16,8 +16,7 @@ import { fileURLToPath } from 'node:url';
 const root = path.join(import.meta.dirname, '..');
 const ts = createRequire(path.join(root, 'scanner', 'package.json'))('typescript');
 
-/** Also what scripts/ts-same.mjs compares with. */
-export const OPTIONS = {
+const OPTIONS = {
   target: ts.ScriptTarget.ES2023, module: ts.ModuleKind.ESNext, moduleDetection: ts.ModuleDetectionKind.Force,
   verbatimModuleSyntax: true, erasableSyntaxOnly: true, rewriteRelativeImportExtensions: true, allowJs: true,
 };

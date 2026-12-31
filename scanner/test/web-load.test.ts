@@ -42,7 +42,7 @@ test('the first download leaves out the phone layout, the games, the tour and th
 });
 
 test('every plain page links to every other, the links work, and Loops says which loop is not built (#283)', () => {
-  const pages = ['features', 'visualize', 'quality', 'loops', 'about', 'privacy', 'terms', 'wiring', 'backend'];
+  const pages = ['features', 'visualize', 'quality', 'loops', 'typescript', 'about', 'privacy', 'terms', 'wiring', 'backend'];
   for (const p of pages) {
     const html = read(`${p}.html`);
     for (const to of ['features', 'loops', 'about', 'privacy', 'terms']) assert.ok(html.includes(`href="/${to}"`), `${p} → ${to}`);
