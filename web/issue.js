@@ -23,7 +23,10 @@ export const isPickShortcut = (e) => e.code === 'KeyP' && e.altKey && e.shiftKey
 /** A notice that slides in at the top right and slides away by itself (#215). */
 export function toast(content, { ms = 3500 } = {}) {
   const el = h('div', { class: 'toast', role: 'status' }, content);
+  // In the top layer, so it shows over an open dialog as well (#280).
+  if (typeof el.showPopover === 'function') el.popover = 'manual';
   document.body.append(el);
+  el.showPopover?.();
   requestAnimationFrame(() => el.classList.add('in'));
   let timer = setTimeout(go, ms);
   el.addEventListener('pointerenter', () => clearTimeout(timer));

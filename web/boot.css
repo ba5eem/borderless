@@ -1,0 +1,29 @@
+/* The outline of the screen, shown until the app and its data are here (#279). It is the only sheet
+   the first paint waits for, so it stays small and brings its own colours; index.html loads the rest
+   after the outline. test/web-load.test.js checks these colours against app.css and themes.css. */
+:root { --sk-bg: #0F141B; --sk-fg: #E3E8EE; --sk-mut: #8E9BAA; --sk-line: #243040; --sk-bar: #18212C; --sk-blue: #7FB7FF; }
+[data-theme="departures"] { --sk-bg: #0B0B0A; --sk-fg: #F4EBD2; --sk-mut: #9E957C; --sk-line: #2A2924; --sk-bar: #1A1A17; --sk-blue: #FFB703; }
+[data-theme="blueprint"] { --sk-bg: #0E2E66; --sk-fg: #EEF4FF; --sk-mut: #A3BAE0; --sk-line: #2B5399; --sk-bar: #163E80; --sk-blue: #8FE3FF; }
+[data-theme="dusk"] { --sk-bg: #1A1027; --sk-fg: #F7EAE5; --sk-mut: #A892A9; --sk-line: #3A2850; --sk-bar: #2A1B3C; --sk-blue: #FF9E7A; }
+[data-theme="terminal"] { --sk-bg: #040905; --sk-fg: #B9FFC2; --sk-mut: #5FAA6C; --sk-line: #163219; --sk-bar: #0D190F; --sk-blue: #39FF6A; }
+[data-theme="paper"] { --sk-bg: #F3EEE2; --sk-fg: #1C1913; --sk-mut: #6C6555; --sk-line: #D8CFBA; --sk-bar: #EFE9DA; --sk-blue: #1B4DB1; }
+[data-theme="glacier"] { --sk-bg: #EDF2F6; --sk-fg: #0F1E2E; --sk-mut: #5A6D81; --sk-line: #D2DCE6; --sk-bar: #F3F7FA; --sk-blue: #0B66D8; }
+html, body { margin: 0; height: 100%; background: var(--sk-bg); }
+.sk { height: 100vh; color: var(--sk-fg); font: 400 13px/1.4 'Archivo', 'Arial Narrow', Arial, sans-serif; }
+.sk .brand { font-weight: 700; font-size: 16px; font-stretch: 85%; letter-spacing: .02em; } .sk .brand span { color: var(--sk-blue); }
+.sk { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.sk-top { display: flex; align-items: center; gap: 14px; height: 69px; box-sizing: border-box; padding: 0 14px; border-bottom: 1px solid var(--sk-line); flex: none; }
+.sk-load { color: var(--sk-mut); }
+.sk-tabs { display: flex; align-items: center; gap: 20px; height: 36px; box-sizing: border-box; padding: 0 14px; border-bottom: 1px solid var(--sk-line); color: var(--sk-mut); font-weight: 500; flex: none; overflow: hidden; }
+.sk-tabs b { color: var(--sk-fg); font-weight: 600; }
+.sk-body { flex: 1; min-height: 0; display: flex; }
+.sk-rows { flex: 1; min-width: 0; padding-top: 30px; }
+.sk i { display: block; animation: sk 1.6s ease-in-out infinite; }
+.sk-rows i { height: 26px; border-bottom: 1px solid var(--sk-line); background: linear-gradient(var(--sk-bar), var(--sk-bar)) 26px 50% / 140px 8px no-repeat, linear-gradient(var(--sk-bar), var(--sk-bar)) right 14px top 50% / 52% 18px no-repeat; }
+.sk-rows i:nth-child(3n) { background-size: 96px 8px, 52% 18px; } .sk-rows i:nth-child(4n+1) { background-size: 180px 8px, 52% 18px; }
+.sk-side { width: 400px; flex: none; box-sizing: border-box; padding: 16px; border-left: 1px solid var(--sk-line); }
+.sk-side i { height: 12px; margin-bottom: 14px; background: var(--sk-bar); } .sk-side i:first-child { height: 26px; width: 55%; } .sk-side i:last-child { height: 120px; }
+@keyframes sk { 50% { opacity: .45; } }
+@media (max-width: 1100px) { .sk-side { display: none; } }
+@media (max-width: 820px) { .sk-tabs { display: none; } .sk-rows { padding-top: 12px; } .sk-rows i { height: 56px; background: linear-gradient(var(--sk-bar), var(--sk-bar)) 14px 16px / 150px 10px no-repeat, linear-gradient(var(--sk-bar), var(--sk-bar)) 14px 36px / 70% 8px no-repeat; } }
+@media (prefers-reduced-motion: reduce) { .sk i { animation: none; } }

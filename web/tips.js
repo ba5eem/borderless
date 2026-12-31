@@ -17,6 +17,10 @@ export function installTips(root = document) {
   tip.setAttribute('role', 'tooltip');
   tip.id = 'tip';
   tip.hidden = true;
+  // A popover sits in the browser's top layer, like an open dialog. Without it the tooltip of
+  // anything inside a dialog is drawn under that dialog, whatever its z-index (#280).
+  const layered = typeof tip.showPopover === 'function';
+  if (layered) tip.popover = 'manual';
   document.body.append(tip);
   let owner = null, timer = null, touchAt = 0;
 
@@ -27,6 +31,18 @@ export function installTips(root = document) {
     }
     return null;
   };
+
+  /** Puts the tooltip above everything open now: the last one shown is on top. */
+  function raise() {
+    tip.hidden = false;
+    if (!layered) return;
+    if (tip.matches(':popover-open')) tip.hidePopover();
+    tip.showPopover();
+  }
+  function lower() {
+    if (layered && tip.matches(':popover-open')) tip.hidePopover();
+    tip.hidden = true;
+  }
 
   function place() {
     if (!owner?.isConnected) { hide(); return; }
@@ -53,9 +69,9 @@ export function installTips(root = document) {
     }
     // Off: the title is still lifted off the element (so the browser's own tooltip stays away), but nothing shows.
     // The matrix's month squares say nothing without theirs, so those always show (#263).
-    if (!tipsOn() && !el.matches(ALWAYS)) { tip.hidden = true; return; }
+    if (!tipsOn() && !el.matches(ALWAYS)) { lower(); return; }
     tip.textContent = text;
-    tip.hidden = false;
+    raise();
     el.setAttribute('aria-describedby', 'tip');
     place();
   }
@@ -71,7 +87,7 @@ export function installTips(root = document) {
 
   function hide() {
     clearTimeout(timer);
-    tip.hidden = true;
+    lower();
     restore();
   }
 

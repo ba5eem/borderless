@@ -14,7 +14,6 @@ import { usLine, ABROAD_LABEL, ABROAD_TIP } from './uscitizen.js';
 import * as store from './store.js';
 import { createAI } from './ai-ui.js';
 import { createOwner } from './admin.js';
-import { createTour } from './tour.js';
 import { installTips } from './tips.js';
 import { createGlobe } from './globe.js';
 import { createLayout } from './layout.js';
@@ -26,15 +25,13 @@ import { jobFrom, PLATFORM, companyAts, freshClass, ageText, factChips, jobActio
 import { whereTally, whereControl, whereNote } from './where.js';
 import { createThemes } from './themes.js';
 import { createStats } from './stats.js';
-import { createArcade } from './arcade.js';
 import { createApplications, workspace } from './applications.js';
 import { createViews, VIEWS, postedGlow } from './views.js';
-import { startMobile } from './mobile.js';
 import { summaryControl } from './summary.js';
 import { createOpportunities } from './opportunities.js';
 import { createIntel, INTEL_VIEWS } from './intel.js';
 import { createDocuments } from './documents.js';
-import { createWorkspace } from './workspace.js';
+import { onDemand } from './ondemand.js';
 import { createAhead, whenTheyHire } from './season.js';
 import { prepareBlock } from './prepare.js';
 import { companyEvidence, evidenceShort } from './evidence.js';
@@ -665,12 +662,13 @@ const prefs = createPrefs({ profile: () => ai?.profile, update: (p) => ai.update
 let setup = null;
 // New issue (#176): only while signed in; filed by the server.
 const issueForm = createIssueForm({ signedIn: () => !!owner?.signedIn, page: () => (mobile ? mobile.view() : S.view) + (S.sel ? ` · ${S.sel}` : '') });
-const arcade = createArcade();
+// Parts most visits never open load the first time they are opened (#279).
+const arcade = onDemand(() => import('./arcade.js').then((m) => m.createArcade()));
 const personalDialogs = () => [searches.dialog, prefs.dialog, setup.dialog, setup.help, issueForm.dialog, issueForm.keys, arcade.dialog, work.dialog, docs.dialog];
 // Résumés and letters, and the job workspace (#264, #267): kept in this browser.
 const claudeKey = () => (ai?.hasKey() ? ai.apiKey : '');
 const docs = createDocuments({ tracker, getKey: claudeKey, addSpend: (usd) => addSpend(usd) });
-const work = createWorkspace({ docs, tracker, getKey: claudeKey, addSpend: (usd) => addSpend(usd), companyName: (id) => C.find((c) => c.id === id)?.name ?? id });
+const work = onDemand(() => import('./workspace.js').then((m) => m.createWorkspace({ docs, tracker, getKey: claudeKey, addSpend: (usd) => addSpend(usd), companyName: (id) => C.find((c) => c.id === id)?.name ?? id })));
 const views = createViews({ select: (id) => select(id), isWatched: (id) => !!mine.watch[id], selected: () => S.sel, more: () => render(), monthLabel: (i) => monLabel(P.months[i]), evidence: (c) => evidenceShort(companyEvidence(c, P.asOf)) });
 /** Look ahead (#262): over the employers the filters show, open roles now or not. */
 const ahead = createAhead({ companies: () => C, pulse: () => P, pool: () => filtered({ hiring: false }), select: (id) => (mobile ? mobile.open(id) : select(id)),
@@ -693,6 +691,19 @@ function startIntel(rerender) {
 // breakpoint (#149) saves what is pending, then reloads the page in the other layout with the
 // filters, area, opened company, scroll and focus of this tab (nav.js).
 const MOBILE_Q = window.matchMedia('(max-width: 820px)');
+// Only phones load the phone layout (index.html preloads it there).
+const phoneCode = MOBILE_Q.matches ? import('./mobile.js') : null;
+phoneCode?.catch(() => {}); // start() waits for it and says so if it failed
+/** The tour, loaded when it starts: from Help, or a /?tour link. */
+function lazyTour(ctx) {
+  let t = null;
+  const get = async () => (t ??= (await import('./tour.js')).createTour(ctx()));
+  return {
+    start: async () => (await get()).start(),
+    maybeAutoStart: async () => (new URLSearchParams(location.search).has('tour') ? (await get()).maybeAutoStart() : false),
+    get open() { return !!t?.open; },
+  };
+}
 const KEEP = [...Object.keys(FILTERS), 'dem'];
 let handoff = null, picked = false, build = null;
 async function flushSaves() {
@@ -858,6 +869,7 @@ async function start() {
   const app = document.getElementById('app');
   try {
     P = await fetchPulse();
+    await phoneCode;
   } catch (e) {
     app.replaceChildren(h('div', { class: 'boot' }, h('p', null, 'Could not load hiring data.'), h('p', { class: 'mut' }, String(e.message || e)), h('button', { class: 'sg', onclick: () => location.reload() }, 'Try again')));
     return;
@@ -910,7 +922,7 @@ async function start() {
   noteEl = h('div', { class: 'fnote', role: 'status' });
   mainEl = h('section', { class: 'main', 'aria-label': 'Company hiring matrix' });
   asideEl = h('aside', { 'aria-label': 'Company detail' });
-  tour = createTour({ S, set, select, companies: () => C, isWatched: (id) => !!mine.watch[id] });
+  tour = lazyTour(() => ({ S, set, select, companies: () => C, isWatched: (id) => !!mine.watch[id] }));
   setup = createSetup({ companies: () => C, profile: () => ai.profile, updateProfile: (p) => ai.updateProfile(p), mine, save, set, select, startTour: () => tour.start(), openPrefs: (o) => prefs.open(o) });
   newJobs = createNewJobs({
     busy: () => build?.stale || tour.open || [...document.querySelectorAll('dialog[open]')].some((d) => d !== newJobs.dialog),
@@ -1072,7 +1084,7 @@ async function startPhone(app) {
     openPosting: (id) => ai.openPosting(id), tracker, profile: () => ai?.profile, labelOf: (id) => ai?.labelOf(id) ?? null, updateProfile: (p) => ai.updateProfile(p), onChange: () => { syncApplied(); mobile?.update(); },
   });
   // The phone list asks for filtered() whenever a filter changes: the moment to note them for a reload.
-  mobile = await startMobile({
+  mobile = await (await phoneCode).startMobile({
     intel, app, pulse: () => P, companies: () => C, S, FILTERS, filtered: () => { searches.track(); return filtered(); }, searches, prefs, mine, save, details, detailFailed: (id) => detailFailed.has(id), loadDetail, ai, owner, tracker,
     setApplied: (job, on) => tracker.setApplied(job, on), isHidden: (job) => tracker.isHidden(job), unhide: (job) => tracker.setHidden(job, false),
     opps, apps, stats, focus, newJobs, help: () => setup.openHelp(), explain: () => helpMode.toggle(), newIssue: () => issueForm.open(), handoff,

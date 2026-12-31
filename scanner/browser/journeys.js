@@ -397,6 +397,7 @@ journey('analytics and a break: the top 40 in More, and a game that plays (#210,
   await more(page).click();
   await page.getByRole('button', { name: '☕ Take a break', exact: true }).click();
   const g = page.getByRole('dialog', { name: 'Take a break' });
+  await g.locator('.arc-card').first().waitFor(); // the games load when first opened (#279)
   assert.equal(await g.locator('.arc-card').count(), 8, 'seven games and Surprise me');
   await g.getByRole('button', { name: /Bubble Pop/ }).click();
   const canvas = g.locator('canvas.arc-canvas');
