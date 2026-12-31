@@ -1,0 +1,18 @@
+/* The 404 page: a globe to search, and the pulse that says how close you are (lost.js). */
+main.lost { max-width: 1160px; display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 32px 56px; align-items: center; padding-top: 40px; }
+.lost h1 { font-size: clamp(38px, 5.4vw, 68px); }
+.lost .lede { margin-bottom: 0; }
+#lost-path { font: 400 .88em/1.4 'Red Hat Mono', ui-monospace, monospace; color: var(--gold); overflow-wrap: anywhere; }
+.lost button.btn { font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
+.lost-map { width: 100%; max-width: 540px; justify-self: center; }
+.lost-map[hidden] { display: none; }
+#lost-globe { display: block; width: 100%; aspect-ratio: 1; border-radius: 50%; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+#lost-globe.held { cursor: grabbing; }
+.lost-pulse { display: grid; grid-template-columns: minmax(0, 1fr) 11.5em; gap: 16px; align-items: center; margin-top: 16px; }
+#lost-trace { display: block; width: 100%; height: 52px; }
+#lost-word { margin: 0; min-height: 4.2em; display: flex; align-items: center; font: 500 13px/1.4 'Red Hat Mono', ui-monospace, monospace; color: var(--fg); }
+
+@media (max-width: 860px) {
+  main.lost { grid-template-columns: minmax(0, 1fr); padding-top: 32px; }
+  .lost-map { max-width: 440px; }
+}

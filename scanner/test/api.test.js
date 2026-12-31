@@ -69,7 +69,7 @@ test('every public page has a link preview, and robots.txt and the sitemap list 
   const web = new URL('../../web/', import.meta.url);
   const map = fs.readFileSync(new URL('sitemap.xml', web), 'utf8');
   assert.match(fs.readFileSync(new URL('robots.txt', web), 'utf8'), /^Sitemap: https:/m);
-  for (const f of fs.readdirSync(web).filter((x) => x.endsWith('.html'))) {
+  for (const f of fs.readdirSync(web).filter((x) => x.endsWith('.html') && x !== '404.html')) {
     const html = fs.readFileSync(new URL(f, web), 'utf8');
     const url = `https://borderless.cyclebyte.dev/${f === 'index.html' ? '' : f.replace('.html', '')}`;
     assert.ok(html.includes(`<link rel="canonical" href="${url}">`), f);
