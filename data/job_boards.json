@@ -19652,14 +19652,14 @@
     },
     "nuit-e": {
       "name": "Nuitée",
-      "checked_on": "2026-12-17",
+      "checked_on": "2026-12-31",
       "boards": [
         {
-          "platform": "greenhouse",
+          "platform": "ashby",
           "token": "nuitee",
-          "found_via": "jobs_url",
-          "evidence": null,
-          "open_jobs": 47
+          "found_via": "manual",
+          "evidence": "Moved from greenhouse:nuitee; the owner looked at the board and accepted run 202612310307-4; checked 2026-12-31 by the maintenance loop",
+          "open_jobs": 41
         }
       ],
       "unverified_guesses": [],
