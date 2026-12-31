@@ -9,7 +9,7 @@
 // What the issue says about a tracked posting comes from the database, not from the browser:
 // the location, workplace and remote limit the scanner recorded are what explain why it showed.
 
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { BadInput, NotFound } from './admin.js';
 
 // Keep in step with REASONS in web/report.js.
@@ -96,12 +96,13 @@ const codeSpan = (v, n = 120) => {
 };
 const whole = (v) => (Number.isFinite(+v) ? Math.round(+v) : 0);
 
-/** The "Selected on the page" part of an issue, or '' when nothing was picked. Pure. */
-export function contextText(c) {
+/** The "Selected on the page" part of an issue, or '' when nothing was picked. `urls`: where its pictures are (#287). Pure. */
+export function contextText(c, urls = []) {
   if (!c || typeof c !== 'object') return '';
   const items = Array.isArray(c.items) ? c.items.slice(0, MAX_PICKS).filter((x) => x && typeof x === 'object') : [];
-  if (!items.length) return '';
-  const out = ['### Selected on the page', ''];
+  const loose = urls.filter((u, i) => u && !items.some((x) => x.picture === i));
+  if (!items.length && !loose.length) return '';
+  const out = items.length ? ['### Selected on the page', ''] : [];
   items.forEach((x, i) => {
     const r = x.rect ?? {};
     const where = `${whole(r.w)}×${whole(r.h)} at ${whole(r.x)},${whole(r.y)}`;
@@ -117,8 +118,11 @@ export function contextText(c) {
     if (facts.length) out.push(`- ${facts.join(' · ')}`);
     const note = clip(x.note, 300).replace(/[<>]/g, '');
     if (note) out.push(`- Note: ${note}`);
+    const url = Number.isInteger(x.picture) ? urls[x.picture] : null;
+    if (url) out.push('', `![Picture of pick ${i + 1}](${url})`);
     out.push('');
   });
+  if (loose.length) out.push('### Pictures', '', ...loose.map((u, i) => `![Picture ${i + 1}](${u})`), '');
   const env = [
     c.url ? `page ${codeSpan(c.url, 200)}` : '',
     c.viewport ? `viewport ${whole(c.viewport.w)}×${whole(c.viewport.h)} @${Math.round((+c.viewport.dpr || 1) * 100) / 100}x` : '',
@@ -128,8 +132,31 @@ export function contextText(c) {
   return out.join('\n').trim();
 }
 
+// ---------- pictures (#287) ----------
+export const MAX_PICTURES = 4, MAX_PICTURE = 1024 * 1024;
+const KEEP_PICTURES = 1000; // the oldest go first, so the table cannot grow without end
+const MAGIC = {
+  'image/webp': (b) => b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP',
+  'image/jpeg': (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff,
+  'image/png': (b) => b.toString('latin1', 0, 8) === '\x89PNG\r\n\x1a\n',
+};
+export const PICTURE_ID = /^[0-9a-f]{32}$/;
+
+/** The pictures of a new issue, as { type, data }. Throws BadInput for anything but small WebP, JPEG or PNG files. Pure. */
+export function readPictures(list) {
+  if (list === undefined || list === null) return [];
+  if (!Array.isArray(list) || list.length > MAX_PICTURES) throw new BadInput(`An issue holds up to ${MAX_PICTURES} pictures`);
+  return list.map((u) => {
+    const m = typeof u === 'string' ? /^data:(image\/(?:webp|jpeg|png));base64,([A-Za-z0-9+/]+={0,2})$/.exec(u) : null;
+    const data = m ? Buffer.from(m[2], 'base64') : null;
+    if (!data || !MAGIC[m[1]](data)) throw new BadInput('A picture is a WebP, JPEG or PNG file');
+    if (data.length > MAX_PICTURE) throw new BadInput('A picture is too large');
+    return { type: m[1], data };
+  });
+}
+
 /** The GitHub issue for a new issue written in the app (#176). Pure; throws BadInput. */
-export function feedbackIssue(input) {
+export function feedbackIssue(input, urls = []) {
   const title = clip(input?.title, 120);
   if (title.length < 4) throw new BadInput('Give the issue a short title');
   if (input.body !== undefined && typeof input.body !== 'string') throw new BadInput('body is text');
@@ -137,7 +164,7 @@ export function feedbackIssue(input) {
   if (text.length > MAX_FEEDBACK) throw new BadInput(`Keep the description under ${MAX_FEEDBACK} characters`);
   const kind = Object.hasOwn(FEEDBACK_KINDS, input.kind) ? input.kind : 'idea';
   const page = clip(input.page, 200).replace(/[`<>]/g, '');
-  const ctx = contextText(input.context);
+  const ctx = contextText(input.context ?? (urls.length ? {} : null), urls);
   const body = [
     text || '_No description._',
     ...(ctx ? ['', ctx] : []),
@@ -290,9 +317,33 @@ export function createReports(db, { token = process.env.GITHUB_TOKEN, repo = pro
    * A new issue written in the app by a signed-in user (#176): a title, a description and the
    * page it was written from. Filed with the server's token, so the token never reaches a browser.
    */
-  async function feedback(session, input) {
-    const issue = feedbackIssue(input);
+  async function feedback(session, input, { origin = '' } = {}) {
+    feedbackIssue(input); // refuses a bad title or text before anything is kept
+    const pictures = readPictures(input.pictures);
     if (!configured) throw new Unavailable('Filing issues is not set up on this server');
+    // The address people reach this server at, for the pictures in the issue.
+    const base = (site || origin).replace(/\/+$/, '');
+    const ids = pictures.map(() => randomBytes(16).toString('hex'));
+    for (const [i, p] of pictures.entries()) await db.query('INSERT INTO issue_pictures (id, type, data) VALUES ($1, $2, $3)', [ids[i], p.type, p.data]);
+    try {
+      const filed = await file(feedbackIssue(input, ids.map((id) => `${base}/api/issue-pictures/${id}`)));
+      if (ids.length) {
+        await db.query('UPDATE issue_pictures SET issue = $2 WHERE id = ANY($1)', [ids, filed.issue.number]);
+        await db.query('DELETE FROM issue_pictures WHERE id IN (SELECT id FROM issue_pictures ORDER BY created_at DESC OFFSET $1)', [KEEP_PICTURES]);
+      }
+      return filed;
+    } catch (err) {
+      if (ids.length) await db.query('DELETE FROM issue_pictures WHERE id = ANY($1) AND issue IS NULL', [ids]).catch(() => {});
+      throw err;
+    }
+  }
+  /** One picture, or null. Public, as the issue is. */
+  async function picture(id) {
+    if (!PICTURE_ID.test(id)) return null;
+    return (await db.query('SELECT type, data FROM issue_pictures WHERE id = $1', [id])).rows[0] ?? null;
+  }
+
+  async function file(issue) {
     let res, data = null;
     try {
       res = await fetchFn(`https://api.github.com/repos/${repo}/issues`, {
@@ -309,5 +360,5 @@ export function createReports(db, { token = process.env.GITHUB_TOKEN, repo = pro
   }
 
   // The repository the app's pre-filled issues go to: the configured one when it is valid.
-  return { report, feedback, configured, repo: REPO_RE.test(repo) ? repo : DEFAULT_REPO };
+  return { report, feedback, picture, configured, repo: REPO_RE.test(repo) ? repo : DEFAULT_REPO };
 }

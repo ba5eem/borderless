@@ -1,7 +1,8 @@
 // New issue from the app (#176): validation, labels and the token staying on the server.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createReports, feedbackIssue, contextText, Unavailable } from '../src/reports.js';
+import { createReports, feedbackIssue, contextText, Unavailable, readPictures, MAX_PICTURE } from '../src/reports.js';
+import { cropFor } from '../../web/capture.js';
 import { BadInput } from '../src/admin.js';
 
 test('a new issue needs a title and keeps to its labels', () => {
@@ -46,4 +47,50 @@ test('what was picked on the page goes into the issue, capped, with no way to br
   assert.equal(contextText({ items: [] }), '');
   const issue = feedbackIssue({ title: 'Button moves', body: 'It moves.', kind: 'bug', context: ctx });
   assert.match(issue.body, /It moves\.[\s\S]*### Selected on the page/);
+});
+
+// ---------- pictures (#287) ----------
+const webp = (n = 40) => { const b = Buffer.alloc(n); b.write('RIFF', 0, 'latin1'); b.write('WEBP', 8, 'latin1'); return b; };
+const asUrl = (b, type = 'image/webp') => `data:${type};base64,${b.toString('base64')}`;
+
+test('pictures: only a few, only real WebP, JPEG or PNG data, and none too large (#287)', () => {
+  assert.deepEqual(readPictures(undefined), []);
+  assert.equal(readPictures([asUrl(webp())])[0].type, 'image/webp');
+  assert.equal(readPictures([asUrl(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0]), 'image/png')])[0].type, 'image/png');
+  for (const bad of [['x'], [asUrl(Buffer.from('<svg onload=alert(1)>'), 'image/svg+xml')], [asUrl(Buffer.from('<script>'), 'image/png')], [asUrl(webp(MAX_PICTURE + 1))], Array(5).fill(asUrl(webp())), 'no']) assert.throws(() => readPictures(bad), BadInput);
+});
+
+test('pictures: kept, shown in the issue beside their pick, and gone again if GitHub refuses it (#287)', async () => {
+  const rows = new Map();
+  const db = { query: async (sql, args) => {
+    if (/^INSERT/.test(sql)) rows.set(args[0], { type: args[1], data: args[2], issue: null });
+    else if (/^UPDATE/.test(sql)) for (const id of args[0]) rows.get(id).issue = args[1];
+    else if (/^DELETE.*ANY/.test(sql)) for (const id of args[0]) rows.delete(id);
+    else if (/^SELECT/.test(sql)) return { rows: rows.has(args[0]) ? [rows.get(args[0])] : [] };
+    return { rows: [] };
+  } };
+  let status = 201, body;
+  const fetchFn = async (url, init) => { body = JSON.parse(init.body).body; return new Response(JSON.stringify({ number: 9, html_url: 'https://github.com/o/r/issues/9' }), { status }); };
+  const r = createReports(db, { token: 't', repo: 'o/r', site: 'https://site.example/', fetchFn, log: () => {} });
+  const input = { title: 'Boxes overlap', pictures: [asUrl(webp()), asUrl(webp(60))], context: { items: [{ kind: 'area', rect: {}, picture: 1 }] } };
+  await r.feedback({}, input);
+  const [first, second] = [...rows.keys()];
+  assert.match(body, new RegExp(`\\*\\*1\\. Area\\*\\*[\\s\\S]*!\\[Picture of pick 1\\]\\(https://site\\.example/api/issue-pictures/${second}\\)`));
+  assert.match(body, new RegExp(`### Pictures\\s+!\\[Picture 1\\]\\(https://site\\.example/api/issue-pictures/${first}\\)`));
+  assert.equal(rows.get(first).issue, 9);
+  assert.equal((await r.picture(second)).data.length, 60);
+  assert.equal(await r.picture('../etc/passwd'), null);
+  status = 500;
+  await assert.rejects(r.feedback({}, input), Unavailable);
+  assert.equal(rows.size, 2, 'the refused issue left no pictures behind');
+});
+
+test('a picture keeps what is around the pick, inside the window, whatever its size (#287)', () => {
+  const v = { w: 1920, h: 929 };
+  for (const r of [{ x: 0, y: 0, w: 20, h: 10 }, { x: 1900, y: 910, w: 20, h: 19 }, { x: 800, y: 400, w: 300, h: 60 }, { x: 0, y: 0, w: 1920, h: 929 }]) {
+    const c = cropFor(r, v);
+    assert.ok(c.x >= 0 && c.y >= 0 && c.x + c.w <= v.w && c.y + c.h <= v.h, JSON.stringify(c));
+    assert.ok(c.x <= r.x && c.y <= r.y && c.x + c.w >= r.x + r.w && c.y + c.h >= r.y + r.h, 'the pick is in it');
+  }
+  assert.deepEqual(cropFor({ x: 10, y: 10, w: 50, h: 50 }, { w: 390, h: 300 }), { x: 0, y: 0, w: 390, h: 300 });
 });

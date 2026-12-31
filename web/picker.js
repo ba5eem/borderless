@@ -87,10 +87,12 @@ function topPopup() {
 
 /**
  * Starts picking. `picks` are the ones already made; `done(picks)` is called with the new list
- * when you press Done, `cancel()` when you leave without changes.
+ * when you press Done, `cancel()` when you leave without changes. With a `camera` (capture.js) each
+ * new pick gets a picture, `pick.shot`, until there are `maxShots`.
  */
-export function startPicker({ picks = [], done, cancel }) {
+export function startPicker({ picks = [], done, cancel, camera = null, maxShots = 0 }) {
   const list = picks.slice();
+  const shots = []; // pictures still being taken (#287)
   const box = h('div', { class: 'pick-box', hidden: true });
   const marks = h('div', { class: 'pick-marks' });
   const count = h('span', { class: 'm' });
@@ -125,10 +127,19 @@ export function startPicker({ picks = [], done, cancel }) {
     const x = Math.min(start.x, e.clientX), y = Math.min(start.y, e.clientY);
     start = null;
     if (list.length >= MAX) return;
+    const before = list.length;
     if (w > 12 && hgt > 12) list.push({ kind: 'area', rect: { x, y, w, h: hgt }, contains: inside({ x, y, w, h: hgt }) });
     else { const t = elementAt(e.clientX, e.clientY, layer); if (t) list.push(describe(t.el, { shadow: t.shadow })); }
+    if (list.length > before) shoot(list.at(-1));
     paint(); onMove(e);
   };
+  function shoot(p) {
+    if (!camera || list.filter((x) => x.shot || x.shooting).length >= maxShots) return;
+    p.shooting = true;
+    // One at a time: each hides the picking tools for a moment so that they are not in the picture.
+    const last = shots.at(-1) ?? Promise.resolve();
+    shots.push(last.then(() => camera.grab(p.rect, (on) => root.classList.toggle('away', on))).then((url) => { p.shot = url; }, () => {}).then(() => { delete p.shooting; }));
+  }
   // Enter is Done, unless a button of the bar has the focus and takes it (#259).
   const onKey = (e) => {
     if (e.key === 'Enter' && !e.isComposing && !(bar.contains(e.target) && e.target.closest('button'))) { e.preventDefault(); e.stopPropagation(); end(true); return; }
@@ -150,7 +161,12 @@ export function startPicker({ picks = [], done, cancel }) {
   document.documentElement.classList.add('picking');
   paint();
 
-  function end(ok) {
+  let ended = false;
+  async function end(ok) {
+    if (ended) return;
+    ended = true;
+    if (ok) await Promise.all(shots);
+    camera?.stop();
     root.remove();
     document.documentElement.classList.remove('picking');
     document.removeEventListener('keydown', onKey, true);

@@ -46,6 +46,8 @@ function clean(problems, { errors = [], outside = [] } = {}) {
   assert.deepEqual(errs, [], 'page or console errors');
   assert.deepEqual(out, [], 'requests outside this server');
 }
+// Chrome writes this when a page that has switched the camera off asks to share its tab. Sharing works all the same.
+const NO_CAMERA = { errors: [/camera is not allowed in this document/] };
 // A failed journey leaves a screenshot of each of its pages in JOURNEY_ARTIFACTS, if set (CI uploads them).
 const shots = process.env.JOURNEY_ARTIFACTS;
 const journey = (name, fn) => test(name, { skip }, async () => {
@@ -310,6 +312,7 @@ journey('new issue: the shortcut opens it, a pick on the page goes with it, Ctrl
   await d.locator('#is-title').fill('Charts button does nothing');
   await d.locator('#is-body').fill('Steps in the picked part');
   await d.getByRole('button', { name: '◎ Pick on the page' }).click();
+  await page.getByRole('toolbar', { name: 'Pick parts of the page' }).waitFor();
   const target = page.locator('tbody th button.rn', { hasText: 'Northwind Remote' });
   const box = await target.boundingBox();
   const before = await page.locator('aside h2').first().innerText();
@@ -326,7 +329,49 @@ journey('new issue: the shortcut opens it, a pick on the page goes with it, Ctrl
   assert.match(issue.body, /Selected on the page/);
   assert.match(issue.body, /Northwind Remote/);
   assert.match(issue.body, /Note: this one/);
-  clean(problems);
+  clean(problems, NO_CAMERA);
+});
+
+journey('new issue: a pick brings a picture of what was picked, and the issue shows it (#287)', async () => {
+  // Sharing a tab needs the whole browser, not the headless shell; the flag presses "Share" for us.
+  const full = await loadPlaywright().chromium.launch({ channel: 'chromium', args: ['--auto-accept-this-tab-capture'] });
+  try {
+    const { page, problems } = await openApp(full, fx.base, { kv: RETURNING, cookie: await fx.ownerCookie() });
+    page.setDefaultTimeout(10_000);
+    await page.locator('tbody th button.rn').first().waitFor();
+    await page.keyboard.press('Alt+Shift+KeyI');
+    const d = page.getByRole('dialog', { name: 'New issue' });
+    await d.locator('#is-title').fill('This row looks wrong');
+    await d.getByRole('button', { name: '◎ Pick on the page' }).click();
+    const bar = page.getByRole('toolbar', { name: 'Pick parts of the page' });
+    await bar.waitFor();
+    const box = await page.locator('tbody th button.rn', { hasText: 'Northwind Remote' }).boundingBox();
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await bar.getByRole('button', { name: 'Done' }).click();
+    // The picture of the pick (#287): the row and what is around it, not the picking tools.
+    const shot = d.getByRole('img', { name: 'Picture of pick 1' });
+    await shot.waitFor();
+    const seen = await shot.evaluate(async (img) => {
+      await img.decode();
+      const c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight;
+      const g = c.getContext('2d'); g.drawImage(img, 0, 0);
+      const colours = new Set(), d = g.getImageData(0, 0, c.width, c.height).data;
+      for (let i = 0; i < d.length; i += 4 * 97) colours.add(`${d[i] >> 4},${d[i + 1] >> 4},${d[i + 2] >> 4}`);
+      return { w: c.width, h: c.height, colours: colours.size };
+    });
+    assert.ok(seen.w >= 700 && seen.h >= 400 && seen.colours > 20, `a picture of the page, not a blank one: ${JSON.stringify(seen)}`);
+    if (shots) { fs.mkdirSync(shots, { recursive: true }); fs.writeFileSync(path.join(shots, 'pick.webp'), Buffer.from((await shot.getAttribute('src')).split(',')[1], 'base64')); }
+    const n = fx.filed.length;
+    await d.locator('#is-title').press('Control+Enter');
+    await page.locator('.toast', { hasText: /Filed as #/ }).waitFor();
+    const issue = fx.filed[n];
+    const [, address] = /!\[Picture of pick 1\]\((http[^)]+\/api\/issue-pictures\/[0-9a-f]{32})\)/.exec(issue.body) ?? [];
+    assert.ok(address?.startsWith(fx.base), 'the issue shows the picture from this server');
+    const got = await fetch(address);
+    assert.equal(got.status, 200);
+    assert.equal(got.headers.get('content-type'), 'image/webp');
+    clean(problems, NO_CAMERA);
+  } finally { await full.close(); }
 });
 
 journey('a company whose open roles are all in an office says so, instead of an empty list (#223)', async () => {
@@ -370,6 +415,7 @@ journey('new issue over a popup: picking works inside Analytics, and Esc keeps t
   await bar.waitFor({ state: 'hidden' });
   assert.ok(await a.isVisible(), 'Esc left picking, not Analytics');
   await d.getByRole('button', { name: '◎ Pick on the page' }).click();
+  await bar.waitFor();
   await page.mouse.click(box.x + 10, box.y + box.height / 2);
   await bar.getByRole('button', { name: 'Done' }).click();
   await d.getByText('1 picked').waitFor();
@@ -377,7 +423,7 @@ journey('new issue over a popup: picking works inside Analytics, and Esc keeps t
   await d.locator('#is-title').press('Control+Enter');
   await page.locator('.toast', { hasText: /Filed as #/ }).waitFor();
   assert.match(fx.filed[n].body, /Your pipeline/);
-  clean(problems);
+  clean(problems, NO_CAMERA);
 });
 
 journey('analytics and a break: the top 40 in More, and a game that plays (#210, #212)', async () => {
