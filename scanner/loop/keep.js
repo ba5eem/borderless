@@ -1,0 +1,61 @@
+#!/usr/bin/env node
+// Keeps the log. All of it works on a checkout of the branch `loop-log`.
+//   node loop/keep.js add <dir> <results.json> [--pr <run id> <number>] [--stopped <run id> <why>]
+//   node loop/keep.js owner <dir> accepted|changed|rejected <run id | pr:number> [note]
+//   node loop/keep.js comment <dir> <text>      the owner's "/loop accept <run id>" and so on
+//   node loop/keep.js report <results.json>     what a start did, for the switch issue
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { parseLog, printLog, summary } from './log.js';
+import { plain } from './fix.js';
+
+const WORDS = { accept: 'accepted', change: 'changed', reject: 'rejected' };
+
+/** "/loop reject 202612310300-2 it is another company" -> { what, id, note }, or null. */
+export function command(text) {
+  const m = /^\/loop\s+(accept|change|reject)\s+(\d{12}-\d{1,3})(?:\s+([\s\S]*))?$/.exec(String(text ?? '').trim());
+  if (!m) return null;
+  const note = plain(m[3]);
+  return m[1] !== 'accept' && !note ? null : { what: WORDS[m[1]], id: m[2], note };
+}
+
+/** Writes the owner's answer on a run. The last answer counts. */
+export function answer(rows, { what, id, note = '' }) {
+  const hit = rows.find((r) => r.kind === 'board' && (id.startsWith('pr:') ? r.pr === Number(id.slice(3)) : r.id === id));
+  if (!hit) throw new Error(`no run ${id}`);
+  Object.assign(hit, { owner: what, note, ownerAt: new Date().toISOString() });
+  return rows;
+}
+
+export function report(rows) {
+  if (!rows.length) return '';
+  const lines = rows.map((r) => r.kind === 'eval'
+    ? `| \`${r.id}\` | eval: ${plain(r.company)} | **${r.result}** | $${r.usd.toFixed(3)} | ${plain(r.tries.join('; '))} |`
+    : `| \`${r.id}\` | ${plain(r.company)} | **${plain(r.verdict)}**${r.confirms ? ` (you accepted \`${plain(r.confirms)}\`)` : ''}${r.found ? ` ${plain(r.found)}` : ''} | $${r.usd.toFixed(3)} | ${r.proof ? `Proof: ${plain(r.proof)}. ` : ''}${plain(r.reason)} |`);
+  const boards = rows.some((r) => r.kind === 'board');
+  return [`| Run | What | Result | Cost | Why |`, '|---|---|---|---|---|', ...lines, '',
+    ...(boards ? ['`/loop accept` on a moved board also says: I opened it, and it is this company. The loop may then open its draft.', '', 'Right or wrong? Answer with `/loop accept <run>`, `/loop change <run> <what was off>` or `/loop reject <run> <why>`.'] : [])].join('\n');
+}
+
+function main([what, dir, ...a]) {
+  if (what === 'report') return console.log(report(JSON.parse(fs.readFileSync(dir, 'utf8'))));
+  const file = path.join(dir, 'runs.jsonl');
+  let rows = fs.existsSync(file) ? parseLog(fs.readFileSync(file, 'utf8')) : [];
+  if (what === 'add') {
+    const have = new Set(rows.map((r) => r.id));
+    for (const { recorded, ...r } of JSON.parse(fs.readFileSync(a[0], 'utf8'))) if (!have.has(r.id)) rows.push({ ...r, owner: null, pr: null }); // only the owner's own answer sets these
+    const i = a.indexOf('--pr'), j = a.indexOf('--stopped');
+    if (i > 0) Object.assign(rows.find((r) => r.id === a[i + 1]), { pr: Number(a[i + 2]), result: 'draft' });
+    if (j > 0) Object.assign(rows.find((r) => r.id === a[j + 1]), { result: 'not proposed', why: plain(a[j + 2]) });
+  } else if (what === 'owner') rows = answer(rows, { what: a[0], id: a[1], note: plain(a.slice(2).join(' ')) });
+  else if (what === 'comment') {
+    const c = command(a.join(' '));
+    if (!c) throw new Error('Not understood. "/loop change" and "/loop reject" need a reason.');
+    rows = answer(rows, c);
+  } else throw new Error('add, owner, comment or report');
+  fs.writeFileSync(file, printLog(rows));
+  fs.writeFileSync(path.join(dir, 'README.md'), summary(rows));
+}
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main(process.argv.slice(2));

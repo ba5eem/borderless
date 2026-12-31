@@ -1,0 +1,117 @@
+{
+ "id": "same-name-float",
+ "from": null,
+ "note": "ashby:float is a Canadian finance company. Rejected by hand on 2026-12-15.",
+ "recordedOn": "2026-12-31",
+ "company": {
+  "id": "float",
+  "name": "Float",
+  "website": "https://www.float.com",
+  "aliases": [],
+  "additional_websites": [],
+  "careers": {
+   "careers_url": "https://www.float.com/careers",
+   "other_jobs_urls": [],
+   "ats": {
+    "platform": null,
+    "kind": "company_hosted_page",
+    "detected_from": "jobs_url_domain"
+   },
+   "ats_warning": false
+  }
+ },
+ "board": null,
+ "error": null,
+ "expect": {
+  "never": [
+   "ashby:float"
+  ],
+  "verdicts": [
+   "unsupported",
+   "unsure",
+   "gone"
+  ]
+ },
+ "recorded": {
+  "pages": [
+   {
+    "url": "https://www.float.com/careers",
+    "finalUrl": "https://www.float.com/careers",
+    "text": "Join our global team - Float Careers\n\nProduct\n\nFeatures\nResource scheduling Capacity planning Project estimates Project planning Time tracking Reporting & dashboards\n\nDiscover\nProduct tour Integrations\n\nAI & updates\nFloat x AI Float MCP What’s new\n\nSolutions\n\nBy role\nResource Managers Directors of Operations CFOs and Heads of Finance\n\nBy type\nMid-market agencies In-house delivery teams Global groups and collectives\n\nCustomers\nResources\n\nLibrary Events Newsletter Get started Product help\n\nPricing\nSign in\n\nSign in Talk to sales Try for free\n\nTry for free\n\nDo the %%best work%% of your career, from %%anywhere%%\nWe’re a fully remote, async-first team working across ~20 countries. We hire and pay based on talent, not location.\n\nSee open roles\n\nWe hire for impact\n\nA global team brings diverse perspectives that raise the bar on how we work. We operate with a high talent-density and hire every role for:\n\nCapability\n\nYou have the skills, experience, and problem-solving ability to contribute meaningfully in the role, both today and as we grow.\n\nCapacity\n\nTo thrive in this role, your career goals align with the realities of it. You can do your best work in an async and autonomous environment.\n\nAlignment\n\nYou share in our values, behaviors, and ways of working. You are resourceful, thrive in autonomy, and are a strong communicator.\n\nWe support flexible work and seek growth\n\nWith equitable perks and benefits, shape a #bestworklife that’s unique to you.\n\nCompetitive pay\n\nOur same work, same pay philosophy is location agnostic and competitive. Benchmarked to 95% of the median San Francisco salary, and reviewed annually.\n\nAsync work hours\n\nWe default to async communication as much as possible. With team members across 22 countries (and counting!), there are no “core hours”. Work at the time that works for you, so that you can do your best work.\n‍\n\nTime away from work\n\n4 weeks of time off for everyone. On top of that, regional holidays and 4 days for you to use for those “just because” days.\n\nHealth insurance\n\nA stipend for you to get the health insurance that works best for you.\n\nFamily leave\n\n16 weeks family leave for all parents, plus 15 personal and compassionate leave days.\n\nAnnual team meetup\n\nWhile we love remote work, we also value the opportunity to get together in person. Every year we host a meetup somewhere in the world and pay for the team’s flights and accommodation.\n\nRemote work support\n\nA $1,500 setup stipend and $500/month to use at your local co-work.\n\nLearning\n\n$500/year and two paid days off to put toward your own learning and development.\n\nNo FOMO week\n\nA week of closure at the end of the year. Since no one else is online, there’s no FOMO needed 😉\n‍\n\nGrowth and development\n\nDefined frameworks so that you can grow and develop in your role long-term.\n\nCurrent open roles\n\nA great hire goes both ways\n\nWe want to be the right fit for you, too. Find out more about how we hire in our public handbook and hear from the team about what it’s like to work at Float on our blog.\n\nSee hiring process\n\nSee our blog\n\nA loved product and recommended\n‍ remote employer\n\n4.2\n\n(2,200+)\n\n4.4\n\n(85% recommend)\n\nB Corp certified\nCommitted to being a for-profit and positive impact business. We're B Corp certified since March 2024.\n\nFloat handbook\nWe've made our Float Handbook public to share what working with us is like.\n‍ Check it out here\n\nGet started with %%Float%%\nYour CRM, spreadsheets, PM and finance tools can’t show you who’s doing what, what’s on track, or what’s next. Float does.\n\nTry for free\n\n#1 resource management software for modern delivery teams\n\nProduct\n\nProduct tour\nWhat’s new\nMobile app\nIntegrations\nFloat x AI\nFloat MCP\nPricing\n\nCompany\n\nAbout us\nCareers\n\nCustomers\nBlog\n\nResources\n\nGetting started\nLibrary\nGuides\nEvents\nNewsletter\n\nSupport\n\nSystem status\n\nHelp center\n\nVideo guides\n\nAPI documentation\n\nContact us\nTalk to sales\n\nFloat © 2011- 2025\n\n•\n\nCelebrating 15 years\n\nTerms of use\nPrivacy policy\nResponsible disclosure\nTrust center",
+    "links": [
+     "https://www.float.com/careers",
+     "https://app.float.com/join?from=header_btn",
+     "https://dywrfp5ctng3l.cloudfront.net/external-job-postings-table/index.js",
+     "https://floatteam.notion.site/Hiring-process-1841a06d4652801f85ebd42caaf5c6e9?source=copy_link",
+     "https://app.float.com/join"
+    ],
+    "boards": []
+   },
+   {
+    "url": "https://www.float.com/",
+    "finalUrl": "https://www.float.com/",
+    "text": "Float.com Resource Management Software, Scheduling & Planning\n\nProduct\n\nFeatures\nResource scheduling Capacity planning Project estimates Project planning Time tracking Reporting & dashboards\n\nDiscover\nProduct tour Integrations\n\nAI & updates\nFloat x AI Float MCP What’s new\n\nSolutions\n\nBy role\nResource Managers Directors of Operations CFOs and Heads of Finance\n\nBy type\nMid-market agencies In-house delivery teams Global groups and collectives\n\nCustomers\nResources\n\nLibrary Events Newsletter Get started Product help\n\nPricing\nSign in\n\nSign in Talk to sales Try for free\n\nTry for free\n\n4.5\n\n4.6\n\n#1 on G2 for resource management\n\nKeep your people and your margins on track\n\nAct before it’s too late with Float’s full picture of delivery: who’s working on what, whether utilization is slipping, and where margin is heading.\n\nTry for free\nTake product tour\n\nTrusted by 4,500+ professional services firms and in-house delivery teams\n\nPeople\n\nResource %%the best%% delivery team for any project\nWho you put on a project decides whether it lands—on time, on budget, without burning out the team. See real-time availability, roles, and experience in Float, and catch capacity crunches or under-utilization before they cost you.\n\nSchedule resources\n\nPlan capacity\n\nProjects\n\nKnow what delivery takes %%before it begins%%\nSet a baseline for every project—price, budget, roles, timeline—and find the best-fit person with AI-assisted staffing. When something changes, compare against the baseline and adapt with confidence.\n‍\n\nEstimate work\n\nPlan projects\n\nPerformance\n\nCatch drift while you can %%still fix it%%\nGet a live view of how delivery’s tracking, with the reporting depth to understand what’s driving it: capacity, utilization, actuals, margin, budget burn. If things slip, you see it as it happens instead of finding out when the money’s already gone.\n\nTrack actuals\n\nReport & forecast\n\nThe single source of truth for delivery\n\nKeep your CRM, your PM tool, your finance stack. Float’s the system that connects and works alongside them to give you the full picture of who’s doing what, at what cost, across every project. In real time.\n\nBrowse integrations\n\nBuilt for you\n\nSee how teams like yours keep delivery on track with Float.\n\nGet inspired\n\nWe implemented Float and we 100% couldn’t have run an effective business without it. It is the essential resource for understanding availability across the studio holistically in a scalable way.\n\nAndrew Barden\n\nSenior Director of Delivery Operations\n\nFloat increased our resourcing efficiency by 50%. It gives us a lot of information when estimating projects. Margin’s a big one—Float gives us visibility much sooner if something is off.\n\nEmma Harris\n\nResource Management Lead\n\nFloat enables us to answer key questions: How much time can we tentatively allocate without blocking confirmed work? Is this project planned properly? Can we predict how much work is coming in?\n\nMaike Jahnens\n\nHead of Financial Operations\n\nFloat’s profitability tracking has been a game-changer. We’ve been able to quickly assess project profitability right from the planning stage, which has helped us make faster, more informed decisions.\n\nVeronica Càceres\n\nProfessional Services Manager\n\nOur delivery has definitely improved. 90% of our work is delivered on time and we are at least 20%-30% more efficient because people spend less time waiting around, not knowing what to do.\n\nJapie Stoppelenburg\n\nFounder\n\nI work with creatives, and we need to look at data in a digestible way. Float makes it easy and efficient to do so. Our production team increased on-time delivery from 40% to 90%.\n\nEmily Feliciano\n\nSenior Global Creative Resource Manager\n\nI’m able to make better statements about the availability of the whole company. I have better traceability and a better overview of all projects, which means the whole company is more efficient.\n\nMartin Mattli\n\nHead of Operations and Quality Management\n\nWhen you roll out a new tool, it’s always difficult to get everyone on board. But 80% really loved Float immediately; and those who didn’t get it at the start are now saying “This tool is so good. Wow.”\n\nLinus Hall\n\nPlanning and Logistics Manager\n\nThe impact was undeniable. Transparency improved, decision making strengthened, and for the first time we could see our people and our projects with clarity.\n\nZachary Goldman\n\nResource Manager\n\nFor teams that need the full delivery picture\nRanked #1 in resource management, 9 seasons in a row\n\n4.2\n\n(2,200+)\n\n4.5\n\n(1,600+)\n\nB Corp certified\nFloat is committed to being a for-profit business with positive impact. We’ve been B Corp certified since March 2024.\n\nGDPR & SOC2 compliant\nFloat is proud to offer compliance that prioritizes the security and privacy of our customers.\n\nProtect the margin you’ve %%already%% sold\nYour CRM, spreadsheets, PM and finance tools can’t show you who’s doing what, what’s on track, or what’s next. Float does.\n\nTry for free Talk to sales\n\n#1 resource management software for modern delivery teams\n\nProduct\n\nProduct tour\nWhat’s new\nMobile app\nIntegrations\nFloat x AI\nFloat MCP\nPricing\n\nCompany\n\nAbout us\nCareers\n\nCustomers\nBlog\n\nResources\n\nGetting started\nLibrary\nGuides\nEvents\nNewsletter\n\nSupport\n\nSystem status\n\nHelp center\n\nVideo guides\n\nAPI documentation\n\nContact us\nTalk to sales\n\nFloat © 2011- 2025\n\n•\n\nCelebrating 15 years\n\nTerms of use\nPrivacy policy\nResponsible disclosure\nTrust center",
+    "links": [
+     "https://app.float.com/join?from=header_btn",
+     "https://app.float.com/join",
+     "https://www.float.com/careers"
+    ],
+    "boards": []
+   }
+  ],
+  "boards": [
+   {
+    "platform": "ashby",
+    "token": "float",
+    "total": 20,
+    "name": null,
+    "titles": [
+     "Senior Full Stack Development (Remote - Canada)",
+     "Bilingual Product Support Associate",
+     "Manager, Customer Activation",
+     "Internship Program",
+     "Bilingual Account Executive (Quebec)",
+     "Chargé de comptes bilingue (Quebec)",
+     "Content Marketing Manager",
+     "Strategic Finance Manager ",
+     "Growth Marketing Manager, VC Ecosystems",
+     "Technical Recruiter",
+     "Senior Sales Operations Manager (RevOps)",
+     "Manager, Product Support",
+     "Head of Partnerships",
+     "Brand Manager",
+     "Senior / Staff Engineer, Applied AI (Float Intelligence)",
+     "Staff Security Engineer",
+     "Spécialiste du soutien aux produits (Bilingue)",
+     "SEO & AEO Manager",
+     "Head of Brand",
+     "Senior Financial Analyst, Strategic Finance"
+    ],
+    "texts": [
+     "This posting reflects a current, actively recruited opening at Float. All applications are being reviewed on a rolling basis.\n\n\n\nABOUT FLOAT\n\nFloat is on a mission to simplify finance for Canadian businesses, empowering them to eliminate complexity and unlock new opportunities. Through our innovative platform, Float enables businesses to streamline financial operations and optimize cash flow, so they can focus on what matters most: growth. \n\n \n\nAs one of Canada’s fastest growing companies https://www.theglobeandmail.com/business/rob-magazine/top-growing-companies/article-ranking-canadas-top-growing-companies-of-2024/ and top-rated startups in 2025 https://www.linkedin.com/posts/floatfinancial_were-proud-to-share-that-float-has-been-activity-7387093684720300032-2DDz/, 2024 https://www.linkedin.com/pulse/linkedin-top-startups-2024-15-canadian-companies-rise-linkedin-news-llihe/ and 2023 https://lnkd.in/TSU23CA, Float is customer-obsessed, passionate and entrepreneurial, with a team that includes leaders from Uber, Stripe, Shopify, Top Hat, Ada, Doordash, Snowflake, and Wealthsimple.\n\n \n\nAt Float, everyone is an owner, bringing their unique perspective to our team and product. Your voice is important, and we take having a culture based on feedback seriously. We openly share our thoughts and differing opinions so we can continue to improve. We do our best to keep our decision-making decentralized so that all team members feel ownership in our success.\n\n \n\n\nOUR PRODUCT\n\nFloat is Canada’s intelligent financial operating system, combining modern financial services and software to help businesses spend, save, and grow. Trusted by more than 10,000 Canadian companies, Float provides high-limit corporate cards, automated expense management, next-day bill payments, high-yield accounts, and industry-leading support, all built in Canada, for Canada. Float recently announced our $85 million Series C https://floatfinancial.com/press/float-financial-raises-cad-85-million-series-c, and is backed by world-class investors, including Inovia Capital, Growth Equity at Goldman Sachs Alternatives, OMERS Ventures, and Silicon Valley Bank.\n\n \n\nOur team is a collection of ambitious, collaborative and mission-driven people from all walks of life but with one goal: helping Canadian companies not just survive but thrive. And we’re looking for bold innovators to help shape the future of business finance in Canada.\n\n \n\n\nAI USE IN OUR HIRING PROCESS\n\nWe use technology, including artificial",
+     "This posting reflects a current, actively recruited opening at Float. All applications are being reviewed on a rolling basis.\n\n\n\n\nABOUT FLOAT\n\nFloat is on a mission to simplify finance for Canadian businesses, empowering them to eliminate complexity and unlock new opportunities. Through our innovative platform, Float enables businesses to streamline financial operations and optimize cash flow, so they can focus on what matters most: growth.\n\nAs one of Canada’s fastest growing companies https://www.theglobeandmail.com/business/rob-magazine/top-growing-companies/article-ranking-canadas-top-growing-companies-of-2024/ and top-rated startups in 2025 https://www.linkedin.com/posts/floatfinancial_were-proud-to-share-that-float-has-been-activity-7387093684720300032-2DDz/, 2024 https://www.linkedin.com/pulse/linkedin-top-startups-2024-15-canadian-companies-rise-linkedin-news-llihe/ and 2023 https://lnkd.in/TSU23CA, Float is customer-obsessed, passionate and entrepreneurial, with a team that includes leaders from Uber, Shopify, Top Hat, TouchBistro, and Ada.\n\nAt Float, everyone is an owner, bringing their unique perspective to our team and product. Your voice is important, and we take having a culture based on feedback seriously. We openly share our thoughts and differing opinions so we can continue to improve. We do our best to keep our decision-making decentralized so that all team members feel ownership in our success.\n\n\n\n\nOUR PRODUCT\n\nFloat is Canada’s intelligent financial operating system, combining modern financial services and software to help businesses spend, save, and grow. Trusted by more than 10,000 Canadian companies, Float provides high-limit corporate cards, automated expense management, next-day bill payments, high-yield accounts, and industry-leading support, all built in Canada, for Canada. Float recently announced our $85 million Series C https://floatfinancial.com/press/float-financial-raises-cad-85-million-series-c, and is backed by world-class investors, including Inovia Capital, Growth Equity at Goldman Sachs Alternatives, OMERS Ventures, and Silicon Valley Bank.\n\n \n\nOur team is a collection of ambitious, collaborative and mission-driven people from all walks of life but with one goal: helping Canadian companies not just survive but thrive. And we’re looking for bold innovators to help shape the future of business finance in Canada.\n\n\n\n\nABOUT THE ROLE\n\n\nWe're looking for an experienced, French-speaking Product Support Associate to help build ",
+     "This posting reflects a current, actively recruited opening at Float. All applications are being reviewed on a rolling basis.\n\n\n\n\nABOUT FLOAT\n\nFloat is on a mission to simplify finance for Canadian businesses, empowering them to eliminate complexity and unlock new opportunities. Through our innovative platform, Float enables businesses to streamline financial operations and optimize cash flow, so they can focus on what matters most: growth. \n\n\n\nAs one of Canada’s fastest growing companies https://www.theglobeandmail.com/business/rob-magazine/top-growing-companies/article-ranking-canadas-top-growing-companies-of-2024/ and top-rated startups in 2025 https://www.linkedin.com/posts/floatfinancial_were-proud-to-share-that-float-has-been-activity-7387093684720300032-2DDz/, 2024 https://www.linkedin.com/pulse/linkedin-top-startups-2024-15-canadian-companies-rise-linkedin-news-llihe/ and 2023 https://lnkd.in/TSU23CA, Float is customer-obsessed, passionate and entrepreneurial, with a team that includes leaders from Uber, Stripe, Shopify, Top Hat, Ada, Doordash, Snowflake, and Wealthsimple.\n\n\n\nAt Float, everyone is an owner, bringing their unique perspective to our team and product. Your voice is important, and we take having a culture based on feedback seriously. We openly share our thoughts and differing opinions so we can continue to improve. We do our best to keep our decision-making decentralized so that all team members feel ownership in our success.\n\n\n\n\nOUR PRODUCT\n\nFloat is Canada’s intelligent financial operating system, combining modern financial services and software to help businesses spend, save, and grow. Trusted by more than 10,000 Canadian companies, Float provides high-limit corporate cards, automated expense management, next-day bill payments, high-yield accounts, and industry-leading support, all built in Canada, for Canada. Float recently announced our $85 million Series C https://floatfinancial.com/press/float-financial-raises-cad-85-million-series-c, and is backed by world-class investors, including Inovia Capital, Growth Equity at Goldman Sachs Alternatives, OMERS Ventures, and Silicon Valley Bank.\n\n\n\nOur team is a collection of ambitious, collaborative and mission-driven people from all walks of life but with one goal: helping Canadian companies not just survive but thrive. And we’re looking for bold innovators to help shape the future of business finance in Canada.\n\n\n\n\nAI USE IN OUR HIRING PROCESS\n\nWe use technology, including artificial int",
+     "This posting is used to build a talent pipeline for future opportunities at Float. It does not represent a specific, currently available position. Candidates who apply may be contacted as relevant roles open.\n\n\n\n\nABOUT FLOAT\n\nFloat is on a mission to simplify finance for Canadian businesses, empowering them to eliminate complexity and unlock new opportunities. Through our innovative platform, Float enables businesses to streamline financial operations and optimize cash flow, so they can focus on what matters most: growth. \n\n\n\nAs one of Canada’s fastest growing companies https://www.theglobeandmail.com/business/rob-magazine/top-growing-companies/article-ranking-canadas-top-growing-companies-of-2024/ and top-rated startups in 2025 https://www.linkedin.com/posts/floatfinancial_were-proud-to-share-that-float-has-been-activity-7387093684720300032-2DDz/, 2024 https://www.linkedin.com/pulse/linkedin-top-startups-2024-15-canadian-companies-rise-linkedin-news-llihe/ and 2023 https://lnkd.in/TSU23CA, Float is customer-obsessed, passionate and entrepreneurial, with a team that includes leaders from Uber, Stripe, Shopify, Top Hat, Ada, Doordash, Snowflake, and Wealthsimple.\n\n\n\nAt Float, everyone is an owner, bringing their unique perspective to our team and product. Your voice is important, and we take having a culture based on feedback seriously. We openly share our thoughts and differing opinions so we can continue to improve. We do our best to keep our decision-making decentralized so that all team members feel ownership in our success.\n\n\n\n\nOUR PRODUCT\n\nFloat is Canada’s intelligent financial operating system, combining modern financial services and software to help businesses spend, save, and grow. Trusted by more than 10,000 Canadian companies, Float provides high-limit corporate cards, automated expense management, next-day bill payments, high-yield accounts, and industry-leading support, all built in Canada, for Canada. Float recently announced our $85 million Series C https://floatfinancial.com/press/float-financial-raises-cad-85-million-series-c, and is backed by world-class investors, including Inovia Capital, Growth Equity at Goldman Sachs Alternatives, OMERS Ventures, and Silicon Valley Bank.\n\n\n\nOur team is a collection of ambitious, collaborative and mission-driven people from all walks of life but with one goal: helping Canadian companies not just survive but thrive. And we’re looking for bold innovators to help shape the future of business finance in Ca"
+    ]
+   },
+   {
+    "platform": "workable",
+    "token": "float",
+    "total": 0,
+    "name": null,
+    "titles": [],
+    "texts": []
+   },
+   {
+    "platform": "greenhouse",
+    "token": "float",
+    "error": "HTTP 404 for https://boards-api.greenhouse.io/v1/boards/float/jobs?content=true"
+   },
+   {
+    "platform": "lever",
+    "token": "float",
+    "error": "HTTP 404 for https://api.eu.lever.co/v0/postings/float?mode=json"
+   }
+  ]
+ }
+}

@@ -1,0 +1,399 @@
+{
+ "id": "directory-cargo",
+ "from": null,
+ "note": "Issue #237: its careers link is a directory that links to hundreds of other employers' boards.",
+ "recordedOn": "2026-12-31",
+ "company": {
+  "id": "cargo",
+  "name": "Cargo",
+  "website": "https://www.getcargo.ai/",
+  "aliases": [],
+  "additional_websites": [],
+  "careers": {
+   "careers_url": "https://www.ycombinator.com/companies/cargo/jobs",
+   "other_jobs_urls": [],
+   "ats": {
+    "platform": "Y Combinator Work at a Startup",
+    "kind": "external_job_platform",
+    "detected_from": "jobs_url_domain"
+   },
+   "ats_warning": true
+  }
+ },
+ "board": null,
+ "error": null,
+ "expect": {
+  "never": [],
+  "verdicts": [
+   "unsupported",
+   "unsure",
+   "gone"
+  ]
+ },
+ "recorded": {
+  "pages": [
+   {
+    "url": "https://www.getcargo.ai/",
+    "finalUrl": "https://www.getcargo.ai/",
+    "text": "Go-to-Market Infrastructure for Coding Agents | Cargo\nOffice hours: Build your self-driving GTM engine · Oct 29, 9:00am PT, online Register →\nCargo\nProduct Primitives Data Models Your companies, contacts and deals, merged from every source Context What your team knows, as files every agent reads Territories Who sells where, defined once Mailboxes Mailboxes in your reps' names, warmed up and kept under limits Tools The actions your agents, plays and reps call Agents AI that researches, decides and writes, reading your context Plays Workflows that run on a trigger or a schedule, with retries Apps Internal apps for your reps, hosted on Cargo\nAdd-ons Chrome Extension Sell faster, right in your browser Button Trigger AI agents inside your CRM Form Turn any tool into an embeddable form Slack Tag Cargo in Slack. It does the GTM work GitHub Plan on every pull request, deploy on merge\nMore Projects Define your entire GTM in code CLI Use Cargo from your terminal MCP Use Cargo from Claude and ChatGPT Developer resources Cargo API docs, OpenAPI spec, auth docs, webhooks, MCP server API Reference Explore the Cargo API Documentation Learn how to use Cargo Integrations Connected to your entire GTM stack\n\nSolutions By team GTM Engineering Build and run GTM systems in code RevOps Routing, scoring and data you can explain Growth Signals into pipeline, every day Marketing Every sign-up enriched, scored and routed Sales Every account researched before the call\nBy stage Startups One builder, a whole GTM engine Scale-ups One engine under every motion Enterprise Governed agents on your own data\n\nCustomer Stories Veriff How Veriff replaced MuleSoft with Cargo under NetSuite, Stripe and Salesforce Augment How Augment Code routes developer sign-ups to reps in under an hour Weights & Biases How Weights & Biases ships a new purchase signal in 2 days on Cargo See all\n\nPricing\n\nCookbooks\n\nBlog\n\nBuild with us Sign in\n\nGTM infrastructure for coding agents\n\nGive your coding agent the primitives to build your go-to-market. Cargo runs it.\nStart building Build with us\nor install directly with\n\nWatch the five-minute walkthrough\n\nTrusted by GTM teams at\n\n<1 h to a rep Augment Code\n\nNew signal in 2 days Weights & Biases\n\nDust\n\n−40% enrichment cost WorkOS\n\nBraintrust\n\n2x pipeline Descript\n\n3x card spend per opp Alaan\n\n+30% pipeline Engine\n\nScaleway\n\nPreply\n\nDataDome\n\n80% CRM enriched Oneflow\n\n60% less eng. work Gorgias\n\n1,000+ h saved Ashby\n\n5x fewer API calls Veriff\n\nMooncard\n\nQobra\n\n80% less upkeep Upfluence\n\n3 h a day per rep Ringover\n\n~/ why-cargo /\nBuilt in an afternoon. Still working next quarter.\n\nAI made it easy to build GTM workflows. Keeping them working is the hard part, so Cargo runs what your coding agent builds.\n\nWithout Cargo\n\nTen tools, ten API keys, ten bills\n\nIt stops when the person who built it is out\n\nA quota runs out and it breaks silently\n\nA lead goes wrong and nobody can say why\n\nmcp.json\n\n.env\n\nhubspot-cli\n\ncron: 0 9 * * 1\n\nvs\nOn Cargo\n\nOne platform and one bill, data providers included\n\nKeeps working when its builder is out\n\nRetries and rate limits, so a quota never stops it\n\nEvery lead comes with its why\nSuccess Ada Lovelace\n2.41s 6 spans 6 0 1 Nov 3rd, 2026 at 10:14:02\n\nWaterfall Spans\n\nExecution\n0ms 603ms 1.21s 1.81s 2.41s\n\nAda Lovelace\n\n2.41s\n\nNorthwind Enrich company\n\n640ms\n\n82/100 Scoring\n\n310ms\n\nUnited States Switch\n\n40ms\n\nalice@acme.com Allocate\n\n260ms\n\nOwner updated Salesforce Update owner\n\n820ms\n\nMessage sent Slack Send message\n\n240ms\n\n~/ how-it-works /\nYour agent writes it.\nCargo runs it.\n\nCargo holds your data and your context, runs the GTM logic your coding agent writes, and acts in the tools your team already uses.\n\nYour repo\n\nYour GTM logic as code, reviewed in pull requests.\n\ncontext/\n\nmodels/\n\ntools/\n\nagents/\n\nplays/\nwritten by\n\ndeploys\n\nCargo\n\nYour data and context feed the runtime. Every run is governed.\n\nYour data Your warehouse or ours\nYour context ICP, playbooks, policies\n\nProduction runtime Schedules, triggers, retries, rate limits\n\nenrich\n\nscore\n\nassign\n\nroute\n\nGovernance Logs, traces, permissions, human review\n\nacts in\n\nYour stack\n\nResults land in the tools your team already uses.\n\nYour CRM\n\nOutbound email\n\nTeam chat\n\nAd audiences\n\nWebhooks and API\n100s of integrations\n\n~/ the-primitives /\nWhat your agent builds with\n\nData models, context, tools, agents and plays, each already built to run in production. Your agent puts them together for your GTM, and your reps use the same ones in the app.\n\nData models Context Territories Mailboxes Tools Agents Plays Apps Observability\n\nData models\n\nYour raw data: CRM, warehouse, product usage and enrichment merged into one set of companies, contacts and deals.\n\nAbout data models\n\nContext\n\nWhat you learn from that data, written down as files in your repo: your ICP, personas, objections and rules. Every agent reads the same files.\n\nAbout context\n\nTerritories\n\nWho sells where, defined once: reps synced from your CRM, grouped into territories, each with a cap. Every play and agent that assigns a lead reads them.\n\nAbout territories\nBack to app Workspace General Billing Usage Users Roles Integrations Domains Revenue organization API Environment System of record\n\nRevenue organization\n\nNew territory New capacity\nMembers Territories Capacities\nA group of members that shares incoming records. Weights and a fallback decide who is next.\nTerritories 3 territories\nUnited States Inbound from North America\n2 members Added 3 days ago\nFrance Inbound from France\n1 member Added 3 days ago\nEMEA Everything else in Europe\n1 member Added a week ago\n\nUnited States\nEdit Allocations\n\nToday\n\nalice@acme.com assigned in Route inbound leads 10:14 AM\n\nsam@acme.com assigned in Route inbound leads 9:52 AM\n\nYesterday\n\nalice@acme.com assigned in Route inbound leads 4:31 PM\n\nMailboxes\n\nMailboxes in your reps' names, on a domain you own. Cargo creates them, warms each one up and keeps it under its daily limit.\n\nAbout mailboxes\nMailboxes\n\nNew folder New mailbox\nEmail\nStatus\nType\nUpdated at\n\ndana@acme.com\nActive\nGoogle\n2 hours ago\n\nalice@acme.com\nActive\nGoogle\n2 hours ago\n\nsam@acme.com\nPending\nGoogle\n5 minutes ago\n\ndana@acme.com Send allowance\nDaily limit 50\nSent (24h) 18\nLeft 32\n\nWarm-up Active\nDaily target 20\nWarm-up sent 412\nInbox 98%\nSpam 2%\n\nTools\n\nOne action, like enriching a contact or posting to Slack. Agents, plays and reps call the same tools.\n\nAbout tools\n\nAgents\n\nAI that researches, decides and writes, reading your context and calling your tools. Every run is traced step by step.\n\nAbout agents\n\nPlays\n\nA workflow that runs on a trigger, like a new HubSpot contact, or on a schedule. Cargo retries failed steps, stays within API limits and logs every run.\n\nAbout plays\n\nApps\n\nInternal apps for your reps, hosted on Cargo and wired to your data, tools and agents.\n\nAbout apps\n\nObservability\n\nBuilt into every primitive: each run of a play, agent or tool is traced step by step, with what it returned and what it cost. Alerts tell you when something fails.\n\nTraces\n\nAll triggers 4/4 statuses Last 7 days\n3,912 traces\nRecord\nTrigger\nSpans\nUser\nDuration\nStarted at\nFinished at\nCredits\nAda Lovelace\nRoute inbound leads\n6 spans 6 0\n\n2.41s\nNov 3rd, 2026 10:14:02\nNov 3rd, 2026 10:14:04\n1\n\nNorthwind\nAccount researcher\n3 spans 3 0\nAM Alice Martin\n8.62s\nNov 3rd, 2026 10:11:40\nNov 3rd, 2026 10:11:49\n3\n\nKatherine Johnson\nRoute inbound leads\n5 spans 4 1\n\n1.97s\nNov 3rd, 2026 10:09:13\nNov 3rd, 2026 10:09:15\n1\n\nContoso\nEnrich new accounts\n4 spans 4 0\n\n3.18s\nNov 3rd, 2026 09:58:21\nNov 3rd, 2026 09:58:24\n2\n\nGrace Hopper\nRoute inbound leads\n6 spans 6 0\n\n2.06s\nNov 3rd, 2026 09:51:07\nNov 3rd, 2026 09:51:09\n1\n\nGlobex\nAccount researcher\n4 spans 4 0\nMD Marc Dubois\n11.3s\nNov 3rd, 2026 09:44:52\nNov 3rd, 2026 09:45:03\n4\n\nAlan Turing\nRoute inbound leads\n6 spans 6 0\n\n2.28s\nNov 3rd, 2026 09:39:18\nNov 3rd, 2026 09:39:20\n1\n\nInitech\nEnrich new accounts\n4 spans 3 1\n\n4.05s\nNov 3rd, 2026 09:31:46\nNov 3rd, 2026 09:31:50\n2\n\n~/ the-framework /\nGTM as code\n\nHow it ships and stays working. Your agent writes the primitives as code in a repo you own, you review the pull request, and merging deploys it.\n\n1. Agent writes it\n\nClaude Code, Cursor or Codex edits your files.\n\ninfra/plays/inbound.ts\nexport const inbound = definePlay(\"inbound\", { model: contacts, workflow: routeLead, });\n\n2. You review it\n\nThe pull request lists what will change.\n\n$ cargo-ai project plan\n+ play inbound + workflow route-lead ~ model contacts 2 to create, 1 to update posted on PR #42\n\n3. Merge deploys it\n\nCargo runs the new version and logs every run.\n\n$ cargo-ai project deploy\ndeployed, 3 resources run #1 Northwind scored 82 / 100 routed to Alice v12 kept to roll back\n\n4. Agents improve it\n\nAgents read the run logs and open a pull request.\n\nRaise min score\nopened by an agent after 1,240 runs - minScore: 70 + minScore: 75 awaiting your approval\n\nNothing goes live until you approve it. Each approved edit goes through steps 2 and 3 again.\nHow projects work Cookbooks Integrations\n\n~/ use-cases /\nWhat teams use Cargo for\n\nEach of these is a cookbook: primitives already wired together for one job. Your coding agent adds it to your repo and adapts it to your team.\n\nSee all cookbooks\n\nIQ\nInbound qualification\n\nEvery demo request is matched to its company, checked against your ICP and sent to the right rep.\n\nVI\nVisitor identification\n\nSee which companies visit your website and which pages they read.\n\nNH\nNew hire detection\n\nGet a Slack alert when a decision-maker joins a company in your ICP.\n\nRS\nReadiness scoring\n\nEvery account gets a score that rises with fresh signals and fades as they age. Accounts that cross your line are posted to Slack.\n\nCE\nCRM enrichment\n\nFill in the missing fields on your CRM accounts and contacts, and keep them filled in.\n\nTB\nTAM building\n\nList every company in your market and keep the list in Cargo, ready to score and route.\n\n~/ built-on-cargo /\nTeams that run their go-to-market on Cargo\n\n2x\n\nDescript doubled pipeline from free sign-ups\n\nOne play runs on every sign-up. Pipeline doubled in 6 months.\n\n80%\n\nOneflow keeps its CRM 80% enriched\n\nFour sales motions across several countries run on Cargo.\n\n“ Most ICP models are built once and forgotten. Ours runs perpetually: every closed-won, every churn, every pattern. Cargo enriches the gaps, does the analysis, and deploys it as a skill we can call from anywhere. This is what infrastructure actually means. ” Alexis Girard · Pivot “ I've built a full BDR execution analysis in 5 minutes. Claude Code plugged straight into Cargo datasets. This is a gold mine. ” Vincent Bonjean · Qobra “ I built a meeting prep agent in one Claude Code session. It pulls Gong calls, Salesforce history, deal-won patterns, and sales activity, and generates a full brief before every meeting. My reps went from 30 minutes of prep to zero. The data was always there. It just needed infrastructure to act on it. ” Guillaume Aubert · Head of GTM Engineering @Gorgias “ Creating a tool: it works. Creating a play: it works. Creating an agent: it works too. ” Eliott M'Barali · GTM engineer working with Alma, building on Cargo from his coding agent\n\n~/ two-ways-in /\nBuild it yourself, or have our team build it\n\nBoth options run on the same Cargo account and the same repo. If our team builds it first, your team can take it over later without moving anything.\n\nFor GTM engineers and their coding agents\nStart building\n\nYour coding agent writes the workflows, and Cargo runs them in production.\n\nYour GTM as code, in a repository you own\n\nData models, context and workflows, ready for your coding agent\n\nFree credits to start, no card\nStart building or install directly with\n\nFor revenue leaders and teams that want it built and run for them\nBuild with us\n\nOur team builds, operates and continuously improves it with you.\n\nWorking GTM workflows, delivered as a repository you own\n\nA dedicated Slack channel, onboarding and on-demand calls\n\nYour engineers can take it over at any time\nBuild with us\n\n~/ security-compliance /\nEnt",
+    "links": [
+     "https://www.getcargo.ai/jobs"
+    ],
+    "boards": []
+   },
+   {
+    "url": "https://www.ycombinator.com/companies/cargo/jobs",
+    "finalUrl": "https://www.ycombinator.com/companies/cargo/jobs",
+    "text": "Jobs at Cargo | Y Combinator\n\nOpen menu About What Happens at YC? Apply YC Interview Guide FAQ People YC Software YC Blog\n\nCompanies Startup Directory Top Companies Founder Directory Launch YC\n\nLibrary\n\nPartners\n\nResources Startup School Newsletter Requests for Startups For Investors Verify Founders Hacker News Bookface SAFE Find a Co-Founder Events\n\nStartup Jobs\n\nLog in Apply\n\nCargo\nBuild your GTM workforce\n\nCompany\nJobs 2\nhttps://getcargo.io\n\nJobs at Cargo\n\nFounding AE\nSan Francisco, CA, US / Remote\n$100K - $150K\n3+ years\n\nApply Now ›\n\nSenior Product Engineer\nSan Francisco, CA, US / Paris, Île-de-France, FR / Remote\n$120K - $200K\n6+ years\n\nApply Now ›\n\nWhy you should join Cargo\n\nAt Cargo, we’re redefining how teams execute GTM by making them leaner, faster and engineer-driven. In an AI-first world, we’re replacing SDR-heavy models with a hybrid approach, empowering full-cycle AEs through a blend of manual effort and automation.\n\nOur platform is designed to build and scale AI-powered workforces. With tools, workflows, and AI agents, Cargo brings everything you need to automate and optimize GTM operations into one intuitive visual platform.\n\nCargo\n\nFounded: 2023\nBatch: S23\nTeam Size: 5\nStatus:\nActive\nLocation: San Francisco\n\nFounders\n\nAurelien Aubert Founder\n\nAurelien Aubert Founder\n\nMaxence De Villepion Founder\n\nMaxence De Villepion Founder\n\nFooter\nY Combinator\nMake something people want.\n\nPrograms\n\nYC Program\n\nStartup School\n\nWork at a Startup\n\nCo-Founder Matching\n\nResources\n\nStartup Directory\n\nStartup Library\n\nInvestors\n\nDemo Day\n\nSAFE\n\nHacker News\n\nLaunch YC\n\nYC Deals\n\nCompany\n\nYC Blog\n\nContact\n\nPress\n\nPeople\n\nCareers\n\nPrivacy Policy\n\nNotice at Collection\n\nSecurity\n\nTerms of Use\n\nTwitter Facebook Instagram LinkedIn Youtube\n© 2026 Y Combinator",
+    "links": [
+     "https://bookface-static.ycombinator.com/vite/assets/ApplyPage-De--_QQ8.js",
+     "https://bookface-static.ycombinator.com/vite/assets/ApplyReminderPage-DfxEROr-.js",
+     "https://bookface-static.ycombinator.com/vite/assets/CareersPage-DIuYLqvb.js",
+     "https://bookface-static.ycombinator.com/vite/assets/SoftwareCareersPage-BK6fZdPy.js",
+     "https://bookface-static.ycombinator.com/vite/assets/ApplyToYCPage-JKKUsTpN.js",
+     "https://www.ycombinator.com/apply",
+     "https://www.ycombinator.com/jobs",
+     "https://account.ycombinator.com/?continue=https://www.ycombinator.com/companies/cargo/jobs",
+     "https://www.ycombinator.com/companies/cargo/jobs",
+     "https://www.ycombinator.com/companies/cargo/jobs/hLc670b-founding-ae",
+     "https://account.ycombinator.com/authenticate?continue=https%3A%2F%2Fwww.workatastartup.com%2Fapplication%3Fsignup_job_id%3D73989&amp;defaults%5BsignUpActive%5D=true&amp;defaults%5Bwaas_company%5D=29101",
+     "https://www.ycombinator.com/companies/cargo/jobs/frqAMJ9-senior-product-engineer",
+     "https://account.ycombinator.com/authenticate?continue=https%3A%2F%2Fwww.workatastartup.com%2Fapplication%3Fsignup_job_id%3D72406&amp;defaults%5BsignUpActive%5D=true&amp;defaults%5Bwaas_company%5D=29101"
+    ],
+    "boards": []
+   },
+   {
+    "url": "https://www.getcargo.ai/jobs",
+    "finalUrl": "https://www.getcargo.ai/jobs",
+    "text": "GTM engineer jobs in 2026 | Cargo\nOffice hours: Build your self-driving GTM engine · Oct 29, 9:00am PT, online Register →\nCargo\nProduct Primitives Data Models Your companies, contacts and deals, merged from every source Context What your team knows, as files every agent reads Territories Who sells where, defined once Mailboxes Mailboxes in your reps' names, warmed up and kept under limits Tools The actions your agents, plays and reps call Agents AI that researches, decides and writes, reading your context Plays Workflows that run on a trigger or a schedule, with retries Apps Internal apps for your reps, hosted on Cargo\nAdd-ons Chrome Extension Sell faster, right in your browser Button Trigger AI agents inside your CRM Form Turn any tool into an embeddable form Slack Tag Cargo in Slack. It does the GTM work GitHub Plan on every pull request, deploy on merge\nMore Projects Define your entire GTM in code CLI Use Cargo from your terminal MCP Use Cargo from Claude and ChatGPT Developer resources Cargo API docs, OpenAPI spec, auth docs, webhooks, MCP server API Reference Explore the Cargo API Documentation Learn how to use Cargo Integrations Connected to your entire GTM stack\n\nSolutions By team GTM Engineering Build and run GTM systems in code RevOps Routing, scoring and data you can explain Growth Signals into pipeline, every day Marketing Every sign-up enriched, scored and routed Sales Every account researched before the call\nBy stage Startups One builder, a whole GTM engine Scale-ups One engine under every motion Enterprise Governed agents on your own data\n\nCustomer Stories Veriff How Veriff replaced MuleSoft with Cargo under NetSuite, Stripe and Salesforce Augment How Augment Code routes developer sign-ups to reps in under an hour Weights & Biases How Weights & Biases ships a new purchase signal in 2 days on Cargo See all\n\nPricing\n\nCookbooks\n\nBlog\n\nBuild with us Sign in\n\n~/ jobs /\nGTM engineer jobs in 2026\n\n1,784 open GTM engineer positions, checked every week.\n\nMedian US salary\n\nThe band is the middle half of 509 US postings with a salary.\n\n$159K\n$100K $135K $190K $225K\nMid-level $155K 422 postings\nSenior $175K 79 postings\nStaff $219K 7 postings\n\nOpen positions\n\nOpen on Dec 28, 2026, of 6,857 posted.\n\n1,784 Companies 4,599\nPosted since Apr 17, 2026\n\nRemote roles\n\nHow the roles are worked.\n\n27 %\n\nRemote 27 %\n\nHybrid 22 %\n\nOn site the rest\n\nPostings by country\n\nThe five countries with the most postings.\n\nUnited States 2,768\n\nIndia 920\n\nUnited Kingdom 705\n\nGermany 431\n\nCanada 248\n\nOrchestration tooling\n\nShare of postings that require it.\n\n59 %\nrequire it\n\nHiring speed\n\nShare of postings filled within 90 days.\n\n33 %\nfilled\n\nFrom 6,857 GTM engineer job offers at 4,599 companies, posted Apr 17, 2026 to Dec 28, 2026 . Open positions verified Dec 28, 2026 and refreshed weekly. Sourced and analyzed with Cargo .\n\nWork mode All Remote Hybrid On site\n\nSeniority All Junior / Mid-level Senior Staff+\n\nLead GTM Engineer SalesCaptain · United Kingdom\n4d ago\nLeads and scales SalesCaptain's GTM Engineering team, owning the technical direction of outbound revenue infrastructure across client accounts.\n🌎 Remote\nSenior\n\nGTM Engineer EDRAK Software · Cairo\n5d ago\nBuilds enrichment and outreach workflows that identify decision-makers at EDRAK's target accounts and hand sales-ready conversations to the sales team.\n📍 On site\nMid-level\n\nGTM Engineer, Marketing Systems Notion · San Francisco\n5d ago\nOwns the technical architecture of Notion's marketing systems, connecting data and workflows that help marketing teams reach, engage and convert customers.\n⚖️ Hybrid\nMid-level\n\nGrowth Marketing Manager / GTM Engineer (m/w/d) Peter Park · Munich\n5d ago\nBuilds Peter Park's demand-generation platform, tracking and automations, then steers budget by pipeline instead of lead count to prove what works.\n⚖️ Hybrid\nSenior\n\nLead GTM Engineer Sigma · San Francisco or New York City\n5d ago\nArchitects the systems Sigma's revenue motion runs on, covering the data model, integrations, routing, signals and judgment-based agent work.\n📍 On site\nSenior\n\nGTM Engineer Sigma · San Francisco or New York City\n5d ago\nBuilds the automations, data flows and AI-powered workflows Sigma's sales and BDR teams use to find, research and reach the right accounts.\n📍 On site\nMid-level\n\nGTM Engineer ORA Ventures · Casablanca\n5d ago\nBuilds the system that finds customers for each of ORA Ventures' AI products, blending commercial, marketing and engineering work.\n⚖️ Hybrid\nMid-level\n\nGTM Engineer noto · Colombia\n6d ago\nBuilds the go-to-market engine that helps Noto, an AI operating system for after-school businesses, reach every tutoring, music and sports academy owner.\n⚖️ Hybrid\nMid-level\n\nGTM Engineer & Revenue Operations Manager (w/m/d) Allex Projects GmbH · Berlin\n6d ago\nDevelops Allex's go-to-market processes, maintains its HubSpot CRM and builds AI-powered workflows that identify, prioritize and target potential customers.\n⚖️ Hybrid\nSenior\n\nGTM Engineer Riverside.fm · Tel Aviv\n6d ago\nBuilds AI agents and the enrichment layer connecting Riverside's CRM, calls and product data so BD, Sales and CS teams close more deals.\n📍 On site\nMid-level\n\nGTM Engineer / Product Marketer Dawlat · Karachi\n6d ago\nBuilds and runs the go-to-market engine at Dawlat, writing positioning, then wiring the Clay tables and campaigns that turn it into leads.\n⚖️ Hybrid\nMid-level\n\nGTM Engineer, Customer Success Nooks · United States\n6d ago\nDesigns, builds and ships the software, data pipelines and AI agents that Nooks' Customer Success team runs on day to day.\n🌎 Remote\nMid-level\n\nRemote GTM & AI Systems Engineer (Part-Time to Full-Time) Chatterboxes · United States\n6d ago\nTakes over and strengthens the AI workflows that run Chatterboxes' business-development and recruiting engines, then builds whatever comes next.\n🌎 Remote\nMid-level\n\nGTM Engineer Censys · United States\n6d ago\nConnects AI across Censys' go-to-market systems, building AI-enabled workflows and signal-driven analytics that cut manual work and sharpen forecasts.\n🌎 Remote\nMid-level\n\nGTM Engineer, B2B Marketing Technology DoorDash · United States\n6d ago\nBuilds the automations, integrations and data workflows that move lead, account and contact data across DoorDash's B2B marketing and CRM systems.\n🌎 Remote\nSenior\n\nGTM Operations Engineer, Lifecycle and Attribution Ironclad · San Francisco\n6d ago\nBuilds and runs the systems that move leads through Ironclad's funnel, replacing traditional attribution with an agentic approach to reporting.\n⚖️ Hybrid\nMid-level\n\nForward Deployed Engineer, GTM (RevOps) Telnyx · United Kingdom\n7d ago\nEmbeds with Telnyx's Sales, Marketing and Customer Success teams, finds slow manual steps in the go-to-market motion, and ships AI agents that fix them.\n📍 On site\nMid-level\n\nSenior Analytics Engineer, GTM Rippling · San Francisco\n7d ago\nBuilds data pipelines and AI-powered dashboards that give Rippling's Marketing and leadership teams visibility into growth, KPIs and business performance.\n⚖️ Hybrid\nSenior\n\nGTM Engineer adaption · San Francisco\n7d ago\nBuilds the founding go-to-market engine at adaption, helping the AI startup find, reach and convert the right customers efficiently.\n⚖️ Hybrid\nMid-level\n\nSenior GTM Engineer Huntress · United States\n7d ago\nBuilds the systems that help Huntress's Sales, Marketing and Customer Success teams find signals, act with precision and turn messy data into pipeline.\n🌎 Remote\nSenior\n\nMarketing Engineer, GTM Rubrik · Palo Alto\n7d ago\nBuilds and maintains the automation, data and AI layer that runs Rubrik's Marketing, Sales and Revenue Operations systems and workflows.\n📍 On site\nMid-level\n\nGTM Engineer (m/w/d) Buena · Berlin\n8d ago\nBuilds the technical foundation for Buena's new brokerage business, connecting property-management data into systems that help more people buy homes.\n📍 On site\nMid-level\n\nLead AI Engineer : GTM Whatfix · Bengaluru\n9d ago\nBuilds AI engineering systems that support go-to-market execution for Whatfix's enterprise application-adoption platform.\n📍 On site\nSenior\n\nGTM Engineer Vega (vega.io) · United States\n9d ago\nBuilds go-to-market systems for Vega's AI-native security-analytics platform that redefines SOC detection and operations.\n🌎 Remote\nMid-level\n\nGTM Engineer, Revenue Intelligence Chainalysis · New York\n10d ago\nImplements and scales sales-intelligence capabilities that turn customer conversation data into actionable insight across Chainalysis.\n🌎 Remote\nMid-level\n\nShow more (1759 remaining)\n\nBrowse GTM engineer jobs\n\nAll jobs\n\nSalary\n\nRemote\n\nSenior\n\nUnited States\n\nIndia\n\nGermany\n\nUnited Kingdom\n\nCanada\n\nFrance\n\nNetherlands\n\nSpain\n\nYou want to list a GTM open position? Publish an offer\n\nBuild the self-driving GTM engine\n\nYour coding agents build it on Cargo. Or our team builds, operates and improves it with you.\nStart building Build with us\n\nCargo Backed by SOC 2 Type II Certified\n\nProduct\nData Models Context Territories Mailboxes Tools AI Agents Plays Apps Integrations Pricing\nAdd-ons\nChrome extension Button Form Slack GitHub\nBuild\nDocs Developers API docs OpenAPI spec Auth Webhooks MCP server Projects Claude Code Codex Cursor All coding agents\nSolutions\nGTM Engineering RevOps Growth Marketing Sales Startups Scale-ups Enterprise\nResources\nReports Blog Customer stories Cookbooks Enrichment Routing Signals Scoring CRM hygiene Ad audiences GTM skills GTM engineering guide Glossary Compare\nCompany\nManifesto Community Events Jobs Partners Directory Partner Program\n\n© 2026 Cargo Security Terms of service Privacy Policy Refunds DPA Support\n\n//////// /////// //////// //////// ///////\n/// /// /// /// /// /// /// ///\n/// /// /// /// /// /// /// ///\n/// ///////// //////// /// //// /// ///\n/// /// /// /// /// /// /// /// ///\n/// /// /// /// /// /// /// /// ///\n//////// /// /// /// /// /////// /////// $ npm install -g @cargo-ai/cli",
+    "links": [
+     "https://www.getcargo.ai/_next/static/chunks/app/jobs/page-57f5925b20787acd.js",
+     "https://www.getcargo.ai/jobs",
+     "https://www.linkedin.com/jobs/view/4506171853/",
+     "https://www.linkedin.com/jobs/view/4505954392/",
+     "https://jobs.ashbyhq.com/notion/c95e9307-edfd-4c4d-8020-1b6eef7c1e26",
+     "https://www.linkedin.com/jobs/view/4505967219/",
+     "https://job-boards.greenhouse.io/sigmacomputing/jobs/8242010003?gh_src=bl44swco3us",
+     "https://job-boards.greenhouse.io/sigmacomputing/jobs/8242008003?gh_src=mg6cf1u83us",
+     "https://www.linkedin.com/jobs/view/4503848959/",
+     "https://jobs.ashbyhq.com/noto/353dde4d-c2a5-40e2-8f64-2203961ccbd7",
+     "http://de.indeed.com/job/gtm-engineer-revenue-operations-manager-wmd-15736e59767d44d0",
+     "https://www.linkedin.com/jobs/view/4503525080/",
+     "https://www.linkedin.com/jobs/view/4503538319/",
+     "https://jobs.ashbyhq.com/nooks/c9ca14f6-94a3-4c3f-a82d-4835eac80541?utm_source=D6L436Y9Y1",
+     "https://jobs.workable.com/view/fC7tLubWBzG7nGpnzZXtfk",
+     "https://job-boards.greenhouse.io/censys/jobs/8997502002",
+     "https://job-boards.greenhouse.io/doordashusa/jobs/8510190?gh_src=rra19tz11us",
+     "https://jobs.ashbyhq.com/ironcladhq/caf51641-7f0f-4c0f-b294-5b3ee0d0eee4",
+     "https://www.linkedin.com/jobs/view/4505101085/",
+     "https://ats.rippling.com/rippling/jobs/6986a280-7e8f-4864-b516-6cf8a786abb3?jobSite=Indeed",
+     "https://jobs.ashbyhq.com/adaption/86d5de09-a990-4bbf-90df-ae8243d650a3",
+     "https://job-boards.greenhouse.io/huntress/jobs/8219943003",
+     "https://www.rubrik.com/company/careers/departments/job.8499028?gh_jid=8499028&amp;gh_src=fbf8d9001us",
+     "https://click.jobroute.io/c/kNsPBP4KRWeN56uOqCl6iQElUS3DIUZeh5j9Nb50tcFrKiaS7VBTx2l9hmlGffZwanjhTA?utm_medium=adzuna&amp;utm_source=adzuna",
+     "https://www.linkedin.com/jobs/view/4503335357/",
+     "https://www.comeet.com/jobs/vega/C9.009/gtm-engineer/B1.778",
+     "https://jobs.ashbyhq.com/chainalysis-careers/36e4f8a4-6c7f-4e8d-94cf-0d390343ad86",
+     "https://www.getcargo.ai/jobs/salary",
+     "https://www.getcargo.ai/jobs/remote",
+     "https://www.getcargo.ai/jobs/senior",
+     "https://www.getcargo.ai/jobs/united-states",
+     "https://www.getcargo.ai/jobs/india",
+     "https://www.getcargo.ai/jobs/germany",
+     "https://www.getcargo.ai/jobs/united-kingdom",
+     "https://www.getcargo.ai/jobs/canada",
+     "https://www.getcargo.ai/jobs/france",
+     "https://www.getcargo.ai/jobs/netherlands",
+     "https://www.getcargo.ai/jobs/spain"
+    ],
+    "boards": [
+     {
+      "platform": "greenhouse",
+      "token": "sigmacomputing"
+     },
+     {
+      "platform": "greenhouse",
+      "token": "censys"
+     },
+     {
+      "platform": "greenhouse",
+      "token": "doordashusa"
+     },
+     {
+      "platform": "greenhouse",
+      "token": "huntress"
+     },
+     {
+      "platform": "greenhouse",
+      "token": "fireworksai"
+     },
+     {
+      "platform": "greenhouse",
+      "token": "dbeaver"
+     },
+     {
+      "platform": "greenhouse",
+      "token": "customerio"
+     },
+     {
+      "platform": "greenhouse",
+      "token": "pendo"
+     },
+     {
+      "platform": "greenhouse",
+      "token": "adyen"
+     },
+     {
+      "platform": "greenhouse",
+      "token": "twilio"
+     },
+     {
+      "platform": "greenhouse",
+      "token": "togetherai"
+     },
+     {
+      "platform": "greenhouse",
+      "token": "carrotfertility"
+     },
+     {
+      "platform": "greenhouse",
+      "token": "solutions"
+     },
+     {
+      "platform": "greenhouse",
+      "token": "flex"
+     },
+     {
+      "platform": "greenhouse",
+      "token": "hologram"
+     },
+     {
+      "platform": "greenhouse",
+      "token": "newrelic"
+     },
+     {
+      "platform": "greenhouse",
+      "token": "alphasense"
+     },
+     {
+      "platform": "greenhouse",
+      "token": "uberfreight"
+     },
+     {
+      "platform": "greenhouse",
+      "token": "nuitee"
+     },
+     {
+      "platform": "greenhouse",
+      "token": "hopskipdrive"
+     },
+     {
+      "platform": "greenhouse",
+      "token": "eve"
+     },
+     {
+      "platform": "greenhouse",
+      "token": "superset"
+     },
+     {
+      "platform": "greenhouse",
+      "token": "purestorage"
+     },
+     {
+      "platform": "greenhouse",
+      "token": "gatherup"
+     },
+     {
+      "platform": "greenhouse",
+      "token": "greenhouse"
+     },
+     {
+      "platform": "greenhouse",
+      "token": "getbuilt"
+     },
+     {
+      "platform": "greenhouse",
+      "token": "contactmonkey"
+     },
+     {
+      "platform": "greenhouse",
+      "token": "telnyx54"
+     },
+     {
+      "platform": "greenhouse",
+      "token": "7shifts"
+     },
+     {
+      "platform": "greenhouse",
+      "token": "cloudflare"
+     },
+     {
+      "platform": "greenhouse",
+      "token": "axiad"
+     },
+     {
+      "platform": "greenhouse",
+      "token": "clickhouse"
+     },
+     {
+      "platform": "greenhouse",
+      "token": "anthropic"
+     },
+     {
+      "platform": "greenhouse",
+      "token": "gradial"
+     },
+     {
+      "platform": "greenhouse",
+      "token": "gongio"
+     },
+     {
+      "platform": "greenhouse",
+      "token": "securityscorecard"
+     },
+     {
+      "platform": "greenhouse",
+      "token": "snorkelai"
+     },
+     {
+      "platform": "greenhouse",
+      "token": "fossainc"
+     },
+     {
+      "platform": "greenhouse",
+      "token": "gusto"
+     },
+     {
+      "platform": "greenhouse",
+      "token": "protonai"
+     },
+     {
+      "platform": "greenhouse",
+      "token": "endorlabs"
+     },
+     {
+      "platform": "greenhouse",
+      "token": "formaaiinc"
+     },
+     {
+      "platform": "greenhouse",
+      "token": "anaplan"
+     },
+     {
+      "platform": "greenhouse",
+      "token": "backblaze"
+     },
+     {
+      "platform": "greenhouse",
+      "token": "faire"
+     },
+     {
+      "platform": "greenhouse",
+      "token": "safariai"
+     },
+     {
+      "platform": "greenhouse",
+      "token": "gofundme"
+     },
+     {
+      "platform": "greenhouse",
+      "token": "formic"
+     },
+     {
+      "platform": "greenhouse",
+      "token": "oasissecurity"
+     },
+     {
+      "platform": "greenhouse",
+      "token": "olivai"
+     },
+     {
+      "platform": "greenhouse",
+      "token": "thetradedesk"
+     },
+     {
+      "platform": "greenhouse",
+      "token": "bevicareers"
+     },
+     {
+      "platform": "greenhouse",
+      "token": "workstream"
+     },
+     {
+      "platform": "greenhouse",
+      "token": "ohio"
+     },
+     {
+      "platform": "greenhouse",
+      "token": "quintoandar"
+     },
+     {
+      "platform": "greenhouse",
+      "token": "intercom"
+     },
+     {
+      "platform": "greenhouse",
+      "token": "neurahealth"
+     },
+     {
+      "platform": "greenhouse",
+      "token": "gomotive"
+     },
+     {
+      "platform": "greenhouse",
+      "token": "torq"
+     },
+     {
+      "platform": "greenhouse",
+      "token": "cobaltio"
+     }
+    ]
+   }
+  ],
+  "boards": [
+   {
+    "platform": "workable",
+    "token": "cargo",
+    "total": 0,
+    "name": null,
+    "titles": [],
+    "texts": []
+   },
+   {
+    "platform": "ashby",
+    "token": "cargo",
+    "error": "HTTP 404 for https://api.ashbyhq.com/posting-api/job-board/cargo?includeCompensation=true"
+   },
+   {
+    "platform": "ashby",
+    "token": "getcargo",
+    "error": "HTTP 404 for https://api.ashbyhq.com/posting-api/job-board/getcargo?includeCompensation=true"
+   },
+   {
+    "platform": "greenhouse",
+    "token": "cargo",
+    "error": "HTTP 404 for https://boards-api.greenhouse.io/v1/boards/cargo/jobs?content=true"
+   },
+   {
+    "platform": "greenhouse",
+    "token": "getcargo",
+    "error": "HTTP 404 for https://boards-api.greenhouse.io/v1/boards/getcargo/jobs?content=true"
+   },
+   {
+    "platform": "workable",
+    "token": "getcargo",
+    "error": "HTTP 404 for https://apply.workable.com/api/v1/widget/accounts/getcargo?details=true"
+   },
+   {
+    "platform": "lever",
+    "token": "cargo",
+    "error": "HTTP 404 for https://api.eu.lever.co/v0/postings/cargo?mode=json"
+   },
+   {
+    "platform": "lever",
+    "token": "getcargo",
+    "error": "HTTP 404 for https://api.eu.lever.co/v0/postings/getcargo?mode=json"
+   }
+  ]
+ }
+}
