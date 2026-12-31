@@ -92,6 +92,21 @@ test('a role closed and reopened under the same id is labeled reopened and count
   assert.deepEqual(all.postings.map((p) => p.title), ['Engineer c', 'Engineer a']);
 });
 
+test('a role the employer posted long ago is not a new job, however late it turns up (#265)', { skip }, async () => {
+  const start = (await newPostings(db)).latest;
+  const old = (id, extra) => ({ ...job(id), ...extra });
+  await scan('2026-12-19', [job('a'), job('b'), job('c'),
+    old('old', { postedAt: '2024-10-01T00:00:00Z' }), old('recent', { postedAt: '2026-12-01T00:00:00Z' }), old('wd', { raw: { postedOn: 'Posted 30+ Days Ago' } }), old('wd2', { raw: { postedOn: 'Posted 3 Days Ago' } })]);
+  const n = await newPostings(db, { since: start });
+  assert.deepEqual(n.postings.map((p) => p.title), ['Engineer recent', 'Engineer wd2']);
+  assert.equal(n.total, 2, 'the count agrees');
+  assert.equal(n.postings[0].opened_on, '2026-12-19');
+  assert.equal(n.through, n.latest, 'and the mark still passes them');
+  // Still an open role at its company.
+  assert.ok((await companyDetail(db, 'acme')).open.some((j) => j.title === 'Engineer old'));
+  await scan('2026-12-19', [job('a'), job('b'), job('c')]);
+});
+
 test('new jobs page a stable snapshot; an arrival while paging shows once, in the next batch', { skip }, async () => {
   const start = (await newPostings(db)).latest;
   await scan('2026-12-20', ['d', 'e', 'f'].map(job).concat(['a', 'b', 'c'].map(job)));

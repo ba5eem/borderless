@@ -408,11 +408,20 @@ export async function listPostings(db, { company, since, state = 'open', limit =
 // hours crashed; health reports it.)
 const SETTLED = `(e.run_id IS NULL OR e.run_id NOT IN (SELECT id FROM scan_runs WHERE status = 'running' AND started_at > now() - interval '3 hours'))`;
 
+// A role can turn up on a board, or come back, long after the employer posted it: a new id for an
+// old posting, a board moved to another system. It is not news (issue #265): the employer's own
+// date more than this many days before the day it turned up, or "Posted 30+ days ago", keeps it
+// out of New jobs. It is still listed under its company like any other open role.
+export const NEWS_DAYS = 30;
+const IS_NEWS = `(p.posted_at IS NULL OR p.posted_at::date >= ev.day - ${NEWS_DAYS})
+        AND coalesce(p.raw->>'postedOn', '') !~* '30\\+ *days'`;
+
 /**
  * Roles that opened or reopened after event mark `since` and are still open, for the "new jobs"
  * popup (issues #130, #131), oldest first so a browser can review them a batch at a time:
  * after reviewing a batch it keeps `through` as its new mark, and the rest stay unread.
  * `latest` is the newest settled event; pass it back as `upto` to page a stable snapshot.
+ * Roles the employer posted long before they turned up are left out (NEWS_DAYS).
  * `total` counts every unread role up to `upto`, loaded or not. Each role counts once, at its
  * latest opening, and says whether it reopened. Initial inventory and cut-short reads are left
  * out (isOpening). Without `since` only `latest` is returned, so a first visit starts from now.
@@ -433,18 +442,18 @@ export async function newPostings(db, { since, after, upto, limit = 100 } = {}) 
   const n = Math.min(Math.max(Number(limit ?? 100), 0), 200);
   const { rows } = await db.query(
     `WITH ev AS (
-       SELECT DISTINCT ON (e.posting_id) e.posting_id, e.id AS event, e.kind
+       SELECT DISTINCT ON (e.posting_id) e.posting_id, e.id AS event, e.kind, e.day
          FROM posting_events e JOIN postings p ON p.id = e.posting_id
         WHERE e.id > $1 AND e.id <= $2 AND ${SETTLED}
           AND (e.kind = 'reopened' OR (e.kind = 'opened' AND NOT p.baseline)) AND e.detail->>'truncated_read' IS NULL
         ORDER BY e.posting_id, e.id DESC
      )
      SELECT p.id, p.title, p.url, p.location, p.workplace, p.first_seen::text, p.posted_at::date::text AS posted_on, b.platform,
-            ev.event, ev.kind = 'reopened' AS reopened,
+            ev.event, ev.kind = 'reopened' AS reopened, ev.day::text AS opened_on,
             (SELECT array_agg(company_id ORDER BY company_id) FROM board_companies WHERE board_id = p.board_id) AS companies,
             ${FACT_COLS}, count(*) OVER () AS total
        FROM ev JOIN postings p ON p.id = ev.posting_id JOIN boards b ON b.id = p.board_id
-      WHERE b.active AND p.closed_on IS NULL
+      WHERE b.active AND p.closed_on IS NULL AND ${IS_NEWS}
       ORDER BY ev.event LIMIT ${Math.max(n, 1)}`,
     [since, top],
   );

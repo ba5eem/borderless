@@ -55,7 +55,7 @@ unless the code is wrong.
       and `/health`. Never present a static number as current production coverage: date it, and point to the live one.
 - [ ] **Tour.** The number of steps in `buildSteps` (`web/tour.js`; today 15) matches README.md (The tour). Where the tour
       starts from (Help, `/?tour`) and that phones get Help without the tour match README.md and `web/setup.js`.
-- [ ] **First visit.** The setup steps in `web/setup.js` (today 3, all optional) match README.md and `web/about.html`.
+- [ ] **First visit.** The setup steps in `web/setup.js` (today 4, all optional) match README.md and `web/about.html`.
       No sample employer is saved for a new visitor.
 - [ ] **Applications.** Apply only opens the posting; Mark applied (or Yes after coming back) is what marks a role
       applied (`web/jobui.js`, `web/applications.js`). README.md, `web/about.html` and `web/privacy.html` say so.

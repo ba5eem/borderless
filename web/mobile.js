@@ -19,6 +19,10 @@ import { AREAS, LEGACY_TABS, loadPrefs, savePrefs, viewFor, areaOf } from './nav
 import { durText } from './tracker.js';
 import { openReport, reportsAllowed } from './report.js';
 import { createLanding } from './landing.js';
+import { whenTheyHire } from './season.js';
+import { prepareBlock } from './prepare.js';
+import { citizenOf, countryLabel } from './seeker.js';
+import { hiringShows, SORTS as LIST_SORTS } from './listing.js';
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const SIZES = ['1-10', '11-50', '51-250', '251-1000', '1001-5000', '5001-10000', '10000+', 'unknown'];
@@ -29,7 +33,7 @@ const STATUS = {
 };
 const REMOTE = { fully_remote: 'Fully remote', remote_first: 'Remote-first', remote_friendly: 'Remote-friendly', hybrid: 'Hybrid' };
 const REMOTE_FILTER = [['all', 'Any remote model'], ['remote', 'Fully remote or remote-first'], ['remote_friendly', 'Remote-friendly'], ['unknown', 'Model not stated']];
-const SORTS = [['open', 'Open roles'], ['new', 'New, 30 days'], ['recent', 'Posted, 3 months'], ['fit', 'Stack fit'], ['updated', 'Evidence date'], ['size', 'Size'], ['name', 'Name']];
+const SORTS = LIST_SORTS.map(([k, t]) => [k, t[0].toUpperCase() + t.slice(1)]);
 const FLAGS = {
   worldwide_evidence_older_than_2024: 'Worldwide evidence is older than 2024; policy may have changed',
   worldwide_region_but_source_policy_is_hybrid_review_needed: 'Source says “worldwide” but policy “hybrid”: contradictory',
@@ -194,8 +198,9 @@ export async function startMobile(ctx) {
           sel('Job system', 'fAts', [['all', 'Any job system'], ...Object.keys(atsCount).sort((a, b) => atsCount[b] - atsCount[a]).map((k) => [k, `${JOB_SYSTEMS[k] ?? k} · ${atsCount[k]}`]), ['none', 'Careers page only']])),
         h('div', { class: 'frow' }, tog('fHiring', 'Hiring now'), tog('fAbroad', ABROAD_LABEL), tog('fWatch', '★ Watchlist'), tog('fWarn', 'ATS warning'),
           h('button', { class: 'clear', type: 'button', disabled: !activeFilters().length, onclick: clearFilters }, 'Clear all'), ctx.searches?.menu));
-      const n = (k) => C.filter((c) => c.status === k).length;
-      chipRow.replaceChildren(...[['all', 'All', C.length], ...Object.entries(STATUS).map(([k, v]) => [k, v.tiny, n(k)])].map(([k, t, cnt]) =>
+      const pool = C.filter((c) => hiringShows(c, S));
+      const n = (k) => pool.filter((c) => c.status === k).length;
+      chipRow.replaceChildren(...[['all', 'All', pool.length], ...Object.entries(STATUS).map(([k, v]) => [k, v.tiny, n(k)])].map(([k, t, cnt]) =>
         h('button', { class: 'chip', type: 'button', 'aria-pressed': String(S.fStatus === k), title: STATUS[k]?.label ?? 'All companies', onclick: () => { S.fStatus = k; U.lim = 80; update(); } },
           k !== 'all' ? h('span', { class: 'cg ' + (k === 'source_verified_worldwide' ? 'k-low' : k === 'likely_region_restricted' ? 's-reg' : '') }) : null, t, h('span', { class: 'm' }, cnt))));
       if (input.value !== S.q) input.value = S.q;
@@ -209,9 +214,10 @@ export async function startMobile(ctx) {
   function filterNote() {
     const act = activeFilters();
     // Always one line, so a filter never pushes the list down (#194).
-    if (!act.length) return h('div', { class: 'fnote', role: 'status' }, h('span', { class: 'mut' }, `${companies().length} companies · no filters`));
+    if (!act.length) return h('div', { class: 'fnote', role: 'status' }, h('span', { class: 'mut' }, `${list().length} companies with open roles`),
+      list().length < companies().length ? h('button', { type: 'button', onclick: () => { S.fHiring = false; U.lim = 80; update(); } }, `+ ${companies().length - list().length} with none`) : null);
     const name = { q: `“${S.q.trim()}”`, fStatus: STATUS[S.fStatus]?.tiny, fCat: CAT_LABEL[S.fCat], fTech: S.fTech, fSize: `${S.fSize} staff`, fRemote: REMOTE_FILTER.find(([k]) => k === S.fRemote)?.[1],
-      fAts: S.fAts === 'none' ? 'Careers page only' : JOB_SYSTEMS[S.fAts] ?? S.fAts, fWatch: 'Watchlist', fWarn: 'ATS warning', fHiring: 'Hiring now', fAbroad: ABROAD_LABEL };
+      fAts: S.fAts === 'none' ? 'Careers page only' : JOB_SYSTEMS[S.fAts] ?? S.fAts, fWatch: 'Watchlist', fWarn: 'ATS warning', fHiring: 'also with nothing open', fAbroad: ABROAD_LABEL };
     return h('div', { class: 'fnote', role: 'status' }, h('span', null, h('b', null, `${list().length} of ${companies().length}`), ' · ', act.map((k) => name[k]).filter(Boolean).join(' · ')),
       h('button', { type: 'button', onclick: clearFilters }, 'Clear'));
   }
@@ -325,7 +331,8 @@ export async function startMobile(ctx) {
         ctx.explain ? h('button', { class: 'ib helpmode-btn', type: 'button', 'aria-label': 'Explain a chart: tap, then tap any chart', onclick: () => ctx.explain() }, icon('help'))
           : ctx.help ? h('button', { class: 'ib', type: 'button', 'aria-label': 'Help', onclick: () => ctx.help() }, icon('help')) : null,
         h('button', { class: 'ib', type: 'button', 'aria-label': 'Settings and profile', onclick: () => openSettings() }, icon('gear'))),
-      filterBlock(), h('div', { class: 'mxctl' }, sort, chartsBtn));
+      filterBlock(), h('div', { class: 'mxctl' }, sort, chartsBtn, ctx.ahead ? h('button', { class: 'fbtn charts' + (U.ahead ? ' on' : ''), type: 'button', 'aria-pressed': String(!!U.ahead), title: 'Pick a month to come: who posted the most then', onclick: () => { U.ahead = !U.ahead; update(); } }, U.ahead ? 'Back to list' : 'Look ahead') : null));
+    if (U.ahead && ctx.ahead) return h('div', { class: 'view' }, bar, ctx.ahead(), foot());
     const tm = trackMonth();
     const head = h('div', { class: 'mxh', 'aria-hidden': 'true' }, h('span', { class: 'co' }, 'COMPANY'),
       p.months.map((ym) => h('span', { class: ym === tm ? 'cur' : '' }, MON[+ym.slice(5, 7) - 1][0])), h('span', { class: 'op' }, 'OPEN'));
@@ -427,10 +434,11 @@ export async function startMobile(ctx) {
     const src = e.l.src === 'text' ? ' txt' : '';
     const where = e.l.scope === 'worldwide' ? 'Worldwide' : e.l.scope === 'unclear' ? 'Location not stated' : e.l.scope === 'onsite_or_hybrid' ? 'Office or hybrid' : (e.l.regions ?? []).join(', ');
     const tip = (e.l.src === 'text' ? 'Read from the location text only; not verified. ' : e.l.source === 'owner' ? 'Checked by the owner. ' : 'Checked by Claude. ') + `Location: ${where}` + (e.l.evidence ? `\n“${e.l.evidence}”` : '');
-    const place = pf.livesIn ? (pf.livesIn.length > 11 ? pf.livesIn.slice(0, 2).toUpperCase() : pf.livesIn) : 'You';
+    const cit = citizenOf(pf).map(countryLabel)[0], home = pf.livesIn || cit;
+    const place = home ? (home.length > 11 ? home.slice(0, 2).toUpperCase() : home) : 'You';
     return h('div', { class: 'elig' },
       h('span', { class: `eb ${e.ww}${src}`, title: tip }, E_TXT[e.ww], ' Worldwide'),
-      pf.livesIn ? h('span', { class: `eb ${e.here}${src}`, title: tip }, E_TXT[e.here], ` ${place}`) : h('span', { class: `eb ${e.you}${src}`, title: tip + '\nSet where you work from in settings.' }, E_TXT[e.you], ' You'),
+      home ? h('span', { class: `eb ${e.here}${src}`, title: tip }, E_TXT[e.here], ` ${place}`) : h('span', { class: `eb ${e.you}${src}`, title: tip + '\nSet your citizenship in settings.' }, E_TXT[e.you], ' You'),
       e.you === 'maybe' && e.here === 'no' ? h('span', { class: 'eb maybe' + src, title: 'US-only remote role: counts for you because you have US work rights (settings)' }, '? US work rights') : null,
       compact ? null : (e.l.scope === 'unclear' ? h('span', { class: 'eb maybe' + src }, 'Verify before applying') : null));
   }
@@ -551,6 +559,7 @@ export async function startMobile(ctx) {
     return h('div', { class: 'view' }, h('header', { class: 'bar flow' },
       h('div', { class: 'row' }, h('h1', { class: 'ttl' }, 'Applications'), h('span', { class: 'grow' }),
         ctx.stats ? h('button', { class: 'lk', type: 'button', onclick: () => ctx.stats.open() }, 'Analytics') : null,
+        ctx.docs ? h('button', { class: 'lk', type: 'button', onclick: () => ctx.docs.open() }, 'Résumés') : null,
         ctx.focus ? slotted('focus', ctx.focus.button) : null),
       h('p', { class: 'hint' }, 'Kept in this browser only. Only roles you confirm count as applied; opening or saving one never does.')),
     h('div', { class: 'lightwrap' }, slotted('apps', ctx.apps.el)), foot());
@@ -679,6 +688,10 @@ export async function startMobile(ctx) {
         : h('p', { class: 'src' }, d?.page?.none ? 'The careers page says there are no openings right now.' : 'The roles on this page could not be read without AI. Open the careers page to see them.'));
     }
 
+    const season = whenTheyHire(c, companies(), p);
+    const prepare = sec('When they hire, and what to prepare', null, season ?? h('p', { class: 'hint' }, 'Too few dated roles in the last 12 months to say when it hires.'),
+      h('div', { class: 'lbl sm', style: { marginTop: '12px' } }, 'Ideas to prepare'), prepareBlock(c, d, { profile: profile(), getKey: () => (ai?.hasKey() ? ai.apiKey : '') }));
+
     const evidence = sec('Research evidence', null,
       h('p', { class: 'src' }, c.basis ?? ''), safeUrl(c.ev) ? h('a', { href: c.ev, target: '_blank', rel: 'noopener noreferrer', class: 'lk', style: { marginTop: '4px' } }, 'Open source', icon('ext')) : null,
       c.quote ? h('p', { class: 'quote' }, `“${c.quote}”`) : null,
@@ -696,7 +709,7 @@ export async function startMobile(ctx) {
     if (tools) { tools.setAttribute('slot', 'ctools'); hostEl.append(tools); }
     const failed = !d && ctx.detailFailed?.(c.id);
     const retry = failed ? h('p', { class: 'callout', role: 'alert' }, 'This company’s details could not be loaded. ', h('button', { class: 'more', type: 'button', onclick: () => { loadDetail(c.id, { retry: true }); renderProfile(); } }, 'Retry')) : null;
-    put(profEl, pbar, head, retry, kpi, h('div', { class: 'pcols' }, eligSec, prof, heat, activity, depts), rolesSec, evidence, news,
+    put(profEl, pbar, head, retry, kpi, h('div', { class: 'pcols' }, eligSec, prof, heat, activity, depts), rolesSec, prepare, evidence, news,
       tools ? h('div', { class: 'otools' }, h('slot', { name: 'ctools' })) : null);
     if (!d && !failed) loadDetail(c.id);
   }
@@ -750,15 +763,15 @@ export async function startMobile(ctx) {
     const top = CATEGORIES.map((c, i) => ({ ...c, n: catCount[i] ?? 0 })).filter((c) => c.n || cats.includes(c.key)).sort((a, b) => b.n - a.n).slice(0, Math.max(18, cats.length));
     const d = ai.data;
     openSheet('Profile and settings',
-      h('div', { class: 'fld' }, h('label', { class: 'lbl sm', for: 'livesIn' }, 'You work from'),
-        h('input', { type: 'text', id: 'livesIn', value: pf.livesIn ?? '', placeholder: 'e.g. Germany', autocomplete: 'country-name', onchange: (e) => set({ livesIn: e.target.value.trim() }) })),
+      h('div', { class: 'fld' }, h('label', { class: 'lbl sm', for: 'citizenship' }, 'Citizenship'),
+        h('input', { type: 'text', id: 'citizenship', value: pf.citizenship ?? '', placeholder: 'e.g. United States', autocomplete: 'off', onchange: (e) => set({ citizenship: e.target.value.trim() }) })),
       h('div', { class: 'fld' }, h('span', { class: 'lbl sm' }, 'Which roles to list'), whereControl(pf, set, null, { chips: true })),
       h('div', { class: 'fld', style: { marginTop: '14px' } }, h('span', { class: 'lbl sm' }, 'Role types you want · none = every kind'),
         h('div', { class: 'frow', style: { marginTop: 0 } }, top.map((c) => h('button', { class: 'chip sm', type: 'button', 'aria-pressed': String(cats.includes(c.key)),
           onclick: () => set({ categories: cats.includes(c.key) ? cats.filter((k) => k !== c.key) : [...cats, c.key] }) }, c.label, c.n ? h('span', { class: 'm' }, num(c.n)) : null)))),
       h('div', { class: 'fld' }, h('label', { class: 'lbl sm', for: 'stack' }, 'Your skills and tools'),
         h('input', { type: 'text', id: 'stack', value: (pf.stack ?? []).join(', '), placeholder: 'e.g. react, nodejs, postgres', onchange: (e) => set({ stack: e.target.value.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean) }) })),
-      ctx.prefs ? h('button', { class: 'more', type: 'button', onclick: () => { closeSheet(); ctx.prefs.open({ back: { label: 'Settings', go: () => openSettings() } }); } }, 'All preferences: regions and title words') : null,
+      ctx.prefs ? h('button', { class: 'more', type: 'button', onclick: () => { closeSheet(); ctx.prefs.open({ back: { label: 'Settings', go: () => openSettings() } }); } }, 'All preferences: languages, level, regions and title words') : null,
       h('div', { class: 'fld' }, landing.field(TABS)),
       h('div', { class: 'fld' }, h('span', { class: 'lbl sm' }, '✦ Claude'),
         h('p', { class: 'src mut', style: { margin: 0 } }, 'With your own API key, Claude checks where each role can be done from and scores it against your profile. The key stays in this browser.'),

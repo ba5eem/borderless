@@ -13,6 +13,7 @@ import { h, ext, fmtDay, num } from './dom.js';
 import { categoriesOf, CATEGORIES } from './categories.js';
 import { jobActions, jobFrom, factChips, coverageText, freshClass, ageText, isRemoteRole, PLATFORM, appliedBefore } from './jobui.js';
 import { whereReason } from './explain.js';
+import { unsuited } from './seeker.js';
 import { loadBriefs, briefOf, onBriefs } from './links.js';
 import { whereTally, whereControl, whereNote } from './where.js';
 
@@ -109,7 +110,7 @@ export const catsOf = (r) => (r._ck ??= categoriesOf(r.title).map((i) => CATEGOR
  *        openPosting(id), companyName(id), onTracked() }
  */
 export function createOpportunities(ctx) {
-  const O = { q: '', src: 'all', remoteOnly: true, newOnly: false, hideApplied: false, showHidden: false, lim: 25, open: new Set(), filters: false };
+  const O = { q: '', src: 'all', remoteOnly: true, newOnly: false, hideApplied: false, showHidden: false, showOff: false, lim: 25, open: new Set(), filters: false };
   const input = h('input', { type: 'search', class: 'search opp-q', 'aria-label': 'Search role titles or employers', placeholder: 'Search role titles or employers, e.g. Backend Engineer or Customer Support',
     oninput: (e) => { O.q = e.target.value; O.lim = 25; O.open.clear(); paint(); } });
   const head = h('div', { class: 'mhead opp-head' });
@@ -132,6 +133,8 @@ export function createOpportunities(ctx) {
       const job = jobOf(r);
       if (O.hideApplied && ctx.tracker.isApplied(job)) return false;
       if (!O.showHidden && (ctx.tracker.isHidden(job) || (r.id !== null && ctx.mine.hidden[r.id]))) { seen.hidden++; return false; }
+      // Your level and languages (⚙ Preferences, seeker.js): only what a title says counts (#256).
+      if (!O.showOff && unsuited(r.title, ctx.ai.profile)) { seen.off++; return false; }
       // Worldwide first: the Where filter (where.js). A careers-page role gives a title only, so
       // where it can be done from is not stated.
       if (r.kind === 'board') return where.keep({ label: ctx.ai.labelOf(r.id), location: r.location, workplace: r.workplace, limit: r.limit });
@@ -216,7 +219,7 @@ export function createOpportunities(ctx) {
     const cos = coById();
     const pageUrl = (id) => { const c = cos.get(id); return c?.page?.url ?? c?.careers ?? null; };
     if (O._open !== d.open) { O._open = d.open; O.roles = indexRoles(d.open, d.open.pages, pageUrl); }
-    const seen = { hidden: 0 };
+    const seen = { hidden: 0, off: 0 };
     const where = whereTally(ctx.ai.profile);
     const res = searchRoles({ roles: O.roles, companies: ctx.companies(), allowed: ctx.allowed(), q: O.q, keep: keepFn(ctx.ai.profile, seen, where) });
     const groups = res.groups.slice(0, O.lim);
@@ -242,6 +245,7 @@ export function createOpportunities(ctx) {
     if (ids.length) loadBriefs(ids).catch(() => {});
     const notes = [
       whereNote(ctx.ai.profile, where.hidden) ? h('span', null, whereNote(ctx.ai.profile, where.hidden), ' ') : null,
+      seen.off || O.showOff ? h('span', null, O.showOff ? ' Showing roles outside your level or languages. ' : ` ${num(seen.off)} outside your level or languages, hidden. `, h('button', { class: 'lk', type: 'button', onclick: () => { O.showOff = !O.showOff; paint(); } }, O.showOff ? 'Hide them' : 'Show them')) : null,
       seen.hidden ? h('span', null, ` ${num(seen.hidden)} you hid or reported, hidden. `, h('button', { class: 'lk', type: 'button', onclick: () => { O.showHidden = true; paint(); } }, 'Show them')) : null,
     ].filter(Boolean);
     body.replaceChildren(...[

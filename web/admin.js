@@ -33,7 +33,7 @@ async function api(method, path, body) {
   return data;
 }
 
-export function createOwner({ companyName, selectCompany, reloadPulse, uploadLabels, onChange }) {
+export function createOwner({ companyName, selectCompany, reloadPulse, uploadLabels, onChange, openResearch = null }) {
   const O = { signedIn: false, available: false, me: null, step: 'email', email: '', note: '', overview: null, poll: null };
   const button = h('button', { class: 'sg sm owner-btn', title: 'Owner sign-in' });
   const dialog = h('dialog', { class: 'settings', 'aria-label': 'Owner' });
@@ -140,6 +140,14 @@ export function createOwner({ companyName, selectCompany, reloadPulse, uploadLab
     const what = r.status === 'done' ? `${num(s.seen ?? 0)} roles seen, +${s.opened ?? 0} / −${s.closed ?? 0}, ${s.board_errors ?? 0} board errors` : r.status === 'failed' ? `failed: ${s.error ?? ''}` : 'running…';
     return h('div', { class: 'arow' }, h('span', { class: 'm' }, r.day), h('span', null, `${r.started_by === 'owner' ? 'you' : 'scheduled'} · ${scope}`), h('span', { class: 'mut' }, what));
   };
+
+  /** The owner's other tools, so they are found from here too (#254). */
+  function toolsSection() {
+    if (!openResearch) return null;
+    return h('section', null, h('h3', { class: 'h' }, 'Job search services'),
+      h('p', { class: 'mut hint' }, 'HiringCafe and the other providers, searched with your own Claude key. Finds go to Matches; new employers wait in Review below.'),
+      h('div', { class: 'row' }, h('button', { class: 'sg on', type: 'button', onclick: () => { dialog.close(); openResearch(); } }, '🔎 Open HiringCafe & more')));
+  }
 
   function scanSection(o) {
     const job = o.job, last = o.lastJob;
@@ -275,7 +283,7 @@ export function createOwner({ companyName, selectCompany, reloadPulse, uploadLab
       head(O.signedIn ? 'Owner admin' : 'Owner sign-in'),
       O.note ? h('p', { class: 'snote', role: 'status' }, O.note) : null,
       ...(O.signedIn
-        ? (o ? [scanSection(o), reviewSection(), attentionSection(o), addSection(), editsSection(o), excludedSection(o), labelsSection(o), logSection(o), accountSection()] : [h('section', null, h('p', { class: 'mut' }, 'Loading…'))])
+        ? (o ? [toolsSection(), scanSection(o), reviewSection(), attentionSection(o), addSection(), editsSection(o), excludedSection(o), labelsSection(o), logSection(o), accountSection()] : [h('section', null, h('p', { class: 'mut' }, 'Loading…'))])
         : signInForm())));
   }
 

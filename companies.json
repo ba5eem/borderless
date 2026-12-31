@@ -39,7 +39,7 @@
     },
     "counts": {
       "csv_rows": 574,
-      "unique_companies": 2329,
+      "unique_companies": 2333,
       "duplicate_rows_merged": 5,
       "worldwide_status": {
         "requires_verification": 182,
@@ -69752,10 +69752,12 @@
       "additional_websites": [],
       "industry": "privacy software / search",
       "company_size": {
-        "raw": "11-50",
-        "band": "11-50",
-        "other_reported_values": [],
-        "source": "input_csv",
+        "raw": "300-485",
+        "band": "251-1000",
+        "other_reported_values": [
+          "11-50 (input CSV, wrong)"
+        ],
+        "source": "https://pitchbook.com/profiles/company/52980-76",
         "verified": false
       },
       "recognition": {
@@ -96908,10 +96910,12 @@
       "additional_websites": [],
       "industry": "domains, hosting & small-business software",
       "company_size": {
-        "raw": "1-10",
-        "band": "1-10",
-        "other_reported_values": [],
-        "source": "input_csv",
+        "raw": "5,845",
+        "band": "5001-10000",
+        "other_reported_values": [
+          "1-10 (input CSV, wrong)"
+        ],
+        "source": "https://bullfincher.io/companies/godaddy/number-of-employees",
         "verified": false
       },
       "recognition": {
@@ -103999,6 +104003,94 @@
         "careers_url": null,
         "website": "https://heptabase.com/"
       }
+    },
+    {
+      "id": "hercules",
+      "name": "Hercules",
+      "aliases": [
+        "Zeus AI Labs"
+      ],
+      "website": "https://hercules.app",
+      "additional_websites": [],
+      "industry": "AI app builder for business",
+      "company_size": {
+        "raw": "7",
+        "band": "1-10",
+        "other_reported_values": [],
+        "source": "https://hercules.app/careers",
+        "verified": true
+      },
+      "recognition": {
+        "label": null,
+        "source": null,
+        "verified": false
+      },
+      "remote_model": {
+        "value": "remote_friendly",
+        "source": "careers page"
+      },
+      "worldwide_hiring": {
+        "status": "likely_region_restricted",
+        "confidence": "medium",
+        "basis": "The company's careers page names a region on every remote role (North America, EMEA, APAC, UK); the rest are in San Francisco. Each role can still say otherwise; read the posting.",
+        "source_region": "restricted",
+        "location_restriction_notes": [],
+        "source_last_updated": "2026-12-31",
+        "evidence_checked_on": "2026-12-31",
+        "borderless_verified_on": null,
+        "evidence": [
+          {
+            "url": "https://hercules.app/careers",
+            "source_name": "Hercules' careers page",
+            "source_type": "company_owned_page",
+            "region_text": "Remote roles limited to named regions",
+            "source_updated_at": "2026-12-31",
+            "claim": "Remote roles are listed as North America, EMEA, APAC or UK; other roles are in San Francisco."
+          }
+        ]
+      },
+      "hires_us_citizens": {
+        "value": "Unknown",
+        "source": null,
+        "verified": false
+      },
+      "careers": {
+        "careers_url": "https://hercules.app/careers",
+        "other_jobs_urls": [],
+        "ats": {
+          "platform": null,
+          "kind": "company_hosted_page",
+          "detected_from": "jobs_url_domain"
+        },
+        "ats_warning": false
+      },
+      "tech_stack": {
+        "values": [],
+        "source": null,
+        "verified": false
+      },
+      "intelligence": {
+        "engineering_blog": null,
+        "financial_health": null,
+        "growth_potential": null,
+        "headcount_trend": null,
+        "compensation": null,
+        "benefits_notes": null,
+        "hiring_score": null,
+        "open_jobs_count": null,
+        "last_jobs_scan": null,
+        "engineering_culture_links": [],
+        "product_releases": [],
+        "news": []
+      },
+      "data_quality_flags": [],
+      "source_records": [
+        {
+          "source": "Owner request",
+          "url": "https://github.com/ba5eem/borderless/issues/267"
+        }
+      ],
+      "added_via": "owner_request"
     },
     {
       "id": "herdr",
@@ -125587,6 +125679,85 @@
       }
     },
     {
+      "id": "kobotoolbox",
+      "name": "KoboToolbox",
+      "aliases": [
+        "Kobo"
+      ],
+      "website": "https://www.kobotoolbox.org",
+      "additional_websites": [],
+      "industry": "open source survey and data collection tools (nonprofit)",
+      "company_size": {
+        "raw": "Unknown",
+        "band": "unknown",
+        "other_reported_values": [],
+        "source": null,
+        "verified": false
+      },
+      "recognition": {
+        "label": null,
+        "source": null,
+        "verified": false
+      },
+      "remote_model": {
+        "value": null,
+        "source": null
+      },
+      "worldwide_hiring": {
+        "status": "requires_verification",
+        "confidence": "unverified",
+        "basis": "Its job board marks roles as remote, but does not say whether it hires worldwide.",
+        "source_region": null,
+        "location_restriction_notes": [],
+        "source_last_updated": null,
+        "evidence_checked_on": "2026-12-31",
+        "borderless_verified_on": null,
+        "evidence": []
+      },
+      "hires_us_citizens": {
+        "value": "Unknown",
+        "source": null,
+        "verified": false
+      },
+      "careers": {
+        "careers_url": "https://apply.workable.com/kobotoolbox/",
+        "other_jobs_urls": [],
+        "ats": {
+          "platform": null,
+          "kind": "company_hosted_page",
+          "detected_from": "jobs_url_domain"
+        },
+        "ats_warning": false
+      },
+      "tech_stack": {
+        "values": [],
+        "source": null,
+        "verified": false
+      },
+      "intelligence": {
+        "engineering_blog": null,
+        "financial_health": null,
+        "growth_potential": null,
+        "headcount_trend": null,
+        "compensation": null,
+        "benefits_notes": null,
+        "hiring_score": null,
+        "open_jobs_count": null,
+        "last_jobs_scan": null,
+        "engineering_culture_links": [],
+        "product_releases": [],
+        "news": []
+      },
+      "data_quality_flags": [],
+      "source_records": [
+        {
+          "source": "Owner request",
+          "url": "https://github.com/ba5eem/borderless/issues/267"
+        }
+      ],
+      "added_via": "owner_request"
+    },
+    {
       "id": "kodex",
       "name": "Kodex",
       "aliases": [],
@@ -135434,6 +135605,92 @@
         "careers_url": "https://www.lorum.com/careers",
         "website": "https://www.lorum.com"
       }
+    },
+    {
+      "id": "lovable",
+      "name": "Lovable",
+      "aliases": [],
+      "website": "https://lovable.dev",
+      "additional_websites": [],
+      "industry": "AI app builder",
+      "company_size": {
+        "raw": "Unknown",
+        "band": "unknown",
+        "other_reported_values": [],
+        "source": null,
+        "verified": false
+      },
+      "recognition": {
+        "label": null,
+        "source": null,
+        "verified": false
+      },
+      "remote_model": {
+        "value": "remote_friendly",
+        "source": "careers page"
+      },
+      "worldwide_hiring": {
+        "status": "likely_region_restricted",
+        "confidence": "medium",
+        "basis": "The company's careers page lists offices in Stockholm, London, New York, Boston and San Francisco for nearly every role, and a few remote ones. Each role can still say otherwise; read the posting.",
+        "source_region": "restricted",
+        "location_restriction_notes": [],
+        "source_last_updated": "2026-12-31",
+        "evidence_checked_on": "2026-12-31",
+        "borderless_verified_on": null,
+        "evidence": [
+          {
+            "url": "https://lovable.dev/careers",
+            "source_name": "Lovable's careers page",
+            "source_type": "company_owned_page",
+            "region_text": "Offices in five cities, some remote roles",
+            "source_updated_at": "2026-12-31",
+            "claim": "Most of its open roles are in Stockholm, London, New York, Boston or San Francisco; the page says it is also hiring remotely."
+          }
+        ]
+      },
+      "hires_us_citizens": {
+        "value": "Unknown",
+        "source": null,
+        "verified": false
+      },
+      "careers": {
+        "careers_url": "https://lovable.dev/careers",
+        "other_jobs_urls": [],
+        "ats": {
+          "platform": null,
+          "kind": "company_hosted_page",
+          "detected_from": "jobs_url_domain"
+        },
+        "ats_warning": false
+      },
+      "tech_stack": {
+        "values": [],
+        "source": null,
+        "verified": false
+      },
+      "intelligence": {
+        "engineering_blog": null,
+        "financial_health": null,
+        "growth_potential": null,
+        "headcount_trend": null,
+        "compensation": null,
+        "benefits_notes": null,
+        "hiring_score": null,
+        "open_jobs_count": null,
+        "last_jobs_scan": null,
+        "engineering_culture_links": [],
+        "product_releases": [],
+        "news": []
+      },
+      "data_quality_flags": [],
+      "source_records": [
+        {
+          "source": "Owner request",
+          "url": "https://github.com/ba5eem/borderless/issues/267"
+        }
+      ],
+      "added_via": "owner_request"
     },
     {
       "id": "lucus-travel",
@@ -178129,10 +178386,12 @@
       "additional_websites": [],
       "industry": "blockchain / crypto payments infrastructure",
       "company_size": {
-        "raw": "1-10",
-        "band": "1-10",
-        "other_reported_values": [],
-        "source": "input_csv",
+        "raw": "377-419",
+        "band": "251-1000",
+        "other_reported_values": [
+          "1-10 (input CSV, wrong)"
+        ],
+        "source": "https://pitchbook.com/profiles/company/340926-13",
         "verified": false
       },
       "recognition": {
@@ -245082,10 +245341,12 @@
       "additional_websites": [],
       "industry": "frontend cloud / developer platform",
       "company_size": {
-        "raw": "11-50",
-        "band": "11-50",
-        "other_reported_values": [],
-        "source": "input_csv",
+        "raw": "862-1,022",
+        "band": "251-1000",
+        "other_reported_values": [
+          "11-50 (input CSV, wrong)"
+        ],
+        "source": "https://www.reveliolabs.com/companies/vercel/employees",
         "verified": false
       },
       "recognition": {
@@ -249531,6 +249792,100 @@
         "careers_url": "https://walletconnect.com/careers",
         "website": "https://walletconnect.com/"
       }
+    },
+    {
+      "id": "wambi",
+      "name": "Wambi",
+      "aliases": [],
+      "website": "https://wambi.org",
+      "additional_websites": [],
+      "industry": "healthcare staff recognition software",
+      "company_size": {
+        "raw": "Unknown",
+        "band": "unknown",
+        "other_reported_values": [],
+        "source": null,
+        "verified": false
+      },
+      "recognition": {
+        "label": null,
+        "source": null,
+        "verified": false
+      },
+      "remote_model": {
+        "value": "fully_remote",
+        "source": "careers page"
+      },
+      "worldwide_hiring": {
+        "status": "likely_region_restricted",
+        "confidence": "medium",
+        "basis": "The company calls its culture remote-based, and its job board gives the United States as the place of its open roles. Each role can still say otherwise; read the posting.",
+        "source_region": "restricted",
+        "location_restriction_notes": [],
+        "source_last_updated": "2026-12-31",
+        "evidence_checked_on": "2026-12-31",
+        "borderless_verified_on": null,
+        "evidence": [
+          {
+            "url": "https://wambi.org/meet-the-team/careers/",
+            "source_name": "Wambi's careers page",
+            "source_type": "company_owned_page",
+            "region_text": "“our diverse, remote-based culture”",
+            "source_updated_at": "2026-12-31",
+            "claim": "Says its culture is remote-based."
+          },
+          {
+            "url": "https://wambi.bamboohr.com/careers",
+            "source_name": "Wambi's job board",
+            "source_type": "company_owned_page",
+            "region_text": "United States",
+            "source_updated_at": "2026-12-31",
+            "claim": "Its open roles give the United States as their location."
+          }
+        ]
+      },
+      "hires_us_citizens": {
+        "value": "Unknown",
+        "source": null,
+        "verified": false
+      },
+      "careers": {
+        "careers_url": "https://wambi.org/meet-the-team/careers/",
+        "other_jobs_urls": [],
+        "ats": {
+          "platform": null,
+          "kind": "company_hosted_page",
+          "detected_from": "jobs_url_domain"
+        },
+        "ats_warning": false
+      },
+      "tech_stack": {
+        "values": [],
+        "source": null,
+        "verified": false
+      },
+      "intelligence": {
+        "engineering_blog": null,
+        "financial_health": null,
+        "growth_potential": null,
+        "headcount_trend": null,
+        "compensation": null,
+        "benefits_notes": null,
+        "hiring_score": null,
+        "open_jobs_count": null,
+        "last_jobs_scan": null,
+        "engineering_culture_links": [],
+        "product_releases": [],
+        "news": []
+      },
+      "data_quality_flags": [],
+      "source_records": [
+        {
+          "source": "Owner request",
+          "url": "https://github.com/ba5eem/borderless/issues/266"
+        }
+      ],
+      "added_via": "owner_request"
     },
     {
       "id": "wand-ai",

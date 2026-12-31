@@ -1,19 +1,20 @@
 {
-  "generated_on": "2026-12-17",
+  "generated_on": "2026-12-31",
   "generated_by": "scanner/src/cli.js discover",
   "note": "open_jobs is the count seen when the board was checked, not a live number.",
   "summary": {
-    "companies": 2329,
-    "with_board": 789,
-    "with_open_jobs": 709,
-    "open_jobs": 40040,
+    "companies": 2333,
+    "with_board": 793,
+    "with_open_jobs": 713,
+    "open_jobs": 40152,
     "careers_page_only": 1049,
     "unreachable": 491,
+    "kept_from_last_check": 0,
     "unverified_guesses": 78,
     "by_platform": {
-      "workable": 69,
+      "workable": 70,
       "lever": 81,
-      "ashby": 248,
+      "ashby": 250,
       "breezy": 15,
       "workday": 39,
       "greenhouse": 213,
@@ -21,17 +22,17 @@
       "teamtailor": 50,
       "gem": 7,
       "rippling": 17,
-      "bamboohr": 22,
+      "bamboohr": 23,
       "pinpoint": 9,
       "smartrecruiters": 9,
       "homerun": 1
     },
     "by_method": {
-      "careers_page": 390,
-      "jobs_url": 224,
+      "careers_page": 391,
+      "jobs_url": 225,
       "manual": 24,
-      "linked_page": 85,
-      "name_probe": 68,
+      "linked_page": 86,
+      "name_probe": 69,
       "homepage": 11
     }
   },
@@ -12516,6 +12517,25 @@
       "careers_page": null,
       "errors": []
     },
+    "hercules": {
+      "name": "Hercules",
+      "checked_on": "2026-12-31",
+      "boards": [
+        {
+          "platform": "ashby",
+          "token": "hercules",
+          "found_via": "name_probe",
+          "evidence": "postings mention \"Hercules\"; mentions hercules.app",
+          "open_jobs": 33
+        }
+      ],
+      "unverified_guesses": [],
+      "careers_page": {
+        "url": "https://hercules.app/careers",
+        "final_url": "https://hercules.app/careers"
+      },
+      "errors": []
+    },
     "herdr": {
       "name": "Herdr",
       "checked_on": "2026-12-17",
@@ -15085,6 +15105,22 @@
       },
       "errors": []
     },
+    "kobotoolbox": {
+      "name": "KoboToolbox",
+      "checked_on": "2026-12-31",
+      "boards": [
+        {
+          "platform": "workable",
+          "token": "kobotoolbox",
+          "found_via": "jobs_url",
+          "evidence": null,
+          "open_jobs": 1
+        }
+      ],
+      "unverified_guesses": [],
+      "careers_page": null,
+      "errors": []
+    },
     "kodex": {
       "name": "Kodex",
       "checked_on": "2026-12-17",
@@ -16216,6 +16252,25 @@
       "careers_page": {
         "url": "https://www.lorum.com/about",
         "final_url": "https://www.lorum.com/about"
+      },
+      "errors": []
+    },
+    "lovable": {
+      "name": "Lovable",
+      "checked_on": "2026-12-31",
+      "boards": [
+        {
+          "platform": "ashby",
+          "token": "lovable",
+          "found_via": "linked_page",
+          "evidence": null,
+          "open_jobs": 72
+        }
+      ],
+      "unverified_guesses": [],
+      "careers_page": {
+        "url": "https://lovable.dev/careers",
+        "final_url": "https://lovable.dev/careers"
       },
       "errors": []
     },
@@ -29863,6 +29918,25 @@
       "careers_page": {
         "url": "https://walletconnect.com/careers",
         "final_url": "https://walletconnect.com/careers"
+      },
+      "errors": []
+    },
+    "wambi": {
+      "name": "Wambi",
+      "checked_on": "2026-12-31",
+      "boards": [
+        {
+          "platform": "bamboohr",
+          "token": "wambi",
+          "found_via": "careers_page",
+          "evidence": null,
+          "open_jobs": 6
+        }
+      ],
+      "unverified_guesses": [],
+      "careers_page": {
+        "url": "https://wambi.org/meet-the-team/careers/",
+        "final_url": "https://wambi.org/meet-the-team/careers/"
       },
       "errors": []
     },

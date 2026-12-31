@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { titleMatcher, employerMatcher, indexRoles, searchRoles, groupKey } from '../../web/opportunities.js';
-import { jobFrom } from '../../web/jobui.js';
+import { jobFrom, isOldNews } from '../../web/jobui.js';
 import { jobKey } from '../../web/tracker.js';
 import { loadBriefs, linkOf, briefOf, resolveLink, lookupFailed, resetBriefs } from '../../web/links.js';
 import { eleveUrl, openInEleve } from '../../web/eleve.js';
@@ -254,4 +254,11 @@ test('no résumé, profile or model output goes into a public report or the serv
   const calls = [];
   await loadBriefs([1, 2], { fetcher: async (u) => { calls.push(u); return { ok: true, json: async () => ({ postings: [] }) }; } });
   assert.deepEqual(calls, ['/api/postings/brief?ids=1,2'], 'only posting ids are sent');
+});
+
+test('old news: a role kept in this browser that was posted long before it turned up (#265)', () => {
+  assert.ok(isOldNews({ posted_on: '2024-10-01', first_seen: '2026-12-16' }));
+  assert.ok(isOldNews({ posted_on: '2024-10-01', first_seen: '2024-10-01', reopened: true, seenAt: '2026-12-20T10:00:00Z' }), 'reopened long after');
+  assert.ok(!isOldNews({ posted_on: '2026-12-01', first_seen: '2026-12-16' }));
+  assert.ok(!isOldNews({ posted_on: null, first_seen: '2026-12-16' }), 'no date: nothing to go by');
 });

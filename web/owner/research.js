@@ -94,6 +94,9 @@ const SCHEMA = {
 
 // ---------- the Claude request for one provider ----------
 
+/** The country a search is made for: the one you are based in, else your citizenship (#255). */
+const seekerCountry = (p) => p?.livesIn || p?.citizenship || '';
+
 /** One provider, one run. → { jobs, usd, usage, model } */
 export async function searchProvider(client, ticket, { searches, livesIn = '', model = HAIKU, token = '' }, { signal } = {}) {
   let url = ticket.url;
@@ -325,7 +328,7 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
         ctl = new AbortController();
         try {
           const searches = t.searchTerms.length ? t.searchTerms : defaultSearches(profile());
-          const r = await searchProvider(client, t, { searches, livesIn: profile()?.livesIn ?? '', model: R.model, token }, { signal: ctl.signal });
+          const r = await searchProvider(client, t, { searches, livesIn: seekerCountry(profile()), model: R.model, token }, { signal: ctl.signal });
           spend(stat, r);
           Object.assign(stat, { ok: true, results: r.jobs.length });
           totals.found += r.jobs.length;
@@ -575,7 +578,7 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
         preview && !running ? previewSection({
           pl: plan(providers, { model: R.model, hasToken: (id) => !!tokens[id] }), model: R.model, modelName: MODELS.find(([m]) => m === R.model)?.[1].split(':')[0],
           base: spentToday(R.spent[today()], providers), cap: R.dailyCap, next: nextRun(R, EVERY[R.every]),
-          searchesFor: (p) => (p.searchTerms.length ? p.searchTerms : defaultSearches(profile())), livesIn: profile()?.livesIn ?? '',
+          searchesFor: (p) => (p.searchTerms.length ? p.searchTerms : defaultSearches(profile())), livesIn: seekerCountry(profile()),
           onRun: () => { preview = false; run({ manual: true }); }, onClose: () => { preview = false; render(); },
         }) : null,
         h('section', null,

@@ -1,5 +1,6 @@
-// First-visit setup (#148): three short, optional steps instead of a long tour. Where you work
-// from, the kind of role you want, and an employer to watch. Each can be skipped, and Skip goes
+// First-visit setup (#148, #256): four short, optional steps instead of a long tour. Where you
+// can be hired (citizenship and languages), the kind of role and your skills, your level and how
+// far below it you would go, and an employer to watch. Each can be skipped, and Skip goes
 // straight to the results; nothing needs an account or a Claude key. The full tour stays one
 // click away under Help (tour.js), and the setup can be run again from there.
 //
@@ -9,6 +10,8 @@
 import { h, num } from './dom.js';
 import * as store from './store.js';
 import { CATEGORIES } from './categories.js';
+import { LEVELS, URGENCY } from './seeker.js';
+import { choice, languageList } from './prefs.js';
 
 /** Employers offered as examples. Never saved unless you choose them. */
 export const SAMPLE_EMPLOYERS = ['gitlab', 'automattic', 'zapier'];
@@ -31,7 +34,9 @@ export const offerSetup = ({ setup, tourSeen, params = '', hash = '' }) => !setu
 export function createSetup(ctx) {
   const dialog = h('dialog', { class: 'settings setup', 'aria-labelledby': 'setup-title' });
   let step = 0, returnTo = null, done = [], query = '';
-  const draft = { livesIn: '', cats: [] };
+  const STEPS = 4;
+  const draft = { citizenship: '', languages: '', cats: [], stack: '', level: '', urgency: '' };
+  const words = (v) => v.split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
 
   // ---------- watching, saved at once so the first watch survives a reload ----------
   const watched = (id) => !!ctx.mine.watch[id];
@@ -65,7 +70,13 @@ export function createSetup(ctx) {
   });
 
   async function saveStep() {
-    if (step === 0 && draft.livesIn.trim()) { await ctx.updateProfile({ livesIn: draft.livesIn.trim() }); done.push('where'); }
+    const pf = ctx.profile?.() ?? {};
+    // A step saves what it shows when it has something, or when it clears something saved before.
+    if (step === 0 && (draft.citizenship.trim() || draft.languages.trim() || pf.citizenship || pf.languages?.length)) {
+      await ctx.updateProfile({ citizenship: draft.citizenship.trim(), languages: words(draft.languages) }); done.push('where');
+    }
+    if (step === 1 && (draft.stack.trim() || pf.stack?.length)) { await ctx.updateProfile({ stack: words(draft.stack) }); done.push('skills'); }
+    if (step === 2 && (draft.level || draft.urgency || pf.level || pf.urgency)) { await ctx.updateProfile({ level: draft.level, urgency: draft.urgency }); done.push('level'); }
     if (step === 1 && draft.cats.length) {
       await ctx.updateProfile({ categories: [...draft.cats] });
       // One role type chosen: show those employers now. Several: Matches and Opportunities use them.
@@ -75,19 +86,21 @@ export function createSetup(ctx) {
   }
   async function next() {
     await saveStep().catch(() => {});
-    if (step < 2) { step++; draw(); } else close('done');
+    if (step < STEPS - 1) { step++; draw(); dialog.querySelector('.setup-body input')?.focus({ preventScroll: true }); } else close('done');
   }
 
   function draw() {
     const C = ctx.companies();
-    const head = h('div', { class: 'shead' }, h('h2', { class: 'h', id: 'setup-title' }, `Get started · ${step + 1} of 3`),
+    const head = h('div', { class: 'shead' }, h('h2', { class: 'h', id: 'setup-title' }, `Get started · ${step + 1} of ${STEPS}`),
       h('button', { class: 'jb', type: 'button', title: 'Skip the setup and go to the results', onclick: () => close('skipped') }, 'Skip'));
+    const text = (id, key, placeholder, attrs = {}) => h('input', { class: 'inp', id, value: draft[key], placeholder, autocomplete: 'off', ...attrs,
+      oninput: (e) => { draft[key] = e.target.value; }, onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); next(); } } });
     let body;
     if (step === 0) {
-      const inp = h('input', { class: 'inp', id: 'su-where', value: draft.livesIn, placeholder: 'e.g. Germany, Brazil, Canada', autocomplete: 'country-name', oninput: (e) => { draft.livesIn = e.target.value; }, onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); next(); } } });
-      body = [h('h3', null, 'Where do you work from?'),
-        h('p', { class: 'mut' }, 'Roles limited to somewhere else are marked as not open to you. Leave it empty and nothing is hidden for where it can be done from.'),
-        h('label', { class: 'fld', for: 'su-where' }, h('span', { class: 'lbl' }, 'Country'), inp)];
+      body = [h('h3', null, 'Where can you be hired?'),
+        h('p', { class: 'mut' }, 'Your citizenship says more than where you happen to be. Roles limited to other countries are marked as not open to you. Leave it empty and nothing is ruled out.'),
+        h('label', { class: 'fld', for: 'su-where' }, h('span', { class: 'lbl' }, 'Citizenship'), text('su-where', 'citizenship', 'e.g. United States, or US, Ireland')),
+        h('label', { class: 'fld', for: 'su-lang' }, h('span', { class: 'lbl' }, 'Languages you work in'), text('su-lang', 'languages', 'e.g. english, spanish', { list: 'su-langs' }), languageList('su-langs'))];
     } else if (step === 1) {
       const count = {};
       for (const c of C) for (const k of Object.keys(c.cats ?? {})) count[k] = (count[k] ?? 0) + 1;
@@ -96,7 +109,14 @@ export function createSetup(ctx) {
         h('p', { class: 'mut' }, 'Pick one or more. Read from job titles, no AI. Pick none for every kind of role.'),
         h('div', { class: 'su-chips', role: 'group', 'aria-label': 'Role types' }, top.map((c) => h('button', { class: 'sg sm' + (draft.cats.includes(c.key) ? ' on' : ''), type: 'button', 'aria-pressed': String(draft.cats.includes(c.key)),
           onclick: () => { draft.cats = draft.cats.includes(c.key) ? draft.cats.filter((k) => k !== c.key) : [...draft.cats, c.key]; draw(); dialog.querySelector(`[data-k="${c.key}"]`)?.focus(); }, 'data-k': c.key },
-        c.label, ' ', h('span', { class: 'm n' }, num(count[c.key] ?? 0)))))];
+        c.label, ' ', h('span', { class: 'm n' }, num(count[c.key] ?? 0))))),
+        h('label', { class: 'fld', for: 'su-stack' }, h('span', { class: 'lbl' }, 'Your skills and tools'), text('su-stack', 'stack', 'e.g. react, postgres, zendesk'))];
+    } else if (step === 2) {
+      body = [h('h3', null, 'Your level, and how far you would go'),
+        h('p', { class: 'mut' }, 'Read from what a job title says; a title that names no level always stays.'),
+        h('div', { class: 'two' },
+          h('div', { class: 'fld' }, h('span', { class: 'lbl' }, 'Your level'), choice('su-level', 'Your level', LEVELS, draft.level, (v) => { draft.level = v; })),
+          h('div', { class: 'fld' }, h('span', { class: 'lbl' }, 'How badly do you need a job?'), choice('su-urgency', 'How badly do you need a job', URGENCY, draft.urgency, (v) => { draft.urgency = v; })))];
     } else {
       const q = query.trim().toLowerCase();
       const found = q ? C.filter((c) => c.name.toLowerCase().includes(q)).slice(0, 6) : [];
@@ -116,10 +136,10 @@ export function createSetup(ctx) {
         h('p', { class: 'mut', role: 'status' }, n ? `${n} on your watchlist.` : 'Nothing on your watchlist yet.')];
     }
     dialog.replaceChildren(h('div', { class: 'sform' }, head,
-      h('section', null, body,
+      h('section', { class: 'setup-body' }, body,
         h('div', { class: 'row su-nav' },
           step ? h('button', { class: 'sg', type: 'button', onclick: () => { step--; draw(); } }, 'Back') : null,
-          h('button', { class: 'sg on', type: 'button', id: 'su-next', onclick: next }, step < 2 ? 'Next' : 'Show results'),
+          h('button', { class: 'sg on', type: 'button', id: 'su-next', onclick: next }, step < STEPS - 1 ? 'Next' : 'Show results'),
           h('span', { class: 'mut hint' }, 'Change any of this later in Preferences. The full tour is under ? Help.')))));
   }
 
@@ -130,7 +150,7 @@ export function createSetup(ctx) {
   function open() {
     const pf = ctx.profile?.() ?? {};
     step = 0; done = []; query = '';
-    draft.livesIn = pf.livesIn ?? ''; draft.cats = [...(pf.categories ?? [])];
+    Object.assign(draft, { citizenship: pf.citizenship ?? '', languages: (pf.languages ?? []).join(', '), cats: [...(pf.categories ?? [])], stack: (pf.stack ?? []).join(', '), level: pf.level ?? '', urgency: pf.urgency ?? '' });
     returnTo = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
     draw();
     if (!dialog.open) dialog.showModal();
@@ -148,7 +168,7 @@ export function createSetup(ctx) {
       h('div', { class: 'shead' }, h('h2', { class: 'h' }, '? Help'), h('button', { class: 'jb', type: 'button', onclick: () => help.close() }, 'Close')),
       h('section', null, h('ul', { class: 'help-list' },
         ctx.startTour ? item('Take the tour', 'About 90 seconds on the real data. Esc leaves it any time.', () => ctx.startTour()) : null,
-        item('Quick setup', 'Where you work, a role and an employer to watch.', () => open())),
+        item('Quick setup', 'Citizenship, languages, the role and level you want, and an employer to watch.', () => open())),
       h('p', { class: 'mut hint' }, 'Borderless checks each employer’s own job board about every hour. More in ', h('a', { href: '/about' }, 'About'), ' and ', h('a', { href: '/privacy' }, 'Privacy'), '.'))));
     help.showModal();
   }

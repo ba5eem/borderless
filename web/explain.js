@@ -4,6 +4,7 @@
 // DOM: the Matches and Opportunities views render what these return.
 
 import { eligibility, textLabel, located, placesOf } from './filters.js';
+import { citizenOf, countryLabel } from './seeker.js';
 import { categoriesOf, CATEGORIES } from './categories.js';
 import { SENIORITY_LABEL, EMPLOYMENT_LABEL, salaryText } from './facts.js';
 
@@ -24,14 +25,15 @@ export function whereReason(label, profile, p = null) {
   const e = eligibility(l, profile);
   const src = labelSource(l);
   const mine = placesOf(profile);
-  const you = profile?.livesIn ? `you work from ${profile.livesIn}` : mine.length ? `your regions are ${mine.join(', ')}` : '';
+  const cit = citizenOf(profile).map(countryLabel).join(' and ');
+  const you = profile?.livesIn ? `you work from ${profile.livesIn}` : cit ? `you are a citizen of ${cit === 'US' ? 'the US' : cit}` : mine.length ? `your regions are ${mine.join(', ')}` : '';
   let text;
   if (l.scope === 'worldwide') text = 'Open worldwide.';
   else if (l.scope === 'unclear') text = 'The posting does not say where you can work from.';
   else if (l.scope === 'onsite_or_hybrid') text = `Office or hybrid${l.regions?.length ? ` in ${l.regions.join(', ')}` : ''}: not remote.`;
-  else if (!located(profile)) text = `Limited to ${placeText(l)} (set your country in ⚙ Preferences to check it).`;
-  else if (e === 'yes') text = `Limited to ${placeText(l)}, which includes where ${you}.`;
-  else if (e === 'maybe') text = `Limited to ${placeText(l)}: counted as maybe because you turned on US-only roles.`;
+  else if (!located(profile)) text = `Limited to ${placeText(l)} (set your citizenship in ⚙ Preferences to check it).`;
+  else if (e === 'yes') text = !profile?.livesIn && cit ? `Limited to ${placeText(l)}, and ${you}. Check whether it also asks you to live there.` : `Limited to ${placeText(l)}, which includes where ${you}.`;
+  else if (e === 'maybe') text = cit ? `Limited to ${placeText(l)}. Your citizenship may let you work there; check whether it also asks you to live there.` : `Limited to ${placeText(l)}: counted as maybe because you turned on US-only roles.`;
   else text = `Limited to ${placeText(l)}; ${you}.`;
   const evidence = src === 'text' ? (p?.location ? `Location: “${p.location}”` : 'No location given.') : l.evidence ? `“${l.evidence}”` : 'The posting does not say.';
   const by = src === 'claude' ? `${SOURCE_TEXT.claude}${l.model ? ` (${l.model}` : ''}${l.confidence ? `${l.model ? ', ' : ' ('}${l.confidence} confidence)` : l.model ? ')' : ''}` : SOURCE_TEXT[src];

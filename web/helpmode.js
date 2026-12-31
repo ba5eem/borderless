@@ -37,6 +37,10 @@ export const HELP = [
     'Open roles now and New roles (30 days) come straight from the job board. Their bars use a log scale so 5 and 50 both read clearly (full at 64 open or 32 new).',
     'Stack fit compares the company’s tech tags with your skills. Consistency counts the observed months in which the company opened at least one role; months nobody could read are left out rather than counted as quiet.',
   ]],
+  ['prepare', '[data-sec="prepare"]', 'When they hire, and what to prepare', [
+    'The bars are roles posted each month, by the date on each posting. A month is marked when the company posted clearly more than is usual for that month across every employer. It is one year of data: something that happened once, not a forecast.',
+    'The ideas are made with fixed rules from what the company hires for, its stack and news, and your Preferences. Claude is asked only if you press its button.',
+  ]],
   ['evidence', '[data-sec="evidence"]', 'Evidence', [
     'Where the claim that this company hires worldwide comes from, with the source’s own date. Sourced = the source says worldwide; Unproven = needs checking; Regional = probably limited to some countries.',
     'Confidence reflects how direct and how recent the source is. It is not a check of the live careers page unless it says so.',
@@ -60,6 +64,10 @@ export const HELP = [
 
 /** Help for a whole view when nothing more specific is under the pointer. */
 export const VIEW_HELP = {
+  ahead: ['Look ahead', [
+    'For a month to come, the employers that posted the most in the same month last year, for them: each month’s share of a company’s year is compared with the usual share of that month across every employer. “Busy month” means at least 1.4 times the usual, and two roles or more.',
+    'There is one year of data, so this shows what happened once. Months before tracking began count only roles still open. Use it to decide what to prepare for, not as a promise that they will hire.',
+  ]],
   trends: ['Trends', [
     'Openings, reopenings and closures Borderless saw on each company’s own job board, month by month. The first read of a board is inventory, never openings.',
     'Each month says whether it was fully observed, partly observed, not scanned, or before tracking: a quiet month and a month nobody looked are different things. Listing counts are not hires or company growth.',
@@ -68,7 +76,7 @@ export const VIEW_HELP = {
   skills: ['Skills', ['Skills, tools and certifications named in your watched employers’ postings. Each counts distinct requisitions (a role reposted with the same title and location counts once), with the sentence it came from. Below a minimum sample it says the evidence is insufficient instead of drawing a pattern.']],
   watchlist: ['Watchlist', ['What changed at each employer you watch since you last marked it read: new and reopened roles, changes in its hiring evidence, news, gaps in coverage and follow-ups. Worked out in this browser from the public data.']],
   opportunities: ['Opportunities', ['Open roles across every employer, searchable by title. Only remote roles are listed; where each can be done from is read from the posting.']],
-  matches: ['✦ Matches', ['Roles filtered by your Preferences (role types, title words, where you work). With a Claude key, Claude also reads each posting and scores it against your profile, with the reasons.']],
+  matches: ['✦ Matches', ['Roles filtered by your Preferences (role types, title words, citizenship, languages, level). With a Claude key, Claude also reads each posting and scores it against your profile, with the reasons.']],
   applications: ['Applications', ['Roles you saved, are preparing, applied to and need to follow up on. Kept in this browser only.']],
 };
 

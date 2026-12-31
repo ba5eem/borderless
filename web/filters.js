@@ -2,6 +2,7 @@
 // turn a job's worldwide label into "can this person apply" (PROJECT.md §15.4 step 2).
 
 import { categoriesOf, CATEGORIES } from './categories.js';
+import { citizenOf, countryNames, isUSCitizen, unsuited } from './seeker.js';
 
 export const DEFAULT_PROFILE = {
   about: '',                       // pasted résumé summary: experience, strengths, what you want
@@ -9,7 +10,11 @@ export const DEFAULT_PROFILE = {
   categories: [],                  // role categories you want (categories.js); none = every kind of role
   include: [],                     // extra words a title must contain one of; none = no word check
   exclude: ['intern', 'internship', 'working student'],
-  livesIn: '',                     // country you work from, e.g. "Germany"; unset = nothing is ruled out by place
+  citizenship: '',                 // countries you are a citizen of, e.g. "United States, Ireland" (#255); unset = nothing is ruled out by place
+  livesIn: '',                     // country you are based in, if you stay in one; empty for nomads
+  languages: [],                   // languages you work in; a title that names another one is left out
+  level: '',                       // junior | mid | senior | lead (seeker.js); unset = every level
+  urgency: '',                     // choosy | open | any: how far below your level to look
   regions: [],                     // more regions you can be hired in; the country's own regions are added (regionsFor)
   where: { mode: 'worldwide', us: false, home: false, unstated: false }, // the Where filter (whereShows)
   scoreUnclear: true,              // also score roles whose location the posting doesn't state
@@ -18,7 +23,7 @@ export const DEFAULT_PROFILE = {
 const norm = (s) => (s ?? '').toLowerCase();
 
 // Location is opt-in (issue #129): a fresh profile assumes no country or region, so nothing is
-// hidden by place until you say where you work from. Profiles saved with the old default, which
+// hidden by place until you say your citizenship or where you are based. Profiles saved with the old default, which
 // assumed APAC, are moved to the neutral one; regions you typed yourself are kept.
 const OLD_DEFAULT_REGIONS = ['worldwide', 'anywhere', 'global', 'apac', 'asia', 'asia pacific', 'southeast asia'];
 export function upgradeProfile(p) {
@@ -54,11 +59,18 @@ export function regionsFor(country) {
   const c = (country ?? '').trim().toLowerCase();
   return c ? COUNTRY_REGIONS.find(([re]) => re.test(c))?.[1] ?? [] : [];
 }
-/** Where you can be hired from: your country, its regions and any regions you added. */
-export function placesOf(profile) {
+const clean = (list) => [...new Set(list)].filter((m) => m && !BROAD.has(m));
+/** Where you are: the country you are based in, its regions and any regions you added. */
+function basedIn(profile) {
   const lives = norm(profile?.livesIn).trim();
-  return [...new Set([lives, ...regionsFor(lives), ...(profile?.regions ?? []).map((r) => norm(r).trim())])].filter((m) => m && !BROAD.has(m));
+  return clean([lives, ...regionsFor(lives), ...(profile?.regions ?? []).map((r) => norm(r).trim())]);
 }
+/** Where you can be hired from: the countries you are a citizen of and where you are (#255). */
+export function placesOf(profile) {
+  return clean([...citizenOf(profile).flatMap((c) => [...countryNames(c), ...regionsFor(c)]), ...basedIn(profile)]);
+}
+/** The places an "except" rules you out by: where you are based, or your citizenship when that is all you gave. */
+const excludedBy = (profile) => (norm(profile?.livesIn).trim() ? basedIn(profile) : placesOf(profile));
 /** Whether the profile says anything about where you are. */
 export const located = (profile) => placesOf(profile).length > 0;
 const words = (list) => list.map((w) => w.trim().toLowerCase()).filter(Boolean);
@@ -75,6 +87,7 @@ export function passesCodeFilter(p, profile) {
   }
   if (inc.length && !inc.some((w) => has(title, w))) return false;
   if (exc.some((w) => has(title, w))) return false;
+  if (unsuited(p.title, profile)) return false;
   if (p.workplace === 'onsite' || p.workplace === 'hybrid') return false;
   const loc = norm(p.location);
   if (/\b(on-?site|in[- ]office|hybrid)\b/.test(loc)) return false;
@@ -97,20 +110,25 @@ export function eligibility(label, profile) {
   // No country or region set: a place limit is shown, not used to rule the role out (#129).
   if (!located(profile)) return 'maybe';
   const regions = (label.regions ?? []).map(norm);
-  const mine = placesOf(profile);
-  const lives = norm(profile.livesIn).trim();
+  const mine = placesOf(profile), out = excludedBy(profile);
   const matchesRegion = (r, m) => has(r, m) || (!AMBIGUOUS_REV.has(r) && has(m, r));
+  // A citizen may work there, but a role can still ask you to live there: maybe, once you have
+  // said you are based somewhere else.
+  const here = norm(profile.livesIn).trim() ? basedIn(profile) : mine;
+  let byPassport = false;
   for (const r of regions) {
     if (EXCLUDE_SPLIT.test(r)) {
       const [inc, exc] = r.split(EXCLUDE_SPLIT);
-      if (exc && ((lives && has(exc, lives)) || mine.some((m) => has(exc, m)))) return 'no';
+      if (exc && out.some((m) => has(exc, m))) return 'no';
       // "Worldwide except X" is open to everyone else.
       if (inc && (/\b(worldwide|anywhere|global)\b/.test(inc) || mine.some((m) => matchesRegion(inc.trim(), m)))) return 'yes';
       continue;
     }
     // Whole words only: "us" must not match inside "australia".
-    if (mine.some((m) => matchesRegion(r, m))) return 'yes';
+    if (here.some((m) => matchesRegion(r, m))) return 'yes';
+    if (mine.some((m) => matchesRegion(r, m))) byPassport = true;
   }
+  if (byPassport) return 'maybe';
   if (whereOf(profile).us && regions.some((r) => !EXCLUDE_SPLIT.test(r) && US.test(r))) return 'maybe';
   return 'no';
 }
@@ -132,7 +150,7 @@ const LIMITED_SCOPES = new Set(['regional', 'single_country', 'regions']);
  * owner's: a role that says "France only" in its text is not worldwide.
  *   worldwide: open from anywhere (or "worldwide except" places that are not yours)
  *   unstated:  the posting does not say where it can be done from
- *   home:      limited to places that include where you work from (⚙ Preferences)
+ *   home:      limited to places that include a country you are a citizen of, or where you are
  *   us:        limited to the United States or North America
  *   elsewhere: limited to other countries or regions, or excludes yours
  *   office:    office or hybrid
@@ -148,14 +166,13 @@ export function reachKind(job, profile) {
   if (LIMITED_SCOPES.has(l.scope)) places.push(...(l.regions ?? []).map((r) => norm(r).trim()).filter(Boolean));
   if (limit?.where && !owner) places.push(...norm(limit.where).split(/,\s*/).filter(Boolean));
   if (!places.length) return l.scope === 'worldwide' ? 'worldwide' : LIMITED_SCOPES.has(l.scope) ? 'elsewhere' : 'unstated';
-  const mine = placesOf(profile);
-  const lives = norm(profile?.livesIn).trim();
+  const mine = placesOf(profile), out = excludedBy(profile);
   const matches = (r) => mine.some((m) => has(r, m) || (!AMBIGUOUS_REV.has(r) && has(m, r)));
   let open = 0, home = false, us = false;
   for (const r of places) {
     if (EXCLUDE_SPLIT.test(r)) {
       const [inc, exc] = r.split(EXCLUDE_SPLIT);
-      if (exc && ((lives && has(exc, lives)) || mine.some((m) => has(exc, m)))) return 'elsewhere';
+      if (exc && out.some((m) => has(exc, m))) return 'elsewhere';
       if (OPEN_WORDS.test(inc ?? '')) { open++; continue; }
       if (inc && matches(inc.trim())) home = true;
       else if (inc && US_PLACE.test(inc)) us = true;
@@ -169,17 +186,20 @@ export function reachKind(job, profile) {
   return home ? 'home' : us ? 'us' : 'elsewhere';
 }
 
+/** Whether roles limited to your own countries show. For a US citizen the US-only switch is the same one (#255). */
+export const homeOn = (profile) => { const w = whereOf(profile); return w.home || (w.us && isUSCitizen(profile)); };
+
 /** Whether the Where filter shows a role of this kind. Office roles go by the remote-only toggles. */
 export function whereShows(kind, profile) {
   const w = whereOf(profile);
   if (w.mode === 'anywhere' || kind === 'worldwide' || kind === 'office') return true;
-  return (kind === 'unstated' && w.unstated) || (kind === 'us' && w.us) || (kind === 'home' && w.home);
+  return (kind === 'unstated' && w.unstated) || (kind === 'us' && w.us) || (kind === 'home' && homeOn(profile));
 }
 
 /** The Where filter in words, for counts and notes. */
 export const WHERE_KINDS = {
   us: 'US-only',
-  home: 'limited to where you live',
+  home: 'limited to your own countries',
   elsewhere: 'limited to other countries or regions',
   unstated: 'not saying where',
 };
@@ -205,7 +225,7 @@ export function textLabel(p) {
 export function worthScoring(label, profile) {
   const e = eligibility(label, profile);
   if (e === 'yes') return true;
-  if (e === 'maybe') return label.scope === 'unclear' || !located(profile) ? profile.scoreUnclear : whereOf(profile).us;
+  if (e === 'maybe') return label.scope === 'unclear' || !located(profile) ? profile.scoreUnclear : whereOf(profile).us || homeOn(profile);
   return false;
 }
 
@@ -233,7 +253,9 @@ export function fitExcerpt(text, max = 6000) {
 
 /** A short stable hash of the profile parts that change fit scores. */
 export async function profileHash(profile) {
-  const basis = JSON.stringify([profile.about.trim(), [...profile.stack].sort(), norm(profile.livesIn), false, /* was usAuthorized: kept so earlier scores stay current */ ...(profile.categories?.length ? [[...profile.categories].sort()] : [])]);
+  const basis = JSON.stringify([profile.about.trim(), [...profile.stack].sort(), norm(profile.livesIn), false, /* was usAuthorized: kept so earlier scores stay current */ ...(profile.categories?.length ? [[...profile.categories].sort()] : []),
+    // Later parts are named and only there once set, so scores made before them stay current.
+    ...['citizenship', 'languages', 'level', 'urgency'].filter((k) => profile[k]?.length).map((k) => `${k}:${[profile[k]].flat().map(norm).sort().join(',')}`)]);
   const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(basis));
   return [...new Uint8Array(buf)].slice(0, 8).map((b) => b.toString(16).padStart(2, '0')).join('');
 }

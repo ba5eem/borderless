@@ -27,6 +27,7 @@ export const VIEWS = [
   ['rank', 'Ranking', 'Companies as bars: open roles now, and how many are new in 30 days'],
   ['types', 'Role types', 'Open roles per role type across the companies shown'],
   ['cards', 'Cards', 'One card per company with its last 12 months'],
+  ['ahead', 'Look ahead', 'Pick a month to come: who posted the most then, so you can prepare in time'],
 ];
 
 export function createViews({ select, isWatched, selected, more, monthLabel, evidence = null }) {

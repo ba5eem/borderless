@@ -11,7 +11,7 @@
 import { h, fmtDay, num } from './dom.js';
 import * as store from './store.js';
 import { sourceInfo } from './sources.js';
-import { freshClass, ageText, factChips, jobActions, appliedBefore, isRemoteRole } from './jobui.js';
+import { freshClass, ageText, factChips, jobActions, appliedBefore, isRemoteRole, isOldNews } from './jobui.js';
 import { reachKind, whereShows } from './filters.js';
 import { whereTally, whereControl, whereNote } from './where.js';
 import { dedupeKeys, canonicalLink, pruneSources } from './dedupe.js';
@@ -142,7 +142,7 @@ export function createNewJobs({ busy = () => false, companyName, selectCompany, 
     // Already here from any source, Borderless's own postings included (those win: they are
     // public and tracked), by requisition ID or link: not added again.
     const known = new Set([...N.extra, ...N.recent, ...N.postings].flatMap(keysOf));
-    const fresh = list.filter((p) => !keysOf(p).some((k) => known.has(k)));
+    const fresh = list.filter((p) => !isOldNews(p) && !keysOf(p).some((k) => known.has(k)));
     if (!fresh.length) return 0;
     N.extra = [...fresh, ...N.extra];
     renderButton();
@@ -247,7 +247,7 @@ export function createNewJobs({ busy = () => false, companyName, selectCompany, 
       const old = await store.get('kv', OLD_KEY).catch(() => undefined);
       if (Number.isSafeInteger(old)) N.legacy = old;
     }
-    N.recent = Array.isArray(recent) ? recent : [];
+    N.recent = (Array.isArray(recent) ? recent : []).filter((p) => !isOldNews(p)); // kept before #265
     await pruneExpired();
     renderButton();
     await check();
