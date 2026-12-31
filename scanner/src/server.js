@@ -21,6 +21,7 @@ import { createAuth, sessionCookie, cookieName, readCookie, rateLimiter } from '
 import { createAdmin, BadInput, NotFound, Conflict } from './admin.js';
 import { ScanBusy } from './scan.js';
 import { isPrivateIp } from './http.js';
+import { createMcp, MCP_BODY_LIMIT } from './mcp-server.js';
 import { createReports, Unavailable } from './reports.js';
 
 const WEB_DIR = process.env.WEB_DIR || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'web');
@@ -219,10 +220,11 @@ export function webBuild(dir) {
   return hash.digest('base64url').slice(0, 12);
 }
 
-export function createServer(db, { webDir = WEB_DIR, auth = createAuth(db), admin = createAdmin(db), research = createResearch(db, { admin }), reports = createReports(db), reportLimit = rateLimiter({ limit: 40, windowMs: 60 * 60_000 }), secureCookie = process.env.COOKIE_SECURE !== '0', authLimit = rateLimiter({ limit: 10, windowMs: 15 * 60_000 }) } = {}) {
+export function createServer(db, { webDir = WEB_DIR, auth = createAuth(db), admin = createAdmin(db), research = createResearch(db, { admin }), reports = createReports(db), reportLimit = rateLimiter({ limit: 40, windowMs: 60 * 60_000 }), secureCookie = process.env.COOKIE_SECURE !== '0', authLimit = rateLimiter({ limit: 10, windowMs: 15 * 60_000 }), mcpLimit = rateLimiter({ limit: 60, windowMs: 60_000 }) } = {}) {
   const pulse = pulseCache();
   const openList = openCache();
   const labels = labelsCache();
+  const mcp = createMcp(db, { pulse, openList });
   const cookie = cookieName(secureCookie);
   const files = staticFiles(path.resolve(webDir));
   const build = webBuild(path.resolve(webDir));
@@ -264,6 +266,17 @@ export function createServer(db, { webDir = WEB_DIR, auth = createAuth(db), admi
     let m;
     try {
       if (p.startsWith('/api/auth/') || p.startsWith('/api/admin/') || (p.startsWith('/api/research/') && p !== '/api/research/public') || p === '/api/reports' || p === '/api/issues') return await ownerRoutes(req, p, send);
+      if (p === '/mcp') {
+        // MCP for AI apps (#298). They send no Origin; a web page of another site is refused.
+        const rpcError = (code, message) => ({ jsonrpc: '2.0', id: null, error: { code, message } });
+        if (req.method !== 'POST') { res.setHeader('allow', 'POST'); return send(405, rpcError(-32000, 'This is an MCP server: send JSON-RPC with POST. See /features#mcp.')); }
+        if (req.headers.origin && !sameOrigin(req, secureCookie)) return send(403, rpcError(-32000, 'cross-site request refused'));
+        if (!mcpLimit(clientIp(req))) { res.setHeader('retry-after', '60'); return send(429, rpcError(-32000, 'Too many requests. Wait a minute.')); }
+        let msg;
+        try { msg = await readJson(req, MCP_BODY_LIMIT); } catch (e) { if (e instanceof HttpError) return send(e.status, rpcError(-32700, e.message)); throw e; }
+        const { status, body } = await mcp(msg, req.headers);
+        return send(status, body ?? '');
+      }
       if (req.method !== 'GET' && req.method !== 'HEAD') return send(405, { error: 'method not allowed' });
       if (p === '/health') {
         const h = await health(db);
