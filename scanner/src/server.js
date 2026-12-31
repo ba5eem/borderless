@@ -193,6 +193,7 @@ function staticFiles(dir) {
       etag: '"' + crypto.createHash('sha1').update(body).digest('base64url').slice(0, 16) + '"',
       immutable: rel.startsWith('fonts/'),
       ownerOnly: full.startsWith(ownerDir),
+      lost: full === path.join(dir, '404.html'),
     };
     cache.set(full, f);
     return f;
@@ -262,6 +263,12 @@ export function createServer(db, { webDir = WEB_DIR, auth = createAuth(db), admi
       if (setCookie) headers['set-cookie'] = setCookie;
       res.writeHead(code, headers);
       res.end(req.method === 'HEAD' ? undefined : out);
+    };
+    // A person who followed a dead link gets the 404 page; a missing script, picture or tool's
+    // request gets one line of text. Owner-only files answer the same way as files that are not there.
+    const notFound = () => {
+      const page = /\btext\/html\b/.test(req.headers.accept ?? '') ? files('/404.html') : null;
+      return page ? send(404, page.body, { type: page.type, gz: page.gz }) : send(404, 'Not found\n', { type: 'text/plain; charset=utf-8' });
     };
     const p = url.pathname;
     let m;
@@ -356,11 +363,11 @@ export function createServer(db, { webDir = WEB_DIR, auth = createAuth(db), admi
       // the URL gets around it. Without an owner session those files do not exist.
       if (f?.ownerOnly) {
         const session = await auth.session(readCookie(req.headers.cookie, cookie));
-        if (session?.role !== 'owner') return send(404, 'Not found\n', { type: 'text/plain; charset=utf-8' });
+        if (session?.role !== 'owner') return notFound();
         return send(200, f.body, { type: f.type, gz: f.gz, cache: 'private, no-store' });
       }
-      if (f) return send(200, f.body, { type: f.type, etag: f.etag, gz: f.gz, cache: f.immutable ? 'public, max-age=31536000, immutable' : 'no-cache' });
-      return send(404, 'Not found\n', { type: 'text/plain; charset=utf-8' });
+      if (f && !f.lost) return send(200, f.body, { type: f.type, etag: f.etag, gz: f.gz, cache: f.immutable ? 'public, max-age=31536000, immutable' : 'no-cache' });
+      return notFound();
     } catch (err) {
       if (err instanceof HttpError) return send(err.status, { error: err.message });
       if (err instanceof BadInput) return send(400, { error: err.message });

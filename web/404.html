@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Page not found · Borderless</title>
+<meta name="robots" content="noindex">
+<!-- Served at whatever address was missing, however deep, so every link here starts with "/". -->
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="preload" href="/fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/pages.css">
+<link rel="stylesheet" href="/lost.css">
+<link rel="stylesheet" href="/themes.css">
+<script src="/theme.js"></script>
+<script type="module" src="/version.js"></script>
+<script type="module" src="/lost.js"></script>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="/">BORDERLESS <span>PULSE</span></a>
+  <nav aria-label="Site">
+    <a href="/features">Features</a>
+    <a href="/visualize">Visuals</a>
+    <a href="/quality">Quality</a>
+    <a href="/loops">Loops</a>
+    <a href="/wiring">Wiring</a>
+    <a href="/about">About</a>
+    <a href="/privacy">Privacy</a>
+    <a href="/terms">Terms</a>
+    <a href="https://github.com/ba5eem/borderless">Source</a>
+    <a class="open" href="/">Open the app</a>
+  </nav>
+</header>
+<main class="lost">
+  <div class="lost-say">
+    <p class="kicker">404 · Page not found</p>
+    <h1>You found the one place nobody’s hiring.</h1>
+    <p class="lede">There is no page at <span id="lost-path">this address</span>.<span id="lost-hint" hidden> It must be out there somewhere, though. Turn the globe and follow the pulse.</span></p>
+    <div class="cta">
+      <a class="btn on" href="/">See who is hiring</a>
+      <button class="btn" id="lost-show" type="button" hidden>Show me where it is</button>
+    </div>
+  </div>
+  <div class="lost-map" id="lost-map" hidden>
+    <canvas id="lost-globe" tabindex="0" role="application" aria-label="Globe. Turn it with the arrow keys to find the missing page." aria-describedby="lost-word"></canvas>
+    <div class="lost-pulse">
+      <canvas id="lost-trace" aria-hidden="true"></canvas>
+      <p id="lost-word" role="status"></p>
+    </div>
+  </div>
+</main>
+
+<footer class="foot">
+  <span>Borderless · free · no tracking · open source</span>
+  <a href="/features">Features</a>
+  <a href="/visualize">Visuals</a>
+  <a href="/quality">Quality</a>
+  <a href="/loops">Loops</a>
+  <a href="/wiring">Wiring</a>
+  <a href="/about">About</a>
+  <a href="/privacy">Privacy</a>
+  <a href="/terms">Terms</a>
+  <a href="https://github.com/ba5eem/borderless">Source on GitHub</a>
+  <span class="by">Built by <a href="https://cyclebyte.dev">Cyclebyte</a> · <a href="https://baseem.dev">Hire me</a></span>
+  <span class="ver" data-version></span>
+</footer>
+</body>
+</html>

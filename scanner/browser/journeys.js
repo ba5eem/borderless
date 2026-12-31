@@ -821,6 +821,23 @@ journey('accessibility: the main views and the plain pages pass the automatic ch
   await accessible(phone, 'the phone matrix');
 });
 
+journey('a dead link: the 404 page hides an island to find, by hand or shown', async () => {
+  const { page } = await app({ kv: RETURNING }); // not clean(): the browser logs the 404 itself
+  assert.equal((await page.goto(`${fx.base}/jobs/long-gone`)).status(), 404);
+  await page.getByText('/jobs/long-gone').waitFor();
+  const word = page.getByRole('status');
+  await word.getByText('Drag the globe').waitFor();
+  await page.getByRole('application').press('ArrowRight');
+  await word.getByText(/pulse/).waitFor();
+  await accessible(page, 'the 404 page');
+  await page.getByRole('button', { name: 'Show me where it is' }).click();
+  await word.getByText(/404 Island/).waitFor();
+  await page.getByRole('button', { name: 'Lose it again' }).click();
+  await word.getByText('Drag the globe').waitFor();
+  await page.getByRole('link', { name: 'See who is hiring' }).click();
+  await page.locator('button.rn').first().waitFor();
+});
+
 journey('employers with nothing open are left out, said, and one click away (#261); sort by smallest (#258)', async () => {
   const { page, problems } = await app({ kv: RETURNING });
   const names = () => page.locator('button.rn').allInnerTexts();
