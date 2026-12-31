@@ -9,4 +9,7 @@ export -p | grep -E ' (DATABASE_URL|SCAN_TZ|TZ|JOB_BOARDS_FILE|COMPANY_LINKS_FIL
 chown node /etc/borderless.env
 rm -f /etc/crontabs/root
 cp /app/deploy/docker/crontab /etc/crontabs/node
+# autodeploy.sh waits for a line that starts with "Synced " in this log before it calls a deploy good.
+# Compose starts this container only after `migrate` ended well, and the sync is its last step.
+echo "Synced by the migrate service; the scheduler starts"
 exec crond -f -l 2

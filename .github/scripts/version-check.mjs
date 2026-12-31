@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // A pull request that changes the app must bump its version exactly one step from the base
-// branch's: MAJOR when it breaks saved data or links, MINOR for features, PATCH for fixes
+// branch's: MAJOR when it breaks saved data or links, MINOR for something new that a
+// job seeker would use, PATCH for everything else
 // (docs/RELEASE.md). Run with the base commit: node .github/scripts/version-check.mjs <base-sha>.
 // Changes to tests, docs, CI or the iOS app (which has its own version) need no bump.
 

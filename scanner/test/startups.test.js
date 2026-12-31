@@ -88,3 +88,12 @@ test('a dead careers link falls back on the others on the company’s own site, 
   assert.deepEqual(careersPages(c), ['https://acme.com/careers', 'https://careers.acme.com/', 'https://www.acme.com']);
   assert.deepEqual(careersPages({ website: 'https://a.com' }), ['https://a.com']);
 });
+
+test('the cron container writes the line that autodeploy.sh waits for, once migrate has ended well', () => {
+  const read = (f) => fs.readFileSync(new URL(`../../deploy/docker/${f}`, import.meta.url), 'utf8');
+  const wanted = read('autodeploy.sh').match(/docker logs "\$CRON" 2>&1 \| grep '\^([^']+)'/)?.[1];
+  assert.ok(wanted, 'autodeploy.sh looks for a line in the log of cron');
+  const cron = read('entrypoint-cron.sh').split('\n');
+  assert.ok(cron.findIndex((l) => l.startsWith(`echo "${wanted}`)) > 0, `no line starting with "${wanted}": every deploy would be undone`);
+  assert.match(read('docker-compose.yml').split(/^ {2}cron:/m)[1], /^\s+migrate: \{ condition: service_completed_successfully \}/m);
+});
