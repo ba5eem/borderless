@@ -878,7 +878,7 @@ journey('issue from the keyboard: ⌥⇧P picks, Enter is done, Enter files (#25
   await bar.waitFor();
   await page.keyboard.press('Escape');
   await d.waitFor();
-  clean(problems);
+  clean(problems, NO_CAMERA);
 });
 
 journey('Research is in plain sight for the owner, with HiringCafe, and says so when it cannot load (#254)', async () => {
