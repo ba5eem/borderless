@@ -168,8 +168,9 @@
     <div>
       <h2>What stayed JavaScript.</h2>
       <ul class="sc-list">
-        <li><b>Two files the browser runs before anything else.</b> The theme and the version number, a few lines each.</li>
+        <li><b>Two small files.</b> The theme, which runs before the first paint, and the version number, which the deploy script and the checks read as text.</li>
         <li><b>The two files that start the server and the scanner.</b> Timers, Docker and the deploy script call them by name. They only load the TypeScript.</li>
+        <li><b>The small MCP package and the design mockups.</b> They are not part of the server or the web app.</li>
         <li><b>Build scripts and other people’s code.</b> The libraries in <code>web/vendor</code> got type descriptions, not edits.</li>
       </ul>
     </div>

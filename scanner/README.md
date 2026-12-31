@@ -35,7 +35,7 @@ Hand-checked corrections go in `data/job_board_overrides.json`:
 
 Re-run `discover --only <ids>` for those companies to apply them.
 
-Supported boards: Greenhouse, Lever, Ashby, Workable, Recruitee, SmartRecruiters, Breezy HR, Teamtailor (including custom domains), Workday, Rippling, BambooHR, Pinpoint, Gem and Homerun. Each adapter in `src/ats/index.js` turns its feed into one posting shape:
+Supported boards: Greenhouse, Lever, Ashby, Workable, Recruitee, SmartRecruiters, Breezy HR, Teamtailor (including custom domains), Workday, Rippling, BambooHR, Pinpoint, Gem and Homerun. Each adapter in `src/ats/index.ts` turns its feed into one posting shape:
 
 - `externalId`
 - `title`
@@ -101,7 +101,8 @@ Safeguards:
 ## Web server and public API (milestones 3 to 5)
 
 ```bash
-DATABASE_URL=postgres://… PORT=3000 node src/server.js   # serves ../web and the API on 127.0.0.1
+npm run build:web                                        # after each change in ../web (or: node ../scripts/build-web.mjs --watch)
+DATABASE_URL=postgres://… PORT=3000 node src/server.js   # serves ../dist/web and the API on 127.0.0.1
 ```
 
 Everything is public and read-only. Nothing about a visitor is read or stored; the Pulse app keeps
@@ -210,6 +211,6 @@ Playwright is not a dependency of the scanner. Install it once, globally, at the
 npm install -g playwright@1.63.0 && npx playwright install chromium
 ```
 
-A failed journey leaves a screenshot of each of its pages in `JOURNEY_ARTIFACTS`, if set. To look at the fixture yourself, seed an empty database with `npm run seed:fixture` and start the server on it.
+A failed journey leaves a screenshot of each of its pages in `JOURNEY_ARTIFACTS`, if set. To look at the fixture yourself, seed an empty database with `npm run seed:fixture`, run `npm run build:web` and start the server on it.
 
 **CI** (`.github/workflows/test.yml`, every push and pull request): `npm ci`, the type check and the suite on Node 22 and 24 with PostgreSQL 16, a clean migrate of an empty database (twice: the second run changes nothing), an upgrade from the previous commit's schema (`.github/scripts/upgrade-check.sh`: migrated and seeded by the old code, migrated forward by the new, then read through the API), and the browser journeys. Each job publishes its run, failure and skip counts to the job summary and fails if any test was skipped (`.github/scripts/test-summary.mjs`).

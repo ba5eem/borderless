@@ -117,6 +117,24 @@ backup / Import backup moves them between browsers (a restore shows a preview fi
 sudo bash /opt/borderless/deploy/update.sh
 ```
 
+**Once, when the server still runs a version before 1.7.3** (JavaScript): the update script it has does not build the
+web app, so the site would stay down. Check that `node --version` is 22.18 or newer (`apt-get update && apt-get install nodejs`
+if not), then start the new script instead (`main` stands for the branch the server follows):
+
+```bash
+sudo git -C /opt/borderless fetch origin main
+```
+
+```bash
+sudo git -C /opt/borderless show FETCH_HEAD:deploy/update.sh | sudo tee /root/borderless-update.sh >/dev/null
+```
+
+```bash
+sudo bash /root/borderless-update.sh
+```
+
+If the old script was run already, running `deploy/update.sh` again repairs it. Docker installs need none of this.
+
 ```bash
 systemctl list-timers 'borderless-*'
 ```

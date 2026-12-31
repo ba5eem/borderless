@@ -13,11 +13,19 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-before="$(git -C "$APP_DIR" rev-parse --short HEAD)"
+# Checked before the code changes, so a Node that is too old leaves the running version alone.
+node -e 'const [a, b] = process.versions.node.split(".").map(Number); process.exit(a > 22 || (a === 22 && b >= 18) ? 0 : 1)' \
+  || { echo "Node 22.18 or newer is needed (this is $(node --version)): apt-get update && apt-get install nodejs" >&2; exit 1; }
+
+# The commit to go back to if this one does not build. Set already when the script has restarted itself (below).
+old="${BORDERLESS_UPDATE_FROM:-$(git -C "$APP_DIR" rev-parse HEAD)}"
 git -C "$APP_DIR" fetch -q origin "$BRANCH"
 git -C "$APP_DIR" checkout -q -B "$BRANCH" FETCH_HEAD
-after="$(git -C "$APP_DIR" rev-parse --short HEAD)"
-echo "Code: $before -> $after ($BRANCH)"
+# The new code may come with a new update.sh. bash would go on with the old text, so start the new one.
+if [ -z "${BORDERLESS_UPDATE_FROM:-}" ] && ! git -C "$APP_DIR" diff --quiet "$old" HEAD -- deploy/update.sh; then
+  BORDERLESS_UPDATE_FROM="$old" exec bash "$APP_DIR/deploy/update.sh" --branch "$BRANCH"
+fi
+echo "Code: ${old:0:7} -> $(git -C "$APP_DIR" rev-parse --short HEAD) ($BRANCH)"
 
 # Owner sign-in (milestone 6). Fill these in by hand: sudoedit /etc/borderless/borderless.env
 for key in ADMIN_EMAIL MAIL_FROM RESEND_API_KEY; do
@@ -30,10 +38,14 @@ grep -q "^GITHUB_TOKEN=" "$ENV_FILE" || echo "GITHUB_TOKEN=" >> "$ENV_FILE"
 DATA_DIR=/var/lib/borderless
 grep -q "^COMPANY_LINKS_FILE=" "$ENV_FILE" || echo "COMPANY_LINKS_FILE=$DATA_DIR/company_links.json" >> "$ENV_FILE"
 [ -f "$DATA_DIR/company_links.json" ] || install -o borderless -g borderless -m 0640 "$APP_DIR/data/company_links.json" "$DATA_DIR/company_links.json"
-node -e 'const [a, b] = process.versions.node.split(".").map(Number); process.exit(a > 22 || (a === 22 && b >= 18) ? 0 : 1)' \
-  || { echo "Node 22.18 or newer is needed (this is $(node --version)): apt-get update && apt-get install nodejs" >&2; exit 1; }
 # The compiler is a dev dependency: it builds the web app, then goes.
-(cd "$APP_DIR/scanner" && npm ci --ignore-scripts --no-audit --no-fund && npm run --silent build:web && npm prune --omit=dev --ignore-scripts --no-audit --no-fund)
+install_code() { (cd "$APP_DIR/scanner" && npm ci --ignore-scripts --no-audit --no-fund && npm run --silent --if-present build:web && npm prune --omit=dev --ignore-scripts --no-audit --no-fund); }
+if ! install_code; then
+  echo "The new version does not install or build. Going back to ${old:0:7}." >&2
+  git -C "$APP_DIR" reset -q --hard "$old"
+  install_code || echo "Going back failed too: see the messages above." >&2
+  exit 1
+fi
 sudo -u borderless bash -c "set -a; . $ENV_FILE; cd $APP_DIR/scanner && node src/cli.js migrate && node src/cli.js sync"
 
 # Unit files may have changed too.

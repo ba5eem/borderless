@@ -8,7 +8,7 @@ const lines = CATEGORIES.map((c) => {
   if (c.re.source.includes('"#')) throw new Error(`cannot embed ${c.key}`);
   return `    .init(key: "${c.key}", label: "${c.label}", pattern: #"${c.re.source}"#),`;
 });
-writeFileSync(new URL('../BorderlessPulse/Categories.swift', import.meta.url), `// Generated from web/categories.js by ios/scripts/gen-categories.mjs. Do not edit by hand.
+writeFileSync(new URL('../BorderlessPulse/Categories.swift', import.meta.url), `// Generated from web/categories.ts by ios/scripts/gen-categories.mjs. Do not edit by hand.
 import Foundation
 
 struct RoleCategory: Identifiable, Hashable {

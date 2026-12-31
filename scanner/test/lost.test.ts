@@ -3,6 +3,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import type { AddressInfo } from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import { buildWeb } from '../../scripts/build-web.mjs';
 import { createServer } from '../src/server.ts';
 import { encloses } from '../../web/globe.ts';
 import { SPOTS, FOUND, apart, islandAt, strength } from '../../web/lost.ts';
@@ -12,7 +15,9 @@ const read = (f: string) => fs.readFileSync(new URL(`../../web/${f}`, import.met
 test('a dead link gets the 404 page; missing files, tools and the API get a short answer', async () => {
   // None of these paths reaches the database.
   const stub: any = { publicList() {} };
-  const server = createServer({ query: async () => ({ rows: [] }) } as any, { auth: { session: async () => null } as any, admin: stub, research: stub, reports: stub });
+  const webDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bl-lost-'));
+  await buildWeb({ to: webDir });
+  const server = createServer({ query: async () => ({ rows: [] }) } as any, { webDir, auth: { session: async () => null } as any, admin: stub, research: stub, reports: stub });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   const get = async (p: string, accept = 'text/html,*/*;q=0.8') => {
     const r = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}${p}`, { headers: { accept } });
@@ -31,6 +36,7 @@ test('a dead link gets the 404 page; missing files, tools and the API get a shor
   } finally {
     server.closeAllConnections();
     await new Promise((r) => server.close(r));
+    fs.rmSync(webDir, { recursive: true, force: true });
   }
 });
 

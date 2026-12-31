@@ -36,7 +36,8 @@ and the deploy script name them. `start.test.ts` starts both the way those do.
 ## 4. Web app
 
 98 files, typed by several agents at once under one set of written rules. The saved data has one schema now (`KvSchema` in `web/store.ts`),
-so a key read under the wrong shape is a type error.
+so a key read under the wrong shape is a type error. Two agents, working at the same time in the same folder, wrote the same type; one noticed
+and took its copy out.
 
 ## 5. Tests, journeys, loops, evals
 
@@ -55,7 +56,7 @@ the JavaScript. Of 205 files, 186 are the same. The other 19, each read:
 - 10 name a file in a text, and the name now ends in `.ts`
 - 2 are the server and the command line, whose start moved into a `main()` the starters call
 - 3 are tests and the journey harness, which now build the web app first
-- 4 are the first two faults below, with their tests
+- 4 are two of the faults below (`scan.ts`, `research.ts`), with their tests
 
 ## 7. Faults found
 
@@ -76,6 +77,13 @@ separate commits from the types; eight have a test.
 | `scanner/evals/run.ts` | The spending cap could not hold for a Claude model with no known price | Reading |
 
 After: 477 server tests and 55 browser journeys, all passing.
+
+## 8. Review
+
+Three fresh reviewers read the whole branch, and three more tried to refute what they found. The one that mattered: a server set up with
+`deploy/setup.sh` would have gone down on its first update, because bash goes on with the old update script, which builds nothing.
+deploy/README.md says how to do that update, and the script now checks Node first, restarts itself when it has changed, and goes back
+to the old version if the new one does not build. CI found one more: a test that only passed where the web app had been built before.
 
 ## What stays JavaScript
 

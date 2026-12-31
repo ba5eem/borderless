@@ -173,7 +173,7 @@ export async function companyHistory(db: Queryable, id: string, { days = 180 }: 
        FROM postings p
       WHERE p.board_id = ANY($1::int[])
         AND (p.closed_on IS NULL OR p.closed_on >= $2 OR EXISTS (SELECT 1 FROM posting_events e WHERE e.posting_id = p.id AND e.day >= $2))
-      ORDER BY p.first_seen DESC, p.id DESC LIMIT 800`, [ids, from],
+      ORDER BY GREATEST(p.first_seen, p.closed_on) DESC, p.id DESC LIMIT 800`, [ids, from],
   );
   const cats = new Map(postings.map((p) => [String(p.id), catKeys(p.title, p.departments)]));
   const missing = [...new Set(events.map((e) => String(e.posting_id)).filter((k) => !cats.has(k)))];

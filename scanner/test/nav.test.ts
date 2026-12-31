@@ -1,4 +1,4 @@
-// Navigation (#147, #149): areas, remembered views and the breakpoint handoff (web/nav.js).
+// Navigation (#147, #149): areas, remembered views and the breakpoint handoff (web/nav.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { AREAS, AREA_VIEWS, LEGACY_TABS, areaOf, cleanPrefs, viewFor, filtersFrom } from '../../web/nav.ts';

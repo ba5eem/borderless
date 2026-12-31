@@ -124,7 +124,7 @@ function supporting(hist: CompanyHistory, month: string | null, cat: string) {
   return hist.roles.filter((r) => (cat === 'all' || r.cats.includes(cat)) && r.events.some(([d, kind]) => (!month || d.startsWith(month)) && (kind !== 'opened' || !r.inventory)));
 }
 function roleList(rows: HistoryRole[], month: string | null) {
-  if (!rows.length) return h('p', { class: 'mut note' }, 'No roles behind this month.');
+  if (!rows.length) return h('p', { class: 'mut note' }, 'No roles to list for this month.');
   return h('ul', { class: 'troles' }, rows.slice(0, 40).map((r) => h('li', null,
     ext(r.url, r.title) ?? r.title,
     h('span', { class: 'mut' }, ' · ', r.events.filter(([d]) => !month || d.startsWith(month)).map(([d, kind]) => `${kind === 'opened' && r.inventory ? 'first read' : kind} ${fmtDay(d)}`).join(', ')))),
