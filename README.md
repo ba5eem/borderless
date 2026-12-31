@@ -11,6 +11,7 @@ Counted from `runs.jsonl` on 2026-12-31. Nothing here is written by hand.
 
 | Run | Started by | Company | Verdict | Result | Model | Cost | Owner |
 |---|---|---|---|---|---|---|---|
+| 202612310600-1 | owner accepted | nuit-e | moved (ashby:nuitee) | ready | none | $0.00 |  |
 | 202612310507-1 | owner accepted | pandadoc | moved (ashby:pandadoc) | draft #277 | none | $0.00 | accepted: merged as proposed |
 | 202612310321-1 | owner accepted | pandadoc | moved (ashby:pandadoc) | not proposed | none | $0.00 |  |
 | 202612310307-10 | label | nvidia | temporary | diagnosed | none | $0.00 |  |
