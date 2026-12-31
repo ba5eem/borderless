@@ -12,7 +12,7 @@ import { applyBoardScan } from '../src/scan.js';
 import { createServer } from '../src/server.js';
 import { rateLimiter } from '../src/auth.js';
 import { TOOLS } from '../src/mcp-server.js';
-import { badArgs, PLATFORMS } from '../../web/query.js';
+import { badArgs, PLATFORMS } from '../../web/query.ts';
 import { PLATFORMS as ADAPTERS } from '../src/ats/index.js';
 
 const url = process.env.DATABASE_URL;

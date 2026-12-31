@@ -3,8 +3,8 @@
 // careers pages (Haiku). Results are kept in IndexedDB, so nothing is paid for twice.
 
 import * as store from './store.js';
-import { modelFor } from './llm/providers.js';
-import { passesCodeFilter, worthScoring, locationExcerpt, fitExcerpt } from './filters.js';
+import { modelFor } from './llm/providers.ts';
+import { passesCodeFilter, worthScoring, locationExcerpt, fitExcerpt } from './filters.ts';
 import { TOP } from './semantic/closeness.js';
 import { HAIKU, SONNET, WW_VERSION, checkWorldwide, scoreFit, readCareersPage, estimate, describeError, Refused, TooLong } from './claude.js';
 

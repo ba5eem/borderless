@@ -9,8 +9,8 @@
 // pattern. Nothing here says what successful candidates had or what will be hired next.
 
 import { h, ext, fmtDay } from './dom.js';
-import { CATEGORIES } from './categories.js';
-import { SKILL_BY_KEY, KIND_LABEL, titleKey } from './skillwords.js';
+import { CATEGORIES } from './categories.ts';
+import { SKILL_BY_KEY, KIND_LABEL, titleKey } from './skillwords.ts';
 
 export const MIN_SAMPLE = 8;          // requisitions before any pattern is shown
 export const BOILERPLATE = 3;         // one sentence in this many requisitions of an employer is its template

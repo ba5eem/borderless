@@ -5,10 +5,10 @@
 
 import { h, safeUrl, fmtDay } from './dom.js';
 import { limitOf, limitText } from './avoid.js';
-import { SENIORITY_LABEL, EMPLOYMENT_LABEL, salaryText } from './facts.js';
+import { SENIORITY_LABEL, EMPLOYMENT_LABEL, salaryText } from './facts.ts';
 import { OUTCOMES, durText, agoText } from './tracker.js';
 import { reportButton } from './report.js';
-import { placesOf } from './filters.js';
+import { placesOf } from './filters.ts';
 import { linkOf, resolveLink, lookupFailed } from './links.js';
 
 export const PLATFORM = { greenhouse: 'Greenhouse', lever: 'Lever', ashby: 'Ashby', workable: 'Workable', recruitee: 'Recruitee', smartrecruiters: 'SmartRecruiters', breezy: 'Breezy', teamtailor: 'Teamtailor', workday: 'Workday', rippling: 'Rippling', bamboohr: 'BambooHR', pinpoint: 'Pinpoint', gem: 'Gem', homerun: 'Homerun', jobvite: 'Jobvite', icims: 'iCIMS', personio: 'Personio', jazzhr: 'JazzHR', hiringcafe: 'HiringCafe' };

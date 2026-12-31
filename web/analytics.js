@@ -3,7 +3,7 @@
 // (it records nothing for it) says so rather than guessing, and anything about outcomes is
 // shown only once you have recorded what came back from your applications.
 
-import { CATEGORIES } from './categories.js';
+import { CATEGORIES } from './categories.ts';
 import { localDay, durText, usageOf, milestones, DECISIONS } from './tracker.js';
 import { PLATFORM } from './jobui.js';
 

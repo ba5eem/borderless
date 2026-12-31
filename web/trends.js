@@ -13,7 +13,7 @@
 // company has MIN_SEASONAL_MONTHS of history, and even then until the method is validated.
 
 import { h, ext, fmtDay } from './dom.js';
-import { CATEGORIES } from './categories.js';
+import { CATEGORIES } from './categories.ts';
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const monLabel = (ym) => `${MON[+ym.slice(5, 7) - 1]} ${ym.slice(0, 4)}`;

@@ -2,8 +2,8 @@
 // title shares with them, and how close in meaning it is. Pure: the worker, the tests and the
 // benchmark (scanner/evals/semantic.js) run this same code.
 
-import { SKILLS, skillsIn } from '../skillwords.js';
-import { CATEGORIES } from '../categories.js';
+import { SKILLS, skillsIn } from '../skillwords.ts';
+import { CATEGORIES } from '../categories.ts';
 import { near, split } from './embed.js';
 
 const STOP = new Set('a an and the of for to in on at with from by or as is are i my we our you your it this that be was were have has had not remote senior junior lead staff principal mid level years year work worked working role job team company new'.split(' '));

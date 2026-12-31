@@ -5,11 +5,11 @@
 // They live in the profile (kv `profile`) in this browser only, so backups carry them.
 
 import { h } from './dom.js';
-import { CATEGORIES } from './categories.js';
-import { placesOf } from './filters.js';
+import { CATEGORIES } from './categories.ts';
+import { placesOf } from './filters.ts';
 import { tipsOn, setTips } from './tips.js';
 import { whereControl } from './where.js';
-import { LEVELS, URGENCY, LANGUAGES } from './seeker.js';
+import { LEVELS, URGENCY, LANGUAGES } from './seeker.ts';
 
 const list = (v) => (v ?? []).join(', ');
 const parse = (v) => v.split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);

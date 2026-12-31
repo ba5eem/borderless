@@ -2,8 +2,8 @@
 // browser on data the page already has: it can read, never change, save, send or apply. No DOM,
 // so the tests and the evals run the same code.
 
-import { CATEGORIES } from './categories.js';
-import { COMPANY_ARGS, ROLE_ARGS, badArgs, companyCard, queryCompanies, queryRoles, roleCard } from './query.js';
+import { CATEGORIES } from './categories.ts';
+import { COMPANY_ARGS, ROLE_ARGS, badArgs, companyCard, queryCompanies, queryRoles, roleCard } from './query.ts';
 import { stageOf } from './applications.js';
 import { currentOutcome, eventsOf } from './tracker.js';
 import { SONNET, cost, Refused } from './claude.js';

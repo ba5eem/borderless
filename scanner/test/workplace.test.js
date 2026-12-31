@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { workplaceFrom } from '../src/ats/index.js';
 import { workplaceOf, isRemoteRole } from '../../web/jobui.js';
-import { passesCodeFilter, DEFAULT_PROFILE } from '../../web/filters.js';
+import { passesCodeFilter, DEFAULT_PROFILE } from '../../web/filters.ts';
 
 test('a board field that mentions hybrid is hybrid, even next to remote', () => {
   assert.equal(workplaceFrom('Hybrid'), 'hybrid');

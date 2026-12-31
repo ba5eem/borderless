@@ -20,7 +20,7 @@ import { createGlobe } from './globe.js';
 import { createLayout } from './layout.js';
 import { createNewJobs } from './newjobs.js';
 import { growthEl } from './growth.js';
-import { CATEGORIES } from './categories.js';
+import { CATEGORIES } from './categories.ts';
 import { createTracker } from './tracker.js';
 import { jobFrom, PLATFORM, companyAts, freshClass, ageText, factChips, jobActions, appliedBefore, isRemoteRole, officeOnly, postedLabel, coverageText, setCustomizer } from './jobui.js';
 import { whereTally, whereControl, whereNote } from './where.js';

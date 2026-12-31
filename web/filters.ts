@@ -1,10 +1,14 @@
 // Free filters that run in the browser before anything is sent to Claude, and the rules that
 // turn a job's worldwide label into "can this person apply" (PROJECT.md §15.4 step 2).
 
-import { categoriesOf, CATEGORIES } from './categories.js';
-import { citizenOf, countryNames, isUSCitizen, unsuited } from './seeker.js';
+import { categoriesOf, CATEGORIES } from './categories.ts';
+import { citizenOf, countryNames, isUSCitizen, unsuited } from './seeker.ts';
+import type { Eligible, PlacedJob, Profile, Reach, SomeProfile, Where, WorldwideLabel } from './types.ts';
 
-export const DEFAULT_PROFILE = {
+/** Any profile, or none yet. */
+type P = SomeProfile | null | undefined;
+
+export const DEFAULT_PROFILE: Profile = {
   about: '',                       // pasted résumé summary: experience, strengths, what you want
   stack: [],                       // skills and tools, for the "Your stack" column and Claude's scoring
   categories: [],                  // role categories you want (categories.js); none = every kind of role
@@ -20,14 +24,14 @@ export const DEFAULT_PROFILE = {
   scoreUnclear: true,              // also score roles whose location the posting doesn't state
 };
 
-const norm = (s) => (s ?? '').toLowerCase();
+const norm = (s: string | null | undefined) => (s ?? '').toLowerCase();
 
 // Location is opt-in (issue #129): a fresh profile assumes no country or region, so nothing is
 // hidden by place until you say your citizenship or where you are based. Profiles saved with the old default, which
 // assumed APAC, are moved to the neutral one; regions you typed yourself are kept.
 const OLD_DEFAULT_REGIONS = ['worldwide', 'anywhere', 'global', 'apac', 'asia', 'asia pacific', 'southeast asia'];
-export function upgradeProfile(p) {
-  const out = { ...DEFAULT_PROFILE, ...p, where: whereOf(p) };
+export function upgradeProfile(p: P): Profile {
+  const out: Profile & { usAuthorized?: boolean } = { ...DEFAULT_PROFILE, ...p, where: whereOf(p) };
   if (Array.isArray(p?.regions) && p.regions.join('|') === OLD_DEFAULT_REGIONS.join('|')) out.regions = [];
   // The old "I can work for US employers" box forced US-only roles in. They are now one switch
   // of the Where filter, off until you turn it on.
@@ -39,7 +43,7 @@ export function upgradeProfile(p) {
 // count as open to you because "global" is in your regions.
 const BROAD = new Set(['worldwide', 'anywhere', 'global', 'remote', 'international']);
 const EU = 'austria|belgium|bulgaria|croatia|cyprus|czechia|czech republic|denmark|estonia|finland|france|germany|greece|hungary|ireland|italy|latvia|lithuania|luxembourg|malta|netherlands|poland|portugal|romania|slovakia|slovenia|spain|sweden';
-const COUNTRY_REGIONS = [
+const COUNTRY_REGIONS = ([
   [EU, ['europe', 'eu', 'emea']],
   ['united kingdom|uk|great britain|england|scotland|wales|norway|switzerland|iceland|serbia|ukraine|albania|bosnia and herzegovina|north macedonia|montenegro|moldova', ['europe', 'emea']],
   ['philippines|indonesia|vietnam|viet nam|thailand|malaysia|singapore|myanmar|cambodia|laos|brunei', ['apac', 'asia', 'asia pacific', 'southeast asia']],
@@ -52,32 +56,32 @@ const COUNTRY_REGIONS = [
   ['united states|usa|us|canada', ['north america', 'americas']],
   ['mexico', ['north america', 'americas', 'latam', 'latin america']],
   ['brazil|argentina|chile|colombia|peru|uruguay|paraguay|bolivia|ecuador|venezuela|costa rica|panama|guatemala|el salvador|honduras|nicaragua|dominican republic|puerto rico', ['americas', 'latam', 'latin america', 'south america']],
-].map(([names, regions]) => [new RegExp(`^(?:${names})$`), regions]);
+] as [string, string[]][]).map(([names, regions]): [RegExp, string[]] => [new RegExp(`^(?:${names})$`), regions]);
 
 /** The regions a country is part of, e.g. Germany → Europe and EMEA, the Philippines → APAC. */
-export function regionsFor(country) {
+export function regionsFor(country: string | null | undefined): string[] {
   const c = (country ?? '').trim().toLowerCase();
   return c ? COUNTRY_REGIONS.find(([re]) => re.test(c))?.[1] ?? [] : [];
 }
-const clean = (list) => [...new Set(list)].filter((m) => m && !BROAD.has(m));
+const clean = (list: string[]) => [...new Set(list)].filter((m) => m && !BROAD.has(m));
 /** Where you are: the country you are based in, its regions and any regions you added. */
-function basedIn(profile) {
+function basedIn(profile: P) {
   const lives = norm(profile?.livesIn).trim();
   return clean([lives, ...regionsFor(lives), ...(profile?.regions ?? []).map((r) => norm(r).trim())]);
 }
 /** Where you can be hired from: the countries you are a citizen of and where you are (#255). */
-export function placesOf(profile) {
+export function placesOf(profile: P): string[] {
   return clean([...citizenOf(profile).flatMap((c) => [...countryNames(c), ...regionsFor(c)]), ...basedIn(profile)]);
 }
 /** The places an "except" rules you out by: where you are based, or your citizenship when that is all you gave. */
-const excludedBy = (profile) => (norm(profile?.livesIn).trim() ? basedIn(profile) : placesOf(profile));
+const excludedBy = (profile: P) => (norm(profile?.livesIn).trim() ? basedIn(profile) : placesOf(profile));
 /** Whether the profile says anything about where you are. */
-export const located = (profile) => placesOf(profile).length > 0;
-const words = (list) => list.map((w) => w.trim().toLowerCase()).filter(Boolean);
-const has = (text, w) => new RegExp(`(^|[^a-z0-9])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^a-z0-9])`).test(text);
+export const located = (profile: P) => placesOf(profile).length > 0;
+const words = (list: string[]) => list.map((w) => w.trim().toLowerCase()).filter(Boolean);
+const has = (text: string, w: string) => new RegExp(`(^|[^a-z0-9])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^a-z0-9])`).test(text);
 
 /** Step 1: title and location wording. True if the posting is worth a Claude check. */
-export function passesCodeFilter(p, profile) {
+export function passesCodeFilter(p: PlacedJob & { title: string }, profile: SomeProfile): boolean {
   const title = norm(p.title);
   const inc = words(profile.include ?? []), exc = words(profile.exclude ?? []);
   const cats = profile.categories ?? [];
@@ -102,7 +106,7 @@ const AMBIGUOUS_REV = new Set(['pacific', 'atlantic', 'north', 'south', 'east', 
  * Can this person apply, from a worldwide label: 'yes', 'maybe' or 'no'.
  * Facts about the job come from the label; the person's side comes from the profile.
  */
-export function eligibility(label, profile) {
+export function eligibility(label: WorldwideLabel | null | undefined, profile: P): Eligible | null {
   if (!label) return null;
   if (label.scope === 'worldwide') return 'yes';
   if (label.scope === 'onsite_or_hybrid') return 'no';
@@ -111,10 +115,10 @@ export function eligibility(label, profile) {
   if (!located(profile)) return 'maybe';
   const regions = (label.regions ?? []).map(norm);
   const mine = placesOf(profile), out = excludedBy(profile);
-  const matchesRegion = (r, m) => has(r, m) || (!AMBIGUOUS_REV.has(r) && has(m, r));
+  const matchesRegion = (r: string, m: string) => has(r, m) || (!AMBIGUOUS_REV.has(r) && has(m, r));
   // A citizen may work there, but a role can still ask you to live there: maybe, once you have
   // said you are based somewhere else.
-  const here = norm(profile.livesIn).trim() ? basedIn(profile) : mine;
+  const here = norm(profile!.livesIn).trim() ? basedIn(profile) : mine;
   let byPassport = false;
   for (const r of regions) {
     if (EXCLUDE_SPLIT.test(r)) {
@@ -137,8 +141,8 @@ export function eligibility(label, profile) {
 // Most "remote" roles are remote inside one country. The Where filter shows only roles open
 // worldwide unless you turn on more: US-only roles, roles limited to where you live, roles that
 // do not say. "Anywhere" shows every remote role. Every list uses it, so none disagree.
-export const DEFAULT_WHERE = { mode: 'worldwide', us: false, home: false, unstated: false };
-export const whereOf = (profile) => ({ ...DEFAULT_WHERE, ...(profile?.where ?? {}) });
+export const DEFAULT_WHERE: Where = { mode: 'worldwide', us: false, home: false, unstated: false };
+export const whereOf = (profile: P): Where => ({ ...DEFAULT_WHERE, ...(profile?.where ?? {}) });
 const US_PLACE = /\b(us|u\.s\.?|usa|united states(?: of america)?|north america)\b/i;
 const OPEN_WORDS = /\b(worldwide|anywhere|global(?:ly)?|international|all countries|any country)\b/i;
 const LIMITED_SCOPES = new Set(['regional', 'single_country', 'regions']);
@@ -156,18 +160,18 @@ const LIMITED_SCOPES = new Set(['regional', 'single_country', 'regions']);
  *   office:    office or hybrid
  * job: { label, location, workplace, limit } (label null = read the location line).
  */
-export function reachKind(job, profile) {
+export function reachKind(job: PlacedJob | null | undefined, profile: P): Reach {
   const { label = null, limit = null } = job ?? {};
   if (job?.workplace === 'onsite' || job?.workplace === 'hybrid') return 'office';
   const l = label ?? textLabel(job ?? {});
   if (l.scope === 'onsite_or_hybrid') return 'office';
   const owner = l.source === 'owner' && l.src !== 'text';
-  const places = [];
+  const places: string[] = [];
   if (LIMITED_SCOPES.has(l.scope)) places.push(...(l.regions ?? []).map((r) => norm(r).trim()).filter(Boolean));
   if (limit?.where && !owner) places.push(...norm(limit.where).split(/,\s*/).filter(Boolean));
   if (!places.length) return l.scope === 'worldwide' ? 'worldwide' : LIMITED_SCOPES.has(l.scope) ? 'elsewhere' : 'unstated';
   const mine = placesOf(profile), out = excludedBy(profile);
-  const matches = (r) => mine.some((m) => has(r, m) || (!AMBIGUOUS_REV.has(r) && has(m, r)));
+  const matches = (r: string) => mine.some((m) => has(r, m) || (!AMBIGUOUS_REV.has(r) && has(m, r)));
   let open = 0, home = false, us = false;
   for (const r of places) {
     if (EXCLUDE_SPLIT.test(r)) {
@@ -187,10 +191,10 @@ export function reachKind(job, profile) {
 }
 
 /** Whether roles limited to your own countries show. For a US citizen the US-only switch is the same one (#255). */
-export const homeOn = (profile) => { const w = whereOf(profile); return w.home || (w.us && isUSCitizen(profile)); };
+export const homeOn = (profile: P) => { const w = whereOf(profile); return w.home || (w.us && isUSCitizen(profile)); };
 
 /** Whether the Where filter shows a role of this kind. Office roles go by the remote-only toggles. */
-export function whereShows(kind, profile) {
+export function whereShows(kind: Reach, profile: P): boolean {
   const w = whereOf(profile);
   if (w.mode === 'anywhere' || kind === 'worldwide' || kind === 'office') return true;
   return (kind === 'unstated' && w.unstated) || (kind === 'us' && w.us) || (kind === 'home' && homeOn(profile));
@@ -208,7 +212,7 @@ export const WHERE_KINDS = {
  * A stand-in label read from a role's location line only, for roles Claude or the owner has not
  * checked yet. Marked src: 'text' so it is shown as unverified and never counted as checked.
  */
-export function textLabel(p) {
+export function textLabel(p: PlacedJob): WorldwideLabel {
   const loc = (p.location ?? '').trim();
   if (p.workplace === 'onsite' || p.workplace === 'hybrid' || /\b(on-?site|in[- ]office|hybrid)\b/i.test(loc)) return { scope: 'onsite_or_hybrid', regions: [], src: 'text' };
   // "Anywhere except the US" is not open to someone in the US: an exclusion keeps the whole line
@@ -222,7 +226,7 @@ export function textLabel(p) {
 }
 
 /** Whether a labelled posting goes on to fit scoring. */
-export function worthScoring(label, profile) {
+export function worthScoring(label: WorldwideLabel, profile: SomeProfile): boolean | undefined {
   const e = eligibility(label, profile);
   if (e === 'yes') return true;
   if (e === 'maybe') return label.scope === 'unclear' || !located(profile) ? profile.scoreUnclear : whereOf(profile).us || homeOn(profile);
@@ -235,7 +239,7 @@ const LOCATION_HINT = /\b(remote|location|located|based|countr(y|ies)|time ?zone
  * Shortens a long description for the worldwide check: the start, every sentence that talks
  * about location or eligibility, and the end, where those rules often sit.
  */
-export function locationExcerpt(text, max = 4000) {
+export function locationExcerpt(text: string | null | undefined, max = 4000): string {
   const t = (text ?? '').replace(/\s+\n/g, '\n').trim();
   if (t.length <= max) return t;
   const head = t.slice(0, 900), tail = t.slice(-900);
@@ -246,16 +250,16 @@ export function locationExcerpt(text, max = 4000) {
 }
 
 /** Shortens a description for fit scoring: the start carries the role, the stack and the level. */
-export function fitExcerpt(text, max = 6000) {
+export function fitExcerpt(text: string | null | undefined, max = 6000): string {
   const t = (text ?? '').trim();
   return t.length <= max ? t : t.slice(0, max - 600) + '\n[…]\n' + t.slice(-600);
 }
 
 /** A short stable hash of the profile parts that change fit scores. */
-export async function profileHash(profile) {
+export async function profileHash(profile: Profile): Promise<string> {
   const basis = JSON.stringify([profile.about.trim(), [...profile.stack].sort(), norm(profile.livesIn), false, /* was usAuthorized: kept so earlier scores stay current */ ...(profile.categories?.length ? [[...profile.categories].sort()] : []),
     // Later parts are named and only there once set, so scores made before them stay current.
-    ...['citizenship', 'languages', 'level', 'urgency'].filter((k) => profile[k]?.length).map((k) => `${k}:${[profile[k]].flat().map(norm).sort().join(',')}`)]);
+    ...(['citizenship', 'languages', 'level', 'urgency'] as const).filter((k) => profile[k]?.length).map((k) => `${k}:${[profile[k]].flat().map(norm).sort().join(',')}`)]);
   const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(basis));
   return [...new Uint8Array(buf)].slice(0, 8).map((b) => b.toString(16).padStart(2, '0')).join('');
 }

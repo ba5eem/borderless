@@ -9,8 +9,8 @@
 
 import { h, num } from './dom.js';
 import * as store from './store.js';
-import { CATEGORIES } from './categories.js';
-import { LEVELS, URGENCY } from './seeker.js';
+import { CATEGORIES } from './categories.ts';
+import { LEVELS, URGENCY } from './seeker.ts';
 import { choice, languageList } from './prefs.js';
 
 /** Employers offered as examples. Never saved unless you choose them. */

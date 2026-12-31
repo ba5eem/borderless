@@ -4,9 +4,9 @@
 // Claude for ideas written for this employer. Nothing leaves the browser without that click.
 
 import { h, ext, fmtDay, safeUrl } from './dom.js';
-import { CATEGORIES } from './categories.js';
-import { skillsIn, SKILLS, SKILL_BY_KEY } from './skillwords.js';
-import { aiName, sentTo } from './llm/providers.js';
+import { CATEGORIES } from './categories.ts';
+import { skillsIn, SKILLS, SKILL_BY_KEY } from './skillwords.ts';
+import { aiName, sentTo } from './llm/providers.ts';
 import { redact } from './redact.js';
 
 const CAT_LABEL = Object.fromEntries(CATEGORIES.map((c) => [c.key, c.label]));

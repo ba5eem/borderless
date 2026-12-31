@@ -8,7 +8,7 @@ import { htmlToText } from './text.js';
 import { extractPageRoles, redirectedHome } from './pageroles.js';
 import { parseFeed } from './enrich.js';
 import { tx } from './db.js';
-import { jobFacts, FACTS_VERSION } from '../../web/facts.js';
+import { jobFacts, FACTS_VERSION } from '../../web/facts.ts';
 
 // A board that drops from several openings to none is more likely broken than empty.
 // Postings are only closed once it has stayed empty this many nights in a row.

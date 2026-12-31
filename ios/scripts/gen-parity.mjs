@@ -4,10 +4,10 @@
 // matches the web app. After changing a rule on purpose, change it on both sides and rerun:
 //   node ios/scripts/gen-parity.mjs
 import fs from 'node:fs';
-import { eligibility, passesCodeFilter, reachKind, regionsFor, textLabel, whereShows } from '../../web/filters.js';
-import { citizenOf, unsuited } from '../../web/seeker.js';
+import { eligibility, passesCodeFilter, reachKind, regionsFor, textLabel, whereShows } from '../../web/filters.ts';
+import { citizenOf, unsuited } from '../../web/seeker.ts';
 import { startupText } from '../../web/startup.js';
-import { categoriesOf, CATEGORIES } from '../../web/categories.js';
+import { categoriesOf, CATEGORIES } from '../../web/categories.ts';
 const P = (livesIn = '', regions = [], citizenship = '') => ({ livesIn, regions, citizenship });
 const C = (citizenship, livesIn = '') => P(livesIn, [], citizenship);
 const R = [

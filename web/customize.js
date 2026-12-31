@@ -13,7 +13,7 @@ import { jobKey } from './tracker.js';
 import { matchSkills } from './workspace.js';
 import { resumeDocx, resumeText, DOCX } from './resume-file.js';
 import { toast } from './issue.js';
-import { aiName } from './llm/providers.js';
+import { aiName } from './llm/providers.ts';
 
 export const TARGET = 90, ROUNDS = 3;
 

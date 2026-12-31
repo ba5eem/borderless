@@ -2,7 +2,7 @@
 // sorts roles with exactly the same word rules as the web app and the server.
 // Usage: node ios/scripts/gen-categories.mjs
 import { writeFileSync } from 'node:fs';
-import { CATEGORIES } from '../../web/categories.js';
+import { CATEGORIES } from '../../web/categories.ts';
 const esc = (s) => s.replace(/"#/g, '"\\#');
 const lines = CATEGORIES.map((c) => {
   if (c.re.source.includes('"#')) throw new Error(`cannot embed ${c.key}`);

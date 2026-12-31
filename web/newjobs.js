@@ -12,7 +12,7 @@ import { h, fmtDay, num } from './dom.js';
 import * as store from './store.js';
 import { sourceInfo } from './sources.js';
 import { freshClass, ageText, factChips, jobActions, appliedBefore, isRemoteRole, isOldNews } from './jobui.js';
-import { reachKind, whereShows } from './filters.js';
+import { reachKind, whereShows } from './filters.ts';
 import { whereTally, whereControl, whereNote } from './where.js';
 import { dedupeKeys, canonicalLink, pruneSources } from './dedupe.js';
 

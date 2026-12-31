@@ -9,7 +9,7 @@
 // A résumé taken out of Résumés & letters takes its results with it.
 
 import { milestones } from './tracker.js';
-import { CATEGORIES, categoriesOf } from './categories.js';
+import { CATEGORIES, categoriesOf } from './categories.ts';
 
 /** Answered applications (an interview or a rejection) before anything counts against a line. */
 export const ENOUGH = 8;

@@ -9,7 +9,7 @@
 
 import { h, ext, num } from './dom.js';
 import { startupEl } from './startup.js';
-import { CATEGORIES } from './categories.js';
+import { CATEGORIES } from './categories.ts';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 export const monthName = (ym) => `${MONTHS[+ym.slice(5, 7) - 1]} ${ym.slice(0, 4)}`;

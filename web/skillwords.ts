@@ -7,9 +7,11 @@
 // Patterns match whole words; a word that is also everyday English ("Go", "Excel", "Rust",
 // "Swift") needs the context in its pattern.
 
-const W = (s) => new RegExp(`(?:^|[^a-z0-9+#.])(?:${s})(?![a-z0-9+#])`, 'i');
+export type SkillKind = 'tool' | 'skill' | 'language' | 'cert';
 
-export const SKILLS = [
+const W = (s: string) => new RegExp(`(?:^|[^a-z0-9+#.])(?:${s})(?![a-z0-9+#])`, 'i');
+
+export const SKILLS: [key: string, label: string, kind: SkillKind, re: RegExp][] = [
   // Programming and data
   ['python', 'Python', 'tool', W('python')],
   ['javascript', 'JavaScript', 'tool', W('javascript|ecmascript')],
@@ -97,10 +99,10 @@ export const SKILLS = [
   ['shrm', 'SHRM or CIPD', 'cert', /\bSHRM-(?:CP|SCP)\b|\bSHRM\b|\bCIPD\b/],
   ['cipp', 'CIPP', 'cert', /\bCIPP(?:\/[A-Z]+)?\b/],
 ];
-export const SKILL_BY_KEY = new Map(SKILLS.map(([k, label, kind]) => [k, { key: k, label, kind }]));
-export const KIND_LABEL = { tool: 'Tools', skill: 'Skills', language: 'Languages', cert: 'Certifications' };
+export const SKILL_BY_KEY = new Map(SKILLS.map(([k, label, kind]): [string, { key: string; label: string; kind: SkillKind }] => [k, { key: k, label, kind }]));
+export const KIND_LABEL: Record<SkillKind, string> = { tool: 'Tools', skill: 'Skills', language: 'Languages', cert: 'Certifications' };
 
-function around(text, i, len) {
+function around(text: string, i: number, len: number) {
   const start = Math.max(text.lastIndexOf('.', i) + 1, text.lastIndexOf('\n', i) + 1, i - 90);
   let end = text.slice(i + len).search(/[.\n]/);
   end = end < 0 ? Math.min(text.length, i + len + 90) : Math.min(i + len + end + 1, i + len + 110);
@@ -111,9 +113,9 @@ function around(text, i, len) {
  * The skills a posting names, each once with the sentence it came from: [[key, quote]].
  * The title counts too ("Salesforce Administrator").
  */
-export function skillsIn(title = '', text = '') {
+export function skillsIn(title: string | null = '', text: string | null = ''): [key: string, quote: string][] {
   const t = `${title}\n${String(text || '')}`;
-  const out = [];
+  const out: [string, string][] = [];
   for (const [key, , , re] of SKILLS) {
     const m = re.exec(t);
     if (m) out.push([key, around(t, m.index, m[0].length).slice(0, 220)]);
@@ -122,7 +124,7 @@ export function skillsIn(title = '', text = '') {
 }
 
 /** A title without seniority words and punctuation, so "Sr. Support Engineer (EMEA)" and "Senior support engineer" group together. */
-export function titleKey(title = '') {
+export function titleKey(title: string | null = ''): string {
   return String(title).toLowerCase()
     .replace(/\([^)]*\)|\[[^\]]*\]/g, ' ')
     .replace(/\b(senior|sr|junior|jr|staff|principal|lead|mid[- ]level|intermediate|associate|i{1,3}|iv|[1-4])\b\.?/g, ' ')

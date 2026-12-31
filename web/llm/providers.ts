@@ -5,9 +5,44 @@
 
 export const ANTHROPIC = 'anthropic';
 
+export type ProviderId = 'anthropic' | 'openai' | 'gemini' | 'openrouter' | 'ollama';
+export type ModelSize = 'fast' | 'strong';
+/** Dollars per million tokens. */
+export interface Price { in: number; out: number; read: number; write: number }
+export interface Provider {
+  id: ProviderId;
+  name: string;
+  company: string;
+  host: string;
+  /** Where the OpenAI-style API is; Claude is reached through its own SDK. */
+  base?: string;
+  keyHint?: string;
+  keyFrom?: string;
+  noKey?: boolean;
+  local?: boolean;
+  supportsMcp?: boolean;
+  supportsWebFetch?: boolean;
+  fast?: string;
+  strong?: string;
+  maxTokens?: 'max_tokens' | 'max_completion_tokens';
+  effort?: 'reasoning' | 'reasoning_effort' | null;
+  /** An address that answers whether a key is good, where /models does not. */
+  keyCheck?: string;
+  /** Sent along with every request. */
+  extra?: Record<string, unknown>;
+  prices?: Record<string, Price>;
+}
+/** The visitor's choice of service: models and prices only where they typed their own. */
+export interface ProviderConfig {
+  provider: ProviderId;
+  fast?: string;
+  strong?: string;
+  prices?: Partial<Record<ModelSize, { in: number; out: number } | null>>;
+}
+
 /** Dollars per million tokens: in, out, and cached input read. Checked 2026-12-31. */
-const p = (input, out, read) => ({ in: input, out, read, write: input });
-export const PROVIDERS = {
+const p = (input: number, out: number, read: number): Price => ({ in: input, out, read, write: input });
+export const PROVIDERS: Record<ProviderId, Provider> = {
   anthropic: { id: ANTHROPIC, name: 'Claude', company: 'Anthropic', host: 'api.anthropic.com', keyHint: 'sk-ant-…', keyFrom: 'console.anthropic.com', supportsMcp: true, supportsWebFetch: true },
   openai: {
     id: 'openai', name: 'OpenAI', company: 'OpenAI', host: 'api.openai.com', base: 'https://api.openai.com/v1', keyHint: 'sk-…', keyFrom: 'platform.openai.com',
@@ -36,9 +71,9 @@ export const CONNECT = ['https://api.anthropic.com', 'https://api.openai.com', '
 /** Stands in for a key where none is needed, so "is there a key" stays one question. */
 export const NO_KEY = 'no-key-needed';
 
-let active = { provider: ANTHROPIC };
+let active: ProviderConfig = { provider: ANTHROPIC };
 /** config: { provider, fast, strong, prices: { fast: { in, out }, strong } } */
-export function setActive(config) { active = config && PROVIDERS[config.provider] ? config : { provider: ANTHROPIC }; }
+export function setActive(config: ProviderConfig | null | undefined): void { active = config && PROVIDERS[config.provider] ? config : { provider: ANTHROPIC }; }
 export const activeProvider = () => PROVIDERS[active.provider];
 export const isClaude = () => active.provider === ANTHROPIC;
 /** For sentences: "Sends this to Anthropic with your own key." */
@@ -46,18 +81,18 @@ export const sentTo = () => activeProvider().company;
 export const aiName = () => activeProvider().name;
 
 /** Two sizes of model: reading and checking use the fast one, judging and writing the strong one. */
-export const sizeOf = (claudeModel) => (/haiku/.test(claudeModel) ? 'fast' : 'strong');
-export function modelFor(claudeModel, config = active) {
+export const sizeOf = (claudeModel: string): ModelSize => (/haiku/.test(claudeModel) ? 'fast' : 'strong');
+export function modelFor(claudeModel: string, config = active): string {
   if (config.provider === ANTHROPIC) return claudeModel;
   const size = sizeOf(claudeModel);
-  return config[size] || PROVIDERS[config.provider][size];
+  return config[size] || PROVIDERS[config.provider][size]!; // every service but Claude names both
 }
 /** A model's price on the service in use: its own list, else what the visitor typed. null: not known. */
-export function priceOf(model, config = active) {
+export function priceOf(model: string, config = active): Price | null {
   const pr = PROVIDERS[config.provider];
   if (pr.local) return p(0, 0, 0);
   if (pr.prices?.[model]) return pr.prices[model];
-  for (const size of ['fast', 'strong']) {
+  for (const size of ['fast', 'strong'] as const) {
     const typed = config[size] === model ? config.prices?.[size] : null;
     if (typed && typed.in >= 0 && typed.out >= 0) return p(typed.in, typed.out, typed.in);
   }

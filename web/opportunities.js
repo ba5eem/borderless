@@ -11,13 +11,13 @@
 
 import { h, ext, fmtDay, num } from './dom.js';
 import { startupEl } from './startup.js';
-import { categoriesOf, CATEGORIES } from './categories.js';
+import { categoriesOf, CATEGORIES } from './categories.ts';
 import { jobActions, jobFrom, factChips, coverageText, freshClass, ageText, isRemoteRole, PLATFORM, appliedBefore } from './jobui.js';
 import { whereReason } from './explain.js';
-import { unsuited } from './seeker.js';
+import { unsuited } from './seeker.ts';
 import { loadBriefs, briefOf, onBriefs } from './links.js';
 import { whereTally, whereControl, whereNote } from './where.js';
-import { fold, titleMatcher } from './query.js';
+import { fold, titleMatcher } from './query.ts';
 
 export { titleMatcher };
 

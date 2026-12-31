@@ -1,6 +1,6 @@
 // The "Which AI" part of the AI settings (#303): pick a service, give its key, pick its models.
 import { h } from '../dom.js';
-import { PROVIDERS, ANTHROPIC, NO_KEY } from './providers.js';
+import { PROVIDERS, ANTHROPIC, NO_KEY } from './providers.ts';
 import { makeClient, testKey, describeError } from '../claude.js';
 
 const WHAT = { fast: 'Fast model: checks where roles can be done from', strong: 'Strong model: scores, writes and answers' };

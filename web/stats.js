@@ -3,7 +3,7 @@
 // prep time per application, what came back, and a response score per company.
 
 import { h, safeUrl, num } from './dom.js';
-import { CATEGORIES } from './categories.js';
+import { CATEGORIES } from './categories.ts';
 import { OUTCOMES, OUTCOME_LABEL, agoText, appliedTime, durText, localDay, milestones, sameRoles, currentOutcome, eventsOf } from './tracker.js';
 import { sourceInfo } from './sources.js';
 import { PLATFORM } from './jobui.js';

@@ -13,8 +13,8 @@
 
 import { deptOf, DEPTS } from './depts.js';
 // The role categories are shared with the browser, so they live with the web files.
-import { CATEGORIES, categoriesOf } from '../../web/categories.js';
-import { jobFacts, FACTS_VERSION } from '../../web/facts.js';
+import { CATEGORIES, categoriesOf } from '../../web/categories.ts';
+import { jobFacts, FACTS_VERSION } from '../../web/facts.ts';
 import { evidenceFacts } from './evidence.js';
 
 // Facts are stored with each posting by the scan; rows from before that (or an older version

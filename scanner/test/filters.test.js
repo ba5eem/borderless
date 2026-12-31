@@ -1,7 +1,7 @@
 // The browser's free filters decide what is sent to Claude, so they are tested here too.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_PROFILE, passesCodeFilter, eligibility, worthScoring, locationExcerpt, fitExcerpt, profileHash, textLabel, reachKind } from '../../web/filters.js';
+import { DEFAULT_PROFILE, passesCodeFilter, eligibility, worthScoring, locationExcerpt, fitExcerpt, profileHash, textLabel, reachKind } from '../../web/filters.ts';
 import { cost, estimate, HAIKU, SONNET } from '../../web/claude.js';
 
 const P = { ...DEFAULT_PROFILE, include: ['engineer', 'developer'], exclude: ['intern'], livesIn: 'Philippines' };
@@ -86,7 +86,7 @@ test('textLabel reads only the location line and marks itself unverified', () =>
 
 test('no country set rules nothing out by place; a country brings its regions (#129)', async () => {
   const { limitFits } = await import('../../web/jobui.js');
-  const { regionsFor, upgradeProfile } = await import('../../web/filters.js');
+  const { regionsFor, upgradeProfile } = await import('../../web/filters.ts');
   const L = (scope, regions = []) => ({ scope, regions });
   // A fresh profile assumes no place.
   assert.deepEqual(DEFAULT_PROFILE.regions, []);
@@ -116,7 +116,7 @@ test('no country set rules nothing out by place; a country brings its regions (#
 });
 
 test('Where filter: worldwide only by default; US-only, your country and unstated are switches (#where)', async () => {
-  const { reachKind, whereShows, upgradeProfile } = await import('../../web/filters.js');
+  const { reachKind, whereShows, upgradeProfile } = await import('../../web/filters.ts');
   const ph = { ...DEFAULT_PROFILE, livesIn: 'Philippines' };
   const k = (job, pf = ph) => reachKind(job, pf);
   const shown = (job, pf = ph) => whereShows(reachKind(job, pf), pf);

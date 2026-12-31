@@ -7,7 +7,7 @@
 import { flagEl } from './flags.js';
 import { startupEl } from './startup.js';
 import { h } from './dom.js';
-import { CATEGORIES } from './categories.js';
+import { CATEGORIES } from './categories.ts';
 import { PLATFORM } from './jobui.js';
 
 /**

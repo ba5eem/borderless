@@ -13,7 +13,7 @@ import { h, ext, host, fmtDay } from './dom.js';
 import { flagEl } from './flags.js';
 import { startupEl } from './startup.js';
 import { companyEvidence, evidenceBlock, roleReach, REACH } from './evidence.js';
-import { CATEGORIES } from './categories.js';
+import { CATEGORIES } from './categories.ts';
 import { PLATFORM, coverageText } from './jobui.js';
 import { consistency, consistencySentence } from './trends.js';
 import { aggregate } from './skills.js';

@@ -8,7 +8,7 @@
 import { h, usd, fmtDay } from './dom.js';
 import * as store from './store.js';
 import { jobKey } from './tracker.js';
-import { aiName, sentTo } from './llm/providers.js';
+import { aiName, sentTo } from './llm/providers.ts';
 import { toast } from './issue.js';
 
 const KEEP = 60, STORE = 'interviewPrep';

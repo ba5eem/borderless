@@ -5,7 +5,7 @@
 
 import { h, usd, num } from './dom.js';
 import { createLookups, ask, readAnswer, CONTEXT, MAX_TURNS } from './copilot-tools.js';
-import { aiName, sentTo } from './llm/providers.js';
+import { aiName, sentTo } from './llm/providers.ts';
 
 const DOING = { query_companies: 'Looking through the companies…', get_company_detail: 'Reading a company’s page…', search_open_roles: 'Searching open roles…', get_user_context: 'Reading what you keep here…' };
 /** Questions to start from, for the area you are in. company: the one that is open, if any. */

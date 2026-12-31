@@ -3,10 +3,10 @@
 // what you asked for (your profile), and Claude's opinion (model judgment). No AI here and no
 // DOM: the Matches and Opportunities views render what these return.
 
-import { eligibility, textLabel, located, placesOf } from './filters.js';
-import { citizenOf, countryLabel } from './seeker.js';
-import { categoriesOf, CATEGORIES } from './categories.js';
-import { SENIORITY_LABEL, EMPLOYMENT_LABEL, salaryText } from './facts.js';
+import { eligibility, textLabel, located, placesOf } from './filters.ts';
+import { citizenOf, countryLabel } from './seeker.ts';
+import { categoriesOf, CATEGORIES } from './categories.ts';
+import { SENIORITY_LABEL, EMPLOYMENT_LABEL, salaryText } from './facts.ts';
 
 /** Who said where a role can be done from: the owner, Claude, or only the location line. */
 export const labelSource = (l) => (!l ? null : l.src === 'text' ? 'text' : l.source === 'owner' ? 'owner' : 'claude');

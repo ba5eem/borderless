@@ -4,11 +4,11 @@
 import { h, ext, usd, num } from './dom.js';
 import * as store from './store.js';
 import * as vault from './vault.js';
-import { DEFAULT_PROFILE, eligibility, profileHash, passesCodeFilter, upgradeProfile } from './filters.js';
+import { DEFAULT_PROFILE, eligibility, profileHash, passesCodeFilter, upgradeProfile } from './filters.ts';
 import { createMatches } from './matches.js';
 import { loadOpen, shortlistPlan, plan as makePlan, run as runPlan, recordSpend, labelKey, fitKey, loadServerLabels, uploadLabels as sendLabels } from './run.js';
 import { makeClient, testKey, describeError, useProvider } from './claude.js';
-import { PROVIDERS, ANTHROPIC, NO_KEY, aiName, sentTo, isClaude } from './llm/providers.js';
+import { PROVIDERS, ANTHROPIC, NO_KEY, aiName, sentTo, isClaude } from './llm/providers.ts';
 import { providerPicker } from './llm/settings.js';
 import { createDataUI } from './data-ui.js';
 

@@ -8,8 +8,8 @@
 // (mcp.js is the other way round: Borderless as a client of other people's servers.)
 
 import { companyDetail, postingBriefs, postingsByIds } from './api.js';
-import { skillsIn, SKILLS } from '../../web/skillwords.js';
-import { ROLE_ARGS, COMPANY_ARGS, STATUS_MEANS, badArgs, companyCard, queryCompanies, queryRoles, roleCard } from '../../web/query.js';
+import { skillsIn, SKILLS } from '../../web/skillwords.ts';
+import { ROLE_ARGS, COMPANY_ARGS, STATUS_MEANS, badArgs, companyCard, queryCompanies, queryRoles, roleCard } from '../../web/query.ts';
 import { VERSION } from '../../web/version.js';
 
 export const LEGACY = ['2025-06-18', '2025-11-25', '2025-03-26'];

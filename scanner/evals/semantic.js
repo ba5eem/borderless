@@ -8,7 +8,7 @@
 import fs from 'node:fs';
 import { createEmbedder, near } from '../../web/semantic/embed.js';
 import { piecesOf, termsOf, personVector, wordScore, rank } from '../../web/semantic/hybrid.js';
-import { skillsIn } from '../../web/skillwords.js';
+import { skillsIn } from '../../web/skillwords.ts';
 import { estimate, SONNET, HAIKU } from '../../web/claude.js';
 
 /** Made-up seekers, in the words people use; not one of them lists a job title to look for. */

@@ -3,7 +3,7 @@
 // (messages.create, messages.stream, beta.messages.create, models.list) and gives answers in the
 // same shape, so claude.js, the copilot and the evals run unchanged on any of them.
 
-import { PROVIDERS, modelFor, priceOf } from './providers.js';
+import { PROVIDERS, modelFor, priceOf } from './providers.ts';
 
 /** An error with a sentence for the visitor. stop: nothing else in this run will work either. */
 export class ProviderError extends Error {

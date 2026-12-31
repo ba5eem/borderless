@@ -12,7 +12,7 @@
 // Headquarters is context only: where the company is registered says nothing about where it hires.
 
 import { h, ext, host } from './dom.js';
-import { placesOf } from './filters.js';
+import { placesOf } from './filters.ts';
 
 export const POLICY = {
   source_verified_worldwide: { key: 'worldwide', label: 'Says it hires worldwide', short: 'Worldwide' },

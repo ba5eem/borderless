@@ -9,10 +9,10 @@ import { h, ext, fmtDay, usd, num } from './dom.js';
 import { labelKey, fitKey } from './run.js';
 import { jobActions, jobFrom, appliedBefore, freshClass, ageText, factChips } from './jobui.js';
 import { whereReason, staleFits, STALE_WHY, postingFacts, preferenceReasons, contradictions, matchState, STATES } from './explain.js';
-import { eligibility, textLabel } from './filters.js';
+import { eligibility, textLabel } from './filters.ts';
 import { loadBriefs, briefOf, onBriefs } from './links.js';
 import { whereTally, whereControl, whereNote } from './where.js';
-import { sentTo } from './llm/providers.js';
+import { sentTo } from './llm/providers.ts';
 
 const RANK = { good: 0, ok: 1, unscored: 2, stale: 3, unknown: 4, low: 5, ineligible: 6 };
 const TIER = { all: null, scored: ['good', 'ok', 'low'], ok: ['good', 'ok'], good: ['good'] };

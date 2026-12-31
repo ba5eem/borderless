@@ -2,7 +2,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { jobFacts, remoteLimit, yearsAsked, seniorityOf, salaryOf, employmentOf, salaryText } from '../../web/facts.js';
+import { jobFacts, remoteLimit, yearsAsked, seniorityOf, salaryOf, employmentOf, salaryText } from '../../web/facts.ts';
 
 test('remote limited to a country by the description (Kake) or the location field', () => {
   const kake = remoteLimit({ location: 'Remote', description: 'About the role\nLocation: Remote within the United States.\nWe build tools.' });

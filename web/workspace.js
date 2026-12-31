@@ -7,10 +7,10 @@
 
 import { h, ext, safeUrl } from './dom.js';
 import * as store from './store.js';
-import { skillsIn, SKILL_BY_KEY } from './skillwords.js';
+import { skillsIn, SKILL_BY_KEY } from './skillwords.ts';
 import { jobKey } from './tracker.js';
 import { download, tidy } from './documents.js';
-import { aiName } from './llm/providers.js';
+import { aiName } from './llm/providers.ts';
 import { redact } from './redact.js';
 
 export const MAX_DRAFTS = 40;

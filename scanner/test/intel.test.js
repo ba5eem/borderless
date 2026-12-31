@@ -11,7 +11,7 @@ import { applyBoardScan, recordRead } from '../src/scan.js';
 import { pulseCache, companyDetail } from '../src/api.js';
 import { companyHistory, monthCounts, dayStates } from '../src/intel.js';
 import { companyEvidence, roleReach, evidenceShort } from '../../web/evidence.js';
-import { skillsIn, titleKey } from '../../web/skillwords.js';
+import { skillsIn, titleKey } from '../../web/skillwords.ts';
 import { aggregate, MIN_SAMPLE } from '../../web/skills.js';
 import { changesFor, unread, policySnap } from '../../web/watchlist.js';
 import { consistency, monthText } from '../../web/trends.js';

@@ -6,10 +6,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { eligibility, passesCodeFilter, reachKind, regionsFor, textLabel, whereShows } from '../../web/filters.js';
-import { citizenOf, unsuited } from '../../web/seeker.js';
+import { eligibility, passesCodeFilter, reachKind, regionsFor, textLabel, whereShows } from '../../web/filters.ts';
+import { citizenOf, unsuited } from '../../web/seeker.ts';
 import { startupText } from '../../web/startup.js';
-import { categoriesOf, CATEGORIES } from '../../web/categories.js';
+import { categoriesOf, CATEGORIES } from '../../web/categories.ts';
 
 const cases = JSON.parse(fs.readFileSync(new URL('../../ios/BorderlessPulseTests/Fixtures/parity.json', import.meta.url)));
 

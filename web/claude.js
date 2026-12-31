@@ -7,7 +7,7 @@
 // Claude Haiku 5.5 checks where each job may be done from and reads careers pages;
 // Claude Sonnet 5.5 scores fit against the visitor's profile.
 
-import { isClaude, modelFor, priceOf, PROVIDERS, setActive, ANTHROPIC } from './llm/providers.js';
+import { isClaude, modelFor, priceOf, PROVIDERS, setActive, ANTHROPIC } from './llm/providers.ts';
 import { compatClient, ProviderError } from './llm/openai-compat.js';
 
 export const HAIKU = 'claude-haiku-5-5';

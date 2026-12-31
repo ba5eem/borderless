@@ -10,7 +10,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { checkWorldwide, scoreFit, customizeResume, makeClient, useProvider, estimate, describeError } from '../../web/claude.js';
-import { PROVIDERS, NO_KEY, priceOf } from '../../web/llm/providers.js';
+import { PROVIDERS, NO_KEY, priceOf } from '../../web/llm/providers.ts';
 import { fit } from '../../web/customize.js';
 import { resumeText } from '../../web/resume-file.js';
 import { digest } from '../../web/ats-worker.js';

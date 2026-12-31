@@ -3,6 +3,8 @@
 // Rules and word lists only. Shared by the scanner (which stores the result with each posting)
 // and the browser (for roles that come from elsewhere, like HiringCafe).
 
+import type { Employment, JobFacts, RemoteLimit, Salary, Seniority, Workplace } from './types.ts';
+
 export const FACTS_VERSION = 2;
 
 const COUNTRIES = {
@@ -118,8 +120,8 @@ const REGIONS = {
 const LOC_WORLDWIDE = /\b(anywhere|global|worldwide|world ?wide|international|distributed|any ?where in the world)\b/i;
 const WORLDWIDE = /\b(anywhere in the world|work from anywhere|worldwide|globally|global remote|remote[- ]global|any country|any location|fully distributed across the (?:world|globe)|from anywhere)\b/i;
 
-const alt = (xs) => xs.join('|');
-const NAME_TO = [];
+const alt = (xs: string[]) => xs.join('|');
+const NAME_TO: [string, string[]][] = [];
 for (const [c, names] of Object.entries(COUNTRIES)) NAME_TO.push([c, names]);
 NAME_TO.push(['United States', US_STATES], ['Canada', CA_PROVINCES]);
 for (const [c, names] of Object.entries(CITIES)) if (names.length) NAME_TO.push([c, names]);
@@ -134,21 +136,22 @@ const CITY_STATE = new RegExp(`\\b(?:${alt(Object.values(CITIES).flat())}),?\\s+
 const CITY_ABBR = new RegExp(`\\b(?:${alt(Object.values(CITIES).flat())}),\\s*(WA|TX|OH|KY|NY|NJ|FL|OR|AZ|WI|MI|ON|BC|QC)\\b`, 'i');
 const IN_GEORGIA = /\b(tbilisi|batumi|kutaisi)\b/i;
 
+interface Place { kind: 'country' | 'region'; where: string }
 /** The places one part of a location line names: a country first, else every region in it. */
-function placesIn(part, loc) {
+function placesIn(part: string, loc: string): Place[] {
   if (IN_GEORGIA.test(loc) && /\bgeorgia\b/i.test(part)) return [{ kind: 'country', where: 'Georgia' }];
   const st = part.match(CITY_STATE) || part.match(CITY_ABBR);
   if (st) return [{ kind: 'country', where: CA_PROVINCES.includes(st[1].toLowerCase()) || /^(on|bc|qc)$/i.test(st[1]) ? 'Canada' : 'United States' }];
   const m = part.match(PLACE_RE);
-  if (m && !(LOOKS_LIKE_US_PRONOUN.test(m[1]) && !/\bUS\b|\bU\.S\./.test(part))) return [placeOf(m[1])].filter(Boolean);
+  if (m && !(LOOKS_LIKE_US_PRONOUN.test(m[1]) && !/\bUS\b|\bU\.S\./.test(part))) return [placeOf(m[1])].filter(Boolean) as Place[];
   if (m) return [];
-  const regions = [...part.matchAll(new RegExp(REGION_RE.source, 'gi'))].map((x) => placeOf(x[1])).filter(Boolean);
+  const regions = [...part.matchAll(new RegExp(REGION_RE.source, 'gi'))].map((x) => placeOf(x[1])).filter(Boolean) as Place[];
   // "America" by itself is the US; in "Latin America" it is part of a region's name.
   return !regions.length && /\bamerica\b/i.test(part) ? [{ kind: 'country', where: 'United States' }] : regions;
 }
 
 /** The country (or region) a place name means. */
-function placeOf(word) {
+function placeOf(word: string): Place | null {
   const w = word.toLowerCase();
   for (const [c, names] of NAME_TO) if (names.some((n) => new RegExp(`^${n}$`, 'i').test(w))) return { kind: 'country', where: c };
   for (const [r, names] of Object.entries(REGIONS)) if (names.some((n) => new RegExp(`^${n}$`, 'i').test(w))) return { kind: 'region', where: r };
@@ -170,18 +173,21 @@ const LIMIT_RULES = [
 ];
 const LOOKS_LIKE_US_PRONOUN = /^us$/;
 
-function sentenceAround(text, i, len) {
+function sentenceAround(text: string, i: number, len: number) {
   const start = Math.max(text.lastIndexOf('.', i) + 1, text.lastIndexOf('\n', i) + 1, i - 120);
   let end = text.slice(i + len).search(/[.\n]/);
   end = end < 0 ? Math.min(text.length, i + len + 120) : Math.min(i + len + end + 1, i + len + 160);
   return text.slice(start, end).replace(/\s+/g, ' ').trim();
 }
 
+/** What a posting says, as far as it is known. */
+export interface PostingWords { title?: string | null; location?: string | null; workplace?: Workplace | null; description?: string | null }
+
 /**
  * Whether a remote role is limited to a place, and the words that say so:
  * { scope: 'country' | 'region', where, quote, from: 'location' | 'description' } or null.
  */
-export function remoteLimit({ location = '', workplace = null, description = '' } = {}) {
+export function remoteLimit({ location = '', workplace = null, description = '' }: PostingWords = {}): RemoteLimit | null {
   const loc = String(location || '').trim();
   const desc = String(description || '');
   if (LOC_WORLDWIDE.test(loc)) return null;
@@ -214,7 +220,7 @@ export function remoteLimit({ location = '', workplace = null, description = '' 
   return null;
 }
 
-const NUM_WORDS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, twelve: 12, fifteen: 15 };
+const NUM_WORDS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, twelve: 12, fifteen: 15 };
 const N = `(\\d{1,2}|${Object.keys(NUM_WORDS).join('|')})`;
 const YEARS_RES = [
   new RegExp(`\\b${N}\\s*(?:\\+|plus)?\\s*(?:[-–—]|to)\\s*${N}\\s*\\+?\\s*years?(?:'|’)?\\s*(?:of\\s+)?(?:[a-z/,-]+\\s+){0,5}?(?:experience|exp\\b)`, 'i'),
@@ -223,16 +229,16 @@ const YEARS_RES = [
   new RegExp(`\\b${N}\\s*(?:or more|plus)\\s+years?`, 'i'),
   new RegExp(`\\b${N}\\s+years?(?:'|’)?\\s+(?:of\\s+)?(?:[a-z/,-]+\\s+){0,5}?(?:experience|exp\\b)`, 'i'),
 ];
-const toNum = (s) => (/^\d+$/.test(s) ? Number(s) : NUM_WORDS[s.toLowerCase()] ?? null);
+const toNum = (s: string) => (/^\d+$/.test(s) ? Number(s) : NUM_WORDS[s.toLowerCase()] ?? null);
 
 // "18 years of age" is a legal minimum, and "for over 10 years we have…" is the company's history.
 const NOT_EXPERIENCE_AFTER = /^\s*(?:of age|old\b|or older|ago\b|(?:we|we['’]ve|our|us)\b)/i;
 const NOT_EXPERIENCE_BEFORE = /\b(?:for|in|past|last)\s+(?:the\s+(?:past|last)\s+)?$/i;
 
 /** The fewest years of experience the posting asks for, or null. */
-export function yearsAsked(text) {
+export function yearsAsked(text: string | null | undefined): number | null {
   const t = String(text || '');
-  let best = null;
+  let best: number | null = null;
   for (const re of YEARS_RES) {
     const g = new RegExp(re.source, 'gi');
     let m;
@@ -248,7 +254,7 @@ export function yearsAsked(text) {
   return best;
 }
 
-const SENIORITY = [
+const SENIORITY: [Seniority, RegExp][] = [
   ['intern', /\b(intern|internship|co-?op|apprentice)\b/i],
   ['vp', /\b(vp|vice president|svp|evp|chief|cto|ceo|cfo|coo|cmo|cpo)\b/i],
   ['director', /\b(director|head of)\b/i],
@@ -260,19 +266,19 @@ const SENIORITY = [
   ['junior', /\b(junior|jr\.?|entry[- ]level|graduate|associate)\b|\b(i|1)\s*$/i],
   ['mid', /\b(mid[- ]?level|intermediate)\b|\b(ii|2)\s*$/i],
 ];
-export const SENIORITY_LABEL = { intern: 'Intern', junior: 'Junior', mid: 'Mid', senior: 'Senior', staff: 'Staff', principal: 'Principal', lead: 'Lead', manager: 'Manager', director: 'Director', vp: 'Executive' };
+export const SENIORITY_LABEL: Record<Seniority, string> = { intern: 'Intern', junior: 'Junior', mid: 'Mid', senior: 'Senior', staff: 'Staff', principal: 'Principal', lead: 'Lead', manager: 'Manager', director: 'Director', vp: 'Executive' };
 
-export function seniorityOf(title) {
+export function seniorityOf(title: string | null | undefined): Seniority | null {
   const t = String(title || '');
   for (const [k, re] of SENIORITY) if (re.test(t)) return k;
   return null;
 }
 
-const CUR = { $: 'USD', '£': 'GBP', '€': 'EUR', '₹': 'INR', '₱': 'PHP', usd: 'USD', gbp: 'GBP', eur: 'EUR', cad: 'CAD', aud: 'AUD', inr: 'INR', php: 'PHP', chf: 'CHF', sgd: 'SGD' };
+const CUR: Record<string, string> = { $: 'USD', '£': 'GBP', '€': 'EUR', '₹': 'INR', '₱': 'PHP', usd: 'USD', gbp: 'GBP', eur: 'EUR', cad: 'CAD', aud: 'AUD', inr: 'INR', php: 'PHP', chf: 'CHF', sgd: 'SGD' };
 const AMT = '(\\d{1,3}(?:[,.\\s]\\d{3})+|\\d+(?:\\.\\d+)?)\\s*([kK])?';
 const SALARY_RE = new RegExp(`(?:(USD|CAD|AUD|GBP|EUR|CHF|SGD|INR|PHP)\\s*|(CA\\$|A\\$|US\\$|[$£€₹₱]))\\s?${AMT}(?:\\s*(?:USD|CAD|EUR|GBP))?\\s*(?:[-–—]|to)\\s*(?:USD|CAD|AUD|GBP|EUR|CHF|SGD|INR|PHP)?\\s*(?:CA\\$|A\\$|US\\$|[$£€₹₱])?\\s?${AMT}(?:\\s*(USD|CAD|AUD|GBP|EUR|CHF|SGD))?(?:\\s*(?:per|/|an?)\\s*(hour|hr|year|yr|annum|month|mo))?`, 'i');
 
-function amount(s, k) {
+function amount(s: string, k?: string) {
   let v = s.replace(/\s/g, '');
   // 120,000 or 120.000 are thousands; 12.5 is a decimal.
   if (/^\d{1,3}([,.]\d{3})+$/.test(v)) v = v.replace(/[,.]/g, '');
@@ -283,7 +289,7 @@ function amount(s, k) {
 }
 
 /** A pay range from the posting: { min, max, cur, per } or null. */
-export function salaryOf(text) {
+export function salaryOf(text: string | null | undefined): Salary | null {
   const m = SALARY_RE.exec(String(text || ''));
   if (!m) return null;
   const code = (m[1] || m[7] || '').toLowerCase();
@@ -299,7 +305,7 @@ export function salaryOf(text) {
   return { min, max, cur, per };
 }
 
-export function employmentOf(text, title = '') {
+export function employmentOf(text: string | null | undefined, title = ''): Employment | null {
   const t = `${title}\n${String(text || '').slice(0, 4000)}`;
   if (/\b(intern|internship)\b/i.test(title)) return 'internship';
   if (/\b(contract(?:or)?|freelance|fixed[- ]term|temporary)\b(?![- ]to[- ]hire)/i.test(title)) return 'contract';
@@ -309,25 +315,25 @@ export function employmentOf(text, title = '') {
   if (/\b(1099|independent contractor|contract role|contract position|freelance)\b/i.test(t)) return 'contract';
   return null;
 }
-export const EMPLOYMENT_LABEL = { full_time: 'Full-time', part_time: 'Part-time', contract: 'Contract', internship: 'Internship' };
+export const EMPLOYMENT_LABEL: Record<Employment, string> = { full_time: 'Full-time', part_time: 'Part-time', contract: 'Contract', internship: 'Internship' };
 
 /** Everything this module reads from one posting. */
-export function jobFacts({ title = '', location = '', workplace = null, description = '' } = {}) {
+export function jobFacts({ title = '', location = '', workplace = null, description = '' }: PostingWords = {}): JobFacts {
   const text = String(description || '');
   return {
     v: FACTS_VERSION,
     years: yearsAsked(text),
     seniority: seniorityOf(title),
     salary: salaryOf(text),
-    type: employmentOf(text, title),
+    type: employmentOf(text, title!),
     limit: remoteLimit({ location, workplace, description: text }),
   };
 }
 
-const short = (n) => (n >= 1000 ? `${Math.round(n / 1000)}k` : String(Math.round(n)));
-const CUR_SIGN = { USD: '$', GBP: '£', EUR: '€', INR: '₹', PHP: '₱', CAD: 'CA$', AUD: 'A$' };
+const short = (n: number) => (n >= 1000 ? `${Math.round(n / 1000)}k` : String(Math.round(n)));
+const CUR_SIGN: Record<string, string> = { USD: '$', GBP: '£', EUR: '€', INR: '₹', PHP: '₱', CAD: 'CA$', AUD: 'A$' };
 /** "$120k–150k/yr" */
-export function salaryText(s) {
+export function salaryText(s: Salary | null | undefined): string {
   if (!s) return '';
   const sign = CUR_SIGN[s.cur] ?? `${s.cur} `;
   const range = s.min === s.max ? short(s.min) : `${short(s.min)}–${short(s.max)}`;

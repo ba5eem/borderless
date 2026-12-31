@@ -2,7 +2,7 @@
 // never show up in an error.
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { PROVIDERS, CONNECT, modelFor, priceOf } from '../../web/llm/providers.js';
+import { PROVIDERS, CONNECT, modelFor, priceOf } from '../../web/llm/providers.ts';
 import { compatClient, strictSchema, toChat, toRequest, misfit, ProviderError } from '../../web/llm/openai-compat.js';
 import { useProvider, makeClient, checkWorldwide, scoreFit, prepareIdeas, tailorResume, customizeResume, readPdf, testKey, estimate, cost, describeError, HAIKU, SONNET } from '../../web/claude.js';
 import { CSP } from '../src/server.js';

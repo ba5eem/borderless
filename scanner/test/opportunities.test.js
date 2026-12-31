@@ -10,8 +10,8 @@ import { loadBriefs, linkOf, briefOf, resolveLink, lookupFailed, resetBriefs } f
 import { issueDraft } from '../../web/report.js';
 import { whereReason, staleFits, postingFacts, preferenceReasons, contradictions, matchState, labelSource } from '../../web/explain.js';
 import { shortlistPlan, labelKey, fitKey } from '../../web/run.js';
-import { setActive } from '../../web/llm/providers.js';
-import { DEFAULT_PROFILE } from '../../web/filters.js';
+import { setActive } from '../../web/llm/providers.ts';
+import { DEFAULT_PROFILE } from '../../web/filters.ts';
 
 // ---------- fixture ----------
 const companies = [

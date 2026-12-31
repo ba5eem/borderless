@@ -3,8 +3,8 @@
 // whereShows); the choice is saved in the profile, in this browser only.
 
 import { h, num } from './dom.js';
-import { whereOf, reachKind, whereShows, homeOn, WHERE_KINDS } from './filters.js';
-import { citizenOf, countryLabel, isUSCitizen } from './seeker.js';
+import { whereOf, reachKind, whereShows, homeOn, WHERE_KINDS } from './filters.ts';
+import { citizenOf, countryLabel, isUSCitizen } from './seeker.ts';
 
 /** The countries roles can be limited to and still be yours, in a word or two for the button. */
 function homeName(profile) {

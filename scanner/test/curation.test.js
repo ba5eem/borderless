@@ -5,8 +5,8 @@ import assert from 'node:assert/strict';
 import { extractPageRoles, isHomepage, redirectedHome, careersAddress } from '../src/pageroles.js';
 import { exclusionReason, exclusions, REASONS } from '../src/curate.js';
 import { cultureLink, announcedFeeds, newsPages, parseFeed, websiteVariants } from '../src/enrich.js';
-import { categoriesOf, CATEGORIES } from '../../web/categories.js';
-import { passesCodeFilter, DEFAULT_PROFILE } from '../../web/filters.js';
+import { categoriesOf, CATEGORIES } from '../../web/categories.ts';
+import { passesCodeFilter, DEFAULT_PROFILE } from '../../web/filters.ts';
 
 test('roles under headings with an Apply link are read from a careers page (folotop, #54)', () => {
   const html = `<html><body><nav><a href="/">Home</a><a href="/careers">Careers</a></nav>

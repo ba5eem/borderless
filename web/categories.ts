@@ -5,7 +5,8 @@
 // matches nothing. One role can be in several categories ("Technical Support Engineer" is
 // Technical Support and Customer Support). No AI: plain word rules, like depts.js.
 
-const C = (key, label, re) => ({ key, label, re });
+export interface Category { key: string; label: string; re: RegExp }
+const C = (key: string, label: string, re: RegExp): Category => ({ key, label, re });
 
 export const CATEGORIES = [
   C('swe', 'Software Engineering', /(?<!\b(sales|solutions?|support|prompt|quality|qa|test|test automation|customer success|customer|field|deployment|deployed|documentation|consulting|cloud support|sales development|business development)\s)\b(engineer|developer|programmer)\b(?!\s(advocate|relations|experience|evangelist|marketing|community|education|educator))|\b(software|engineering) (engineering|architect)\b|\bengineering manager\b|\b(devops|sre)\b/i),
@@ -76,13 +77,13 @@ export const CATEGORIES = [
 ];
 
 const BY_KEY = new Map(CATEGORIES.map((c, i) => [c.key, i]));
-export const categoryIndex = (key) => BY_KEY.get(key);
+export const categoryIndex = (key: string): number | undefined => BY_KEY.get(key);
 
 /** Indexes into CATEGORIES for one posting; empty when nothing matches. */
-export function categoriesOf(title = '', departments = []) {
+export function categoriesOf(title: string | null = '', departments: string[] | null = []): number[] {
   for (const text of [title, (departments ?? []).join(' / ')]) {
     if (!text) continue;
-    const out = [];
+    const out: number[] = [];
     CATEGORIES.forEach((c, i) => { if (c.re.test(text)) out.push(i); });
     if (out.length) return out;
   }

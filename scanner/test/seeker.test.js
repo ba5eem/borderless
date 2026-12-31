@@ -1,8 +1,8 @@
 // Citizenship, languages, level and how far below it (#255, #256).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_PROFILE, eligibility, placesOf, passesCodeFilter, profileHash, reachKind, whereShows, homeOn, worthScoring } from '../../web/filters.js';
-import { citizenOf, countryLabel, isUSCitizen, speaks, levelRange, unsuited } from '../../web/seeker.js';
+import { DEFAULT_PROFILE, eligibility, placesOf, passesCodeFilter, profileHash, reachKind, whereShows, homeOn, worthScoring } from '../../web/filters.ts';
+import { citizenOf, countryLabel, isUSCitizen, speaks, levelRange, unsuited } from '../../web/seeker.ts';
 
 const P = (x) => ({ ...DEFAULT_PROFILE, ...x });
 const L = (...regions) => ({ scope: regions.length > 1 ? 'regions' : 'country', regions });

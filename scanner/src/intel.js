@@ -12,9 +12,9 @@
 // reopened role counts once as a reopening, cut-short reads are left out.
 
 import { isOpening, monthsEnding, postedOn } from './api.js';
-import { CATEGORIES, categoriesOf } from '../../web/categories.js';
-import { yearsAsked, seniorityOf } from '../../web/facts.js';
-import { skillsIn } from '../../web/skillwords.js';
+import { CATEGORIES, categoriesOf } from '../../web/categories.ts';
+import { yearsAsked, seniorityOf } from '../../web/facts.ts';
+import { skillsIn } from '../../web/skillwords.ts';
 
 export { evidenceFacts } from './evidence.js';
 
