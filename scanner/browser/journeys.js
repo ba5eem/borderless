@@ -39,6 +39,8 @@ async function app(opts = {}) {
   open.push(a.context);
   return a;
 }
+/** The page knows the owner is signed in: the issue shortcuts do nothing before that. */
+const signedIn = (page) => until(async () => (await page.locator('.owner-btn').textContent()) === 'Admin', 'signed in');
 /** No page errors, no console errors and no request outside this server, except those listed. */
 function clean(problems, { errors = [], outside = [] } = {}) {
   const errs = problems.errors.filter((e) => !errors.some((re) => re.test(e)));
@@ -307,6 +309,7 @@ journey('new issue: the shortcut opens it, a pick on the page goes with it, Ctrl
   const { page, problems } = await app({ kv: RETURNING, cookie: await fx.ownerCookie() });
   await page.locator('tbody th button.rn').first().waitFor();
   assert.equal(await page.locator('.nav .issue-btn').count(), 0, 'no New issue button in the bar');
+  await signedIn(page);
   await page.keyboard.press('Alt+Shift+KeyI');
   const d = page.getByRole('dialog', { name: 'New issue' });
   await d.locator('#is-title').fill('Charts button does nothing');
@@ -339,6 +342,7 @@ journey('new issue: a pick brings a picture of what was picked, and the issue sh
     const { page, problems } = await openApp(full, fx.base, { kv: RETURNING, cookie: await fx.ownerCookie() });
     page.setDefaultTimeout(10_000);
     await page.locator('tbody th button.rn').first().waitFor();
+    await signedIn(page);
     await page.keyboard.press('Alt+Shift+KeyI');
     const d = page.getByRole('dialog', { name: 'New issue' });
     await d.locator('#is-title').fill('This row looks wrong');
@@ -397,6 +401,7 @@ journey('new issue over a popup: picking works inside Analytics, and Esc keeps t
   await page.getByRole('button', { name: '▤ Analytics', exact: true }).click();
   const a = page.getByRole('dialog', { name: 'Analytics' });
   await a.getByRole('heading', { name: 'Your pipeline' }).waitFor();
+  await signedIn(page);
   await page.keyboard.press('Alt+Shift+KeyI');
   const d = page.getByRole('dialog', { name: 'New issue' });
   await d.locator('#is-title').fill('Analytics is a lot');
@@ -858,7 +863,7 @@ journey('issue from the keyboard: ⌥⇧P picks, Enter is done, Enter files (#25
   const { page, problems } = await app({ kv: RETURNING, cookie: await fx.ownerCookie() });
   const row = page.locator('tbody th button.rn', { hasText: 'Globex Anywhere' });
   await row.waitFor();
-  await until(async () => (await page.locator('.owner-btn').textContent()) === 'Admin', 'signed in');
+  await signedIn(page);
   await page.keyboard.press('Alt+Shift+KeyI');
   const d = page.getByRole('dialog', { name: 'New issue' });
   await d.locator('#is-title').fill('Row is off');
