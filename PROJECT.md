@@ -281,7 +281,7 @@ Used in `companies.json` → `companies[].worldwide_hiring`.
 
 | Confidence | Meaning | Count |
 |---|---|---|
-| `high` | Reserved for the company's own careers page or job posts, checked by Borderless within 90 days. **No record has this yet.** | 0 |
+| `high` | Reserved for the company's own careers page or job posts, checked by Borderless within 90 days. Set by the owner, or by the verification loop when a quote on the company's own page was found again by code ([docs/VERIFY-LOOP.md](./docs/VERIFY-LOOP.md)). | 0 |
 | `medium` | Company-specific curated profile updated in 2024 or later | 45 |
 | `low` | Company-specific profile last updated before 2024, an unread company-owned page, or a regional list | 344 |
 | `unverified` | Generic list inclusion only | 180 |
@@ -484,7 +484,9 @@ Job board discovery (milestone 1, first run 2026-12-15; the numbers below are th
 - Everything is public: anyone can browse companies, jobs, trends and worldwide status without signing in. No day-delay for visitors.
 - The API is read-only for anyone not signed in.
 
-### 15.4 Browser: personal layer (the visitor's own Claude key)
+### 15.4 Browser: personal layer (the visitor's own AI key)
+
+*Since 1.5.0 (2026-12-31) Claude is the default and OpenAI, Gemini, OpenRouter and Ollama can be chosen instead ([docs/AI-PROVIDERS.md](./docs/AI-PROVIDERS.md)). The steps are the same; the two models are then that service's small and strong one.*
 
 When the app opens:
 
@@ -496,7 +498,7 @@ When the app opens:
 
 Storage and the key:
 
-- The API key is entered once and stored in the browser. It is sent **only to `api.anthropic.com`**, enforced by a Content-Security-Policy that allows connections only to the Borderless server and `api.anthropic.com`. No third-party scripts.
+- The API key is entered once and stored in the browser. It is sent **only to the service it belongs to**, enforced by a Content-Security-Policy that allows connections only to the Borderless server and the five addresses in `web/llm/providers.js`. No third-party scripts.
 - Profile, fit scores, applied/hidden jobs, watchlist and notes live in IndexedDB, with export/import so a cleared browser does not lose them.
 - Worldwide labels are facts about a job, not about the user. When the owner is signed in, the browser saves them back to the server so they are not paid for twice. Every visitor's browser loads them from `/api/labels` (milestone 6).
 - Budget: the owner's account has $100 a month of API credit; Haiku labeling plus Sonnet scoring of pre-filtered jobs is expected to stay well inside it.
@@ -547,7 +549,7 @@ Code and table descriptions: [`scanner/README.md`](./scanner/README.md). Measure
 4. **Public API and Pulse on real data.** *Built 2026-12-15.* Read-only API; Pulse showing real companies, postings and history, with unknown values shown as unknown instead of simulated.
    - API: `/api/pulse`, `/api/companies/:id`, `/api/postings`, `/api/postings/:id` (scanner/README.md). Served by `scanner/src/server.js` with a strict Content-Security-Policy; the app is plain HTML, CSS and JS in `web/` with self-hosted fonts and no build step.
    - Pulse shows real data only: roles posted per month by department, the watchlist's open roles, daily new and closed roles, and the company × month matrix. Companies with only a careers page show hatched "unknown" cells, not zeros.
-   - Dropped from the mockup until the data exists: forecasts and "likely to hire" (milestone 8), hiring consistency, financial health, growth, confirmed hires, and the combined score (its weights are still an open question, §17).
+   - Dropped from the mockup until the data exists: forecasts and "likely to hire" (milestone 9), hiring consistency, financial health, growth, confirmed hires, and the combined score (its weights are still an open question, §17).
    - Limits of the first weeks: months before tracking began count only roles still open on the first scan; Workday dates are approximate within 30 days; Rippling, BambooHR and Pinpoint give no dates.
    - Watchlist, applied marks, notes and your stack stay in the browser (moved to IndexedDB in milestone 5).
 5. **Browser Claude layer.** *Built 2026-12-15.* Key storage and Content-Security-Policy, sync since last visit, code filters, Haiku worldwide check and careers-page reading, Sonnet fit scoring, cost estimate before large batches, IndexedDB storage with export/import.
@@ -567,7 +569,8 @@ Code and table descriptions: [`scanner/README.md`](./scanner/README.md). Measure
    - Owner steps: verify `cyclebyte.dev` in Resend (SPF and DKIM records), create a sending-only API key, set `ADMIN_EMAIL`, `MAIL_FROM` and `RESEND_API_KEY` in `/etc/borderless/borderless.env`, restart the web server (deploy/README.md).
    - Tested: 14 new tests (sign-in, codes, sessions, cross-site refusal, add/remove/restore, worldwide checks, label write-back, rescan locking, health). In headless Chromium against a local copy with a real scan: sign-in, adding Tailscale (its Greenhouse board found and scanned: 95 roles), a worldwide check, a label correction, write-back, remove and restore, sign-out; no console errors, CSP violations or outside requests. Not yet tested with a real Resend email.
 7. **Themes and alerts.** Light and terminal themes for Pulse (§9.1); optional push alerts for new worldwide matches.
-8. **Trends, health and forecasts.** Hiring trends, seasonality and forecasts once enough history exists; company health and growth (§6); scoring weights (§7).
+8. **AI around the data.** *Built 2026-12-31 (1.5.0).* An MCP server at `/mcp`, a choice of AI service, ✦ Ask, interview prep, ≈ Closest to you first (on the device), evals for the prompts, and the verification loop (switched off). Each has a page in `docs/`; `/wiring` maps the parts. Tested with stand-in answers, not yet with real keys.
+9. **Trends, health and forecasts.** Hiring trends, seasonality and forecasts once enough history exists; company health and growth (§6); scoring weights (§7).
 
 ---
 

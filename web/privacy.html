@@ -31,6 +31,7 @@
   <nav aria-label="Site">
     <a href="/features">Features</a>
     <a href="/loops">Loops</a>
+    <a href="/wiring">Wiring</a>
     <a href="/about">About</a>
     <a href="/privacy" aria-current="page">Privacy</a>
     <a href="/terms">Terms</a>
@@ -47,10 +48,10 @@
   <h2>The short version</h2>
   <ul>
     <li><strong>No analytics or ad trackers.</strong> No Google Analytics, no pixels, no fingerprinting, no session recording.</li>
-    <li><strong>No third parties in the page.</strong> Fonts, scripts and styles are served from this site. The page’s Content-Security-Policy blocks every other connection, except <code>api.anthropic.com</code> for people who add their own Claude key.</li>
+    <li><strong>No third parties in the page.</strong> Fonts, scripts and styles are served from this site. The page’s Content-Security-Policy blocks every other connection, except the AI services you can choose from: <code>api.anthropic.com</code>, <code>api.openai.com</code>, <code>generativelanguage.googleapis.com</code>, <code>openrouter.ai</code> and Ollama on your own computer. Nothing is sent to any of them unless you add a key or pick Ollama.</li>
     <li><strong>No visitor cookies.</strong> The only cookie is the site owner’s sign-in cookie, and visitors never sign in.</li>
     <li><strong>The owner’s account</strong> is an email address and a role, kept on the server so it can tell the owner from everyone else. Sign-in codes expire in 10 minutes.</li>
-    <li><strong>Your personal data stays local.</strong> Your watchlist, applications, notes, preferences, saved searches and optional API key are saved in your own browser. They are never sent to the Borderless server. None of it needs an account or a Claude key.</li>
+    <li><strong>Your personal data stays local.</strong> Your watchlist, applications, notes, preferences, saved searches and optional API key are saved in your own browser. They are never sent to the Borderless server. None of it needs an account or a key.</li>
     <li><strong>Reporting a listing is the one thing you send.</strong> If you press ⚑ Report on a role and then Send report, the role, the reason you pick and the note you type are offered to the Borderless server. It files them as a public GitHub issue only when the site owner is signed in; for everyone else it refuses them and keeps nothing. You then see the whole issue as a draft, and only if you open it on GitHub and submit it from your own GitHub account does it become public, on the repository the dialog names. Nothing is sent until you press Send report. Only the signed-in owner can file other issues from the app, with pictures of the page. Those pictures are kept on the Borderless server, and anyone with the link can see them.</li>
   </ul>
 
@@ -68,12 +69,14 @@
     <tr><th>Focus</th><td>Whether breaks, the daily application goal and the encouraging line are on (the goal is off until you turn it on), their lengths and goal, quiet mode, a planned session, and when your last break ended.</td></tr>
     <tr><th>Preferences</th><td>Your citizenship, languages, level, how far below it you would go and where you are based, all optional; the role types you want, title words and your skills, from the first-visit setup or Preferences. Used to filter roles and check where they are open, in your browser. Whether you finished or skipped the setup.</td></tr>
     <tr><th>Saved searches, layout and saved views</th><td>The filters you saved by name; which sections you show, their order and sizes, and the layouts you saved by name.</td></tr>
-    <tr><th>Claude API key (optional)</th><td>Saved only if you add one. You choose “Remember on this device” or “This tab only” (session storage, gone when you close the tab). On this device it is encrypted (AES-GCM) with a key your browser creates and will not hand out, so the stored files and backups hold only ciphertext. That protects a copied profile or backup file; it can’t protect against someone using your unlocked browser. Remove it any time in ☰ More → ✦ Claude (optional AI). Backups leave it out unless you tick “include API key”, which writes it in plain text.</td></tr>
-    <tr><th>Claude results (optional)</th><td>Worldwide checks and fit scores, cached so you don’t pay for the same role twice, plus a monthly spend counter.</td></tr>
-    <tr><th>Research (optional)</th><td>What 🔎 Research found, your search settings and spending limit, a record of each run (when, how many roles, cost) and which roles you have seen.</td></tr>
+    <tr><th>AI keys (optional)</th><td>Saved only if you add one, with the service and models you picked. You choose “Remember on this device” or “This tab only” (session storage, gone when you close the tab). On this device it is encrypted (AES-GCM) with a key your browser creates and will not hand out, so the stored files and backups hold only ciphertext. That protects a copied profile or backup file; it can’t protect against someone using your unlocked browser. Remove it any time in ☰ More → ✦ AI (optional). Backups leave it out unless you tick “include API key”, which writes it in plain text.</td></tr>
+    <tr><th>AI results (optional)</th><td>Worldwide checks, fit scores and your newest 60 interview preps, kept so you don’t pay for the same thing twice, plus a monthly spend counter. Questions to ✦ Ask are gone when you close or reload the page.</td></tr>
+    <tr><th>Employers you hid, and limits</th><td>Which employers you left out, and how often one lets you apply, as you entered it.</td></tr>
+    <tr><th>Closest to you first</th><td>Only whether it is on. The comparing happens in your browser, with a small model served from this site, and is worked out anew each time.</td></tr>
+    <tr><th>More job boards (optional)</th><td>What the search found, your search settings and spending limit, a record of each run (when, how many roles, cost) and which roles you have seen.</td></tr>
     <tr><th>Last visit, New jobs mark and tour seen</th><td>Used to show what’s new since you last came, and not to offer the first-visit setup again once you have used the app.</td></tr>
   </table>
-  <p class="note">To see what is kept, or move it to another browser, use <strong>☰ More → ✦ Claude (optional AI) → Your data</strong>: Export backup writes one file, and Import backup shows what it would change before anything is written. To delete all of it, use <strong>Reset everything</strong> there (it also clears the theme and the other localStorage and session storage above), or clear this site’s data in your browser settings (usually under the padlock icon next to the address bar, then “Site settings” or “Cookies and site data”).</p>
+  <p class="note">To see what is kept, or move it to another browser, use <strong>☰ More → ✦ AI (optional) → Your data</strong>: Export backup writes one file, and Import backup shows what it would change before anything is written. To delete all of it, use <strong>Reset everything</strong> there (it also clears the theme and the other localStorage and session storage above), or clear this site’s data in your browser settings (usually under the padlock icon next to the address bar, then “Site settings” or “Cookies and site data”).</p>
 
   <h2>What the server sees</h2>
   <p>Your browser asks the Borderless server for public data only: the list of companies, roles and trends. Those requests carry nothing about you beyond what every web request carries, such as your IP address and browser type.</p>
@@ -84,14 +87,19 @@
   </ul>
 
   <h2>Customize résumé</h2>
-  <p>When you press <strong>Customize résumé</strong> on a role, your browser sends the résumés you have saved (you can turn any of them off), the posting, the drafts made from them and how often the lines of your résumés were followed by an interview or a rejection (counts only, no employer names) to Anthropic, with your own Claude key, up to three times. A PDF whose text is not known yet is sent once first, so that Claude can read it. The ATS scanner that scores the file runs in your browser and sends nothing. The finished résumé is kept in your browser with your other documents. Borderless never receives any of it.</p>
+  <p>When you press <strong>Customize résumé</strong> on a role, your browser sends the résumés you have saved (you can turn any of them off), the posting, the drafts made from them and how often the lines of your résumés were followed by an interview or a rejection (counts only, no employer names) to the AI service you picked, with your own key, up to three times. PDF and Word files are read in your browser; only a PDF with no text in it, such as a scan, is sent as a file. The ATS scanner that scores the file runs in your browser and sends nothing. The finished résumé is kept in your browser with your other documents. Borderless never receives any of it.</p>
 
-  <h2>If you add a Claude key</h2>
-  <p>Claude is optional. Without a key, nothing goes to any AI service.</p>
-  <p>If you add your own key from <a href="https://console.anthropic.com">console.anthropic.com</a>, your browser sends job postings and the profile you wrote <strong>directly to Anthropic’s API</strong> to check where each role can be done from and how well it fits you. The request is made under your own Anthropic account, so <a href="https://www.anthropic.com/legal/privacy">Anthropic’s privacy policy</a> applies to it. Your résumé or letter text, or a PDF you ask Claude to read, is sent to Anthropic only when you press Customize résumé or a ✦ button that says so. The Borderless server never sees your key, your profile, your documents or the results. If you press <strong>✦ Summary</strong> on a company’s news article, the article’s address goes to Anthropic, whose web fetch tool reads the article from the publisher’s site.</p>
+  <h2>If you add an AI key</h2>
+  <p>AI is optional. Without a key, nothing goes to any AI service.</p>
+  <p>If you add your own key, your browser sends job postings and the profile you wrote <strong>directly to the service you picked</strong> to check where each role can be done from and how well it fits you. The request is made under your own account there, so that service’s privacy policy applies to it: <a href="https://www.anthropic.com/legal/privacy">Anthropic</a>, <a href="https://openai.com/policies/privacy-policy">OpenAI</a>, <a href="https://policies.google.com/privacy">Google</a> or <a href="https://openrouter.ai/privacy">OpenRouter</a>. With Ollama nothing leaves your computer. Your résumé or letter text, or a PDF you ask it to read, is sent only when you press Customize résumé, Interview prep or another ✦ button that says so. The Borderless server never sees your key, your profile, your documents or the results. If you press <strong>✦ Summary</strong> on a company’s news article, the article’s address goes to Anthropic, whose web fetch tool reads the article from the publisher’s site.</p>
 
-  <h2>Research</h2>
-  <p>🔎 Research searches other job boards through Claude. Looking at it sends nothing. When you run it, with your own Claude key:</p>
+  <p><strong>✦ Interview prep</strong> sends the résumé, the posting and public facts about the company. <strong>✦ Ask</strong> sends your question and what it looked up. It may look at your preferences, watchlist, applications or saved roles when the question is about them, and each answer says which it read. Your notes are never included.</p>
+
+  <h2>Your own AI app</h2>
+  <p>Claude, Cursor and other apps can use Borderless as an MCP server at <code>/mcp</code>. It answers with public job data only, needs no key, and keeps no record of what was asked. Your conversation stays between you and that app; the server sees only the search it sends. To keep it from being overloaded, the address that asks is counted in memory for a minute and never written down.</p>
+
+  <h2>More job boards</h2>
+  <p>🔎 More job boards searches other job boards through Claude. Looking at it sends nothing. When you run it, with your own Claude key:</p>
   <ul>
     <li>Your browser sends the searches (such as “remote support”) and the country in your Preferences (your citizenship if you gave no country) to Anthropic, which calls the job board’s MCP server (Himalayas or Jobicy) with read-only search tools. The job board sees the searches, coming from Anthropic, not from you.</li>
     <li>The results, the settings and the record of each run stay in your browser. The Borderless server only tells your browser which job boards may be used; it does not learn that you ran a search.</li>
@@ -116,6 +124,7 @@
   <span>Borderless · free · no tracking · open source</span>
   <a href="/features">Features</a>
   <a href="/loops">Loops</a>
+  <a href="/wiring">Wiring</a>
   <a href="/about">About</a>
   <a href="/privacy">Privacy</a>
   <a href="/terms">Terms</a>

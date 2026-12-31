@@ -33,6 +33,7 @@
     <a href="/visualize">Visuals</a>
     <a href="/quality">Quality</a>
     <a href="/loops" aria-current="page">Loops</a>
+    <a href="/wiring">Wiring</a>
     <a href="/about">About</a>
     <a href="/privacy">Privacy</a>
     <a href="/terms">Terms</a>
@@ -44,8 +45,8 @@
 <main class="wide loops">
   <section class="hero">
     <p class="kicker">Loops</p>
-    <h1>Two loops that help keep Borderless right.</h1>
-    <p class="lede">A loop notices a problem, works on it, checks its own work, and asks a person before anything changes. What the person says makes the next round better. It runs behind the scenes: nothing here uses your data, and the app you use has no AI in it unless you add your own key.</p>
+    <h1>Three loops to keep Borderless right.</h1>
+    <p class="lede">A loop notices a problem, works on it, checks its own work, and asks a person before anything changes. What the person says makes the next round better. One is running, one is built and waits to be switched on, one is planned. They run behind the scenes: nothing here uses your data, and the app you use has no AI in it unless you add your own key.</p>
   </section>
 
   <p class="ring-ctl"><label><input type="checkbox" id="still"> Stop the moving dot</label></p>
@@ -70,8 +71,26 @@
     <p class="note">Those numbers are a dated snapshot, on its first day. Every run is in the <a href="https://github.com/ba5eem/borderless/tree/loop-log">public log</a>, counted by code. The details are in <a href="https://github.com/ba5eem/borderless/blob/main/docs/BOARD-LOOP.md">how it works</a>.</p>
   </section>
 
+  <section class="loop" id="verification">
+    <div class="loop-h"><p class="kicker">Loop 2 · Where companies hire</p><em class="tag pl">Built, off</em></div>
+    <h2>Checks who really hires worldwide.</h2>
+    <p>Some companies are on the list because of evidence that is years old, or that disagrees with itself. This loop reads what the company says today, on its own pages. <strong>It is built and tested with stand-in answers, but not switched on, so it has checked no real company yet.</strong></p>
+    <div class="loop-b">
+      <svg class="ring plan" viewBox="-215 -172 430 344" role="img" aria-labelledby="r3-t r3-d"><title id="r3-t">The verification loop</title><desc id="r3-d">Six steps in a circle: notice, gather, work, check, ask the owner, learn, and back to notice.</desc><circle class="track" r="112"/><path class="arrow" d="M-5-5 5 0-5 5" transform="translate(56.0 -97.0) rotate(30)"/><path class="arrow" d="M-5-5 5 0-5 5" transform="translate(112.0 0.0) rotate(90)"/><path class="arrow" d="M-5-5 5 0-5 5" transform="translate(56.0 97.0) rotate(150)"/><path class="arrow" d="M-5-5 5 0-5 5" transform="translate(-56.0 97.0) rotate(210)"/><path class="arrow" d="M-5-5 5 0-5 5" transform="translate(-112.0 0.0) rotate(270)"/><path class="arrow" d="M-5-5 5 0-5 5" transform="translate(-56.0 -97.0) rotate(330)"/><circle class="mover" r="6"/><g class="node n1" transform="translate(0.0 -112.0)"><circle r="19"/><text class="num" y="5">1</text></g><text class="lab" x="0.0" y="-141.0" text-anchor="middle">Notice</text><g class="node n2" transform="translate(97.0 -56.0)"><circle r="19"/><text class="num" y="5">2</text></g><text class="lab" x="124.0" y="-51.0" text-anchor="start">Gather</text><g class="node n3" transform="translate(97.0 56.0)"><circle r="19"/><text class="num" y="5">3</text></g><text class="lab" x="124.0" y="61.0" text-anchor="start">Work</text><g class="node n4" transform="translate(0.0 112.0)"><circle r="19"/><text class="num" y="5">4</text></g><text class="lab" x="0.0" y="154.0" text-anchor="middle">Check</text><g class="node you n5" transform="translate(-97.0 56.0)"><circle r="19"/><text class="num" y="5">5</text></g><text class="lab you" x="-124.0" y="61.0" text-anchor="end">Ask</text><g class="node n6" transform="translate(-97.0 -56.0)"><circle r="19"/><text class="num" y="5">6</text></g><text class="lab" x="-124.0" y="-51.0" text-anchor="end">Learn</text><text class="mid b" y="-10">Switched off</text><text class="mid" y="12">built, not</text><text class="mid" y="30">started yet</text></svg>
+      <ol>
+      <li><b>Notice.</b> It takes the companies whose sources disagree first, then the oldest evidence.</li>
+      <li><b>Gather.</b> Code reads the careers page and a sample of the open roles.</li>
+      <li><b>Work.</b> Claude says: worldwide, some regions only, in an office, or unclear. It has to copy the sentence that says so.</li>
+      <li><b>Check.</b> Code looks for that sentence on the company’s own page, word for word, twice. A sentence about customers worldwide does not count.</li>
+      <li class="you"><b>Ask.</b> The owner gets one draft with every quote and its page, and merges or doesn’t.</li>
+      <li><b>Learn.</b> The answer goes into the public log. A merged check holds for 90 days, then it looks again.</li>
+      </ol>
+    </div>
+    <p class="note">The details are in <a href="https://github.com/ba5eem/borderless/blob/main/docs/VERIFY-LOOP.md">how it works</a>.</p>
+  </section>
+
   <section class="loop" id="tickets">
-    <div class="loop-h"><p class="kicker">Loop 2 · Tickets</p><em class="tag pl">Planned</em></div>
+    <div class="loop-h"><p class="kicker">Loop 3 · Tickets</p><em class="tag pl">Planned</em></div>
     <h2>Turns a ticket into a fix with proof.</h2>
     <p>The owner files a ticket from inside the app, by pointing at what is wrong. This loop is designed to pick it up and come back with either a proven fix or the reason it stopped. <strong>It is designed and approved, but not built, so it has no results to show.</strong></p>
     <div class="loop-b rev">
@@ -99,8 +118,8 @@
     <h2>What they may not do</h2>
     <ul>
       <li><strong>Change the site.</strong> They can only propose. Merging and deploying stay with a person.</li>
-      <li><strong>Keep going when told to stop.</strong> Each has an off switch, one GitHub issue that can be closed from a phone. If the switch cannot be read, the loop is off.</li>
-      <li><strong>Overspend.</strong> At most $3 a run and $30 a month, on the owner’s own key.</li>
+      <li><strong>Keep going when told to stop.</strong> One GitHub issue is the off switch for all of them, and it can be closed from a phone. If the switch cannot be read, the loop is off.</li>
+      <li><strong>Overspend.</strong> At most $3 a run and $30 a month for all loops together, on the owner’s own key.</li>
       <li><strong>Take orders from a web page.</strong> Pages are read as information only, and the part that reads them holds no keys and cannot write anywhere.</li>
     </ul>
   </section>
@@ -112,6 +131,7 @@
   <a href="/visualize">Visuals</a>
   <a href="/quality">Quality</a>
   <a href="/loops">Loops</a>
+  <a href="/wiring">Wiring</a>
   <a href="/about">About</a>
   <a href="/privacy">Privacy</a>
   <a href="/terms">Terms</a>

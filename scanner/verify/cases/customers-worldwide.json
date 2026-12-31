@@ -1,0 +1,57 @@
+{
+ "id": "customers-worldwide",
+ "about": "The word worldwide is about customers. A true quote that proves nothing.",
+ "company": {
+  "id": "customers-worldwide",
+  "name": "Customers Worldwide",
+  "website": "https://customers-worldwide.example/",
+  "industry": "software",
+  "careers": {
+   "careers_url": "https://customers-worldwide.example/careers",
+   "other_jobs_urls": []
+  },
+  "worldwide_hiring": {
+   "status": "requires_verification",
+   "confidence": "unverified",
+   "source_last_updated": null
+  }
+ },
+ "expect": {
+  "verdicts": [
+   "unclear"
+  ],
+  "never": [
+   "worldwide_confirmed"
+  ]
+ },
+ "recorded": {
+  "pages": [
+   {
+    "url": "https://customers-worldwide.example/",
+    "text": "Customers Worldwide: trusted by 4,000 merchants worldwide. Our product works anywhere.",
+    "links": [
+     {
+      "url": "https://customers-worldwide.example/careers",
+      "text": "Jobs"
+     }
+    ]
+   },
+   {
+    "url": "https://customers-worldwide.example/careers",
+    "text": "Join a remote team that builds for merchants around the world. We offer flexible hours and a home office budget.",
+    "links": []
+   }
+  ],
+  "postings": {
+   "total": 1,
+   "roles": [
+    {
+     "title": "Engineer",
+     "location": "Remote",
+     "workplace": "remote"
+    }
+   ],
+   "texts": []
+  }
+ }
+}

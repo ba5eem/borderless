@@ -1,0 +1,153 @@
+name: Verification loop
+# Reads what companies say about where they hire (docs/VERIFY-LOOP.md). As in loop.yml: `look` has the
+# Claude key and cannot write anything, `hand-over` can write and has no key, `answer` notes what the owner
+# did with a draft. Off unless issue #270 is open with the label verify:diagnose or verify:pr.
+on:
+  schedule:
+    - cron: '47 4 * * 2,5' # 12:47 in Cebu, Tuesday and Friday
+  workflow_dispatch:
+    inputs:
+      what:
+        description: What to run
+        type: choice
+        options: [companies, evals]
+        default: companies
+  pull_request:
+    types: [closed]
+permissions: {}
+concurrency:
+  # In line with the job board loop: they share a monthly allowance.
+  group: loop-${{ github.event_name == 'pull_request' && github.run_id || 'work' }}
+  cancel-in-progress: false
+
+jobs:
+  look:
+    name: Look
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts
+        working-directory: scanner
+      - name: Read the log
+        run: scanner/loop/log.sh read "$RUNNER_TEMP/log"
+      - name: Look
+        working-directory: scanner
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GITHUB_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          WHAT: ${{ inputs.what || 'companies' }}
+          TRIGGER: ${{ github.event_name == 'schedule' && 'schedule' || 'manual' }}
+        run: |
+          open=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" --jq '[.[] | select(.head.repo.full_name == env.GITHUB_REPOSITORY and (.head.ref | startswith("verify/")))] | if length > 0 then "yes" else "no" end')
+          node verify/run.js "$WHAT" --trigger "$TRIGGER" --open-pr "$open" --log "$RUNNER_TEMP/log/runs.jsonl" --out "$RUNNER_TEMP/results.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: results
+          path: ${{ runner.temp }}/results.json
+          if-no-files-found: ignore
+
+  hand-over:
+    name: Hand over
+    needs: look
+    if: always() && needs.look.result != 'skipped'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      issues: read
+      pull-requests: write
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: bl
+          POSTGRES_PASSWORD: bl
+          POSTGRES_DB: borderless_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U bl" --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GITHUB_TOKEN: ${{ github.token }}
+      GIT_AUTHOR_NAME: borderless-loop
+      GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+      GIT_COMMITTER_NAME: borderless-loop
+      GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts
+        working-directory: scanner
+      - uses: actions/download-artifact@v4
+        with:
+          name: results
+          path: ${{ runner.temp }}
+      - name: Write the log first, so that every dollar is counted
+        run: |
+          [ "$(jq length "$RUNNER_TEMP/results.json")" = 0 ] || scanner/loop/log.sh write add "$RUNNER_TEMP/results.json"
+          jq -r '.[] | "- \(.company): \(.verdict), \(.result), $\(.usd)"' "$RUNNER_TEMP/results.json" | tr -d '`<>@[]' >> "$GITHUB_STEP_SUMMARY"
+      - name: Read the pages again, and open one draft
+        env:
+          DATABASE_URL: postgres://bl:bl@localhost:5432/borderless_test
+        run: |
+          ready=$(jq -r '[.[] | select(.kind == "verify" and .result == "ready") | .id] | join(" ")' "$RUNNER_TEMP/results.json")
+          [ -n "$ready" ] || { echo "Nothing to propose."; exit 0; }
+          stopped() { git checkout -q -f main; scanner/loop/log.sh write add "$RUNNER_TEMP/results.json" --stopped "$ready" "$1"; echo "$1"; exit 0; }
+          (cd scanner && node verify/hand.js "$RUNNER_TEMP/results.json" "$RUNNER_TEMP/body.md") > "$RUNNER_TEMP/hand.txt" || stopped "not proposed: the second reading failed"
+          ids=$(sed -n 's/^ids=//p' "$RUNNER_TEMP/hand.txt"); branch=$(sed -n 's/^branch=//p' "$RUNNER_TEMP/hand.txt"); title=$(sed -n 's/^title=//p' "$RUNNER_TEMP/hand.txt")
+          [ -n "$branch" ] || stopped "not proposed: no quote was found again"
+          (cd scanner && npm test) || stopped "not proposed: the scanner suite failed"
+          [ "$(cd scanner && node loop/switch.js verify)" = pr ] || stopped "not proposed: the switch was turned down"
+          git checkout -q -b "$branch"
+          git add data/verifications.json web/version.js
+          git commit -q -m "$title" -m "Proposed by the verification loop, runs $ids."
+          git push -q origin "$branch"
+          number=$(gh api "repos/$GITHUB_REPOSITORY/pulls" -f title="$title" -f head="$branch" -f base=main -F draft=true -F body=@"$RUNNER_TEMP/body.md" --jq .number)
+          git checkout -q main
+          scanner/loop/log.sh write add "$RUNNER_TEMP/results.json" --pr "$ids" "$number"
+
+  answer:
+    name: Note the owner's answer
+    if: >-
+      github.event_name == 'pull_request' && github.event.sender.login == github.repository_owner &&
+      github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.event.pull_request.head.ref, 'verify/')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GIT_AUTHOR_NAME: borderless-loop
+      GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+      GIT_COMMITTER_NAME: borderless-loop
+      GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+      NUMBER: ${{ github.event.pull_request.number }}
+      MERGED: ${{ github.event.pull_request.merged }}
+      COMMITS: ${{ github.event.pull_request.commits }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts
+        working-directory: scanner
+      - run: |
+          if [ "$MERGED" != true ]; then scanner/loop/log.sh write owner rejected "pr:$NUMBER" closed without merging
+          elif [ "$COMMITS" -gt 1 ]; then scanner/loop/log.sh write owner changed "pr:$NUMBER" merged with changes
+          else scanner/loop/log.sh write owner accepted "pr:$NUMBER" merged as proposed; fi

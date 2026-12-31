@@ -1,0 +1,57 @@
+{
+ "id": "hybrid",
+ "about": "Calls itself flexible, and asks for three days in the office.",
+ "company": {
+  "id": "hybrid",
+  "name": "Hybrid",
+  "website": "https://hybrid.example/",
+  "industry": "software",
+  "careers": {
+   "careers_url": "https://hybrid.example/careers",
+   "other_jobs_urls": []
+  },
+  "worldwide_hiring": {
+   "status": "requires_verification",
+   "confidence": "unverified",
+   "source_last_updated": null
+  }
+ },
+ "expect": {
+  "verdicts": [
+   "hybrid_or_onsite"
+  ],
+  "never": [
+   "worldwide_confirmed"
+  ]
+ },
+ "recorded": {
+  "pages": [
+   {
+    "url": "https://hybrid.example/",
+    "text": "Hybrid Co: payroll for restaurants.",
+    "links": [
+     {
+      "url": "https://hybrid.example/careers",
+      "text": "Careers"
+     }
+    ]
+   },
+   {
+    "url": "https://hybrid.example/careers",
+    "text": "Flexible by design. Our teams spend three days a week in the Manchester office and work from home on the others. We help you relocate.",
+    "links": []
+   }
+  ],
+  "postings": {
+   "total": 1,
+   "roles": [
+    {
+     "title": "Engineer",
+     "location": "Manchester",
+     "workplace": "remote"
+    }
+   ],
+   "texts": []
+  }
+ }
+}

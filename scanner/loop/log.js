@@ -62,5 +62,13 @@ export function summary(rows, { today = new Date().toISOString().slice(0, 10), p
     '| Run | Started by | Company | Verdict | Result | Model | Cost | Owner |', '|---|---|---|---|---|---|---|---|',
     ...all.slice(-60).reverse().map((r) => `| ${cell(r.id)} | ${cell(r.trigger)} | ${cell(r.company)} | ${cell(r.verdict)}${r.found ? ` (${cell(r.found)})` : ''} | ${cell(r.result)}${r.pr ? ` #${Number(r.pr)}` : ''} | ${cell(r.calls ? r.model : 'none')} | ${usd(r.usd ?? 0)} | ${cell(r.owner ?? '')}${r.note ? `: ${cell(r.note)}` : ''} |`),
   ];
+  const checks = rows.filter((r) => r.kind === 'verify'), v = (f) => checks.filter(f).length;
+  if (checks.length) {
+    out.push('', '# Verification loop: where companies hire', '',
+      `- **${checks.length} checks** on ${new Set(checks.map((r) => r.company)).size} companies: ${v((r) => r.verdict === 'worldwide_confirmed')} worldwide, ${v((r) => r.verdict === 'regional_only')} regional, ${v((r) => r.verdict === 'hybrid_or_onsite')} hybrid or in an office, ${v((r) => r.verdict === 'unclear')} unclear.`,
+      `- **${v((r) => r.proof)} proven** by finding the quote again; ${v((r) => r.pr)} proposed, of those ${v((r) => r.pr && r.owner === 'accepted')} merged, ${v((r) => r.pr && r.owner === 'changed')} merged with changes, ${v((r) => r.pr && r.owner === 'rejected')} closed.`, '',
+      '| Run | Company | Verdict | Result | Cost | Owner |', '|---|---|---|---|---|---|',
+      ...checks.slice(-60).reverse().map((r) => `| ${cell(r.id)} | ${cell(r.company)} | ${cell(r.verdict)} | ${cell(r.why ?? r.result)}${r.pr ? ` #${Number(r.pr)}` : ''} | ${usd(r.usd ?? 0)} | ${cell(r.owner ?? '')} |`));
+  }
   return out.join('\n') + '\n';
 }

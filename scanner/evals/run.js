@@ -10,7 +10,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { checkWorldwide, scoreFit, customizeResume, makeClient, useProvider, estimate, describeError } from '../../web/claude.js';
-import { PROVIDERS, NO_KEY } from '../../web/llm/providers.js';
+import { PROVIDERS, NO_KEY, priceOf } from '../../web/llm/providers.js';
 import { fit } from '../../web/customize.js';
 import { resumeText } from '../../web/resume-file.js';
 import { digest } from '../../web/ats-worker.js';
@@ -183,7 +183,12 @@ async function main(argv) {
   if (!(cap > 0)) throw new Error('--cap is an amount in dollars');
   const env = `${provider.toUpperCase()}_API_KEY`, key = process.env[env] ?? (PROVIDERS[provider].local ? NO_KEY : '');
   if (!key) throw new Error(`Set ${env} for this command. Nothing was sent.`);
-  if (provider !== 'anthropic') useProvider({ provider, ...(typeof o.model === 'string' ? { fast: o.model, strong: o.model } : {}) });
+  const price = typeof o.price === 'string' ? o.price.split(',').map(Number) : null;
+  if (price && !(price.length === 2 && price.every((n) => n >= 0))) throw new Error('--price is dollars per million tokens: in,out');
+  const config = { provider, ...(typeof o.model === 'string' ? { fast: o.model, strong: o.model } : {}), ...(price ? { prices: Object.fromEntries(['fast', 'strong'].map((s) => [s, { in: price[0], out: price[1] }])) } : {}) };
+  // Without a price nothing would count towards the cap.
+  if (provider !== 'anthropic' && !PROVIDERS[provider].local) for (const m of new Set([config.fast ?? PROVIDERS[provider].fast, config.strong ?? PROVIDERS[provider].strong])) if (!priceOf(m, config)) throw new Error(`The price of ${m} is not known, so --cap could not hold. Add --price in,out (dollars per million tokens).`);
+  if (provider !== 'anthropic') useProvider(config);
   const client = await makeClient(key), swap = provider === 'anthropic' && typeof o.model === 'string' ? o.model : null;
   let spent = 0, failed = false;
   const passed = readPassed();

@@ -30,6 +30,7 @@ The runner calls the same functions as the site, with the same batch sizes, and 
 | `--cap 2` | The most to spend, in dollars, over all suites. A request that could pass it is not sent |
 | `--model <id>` | Try another model |
 | `--provider openai` | Another service: `openai`, `gemini`, `openrouter` or `ollama`, with its key in `OPENAI_API_KEY` and so on |
+| `--price 1,5` | Dollars per million tokens in and out, for a model Borderless has no price for. Without it such a model is refused, because the cap could not hold |
 | `--record` | Note a pass in `scanner/evals/passed.json`. Only for the models the site uses |
 | `--out runs.jsonl` | Add the full results to a file |
 | `--check` | Say which suites need a run. Free |

@@ -1,0 +1,9 @@
+{
+  "label": "verify",
+  "model": "claude-sonnet-5-5",
+  "usdPerRun": 0.5,
+  "usdPerMonth": 15,
+  "maxLookups": 6,
+  "maxCompaniesPerStart": 5,
+  "restDays": 90
+}

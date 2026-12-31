@@ -812,7 +812,7 @@ journey('accessibility: the main views and the plain pages pass the automatic ch
   await splitter.focus();
   await page.keyboard.press('ArrowLeft');
   assert.ok(Number(await splitter.getAttribute('aria-valuenow')) > width, 'the splitter says how far it is');
-  for (const p of ['about', 'features', 'quality', 'privacy', 'terms', 'visualize']) {
+  for (const p of ['about', 'features', 'quality', 'privacy', 'terms', 'visualize', 'wiring']) {
     await page.goto(`${fx.base}/${p}`);
     await accessible(page, p);
   }
@@ -1402,4 +1402,33 @@ journey('startups: a sprout by the name, a filter, and a line with its source, o
   await m.page.locator('.startup-line').waitFor();
   assert.equal(await m.page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0, 'no sideways scroll');
   clean(m.problems);
+});
+
+journey('the map: point at a part, keep it open, follow a path, and use it with the keyboard or on a phone (#297)', async () => {
+  const { page, problems } = await app();
+  await page.goto(`${fx.base}/wiring`);
+  const panel = page.locator('#about-part'), part = (n) => page.locator('.w-part', { hasText: n }), lit = () => page.locator('.w-wire.on').count();
+  await panel.getByText('Point at any part').waitFor();
+  assert.equal(await page.locator('.w-wire').count() > 25, true);
+  await part('Hourly scanner').hover();
+  await panel.getByRole('heading', { name: 'Hourly scanner' }).waitFor();
+  assert.equal(await lit(), 4);
+  await part('Hourly scanner').click();
+  await part('Wikidata').hover();
+  assert.equal(await panel.getByRole('heading', { level: 2 }).textContent(), 'Hourly scanner', 'a pressed part stays');
+  await panel.getByRole('button', { name: 'PostgreSQL' }).click();
+  await panel.getByText('There is no table for visitors').waitFor();
+  await page.keyboard.press('Escape');
+  await panel.getByText('Point at any part').waitFor();
+  await page.getByRole('button', { name: 'When a board moves' }).click();
+  assert.equal(await page.locator('.w-num').count(), 5);
+  await panel.locator('li').nth(1).hover();
+  assert.equal(await lit(), 1);
+  await clean(problems);
+  const phone = await app({ width: 390, height: 844 });
+  await phone.page.goto(`${fx.base}/wiring`);
+  await phone.page.locator('.w-part', { hasText: 'Your key' }).click();
+  await phone.page.locator('#about-part').getByText('Every AI request starts here').waitFor();
+  assert.equal(await phone.page.evaluate(() => document.documentElement.scrollWidth), 390);
+  await clean(phone.problems);
 });

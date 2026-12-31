@@ -57,10 +57,11 @@ export function companyChoices(c, tracker, { redraw, cls = 'jb' }) {
   return { button, note };
 }
 
+let listOpen = false; // a redraw of the page leaves the list as you had it
 /** The employers you hid, with the way back; null when there are none. */
 export function hiddenList(tracker, nameOf, redraw) {
   const ids = Object.keys(tracker.data.away ?? {});
   if (!ids.length) return null;
-  return h('details', { class: 'away-list' }, h('summary', null, `${ids.length} employer${ids.length === 1 ? '' : 's'} you hid`),
+  return h('details', { class: 'away-list', open: listOpen, ontoggle: (e) => { if (e.target.isConnected) listOpen = e.target.open; } }, h('summary', null, `${ids.length} employer${ids.length === 1 ? '' : 's'} you hid`),
     h('ul', null, ids.map((id) => [id, nameOf(id)]).sort((a, b) => a[1].localeCompare(b[1])).map(([id, name]) => h('li', null, name, ' ', h('button', { class: 'lk', type: 'button', 'aria-label': `Show ${name} again`, onclick: () => { tracker.setAway(id, false); redraw(); } }, 'Show again')))));
 }
