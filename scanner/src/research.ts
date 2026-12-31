@@ -338,7 +338,8 @@ export function createResearch(db: Pool, { admin, discover = discoverMcp, now = 
   async function update(user: ResearchUser, id: string, patch: ProviderPatch = {}) {
     const { preset, row } = await find(user, id);
     if (preset && !row) await ensureRow(user, preset);
-    const cur = (await rows(user.userId!)).get(id)!;
+    const cur = (await rows(user.userId!)).get(id);
+    if (!cur) throw new NotFoundR('No such provider'); // removed in another tab a moment ago
     const set: Partial<ProviderRow> = {};
     if (patch.enabled !== undefined) set.enabled = !!patch.enabled;
     if (patch.readOnlyOnly !== undefined) set.read_only_only = !!patch.readOnlyOnly;

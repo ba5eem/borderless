@@ -79,7 +79,8 @@ const MAX_PAGE_TEXT = 300_000;
 
 const sha256 = (s: string) => crypto.createHash('sha256').update(s).digest('hex');
 const cleanText = <T extends string | null | undefined>(s: T): T => (s === null || s === undefined ? s : String(s).replace(/\u0000/g, '')) as T;
-const cleanJson = (v: Record<string, unknown> | null): Record<string, unknown> | null => (v === null || v === undefined ? null : JSON.parse(JSON.stringify(v).replace(/\\u0000/g, '')));
+// A NUL is written \u0000 in JSON; one with an escaped backslash before it is those six characters, and stays.
+const cleanJson = (v: Record<string, unknown> | null): Record<string, unknown> | null => (v === null || v === undefined ? null : JSON.parse(JSON.stringify(v).replace(/(?<!\\)((?:\\\\)*)\\u0000/g, '$1')));
 const sameArr = (a: string[], b: string[]) => a.length === b.length && a.every((v, i) => v === b[i]);
 
 /**

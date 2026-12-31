@@ -4,10 +4,10 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
-import { connect, migrate, tx } from '../src/db.js';
-import { syncCatalog } from '../src/sync.js';
-import { health } from '../src/server.js';
-import { applyBoardScan, refreshFacts, runScan, EMPTY_NIGHTS_BEFORE_CLOSING, scanDay, comparablePageText } from '../src/scan.js';
+import { connect, migrate, tx } from '../src/db.ts';
+import { syncCatalog } from '../src/sync.ts';
+import { health } from '../src/server.ts';
+import { applyBoardScan, refreshFacts, runScan, EMPTY_NIGHTS_BEFORE_CLOSING, scanDay, comparablePageText } from '../src/scan.ts';
 
 const url = process.env.DATABASE_URL;
 const skip = url ? false : 'DATABASE_URL not set';
@@ -120,10 +120,11 @@ test(`an empty board closes postings only after ${EMPTY_NIGHTS_BEFORE_CLOSING} e
 });
 
 test('NUL bytes are stripped, metadata updates without change events, and truncated reopenings are tagged', { skip }, async () => {
-  let r = await scanOn('2026-01-12', [job('1', { title: 'Senior Engineer 1', description: 'Clean\u0000text', raw: { note: 'a\u0000b' } })], { truncated: true });
+  let r = await scanOn('2026-01-12', [job('1', { title: 'Senior Engineer 1', description: 'Clean\u0000text', raw: { note: 'a\u0000\u0000b', path: 'c:\\u0000' } })], { truncated: true });
   assert.equal(r.reopened, 1);
   assert.equal((await events('1')).at(-1).detail.truncated_read, true);
   assert.equal((await posting('1')).description, 'Cleantext');
+  assert.deepEqual((await posting('1')).raw, { note: 'ab', path: 'c:\\u0000' }, 'a backslash and the letters u0000 are text, not a NUL');
 
   r = await scanOn('2026-01-13', [job('1', { title: 'Senior Engineer 1', description: 'Cleantext', url: 'https://x/1-new', departments: ['Platform'] })], { truncated: true });
   assert.equal(r.changed, 0);

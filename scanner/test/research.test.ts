@@ -7,15 +7,15 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import pg from 'pg';
 import fs from 'node:fs';
-import { connect, migrate } from '../src/db.js';
-import { createServer } from '../src/server.js';
-import { createAuth, rateLimiter } from '../src/auth.js';
-import { createResearch } from '../src/research.js';
-import { newCompanyRecord } from '../src/admin.js';
+import { connect, migrate } from '../src/db.ts';
+import { createServer } from '../src/server.ts';
+import { createAuth, rateLimiter } from '../src/auth.ts';
+import { createResearch } from '../src/research.ts';
+import { newCompanyRecord } from '../src/admin.ts';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
-import { blockedAddress, checkUrl, publicAddress, parseRpc, discover, sseReader, UnsafeUrl, McpError } from '../src/mcp.js';
-import { PRESETS, NEVER } from '../src/providers.js';
+import { blockedAddress, checkUrl, publicAddress, parseRpc, discover, sseReader, UnsafeUrl, McpError } from '../src/mcp.ts';
+import { PRESETS, NEVER } from '../src/providers.ts';
 
 // ---------- unit: SSRF guard ----------
 
@@ -244,6 +244,16 @@ test('research needs a session and the feature flag; owner-only presets stay own
   discovered = async () => { await db.query(`DELETE FROM mcp_providers WHERE id = 'jobicy'`); return good; };
   assert.equal((await call('POST', '/api/research/providers/jobicy/test', { cookie: owner, body: {} })).status, 404);
   discovered = good;
+  // Removed in another tab between the two reads of a change to its settings.
+  const query = db.query;
+  let gone = false;
+  db.query = async (...a) => {
+    const r = await query.apply(db, a);
+    if (!gone && /FROM mcp_providers WHERE user_id/.test(a[0])) { gone = true; await query.call(db, `DELETE FROM mcp_providers WHERE id = 'jobicy'`); }
+    return r;
+  };
+  await query.call(db, `INSERT INTO mcp_providers (id, user_id, preset, name, url) SELECT 'jobicy', id, 'jobicy', 'Jobicy', 'https://x.test' FROM users WHERE role = 'owner' ON CONFLICT DO NOTHING`);
+  try { assert.equal((await call('POST', '/api/research/providers/jobicy/update', { cookie: owner, body: { enabled: true } })).status, 404); } finally { db.query = query; }
   await setFlag('research.mcp', 'nobody');
   assert.equal((await call('GET', '/api/research/providers', { cookie: owner })).status, 403, 'nobody means nobody');
   await setFlag('research.mcp', 'owner');
