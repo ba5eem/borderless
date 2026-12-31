@@ -104,7 +104,7 @@ The page shows a lot at once, so it comes with a guided tour of up to 15 steps (
 
 ```
  companies.json ──► discover ──► job_boards.json
- (2,386 seeds)      (weekly)     (which board each company uses)
+ (2,387 seeds)      (weekly)     (which board each company uses)
                 ──► enrich   ──► company_links.json
                     (weekly)     (culture page, news feeds, HQ from Wikidata)
                                         │
@@ -135,7 +135,7 @@ Three different numbers, easy to mix up:
 
 | | Count | Where it comes from |
 |---|---|---|
-| **Seed list** | 2,386 | `companies.json`: 569 built from a CSV and Remote In Tech ([PROJECT.md §12](PROJECT.md#12-seed-dataset-companiesjson)), plus 1,760 from the US-citizen research of 2026-12-17 (`data/us_citizen_research.csv`, merged by `scripts/import_research.py`), 4 the owner asked for and 53 startups (`data/startups.csv`, merged by `scripts/import_startups.py`). It only changes when the seed is rebuilt or the research is re-imported. |
+| **Seed list** | 2,387 | `companies.json`: 569 built from a CSV and Remote In Tech ([PROJECT.md §12](PROJECT.md#12-seed-dataset-companiesjson)), plus 1,760 from the US-citizen research of 2026-12-17 (`data/us_citizen_research.csv`, merged by `scripts/import_research.py`), 5 the owner asked for and 53 startups (`data/startups.csv`, merged by `scripts/import_startups.py`). It only changes when the seed is rebuilt or the research is re-imported. |
 | **Listed employers** | 1,839 on 2026-12-31 | The seeds left after `scanner/src/curate.js` drops hybrid companies, ones the research rejected or found not remote, ones with no job board or careers page, and the hand list in `data/company_exclusions.json`, plus companies the owner added or approved. 165 of them are marked as startups and 184 are on the *US citizens abroad* list. |
 | **How each is followed** | 785 job board · 958 careers page only · 96 no working source | From `data/job_boards.json` (checked 2026-12-17, corrected 2026-12-22, new employers added 2026-12-31). The 96 are sites that blocked the check; they stay listed until a check gets through. |
 
@@ -198,7 +198,7 @@ Set `DATABASE_URL` to a Postgres where the user can create databases to also run
 | [`web/`](web) | The app: `app.js` (matrix and detail), `nav.js` (the five areas), `views.js` (other views), `setup.js` + `prefs.js` (first-visit setup, Help and Preferences), `searches.js` (saved searches), `opportunities.js` + `matches.js` + `explain.js`, `seeker.js` (citizenship, languages, level), `season.js` + `prepare.js` (Look ahead, what to prepare), `documents.js` + `workspace.js` + `timeline.js` (résumés, the job workspace, the timeline), `watchlist.js`, `applications.js`, `compare.js` + `trends.js` + `skills.js` (Intelligence), `evidence.js`, `report.js` (⚑ Report), `backup.js` + `data-ui.js` (Your data), `tour.js` (guided tour), `layout.js` (your layout), `tips.js` (tooltips), `globe.js`, `categories.js` and `facts.js` (role types and posting facts, shared with the server), `tracker.js` + `stats.js` (applications and stats), `focus.js` + `motivation.js`, `flags.js`, `newjobs.js`, `jobui.js`, `customize.js` + `resume-file.js` + `ats-worker.js` + `vendor/ats/` (Customize résumé and its ATS scanner), `picker.js` + `capture.js` + `issue.js` (issues with pictures), `research/` (🔎 Research), `ai-ui.js` + `claude.js` (optional Claude layer), `owner/` (the review queue, served only to a signed-in owner), `loops.html` (how the loops work), `features.html` (the feature tour and Hire me, screenshots in `shots/`), `about.html`, `privacy.html`, `terms.html`, `version.js` (the version in the bottom bar), `vault.js` (keys encrypted in the browser), `growth.js` (company count), `mobile.js` + `mobile.css` (the phone layout and PWA, ≤ 820 px) |
 | [`ios/`](ios/README.md) | SwiftUI app for iPhone and iPad: open `ios/BorderlessPulse.xcodeproj` in Xcode |
 | [`scanner/`](scanner/README.md) | Board discovery, the hourly scan, the web server and its API, owner sign-in, admin and the review queue |
-| [`companies.json`](companies.json) | The seed list of 2,386 companies with their evidence, US-citizen research and data-quality flags. Not all are listed: see [How many companies](#how-many-companies) |
+| [`companies.json`](companies.json) | The seed list of 2,387 companies with their evidence, US-citizen research and data-quality flags. Not all are listed: see [How many companies](#how-many-companies) |
 | [`data/`](data) | Source CSV, discovered job boards, company links (culture, feeds, HQ), hand-checked overrides and exclusions |
 | [`deploy/`](deploy/README.md) | Docker Compose, or systemd + Caddy on one server; backups and the restore drill |
 | [`docs/RELEASE.md`](docs/RELEASE.md) | The release checklist that keeps this README, the tour and the About, Privacy and Terms pages true |

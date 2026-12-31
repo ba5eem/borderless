@@ -3,10 +3,10 @@
   "generated_by": "scanner/src/cli.js discover",
   "note": "open_jobs is the count seen when the board was checked, not a live number.",
   "summary": {
-    "companies": 2386,
-    "with_board": 838,
-    "with_open_jobs": 758,
-    "open_jobs": 41583,
+    "companies": 2387,
+    "with_board": 839,
+    "with_open_jobs": 759,
+    "open_jobs": 41581,
     "careers_page_only": 1055,
     "unreachable": 493,
     "kept_from_last_check": 0,
@@ -14,10 +14,10 @@
     "by_platform": {
       "workable": 76,
       "lever": 83,
-      "ashby": 275,
+      "ashby": 277,
       "breezy": 15,
       "workday": 39,
-      "greenhouse": 217,
+      "greenhouse": 216,
       "recruitee": 22,
       "teamtailor": 56,
       "gem": 8,
@@ -28,9 +28,9 @@
       "homerun": 1
     },
     "by_method": {
-      "careers_page": 407,
-      "jobs_url": 250,
-      "manual": 25,
+      "careers_page": 408,
+      "jobs_url": 249,
+      "manual": 26,
       "linked_page": 89,
       "name_probe": 69,
       "homepage": 11
@@ -28167,6 +28167,25 @@
       "careers_page": {
         "url": "https://careers.theaccessgroup.com/",
         "final_url": "https://careers.theaccessgroup.com/"
+      },
+      "errors": []
+    },
+    "the-agency-fund": {
+      "name": "The Agency Fund",
+      "checked_on": "2026-12-31",
+      "boards": [
+        {
+          "platform": "ashby",
+          "token": "The Agency Fund",
+          "found_via": "careers_page",
+          "evidence": null,
+          "open_jobs": 6
+        }
+      ],
+      "unverified_guesses": [],
+      "careers_page": {
+        "url": "https://www.agency.fund/careers",
+        "final_url": "https://www.agency.fund/careers"
       },
       "errors": []
     },
