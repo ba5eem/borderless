@@ -445,6 +445,8 @@ journey('an application made elsewhere: added by hand, listed as submitted, edit
   assert.equal(await e.getByLabel(/^The day you applied/).inputValue(), '2026-01-15');
   await e.getByLabel('Job title').fill('Principal Engineer');
   await e.getByRole('button', { name: 'Save' }).click();
+  // Kept after a reload once written.
+  await until(() => page.evaluate(async () => JSON.stringify(await (await import('/store.js')).get('kv', 'tracker')).includes('Principal Engineer')), 'the change saved');
   await page.reload();
   await page.locator('button.area', { hasText: 'Applications' }).click();
   await page.locator('.apps-tabs button', { hasText: 'Submitted' }).click();
