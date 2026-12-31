@@ -102,9 +102,11 @@ struct RoleIndex {
     }
 }
 
-@Observable
+/// On the main actor, as everything the screens read: a list replaced from another thread while a
+/// screen draws from it can crash (#320). Loading, decoding and indexing run elsewhere.
+@MainActor @Observable
 final class AppStore {
-    static let base = URL(string: "https://borderless.cyclebyte.dev")!
+    nonisolated static let base = URL(string: "https://borderless.cyclebyte.dev")!
 
     /// Sign-in, Claude key and the admin's MCP research (#188).
     let account = Account()
@@ -168,7 +170,7 @@ final class AppStore {
 
     /// Shows the companies as soon as they are here, then the open roles. What the last launch
     /// saved is shown at once, while today's data loads.
-    @MainActor func load() async {
+    func load() async {
         loading = true; loadError = nil; rolesError = nil
         if pulse == nil, let saved: Pulse = await Self.saved("/api/pulse") { show(saved) }
         async let p: Pulse = Self.fetch("/api/pulse")
@@ -182,14 +184,14 @@ final class AppStore {
     }
     private var known: Set<String>? { pulse == nil ? nil : Set(byId.keys) }
 
-    @MainActor private func show(_ p: Pulse) {
+    private func show(_ p: Pulse) {
         pulse = p
         companies = p.companies
         byId = Dictionary(p.companies.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         cache = nil; candCache = nil; matchCache = nil
     }
 
-    @MainActor private func show(_ open: OpenList, _ known: Set<String>) async {
+    private func show(_ open: OpenList, _ known: Set<String>) async {
         let profile = mine.profile
         // Sorting 10,000 titles into role categories, and what the filters say of each, runs off the main thread.
         let (posts, index) = await Task.detached(priority: .userInitiated) { () -> ([Posting], RoleIndex) in
@@ -230,10 +232,10 @@ final class AppStore {
         }
     }
 
-    @MainActor func detail(_ id: String) async { await details([id]) }
+    func detail(_ id: String) async { await details([id]) }
 
     /// Loads these companies' details side by side and shows them together: one redraw, not one each.
-    @MainActor func details(_ ids: [String]) async {
+    func details(_ ids: [String]) async {
         let need = ids.filter { details[$0] == nil && fetching.insert($0).inserted }
         guard !need.isEmpty else { return }
         var got: [String: CompanyDetail] = [:]
@@ -251,7 +253,7 @@ final class AppStore {
     }
 
     /// Reads and decodes off the main thread. The two big lists are kept for the next launch.
-    private static func fetch<T: Decodable>(_ path: String) async throws -> T {
+    nonisolated private static func fetch<T: Decodable>(_ path: String) async throws -> T {
         if Launch.demoData {
             guard let data = Launch.demo(path) else { throw URLError(.fileDoesNotExist) }
             return try JSONDecoder().decode(T.self, from: data)
@@ -262,13 +264,13 @@ final class AppStore {
         if let file = savedFile(path) { try? data.write(to: file, options: .atomic) }
         return value
     }
-    private static func savedFile(_ path: String) -> URL? {
+    nonisolated private static func savedFile(_ path: String) -> URL? {
         guard !Launch.demoData, path == "/api/pulse" || path == "/api/open" else { return nil }
         return FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
             .appendingPathComponent("last-\(path.split(separator: "/").last ?? "").json")
     }
     /// What the last launch loaded, or nil.
-    private static func saved<T: Decodable>(_ path: String) async -> T? {
+    nonisolated private static func saved<T: Decodable>(_ path: String) async -> T? {
         guard let file = savedFile(path), let data = try? Data(contentsOf: file) else { return nil }
         return try? JSONDecoder().decode(T.self, from: data)
     }

@@ -61,8 +61,9 @@ final class StoreTests: XCTestCase {
     }
 
     // MARK: AppStore
+    // `async` lets Swift on Linux, whose test list knows no actors, run them on the main actor.
 
-    private func store() -> AppStore {
+    @MainActor private func store() -> AppStore {
         let s = AppStore()
         s.companies = [
             Make.company("acme", name: "Acme", extra: ["open": 10, "new30": 1, "status": "source_verified_worldwide", "tech": ["swift", "go"], "remote": "fully_remote", "size": "51-250", "cats": ["swe": 3]]),
@@ -72,7 +73,7 @@ final class StoreTests: XCTestCase {
         return s
     }
 
-    func testFilteredSortsByOpenRolesThenName() {
+    @MainActor func testFilteredSortsByOpenRolesThenName() async {
         let s = store()
         XCTAssertEqual(s.filtered.map(\.id), ["beta", "acme", "gamma"])
         s.filters.sort = "name"
@@ -83,7 +84,7 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(s.filtered.map(\.id), ["acme", "beta", "gamma"], "unknown size last")
     }
 
-    func testFilteredAppliesEveryFilter() {
+    @MainActor func testFilteredAppliesEveryFilter() async {
         let s = store()
         s.filters.q = "b corp"
         XCTAssertEqual(s.filtered.map(\.id), ["beta"], "aliases are searched")
@@ -103,7 +104,7 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(s.filtered.map(\.id), ["acme"])
     }
 
-    func testStartupsCanBeFiltered() {
+    @MainActor func testStartupsCanBeFiltered() async {
         let s = store()
         s.companies.append(Make.company("delta", extra: ["open": 1, "startup": ["founded": 2021, "team": NSNull(), "stage": "Seed", "detail": NSNull(), "source": NSNull(), "on": "2026-12-27"]]))
         XCTAssertNil(s.companies[0].startup)
@@ -113,13 +114,13 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(s.filters.panelCount, 1)
     }
 
-    func testANewProfileFieldRebuildsTheRoleIndex() {
+    @MainActor func testANewProfileFieldRebuildsTheRoleIndex() async {
         let key = RoleIndex.Key(Profile())
         let edits: [(inout Profile) -> Void] = [{ $0.citizenship = "US" }, { $0.languages = ["english"] }, { $0.level = "mid" }, { $0.urgency = "any" }]
         for (i, edit) in edits.enumerated() { XCTAssertNotEqual(key, RoleIndex.Key(Make.profile(edit)), "edit \(i)") }
     }
 
-    func testTheWholeProfileIsSavedAndAnOlderOneStillOpens() throws {
+    @MainActor func testTheWholeProfileIsSavedAndAnOlderOneStillOpens() async throws {
         let p = Make.profile(livesIn: "Philippines") { $0.citizenship = "US, Ireland"; $0.languages = ["english"]; $0.level = "senior"; $0.urgency = "any" }
         XCTAssertEqual(try JSONDecoder().decode(Profile.self, from: JSONEncoder().encode(p)), p)
         let old = try Make.decode(Profile.self, ["livesIn": "Kenya", "stack": ["swift"]])
@@ -127,7 +128,7 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(old.languages, [])
     }
 
-    func testWatchingRedrawsTheWatchlistFilter() {
+    @MainActor func testWatchingRedrawsTheWatchlistFilter() async {
         let s = store()
         s.mine.watch = []
         s.filters.watch = true
@@ -138,7 +139,7 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(s.filtered.map(\.id), [])
     }
 
-    func testFitFromYourStack() {
+    @MainActor func testFitFromYourStack() async {
         let s = store()
         let acme = s.companies[0]
         XCTAssertNil(s.fit(acme), "no stack set")
@@ -150,7 +151,7 @@ final class StoreTests: XCTestCase {
         XCTAssertNil(s.fit(s.companies[1]), "no tech known")
     }
 
-    func testCandidatesAreRolesAtTheCompaniesShownThatPassTheTitleFilters() {
+    @MainActor func testCandidatesAreRolesAtTheCompaniesShownThatPassTheTitleFilters() async {
         let s = store()
         s.postings = [
             Make.posting(1, "Backend Engineer", companies: ["acme"]),
@@ -164,7 +165,7 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(s.candidates(s.companies).map(\.id), [3], "a profile change starts over")
     }
 
-    func testWhereFilterHidesCountryLimitedRolesAndCountsThem() {
+    @MainActor func testWhereFilterHidesCountryLimitedRolesAndCountsThem() async {
         let s = store()
         s.mine.profile = Profile()
         let roles: [(id: Int, location: String?, workplace: String?, limit: String?)] = [
@@ -179,7 +180,7 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(s.whereHidden(roles), [:])
     }
 
-    func testBadgesSeparateWhereYouLiveFromTheUSSwitch() {
+    @MainActor func testBadgesSeparateWhereYouLiveFromTheUSSwitch() async {
         let s = store()
         s.mine.profile = Make.profile(livesIn: "Philippines") { $0.where.us = true }
         let b = s.badges(9, location: "Remote - United States", workplace: "remote")
@@ -189,7 +190,7 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(b.you, .maybe)
     }
 
-    func testMarksAndReports() {
+    @MainActor func testMarksAndReports() async {
         let s = store()
         s.toggle(\.applied, 5)
         XCTAssertTrue(s.marks.applied.contains(5))
@@ -205,7 +206,7 @@ final class StoreTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(s.marks.prep[7]?.seconds ?? -1, 0)
     }
 
-    func testMarksAndProfileAreSavedOnThePhone() throws {
+    @MainActor func testMarksAndProfileAreSavedOnThePhone() async throws {
         let s = store()
         s.toggle(\.saved, 11)
         s.mine.profile.livesIn = "Kenya"
@@ -214,7 +215,7 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(again.mine.profile.livesIn, "Kenya")
     }
 
-    func testTheUntouchedSampleProfileIsReset() throws {
+    @MainActor func testTheUntouchedSampleProfileIsReset() async throws {
         let sample: [String: Any] = ["watch": [], "applied": [], "hidden": [], "notes": [:],
                                      "profile": ["livesIn": "Philippines", "stack": ["javascript", "nodejs", "react", "typescript", "sql"], "categories": ["swe"], "usAuthorized": true]]
         UserDefaults.standard.set(try JSONSerialization.data(withJSONObject: sample), forKey: "mine")
@@ -226,7 +227,7 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(AppStore().mine.profile.livesIn, "Philippines", "an edited profile is kept")
     }
 
-    func testAppliedAndHiddenMoveOverFromBeforeMarks() throws {
+    @MainActor func testAppliedAndHiddenMoveOverFromBeforeMarks() async throws {
         let old: [String: Any] = ["watch": [], "applied": [3], "hidden": [4], "notes": [:], "profile": [:]]
         UserDefaults.standard.set(try JSONSerialization.data(withJSONObject: old), forKey: "mine")
         let s = AppStore()
@@ -234,7 +235,7 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(s.marks.hidden, [4])
     }
 
-    func testNavigation() {
+    @MainActor func testNavigation() async {
         let s = store()
         s.go(.watchlist)
         s.open("acme")
@@ -246,7 +247,7 @@ final class StoreTests: XCTestCase {
 
     // MARK: loading in the background (#234, #235, #236)
 
-    func testTheRoleIndexSaysWhatTheStoreWorksOutOneByOne() {
+    @MainActor func testTheRoleIndexSaysWhatTheStoreWorksOutOneByOne() async {
         let s = store()
         s.postings = [
             Make.posting(1, "Backend Engineer", location: "Worldwide", companies: ["acme"]),
@@ -266,7 +267,7 @@ final class StoreTests: XCTestCase {
         }
     }
 
-    func testMatchesListsWhatTheTogglesAsk() {
+    @MainActor func testMatchesListsWhatTheTogglesAsk() async {
         let s = store()
         s.postings = [
             Make.posting(1, "Backend Engineer", location: "Worldwide", companies: ["beta"]),
@@ -293,7 +294,7 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(s.matches(o).rows.map(\.id), [1], "the company filters apply")
     }
 
-    func testRolesAreFoundByCompanyAndId() {
+    @MainActor func testRolesAreFoundByCompanyAndId() async {
         let s = store()
         XCTAssertEqual(s.openRoles(at: "acme").count, 0)
         s.postings = [Make.posting(1, "A", companies: ["acme", "beta"]), Make.posting(2, "B", companies: ["beta"])]

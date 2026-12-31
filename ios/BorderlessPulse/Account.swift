@@ -8,7 +8,7 @@ import Security
 /// cookie lands in the shared cookie store, so every later request to the server carries it.
 /// Only the admin (the server's ADMIN_EMAIL) sees MCP research: the server checks the role on
 /// every /api/research call, and this app shows the section only when /api/auth/me says owner.
-@Observable
+@MainActor @Observable
 final class Account {
     enum Step { case email, code }
     struct Me: Decodable { let signedIn: Bool; let available: Bool?; let session: Session? }
@@ -47,7 +47,7 @@ final class Account {
             ?? (try? JSONDecoder().decode([String: String].self, from: data))?["error"] ?? fallback
     }
 
-    @MainActor func refresh() async {
+    func refresh() async {
         guard let res = try? await request("/api/auth/me"), res.1 == 200, let me = try? JSONDecoder().decode(Me.self, from: res.0) else { return }
         signedIn = me.signedIn
         role = me.session?.role
@@ -55,7 +55,7 @@ final class Account {
         if isAdmin { await loadProviders() } else { providers = [] }
     }
 
-    @MainActor func sendCode() async {
+    func sendCode() async {
         busy = true; defer { busy = false }
         do {
             let (data, status) = try await request("/api/auth/request", body: ["email": email.trimmingCharacters(in: .whitespaces)])
@@ -64,7 +64,7 @@ final class Account {
         } catch { note = error.localizedDescription }
     }
 
-    @MainActor func verify(_ code: String) async {
+    func verify(_ code: String) async {
         busy = true; defer { busy = false }
         do {
             let (data, status) = try await request("/api/auth/verify", body: ["email": email.trimmingCharacters(in: .whitespaces), "code": code.trimmingCharacters(in: .whitespaces)])
@@ -72,19 +72,19 @@ final class Account {
         } catch { note = error.localizedDescription }
     }
 
-    @MainActor func signOut() async {
+    func signOut() async {
         _ = try? await request("/api/auth/signout", body: [:])
         signedIn = false; role = nil; providers = []; note = "Signed out."
     }
 
-    @MainActor func loadProviders() async {
+    func loadProviders() async {
         guard isAdmin, let res = try? await request("/api/research/providers"), res.1 == 200,
               let p = try? JSONDecoder().decode(Providers.self, from: res.0) else { return }
         providers = p.providers
     }
 
     /// Admin only: turns a provider on or off (POST /api/research/providers/:id/update).
-    @MainActor func setEnabled(_ p: Provider, _ on: Bool) async {
+    func setEnabled(_ p: Provider, _ on: Bool) async {
         guard isAdmin else { return }
         var r = URLRequest(url: base.appending(path: "/api/research/providers/\(p.id)/update"))
         r.httpMethod = "POST"
@@ -96,7 +96,7 @@ final class Account {
     }
 
     /// Admin only: checks a provider's MCP server answers (POST …/test).
-    @MainActor func test(_ p: Provider) async {
+    func test(_ p: Provider) async {
         guard isAdmin else { return }
         _ = try? await request("/api/research/providers/\(p.id)/test", body: [:])
         await loadProviders()
@@ -109,7 +109,7 @@ final class Account {
         claudeKeySaved = !k.isEmpty
     }
     /// Checks the key with Anthropic directly (GET /v1/models).
-    @MainActor func testClaudeKey() async -> String {
+    func testClaudeKey() async -> String {
         guard let key = Keychain.get("claude-api-key") else { return "No key saved." }
         var r = URLRequest(url: URL(string: "https://api.anthropic.com/v1/models?limit=1")!)
         r.setValue(key, forHTTPHeaderField: "x-api-key")

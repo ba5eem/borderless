@@ -11,6 +11,9 @@ struct Pulse: Decodable {
     let depts: [Dept]
     let companies: [Company]
 
+    /// What a screen draws from before the data is here, so none has to insist that it is (#320).
+    static let empty = Pulse(asOf: "", trackingSince: nil, lastScan: nil, months: [], days: [], depts: [], companies: [])
+
     struct LastScan: Decodable { let day: String?; let finishedAt: String? }
     struct Dept: Decodable, Hashable { let key: String; let label: String }
 }
@@ -114,7 +117,11 @@ struct CompanyDetail: Decodable {
 
     struct Day: Decodable, Hashable { let day: String; let opened: Int; let closed: Int }
     struct News: Decodable, Hashable { let title: String; let url: String?; let day: String; let approx: Bool? }
-    struct Board: Decodable, Hashable { let platform: String; let token: String; let status: String; let jobCount: Int? }
+    struct Board: Decodable, Hashable { let platform: String; let token: String
+        /// nil until the board has been read for the first time (#319).
+        let status: String?; let jobCount: Int?
+        var readText: String { status == "ok" ? "\(jobCount ?? 0) jobs" : status ?? "unchecked" }
+    }
     struct PageDetail: Decodable { let url: String?; let roles: [PageRole]?; let none: Bool? }
     struct PageRole: Decodable, Hashable { let title: String; let url: String? }
 }

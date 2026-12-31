@@ -58,7 +58,18 @@ final class ModelsTests: XCTestCase {
         XCTAssertNil(p.lastScan?.finishedAt)
     }
 
+    func testABoardNotReadYetDoesNotHideTheCompany() throws {
+        let d = try Make.decode(CompanyDetail.self, ["open": [], "closed": [], "boards": [
+            ["platform": "lever", "token": "a", "status": NSNull(), "jobCount": NSNull()], ["platform": "ashby", "token": "b", "status": "ok", "jobCount": 4], ["platform": "ashby", "token": "c", "status": "error"]]])
+        XCTAssertEqual(d.boards?.map(\.readText), ["unchecked", "4 jobs", "error"])
+    }
+
     // MARK: the saved profile
+
+    func testCommaSeparatedWords() {
+        XCTAssertEqual(Profile.words(" Swift, Go ,, NodeJS"), ["swift", "go", "nodejs"])
+        XCTAssertEqual(Profile.words(" , "), [])
+    }
 
     func testAnEmptySavedProfileGetsTheDefaults() throws {
         let p = try Make.decode(Profile.self, [String: Any]())
