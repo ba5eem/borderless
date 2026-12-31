@@ -75,7 +75,7 @@ export function pendingAsks(T, now = Date.now()) {
     .sort((a, b) => b.askAt.localeCompare(a.askAt));
 }
 
-export function createApplications({ tracker, companyName = (id) => id, selectCompany = () => {}, openPosting = null, openView = null, docs = null, openWork = null, companies = () => [] }) {
+export function createApplications({ tracker, companyName = (id) => id, selectCompany = () => {}, openPosting = null, openView = null, docs = null, openWork = null, openPrep = null, companies = () => [] }) {
   const Q = { tab: 'saved', showClosed: true, drawn: false, record: { kind: null, more: false } };
   let A = { remindedDay: null };
   let undo = null; // { key, snapshot, title } after "Yes, I applied" from the note
@@ -181,7 +181,8 @@ export function createApplications({ tracker, companyName = (id) => id, selectCo
         meta ? `${co ? ' · ' : ''}${meta}` : '',
         also.length ? h('span', { title: 'The same role, opened from another list or source: shown once' }, ` · also tracked ${also.length === 1 ? 'once more' : `${also.length} more times`}`) : null),
       h('div', { class: 'jbs' }, jobActions(jobOf(r), { tracker, openPosting, onChange: () => {} })),
-      docs || openWork ? h('div', { class: 'docrow' }, openWork ? h('button', { class: 'jb', type: 'button', title: 'The posting beside your résumé: compare, edit and save a version for this role', onclick: () => openWork(jobOf(r)) }, '✎ Work on it') : null, docs?.pickers(r)) : null,
+      docs || openWork ? h('div', { class: 'docrow' }, openWork ? h('button', { class: 'jb', type: 'button', title: 'The posting beside your résumé: compare, edit and save a version for this role', onclick: () => openWork(jobOf(r)) }, '✎ Work on it') : null,
+        openPrep && cur !== 'rejected' ? h('button', { class: 'jb' + (cur === 'interview' ? ' on' : ''), type: 'button', title: 'What to say, what they may probe, what to ask and what to review, with your own AI key', onclick: () => openPrep(jobOf(r)) }, '✦ Interview prep') : null, docs?.pickers(r)) : null,
       st === 'submitted' || r.followUp ? followUpCtl(r) : null,
       h('details', { class: 'more', open: !!r.note || null }, h('summary', null, r.note ? 'Note and history' : 'Add a note · history'), note, history(r)));
   }

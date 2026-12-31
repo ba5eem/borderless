@@ -670,14 +670,27 @@ let setup = null;
 const issueForm = createIssueForm({ signedIn: () => !!owner?.signedIn, page: () => (mobile ? mobile.view() : S.view) + (S.sel ? ` · ${S.sel}` : '') });
 // Parts most visits never open load the first time they are opened (#279).
 const arcade = onDemand(() => import('./arcade.js').then((m) => m.createArcade()));
-const personalDialogs = () => [searches.dialog, prefs.dialog, setup.dialog, setup.help, issueForm.dialog, issueForm.keys, arcade.dialog, work.dialog, docs.dialog, customize.dialog];
+const personalDialogs = () => [searches.dialog, prefs.dialog, setup.dialog, setup.help, issueForm.dialog, issueForm.keys, arcade.dialog, work.dialog, docs.dialog, customize.dialog, prep.dialog, copilot.dialog];
 // Résumés and letters, and the job workspace (#264, #267): kept in this browser.
 const claudeKey = () => (ai?.hasKey() ? ai.apiKey : '');
 const docs = createDocuments({ tracker, getKey: () => ai?.claudeKey ?? '', addSpend: (usd) => addSpend(usd) });
-const work = onDemand(() => import('./workspace.js').then((m) => m.createWorkspace({ docs, tracker, getKey: claudeKey, addSpend: (usd) => addSpend(usd), companyName: (id) => C.find((c) => c.id === id)?.name ?? id })));
+const work = onDemand(() => import('./workspace.js').then((m) => m.createWorkspace({ openPrep: (job) => prep.open(job), docs, tracker, getKey: claudeKey, addSpend: (usd) => addSpend(usd), companyName: (id) => C.find((c) => c.id === id)?.name ?? id })));
 // A résumé for one posting, from all the ones you have saved (#288), from the button on every role.
 const customize = onDemand(() => import('./customize.js').then((m) => m.createCustomize({ docs, tracker, getKey: claudeKey, addSpend: (usd) => addSpend(usd), openKey: () => ai.openSettings('key'), openWork: (job) => work.open(job), companyName: (id) => C.find((c) => c.id === id)?.name ?? id })));
 setCustomizer((job) => customize.open(job));
+// Getting ready for an interview (#301), from an application or the workspace.
+const prep = onDemand(() => import('./interview.js').then((m) => m.createInterview({ docs, tracker, getKey: claudeKey, addSpend: (usd) => addSpend(usd), openKey: () => ai.openSettings('key'),
+  companyOf: (id) => C.find((c) => c.id === id) ?? null, fitOf: (id) => ai?.fitOf(id) ?? null, postingOf: async (key) => (await store.get('kv', 'workspace').catch(() => null))?.[key]?.posting ?? '' })));
+// Questions about the page, answered from its own data (#304). The button shows only with an AI key.
+const copilot = onDemand(() => import('./copilot.js').then((m) => m.createCopilot({
+  getKey: claudeKey, addSpend: (usd) => addSpend(usd), area: () => (mobile ? mobile.area() : areaOf(S.view)), selected: () => C.find((c) => c.id === (mobile ? mobile.company() : S.sel)) ?? null,
+  openCompany: (id) => (mobile ? mobile.open(id) : select(id)), openPosting: (id) => ai.openPosting(id),
+  src: { get asOf() { return P.asOf; }, companies: () => C, user: () => ({ profile: ai.profile, tracker: tracker.data, mine }),
+    roles: () => (ai.data.open ?? []).map((r) => ({ ...r, label: ai.labelOf(r.id) ?? null })),
+    detail: (id) => (details.get(id) ? Promise.resolve(details.get(id)) : fetch(`/api/companies/${encodeURIComponent(id)}`).then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })) },
+})));
+const askBtn = h('button', { class: 'sg sm ask-btn', type: 'button', hidden: true, title: 'Ask about companies, roles and your own search. Uses your AI key.', onclick: () => copilot.open() }, '✦ Ask');
+const showAsk = () => { askBtn.hidden = !ai?.hasKey(); };
 const views = createViews({ select: (id) => select(id), isWatched: (id) => !!mine.watch[id], selected: () => S.sel, more: () => render(), monthLabel: (i) => monLabel(P.months[i]), evidence: (c) => evidenceShort(companyEvidence(c, P.asOf)) });
 /** Look ahead (#262): over the employers the filters show, open roles now or not. */
 const ahead = createAhead({ companies: () => C, pulse: () => P, pool: () => filtered({ hiring: false }), select: (id) => (mobile ? mobile.open(id) : select(id)),
@@ -820,6 +833,7 @@ function render() {
   searches.track();
   issueForm.sync();
   setReportsAllowed(!!owner?.signedIn);
+  showAsk();
   if (mobile) { mobile.update(); return; }
   const list = filtered();
   // A filter that hides the open company opens the first one it shows instead, so the
@@ -941,7 +955,7 @@ async function start() {
   });
   stats = createStats({ tracker, companyName, selectCompany: (id) => select(id), companyOf: (id) => C.find((c) => c.id === id) ?? null });
   // Applications (#154) is its own area (#147); its reminders open it there.
-  apps = createApplications({ tracker, companyName, selectCompany: (id) => select(id), openPosting: (id) => ai.openPosting(id), openView: () => { goView('applications'); return true; }, docs, openWork: (job) => work.open(job), companies: () => C });
+  apps = createApplications({ tracker, companyName, selectCompany: (id) => select(id), openPosting: (id) => ai.openPosting(id), openView: () => { goView('applications'); return true; }, docs, openWork: (job) => work.open(job), openPrep: (job) => prep.open(job), companies: () => C });
   themes = createThemes({ onChange: () => globe?.redraw() });
   focus = createFocus({ tracker, motive, play: () => arcade.open() });
   nav = createDesktopNav();
@@ -988,7 +1002,7 @@ function createDesktopNav() {
       if (area === 'opportunities') return researchBtn;
       return ai?.data.status === 'running' ? ai.bar : null;
     },
-    notify: [helpMode.button, newJobs.button],
+    notify: [askBtn, helpMode.button, newJobs.button],
     menu: [
       item('⚙ Preferences', 'Your skills and stack, your level, the roles you want and where you can be hired. No key needed.', () => prefs.open()),
       item('✦ AI (optional)', 'Optional: add your own Claude, OpenAI, Gemini, OpenRouter or Ollama key so it reads postings for where they can be done from and scores them against you. Also spend and backups.', () => ai.openSettings()),
@@ -1092,7 +1106,7 @@ async function startPhone(app) {
     ai, tracker, mine, save, companies: () => C, allowed: () => filtered(), companyName, outside: () => newJobs?.found() ?? [], outsideRow: (p) => newJobs.row(p), openResearch: () => openResearch(), getCat: () => S.fCat, setCat: (k) => { S.fCat = k; mobile?.update(); },
     openCompany: (id) => openCompany(id), openPosting: (id) => ai.openPosting(id), onTracked: () => { syncApplied(); mobile?.update(); },
   });
-  apps = createApplications({ tracker, companyName, selectCompany: openCompany, openPosting: (id) => ai.openPosting(id), openView: () => { mobile?.go('applications'); return !!mobile; }, docs, openWork: (job) => work.open(job), companies: () => C });
+  apps = createApplications({ tracker, companyName, selectCompany: openCompany, openPosting: (id) => ai.openPosting(id), openView: () => { mobile?.go('applications'); return !!mobile; }, docs, openWork: (job) => work.open(job), openPrep: (job) => prep.open(job), companies: () => C });
   stats = createStats({ tracker, companyName, selectCompany: openCompany, companyOf: (id) => C.find((c) => c.id === id) ?? null });
   focus = createFocus({ tracker, motive, play: null });  // no games on phones: they need a keyboard or a larger screen
   newJobs = createNewJobs({
@@ -1109,7 +1123,8 @@ async function startPhone(app) {
   });
   handoff = null;
   app.prepend(apps.banner, focus.banner);
-  app.append(apps.dialog, stats.dialog, focus.dialog, newJobs.dialog, ownerDialogs, ...personalDialogs());
+  askBtn.className = 'sg ask-float';
+  app.append(apps.dialog, stats.dialog, focus.dialog, newJobs.dialog, ownerDialogs, askBtn, ...personalDialogs());
   apps.init().catch(() => {});
   focus.init().catch(() => {});
   await owner.init().catch(() => {});

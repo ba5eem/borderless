@@ -917,6 +917,8 @@ export async function startMobile(ctx) {
       const view = U.tab === 'opportunities' ? U.opp : U.tab === 'intelligence' ? U.intel : U.tab === 'discover' ? null : U.tab;
       return { area: U.tab, view, sel: profId, anchor, focus };
     },
+    area: () => U.tab,
+    company: () => profId,
     open: (id) => { closeSheet(); openCompany(id); },
     onDetail(id) {
       if (profId === id) { const py = profEl.scrollTop; renderProfile(); profEl.scrollTop = py; }

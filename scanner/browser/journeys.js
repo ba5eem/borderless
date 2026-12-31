@@ -1026,6 +1026,103 @@ journey('what works: lines of the résumés sent, with what came back, and Custo
   clean(phone.problems);
 });
 
+const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
+journey('another AI service, and asking questions about the page (#303, #304)', async () => {
+  const { page, context, problems } = await app({ kv: { ...RETURNING, mine: { watch: { globex: true } } } });
+  const asked = [], other = [];
+  page.on('request', (r) => { if (/openai\.com/.test(r.url())) return; if (r.method() !== 'GET') other.push(r.postData() ?? ''); });
+  await context.route('https://api.openai.com/**', async (route) => {
+    const r = route.request();
+    if (r.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    assert.equal(r.headers().authorization, 'Bearer sk-openai-test-9876');
+    const json = (body) => route.fulfill({ status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify(body) });
+    if (r.url().endsWith('/models')) return json({ data: [{ id: 'gpt-6-luna' }, { id: 'gpt-6.2-sol' }] });
+    const b = r.postDataJSON();
+    asked.push(b);
+    const usage = { prompt_tokens: 4000, completion_tokens: 200 };
+    if (b.messages.at(-1).role !== 'tool') return json({ usage, choices: [{ finish_reason: 'tool_calls', message: { role: 'assistant', content: null, tool_calls: [{ id: 'c1', type: 'function', function: { name: 'get_user_context', arguments: '{"include":["watchlist"]}' } }, { id: 'c2', type: 'function', function: { name: 'query_companies', arguments: '{"query":"northwind"}' } }] } }] });
+    return json({ usage, choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: 'You watch one:\n- [[company:globex|Globex Anywhere]]\nSee also [[company:northwind|Northwind]], not [[company:madeup|Made Up Ltd]].' } }] });
+  });
+  const askBtn = page.getByRole('button', { name: '✦ Ask', exact: true });
+  await page.locator('tbody tr[data-co="globex"]').waitFor();
+  assert.equal(await askBtn.count(), 0, 'no Ask button without a key');
+  const s = await settings(page);
+  await s.getByRole('combobox', { name: 'Service' }).selectOption('openai');
+  await s.getByText('sent only to api.openai.com, never to Borderless').waitFor();
+  await s.getByLabel('OpenAI API key').fill('sk-openai-test-9876');
+  if (shots) await page.screenshot({ path: path.join(shots, 'services.png') });
+  await s.getByRole('button', { name: 'Save and test' }).click();
+  await s.getByText('OpenAI answers. It is used from now on.').waitFor();
+  const kept = await page.evaluate(async () => JSON.stringify(await (await import('/store.js')).get('kv', 'llm')));
+  assert.ok(!kept.includes('sk-openai-test-9876'), 'the key is sealed');
+  assert.ok(!(await page.evaluate(async () => JSON.stringify(await (await import('/store.js')).exportAll()))).includes('gpt-6.2-sol'), 'nothing of it is in a backup');
+  await s.getByRole('button', { name: 'Close' }).click();
+
+  await askBtn.click();
+  const d = page.getByRole('dialog', { name: 'Ask Borderless' });
+  await d.getByText('go to OpenAI.').waitFor();
+  assert.ok(await d.locator('.cp-chips .chip').count() >= 2);
+  await d.getByRole('textbox', { name: 'Your question' }).fill('Which companies do I watch?');
+  await page.keyboard.press('Enter');
+  await d.getByText('2 lookups · read your watchlist').waitFor();
+  assert.equal(asked.length, 2);
+  assert.ok(asked[1].messages.some((m) => m.role === 'tool' && /<data>.*globex/.test(m.content)));
+  assert.equal(await d.getByRole('button', { name: 'Made Up Ltd' }).count(), 0, 'no link to something it did not look up');
+  if (shots) await page.screenshot({ path: path.join(shots, 'ask.png') });
+  await d.getByRole('button', { name: 'Northwind Remote' }).click();
+  await aside(page).getByRole('heading', { name: /Northwind Remote/ }).waitFor();
+  assert.ok(await d.isVisible(), 'the panel stays beside the page');
+  assert.ok(!other.join('').includes('sk-openai'), 'the key never goes to Borderless');
+  await d.getByRole('textbox', { name: 'Your question' }).press('Escape');
+  await d.waitFor({ state: 'hidden' });
+  // Remembered after a reload, and on a phone width.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.reload();
+  await askBtn.click();
+  await d.getByText('go to OpenAI.').waitFor();
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'fits a phone');
+  if (shots) await page.screenshot({ path: path.join(shots, 'ask-phone.png') });
+  clean(problems);
+});
+
+journey('interview prep: from the résumé you sent, with every quote checked, kept and exported (#301)', async () => {
+  const doc = { id: 'd1', name: 'General', kind: 'resume', type: 'text/plain', size: 0, text: JORDAN_TEXT, textFrom: 'typed', addedAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z' };
+  const at = '2026-12-10T09:00:00Z';
+  const tracker = { jobs: { m1: { key: 'm1', title: 'Platform Engineer', companyName: 'Globex Anywhere', company: 'globex', source: 'manual', appliedAt: at, events: [{ type: 'submitted', at }, { type: 'interview', at: '2026-12-14T09:00:00Z' }], outcome: 'interview', docs: { resume: 'd1' }, prepMs: 0 } } };
+  const { page, context, problems } = await app({ kv: { ...RETURNING, tracker, documents: { d1: doc }, settings: { keyMode: 'device', apiKey: 'sk-ant-test-0000' } } });
+  const asked = [];
+  await context.route('https://api.anthropic.com/**', async (route) => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    asked.push(route.request().postDataJSON());
+    return route.fulfill(claudeSays({
+      talking_points: [{ requirement: 'APIs at scale', say: 'I built the billing API.', resume_quote: 'Built a Node.js and PostgreSQL billing API' }, { requirement: 'Kubernetes', say: 'I ran clusters.', resume_quote: 'Ran 40 Kubernetes clusters' }],
+      gap_probes: [{ question: 'Have you used Kubernetes?', answer: 'Not in production yet.' }], company_questions: [{ question: 'How do you work across time zones?', why: 'The posting says remote.' }], technical_focus: [{ topic: 'PostgreSQL indexes', why: 'The posting names them.' }],
+    }));
+  });
+  await page.locator('button.area', { hasText: 'Applications' }).click();
+  await page.getByRole('tab', { name: /Submitted/ }).click();
+  await page.getByRole('button', { name: '✦ Interview prep' }).click();
+  const d = page.getByRole('dialog', { name: 'Interview prep' });
+  const post = d.getByRole('textbox', { name: 'The job description' });
+  await post.fill('Requirements\n- PostgreSQL\n- Kubernetes');
+  await post.press('Tab');
+  await d.getByText(/About \$0\.\d\d\. Sends that résumé/).waitFor();
+  await d.getByRole('button', { name: 'Prepare me' }).click();
+  await d.getByRole('heading', { name: 'What to say' }).waitFor();
+  assert.equal(await d.getByText('Not in your résumé word for word, so check it:').count(), 1, 'the made-up quote is marked');
+  const sent = JSON.parse(asked[0].messages[0].content[0].text), facts = JSON.parse(asked[0].messages[0].content[1].text);
+  assert.equal(sent.resume, JORDAN_TEXT);
+  assert.deepEqual(facts.company_facts.stack, ['javascript']);
+  if (shots) await page.screenshot({ path: path.join(shots, 'interview.png') });
+  const [file] = await Promise.all([page.waitForEvent('download'), d.getByRole('button', { name: 'Download' }).click()]);
+  assert.match(file.suggestedFilename(), /^Interview prep - Globex Anywhere Platform Engineer\.md$/);
+  await d.getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('button', { name: '✦ Interview prep' }).click();
+  await d.getByRole('heading', { name: 'What to review' }).waitFor();
+  assert.equal(asked.length, 1, 'kept, not paid for twice');
+  clean(problems);
+});
+
 journey('applications timeline: a line for each, with what came back in words (#267)', async () => {
   const job = (k, events) => ({ key: k, title: `Role ${k}`, companyName: `Co ${k}`, appliedAt: events[0].at, events, prepMs: 0 });
   const tracker = { jobs: { a: { ...job('a', [{ type: 'submitted', at: '2026-10-01T09:00:00Z' }, { type: 'interview', at: '2026-10-12T09:00:00Z' }, { type: 'rejected', at: '2026-10-20T09:00:00Z' }]), outcome: 'rejected' }, b: job('b', [{ type: 'submitted', at: '2026-12-01T09:00:00Z' }]) }, opens: [], browse: {}, applyFix: { at: '2026-01-01', keys: [], done: true, ordered: true } };

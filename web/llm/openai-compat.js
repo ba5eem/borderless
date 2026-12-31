@@ -54,7 +54,7 @@ export function toRequest(params, config) {
     model, [pr.maxTokens]: params.max_tokens,
     messages: [...(system ? [{ role: 'system', content: system }] : []), ...params.messages.flatMap(toChat)],
     ...(format ? { response_format: { type: 'json_schema', json_schema: { name: 'answer', strict: true, schema: strictSchema(format.schema) } } } : {}),
-    ...(params.tools?.length ? { tools: params.tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.input_schema } })) } : {}),
+    ...(params.tools?.length ? { tools: params.tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.input_schema } })), ...(params.tool_choice?.type === 'none' ? { tool_choice: 'none' } : {}) } : {}),
     ...(effort && pr.effort === 'reasoning_effort' ? { reasoning_effort: effort } : effort && pr.effort === 'reasoning' ? { reasoning: { effort } } : {}),
     ...pr.extra,
   };

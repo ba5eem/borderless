@@ -197,7 +197,7 @@ export function createCustomize(ctx) {
         onStep: (step) => { S.step = step; render(S); },
       });
       ctx.addSpend(R.usd);
-      const doc = await ctx.docs.addFile(new File([R.file], fileName(R.resume, S.job), { type: DOCX }), 'resume', { forJob: S.key, score: R.score, resume: R.resume });
+      const doc = await ctx.docs.addFile(new File([R.file], fileName(R.resume, S.job), { type: DOCX }), 'resume', { forJob: S.key, score: R.score, resume: R.resume, missing: R.missing.slice(0, 20) });
       R.usd += read.usd;
       const said = bulletsOf({ resume: R.resume });
       R.proven = track.length ? { n: said.filter((b) => { const g = rec.find(b); return g && verdictFor(rec, g, kindOf(title)) === 'better'; }).length, of: said.length } : null;

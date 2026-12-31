@@ -178,6 +178,7 @@ export function createWorkspace(ctx) {
     dialog.replaceChildren(
       h('div', { class: 'shead' }, h('div', { class: 'ws-t' }, h('h2', null, J.title), h('span', { class: 'mut' }, J.companyName ?? '')),
         safeUrl(J.url) ? h('a', { class: 'jb', href: safeUrl(J.url), target: '_blank', rel: 'noopener noreferrer', onclick: () => ctx.tracker.open(J, 'apply') }, 'Apply ↗') : null,
+        ctx.openPrep ? h('button', { class: 'jb', type: 'button', onclick: () => { flush(); dialog.close(); ctx.openPrep(J); } }, '✦ Interview prep') : null,
         h('button', { class: 'jb', type: 'button', onclick: () => dialog.close() }, 'Close')),
       h('p', { class: 'ws-note snote', role: 'status', hidden: true }),
       h('div', { class: 'ws' },
