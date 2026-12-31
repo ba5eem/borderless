@@ -538,6 +538,23 @@ journey('backup and restore: export, reset, then import brings the watchlist bac
   clean(problems);
 });
 
+journey('a tab still starting when another one resets drops its writes without an error', async () => {
+  const { page, problems } = await app({ kv: RETURNING });
+  await page.locator('tbody th button.rn').first().waitFor();
+  const said = await page.evaluate(async () => {
+    // Its own copy of the module: the app's would reload the page at the first dropped write.
+    const store = await import('/store.js?alone');
+    await store.get('kv', 'profile');
+    const db = await new Promise((ok) => { const r = indexedDB.open('borderless'); r.onsuccess = () => ok(r.result); });
+    await new Promise((ok) => { const tx = db.transaction('kv', 'readwrite'); tx.objectStore('kv').put('another', 'dbGeneration'); tx.oncomplete = ok; });
+    const tries = [];
+    for (let i = 0; i < 2; i++) tries.push(await store.put('kv', 'x', 1).then(() => 'written', (e) => [e.name, store.isReset(e)].join()));
+    return tries;
+  });
+  assert.deepEqual(said, ['ResetError,true', 'ResetError,true']);
+  clean(problems);
+});
+
 journey('Reset everything in one tab empties the other open tab too', async () => {
   const { page: a, context, problems } = await app({ kv: RETURNING });
   await pick(a, 'Northwind Remote');
@@ -797,18 +814,27 @@ const JORDAN = {
     { role: 'Web Developer', company: 'Acme Tools', location: 'Lisbon', dates: 'Jun 2017 - Feb 2021', bullets: ['Developed REST APIs in JavaScript for 1,200 shops.'] },
   ],
   skills: [{ group: 'Languages', items: ['JavaScript', 'SQL'] }, { group: 'Tools', items: ['Node.js', 'React', 'PostgreSQL'] }],
-  education: ['BSc Computer Science, University of Lisbon, 2017'], other: [], missing: ['Kubernetes'],
+  education: ['BSc Computer Science, University of Lisbon, 2017'], other: [], missing: ['Kubernetes'], conflicts: ['General says Mar 2021 for Umbrella Health, Acme.pdf says Mar 2020.'],
 };
 const JORDAN_TEXT = 'Jordan Sample\nBackend Engineer\njordan@samplemail.org, +1 415 555 2671, Lisbon, Portugal\nI build APIs with Node.js and PostgreSQL.\nUmbrella Health, Remote. Backend Engineer. Mar 2021 - Present\nBuilt a Node.js and PostgreSQL billing API, 2 million invoices a month. Cut React dashboard load time by 45%.\nAcme Tools, Lisbon. Web Developer. Jun 2017 - Feb 2021\nREST APIs in JavaScript for 1,200 shops.\nSkills: JavaScript, SQL, Node.js, React, PostgreSQL\nBSc Computer Science, University of Lisbon, 2017';
 
 journey('Customize résumé: one press, up to three scored rounds, as Word or PDF; nothing made up gets through (#288)', async () => {
   const doc = { id: 'd1', name: 'General', kind: 'resume', type: 'text/plain', size: 0, text: JORDAN_TEXT, textFrom: 'typed', addedAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z' };
-  const { page, context, problems } = await app({ kv: { ...RETURNING, documents: { d1: doc }, settings: { keyMode: 'device', apiKey: 'sk-ant-test-0000' } } });
-  const asked = [], toServer = [];
+  const { page, context, problems } = await app({ kv: { ...RETURNING, documents: { d1: doc,
+    // One résumé for each job applied to: a text one, the same text again, a PDF not read yet, one turned off.
+    d2: { ...doc, id: 'd2', name: 'Telnet Co', text: `${JORDAN_TEXT}\nMentored 3 engineers.`, addedAt: '2026-11-30T00:00:00Z' }, d3: { ...doc, id: 'd3', name: 'Copy', addedAt: '2026-11-29T00:00:00Z' },
+    d4: { ...doc, id: 'd4', name: 'Acme.pdf', type: 'application/pdf', size: 9, text: '', textFrom: null, addedAt: '2026-11-28T00:00:00Z' }, d5: { ...doc, id: 'd5', name: 'Old one', text: 'Do not use me', off: true, addedAt: '2026-11-27T00:00:00Z' } },
+    'docfile:d4': { type: 'application/pdf', data: 'JVBERi0xLjQ=' }, settings: { keyMode: 'device', apiKey: 'sk-ant-test-0000' } } });
+  const asked = [], read = [], toServer = [];
   page.on('request', (r) => { if (r.method() !== 'GET' && !r.url().includes('api.anthropic.com')) toServer.push(r.postData() ?? ''); });
   await context.route('https://api.anthropic.com/**', async (route) => {
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' } });
-    const b = route.request().postDataJSON(); asked.push(b);
+    const b = route.request().postDataJSON();
+    if (!b.stream) {
+      read.push(b);
+      return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ id: 'm', type: 'message', role: 'assistant', model: b.model, stop_reason: 'end_turn', content: [{ type: 'text', text: 'Jordan Sample\nUmbrella Health. Backend Engineer. Mar 2020 - Present' }], usage: { input_tokens: 900, output_tokens: 60 } }) });
+    }
+    asked.push(b);
     // The first draft claims a skill and an employer that are not in the résumé.
     const made = asked.length === 1 ? { ...JORDAN, skills: [...JORDAN.skills, { group: 'More', items: ['Kubernetes'] }], experience: [...JORDAN.experience, { role: 'Web Developer', company: 'Initech', location: '', dates: 'Jan 2016 - May 2017', bullets: ['Wrote code.'] }] } : JORDAN;
     return route.fulfill(claudeStreams(made));
@@ -823,14 +849,19 @@ journey('Customize résumé: one press, up to three scored rounds, as Word or PD
   await ready.waitFor({ timeout: 30_000 });
   assert.ok(asked.length >= 2 && asked.length <= 3, `${asked.length} rounds`);
   assert.equal(asked[0].model, 'claude-sonnet-5-5');
-  const second = JSON.parse(asked[1].messages[0].content);
+  const [sent, again] = asked[1].messages[0].content.map((x) => JSON.parse(x.text)), second = again;
+  assert.deepEqual(sent.resumes.map((x) => x.name), ['General', 'Telnet Co', 'Acme.pdf'], 'all of them, the main one first, none twice, not the one turned off');
+  assert.equal(read.length, 1, 'the PDF was read once');
+  await d.getByText('Made from 3 different résumés of yours.').waitFor();
+  await d.getByText(/Acme\.pdf says Mar 2020/).waitFor();
+  await d.getByText('Using 4 of your 5 résumés').waitFor();
   assert.equal(typeof second.earlier.score, 'number', 'the scanner ran in its worker');
   assert.match(second.earlier.not_in_resume.join('|'), /Initech/);
   assert.match(second.earlier.not_in_resume.join('|'), /Kubernetes/);
   assert.match(await d.locator('.cz-n').textContent(), /^\d+$/);
-  await d.getByText(/Your general résumé scores \d+ for this posting/).waitFor();
+  await d.getByText(/Your main résumé scores \d+ for this posting/).waitFor();
   assert.doesNotMatch(await d.locator('.cz-text pre').textContent(), /Initech|Kubernetes/);
-  assert.equal(await d.locator('.cz-warn').count(), 0);
+  assert.equal(await d.getByText('Check these before you send it.').count(), 0);
   if (shots) await page.screenshot({ path: path.join(shots, 'customize.png') });
   const [file] = await Promise.all([page.waitForEvent('download'), d.getByRole('button', { name: 'Download Word' }).click()]);
   assert.match(file.suggestedFilename(), /^Jordan Sample - .+\.docx$/);
@@ -847,6 +878,53 @@ journey('Customize résumé: one press, up to three scored rounds, as Word or PD
   assert.ok(!toServer.some((b) => /Jordan|sk-ant/.test(b)), 'the résumé and key stay away from Borderless');
   assert.equal(await page.getByRole('button', { name: /leve/ }).count(), 0);
   clean(problems);
+});
+
+journey('what works: lines of the résumés sent, with what came back, and Customize résumé hears of it', async () => {
+  const doc = (id, text) => ({ id, name: id, kind: 'resume', type: 'text/plain', size: 0, text, textFrom: 'typed', addedAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z' });
+  const A = '- Built a Node.js billing API that handles 2 million invoices a month', B = '- Migrated 40 Jenkins pipelines to GitHub Actions for six teams', C = '- Mentored three junior engineers through their first year', D = '- Wrote the internal style guide for commit messages';
+  const documents = { a: doc('a', [A, C, D].join('\n')), b: doc('b', [B, C, D].join('\n')), pdf: { ...doc('pdf', ''), name: 'x.pdf' } };
+  const job = (k, resume, title, end) => [k, { key: k, title, companyName: `Co ${k}`, appliedAt: '2026-11-01T09:00:00Z', prepMs: 0, ...(end ? { outcome: end } : {}), events: [{ type: 'submitted', at: '2026-11-01T09:00:00Z' }, ...(end ? [{ type: end, at: '2026-11-20T09:00:00Z' }] : [])], ...(resume ? { docs: { resume } } : {}) }];
+  const jobs = Object.fromEntries([job('t', 'a', 'Backend Engineer', 'interview'), job('u', 'b', 'Backend Engineer', 'rejected'), job('v', 'b', 'DevOps Engineer', 'rejected'), job('w', 'b', 'DevOps Engineer', 'no_reply'), job('x', null, 'Backend Engineer'), job('y', 'pdf', 'Backend Engineer')]);
+  const kv = { ...RETURNING, documents, tracker: { jobs, opens: [], browse: {}, applyFix: { at: '2026-01-01', keys: [], done: true, ordered: true } }, settings: { keyMode: 'device', apiKey: 'sk-ant-test-0000' } };
+  const { page, context, problems } = await app({ kv });
+  await page.locator('button.area', { hasText: 'Applications' }).click();
+  await page.getByRole('tab', { name: 'What works' }).click();
+  const w = page.locator('.wk');
+  await w.getByText('4 applications: 1 interview, 2 not a fit, 1 no reply, 0 waiting').waitFor();
+  await w.getByText(/Not counted: 1 has no résumé attached, 1 uses a résumé with no text yet/).waitFor();
+  assert.equal(await w.locator('li').count(), 4);
+  assert.match(await w.locator('li').first().innerText(), /^Built a Node\.js billing API[^]*Better than your average · sent 1 time · 1 interview$/);
+  assert.equal(await w.getByText('Weaker so far').count(), 0, 'two rejections say nothing yet');
+  if (shots) await page.screenshot({ path: path.join(shots, 'works.png') });
+  await w.getByRole('combobox', { name: 'Kind of job' }).selectOption({ label: 'DevOps and platform (2)' });
+  await w.getByText('2 applications: 0 interviews, 1 not a fit, 1 no reply, 0 waiting').waitFor();
+  // The next résumé: the counts go along, employers' names do not.
+  const asked = [];
+  await context.route('https://api.anthropic.com/**', async (route) => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' } });
+    const b = route.request().postDataJSON();
+    if (!b.stream) return route.fulfill({ status: 500, body: '{}' });
+    asked.push(JSON.parse(b.messages[0].content[0].text));
+    return route.fulfill(claudeStreams({ ...JORDAN, conflicts: [], experience: [{ ...JORDAN.experience[0], bullets: [A.slice(2), C.slice(2)] }] }));
+  });
+  await page.locator('button.area', { hasText: 'Opportunities' }).click();
+  await page.getByRole('button', { name: 'Customize résumé' }).first().click();
+  const d = page.getByRole('dialog', { name: 'Customize résumé' });
+  const paste = d.getByRole('textbox', { name: 'The job description' }), ready = d.getByText('Your résumé is ready.');
+  await ready.or(paste).first().waitFor();
+  if (await paste.isVisible()) { await paste.fill('Requirements\n- Node.js'); await d.getByRole('button', { name: 'Customize my résumé' }).click(); }
+  await ready.waitFor({ timeout: 30_000 });
+  assert.deepEqual(asked[0].track_record, [{ bullet: A.slice(2), record: 'better', interviews: 1, answered: 1 }]);
+  await d.getByText('1 of its 2 bullets').waitFor();
+  clean(problems);
+  const phone = await app({ kv, width: 390, height: 844 });
+  await phone.page.locator('.tabbar [data-area=applications]').click();
+  await phone.page.getByRole('tab', { name: 'What works' }).click();
+  await phone.page.locator('.wk li').first().waitFor();
+  assert.ok(await phone.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'fits a phone');
+  if (shots) await phone.page.screenshot({ path: path.join(shots, 'works-phone.png') });
+  clean(phone.problems);
 });
 
 journey('applications timeline: a line for each, with what came back in words (#267)', async () => {

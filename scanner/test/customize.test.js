@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { onlyYours, notInResume, fit, fileName } from '../../web/customize.js';
+import { onlyYours, notInResume, gather, fit, fileName } from '../../web/customize.js';
 import { resumeDocx, resumeText } from '../../web/resume-file.js';
 import { resumePdf, notInPdf } from '../../web/resume-pdf.js';
 import { textOf } from '../../web/documents.js';
@@ -34,10 +34,33 @@ test('skills that are not in your résumé are taken out, and other new claims a
   for (const re of [/number 35/, /employer “Initech”/, /job title “Staff Engineer”/, /Stanford/, /Kubernetes/]) assert.match(said, re);
 });
 
+const OTHER = `Jordan Sample
+Umbrella Health. Senior Engineer. Mar 2020 - Present
+Ran Kafka pipelines for 40 teams.
+Acme Tools. Web Developer. Jun 2017 - Feb 2021`;
+
+test('all your résumés count: each different text once, the main one first, as many as fit', () => {
+  const docs = [{ name: 'main', text: ORIGINAL }, { name: 'copy', text: ` ${ORIGINAL.toUpperCase()} ` }, { name: 'other', text: OTHER }, { name: 'empty', text: ' ' }];
+  assert.deepEqual(gather(docs).resumes.map((x) => x.name), ['main', 'other']);
+  const tight = gather(docs, ORIGINAL.length + 10);
+  assert.deepEqual([tight.resumes.map((x) => x.name), tight.left], [['main'], ['other']]);
+  assert.equal(gather(docs, 5).resumes.length, 1, 'the main one always goes');
+});
+
+test('facts of different résumés may be used together, but not mixed into a job no résumé describes', () => {
+  const texts = [ORIGINAL, OTHER], all = texts.join('\n\n');
+  const job = (over) => ({ role: 'Backend Engineer', company: 'Umbrella Health', location: '', dates: 'Mar 2021 - Present', bullets: ['Ran Kafka pipelines for 40 teams.'], ...over });
+  const said = (...experience) => notInResume(onlyYours(draft({ experience }), all).resume, all, POSTING, texts);
+  assert.deepEqual(said(job(), job({ role: 'Web Developer', company: 'Acme Tools', dates: 'Jun 2017 - Feb 2021', bullets: [] })), []);
+  assert.deepEqual(said(job({ role: 'Web Developer', company: 'Umbrella Health' })), [], 'the second résumé has both; telling whose title it is takes reading');
+  assert.match(said(job({ role: 'Backend Engineer', company: 'Acme Tools', dates: 'Jun 2017 - Feb 2021' })).join(), /“Backend Engineer” as your job title at “Acme Tools”/);
+  assert.match(said(job({ dates: '2020 - 2017, 2,000,000' })).join(), /the dates/);
+});
+
 test('it stops at 90, tries three times at most, and a truthful draft beats a higher score', async () => {
   const run = (scores, drafts = []) => {
     const asked = []; let n = -1;
-    return fit({ original: ORIGINAL, posting: POSTING, score: async (x) => ({ score: x.text ? 40 : scores[n], missing: ['Kubernetes'], notes: ['n'] }),
+    return fit({ texts: [ORIGINAL], posting: POSTING, score: async (x) => ({ score: x.text ? 40 : scores[n], missing: ['Kubernetes'], notes: ['n'] }),
       write: async (earlier) => { n++; asked.push(earlier); return { resume: drafts[n] ?? draft(), missing: ['Kubernetes'], usd: 0.1 }; } }).then((r) => ({ ...r, asked }));
   };
   const one = await run([93]);
@@ -55,7 +78,7 @@ test('it stops at 90, tries three times at most, and a truthful draft beats a hi
 });
 
 test('without the scanner one draft is enough; a failed first round fails with its cost, a later one does not', async () => {
-  const base = { original: ORIGINAL, posting: POSTING };
+  const base = { texts: [ORIGINAL], posting: POSTING };
   const warn = console.warn; console.warn = () => {};
   try {
     const r = await fit({ ...base, score: async () => { throw new Error('no worker'); }, write: async () => ({ resume: draft(), missing: [], usd: 0.1 }) });

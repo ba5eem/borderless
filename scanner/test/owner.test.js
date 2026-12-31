@@ -404,8 +404,9 @@ test('rescan runs in the background, one at a time; partial scans do not count f
   assert.equal(o.job.kind, 'rescan');
   admin.releaseScan();
   for (let i = 0; i < 50 && (await call('GET', '/api/admin/overview', { cookie: c })).json.job; i++) await new Promise((res) => setTimeout(res, 10));
-  assert.equal((await call('POST', '/api/admin/rescan', { cookie: c, body: { company: 'acme' } })).status, 202);
+  // Asked while nothing is running: during a scan the answer is "busy", whatever the company.
   assert.equal((await call('POST', '/api/admin/rescan', { cookie: c, body: { company: 'nope' } })).status, 404);
+  assert.equal((await call('POST', '/api/admin/rescan', { cookie: c, body: { company: 'acme' } })).status, 202);
   for (let i = 0; i < 50 && (await call('GET', '/api/admin/overview', { cookie: c })).json.job; i++) await new Promise((res) => setTimeout(res, 10));
   // Make every full scan old: a fresh partial scan must not hide that.
   await db.query(`UPDATE scan_runs SET finished_at = now() - interval '3 days' WHERE only_companies IS NULL`);

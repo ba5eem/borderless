@@ -669,7 +669,7 @@ const personalDialogs = () => [searches.dialog, prefs.dialog, setup.dialog, setu
 const claudeKey = () => (ai?.hasKey() ? ai.apiKey : '');
 const docs = createDocuments({ tracker, getKey: claudeKey, addSpend: (usd) => addSpend(usd) });
 const work = onDemand(() => import('./workspace.js').then((m) => m.createWorkspace({ docs, tracker, getKey: claudeKey, addSpend: (usd) => addSpend(usd), companyName: (id) => C.find((c) => c.id === id)?.name ?? id })));
-// Your general résumé rewritten for one posting (#288), from the button on every role.
+// A résumé for one posting, from all the ones you have saved (#288), from the button on every role.
 const customize = onDemand(() => import('./customize.js').then((m) => m.createCustomize({ docs, tracker, getKey: claudeKey, addSpend: (usd) => addSpend(usd), openKey: () => ai.openSettings('key'), openWork: (job) => work.open(job), companyName: (id) => C.find((c) => c.id === id)?.name ?? id })));
 setCustomizer((job) => customize.open(job));
 const views = createViews({ select: (id) => select(id), isWatched: (id) => !!mine.watch[id], selected: () => S.sel, more: () => render(), monthLabel: (i) => monLabel(P.months[i]), evidence: (c) => evidenceShort(companyEvidence(c, P.asOf)) });
@@ -945,7 +945,7 @@ async function start() {
   focus.init().catch(() => {});
   apps.init().catch(() => {});
   render();
-  ai.init(mine, () => { save(); C = C.map((c) => derive(c)); }).catch((e) => console.error(e));
+  ai.init(mine, () => { save(); C = C.map((c) => derive(c)); }).catch((e) => { if (!store.isReset(e)) console.error(e); });
   searches.load().catch(() => {});
   // /?tour starts the tour; a first visit gets the short setup (#148). The new-jobs popup waits until they end.
   setTimeout(async () => { if (!(await tour.maybeAutoStart().catch(() => false)) && await setup.shouldOffer()) setup.open(); await newJobs.init().catch(() => {}); ownerTools(); }, 400);
@@ -1107,7 +1107,7 @@ async function startPhone(app) {
   focus.init().catch(() => {});
   await owner.init().catch(() => {});
   render();
-  ai.init(mine, () => { save(); C = C.map((c) => derive(c)); }).catch((e) => console.error(e));
+  ai.init(mine, () => { save(); C = C.map((c) => derive(c)); }).catch((e) => { if (!store.isReset(e)) console.error(e); });
   searches.load().catch(() => {});
   setTimeout(async () => { if (await setup.shouldOffer()) setup.open(); await newJobs.init().catch(() => {}); ownerTools(); }, 400);
 }
