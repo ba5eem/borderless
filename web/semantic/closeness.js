@@ -1,0 +1,66 @@
+// "Closest to you first" (#299): off until you turn it on, because it downloads 4 MB once. The
+// ranking runs in this browser, in a worker; your profile and résumé go nowhere.
+//   kv 'closeness' { on }
+
+import * as store from '../store.js';
+
+export const TOP = 200; // the most roles a full AI run looks at when this is on
+
+/** ctx: { profile(), resume() → Promise<string>, onChange() } */
+export function createCloseness(ctx) {
+  let on = false, error = '', worker = null, seq = 0, busy = 0;
+  let now = { roles: null, who: '', map: null }, asked = null, found = { key: null, list: null };
+  const waiting = new Map();
+  const drop = (err) => { for (const w of waiting.values()) w.bad(err); waiting.clear(); worker?.terminate(); worker = null; };
+  const ask = (msg) => new Promise((ok, bad) => {
+    if (!worker) {
+      worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
+      worker.onmessage = ({ data }) => { const w = waiting.get(data.id); waiting.delete(data.id); if (data.error) w?.bad(new Error(data.error)); else w?.ok(data.out); };
+      worker.onerror = () => drop(new Error('It could not start in this browser.'));
+    }
+    waiting.set(++seq, { ok, bad });
+    worker.postMessage({ id: seq, ...msg });
+  });
+  const pairs = (roles) => roles.map((r) => [r.id, r.title]);
+  const ready = store.get('kv', 'closeness').then((x) => { on = !!x?.on; if (on) ctx.onChange(); }, () => {});
+
+  /** → Map(role id → { place, words, line }), or null when it is off, has nothing to go on, or failed. */
+  async function rank(roles) {
+    await ready;
+    if (!on || !roles?.length) return null;
+    const { about, stack, categories } = ctx.profile(), resume = await ctx.resume().catch(() => ''), who = JSON.stringify([about, stack, categories, resume]);
+    if (now.roles === roles && now.who === who) return now.map;
+    if (asked?.roles === roles && asked.who === who) return asked.p;
+    const mine = asked = { roles, who };
+    mine.p = (async () => {
+      busy++;
+      try {
+        const out = await ask({ person: { profile: { about, stack, categories }, resume }, roles: pairs(roles) });
+        const map = out.length ? new Map(out.map(([id, words, line], i) => [id, { place: i + 1, words: words ?? [], line: line ?? null }])) : null;
+        if (asked === mine) { now = { roles, who, map }; error = map ? '' : 'Say something about yourself in ⚙ Preferences, or add a résumé, so there is something to compare with.'; }
+        return map;
+      } catch (err) { if (asked === mine) { now = { roles, who, map: null }; error = err.message; } return null; } finally { busy--; }
+    })();
+    return mine.p;
+  }
+  return {
+    get on() { return on; }, get error() { return error; }, get busy() { return busy > 0; }, ready, rank,
+    async set(v) { on = v; error = ''; now = { roles: null, who: '', map: null }; asked = null; if (!v) drop(new Error('Turned off.')); await store.put('kv', 'closeness', { on }).catch(() => {}); ctx.onChange(); },
+    /** What is known right now, for drawing. Works out the rest and redraws when it is there. */
+    order(roles) {
+      if (!on || !roles) return null;
+      const had = now;
+      rank(roles).then(() => { if (now !== had) ctx.onChange(); });
+      return now.roles === roles ? now.map : null;
+    },
+    /** Roles whose titles mean something like the words typed: [[id, 0 to 1]], or null until known. */
+    like(q, roles, then) {
+      if (!on || q.trim().length < 3) return null;
+      if (found.key === q && found.roles === roles) return found.list;
+      found = { key: q, roles, list: null };
+      const mine = found;
+      ask({ q, roles: pairs(roles) }).then((list) => { mine.list = list; if (found === mine) then(); }, () => {});
+      return null;
+    },
+  };
+}

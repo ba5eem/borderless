@@ -4,6 +4,7 @@
 
 import * as store from './store.js';
 import { passesCodeFilter, worthScoring, locationExcerpt, fitExcerpt } from './filters.js';
+import { TOP } from './semantic/closeness.js';
 import { HAIKU, SONNET, WW_VERSION, checkWorldwide, scoreFit, readCareersPage, estimate, describeError, Refused, TooLong } from './claude.js';
 
 const LABEL_BATCH = 10, FIT_BATCH = 5, LABEL_PARALLEL = 3, FIT_PARALLEL = 2, PAGE_PARALLEL = 2;
@@ -76,15 +77,23 @@ export async function uploadLabels(local, open, onServer) {
 }
 export const fitKey = (p, profHash) => `${p.id}:${p.hash}:${profHash}`;
 
-/** What a run would do and roughly cost. Nothing is sent to Claude here. */
-export async function plan({ open, profile, profHash, labels, fits, pages }) {
-  const candidates = open.filter((p) => passesCodeFilter(p, profile));
-  const needLabel = candidates.filter((p) => !labels.has(labelKey(p)));
-  const needFit = candidates.filter((p) => { const l = labels.get(labelKey(p)); return l && worthScoring(l, profile) && !fits.has(fitKey(p, profHash)); });
+/**
+ * What a run would do and roughly cost. Nothing is sent to Claude here. order: Map(id → { place })
+ * when "closest to you first" is on (#299): then only the closest roles that need work are looked at.
+ */
+export async function plan({ open, profile, profHash, labels, fits, pages, order = null }) {
+  let candidates = open.filter((p) => passesCodeFilter(p, profile)), left = 0;
+  const unlabelled = (p) => !labels.has(labelKey(p)), unscored = (p) => { const l = labels.get(labelKey(p)); return l && worthScoring(l, profile) && !fits.has(fitKey(p, profHash)); };
+  if (order) {
+    const todo = candidates.filter((p) => unlabelled(p) || unscored(p)).sort((a, b) => (order.get(a.id)?.place ?? Infinity) - (order.get(b.id)?.place ?? Infinity));
+    candidates = todo.slice(0, TOP);
+    left = todo.length - candidates.length;
+  }
+  const needLabel = candidates.filter(unlabelled), needFit = candidates.filter(unscored);
   const { pages: pageList } = await getJson('/api/careers-pages');
   const needPage = pageList.filter((pg) => pg.status === 'ok' && pg.hash && pg.chars > 200 && !pages.has(`${pg.company}:${pg.hash}`));
 
-  return costed({ candidates, needLabel, needFit, needPage });
+  return costed({ candidates, needLabel, needFit, needPage, left });
 }
 
 // Guesses for the estimate: a trimmed posting is ~3,000 characters for the location check and

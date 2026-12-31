@@ -34,7 +34,7 @@ export function createMatches(ctx) {
     return stale.map;
   }
 
-  function rowsOf(A, counts, seen, where) {
+  function rowsOf(A, counts, seen, where, order) {
     const st = staleMap(A), mine = ctx.mine();
     const tier = M.tier ?? (A.candidates.some((p) => A.fits.has(fitKey(p, A.profHash))) ? 'good' : 'all');
     const rows = [];
@@ -52,7 +52,9 @@ export function createMatches(ctx) {
       if (M.newOnly && A.lastVisit && p.firstSeen < A.lastVisit) continue;
       rows.push({ p, label, fit, old, state });
     }
-    rows.sort((a, b) => RANK[a.state] - RANK[b.state] || (b.fit?.score ?? b.old?.fit.score ?? -1) - (a.fit?.score ?? a.old?.fit.score ?? -1) || b.p.firstSeen.localeCompare(a.p.firstSeen));
+    const place = (r) => order?.get(r.p.id)?.place ?? Infinity;
+    // A score says more than closeness; among roles without one, the closest come first (#299).
+    rows.sort((a, b) => RANK[a.state] - RANK[b.state] || (b.fit?.score ?? b.old?.fit.score ?? -1) - (a.fit?.score ?? a.old?.fit.score ?? -1) || (order ? place(a) - place(b) || 0 : 0) || b.p.firstSeen.localeCompare(a.p.firstSeen));
     return { rows, tier };
   }
 
@@ -63,7 +65,13 @@ export function createMatches(ctx) {
     return h('span', { class: `score big st-${state}`, title: `${name}. ${tip}.` }, state === 'ineligible' ? '✕' : state === 'unknown' ? '?' : '–');
   }
 
+  function closeLine(x) {
+    if (!x) return 'Not close to anything you have said about yourself.';
+    return [`Number ${num(x.place)} of the roles that pass your filters. `, x.words.length ? `Its title shares ${x.words.join(', ')} with you. ` : '',
+      x.line ? h('span', { class: 'mut' }, `Closest to: “${x.line.text}” (${x.line.what}).`) : null];
+  }
   function explain({ p, label, fit, old, state }, A) {
+    const order = ctx.closeness?.order(A.candidates);
     const why = whereReason(label, A.profile, p);
     const b = briefOf(p.id);
     const facts = postingFacts(p, b);
@@ -79,6 +87,7 @@ export function createMatches(ctx) {
         facts.missing.length ? h('span', { class: 'mut' }, ` · Not stated: ${facts.missing.join(', ')}`) : null, !facts.loaded ? h('span', { class: 'mut' }, ' · loading…') : null),
       line('You asked', 'From your ⚙ Preferences: role types, title words, skills and stack', prefs.join(' · '), ' ',
         ctx.openPrefs ? h('button', { class: 'lk sm', type: 'button', onclick: () => ctx.openPrefs() }, 'Edit in Preferences') : null),
+      order ? line('Close to you', 'Worked out in this browser from the title, your profile and your main résumé. No key, nothing sent.', ...[closeLine(order.get(p.id))].flat()) : null,
       line('AI', 'Model judgment: the AI’s reading of the posting against your profile. An opinion, not a fact.', ...[model].flat()));
   }
 
@@ -143,7 +152,8 @@ export function createMatches(ctx) {
     if (!A.open) return [h('p', { class: 'empty' }, 'Loading roles…')];
     const counts = {}, seen = { hidden: 0 };
     const where = whereTally(A.profile);
-    const { rows, tier } = rowsOf(A, counts, seen, where);
+    const order = ctx.closeness?.order(A.candidates) ?? null;
+    const { rows, tier } = rowsOf(A, counts, seen, where, order);
     const checked = A.candidates.filter((p) => A.labels.has(labelKey(p))).length;
     const seg = (opts) => h('span', { class: 'segs' }, opts.map(([v, t, tip]) => h('button', { class: 'sg sm' + (!M.state && tier === v ? ' on' : ''), title: tip, 'aria-pressed': String(!M.state && tier === v), onclick: () => { M.tier = v; M.state = null; M.lim = 60; M.preview = null; ctx.onChange(); } }, t)));
     const tog = (key, t) => h('button', { class: 'sg sm' + (M[key] ? ' on' : ''), 'aria-pressed': String(M[key]), onclick: () => { M[key] = !M[key]; M.lim = 60; M.preview = null; ctx.onChange(); } }, t);
@@ -173,6 +183,8 @@ export function createMatches(ctx) {
         h('div', { class: 'mctl' }, seg([['all', 'Everything', 'Every role that passes your title filters, scored or not'], ['scored', 'Scored', 'Only roles with a current score'], ['ok', '60+'], ['good', '80+']]),
           tog('showInel', 'Not open to you'), tog('newOnly', 'New since last visit'), tog('hideApplied', 'Hide applied'), tog('showHidden', 'Show hidden'))),
       h('div', { class: 'mhead2 opp-where' }, whereControl(A.profile, (patch) => ctx.updateProfile(patch), where.hidden), whereNote(A.profile, where.hidden) ? h('span', { class: 'mut' }, ' ', whereNote(A.profile, where.hidden)) : null),
+      ctx.closeness ? h('div', { class: 'mhead2 mclose' }, h('button', { class: 'sg sm' + (ctx.closeness.on ? ' on' : ''), type: 'button', 'aria-pressed': String(ctx.closeness.on), title: 'Compares each title with your profile and main résumé, by its words and by what it means. In this browser, no key. Downloads 4 MB the first time.', onclick: () => ctx.closeness.set(!ctx.closeness.on).then(() => ctx.updateProfile({})) }, '≈ Closest to you first'),
+        h('span', { class: 'mut', role: 'status' }, !ctx.closeness.on ? ' Orders roles by what they are about, not only their words. Runs in this browser.' : order ? ' By your profile and main résumé. A score, where there is one, still comes first.' : ctx.closeness.error ? ` ${ctx.closeness.error}` : ' Comparing…')) : null,
       h('div', { class: 'mhead2' }, legend, scorePanel(rows, A)),
       rows.length ? rows.slice(0, M.lim).map((r) => item(r, A)) : h('p', { class: 'empty' }, A.candidates.length ? 'No roles match these filters. Try “Everything”.' : 'No open roles pass your title filters. Change them in ✦ Settings, or search every role in Opportunities.'),
       rows.length > M.lim ? h('button', { class: 'sg more', onclick: () => { M.lim += 60; ctx.onChange(); } }, `Show 60 more of ${num(rows.length - M.lim)}`) : null,

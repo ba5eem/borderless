@@ -22,7 +22,7 @@ async function restoreKey(key, keyMode) {
   return sealed ? { apiKeySealed: sealed } : { apiKey: key }; // no WebCrypto here: as init() keeps it
 }
 
-export function createAI({ companyName, selectCompany, onChange, owner = null, tracker, onTracked = () => {}, openPrefs = null, openWork = null }) {
+export function createAI({ companyName, selectCompany, onChange, owner = null, tracker, onTracked = () => {}, openPrefs = null, openWork = null, closeness = null }) {
   const A = {
     settings: { keyMode: 'device' }, apiKey: '', claudeKey: '', llm: { provider: ANTHROPIC, services: {} }, keys: {}, profile: { ...DEFAULT_PROFILE }, profHash: '',
     labels: new Map(), fits: new Map(), pages: new Map(), open: null, byId: new Map(), candidates: [], serverLabels: new Map(),
@@ -145,7 +145,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
       await mergeServerLabels();
       A.candidates = A.open.filter((p) => passesCodeFilter(p, A.profile));
       A.ready = true;
-      A.plan = await makePlan({ open: A.open, profile: A.profile, profHash: A.profHash, labels: A.labels, fits: A.fits, pages: A.pages });
+      A.plan = await makePlan({ open: A.open, profile: A.profile, profHash: A.profHash, labels: A.labels, fits: A.fits, pages: A.pages, order: await closeness?.rank(A.candidates) ?? null });
     } catch (err) {
       A.status = 'error'; A.message = `Could not load roles: ${err.message}`; renderBar(); onChange(); return;
     }
@@ -209,7 +209,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
     A.status = final.stopped ? 'stopped' : 'done';
     A.message = final.stopped ?? '';
     A.abort = null;
-    A.plan = await makePlan({ open: A.open, profile: A.profile, profHash: A.profHash, labels: A.labels, fits: A.fits, pages: A.pages }).catch(() => null);
+    A.plan = await makePlan({ open: A.open, profile: A.profile, profHash: A.profHash, labels: A.labels, fits: A.fits, pages: A.pages, order: await closeness?.rank(A.candidates) ?? null }).catch(() => null);
     renderBar(); onChange();
     if (owner?.signedIn) uploadLabels().catch((err) => console.warn('Saving labels to the server:', err.message));
   }
@@ -227,10 +227,10 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
     const stageText = { labels: 'Checking where roles can be done from', fits: 'Scoring fit against your profile', pages: 'Reading changed careers pages', done: 'Finishing' };
     let body;
     if (s === 'planning') body = [beat(), h('span', null, 'Looking for roles that are new since your last visit…')];
-    else if (s === 'nokey') body = [h('span', { class: 'spark' }, '✦'), h('span', null, `${p ? num(p.candidates.length) + ' roles match your title filters. ' : ''}Add your own AI key (Claude or another) to check which are truly worldwide and score them against your profile.`), btn('Add key', () => openSettings('key'), 'on')];
+    else if (s === 'nokey') body = [h('span', { class: 'spark' }, '✦'), h('span', null, `${p ? num(A.candidates.length) + ' roles match your title filters. ' : ''}Add your own AI key (Claude or another) to check which are truly worldwide and score them against your profile.`), btn('Add key', () => openSettings('key'), 'on')];
     else if (s === 'confirm' || s === 'ready') {
       body = [h('span', { class: 'spark' }, '✦'), h('span', null,
-        `${num(p.needLabel.length)} new roles to check, about ${num(p.fitGuess)} to score`, p.needPage.length ? `, ${num(p.needPage.length)} careers pages to read` : '',
+        `${num(p.needLabel.length)} new roles to check, about ${num(p.fitGuess)} to score`, p.left ? ` (the closest to you; ${num(p.left)} further away are left out)` : '', p.needPage.length ? `, ${num(p.needPage.length)} careers pages to read` : '',
         ' · about ', h('strong', null, usd(p.est.total)), h('span', { class: 'mut' }, ` (${isClaude() ? 'Haiku' : 'fast model'} ${usd(p.est.labels + p.est.pages)}, ${isClaude() ? 'Sonnet' : 'strong model'} ${usd(p.est.fits)})`)),
       btn('Run', start, 'on'), btn('Not now', () => { A.status = 'idle'; renderBar(); })];
     } else if (s === 'running') {
@@ -341,6 +341,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
 
   // ---------- Matches view (matches.js, issue #168) ----------
   const matches = createMatches({
+    closeness,
     openPrefs: () => openPrefs?.(),
     updateProfile: (patch) => updateProfile(patch),
     state: () => A, whereBadge, companyName, selectCompany, openPosting, openSettings, tracker, mine: () => mine, saveMine: () => saveMine(), onChange, onTracked, summary,
@@ -392,7 +393,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
     if (mine && patch.stack) { mine.stack = A.profile.stack; saveMine(); }
     if (A.open && A.status !== 'running') {
       A.candidates = A.open.filter((p) => passesCodeFilter(p, A.profile));
-      A.plan = await makePlan({ open: A.open, profile: A.profile, profHash: A.profHash, labels: A.labels, fits: A.fits, pages: A.pages }).catch(() => null);
+      A.plan = await makePlan({ open: A.open, profile: A.profile, profHash: A.profHash, labels: A.labels, fits: A.fits, pages: A.pages, order: await closeness?.rank(A.candidates) ?? null }).catch(() => null);
       const work = A.plan ? A.plan.needLabel.length + A.plan.needFit.length + A.plan.needPage.length : 0;
       A.status = !A.apiKey ? 'nokey' : work === 0 ? 'idle' : A.plan.needsConfirm ? 'confirm' : 'ready';
       renderBar();

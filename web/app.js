@@ -12,6 +12,7 @@ import { VERSION, RELEASED } from './version.js';
 import { watchBuild } from './build.js';
 import { usLine, ABROAD_LABEL, ABROAD_TIP } from './uscitizen.js';
 import * as store from './store.js';
+import { createCloseness } from './semantic/closeness.js';
 import { createAI } from './ai-ui.js';
 import { createOwner } from './admin.js';
 import { installTips } from './tips.js';
@@ -681,6 +682,8 @@ setCustomizer((job) => customize.open(job));
 // Getting ready for an interview (#301), from an application or the workspace.
 const prep = onDemand(() => import('./interview.js').then((m) => m.createInterview({ docs, tracker, getKey: claudeKey, addSpend: (usd) => addSpend(usd), openKey: () => ai.openSettings('key'),
   companyOf: (id) => C.find((c) => c.id === id) ?? null, fitOf: (id) => ai?.fitOf(id) ?? null, postingOf: async (key) => (await store.get('kv', 'workspace').catch(() => null))?.[key]?.posting ?? '' })));
+// Roles in order of how close they are to you, worked out here (#299).
+const closeness = createCloseness({ profile: () => ai.profile, resume: () => docs.load().then(() => docs.sources().use[0]?.text ?? ''), onChange: () => { if (ai) render(); } });
 // Questions about the page, answered from its own data (#304). The button shows only with an AI key.
 const copilot = onDemand(() => import('./copilot.js').then((m) => m.createCopilot({
   getKey: claudeKey, addSpend: (usd) => addSpend(usd), area: () => (mobile ? mobile.area() : areaOf(S.view)), selected: () => C.find((c) => c.id === (mobile ? mobile.company() : S.sel)) ?? null,
@@ -935,9 +938,10 @@ async function start() {
   C = P.companies.map(derive);
   const companyName = (id) => C.find((c) => c.id === id)?.name ?? id;
   owner = createOwner({ companyName, selectCompany: (id) => select(id), reloadPulse, uploadLabels: (o) => ai.uploadLabels(o), onChange: () => { render(); ownerTools(); }, openResearch: () => openResearch() });
-  ai = createAI({ companyName, selectCompany: (id) => select(id), onChange: () => render(), owner, tracker, onTracked: () => syncApplied(), openPrefs: (o) => prefs.open(o), openWork: (job) => work.open(job) });
+  ai = createAI({ closeness, companyName, selectCompany: (id) => select(id), onChange: () => render(), owner, tracker, onTracked: () => syncApplied(), openPrefs: (o) => prefs.open(o), openWork: (job) => work.open(job) });
   ai.setPageHashLookup((id) => C.find((c) => c.id === id)?.page?.hash);
   opps = createOpportunities({
+    closeness,
     ai, tracker, mine, save, companies: () => C, allowed: () => filtered(), companyName, outside: () => newJobs?.found() ?? [], outsideRow: (p) => newJobs.row(p), openResearch: () => openResearch(), getCat: () => S.fCat, setCat: (k) => set({ fCat: k, lim: 60 }),
     openCompany: (id, cat) => { if (cat && cat !== 'all') S.roleCat = cat; select(id); }, openPosting: (id) => ai.openPosting(id), onTracked,
   });
@@ -1096,13 +1100,14 @@ async function startPhone(app) {
   const companyName = (id) => C.find((c) => c.id === id)?.name ?? id;
   const openCompany = (id) => mobile?.open(id);
   owner = createOwner({ companyName, selectCompany: openCompany, reloadPulse, uploadLabels: (o) => ai.uploadLabels(o), onChange: () => { render(); ownerTools(); }, openResearch: () => openResearch() });
-  ai = createAI({ companyName, selectCompany: openCompany, onChange: () => render(), owner, tracker, onTracked: () => syncApplied(), openPrefs: (o) => prefs.open(o), openWork: (job) => work.open(job) });
+  ai = createAI({ closeness, companyName, selectCompany: openCompany, onChange: () => render(), owner, tracker, onTracked: () => syncApplied(), openPrefs: (o) => prefs.open(o), openWork: (job) => work.open(job) });
   ai.setPageHashLookup((id) => C.find((c) => c.id === id)?.page?.hash);
   await startIntel(() => mobile?.update()).catch(() => {});
   setup = createSetup({ companies: () => C, profile: () => ai.profile, updateProfile: (p) => ai.updateProfile(p), mine, save, set: (patch) => { Object.assign(S, patch); render(); }, select: openCompany, openPrefs: (o) => prefs.open(o) });
   searches.menu.className = 'chip sm searches-btn'; // styled by mobile.css inside the phone shell
   // Opportunities, Applications, Stats, Focus and New jobs are the desktop's own modules (#149).
   opps = createOpportunities({
+    closeness,
     ai, tracker, mine, save, companies: () => C, allowed: () => filtered(), companyName, outside: () => newJobs?.found() ?? [], outsideRow: (p) => newJobs.row(p), openResearch: () => openResearch(), getCat: () => S.fCat, setCat: (k) => { S.fCat = k; mobile?.update(); },
     openCompany: (id) => openCompany(id), openPosting: (id) => ai.openPosting(id), onTracked: () => { syncApplied(); mobile?.update(); },
   });

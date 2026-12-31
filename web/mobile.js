@@ -242,7 +242,7 @@ export async function startMobile(ctx) {
       const dashed = allChecked ? '' : ' txt';
       radarBody = [
         h('div', { class: 'big' }, h('strong', null, num(cand.length)), h('span', null, 'roles')),
-        h('div', { class: 'sub' }, checked ? `Pass your title filters · ${num(checked)} location-checked by Claude` : 'Pass your title filters · location not yet checked by Claude'),
+        h('div', { class: 'sub' }, checked ? `Pass your title filters · ${num(checked)} location-checked by an AI` : 'Pass your title filters · location not yet checked by an AI'),
         h('div', { class: 'funnel' }, h('span', null, h('b', null, num(openAt)), ' open'), h('span', null, h('b', null, num(cand.length)), ' title match'),
           h('span', null, h('b', null, num(checked)), ' checked')),
         h('div', { class: 'elig', style: { marginTop: '10px' } },

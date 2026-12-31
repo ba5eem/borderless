@@ -1123,6 +1123,36 @@ journey('interview prep: from the résumé you sent, with every quote checked, k
   clean(problems);
 });
 
+journey('closest to you first: off until asked, ranked here, with why; similar titles in Opportunities (#299)', async () => {
+  const doc = { id: 'd1', name: 'General', kind: 'resume', type: 'text/plain', size: 0, text: JORDAN_TEXT, textFrom: 'typed', addedAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z' };
+  const { page, problems } = await app({ kv: { ...RETURNING, documents: { d1: doc } } });
+  const got = [], posts = [];
+  page.on('request', (r) => { if (/semantic\/model/.test(r.url())) got.push(r.url()); if (r.method() !== 'GET') posts.push(r.url()); });
+  await page.locator('button.area', { hasText: 'Opportunities' }).click();
+  await page.getByRole('button', { name: '✦ Matches' }).click();
+  const sw = page.getByRole('button', { name: '≈ Closest to you first' });
+  await sw.waitFor();
+  const first = () => page.locator('.match .mt a').first().innerText();
+  assert.deepEqual(got, [], 'nothing downloaded before it is asked for');
+  await sw.click();
+  await page.getByText('By your profile and main résumé.').waitFor();
+  assert.equal(got.length, 2);
+  assert.match(await first(), /Engineer|Developer/);
+  await page.locator('.match .whyb').first().click();
+  await page.getByText(/^Number 1 of the roles/).waitFor();
+  if (shots) await page.screenshot({ path: path.join(shots, 'closest.png') });
+  await page.getByRole('button', { name: 'Search roles' }).click();
+  await page.getByRole('searchbox', { name: 'Search role titles or employers' }).fill('client success');
+  await page.locator('.opp-near').waitFor();
+  if (shots) await page.screenshot({ path: path.join(shots, 'similar.png') });
+  await page.reload();
+  await page.locator('button.area', { hasText: 'Opportunities' }).click();
+  await page.getByRole('button', { name: '✦ Matches' }).click();
+  await page.getByText('By your profile and main résumé.').waitFor();
+  assert.deepEqual(posts, [], 'nothing is sent');
+  clean(problems);
+});
+
 journey('applications timeline: a line for each, with what came back in words (#267)', async () => {
   const job = (k, events) => ({ key: k, title: `Role ${k}`, companyName: `Co ${k}`, appliedAt: events[0].at, events, prepMs: 0 });
   const tracker = { jobs: { a: { ...job('a', [{ type: 'submitted', at: '2026-10-01T09:00:00Z' }, { type: 'interview', at: '2026-10-12T09:00:00Z' }, { type: 'rejected', at: '2026-10-20T09:00:00Z' }]), outcome: 'rejected' }, b: job('b', [{ type: 'submitted', at: '2026-12-01T09:00:00Z' }]) }, opens: [], browse: {}, applyFix: { at: '2026-01-01', keys: [], done: true, ordered: true } };
