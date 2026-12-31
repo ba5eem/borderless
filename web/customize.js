@@ -1,7 +1,7 @@
 // "Customize résumé" (#288): your general résumé rewritten for one posting. It runs only when you
 // press the button. Claude (Sonnet, your own key) writes a draft; the ATS scanner that came with
 // Éleve scores the Word file, here in the browser; Claude gets the scanner's notes and tries again,
-// at most three times, until the score is 90. The result is a file to check, download and send.
+// at most three times, until the score is 90. The result is a file to check, download (Word or PDF) and send.
 //
 // Everything in it must already be in your résumé. Code checks that too, not only the prompt: a
 // skill you do not list is taken out, and numbers, employers or schools that are new are pointed
@@ -142,12 +142,12 @@ export function createCustomize(ctx) {
         onStep: (step) => { S.step = step; render(S); },
       });
       ctx.addSpend(R.usd);
-      const doc = await ctx.docs.addFile(new File([R.file], fileName(R.resume, S.job), { type: DOCX }), 'resume', { forJob: S.key, score: R.score });
+      const doc = await ctx.docs.addFile(new File([R.file], fileName(R.resume, S.job), { type: DOCX }), 'resume', { forJob: S.key, score: R.score, resume: R.resume });
       Object.assign(S, { state: 'ready', R, doc, base: base.name });
       ctx.tracker.open(S.job, 'resume');
       ctx.tracker.setDocs(S.key, { resume: doc.id });
       ctx.onChange?.();
-      if (shown !== S) toast(h('span', null, `Your résumé for ${title} is ready. `, h('button', { class: 'lk', type: 'button', onclick: () => ctx.docs.save(doc) }, 'Download')), { ms: 8000 });
+      if (shown !== S) toast(h('span', null, `Your résumé for ${title} is ready. `, ctx.docs.saveButtons(doc, 'lk').flatMap((b) => [b, ' '])), { ms: 8000 });
     } catch (err) {
       if (err?.usd) ctx.addSpend(err.usd);
       if (err?.name === 'AbortError' || S.ctl.signal.aborted) S.state = 'need';
@@ -187,7 +187,8 @@ export function createCustomize(ctx) {
     if (S.state === 'ready' || S.state === 'made') {
       const R = S.R ?? (typeof S.doc.score === 'number' ? { score: S.doc.score } : null);
       return [
-        h('div', { class: 'cz-ready' }, h('p', { role: 'status' }, h('strong', null, S.state === 'ready' ? 'Your résumé is ready.' : `You made one for this role on ${fmtDay(S.doc.addedAt)}.`)), button('Download (Word)', () => ctx.docs.save(S.doc), 'sg on')),
+        h('div', { class: 'cz-ready' }, h('p', { role: 'status' }, h('strong', null, S.state === 'ready' ? 'Your résumé is ready.' : `You made one for this role on ${fmtDay(S.doc.addedAt)}.`)), h('div', { class: 'row' }, ctx.docs.saveButtons(S.doc, 'sg on')),
+          S.doc.resume ? h('p', { class: 'mut hint' }, 'Same words in both. Send the one the employer asks for; if they don’t say, Word is the one that was scored.') : null),
         R ? scoreLine(R) : null,
         S.R?.extra.length ? h('div', { class: 'cz-warn', role: 'note' }, h('strong', null, 'Check these before you send it. '), 'Your general résumé does not say: ', S.R.extra.join('; '), '.') : null,
         S.R && S.R.score !== null && S.R.score < TARGET ? h('p', null, `It stopped at ${S.R.score} after ${S.R.rounds} round${S.R.rounds === 1 ? '' : 's'}: going higher would mean claiming things your résumé does not show.`) : null,
@@ -206,7 +207,7 @@ export function createCustomize(ctx) {
     go.disabled = !ready();
     return [
       S.error ? h('p', { class: 'err', role: 'alert' }, S.error) : null,
-      h('p', null, 'Claude rewrites your general résumé for this posting, using only what your résumé already says. An ATS scanner scores the file, and Claude improves it, up to three rounds, aiming for 90. You get a Word file to check and send.'),
+      h('p', null, 'Claude rewrites your general résumé for this posting, using only what your résumé already says. An ATS scanner scores the file, and Claude improves it, up to three rounds, aiming for 90. You get it as Word or PDF, to check and send.'),
       key ? null : h('div', { class: 'cz-need' }, h('p', null, h('strong', null, 'It needs your Claude API key. '), 'The key stays in this browser. Your résumé and the posting go to Anthropic, not to Borderless.'), button('Add your Claude key', () => { close(); ctx.openKey(); })),
       own.length ? null : h('div', { class: 'cz-need' }, h('p', null, h('strong', null, 'It needs your general résumé. '), ctx.docs.list('resume').some((d) => !d.forJob) ? 'The one you added has no text yet: open it and press “Add its text”, or let Claude read the PDF.' : 'Add a Word or text file. It stays in this browser.'), button('📄 Résumés & letters', () => { close(); ctx.docs.open(); })),
       basePick(S),

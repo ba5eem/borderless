@@ -801,7 +801,7 @@ const JORDAN = {
 };
 const JORDAN_TEXT = 'Jordan Sample\nBackend Engineer\njordan@samplemail.org, +1 415 555 2671, Lisbon, Portugal\nI build APIs with Node.js and PostgreSQL.\nUmbrella Health, Remote. Backend Engineer. Mar 2021 - Present\nBuilt a Node.js and PostgreSQL billing API, 2 million invoices a month. Cut React dashboard load time by 45%.\nAcme Tools, Lisbon. Web Developer. Jun 2017 - Feb 2021\nREST APIs in JavaScript for 1,200 shops.\nSkills: JavaScript, SQL, Node.js, React, PostgreSQL\nBSc Computer Science, University of Lisbon, 2017';
 
-journey('Customize résumé: one press, up to three scored rounds, a Word file; nothing made up gets through (#288)', async () => {
+journey('Customize résumé: one press, up to three scored rounds, as Word or PDF; nothing made up gets through (#288)', async () => {
   const doc = { id: 'd1', name: 'General', kind: 'resume', type: 'text/plain', size: 0, text: JORDAN_TEXT, textFrom: 'typed', addedAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z' };
   const { page, context, problems } = await app({ kv: { ...RETURNING, documents: { d1: doc }, settings: { keyMode: 'device', apiKey: 'sk-ant-test-0000' } } });
   const asked = [], toServer = [];
@@ -832,9 +832,12 @@ journey('Customize résumé: one press, up to three scored rounds, a Word file; 
   assert.doesNotMatch(await d.locator('.cz-text pre').textContent(), /Initech|Kubernetes/);
   assert.equal(await d.locator('.cz-warn').count(), 0);
   if (shots) await page.screenshot({ path: path.join(shots, 'customize.png') });
-  const [file] = await Promise.all([page.waitForEvent('download'), d.getByRole('button', { name: 'Download (Word)' }).click()]);
+  const [file] = await Promise.all([page.waitForEvent('download'), d.getByRole('button', { name: 'Download Word' }).click()]);
   assert.match(file.suggestedFilename(), /^Jordan Sample - .+\.docx$/);
   assert.equal(fs.readFileSync(await file.path()).subarray(0, 2).toString(), 'PK');
+  const [pdf] = await Promise.all([page.waitForEvent('download'), d.getByRole('button', { name: 'Download PDF' }).click()]);
+  assert.match(pdf.suggestedFilename(), /^Jordan Sample - .+\.pdf$/);
+  assert.equal(fs.readFileSync(await pdf.path()).subarray(0, 5).toString(), '%PDF-');
   // Closed and opened again: the one made before, and nothing spent.
   const n = asked.length;
   await d.getByRole('button', { name: 'Close' }).click();

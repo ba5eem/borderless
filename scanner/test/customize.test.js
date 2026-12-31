@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { onlyYours, notInResume, fit, fileName } from '../../web/customize.js';
 import { resumeDocx, resumeText } from '../../web/resume-file.js';
+import { resumePdf, notInPdf } from '../../web/resume-pdf.js';
 import { textOf } from '../../web/documents.js';
 import { digest } from '../../web/ats-worker.js';
 import { analyze } from '../../web/vendor/ats/analyze.js';
@@ -66,6 +67,30 @@ test('without the scanner one draft is enough; a failed first round fails with i
   const later = await fit({ ...base, score, write: async () => { if (n++) throw Object.assign(new Error('x'), { usd: 0.2 }); return { resume: draft(), missing: [], usd: 0.1 }; } });
   assert.equal(later.score, 60);
   assert.ok(Math.abs(later.usd - 0.3) < 1e-9);
+});
+
+test('the PDF has the words of the Word file, on as many pages as it takes', () => {
+  const words = 'Cut the cost of the (nightly) invoice run by half, with a queue and fewer calls. ';
+  const r = onlyYours(draft({ name: 'Ana Núñez', summary: '“Quotes” – 5\u2011year → done', experience: Array.from({ length: 12 }, (_, i) => ({ role: `Engineer ${i}`, company: 'Umbrella Health', location: 'Lisbon', dates: '2020', bullets: [words.repeat(3), 'x'.repeat(300)] })) }), ORIGINAL).resume;
+  const pdf = Buffer.from(resumePdf(r)).toString('latin1');
+  assert.ok(Number(/\/Count (\d+)/.exec(pdf)[1]) > 1);
+  // The table at the end points at each object, and each stream is as long as it says.
+  const at = Number(/startxref\n(\d+)/.exec(pdf)[1]);
+  assert.equal(pdf.slice(at, at + 4), 'xref');
+  [...pdf.slice(at).matchAll(/^(\d{10}) 00000 n /gm)].forEach((m, i) => assert.ok(pdf.startsWith(`${i + 1} 0 obj`, Number(m[1]))));
+  for (const m of pdf.matchAll(/\/Length (\d+) >>\nstream\n([\s\S]*?)\nendstream/g)) assert.equal(m[2].length, Number(m[1]));
+  const cp = new TextDecoder('windows-1252');
+  const said = [...pdf.matchAll(/\(((?:\\.|[^\\)])*)\) Tj/g)].map((m) => cp.decode(Buffer.from(m[1].replace(/\\(\d{3}|.)/g, (_, c) => (c.length === 3 ? String.fromCharCode(parseInt(c, 8)) : c)), 'latin1'))).join('');
+  const flat = (s) => s.replace(/[\s•]/g, '');
+  assert.equal(flat(said), flat(resumeText(r).replace(/^- /gm, '')).replace('\u2011', '-').replace('→', '->'));
+  // Nothing below or above the margins.
+  for (const m of pdf.matchAll(/Tm|1 0 0 1 (\S+) (\S+)/g)) if (m[1]) assert.ok(m[2] >= 45 && m[2] <= 747, m[0]);
+});
+
+test('a PDF never changes a name: letters it cannot show are named instead', () => {
+  const r = onlyYours(draft({ name: 'Łukasz Żak' }), ORIGINAL).resume;
+  assert.deepEqual(notInPdf(r), ['Ł', 'Ż']);
+  assert.throws(() => resumePdf(r), /Ł Ż.*Word file/);
 });
 
 test('the Word file reads back as the same words, with odd characters kept whole', async () => {

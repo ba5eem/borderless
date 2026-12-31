@@ -7,8 +7,8 @@
 
 const join = (xs, sep) => xs.map((x) => String(x ?? '').trim()).filter(Boolean).join(sep);
 
-/** The résumé as [kind, text] lines, the one order both forms use. */
-function lines(r) {
+/** The résumé as [kind, text] lines, the one order the text, the Word file and the PDF use. */
+export function lines(r) {
   const out = [['name', r.name], ['headline', r.headline], ['contact', join(r.contact, ' | ')]];
   if (r.summary) out.push(['h', 'Summary'], ['p', r.summary]);
   if (r.experience.length) {
