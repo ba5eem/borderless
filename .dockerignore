@@ -1,5 +1,6 @@
 .git
 **/node_modules
+dist
 deploy/docker/.env
 ios
 design

@@ -19,6 +19,7 @@ import { createServer } from '../src/server.js';
 import { createAuth } from '../src/auth.js';
 import { createReports } from '../src/reports.js';
 import { seedFixture, NOW } from './fixture.js';
+import { buildWeb } from '../../scripts/build-web.mjs';
 
 const require = createRequire(import.meta.url);
 export function loadPlaywright() {
@@ -57,6 +58,7 @@ export async function startFixture(url = process.env.DATABASE_URL) {
   const db = connect(u.toString());
   await migrate(db);
   const { markBefore } = await seedFixture(db);
+  await buildWeb(); // what the server serves
 
   const codes = [], filed = [];
   const auth = createAuth(db, { ownerEmail: OWNER, mailer: async ({ code }) => { codes.push(code); }, log: () => {} });

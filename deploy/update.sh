@@ -30,7 +30,10 @@ grep -q "^GITHUB_TOKEN=" "$ENV_FILE" || echo "GITHUB_TOKEN=" >> "$ENV_FILE"
 DATA_DIR=/var/lib/borderless
 grep -q "^COMPANY_LINKS_FILE=" "$ENV_FILE" || echo "COMPANY_LINKS_FILE=$DATA_DIR/company_links.json" >> "$ENV_FILE"
 [ -f "$DATA_DIR/company_links.json" ] || install -o borderless -g borderless -m 0640 "$APP_DIR/data/company_links.json" "$DATA_DIR/company_links.json"
-(cd "$APP_DIR/scanner" && npm ci --omit=dev --ignore-scripts --no-audit --no-fund)
+node -e 'const [a, b] = process.versions.node.split(".").map(Number); process.exit(a > 22 || (a === 22 && b >= 18) ? 0 : 1)' \
+  || { echo "Node 22.18 or newer is needed (this is $(node --version)): apt-get update && apt-get install nodejs" >&2; exit 1; }
+# The compiler is a dev dependency: it builds the web app, then goes.
+(cd "$APP_DIR/scanner" && npm ci --ignore-scripts --no-audit --no-fund && npm run --silent build:web && npm prune --omit=dev --ignore-scripts --no-audit --no-fund)
 sudo -u borderless bash -c "set -a; . $ENV_FILE; cd $APP_DIR/scanner && node src/cli.js migrate && node src/cli.js sync"
 
 # Unit files may have changed too.

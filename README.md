@@ -133,7 +133,7 @@ The page shows a lot at once, so it comes with a guided tour of up to 15 steps (
 - **Remote-only and followable.** Hybrid companies are left out, and so are companies with no job board or careers page to follow (`scanner/src/curate.js`, plus a hand list in `data/company_exclusions.json`). A site that blocked the check is kept until a check gets through.
 - **No guessing.** Unknown values show as unknown. Months before tracking began only count roles that were still open on the first scan, so they are faded.
 - **Safe scans.** A failed read changes nothing. A board of three or more roles that suddenly drops to zero must stay empty on three different days before its roles close; one of twenty or more that loses over half must still say so on a later day. Running a scan twice on one day is harmless.
-- **No build step.** The app in `web/` is plain ES modules and CSS. The server has one runtime dependency (`pg`).
+- **TypeScript, no framework, no bundler.** The app in `web/` is ES modules and CSS; one short script (`scripts/build-web.mjs`) takes the types out for the browser. Node runs the server's TypeScript as it is. The server has one runtime dependency (`pg`).
 
 ### How many companies
 
@@ -169,7 +169,7 @@ Then ask, for example, *“Which companies that hire worldwide opened support ro
 
 ## Run it yourself
 
-You need Node 20+ and PostgreSQL.
+You need Node 22.18+ and PostgreSQL.
 
 ```bash
 git clone https://github.com/ba5eem/borderless.git
@@ -177,6 +177,10 @@ git clone https://github.com/ba5eem/borderless.git
 
 ```bash
 cd borderless/scanner && npm install
+```
+
+```bash
+npm run build:web
 ```
 
 ```bash
@@ -191,7 +195,7 @@ node src/cli.js daily
 PORT=3000 node src/server.js
 ```
 
-`daily` creates the tables, loads the companies and their boards, and runs the first scan (a few minutes). Then open http://127.0.0.1:3000.
+`daily` creates the tables, loads the companies and their boards, and runs the first scan (a few minutes). Then open http://127.0.0.1:3000. When you work on `web/`, keep `npm run dev:web` running: it builds again on every change.
 
 **With Docker Compose** (Postgres, web server and the scheduler: a scan every hour, the weekly re-check and a nightly backup):
 

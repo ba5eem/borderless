@@ -4,8 +4,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { moduleGraph } from '../src/server.js';
+import { buildWeb } from '../../scripts/build-web.mjs';
 
 const web = path.join(import.meta.dirname, '..', '..', 'web');
 const read = (f) => fs.readFileSync(path.join(web, f), 'utf8');
@@ -30,8 +32,12 @@ test('the outline’s colours are the themes’ colours', () => {
   }
 });
 
-test('the first download leaves out the phone layout, the games, the tour and the job workspace', () => {
-  const g = moduleGraph(web);
+test('the first download leaves out the phone layout, the games, the tour and the job workspace', async () => {
+  const to = fs.mkdtempSync(path.join(os.tmpdir(), 'bl-load-'));
+  await buildWeb({ to });
+  const g = moduleGraph(to);
+  fs.rmSync(to, { recursive: true, force: true });
+  assert.ok(g.length > 40);
   for (const m of ['mobile.js', 'arcade.js', 'tour.js', 'workspace.js', 'customize.js', 'ats-worker.js', 'vendor/ats/analyze.js']) assert.ok(!g.includes(m), m);
 });
 

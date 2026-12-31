@@ -43,7 +43,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: [20, 22]
+        node: [22, 24]
     services:
       postgres:
         image: postgres:16
@@ -66,6 +66,9 @@ jobs:
       - name: Install from the lockfile
         working-directory: scanner
         run: npm ci
+      - name: Types
+        working-directory: scanner
+        run: npm run typecheck
       - name: Clean install migrates an empty database, and a second run changes nothing
         working-directory: scanner
         run: |

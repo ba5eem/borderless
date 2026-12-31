@@ -6,7 +6,7 @@
   "description": "Borderless job scanner: finds each company's job board, reads it nightly and records what changed.",
   "type": "module",
   "engines": {
-    "node": ">=20"
+    "node": ">=22.18"
   },
   "scripts": {
     "discover": "node src/cli.js discover",
@@ -19,14 +19,20 @@
     "test:browser": "node --test --test-concurrency=1 browser/journeys.js",
     "seed:fixture": "node browser/seed.js",
     "eval": "node evals/run.js",
-    "vendor:sdk": "node vendor-sdk.mjs"
+    "vendor:sdk": "node vendor-sdk.mjs",
+    "build:web": "node ../scripts/build-web.mjs",
+    "dev:web": "node ../scripts/build-web.mjs --watch",
+    "typecheck": "tsc -p ../tsconfig.server.json && tsc -p ../tsconfig.web.json"
   },
   "dependencies": {
     "pg": "^8.23.1"
   },
   "devDependencies": {
     "@anthropic-ai/sdk": "1.21.0",
+    "@types/node": "22.20.8",
+    "@types/pg": "8.23.1",
     "axe-core": "4.14.1",
-    "esbuild": "0.28.2"
+    "esbuild": "0.28.2",
+    "typescript": "5.9.3"
   }
 }

@@ -1,7 +1,7 @@
 // Borderless web server: the public read-only API (milestone 4), the Pulse app in web/, and
 // the owner's sign-in and admin (milestone 6). It listens on localhost; Caddy serves it over HTTPS.
 //
-//   PORT (default 3000), HOST (default 127.0.0.1), DATABASE_URL, WEB_DIR (default ../web)
+//   PORT (default 3000), HOST (default 127.0.0.1), DATABASE_URL, WEB_DIR (default ../dist/web, made by npm run build:web)
 //   ADMIN_EMAIL, RESEND_API_KEY, MAIL_FROM   the owner's sign-in (codes are emailed through Resend)
 //   TRUST_PROXY=1                            the proxy is on another machine or container (deploy/docker)
 //   COOKIE_SECURE=0                          only for trying it over plain http on another host
@@ -25,7 +25,7 @@ import { isPrivateIp } from './http.js';
 import { createMcp, MCP_BODY_LIMIT } from './mcp-server.js';
 import { createReports, Unavailable } from './reports.js';
 
-const WEB_DIR = process.env.WEB_DIR || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'web');
+const WEB_DIR = process.env.WEB_DIR || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'dist', 'web');
 
 // The browser may talk only to this server and to Claude (PROJECT.md §15.4). No third-party
 // scripts, styles, fonts or frames.
@@ -225,12 +225,14 @@ export function webBuild(dir) {
   return hash.digest('base64url').slice(0, 12);
 }
 
-export function createServer(db, { webDir = WEB_DIR, auth = createAuth(db), admin = createAdmin(db), research = createResearch(db, { admin }), reports = createReports(db), reportLimit = rateLimiter({ limit: 40, windowMs: 60 * 60_000 }), secureCookie = process.env.COOKIE_SECURE !== '0', authLimit = rateLimiter({ limit: 10, windowMs: 15 * 60_000 }), mcpLimit = rateLimiter({ limit: 60, windowMs: 60_000 }) } = {}) {
+export function createServer(db, { webDir = WEB_DIR, requireWeb = false, auth = createAuth(db), admin = createAdmin(db), research = createResearch(db, { admin }), reports = createReports(db), reportLimit = rateLimiter({ limit: 40, windowMs: 60 * 60_000 }), secureCookie = process.env.COOKIE_SECURE !== '0', authLimit = rateLimiter({ limit: 10, windowMs: 15 * 60_000 }), mcpLimit = rateLimiter({ limit: 60, windowMs: 60_000 }) } = {}) {
   const pulse = pulseCache();
   const openList = openCache();
   const labels = labelsCache();
   const mcp = createMcp(db, { pulse, openList });
   const cookie = cookieName(secureCookie);
+  // Without a build the site would start and answer 404 to everything: say what is missing instead.
+  if (requireWeb && !fs.existsSync(path.join(webDir, 'index.html'))) throw new Error(`The web app is not built (${webDir}). Run: npm run build:web`);
   const files = staticFiles(path.resolve(webDir));
   const build = webBuild(path.resolve(webDir));
   const gzCache = new Map();
@@ -584,7 +586,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const db = connect();
   const port = Number(process.env.PORT) || 3000;
   const host = process.env.HOST || '127.0.0.1';
-  const server = createServer(db).listen(port, host, () => console.log(`Borderless listening on http://${host}:${port}`));
+  const server = createServer(db, { requireWeb: true }).listen(port, host, () => console.log(`Borderless listening on http://${host}:${port}`));
   let stopping = false;
   const stop = () => {
     if (stopping) return;

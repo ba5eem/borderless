@@ -53,8 +53,8 @@ else
   echo "Swap already present or enough memory."
 fi
 
-step "Node.js 22"
-if ! command -v node >/dev/null || [ "$(node -p 'process.versions.node.split(".")[0]')" -lt 22 ]; then
+step "Node.js 22.18 or newer (it runs TypeScript)"
+if ! command -v node >/dev/null || ! node -e 'const [a, b] = process.versions.node.split(".").map(Number); process.exit(a > 22 || (a === 22 && b >= 18) ? 0 : 1)'; then
   install -d -m 0755 /etc/apt/keyrings
   curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key | gpg --dearmor --yes -o /etc/apt/keyrings/nodesource.gpg
   echo "deb [signed-by=/etc/apt/keyrings/nodesource.gpg] https://deb.nodesource.com/node_22.x nodistro main" > /etc/apt/sources.list.d/nodesource.list
@@ -85,7 +85,8 @@ else
   git clone -q ${BRANCH:+--branch "$BRANCH"} "$REPO" "$APP_DIR"
 fi
 git -C "$APP_DIR" log -1 --format='%h %s (%D)'
-(cd "$APP_DIR/scanner" && npm ci --omit=dev --ignore-scripts --no-audit --no-fund)
+# The compiler is a dev dependency: it builds the web app, then goes.
+(cd "$APP_DIR/scanner" && npm ci --ignore-scripts --no-audit --no-fund && npm run --silent build:web && npm prune --omit=dev --ignore-scripts --no-audit --no-fund)
 
 step "Database"
 systemctl enable --now postgresql

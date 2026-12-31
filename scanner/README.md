@@ -1,6 +1,6 @@
 # Borderless scanner
 
-Node 20+ tools that read companies' public job boards and careers pages every hour and record what changed. They use no Claude and no API key. See PROJECT.md §15 for the architecture and §16 for the milestones.
+Node 22.18+ tools that read companies' public job boards and careers pages every hour and record what changed. They use no Claude and no API key. See PROJECT.md §15 for the architecture and §16 for the milestones.
 
 ```bash
 cd scanner
@@ -212,4 +212,4 @@ npm install -g playwright@1.63.0 && npx playwright install chromium
 
 A failed journey leaves a screenshot of each of its pages in `JOURNEY_ARTIFACTS`, if set. To look at the fixture yourself, seed an empty database with `npm run seed:fixture` and start the server on it.
 
-**CI** (`.github/workflows/test.yml`, every push and pull request): `npm ci` and the suite on Node 20 and 22 with PostgreSQL 16, a clean migrate of an empty database (twice: the second run changes nothing), an upgrade from the previous commit's schema (`.github/scripts/upgrade-check.sh`: migrated and seeded by the old code, migrated forward by the new, then read through the API), and the browser journeys. Each job publishes its run, failure and skip counts to the job summary and fails if any test was skipped (`.github/scripts/test-summary.mjs`).
+**CI** (`.github/workflows/test.yml`, every push and pull request): `npm ci`, the type check and the suite on Node 22 and 24 with PostgreSQL 16, a clean migrate of an empty database (twice: the second run changes nothing), an upgrade from the previous commit's schema (`.github/scripts/upgrade-check.sh`: migrated and seeded by the old code, migrated forward by the new, then read through the API), and the browser journeys. Each job publishes its run, failure and skip counts to the job summary and fails if any test was skipped (`.github/scripts/test-summary.mjs`).

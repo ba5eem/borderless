@@ -13,6 +13,7 @@ import { applyBoardScan } from '../src/scan.js';
 import { createServer, clientIp, CSP, moduleGraph, withModulePreloads, webBuild } from '../src/server.js';
 import { listPostings, postedOn, monthsEnding, isOpening, boardCoverage, pageCoverage } from '../src/api.js';
 import { deptOf } from '../src/depts.js';
+import { buildWeb } from '../../scripts/build-web.mjs';
 
 test('posted day: board date, Workday relative text, seen after the first read, else unknown, each with its source', () => {
   assert.deepEqual(postedOn({ posted_on: '2026-03-04', first_seen: '2026-05-01' }, '2026-05-01'), { day: '2026-03-04', approx: false, source: 'board' });
@@ -373,7 +374,8 @@ test('first load: index.html lists every statically imported module up front, no
 });
 
 test('first load: the real app lists all its modules, and big API answers go out gzipped', { skip }, async () => {
-  const web = path.join(import.meta.dirname, '..', '..', 'web');
+  const web = path.join(webDir, 'built');
+  await buildWeb({ to: web });
   const g = moduleGraph(web);
   assert.ok(g.length > 40 && g.includes('dom.js') && g.includes('store.js'), `found ${g.length} modules`);
   for (const m of g) assert.ok(fs.existsSync(path.join(web, m)), m);
