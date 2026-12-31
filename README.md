@@ -204,7 +204,7 @@ docker compose -p borderless up -d --build
 ```
 
 ```bash
-docker compose -p borderless exec cron sh -c 'cd /app/scanner && node src/cli.js daily'
+docker compose -p borderless exec --user node cron sh -c 'cd /app/scanner && node src/cli.js daily'
 ```
 
 The last command runs the first scan now instead of waiting for the next hour. A single-server setup with systemd and Caddy, backups and a restore drill are in [`deploy/README.md`](deploy/README.md); what to check before a release is in [`docs/RELEASE.md`](docs/RELEASE.md).
