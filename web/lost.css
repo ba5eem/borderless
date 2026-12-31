@@ -1,4 +1,4 @@
-/* The 404 page: a globe to search, and the pulse that says how close you are (lost.js). */
+/* The 404 page: a globe to search, and the pulse that says how close you are (lost.ts). */
 main.lost { max-width: 1160px; display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 32px 56px; align-items: center; padding-top: 40px; }
 .lost h1 { font-size: clamp(38px, 5.4vw, 68px); }
 .lost .lede { margin-bottom: 0; }

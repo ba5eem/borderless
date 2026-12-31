@@ -63,8 +63,8 @@ dialog.add-app { width: min(520px, 96vw); }
 @media (prefers-reduced-motion: reduce) { .apps-banner, .focus-banner { transition: none; animation: none; } }
 .appfoot .motive[hidden] { display: none; }
 
-/* Résumés and letters (documents.js), the job workspace (workspace.js) and the applications
-   timeline (timeline.js): #264, #267. */
+/* Résumés and letters (documents.ts), the job workspace (workspace.ts) and the applications
+   timeline (timeline.ts): #264, #267. */
 .docrow, .docpick { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; font-size: 12px; }
 .docpick label { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; }
 .docpick select { min-width: 0; max-width: 320px; }
@@ -126,7 +126,7 @@ dialog.workspace { width: min(1240px, 97vw); height: 92vh; max-height: 92vh; }
 .docp label:focus-within { outline: 2px solid var(--gold); outline-offset: 2px; }
 .docn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 34ch; text-align: left; }
 .apps-sort { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; margin: 10px 17px 0; }
-/* Employers you hid and application limits (avoid.js, #296) */
+/* Employers you hid and application limits (avoid.ts, #296) */
 .away-note { margin: 8px 0 0; padding: 8px 10px; border: 1px solid var(--line2); }
 .co-limit { margin-top: 8px; font-size: 12px; }
 .co-limit summary, .away-list summary { cursor: pointer; }

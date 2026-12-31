@@ -1,6 +1,6 @@
 // Which AI service the visitor uses with their own key (#303). Claude is the default and the one
 // every feature is written and checked for; the others run the same prompts through
-// openai-compat.js. Also the one list of outside addresses the page may talk to: the server
+// openai-compat.ts. Also the one list of outside addresses the page may talk to: the server
 // builds its Content-Security-Policy from CONNECT below.
 
 export const ANTHROPIC = 'anthropic';

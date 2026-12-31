@@ -1,7 +1,7 @@
 // The person's side of a match, beyond skills (issues #255, #256): citizenship instead of a
 // country of residence, the languages they work in, their level, and how far below it they would
 // go right now. All of it is optional and kept in the profile in this browser only. No AI and
-// no DOM: filters.js, the lists and the forms use these.
+// no DOM: filters.ts, the lists and the forms use these.
 
 import { seniorityOf } from './facts.ts';
 import type { Level, Seniority, SomeProfile, Urgency } from './types.ts';

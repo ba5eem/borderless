@@ -11,13 +11,13 @@ type P = SomeProfile | null | undefined;
 export const DEFAULT_PROFILE: Profile = {
   about: '',                       // pasted résumé summary: experience, strengths, what you want
   stack: [],                       // skills and tools, for the "Your stack" column and Claude's scoring
-  categories: [],                  // role categories you want (categories.js); none = every kind of role
+  categories: [],                  // role categories you want (categories.ts); none = every kind of role
   include: [],                     // extra words a title must contain one of; none = no word check
   exclude: ['intern', 'internship', 'working student'],
   citizenship: '',                 // countries you are a citizen of, e.g. "United States, Ireland" (#255); unset = nothing is ruled out by place
   livesIn: '',                     // country you are based in, if you stay in one; empty for nomads
   languages: [],                   // languages you work in; a title that names another one is left out
-  level: '',                       // junior | mid | senior | lead (seeker.js); unset = every level
+  level: '',                       // junior | mid | senior | lead (seeker.ts); unset = every level
   urgency: '',                     // choosy | open | any: how far below your level to look
   regions: [],                     // more regions you can be hired in; the country's own regions are added (regionsFor)
   where: { mode: 'worldwide', us: false, home: false, unstated: false }, // the Where filter (whereShows)
@@ -150,7 +150,7 @@ const LIMITED_SCOPES = new Set(['regional', 'single_country', 'regions']);
 /**
  * Where one role can be done from, in one word, from every source together: the label (the
  * owner's, Claude's, or one read from the location line), and the limit read from the location
- * and the description (facts.js). A limit anywhere wins over a worldwide label, except the
+ * and the description (facts.ts). A limit anywhere wins over a worldwide label, except the
  * owner's: a role that says "France only" in its text is not worldwide.
  *   worldwide: open from anywhere (or "worldwide except" places that are not yours)
  *   unstated:  the posting does not say where it can be done from

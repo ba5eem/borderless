@@ -1,6 +1,6 @@
 /* The outline of the screen, shown until the app and its data are here (#279). It is the only sheet
    the first paint waits for, so it stays small and brings its own colours; index.html loads the rest
-   after the outline. test/web-load.test.js checks these colours against app.css and themes.css. */
+   after the outline. test/web-load.test.ts checks these colours against app.css and themes.css. */
 :root { --sk-bg: #0F141B; --sk-fg: #E3E8EE; --sk-mut: #8E9BAA; --sk-line: #243040; --sk-bar: #18212C; --sk-blue: #7FB7FF; }
 [data-theme="departures"] { --sk-bg: #0B0B0A; --sk-fg: #F4EBD2; --sk-mut: #9E957C; --sk-line: #2A2924; --sk-bar: #1A1A17; --sk-blue: #FFB703; }
 [data-theme="blueprint"] { --sk-bg: #0E2E66; --sk-fg: #EEF4FF; --sk-mut: #A3BAE0; --sk-line: #2B5399; --sk-bar: #163E80; --sk-blue: #8FE3FF; }

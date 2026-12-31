@@ -1,5 +1,5 @@
 // The questions Borderless answers about its public data, in one place: the MCP server
-// (scanner/src/mcp-server.js, #298) asks them on the server, and the copilot (copilot.js, #304)
+// (scanner/src/mcp-server.ts, #298) asks them on the server, and the copilot (copilot.ts, #304)
 // asks them in the browser. Pure: no DOM, no network, nothing personal.
 
 import { CATEGORIES, categoriesOf } from './categories.ts';

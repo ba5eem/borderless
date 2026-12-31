@@ -1,9 +1,9 @@
-// Shared by the browser and the server (scanner/src/api.js imports it from here).
+// Shared by the browser and the server (scanner/src/api.ts imports it from here).
 // Sorts a posting into role categories (issue #62), so people looking for support, sales,
 // operations, teaching, AI training and other non-engineering work can filter for it.
 // The title decides first; the board's department names are only used when the title
 // matches nothing. One role can be in several categories ("Technical Support Engineer" is
-// Technical Support and Customer Support). No AI: plain word rules, like depts.js.
+// Technical Support and Customer Support). No AI: plain word rules, like depts.ts.
 
 export interface Category { key: string; label: string; re: RegExp }
 const C = (key: string, label: string, re: RegExp): Category => ({ key, label, re });

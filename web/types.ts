@@ -33,6 +33,7 @@ export interface WorldwideLabel {
   scope: LabelScope;
   regions?: string[];
   confidence?: string;
+  evidence?: string;
   quote?: string | null;
   reason?: string | null;
   source?: string;
@@ -240,6 +241,9 @@ export interface CompanyDetail {
   daily: { day: Day; opened: number; closed: number }[];
 }
 
+/** What the app has loaded of each company's detail; null while it loads. */
+export type Details = Map<string, CompanyDetail | null>;
+
 // ---------- lists of postings ----------
 /** A row of /api/open: id, board, title, location, workplace, first seen, text hash, limit. */
 export type OpenRow = [id: number, board: number, title: string, location: string | null, workplace: Workplace | null, firstSeen: Day, hash: string, limit: string | null];
@@ -320,6 +324,58 @@ export interface PostingDetail {
 export interface CareersPage { company: string; url: string; finalUrl: string | null; hash: string | null; changedOn: Day | null; status: string | null; chars: number | null }
 export interface CareersPageText { company: string; url: string; finalUrl: string | null; hash: string; day: Day; text: string }
 
+// ---------- a company's last twelve months (/api/companies/:id/history, scanner/src/intel.ts) ----------
+export interface MonthTally { opened: number; reopened: number; closed: number }
+export interface HistoryMonth extends MonthTally {
+  /** YYYY-MM */
+  month: string;
+  state: 'before' | 'first' | 'missing' | 'partial' | 'full';
+  inProgress: boolean;
+  /** Roles already open at a board's first read. */
+  inventory: number;
+  byCat?: Record<string, MonthTally>;
+  days: number;
+  tracked: number;
+  observed: number;
+  read: number;
+  partial: number;
+  failed: number;
+  assumed: number;
+  none: number;
+  before: number;
+}
+export interface HistoryRole {
+  id: number;
+  title: string;
+  url: string | null;
+  location: string | null;
+  workplace: Workplace | null;
+  cats: string[];
+  posted: Day | null;
+  firstSeen: Day;
+  closedOn: Day | null;
+  inventory: boolean;
+  events: [day: Day, kind: string][];
+  years: number | null;
+  seniority: Seniority | null;
+  skills: [key: string, quote: string][];
+}
+export interface CompanyHistory {
+  asOf: Day;
+  id: string;
+  months: string[];
+  window: { from: Day; to: Day; days: number };
+  minSeasonalMonths: number;
+  seasonality: null;
+  tracked: boolean;
+  start: Day | null;
+  boards?: { platform: string; token: string; since: Day | null }[];
+  days: [day: Day, state: string][];
+  monthly: HistoryMonth[];
+  last30: { from: Day; to: Day; opened: number; reopened: number; closed: number } | null;
+  roles: HistoryRole[];
+}
+
 // ---------- small helpers ----------
 /** An error with the HTTP status that came with it. */
 export type StatusError = Error & { status?: number };
@@ -375,8 +431,10 @@ export interface AiLabel extends WorldwideLabel {
   server?: boolean;
   v?: string | null;
 }
-export interface Fit { score: number; summary: string; [more: string]: unknown }
-export interface PageRead { roles: { title: string; url?: string | null; location?: string | null; remote?: string | null }[]; note?: string; url: string; day: Day; model?: string; at: IsoTime }
+export interface Fit { score: number; summary: string; verdict: string; strengths: string[]; gaps: string[]; model?: string; at?: IsoTime }
+/** A role an AI read off a careers page, with where it can be done from. */
+export interface PageReadRole extends WorldwideLabel { title: string; regions: string[]; location?: string | null; team?: string | null; evidence?: string; url?: string | null }
+export interface PageRead { roles: PageReadRole[]; note?: string; url: string; day: Day; model?: string; at: IsoTime }
 
 export type Outcome = 'no_reply' | 'rejected' | 'interview' | 'offer';
 export type JobEventType = 'submitted' | 'follow_up' | Outcome;
@@ -453,12 +511,24 @@ export interface Doc {
   updatedAt: IsoTime;
   forJob?: string | null;
   score?: number | null;
-  resume?: any; // the résumé's parts, for the PDF: resume-pdf.ts gives their shape
+  /** Its parts, for the PDF, when it was made here. */
+  resume?: ResumeParts;
   general?: boolean;
   off?: boolean;
   noText?: string;
   missing?: string[];
   [more: string]: unknown;
+}
+/** A résumé in parts (resume-file.ts), as Customize résumé writes one. */
+export interface ResumeParts {
+  name: string;
+  headline: string;
+  contact: string[];
+  summary: string;
+  experience: { role: string; company: string; location: string; dates: string; bullets: string[] }[];
+  skills: { group: string; items: string[] }[];
+  education: string[];
+  other: { title: string; items: string[] }[];
 }
 export interface DraftPart { base: string | null; text: string }
 /** Unsaved edits to one application's documents (workspace.ts). */

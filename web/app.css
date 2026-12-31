@@ -263,7 +263,7 @@ dialog.posting .desc { white-space: pre-wrap; font-size: 13px; line-height: 1.5;
 .otools { margin-top: 8px; }
 .otools summary { cursor: pointer; font-size: 12.5px; color: var(--fg2); }
 .otools[open] summary { margin-bottom: 4px; }
-/* The owner's review queue (web/owner/review.js). */
+/* The owner's review queue (web/owner/review.ts). */
 .rv-warn { font-size: 11.5px; padding: 2px 6px; background: var(--warn-bg); color: var(--warn-fg); }
 .rv-meas { font-size: 12px; color: var(--fg2); }
 .arow.rv .otools { margin-top: 0; }
@@ -322,7 +322,7 @@ aside .owner { background: var(--bar); }
 }
 
 /* ---------- issues #51–#69 ---------- */
-/* Tooltip (tips.js) */
+/* Tooltip (tips.ts) */
 .tip { position: fixed; inset: auto; margin: 0; overflow: visible; z-index: 1000; max-width: min(320px, 90vw); padding: 6px 9px; background: var(--tip-bg); color: var(--fg); border: 1px solid var(--line2); font-size: 12px; line-height: 1.4; pointer-events: none; box-shadow: 0 6px 18px rgba(0, 0, 0, .35); white-space: pre-line; }
 .tip[hidden] { display: none; }
 
@@ -396,7 +396,7 @@ ol.lo .jb[disabled] { opacity: .35; cursor: default; }
 @media (max-width: 700px) { .job { flex-wrap: wrap; } .job .jbs { max-width: none; justify-content: flex-start; } .rng { grid-template-columns: 1fr; } .globe { width: 84px !important; height: 84px !important; } }
 header select.se { max-width: 210px; }
 
-/* New jobs popup (web/newjobs.js) */
+/* New jobs popup (web/newjobs.ts) */
 .newjobs-btn { background: var(--blue); color: var(--bg); border-color: var(--blue); font-weight: 600; }
 .newjobs-btn:hover { background: var(--blue); filter: brightness(1.1); }
 dialog.newjobs { width: min(760px, 94vw); }
@@ -629,7 +629,7 @@ h1 .cflag { font-size: .7em; vertical-align: 2px; }
 .rtab.compat td .hint { white-space: normal; min-width: 16em; max-width: 26em; margin-top: 2px; }
 .settings.research .rpreview { border: 1px solid var(--line2); margin: 6px 16px 10px; padding: 8px 12px; }
 
-/* Report a listing (report.js) */
+/* Report a listing (report.ts) */
 dialog.report { width: min(520px, 94vw); }
 .rbody { padding: 12px 18px 16px; }
 .rjob { margin: 0 0 10px; font-size: 14px; }
@@ -645,7 +645,7 @@ dialog.report { width: min(520px, 94vw); }
 .jb.rep { color: var(--mut); } .jb.rep:hover { color: var(--fg); }
 .jb.rep[aria-pressed="true"] { border-color: var(--orange); color: var(--orange); }
 .fixnote .lk { color: inherit; font-weight: 600; }
-/* Mobile layout (mobile.js, ≤ 820px). The shell has its own stylesheet (mobile.css) inside a
+/* Mobile layout (mobile.ts, ≤ 820px). The shell has its own stylesheet (mobile.css) inside a
    shadow root; these rules cover only the document and the desktop dialogs it reuses. */
 /* Matches states and reasons (#168), Opportunities (#150), job actions (#152) */
 .where.txt, .elig-k.txt { border-style: dashed; }
@@ -703,14 +703,14 @@ html.mb .row .inp { min-width: 0; flex-basis: 100%; }
 html.mb .runbar .sg { min-height: 30px; height: auto; }
 html.mb .runbar .spark { display: none; }
 
-/* Start page offer (web/landing.js, #181) */
+/* Start page offer (web/landing.ts, #181) */
 .startpage-offer { position: fixed; z-index: 900; left: 50%; bottom: calc(72px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); width: min(420px, calc(100vw - 24px));
   background: var(--panel); color: var(--fg); border: 1px solid var(--line2); box-shadow: 0 10px 30px rgba(0, 0, 0, .45); padding: 12px 14px; font-size: 13px; line-height: 1.45; }
 .startpage-offer p { margin: 0; } .startpage-offer p.mut { margin-top: 6px; font-size: 11.5px; }
 .startpage-offer .row { display: flex; gap: 8px; margin-top: 10px; }
 .startpage-offer .primary { background: var(--blue); color: var(--bg); border-color: var(--blue); font-weight: 600; }
 
-/* Explain mode (web/helpmode.js, #175) */
+/* Explain mode (web/helpmode.ts, #175) */
 .helpmode-btn { min-width: 28px; font-weight: 700; }
 .helpmode-btn[aria-pressed=true] { background: var(--blue); color: var(--bg); border-color: var(--blue); }
 html.helpmode, html.helpmode * { cursor: help !important; }
@@ -816,13 +816,13 @@ dialog.arcade { width: min(760px, 96vw); }
 .arc-canvas:focus-visible { border-color: var(--blue); }
 .arc-how { text-align: center; font-size: 12px; margin: 8px 0 0; }
 @media (prefers-reduced-motion: reduce) { .arc-card { transition: none; } .arc-card:hover { transform: none; } }
-/* US-citizen research line in the company panel (uscitizen.js) */
+/* US-citizen research line in the company panel (uscitizen.ts) */
 .usline { margin: 6px 0 0; font-size: 12.5px; color: var(--fg2); }
 .usline b { color: var(--fg); font-weight: 600; }
 .usline.ok b { color: var(--green2); }
 .usline.no b { color: var(--warn-fg, var(--gold)); }
 
-/* A newer build is deployed: reload onto it (web/build.js). */
+/* A newer build is deployed: reload onto it (web/build.ts). */
 .build-bar { position: fixed; left: 50%; bottom: 40px; transform: translateX(-50%); z-index: 1000; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; max-width: min(560px, 94vw); padding: 8px 14px; font-size: 13px; background: var(--panel); color: var(--fg); border: 1px solid var(--blue); border-radius: 6px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35); }
 .build-bar[hidden] { display: none; }
 
@@ -836,7 +836,7 @@ h1 .startup-mk svg { width: 17px; height: 17px; }
 .startup-line svg { flex: none; width: 13px; height: 13px; margin-top: 2px; color: var(--green); }
 .startup-line b { color: var(--green); font-weight: 600; }
 
-/* Customize résumé (customize.js, #288) */
+/* Customize résumé (customize.ts, #288) */
 .settings.customize { width: min(720px, 96vw); }
 .cz { padding: 4px 18px 18px; font-size: 13.5px; } .cz > * { margin: 10px 0; } .cz .hint { font-size: 12.5px; } .cz .sg:disabled { opacity: .5; }
 .cz .row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; } .cz .row .hint { flex: 1 1 240px; }
