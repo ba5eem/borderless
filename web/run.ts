@@ -244,7 +244,7 @@ export async function run(p: RunPlan, { client, profile, profHash, labels, fits,
     tick();
     await parallel(chunks(p.needLabel, LABEL_BATCH), LABEL_PARALLEL, async (batch) => {
       await fetchTexts(batch);
-      state.skipped += await resilient(batch, async (b) => {
+      const skipped = await resilient(batch, async (b) => {
         const { labels: got, usd } = await checkWorldwide(client, b.map((q) => ({
           id: q.id, title: q.title, company: company(q), location: q.location ?? '', workplace: q.workplace ?? '', text: locationExcerpt(text.get(q.id)),
         })), { signal });
@@ -254,6 +254,7 @@ export async function run(p: RunPlan, { client, profile, profHash, labels, fits,
         for (const [k, v] of entries) labels.set(k, v);
         state.counts.labels += entries.length;
       }, state, { signal, spend });
+      state.skipped += skipped; // after the wait: other batches add to it meanwhile
       state.done += batch.length;
       tick();
     }, signal);
@@ -265,7 +266,7 @@ export async function run(p: RunPlan, { client, profile, profHash, labels, fits,
     tick();
     await parallel(chunks(toFit, FIT_BATCH), FIT_PARALLEL, async (batch) => {
       await fetchTexts(batch);
-      state.skipped += await resilient(batch, async (b) => {
+      const skipped = await resilient(batch, async (b) => {
         const { fits: got, usd } = await scoreFit(client, profile, b.map((q) => {
           const l = labels.get(labelKey(q))!;
           return { id: q.id, title: q.title, company: company(q), location: q.location ?? '', worldwide: `${l.scope}${l.regions.length ? ': ' + l.regions.join(', ') : ''}${l.timezone ? ' (' + l.timezone + ')' : ''}`, text: fitExcerpt(text.get(q.id)) };
@@ -276,6 +277,7 @@ export async function run(p: RunPlan, { client, profile, profHash, labels, fits,
         for (const [k, v] of entries) fits.set(k, v);
         state.counts.fits += entries.length;
       }, state, { signal, spend });
+      state.skipped += skipped;
       state.done += batch.length;
       tick();
     }, signal);
@@ -286,7 +288,7 @@ export async function run(p: RunPlan, { client, profile, profHash, labels, fits,
     tick();
     await parallel(p.needPage, PAGE_PARALLEL, async (pg) => {
       const fake = { title: companyName(pg.company) + ' careers page' };
-      state.skipped += await resilient([fake], async () => {
+      const skipped = await resilient([fake], async () => {
         const page = await getJson<CareersPageText>(`/api/careers-pages/${encodeURIComponent(pg.company)}`, signal);
         const r = await readCareersPage(client, { company: companyName(pg.company), url: page.finalUrl ?? page.url, text: page.text }, { signal });
         await spend(r.usd);
@@ -295,6 +297,7 @@ export async function run(p: RunPlan, { client, profile, profHash, labels, fits,
         pages.set(`${pg.company}:${pg.hash}`, v);
         state.counts.pages++;
       }, state, { signal, spend });
+      state.skipped += skipped;
       state.done++;
       tick();
     }, signal);
@@ -304,8 +307,6 @@ export async function run(p: RunPlan, { client, profile, profHash, labels, fits,
     state.stage = 'done';
     state.stopped = err instanceof Stop ? err.message : (signal?.aborted ? 'Stopped.' : String((err as Error | undefined)?.message ?? err));
   }
-  // @ts-expect-error spendChain is not defined anywhere, so this throws: a known bug, kept as it is while only types change
-  await spendChain.catch(() => {});
   await store.put('kv', 'lastRun', { at: new Date().toISOString(), usd: state.usd, counts: state.counts, skipped: state.skipped, stopped: state.stopped });
   tick();
   return state;

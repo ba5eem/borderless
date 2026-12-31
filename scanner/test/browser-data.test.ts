@@ -297,6 +297,22 @@ test('costs that arrive together all count in this month’s spend (#317)', asyn
   assert.deepEqual(kv().get('spend'), { '2026-12': 7, '2027-01': 1 });
 });
 
+test('an AI run ends: it returns its state, saves lastRun, and counts what batches that overlap skipped', async () => {
+  const { run } = await import('../../web/run.ts');
+  const { TooLong } = await import('../../web/claude.ts');
+  const real = globalThis.fetch;
+  // Two careers pages are read at once. Each gives no usable answer, the second one later.
+  let n = 0;
+  globalThis.fetch = async () => { await new Promise((r) => setTimeout(r, ++n * 5)); throw new TooLong('cut off'); };
+  try {
+    const plan: any = { needLabel: [], candidates: [], needPage: [{ company: 'a', hash: '1' }, { company: 'b', hash: '2' }] };
+    const end = await run(plan, { client: {} as any, profile: {} as any, profHash: 'p', labels: new Map(), fits: new Map(), pages: new Map(), companyName: (id: string) => id });
+    assert.equal(end.stopped, null);
+    assert.equal(end.skipped, 2);
+    assert.equal(kv().get('lastRun').skipped, 2);
+  } finally { globalThis.fetch = real; }
+});
+
 test('a damaged backup, or one that fails while writing, leaves everything as it was', async () => {
   const store = await tab('store.ts');
   await store.put('kv', 'mine', { watch: { 1: true } });
