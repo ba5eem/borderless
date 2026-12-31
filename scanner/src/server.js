@@ -20,6 +20,7 @@ import { companyHistory, HISTORY_WINDOWS } from './intel.js';
 import { createAuth, sessionCookie, cookieName, readCookie, rateLimiter } from './auth.js';
 import { createAdmin, BadInput, NotFound, Conflict } from './admin.js';
 import { ScanBusy } from './scan.js';
+import { CONNECT } from '../../web/llm/providers.js';
 import { isPrivateIp } from './http.js';
 import { createMcp, MCP_BODY_LIMIT } from './mcp-server.js';
 import { createReports, Unavailable } from './reports.js';
@@ -34,7 +35,7 @@ export const CSP = [
   "style-src 'self'",
   "font-src 'self'",
   "img-src 'self' data:",
-  "connect-src 'self' https://api.anthropic.com",
+  `connect-src 'self' ${CONNECT.join(' ')}`,
   "manifest-src 'self'",
   "base-uri 'none'",
   "form-action 'none'",

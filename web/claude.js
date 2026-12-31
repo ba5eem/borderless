@@ -1,9 +1,14 @@
 // Calls to Claude, made straight from this browser with the visitor's own API key
-// (PROJECT.md §15.4). The key goes only to api.anthropic.com: the page's Content-Security-Policy
-// allows no other outside connection, and nothing here sends it to the Borderless server.
+// (PROJECT.md §15.4). The key goes only to the service it belongs to: the page's
+// Content-Security-Policy allows a short list of addresses (llm/providers.js), and nothing here
+// sends it to the Borderless server. Another service can stand in for Claude (#303): makeClient
+// then returns a client of the same shape, and every function below runs unchanged.
 //
 // Claude Haiku 5.5 checks where each job may be done from and reads careers pages;
 // Claude Sonnet 5.5 scores fit against the visitor's profile.
+
+import { isClaude, modelFor, priceOf, PROVIDERS, setActive, ANTHROPIC } from './llm/providers.js';
+import { compatClient, ProviderError } from './llm/openai-compat.js';
 
 export const HAIKU = 'claude-haiku-5-5';
 // Bump when the worldwide prompt or schema changes, so checks saved on the server under an
@@ -28,20 +33,34 @@ async function sdk() {
   return Anthropic;
 }
 
-export async function makeClient(apiKey) {
+let config = null;
+/** Chooses the service every feature uses (ai-ui.js). null or { provider: 'anthropic' }: Claude. */
+export function useProvider(c) { config = c; setActive(c); }
+
+/** A client for the service in use, or for Claude whatever is in use when `only` is 'anthropic'. */
+export async function makeClient(apiKey, only = '') {
+  if (!isClaude() && only !== ANTHROPIC) return compatClient(apiKey, config);
   const A = await sdk();
   // dangerouslyAllowBrowser: this is the visitor's own key, typed into their own browser, sent
   // only to Anthropic. It is not a key shared with other people.
   return new A({ apiKey, dangerouslyAllowBrowser: true, maxRetries: 4 });
 }
 
-/** Checks a key without spending anything: listing models is free. */
+/** Checks a key without spending anything: listing models is free. → a note about the chosen models, or ''. */
 export async function testKey(client) {
-  await client.models.list({ limit: 1 });
+  if (!client.provider) { await client.models.list({ limit: 1 }); return ''; }
+  const pr = PROVIDERS[client.provider];
+  await client.checkKey();
+  const ids = new Set((await client.models.list()).data.map((m) => m.id));
+  const missing = [...new Set([modelFor(HAIKU), modelFor(SONNET)])].filter((m) => !ids.has(m));
+  if (!missing.length) return '';
+  return missing.includes('') ? `Choose a model. ${pr.name} has: ${[...ids].slice(0, 12).join(', ') || 'none yet'}.` : `${pr.name} does not list ${missing.join(' or ')} for this key. Choose another model.`;
 }
 
 /** A short reason for an error, and whether the whole run should stop. */
 export async function describeError(err) {
+  if (err instanceof ProviderError) return { stop: err.stop, text: err.message };
+  if (!isClaude() && err instanceof SyntaxError) return { stop: false, text: `${err.message} A larger model may do better.` };
   const A = await sdk();
   if (err instanceof A.AuthenticationError) return { stop: true, text: 'The API key was rejected. Check it in Settings.' };
   if (err instanceof A.PermissionDeniedError) return { stop: true, text: 'This API key may not use these models.' };
@@ -70,13 +89,14 @@ function priceFor(model) {
 export function cost(model, usage) {
   const p = priceFor(model);
   const u = usage ?? {};
+  if (typeof u.usd === 'number') return u.usd; // another service: worked out where its answer was read
   return ((u.input_tokens ?? 0) * p.in + (u.output_tokens ?? 0) * p.out
     + (u.cache_creation_input_tokens ?? 0) * p.write + (u.cache_read_input_tokens ?? 0) * p.read) / 1e6;
 }
 
 /** A rough cost before running: about four characters per token. */
 export function estimate(model, inputChars, outputTokens) {
-  const p = priceFor(model);
+  const p = isClaude() || !/^claude/.test(model) ? priceFor(model) : priceOf(modelFor(model)) ?? { in: 0, out: 0 };
   return (inputChars / 4 * p.in + outputTokens * p.out) / 1e6;
 }
 

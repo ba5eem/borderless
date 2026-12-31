@@ -138,3 +138,6 @@ dialog.workspace { width: min(1240px, 97vw); height: 92vh; max-height: 92vh; }
 .prev.full { color: var(--red2); border-color: var(--red2); }
 .opp-out .note { margin: 2px 14px 8px; }
 .opp-out .nrow { padding: 9px 14px; }
+
+/* AI settings: prices typed for a model Borderless does not know (#303) */
+.k-price { width: 5.5em; display: inline-block; }

@@ -306,7 +306,7 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
       progress = tickets.map((t) => ({ id: t.id, name: t.name, state: 'waiting' }));
       for (const s of skipped) totals.errors.push(`${providers.find((p) => p.id === s.id)?.name ?? s.id}: ${s.reason}`);
       if (!tickets.length) { note = only ? totals.errors.join(' · ') || 'Nothing to run.' : 'No providers are on. Turn one on below.'; return; }
-      const client = await makeClient(key);
+      const client = await makeClient(key, 'anthropic');
       // What a provider's turns cost, counted once whether it succeeded or failed.
       const spend = (stat, r) => {
         R.spent[today()] = (R.spent[today()] ?? 0) + r.usd; onSpend(r.usd); totals.usd += r.usd;

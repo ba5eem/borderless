@@ -6,6 +6,7 @@
 import { h, ext, fmtDay, safeUrl } from './dom.js';
 import { CATEGORIES } from './categories.js';
 import { skillsIn, SKILLS, SKILL_BY_KEY } from './skillwords.js';
+import { aiName, sentTo } from './llm/providers.js';
 
 const CAT_LABEL = Object.fromEntries(CATEGORIES.map((c) => [c.key, c.label]));
 
@@ -62,15 +63,15 @@ export function prepareBlock(c, d, { profile, getKey = () => '' } = {}) {
   const ideas = prepIdeas(c, d, profile);
   const out = h('div', { class: 'prep-ai', 'aria-live': 'polite' });
   const list = (rows) => h('ul', { class: 'prep' }, rows.map((x) => h('li', null, h('strong', null, x.title), h('span', null, ' ', x.text), x.url ? [' ', ext(x.url, `${x.link} ↗`)] : null)));
-  const show = (r) => out.replaceChildren(h('div', { class: 'lbl' }, 'From Claude'), list(r.ideas), h('p', { class: 'mut note' }, `Written by Claude from this company’s open roles, news titles and your profile · $${r.usd.toFixed(4)}. Check any fact before you use it.`));
+  const show = (r) => out.replaceChildren(h('div', { class: 'lbl' }, `From ${aiName()}`), list(r.ideas), h('p', { class: 'mut note' }, `Written by ${aiName()} from this company’s open roles, news titles and your profile · $${r.usd.toFixed(4)}. Check any fact before you use it.`));
   if (cache.has(c.id)) show(cache.get(c.id));
-  const btn = getKey() ? h('button', { class: 'sg sm', type: 'button', title: 'Sends this company’s role titles, stack and news titles with your profile to Anthropic, with your own key (about $0.01)', onclick: async () => {
+  const btn = getKey() ? h('button', { class: 'sg sm', type: 'button', title: `Sends this company’s role titles, stack and news titles with your profile to ${sentTo()}, with your own key (about $0.01)`, onclick: async () => {
     btn.disabled = true; out.replaceChildren(h('p', { class: 'mut' }, 'Thinking about it…'));
     const claude = await import('./claude.js');
     try {
       const r = await claude.prepareIdeas(await claude.makeClient(getKey()), profile, { company: c.name, roles: (d?.open ?? []).slice(0, 40).map((j) => j.title), stack: c.tech ?? [], news: (d?.news ?? []).slice(0, 5).map((n) => n.title) });
       cache.set(c.id, r); show(r);
     } catch (err) { out.replaceChildren(h('p', { class: 'mut' }, String((await claude.describeError(err)).text).split(getKey()).join('[key]'))); } finally { btn.disabled = false; }
-  } }, '✦ Ideas from Claude') : null;
+  } }, `✦ Ideas from ${aiName()}`) : null;
   return h('div', null, list(ideas), btn, out);
 }

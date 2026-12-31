@@ -31,7 +31,7 @@ export function summaryControl({ url, title, company }, { getKey }) {
     out.replaceChildren(h('span', { class: 'asum-p mut' }, 'Reading the article…'));
     btn.disabled = true;
     try {
-      const p = have ?? summarizeArticle(await makeClient(getKey()), { url, title, company });
+      const p = have ?? summarizeArticle(await makeClient(getKey(), 'anthropic'), { url, title, company });
       cache.set(url, p);
       const r = await p;
       cache.set(url, r);

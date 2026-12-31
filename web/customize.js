@@ -13,6 +13,7 @@ import { jobKey } from './tracker.js';
 import { matchSkills } from './workspace.js';
 import { resumeDocx, resumeText, DOCX } from './resume-file.js';
 import { toast } from './issue.js';
+import { aiName } from './llm/providers.js';
 
 export const TARGET = 90, ROUNDS = 3;
 
@@ -157,16 +158,17 @@ export function createCustomize(ctx) {
   }
 
   /** Is there a résumé to work from: one with its text, or a PDF Claude can read first? */
-  const hasSource = () => { const s = ctx.docs.sources(); return s.use.length + s.unread.length > 0; };
+  const hasSource = () => { const s = ctx.docs.sources(); return s.use.length + (ctx.docs.canRead() ? s.unread.length : 0) > 0; };
 
   /** Has Claude read the PDFs whose text is not known yet, three at a time, once each. → { usd, failed: [names] } */
-  async function readPdfs(S, claude, client) {
+  async function readPdfs(S, claude) {
     const todo = ctx.docs.sources().unread, of = todo.length, failed = [];
+    if (!ctx.docs.canRead()) return { usd: 0, failed: todo.map((d) => d.name) };
     let n = 0, spent = 0;
     const next = async () => {
       for (let d; (d = todo.shift());) {
         S.step = { step: 'read', n: ++n, of }; render(S);
-        try { spent += await ctx.docs.readText(d, claude, client, { signal: S.ctl.signal }); }
+        try { spent += await ctx.docs.readText(d, claude, { signal: S.ctl.signal }); }
         catch (err) { if (S.ctl.signal.aborted) throw err; console.warn('Reading a PDF:', err); if (err?.usd) ctx.addSpend(err.usd); failed.push(d.name); }
       }
     };
@@ -184,7 +186,7 @@ export function createCustomize(ctx) {
       if (!claude) throw new Error('This part could not be loaded. Check your connection and try again.');
       const client = await claude.makeClient(key), day = new Date().toISOString().slice(0, 10), { title, companyName, url } = S.job;
       const jobText = `${title ?? ''}\n\n${S.posting}`;
-      const read = await readPdfs(S, claude, client);
+      const read = await readPdfs(S, claude);
       const { resumes, left } = gather(ctx.docs.sources().use);
       if (!resumes.length) throw new Error('None of your résumés could be read. Open 📄 Résumés & letters and add the text of one.');
       const rec = trackRecord(ctx.tracker.data.jobs, ctx.docs.get), track = recordFor(rec, resumes.map((x) => x.text), title);
@@ -239,7 +241,7 @@ export function createCustomize(ctx) {
     if (own.length < 2) return null;
     return h('details', { class: 'cz-use', open: !!S.useOpen, ontoggle: (e) => { S.useOpen = e.target.open; } }, h('summary', null, `Using ${use.length + unread.length} of your ${own.length} résumés`),
       h('ul', null, own.map((d) => h('li', null, h('label', null, h('input', { type: 'checkbox', checked: !d.off, onchange: async (e) => { await ctx.docs.setUse(d.id, e.target.checked); render(S); } }), ' ', d.name),
-        d.off || d.text ? null : h('span', { class: 'mut' }, left.includes(d) ? ' · no text yet, so not used: add it in 📄 Résumés & letters' : ' · a PDF with no words in it (a scan?): Claude reads it first, once')))));
+        d.off || d.text ? null : h('span', { class: 'mut' }, left.includes(d) ? ' · no text yet, so not used: add it in 📄 Résumés & letters' : ' · a PDF with no words in it (a scan?): ' + (ctx.docs.canRead() ? 'Claude reads it first, once' : 'only a Claude key can read it, so add its text in 📄 Résumés & letters'))))));
   }
   const fromLine = (S) => (S.from ? h('p', { class: 'mut' }, S.from.length === 1 ? `Made from ${S.from[0]}.` : `Made from ${S.from.length} different résumés of yours.`, S.left.length ? ` Not used, because ${S.left.length === 1 ? 'it' : 'they'} could not be read or did not fit: ${S.left.join(', ')}.` : '') : null);
   function body(S) {
@@ -247,7 +249,7 @@ export function createCustomize(ctx) {
     if (S.state === 'running') {
       const { step, round, score, n, of } = S.step, reading = step === 'read';
       return h('div', { class: 'cz-run' }, h('span', { class: 'cz-spin', 'aria-hidden': 'true' }), h('div', null,
-        h('p', { role: 'status' }, h('strong', null, reading ? `Claude is reading your PDF résumés, ${n} of ${of}…` : step === 'score' ? 'Scoring the file against the posting…' : round === 1 ? 'Claude is writing your résumé for this posting…' : 'Claude is improving the draft…')),
+        h('p', { role: 'status' }, h('strong', null, reading ? `Claude is reading your PDF résumés, ${n} of ${of}…` : step === 'score' ? 'Scoring the file against the posting…' : round === 1 ? aiName() + ' is writing your résumé for this posting…' : aiName() + ' is improving the draft…')),
         h('p', { class: 'mut' }, `${reading ? 'Only the first time: their text is kept in this browser' : `Round ${round} of up to ${ROUNDS}${score === null || score === undefined ? '' : ` · last score ${score}, aiming for ${TARGET}`}`}. You can close this and carry on; a message tells you when it is ready.`),
         button('Stop', () => { S.ctl.abort(); })));
     }
@@ -276,8 +278,8 @@ export function createCustomize(ctx) {
     go.disabled = !ready();
     return [
       S.error ? h('p', { class: 'err', role: 'alert' }, S.error) : null,
-      h('p', null, 'Claude reads all your saved résumés and writes one for this posting from what fits best, using only what they already say. An ATS scanner scores the file, and Claude improves it, up to three rounds, aiming for 90. You get it as Word or PDF, to check and send.'),
-      key ? null : h('div', { class: 'cz-need' }, h('p', null, h('strong', null, 'It needs your Claude API key. '), 'The key stays in this browser. Your résumés and the posting go to Anthropic, not to Borderless.'), button('Add your Claude key', () => { close(); ctx.openKey(); })),
+      h('p', null, aiName() + ' reads all your saved résumés and writes one for this posting from what fits best, using only what they already say. An ATS scanner scores the file, and the AI improves it, up to three rounds, aiming for 90. You get it as Word or PDF, to check and send.'),
+      key ? null : h('div', { class: 'cz-need' }, h('p', null, h('strong', null, 'It needs your own AI key. '), 'The key stays in this browser. Your résumés and the posting go to the AI service you choose (Anthropic for Claude), not to Borderless.'), button('Add your AI key', () => { close(); ctx.openKey(); })),
       has ? null : h('div', { class: 'cz-need' }, h('p', null, h('strong', null, 'It needs a résumé of yours. '), ctx.docs.sources().left.length ? 'The one you added has no text yet: open it and press “Add its text”.' : 'Add the ones you have, as PDF, Word or text. The more you add, the more there is to choose from.'), button('📄 Résumés & letters', () => { close(); ctx.docs.open(); })),
       basePick(S), usePick(S),
       h('label', { class: 'fld', for: 'cz-post' }, h('span', { class: 'lbl' }, 'The job description'), paste),

@@ -62,7 +62,7 @@ export async function uploadLabels(local, open, onServer) {
   const todo = [];
   for (const [key, l] of local) {
     const [id, hash] = key.split(':');
-    if (ids.get(Number(id)) !== hash || onServer.has(key) || (l.v && l.v !== WW_VERSION)) continue;
+    if (!/^claude-/.test(l.model ?? 'claude-') || ids.get(Number(id)) !== hash || onServer.has(key) || (l.v && l.v !== WW_VERSION)) continue;
     todo.push({ id: Number(id), hash, promptVersion: WW_VERSION, model: l.model ?? '', result: { scope: l.scope, regions: (l.regions ?? []).slice(0, 30).map((x) => String(x).slice(0, 80)), timezone: (l.timezone ?? '').slice(0, 200), evidence: (l.evidence ?? '').slice(0, 400), confidence: l.confidence ?? 'medium' } });
   }
   const total = { received: 0, saved: 0 };
@@ -151,7 +151,7 @@ async function resilient(batch, call, state, { signal, spend } = {}) {
         + (await resilient(batch.slice(mid), call, state, { signal, spend }));
     }
     if (err instanceof TooLong || err instanceof Refused || err instanceof SyntaxError) {
-      state.notes.push(`Skipped “${batch[0].title}”: ${err instanceof Refused ? 'Claude declined it' : 'no usable answer'}.`);
+      state.notes.push(`Skipped “${batch[0].title}”: ${err instanceof Refused ? 'the AI declined it' : 'no usable answer'}.`);
       return batch.length;
     }
     const d = await describeError(err);

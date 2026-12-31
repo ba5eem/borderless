@@ -12,6 +12,7 @@ import { whereReason, staleFits, STALE_WHY, postingFacts, preferenceReasons, con
 import { eligibility, textLabel } from './filters.js';
 import { loadBriefs, briefOf, onBriefs } from './links.js';
 import { whereTally, whereControl, whereNote } from './where.js';
+import { sentTo } from './llm/providers.js';
 
 const RANK = { good: 0, ok: 1, unscored: 2, stale: 3, unknown: 4, low: 5, ineligible: 6 };
 const TIER = { all: null, scored: ['good', 'ok', 'low'], ok: ['good', 'ok'], good: ['good'] };
@@ -71,14 +72,14 @@ export function createMatches(ctx) {
     const model = fit ? [h('strong', null, `${fit.score} · ${fit.verdict}`), ` ${fit.summary} `, h('span', { class: 'mut' }, `Scored by ${fit.model}${fit.at ? ' on ' + fmtDay(fit.at.slice(0, 10)) : ''} for your current profile and this version of the posting.`)]
       : old ? [h('s', null, String(old.fit.score)), ` Out of date: scored before ${STALE_WHY[old.why]}, so it is not used. `, h('span', { class: 'mut' }, `Earlier summary: ${old.fit.summary}`)]
         : state === 'ineligible' ? 'Not scored: the place it is limited to rules it out.'
-          : [`Not scored. `, h('span', { class: 'mut' }, A.apiKey ? 'Use “Score these” above to score it with Claude.' : 'Scoring needs your Claude key; everything else here works without it.')];
+          : [`Not scored. `, h('span', { class: 'mut' }, A.apiKey ? 'Use “Score these” above to have it scored.' : 'Scoring needs your own AI key; everything else here works without it.')];
     return h('div', { class: 'why4' },
       line('Where', 'Eligibility: whether you can be hired from where you are. Checked by Claude or the owner, or read from the location line.', why.text, ' ', h('span', { class: 'mut' }, why.evidence, ' · ', why.srcText)),
       line('Posting', 'Facts read from the posting itself, no AI', facts.known.length ? facts.known.join(' · ') : 'Nothing read yet.',
         facts.missing.length ? h('span', { class: 'mut' }, ` · Not stated: ${facts.missing.join(', ')}`) : null, !facts.loaded ? h('span', { class: 'mut' }, ' · loading…') : null),
       line('You asked', 'From your ⚙ Preferences: role types, title words, skills and stack', prefs.join(' · '), ' ',
         ctx.openPrefs ? h('button', { class: 'lk sm', type: 'button', onclick: () => ctx.openPrefs() }, 'Edit in Preferences') : null),
-      line('Claude', 'Model judgment: Claude’s reading of the posting against your profile. An opinion, not a fact.', ...[model].flat()));
+      line('AI', 'Model judgment: the AI’s reading of the posting against your profile. An opinion, not a fact.', ...[model].flat()));
   }
 
   function item(r, A) {
@@ -122,7 +123,7 @@ export function createMatches(ctx) {
   function scorePanel(rows, A) {
     const todo = rows.slice(0, M.lim).filter((r) => r.state === 'unscored' || r.state === 'stale' || r.state === 'unknown').map((r) => r.p);
     if (!todo.length) return null;
-    if (!A.apiKey) return h('div', { class: 'mscore mut' }, `${num(todo.length)} role${todo.length === 1 ? '' : 's'} on screen not scored. Scoring is optional and needs your own Claude key; filters, reasons, Read, Apply and saving work without it. `, h('button', { class: 'lk', type: 'button', onclick: () => ctx.openSettings('key') }, 'Add a key'));
+    if (!A.apiKey) return h('div', { class: 'mscore mut' }, `${num(todo.length)} role${todo.length === 1 ? '' : 's'} on screen not scored. Scoring is optional and needs your own AI key (Claude or another); filters, reasons, Read, Apply and saving work without it. `, h('button', { class: 'lk', type: 'button', onclick: () => ctx.openSettings('key') }, 'Add a key'));
     if (A.status === 'running') return null;
     if (!M.preview) return h('div', { class: 'mscore' }, h('button', { class: 'sg sm on', type: 'button', title: 'See the model and the cost first', onclick: () => { M.preview = ctx.preview(todo); ctx.onChange(); } }, `✦ Score these ${num(todo.length)}…`),
       h('span', { class: 'mut' }, ' Only the roles on screen that are unscored, out of date or not location-checked.'));
@@ -131,7 +132,7 @@ export function createMatches(ctx) {
       h('span', null, h('strong', null, `Score ${num(pl.candidates.length)} roles`), ': ',
         pl.needLabel.length ? `${num(pl.needLabel.length)} location checks with ${pl.models.labels}, ` : '',
         `about ${num(pl.fitGuess)} fit scores with ${pl.models.fits} · about `, h('strong', null, usd(pl.est.total)),
-        h('span', { class: 'mut' }, '. Sent to Anthropic with your key: each posting’s text and your profile. Nothing goes to Borderless.')),
+        h('span', { class: 'mut' }, `. Sent to ${sentTo()} with your key: each posting’s text and your profile. Nothing goes to Borderless.`)),
       h('button', { class: 'sg sm on', type: 'button', onclick: () => { const p = M.preview; M.preview = null; ctx.runPlan(p); } }, 'Score them'),
       h('button', { class: 'sg sm', type: 'button', onclick: () => { M.preview = null; ctx.onChange(); } }, 'Cancel'));
   }

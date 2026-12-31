@@ -81,8 +81,8 @@ const aside = (page) => page.locator('aside[aria-label="Company detail"]');
 const watchBtn = (page) => aside(page).getByRole('button', { name: /^★ (Watch|Watching)$/ });
 async function settings(page) {
   await more(page).click();
-  await page.getByRole('button', { name: '✦ Claude (optional AI)' }).click();
-  const d = page.getByRole('dialog', { name: 'Claude settings' });
+  await page.getByRole('button', { name: '✦ AI (optional)' }).click();
+  const d = page.getByRole('dialog', { name: 'AI settings' });
   await d.getByRole('button', { name: 'Export backup' }).waitFor();
   return d;
 }
@@ -1119,7 +1119,7 @@ journey('a visitor looks around Research without a key, then runs it with one: j
   assert.equal(await r.getByText('Add an MCP server').count(), 0);
   if (shots) { fs.mkdirSync(shots, { recursive: true }); await page.screenshot({ path: path.join(shots, 'research-look.png') }); }
   await r.getByRole('button', { name: 'Add your Claude key' }).click();
-  await page.getByRole('dialog', { name: /Claude|Settings/ }).first().waitFor();
+  await page.getByRole('dialog', { name: 'AI settings' }).first().waitFor();
 
   const v = await app({ kv: { ...RETURNING, settings: { keyMode: 'device', apiKey: 'sk-ant-test-0000' } } });
   const posts = [], asked = [];
@@ -1241,7 +1241,7 @@ journey('phone: look ahead, résumés and preferences work and fit (#255, #262, 
   await fits('company');
   await page.getByRole('button', { name: 'Customize résumé' }).first().click();
   const cz = page.getByRole('dialog', { name: 'Customize résumé' });
-  await cz.getByText('It needs your Claude API key.').waitFor();
+  await cz.getByText('It needs your own AI key.').waitFor();
   assert.equal(await cz.getByRole('button', { name: 'Customize my résumé' }).isDisabled(), true, 'nothing to start with yet');
   await fits('customize');
   if (shots) await page.screenshot({ path: path.join(shots, 'customize-phone.png') });

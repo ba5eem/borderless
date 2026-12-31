@@ -10,7 +10,7 @@ export const FORMAT = 'borderless-backup';
 export const VERSION = 2;
 export const STORES = ['kv', 'labels', 'fits', 'pages'];
 /** Never in a backup and never taken from one: this browser's own key, tokens, the db generation. */
-export const NOT_IN_BACKUP = ['vaultKey', 'researchTokens', 'dbGeneration'];
+export const NOT_IN_BACKUP = ['vaultKey', 'researchTokens', 'dbGeneration', 'llm'];
 
 const isObj = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const n = (o) => (isObj(o) ? Object.values(o).filter(Boolean).length : 0);

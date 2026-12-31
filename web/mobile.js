@@ -704,7 +704,7 @@ export async function startMobile(ctx) {
       h('label', { class: 'lbl sm', for: 'pnote', style: { display: 'block', marginTop: '14px' } }, 'Private note'),
       h('textarea', { class: 'note', id: 'pnote', rows: '2', placeholder: 'Who you know there, when to check back', value: mine.notes[c.id] ?? '', oninput: (e) => { if (e.target.value) mine.notes[c.id] = e.target.value; else delete mine.notes[c.id]; save(); } }));
     const news = d?.news?.length ? sec('News and releases', h('span', { class: 'tag real' }, 'Feeds'),
-      h('ul', { class: 'news' }, d.news.slice(0, 4).map((n) => h('li', null, safeUrl(n.url) ? h('a', { href: n.url, target: '_blank', rel: 'noopener noreferrer' }, n.title) : n.title, h('span', { class: 'm mut' }, fmtDay(n.day)), summaryControl({ url: safeUrl(n.url), title: n.title, company: c.name }, { getKey: () => (ai?.hasKey() ? ai.apiKey : '') }))))) : null;
+      h('ul', { class: 'news' }, d.news.slice(0, 4).map((n) => h('li', null, safeUrl(n.url) ? h('a', { href: n.url, target: '_blank', rel: 'noopener noreferrer' }, n.title) : n.title, h('span', { class: 'm mut' }, fmtDay(n.day)), summaryControl({ url: safeUrl(n.url), title: n.title, company: c.name }, { getKey: () => (ai?.claudeKey ?? '') }))))) : null;
 
     // Owner tools (admin.js) are app.css-styled light-DOM elements shown through a slot.
     hostEl.querySelector(':scope > [slot=ctools]')?.remove();
@@ -776,10 +776,10 @@ export async function startMobile(ctx) {
         h('input', { type: 'text', id: 'stack', value: (pf.stack ?? []).join(', '), placeholder: 'e.g. react, nodejs, postgres', onchange: (e) => set({ stack: e.target.value.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean) }) })),
       ctx.prefs ? h('button', { class: 'more', type: 'button', onclick: () => { closeSheet(); ctx.prefs.open({ back: { label: 'Settings', go: () => openSettings() } }); } }, 'All preferences: languages, level, regions and title words') : null,
       h('div', { class: 'fld' }, landing.field(TABS)),
-      h('div', { class: 'fld' }, h('span', { class: 'lbl sm' }, '✦ Claude'),
-        h('p', { class: 'src mut', style: { margin: 0 } }, 'With your own API key, Claude checks where each role can be done from and scores it against your profile. The key stays in this browser.'),
+      h('div', { class: 'fld' }, h('span', { class: 'lbl sm' }, '✦ AI'),
+        h('p', { class: 'src mut', style: { margin: 0 } }, 'With your own API key, an AI checks where each role can be done from and scores it against your profile. The key stays in this browser.'),
         h('p', { class: 'keyline' }, d.hasKey ? `Key saved · ${d.summary}` : 'No key saved.'),
-        h('button', { class: 'more', type: 'button', onclick: () => { closeSheet(); ai.openSettings(d.hasKey ? undefined : 'key'); } }, d.hasKey ? 'Claude settings, about you, spend and backup' : 'Add API key and full profile')),
+        h('button', { class: 'more', type: 'button', onclick: () => { closeSheet(); ai.openSettings(d.hasKey ? undefined : 'key'); } }, d.hasKey ? 'AI settings, about you, spend and backup' : 'Add API key and full profile')),
       h('div', { class: 'fld' }, h('span', { class: 'lbl sm' }, 'Owner'),
         h('button', { class: 'more', type: 'button', onclick: () => { closeSheet(); owner.open(); } }, owner.signedIn ? 'Admin' : 'Owner sign-in'),
         owner.signedIn && ctx.newIssue ? h('button', { class: 'more', type: 'button', style: { marginTop: '8px' }, onclick: () => { closeSheet(); ctx.newIssue(); } }, '+ New issue') : null,

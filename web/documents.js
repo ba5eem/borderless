@@ -91,7 +91,7 @@ export function download(name, data, type = 'text/plain;charset=utf-8') {
 }
 const kb = (n) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 
-/** ctx: { tracker, getKey(), addSpend(usd) }. */
+/** ctx: { tracker, getKey() (a Claude key: only Claude reads a scan here), addSpend(usd) }. */
 export function createDocuments({ tracker, getKey = () => '', addSpend = () => {} }) {
   let D = {}, loaded = null, note = '', openId = null;
   const listeners = new Set();
@@ -178,10 +178,10 @@ export function createDocuments({ tracker, getKey = () => '', addSpend = () => {
     else download(/\.\w+$/.test(d.name) ? d.name : `${d.name}.txt`, d.text ?? '');
   }
   /** Has Claude read a PDF's text and keeps it. → what it cost */
-  async function readText(d, claude, client, opts) {
+  async function readText(d, claude, opts) {
     const f = await store.get('kv', fileKey(d.id));
     if (!f?.data) throw new Error(`The file of ${d.name} is not here any more.`);
-    const r = await claude.readPdf(client, f.data, opts);
+    const r = await claude.readPdf(await claude.makeClient(getKey(), 'anthropic'), f.data, opts);
     addSpend(r.usd);
     await patch(d.id, { text: tidy(r.text), textFrom: 'claude' });
     return r.usd;
@@ -190,7 +190,7 @@ export function createDocuments({ tracker, getKey = () => '', addSpend = () => {
     const claude = await import('./claude.js');
     note = `Claude is reading ${d.name}…`; render();
     try {
-      const usd = await readText(d, claude, await claude.makeClient(getKey()));
+      const usd = await readText(d, claude);
       note = `Read by Claude ($${usd.toFixed(4)}). Check it against the file.`; render();
     } catch (err) { note = String((await claude.describeError(err)).text).split(getKey()).join('[key]'); render(); }
   }
@@ -228,7 +228,7 @@ export function createDocuments({ tracker, getKey = () => '', addSpend = () => {
     dialog.replaceChildren(
       h('div', { class: 'shead' }, h('h2', { class: 'h' }, '📄 Résumés and cover letters'), h('button', { class: 'jb', type: 'button', onclick: () => dialog.close() }, 'Close')),
       h('div', { class: 'sform' }, note ? h('p', { class: 'snote', role: 'status' }, note) : null,
-        h('section', null, h('p', { class: 'mut hint' }, 'Kept in this browser only, never on the Borderless server. They are part of a backup file (✦ Claude → Your data), so keep that file private.'),
+        h('section', null, h('p', { class: 'mut hint' }, 'Kept in this browser only, never on the Borderless server. They are part of a backup file (✦ AI → Your data), so keep that file private.'),
           h('div', { class: 'row' }, pick, h('label', { class: 'sg on', for: 'doc-file' }, 'Add files'), h('span', { class: 'mut hint' }, 'PDF, Word or text, up to 4 MB each. Their text is read here, in your browser, without AI.'))),
         KINDS.map(([k, t]) => h('section', null, h('h3', { class: 'h' }, `${t}s · ${list(k).length}`), list(k).length ? h('ul', { class: 'docs' }, list(k).map(row)) : h('p', { class: 'mut' }, `No ${t.toLowerCase()} yet.`)))));
   }
@@ -249,5 +249,5 @@ export function createDocuments({ tracker, getKey = () => '', addSpend = () => {
         h('button', { class: 'lk', type: 'button', 'aria-label': `Take the ${name} off ${what}`, title: 'Not this file. It stays in Résumés & letters.', onclick: () => tracker.setDocs(r.key, { [k]: '' }) }, '×')] : up(`↑ Upload ${name}`, 'sg sm'));
     }));
   }
-  return { dialog, button, open, load, list, get: (id) => D[id] ?? null, addFile, saveText, save, saveButtons, generals, setGeneral, sources, setUse, readText, readStored, remove, pickers, onChange: (fn) => { listeners.add(fn); return () => listeners.delete(fn); } };
+  return { dialog, button, open, load, list, get: (id) => D[id] ?? null, addFile, saveText, save, saveButtons, generals, setGeneral, sources, setUse, readText, canRead: () => !!getKey(), readStored, remove, pickers, onChange: (fn) => { listeners.add(fn); return () => listeners.delete(fn); } };
 }

@@ -7,7 +7,9 @@ import * as vault from './vault.js';
 import { DEFAULT_PROFILE, eligibility, profileHash, passesCodeFilter, upgradeProfile } from './filters.js';
 import { createMatches } from './matches.js';
 import { loadOpen, shortlistPlan, plan as makePlan, run as runPlan, labelKey, fitKey, loadServerLabels, uploadLabels as sendLabels } from './run.js';
-import { makeClient, testKey, describeError } from './claude.js';
+import { makeClient, testKey, describeError, useProvider } from './claude.js';
+import { PROVIDERS, ANTHROPIC, NO_KEY, aiName, sentTo, isClaude } from './llm/providers.js';
+import { providerPicker } from './llm/settings.js';
 import { createDataUI } from './data-ui.js';
 
 const SESSION_KEY = 'borderless.apiKey';
@@ -22,15 +24,15 @@ async function restoreKey(key, keyMode) {
 
 export function createAI({ companyName, selectCompany, onChange, owner = null, tracker, onTracked = () => {}, openPrefs = null, openWork = null }) {
   const A = {
-    settings: { keyMode: 'device' }, apiKey: '', profile: { ...DEFAULT_PROFILE }, profHash: '',
+    settings: { keyMode: 'device' }, apiKey: '', claudeKey: '', llm: { provider: ANTHROPIC, services: {} }, keys: {}, profile: { ...DEFAULT_PROFILE }, profHash: '',
     labels: new Map(), fits: new Map(), pages: new Map(), open: null, byId: new Map(), candidates: [], serverLabels: new Map(),
     lastVisit: null, spend: {}, lastRun: null,
     status: 'idle', plan: null, progress: null, message: '', abort: null,
   };
   let mine = null, saveMine = () => {};
   const bar = h('div', { class: 'runbar', role: 'status', 'aria-live': 'polite' });
-  const dataUI = createDataUI({ apiKey: () => A.apiKey, getMine: () => mine, restoreKey });
-  const dialog = h('dialog', { class: 'settings', 'aria-label': 'Claude settings' });
+  const dataUI = createDataUI({ apiKey: () => A.claudeKey, getMine: () => mine, restoreKey });
+  const dialog = h('dialog', { class: 'settings', 'aria-label': 'AI settings' });
   // Reset everything ran in another tab (#118): drop what this tab holds and start again empty.
   // A restore in another tab (#158) keeps this tab's own key; a reset does not.
   store.onReset((why) => { if (why !== 'restored') try { sessionStorage.clear(); } catch { /* blocked */ } location.reload(); });
@@ -66,6 +68,40 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
     return A.pages.get(`${company.id}:${company.page.hash}`) ?? null;
   }
 
+  // ---------- which service (#303) ----------
+  /** Reads the other services' keys and makes the chosen one the service every feature uses. */
+  async function loadService() {
+    const l = await store.get('kv', 'llm').catch(() => null);
+    A.llm = { provider: PROVIDERS[l?.provider] ? l.provider : ANTHROPIC, services: { ...l?.services } };
+    for (const id of Object.keys(PROVIDERS)) {
+      if (id === ANTHROPIC) continue;
+      A.keys[id] = PROVIDERS[id].noKey ? NO_KEY : sessionStorage.getItem(`${SESSION_KEY}.${id}`) || await vault.unseal(A.llm.services[id]?.sealed);
+    }
+    applyService();
+  }
+  function applyService() {
+    const { provider, services } = A.llm, { fast, strong, prices } = services[provider] ?? {};
+    useProvider(provider === ANTHROPIC ? null : { provider, fast, strong, prices });
+    A.apiKey = provider === ANTHROPIC ? A.claudeKey : A.keys[provider] ?? '';
+  }
+  /** patch: { provider } and, for a service other than Claude, { key?, fast, strong, prices, session } */
+  async function saveService({ provider, key, session = false, ...models }) {
+    A.llm.provider = provider;
+    if (provider !== ANTHROPIC) {
+      const was = A.llm.services[provider] ?? {}, slot = `${SESSION_KEY}.${provider}`;
+      const next = { ...was, ...models };
+      if (key !== undefined && !PROVIDERS[provider].noKey) {
+        A.keys[provider] = key;
+        next.sealed = undefined; sessionStorage.removeItem(slot);
+        if (key && session) sessionStorage.setItem(slot, key);
+        else if (key) next.sealed = await vault.seal(key);
+      }
+      A.llm.services[provider] = next;
+    }
+    await store.put('kv', 'llm', A.llm);
+    applyService();
+  }
+
   // ---------- startup ----------
   async function init(m, save) {
     mine = m; saveMine = save;
@@ -86,6 +122,8 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
       if (A.settings.apiKeySealed) await store.put('kv', 'settings', A.settings);
       else A.settings.apiKey = A.apiKey; // no WebCrypto here: keep it as it was
     } else A.apiKey = await vault.unseal(A.settings.apiKeySealed);
+    A.claudeKey = A.apiKey;
+    await loadService();
     A.profile = upgradeProfile(profile);
     A.spend = spend ?? {};
     A.lastRun = lastRun ?? null;
@@ -152,7 +190,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
     try {
       client = await makeClient(A.apiKey);
     } catch (err) {
-      A.status = 'error'; A.message = `Could not load Claude SDK: ${err?.message ?? err}`; renderBar(); return;
+      A.status = 'error'; A.message = `Could not start ${aiName()}: ${err?.message ?? err}`; renderBar(); return;
     }
     A.abort = new AbortController();
     A.status = 'running'; A.progress = { stage: 'labels', done: 0, total: A.plan.needLabel.length, usd: 0 }; renderBar();
@@ -189,11 +227,11 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
     const stageText = { labels: 'Checking where roles can be done from', fits: 'Scoring fit against your profile', pages: 'Reading changed careers pages', done: 'Finishing' };
     let body;
     if (s === 'planning') body = [beat(), h('span', null, 'Looking for roles that are new since your last visit…')];
-    else if (s === 'nokey') body = [h('span', { class: 'spark' }, '✦'), h('span', null, `${p ? num(p.candidates.length) + ' roles match your title filters. ' : ''}Add your Claude API key to check which are truly worldwide and score them against your profile.`), btn('Add key', () => openSettings('key'), 'on')];
+    else if (s === 'nokey') body = [h('span', { class: 'spark' }, '✦'), h('span', null, `${p ? num(p.candidates.length) + ' roles match your title filters. ' : ''}Add your own AI key (Claude or another) to check which are truly worldwide and score them against your profile.`), btn('Add key', () => openSettings('key'), 'on')];
     else if (s === 'confirm' || s === 'ready') {
       body = [h('span', { class: 'spark' }, '✦'), h('span', null,
         `${num(p.needLabel.length)} new roles to check, about ${num(p.fitGuess)} to score`, p.needPage.length ? `, ${num(p.needPage.length)} careers pages to read` : '',
-        ' · about ', h('strong', null, usd(p.est.total)), h('span', { class: 'mut' }, ` (Haiku ${usd(p.est.labels + p.est.pages)}, Sonnet ${usd(p.est.fits)})`)),
+        ' · about ', h('strong', null, usd(p.est.total)), h('span', { class: 'mut' }, ` (${isClaude() ? 'Haiku' : 'fast model'} ${usd(p.est.labels + p.est.pages)}, ${isClaude() ? 'Sonnet' : 'strong model'} ${usd(p.est.fits)})`)),
       btn('Run', start, 'on'), btn('Not now', () => { A.status = 'idle'; renderBar(); })];
     } else if (s === 'running') {
       const pct = pr.total ? Math.round(pr.done / pr.total * 100) : 0;
@@ -206,22 +244,23 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
       body = [h('span', { class: 'spark' }, '✦'),
         h('span', null, A.status === 'stopped' ? h('span', { class: 'err' }, A.message + ' ') : null, pending ? `${num(pending)} roles waiting · ` : 'Up to date · ', summary(),
           lr ? h('span', { class: 'mut' }, ` · last run ${usd(lr.usd)}`) : null, h('span', { class: 'mut' }, ` · ${usd(thisMonth())} this month`)),
-        lr?.skipped ? h('span', { class: 'mut', title: 'Declined by Claude or no usable answer; they are tried again next run' }, `${lr.skipped} skipped`) : null,
+        lr?.skipped ? h('span', { class: 'mut', title: 'Declined or no usable answer; they are tried again next run' }, `${lr.skipped} skipped`) : null,
         pending ? btn('Run', () => refresh().then(() => A.status === 'ready' && start()), 'on') : null];
     }
-    bar.replaceChildren(h('div', { class: 'rb' }, ...body.flat().filter(Boolean)), btn('✦ Claude', () => openSettings()));
+    bar.replaceChildren(h('div', { class: 'rb' }, ...body.flat().filter(Boolean)), btn(`✦ ${aiName()}`, () => openSettings()));
   }
 
   // ---------- settings dialog ----------
+  let picked = null; // the service whose settings are shown; saving is what switches to it
   function openSettings(focus) {
-    renderSettings();
+    picked = focus === 'claude' ? ANTHROPIC : null; renderSettings();
     if (!dialog.open) dialog.showModal();
-    if (focus === 'key') dialog.querySelector('#k-key')?.focus();
+    if (focus) dialog.querySelector('#k-key, #k-other')?.focus();
   }
   function renderSettings(note = '', draftProfile = null) {
     const pf = { ...A.profile, ...draftProfile };
     const field = (id, label, input, hint) => h('label', { class: 'fld', for: id }, h('span', { class: 'lbl' }, label), input, hint ? h('span', { class: 'mut hint' }, hint) : null);
-    const keyStatus = h('span', { class: 'mut' }, A.apiKey ? `Saved ${A.settings.keyMode === 'session' ? 'for this tab' : A.settings.apiKeySealed ? 'on this device, encrypted' : 'on this device'}: ${A.apiKey.slice(0, 10)}…${A.apiKey.slice(-4)}` : 'No key saved.');
+    const keyStatus = h('span', { class: 'mut' }, A.claudeKey ? `Saved ${A.settings.keyMode === 'session' ? 'for this tab' : A.settings.apiKeySealed ? 'on this device, encrypted' : 'on this device'}: ${A.claudeKey.slice(0, 10)}…${A.claudeKey.slice(-4)}` : 'No key saved.');
     const keyInput = h('input', { id: 'k-key', type: 'password', autocomplete: 'off', spellcheck: 'false', placeholder: 'sk-ant-…', class: 'inp' });
     const mode = h('select', { class: 'se', id: 'k-mode' }, h('option', { value: 'device', selected: A.settings.keyMode !== 'session' }, 'Remember on this device'), h('option', { value: 'session', selected: A.settings.keyMode === 'session' }, 'This tab only'));
     const f = {
@@ -232,13 +271,14 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
     const readDraft = () => ({ about: f.about.value, scoreUnclear: f.scoreUnclear.checked });
     const saveKey = async () => {
       const draft = readDraft();
-      const k = keyInput.value.trim() || A.apiKey;
+      const k = keyInput.value.trim() || A.claudeKey;
       if (!k) return renderSettings('Paste a key first.', draft);
       A.settings = { ...A.settings, keyMode: mode.value };
       if (mode.value === 'session') { sessionStorage.setItem(SESSION_KEY, k); A.settings = { ...A.settings, apiKey: undefined, apiKeySealed: undefined }; }
       else { sessionStorage.removeItem(SESSION_KEY); A.settings = { ...A.settings, apiKey: undefined, apiKeySealed: await vault.seal(k) }; }
       await store.put('kv', 'settings', A.settings);
-      A.apiKey = k;
+      A.claudeKey = k;
+      await saveService({ provider: ANTHROPIC });
       renderSettings('Saved. Checking it…', draft);
       try { await testKey(await makeClient(k)); renderSettings('Key works.', draft); } catch (err) { renderSettings((await describeError(err)).text, draft); }
       refresh({ auto: false });
@@ -248,7 +288,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
       sessionStorage.removeItem(SESSION_KEY);
       A.settings = { ...A.settings, apiKey: undefined, apiKeySealed: undefined };
       await store.put('kv', 'settings', A.settings);
-      A.apiKey = ''; renderSettings('Key removed from this browser.', draft); refresh();
+      A.claudeKey = ''; applyService(); renderSettings('Key removed from this browser.', draft); refresh();
     };
     const saveProfile = async () => {
       A.profile = { ...A.profile, ...readDraft() };
@@ -267,30 +307,33 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
     const months = Object.entries(A.spend).sort().reverse().slice(0, 6);
 
     dialog.replaceChildren(h('form', { method: 'dialog', class: 'sform', onsubmit: (e) => e.preventDefault() },
-      h('div', { class: 'shead' }, h('h2', { class: 'h' }, '✦ Claude (optional)'), h('button', { class: 'jb', type: 'button', onclick: () => dialog.close() }, 'Close')),
+      h('div', { class: 'shead' }, h('h2', { class: 'h' }, '✦ Your AI (optional)'), h('button', { class: 'jb', type: 'button', onclick: () => dialog.close() }, 'Close')),
       note ? h('p', { class: 'snote' }, note) : null,
       // What this is for, said plainly (#197).
       h('section', { class: 'claude-intro' },
-        h('p', null, h('strong', null, 'Optional. '), 'Borderless works fully without this. If you add your own Anthropic API key, Claude reads each job posting for you and:'),
+        h('p', null, h('strong', null, 'Optional. '), 'Borderless works fully without this. If you add your own API key, an AI (Claude, unless you choose another below) reads each job posting for you and:'),
         h('ul', null,
           h('li', null, 'checks where the role can really be done from (the full text often narrows “Remote” to a country or time zone), and'),
           h('li', null, 'scores how well it fits you, with a short reason, using your Preferences and the “About you” text below.')),
-        h('p', { class: 'mut hint' }, 'You pay Anthropic directly for what it reads; this page shows the spend. Your skills, role types and location live in ',
-          openPrefs ? h('button', { class: 'lk', type: 'button', onclick: () => { dialog.close(); openPrefs({ back: { label: 'Back to Claude', go: () => openSettings() } }); } }, '⚙ Preferences') : 'Preferences', ', not here.')),
-      h('section', null,
-        h('h3', { class: 'h' }, 'API key'),
-        h('p', { class: 'mut hint' }, 'Your own key from console.anthropic.com. It stays in this browser and is sent only to api.anthropic.com; the page is not allowed to connect anywhere else.'),
-        h('div', { class: 'row' }, keyInput, mode), h('div', { class: 'row' }, h('button', { class: 'sg on', type: 'button', onclick: saveKey }, 'Save and test'), A.apiKey ? h('button', { class: 'sg', type: 'button', onclick: removeKey }, 'Remove') : null, keyStatus)),
+        h('p', { class: 'mut hint' }, 'You pay the AI service directly for what it reads; this page shows the spend. Your skills, role types and location live in ',
+          openPrefs ? h('button', { class: 'lk', type: 'button', onclick: () => { dialog.close(); openPrefs({ back: { label: 'Back to AI settings', go: () => openSettings() } }); } }, '⚙ Preferences') : 'Preferences', ', not here.')),
+      providerPicker({
+        A, renderSettings, readDraft, saveService, refresh, saved: PROVIDERS[picked]?.id ?? A.llm.provider, pick: (id) => { picked = id; renderSettings('', readDraft()); },
+        claude: () => [
+          h('p', { class: 'mut hint' }, 'Your own key from console.anthropic.com. It stays in this browser and is sent only to api.anthropic.com, never to Borderless.'),
+          h('div', { class: 'row' }, keyInput, mode), h('div', { class: 'row' }, h('button', { class: 'sg on', type: 'button', onclick: saveKey }, 'Save and test'), A.claudeKey ? h('button', { class: 'sg', type: 'button', onclick: removeKey }, 'Remove') : null,
+            A.claudeKey && A.llm.provider !== ANTHROPIC ? h('button', { class: 'sg', type: 'button', onclick: async () => { const d = readDraft(); await saveService({ provider: ANTHROPIC }); renderSettings('Claude is used from now on.', d); refresh({ auto: false }); } }, 'Use Claude') : null, keyStatus)],
+      }),
       h('section', null,
         h('h3', { class: 'h' }, 'Your profile'),
-        h('p', { class: 'mut hint' }, 'Sent to Claude Sonnet with roles to score, with your preferences. Kept in this browser only.'),
+        h('p', { class: 'mut hint' }, `Sent to ${sentTo()} with roles to score, with your preferences. Kept in this browser only.`),
         field('p-about', 'About you', f.about),
         h('label', { class: 'chk' }, f.scoreUnclear, ' Also score roles whose posting does not say where you can work from'),
         h('div', { class: 'row' }, h('button', { class: 'sg on', type: 'button', onclick: saveProfile }, 'Save profile'),
-          openPrefs ? h('button', { class: 'lk', type: 'button', onclick: () => { dialog.close(); openPrefs({ back: { label: 'Back to Claude', go: () => openSettings() } }); } }, 'Edit your skills, roles and location in ⚙ Preferences →') : null)),
+          openPrefs ? h('button', { class: 'lk', type: 'button', onclick: () => { dialog.close(); openPrefs({ back: { label: 'Back to AI settings', go: () => openSettings() } }); } }, 'Edit your skills, roles and location in ⚙ Preferences →') : null)),
       h('section', null,
         h('h3', { class: 'h' }, 'Spend'),
-        h('p', { class: 'mut hint' }, 'Worked out from token counts the API returns, at list prices. Your Anthropic Console has the exact bill.'),
+        h('p', { class: 'mut hint' }, 'Worked out from token counts the API returns, at list prices. Your AI service has the exact bill.'),
         months.length ? h('div', { class: 'spend m' }, months.map(([m, v]) => h('div', null, h('span', null, m), h('span', null, usd(v))))) : h('p', { class: 'mut' }, 'Nothing spent yet.')),
       // Your data and Reset everything (#158): data-ui.js.
       dataUI.sections(clearResults)));
@@ -360,6 +403,8 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
   return {
     hasKey: () => !!A.apiKey,
     get apiKey() { return A.apiKey; },
+    /** The Claude key even when another service is in use, for what only Claude can do (job-board search, article summaries). */
+    get claudeKey() { return A.claudeKey; },
     updateProfile, labelOf, fitOf,
     /** Read-only view of the roles and Claude results, for the mobile layout. */
     get data() {

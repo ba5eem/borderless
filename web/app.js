@@ -473,7 +473,7 @@ function renderAside() {
   const fresh = d?.news?.find((n) => !n.approx && safeUrl(n.url) && Date.parse(P.asOf) - Date.parse(n.day) <= NEWS_FRESH_DAYS * 86400000);
   const alert = fresh ? h('a', { class: 'news-alert', href: fresh.url, target: '_blank', rel: 'noopener noreferrer', title: `From ${host(fresh.url).split('/')[0]}, ${fresh.day}` },
     h('span', { class: 'na' }, 'News'), h('span', { class: 'nt' }, fresh.title), h('span', { class: 'nd m' }, ago(fresh.day))) : null;
-  const sumKey = { getKey: () => (ai?.hasKey() ? ai.apiKey : '') };
+  const sumKey = { getKey: () => ai?.claudeKey ?? '' };
   const alertSum = fresh ? summaryControl({ url: fresh.url, title: fresh.title, company: c.name }, sumKey) : null;
 
   const choices = companyChoices(c, tracker, { redraw: () => render() });
@@ -673,7 +673,7 @@ const arcade = onDemand(() => import('./arcade.js').then((m) => m.createArcade()
 const personalDialogs = () => [searches.dialog, prefs.dialog, setup.dialog, setup.help, issueForm.dialog, issueForm.keys, arcade.dialog, work.dialog, docs.dialog, customize.dialog];
 // Résumés and letters, and the job workspace (#264, #267): kept in this browser.
 const claudeKey = () => (ai?.hasKey() ? ai.apiKey : '');
-const docs = createDocuments({ tracker, getKey: claudeKey, addSpend: (usd) => addSpend(usd) });
+const docs = createDocuments({ tracker, getKey: () => ai?.claudeKey ?? '', addSpend: (usd) => addSpend(usd) });
 const work = onDemand(() => import('./workspace.js').then((m) => m.createWorkspace({ docs, tracker, getKey: claudeKey, addSpend: (usd) => addSpend(usd), companyName: (id) => C.find((c) => c.id === id)?.name ?? id })));
 // A résumé for one posting, from all the ones you have saved (#288), from the button on every role.
 const customize = onDemand(() => import('./customize.js').then((m) => m.createCustomize({ docs, tracker, getKey: claudeKey, addSpend: (usd) => addSpend(usd), openKey: () => ai.openSettings('key'), openWork: (job) => work.open(job), companyName: (id) => C.find((c) => c.id === id)?.name ?? id })));
@@ -991,7 +991,7 @@ function createDesktopNav() {
     notify: [helpMode.button, newJobs.button],
     menu: [
       item('⚙ Preferences', 'Your skills and stack, your level, the roles you want and where you can be hired. No key needed.', () => prefs.open()),
-      item('✦ Claude (optional AI)', 'Optional: add your own Anthropic key so Claude reads postings for where they can be done from and scores them against you. Also spend and backups.', () => ai.openSettings()),
+      item('✦ AI (optional)', 'Optional: add your own Claude, OpenAI, Gemini, OpenRouter or Ollama key so it reads postings for where they can be done from and scores them against you. Also spend and backups.', () => ai.openSettings()),
       item('☕ Take a break', 'Seven small games for a few minutes away from the search. Best scores stay in this browser.', () => arcade.open()),
       item('▤ Analytics', 'How you use Borderless, what you look at, your applications and prep time. Kept in this browser only.', () => stats.open()),
       themes.button, layout.button,
@@ -1050,7 +1050,7 @@ async function loadResearch() {
   if (research) return;
   researchLoading = import('./research/research.js').then(({ createResearch }) => {
     researchError = '';
-    research = createResearch({ visitor, getKey: () => ai.apiKey, profile: () => ai.profile, newJobs, onSpend: addSpend, onFound: () => render(), showFound: () => { if (mobile) mobile.go('opportunities'); else goView('opportunities'); }, openKey: () => ai.openSettings('key'), onCompanies: () => setTimeout(() => reloadPulse().catch(() => {}), 1500) });
+    research = createResearch({ visitor, getKey: () => ai.claudeKey, profile: () => ai.profile, newJobs, onSpend: addSpend, onFound: () => render(), showFound: () => { if (mobile) mobile.go('opportunities'); else goView('opportunities'); }, openKey: () => ai.openSettings('claude'), onCompanies: () => setTimeout(() => reloadPulse().catch(() => {}), 1500) });
     if (!visitor) ownerSlot.replaceChildren(research.button);
     ownerDialogs.replaceChildren(research.dialog);
     return research.init();

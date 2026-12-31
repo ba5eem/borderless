@@ -10,6 +10,7 @@ import * as store from './store.js';
 import { skillsIn, SKILL_BY_KEY } from './skillwords.js';
 import { jobKey } from './tracker.js';
 import { download, tidy } from './documents.js';
+import { aiName } from './llm/providers.js';
 
 export const MAX_DRAFTS = 40;
 
@@ -154,7 +155,7 @@ export function createWorkspace(ctx) {
     const suggest = async () => {
       if (W.busy) return;
       const w = W;
-      w.busy = true; render(); say('Claude is comparing your résumé with the posting…');
+      w.busy = true; render(); say(aiName() + ' is comparing your résumé with the posting…');
       const claude = await import('./claude.js');
       let msg = '';
       try {
@@ -164,14 +165,14 @@ export function createWorkspace(ctx) {
       w.busy = false;
       if (W === w && dialog.open) { render(); say(msg); }
     };
-    const ai = !isResume ? null : !ctx.getKey() ? h('p', { class: 'mut hint' }, 'With your own Claude key (☰ More → ✦ Claude), Claude can also suggest lines.')
+    const ai = !isResume ? null : !ctx.getKey() ? h('p', { class: 'mut hint' }, 'With your own AI key (☰ More → ✦ AI), it can also suggest lines.')
       : h('div', { class: 'ws-ai' }, h('button', { class: 'sg', type: 'button', disabled: W.busy || !cur.text.trim() || !W.posting.trim(), title: 'Sends this résumé text and the posting to Anthropic with your own key (a few cents at most)', onclick: suggest }, W.busy ? 'Working…' : '✦ Suggest lines'),
         W.ai ? [h('ul', null, W.ai.suggestions.map((s, i) => h('li', null, s.before ? h('p', { class: 'was' }, s.before) : null, h('p', null, s.after), h('p', { class: 'mut' }, s.reason),
           h('button', { class: 'jb', type: 'button', onclick: () => {
             if (s.before && cur.text.includes(s.before)) { cur.text = cur.text.replace(s.before, () => s.after); W.ai.suggestions.splice(i, 1); keep(); render(); } else { insert(`${s.after}\n`); }
           } }, s.before ? 'Use this line' : 'Add this line')))),
         W.ai.missing.length ? h('p', { class: 'mut' }, `Asked for and not in your résumé: ${W.ai.missing.join(', ')}.`) : null,
-        h('p', { class: 'mut hint' }, `Written by Claude · $${W.ai.usd.toFixed(4)}. Keep only what is true.`)] : null);
+        h('p', { class: 'mut hint' }, `Written by ${aiName()} · $${W.ai.usd.toFixed(4)}. Keep only what is true.`)] : null);
 
     const tab = (k, t) => h('button', { class: 'sg sm' + (W.kind === k ? ' on' : ''), type: 'button', role: 'tab', 'aria-selected': String(W.kind === k), onclick: () => { W.kind = k; render(); } }, t);
     dialog.replaceChildren(
