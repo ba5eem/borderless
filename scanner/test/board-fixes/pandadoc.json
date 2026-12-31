@@ -1,0 +1,21 @@
+{
+ "company": "pandadoc",
+ "old": {
+  "platform": "greenhouse",
+  "token": "pandadoc"
+ },
+ "error": "HTTP 404 for https://boards-api.greenhouse.io/v1/boards/pandadoc/jobs?content=true",
+ "new": {
+  "platform": "ashby",
+  "token": "pandadoc"
+ },
+ "titles": [
+  "Principal Product Manager, Document Domain ",
+  "Principal Product Manager, Document Domain ",
+  "Senior Business Systems Analyst, GTM",
+  "Solution Partners Manager"
+ ],
+ "total": 4,
+ "recordedOn": "2026-12-31",
+ "run": "202612310507-1"
+}
