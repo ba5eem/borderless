@@ -1,0 +1,11 @@
+{
+  "repo": "ba5eem/borderless",
+  "owner": "ba5eem",
+  "site": "https://borderless.cyclebyte.dev",
+  "switchIssue": 270,
+  "usdPerRun": 3,
+  "usdPerMonth": 30,
+  "maxLookups": 8,
+  "minErrors": 3,
+  "maxBoardsPerStart": 10
+}

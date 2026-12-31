@@ -200,6 +200,7 @@ Set `DATABASE_URL` to a Postgres where the user can create databases to also run
 | [`data/`](data) | Source CSV, discovered job boards, company links (culture, feeds, HQ), hand-checked overrides and exclusions |
 | [`deploy/`](deploy/README.md) | Docker Compose, or systemd + Caddy on one server; backups and the restore drill |
 | [`docs/RELEASE.md`](docs/RELEASE.md) | The release checklist that keeps this README, the tour and the About, Privacy and Terms pages true |
+| [`docs/BOARD-LOOP.md`](docs/BOARD-LOOP.md) | The maintenance loop for failing job boards: how it works, its limits and its off switch |
 | [`PROJECT.md`](PROJECT.md) | Requirements, architecture and milestones |
 
 ## API

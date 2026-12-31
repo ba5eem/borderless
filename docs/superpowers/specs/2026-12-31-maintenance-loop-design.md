@@ -1,6 +1,7 @@
 # Maintenance loop: design
 
-Status: waiting for the owner's approval. Nothing here is built yet.
+Status: approved by the owner on 2026-12-31, not built yet. The smaller loop for failing job boards
+([`docs/BOARD-LOOP.md`](../../BOARD-LOOP.md)) comes first and shares its switch, budget and log.
 
 ## Intent
 
