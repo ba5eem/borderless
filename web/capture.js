@@ -1,11 +1,12 @@
-// A picture of what you picked, for a new issue (#287). Coordinates say little: windows differ in
-// size and pages change. The browser itself takes the picture, so it asks you first and shows that
-// the tab is shared until picking ends. Only this tab is accepted, only the part around each pick
-// is kept, and you see every picture before the issue is filed. Where a browser cannot do it
-// (phones, Firefox, Safari), you can add a picture of your own.
+// Pictures for a new issue (#287). Coordinates say little: windows differ in size and pages change.
+// Each pick gets a picture by itself, drawn from the page (redraw.js, #292). Here is the other way,
+// for when that is not exact enough: the browser takes it, after asking you to share this tab. Only
+// this tab is accepted and only the part around each pick is kept. You see every picture before the
+// issue is filed, and can add your own.
 
 export const MAX_PICTURES = 4;
-const MAX_W = 1600, MAX_CHARS = 1_300_000; // a data URL of about 1 MB
+export const MAX_W = 1600;
+const MAX_CHARS = 1_300_000; // a data URL of about 1 MB
 const MARGIN = 140, MIN_W = 720, MIN_H = 420;
 
 export const canCapture = () => typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getDisplayMedia && 'setCaptureHandleConfig' in navigator.mediaDevices;
@@ -22,7 +23,7 @@ export function cropFor(r, view) {
 }
 
 /** A canvas as a WebP (or JPEG) data URL small enough to send. */
-function encode(canvas) {
+export function encode(canvas) {
   let c = canvas;
   for (let i = 0; i < 5; i++) {
     let url = c.toDataURL('image/webp', 0.85);

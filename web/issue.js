@@ -2,10 +2,11 @@
 // files it as a GitHub issue with its own token (POST /api/issues, scanner/src/reports.js).
 // It opens from the More menu or with ⌥⇧I (Alt+Shift+I), and ⌘/Ctrl+Enter files it (#214).
 // "Pick on the page" attaches the parts of the page the issue is about (#213, picker.js), each with
-// a picture of it where the browser can take one (#287, capture.js). Once filed, the popup closes and a short notice slides in at the top right (#215).
+// a picture of it, made without asking (#287, #292, redraw.js). Once filed, the popup closes and a short notice slides in at the top right (#215).
 
 import { h } from './dom.js';
 import { startPicker, environment } from './picker.js';
+import { redraw } from './redraw.js';
 import { startCapture, canCapture, fromFile, MAX_PICTURES } from './capture.js';
 
 const KINDS = [['bug', 'Bug'], ['idea', 'Idea'], ['question', 'Question']];
@@ -64,9 +65,10 @@ export function createIssueForm(ctx) {
     const picture = (url, alt, remove) => h('figure', { class: 'pic' }, h('img', { src: url, alt }), h('button', { class: 'jb', type: 'button', 'aria-label': `Remove: ${alt}`, onclick: remove }, 'Remove picture'));
     const picks = h('div', { class: 'picks' },
       h('div', { class: 'row' },
-        h('button', { class: 'sg', type: 'button', title: `Point at the button, chart or area the issue is about (${PICK_SHORTCUT}). Optional.`, onclick: pick }, '◎ Pick on the page'),
+        h('button', { class: 'sg', type: 'button', title: `Point at the button, chart or area the issue is about (${PICK_SHORTCUT}). Optional.`, onclick: () => pick() }, '◎ Pick on the page'),
         h('kbd', { 'aria-hidden': 'true' }, PICK_SHORTCUT),
-        h('span', { class: 'mut hint' }, draft.picks.length ? `${draft.picks.length} picked` : canCapture() ? 'Optional: show which part of the page you mean. Your browser asks to share this tab, for a picture of it.' : 'Optional: show exactly which part of the page you mean.')),
+        h('span', { class: 'mut hint' }, draft.picks.length ? `${draft.picks.length} picked` : 'Optional: click a part or drag over an area. A picture of it is added to the issue.'),
+        canCapture() ? h('button', { class: 'lk', type: 'button', title: 'The usual picture is drawn from the page. This one is taken by the browser, which first asks to share this tab.', onclick: () => pick({ exact: true }) }, 'Exact screenshot') : null),
       draft.picks.length ? h('ol', { class: 'pick-list' }, draft.picks.map((p, i) => h('li', null,
         h('span', { class: 'pk' }, p.kind === 'area' ? `Area ${Math.round(p.rect.w)}×${Math.round(p.rect.h)}` : `${p.type}${p.label ? `: “${p.label}”` : ''}`),
         h('input', { class: 'inp sm', type: 'text', maxlength: 300, placeholder: 'What is wrong here? (optional)', 'aria-label': `Note for pick ${i + 1}`, value: p.note ?? '', oninput: (e) => { p.note = e.target.value; } }),
@@ -111,17 +113,18 @@ export function createIssueForm(ctx) {
   }
 
   // The popup steps aside while you pick, then comes back with what you picked.
-  // Your browser asks to share the tab first: saying no still lets you pick, without pictures.
+  // Each pick gets a picture drawn from the page. exact: your browser takes it, once you share the tab.
   let asking = false;
-  async function pick() {
+  async function pick({ exact = false } = {}) {
     if (asking) return;
     asking = true;
     let camera = null, note = '';
-    try { if (canCapture() && room() > 0) camera = await startCapture(); } catch (err) { note = err.message; }
+    if (exact) try { camera = await startCapture(); } catch (err) { note = err.message; }
+    camera ??= { grab: (rect) => redraw(rect), stop() {} };
     asking = false;
     if (dialog.open) dialog.close();
     const back = () => reopen(note);
-    startPicker({ picks: draft.picks, camera, maxShots: MAX_PICTURES - draft.pictures.length, done: (list) => { draft.picks = list; back(); }, cancel: back });
+    startPicker({ picks: draft.picks, camera, maxShots: MAX_PICTURES - draft.pictures.length, done: (list) => { draft.picks = list; if (list.some((p) => p.noShot)) note ||= 'A picture could not be made of every pick. Add one yourself if it helps.'; for (const p of list) delete p.noShot; back(); }, cancel: back });
   }
   function reopen(note = '') { draw(note, { picked: true }); if (!dialog.open) dialog.showModal(); }
 

@@ -66,7 +66,8 @@ dialog.add-app { width: min(520px, 96vw); }
 /* Résumés and letters (documents.js), the job workspace (workspace.js) and the applications
    timeline (timeline.js): #264, #267. */
 .docrow, .docpick { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; font-size: 12px; }
-.docpick select { max-width: 200px; }
+.docpick label { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; }
+.docpick select { min-width: 0; max-width: 320px; }
 ul.docs { list-style: none; margin: 0; padding: 0; }
 .doc { padding: 8px 0; border-top: 1px solid var(--line3); }
 .doc:first-child { border-top: 0; }

@@ -26,8 +26,10 @@ html.mb dialog.settings:not(.stats) .sform > section > h3.h:first-child { margin
 @supports (appearance: base-select) {
   select.se, select.inp, select.se::picker(select), select.inp::picker(select) { appearance: base-select; }
   select.se, select.inp { display: inline-flex; align-items: center; gap: 6px; min-height: 0; line-height: 1.2; border-radius: 0; }
+  /* A long choice stays inside its field, with the arrow over its end (#291). */
+  select.se, select.inp { overflow: hidden; white-space: nowrap; }
   select.inp { height: 30px; padding: 0 8px; }
-  select.se::picker-icon, select.inp::picker-icon { margin-left: auto; font-size: .7em; color: var(--mut); }
+  select.se::picker-icon, select.inp::picker-icon { margin-left: auto; font-size: .7em; color: var(--mut); position: sticky; right: 0; padding-left: 4px; background: var(--panel); box-shadow: 8px 0 var(--panel); }
   select.se::picker(select), select.inp::picker(select) {
     position-area: block-end span-inline-end; position-try-fallbacks: --picker-end, --picker-above; margin: 2px 0;
     max-height: min(320px, 45vh); overflow-y: auto; background: var(--panel); color: var(--fg); border: 1px solid var(--line2); border-radius: 0; padding: 2px 0; box-shadow: 0 8px 24px rgb(0 0 0 / .35);

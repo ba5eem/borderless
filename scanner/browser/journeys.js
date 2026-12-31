@@ -335,21 +335,19 @@ journey('new issue: the shortcut opens it, a pick on the page goes with it, Ctrl
   clean(problems, NO_CAMERA);
 });
 
-journey('new issue: a pick brings a picture of what was picked, and the issue shows it (#287)', async () => {
-  // Sharing a tab needs the whole browser, not the headless shell; the flag presses "Share" for us.
-  const full = await loadPlaywright().chromium.launch({ channel: 'chromium', args: ['--auto-accept-this-tab-capture'] });
-  try {
-    const { page, problems } = await openApp(full, fx.base, { kv: RETURNING, cookie: await fx.ownerCookie() });
-    page.setDefaultTimeout(10_000);
+journey('new issue: a pick brings a picture of what was picked, and the issue shows it without asking anything (#287, #292)', async () => {
+  {
+    const { page, problems } = await app({ kv: RETURNING, cookie: await fx.ownerCookie() });
+    await page.evaluate(() => { navigator.mediaDevices.getDisplayMedia = () => { throw new Error('asked to share the tab'); }; });
     await page.locator('tbody th button.rn').first().waitFor();
     await signedIn(page);
     await page.keyboard.press('Alt+Shift+KeyI');
     const d = page.getByRole('dialog', { name: 'New issue' });
     await d.locator('#is-title').fill('This row looks wrong');
-    await d.getByRole('button', { name: '◎ Pick on the page' }).click();
+    await page.keyboard.press('Alt+Shift+KeyP');
     const bar = page.getByRole('toolbar', { name: 'Pick parts of the page' });
     await bar.waitFor();
-    const box = await page.locator('tbody th button.rn', { hasText: 'Northwind Remote' }).boundingBox();
+    const box = await until(() => page.locator('tbody th button.rn', { hasText: 'Northwind Remote' }).boundingBox(), 'the row on screen'); // the list may be redrawing
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
     await bar.getByRole('button', { name: 'Done' }).click();
     // The picture of the pick (#287): the row and what is around it, not the picking tools.
@@ -374,8 +372,109 @@ journey('new issue: a pick brings a picture of what was picked, and the issue sh
     const got = await fetch(address);
     assert.equal(got.status, 200);
     assert.equal(got.headers.get('content-type'), 'image/webp');
+    clean(problems);
+  }
+});
+
+journey('new issue: an exact screenshot, taken by the browser once the tab is shared (#287)', async () => {
+  // Sharing a tab needs the whole browser, not the headless shell; the flag presses "Share" for us.
+  const full = await loadPlaywright().chromium.launch({ channel: 'chromium', args: ['--auto-accept-this-tab-capture'] });
+  try {
+    const { page, problems } = await openApp(full, fx.base, { kv: RETURNING, cookie: await fx.ownerCookie() });
+    page.setDefaultTimeout(10_000);
+    await page.locator('tbody th button.rn').first().waitFor();
+    await signedIn(page);
+    await page.keyboard.press('Alt+Shift+KeyI');
+    const d = page.getByRole('dialog', { name: 'New issue' });
+    await d.locator('#is-title').fill('This row looks wrong');
+    await d.getByRole('button', { name: 'Exact screenshot' }).click();
+    const bar = page.getByRole('toolbar', { name: 'Pick parts of the page' });
+    await bar.waitFor();
+    const box = await until(() => page.locator('tbody th button.rn', { hasText: 'Northwind Remote' }).boundingBox(), 'the row on screen'); // the list may be redrawing
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await bar.getByRole('button', { name: 'Done' }).click();
+    // The picture of the pick (#287): the row and what is around it, not the picking tools.
+    const shot = d.getByRole('img', { name: 'Picture of pick 1' });
+    await shot.waitFor();
+    const seen = await shot.evaluate(async (img) => {
+      await img.decode();
+      const c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight;
+      const g = c.getContext('2d'); g.drawImage(img, 0, 0);
+      const colours = new Set(), d = g.getImageData(0, 0, c.width, c.height).data;
+      for (let i = 0; i < d.length; i += 4 * 97) colours.add(`${d[i] >> 4},${d[i + 1] >> 4},${d[i + 2] >> 4}`);
+      return { w: c.width, h: c.height, colours: colours.size };
+    });
+    assert.ok(seen.w >= 700 && seen.h >= 400 && seen.colours > 20, `a picture of the page, not a blank one: ${JSON.stringify(seen)}`);
+    if (shots) { fs.mkdirSync(shots, { recursive: true }); fs.writeFileSync(path.join(shots, 'pick-exact.webp'), Buffer.from((await shot.getAttribute('src')).split(',')[1], 'base64')); }
+    const n = fx.filed.length;
+    await d.locator('#is-title').press('Control+Enter');
+    await page.locator('.toast', { hasText: /Filed as #/ }).waitFor();
+    const issue = fx.filed[n];
+    const [, address] = /!\[Picture of pick 1\]\((http[^)]+\/api\/issue-pictures\/[0-9a-f]{32})\)/.exec(issue.body) ?? [];
+    assert.ok(address?.startsWith(fx.base), 'the issue shows the picture from this server');
+    const got = await fetch(address);
+    assert.equal(got.status, 200);
+    assert.equal(got.headers.get('content-type'), 'image/webp');
     clean(problems, NO_CAMERA);
   } finally { await full.close(); }
+});
+
+journey('pictures of picks: over a popup, a dragged area, and in the phone layout (#292)', async () => {
+  const cookie = await fx.ownerCookie();
+  const { page, problems } = await app({ kv: RETURNING, cookie });
+  await page.locator('tbody th button.rn').first().waitFor();
+  await signedIn(page);
+  /** A picture's size and how many colours it has: a blank one has one. */
+  const look = (img) => img.evaluate(async (el) => {
+    await el.decode();
+    const c = document.createElement('canvas'); c.width = el.naturalWidth; c.height = el.naturalHeight;
+    const g = c.getContext('2d'); g.drawImage(el, 0, 0);
+    const n = new Map(), d = g.getImageData(0, 0, c.width, c.height).data;
+    for (let i = 0; i < d.length; i += 4 * 31) { const k = `${d[i] >> 4},${d[i + 1] >> 4},${d[i + 2] >> 4}`; n.set(k, (n.get(k) ?? 0) + 1); }
+    return { w: c.width, h: c.height, colours: n.size };
+  });
+  const keep = async (img, name) => { if (shots) { fs.mkdirSync(shots, { recursive: true }); fs.writeFileSync(path.join(shots, name), Buffer.from((await img.getAttribute('src')).split(',')[1], 'base64')); } };
+  await page.locator('button.area', { hasText: 'Applications' }).click();
+  await page.getByRole('button', { name: /Résumés & letters/ }).click();
+  await page.getByRole('heading', { name: 'Résumés and cover letters' }).waitFor();
+  await page.keyboard.press('Alt+Shift+KeyP');
+  const bar = page.getByRole('toolbar', { name: 'Pick parts of the page' });
+  await bar.waitFor();
+  await page.mouse.move(500, 200); await page.mouse.down(); await page.mouse.move(900, 420, { steps: 4 }); await page.mouse.up();
+  await bar.getByText('1 picked').waitFor();
+  await page.keyboard.press('Enter');
+  const d = page.getByRole('dialog', { name: 'New issue' }), shot = d.getByRole('img', { name: 'Picture of pick 1' });
+  await shot.waitFor();
+  assert.ok((await look(shot)).colours > 8, 'the popup is in the picture');
+  await keep(shot, 'pick-popup.webp');
+  clean(problems);
+  const phone = await app({ kv: RETURNING, cookie, width: 390, height: 844 });
+  await phone.page.locator('button.mxr').first().waitFor();
+  await until(async () => { await phone.page.keyboard.press('Alt+Shift+KeyP'); return phone.page.getByRole('toolbar', { name: 'Pick parts of the page' }).isVisible(); }, 'picking on the phone');
+  await phone.page.mouse.click(120, 400);
+  await phone.page.keyboard.press('Enter');
+  const small = phone.page.getByRole('dialog', { name: 'New issue' }).getByRole('img', { name: 'Picture of pick 1' });
+  await small.waitFor();
+  assert.ok((await look(small)).colours > 8, 'the phone layout is in the picture');
+  await keep(small, 'pick-phone.webp');
+  clean(phone.problems);
+});
+
+journey('a long résumé name stays in its field on an application (#291)', async () => {
+  const name = 'Jordan_Sample_Resume_Full_Stack_Engineer_With_A_Long_Name.pdf';
+  const doc = { id: 'd1', name, kind: 'resume', type: 'application/pdf', size: 9, text: 'x', addedAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z' };
+  const jobs = { a: { key: 'a', title: 'Founding engineer', companyName: 'Co', appliedAt: '2026-12-01T09:00:00Z', prepMs: 0, docs: { resume: 'd1' }, events: [{ type: 'submitted', at: '2026-12-01T09:00:00Z' }] } };
+  const { page, problems } = await app({ kv: { ...RETURNING, documents: { d1: doc }, tracker: { jobs, opens: [], browse: {}, applyFix: { at: '2026-01-01', keys: [], done: true, ordered: true } } } });
+  await page.locator('button.area', { hasText: 'Applications' }).click();
+  await page.getByRole('tab', { name: 'Submitted 1' }).click();
+  const field = page.getByRole('combobox', { name: 'Résumé for Founding engineer' });
+  assert.equal(await field.getAttribute('title'), name);
+  // What the field paints past its own box would lie over the next label: it paints nothing there.
+  assert.notEqual(await field.evaluate((e) => getComputedStyle(e).overflowX), 'visible');
+  const a = await field.boundingBox(), b = await page.locator('.docpick label', { hasText: 'Cover letter' }).boundingBox();
+  assert.ok(a.x + a.width <= b.x || a.y + a.height <= b.y, 'beside or above the next field, not over it');
+  if (shots) await page.locator('.arow-app').screenshot({ path: path.join(shots, 'docpick.png') });
+  clean(problems);
 });
 
 journey('a company whose open roles are all in an office says so, instead of an empty list (#223)', async () => {
