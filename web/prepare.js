@@ -59,8 +59,8 @@ const profileIsTechnical = (profile, top) => /^(swe|cloudadm|sysadmin|sa|qa|test
 
 const cache = new Map(); // company id → Claude's ideas, for this visit
 
-/** The section's content. ctx: { profile, getKey() }. */
-export function prepareBlock(c, d, { profile, getKey = () => '' } = {}) {
+/** The section's content. ctx: { profile, getKey(), addSpend(usd) }. */
+export function prepareBlock(c, d, { profile, getKey = () => '', addSpend = () => {} } = {}) {
   const ideas = prepIdeas(c, d, profile);
   const out = h('div', { class: 'prep-ai', 'aria-live': 'polite' });
   const list = (rows) => h('ul', { class: 'prep' }, rows.map((x) => h('li', null, h('strong', null, x.title), h('span', null, ' ', x.text), x.url ? [' ', ext(x.url, `${x.link} ↗`)] : null)));
@@ -73,8 +73,9 @@ export function prepareBlock(c, d, { profile, getKey = () => '' } = {}) {
     const claude = await import('./claude.js');
     try {
       const r = await claude.prepareIdeas(await claude.makeClient(key), profile, { company: c.name, roles: (d?.open ?? []).slice(0, 40).map((j) => j.title), stack: c.tech ?? [], news: (d?.news ?? []).slice(0, 5).map((n) => n.title) });
+      addSpend(r.usd);
       cache.set(c.id, r); show(r);
-    } catch (err) { out.replaceChildren(h('p', { class: 'mut' }, redact((await claude.describeError(err)).text, [key]))); } finally { btn.disabled = false; }
+    } catch (err) { if (err?.usd) addSpend(err.usd); out.replaceChildren(h('p', { class: 'mut' }, redact((await claude.describeError(err)).text, [key]))); } finally { btn.disabled = false; }
   } }, `✦ Ideas from ${aiName()}`) : null;
   return h('div', null, list(ideas), btn, out);
 }

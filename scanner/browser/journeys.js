@@ -1016,6 +1016,45 @@ journey('an article’s summary: no stray word, and a key deleted meanwhile stay
   clean(problems, { errors: [/status of 400/] });
 });
 
+journey('article summaries and Ideas count in the month’s spend, on desktop and phone, also when an answer is no use', async () => {
+  for (const size of [{}, { width: 390, height: 844 }]) {
+    const { page, context, problems } = await app({ ...size, kv: { ...RETURNING, settings: { keyMode: 'device', apiKey: 'sk-ant-test-0000' } } });
+    await context.route(/\/api\/companies\/[a-z-]+$/, async (route) => {
+      const r = await route.fetch(), body = await r.json();
+      return route.fulfill({ response: r, json: { ...body, news: [{ title: 'We opened an office', url: 'https://news.example.test/office', day: '2026-12-10', approx: false }] } });
+    });
+    let refuse = false;
+    await context.route('https://api.anthropic.com/**', async (route) => {
+      const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
+      if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+      const { model } = route.request().postDataJSON();
+      const said = { summary: 'An office opened.', points: [], fetched: true, ideas: [{ title: 'Read their handbook', text: 'It is public.' }] };
+      return route.fulfill({ status: 200, headers, contentType: 'application/json', body: JSON.stringify({ id: 'm', type: 'message', role: 'assistant', model, stop_reason: refuse ? 'refusal' : 'end_turn', usage: { input_tokens: 50_000, output_tokens: 0 }, content: [{ type: 'text', text: JSON.stringify(said) }] }) });
+    });
+    const spent = () => page.evaluate(async () => Object.values((await (await import('/store.js')).get('kv', 'spend')) ?? {}).reduce((a, b) => a + b, 0));
+    const reaches = (n, what) => until(async () => Math.abs((await spent()) - n) < 1e-9, `${what}: $${n}`);
+    let at = page;
+    if (size.width) { await page.locator('[data-co]:visible', { hasText: 'Northwind Remote' }).first().click(); at = page.getByRole('dialog', { name: 'Company profile' }); } else { await pick(page, 'Northwind Remote'); at = aside(page); }
+    // Haiku for the summary (50,000 tokens at $0.10 a million), Sonnet for the ideas (at $2).
+    const sum = at.getByRole('button', { name: '✦ Summary' }).first();
+    await sum.click();
+    await at.getByText('Summary by Claude · $0.0050').waitFor();
+    await reaches(0.005, 'the summary');
+    await sum.click(); await sum.click();
+    await at.getByText('Summary by Claude · $0.0050').waitFor();
+    refuse = true;
+    const ideas = at.getByRole('button', { name: '✦ Ideas from Claude' });
+    await ideas.click();
+    await reaches(0.105, 'a refused answer is paid for too, and a summary opened again is not');
+    refuse = false;
+    await until(async () => ideas.isEnabled(), 'ready for another try');
+    await ideas.click();
+    await at.getByText('Read their handbook').waitFor();
+    await reaches(0.205, 'the ideas');
+    clean(problems);
+  }
+});
+
 journey('Opportunities: roles you hid can be shown, and hidden again (#316)', async () => {
   const { page, problems } = await app({ kv: RETURNING });
   await page.locator('button.area', { hasText: 'Opportunities' }).click();
