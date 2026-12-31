@@ -262,7 +262,7 @@ export function createOpportunities(ctx) {
     const notes = [
       whereNote(ctx.ai.profile, where.hidden) ? h('span', null, whereNote(ctx.ai.profile, where.hidden), ' ') : null,
       seen.off || O.showOff ? h('span', null, O.showOff ? ' Showing roles outside your level or languages. ' : ` ${num(seen.off)} outside your level or languages, hidden. `, h('button', { class: 'lk', type: 'button', onclick: () => { O.showOff = !O.showOff; paint(); } }, O.showOff ? 'Hide them' : 'Show them')) : null,
-      seen.hidden ? h('span', null, ` ${num(seen.hidden)} you hid or reported, hidden. `, h('button', { class: 'lk', type: 'button', onclick: () => { O.showHidden = true; paint(); } }, 'Show them')) : null,
+      seen.hidden || O.showHidden ? h('span', null, O.showHidden ? ' Showing roles you hid or reported. ' : ` ${num(seen.hidden)} you hid or reported, hidden. `, h('button', { class: 'lk', type: 'button', onclick: () => { O.showHidden = !O.showHidden; paint(); } }, O.showHidden ? 'Hide them' : 'Show them')) : null,
     ].filter(Boolean);
     body.replaceChildren(...[
       res.empty.length ? h('div', { class: 'opp-emp' }, h('div', { class: 'lbl' }, `Employers named “${O.q.trim()}” with no matching roles`), res.empty.slice(0, 12).map(emptyEmployer)) : null,

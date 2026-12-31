@@ -7,6 +7,7 @@ import { h, ext, fmtDay, safeUrl } from './dom.js';
 import { CATEGORIES } from './categories.js';
 import { skillsIn, SKILLS, SKILL_BY_KEY } from './skillwords.js';
 import { aiName, sentTo } from './llm/providers.js';
+import { redact } from './redact.js';
 
 const CAT_LABEL = Object.fromEntries(CATEGORIES.map((c) => [c.key, c.label]));
 
@@ -66,12 +67,14 @@ export function prepareBlock(c, d, { profile, getKey = () => '' } = {}) {
   const show = (r) => out.replaceChildren(h('div', { class: 'lbl' }, `From ${aiName()}`), list(r.ideas), h('p', { class: 'mut note' }, `Written by ${aiName()} from this company’s open roles, news titles and your profile · $${r.usd.toFixed(4)}. Check any fact before you use it.`));
   if (cache.has(c.id)) show(cache.get(c.id));
   const btn = getKey() ? h('button', { class: 'sg sm', type: 'button', title: `Sends this company’s role titles, stack and news titles with your profile to ${sentTo()}, with your own key (about $0.01)`, onclick: async () => {
+    const key = getKey(); // read once: it can go while the answer is on its way (#315)
+    if (!key) { out.replaceChildren(h('p', { class: 'mut' }, 'Add your AI key first: ☰ More → ✦ AI.')); return; }
     btn.disabled = true; out.replaceChildren(h('p', { class: 'mut' }, 'Thinking about it…'));
     const claude = await import('./claude.js');
     try {
-      const r = await claude.prepareIdeas(await claude.makeClient(getKey()), profile, { company: c.name, roles: (d?.open ?? []).slice(0, 40).map((j) => j.title), stack: c.tech ?? [], news: (d?.news ?? []).slice(0, 5).map((n) => n.title) });
+      const r = await claude.prepareIdeas(await claude.makeClient(key), profile, { company: c.name, roles: (d?.open ?? []).slice(0, 40).map((j) => j.title), stack: c.tech ?? [], news: (d?.news ?? []).slice(0, 5).map((n) => n.title) });
       cache.set(c.id, r); show(r);
-    } catch (err) { out.replaceChildren(h('p', { class: 'mut' }, String((await claude.describeError(err)).text).split(getKey()).join('[key]'))); } finally { btn.disabled = false; }
+    } catch (err) { out.replaceChildren(h('p', { class: 'mut' }, redact((await claude.describeError(err)).text, [key]))); } finally { btn.disabled = false; }
   } }, `✦ Ideas from ${aiName()}`) : null;
   return h('div', null, list(ideas), btn, out);
 }

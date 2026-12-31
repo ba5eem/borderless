@@ -6,7 +6,7 @@ import * as store from './store.js';
 import * as vault from './vault.js';
 import { DEFAULT_PROFILE, eligibility, profileHash, passesCodeFilter, upgradeProfile } from './filters.js';
 import { createMatches } from './matches.js';
-import { loadOpen, shortlistPlan, plan as makePlan, run as runPlan, labelKey, fitKey, loadServerLabels, uploadLabels as sendLabels } from './run.js';
+import { loadOpen, shortlistPlan, plan as makePlan, run as runPlan, recordSpend, labelKey, fitKey, loadServerLabels, uploadLabels as sendLabels } from './run.js';
 import { makeClient, testKey, describeError, useProvider } from './claude.js';
 import { PROVIDERS, ANTHROPIC, NO_KEY, aiName, sentTo, isClaude } from './llm/providers.js';
 import { providerPicker } from './llm/settings.js';
@@ -182,6 +182,12 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
     const r = await sendLabels(local, A.open, A.serverLabels);
     if (r.received) await mergeServerLabels();
     return r;
+  }
+
+  /** Counts what a feature outside this file cost (#317): in the store, in the bar and in ✦ Settings. */
+  async function addSpend(usd) {
+    try { A.spend = await recordSpend(usd); } catch (err) { console.warn('Saving the spend:', err); return; }
+    renderBar();
   }
 
   async function start() {
@@ -406,7 +412,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
     get apiKey() { return A.apiKey; },
     /** The Claude key even when another service is in use, for what only Claude can do (job-board search, article summaries). */
     get claudeKey() { return A.claudeKey; },
-    updateProfile, labelOf, fitOf,
+    updateProfile, labelOf, fitOf, addSpend,
     /** Read-only view of the roles and Claude results, for the mobile layout. */
     get data() {
       return { open: A.ready ? A.open : null, candidates: A.candidates, error: A.status === 'error' ? A.message : '', lastVisit: A.lastVisit, status: A.status, hasKey: !!A.apiKey, summary: A.open ? summary() : '' };

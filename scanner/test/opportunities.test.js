@@ -10,6 +10,7 @@ import { loadBriefs, linkOf, briefOf, resolveLink, lookupFailed, resetBriefs } f
 import { issueDraft } from '../../web/report.js';
 import { whereReason, staleFits, postingFacts, preferenceReasons, contradictions, matchState, labelSource } from '../../web/explain.js';
 import { shortlistPlan, labelKey, fitKey } from '../../web/run.js';
+import { setActive } from '../../web/llm/providers.js';
 import { DEFAULT_PROFILE } from '../../web/filters.js';
 
 // ---------- fixture ----------
@@ -217,6 +218,9 @@ test('scoring a shortlist shows its models and cost first and covers only those 
   assert.equal(p.needsConfirm, true);
   assert.deepEqual(p.models, { labels: 'claude-haiku-5-5', fits: 'claude-sonnet-5-5' });
   assert.ok(p.est.total > 0 && p.est.fits > 0);
+  // Another service: the models that will run are the ones named (#316).
+  setActive({ provider: 'openai', fast: 'small-one', strong: 'big-one' });
+  try { assert.deepEqual(shortlistPlan({ list: open.slice(0, 3), profile: de, profHash: 'pf', labels, fits }).models, { labels: 'small-one', fits: 'big-one' }); } finally { setActive(null); }
 });
 
 test('no résumé, profile or model output goes into a public report or the server lookups', async () => {

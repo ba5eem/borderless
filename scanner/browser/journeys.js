@@ -976,6 +976,59 @@ journey('Customize résumé: one press, up to three scored rounds, as Word or PD
   assert.equal(asked.length, n);
   assert.ok(!toServer.some((b) => /Jordan|sk-ant/.test(b)), 'the résumé and key stay away from Borderless');
   assert.equal(await page.getByRole('button', { name: /leve/ }).count(), 0);
+  // What it cost is in ✦ Settings without a reload (#317).
+  await page.keyboard.press('Escape');
+  await page.locator('.runbar').getByRole('button', { name: /^✦/ }).click();
+  assert.match(await page.locator('dialog[open] .spend').innerText(), /^\d{4}-\d\d\s+\$0\.\d*[1-9]/);
+  clean(problems);
+});
+
+journey('an article’s summary: no stray word, and a key deleted meanwhile stays out of the message (#315, #316)', async () => {
+  const { page, context, problems } = await app();
+  const KEY = 'sk-other-shape-0123456789';
+  let fail = false;
+  await context.route('https://api.anthropic.com/**', async (route) => {
+    const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+    if (fail) return route.fulfill({ status: 400, headers, contentType: 'application/json', body: JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: `No luck with ${KEY} today` } }) });
+    return route.fulfill({ status: 200, headers, contentType: 'application/json', body: JSON.stringify({ id: 'm', type: 'message', role: 'assistant', model: 'claude-haiku-5-5', stop_reason: 'end_turn', usage: { input_tokens: 10, output_tokens: 10 }, content: [{ type: 'text', text: JSON.stringify({ summary: 'Acme opened an office.', points: [], fetched: true }) }] }) });
+  });
+  // The key is there when the button is pressed and gone right after.
+  const ask = (n) => page.evaluate(async ([key, n]) => {
+    const { summaryControl } = await import('/summary.js');
+    let has = true;
+    const el = summaryControl({ url: `https://news.example.test/${n}`, title: 'News', company: 'Acme' }, { getKey: () => (has ? key : '') });
+    document.body.append(el);
+    const btn = el.querySelector('button');
+    btn.click(); has = false;
+    while (btn.disabled) await new Promise((r) => setTimeout(r, 20));
+    const text = el.querySelector('.asum').textContent;
+    btn.click(); btn.click(); // closed and opened again, without a key
+    return [text, el.querySelector('.asum').textContent];
+  }, [KEY, n]);
+  const [text, again] = await ask(1);
+  assert.match(text, /^Acme opened an office\.Summary by Claude · \$/);
+  assert.equal(again, text, 'one made before needs no key');
+  fail = true;
+  const [message, later] = await ask(2);
+  assert.match(message, /No luck with \[redacted\] today/);
+  assert.match(later, /^Add your Claude key first/);
+  clean(problems, { errors: [/status of 400/] });
+});
+
+journey('Opportunities: roles you hid can be shown, and hidden again (#316)', async () => {
+  const { page, problems } = await app({ kv: RETURNING });
+  await page.locator('button.area', { hasText: 'Opportunities' }).click();
+  const count = async () => Number((await page.locator('.opp-count strong').textContent()).replace(/\D/g, ''));
+  await page.getByRole('button', { name: 'Hide', exact: true }).first().waitFor();
+  const all = await count();
+  await page.getByRole('button', { name: 'Hide', exact: true }).first().click();
+  await until(async () => (await count()) === all - 1, 'one fewer');
+  const note = page.locator('span', { hasText: 'you hid or reported' }).last();
+  await note.getByRole('button', { name: 'Show them' }).click();
+  await until(async () => (await count()) === all, 'shown again');
+  await note.getByRole('button', { name: 'Hide them' }).click();
+  await until(async () => (await count()) === all - 1, 'hidden again');
   clean(problems);
 });
 

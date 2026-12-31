@@ -1036,13 +1036,8 @@ function restoreView() {
   el?.focus({ preventScroll: true });
 }
 
-/** Adds a HiringCafe search's cost to this month's Claude spend (✦ Settings → Spend). */
-async function addSpend(usdAmount) {
-  const m = new Date().toISOString().slice(0, 7);
-  const s = (await store.get('kv', 'spend').catch(() => null)) ?? {};
-  s[m] = (s[m] ?? 0) + usdAmount;
-  await store.put('kv', 'spend', s).catch(() => {});
-}
+/** Adds what a search or a letter cost to this month's AI spend (✦ Settings → Spend). */
+const addSpend = (usdAmount) => ai?.addSpend(usdAmount);
 
 const motive = motivationLine();
 

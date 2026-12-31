@@ -287,6 +287,16 @@ test('a pre-upgrade and a current backup round-trip with watchlist, layout, sear
   assert.deepEqual(again.kv.tracker.jobs, out.kv.tracker.jobs);
 });
 
+test('costs that arrive together all count in this month’s spend (#317)', async () => {
+  const { recordSpend } = await import('../../web/run.js');
+  const now = new Date('2026-12-31T00:00:00Z');
+  const got = await Promise.all([1, 2, 4].map((n) => recordSpend(n, now)));
+  assert.deepEqual(kv().get('spend'), { '2026-12': 7 });
+  assert.deepEqual(got.map((s) => s['2026-12']).sort(), [1, 3, 7], 'each one hears the total so far');
+  await recordSpend(1, new Date('2027-01-01T00:00:00Z'));
+  assert.deepEqual(kv().get('spend'), { '2026-12': 7, '2027-01': 1 });
+});
+
 test('a damaged backup, or one that fails while writing, leaves everything as it was', async () => {
   const store = await tab('store.js');
   await store.put('kv', 'mine', { watch: { 1: true } });
