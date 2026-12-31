@@ -26,7 +26,7 @@ enum Launch {
     }
 
     /// Opens the screen named by -screen, before the data loads.
-    static func apply(_ store: AppStore) {
+    @MainActor static func apply(_ store: AppStore) {
         let a = ProcessInfo.processInfo.arguments
         guard let i = a.firstIndex(of: "-screen"), i + 1 < a.count else { return }
         let v = a[i + 1]
@@ -36,7 +36,7 @@ enum Launch {
     }
 
     /// For the screenshot script and the UI tests: called once the data is on screen.
-    static func ready(_ store: AppStore) {
+    @MainActor static func ready(_ store: AppStore) {
         guard has("-screen") else { return }
         // Say the data is on screen, so it need not guess a wait.
         if store.pulse != nil, store.rolesReady, let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {

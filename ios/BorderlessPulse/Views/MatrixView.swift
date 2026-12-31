@@ -7,7 +7,7 @@ struct MatrixView: View {
     var body: some View {
         @Bindable var store = store
         let L = store.filtered
-        let P = store.pulse!, tm = store.trackMonth
+        let P = store.pulse ?? .empty, tm = store.trackMonth
         GeometryReader { geo in
             let nameW = max(92, (geo.size.width - 2 * T.pad) * 0.31)
             ScrollView {

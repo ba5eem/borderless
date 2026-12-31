@@ -19,6 +19,11 @@ struct WhereFilter: Codable, Equatable {
 
 /// The person's side of matching (web/filters.js DEFAULT_PROFILE), kept on this device.
 struct Profile: Codable, Equatable {
+    /// "Swift, Go" as typed in Settings, as the words to match on.
+    static func words(_ text: String) -> [String] {
+        text.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty }
+    }
+
     var stack: [String] = []
     var categories: [String] = []
     var include: [String] = []

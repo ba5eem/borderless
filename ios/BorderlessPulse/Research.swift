@@ -7,7 +7,7 @@ import Observation
 /// itself is a Claude Messages call made from this phone with your own key, through Anthropic's
 /// MCP connector. The Claude key goes only to Anthropic; nothing secret is sent to Borderless.
 /// Providers that need a bearer token are skipped here: their tokens live in the web app.
-@Observable
+@MainActor @Observable
 final class Research {
     struct Ticket: Decodable { let runId: String; let id: String; let name: String; let url: String; let tools: [String]; let authKind: String?; let searchTerms: [String] }
     struct Tickets: Decodable { let tickets: [Ticket]; let skipped: [Skip] }
@@ -52,7 +52,7 @@ final class Research {
         return data
     }
 
-    @MainActor func run(account: Account, profile: Profile) async {
+    func run(account: Account, profile: Profile) async {
         guard account.isAdmin, !running else { return }
         guard let key = Keychain.get("claude-api-key") else { note = "Add your Claude API key above first."; return }
         running = true; cancelled = false; errors = []; note = "Getting run tickets…"
@@ -128,7 +128,7 @@ final class Research {
             "max_tokens": 16000,
             "mcp_servers": [["type": "url", "url": t.url, "name": "jobs"]],
             "tools": [["type": "mcp_toolset", "mcp_server_name": "jobs", "default_config": ["enabled": false],
-                       "configs": Dictionary(uniqueKeysWithValues: t.tools.map { ($0, ["enabled": true]) })]],
+                       "configs": Self.toolConfigs(t.tools)]],
             "system": [["type": "text", "text": Self.system, "cache_control": ["type": "ephemeral"]]],
             "output_config": ["effort": "low", "format": ["type": "json_schema", "schema": Self.schema]],
         ]
@@ -172,9 +172,14 @@ final class Research {
         return out
     }
 
+    /// Each tool switched on, once: a name listed twice must not stop the app (#320).
+    nonisolated static func toolConfigs(_ tools: [String]) -> [String: [String: Bool]] {
+        Dictionary(tools.map { ($0, ["enabled": true]) }, uniquingKeysWith: { a, _ in a })
+    }
+
     // MARK: Normalizing, as in research.js
 
-    static func canonicalUrl(_ s: String) -> String? {
+    nonisolated static func canonicalUrl(_ s: String) -> String? {
         guard var c = URLComponents(string: s), let scheme = c.scheme?.lowercased(), scheme == "http" || scheme == "https" else { return nil }
         c.fragment = nil
         c.host = c.host?.lowercased()
@@ -187,7 +192,7 @@ final class Research {
     }
 
     /// worldwide, us or unverified; nil when the role is dropped (expired, unpaid, hybrid, onsite, elsewhere).
-    static func classify(_ j: Job, _ profile: Profile) -> String? {
+    nonisolated static func classify(_ j: Job, _ profile: Profile) -> String? {
         if j.expired || !j.paid || j.workplace == "hybrid" || j.workplace == "onsite" { return nil }
         let anywhere = ["worldwide", "anywhere", "global", "all countries", "any country", "remote"]
         let us = ["us", "usa", "u.s.", "u.s.a.", "united states", "united states of america"]
@@ -201,7 +206,7 @@ final class Research {
         return j.worldwide ? "worldwide" : "unverified"
     }
 
-    static func defaultSearches(_ p: Profile) -> [String] {
+    nonisolated static func defaultSearches(_ p: Profile) -> [String] {
         let cats = p.categories.prefix(3).map { "remote \($0.replacingOccurrences(of: "_", with: " "))".lowercased() }
         if !cats.isEmpty { return Array(cats) }
         let stack = p.stack.prefix(2)

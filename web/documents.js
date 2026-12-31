@@ -14,6 +14,7 @@
 import { h, fmtDay } from './dom.js';
 import * as store from './store.js';
 import { toast } from './issue.js';
+import { redact } from './redact.js';
 
 export const MAX_FILE = 4 * 1024 * 1024;
 export const MAX_DOCS = 1000;
@@ -178,21 +179,23 @@ export function createDocuments({ tracker, getKey = () => '', addSpend = () => {
     else download(/\.\w+$/.test(d.name) ? d.name : `${d.name}.txt`, d.text ?? '');
   }
   /** Has Claude read a PDF's text and keeps it. → what it cost */
-  async function readText(d, claude, opts) {
+  async function readText(d, claude, opts, key = getKey()) {
+    if (!key) throw new Error('Add your Claude key first: ☰ More → ✦ AI.');
     const f = await store.get('kv', fileKey(d.id));
     if (!f?.data) throw new Error(`The file of ${d.name} is not here any more.`);
-    const r = await claude.readPdf(await claude.makeClient(getKey(), 'anthropic'), f.data, opts);
+    const r = await claude.readPdf(await claude.makeClient(key, 'anthropic'), f.data, opts);
     addSpend(r.usd);
     await patch(d.id, { text: tidy(r.text), textFrom: 'claude' });
     return r.usd;
   }
   async function readPdf(d) {
+    const key = getKey(); // read once: it can go while Claude is reading (#315)
     const claude = await import('./claude.js');
     note = `Claude is reading ${d.name}…`; render();
     try {
-      const usd = await readText(d, claude);
+      const usd = await readText(d, claude, undefined, key);
       note = `Read by Claude ($${usd.toFixed(4)}). Check it against the file.`; render();
-    } catch (err) { note = String((await claude.describeError(err)).text).split(getKey()).join('[key]'); render(); }
+    } catch (err) { note = redact((await claude.describeError(err)).text, [key]); render(); }
   }
 
   /** Word and PDF for a résumé made here, else the one file there is. */

@@ -13,6 +13,8 @@ What it does:
     row's remote scope gives another worldwide status, the row's wins, with its quoted hiring rule as
     the evidence. Everything else stays as it is.
   - A row that matches none is added as a company, with the quoted hiring rule as its evidence.
+    A row that is not Verified, or does not settle where the company hires from, sets no status and
+    gives no evidence; a Rejected or Not remote row is left out (#321).
     Find its job board with `node src/cli.js discover --only <the new ids, printed on stderr>`.
 """
 import copy, csv, json, os, re, sys
@@ -76,6 +78,8 @@ def own_page(r):
 def quote_rule(c, r):
     """Puts the quoted hiring rule and where it was read on the evidence apply_status wrote."""
     wh = c["worldwide_hiring"]
+    if not wh["evidence"]:
+        return
     e = wh["evidence"][0]
     e.update({"url": r["Hiring rule source"] or e["url"], "region_text": r["Hiring rule (quoted)"] or e["region_text"]})
     if not own_page(r):
@@ -84,6 +88,14 @@ def quote_rule(c, r):
         wh["borderless_verified_on"] = None  # not confirmed on its own careers page
         wh["basis"] = wh["basis"].replace("checked against the company's own sources", f"read in its posting on {where}")
         e["claim"] = f"Read in its posting on {where}: {ir.SCOPE_TEXT[r['Remote scope']].lower()}."
+
+def settled(r):
+    """Whether the row says where the company hires from, and that was checked: only then is it evidence (#321)."""
+    return r["Status"] == "Verified" and r["Remote scope"] in ir.WORLDWIDE | ir.RESTRICTED
+
+def usable(r):
+    """A row the research turned down, or an employer that is not remote, is no reason to list or change one."""
+    return r["Status"] != "Rejected" and r["Remote scope"] != "Not remote"
 
 def status_of(r):
     return "source_verified_worldwide" if r["Remote scope"] in ir.WORLDWIDE else "likely_region_restricted"
@@ -106,7 +118,8 @@ def new_company(cid, r, line):
     c = ir.new_company(cid, r, ir.research_block(r, line), line)
     c["added_via"] = ADDED_VIA
     c["source_records"] = [{"source": SOURCE, "file": "data/startups.csv", "csv_line": line}]
-    quote_rule(c, r)
+    if settled(r):
+        quote_rule(c, r)
     c["startup"] = startup_block(r, line)
     c["company_size"] = size_of(r) or c["company_size"]
     return c
@@ -133,9 +146,12 @@ def main():
             by_name.setdefault(ir.norm(n), c)
 
     ids, added, tagged = {c["id"] for c in companies}, [], 0
-    updated = 0
+    updated = skipped = 0
     for i, r in enumerate(rows):
         line = i + 2
+        if not usable(r):
+            skipped += 1
+            continue
         c = by_dom.get(ir.dom(r["Website"])) or by_board.get(ir.board_of(r["Careers page"])) or by_name.get(ir.norm(r["Company"]))
         if c:
             tagged += 1
@@ -144,11 +160,11 @@ def main():
             if size and c["company_size"]["band"] == "unknown":
                 c.setdefault("before_startups", {})["company_size"] = c["company_size"]
                 c["company_size"] = size
-            if c["worldwide_hiring"]["status"] != status_of(r):
+            if settled(r) and c["worldwide_hiring"]["status"] != status_of(r):
                 update_status(c, r, line)
                 updated += 1
             # An older directory called it hybrid; the list quotes its own fully remote roles.
-            if (c.get("remote_model") or {}).get("value") == "hybrid" and own_page(r):
+            if (c.get("remote_model") or {}).get("value") == "hybrid" and settled(r) and own_page(r):
                 c.setdefault("before_startups", {})["remote_model"] = c["remote_model"]
                 c["remote_model"] = {"value": "remote_friendly", "source": SOURCE}
             continue
@@ -168,7 +184,7 @@ def main():
     meta.setdefault("counts", {})["unique_companies"] = len(data["companies"])
     with open(ir.SEED, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2, ensure_ascii=False)
-    print(json.dumps({"rows": len(rows), "tagged": tagged, "added": len(added), "status_updated": updated, "total": len(data["companies"])}))
+    print(json.dumps({"rows": len(rows), "tagged": tagged, "added": len(added), "status_updated": updated, "skipped": skipped, "total": len(data["companies"])}))
     print(",".join(c["id"] for c in added), file=sys.stderr)
 
 if __name__ == "__main__":

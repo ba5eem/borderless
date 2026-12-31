@@ -1,6 +1,6 @@
 // The /quality page: draws every GitHub issue as a line from the hour it was filed to the hour it
 // was closed, one band per wave of review. The data is a snapshot taken from GitHub
-// (data/quality.json: [number, opened, closed, wave, title]); nothing is fetched from GitHub.
+// (data/quality.json: [number, opened, closed or null, wave, title]), made by scripts/quality.mjs; nothing is fetched from GitHub.
 
 const NS = 'http://www.w3.org/2000/svg';
 const HOUR = 36e5;
@@ -19,9 +19,11 @@ function draw(Q) {
   const tip = document.getElementById('tl-tip');
   if (!host || !Q?.issues?.length) return;
 
-  const t0 = Date.UTC(2026, 11, 15), t1 = Date.UTC(2026, 11, 18, 12);
+  // The days on which some issue was open, each as wide as the next; the others are left out.
+  const DAY = 24 * HOUR, end = (it) => Date.parse(it[2] ?? Q.asOf), dayOf = (t) => Math.floor(t / DAY);
+  const days = [...new Set(Q.issues.flatMap((it) => { const a = dayOf(Date.parse(it[1])), z = dayOf(end(it)); return Array.from({ length: z - a + 1 }, (_, i) => a + i); }))].sort((a, b) => a - b);
   const W = 1100, left = 8, right = 8, top = 22, lane = 1.8, laneGap = 0.6, bandGap = 26;
-  const x = (t) => left + ((t - t0) / (t1 - t0)) * (W - left - right);
+  const x = (t) => left + ((days.indexOf(dayOf(t)) + (t % DAY) / DAY) / days.length) * (W - left - right);
 
   const byWave = Q.waves.map(() => []);
   for (const it of Q.issues) byWave[it[3]].push(it);
@@ -37,18 +39,18 @@ function draw(Q) {
 
   const root = svg('svg', { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'xMidYMin meet' });
   // Day lines and labels.
-  for (let d = 0; d <= 3; d++) {
-    const t = t0 + d * 24 * HOUR, gx = x(t);
-    root.append(svg('line', { class: 'gl', x1: gx, x2: gx, y1: top - 6, y2: H - 22 }));
-    root.append(svg('text', { class: 'ax', x: gx + 4, y: H - 6 }, `Dec ${15 + d}`));
+  for (const [i, d] of days.entries()) {
+    const gx = x(d * DAY), gap = i > 0 && days[i - 1] !== d - 1;
+    root.append(svg('line', { class: gap ? 'gl gap' : 'gl', x1: gx, x2: gx, y1: top - 6, y2: H - 22 }));
+    root.append(svg('text', { class: 'ax', x: gx + 4, y: H - 6 }, new Date(d * DAY).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })));
   }
   bands.forEach((b) => {
     const wave = Q.waves[b.w];
-    root.append(svg('text', { class: 'wl', x: x(Date.parse(wave.first)), y: b.y - 6 }, `${wave.name} (${wave.count})`));
+    root.append(svg('text', x(Date.parse(wave.first)) > W * .7 ? { class: 'wl', x: W - right, y: b.y - 6, 'text-anchor': 'end' } : { class: 'wl', x: x(Date.parse(wave.first)), y: b.y - 6 }, `${wave.name} (${wave.count})`));
     const g = svg('g', { class: 'w' + b.w });
     byWave[b.w].forEach((it, i) => {
-      const o = Date.parse(it[1]), c = Date.parse(it[2]);
-      const r = svg('rect', { class: 'b', x: x(o), y: b.y + i * (lane + laneGap), width: Math.max(2.5, x(c) - x(o)), height: lane });
+      const o = Date.parse(it[1]), c = end(it);
+      const r = svg('rect', { class: it[2] ? 'b' : 'b open', x: x(o), y: b.y + i * (lane + laneGap), width: Math.max(2.5, x(c) - x(o)), height: lane });
       r.dataset.i = `${b.w}:${i}`;
       g.append(r);
     });
@@ -58,12 +60,12 @@ function draw(Q) {
   const show = (rect) => {
     const [w, i] = rect.dataset.i.split(':').map(Number);
     const it = byWave[w][i];
-    const h = (Date.parse(it[2]) - Date.parse(it[1])) / HOUR;
+    const h = (end(it) - Date.parse(it[1])) / HOUR;
     tip.textContent = '';
     const a = document.createElement('a');
     a.href = REPO + it[0];
     a.textContent = `#${it[0]}`;
-    tip.append(a, ` ${it[4]}. Closed in ${hours(h)}.`);
+    tip.append(a, ` ${it[4]}. ${it[2] ? `Closed in ${hours(h)}` : 'Still open'}.`);
   };
   root.addEventListener('pointerover', (e) => { if (e.target.matches?.('rect.b')) show(e.target); });
   root.addEventListener('click', (e) => { if (e.target.matches?.('rect.b')) show(e.target); });

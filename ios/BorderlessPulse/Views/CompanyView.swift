@@ -207,7 +207,7 @@ struct CompanyView: View {
     }
 
     private func heatSec(_ c: Company) -> some View {
-        let P = store.pulse!, tm = store.trackMonth, mt = c.monthTotals
+        let P = store.pulse ?? .empty, tm = store.trackMonth, mt = c.monthTotals
         return Sec("Hiring · 12 months", right: { mt != nil ? Tag(kind: .real) : Tag(kind: .unknown, text: "No history") }) {
             HStack(spacing: 3) {
                 ForEach(Array(P.months.enumerated()), id: \.offset) { i, ym in
@@ -322,7 +322,7 @@ struct CompanyView: View {
             if let boards = d?.boards, !boards.isEmpty {
                 Lbl("Read nightly from", small: true).padding(.top, 4)
                 ForEach(boards, id: \.token) { b in
-                    HStack { Text("\(b.platform.capitalized) · ").font(T.sans(12.5)) + Text(b.token).font(T.mono(12.5)); Spacer(); Text(b.status == "ok" ? "\(b.jobCount ?? 0) jobs" : b.status).font(T.mono(12)).foregroundStyle(T.mut) }
+                    HStack { Text("\(b.platform.capitalized) · ").font(T.sans(12.5)) + Text(b.token).font(T.mono(12.5)); Spacer(); Text(b.readText).font(T.mono(12)).foregroundStyle(T.mut) }
                         .padding(.vertical, 4)
                 }
             }

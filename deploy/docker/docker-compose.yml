@@ -29,8 +29,7 @@ services:
       # limits count each visitor and not the proxy. Only a proxy may reach this container.
       TRUST_PROXY: "1"
     depends_on:
-      db: { condition: service_healthy }
-      cron: { condition: service_started }
+      migrate: { condition: service_completed_successfully }
     volumes:
       - boards:/data
     ports:
@@ -38,16 +37,34 @@ services:
     # edge: the only network the shared Traefik joins, so it reaches web and nothing else.
     networks: [internal, edge]
 
+  # Runs once at each `up` and ends: the tables are ready before anything reads them.
+  migrate:
+    image: borderless-app:latest
+    restart: "no"
+    user: root # only to hand the volumes of older installs to `node`; the work runs as `node`
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://borderless:${POSTGRES_PASSWORD}@db:5432/borderless
+      TZ: Asia/Manila
+    entrypoint: ["sh", "/app/deploy/docker/entrypoint-migrate.sh"]
+    depends_on:
+      db: { condition: service_healthy }
+    volumes:
+      - boards:/data
+      - backups:/backups
+    networks: [internal]
+
   cron:
     image: borderless-app:latest
     restart: unless-stopped
+    user: root # crond needs it to start jobs as another user; the jobs run as `node`
     env_file: .env
     environment:
       DATABASE_URL: postgres://borderless:${POSTGRES_PASSWORD}@db:5432/borderless
       TZ: Asia/Manila
     entrypoint: ["sh", "/app/deploy/docker/entrypoint-cron.sh"]
     depends_on:
-      db: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
     volumes:
       - boards:/data
       - backups:/backups

@@ -303,6 +303,7 @@ export function createResearch(db, { admin, discover = discoverMcp, now = () => 
       result = { tools: null, serverInfo: null };
     }
     const cur = (await rows(user.userId)).get(id);
+    if (!cur) throw new NotFoundR('No such provider'); // removed while it was being checked (#311)
     const v = validate({ preset: preset?.id ?? null, authKind: cur.auth_kind, allowedTools: cur.allowed_tools, tools: cur.tools },
       thrown ? { error: thrown.kind ? thrown : { message: error } } : { result });
     // A preset whose approved tools went missing keeps its last good tool list and selection:

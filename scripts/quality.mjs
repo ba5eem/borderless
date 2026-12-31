@@ -1,0 +1,94 @@
+#!/usr/bin/env node
+// Counts this repository's GitHub issues again for the /quality page: writes web/data/quality.json
+// (the timeline) and the numbers and the table in web/quality.html.
+//
+//   node scripts/quality.mjs                 reads the public GitHub API (GITHUB_TOKEN if set)
+//   node scripts/quality.mjs issues.json     reads a saved list of issues instead
+//
+// Issues filed after the last wave go into it. Start a new wave below when a new kind of review begins.
+
+import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+const REPO = 'ba5eem/borderless';
+const DATA = new URL('../web/data/quality.json', import.meta.url), PAGE = new URL('../web/quality.html', import.meta.url);
+const NOT_ISSUES = [270]; // the off switch of the job board loop, open on purpose
+
+// Issues up to #229 keep the wave they were given when the page was made. After that, by number.
+export const WAVES = [
+  { name: 'Code audit, milestones 1 to 6', by: 'Review agent, Dec 15: scanner, database, deploy scripts, API, Claude layer, sign-in' },
+  { name: 'ATS scanner audit', by: 'Review agent, Dec 16: parsers, redaction, eligibility rules' },
+  { name: 'First requests from using it', by: 'The developer, Dec 16: layout, role types, themes, stats' },
+  { name: 'Desktop and MCP audit', by: 'Review agent, Dec 16 to 17: web app, SSRF, migrations, research connectors' },
+  { name: 'Product review and roadmap', by: 'Review agent, Dec 17: every area checked in a browser against one commit' },
+  { name: 'Using it every day', by: 'Dec 17 to 18: 14 filed from inside the app, the rest by the developer' },
+  { name: 'The iPhone app, in the hand', by: 'Dec 18 to 19: slow screens and a stray shape over the tab bar', from: 233 },
+  { name: 'Live data audit', by: 'Dec 22: the live site’s numbers, discovery, caching, accessibility', from: 237 },
+  { name: 'Using it, round two', by: 'Dec 30 to 31, mostly filed from inside the app: résumés, applications, search, picking on the page', from: 254 },
+  { name: 'Check of version 1.2', by: 'Dec 31: country names, two open tabs, sign-in', from: 271, to: 275 },
+  { name: 'AI features', by: 'Dec 31: MCP server, other AI services, interview prep, evals, Ask', from: 298, to: 304 },
+  { name: 'Full code audit', by: 'Dec 31: sign-in, server, deploy scripts, web, iOS, data scripts', from: 308 },
+];
+const waveOf = (n) => {
+  const fits = WAVES.map((w, i) => [w, i]).filter(([w]) => w.from && n >= w.from && !(n > w.to));
+  return fits.length ? fits.at(-1)[1] : null;
+};
+
+const median = (list) => { const s = [...list].sort((a, b) => a - b), m = s.length >> 1; return s.length ? (s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2) : null; };
+const took = (list) => { const m = median(list.filter((i) => i[2]).map((i) => (Date.parse(i[2]) - Date.parse(i[1])) / 36e5)); return m === null ? null : Math.round(m * 10) / 10; };
+
+/** The page's data from GitHub's list of issues. `old` keeps the waves already given. */
+export function count(list, old, asOf) {
+  const before = new Map(old.issues.map((i) => [i[0], i[3]]));
+  const real = list.filter((i) => !i.pull_request && !NOT_ISSUES.includes(i.number)).sort((a, b) => a.number - b.number);
+  const issues = real.map((i) => {
+    const wave = i.number < 233 ? before.get(i.number) : waveOf(i.number);
+    if (wave === undefined || wave === null) throw new Error(`#${i.number} is in no wave`);
+    return [i.number, i.created_at, i.closed_at, wave, i.title];
+  });
+  const has = (label) => new Set(real.filter((i) => i.labels.some((l) => l.name === label)).map((i) => i.number));
+  const bug = has('bug'), security = has('security'), app = has('from-app');
+  return {
+    asOf, total: issues.length, open: issues.filter((i) => !i[2]).length, medianHours: took(issues), fromApp: app.size,
+    waves: WAVES.map(({ name, by }, w) => {
+      const mine = issues.filter((i) => i[3] === w), n = (set) => mine.filter((i) => set.has(i[0])).length;
+      return { name, by, count: mine.length, open: mine.filter((i) => !i[2]).length, bugs: n(bug), security: n(security), medianHours: took(mine), first: mine[0][1] };
+    }),
+    issues,
+  };
+}
+
+const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+const WORDS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen'];
+/** The page with its numbers (data-q) and its table taken from the data. */
+export function fill(html, q) {
+  const day = new Date(q.asOf).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+  const num = (v) => `<td class="num">${v}</td>`;
+  const values = {
+    total: q.total, closed: q.total - q.open, open: q.open, median: `${q.medianHours} h`, day, app: q.fromApp, waves: WORDS[q.waves.length] ?? q.waves.length,
+    rows: `\n${q.waves.map((w, i) => `          <tr class="w${i}"><td><span class="wv"><i></i>${esc(w.name)}</span><span class="by">${esc(w.by)}</span></td>${num(w.count)}${num(w.bugs)}${num(w.security)}${num(w.open)}${num(w.medianHours === null ? '–' : `${w.medianHours} h`)}</tr>`).join('\n')}\n        `,
+  };
+  return html.replace(/(<(\w+)[^>]* data-q="(\w+)"[^>]*>)[\s\S]*?(<\/\2>)/g, (_, open, _tag, k, close) => {
+    if (!(k in values)) throw new Error(`data-q="${k}"`);
+    return open + values[k] + close;
+  });
+}
+
+async function fromGitHub() {
+  const out = [];
+  for (let page = 1; ; page++) {
+    const r = await fetch(`https://api.github.com/repos/${REPO}/issues?state=all&per_page=100&page=${page}`, { headers: { accept: 'application/vnd.github+json', ...(process.env.GITHUB_TOKEN ? { authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {}) } });
+    if (!r.ok) throw new Error(`GitHub answered ${r.status}`);
+    const list = await r.json();
+    out.push(...list);
+    if (list.length < 100) return out;
+  }
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const list = process.argv[2] ? JSON.parse(fs.readFileSync(process.argv[2], 'utf8')) : await fromGitHub();
+  const q = count(list, JSON.parse(fs.readFileSync(DATA, 'utf8')), new Date().toISOString());
+  fs.writeFileSync(DATA, JSON.stringify(q) + '\n');
+  fs.writeFileSync(PAGE, fill(fs.readFileSync(PAGE, 'utf8'), q));
+  console.log(`${q.total} issues, ${q.total - q.open} closed, ${q.open} open, median ${q.medianHours} h`);
+}

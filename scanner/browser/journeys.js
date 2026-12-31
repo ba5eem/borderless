@@ -813,7 +813,7 @@ journey('accessibility: the main views and the plain pages pass the automatic ch
   await splitter.focus();
   await page.keyboard.press('ArrowLeft');
   assert.ok(Number(await splitter.getAttribute('aria-valuenow')) > width, 'the splitter says how far it is');
-  for (const p of ['about', 'features', 'quality', 'privacy', 'terms', 'visualize', 'wiring']) {
+  for (const p of ['about', 'features', 'quality', 'privacy', 'terms', 'visualize', 'wiring', 'backend']) {
     await page.goto(`${fx.base}/${p}`);
     await accessible(page, p);
   }
@@ -994,6 +994,120 @@ journey('Customize résumé: one press, up to three scored rounds, as Word or PD
   assert.equal(asked.length, n);
   assert.ok(!toServer.some((b) => /Jordan|sk-ant/.test(b)), 'the résumé and key stay away from Borderless');
   assert.equal(await page.getByRole('button', { name: /leve/ }).count(), 0);
+  // What it cost is in ✦ Settings without a reload (#317).
+  await page.keyboard.press('Escape');
+  await page.locator('.runbar').getByRole('button', { name: /^✦/ }).click();
+  assert.match(await page.locator('dialog[open] .spend').innerText(), /^\d{4}-\d\d\s+\$0\.\d*[1-9]/);
+  clean(problems);
+});
+
+journey('an article’s summary: no stray word, and a key deleted meanwhile stays out of the message (#315, #316)', async () => {
+  const { page, context, problems } = await app();
+  const KEY = 'sk-other-shape-0123456789';
+  let fail = false;
+  await context.route('https://api.anthropic.com/**', async (route) => {
+    const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+    if (fail) return route.fulfill({ status: 400, headers, contentType: 'application/json', body: JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: `No luck with ${KEY} today` } }) });
+    return route.fulfill({ status: 200, headers, contentType: 'application/json', body: JSON.stringify({ id: 'm', type: 'message', role: 'assistant', model: 'claude-haiku-5-5', stop_reason: 'end_turn', usage: { input_tokens: 10, output_tokens: 10 }, content: [{ type: 'text', text: JSON.stringify({ summary: 'Acme opened an office.', points: [], fetched: true }) }] }) });
+  });
+  // The key is there when the button is pressed and gone right after.
+  const ask = (n) => page.evaluate(async ([key, n]) => {
+    const { summaryControl } = await import('/summary.js');
+    let has = true;
+    const el = summaryControl({ url: `https://news.example.test/${n}`, title: 'News', company: 'Acme' }, { getKey: () => (has ? key : '') });
+    document.body.append(el);
+    const btn = el.querySelector('button');
+    btn.click(); has = false;
+    while (btn.disabled) await new Promise((r) => setTimeout(r, 20));
+    const text = el.querySelector('.asum').textContent;
+    btn.click(); btn.click(); // closed and opened again, without a key
+    return [text, el.querySelector('.asum').textContent];
+  }, [KEY, n]);
+  const [text, again] = await ask(1);
+  assert.match(text, /^Acme opened an office\.Summary by Claude · \$/);
+  assert.equal(again, text, 'one made before needs no key');
+  fail = true;
+  const [message, later] = await ask(2);
+  assert.match(message, /No luck with \[redacted\] today/);
+  assert.match(later, /^Add your Claude key first/);
+  clean(problems, { errors: [/status of 400/] });
+});
+
+journey('article summaries and Ideas count in the month’s spend, on desktop and phone, also when an answer is no use', async () => {
+  for (const size of [{}, { width: 390, height: 844 }]) {
+    const { page, context, problems } = await app({ ...size, kv: { ...RETURNING, settings: { keyMode: 'device', apiKey: 'sk-ant-test-0000' } } });
+    await context.route(/\/api\/companies\/[a-z-]+$/, async (route) => {
+      const r = await route.fetch(), body = await r.json();
+      return route.fulfill({ response: r, json: { ...body, news: [{ title: 'We opened an office', url: 'https://news.example.test/office', day: '2026-12-10', approx: false }] } });
+    });
+    let refuse = false;
+    await context.route('https://api.anthropic.com/**', async (route) => {
+      const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
+      if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+      const { model } = route.request().postDataJSON();
+      const said = { summary: 'An office opened.', points: [], fetched: true, ideas: [{ title: 'Read their handbook', text: 'It is public.' }] };
+      return route.fulfill({ status: 200, headers, contentType: 'application/json', body: JSON.stringify({ id: 'm', type: 'message', role: 'assistant', model, stop_reason: refuse ? 'refusal' : 'end_turn', usage: { input_tokens: 50_000, output_tokens: 0 }, content: [{ type: 'text', text: JSON.stringify(said) }] }) });
+    });
+    await page.reload(); // the first employer is read at the start, before these routes were there
+    const spent = () => page.evaluate(async () => Object.values((await (await import('/store.js')).get('kv', 'spend')) ?? {}).reduce((a, b) => a + b, 0));
+    const reaches = (n, what) => until(async () => Math.abs((await spent()) - n) < 1e-9, `${what}: $${n}`);
+    let at = page;
+    if (size.width) { await page.locator('[data-co]:visible', { hasText: 'Northwind Remote' }).first().click(); at = page.getByRole('dialog', { name: 'Company profile' }); } else { await pick(page, 'Northwind Remote'); at = aside(page); }
+    // Haiku for the summary (50,000 tokens at $0.10 a million), Sonnet for the ideas (at $2).
+    const sum = at.getByRole('button', { name: '✦ Summary' }).first();
+    await sum.click();
+    await at.getByText('Summary by Claude · $0.0050').waitFor();
+    await reaches(0.005, 'the summary');
+    await sum.click(); await sum.click();
+    await at.getByText('Summary by Claude · $0.0050').waitFor();
+    refuse = true;
+    const ideas = at.getByRole('button', { name: '✦ Ideas from Claude' });
+    await ideas.click();
+    await reaches(0.105, 'a refused answer is paid for too, and a summary opened again is not');
+    refuse = false;
+    await until(async () => ideas.isEnabled(), 'ready for another try');
+    await ideas.click();
+    await at.getByText('Read their handbook').waitFor();
+    await reaches(0.205, 'the ideas');
+    clean(problems);
+  }
+});
+
+journey('the employers you hid stay listed when the page is drawn again right after the click', async () => {
+  const { page, problems } = await app({ kv: RETURNING });
+  const states = await page.evaluate(async () => {
+    const { hiddenList } = await import('/avoid.js');
+    const draw = () => hiddenList({ data: { away: { globex: {} } } }, () => 'Globex', () => {});
+    let el = draw();
+    document.body.append(el);
+    const seen = [];
+    for (let i = 0; i < 2; i++) { // the browser tells about a toggle later than the click: draw before that
+      el.querySelector('summary').click();
+      const next = draw();
+      el.replaceWith(next); el = next;
+      await new Promise((r) => setTimeout(r, 50));
+      seen.push(el.open);
+    }
+    return seen;
+  });
+  assert.deepEqual(states, [true, false]);
+  clean(problems);
+});
+
+journey('Opportunities: roles you hid can be shown, and hidden again (#316)', async () => {
+  const { page, problems } = await app({ kv: RETURNING });
+  await page.locator('button.area', { hasText: 'Opportunities' }).click();
+  const count = async () => Number((await page.locator('.opp-count strong').textContent()).replace(/\D/g, ''));
+  await page.getByRole('button', { name: 'Hide', exact: true }).first().waitFor();
+  const all = await count();
+  await page.getByRole('button', { name: 'Hide', exact: true }).first().click();
+  await until(async () => (await count()) === all - 1, 'one fewer');
+  const note = page.locator('span', { hasText: 'you hid or reported' }).last();
+  await note.getByRole('button', { name: 'Show them' }).click();
+  await until(async () => (await count()) === all, 'shown again');
+  await note.getByRole('button', { name: 'Hide them' }).click();
+  await until(async () => (await count()) === all - 1, 'hidden again');
   clean(problems);
 });
 
@@ -1447,6 +1561,28 @@ journey('the map: point at a part, keep it open, follow a path, and use it with 
   await phone.page.goto(`${fx.base}/wiring`);
   await phone.page.locator('.w-part', { hasText: 'Your key' }).click();
   await phone.page.locator('#about-part').getByText('Every AI request starts here').waitFor();
+  assert.equal(await phone.page.evaluate(() => document.documentElement.scrollWidth), 390);
+  await clean(phone.problems);
+});
+
+journey('the backend map: follow a HiringCafe search from the key to the tables, and see what a table holds', async () => {
+  const { page, problems } = await app();
+  await page.goto(`${fx.base}/wiring`);
+  await page.getByRole('navigation', { name: 'Which map' }).getByRole('link', { name: 'Backend' }).click();
+  await page.waitForURL('**/backend');
+  const panel = page.locator('#about-part');
+  await page.getByRole('button', { name: 'The owner searches HiringCafe' }).click();
+  await panel.getByText('What reaches PostgreSQL is a count').waitFor();
+  await panel.getByText('INSERT INTO employer_candidates').waitFor();
+  assert.equal(await page.locator('.w-num').count(), await panel.locator('ol li').count());
+  await page.keyboard.press('Escape');
+  await page.locator('[data-id=t-jobs]').click();
+  await panel.getByText('posting_events', { exact: true }).waitFor();
+  await clean(problems);
+  const phone = await app({ width: 390, height: 844 });
+  await phone.page.goto(`${fx.base}/backend`);
+  await phone.page.locator('[data-id=idb]').click();
+  await phone.page.locator('#about-part').getByText('a file on your computer').waitFor();
   assert.equal(await phone.page.evaluate(() => document.documentElement.scrollWidth), 390);
   await clean(phone.problems);
 });

@@ -31,8 +31,8 @@ jobs:
       issues: read
       pull-requests: read
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
       - run: npm ci --ignore-scripts
@@ -50,7 +50,7 @@ jobs:
         run: |
           open=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" --jq '[.[] | select(.head.repo.full_name == env.GITHUB_REPOSITORY and (.head.ref | startswith("verify/")))] | if length > 0 then "yes" else "no" end')
           node verify/run.js "$WHAT" --trigger "$TRIGGER" --open-pr "$open" --log "$RUNNER_TEMP/log/runs.jsonl" --out "$RUNNER_TEMP/results.json"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: results
@@ -85,18 +85,25 @@ jobs:
       GIT_COMMITTER_NAME: borderless-loop
       GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          ref: main # this job can write
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
       - run: npm ci --ignore-scripts
         working-directory: scanner
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        continue-on-error: true # a look that failed early leaves none
         with:
           name: results
           path: ${{ runner.temp }}
+      - name: Without results, there is nothing to hand over
+        run: |
+          [ ! -s "$RUNNER_TEMP/results.json" ] || exit 0
+          echo '[]' > "$RUNNER_TEMP/results.json"
+          echo "The look ended without results: nothing to log or propose." | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Write the log first, so that every dollar is counted
         run: |
           [ "$(jq length "$RUNNER_TEMP/results.json")" = 0 ] || scanner/loop/log.sh write add "$RUNNER_TEMP/results.json"
@@ -139,10 +146,10 @@ jobs:
       MERGED: ${{ github.event.pull_request.merged }}
       COMMITS: ${{ github.event.pull_request.commits }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: main
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
       - run: npm ci --ignore-scripts

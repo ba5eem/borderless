@@ -1,6 +1,11 @@
 // Startups: the imported list, what the API and the pages say about them, and careers links the
 // board check falls back on.
 import test from 'node:test';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { readSeed, readJobBoards, readManualExclusions } from '../src/catalog.js';
 import { exclusions } from '../src/curate.js';
@@ -27,6 +32,48 @@ test('every startup on the list is in the seed once, with where it was read', ()
   }
   const out = exclusions(seed, readJobBoards(), readManualExclusions());
   assert.deepEqual(startups.filter((c) => out[c.id]).map((c) => c.id), ['evaboot', 'iterative'], 'only the two with nothing to follow are left out');
+});
+
+test('the import: only a checked row that says where it hires sets a status (#321)', () => {
+  const root = fileURLToPath(new URL('../../', import.meta.url)), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bl-startups-'));
+  // The real list, with four rows changed: two of companies already listed, two of new ones.
+  const py = `
+import csv, json, shutil, sys
+root, dir = sys.argv[1:3]
+sys.path.insert(0, root + "scripts")
+rows = list(csv.DictReader(open(root + "data/startups.csv", encoding="utf-8-sig", newline="")))
+listed, new = json.loads(sys.argv[3]), json.loads(sys.argv[4])
+rows[listed[0]]["Status"] = "Unconfirmed"; rows[listed[1]]["Remote scope"] = "Not remote"
+rows[new[0]]["Remote scope"] = ""; rows[new[1]]["Status"] = "Rejected"
+with open(dir + "/s.csv", "w", encoding="utf-8", newline="") as f:
+    w = csv.DictWriter(f, rows[0].keys()); w.writeheader(); w.writerows(rows)
+shutil.copy(root + "companies.json", dir + "/c.json")
+sys.argv = ["x", dir + "/s.csv"]
+import import_startups as s
+s.ir.SEED = dir + "/c.json"
+s.main()
+`;
+  try {
+    const before = readSeed(), changed = before.filter((c) => c.before_startups?.worldwide_hiring), added = before.filter((c) => c.added_via === 'startup_research');
+    const [a, b] = changed, [n, gone] = added, row = (c) => c.startup.csv_line - 2;
+    execFileSync('python3', ['-I', '-B', '-c', py, root, dir, JSON.stringify([row(a), row(b)]), JSON.stringify([row(n), row(gone)])], { stdio: 'pipe', cwd: root });
+    const after = new Map(JSON.parse(fs.readFileSync(path.join(dir, 'c.json'), 'utf8')).companies.map((c) => [c.id, c]));
+    assert.deepEqual(after.get(a.id).worldwide_hiring, a.before_startups.worldwide_hiring, 'not checked: the older status stays');
+    assert.ok(after.get(a.id).startup, 'and it is still a startup');
+    assert.deepEqual([after.get(b.id).worldwide_hiring, after.get(b.id).startup], [b.before_startups.worldwide_hiring, undefined], 'not remote: left out');
+    assert.deepEqual([after.get(n.id).worldwide_hiring.status, after.get(n.id).worldwide_hiring.evidence], ['requires_verification', []], 'nothing settled, nothing claimed');
+    assert.equal(after.has(gone.id), false, 'a rejected row adds no company');
+  } finally { fs.rmSync(dir, { recursive: true }); }
+});
+
+test('the database address for psql and pg_dump: every part decoded, nothing said when it is wrong (#314)', () => {
+  const env = (DATABASE_URL) => spawnSync('sh', ['-c', '. "$0"; env | grep ^PG | sort', fileURLToPath(new URL('../../deploy/pg-env.sh', import.meta.url))], { env: { PATH: process.env.PATH, DATABASE_URL }, encoding: 'utf8' });
+  assert.deepEqual(env("postgresql://u%40x:p'%3A%2F%25$HOME@[::1]:5433/d%20b?sslmode=no-verify").stdout.trim().split('\n'), ['PGDATABASE=d b', 'PGHOST=::1', "PGPASSWORD=p':/%$HOME", 'PGPORT=5433', 'PGSSLMODE=require', 'PGUSER=u@x']);
+  for (const bad of ['postgres://u:hunter2@', 'postgres://u:hunter2%zz@h/d', 'mysql://u:hunter2@h/d']) {
+    const r = env(bad);
+    assert.notEqual(r.status, 0, bad);
+    assert.doesNotMatch(r.stdout + r.stderr, /hunter2/);
+  }
 });
 
 test('unknown facts stay out of the words, and no research means no claim', () => {

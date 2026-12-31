@@ -3,6 +3,7 @@
 // careers pages (Haiku). Results are kept in IndexedDB, so nothing is paid for twice.
 
 import * as store from './store.js';
+import { modelFor } from './llm/providers.js';
 import { passesCodeFilter, worthScoring, locationExcerpt, fitExcerpt } from './filters.js';
 import { TOP } from './semantic/closeness.js';
 import { HAIKU, SONNET, WW_VERSION, checkWorldwide, scoreFit, readCareersPage, estimate, describeError, Refused, TooLong } from './claude.js';
@@ -96,6 +97,14 @@ export async function plan({ open, profile, profHash, labels, fits, pages, order
   return costed({ candidates, needLabel, needFit, needPage, left });
 }
 
+/** Adds to this month's AI spend in one step, so two features (or tabs) paying at once both count (#317). → every month */
+export async function recordSpend(usd, now = new Date()) {
+  const month = now.toISOString().slice(0, 7);
+  let all;
+  await store.update('kv', 'spend', (was) => (all = { ...was, [month]: (was?.[month] ?? 0) + usd }));
+  return all;
+}
+
 // Guesses for the estimate: a trimmed posting is ~3,000 characters for the location check and
 // ~5,000 for fit; about half of newly checked roles go on to fit scoring.
 function costed({ candidates, needLabel, needFit, needPage, ...rest }) {
@@ -108,7 +117,7 @@ function costed({ candidates, needLabel, needFit, needPage, ...rest }) {
   est.total = est.labels + est.fits + est.pages;
   return {
     ...rest, candidates, needLabel, needFit, needPage, fitGuess, est,
-    models: { labels: HAIKU, fits: SONNET },
+    models: { labels: modelFor(HAIKU), fits: modelFor(SONNET) }, // the ones of the service in use (#316)
     needsConfirm: est.total > CONFIRM_USD || needLabel.length + fitGuess > CONFIRM_JOBS,
   };
 }
@@ -185,19 +194,7 @@ export async function run(p, { client, profile, profHash, labels, fits, pages, c
       for (const q of postings) text.set(q.id, q.description ?? '');
     }
   };
-  // Workers run in parallel: chain the read-modify-write so no addition is lost.
-  let spendChain = Promise.resolve();
-  const spend = (usd) => {
-    state.usd += usd;
-    // A failed write must not reject the chain for every later one (#102).
-    spendChain = spendChain.catch(() => {}).then(async () => {
-      const month = new Date().toISOString().slice(0, 7);
-      const s = (await store.get('kv', 'spend')) ?? {};
-      s[month] = (s[month] ?? 0) + usd;
-      await store.put('kv', 'spend', s);
-    });
-    return spendChain;
-  };
+  const spend = (usd) => { state.usd += usd; return recordSpend(usd); };
   const company = (q) => q.companies.map(companyName).join(' / ');
 
   try {

@@ -92,7 +92,7 @@ struct PulseView: View {
     }
 
     private func demand(_ L: [Company]) -> some View {
-        let P = store.pulse!
+        let P = store.pulse ?? .empty
         let rows = demWatch ? store.companies.filter { store.mine.watch.contains($0.id) } : L
         var agg = P.months.map { _ in P.depts.map { _ in 0 } }
         var boards = 0
@@ -163,7 +163,7 @@ struct PulseView: View {
     }
 
     private func days(_ L: [Company]) -> some View {
-        let P = store.pulse!
+        let P = store.pulse ?? .empty
         var D = P.days.map { _ in (0, 0) }
         for c in L { c.daily?.enumerated().forEach { i, d in if i < D.count, d.count == 2 { D[i].0 += d[0]; D[i].1 += d[1] } } }
         let mx = max(1, D.map { max($0.0, $0.1) }.max() ?? 1)

@@ -400,7 +400,7 @@ export async function listPostings(db, { company, since, state = 'open', limit =
   if (state === 'open') where.push('p.closed_on IS NULL');
   else if (state === 'closed') where.push('p.closed_on IS NOT NULL');
   if (before) where.push(`p.id < ${arg(before)}`);
-  const n = Math.min(Math.max(Number(limit) || 200, 1), 1000);
+  const n = Math.min(Math.max(Math.trunc(Number(limit)) || 200, 1), 1000);
   const { rows } = await db.query(
     `SELECT p.id, p.title, p.url, p.location, p.departments, p.workplace, p.posted_at, p.first_seen::text, p.last_seen::text,
             p.closed_on::text, p.content_hash, b.platform, b.token,

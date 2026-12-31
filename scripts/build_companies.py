@@ -1,12 +1,14 @@
 """Build companies.json from the input CSV + the remoteintech/remote-jobs source repo.
-Usage: python3 -I build_companies.py <csv> <remoteintech companies dir> <remoteintech commit> <out>
+Usage: python3 -I build_companies.py <csv> <remoteintech companies dir> <remoteintech commit> <out> [YYYY-MM-DD]
+
+The last argument is the day the sources were read, for a rebuild of an older list. Default: today.
 """
 import csv, json, os, re, sys, datetime
 from urllib.parse import urlparse
 import yaml
 
 CSV, RIT_DIR, RIT_COMMIT, OUT = sys.argv[1:5]
-TODAY = "2026-12-15"
+TODAY = datetime.date.fromisoformat(sys.argv[5]).isoformat() if len(sys.argv) > 5 else datetime.date.today().isoformat()
 
 def dom(u):
     d = urlparse(u.strip()).netloc.lower()

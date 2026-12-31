@@ -21,7 +21,7 @@ export const PARTS = [
   { id: 'recheck', lane: 'server', name: 'Weekly re-check', line: 'Which board does each use?', what: 'Looks again at which job board each company uses, and leaves out companies that turn out to be hybrid or have nothing to follow. It starts from the lists in the repository.', files: ['scanner/src/discover.js', 'scanner/src/curate.js', 'scanner/src/enrich.js'] },
   { id: 'scanner', lane: 'server', name: 'Hourly scanner', line: 'No AI, no keys', what: 'Reads every board, careers page and feed each hour and notes what opened, changed, closed or came back. A failed read changes nothing.', files: ['scanner/src/scan.js', 'scanner/src/http.js'] },
   { id: 'db', lane: 'server', name: 'PostgreSQL', line: 'Postings, events, snapshots', what: 'Public job data only. There is no table for visitors, because nothing about them is kept.', files: ['scanner/src/db.js', 'scanner/src/catalog.js'], libs: [['pg', 'The server’s one runtime dependency']] },
-  { id: 'api', lane: 'server', name: 'Public API', line: 'Read-only JSON, cached', what: 'Serves the site and the data behind it. No sign-in and no cookies for visitors. It also passes a listing report on to GitHub, when you send one.', files: ['scanner/src/server.js', 'scanner/src/api.js', 'scanner/src/reports.js'] },
+  { id: 'api', lane: 'server', name: 'Public API', line: 'Read-only JSON, cached', what: 'Serves the site and the data behind it. No sign-in and no cookies for visitors. It also files the owner’s reports on GitHub.', files: ['scanner/src/server.js', 'scanner/src/api.js', 'scanner/src/reports.js'] },
   { id: 'mcp', lane: 'server', name: 'MCP server', line: '/mcp, for AI apps', what: 'The same public data as read-only tools for AI apps: search roles, look up a company, see its hiring history. No key, nothing to sign up for.', files: ['scanner/src/mcp-server.js', 'web/query.js'], doc: 'docs/MCP.md' },
   { id: 'admin', lane: 'server', name: 'Admin and sign-in', line: 'The owner only', state: 'owner', what: 'The owner signs in with an emailed code to review new companies, correct the lists and run extra research. Nobody else has an account.', files: ['scanner/src/auth.js', 'scanner/src/admin.js', 'scanner/src/research.js'] },
 
@@ -60,7 +60,7 @@ export const WIRES = [
   ['admin', 'db', 'reviewed companies'],
   ['admin', 'mail', 'a sign-in code to send'],
   ['api', 'app', 'companies, roles, history'],
-  ['api', 'github', 'a report you chose to send'],
+  ['api', 'github', 'a report the owner sends'],
   ['api', 'ios', 'companies and roles'],
   ['mcp', 'aiapp', 'search results'],
   ['app', 'mine', 'what you save'],

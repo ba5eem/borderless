@@ -43,4 +43,8 @@ final class ResearchTests: XCTestCase {
         XCTAssertEqual(Research.defaultSearches(Make.profile { $0.categories = ["swe", "data_eng", "pm", "qa"]; $0.stack = ["swift"] }),
                        ["remote swe", "remote data eng", "remote pm"])
     }
+
+    func testAToolListedTwiceIsAskedForOnce() {
+        XCTAssertEqual(Research.toolConfigs(["search", "get", "search"]), ["search": ["enabled": true], "get": ["enabled": true]])
+    }
 }

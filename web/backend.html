@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Backend: what happens to a request</title>
+<meta name="description" content="A map of Borderless behind the screen: which route a request goes to, which table is written, where your AI key is kept, and what never reaches the server.">
+<link rel="canonical" href="https://borderless.cyclebyte.dev/backend">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Borderless">
+<meta property="og:title" content="Backend: what happens to a request">
+<meta property="og:description" content="A map of Borderless behind the screen: which route a request goes to, which table is written, where your AI key is kept, and what never reaches the server.">
+<meta property="og:url" content="https://borderless.cyclebyte.dev/backend">
+<meta property="og:image" content="https://borderless.cyclebyte.dev/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Borderless: which worldwide-hiring companies are hiring right now">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="icon" href="favicon-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preload" href="fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="pages.css">
+<link rel="stylesheet" href="themes.css">
+<link rel="stylesheet" href="wiring.css">
+<script src="theme.js"></script>
+<script type="module" src="version.js"></script>
+<script type="module" src="backend.js"></script>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="/">BORDERLESS <span>PULSE</span></a>
+  <nav aria-label="Site">
+    <a href="/features">Features</a>
+    <a href="/visualize">Visuals</a>
+    <a href="/quality">Quality</a>
+    <a href="/loops">Loops</a>
+    <a href="/wiring" aria-current="true">Wiring</a>
+    <a href="/about">About</a>
+    <a href="https://github.com/ba5eem/borderless">Source</a>
+    <a class="open" href="/">Open the app</a>
+  </nav>
+</header>
+
+<main class="wide wiring">
+  <h1>What happens behind the screen.</h1>
+  <p class="lede">The routes, the tables and the services. Follow one request from the click to the row it writes, or point at any part.</p>
+  <nav class="w-which" aria-label="Which map"><a href="/wiring">For users</a><a href="/backend" aria-current="page">Backend</a></nav>
+  <div class="w-paths" role="group" aria-label="Paths to follow"><span>Follow:</span><div id="paths"></div></div>
+  <div class="w-grid">
+    <div class="w-map" id="map"></div>
+    <aside class="w-panel" id="about-part" aria-live="polite" aria-label="About this part"></aside>
+  </div>
+  <noscript><p>The map needs JavaScript. The same parts are described in words on <a href="/about">About</a>.</p></noscript>
+  <div class="w-after">
+    <h2>What is kept where</h2>
+    <table>
+      <thead><tr><th>What</th><th>Where it is kept</th><th>Does the server get it?</th></tr></thead>
+      <tbody>
+        <tr><td>Your AI key</td><td>IndexedDB on your device, encrypted</td><td>No</td></tr>
+        <tr><td>Your searches and filters</td><td>Your device</td><td>No</td></tr>
+        <tr><td>Applications, notes, résumés</td><td>Your device</td><td>No</td></tr>
+        <tr><td>Jobs found on HiringCafe and other job searches</td><td>Your device</td><td>No. From the owner’s searches, only new employers’ names and websites</td></tr>
+        <tr><td>Jobs from a company’s own board</td><td>PostgreSQL</td><td>Yes, the hourly scan reads them</td></tr>
+        <tr><td>A listing the owner reports</td><td>PostgreSQL and a public GitHub issue</td><td>Yes, behind the sign-in</td></tr>
+      </tbody>
+    </table>
+    <p>IndexedDB is a database inside your browser, on your own computer. It is not a cloud service, and Borderless cannot look into it.</p>
+    <p>More in words: <a href="/privacy">what is stored where</a>, <a href="/quality">how it is tested</a>, and the <a href="https://github.com/ba5eem/borderless/blob/main/PROJECT.md">architecture notes</a>.</p>
+  </div>
+</main>
+
+<footer class="foot">
+  <span>Borderless: free, no tracking, open source</span>
+  <a href="/features">Features</a>
+  <a href="/quality">Quality</a>
+  <a href="/loops">Loops</a>
+  <a href="/wiring">Wiring</a>
+  <a href="/about">About</a>
+  <a href="/privacy">Privacy</a>
+  <a href="/terms">Terms</a>
+  <a href="https://github.com/ba5eem/borderless">Source on GitHub</a>
+  <span class="by">Built by <a href="https://cyclebyte.dev">Cyclebyte</a></span>
+  <span class="ver" data-version></span>
+</footer>
+</body>
+</html>

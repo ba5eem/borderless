@@ -156,7 +156,7 @@ sudo -u postgres createdb -O borderless borderless_drill
 ```
 
 ```bash
-sudo -u borderless bash -c 'set -a; . /etc/borderless/borderless.env; pg_restore --no-owner -d "${DATABASE_URL%/*}/borderless_drill" /var/backups/borderless/borderless-YYYY-MM-DD.dump'
+sudo -u borderless bash -c 'set -a; . /etc/borderless/borderless.env; . /opt/borderless/deploy/pg-env.sh; pg_restore --no-owner -d borderless_drill /var/backups/borderless/borderless-YYYY-MM-DD.dump'
 ```
 
 ```bash
@@ -170,7 +170,10 @@ postings. Then drop the scratch copy:
 sudo -u postgres dropdb borderless_drill
 ```
 
-With Docker Compose, the same drill:
+With Docker Compose, everything of Borderless runs as the user `node`, not root (`migrate` and `cron` start as
+root only to hand over the volumes and to schedule). `migrate` brings the tables up to date at each `up`, before
+`web` and `cron` start. Run commands in the `cron` container with `--user node`, as below, so that files stay
+writable for the jobs. The same drill:
 
 ```bash
 docker compose -p borderless exec cron ls -l /backups
@@ -181,7 +184,7 @@ docker compose -p borderless exec db createdb -U borderless borderless_drill
 ```
 
 ```bash
-docker compose -p borderless exec cron sh -c 'pg_restore --no-owner -d "${DATABASE_URL%/*}/borderless_drill" /backups/borderless-YYYY-MM-DD.dump && cd /app/scanner && DATABASE_URL="${DATABASE_URL%/*}/borderless_drill" node src/cli.js status'
+docker compose -p borderless exec --user node cron sh -c '. /app/deploy/pg-env.sh; pg_restore --no-owner -d borderless_drill /backups/borderless-YYYY-MM-DD.dump && cd /app/scanner && DATABASE_URL="${DATABASE_URL%/*}/borderless_drill" node src/cli.js status'
 ```
 
 ```bash
@@ -197,7 +200,7 @@ sudo systemctl stop borderless-daily.timer borderless-daily.service borderless-w
 ```
 
 ```bash
-sudo -u borderless bash -c 'set -a; . /etc/borderless/borderless.env; pg_restore --clean --if-exists -d "$DATABASE_URL" /var/backups/borderless/borderless-YYYY-MM-DD.dump'
+sudo -u borderless bash -c 'set -a; . /etc/borderless/borderless.env; . /opt/borderless/deploy/pg-env.sh; pg_restore --clean --if-exists -d "$PGDATABASE" /var/backups/borderless/borderless-YYYY-MM-DD.dump'
 ```
 
 ```bash
@@ -211,11 +214,11 @@ docker compose -p borderless stop web cron
 ```
 
 ```bash
-docker compose -p borderless run --rm --no-deps --entrypoint sh cron -c 'pg_restore --clean --if-exists -d "$DATABASE_URL" /backups/borderless-YYYY-MM-DD.dump'
+docker compose -p borderless run --rm --no-deps --entrypoint sh cron -c '. /app/deploy/pg-env.sh; pg_restore --clean --if-exists -d "$PGDATABASE" /backups/borderless-YYYY-MM-DD.dump'
 ```
 
 ```bash
-docker compose -p borderless start cron web
+docker compose -p borderless up -d
 ```
 
 `/health` reports `failing` until the first scan after the restore finishes, because the last scan

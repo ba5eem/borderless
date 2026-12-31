@@ -4,7 +4,7 @@ struct WatchlistView: View {
     @Environment(AppStore.self) private var store
 
     var body: some View {
-        let P = store.pulse!
+        let P = store.pulse ?? .empty
         let W = store.companies.filter { store.mine.watch.contains($0.id) }.sorted { ($0.open ?? -1) != ($1.open ?? -1) ? ($0.open ?? -1) > ($1.open ?? -1) : $0.name < $1.name }
         let mx = max(1, W.map { $0.open ?? 0 }.max() ?? 1)
         let today = W.map { $0.daily?.last ?? [0, 0] }

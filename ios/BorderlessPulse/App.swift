@@ -1,6 +1,6 @@
 import SwiftUI
 
-@main
+@main @MainActor
 struct BorderlessPulseApp: App {
     @State private var store = AppStore()
     var body: some Scene {

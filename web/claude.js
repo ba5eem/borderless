@@ -342,7 +342,8 @@ export async function summarizeArticle(client, { url, title, company }, { signal
   let res, usd = 0;
   // A server tool's turn can pause; send it back to finish.
   for (let turn = 0; turn < 3; turn++) {
-    res = await client.messages.create(params, signal ? { signal } : undefined);
+    // A later turn that fails still has the earlier ones to pay for.
+    try { res = await client.messages.create(params, signal ? { signal } : undefined); } catch (err) { if (usd && err && typeof err === 'object') err.usd = usd; throw err; }
     usd += cost(res.model, res.usage);
     if (res.stop_reason !== 'pause_turn') break;
     params.messages = [...params.messages, { role: 'assistant', content: res.content }];

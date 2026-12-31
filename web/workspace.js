@@ -11,6 +11,7 @@ import { skillsIn, SKILL_BY_KEY } from './skillwords.js';
 import { jobKey } from './tracker.js';
 import { download, tidy } from './documents.js';
 import { aiName } from './llm/providers.js';
+import { redact } from './redact.js';
 
 export const MAX_DRAFTS = 40;
 
@@ -154,14 +155,15 @@ export function createWorkspace(ctx) {
 
     const suggest = async () => {
       if (W.busy) return;
-      const w = W;
+      const w = W, key = ctx.getKey(); // read once: it can go while the answer is on its way (#315)
+      if (!key) { render(); say('Add your AI key first: ☰ More → ✦ AI.'); return; }
       w.busy = true; render(); say(aiName() + ' is comparing your résumé with the posting…');
       const claude = await import('./claude.js');
       let msg = '';
       try {
-        w.ai = await claude.tailorResume(await claude.makeClient(ctx.getKey()), { title: J.title, company: J.companyName, posting: w.posting, resume: w.resume.text });
+        w.ai = await claude.tailorResume(await claude.makeClient(key), { title: J.title, company: J.companyName, posting: w.posting, resume: w.resume.text });
         ctx.addSpend(w.ai.usd);
-      } catch (err) { msg = String((await claude.describeError(err)).text).split(ctx.getKey()).join('[key]'); }
+      } catch (err) { msg = redact((await claude.describeError(err)).text, [key]); }
       w.busy = false;
       if (W === w && dialog.open) { render(); say(msg); }
     };

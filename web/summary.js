@@ -4,22 +4,24 @@
 
 import { h } from './dom.js';
 import { makeClient, summarizeArticle, describeError } from './claude.js';
+import { redact } from './redact.js';
 
 const cache = new Map(); // url → { summary, points, fetched, usd } or a pending Promise
 
 /**
- * A button and the place its summary appears. `getKey()` returns the Claude key or ''.
+ * A button and the place its summary appears. `getKey()` returns the Claude key or ''; `addSpend(usd)`
+ * counts what the summary cost, once, also when no usable answer came back.
  * Returns null without a key, so no button shows.
  */
-export function summaryControl({ url, title, company }, { getKey }) {
+export function summaryControl({ url, title, company }, { getKey, addSpend = () => {} }) {
   if (!getKey?.() || !url) return null;
   const out = h('span', { class: 'asum', hidden: true, 'aria-live': 'polite' });
   const btn = h('button', { class: 'lk sm asum-btn', type: 'button', 'aria-expanded': 'false', title: 'Claude reads the article and sums it up, with your own key (about $0.002)' }, '✦ Summary');
   const show = (r) => {
-    out.replaceChildren(
+    out.replaceChildren(...[
       h('span', { class: 'asum-p' }, r.summary),
       r.points?.length ? h('ul', null, r.points.map((p) => h('li', null, p))) : null,
-      h('span', { class: 'asum-p mut m' }, r.fetched === false ? 'Claude could not read the article.' : `Summary by Claude · $${r.usd.toFixed(4)}`));
+      h('span', { class: 'asum-p mut m' }, r.fetched === false ? 'Claude could not read the article.' : `Summary by Claude · $${r.usd.toFixed(4)}`)].filter(Boolean)); // replaceChildren writes a null as the word (#316)
   };
   btn.onclick = async (e) => {
     e.preventDefault(); e.stopPropagation();
@@ -28,10 +30,14 @@ export function summaryControl({ url, title, company }, { getKey }) {
     if (!open) return;
     const have = cache.get(url);
     if (have && !(have instanceof Promise)) return show(have);
+    // Read once: the key can go while Claude is reading, and the one that was sent is the one to hide (#315).
+    const key = getKey();
+    if (!key && !have) { out.replaceChildren(h('span', { class: 'asum-p mut' }, 'Add your Claude key first: ☰ More → ✦ AI.')); return; }
     out.replaceChildren(h('span', { class: 'asum-p mut' }, 'Reading the article…'));
     btn.disabled = true;
     try {
-      const p = have ?? summarizeArticle(await makeClient(getKey(), 'anthropic'), { url, title, company });
+      const p = have ?? summarizeArticle(await makeClient(key, 'anthropic'), { url, title, company })
+        .then((r) => { addSpend(r.usd); return r; }, (err) => { if (err?.usd) addSpend(err.usd); throw err; });
       cache.set(url, p);
       const r = await p;
       cache.set(url, r);
@@ -39,8 +45,7 @@ export function summaryControl({ url, title, company }, { getKey }) {
     } catch (err) {
       cache.delete(url);
       // The key never appears in what is shown.
-      const key = getKey();
-      out.replaceChildren(h('span', { class: 'asum-p mut' }, String((await describeError(err)).text).split(key).join('[key]')));
+      out.replaceChildren(h('span', { class: 'asum-p mut' }, redact((await describeError(err)).text, [key])));
     } finally { btn.disabled = false; }
   };
   return h('span', { class: 'asum-wrap' }, btn, out);

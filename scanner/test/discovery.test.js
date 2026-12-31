@@ -30,6 +30,12 @@ test('findBoards reads board links in every supported shape', () => {
   ]);
 });
 
+test('a link cannot point a read at another address on the platform (#310)', async (t) => {
+  for (const bad of ['acme%2F..%2Fother', '..%2Fother', 'acme%3Fx=1', 'acme%23x', 'acme%5Cx', 'a%00b']) assert.deepEqual(keys(findBoards(`https://jobs.ashbyhq.com/${bad}`)), [], bad);
+  assert.deepEqual(keys(findBoards('https://jobs.ashbyhq.com/The%20Agency%20Fund https://jobs.ashbyhq.com/far.ai')), ['ashby:The Agency Fund', 'ashby:far.ai']);
+  assert.deepEqual(keys(findBoards('https://acme.wd5.myworkdayjobs.com/en-US/Careers')), ['workday:acme.wd5/Careers']);
+});
+
 test('findBoards unescapes links embedded in JSON', () => {
   assert.deepEqual(keys(findBoards('"url":"https:\\/\\/jobs.lever.co\\/acme"')), ['lever:acme']);
   assert.deepEqual(keys(findBoards('"url":"https:\\u002F\\u002Fjobs.ashbyhq.com\\u002Fbeta"')), ['ashby:beta']);

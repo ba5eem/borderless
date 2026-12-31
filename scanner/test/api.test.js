@@ -11,7 +11,7 @@ import { connect, migrate, tx } from '../src/db.js';
 import { syncCatalog } from '../src/sync.js';
 import { applyBoardScan } from '../src/scan.js';
 import { createServer, clientIp, CSP, moduleGraph, withModulePreloads, webBuild } from '../src/server.js';
-import { postedOn, monthsEnding, isOpening, boardCoverage, pageCoverage } from '../src/api.js';
+import { listPostings, postedOn, monthsEnding, isOpening, boardCoverage, pageCoverage } from '../src/api.js';
 import { deptOf } from '../src/depts.js';
 
 test('posted day: board date, Workday relative text, seen after the first read, else unknown, each with its source', () => {
@@ -236,6 +236,8 @@ test('postings list pages by id and a posting has its description and history', 
   assert.equal(p.json.events[0].kind, 'opened');
   assert.equal((await get('/api/postings?since=yesterday')).status, 400);
   assert.equal((await get('/api/postings?state=deleted')).status, 400);
+  for (const limit of ['1.5', '-1', 'x', '1e3']) assert.equal((await get(`/api/postings?limit=${limit}`)).status, 400, limit);
+  assert.equal((await listPostings(db, { limit: 1.5 })).postings.length, 1);
   assert.equal((await get('/api/postings/999999')).status, 404);
 });
 

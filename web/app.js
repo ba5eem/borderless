@@ -474,7 +474,7 @@ function renderAside() {
   const fresh = d?.news?.find((n) => !n.approx && safeUrl(n.url) && Date.parse(P.asOf) - Date.parse(n.day) <= NEWS_FRESH_DAYS * 86400000);
   const alert = fresh ? h('a', { class: 'news-alert', href: fresh.url, target: '_blank', rel: 'noopener noreferrer', title: `From ${host(fresh.url).split('/')[0]}, ${fresh.day}` },
     h('span', { class: 'na' }, 'News'), h('span', { class: 'nt' }, fresh.title), h('span', { class: 'nd m' }, ago(fresh.day))) : null;
-  const sumKey = { getKey: () => ai?.claudeKey ?? '' };
+  const sumKey = { getKey: () => ai?.claudeKey ?? '', addSpend };
   const alertSum = fresh ? summaryControl({ url: fresh.url, title: fresh.title, company: c.name }, sumKey) : null;
 
   const choices = companyChoices(c, tracker, { redraw: () => render() });
@@ -608,7 +608,7 @@ function renderAside() {
     h('div', { class: 'ph' }, h('h2', { class: 'h' }, 'When they hire, and what to prepare')),
     season ?? h('p', { class: 'mut note' }, 'Too few dated roles in the last 12 months to say when it hires.'),
     h('div', { class: 'lbl', style: { marginTop: '10px' } }, 'Ideas to prepare'),
-    prepareBlock(c, d, { profile: ai?.profile, getKey: () => (ai?.hasKey() ? ai.apiKey : '') }));
+    prepareBlock(c, d, { profile: ai?.profile, getKey: () => (ai?.hasKey() ? ai.apiKey : ''), addSpend }));
 
   const evidence = h('section', { 'data-sec': 'evidence' },
     h('h2', { class: 'h' }, 'Evidence'),
@@ -1036,13 +1036,8 @@ function restoreView() {
   el?.focus({ preventScroll: true });
 }
 
-/** Adds a HiringCafe search's cost to this month's Claude spend (✦ Settings → Spend). */
-async function addSpend(usdAmount) {
-  const m = new Date().toISOString().slice(0, 7);
-  const s = (await store.get('kv', 'spend').catch(() => null)) ?? {};
-  s[m] = (s[m] ?? 0) + usdAmount;
-  await store.put('kv', 'spend', s).catch(() => {});
-}
+/** Adds what a search or a letter cost to this month's AI spend (✦ Settings → Spend). */
+const addSpend = (usdAmount) => ai?.addSpend(usdAmount);
 
 const motive = motivationLine();
 

@@ -569,7 +569,7 @@ Code and table descriptions: [`scanner/README.md`](./scanner/README.md). Measure
    - Owner steps: verify `cyclebyte.dev` in Resend (SPF and DKIM records), create a sending-only API key, set `ADMIN_EMAIL`, `MAIL_FROM` and `RESEND_API_KEY` in `/etc/borderless/borderless.env`, restart the web server (deploy/README.md).
    - Tested: 14 new tests (sign-in, codes, sessions, cross-site refusal, add/remove/restore, worldwide checks, label write-back, rescan locking, health). In headless Chromium against a local copy with a real scan: sign-in, adding Tailscale (its Greenhouse board found and scanned: 95 roles), a worldwide check, a label correction, write-back, remove and restore, sign-out; no console errors, CSP violations or outside requests. Not yet tested with a real Resend email.
 7. **Themes and alerts.** Light and terminal themes for Pulse (§9.1); optional push alerts for new worldwide matches.
-8. **AI around the data.** *Built 2026-12-31 (1.5.0).* An MCP server at `/mcp`, a choice of AI service, ✦ Ask, interview prep, ≈ Closest to you first (on the device), evals for the prompts, and the verification loop (switched off). Each has a page in `docs/`; `/wiring` maps the parts. Tested with stand-in answers, not yet with real keys.
+8. **AI around the data.** *Built 2026-12-31 (1.5.0).* An MCP server at `/mcp`, a choice of AI service, ✦ Ask, interview prep, ≈ Closest to you first (on the device), evals for the prompts, and the verification loop (switched off). Each has a page in `docs/`; `/wiring` maps the parts for users, and `/backend` (1.7.0) maps the routes, tables and services. Tested with stand-in answers, not yet with real keys.
 9. **Trends, health and forecasts.** Hiring trends, seasonality and forecasts once enough history exists; company health and growth (§6); scoring weights (§7).
 
 ---
@@ -590,4 +590,4 @@ git clone --depth 1 https://github.com/remoteintech/remote-jobs.git /tmp/remote-
 python3 -I scripts/build_companies.py data/global_hiring_companies.csv /tmp/remote-jobs/src/companies "$(git -C /tmp/remote-jobs rev-parse HEAD)" companies.json
 ```
 
-The input CSV is kept unchanged at `data/global_hiring_companies.csv`. For identical output, check out Remote In Tech commit `ebdcfc75ef3f763a56bc0c5503c44ece3e9a4beb` instead of the latest. Requires Python 3 and PyYAML. Duplicate merges and related-entity notes are hand-reviewed lists inside the script.
+The input CSV is kept unchanged at `data/global_hiring_companies.csv`. For identical output, check out Remote In Tech commit `ebdcfc75ef3f763a56bc0c5503c44ece3e9a4beb` instead of the latest, and add the day it was made, `2026-12-15`, as a last argument (the default is today). Requires Python 3 and PyYAML. Duplicate merges and related-entity notes are hand-reviewed lists inside the script.

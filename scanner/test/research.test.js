@@ -239,6 +239,11 @@ test('research needs a session and the feature flag; owner-only presets stay own
   assert.equal(ml.json.byomcp, false);
   assert.equal((await call('POST', '/api/research/providers/workable/test', { cookie: member, body: {} })).status, 404);
   assert.equal((await call('POST', '/api/research/providers', { cookie: member, body: { name: 'x', url: 'https://x.test/mcp' } })).status, 403);
+  // Removed in another tab while its test was still running (#311).
+  const good = discovered;
+  discovered = async () => { await db.query(`DELETE FROM mcp_providers WHERE id = 'jobicy'`); return good; };
+  assert.equal((await call('POST', '/api/research/providers/jobicy/test', { cookie: owner, body: {} })).status, 404);
+  discovered = good;
   await setFlag('research.mcp', 'nobody');
   assert.equal((await call('GET', '/api/research/providers', { cookie: owner })).status, 403, 'nobody means nobody');
   await setFlag('research.mcp', 'owner');

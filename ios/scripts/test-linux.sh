@@ -16,7 +16,7 @@ cat > "$PKG/Sources/BorderlessPulse/LinuxStandIns.swift" <<'SWIFT'
 import Observation
 /// Account.swift and its keychain need Apple's Security framework: stand-ins with what Store and Research read.
 enum Keychain { static func get(_ name: String) -> String? { nil } }
-@Observable final class Account { var isAdmin = false }
+@MainActor @Observable final class Account { var isAdmin = false }
 SWIFT
 cat > "$PKG/Package.swift" <<'SWIFT'
 // swift-tools-version:5.10

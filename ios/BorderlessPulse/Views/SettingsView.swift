@@ -59,7 +59,6 @@ struct SettingsView: View {
                     TextField("", text: $stackText, prompt: Text("javascript, nodejs, react").foregroundStyle(T.mut))
                         .font(T.sans(16)).textInputAutocapitalization(.never).autocorrectionDisabled()
                         .padding(.horizontal, 10).frame(height: 44).background(T.bg).overlay(Rectangle().strokeBorder(T.line2))
-                        .onSubmit { store.mine.profile.stack = stackText.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty } }
                 }
                 claudeSection
                 accountSection
@@ -70,8 +69,13 @@ struct SettingsView: View {
         }
         .background(T.panel)
         .onAppear { stackText = profile.stack.joined(separator: ", "); languageText = profile.languages.joined(separator: ", ") }
+        // Kept as you type: closing the sheet without Return used to lose the stack (#320).
+        .onChange(of: stackText) { _, v in
+            let l = Profile.words(v)
+            if l != store.mine.profile.stack { store.mine.profile.stack = l }
+        }
         .onChange(of: languageText) { _, v in
-            let l = v.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty }
+            let l = Profile.words(v)
             if l != store.mine.profile.languages { store.mine.profile.languages = l }
         }
         .task { await store.account.refresh() }

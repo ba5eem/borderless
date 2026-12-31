@@ -153,7 +153,7 @@ ufw --force enable >/dev/null
 ufw status | sed -n '1,8p'
 
 step "First scan"
-if sudo -u borderless bash -c "set -a; . $ENV_FILE; psql -tAc \"SELECT 1 FROM scan_runs WHERE status='done' LIMIT 1\" \"\$DATABASE_URL\"" | grep -q 1; then
+if sudo -u borderless bash -c "set -a; . $ENV_FILE; . $APP_DIR/deploy/pg-env.sh; psql -tAc \"SELECT 1 FROM scan_runs WHERE status='done' LIMIT 1\"" | grep -q 1; then
   echo "History already present; the next scan runs on the timer."
 else
   systemctl start --no-block borderless-daily.service

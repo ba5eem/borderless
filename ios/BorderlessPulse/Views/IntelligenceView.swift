@@ -7,7 +7,7 @@ struct IntelligenceView: View {
 
     var body: some View {
         let L = store.filtered
-        let P = store.pulse!
+        let P = store.pulse ?? .empty
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .firstTextBaseline) {
