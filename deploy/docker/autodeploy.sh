@@ -34,6 +34,18 @@ tests_passed() { # returns only if they did
   [ "$answer" = success ] || waiting "tests of ${1:0:7}: $answer"
 }
 
+# The image to go back to. Building moves the tag `latest`, and Docker may then drop the image it was
+# on, running or not: so it is tagged before the build. If it is gone, it is built again.
+keep_image() { # $1 the commit that is live
+  [ "$(cat "$STATE/previous" 2>/dev/null)" != "$1" ] || return 0
+  if [ "$(docker image inspect -f '{{.Id}}' "$IMAGE:latest" 2>/dev/null)" != "$(docker inspect -f '{{.Image}}' "$WEB")" ]; then
+    g checkout -q --detach "$1"
+    dc build > "$STATE/build.log" 2>&1 || waiting "the image of ${1:0:7}, to go back to, does not build"
+  fi
+  docker tag "$IMAGE:latest" "$IMAGE:previous"
+  echo "$1" > "$STATE/previous"
+}
+
 scan_running() { docker exec "$CRON" ps | grep -q 'src/cli\.js'; }
 
 # The server keeps its own board lists, rewritten by the weekly re-check. Only the companies that
@@ -89,7 +101,7 @@ failed() { # $1 commit, $2 what happened
 }
 
 deploy() {
-  local old new n running was f
+  local old new n f
   [ ! -f "$STATE/paused" ] || exit 0
   [ -d "$LIVE/.git" ] || git clone -q "$REPO_URL" "$LIVE"
   [ -e "$LIVE/deploy/docker/.env" ] || ln -s "$ENV_FILE" "$LIVE/deploy/docker/.env"
@@ -106,6 +118,7 @@ deploy() {
   tests_passed "$new"
   [ "$(df --output=avail -B1G "$HOME" | tail -1)" -ge 5 ] || waiting 'less than 5 GB of disk is free'
 
+  keep_image "$old"
   g checkout -q --detach "$new"
   # A build can fail because npm or Docker Hub is away: three tries.
   if ! dc build > "$STATE/build.log" 2>&1; then
@@ -122,15 +135,10 @@ deploy() {
     docker exec "$CRON" sh -c '. /etc/borderless.env; BACKUP_DIR=/backups bash /app/deploy/backup.sh' >> "$STATE/build.log" 2>&1 || failed "$new" 'the backup before a database change did not work, so nothing was changed'
     log 'database backed up'
   fi
-  running=$(docker inspect -f '{{.Image}}' "$WEB")
-  was=$(docker image inspect -f '{{.Id}}' "$IMAGE:previous" 2>/dev/null || true)
-  docker tag "$running" "$IMAGE:previous"
   for f in $LISTS; do clear_note "$f.touched"; done
   if merge_lists "$old" "$new" && dc up -d --no-build >> "$STATE/build.log" 2>&1 && site_up; then
     echo "$new" > "$STATE/deployed"; clear_note waiting; clear_note failed
     log "deployed ${new:0:7}, v$(version_of < "$LIVE/web/version.js")"
-    # The image before the previous one, if nothing uses it.
-    [ -z "$was" ] || [ "$was" = "$running" ] || docker image rm "$was" > /dev/null 2>&1 || true
     exit 0
   fi
   docker logs --tail 40 "$WEB" >> "$STATE/build.log" 2>&1 || true
