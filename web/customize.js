@@ -141,6 +141,7 @@ export function createCustomize(ctx) {
   async function prepare(S) {
     S.state = 'loading'; render(S);
     await ctx.docs.load();
+    await ctx.docs.readStored?.().catch(() => {}); // PDFs added before they could be read here
     const { job } = S;
     if (!S.posting && job.id !== null && job.id !== undefined && !job.source) {
       try {
@@ -238,7 +239,7 @@ export function createCustomize(ctx) {
     if (own.length < 2) return null;
     return h('details', { class: 'cz-use', open: !!S.useOpen, ontoggle: (e) => { S.useOpen = e.target.open; } }, h('summary', null, `Using ${use.length + unread.length} of your ${own.length} résumés`),
       h('ul', null, own.map((d) => h('li', null, h('label', null, h('input', { type: 'checkbox', checked: !d.off, onchange: async (e) => { await ctx.docs.setUse(d.id, e.target.checked); render(S); } }), ' ', d.name),
-        d.off || d.text ? null : h('span', { class: 'mut' }, left.includes(d) ? ' · no text yet, so not used: add it in 📄 Résumés & letters' : ' · a PDF Claude reads first, once')))));
+        d.off || d.text ? null : h('span', { class: 'mut' }, left.includes(d) ? ' · no text yet, so not used: add it in 📄 Résumés & letters' : ' · a PDF with no words in it (a scan?): Claude reads it first, once')))));
   }
   const fromLine = (S) => (S.from ? h('p', { class: 'mut' }, S.from.length === 1 ? `Made from ${S.from[0]}.` : `Made from ${S.from.length} different résumés of yours.`, S.left.length ? ` Not used, because ${S.left.length === 1 ? 'it' : 'they'} could not be read or did not fit: ${S.left.join(', ')}.` : '') : null);
   function body(S) {

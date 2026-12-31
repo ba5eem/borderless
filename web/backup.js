@@ -24,7 +24,9 @@ export function summarize(d) {
   return [
     ['watch', 'Watchlist', n(mine.watch)],
     ['notes', 'Notes on companies', isObj(mine.notes) ? Object.values(mine.notes).filter((x) => String(x ?? '').trim()).length : 0],
-    ['hidden', 'Hidden companies', n(mine.hidden)],
+    ['hidden', 'Roles you hid', n(mine.hidden)],
+    ['away', 'Employers you hid', n(T.away)],
+    ['limits', 'Application limits', n(T.limits)],
     ['applied', 'Applications', count((r) => r.appliedAt)],
     ['undated', 'of them with no date', count((r) => r.appliedAt === 'unknown')],
     ['saved', 'Saved roles', count((r) => r.savedAt && !r.appliedAt)],
@@ -126,6 +128,8 @@ export function mergeKv(local, incoming, prefer = 'backup') {
       const seen = new Set((cur.opens ?? []).map((o) => `${o.at}|${o.key}`));
       const opens = [...(cur.opens ?? []), ...(v.opens ?? []).filter((o) => !seen.has(`${o.at}|${o.key}`))].sort((a, b) => String(a.at).localeCompare(String(b.at))).slice(-5000);
       out[k] = { ...cur, jobs, browse, opens, applyFix: cur.applyFix ?? v.applyFix, rev: (cur.rev ?? 0) + 1 };
+      // Employers you hid, and their application limits (#296).
+      for (const f of ['away', 'limits']) if (isObj(cur[f]) || isObj(v[f])) out[k][f] = prefer === 'local' ? { ...v[f], ...cur[f] } : { ...cur[f], ...v[f] };
       const usage = mergeUsage(cur.usage, v.usage);
       if (usage) out[k].usage = usage;
       if (c) conflicts.applications = c;
@@ -158,4 +162,4 @@ export function mergeKv(local, incoming, prefer = 'backup') {
   return { kv: out, conflicts };
 }
 
-export const CONFLICT_LABEL = { applications: 'applications', watch: 'watchlist entries', notes: 'company notes', hidden: 'hidden companies', applied: 'applied marks', views: 'saved views', savedSearches: 'saved searches', documents: 'résumés and letters', workspace: 'unsaved edits', setup: 'first-visit setup', settings: 'settings', profile: 'profile', layout: 'layout', focus: 'Focus settings' };
+export const CONFLICT_LABEL = { applications: 'applications', watch: 'watchlist entries', notes: 'company notes', hidden: 'hidden roles', applied: 'applied marks', views: 'saved views', savedSearches: 'saved searches', documents: 'résumés and letters', workspace: 'unsaved edits', setup: 'first-visit setup', settings: 'settings', profile: 'profile', layout: 'layout', focus: 'Focus settings' };

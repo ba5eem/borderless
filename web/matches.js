@@ -47,7 +47,7 @@ export function createMatches(ctx) {
       counts[state] = (counts[state] ?? 0) + 1;
       if (M.state ? state !== M.state : (state === 'ineligible' ? !M.showInel : TIER[tier] && !TIER[tier].includes(state))) continue;
       if (M.hideApplied && (mine.applied[p.id] || ctx.tracker.isApplied({ id: p.id }))) continue;
-      if (!M.showHidden && (mine.hidden[p.id] || ctx.tracker.isHidden({ id: p.id }))) { seen.hidden++; continue; }
+      if (!M.showHidden && (mine.hidden[p.id] || ctx.tracker.isHidden({ id: p.id, company: p.companies[0] }))) { seen.hidden++; continue; }
       if (M.newOnly && A.lastVisit && p.firstSeen < A.lastVisit) continue;
       rows.push({ p, label, fit, old, state });
     }

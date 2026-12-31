@@ -5,6 +5,7 @@
 // Claude layer (ai-ui.js) and owner tools (admin.js) are the same objects the desktop uses.
 // The shell lives in a shadow root so mobile.css and app.css never touch each other.
 
+import { companyChoices } from './avoid.js';
 import { h, safeUrl, host, fmtDay, num } from './dom.js';
 import { VERSION, RELEASED } from './version.js';
 import { usLine, ABROAD_LABEL } from './uscitizen.js';
@@ -582,6 +583,7 @@ export async function startMobile(ctx) {
       h('button', { class: 'back', type: 'button', onclick: closeCompany }, icon('back'), tabName()),
       h('span', { class: 'nm' }, c.name),
       h('button', { class: 'watch', type: 'button', 'aria-pressed': String(watched), onclick: () => { toggleWatch(c.id); renderProfile(); } }, icon('star', watched), watched ? 'Watching' : 'Watch'));
+    const choices = companyChoices(c, ctx.tracker, { redraw: () => { renderProfile(); }, cls: 'more' });
     const link = (href, text) => (safeUrl(href) ? h('a', { href, target: '_blank', rel: 'noopener noreferrer' }, text, icon('ext')) : null);
     const head = h('div', { class: 'phead' },
       h('h1', null, c.name, startupEl(c)),
@@ -591,6 +593,7 @@ export async function startMobile(ctx) {
       c.hq ? h('div', { class: 'mut', style: { fontSize: '12.5px', marginTop: '4px' } }, 'HQ · ', [c.hq.city, c.hq.country].filter(Boolean).join(', ')) : null,
       startupLine(c),
       usLine(c),
+      h('div', { class: 'choices' }, choices.note, choices.button),
       c.atsWarning ? h('div', { class: 'warn' }, icon('warn'), h('span', null, h('b', null, 'ATS warning. '), 'Applications go through a third-party platform; your résumé is parsed by software before a person sees it.')) : null);
     const hasBoard = c.tracked === 'board';
     const kpi = h('div', { class: 'kpi4' },
@@ -781,9 +784,9 @@ export async function startMobile(ctx) {
         h('button', { class: 'more', type: 'button', onclick: () => { closeSheet(); owner.open(); } }, owner.signedIn ? 'Admin' : 'Owner sign-in'),
         owner.signedIn && ctx.newIssue ? h('button', { class: 'more', type: 'button', style: { marginTop: '8px' }, onclick: () => { closeSheet(); ctx.newIssue(); } }, '+ New issue') : null,
       ),
-      ctx.openResearch ? h('div', { class: 'fld' }, h('span', { class: 'lbl sm' }, 'Research'),
-        h('p', { class: 'src mut', style: { margin: 0 } }, 'Searches more job boards through their MCP servers, with your own Claude key. Look around without one.'),
-        h('button', { class: 'more', type: 'button', onclick: () => { closeSheet(); ctx.openResearch(); } }, '🔎 Research')) : null,
+      ctx.openResearch ? h('div', { class: 'fld' }, h('span', { class: 'lbl sm' }, 'More job boards'),
+        h('p', { class: 'src mut', style: { margin: 0 } }, 'Claude searches other job boards, like Himalayas and Jobicy, with your own Claude key. What it finds is listed in Opportunities.'),
+        h('button', { class: 'more', type: 'button', onclick: () => { closeSheet(); ctx.openResearch(); } }, '🔎 More job boards')) : null,
       ctx.help ? h('button', { class: 'more', type: 'button', onclick: () => { closeSheet(); ctx.help(); } }, 'How to use Borderless') : null,
       h('p', { class: 'hint' }, 'Everything here is saved in this browser only and shared with the desktop layout.'),
       h('div', { class: 'setlinks' }, h('a', { href: '/features' }, 'Features'), h('a', { href: '/about' }, 'About'), h('a', { href: '/privacy' }, 'Privacy'), h('a', { href: 'https://github.com/ba5eem/borderless', target: '_blank', rel: 'noopener noreferrer' }, 'Source')));

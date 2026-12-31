@@ -10,7 +10,7 @@
 // area, #147, and the phone tab, #149), or { button, dialog, open } for a dialog, plus `banner`,
 // the return-from-Apply and follow-up reminders. With `openView`, open() shows the area instead.
 //
-//   kv 'applications' { remindedDay }   the day the follow-up reminder was last dismissed
+//   kv 'applications' { remindedDay, sort }   the day the follow-up reminder was last dismissed; the order you chose
 
 import { h, safeUrl, fmtDay } from './dom.js';
 import * as store from './store.js';
@@ -38,6 +38,22 @@ export function stageOf(r) {
 /** Whether its follow-up day has come. */
 export const followUpDue = (r, today = localDay()) => !!(r?.followUp?.due && r.followUp.due <= today);
 
+/** How the lists can be sorted (#306). */
+export const APP_SORTS = [['new', 'Newest first'], ['old', 'Oldest first'], ['active', 'Latest news first'], ['company', 'Company, A to Z']];
+/**
+ * The list in that order. The day is when you applied, or saved it; one with no date goes last
+ * either way, and of two on the same day the one entered later counts as newer.
+ */
+export function sorted(list, by = 'new', coName = (r) => r.companyName ?? r.company ?? '') {
+  const day = (r) => String(r.appliedAt === 'unknown' ? '' : r.appliedAt ?? r.savedAt ?? r.opened ?? '');
+  const news = (r) => eventsOf(r).map((e) => e.at ?? '').concat(day(r)).sort().at(-1);
+  const of = by === 'active' ? news : day;
+  const x = list.map((item, i) => ({ item, i, t: of(item.r) }));
+  if (by === 'company') x.sort((a, b) => coName(a.item.r).localeCompare(coName(b.item.r)) || b.t.localeCompare(a.t) || b.i - a.i);
+  else { const s = by === 'old' ? 1 : -1; x.sort((a, b) => !a.t - !b.t || s * a.t.localeCompare(b.t) || s * (a.i - b.i)); }
+  return x.map((y) => y.item);
+}
+
 /** The workspace's lists from the tracker data: one entry per role (#154), the fullest record first. */
 export function workspace(T, today = localDay()) {
   const recs = Object.values(T.jobs ?? {}).filter((r) => stageOf(r) || r.followUp);
@@ -48,8 +64,7 @@ export function workspace(T, today = localDay()) {
     if (st) L[st].push(item);
     if (g.some((x) => followUpDue(x, today))) L.due.push(item);
   }
-  const t = (r) => String(r.appliedAt && r.appliedAt !== 'unknown' ? r.appliedAt : r.savedAt ?? r.opened ?? '');
-  for (const k of ['saved', 'preparing', 'submitted']) L[k].sort((a, b) => t(b.r).localeCompare(t(a.r)));
+  for (const k of ['saved', 'preparing', 'submitted']) L[k] = sorted(L[k]);
   L.due.sort((a, b) => String(a.r.followUp?.due ?? '').localeCompare(String(b.r.followUp?.due ?? '')));
   return L;
 }
@@ -184,6 +199,9 @@ export function createApplications({ tracker, companyName = (id) => id, selectCo
       due: 'No follow-ups due. Set a follow-up day on a submitted application and it shows here when it comes.',
     }[Q.tab];
     const timeline = Q.tab === 'timeline';
+    // Follow-ups due keep their own order: the longest due first.
+    const canSort = list.length > 1 && ['saved', 'preparing', 'submitted'].includes(Q.tab);
+    if (canSort) list = sorted(list, A.sort, coName);
     // The lines grow once, when you open the tab, not on every change behind it.
     const grow = timeline && !Q.drawn;
     Q.drawn = timeline;
@@ -193,6 +211,7 @@ export function createApplications({ tracker, companyName = (id) => id, selectCo
         h('button', { class: 'sg sm' + (timeline ? ' on' : ''), type: 'button', role: 'tab', 'aria-selected': String(timeline), title: 'A line for each application, from the day you applied to what came back', onclick: () => { Q.tab = 'timeline'; render(); } }, 'Timeline'),
         docs ? h('button', { class: 'sg sm' + (Q.tab === 'works' ? ' on' : ''), type: 'button', role: 'tab', 'aria-selected': String(Q.tab === 'works'), title: 'The lines of the résumés you sent, with the interviews and rejections that followed', onclick: () => { Q.tab = 'works'; render(); } }, 'What works') : null,
         h('button', { class: 'sg sm add-btn', type: 'button', title: 'Enter a job you applied to outside Borderless, so its history is here too', onclick: () => addForm() }, '+ Add an application')),
+      canSort ? h('label', { class: 'apps-sort mut' }, 'Sort ', h('select', { class: 'se sm', 'aria-label': 'Sort applications', onchange: (e) => { A.sort = e.target.value; saveA(); render(); } }, APP_SORTS.map(([k, t]) => h('option', { value: k, selected: k === (A.sort ?? 'new') }, t)))) : null,
       closed ? h('p', { class: 'mut apps-note' }, `${closed} marked not a fit. They stay in your records. `, h('button', { class: 'lk', type: 'button', onclick: () => { Q.showClosed = !Q.showClosed; render(); } }, Q.showClosed ? 'Hide them' : 'Show them')) : null,
       Q.tab === 'works' ? recordView(tracker.data.jobs, docs.get, Q.record, { redraw: render, openDocs: () => docs.open() }) : timeline ? timelineView(L.submitted.map((x) => x.r), { nameOf, coOf: coName, animate: grow }) : list.length ? h('ul', { class: 'apps-list' }, list.map(row)) : h('p', { class: 'mut apps-empty' }, empty)].filter(Boolean));
     renderButton(L);

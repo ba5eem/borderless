@@ -9,6 +9,7 @@
 //   opens:  [{ at, key, kind }]          kind: apply | read | resume | link ('eleve' in older records)
 //   browse: { 'YYYY-MM-DD': seconds }
 //   applyFix: { at, keys, done, ordered } the one-time clean-up of marks made by clicking Apply
+//   away:   { [companyId]: { at } } and limits: { [companyId]: { max, days } }   employers you hid, and how often one lets you apply (avoid.js, #296)
 //   usage:  { hours: { 'YYYY-MM-DDTHH': seconds }, sessions: [{ s, e }] (ms), feat: { [name]: n },
 //             cos: { [companyId]: { n, at } }, search: { n, toView, at, days: { day: n } } }   for Analytics (#212)
 // }
@@ -250,7 +251,7 @@ export function fixApplyMarks(T) {
 }
 
 export function createTracker() {
-  let T = { jobs: Object.create(null), opens: [], browse: {} };
+  let T = { jobs: Object.create(null), opens: [], browse: {}, away: {}, limits: {} };
   const listeners = new Set();
   let saveTimer = null;
   // Two tabs each hold the tracker; each save says so to the others, which read it back, so a
@@ -258,7 +259,7 @@ export function createTracker() {
   const tabId = Math.random().toString(36).slice(2);
   const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('borderless-tracker') : null;
   channel?.unref?.();
-  const adopt = (saved) => ({ jobs: Object.assign(Object.create(null), saved.jobs ?? {}), opens: Array.isArray(saved.opens) ? saved.opens : [], browse: saved.browse ?? {}, applyFix: saved.applyFix, usage: saved.usage, rev: saved.rev ?? 0, by: saved.by });
+  const adopt = (saved) => ({ jobs: Object.assign(Object.create(null), saved.jobs ?? {}), opens: Array.isArray(saved.opens) ? saved.opens : [], browse: saved.browse ?? {}, applyFix: saved.applyFix, usage: saved.usage, away: saved.away ?? {}, limits: saved.limits ?? {}, rev: saved.rev ?? 0, by: saved.by });
   const flush = () => {
     clearTimeout(saveTimer); saveTimer = null;
     T.rev = (T.rev ?? 0) + 1; T.by = tabId;
@@ -536,7 +537,12 @@ export function createTracker() {
   }
 
   const get = (job) => { const key = jobKey(job); legacy(job, key); return T.jobs[key] ?? null; };
-  const isHidden = (job) => hiddenByYou(get(job));
+  // An employer you hid takes its roles with it (#296).
+  const isHidden = (job) => hiddenByYou(get(job)) || !!(job?.company && T.away[job.company]);
+  /** Hides an employer from every list, or brings it back. */
+  function setAway(companyId, on) { if (on) T.away[companyId] = { at: new Date().toISOString() }; else delete T.away[companyId]; changed(); }
+  /** How often an employer lets you apply: { max, days }, or null for no limit. */
+  function setLimit(companyId, limit) { if (limit) T.limits[companyId] = limit; else delete T.limits[companyId]; changed(); }
   const isApplied = (job) => !!get(job)?.appliedAt;
   /** Milliseconds of prep so far, counting a timer that is running. */
   const prepMs = (r) => (r ? (r.prepMs ?? 0) + (r.prepAt ? Date.now() - r.prepAt : 0) : 0);
@@ -601,7 +607,7 @@ export function createTracker() {
   }
 
   return {
-    load, open, prep, setApplied, saveManual, removeManual, setOutcome, removeEvent, settleApplyFix, reviewApplyFix, setReported, setHidden, get, isHidden, isApplied, prepMs, forCompany, touch,
+    load, open, prep, setApplied, saveManual, removeManual, setOutcome, removeEvent, settleApplyFix, reviewApplyFix, setReported, setHidden, setAway, setLimit, get, isHidden, isApplied, prepMs, forCompany, touch,
     setSaved, setNote, setDocs, forgetDoc, setFollowUp, followedUp, clearAsk, setDecision, restore, reread, flush, use, searched, viewCompany,
     onChange: (fn) => { listeners.add(fn); return () => listeners.delete(fn); },
     get data() { return T; },

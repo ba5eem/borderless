@@ -192,6 +192,22 @@ export function createOpportunities(ctx) {
       g.roles.length > PER ? h('button', { class: 'lk sm opp-more', type: 'button', onclick: () => { if (all) O.open.delete(g.key); else O.open.add(g.key); paint(); } }, all ? 'Show fewer' : `Show all ${num(g.roles.length)}`) : null);
   }
 
+  /** Roles other job boards gave you (#305): what matches the search, above the employers' own. */
+  function outsideBlock() {
+    const all = ctx.outside?.() ?? [];
+    if (!all.length || O.src !== 'all') return null;
+    const byTitle = titleMatcher(O.q), t = fold(O.q).trim();
+    const list = all.filter((p) => (!byTitle || byTitle(p.title) || fold(p.companyName).includes(t)) && (!O.hideApplied || !ctx.tracker.isApplied({ key: `url:${p.url}` })));
+    if (!list.length) return null;
+    const PER = 5;
+    return h('section', { class: 'opp-g opp-out' },
+      h('div', { class: 'opp-gh' }, h('strong', null, 'Found on other job boards'), h('span', { class: 'mut m cnt' }, ` ${num(list.length)} role${list.length === 1 ? '' : 's'}`), ' ',
+        h('button', { class: 'lk sm', type: 'button', onclick: () => ctx.openResearch() }, '🔎 Search them again')),
+      h('p', { class: 'mut note' }, 'Claude found these with your key. Only this browser has them, and they go when the board’s terms say so, at most a few days or weeks later. Save or apply to one to keep it.'),
+      (O.allOut ? list : list.slice(0, PER)).map((p) => ctx.outsideRow(p)),
+      list.length > PER ? h('button', { class: 'lk sm opp-more', type: 'button', onclick: () => { O.allOut = !O.allOut; paint(); } }, O.allOut ? 'Show fewer' : `Show all ${num(list.length)}`) : null);
+  }
+
   function emptyEmployer(c) {
     const why = c.tracked === 'none' ? 'No job board or careers page could be read.'
       : c.open === null ? coverageText(c.coverage) || 'Its roles have not been read yet.'
@@ -251,6 +267,7 @@ export function createOpportunities(ctx) {
     ].filter(Boolean);
     body.replaceChildren(...[
       res.empty.length ? h('div', { class: 'opp-emp' }, h('div', { class: 'lbl' }, `Employers named “${O.q.trim()}” with no matching roles`), res.empty.slice(0, 12).map(emptyEmployer)) : null,
+      outsideBlock(),
       groups.map((g) => groupBlock(g, cos)),
       !res.groups.length && !res.empty.length ? h('p', { class: 'empty' }, O.q.trim() ? `No open role or employer matches “${O.q.trim()}” with these filters.` : 'No open roles match these filters.',
         O.q.trim() || cat !== 'all' ? [' ', h('button', { class: 'lk', type: 'button', onclick: () => { O.q = ''; input.value = ''; O.src = 'all'; O.newOnly = false; ctx.setCat('all'); paint(); } }, 'Clear the search and filters')] : null) : null,
