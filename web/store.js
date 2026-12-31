@@ -62,14 +62,19 @@ export async function get(store, key) {
   return done(db.transaction(store).objectStore(store).get(key));
 }
 
+/** What a write fails with when it is dropped because of a reset or a restore: expected, the tab is about to reload. */
+const dropped = () => Object.assign(new Error('Borderless was reset in another tab'), { name: 'ResetError' });
+export const isReset = (err) => err?.name === 'ResetError';
+
 /** Runs fn(tx) in a write transaction, unless Reset everything has run since this tab opened the database. */
 async function write(stores, fn) {
   const db = await open();
-  if (stale) throw new Error('Borderless was reset in another tab');
+  if (stale) throw dropped();
   const tx = db.transaction([...new Set(['kv', ...stores])], 'readwrite');
   const r = tx.objectStore('kv').get(GEN);
-  r.onsuccess = () => { if (r.result === gen) fn(tx); else { tx.abort(); markStale(r.result === undefined ? 'reset' : 'restored'); } };
-  return txDone(tx);
+  let old = false;
+  r.onsuccess = () => { if (r.result === gen) fn(tx); else { old = true; tx.abort(); markStale(r.result === undefined ? 'reset' : 'restored'); } };
+  return txDone(tx).catch((err) => { throw old ? dropped() : err; });
 }
 
 export const put = (store, key, value) => write([store], (tx) => { tx.objectStore(store).put(value, key); });

@@ -538,6 +538,23 @@ journey('backup and restore: export, reset, then import brings the watchlist bac
   clean(problems);
 });
 
+journey('a tab still starting when another one resets drops its writes without an error', async () => {
+  const { page, problems } = await app({ kv: RETURNING });
+  await page.locator('tbody th button.rn').first().waitFor();
+  const said = await page.evaluate(async () => {
+    // Its own copy of the module: the app's would reload the page at the first dropped write.
+    const store = await import('/store.js?alone');
+    await store.get('kv', 'profile');
+    const db = await new Promise((ok) => { const r = indexedDB.open('borderless'); r.onsuccess = () => ok(r.result); });
+    await new Promise((ok) => { const tx = db.transaction('kv', 'readwrite'); tx.objectStore('kv').put('another', 'dbGeneration'); tx.oncomplete = ok; });
+    const tries = [];
+    for (let i = 0; i < 2; i++) tries.push(await store.put('kv', 'x', 1).then(() => 'written', (e) => [e.name, store.isReset(e)].join()));
+    return tries;
+  });
+  assert.deepEqual(said, ['ResetError,true', 'ResetError,true']);
+  clean(problems);
+});
+
 journey('Reset everything in one tab empties the other open tab too', async () => {
   const { page: a, context, problems } = await app({ kv: RETURNING });
   await pick(a, 'Northwind Remote');

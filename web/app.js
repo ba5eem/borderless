@@ -945,7 +945,7 @@ async function start() {
   focus.init().catch(() => {});
   apps.init().catch(() => {});
   render();
-  ai.init(mine, () => { save(); C = C.map((c) => derive(c)); }).catch((e) => console.error(e));
+  ai.init(mine, () => { save(); C = C.map((c) => derive(c)); }).catch((e) => { if (!store.isReset(e)) console.error(e); });
   searches.load().catch(() => {});
   // /?tour starts the tour; a first visit gets the short setup (#148). The new-jobs popup waits until they end.
   setTimeout(async () => { if (!(await tour.maybeAutoStart().catch(() => false)) && await setup.shouldOffer()) setup.open(); await newJobs.init().catch(() => {}); ownerTools(); }, 400);
@@ -1107,7 +1107,7 @@ async function startPhone(app) {
   focus.init().catch(() => {});
   await owner.init().catch(() => {});
   render();
-  ai.init(mine, () => { save(); C = C.map((c) => derive(c)); }).catch((e) => console.error(e));
+  ai.init(mine, () => { save(); C = C.map((c) => derive(c)); }).catch((e) => { if (!store.isReset(e)) console.error(e); });
   searches.load().catch(() => {});
   setTimeout(async () => { if (await setup.shouldOffer()) setup.open(); await newJobs.init().catch(() => {}); ownerTools(); }, 400);
 }
