@@ -20,10 +20,10 @@ Reads `companies.json` and `data/job_board_overrides.json`, and writes `data/job
 For each company it tries, in order, until it finds a board with openings:
 
 1. the jobs URLs in `companies.json`
-2. the careers page, plus up to four job-looking links on it. A front page, or a careers address that redirects to the front page, is not kept as the careers page (`src/pageroles.js`).
+2. the careers page, plus up to four job-looking links on it. A front page, or a careers address that redirects to the front page, is not kept as the careers page (`src/pageroles.ts`).
 3. guessed board names on Greenhouse, Lever and Ashby. A guess is accepted only if the board names the company **and** mentions the company's own domain. Guesses that only match the name are listed under `unverified_guesses` for review.
 
-A page can link to other employers' boards: a directory, a portfolio, a wall of customer logos. A board that isn't named like the company is kept only when the page has at most two of them; otherwise they are listed under `unverified_guesses` (`src/ownboards.js`). `sync` applies the same rule and the corrections below, so a server's own `job_boards.json` is cleaned too.
+A page can link to other employers' boards: a directory, a portfolio, a wall of customer logos. A board that isn't named like the company is kept only when the page has at most two of them; otherwise they are listed under `unverified_guesses` (`src/ownboards.ts`). `sync` applies the same rule and the corrections below, so a server's own `job_boards.json` is cleaned too.
 
 When a check can't read a site, the board or page that worked before is kept (`kept_from` holds its date). A board that answers "not found" is dropped the second time in a row.
 
@@ -49,7 +49,7 @@ Supported boards: Greenhouse, Lever, Ashby, Workable, Recruitee, SmartRecruiters
 
 ## Which companies are followed
 
-`src/curate.js` leaves a company out (hidden, not scanned, history kept) when:
+`src/curate.ts` leaves a company out (hidden, not scanned, history kept) when:
 
 - its remote model is **hybrid**: Borderless is remote-only;
 - it has **no job board and no careers page** (a front page doesn't count). A site that blocked the check (403, 429, 5xx, timeouts) is kept until a check gets through;
@@ -83,7 +83,7 @@ What a scan records (tables are in `db/migrations/001_init.sql`):
   - Postings belong to a board, not a company, because two companies can share one board.
 - **`posting_events`**: `opened`, `changed` (with old and new title, location or workplace), `closed` and `reopened`, one row per posting per day. These rows are never edited; trends come from them.
 - **`careers_pages`** and **`page_snapshots`**: text of the careers pages of companies with no board, saved only when it changes.
-  - On every scan the roles on the page are also read without AI (`src/pageroles.js`: schema.org JobPosting data, headings followed by an Apply link, or job links), or the page's own "no openings" wording is noted. A careers address that now redirects to the front page is marked `gone`.
+  - On every scan the roles on the page are also read without AI (`src/pageroles.ts`: schema.org JobPosting data, headings followed by an Apply link, or job links), or the page's own "no openings" wording is noted. A careers address that now redirects to the front page is marked `gone`.
 - **`company_news`**: recent items (180 days) from each company's feeds.
   - Pages are compared with numbers and long tokens masked, so counters, prices and security tokens don't count as changes.
 - **`labels`**: worldwide checks saved by the owner's browser (made with Claude) and the owner's own corrections (milestone 6).
@@ -129,7 +129,7 @@ How the numbers are counted, so nothing is guessed:
 - **Before tracking began,** only roles still open on the first scan are known, so those months are undercounts. The app fades them.
 - **New roles** are openings recorded after a board's first scan, excluding openings from a list cut short at 2,000 jobs.
 - **Unknown is not zero.** Companies with only a careers page have `months: null`, and `open: null` unless the roles on the page could be read (then `open` is that count and `page.roles` says so).
-- **Departments** (Engineering, Product & design, Data, Support, Sales & marketing, Other) come from the job title, then the board's department name (`src/depts.js`). Rough, for colouring charts only.
+- **Departments** (Engineering, Product & design, Data, Support, Sales & marketing, Other) come from the job title, then the board's department name (`src/depts.ts`). Rough, for colouring charts only.
 
 Headers: a Content-Security-Policy lets the page load only its own files and connect only to this
 server and `api.anthropic.com`; no third-party scripts, styles or fonts (the two fonts are in
@@ -152,10 +152,10 @@ Only the owner signs in; everything above stays public. Research (`web/research/
 | `RESEND_API_KEY` | A Resend key with sending access only |
 | `TRUST_PROXY=1` | When the reverse proxy runs on another machine or container, so the sign-in limits count each visitor and not the proxy. `deploy/docker/` sets it. Leave it out when visitors can reach the server directly |
 | `COOKIE_SECURE=0` | Only to try sign-in over plain http on a host other than localhost |
-| `GITHUB_TOKEN` | Optional. A fine-grained GitHub token with **Issues: read and write** on this repository only. With it, **⚑ Report** on a job row files the issue from the server while the owner is signed in (`src/reports.js`). Visitors, and the owner without a token, get a draft to read first and send from their own GitHub account. |
+| `GITHUB_TOKEN` | Optional. A fine-grained GitHub token with **Issues: read and write** on this repository only. With it, **⚑ Report** on a job row files the issue from the server while the owner is signed in (`src/reports.ts`). Visitors, and the owner without a token, get a draft to read first and send from their own GitHub account. |
 | `GITHUB_REPO` | Where those issues go, `owner/name`, for both the server and the drafts (the app reads it from `/health`). Default `ba5eem/borderless`. |
 
-Sign-in (`src/auth.js`):
+Sign-in (`src/auth.ts`):
 
 - A 6-digit code, emailed through Resend, valid 10 minutes, single use. Five wrong tries cancel it. Asking again sends the code that still works (at most once a minute, twice per code), so someone who knows the owner's address cannot use up or replace their codes. Codes cancelled by wrong tries make the next one wait longer, up to 15 minutes. Codes are stored as salted hashes.
 - Every address gets the same reply, sent before the email goes out, so the reply does not tell which address is the owner's and the slow email call does not show in its timing.
@@ -169,7 +169,7 @@ Sign-in (`src/auth.js`):
 | `POST /api/auth/verify` `{ email, code }` | Sets the session cookie |
 | `POST /api/auth/signout`, `POST /api/auth/signout-everywhere` | Ends this session, or all of them |
 
-Admin (`src/admin.js`), owner only:
+Admin (`src/admin.ts`), owner only:
 
 | Endpoint | |
 |---|---|
@@ -184,13 +184,13 @@ Admin (`src/admin.js`), owner only:
 
 How changes last:
 
-- `companies.json` and `data/job_boards.json` are reloaded on every scan, so the owner's changes are kept in `company_edits` and applied on top of them (`src/catalog.js`) by both the hourly job and the admin.
+- `companies.json` and `data/job_boards.json` are reloaded on every scan, so the owner's changes are kept in `company_edits` and applied on top of them (`src/catalog.ts`) by both the hourly job and the admin.
 - A removed company keeps its rows and history, marked `removed_at`, and drops out of the public API. Its board stops being scanned unless another company shares it.
 - The weekly re-check also re-checks companies the owner added. For a board, the newer of the weekly check and the owner's check wins.
 - Only one scan runs at a time (a Postgres advisory lock). The scheduled scan waits for one the owner started; the owner's waits for nothing and is refused while another runs.
 - Every change is written to `admin_log`.
 
-The browser (`web/admin.js`) shows **Sign in** at the right of the bar under the header (or open `/#owner`). Signed in, the company panel gets an **Owner** section (rescan, re-check job board, remove, check worldwide status), each role gets a **Label** button, and the browser sends its new Claude worldwide checks to the server after each run. Every visitor's browser uses the labels saved on the server instead of paying for them again.
+The browser (`web/admin.ts`) shows **Sign in** at the right of the bar under the header (or open `/#owner`). Signed in, the company panel gets an **Owner** section (rescan, re-check job board, remove, check worldwide status), each role gets a **Label** button, and the browser sends its new Claude worldwide checks to the server after each run. Every visitor's browser uses the labels saved on the server instead of paying for them again.
 
 
 ## Tests and CI
@@ -202,7 +202,7 @@ DATABASE_URL=postgres://user:pw@localhost/postgres npm run test:browser  # brows
 
 Both need a Postgres user that may create databases: every run makes its own throwaway databases and drops them. Without `DATABASE_URL` the database tests and journeys are skipped, which CI treats as a failure.
 
-**Browser journeys** (`browser/journeys.js`) drive the app in Chromium through Playwright, against this server started in-process on a synthetic fixture (`browser/fixture.js`): eleven made-up employers on made-up boards, read on two nights, so a browser that last looked after the first night has a 292-role New jobs backlog. They cover first launch and setup, changing location, paging the backlog, Watch, Apply vs Mark applied, reporting (as a visitor, and as the owner with GitHub stubbed), backup and restore, Reset everything across two tabs, a failing API, the 390, 820 and 1100 px layouts, keyboard use and themes. Nothing leaves the machine: any request a page makes to anywhere but this server is refused and fails the journey, the owner's sign-in code comes from a stub mailer, and the browser's clock is fixed at the fixture's morning.
+**Browser journeys** (`browser/journeys.ts`) drive the app in Chromium through Playwright, against this server started in-process on a synthetic fixture (`browser/fixture.ts`): eleven made-up employers on made-up boards, read on two nights, so a browser that last looked after the first night has a 292-role New jobs backlog. They cover first launch and setup, changing location, paging the backlog, Watch, Apply vs Mark applied, reporting (as a visitor, and as the owner with GitHub stubbed), backup and restore, Reset everything across two tabs, a failing API, the 390, 820 and 1100 px layouts, keyboard use and themes. Nothing leaves the machine: any request a page makes to anywhere but this server is refused and fails the journey, the owner's sign-in code comes from a stub mailer, and the browser's clock is fixed at the fixture's morning.
 
 Playwright is not a dependency of the scanner. Install it once, globally, at the version CI uses (`PLAYWRIGHT_VERSION` in `.github/workflows/test.yml`):
 

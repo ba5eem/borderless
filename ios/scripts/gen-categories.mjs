@@ -1,4 +1,4 @@
-// Regenerates ios/BorderlessPulse/Categories.swift from web/categories.js, so the iPhone app
+// Regenerates ios/BorderlessPulse/Categories.swift from web/categories.ts, so the iPhone app
 // sorts roles with exactly the same word rules as the web app and the server.
 // Usage: node ios/scripts/gen-categories.mjs
 import { writeFileSync } from 'node:fs';

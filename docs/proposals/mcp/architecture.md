@@ -13,7 +13,7 @@ except where it says *exists today*.
 | Cost | `cost()` converts each response's `usage` into dollars at list prices. A monthly total shows in Settings. A pre-run estimate is shown for worldwide checks and fit scores. | Token counts aren't shown, only dollars. |
 | HiringCafe | One MCP server, hard-coded in `web/owner/hiringcafe.js`. Called through Anthropic's MCP connector (`mcp-client-2025-11-20`). (Since #281 it is a preset in `web/research/`, still owner-only.) Owner-only since #94: the server sends `web/owner/*` only to a signed-in owner session. | Its search code, prompt and schema all live in one provider-specific file. |
 | Accounts | One owner, defined by `ADMIN_EMAIL`. Emailed (or logged) 6-digit codes. Sessions in `sessions` (hashed tokens, HttpOnly `__Host-` cookie, SameSite=Strict). | No user table, no roles, no feature flags. |
-| Eligibility | `web/facts.js` reads "remote within X" limits from postings. Claude Haiku labels `worldwide / regional / single_country / onsite_or_hybrid / unclear`, with a quote. | These are good building blocks for search modes. |
+| Eligibility | `web/facts.ts` reads "remote within X" limits from postings. Claude Haiku labels `worldwide / regional / single_country / onsite_or_hybrid / unclear`, with a quote. | These are good building blocks for search modes. |
 
 ### Security findings to fix regardless of MCP
 
@@ -80,7 +80,7 @@ mcp_providers (
   last_check_at, last_status, last_error, tools_json, created_at
 )
 ```
-* **Presets** ship in code (`scanner/src/providers.js`), one entry per supported provider:
+* **Presets** ship in code (`scanner/src/providers.ts`), one entry per supported provider:
   URL, terms link, attribution text, default allowed tools, cache and retention rules, and the
   tool → schema mapping. Providers whose terms forbid this use are left out, or shipped
   disabled with the reason shown.
@@ -106,7 +106,7 @@ server:
   **off by default** and can't be turned on while "read-only tools only" is set.
 
 ### 3.4 Research runner (browser)
-* One generic module, `web/research/run.js`, replaces the HiringCafe-specific code. HiringCafe
+* One generic module, `web/research/run.ts`, replaces the HiringCafe-specific code. HiringCafe
   becomes the first preset and keeps today's behaviour (schedule, daily cap, New jobs popup).
 * The request to Anthropic: `mcp_servers` (url, name, `authorization_token` if any) plus one
   `mcp_toolset` per provider, with `default_config.enabled: false` and only the allowed tools
@@ -154,7 +154,7 @@ Job { key, title, company { name, domain }, url (original apply link), source { 
 | Unverified Remote | off | Remote, but where you can work from isn't confirmed | `mode = unverified`. Shows what's missing ("no country stated", "timezone only") |
 | Always excluded | n/a | Expired, unpaid, hybrid, onsite | dropped before display, and counted ("12 hidden: 7 hybrid, 3 expired, 2 unpaid") |
 
-Rules run in code first (`facts.js` already reads limits, pay and type). Claude is asked only
+Rules run in code first (`facts.ts` already reads limits, pay and type). Claude is asked only
 about postings the rules can't decide.
 
 ### 3.7 Companies with worldwide policies but no openings

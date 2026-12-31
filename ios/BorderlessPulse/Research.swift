@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// MCP research runs from the phone (#188, #189): the web app's owner/research.js, admin only.
+/// MCP research runs from the phone (#188, #189): the web app's owner/research.ts, admin only.
 ///
 /// The server hands out run tickets (POST /api/research/runs) and counts each run; the search
 /// itself is a Claude Messages call made from this phone with your own key, through Anthropic's
@@ -114,7 +114,7 @@ final class Research {
         }
     }
 
-    // MARK: Claude request, as searchProvider in web/owner/research.js
+    // MARK: Claude request, as searchProvider in web/owner/research.ts
 
     private struct Result { var jobs: [Job] = []; var usd = 0.0; var usage = [0, 0, 0]; var model: String?; var error: String? }
 
@@ -177,7 +177,7 @@ final class Research {
         Dictionary(tools.map { ($0, ["enabled": true]) }, uniquingKeysWith: { a, _ in a })
     }
 
-    // MARK: Normalizing, as in research.js
+    // MARK: Normalizing, as in research.ts
 
     nonisolated static func canonicalUrl(_ s: String) -> String? {
         guard var c = URLComponents(string: s), let scheme = c.scheme?.lowercased(), scheme == "http" || scheme == "https" else { return nil }

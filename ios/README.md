@@ -39,7 +39,7 @@ On your iPhone: in Xcode, set the signing Team (see Run it) on all three targets
 The project is generated from the Swift files in `BorderlessPulse/`, `BorderlessPulseTests/` and `BorderlessPulseUITests/`.
 After adding, removing or renaming one, run `python3 ios/scripts/gen-xcodeproj.py`; CI fails if the committed project is
 out of date. `node ios/scripts/gen-categories.mjs` regenerates `Categories.swift` from
-`web/categories.js`.
+`web/categories.ts`.
 
 `bash ios/scripts/screenshots.sh OUT` builds for the Simulator and screenshots every screen
 (CI runs it on each push that touches `ios/` and uploads the screenshots).

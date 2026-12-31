@@ -270,7 +270,7 @@ struct CompanyView: View {
             return j.workplace == "remote" || (j.workplace == nil && loc.range(of: #"\b(on-?site|in[- ]office|hybrid)\b"#, options: [.regularExpression, .caseInsensitive]) == nil)
                 || loc.range(of: "remote|anywhere|worldwide|global", options: [.regularExpression, .caseInsensitive]) != nil
         }
-        // Worldwide first: the Where filter, as in the web app (web/where.js).
+        // Worldwide first: the Where filter, as in the web app (web/where.ts).
         let remote = roles.filter(isRemote), remoteIds = Set(remote.map(\.id))
         let hidden = store.whereHidden(remote.map { (id: $0.id, location: $0.location, workplace: $0.workplace, limit: $0.limit) })
         let shown = roles.filter { (!remoteOnly || remoteIds.contains($0.id)) && (roleCat == "all" || $0.cats.contains(roleCat))

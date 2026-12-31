@@ -41,7 +41,7 @@ struct Glyph: View {
             .accessibilityLabel(statusLabel(c.status))
     }
 }
-/// The sprout that follows a startup's name (web/startup.js); nothing for the others.
+/// The sprout that follows a startup's name (web/startup.ts); nothing for the others.
 struct StartupMark: View {
     let c: Company
     var body: some View {
@@ -159,7 +159,7 @@ struct Chip: View {
     }
 }
 
-// MARK: the Where filter (web/where.js): one row of chips, the same choice on every screen
+// MARK: the Where filter (web/where.ts): one row of chips, the same choice on every screen
 
 struct WhereBar: View {
     @Environment(AppStore.self) private var store
@@ -189,7 +189,7 @@ struct WhereBar: View {
     private func set(_ f: (inout WhereFilter) -> Void) { var p = store.mine.profile; f(&p.where); store.mine.profile = p }
 }
 
-/// One line saying what the Where filter hid, or nil (web/where.js whereNote).
+/// One line saying what the Where filter hid, or nil (web/where.ts whereNote).
 func whereNote(_ hidden: [Reach: Int], _ profile: Profile) -> String? {
     guard profile.where.mode != "anywhere" else { return nil }
     let words: [(Reach, String)] = [(.us, "US-only"), (.home, "limited to your own countries"), (.elsewhere, "limited to other countries or regions"), (.unstated, "not saying where")]

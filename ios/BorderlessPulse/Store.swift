@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// Company filters, shared by every tab (web/app.js FILTERS).
+/// Company filters, shared by every tab (web/app.ts FILTERS).
 struct Filters: Equatable {
     var q = ""
     var status = "all"
@@ -30,7 +30,7 @@ struct Mine: Codable {
     var profile = Profile()
 }
 
-/// What you did with each role (web/tracker.js): applied, saved, hidden or reported, and prep time.
+/// What you did with each role (web/tracker.ts): applied, saved, hidden or reported, and prep time.
 /// Kept apart from `Mine` (#186) so marking a role does not redraw every view that reads your
 /// profile or watchlist, which made the check mark stutter in long lists.
 struct Marks: Codable {
@@ -282,7 +282,7 @@ final class AppStore {
         return min(100, 30 + overlap(c).count * 25 + (c.remote == "fully_remote" || c.remote == "remote_first" ? 15 : 0))
     }
 
-    /// Same filter and sort as web/app.js filtered().
+    /// Same filter and sort as web/app.ts filtered().
     var filtered: [Company] {
         // Read before the cache, so a screen that gets the cached list still follows every change to it.
         let f = filters, companies = companies
@@ -321,7 +321,7 @@ final class AppStore {
         }
     }
 
-    /// Postings at the companies shown that pass the title filters (ai-ui.js candidates).
+    /// Postings at the companies shown that pass the title filters (ai-ui.ts candidates).
     func candidates(_ list: [Company]) -> [Posting] {
         _ = rolesVersion
         if passCache == nil { passCache = Set(postings.filter { Rules.passesCodeFilter($0, mine.profile) }.map(\.id)) }
@@ -410,7 +410,7 @@ final class AppStore {
         return b
     }
 
-    // MARK: the Where filter: worldwide first (web/where.js)
+    // MARK: the Where filter: worldwide first (web/where.ts)
     func reach(_ id: Int, location: String?, workplace: String?, limit: String?) -> Reach {
         if let r = reachCache[id] { return r }
         let r = Rules.reach(location: location, workplace: workplace, limit: limit, mine.profile)

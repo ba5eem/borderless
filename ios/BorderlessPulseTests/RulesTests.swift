@@ -1,7 +1,7 @@
 import XCTest
 @testable import BorderlessPulse
 
-/// Rules.swift: the ports of web/filters.js.
+/// Rules.swift: the ports of web/filters.ts.
 final class RulesTests: XCTestCase {
     func testWholeWordMatchOnly() {
         XCTAssertTrue(Rules.has("remote us only", "us"))

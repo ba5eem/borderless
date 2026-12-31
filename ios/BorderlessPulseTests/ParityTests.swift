@@ -3,7 +3,7 @@ import XCTest
 
 /// The phone and the browser must agree on the Where filter, role categories and regions.
 /// Fixtures/parity.json holds the web app's answers (ios/scripts/gen-parity.mjs); the server's
-/// test suite checks the web side against the same file (scanner/test/ios-parity.test.js).
+/// test suite checks the web side against the same file (scanner/test/ios-parity.test.ts).
 final class ParityTests: XCTestCase {
     struct Cases: Decodable {
         struct ReachCase: Decodable { let location: String; let workplace: String?; let limit: String?; let livesIn: String; let regions: [String]; let citizenship: String; let expect: String; let eligible: String }

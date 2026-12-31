@@ -3,14 +3,14 @@
 // DOM helper, title filters, role categories and the eligibility rules, so every number on
 // screen is computed the same way the desktop computes it.
 
-import { h, safeUrl, host, fmtDay, num } from '../../web/dom.js';
-import { DEFAULT_PROFILE, passesCodeFilter, eligibility } from '../../web/filters.js';
-import { CATEGORIES, categoriesOf } from '../../web/categories.js';
+import { h, safeUrl, host, fmtDay, num } from '../../dist/web/dom.js';
+import { DEFAULT_PROFILE, passesCodeFilter, eligibility } from '../../dist/web/filters.js';
+import { CATEGORIES, categoriesOf } from '../../dist/web/categories.js';
 
 // In the app these are /api/pulse, /api/open, /api/labels and /api/companies/:id.
 const API = { pulse: 'data/pulse.json', open: 'data/open.json', labels: 'data/labels.json', company: (id) => `data/co/${encodeURIComponent(id[0])}.json` };
 
-// ---------- constants shared with web/app.js ----------
+// ---------- constants shared with web/app.ts ----------
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const SIZES = ['1-10', '11-50', '51-250', '251-1000', '1001-5000', '5001-10000', '10000+', 'unknown'];
 const STATUS = {
@@ -70,7 +70,7 @@ function icon(name, filled = false) {
   return s;
 }
 
-// ---------- personal state (the app keeps it in IndexedDB via web/store.js) ----------
+// ---------- personal state (the app keeps it in IndexedDB via web/store.ts) ----------
 const KEY = 'borderless.mobile.mock';
 const dict = (o = {}) => Object.assign(Object.create(null), o);
 const mine = { watch: dict(Object.fromEntries(DEFAULT_WATCH.map((id) => [id, true]))), applied: dict(), hidden: dict(), notes: dict() };
@@ -107,7 +107,7 @@ function remoteMatches(c) {
   if (S.fRemote === 'unknown') return !c.remote;
   return c.remote === S.fRemote;
 }
-// Same filter and sort as web/app.js filtered(): one shared state for every tab.
+// Same filter and sort as web/app.ts filtered(): one shared state for every tab.
 function filtered() {
   const q = S.q.trim().toLowerCase();
   const L = C.filter((c) => (!q || c.name.toLowerCase().includes(q) || c.id.includes(q) || c.aliases.some((a) => a.toLowerCase().includes(q)))

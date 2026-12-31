@@ -19,14 +19,14 @@ The prompts were written for Claude. The other services have been tested here wi
 
 ## Models and prices
 
-Each service has two models. The fast one reads and checks, the strong one judges and writes. You can change both, and name a model that is not listed if you give its price. OpenRouter reports what each answer cost, so its spend figure is exact. The others are worked out from token counts at the list prices in `web/llm/providers.js`.
+Each service has two models. The fast one reads and checks, the strong one judges and writes. You can change both, and name a model that is not listed if you give its price. OpenRouter reports what each answer cost, so its spend figure is exact. The others are worked out from token counts at the list prices in `web/llm/providers.ts`.
 
 ## Keys
 
-- Keys for services other than Claude are encrypted with the same browser key as the Claude one (`web/vault.js`), or kept for one tab only if you choose that.
+- Keys for services other than Claude are encrypted with the same browser key as the Claude one (`web/vault.ts`), or kept for one tab only if you choose that.
 - They are never put in a backup file, and never sent to Borderless.
 - They are cut out of error messages.
-- The page can connect to these addresses and no others: `api.anthropic.com`, `api.openai.com`, `generativelanguage.googleapis.com`, `openrouter.ai`, and `localhost:11434`. The list is `CONNECT` in `web/llm/providers.js`, and the server builds the Content-Security-Policy from it.
+- The page can connect to these addresses and no others: `api.anthropic.com`, `api.openai.com`, `generativelanguage.googleapis.com`, `openrouter.ai`, and `localhost:11434`. The list is `CONNECT` in `web/llm/providers.ts`, and the server builds the Content-Security-Policy from it.
 - OpenRouter is asked to use only hosts that do not collect prompts. If no host of a model agrees, the request fails rather than going somewhere else.
 
 ## Ollama
@@ -41,6 +41,6 @@ Then put the names from `ollama list` in the two model fields. Your browser may 
 
 ## For developers
 
-`makeClient()` in `web/claude.js` returns either the Anthropic SDK or `compatClient()` from `web/llm/openai-compat.js`, which has the same shape and gives answers in the same shape. Features call `messages.create` and do not know which one they got. This differs from the interface sketched in the issue (`completeJSON`) because it left every prompt and schema in one place.
+`makeClient()` in `web/claude.ts` returns either the Anthropic SDK or `compatClient()` from `web/llm/openai-compat.ts`, which has the same shape and gives answers in the same shape. Features call `messages.create` and do not know which one they got. This differs from the interface sketched in the issue (`completeJSON`) because it left every prompt and schema in one place.
 
-To add a service that speaks OpenAI's chat completions, add an entry to `PROVIDERS` and its origin to `CONNECT`. `scanner/test/llm.test.js` checks requests, answers, prices, refusals, retries, tools and that no error holds a key.
+To add a service that speaks OpenAI's chat completions, add an entry to `PROVIDERS` and its origin to `CONNECT`. `scanner/test/llm.test.ts` checks requests, answers, prices, refusals, retries, tools and that no error holds a key.

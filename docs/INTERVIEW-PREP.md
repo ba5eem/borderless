@@ -7,7 +7,7 @@
 - **What to ask them**: 3 to 5 questions, each tied to something in the posting or in what Borderless knows about the company.
 - **What to review**: topics for the interview, most likely first.
 
-Code: `web/interview.js` (the window), `interviewPrep()` in `web/claude.js` (the request).
+Code: `web/interview.ts` (the window), `interviewPrep()` in `web/claude.ts` (the request).
 
 ## What is sent
 

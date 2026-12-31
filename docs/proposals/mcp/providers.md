@@ -314,7 +314,7 @@ Suggested allowlists for the others:
 - Dev Global Jobs result shape via MCP (the one allowed search returned 0 results; fields are taken from their OpenAPI).
 
 ### Compatibility checks (issue #163)
-Each preset carries what this probe saw (`compat` in `scanner/src/providers.js`): server name, reply framing, sign-in, search paging and whether its terms could be read. A connection check (Research → Compatibility → Check, or Test connection in a provider's settings) lists the server's tools from the Borderless server with no Claude request, nothing billed and no account, and `scanner/src/compat.js` compares it check by check: identity, transport, sign-in, paging, approved tools, required arguments, terms, attribution and retention. Outcomes:
+Each preset carries what this probe saw (`compat` in `scanner/src/providers.ts`): server name, reply framing, sign-in, search paging and whether its terms could be read. A connection check (Research → Compatibility → Check, or Test connection in a provider's settings) lists the server's tools from the Borderless server with no Claude request, nothing billed and no account, and `scanner/src/compat.ts` compares it check by check: identity, transport, sign-in, paging, approved tools, required arguments, terms, attribution and retention. Outcomes:
 
 | Status | Meaning | What happens |
 |---|---|---|
@@ -324,7 +324,7 @@ Each preset carries what this probe saw (`compat` in `scanner/src/providers.js`)
 | unverified | No answer: DNS, network or timeout | Not an outage: may be the network the check ran from. Nothing changes |
 | failed | The server answered, but not with working MCP | Nothing changes |
 
-`scanner/test/compat.test.js` replays the six `tools/` snapshots offline, as JSON and as server-sent events, paged, behind an auth challenge, renamed, slow and unreachable. It makes no live or paid calls. A live check from a given network is the Check button; it should run only where that network allows the hosts.
+`scanner/test/compat.test.ts` replays the six `tools/` snapshots offline, as JSON and as server-sent events, paged, behind an auth challenge, renamed, slow and unreachable. It makes no live or paid calls. A live check from a given network is the Check button; it should run only where that network allows the hosts.
 
 ### Adding a provider
 No provider is added until the six above are reviewed. A proposal for another one needs all of:

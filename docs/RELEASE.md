@@ -14,7 +14,7 @@ Install: [README.md, Run it yourself](../README.md#run-it-yourself) (local or Do
 - [ ] `npm run typecheck` and `npm run build:web` pass in `scanner/`.
 - [ ] With a local server on a scanned database, `/`, `/features`, `/wiring`, `/backend`, `/loops`, `/about`, `/privacy` and `/terms` load with no console
       errors or Content-Security-Policy violations, at desktop width and at phone width (390 px). An address that
-      does not exist shows the 404 page (`web/404.html`, `web/lost.js`), and its globe finds the island.
+      does not exist shows the 404 page (`web/404.html`, `web/lost.ts`), and its globe finds the island.
 
 - [ ] **Version.** Every pull request that changes the app (`web/`, `scanner/src/`, `scanner/db/`, `data/`) bumps
       `VERSION` one step with `node scripts/bump-version.mjs`:
@@ -26,7 +26,7 @@ Install: [README.md, Run it yourself](../README.md#run-it-yourself) (local or Do
       Numbers do not stop at 9: 1.7.10 follows 1.7.9. No letters. Small fixes that come in together share one pull
       request and one version. The script also sets `RELEASED` to today. CI's *Version bumped* check fails a pull request
       that forgets, or skips a step. The version shows in the app's bottom bar, the phone footer and the plain pages' footers.
-- [ ] **The map.** A new part of the code is on `/wiring` too (`web/wiring-data.js`), and a new route, table or outside service on `/backend` (`web/backend-data.js`).
+- [ ] **The map.** A new part of the code is on `/wiring` too (`web/wiring-data.ts`), and a new route, table or outside service on `/backend` (`web/backend-data.ts`).
 - [ ] **Quality page.** `node scripts/quality.mjs` counts the GitHub issues again and rewrites `/quality`; the test counts on it are typed by hand.
 - [ ] **Evals.** `npm run eval -- --check` in `scanner/`: a prompt that changed has been run again ([EVALS.md](EVALS.md)).
 - [ ] **Features page.** `web/features.html` lists what this release adds, and its dated numbers (companies, role types,
@@ -39,10 +39,10 @@ unless the code is wrong.
 
 - [ ] **Scan schedule.** `deploy/docker/crontab` and `deploy/systemd/borderless-*.timer` (today: scan every hour
       at :05, weekly re-check Sundays 01:15 Manila time, backup 04:00 Manila time) match README.md,
-      deploy/README.md, scanner/README.md, PROJECT.md §15–16, `web/about.html`, the tour (`web/tour.js`),
-      Help (`web/setup.js`) and the "every hour" tooltips in `web/*.js`. `grep -rn -i "nightly\|every night" web/ *.md deploy/ scanner/src`
+      deploy/README.md, scanner/README.md, PROJECT.md §15–16, `web/about.html`, the tour (`web/tour.ts`),
+      Help (`web/setup.ts`) and the "every hour" tooltips in `web/*.ts`. `grep -rn -i "nightly\|every night" web/ *.md deploy/ scanner/src`
       should only find the nightly backup.
-- [ ] **Late threshold.** `HEALTH_STALE_HOURS` default in `scanner/src/server.js` (today 3) matches
+- [ ] **Late threshold.** `HEALTH_STALE_HOURS` default in `scanner/src/server.ts` (today 3) matches
       deploy/README.md, scanner/README.md and README.md.
 - [ ] **US-citizen research.** When a newer research file arrives, replace `data/us_citizen_research.csv`, run
       `python3 -I scripts/import_research.py data/us_citizen_research.csv <checked on, YYYY-MM-DD>` from the repository root
@@ -51,15 +51,15 @@ unless the code is wrong.
       To only add new employers, append their rows to the file instead: the listed ones then stay exactly as they are.
 - [ ] **Startups.** When a newer list arrives, replace `data/startups.csv`, run `python3 -I scripts/import_startups.py data/startups.csv`
       from the repository root, then `discover --only` and `enrich --only` with the new ids it prints. Also run it after
-      `import_research.py`, which rebuilds the companies it added. `scanner/test/startups.test.js` holds the counts.
+      `import_research.py`, which rebuilds the companies it added. `scanner/test/startups.test.ts` holds the counts.
 - [ ] **Company counts.** Recompute the snapshot from the repository data and update README.md (How many
       companies), `web/about.html` (How it works, 1) and PROJECT.md §15.2, with the date of
       `data/job_boards.json` (`generated_on`):
 
       ```bash
       cd scanner && node --input-type=module -e "
-      import { readSeed, readJobBoards, readManualExclusions } from './src/catalog.js';
-      import { exclusions } from './src/curate.js';
+      import { readSeed, readJobBoards, readManualExclusions } from './src/catalog.ts';
+      import { exclusions } from './src/curate.ts';
       const seed = readSeed(), boards = readJobBoards(), out = exclusions(seed, boards, readManualExclusions());
       const kept = seed.filter((c) => !out[c.id]), e = (c) => boards[c.id] ?? {};
       const board = kept.filter((c) => e(c).boards?.length).length, page = kept.filter((c) => !e(c).boards?.length && e(c).careers_page?.url).length;
@@ -68,24 +68,24 @@ unless the code is wrong.
 
       This leaves out companies the owner added in the admin; production's live count is in the app header
       and `/health`. Never present a static number as current production coverage: date it, and point to the live one.
-- [ ] **Tour.** The number of steps in `buildSteps` (`web/tour.js`; today 15) matches README.md (The tour). Where the tour
-      starts from (Help, `/?tour`) and that phones get Help without the tour match README.md and `web/setup.js`.
-- [ ] **First visit.** The setup steps in `web/setup.js` (today 4, all optional) match README.md and `web/about.html`.
+- [ ] **Tour.** The number of steps in `buildSteps` (`web/tour.ts`; today 15) matches README.md (The tour). Where the tour
+      starts from (Help, `/?tour`) and that phones get Help without the tour match README.md and `web/setup.ts`.
+- [ ] **First visit.** The setup steps in `web/setup.ts` (today 4, all optional) match README.md and `web/about.html`.
       No sample employer is saved for a new visitor.
 - [ ] **Applications.** Apply only opens the posting; Mark applied (or Yes after coming back) is what marks a role
-      applied (`web/jobui.js`, `web/applications.js`). README.md, `web/about.html` and `web/privacy.html` say so.
+      applied (`web/jobui.ts`, `web/applications.ts`). README.md, `web/about.html` and `web/privacy.html` say so.
 - [ ] **Browser storage.** Every IndexedDB key, localStorage and sessionStorage key the app writes (`grep -rn "store.put('kv'\|localStorage\|sessionStorage" web/`)
-      is in the table on `web/privacy.html`, and Reset everything and the backup (`web/data-ui.js`, `web/backup.js`) still
+      is in the table on `web/privacy.html`, and Reset everything and the backup (`web/data-ui.ts`, `web/backup.ts`) still
       cover what the page says.
-- [ ] **What leaves the browser.** The Content-Security-Policy in `scanner/src/server.js` still allows only this
+- [ ] **What leaves the browser.** The Content-Security-Policy in `scanner/src/server.ts` still allows only this
       server and `api.anthropic.com`. Any new request that carries something personal is on `web/privacy.html`.
-- [ ] **Reports.** Who the server files for (`/api/reports` in `scanner/src/server.js`: the signed-in owner only),
-      where drafts go (`GITHUB_REPO`, read from `/health` by `web/report.js`) and the labels match deploy/README.md,
+- [ ] **Reports.** Who the server files for (`/api/reports` in `scanner/src/server.ts`: the signed-in owner only),
+      where drafts go (`GITHUB_REPO`, read from `/health` by `web/report.ts`) and the labels match deploy/README.md,
       scanner/README.md, README.md and `web/privacy.html`.
 - [ ] **Research.** Public with a visitor's own key (`web/research/`, `/api/research/public`), and which providers visitors get; owner-only
       routes and files (the rest of `/api/research/*`, `web/owner/`), tokens kept in the owner's browser,
       what the server stores per run, and that research finds wait in the private review queue until approved
-      (`scanner/src/review.js`) match README.md, `web/about.html`, `web/privacy.html` and `web/terms.html`.
+      (`scanner/src/review.ts`) match README.md, `web/about.html`, `web/privacy.html` and `web/terms.html`.
 - [ ] **Loops.** `web/loops.html` says which loop is built and which is planned, and its dated numbers match the
       summary on the `loop-log` branch and [BOARD-LOOP.md](BOARD-LOOP.md).
 - [ ] **Dates.** "Last updated" on `web/privacy.html` and `web/terms.html` changes whenever their content does,

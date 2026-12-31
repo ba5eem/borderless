@@ -1,6 +1,6 @@
 import Foundation
 
-/// The Where filter (web/filters.js DEFAULT_WHERE): worldwide only unless you add more.
+/// The Where filter (web/filters.ts DEFAULT_WHERE): worldwide only unless you add more.
 struct WhereFilter: Codable, Equatable {
     var mode: String = "worldwide"      // "worldwide" | "anywhere"
     var us = false                      // + US-only
@@ -17,7 +17,7 @@ struct WhereFilter: Codable, Equatable {
     }
 }
 
-/// The person's side of matching (web/filters.js DEFAULT_PROFILE), kept on this device.
+/// The person's side of matching (web/filters.ts DEFAULT_PROFILE), kept on this device.
 struct Profile: Codable, Equatable {
     /// "Swift, Go" as typed in Settings, as the words to match on.
     static func words(_ text: String) -> [String] {
@@ -68,10 +68,10 @@ struct Profile: Codable, Equatable {
     }
 }
 
-/// Where one role can be done from, for the Where filter (web/filters.js reachKind).
+/// Where one role can be done from, for the Where filter (web/filters.ts reachKind).
 enum Reach: String, CaseIterable { case worldwide, unstated, us, home, elsewhere, office }
 
-/// Ports of web/filters.js, so the phone and the browser agree on every count.
+/// Ports of web/filters.ts, so the phone and the browser agree on every count.
 enum Rules {
     static let sizes = ["1-10", "11-50", "51-250", "251-1000", "1001-5000", "5001-10000", "10000+", "unknown"]
 
@@ -104,7 +104,7 @@ enum Rules {
     private static let excludeSplit = try! NSRegularExpression(pattern: #"\b(?:except|exclud(?:ing|ed)?|not in|outside(?:\s+of)?)\b"#, options: .caseInsensitive)
     private static let ambiguous: Set<String> = ["pacific", "atlantic", "north", "south", "east", "west", "central"]
 
-    /// Can this person apply, from a worldwide label (web/filters.js eligibility).
+    /// Can this person apply, from a worldwide label (web/filters.ts eligibility).
     static func eligibility(_ l: WhereLabel, _ profile: Profile) -> Elig {
         switch l.scope {
         case .worldwide: return .yes
@@ -148,7 +148,7 @@ enum Rules {
             return WhereLabel(scope: .onsiteOrHybrid, regions: [], fromText: true)
         }
         // "Anywhere except the US" is not open to someone in the US: an exclusion keeps the whole
-        // line as one place, so reach and eligibility read both sides of it (web/filters.js).
+        // line as one place, so reach and eligibility read both sides of it (web/filters.ts).
         let excludes = excludeSplit.firstMatch(in: loc, range: NSRange(loc.startIndex..., in: loc)) != nil
         if !excludes && loc.range(of: #"\b(worldwide|anywhere|global(ly)?|international|all countries)\b"#, options: [.regularExpression, .caseInsensitive]) != nil {
             return WhereLabel(scope: .worldwide, regions: [], fromText: true)
@@ -165,7 +165,7 @@ enum Rules {
         return WhereLabel(scope: .regions, regions: parts, fromText: true)
     }
 
-    // MARK: the Where filter: worldwide first (web/filters.js reachKind, whereShows)
+    // MARK: the Where filter: worldwide first (web/filters.ts reachKind, whereShows)
 
     private static let countryRegions: [(String, [String])] = [
         ("austria|belgium|bulgaria|croatia|cyprus|czechia|czech republic|denmark|estonia|finland|france|germany|greece|hungary|ireland|italy|latvia|lithuania|luxembourg|malta|netherlands|poland|portugal|romania|slovakia|slovenia|spain|sweden", ["europe", "eu", "emea"]),
@@ -210,7 +210,7 @@ enum Rules {
     private static func test(_ s: String, _ re: String) -> Bool { s.range(of: re, options: [.regularExpression, .caseInsensitive]) != nil }
 
     /// Where one role can be done from, from the location line and the limit read from the
-    /// posting's text (facts.js) together: a "France only" in the description is not worldwide.
+    /// posting's text (facts.ts) together: a "France only" in the description is not worldwide.
     static func reach(location: String?, workplace: String?, limit: String?, _ profile: Profile) -> Reach {
         let l = textLabel(location: location, workplace: workplace)
         if l.scope == .onsiteOrHybrid { return .office }
@@ -244,7 +244,7 @@ enum Rules {
         return (k == .unstated && w.unstated) || (k == .us && w.us) || (k == .home && homeOn(profile))
     }
 
-    /// Worldwide-evidence strength shown on the profile (web/app.js eligibility()).
+    /// Worldwide-evidence strength shown on the profile (web/app.ts eligibility()).
     static func evidenceScore(_ c: Company) -> Int {
         switch c.status {
         case "source_verified_worldwide": return c.conf == "medium" ? 70 : 50

@@ -1,12 +1,12 @@
 // Writes ios/BorderlessPulseTests/Fixtures/parity.json: where-filter, category and region cases
 // with the web app's answers. The iOS tests (ParityTests.swift) check Rules.swift and
-// Categories.swift give the same ones; scanner/test/ios-parity.test.js checks the file still
+// Categories.swift give the same ones; scanner/test/ios-parity.test.ts checks the file still
 // matches the web app. After changing a rule on purpose, change it on both sides and rerun:
 //   node ios/scripts/gen-parity.mjs
 import fs from 'node:fs';
 import { eligibility, passesCodeFilter, reachKind, regionsFor, textLabel, whereShows } from '../../web/filters.ts';
 import { citizenOf, unsuited } from '../../web/seeker.ts';
-import { startupText } from '../../web/startup.js';
+import { startupText } from '../../web/startup.ts';
 import { categoriesOf, CATEGORIES } from '../../web/categories.ts';
 const P = (livesIn = '', regions = [], citizenship = '') => ({ livesIn, regions, citizenship });
 const C = (citizenship, livesIn = '') => P(livesIn, [], citizenship);

@@ -1,6 +1,6 @@
 # Ask Borderless
 
-A panel beside the page that answers questions about it: "Which companies I watch opened roles this month?" The **✦ Ask** button appears once you have added an AI key. Code: `web/copilot.js` (the panel), `web/copilot-tools.js` (what it can look up).
+A panel beside the page that answers questions about it: "Which companies I watch opened roles this month?" The **✦ Ask** button appears once you have added an AI key. Code: `web/copilot.ts` (the panel), `web/copilot-tools.ts` (what it can look up).
 
 ## What it can do
 
@@ -15,7 +15,7 @@ It has four lookups and nothing else. All of them read what the page has already
 
 It cannot save, apply, send or change anything. When something needs doing it tells you which button does it.
 
-The first and third use the same code as the [MCP endpoint](MCP.md) (`web/query.js`), so the two give the same answers.
+The first and third use the same code as the [MCP endpoint](MCP.md) (`web/query.ts`), so the two give the same answers.
 
 ## Keeping it honest
 
