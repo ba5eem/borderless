@@ -1,0 +1,22 @@
+{
+ "company": "nuit-e",
+ "old": {
+  "platform": "greenhouse",
+  "token": "nuitee"
+ },
+ "error": "HTTP 404 for https://boards-api.greenhouse.io/v1/boards/nuitee/jobs?content=true",
+ "new": {
+  "platform": "ashby",
+  "token": "nuitee"
+ },
+ "titles": [
+  "Customer Service Representative (Hybrid Rotating) - English + Korean",
+  "HR Business Partner",
+  "Junior SDR ",
+  "Business Development Director",
+  "Market Manager"
+ ],
+ "total": 41,
+ "recordedOn": "2026-12-31",
+ "run": "202612310600-1"
+}
