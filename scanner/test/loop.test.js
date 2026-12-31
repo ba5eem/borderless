@@ -6,7 +6,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { modeOf, readSwitch } from '../loop/switch.js';
 import { investigation, proof, firstLook } from '../loop/evidence.js';
-import { investigate, SYSTEM, TOOLS } from '../loop/agent.js';
+import { cost } from '../../web/claude.js';
+import { investigate, MODEL, SYSTEM, TOOLS } from '../loop/agent.js';
 import { failing, due, runBoard, replay, judge, runCase } from '../loop/run.js';
 import { config, readCase, caseFiles, evalState, uncovered, confirmed, spentIn, summary, fingerprint } from '../loop/log.js';
 import { withOverride, plain, propose } from '../loop/fix.js';
@@ -60,12 +61,12 @@ test('the workflow answers to the same issue as the switch', () => {
 });
 
 test('the budget: a request that could pass the cap is not made', async () => {
-  const claude = script(say('read_page', { url: 'https://acme.test/' }, { input_tokens: 0, output_tokens: 140_000 }), report());
-  const r = await investigate(investigation(acme, replay({ pages: [page()], boards: [] })), { board: null, cap: 2.9, client: claude });
+  const claude = script(say('read_page', { url: 'https://acme.test/' }, { input_tokens: 0, output_tokens: Math.floor(2.8 / cost(MODEL, { output_tokens: 1 })) }), report());
+  const r = await investigate(investigation(acme, replay({ pages: [page()], boards: [] })), { board: null, cap: 2.803, client: claude });
   assert.equal(claude.sent.length, 1);
   assert.equal(r.stopped, 'budget');
-  assert.ok(r.usd <= 2.9);
-  assert.equal((await investigate(investigation(acme, replay({ pages: [], boards: [] })), { board: null, cap: 0.01, client: claude })).calls, 0);
+  assert.ok(r.usd <= 2.803);
+  assert.equal((await investigate(investigation(acme, replay({ pages: [], boards: [] })), { board: null, cap: 0.001, client: claude })).calls, 0);
   assert.deepEqual([config.usdPerRun, config.usdPerMonth], [3, 30]);
   assert.equal(spentIn([{ at: '2026-12-31T00:00:00Z', usd: 2 }, { at: '2027-01-01T00:00:00Z', usd: 1 }], '2027-01'), 1);
 });
