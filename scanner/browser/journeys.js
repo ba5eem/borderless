@@ -470,8 +470,9 @@ journey('a long résumé name stays in its field on an application (#291)', asyn
   await page.getByRole('tab', { name: 'Submitted 1' }).click();
   const field = page.getByRole('button', { name: `📄 ${name}` });
   assert.equal(await field.getAttribute('title'), `Download ${name}`);
-  assert.equal(await field.evaluate((e) => getComputedStyle(e).overflowX), 'hidden');
-  const a = await field.boundingBox(), b = await page.locator('.docp[data-kind=cover]').boundingBox();
+  // The list may be drawn again just as it is measured, and a replaced button has no style or box: measure again.
+  await until(async () => (await field.evaluate((e) => getComputedStyle(e).overflowX)) === 'hidden', 'the name cut off inside its field');
+  const [a, b] = await until(async () => { const boxes = [await field.boundingBox(), await page.locator('.docp[data-kind=cover]').boundingBox()]; return boxes.every(Boolean) && boxes; }, 'both fields on the page');
   assert.ok(a.x + a.width <= b.x || a.y + a.height <= b.y, 'beside or above the next field, not over it');
   if (shots) await page.locator('.arow-app').screenshot({ path: path.join(shots, 'docpick.png') });
   clean(problems);
