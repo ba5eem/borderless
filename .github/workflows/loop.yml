@@ -56,7 +56,7 @@ jobs:
           TRIGGER: ${{ github.event_name == 'schedule' && 'schedule' || (inputs.what == 'accepted' && github.ref == 'refs/heads/main') && 'owner accepted' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') && 'manual' || 'label' }}
         run: |
           open=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" --jq '[.[] | select(.head.repo.full_name == env.GITHUB_REPOSITORY and (.head.ref | startswith("loop/")))] | if length > 0 then "yes" else "no" end')
-          node loop/run.js "$WHAT" --trigger "$TRIGGER" --open-pr "$open" --log "$RUNNER_TEMP/log/runs.jsonl" --out "$RUNNER_TEMP/results.json"
+          node loop/run.ts "$WHAT" --trigger "$TRIGGER" --open-pr "$open" --log "$RUNNER_TEMP/log/runs.jsonl" --out "$RUNNER_TEMP/results.json"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
@@ -116,7 +116,7 @@ jobs:
           [ "$(jq length "$RUNNER_TEMP/results.json")" = 0 ] || scanner/loop/log.sh write add "$RUNNER_TEMP/results.json"
       - name: Report on the switch issue
         run: |
-          (cd scanner && node loop/keep.js report "$RUNNER_TEMP/results.json") > "$RUNNER_TEMP/report.md"
+          (cd scanner && node loop/keep.ts report "$RUNNER_TEMP/results.json") > "$RUNNER_TEMP/report.md"
           cat "$RUNNER_TEMP/report.md" >> "$GITHUB_STEP_SUMMARY"
           [ ! -s "$RUNNER_TEMP/report.md" ] || [ "$(wc -w < "$RUNNER_TEMP/report.md")" = 0 ] || gh api "repos/$GITHUB_REPOSITORY/issues/270/comments" -F body=@"$RUNNER_TEMP/report.md" --silent
       - name: Correct one board, prove it, and open a draft
@@ -128,11 +128,11 @@ jobs:
           [ -n "$id" ] || { echo "Nothing to propose."; exit 0; }
           stopped() { git checkout -q -f main; git clean -fdq scanner/test/board-fixes; scanner/loop/log.sh write add "$RUNNER_TEMP/results.json" --stopped "$id" "$1"; echo "$1"; exit 0; }
           scanner/loop/log.sh read "$RUNNER_TEMP/log"
-          (cd scanner && node loop/fix.js "$RUNNER_TEMP/results.json" "$RUNNER_TEMP/body.md" "$RUNNER_TEMP/log/runs.jsonl") > "$RUNNER_TEMP/fix.txt" || stopped "not proposed: the second check failed"
+          (cd scanner && node loop/fix.ts "$RUNNER_TEMP/results.json" "$RUNNER_TEMP/body.md" "$RUNNER_TEMP/log/runs.jsonl") > "$RUNNER_TEMP/fix.txt" || stopped "not proposed: the second check failed"
           branch=$(sed -n 's/^branch=//p' "$RUNNER_TEMP/fix.txt"); title=$(sed -n 's/^title=//p' "$RUNNER_TEMP/fix.txt")
           [ -n "$branch" ] || stopped "not proposed: nothing to change"
           (cd scanner && npm test) || stopped "not proposed: the scanner suite failed"
-          [ "$(cd scanner && node loop/switch.js)" = pr ] || stopped "not proposed: the switch was turned down"
+          [ "$(cd scanner && node loop/switch.ts)" = pr ] || stopped "not proposed: the switch was turned down"
           git checkout -q -b "$branch"
           git add data/job_board_overrides.json data/job_boards.json scanner/test/board-fixes web/version.js
           git commit -q -m "$title" -m "Proposed by the job board loop, run $id."

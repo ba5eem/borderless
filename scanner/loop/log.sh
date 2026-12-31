@@ -21,7 +21,7 @@ dir=$(mktemp -d)/log
 for try in 1 2 3 4 5; do
   read_log "$dir"
   parent=(); if [ -f "$dir/runs.jsonl" ]; then parent=(-p "$(git rev-parse FETCH_HEAD)"); fi
-  node scanner/loop/keep.js "$what" "$dir" "$@"
+  node scanner/loop/keep.ts "$what" "$dir" "$@"
   export GIT_INDEX_FILE="$dir.index"; rm -f "$GIT_INDEX_FILE"
   git --git-dir="$(git rev-parse --absolute-git-dir)" --work-tree="$dir" -C "$dir" add -f runs.jsonl README.md
   commit=$(git commit-tree "$(git write-tree)" "${parent[@]}" -m "Loop log: $what")

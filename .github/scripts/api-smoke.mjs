@@ -3,8 +3,8 @@
 //
 //   DATABASE_URL=... node .github/scripts/api-smoke.mjs [min companies]
 
-import { connect } from '../../scanner/src/db.js';
-import { createServer } from '../../scanner/src/server.js';
+import { connect } from '../../scanner/src/db.ts';
+import { createServer } from '../../scanner/src/server.ts';
 
 const min = Number(process.argv[2] ?? 0);
 const db = connect();

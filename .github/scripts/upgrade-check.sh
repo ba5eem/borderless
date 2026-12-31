@@ -27,8 +27,9 @@ ln -s "$root/scanner/node_modules" "$old/scanner/node_modules"
 psql "$DATABASE_URL" -qc "CREATE DATABASE $db"
 
 seeded=0
-if [ -f "$old/scanner/browser/seed.js" ]; then
-  (cd "$old/scanner" && DATABASE_URL="$url" node browser/seed.js)
+seed=$(cd "$old/scanner" && ls browser/seed.ts browser/seed.js 2>/dev/null | head -1 || true)
+if [ -n "$seed" ]; then
+  (cd "$old/scanner" && DATABASE_URL="$url" node "$seed")
   seeded=1
 else
   (cd "$old/scanner" && DATABASE_URL="$url" node src/cli.js migrate)
