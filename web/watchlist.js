@@ -13,6 +13,7 @@
 
 import { h, ext, fmtDay } from './dom.js';
 import { flagEl } from './flags.js';
+import { startupEl } from './startup.js';
 import { roleReach, REACH } from './evidence.js';
 import { coverageText } from './jobui.js';
 import * as store from './store.js';
@@ -169,7 +170,7 @@ export function createWatchlist({ companies, pulse, mine, save, details, loadDet
     const shown = V.kind === 'all' ? row.list : row.list.filter((x) => x.kind === V.kind);
     return h('section', { class: 'we' + (quiet ? ' quiet' : '') },
       h('div', { class: 'weh' },
-        h('button', { class: 'lk wn', type: 'button', onclick: () => select(c.id), title: 'Open the company' }, c.name, flagEl(c.hq)),
+        h('button', { class: 'lk wn', type: 'button', onclick: () => select(c.id), title: 'Open the company' }, c.name, startupEl(c), flagEl(c.hq)),
         h('span', { class: 'm mut' }, openLine(c)),
         row.total ? h('span', { class: 'm wu' }, `${row.total} unread`) : h('span', { class: 'mut' }, `no changes since ${fmtDay(row.mark?.at)}`),
         h('span', { class: 'r' },

@@ -284,4 +284,5 @@ def main():
     with open("/dev/stderr", "w") as e:
         e.write(",".join(c["id"] for c in added) + "\n")
 
-main()
+if __name__ == "__main__":
+    main()

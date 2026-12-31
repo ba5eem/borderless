@@ -413,3 +413,13 @@ textarea.note { width: 100%; min-height: 64px; margin-top: 8px; background: var(
 .usline b { color: var(--fg); font-weight: 600; }
 .usline.ok b { color: var(--green2); }
 .usline.no b { color: var(--gold); }
+
+/* Startups: a sprout after the name, a line in the company page */
+.startup-mk { display: inline-block; flex: none; margin-left: 5px; line-height: 0; color: var(--green); vertical-align: -1px; }
+.mxr .startup-mk { margin-left: 0; }
+.startup-mk svg { width: 12px; height: 12px; }
+h1 .startup-mk svg { width: 19px; height: 19px; }
+.startup-mk svg, .startup-line svg { fill: currentColor; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.startup-line { display: flex; gap: 7px; margin-top: 8px; font-size: 13px; line-height: 1.45; color: var(--fg2); overflow-wrap: anywhere; }
+.startup-line svg { flex: none; width: 14px; height: 14px; margin-top: 2px; color: var(--green); }
+.startup-line b { color: var(--green); font-weight: 600; }

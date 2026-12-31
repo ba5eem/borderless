@@ -137,6 +137,7 @@ function companyFacts(row) {
     culture: row.links?.culture ?? null,
     hq: row.links?.hq ?? null,
     us: usCitizen(s.us_citizen_research),
+    startup: startupFacts(s.startup),
   };
 }
 
@@ -156,6 +157,15 @@ export function usCitizen(r) {
     score: r.opportunity_score ?? null,
     on: r.checked_on ?? null,
     abroad: r.status === 'Verified' && r.us_citizens_accepted === 'Yes' && r.us_citizen_abroad_ok === 'Yes',
+  };
+}
+
+/** What the startup research says (scripts/import_startups.py), or null when the company is not in it. */
+export function startupFacts(s) {
+  if (!s) return null;
+  return {
+    founded: s.founded ?? null, team: s.team_size ?? null, stage: s.funding_stage ?? null, detail: s.funding_detail ?? null,
+    source: s.team_source_url ?? s.source_url ?? null, on: s.checked_on ?? null,
   };
 }
 

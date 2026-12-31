@@ -10,6 +10,7 @@
 // has checked it.
 
 import { h, ext, fmtDay, num } from './dom.js';
+import { startupEl } from './startup.js';
 import { categoriesOf, CATEGORIES } from './categories.js';
 import { jobActions, jobFrom, factChips, coverageText, freshClass, ageText, isRemoteRole, PLATFORM, appliedBefore } from './jobui.js';
 import { whereReason } from './explain.js';
@@ -182,7 +183,7 @@ export function createOpportunities(ctx) {
     const cat = ctx.getCat();
     return h('section', { class: 'opp-g' },
       h('div', { class: 'opp-gh' },
-        g.companies.map((id, i) => [i ? ' / ' : '', h('button', { class: 'co', type: 'button', title: 'Open the company: its research, history and every role', onclick: () => ctx.openCompany(id, cat) }, ctx.companyName(id))]),
+        g.companies.map((id, i) => [i ? ' / ' : '', h('button', { class: 'co', type: 'button', title: 'Open the company: its research, history and every role', onclick: () => ctx.openCompany(id, cat) }, ctx.companyName(id)), startupEl(cos.get(id))]),
         g.companies.length > 1 ? h('span', { class: 'mut', title: 'These companies share one job board; each role is counted once' }, ' · shared board') : null,
         h('span', { class: 'mut m cnt', title: 'Roles that match, of the roles this employer lists now' }, ` ${num(g.roles.length)} matching · ${num(g.total)} open`),
         first?.coverage && first.coverage.state !== 'ok' ? h('span', { class: 'warnt', title: coverageText(first.coverage) }, ` · ${first.coverage.state}`) : null,

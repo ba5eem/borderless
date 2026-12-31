@@ -793,3 +793,25 @@ journey('phone: look ahead, résumés and preferences work and fit (#255, #262, 
   await fits('résumés');
   clean(problems);
 });
+
+journey('startups: a sprout by the name, a filter, and a line with its source, on desktop and phone', async () => {
+  const { page, problems } = await app({ kv: RETURNING });
+  const row = page.locator('tbody tr[data-co="globex"]');
+  await row.getByRole('img', { name: 'Startup' }).waitFor();
+  assert.equal(await page.locator('tbody tr[data-co="northwind"]').getByRole('img', { name: 'Startup' }).count(), 0);
+  await page.locator('header').getByRole('button', { name: 'Startups', exact: true }).click();
+  await until(async () => (await page.locator('button.rn').count()) === 1, 'only the startup');
+  await pick(page, 'Globex Anywhere');
+  const line = aside(page).locator('.startup-line');
+  await line.getByText('Startup · founded 2021 · Series B · team of about 120 · $33M Series B, April 2026 · Source').waitFor();
+  assert.equal(await line.getByRole('link', { name: 'Source' }).getAttribute('href'), 'https://globex.example/about');
+  await page.reload();
+  await until(async () => (await page.locator('button.rn').count()) === 1, 'the filter holds after a reload');
+  clean(problems);
+  const m = await app({ kv: RETURNING, width: 390, height: 844 });
+  await m.page.locator('button.mxr', { hasText: 'Globex Anywhere' }).getByRole('img', { name: 'Startup', includeHidden: true }).waitFor();
+  await m.page.locator('button.mxr', { hasText: 'Globex Anywhere' }).click();
+  await m.page.locator('.startup-line').waitFor();
+  assert.equal(await m.page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0, 'no sideways scroll');
+  clean(m.problems);
+});

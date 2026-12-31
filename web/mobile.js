@@ -8,6 +8,7 @@
 import { h, safeUrl, host, fmtDay, num } from './dom.js';
 import { VERSION, RELEASED } from './version.js';
 import { usLine, ABROAD_LABEL } from './uscitizen.js';
+import { startupEl, startupLine, STARTUP_LABEL } from './startup.js';
 import { summaryControl } from './summary.js';
 import { eligibility, textLabel } from './filters.js';
 import { whereTally, whereControl, whereNote } from './where.js';
@@ -117,7 +118,7 @@ export async function startMobile(ctx) {
   const byId = () => { const C = companies(); if (idx.C !== C) idx = { C, byId: new Map(C.map((c) => [c.id, c])) }; return idx.byId; };
   let memo = { key: '', C: null, list: [] };
   function list() {
-    const key = JSON.stringify([S.q, S.fStatus, S.fCat, S.fTech, S.fSize, S.fRemote, S.fAts, S.fWatch, S.fWarn, S.fHiring, S.fAbroad, S.sort, S.fWatch ? Object.keys(mine.watch) : 0]);
+    const key = JSON.stringify([S.q, S.fStatus, S.fCat, S.fTech, S.fSize, S.fRemote, S.fAts, S.fWatch, S.fWarn, S.fHiring, S.fAbroad, S.fStartup, S.sort, S.fWatch ? Object.keys(mine.watch) : 0]);
     if (memo.key !== key || memo.C !== companies()) memo = { key, C: companies(), list: ctx.filtered() };
     return memo.list;
   }
@@ -196,7 +197,7 @@ export async function startMobile(ctx) {
           sel('Remote model', 'fRemote', REMOTE_FILTER),
           // The job system filter set on the desktop comes along when you rotate (#149).
           sel('Job system', 'fAts', [['all', 'Any job system'], ...Object.keys(atsCount).sort((a, b) => atsCount[b] - atsCount[a]).map((k) => [k, `${JOB_SYSTEMS[k] ?? k} · ${atsCount[k]}`]), ['none', 'Careers page only']])),
-        h('div', { class: 'frow' }, tog('fHiring', 'Hiring now'), tog('fAbroad', ABROAD_LABEL), tog('fWatch', '★ Watchlist'), tog('fWarn', 'ATS warning'),
+        h('div', { class: 'frow' }, tog('fHiring', 'Hiring now'), tog('fAbroad', ABROAD_LABEL), tog('fStartup', STARTUP_LABEL), tog('fWatch', '★ Watchlist'), tog('fWarn', 'ATS warning'),
           h('button', { class: 'clear', type: 'button', disabled: !activeFilters().length, onclick: clearFilters }, 'Clear all'), ctx.searches?.menu));
       const pool = C.filter((c) => hiringShows(c, S));
       const n = (k) => pool.filter((c) => c.status === k).length;
@@ -217,7 +218,7 @@ export async function startMobile(ctx) {
     if (!act.length) return h('div', { class: 'fnote', role: 'status' }, h('span', { class: 'mut' }, `${list().length} companies with open roles`),
       list().length < companies().length ? h('button', { type: 'button', onclick: () => { S.fHiring = false; U.lim = 80; update(); } }, `+ ${companies().length - list().length} with none`) : null);
     const name = { q: `“${S.q.trim()}”`, fStatus: STATUS[S.fStatus]?.tiny, fCat: CAT_LABEL[S.fCat], fTech: S.fTech, fSize: `${S.fSize} staff`, fRemote: REMOTE_FILTER.find(([k]) => k === S.fRemote)?.[1],
-      fAts: S.fAts === 'none' ? 'Careers page only' : JOB_SYSTEMS[S.fAts] ?? S.fAts, fWatch: 'Watchlist', fWarn: 'ATS warning', fHiring: 'also with nothing open', fAbroad: ABROAD_LABEL };
+      fAts: S.fAts === 'none' ? 'Careers page only' : JOB_SYSTEMS[S.fAts] ?? S.fAts, fWatch: 'Watchlist', fWarn: 'ATS warning', fHiring: 'also with nothing open', fAbroad: ABROAD_LABEL, fStartup: STARTUP_LABEL };
     return h('div', { class: 'fnote', role: 'status' }, h('span', null, h('b', null, `${list().length} of ${companies().length}`), ' · ', act.map((k) => name[k]).filter(Boolean).join(' · ')),
       h('button', { type: 'button', onclick: clearFilters }, 'Clear'));
   }
@@ -284,7 +285,7 @@ export async function startMobile(ctx) {
     const max = Math.max(1, ...rows.map((c) => c.open ?? 0));
     return sec('Watchlist · open roles', h('button', { class: 'lk', type: 'button', onclick: () => go('watchlist') }, 'View all', icon('chev')),
       rows.length ? rows.map((c) => h('button', { class: 'hb', type: 'button', onclick: () => openCompany(c.id) },
-        h('span', { class: 'nm' }, glyph(c), h('span', null, c.name)),
+        h('span', { class: 'nm' }, glyph(c), h('span', null, c.name), startupEl(c)),
         track(c.open ? Math.max(2, c.open / max * 100) : 0, c.tracked === 'page' ? 'pg' : ''),
         h('span', { class: 'n m' + (c.open === null ? ' q' : '') }, c.open ?? '?'),
         h('span', { class: 'nw m' }, c.new7 ? '+' + c.new7 : ''))) : h('p', { class: 'hint' }, 'Star a company to follow it here.'));
@@ -338,8 +339,8 @@ export async function startMobile(ctx) {
       p.months.map((ym) => h('span', { class: ym === tm ? 'cur' : '' }, MON[+ym.slice(5, 7) - 1][0])), h('span', { class: 'op' }, 'OPEN'));
     const body = h('div', { role: 'group', 'aria-label': 'Company hiring matrix' });
     const row = (c) => h('button', { class: 'mxr ' + statusCls(c), type: 'button', 'data-co': c.id, onclick: () => openCompany(c.id),
-      'aria-label': `${c.name}, ${STATUS[c.status]?.label}, ${c.open === null ? 'open roles unknown' : c.open + ' open'}` },
-      h('span', { class: 'nm' }, h('span', { class: 'cg' }), h('span', { class: 't' }, c.name), mine.watch[c.id] ? h('span', { class: 'st' }, '★') : null, c.atsWarning ? h('span', { class: 'warnmk', title: 'ATS warning' }, '▲') : null),
+      'aria-label': `${c.name}, ${STATUS[c.status]?.label}, ${c.startup ? 'startup, ' : ''}${c.open === null ? 'open roles unknown' : c.open + ' open'}` },
+      h('span', { class: 'nm' }, h('span', { class: 'cg' }), h('span', { class: 't' }, c.name), startupEl(c), mine.watch[c.id] ? h('span', { class: 'st' }, '★') : null, c.atsWarning ? h('span', { class: 'warnmk', title: 'ATS warning' }, '▲') : null),
       p.months.map((ym, i) => (c.months ? h('span', { class: 'hc r' + bucket(c.monthTotals[i]) + (ym < tm ? ' partial' : '') }) : h('span', { class: 'hc unk' }))),
       h('span', { class: 'open' + (c.open === null ? ' q' : c.tracked === 'page' ? ' pg' : '') }, c.open ?? '?'));
     let shown = 0;
@@ -509,7 +510,7 @@ export async function startMobile(ctx) {
       W.length ? W.map((c) => h('div', { class: 'wrow' },
         h('button', { class: 'star', type: 'button', 'aria-pressed': 'true', 'aria-label': `Stop watching ${c.name}`, onclick: () => { toggleWatch(c.id); update(); } }, icon('star', true)),
         h('button', { class: 'body', type: 'button', onclick: () => openCompany(c.id) },
-          h('span', { class: 'top' }, glyph(c), h('span', { class: 't' }, c.name), c.atsWarning ? h('span', { class: 'warnmk' }, '▲') : null, h('span', { class: 'chev' }, icon('chev'))),
+          h('span', { class: 'top' }, glyph(c), h('span', { class: 't' }, c.name), startupEl(c), c.atsWarning ? h('span', { class: 'warnmk' }, '▲') : null, h('span', { class: 'chev' }, icon('chev'))),
           h('span', { class: 'bars' }, track(c.open ? Math.max(2, c.open / max * 100) : 0, c.tracked === 'page' ? 'pg' : ''),
             h('span', { class: 'nums' }, h('span', { class: 'o' }, c.open ?? '?'), h('span', { class: c.new7 ? 'u' : 'mut' }, c.new7 === null ? '–' : '+' + c.new7), h('span', { class: c.closed30 ? 'x' : 'mut' }, c.closed30 === null ? '–' : '−' + c.closed30))),
           c.tracked !== 'board' ? h('span', { class: 'mut', style: { fontSize: '12px' } }, c.tracked === 'page' ? 'Careers page only: no history' : 'No job board or careers page reached') : null))) :
@@ -585,11 +586,12 @@ export async function startMobile(ctx) {
       h('button', { class: 'watch', type: 'button', 'aria-pressed': String(watched), onclick: () => { toggleWatch(c.id); renderProfile(); } }, icon('star', watched), watched ? 'Watching' : 'Watch'));
     const link = (href, text) => (safeUrl(href) ? h('a', { href, target: '_blank', rel: 'noopener noreferrer' }, text, icon('ext')) : null);
     const head = h('div', { class: 'phead' },
-      h('h1', null, c.name),
+      h('h1', null, c.name, startupEl(c)),
       h('div', { class: 'links' }, link(c.site, host(c.site)), link(c.careers, 'Careers'), link(c.culture, 'Culture')),
       h('div', { class: 'stat ' + statusCls(c) }, h('span', { class: 'cg' }), h('strong', null, st?.label ?? 'Unknown'), h('span', { class: 'mut' }, `· ${c.conf ?? 'unknown'} confidence`),
         h('span', { class: 'mut m', style: { fontSize: '11.5px' } }, c.updated ? `· ${c.updated.slice(0, 7)}` : '· undated')),
       c.hq ? h('div', { class: 'mut', style: { fontSize: '12.5px', marginTop: '4px' } }, 'HQ · ', [c.hq.city, c.hq.country].filter(Boolean).join(', ')) : null,
+      startupLine(c),
       usLine(c),
       c.atsWarning ? h('div', { class: 'warn' }, icon('warn'), h('span', null, h('b', null, 'ATS warning. '), 'Applications go through a third-party platform; your résumé is parsed by software before a person sees it.')) : null);
     const hasBoard = c.tracked === 'board';
