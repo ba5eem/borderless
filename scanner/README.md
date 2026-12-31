@@ -118,6 +118,8 @@ your watchlist, applied marks, notes, profile, Claude key and Claude results in 
 | `GET /api/open` | Every open posting as compact rows (`fields` + `rows`: id, board, title, location, workplace, first seen, content hash) and which companies share each board. Cached until the next scan, with an ETag. |
 | `GET /api/careers-pages` | Careers pages of companies without a readable board, with the hash, size and change day of their current text. |
 | `GET /api/careers-pages/:id` | The current text of one company's careers page. |
+| `GET /api/research/public` | Whether visitors may use Research, and with which job boards. |
+| `GET /api/issue-pictures/<id>` | A picture the owner attached to an issue (#287). Public, because the issue is; the id is 32 random hex characters. The latest 1,000 are kept. |
 | `GET /api/labels` | Worldwide labels saved on the server for open postings (`fields` + `rows`: id, hash, source `claude` or `owner`, prompt version, model, result). Only labels made from a posting's current text; the owner's correction wins. Cached with an ETag. |
 | `GET /health` | Scan health; HTTP 503 when the last full scan failed or is late. Scans the owner starts for one company do not count. |
 
@@ -141,7 +143,7 @@ version with `npm run vendor:sdk`.
 
 ## Owner sign-in and admin (milestone 6)
 
-Only the owner signs in; everything above stays public. Settings, in the server's env file:
+Only the owner signs in; everything above stays public. Research (`web/research/`) is public too since #281: a visitor's run never touches this server, which only answers `GET /api/research/public` with the providers whose terms allow it. Close it to visitors with `UPDATE feature_flags SET audience = 'owner' WHERE key = 'research.mcp'`. Settings, in the server's env file:
 
 | Variable | What it is |
 |---|---|

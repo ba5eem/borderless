@@ -137,3 +137,23 @@ main.wide { max-width: 1080px; }
   .jump { position: static; }
   .hire { padding: 20px; }
 }
+
+/* Loops page (#283) */
+.loop { padding: 56px 0 0; scroll-margin-top: 16px; } .loop h2 { margin: 0 0 10px; font-size: clamp(24px, 3.4vw, 34px); line-height: 1.1; font-stretch: 80%; } .loop .fgrid + h2 { margin-top: 48px; }
+.loop-h { display: flex; align-items: center; gap: 12px; margin: 0 0 12px; } .loop-h .kicker { margin: 0; }
+.tag { font: 500 10.5px/1 'Red Hat Mono', monospace; font-style: normal; letter-spacing: .06em; text-transform: uppercase; padding: 3px 5px; border: 1px solid; } .tag.lv { color: var(--green2); border-color: var(--green3); } .tag.pl { color: var(--mut); border-color: var(--line2); border-style: dashed; }
+.loop-b { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px 40px; align-items: center; margin: 20px 0 0; } .loop-b ol { margin: 0; padding-left: 1.6em; } .loop-b li { margin: 10px 0; } .loop-b li::marker { color: var(--mut); font-weight: 600; } .loop-b li.you b { color: var(--gold); }
+.ring { width: 100%; max-width: 480px; height: auto; justify-self: center; }
+.ring .track { fill: none; stroke: var(--line2); stroke-width: 2; } .ring .arrow { fill: none; stroke: var(--mut); stroke-width: 2; }
+.ring .node circle { fill: var(--panel); stroke: var(--blue); stroke-width: 2; } .ring .node.you circle { stroke: var(--gold); }
+.ring text { fill: var(--fg); font: 600 16px 'Archivo', Arial, sans-serif; } .ring .num, .ring .mid { text-anchor: middle; } .ring .lab.you { fill: var(--gold); }
+.ring .mid { font-weight: 400; font-size: 14px; fill: var(--mut); } .ring .mid.b { font-weight: 600; font-size: 16px; fill: var(--fg); }
+.ring .mover { fill: var(--green2); offset-path: path('M0 -112A112 112 0 0 1 0 112A112 112 0 0 1 0 -112'); offset-rotate: 0deg; animation: ring-go 12s linear infinite; } @keyframes ring-go { from { offset-distance: 0%; } to { offset-distance: 100%; } }
+.ring.plan .track, .ring.plan .node circle { stroke-dasharray: 5 5; } .ring.plan .mover { display: none; }
+.ring-ctl { margin: 28px 0 0; font-size: 14px; color: var(--mut); } .ring-ctl label { cursor: pointer; } .loops:has(#still:checked) .mover { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) { .ring .mover { animation: none; display: none; } .ring-ctl { display: none; } }
+@media (max-width: 860px) { .loop-b { grid-template-columns: minmax(0, 1fr); } .loop-b.rev .ring { order: -1; } }
+
+/* Look ahead on Features (#285) */
+.months { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 4px; margin: 18px 0 0; padding: 0; list-style: none; } .months li { margin: 0; padding: 8px 0; text-align: center; border: 1px solid var(--line2); color: var(--mut); font: 500 12px/1 'Red Hat Mono', monospace; } .months .on { background: var(--fg); border-color: var(--fg); color: var(--bg); }
+@media (max-width: 560px) { .months { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
