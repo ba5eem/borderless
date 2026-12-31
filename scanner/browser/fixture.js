@@ -25,7 +25,7 @@ const co = (id, name, extra = {}) => ({
 
 export const COMPANIES = [
   co('northwind', 'Northwind Remote', { company_size: { band: '251-1000' } }),
-  co('globex', 'Globex Anywhere'),
+  co('globex', 'Globex Anywhere', { startup: { founded: 2021, team_size: 'about 120 (Nov 2026)', funding_stage: 'Series B', funding_detail: '$33M Series B, April 2026', source_url: 'https://globex.example/about', checked_on: '2026-12-15' } }),
   co('initrode', 'Initrode Labs', { worldwide_hiring: { status: 'requires_verification', confidence: 'unverified' } }),
   co('quietco', 'Quiet Company'), // a board with no openings: stays listed
   co('pagehouse', 'Pagehouse', { worldwide_hiring: { status: 'likely_region_restricted', confidence: 'low' } }),

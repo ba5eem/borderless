@@ -282,11 +282,11 @@ function buildSteps(ctx) {
       title: 'Only companies hiring now',
       target: () => $('[data-tour="toggles"]'),
       task: {
-        text: 'click “Hiring now”. Click it again later to turn it off.', match: '[data-tour="toggles"] button',
-        check: () => ctx.S.fHiring, doneText: 'The list now hides companies with no open roles.', failText: '“Hiring now” is off. Click it to show only companies hiring right now, or press Next.',
+        text: 'click “Hiring now” to see the quiet companies too. Click it again later to hide them.', match: '[data-tour="toggles"] button',
+        check: () => !ctx.S.fHiring, doneText: 'The list now has the companies with nothing open too.', failText: '“Hiring now” is on. Click it to see the companies with nothing open, or press Next.',
       },
       body: () => [
-        p(b('Hiring now'), ' hides companies with nothing open. ', b('★ Watchlist'), ' shows only companies you star. ', b('ATS warning'), ' shows companies whose applications go through a third-party platform.'),
+        p(b('Hiring now'), ' is on from the start: companies with nothing open are left out, though a search and your watchlist still find them. ', b('★ Watchlist'), ' shows only companies you star. ', b('ATS warning'), ' shows companies whose applications go through a third-party platform.'),
       ],
     },
     {
@@ -294,7 +294,7 @@ function buildSteps(ctx) {
       before: () => { const m = $('.main'); if (m) m.scrollLeft = 0; },
       target: () => $('.mx thead th.co'),
       body: () => [
-        p('Sort by open roles, ', b('new in the last 30 days'), ', roles posted in the last 3 months, ', b('fit with your stack'), ', evidence date or size.'),
+        p('Sort by open roles, ', b('new in the last 30 days'), ', roles posted in the last 3 months, ', b('fit with your stack'), ', evidence date or size, smallest first if you like.'),
         p('“New in 30 days” is a good way to spot companies that just started hiring.'),
       ],
     },
@@ -371,7 +371,7 @@ function buildSteps(ctx) {
       title: 'Claude is optional',
       target: () => $('.viewbar'),
       body: () => [
-        p('Everything so far works ', b('with no AI and no account'), '. Where you work, the roles you want and your skills are in ', b('Preferences'), ' under ', b('☰ More → ? Help'), ', no key needed.'),
+        p('Everything so far works ', b('with no AI and no account'), '. Your citizenship, the roles you want and your skills are in ', b('Preferences'), ' under ', b('☰ More → ? Help'), ', no key needed.'),
         p(b('✦ Matches'), ' (under ', b('Opportunities'), ') lists the roles that fit your preferences and says why, also without a key. If you want more, open ', b('☰ More → ✦ Claude settings'), ' and add your own Claude API key: your browser can then check where roles can really be done from and score a shortlist against your profile. It shows the cost before it runs. The key goes only to Anthropic, never to this server.'),
       ],
     },
@@ -380,7 +380,7 @@ function buildSteps(ctx) {
       body: () => [
         p('A simple routine:'),
         h('ol', { class: 'tlist' },
-          h('li', null, 'Filter to ', b('Sourced'), ' + ', b('Hiring now'), ' + your stack.'),
+          h('li', null, 'Filter to ', b('Sourced'), ' + your stack; ', b('Hiring now'), ' is already on.'),
           h('li', null, 'Sort by ', b('new, 30 days'), ' and ★ watch the companies that fit.'),
           h('li', null, 'Come back every few days and open ', b('Watchlist'), ' to see what changed since you last looked. Job boards are checked about every hour.')),
         p('Replay this tour any time from ', b('? Help'), '. More in ', h('a', { href: '/about' }, 'About'), ' and ', h('a', { href: '/privacy' }, 'Privacy'), '.'),

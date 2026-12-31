@@ -29,6 +29,8 @@ export function summarize(d) {
     ['undated', 'of them with no date', count((r) => r.appliedAt === 'unknown')],
     ['saved', 'Saved roles', count((r) => r.savedAt && !r.appliedAt)],
     ['followUps', 'Follow-up reminders', count((r) => r.followUp)],
+    ['documents', 'Résumés and cover letters', n(kv.documents)],
+    ['drafts', 'Unsaved edits to them', n(kv.workspace)],
     ['appNotes', 'Notes on applications', count((r) => r.note)],
     ['roles', 'Roles opened or tracked', jobs.length],
     ['reported', 'Roles you reported or hid', count((r) => r.reported || r.hiddenAt)],
@@ -60,7 +62,7 @@ export function validateBackup(data) {
   else if (version > VERSION) errors.push('This backup was made by a newer Borderless. Reload the page to get the latest version, then try again.');
   for (const s of STORES) if (data[s] !== undefined && !isObj(data[s])) errors.push(`The “${s}” part of the file is damaged.`);
   const kv = isObj(data.kv) ? data.kv : {};
-  const shape = { mine: isObj, tracker: isObj, settings: isObj, profile: isObj, layout: isObj, layoutViews: isObj, savedSearches: isObj, setup: isObj, focus: isObj, spend: isObj, newJobsRecent: Array.isArray, applications: isObj };
+  const shape = { mine: isObj, tracker: isObj, settings: isObj, profile: isObj, layout: isObj, layoutViews: isObj, savedSearches: isObj, setup: isObj, focus: isObj, spend: isObj, newJobsRecent: Array.isArray, applications: isObj, documents: isObj, workspace: isObj };
   for (const [k, ok] of Object.entries(shape)) if (kv[k] !== undefined && kv[k] !== null && !ok(kv[k])) errors.push(`The saved “${k}” in the file is damaged.`);
   const T = isObj(kv.tracker) ? kv.tracker : null;
   if (T) {
@@ -70,6 +72,8 @@ export function validateBackup(data) {
     const bad = isObj(T.jobs) ? Object.values(T.jobs).filter((r) => !isObj(r) || (r.events !== undefined && !Array.isArray(r.events))).length : 0;
     if (bad) errors.push(`${bad} application record${bad === 1 ? ' is' : 's are'} damaged.`);
   }
+  if (isObj(kv.documents) && Object.values(kv.documents).some((d) => !isObj(d) || typeof d.id !== 'string' || typeof d.name !== 'string')) errors.push('The list of résumés and letters in the file is damaged.');
+  if (isObj(kv.documents) && n(kv.documents)) warnings.push('The file holds your résumés and cover letters. Keep it private.');
   if (isObj(kv.mine)) for (const k of ['watch', 'notes', 'hidden', 'applied']) if (kv.mine[k] !== undefined && !isObj(kv.mine[k])) errors.push(`The saved ${k} list in the file is damaged.`);
   if (version === 1) warnings.push('Made by an earlier version: application history is brought up to date after the restore, with no dates made up.');
   const s = isObj(kv.settings) ? kv.settings : null;
@@ -140,11 +144,12 @@ export function mergeKv(local, incoming, prefer = 'backup') {
       out[k] = m;
       continue;
     }
-    // Saved views (layout.js) and saved searches (searches.js, #151) merge by name or id.
-    if ((k === 'layoutViews' || k === 'savedSearches') && isObj(cur) && isObj(v)) {
+    // Saved views (layout.js), saved searches (searches.js, #151), documents and their unsaved
+    // edits (#264, #267) merge by name or id.
+    if ((k === 'layoutViews' || k === 'savedSearches' || k === 'documents' || k === 'workspace') && isObj(cur) && isObj(v)) {
       const c = Object.keys(v).filter((x) => x in cur && JSON.stringify(cur[x]) !== JSON.stringify(v[x])).length;
       out[k] = prefer === 'local' ? { ...v, ...cur } : { ...cur, ...v };
-      if (c) conflicts[k === 'layoutViews' ? 'views' : 'savedSearches'] = c;
+      if (c) conflicts[k === 'layoutViews' ? 'views' : k] = c;
       continue;
     }
     if (JSON.stringify(cur) !== JSON.stringify(v)) { conflicts[k] = 1; if (prefer === 'local') continue; }
@@ -153,4 +158,4 @@ export function mergeKv(local, incoming, prefer = 'backup') {
   return { kv: out, conflicts };
 }
 
-export const CONFLICT_LABEL = { applications: 'applications', watch: 'watchlist entries', notes: 'company notes', hidden: 'hidden companies', applied: 'applied marks', views: 'saved views', savedSearches: 'saved searches', setup: 'first-visit setup', settings: 'settings', profile: 'profile', layout: 'layout', focus: 'Focus settings' };
+export const CONFLICT_LABEL = { applications: 'applications', watch: 'watchlist entries', notes: 'company notes', hidden: 'hidden companies', applied: 'applied marks', views: 'saved views', savedSearches: 'saved searches', documents: 'résumés and letters', workspace: 'unsaved edits', setup: 'first-visit setup', settings: 'settings', profile: 'profile', layout: 'layout', focus: 'Focus settings' };

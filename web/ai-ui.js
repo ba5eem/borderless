@@ -20,7 +20,7 @@ async function restoreKey(key, keyMode) {
   return sealed ? { apiKeySealed: sealed } : { apiKey: key }; // no WebCrypto here: as init() keeps it
 }
 
-export function createAI({ companyName, selectCompany, onChange, owner = null, tracker, onTracked = () => {}, openPrefs = null }) {
+export function createAI({ companyName, selectCompany, onChange, owner = null, tracker, onTracked = () => {}, openPrefs = null, openWork = null }) {
   const A = {
     settings: { keyMode: 'device' }, apiKey: '', profile: { ...DEFAULT_PROFILE }, profHash: '',
     labels: new Map(), fits: new Map(), pages: new Map(), open: null, byId: new Map(), candidates: [], serverLabels: new Map(),
@@ -328,7 +328,8 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
         h('p', { class: 'mut' }, (d.companies ?? []).map(companyName).join(' / '), ' · ', d.location ?? '', ' ', whereBadge(label)),
         fit ? h('p', null, scoreChip(fit), ' ', fit.summary) : null,
         label?.evidence ? h('p', { class: 'mut' }, `“${label.evidence}”`) : null,
-        h('p', null, ext(d.url, 'Open the posting to apply ↗')),
+        h('div', { class: 'row' }, ext(d.url, 'Open the posting to apply ↗'),
+          openWork ? h('button', { class: 'sg on', type: 'button', title: 'The posting beside your résumé: compare the skills, edit, and save a version for this role', onclick: () => { postingDialog.close(); openWork({ id: d.id ?? id, title: d.title, company: d.companies?.[0] ?? null, companyName: (d.companies ?? []).map(companyName).join(' / '), url: d.url, location: d.location, workplace: d.workplace, platform: d.platform }); } }, '✎ Work on it with your résumé') : null),
         owner?.postingTools(id, label, async () => { await mergeServerLabels(); onChange(); await openPosting(id); }),
         h('div', { class: 'desc' }, d.description || 'No description.')].filter(Boolean));
     } catch (err) {

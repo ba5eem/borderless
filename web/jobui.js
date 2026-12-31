@@ -58,6 +58,16 @@ export function freshClass(j, now) {
   return { cls, tip: fromFirstSeen(j) ? tip.replace(/^Posted/, 'First seen') : tip, age: a };
 }
 
+/**
+ * A role that turned up on a board more than 30 days after the employer posted it: not a new job
+ * (#265). The server leaves these out of New jobs; this does the same for rows a browser kept.
+ */
+export function isOldNews(p) {
+  const posted = Date.parse(p.posted_on ?? p.posted ?? ''), day = p.opened_on ?? (p.reopened ? p.seenAt : null) ?? p.first_seen ?? p.firstSeen ?? p.seenAt;
+  const opened = day ? Date.parse(day) : Date.now();
+  return Number.isFinite(posted) && Number.isFinite(opened) && opened - posted > 31 * DAY;
+}
+
 const isDay = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d ?? '') && Number.isFinite(Date.parse(d + 'T00:00:00Z'));
 /**
  * The date shown on a role and where it came from (issue #135): the employer's date, a date
@@ -130,7 +140,7 @@ export function factChips(facts, { profile, platform } = {}) {
   if (f.limit) {
     const fit = limitFits(f.limit, profile);
     const label = f.limit.scope === 'country' ? `${f.limit.where === 'United States' ? 'US' : f.limit.where} only` : `${f.limit.where} only`;
-    chips.push(h('span', { class: `fx lim l-${fit}`, title: `Remote is limited to ${f.limit.where}${fit === 'yes' ? ', which matches your profile' : fit === 'maybe' ? (placesOf(profile).length ? '; you turned on US-only roles, but check whether it also asks you to live there' : '; set the country you work from (✦ Settings) to check it') : ''}.\n“${f.limit.quote}”` }, '⌖ ', label));
+    chips.push(h('span', { class: `fx lim l-${fit}`, title: `Remote is limited to ${f.limit.where}${fit === 'yes' ? ', which matches your profile' : fit === 'maybe' ? (placesOf(profile).length ? '; you turned on US-only roles, but check whether it also asks you to live there' : '; set your citizenship (⚙ Preferences) to check it') : ''}.\n“${f.limit.quote}”` }, '⌖ ', label));
   }
   if (f.years) chips.push(h('span', { class: 'fx', title: `Asks for at least ${f.years} years of experience` }, `${f.years}+ yrs`));
   if (f.seniority) chips.push(h('span', { class: 'fx', title: 'Seniority, read from the title' }, SENIORITY_LABEL[f.seniority]));

@@ -101,6 +101,16 @@ async function probe(company, errors) {
   return { hits, guesses };
 }
 
+/** Pages to look for openings on, in order: the careers page, other careers links on the company's own site, the front page. */
+export function careersPages(company) {
+  const { careers_url: first, other_jobs_urls: others = [] } = company.careers ?? {};
+  const own = companyDomains(company);
+  const onSite = others.filter((u) => {
+    try { const host = new URL(u).hostname.toLowerCase(); return own.some((d) => host === d || host.endsWith(`.${d}`)); } catch { return false; }
+  });
+  return [...new Set([first, ...onSite, company.website].filter(Boolean))];
+}
+
 /**
  * Returns { boards: [{platform, token, foundVia, evidence, jobs}], page: {url, finalUrl} | null,
  *           guesses: [unverified name matches], errors: [] }.
@@ -152,13 +162,16 @@ export async function discoverCompany(company, override = null) {
 
   // 2. The careers page (falling back to the homepage when the seed URL is dead), then one hop of links.
   if (!hasOpenings()) {
-    for (const url of [...new Set([careers.careers_url, company.website].filter(Boolean))]) {
+    for (const url of careersPages(company)) {
+      // The other careers links are read only when the first one is gone.
+      const other = url !== careers.careers_url && url !== company.website;
+      if (other && page) continue;
       try {
         const { html, finalUrl } = await getHtml(url);
         // A front page is not a careers page, even when the careers link redirects there.
         if (!page && !isHomepage(finalUrl)) page = { url, finalUrl };
         if (isDirectory(finalUrl, company)) continue; // it lists other employers too
-        await consider(boardsIn(html, finalUrl), url === careers.careers_url ? 'careers_page' : 'homepage');
+        await consider(boardsIn(html, finalUrl), url === careers.careers_url || other ? 'careers_page' : 'homepage');
         if (hasOpenings()) break;
         const links = jobsLinks(html, finalUrl);
         await consider(findBoards(links.join(' ')), 'careers_page_link');

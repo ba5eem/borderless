@@ -16,6 +16,10 @@ export const SUBMIT_SHORTCUT = mac ? '⌘↩' : 'Ctrl+Enter';
 /** True for the key press that opens a new issue: Alt+Shift+I, which browsers leave alone. */
 export const isIssueShortcut = (e) => e.code === 'KeyI' && e.altKey && e.shiftKey && !e.metaKey && !e.ctrlKey;
 
+/** Alt+Shift+P: straight to picking on the page, from the form or from anywhere in the app (#259). */
+export const PICK_SHORTCUT = mac ? '⌥⇧P' : 'Alt+Shift+P';
+export const isPickShortcut = (e) => e.code === 'KeyP' && e.altKey && e.shiftKey && !e.metaKey && !e.ctrlKey;
+
 /** A notice that slides in at the top right and slides away by itself (#215). */
 export function toast(content, { ms = 3500 } = {}) {
   const el = h('div', { class: 'toast', role: 'status' }, content);
@@ -37,7 +41,7 @@ export function createIssueForm(ctx) {
   // What you have typed and picked stays while you pick, and until the issue is filed.
   let draft = { kind: 'bug', title: '', body: '', picks: [] };
 
-  function draw(note = '') {
+  function draw(note = '', { picked = false } = {}) {
     const kind = h('select', { class: 'inp', id: 'is-kind', 'aria-label': 'Kind', onchange: (e) => { draft.kind = e.target.value; } },
       KINDS.map(([k, t]) => h('option', { value: k, selected: draft.kind === k }, t)));
     const title = h('input', { class: 'inp', id: 'is-title', maxlength: 120, required: true, placeholder: 'Short summary', autocomplete: 'off', value: draft.title, oninput: (e) => { draft.title = e.target.value; } });
@@ -47,7 +51,8 @@ export function createIssueForm(ctx) {
     const submit = h('button', { class: 'sg on', type: 'submit', title: `File it (${SUBMIT_SHORTCUT})` }, 'File issue');
     const picks = h('div', { class: 'picks' },
       h('div', { class: 'row' },
-        h('button', { class: 'sg', type: 'button', title: 'Point at the button, chart or area the issue is about. Optional.', onclick: pick }, '◎ Pick on the page'),
+        h('button', { class: 'sg', type: 'button', title: `Point at the button, chart or area the issue is about (${PICK_SHORTCUT}). Optional.`, onclick: pick }, '◎ Pick on the page'),
+        h('kbd', { 'aria-hidden': 'true' }, PICK_SHORTCUT),
         h('span', { class: 'mut hint' }, draft.picks.length ? `${draft.picks.length} picked` : 'Optional: show exactly which part of the page you mean.')),
       draft.picks.length ? h('ol', { class: 'pick-list' }, draft.picks.map((p, i) => h('li', null,
         h('span', { class: 'pk' }, p.kind === 'area' ? `Area ${Math.round(p.rect.w)}×${Math.round(p.rect.h)}` : `${p.type}${p.label ? `: “${p.label}”` : ''}`),
@@ -81,15 +86,16 @@ export function createIssueForm(ctx) {
     dialog.replaceChildren(
       h('div', { class: 'shead' }, h('h2', { class: 'h' }, 'New issue'), h('button', { class: 'jb', type: 'button', onclick: () => dialog.close() }, 'Close')),
       form);
-    setTimeout(() => (draft.title ? body : title).focus({ preventScroll: true }), 0);
+    // After picking with a title written, Enter files it (#259): the File button has the focus.
+    setTimeout(() => (!draft.title ? title : picked ? submit : body).focus({ preventScroll: true }), 0);
   }
 
   // The popup steps aside while you pick, then comes back with what you picked.
   function pick() {
-    dialog.close();
+    if (dialog.open) dialog.close();
     startPicker({ picks: draft.picks, done: (list) => { draft.picks = list; reopen(); }, cancel: reopen });
   }
-  function reopen() { draw(); if (!dialog.open) dialog.showModal(); }
+  function reopen() { draw('', { picked: true }); if (!dialog.open) dialog.showModal(); }
 
   function open() {
     if (!ctx.signedIn()) return;
@@ -109,6 +115,7 @@ export function createIssueForm(ctx) {
       h('div', { class: 'sform' }, h('section', null, h('table', { class: 'keys' }, h('tbody', null,
         ctx.signedIn() ? row(SHORTCUT, 'New issue') : null,
         ctx.signedIn() ? row(SUBMIT_SHORTCUT, 'File the issue (in the New issue popup)') : null,
+        ctx.signedIn() ? row(PICK_SHORTCUT, 'Pick parts of the page for a new issue; click them, then press Enter') : null,
         row('Esc', 'Close a popup or menu; leave picking on the page'),
         row('Tab / Shift+Tab', 'Move between buttons and fields'))),
       ctx.signedIn() ? null : h('p', { class: 'mut hint' }, 'Sign in to file issues from the app.'))));
@@ -119,11 +126,12 @@ export function createIssueForm(ctx) {
   /** Shows the menu item and the phone layout's button only while signed in. */
   function sync() { button.hidden = !ctx.signedIn(); menuItem.hidden = !ctx.signedIn(); }
 
-  // ⌥⇧I / Alt+Shift+I opens the form anywhere in the app while signed in (#214).
+  // ⌥⇧I opens the form and ⌥⇧P starts picking, anywhere in the app while signed in (#214, #259).
   if (typeof document !== 'undefined') {
     document.addEventListener('keydown', (e) => {
-      if (!isIssueShortcut(e) || !ctx.signedIn() || document.documentElement.classList.contains('picking')) return;
+      if (!(isIssueShortcut(e) || isPickShortcut(e)) || !ctx.signedIn() || document.documentElement.classList.contains('picking')) return;
       e.preventDefault();
+      if (isPickShortcut(e)) { pick(); return; }
       if (!dialog.open) open();
     });
   }

@@ -37,6 +37,9 @@ unless the code is wrong.
 - [ ] **US-citizen research.** When a newer research file arrives, replace `data/us_citizen_research.csv`, run
       `python3 -I scripts/import_research.py data/us_citizen_research.csv <checked on, YYYY-MM-DD>` from the repository root
       (it undoes the previous import first, so it can run again), then `cd scanner && node src/cli.js discover --only <the new ids it prints on stderr>`.
+- [ ] **Startups.** When a newer list arrives, replace `data/startups.csv`, run `python3 -I scripts/import_startups.py data/startups.csv`
+      from the repository root, then `discover --only` and `enrich --only` with the new ids it prints. Also run it after
+      `import_research.py`, which rebuilds the companies it added. `scanner/test/startups.test.js` holds the counts.
 - [ ] **Company counts.** Recompute the snapshot from the repository data and update README.md (How many
       companies), `web/about.html` (How it works, 1) and PROJECT.md §15.2, with the date of
       `data/job_boards.json` (`generated_on`):
@@ -55,7 +58,7 @@ unless the code is wrong.
       and `/health`. Never present a static number as current production coverage: date it, and point to the live one.
 - [ ] **Tour.** The number of steps in `buildSteps` (`web/tour.js`; today 15) matches README.md (The tour). Where the tour
       starts from (Help, `/?tour`) and that phones get Help without the tour match README.md and `web/setup.js`.
-- [ ] **First visit.** The setup steps in `web/setup.js` (today 3, all optional) match README.md and `web/about.html`.
+- [ ] **First visit.** The setup steps in `web/setup.js` (today 4, all optional) match README.md and `web/about.html`.
       No sample employer is saved for a new visitor.
 - [ ] **Applications.** Apply only opens the posting; Mark applied (or Yes after coming back) is what marks a role
       applied (`web/jobui.js`, `web/applications.js`). README.md, `web/about.html` and `web/privacy.html` say so.

@@ -1,37 +1,38 @@
 {
-  "generated_on": "2026-12-17",
+  "generated_on": "2026-12-31",
   "generated_by": "scanner/src/cli.js discover",
   "note": "open_jobs is the count seen when the board was checked, not a live number.",
   "summary": {
-    "companies": 2329,
-    "with_board": 789,
-    "with_open_jobs": 709,
-    "open_jobs": 40040,
-    "careers_page_only": 1049,
-    "unreachable": 491,
+    "companies": 2386,
+    "with_board": 838,
+    "with_open_jobs": 758,
+    "open_jobs": 41583,
+    "careers_page_only": 1055,
+    "unreachable": 493,
+    "kept_from_last_check": 0,
     "unverified_guesses": 78,
     "by_platform": {
-      "workable": 69,
-      "lever": 81,
-      "ashby": 248,
+      "workable": 76,
+      "lever": 83,
+      "ashby": 275,
       "breezy": 15,
       "workday": 39,
-      "greenhouse": 213,
+      "greenhouse": 217,
       "recruitee": 22,
-      "teamtailor": 50,
-      "gem": 7,
+      "teamtailor": 56,
+      "gem": 8,
       "rippling": 17,
-      "bamboohr": 22,
-      "pinpoint": 9,
+      "bamboohr": 23,
+      "pinpoint": 10,
       "smartrecruiters": 9,
       "homerun": 1
     },
     "by_method": {
-      "careers_page": 390,
-      "jobs_url": 224,
-      "manual": 24,
-      "linked_page": 85,
-      "name_probe": 68,
+      "careers_page": 407,
+      "jobs_url": 250,
+      "manual": 25,
+      "linked_page": 89,
+      "name_probe": 69,
       "homepage": 11
     }
   },
@@ -170,6 +171,22 @@
         "link https://www.linkedin.com/jobs/search?trk=organization_guest_guest_nav_menu_jobs: HTTP 429 for https://www.linkedin.com/jobs/search?trk=organization_guest_guest_nav_menu_jobs",
         "page https://3blocks.io: HTTP 503 for https://3blocks.io"
       ]
+    },
+    "3y-health": {
+      "name": "3Y Health",
+      "checked_on": "2026-12-31",
+      "boards": [
+        {
+          "platform": "ashby",
+          "token": "3y-health",
+          "found_via": "jobs_url",
+          "evidence": null,
+          "open_jobs": 28
+        }
+      ],
+      "unverified_guesses": [],
+      "careers_page": null,
+      "errors": []
     },
     "42-technologies": {
       "name": "42 Technologies",
@@ -333,6 +350,17 @@
       "careers_page": null,
       "errors": []
     },
+    "acclaim": {
+      "name": "Acclaim",
+      "checked_on": "2026-12-31",
+      "boards": [],
+      "unverified_guesses": [],
+      "careers_page": {
+        "url": "https://www.acclaim.ai/company#acclaim-careers",
+        "final_url": "https://www.acclaim.ai/company#acclaim-careers"
+      },
+      "errors": []
+    },
     "accredible": {
       "name": "Accredible",
       "checked_on": "2026-12-17",
@@ -470,6 +498,22 @@
         "url": "https://www.adalat.ai/careers",
         "final_url": "https://www.adalat.ai/careers"
       },
+      "errors": []
+    },
+    "adaption": {
+      "name": "Adaption",
+      "checked_on": "2026-12-31",
+      "boards": [
+        {
+          "platform": "ashby",
+          "token": "adaption",
+          "found_via": "jobs_url",
+          "evidence": null,
+          "open_jobs": 10
+        }
+      ],
+      "unverified_guesses": [],
+      "careers_page": null,
       "errors": []
     },
     "adni": {
@@ -611,6 +655,22 @@
         "url": "https://aerostratsoftware.com/careers/",
         "final_url": "https://aerostratsoftware.com/careers/"
       },
+      "errors": []
+    },
+    "aerovect": {
+      "name": "AeroVect",
+      "checked_on": "2026-12-31",
+      "boards": [
+        {
+          "platform": "ashby",
+          "token": "aerovect",
+          "found_via": "jobs_url",
+          "evidence": null,
+          "open_jobs": 44
+        }
+      ],
+      "unverified_guesses": [],
+      "careers_page": null,
       "errors": []
     },
     "affinity": {
@@ -1044,6 +1104,22 @@
       "careers_page": null,
       "errors": []
     },
+    "alchemi": {
+      "name": "Alchemi",
+      "checked_on": "2026-12-31",
+      "boards": [
+        {
+          "platform": "ashby",
+          "token": "alchemi",
+          "found_via": "jobs_url",
+          "evidence": null,
+          "open_jobs": 14
+        }
+      ],
+      "unverified_guesses": [],
+      "careers_page": null,
+      "errors": []
+    },
     "aleph": {
       "name": "Aleph",
       "checked_on": "2026-12-17",
@@ -1359,6 +1435,17 @@
         "page https://www.americanexpress.com/careers: fetch failed",
         "link https://www.americanexpress.com/en-us/careers/?inav=en_us_footer_About_Careers: fetch failed"
       ]
+    },
+    "amutable": {
+      "name": "Amutable",
+      "checked_on": "2026-12-31",
+      "boards": [],
+      "unverified_guesses": [],
+      "careers_page": {
+        "url": "https://amutable.jobs.personio.com/",
+        "final_url": "https://amutable.jobs.personio.com/"
+      },
+      "errors": []
     },
     "ancana": {
       "name": "Ancana",
@@ -1753,12 +1840,12 @@
     },
     "appwrite": {
       "name": "Appwrite",
-      "checked_on": "2026-12-15",
+      "checked_on": "2026-12-31",
       "boards": [],
       "unverified_guesses": [],
       "careers_page": {
-        "url": "https://appwrite.io",
-        "final_url": "https://appwrite.io/"
+        "url": "https://appwrite.io/company#careers",
+        "final_url": "https://appwrite.io/company#careers"
       },
       "errors": [
         "page https://appwrite.io/company/careers: HTTP 404 for https://appwrite.io/company/careers"
@@ -2628,6 +2715,25 @@
       },
       "errors": []
     },
+    "bask-health": {
+      "name": "Bask Health",
+      "checked_on": "2026-12-31",
+      "boards": [
+        {
+          "platform": "workable",
+          "token": "bask-health-1",
+          "found_via": "linked_page",
+          "evidence": null,
+          "open_jobs": 580
+        }
+      ],
+      "unverified_guesses": [],
+      "careers_page": {
+        "url": "https://jobs.bask.health/careers",
+        "final_url": "https://jobs.bask.health/careers"
+      },
+      "errors": []
+    },
     "baubap": {
       "name": "Baubap",
       "checked_on": "2026-12-17",
@@ -3304,6 +3410,25 @@
       "careers_page": null,
       "errors": []
     },
+    "blackwall": {
+      "name": "Blackwall",
+      "checked_on": "2026-12-31",
+      "boards": [
+        {
+          "platform": "teamtailor",
+          "token": "careers.blackwall.com",
+          "found_via": "careers_page",
+          "evidence": null,
+          "open_jobs": 12
+        }
+      ],
+      "unverified_guesses": [],
+      "careers_page": {
+        "url": "https://careers.blackwall.com/",
+        "final_url": "https://careers.blackwall.com/"
+      },
+      "errors": []
+    },
     "blaze": {
       "name": "Blaze",
       "checked_on": "2026-12-17",
@@ -3836,6 +3961,17 @@
       },
       "errors": []
     },
+    "bubblehouse": {
+      "name": "Bubblehouse",
+      "checked_on": "2026-12-31",
+      "boards": [],
+      "unverified_guesses": [],
+      "careers_page": {
+        "url": "https://jobs.bubblehouse.com/",
+        "final_url": "https://jobs.bubblehouse.com/"
+      },
+      "errors": []
+    },
     "buffer": {
       "name": "Buffer",
       "checked_on": "2026-12-15",
@@ -4253,6 +4389,25 @@
       "careers_page": {
         "url": "https://camunda.com/career",
         "final_url": "https://camunda.com/careers/"
+      },
+      "errors": []
+    },
+    "canals": {
+      "name": "Canals",
+      "checked_on": "2026-12-31",
+      "boards": [
+        {
+          "platform": "ashby",
+          "token": "canals",
+          "found_via": "careers_page",
+          "evidence": null,
+          "open_jobs": 20
+        }
+      ],
+      "unverified_guesses": [],
+      "careers_page": {
+        "url": "https://www.canals.ai/careers",
+        "final_url": "https://www.canals.ai/careers"
       },
       "errors": []
     },
@@ -5320,6 +5475,22 @@
       "careers_page": null,
       "errors": []
     },
+    "clearer-io": {
+      "name": "Clearer.io",
+      "checked_on": "2026-12-31",
+      "boards": [
+        {
+          "platform": "lever",
+          "token": "Clearer",
+          "found_via": "jobs_url",
+          "evidence": null,
+          "open_jobs": 4
+        }
+      ],
+      "unverified_guesses": [],
+      "careers_page": null,
+      "errors": []
+    },
     "cleva": {
       "name": "Cleva",
       "checked_on": "2026-12-17",
@@ -5782,6 +5953,25 @@
       "errors": [
         "page https://codepen.io: HTTP 403 for https://codepen.io"
       ]
+    },
+    "coder": {
+      "name": "Coder",
+      "checked_on": "2026-12-31",
+      "boards": [
+        {
+          "platform": "ashby",
+          "token": "coder",
+          "found_via": "careers_page",
+          "evidence": null,
+          "open_jobs": 21
+        }
+      ],
+      "unverified_guesses": [],
+      "careers_page": {
+        "url": "https://coder.com/careers",
+        "final_url": "https://coder.com/careers"
+      },
+      "errors": []
     },
     "coderio": {
       "name": "Coderio",
@@ -6621,6 +6811,22 @@
         "page https://crew.work/: HTTP 503 for https://crew.work/"
       ]
     },
+    "crewai": {
+      "name": "CrewAI",
+      "checked_on": "2026-12-31",
+      "boards": [
+        {
+          "platform": "workable",
+          "token": "crewai",
+          "found_via": "jobs_url",
+          "evidence": null,
+          "open_jobs": 17
+        }
+      ],
+      "unverified_guesses": [],
+      "careers_page": null,
+      "errors": []
+    },
     "crisp": {
       "name": "Crisp",
       "checked_on": "2026-12-17",
@@ -6849,6 +7055,17 @@
       "errors": [
         "page https://weloveremotejobs.com/employer/cyber-whale/: The operation was aborted"
       ]
+    },
+    "cyble": {
+      "name": "Cyble",
+      "checked_on": "2026-12-31",
+      "boards": [],
+      "unverified_guesses": [],
+      "careers_page": {
+        "url": "https://www.ycombinator.com/companies/cyble/jobs",
+        "final_url": "https://www.ycombinator.com/companies/cyble/jobs"
+      },
+      "errors": []
     },
     "cyncly": {
       "name": "Cyncly",
@@ -8344,6 +8561,25 @@
       },
       "errors": []
     },
+    "dtact": {
+      "name": "DTACT",
+      "checked_on": "2026-12-31",
+      "boards": [
+        {
+          "platform": "ashby",
+          "token": "dtact",
+          "found_via": "careers_page",
+          "evidence": null,
+          "open_jobs": 5
+        }
+      ],
+      "unverified_guesses": [],
+      "careers_page": {
+        "url": "https://dtact.com/about/#careers",
+        "final_url": "https://dtact.com/about/#careers"
+      },
+      "errors": []
+    },
     "dualbit": {
       "name": "DualBit",
       "checked_on": "2026-12-17",
@@ -8413,6 +8649,22 @@
         "url": "https://www.ycombinator.com/companies/dukesell/jobs",
         "final_url": "https://www.ycombinator.com/companies/dukesell/jobs"
       },
+      "errors": []
+    },
+    "dune": {
+      "name": "Dune",
+      "checked_on": "2026-12-31",
+      "boards": [
+        {
+          "platform": "ashby",
+          "token": "dune",
+          "found_via": "jobs_url",
+          "evidence": null,
+          "open_jobs": 3
+        }
+      ],
+      "unverified_guesses": [],
+      "careers_page": null,
       "errors": []
     },
     "duolingo": {
@@ -8809,6 +9061,25 @@
       "errors": [
         "page https://www.ellucian.com/: Parse Error: Header overflow"
       ]
+    },
+    "elm-ai": {
+      "name": "Elm AI",
+      "checked_on": "2026-12-31",
+      "boards": [
+        {
+          "platform": "gem",
+          "token": "elm-ai-com",
+          "found_via": "careers_page",
+          "evidence": null,
+          "open_jobs": 4
+        }
+      ],
+      "unverified_guesses": [],
+      "careers_page": {
+        "url": "https://www.elm-ai.com/careers",
+        "final_url": "https://www.elm-ai.com/careers"
+      },
+      "errors": []
     },
     "elsewhen": {
       "name": "Elsewhen",
@@ -9251,6 +9522,14 @@
       "errors": [
         "ashby/ev.energy: HTTP 404 for https://api.ashbyhq.com/posting-api/job-board/ev.energy?includeCompensation=true"
       ]
+    },
+    "evaboot": {
+      "name": "Evaboot",
+      "checked_on": "2026-12-31",
+      "boards": [],
+      "unverified_guesses": [],
+      "careers_page": null,
+      "errors": []
     },
     "evelo": {
       "name": "EVELO",
@@ -10462,6 +10741,22 @@
         "recruitee/careers-analytics: HTTP 403 for https://careers-analytics.recruitee.com/api/offers/"
       ]
     },
+    "flowfuse": {
+      "name": "FlowFuse",
+      "checked_on": "2026-12-31",
+      "boards": [
+        {
+          "platform": "greenhouse",
+          "token": "flowfuse",
+          "found_via": "jobs_url",
+          "evidence": null,
+          "open_jobs": 3
+        }
+      ],
+      "unverified_guesses": [],
+      "careers_page": null,
+      "errors": []
+    },
     "flowing": {
       "name": "Flowing",
       "checked_on": "2026-12-17",
@@ -10966,6 +11261,71 @@
       "careers_page": {
         "url": "https://fundraiseup.com/careers",
         "final_url": "https://fundraiseup.com/careers/"
+      },
+      "errors": []
+    },
+    "fuse-energy": {
+      "name": "Fuse Energy",
+      "checked_on": "2026-12-31",
+      "boards": [
+        {
+          "platform": "workable",
+          "token": "fuseenergy",
+          "found_via": "jobs_url",
+          "evidence": null,
+          "open_jobs": 117
+        }
+      ],
+      "unverified_guesses": [],
+      "careers_page": null,
+      "errors": []
+    },
+    "fusionauth": {
+      "name": "FusionAuth",
+      "checked_on": "2026-12-31",
+      "boards": [],
+      "unverified_guesses": [],
+      "careers_page": {
+        "url": "https://fusionauth.io/careers/",
+        "final_url": "https://fusionauth.io/careers"
+      },
+      "errors": []
+    },
+    "futo": {
+      "name": "FUTO",
+      "checked_on": "2026-12-31",
+      "boards": [
+        {
+          "platform": "lever",
+          "token": "futo-org",
+          "found_via": "careers_page",
+          "evidence": null,
+          "open_jobs": 3
+        }
+      ],
+      "unverified_guesses": [],
+      "careers_page": {
+        "url": "https://careers.futo.tech/",
+        "final_url": "https://careers.futo.tech/"
+      },
+      "errors": []
+    },
+    "futuresearch": {
+      "name": "FutureSearch",
+      "checked_on": "2026-12-31",
+      "boards": [
+        {
+          "platform": "workable",
+          "token": "futuresearch",
+          "found_via": "linked_page",
+          "evidence": null,
+          "open_jobs": 7
+        }
+      ],
+      "unverified_guesses": [],
+      "careers_page": {
+        "url": "https://futuresearch.ai/careers/",
+        "final_url": "https://futuresearch.ai/careers/"
       },
       "errors": []
     },
@@ -12361,6 +12721,22 @@
       },
       "errors": []
     },
+    "hauler-hero": {
+      "name": "Hauler Hero",
+      "checked_on": "2026-12-31",
+      "boards": [
+        {
+          "platform": "ashby",
+          "token": "hauler-hero",
+          "found_via": "jobs_url",
+          "evidence": null,
+          "open_jobs": 12
+        }
+      ],
+      "unverified_guesses": [],
+      "careers_page": null,
+      "errors": []
+    },
     "haven": {
       "name": "Haven",
       "checked_on": "2026-12-17",
@@ -12514,6 +12890,25 @@
       "boards": [],
       "unverified_guesses": [],
       "careers_page": null,
+      "errors": []
+    },
+    "hercules": {
+      "name": "Hercules",
+      "checked_on": "2026-12-31",
+      "boards": [
+        {
+          "platform": "ashby",
+          "token": "hercules",
+          "found_via": "name_probe",
+          "evidence": "postings mention \"Hercules\"; mentions hercules.app",
+          "open_jobs": 33
+        }
+      ],
+      "unverified_guesses": [],
+      "careers_page": {
+        "url": "https://hercules.app/careers",
+        "final_url": "https://hercules.app/careers"
+      },
       "errors": []
     },
     "herdr": {
@@ -13094,6 +13489,25 @@
       },
       "errors": []
     },
+    "hupo": {
+      "name": "Hupo",
+      "checked_on": "2026-12-31",
+      "boards": [
+        {
+          "platform": "teamtailor",
+          "token": "careers.hupo.co",
+          "found_via": "careers_page",
+          "evidence": null,
+          "open_jobs": 13
+        }
+      ],
+      "unverified_guesses": [],
+      "careers_page": {
+        "url": "https://careers.hupo.co/jobs",
+        "final_url": "https://careers.hupo.co/jobs"
+      },
+      "errors": []
+    },
     "husl-digital": {
       "name": "HUSL Digital",
       "checked_on": "2026-12-17",
@@ -13559,6 +13973,22 @@
         "url": "https://www.infracost.io/about/careers/",
         "final_url": "https://www.infracost.io/about/careers"
       },
+      "errors": []
+    },
+    "injective-labs": {
+      "name": "Injective Labs",
+      "checked_on": "2026-12-31",
+      "boards": [
+        {
+          "platform": "ashby",
+          "token": "injective",
+          "found_via": "jobs_url",
+          "evidence": null,
+          "open_jobs": 8
+        }
+      ],
+      "unverified_guesses": [],
+      "careers_page": null,
       "errors": []
     },
     "innoq": {
@@ -14050,13 +14480,10 @@
     },
     "iterative": {
       "name": "Iterative",
-      "checked_on": "2026-12-15",
+      "checked_on": "2026-12-31",
       "boards": [],
       "unverified_guesses": [],
-      "careers_page": {
-        "url": "https://www.iterative.ai",
-        "final_url": "https://www.datachain.ai/"
-      },
+      "careers_page": null,
       "errors": [
         "lever/iterative: HTTP 404 for https://api.eu.lever.co/v0/postings/iterative?mode=json",
         "page https://jobs.lever.co/iterative?lever-origin=applied&lever-source%5B%5D=remoteintech: HTTP 404 for https://jobs.lever.co/iterative?lever-origin=applied&lever-source%5B%5D=remoteintech"
@@ -14578,6 +15005,25 @@
       "careers_page": null,
       "errors": []
     },
+    "k-id": {
+      "name": "k-ID",
+      "checked_on": "2026-12-31",
+      "boards": [
+        {
+          "platform": "ashby",
+          "token": "k-ID",
+          "found_via": "careers_page",
+          "evidence": null,
+          "open_jobs": 10
+        }
+      ],
+      "unverified_guesses": [],
+      "careers_page": {
+        "url": "https://k-id.com/careers",
+        "final_url": "https://k-id.com/careers"
+      },
+      "errors": []
+    },
     "kaiko-systems": {
       "name": "Kaiko Systems",
       "checked_on": "2026-12-17",
@@ -15085,6 +15531,38 @@
       },
       "errors": []
     },
+    "kobold-metals": {
+      "name": "KoBold Metals",
+      "checked_on": "2026-12-31",
+      "boards": [
+        {
+          "platform": "greenhouse",
+          "token": "koboldmetals",
+          "found_via": "jobs_url",
+          "evidence": null,
+          "open_jobs": 23
+        }
+      ],
+      "unverified_guesses": [],
+      "careers_page": null,
+      "errors": []
+    },
+    "kobotoolbox": {
+      "name": "KoboToolbox",
+      "checked_on": "2026-12-31",
+      "boards": [
+        {
+          "platform": "workable",
+          "token": "kobotoolbox",
+          "found_via": "jobs_url",
+          "evidence": null,
+          "open_jobs": 1
+        }
+      ],
+      "unverified_guesses": [],
+      "careers_page": null,
+      "errors": []
+    },
     "kodex": {
       "name": "Kodex",
       "checked_on": "2026-12-17",
@@ -15345,6 +15823,22 @@
         "link https://getlago.com/hiring/forward-deployed-engineer.mp4: Unsupported content-type video/mp4 for https://getlago.com/hiring/forward-deployed-engineer.mp4",
         "link https://getlago.com/hiring/solutions-engineer.mp4: Unsupported content-type video/mp4 for https://getlago.com/hiring/solutions-engineer.mp4"
       ]
+    },
+    "lancedb": {
+      "name": "LanceDB",
+      "checked_on": "2026-12-31",
+      "boards": [
+        {
+          "platform": "ashby",
+          "token": "lancedb",
+          "found_via": "jobs_url",
+          "evidence": null,
+          "open_jobs": 8
+        }
+      ],
+      "unverified_guesses": [],
+      "careers_page": null,
+      "errors": []
     },
     "lapzo": {
       "name": "lapzo",
@@ -15948,6 +16442,22 @@
       },
       "errors": []
     },
+    "livekit": {
+      "name": "LiveKit",
+      "checked_on": "2026-12-31",
+      "boards": [
+        {
+          "platform": "ashby",
+          "token": "livekit",
+          "found_via": "jobs_url",
+          "evidence": null,
+          "open_jobs": 28
+        }
+      ],
+      "unverified_guesses": [],
+      "careers_page": null,
+      "errors": []
+    },
     "liveperson": {
       "name": "LivePerson",
       "checked_on": "2026-12-15",
@@ -16216,6 +16726,25 @@
       "careers_page": {
         "url": "https://www.lorum.com/about",
         "final_url": "https://www.lorum.com/about"
+      },
+      "errors": []
+    },
+    "lovable": {
+      "name": "Lovable",
+      "checked_on": "2026-12-31",
+      "boards": [
+        {
+          "platform": "ashby",
+          "token": "lovable",
+          "found_via": "linked_page",
+          "evidence": null,
+          "open_jobs": 72
+        }
+      ],
+      "unverified_guesses": [],
+      "careers_page": {
+        "url": "https://lovable.dev/careers",
+        "final_url": "https://lovable.dev/careers"
       },
       "errors": []
     },
@@ -16773,6 +17302,22 @@
       "careers_page": null,
       "errors": []
     },
+    "matter-labs": {
+      "name": "Matter Labs",
+      "checked_on": "2026-12-31",
+      "boards": [
+        {
+          "platform": "ashby",
+          "token": "matter-labs",
+          "found_via": "jobs_url",
+          "evidence": null,
+          "open_jobs": 3
+        }
+      ],
+      "unverified_guesses": [],
+      "careers_page": null,
+      "errors": []
+    },
     "mattermost": {
       "name": "Mattermost",
       "checked_on": "2026-12-15",
@@ -17099,6 +17644,22 @@
         "url": "https://www.mentalhappy.com/careers",
         "final_url": "https://www.mentalhappy.com/careers"
       },
+      "errors": []
+    },
+    "mento": {
+      "name": "Mento",
+      "checked_on": "2026-12-31",
+      "boards": [
+        {
+          "platform": "ashby",
+          "token": "mento",
+          "found_via": "jobs_url",
+          "evidence": null,
+          "open_jobs": 35
+        }
+      ],
+      "unverified_guesses": [],
+      "careers_page": null,
       "errors": []
     },
     "mercanis": {
@@ -17895,6 +18456,25 @@
       },
       "errors": []
     },
+    "moreta": {
+      "name": "Moreta",
+      "checked_on": "2026-12-31",
+      "boards": [
+        {
+          "platform": "ashby",
+          "token": "moreta",
+          "found_via": "linked_page",
+          "evidence": null,
+          "open_jobs": 3
+        }
+      ],
+      "unverified_guesses": [],
+      "careers_page": {
+        "url": "https://moretapay.com/careers",
+        "final_url": "https://moretapay.com/careers"
+      },
+      "errors": []
+    },
     "mosaicvoice": {
       "name": "MosaicVoice",
       "checked_on": "2026-12-17",
@@ -17925,6 +18505,22 @@
       "name": "MovingLake",
       "checked_on": "2026-12-17",
       "boards": [],
+      "unverified_guesses": [],
+      "careers_page": null,
+      "errors": []
+    },
+    "moxie": {
+      "name": "Moxie",
+      "checked_on": "2026-12-31",
+      "boards": [
+        {
+          "platform": "ashby",
+          "token": "moxie",
+          "found_via": "jobs_url",
+          "evidence": null,
+          "open_jobs": 10
+        }
+      ],
       "unverified_guesses": [],
       "careers_page": null,
       "errors": []
@@ -18344,6 +18940,41 @@
       },
       "errors": []
     },
+    "netbird": {
+      "name": "NetBird",
+      "checked_on": "2026-12-31",
+      "boards": [
+        {
+          "platform": "ashby",
+          "token": "netbird",
+          "found_via": "careers_page",
+          "evidence": null,
+          "open_jobs": 18
+        }
+      ],
+      "unverified_guesses": [],
+      "careers_page": {
+        "url": "https://netbird.io/careers",
+        "final_url": "https://netbird.io/careers"
+      },
+      "errors": []
+    },
+    "netbox-labs": {
+      "name": "NetBox Labs",
+      "checked_on": "2026-12-31",
+      "boards": [
+        {
+          "platform": "ashby",
+          "token": "netboxlabs",
+          "found_via": "jobs_url",
+          "evidence": null,
+          "open_jobs": 14
+        }
+      ],
+      "unverified_guesses": [],
+      "careers_page": null,
+      "errors": []
+    },
     "netguru": {
       "name": "Netguru",
       "checked_on": "2026-12-15",
@@ -18417,7 +19048,7 @@
     },
     "netris": {
       "name": "Netris",
-      "checked_on": "2026-12-16",
+      "checked_on": "2026-12-31",
       "boards": [],
       "unverified_guesses": [],
       "careers_page": {
@@ -18727,6 +19358,22 @@
         "url": "https://niteo.co/careers/",
         "final_url": "https://niteo.co/careers/"
       },
+      "errors": []
+    },
+    "nixtla": {
+      "name": "Nixtla",
+      "checked_on": "2026-12-31",
+      "boards": [
+        {
+          "platform": "workable",
+          "token": "nixtla",
+          "found_via": "jobs_url",
+          "evidence": null,
+          "open_jobs": 62
+        }
+      ],
+      "unverified_guesses": [],
+      "careers_page": null,
       "errors": []
     },
     "no-code-no-problem": {
@@ -19454,6 +20101,22 @@
       "careers_page": null,
       "errors": []
     },
+    "ondo-finance": {
+      "name": "Ondo Finance",
+      "checked_on": "2026-12-31",
+      "boards": [
+        {
+          "platform": "greenhouse",
+          "token": "ondofinance",
+          "found_via": "jobs_url",
+          "evidence": null,
+          "open_jobs": 19
+        }
+      ],
+      "unverified_guesses": [],
+      "careers_page": null,
+      "errors": []
+    },
     "onebrief": {
       "name": "Onebrief",
       "checked_on": "2026-12-17",
@@ -19811,6 +20474,25 @@
       },
       "errors": []
     },
+    "orkes": {
+      "name": "Orkes",
+      "checked_on": "2026-12-31",
+      "boards": [
+        {
+          "platform": "greenhouse",
+          "token": "orkes",
+          "found_via": "careers_page",
+          "evidence": null,
+          "open_jobs": 15
+        }
+      ],
+      "unverified_guesses": [],
+      "careers_page": {
+        "url": "https://orkes.io/careers",
+        "final_url": "https://orkes.io/careers"
+      },
+      "errors": []
+    },
     "ory": {
       "name": "Ory",
       "checked_on": "2026-12-17",
@@ -19820,6 +20502,22 @@
         "url": "https://www.ory.com/jobs/",
         "final_url": "https://www.ory.com/jobs"
       },
+      "errors": []
+    },
+    "oscilar": {
+      "name": "Oscilar",
+      "checked_on": "2026-12-31",
+      "boards": [
+        {
+          "platform": "ashby",
+          "token": "oscilar",
+          "found_via": "jobs_url",
+          "evidence": null,
+          "open_jobs": 20
+        }
+      ],
+      "unverified_guesses": [],
+      "careers_page": null,
       "errors": []
     },
     "osome": {
@@ -19972,6 +20670,22 @@
       "name": "Overlord",
       "checked_on": "2026-12-17",
       "boards": [],
+      "unverified_guesses": [],
+      "careers_page": null,
+      "errors": []
+    },
+    "overstory": {
+      "name": "Overstory",
+      "checked_on": "2026-12-31",
+      "boards": [
+        {
+          "platform": "ashby",
+          "token": "overstory",
+          "found_via": "jobs_url",
+          "evidence": null,
+          "open_jobs": 9
+        }
+      ],
       "unverified_guesses": [],
       "careers_page": null,
       "errors": []
@@ -21360,6 +22074,22 @@
       },
       "errors": []
     },
+    "praktika": {
+      "name": "Praktika",
+      "checked_on": "2026-12-31",
+      "boards": [
+        {
+          "platform": "teamtailor",
+          "token": "praktika",
+          "found_via": "jobs_url",
+          "evidence": null,
+          "open_jobs": 7
+        }
+      ],
+      "unverified_guesses": [],
+      "careers_page": null,
+      "errors": []
+    },
     "precious": {
       "name": "Precious",
       "checked_on": "2026-12-17",
@@ -21673,6 +22403,17 @@
       "errors": [
         "page https://www.prontopro.it/people/careers: HTTP 404 for https://www.prontopro.it/people/careers"
       ]
+    },
+    "proofline": {
+      "name": "Proofline",
+      "checked_on": "2026-12-31",
+      "boards": [],
+      "unverified_guesses": [],
+      "careers_page": {
+        "url": "https://proofline.sh/careers",
+        "final_url": "https://proofline.sh/careers/"
+      },
+      "errors": []
     },
     "propelauth": {
       "name": "PropelAuth",
@@ -22822,6 +23563,38 @@
       },
       "errors": []
     },
+    "relay": {
+      "name": "Relay (Uneven Labs)",
+      "checked_on": "2026-12-31",
+      "boards": [],
+      "unverified_guesses": [],
+      "careers_page": {
+        "url": "https://careers.kula.ai/relay",
+        "final_url": "https://careers.kula.ai/relay"
+      },
+      "errors": [
+        "page https://relay.link: HTTP 429 for https://relay.link"
+      ]
+    },
+    "remofirst": {
+      "name": "RemoFirst",
+      "checked_on": "2026-12-31",
+      "boards": [
+        {
+          "platform": "workable",
+          "token": "remofirst",
+          "found_via": "careers_page",
+          "evidence": null,
+          "open_jobs": 72
+        }
+      ],
+      "unverified_guesses": [],
+      "careers_page": {
+        "url": "https://remofirst.com/careers",
+        "final_url": "https://www.remofirst.com/careers"
+      },
+      "errors": []
+    },
     "remotamente-s-r-l": {
       "name": "Remotamente S.r.l.",
       "checked_on": "2026-12-17",
@@ -23281,6 +24054,22 @@
         "url": "https://www.ycombinator.com/companies/risotto/jobs",
         "final_url": "https://www.ycombinator.com/companies/risotto/jobs"
       },
+      "errors": []
+    },
+    "river": {
+      "name": "River",
+      "checked_on": "2026-12-31",
+      "boards": [
+        {
+          "platform": "ashby",
+          "token": "river",
+          "found_via": "jobs_url",
+          "evidence": null,
+          "open_jobs": 5
+        }
+      ],
+      "unverified_guesses": [],
+      "careers_page": null,
       "errors": []
     },
     "riverty": {
@@ -24098,6 +24887,25 @@
         "page https://www.seaplane.io: fetch failed"
       ]
     },
+    "search-atlas": {
+      "name": "Search Atlas",
+      "checked_on": "2026-12-31",
+      "boards": [
+        {
+          "platform": "teamtailor",
+          "token": "careers.searchatlas.com",
+          "found_via": "careers_page",
+          "evidence": null,
+          "open_jobs": 13
+        }
+      ],
+      "unverified_guesses": [],
+      "careers_page": {
+        "url": "https://careers.searchatlas.com/jobs",
+        "final_url": "https://careers.searchatlas.com/jobs"
+      },
+      "errors": []
+    },
     "searchapi": {
       "name": "SearchApi",
       "checked_on": "2026-12-15",
@@ -24837,6 +25645,17 @@
       "careers_page": {
         "url": "https://x.com/simplabs",
         "final_url": "https://x.com/simplabs"
+      },
+      "errors": []
+    },
+    "simple-analytics": {
+      "name": "Simple Analytics",
+      "checked_on": "2026-12-31",
+      "boards": [],
+      "unverified_guesses": [],
+      "careers_page": {
+        "url": "https://www.simpleanalytics.com/careers",
+        "final_url": "https://www.simpleanalytics.com/about"
       },
       "errors": []
     },
@@ -26611,6 +27430,22 @@
           "found_via": "jobs_url",
           "evidence": null,
           "open_jobs": 16
+        }
+      ],
+      "unverified_guesses": [],
+      "careers_page": null,
+      "errors": []
+    },
+    "syntheticfi": {
+      "name": "SyntheticFi",
+      "checked_on": "2026-12-31",
+      "boards": [
+        {
+          "platform": "pinpoint",
+          "token": "syntheticfi",
+          "found_via": "jobs_url",
+          "evidence": null,
+          "open_jobs": 15
         }
       ],
       "unverified_guesses": [],
@@ -29227,6 +30062,25 @@
       },
       "errors": []
     },
+    "vcluster-labs": {
+      "name": "vCluster Labs",
+      "checked_on": "2026-12-31",
+      "boards": [
+        {
+          "platform": "ashby",
+          "token": "vClusterLabs",
+          "found_via": "careers_page",
+          "evidence": null,
+          "open_jobs": 43
+        }
+      ],
+      "unverified_guesses": [],
+      "careers_page": {
+        "url": "https://www.vcluster.com/careers",
+        "final_url": "https://www.vcluster.com/careers"
+      },
+      "errors": []
+    },
     "vcube": {
       "name": "Vcube",
       "checked_on": "2026-12-17",
@@ -29506,12 +30360,20 @@
     },
     "victoriametrics": {
       "name": "VictoriaMetrics",
-      "checked_on": "2026-12-15",
-      "boards": [],
+      "checked_on": "2026-12-31",
+      "boards": [
+        {
+          "platform": "teamtailor",
+          "token": "careers.victoriametrics.com",
+          "found_via": "careers_page",
+          "evidence": null,
+          "open_jobs": 12
+        }
+      ],
       "unverified_guesses": [],
       "careers_page": {
-        "url": "https://victoriametrics.com",
-        "final_url": "https://victoriametrics.com/"
+        "url": "https://careers.victoriametrics.com/",
+        "final_url": "https://careers.victoriametrics.com/"
       },
       "errors": [
         "page https://victoriametrics.com/careers: HTTP 404 for https://victoriametrics.com/careers"
@@ -29531,6 +30393,25 @@
       "boards": [],
       "unverified_guesses": [],
       "careers_page": null,
+      "errors": []
+    },
+    "vinci": {
+      "name": "Vinci",
+      "checked_on": "2026-12-31",
+      "boards": [
+        {
+          "platform": "ashby",
+          "token": "vinci",
+          "found_via": "careers_page",
+          "evidence": null,
+          "open_jobs": 53
+        }
+      ],
+      "unverified_guesses": [],
+      "careers_page": {
+        "url": "https://www.getvinci.ai/careers/",
+        "final_url": "https://www.getvinci.ai/careers/"
+      },
       "errors": []
     },
     "vinci-games": {
@@ -29636,6 +30517,25 @@
       "careers_page": {
         "url": "https://www.vitablehealth.com/careers",
         "final_url": "https://www.vitablehealth.com/careers"
+      },
+      "errors": []
+    },
+    "vitvio": {
+      "name": "VitVio",
+      "checked_on": "2026-12-31",
+      "boards": [
+        {
+          "platform": "ashby",
+          "token": "vitvio",
+          "found_via": "manual",
+          "evidence": "Postings describe VitVio, the operating room software; checked 2026-12-31",
+          "open_jobs": 3
+        }
+      ],
+      "unverified_guesses": [],
+      "careers_page": {
+        "url": "https://www.vitvio.com/careers",
+        "final_url": "https://www.vitvio.com/careers"
       },
       "errors": []
     },
@@ -29866,6 +30766,25 @@
       },
       "errors": []
     },
+    "wambi": {
+      "name": "Wambi",
+      "checked_on": "2026-12-31",
+      "boards": [
+        {
+          "platform": "bamboohr",
+          "token": "wambi",
+          "found_via": "careers_page",
+          "evidence": null,
+          "open_jobs": 6
+        }
+      ],
+      "unverified_guesses": [],
+      "careers_page": {
+        "url": "https://wambi.org/meet-the-team/careers/",
+        "final_url": "https://wambi.org/meet-the-team/careers/"
+      },
+      "errors": []
+    },
     "wand-ai": {
       "name": "Wand AI",
       "checked_on": "2026-12-17",
@@ -29920,6 +30839,25 @@
       "careers_page": {
         "url": "https://wasp-lang.notion.site/Wasp-Careers-59fd1682c80d446f92be5fa65cc17672",
         "final_url": "https://wasp-lang.notion.site/Wasp-Careers-59fd1682c80d446f92be5fa65cc17672"
+      },
+      "errors": []
+    },
+    "watchtowr": {
+      "name": "watchTowr",
+      "checked_on": "2026-12-31",
+      "boards": [
+        {
+          "platform": "teamtailor",
+          "token": "careers.watchtowr.com",
+          "found_via": "careers_page",
+          "evidence": null,
+          "open_jobs": 6
+        }
+      ],
+      "unverified_guesses": [],
+      "careers_page": {
+        "url": "https://watchtowr.com/careers",
+        "final_url": "https://careers.watchtowr.com/"
       },
       "errors": []
     },

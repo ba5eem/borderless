@@ -5,6 +5,7 @@
 // All of them use the same filters and sort as the matrix.
 
 import { flagEl } from './flags.js';
+import { startupEl } from './startup.js';
 import { h } from './dom.js';
 import { CATEGORIES } from './categories.js';
 import { PLATFORM } from './jobui.js';
@@ -27,6 +28,7 @@ export const VIEWS = [
   ['rank', 'Ranking', 'Companies as bars: open roles now, and how many are new in 30 days'],
   ['types', 'Role types', 'Open roles per role type across the companies shown'],
   ['cards', 'Cards', 'One card per company with its last 12 months'],
+  ['ahead', 'Look ahead', 'Pick a month to come: who posted the most then, so you can prepare in time'],
 ];
 
 export function createViews({ select, isWatched, selected, more, monthLabel, evidence = null }) {
@@ -43,7 +45,7 @@ export function createViews({ select, isWatched, selected, more, monthLabel, evi
         const nw = Math.min(c.open, c.new30 ?? 0);
         return h('button', { class: 'rk' + (c.id === selected() ? ' sel' : '') + (isWatched(c.id) ? ' w' : ''), type: 'button', onclick: () => select(c.id),
           title: `${c.name}: ${c.open} open now${c.new30 !== null && c.new30 !== undefined ? `, ${c.new30} new in 30 days` : ''}${c.tracked === 'page' ? ' (read off the careers page)' : ''}` },
-        h('span', { class: 'nm' }, isWatched(c.id) ? '★ ' : '', c.name, flagEl(c.hq)),
+        h('span', { class: 'nm' }, isWatched(c.id) ? '★ ' : '', c.name, startupEl(c), flagEl(c.hq)),
         h('span', { class: 'bar' }, h('span', { class: 'old', style: { width: ((c.open - nw) / max * 100) + '%' } }), h('span', { class: 'nw', style: { width: (nw / max * 100) + '%' } })),
         h('span', { class: 'm n' }, c.open), h('span', { class: 'm n nwn' }, nw ? `+${nw}` : ''));
       })),
@@ -78,7 +80,7 @@ export function createViews({ select, isWatched, selected, more, monthLabel, evi
     return [
       h('div', { class: 'vhead' }, h('strong', null, `${list.length} companies`), h('span', { class: 'mut' }, ' · same order as the matrix')),
       h('div', { class: 'cards' }, list.slice(0, lim.cards).map((c) => h('button', { class: 'card' + (c.id === selected() ? ' sel' : '') + (isWatched(c.id) ? ' w' : '') + (postedGlow(c) ? ' ' + postedGlow(c).cls : ''), title: postedGlow(c)?.tip, type: 'button', onclick: () => select(c.id) },
-        h('div', { class: 'ct' }, h('span', { class: 'nm' }, isWatched(c.id) ? '★ ' : '', c.name, flagEl(c.hq)), h('span', { class: 'm big' }, c.open ?? '?')),
+        h('div', { class: 'ct' }, h('span', { class: 'nm' }, isWatched(c.id) ? '★ ' : '', c.name, startupEl(c), flagEl(c.hq)), h('span', { class: 'm big' }, c.open ?? '?')),
         h('div', { class: 'mut cm' }, c.new30 ? h('span', { class: 'nwn' }, `+${c.new30} new · `) : null, c.ats.length ? c.ats.map((k) => PLATFORM[k] ?? k).join(', ') : 'careers page', c.size !== 'unknown' ? ` · ${c.size}` : ''),
         evidence ? h('div', { class: 'mut cm', title: 'Where the company says it hires, the source date and its confidence (#143)' }, evidence(c)) : null,
         spark(c)))),

@@ -9,7 +9,7 @@ import * as store from './store.js';
 
 export const GROUPS = {
   top: { label: 'Top charts', items: { demand: 'Roles posted per month', watch: 'Watchlist', days: 'Daily changes' } },
-  aside: { label: 'Company panel', items: { profile: 'Profile', activity: 'Hiring activity', roles: 'Roles', news: 'News and releases', signals: 'Signals', evidence: 'Evidence and private note' } },
+  aside: { label: 'Company panel', items: { profile: 'Profile', activity: 'Hiring activity', roles: 'Roles', news: 'News and releases', signals: 'Signals', prepare: 'When they hire, and what to prepare', evidence: 'Evidence and private note' } },
 };
 const DEFAULT = () => ({
   order: { top: Object.keys(GROUPS.top.items), aside: Object.keys(GROUPS.aside.items) },

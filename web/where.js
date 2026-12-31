@@ -3,7 +3,15 @@
 // whereShows); the choice is saved in the profile, in this browser only.
 
 import { h, num } from './dom.js';
-import { whereOf, reachKind, whereShows, WHERE_KINDS } from './filters.js';
+import { whereOf, reachKind, whereShows, homeOn, WHERE_KINDS } from './filters.js';
+import { citizenOf, countryLabel, isUSCitizen } from './seeker.js';
+
+/** The countries roles can be limited to and still be yours, in a word or two for the button. */
+function homeName(profile) {
+  const lives = String(profile?.livesIn ?? '').trim();
+  const names = [...new Set([...citizenOf(profile).map(countryLabel), ...(lives ? [lives] : [])])];
+  return !names.length ? null : names.length > 2 ? 'your countries' : names.join(' & ');
+}
 
 /** Counts roles by kind and returns { keep(job) → bool, hidden: { us, home, unstated, elsewhere } }. */
 export function whereTally(profile) {
@@ -21,14 +29,17 @@ export function whereTally(profile) {
 
 /**
  * The control: Worldwide only / Anywhere, and in Worldwide only the switches that add US-only
- * roles, roles limited to where you live and roles that do not say. `hidden` (from whereTally)
+ * roles, roles limited to your own countries and roles that do not say. `hidden` (from whereTally)
  * adds counts. update(patch) saves the profile (ai-ui.js updateProfile).
  */
 export function whereControl(profile, update, hidden = null, { compact = false, chips = false } = {}) {
   const w = whereOf(profile);
   const set = (patch) => update({ where: { ...w, ...patch } });
-  const n = (k) => (hidden && w.mode !== 'anywhere' && !w[k] && hidden[k] ? ` · ${num(hidden[k])}` : '');
-  const home = profile?.livesIn ? `${profile.livesIn}-only` : 'Your country';
+  const count = (v, on) => (hidden && w.mode !== 'anywhere' && !on && v ? ` · ${num(v)}` : '');
+  const n = (k) => count(hidden?.[k], w[k]);
+  const name = homeName(profile), home = name ? `${name}-only` : 'Your country';
+  // For a US citizen "US-only" and "your own countries" are one question, so one switch (#255).
+  const us = isUSCitizen(profile), homeIsOn = us ? homeOn(profile) : w.home;
   // chips: the phone layout's buttons, which show their state from aria-pressed.
   const btn = (on, label, title, onclick) => h('button', { class: (chips ? 'chip sm' : 'sg sm') + (on && !chips ? ' on' : ''), type: 'button', 'aria-pressed': String(on), title, onclick }, label);
   return h('span', { class: 'where-ctl' + (compact ? ' compact' : ''), role: 'group', 'aria-label': 'Where the role can be done from' },
@@ -36,8 +47,8 @@ export function whereControl(profile, update, hidden = null, { compact = false, 
       btn(w.mode === 'worldwide', 'Worldwide only', 'Only roles open from anywhere in the world. Turn on more with the + buttons.', () => set({ mode: 'worldwide' })),
       btn(w.mode === 'anywhere', 'Anywhere', 'Every remote role, wherever it can be done from', () => set({ mode: 'anywhere' }))),
     w.mode === 'worldwide' ? h('span', { class: chips ? 'chips' : 'segs' },
-      btn(w.us, `+ US-only${n('us')}`, 'Also show roles limited to the United States (for US citizens and green card holders). Many also ask you to live there.', () => set({ us: !w.us })),
-      btn(w.home, `+ ${home}${n('home')}`, profile?.livesIn ? `Also show roles limited to ${profile.livesIn} or its region` : 'Also show roles limited to where you work from: set your country in ⚙ Preferences', () => set({ home: !w.home })),
+      us ? null : btn(w.us, `+ US-only${n('us')}`, 'Also show roles limited to the United States (for US citizens and green card holders). Many also ask you to live there.', () => set({ us: !w.us })),
+      btn(homeIsOn, `+ ${home}${count(hidden?.home, homeIsOn)}`, name ? `Also show roles limited to ${name}, or to a region it is in. Some also ask you to live there.` : 'Also show roles limited to a country of yours: set your citizenship in ⚙ Preferences', () => set(us ? { home: !homeIsOn, us: !homeIsOn } : { home: !w.home })),
       btn(w.unstated, `+ Not stated${n('unstated')}`, 'Also show roles whose posting does not say where they can be done from', () => set({ unstated: !w.unstated }))) : null);
 }
 

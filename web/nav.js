@@ -1,5 +1,5 @@
 // Top-level navigation (#147): five task areas instead of a row of a dozen view buttons.
-//   Discover       Matrix, Ranking, Role types, Cards: employers first, with the charts folded
+//   Discover       Matrix, Ranking, Role types, Cards, Look ahead: employers first, with the charts folded
 //   Watchlist      what changed at the employers you watch
 //   Opportunities  open roles across employers, and ✦ Matches (the scored variant)
 //   Applications   saved, preparing, submitted and follow-ups, with Stats and Focus
@@ -15,14 +15,14 @@
 import { h } from './dom.js';
 
 export const AREAS = [
-  ['discover', 'Discover', 'Employers and their hiring, month by month. Matrix, Ranking, Role types or Cards.'],
+  ['discover', 'Discover', 'Employers and their hiring, month by month. Matrix, Ranking, Role types, Cards or Look ahead.'],
   ['watchlist', 'Watchlist', 'What changed at the employers you watch since you last looked'],
   ['opportunities', 'Opportunities', 'Open roles across every employer, and ✦ Matches scored against your profile'],
   ['applications', 'Applications', 'Roles you saved, are preparing, applied to and need to follow up on, with Stats and Focus'],
   ['intelligence', 'Intelligence', 'Compare employers, hiring trends and the skills that keep coming up'],
 ];
 export const AREA_VIEWS = {
-  discover: ['matrix', 'rank', 'types', 'cards'],
+  discover: ['matrix', 'rank', 'types', 'cards', 'ahead'],
   watchlist: ['watchlist'],
   opportunities: ['opportunities', 'matches'],
   applications: ['applications'],

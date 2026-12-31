@@ -1,0 +1,195 @@
+// Your résumés and cover letters (#267, #264), kept in this browser only: the file, and its text so
+// the job workspace can compare it with a posting. Nothing here is sent to the Borderless
+// server. Text comes out of .txt, .md and .docx files right here; a PDF is kept as it is and
+// its text is pasted by you, or read by Claude with your own key if you press that button.
+//
+//   kv 'documents'     { [id]: { id, name, kind, type, size, text, textFrom, addedAt, updatedAt } }
+//   kv 'docfile:<id>'  { type, data }   the file itself, base64, so a backup file can hold it
+//
+// An application remembers which ones it used: tracker.setDocs(key, { resume, cover }).
+
+import { h, fmtDay } from './dom.js';
+import * as store from './store.js';
+
+export const MAX_FILE = 4 * 1024 * 1024;
+export const MAX_DOCS = 60;
+const MAX_TEXT = 200_000;
+export const KINDS = [['resume', 'Résumé'], ['cover', 'Cover letter']];
+export const fileKey = (id) => `docfile:${id}`;
+
+const ext = (name) => (/\.([a-z0-9]+)$/i.exec(name ?? '')?.[1] ?? '').toLowerCase();
+export const guessKind = (name) => (/cover|letter|motivation/i.test(name ?? '') ? 'cover' : 'resume');
+/** Same text, tidy: Unix newlines, no trailing spaces, no runs of blank lines. */
+export const tidy = (t) => String(t ?? '').replace(/\r\n?/g, '\n').replace(/\u00a0/g, ' ').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim().slice(0, MAX_TEXT);
+
+// ---------- text out of a .docx (a zip with word/document.xml in it) ----------
+async function inflate(bytes, limit) {
+  const reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
+  const parts = [];
+  let n = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    n += value.length;
+    if (n > limit) { await reader.cancel(); throw new Error('The document is too large to read.'); }
+    parts.push(value);
+  }
+  return new Uint8Array(await new Blob(parts).arrayBuffer());
+}
+/** One file out of a zip, or null. */
+export async function unzipOne(buf, want, limit = 20 * 1024 * 1024) {
+  const b = new Uint8Array(buf), v = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  let end = -1;
+  for (let i = b.length - 22; i >= 0 && i >= b.length - 65_600; i--) if (v.getUint32(i, true) === 0x06054b50) { end = i; break; }
+  if (end < 0) return null;
+  let at = v.getUint32(end + 16, true);
+  for (let k = v.getUint16(end + 10, true); k > 0 && at + 46 <= b.length && v.getUint32(at, true) === 0x02014b50; k--) {
+    const method = v.getUint16(at + 10, true), size = v.getUint32(at + 20, true), nl = v.getUint16(at + 28, true), xl = v.getUint16(at + 30, true), cl = v.getUint16(at + 32, true), local = v.getUint32(at + 42, true);
+    if (new TextDecoder().decode(b.subarray(at + 46, at + 46 + nl)) === want) {
+      const from = local + 30 + v.getUint16(local + 26, true) + v.getUint16(local + 28, true);
+      const data = b.subarray(from, from + size);
+      return method === 0 ? data : method === 8 ? inflate(data, limit) : null;
+    }
+    at += 46 + nl + xl + cl;
+  }
+  return null;
+}
+const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+/** The words of word/document.xml, a paragraph a line. */
+export function docxText(xml) {
+  return tidy(String(xml).split(/<\/w:p>/).map((p) => {
+    const bullet = /<w:numPr[ >]/.test(p) ? '- ' : '';
+    const words = [...p.matchAll(/<w:t(?:\s[^>]*)?>([^<]*)<\/w:t>|<w:tab\b[^>]*\/>|<w:(?:br|cr)\b[^>]*\/>/g)]
+      .map((m) => (m[1] !== undefined ? m[1] : m[0].startsWith('<w:tab') ? '\t' : '\n')).join('');
+    return words.trim() ? bullet + words : '';
+  }).join('\n').replace(/&(?:#(\d+)|#x([0-9a-f]+)|(\w+));/gi, (m, d, x, n) => (d || x ? String.fromCodePoint(Math.min(0x10ffff, parseInt(d ?? x, d ? 10 : 16))) : ENT[n] ?? m)));
+}
+/** The text of a file, or '' where it cannot be read here (PDF, .doc, pictures). */
+export async function textOf(name, buf) {
+  const e = ext(name);
+  if (e === 'txt' || e === 'md') return tidy(new TextDecoder().decode(buf));
+  if (e === 'docx') { const x = await unzipOne(buf, 'word/document.xml'); return x ? docxText(new TextDecoder().decode(x)) : ''; }
+  return '';
+}
+
+export function toBase64(buf) {
+  const b = new Uint8Array(buf);
+  let s = '';
+  for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+const fromBase64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+export function download(name, data, type = 'text/plain;charset=utf-8') {
+  const a = h('a', { href: URL.createObjectURL(new Blob([data], { type })), download: name });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+const kb = (n) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+
+/** ctx: { tracker, getKey(), addSpend(usd) }. */
+export function createDocuments({ tracker, getKey = () => '', addSpend = () => {} }) {
+  let D = {}, loaded = null, note = '', openId = null;
+  const listeners = new Set();
+  const dialog = h('dialog', { class: 'settings docs-dlg', 'aria-label': 'Résumés and cover letters' });
+  const button = h('button', { class: 'sg sm', type: 'button', title: 'Your résumés and cover letters, kept in this browser only', onclick: () => open() }, '📄 Résumés & letters');
+  const load = () => (loaded ??= store.get('kv', 'documents').then((x) => { if (x && typeof x === 'object') D = x; }).catch(() => {}));
+  const changed = () => { if (dialog.open) render(); for (const fn of listeners) fn(); };
+  // Read again before each write, so two tabs do not drop each other's documents.
+  async function write(fn) {
+    const now = await store.get('kv', 'documents').catch(() => null);
+    if (now && typeof now === 'object') D = now;
+    fn(D);
+    await store.put('kv', 'documents', D);
+  }
+  const list = (kind) => Object.values(D).filter((d) => !kind || d.kind === kind).sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
+
+  /** Saves a file from the picker. Returns its record. */
+  async function addFile(file, kind = guessKind(file.name)) {
+    await load();
+    if (file.size > MAX_FILE) throw new Error(`${file.name} is ${kb(file.size)}; the most is ${kb(MAX_FILE)}.`);
+    if (Object.keys(D).length >= MAX_DOCS) throw new Error(`You have ${MAX_DOCS} documents, the most kept here. Remove one first.`);
+    const buf = await file.arrayBuffer();
+    let text = '';
+    try { text = await textOf(file.name, buf); } catch { /* kept without its text */ }
+    const id = crypto.randomUUID(), at = new Date().toISOString(), type = file.type || 'application/octet-stream';
+    await store.put('kv', fileKey(id), { type, data: toBase64(buf) });
+    await write((all) => { all[id] = { id, name: file.name.slice(0, 160), kind, type, size: file.size, text, textFrom: text ? 'file' : null, addedAt: at, updatedAt: at }; });
+    changed();
+    return D[id];
+  }
+  /** Saves text written here (a version made in the job workspace). With an id, over that one. */
+  async function saveText({ id = null, name, kind = 'resume', text }) {
+    await load();
+    if (!id && Object.keys(D).length >= MAX_DOCS) throw new Error(`You have ${MAX_DOCS} documents, the most kept here. Remove one first.`);
+    const at = new Date().toISOString(), key = id ?? crypto.randomUUID();
+    await write((all) => { all[key] = { id: key, type: 'text/plain', size: 0, addedAt: at, ...all[key], name: String(name).slice(0, 160), kind, text: tidy(text), textFrom: 'you', updatedAt: at }; });
+    changed();
+    return D[key];
+  }
+  async function patch(id, p) { await write((all) => { if (all[id]) Object.assign(all[id], p, { updatedAt: new Date().toISOString() }); }); changed(); }
+  async function remove(id) {
+    await write((all) => { delete all[id]; });
+    await store.del('kv', fileKey(id));
+    tracker.forgetDoc(id);
+    changed();
+  }
+  async function save(d) {
+    const f = await store.get('kv', fileKey(d.id)).catch(() => null);
+    if (f?.data) download(d.name, fromBase64(f.data), f.type);
+    else download(/\.\w+$/.test(d.name) ? d.name : `${d.name}.txt`, d.text ?? '');
+  }
+  async function readPdf(d) {
+    const claude = await import('./claude.js');
+    note = `Claude is reading ${d.name}…`; render();
+    try {
+      const f = await store.get('kv', fileKey(d.id));
+      const r = await claude.readPdf(await claude.makeClient(getKey()), f.data);
+      addSpend(r.usd);
+      note = `Read by Claude ($${r.usd.toFixed(4)}). Check it against the file.`;
+      await patch(d.id, { text: tidy(r.text), textFrom: 'claude' });
+    } catch (err) { note = String((await claude.describeError(err)).text).split(getKey()).join('[key]'); render(); }
+  }
+
+  function row(d) {
+    const used = Object.values(tracker.data.jobs ?? {}).filter((r) => r.docs?.resume === d.id || r.docs?.cover === d.id).length;
+    const isPdf = ext(d.name) === 'pdf';
+    const text = h('textarea', { class: 'inp', rows: '10', 'aria-label': `Text of ${d.name}`, placeholder: isPdf ? 'Open the PDF, select all, copy, and paste its text here' : 'Paste the text here' });
+    text.value = d.text ?? '';
+    return h('li', { class: 'doc' },
+      h('div', { class: 'doch' }, h('strong', null, d.name),
+        h('span', { class: 'mut' }, [d.size ? kb(d.size) : 'text', `added ${fmtDay(d.addedAt)}`, used ? `used in ${used} application${used === 1 ? '' : 's'}` : null, d.text ? null : 'no text yet'].filter(Boolean).join(' · '))),
+      h('div', { class: 'row' },
+        h('select', { class: 'se sm', 'aria-label': `Kind of ${d.name}`, onchange: (e) => patch(d.id, { kind: e.target.value }) }, KINDS.map(([k, t]) => h('option', { value: k, selected: k === d.kind }, t))),
+        h('button', { class: 'sg sm', type: 'button', onclick: () => save(d) }, 'Download'),
+        h('button', { class: 'sg sm', type: 'button', 'aria-expanded': String(openId === d.id), onclick: () => { openId = openId === d.id ? null : d.id; render(); } }, d.text ? 'Text' : 'Add its text'),
+        !d.text && isPdf && getKey() ? h('button', { class: 'sg sm', type: 'button', title: 'Sends the PDF to Anthropic with your own key and saves the text it reads (well under a cent for a résumé)', onclick: () => readPdf(d) }, '✦ Read with Claude') : null,
+        h('button', { class: 'lk', type: 'button', 'aria-label': `Remove ${d.name}`, onclick: () => { if (confirm(`Remove ${d.name} from this browser?${used ? ' The applications that used it stay, without it.' : ''}`)) remove(d.id); } }, 'Remove')),
+      openId === d.id ? h('div', null, text, h('div', { class: 'row' }, h('button', { class: 'sg sm on', type: 'button', onclick: () => { note = 'Text saved.'; openId = null; patch(d.id, { text: tidy(text.value), textFrom: 'you' }); } }, 'Save text'),
+        h('span', { class: 'mut hint' }, 'Used to compare with postings. The file itself does not change.'))) : null);
+  }
+
+  function render() {
+    const pick = h('input', { type: 'file', multiple: true, accept: '.pdf,.docx,.doc,.txt,.md,.rtf,.odt', class: 'vh', id: 'doc-file', onchange: async (e) => {
+      const files = [...e.target.files], bad = [];
+      let n = 0;
+      for (const f of files) { try { await addFile(f); n++; } catch (err) { bad.push(err.message); } }
+      note = [n ? `Added ${n} file${n === 1 ? '' : 's'}.` : '', ...bad].filter(Boolean).join(' ');
+      render();
+    } });
+    dialog.replaceChildren(
+      h('div', { class: 'shead' }, h('h2', { class: 'h' }, '📄 Résumés and cover letters'), h('button', { class: 'jb', type: 'button', onclick: () => dialog.close() }, 'Close')),
+      h('div', { class: 'sform' }, note ? h('p', { class: 'snote', role: 'status' }, note) : null,
+        h('section', null, h('p', { class: 'mut hint' }, 'Kept in this browser only, never on the Borderless server. They are part of a backup file (✦ Claude → Your data), so keep that file private.'),
+          h('div', { class: 'row' }, pick, h('label', { class: 'sg on', for: 'doc-file' }, 'Add files'), h('span', { class: 'mut hint' }, 'PDF, Word or text, up to 4 MB each. Text is read here from .docx, .txt and .md files.'))),
+        KINDS.map(([k, t]) => h('section', null, h('h3', { class: 'h' }, `${t}s · ${list(k).length}`), list(k).length ? h('ul', { class: 'docs' }, list(k).map(row)) : h('p', { class: 'mut' }, `No ${t.toLowerCase()} yet.`)))));
+  }
+  async function open() { note = ''; await load(); render(); if (!dialog.open) dialog.showModal(); }
+
+  /** The two pickers of an application: which résumé and which letter it used. */
+  function pickers(r) {
+    return h('div', { class: 'docpick' }, KINDS.map(([k, t]) => h('label', null, h('span', { class: 'mut' }, `${t} `),
+      h('select', { class: 'se sm', 'aria-label': `${t} for ${r.title ?? 'this role'}`, onchange: (e) => { if (e.target.value === '+') { e.target.value = r.docs?.[k] ?? ''; open(); return; } tracker.setDocs(r.key, { [k]: e.target.value }); } },
+        h('option', { value: '' }, '–'), list(k).map((d) => h('option', { value: d.id, selected: r.docs?.[k] === d.id }, d.name)), h('option', { value: '+' }, 'Add a file…')))));
+  }
+  return { dialog, button, open, load, list, get: (id) => D[id] ?? null, addFile, saveText, remove, pickers, onChange: (fn) => { listeners.add(fn); return () => listeners.delete(fn); } };
+}

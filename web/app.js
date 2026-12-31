@@ -6,6 +6,7 @@
 import { motivationLine } from './motivation.js';
 import { createFocus } from './focus.js';
 import { flagEl } from './flags.js';
+import { startupEl, startupLine, STARTUP_LABEL, STARTUP_TIP } from './startup.js';
 import { h, safeUrl, ext, host, fmtDay } from './dom.js';
 import { VERSION, RELEASED } from './version.js';
 import { watchBuild } from './build.js';
@@ -32,15 +33,20 @@ import { startMobile } from './mobile.js';
 import { summaryControl } from './summary.js';
 import { createOpportunities } from './opportunities.js';
 import { createIntel, INTEL_VIEWS } from './intel.js';
+import { createDocuments } from './documents.js';
+import { createWorkspace } from './workspace.js';
+import { createAhead, whenTheyHire } from './season.js';
+import { prepareBlock } from './prepare.js';
 import { companyEvidence, evidenceShort } from './evidence.js';
 import { createNav, areaOf, viewFor, loadPrefs, popover, keepHandoff, takeHandoff, filtersFrom, AREA_VIEWS } from './nav.js';
 import { createSetup, startingWatch } from './setup.js';
 import { createPrefs } from './prefs.js';
 import { createLanding } from './landing.js';
 import { createHelpMode } from './helpmode.js';
-import { createIssueForm } from './issue.js';
+import { createIssueForm, toast } from './issue.js';
 import { setReportsAllowed } from './report.js';
 import { createSearches } from './searches.js';
+import { hiringShows, bySize, SORTS } from './listing.js';
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const SIZES = ['1-10', '11-50', '51-250', '251-1000', '1001-5000', '5001-10000', '10000+', 'unknown'];
@@ -122,7 +128,7 @@ let P = null;        // /api/pulse payload
 let C = [];          // companies with derived fields
 const details = new Map();
 const detailFailed = new Set(); // ids whose detail fetch failed: shown with Retry, not refetched on every render (#102)
-const FILTERS = { q: '', fStatus: 'all', fCat: 'all', fTech: 'all', fSize: 'all', fRemote: 'all', fAts: 'all', fWatch: false, fWarn: false, fHiring: false, fAbroad: false, sort: 'open' };
+const FILTERS = { q: '', fStatus: 'all', fCat: 'all', fTech: 'all', fSize: 'all', fRemote: 'all', fAts: 'all', fWatch: false, fWarn: false, fHiring: true, fAbroad: false, fStartup: false, sort: 'open' };
 const S = { ...FILTERS, view: 'matrix', sel: null, lim: 60, dem: 'shown', remoteOnly: true, hideApplied: false, showClosed: false, roleCat: 'all', showReported: false };
 // Views that list roles rather than companies: the company panel follows your clicks there.
 const jobsView = () => S.view === 'matches' || S.view === 'opportunities' || S.view === 'applications';
@@ -143,13 +149,14 @@ function remoteMatches(c) {
   return c.remote === S.fRemote;
 }
 
-function filtered() {
+/** The employers the filters show, sorted. hiring: false leaves Hiring now out of it (Look ahead). */
+function filtered({ hiring = true } = {}) {
   const q = S.q.trim().toLowerCase();
   const L = C.filter((c) => (!q || c.name.toLowerCase().includes(q) || c.id.includes(q) || c.aliases.some((a) => a.toLowerCase().includes(q)))
     && (S.fStatus === 'all' || c.status === S.fStatus) && (S.fTech === 'all' || c.tech.includes(S.fTech))
     && (S.fSize === 'all' || c.size === S.fSize) && remoteMatches(c) && (S.fCat === 'all' || (c.cats?.[S.fCat] ?? 0) > 0)
     && (S.fAts === 'all' || (S.fAts === 'none' ? !c.ats.length : c.ats.includes(S.fAts)))
-    && (!S.fWatch || mine.watch[c.id]) && (!S.fWarn || c.atsWarning) && (!S.fHiring || c.open > 0) && (!S.fAbroad || c.us?.abroad));
+    && (!S.fWatch || mine.watch[c.id]) && (!S.fWarn || c.atsWarning) && (!hiring || hiringShows(c, S)) && (!S.fAbroad || c.us?.abroad) && (!S.fStartup || c.startup));
   const num = (v) => (v === null || v === undefined ? -1 : v);
   const by = {
     open: (a, b) => num(b.open) - num(a.open),
@@ -157,7 +164,8 @@ function filtered() {
     recent: (a, b) => b.recent3 - a.recent3,
     fit: (a, b) => num(b.fit) - num(a.fit) || num(b.open) - num(a.open),
     updated: (a, b) => (b.updated || '').localeCompare(a.updated || ''),
-    size: (a, b) => (b.sizeIdx === 7 ? -1 : b.sizeIdx) - (a.sizeIdx === 7 ? -1 : a.sizeIdx),
+    size: (a, b) => bySize(a, b),
+    sizeUp: (a, b) => bySize(a, b, { smallest: true }),
     name: () => 0,
   }[S.sort];
   return L.sort((a, b) => by(a, b) || a.name.localeCompare(b.name));
@@ -212,11 +220,12 @@ function buildHeader() {
     hdr.count);
 }
 function renderHeader(list) {
-  const n = (k) => C.filter((c) => c.status === k).length;
-  hdr.segs.replaceChildren(...[['all', 'All', C.length], ...Object.entries(STATUS).map(([k, v]) => [k, v.tiny, n(k)])].map(([k, t, cnt]) =>
+  const pool = C.filter((c) => hiringShows(c, S));
+  const n = (k) => pool.filter((c) => c.status === k).length;
+  hdr.segs.replaceChildren(...[['all', 'All', pool.length], ...Object.entries(STATUS).map(([k, v]) => [k, v.tiny, n(k)])].map(([k, t, cnt]) =>
     h('button', { class: 'sg' + (S.fStatus === k ? ' on' : ''), 'aria-pressed': String(S.fStatus === k), title: STATUS[k]?.label ?? 'All companies', onclick: () => set({ fStatus: k, lim: 60 }) }, t, ' ', h('span', { class: 'm n' }, cnt))));
   const tog = (key, label, title) => h('button', { class: 'sg' + (S[key] ? ' on' : ''), 'aria-pressed': String(S[key]), title, onclick: () => set({ [key]: !S[key], lim: 60 }) }, label);
-  hdr.togs.replaceChildren(tog('fWatch', '★ Watchlist', 'Only companies you watch'), tog('fHiring', 'Hiring now', 'Only companies with open roles right now (on their job board or read off their careers page)'), tog('fAbroad', ABROAD_LABEL, ABROAD_TIP), tog('fWarn', 'ATS warning', 'Applications go through a third-party platform'));
+  hdr.togs.replaceChildren(tog('fWatch', '★ Watchlist', 'Only companies you watch'), tog('fHiring', 'Hiring now', 'On: only companies with open roles right now, on their job board or read off their careers page. Off: also the ones with none, or none that could be read. A search and your watchlist always look at every company.'), tog('fAbroad', ABROAD_LABEL, ABROAD_TIP), tog('fStartup', STARTUP_LABEL, STARTUP_TIP), tog('fWarn', 'ATS warning', 'Applications go through a third-party platform'));
   for (const [el, key] of hdr.sels) if (el.value !== S[key]) el.value = S[key];
   const search = document.querySelector('header .search');
   if (search && search.value !== S.q) search.value = S.q;
@@ -270,7 +279,7 @@ function watchPanel() {
       h('span', { class: 'tag real', title: REAL_TIP }, 'Real'))),
     rows.length ? h('div', { class: 'wl' },
       rows.map((c) => h('button', { onclick: () => select(c.id), title: c.open === null ? `${c.name}: open roles not known (no readable job board)` : c.tracked === 'page' ? `${c.name}: ${c.open} open, read off the careers page` : `${c.name}: ${c.open} open, ${c.new7} new in 7 days` },
-        h('span', { class: 'nm' }, c.name, flagEl(c.hq)),
+        h('span', { class: 'nm' }, c.name, startupEl(c), flagEl(c.hq)),
         h('span', { class: 'track' }, h('span', { style: { width: c.open ? Math.max(2, c.open / max * 100) + '%' : '0' } })),
         h('span', { class: 'm n' }, c.open ?? '?'),
         h('span', { class: 'm n nw' }, c.new7 ? '+' + c.new7 : '')))) : setup.suggest(),
@@ -308,6 +317,7 @@ function freshness(c) {
 const pips = (on, n, cls = '') => Array.from({ length: n }, (_, i) => h('span', { class: `pp ${cls} ${i < on ? 'on' : ''}` }));
 const statusCls = (c) => `k-${c.conf} s-${STATUS[c.status]?.sk ?? 'req'}`;
 
+// The month squares (.mc) keep their hover text even with hover tips off (tips.js, #263).
 function matrix(list) {
   const tm = trackMonth(), maxOpen = 40;
   const unknownTip = (c) => (c.tracked === 'page' ? 'No readable job board: only a careers page, checked every hour. Roles per month are not known.' : c.tracked === 'board' ? coverageText(c.coverage) : 'No job board or careers page could be reached');
@@ -320,14 +330,14 @@ function matrix(list) {
     // The whole row opens the company (issue #59); the name stays a real button for keyboards.
     const glow = postedGlow(c);
     return h('tr', { 'data-co': c.id, class: (c.id === S.sel ? 'sel ' : '') + (mine.watch[c.id] ? 'w ' : '') + (glow ? glow.cls + ' ' : '') + statusCls(c), title: glow?.tip, onclick: (e) => { if (!e.target.closest('button, a')) select(c.id); } },
-      h('th', { scope: 'row' }, h('button', { class: 'rn', onclick: () => select(c.id), title: `${c.name} · ${STATUS[c.status]?.label ?? 'status unknown'}${c.conf ? `, ${c.conf} confidence` : ''}. Click for details.` }, h('span', { class: 'cg' }), h('span', { class: 't' }, c.name), flagEl(c.hq))),
+      h('th', { scope: 'row' }, h('button', { class: 'rn', onclick: () => select(c.id), title: `${c.name} · ${STATUS[c.status]?.label ?? 'status unknown'}${c.conf ? `, ${c.conf} confidence` : ''}. Click for details.` }, h('span', { class: 'cg' }), h('span', { class: 't' }, c.name), startupEl(c), flagEl(c.hq))),
       h('td', { class: 'pad', title: `${f.tip}. A longer bar is more recent. ${companyEvidence(c, P.asOf).notes.join(' ')}` }, h('div', { class: 'fr ' + f.cls }, h('span', { style: { width: f.w + '%' } }))),
       h('td', { class: 'c', title: c.size === 'unknown' ? 'Company size not known' : `Size: ${c.size} employees` }, pips(c.sizeIdx === 7 ? 0 : c.sizeIdx + 1, 7)),
       h('td', { class: 'c', title: !mine.stack.length ? 'Add your skills in ⚙ Preferences to see the overlap' : c.tech.length ? `${c.overlap.length} of your stack tags: ${c.overlap.join(', ') || 'none'}` : 'No stack data for this company' }, pips(c.overlap.length, 4, 'op')),
       P.months.map((ym, i) => {
-        if (!c.months) return h('td', { title: `${monLabel(ym)}: unknown. ${unknownTip(c)}` }, h('span', { class: 'hc unk' }));
+        if (!c.months) return h('td', { class: 'mc', title: `${monLabel(ym)}: unknown. ${unknownTip(c)}` }, h('span', { class: 'hc unk' }));
         const n = c.monthTotals[i];
-        return h('td', { title: `${monLabel(ym)}: ${n} role${n === 1 ? '' : 's'} posted (by the board's date; estimated from "posted N days ago" or the day first seen when it gives none)` + (ym < tm ? ` (only roles still open on ${P.trackingSince ? fmtDay(P.trackingSince) : 'the first scan'})` : '') },
+        return h('td', { class: 'mc', title: `${monLabel(ym)}: ${n} role${n === 1 ? '' : 's'} posted (by the board's date; estimated from "posted N days ago" or the day first seen when it gives none)` + (ym < tm ? ` (only roles still open on ${P.trackingSince ? fmtDay(P.trackingSince) : 'the first scan'})` : '') },
           h('span', { class: 'hc r' + bucket(n) }));
       }),
       h('td', { class: 'pad', title: openTip(c) },
@@ -337,8 +347,7 @@ function matrix(list) {
   const head = h('tr', null,
     h('th', { scope: 'col', class: 'co' }, h('span', { class: 'coh' }, `Company · ${list.length}`,
       h('select', { class: 'se sm', 'aria-label': 'Sort rows', onchange: (e) => set({ sort: e.target.value }) },
-        [['open', 'by open roles'], ['new', 'by new, 30 days'], ['recent', 'by posted, 3 months'], ['fit', 'by stack fit'], ['updated', 'by evidence date'], ['size', 'by size'], ['name', 'by name']]
-          .map(([v, t]) => h('option', { value: v, selected: S.sort === v }, t))))),
+        SORTS.map(([v, t]) => h('option', { value: v, selected: S.sort === v }, `by ${t}`))))),
     h('th', { scope: 'col', class: 'w8', title: 'How recent the evidence that the company hires worldwide is. Full bar = this year; short bar = years old.' }, 'Evidence'),
     h('th', { scope: 'col', class: 'w7', title: 'Company size: one pip per band, from 1–10 up to 10,000+ employees' }, 'Size'),
     h('th', { scope: 'col', class: 'w6', title: 'How many of your skills (⚙ Preferences) the company uses, up to 4 pips' }, 'Your stack'),
@@ -475,7 +484,7 @@ function renderAside() {
     held ? h('p', { class: 'mut note', role: 'status' }, `Its ${c.open.toLocaleString('en-US')} open roles are a large download, so they wait until you ask. `, loadRolesBtn(c)) : null,
     h('div', { class: 'row' },
       h('div', { class: 'who' },
-        h('h1', null, c.name, flagEl(c.hq)),
+        h('h1', null, c.name, startupEl(c), flagEl(c.hq)),
         h('div', { class: 'links' }, ext(c.site, host(c.site)), ext(c.careers, 'Careers'),
           safeUrl(c.culture) ? h('a', { href: safeUrl(c.culture), target: '_blank', rel: 'noopener noreferrer', title: 'How the company says it works: its culture, values or about page' }, 'Culture') : null,
           c.aliases.length ? h('span', { class: 'mut' }, 'aka ' + c.aliases.join(', ')) : null),
@@ -484,6 +493,7 @@ function renderAside() {
       globe.el),
     // Company hiring policy with its dated source, next to Watch; each role says its own reach (#143).
     h('div', { class: 'stat ' + statusCls(c) }, h('span', { class: 'cg' }), intel?.evidence(c, d)),
+    startupLine(c),
     usLine(c),
     h('div', { class: 'applyvia' },
       c.ats.length ? h('span', { class: 'fx ats', title: c.tracked === 'board' ? 'Read every hour from this job system; you apply through it' : 'Seen in the careers link' }, 'Applies via ', c.ats.map((k) => PLATFORM[k] ?? k).join(', '))
@@ -588,6 +598,14 @@ function renderAside() {
       ] : h('div', { class: 'loading' }, failed ? wait : held ? loadRolesBtn(c) : 'Loading roles…'));
   }
 
+  // When they hire and what to prepare (#263).
+  const season = whenTheyHire(c, C, P);
+  const prepare = h('section', { 'data-sec': 'prepare' },
+    h('div', { class: 'ph' }, h('h2', { class: 'h' }, 'When they hire, and what to prepare')),
+    season ?? h('p', { class: 'mut note' }, 'Too few dated roles in the last 12 months to say when it hires.'),
+    h('div', { class: 'lbl', style: { marginTop: '10px' } }, 'Ideas to prepare'),
+    prepareBlock(c, d, { profile: ai?.profile, getKey: () => (ai?.hasKey() ? ai.apiKey : '') }));
+
   const evidence = h('section', { 'data-sec': 'evidence' },
     h('h2', { class: 'h' }, 'Evidence'),
     h('p', { class: 'src' }, c.basis ?? '', ' ', ext(c.ev, 'Open source')),
@@ -598,7 +616,7 @@ function renderAside() {
     h('label', { class: 'h', for: 'note', style: { display: 'block', marginTop: '12px' } }, 'Private note'),
     h('textarea', { id: 'note', rows: '2', placeholder: 'Who you know there, when to check back (stays in this browser)', value: mine.notes[c.id] ?? '', oninput: (e) => { if (e.target.value) mine.notes[c.id] = e.target.value; else delete mine.notes[c.id]; save(); } }));
 
-  const sections = layout.arrange('aside', { news, profile, activity, signals, roles, evidence }).map(([, el]) => el);
+  const sections = layout.arrange('aside', { news, profile, activity, signals, roles, prepare, evidence }).map(([, el]) => el);
   asideEl.replaceChildren(...[header, ...sections, owner?.companyTools(c)].filter(Boolean));
   layout.decorate(asideEl, 'aside');
   if (!d && !failed && !held) loadDetail(c.id, { idle: !picked });
@@ -648,8 +666,16 @@ let setup = null;
 // New issue (#176): only while signed in; filed by the server.
 const issueForm = createIssueForm({ signedIn: () => !!owner?.signedIn, page: () => (mobile ? mobile.view() : S.view) + (S.sel ? ` · ${S.sel}` : '') });
 const arcade = createArcade();
-const personalDialogs = () => [searches.dialog, prefs.dialog, setup.dialog, setup.help, issueForm.dialog, issueForm.keys, arcade.dialog];
+const personalDialogs = () => [searches.dialog, prefs.dialog, setup.dialog, setup.help, issueForm.dialog, issueForm.keys, arcade.dialog, work.dialog, docs.dialog];
+// Résumés and letters, and the job workspace (#264, #267): kept in this browser.
+const claudeKey = () => (ai?.hasKey() ? ai.apiKey : '');
+const docs = createDocuments({ tracker, getKey: claudeKey, addSpend: (usd) => addSpend(usd) });
+const work = createWorkspace({ docs, tracker, getKey: claudeKey, addSpend: (usd) => addSpend(usd), companyName: (id) => C.find((c) => c.id === id)?.name ?? id });
 const views = createViews({ select: (id) => select(id), isWatched: (id) => !!mine.watch[id], selected: () => S.sel, more: () => render(), monthLabel: (i) => monLabel(P.months[i]), evidence: (c) => evidenceShort(companyEvidence(c, P.asOf)) });
+/** Look ahead (#262): over the employers the filters show, open roles now or not. */
+const ahead = createAhead({ companies: () => C, pulse: () => P, pool: () => filtered({ hiring: false }), select: (id) => (mobile ? mobile.open(id) : select(id)),
+  watched: (id) => !!mine.watch[id], toggleWatch: (id) => { if (mine.watch[id]) delete mine.watch[id]; else mine.watch[id] = true; save({ now: true }); }, rerender: () => render() });
+views.ahead = () => [ahead.view()];
 /** Watchlist, Compare, Trends, Skills and the panel's evidence and consistency (intel.js). */
 function startIntel(rerender) {
   intel = createIntel({ companies: () => C, pulse: () => P, mine, save, details, loadDetail, tracker, profile: () => ai?.profile, select: (id) => (mobile ? mobile.open(id) : select(id)), rerender });
@@ -745,12 +771,11 @@ function set(patch) {
 }
 
 /** How a filter reads in the applied-filter chips and saved searches. */
-const SORTS = { open: 'open roles', new: 'new, 30 days', recent: 'posted, 3 months', fit: 'stack fit', updated: 'evidence date', size: 'size', name: 'name' };
 function filterLabel(k, v) {
   return {
     q: () => `“${String(v).trim()}”`, fStatus: () => STATUS[v]?.label ?? v, fCat: () => CAT_LABEL[v] ?? v, fTech: () => `Stack: ${v}`, fSize: () => `${v} employees`,
-    fRemote: () => REMOTE_FILTER.find(([k2]) => k2 === v)?.[1] ?? v, fAts: () => (v === 'none' ? 'Careers page only' : PLATFORM[v] ?? v), fWatch: () => 'Watchlist', fWarn: () => 'ATS warning', fHiring: () => 'Hiring now', fAbroad: () => ABROAD_LABEL,
-    sort: () => `Sorted by ${SORTS[v] ?? v}`,
+    fRemote: () => REMOTE_FILTER.find(([k2]) => k2 === v)?.[1] ?? v, fAts: () => (v === 'none' ? 'Careers page only' : PLATFORM[v] ?? v), fWatch: () => 'Watchlist', fWarn: () => 'ATS warning', fHiring: () => (v ? 'Hiring now' : 'Including employers with nothing open'), fAbroad: () => ABROAD_LABEL, fStartup: () => STARTUP_LABEL,
+    sort: () => `Sorted by ${SORTS.find(([k2]) => k2 === v)?.[1] ?? v}`,
   }[k]?.() ?? `${k}: ${v}`;
 }
 /** "Showing 41 of 569 companies" and each applied filter with × under the header (#151). */
@@ -758,7 +783,13 @@ function renderNote(list) {
   const act = activeFilters();
   // The bar is always there, one line high, so adding a filter never pushes the page down (#194).
   noteEl.hidden = false;
-  if (!act.length) { noteEl.replaceChildren(h('span', { class: 'mut' }, `Showing all ${C.length} companies · no filters`)); return; }
+  if (!act.length) {
+    // Employers with nothing open are left out from the start (#261): say how many, and the way to them.
+    const quiet = C.length - list.length;
+    noteEl.replaceChildren(h('span', { class: 'mut' }, `Showing ${list.length} companies with open roles`, quiet ? ` · ${quiet} more have none, or none that could be read. ` : ''),
+      ...(quiet ? [h('button', { class: 'lk', type: 'button', onclick: () => set({ fHiring: false, lim: 60 }) }, 'Show them too')] : []));
+    return;
+  }
   // The search box finds companies; a role title finds its roles in Opportunities (#150).
   const roles = S.q.trim() && S.view !== 'opportunities' ? opps?.count(S.q) : null;
   noteEl.replaceChildren(...[h('strong', null, `Showing ${list.length} of ${C.length} companies`), searches.chips(),
@@ -867,8 +898,8 @@ async function start() {
   tracker.onChange(syncApplied);
   C = P.companies.map(derive);
   const companyName = (id) => C.find((c) => c.id === id)?.name ?? id;
-  owner = createOwner({ companyName, selectCompany: (id) => select(id), reloadPulse, uploadLabels: (o) => ai.uploadLabels(o), onChange: () => { render(); ownerTools(); } });
-  ai = createAI({ companyName, selectCompany: (id) => select(id), onChange: () => render(), owner, tracker, onTracked: () => syncApplied(), openPrefs: (o) => prefs.open(o) });
+  owner = createOwner({ companyName, selectCompany: (id) => select(id), reloadPulse, uploadLabels: (o) => ai.uploadLabels(o), onChange: () => { render(); ownerTools(); }, openResearch: () => openResearch() });
+  ai = createAI({ companyName, selectCompany: (id) => select(id), onChange: () => render(), owner, tracker, onTracked: () => syncApplied(), openPrefs: (o) => prefs.open(o), openWork: (job) => work.open(job) });
   ai.setPageHashLookup((id) => C.find((c) => c.id === id)?.page?.hash);
   opps = createOpportunities({
     ai, tracker, mine, save, companies: () => C, allowed: () => filtered(), companyName, getCat: () => S.fCat, setCat: (k) => set({ fCat: k, lim: 60 }),
@@ -888,7 +919,7 @@ async function start() {
   });
   stats = createStats({ tracker, companyName, selectCompany: (id) => select(id), companyOf: (id) => C.find((c) => c.id === id) ?? null });
   // Applications (#154) is its own area (#147); its reminders open it there.
-  apps = createApplications({ tracker, companyName, selectCompany: (id) => select(id), openPosting: (id) => ai.openPosting(id), openView: () => { goView('applications'); return true; } });
+  apps = createApplications({ tracker, companyName, selectCompany: (id) => select(id), openPosting: (id) => ai.openPosting(id), openView: () => { goView('applications'); return true; }, docs, openWork: (job) => work.open(job) });
   themes = createThemes({ onChange: () => globe?.redraw() });
   focus = createFocus({ tracker, motive, play: () => arcade.open() });
   nav = createDesktopNav();
@@ -931,12 +962,13 @@ function createDesktopNav() {
         chartsBtn.setAttribute('aria-expanded', String(!!n.prefs.charts));
         return chartsBtn;
       }
-      if (area === 'applications') return [stats.button, focus.button];
-      return ai?.data.status === 'running' && area !== 'opportunities' ? ai.bar : null;
+      if (area === 'applications') return [docs.button, stats.button, focus.button];
+      if (area === 'opportunities') return owner?.signedIn ? researchBtn : null;
+      return ai?.data.status === 'running' ? ai.bar : null;
     },
     notify: [helpMode.button, newJobs.button],
     menu: [
-      item('⚙ Preferences', 'Your skills and stack, the roles you want and where you work. No key needed.', () => prefs.open()),
+      item('⚙ Preferences', 'Your skills and stack, your level, the roles you want and where you can be hired. No key needed.', () => prefs.open()),
       item('✦ Claude (optional AI)', 'Optional: add your own Anthropic key so Claude reads postings for where they can be done from and scores them against you. Also spend and backups.', () => ai.openSettings()),
       item('☕ Take a break', 'Seven small games for a few minutes away from the search. Best scores stay in this browser.', () => arcade.open()),
       item('▤ Analytics', 'How you use Borderless, what you look at, your applications and prep time. Kept in this browser only.', () => stats.open()),
@@ -978,7 +1010,14 @@ const motive = motivationLine();
 // visitors never get the code. MCP research (HiringCafe and the other providers) lives there.
 const ownerSlot = h('span', { class: 'owner-slot' });
 const ownerDialogs = h('div', { class: 'owner-dialogs' });
-let ownerLoading = null;
+let ownerLoading = null, researchError = '';
+/** Opens Research (HiringCafe and the other providers), loading it first if it is not there yet (#254). */
+async function openResearch() {
+  await ownerTools();
+  if (research) research.open();
+  else toast(researchError ? `Research could not load: ${researchError}` : 'Sign in as the owner to use Research.', { ms: 6000 });
+}
+const researchBtn = h('button', { class: 'sg sm research-open', type: 'button', title: 'Search HiringCafe and other job search services from here, with your own Claude key', onclick: () => openResearch() }, '🔎 HiringCafe search');
 async function ownerTools() {
   if (!owner?.signedIn) {
     if (research) { research.stop(); research = null; ownerSlot.replaceChildren(); ownerDialogs.replaceChildren(); }
@@ -987,11 +1026,17 @@ async function ownerTools() {
   if (research || !newJobs) return;
   if (ownerLoading) return ownerLoading;
   ownerLoading = import('./owner/research.js').then(({ createResearch }) => {
+    researchError = '';
     research = createResearch({ getKey: () => ai.apiKey, profile: () => ai.profile, newJobs, onSpend: addSpend, onCompanies: () => setTimeout(() => reloadPulse().catch(() => {}), 1500) });
     ownerSlot.replaceChildren(research.button);
     ownerDialogs.replaceChildren(research.dialog);
     return research.init();
-  }).catch(() => {}).finally(() => { ownerLoading = null; });
+  }).catch((err) => {
+    // Said out loud (#254): a tool that quietly fails to load looks as if it had been removed.
+    if (research) { console.error('Research:', err); return; }
+    researchError = err?.message || String(err);
+    ownerSlot.replaceChildren(h('button', { class: 'sg sm', type: 'button', title: researchError, onclick: () => openResearch() }, '🔎 Research did not load · Retry'));
+  }).finally(() => { ownerLoading = null; });
   return ownerLoading;
 }
 /**
@@ -1007,8 +1052,8 @@ async function startPhone(app) {
   C = P.companies.map(derive);
   const companyName = (id) => C.find((c) => c.id === id)?.name ?? id;
   const openCompany = (id) => mobile?.open(id);
-  owner = createOwner({ companyName, selectCompany: openCompany, reloadPulse, uploadLabels: (o) => ai.uploadLabels(o), onChange: () => { render(); ownerTools(); } });
-  ai = createAI({ companyName, selectCompany: openCompany, onChange: () => render(), owner, tracker, onTracked: () => syncApplied(), openPrefs: (o) => prefs.open(o) });
+  owner = createOwner({ companyName, selectCompany: openCompany, reloadPulse, uploadLabels: (o) => ai.uploadLabels(o), onChange: () => { render(); ownerTools(); }, openResearch: () => openResearch() });
+  ai = createAI({ companyName, selectCompany: openCompany, onChange: () => render(), owner, tracker, onTracked: () => syncApplied(), openPrefs: (o) => prefs.open(o), openWork: (job) => work.open(job) });
   ai.setPageHashLookup((id) => C.find((c) => c.id === id)?.page?.hash);
   await startIntel(() => mobile?.update()).catch(() => {});
   setup = createSetup({ companies: () => C, profile: () => ai.profile, updateProfile: (p) => ai.updateProfile(p), mine, save, set: (patch) => { Object.assign(S, patch); render(); }, select: openCompany, openPrefs: (o) => prefs.open(o) });
@@ -1018,7 +1063,7 @@ async function startPhone(app) {
     ai, tracker, mine, save, companies: () => C, allowed: () => filtered(), companyName, getCat: () => S.fCat, setCat: (k) => { S.fCat = k; mobile?.update(); },
     openCompany: (id) => openCompany(id), openPosting: (id) => ai.openPosting(id), onTracked: () => { syncApplied(); mobile?.update(); },
   });
-  apps = createApplications({ tracker, companyName, selectCompany: openCompany, openPosting: (id) => ai.openPosting(id), openView: () => { mobile?.go('applications'); return !!mobile; } });
+  apps = createApplications({ tracker, companyName, selectCompany: openCompany, openPosting: (id) => ai.openPosting(id), openView: () => { mobile?.go('applications'); return !!mobile; }, docs, openWork: (job) => work.open(job) });
   stats = createStats({ tracker, companyName, selectCompany: openCompany, companyOf: (id) => C.find((c) => c.id === id) ?? null });
   focus = createFocus({ tracker, motive, play: null });  // no games on phones: they need a keyboard or a larger screen
   newJobs = createNewJobs({
@@ -1031,7 +1076,7 @@ async function startPhone(app) {
     intel, app, pulse: () => P, companies: () => C, S, FILTERS, filtered: () => { searches.track(); return filtered(); }, searches, prefs, mine, save, details, detailFailed: (id) => detailFailed.has(id), loadDetail, ai, owner, tracker,
     setApplied: (job, on) => tracker.setApplied(job, on), isHidden: (job) => tracker.isHidden(job), unhide: (job) => tracker.setHidden(job, false),
     opps, apps, stats, focus, newJobs, help: () => setup.openHelp(), explain: () => helpMode.toggle(), newIssue: () => issueForm.open(), handoff,
-    openResearch: () => ownerTools().then(() => research?.open()),
+    openResearch: () => openResearch(), ahead: () => ahead.view(), docs,
   });
   handoff = null;
   app.prepend(apps.banner, focus.banner);

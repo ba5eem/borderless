@@ -11,6 +11,7 @@
 
 import { h, ext, host, fmtDay } from './dom.js';
 import { flagEl } from './flags.js';
+import { startupEl } from './startup.js';
 import { companyEvidence, evidenceBlock, roleReach, REACH } from './evidence.js';
 import { CATEGORIES } from './categories.js';
 import { PLATFORM, coverageText } from './jobui.js';
@@ -92,7 +93,7 @@ export function createCompare({ companies, pulse, mine, details, loadDetail, his
     const note = mine.notes[c.id];
     return [
       ['Hiring policy', evidenceBlock(ev, { compact: true }), 'Where the company says it hires, the source and its date'],
-      ['Headquarters', c.hq ? h('span', null, flagEl(c.hq), ' ', [c.hq.city, c.hq.country].filter(Boolean).join(', '), h('span', { class: 'mut' }, ' · context only')) : UNKNOWN('not known'), 'Where the company is registered. Not where it hires.'],
+      ['Headquarters', c.hq ? h('span', null, startupEl(c), flagEl(c.hq), ' ', [c.hq.city, c.hq.country].filter(Boolean).join(', '), h('span', { class: 'mut' }, ' · context only')) : UNKNOWN('not known'), 'Where the company is registered. Not where it hires.'],
       ['Open roles now', c.open === null || c.open === undefined ? UNKNOWN(c.coverage ? coverageText(c.coverage) : 'no role list') : h('span', { class: 'm' }, String(c.open)), null],
       ['Where roles can be done from', reach, 'Read from each open role, against your location in ⚙ Preferences'],
       ['Hiring activity', activity, null],
@@ -136,7 +137,7 @@ export function createCompare({ companies, pulse, mine, details, loadDetail, his
         h('p', { class: 'mut' }, 'Add them here, with ＋ Compare on a company, or from your watchlist. Companies with no open roles can be compared too: their policy evidence, news and history still count.')), suggest);
     }
     const rows = cs.map(facts);
-    const colHead = (c) => h('div', { class: 'cch' }, h('button', { class: 'lk', type: 'button', onclick: () => select(c.id), title: 'Open the company' }, c.name, flagEl(c.hq)),
+    const colHead = (c) => h('div', { class: 'cch' }, h('button', { class: 'lk', type: 'button', onclick: () => select(c.id), title: 'Open the company' }, c.name, startupEl(c), flagEl(c.hq)),
       h('button', { class: 'lk sm', type: 'button', 'aria-label': `Remove ${c.name} from the comparison`, onclick: () => remove(c.id) }, 'Remove'));
     const body = stacked
       ? cs.map((c, i) => h('section', { class: 'ccard' }, colHead(c), h('dl', null, rows[i].map(([k, v]) => [h('dt', null, k), h('dd', null, v)]))))

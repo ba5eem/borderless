@@ -1,0 +1,43 @@
+/* Telling sections apart while scrolling (#260), and pickers that open below their field (#257). */
+
+/* A popup or the company panel scrolls through several sections: each starts with a bar in its
+   own colour that stays at the top until the next one takes its place. */
+dialog.settings:not(.stats) .sform > section, dialog.research > section + section { border-top: 10px solid var(--panel); }
+dialog.settings:not(.stats) .shead + section, dialog.settings:not(.stats) .sform > section:first-child { border-top: 0; }
+dialog.settings:not(.stats) .sform > section > h3.h:first-child, dialog.research > section > h3.h:first-child,
+aside > section > .ph:first-child, aside > section > h2.h:first-child {
+  position: sticky; z-index: 3; background: var(--bar); color: var(--fg); border-bottom: 1px solid var(--line2); box-shadow: inset 4px 0 0 var(--blue);
+}
+dialog.settings:not(.stats) .sform > section > h3.h:first-child { top: 47px; margin: -12px -18px 12px; padding: 9px 18px; font-size: 13px; font-weight: 700; }
+dialog.research > section > h3.h:first-child { top: 47px; font-size: 13px; font-weight: 700; margin: -4px -16px 10px; padding: 9px 16px; }
+aside > section { border-bottom: 0; padding-bottom: 18px; }
+aside > section > .ph:first-child, aside > section > h2.h:first-child { top: 0; margin: -10px -16px 10px; padding: 8px 16px; }
+aside > section > .ph:first-child .h, aside > section > h2.h:first-child { color: var(--fg); font-weight: 700; }
+html.mb dialog.settings:not(.stats) .sform > section > h3.h:first-child { margin-left: -14px; margin-right: -14px; padding-left: 14px; }
+
+/* Preferences and setup: one choice out of a few, and Save in reach however long the form is. */
+.choice { display: grid; gap: 2px; }
+.choice .chk { margin: 2px 0; align-items: baseline; }
+.choice .chk .hint { display: inline; margin: 0; }
+.prefs-save { position: sticky; bottom: 0; z-index: 4; background: var(--bg); border-top: 1px solid var(--line2); padding: 6px 18px; }
+
+/* Chrome opened long menus over their own field and up the page. Where the browser lets a page
+   style the menu, it opens below, scrolls, and only goes above when there is no room below. */
+@supports (appearance: base-select) {
+  select.se, select.inp, select.se::picker(select), select.inp::picker(select) { appearance: base-select; }
+  select.se, select.inp { display: inline-flex; align-items: center; gap: 6px; min-height: 0; line-height: 1.2; border-radius: 0; }
+  select.inp { height: 30px; padding: 0 8px; }
+  select.se::picker-icon, select.inp::picker-icon { margin-left: auto; font-size: .7em; color: var(--mut); }
+  select.se::picker(select), select.inp::picker(select) {
+    position-area: block-end span-inline-end; position-try-fallbacks: --picker-end, --picker-above; margin: 2px 0;
+    max-height: min(320px, 45vh); overflow-y: auto; background: var(--panel); color: var(--fg); border: 1px solid var(--line2); border-radius: 0; padding: 2px 0; box-shadow: 0 8px 24px rgb(0 0 0 / .35);
+  }
+  @position-try --picker-end { position-area: block-end span-inline-start; }
+  @position-try --picker-above { position-area: block-start span-inline-end; }
+  select.se option, select.inp option { padding: 5px 10px; min-height: 0; font-size: 12.5px; }
+  select.se option:hover, select.inp option:hover, select.se option:focus-visible, select.inp option:focus-visible { background: var(--hover); }
+  select.se option:checked, select.inp option:checked { background: var(--sel); }
+  html.mb select.inp { height: 40px; }
+}
+
+dialog.research > p.err { padding-inline: 18px; }

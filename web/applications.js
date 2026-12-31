@@ -17,6 +17,7 @@ import * as store from './store.js';
 import { OUTCOME_LABEL, DECISIONS, agoText, durText, localDay, eventsOf, currentOutcome, sameRoles, hiddenByYou } from './tracker.js';
 import { jobActions } from './jobui.js';
 import { sourceInfo } from './sources.js';
+import { timelineView } from './timeline.js';
 
 const DAY = 86400000;
 const ASK_HOURS = 24;
@@ -58,8 +59,8 @@ export function pendingAsks(T, now = Date.now()) {
     .sort((a, b) => b.askAt.localeCompare(a.askAt));
 }
 
-export function createApplications({ tracker, companyName = (id) => id, selectCompany = () => {}, openPosting = null, openView = null }) {
-  const Q = { tab: 'saved', showClosed: true };
+export function createApplications({ tracker, companyName = (id) => id, selectCompany = () => {}, openPosting = null, openView = null, docs = null, openWork = null }) {
+  const Q = { tab: 'saved', showClosed: true, drawn: false };
   let A = { remindedDay: null };
   let undo = null; // { key, snapshot, title } after "Yes, I applied" from the note
   let hiddenSince = null;
@@ -121,6 +122,7 @@ export function createApplications({ tracker, companyName = (id) => id, selectCo
         meta ? `${co ? ' · ' : ''}${meta}` : '',
         also.length ? h('span', { title: 'The same role, opened from another list or source: shown once' }, ` · also tracked ${also.length === 1 ? 'once more' : `${also.length} more times`}`) : null),
       h('div', { class: 'jbs' }, jobActions(jobOf(r), { tracker, openPosting, onChange: () => {} })),
+      docs || openWork ? h('div', { class: 'docrow' }, openWork ? h('button', { class: 'jb', type: 'button', title: 'The posting beside your résumé: compare, edit and save a version for this role', onclick: () => openWork(jobOf(r)) }, '✎ Work on it') : null, docs?.pickers(r)) : null,
       st === 'submitted' || r.followUp ? followUpCtl(r) : null,
       h('details', { class: 'more', open: !!r.note || null }, h('summary', null, r.note ? 'Note and history' : 'Add a note · history'), note, history(r)));
   }
@@ -128,7 +130,7 @@ export function createApplications({ tracker, companyName = (id) => id, selectCo
   function render() {
     const L = workspace(tracker.data);
     const tabs = [['saved', 'Saved'], ['preparing', 'Preparing'], ['submitted', 'Submitted'], ['due', 'Follow-up due']];
-    let list = L[Q.tab];
+    let list = L[Q.tab] ?? [];
     const closed = Q.tab === 'submitted' ? list.filter((x) => currentOutcome(eventsOf(x.r)) === 'rejected').length : 0;
     if (closed && !Q.showClosed) list = list.filter((x) => currentOutcome(eventsOf(x.r)) !== 'rejected');
     const empty = {
@@ -137,11 +139,16 @@ export function createApplications({ tracker, companyName = (id) => id, selectCo
       submitted: 'No applications yet. After you apply on the company’s site, press “Mark applied” (or “Yes, I applied” when Borderless asks).',
       due: 'No follow-ups due. Set a follow-up day on a submitted application and it shows here when it comes.',
     }[Q.tab];
+    const timeline = Q.tab === 'timeline';
+    // The lines grow once, when you open the tab, not on every change behind it.
+    const grow = timeline && !Q.drawn;
+    Q.drawn = timeline;
     el.replaceChildren(...[
       h('div', { class: 'segs apps-tabs', role: 'tablist', 'aria-label': 'Applications' }, tabs.map(([k, l]) => h('button', { class: 'sg sm' + (Q.tab === k ? ' on' : '') + (k === 'due' && L.due.length ? ' due' : ''), type: 'button', role: 'tab', 'aria-selected': String(Q.tab === k),
-        onclick: () => { Q.tab = k; render(); } }, l, h('span', { class: 'n' }, ` ${L[k].length}`)))),
+        onclick: () => { Q.tab = k; render(); } }, l, h('span', { class: 'n' }, ` ${L[k].length}`))),
+        h('button', { class: 'sg sm' + (timeline ? ' on' : ''), type: 'button', role: 'tab', 'aria-selected': String(timeline), title: 'A line for each application, from the day you applied to what came back', onclick: () => { Q.tab = 'timeline'; render(); } }, 'Timeline')),
       closed ? h('p', { class: 'mut apps-note' }, `${closed} marked not a fit. They stay in your records. `, h('button', { class: 'lk', type: 'button', onclick: () => { Q.showClosed = !Q.showClosed; render(); } }, Q.showClosed ? 'Hide them' : 'Show them')) : null,
-      list.length ? h('ul', { class: 'apps-list' }, list.map(row)) : h('p', { class: 'mut apps-empty' }, empty)].filter(Boolean));
+      timeline ? timelineView(L.submitted.map((x) => x.r), { nameOf, coOf: coName, animate: grow }) : list.length ? h('ul', { class: 'apps-list' }, list.map(row)) : h('p', { class: 'mut apps-empty' }, empty)].filter(Boolean));
     renderButton(L);
   }
 
@@ -207,6 +214,8 @@ export function createApplications({ tracker, companyName = (id) => id, selectCo
       if (document.visibilityState === 'hidden') hiddenSince = Date.now();
       else if (hiddenSince) { hiddenSince = null; renderBanner(); }
     });
+    docs?.load().then(() => { if (el.isConnected) render(); });
+    docs?.onChange(() => { if (dialog.open || el.isConnected) render(); });
     tracker.onChange(() => { renderButton(); if (dialog.open || el.isConnected) render(); if (!banner.hidden || undo) renderBanner(); });
     renderButton();
     renderBanner();

@@ -8,7 +8,8 @@
 // nobody looked are different things.
 //
 // Listing counts are not hires, revenue or financial health, and the catalog growing is not an
-// employer growing: none of those are inferred. Seasonality and forecasts stay off until a
+// employer growing: none of those are inferred. Look ahead (season.js, #262) shows last year's busy
+// months as something that happened once; a seasonal pattern or forecast here stays off until a
 // company has MIN_SEASONAL_MONTHS of history, and even then until the method is validated.
 
 import { h, ext, fmtDay } from './dom.js';
@@ -111,7 +112,7 @@ export function monthStrip(hist, cat = 'all', { onPick, picked } = {}) {
 const LIMITS_NOTE = 'Listings are not hires, revenue or financial health, and Borderless adds companies to its list over time: that growth is the catalog’s, not the employer’s. None of it is inferred here.';
 function seasonNote(hist, k) {
   const have = k.start ? Math.max(0, hist.monthly.filter((m) => m.state !== 'before').length) : 0;
-  return `Seasonality and forecasts are not shown: they need at least ${hist.minSeasonalMonths} months of history and a validated method. This board has ${plural(have, 'month')}.`;
+  return `Seasonality and forecasts are not shown: they need at least ${hist.minSeasonalMonths} months of history and a validated method. This board has ${plural(have, 'month')}. Discover → Look ahead shows which months were busy last year, once.`;
 }
 
 /** The roles behind a month (or the whole window) for one company and role family. */

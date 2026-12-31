@@ -8,7 +8,7 @@ import { startingWatch, offerSetup, SAMPLE_EMPLOYERS } from '../../web/setup.js'
 import { readPrefs } from '../../web/prefs.js';
 import { validateBackup, mergeKv, summarize } from '../../web/backup.js';
 
-const FILTERS = { q: '', fStatus: 'all', fCat: 'all', fTech: 'all', fSize: 'all', fRemote: 'all', fAts: 'all', fWatch: false, fWarn: false, fHiring: false, fAbroad: false, sort: 'open' };
+const FILTERS = { q: '', fStatus: 'all', fCat: 'all', fTech: 'all', fSize: 'all', fRemote: 'all', fAts: 'all', fWatch: false, fWarn: false, fHiring: false, fAbroad: false, fStartup: false, sort: 'open' };
 
 test('a search stores only the filters that differ, and sets every key it names', () => {
   const S = { ...FILTERS, fStatus: 'source_verified_worldwide', fHiring: true, sort: 'new', view: 'cards', sel: 'gitlab' };
@@ -61,7 +61,9 @@ test('the setup is offered once, never after the old tour or for /?tour', () => 
 
 test('preferences read from the form need no key and are normalised', () => {
   assert.deepEqual(readPrefs({ livesIn: ' Germany ', regions: 'EMEA, , LatAm', categories: ['support'], include: 'Support', exclude: 'Intern', stack: 'Zendesk, SQL' }),
-    { livesIn: 'Germany', regions: ['emea', 'latam'], categories: ['support'], include: ['support'], exclude: ['intern'], stack: ['zendesk', 'sql'] });
+    { citizenship: '', languages: [], level: '', urgency: '', livesIn: 'Germany', regions: ['emea', 'latam'], categories: ['support'], include: ['support'], exclude: ['intern'], stack: ['zendesk', 'sql'] });
+  const p = readPrefs({ citizenship: ' US, Ireland ', languages: 'English, Tagalog', level: 'senior', urgency: 'bogus' });
+  assert.deepEqual([p.citizenship, p.languages, p.level, p.urgency], ['US, Ireland', ['english', 'tagalog'], 'senior', '']);
 });
 
 test('backups carry saved searches: counted, checked and merged by id', () => {

@@ -96,7 +96,7 @@ export function startPicker({ picks = [], done, cancel }) {
   const count = h('span', { class: 'm' });
   const layer = h('div', { class: 'pick-layer', 'aria-hidden': 'true' });
   const bar = h('div', { class: 'pick-bar', role: 'toolbar', 'aria-label': 'Pick parts of the page' },
-    h('span', null, 'Click a part of the page, or drag over an area. '), count,
+    h('span', null, 'Click a part of the page, or drag over an area. Enter when done. '), count,
     h('button', { class: 'sg sm', type: 'button', onclick: () => { list.pop(); paint(); } }, 'Undo'),
     h('button', { class: 'sg sm', type: 'button', onclick: () => end(false) }, 'Cancel'),
     h('button', { class: 'sg sm on', type: 'button', onclick: () => end(true) }, 'Done'));
@@ -129,7 +129,11 @@ export function startPicker({ picks = [], done, cancel }) {
     else { const t = elementAt(e.clientX, e.clientY, layer); if (t) list.push(describe(t.el, { shadow: t.shadow })); }
     paint(); onMove(e);
   };
-  const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); end(false); } };
+  // Enter is Done, unless a button of the bar has the focus and takes it (#259).
+  const onKey = (e) => {
+    if (e.key === 'Enter' && !e.isComposing && !(bar.contains(e.target) && e.target.closest('button'))) { e.preventDefault(); e.stopPropagation(); end(true); return; }
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); end(false); }
+  };
   // The layer takes the pointer, so no click reaches the page; this stops anything that slips by.
   const swallow = (e) => { if (!bar.contains(e.target)) { e.preventDefault(); e.stopPropagation(); } };
 

@@ -20,7 +20,7 @@
 // Records from before events are mapped once, from what they hold, with nothing made up.
 //
 // Applications workspace (#154): savedAt (saved without applying), note (private), followUp
-// { due: 'YYYY-MM-DD' } and askAt (Apply ↗ was clicked: ask on return whether you applied).
+// { due: 'YYYY-MM-DD' }, docs { resume, cover } (ids in documents.js, #267) and askAt (Apply ↗ was clicked: ask on return whether you applied).
 // decision (#217): { reason, at }, your answer when you said you did not apply, or not yet;
 // reason is a key of DECISIONS. Analytics counts them by category.
 //
@@ -393,6 +393,21 @@ export function createTracker() {
     if (t.trim()) r.note = t; else delete r.note;
     changed();
   }
+  /** Which résumé and letter it used (#267): { resume, cover } document ids; '' clears one. */
+  function setDocs(key, patch) {
+    const r = T.jobs[key];
+    if (!r) return;
+    const docs = { ...r.docs };
+    for (const k of ['resume', 'cover']) if (k in patch) { if (patch[k]) docs[k] = patch[k]; else delete docs[k]; }
+    if (Object.keys(docs).length) r.docs = docs; else delete r.docs;
+    changed();
+  }
+  /** A document was removed: no application points to it any more. */
+  function forgetDoc(id) {
+    let n = 0;
+    for (const r of Object.values(T.jobs)) for (const k of ['resume', 'cover']) if (r.docs?.[k] === id) { delete r.docs[k]; n++; if (!Object.keys(r.docs).length) delete r.docs; }
+    if (n) changed();
+  }
   /** Sets a follow-up day (YYYY-MM-DD), or clears it with ''. */
   function setFollowUp(key, due) {
     const r = T.jobs[key];
@@ -554,7 +569,7 @@ export function createTracker() {
 
   return {
     load, open, prep, setApplied, setOutcome, removeEvent, settleApplyFix, reviewApplyFix, setReported, setHidden, get, isHidden, isApplied, prepMs, forCompany, touch,
-    setSaved, setNote, setFollowUp, followedUp, clearAsk, setDecision, restore, reread, flush, use, searched, viewCompany,
+    setSaved, setNote, setDocs, forgetDoc, setFollowUp, followedUp, clearAsk, setDecision, restore, reread, flush, use, searched, viewCompany,
     onChange: (fn) => { listeners.add(fn); return () => listeners.delete(fn); },
     get data() { return T; },
   };

@@ -5,6 +5,7 @@
 
 const DELAY = 120;
 const KEY = 'borderless.tips';
+const ALWAYS = 'td.mc, [data-tip-always]';
 
 /** Hover tips can be turned off in Preferences once you know the app (#191). */
 export function tipsOn() { try { return localStorage.getItem(KEY) !== 'off'; } catch { return true; } }
@@ -51,7 +52,8 @@ export function installTips(root = document) {
       el.removeAttribute('title');
     }
     // Off: the title is still lifted off the element (so the browser's own tooltip stays away), but nothing shows.
-    if (!tipsOn()) { tip.hidden = true; return; }
+    // The matrix's month squares say nothing without theirs, so those always show (#263).
+    if (!tipsOn() && !el.matches(ALWAYS)) { tip.hidden = true; return; }
     tip.textContent = text;
     tip.hidden = false;
     el.setAttribute('aria-describedby', 'tip');
