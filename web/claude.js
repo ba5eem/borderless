@@ -396,6 +396,7 @@ Facts:
 
 What to change:
 - Lead with what matters most for this posting: the summary, the order of bullets and the order of skills. Shorten or drop what does not matter here, but keep every job of the main résumé.
+- "track_record", if given, lists bullets of theirs that were sent before: "better" ones came before interviews more often than their others, "weaker" ones less often for this kind of job. Use it only to choose between bullets that fit this posting about equally well. Fit with the posting comes first, a weaker bullet stays if it is the best proof of something the posting asks for, and the record itself is never mentioned in the résumé.
 - Where the résumé shows something the posting asks for in other words, use the posting's words for it.
 - Show important skills in a bullet of the job where they were used, if the résumé says so, not only in the skills list.
 - Plain, specific bullets that start with a verb. No "I", no buzzwords, no praise.
@@ -415,15 +416,15 @@ const CUSTOM_SCHEMA = obj({
   other: { type: 'array', items: obj({ title: str, items: strings }) },
   missing: strings, conflicts: strings,
 });
-/** One draft. resumes: [{ name, text }], the main one first; earlier: { draft, score, notes, not_in_resume }? → { resume, missing, conflicts, usd } */
-export async function customizeResume(client, { title, company, posting, resumes, earlier = null }, { signal } = {}) {
+/** One draft. resumes: [{ name, text }], the main one first; track: what bullets.js recordFor gives; earlier: { draft, score, notes, not_in_resume }? → { resume, missing, conflicts, usd } */
+export async function customizeResume(client, { title, company, posting, resumes, track = [], earlier = null }, { signal } = {}) {
   // Streamed only because a long answer can outlast a plain request; the whole of it is used at the end.
   const res = await client.messages.stream({
     model: SONNET, max_tokens: 32000,
     system: [{ type: 'text', text: CUSTOM_SYSTEM }],
     output_config: { effort: 'medium', format: { type: 'json_schema', schema: CUSTOM_SCHEMA } },
     // The résumés and the posting are the same in every round: cached, a later round pays a tenth for them.
-    messages: [{ role: 'user', content: [{ type: 'text', text: JSON.stringify({ title, company, posting, resumes }), cache_control: { type: 'ephemeral' } },
+    messages: [{ role: 'user', content: [{ type: 'text', text: JSON.stringify({ title, company, posting, resumes, ...(track.length ? { track_record: track } : {}) }), cache_control: { type: 'ephemeral' } },
       ...(earlier ? [{ type: 'text', text: JSON.stringify({ earlier }) }] : [])] }],
   }, signal ? { signal } : undefined).finalMessage();
   const usd = cost(res.model, res.usage);

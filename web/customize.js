@@ -7,6 +7,7 @@
 // skill you do not list is taken out, and numbers, employers or schools that are new are pointed
 // out. When a posting asks for things you have not done, 90 is out of reach, and the box says so.
 
+import { trackRecord, recordFor, verdictFor, kindOf, bulletsOf } from './bullets.js';
 import { h, usd, fmtDay } from './dom.js';
 import { jobKey } from './tracker.js';
 import { matchSkills } from './workspace.js';
@@ -185,15 +186,18 @@ export function createCustomize(ctx) {
       const read = await readPdfs(S, claude, client);
       const { resumes, left } = gather(ctx.docs.sources().use);
       if (!resumes.length) throw new Error('None of your résumés could be read. Open 📄 Résumés & letters and add the text of one.');
+      const rec = trackRecord(ctx.tracker.data.jobs, ctx.docs.get), track = recordFor(rec, resumes.map((x) => x.text), title);
       const R = await fit({
         texts: resumes.map((x) => x.text), posting: S.posting,
-        write: (earlier) => claude.customizeResume(client, { title, company: companyName, posting: S.posting.slice(0, 60_000), resumes, earlier }, { signal: S.ctl.signal }),
+        write: (earlier) => claude.customizeResume(client, { title, company: companyName, posting: S.posting.slice(0, 60_000), resumes, track, earlier }, { signal: S.ctl.signal }),
         score: (x) => scan({ ...x, jobText, jobUrl: url ?? undefined, day }),
         onStep: (step) => { S.step = step; render(S); },
       });
       ctx.addSpend(R.usd);
       const doc = await ctx.docs.addFile(new File([R.file], fileName(R.resume, S.job), { type: DOCX }), 'resume', { forJob: S.key, score: R.score, resume: R.resume });
       R.usd += read.usd;
+      const said = bulletsOf({ resume: R.resume });
+      R.proven = track.length ? { n: said.filter((b) => { const g = rec.find(b); return g && verdictFor(rec, g, kindOf(title)) === 'better'; }).length, of: said.length } : null;
       Object.assign(S, { state: 'ready', R, doc, from: resumes.map((x) => x.name), left: [...left, ...read.failed] });
       ctx.tracker.open(S.job, 'resume');
       ctx.tracker.setDocs(S.key, { resume: doc.id });
@@ -253,6 +257,7 @@ export function createCustomize(ctx) {
           S.doc.resume ? h('p', { class: 'mut hint' }, 'Same words in both. Send the one the employer asks for; if they don’t say, Word is the one that was scored.') : null),
         R ? scoreLine(R) : null,
         S.R?.extra.length ? h('div', { class: 'cz-warn', role: 'note' }, h('strong', null, 'Check these before you send it. '), 'Your résumés do not say: ', S.R.extra.join('; '), '.') : null,
+        S.R?.proven?.n ? h('p', null, h('strong', null, `${S.R.proven.n} of its ${S.R.proven.of} bullets`), ` ${S.R.proven.n === 1 ? 'has' : 'have'} come before interviews more often than your others. See Applications → What works.`) : null,
         S.R?.conflicts.length ? h('div', { class: 'cz-warn', role: 'note' }, h('strong', null, 'Your résumés disagree. '), 'This one follows your main résumé. ', h('ul', null, S.R.conflicts.map((x) => h('li', null, x)))) : null,
         S.R && S.R.score !== null && S.R.score < TARGET ? h('p', null, `It stopped at ${S.R.score} after ${S.R.rounds} round${S.R.rounds === 1 ? '' : 's'}: going higher would mean claiming things your résumés do not show.`) : null,
         S.R?.missing.length ? h('p', null, h('strong', null, 'The posting asks for, and your résumés do not show: '), S.R.missing.slice(0, 12).join(', '), '. ', h('span', { class: 'mut' }, 'If you have done any of these, add it to one of your résumés and make a new one.')) : null,

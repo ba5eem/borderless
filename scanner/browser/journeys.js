@@ -880,6 +880,53 @@ journey('Customize résumé: one press, up to three scored rounds, as Word or PD
   clean(problems);
 });
 
+journey('what works: lines of the résumés sent, with what came back, and Customize résumé hears of it', async () => {
+  const doc = (id, text) => ({ id, name: id, kind: 'resume', type: 'text/plain', size: 0, text, textFrom: 'typed', addedAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z' });
+  const A = '- Built a Node.js billing API that handles 2 million invoices a month', B = '- Migrated 40 Jenkins pipelines to GitHub Actions for six teams', C = '- Mentored three junior engineers through their first year', D = '- Wrote the internal style guide for commit messages';
+  const documents = { a: doc('a', [A, C, D].join('\n')), b: doc('b', [B, C, D].join('\n')), pdf: { ...doc('pdf', ''), name: 'x.pdf' } };
+  const job = (k, resume, title, end) => [k, { key: k, title, companyName: `Co ${k}`, appliedAt: '2026-11-01T09:00:00Z', prepMs: 0, ...(end ? { outcome: end } : {}), events: [{ type: 'submitted', at: '2026-11-01T09:00:00Z' }, ...(end ? [{ type: end, at: '2026-11-20T09:00:00Z' }] : [])], ...(resume ? { docs: { resume } } : {}) }];
+  const jobs = Object.fromEntries([job('t', 'a', 'Backend Engineer', 'interview'), job('u', 'b', 'Backend Engineer', 'rejected'), job('v', 'b', 'DevOps Engineer', 'rejected'), job('w', 'b', 'DevOps Engineer', 'no_reply'), job('x', null, 'Backend Engineer'), job('y', 'pdf', 'Backend Engineer')]);
+  const kv = { ...RETURNING, documents, tracker: { jobs, opens: [], browse: {}, applyFix: { at: '2026-01-01', keys: [], done: true, ordered: true } }, settings: { keyMode: 'device', apiKey: 'sk-ant-test-0000' } };
+  const { page, context, problems } = await app({ kv });
+  await page.locator('button.area', { hasText: 'Applications' }).click();
+  await page.getByRole('tab', { name: 'What works' }).click();
+  const w = page.locator('.wk');
+  await w.getByText('4 applications: 1 interview, 2 not a fit, 1 no reply, 0 waiting').waitFor();
+  await w.getByText(/Not counted: 1 has no résumé attached, 1 uses a résumé with no text yet/).waitFor();
+  assert.equal(await w.locator('li').count(), 4);
+  assert.match(await w.locator('li').first().innerText(), /^Built a Node\.js billing API[^]*Better than your average · sent 1 time · 1 interview$/);
+  assert.equal(await w.getByText('Weaker so far').count(), 0, 'two rejections say nothing yet');
+  if (shots) await page.screenshot({ path: path.join(shots, 'works.png') });
+  await w.getByRole('combobox', { name: 'Kind of job' }).selectOption({ label: 'DevOps and platform (2)' });
+  await w.getByText('2 applications: 0 interviews, 1 not a fit, 1 no reply, 0 waiting').waitFor();
+  // The next résumé: the counts go along, employers' names do not.
+  const asked = [];
+  await context.route('https://api.anthropic.com/**', async (route) => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' } });
+    const b = route.request().postDataJSON();
+    if (!b.stream) return route.fulfill({ status: 500, body: '{}' });
+    asked.push(JSON.parse(b.messages[0].content[0].text));
+    return route.fulfill(claudeStreams({ ...JORDAN, conflicts: [], experience: [{ ...JORDAN.experience[0], bullets: [A.slice(2), C.slice(2)] }] }));
+  });
+  await page.locator('button.area', { hasText: 'Opportunities' }).click();
+  await page.getByRole('button', { name: 'Customize résumé' }).first().click();
+  const d = page.getByRole('dialog', { name: 'Customize résumé' });
+  const paste = d.getByRole('textbox', { name: 'The job description' }), ready = d.getByText('Your résumé is ready.');
+  await ready.or(paste).first().waitFor();
+  if (await paste.isVisible()) { await paste.fill('Requirements\n- Node.js'); await d.getByRole('button', { name: 'Customize my résumé' }).click(); }
+  await ready.waitFor({ timeout: 30_000 });
+  assert.deepEqual(asked[0].track_record, [{ bullet: A.slice(2), record: 'better', interviews: 1, answered: 1 }]);
+  await d.getByText('1 of its 2 bullets').waitFor();
+  clean(problems);
+  const phone = await app({ kv, width: 390, height: 844 });
+  await phone.page.locator('.tabbar [data-area=applications]').click();
+  await phone.page.getByRole('tab', { name: 'What works' }).click();
+  await phone.page.locator('.wk li').first().waitFor();
+  assert.ok(await phone.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'fits a phone');
+  if (shots) await phone.page.screenshot({ path: path.join(shots, 'works-phone.png') });
+  clean(phone.problems);
+});
+
 journey('applications timeline: a line for each, with what came back in words (#267)', async () => {
   const job = (k, events) => ({ key: k, title: `Role ${k}`, companyName: `Co ${k}`, appliedAt: events[0].at, events, prepMs: 0 });
   const tracker = { jobs: { a: { ...job('a', [{ type: 'submitted', at: '2026-10-01T09:00:00Z' }, { type: 'interview', at: '2026-10-12T09:00:00Z' }, { type: 'rejected', at: '2026-10-20T09:00:00Z' }]), outcome: 'rejected' }, b: job('b', [{ type: 'submitted', at: '2026-12-01T09:00:00Z' }]) }, opens: [], browse: {}, applyFix: { at: '2026-01-01', keys: [], done: true, ordered: true } };

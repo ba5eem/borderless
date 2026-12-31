@@ -18,6 +18,7 @@ import { MANUAL, OUTCOMES, OUTCOME_LABEL, DECISIONS, agoText, durText, localDay,
 import { jobActions } from './jobui.js';
 import { sourceInfo } from './sources.js';
 import { timelineView } from './timeline.js';
+import { recordView } from './bullets-ui.js';
 
 const DAY = 86400000;
 const ASK_HOURS = 24;
@@ -60,7 +61,7 @@ export function pendingAsks(T, now = Date.now()) {
 }
 
 export function createApplications({ tracker, companyName = (id) => id, selectCompany = () => {}, openPosting = null, openView = null, docs = null, openWork = null, companies = () => [] }) {
-  const Q = { tab: 'saved', showClosed: true, drawn: false };
+  const Q = { tab: 'saved', showClosed: true, drawn: false, record: { kind: null, more: false } };
   let A = { remindedDay: null };
   let undo = null; // { key, snapshot, title } after "Yes, I applied" from the note
   let hiddenSince = null;
@@ -190,9 +191,10 @@ export function createApplications({ tracker, companyName = (id) => id, selectCo
       h('div', { class: 'segs apps-tabs', role: 'tablist', 'aria-label': 'Applications' }, tabs.map(([k, l]) => h('button', { class: 'sg sm' + (Q.tab === k ? ' on' : '') + (k === 'due' && L.due.length ? ' due' : ''), type: 'button', role: 'tab', 'aria-selected': String(Q.tab === k),
         onclick: () => { Q.tab = k; render(); } }, l, h('span', { class: 'n' }, ` ${L[k].length}`))),
         h('button', { class: 'sg sm' + (timeline ? ' on' : ''), type: 'button', role: 'tab', 'aria-selected': String(timeline), title: 'A line for each application, from the day you applied to what came back', onclick: () => { Q.tab = 'timeline'; render(); } }, 'Timeline'),
+        docs ? h('button', { class: 'sg sm' + (Q.tab === 'works' ? ' on' : ''), type: 'button', role: 'tab', 'aria-selected': String(Q.tab === 'works'), title: 'The lines of the résumés you sent, with the interviews and rejections that followed', onclick: () => { Q.tab = 'works'; render(); } }, 'What works') : null,
         h('button', { class: 'sg sm add-btn', type: 'button', title: 'Enter a job you applied to outside Borderless, so its history is here too', onclick: () => addForm() }, '+ Add an application')),
       closed ? h('p', { class: 'mut apps-note' }, `${closed} marked not a fit. They stay in your records. `, h('button', { class: 'lk', type: 'button', onclick: () => { Q.showClosed = !Q.showClosed; render(); } }, Q.showClosed ? 'Hide them' : 'Show them')) : null,
-      timeline ? timelineView(L.submitted.map((x) => x.r), { nameOf, coOf: coName, animate: grow }) : list.length ? h('ul', { class: 'apps-list' }, list.map(row)) : h('p', { class: 'mut apps-empty' }, empty)].filter(Boolean));
+      Q.tab === 'works' ? recordView(tracker.data.jobs, docs.get, Q.record, { redraw: render, openDocs: () => docs.open() }) : timeline ? timelineView(L.submitted.map((x) => x.r), { nameOf, coOf: coName, animate: grow }) : list.length ? h('ul', { class: 'apps-list' }, list.map(row)) : h('p', { class: 'mut apps-empty' }, empty)].filter(Boolean));
     renderButton(L);
   }
 

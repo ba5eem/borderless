@@ -191,7 +191,7 @@ export function createDocuments({ tracker, getKey = () => '', addSpend = () => {
         saveButtons(d, 'sg sm'),
         h('button', { class: 'sg sm', type: 'button', 'aria-expanded': String(openId === d.id), onclick: () => { openId = openId === d.id ? null : d.id; render(); } }, d.text ? 'Text' : 'Add its text'),
         !d.text && isPdf && getKey() ? h('button', { class: 'sg sm', type: 'button', title: 'Sends the PDF to Anthropic with your own key and saves the text it reads (well under a cent for a résumé)', onclick: () => readPdf(d) }, '✦ Read with Claude') : null,
-        h('button', { class: 'lk', type: 'button', 'aria-label': `Remove ${d.name}`, onclick: () => { if (confirm(`Remove ${d.name} from this browser?${used ? ' The applications that used it stay, without it.' : ''}`)) remove(d.id); } }, 'Remove')),
+        h('button', { class: 'lk', type: 'button', 'aria-label': `Remove ${d.name}`, onclick: () => { if (confirm(`Remove ${d.name} from this browser?${used ? ' The applications that used it stay, without it, and its lines leave What works.' : ''}`)) remove(d.id); } }, 'Remove')),
       openId === d.id ? h('div', null, text, h('div', { class: 'row' }, h('button', { class: 'sg sm on', type: 'button', onclick: () => { note = 'Text saved.'; openId = null; patch(d.id, { text: tidy(text.value), textFrom: 'you' }); } }, 'Save text'),
         h('span', { class: 'mut hint' }, 'Used to compare with postings. The file itself does not change.'))) : null);
   }
