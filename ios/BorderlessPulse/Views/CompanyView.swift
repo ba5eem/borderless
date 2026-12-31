@@ -100,6 +100,16 @@ struct CompanyView: View {
                 Text("· \(c.conf ?? "unknown") confidence").font(T.sans(13)).foregroundStyle(T.mut)
                 Text("· " + (c.updated.map { String($0.prefix(7)) } ?? "undated")).font(T.mono(11.5)).foregroundStyle(T.mut).padding(.top, 1)
             }
+            if let s = c.startup {
+                HStack(alignment: .top, spacing: 6) {
+                    StartupMark(c: c).accessibilityHidden(true).padding(.top, 3)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(s.text)
+                        if let d = s.detail { Text(d).foregroundStyle(T.mut) }
+                        if let src = s.source, src.hasPrefix("http"), let u = URL(string: src) { Link("Source", destination: u).foregroundStyle(T.blue) }
+                    }
+                }.font(T.sans(12.5)).foregroundStyle(T.fg2)
+            }
             if let hq = c.hq { Text("HQ · " + [hq.city, hq.country].compactMap { $0 }.joined(separator: ", ")).font(T.sans(12.5)).foregroundStyle(T.mut) }
             if c.atsWarning {
                 HStack(alignment: .top, spacing: 8) {

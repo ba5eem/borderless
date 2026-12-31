@@ -78,7 +78,7 @@ final class Research {
                 let started = Date()
                 var stat: [String: Any] = ["ok": false, "results": 0, "ineligible": 0]
                 let searches = ticket.searchTerms.isEmpty ? Self.defaultSearches(profile) : ticket.searchTerms
-                let r = await search(ticket, searches: searches, livesIn: profile.livesIn, key: key)
+                let r = await search(ticket, searches: searches, livesIn: profile.livesIn.isEmpty ? profile.citizenship : profile.livesIn, key: key)
                 usd += r.usd
                 stat.merge(["inputTokens": r.usage[0], "outputTokens": r.usage[1], "cacheTokens": r.usage[2], "usd": r.usd, "model": r.model ?? Self.model]) { $1 }
                 if let err = r.error {
