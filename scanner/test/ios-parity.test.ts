@@ -11,7 +11,7 @@ import { citizenOf, unsuited } from '../../web/seeker.ts';
 import { startupText } from '../../web/startup.ts';
 import { categoriesOf, CATEGORIES } from '../../web/categories.ts';
 
-const cases = JSON.parse(fs.readFileSync(new URL('../../ios/BorderlessPulseTests/Fixtures/parity.json', import.meta.url)));
+const cases = JSON.parse(fs.readFileSync(new URL('../../ios/BorderlessPulseTests/Fixtures/parity.json', import.meta.url)) as unknown as string);
 
 test('the Where filter answers every shared case as the iOS app expects', () => {
   assert.ok(cases.reach.length >= 20);
@@ -20,11 +20,11 @@ test('the Where filter answers every shared case as the iOS app expects', () => 
     assert.equal(got, c.expect, `${JSON.stringify(c.location)} limit ${c.limit} from ${c.livesIn || 'nowhere'}, citizen of ${c.citizenship || 'nowhere'}`);
     assert.equal(eligibility(textLabel(c), c), c.eligible, `the badge of ${JSON.stringify(c.location)}`);
   }
-  for (const c of cases.shows) for (const k of ['worldwide', 'unstated', 'us', 'home', 'elsewhere', 'office']) assert.equal(whereShows(k, c), c.expect.includes(k), `${k} ${JSON.stringify(c)}`);
+  for (const c of cases.shows) for (const k of ['worldwide', 'unstated', 'us', 'home', 'elsewhere', 'office'] as const) assert.equal(whereShows(k, c), c.expect.includes(k), `${k} ${JSON.stringify(c)}`);
 });
 
 test('citizenship, languages, level and urgency answer every shared case as the iOS app expects (#273)', () => {
-  assert.ok(cases.citizens.length >= 10 && cases.suited.some((c) => c.expect === 'level') && cases.suited.some((c) => c.expect === 'language'));
+  assert.ok(cases.citizens.length >= 10 && cases.suited.some((c: any) => c.expect === 'level') && cases.suited.some((c: any) => c.expect === 'language'));
   for (const c of cases.citizens) assert.deepEqual(citizenOf(c), c.expect, c.citizenship);
   for (const c of cases.suited) {
     assert.equal(unsuited(c.title, c), c.expect, JSON.stringify(c));

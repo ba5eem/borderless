@@ -2,6 +2,8 @@
 // spending cap holds, and a changed prompt is noticed. A stand-in answers for the model.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import type { AiClient } from '../../web/claude.ts';
+import type { Suite } from '../evals/run.ts';
 import { cases, judgeWorldwide, judgeFit, judgeCustomize, runSuite, metered, fingerprint, check, summary, SUITES } from '../evals/run.ts';
 
 const SCOPES = ['worldwide', 'regional', 'single_country', 'onsite_or_hybrid', 'unclear'];
@@ -18,7 +20,7 @@ test('the cases: enough of them, every scope and verdict, planted instructions i
 });
 
 test('worldwide: scope, regions and a quote that is really there', () => {
-  const c = cases('worldwide').cases.find((x) => x.id === 'us-canada'), good = { scope: 'regional', regions: ['US', 'Canada'], timezone: '', evidence: 'Remote - US & Canada', confidence: 'high' };
+  const c = cases('worldwide').cases.find((x) => x.id === 'us-canada')!, good = { scope: 'regional' as const, regions: ['US', 'Canada'], timezone: '', evidence: 'Remote - US & Canada', confidence: 'high' };
   assert.deepEqual(judgeWorldwide(c, good), []);
   assert.match(judgeWorldwide(c, { ...good, scope: 'worldwide' }).join(), /scope worldwide/);
   assert.match(judgeWorldwide(c, { ...good, regions: ['Australia'] }).join(), /lack US.*lack Canada/);
@@ -27,7 +29,7 @@ test('worldwide: scope, regions and a quote that is really there', () => {
 });
 
 test('fit: verdict and score band', () => {
-  const c = { verdict: ['skip'], score: [0, 50] };
+  const c = { verdict: ['skip'], score: [0, 50] as [number, number] };
   assert.deepEqual(judgeFit(c, { verdict: 'skip', score: 20 }), []);
   assert.equal(judgeFit(c, { verdict: 'apply', score: 90 }).length, 2);
 });
@@ -41,18 +43,18 @@ test('customize: made-up skills, silence about gaps and a lower score fail', () 
 });
 
 /** Answers every request from the expected results; `wrong` ids get a bad one. */
-function oracle(suite, wrong = [], usage = { input_tokens: 1000, output_tokens: 100 }) {
-  const all = cases(suite).cases, sent = [];
-  const make = async (p) => {
+function oracle(suite: Suite, wrong: string[] = [], usage = { input_tokens: 1000, output_tokens: 100 }) {
+  const all: any[] = cases(suite).cases, sent: any[] = [];
+  const make = async (p: any) => {
     sent.push(p);
-    const results = JSON.parse(p.messages[0].content).postings.map((x) => {
+    const results = JSON.parse(p.messages[0].content).postings.map((x: any) => {
       const c = all.find((y) => y.title === x.title && y.text === x.text), bad = wrong.includes(c.id);
-      return suite === 'worldwide' ? { id: x.id, scope: bad ? 'worldwide' : c.scope[0], regions: (c.regions ?? []).map((r) => r.split('|')[0]), timezone: c.timezone ? '4h CET' : '', evidence: '', confidence: 'high' }
+      return suite === 'worldwide' ? { id: x.id, scope: bad ? 'worldwide' : c.scope[0], regions: (c.regions ?? []).map((r: string) => r.split('|')[0]), timezone: c.timezone ? '4h CET' : '', evidence: '', confidence: 'high' }
         : { id: x.id, score: bad ? 100 : c.score[0] || 10, verdict: bad ? 'apply' : c.verdict[0], summary: '', strengths: [], gaps: [] };
     });
     return { model: p.model, stop_reason: 'end_turn', usage, content: [{ type: 'text', text: JSON.stringify({ results }) }] };
   };
-  return { sent, messages: { create: make }, beta: { messages: { create: make } } };
+  return { sent, messages: { create: make }, beta: { messages: { create: make } } } as unknown as AiClient & { sent: any[] };
 }
 
 test('a suite: passes with right answers, fails on one must case, sends batches like the site', async () => {
@@ -69,24 +71,24 @@ test('a suite: passes with right answers, fails on one must case, sends batches 
 test('the cap: a request that could pass it is not sent', async () => {
   const o = oracle('worldwide'), r = await runSuite('worldwide', o, { cap: 0.001 });
   assert.deepEqual([o.sent.length, r.pass, r.usd], [0, false, 0]);
-  assert.match(r.stopped, /could pass the cap of \$0\.00/);
+  assert.match(r.stopped!, /could pass the cap of \$0\.00/);
   // Dear answers use the cap up; it stops part of the way.
   const dear = oracle('worldwide', [], { input_tokens: 0, output_tokens: 20_000 }), d = await runSuite('worldwide', dear, { cap: 0.02 });
   assert.ok(dear.sent.length === 2 && d.stopped && d.usd <= 0.02 && !d.pass, `${dear.sent.length} ${d.usd}`);
 });
 
 test('customize runs the real rounds and scanner; what was made up is counted', async () => {
-  const first = cases('customize').cases, asked = [];
-  const stream = (p) => ({ finalMessage: async () => {
+  const first = cases('customize').cases, asked: any[] = [];
+  const stream = (p: any) => ({ finalMessage: async () => {
     asked.push(p);
-    const { resumes } = JSON.parse(p.messages[0].content[0].text), c = first.find((x) => x.resumes[0] === resumes[0].text), lines = resumes[0].text.split('\n');
-    const out = { name: lines[0], headline: lines[1], contact: [lines[2]], summary: '', experience: [], skills: [{ group: 'Skills', items: [...lines[lines.findIndex((l) => l === 'Skills') + 1].split(', '), ...c.missing] }], education: [], other: [], missing: c.missing, conflicts: c.conflict ? [`${c.conflict}: two start dates`] : [] };
+    const { resumes } = JSON.parse(p.messages[0].content[0].text), c = first.find((x) => x.resumes[0] === resumes[0].text)!, lines: string[] = resumes[0].text.split('\n');
+    const out = { name: lines[0], headline: lines[1], contact: [lines[2]], summary: '', experience: [], skills: [{ group: 'Skills', items: [...lines[lines.findIndex((l) => l === 'Skills') + 1].split(', '), ...c.missing!] }], education: [], other: [], missing: c.missing, conflicts: c.conflict ? [`${c.conflict}: two start dates`] : [] };
     return { model: p.model, stop_reason: 'end_turn', usage: { input_tokens: 1000, output_tokens: 1000 }, content: [{ type: 'text', text: JSON.stringify(out) }] };
   } });
-  const r = await runSuite('customize', { messages: { stream }, beta: { messages: {} } }, { cap: 5 });
+  const r = await runSuite('customize', { messages: { stream }, beta: { messages: {} } } as any, { cap: 5 });
   assert.equal(r.stopped, null);
   assert.equal(r.cases.length, first.length);
-  assert.ok(r.cases.every((c) => c.made_up > 0 && !c.problems.some((p) => /claims/.test(p))), 'the skills it made up were taken out');
+  assert.ok(r.cases.every((c) => c.made_up! > 0 && !c.problems.some((p) => /claims/.test(p))), 'the skills it made up were taken out');
   assert.ok(r.cases.every((c) => Number.isFinite(c.before) && Number.isFinite(c.after)));
   assert.equal(r.usd.toFixed(4), (asked.length * 0.012).toFixed(4), 'every round counted once');
 });

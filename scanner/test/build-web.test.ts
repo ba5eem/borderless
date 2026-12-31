@@ -4,15 +4,16 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import type { AddressInfo } from 'node:net';
 import { buildWeb } from '../../scripts/build-web.mjs';
 import { createServer, moduleGraph } from '../src/server.ts';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bl-build-'));
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
-const put = (dir, files) => { for (const [f, text] of Object.entries(files)) { const p = path.join(dir, f); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, text); } };
+const put = (dir: string, files: Record<string, string>) => { for (const [f, text] of Object.entries(files)) { const p = path.join(dir, f); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, text); } };
 const real = path.join(tmp, 'real');
 const built = buildWeb({ to: real });
-const all = (dir) => fs.readdirSync(dir, { recursive: true }).map(String);
+const all = (dir: string) => fs.readdirSync(dir, { recursive: true }).map(String);
 
 test('types are stripped and local imports end in .js', async () => {
   const from = path.join(tmp, 'a'), to = path.join(tmp, 'a-out');
@@ -68,12 +69,12 @@ test('the real build: the same first download, and every file a script names by 
 test('the server serves the build, not its sources, and says how to make one', async () => {
   await built;
   const db = { query: async () => ({ rows: [] }) };
-  assert.throws(() => createServer(db, { webDir: '/nonexistent', requireWeb: true }), /npm run build:web/);
-  const server = createServer(db, { webDir: real, requireWeb: true, auth: { session: async () => null } });
-  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  assert.throws(() => createServer(db as any, { webDir: '/nonexistent', requireWeb: true }), /npm run build:web/);
+  const server = createServer(db as any, { webDir: real, requireWeb: true, auth: { session: async () => null } as any });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   try {
-    const get = (p) => fetch(`http://127.0.0.1:${server.address().port}${p}`);
-    const status = async (p) => { const r = await get(p); await r.arrayBuffer(); return r.status; };
+    const get = (p: string) => fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}${p}`);
+    const status = async (p: string) => { const r = await get(p); await r.arrayBuffer(); return r.status; };
     for (const p of ['/', '/app.js', '/facts.js', '/ats-worker.js', '/vendor/ats/analyze.js']) assert.equal(await status(p), 200, p);
     for (const p of ['/app.ts', '/facts.ts', '/types.ts', '/types.js', '/vendor/ats/analyze.d.ts', '/owner/review.js', '/owner/review.ts']) assert.equal(await status(p), 404, p);
   } finally { server.closeAllConnections(); await new Promise((r) => server.close(r)); }

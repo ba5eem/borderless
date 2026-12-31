@@ -9,8 +9,6 @@
     "allowImportingTsExtensions": true,
     "verbatimModuleSyntax": true,
     "erasableSyntaxOnly": true,
-    "allowJs": true,
-    "checkJs": false,
     "skipLibCheck": true,
     "typeRoots": ["scanner/node_modules/@types"]
   }

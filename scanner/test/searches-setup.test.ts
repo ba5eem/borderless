@@ -1,5 +1,5 @@
-// Saved searches (web/searches.js, #151), first-visit setup and free preferences (web/setup.js,
-// web/prefs.js, #148), and how backups carry them (web/backup.js).
+// Saved searches (web/searches.ts, #151), first-visit setup and free preferences (web/setup.ts,
+// web/prefs.ts, #148), and how backups carry them (web/backup.ts).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -19,7 +19,7 @@ test('a search stores only the filters that differ, and sets every key it names'
   const { filters, missing } = resolveFilters(saved, FILTERS);
   assert.deepEqual(filters, { ...FILTERS, ...saved });
   assert.deepEqual(missing, []);
-  assert.ok(sameFilters({ ...FILTERS, ...saved, view: 'matrix' }, saved, FILTERS), 'view and layout are not part of a search');
+  assert.ok(sameFilters({ ...FILTERS, ...saved, view: 'matrix' } as any, saved, FILTERS), 'view and layout are not part of a search');
   assert.ok(!sameFilters({ ...FILTERS, ...saved, fHiring: false }, saved, FILTERS));
   assert.deepEqual(SEARCH_KEYS, Object.keys(FILTERS));
 });
@@ -77,5 +77,5 @@ test('backups carry saved searches: counted, checked and merged by id', () => {
   // A version 1 or 2 file without saved searches still restores.
   assert.equal(validateBackup({ format: 'borderless-backup', version: 1, kv: {} }).ok, true);
   const row = summarize({ kv: file }).find(([k]) => k === 'savedSearches');
-  assert.equal(row[2], 2);
+  assert.equal(row![2], 2);
 });

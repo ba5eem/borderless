@@ -13,10 +13,14 @@ import { applyBoardScan } from '../src/scan.ts';
 import { applyEdits, withOwnerCheck, loadEdits } from '../src/catalog.ts';
 import crypto from 'node:crypto';
 import net from 'node:net';
+import type { Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { EventEmitter } from 'node:events';
 import { createServer, health, readJson } from '../src/server.ts';
 import { createAuth, rateLimiter, readCookie, sessionCookie } from '../src/auth.ts';
 import { createAdmin, newCompanyRecord, slug, cleanLabel, BadInput } from '../src/admin.ts';
+import type { Admin } from '../src/admin.ts';
+import type { Pool, SeedCompany, JobBoards } from '../src/types.ts';
 
 // ---------- unit ----------
 
@@ -26,8 +30,8 @@ test('slugs and new company records', () => {
   const r = newCompanyRecord({ name: 'New Co', website: 'https://new.test', jobs_url: 'https://boards.greenhouse.io/newco' }, '2026-12-16');
   assert.equal(r.id, 'new-co');
   assert.equal(r.careers.careers_url, 'https://boards.greenhouse.io/newco');
-  assert.equal(r.worldwide_hiring.status, 'requires_verification');
-  assert.equal(r.worldwide_hiring.confidence, 'unverified');
+  assert.equal(r.worldwide_hiring!.status, 'requires_verification');
+  assert.equal(r.worldwide_hiring!.confidence, 'unverified');
   assert.equal(r.added_by_owner, '2026-12-16');
   assert.throws(() => newCompanyRecord({ name: 'X', website: 'javascript:alert(1)' }, 'd'), BadInput);
   assert.throws(() => newCompanyRecord({ name: '', website: 'https://x.test' }, 'd'), BadInput);
@@ -56,16 +60,16 @@ test('owner edits apply on top of the seed lists', () => {
   const m = applyEdits(seed, boards, edits);
   assert.deepEqual(m.companies.map((c) => c.id), ['a', 'b', 'c']);
   const a = m.companies[0];
-  assert.equal(a.worldwide_hiring.status, 'source_verified_worldwide');
-  assert.equal(a.worldwide_hiring.borderless_verified_on, '2026-12-16');
-  assert.equal(a.worldwide_hiring.evidence[0].url, 'https://a.test/careers');
-  assert.equal(a.worldwide_hiring.evidence[1].url, 'https://list.test', 'old evidence is kept after the new');
-  assert.equal(a.worldwide_hiring.owner_check.previous_status, 'requires_verification');
+  assert.equal(a.worldwide_hiring!.status, 'source_verified_worldwide');
+  assert.equal(a.worldwide_hiring!.borderless_verified_on, '2026-12-16');
+  assert.equal(a.worldwide_hiring!.evidence![0].url, 'https://a.test/careers');
+  assert.equal(a.worldwide_hiring!.evidence![1].url, 'https://list.test', 'old evidence is kept after the new');
+  assert.equal(a.worldwide_hiring!.owner_check!.previous_status, 'requires_verification');
   assert.deepEqual(a.data_quality_flags, ['website_uses_http'], 'flags about the old evidence go');
   assert.deepEqual(m.removed, ['b']);
   assert.equal(m.jobBoards.b.checked_on, '2026-12-20', 'a newer weekly re-check wins over an older owner check');
-  assert.equal(m.jobBoards.c.boards[0].token, 'c');
-  assert.equal(withOwnerCheck({ id: 'x' }, { status: 'likely_region_restricted', confidence: 'low', on: 'd' }).worldwide_hiring.evidence.length, 0);
+  assert.equal(m.jobBoards.c.boards![0].token, 'c');
+  assert.equal(withOwnerCheck({ id: 'x' } as SeedCompany, { status: 'likely_region_restricted', confidence: 'low', on: 'd' }).worldwide_hiring!.evidence!.length, 0);
 });
 
 test('rate limiter, cookies', () => {
@@ -87,21 +91,21 @@ const url = process.env.DATABASE_URL;
 const skip = url ? false : 'DATABASE_URL not set';
 const dbName = `borderless_ownertest_${process.pid}`;
 const OWNER = 'Owner@Example.test';
-let pgAdmin, db, server, base, mail, scans, seed, jobBoards, admin, webDir;
+let pgAdmin: pg.Client, db: Pool, server: Server, base: string, mail: { to: string; code: string }[], scans: any[], seed: SeedCompany[], jobBoards: JobBoards, admin: Admin & { releaseScan?: () => void }, webDir: string;
 
-const job = (id, extra = {}) => ({ externalId: id, title: `Engineer ${id}`, url: `https://jobs.test/${id}`, location: 'Remote', departments: [], workplace: 'remote', description: `About ${id}`, postedAt: null, raw: {}, ...extra });
-const call = async (method, p, { body, cookie, origin = base, headers = {} } = {}) => {
-  const h = { ...headers };
+const job = (id: string, extra = {}) => ({ externalId: id, title: `Engineer ${id}`, url: `https://jobs.test/${id}`, location: 'Remote', departments: [], workplace: 'remote' as const, description: `About ${id}`, postedAt: null, raw: {}, ...extra });
+const call = async (method: string, p: string, { body, cookie, origin = base, headers = {} }: { body?: unknown; cookie?: string; origin?: string | null; headers?: Record<string, string> } = {}) => {
+  const h: Record<string, string> = { ...headers };
   if (body !== undefined) h['content-type'] = 'application/json';
   if (origin) h.origin = origin;
   if (cookie) h.cookie = cookie;
   const r = await fetch(base + p, { method, headers: h, body: body === undefined ? undefined : JSON.stringify(body) });
   const text = await r.text();
-  let json = null;
+  let json: any = null;
   try { json = JSON.parse(text); } catch { /* not json */ }
   return { status: r.status, headers: r.headers, json, text };
 };
-const lastCode = () => mail.at(-1)?.code;
+const lastCode = () => mail.at(-1)?.code as string;
 
 async function signIn() {
   // Each test signs in afresh, without waiting for the codes of the one before.
@@ -109,7 +113,7 @@ async function signIn() {
   await call('POST', '/api/auth/request', { body: { email: OWNER } });
   const r = await call('POST', '/api/auth/verify', { body: { email: OWNER, code: lastCode() } });
   assert.equal(r.status, 200);
-  return r.headers.get('set-cookie').split(';')[0];
+  return r.headers.get('set-cookie')!.split(';')[0];
 }
 
 before(async () => {
@@ -117,7 +121,7 @@ before(async () => {
   pgAdmin = new pg.Client({ connectionString: url });
   await pgAdmin.connect();
   await pgAdmin.query(`CREATE DATABASE ${dbName}`);
-  const u = new URL(url);
+  const u = new URL(url!);
   u.pathname = `/${dbName}`;
   db = connect(u.toString());
   await migrate(db);
@@ -126,7 +130,7 @@ before(async () => {
     { id: 'beta', name: 'Beta', website: 'https://beta.test', worldwide_hiring: { status: 'source_verified_worldwide', confidence: 'low' } },
   ];
   jobBoards = { acme: { checked_on: '2026-12-15', boards: [{ platform: 'greenhouse', token: 'acme' }] }, beta: { checked_on: '2026-12-15', boards: [{ platform: 'lever', token: 'beta' }] } };
-  const sync = async (d) => { const m = applyEdits(seed, jobBoards, await loadEdits(d)); return syncCatalog(d, m.companies, m.jobBoards, { removed: m.removed }); };
+  const sync = async (d: Pool) => { const m = applyEdits(seed, jobBoards, await loadEdits(d)); return syncCatalog(d, m.companies, m.jobBoards, { removed: m.removed }); };
   await sync(db);
   const boardId = (await db.query(`SELECT id FROM boards WHERE token = 'acme'`)).rows[0].id;
   const { rows: [r] } = await db.query(`INSERT INTO scan_runs (day, status, finished_at) VALUES ('2026-12-15', 'done', now()) RETURNING id`);
@@ -134,13 +138,13 @@ before(async () => {
 
   mail = [];
   scans = [];
-  let release;
+  let release: ((v?: unknown) => void) | undefined;
   const auth = createAuth(db, { ownerEmail: OWNER, mailer: async (m) => { mail.push(m); }, log: () => {} });
   admin = createAdmin(db, {
     seed: () => seed,
     sync,
     log: () => {},
-    discover: async (c) => ({ boards: [{ platform: 'ashby', token: c.id, foundVia: 'jobs_url', jobs: 3 }], page: null, guesses: [], errors: [] }),
+    discover: async (c) => ({ boards: [{ platform: 'ashby', token: c.id, foundVia: 'jobs_url', jobs: 3 }], page: null, guesses: [], errors: [] }) as any,
     // A scan that waits until the test lets it finish, so "busy" can be seen.
     scan: async (d, opts) => {
       scans.push(opts);
@@ -155,8 +159,8 @@ before(async () => {
   fs.mkdirSync(path.join(webDir, 'owner'));
   fs.writeFileSync(path.join(webDir, 'owner', 'tool.js'), 'export const secret = 1;');
   server = createServer(db, { webDir, auth, admin, authLimit: rateLimiter({ limit: 1000, windowMs: 60_000 }) });
-  await new Promise((res) => server.listen(0, '127.0.0.1', res));
-  base = `http://127.0.0.1:${server.address().port}`;
+  await new Promise((res) => server.listen(0, '127.0.0.1', res as () => void));
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
 
 after(async () => {
@@ -189,7 +193,7 @@ test('a code works once; five wrong tries cancel it', { skip }, async () => {
   const ok = await call('POST', '/api/auth/verify', { body: { email: OWNER, code: second } });
   assert.equal(ok.status, 200);
   const sc = ok.headers.get('set-cookie');
-  for (const part of ['__Host-borderless=', 'HttpOnly', 'SameSite=Strict', 'Secure']) assert.ok(sc.includes(part), part);
+  for (const part of ['__Host-borderless=', 'HttpOnly', 'SameSite=Strict', 'Secure']) assert.ok(sc!.includes(part), part);
   assert.equal((await call('POST', '/api/auth/verify', { body: { email: OWNER, code: second } })).status, 400, 'single use');
 
   await call('POST', '/api/auth/request', { body: { email: OWNER } });
@@ -199,10 +203,10 @@ test('a code works once; five wrong tries cancel it', { skip }, async () => {
   assert.equal((await call('POST', '/api/auth/verify', { body: { email: OWNER, code: third } })).status, 400, 'cancelled after five wrong tries');
 });
 
-const ago = (min) => db.query(`UPDATE login_codes SET created_at = created_at - make_interval(mins => $1), sent_at = sent_at - make_interval(mins => $1), expires_at = expires_at - make_interval(mins => $1)`, [min]);
+const ago = (min: number) => db.query(`UPDATE login_codes SET created_at = created_at - make_interval(mins => $1), sent_at = sent_at - make_interval(mins => $1), expires_at = expires_at - make_interval(mins => $1)`, [min]);
 const ask = async () => { await call('POST', '/api/auth/request', { body: { email: OWNER } }); await new Promise((r) => setImmediate(r)); };
-const tryCode = async (code) => (await call('POST', '/api/auth/verify', { body: { email: OWNER, code } })).status;
-const wrongFor = (code) => String((Number(code) + 1) % 1_000_000).padStart(6, '0');
+const tryCode = async (code: string) => (await call('POST', '/api/auth/verify', { body: { email: OWNER, code } })).status;
+const wrongFor = (code: string) => String((Number(code) + 1) % 1_000_000).padStart(6, '0');
 
 test('codes expire', { skip }, async () => {
   await db.query('DELETE FROM login_codes');
@@ -246,7 +250,7 @@ test('a server that restarted replaces the code it can no longer send again', { 
   await db.query('DELETE FROM login_codes');
   await ask();
   await ago(2);
-  const sent = [], restarted = createAuth(db, { ownerEmail: OWNER, mailer: async (m) => { sent.push(m.code); }, log: () => {} });
+  const sent: string[] = [], restarted = createAuth(db, { ownerEmail: OWNER, mailer: async (m) => { sent.push(m.code); }, log: () => {} });
   await (await restarted.requestCode(OWNER)).delivery;
   assert.equal(sent.length, 1);
   assert.equal(await tryCode(sent[0]), 200);
@@ -284,10 +288,10 @@ test('the rate limiter holds a fixed number of keys, and drops old ones without 
 test('a wrong address does the same work as the owner’s, and uses up none of the tries (#308)', { skip }, async () => {
   await db.query('DELETE FROM login_codes');
   await call('POST', '/api/auth/request', { body: { email: OWNER } });
-  const queries = async (email, code) => {
-    const seen = [];
-    const spy = { query: (...a) => db.query(...a), connect: async () => { const c = await db.connect(); return { query: (q, a) => { seen.push(String(q).trim().split(/\s+/).slice(0, 4).join(' ')); return c.query(q, a); }, release: () => c.release() }; } };
-    assert.equal(await createAuth(spy, { ownerEmail: OWNER, mailer: async () => {} }).verifyCode(email, code), null);
+  const queries = async (email: string, code: string) => {
+    const seen: string[] = [];
+    const spy = { query: (...a: [any]) => db.query(...a), connect: async () => { const c = await db.connect(); return { query: (q: any, a: any) => { seen.push(String(q).trim().split(/\s+/).slice(0, 4).join(' ')); return c.query(q, a); }, release: () => c.release() }; } };
+    assert.equal(await createAuth(spy as unknown as Pool, { ownerEmail: OWNER, mailer: async () => {} }).verifyCode(email, code), null);
     return seen;
   };
   const code = lastCode(), wrong = code === '000000' ? '111111' : '000000';
@@ -304,8 +308,8 @@ test('each user sees only their own sessions; a big body is for the owner alone 
   const token = crypto.randomBytes(32).toString('base64url');
   await db.query(`INSERT INTO sessions (token_hash, expires_at, agent, user_id) VALUES ($1, now() + interval '1 day', 'Theirs', $2)`, [crypto.createHash('sha256').update(token).digest('hex'), u.id]);
   const member = `__Host-borderless=${token}`;
-  assert.deepEqual((await call('GET', '/api/auth/me', { cookie: member })).json.sessions.map((s) => s.agent), ['Theirs']);
-  assert.ok((await call('GET', '/api/auth/me', { cookie: owner })).json.sessions.every((s) => s.agent !== 'Theirs'));
+  assert.deepEqual((await call('GET', '/api/auth/me', { cookie: member })).json.sessions.map((s: any) => s.agent), ['Theirs']);
+  assert.ok((await call('GET', '/api/auth/me', { cookie: owner })).json.sessions.every((s: any) => s.agent !== 'Theirs'));
   const big = { labels: [], pad: 'x'.repeat(100_000) };
   assert.equal((await call('POST', '/api/admin/labels', { body: big })).status, 413);
   assert.equal((await call('POST', '/api/admin/labels', { body: big, cookie: member })).status, 413);
@@ -314,9 +318,9 @@ test('each user sees only their own sessions; a big body is for the owner alone 
 });
 
 /** A raw request, for bodies fetch would not send. → what came back and when the server hung up */
-function raw(head, body, { leave = false } = {}) {
-  return new Promise((resolve, reject) => {
-    const s = net.connect(new URL(base).port, '127.0.0.1');
+function raw(head: string, body: string, { leave = false } = {}) {
+  return new Promise<{ text: string; ms: number }>((resolve, reject) => {
+    const s = net.connect(new URL(base).port as unknown as number, '127.0.0.1');
     const at = Date.now();
     let text = '';
     s.on('data', (d) => { text += d; });
@@ -336,7 +340,7 @@ test('a body that is too large is answered, then cut off; one that stops halfway
   assert.match((await raw('transfer-encoding: chunked', `${chunk.length.toString(16)}\r\n${chunk}\r\n`)).text, /^HTTP\/1\.1 413 /);
 
   const req = Object.assign(new EventEmitter(), { headers: { 'content-type': 'application/json' } });
-  const read = readJson(req, 100);
+  const read = readJson(req as any, 100);
   req.emit('data', Buffer.from('{"a"'));
   req.emit('close');
   await assert.rejects(read, /cut off/);
@@ -346,9 +350,9 @@ test('a body that is too large is answered, then cut off; one that stops halfway
 
 test('an answer that cannot be sent does not stop the server (#311)', { skip }, async (t) => {
   t.mock.method(console, 'error', () => {});
-  const broken = createServer(db, { webDir, auth: { session: async () => ({ role: 'member' }), listSessions: async () => [1n], configured: true }, admin });
-  await new Promise((r) => broken.listen(0, '127.0.0.1', r));
-  const at = `http://127.0.0.1:${broken.address().port}`;
+  const broken = createServer(db, { webDir, auth: { session: async () => ({ role: 'member' }), listSessions: async () => [1n], configured: true } as any, admin });
+  await new Promise((r) => broken.listen(0, '127.0.0.1', r as () => void));
+  const at = `http://127.0.0.1:${(broken.address() as AddressInfo).port}`;
   const r = await fetch(`${at}/api/auth/me`, { headers: { connection: 'close' } });
   assert.equal(r.status, 500, 'JSON cannot hold a BigInt');
   assert.equal((await fetch(`${at}/api/build`, { headers: { connection: 'close' } })).status, 200);
@@ -379,7 +383,7 @@ test('admin needs a session; sign out ends it; sign out everywhere ends all', { 
   assert.ok(me.json.sessions.length >= 2);
   assert.equal((await call('GET', '/api/admin/overview', { cookie: a })).status, 200);
   const out = await call('POST', '/api/auth/signout', { cookie: a, body: {} });
-  assert.match(out.headers.get('set-cookie'), /Max-Age=0/);
+  assert.match(out.headers.get('set-cookie')!, /Max-Age=0/);
   assert.equal((await call('GET', '/api/admin/overview', { cookie: a })).status, 401);
   assert.equal((await call('GET', '/api/admin/overview', { cookie: b })).status, 200);
   await call('POST', '/api/auth/signout-everywhere', { cookie: b, body: {} });
@@ -398,7 +402,7 @@ test('owner-only files exist only for a signed-in owner, however the URL is spel
   const c = await signIn();
   const ok = await call('GET', '/owner/tool.js', { cookie: c });
   assert.equal(ok.status, 200);
-  assert.match(ok.headers.get('cache-control'), /private, no-store/);
+  assert.match(ok.headers.get('cache-control')!, /private, no-store/);
   assert.equal((await call('GET', '/')).status, 200, 'public files still served');
 });
 
@@ -410,10 +414,10 @@ test('add a company: it is checked, synced, scanned and shown; duplicates are re
   // Wait for the background check.
   for (let i = 0; i < 50 && (await call('GET', '/api/admin/overview', { cookie: c })).json.checks['gamma-labs']?.state !== 'done'; i++) await new Promise((res) => setTimeout(res, 20));
   const pulse = (await call('GET', '/api/pulse')).json;
-  const g = pulse.companies.find((x) => x.id === 'gamma-labs');
+  const g = pulse.companies.find((x: any) => x.id === 'gamma-labs');
   assert.ok(g, 'shown in Pulse');
   assert.equal(g.addedByOwner !== null, true);
-  assert.deepEqual(g.boards.map((b) => `${b.platform}:${b.token}`), ['ashby:gamma-labs']);
+  assert.deepEqual(g.boards.map((b: any) => `${b.platform}:${b.token}`), ['ashby:gamma-labs']);
   assert.deepEqual(scans.at(-1), { only: ['gamma-labs'], concurrency: 4, startedBy: 'owner', log: scans.at(-1).log });
   assert.equal((await call('POST', '/api/admin/companies', { cookie: c, body: { name: 'Gamma labs', website: 'https://gamma.test' } })).status, 409);
   assert.equal((await call('POST', '/api/admin/companies', { cookie: c, body: { name: 'Acme', website: 'https://acme.test' } })).status, 409);
@@ -423,12 +427,12 @@ test('add a company: it is checked, synced, scanned and shown; duplicates are re
 test('remove hides a company and stops its board; restore brings it back', { skip }, async () => {
   const c = await signIn();
   assert.equal((await call('POST', '/api/admin/companies/beta/remove', { cookie: c, body: { reason: 'not worldwide' } })).status, 200);
-  assert.equal((await call('GET', '/api/pulse')).json.companies.some((x) => x.id === 'beta'), false);
+  assert.equal((await call('GET', '/api/pulse')).json.companies.some((x: any) => x.id === 'beta'), false);
   assert.equal((await call('GET', '/api/companies/beta')).status, 404);
   assert.equal((await db.query(`SELECT active FROM boards WHERE token = 'beta'`)).rows[0].active, false);
   assert.ok((await db.query(`SELECT removed_at FROM companies WHERE id = 'beta'`)).rows[0].removed_at, 'kept, marked removed');
   assert.equal((await call('POST', '/api/admin/companies/beta/restore', { cookie: c, body: {} })).status, 200);
-  assert.equal((await call('GET', '/api/pulse')).json.companies.some((x) => x.id === 'beta'), true);
+  assert.equal((await call('GET', '/api/pulse')).json.companies.some((x: any) => x.id === 'beta'), true);
   assert.equal((await db.query(`SELECT active FROM boards WHERE token = 'beta'`)).rows[0].active, true);
   assert.equal((await call('POST', '/api/admin/companies/beta/restore', { cookie: c, body: {} })).status, 404);
   assert.equal((await call('POST', '/api/admin/companies/nope/remove', { cookie: c, body: {} })).status, 404);
@@ -439,7 +443,7 @@ test('the owner corrects a company worldwide status, and can undo it', { skip },
   assert.equal((await call('POST', '/api/admin/companies/acme/worldwide', { cookie: c, body: { status: 'source_verified_worldwide', confidence: 'high' } })).status, 400, 'high needs evidence');
   const r = await call('POST', '/api/admin/companies/acme/worldwide', { cookie: c, body: { status: 'source_verified_worldwide', confidence: 'high', evidence_url: 'https://acme.test/careers', quote: 'Hire from anywhere', note: 'Careers page, checked' } });
   assert.equal(r.status, 200);
-  let acme = (await call('GET', '/api/pulse')).json.companies.find((x) => x.id === 'acme');
+  let acme = (await call('GET', '/api/pulse')).json.companies.find((x: any) => x.id === 'acme');
   assert.equal(acme.status, 'source_verified_worldwide');
   assert.equal(acme.conf, 'high');
   assert.equal(acme.ev, 'https://acme.test/careers');
@@ -447,7 +451,7 @@ test('the owner corrects a company worldwide status, and can undo it', { skip },
   assert.ok(acme.ownerCheck.on);
   assert.deepEqual(acme.flags, []);
   assert.equal((await call('POST', '/api/admin/companies/acme/worldwide-clear', { cookie: c, body: {} })).status, 200);
-  acme = (await call('GET', '/api/pulse')).json.companies.find((x) => x.id === 'acme');
+  acme = (await call('GET', '/api/pulse')).json.companies.find((x: any) => x.id === 'acme');
   assert.equal(acme.status, 'requires_verification');
   assert.equal(acme.ownerCheck, null);
 });
@@ -456,7 +460,7 @@ test('label write-back: current checks are saved and served; stale ones skipped;
   const c = await signIn();
   const { rows } = await db.query(`SELECT id, left(content_hash, 16) AS hash FROM postings ORDER BY id`);
   const [p1, p2] = rows;
-  const label = (scope) => ({ scope, regions: [], timezone: '', evidence: 'Work from anywhere', confidence: 'high' });
+  const label = (scope: string) => ({ scope, regions: [], timezone: '', evidence: 'Work from anywhere', confidence: 'high' });
   const save = await call('POST', '/api/admin/labels', { cookie: c, body: { labels: [
     { id: p1.id, hash: p1.hash, promptVersion: 'ww-1', model: 'claude-haiku-5-5', result: label('worldwide') },
     { id: p2.id, hash: '0000000000000000', promptVersion: 'ww-1', model: 'claude-haiku-5-5', result: label('worldwide') },
@@ -489,7 +493,7 @@ test('rescan runs in the background, one at a time; partial scans do not count f
   assert.equal((await call('POST', '/api/admin/rescan', { cookie: c, body: { company: 'acme' } })).status, 409, 'busy');
   const o = (await call('GET', '/api/admin/overview', { cookie: c })).json;
   assert.equal(o.job.kind, 'rescan');
-  admin.releaseScan();
+  admin.releaseScan!();
   for (let i = 0; i < 50 && (await call('GET', '/api/admin/overview', { cookie: c })).json.job; i++) await new Promise((res) => setTimeout(res, 10));
   // Asked while nothing is running: during a scan the answer is "busy", whatever the company.
   assert.equal((await call('POST', '/api/admin/rescan', { cookie: c, body: { company: 'nope' } })).status, 404);
@@ -499,7 +503,7 @@ test('rescan runs in the background, one at a time; partial scans do not count f
   await db.query(`UPDATE scan_runs SET finished_at = now() - interval '3 days' WHERE only_companies IS NULL`);
   const h = await health(db);
   assert.equal(h.status, 'failing');
-  const log = (await call('GET', '/api/admin/overview', { cookie: c })).json.log.map((x) => x.action);
+  const log = (await call('GET', '/api/admin/overview', { cookie: c })).json.log.map((x: any) => x.action);
   for (const a of ['rescan', 'add_company', 'remove_company', 'restore_company', 'set_worldwide', 'label_posting']) assert.ok(log.includes(a), a);
 });
 
@@ -528,12 +532,12 @@ test('concurrent requests send one code, and https rejects http origin', { skip 
 });
 
 test('a re-check is refused while the same company is still scanning', { skip }, async () => {
-  let release;
+  let release!: (v?: unknown) => void;
   const slow = createAdmin(db, {
     seed: () => seed,
     sync: async () => {},
     log: () => {},
-    discover: async (c) => ({ boards: [{ platform: 'ashby', token: c.id, foundVia: 'jobs_url', jobs: 1 }], page: null, guesses: [], errors: [] }),
+    discover: async (c) => ({ boards: [{ platform: 'ashby', token: c.id, foundVia: 'jobs_url', jobs: 1 }], page: null, guesses: [], errors: [] }) as any,
     scan: async () => { await new Promise((res) => { release = res; }); return { boards: 1 }; },
   });
   const first = await slow.recheck('gamma-labs');

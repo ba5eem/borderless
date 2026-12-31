@@ -5,20 +5,20 @@ import assert from 'node:assert/strict';
 import { jobFacts, remoteLimit, yearsAsked, seniorityOf, salaryOf, employmentOf, salaryText } from '../../web/facts.ts';
 
 test('remote limited to a country by the description (Kake) or the location field', () => {
-  const kake = remoteLimit({ location: 'Remote', description: 'About the role\nLocation: Remote within the United States.\nWe build tools.' });
+  const kake = remoteLimit({ location: 'Remote', description: 'About the role\nLocation: Remote within the United States.\nWe build tools.' })!;
   assert.equal(kake.scope, 'country');
   assert.equal(kake.where, 'United States');
   assert.match(kake.quote, /Remote within the United States/);
-  assert.equal(remoteLimit({ location: 'Massachusetts Remote' }).where, 'United States');
-  assert.equal(remoteLimit({ location: 'Remote - US' }).where, 'United States');
-  assert.equal(remoteLimit({ location: 'Philippines Remote' }).where, 'Philippines');
-  assert.equal(remoteLimit({ location: 'Bengaluru' }).where, 'India');
-  assert.equal(remoteLimit({ location: 'Remote - EMEA' }).scope, 'region');
-  assert.equal(remoteLimit({ location: 'Remote - US; Remote - Canada' }).scope, 'region');
-  assert.equal(remoteLimit({ location: 'Remote', description: 'You must be located in Canada to apply.' }).where, 'Canada');
-  assert.equal(remoteLimit({ location: 'Remote', description: 'Candidates must be legally authorized to work in the US.' }).where, 'United States');
-  assert.equal(remoteLimit({ location: 'Remote', description: 'We are hiring US-based candidates only.' }).where, 'United States');
-  assert.equal(remoteLimit({ location: 'Remote', description: 'Remote in Latin America, any country.' }).where, 'LATAM', 'a region, even with any country in it');
+  assert.equal(remoteLimit({ location: 'Massachusetts Remote' })!.where, 'United States');
+  assert.equal(remoteLimit({ location: 'Remote - US' })!.where, 'United States');
+  assert.equal(remoteLimit({ location: 'Philippines Remote' })!.where, 'Philippines');
+  assert.equal(remoteLimit({ location: 'Bengaluru' })!.where, 'India');
+  assert.equal(remoteLimit({ location: 'Remote - EMEA' })!.scope, 'region');
+  assert.equal(remoteLimit({ location: 'Remote - US; Remote - Canada' })!.scope, 'region');
+  assert.equal(remoteLimit({ location: 'Remote', description: 'You must be located in Canada to apply.' })!.where, 'Canada');
+  assert.equal(remoteLimit({ location: 'Remote', description: 'Candidates must be legally authorized to work in the US.' })!.where, 'United States');
+  assert.equal(remoteLimit({ location: 'Remote', description: 'We are hiring US-based candidates only.' })!.where, 'United States');
+  assert.equal(remoteLimit({ location: 'Remote', description: 'Remote in Latin America, any country.' })!.where, 'LATAM', 'a region, even with any country in it');
 });
 
 test('worldwide roles and plain text are not limited', () => {
@@ -76,13 +76,13 @@ test('employment type and the whole fact set', () => {
   const f = jobFacts({ title: 'Senior Data Engineer', location: 'Remote', description: 'Remote within the United States. 5+ years of experience. $150,000 - $180,000. Full-time.' });
   assert.equal(f.years, 5);
   assert.equal(f.seniority, 'senior');
-  assert.equal(f.salary.min, 150000);
+  assert.equal(f.salary!.min, 150000);
   assert.equal(f.type, 'full_time');
-  assert.equal(f.limit.where, 'United States');
+  assert.equal(f.limit!.where, 'United States');
 });
 
 test('regions are not the United States, and a state or province says which city (#240)', () => {
-  const where = (location) => remoteLimit({ location })?.where ?? null;
+  const where = (location: string) => remoteLimit({ location })?.where ?? null;
   for (const [loc, want] of [
     ['Remote - Latin America', 'LATAM'], ['Remote, South America', 'LATAM'], ['Remote - North America', 'North America'], ['LATAM', 'LATAM'],
     ['Remote - US', 'United States'], ['Remote - America', 'United States'], ['Remote - Atlanta, Georgia', 'United States'],
@@ -97,5 +97,5 @@ test('an age or the company\'s history is not years of experience (#241)', () =>
     ['You must be at least 18 years of age.', null], ['Must be at least 21 years old. 5+ years experience.', 5],
     ['For over 10 years we have built software. 3+ years of experience required.', 3], ['For over 10 years we have built software.', null],
     ['At least 5 years building APIs', 5], ['5-7 years of experience', 5], ['Over 6 years of experience', 6],
-  ]) assert.equal(yearsAsked(text), want, text);
+  ] as [string, number | null][]) assert.equal(yearsAsked(text), want, text);
 });

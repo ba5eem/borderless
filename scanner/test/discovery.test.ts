@@ -2,10 +2,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { findBoards, PLATFORMS } from '../src/ats/index.ts';
 import { htmlToText, decodeEntities, jobsLinks } from '../src/text.ts';
-import { sameName, textNamesCompany, applyOverride } from '../src/discover.ts';
+import { sameName, textNamesCompany, applyOverride, type Discovery } from '../src/discover.ts';
 import { isPrivateIp, assertPublicUrl } from '../src/http.ts';
+import type { BoardRef, SeedCompany } from '../src/types.ts';
 
-const keys = (boards) => boards.map((b) => `${b.platform}:${b.token}`).sort();
+const keys = (boards: BoardRef[]) => boards.map((b) => `${b.platform}:${b.token}`).sort();
 
 test('findBoards reads board links in every supported shape', () => {
   const html = `
@@ -63,21 +64,21 @@ test('jobsLinks finds same-site job-looking links and ignores third-party sites'
 });
 
 test('sameName requires a real name match, not a substring', () => {
-  assert.equal(sameName({ name: 'Ghost' }, 'Ghost'), true);
-  assert.equal(sameName({ name: 'Ghost' }, 'Ghost Inspector'), false);
-  assert.equal(sameName({ name: 'Epic Games' }, 'Epic Games'), true);
-  assert.equal(sameName({ name: 'Rocket.Chat' }, 'Rocket Chat'), true);
+  assert.equal(sameName({ name: 'Ghost' } as SeedCompany, 'Ghost'), true);
+  assert.equal(sameName({ name: 'Ghost' } as SeedCompany, 'Ghost Inspector'), false);
+  assert.equal(sameName({ name: 'Epic Games' } as SeedCompany, 'Epic Games'), true);
+  assert.equal(sameName({ name: 'Rocket.Chat' } as SeedCompany, 'Rocket Chat'), true);
 });
 
 test('textNamesCompany matches whole words only', () => {
-  assert.equal(textNamesCompany({ name: 'Ghost' }, ['Join Ghost today']), 'Ghost');
-  assert.equal(textNamesCompany({ name: 'Ghost' }, ['ghostwriting tools']), null);
-  assert.equal(textNamesCompany({ name: 'n8n' }, ['Work at n8n.']), 'n8n');
+  assert.equal(textNamesCompany({ name: 'Ghost' } as SeedCompany, ['Join Ghost today']), 'Ghost');
+  assert.equal(textNamesCompany({ name: 'Ghost' } as SeedCompany, ['ghostwriting tools']), null);
+  assert.equal(textNamesCompany({ name: 'n8n' } as SeedCompany, ['Work at n8n.']), 'n8n');
 });
 
 test('applyOverride removes remove and reject boards case-insensitively', async () => {
   const r = { boards: [{ platform: 'ashby', token: 'NinjaTrader' }, { platform: 'lever', token: 'WrongCo' }, { platform: 'ashby', token: 'Payward' }], errors: [] };
-  const out = await applyOverride(r, { remove: ['ashby:ninjatrader'], reject: ['lever:wrongco'] });
+  const out = await applyOverride(r as unknown as Discovery, { remove: ['ashby:ninjatrader'], reject: ['lever:wrongco'] });
   assert.deepEqual(out.boards.map((b) => b.token), ['Payward']);
 });
 
@@ -96,8 +97,8 @@ test('SSRF guard blocks private, loopback, metadata IPs and non-http protocols',
 });
 
 test('Workday: a list that reaches 2,000 is cut short, and an unusable row is not a missing one (#238)', async () => {
-  const workday = (all, total = Math.min(all, 2000), skip = -1) => PLATFORMS.workday.fetchJobs('acme.wd5/Careers', { pause: 0,
-    post: async (url, { offset, limit }) => ({ total: offset ? 0 : total,
+  const workday = (all: number, total = Math.min(all, 2000), skip = -1) => PLATFORMS.workday.fetchJobs('acme.wd5/Careers', { pause: 0,
+    post: async (url, { offset, limit }: any) => ({ total: offset ? 0 : total,
       jobPostings: Array.from({ length: Math.max(0, Math.min(limit, all - offset)) }, (_, i) => ({ title: 'T', externalPath: offset + i === skip ? null : `/job/${offset + i}` })) }) });
   const huge = await workday(2671);
   assert.deepEqual([huge.length, huge.truncated], [2000, true]);

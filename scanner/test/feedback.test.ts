@@ -16,13 +16,13 @@ test('a new issue needs a title and keeps to its labels', () => {
 });
 
 test('the issue is filed with the server token, and refused without one', async () => {
-  const sent = [];
-  const fetchFn = async (url, init) => { sent.push({ url, init }); return new Response(JSON.stringify({ number: 7, html_url: 'https://github.com/o/r/issues/7' }), { status: 201 }); };
-  const r = createReports(null, { token: 'secret', repo: 'o/r', fetchFn, log: () => {} });
+  const sent: any[] = [];
+  const fetchFn = async (url: any, init: any) => { sent.push({ url, init }); return new Response(JSON.stringify({ number: 7, html_url: 'https://github.com/o/r/issues/7' }), { status: 201 }); };
+  const r = createReports(null!, { token: 'secret', repo: 'o/r', fetchFn, log: () => {} });
   assert.deepEqual(await r.feedback({}, { title: 'A real issue' }), { issue: { number: 7, url: 'https://github.com/o/r/issues/7' } });
   assert.equal(sent[0].url, 'https://github.com/repos/o/r/issues'.replace('github.com/repos', 'api.github.com/repos'));
   assert.equal(sent[0].init.headers.authorization, 'Bearer secret');
-  const none = createReports(null, { token: '', repo: 'o/r', fetchFn, log: () => {} });
+  const none = createReports(null!, { token: '', repo: 'o/r', fetchFn, log: () => {} });
   await assert.rejects(none.feedback({}, { title: 'A real issue' }), Unavailable);
 });
 
@@ -51,7 +51,7 @@ test('what was picked on the page goes into the issue, capped, with no way to br
 
 // ---------- pictures (#287) ----------
 const webp = (n = 40) => { const b = Buffer.alloc(n); b.write('RIFF', 0, 'latin1'); b.write('WEBP', 8, 'latin1'); return b; };
-const asUrl = (b, type = 'image/webp') => `data:${type};base64,${b.toString('base64')}`;
+const asUrl = (b: Buffer, type = 'image/webp') => `data:${type};base64,${b.toString('base64')}`;
 
 test('pictures: only a few, only real WebP, JPEG or PNG data, and none too large (#287)', () => {
   assert.deepEqual(readPictures(undefined), []);
@@ -62,7 +62,7 @@ test('pictures: only a few, only real WebP, JPEG or PNG data, and none too large
 
 test('pictures: kept, shown in the issue beside their pick, and gone again if GitHub refuses it (#287)', async () => {
   const rows = new Map();
-  const db = { query: async (sql, args) => {
+  const db = { query: async (sql: string, args: any) => {
     if (/^INSERT/.test(sql)) rows.set(args[0], { type: args[1], data: args[2], issue: null });
     else if (/^UPDATE/.test(sql)) for (const id of args[0]) rows.get(id).issue = args[1];
     else if (/^DELETE.*ANY/.test(sql)) for (const id of args[0]) rows.delete(id);
@@ -70,15 +70,15 @@ test('pictures: kept, shown in the issue beside their pick, and gone again if Gi
     return { rows: [] };
   } };
   let status = 201, body;
-  const fetchFn = async (url, init) => { body = JSON.parse(init.body).body; return new Response(JSON.stringify({ number: 9, html_url: 'https://github.com/o/r/issues/9' }), { status }); };
-  const r = createReports(db, { token: 't', repo: 'o/r', site: 'https://site.example/', fetchFn, log: () => {} });
+  const fetchFn = async (url: any, init: any) => { body = JSON.parse(init.body).body; return new Response(JSON.stringify({ number: 9, html_url: 'https://github.com/o/r/issues/9' }), { status }); };
+  const r = createReports(db as any, { token: 't', repo: 'o/r', site: 'https://site.example/', fetchFn, log: () => {} });
   const input = { title: 'Boxes overlap', pictures: [asUrl(webp()), asUrl(webp(60))], context: { items: [{ kind: 'area', rect: {}, picture: 1 }] } };
   await r.feedback({}, input);
   const [first, second] = [...rows.keys()];
-  assert.match(body, new RegExp(`\\*\\*1\\. Area\\*\\*[\\s\\S]*!\\[Picture of pick 1\\]\\(https://site\\.example/api/issue-pictures/${second}\\)`));
-  assert.match(body, new RegExp(`### Pictures\\s+!\\[Picture 1\\]\\(https://site\\.example/api/issue-pictures/${first}\\)`));
+  assert.match(body!, new RegExp(`\\*\\*1\\. Area\\*\\*[\\s\\S]*!\\[Picture of pick 1\\]\\(https://site\\.example/api/issue-pictures/${second}\\)`));
+  assert.match(body!, new RegExp(`### Pictures\\s+!\\[Picture 1\\]\\(https://site\\.example/api/issue-pictures/${first}\\)`));
   assert.equal(rows.get(first).issue, 9);
-  assert.equal((await r.picture(second)).data.length, 60);
+  assert.equal((await r.picture(second))!.data.length, 60);
   assert.equal(await r.picture('../etc/passwd'), null);
   status = 500;
   await assert.rejects(r.feedback({}, input), Unavailable);

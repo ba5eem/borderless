@@ -4,10 +4,11 @@ import assert from 'node:assert/strict';
 import { keepOwnBoards, isDirectory, namedLike, ownEntries } from '../src/ownboards.ts';
 import { keepLastGood } from '../src/discover.ts';
 import { readSeed, readJobBoards, readOverrides } from '../src/catalog.ts';
+import type { BoardRef, SeedCompany } from '../src/types.ts';
 
 const cargo = { id: 'cargo', name: 'Cargo', website: 'https://www.getcargo.ai/' };
-const board = (key, via = 'linked_page') => { const [platform, token] = key.split(':'); return { platform, token, found_via: via }; };
-const tokens = (r) => r.boards.map((b) => b.token);
+const board = (key: string, via = 'linked_page') => { const [platform, token] = key.split(':'); return { platform, token, found_via: via }; };
+const tokens = (r: { boards: BoardRef[] }) => r.boards.map((b) => b.token);
 
 test('a page that links to many employers gives only the company its own board', () => {
   const r = keepOwnBoards(cargo, ['ashby:cargo', 'ashby:stripe', 'lever:plaid', 'greenhouse:gitlab'].map((k) => board(k)));
@@ -35,7 +36,7 @@ test('names match by id, alias or domain, and Workday by its tenant', () => {
 test('directories are known, but one that is itself listed keeps its own site', () => {
   assert.equal(isDirectory('https://www.ycombinator.com/companies/cargo/jobs', cargo), true);
   assert.equal(isDirectory('https://notycombinator.com/', cargo), false);
-  assert.equal(isDirectory('https://himalayas.app/careers', { id: 'himalayas', name: 'Himalayas', website: 'https://himalayas.app/' }), false);
+  assert.equal(isDirectory('https://himalayas.app/careers', { id: 'himalayas', name: 'Himalayas', website: 'https://himalayas.app/' } as SeedCompany), false);
 });
 
 test('the list in the repository holds no board the rule or a correction would drop', () => {
@@ -46,7 +47,7 @@ test('the list in the repository holds no board the rule or a correction would d
 
 const co = { id: 'acme', name: 'Acme', website: 'https://acme.test' };
 const prev = { checked_on: '2026-12-13', boards: [board('ashby:acme', 'careers_page')], careers_page: { url: 'https://acme.test/jobs' }, errors: [] };
-const now = (extra) => ({ checked_on: '2026-12-20', boards: [], careers_page: null, errors: [], ...extra });
+const now = (extra: object) => ({ checked_on: '2026-12-20', boards: [], careers_page: null, errors: [], ...extra });
 
 test('a site that could not be read keeps the board and page that worked', () => {
   const r = keepLastGood(co, prev, now({ errors: ['page https://acme.test/jobs: fetch failed'] }));

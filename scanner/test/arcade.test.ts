@@ -2,8 +2,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { GAMES, saveBest } from '../../web/arcade.ts';
+import type { Colours, Input } from '../../web/arcade.ts';
 
-const C = new Proxy({}, { get: () => 'gray' });
+const C = new Proxy({} as Colours, { get: () => 'gray' });
 
 test('seven games, each one plays and comes to an end when left alone', () => {
   assert.equal(GAMES.length, 7);
@@ -21,10 +22,10 @@ test('seven games, each one plays and comes to an end when left alone', () => {
 });
 
 test('a game played well scores: popping bubbles where they are', () => {
-  const s = GAMES.find((g) => g.id === 'bubbles').make(C);
-  const inp = { tap: false, tapAt: null };
+  const s = GAMES.find((g) => g.id === 'bubbles')!.make(C) as any;
+  const inp = { tap: false, tapAt: null } as Input;
   for (let i = 0; i < 600; i++) {
-    const b = s.bubbles.find((x) => x.y < 500);
+    const b = s.bubbles.find((x: any) => x.y < 500);
     Object.assign(inp, b ? { tap: true, tapAt: { x: b.x, y: b.y } } : { tap: false, tapAt: null });
     s.step(1 / 60, inp);
   }
@@ -33,8 +34,8 @@ test('a game played well scores: popping bubbles where they are', () => {
 });
 
 test('best scores only go up', () => {
-  const best = {};
-  globalThis.localStorage ??= { store: {}, getItem(k) { return this.store[k] ?? null; }, setItem(k, v) { this.store[k] = v; } };
+  const best: Record<string, number> = {};
+  globalThis.localStorage ??= { store: {} as Record<string, string>, getItem(k: string) { return this.store[k] ?? null; }, setItem(k: string, v: string) { this.store[k] = v; } } as any;
   assert.equal(saveBest('cat', 10, best), true);
   assert.equal(saveBest('cat', 5, best), false);
   assert.equal(best.cat, 10);

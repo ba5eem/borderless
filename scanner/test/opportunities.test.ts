@@ -12,6 +12,7 @@ import { whereReason, staleFits, postingFacts, preferenceReasons, contradictions
 import { shortlistPlan, labelKey, fitKey } from '../../web/run.ts';
 import { setActive } from '../../web/llm/providers.ts';
 import { DEFAULT_PROFILE } from '../../web/filters.ts';
+import type { AiLabel, Fit, OpenList, OpenRole } from '../../web/types.ts';
 
 // ---------- fixture ----------
 const companies = [
@@ -26,27 +27,27 @@ const open = [
   { id: 2, title: 'Customer Support Specialist', location: 'Remote - EMEA', workplace: 'remote', firstSeen: '2026-12-11', hash: 'h2', companies: ['acme'], platform: 'greenhouse' },
   { id: 3, title: 'Back-end Developer', location: 'Remote (US only)', workplace: 'remote', firstSeen: '2026-12-12', hash: 'h3', companies: ['gatsby', 'netlify'], platform: 'ashby' },
   { id: 4, title: 'Account Executive', location: 'London', workplace: 'hybrid', firstSeen: '2026-12-01', hash: 'h4', companies: ['gatsby', 'netlify'], platform: 'ashby' },
-];
-const pages = { pageco: [['Backend Engineer', 'https://page.test/jobs/1'], ['Content Writer', null]] };
+] as OpenRole[];
+const pages: OpenList['pages'] = { pageco: [['Backend Engineer', 'https://page.test/jobs/1'], ['Content Writer', null]] };
 const roles = indexRoles(open, pages, (id) => (id === 'pageco' ? 'https://page.test/careers' : null));
 
 // ---------- #150 ----------
 test('title search: word starts, any case and accents, hyphens and spaces alike', () => {
-  const m = titleMatcher('backend engineer');
+  const m = titleMatcher('backend engineer')!;
   assert.ok(m('Senior Backend Engineer'));
   assert.ok(m('BACKEND ENGINEERING lead'));
   assert.ok(!m('Frontend Engineer'));
-  assert.ok(titleMatcher('backend')('Back-end Developer'), 'back-end is backend');
-  assert.ok(titleMatcher('front end')('Front-End Developer'));
-  assert.ok(!titleMatcher('ai')('Maintenance Lead'), 'a word start, not inside a word');
-  assert.ok(titleMatcher('resume')('Résumé Writer'));
+  assert.ok(titleMatcher('backend')!('Back-end Developer'), 'back-end is backend');
+  assert.ok(titleMatcher('front end')!('Front-End Developer'));
+  assert.ok(!titleMatcher('ai')!('Maintenance Lead'), 'a word start, not inside a word');
+  assert.ok(titleMatcher('resume')!('Résumé Writer'));
   assert.equal(titleMatcher('  '), null);
 });
 
 test('a title finds roles at their employers, non-engineering roles too, careers-page listings included', () => {
   const r = searchRoles({ roles, companies, q: 'backend engineer' });
   assert.deepEqual(r.groups.map((g) => [g.key, g.roles.map((x) => x.title)]), [['acme', ['Senior Backend Engineer']], ['pageco', ['Backend Engineer']]]);
-  assert.equal(r.groups.find((g) => g.key === 'pageco').roles[0].kind, 'page');
+  assert.equal(r.groups.find((g) => g.key === 'pageco')!.roles[0].kind, 'page');
   const s = searchRoles({ roles, companies, q: 'customer support' });
   assert.deepEqual(s.groups.map((g) => g.roles[0].id), [2]);
   assert.equal(s.groups[0].total, 2, 'visible and total counts are kept apart');
@@ -69,7 +70,7 @@ test('a shared board is one employer group: its roles and employers are counted 
 });
 
 test('employers stay searchable by name and alias, including those with no openings', () => {
-  assert.ok(employerMatcher('acme corp')(companies[0]));
+  assert.ok(employerMatcher('acme corp')!(companies[0]));
   const q = searchRoles({ roles, companies, q: 'hushed' });
   assert.deepEqual(q.groups, []);
   assert.deepEqual(q.empty.map((c) => c.id), ['quiet']);
@@ -117,8 +118,8 @@ test('one posting has the same key, official link and job system in every view',
   // Matches and Opportunities rows come from /api/open without a link: it is looked up.
   const before = jobFrom(open[0], { companyName: 'Acme' });
   assert.equal(before.url, null, 'not looked up yet');
-  const calls = [];
-  const fetcher = async (u) => { calls.push(u); return { ok: true, json: async () => ({ postings: [{ id: 1, url, platform: 'greenhouse', facts: { v: 1, limit: null } }] }) }; };
+  const calls: string[] = [];
+  const fetcher = async (u: string): Promise<any> => { calls.push(u); return { ok: true, json: async () => ({ postings: [{ id: 1, url, platform: 'greenhouse', facts: { v: 1, limit: null } }] }) }; };
   assert.equal(await loadBriefs([1, 1], { fetcher }), 1);
   assert.deepEqual(calls, ['/api/postings/brief?ids=1']);
   const after = jobFrom(open[0], { companyName: 'Acme' });
@@ -135,17 +136,17 @@ test('one posting has the same key, official link and job system in every view',
 
 test('a failed or empty lookup gives no link and can be retried; a careers-page role keeps its own key', async () => {
   resetBriefs();
-  const down = async () => ({ ok: false, status: 503, json: async () => ({}) });
+  const down = async (): Promise<any> => ({ ok: false, status: 503, json: async () => ({}) });
   assert.equal(await resolveLink(7, { fetcher: down }), null);
   assert.equal(lookupFailed(7), false, 'a server error is not "gone": it can be tried again');
-  const gone = async () => ({ ok: true, json: async () => ({ postings: [] }) });
+  const gone = async (): Promise<any> => ({ ok: true, json: async () => ({ postings: [] }) });
   assert.equal(await resolveLink(7, { fetcher: gone }), null);
   assert.equal(lookupFailed(7), true);
-  const bad = async () => ({ ok: true, json: async () => ({ postings: [{ id: 8, url: 'javascript:alert(1)' }] }) });
+  const bad = async (): Promise<any> => ({ ok: true, json: async () => ({ postings: [{ id: 8, url: 'javascript:alert(1)' }] }) });
   assert.equal(await resolveLink(8, { fetcher: bad }), null, 'only http(s) links');
   assert.ok(briefOf(8));
   assert.equal(linkOf(8), null);
-  const pageRole = roles.find((r) => r.title === 'Content Writer');
+  const pageRole = roles.find((r) => r.title === 'Content Writer')!;
   const j = jobFrom(pageRole, { companyName: 'Page Co', page: pageRole.page });
   assert.equal(j.url, 'https://page.test/careers');
   assert.equal(j.sharedUrl, true);
@@ -154,20 +155,20 @@ test('a failed or empty lookup gives no link and can be retried; a careers-page 
 
 // ---------- #168 ----------
 const de = { ...DEFAULT_PROFILE, livesIn: 'Germany', categories: ['swe'], about: 'Private résumé text: 8 years Go at Initech' };
-const fit = (score, extra = {}) => ({ score, verdict: score >= 80 ? 'apply' : 'maybe', summary: 'Synthetic', strengths: ['Go'], gaps: [], model: 'claude-sonnet-5-5', at: '2026-12-15T10:00:00Z', ...extra });
+const fit = (score: number, extra: Partial<Fit> = {}) => ({ score, verdict: score >= 80 ? 'apply' : 'maybe', summary: 'Synthetic', strengths: ['Go'], gaps: [], model: 'claude-sonnet-5-5', at: '2026-12-15T10:00:00Z', ...extra });
 
 test('each role is in one visible state: ineligible, scored (good, ok, low), stale, unknown or unscored', () => {
   const p = open[0];
-  const checked = { scope: 'worldwide', regions: [], evidence: 'Anywhere', model: 'haiku', confidence: 'high' };
+  const checked: AiLabel = { scope: 'worldwide', regions: [], evidence: 'Anywhere', model: 'haiku', confidence: 'high' };
   assert.equal(matchState({ label: checked, fit: fit(91), profile: de, p }), 'good');
   assert.equal(matchState({ label: checked, fit: fit(70), profile: de, p }), 'ok');
   assert.equal(matchState({ label: checked, fit: fit(30), profile: de, p }), 'low');
   assert.equal(matchState({ label: checked, fit: null, stale: { fit: fit(88), why: 'profile' }, profile: de, p }), 'stale');
   assert.equal(matchState({ label: checked, fit: null, profile: de, p }), 'unscored');
   assert.equal(matchState({ label: null, fit: null, profile: de, p }), 'unknown', 'only the location line: not checked');
-  assert.equal(matchState({ label: { scope: 'regions', regions: ['United States'], model: 'haiku' }, fit: fit(95), profile: de, p }), 'ineligible', 'a high score does not make it open to you');
+  assert.equal(matchState({ label: { scope: 'regions', regions: ['United States'], model: 'haiku' } as AiLabel, fit: fit(95), profile: de, p }), 'ineligible', 'a high score does not make it open to you');
   assert.equal(matchState({ label: null, profile: de, p: open[2] }), 'ineligible', 'a US-only location line rules it out too');
-  assert.equal(labelSource({ source: 'owner' }), 'owner');
+  assert.equal(labelSource({ source: 'owner' } as AiLabel), 'owner');
 });
 
 test('a changed posting or profile makes a score stale, with the reason, never current', () => {
@@ -182,14 +183,14 @@ test('a changed posting or profile makes a score stale, with the reason, never c
   ]);
   const st = staleFits(fits, byId, 'prof2');
   assert.deepEqual([...st.keys()].sort(), [2, 3, 4]);
-  assert.equal(st.get(2).why, 'posting');
-  assert.equal(st.get(3).why, 'profile');
-  assert.equal(st.get(4).fit.score, 65, 'the latest stale score');
-  assert.equal(fits.get(fitKey(open[0], 'prof2')).score, 90);
+  assert.equal(st.get(2)!.why, 'posting');
+  assert.equal(st.get(3)!.why, 'profile');
+  assert.equal(st.get(4)!.fit.score, 65, 'the latest stale score');
+  assert.equal(fits.get(fitKey(open[0], 'prof2'))!.score, 90);
 });
 
 test('reasons kept apart: posting facts and what is missing, your preferences, contradictions with their source', () => {
-  const brief = { posted: '2026-12-09', postedSource: 'board', facts: { v: 1, years: 5, seniority: 'senior', salary: null, type: null, limit: { scope: 'country', where: 'United States', quote: 'Remote within the US', from: 'description' } } };
+  const brief: any = { posted: '2026-12-09', postedSource: 'board', facts: { v: 1, years: 5, seniority: 'senior', salary: null, type: null, limit: { scope: 'country', where: 'United States', quote: 'Remote within the US', from: 'description' } } };
   const f = postingFacts(open[0], brief);
   assert.deepEqual(f.known, ['Posted 2026-12-09', 'Remote limited to United States', 'Senior', '5+ years asked']);
   assert.deepEqual(f.missing, ['pay', 'employment type']);
@@ -197,7 +198,7 @@ test('reasons kept apart: posting facts and what is missing, your preferences, c
   assert.deepEqual(postingFacts(open[0], null).known, ['First seen 2026-12-10']);
   assert.deepEqual(preferenceReasons(open[0], de), ['Role type you want: Software Engineering']);
   assert.match(preferenceReasons(open[1], de)[0], /Not one of the role types/);
-  const c = contradictions({ scope: 'worldwide', regions: [], model: 'haiku' }, open[0], brief);
+  const c = contradictions({ scope: 'worldwide', regions: [], model: 'haiku' } as AiLabel, open[0], brief);
   assert.equal(c.length, 1);
   assert.match(c[0].text, /Claude read it as open worldwide/);
   assert.match(c[0].source, /description: “Remote within the US”/);
@@ -209,7 +210,7 @@ test('reasons kept apart: posting facts and what is missing, your preferences, c
 });
 
 test('scoring a shortlist shows its models and cost first and covers only those roles', () => {
-  const labels = new Map([[labelKey(open[0]), { scope: 'worldwide', regions: [] }], [labelKey(open[1]), { scope: 'regions', regions: ['EMEA'] }]]);
+  const labels = new Map<string, AiLabel>([[labelKey(open[0]), { scope: 'worldwide', regions: [] }], [labelKey(open[1]), { scope: 'regions', regions: ['EMEA'] }]]);
   const fits = new Map([[fitKey(open[1], 'pf'), fit(80)]]);
   const p = shortlistPlan({ list: open.slice(0, 3), profile: de, profHash: 'pf', labels, fits });
   assert.deepEqual(p.needLabel.map((x) => x.id), [3]);
@@ -229,8 +230,8 @@ test('no résumé, profile or model output goes into a public report or the serv
   const d = issueDraft({ ...job, url: 'https://jobs.test/1' }, 'country_limited', 'Says US only');
   const text = JSON.stringify(d);
   for (const s of [de.about, 'Germany', 'Synthetic', 'claude-sonnet']) assert.ok(!text.includes(s), s);
-  const calls = [];
-  await loadBriefs([1, 2], { fetcher: async (u) => { calls.push(u); return { ok: true, json: async () => ({ postings: [] }) }; } });
+  const calls: string[] = [];
+  await loadBriefs([1, 2], { fetcher: async (u: string): Promise<any> => { calls.push(u); return { ok: true, json: async () => ({ postings: [] }) }; } });
   assert.deepEqual(calls, ['/api/postings/brief?ids=1,2'], 'only posting ids are sent');
 });
 

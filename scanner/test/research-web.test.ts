@@ -10,8 +10,8 @@ import { freshClass } from '../../web/jobui.ts';
 import { growth } from '../../web/growth.ts';
 
 const me = { livesIn: 'Philippines', regions: ['apac'], where: { us: true } };
-const job = (o) => ({ title: 'Engineer', company: 'Acme', location: 'Remote', workplace: 'remote', worldwide: false, countries: [], paid: true, expired: false, description: '', ...o });
-const cls = (o) => { const j = job(o); return classify(j, jobFacts({ title: j.title, location: j.location, workplace: j.workplace, description: j.description }), me); };
+const job = (o: any) => ({ title: 'Engineer', company: 'Acme', location: 'Remote', workplace: 'remote', worldwide: false, countries: [], paid: true, expired: false, description: '', ...o });
+const cls = (o: any) => { const j = job(o); return classify(j, jobFacts({ title: j.title, location: j.location, workplace: j.workplace, description: j.description }), me); };
 
 test('invalid posting dates use the undated badge', () => {
   assert.deepEqual(freshClass({ posted: 'unknown' }), freshClass({}));
@@ -34,7 +34,7 @@ test('search modes: worldwide, US remote, unverified, and places you can or cann
   assert.deepEqual(cls({ location: 'Remote - Germany' }), { drop: 'elsewhere' });
   const ph = cls({ location: 'Remote - Philippines' });
   assert.equal(ph.mode, 'worldwide');
-  assert.match(ph.why, /Philippines/);
+  assert.match(ph.why!, /Philippines/);
   // A provider's worldwide flag does not beat a posting that names a country.
   assert.deepEqual(cls({ worldwide: true, location: 'Remote', description: 'You must be located in Canada.' }), { drop: 'elsewhere' });
 });
@@ -44,7 +44,7 @@ test('country restrictions beat a worldwide flag (#114)', () => {
   assert.deepEqual(cls({ worldwide: true, countries: ['Canada', 'Mexico'] }), { drop: 'elsewhere' }, 'several, you are outside them');
   const inOne = cls({ worldwide: true, countries: ['Philippines'] });
   assert.equal(inOne.mode, 'worldwide');
-  assert.match(inOne.why, /Philippines/, 'open to you, but not worldwide');
+  assert.match(inOne.why!, /Philippines/, 'open to you, but not worldwide');
   assert.equal(cls({ worldwide: true, countries: ['Canada', 'Philippines'] }).mode, 'worldwide');
   assert.equal(cls({ worldwide: true, countries: ['United States'] }).mode, 'us');
   assert.deepEqual(cls({ worldwide: true, countries: ['Philippines'], description: 'You must be located in Canada.' }), { drop: 'elsewhere' }, 'contradictions: every restriction must fit');
@@ -67,9 +67,9 @@ test('server addresses with a key or token are caught before they are sent (#123
 
 test('a failed run still reports what its finished turns cost (#113)', async () => {
   const ticket = { id: 'jobicy', url: 'https://jobicy.com/mcp', tools: ['search_jobs'] };
-  const turn = (o) => ({ model: HAIKU, usage: { input_tokens: 100_000, output_tokens: 500 }, content: [], ...o });
+  const turn = (o: any) => ({ model: HAIKU, usage: { input_tokens: 100_000, output_tokens: 500 }, content: [], ...o });
   const one = cost(HAIKU, { input_tokens: 100_000, output_tokens: 500 });
-  const client = (replies) => ({ beta: { messages: { create: async () => { const r = replies.shift(); if (r instanceof Error) throw r; return r; } } } });
+  const client = (replies: any[]): any => ({ beta: { messages: { create: async () => { const r = replies.shift(); if (r instanceof Error) throw r; return r; } } } });
   // Interrupted continuation: one paused turn, then the connection fails.
   const err = await searchProvider(client([turn({ stop_reason: 'pause_turn' }), new Error('connection reset')]), ticket, { searches: ['x'] }).catch((e) => e);
   assert.equal(err.message, 'connection reset');
@@ -87,15 +87,15 @@ test('a failed run still reports what its finished turns cost (#113)', async () 
 });
 
 test('the HiringCafe migration keeps the old settings until it has fully worked (#121)', async () => {
-  const kv = new Map([['hiringcafe', { on: true, every: '1h', dailyCap: 0.5, searches: ['remote support'], last: '2026-12-10T08:00:00.000Z', spent: { '2026-12-10': 0.1 } }],
+  const kv = new Map<string, any>([['hiringcafe', { on: true, every: '1h', dailyCap: 0.5, searches: ['remote support'], last: '2026-12-10T08:00:00.000Z', spent: { '2026-12-10': 0.1 } }],
     ['hiringcafeSeen', ['https://hiring.cafe/job/1?utm_source=x', 'https://hiring.cafe/job/2/']]]);
-  const updates = [];
-  const deps = (o = {}) => ({
+  const updates: any[] = [];
+  const deps = (o: any = {}) => ({
     old: kv.get('hiringcafe'), oldSeen: kv.get('hiringcafeSeen'), saved: kv.has('research'), now: 5,
-    providers: [{ id: 'hiringcafe' }], update: async (p) => { updates.push(p); },
-    put: async (k, v) => { kv.set(k, v); }, del: async (k) => { kv.delete(k); }, ...o,
+    providers: [{ id: 'hiringcafe' }], update: async (p: any) => { updates.push(p); },
+    put: async (k: string, v: any) => { kv.set(k, v); }, del: async (k: string) => { kv.delete(k); }, ...o,
   });
-  const fresh = () => ({ R: { on: false, every: '6h', dailyCap: 0.25, last: null, spent: {} }, seen: new Map() });
+  const fresh = (): any => ({ R: { on: false, every: '6h', dailyCap: 0.25, last: null, spent: {} }, seen: new Map() });
   // A provider outage: nothing is lost and nothing is deleted, but this session uses the old settings.
   let st = fresh();
   await assert.rejects(migrateLegacy(st, deps({ providers: null })));
@@ -124,7 +124,7 @@ test('searches default to the profile', () => {
 });
 
 test('growth over 30 days from the daily counts', () => {
-  const hist = [['2026-10-01', 500], ['2026-11-10', 540], ['2026-11-20', 550], ['2026-12-15', 569]];
+  const hist: [string, number][] = [['2026-10-01', 500], ['2026-11-10', 540], ['2026-11-20', 550], ['2026-12-15', 569]];
   assert.deepEqual(growth(hist, 575, '2026-12-16'), { pts: hist, delta: 35, since: '2026-11-10' });
   assert.equal(growth([['2026-12-10', 560]], 569, '2026-12-16').delta, 9, 'short history: since the first day');
   assert.equal(growth([], 569, '2026-12-16').delta, null);
@@ -135,37 +135,37 @@ import { localApi, statsOf } from '../../web/research/local.ts';
 import { stepText } from '../../web/research/progress.ts';
 
 test('a visitor’s runs: limits, tools and counts are kept in the browser (#282)', async () => {
-  let t = Date.parse('2026-12-20T10:00:00Z'), kept = null;
-  const kv = { get: async () => kept && structuredClone(kept), put: async (_, __, v) => { kept = structuredClone(v); } };
-  const p = { id: 'himalayas', name: 'Himalayas', url: 'https://mcp.test', authKind: 'none', allowedTools: ['search_jobs'], reviewedTools: ['search_jobs', 'get_job'], maxRunsDay: 6, searchTerms: [], retentionDays: 30 };
+  let t = Date.parse('2026-12-20T10:00:00Z'), kept: any = null;
+  const kv = { get: async () => kept && structuredClone(kept), put: async (_: string, __: string, v: any) => { kept = structuredClone(v); } };
+  const p: any = { id: 'himalayas', name: 'Himalayas', url: 'https://mcp.test', authKind: 'none', allowedTools: ['search_jobs'], reviewedTools: ['search_jobs', 'get_job'], maxRunsDay: 6, searchTerms: [], retentionDays: 30 };
   const make = () => localApi({ catalogue: async () => ({ providers: [p], closed: [] }), kv, now: () => t });
   let api = make();
-  const upd = (patch) => api('POST', '/api/research/providers/himalayas/update', patch);
+  const upd = (patch: object) => api('POST', '/api/research/providers/himalayas/update', patch);
   await upd({ maxRunsDay: 2, allowedTools: ['get_job', 'apply_now'], searchTerms: ['  remote  node ', ''] });
-  const { tickets: [a] } = await api('POST', '/api/research/runs', { providers: [] });
+  const { tickets: [a] } = await api<any>('POST', '/api/research/runs', { providers: [] });
   assert.deepEqual([a.tools, a.searchTerms], [['get_job'], ['remote node']], 'a tool nobody reviewed cannot be turned on');
-  await api('POST', `/api/research/runs/${a.runId}/start`, {});
-  await api('POST', `/api/research/runs/${a.runId}/finish`, { ok: true, results: 5, usd: 0.02, latencyMs: 900, model: 'm' });
-  await api('POST', '/api/research/runs/evaluate', { runs: [{ runId: a.runId, kept: 3, eligible: 4, unique: 2 }] });
-  const { tickets: [b] } = await api('POST', '/api/research/runs', { providers: ['himalayas'] });
-  assert.match((await api('POST', '/api/research/runs', {})).skipped[0].reason, /daily limit of 2/);
-  await api('POST', `/api/research/runs/${b.runId}/release`, { reason: 'stopped' });
+  await api<any>('POST', `/api/research/runs/${a.runId}/start`, {});
+  await api<any>('POST', `/api/research/runs/${a.runId}/finish`, { ok: true, results: 5, usd: 0.02, latencyMs: 900, model: 'm' });
+  await api<any>('POST', '/api/research/runs/evaluate', { runs: [{ runId: a.runId, kept: 3, eligible: 4, unique: 2 }] });
+  const { tickets: [b] } = await api<any>('POST', '/api/research/runs', { providers: ['himalayas'] });
+  assert.match((await api<any>('POST', '/api/research/runs', {})).skipped[0].reason, /daily limit of 2/);
+  await api<any>('POST', `/api/research/runs/${b.runId}/release`, { reason: 'stopped' });
   api = make(); // another visit
-  let st = (await api('GET', '/api/research/providers')).providers[0].stats;
+  let st = (await api<any>('GET', '/api/research/providers')).providers[0].stats;
   assert.deepEqual([st.runs, st.today, st.skipped, st.kept, st.unique_new, st.usd_today], [1, 1, 1, 3, 2, 0.02]);
   t += 24 * 3600e3;
-  st = (await api('GET', '/api/research/providers')).providers[0].stats;
+  st = (await api<any>('GET', '/api/research/providers')).providers[0].stats;
   assert.deepEqual([st.today, st.usd_today, st.runs], [0, 0, 1], 'a new day');
   t += 14 * 24 * 3600e3;
-  assert.equal((await api('GET', '/api/research/providers')).providers[0].stats, null, 'forgotten after two weeks');
+  assert.equal((await api<any>('GET', '/api/research/providers')).providers[0].stats, null, 'forgotten after two weeks');
   await assert.rejects(api('POST', '/api/research/companies', {}), /owner/);
   assert.equal(statsOf([], 'x'), null);
 });
 
 test('what a run says about each provider (#281)', () => {
-  assert.equal(stepText({ state: 'searching' }), 'searching…');
-  assert.equal(stepText({ state: 'done', found: 1 }), '1 job found');
-  assert.equal(stepText({ state: 'done', found: 12, left: 3 }), '12 jobs found · 3 left out');
-  assert.equal(stepText({ state: 'done', found: 12, left: 3, kept: 7 }), '12 jobs found · 7 kept');
-  assert.equal(stepText({ state: 'failed', note: 'overloaded' }), 'failed: overloaded');
+  assert.equal(stepText({ state: 'searching' } as any), 'searching…');
+  assert.equal(stepText({ state: 'done', found: 1 } as any), '1 job found');
+  assert.equal(stepText({ state: 'done', found: 12, left: 3 } as any), '12 jobs found · 3 left out');
+  assert.equal(stepText({ state: 'done', found: 12, left: 3, kept: 7 } as any), '12 jobs found · 7 kept');
+  assert.equal(stepText({ state: 'failed', note: 'overloaded' } as any), 'failed: overloaded');
 });

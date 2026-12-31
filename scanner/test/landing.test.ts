@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { shouldOffer, SNOOZE_MS } from '../../web/landing.ts';
 
-const rec = (firsts, extra = {}) => ({ start: null, firsts, snoozed: {}, ...extra });
+const rec = (firsts: string[], extra: any = {}) => ({ start: null, firsts, snoozed: {}, ...extra });
 
 test('start page is offered after the same first page in 3 of the last 4 visits', () => {
   assert.equal(shouldOffer(rec(['matrix', 'matrix']), 'matrix'), false);

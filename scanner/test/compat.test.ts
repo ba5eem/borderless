@@ -8,18 +8,18 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
-import { discover, McpError } from '../src/mcp.ts';
-import { validate } from '../src/compat.ts';
+import { discover, McpError, type DiscoverOptions } from '../src/mcp.ts';
+import { validate, type CompatOutcome } from '../src/compat.ts';
 import { PRESETS } from '../src/providers.ts';
 
-const fixture = (id) => JSON.parse(fs.readFileSync(new URL(`../../docs/proposals/mcp/tools/${id}.tools-list.json`, import.meta.url), 'utf8')).result.tools;
+const fixture = (id: string) => JSON.parse(fs.readFileSync(new URL(`../../docs/proposals/mcp/tools/${id}.tools-list.json`, import.meta.url), 'utf8')).result.tools;
 const publicDns = async () => [{ address: '93.184.216.34', family: 4 }];
 
 /** A fake MCP server: tools served in pages of `page`, as JSON or SSE, optionally behind a 401. */
-function server(id, { sse = false, page = 1000, auth = false, rename = null, name = PRESETS.find((p) => p.id === id).compat.server, hang = false } = {}) {
+function server(id: string, { sse = false, page = 1000, auth = false, rename = null, name = PRESETS.find((p) => p.id === id)!.compat.server, hang = false }: { sse?: boolean; page?: number; auth?: boolean; rename?: Record<string, string> | null; name?: string; hang?: boolean } = {}) {
   let tools = fixture(id);
-  if (rename) tools = tools.map((t) => (rename[t.name] ? { ...t, name: rename[t.name] } : t));
-  const reply = (msg) => {
+  if (rename) tools = tools.map((t: any) => (rename[t.name] ? { ...t, name: rename[t.name] } : t));
+  const reply = (msg: any): { status?: number; headers?: Record<string, string>; body?: unknown } => {
     if (auth) return { status: 401, headers: { 'www-authenticate': 'Bearer resource_metadata="https://x.test/.well-known/oauth-protected-resource"' } };
     if (msg.method === 'initialize') return { body: { jsonrpc: '2.0', id: msg.id, result: { protocolVersion: '2025-06-18', capabilities: { tools: {} }, serverInfo: { name, version: '1' } } } };
     if (msg.method === 'notifications/initialized') return { status: 202 };
@@ -27,15 +27,15 @@ function server(id, { sse = false, page = 1000, auth = false, rename = null, nam
     const next = from + page < tools.length ? String(from + page) : undefined;
     return { body: { jsonrpc: '2.0', id: msg.id, result: { tools: tools.slice(from, from + page), ...(next ? { nextCursor: next } : {}) } } };
   };
-  const request = (opts, cb) => {
-    const req = new EventEmitter();
-    let open = null;
+  const request = (opts: any, cb: any) => {
+    const req = new EventEmitter() as any;
+    let open: NodeJS.Timeout | undefined = null!;
     req.destroy = () => { clearTimeout(open); };
     opts.signal?.addEventListener('abort', () => { clearTimeout(open); req.emit('error', opts.signal.reason); });
-    req.end = (raw) => setImmediate(() => {
+    req.end = (raw: string) => setImmediate(() => {
       if (hang) { open = setTimeout(() => {}, 5000); return; }
       const r = reply(JSON.parse(raw));
-      const res = new PassThrough();
+      const res = new PassThrough() as any;
       res.statusCode = r.status ?? 200;
       res.headers = { 'content-type': sse ? 'text/event-stream' : 'application/json', ...(r.headers ?? {}) };
       cb(res);
@@ -48,10 +48,10 @@ function server(id, { sse = false, page = 1000, auth = false, rename = null, nam
     });
     return req;
   };
-  return (o = {}) => discover(`https://${id}.example.test/mcp`, { lookup: publicDns, request, timeoutMs: 300, ...o });
+  return (o = {}) => discover(`https://${id}.example.test/mcp`, { lookup: publicDns, request, timeoutMs: 300, ...o } as DiscoverOptions);
 }
 
-const check = (id, outcome, o = {}) => validate({ preset: id, authKind: 'none', allowedTools: [], ...o }, outcome);
+const check = (id: string, outcome: CompatOutcome, o = {}) => validate({ preset: id, authKind: 'none', allowedTools: [], ...o }, outcome);
 
 for (const p of PRESETS) {
   test(`${p.name}: the recorded tool list passes every check, as JSON and as server-sent events, in one page or many`, async () => {
@@ -66,7 +66,7 @@ for (const p of PRESETS) {
           assert.equal(v.status, 'verified', `${p.id} ${sse ? 'sse' : 'json'}: ${v.summary}`);
           for (const n of p.tools) assert.ok(result.tools.some((t) => t.name === n), `${n} is in the recorded list`);
           // Transport differing from what was reviewed is noted, never a failure.
-          assert.equal(v.checks.find((c) => c.key === 'transport').state, (p.compat.transport === 'sse') === sse ? 'ok' : 'warn');
+          assert.equal(v.checks.find((c) => c.key === 'transport')!.state, (p.compat.transport === 'sse') === sse ? 'ok' : 'warn');
         }
       }
     }
@@ -75,10 +75,10 @@ for (const p of PRESETS) {
 
 test('required arguments are read from each tool and flagged when a search could not fill them', async () => {
   const r = await server('jobicy')();
-  assert.deepEqual(r.tools.find((t) => t.name === 'get_job').required, ['id']);
+  assert.deepEqual(r.tools.find((t) => t.name === 'get_job')!.required, ['id']);
   const v = validate({ preset: null, authKind: 'none', allowedTools: ['search_jobs'] }, { result: { ...r, tools: r.tools.map((t) => (t.name === 'search_jobs' ? { ...t, required: ['company_slug'] } : t)) } });
-  assert.equal(v.checks.find((c) => c.key === 'arguments').state, 'warn');
-  assert.match(v.checks.find((c) => c.key === 'arguments').note, /search_jobs\.company_slug/);
+  assert.equal(v.checks.find((c) => c.key === 'arguments')!.state, 'warn');
+  assert.match(v.checks.find((c) => c.key === 'arguments')!.note, /search_jobs\.company_slug/);
 });
 
 test('a renamed or removed approved tool is a change to review, not a pass', async () => {
@@ -120,5 +120,5 @@ test('custom servers: terms are the owner’s to check; a clean server verifies'
   const result = await server('devglobaljobs')();
   const v = validate({ preset: null, authKind: 'none', allowedTools: ['search_jobs', 'get_job'] }, { result });
   assert.equal(v.status, 'verified');
-  assert.equal(v.checks.find((c) => c.key === 'terms').state, 'warn');
+  assert.equal(v.checks.find((c) => c.key === 'terms')!.state, 'warn');
 });

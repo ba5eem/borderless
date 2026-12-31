@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import zlib from 'node:zlib';
 import crypto from 'node:crypto';
-import { assertPublicUrl, sendPinned, readJson, isPrivateIp } from '../src/http.ts';
+import type { AddressInfo } from 'node:net';
+import { assertPublicUrl, sendPinned, readJson, isPrivateIp, type PublicUrl } from '../src/http.ts';
 
 test('assertPublicUrl returns the checked address to pin, and null for IP literals', async () => {
   const lit = await assertPublicUrl('http://1.1.1.1/x');
@@ -12,17 +13,17 @@ test('assertPublicUrl returns the checked address to pin, and null for IP litera
 });
 
 test('sendPinned connects to the pinned address, never a fresh DNS answer, and decodes gzip', async () => {
-  const seen = [];
+  const seen: (string | undefined)[] = [];
   const server = http.createServer((req, res) => {
     seen.push(req.headers.host);
     res.writeHead(200, { 'content-type': 'application/json', 'content-encoding': 'gzip' });
     res.end(zlib.gzipSync(JSON.stringify({ ok: true })));
   });
-  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   try {
-    const { port } = server.address();
+    const { port } = server.address() as AddressInfo;
     // A hostname that does not resolve at all: the request can only succeed through the pin.
-    const u = new URL(`http://rebind.invalid:${port}/jobs`);
+    const u = new URL(`http://rebind.invalid:${port}/jobs`) as PublicUrl;
     u.address = { address: '127.0.0.1', family: 4 };
     const res = await sendPinned(u, { headers: { accept: 'application/json' } });
     assert.equal(res.status, 200);
@@ -46,9 +47,9 @@ test('every address that is not public is refused, however it is written', () =>
 test('a JSON reply is refused past the size limit, counted unpacked', async () => {
   const body = zlib.gzipSync(JSON.stringify({ pad: 'x'.repeat(200_000) }));
   const server = http.createServer((req, res) => { res.writeHead(200, { 'content-encoding': 'gzip' }); res.end(body); });
-  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   try {
-    const u = new URL(`http://big.invalid:${server.address().port}/`);
+    const u = new URL(`http://big.invalid:${(server.address() as AddressInfo).port}/`) as PublicUrl;
     u.address = { address: '127.0.0.1', family: 4 };
     assert.ok(body.length < 10_000, 'small on the wire');
     await assert.rejects(async () => readJson(await sendPinned(u, {}), u.href, 100_000), /larger than 100000 bytes/);
@@ -57,7 +58,7 @@ test('a JSON reply is refused past the size limit, counted unpacked', async () =
 });
 
 test('a reply that is not read lets go of its connection', async () => {
-  let closed;
+  let closed: (value?: unknown) => void;
   const gone = new Promise((r) => { closed = r; });
   const server = http.createServer((req, res) => {
     res.writeHead(500, { 'content-encoding': 'gzip' });
@@ -66,12 +67,12 @@ test('a reply that is not read lets go of its connection', async () => {
     const t = setInterval(() => gz.write(crypto.randomBytes(65_536)), 2);
     res.on('close', () => { clearInterval(t); closed(); });
   });
-  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   try {
-    const u = new URL(`http://endless.invalid:${server.address().port}/`);
+    const u = new URL(`http://endless.invalid:${(server.address() as AddressInfo).port}/`) as PublicUrl;
     u.address = { address: '127.0.0.1', family: 4 };
     const res = await sendPinned(u, {});
-    await res.body.cancel();
+    await res.body!.cancel();
     await gone;
   } finally { server.close(); }
 });

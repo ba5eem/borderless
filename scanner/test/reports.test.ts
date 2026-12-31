@@ -1,5 +1,5 @@
-// Tests for reporting a bad listing from the app (reports.js), for the applied marks that
-// clicking Apply used to make by itself (tracker.js), and for the themes. The server tests
+// Tests for reporting a bad listing from the app (reports.ts), for the applied marks that
+// clicking Apply used to make by itself (tracker.ts), and for the themes. The server tests
 // need DATABASE_URL (a throwaway database is made and dropped).
 
 import { test, before, after } from 'node:test';
@@ -12,6 +12,9 @@ import { fileURLToPath } from 'node:url';
 import { connect, migrate, tx } from '../src/db.ts';
 import { syncCatalog } from '../src/sync.ts';
 import { applyBoardScan } from '../src/scan.ts';
+import type { Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import type { Pool } from '../src/types.ts';
 import { createServer } from '../src/server.ts';
 import { createAuth, rateLimiter } from '../src/auth.ts';
 import { createReports, issueFor, REASONS, reportKey, reportMarker, MAX_URL } from '../src/reports.ts';
@@ -20,7 +23,7 @@ import { autoApplied, createTracker, jobKey, hiddenByYou } from '../../web/track
 import { summarize } from '../../web/stats.ts';
 import { THEMES } from '../../web/themes.ts';
 
-const webFile = (name) => fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'web', name), 'utf8');
+const webFile = (name: string) => fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'web', name), 'utf8');
 
 // ---------- unit ----------
 
@@ -48,8 +51,8 @@ test('the fallback link is a pre-filled GitHub issue with the same labels', () =
   const u = new URL(issueLink({ id: 7, title: 'Engineer', companyName: 'Acme', url: 'https://jobs.test/7' }, 'closed', 'gone'));
   assert.equal(u.origin + u.pathname, 'https://github.com/ba5eem/borderless/issues/new');
   assert.equal(u.searchParams.get('labels'), 'from-app,bad-listing,listing:closed');
-  assert.match(u.searchParams.get('title'), /^Bad listing \(closed\): Engineer at Acme$/);
-  assert.match(u.searchParams.get('body'), /Borderless posting id: `7`/);
+  assert.match(u.searchParams.get('title')!, /^Bad listing \(closed\): Engineer at Acme$/);
+  assert.match(u.searchParams.get('body')!, /Borderless posting id: `7`/);
 });
 
 test('the draft goes to the configured repository and keeps private results private', () => {
@@ -60,7 +63,7 @@ test('the draft goes to the configured repository and keeps private results priv
   // A role from your own research: its link is left out unless you add it.
   const found = { id: null, key: 'url:https://board.test/secret', source: 'jobicy', title: 'Writer', companyName: 'Elsewhere', url: 'https://board.test/secret' };
   assert.ok(!issueDraft(found, 'hybrid', 'note').body.includes('board.test'));
-  assert.ok(!new URL(issueLink(found, 'hybrid', '')).searchParams.get('body').includes('board.test'));
+  assert.ok(!new URL(issueLink(found, 'hybrid', '')).searchParams.get('body')!.includes('board.test'));
   assert.ok(issueDraft(found, 'hybrid', '', { includeLink: true }).body.includes('https://board.test/secret'));
   assert.match(issueDraft(found, 'other', 'it is a pool').body, /Note: it is a pool/);
 });
@@ -75,37 +78,37 @@ test('roles sharing a careers page link are tracked apart; old shared records mo
   const T = createTracker();
   T.setReported(A, { reason: 'hybrid', at: 'x', issue: null, manual: true });
   T.prep(B);
-  assert.ok(T.get(A).reported && !T.get(B).reported);
-  assert.ok(T.get(B).prepAt && !T.get(A).prepAt);
+  assert.ok(T.get(A)!.reported && !T.get(B)!.reported);
+  assert.ok(T.get(B)!.prepAt && !T.get(A)!.prepAt);
   // A record from before, kept under the page link: it goes to the role it names, and only that one.
   T.data.jobs[`url:${page}`] = { key: `url:${page}`, title: 'Engineer', appliedAt: 'unknown' };
   assert.equal(T.get({ ...A, title: 'Recruiter' }), null);
   assert.ok(T.data.jobs[`url:${page}`], 'an ambiguous old record is left for review');
-  assert.equal(T.get({ ...A, title: 'Engineer' }).appliedAt, 'unknown');
+  assert.equal(T.get({ ...A, title: 'Engineer' })!.appliedAt, 'unknown');
   assert.equal(T.data.jobs[`url:${page}`], undefined);
 });
 
 test('reported and hidden roles are hidden alike, and come back together', () => {
   assert.equal(hiddenByYou(null), false);
-  assert.equal(hiddenByYou({ reported: { reason: 'hybrid' } }), true);
-  assert.equal(hiddenByYou({ hiddenAt: '2026-12-17' }), true);
+  assert.equal(hiddenByYou({ reported: { reason: 'hybrid' } } as any), true);
+  assert.equal(hiddenByYou({ hiddenAt: '2026-12-17' } as any), true);
   const T = createTracker();
   const board = { id: 3, title: 'Board role' }, page = { id: null, title: 'Page role', company: 'acme', url: 'https://acme.test/jobs', sharedUrl: true };
   const found = { id: null, key: 'url:https://board.test/9', source: 'jobicy', title: 'Found role', url: 'https://board.test/9' };
-  T.setReported(board, { reason: 'onsite' }); T.setHidden(page, true); T.setReported(found, { reason: 'closed' });
+  T.setReported(board, { reason: 'onsite' } as any); T.setHidden(page, true); T.setReported(found, { reason: 'closed' } as any);
   assert.deepEqual([board, page, found].map(T.isHidden), [true, true, true]);
   assert.equal(T.isHidden({ id: 4 }), false);
   for (const j of [board, page, found]) T.setHidden(j, false);
   assert.deepEqual([board, page, found].map(T.isHidden), [false, false, false]);
-  assert.equal(T.get(board).reported, undefined, 'showing it again forgets the report here');
+  assert.equal(T.get(board)!.reported, undefined, 'showing it again forgets the report here');
 });
 
 test('a report sends what the form said when sent, and its answer lands on its own role', async () => {
   const T = createTracker();
   const A = { id: 11, title: 'A' }, B = { id: 12, title: 'B' };
-  let answer;
-  const sent = [];
-  const post = (payload) => { sent.push(payload); return new Promise((res) => { answer = res; }); };
+  let answer!: (r: { status: number; data: any }) => void;
+  const sent: any[] = [];
+  const post = (payload: any) => { sent.push(payload); return new Promise<{ status: number; data: any }>((res) => { answer = res; }); };
   const form = { reason: 'hybrid', note: ' three days ' };
   const p = submitReport(A, form, { tracker: T, post });
   form.reason = 'duplicate'; form.note = 'changed'; // edits while it sends change nothing
@@ -116,8 +119,8 @@ test('a report sends what the form said when sent, and its answer lands on its o
   answer({ status: 201, data: { issue: { number: 9, url: 'https://github.com/o/r/issues/9' } } });
   const r = await p;
   assert.equal(r.ok, true);
-  assert.deepEqual([T.get(A).reported.reason, T.get(A).reported.issue, T.get(A).reported.number], ['hybrid', 'https://github.com/o/r/issues/9', 9]);
-  assert.equal(T.get(B).reported, undefined);
+  assert.deepEqual([T.get(A)!.reported!.reason, T.get(A)!.reported!.issue, T.get(A)!.reported!.number], ['hybrid', 'https://github.com/o/r/issues/9', 9]);
+  assert.equal(T.get(B)!.reported, undefined);
   assert.equal(isSending(A), false);
 
   // A failure, a refused login or a blocked server: nothing is marked, and it can be sent again.
@@ -125,16 +128,16 @@ test('a report sends what the form said when sent, and its answer lands on its o
     const f = await submitReport(B, { reason: 'closed', note: 'gone' }, { tracker: T, post: async () => ({ status, data: { error: 'no' } }) });
     assert.equal(f.ok, false);
     assert.deepEqual([f.reason, f.note], ['closed', 'gone']);
-    assert.equal(T.get(B).reported, undefined);
+    assert.equal(T.get(B)!.reported, undefined);
   }
   const ok = await submitReport(B, { reason: 'closed', note: '' }, { tracker: T, post: async () => ({ status: 200, data: { issue: { number: 4, url: 'javascript:alert(1)' }, already: true } }) });
   assert.equal(ok.ok, true);
-  assert.equal(T.get(B).reported.issue, null, 'only a web link is kept');
+  assert.equal(T.get(B)!.reported!.issue, null, 'only a web link is kept');
 });
 
 test('opening a posting with Apply is not an application', () => {
   const at = '2026-12-10T08:00:00.000Z';
-  const T = {
+  const T: { jobs: Record<string, any>; opens: any[] } = {
     jobs: {
       1: { key: '1', id: 1, opened: at, appliedAt: '2026-12-10T08:00:00.004Z' },                 // marked by the Apply click
       2: { key: '2', id: 2, opened: at, appliedAt: '2026-12-10T09:30:00.000Z' },                 // marked by hand, later
@@ -187,31 +190,31 @@ const url = process.env.DATABASE_URL;
 const skip = url ? false : 'DATABASE_URL not set';
 const dbName = `borderless_reporttest_${process.pid}`;
 const OWNER = 'owner@example.test';
-let pgAdmin, db, server, base, mail, github, postingId, webDir;
+let pgAdmin: pg.Client, db: Pool, server: Server, base: string, mail: { to: string; code: string }[], github: { url: unknown; headers: any; body: any }[], postingId: number, webDir: string;
 
-const call = async (method, p, { body, cookie, origin = base } = {}) => {
-  const h = {};
+const call = async (method: string, p: string, { body, cookie, origin = base }: { body?: unknown; cookie?: string; origin?: string } = {}) => {
+  const h: Record<string, string> = {};
   if (body !== undefined) h['content-type'] = 'application/json';
   if (origin) h.origin = origin;
   if (cookie) h.cookie = cookie;
   const r = await fetch(base + p, { method, headers: h, body: body === undefined ? undefined : JSON.stringify(body) });
-  return { status: r.status, headers: r.headers, json: await r.json().catch(() => null) };
+  return { status: r.status, headers: r.headers, json: await r.json().catch(() => null) as any };
 };
 async function signIn() {
   await db.query('DELETE FROM login_codes');
   await call('POST', '/api/auth/request', { body: { email: OWNER } });
-  const r = await call('POST', '/api/auth/verify', { body: { email: OWNER, code: mail.at(-1).code } });
+  const r = await call('POST', '/api/auth/verify', { body: { email: OWNER, code: mail.at(-1)!.code } });
   assert.equal(r.status, 200);
-  return r.headers.get('set-cookie').split(';')[0];
+  return r.headers.get('set-cookie')!.split(';')[0];
 }
-const listen = (s) => new Promise((res) => s.listen(0, '127.0.0.1', res));
+const listen = (s: Server) => new Promise((res) => s.listen(0, '127.0.0.1', res as () => void));
 
 before(async () => {
   if (skip) return;
   pgAdmin = new pg.Client({ connectionString: url });
   await pgAdmin.connect();
   await pgAdmin.query(`CREATE DATABASE ${dbName}`);
-  const u = new URL(url);
+  const u = new URL(url!);
   u.pathname = `/${dbName}`;
   db = connect(u.toString());
   await migrate(db);
@@ -226,16 +229,16 @@ before(async () => {
   mail = [];
   github = [];
   const auth = createAuth(db, { ownerEmail: OWNER, mailer: async (m) => { mail.push(m); }, log: () => {} });
-  const fetchFn = async (u2, init) => {
+  const fetchFn: any = async (u2: unknown, init: any) => {
     github.push({ url: u2, headers: init.headers, body: JSON.parse(init.body) });
-    if (github.at(-1).body.title.includes('GitHub down')) return { ok: false, status: 502, json: async () => ({ message: 'bad gateway' }) };
+    if (github.at(-1)!.body.title.includes('GitHub down')) return { ok: false, status: 502, json: async () => ({ message: 'bad gateway' }) };
     return { ok: true, status: 201, json: async () => ({ number: 100 + github.length, html_url: `https://github.com/o/r/issues/${100 + github.length}` }) };
   };
   webDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bl-report-web-'));
   fs.writeFileSync(path.join(webDir, 'index.html'), '<!doctype html><title>t</title>');
   server = createServer(db, { webDir, auth, reports: createReports(db, { token: 'tok', repo: 'o/r', fetchFn, log: () => {} }), authLimit: rateLimiter({ limit: 1000, windowMs: 60_000 }) });
   await listen(server);
-  base = `http://127.0.0.1:${server.address().port}`;
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
 
 after(async () => {
@@ -260,7 +263,7 @@ test('a reported hybrid role becomes one labelled issue, filled in from the data
   const r = await call('POST', '/api/reports', { cookie, body: { id: postingId, reason: 'hybrid', note: 'Says 3 days in office', title: 'ignored: the server looks the posting up' } });
   assert.equal(r.status, 201);
   assert.deepEqual(r.json, { issue: { number: 101, url: 'https://github.com/o/r/issues/101' }, already: false });
-  const sent = github.at(-1);
+  const sent = github.at(-1)!;
   assert.equal(sent.url, 'https://api.github.com/repos/o/r/issues');
   assert.equal(sent.headers.authorization, 'Bearer tok');
   assert.equal(sent.body.title, 'Bad listing (hybrid): Support Lead at Acme');
@@ -286,8 +289,8 @@ test('roles from outside the database are reported by link; bad input is refused
   const n = github.length;
   const r = await call('POST', '/api/reports', { cookie, body: { title: 'Designer', url: 'https://elsewhere.test/j/9', companyName: 'Elsewhere', source: 'hiringcafe', reason: 'closed' } });
   assert.equal(r.status, 201);
-  assert.equal(github.at(-1).body.title, 'Bad listing (closed): Designer at Elsewhere');
-  assert.match(github.at(-1).body.body, /\| Source \| `hiringcafe` \|/);
+  assert.equal(github.at(-1)!.body.title, 'Bad listing (closed): Designer at Elsewhere');
+  assert.match(github.at(-1)!.body.body, /\| Source \| `hiringcafe` \|/);
   for (const body of [
     { id: postingId, reason: 'boring' }, { id: postingId }, { id: 'abc', reason: 'hybrid' }, { id: postingId, reason: 'other' },
     { title: 'X', url: 'javascript:alert(1)', reason: 'closed' }, { url: 'https://x.test', reason: 'closed' }, { id: postingId, reason: 'onsite', note: 5 },
@@ -305,7 +308,7 @@ test('when GitHub fails or no token is set, the app is told to fall back', { ski
   const auth = createAuth(db, { ownerEmail: OWNER, mailer: async (m) => { mail.push(m); }, log: () => {} });
   const bare = createServer(db, { webDir, auth, reports: createReports(db, { token: '', fetchFn: async () => { throw new Error('must not be called'); } }) });
   await listen(bare);
-  const b = `http://127.0.0.1:${bare.address().port}`;
+  const b = `http://127.0.0.1:${(bare.address() as AddressInfo).port}`;
   const r = await fetch(b + '/api/reports', { method: 'POST', headers: { 'content-type': 'application/json', origin: b, cookie }, body: JSON.stringify({ id: postingId, reason: 'onsite' }) });
   assert.equal(r.status, 503);
   await new Promise((res) => bare.close(res));
@@ -328,14 +331,14 @@ test('roles sharing a careers page link, or a long link prefix, are reported apa
 // A fake GitHub: POST files an issue (optionally held until released, or answered with an error),
 // GET lists what was filed.
 function fakeGitHub() {
-  const G = { issues: [], posts: 0, hold: null, fail: null };
-  G.fetchFn = async (u, init = {}) => {
+  const G = { issues: [], posts: 0, hold: null, fail: null } as unknown as { issues: { number: number; html_url: string; body: string; labels: string[] }[]; posts: number; hold: Promise<unknown> | null; fail: (() => string) | null; fetchFn: any };
+  G.fetchFn = async (u: string, init: { method?: string; body?: string } = {}) => {
     if (init.method !== 'POST') {
-      const reason = new URL(u).searchParams.get('labels').replace('listing:', '');
+      const reason = new URL(u).searchParams.get('labels')!.replace('listing:', '');
       return { ok: true, status: 200, json: async () => G.issues.filter((i) => i.labels.includes(`listing:${reason}`)) };
     }
     G.posts++;
-    const body = JSON.parse(init.body);
+    const body = JSON.parse(init.body!);
     if (G.hold) await G.hold;
     const fail = G.fail?.(); // 'reject' (4xx), 'timeout-after' (filed, answer lost), 'timeout-before'
     if (fail === 'reject') return { ok: false, status: 422, json: async () => ({ message: 'nope' }) };
@@ -347,11 +350,11 @@ function fakeGitHub() {
   };
   return G;
 }
-const role = (title) => ({ title, url: `https://elsewhere.test/careers#${title.length}`, companyName: 'Elsewhere', reason: 'hybrid' });
+const role = (title: string) => ({ title, url: `https://elsewhere.test/careers#${title.length}`, companyName: 'Elsewhere', reason: 'hybrid' });
 
 test('simultaneous reports of one role file one issue; another reason is its own', { skip }, async () => {
   const G = fakeGitHub();
-  let release;
+  let release!: (v?: unknown) => void;
   G.hold = new Promise((res) => { release = res; });
   const R = createReports(db, { token: 't', repo: 'o/r', fetchFn: G.fetchFn, log: () => {}, pollMs: 5 });
   const input = role('Concurrent Role');
@@ -367,7 +370,7 @@ test('simultaneous reports of one role file one issue; another reason is its own
 
 test('a waiting report gives up politely while the first is still out', { skip }, async () => {
   const G = fakeGitHub();
-  let release;
+  let release!: (v?: unknown) => void;
   G.hold = new Promise((res) => { release = res; });
   const R = createReports(db, { token: 't', repo: 'o/r', fetchFn: G.fetchFn, log: () => {}, pollMs: 5, waitMs: 30 });
   const first = R.report(null, role('Slow Role'));
@@ -396,13 +399,13 @@ test('an answer lost after GitHub filed the issue is found again, not filed twic
   G.fail = null;
   const filed = await R.report(null, role('Never Arrived'));
   assert.equal(G.posts, 3);
-  assert.equal(filed.issue.number, G.issues.at(-1).number);
+  assert.equal(filed.issue.number, G.issues.at(-1)!.number);
 });
 
 test('a database failure after GitHub said yes still returns the issue, and a later report finds it', { skip }, async () => {
   const G = fakeGitHub();
   let broken = true;
-  const flaky = { query: (sql, params) => (broken && sql.includes("status = 'filed', issue_number") ? Promise.reject(new Error('connection lost')) : db.query(sql, params)) };
+  const flaky = { query: (sql: string, params?: any[]) => (broken && sql.includes("status = 'filed', issue_number") ? Promise.reject(new Error('connection lost')) : db.query(sql, params)) };
   const R = createReports(flaky, { token: 't', repo: 'o/r', fetchFn: G.fetchFn, log: () => {}, pollMs: 5, staleMs: 0 });
   const first = await R.report(null, role('Unrecorded'));
   assert.equal(first.issue.number, G.issues[0].number);
@@ -426,7 +429,7 @@ test('a refused issue frees the role for a retry; too-long links are refused, no
   const a = await R.report(null, { ...role('Long'), url: long + 'A' });
   const b = await R.report(null, { ...role('Long'), url: long + 'B' });
   assert.notEqual(a.issue.number, b.issue.number);
-  assert.ok(G.issues.at(-1).body.includes(long + 'B'), 'the whole link is in the issue');
+  assert.ok(G.issues.at(-1)!.body.includes(long + 'B'), 'the whole link is in the issue');
 });
 
 test('a report from before role keys still counts for the same link and title only', { skip }, async () => {

@@ -10,28 +10,29 @@ import { connect, migrate, tx } from '../src/db.ts';
 import { syncCatalog } from '../src/sync.ts';
 import { applyBoardScan, recordBoardError } from '../src/scan.ts';
 import { pulseCache, companyDetail, newPostings } from '../src/api.ts';
+import type { BoardPosting, Pool } from '../src/types.ts';
 
 const url = process.env.DATABASE_URL;
 const skip = url ? false : 'DATABASE_URL not set';
 const dbName = `borderless_eventstest_${process.pid}`;
-let admin, db, boardId, otherBoard;
+let admin: pg.Client, db: Pool, boardId: number, otherBoard: number;
 
-const job = (id) => ({ externalId: id, title: `Engineer ${id}`, url: `https://x/${id}`, location: 'Remote', departments: [], workplace: 'remote', description: `About ${id}`, postedAt: null, raw: {} });
-async function scan(day, jobs, board = boardId, { finish = true } = {}) {
+const job = (id: string): BoardPosting => ({ externalId: id, title: `Engineer ${id}`, url: `https://x/${id}`, location: 'Remote', departments: [], workplace: 'remote', description: `About ${id}`, postedAt: null, raw: {} });
+async function scan(day: string, jobs: BoardPosting[], board = boardId, { finish = true } = {}) {
   const { rows: [r] } = await db.query(`INSERT INTO scan_runs (day) VALUES ($1) RETURNING id`, [day]);
   await tx(db, (c) => applyBoardScan(c, { boardId: board, jobs, day, runId: r.id }));
   if (finish) await db.query(`UPDATE scan_runs SET status = 'done', finished_at = now() WHERE id = $1`, [r.id]);
   return r.id;
 }
 const pulse = async () => JSON.parse((await pulseCache()(db)).body);
-const company = async (id) => (await pulse()).companies.find((c) => c.id === id);
+const company = async (id: string) => (await pulse()).companies.find((c: any) => c.id === id);
 
 before(async () => {
   if (skip) return;
   admin = new pg.Client({ connectionString: url });
   await admin.connect();
   await admin.query(`CREATE DATABASE ${dbName}`);
-  const u = new URL(url);
+  const u = new URL(url!);
   u.pathname = `/${dbName}`;
   db = connect(u.toString());
   await migrate(db);
@@ -58,7 +59,7 @@ test('an unchecked board reads as unknown, not zero', { skip }, async () => {
   assert.equal(b.new30, null);
 });
 
-let mark0;
+let mark0: number;
 test('a 09:00 baseline adds no openings; a 10:00 opening the same day is new everywhere', { skip }, async () => {
   mark0 = (await newPostings(db)).latest;
   await scan('2026-12-17', [job('a'), job('b')]);
@@ -70,9 +71,9 @@ test('a 09:00 baseline adds no openings; a 10:00 opening the same day is new eve
   assert.equal(acme.new7, 1);
   assert.equal(acme.coverage.state, 'ok');
   const d = await companyDetail(db, 'acme');
-  assert.deepEqual(d.open.map((j) => [j.title, j.state]).sort(), [['Engineer a', 'open'], ['Engineer b', 'open'], ['Engineer c', 'new']]);
-  assert.equal(d.open.find((j) => j.state === 'new').postedSource, 'first_seen');
-  assert.equal(d.open.find((j) => j.title === 'Engineer a').postedSource, null);
+  assert.deepEqual(d!.open.map((j) => [j.title, j.state]).sort(), [['Engineer a', 'open'], ['Engineer b', 'open'], ['Engineer c', 'new']]);
+  assert.equal(d!.open.find((j) => j.state === 'new')!.postedSource, 'first_seen');
+  assert.equal(d!.open.find((j) => j.title === 'Engineer a')!.postedSource, null);
   const n = await newPostings(db, { since: mark0 });
   assert.deepEqual(n.postings.map((p) => [p.title, p.reopened]), [['Engineer c', false]]);
 });
@@ -84,7 +85,7 @@ test('a role closed and reopened under the same id is labeled reopened and count
   const acme = await company('acme');
   assert.equal(acme.new30, 2, 'c opened, a reopened');
   const d = await companyDetail(db, 'acme');
-  assert.equal(d.open.find((j) => j.title === 'Engineer a').state, 'reopened');
+  assert.equal(d!.open.find((j) => j.title === 'Engineer a')!.state, 'reopened');
   const n = await newPostings(db, { since: before });
   assert.deepEqual(n.postings.map((p) => [p.title, p.reopened]), [['Engineer a', true]]);
   // From the very start, each role once, at its latest opening.
@@ -94,7 +95,7 @@ test('a role closed and reopened under the same id is labeled reopened and count
 
 test('a role the employer posted long ago is not a new job, however late it turns up (#265)', { skip }, async () => {
   const start = (await newPostings(db)).latest;
-  const old = (id, extra) => ({ ...job(id), ...extra });
+  const old = (id: string, extra: Partial<BoardPosting>) => ({ ...job(id), ...extra });
   await scan('2026-12-19', [job('a'), job('b'), job('c'),
     old('old', { postedAt: '2024-10-01T00:00:00Z' }), old('recent', { postedAt: '2026-12-01T00:00:00Z' }), old('wd', { raw: { postedOn: 'Posted 30+ Days Ago' } }), old('wd2', { raw: { postedOn: 'Posted 3 Days Ago' } })]);
   const n = await newPostings(db, { since: start });
@@ -103,7 +104,7 @@ test('a role the employer posted long ago is not a new job, however late it turn
   assert.equal(n.postings[0].opened_on, '2026-12-19');
   assert.equal(n.through, n.latest, 'and the mark still passes them');
   // Still an open role at its company.
-  assert.ok((await companyDetail(db, 'acme')).open.some((j) => j.title === 'Engineer old'));
+  assert.ok((await companyDetail(db, 'acme'))!.open.some((j) => j.title === 'Engineer old'));
   await scan('2026-12-19', [job('a'), job('b'), job('c')]);
 });
 

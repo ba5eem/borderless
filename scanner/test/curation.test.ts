@@ -7,6 +7,7 @@ import { exclusionReason, exclusions, REASONS } from '../src/curate.ts';
 import { cultureLink, announcedFeeds, newsPages, parseFeed, websiteVariants } from '../src/enrich.ts';
 import { categoriesOf, CATEGORIES } from '../../web/categories.ts';
 import { passesCodeFilter, DEFAULT_PROFILE } from '../../web/filters.ts';
+import type { SeedCompany } from '../src/types.ts';
 
 test('roles under headings with an Apply link are read from a careers page (folotop, #54)', () => {
   const html = `<html><body><nav><a href="/">Home</a><a href="/careers">Careers</a></nav>
@@ -16,7 +17,7 @@ test('roles under headings with an Apply link are read from a careers page (folo
   </body></html>`;
   const r = extractPageRoles(html, 'https://folotop.example/careers');
   assert.equal(r.method, 'apply-links');
-  assert.deepEqual(r.roles.map((x) => x.title), ['Content Writer', 'Marketing Specialist']);
+  assert.deepEqual(r.roles!.map((x) => x.title), ['Content Writer', 'Marketing Specialist']);
   assert.equal(r.none, false);
 });
 
@@ -31,7 +32,7 @@ test('schema.org JobPosting data wins', () => {
   const html = `<html><head><script type="application/ld+json">${JSON.stringify(ld)}</script></head><body><h2>Other</h2></body></html>`;
   const r = extractPageRoles(html, 'https://ex.com/careers');
   assert.equal(r.method, 'jsonld');
-  assert.equal(r.roles[0].title, 'Support Lead');
+  assert.equal(r.roles![0].title, 'Support Lead');
 });
 
 test('a page it cannot read gives no answer rather than a guess', () => {
@@ -51,8 +52,8 @@ test('front pages and redirects home are not careers pages (baremetrics, #51)', 
 });
 
 test('companies are left out when hybrid, without a careers page, or listed by hand (#52, #56, #63)', () => {
-  const co = (id, remote = 'fully_remote', extra = {}) => ({ id, remote_model: { value: remote }, ...extra });
-  const page = (url, final = url) => ({ boards: [], careers_page: { url, final_url: final } });
+  const co = (id: string, remote = 'fully_remote', extra = {}) => ({ id, remote_model: { value: remote }, ...extra }) as SeedCompany;
+  const page = (url: string, final = url) => ({ boards: [], careers_page: { url, final_url: final } });
   const board = { boards: [{ platform: 'ashby', token: 'x' }], careers_page: null };
   assert.equal(exclusionReason(co('a', 'hybrid'), board), REASONS.hybrid);
   assert.equal(exclusionReason(co('b'), { boards: [], careers_page: null }), REASONS.no_careers_page);
@@ -90,7 +91,7 @@ test('feeds are found and parsed, RSS and Atom (#67)', () => {
 });
 
 test('role categories go beyond engineering, and a role can be in several (#62)', () => {
-  const cats = (t, d) => categoriesOf(t, d).map((i) => CATEGORIES[i].key);
+  const cats = (t: string, d?: string[]) => categoriesOf(t, d).map((i) => CATEGORIES[i].key);
   assert.deepEqual(cats('Senior Backend Engineer'), ['swe']);
   assert.ok(cats('Technical Support Engineer').includes('tsup'));
   assert.ok(!cats('Technical Support Engineer').includes('swe'), 'a support engineer is not a software engineer');
@@ -109,7 +110,7 @@ test('role categories go beyond engineering, and a role can be in several (#62)'
 
 test('the US-citizen research leaves out rejected and not-remote employers, and nothing else', () => {
   const board = { boards: [{ platform: 'ashby', token: 'x' }], careers_page: null };
-  const co = (status, remote_scope, extra = {}) => ({ id: 'r', remote_model: { value: null }, us_citizen_research: { status, remote_scope }, ...extra });
+  const co = (status: string, remote_scope: string, extra = {}) => ({ id: 'r', remote_model: { value: null }, us_citizen_research: { status, remote_scope }, ...extra }) as SeedCompany;
   assert.equal(exclusionReason(co('Rejected', 'Rejected'), board), REASONS.rejected);
   assert.equal(exclusionReason(co('Verified', 'Not remote'), board), REASONS.not_remote);
   assert.equal(exclusionReason(co('Unconfirmed', 'Not remote'), board), null, 'unsettled is not an answer');
@@ -120,12 +121,12 @@ test('the US-citizen research leaves out rejected and not-remote employers, and 
 
 test('US citizens abroad: Verified, accepted Yes and living abroad Yes only; Unknown is unanswered', async () => {
   const { usCitizen } = await import('../src/api.ts');
-  const r = (status, accepted, abroad) => ({ status, remote_scope: 'Worldwide remote', us_citizens_accepted: accepted, us_citizen_abroad_ok: abroad, checked_on: '2026-12-17' });
-  assert.equal(usCitizen(r('Verified', 'Yes', 'Yes')).abroad, true);
-  assert.equal(usCitizen(r('Unconfirmed', 'Yes', 'Yes')).abroad, false);
-  assert.equal(usCitizen(r('Verified', 'Yes', 'Unknown')).abroad, false);
-  assert.equal(usCitizen(r('Verified', 'Yes', 'Unknown')).livingAbroad, 'Unknown', 'kept as unknown, not turned into no');
-  assert.equal(usCitizen(r('Verified', 'Conditional', 'Yes')).abroad, false);
+  const r = (status: string, accepted: string, abroad: string) => ({ status, remote_scope: 'Worldwide remote', us_citizens_accepted: accepted, us_citizen_abroad_ok: abroad, checked_on: '2026-12-17' });
+  assert.equal(usCitizen(r('Verified', 'Yes', 'Yes'))!.abroad, true);
+  assert.equal(usCitizen(r('Unconfirmed', 'Yes', 'Yes'))!.abroad, false);
+  assert.equal(usCitizen(r('Verified', 'Yes', 'Unknown'))!.abroad, false);
+  assert.equal(usCitizen(r('Verified', 'Yes', 'Unknown'))!.livingAbroad, 'Unknown', 'kept as unknown, not turned into no');
+  assert.equal(usCitizen(r('Verified', 'Conditional', 'Yes'))!.abroad, false);
   assert.equal(usCitizen(r('Rejected', 'Yes', 'Yes')), null);
   assert.equal(usCitizen(undefined), null);
 });

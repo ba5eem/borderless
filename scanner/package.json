@@ -22,7 +22,7 @@
     "vendor:sdk": "node vendor-sdk.mjs",
     "build:web": "node ../scripts/build-web.mjs",
     "dev:web": "node ../scripts/build-web.mjs --watch",
-    "typecheck": "tsc -p ../tsconfig.server.json && tsc -p ../tsconfig.web.json"
+    "typecheck": "tsc -p ../tsconfig.server.json && tsc -p ../tsconfig.web.json && tsc -p ../tsconfig.tools.json"
   },
   "dependencies": {
     "pg": "^8.23.1"

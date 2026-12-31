@@ -5,6 +5,8 @@
 
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import type { Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import pg from 'pg';
 import { connect, migrate } from '../src/db.ts';
 import { syncCatalog } from '../src/sync.ts';
@@ -12,8 +14,9 @@ import { applyEdits, loadEdits } from '../src/catalog.ts';
 import { exclusionReason, exclusions } from '../src/curate.ts';
 import { createServer } from '../src/server.ts';
 import { createAuth, rateLimiter } from '../src/auth.ts';
-import { createAdmin } from '../src/admin.ts';
+import { createAdmin, type Admin } from '../src/admin.ts';
 import { failureCause, candidateState, evidenceProblem } from '../src/review.ts';
+import type { JobBoards, Pool, SeedCompany } from '../src/types.ts';
 
 // ---------- unit ----------
 
@@ -46,10 +49,10 @@ test('weak worldwide evidence', () => {
 
 test('approved research finds follow curation; owner additions and unreviewed imports stay', () => {
   const none = { checked_on: '2026-12-16', boards: [], careers_page: null, errors: [] };
-  assert.equal(exclusionReason({ id: 'm', added_by_owner: '2026-12-01' }, none), null, 'added by hand');
-  assert.equal(exclusionReason({ id: 'old', added_by_owner: '2026-11-01', added_via: 'research' }, none), null, 'imported before review: kept until reviewed');
-  assert.match(exclusionReason({ id: 'r', added_by_owner: '2026-12-01', added_via: 'research', research_review: { decision: 'approved' } }, none), /No job board/);
-  assert.deepEqual(exclusions([{ id: 'r', added_by_owner: 'x', added_via: 'research', research_review: {} }], { r: { ...none, boards: [{ platform: 'lever', token: 'r' }] } }), {});
+  assert.equal(exclusionReason({ id: 'm', added_by_owner: '2026-12-01' } as SeedCompany, none), null, 'added by hand');
+  assert.equal(exclusionReason({ id: 'old', added_by_owner: '2026-11-01', added_via: 'research' } as SeedCompany, none), null, 'imported before review: kept until reviewed');
+  assert.match(exclusionReason({ id: 'r', added_by_owner: '2026-12-01', added_via: 'research', research_review: { decision: 'approved' } } as SeedCompany, none)!, /No job board/);
+  assert.deepEqual(exclusions([{ id: 'r', added_by_owner: 'x', added_via: 'research', research_review: {} } as SeedCompany], { r: { ...none, boards: [{ platform: 'lever', token: 'r' }] } }), {});
 });
 
 // ---------- against a throwaway database ----------
@@ -58,10 +61,10 @@ const url = process.env.DATABASE_URL;
 const skip = url ? false : 'DATABASE_URL not set';
 const dbName = `borderless_reviewtest_${process.pid}`;
 const OWNER = 'owner@example.test';
-let pgAdmin, db, server, base, mail, admin, seed, jobBoards, sites, pages, scans, syncFn;
+let pgAdmin: pg.Client, db: Pool, server: Server, base: string, mail: { to: string; code: string }[], admin: Admin, seed: SeedCompany[], jobBoards: JobBoards, sites: Record<string, any>, pages: Record<string, string>, scans: (string[] | null)[], syncFn: (d: Pool) => Promise<unknown>;
 
-const call = async (method, p, { body, cookie } = {}) => {
-  const h = { origin: base };
+const call = async (method: string, p: string, { body, cookie }: { body?: unknown; cookie?: string } = {}) => {
+  const h: Record<string, string> = { origin: base };
   if (body !== undefined) h['content-type'] = 'application/json';
   if (cookie) h.cookie = cookie;
   const r = await fetch(base + p, { method, headers: h, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -73,8 +76,8 @@ const call = async (method, p, { body, cookie } = {}) => {
 async function signIn() {
   await db.query('DELETE FROM login_codes');
   await call('POST', '/api/auth/request', { body: { email: OWNER } });
-  const r = await fetch(base + '/api/auth/verify', { method: 'POST', headers: { origin: base, 'content-type': 'application/json' }, body: JSON.stringify({ email: OWNER, code: mail.at(-1).code }) });
-  return r.headers.get('set-cookie').split(';')[0];
+  const r = await fetch(base + '/api/auth/verify', { method: 'POST', headers: { origin: base, 'content-type': 'application/json' }, body: JSON.stringify({ email: OWNER, code: mail.at(-1)!.code }) });
+  return r.headers.get('set-cookie')!.split(';')[0];
 }
 const publicText = async () => (await Promise.all(['/api/pulse', '/api/open', '/api/careers-pages'].map((p) => call('GET', p)))).map((r) => r.text).join('\n');
 
@@ -83,7 +86,7 @@ before(async () => {
   pgAdmin = new pg.Client({ connectionString: url });
   await pgAdmin.connect();
   await pgAdmin.query(`CREATE DATABASE ${dbName}`);
-  const u = new URL(url); u.pathname = `/${dbName}`;
+  const u = new URL(url!); u.pathname = `/${dbName}`;
   db = connect(u.toString());
   await migrate(db);
   seed = [
@@ -96,13 +99,13 @@ before(async () => {
     'remotely.test': { boards: [{ platform: 'ashby', token: 'remotely', foundVia: 'homepage', jobs: 0 }], page: { url: 'https://remotely.test/careers', finalUrl: 'https://remotely.test/careers' }, guesses: [], errors: [] },
     'beta.test': { boards: [], page: null, guesses: [], errors: ['page https://beta.test/: fetch failed'] },
   };
-  const discover = async (c) => {
-    const host = new URL(c.website).hostname;
+  const discover = async (c: SeedCompany) => {
+    const host = new URL(c.website!).hostname;
     return structuredClone(sites[host] ?? { boards: [], page: null, guesses: [], errors: [`page ${c.website}: fetch failed`] });
   };
   pages = {};
-  const fetchPage = async (u) => { if (pages[u]) throw new Error(pages[u]); return { html: '', finalUrl: u }; };
-  const sync = async (d) => {
+  const fetchPage = async (u: string) => { if (pages[u]) throw new Error(pages[u]); return { html: '', finalUrl: u }; };
+  const sync = async (d: Pool) => {
     const m = applyEdits(seed, jobBoards, await loadEdits(d));
     const excluded = exclusions(m.companies, m.jobBoards);
     return syncCatalog(d, m.companies, m.jobBoards, { removed: [...m.removed, ...Object.keys(excluded)], excluded, links: { acme: { culture: 'https://acme.test/culture' }, ...m.links } });
@@ -113,8 +116,8 @@ before(async () => {
   const auth = createAuth(db, { ownerEmail: OWNER, mailer: async (m) => { mail.push(m); }, log: () => {} });
   admin = createAdmin(db, { seed: () => seed, jobBoards: () => jobBoards, sync, discover, fetchPage, log: () => {}, scan: async (d, o) => { scans.push(o.only); return {}; } });
   server = createServer(db, { webDir: '/nonexistent', auth, admin, authLimit: rateLimiter({ limit: 1000, windowMs: 60_000 }) });
-  await new Promise((res) => server.listen(0, '127.0.0.1', res));
-  base = `http://127.0.0.1:${server.address().port}`;
+  await new Promise<void>((res) => server.listen(0, '127.0.0.1', res));
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
 
 after(async () => {
@@ -149,8 +152,8 @@ test('research finds stay private until approved; finding one again makes no sec
 
   const owner = await signIn();
   const q = (await call('GET', '/api/admin/review', { cookie: owner })).json;
-  const employers = q.groups.filter((g) => g.kind === 'employer').flatMap((g) => g.items);
-  assert.deepEqual(employers.map((i) => [i.candidateId, i.canApprove]).sort(), [['ghost-co', false], ['remotely', true]]);
+  const employers = q.groups.filter((g: any) => g.kind === 'employer').flatMap((g: any) => g.items);
+  assert.deepEqual(employers.map((i: any) => [i.candidateId, i.canApprove]).sort(), [['ghost-co', false], ['remotely', true]]);
 
   // Unreachable: cannot be approved, stays pending with a retry date; recovers once the site answers.
   assert.equal((await call('POST', '/api/admin/candidates/ghost-co/approve', { cookie: owner, body: {} })).status, 400);
@@ -182,7 +185,7 @@ test('research finds stay private until approved; finding one again makes no sec
   assert.equal((await admin.queueCandidate({ name: 'Ghost Co', website: 'https://ghost.test' })).state, 'rejected');
   assert.doesNotMatch(await publicText(), /ghost/i);
   const q2 = (await call('GET', '/api/admin/review', { cookie: owner })).json;
-  assert.deepEqual(q2.rejected.map((r) => [r.id, r.reason]), [['ghost-co', 'Agency, not an employer']]);
+  assert.deepEqual(q2.rejected.map((r: any) => [r.id, r.reason]), [['ghost-co', 'Agency, not an employer']]);
   const re = await call('POST', '/api/admin/candidates/ghost-co/reopen', { cookie: owner, body: {} });
   assert.equal(re.status, 200);
   await new Promise((r) => setTimeout(r, 50));
@@ -202,7 +205,7 @@ test('research imports from before the queue are kept until reviewed', { skip },
   const listed = async () => (await db.query(`SELECT removed_at IS NULL AS shown FROM companies WHERE id = 'oldfind'`)).rows[0]?.shown;
   assert.equal(await listed(), true, 'kept while unreviewed, though it has no board');
   const q = (await call('GET', '/api/admin/review', { cookie: owner })).json;
-  assert.ok(q.groups.some((g) => g.kind === 'import' && g.items.some((i) => i.companyId === 'oldfind')));
+  assert.ok(q.groups.some((g: any) => g.kind === 'import' && g.items.some((i: any) => i.companyId === 'oldfind')));
   assert.equal((await call('POST', '/api/admin/companies/oldfind/confirm-import', { cookie: owner, body: {} })).status, 200);
   assert.equal(await listed(), false, 'once reviewed, it follows curation: no board, no careers page');
   assert.equal((await call('POST', '/api/admin/companies/acme/confirm-import', { cookie: owner, body: {} })).status, 404);
@@ -211,9 +214,9 @@ test('research imports from before the queue are kept until reviewed', { skip },
 test('the queue: inspect, correct, defer, recheck; a failed recheck keeps the last good board (#162)', { skip }, async () => {
   const owner = await signIn();
   const q = (await call('GET', '/api/admin/review', { cookie: owner })).json;
-  const ev = q.groups.find((g) => g.kind === 'evidence' && g.cause === 'Evidence older than 2024');
-  assert.ok(ev.items.some((i) => i.key === 'evidence:acme'));
-  assert.ok(!q.groups.some((g) => g.items.some((i) => i.key === 'evidence:beta')), 'dated evidence is fine');
+  const ev = q.groups.find((g: any) => g.kind === 'evidence' && g.cause === 'Evidence older than 2024');
+  assert.ok(ev.items.some((i: any) => i.key === 'evidence:acme'));
+  assert.ok(!q.groups.some((g: any) => g.items.some((i: any) => i.key === 'evidence:beta')), 'dated evidence is fine');
   assert.ok(q.measures.active >= 2 && q.measures.dated >= 1);
   assert.ok(q.measures.oldest);
 
@@ -234,13 +237,13 @@ test('the queue: inspect, correct, defer, recheck; a failed recheck keeps the la
   pages['https://acme.test/culture'] = 'HTTP 404 for https://acme.test/culture';
   await admin.review.checkCultureLinks().done;
   const q2 = (await call('GET', '/api/admin/review', { cookie: owner })).json;
-  const cul = q2.groups.find((g) => g.kind === 'culture');
+  const cul = q2.groups.find((g: any) => g.kind === 'culture');
   assert.equal(cul.cause, 'Link is gone');
   const d = await call('POST', '/api/admin/review/defer', { cookie: owner, body: { key: 'culture:acme', days: 3, note: 'ask them' } });
   assert.equal(d.status, 200);
   const q3 = (await call('GET', '/api/admin/review', { cookie: owner })).json;
-  assert.ok(q3.deferred.some((i) => i.key === 'culture:acme'));
-  assert.ok(!q3.groups.some((g) => g.kind === 'culture'));
+  assert.ok(q3.deferred.some((i: any) => i.key === 'culture:acme'));
+  assert.ok(!q3.groups.some((g: any) => g.kind === 'culture'));
   await call('POST', '/api/admin/review/reopen', { cookie: owner, body: { key: 'culture:acme' } });
   assert.equal((await call('POST', '/api/admin/review/correct', { cookie: owner, body: { key: 'culture:acme', culture: 'https://acme.test/values' } })).status, 200);
   assert.equal((await db.query(`SELECT links->>'culture' AS c FROM companies WHERE id = 'acme'`)).rows[0].c, 'https://acme.test/values');
@@ -252,11 +255,11 @@ test('the queue: inspect, correct, defer, recheck; a failed recheck keeps the la
   const { done } = await admin.recheck('acme');
   await done;
   const e = (await db.query(`SELECT discovery FROM company_edits WHERE company_id = 'acme'`)).rows[0].discovery;
-  assert.deepEqual(e.boards.map((x) => x.token), ['acme'], 'last good board kept');
+  assert.deepEqual(e.boards.map((x: any) => x.token), ['acme'], 'last good board kept');
   assert.ok(e.failed_check.errors[0].includes('503'));
   assert.equal((await db.query(`SELECT count(*)::int AS n FROM board_companies WHERE company_id = 'acme'`)).rows[0].n, 1);
   const q4 = (await call('GET', '/api/admin/review', { cookie: owner })).json;
-  const rc = q4.groups.flatMap((g) => g.items).find((i) => i.key === 'recheck:acme');
+  const rc = q4.groups.flatMap((g: any) => g.items).find((i: any) => i.key === 'recheck:acme');
   assert.match(rc.warning, /last worked is still used/);
 
   // Reports show what the role is now, link the issue, and are verified without touching GitHub.
@@ -264,15 +267,15 @@ test('the queue: inspect, correct, defer, recheck; a failed recheck keeps the la
   const { rows: [p] } = await db.query(`INSERT INTO postings (board_id, external_id, title, content_hash, first_seen, last_seen, workplace) VALUES ($1, 'x1', 'Engineer', 'h', current_date, current_date, 'hybrid') RETURNING id`, [bd.id]);
   await db.query(`INSERT INTO listing_reports (job_key, posting_id, reason, issue_number, issue_url, status) VALUES ($1, $2, 'hybrid', 7, 'https://github.com/o/r/issues/7', 'filed')`, [`p:${p.id}`, p.id]);
   const q5 = (await call('GET', '/api/admin/review', { cookie: owner })).json;
-  const rep = q5.groups.flatMap((g) => g.items).find((i) => i.kind === 'report');
+  const rep = q5.groups.flatMap((g: any) => g.items).find((i: any) => i.kind === 'report');
   assert.equal(rep.issue.number, 7);
   assert.match(rep.detail, /board says hybrid/);
   assert.equal((await call('POST', '/api/admin/review/resolve', { cookie: owner, body: { key: rep.key, resolution: 'verified', note: 'Label fixed' } })).status, 200);
   const q6 = (await call('GET', '/api/admin/review', { cookie: owner })).json;
-  assert.ok(!q6.groups.some((g) => g.kind === 'report'));
+  assert.ok(!q6.groups.some((g: any) => g.kind === 'report'));
   assert.ok(q6.measures.resolved90 >= 2);
   // A change to the role brings the report back for another look.
   await db.query(`UPDATE postings SET closed_on = current_date WHERE id = $1`, [p.id]);
   const q7 = (await call('GET', '/api/admin/review', { cookie: owner })).json;
-  assert.match(q7.groups.find((g) => g.kind === 'report').items[0].detail, /closed on/);
+  assert.match(q7.groups.find((g: any) => g.kind === 'report').items[0].detail, /closed on/);
 });

@@ -10,7 +10,7 @@ import { moduleGraph } from '../src/server.ts';
 import { buildWeb } from '../../scripts/build-web.mjs';
 
 const web = path.join(import.meta.dirname, '..', '..', 'web');
-const read = (f) => fs.readFileSync(path.join(web, f), 'utf8');
+const read = (f: string) => fs.readFileSync(path.join(web, f), 'utf8');
 
 test('only boot.css holds up the first paint; the app’s sheets come after the outline', () => {
   const html = read('index.html');
@@ -22,11 +22,11 @@ test('only boot.css holds up the first paint; the app’s sheets come after the 
 });
 
 test('the outline’s colours are the themes’ colours', () => {
-  const vars = (css, sel) => { const at = css.indexOf(`${sel} {`); assert.ok(at >= 0, sel); return Object.fromEntries([...css.slice(at, css.indexOf('}', at)).matchAll(/--([\w-]+): ([^;]+);/g)].map((m) => [m[1], m[2]])); };
+  const vars = (css: string, sel: string) => { const at = css.indexOf(`${sel} {`); assert.ok(at >= 0, sel); return Object.fromEntries([...css.slice(at, css.indexOf('}', at)).matchAll(/--([\w-]+): ([^;]+);/g)].map((m) => [m[1], m[2]])); };
   const boot = read('boot.css'), themes = read('themes.css');
   const names = [...new Set([...themes.matchAll(/^\[data-theme="([a-z]+)"\] \{/gm)].map((m) => m[1]))];
   assert.ok(names.length >= 6);
-  for (const [sel, src] of [[':root', vars(read('app.css'), ':root, [data-theme="night"]')], ...names.map((n) => [`[data-theme="${n}"]`, vars(themes, `\n[data-theme="${n}"]`)])]) {
+  for (const [sel, src] of [[':root', vars(read('app.css'), ':root, [data-theme="night"]')], ...names.map((n) => [`[data-theme="${n}"]`, vars(themes, `\n[data-theme="${n}"]`)])] as [string, Record<string, string>][]) {
     const b = vars(boot, sel);
     for (const [k, from] of [['bg', 'bg'], ['fg', 'fg'], ['mut', 'mut'], ['line', 'line'], ['bar', 'panel2'], ['blue', 'blue']]) assert.equal(b[`sk-${k}`], src[from], `${sel} --sk-${k}`);
   }

@@ -1,4 +1,4 @@
-// A tab left open across a deploy reloads onto the new code (web/build.js, /api/build).
+// A tab left open across a deploy reloads onto the new code (web/build.ts, /api/build).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -30,7 +30,7 @@ test('the build id changes with any script, stylesheet or page in web/, and only
 });
 
 test('a reload waits while a dialog is open or a field is being typed in', () => {
-  const doc = (open, tagName = 'BODY', isContentEditable = false) => ({ querySelector: () => (open ? {} : null), activeElement: { tagName, isContentEditable } });
+  const doc = (open: boolean, tagName = 'BODY', isContentEditable = false) => ({ querySelector: () => (open ? {} : null), activeElement: { tagName, isContentEditable } }) as unknown as Document;
   assert.equal(safeToReload(doc(false)), true);
   assert.equal(safeToReload(doc(true)), false);
   assert.equal(safeToReload(doc(false, 'INPUT')), false);

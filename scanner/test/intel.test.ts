@@ -10,7 +10,9 @@ import { syncCatalog } from '../src/sync.ts';
 import { applyBoardScan, recordRead } from '../src/scan.ts';
 import { pulseCache, companyDetail } from '../src/api.ts';
 import { companyHistory, monthCounts, dayStates } from '../src/intel.ts';
-import { companyEvidence, roleReach, evidenceShort } from '../../web/evidence.ts';
+import type { BoardPosting, Pool } from '../src/types.ts';
+import type { CompanyDetail, CompanyHistory, PulseCompany } from '../../web/types.ts';
+import { companyEvidence, roleReach, evidenceShort, type ReachJob } from '../../web/evidence.ts';
 import { skillsIn, titleKey } from '../../web/skillwords.ts';
 import { aggregate, MIN_SAMPLE } from '../../web/skills.ts';
 import { changesFor, unread, policySnap } from '../../web/watchlist.ts';
@@ -36,7 +38,7 @@ test('weak evidence says why in words, with no likelihood number', () => {
 });
 
 test('a Germany-only opening at a worldwide employer is restricted, and says both facts', () => {
-  const job = { location: 'Remote, Germany', workplace: 'remote', facts: { limit: { scope: 'country', where: 'Germany', quote: 'You must be located in Germany.' } } };
+  const job = { location: 'Remote, Germany', workplace: 'remote', facts: { limit: { scope: 'country', where: 'Germany', quote: 'You must be located in Germany.' } } } as ReachJob;
   const r = roleReach(job, { livesIn: 'Philippines' }, 'worldwide');
   assert.equal(r.key, 'restricted');
   assert.match(r.why, /Germany only/);
@@ -45,13 +47,13 @@ test('a Germany-only opening at a worldwide employer is restricted, and says bot
   assert.equal(roleReach({ location: 'Remote', facts: null }, {}, 'worldwide').key, 'check', 'company policy never makes a role worldwide');
   assert.equal(roleReach({ location: 'Remote, Anywhere', facts: null }, {}).key, 'worldwide');
   assert.equal(roleReach({ location: 'Berlin', workplace: 'hybrid' }, {}).key, 'restricted');
-  const us = { location: 'Remote (US)', facts: { limit: { scope: 'country', where: 'United States', quote: '' } } };
+  const us = { location: 'Remote (US)', facts: { limit: { scope: 'country', where: 'United States', quote: '' } } } as ReachJob;
   assert.equal(roleReach(us, { livesIn: 'Philippines', where: { us: true } }).key, 'check');
 });
 
 // ---------- skills (#161) ----------
 test('skills are read from technical and nontechnical postings', () => {
-  const keys = (t, d) => skillsIn(t, d).map(([k]) => k);
+  const keys = (t: string, d: string) => skillsIn(t, d).map(([k]) => k);
   assert.deepEqual(keys('Backend Engineer', 'Services in Go and PostgreSQL on Kubernetes.').sort(), ['go', 'kubernetes', 'postgres']);
   assert.deepEqual(keys('Payroll Specialist', 'Process payroll in NetSuite; advanced Excel skills; CPA preferred.').sort(), ['cpa', 'excel', 'netsuite', 'payroll']);
   assert.deepEqual(keys('Sales', 'Let’s go to market together, then go further.'), [], 'everyday "go" is not the language');
@@ -59,32 +61,32 @@ test('skills are read from technical and nontechnical postings', () => {
   assert.equal(titleKey('Sr. Support Engineer (EMEA)'), titleKey('Senior support engineer'));
 });
 
-const role = (id, title, location, skills, extra = {}) => ({ id, title, location, cats: ['swe'], events: [['2026-12-01', 'opened']], firstSeen: '2026-12-01', years: null, seniority: null, skills, ...extra });
+const role = (id: number, title: string, location: string, skills: any[], extra = {}): any => ({ id, title, location, cats: ['swe'], events: [['2026-12-01', 'opened']], firstSeen: '2026-12-01', years: null, seniority: null, skills, ...extra });
 test('a shared posting and a repost count once; small samples are insufficient', () => {
   const shared = role(1, 'Backend Engineer', 'Remote', [['go', 'Go and SQL.']]);
-  const a = { company: { id: 'a', name: 'A' }, hist: { roles: [shared, role(2, 'Backend Engineer', 'Remote', [['go', 'In Go.']]), role(3, 'Data Analyst', 'Remote', [['sql', 'SQL daily.']])] } };
-  const b = { company: { id: 'b', name: 'B' }, hist: { roles: [shared] } };
+  const a = { company: { id: 'a', name: 'A' }, hist: { roles: [shared, role(2, 'Backend Engineer', 'Remote', [['go', 'In Go.']]), role(3, 'Data Analyst', 'Remote', [['sql', 'SQL daily.']])] } as unknown as CompanyHistory };
+  const b = { company: { id: 'b', name: 'B' }, hist: { roles: [shared] } as unknown as CompanyHistory };
   const x = aggregate([a, b]);
   assert.equal(x.postings, 3);
   // posting 1 is shared by A and B (one requisition); 2 is A's own; 3 is another title
   assert.equal(x.reqs, 3);
   assert.equal(x.insufficient, true);
-  const repost = aggregate([{ company: { id: 'a', name: 'A' }, hist: { roles: [role(5, 'Recruiter', 'Remote', []), role(6, 'Recruiter', 'remote', [])] } }]);
+  const repost = aggregate([{ company: { id: 'a', name: 'A' }, hist: { roles: [role(5, 'Recruiter', 'Remote', []), role(6, 'Recruiter', 'remote', [])] } as unknown as CompanyHistory }]);
   assert.deepEqual([repost.reqs, repost.reposts], [1, 1]);
   // Enough evidence: repeated vs isolated, and an employer's template sentence left out.
   const many = Array.from({ length: MIN_SAMPLE + 2 }, (_, i) => role(100 + i, `Engineer ${i}`, 'Remote', [['ml', 'We use machine learning in everything.'], ...(i < 3 ? [['python', `Python ${i}.`]] : []), ...(i === 4 ? [['rust', 'Rust here.']] : [])]));
-  const y = aggregate([{ company: { id: 'a', name: 'A' }, hist: { roles: many.slice(0, 6) } }, { company: { id: 'b', name: 'B' }, hist: { roles: many.slice(6).concat([role(200, 'Engineer x', 'Remote', [['python', 'Python x.']])]) } }], { stack: ['Python'] });
+  const y = aggregate([{ company: { id: 'a', name: 'A' }, hist: { roles: many.slice(0, 6) } as unknown as CompanyHistory }, { company: { id: 'b', name: 'B' }, hist: { roles: many.slice(6).concat([role(200, 'Engineer x', 'Remote', [['python', 'Python x.']])]) } as unknown as CompanyHistory }], { stack: ['Python'] });
   assert.equal(y.insufficient, false);
   assert.ok(!y.skills.some((s) => s.key === 'ml'), 'boilerplate left out');
   assert.ok(y.boilerplate > 0);
   const py = y.skills.find((s) => s.key === 'python');
-  assert.deepEqual([py.reqs, py.employers.length, py.repeat, py.yours], [4, 2, 'recurring', true]);
-  assert.equal(y.skills.find((s) => s.key === 'rust').repeat, 'isolated');
+  assert.deepEqual([py!.reqs, py!.employers.length, py!.repeat, py!.yours], [4, 2, 'recurring', true]);
+  assert.equal(y.skills.find((s) => s.key === 'rust')!.repeat, 'isolated');
 });
 
 // ---------- watchlist digest (#153) ----------
 test('the digest separates kinds, keeps quiet employers quiet, and dismissing one keeps the rest', () => {
-  const c = { ...worldwide, coverage: { state: 'ok', checkedAt: '2026-12-17T02:00:00Z' } };
+  const c = { ...worldwide, coverage: { state: 'ok', checkedAt: '2026-12-17T02:00:00Z' } } as unknown as PulseCompany;
   const d = {
     open: [
       { id: 1, title: 'Engineer', location: 'Remote', state: 'new', openedOn: '2026-12-16', firstSeen: '2026-12-16' },
@@ -92,7 +94,7 @@ test('the digest separates kinds, keeps quiet employers quiet, and dismissing on
       { id: 3, title: 'Old one', location: 'Remote', state: 'new', openedOn: '2026-12-01', firstSeen: '2026-12-01' },
     ],
     news: [{ title: 'Launch', url: 'https://example.test/n', day: '2026-12-14' }],
-  };
+  } as unknown as CompanyDetail;
   const mark = { at: '2026-12-10', snap: { ...policySnap(c), conf: 'unverified' } };
   const items = changesFor(c, d, mark, { asOf: '2026-12-17', applications: [{ key: 'k1', title: 'Engineer', appliedAt: '2026-11-01T00:00:00Z' }], now: Date.parse('2026-12-17T00:00:00Z') });
   assert.deepEqual(items.map((x) => x.kind), ['new', 'reopened', 'policy', 'news', 'followup']);
@@ -101,7 +103,7 @@ test('the digest separates kinds, keeps quiet employers quiet, and dismissing on
   assert.equal(u.counts.new, 0);
   assert.equal(u.counts.reopened, 1);
   assert.equal(Object.values(u.counts).reduce((a, b) => a + b, 0), u.list.length, 'counts agree with the list');
-  const quiet = changesFor(c, { open: [], news: [] }, { at: '2026-12-10', snap: policySnap(c) }, { asOf: '2026-12-17' });
+  const quiet = changesFor(c, { open: [], news: [] } as unknown as CompanyDetail, { at: '2026-12-10', snap: policySnap(c) }, { asOf: '2026-12-17' });
   assert.deepEqual(quiet, []);
   const broken = changesFor({ ...c, coverage: { state: 'stale', checkedAt: '2026-12-15T02:00:00Z' } }, null, mark, { asOf: '2026-12-17' });
   assert.ok(broken.some((x) => x.kind === 'coverage'));
@@ -109,20 +111,20 @@ test('the digest separates kinds, keeps quiet employers quiet, and dismissing on
 
 // ---------- compare links (#159) ----------
 test('a compare link holds public company ids only', () => {
-  const known = (id) => ['gitlab', 'zapier', 'acme'].includes(id);
+  const known = (id: string) => ['gitlab', 'zapier', 'acme'].includes(id);
   assert.deepEqual(linkIds('gitlab,ZAPIER,../x,nope,acme,gitlab', known), ['gitlab', 'zapier', 'acme']);
   assert.equal(shareUrl('https://b.test/', ['gitlab', 'zapier']), 'https://b.test/?compare=gitlab,zapier');
 });
 
 // ---------- consistency (#160) ----------
 test('month states read differently in words: partial, no scan, true zero and first read', () => {
-  const m = (state, o = {}) => ({ month: '2026-10', state, opened: 0, reopened: 0, closed: 0, inventory: 0, byCat: {}, observed: 20, tracked: 31, ...o });
+  const m = (state: string, o = {}): any => ({ month: '2026-10', state, opened: 0, reopened: 0, closed: 0, inventory: 0, byCat: {}, observed: 20, tracked: 31, ...o });
   assert.equal(monthText(m('missing')), 'no scan');
   assert.equal(monthText(m('before')), 'not tracked');
   assert.equal(monthText(m('full')), '0');
   assert.equal(monthText(m('partial', { opened: 2 })), '+2 partial');
   assert.equal(monthText(m('first', { opened: 1, inventory: 9 })), '+1 first');
-  const k = consistency({ monthly: [m('before'), m('first', { inventory: 9 }), m('missing'), m('full', { opened: 1 }), m('full')] });
+  const k = consistency({ monthly: [m('before'), m('first', { inventory: 9 }), m('missing'), m('full', { opened: 1 }), m('full')] } as unknown as CompanyHistory);
   assert.deepEqual([k.observed, k.active, k.missing, k.inventory, k.opened], [3, 1, 1, 9, 1]);
 });
 
@@ -144,9 +146,9 @@ test('several scans a day count each posting once a month', () => {
 const url = process.env.DATABASE_URL;
 const skip = url ? false : 'DATABASE_URL not set';
 const dbName = `borderless_inteltest_${process.pid}`;
-let admin, db, boardId;
-const job = (id, extra = {}) => ({ externalId: id, title: `Engineer ${id}`, url: `https://x/${id}`, location: 'Remote', departments: [], workplace: 'remote', description: `Build it in Go and PostgreSQL. ${id}`, postedAt: null, raw: {}, ...extra });
-async function scan(day, jobs) {
+let admin: pg.Client, db: Pool, boardId: number;
+const job = (id: string, extra: Partial<BoardPosting> = {}): BoardPosting => ({ externalId: id, title: `Engineer ${id}`, url: `https://x/${id}`, location: 'Remote', departments: [], workplace: 'remote', description: `Build it in Go and PostgreSQL. ${id}`, postedAt: null, raw: {}, ...extra });
+async function scan(day: string, jobs: BoardPosting[]) {
   const { rows: [r] } = await db.query('INSERT INTO scan_runs (day) VALUES ($1) RETURNING id', [day]);
   const res = await tx(db, (c) => applyBoardScan(c, { boardId, jobs, day, runId: r.id }));
   await recordRead(db, boardId, r.id, day, res.status, res.seen);
@@ -158,7 +160,7 @@ before(async () => {
   admin = new pg.Client({ connectionString: url });
   await admin.connect();
   await admin.query(`CREATE DATABASE ${dbName}`);
-  const u = new URL(url);
+  const u = new URL(url!);
   u.pathname = `/${dbName}`;
   db = connect(u.toString());
   await migrate(db);
@@ -181,19 +183,19 @@ test('reopenings and several scans a day reconcile across Pulse, detail and hist
   await scan('2026-11-03', [job('b'), job('c')]);                    // a closes
   await scan('2026-11-05', [job('a'), job('b'), job('c'), job('d', { location: 'Remote, Germany', description: 'You must be located in Germany. Services in Go.' })]); // a reopens, d opens
   await scan('2026-11-05', [job('a'), job('b'), job('c'), job('d', { location: 'Remote, Germany', description: 'You must be located in Germany. Services in Go.' })]);
-  const pulse = JSON.parse((await pulseCache()(db)).body).companies.find((c) => c.id === 'acme');
+  const pulse = JSON.parse((await pulseCache()(db)).body).companies.find((c: any) => c.id === 'acme');
   const detail = await companyDetail(db, 'acme');
   const hist = await companyHistory(db, 'acme', { days: 90 });
   assert.equal(pulse.new30, 3, 'c, d and the reopened a');
-  assert.equal(hist.last30.opened, pulse.new30);
-  assert.equal(hist.last30.closed, pulse.closed30);
-  assert.equal(detail.open.filter((j) => j.state !== 'open').length, pulse.new30);
-  assert.equal(detail.open.find((j) => j.title === 'Engineer a').openedOn, '2026-11-05');
-  const nov = hist.monthly.at(-1);
+  assert.equal(hist!.last30!.opened, pulse.new30);
+  assert.equal(hist!.last30!.closed, pulse.closed30);
+  assert.equal(detail!.open.filter((j) => j.state !== 'open').length, pulse.new30);
+  assert.equal(detail!.open.find((j) => j.title === 'Engineer a')!.openedOn, '2026-11-05');
+  const nov = hist!.monthly.at(-1)!;
   assert.deepEqual([nov.month, nov.state, nov.opened, nov.reopened, nov.closed, nov.inventory], ['2026-11', 'first', 2, 1, 1, 2]);
   assert.deepEqual([nov.read, nov.none], [3, 1], 'Nov 4 had no scan');
-  assert.equal(hist.monthly.at(-2).state, 'before');
-  assert.ok(hist.roles.find((r) => r.title === 'Engineer d').skills.some(([k]) => k === 'go'));
+  assert.equal(hist!.monthly.at(-2)!.state, 'before');
+  assert.ok(hist!.roles.find((r) => r.title === 'Engineer d')!.skills.some(([k]) => k === 'go'));
   // Every source, the date of each, and the one Pulse shows marked.
-  assert.deepEqual(detail.company.evidence.map((e) => [e.source, e.main]), [['One', true], ['Two', false]]);
+  assert.deepEqual(detail!.company.evidence.map((e) => [e.source, e.main]), [['One', true], ['Two', false]]);
 });

@@ -1,4 +1,4 @@
-// Personal data kept in the browser (web/store.js, vault.js, tracker.js, focus.js, stats.js):
+// Personal data kept in the browser (web/store.ts, vault.ts, tracker.ts, focus.ts, stats.ts):
 // reset across tabs, the vault key, backups, expiry, applied marks and the Focus snooze. Run
 // against a small in-memory IndexedDB, with each "tab" a separate copy of the modules.
 
@@ -6,18 +6,18 @@ import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 
 // ---------- an in-memory IndexedDB: transactions run one at a time, writes land on commit ----------
-const data = new Map();
+const data: Map<string, Map<any, any>> = new Map();
 let turn = Promise.resolve();
-const clone = (v) => { try { return structuredClone(v); } catch { return v; } };
-const later = (fn) => setImmediate(fn);
+const clone = (v: any) => { try { return structuredClone(v); } catch { return v; } };
+const later = (fn: () => void) => setImmediate(fn);
 
-function transaction(names, mode = 'readonly') {
-  names = [].concat(names);
-  const ops = [];
-  let stage = null, aborted = false;
-  const tx = { error: null, oncomplete: null, onerror: null, onabort: null, abort: () => { aborted = true; } };
-  const request = (fn) => {
-    const r = { result: undefined, error: null, onsuccess: null, onerror: null };
+function transaction(names: string | string[], mode = 'readonly') {
+  names = ([] as string[]).concat(names);
+  const ops: (() => void)[] = [];
+  let stage: Map<string, Map<any, any>> = null!, aborted = false;
+  const tx: any = { error: null, oncomplete: null, onerror: null, onabort: null, abort: () => { aborted = true; } };
+  const request = (fn: () => unknown) => {
+    const r: any = { result: undefined, error: null, onsuccess: null, onerror: null };
     ops.push(() => {
       try { r.result = fn(); } catch (err) { r.error = err; aborted = true; r.onerror?.(); return; }
       r.onsuccess?.();
@@ -25,20 +25,20 @@ function transaction(names, mode = 'readonly') {
     return r;
   };
   const write = () => { if (mode !== 'readwrite') throw new Error('ReadOnlyError'); };
-  tx.objectStore = (n) => ({
-    get: (k) => request(() => clone(stage.get(n).get(k))),
-    put: (v, k) => request(() => { write(); if (k === 'fail-here') throw new Error('QuotaExceededError'); stage.get(n).set(k, clone(v)); return k; }),
-    delete: (k) => request(() => { write(); stage.get(n).delete(k); }),
-    clear: () => request(() => { write(); stage.get(n).clear(); }),
-    getAll: () => request(() => [...stage.get(n).values()].map(clone)),
-    getAllKeys: () => request(() => [...stage.get(n).keys()]),
+  tx.objectStore = (n: string) => ({
+    get: (k: any) => request(() => clone(stage.get(n)!.get(k))),
+    put: (v: any, k: any) => request(() => { write(); if (k === 'fail-here') throw new Error('QuotaExceededError'); stage.get(n)!.set(k, clone(v)); return k; }),
+    delete: (k: any) => request(() => { write(); stage.get(n)!.delete(k); }),
+    clear: () => request(() => { write(); stage.get(n)!.clear(); }),
+    getAll: () => request(() => [...stage.get(n)!.values()].map(clone)),
+    getAllKeys: () => request(() => [...stage.get(n)!.keys()]),
   });
-  turn = turn.then(() => new Promise((resolve) => {
-    stage = new Map(names.map((n) => [n, new Map(data.get(n))]));
+  turn = turn.then(() => new Promise<void>((resolve) => {
+    stage = new Map((names as string[]).map((n) => [n, new Map(data.get(n))]));
     const step = () => {
       if (aborted) { tx.error ??= new Error('AbortError'); tx.onabort?.(); return resolve(); }
       if (!ops.length) { if (mode === 'readwrite') for (const [n, m] of stage) data.set(n, m); tx.oncomplete?.(); return resolve(); }
-      ops.shift()();
+      ops.shift()!();
       later(step);
     };
     later(step);
@@ -46,24 +46,24 @@ function transaction(names, mode = 'readonly') {
   return tx;
 }
 
-const db = { objectStoreNames: { contains: (n) => data.has(n) }, createObjectStore: (n) => data.set(n, new Map()), transaction };
+const db = { objectStoreNames: { contains: (n: string) => data.has(n) }, createObjectStore: (n: string) => data.set(n, new Map()), transaction };
 globalThis.indexedDB = {
   open() {
-    const req = { result: db, onupgradeneeded: null, onsuccess: null, onerror: null };
+    const req: any = { result: db, onupgradeneeded: null, onsuccess: null, onerror: null };
     later(() => { req.onupgradeneeded?.(); req.onsuccess?.(); });
     return req;
   },
-};
-const memStorage = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k), clear: () => m.clear() }; };
+} as any;
+const memStorage = (): Storage => { const m = new Map(); return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: unknown) => m.set(k, String(v)), removeItem: (k: string) => m.delete(k), clear: () => m.clear() } as any; };
 globalThis.sessionStorage = memStorage();
 globalThis.localStorage = memStorage();
 // Enough of a page for the tracker's activity clock.
 globalThis.addEventListener ??= () => {};
-globalThis.document ??= { visibilityState: 'hidden', hasFocus: () => false, addEventListener: () => {} };
+globalThis.document ??= { visibilityState: 'hidden', hasFocus: () => false, addEventListener: () => {} } as any;
 
 let tabs = 0;
 /** A fresh copy of a web module, as a newly opened tab would load it. */
-const tab = (file) => import(`../../web/${file}?tab=${++tabs}`);
+const tab = (file: string): Promise<any> => import(`../../web/${file}?tab=${++tabs}`);
 const kv = () => data.get('kv') ?? new Map();
 
 beforeEach(async () => {
@@ -110,7 +110,7 @@ test('backups leave out research results past their retention', async () => {
   const past = new Date(Date.now() - 60_000).toISOString(), future = new Date(Date.now() + 86400000).toISOString();
   await store.put('kv', 'newJobsRecent', [{ url: 'a', expiresAt: past }, { url: 'b', expiresAt: future }, { id: 3 }]);
   const out = await store.exportAll();
-  assert.deepEqual(out.kv.newJobsRecent.map((p) => p.url ?? p.id), ['b', 3]);
+  assert.deepEqual(out.kv.newJobsRecent.map((p: any) => p.url ?? p.id), ['b', 3]);
   assert.equal(out.kv.dbGeneration, undefined);
   assert.equal(store.notExpired({ expiresAt: past }), false);
   assert.equal(store.notExpired({ expiresAt: future }, Date.parse(future) + 1), false);
@@ -121,11 +121,11 @@ test('backups leave out research results past their retention', async () => {
 test('restoring a backup never stores the Claude key in plain text', async () => {
   const store = await tab('store.ts');
   const vault = await import(`../../web/vault.ts?tab=${tabs}`);
-  const restoreKey = async (key, keyMode) => {
+  const restoreKey = async (key: string, keyMode: string) => {
     if (keyMode === 'session') { sessionStorage.setItem('borderless.apiKey', key); return {}; }
     return { apiKeySealed: await vault.seal(key) };
   };
-  const backup = (settings) => ({ format: 'borderless-backup', version: 1, kv: { settings } });
+  const backup = (settings: object) => ({ format: 'borderless-backup', version: 1, kv: { settings } });
 
   // "This tab only": the key goes to this tab, not to IndexedDB.
   await store.importAll(backup({ keyMode: 'session', apiKey: 'sk-ant-session' }), { restoreKey });
@@ -160,20 +160,20 @@ test('applications with no date sort last and do not count as the latest', async
   const { summarize } = await import('../../web/stats.ts');
   const now = Date.now();
   const recent = new Date(now - 3600_000).toISOString();
-  const T = { jobs: { 1: { key: '1', company: 9, appliedAt: 'unknown' }, 2: { key: '2', company: 9, appliedAt: recent } }, opens: [], browse: {} };
+  const T: any = { jobs: { 1: { key: '1', company: 9, appliedAt: 'unknown' }, 2: { key: '2', company: 9, appliedAt: recent } }, opens: [], browse: {} };
   assert.equal(appliedTime(T.jobs[1]), '');
   const co = summarize(T, now).companies[0];
   assert.equal(co.last, recent);
   const tr = createTracker();
   Object.assign(tr.data.jobs, T.jobs);
-  assert.deepEqual(tr.forCompany(9).map((r) => r.key), ['2', '1']);
+  assert.deepEqual(tr.forCompany(9 as any).map((r) => r.key), ['2', '1']);
 });
 
 // ---------- #133 ----------
 test('the Apply clean-up keeps marks made before the click, and running it again changes nothing', async () => {
   const { autoApplied, fixApplyMarks } = await import('../../web/tracker.ts');
   const click = '2026-12-10T00:00:01.000Z';
-  const T = {
+  const T: any = {
     jobs: {
       a: { key: 'a', appliedAt: '2026-12-10T00:00:00.000Z' },                     // marked by hand, then Apply
       b: { key: 'b', appliedAt: '2026-12-10T00:00:01.003Z' },                     // made by the click
@@ -198,7 +198,7 @@ test('the Apply clean-up keeps marks made before the click, and running it again
 test('a clean-up that already ran is redone: marks made before the click go back', async () => {
   const { fixApplyMarks } = await import('../../web/tracker.ts');
   const click = '2026-12-10T00:00:01.000Z';
-  const T = {
+  const T: any = {
     jobs: {
       a: { key: 'a', autoAppliedAt: '2026-12-10T00:00:00.000Z' }, // removed by the old check, made before the click
       b: { key: 'b', autoAppliedAt: '2026-12-10T00:00:01.003Z' }, // really made by the click
@@ -235,9 +235,9 @@ test('removed marks are reviewed one by one; opening a link is not applying, and
   tr.open(job, 'apply');
   assert.equal(tr.isApplied(job), false);
   tr.setApplied(job, true);
-  const at = tr.get(job).appliedAt;
+  const at = tr.get(job)!.appliedAt;
   tr.setApplied(job, true);
-  assert.equal(tr.get(job).appliedAt, at);
+  assert.equal(tr.get(job)!.appliedAt, at);
   const today = Object.values(T.jobs).filter((r) => r.appliedAt && r.appliedAt !== 'unknown' && Date.now() - Date.parse(r.appliedAt) < 60_000);
   assert.equal(today.length, 1);
   await new Promise((r) => setTimeout(r, 450)); // let the tracker's delayed save finish
@@ -325,7 +325,7 @@ test('merging a backup merges the usage record, and doing it twice changes nothi
   const { mergeUsage } = await import('../../web/backup.ts');
   const here = { hours: { '2026-12-01T09': 5, '2026-12-01T10': 2 }, sessions: [{ s: 10, e: 20 }, { s: 50, e: 60 }], feat: { map: 1 }, cos: { a: { n: 2, at: 5 } }, search: { n: 3, toView: 1, at: 9, days: { '2026-12-01': 3 } } };
   const file = { hours: { '2026-12-01T09': 3, '2026-12-02T09': 7 }, sessions: [{ s: 15, e: 30 }, { s: 100, e: 110 }], feat: { map: 4, days: 1 }, cos: { a: { n: 1, at: 8 }, b: { n: 1, at: 1 } }, search: { n: 1, toView: 2, at: 12, days: { '2026-12-02': 1 } } };
-  const m = mergeUsage(here, file);
+  const m = mergeUsage(here, file)!;
   assert.deepEqual(m.hours, { '2026-12-01T09': 5, '2026-12-01T10': 2, '2026-12-02T09': 7 });
   assert.deepEqual(m.sessions, [{ s: 10, e: 30 }, { s: 50, e: 60 }, { s: 100, e: 110 }]);
   assert.deepEqual(m.feat, { map: 4, days: 1 });
@@ -340,7 +340,7 @@ test('merging a backup merges the usage record, and doing it twice changes nothi
 test('drafts edited in two tabs are both kept, and clearing one leaves the other', async () => {
   const [a, b] = [await tab('store.ts'), await tab('store.ts')];
   const { saveDraft, MAX_DRAFTS } = await import('../../web/workspace.ts');
-  const draft = (text, at) => ({ resume: { base: null, text }, cover: { base: null, text: '' }, at });
+  const draft = (text: string, at: string) => ({ resume: { base: null, text }, cover: { base: null, text: '' }, at });
   await a.get('kv', 'workspace'); await b.get('kv', 'workspace'); // both tabs have looked before either saves
   await Promise.all([saveDraft(a, 'one', draft('from a', '2026-12-31T01:00:00Z')), saveDraft(b, 'two', draft('from b', '2026-12-31T01:00:01Z'))]);
   await saveDraft(a, 'one', draft('from a, again', '2026-12-31T01:00:02Z'));

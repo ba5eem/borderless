@@ -5,9 +5,9 @@ import fs from 'node:fs';
 import * as wiring from '../../web/wiring-data.ts';
 import * as backend from '../../web/backend-data.ts';
 
-const at = (f) => new URL(`../../${f}`, import.meta.url);
-const here = (f) => fs.existsSync(at(f));
-const read = (f) => fs.readFileSync(at(f), 'utf8');
+const at = (f: string) => new URL(`../../${f}`, import.meta.url);
+const here = (f: string) => fs.existsSync(at(f));
+const read = (f: string) => fs.readFileSync(at(f), 'utf8');
 
 for (const [name, { LANES, PARTS, WIRES, PATHS }] of Object.entries({ wiring, backend })) {
 test(`${name}: every part is on a lane, has words, and points at code that is there`, () => {
@@ -32,7 +32,7 @@ test('backend: every table is on the map once, and every table and route it name
   const dir = 'scanner/db/migrations', sql = fs.readdirSync(at(dir)).map((f) => read(`${dir}/${f}`)).join('\n') + read('scanner/src/db.ts');
   const real = new Set([...sql.matchAll(/CREATE TABLE (?:IF NOT EXISTS )?([a-z_]+)/g)].map((m) => m[1]));
   real.delete('schema_migrations');
-  const named = backend.PARTS.filter((p) => p.rows?.[0] === 'Tables').flatMap((p) => p.rows[1].map(([t]) => t));
+  const named = backend.PARTS.filter((p) => p.rows?.[0] === 'Tables').flatMap((p) => p.rows![1].map(([t]) => t));
   assert.deepEqual([...named].sort(), [...real].sort());
   for (const [, , , call] of backend.PATHS.flatMap((p) => p.steps)) for (const [, list] of (call ?? '').matchAll(/INSERT INTO ([a-z_, ]+)/g)) for (const t of list.trim().split(', ')) assert.ok(real.has(t), t);
   // The server writes its routes as text or as an escaped pattern, some with a choice at the end.

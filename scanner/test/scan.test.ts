@@ -8,18 +8,19 @@ import { connect, migrate, tx } from '../src/db.ts';
 import { syncCatalog } from '../src/sync.ts';
 import { health } from '../src/server.ts';
 import { applyBoardScan, refreshFacts, runScan, EMPTY_NIGHTS_BEFORE_CLOSING, scanDay, comparablePageText } from '../src/scan.ts';
+import type { BoardPosting, Pool } from '../src/types.ts';
 
 const url = process.env.DATABASE_URL;
 const skip = url ? false : 'DATABASE_URL not set';
 const dbName = `borderless_test_${process.pid}`;
-let admin;
-let db;
-let boardId;
+let admin: pg.Client;
+let db: Pool;
+let boardId: number;
 
-const job = (id, extra = {}) => ({ externalId: id, title: `Engineer ${id}`, url: `https://x/${id}`, location: 'Remote', departments: ['Eng'], workplace: 'remote', description: `About ${id}`, postedAt: null, raw: {}, ...extra });
-const scanOn = (day, jobs, opts = {}) => tx(db, (c) => applyBoardScan(c, { boardId, jobs, day, ...opts }));
-const posting = async (ext) => (await db.query('SELECT * FROM postings WHERE board_id = $1 AND external_id = $2', [boardId, ext])).rows[0];
-const events = async (ext) => (await db.query(
+const job = (id: string, extra: Partial<BoardPosting> = {}): BoardPosting => ({ externalId: id, title: `Engineer ${id}`, url: `https://x/${id}`, location: 'Remote', departments: ['Eng'], workplace: 'remote', description: `About ${id}`, postedAt: null, raw: {}, ...extra });
+const scanOn = (day: string, jobs: BoardPosting[], opts: { truncated?: boolean } = {}) => tx(db, (c) => applyBoardScan(c, { boardId, jobs, day, ...opts }));
+const posting = async (ext: string) => (await db.query('SELECT * FROM postings WHERE board_id = $1 AND external_id = $2', [boardId, ext])).rows[0];
+const events = async (ext: string) => (await db.query(
   'SELECT e.day, e.kind, e.detail FROM posting_events e JOIN postings p ON p.id = e.posting_id WHERE p.external_id = $1 ORDER BY e.id', [ext],
 )).rows;
 const openCount = async () => (await db.query('SELECT count(*)::int AS n FROM postings WHERE board_id = $1 AND closed_on IS NULL', [boardId])).rows[0].n;
@@ -29,7 +30,7 @@ before(async () => {
   admin = new pg.Client({ connectionString: url });
   await admin.connect();
   await admin.query(`CREATE DATABASE ${dbName}`);
-  const u = new URL(url);
+  const u = new URL(url!);
   u.pathname = `/${dbName}`;
   db = connect(u.toString());
   await migrate(db);
@@ -197,14 +198,14 @@ test('health is waiting before any scan, ok after a recent one, failing when lat
   await db.query(`INSERT INTO scan_runs (day, status, finished_at, stats) VALUES ('2026-02-02', 'failed', '2026-02-02T18:00:00Z', '{"boards": 10, "board_errors": 6, "error": "secret pg detail"}')`);
   const broken = await health(db, new Date('2026-02-02T19:00:00Z'));
   assert.match(broken.problems.join(), /6 of 10 boards failed/);
-  assert.equal(broken.last_scan.stats.error, undefined);
+  assert.equal((broken.last_scan!.stats as any).error, undefined);
 });
 
 // ---------- the audit of 2026-12 ----------
-const newBoard = async (token) => (await db.query("INSERT INTO boards (platform, token) VALUES ('greenhouse', $1) RETURNING id", [token])).rows[0].id;
-const scanBoard = (id, day, jobs, opts = {}) => tx(db, (c) => applyBoardScan(c, { boardId: id, jobs, day, ...opts }));
-const openOn = async (id) => (await db.query('SELECT count(*)::int AS n FROM postings WHERE board_id = $1 AND closed_on IS NULL', [id])).rows[0].n;
-const some = (n, from = 0) => Array.from({ length: n }, (_, i) => job(`p${from + i}`));
+const newBoard = async (token: string) => (await db.query("INSERT INTO boards (platform, token) VALUES ('greenhouse', $1) RETURNING id", [token])).rows[0].id;
+const scanBoard = (id: number, day: string, jobs: BoardPosting[], opts: { truncated?: boolean } = {}) => tx(db, (c) => applyBoardScan(c, { boardId: id, jobs, day, ...opts }));
+const openOn = async (id: number) => (await db.query('SELECT count(*)::int AS n FROM postings WHERE board_id = $1 AND closed_on IS NULL', [id])).rows[0].n;
+const some = (n: number, from = 0) => Array.from({ length: n }, (_, i) => job(`p${from + i}`));
 
 test('a board that loses most of its roles in one read closes them only when a later day agrees (#239)', { skip }, async () => {
   const id = await newBoard('partial');
@@ -237,7 +238,7 @@ test('a role not seen in a cut-short list for a month is closed (#238)', { skip 
 
 test('relative posted text keeps the day it was read through an edit, and starts over on a reopening (#242)', { skip }, async () => {
   const id = await newBoard('relative');
-  const j = (posted, extra = {}) => [job('w1', { raw: { postedOn: posted }, ...extra }), job('w2')];
+  const j = (posted: string, extra: Partial<BoardPosting> = {}) => [job('w1', { raw: { postedOn: posted }, ...extra }), job('w2')];
   const raw = async () => (await db.query("SELECT raw FROM postings WHERE board_id = $1 AND external_id = 'w1'", [id])).rows[0].raw;
   await scanBoard(id, '2026-03-01', j('Posted 3 Days Ago'));
   await scanBoard(id, '2026-03-10', j('Posted 12 Days Ago', { title: 'Edited' }));
@@ -258,8 +259,8 @@ test('stored facts read under older rules are read again', { skip }, async () =>
 });
 
 test('a company deleted from the lists is hidden and comes back with them, unless most went at once (#243)', { skip }, async () => {
-  const cos = (n) => Array.from({ length: n }, (_, i) => ({ id: `c${i}`, name: `C ${i}`, website: `https://c${i}.test`, careers: {}, worldwide_hiring: {} }));
-  const page = (n) => Object.fromEntries(cos(n).map((c) => [c.id, { boards: [], careers_page: { url: `${c.website}/jobs` } }]));
+  const cos = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `c${i}`, name: `C ${i}`, website: `https://c${i}.test`, careers: {}, worldwide_hiring: {} }));
+  const page = (n: number) => Object.fromEntries(cos(n).map((c) => [c.id, { boards: [], careers_page: { url: `${c.website}/jobs` } }]));
   const shown = async () => (await db.query("SELECT count(*)::int AS n FROM companies WHERE removed_at IS NULL AND id ~ '^c[0-9]'")).rows[0].n;
   await syncCatalog(db, cos(60), page(60));
   assert.equal(await shown(), 60);
@@ -289,7 +290,7 @@ test('a run killed midway does not make health fail once a later one has finishe
 });
 
 test('the pool survives PostgreSQL closing its connections (#245)', { skip }, async () => {
-  const errors = [];
+  const errors: string[] = [];
   const was = console.error; console.error = (m) => errors.push(m);
   try {
     const { rows: [{ pid }] } = await db.query('SELECT pg_backend_pid() AS pid');

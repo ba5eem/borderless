@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The run log lives on the branch loop-log. Run from the repository's root.
 #   log.sh read <dir>                          checks the log out into <dir>
-#   log.sh write <what> [arguments of keep.js]  changes it and pushes, again if someone else was first
+#   log.sh write <what> [arguments of keep.ts]  changes it and pushes, again if someone else was first
 # A log that exists but cannot be read stops everything: the monthly budget is counted from it.
 set -euo pipefail
 

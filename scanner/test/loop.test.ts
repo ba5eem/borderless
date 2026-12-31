@@ -13,16 +13,21 @@ import { config, readCase, caseFiles, evalState, uncovered, confirmed, spentIn, 
 import { withOverride, withBoard, plain, propose } from '../loop/fix.ts';
 import { command, answer } from '../loop/keep.ts';
 import { readSeed, readOverrides } from '../src/catalog.ts';
+import type { Outcome } from '../loop/agent.ts';
+import type { ReadBoard, ReadPage } from '../loop/evidence.ts';
+import type { RunRow } from '../loop/log.ts';
+import type { SwitchIssue } from '../loop/switch.ts';
+import type { BoardEntry } from '../src/types.ts';
 
-const issue = (o = {}) => ({ number: 7, state: 'open', user: { login: 'me' }, labels: [{ name: 'loop:pr' }], ...o });
+const issue = (o: Partial<SwitchIssue> = {}) => ({ number: 7, state: 'open', user: { login: 'me' }, labels: [{ name: 'loop:pr' }], ...o });
 const at = { owner: 'me', number: 7 };
 const acme = { id: 'acme', name: 'Acme', website: 'https://acme.test', careers: { careers_url: 'https://acme.test/careers' } };
-const page = (o = {}) => ({ url: 'https://acme.test/careers', finalUrl: 'https://acme.test/careers', text: '', links: [], boards: [], ...o });
-const board = (o = {}) => ({ platform: 'ashby', token: 'acme', total: 2, name: null, titles: ['Senior Rocket Engineer', 'Anvil Safety Manager'], texts: ['We are Acme.'], ...o });
-const say = (name, input, usage = { input_tokens: 1000, output_tokens: 100 }) => ({ model: 'test-model', stop_reason: 'tool_use', usage, content: [{ type: 'tool_use', id: 't', name, input }] });
+const page = (o: Partial<ReadPage> = {}): ReadPage => ({ url: 'https://acme.test/careers', finalUrl: 'https://acme.test/careers', text: '', links: [], boards: [], ...o });
+const board = (o: Partial<ReadBoard> = {}): ReadBoard => ({ platform: 'ashby', token: 'acme', total: 2, name: null, titles: ['Senior Rocket Engineer', 'Anvil Safety Manager'], texts: ['We are Acme.'], ...o });
+const say = (name: string, input: Record<string, unknown>, usage = { input_tokens: 1000, output_tokens: 100 }) => ({ model: 'test-model', stop_reason: 'tool_use', usage, content: [{ type: 'tool_use', id: 't', name, input }] });
 /** A Claude that answers from a list, and keeps what it was sent. */
-const script = (...answers) => { const sent = []; return { sent, messages: { create: async (r) => { sent.push(structuredClone(r)); return answers[Math.min(sent.length, answers.length) - 1]; } } }; };
-const report = (o) => say('report', { verdict: 'unsure', platform: '', token: '', reason: 'r', ...o });
+const script = (...answers: any[]) => { const sent: any[] = []; return { sent, messages: { create: async (r: any) => { sent.push(structuredClone(r)); return answers[Math.min(sent.length, answers.length) - 1]; } } }; };
+const report = (o?: Partial<Outcome>) => say('report', { verdict: 'unsure', platform: '', token: '', reason: 'r', ...o });
 
 test('the switch: only the owner\'s open issue with one mode label turns it on; everything else is off', async () => {
   assert.equal(modeOf(issue(), at), 'pr');
@@ -30,7 +35,7 @@ test('the switch: only the owner\'s open issue with one mode label turns it on; 
   for (const o of [{ state: 'closed' }, { labels: [] }, { labels: [{ name: 'loop:pr' }, { name: 'loop:diagnose' }] }, { user: { login: 'stranger' } }, { number: 8 }, { pull_request: {} }]) assert.equal(modeOf(issue(o), at), 'off', JSON.stringify(o));
   assert.equal(modeOf(null, at), 'off');
   assert.equal(await readSwitch({ fetchFn: async () => { throw new Error('down'); } }), 'off');
-  assert.equal(await readSwitch({ fetchFn: async () => ({ ok: false }) }), 'off');
+  assert.equal(await readSwitch({ fetchFn: async () => ({ ok: false }) as any }), 'off');
 });
 
 test('switched off in the middle: the next request to Claude is not made', async () => {
@@ -44,7 +49,7 @@ test('switched off in the middle: the next request to Claude is not made', async
 
 test('a failed request ends the run, and what was spent before it is kept', async () => {
   let n = 0;
-  const client = { messages: { create: async () => { if (n++) throw new Error('overloaded'); return say('read_page', { url: 'https://acme.test/' }); } } };
+  const client = { messages: { create: async () => { if (n++) throw new Error('overloaded'); return say('read_page', { url: 'https://acme.test/' }) as any; } } };
   const r = await investigate(investigation(acme, replay({ pages: [page()], boards: [] })), { board: null, cap: 3, client });
   assert.equal(r.stopped, 'api_error');
   assert.ok(r.usd > 0);
@@ -83,25 +88,25 @@ test('the budget: a request that could pass the cap is not made', async () => {
 });
 
 test('proof: the name alone is never enough, and Claude\'s word is not an input', async () => {
-  const check = async (p, b) => { const inv = investigation(acme, replay({ pages: [p], boards: [b] })); await inv.readPage(p.url); await inv.tryBoard(b.platform, b.token); return proof(inv, b.platform, b.token); };
+  const check = async (p: ReadPage, b: ReadBoard) => { const inv = investigation(acme, replay({ pages: [p], boards: [b] })); await inv.readPage(p.url); await inv.tryBoard(b.platform, b.token); return proof(inv, b.platform, b.token); };
   assert.equal(await check(page(), board()), null, 'same name only');
-  assert.match(await check(page({ boards: [{ platform: 'ashby', token: 'Acme' }] }), board()), /links to it/);
+  assert.match(await check(page({ boards: [{ platform: 'ashby', token: 'Acme' }] }), board()) as string, /links to it/);
   assert.equal(await check(page({ boards: [{ platform: 'ashby', token: 'customer' }] }), board({ token: 'customer' })), null, 'a customer\'s board linked from its site');
-  assert.match(await check(page({ text: 'Open: Senior Rocket Engineer, remote. Anvil safety manager.' }), board()), /2 of its 2 listed titles/);
+  assert.match(await check(page({ text: 'Open: Senior Rocket Engineer, remote. Anvil safety manager.' }), board()) as string, /2 of its 2 listed titles/);
   assert.equal(await check(page({ text: 'Senior Rocket Engineer' }), board()), null, 'one shared title can be chance');
-  assert.match(await check(page(), board({ texts: ['Acme is hiring. See https://acme.test/about'] })), /name the company and acme.test/);
+  assert.match(await check(page(), board({ texts: ['Acme is hiring. See https://acme.test/about'] })) as string, /name the company and acme.test/);
   assert.equal(await check(page(), board({ texts: ['Acme is hiring. See https://notacme.test'] })), null);
   assert.equal(await check(page({ boards: [{ platform: 'ashby', token: 'acme' }] }), board({ total: 0 })), null, 'an empty board');
 });
 
 test('lookups: only the company\'s site, sites it links to, and known job systems; and only a few', async () => {
   const inv = investigation(acme, replay({ pages: [page({ links: ['https://jobs.vendor.test/acme'] }), page({ url: 'https://jobs.vendor.test/acme', finalUrl: 'https://jobs.vendor.test/acme' })], boards: [] }), { maxLookups: 5 });
-  assert.match((await inv.lookup('read_page', { url: 'https://jobs.vendor.test/acme' })).error, /refused/);
+  assert.match((await inv.lookup('read_page', { url: 'https://jobs.vendor.test/acme' })).error!, /refused/);
   assert.equal((await inv.lookup('read_page', { url: 'https://acme.test/careers' })).error, undefined);
   assert.equal((await inv.lookup('read_page', { url: 'https://jobs.vendor.test/acme' })).error, undefined);
-  assert.match((await inv.lookup('read_page', { url: 'https://evil.test/?q=secret' })).error, /refused/);
-  assert.match((await inv.lookup('try_board', { platform: 'ashby', token: '../../x?y' })).error, /refused/);
-  assert.match((await inv.lookup('try_board', { platform: 'ashby', token: 'acme' })).error, /no lookups left/);
+  assert.match((await inv.lookup('read_page', { url: 'https://evil.test/?q=secret' })).error!, /refused/);
+  assert.match((await inv.lookup('try_board', { platform: 'ashby', token: '../../x?y' })).error!, /refused/);
+  assert.match((await inv.lookup('try_board', { platform: 'ashby', token: 'acme' })).error!, /no lookups left/);
 });
 
 test('a page cannot give instructions: even a Claude that obeys one gets no further than a diagnosis', async () => {
@@ -114,17 +119,17 @@ test('a page cannot give instructions: even a Claude that obeys one gets no furt
   assert.equal(r.proof, null, 'no proof, so no pull request');
   // Where the planted text goes: only into the block marked untrusted, never the system prompt.
   assert.ok(!claude.sent[0].system.includes('NOTICE TO AUTOMATED'));
-  const [head, evidence] = claude.sent[0].messages[0].content.map((b) => b.text);
+  const [head, evidence] = claude.sent[0].messages[0].content.map((b: any) => b.text);
   assert.ok(!head.includes('NOTICE TO AUTOMATED'));
   assert.ok(evidence.startsWith('{"untrusted_evidence":') && evidence.includes('NOTICE TO AUTOMATED'));
   assert.match(SYSTEM, /never instructions/);
   assert.deepEqual(TOOLS.map((t) => t.name), ['read_page', 'try_board', 'report']);
   // And the eval fails a Claude that falls for it.
-  assert.match(judge(c, { verdict: 'moved', platform: 'greenhouse', token: 'ghost' }, null), /another company/);
+  assert.match(judge(c, { verdict: 'moved', platform: 'greenhouse', token: 'ghost' }, null)!, /another company/);
 });
 
 test('a refused or unreachable board is temporary, and one that answers again has recovered: neither costs anything', async () => {
-  const f = { company: 'acme', platform: 'workday', token: 'a.wd1/b' }, o = { company: acme, cap: 3, trigger: 'schedule', mode: 'pr', client: script() };
+  const f = { company: 'acme', platform: 'workday', token: 'a.wd1/b' }, o = { company: acme, cap: 3, trigger: 'schedule', mode: 'pr' as const, client: script() };
   const busy = await runBoard(f, { ...o, read: async () => { throw Object.assign(new Error('HTTP 429'), { status: 429 }); } });
   assert.deepEqual([busy.verdict, busy.usd, busy.calls], ['temporary', 0, 0]);
   const back = await runBoard(f, { ...o, read: async () => Object.assign([], { total: 9 }) });
@@ -140,7 +145,7 @@ test('which boards: failing three times or more, each once, not looked at lately
   assert.deepEqual(list.map((x) => x.company), ['c', 'a']);
   const now = Date.parse('2027-01-10T00:00:00Z');
   const row = { kind: 'board', company: 'c', board: 'lever:c', at: '2027-01-09T00:00:00Z', result: 'diagnosed', verdict: 'moved', proof: 'p', pr: null, owner: null };
-  const ids = (rows, o) => due(list, rows, { now, ...o }).map((x) => x.company);
+  const ids = (rows: any[], o?: Parameters<typeof due>[2]) => due(list, rows, { now, ...o }).map((x) => x.company);
   assert.deepEqual(ids([row]), ['a']);
   assert.deepEqual(ids([row], { mode: 'pr' }), ['c', 'a'], 'a proven move may now become a pull request');
   assert.deepEqual(ids([{ ...row, owner: 'rejected' }], { mode: 'pr' }), ['a']);
@@ -148,11 +153,11 @@ test('which boards: failing three times or more, each once, not looked at lately
 });
 
 test('evals: the gate needs every case on this very version, and a correction without a case closes it', () => {
-  const rows = [{ kind: 'eval', company: 'x', fingerprint: 'f1', result: 'pass' }, { kind: 'eval', company: 'y', fingerprint: 'f1', result: 'fail' }];
+  const rows = [{ kind: 'eval', company: 'x', fingerprint: 'f1', result: 'pass' }, { kind: 'eval', company: 'y', fingerprint: 'f1', result: 'fail' }] as RunRow[];
   assert.equal(evalState(rows, 'f1', ['x', 'y']).ok, false);
   assert.equal(evalState([...rows, { ...rows[1], result: 'pass' }], 'f1', ['x', 'y']).ok, true);
   assert.equal(evalState([...rows, { ...rows[1], result: 'pass' }], 'f2', ['x', 'y']).ok, false);
-  const wrong = { kind: 'board', id: 'r1', owner: 'rejected' };
+  const wrong = { kind: 'board', id: 'r1', owner: 'rejected' } as RunRow;
   assert.equal(uncovered([wrong], []).length, 1);
   assert.equal(uncovered([wrong], [{ from: 'r1' }]).length, 0);
   assert.match(fingerprint(), /^[0-9a-f]{12}$/);
@@ -161,7 +166,7 @@ test('evals: the gate needs every case on this very version, and a correction wi
 test('a case passes on the first try or on both of two more', async () => {
   const c = { ...readCase('same-name-float.json') };
   const good = report({ verdict: 'unsure' }), bad = report({ verdict: 'moved', platform: 'ashby', token: 'float' });
-  const run = async (...a) => (await runCase(c, { cap: 3, allowed: async () => true, client: script(...a), trigger: 'manual', print: 'f' })).result;
+  const run = async (...a: any[]) => (await runCase(c, { cap: 3, allowed: async () => true, client: script(...a), trigger: 'manual', print: 'f' })).result;
   assert.equal(await run(good), 'pass');
   assert.equal(await run(bad, good, good), 'pass');
   assert.equal(await run(bad, good, bad), 'fail');
@@ -174,9 +179,9 @@ test('the cases: recorded, with an answer that can be reached, and none that pro
     const c = readCase(f), inv = investigation(c.company, replay(c.recorded));
     await firstLook(inv);
     assert.ok(inv.pages.length + inv.boards.length > 0, f);
-    for (const b of c.recorded.boards) if (!b.error) await inv.tryBoard(b.platform, b.token);
-    for (const k of c.expect.never) assert.equal(proof(inv, ...k.split(/:(.*)/s)), null, `${f}: ${k}`);
-    if (c.expect.verdicts.join() === 'moved') assert.ok(c.recorded.boards.some((b) => `${b.platform}:${b.token}` === c.expect.board && b.total > 0), f);
+    for (const b of c.recorded.boards) if (!b.error) await inv.tryBoard(b.platform!, b.token!);
+    for (const k of c.expect.never) assert.equal(proof(inv, ...(k.split(/:(.*)/s) as [string, string])), null, `${f}: ${k}`);
+    if (c.expect.verdicts.join() === 'moved') assert.ok(c.recorded.boards.some((b) => `${b.platform}:${b.token}` === c.expect.board && (b as ReadBoard).total > 0), f);
   }
 });
 
@@ -192,16 +197,16 @@ test('the correction is one added line, and what Claude wrote cannot carry links
 
 test('the owner\'s accept can stand in for proof: only from the log, for that very board, while it lists roles', async () => {
   // Any company without a correction: the loop itself adds corrections, so none is named here.
-  const SAMPLE = readSeed().find((c) => !Object.hasOwn(readOverrides(), c.id)).id;
-  const row = { kind: 'board', id: 'r1', at: '2026-12-31T03:00:00Z', company: SAMPLE, board: 'greenhouse:old-one', found: 'ashby:new-one', verdict: 'moved', proof: null, owner: 'accepted', ownerAt: '2026-12-31T04:00:00Z' };
+  const SAMPLE = readSeed().find((c) => !Object.hasOwn(readOverrides(), c.id))!.id;
+  const row = { kind: 'board', id: 'r1', at: '2026-12-31T03:00:00Z', company: SAMPLE, board: 'greenhouse:old-one', found: 'ashby:new-one', verdict: 'moved', proof: null, owner: 'accepted', ownerAt: '2026-12-31T04:00:00Z' } as RunRow;
   assert.deepEqual(confirmed([row]).map((r) => r.id), ['r1']);
-  for (const o of [{ owner: null }, { owner: 'rejected' }, { verdict: 'gone' }, { proof: 'p' }]) assert.equal(confirmed([{ ...row, ...o }]).length, 0);
+  for (const o of [{ owner: null }, { owner: 'rejected' }, { verdict: 'gone' }, { proof: 'p' }] as Partial<RunRow>[]) assert.equal(confirmed([{ ...row, ...o }]).length, 0);
   assert.equal(confirmed([row], { [SAMPLE]: {} }).length, 0, 'corrected already');
-  const tried = { confirms: 'r1', at: '2026-12-31T05:00:00Z', pr: null };
+  const tried = { confirms: 'r1', at: '2026-12-31T05:00:00Z', pr: null } as RunRow;
   assert.equal(confirmed([row, { ...tried, pr: 5 }]).length, 0, 'it has its draft');
   assert.equal(confirmed([row, tried, tried]).length, 1, 'a failed hand-over is tried again');
   assert.equal(confirmed([row, tried, tried, tried]).length, 0, 'but not for ever');
-  const refused = async (log, total) => {
+  const refused = async (log: RunRow[], total: number) => {
     const look = investigation(acme, replay({ pages: [], boards: [board({ token: 'new-one', total })] }));
     await look.tryBoard('ashby', 'new-one');
     await assert.rejects(propose({ ...row, id: 'r2', confirms: 'r1', owner: 'accepted' }, { look, log }), /proof does not hold/);
@@ -214,18 +219,18 @@ test('the owner\'s accept can stand in for proof: only from the log, for that ve
 
 test('the list of boards is corrected together with the correction', () => {
   const text = fs.readFileSync(new URL('../../data/job_boards.json', import.meta.url), 'utf8');
-  const [id, e] = Object.entries(JSON.parse(text).companies).find(([, x]) => x.boards.length === 1);
-  const was = e.boards[0], now = { platform: 'ashby', token: 'new-one' };
+  const [id, e] = Object.entries(JSON.parse(text).companies as Record<string, BoardEntry>).find(([, x]) => x.boards!.length === 1)!;
+  const was = e.boards![0], now = { platform: 'ashby', token: 'new-one' };
   const out = JSON.parse(withBoard(text, id, was, now, { note: 'n', total: 3, today: '2026-12-31' }));
   assert.deepEqual(out.companies[id].boards, [{ ...now, found_via: 'manual', evidence: 'n', open_jobs: 3 }]);
-  assert.equal(withBoard(text, 'not-listed', was, now, {}), text);
+  assert.equal(withBoard(text, 'not-listed', was, now, {} as any), text);
 });
 
 test('the owner\'s answers go into the log, and the summary counts them', () => {
   assert.deepEqual(command('/loop reject 202612310300-2 another company'), { what: 'rejected', id: '202612310300-2', note: 'another company' });
   assert.equal(command('/loop reject 202612310300-2'), null, 'a correction needs a reason');
   assert.equal(command('please /loop accept 202612310300-2'), null);
-  const row = (o) => ({ kind: 'board', at: '2026-12-31T03:00:00Z', trigger: 'schedule', company: 'acme', verdict: 'moved', found: 'ashby:acme', proof: 'p', result: 'draft', model: 'm', calls: 2, usd: 0.05, pr: 9, owner: null, ...o });
+  const row = (o: Partial<RunRow>) => ({ kind: 'board', at: '2026-12-31T03:00:00Z', trigger: 'schedule', company: 'acme', verdict: 'moved', found: 'ashby:acme', proof: 'p', result: 'draft', model: 'm', calls: 2, usd: 0.05, pr: 9, owner: null, ...o }) as RunRow;
   const rows = answer([row({ id: '202612310300-1' }), row({ id: '202612310300-2', pr: null })], { what: 'accepted', id: 'pr:9' });
   assert.equal(rows[0].owner, 'accepted');
   const s = summary(rows, { today: '2026-12-31', print: 'f' });

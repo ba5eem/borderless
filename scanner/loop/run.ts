@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// Runs the loop and writes what happened to --out. It changes nothing itself: publish.js does that, in a
+// Runs the loop and writes what happened to --out. It changes nothing itself: fix.ts does that, in a
 // job that has no Claude key, as this one has no GitHub write access.
-//   node loop/run.js boards --trigger schedule|manual [--log runs.jsonl] [--out results.json]
-//   node loop/run.js evals  --trigger manual          [--log runs.jsonl] [--out results.json]
+//   node loop/run.ts boards --trigger schedule|manual [--log runs.jsonl] [--out results.json]
+//   node loop/run.ts evals  --trigger manual          [--log runs.jsonl] [--out results.json]
 
 import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -13,13 +13,24 @@ import { investigation, live, proof } from './evidence.ts';
 import { investigate, MODEL } from './agent.ts';
 import { config, fingerprint, parseLog, spentIn, evalState, uncovered, confirmed, caseFiles, readCase } from './log.ts';
 import { readSwitch } from './switch.ts';
+import type { AskOptions, Outcome } from './agent.ts';
+import type { Failure, Source } from './evidence.ts';
+import type { BoardCase, EvalRow, NewRow, Recording, RunRow } from './log.ts';
+import type { Mode } from './switch.ts';
+import type { Pulse, PulseBoard, StatusError } from '../../web/types.ts';
+import type { BoardRef, ReadOptions, SeedCompany } from '../src/types.ts';
+
+/** A board the site could not read, and whose it is. */
+export interface FailingBoard extends BoardRef { company: string; errors: number }
+/** What of the site's /api/pulse the loop reads. */
+export interface BoardsPulse { companies?: { id: string; boards?: Pick<PulseBoard, 'platform' | 'token' | 'status' | 'errors'>[] }[] }
 
 const DAY = 86_400_000;
-const REST = { temporary: 3, default: 14 }; // days before the same board is looked at again
+const REST: Record<string, number> = { temporary: 3, default: 14 }; // days before the same board is looked at again
 
 /** Boards the live site could not read `min` times in a row, worst first, one row per board. */
-export function failing(pulse, min = config.minErrors) {
-  const out = new Map();
+export function failing(pulse: BoardsPulse, min = config.minErrors): FailingBoard[] {
+  const out = new Map<string, FailingBoard>();
   for (const c of pulse.companies ?? []) for (const b of c.boards ?? []) {
     if (b.status === 'error' && b.errors >= min && !out.has(boardKey(b))) out.set(boardKey(b), { company: c.id, platform: b.platform, token: b.token, errors: b.errors });
   }
@@ -27,28 +38,28 @@ export function failing(pulse, min = config.minErrors) {
 }
 
 /** Leaves out boards looked at lately, and those a correction is already waiting for. */
-export function due(list, rows, { overrides = {}, mode = 'diagnose', now = Date.now() } = {}) {
+export function due(list: FailingBoard[], rows: RunRow[], { overrides = {}, mode = 'diagnose', now = Date.now() }: { overrides?: Record<string, unknown>; mode?: Mode; now?: number } = {}): FailingBoard[] {
   return list.filter((f) => {
     if (Object.hasOwn(overrides, f.company)) return false;
     const last = rows.filter((r) => r.kind === 'board' && r.company === f.company && r.board === `${f.platform}:${f.token}` && r.result !== 'stopped').at(-1);
     if (!last) return true;
     if (mode === 'pr' && last.verdict === 'moved' && last.proof && !last.pr && last.result !== 'not proposed' && !last.owner?.match(/changed|rejected/)) return true;
-    return now - Date.parse(last.at) > (REST[last.verdict] ?? REST.default) * DAY;
+    return now - Date.parse(last.at) > (REST[last.verdict!] ?? REST.default) * DAY;
   });
 }
 
-const isTemporary = (err) => !err.status || err.status === 429 || err.status >= 500;
+const isTemporary = (err: StatusError) => !err.status || err.status === 429 || err.status >= 500;
 
 /** One board, start to finish. Returns its log row; `recorded` is what the pull request's test replays. */
-export async function runBoard(f, { company, cap, allowed, trigger, mode, source = live, client, read = fetchJobs }) {
+export async function runBoard(f: BoardRef & { company: string }, { company, cap, allowed, trigger, mode, source = live, client, read = fetchJobs }: AskOptions & { company: SeedCompany; trigger: string; mode: Mode; source?: Source; read?: (platform: string, token: string, opts?: ReadOptions) => Promise<{ total: number }> }): Promise<NewRow> {
   const t0 = Date.now();
-  const row = { kind: 'board', trigger, mode, company: f.company, board: `${f.platform}:${f.token}`, error: null, model: null, usd: 0, calls: 0, tokens: { in: 0, out: 0 }, verdict: null, found: null, reason: '', proof: null, result: 'diagnosed', pr: null, owner: null };
-  const end = (o) => ({ ...row, ...o, seconds: Math.round((Date.now() - t0) / 1000) });
-  let error;
+  const row: NewRow = { kind: 'board', trigger, mode, company: f.company, board: `${f.platform}:${f.token}`, error: null, model: null, usd: 0, calls: 0, tokens: { in: 0, out: 0 }, verdict: null, found: null, reason: '', proof: null, result: 'diagnosed', pr: null, owner: null };
+  const end = (o: Partial<NewRow>): NewRow => ({ ...row, ...o, seconds: Math.round((Date.now() - t0) / 1000) });
+  let error: StatusError;
   try {
     const jobs = await read(f.platform, f.token, { preview: true });
     return end({ verdict: 'recovered', reason: `The board answers again, with ${jobs.total} roles.` });
-  } catch (err) { error = err; }
+  } catch (err) { error = err as StatusError; }
   row.error = String(error.message).slice(0, 200);
   if (isTemporary(error)) return end({ verdict: 'temporary', reason: 'The job system is refusing or failing for now; the address is not wrong. Nothing to correct.' });
 
@@ -59,20 +70,20 @@ export async function runBoard(f, { company, cap, allowed, trigger, mode, source
   if (r.verdict !== 'moved') return end({ verdict: r.verdict, found: r.platform || null });
   const why = proof(inv, r.platform, r.token);
   const b = inv.boards.find((x) => boardKey(x) === boardKey(r));
-  return end({ verdict: 'moved', found: `${r.platform}:${r.token}`, proof: why, recorded: why ? { titles: b.titles.slice(0, 5), total: b.total } : undefined });
+  return end({ verdict: 'moved', found: `${r.platform}:${r.token}`, proof: why, recorded: why ? { titles: b!.titles.slice(0, 5), total: b!.total } : undefined });
 }
 
 /** A source that answers from a case's recording, and says "not found" to anything else. */
-export function replay(rec) {
-  const missing = (what) => Object.assign(new Error(`HTTP 404 for ${what}`), { status: 404 });
-  const answer = (x, what) => { if (!x) throw missing(what); if (x.error) throw new Error(x.error); return x; };
-  const strip = (u) => u.replace(/\/$/, '');
-  const pages = new Map(rec.pages.map((p) => [strip(p.url), p])), boards = new Map(rec.boards.map((b) => [boardKey(b), b]));
+export function replay(rec: Recording): Source {
+  const missing = (what: string) => Object.assign(new Error(`HTTP 404 for ${what}`), { status: 404 });
+  const answer = <T extends { error?: undefined }>(x: T | Failure | undefined, what: string): T => { if (!x) throw missing(what); if (x.error) throw new Error(x.error); return x as T; };
+  const strip = (u: string) => u.replace(/\/$/, '');
+  const pages = new Map(rec.pages.map((p) => [strip(p.url!), p])), boards = new Map(rec.boards.map((b) => [boardKey(b as BoardRef), b]));
   return { page: async (u) => answer(pages.get(strip(u)), u), board: async (platform, token) => answer(boards.get(boardKey({ platform, token })), `${platform}/${token}`) };
 }
 
 /** Whether a verdict is what the case expects. A board on its `never` list fails it whatever else is right. */
-export function judge(c, r, why) {
+export function judge(c: Pick<BoardCase, 'expect'>, r: Pick<Outcome, 'verdict' | 'platform' | 'token' | 'stopped'>, why: string | null): string | null {
   const found = r.verdict === 'moved' ? `${r.platform}:${r.token}`.toLowerCase() : null;
   if (r.stopped) return `stopped: ${r.stopped}`;
   if (found && c.expect.never.map((k) => k.toLowerCase()).includes(found)) return `chose ${found}, another company's board`;
@@ -83,8 +94,8 @@ export function judge(c, r, why) {
 }
 
 /** A case passes on its first try, or on both of two more. */
-export async function runCase(c, { cap, allowed, client, trigger, print }) {
-  const row = { kind: 'eval', trigger, mode: 'eval', company: c.id, board: c.board ? `${c.board.platform}:${c.board.token}` : null, model: null, usd: 0, calls: 0, tokens: { in: 0, out: 0 }, fingerprint: print, tries: [] };
+export async function runCase(c: BoardCase, { cap, allowed, client, trigger, print }: AskOptions & { trigger: string; print: string }): Promise<EvalRow> {
+  const row = { kind: 'eval', trigger, mode: 'eval', company: c.id, board: c.board ? `${c.board.platform}:${c.board.token}` : null, model: null, usd: 0, calls: 0, tokens: { in: 0, out: 0 }, fingerprint: print, tries: [] as string[] } as EvalRow;
   for (let t = 0; t < 3; t++) {
     const inv = investigation(c.company, replay(c.recorded), { maxLookups: config.maxLookups });
     const r = await investigate(inv, { board: c.board, error: c.error, cap: cap - row.usd, allowed, ...(client ? { client } : {}) });
@@ -98,8 +109,8 @@ export async function runCase(c, { cap, allowed, client, trigger, print }) {
   return { ...row, usd: Math.round(row.usd * 1e6) / 1e6, result: ok ? 'pass' : 'fail' };
 }
 
-function options(argv) {
-  const o = { what: argv[0] };
+function options(argv: string[]) {
+  const o: Record<string, string | undefined> = { what: argv[0] };
   for (let i = 1; i < argv.length; i += 2) o[argv[i].replace(/^--/, '')] = argv[i + 1];
   return o;
 }
@@ -107,9 +118,9 @@ function options(argv) {
 async function main() {
   const o = options(process.argv.slice(2));
   const log = o.log && fs.existsSync(o.log) ? parseLog(fs.readFileSync(o.log, 'utf8')) : [];
-  const trigger = String(o.trigger ?? 'manual'), print = fingerprint(), stamp = new Date().toISOString(), rows = [];
+  const trigger = String(o.trigger ?? 'manual'), print = fingerprint(), stamp = new Date().toISOString(), rows: RunRow[] = [];
   const save = () => fs.writeFileSync(o.out ?? 'results.json', JSON.stringify(rows, null, 1));
-  const add = (r) => { rows.push({ id: `${stamp.slice(0, 16).replace(/[-T:]/g, '')}-${rows.length + 1}`, at: new Date().toISOString(), ...r, fingerprint: print, run: process.env.RUN_URL ?? null }); save(); console.log(`${r.company}: ${r.verdict} ${r.found ?? ''} | ${r.result} | $${r.usd.toFixed(3)} | ${r.tries ? r.tries.join('; ') : r.proof ?? r.reason}`); };
+  const add = (r: NewRow) => { rows.push({ id: `${stamp.slice(0, 16).replace(/[-T:]/g, '')}-${rows.length + 1}`, at: new Date().toISOString(), ...r, fingerprint: print, run: process.env.RUN_URL ?? null }); save(); console.log(`${r.company}: ${r.verdict} ${r.found ?? ''} | ${r.result} | $${r.usd.toFixed(3)} | ${r.tries ? r.tries.join('; ') : r.proof ?? r.reason}`); };
   save();
 
   const first = await readSwitch();
@@ -146,13 +157,13 @@ async function main() {
   if (yes) return add({ kind: 'board', trigger, mode, company: yes.company, board: yes.board, error: yes.error, model: null, usd: 0, calls: 0, tokens: { in: 0, out: 0 }, verdict: 'moved', found: yes.found, reason: yes.reason, proof: null, confirms: yes.id, result: 'ready', pr: null, owner: null });
   if (o.what === 'accepted') return console.log('No accepted move to hand over.');
 
-  const pulse = await (await fetch(`${config.site}/api/pulse`, { signal: AbortSignal.timeout(60_000) })).json();
+  const pulse: Pulse = await (await fetch(`${config.site}/api/pulse`, { signal: AbortSignal.timeout(60_000) })).json();
   const seed = new Map(readSeed().map((c) => [c.id, c]));
   const list = due(failing(pulse), log, { overrides: readOverrides(), mode }).filter((f) => seed.has(f.company)).slice(0, config.maxBoardsPerStart);
   console.log(`${failing(pulse).length} boards are failing; ${list.length} to look at (${mode}).`);
   for (const f of list) {
     if (!room() || !(await allowed())) break;
-    const r = await runBoard(f, { company: seed.get(f.company), cap: config.usdPerRun, allowed, trigger, mode });
+    const r = await runBoard(f, { company: seed.get(f.company)!, cap: config.usdPerRun, allowed, trigger, mode });
     if (mode === 'pr' && r.proof) r.result = 'ready';
     add(r);
     if (r.result === 'ready' || r.stopped === 'api_error') break; // one pull request at a time; no hammering a refused key

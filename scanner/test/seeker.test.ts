@@ -2,10 +2,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_PROFILE, eligibility, placesOf, passesCodeFilter, profileHash, reachKind, whereShows, homeOn, worthScoring } from '../../web/filters.ts';
+import type { Profile, SomeProfile, Where } from '../../web/types.ts';
 import { citizenOf, countryLabel, isUSCitizen, speaks, levelRange, unsuited } from '../../web/seeker.ts';
 
-const P = (x) => ({ ...DEFAULT_PROFILE, ...x });
-const L = (...regions) => ({ scope: regions.length > 1 ? 'regions' : 'country', regions });
+const P = (x: SomeProfile): Profile => ({ ...DEFAULT_PROFILE, ...x } as Profile);
+const L = (...regions: string[]): any => ({ scope: regions.length > 1 ? 'regions' : 'country', regions });
 
 test('citizenship is read however it is written, and one country is one country', () => {
   assert.deepEqual(citizenOf({ citizenship: 'US, Ireland' }), ['united states', 'ireland']);
@@ -17,7 +18,7 @@ test('citizenship is read however it is written, and one country is one country'
 });
 
 test('a country whose name has "and" in it stays one country (#271)', () => {
-  const of = (citizenship) => citizenOf({ citizenship });
+  const of = (citizenship: string) => citizenOf({ citizenship });
   assert.deepEqual(of('Bosnia and Herzegovina'), ['bosnia and herzegovina']);
   assert.deepEqual(of('Trinidad and Tobago'), ['trinidad and tobago']);
   assert.deepEqual(of('Antigua and Barbuda'), ['antigua and barbuda']);
@@ -59,15 +60,15 @@ test('without citizenship nothing changes: places, hash and US-only as before', 
   assert.ok(placesOf(ph).includes('philippines') && !placesOf(ph).includes('united states'));
   assert.deepEqual(placesOf(DEFAULT_PROFILE), []);
   const { citizenship, languages, level, urgency, ...old } = ph;
-  assert.equal(await profileHash(ph), await profileHash(old), 'scores made before stay current');
+  assert.equal(await profileHash(ph), await profileHash(old as Profile), 'scores made before stay current');
   assert.notEqual(await profileHash(ph), await profileHash(P({ livesIn: 'Philippines', citizenship: 'US' })));
 });
 
 test('for a US citizen, US-only and your own countries are one switch', () => {
   const p = P({ citizenship: 'US' });
   const kind = reachKind({ location: 'Remote (United States only)' }, p);
-  for (const where of [{ mode: 'worldwide' }, { mode: 'worldwide', us: true }]) {
-    const q = { ...p, where };
+  for (const where of [{ mode: 'worldwide' }, { mode: 'worldwide', us: true }] as Partial<Where>[]) {
+    const q: SomeProfile = { ...p, where };
     assert.equal(whereShows(kind, q), !!where.us, JSON.stringify(where));
     assert.equal(homeOn(q), !!where.us);
   }
@@ -84,7 +85,7 @@ test('a title in another language is left out only once you say yours', () => {
 });
 
 test('level and urgency: which titles stay', () => {
-  const t = (title, level, urgency) => unsuited(title, { level, urgency });
+  const t = (title: string, level: Profile['level'], urgency: Profile['urgency']) => unsuited(title, { level, urgency });
   assert.equal(levelRange({}), null);
   assert.equal(t('Junior Engineer', '', 'any'), null, 'no level: nothing is ruled out');
   assert.equal(t('Backend Engineer', 'senior', 'choosy'), null, 'a title that names no level stays');

@@ -6,13 +6,23 @@
 import { pathToFileURL } from 'node:url';
 import { config } from './log.ts';
 
-export function modeOf(issue, { owner = config.owner, number = config.switchIssue, prefix = 'loop' } = {}) {
-  if (!issue || issue.number !== number || issue.state !== 'open' || issue.pull_request || issue.user?.login !== owner) return 'off';
-  const labels = (issue.labels ?? []).map((l) => l.name ?? l).filter((l) => l === `${prefix}:diagnose` || l === `${prefix}:pr`);
-  return labels.length === 1 ? labels[0].slice(prefix.length + 1) : 'off';
+export type Mode = 'off' | 'diagnose' | 'pr';
+/** What of a GitHub issue the switch looks at. */
+export interface SwitchIssue {
+  number: number;
+  state: string;
+  pull_request?: unknown;
+  user?: { login: string } | null;
+  labels?: (string | { name?: string })[];
 }
 
-export async function readSwitch({ fetchFn = fetch, token = process.env.GITHUB_TOKEN, prefix = 'loop' } = {}) {
+export function modeOf(issue: SwitchIssue | null | undefined, { owner = config.owner, number = config.switchIssue, prefix = 'loop' }: { owner?: string; number?: number; prefix?: string } = {}): Mode {
+  if (!issue || issue.number !== number || issue.state !== 'open' || issue.pull_request || issue.user?.login !== owner) return 'off';
+  const labels = (issue.labels ?? []).map((l) => (l as { name?: string }).name ?? l as string).filter((l) => l === `${prefix}:diagnose` || l === `${prefix}:pr`);
+  return labels.length === 1 ? labels[0].slice(prefix.length + 1) as Mode : 'off';
+}
+
+export async function readSwitch({ fetchFn = fetch, token = process.env.GITHUB_TOKEN, prefix = 'loop' }: { fetchFn?: (url: string, init?: RequestInit) => Promise<Pick<Response, 'ok' | 'json'>>; token?: string; prefix?: string } = {}): Promise<Mode> {
   try {
     const res = await fetchFn(`https://api.github.com/repos/${config.repo}/issues/${config.switchIssue}`, {
       headers: { accept: 'application/vnd.github+json', 'user-agent': 'borderless-loop', ...(token ? { authorization: `Bearer ${token}` } : {}) },

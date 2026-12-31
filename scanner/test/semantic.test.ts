@@ -7,6 +7,7 @@ import { answer } from '../../web/semantic/worker.ts';
 import { TOP } from '../../web/semantic/closeness.ts';
 import { plan } from '../../web/run.ts';
 import { load, measure } from '../evals/semantic.ts';
+import type { PersonRank, RolePair } from '../../web/semantic/worker.ts';
 
 const m = load();
 test('words are cut as the model expects', () => {
@@ -15,18 +16,18 @@ test('words are cut as the model expects', () => {
   assert.deepEqual(m.tokens('Senior Engineer'), m.tokens('SENIOR  engineer'));
   assert.equal(m.embed(''), null);
   assert.equal(m.embed('😀'), null);
-  assert.ok(Math.abs(near(m.embed('Data Engineer'), m.embed('Data Engineer')) - 1) < 1e-5);
+  assert.ok(Math.abs(near(m.embed('Data Engineer')!, m.embed('Data Engineer')!) - 1) < 1e-5);
 });
 
 test('close in meaning, in other words', () => {
-  const c = (a, b) => near(m.embed(a), m.embed(b));
+  const c = (a: string, b: string) => near(m.embed(a)!, m.embed(b)!);
   assert.ok(c('Attorney', 'Lawyer') > c('Attorney', 'Backend Engineer') + 0.2);
   assert.ok(c('Customer Support Specialist', 'Client Service Representative') > c('Customer Support Specialist', 'Data Scientist'));
 });
 
 test('joining two orders: high in both beats first in one; equal scores share a place', () => {
-  assert.deepEqual(fuse([['a', 9], ['b', 8], ['c', 1]], [['b', 5], ['c', 4]]).map(([id]) => id), ['b', 'c', 'a']);
-  const [x, y] = fuse([['p', 3], ['q', 3]]);
+  assert.deepEqual(fuse([['a', 9], ['b', 8], ['c', 1]] as any, [['b', 5], ['c', 4]] as any).map(([id]) => id), ['b', 'c', 'a']);
+  const [x, y] = fuse([['p', 3], ['q', 3]] as any);
   assert.equal(x[1], y[1]);
 });
 
@@ -40,27 +41,27 @@ test('the person: contact lines are left out, shared words are named', () => {
 });
 
 test('the worker’s answer: closest first, with why', () => {
-  const roles = [[1, 'Pastry Chef'], [2, 'Backend Engineer (Node.js)'], [3, 'API Developer'], [4, '😀']];
-  const out = answer(m, { person: { profile, resume: '' }, roles });
+  const roles: RolePair[] = [[1, 'Pastry Chef'], [2, 'Backend Engineer (Node.js)'], [3, 'API Developer'], [4, '😀']];
+  const out = answer(m, { person: { profile, resume: '' }, roles }) as PersonRank;
   assert.deepEqual([out[0][0], out[1][0], out.length], [2, 3, 4]);
-  assert.ok(out[0][1].includes('Node.js') && out[0][2].text && out[0][2].near > 20);
+  assert.ok(out[0][1]!.includes('Node.js') && out[0][2]!.text && out[0][2]!.near > 20);
   assert.equal(answer(m, { q: 'server side developer', roles })[0][0] === 1, false);
   assert.deepEqual(answer(m, { person: { profile: { about: '', stack: [] }, resume: '' }, roles }), []);
 });
 
 test('a full run looks at the closest roles only, and costs less', async () => {
   const was = globalThis.fetch;
-  globalThis.fetch = async () => ({ ok: true, json: async () => ({ pages: [] }) });
+  globalThis.fetch = async () => ({ ok: true, json: async () => ({ pages: [] }) }) as any;
   try {
     const open = Array.from({ length: 900 }, (_, i) => ({ id: i, title: 'Backend Engineer', hash: 'h', location: 'Remote', workplace: 'remote', companies: ['a'] }));
-    const a = { open, profile: { ...profile, titleInclude: [], titleExclude: [], remoteOnly: false }, profHash: 'x', labels: new Map(), fits: new Map(), pages: new Map() };
-    const all = await plan(a), some = await plan({ ...a, order: new Map(open.map((p) => [p.id, { place: 900 - p.id }])) });
+    const a = { open, profile: { ...profile, titleInclude: [], titleExclude: [], remoteOnly: false }, profHash: 'x', labels: new Map(), fits: new Map(), pages: new Map() } as any;
+    const all = await plan(a), some = await plan({ ...a, order: new Map(open.map((p): [number, { place: number }] => [p.id, { place: 900 - p.id }])) });
     assert.deepEqual([all.needLabel.length, some.needLabel.length, some.left], [900, TOP, 900 - TOP]);
     assert.equal(some.needLabel[0].id, 899);
     assert.ok(some.est.total < all.est.total / 4);
     // What was closest and is done makes room for the next.
-    const done = new Map(some.needLabel.map((p) => [`${p.id}:h`, { scope: 'onsite_or_hybrid', regions: [] }]));
-    assert.equal((await plan({ ...a, labels: done, order: new Map(open.map((p) => [p.id, { place: 900 - p.id }])) })).needLabel[0].id, 899 - TOP);
+    const done = new Map(some.needLabel.map((p) => [`${p.id}:h`, { scope: 'onsite_or_hybrid', regions: [] }]) as any);
+    assert.equal((await plan({ ...a, labels: done, order: new Map(open.map((p): [number, { place: number }] => [p.id, { place: 900 - p.id }])) })).needLabel[0].id, 899 - TOP);
   } finally { globalThis.fetch = was; }
 });
 

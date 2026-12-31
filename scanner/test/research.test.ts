@@ -13,8 +13,12 @@ import { createAuth, rateLimiter } from '../src/auth.ts';
 import { createResearch } from '../src/research.ts';
 import { newCompanyRecord } from '../src/admin.ts';
 import { EventEmitter } from 'node:events';
+import type { Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import type { Pool } from '../src/types.ts';
 import { PassThrough } from 'node:stream';
 import { blockedAddress, checkUrl, publicAddress, parseRpc, discover, sseReader, UnsafeUrl, McpError } from '../src/mcp.ts';
+import type { Discovery } from '../src/mcp.ts';
 import { PRESETS, NEVER } from '../src/providers.ts';
 
 // ---------- unit: SSRF guard ----------
@@ -36,7 +40,7 @@ test('MCP URLs: https, a public hostname, standard port, no credentials', () => 
 });
 
 test('a hostname is refused if any of its addresses is private (DNS rebinding mix)', async () => {
-  const fake = (list) => async () => list.map((address) => ({ address, family: address.includes(':') ? 6 : 4 }));
+  const fake = (list: string[]) => async () => list.map((address) => ({ address, family: address.includes(':') ? 6 : 4 }));
   assert.equal((await publicAddress('ok.test', { lookup: fake(['93.184.216.34']) })).address, '93.184.216.34');
   await assert.rejects(publicAddress('mix.test', { lookup: fake(['93.184.216.34', '10.0.0.5']) }), UnsafeUrl);
   await assert.rejects(publicAddress('meta.test', { lookup: fake(['169.254.169.254']) }), UnsafeUrl);
@@ -58,18 +62,19 @@ test('JSON-RPC replies are read from plain JSON or server-sent events', () => {
 // An in-memory stand-in for https.request: `reply(msg)` → { status, headers, chunks, open }.
 // With open: true the stream never ends, as some servers keep an event stream open.
 const publicDns = async () => [{ address: '93.184.216.34', family: 4 }];
-function transport(reply) {
-  const seen = [];
-  const request = (opts, cb) => {
-    const req = new EventEmitter();
-    let open = null; // an open socket keeps the process alive; this stands in for it
-    req.destroy = (err) => { clearTimeout(open); req.destroyed = true; if (err) req.emit('error', err); };
+interface Reply { status?: number; headers?: Record<string, string>; chunks: string[]; open?: boolean }
+function transport(reply: (msg: any) => Reply) {
+  const seen: any[] = [];
+  const request = (opts: any, cb: (res: any) => void) => {
+    const req: any = new EventEmitter();
+    let open: any = null; // an open socket keeps the process alive; this stands in for it
+    req.destroy = (err?: Error) => { clearTimeout(open); req.destroyed = true; if (err) req.emit('error', err); };
     opts.signal?.addEventListener('abort', () => { clearTimeout(open); req.emit('error', opts.signal.reason); });
-    req.end = (body) => setImmediate(() => {
+    req.end = (body: string) => setImmediate(() => {
       const msg = JSON.parse(body);
       seen.push(msg);
       const r = reply(msg);
-      const res = new PassThrough();
+      const res: any = new PassThrough();
       res.statusCode = r.status ?? 200;
       res.headers = { 'content-type': 'application/json', ...(r.headers ?? {}) };
       cb(res);
@@ -81,19 +86,19 @@ function transport(reply) {
   return { request, seen };
 }
 const TOOLS = { tools: [{ name: 'search_jobs', description: 'search', annotations: { readOnlyHint: true } }] };
-const json = (body, extra = {}) => ({ chunks: [JSON.stringify(body)], ...extra });
-const normal = (msg, { list = TOOLS, id = msg.id } = {}) => {
+const json = (body: unknown, extra = {}): Reply => ({ chunks: [JSON.stringify(body)], ...extra });
+const normal = (msg: any, { list = TOOLS, id = msg.id }: { list?: unknown; id?: number } = {}): Reply => {
   if (msg.method === 'initialize') return json({ jsonrpc: '2.0', id, result: { protocolVersion: '2025-06-18', serverInfo: { name: 'fake' } } });
   if (msg.method === 'notifications/initialized') return { status: 202, chunks: [] };
   return json({ jsonrpc: '2.0', id, result: list });
 };
-const disc = (reply, o = {}) => discover('https://jobs.example.test/mcp', { lookup: publicDns, request: transport(reply).request, timeoutMs: 500, ...o });
+const disc = (reply: (msg: any) => Reply, o = {}) => discover('https://jobs.example.test/mcp', { lookup: publicDns, request: transport(reply).request as any, timeoutMs: 500, ...o });
 
 test('discovery: a normal handshake lists the tools', async () => {
   const r = await disc((m) => normal(m));
   assert.equal(r.status, 'ok');
   assert.deepEqual(r.tools.map((t) => t.name), ['search_jobs']);
-  assert.equal(r.serverInfo.name, 'fake');
+  assert.equal(r.serverInfo!.name, 'fake');
 });
 
 test('discovery fails on replies to another request, failed notifications and missing tool lists (#115)', async () => {
@@ -109,7 +114,7 @@ test('discovery fails on replies to another request, failed notifications and mi
 
 test('discovery reads server-sent events as they arrive, even when the stream stays open (#116)', async () => {
   const sse = { 'content-type': 'text/event-stream' };
-  const ev = (o) => `event: message\ndata: ${JSON.stringify(o)}\n\n`;
+  const ev = (o: unknown) => `event: message\ndata: ${JSON.stringify(o)}\n\n`;
   // Split frames, a notification and a reply to another id first, and the stream never ends.
   const r = await disc((m) => {
     if (m.method === 'notifications/initialized') return { status: 202, chunks: [] };
@@ -125,7 +130,7 @@ test('discovery reads server-sent events as they arrive, even when the stream st
   const reader = sseReader();
   const bytes = Buffer.from('data: {"jsonrpc":"2.0","id":1,"result":{"n":"é"}}\r\n\r\n');
   assert.deepEqual(reader.feed(bytes.subarray(0, 10).toString()), []);
-  assert.deepEqual(reader.feed(bytes.subarray(10).toString())[0].result, { n: 'é' });
+  assert.deepEqual((reader.feed(bytes.subarray(10).toString())[0] as any).result, { n: 'é' });
 });
 
 test('URLs with a key or token in the query string are refused (#123)', () => {
@@ -153,39 +158,39 @@ const url = process.env.DATABASE_URL;
 const skip = url ? false : 'DATABASE_URL not set';
 const dbName = `borderless_research_${process.pid}`;
 const OWNER = 'owner@example.test';
-let pgAdmin, db, server, base, mail, added, discovered;
+let pgAdmin: pg.Client, db: Pool, server: Server, base: string, mail: { to: string; code: string }[], added: { name: string; website: string }[], discovered: any;
 
-const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
-const call = async (method, p, { body, cookie } = {}) => {
-  const h = { origin: base };
+const sha = (s: string) => crypto.createHash('sha256').update(s).digest('hex');
+const call = async (method: string, p: string, { body, cookie }: { body?: unknown; cookie?: string } = {}) => {
+  const h: Record<string, string> = { origin: base };
   if (body !== undefined) h['content-type'] = 'application/json';
   if (cookie) h.cookie = cookie;
   const r = await fetch(base + p, { method, headers: h, body: body === undefined ? undefined : JSON.stringify(body) });
   const text = await r.text();
-  let json = null; try { json = JSON.parse(text); } catch { /* */ }
+  let json: any = null; try { json = JSON.parse(text); } catch { /* */ }
   return { status: r.status, json };
 };
 async function signInOwner() {
   await db.query('DELETE FROM login_codes');
   await call('POST', '/api/auth/request', { body: { email: OWNER } });
-  const r = await fetch(base + '/api/auth/verify', { method: 'POST', headers: { origin: base, 'content-type': 'application/json' }, body: JSON.stringify({ email: OWNER, code: mail.at(-1).code }) });
+  const r = await fetch(base + '/api/auth/verify', { method: 'POST', headers: { origin: base, 'content-type': 'application/json' }, body: JSON.stringify({ email: OWNER, code: mail.at(-1)!.code }) });
   assert.equal(r.status, 200);
-  return r.headers.get('set-cookie').split(';')[0];
+  return r.headers.get('set-cookie')!.split(';')[0];
 }
-async function memberCookie(email) {
+async function memberCookie(email: string) {
   const { rows: [u] } = await db.query(`INSERT INTO users (email, role) VALUES ($1, 'member') ON CONFLICT (email) DO UPDATE SET role = 'member' RETURNING id`, [email]);
   const token = crypto.randomBytes(32).toString('base64url');
   await db.query(`INSERT INTO sessions (token_hash, expires_at, agent, user_id) VALUES ($1, now() + interval '1 day', 'test', $2)`, [sha(token), u.id]);
   return `__Host-borderless=${token}`;
 }
-const setFlag = (key, audience) => db.query('UPDATE feature_flags SET audience = $2 WHERE key = $1', [key, audience]);
+const setFlag = (key: string, audience: string) => db.query('UPDATE feature_flags SET audience = $2 WHERE key = $1', [key, audience]);
 
 before(async () => {
   if (skip) return;
   pgAdmin = new pg.Client({ connectionString: url });
   await pgAdmin.connect();
   await pgAdmin.query(`CREATE DATABASE ${dbName}`);
-  const u = new URL(url); u.pathname = `/${dbName}`;
+  const u = new URL(url!); u.pathname = `/${dbName}`;
   db = connect(u.toString());
   await migrate(db);
   await db.query(`INSERT INTO companies (id, name, website, seed) VALUES ('known', 'Known Co', 'https://www.known.test', '{}')`);
@@ -193,11 +198,11 @@ before(async () => {
   discovered = { status: 'ok', ms: 5, serverInfo: { name: 'fake', version: '1', protocol: '2025-06-18' },
     tools: [{ name: 'search_jobs', description: 'search', readOnly: true }, { name: 'get_job', description: 'one', readOnly: true }, { name: 'rank_jobs', description: 'writes', readOnly: false }, { name: 'withdraw_application', description: 'x', readOnly: false }] };
   const auth = createAuth(db, { ownerEmail: OWNER, mailer: async (m) => { mail.push(m); }, log: () => {} });
-  const admin = { queueCandidate: async (input) => { added.push(input); return { id: input.name.toLowerCase().replace(/[^a-z0-9]+/g, '-'), state: 'queued' }; } };
-  const research = createResearch(db, { admin, testsPerMin: 1000, discover: async (u) => (typeof discovered === 'function' ? discovered(u) : discovered) });
+  const admin: any = { queueCandidate: async (input: { name: string; website: string }) => { added.push(input); return { id: input.name.toLowerCase().replace(/[^a-z0-9]+/g, '-'), state: 'queued' }; } };
+  const research = createResearch(db, { admin, testsPerMin: 1000, discover: async (u): Promise<Discovery> => (typeof discovered === 'function' ? discovered(u) : discovered) });
   server = createServer(db, { webDir: '/nonexistent', auth, admin, research, authLimit: rateLimiter({ limit: 1000, windowMs: 60_000 }) });
-  await new Promise((res) => server.listen(0, '127.0.0.1', res));
-  base = `http://127.0.0.1:${server.address().port}`;
+  await new Promise((res) => server.listen(0, '127.0.0.1', res as () => void));
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
 
 after(async () => {
@@ -211,9 +216,9 @@ after(async () => {
 test('visitors get the providers whose terms allow it, and nothing else (#282)', { skip }, async () => {
   const r = await call('GET', '/api/research/public');
   assert.equal(r.status, 200, 'the migration opened it');
-  assert.deepEqual(r.json.providers.map((p) => p.id), ['himalayas', 'jobicy']);
-  assert.ok(r.json.providers.every((p) => p.allowedTools.length && p.stats === null && p.lastStatus === null));
-  assert.deepEqual(r.json.closed.map((c) => c.name), ['HiringCafe', 'JobRadar', 'Workable Jobs', 'Dev Global Jobs']);
+  assert.deepEqual(r.json.providers.map((p: any) => p.id), ['himalayas', 'jobicy']);
+  assert.ok(r.json.providers.every((p: any) => p.allowedTools.length && p.stats === null && p.lastStatus === null));
+  assert.deepEqual(r.json.closed.map((c: any) => c.name), ['HiringCafe', 'JobRadar', 'Workable Jobs', 'Dev Global Jobs']);
   assert.ok(!JSON.stringify(r.json.closed).includes('/mcp'), 'the closed ones come without their addresses');
   for (const [m, p] of [['GET', 'providers'], ['GET', 'runs'], ['POST', 'runs'], ['POST', 'companies'], ['POST', 'providers/himalayas/test']]) assert.equal((await call(m, `/api/research/${p}`, m === 'POST' ? { body: {} } : {})).status, 401, `${m} ${p}`);
   for (const closed of ['owner', 'members', 'nobody']) { await setFlag('research.mcp', closed); assert.equal((await call('GET', '/api/research/public')).status, 403, closed); }
@@ -227,7 +232,7 @@ test('research needs a session and the feature flag; owner-only presets stay own
   assert.equal(me.json.session.role, 'owner');
   const list = await call('GET', '/api/research/providers', { cookie: owner });
   assert.equal(list.status, 200);
-  assert.deepEqual(list.json.providers.map((p) => p.id), PRESETS.map((p) => p.id));
+  assert.deepEqual(list.json.providers.map((p: any) => p.id), PRESETS.map((p) => p.id));
   assert.equal(list.json.byomcp, true);
 
   const member = await memberCookie('member@example.test');
@@ -235,7 +240,7 @@ test('research needs a session and the feature flag; owner-only presets stay own
   assert.equal((await call('GET', '/api/admin/overview', { cookie: member })).status, 403, 'admin is owner-only');
   await setFlag('research.mcp', 'members');
   const ml = await call('GET', '/api/research/providers', { cookie: member });
-  assert.deepEqual(ml.json.providers.map((p) => p.id), ['himalayas', 'jobicy'], 'owner-only presets are hidden from members');
+  assert.deepEqual(ml.json.providers.map((p: any) => p.id), ['himalayas', 'jobicy'], 'owner-only presets are hidden from members');
   assert.equal(ml.json.byomcp, false);
   assert.equal((await call('POST', '/api/research/providers/workable/test', { cookie: member, body: {} })).status, 404);
   assert.equal((await call('POST', '/api/research/providers', { cookie: member, body: { name: 'x', url: 'https://x.test/mcp' } })).status, 403);
@@ -245,9 +250,9 @@ test('research needs a session and the feature flag; owner-only presets stay own
   assert.equal((await call('POST', '/api/research/providers/jobicy/test', { cookie: owner, body: {} })).status, 404);
   discovered = good;
   // Removed in another tab between the two reads of a change to its settings.
-  const query = db.query;
+  const query: any = db.query;
   let gone = false;
-  db.query = async (...a) => {
+  db.query = async (...a: any[]): Promise<any> => {
     const r = await query.apply(db, a);
     if (!gone && /FROM mcp_providers WHERE user_id/.test(a[0])) { gone = true; await query.call(db, `DELETE FROM mcp_providers WHERE id = 'jobicy'`); }
     return r;
@@ -274,14 +279,14 @@ test('custom servers: URL rules, tenant isolation, revocation', { skip }, async 
   await setFlag('research.mcp', 'members'); await setFlag('research.byomcp', 'members');
   const other = await memberCookie('other@example.test');
   const theirs = await call('GET', '/api/research/providers', { cookie: other });
-  assert.ok(!theirs.json.providers.some((p) => p.id === id), 'another user never sees it');
+  assert.ok(!theirs.json.providers.some((p: any) => p.id === id), 'another user never sees it');
   for (const action of ['update', 'test', 'remove']) {
     assert.equal((await call('POST', `/api/research/providers/${id}/${action}`, { cookie: other, body: {} })).status, 404, action);
   }
   await setFlag('research.mcp', 'owner'); await setFlag('research.byomcp', 'owner');
 
   assert.equal((await call('POST', `/api/research/providers/${id}/remove`, { cookie: owner, body: {} })).json.removed, true);
-  assert.ok(!(await call('GET', '/api/research/providers', { cookie: owner })).json.providers.some((p) => p.id === id));
+  assert.ok(!(await call('GET', '/api/research/providers', { cookie: owner })).json.providers.some((p: any) => p.id === id));
 });
 
 test('keys in custom server addresses are refused, and ones stored before are removed (#123)', { skip }, async () => {
@@ -308,7 +313,7 @@ test('tool rules: discovered tools only, read-only only, never account or money 
   assert.equal(t.json.status, 'ok');
   assert.equal(t.json.toolCount, 4);
   assert.deepEqual(t.json.provider.allowedTools, ['search_jobs', 'get_job'], 'presets keep only tools the server has');
-  const up = (allowedTools, extra = {}) => call('POST', '/api/research/providers/jobradar/update', { cookie: owner, body: { allowedTools, ...extra } });
+  const up = (allowedTools: string[], extra = {}) => call('POST', '/api/research/providers/jobradar/update', { cookie: owner, body: { allowedTools, ...extra } });
   assert.equal((await up(['nope'])).status, 400, 'unknown tool');
   assert.equal((await up(['rank_jobs'])).status, 400, 'not read-only');
   assert.equal((await up(['rank_jobs'], { readOnlyOnly: false })).status, 400, 'presets: reviewed tools only, even with read-only off');
@@ -316,7 +321,7 @@ test('tool rules: discovered tools only, read-only only, never account or money 
   await up(['search_jobs'], { readOnlyOnly: true });
 
   const c = (await call('POST', '/api/research/providers', { cookie: owner, body: { name: 'Writes', url: 'https://writes.example.test/mcp' } })).json;
-  const cup = (body) => call('POST', `/api/research/providers/${c.id}/update`, { cookie: owner, body });
+  const cup = (body: unknown) => call('POST', `/api/research/providers/${c.id}/update`, { cookie: owner, body });
   assert.equal((await cup({ allowedTools: ['search_jobs'] })).status, 400, 'a custom server is tested before tools are picked');
   await call('POST', `/api/research/providers/${c.id}/test`, { cookie: owner, body: {} });
   assert.equal((await cup({ allowedTools: ['rank_jobs'] })).status, 400, 'not read-only');
@@ -332,12 +337,12 @@ test('tool rules: discovered tools only, read-only only, never account or money 
 test('preset tickets carry only reviewed job-search tools, checked against the Himalayas tool list (#110)', { skip }, async () => {
   const owner = await signInOwner();
   const fixture = JSON.parse(fs.readFileSync(new URL('../../docs/proposals/mcp/tools/himalayas.tools-list.json', import.meta.url), 'utf8'));
-  const list = (fixture.tools ?? fixture.result.tools).map((t) => ({ name: t.name, description: '', readOnly: t.annotations?.readOnlyHint === true }));
+  const list = (fixture.tools ?? fixture.result.tools).map((t: any) => ({ name: t.name, description: '', readOnly: t.annotations?.readOnlyHint === true }));
   const saved = discovered;
   discovered = { ...saved, tools: list };
   assert.equal((await call('POST', '/api/research/providers/himalayas/test', { cookie: owner, body: {} })).json.status, 'ok');
   discovered = saved;
-  const up = (body) => call('POST', '/api/research/providers/himalayas/update', { cookie: owner, body });
+  const up = (body: unknown) => call('POST', '/api/research/providers/himalayas/update', { cookie: owner, body });
   for (const name of ['add_experience', 'import_profile', 'mark_notifications_read', 'get_salary_data', 'get_new_matches', 'list_documents']) {
     assert.equal((await up({ allowedTools: ['search_jobs', name], readOnlyOnly: false })).status, 400, name);
   }
@@ -352,7 +357,7 @@ test('preset tickets carry only reviewed job-search tools, checked against the H
   // Every reviewed tool is a read-only tool the provider really lists, and none is ever refused.
   for (const p of PRESETS) {
     const f = JSON.parse(fs.readFileSync(new URL(`../../docs/proposals/mcp/tools/${p.id}.tools-list.json`, import.meta.url), 'utf8'));
-    const byName = new Map((f.tools ?? f.result.tools).map((t) => [t.name, t]));
+    const byName = new Map<string, any>((f.tools ?? f.result.tools).map((t: any) => [t.name, t]));
     for (const n of p.reviewed) {
       assert.equal(byName.get(n)?.annotations?.readOnlyHint, true, `${p.id}:${n}`);
       assert.equal(NEVER.test(n), false, `${p.id}:${n}`);
@@ -370,7 +375,7 @@ test('a server that needs a token for its tool list can be set up through to a t
   discovered = saved;
   assert.equal(t.json.status, 'auth_required');
   assert.equal(t.json.provider.tools, null);
-  const up = (body) => call('POST', `/api/research/providers/${c.id}/update`, { cookie: owner, body });
+  const up = (body: unknown) => call('POST', `/api/research/providers/${c.id}/update`, { cookie: owner, body });
   assert.match((await up({ allowedTools: ['search_jobs'] })).json.error, /read-only/, 'naming tools needs the read-only check off');
   assert.equal((await up({ allowedTools: ['withdraw_application'], readOnlyOnly: false })).status, 400);
   const ok = await up({ allowedTools: ['search_jobs', 'get_job'], readOnlyOnly: false, enabled: true });
@@ -418,7 +423,7 @@ test('run tickets respect on/off, tools and the daily cap; runs are per user', {
   r = await call('POST', '/api/research/runs', { cookie: owner, body: { providers: ['himalayas'] } });
   assert.match(r.json.skipped[0].reason, /daily limit/);
   const list = await call('GET', '/api/research/providers', { cookie: owner });
-  const h = list.json.providers.find((p) => p.id === 'himalayas');
+  const h = list.json.providers.find((p: any) => p.id === 'himalayas');
   assert.equal(h.stats.runs, 1, 'only contacted runs count as runs (#164)');
   assert.equal(h.stats.today, 2, 'the unstarted ticket still holds its slot');
   assert.equal(h.stats.kept, 7);
@@ -441,7 +446,7 @@ test('removing a custom server removes its run history, and only its own (#108)'
   const { rows: [{ id: uid }] } = await db.query('SELECT id FROM users WHERE email = $1', [OWNER]);
   const { rows: [{ id: other }] } = await db.query(`INSERT INTO users (email) VALUES ('runs-other@example.test') RETURNING id`);
   await db.query('INSERT INTO research_runs (user_id, provider_id) VALUES ($1, $2), ($3, $2), ($1, $4)', [uid, c.id, other, 'jobicy']);
-  const count = async (u, p) => (await db.query('SELECT count(*)::int AS n FROM research_runs WHERE user_id = $1 AND provider_id = $2', [u, p])).rows[0].n;
+  const count = async (u: string, p: string) => (await db.query('SELECT count(*)::int AS n FROM research_runs WHERE user_id = $1 AND provider_id = $2', [u, p])).rows[0].n;
   assert.equal(await count(uid, c.id), 3);
   const jobicyBefore = await count(uid, 'jobicy');
   assert.equal((await call('POST', `/api/research/providers/${c.id}/remove`, { cookie: owner, body: {} })).json.removed, true);
@@ -478,7 +483,7 @@ test('companies research finds wait for review; known ones and job-board hosts a
   ] } });
   assert.equal(r.status, 200);
   // Queued for the owner's review, not listed (#144).
-  assert.deepEqual(r.json.queued.map((a) => a.name), ['New Remote Co', 'Own Site Jobs', 'Old Client']);
+  assert.deepEqual(r.json.queued.map((a: any) => a.name), ['New Remote Co', 'Own Site Jobs', 'Old Client']);
   assert.deepEqual(r.json.added, []);
   // Only the name and website are taken: no posting link, no provider (#112).
   for (const a of added) assert.deepEqual(Object.keys(a).sort(), ['name', 'website']);
@@ -486,8 +491,8 @@ test('companies research finds wait for review; known ones and job-board hosts a
   assert.equal(added[2].website, 'https://jobs.oldclient.test/', 'an older client sending a posting link: only its site is kept');
   const { rows: logged } = await db.query(`SELECT detail FROM admin_log WHERE action = 'research_queue_company'`);
   assert.equal(logged.length, 3);
-  assert.ok(logged.every((l) => !/job\/9|jobs\/1|provider/.test(JSON.stringify(l.detail))));
-  const reasons = Object.fromEntries(r.json.skipped.map((s) => [s.name, s.reason]));
+  assert.ok(logged.every((l: any) => !/job\/9|jobs\/1|provider/.test(JSON.stringify(l.detail))));
+  const reasons = Object.fromEntries(r.json.skipped.map((s: any) => [s.name, s.reason]));
   assert.equal(reasons['Known Co'], 'already on the list');
   assert.equal(reasons['Other Name'], 'already on the list', 'matched by website');
   assert.equal(reasons['Board Only'], 'no company website found');
@@ -509,7 +514,7 @@ test('companies imported by research before are cleaned of posting links and pro
   const detail = await call('GET', `/api/companies/${rec.id}`);
   assert.equal(detail.status, 200);
   const pulse = await call('GET', '/api/pulse');
-  const fromPulse = pulse.json.companies.find((c) => c.id === rec.id);
+  const fromPulse = pulse.json.companies.find((c: any) => c.id === rec.id);
   for (const text of [JSON.stringify(detail.json), JSON.stringify(fromPulse)]) {
     assert.doesNotMatch(text, /jobicy|greenhouse\.io\/leaky\/jobs/);
   }
@@ -519,7 +524,7 @@ test('companies imported by research before are cleaned of posting links and pro
   const { rows: [e] } = await db.query('SELECT added FROM company_edits WHERE company_id = $1', [rec.id]);
   assert.equal(e.added.careers.careers_url, null);
   const { rows: logs } = await db.query(`SELECT detail FROM admin_log WHERE target = $1`, [rec.id]);
-  assert.ok(logs.every((l) => !JSON.stringify(l.detail).includes('jobicy')));
+  assert.ok(logs.every((l: any) => !JSON.stringify(l.detail).includes('jobicy')));
 });
 
 test('the company count is recorded per day', { skip }, async () => {
@@ -529,15 +534,15 @@ test('the company count is recorded per day', { skip }, async () => {
 
 // ---------- run slots, usage, evaluation and validation (#163, #164, #165, #167) ----------
 
-const uidOf = async (email) => (await db.query('SELECT id FROM users WHERE email = $1', [email])).rows[0].id;
-const runState = async (id) => (await db.query('SELECT state, skip_reason, ok FROM research_runs WHERE id = $1', [id])).rows[0];
-const providerOf = async (cookie, id) => (await call('GET', '/api/research/providers', { cookie })).json.providers.find((p) => p.id === id);
+const uidOf = async (email: string) => (await db.query('SELECT id FROM users WHERE email = $1', [email])).rows[0].id;
+const runState = async (id: string) => (await db.query('SELECT state, skip_reason, ok FROM research_runs WHERE id = $1', [id])).rows[0];
+const providerOf = async (cookie: string, id: string) => (await call('GET', '/api/research/providers', { cookie })).json.providers.find((p: any) => p.id === id);
 
 test('a run stopped before a provider gives its slot back: the next real attempt runs, with no phantom failure (#164)', { skip }, async () => {
   const owner = await signInOwner();
   for (const id of ['jobradar', 'devglobaljobs']) await call('POST', `/api/research/providers/${id}/update`, { cookie: owner, body: { enabled: true, maxRunsDay: 1 } });
   const { tickets } = (await call('POST', '/api/research/runs', { cookie: owner, body: { providers: ['jobradar', 'devglobaljobs'] } })).json;
-  const a = tickets.find((t) => t.id === 'jobradar'), b = tickets.find((t) => t.id === 'devglobaljobs');
+  const a = tickets.find((t: any) => t.id === 'jobradar'), b = tickets.find((t: any) => t.id === 'devglobaljobs');
   assert.ok(a && b);
   // A is contacted and finishes; the run stops before B.
   assert.equal((await call('POST', `/api/research/runs/${a.runId}/start`, { cookie: owner, body: {} })).status, 200);
@@ -547,7 +552,7 @@ test('a run stopped before a provider gives its slot back: the next real attempt
   assert.equal((await call('POST', `/api/research/runs/${a.runId}/release`, { cookie: owner, body: {} })).json.state, 'finished', 'a contacted run cannot be given back');
   // B's first real attempt is still there; A's slot is used.
   const again = (await call('POST', '/api/research/runs', { cookie: owner, body: { providers: ['jobradar', 'devglobaljobs'] } })).json;
-  assert.deepEqual(again.tickets.map((t) => t.id), ['devglobaljobs']);
+  assert.deepEqual(again.tickets.map((t: any) => t.id), ['devglobaljobs']);
   assert.match(again.skipped[0].reason, /daily limit/);
   const st = (await providerOf(owner, 'devglobaljobs')).stats;
   assert.equal(st.errors, 0, 'no phantom failure');
@@ -602,7 +607,7 @@ test('run history shows usage per run, with keys and tokens scrubbed from errors
   await call('POST', `/api/research/runs/${t.runId}/finish`, { cookie: owner, body: {
     ok: false, error: 'API error 500: bad sk-ant-api03-abcdefghijklmnop at https://jobradar.ai/v1/mcp?key=abc123secret, Bearer eyJhbGciOiJIUzI1NiJ9.xyz', usd: 0.004, inputTokens: 2000, outputTokens: 50, cacheTokens: 300 } });
   const runs = (await call('GET', '/api/research/runs', { cookie: owner })).json.runs;
-  const r = runs.find((x) => x.id === t.runId);
+  const r = runs.find((x: any) => x.id === t.runId);
   assert.equal(r.state, 'finished');
   assert.equal(r.input_tokens, 2000); assert.equal(r.cache_tokens, 300); assert.equal(r.usd, 0.004);
   assert.doesNotMatch(r.error, /abcdefghijklmnop|abc123secret|eyJhbGci/);
@@ -635,7 +640,7 @@ test('what each provider added is stored once per finished run, as counts only (
 test('connection checks keep the last good setup and a dated, check-by-check status (#163)', { skip }, async () => {
   const owner = await signInOwner();
   const fx = JSON.parse(fs.readFileSync(new URL('../../docs/proposals/mcp/tools/hiringcafe.tools-list.json', import.meta.url), 'utf8')).result.tools;
-  const tools = fx.map((t) => ({ name: t.name, description: t.description, readOnly: t.annotations?.readOnlyHint === true, required: t.inputSchema?.required ?? [] }));
+  const tools = fx.map((t: any) => ({ name: t.name, description: t.description, readOnly: t.annotations?.readOnlyHint === true, required: t.inputSchema?.required ?? [] }));
   const ok = { status: 'ok', ms: 5, transport: 'json', pages: 1, serverInfo: { name: 'hiringcafe', version: '1', protocol: '2025-06-18' }, tools };
   const saved = discovered;
   discovered = ok;
@@ -645,11 +650,11 @@ test('connection checks keep the last good setup and a dated, check-by-check sta
   assert.ok(verifiedAt);
   assert.ok(r.provider.validation.checks.length >= 6);
   // Renamed tool: shown as changed, the tool list and selection from before stay, runs leave it out.
-  discovered = { ...ok, tools: tools.map((t) => (t.name === 'get_job_details' ? { ...t, name: 'job_details' } : t)) };
+  discovered = { ...ok, tools: tools.map((t: any) => (t.name === 'get_job_details' ? { ...t, name: 'job_details' } : t)) };
   r = (await call('POST', '/api/research/providers/hiringcafe/test', { cookie: owner, body: {} })).json;
   assert.equal(r.validation, 'changed');
   assert.deepEqual(r.provider.validation.missing, ['get_job_details']);
-  assert.deepEqual(r.provider.tools.map((t) => t.name), tools.map((t) => t.name), 'last good tool list kept');
+  assert.deepEqual(r.provider.tools.map((t: any) => t.name), tools.map((t: any) => t.name), 'last good tool list kept');
   assert.deepEqual(r.provider.allowedTools, ['search_jobs', 'get_job_details'], 'selection kept');
   assert.equal(r.provider.validatedAt, verifiedAt, 'the last verified date does not move');
   await call('POST', '/api/research/providers/hiringcafe/update', { cookie: owner, body: { enabled: true } });
@@ -660,7 +665,7 @@ test('connection checks keep the last good setup and a dated, check-by-check sta
   discovered = () => { throw new McpError('Could not connect: EAI_AGAIN', { kind: 'unreachable' }); };
   r = (await call('POST', '/api/research/providers/hiringcafe/test', { cookie: owner, body: {} })).json;
   assert.equal(r.validation, 'unverified');
-  assert.deepEqual(r.provider.tools.map((t) => t.name), tools.map((t) => t.name));
+  assert.deepEqual(r.provider.tools.map((t: any) => t.name), tools.map((t: any) => t.name));
   assert.equal(r.provider.validatedAt, verifiedAt);
   discovered = saved;
   await call('POST', '/api/research/providers/hiringcafe/update', { cookie: owner, body: { enabled: false } });

@@ -49,7 +49,7 @@ test('a hybrid listing reported from the app (#169) is not shown as remote', () 
 
 test('the New jobs popup and the roles lists use the shared workplace rule', async () => {
   const fs = await import('node:fs');
-  const read = (f) => fs.readFileSync(new URL(`../../web/${f}`, import.meta.url), 'utf8');
+  const read = (f: string) => fs.readFileSync(new URL(`../../web/${f}`, import.meta.url), 'utf8');
   assert.match(read('newjobs.ts'), /isRemoteRole\(p\)/);
   for (const f of ['app.ts', 'mobile.ts']) {
     assert.match(read(f), /isRemoteRole/);

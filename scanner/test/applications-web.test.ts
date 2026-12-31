@@ -1,5 +1,5 @@
-// The personal job-search records in the browser (web/tracker.js, stats.js, applications.js,
-// sources.js, focus.js, backup.js): dated application events (#155), the Applications
+// The personal job-search records in the browser (web/tracker.ts, stats.ts, applications.ts,
+// sources.ts, focus.ts, backup.ts): dated application events (#155), the Applications
 // workspace (#154), source labels (#156), Focus settings (#157) and backup checks (#158).
 
 import { test } from 'node:test';
@@ -10,12 +10,13 @@ import { workspace, stageOf, followUpDue, pendingAsks, dayPlus } from '../../web
 import { sourceInfo, cleanSourceName, pruneExpiredJobs } from '../../web/sources.ts';
 import { upgradeFocus, prompt, activeSince, rollDay } from '../../web/focus.ts';
 import { validateBackup, mergeKv, summarize as dataSummary } from '../../web/backup.ts';
+import type { JobEvent } from '../../web/types.ts';
 
-const at = (d) => `${d}T12:00:00.000Z`;
+const at = (d: string) => `${d}T12:00:00.000Z`;
 
 // ---------- #155 ----------
 test('interview then rejection keeps one interview, one rejection and one application', () => {
-  let ev = [{ type: 'submitted', at: at('2026-12-01') }];
+  let ev: JobEvent[] = [{ type: 'submitted', at: at('2026-12-01') }];
   ev = withOutcome(ev, 'interview', at('2026-12-05'));
   ev = withOutcome(ev, 'rejected', at('2026-12-09'));
   assert.deepEqual(ev.map((e) => e.type), ['submitted', 'interview', 'rejected']);
@@ -29,23 +30,23 @@ test('interview then rejection keeps one interview, one rejection and one applic
 
 test('the tracker records events, repeated edits do not inflate totals, and corrections work', () => {
   const tr = createTracker();
-  const job = { key: 'url:https://x.test/1', url: 'https://x.test/1', title: 'Engineer', company: 7, companyName: 'Acme' };
+  const job = { key: 'url:https://x.test/1', url: 'https://x.test/1', title: 'Engineer', company: 7 as any, companyName: 'Acme' };
   tr.setApplied(job, true);
   const k = job.key;
-  for (const o of ['interview', 'interview', 'rejected', 'rejected']) tr.setOutcome(k, o);
+  for (const o of ['interview', 'interview', 'rejected', 'rejected'] as const) tr.setOutcome(k, o);
   const r = tr.data.jobs[k];
-  assert.deepEqual(r.events.map((e) => e.type), ['submitted', 'interview', 'rejected']);
+  assert.deepEqual(r.events!.map((e) => e.type), ['submitted', 'interview', 'rejected']);
   assert.equal(r.outcome, 'rejected');
   const t = summarize(tr.data).totals;
   assert.deepEqual([t.applied, t.interviews, t.rejected, t.replied, t.waiting], [1, 1, 1, 1, 0]);
   tr.removeEvent(k, 2);
   assert.equal(tr.data.jobs[k].outcome, 'interview');
   tr.removeEvent(k, 0); // the submission stays: undo Applied for that
-  assert.equal(tr.data.jobs[k].events[0].type, 'submitted');
+  assert.equal(tr.data.jobs[k].events![0].type, 'submitted');
 });
 
 test('legacy records map to events without inventing history; unknown dates stay undated', () => {
-  const T = { jobs: {
+  const T: any = { jobs: {
     a: { key: 'a', appliedAt: 'unknown' },
     b: { key: 'b', appliedAt: at('2026-12-01'), outcome: 'interview' },
     c: { key: 'c', opened: at('2026-12-02') },
@@ -60,7 +61,7 @@ test('legacy records map to events without inventing history; unknown dates stay
 
 test('weekly, company and category totals reconcile, with waiting, no reply and replies apart', () => {
   const now = Date.parse(at('2026-12-17'));
-  const T = { opens: [], browse: {}, jobs: {
+  const T: any = { opens: [], browse: {}, jobs: {
     1: { key: '1', company: 1, companyName: 'A', cats: ['eng'], appliedAt: at('2026-12-15'), events: [{ type: 'submitted', at: at('2026-12-15') }] },
     2: { key: '2', company: 1, companyName: 'A', cats: ['eng'], appliedAt: at('2026-12-10'), events: [{ type: 'submitted', at: at('2026-12-10') }, { type: 'no_reply', at: at('2026-12-16') }] },
     3: { key: '3', company: 2, companyName: 'B', cats: ['sup'], appliedAt: 'unknown', outcome: 'interview' },
@@ -79,7 +80,7 @@ test('weekly, company and category totals reconcile, with waiting, no reply and 
 // ---------- #154 ----------
 test('the workspace lists saved, preparing, submitted and follow-ups due; one entry per role', () => {
   const today = '2026-12-17';
-  const T = { jobs: {
+  const T: any = { jobs: {
     s: { key: 's', savedAt: at('2026-12-16'), title: 'Saved role' },
     p: { key: 'p', savedAt: at('2026-12-16'), prepMs: 60000 },
     a: { key: 'a', appliedAt: at('2026-12-01'), followUp: { due: '2026-12-15' }, title: 'Engineer', companyName: 'Acme', url: 'https://acme.test/jobs/1' },
@@ -98,7 +99,7 @@ test('the workspace lists saved, preparing, submitted and follow-ups due; one en
   assert.equal(followUpDue(T.jobs.a, '2026-12-14'), false);
   assert.equal(dayPlus(7, Date.parse('2026-12-17T12:00:00')), '2026-12-24');
   // Two board roles with the same title stay two.
-  assert.equal(sameRoles([{ key: 1, title: 'Eng', companyName: 'A' }, { key: 2, title: 'Eng', companyName: 'A' }]).length, 2);
+  assert.equal(sameRoles([{ key: 1 as any, title: 'Eng', companyName: 'A' }, { key: 2 as any, title: 'Eng', companyName: 'A' }]).length, 2);
   // Stats count the duplicate once.
   assert.equal(applications({ jobs: { a: T.jobs.a, b: { ...T.jobs.dup, appliedAt: 'unknown', key: 'b' } } }).length, 1);
 });
@@ -108,33 +109,33 @@ test('an abandoned Apply link never counts; only confirming does, stops prep, an
   const job = { key: 'k1', title: 'Designer', url: 'https://d.test/1' };
   tr.prep(job);
   tr.open(job, 'apply');
-  const r = tr.get(job);
+  const r = tr.get(job)!;
   assert.ok(r.askAt); assert.equal(r.appliedAt, undefined); assert.ok(r.prepAt);
   assert.equal(summarize(tr.data).totals.applied, 0);
   assert.deepEqual(pendingAsks(tr.data).map((x) => x.key), ['k1']);
   const snap = structuredClone(r); delete snap.askAt;
   tr.setApplied(job, true);
-  assert.equal(tr.get(job).prepAt, null); assert.equal(tr.get(job).askAt, undefined);
+  assert.equal(tr.get(job)!.prepAt, null); assert.equal(tr.get(job)!.askAt, undefined);
   assert.equal(summarize(tr.data).totals.applied, 1);
   tr.restore('k1', snap);
-  assert.equal(tr.get(job).appliedAt, undefined);
+  assert.equal(tr.get(job)!.appliedAt, undefined);
   assert.equal(pendingAsks(tr.data).length, 0);
   tr.setSaved(job, true); tr.setNote('k1', ' call Sam '); tr.setFollowUp('k1', '2026-12-20'); tr.setFollowUp('k1', 'soon');
-  assert.ok(tr.get(job).savedAt); assert.equal(tr.get(job).note, ' call Sam '); assert.equal(tr.get(job).followUp, undefined);
+  assert.ok(tr.get(job)!.savedAt); assert.equal(tr.get(job)!.note, ' call Sam '); assert.equal(tr.get(job)!.followUp, undefined);
   tr.setApplied(job, true); tr.setFollowUp('k1', '2026-12-20'); tr.followedUp('k1');
-  assert.deepEqual(tr.get(job).events.map((e) => e.type), ['submitted', 'follow_up']);
-  assert.equal(tr.get(job).followUp, undefined);
+  assert.deepEqual(tr.get(job)!.events!.map((e) => e.type), ['submitted', 'follow_up']);
+  assert.equal(tr.get(job)!.followUp, undefined);
 });
 
 // ---------- #156 ----------
 test('source labels: providers by name, legacy HiringCafe, removed providers, none for board roles', () => {
-  assert.equal(sourceInfo({ source: 'research:jobicy', sourceName: 'Jobicy', sourceLabel: 'via Jobicy' }).name, 'Jobicy');
-  assert.equal(sourceInfo({ source: 'research:himalayas' }).name, 'Himalayas');
-  assert.equal(sourceInfo({ source: 'hiringcafe' }).name, 'HiringCafe');
-  assert.equal(sourceInfo({ source: true }).name, 'HiringCafe');
-  assert.equal(sourceInfo({ source: 'research:c_81' }).name, 'External search');
-  assert.equal(sourceInfo({ source: 'research:c_81', sourceName: 'https://mcp.example.com/?key=abc' }).name, 'External search');
-  assert.equal(sourceInfo({ id: 5, platform: 'greenhouse' }), null);
+  assert.equal(sourceInfo({ source: 'research:jobicy', sourceName: 'Jobicy', sourceLabel: 'via Jobicy' })!.name, 'Jobicy');
+  assert.equal(sourceInfo({ source: 'research:himalayas' })!.name, 'Himalayas');
+  assert.equal(sourceInfo({ source: 'hiringcafe' })!.name, 'HiringCafe');
+  assert.equal(sourceInfo({ source: true as any })!.name, 'HiringCafe');
+  assert.equal(sourceInfo({ source: 'research:c_81' })!.name, 'External search');
+  assert.equal(sourceInfo({ source: 'research:c_81', sourceName: 'https://mcp.example.com/?key=abc' })!.name, 'External search');
+  assert.equal(sourceInfo({ id: 5, platform: 'greenhouse' } as any), null);
   assert.equal(cleanSourceName('sk-ant-api03-aaaaaaaaaaaaaaaaaaaaaaaaaaaa'), null);
   const tr = createTracker();
   tr.open({ key: 'url:https://j.test/1', url: 'https://j.test/1', source: 'research:jobicy', sourceName: 'Jobicy', sourceLabel: 'token=abc' });
@@ -144,7 +145,7 @@ test('source labels: providers by name, legacy HiringCafe, removed providers, no
 
 test('tracked provider roles you never acted on go at expiry; your applications stay', () => {
   const past = new Date(Date.now() - 1000).toISOString();
-  const T = { jobs: {
+  const T: any = { jobs: {
     seen: { key: 'seen', source: 'research:jobicy', expiresAt: past, opened: past, title: 't' },
     mine: { key: 'mine', source: 'research:jobicy', expiresAt: past, appliedAt: past },
     board: { key: 'board', expiresAt: past, opened: past },
@@ -167,19 +168,19 @@ test('Focus keeps earlier preferences, and a disabled goal or quiet mode never p
   assert.equal(prompt({ ...base, quiet: true, goalOn: true, goal: 1 }, { since: 9999, applied: 3, sessionS: 0, day }), null);
   assert.equal(prompt({ ...base }, { since: 1500, applied: 0, sessionS: 0, day }), 'work');
   assert.equal(prompt({ ...base, breaks: false }, { since: 1500, applied: 0, sessionS: 0, day }), null);
-  assert.equal(prompt({ ...base, session: { kind: 'research', minutes: 30 } }, { since: 0, applied: 0, sessionS: 1800, day }), 'session');
+  assert.equal(prompt({ ...base, session: { kind: 'research', minutes: 30 } as any }, { since: 0, applied: 0, sessionS: 1800, day }), 'session');
   const F = { mark: { day: '2026-12-16', s: 10 } };
   assert.equal(rollDay(F, day), true);
 });
 
 test('active time counts once, splits at midnight, and sessions run across it', () => {
-  const b = {};
+  const b: Record<string, number> = {};
   const midnight = new Date(2026, 11, 18, 0, 0, 0).getTime();
   addBrowse(b, midnight - 10_000, midnight + 5_000);
   assert.equal(b[localDay(midnight - 1)], 10);
   assert.equal(b[localDay(midnight)], 5);
   // A tab that comes back after an hour counts at most two ticks, not the hour.
-  const c = {};
+  const c: Record<string, number> = {};
   addBrowse(c, midnight + 60_000, midnight + 3_660_000);
   assert.equal(c[localDay(midnight)], 30);
   addBrowse(c, 100, 100);
@@ -217,18 +218,18 @@ test('an application made elsewhere: added, counted, changed and removed, with n
   const r = tr.data.jobs[key];
   assert.equal(r.title, 'Staff Engineer');
   assert.equal(localDay(r.appliedAt), '2026-11-03');
-  assert.deepEqual(r.events.map((e) => [e.type, localDay(e.at)]), [['submitted', '2026-11-03'], ['interview', '2026-11-20']]);
+  assert.deepEqual(r.events!.map((e) => [e.type, localDay(e.at!)]), [['submitted', '2026-11-03'], ['interview', '2026-11-20']]);
   assert.equal(r.opened, undefined, 'it was never opened from Borderless');
-  assert.equal(sourceInfo(r).name, 'Added by you');
+  assert.equal(sourceInfo(r)!.name, 'Added by you');
   assert.equal(applications(tr.data)[0].m.interview, true);
   // The same title at the same company again, months later, is another application.
   const second = tr.saveManual({ title: 'Staff Engineer', companyName: 'Umbrella', appliedOn: '' });
   assert.equal(tr.data.jobs[second].appliedAt, 'unknown');
-  assert.equal(tr.data.jobs[second].events[0].at, null);
+  assert.equal(tr.data.jobs[second].events![0].at, null);
   assert.equal(applications(tr.data).length, 2);
   // Changing it keeps what came back and its day.
   assert.equal(tr.saveManual({ title: 'Principal Engineer', companyName: 'Umbrella', appliedOn: '2026-11-04', outcome: 'interview' }, key), key);
-  assert.deepEqual(tr.data.jobs[key].events.map((e) => localDay(e.at)), ['2026-11-04', '2026-11-20']);
+  assert.deepEqual(tr.data.jobs[key].events!.map((e) => localDay(e.at!)), ['2026-11-04', '2026-11-20']);
   assert.equal(tr.data.jobs[key].note, undefined);
   assert.throws(() => tr.saveManual({ title: '', companyName: 'X' }), /company and the job title/);
   // Only yours can be removed this way.

@@ -1,6 +1,6 @@
 // Browser journeys (#145): the app in Chromium against this server and the synthetic fixture
-// (fixture.js), each journey in a fresh browser profile. Run with `npm run test:browser`; needs
-// DATABASE_URL (a throwaway database is made and dropped) and Playwright (harness.js).
+// (fixture.ts), each journey in a fresh browser profile. Run with `npm run test:browser`; needs
+// DATABASE_URL (a throwaway database is made and dropped) and Playwright (harness.ts).
 //
 // Nothing leaves the machine: requests to anywhere but this server are refused and fail the
 // journey unless it expects them (Apply opening a posting, the GitHub draft link).
@@ -12,6 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { startFixture, openApp, loadPlaywright, RETURNING, REPO } from './harness.ts';
+import type { AppOptions, Box, Browser, Context, Fixture, Fulfill, Locator, Page, Problems } from './harness.ts';
 import { BACKLOG } from './fixture.ts';
 import { resumePdf } from '../../web/resume-pdf.ts';
 
@@ -19,8 +20,8 @@ const url = process.env.DATABASE_URL;
 // In CI (REQUIRE_DB=1) a missing database fails the run instead of skipping the journeys.
 if (!url && process.env.REQUIRE_DB === '1') throw new Error('REQUIRE_DB=1 but DATABASE_URL is not set');
 const skip = url ? false : 'DATABASE_URL not set';
-let fx, browser;
-const open = [];
+let fx: Fixture, browser: Browser;
+const open: Context[] = [];
 
 before(async () => {
   if (skip) return;
@@ -34,16 +35,16 @@ after(async () => {
 });
 
 /** A fresh profile; closed after the journey. */
-async function app(opts = {}) {
+async function app(opts: AppOptions = {}) {
   const a = await openApp(browser, fx.base, opts);
   a.context.setDefaultTimeout(10_000);
   open.push(a.context);
   return a;
 }
 /** The page knows the owner is signed in: the issue shortcuts do nothing before that. */
-const signedIn = (page) => until(async () => (await page.locator('.owner-btn').textContent()) === 'Admin', 'signed in');
+const signedIn = (page: Page) => until(async () => (await page.locator('.owner-btn').textContent()) === 'Admin', 'signed in');
 /** No page errors, no console errors and no request outside this server, except those listed. */
-function clean(problems, { errors = [], outside = [] } = {}) {
+function clean(problems: Problems, { errors = [], outside = [] }: { errors?: RegExp[]; outside?: RegExp[] } = {}) {
   const errs = problems.errors.filter((e) => !errors.some((re) => re.test(e)));
   const out = problems.outside.filter((u) => !outside.some((re) => re.test(u)));
   assert.deepEqual(errs, [], 'page or console errors');
@@ -53,7 +54,7 @@ function clean(problems, { errors = [], outside = [] } = {}) {
 const NO_CAMERA = { errors: [/camera is not allowed in this document/] };
 // A failed journey leaves a screenshot of each of its pages in JOURNEY_ARTIFACTS, if set (CI uploads them).
 const shots = process.env.JOURNEY_ARTIFACTS;
-const journey = (name, fn) => test(name, { skip }, async () => {
+const journey = (name: string, fn: () => Promise<void>) => test(name, { skip }, async () => {
   try {
     await fn();
   } catch (err) {
@@ -63,39 +64,40 @@ const journey = (name, fn) => test(name, { skip }, async () => {
       for (const [i, p] of pages.entries()) await p.screenshot({ path: path.join(shots, `${name.replace(/[^\w]+/g, '-').slice(0, 60)}-${i}.png`) }).catch(() => {});
     }
     throw err;
-  } finally { while (open.length) await open.pop().close(); }
+  } finally { while (open.length) await open.pop()!.close(); }
 });
 /** Waits until fn() is truthy (an assertion that settles), failing with `what`. */
-async function until(fn, what, ms = 10_000) {
+async function until<T>(fn: () => T | Promise<T>, what: string, ms = 10_000): Promise<Exclude<T, false | null | undefined>> {
   const end = Date.now() + ms;
-  let last;
+  let last: unknown;
   while (Date.now() < end) {
-    try { last = await fn(); if (last) return last; } catch (e) { last = e; }
+    try { last = await fn(); if (last) return last as Exclude<T, false | null | undefined>; } catch (e) { last = e; }
     await new Promise((r) => setTimeout(r, 100));
   }
   assert.fail(`timed out waiting for ${what} (last: ${last})`);
 }
-const more = (page) => page.locator('summary', { hasText: 'More' });
-const pick = (page, name) => page.locator('button.rn', { hasText: name }).click();
-const aside = (page) => page.locator('aside[aria-label="Company detail"]');
-const watchBtn = (page) => aside(page).getByRole('button', { name: /^★ (Watch|Watching)$/ });
-async function settings(page) {
+const more = (page: Page) => page.locator('summary', { hasText: 'More' });
+const pick = (page: Page, name: string) => page.locator('button.rn', { hasText: name }).click();
+const aside = (page: Page) => page.locator('aside[aria-label="Company detail"]');
+const watchBtn = (page: Page) => aside(page).getByRole('button', { name: /^★ (Watch|Watching)$/ });
+async function settings(page: Page) {
   await more(page).click();
   await page.getByRole('button', { name: '✦ AI (optional)' }).click();
   const d = page.getByRole('dialog', { name: 'AI settings' });
   await d.getByRole('button', { name: 'Export backup' }).waitFor();
   return d;
 }
-async function preferences(page) {
+async function preferences(page: Page) {
   // Preferences live only in the More menu (#201).
   await more(page).click();
   await page.getByRole('button', { name: '⚙ Preferences', exact: true }).click();
   return page.getByRole('dialog', { name: 'Your preferences' });
 }
 /** Waits until the watchlist in this browser's storage has `id` (saves are batched). */
-const stored = (page, id) => until(() => page.evaluate(async (k) => !!(await (await import('/store.js')).get('kv', 'mine'))?.watch?.[k], id), `${id} saved`);
-const limitedNote = (page) => aside(page).locator('.wnote');
-const whereCtl = (page) => aside(page).locator('.where-ctl');
+// @ts-expect-error the page's own module, by its address there
+const stored = (page: Page, id: string) => until(() => page.evaluate(async (k) => !!(await (await import('/store.js')).get('kv', 'mine'))?.watch?.[k], id), `${id} saved`);
+const limitedNote = (page: Page) => aside(page).locator('.wnote');
+const whereCtl = (page: Page) => aside(page).locator('.where-ctl');
 
 journey('first launch: four optional steps, saved in this browser only', async () => {
   const { page, problems } = await app();
@@ -123,6 +125,7 @@ journey('first launch: four optional steps, saved in this browser only', async (
   await d.waitFor({ state: 'hidden' });
 
   // The choices hold after a reload, and the setup is not offered again.
+  // @ts-expect-error the page's own module, by its address there
   const pf = await page.evaluate(async () => (await import('/store.js')).get('kv', 'profile'));
   assert.deepEqual([pf.citizenship, pf.languages, pf.level, pf.urgency, pf.stack], ['Germany', ['english', 'german'], 'senior', 'any', ['javascript']]);
   await page.reload();
@@ -151,7 +154,7 @@ journey('skipping the setup goes straight to the results and saves nothing', asy
 journey('Where: worldwide only by default; US-only, your country and not stated are switches', async () => {
   const { page, problems } = await app({ kv: RETURNING });
   await pick(page, 'Northwind Remote');
-  const setPlace = async (place) => {
+  const setPlace = async (place: string) => {
     const d = await preferences(page);
     await page.locator('#pr-lives').fill(place);
     await d.getByRole('button', { name: 'Save preferences' }).click();
@@ -257,7 +260,7 @@ journey('Apply only opens the posting; Mark applied is what records an applicati
   const row = aside(page).locator('.job').first();
   const title = await row.locator('.jt a').innerText();
   const apply = row.getByRole('link', { name: 'Apply ↗' });
-  assert.match(await apply.getAttribute('href'), /^https:\/\/jobs\.example\/globex\//);
+  assert.match(await apply.getAttribute('href') as string, /^https:\/\/jobs\.example\/globex\//);
   const [tab] = await Promise.all([context.waitForEvent('page'), apply.click()]);
   await tab.close();
   await row.getByRole('button', { name: 'Mark applied' }).waitFor();
@@ -271,6 +274,7 @@ journey('Apply only opens the posting; Mark applied is what records an applicati
   const apps = page.locator('section.main');
   for (const [seg, n] of [['Saved', 0], ['Preparing', 0], ['Submitted', 1]]) await apps.getByRole('tab', { name: `${seg} ${n}` }).waitFor();
   // Kept after a reload once written (the tracker batches its writes).
+  // @ts-expect-error the page's own module, by its address there
   await until(() => page.evaluate(async (t) => JSON.stringify(await (await import('/store.js')).get('kv', 'tracker')).includes(t), title), 'the application saved');
   await page.reload();
   await page.locator('button.area', { hasText: 'Applications' }).click();
@@ -318,7 +322,7 @@ journey('new issue: the shortcut opens it, a pick on the page goes with it, Ctrl
   await d.getByRole('button', { name: '◎ Pick on the page' }).click();
   await page.getByRole('toolbar', { name: 'Pick parts of the page' }).waitFor();
   const target = page.locator('tbody th button.rn', { hasText: 'Northwind Remote' });
-  const box = await target.boundingBox();
+  const box = await target.boundingBox() as Box;
   const before = await page.locator('aside h2').first().innerText();
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   assert.equal(await page.locator('aside h2').first().innerText(), before, 'picking did not click the row');
@@ -354,16 +358,16 @@ journey('new issue: a pick brings a picture of what was picked, and the issue sh
     // The picture of the pick (#287): the row and what is around it, not the picking tools.
     const shot = d.getByRole('img', { name: 'Picture of pick 1' });
     await shot.waitFor();
-    const seen = await shot.evaluate(async (img) => {
+    const seen = await shot.evaluate(async (img: HTMLImageElement) => {
       await img.decode();
       const c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight;
-      const g = c.getContext('2d'); g.drawImage(img, 0, 0);
+      const g = c.getContext('2d')!; g.drawImage(img, 0, 0);
       const colours = new Set(), d = g.getImageData(0, 0, c.width, c.height).data;
       for (let i = 0; i < d.length; i += 4 * 97) colours.add(`${d[i] >> 4},${d[i + 1] >> 4},${d[i + 2] >> 4}`);
       return { w: c.width, h: c.height, colours: colours.size };
     });
     assert.ok(seen.w >= 700 && seen.h >= 400 && seen.colours > 20, `a picture of the page, not a blank one: ${JSON.stringify(seen)}`);
-    if (shots) { fs.mkdirSync(shots, { recursive: true }); fs.writeFileSync(path.join(shots, 'pick.webp'), Buffer.from((await shot.getAttribute('src')).split(',')[1], 'base64')); }
+    if (shots) { fs.mkdirSync(shots, { recursive: true }); fs.writeFileSync(path.join(shots, 'pick.webp'), Buffer.from((await shot.getAttribute('src'))!.split(',')[1], 'base64')); }
     const n = fx.filed.length;
     await d.locator('#is-title').press('Control+Enter');
     await page.locator('.toast', { hasText: /Filed as #/ }).waitFor();
@@ -397,16 +401,16 @@ journey('new issue: an exact screenshot, taken by the browser once the tab is sh
     // The picture of the pick (#287): the row and what is around it, not the picking tools.
     const shot = d.getByRole('img', { name: 'Picture of pick 1' });
     await shot.waitFor();
-    const seen = await shot.evaluate(async (img) => {
+    const seen = await shot.evaluate(async (img: HTMLImageElement) => {
       await img.decode();
       const c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight;
-      const g = c.getContext('2d'); g.drawImage(img, 0, 0);
+      const g = c.getContext('2d')!; g.drawImage(img, 0, 0);
       const colours = new Set(), d = g.getImageData(0, 0, c.width, c.height).data;
       for (let i = 0; i < d.length; i += 4 * 97) colours.add(`${d[i] >> 4},${d[i + 1] >> 4},${d[i + 2] >> 4}`);
       return { w: c.width, h: c.height, colours: colours.size };
     });
     assert.ok(seen.w >= 700 && seen.h >= 400 && seen.colours > 20, `a picture of the page, not a blank one: ${JSON.stringify(seen)}`);
-    if (shots) { fs.mkdirSync(shots, { recursive: true }); fs.writeFileSync(path.join(shots, 'pick-exact.webp'), Buffer.from((await shot.getAttribute('src')).split(',')[1], 'base64')); }
+    if (shots) { fs.mkdirSync(shots, { recursive: true }); fs.writeFileSync(path.join(shots, 'pick-exact.webp'), Buffer.from((await shot.getAttribute('src'))!.split(',')[1], 'base64')); }
     const n = fx.filed.length;
     await d.locator('#is-title').press('Control+Enter');
     await page.locator('.toast', { hasText: /Filed as #/ }).waitFor();
@@ -426,15 +430,15 @@ journey('pictures of picks: over a popup, a dragged area, and in the phone layou
   await page.locator('tbody th button.rn').first().waitFor();
   await signedIn(page);
   /** A picture's size and how many colours it has: a blank one has one. */
-  const look = (img) => img.evaluate(async (el) => {
+  const look = (img: Locator) => img.evaluate(async (el: HTMLImageElement) => {
     await el.decode();
     const c = document.createElement('canvas'); c.width = el.naturalWidth; c.height = el.naturalHeight;
-    const g = c.getContext('2d'); g.drawImage(el, 0, 0);
+    const g = c.getContext('2d')!; g.drawImage(el, 0, 0);
     const n = new Map(), d = g.getImageData(0, 0, c.width, c.height).data;
     for (let i = 0; i < d.length; i += 4 * 31) { const k = `${d[i] >> 4},${d[i + 1] >> 4},${d[i + 2] >> 4}`; n.set(k, (n.get(k) ?? 0) + 1); }
     return { w: c.width, h: c.height, colours: n.size };
   });
-  const keep = async (img, name) => { if (shots) { fs.mkdirSync(shots, { recursive: true }); fs.writeFileSync(path.join(shots, name), Buffer.from((await img.getAttribute('src')).split(',')[1], 'base64')); } };
+  const keep = async (img: Locator, name: string) => { if (shots) { fs.mkdirSync(shots, { recursive: true }); fs.writeFileSync(path.join(shots, name), Buffer.from((await img.getAttribute('src'))!.split(',')[1], 'base64')); } };
   await page.locator('button.area', { hasText: 'Applications' }).click();
   await page.getByRole('button', { name: /Résumés & letters/ }).click();
   await page.getByRole('heading', { name: 'Résumés and cover letters' }).waitFor();
@@ -472,7 +476,7 @@ journey('a long résumé name stays in its field on an application (#291)', asyn
   assert.equal(await field.getAttribute('title'), `Download ${name}`);
   // The list may be drawn again just as it is measured, and a replaced button has no style or box: measure again.
   await until(async () => (await field.evaluate((e) => getComputedStyle(e).overflowX)) === 'hidden', 'the name cut off inside its field');
-  const [a, b] = await until(async () => { const boxes = [await field.boundingBox(), await page.locator('.docp[data-kind=cover]').boundingBox()]; return boxes.every(Boolean) && boxes; }, 'both fields on the page');
+  const [a, b] = await until(async () => { const boxes = [await field.boundingBox(), await page.locator('.docp[data-kind=cover]').boundingBox()]; return boxes.every(Boolean) && (boxes as Box[]); }, 'both fields on the page');
   assert.ok(a.x + a.width <= b.x || a.y + a.height <= b.y, 'beside or above the next field, not over it');
   if (shots) await page.locator('.arow-app').screenshot({ path: path.join(shots, 'docpick.png') });
   clean(problems);
@@ -482,7 +486,7 @@ journey('a company whose open roles are all in an office says so, instead of an 
   const { page, problems } = await app({ kv: RETURNING });
   await page.route('**/api/companies/cedarworks', async (route) => {
     const r = await route.fetch(), d = await r.json();
-    d.open = d.open.map((j) => ({ ...j, workplace: 'onsite', location: 'Cebu City (on-site)' }));
+    d.open = d.open.map((j: object) => ({ ...j, workplace: 'onsite', location: 'Cebu City (on-site)' }));
     await route.fulfill({ response: r, json: d });
   });
   await pick(page, 'Cedar Works');
@@ -509,10 +513,10 @@ journey('new issue over a popup: picking works inside Analytics, and Esc keeps t
   const bar = page.getByRole('toolbar', { name: 'Pick parts of the page' });
   await bar.waitFor();
   assert.ok(await a.isVisible(), 'Analytics stays open while picking');
-  const box = await a.getByRole('heading', { name: 'Your pipeline' }).boundingBox();
+  const box = await a.getByRole('heading', { name: 'Your pipeline' }).boundingBox() as Box;
   await page.mouse.click(box.x + 10, box.y + box.height / 2);
   await bar.getByText('1 picked').waitFor();
-  const tab = await a.getByRole('tab', { name: 'History' }).boundingBox();
+  const tab = await a.getByRole('tab', { name: 'History' }).boundingBox() as Box;
   await page.mouse.click(tab.x + tab.width / 2, tab.y + tab.height / 2);
   await bar.getByText('2 picked').waitFor();
   assert.equal(await a.getByRole('tab', { name: 'Overview' }).getAttribute('aria-selected'), 'true', 'picking did not switch the tab');
@@ -551,6 +555,7 @@ journey('an application made elsewhere: added by hand, listed as submitted, edit
   await e.getByLabel('Job title').fill('Principal Engineer');
   await e.getByRole('button', { name: 'Save' }).click();
   // Kept after a reload once written.
+  // @ts-expect-error the page's own module, by its address there
   await until(() => page.evaluate(async () => JSON.stringify(await (await import('/store.js')).get('kv', 'tracker')).includes('Principal Engineer')), 'the change saved');
   await page.reload();
   await page.locator('button.area', { hasText: 'Applications' }).click();
@@ -643,12 +648,13 @@ journey('a tab still starting when another one resets drops its writes without a
   await page.locator('tbody th button.rn').first().waitFor();
   const said = await page.evaluate(async () => {
     // Its own copy of the module: the app's would reload the page at the first dropped write.
+    // @ts-expect-error the page's own module, by its address there
     const store = await import('/store.js?alone');
     await store.get('kv', 'profile');
-    const db = await new Promise((ok) => { const r = indexedDB.open('borderless'); r.onsuccess = () => ok(r.result); });
+    const db = await new Promise<IDBDatabase>((ok) => { const r = indexedDB.open('borderless'); r.onsuccess = () => ok(r.result); });
     await new Promise((ok) => { const tx = db.transaction('kv', 'readwrite'); tx.objectStore('kv').put('another', 'dbGeneration'); tx.oncomplete = ok; });
     const tries = [];
-    for (let i = 0; i < 2; i++) tries.push(await store.put('kv', 'x', 1).then(() => 'written', (e) => [e.name, store.isReset(e)].join()));
+    for (let i = 0; i < 2; i++) tries.push(await store.put('kv', 'x', 1).then(() => 'written', (e: Error) => [e.name, store.isReset(e)].join()));
     return tries;
   });
   assert.deepEqual(said, ['ResetError,true', 'ResetError,true']);
@@ -672,7 +678,7 @@ journey('Reset everything in one tab empties the other open tab too', async () =
   // Both tabs start over: the setup is offered again and nothing is watched. Wait for it in both
   // before skipping it in either: a skip is saved for every tab, so a tab still loading would
   // read it and rightly not offer the setup any more.
-  const setup = (p) => p.getByRole('dialog', { name: /Get started/ });
+  const setup = (p: Page) => p.getByRole('dialog', { name: /Get started/ });
   await Promise.all([a, b].map((p) => setup(p).waitFor()));
   for (const p of [a, b]) {
     await setup(p).getByRole('button', { name: 'Skip' }).click();
@@ -710,7 +716,7 @@ journey('error recovery: a failing API shows what failed and Try again / Retry w
   clean(problems, { errors: [/status of 50[03]/, /ERR_FAILED/] });
 });
 
-for (const [width, height, phone] of [[390, 844, true], [820, 1180, true], [1100, 800, false]]) {
+for (const [width, height, phone] of [[390, 844, true], [820, 1180, true], [1100, 800, false]] as const) {
   journey(`layout at ${width}px: nothing overflows and the main tasks are reachable`, async () => {
     const { page, problems } = await app({ kv: RETURNING, width, height });
     const overflow = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
@@ -745,7 +751,7 @@ for (const [width, height, phone] of [[390, 844, true], [820, 1180, true], [1100
 journey('keyboard: search, pick a company and use dialogs without a mouse', async () => {
   const { page, problems } = await app({ kv: RETURNING });
   await page.locator('button.rn').first().waitFor();
-  const focused = () => page.evaluate(() => { const e = document.activeElement; return `${e.tagName.toLowerCase()}${e.className ? '.' + e.className.split(' ')[0] : ''}:${(e.getAttribute('aria-label') || e.textContent || '').trim().slice(0, 40)}`; });
+  const focused = () => page.evaluate(() => { const e = document.activeElement!; return `${e.tagName.toLowerCase()}${e.className ? '.' + e.className.split(' ')[0] : ''}:${(e.getAttribute('aria-label') || e.textContent || '').trim().slice(0, 40)}`; });
   await page.locator('header .search').focus();
   await page.keyboard.type('globex');
   await until(async () => (await page.locator('button.rn').count()) === 1, 'one company left');
@@ -792,7 +798,7 @@ journey('theme: picking one recolours the page and survives a reload; Night Shif
 
 // The rules a machine can check of WCAG 2.2 AA (#250): contrast, names, roles, target sizes.
 const axe = fs.readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
-async function accessible(page, where) {
+async function accessible(page: Page, where: string) {
   const cdp = await page.context().newCDPSession(page); // not addScriptTag: the page's CSP refuses it
   const { result, exceptionDetails } = await cdp.send('Runtime.evaluate', { awaitPromise: true, returnByValue: true,
     expression: `${axe};axe.run(document, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'] }).then((r) => r.violations.flatMap((v) => v.nodes.map((n) => v.id + ': ' + n.html.slice(0, 160))))` });
@@ -824,7 +830,7 @@ journey('accessibility: the main views and the plain pages pass the automatic ch
 
 journey('a dead link: the 404 page hides an island to find, by hand or shown', async () => {
   const { page } = await app({ kv: RETURNING }); // not clean(): the browser logs the 404 itself
-  assert.equal((await page.goto(`${fx.base}/jobs/long-gone`)).status(), 404);
+  assert.equal((await page.goto(`${fx.base}/jobs/long-gone`))!.status(), 404);
   await page.getByText('/jobs/long-gone').waitFor();
   const word = page.getByRole('status');
   await word.getByText('Drag the globe').waitFor();
@@ -909,7 +915,7 @@ journey('résumé beside the posting: add a file, compare, save a version for th
   await until(async () => /React work/.test(await edit.inputValue()), 'the résumé text');
   await w.getByText(/1 of 2 in your résumé/).waitFor();
   // Copy a part of the posting over, and the count follows.
-  await w.locator('.ws-post').evaluate((el) => { const r = document.createRange(); r.setStart(el.firstChild, 0); r.setEnd(el.firstChild, 30); getSelection().removeAllRanges(); getSelection().addRange(r); });
+  await w.locator('.ws-post').evaluate((el) => { const r = document.createRange(); r.setStart(el.firstChild!, 0); r.setEnd(el.firstChild!, 30); getSelection()!.removeAllRanges(); getSelection()!.addRange(r); });
   await w.getByRole('button', { name: 'Copy selection →' }).click();
   await w.getByText(/2 of 2 in your résumé/).waitFor();
   await w.getByRole('button', { name: 'Save for this role' }).click();
@@ -942,7 +948,7 @@ journey('Customize résumé: one press, up to three scored rounds, as Word or PD
     d2: { ...doc, id: 'd2', name: 'Telnet Co', text: `${JORDAN_TEXT}\nMentored 3 engineers.`, addedAt: '2026-11-30T00:00:00Z' }, d3: { ...doc, id: 'd3', name: 'Copy', addedAt: '2026-11-29T00:00:00Z' },
     d4: { ...doc, id: 'd4', name: 'Acme.pdf', type: 'application/pdf', size: 9, text: '', textFrom: null, addedAt: '2026-11-28T00:00:00Z' }, d5: { ...doc, id: 'd5', name: 'Old one', text: 'Do not use me', off: true, addedAt: '2026-11-27T00:00:00Z' } },
     'docfile:d4': { type: 'application/pdf', data: 'JVBERi0xLjQ=' }, settings: { keyMode: 'device', apiKey: 'sk-ant-test-0000' } } });
-  const asked = [], read = [], toServer = [];
+  const asked: any[] = [], read: any[] = [], toServer: string[] = [];
   page.on('request', (r) => { if (r.method() !== 'GET' && !r.url().includes('api.anthropic.com')) toServer.push(r.postData() ?? ''); });
   await context.route('https://api.anthropic.com/**', async (route) => {
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' } });
@@ -966,8 +972,8 @@ journey('Customize résumé: one press, up to three scored rounds, as Word or PD
   await ready.waitFor({ timeout: 30_000 });
   assert.ok(asked.length >= 2 && asked.length <= 3, `${asked.length} rounds`);
   assert.equal(asked[0].model, 'claude-sonnet-5-5');
-  const [sent, again] = asked[1].messages[0].content.map((x) => JSON.parse(x.text)), second = again;
-  assert.deepEqual(sent.resumes.map((x) => x.name), ['General', 'Telnet Co', 'Acme.pdf'], 'all of them, the main one first, none twice, not the one turned off');
+  const [sent, again] = asked[1].messages[0].content.map((x: { text: string }) => JSON.parse(x.text)), second = again;
+  assert.deepEqual(sent.resumes.map((x: { name: string }) => x.name), ['General', 'Telnet Co', 'Acme.pdf'], 'all of them, the main one first, none twice, not the one turned off');
   assert.equal(read.length, 1, 'the PDF was read once');
   await d.getByText('Made from 3 different résumés of yours.').waitFor();
   await d.getByText(/Acme\.pdf says Mar 2020/).waitFor();
@@ -975,9 +981,9 @@ journey('Customize résumé: one press, up to three scored rounds, as Word or PD
   assert.equal(typeof second.earlier.score, 'number', 'the scanner ran in its worker');
   assert.match(second.earlier.not_in_resume.join('|'), /Initech/);
   assert.match(second.earlier.not_in_resume.join('|'), /Kubernetes/);
-  assert.match(await d.locator('.cz-n').textContent(), /^\d+$/);
+  assert.match(await d.locator('.cz-n').textContent() as string, /^\d+$/);
   await d.getByText(/Your main résumé scores \d+ for this posting/).waitFor();
-  assert.doesNotMatch(await d.locator('.cz-text pre').textContent(), /Initech|Kubernetes/);
+  assert.doesNotMatch(await d.locator('.cz-text pre').textContent() as string, /Initech|Kubernetes/);
   assert.equal(await d.getByText('Check these before you send it.').count(), 0);
   if (shots) await page.screenshot({ path: path.join(shots, 'customize.png') });
   const [file] = await Promise.all([page.waitForEvent('download'), d.getByRole('button', { name: 'Download Word' }).click()]);
@@ -1012,7 +1018,8 @@ journey('an article’s summary: no stray word, and a key deleted meanwhile stay
     return route.fulfill({ status: 200, headers, contentType: 'application/json', body: JSON.stringify({ id: 'm', type: 'message', role: 'assistant', model: 'claude-haiku-5-5', stop_reason: 'end_turn', usage: { input_tokens: 10, output_tokens: 10 }, content: [{ type: 'text', text: JSON.stringify({ summary: 'Acme opened an office.', points: [], fetched: true }) }] }) });
   });
   // The key is there when the button is pressed and gone right after.
-  const ask = (n) => page.evaluate(async ([key, n]) => {
+  const ask = (n: number) => page.evaluate(async ([key, n]) => {
+    // @ts-expect-error the page's own module, by its address there
     const { summaryControl } = await import('/summary.js');
     let has = true;
     const el = summaryControl({ url: `https://news.example.test/${n}`, title: 'News', company: 'Acme' }, { getKey: () => (has ? key : '') });
@@ -1050,9 +1057,10 @@ journey('article summaries and Ideas count in the month’s spend, on desktop an
       return route.fulfill({ status: 200, headers, contentType: 'application/json', body: JSON.stringify({ id: 'm', type: 'message', role: 'assistant', model, stop_reason: refuse ? 'refusal' : 'end_turn', usage: { input_tokens: 50_000, output_tokens: 0 }, content: [{ type: 'text', text: JSON.stringify(said) }] }) });
     });
     await page.reload(); // the first employer is read at the start, before these routes were there
-    const spent = () => page.evaluate(async () => Object.values((await (await import('/store.js')).get('kv', 'spend')) ?? {}).reduce((a, b) => a + b, 0));
-    const reaches = (n, what) => until(async () => Math.abs((await spent()) - n) < 1e-9, `${what}: $${n}`);
-    let at = page;
+    // @ts-expect-error the page's own module, by its address there
+    const spent = () => page.evaluate(async () => Object.values<number>((await (await import('/store.js')).get('kv', 'spend')) ?? {}).reduce((a, b) => a + b, 0));
+    const reaches = (n: number, what: string) => until(async () => Math.abs((await spent()) - n) < 1e-9, `${what}: $${n}`);
+    let at: Page | Locator = page;
     if (size.width) { await page.locator('[data-co]:visible', { hasText: 'Northwind Remote' }).first().click(); at = page.getByRole('dialog', { name: 'Company profile' }); } else { await pick(page, 'Northwind Remote'); at = aside(page); }
     // Haiku for the summary (50,000 tokens at $0.10 a million), Sonnet for the ideas (at $2).
     const sum = at.getByRole('button', { name: '✦ Summary' }).first();
@@ -1077,6 +1085,7 @@ journey('article summaries and Ideas count in the month’s spend, on desktop an
 journey('the employers you hid stay listed when the page is drawn again right after the click', async () => {
   const { page, problems } = await app({ kv: RETURNING });
   const states = await page.evaluate(async () => {
+    // @ts-expect-error the page's own module, by its address there
     const { hiddenList } = await import('/avoid.js');
     const draw = () => hiddenList({ data: { away: { globex: {} } } }, () => 'Globex', () => {});
     let el = draw();
@@ -1098,7 +1107,7 @@ journey('the employers you hid stay listed when the page is drawn again right af
 journey('Opportunities: roles you hid can be shown, and hidden again (#316)', async () => {
   const { page, problems } = await app({ kv: RETURNING });
   await page.locator('button.area', { hasText: 'Opportunities' }).click();
-  const count = async () => Number((await page.locator('.opp-count strong').textContent()).replace(/\D/g, ''));
+  const count = async () => Number((await page.locator('.opp-count strong').textContent())!.replace(/\D/g, ''));
   await page.getByRole('button', { name: 'Hide', exact: true }).first().waitFor();
   const all = await count();
   await page.getByRole('button', { name: 'Hide', exact: true }).first().click();
@@ -1112,10 +1121,10 @@ journey('Opportunities: roles you hid can be shown, and hidden again (#316)', as
 });
 
 journey('what works: lines of the résumés sent, with what came back, and Customize résumé hears of it', async () => {
-  const doc = (id, text) => ({ id, name: id, kind: 'resume', type: 'text/plain', size: 0, text, textFrom: 'typed', addedAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z' });
+  const doc = (id: string, text: string) => ({ id, name: id, kind: 'resume', type: 'text/plain', size: 0, text, textFrom: 'typed', addedAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z' });
   const A = '- Built a Node.js billing API that handles 2 million invoices a month', B = '- Migrated 40 Jenkins pipelines to GitHub Actions for six teams', C = '- Mentored three junior engineers through their first year', D = '- Wrote the internal style guide for commit messages';
   const documents = { a: doc('a', [A, C, D].join('\n')), b: doc('b', [B, C, D].join('\n')), pdf: { ...doc('pdf', ''), name: 'x.pdf' } };
-  const job = (k, resume, title, end) => [k, { key: k, title, companyName: `Co ${k}`, appliedAt: '2026-11-01T09:00:00Z', prepMs: 0, ...(end ? { outcome: end } : {}), events: [{ type: 'submitted', at: '2026-11-01T09:00:00Z' }, ...(end ? [{ type: end, at: '2026-11-20T09:00:00Z' }] : [])], ...(resume ? { docs: { resume } } : {}) }];
+  const job = (k: string, resume: string | null, title: string, end?: string): [string, object] => [k, { key: k, title, companyName: `Co ${k}`, appliedAt: '2026-11-01T09:00:00Z', prepMs: 0, ...(end ? { outcome: end } : {}), events: [{ type: 'submitted', at: '2026-11-01T09:00:00Z' }, ...(end ? [{ type: end, at: '2026-11-20T09:00:00Z' }] : [])], ...(resume ? { docs: { resume } } : {}) }];
   const jobs = Object.fromEntries([job('t', 'a', 'Backend Engineer', 'interview'), job('u', 'b', 'Backend Engineer', 'rejected'), job('v', 'b', 'DevOps Engineer', 'rejected'), job('w', 'b', 'DevOps Engineer', 'no_reply'), job('x', null, 'Backend Engineer'), job('y', 'pdf', 'Backend Engineer')]);
   const kv = { ...RETURNING, documents, tracker: { jobs, opens: [], browse: {}, applyFix: { at: '2026-01-01', keys: [], done: true, ordered: true } }, settings: { keyMode: 'device', apiKey: 'sk-ant-test-0000' } };
   const { page, context, problems } = await app({ kv });
@@ -1131,7 +1140,7 @@ journey('what works: lines of the résumés sent, with what came back, and Custo
   await w.getByRole('combobox', { name: 'Kind of job' }).selectOption({ label: 'DevOps and platform (2)' });
   await w.getByText('2 applications: 0 interviews, 1 not a fit, 1 no reply, 0 waiting').waitFor();
   // The next résumé: the counts go along, employers' names do not.
-  const asked = [];
+  const asked: any[] = [];
   await context.route('https://api.anthropic.com/**', async (route) => {
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' } });
     const b = route.request().postDataJSON();
@@ -1161,13 +1170,13 @@ journey('what works: lines of the résumés sent, with what came back, and Custo
 const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
 journey('another AI service, and asking questions about the page (#303, #304)', async () => {
   const { page, context, problems } = await app({ kv: { ...RETURNING, mine: { watch: { globex: true } } } });
-  const asked = [], other = [];
+  const asked: any[] = [], other: string[] = [];
   page.on('request', (r) => { if (/openai\.com/.test(r.url())) return; if (r.method() !== 'GET') other.push(r.postData() ?? ''); });
   await context.route('https://api.openai.com/**', async (route) => {
     const r = route.request();
     if (r.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
     assert.equal(r.headers().authorization, 'Bearer sk-openai-test-9876');
-    const json = (body) => route.fulfill({ status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify(body) });
+    const json = (body: unknown) => route.fulfill({ status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify(body) });
     if (r.url().endsWith('/models')) return json({ data: [{ id: 'gpt-6-luna' }, { id: 'gpt-6.2-sol' }] });
     const b = r.postDataJSON();
     asked.push(b);
@@ -1185,8 +1194,10 @@ journey('another AI service, and asking questions about the page (#303, #304)', 
   if (shots) await page.screenshot({ path: path.join(shots, 'services.png') });
   await s.getByRole('button', { name: 'Save and test' }).click();
   await s.getByText('OpenAI answers. It is used from now on.').waitFor();
+  // @ts-expect-error the page's own module, by its address there
   const kept = await page.evaluate(async () => JSON.stringify(await (await import('/store.js')).get('kv', 'llm')));
   assert.ok(!kept.includes('sk-openai-test-9876'), 'the key is sealed');
+  // @ts-expect-error the page's own module, by its address there
   assert.ok(!(await page.evaluate(async () => JSON.stringify(await (await import('/store.js')).exportAll()))).includes('gpt-6.2-sol'), 'nothing of it is in a backup');
   await s.getByRole('button', { name: 'Close' }).click();
 
@@ -1198,7 +1209,7 @@ journey('another AI service, and asking questions about the page (#303, #304)', 
   await page.keyboard.press('Enter');
   await d.getByText('2 lookups · read your watchlist').waitFor();
   assert.equal(asked.length, 2);
-  assert.ok(asked[1].messages.some((m) => m.role === 'tool' && /<data>.*globex/.test(m.content)));
+  assert.ok(asked[1].messages.some((m: { role: string; content: string }) => m.role === 'tool' && /<data>.*globex/.test(m.content)));
   assert.equal(await d.getByRole('button', { name: 'Made Up Ltd' }).count(), 0, 'no link to something it did not look up');
   if (shots) await page.screenshot({ path: path.join(shots, 'ask.png') });
   await d.getByRole('button', { name: 'Northwind Remote' }).click();
@@ -1222,7 +1233,7 @@ journey('interview prep: from the résumé you sent, with every quote checked, k
   const at = '2026-12-10T09:00:00Z';
   const tracker = { jobs: { m1: { key: 'm1', title: 'Platform Engineer', companyName: 'Globex Anywhere', company: 'globex', source: 'manual', appliedAt: at, events: [{ type: 'submitted', at }, { type: 'interview', at: '2026-12-14T09:00:00Z' }], outcome: 'interview', docs: { resume: 'd1' }, prepMs: 0 } } };
   const { page, context, problems } = await app({ kv: { ...RETURNING, tracker, documents: { d1: doc }, settings: { keyMode: 'device', apiKey: 'sk-ant-test-0000' } } });
-  const asked = [];
+  const asked: any[] = [];
   await context.route('https://api.anthropic.com/**', async (route) => {
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
     asked.push(route.request().postDataJSON());
@@ -1258,7 +1269,7 @@ journey('interview prep: from the résumé you sent, with every quote checked, k
 journey('closest to you first: off until asked, ranked here, with why; similar titles in Opportunities (#299)', async () => {
   const doc = { id: 'd1', name: 'General', kind: 'resume', type: 'text/plain', size: 0, text: JORDAN_TEXT, textFrom: 'typed', addedAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z' };
   const { page, problems } = await app({ kv: { ...RETURNING, documents: { d1: doc } } });
-  const got = [], posts = [];
+  const got: string[] = [], posts: string[] = [];
   page.on('request', (r) => { if (/semantic\/model/.test(r.url())) got.push(r.url()); if (r.method() !== 'GET') posts.push(r.url()); });
   await page.locator('button.area', { hasText: 'Opportunities' }).click();
   await page.getByRole('button', { name: '✦ Matches' }).click();
@@ -1286,7 +1297,7 @@ journey('closest to you first: off until asked, ranked here, with why; similar t
 });
 
 journey('applications timeline: a line for each, with what came back in words (#267)', async () => {
-  const job = (k, events) => ({ key: k, title: `Role ${k}`, companyName: `Co ${k}`, appliedAt: events[0].at, events, prepMs: 0 });
+  const job = (k: string, events: { type: string; at: string }[]) => ({ key: k, title: `Role ${k}`, companyName: `Co ${k}`, appliedAt: events[0].at, events, prepMs: 0 });
   const tracker = { jobs: { a: { ...job('a', [{ type: 'submitted', at: '2026-10-01T09:00:00Z' }, { type: 'interview', at: '2026-10-12T09:00:00Z' }, { type: 'rejected', at: '2026-10-20T09:00:00Z' }]), outcome: 'rejected' }, b: job('b', [{ type: 'submitted', at: '2026-12-01T09:00:00Z' }]) }, opens: [], browse: {}, applyFix: { at: '2026-01-01', keys: [], done: true, ordered: true } };
   const { page, problems } = await app({ kv: { ...RETURNING, tracker } });
   await page.locator('button.area', { hasText: 'Applications' }).click();
@@ -1294,7 +1305,7 @@ journey('applications timeline: a line for each, with what came back in words (#
   const tl = page.locator('.tl');
   await tl.getByText(/^2 applications, 1 still open/).waitFor();
   assert.deepEqual(await tl.locator('.tlrows li strong').allInnerTexts(), ['Co b', 'Co a']);
-  assert.match(await tl.locator('.tlrows li').nth(1).getAttribute('title'), /Applied Oct 01, Interview Oct 12, Not a fit Oct 20, 19 days in all/);
+  assert.match(await tl.locator('.tlrows li').nth(1).getAttribute('title') as string, /Applied Oct 01, Interview Oct 12, Not a fit Oct 20, 19 days in all/);
   clean(problems);
 });
 
@@ -1315,7 +1326,7 @@ journey('issue from the keyboard: ⌥⇧P picks, Enter is done, Enter files (#25
   await page.keyboard.press('Enter');
   await d.getByText('1 picked').waitFor();
   const n = fx.filed.length;
-  await until(() => page.evaluate(() => document.activeElement?.type === 'submit'), 'File issue has the focus');
+  await until(() => page.evaluate(() => (document.activeElement as HTMLButtonElement | null)?.type === 'submit'), 'File issue has the focus');
   await page.keyboard.press('Enter');
   await page.locator('.toast', { hasText: /Filed as #/ }).waitFor();
   assert.match(fx.filed[n].body, /Globex Anywhere/);
@@ -1348,12 +1359,12 @@ journey('Research is in plain sight for the owner, with HiringCafe, and says so 
 });
 
 // A made-up answer in the shape Claude gives: jobs one at a time, as data.
-const claudeSays = (out, usage = { input_tokens: 40_000, output_tokens: 2_000 }) => ({
+const claudeSays = (out: unknown, usage = { input_tokens: 40_000, output_tokens: 2_000 }): Fulfill => ({
   status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' },
   body: JSON.stringify({ id: 'msg_1', type: 'message', role: 'assistant', model: 'claude-haiku-5-5', content: [{ type: 'text', text: JSON.stringify(out) }], stop_reason: 'end_turn', stop_sequence: null, usage }),
 });
 // The same as a stream, the way long answers come.
-const claudeStreams = (out, usage = { input_tokens: 5000, output_tokens: 3000 }) => ({
+const claudeStreams = (out: unknown, usage = { input_tokens: 5000, output_tokens: 3000 }): Fulfill => ({
   status: 200, contentType: 'text/event-stream', headers: { 'access-control-allow-origin': '*' },
   body: [
     ['message_start', { message: { id: 'msg_1', type: 'message', role: 'assistant', model: 'claude-sonnet-5-5', content: [], stop_reason: null, stop_sequence: null, usage: { ...usage, output_tokens: 1 } } }],
@@ -1362,9 +1373,9 @@ const claudeStreams = (out, usage = { input_tokens: 5000, output_tokens: 3000 })
     ['content_block_stop', { index: 0 }],
     ['message_delta', { delta: { stop_reason: 'end_turn', stop_sequence: null }, usage }],
     ['message_stop', {}],
-  ].map(([type, d]) => `event: ${type}\ndata: ${JSON.stringify({ type, ...d })}\n\n`).join(''),
+  ].map(([type, d]) => `event: ${type}\ndata: ${JSON.stringify({ type, ...(d as object) })}\n\n`).join(''),
 });
-const found = (title, n, extra = {}) => ({ title, company: 'Umbrella', company_website: '', url: `https://jobs.example/r/${n}`, requisition_id: '', location: 'Remote', posted: '2026-12-15', workplace: 'remote', worldwide: true, countries: [], employment: 'full_time', paid: true, expired: false, description: 'Work from anywhere.', ...extra });
+const found = (title: string, n: number, extra: object = {}) => ({ title, company: 'Umbrella', company_website: '', url: `https://jobs.example/r/${n}`, requisition_id: '', location: 'Remote', posted: '2026-12-15', workplace: 'remote', worldwide: true, countries: [], employment: 'full_time', paid: true, expired: false, description: 'Work from anywhere.', ...extra });
 
 journey('a visitor looks around Research without a key, then runs it with one: jobs per provider, nothing sent to Borderless (#281, #282)', async () => {
   const { page, context, problems } = await app({ kv: RETURNING });
@@ -1381,9 +1392,9 @@ journey('a visitor looks around Research without a key, then runs it with one: j
   await page.getByRole('dialog', { name: 'AI settings' }).first().waitFor();
 
   const v = await app({ kv: { ...RETURNING, settings: { keyMode: 'device', apiKey: 'sk-ant-test-0000' } } });
-  const posts = [], asked = [];
+  const posts: string[] = [], asked: any[] = [];
   v.page.on('request', (q) => { if (q.url().startsWith(fx.base) && (q.method() === 'POST' || /research/.test(q.url()))) posts.push(`${q.method()} ${new URL(q.url()).pathname}`); });
-  let letGo; const held = new Promise((ok) => { letGo = ok; });
+  let letGo!: () => void; const held = new Promise<void>((ok) => { letGo = ok; });
   await v.context.route('https://api.anthropic.com/**', async (route) => {
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' } });
     const b = route.request().postDataJSON();
@@ -1396,7 +1407,7 @@ journey('a visitor looks around Research without a key, then runs it with one: j
   await v.page.locator('.research-open').click();
   const d = v.page.getByRole('dialog', { name: 'More job boards' });
   await d.getByRole('button', { name: 'Run all now' }).click();
-  const row = (id) => d.locator(`.rprog [data-provider="${id}"]`);
+  const row = (id: string) => d.locator(`.rprog [data-provider="${id}"]`);
   await row('himalayas').getByText('3 jobs found').waitFor();
   await row('jobicy').getByText('searching…').waitFor();
   await d.getByText('3 jobs so far · 1 of 2 providers done').waitFor();
@@ -1424,19 +1435,19 @@ journey('a visitor looks around Research without a key, then runs it with one: j
 });
 
 // A real PDF, as this app writes them.
-const pdfOf = (bullet) => Buffer.from(resumePdf({ name: 'Jo Doe', headline: 'Engineer', contact: ['jo@example.test'], summary: '', skills: [{ group: 'Tools', items: ['React', 'Postgres'] }], education: [], other: [],
+const pdfOf = (bullet: string) => Buffer.from(resumePdf({ name: 'Jo Doe', headline: 'Engineer', contact: ['jo@example.test'], summary: '', skills: [{ group: 'Tools', items: ['React', 'Postgres'] }], education: [], other: [],
   experience: [{ role: 'Engineer', company: 'Umbrella Health', location: 'Remote', dates: '2021 - 2024', bullets: [bullet, 'Led the move of the billing system to Postgres with no downtime'] }] }));
 
 journey('a résumé uploaded on an application is that application’s, a PDF is read without a key, and one stored before is read too (#294, #295, #306)', async () => {
-  const at = (d) => `2026-12-${d}T12:00:00Z`;
-  const rec = (key, title, co, d) => ({ key, title, companyName: co, appliedAt: at(d), prepMs: 0, events: [{ type: 'submitted', at: at(d) }] });
+  const at = (d: string) => `2026-12-${d}T12:00:00Z`;
+  const rec = (key: string, title: string, co: string, d: string) => ({ key, title, companyName: co, appliedAt: at(d), prepMs: 0, events: [{ type: 'submitted', at: at(d) }] });
   const jobs = { a: { ...rec('a', 'Oldest role', 'Zeta', '01'), docs: { resume: 'old' } }, b: rec('b', 'Middle role', 'Beta', '05'), c: rec('c', 'Newest role', 'Alfa', '09') };
   const old = { id: 'old', name: 'before.pdf', kind: 'resume', type: 'application/pdf', size: 900, text: '', textFrom: null, addedAt: at('01'), updatedAt: at('01') };
   const { page, problems } = await app({ kv: { ...RETURNING, documents: { old }, 'docfile:old': { type: 'application/pdf', data: pdfOf('Built the claims dashboard used by forty hospitals').toString('base64') },
     tracker: { jobs, opens: [], browse: {}, applyFix: { at: '2026-01-01', keys: [], done: true, ordered: true } } } });
   await page.locator('button.area', { hasText: 'Applications' }).click();
   await page.getByRole('tab', { name: 'Submitted 3' }).click();
-  const order = () => page.locator('.arow-app .at').evaluateAll((l) => l.map((x) => x.textContent.split(' ')[0]).join());
+  const order = () => page.locator('.arow-app .at').evaluateAll((l) => l.map((x) => x.textContent!.split(' ')[0]).join());
   assert.equal(await order(), 'Newest,Middle,Oldest');
   await page.getByRole('combobox', { name: 'Sort applications' }).selectOption('old');
   await until(async () => (await order()) === 'Oldest,Middle,Newest', 'oldest first');
@@ -1461,7 +1472,7 @@ journey('a résumé uploaded on an application is that application’s, a PDF is
 });
 
 journey('hide an employer and bring it back; an application limit shows before you apply again (#296)', async () => {
-  const day = (n) => new Date(Date.UTC(2026, 11, 14 - n, 12)).toISOString(), ap = (key, n) => ({ key, title: `Role ${key}`, company: 'globex', companyName: 'Globex Anywhere', appliedAt: day(n), prepMs: 0, events: [{ type: 'submitted', at: day(n) }] });
+  const day = (n: number) => new Date(Date.UTC(2026, 11, 14 - n, 12)).toISOString(), ap = (key: string, n: number) => ({ key, title: `Role ${key}`, company: 'globex', companyName: 'Globex Anywhere', appliedAt: day(n), prepMs: 0, events: [{ type: 'submitted', at: day(n) }] });
   const { page, problems } = await app({ kv: { ...RETURNING, tracker: { jobs: { x: ap('x', 3), y: ap('y', 20) }, opens: [], browse: {}, applyFix: { at: '2026-01-01', keys: [], done: true, ordered: true } } } });
   const row = page.locator('tr[data-co="globex"]'), aside = page.locator('aside[aria-label="Company detail"]');
   await row.locator('.rn').click();
@@ -1488,7 +1499,7 @@ journey('hide an employer and bring it back; an application limit shows before y
 
 journey('phone: look ahead, résumés and preferences work and fit (#255, #262, #267)', async () => {
   const { page, problems } = await app({ kv: RETURNING, width: 390, height: 844 });
-  const fits = async (what) => assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0, `no sideways scroll: ${what}`);
+  const fits = async (what: string) => assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0, `no sideways scroll: ${what}`);
   await page.locator('button.mxr').first().waitFor();
   await page.getByRole('button', { name: 'Look ahead' }).click();
   await page.getByText('Look ahead · January 2027').waitFor();
@@ -1539,7 +1550,7 @@ journey('startups: a sprout by the name, a filter, and a line with its source, o
 journey('the map: point at a part, keep it open, follow a path, and use it with the keyboard or on a phone (#297)', async () => {
   const { page, problems } = await app();
   await page.goto(`${fx.base}/wiring`);
-  const panel = page.locator('#about-part'), part = (n) => page.locator('.w-part', { hasText: n }), lit = () => page.locator('.w-wire.on').count();
+  const panel = page.locator('#about-part'), part = (n: string) => page.locator('.w-part', { hasText: n }), lit = () => page.locator('.w-wire.on').count();
   await panel.getByText('Point at any part').waitFor();
   assert.equal(await page.locator('.w-wire').count() > 25, true);
   await part('Hourly scanner').hover();

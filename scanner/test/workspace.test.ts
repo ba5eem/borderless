@@ -10,7 +10,7 @@ import { matchSkills, scanResume } from '../../web/workspace.ts';
 import { timelineModel } from '../../web/timeline.ts';
 import { validateBackup, mergeKv, summarize } from '../../web/backup.ts';
 
-const co = (name, monthTotals, x = {}) => ({ id: name.toLowerCase(), name, monthTotals, ...x });
+const co = (name: string, monthTotals: number[] | null, x = {}): any => ({ id: name.toLowerCase(), name, monthTotals, ...x });
 
 test('look ahead: a month that is busy for one employer, not for everyone', () => {
   const months = Array.from({ length: 12 }, (_, i) => `2026-${String(i + 1).padStart(2, '0')}`);
@@ -19,10 +19,10 @@ test('look ahead: a month that is busy for one employer, not for everyone', () =
   const base = [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 12];
   const spring = co('Spring', [0, 0, 9, 8, 0, 0, 0, 0, 0, 0, 1, 6]);
   const all = [spring, ...['A', 'B', 'C', 'D'].map((n) => co(n, base)), co('Tiny', [0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0]), co('Page', null)];
-  const usual = usualShares(all);
+  const usual = usualShares(all)!;
   assert.ok(Math.abs(usual.reduce((a, b) => a + b) - 1) < 1e-9);
-  assert.deepEqual(yearOf(spring, usual).busy.map((m) => m.i).sort(), [2, 3]);
-  assert.deepEqual(yearOf(all[1], usual).busy.filter((m) => m.i === 11), [], 'the common December is not called busy');
+  assert.deepEqual(yearOf(spring, usual)!.busy.map((m) => m.i).sort(), [2, 3]);
+  assert.deepEqual(yearOf(all[1], usual)!.busy.filter((m) => m.i === 11), [], 'the common December is not called busy');
   assert.equal(yearOf(co('Tiny', [0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0]), usual), null, 'too little to say');
   const march = aheadList(all, usual, 2);
   assert.equal(march[0].c.name, 'Spring');
@@ -31,23 +31,23 @@ test('look ahead: a month that is busy for one employer, not for everyone', () =
 });
 
 test('what to prepare follows the roles you look for, their news and what you know', () => {
-  const c = { name: 'Acme', site: 'https://acme.test', culture: 'https://acme.test/about', tech: ['React', 'Kafka'], cats: {} };
-  const d = { news: [{ title: 'Acme ships v2', url: 'https://acme.test/v2', day: '2026-12-01' }], open: [{ title: 'React Engineer', cats: ['swe'] }, { title: 'Support Specialist', cats: ['csup'] }, { title: 'Support Agent', cats: ['csup'] }] };
+  const c: any = { name: 'Acme', site: 'https://acme.test', culture: 'https://acme.test/about', tech: ['React', 'Kafka'], cats: {} };
+  const d: any = { news: [{ title: 'Acme ships v2', url: 'https://acme.test/v2', day: '2026-12-01' }], open: [{ title: 'React Engineer', cats: ['swe'] }, { title: 'Support Specialist', cats: ['csup'] }, { title: 'Support Agent', cats: ['csup'] }] };
   const dev = prepIdeas(c, d, { categories: ['swe'], stack: ['react'] });
-  assert.match(dev.find((x) => x.key === 'project').title, /Software Engineering/);
-  assert.match(dev.find((x) => x.key === 'show').text, /React/);
-  assert.match(dev.find((x) => x.key === 'gap').text, /Kafka/);
+  assert.match(dev.find((x) => x.key === 'project')!.title, /Software Engineering/);
+  assert.match(dev.find((x) => x.key === 'show')!.text, /React/);
+  assert.match(dev.find((x) => x.key === 'gap')!.text, /Kafka/);
   assert.ok(dev.some((x) => x.key === 'oss') && dev.some((x) => x.key === 'news'));
   const support = prepIdeas({ ...c, tech: [] }, d, { categories: ['csup'], stack: [] });
-  assert.match(support.find((x) => x.key === 'project').text, /customers ask/);
+  assert.match(support.find((x) => x.key === 'project')!.text, /customers ask/);
   assert.ok(!support.some((x) => x.key === 'oss'));
   // Nothing known: still something to do, and no broken links.
-  const bare = prepIdeas({ name: 'Bare' }, null, null);
+  const bare = prepIdeas({ name: 'Bare' } as any, null, null);
   assert.ok(bare.length >= 2 && bare.every((x) => x.text && (!x.url || /^https:/.test(x.url))));
 });
 
 /** A zip with one file, as Word writes it (deflated) or stored. */
-function zip(name, text, { deflate = true } = {}) {
+function zip(name: string, text: string, { deflate = true } = {}) {
   const n = Buffer.from(name), raw = Buffer.from(text), data = deflate ? deflateRawSync(raw) : raw;
   const local = Buffer.alloc(30); local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(deflate ? 8 : 0, 8); local.writeUInt32LE(data.length, 18); local.writeUInt32LE(raw.length, 22); local.writeUInt16LE(n.length, 26);
   const cd = Buffer.alloc(46); cd.writeUInt32LE(0x02014b50, 0); cd.writeUInt16LE(deflate ? 8 : 0, 10); cd.writeUInt32LE(data.length, 20); cd.writeUInt32LE(raw.length, 24); cd.writeUInt16LE(n.length, 28);
@@ -59,10 +59,10 @@ test('text comes out of Word and text files; a PDF or a broken file gives none',
   const xml = '<w:document><w:body><w:p><w:r><w:t>Jo &amp; Co</w:t></w:r></w:p><w:p><w:pPr><w:numPr><w:ilvl w:val="0"/></w:numPr></w:pPr><w:r><w:t xml:space="preserve">Built </w:t></w:r><w:r><w:t>APIs &#8212; fast</w:t></w:r></w:p></w:body></w:document>';
   assert.equal(docxText(xml), 'Jo & Co\n- Built APIs — fast');
   for (const deflate of [true, false]) assert.equal(await textOf('cv.DOCX', zip('word/document.xml', xml, { deflate }).buffer), 'Jo & Co\n- Built APIs — fast');
-  assert.equal(await textOf('cv.txt', new TextEncoder().encode('a  \r\nb\r\n\r\n\r\n\r\nc')), 'a\nb\n\nc');
-  assert.equal(await textOf('cv.pdf', new Uint8Array([1, 2, 3])), '');
-  assert.equal(await textOf('cv.docx', new Uint8Array(10)), '');
-  await assert.rejects(unzipOne(zip('a', 'x'.repeat(5000)), 'a', 1000), /too large/);
+  assert.equal(await textOf('cv.txt', new TextEncoder().encode('a  \r\nb\r\n\r\n\r\n\r\nc') as any), 'a\nb\n\nc');
+  assert.equal(await textOf('cv.pdf', new Uint8Array([1, 2, 3]) as any), '');
+  assert.equal(await textOf('cv.docx', new Uint8Array(10) as any), '');
+  await assert.rejects(unzipOne(zip('a', 'x'.repeat(5000)) as any, 'a', 1000), /too large/);
   assert.equal(guessKind('Acme cover letter.docx'), 'cover');
   assert.equal(guessKind('cv-2026.pdf'), 'resume');
   assert.equal(tidy(null), '');
@@ -73,7 +73,7 @@ test('skills the posting names, and which of them the résumé names', () => {
   assert.deepEqual(m.rows.filter((r) => r.have).map((r) => r.label).sort(), ['PostgreSQL', 'React']);
   assert.deepEqual([m.have, m.total], [2, 4]);
   assert.equal(matchSkills({ posting: 'Node.js and in Go', resume: 'Skills: Node, Go, SQL' }).have, 2);
-  assert.match(m.rows.find((r) => r.label === 'Kubernetes').quote, /is a plus/);
+  assert.match(m.rows.find((r) => r.label === 'Kubernetes')!.quote, /is a plus/);
 });
 
 test('the quick scan finds what a parser needs and says what is missing', () => {
@@ -105,5 +105,5 @@ test('backups carry résumés and letters: counted, checked and merged one by on
   assert.equal(validateBackup({ ...file, kv: { documents: { a: {} } } }).ok, false);
   const m = mergeKv({ documents: { a } }, file.kv, 'local').kv;
   assert.deepEqual([m.documents.a.name, m.documents.b.name, m['docfile:b'].data], ['cv.pdf', 'letter.txt', 'eA==']);
-  assert.equal(summarize(file).find(([k]) => k === 'documents')[2], 2);
+  assert.equal(summarize(file).find(([k]) => k === 'documents')![2], 2);
 });

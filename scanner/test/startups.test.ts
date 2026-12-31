@@ -12,23 +12,24 @@ import { exclusions } from '../src/curate.ts';
 import { startupFacts } from '../src/api.ts';
 import { careersPages } from '../src/discover.ts';
 import { startupText } from '../../web/startup.ts';
+import type { SeedCompany } from '../src/types.ts';
 
 test('every startup on the list is in the seed once, with where it was read', () => {
   const seed = readSeed(), startups = seed.filter((c) => c.startup);
   assert.equal(new Set(seed.map((c) => c.id)).size, seed.length, 'ids are unique');
   assert.equal(startups.length, 167);
-  assert.equal(new Set(startups.map((c) => c.startup.csv_line)).size, 167, 'one company per row');
+  assert.equal(new Set(startups.map((c) => c.startup!.csv_line)).size, 167, 'one company per row');
   const added = startups.filter((c) => c.added_via === 'startup_research');
   assert.equal(added.length, 53);
-  for (const c of startups) assert.match(c.startup.source_url, /^https?:/, c.id);
-  for (const c of added) assert.ok(c.worldwide_hiring.evidence[0].url && c.worldwide_hiring.evidence[0].region_text, `${c.id} quotes its hiring rule`);
+  for (const c of startups) assert.match(c.startup!.source_url!, /^https?:/, c.id);
+  for (const c of added) assert.ok(c.worldwide_hiring!.evidence![0].url && c.worldwide_hiring!.evidence![0].region_text, `${c.id} quotes its hiring rule`);
   // A newer row decides the worldwide status, with its quote as the evidence.
-  const statuses = startups.filter((c) => c.before_startups?.worldwide_hiring);
+  const statuses = startups.filter((c) => (c.before_startups as any)?.worldwide_hiring);
   assert.equal(statuses.length, 29);
   for (const c of statuses) {
-    assert.notEqual(c.worldwide_hiring.status, c.before_startups.worldwide_hiring.status, c.id);
-    assert.equal(c.worldwide_hiring.evidence[0].source_name, 'Borderless startup research', c.id);
-    assert.ok(c.worldwide_hiring.evidence[0].region_text, c.id);
+    assert.notEqual(c.worldwide_hiring!.status, (c.before_startups as any).worldwide_hiring.status, c.id);
+    assert.equal(c.worldwide_hiring!.evidence![0].source_name, 'Borderless startup research', c.id);
+    assert.ok(c.worldwide_hiring!.evidence![0].region_text, c.id);
   }
   const out = exclusions(seed, readJobBoards(), readManualExclusions());
   assert.deepEqual(startups.filter((c) => out[c.id]).map((c) => c.id), ['evaboot', 'iterative'], 'only the two with nothing to follow are left out');
@@ -54,20 +55,20 @@ s.ir.SEED = dir + "/c.json"
 s.main()
 `;
   try {
-    const before = readSeed(), changed = before.filter((c) => c.before_startups?.worldwide_hiring), added = before.filter((c) => c.added_via === 'startup_research');
-    const [a, b] = changed, [n, gone] = added, row = (c) => c.startup.csv_line - 2;
+    const before = readSeed(), changed = before.filter((c) => (c.before_startups as any)?.worldwide_hiring), added = before.filter((c) => c.added_via === 'startup_research');
+    const [a, b] = changed, [n, gone] = added, row = (c: SeedCompany) => (c.startup!.csv_line as number) - 2;
     execFileSync('python3', ['-I', '-B', '-c', py, root, dir, JSON.stringify([row(a), row(b)]), JSON.stringify([row(n), row(gone)])], { stdio: 'pipe', cwd: root });
-    const after = new Map(JSON.parse(fs.readFileSync(path.join(dir, 'c.json'), 'utf8')).companies.map((c) => [c.id, c]));
-    assert.deepEqual(after.get(a.id).worldwide_hiring, a.before_startups.worldwide_hiring, 'not checked: the older status stays');
+    const after = new Map<string, any>(JSON.parse(fs.readFileSync(path.join(dir, 'c.json'), 'utf8')).companies.map((c: any) => [c.id, c]));
+    assert.deepEqual(after.get(a.id).worldwide_hiring, (a.before_startups as any).worldwide_hiring, 'not checked: the older status stays');
     assert.ok(after.get(a.id).startup, 'and it is still a startup');
-    assert.deepEqual([after.get(b.id).worldwide_hiring, after.get(b.id).startup], [b.before_startups.worldwide_hiring, undefined], 'not remote: left out');
+    assert.deepEqual([after.get(b.id).worldwide_hiring, after.get(b.id).startup], [(b.before_startups as any).worldwide_hiring, undefined], 'not remote: left out');
     assert.deepEqual([after.get(n.id).worldwide_hiring.status, after.get(n.id).worldwide_hiring.evidence], ['requires_verification', []], 'nothing settled, nothing claimed');
     assert.equal(after.has(gone.id), false, 'a rejected row adds no company');
   } finally { fs.rmSync(dir, { recursive: true }); }
 });
 
 test('the database address for psql and pg_dump: every part decoded, nothing said when it is wrong (#314)', () => {
-  const env = (DATABASE_URL) => spawnSync('sh', ['-c', '. "$0"; env | grep ^PG | sort', fileURLToPath(new URL('../../deploy/pg-env.sh', import.meta.url))], { env: { PATH: process.env.PATH, DATABASE_URL }, encoding: 'utf8' });
+  const env = (DATABASE_URL: string) => spawnSync('sh', ['-c', '. "$0"; env | grep ^PG | sort', fileURLToPath(new URL('../../deploy/pg-env.sh', import.meta.url))], { env: { PATH: process.env.PATH, DATABASE_URL }, encoding: 'utf8' });
   assert.deepEqual(env("postgresql://u%40x:p'%3A%2F%25$HOME@[::1]:5433/d%20b?sslmode=no-verify").stdout.trim().split('\n'), ['PGDATABASE=d b', 'PGHOST=::1', "PGPASSWORD=p':/%$HOME", 'PGPORT=5433', 'PGSSLMODE=require', 'PGUSER=u@x']);
   for (const bad of ['postgres://u:hunter2@', 'postgres://u:hunter2%zz@h/d', 'mysql://u:hunter2@h/d']) {
     const r = env(bad);
@@ -85,12 +86,12 @@ test('unknown facts stay out of the words, and no research means no claim', () =
 
 test('a dead careers link falls back on the others on the company’s own site, never on someone else’s', () => {
   const c = { website: 'https://www.acme.com', careers: { careers_url: 'https://acme.com/careers', other_jobs_urls: ['https://careers.acme.com/', 'https://www.linkedin.com/company/acme', 'https://notacme.com/jobs', 'nonsense'] } };
-  assert.deepEqual(careersPages(c), ['https://acme.com/careers', 'https://careers.acme.com/', 'https://www.acme.com']);
-  assert.deepEqual(careersPages({ website: 'https://a.com' }), ['https://a.com']);
+  assert.deepEqual(careersPages(c as SeedCompany), ['https://acme.com/careers', 'https://careers.acme.com/', 'https://www.acme.com']);
+  assert.deepEqual(careersPages({ website: 'https://a.com' } as SeedCompany), ['https://a.com']);
 });
 
 test('the cron container writes the line that autodeploy.sh waits for, once migrate has ended well', () => {
-  const read = (f) => fs.readFileSync(new URL(`../../deploy/docker/${f}`, import.meta.url), 'utf8');
+  const read = (f: string) => fs.readFileSync(new URL(`../../deploy/docker/${f}`, import.meta.url), 'utf8');
   const wanted = read('autodeploy.sh').match(/docker logs "\$CRON" 2>&1 \| grep '\^([^']+)'/)?.[1];
   assert.ok(wanted, 'autodeploy.sh looks for a line in the log of cron');
   const cron = read('entrypoint-cron.sh').split('\n');

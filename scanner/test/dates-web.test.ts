@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { postedLabel, freshClass, coverageText } from '../../web/jobui.ts';
 
 test('a role first seen after the baseline reads "seen", not as a posted date', () => {
-  const j = { posted: '2026-12-17', postedSource: 'first_seen', firstSeen: '2026-12-17' };
+  const j = { posted: '2026-12-17', postedSource: 'first_seen' as const, firstSeen: '2026-12-17' };
   const l = postedLabel(j);
   assert.equal(l.text, 'seen Dec 17');
   assert.match(l.tip, /^First seen by Borderless/);

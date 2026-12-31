@@ -9,14 +9,14 @@ import { connect, migrate } from '../src/db.ts';
 const url = process.env.DATABASE_URL;
 const skip = url ? false : 'DATABASE_URL not set';
 const dbName = `borderless_migratetest_${process.pid}`;
-let pgAdmin, a, b;
+let pgAdmin: pg.Client, a: pg.Pool, b: pg.Pool;
 
 before(async () => {
   if (skip) return;
   pgAdmin = new pg.Client({ connectionString: url });
   await pgAdmin.connect();
   await pgAdmin.query(`CREATE DATABASE ${dbName}`);
-  const u = new URL(url);
+  const u = new URL(url!);
   u.pathname = `/${dbName}`;
   a = connect(u.toString());
   b = connect(u.toString());
