@@ -79,8 +79,9 @@ test('the PDF has the words of the Word file, on as many pages as it takes', () 
   assert.equal(pdf.slice(at, at + 4), 'xref');
   [...pdf.slice(at).matchAll(/^(\d{10}) 00000 n /gm)].forEach((m, i) => assert.ok(pdf.startsWith(`${i + 1} 0 obj`, Number(m[1]))));
   for (const m of pdf.matchAll(/\/Length (\d+) >>\nstream\n([\s\S]*?)\nendstream/g)) assert.equal(m[2].length, Number(m[1]));
-  const cp = new TextDecoder('windows-1252');
-  const said = [...pdf.matchAll(/\(((?:\\.|[^\\)])*)\) Tj/g)].map((m) => cp.decode(Buffer.from(m[1].replace(/\\(\d{3}|.)/g, (_, c) => (c.length === 3 ? String.fromCharCode(parseInt(c, 8)) : c)), 'latin1'))).join('');
+  // By hand: Node 20's own windows-1252 decoder leaves bytes 128 to 159 as they are.
+  const cp = { '\x93': '“', '\x94': '”', '\x95': '•', '\x96': '–' };
+  const said = [...pdf.matchAll(/\(((?:\\.|[^\\)])*)\) Tj/g)].map((m) => m[1].replace(/\\(\d{3}|.)/g, (_, c) => (c.length === 3 ? String.fromCharCode(parseInt(c, 8)) : c)).replace(/[\x80-\x9f]/g, (c) => cp[c] ?? c)).join('');
   const flat = (s) => s.replace(/[\s•]/g, '');
   assert.equal(flat(said), flat(resumeText(r).replace(/^- /gm, '')).replace('\u2011', '-').replace('→', '->'));
   // Nothing below or above the margins.
