@@ -426,6 +426,33 @@ journey('new issue over a popup: picking works inside Analytics, and Esc keeps t
   clean(problems, NO_CAMERA);
 });
 
+journey('an application made elsewhere: added by hand, listed as submitted, edited and kept (#284)', async () => {
+  const { page, problems } = await app({ kv: RETURNING });
+  await page.locator('button.area', { hasText: 'Applications' }).click();
+  await page.getByRole('button', { name: '+ Add an application' }).click();
+  const d = page.getByRole('dialog', { name: 'Add an application' });
+  await d.getByLabel('Company', { exact: true }).fill('Umbrella Health');
+  await d.getByLabel('Job title').fill('Staff Engineer');
+  await d.getByLabel(/^The day you applied/).fill('2026-01-15');
+  await d.getByLabel('What came back').selectOption('interview');
+  await d.getByRole('button', { name: 'Add', exact: true }).click();
+  assert.equal(await d.isVisible(), false);
+  const row = page.locator('.apps-list li', { hasText: 'Staff Engineer' });
+  await row.getByText('Added by you').waitFor();
+  assert.match(await row.innerText(), /Umbrella Health/);
+  await row.getByRole('button', { name: /^Edit / }).click();
+  const e = page.getByRole('dialog', { name: 'Edit application' });
+  assert.equal(await e.getByLabel(/^The day you applied/).inputValue(), '2026-01-15');
+  await e.getByLabel('Job title').fill('Principal Engineer');
+  await e.getByRole('button', { name: 'Save' }).click();
+  await page.reload();
+  await page.locator('button.area', { hasText: 'Applications' }).click();
+  await page.locator('.apps-tabs button', { hasText: 'Submitted' }).click();
+  await page.locator('.apps-list li', { hasText: 'Principal Engineer' }).waitFor();
+  if (shots) await page.screenshot({ path: path.join(shots, 'apps.png') });
+  clean(problems);
+});
+
 journey('analytics and a break: the top 40 in More, and a game that plays (#210, #212)', async () => {
   const { page, problems } = await app({ kv: RETURNING });
   await page.locator('tbody th button.rn').first().waitFor();
