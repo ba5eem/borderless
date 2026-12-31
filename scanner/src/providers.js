@@ -3,7 +3,7 @@
 // may use it. Details and quoted terms: docs/proposals/mcp/providers.md (checked 2026-12-16).
 //
 // audience:
-//   'flag'  follows the research.mcp feature flag (owner only today; can open to members later)
+//   'flag'  follows the research.mcp feature flag (open to everyone since #282, with their own key)
 //   'owner' always owner-only, whatever the flags say: terms unclear or restrictive for others
 // Only read-only search tools are on by default. Account, payment, write and AI tools never are.
 // `reviewed` is every tool of a preset that may be turned on at all: public job and company

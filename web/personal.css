@@ -9,6 +9,7 @@ dialog.apps-dlg { width: min(860px, 96vw); }
 .apps-tabs .add-btn { margin-left: auto; }
 dialog.add-app { width: min(520px, 96vw); }
 .add-app .lk { margin-left: auto; }
+.apps-list .src-tag + .lk { margin-left: 8px; }
 .apps-btn.has { border-color: var(--gold2); color: var(--gold); }
 .apps-note, .apps-empty { margin: 8px 18px; font-size: 12.5px; }
 .apps-list { list-style: none; margin: 0; padding: 4px 18px 16px; }

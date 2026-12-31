@@ -781,9 +781,11 @@ export async function startMobile(ctx) {
         h('button', { class: 'more', type: 'button', onclick: () => { closeSheet(); ai.openSettings(d.hasKey ? undefined : 'key'); } }, d.hasKey ? 'Claude settings, about you, spend and backup' : 'Add API key and full profile')),
       h('div', { class: 'fld' }, h('span', { class: 'lbl sm' }, 'Owner'),
         h('button', { class: 'more', type: 'button', onclick: () => { closeSheet(); owner.open(); } }, owner.signedIn ? 'Admin' : 'Owner sign-in'),
-        // The Research panel (owner/research.js) is loaded for the signed-in owner only.
         owner.signedIn && ctx.newIssue ? h('button', { class: 'more', type: 'button', style: { marginTop: '8px' }, onclick: () => { closeSheet(); ctx.newIssue(); } }, '+ New issue') : null,
-        owner.signedIn && ctx.openResearch ? h('button', { class: 'more', type: 'button', style: { marginTop: '8px' }, onclick: () => { closeSheet(); ctx.openResearch(); } }, '🔎 Research') : null),
+      ),
+      ctx.openResearch ? h('div', { class: 'fld' }, h('span', { class: 'lbl sm' }, 'Research'),
+        h('p', { class: 'src mut', style: { margin: 0 } }, 'Searches more job boards through their MCP servers, with your own Claude key. Look around without one.'),
+        h('button', { class: 'more', type: 'button', onclick: () => { closeSheet(); ctx.openResearch(); } }, '🔎 Research')) : null,
       ctx.help ? h('button', { class: 'more', type: 'button', onclick: () => { closeSheet(); ctx.help(); } }, 'How to use Borderless') : null,
       h('p', { class: 'hint' }, 'Everything here is saved in this browser only and shared with the desktop layout.'),
       h('div', { class: 'setlinks' }, h('a', { href: '/features' }, 'Features'), h('a', { href: '/about' }, 'About'), h('a', { href: '/privacy' }, 'Privacy'), h('a', { href: 'https://github.com/ba5eem/borderless', target: '_blank', rel: 'noopener noreferrer' }, 'Source')));

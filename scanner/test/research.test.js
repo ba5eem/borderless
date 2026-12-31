@@ -208,6 +208,18 @@ after(async () => {
   await pgAdmin.end();
 });
 
+test('visitors get the providers whose terms allow it, and nothing else (#282)', { skip }, async () => {
+  const r = await call('GET', '/api/research/public');
+  assert.equal(r.status, 200, 'the migration opened it');
+  assert.deepEqual(r.json.providers.map((p) => p.id), ['himalayas', 'jobicy']);
+  assert.ok(r.json.providers.every((p) => p.allowedTools.length && p.stats === null && p.lastStatus === null));
+  assert.deepEqual(r.json.closed.map((c) => c.name), ['HiringCafe', 'JobRadar', 'Workable Jobs', 'Dev Global Jobs']);
+  assert.ok(!JSON.stringify(r.json.closed).includes('/mcp'), 'the closed ones come without their addresses');
+  for (const [m, p] of [['GET', 'providers'], ['GET', 'runs'], ['POST', 'runs'], ['POST', 'companies'], ['POST', 'providers/himalayas/test']]) assert.equal((await call(m, `/api/research/${p}`, m === 'POST' ? { body: {} } : {})).status, 401, `${m} ${p}`);
+  for (const closed of ['owner', 'members', 'nobody']) { await setFlag('research.mcp', closed); assert.equal((await call('GET', '/api/research/public')).status, 403, closed); }
+  await setFlag('research.mcp', 'owner');
+});
+
 test('research needs a session and the feature flag; owner-only presets stay owner-only', { skip }, async () => {
   assert.equal((await call('GET', '/api/research/providers')).status, 401);
   const owner = await signInOwner();

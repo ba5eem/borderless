@@ -263,7 +263,7 @@ export function createServer(db, { webDir = WEB_DIR, auth = createAuth(db), admi
     const p = url.pathname;
     let m;
     try {
-      if (p.startsWith('/api/auth/') || p.startsWith('/api/admin/') || p.startsWith('/api/research/') || p === '/api/reports' || p === '/api/issues') return await ownerRoutes(req, p, send);
+      if (p.startsWith('/api/auth/') || p.startsWith('/api/admin/') || (p.startsWith('/api/research/') && p !== '/api/research/public') || p === '/api/reports' || p === '/api/issues') return await ownerRoutes(req, p, send);
       if (req.method !== 'GET' && req.method !== 'HEAD') return send(405, { error: 'method not allowed' });
       if (p === '/health') {
         const h = await health(db);
@@ -327,6 +327,10 @@ export function createServer(db, { webDir = WEB_DIR, auth = createAuth(db), admi
       if ((m = /^\/api\/postings\/(\d{1,18})$/.exec(p))) {
         const d = await postingDetail(db, m[1]);
         return d ? send(200, d, { cache: 'public, max-age=300' }) : send(404, { error: 'not found' });
+      }
+      if (p === '/api/research/public') {
+        if (!research) return send(404, { error: 'not found' });
+        try { return send(200, await research.publicList()); } catch (err) { if (err instanceof Forbidden) return send(403, { error: err.message }); throw err; }
       }
       if ((m = /^\/api\/issue-pictures\/([0-9a-f]{32})$/.exec(p))) {
         const pic = await reports.picture(m[1]);

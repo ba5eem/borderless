@@ -3,7 +3,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { classify, canonicalUrl, defaultSearches, secretInUrl, searchProvider, migrateLegacy } from '../../web/owner/research.js';
+import { classify, canonicalUrl, defaultSearches, secretInUrl, searchProvider, migrateLegacy } from '../../web/research/research.js';
 import { HAIKU, cost } from '../../web/claude.js';
 import { jobFacts } from '../../web/facts.js';
 import { freshClass } from '../../web/jobui.js';
@@ -128,4 +128,44 @@ test('growth over 30 days from the daily counts', () => {
   assert.deepEqual(growth(hist, 575, '2026-12-16'), { pts: hist, delta: 35, since: '2026-11-10' });
   assert.equal(growth([['2026-12-10', 560]], 569, '2026-12-16').delta, 9, 'short history: since the first day');
   assert.equal(growth([], 569, '2026-12-16').delta, null);
+});
+
+// ---------- research without signing in (#281, #282) ----------
+import { localApi, statsOf } from '../../web/research/local.js';
+import { stepText } from '../../web/research/progress.js';
+
+test('a visitor’s runs: limits, tools and counts are kept in the browser (#282)', async () => {
+  let t = Date.parse('2026-12-20T10:00:00Z'), kept = null;
+  const kv = { get: async () => kept && structuredClone(kept), put: async (_, __, v) => { kept = structuredClone(v); } };
+  const p = { id: 'himalayas', name: 'Himalayas', url: 'https://mcp.test', authKind: 'none', allowedTools: ['search_jobs'], reviewedTools: ['search_jobs', 'get_job'], maxRunsDay: 6, searchTerms: [], retentionDays: 30 };
+  const make = () => localApi({ catalogue: async () => ({ providers: [p], closed: [] }), kv, now: () => t });
+  let api = make();
+  const upd = (patch) => api('POST', '/api/research/providers/himalayas/update', patch);
+  await upd({ maxRunsDay: 2, allowedTools: ['get_job', 'apply_now'], searchTerms: ['  remote  node ', ''] });
+  const { tickets: [a] } = await api('POST', '/api/research/runs', { providers: [] });
+  assert.deepEqual([a.tools, a.searchTerms], [['get_job'], ['remote node']], 'a tool nobody reviewed cannot be turned on');
+  await api('POST', `/api/research/runs/${a.runId}/start`, {});
+  await api('POST', `/api/research/runs/${a.runId}/finish`, { ok: true, results: 5, usd: 0.02, latencyMs: 900, model: 'm' });
+  await api('POST', '/api/research/runs/evaluate', { runs: [{ runId: a.runId, kept: 3, eligible: 4, unique: 2 }] });
+  const { tickets: [b] } = await api('POST', '/api/research/runs', { providers: ['himalayas'] });
+  assert.match((await api('POST', '/api/research/runs', {})).skipped[0].reason, /daily limit of 2/);
+  await api('POST', `/api/research/runs/${b.runId}/release`, { reason: 'stopped' });
+  api = make(); // another visit
+  let st = (await api('GET', '/api/research/providers')).providers[0].stats;
+  assert.deepEqual([st.runs, st.today, st.skipped, st.kept, st.unique_new, st.usd_today], [1, 1, 1, 3, 2, 0.02]);
+  t += 24 * 3600e3;
+  st = (await api('GET', '/api/research/providers')).providers[0].stats;
+  assert.deepEqual([st.today, st.usd_today, st.runs], [0, 0, 1], 'a new day');
+  t += 14 * 24 * 3600e3;
+  assert.equal((await api('GET', '/api/research/providers')).providers[0].stats, null, 'forgotten after two weeks');
+  await assert.rejects(api('POST', '/api/research/companies', {}), /owner/);
+  assert.equal(statsOf([], 'x'), null);
+});
+
+test('what a run says about each provider (#281)', () => {
+  assert.equal(stepText({ state: 'searching' }), 'searching…');
+  assert.equal(stepText({ state: 'done', found: 1 }), '1 job found');
+  assert.equal(stepText({ state: 'done', found: 12, left: 3 }), '12 jobs found · 3 left out');
+  assert.equal(stepText({ state: 'done', found: 12, left: 3, kept: 7 }), '12 jobs found · 7 kept');
+  assert.equal(stepText({ state: 'failed', note: 'overloaded' }), 'failed: overloaded');
 });

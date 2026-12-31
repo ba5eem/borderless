@@ -824,28 +824,81 @@ journey('issue from the keyboard: ⌥⇧P picks, Enter is done, Enter files (#25
   clean(problems);
 });
 
-journey('HiringCafe search is in plain sight for the owner, and says so when it cannot load (#254)', async () => {
+journey('Research is in plain sight for the owner, with HiringCafe, and says so when it cannot load (#254)', async () => {
   const { page, context, problems } = await app({ kv: RETURNING, cookie: await fx.ownerCookie() });
   await page.locator('button.area', { hasText: 'Opportunities' }).click();
-  await page.getByRole('button', { name: '🔎 HiringCafe search' }).click();
+  await page.locator('.research-open').click();
   const r = page.getByRole('dialog', { name: 'Research' });
   await r.getByText('HiringCafe').first().waitFor();
   await r.getByRole('button', { name: 'Close' }).click();
   await more(page).click();
   await page.getByRole('button', { name: 'Admin', exact: true }).click();
-  await page.getByRole('dialog', { name: 'Owner' }).getByRole('button', { name: /Open HiringCafe/ }).click();
+  await page.getByRole('dialog', { name: 'Owner' }).getByRole('button', { name: /Open Research/ }).click();
   await r.waitFor();
   // A module that fails to load is said, not hidden.
-  await context.route('**/owner/research.js', (x) => x.abort('failed'));
+  await context.route('**/research/research.js', (x) => x.abort('failed'));
   await page.reload();
   await page.locator('button.area', { hasText: 'Opportunities' }).click();
-  await page.getByRole('button', { name: '🔎 HiringCafe search' }).click();
+  await page.locator('.research-open').click();
   await page.locator('.toast', { hasText: /Research could not load/ }).waitFor();
   clean(problems, { errors: [/ERR_FAILED/] });
-  // Visitors see neither.
-  const v = await app({ kv: RETURNING });
+});
+
+// A made-up answer in the shape Claude gives: jobs one at a time, as data.
+const claudeSays = (out, usage = { input_tokens: 40_000, output_tokens: 2_000 }) => ({
+  status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' },
+  body: JSON.stringify({ id: 'msg_1', type: 'message', role: 'assistant', model: 'claude-haiku-5-5', content: [{ type: 'text', text: JSON.stringify(out) }], stop_reason: 'end_turn', stop_sequence: null, usage }),
+});
+const found = (title, n, extra = {}) => ({ title, company: 'Umbrella', company_website: '', url: `https://jobs.example/r/${n}`, requisition_id: '', location: 'Remote', posted: '2026-12-15', workplace: 'remote', worldwide: true, countries: [], employment: 'full_time', paid: true, expired: false, description: 'Work from anywhere.', ...extra });
+
+journey('a visitor looks around Research without a key, then runs it with one: jobs per provider, nothing sent to Borderless (#281, #282)', async () => {
+  const { page, context, problems } = await app({ kv: RETURNING });
+  await page.locator('button.area', { hasText: 'Opportunities' }).click();
+  await page.locator('.research-open').click();
+  const r = page.getByRole('dialog', { name: 'Research' });
+  await r.getByText('Himalayas', { exact: true }).first().waitFor();
+  await r.getByText('Claude searches the job board.').waitFor();
+  assert.ok(await r.getByRole('button', { name: 'Run all now' }).isDisabled(), 'no key, no run');
+  await r.getByText(/also searches HiringCafe/).waitFor();
+  assert.equal(await r.getByText('Add an MCP server').count(), 0);
+  if (shots) { fs.mkdirSync(shots, { recursive: true }); await page.screenshot({ path: path.join(shots, 'research-look.png') }); }
+  await r.getByRole('button', { name: 'Add your Claude key' }).click();
+  await page.getByRole('dialog', { name: /Claude|Settings/ }).first().waitFor();
+
+  const v = await app({ kv: { ...RETURNING, settings: { keyMode: 'device', apiKey: 'sk-ant-test-0000' } } });
+  const posts = [], asked = [];
+  v.page.on('request', (q) => { if (q.url().startsWith(fx.base) && (q.method() === 'POST' || /research/.test(q.url()))) posts.push(`${q.method()} ${new URL(q.url()).pathname}`); });
+  let letGo; const held = new Promise((ok) => { letGo = ok; });
+  await v.context.route('https://api.anthropic.com/**', async (route) => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' } });
+    const b = route.request().postDataJSON();
+    asked.push(b);
+    if (/himalayas/.test(b.mcp_servers[0].url)) return route.fulfill(claudeSays({ jobs: [found('Support Lead', 1), found('Designer', 2), found('Office Manager', 3, { workplace: 'onsite', worldwide: false })] }));
+    await held;
+    return route.fulfill(claudeSays({ jobs: [found('Writer', 4)] }));
+  });
   await v.page.locator('button.area', { hasText: 'Opportunities' }).click();
-  assert.equal(await v.page.getByRole('button', { name: /HiringCafe/ }).count(), 0);
+  await v.page.locator('.research-open').click();
+  const d = v.page.getByRole('dialog', { name: 'Research' });
+  await d.getByRole('button', { name: 'Run all now' }).click();
+  const row = (id) => d.locator(`.rprog [data-provider="${id}"]`);
+  await row('himalayas').getByText('3 jobs found').waitFor();
+  await row('jobicy').getByText('searching…').waitFor();
+  await d.getByText('3 jobs so far · 1 of 2 providers done').waitFor();
+  if (shots) await v.page.screenshot({ path: path.join(shots, 'research-run.png') });
+  letGo();
+  await row('jobicy').getByText('1 job found · 1 kept').waitFor();
+  await row('himalayas').getByText('3 jobs found · 2 kept').waitFor();
+  await d.getByText('Last run · 4 jobs found').waitFor();
+  assert.equal(asked.length, 2);
+  assert.equal(asked[0].tools[0].default_config.enabled, false);
+  assert.deepEqual([...new Set(posts)], ['GET /research/research.js', 'GET /research/evaluate.js', 'GET /research/budget.js', 'GET /research/research-panels.js', 'GET /research/compat.js', 'GET /research/progress.js', 'GET /research/local.js', 'GET /api/research/public'].filter((x) => posts.includes(x)), 'the server was asked for code and the provider list only');
+  // Counted against the day's limit after a reload too.
+  await v.page.reload();
+  await v.page.locator('button.area', { hasText: 'Opportunities' }).click();
+  await v.page.locator('.research-open').click();
+  await d.locator('tr', { hasText: 'Himalayas' }).first().getByText('1/6').waitFor();
+  clean(problems); clean(v.problems);
 });
 
 journey('phone: look ahead, résumés and preferences work and fit (#255, #262, #267)', async () => {

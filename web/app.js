@@ -975,7 +975,7 @@ function createDesktopNav() {
         return chartsBtn;
       }
       if (area === 'applications') return [docs.button, stats.button, focus.button];
-      if (area === 'opportunities') return owner?.signedIn ? researchBtn : null;
+      if (area === 'opportunities') return researchBtn;
       return ai?.data.status === 'running' ? ai.bar : null;
     },
     notify: [helpMode.button, newJobs.button],
@@ -1018,38 +1018,45 @@ async function addSpend(usdAmount) {
 
 const motive = motivationLine();
 
-// Owner-only tools (#94, #95). The server sends web/owner/ files only to a signed-in owner, so
-// visitors never get the code. MCP research (HiringCafe and the other providers) lives there.
+// Research (#95): job boards searched through their MCP servers with your own Claude key. Open to
+// everyone (#282). The signed-in owner's runs go through the server, with every provider; a
+// visitor's stay in their browser, with the providers whose terms allow it (research/local.js).
 const ownerSlot = h('span', { class: 'owner-slot' });
 const ownerDialogs = h('div', { class: 'owner-dialogs' });
-let ownerLoading = null, researchError = '';
-/** Opens Research (HiringCafe and the other providers), loading it first if it is not there yet (#254). */
+let researchLoading = null, researchError = '';
+/** Opens Research, loading it first if it is not there yet (#254). */
 async function openResearch() {
-  await ownerTools();
+  await loadResearch();
   if (research) research.open();
-  else toast(researchError ? `Research could not load: ${researchError}` : 'Sign in as the owner to use Research.', { ms: 6000 });
+  else toast(`Research could not load: ${researchError || 'try again'}`, { ms: 6000 });
 }
-const researchBtn = h('button', { class: 'sg sm research-open', type: 'button', title: 'Search HiringCafe and other job search services from here, with your own Claude key', onclick: () => openResearch() }, '🔎 HiringCafe search');
-async function ownerTools() {
-  if (!owner?.signedIn) {
-    if (research) { research.stop(); research = null; ownerSlot.replaceChildren(); ownerDialogs.replaceChildren(); }
-    return;
-  }
-  if (research || !newJobs) return;
-  if (ownerLoading) return ownerLoading;
-  ownerLoading = import('./owner/research.js').then(({ createResearch }) => {
+const researchBtn = h('button', { class: 'sg sm research-open', type: 'button', title: 'Search more job boards through MCP, with your own Claude key. Look around without one.', onclick: () => openResearch() }, '🔎 Research');
+function dropResearch() { if (research) { research.stop(); research = null; ownerSlot.replaceChildren(); ownerDialogs.replaceChildren(); } }
+async function loadResearch() {
+  if (!newJobs) return;
+  if (researchLoading) await researchLoading;
+  const visitor = !owner?.signedIn;
+  if (research && research.visitor !== visitor) dropResearch(); // signed in or out since
+  if (research) return;
+  researchLoading = import('./research/research.js').then(({ createResearch }) => {
     researchError = '';
-    research = createResearch({ getKey: () => ai.apiKey, profile: () => ai.profile, newJobs, onSpend: addSpend, onCompanies: () => setTimeout(() => reloadPulse().catch(() => {}), 1500) });
-    ownerSlot.replaceChildren(research.button);
+    research = createResearch({ visitor, getKey: () => ai.apiKey, profile: () => ai.profile, newJobs, onSpend: addSpend, openKey: () => ai.openSettings('key'), onCompanies: () => setTimeout(() => reloadPulse().catch(() => {}), 1500) });
+    if (!visitor) ownerSlot.replaceChildren(research.button);
     ownerDialogs.replaceChildren(research.dialog);
     return research.init();
   }).catch((err) => {
     // Said out loud (#254): a tool that quietly fails to load looks as if it had been removed.
     if (research) { console.error('Research:', err); return; }
     researchError = err?.message || String(err);
-    ownerSlot.replaceChildren(h('button', { class: 'sg sm', type: 'button', title: researchError, onclick: () => openResearch() }, '🔎 Research did not load · Retry'));
-  }).finally(() => { ownerLoading = null; });
-  return ownerLoading;
+    if (!visitor) ownerSlot.replaceChildren(h('button', { class: 'sg sm', type: 'button', title: researchError, onclick: () => openResearch() }, '🔎 Research did not load · Retry'));
+  }).finally(() => { researchLoading = null; });
+  return researchLoading;
+}
+/** At start and when you sign in or out: loads Research for the owner, or for a visitor who set it to run by itself. */
+async function ownerTools() {
+  if (owner?.signedIn) return loadResearch();
+  if (research && !research.visitor) dropResearch();
+  if ((await store.get('kv', 'research').catch(() => null))?.on) return loadResearch();
 }
 /**
  * The mobile layout: same data, filters, watchlist, Claude layer and owner tools, in the same
