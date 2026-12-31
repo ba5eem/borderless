@@ -25,6 +25,7 @@ export function cleanSourceName(s) {
 export function sourceInfo(r) {
   const src = typeof r?.source === 'string' ? r.source : r?.source ? 'hiringcafe' : '';
   if (!src) return null;
+  if (src === 'you') return { name: 'Added by you', tip: 'An application you made elsewhere and entered yourself' };
   if (src === 'hiringcafe') return { name: 'HiringCafe', tip: 'Found on HiringCafe with your Claude key; not tracked by Borderless' };
   const id = src.startsWith('research:') ? src.slice(9) : src;
   const name = cleanSourceName(r.sourceName) ?? PRESET_NAMES[id] ?? FALLBACK;

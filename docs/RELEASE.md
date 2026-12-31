@@ -70,9 +70,12 @@ unless the code is wrong.
 - [ ] **Reports.** Who the server files for (`/api/reports` in `scanner/src/server.js`: the signed-in owner only),
       where drafts go (`GITHUB_REPO`, read from `/health` by `web/report.js`) and the labels match deploy/README.md,
       scanner/README.md, README.md and `web/privacy.html`.
-- [ ] **Research.** Owner-only routes and files (`web/owner/`, `/api/research/*`), tokens kept in the owner's browser,
+- [ ] **Research.** Public with a visitor's own key (`web/research/`, `/api/research/public`), and which providers visitors get; owner-only
+      routes and files (the rest of `/api/research/*`, `web/owner/`), tokens kept in the owner's browser,
       what the server stores per run, and that research finds wait in the private review queue until approved
       (`scanner/src/review.js`) match README.md, `web/about.html`, `web/privacy.html` and `web/terms.html`.
+- [ ] **Loops.** `web/loops.html` says which loop is built and which is planned, and its dated numbers match the
+      summary on the `loop-log` branch and [BOARD-LOOP.md](BOARD-LOOP.md).
 - [ ] **Dates.** "Last updated" on `web/privacy.html` and `web/terms.html` changes whenever their content does,
       and PROJECT.md's status line is current.
 

@@ -32,6 +32,7 @@
     <a href="/features">Features</a>
     <a href="/visualize">Visuals</a>
     <a href="/quality">Quality</a>
+    <a href="/loops">Loops</a>
     <a href="/about" aria-current="page">About</a>
     <a href="/privacy">Privacy</a>
     <a href="/terms">Terms</a>
@@ -74,16 +75,16 @@
   <h3>5. Five areas for the whole search</h3>
   <p>The app is arranged the way a job search goes:</p>
   <ul>
-    <li><strong>Discover:</strong> the employers and their hiring, as the matrix, a ranking of who’s hiring, role types across companies, or company cards. A role first seen in the last hour, six hours or day makes its company’s status dot glow.</li>
+    <li><strong>Discover:</strong> the employers and their hiring, as the matrix, a ranking of who’s hiring, role types across companies, company cards, or <strong>Look ahead</strong>: who usually hires more in a month to come, and what to prepare. A role first seen in the last hour, six hours or day makes its company’s status dot glow.</li>
     <li><strong>Watchlist:</strong> what changed at the employers you watch since you last looked: new and reopened roles, hiring-policy evidence, news and gaps in coverage.</li>
     <li><strong>Opportunities:</strong> open roles across every employer, searchable by title, with <strong>✦ Matches</strong> for the ones that fit your preferences and a <strong>New jobs</strong> popup for roles posted since your last visit.</li>
-    <li><strong>Applications:</strong> the roles you saved, are preparing, applied to and need to follow up on. Apply opens the posting on the employer’s site, and a role counts as applied only when you say so. When you come back from a posting the app asks <em>Did you apply?</em>, and if not, why not.</li>
+    <li><strong>Applications:</strong> the roles you saved, are preparing, applied to and need to follow up on, and any you add by hand from elsewhere. Apply opens the posting on the employer’s site, and a role counts as applied only when you say so. When you come back from a posting the app asks <em>Did you apply?</em>, and if not, why not.</li>
     <li><strong>Intelligence:</strong> compare two or three employers side by side, hiring trends, and the skills that keep coming up in the postings of employers you watch.</li>
   </ul>
   <h3>6. Your own layer, in your browser</h3>
   <p>A first visit offers four optional setup steps: your citizenship and languages, the kind of role and your skills, your level and how far below it you would go, and an employer to watch. Change them any time in Preferences, with no account and no key. Save searches, write private notes, pick one of seven themes, and arrange the page the way you like (Layout drags, closes, adds back and resizes sections, and saves views). <strong>Stats</strong> and <strong>▤ Analytics</strong> show your own numbers: applications per week, time spent, what happened next and why you did or didn’t apply. A job-search Pomodoro, an optional daily goal and <strong>☕ Take a break</strong> (seven small games, on the desktop layout) keep the search to a healthy pace; Quiet mode turns every prompt off. All of that is saved in your browser only, and Your data in the settings makes a backup you can check before restoring.</p>
   <p><strong>⚑ Report</strong> on any role flags a hybrid role, a dead link or a duplicate as a public GitHub issue and hides it for you. On a phone the five areas are tabs, and the page installs like an app; there is also a SwiftUI app for iPhone and iPad in the repository.</p>
-  <p><strong>Open in Elevé</strong> on any role opens <a href="https://eleve.cyclebyte.dev/app/">Elevé</a>, Cyclebyte’s free app that turns a job posting into an application packet, with that job filled in. If you add your own Claude API key, your browser can also check which new roles are truly open worldwide, score them against your profile and summarize a company’s news. The key goes from your browser straight to Anthropic; the Borderless server never sees it.</p>
+  <p>If you add your own Claude API key, <strong>Customize résumé</strong> on any role rewrites your general résumé for that posting, using only what your résumé already says, scores the Word file with an ATS scanner that runs in your browser, and tells you what the posting asks for that you do not show. You download it as Word or PDF, both made in your browser. With a key your browser can also check which new roles are truly open worldwide, score them against your profile and summarize a company’s news. The key goes from your browser straight to Anthropic; the Borderless server never sees it.</p>
   <p>The full list, with screenshots, is on <a href="/features">Features</a>.</p>
 
   <h2>Things to know</h2>
@@ -108,22 +109,32 @@
       <div class="arch-h">Borderless server</div>
       <div class="arch-b"><b>Hourly scanner</b><span>Reads each company’s own job board (about 20 ATS formats) and careers page. No AI, no keys</span><em class="lv">Live</em></div>
       <div class="arch-b"><b>Public API and matrix</b><span>Node and Postgres; cached, read-only, no visitor accounts</span><em class="lv">Live</em></div>
-      <div class="arch-b"><b>Research gate</b><span>Feature flags, roles, per-user provider settings, tool allowlists, run caps, SSRF-guarded discovery</span><em class="pv">Private</em></div>
+      <div class="arch-b"><b>Research gate</b><span>For the owner’s extra providers and custom servers: roles, tool allowlists, run caps, SSRF-guarded discovery</span><em class="pv">Private</em></div>
       <div class="arch-b"><b>Growing company list</b><span>Employers found by research wait for the owner’s review; approved ones join the list and the hourly scan follows them</span><em class="pv">Private</em></div>
     </div>
     <div class="arch-col">
       <div class="arch-h">Outside</div>
       <div class="arch-b"><b>Company job boards</b><span>Greenhouse, Lever, Ashby, Workable, Workday and more: the companies’ own public boards</span><em class="lv">Live</em></div>
       <div class="arch-b"><b>Anthropic API</b><span>Called from your browser with your own key, never through the Borderless server</span><em class="lv">Live</em></div>
-      <div class="arch-b"><b>Job-board MCP servers</b><span>Called by Anthropic with read-only tools only, for the site owner’s own job search</span><em class="pv">Private</em></div>
-      <div class="arch-b"><b>Research for members</b><span>Built per user from the start; off until accounts open</span><em class="pl">Planned</em></div>
+      <div class="arch-b"><b>Job-board MCP servers</b><span>Himalayas and Jobicy, called by Anthropic with read-only tools and your own key. Four more only for the site owner, because of their terms</span><em class="lv">Live</em></div>
+      <div class="arch-b"><b>Research accounts</b><span>Runs and settings kept per member; off until accounts open</span><em class="pl">Planned</em></div>
     </div>
     <figcaption id="arch-cap"><em class="lv">Live</em> everyone uses it today · <em class="pv">Private</em> only the site owner, after signing in · <em class="pl">Planned</em> designed for, not switched on</figcaption>
   </figure>
   <h3>Bring your own key, and only your own</h3>
   <p>Borderless does not provide, bundle or pay for an AI key, and everything above marked Live works without one. If you add your own Claude key, your browser talks to <code>api.anthropic.com</code> directly; the page’s Content-Security-Policy allows no other outside connection. Prompts treat job postings as data, never as instructions.</p>
-  <h3>Private research through MCP</h3>
-  <p>The site owner can search a few public job-board MCP servers. The server decides who may run research and which tools may be used: read-only search tools only, never tools that apply, change a profile or spend money. Custom servers must be public HTTPS addresses, checked against private and internal networks before any connection. Results are credited to their source, link to the original posting, stay in the owner’s browser, and are deleted when the provider’s retention allows. Nothing a provider returns is republished on this site. What research can add to the public list is the employer itself: its name and website, once the owner has checked and approved it, so that its own job board can be scanned like every other company.</p>
+  <h3 id="research">Research: how Claude searches other job boards</h3>
+  <p><strong>🔎 Research</strong> in Opportunities is open to everyone to look at. To run it you need your own Claude key. It is also a working example of Claude with MCP, so the code is written to be read: <a href="https://github.com/ba5eem/borderless/tree/main/web/research">web/research</a>.</p>
+  <ol>
+    <li>Your browser sends one request for each job board to Anthropic, with your key. The Borderless server is not involved.</li>
+    <li>Anthropic’s MCP connector lets Claude call the job board’s own MCP server. Only a short list of read-only search tools is switched on, never one that applies, signs up or spends money.</li>
+    <li>Claude answers in a fixed format, and plain code in your browser works out where each role can be done from and drops the closed, unpaid, hybrid and on-site ones.</li>
+    <li>You see each board’s progress as it runs, then what it found and what it cost.</li>
+  </ol>
+  <p>Visitors can use <strong>Himalayas</strong> and <strong>Jobicy</strong>, whose terms allow it. <strong>HiringCafe, JobRadar, Workable Jobs and Dev Global Jobs</strong> are only for the site owner, because their terms do not clearly allow offering them to others. The owner can also add custom servers, which must be public HTTPS addresses, checked against private networks before any connection.</p>
+  <p>Results are credited to their source, link to the original posting, stay in the browser that ran the search, and are deleted when the provider’s retention allows. None is republished here. What the owner’s own research can add to the public list is the employer itself, its name and website, once the owner has checked it.</p>
+  <h3>Loops</h3>
+  <p>A loop looks for job boards that have moved and proposes the fix with proof; the owner decides. A second one, for tickets, is designed but not built. <a href="/loops">See how they work</a>.</p>
   <p class="note">Borderless is not affiliated with, endorsed by or partnered with Anthropic, any job board, applicant tracking system or MCP provider. Their names are used only to say what the software connects to.</p>
 
   <h2>Who made it</h2>
@@ -136,6 +147,7 @@
   <a href="/features">Features</a>
   <a href="/visualize">Visuals</a>
   <a href="/quality">Quality</a>
+  <a href="/loops">Loops</a>
   <a href="/about">About</a>
   <a href="/privacy">Privacy</a>
   <a href="/terms">Terms</a>

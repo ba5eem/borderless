@@ -325,3 +325,36 @@ test('merging a backup merges the usage record, and doing it twice changes nothi
   assert.deepEqual(mergeUsage(null, file), file);
   assert.deepEqual(mergeUsage(here, undefined), here);
 });
+
+// ---------- #272 ----------
+test('drafts edited in two tabs are both kept, and clearing one leaves the other', async () => {
+  const [a, b] = [await tab('store.js'), await tab('store.js')];
+  const { saveDraft, MAX_DRAFTS } = await import('../../web/workspace.js');
+  const draft = (text, at) => ({ resume: { base: null, text }, cover: { base: null, text: '' }, at });
+  await a.get('kv', 'workspace'); await b.get('kv', 'workspace'); // both tabs have looked before either saves
+  await Promise.all([saveDraft(a, 'one', draft('from a', '2026-12-31T01:00:00Z')), saveDraft(b, 'two', draft('from b', '2026-12-31T01:00:01Z'))]);
+  await saveDraft(a, 'one', draft('from a, again', '2026-12-31T01:00:02Z'));
+  assert.equal(kv().get('workspace').one.resume.text, 'from a, again');
+  assert.equal(kv().get('workspace').two.resume.text, 'from b');
+  await saveDraft(a, 'one', null);
+  assert.deepEqual(Object.keys(kv().get('workspace')), ['two']);
+  // Only the newest are kept.
+  for (let i = 0; i < MAX_DRAFTS; i++) await saveDraft(a, `k${i}`, draft('x', `2026-12-31T02:00:${String(i).padStart(2, '0')}Z`));
+  assert.equal(Object.keys(kv().get('workspace')).length, MAX_DRAFTS);
+  assert.ok(!kv().get('workspace').two, 'the oldest goes first');
+  // A damaged value does not stop a save.
+  await a.put('kv', 'workspace', 'nonsense');
+  await saveDraft(a, 'one', draft('ok', '2026-12-31T03:00:00Z'));
+  assert.deepEqual(Object.keys(kv().get('workspace')), ['one']);
+});
+
+// ---------- #274 ----------
+test('Reset everything names the files and drafts it deletes', async () => {
+  const { RESETS } = await import('../../web/data-ui.js');
+  assert.match(RESETS, /résumés and cover letters/);
+  assert.match(RESETS, /“Work on it” drafts/);
+  const store = await tab('store.js');
+  for (const k of ['documents', 'docfile:1', 'workspace']) await store.put('kv', k, { x: 1 });
+  await store.clearAll();
+  for (const k of ['documents', 'docfile:1', 'workspace']) assert.equal(kv().has(k), false, k);
+});

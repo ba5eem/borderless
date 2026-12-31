@@ -15,6 +15,9 @@ async function snapshot() {
   return d;
 }
 
+/** What Reset everything deletes, for its two warnings (store.clearAll). */
+export const RESETS = 'watchlist, applications, saved roles and follow-ups, résumés and cover letters, “Work on it” drafts, stats, notes, profile and preferences, layout, saved views, saved searches, Focus settings, your Claude key and every Claude result';
+
 /**
  * The two settings sections. ctx: { apiKey(), getMine(), restoreKey(key, mode) }. Returns
  * { sections(clearResults), exportData }: sections() builds fresh elements each time the settings
@@ -113,7 +116,7 @@ export function createDataUI({ apiKey = () => '', getMine = () => null, restoreK
   }
 
   const resetAll = async () => {
-    if (!confirm('Delete everything Borderless keeps in this browser?\n\nWatchlist, applications, saved roles, follow-ups, stats, notes, profile and preferences, layout, saved views, saved searches, your Claude key and all Claude results will be gone from this browser. Other devices and the Borderless server are not touched. This cannot be undone.')) return;
+    if (!confirm(`Delete everything Borderless keeps in this browser?\n\n${RESETS[0].toUpperCase()}${RESETS.slice(1)} will be gone from this browser. Other devices and the Borderless server are not touched. This cannot be undone, so export a backup first if you may want any of it.`)) return;
     if (prompt('Type RESET to confirm.') !== 'RESET') return;
     await store.clearAll();
     location.reload();
@@ -127,7 +130,7 @@ export function createDataUI({ apiKey = () => '', getMine = () => null, restoreK
       h('section', null, h('h3', { class: 'h' }, 'Your data'), host),
       h('section', { class: 'danger' },
         h('h3', { class: 'h' }, 'Reset everything'),
-        h('p', { class: 'mut hint' }, 'Deletes everything Borderless keeps in this browser: watchlist, applications, saved roles and follow-ups, stats, notes, profile and preferences, layout, saved views, saved searches, Focus settings, your Claude key and every Claude result. Other open Borderless tabs reload empty.'),
+        h('p', { class: 'mut hint' }, `Deletes everything Borderless keeps in this browser: ${RESETS}. Other open Borderless tabs reload empty.`),
         h('p', { class: 'mut hint' }, 'It does not touch other browsers or devices, or anything on the Borderless server, and it does not sign the owner out (Admin → Sign out does that, and signing out keeps all of this).'),
         h('div', { class: 'row' },
           h('button', { class: 'sg', type: 'button', onclick: () => exportData(false) }, 'Export a backup first'),

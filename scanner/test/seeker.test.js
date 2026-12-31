@@ -16,6 +16,25 @@ test('citizenship is read however it is written, and one country is one country'
   assert.equal(countryLabel('new zealand'), 'New Zealand');
 });
 
+test('a country whose name has "and" in it stays one country (#271)', () => {
+  const of = (citizenship) => citizenOf({ citizenship });
+  assert.deepEqual(of('Bosnia and Herzegovina'), ['bosnia and herzegovina']);
+  assert.deepEqual(of('Trinidad and Tobago'), ['trinidad and tobago']);
+  assert.deepEqual(of('Antigua and Barbuda'), ['antigua and barbuda']);
+  assert.deepEqual(of('Saint Kitts and Nevis'), ['saint kitts and nevis']);
+  assert.deepEqual(of('São Tomé and Príncipe'), ['são tomé and príncipe']);
+  assert.deepEqual(of('Saint Vincent and the Grenadines'), ['saint vincent and the grenadines']);
+  // Other ways to write them.
+  assert.deepEqual(of('TRINIDAD & TOBAGO; St. Kitts and Nevis / Sao Tome and Principe'), ['trinidad and tobago', 'saint kitts and nevis', 'são tomé and príncipe']);
+  assert.deepEqual(of('Bosnia'), ['bosnia and herzegovina']);
+  // "and" between two countries still parts them.
+  assert.deepEqual(of('Canada and France'), ['canada', 'france']);
+  assert.deepEqual(of('Bosnia and Herzegovina and Canada'), ['bosnia and herzegovina', 'canada']);
+  assert.deepEqual(of('US and Trinidad and Tobago'), ['united states', 'trinidad and tobago']);
+  assert.equal(reachKind({ location: 'Remote, Europe' }, P({ citizenship: 'Bosnia and Herzegovina' })), 'home', 'its regions count');
+  assert.equal(reachKind({ location: 'Remote', limit: { where: 'Bosnia and Herzegovina' } }, P({ citizenship: 'Bosnia and Herzegovina' })), 'home');
+});
+
 test('a citizen with no fixed country: own countries fit, others do not, worldwide does', () => {
   const us = P({ citizenship: 'United States' });
   for (const r of ['United States', 'US', 'USA', 'North America']) assert.equal(eligibility(L(r), us), 'yes', r);

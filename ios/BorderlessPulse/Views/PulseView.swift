@@ -147,7 +147,7 @@ struct PulseView: View {
                 ForEach(Array(rows)) { c in
                     Button { store.open(c.id) } label: {
                         HStack(spacing: 10) {
-                            HStack(spacing: 8) { Glyph(c: c); Text(c.name).font(T.sans(14)).lineLimit(1) }.frame(maxWidth: .infinity, alignment: .leading).layoutPriority(1)
+                            HStack(spacing: 8) { Glyph(c: c); Text(c.name).font(T.sans(14)).lineLimit(1); StartupMark(c: c) }.frame(maxWidth: .infinity, alignment: .leading).layoutPriority(1)
                             TrackBar(fraction: Double(c.open ?? 0) / Double(mx), dim: c.tracked == "page").frame(maxWidth: .infinity)
                             Text(c.open.map(String.init) ?? "?").font(T.mono(13)).foregroundStyle(c.open == nil ? T.mut : T.fg).frame(width: 38, alignment: .trailing)
                             Text((c.new7 ?? 0) > 0 ? "+\(c.new7!)" : "").font(T.mono(11.5)).foregroundStyle(T.green2).frame(width: 30, alignment: .trailing)

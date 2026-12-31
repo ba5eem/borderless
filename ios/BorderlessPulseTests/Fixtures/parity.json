@@ -1,5 +1,5 @@
 {
- "note": "Cases both the web app (web/filters.js, web/categories.js) and the iOS app (Rules.swift, Categories.swift) must answer the same way. Checked by scanner/test/ios-parity.test.js and BorderlessPulseTests/ParityTests.swift.",
+ "note": "Cases both the web app (web/filters.js, web/seeker.js, web/startup.js, web/categories.js) and the iOS app (Rules.swift, Seeker.swift, Models.swift, Categories.swift) must answer the same way. Checked by scanner/test/ios-parity.test.js and BorderlessPulseTests/ParityTests.swift.",
  "reach": [
   {
    "location": "Remote",
@@ -7,7 +7,9 @@
    "limit": null,
    "livesIn": "",
    "regions": [],
-   "expect": "unstated"
+   "citizenship": "",
+   "expect": "unstated",
+   "eligible": "maybe"
   },
   {
    "location": "Worldwide",
@@ -15,7 +17,9 @@
    "limit": null,
    "livesIn": "",
    "regions": [],
-   "expect": "worldwide"
+   "citizenship": "",
+   "expect": "worldwide",
+   "eligible": "yes"
   },
   {
    "location": "Remote - Anywhere",
@@ -23,7 +27,9 @@
    "limit": null,
    "livesIn": "",
    "regions": [],
-   "expect": "worldwide"
+   "citizenship": "",
+   "expect": "worldwide",
+   "eligible": "yes"
   },
   {
    "location": "Dublin, Ireland",
@@ -31,7 +37,9 @@
    "limit": "Ireland",
    "livesIn": "",
    "regions": [],
-   "expect": "elsewhere"
+   "citizenship": "",
+   "expect": "elsewhere",
+   "eligible": "maybe"
   },
   {
    "location": "Bangalore, India",
@@ -39,7 +47,9 @@
    "limit": "India",
    "livesIn": "",
    "regions": [],
-   "expect": "elsewhere"
+   "citizenship": "",
+   "expect": "elsewhere",
+   "eligible": "maybe"
   },
   {
    "location": "Prague, Czech Republic",
@@ -47,7 +57,9 @@
    "limit": null,
    "livesIn": "",
    "regions": [],
-   "expect": "elsewhere"
+   "citizenship": "",
+   "expect": "elsewhere",
+   "eligible": "maybe"
   },
   {
    "location": "Remote (USA)",
@@ -55,7 +67,9 @@
    "limit": "United States",
    "livesIn": "",
    "regions": [],
-   "expect": "us"
+   "citizenship": "",
+   "expect": "us",
+   "eligible": "maybe"
   },
   {
    "location": "Remote US",
@@ -63,7 +77,9 @@
    "limit": "United States",
    "livesIn": "",
    "regions": [],
-   "expect": "us"
+   "citizenship": "",
+   "expect": "us",
+   "eligible": "maybe"
   },
   {
    "location": "Remote - North America",
@@ -71,7 +87,9 @@
    "limit": null,
    "livesIn": "",
    "regions": [],
-   "expect": "us"
+   "citizenship": "",
+   "expect": "us",
+   "eligible": "maybe"
   },
   {
    "location": "Canada / United States",
@@ -79,7 +97,9 @@
    "limit": "Canada, United States",
    "livesIn": "",
    "regions": [],
-   "expect": "us"
+   "citizenship": "",
+   "expect": "us",
+   "eligible": "maybe"
   },
   {
    "location": "Remote",
@@ -87,7 +107,9 @@
    "limit": "France",
    "livesIn": "",
    "regions": [],
-   "expect": "elsewhere"
+   "citizenship": "",
+   "expect": "elsewhere",
+   "eligible": "maybe"
   },
   {
    "location": "Worldwide",
@@ -95,7 +117,9 @@
    "limit": "Germany",
    "livesIn": "",
    "regions": [],
-   "expect": "elsewhere"
+   "citizenship": "",
+   "expect": "elsewhere",
+   "eligible": "yes"
   },
   {
    "location": "Hybrid",
@@ -103,7 +127,9 @@
    "limit": null,
    "livesIn": "",
    "regions": [],
-   "expect": "office"
+   "citizenship": "",
+   "expect": "office",
+   "eligible": "no"
   },
   {
    "location": "London (in-office)",
@@ -111,7 +137,9 @@
    "limit": null,
    "livesIn": "",
    "regions": [],
-   "expect": "office"
+   "citizenship": "",
+   "expect": "office",
+   "eligible": "no"
   },
   {
    "location": "Austin, TX",
@@ -119,7 +147,9 @@
    "limit": null,
    "livesIn": "",
    "regions": [],
-   "expect": "office"
+   "citizenship": "",
+   "expect": "office",
+   "eligible": "no"
   },
   {
    "location": "Remote, Philippines",
@@ -127,7 +157,9 @@
    "limit": "Philippines",
    "livesIn": "Philippines",
    "regions": [],
-   "expect": "home"
+   "citizenship": "",
+   "expect": "home",
+   "eligible": "yes"
   },
   {
    "location": "Remote - APAC",
@@ -135,7 +167,9 @@
    "limit": null,
    "livesIn": "Philippines",
    "regions": [],
-   "expect": "home"
+   "citizenship": "",
+   "expect": "home",
+   "eligible": "yes"
   },
   {
    "location": "Remote - APAC",
@@ -143,7 +177,9 @@
    "limit": null,
    "livesIn": "",
    "regions": [],
-   "expect": "elsewhere"
+   "citizenship": "",
+   "expect": "elsewhere",
+   "eligible": "maybe"
   },
   {
    "location": "Remote - EMEA",
@@ -151,7 +187,9 @@
    "limit": null,
    "livesIn": "Germany",
    "regions": [],
-   "expect": "home"
+   "citizenship": "",
+   "expect": "home",
+   "eligible": "yes"
   },
   {
    "location": "Remote - Europe",
@@ -159,7 +197,9 @@
    "limit": null,
    "livesIn": "Philippines",
    "regions": [],
-   "expect": "elsewhere"
+   "citizenship": "",
+   "expect": "elsewhere",
+   "eligible": "no"
   },
   {
    "location": "Remote (US)",
@@ -167,7 +207,9 @@
    "limit": "United States",
    "livesIn": "United States",
    "regions": [],
-   "expect": "home"
+   "citizenship": "",
+   "expect": "home",
+   "eligible": "no"
   },
   {
    "location": "Remote, Philippines",
@@ -175,7 +217,9 @@
    "limit": "Philippines",
    "livesIn": "Germany",
    "regions": [],
-   "expect": "elsewhere"
+   "citizenship": "",
+   "expect": "elsewhere",
+   "eligible": "no"
   },
   {
    "location": "Worldwide except Russia",
@@ -183,7 +227,9 @@
    "limit": null,
    "livesIn": "Philippines",
    "regions": [],
-   "expect": "worldwide"
+   "citizenship": "",
+   "expect": "worldwide",
+   "eligible": "yes"
   },
   {
    "location": "Anywhere except United States",
@@ -191,7 +237,9 @@
    "limit": null,
    "livesIn": "United States",
    "regions": [],
-   "expect": "elsewhere"
+   "citizenship": "",
+   "expect": "elsewhere",
+   "eligible": "no"
   },
   {
    "location": "Anywhere except United States",
@@ -199,7 +247,9 @@
    "limit": null,
    "livesIn": "Philippines",
    "regions": [],
-   "expect": "worldwide"
+   "citizenship": "",
+   "expect": "worldwide",
+   "eligible": "yes"
   },
   {
    "location": "Remote - Worldwide (excluding Philippines)",
@@ -207,7 +257,9 @@
    "limit": null,
    "livesIn": "Philippines",
    "regions": [],
-   "expect": "elsewhere"
+   "citizenship": "",
+   "expect": "elsewhere",
+   "eligible": "no"
   },
   {
    "location": "Remote - Worldwide (excluding Philippines)",
@@ -215,7 +267,9 @@
    "limit": null,
    "livesIn": "Germany",
    "regions": [],
-   "expect": "worldwide"
+   "citizenship": "",
+   "expect": "worldwide",
+   "eligible": "yes"
   },
   {
    "location": "Global, not in India",
@@ -223,7 +277,9 @@
    "limit": null,
    "livesIn": "India",
    "regions": [],
-   "expect": "elsewhere"
+   "citizenship": "",
+   "expect": "elsewhere",
+   "eligible": "no"
   },
   {
    "location": "Distributed",
@@ -231,7 +287,9 @@
    "limit": null,
    "livesIn": "",
    "regions": [],
-   "expect": "unstated"
+   "citizenship": "",
+   "expect": "unstated",
+   "eligible": "maybe"
   },
   {
    "location": "",
@@ -239,7 +297,9 @@
    "limit": null,
    "livesIn": "",
    "regions": [],
-   "expect": "unstated"
+   "citizenship": "",
+   "expect": "unstated",
+   "eligible": "maybe"
   },
   {
    "location": "Remote",
@@ -249,7 +309,9 @@
    "regions": [
     "latam"
    ],
-   "expect": "home"
+   "citizenship": "",
+   "expect": "home",
+   "eligible": "maybe"
   },
   {
    "location": "Remote, Australia",
@@ -259,7 +321,1265 @@
    "regions": [
     "asia pacific"
    ],
-   "expect": "elsewhere"
+   "citizenship": "",
+   "expect": "elsewhere",
+   "eligible": "no"
+  },
+  {
+   "location": "Remote (US)",
+   "workplace": "remote",
+   "limit": "United States",
+   "livesIn": "",
+   "regions": [],
+   "citizenship": "US",
+   "expect": "home",
+   "eligible": "yes"
+  },
+  {
+   "location": "Remote - North America",
+   "workplace": "remote",
+   "limit": null,
+   "livesIn": "",
+   "regions": [],
+   "citizenship": "American",
+   "expect": "home",
+   "eligible": "yes"
+  },
+  {
+   "location": "Remote - Europe",
+   "workplace": "remote",
+   "limit": null,
+   "livesIn": "",
+   "regions": [],
+   "citizenship": "US, Ireland",
+   "expect": "home",
+   "eligible": "yes"
+  },
+  {
+   "location": "Remote (US)",
+   "workplace": "remote",
+   "limit": "United States",
+   "livesIn": "",
+   "regions": [],
+   "citizenship": "Ireland",
+   "expect": "us",
+   "eligible": "no"
+  },
+  {
+   "location": "Remote (US)",
+   "workplace": "remote",
+   "limit": "United States",
+   "livesIn": "Philippines",
+   "regions": [],
+   "citizenship": "United States",
+   "expect": "home",
+   "eligible": "maybe"
+  },
+  {
+   "location": "Remote, Philippines",
+   "workplace": "remote",
+   "limit": "Philippines",
+   "livesIn": "Philippines",
+   "regions": [],
+   "citizenship": "United States",
+   "expect": "home",
+   "eligible": "yes"
+  },
+  {
+   "location": "Remote (UK)",
+   "workplace": "remote",
+   "limit": null,
+   "livesIn": "",
+   "regions": [],
+   "citizenship": "British",
+   "expect": "home",
+   "eligible": "yes"
+  },
+  {
+   "location": "Remote, Germany",
+   "workplace": "remote",
+   "limit": "Germany",
+   "livesIn": "Philippines",
+   "regions": [],
+   "citizenship": "United States",
+   "expect": "elsewhere",
+   "eligible": "no"
+  },
+  {
+   "location": "Anywhere except United States",
+   "workplace": "remote",
+   "limit": null,
+   "livesIn": "",
+   "regions": [],
+   "citizenship": "United States",
+   "expect": "elsewhere",
+   "eligible": "no"
+  },
+  {
+   "location": "Anywhere except United States",
+   "workplace": "remote",
+   "limit": null,
+   "livesIn": "Philippines",
+   "regions": [],
+   "citizenship": "United States",
+   "expect": "worldwide",
+   "eligible": "yes"
+  },
+  {
+   "location": "Anywhere except Philippines",
+   "workplace": "remote",
+   "limit": null,
+   "livesIn": "Philippines",
+   "regions": [],
+   "citizenship": "United States",
+   "expect": "elsewhere",
+   "eligible": "no"
+  },
+  {
+   "location": "Remote - EMEA",
+   "workplace": "remote",
+   "limit": null,
+   "livesIn": "",
+   "regions": [],
+   "citizenship": "Bosnia and Herzegovina",
+   "expect": "home",
+   "eligible": "yes"
+  },
+  {
+   "location": "Remote",
+   "workplace": "remote",
+   "limit": "Trinidad and Tobago",
+   "livesIn": "",
+   "regions": [],
+   "citizenship": "Trinidad & Tobago",
+   "expect": "home",
+   "eligible": "maybe"
+  }
+ ],
+ "shows": [
+  {
+   "citizenship": "",
+   "where": {},
+   "expect": [
+    "worldwide",
+    "office"
+   ]
+  },
+  {
+   "citizenship": "",
+   "where": {
+    "us": true
+   },
+   "expect": [
+    "worldwide",
+    "us",
+    "office"
+   ]
+  },
+  {
+   "citizenship": "",
+   "where": {
+    "home": true
+   },
+   "expect": [
+    "worldwide",
+    "home",
+    "office"
+   ]
+  },
+  {
+   "citizenship": "",
+   "where": {
+    "unstated": true
+   },
+   "expect": [
+    "worldwide",
+    "unstated",
+    "office"
+   ]
+  },
+  {
+   "citizenship": "",
+   "where": {
+    "mode": "anywhere"
+   },
+   "expect": [
+    "worldwide",
+    "unstated",
+    "us",
+    "home",
+    "elsewhere",
+    "office"
+   ]
+  },
+  {
+   "citizenship": "US",
+   "where": {},
+   "expect": [
+    "worldwide",
+    "office"
+   ]
+  },
+  {
+   "citizenship": "US",
+   "where": {
+    "us": true
+   },
+   "expect": [
+    "worldwide",
+    "us",
+    "home",
+    "office"
+   ]
+  },
+  {
+   "citizenship": "US",
+   "where": {
+    "home": true
+   },
+   "expect": [
+    "worldwide",
+    "home",
+    "office"
+   ]
+  },
+  {
+   "citizenship": "US",
+   "where": {
+    "unstated": true
+   },
+   "expect": [
+    "worldwide",
+    "unstated",
+    "office"
+   ]
+  },
+  {
+   "citizenship": "US",
+   "where": {
+    "mode": "anywhere"
+   },
+   "expect": [
+    "worldwide",
+    "unstated",
+    "us",
+    "home",
+    "elsewhere",
+    "office"
+   ]
+  },
+  {
+   "citizenship": "Ireland",
+   "where": {},
+   "expect": [
+    "worldwide",
+    "office"
+   ]
+  },
+  {
+   "citizenship": "Ireland",
+   "where": {
+    "us": true
+   },
+   "expect": [
+    "worldwide",
+    "us",
+    "office"
+   ]
+  },
+  {
+   "citizenship": "Ireland",
+   "where": {
+    "home": true
+   },
+   "expect": [
+    "worldwide",
+    "home",
+    "office"
+   ]
+  },
+  {
+   "citizenship": "Ireland",
+   "where": {
+    "unstated": true
+   },
+   "expect": [
+    "worldwide",
+    "unstated",
+    "office"
+   ]
+  },
+  {
+   "citizenship": "Ireland",
+   "where": {
+    "mode": "anywhere"
+   },
+   "expect": [
+    "worldwide",
+    "unstated",
+    "us",
+    "home",
+    "elsewhere",
+    "office"
+   ]
+  }
+ ],
+ "citizens": [
+  {
+   "citizenship": "",
+   "expect": []
+  },
+  {
+   "citizenship": "US, Ireland",
+   "expect": [
+    "united states",
+    "ireland"
+   ]
+  },
+  {
+   "citizenship": "american and u.s.a.",
+   "expect": [
+    "united states"
+   ]
+  },
+  {
+   "citizenship": "Canada and France",
+   "expect": [
+    "canada",
+    "france"
+   ]
+  },
+  {
+   "citizenship": "UK; UAE / the Philippines",
+   "expect": [
+    "united kingdom",
+    "united arab emirates",
+    "philippines"
+   ]
+  },
+  {
+   "citizenship": "Bosnia and Herzegovina",
+   "expect": [
+    "bosnia and herzegovina"
+   ]
+  },
+  {
+   "citizenship": "Trinidad and Tobago",
+   "expect": [
+    "trinidad and tobago"
+   ]
+  },
+  {
+   "citizenship": "Antigua and Barbuda",
+   "expect": [
+    "antigua and barbuda"
+   ]
+  },
+  {
+   "citizenship": "Saint Kitts and Nevis",
+   "expect": [
+    "saint kitts and nevis"
+   ]
+  },
+  {
+   "citizenship": "St. Kitts & Nevis, Sao Tome and Principe",
+   "expect": [
+    "saint kitts and nevis",
+    "são tomé and príncipe"
+   ]
+  },
+  {
+   "citizenship": "São Tomé and Príncipe",
+   "expect": [
+    "são tomé and príncipe"
+   ]
+  },
+  {
+   "citizenship": "Saint Vincent and the Grenadines and Canada",
+   "expect": [
+    "saint vincent and the grenadines",
+    "canada"
+   ]
+  },
+  {
+   "citizenship": "Finland and Iceland",
+   "expect": [
+    "finland",
+    "iceland"
+   ]
+  },
+  {
+   "citizenship": "Bosnia",
+   "expect": [
+    "bosnia and herzegovina"
+   ]
+  }
+ ],
+ "suited": [
+  {
+   "title": "Backend Engineer",
+   "languages": [],
+   "level": "mid",
+   "urgency": "",
+   "expect": null,
+   "passes": true
+  },
+  {
+   "title": "Backend Engineer",
+   "languages": [],
+   "level": "mid",
+   "urgency": "choosy",
+   "expect": null,
+   "passes": true
+  },
+  {
+   "title": "Backend Engineer",
+   "languages": [],
+   "level": "senior",
+   "urgency": "open",
+   "expect": null,
+   "passes": true
+  },
+  {
+   "title": "Backend Engineer",
+   "languages": [],
+   "level": "lead",
+   "urgency": "any",
+   "expect": null,
+   "passes": true
+  },
+  {
+   "title": "Backend Engineer",
+   "languages": [],
+   "level": "junior",
+   "urgency": "choosy",
+   "expect": null,
+   "passes": true
+  },
+  {
+   "title": "Backend Engineer",
+   "languages": [],
+   "level": "",
+   "urgency": "any",
+   "expect": null,
+   "passes": true
+  },
+  {
+   "title": "Backend Engineer",
+   "languages": [],
+   "level": "nonsense",
+   "urgency": "",
+   "expect": null,
+   "passes": true
+  },
+  {
+   "title": "Junior Developer",
+   "languages": [],
+   "level": "mid",
+   "urgency": "",
+   "expect": null,
+   "passes": true
+  },
+  {
+   "title": "Junior Developer",
+   "languages": [],
+   "level": "mid",
+   "urgency": "choosy",
+   "expect": "level",
+   "passes": false
+  },
+  {
+   "title": "Junior Developer",
+   "languages": [],
+   "level": "senior",
+   "urgency": "open",
+   "expect": "level",
+   "passes": false
+  },
+  {
+   "title": "Junior Developer",
+   "languages": [],
+   "level": "lead",
+   "urgency": "any",
+   "expect": null,
+   "passes": true
+  },
+  {
+   "title": "Junior Developer",
+   "languages": [],
+   "level": "junior",
+   "urgency": "choosy",
+   "expect": null,
+   "passes": true
+  },
+  {
+   "title": "Junior Developer",
+   "languages": [],
+   "level": "",
+   "urgency": "any",
+   "expect": null,
+   "passes": true
+  },
+  {
+   "title": "Junior Developer",
+   "languages": [],
+   "level": "nonsense",
+   "urgency": "",
+   "expect": null,
+   "passes": true
+  },
+  {
+   "title": "Software Engineer II",
+   "languages": [],
+   "level": "mid",
+   "urgency": "",
+   "expect": null,
+   "passes": true
+  },
+  {
+   "title": "Software Engineer II",
+   "languages": [],
+   "level": "mid",
+   "urgency": "choosy",
+   "expect": null,
+   "passes": true
+  },
+  {
+   "title": "Software Engineer II",
+   "languages": [],
+   "level": "senior",
+   "urgency": "open",
+   "expect": null,
+   "passes": true
+  },
+  {
+   "title": "Software Engineer II",
+   "languages": [],
+   "level": "lead",
+   "urgency": "any",
+   "expect": null,
+   "passes": true
+  },
+  {
+   "title": "Software Engineer II",
+   "languages": [],
+   "level": "junior",
+   "urgency": "choosy",
+   "expect": null,
+   "passes": true
+  },
+  {
+   "title": "Software Engineer II",
+   "languages": [],
+   "level": "",
+   "urgency": "any",
+   "expect": null,
+   "passes": true
+  },
+  {
+   "title": "Software Engineer II",
+   "languages": [],
+   "level": "nonsense",
+   "urgency": "",
+   "expect": null,
+   "passes": true
+  },
+  {
+   "title": "Senior Engineer",
+   "languages": [],
+   "level": "mid",
+   "urgency": "",
+   "expect": null,
+   "passes": true
+  },
+  {
+   "title": "Senior Engineer",
+   "languages": [],
+   "level": "mid",
+   "urgency": "choosy",
+   "expect": null,
+   "passes": true
+  },
+  {
+   "title": "Senior Engineer",
+   "languages": [],
+   "level": "senior",
+   "urgency": "open",
+   "expect": null,
+   "passes": true
+  },
+  {
+   "title": "Senior Engineer",
+   "languages": [],
+   "level": "lead",
+   "urgency": "any",
+   "expect": null,
+   "passes": true
+  },
+  {
+   "title": "Senior Engineer",
+   "languages": [],
+   "level": "junior",
+   "urgency": "choosy",
+   "expect": "level",
+   "passes": false
+  },
+  {
+   "title": "Senior Engineer",
+   "languages": [],
+   "level": "",
+   "urgency": "any",
+   "expect": null,
+   "passes": true
+  },
+  {
+   "title": "Senior Engineer",
+   "languages": [],
+   "level": "nonsense",
+   "urgency": "",
+   "expect": null,
+   "passes": true
+  },
+  {
+   "title": "Sr. Engineer",
+   "languages": [],
+   "level": "mid",
+   "urgency": "",
+   "expect": null,
+   "passes": true
+  },
+  {
+   "title": "Sr. Engineer",
+   "languages": [],
+   "level": "mid",
+   "urgency": "choosy",
+   "expect": null,
+   "passes": true
+  },
+  {
+   "title": "Sr. Engineer",
+   "languages": [],
+   "level": "senior",
+   "urgency": "open",
+   "expect": null,
+   "passes": true
+  },
+  {
+   "title": "Sr. Engineer",
+   "languages": [],
+   "level": "lead",
+   "urgency": "any",
+   "expect": null,
+   "passes": true
+  },
+  {
+   "title": "Sr. Engineer",
+   "languages": [],
+   "level": "junior",
+   "urgency": "choosy",
+   "expect": "level",
+   "passes": false
+  },
+  {
+   "title": "Sr. Engineer",
+   "languages": [],
+   "level": "",
+   "urgency": "any",
+   "expect": null,
+   "passes": true
+  },
+  {
+   "title": "Sr. Engineer",
+   "languages": [],
+   "level": "nonsense",
+   "urgency": "",
+   "expect": null,
+   "passes": true
+  },
+  {
+   "title": "Engineer III",
+   "languages": [],
+   "level": "mid",
+   "urgency": "",
+   "expect": null,
+   "passes": true
+  },
+  {
+   "title": "Engineer III",
+   "languages": [],
+   "level": "mid",
+   "urgency": "choosy",
+   "expect": null,
+   "passes": true
+  },
+  {
+   "title": "Engineer III",
+   "languages": [],
+   "level": "senior",
+   "urgency": "open",
+   "expect": null,
+   "passes": true
+  },
+  {
+   "title": "Engineer III",
+   "languages": [],
+   "level": "lead",
+   "urgency": "any",
+   "expect": null,
+   "passes": true
+  },
+  {
+   "title": "Engineer III",
+   "languages": [],
+   "level": "junior",
+   "urgency": "choosy",
+   "expect": "level",
+   "passes": false
+  },
+  {
+   "title": "Engineer III",
+   "languages": [],
+   "level": "",
+   "urgency": "any",
+   "expect": null,
+   "passes": true
+  },
+  {
+   "title": "Engineer III",
+   "languages": [],
+   "level": "nonsense",
+   "urgency": "",
+   "expect": null,
+   "passes": true
+  },
+  {
+   "title": "Staff Engineer",
+   "languages": [],
+   "level": "mid",
+   "urgency": "",
+   "expect": "level",
+   "passes": false
+  },
+  {
+   "title": "Staff Engineer",
+   "languages": [],
+   "level": "mid",
+   "urgency": "choosy",
+   "expect": "level",
+   "passes": false
+  },
+  {
+   "title": "Staff Engineer",
+   "languages": [],
+   "level": "senior",
+   "urgency": "open",
+   "expect": null,
+   "passes": true
+  },
+  {
+   "title": "Staff Engineer",
+   "languages": [],
+   "level": "lead",
+   "urgency": "any",
+   "expect": null,
+   "passes": true
+  },
+  {
+   "title": "Staff Engineer",
+   "languages": [],
+   "level": "junior",
+   "urgency": "choosy",
+   "expect": "level",
+   "passes": false
+  },
+  {
+   "title": "Staff Engineer",
+   "languages": [],
+   "level": "",
+   "urgency": "any",
+   "expect": null,
+   "passes": true
+  },
+  {
+   "title": "Staff Engineer",
+   "languages": [],
+   "level": "nonsense",
+   "urgency": "",
+   "expect": null,
+   "passes": true
+  },
+  {
+   "title": "Engineering Manager",
+   "languages": [],
+   "level": "mid",
+   "urgency": "",
+   "expect": "level",
+   "passes": false
+  },
+  {
+   "title": "Engineering Manager",
+   "languages": [],
+   "level": "mid",
+   "urgency": "choosy",
+   "expect": "level",
+   "passes": false
+  },
+  {
+   "title": "Engineering Manager",
+   "languages": [],
+   "level": "senior",
+   "urgency": "open",
+   "expect": null,
+   "passes": true
+  },
+  {
+   "title": "Engineering Manager",
+   "languages": [],
+   "level": "lead",
+   "urgency": "any",
+   "expect": null,
+   "passes": true
+  },
+  {
+   "title": "Engineering Manager",
+   "languages": [],
+   "level": "junior",
+   "urgency": "choosy",
+   "expect": "level",
+   "passes": false
+  },
+  {
+   "title": "Engineering Manager",
+   "languages": [],
+   "level": "",
+   "urgency": "any",
+   "expect": null,
+   "passes": true
+  },
+  {
+   "title": "Engineering Manager",
+   "languages": [],
+   "level": "nonsense",
+   "urgency": "",
+   "expect": null,
+   "passes": true
+  },
+  {
+   "title": "Head of Product",
+   "languages": [],
+   "level": "mid",
+   "urgency": "",
+   "expect": "level",
+   "passes": false
+  },
+  {
+   "title": "Head of Product",
+   "languages": [],
+   "level": "mid",
+   "urgency": "choosy",
+   "expect": "level",
+   "passes": false
+  },
+  {
+   "title": "Head of Product",
+   "languages": [],
+   "level": "senior",
+   "urgency": "open",
+   "expect": "level",
+   "passes": false
+  },
+  {
+   "title": "Head of Product",
+   "languages": [],
+   "level": "lead",
+   "urgency": "any",
+   "expect": null,
+   "passes": true
+  },
+  {
+   "title": "Head of Product",
+   "languages": [],
+   "level": "junior",
+   "urgency": "choosy",
+   "expect": "level",
+   "passes": false
+  },
+  {
+   "title": "Head of Product",
+   "languages": [],
+   "level": "",
+   "urgency": "any",
+   "expect": null,
+   "passes": true
+  },
+  {
+   "title": "Head of Product",
+   "languages": [],
+   "level": "nonsense",
+   "urgency": "",
+   "expect": null,
+   "passes": true
+  },
+  {
+   "title": "VP Sales",
+   "languages": [],
+   "level": "mid",
+   "urgency": "",
+   "expect": "level",
+   "passes": false
+  },
+  {
+   "title": "VP Sales",
+   "languages": [],
+   "level": "mid",
+   "urgency": "choosy",
+   "expect": "level",
+   "passes": false
+  },
+  {
+   "title": "VP Sales",
+   "languages": [],
+   "level": "senior",
+   "urgency": "open",
+   "expect": "level",
+   "passes": false
+  },
+  {
+   "title": "VP Sales",
+   "languages": [],
+   "level": "lead",
+   "urgency": "any",
+   "expect": null,
+   "passes": true
+  },
+  {
+   "title": "VP Sales",
+   "languages": [],
+   "level": "junior",
+   "urgency": "choosy",
+   "expect": "level",
+   "passes": false
+  },
+  {
+   "title": "VP Sales",
+   "languages": [],
+   "level": "",
+   "urgency": "any",
+   "expect": null,
+   "passes": true
+  },
+  {
+   "title": "VP Sales",
+   "languages": [],
+   "level": "nonsense",
+   "urgency": "",
+   "expect": null,
+   "passes": true
+  },
+  {
+   "title": "Graduate Program",
+   "languages": [],
+   "level": "mid",
+   "urgency": "",
+   "expect": null,
+   "passes": true
+  },
+  {
+   "title": "Graduate Program",
+   "languages": [],
+   "level": "mid",
+   "urgency": "choosy",
+   "expect": "level",
+   "passes": false
+  },
+  {
+   "title": "Graduate Program",
+   "languages": [],
+   "level": "senior",
+   "urgency": "open",
+   "expect": "level",
+   "passes": false
+  },
+  {
+   "title": "Graduate Program",
+   "languages": [],
+   "level": "lead",
+   "urgency": "any",
+   "expect": null,
+   "passes": true
+  },
+  {
+   "title": "Graduate Program",
+   "languages": [],
+   "level": "junior",
+   "urgency": "choosy",
+   "expect": null,
+   "passes": true
+  },
+  {
+   "title": "Graduate Program",
+   "languages": [],
+   "level": "",
+   "urgency": "any",
+   "expect": null,
+   "passes": true
+  },
+  {
+   "title": "Graduate Program",
+   "languages": [],
+   "level": "nonsense",
+   "urgency": "",
+   "expect": null,
+   "passes": true
+  },
+  {
+   "title": "Data Intern",
+   "languages": [],
+   "level": "mid",
+   "urgency": "",
+   "expect": "level",
+   "passes": false
+  },
+  {
+   "title": "Data Intern",
+   "languages": [],
+   "level": "mid",
+   "urgency": "choosy",
+   "expect": "level",
+   "passes": false
+  },
+  {
+   "title": "Data Intern",
+   "languages": [],
+   "level": "senior",
+   "urgency": "open",
+   "expect": "level",
+   "passes": false
+  },
+  {
+   "title": "Data Intern",
+   "languages": [],
+   "level": "lead",
+   "urgency": "any",
+   "expect": null,
+   "passes": true
+  },
+  {
+   "title": "Data Intern",
+   "languages": [],
+   "level": "junior",
+   "urgency": "choosy",
+   "expect": "level",
+   "passes": false
+  },
+  {
+   "title": "Data Intern",
+   "languages": [],
+   "level": "",
+   "urgency": "any",
+   "expect": null,
+   "passes": true
+  },
+  {
+   "title": "Data Intern",
+   "languages": [],
+   "level": "nonsense",
+   "urgency": "",
+   "expect": null,
+   "passes": true
+  },
+  {
+   "title": "Mid-level Designer",
+   "languages": [],
+   "level": "mid",
+   "urgency": "",
+   "expect": null,
+   "passes": true
+  },
+  {
+   "title": "Mid-level Designer",
+   "languages": [],
+   "level": "mid",
+   "urgency": "choosy",
+   "expect": null,
+   "passes": true
+  },
+  {
+   "title": "Mid-level Designer",
+   "languages": [],
+   "level": "senior",
+   "urgency": "open",
+   "expect": null,
+   "passes": true
+  },
+  {
+   "title": "Mid-level Designer",
+   "languages": [],
+   "level": "lead",
+   "urgency": "any",
+   "expect": null,
+   "passes": true
+  },
+  {
+   "title": "Mid-level Designer",
+   "languages": [],
+   "level": "junior",
+   "urgency": "choosy",
+   "expect": null,
+   "passes": true
+  },
+  {
+   "title": "Mid-level Designer",
+   "languages": [],
+   "level": "",
+   "urgency": "any",
+   "expect": null,
+   "passes": true
+  },
+  {
+   "title": "Mid-level Designer",
+   "languages": [],
+   "level": "nonsense",
+   "urgency": "",
+   "expect": null,
+   "passes": true
+  },
+  {
+   "title": "Support Agent",
+   "languages": [
+    "english"
+   ],
+   "level": "",
+   "urgency": "",
+   "expect": null,
+   "passes": true
+  },
+  {
+   "title": "Support Agent (German-speaking)",
+   "languages": [],
+   "level": "",
+   "urgency": "",
+   "expect": null,
+   "passes": true
+  },
+  {
+   "title": "Support Agent (German-speaking)",
+   "languages": [
+    "english"
+   ],
+   "level": "",
+   "urgency": "",
+   "expect": "language",
+   "passes": false
+  },
+  {
+   "title": "Support, German & English",
+   "languages": [
+    "english"
+   ],
+   "level": "",
+   "urgency": "",
+   "expect": "language",
+   "passes": false
+  },
+  {
+   "title": "Support, German & English",
+   "languages": [
+    "English",
+    " german "
+   ],
+   "level": "",
+   "urgency": "",
+   "expect": null,
+   "passes": true
+  },
+  {
+   "title": "Support, French or Spanish",
+   "languages": [
+    "spanish"
+   ],
+   "level": "",
+   "urgency": "",
+   "expect": null,
+   "passes": true
+  },
+  {
+   "title": "Support, French/Spanish",
+   "languages": [
+    "english"
+   ],
+   "level": "",
+   "urgency": "",
+   "expect": "language",
+   "passes": false
+  },
+  {
+   "title": "Chinese Translator",
+   "languages": [
+    "mandarin"
+   ],
+   "level": "",
+   "urgency": "",
+   "expect": null,
+   "passes": true
+  },
+  {
+   "title": "Mandarin Tutor",
+   "languages": [
+    "chinese"
+   ],
+   "level": "",
+   "urgency": "",
+   "expect": null,
+   "passes": true
+  },
+  {
+   "title": "Tagalog Interpreter",
+   "languages": [
+    "filipino"
+   ],
+   "level": "",
+   "urgency": "",
+   "expect": null,
+   "passes": true
+  },
+  {
+   "title": "Senior Support (Dutch)",
+   "languages": [
+    "english"
+   ],
+   "level": "junior",
+   "urgency": "choosy",
+   "expect": "level",
+   "passes": false
+  }
+ ],
+ "startups": [
+  {
+   "startup": {},
+   "expect": "Startup"
+  },
+  {
+   "startup": {
+    "founded": 2021,
+    "stage": "Series B",
+    "team": "254 (LinkedIn); 230 (Built In)",
+    "detail": "x"
+   },
+   "expect": "Startup · founded 2021 · Series B · team of 254"
+  },
+  {
+   "startup": {
+    "team": "51-100"
+   },
+   "expect": "Startup · team of 51-100"
+  },
+  {
+   "startup": {
+    "founded": 2020,
+    "team": ""
+   },
+   "expect": "Startup · founded 2020"
   }
  ],
  "categories": [

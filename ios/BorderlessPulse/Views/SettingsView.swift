@@ -5,6 +5,7 @@ struct SettingsView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var stackText = ""
+    @State private var languageText = ""
     @State private var code = ""
     @State private var keyText = ""
     @State private var keyNote = ""
@@ -18,14 +19,29 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: 14) {
                 HStack { Lbl("Profile and settings"); Spacer(); Button { dismiss() } label: { Image(systemName: "xmark").frame(width: 40, height: 40) }.foregroundStyle(T.fg2).accessibilityLabel("Close") }
                 VStack(alignment: .leading, spacing: 6) {
-                    Lbl("You work from", small: true)
+                    Lbl("Citizenship", small: true)
+                    field(text(\.citizenship), "e.g. United States, or US, Ireland")
+                    Hint("The countries you are a citizen of, comma separated. Roles limited to other countries are marked as not open to you.")
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    Lbl("Country you are based in · optional", small: true)
                     TextField("", text: Binding(get: { store.mine.profile.livesIn }, set: { store.mine.profile.livesIn = $0 }), prompt: Text("Country").foregroundStyle(T.mut))
                         .font(T.sans(16)).padding(.horizontal, 10).frame(height: 44).background(T.bg).overlay(Rectangle().strokeBorder(T.line2))
                 }
                 VStack(alignment: .leading, spacing: 6) {
                     Lbl("Which roles to list", small: true)
                     WhereBar()
-                    Hint("Worldwide only lists roles open from anywhere. The + chips add US-only roles, roles limited to your country and roles that do not say where.")
+                    Hint("Worldwide only lists roles open from anywhere. The + chips add US-only roles, roles limited to your countries and roles that do not say where.")
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    Lbl("Languages you work in · comma separated", small: true)
+                    field($languageText, "english, spanish")
+                    Hint("A role whose title asks for another language is left out.")
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    Picker2(label: "Your level", value: text(\.level), options: [("", "Every level")] + Seeker.levels)
+                    Picker2(label: "How far from it", value: text(\.urgency), options: [("", "No preference")] + Seeker.urgencies)
+                    Hint("Only what a title says counts: a role that names no level always stays.")
                 }
                 VStack(alignment: .leading, spacing: 8) {
                     Lbl("Role types you want · none = every kind", small: true)
@@ -53,9 +69,17 @@ struct SettingsView: View {
             .padding(T.pad)
         }
         .background(T.panel)
-        .onAppear { stackText = profile.stack.joined(separator: ", ") }
+        .onAppear { stackText = profile.stack.joined(separator: ", "); languageText = profile.languages.joined(separator: ", ") }
+        .onChange(of: languageText) { _, v in
+            let l = v.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty }
+            if l != store.mine.profile.languages { store.mine.profile.languages = l }
+        }
         .task { await store.account.refresh() }
         .presentationDetents([.large])
+    }
+
+    private func text(_ part: WritableKeyPath<Profile, String>) -> Binding<String> {
+        Binding(get: { store.mine.profile[keyPath: part] }, set: { store.mine.profile[keyPath: part] = $0 })
     }
 
     private func field(_ text: Binding<String>, _ prompt: String, secure: Bool = false) -> some View {

@@ -3,8 +3,8 @@
   "generated_by": "scanner/src/cli.js enrich",
   "note": "culture: the company site's culture, values or about page. feeds: its RSS/Atom feeds. hq: headquarters from Wikidata (CC0).",
   "summary": {
-    "companies": 622,
-    "culture": 406,
+    "companies": 623,
+    "culture": 407,
     "feeds": 283,
     "hq": 224
   },
@@ -4428,6 +4428,11 @@
     },
     "tether": {
       "culture": null,
+      "feeds": [],
+      "hq": null
+    },
+    "the-agency-fund": {
+      "culture": "https://www.agency.fund/about",
       "feeds": [],
       "hq": null
     },

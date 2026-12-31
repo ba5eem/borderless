@@ -70,6 +70,7 @@ struct MatrixRow: View {
                 HStack(spacing: 6) {
                     Glyph(c: c)
                     Text(c.name).font(T.sans(13)).lineLimit(1).truncationMode(.tail)
+                    StartupMark(c: c)
                     if store.mine.watch.contains(c.id) { Text("★").font(.system(size: 10)).foregroundStyle(T.gold) }
                     if c.atsWarning { Text("▲").font(.system(size: 8)).foregroundStyle(T.gold) }
                 }
@@ -84,7 +85,7 @@ struct MatrixRow: View {
         .buttonStyle(RowPress())
         .foregroundStyle(T.fg)
         .overlay(alignment: .bottom) { Rectangle().fill(T.line3).frame(height: 1) }
-        .accessibilityLabel("\(c.name), \(statusLabel(c.status)), \(c.open.map { "\($0) open" } ?? "open roles unknown")")
+        .accessibilityLabel("\(c.name), \(statusLabel(c.status)), \(c.startup == nil ? "" : "startup, ")\(c.open.map { "\($0) open" } ?? "open roles unknown")")
     }
 }
 

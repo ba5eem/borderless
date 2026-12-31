@@ -48,7 +48,7 @@ struct MatchesView: View {
 
                 ForEach(rows) { r in JobCard(p: r.p, b: r.b) { posting = r.p } }
                 if store.rolesReady && rows.isEmpty {
-                    Text(m.candidates == 0 ? "No roles pass your title filters at the companies shown." : m.shown == 0 ? "No worldwide roles here yet. The + chips add US-only roles, roles limited to your country and roles that do not say where." : "No roles match these toggles.")
+                    Text(m.candidates == 0 ? "No roles pass your title filters at the companies shown." : m.shown == 0 ? "No worldwide roles here yet. The + chips add US-only roles, roles limited to your countries and roles that do not say where." : "No roles match these toggles.")
                         .font(T.sans(14)).foregroundStyle(T.mut).frame(maxWidth: .infinity).padding(28)
                 }
                 Hint("Dashed badges come from the location text only. With your Claude key, each posting’s full text is checked and scored against your profile.").padding(T.pad)
@@ -75,7 +75,7 @@ struct JobCard: View {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
                     Button { store.open(p.companies[0]) } label: {
-                        HStack(spacing: 6) { if let c { Glyph(c: c) }; Text(p.companies.compactMap { store.byId[$0]?.name }.joined(separator: " / ")).font(T.mono(11.5, .medium)).foregroundStyle(T.fg2).lineLimit(1) }
+                        HStack(spacing: 6) { if let c { Glyph(c: c) }; Text(p.companies.compactMap { store.byId[$0]?.name }.joined(separator: " / ")).font(T.mono(11.5, .medium)).foregroundStyle(T.fg2).lineLimit(1); if let c { StartupMark(c: c) } }
                             .frame(minHeight: 24)
                     }.buttonStyle(.plain)
                     Button(action: read) { Text(p.title).font(T.sans(15, .semibold)).foregroundStyle(T.fg).multilineTextAlignment(.leading) }.buttonStyle(.plain)

@@ -47,7 +47,7 @@
     },
     "counts": {
       "csv_rows": 574,
-      "unique_companies": 2386,
+      "unique_companies": 2387,
       "duplicate_rows_merged": 5,
       "worldwide_status": {
         "requires_verification": 182,
@@ -236602,6 +236602,108 @@
         "opportunity_score": null,
         "careers_url": "https://careers.theaccessgroup.com/",
         "website": "https://www.theaccessgroup.com/"
+      }
+    },
+    {
+      "id": "the-agency-fund",
+      "name": "The Agency Fund",
+      "aliases": [
+        "Agency Fund"
+      ],
+      "website": "https://www.agency.fund",
+      "additional_websites": [],
+      "industry": "nonprofit technology / international development",
+      "company_size": {
+        "raw": "22",
+        "band": "11-50",
+        "other_reported_values": [],
+        "source": "https://jobs.ashbyhq.com/The%20Agency%20Fund/2c3f45a2-b052-49bd-849b-97cc1b0ce227",
+        "verified": true
+      },
+      "recognition": {
+        "label": null,
+        "source": null,
+        "verified": false
+      },
+      "remote_model": {
+        "value": "fully_remote",
+        "source": "Borderless company research"
+      },
+      "worldwide_hiring": {
+        "status": "source_verified_worldwide",
+        "confidence": "high",
+        "basis": "Its job board says “Work from anywhere. We're fully remote and global” on a global role, checked on 2026-12-31. Some roles are limited to India, Asia-Pacific, Africa or South Asia; read the posting.",
+        "source_region": "worldwide",
+        "location_restriction_notes": [],
+        "source_last_updated": "2026-12-31",
+        "evidence_checked_on": "2026-12-31",
+        "borderless_verified_on": "2026-12-31",
+        "evidence": [
+          {
+            "url": "https://jobs.ashbyhq.com/The%20Agency%20Fund/098e3f01-22f9-4ac8-bf9c-24d6eae64bcb",
+            "source_name": "The Agency Fund's job board",
+            "source_type": "company_owned_page",
+            "region_text": "“US - San Francisco or Remote (global)”; “Work from anywhere. We're fully remote and global.”",
+            "source_updated_at": "2026-12-31",
+            "claim": "Hires remotely worldwide for its global roles; other roles name a region."
+          }
+        ]
+      },
+      "hires_us_citizens": {
+        "value": "Yes",
+        "source": "Borderless company research",
+        "verified": true
+      },
+      "careers": {
+        "careers_url": "https://www.agency.fund/careers",
+        "other_jobs_urls": [],
+        "ats": {
+          "platform": null,
+          "kind": "company_hosted_page",
+          "detected_from": "jobs_url_domain"
+        },
+        "ats_warning": false
+      },
+      "tech_stack": {
+        "values": [],
+        "source": null,
+        "verified": false
+      },
+      "intelligence": {
+        "engineering_blog": null,
+        "financial_health": null,
+        "growth_potential": null,
+        "headcount_trend": null,
+        "compensation": null,
+        "benefits_notes": null,
+        "hiring_score": null,
+        "open_jobs_count": null,
+        "last_jobs_scan": null,
+        "engineering_culture_links": [],
+        "product_releases": [],
+        "news": []
+      },
+      "data_quality_flags": [],
+      "source_records": [
+        {
+          "source": "Owner request",
+          "url": "https://www.agency.fund/careers"
+        }
+      ],
+      "added_via": "owner_request",
+      "us_citizen_research": {
+        "checked_on": "2026-12-31",
+        "source": "Borderless company research",
+        "status": "Verified",
+        "remote_scope": "Worldwide remote",
+        "us_citizens_accepted": "Yes",
+        "us_citizen_abroad_ok": "Yes",
+        "hiring_now": "currently hiring worldwide",
+        "hq_country": "US",
+        "industry": "nonprofit technology / international development",
+        "opportunity_score": null,
+        "careers_url": "https://www.agency.fund/careers",
+        "website": "https://www.agency.fund"
       }
     },
     {

@@ -101,8 +101,8 @@ const call = async (method, p, { body, cookie, origin = base, headers = {} } = {
 const lastCode = () => mail.at(-1)?.code;
 
 async function signIn() {
-  // Each test signs in afresh; keep under the five-codes-an-hour cap.
-  await db.query(`UPDATE login_codes SET created_at = now() - interval '2 hours'`);
+  // Each test signs in afresh, without waiting for the codes of the one before.
+  await db.query('DELETE FROM login_codes');
   await call('POST', '/api/auth/request', { body: { email: OWNER } });
   const r = await call('POST', '/api/auth/verify', { body: { email: OWNER, code: lastCode() } });
   assert.equal(r.status, 200);
@@ -179,12 +179,9 @@ test('every address gets the same reply; only the owner gets a code', { skip }, 
   assert.ok(rows.every((r) => !r.code_hash.includes(mail[0].code)), 'codes are stored hashed');
 });
 
-test('a code works once; five wrong tries cancel it; a new code replaces the old', { skip }, async () => {
-  await call('POST', '/api/auth/request', { body: { email: OWNER } });
-  const first = lastCode();
+test('a code works once; five wrong tries cancel it', { skip }, async () => {
   await call('POST', '/api/auth/request', { body: { email: OWNER } });
   const second = lastCode();
-  if (first !== second) assert.equal((await call('POST', '/api/auth/verify', { body: { email: OWNER, code: first } })).status, 400, 'replaced');
   assert.equal((await call('POST', '/api/auth/verify', { body: { email: 'someone@else.test', code: second } })).status, 400, 'wrong address');
   const ok = await call('POST', '/api/auth/verify', { body: { email: OWNER, code: second } });
   assert.equal(ok.status, 200);
@@ -199,16 +196,76 @@ test('a code works once; five wrong tries cancel it; a new code replaces the old
   assert.equal((await call('POST', '/api/auth/verify', { body: { email: OWNER, code: third } })).status, 400, 'cancelled after five wrong tries');
 });
 
-test('codes expire and are capped per hour', { skip }, async () => {
-  await call('POST', '/api/auth/request', { body: { email: OWNER } });
+const ago = (min) => db.query(`UPDATE login_codes SET created_at = created_at - make_interval(mins => $1), sent_at = sent_at - make_interval(mins => $1), expires_at = expires_at - make_interval(mins => $1)`, [min]);
+const ask = async () => { await call('POST', '/api/auth/request', { body: { email: OWNER } }); await new Promise((r) => setImmediate(r)); };
+const tryCode = async (code) => (await call('POST', '/api/auth/verify', { body: { email: OWNER, code } })).status;
+const wrongFor = (code) => String((Number(code) + 1) % 1_000_000).padStart(6, '0');
+
+test('codes expire', { skip }, async () => {
+  await db.query('DELETE FROM login_codes');
+  await ask();
   await db.query(`UPDATE login_codes SET expires_at = now() - interval '1 second'`);
-  assert.equal((await call('POST', '/api/auth/verify', { body: { email: OWNER, code: lastCode() } })).status, 400, 'expired');
-  await db.query(`UPDATE login_codes SET created_at = now() - interval '2 hours'`);
+  assert.equal(await tryCode(lastCode()), 400);
+});
+
+test('asking again and again cannot keep the owner out, or flood their inbox (#275)', { skip }, async () => {
+  await db.query('DELETE FROM login_codes');
   mail.length = 0;
-  for (let i = 0; i < 7; i++) await call('POST', '/api/auth/request', { body: { email: OWNER } });
-  await new Promise((r) => setImmediate(r));
-  assert.equal(mail.length, 5, 'at most five codes an hour');
-  await db.query(`UPDATE login_codes SET created_at = now() - interval '2 hours'`);
+  // Someone else asks once a minute for an hour.
+  for (let min = 0; min < 60; min++) {
+    for (let i = 0; i < 3; i++) await ask();
+    const { rows: [{ live }] } = await db.query('SELECT count(*)::int AS live FROM login_codes WHERE used_at IS NULL AND cancelled_at IS NULL AND expires_at > now()');
+    assert.equal(live, 1, `a code works at minute ${min}`);
+    await ago(1);
+  }
+  assert.ok(mail.length <= 12, `${mail.length} emails in an hour`);
+  // The newest email's code is good whoever asked for it, so the owner can sign in at any time.
+  await ask();
+  assert.equal(await tryCode(lastCode()), 200);
+});
+
+test('a code that still works is sent again, not replaced (#275)', { skip }, async () => {
+  await db.query('DELETE FROM login_codes');
+  mail.length = 0;
+  await ask(); await ask();
+  assert.equal(mail.length, 1, 'nothing new within a minute');
+  await ago(2); await ask();
+  assert.equal(mail.length, 2);
+  assert.equal(mail[1].code, mail[0].code);
+  await ago(9);
+  assert.equal(await tryCode(mail[0].code), 200, 'and has its ten minutes from the second email');
+  // After a sign-in the next request does not wait.
+  await ask();
+  assert.equal(mail.length, 3);
+});
+
+test('a server that restarted replaces the code it can no longer send again', { skip }, async () => {
+  await db.query('DELETE FROM login_codes');
+  await ask();
+  await ago(2);
+  const sent = [], restarted = createAuth(db, { ownerEmail: OWNER, mailer: async (m) => { sent.push(m.code); }, log: () => {} });
+  await (await restarted.requestCode(OWNER)).delivery;
+  assert.equal(sent.length, 1);
+  assert.equal(await tryCode(sent[0]), 200);
+});
+
+test('codes used up by wrong tries make the next one wait, never over 15 minutes (#275)', { skip }, async () => {
+  await db.query('DELETE FROM login_codes');
+  mail.length = 0;
+  let tries = 0;
+  for (let min = 0; min < 180; min++) {
+    const n = mail.length;
+    await ask();
+    if (mail.length > n) for (let i = 0; i < 5; i++) { assert.equal(await tryCode(wrongFor(lastCode())), 400); tries++; }
+    if (min === 59) assert.ok(tries <= 35, `${tries} guesses in the first hour`);
+    await ago(1);
+  }
+  assert.ok(tries <= 90, `${tries} guesses in three hours`);
+  await ago(15);
+  const n = mail.length;
+  await ask();
+  assert.equal(mail.length, n + 1, 'a new code after at most 15 minutes');
+  assert.equal(await tryCode(lastCode()), 200);
 });
 
 test('writes from other sites, without an origin, or not JSON are refused', { skip }, async () => {
@@ -370,16 +427,16 @@ test('invalid remove reason does not mutate DB, and removed companies reject res
   assert.equal((await call('POST', '/api/admin/companies/acme/restore', { cookie: c, body: {} })).status, 200);
 });
 
-test('concurrent requestCode() calls respect CODES_PER_HOUR atomically, and https rejects http origin', { skip }, async () => {
+test('concurrent requests send one code, and https rejects http origin', { skip }, async () => {
   const downgraded = await call('POST', '/api/auth/request', { body: { email: OWNER }, headers: { 'x-forwarded-proto': 'https' } });
   assert.equal(downgraded.status, 403, 'http:// origin refused when request arrived over https');
   await db.query('DELETE FROM login_codes');
   const beforeMail = mail.length;
   await Promise.all(Array.from({ length: 8 }, () => call('POST', '/api/auth/request', { body: { email: OWNER } })));
   await new Promise((r) => setTimeout(r, 50));
-  assert.equal(mail.length - beforeMail, 5, 'at most CODES_PER_HOUR emails sent under concurrency');
+  assert.equal(mail.length - beforeMail, 1, 'one email under concurrency');
   const { rows: [{ active }] } = await db.query('SELECT count(*)::int AS active FROM login_codes WHERE used_at IS NULL AND cancelled_at IS NULL');
-  assert.equal(active, 1, 'only the newest code remains active');
+  assert.equal(active, 1, 'one active code');
 });
 
 test('a re-check is refused while the same company is still scanning', { skip }, async () => {

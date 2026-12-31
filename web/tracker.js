@@ -6,7 +6,7 @@
 //   jobs:   { [key]: { key, id, title, company, companyName, url, cats, platform, source,
 //                      sourceName, sourceLabel, expiresAt, opened, prepAt, prepMs, appliedAt,
 //                      outcome, outcomeAt, events, savedAt, note, followUp, askAt } }
-//   opens:  [{ at, key, kind }]          kind: apply | read | eleve | link
+//   opens:  [{ at, key, kind }]          kind: apply | read | resume | link ('eleve' in older records)
 //   browse: { 'YYYY-MM-DD': seconds }
 //   applyFix: { at, keys, done, ordered } the one-time clean-up of marks made by clicking Apply
 //   usage:  { hours: { 'YYYY-MM-DDTHH': seconds }, sessions: [{ s, e }] (ms), feat: { [name]: n },
@@ -154,6 +154,9 @@ const normTitle = (s) => String(s ?? '').normalize('NFKC').toLowerCase().replace
 export const jobKey = (j) => (j.key ? j.key : j.id !== null && j.id !== undefined ? String(j.id)
   : j.url ? (j.sharedUrl ? `page:${j.company ?? ''}:${normTitle(j.title)}:${j.url}` : `url:${j.url}`) : `t:${j.company ?? ''}:${j.title ?? ''}`);
 
+/** The source of an application you entered yourself, made outside Borderless (#284). */
+export const MANUAL = 'you';
+
 const canonLink = (u) => { try { const x = new URL(u); x.hash = ''; for (const k of [...x.searchParams.keys()]) if (/^(utm_|ref$|source$|gh_src$|lever-source|fbclid|gclid)/i.test(k)) x.searchParams.delete(k); return x.toString().replace(/\/$/, '').toLowerCase(); } catch { return null; } };
 const squash = (s) => String(s ?? '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 /**
@@ -174,7 +177,8 @@ export function sameRoles(records) {
     if (co && t) { const k = `${co}|${t}`; (byName.get(k) ?? byName.set(k, []).get(k)).push(i); }
   });
   for (const ids of byName.values()) {
-    const ext = ids.filter((i) => records[i].source), nat = ids.filter((i) => !records[i].source);
+    // One you typed in yourself is its own application, even for a title you applied to before (#284).
+    const ext = ids.filter((i) => records[i].source && records[i].source !== MANUAL), nat = ids.filter((i) => !records[i].source);
     const anchor = nat[0] ?? ext[0];
     if (ids.length > 1 && ext.length) for (const i of ext) join(i, anchor);
   }
@@ -188,6 +192,9 @@ export function sameRoles(records) {
 export const hiddenByYou = (r) => !!(r?.reported || r?.hiddenAt);
 
 /** The local calendar day, YYYY-MM-DD, so "today" starts at midnight where you are. */
+export const isDay = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d ?? '') && Number.isFinite(Date.parse(`${d}T12:00:00`));
+/** Noon of a day you typed, where you are: far from midnight, so it stays that day. */
+const noonOf = (day) => new Date(`${day}T12:00:00`).toISOString();
 export const localDay = (t = new Date()) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const today = () => localDay();
 
@@ -358,6 +365,32 @@ export function createTracker() {
     }
     changed();
   }
+
+  /**
+   * An application made somewhere else, typed in by you (#284), or changes to one (with its key).
+   * f: { title, companyName, company?, url?, appliedOn?, outcome?, outcomeOn?, note? }; days are
+   * YYYY-MM-DD, and no day means you do not remember it. Returns its key.
+   */
+  function saveManual(f, key = null) {
+    const old = key ? T.jobs[key] : null;
+    const r = old?.source === MANUAL ? old : { key: `mine:${crypto.randomUUID()}`, prepMs: 0, source: MANUAL };
+    const text = (v, n) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
+    r.title = text(f.title, 200); r.companyName = text(f.companyName, 120);
+    if (!r.title || !r.companyName) throw new Error('Give the company and the job title.');
+    for (const [k, v] of [['company', f.company], ['url', f.url]]) if (v) r[k] = v; else delete r[k];
+    r.appliedAt = isDay(f.appliedOn) ? noonOf(f.appliedOn) : 'unknown';
+    const later = eventsOf(r).filter((e) => e.type !== 'submitted');
+    r.events = [{ type: 'submitted', at: r.appliedAt === 'unknown' ? null : r.appliedAt }, ...later];
+    if ((f.outcome ?? '') !== currentOutcome(later)) r.events = withOutcome(r.events, f.outcome ?? '', isDay(f.outcomeOn) ? noonOf(f.outcomeOn) : null);
+    T.jobs[r.key] = r;
+    mirror(r);
+    const note = String(f.note ?? '').slice(0, 4000);
+    if (note.trim()) r.note = note; else delete r.note;
+    changed();
+    return r.key;
+  }
+  /** Removes an application you entered yourself. */
+  function removeManual(key) { if (T.jobs[key]?.source === MANUAL) { delete T.jobs[key]; changed(); } }
 
   function setOutcome(key, outcome) {
     const r = T.jobs[key];
@@ -568,7 +601,7 @@ export function createTracker() {
   }
 
   return {
-    load, open, prep, setApplied, setOutcome, removeEvent, settleApplyFix, reviewApplyFix, setReported, setHidden, get, isHidden, isApplied, prepMs, forCompany, touch,
+    load, open, prep, setApplied, saveManual, removeManual, setOutcome, removeEvent, settleApplyFix, reviewApplyFix, setReported, setHidden, get, isHidden, isApplied, prepMs, forCompany, touch,
     setSaved, setNote, setDocs, forgetDoc, setFollowUp, followedUp, clearAsk, setDecision, restore, reread, flush, use, searched, viewCompany,
     onChange: (fn) => { listeners.add(fn); return () => listeners.delete(fn); },
     get data() { return T; },

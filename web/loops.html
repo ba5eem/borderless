@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Loops · Borderless</title>
+<meta name="description" content="What the two loops behind Borderless do: one finds job boards that moved, the other is designed to turn tickets into proven fixes. How they work, how they are kept in check and what they have done so far.">
+<link rel="canonical" href="https://borderless.cyclebyte.dev/loops">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Borderless">
+<meta property="og:title" content="Loops · Borderless">
+<meta property="og:description" content="What the two loops behind Borderless do: one finds job boards that moved, the other is designed to turn tickets into proven fixes. How they work, how they are kept in check and what they have done so far.">
+<meta property="og:url" content="https://borderless.cyclebyte.dev/loops">
+<meta property="og:image" content="https://borderless.cyclebyte.dev/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Borderless: which worldwide-hiring companies are hiring right now">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="icon" href="favicon-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preload" href="fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="pages.css">
+<link rel="stylesheet" href="themes.css">
+<script src="theme.js"></script>
+<script type="module" src="version.js"></script>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="/">BORDERLESS <span>PULSE</span></a>
+  <nav aria-label="Site">
+    <a href="/features">Features</a>
+    <a href="/visualize">Visuals</a>
+    <a href="/quality">Quality</a>
+    <a href="/loops" aria-current="page">Loops</a>
+    <a href="/about">About</a>
+    <a href="/privacy">Privacy</a>
+    <a href="/terms">Terms</a>
+    <a href="https://github.com/ba5eem/borderless">Source</a>
+    <a class="open" href="/">Open the app</a>
+  </nav>
+</header>
+
+<main class="wide loops">
+  <section class="hero">
+    <p class="kicker">Loops</p>
+    <h1>Two loops that help keep Borderless right.</h1>
+    <p class="lede">A loop notices a problem, works on it, checks its own work, and asks a person before anything changes. What the person says makes the next round better. It runs behind the scenes: nothing here uses your data, and the app you use has no AI in it unless you add your own key.</p>
+  </section>
+
+  <p class="ring-ctl"><label><input type="checkbox" id="still"> Stop the moving dot</label></p>
+
+  <section class="loop" id="job-boards">
+    <div class="loop-h"><p class="kicker">Loop 1 · Job boards</p><em class="tag lv">Running</em></div>
+    <h2>Finds out where a company’s jobs went.</h2>
+    <p>Companies change the system they post jobs on. The old address stops answering, and their roles would quietly vanish from Borderless. This loop goes looking for the new one.</p>
+    <div class="loop-b">
+      <svg class="ring" viewBox="-215 -172 430 344" role="img" aria-labelledby="r1-t r1-d"><title id="r1-t">The job board loop</title><desc id="r1-d">Six steps in a circle: notice, gather, work, check, ask the owner, learn, and back to notice.</desc><circle class="track" r="112"/><path class="arrow" d="M-5-5 5 0-5 5" transform="translate(56.0 -97.0) rotate(30)"/><path class="arrow" d="M-5-5 5 0-5 5" transform="translate(112.0 0.0) rotate(90)"/><path class="arrow" d="M-5-5 5 0-5 5" transform="translate(56.0 97.0) rotate(150)"/><path class="arrow" d="M-5-5 5 0-5 5" transform="translate(-56.0 97.0) rotate(210)"/><path class="arrow" d="M-5-5 5 0-5 5" transform="translate(-112.0 0.0) rotate(270)"/><path class="arrow" d="M-5-5 5 0-5 5" transform="translate(-56.0 -97.0) rotate(330)"/><circle class="mover" r="6"/><g class="node n1" transform="translate(0.0 -112.0)"><circle r="19"/><text class="num" y="5">1</text></g><text class="lab" x="0.0" y="-141.0" text-anchor="middle">Notice</text><g class="node n2" transform="translate(97.0 -56.0)"><circle r="19"/><text class="num" y="5">2</text></g><text class="lab" x="124.0" y="-51.0" text-anchor="start">Gather</text><g class="node n3" transform="translate(97.0 56.0)"><circle r="19"/><text class="num" y="5">3</text></g><text class="lab" x="124.0" y="61.0" text-anchor="start">Work</text><g class="node n4" transform="translate(0.0 112.0)"><circle r="19"/><text class="num" y="5">4</text></g><text class="lab" x="0.0" y="154.0" text-anchor="middle">Check</text><g class="node you n5" transform="translate(-97.0 56.0)"><circle r="19"/><text class="num" y="5">5</text></g><text class="lab you" x="-124.0" y="61.0" text-anchor="end">Ask</text><g class="node n6" transform="translate(-97.0 -56.0)"><circle r="19"/><text class="num" y="5">6</text></g><text class="lab" x="-124.0" y="-51.0" text-anchor="end">Learn</text><text class="mid b" y="-10">Off switch</text><text class="mid" y="12">read before</text><text class="mid" y="30">every step</text></svg>
+      <ol>
+      <li><b>Notice.</b> Once a day, code reads the list of job boards that failed three times or more.</li>
+      <li><b>Gather.</b> Code tries the old board again. If it answers, or is only busy, the run ends there and costs nothing. If not, code reads the company’s own pages.</li>
+      <li><b>Work.</b> Claude reads all that, may look up a few more pages, and says: moved, not readable, gone, or unsure.</li>
+      <li><b>Check.</b> Claude’s word is not enough. Code needs its own proof that the new board is this company’s, and a test that fails without the fix and passes with it.</li>
+      <li class="you"><b>Ask.</b> The loop opens one draft for the owner. Only the owner can accept, change, reject or merge it.</li>
+      <li><b>Learn.</b> The answer goes into a public log. A rejected or changed answer stops new drafts until it has become a test the loop must pass.</li>
+      </ol>
+    </div>
+    <h3>What it has done so far</h3>
+    <p>By 2026-12-31 it had looked into 10 boards that stopped answering. One worked again, one was only busy, three companies’ boards were gone, three had moved to a system Borderless cannot read yet, and two had moved to a new board. For those two, the owner confirmed the new board by hand before a draft was opened; the first, PandaDoc’s, is merged. All of it, tests included, cost $0.93.</p>
+    <p class="note">Those numbers are a dated snapshot, on its first day. Every run is in the <a href="https://github.com/ba5eem/borderless/tree/loop-log">public log</a>, counted by code. The details are in <a href="https://github.com/ba5eem/borderless/blob/main/docs/BOARD-LOOP.md">how it works</a>.</p>
+  </section>
+
+  <section class="loop" id="tickets">
+    <div class="loop-h"><p class="kicker">Loop 2 · Tickets</p><em class="tag pl">Planned</em></div>
+    <h2>Turns a ticket into a fix with proof.</h2>
+    <p>The owner files a ticket from inside the app, by pointing at what is wrong. This loop is designed to pick it up and come back with either a proven fix or the reason it stopped. <strong>It is designed and approved, but not built, so it has no results to show.</strong></p>
+    <div class="loop-b rev">
+      <ol>
+      <li><b>Notice.</b> It takes the oldest ticket the owner filed, or a test that failed.</li>
+      <li><b>Gather.</b> Code collects the ticket, the recent changes and lessons from similar tickets.</li>
+      <li><b>Work.</b> Claude first writes a test that fails because of the problem, then the smallest change that makes it pass. No such test: it explains why and stops.</li>
+      <li><b>Check.</b> All the existing tests run again, and a second Claude looks for reasons to refuse.</li>
+      <li class="you"><b>Ask.</b> The owner gets a draft with the proof and the cost. The owner merges, or doesn’t.</li>
+      <li><b>Learn.</b> What the owner changes becomes a new test case for the loop.</li>
+      </ol>
+      <svg class="ring plan" viewBox="-215 -172 430 344" role="img" aria-labelledby="r2-t r2-d"><title id="r2-t">The ticket loop, planned</title><desc id="r2-d">The same six steps in a circle, drawn dashed because this loop is not built yet.</desc><circle class="track" r="112"/><path class="arrow" d="M-5-5 5 0-5 5" transform="translate(56.0 -97.0) rotate(30)"/><path class="arrow" d="M-5-5 5 0-5 5" transform="translate(112.0 0.0) rotate(90)"/><path class="arrow" d="M-5-5 5 0-5 5" transform="translate(56.0 97.0) rotate(150)"/><path class="arrow" d="M-5-5 5 0-5 5" transform="translate(-56.0 97.0) rotate(210)"/><path class="arrow" d="M-5-5 5 0-5 5" transform="translate(-112.0 0.0) rotate(270)"/><path class="arrow" d="M-5-5 5 0-5 5" transform="translate(-56.0 -97.0) rotate(330)"/><circle class="mover" r="6"/><g class="node n1" transform="translate(0.0 -112.0)"><circle r="19"/><text class="num" y="5">1</text></g><text class="lab" x="0.0" y="-141.0" text-anchor="middle">Notice</text><g class="node n2" transform="translate(97.0 -56.0)"><circle r="19"/><text class="num" y="5">2</text></g><text class="lab" x="124.0" y="-51.0" text-anchor="start">Gather</text><g class="node n3" transform="translate(97.0 56.0)"><circle r="19"/><text class="num" y="5">3</text></g><text class="lab" x="124.0" y="61.0" text-anchor="start">Work</text><g class="node n4" transform="translate(0.0 112.0)"><circle r="19"/><text class="num" y="5">4</text></g><text class="lab" x="0.0" y="154.0" text-anchor="middle">Check</text><g class="node you n5" transform="translate(-97.0 56.0)"><circle r="19"/><text class="num" y="5">5</text></g><text class="lab you" x="-124.0" y="61.0" text-anchor="end">Ask</text><g class="node n6" transform="translate(-97.0 -56.0)"><circle r="19"/><text class="num" y="5">6</text></g><text class="lab" x="-124.0" y="-51.0" text-anchor="end">Learn</text><text class="mid b" y="-10">Planned</text><text class="mid" y="12">designed,</text><text class="mid" y="30">not built yet</text></svg>
+    </div>
+    <h3>How tickets are handled today</h3>
+    <p>The same steps, started by hand. The owner files the ticket, now with a picture of the page, then asks Claude Code to work through the open ones. It fixes them, runs the tests and opens a draft, and the owner reviews and merges it. The <a href="https://github.com/ba5eem/borderless/blob/main/docs/superpowers/specs/2026-12-31-maintenance-loop-design.md">design</a> says what the loop would take over.</p>
+  </section>
+
+  <section class="loop">
+    <h2>How they help</h2>
+    <div class="fgrid three">
+      <div class="f"><h3>Fewer missing jobs</h3><p>When a company moves its jobs, somebody notices, and it can be put right in days, not whenever someone happens to look.</p></div>
+      <div class="f"><h3>Less guessing</h3><p>An answer without proof is not published. “Unsure” is a good answer, and the company keeps showing as unknown.</p></div>
+      <div class="f"><h3>Same mistake, once</h3><p>A correction becomes a test. The loop has to pass every one of them before it may propose changes again.</p></div>
+    </div>
+    <h2>What they may not do</h2>
+    <ul>
+      <li><strong>Change the site.</strong> They can only propose. Merging and deploying stay with a person.</li>
+      <li><strong>Keep going when told to stop.</strong> Each has an off switch, one GitHub issue that can be closed from a phone. If the switch cannot be read, the loop is off.</li>
+      <li><strong>Overspend.</strong> At most $3 a run and $30 a month, on the owner’s own key.</li>
+      <li><strong>Take orders from a web page.</strong> Pages are read as information only, and the part that reads them holds no keys and cannot write anywhere.</li>
+    </ul>
+  </section>
+</main>
+
+<footer class="foot">
+  <span>Borderless · free · no tracking · open source</span>
+  <a href="/features">Features</a>
+  <a href="/visualize">Visuals</a>
+  <a href="/quality">Quality</a>
+  <a href="/loops">Loops</a>
+  <a href="/about">About</a>
+  <a href="/privacy">Privacy</a>
+  <a href="/terms">Terms</a>
+  <a href="https://github.com/ba5eem/borderless">Source on GitHub</a>
+  <span class="by">Built by <a href="https://cyclebyte.dev">Cyclebyte</a> · <a href="https://baseem.dev">Hire me</a></span>
+  <span class="ver" data-version></span>
+</footer>
+</body>
+</html>
