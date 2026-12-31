@@ -3,12 +3,17 @@
   "generated_by": "scanner/src/cli.js enrich",
   "note": "culture: the company site's culture, values or about page. feeds: its RSS/Atom feeds. hq: headquarters from Wikidata (CC0).",
   "summary": {
-    "companies": 623,
-    "culture": 407,
-    "feeds": 283,
-    "hq": 224
+    "companies": 948,
+    "culture": 575,
+    "feeds": 381,
+    "hq": 288
   },
   "companies": {
+    "0x": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
+    },
     "10up": {
       "culture": "https://10up.com/about/",
       "feeds": [
@@ -42,6 +47,14 @@
     },
     "42-technologies": {
       "culture": "https://www.42technologies.com/about",
+      "feeds": [],
+      "hq": null
+    },
+    "6sense": {
+      "hq": null
+    },
+    "8returns": {
+      "culture": "https://www.8returns.com/about-us",
       "feeds": [],
       "hq": null
     },
@@ -97,9 +110,29 @@
         "wikidata": "Q4674765"
       }
     },
+    "acquill": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
+    },
     "adaption": {
       "culture": null,
       "feeds": [],
+      "hq": null
+    },
+    "adapty": {
+      "culture": "https://adapty.io/life-at-adapty/",
+      "feeds": [
+        "https://adapty.io/blog/feed/",
+        "https://adapty.io/blog/atom.xml"
+      ],
+      "hq": null
+    },
+    "addepto": {
+      "culture": "https://addepto.com/about/",
+      "feeds": [
+        "https://addepto.com/feed"
+      ],
       "hq": null
     },
     "aerovect": {
@@ -117,6 +150,11 @@
         "lon": -122.42,
         "wikidata": "Q65085822"
       }
+    },
+    "aftershock-media-group": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
     },
     "aha": {
       "culture": "https://www.aha.io/company/about",
@@ -144,6 +182,18 @@
         "wikidata": "Q107533769"
       }
     },
+    "aidin": {
+      "culture": "https://www.myaidin.com/about/",
+      "feeds": [
+        "https://www.myaidin.com/feed"
+      ],
+      "hq": null
+    },
+    "aios": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
+    },
     "airadvisor": {
       "hq": null,
       "feeds": [],
@@ -165,6 +215,22 @@
       "feeds": [],
       "hq": null
     },
+    "airtable": {
+      "culture": "https://www.airtable.com/about",
+      "feeds": [],
+      "hq": {
+        "city": "San Francisco",
+        "country": "United States",
+        "lat": 37.78,
+        "lon": -122.42,
+        "wikidata": "Q23016614"
+      }
+    },
+    "aisle-and-abroad": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
+    },
     "akka": {
       "culture": "https://akka.io/about-us?hsLang=en",
       "feeds": [
@@ -175,6 +241,25 @@
     "alchemi": {
       "culture": "https://alchemi.bio/company",
       "feeds": [],
+      "hq": null
+    },
+    "alias-intelligence": {
+      "culture": "https://www.aliasintelligence.com/about-us",
+      "feeds": [],
+      "hq": null
+    },
+    "alina-telehealth": {
+      "culture": "https://alinatelehealth.com/about",
+      "feeds": [
+        "https://alinatelehealth.com/feed/"
+      ],
+      "hq": null
+    },
+    "allium": {
+      "culture": "https://www.allium.so/about",
+      "feeds": [
+        "https://allium.so/blog/rss/"
+      ],
       "hq": null
     },
     "alorica": {
@@ -201,6 +286,13 @@
       "hq": null,
       "feeds": [],
       "culture": null
+    },
+    "alx-africa": {
+      "culture": "https://www.alxafrica.com/about/",
+      "feeds": [
+        "https://www.alxafrica.com/feed/"
+      ],
+      "hq": null
     },
     "ambaum": {
       "culture": "https://ambaum.com/about",
@@ -231,6 +323,11 @@
         "wikidata": "Q137916097"
       }
     },
+    "ancient-gaming": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
+    },
     "andela": {
       "culture": "https://www.andela.com/about",
       "feeds": [],
@@ -249,6 +346,11 @@
     },
     "animalz": {
       "culture": "https://www.animalz.co/about",
+      "feeds": [],
+      "hq": null
+    },
+    "anza": {
+      "culture": null,
       "feeds": [],
       "hq": null
     },
@@ -297,6 +399,24 @@
       ],
       "hq": null
     },
+    "aptos-labs": {
+      "culture": null,
+      "feeds": [],
+      "hq": {
+        "city": "Palo Alto",
+        "country": "United States",
+        "lat": 37.44,
+        "lon": -122.16,
+        "wikidata": "Q131417882"
+      }
+    },
+    "aragon": {
+      "culture": null,
+      "feeds": [
+        "https://www.aragon.org/blog/feed"
+      ],
+      "hq": null
+    },
     "argyle": {
       "culture": "https://www.argyle.com/about",
       "feeds": [],
@@ -306,6 +426,17 @@
       "culture": null,
       "feeds": [],
       "hq": null
+    },
+    "art-of-problem-solving": {
+      "culture": "https://artofproblemsolving.com/company/about",
+      "feeds": [],
+      "hq": {
+        "city": "San Diego",
+        "country": "United States",
+        "lat": 32.72,
+        "lon": -117.16,
+        "wikidata": "Q123384147"
+      }
     },
     "arthur-j-gallagher": {
       "culture": null,
@@ -339,6 +470,23 @@
       "feeds": [],
       "hq": null
     },
+    "askable": {
+      "culture": "https://www.askable.com/company/about",
+      "feeds": [],
+      "hq": null
+    },
+    "astro-pak": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
+    },
+    "asymmetric-research": {
+      "culture": "https://asymmetric.com/about/",
+      "feeds": [
+        "https://asymmetric.com/blog/rss.xml"
+      ],
+      "hq": null
+    },
     "atlassian": {
       "culture": "https://www.atlassian.com/company",
       "feeds": [
@@ -359,6 +507,11 @@
       ],
       "hq": null
     },
+    "atticus": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
+    },
     "audiense": {
       "culture": "https://www.audiense.com/about/",
       "feeds": [
@@ -368,6 +521,11 @@
     },
     "aula-education": {
       "culture": "https://www.aula.education/about",
+      "feeds": [],
+      "hq": null
+    },
+    "aurealis-studios": {
+      "culture": null,
       "feeds": [],
       "hq": null
     },
@@ -401,6 +559,13 @@
     "axelerant": {
       "culture": "https://www.axelerant.com/about",
       "feeds": [],
+      "hq": null
+    },
+    "axle-informatics": {
+      "culture": "https://axleinfo.com/about/",
+      "feeds": [
+        "https://axleinfo.com/feed/"
+      ],
       "hq": null
     },
     "bairesdev": {
@@ -522,12 +687,39 @@
       ],
       "hq": null
     },
+    "bettersource": {
+      "culture": "https://www.bettersource.com.au/about",
+      "feeds": [],
+      "hq": null
+    },
+    "beyondtrust": {
+      "hq": {
+        "city": "Phoenix",
+        "country": "United States",
+        "lat": 33.45,
+        "lon": -112.07,
+        "wikidata": "Q4899911"
+      }
+    },
     "bigdata-boutique": {
       "culture": "https://bigdataboutique.com/about-us",
       "feeds": [
         "https://bigdataboutique.com/blog/rss.xml"
       ],
       "hq": null
+    },
+    "bigpanda": {
+      "culture": "https://www.bigpanda.io/company/",
+      "feeds": [
+        "https://www.bigpanda.io/feed/"
+      ],
+      "hq": {
+        "city": "Palo Alto",
+        "country": "United States",
+        "lat": 37.44,
+        "lon": -122.16,
+        "wikidata": "Q23016661"
+      }
     },
     "binance": {
       "culture": null,
@@ -575,6 +767,16 @@
       ],
       "hq": null
     },
+    "blenderbox-inc": {
+      "culture": "https://blenderbox.com/about/",
+      "feeds": [],
+      "hq": null
+    },
+    "block-labs": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
+    },
     "block-square-cash-app": {
       "culture": null,
       "feeds": [],
@@ -585,6 +787,28 @@
         "lon": -122.42,
         "wikidata": "Q110778747"
       }
+    },
+    "blockchainspace": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
+    },
+    "blockrotate": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
+    },
+    "bnk-to-the-future": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
+    },
+    "bobtail": {
+      "culture": null,
+      "feeds": [
+        "https://www.bobtail.com/feed"
+      ],
+      "hq": null
     },
     "boldare": {
       "culture": "https://www.boldare.com/about/",
@@ -636,6 +860,13 @@
         "wikidata": "Q50391972"
       }
     },
+    "bridge-carbon": {
+      "culture": "https://bridgecarbon.com/about-us/",
+      "feeds": [
+        "https://bridgecarbon.com/feed/"
+      ],
+      "hq": null
+    },
     "broadwing": {
       "culture": "https://broadwing.io/who-we-are/",
       "feeds": [],
@@ -674,6 +905,29 @@
         "wikidata": "Q110644081"
       }
     },
+    "buoyant": {
+      "culture": null,
+      "feeds": [
+        "https://buoyant.io/blog/rss.xml"
+      ],
+      "hq": null
+    },
+    "bureau": {
+      "culture": "https://bureau.id/company",
+      "feeds": [],
+      "hq": null
+    },
+    "busuu": {
+      "culture": "https://www.busuu.com/en/about",
+      "feeds": [],
+      "hq": {
+        "city": "London",
+        "country": "United Kingdom",
+        "lat": 51.51,
+        "lon": -0.13,
+        "wikidata": "Q285798"
+      }
+    },
     "bybit": {
       "hq": null,
       "feeds": [],
@@ -688,6 +942,17 @@
         "lat": 40.45,
         "lon": -3.67,
         "wikidata": "Q26235033"
+      }
+    },
+    "cache-ventures": {
+      "culture": "https://cacheventures.com/about/",
+      "feeds": [],
+      "hq": {
+        "city": "Montebello",
+        "country": "United States",
+        "lat": 41.13,
+        "lon": -74.12,
+        "wikidata": "Q139285522"
       }
     },
     "cal-com": {
@@ -712,6 +977,13 @@
     "canals": {
       "culture": "https://www.canals.ai/about",
       "feeds": [],
+      "hq": null
+    },
+    "canny": {
+      "culture": "https://canny.io/about",
+      "feeds": [
+        "https://canny.io/blog/feed/"
+      ],
       "hq": null
     },
     "canonical": {
@@ -778,6 +1050,11 @@
       "feeds": [],
       "hq": null
     },
+    "careerswift": {
+      "culture": "https://careerswift.ai/manifesto",
+      "feeds": [],
+      "hq": null
+    },
     "caremessage": {
       "culture": "https://www.caremessage.org/about-us/",
       "feeds": [
@@ -796,6 +1073,29 @@
       "culture": "https://www.cartstack.com/about",
       "feeds": [],
       "hq": null
+    },
+    "catena-catena-labs": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
+    },
+    "censys": {
+      "culture": null,
+      "feeds": [
+        "https://censys.com/feed/"
+      ],
+      "hq": null
+    },
+    "certa": {
+      "culture": "https://www.certa.ai/about",
+      "feeds": [],
+      "hq": {
+        "city": "Saratoga",
+        "country": "United States",
+        "lat": 37.27,
+        "lon": -122.02,
+        "wikidata": "Q140036544"
+      }
     },
     "certik": {
       "culture": "https://www.certik.com/company/about",
@@ -846,6 +1146,26 @@
       "feeds": [],
       "hq": null
     },
+    "chiri": {
+      "culture": "https://chiri.ai/about",
+      "feeds": [
+        "https://chiri.ai/feeds/recent-updates.xml"
+      ],
+      "hq": null
+    },
+    "ci-games": {
+      "culture": null,
+      "feeds": [
+        "https://cigames.com/feed/"
+      ],
+      "hq": {
+        "city": "Warsaw",
+        "country": "Poland",
+        "lat": 52.23,
+        "lon": 21.01,
+        "wikidata": "Q2549114"
+      }
+    },
     "ci-t": {
       "culture": "https://ciandt.com/en/about-us",
       "feeds": [],
@@ -853,6 +1173,11 @@
     },
     "cigna": {
       "culture": "https://www.thecignagroup.com/our-leaders/our-culture-of-compliance",
+      "feeds": [],
+      "hq": null
+    },
+    "cinnamon": {
+      "culture": null,
       "feeds": [],
       "hq": null
     },
@@ -895,6 +1220,14 @@
     "clearer-io": {
       "culture": "https://www.clearer.io/about",
       "feeds": [],
+      "hq": null
+    },
+    "clerk": {
+      "culture": "https://clerk.com/company",
+      "feeds": [
+        "https://clerk.com/changelog/atom.xml",
+        "https://clerk.com/blog/atom.xml"
+      ],
       "hq": null
     },
     "clickup": {
@@ -964,6 +1297,33 @@
         "wikidata": "Q4778915"
       }
     },
+    "cloudless-labs": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
+    },
+    "cloudwalk": {
+      "culture": null,
+      "feeds": [],
+      "hq": {
+        "city": null,
+        "country": "People's Republic of China",
+        "lat": 35.84,
+        "lon": 103.45,
+        "wikidata": "Q129571859"
+      }
+    },
+    "clover-health": {
+      "culture": null,
+      "feeds": [],
+      "hq": {
+        "city": "Franklin",
+        "country": "United States",
+        "lat": 35.93,
+        "lon": -86.86,
+        "wikidata": "Q22079519"
+      }
+    },
     "clubhouse": {
       "culture": null,
       "feeds": [],
@@ -974,6 +1334,23 @@
         "lon": -122.42,
         "wikidata": "Q107101545"
       }
+    },
+    "clutch": {
+      "culture": "https://withclutch.com/company/about-us/",
+      "feeds": [
+        "https://withclutch.com/rss.xml"
+      ],
+      "hq": null
+    },
+    "co-star": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
+    },
+    "coalesce": {
+      "culture": "https://coalesce.io/company/",
+      "feeds": [],
+      "hq": null
     },
     "coalition-technologies": {
       "hq": null,
@@ -992,6 +1369,11 @@
         "lon": -122.42,
         "wikidata": "Q105666618"
       }
+    },
+    "cocient": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
     },
     "code-b-solutions": {
       "culture": "https://code-b.dev/about",
@@ -1034,6 +1416,13 @@
       "feeds": [],
       "hq": null
     },
+    "codex": {
+      "culture": "https://codex.xyz/about",
+      "feeds": [
+        "https://codex.xyz/feed.xml"
+      ],
+      "hq": null
+    },
     "cofense": {
       "culture": "https://cofense.com/about",
       "feeds": [
@@ -1074,6 +1463,11 @@
         "wikidata": "Q56251056"
       }
     },
+    "coinspaid": {
+      "culture": "https://coinspaid.com/about-us/",
+      "feeds": [],
+      "hq": null
+    },
     "collabora": {
       "culture": "https://www.collabora.com/about-us/",
       "feeds": [
@@ -1086,6 +1480,24 @@
         "lon": 0.12,
         "wikidata": "Q5145791"
       }
+    },
+    "collibra": {
+      "culture": "https://www.collibra.com/company/who-we-are",
+      "feeds": [
+        "https://www.collibra.com/feeds/blog.xml"
+      ],
+      "hq": {
+        "city": null,
+        "country": "Belgium",
+        "lat": 50.64,
+        "lon": 4.67,
+        "wikidata": "Q108073344"
+      }
+    },
+    "comograph": {
+      "culture": "https://comograph.com/about",
+      "feeds": [],
+      "hq": null
     },
     "compucorp": {
       "culture": "https://www.compuco.io/about-us",
@@ -1129,6 +1541,11 @@
         "https://constructor.com/blog/rss.xml"
       ]
     },
+    "contactlink-solutions-llc": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
+    },
     "contra": {
       "culture": null,
       "feeds": [],
@@ -1159,6 +1576,11 @@
       ],
       "hq": null
     },
+    "counterpart": {
+      "culture": "https://yourcounterpart.com/about",
+      "feeds": [],
+      "hq": null
+    },
     "coursera": {
       "culture": "https://www.coursera.org/about",
       "feeds": [],
@@ -1170,7 +1592,32 @@
         "wikidata": "Q499962"
       }
     },
+    "couthacts": {
+      "culture": "https://www.couthacts.com/about",
+      "feeds": [],
+      "hq": null
+    },
+    "covertswarm": {
+      "culture": "https://www.covertswarm.com/about",
+      "feeds": [
+        "https://www.covertswarm.com/feed"
+      ],
+      "hq": null
+    },
     "crazygames": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
+    },
+    "creative-fabrica": {
+      "hq": null
+    },
+    "creativelens-ai": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
+    },
+    "creativeworks": {
       "culture": null,
       "feeds": [],
       "hq": null
@@ -1187,9 +1634,25 @@
       "feeds": [],
       "hq": null
     },
+    "cribl": {
+      "culture": "https://cribl.io/about-us/",
+      "feeds": [
+        "https://cribl.io/feed"
+      ],
+      "hq": {
+        "city": null,
+        "country": "United States",
+        "lat": 39.83,
+        "lon": -98.58,
+        "wikidata": "Q125148774"
+      }
+    },
     "crossover": {
       "culture": "https://www.crossover.com/about",
       "feeds": [],
+      "hq": null
+    },
+    "crowdbotics": {
       "hq": null
     },
     "crowdstrike": {
@@ -1204,6 +1667,11 @@
         "lon": -122.04,
         "wikidata": "Q24890758"
       }
+    },
+    "cto-lunches": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
     },
     "cueup": {
       "culture": "https://cueup.io/about",
@@ -1228,11 +1696,26 @@
         "wikidata": "Q1043403"
       }
     },
+    "cyber-fund": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
+    },
+    "cyberatlas": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
+    },
     "cyble": {
       "culture": "https://cyble.com/about-us/",
       "feeds": [
         "https://cyble.com/feed/"
       ],
+      "hq": null
+    },
+    "dandy": {
+      "culture": null,
+      "feeds": [],
       "hq": null
     },
     "dappradar": {
@@ -1267,6 +1750,24 @@
       ],
       "hq": null
     },
+    "databento": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
+    },
+    "databricks": {
+      "culture": "https://www.databricks.com/company/about-us",
+      "feeds": [
+        "https://www.databricks.com/feed"
+      ],
+      "hq": {
+        "city": "San Francisco",
+        "country": "United States",
+        "lat": 37.78,
+        "lon": -122.42,
+        "wikidata": "Q18350420"
+      }
+    },
     "datadog": {
       "culture": null,
       "feeds": [
@@ -1279,6 +1780,16 @@
         "lon": -74.01,
         "wikidata": "Q16248637"
       }
+    },
+    "dataflow-security": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
+    },
+    "datamint": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
     },
     "datarobot": {
       "culture": "https://www.datarobot.com/about-us/",
@@ -1328,11 +1839,31 @@
         "wikidata": "Q5245832"
       }
     },
+    "deca-games": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
+    },
+    "decentraland": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
+    },
     "deel": {
       "culture": "https://www.deel.com/about/",
       "feeds": [
         "https://www.deel.com/feed"
       ],
+      "hq": null
+    },
+    "deeter-analytics": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
+    },
+    "defuse-labs": {
+      "culture": null,
+      "feeds": [],
       "hq": null
     },
     "deloitte": {
@@ -1344,6 +1875,17 @@
         "lat": 51.51,
         "lon": -0.13,
         "wikidata": "Q491748"
+      }
+    },
+    "descript": {
+      "culture": "https://www.descript.com/about",
+      "feeds": [],
+      "hq": {
+        "city": "San Francisco",
+        "country": "United States",
+        "lat": 37.78,
+        "lon": -122.42,
+        "wikidata": "Q132134653"
       }
     },
     "designcode": {
@@ -1384,6 +1926,11 @@
       "feeds": [],
       "hq": null
     },
+    "distribusion-technologies-gmbh": {
+      "culture": "https://www.distribusion.com/about-us",
+      "feeds": [],
+      "hq": null
+    },
     "dnsimple": {
       "culture": "https://dnsimple.com/about",
       "feeds": [
@@ -1397,6 +1944,19 @@
         "https://www.docker.com/feed/"
       ],
       "hq": null
+    },
+    "documo": {
+      "culture": "https://www.documo.com/about-us/",
+      "feeds": [
+        "https://www.documo.com/feed/"
+      ],
+      "hq": {
+        "city": "Wilmington",
+        "country": "United States",
+        "lat": 39.75,
+        "lon": -75.55,
+        "wikidata": "Q138794477"
+      }
     },
     "doist": {
       "culture": "https://www.todoist.com/handbook",
@@ -1482,6 +2042,40 @@
       "feeds": [],
       "hq": null
     },
+    "educate": {
+      "culture": "https://www.experienceeducate.org/about-us",
+      "feeds": [],
+      "hq": {
+        "city": null,
+        "country": "United States",
+        "lat": 39.83,
+        "lon": -98.58,
+        "wikidata": "Q132472316"
+      }
+    },
+    "effvision": {
+      "culture": "https://www.effvision.com/about/how-we-work/",
+      "feeds": [],
+      "hq": null
+    },
+    "egen": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
+    },
+    "eightx": {
+      "culture": "https://eightx.co/about",
+      "feeds": [
+        "https://eightx.co/blog/feed.xml"
+      ],
+      "hq": {
+        "city": null,
+        "country": "Canada",
+        "lat": 56,
+        "lon": -109,
+        "wikidata": "Q140181407"
+      }
+    },
     "elastic": {
       "culture": "https://www.elastic.co/about",
       "feeds": [
@@ -1493,6 +2087,24 @@
         "lat": 37.39,
         "lon": -122.04,
         "wikidata": "Q22074922"
+      }
+    },
+    "elation-health": {
+      "culture": "https://www.elationhealth.com/about-us/",
+      "feeds": [
+        "https://www.elationhealth.com/feed/"
+      ],
+      "hq": null
+    },
+    "electrify": {
+      "culture": "https://www.electrify.video/about-us",
+      "feeds": [],
+      "hq": {
+        "city": "London",
+        "country": "United Kingdom",
+        "lat": 51.51,
+        "lon": -0.13,
+        "wikidata": "Q139799174"
       }
     },
     "elevenlabs": {
@@ -1540,6 +2152,11 @@
         "wikidata": "Q5377734"
       }
     },
+    "enjoy-gaming": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
+    },
     "envato": {
       "hq": {
         "city": "Melbourne",
@@ -1550,6 +2167,9 @@
       },
       "feeds": [],
       "culture": null
+    },
+    "enveritas": {
+      "hq": null
     },
     "epam": {
       "hq": {
@@ -1588,6 +2208,16 @@
       "feeds": [],
       "hq": null
     },
+    "essence-of-email": {
+      "culture": "https://www.essenceofemail.com/about",
+      "feeds": [],
+      "hq": null
+    },
+    "ethena-labs": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
+    },
     "etsy": {
       "hq": {
         "city": "Dumbo",
@@ -1604,6 +2234,33 @@
       "feeds": [
         "https://evaboot.com/rss.xml"
       ],
+      "hq": null
+    },
+    "evb-elite-virtual-brokerage": {
+      "hq": null
+    },
+    "everpure": {
+      "culture": null,
+      "feeds": [],
+      "hq": {
+        "city": "Mountain View",
+        "country": "United States",
+        "lat": 37.4,
+        "lon": -122.08,
+        "wikidata": "Q7261135"
+      }
+    },
+    "evolve-digital-gmbh": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
+    },
+    "evolve-group": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
+    },
+    "evoplay": {
       "hq": null
     },
     "evrone": {
@@ -1677,6 +2334,14 @@
       ],
       "hq": null
     },
+    "federato": {
+      "culture": "https://www.federato.ai/about",
+      "feeds": [],
+      "hq": null
+    },
+    "fight-inequality-alliance": {
+      "hq": null
+    },
     "figma": {
       "culture": null,
       "feeds": [
@@ -1689,6 +2354,14 @@
         "lon": -122.42,
         "wikidata": "Q96186334"
       }
+    },
+    "figment": {
+      "hq": null
+    },
+    "filmless": {
+      "culture": "https://www.filmless.com/company",
+      "feeds": [],
+      "hq": null
     },
     "findify": {
       "culture": null,
@@ -1743,12 +2416,38 @@
       "feeds": [],
       "hq": null
     },
+    "fivetran": {
+      "culture": "https://www.fivetran.com/about",
+      "feeds": [
+        "https://www.fivetran.com/blog/rss.xml"
+      ],
+      "hq": {
+        "city": null,
+        "country": "United States",
+        "lat": 39.83,
+        "lon": -98.58,
+        "wikidata": "Q109827378"
+      }
+    },
     "fivexl": {
       "culture": null,
       "feeds": [
         "https://fivexl.io/index.xml"
       ],
       "hq": null
+    },
+    "flashbots": {
+      "culture": null,
+      "feeds": [
+        "https://www.flashbots.net/feed"
+      ],
+      "hq": {
+        "city": null,
+        "country": "Cayman Islands",
+        "lat": 19.5,
+        "lon": -80.5,
+        "wikidata": "Q141669265"
+      }
     },
     "fleetio": {
       "culture": "https://www.fleetio.com/about",
@@ -1775,6 +2474,11 @@
       "feeds": [],
       "hq": null
     },
+    "floowi": {
+      "culture": "https://floowitalent.com/our-story",
+      "feeds": [],
+      "hq": null
+    },
     "flowfuse": {
       "culture": "https://flowfuse.com/handbook/",
       "feeds": [
@@ -1795,6 +2499,19 @@
         "wikidata": "Q133943318"
       }
     },
+    "flying-bisons": {
+      "culture": null,
+      "feeds": [
+        "https://flyingbisons.com/rss/blog.xml?utm_source=rss&utm_medium=website&utm_campaign=rss"
+      ],
+      "hq": {
+        "city": null,
+        "country": "Poland",
+        "lat": 52,
+        "lon": 19,
+        "wikidata": "Q141951400"
+      }
+    },
     "focusnetworks": {
       "culture": null,
       "feeds": [],
@@ -1812,6 +2529,16 @@
       "feeds": [
         "https://www.folotop.com/feed/"
       ],
+      "hq": null
+    },
+    "forbright-bank": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
+    },
+    "formsort": {
+      "culture": null,
+      "feeds": [],
       "hq": null
     },
     "formstack": {
@@ -1851,6 +2578,30 @@
         "wikidata": "Q16992487"
       }
     },
+    "freestar": {
+      "culture": "https://freestar.com/who-we-are/",
+      "feeds": [
+        "https://freestar.com/feed"
+      ],
+      "hq": null
+    },
+    "fuel-fuel-labs": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
+    },
+    "fueled": {
+      "culture": "https://fueled.com/about/",
+      "feeds": [
+        "https://fueled.com/feed/"
+      ],
+      "hq": null
+    },
+    "fullpond": {
+      "culture": "https://www.fullpond.co/about",
+      "feeds": [],
+      "hq": null
+    },
     "functionize": {
       "culture": "https://www.functionize.com/company/manifesto",
       "feeds": [],
@@ -1875,12 +2626,32 @@
       ],
       "hq": null
     },
+    "fusionspan": {
+      "culture": "https://www.fusionspan.com/about/",
+      "feeds": [
+        "https://www.fusionspan.com/feed"
+      ],
+      "hq": null
+    },
     "futo": {
       "culture": "https://futo.tech/about",
       "feeds": [
         "https://futo.tech/blog/rss.xml"
       ],
       "hq": null
+    },
+    "future-of-life-institute-future-of-life-organizations": {
+      "culture": "https://futureoflife.org/about-us/",
+      "feeds": [
+        "https://futureoflife.org/feed"
+      ],
+      "hq": {
+        "city": "Brussels",
+        "country": "Belgium",
+        "lat": 50.84,
+        "lon": 4.37,
+        "wikidata": "Q18356657"
+      }
     },
     "futuresearch": {
       "culture": "https://futuresearch.ai/company/",
@@ -1889,6 +2660,11 @@
     },
     "g2i": {
       "culture": "https://www.g2i.co/about",
+      "feeds": [],
+      "hq": null
+    },
+    "gamurs-group": {
+      "culture": "https://gamurs.group/about",
       "feeds": [],
       "hq": null
     },
@@ -1918,6 +2694,13 @@
       ],
       "hq": null
     },
+    "gensyn": {
+      "culture": "https://www.gensyn.ai/about",
+      "feeds": [
+        "https://www.gensyn.ai/news/rss.xml"
+      ],
+      "hq": null
+    },
     "genuitec": {
       "culture": "https://www.genuitec.com/company/",
       "feeds": [
@@ -1937,6 +2720,11 @@
       "feeds": [
         "https://ghost.org/changelog/rss/"
       ],
+      "hq": null
+    },
+    "gigabrands": {
+      "culture": null,
+      "feeds": [],
       "hq": null
     },
     "github": {
@@ -1976,6 +2764,11 @@
         "wikidata": "Q5565603"
       }
     },
+    "glean": {
+      "culture": "https://www.glean.com/about/culture-and-values",
+      "feeds": [],
+      "hq": null
+    },
     "glenn-website-design": {
       "hq": null,
       "feeds": [],
@@ -2004,6 +2797,21 @@
       "feeds": [],
       "culture": null
     },
+    "gong": {
+      "culture": "https://www.gong.io/about",
+      "feeds": [
+        "https://www.gong.io/blog/rss.xml",
+        "https://www.gong.io/resources/rss.xml",
+        "https://www.gong.io/press/rss.xml"
+      ],
+      "hq": {
+        "city": "Ramat Gan",
+        "country": "Israel",
+        "lat": 32.07,
+        "lon": 34.82,
+        "wikidata": "Q109592043"
+      }
+    },
     "gradle": {
       "culture": "https://develocity.ai/about-us/",
       "feeds": [],
@@ -2019,6 +2827,13 @@
       "culture": null,
       "feeds": [
         "https://grafana.com/blog/index.xml"
+      ],
+      "hq": null
+    },
+    "gravity-forms": {
+      "culture": "https://www.gravityforms.com/about/",
+      "feeds": [
+        "https://www.gravityforms.com/feed/"
       ],
       "hq": null
     },
@@ -2047,9 +2862,62 @@
       ],
       "hq": null
     },
+    "grow-hack-scale": {
+      "culture": "https://growhackscale.com/",
+      "feeds": [],
+      "hq": null
+    },
+    "growe": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
+    },
+    "growe-talents": {
+      "culture": "https://growe.com/",
+      "feeds": [],
+      "hq": null
+    },
+    "growth-x": {
+      "culture": "https://growthx.ai/about",
+      "feeds": [],
+      "hq": null
+    },
+    "growthub": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
+    },
     "gruntwork": {
       "culture": "https://www.gruntwork.io/about",
       "feeds": [],
+      "hq": null
+    },
+    "gusto": {
+      "hq": {
+        "city": "San Francisco",
+        "country": "United States",
+        "lat": 37.78,
+        "lon": -122.42,
+        "wikidata": "Q20540697"
+      }
+    },
+    "halcyon": {
+      "culture": "https://www.halcyon.ai/our-story",
+      "feeds": [
+        "https://www.halcyon.ai/blog/rss.xml"
+      ],
+      "hq": null
+    },
+    "happyco": {
+      "culture": "https://happy.co/company",
+      "feeds": [],
+      "hq": null
+    },
+    "hard-rock-digital": {
+      "culture": null,
+      "feeds": [
+        "https://www.hardrockdigital.com/feed/"
+      ],
       "hq": null
     },
     "harvest": {
@@ -2084,8 +2952,16 @@
       ],
       "hq": null
     },
+    "headway-therapy": {
+      "hq": null
+    },
     "heap": {
       "culture": "https://www.heap.io/about",
+      "feeds": [],
+      "hq": null
+    },
+    "heard": {
+      "culture": "https://www.joinheard.com/about",
       "feeds": [],
       "hq": null
     },
@@ -2102,11 +2978,37 @@
         "wikidata": "Q29096441"
       }
     },
+    "hemonx": {
+      "hq": null
+    },
+    "herald": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
+    },
+    "hightouch": {
+      "culture": "https://hightouch.com/about",
+      "feeds": [
+        "https://docs.hightouch.com/changelog/rss.xml"
+      ],
+      "hq": null
+    },
+    "hillside-piers-ltd": {
+      "hq": null
+    },
+    "holywater": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
+    },
     "honeybadger": {
       "culture": "https://www.honeybadger.io/about/",
       "feeds": [
         "https://www.honeybadger.io/changelog/feed.xml"
       ],
+      "hq": null
+    },
+    "honor": {
       "hq": null
     },
     "hopper": {
@@ -2203,6 +3105,11 @@
       "feeds": [],
       "hq": null
     },
+    "hurra-com": {
+      "culture": "https://www.hurra.com/de/about",
+      "feeds": [],
+      "hq": null
+    },
     "ibm": {
       "hq": {
         "city": "Malmö",
@@ -2251,16 +3158,68 @@
         "wikidata": "Q5991444"
       }
     },
+    "igaming-idol": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
+    },
+    "indiekidz-gmbh": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
+    },
+    "inferact": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
+    },
+    "infomediji": {
+      "culture": null,
+      "feeds": [],
+      "hq": {
+        "city": "Ljubljana",
+        "country": "Slovenia",
+        "lat": 46.05,
+        "lon": 14.51,
+        "wikidata": "Q142342639"
+      }
+    },
     "injective-labs": {
       "culture": null,
       "feeds": [],
       "hq": null
+    },
+    "instacart": {
+      "culture": null,
+      "feeds": [],
+      "hq": {
+        "city": "San Francisco",
+        "country": "United States",
+        "lat": 37.78,
+        "lon": -122.42,
+        "wikidata": "Q22909236"
+      }
     },
     "instamobile": {
       "culture": null,
       "feeds": [
         "https://dopebase.com/blog/rss.xml",
         "https://dopebase.com/blog/atom.xml"
+      ],
+      "hq": null
+    },
+    "institute-of-free-technology": {
+      "culture": null,
+      "feeds": [
+        "https://free.technology/rss.xml",
+        "https://free.technology/atom.xml"
+      ],
+      "hq": null
+    },
+    "intento": {
+      "culture": null,
+      "feeds": [
+        "https://inten.to/feed/"
       ],
       "hq": null
     },
@@ -2311,10 +3270,22 @@
         "wikidata": "Q522617"
       }
     },
+    "invisible-technologies": {
+      "culture": "https://invisibletech.ai/how-we-work",
+      "feeds": [],
+      "hq": null
+    },
     "iohk": {
       "culture": "https://www.iog.io/about",
       "feeds": [
         "https://www.iog.io/feed.xml"
+      ],
+      "hq": null
+    },
+    "ionq": {
+      "culture": "https://ionq.com/company",
+      "feeds": [
+        "https://ionq.com/blog/rss.xml"
       ],
       "hq": null
     },
@@ -2328,6 +3299,11 @@
       "feeds": [
         "https://www.ironin.it/feed.xml"
       ],
+      "hq": null
+    },
+    "isfy": {
+      "culture": null,
+      "feeds": [],
       "hq": null
     },
     "iterative": {
@@ -2395,6 +3371,11 @@
       ],
       "hq": null
     },
+    "justworks": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
+    },
     "k-id": {
       "culture": "https://k-id.com/about",
       "feeds": [],
@@ -2406,8 +3387,24 @@
         "wikidata": "Q142239140"
       }
     },
+    "k2-space": {
+      "culture": "https://www.k2space.com/about",
+      "feeds": [],
+      "hq": {
+        "city": "Torrance",
+        "country": "United States",
+        "lat": 33.82,
+        "lon": -118.3,
+        "wikidata": "Q124658451"
+      }
+    },
     "kake": {
       "culture": null,
+      "feeds": [],
+      "hq": null
+    },
+    "kalepa": {
+      "culture": "https://kalepa.com/company",
       "feeds": [],
       "hq": null
     },
@@ -2416,6 +3413,16 @@
       "feeds": [
         "https://karat.com/feed"
       ],
+      "hq": null
+    },
+    "karmacheck": {
+      "culture": "https://www.karmacheck.com/about",
+      "feeds": [],
+      "hq": null
+    },
+    "keeper-security": {
+      "culture": "https://www.keepersecurity.com/company/about/",
+      "feeds": [],
       "hq": null
     },
     "kelly-services": {
@@ -2450,6 +3457,11 @@
         "wikidata": "Q139710325"
       }
     },
+    "keycard": {
+      "culture": "https://keycard.tech/about",
+      "feeds": [],
+      "hq": null
+    },
     "khan-academy": {
       "culture": null,
       "feeds": [],
@@ -2460,6 +3472,13 @@
         "lon": -122.04,
         "wikidata": "Q94887"
       }
+    },
+    "kimaru-talent": {
+      "culture": "https://kimarutalent.com/about-us/",
+      "feeds": [
+        "https://kimarutalent.com/feed/"
+      ],
+      "hq": null
     },
     "kinsta": {
       "culture": "https://kinsta.com/about-us/",
@@ -2533,8 +3552,42 @@
       ],
       "hq": null
     },
+    "lato": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
+    },
+    "lattice": {
+      "culture": "https://lattice.com/about",
+      "feeds": [],
+      "hq": {
+        "city": null,
+        "country": "United States",
+        "lat": 39.83,
+        "lon": -98.58,
+        "wikidata": "Q99939433"
+      }
+    },
     "launch-potato": {
       "culture": "https://launchpotato.com/our-story",
+      "feeds": [],
+      "hq": null
+    },
+    "launchdarkly": {
+      "culture": "https://launchdarkly.com/about-us/",
+      "feeds": [
+        "https://launchdarkly.com/blog/feed"
+      ],
+      "hq": {
+        "city": "Oakland",
+        "country": "United States",
+        "lat": 37.8,
+        "lon": -122.25,
+        "wikidata": "Q140599516"
+      }
+    },
+    "layer": {
+      "culture": "https://layer.ai/about",
       "feeds": [],
       "hq": null
     },
@@ -2543,6 +3596,11 @@
       "feeds": [
         "https://www.leadershipsuccess.co/blog/rss.xml"
       ],
+      "hq": null
+    },
+    "leadex-systems": {
+      "culture": "https://leadexsystems.com/about-us/",
+      "feeds": [],
       "hq": null
     },
     "leadiq": {
@@ -2557,10 +3615,27 @@
       ],
       "hq": null
     },
+    "lever-foundation": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
+    },
+    "lido": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
+    },
     "lifetime-value-company": {
       "culture": null,
       "feeds": [
         "https://www.ltvco.com/index.xml"
+      ],
+      "hq": null
+    },
+    "liftoff": {
+      "culture": "https://liftoff.ai/company/",
+      "feeds": [
+        "https://liftoff.ai/feed"
       ],
       "hq": null
     },
@@ -2599,6 +3674,16 @@
       ],
       "hq": null
     },
+    "linear-agency": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
+    },
+    "lingo-galaxy": {
+      "culture": "https://lingogalaxy.com/about-us/",
+      "feeds": [],
+      "hq": null
+    },
     "linux-foundation": {
       "culture": "https://www.linuxfoundation.org/about",
       "feeds": [
@@ -2628,6 +3713,11 @@
       "feeds": [
         "https://lionsher.com/feed/"
       ],
+      "hq": null
+    },
+    "little-chicken": {
+      "culture": null,
+      "feeds": [],
       "hq": null
     },
     "liveblocks": {
@@ -2672,6 +3762,18 @@
       "feeds": [],
       "hq": null
     },
+    "lokker": {
+      "culture": "https://lokker.com/about",
+      "feeds": [
+        "https://lokker.com/feed.xml"
+      ],
+      "hq": null
+    },
+    "loot-labs-inc": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
+    },
     "lorum": {
       "culture": "https://www.lorum.com/about",
       "feeds": [],
@@ -2683,6 +3785,18 @@
         "wikidata": "Q140338521"
       }
     },
+    "lower-street": {
+      "culture": "https://lowerstreet.co/about-us",
+      "feeds": [
+        "https://lowerstreet.co/blog/feed"
+      ],
+      "hq": null
+    },
+    "lucia-protocol": {
+      "culture": "https://www.luciaprotocol.com/company",
+      "feeds": [],
+      "hq": null
+    },
     "lullabot": {
       "hq": null,
       "feeds": [],
@@ -2690,6 +3804,18 @@
     },
     "lumenalta": {
       "culture": "https://lumenalta.com/about",
+      "feeds": [],
+      "hq": null
+    },
+    "lumos": {
+      "culture": "https://www.lumos.com/company/about",
+      "feeds": [
+        "https://www.lumos.com/blog/rss.xml"
+      ],
+      "hq": null
+    },
+    "luudo-llc": {
+      "culture": null,
       "feeds": [],
       "hq": null
     },
@@ -2709,10 +3835,22 @@
       "feeds": [],
       "hq": null
     },
+    "ma-earth": {
+      "culture": "https://maearth.com/about",
+      "feeds": [],
+      "hq": null
+    },
     "madewithlove": {
       "culture": "https://madewithlove.com/about/values/",
       "feeds": [
         "https://madewithlove.com/blog/rss/"
+      ],
+      "hq": null
+    },
+    "magic-media": {
+      "culture": null,
+      "feeds": [
+        "https://magicmedia.studio/feed/"
       ],
       "hq": null
     },
@@ -2743,6 +3881,11 @@
         "wikidata": "Q54860002"
       }
     },
+    "manta-network-p0x-labs": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
+    },
     "mariadb": {
       "culture": "https://mariadb.com/about-us/",
       "feeds": [
@@ -2763,6 +3906,14 @@
       ],
       "hq": null
     },
+    "matcha-fm": {
+      "hq": null
+    },
+    "material-security": {
+      "culture": "https://material.security/about",
+      "feeds": [],
+      "hq": null
+    },
     "matter-labs": {
       "culture": null,
       "feeds": [],
@@ -2780,11 +3931,27 @@
       "feeds": [],
       "hq": null
     },
+    "media-removal": {
+      "culture": "https://mediaremoval.com/about-us/",
+      "feeds": [],
+      "hq": {
+        "city": "Andorra la Vella",
+        "country": "Andorra",
+        "lat": 42.51,
+        "lon": 1.52,
+        "wikidata": "Q142383508"
+      }
+    },
     "meetedgar": {
       "culture": null,
       "feeds": [
         "https://meetedgar.com/blog/rss.xml"
       ],
+      "hq": null
+    },
+    "melotech": {
+      "culture": null,
+      "feeds": [],
       "hq": null
     },
     "memberful": {
@@ -2832,6 +3999,23 @@
       "feeds": [],
       "hq": null
     },
+    "metalbear": {
+      "culture": null,
+      "feeds": [
+        "https://metalbear.com/index.xml"
+      ],
+      "hq": null
+    },
+    "mettacool": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
+    },
+    "meya-holdings-ltd": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
+    },
     "microsoft": {
       "culture": "https://www.microsoft.com/about",
       "feeds": [],
@@ -2843,10 +4027,42 @@
         "wikidata": "Q978096"
       }
     },
+    "mimidentalclinic": {
+      "culture": "https://www.mimidentalclinic.com/about",
+      "feeds": [],
+      "hq": null
+    },
+    "minio": {
+      "culture": "https://www.min.io/about",
+      "feeds": [],
+      "hq": null
+    },
+    "mission-inbox": {
+      "culture": null,
+      "feeds": [],
+      "hq": {
+        "city": "Costa Rica",
+        "country": "Mexico",
+        "lat": 24.59,
+        "lon": -107.39,
+        "wikidata": "Q139769850"
+      }
+    },
     "mixmax": {
       "culture": "https://www.mixmax.com/about",
       "feeds": [],
       "hq": null
+    },
+    "mixpanel": {
+      "culture": "https://mixpanel.com/about",
+      "feeds": [],
+      "hq": {
+        "city": "San Francisco",
+        "country": "United States",
+        "lat": 37.78,
+        "lon": -122.42,
+        "wikidata": "Q25048114"
+      }
     },
     "mixrank": {
       "culture": "https://mixrank.com/about/",
@@ -2893,6 +4109,14 @@
       "feeds": [],
       "hq": null
     },
+    "momentum-life-sciences": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
+    },
+    "monad-foundation": {
+      "hq": null
+    },
     "monarch-money": {
       "culture": "https://www.monarch.com/about",
       "feeds": [],
@@ -2922,10 +4146,40 @@
         "wikidata": "Q25206290"
       }
     },
+    "moon-studios": {
+      "culture": "https://moongamestudios.com/company/",
+      "feeds": [],
+      "hq": {
+        "city": "Vienna",
+        "country": "Austria",
+        "lat": 48.21,
+        "lon": 16.37,
+        "wikidata": "Q23541586"
+      }
+    },
+    "moontech": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
+    },
     "moreta": {
       "culture": null,
       "feeds": [
         "https://moretapay.com/blog/rss.xml"
+      ],
+      "hq": null
+    },
+    "motive": {
+      "culture": null,
+      "feeds": [
+        "https://gomotive.com/feed/"
+      ],
+      "hq": null
+    },
+    "motto": {
+      "culture": "https://wearemotto.com/about",
+      "feeds": [
+        "https://wearemotto.com/feed"
       ],
       "hq": null
     },
@@ -2964,6 +4218,16 @@
         "wikidata": "Q57500196"
       }
     },
+    "mui": {
+      "culture": "https://mui.com/about/",
+      "feeds": [],
+      "hq": null
+    },
+    "myriad360": {
+      "culture": "https://www.myriad360.com/who-we-are",
+      "feeds": [],
+      "hq": null
+    },
     "n8n": {
       "culture": null,
       "feeds": [
@@ -2976,6 +4240,11 @@
         "lon": 13.38,
         "wikidata": "Q130305687"
       }
+    },
+    "nadia-solver": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
     },
     "nagarro": {
       "culture": "https://www.nagarro.com/en/company?hsLang=en",
@@ -3001,11 +4270,31 @@
       "feeds": [],
       "culture": null
     },
+    "nash": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
+    },
+    "native-camp": {
+      "culture": null,
+      "feeds": [
+        "https://nativecamp.net/blog/feed",
+        "https://nativecamp.net/blog/rss"
+      ],
+      "hq": null
+    },
     "nearform": {
       "culture": "https://nearform.com/about/",
       "feeds": [
         "https://nearform.com/feed/rss.xml",
         "https://nearform.com/news/feed/rss.xml"
+      ],
+      "hq": null
+    },
+    "neo4j": {
+      "culture": "https://neo4j.com/culture/",
+      "feeds": [
+        "https://neo4j.com/feed/?post_type=release_notes"
       ],
       "hq": null
     },
@@ -3079,6 +4368,13 @@
       "feeds": [],
       "culture": null
     },
+    "newgenmax": {
+      "culture": "https://www.newgenmax.com/about-us/",
+      "feeds": [
+        "https://www.newgenmax.com/feed/"
+      ],
+      "hq": null
+    },
     "newsela": {
       "culture": "https://newsela.com/company",
       "feeds": [],
@@ -3089,6 +4385,11 @@
         "lon": -98.58,
         "wikidata": "Q102330510"
       }
+    },
+    "nimbus": {
+      "culture": "https://nimbus.team/about",
+      "feeds": [],
+      "hq": null
     },
     "ninetwothree-ai-studio": {
       "culture": null,
@@ -3109,6 +4410,16 @@
     },
     "nodesource": {
       "culture": "https://nodesource.com/about",
+      "feeds": [],
+      "hq": null
+    },
+    "nogigiddy": {
+      "culture": "https://www.nogigiddy.com/about",
+      "feeds": [],
+      "hq": null
+    },
+    "nova-credit": {
+      "culture": "https://www.novacredit.com/company",
       "feeds": [],
       "hq": null
     },
@@ -3143,6 +4454,20 @@
         "wikidata": "Q1065097"
       }
     },
+    "oakode": {
+      "culture": "https://oakode.com/about/",
+      "feeds": [
+        "https://oakode.com/feed/"
+      ],
+      "hq": null
+    },
+    "oasis-marketing-solutions": {
+      "culture": "https://oasismarketingsolutions.com/who-we-are/",
+      "feeds": [
+        "https://oasismarketingsolutions.com/feed/"
+      ],
+      "hq": null
+    },
     "octopus-deploy": {
       "culture": "https://handbook.octopus.com/",
       "feeds": [],
@@ -3154,10 +4479,26 @@
         "wikidata": "Q98069038"
       }
     },
+    "odk": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
+    },
     "offchain-labs": {
       "culture": "https://www.offchain.io/company",
       "feeds": [],
       "hq": null
+    },
+    "oklo": {
+      "culture": "https://oklo.com/about",
+      "feeds": [],
+      "hq": {
+        "city": "Sunnyvale",
+        "country": "United States",
+        "lat": 37.37,
+        "lon": -122.04,
+        "wikidata": "Q110706493"
+      }
     },
     "okta": {
       "culture": "https://www.okta.com/company/",
@@ -3172,11 +4513,27 @@
         "wikidata": "Q55627388"
       }
     },
+    "okx": {
+      "culture": "https://www.okx.com/en-us/about",
+      "feeds": [],
+      "hq": {
+        "city": "Sliema",
+        "country": "Malta",
+        "lat": 35.91,
+        "lon": 14.5,
+        "wikidata": "Q133815046"
+      }
+    },
     "olark": {
       "culture": "https://www.olark.com/values/",
       "feeds": [
         "https://www.olark.com/index.xml"
       ],
+      "hq": null
+    },
+    "ollie": {
+      "culture": null,
+      "feeds": [],
       "hq": null
     },
     "ombu-labs": {
@@ -3209,6 +4566,24 @@
       "culture": null,
       "feeds": [],
       "hq": null
+    },
+    "oneimaging": {
+      "culture": "https://www.oneimaging.com/about-us",
+      "feeds": [],
+      "hq": null
+    },
+    "openai": {
+      "culture": "https://openai.com/about/",
+      "feeds": [
+        "https://openai.com/news/rss.xml"
+      ],
+      "hq": {
+        "city": "San Francisco",
+        "country": "United States",
+        "lat": 37.76,
+        "lon": -122.41,
+        "wikidata": "Q21708200"
+      }
     },
     "opencraft": {
       "culture": "https://handbook.opencraft.com/en/latest/values/",
@@ -3246,15 +4621,32 @@
       "feeds": [],
       "culture": null
     },
+    "orderly-network": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
+    },
     "original-eight": {
       "hq": null,
       "feeds": [],
       "culture": null
     },
+    "orion-innovation": {
+      "culture": "https://www.orioninnovation.com/about/who-we-are/",
+      "feeds": [],
+      "hq": null
+    },
     "orkes": {
       "culture": "https://orkes.io/about-us",
       "feeds": [
         "https://orkes.io/rss.xml"
+      ],
+      "hq": null
+    },
+    "osano": {
+      "culture": "https://www.osano.com/company/about",
+      "feeds": [
+        "https://www.osano.com/updates/rss.xml"
       ],
       "hq": null
     },
@@ -3307,6 +4699,11 @@
       ],
       "hq": null
     },
+    "paradox-david-laroche-edtech": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
+    },
     "parexel": {
       "hq": {
         "city": "Waltham",
@@ -3317,6 +4714,13 @@
       },
       "feeds": [],
       "culture": null
+    },
+    "parity-technologies": {
+      "culture": "https://www.parity.io/culture",
+      "feeds": [
+        "https://www.parity.io/rss.xml"
+      ],
+      "hq": null
     },
     "parsely": {
       "culture": "http://www.parse.ly/about/",
@@ -3330,6 +4734,11 @@
       "feeds": [
         "https://particular.net/feed.xml"
       ],
+      "hq": null
+    },
+    "passion-io": {
+      "culture": "https://passion.io/about-us",
+      "feeds": [],
       "hq": null
     },
     "payfully": {
@@ -3360,6 +4769,11 @@
       "feeds": [],
       "hq": null
     },
+    "pendo": {
+      "culture": "https://www.pendo.io/about/",
+      "feeds": [],
+      "hq": null
+    },
     "percona": {
       "culture": "https://www.percona.com/about/",
       "feeds": [
@@ -3372,6 +4786,15 @@
         "lon": -78.9,
         "wikidata": "Q7167174"
       }
+    },
+    "perry-street-software": {
+      "culture": "https://www.perrystreet.com/about",
+      "feeds": [
+        "https://www.perrystreet.com/rss.xml",
+        "https://www.perrystreet.com/rss/press.xml",
+        "https://www.perrystreet.com/rss/articles.xml"
+      ],
+      "hq": null
     },
     "pex": {
       "culture": "https://pex.com/about/",
@@ -3397,6 +4820,35 @@
       "culture": null,
       "feeds": [
         "https://phantombuster.com/blog/feed"
+      ],
+      "hq": null
+    },
+    "ping-identity": {
+      "culture": null,
+      "feeds": [],
+      "hq": {
+        "city": "Denver",
+        "country": "United States",
+        "lat": 39.74,
+        "lon": -104.98,
+        "wikidata": "Q85793376"
+      }
+    },
+    "pinterest": {
+      "culture": null,
+      "feeds": [],
+      "hq": {
+        "city": null,
+        "country": "United States",
+        "lat": 39.83,
+        "lon": -98.58,
+        "wikidata": "Q255381"
+      }
+    },
+    "pippin-title": {
+      "culture": "https://www.pippintitle.com/about/",
+      "feeds": [
+        "https://www.pippintitle.com/feed/"
       ],
       "hq": null
     },
@@ -3437,9 +4889,21 @@
         "wikidata": "Q56309413"
       }
     },
+    "playflow": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
+    },
     "podia": {
       "culture": "https://www.podia.com/about",
       "feeds": [],
+      "hq": null
+    },
+    "polars": {
+      "culture": "https://polars.io/about-us/",
+      "feeds": [
+        "https://polars.io/rss.xml"
+      ],
       "hq": null
     },
     "polygon": {
@@ -3453,6 +4917,11 @@
         "wikidata": "Q111446062"
       }
     },
+    "polymarket": {
+      "culture": "https://polymarket.com/pop-culture",
+      "feeds": [],
+      "hq": null
+    },
     "posthog": {
       "culture": "https://posthog.com/handbook",
       "feeds": [
@@ -3462,6 +4931,11 @@
     },
     "postscript": {
       "culture": "https://postscript.io/about-us",
+      "feeds": [],
+      "hq": null
+    },
+    "pr-volt": {
+      "culture": "https://www.prvolt.com/about",
       "feeds": [],
       "hq": null
     },
@@ -3547,6 +5021,34 @@
       ],
       "hq": null
     },
+    "properexpression": {
+      "culture": "https://www.properexpression.com/about-us",
+      "feeds": [],
+      "hq": {
+        "city": null,
+        "country": "United States",
+        "lat": 39.83,
+        "lon": -98.58,
+        "wikidata": "Q140315993"
+      }
+    },
+    "prophetx": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
+    },
+    "protective-life": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
+    },
+    "protege": {
+      "culture": "https://withprotege.ai/about",
+      "feeds": [
+        "https://withprotege.ai/feed"
+      ],
+      "hq": null
+    },
     "proton": {
       "culture": "https://proton.me/about",
       "feeds": [
@@ -3564,6 +5066,11 @@
       "hq": null,
       "feeds": [],
       "culture": null
+    },
+    "proxybase": {
+      "culture": "https://proxybase.xyz/residential-proxy-handbook",
+      "feeds": [],
+      "hq": null
     },
     "publitas": {
       "hq": null,
@@ -3599,6 +5106,13 @@
       "culture": null,
       "feeds": [
         "https://www.quicktrials.com/feed/"
+      ],
+      "hq": null
+    },
+    "quisitive": {
+      "culture": "https://quisitive.com/about/",
+      "feeds": [
+        "https://quisitive.com/feed"
       ],
       "hq": null
     },
@@ -3654,6 +5168,16 @@
         "wikidata": "Q123190361"
       }
     },
+    "rapiddev": {
+      "culture": "https://www.rapidevelopers.com/about",
+      "feeds": [],
+      "hq": null
+    },
+    "raya": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
+    },
     "raycast": {
       "culture": "https://www.raycast.com/why",
       "feeds": [
@@ -3683,6 +5207,11 @@
       "feeds": [
         "https://getrecharge.com/feed"
       ],
+      "hq": null
+    },
+    "recruitingdash": {
+      "culture": null,
+      "feeds": [],
       "hq": null
     },
     "red-hat": {
@@ -3738,6 +5267,11 @@
     },
     "reinteractive": {
       "culture": "https://reinteractive.com/about-us",
+      "feeds": [],
+      "hq": null
+    },
+    "relationalai": {
+      "culture": "https://www.relational.ai/company",
       "feeds": [],
       "hq": null
     },
@@ -3856,6 +5390,38 @@
         "wikidata": "Q131463777"
       }
     },
+    "rubrik": {
+      "hq": {
+        "city": "Palo Alto",
+        "country": "United States",
+        "lat": 37.44,
+        "lon": -122.16,
+        "wikidata": "Q55632076"
+      }
+    },
+    "ruby-labs": {
+      "culture": "https://rubylabs.com/about-us",
+      "feeds": [],
+      "hq": null
+    },
+    "rwazi": {
+      "culture": "https://rwazi.com/about",
+      "feeds": [
+        "https://rwazi.com/blog/rss.xml"
+      ],
+      "hq": null
+    },
+    "rws": {
+      "culture": null,
+      "feeds": [],
+      "hq": {
+        "city": "Maidenhead",
+        "country": "United Kingdom",
+        "lat": 51.52,
+        "lon": -0.72,
+        "wikidata": "Q372891"
+      }
+    },
     "saasgroup": {
       "culture": "https://saas.group/about/",
       "feeds": [],
@@ -3877,6 +5443,11 @@
       "feeds": [],
       "hq": null
     },
+    "safo": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
+    },
     "salesforce": {
       "culture": "https://www.salesforce.com/company/our-values/",
       "feeds": [
@@ -3889,6 +5460,22 @@
         "lon": -122.4,
         "wikidata": "Q941127"
       }
+    },
+    "samsara": {
+      "culture": "https://www.samsara.com/company/about",
+      "feeds": [],
+      "hq": {
+        "city": "London",
+        "country": "United Kingdom",
+        "lat": 51.51,
+        "lon": -0.13,
+        "wikidata": "Q79543668"
+      }
+    },
+    "sanctuary-computer": {
+      "culture": "https://www.sanctuary.computer/info",
+      "feeds": [],
+      "hq": null
     },
     "sap": {
       "culture": null,
@@ -4012,6 +5599,11 @@
         "wikidata": "Q110989838"
       }
     },
+    "sentilink": {
+      "culture": "https://www.sentilink.com/about",
+      "feeds": [],
+      "hq": null
+    },
     "sentinelone": {
       "hq": {
         "city": "Mountain View",
@@ -4050,6 +5642,17 @@
       "culture": "https://getsession.com/resources/guides/sessions-coaching-philosophy",
       "feeds": [],
       "hq": null
+    },
+    "sezzle": {
+      "culture": "https://sezzle.com/mission-and-values",
+      "feeds": [],
+      "hq": {
+        "city": "Minneapolis",
+        "country": "United States",
+        "lat": 44.98,
+        "lon": -93.27,
+        "wikidata": "Q85800542"
+      }
     },
     "shattered-silicon": {
       "culture": null,
@@ -4124,8 +5727,20 @@
         "wikidata": "Q55633222"
       }
     },
+    "simscale": {
+      "culture": "https://www.simscale.com/about-us/",
+      "feeds": [
+        "https://www.simscale.com/feed"
+      ],
+      "hq": null
+    },
     "six-to-start": {
       "culture": "https://zombiesrungame.com/about",
+      "feeds": [],
+      "hq": null
+    },
+    "skelar": {
+      "culture": null,
       "feeds": [],
       "hq": null
     },
@@ -4158,6 +5773,17 @@
         "wikidata": "Q7808625"
       }
     },
+    "smartsheet": {
+      "culture": "https://www.smartsheet.com/about",
+      "feeds": [],
+      "hq": {
+        "city": "Bellevue",
+        "country": "United States",
+        "lat": 47.61,
+        "lon": -122.19,
+        "wikidata": "Q7544153"
+      }
+    },
     "smile-io": {
       "culture": null,
       "feeds": [],
@@ -4173,6 +5799,11 @@
         "lon": -122.04,
         "wikidata": "Q507135"
       }
+    },
+    "snackathon-foods": {
+      "culture": "https://snackathonfoods.com/pages/about-us",
+      "feeds": [],
+      "hq": null
     },
     "sommo": {
       "culture": "https://www.sommo.io/about",
@@ -4204,6 +5835,16 @@
       ],
       "hq": null
     },
+    "speechify": {
+      "culture": "https://speechify.com/about/",
+      "feeds": [],
+      "hq": null
+    },
+    "splash-tech": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
+    },
     "sporty-group": {
       "culture": null,
       "feeds": [],
@@ -4220,6 +5861,11 @@
         "wikidata": "Q60269744"
       }
     },
+    "squads": {
+      "culture": "https://squads.xyz/company",
+      "feeds": [],
+      "hq": null
+    },
     "stack-exchange": {
       "culture": "https://stackexchange.com/sites",
       "feeds": [
@@ -4232,11 +5878,23 @@
       "feeds": [],
       "hq": null
     },
+    "startupblink": {
+      "culture": null,
+      "feeds": [
+        "https://www.startupblink.com/blog/feed/"
+      ],
+      "hq": null
+    },
     "status": {
       "culture": "https://status.app/manifesto",
       "feeds": [
         "https://status.app/feed.xml"
       ],
+      "hq": null
+    },
+    "sterlington": {
+      "culture": null,
+      "feeds": [],
       "hq": null
     },
     "sticker-mule": {
@@ -4290,6 +5948,29 @@
       "feeds": [],
       "culture": null
     },
+    "sullihosting": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
+    },
+    "sumo-logic": {
+      "culture": "https://www.sumologic.com/company",
+      "feeds": [
+        "https://www.sumologic.com/feed"
+      ],
+      "hq": {
+        "city": "Redwood City",
+        "country": "United States",
+        "lat": 37.48,
+        "lon": -122.24,
+        "wikidata": "Q7638010"
+      }
+    },
+    "suncorp-valuations": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
+    },
     "supabase": {
       "culture": "https://supabase.com/company",
       "feeds": [
@@ -4313,6 +5994,17 @@
       },
       "feeds": [],
       "culture": null
+    },
+    "superpower": {
+      "culture": "https://superpower.com/manifesto",
+      "feeds": [],
+      "hq": {
+        "city": "San Francisco",
+        "country": "United States",
+        "lat": 37.78,
+        "lon": -122.42,
+        "wikidata": "Q126886650"
+      }
     },
     "superside": {
       "culture": "https://www.superside.com/about-us",
@@ -4358,6 +6050,13 @@
         "wikidata": "Q18153430"
       }
     },
+    "synthesized": {
+      "culture": null,
+      "feeds": [
+        "https://www.synthesized.io/post/rss.xml"
+      ],
+      "hq": null
+    },
     "syntheticfi": {
       "culture": "https://www.syntheticfi.com/about-us",
       "feeds": [],
@@ -4367,6 +6066,11 @@
       "hq": null,
       "feeds": [],
       "culture": null
+    },
+    "talent-safari": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
     },
     "taskade": {
       "culture": "https://www.taskade.com/about",
@@ -4380,6 +6084,13 @@
         "lon": -98.58,
         "wikidata": "Q142419909"
       }
+    },
+    "taskdesk": {
+      "culture": null,
+      "feeds": [
+        "https://dreamshift.dev/changelog/feed.xml"
+      ],
+      "hq": null
     },
     "tatvasoft": {
       "culture": "https://www.tatvasoft.com/about-us",
@@ -4396,6 +6107,13 @@
     "teamsnap": {
       "culture": "https://www.teamsnap.com/company",
       "feeds": [],
+      "hq": null
+    },
+    "tebra": {
+      "culture": null,
+      "feeds": [
+        "https://www.tebra.com/feed"
+      ],
       "hq": null
     },
     "teladoc-health": {
@@ -4421,6 +6139,15 @@
       ],
       "hq": null
     },
+    "tenstorrent": {
+      "hq": {
+        "city": "North York",
+        "country": "Canada",
+        "lat": 43.78,
+        "lon": -79.42,
+        "wikidata": "Q126456640"
+      }
+    },
     "testgorilla": {
       "culture": null,
       "feeds": [],
@@ -4436,16 +6163,86 @@
       "feeds": [],
       "hq": null
     },
+    "the-boundary": {
+      "culture": null,
+      "feeds": [
+        "https://theboundary.teamtailor.com/jobs.rss"
+      ],
+      "hq": null
+    },
+    "the-collective-ace-group": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
+    },
     "the-crafters-lab": {
       "culture": "https://thecrafterslab.eu/about-us",
       "feeds": [],
       "hq": null
+    },
+    "the-daily-grace-co": {
+      "culture": "https://thedailygraceco.com/products/the-questions-handbook-answers-to-common-biblical-and-cultural-questions",
+      "feeds": [],
+      "hq": null
+    },
+    "the-door-global": {
+      "culture": null,
+      "feeds": [
+        "https://ccroad.app/feed/"
+      ],
+      "hq": null
+    },
+    "the-nature-conservancy": {
+      "culture": "https://www.nature.org/en-us/about-us/who-we-are/how-we-work/",
+      "feeds": [],
+      "hq": {
+        "city": "Arlington",
+        "country": "United States",
+        "lat": 38.88,
+        "lon": -77.11,
+        "wikidata": "Q1813186"
+      }
+    },
+    "the-profitable-florist": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
+    },
+    "think-academy-us": {
+      "culture": null,
+      "feeds": [
+        "https://www.thethinkacademy.com/blog/feed/"
+      ],
+      "hq": null
+    },
+    "thinkbridge": {
+      "culture": "https://www.thinkbridge.com/about",
+      "feeds": [],
+      "hq": null
+    },
+    "threatmark": {
+      "culture": "https://www.threatmark.com/about-us",
+      "feeds": [
+        "https://www.threatmark.com/blog/rss.xml"
+      ],
+      "hq": {
+        "city": "Brno",
+        "country": "Czech Republic",
+        "lat": 49.2,
+        "lon": 16.61,
+        "wikidata": "Q102261616"
+      }
     },
     "three-movers": {
       "culture": "https://threemovers.com/about-us/",
       "feeds": [
         "https://threemovers.com/feed/"
       ],
+      "hq": null
+    },
+    "thrivecart": {
+      "culture": "https://thrivecart.com/company/about-us/",
+      "feeds": [],
       "hq": null
     },
     "tilt": {
@@ -4473,6 +6270,24 @@
       ],
       "hq": null
     },
+    "tines": {
+      "culture": "https://www.tines.com/about/",
+      "feeds": [
+        "https://www.tines.com/rss.xml"
+      ],
+      "hq": {
+        "city": "Dublin",
+        "country": "Republic of Ireland",
+        "lat": 53.35,
+        "lon": -6.26,
+        "wikidata": "Q137795603"
+      }
+    },
+    "tjm-labs": {
+      "culture": "https://tjmlabs.com/enterprise/",
+      "feeds": [],
+      "hq": null
+    },
     "tl-dv": {
       "culture": "https://tldv.io/manifesto/",
       "feeds": [],
@@ -4482,6 +6297,15 @@
         "lat": 50.78,
         "lon": 6.08,
         "wikidata": "Q115484874"
+      }
+    },
+    "toast": {
+      "hq": {
+        "city": "Boston",
+        "country": "United States",
+        "lat": 42.36,
+        "lon": -71.06,
+        "wikidata": "Q25025312"
       }
     },
     "toggl": {
@@ -4497,6 +6321,18 @@
         "wikidata": "Q15113618"
       }
     },
+    "token-metrics": {
+      "culture": null,
+      "feeds": [
+        "https://tokenmetrics.com/blog/feed/"
+      ],
+      "hq": null
+    },
+    "topdeck-travel-ltd": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
+    },
     "toptal": {
       "hq": {
         "city": "Silicon Valley",
@@ -4507,6 +6343,13 @@
       },
       "feeds": [],
       "culture": null
+    },
+    "torrero": {
+      "culture": "https://torrero.com/about-us",
+      "feeds": [
+        "https://torrero.com/feed"
+      ],
+      "hq": null
     },
     "tortuga": {
       "culture": "https://www.tortugabackpacks.com/pages/about",
@@ -4520,10 +6363,27 @@
       ],
       "hq": null
     },
+    "tradezella": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
+    },
+    "trafilea": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
+    },
     "trail-of-bits": {
       "culture": null,
       "feeds": [
         "https://trailofbits.com/rss.xml"
+      ],
+      "hq": null
+    },
+    "tranquility-promo": {
+      "culture": null,
+      "feeds": [
+        "https://tranquilitypromo.com/feed/"
       ],
       "hq": null
     },
@@ -4583,6 +6443,22 @@
         "wikidata": "Q140281024"
       }
     },
+    "trenchant": {
+      "hq": {
+        "city": "Melbourne",
+        "country": "United States",
+        "lat": 28.08,
+        "lon": -80.61,
+        "wikidata": "Q30291091"
+      }
+    },
+    "trialfacts": {
+      "culture": "https://trialfacts.com/about-us/",
+      "feeds": [
+        "https://trialfacts.com/feed/"
+      ],
+      "hq": null
+    },
     "trm-labs": {
       "culture": null,
       "feeds": [
@@ -4593,6 +6469,9 @@
     "trust-wallet": {
       "culture": "https://trustwallet.com/about-us",
       "feeds": [],
+      "hq": null
+    },
+    "tubescience": {
       "hq": null
     },
     "turing": {
@@ -4662,6 +6541,11 @@
       ],
       "hq": null
     },
+    "united-tech": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
+    },
     "unitedhealth-group": {
       "culture": "https://www.unitedhealthgroup.com/uhg/mission-values.html",
       "feeds": [],
@@ -4671,6 +6555,33 @@
         "lat": 44.9,
         "lon": -93.41,
         "wikidata": "Q2103926"
+      }
+    },
+    "upcounting": {
+      "culture": "https://www.upcounting.com/about-us",
+      "feeds": [],
+      "hq": null
+    },
+    "upgrade": {
+      "culture": "https://www.upgrade.com/about/",
+      "feeds": [],
+      "hq": {
+        "city": "San Francisco",
+        "country": "United States",
+        "lat": 37.78,
+        "lon": -122.42,
+        "wikidata": "Q104231924"
+      }
+    },
+    "upstart": {
+      "culture": "https://www.upstart.com/our-story",
+      "feeds": [],
+      "hq": {
+        "city": "San Mateo",
+        "country": "United States",
+        "lat": 37.55,
+        "lon": -122.31,
+        "wikidata": "Q7899307"
       }
     },
     "upwork": {
@@ -4697,6 +6608,24 @@
         "wikidata": "Q7899505"
       }
     },
+    "ura": {
+      "culture": null,
+      "feeds": [
+        "https://ouraring.com/blog/feed"
+      ],
+      "hq": {
+        "city": "Linnanmaa",
+        "country": "Finland",
+        "lat": 65.06,
+        "lon": 25.47,
+        "wikidata": "Q65241898"
+      }
+    },
+    "uscreen": {
+      "culture": "https://www.uscreen.tv/about-us/",
+      "feeds": [],
+      "hq": null
+    },
     "ushahidi": {
       "culture": "https://www.ushahidi.com/about/our-story",
       "feeds": [],
@@ -4708,10 +6637,24 @@
         "wikidata": "Q2357100"
       }
     },
+    "uvation": {
+      "hq": null
+    },
     "v0-report": {
       "hq": null,
       "feeds": [],
       "culture": null
+    },
+    "valtech": {
+      "culture": "https://www.valtech.com/about/",
+      "feeds": [],
+      "hq": {
+        "city": "Paris",
+        "country": "France",
+        "lat": 48.86,
+        "lon": 2.35,
+        "wikidata": "Q3554165"
+      }
     },
     "varnish-software": {
       "culture": "https://www.varnish-software.com/about/",
@@ -4738,6 +6681,13 @@
         "wikidata": "Q24204493"
       }
     },
+    "velir": {
+      "culture": "https://www.velir.com/who-we-are",
+      "feeds": [
+        "https://www.velir.com/blog/rss.xml"
+      ],
+      "hq": null
+    },
     "vercel": {
       "culture": "https://vercel.com/about",
       "feeds": [
@@ -4761,6 +6711,24 @@
       "feeds": [],
       "culture": null
     },
+    "vetto": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
+    },
+    "vexxhost": {
+      "culture": "https://vexxhost.com/company/",
+      "feeds": [
+        "https://vexxhost.com/blog/rss.xml"
+      ],
+      "hq": {
+        "city": "Montreal",
+        "country": "Canada",
+        "lat": 45.5,
+        "lon": -73.59,
+        "wikidata": "Q17101703"
+      }
+    },
     "vgs": {
       "culture": "https://www.verygoodsecurity.com/about-us",
       "feeds": [
@@ -4773,6 +6741,9 @@
       "feeds": [
         "https://victoriametrics.com/index.xml"
       ],
+      "hq": null
+    },
+    "vigil": {
       "hq": null
     },
     "vinci": {
@@ -4798,6 +6769,13 @@
         "wikidata": "Q60793289"
       }
     },
+    "virtasant": {
+      "culture": "https://virtasant.com/about-us",
+      "feeds": [
+        "https://virtasant.com/blog/rss.xml"
+      ],
+      "hq": null
+    },
     "visa": {
       "culture": null,
       "feeds": [],
@@ -4819,10 +6797,24 @@
         "wikidata": "Q11407"
       }
     },
+    "vosgate": {
+      "culture": null,
+      "feeds": [
+        "https://www.vosgate-conciergerie.fr/feed/"
+      ],
+      "hq": null
+    },
     "vrchat": {
       "culture": "https://hello.vrchat.com/about",
       "feeds": [
         "https://hello.vrchat.com/blog?format=rss"
+      ],
+      "hq": null
+    },
+    "walker-sands": {
+      "culture": "https://www.walkersands.com/about/",
+      "feeds": [
+        "https://www.walkersands.com/feed/"
       ],
       "hq": null
     },
@@ -4856,8 +6848,18 @@
       "feeds": [],
       "culture": null
     },
+    "westwind-partners": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
+    },
     "whereby": {
       "culture": "https://whereby.com/information/about-us/",
+      "feeds": [],
+      "hq": null
+    },
+    "white-circle": {
+      "culture": "https://whitecircle.com/company",
       "feeds": [],
       "hq": null
     },
@@ -4866,6 +6868,11 @@
       "feeds": [
         "https://www.whitespectre.com/feed.xml"
       ],
+      "hq": null
+    },
+    "whitetech": {
+      "culture": null,
+      "feeds": [],
       "hq": null
     },
     "wikimedia": {
@@ -4881,6 +6888,23 @@
         "wikidata": "Q180"
       }
     },
+    "wildix": {
+      "culture": null,
+      "feeds": [
+        "https://www.wildix.com/feed/"
+      ],
+      "hq": null
+    },
+    "winona": {
+      "culture": "https://bywinona.com/about-us",
+      "feeds": [],
+      "hq": null
+    },
+    "wirex": {
+      "culture": "https://www.wirexapp.com/company/manifesto/index.html",
+      "feeds": [],
+      "hq": null
+    },
     "wise": {
       "culture": "https://wise.com/gb/about/our-story",
       "feeds": [],
@@ -4891,6 +6915,13 @@
         "lon": -0.13,
         "wikidata": "Q7833987"
       }
+    },
+    "wishpond": {
+      "culture": "https://wishpond.com/about-us/",
+      "feeds": [
+        "https://wishpond.com/feed/"
+      ],
+      "hq": null
     },
     "wiz": {
       "culture": "https://www.wiz.io/about",
@@ -4920,6 +6951,49 @@
         "lon": -88.24,
         "wikidata": "Q1367937"
       }
+    },
+    "wonderful": {
+      "culture": "https://www.wonderful.ai/about-us",
+      "feeds": [],
+      "hq": {
+        "city": "Tel Aviv",
+        "country": "Israel",
+        "lat": 32.08,
+        "lon": 34.78,
+        "wikidata": "Q139892015"
+      }
+    },
+    "workidentity": {
+      "culture": null,
+      "feeds": [],
+      "hq": {
+        "city": "Hamburg",
+        "country": "Germany",
+        "lat": 53.55,
+        "lon": 10,
+        "wikidata": "Q140030883"
+      }
+    },
+    "working-solutions": {
+      "culture": "https://jobs.workingsolutions.com/category/culture/",
+      "feeds": [
+        "https://jobs.workingsolutions.com/sitemap.xml"
+      ],
+      "hq": null
+    },
+    "workmotion": {
+      "culture": "https://workmotion.com/company/",
+      "feeds": [
+        "https://workmotion.com/feed/"
+      ],
+      "hq": null
+    },
+    "workster": {
+      "culture": "https://workster.jobs/about/",
+      "feeds": [
+        "https://workster.jobs/feed"
+      ],
+      "hq": null
     },
     "wp-media": {
       "culture": null,
@@ -4953,6 +7027,11 @@
       ],
       "hq": null
     },
+    "yadda": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
+    },
     "yahoo": {
       "culture": "https://www.yahooinc.com/our-story",
       "feeds": [
@@ -4965,6 +7044,29 @@
         "lon": -122.04,
         "wikidata": "Q29231846"
       }
+    },
+    "yaklabs": {
+      "culture": "https://bonsai.yaklabs.ai/about/",
+      "feeds": [],
+      "hq": null
+    },
+    "yaqeen-institute": {
+      "culture": null,
+      "feeds": [
+        "https://yaqeeninstitute.org/feed.xml"
+      ],
+      "hq": {
+        "city": null,
+        "country": "United States",
+        "lat": 39.83,
+        "lon": -98.58,
+        "wikidata": "Q93625330"
+      }
+    },
+    "yipitdata": {
+      "culture": "https://www.yipitdata.com/about",
+      "feeds": [],
+      "hq": null
     },
     "ynab": {
       "culture": "https://www.ynab.com/about",
@@ -4982,6 +7084,11 @@
       "hq": null,
       "feeds": [],
       "culture": null
+    },
+    "yooli": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
     },
     "zaneffi": {
       "culture": null,
@@ -5001,11 +7108,21 @@
         "wikidata": "Q27150165"
       }
     },
+    "zelh": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
+    },
     "zencore": {
       "culture": "https://zencore.dev/about/?hsLang=en",
       "feeds": [
         "https://zencore.dev/blog/rss.xml"
       ],
+      "hq": null
+    },
+    "zenera": {
+      "culture": "https://zenera.ai/about-us",
+      "feeds": [],
       "hq": null
     },
     "zenrows": {
@@ -5015,10 +7132,36 @@
       ],
       "hq": null
     },
+    "zerion": {
+      "culture": "https://zerion.io/about",
+      "feeds": [
+        "https://zerion.io/blog/rss/"
+      ],
+      "hq": null
+    },
+    "zexter": {
+      "culture": "https://zexter.com/about-us/",
+      "feeds": [
+        "https://zexter.com/feed/"
+      ],
+      "hq": null
+    },
     "zignaly": {
       "hq": null,
       "feeds": [],
       "culture": null
+    },
+    "zima-media": {
+      "culture": "https://zimamedia.com/about-us/",
+      "feeds": [
+        "https://zimamedia.com/feed/"
+      ],
+      "hq": null
+    },
+    "zipisa": {
+      "culture": null,
+      "feeds": [],
+      "hq": null
     },
     "zoom": {
       "culture": "https://www.zoom.com/en/about/",
@@ -5033,10 +7176,34 @@
         "wikidata": "Q17460900"
       }
     },
+    "zoominfo": {
+      "culture": "https://www.zoominfo.com/about",
+      "feeds": [
+        "https://www.zoominfo.com/blog/feed.xml"
+      ],
+      "hq": {
+        "city": "Vancouver",
+        "country": "United States",
+        "lat": 45.63,
+        "lon": -122.67,
+        "wikidata": "Q8074134"
+      }
+    },
     "zootools": {
       "culture": "https://smashsend.com/about",
       "feeds": [],
       "hq": null
+    },
+    "zscaler": {
+      "culture": null,
+      "feeds": [],
+      "hq": {
+        "city": "San Jose",
+        "country": "United States",
+        "lat": 37.3,
+        "lon": -121.87,
+        "wikidata": "Q8074786"
+      }
     },
     "zyte": {
       "culture": "https://www.zyte.com/meet-zyte/",

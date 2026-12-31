@@ -46,7 +46,9 @@ unless the code is wrong.
       deploy/README.md, scanner/README.md and README.md.
 - [ ] **US-citizen research.** When a newer research file arrives, replace `data/us_citizen_research.csv`, run
       `python3 -I scripts/import_research.py data/us_citizen_research.csv <checked on, YYYY-MM-DD>` from the repository root
-      (it undoes the previous import first, so it can run again), then `cd scanner && node src/cli.js discover --only <the new ids it prints on stderr>`.
+      (it undoes the previous import first, so it can run again; a row's own *Checked on* wins over that date), then run
+      `import_startups.py` as below, then `cd scanner && node src/cli.js discover --only <the new ids it prints on stderr>`.
+      To only add new employers, append their rows to the file instead: the listed ones then stay exactly as they are.
 - [ ] **Startups.** When a newer list arrives, replace `data/startups.csv`, run `python3 -I scripts/import_startups.py data/startups.csv`
       from the repository root, then `discover --only` and `enrich --only` with the new ids it prints. Also run it after
       `import_research.py`, which rebuilds the companies it added. `scanner/test/startups.test.js` holds the counts.

@@ -4,8 +4,8 @@ Usage: python3 -I scripts/import_research.py data/us_citizen_research.csv [check
 
 The CSV has one row per company: Company, Website, Careers page, Status (Verified, Unconfirmed,
 Rejected), Remote scope, US citizens accepted, US citizen living abroad OK, Hiring now, HQ country,
-Industry, Opportunity score. Re-run it with a newer file: it is idempotent, and only replaces
-what came from an earlier run of this script.
+Industry, Opportunity score, Checked on (a row without one was checked on [checked_on]).
+Re-run it with a newer file: it is idempotent, and only replaces what came from an earlier run of this script.
 
 What it does:
   - Matches each row to a listed company by website domain, job-board address or name. Several
@@ -26,6 +26,8 @@ from urllib.parse import urlparse
 CSV = sys.argv[1]
 CHECKED_ON = sys.argv[2] if len(sys.argv) > 2 else "2026-12-17"
 SOURCE = "Borderless US-citizen research"
+# Another employer with the name of a listed one: matched by website and job board only.
+SAME_NAME_ONLY = {"headway.co"}
 SEED = "companies.json"
 BOARDS = "data/job_boards.json"
 
@@ -100,10 +102,13 @@ def score(r):
 def clean(r):
     return {k: (v or "").strip() for k, v in r.items()}
 
+def checked_on(r):
+    return r.get("Checked on") or CHECKED_ON
+
 def research_block(r, line):
     s = score(r)
     return {
-        "checked_on": CHECKED_ON,
+        "checked_on": checked_on(r),
         "source": SOURCE,
         "csv_line": line,
         "status": r["Status"],
@@ -126,7 +131,7 @@ def evidence_for(r, res):
         "source_name": SOURCE,
         "source_type": "owner_research",
         "region_text": SCOPE_TEXT.get(scope, scope),
-        "source_updated_at": CHECKED_ON,
+        "source_updated_at": checked_on(r),
         "claim": f"Checked against the company's own sources: {SCOPE_TEXT.get(scope, scope).lower()}. {abroad}".strip(),
     }
 
@@ -141,12 +146,12 @@ def apply_status(company, r, res):
     # Checked against the company's own sources by Borderless's research: the "high" level
     # (company-owned evidence checked within 90 days), dated so it ages like any other.
     wh["confidence"] = "high"
-    wh["borderless_verified_on"] = CHECKED_ON
+    wh["borderless_verified_on"] = checked_on(r)
     wh["source_region"] = "worldwide" if worldwide else "restricted"
-    wh["basis"] = (f"{SCOPE_TEXT[res['remote_scope']]}, checked against the company's own sources on {CHECKED_ON}. "
+    wh["basis"] = (f"{SCOPE_TEXT[res['remote_scope']]}, checked against the company's own sources on {checked_on(r)}. "
                    "Each role can still say otherwise; read the posting.")
-    wh["source_last_updated"] = CHECKED_ON
-    wh["evidence_checked_on"] = CHECKED_ON
+    wh["source_last_updated"] = checked_on(r)
+    wh["evidence_checked_on"] = checked_on(r)
     wh["evidence"] = [evidence_for(r, res)] + wh["evidence"]
     company["data_quality_flags"] = [f for f in company.get("data_quality_flags", []) if f not in EVIDENCE_FLAGS]
 
@@ -165,7 +170,7 @@ def new_company(cid, r, res, line):
             "status": "requires_verification", "confidence": "unverified",
             "basis": "Found in Borderless research; where it hires from is not settled yet.",
             "source_region": None, "location_restriction_notes": [], "source_last_updated": None,
-            "evidence_checked_on": CHECKED_ON, "borderless_verified_on": None, "evidence": [],
+            "evidence_checked_on": checked_on(r), "borderless_verified_on": None, "evidence": [],
         },
         "hires_us_citizens": {"value": hires, "source": SOURCE, "verified": r["Status"] == "Verified"},
         "careers": {"careers_url": careers or site, "other_jobs_urls": [], "ats": detect_ats(careers, site),
@@ -196,7 +201,8 @@ def main():
         # import_startups.py ran on top of the last run: take its changes off first, then run it again.
         c.pop("startup", None)
         c.update(c.pop("before_startups", {}))
-        c.pop("us_citizen_research", None)
+        if c.get("us_citizen_research", {}).get("source") == SOURCE:  # one written by hand stays
+            del c["us_citizen_research"]
         before = c.pop("before_us_citizen_research", None)
         if before:
             c.update(before)
@@ -217,7 +223,8 @@ def main():
     def match(r):
         return (by_dom.get(dom(r["Website"])) if r["Website"] else None) \
             or (by_board.get(board_of(r["Careers page"])) if board_of(r["Careers page"]) else None) \
-            or by_name.get(norm(r["Company"])) or by_name.get(norm(re.sub(r"\s*\(.*\)\s*$", "", r["Company"])))
+            or (None if dom(r["Website"]) in SAME_NAME_ONLY else
+                by_name.get(norm(r["Company"])) or by_name.get(norm(re.sub(r"\s*\(.*\)\s*$", "", r["Company"]))))
 
     def better(a, b):
         return (STATUS_RANK.get(a[1]["Status"], 0), score(a[1])) > (STATUS_RANK.get(b[1]["Status"], 0), score(b[1]))
@@ -270,13 +277,14 @@ def main():
     companies = sorted(companies + added, key=lambda c: c["id"])
     data["companies"] = companies
     meta = data.setdefault("meta", {})
+    latest = max(map(checked_on, rows), default=CHECKED_ON)
     meta.setdefault("inputs", {})["us_citizen_research"] = {
-        "file": "data/us_citizen_research.csv", "checked_on": CHECKED_ON, "rows": len(rows),
+        "file": "data/us_citizen_research.csv", "checked_on": latest, "rows": len(rows),
         "matched_listed_companies": len(matched), "added_companies": len(added), "rows_not_added": skipped,
         "use": "US-citizen eligibility (accepted, living abroad), remote scope and hiring status per company. "
                "A Verified row sets the worldwide status; Rejected and Not remote rows are left out (scanner/src/curate.js).",
     }
-    meta["generated_on"] = CHECKED_ON
+    meta["generated_on"] = latest
     meta.setdefault("confidence_definitions", {})["high"] = (
         "Evidence from the company itself (careers page or job posts) checked by Borderless within 90 days: "
         "the Verified rows of the US-citizen research.")

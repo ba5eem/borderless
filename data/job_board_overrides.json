@@ -44,6 +44,9 @@
     "serpapi": { "remove": ["lever:bluebottlecoffee", "workday:peets.wd12/Peets", "workday:target.wd5/targetcareers"] },
     "github": { "remove": ["workable:imachines"] },
     "zoom": { "remove": ["workday:fortune.wd108/Fortune"] },
-    "varnish-software": { "remove": ["teamtailor:varnish-software.teamtailor.com"] }
+    "varnish-software": { "remove": ["teamtailor:varnish-software.teamtailor.com"] },
+    "toast": { "add": [{ "platform": "greenhouse", "token": "toast", "note": "Board name Toast; its postings link to careers.toasttab.com; checked 2026-12-31" }] },
+    "keycard": { "remove": ["greenhouse:iftother"] },
+    "nimbus": { "remove": ["greenhouse:iftother"] }
   }
 }
