@@ -60,6 +60,17 @@ test('the workflow answers to the same issue as the switch', () => {
   for (const j of jobs) assert.ok(!(j.includes('secrets.ANTHROPIC_API_KEY') && /: write/.test(j)));
 });
 
+test('workflows: actions pinned to a commit; a job that can write runs main’s own code (#312)', () => {
+  const dir = new URL('../../.github/workflows/', import.meta.url);
+  for (const f of fs.readdirSync(dir)) {
+    const yml = fs.readFileSync(new URL(f, dir), 'utf8');
+    for (const [line, ref] of yml.matchAll(/uses: [^@\n]+@(.*)/g)) assert.match(ref, /^[0-9a-f]{40} # v\d/, `${f}: ${line}`);
+    for (const job of yml.split(/\n  (?=[a-z-]+:\n)/).filter((j) => j.includes('runs-on:') && /: write/.test(j))) {
+      assert.match(job, /actions\/checkout@.*\n\s+with:\n(\s+#.*\n)*\s+ref: main\b/, `${f}: ${job.slice(0, 40)}`);
+    }
+  }
+});
+
 test('the budget: a request that could pass the cap is not made', async () => {
   const claude = script(say('read_page', { url: 'https://acme.test/' }, { input_tokens: 0, output_tokens: Math.floor(2.8 / cost(MODEL, { output_tokens: 1 })) }), report());
   const r = await investigate(investigation(acme, replay({ pages: [page()], boards: [] })), { board: null, cap: 2.803, client: claude });
