@@ -72,7 +72,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   }
   if (list.length) {
     fs.writeFileSync(FILE, withEntries(fs.readFileSync(FILE, 'utf8'), Object.fromEntries(list.map((x) => [x.company.id, x.entry]))));
-    execFileSync(process.execPath, [repoFile('scripts/bump-version.mjs'), 'patch'], { cwd: path.join(import.meta.dirname, '..', '..'), stdio: ['ignore', 'ignore', 'inherit'] });
+    execFileSync(process.execPath, [repoFile('scripts/bump-version.ts'), 'patch'], { cwd: path.join(import.meta.dirname, '..', '..'), stdio: ['ignore', 'ignore', 'inherit'] });
     fs.writeFileSync(process.argv[3], body(list));
     console.log(`ids=${list.map((x) => plain(x.row.id)).join(' ')}`);
     console.log(`branch=verify/${plain(list[0].row.id).replace(/[^v0-9-]/g, '')}`);

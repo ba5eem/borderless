@@ -16,7 +16,7 @@ import { createServer, clientIp, CSP, moduleGraph, withModulePreloads, webBuild 
 import { listPostings, postedOn, monthsEnding, isOpening, boardCoverage, pageCoverage } from '../src/api.ts';
 import { deptOf } from '../src/depts.ts';
 import type { BoardPosting, Pool } from '../src/types.ts';
-import { buildWeb } from '../../scripts/build-web.mjs';
+import { buildWeb } from '../../scripts/build-web.ts';
 
 test('posted day: board date, Workday relative text, seen after the first read, else unknown, each with its source', () => {
   assert.deepEqual(postedOn({ posted_on: '2026-03-04', first_seen: '2026-05-01' }, '2026-05-01'), { day: '2026-03-04', approx: false, source: 'board' });

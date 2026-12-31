@@ -1,4 +1,4 @@
-// Generated from web/categories.ts by ios/scripts/gen-categories.mjs. Do not edit by hand.
+// Generated from web/categories.ts by ios/scripts/gen-categories.ts. Do not edit by hand.
 import Foundation
 
 struct RoleCategory: Identifiable, Hashable {

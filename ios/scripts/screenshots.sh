@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds the app for the iOS Simulator and screenshots every screen on several devices.
 # Runs on macOS with Xcode (GitHub's macos runners, or your Mac). Usage: bash ios/scripts/screenshots.sh OUT
-# For the App Store (ios/scripts/appstore.mjs frames them), pick the devices, screens and launch
+# For the App Store (ios/scripts/appstore.ts frames them), pick the devices, screens and launch
 # arguments: SHOT_DEVICES="iPhone 16 Pro Max;iPad Pro 13" SHOT_SCREENS="discover pulse" SHOT_ARGS="-demoData"
 set -euo pipefail
 cd "$(dirname "$0")/.."

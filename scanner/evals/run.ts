@@ -18,7 +18,7 @@ import type { AiClient, AiMessage, AiOptions, AiParams, PaidError } from '../../
 import type { ModelSize, ProviderConfig, ProviderId } from '../../web/llm/providers.ts';
 import type { Tailored } from '../../web/customize.ts';
 import type { AtsAsk } from '../../web/ats-worker.ts';
-import type { AtsOptions } from '../../web/vendor/ats/analyze.js';
+import type { AtsOptions } from '../../web/vendor/ats/analyze.ts';
 import type { AiLabel, Fit, LabelScope, Profile } from '../../web/types.ts';
 
 export type Suite = 'worldwide' | 'fit' | 'customize';
@@ -122,7 +122,7 @@ type Done = (c: AnyCase, problems: string[], extra?: Partial<CaseResult>) => voi
 const batches = <T>(xs: T[], n: number) => Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, (i + 1) * n));
 let ats: AtsOptions['data'] | null = null;
 async function scan(x: Pick<AtsAsk, 'file' | 'text' | 'jobText'>) {
-  const { analyze } = await import('../../web/vendor/ats/analyze.js');
+  const { analyze } = await import('../../web/vendor/ats/analyze.ts');
   ats ??= Object.fromEntries(['onet', 'linguist'].map((n) => [n, JSON.parse(read(`../../web/vendor/ats/data/${n}.json`))])) as AtsOptions['data'];
   return digest(await analyze({ ...(x.file ? { file: x.file, fileName: 'resume.docx' } : { text: x.text }), jobText: x.jobText }, { data: ats, effectiveDate: '2026-12-01' }));
 }

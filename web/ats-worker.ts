@@ -1,8 +1,8 @@
 // Scores a résumé against a posting with the ATS scanner that came with Éleve (vendor/ats, #288),
 // away from the page so that it stays quick to use. Fixed rules, no AI; it only loads its own two
 // data files from this site.
-import { analyze } from './vendor/ats/analyze.js';
-import type { AtsOptions, AtsReport, AtsRequirement } from './vendor/ats/analyze.js';
+import { analyze } from './vendor/ats/analyze.ts';
+import type { AtsOptions, AtsReport, AtsRequirement } from './vendor/ats/analyze.ts';
 
 /** What the page asks: the résumé as a file or as text, and the posting. */
 export interface AtsAsk { id: number; file?: Uint8Array; text?: string; jobText?: string; jobUrl?: string; day: string }

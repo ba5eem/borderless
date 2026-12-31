@@ -1,14 +1,14 @@
-// The numbers on /quality come from web/data/quality.json, which scripts/quality.mjs counts from GitHub.
+// The numbers on /quality come from web/data/quality.json, which scripts/quality.ts counts from GitHub.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { count, fill, WAVES } from '../../scripts/quality.mjs';
+import { count, fill, WAVES } from '../../scripts/quality.ts';
 
 const read = (f: string) => fs.readFileSync(new URL(`../../web/${f}`, import.meta.url), 'utf8');
 const Q = JSON.parse(read('data/quality.json'));
 
 test('the page says what its data says', () => {
-  assert.equal(fill(read('quality.html'), Q), read('quality.html'), 'run node scripts/quality.mjs');
+  assert.equal(fill(read('quality.html'), Q), read('quality.html'), 'run node scripts/quality.ts');
   assert.equal(Q.issues.length, Q.total);
   assert.equal(Q.waves.reduce((n: number, w: any) => n + w.count, 0), Q.total);
   assert.equal(Q.waves.length, WAVES.length);

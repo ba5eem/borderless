@@ -7,7 +7,7 @@ Before (commit `cd9543f`, 2026-12-31): 468 server tests and 53 browser journeys,
 
 ## 1. Build, type check, Node 22.18 (2026-12-31)
 
-- `scripts/build-web.mjs` takes the types out file by file. No bundler, same addresses.
+- `scripts/build-web.ts` (`.mjs` at first) takes the types out file by file. No bundler, same addresses.
 - Found by the journeys, not by the 4 new build tests: 51 of 53 failed with `Unexpected token 'export'`. The compiler
   ended `theme.js`, a classic script that sets the theme before the first paint, with an `export {}`. JavaScript that imports
   no TypeScript is now copied as written, and a test holds it.
@@ -85,7 +85,28 @@ Three fresh reviewers read the whole branch, and three more tried to refute what
 deploy/README.md says how to do that update, and the script now checks Node first, restarts itself when it has changed, and goes back
 to the old version if the new one does not build. CI found one more: a test that only passed where the web app had been built before.
 
+## 9. Helper scripts and the résumé scanner
+
+Asked for once the rest was done. These rows come on top of the table in 1; the page adds them up.
+
+| Batch | Files | Lines | Strict errors before | After |
+|---|--:|--:|--:|--:|
+| Résumé scanner, `web/vendor/ats` | 46 | 5,122 | 1,634 | 0 |
+| Helper scripts, `*.mjs` before | 11 | 725 | 137 | 0 |
+| **With the 205 above** | **262** | **40,707** | **11,282** | **0** |
+
+- The scanner came from Éleve, the developer's own retired project. It was converted here only; the copy in Éleve stays as it is.
+  Its shared types are in `web/vendor/ats/types.ts`.
+- The build now takes the types out of `web/vendor` too. JavaScript there is still copied as written.
+- The comparison of section 6: 31 of the 46 and 3 of the 11 are the same. The other 23, each read: file names in texts, unused
+  arguments left out, a value checked in words the checker accepts (`filter((x) => !!x)` for `filter(Boolean)`), the build's
+  rule above, and the fault below.
+- The scanner's own tests, which are in the Éleve repository, pass on the built files: 187 of 187. The old and the new scanner
+  also gave the same report 105 times out of 105 (34 test files and a pasted résumé; no posting and two postings).
+- The fault, found by the checker: `ios/scripts/gen-demo-data` read its data from `BASE`, a name defined nowhere, so it could only
+  rename the files it already had. It has its address again. No test.
+
 ## What stays JavaScript
 
-`web/theme.js` (runs before the first paint) and `web/version.js`, the two starters, `mcp/index.js`, the build and check scripts
-(`*.mjs`), the design mockup, and the libraries in `web/vendor/`, which have type descriptions.
+`web/theme.js` (runs before the first paint) and `web/version.js`, the two starters, `mcp/index.js`, the design mockups,
+and the two libraries in `web/vendor/` (Anthropic's SDK and Mozilla's pdf.js), which have type descriptions.

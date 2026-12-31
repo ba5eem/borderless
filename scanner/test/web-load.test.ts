@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { moduleGraph } from '../src/server.ts';
-import { buildWeb } from '../../scripts/build-web.mjs';
+import { buildWeb } from '../../scripts/build-web.ts';
 
 const web = path.join(import.meta.dirname, '..', '..', 'web');
 const read = (f: string) => fs.readFileSync(path.join(web, f), 'utf8');

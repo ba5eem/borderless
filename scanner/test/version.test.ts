@@ -1,12 +1,12 @@
 // The app's version (web/version.js) moves one semver step with every pull request that changes
-// the app: scripts/bump-version.mjs makes the bump, .github/scripts/version-check.mjs checks it.
+// the app: scripts/bump-version.ts makes the bump, .github/scripts/version-check.ts checks it.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { bump, rewrite, readVersion } from '../../scripts/bump-version.mjs';
-import { problem, APP } from '../../.github/scripts/version-check.mjs';
+import { bump, rewrite, readVersion } from '../../scripts/bump-version.ts';
+import { problem, APP } from '../../.github/scripts/version-check.ts';
 
 const file = (v: string, d = '2026-12-17') => `export const VERSION = '${v}';\nexport const RELEASED = '${d}';\n`;
 
@@ -29,7 +29,7 @@ test('rewrite: changes VERSION and RELEASED and nothing else', () => {
 test('version check: an app change needs exactly one step; docs and tests need none', () => {
   const base = file('1.0.0');
   assert.equal(problem(['README.md', 'scanner/test/api.test.js', '.github/workflows/test.yml', 'ios/BorderlessPulse/App.swift'], base, base), null);
-  assert.match(problem(['web/app.js'], base, base)!, /VERSION is still 1\.0\.0[\s\S]*bump-version\.mjs minor \(1\.1\.0\)/);
+  assert.match(problem(['web/app.js'], base, base)!, /VERSION is still 1\.0\.0[\s\S]*bump-version\.ts minor \(1\.1\.0\)/);
   assert.equal(problem(['web/app.js'], base, file('1.0.1', '2026-12-18')), null);
   assert.equal(problem(['scanner/src/server.js'], base, file('1.1.0', '2026-12-18')), null);
   assert.equal(problem(['web/app.js'], base, file('2.0.0', '2026-12-18')), null);

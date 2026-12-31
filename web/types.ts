@@ -1,6 +1,6 @@
 // The shapes the server and the browser share: the public API's answers (scanner/src/api.ts makes
 // them, the app and the MCP server read them) and what a person tells Borderless about themselves.
-// Types only: nothing here is built or served (scripts/build-web.mjs).
+// Types only: nothing here is built or served (scripts/build-web.ts).
 //
 // null means "looked for and not known", as everywhere in Borderless. A field that is optional may
 // be missing from an answer or from something saved by an older version.

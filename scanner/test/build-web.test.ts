@@ -1,11 +1,11 @@
-// The web build (scripts/build-web.mjs): types out, everything else as it was.
+// The web build (scripts/build-web.ts): types out, everything else as it was.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
-import { buildWeb } from '../../scripts/build-web.mjs';
+import { buildWeb } from '../../scripts/build-web.ts';
 import { createServer, moduleGraph } from '../src/server.ts';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bl-build-'));
@@ -21,6 +21,7 @@ test('types are stripped and local imports end in .js', async () => {
     'a.ts': "import type { Tee } from './t.ts';\nimport { b } from './b.ts';\nexport const c = (x: Tee) => import('./c.ts');\nexport { b };\n",
     'b.ts': 'export const b = 1 as number;\n', 'c.ts': 'export {};\n', 't.ts': 'export interface Tee { x: string }\n',
     'plain.js': "import { b } from './b.ts';\n", 'page.html': '<p>./b.ts</p>', 'vendor/v.js': "import './x.ts'  // left alone\n", 'vendor/v.d.ts': 'export {};\n',
+    'vendor/ours/w.ts': "import type { X } from './types.ts';\nimport './x.ts';\nexport const w = 1 as X;\n", 'vendor/ours/x.ts': 'export {};\n', 'vendor/ours/types.ts': 'export type X = number;\n',
   });
   await buildWeb({ from, to });
   const a = fs.readFileSync(path.join(to, 'a.js'), 'utf8');
@@ -29,6 +30,8 @@ test('types are stripped and local imports end in .js', async () => {
   assert.match(a, /import\(["']\.\/c\.js["']\)/);
   assert.match(fs.readFileSync(path.join(to, 'plain.js'), 'utf8'), /\.\/b\.js/, 'a .js file may import a converted one');
   for (const f of ['vendor/v.js', 'page.html']) assert.deepEqual(fs.readFileSync(path.join(to, f)), fs.readFileSync(path.join(from, f)), f);
+  assert.match(fs.readFileSync(path.join(to, 'vendor/ours/w.js'), 'utf8'), /^import ['"]\.\/x\.js['"];\nexport const w = 1;/, 'our own code in vendor/ is built like the rest');
+  assert.ok(!all(to).some((f) => f.endsWith('types.js')), 'files with only types are left out');
   assert.deepEqual(all(to).filter((f) => f.endsWith('.ts')), [], 'no TypeScript is served');
 });
 
@@ -76,6 +79,6 @@ test('the server serves the build, not its sources, and says how to make one', a
     const get = (p: string) => fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}${p}`);
     const status = async (p: string) => { const r = await get(p); await r.arrayBuffer(); return r.status; };
     for (const p of ['/', '/app.js', '/facts.js', '/ats-worker.js', '/vendor/ats/analyze.js']) assert.equal(await status(p), 200, p);
-    for (const p of ['/app.ts', '/facts.ts', '/types.ts', '/types.js', '/vendor/ats/analyze.d.ts', '/owner/review.js', '/owner/review.ts']) assert.equal(await status(p), 404, p);
+    for (const p of ['/app.ts', '/facts.ts', '/types.ts', '/types.js', '/vendor/ats/analyze.ts', '/vendor/ats/types.js', '/owner/review.js', '/owner/review.ts']) assert.equal(await status(p), 404, p);
   } finally { server.closeAllConnections(); await new Promise((r) => server.close(r)); }
 });

@@ -19,9 +19,9 @@
     "test:browser": "node --test --test-concurrency=1 browser/journeys.ts",
     "seed:fixture": "node browser/seed.ts",
     "eval": "node evals/run.ts",
-    "vendor:sdk": "node vendor-sdk.mjs",
-    "build:web": "node ../scripts/build-web.mjs",
-    "dev:web": "node ../scripts/build-web.mjs --watch",
+    "vendor:sdk": "node vendor-sdk.ts",
+    "build:web": "node ../scripts/build-web.ts",
+    "dev:web": "node ../scripts/build-web.ts --watch",
     "typecheck": "tsc -p ../tsconfig.server.json && tsc -p ../tsconfig.web.json && tsc -p ../tsconfig.tools.json"
   },
   "dependencies": {

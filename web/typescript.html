@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>From JavaScript to TypeScript · Borderless</title>
-<meta name="description" content="How 35,000 lines of JavaScript became strict TypeScript without changing what runs: the method, the proof, and the faults the type checker found.">
+<meta name="description" content="How 40,000 lines of JavaScript became strict TypeScript without changing what runs: the method, the proof, and the faults the type checker found.">
 <link rel="canonical" href="https://borderless.cyclebyte.dev/typescript">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Borderless">
 <meta property="og:title" content="From JavaScript to TypeScript · Borderless">
-<meta property="og:description" content="How 35,000 lines of JavaScript became strict TypeScript without changing what runs: the method, the proof, and the faults the type checker found.">
+<meta property="og:description" content="How 40,000 lines of JavaScript became strict TypeScript without changing what runs: the method, the proof, and the faults the type checker found.">
 <meta property="og:url" content="https://borderless.cyclebyte.dev/typescript">
 <meta property="og:image" content="https://borderless.cyclebyte.dev/og.png">
 <meta property="og:image:width" content="1200">
@@ -45,15 +45,15 @@
 <main class="sc">
   <section class="sc-hero solo" aria-labelledby="h-hero">
     <h1 id="h-hero">From JavaScript to TypeScript. Same app.</h1>
-    <p class="lede">On Dec 31, 2026, the Borderless server and web app moved to strict TypeScript in one day. The rule was to add types and change nothing else, and to prove it file by file.</p>
+    <p class="lede">On Dec 31, 2026, Borderless moved to strict TypeScript in one day: the server, the web app, their tests and tools, and the résumé scanner. The rule was to add types and change nothing else, and to prove it file by file.</p>
     <div class="cta">
       <a class="btn on" href="https://github.com/ba5eem/borderless/pull/328">Read the pull request</a>
       <a class="btn" href="https://github.com/ba5eem/borderless/blob/main/docs/typescript-log.md">The log</a>
     </div>
     <div class="figs">
-      <div><b>205</b><span>files converted, 34,860 lines</span></div>
+      <div><b>262</b><span>files converted, 40,707 lines</span></div>
       <div><b>0</b><span>type errors left, under the strict setting</span></div>
-      <div><b>10</b><span>faults found and fixed on the way</span></div>
+      <div><b>11</b><span>faults found and fixed on the way</span></div>
       <div><b>0</b><span>new packages in the running app</span></div>
     </div>
   </section>
@@ -93,8 +93,9 @@
       <h2 id="h-proof">How we know it is the same app.</h2>
       <p>Types disappear before the code runs. So take them out again, take the comments out of both versions, and compare: what is left has to match the old JavaScript, line for line.</p>
       <ul class="sc-list">
-        <li><b>A script compared every file.</b> Of 205 files, 186 came out the same. The other 19 were read one by one: 10 name a file in a text, 2 start the server and the scanner, 3 are tests that now build the app first, and 4 hold two of the fixes below, with their tests.</li>
+        <li><b>A script compared every file.</b> Of 262 files, 220 came out the same. The other 42 were read one by one. Most name a file in a text, or say the same thing in words the checker accepts; a few hold fixes from the list below.</li>
         <li><b>Faults were fixed separately.</b> A real one was left alone while its file got types, then fixed in another commit.</li>
+        <li><b>The résumé scanner was run against itself.</b> The old one and the new one read 34 test files and one pasted résumé, each with no posting and with two. All 105 reports were identical.</li>
         <li><b>The tests ran as before.</b> 468 server tests and 53 browser journeys before; 477 and 55 now, all passing.</li>
       </ul>
     </div>
@@ -129,7 +130,9 @@
           <tr><td><span class="wv">Server and scanner</span><span class="by">API, job board readers, sign-in, database</span></td><td class="num">28</td><td class="num">6,644</td><td class="num">1,216</td><td class="num">0</td></tr>
           <tr><td><span class="wv">Web app</span><span class="by">Every screen, saved data, the AI features</span></td><td class="num">98</td><td class="num">16,476</td><td class="num">5,646</td><td class="num">0</td></tr>
           <tr><td><span class="wv">Tests and tools</span><span class="by">Server tests, browser journeys, loops, evals</span></td><td class="num">72</td><td class="num">10,621</td><td class="num">2,475</td><td class="num">0</td></tr>
-          <tr><td><span class="wv">Everything</span></td><td class="num">205</td><td class="num">34,860</td><td class="num">9,511</td><td class="num">0</td></tr>
+          <tr><td><span class="wv">Résumé scanner</span><span class="by">Reads a résumé, scores it against a posting</span></td><td class="num">46</td><td class="num">5,122</td><td class="num">1,634</td><td class="num">0</td></tr>
+          <tr><td><span class="wv">Helper scripts</span><span class="by">Build, version, checks, the iPhone app’s data</span></td><td class="num">11</td><td class="num">725</td><td class="num">137</td><td class="num">0</td></tr>
+          <tr><td><span class="wv">Everything</span></td><td class="num">262</td><td class="num">40,707</td><td class="num">11,282</td><td class="num">0</td></tr>
         </tbody>
       </table>
     </div>
@@ -139,7 +142,7 @@
   <section class="sc-sec" aria-labelledby="h-found">
     <header>
       <h2 id="h-found">What turned up.</h2>
-      <p>Ten faults, all fixed. The checker pointed at four. The other six were seen while writing types, which means reading every line. Eight have a test now; the last two on this list do not.</p>
+      <p>Eleven faults, all fixed. The checker pointed at five. The other six were seen while writing types, which means reading every line. Eight have a test now; the last three on this list do not.</p>
     </header>
     <ol class="loop">
       <li><span><b>An AI run never ended</b>Its last step waited for a name that exists nowhere, so the bar said “running” until a reload. This one was live.</span><span class="j">an AI run ends: it returns its state, saves lastRun, and counts what batches that overlap skipped</span></li>
@@ -152,6 +155,7 @@
       <li><span><b>A spending cap that could not hold</b>The prompt tests accepted a model whose price was not known.</span><span class="j">a Claude model with no known price is refused before anything is sent</span></li>
       <li><span><b>“Nothing to send”</b>The owner was told so when the roles had simply not loaded yet.</span><span class="j">no test yet</span></li>
       <li><span><b>Trends, more than six months back</b>A month could count roles that the list under it left out.</span><span class="j">no test yet</span></li>
+      <li><span><b>A script that could not run</b>The one that fetches the iPhone app’s demo data used an address that was never written down.</span><span class="j">no test yet</span></li>
     </ol>
   </section>
 
@@ -171,7 +175,7 @@
         <li><b>Two small files.</b> The theme, which runs before the first paint, and the version number, which the deploy script and the checks read as text.</li>
         <li><b>The two files that start the server and the scanner.</b> Timers, Docker and the deploy script call them by name. They only load the TypeScript.</li>
         <li><b>The small MCP package and the design mockups.</b> They are not part of the server or the web app.</li>
-        <li><b>Build scripts and other people’s code.</b> The libraries in <code>web/vendor</code> got type descriptions, not edits.</li>
+        <li><b>Other people’s code.</b> Anthropic’s SDK and Mozilla’s PDF reader, in <code>web/vendor</code>, got type descriptions, not edits.</li>
       </ul>
     </div>
   </section>

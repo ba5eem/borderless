@@ -119,7 +119,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (!row) { console.error('Nothing to propose.'); process.exit(0); }
   try {
     const p = await propose(row, { log: parseLog(fs.readFileSync(process.argv[4], 'utf8')) });
-    execFileSync(process.execPath, [repoFile('scripts/bump-version.mjs'), 'patch'], { cwd: path.join(scanner, '..'), stdio: ['ignore', 'ignore', 'inherit'] });
+    execFileSync(process.execPath, [repoFile('scripts/bump-version.ts'), 'patch'], { cwd: path.join(scanner, '..'), stdio: ['ignore', 'ignore', 'inherit'] });
     fs.writeFileSync(process.argv[3], body(p, row));
     console.log(`branch=loop/${p.company.id}-${String(row.id).replace(/[^0-9-]/g, '')}`);
     console.log(`title=Job board: ${p.company.name.replace(/[^\p{L}\p{N} .&-]/gu, '')} moved to ${PLATFORMS[p.now.platform].label}`);

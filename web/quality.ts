@@ -1,6 +1,6 @@
 // The /quality page: draws every GitHub issue as a line from the hour it was filed to the hour it
 // was closed, one band per wave of review. The data is a snapshot taken from GitHub
-// (data/quality.json: [number, opened, closed or null, wave, title]), made by scripts/quality.mjs; nothing is fetched from GitHub.
+// (data/quality.json: [number, opened, closed or null, wave, title]), made by scripts/quality.ts; nothing is fetched from GitHub.
 
 interface Wave { name: string; by: string; count: number; open: number; bugs: number; security: number; medianHours: number; first: string }
 type Issue = [number: number, opened: string, closed: string | null, wave: number, title: string];

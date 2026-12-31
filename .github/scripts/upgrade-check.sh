@@ -41,5 +41,5 @@ DATABASE_URL="$url" node src/cli.js status
 files=$(ls db/migrations/*.sql | wc -l)
 recorded=$(psql "$url" -Atc 'SELECT count(*) FROM schema_migrations')
 if [ "$files" != "$recorded" ]; then echo "Expected $files migrations recorded, found $recorded" >&2; exit 1; fi
-DATABASE_URL="$url" node "$root/.github/scripts/api-smoke.mjs" "$seeded"
+DATABASE_URL="$url" node "$root/.github/scripts/api-smoke.ts" "$seeded"
 echo "Upgrade from $(git rev-parse --short "$base") is fine ($recorded migrations)."

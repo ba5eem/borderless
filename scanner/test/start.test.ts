@@ -9,7 +9,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import pg from 'pg';
-import { buildWeb } from '../../scripts/build-web.mjs';
+import { buildWeb } from '../../scripts/build-web.ts';
 
 const scanner = path.join(import.meta.dirname, '..');
 

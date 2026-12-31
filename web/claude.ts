@@ -108,7 +108,7 @@ const PRICE: Record<string, Price> = {
 type Sdk = typeof import('./vendor/anthropic-sdk.js').default;
 let Anthropic: Sdk | null = null;
 async function sdk(): Promise<Sdk> {
-  // The official SDK, bundled into web/vendor/ (scanner/vendor-sdk.mjs) and loaded only when needed.
+  // The official SDK, bundled into web/vendor/ (scanner/vendor-sdk.ts) and loaded only when needed.
   if (!Anthropic) Anthropic = (await import('./vendor/anthropic-sdk.js')).default;
   return Anthropic;
 }

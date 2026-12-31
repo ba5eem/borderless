@@ -5,6 +5,5 @@
     "types": [],
     "paths": { "@anthropic-ai/sdk": ["./scanner/node_modules/@anthropic-ai/sdk"] }
   },
-  "include": ["web"],
-  "exclude": ["web/vendor"]
+  "include": ["web"]
 }

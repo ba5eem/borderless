@@ -17,7 +17,7 @@ Install: [README.md, Run it yourself](../README.md#run-it-yourself) (local or Do
       does not exist shows the 404 page (`web/404.html`, `web/lost.ts`), and its globe finds the island.
 
 - [ ] **Version.** Every pull request that changes the app (`web/`, `scanner/src/`, `scanner/db/`, `data/`) bumps
-      `VERSION` one step with `node scripts/bump-version.mjs`:
+      `VERSION` one step with `node scripts/bump-version.ts`:
       - `patch` (1.7.1 → 1.7.2) for everything small: fixes, wording, design tweaks, and pages about the project such as
         `/backend` and `/quality`. When in doubt, it is a patch.
       - `minor` (1.7.2 → 1.8.0) only for something new that a job seeker would notice and use, such as interview prep.
@@ -28,7 +28,7 @@ Install: [README.md, Run it yourself](../README.md#run-it-yourself) (local or Do
       that forgets, or skips a step. The version shows in the app's bottom bar, the phone footer and the plain pages' footers.
 - [ ] **The map.** A new part of the code is on `/wiring` too (`web/wiring-data.ts`), and a new route, table or outside service on `/backend` (`web/backend-data.ts`).
 - [ ] **TypeScript page.** `/typescript` tells what happened on 2026-12-31. It is dated, so it is not updated with later counts.
-- [ ] **Quality page.** `node scripts/quality.mjs` counts the GitHub issues again and rewrites `/quality`; the test counts on it are typed by hand.
+- [ ] **Quality page.** `node scripts/quality.ts` counts the GitHub issues again and rewrites `/quality`; the test counts on it are typed by hand.
 - [ ] **Evals.** `npm run eval -- --check` in `scanner/`: a prompt that changed has been run again ([EVALS.md](EVALS.md)).
 - [ ] **Features page.** `web/features.html` lists what this release adds, and its dated numbers (companies, role types,
       themes, games) match README.md.

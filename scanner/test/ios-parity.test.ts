@@ -1,7 +1,7 @@
 // The iOS app ports the Where filter and the role categories (ios/BorderlessPulse/Rules.swift,
 // Categories.swift). Both sides are checked against the same cases: the iOS tests
 // (ParityTests.swift) on a Mac, this file here, so a change to the web rules that the phone does
-// not have yet fails CI. After changing a rule on purpose: node ios/scripts/gen-parity.mjs
+// not have yet fails CI. After changing a rule on purpose: node ios/scripts/gen-parity.ts
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

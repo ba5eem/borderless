@@ -9,7 +9,7 @@ import { resumeDocx, resumeText } from '../../web/resume-file.ts';
 import { resumePdf, notInPdf } from '../../web/resume-pdf.ts';
 import { textOf } from '../../web/documents.ts';
 import { digest } from '../../web/ats-worker.ts';
-import { analyze } from '../../web/vendor/ats/analyze.js';
+import { analyze } from '../../web/vendor/ats/analyze.ts';
 import type { AtsDigest } from '../../web/ats-worker.ts';
 import type { CustomResume, EarlierDraft } from '../../web/claude.ts';
 import type { ResumeParts } from '../../web/types.ts';

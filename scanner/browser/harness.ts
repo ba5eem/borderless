@@ -20,7 +20,7 @@ import { createServer } from '../src/server.ts';
 import { createAuth } from '../src/auth.ts';
 import { createReports } from '../src/reports.ts';
 import { seedFixture, NOW } from './fixture.ts';
-import { buildWeb } from '../../scripts/build-web.mjs';
+import { buildWeb } from '../../scripts/build-web.ts';
 
 // The part of Playwright's API the journeys use. Its own types come with a global install, which the
 // type check cannot count on.

@@ -22,7 +22,7 @@ uitests = sorted(f for f in os.listdir(os.path.join(root, 'BorderlessPulseUITest
 UTGT, UGRP, UXCT = I('target:uitests'), I('group:BorderlessPulseUITests'), I('uixctest')
 USRCPH, UFWPH, UCL, UTD, UTR = I('ph:uitests:sources'), I('ph:uitests:frameworks'), I('cl:uitests'), I('cfg:utd'), I('cfg:utr')
 UDEP, UPROXY = I('dep:uitests'), I('proxy:uitests')
-# The app's -demoData launch argument reads this folder (ios/scripts/gen-demo-data.mjs): a folder reference, copied whole.
+# The app's -demoData launch argument reads this folder (ios/scripts/gen-demo-data.ts): a folder reference, copied whole.
 DEMO, DEMO_B = I('file:DemoData'), I('build:DemoData')
 PROJ, TGT, MAIN, GRP, PRODS, APP = I('proj'), I('target'), I('maingroup'), I('group:BorderlessPulse'), I('products'), I('app')
 SRCPH, RESPH, FWPH = I('ph:sources'), I('ph:resources'), I('ph:frameworks')

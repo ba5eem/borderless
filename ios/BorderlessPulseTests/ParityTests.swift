@@ -2,7 +2,7 @@ import XCTest
 @testable import BorderlessPulse
 
 /// The phone and the browser must agree on the Where filter, role categories and regions.
-/// Fixtures/parity.json holds the web app's answers (ios/scripts/gen-parity.mjs); the server's
+/// Fixtures/parity.json holds the web app's answers (ios/scripts/gen-parity.ts); the server's
 /// test suite checks the web side against the same file (scanner/test/ios-parity.test.ts).
 final class ParityTests: XCTestCase {
     struct Cases: Decodable {
@@ -36,7 +36,7 @@ final class ParityTests: XCTestCase {
     static func fixtureCases() throws -> Cases {
         let url = fixtureURL()
         do { return try JSONDecoder().decode(Cases.self, from: Data(contentsOf: url)) } catch {
-            throw Unreadable(description: "could not read \(url.path) (\(error.localizedDescription)); `node ios/scripts/gen-parity.mjs` writes it")
+            throw Unreadable(description: "could not read \(url.path) (\(error.localizedDescription)); `node ios/scripts/gen-parity.ts` writes it")
         }
     }
 

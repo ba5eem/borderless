@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { buildWeb } from '../../scripts/build-web.mjs';
+import { buildWeb } from '../../scripts/build-web.ts';
 import { createServer } from '../src/server.ts';
 import { encloses } from '../../web/globe.ts';
 import { SPOTS, FOUND, apart, islandAt, strength } from '../../web/lost.ts';
