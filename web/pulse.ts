@@ -4,17 +4,21 @@
 // not in a backup. Erase everything deletes it (store.clearAll).
 
 import { PULSE_CACHE } from './store.ts';
-import { VERSION } from './version.js';
 import type { Pulse } from './types.ts';
 
 /** Older than this, a copy is not shown, not even for a moment. */
-export const KEEP_MS = 24 * 3_600_000;
+export const KEEP_MS = 7 * 24 * 3_600_000;
+/**
+ * Goes up by one when /api/pulse changes in a way that older data would break the page: a copy of another
+ * shape is not used. Not the app's version: that made everyone wait for the server after every release (#432).
+ * test/pulse-shape.test.ts fails when the types of the data change and this does not.
+ */
+export const PULSE_SHAPE = 1;
 const SEEN = 'borderless.drawn';
 
 /** As the server sent it, to tell whether anything changed. */
 export interface PulseText { text: string; pulse: Pulse }
-// A release may change the shape of the data, so each version keeps its own.
-const KEY = `/api/pulse?v=${VERSION}`;
+const KEY = `/api/pulse?shape=${PULSE_SHAPE}`;
 /** The browser's file cache; not there without HTTPS, or where storage is blocked. */
 const box = async () => { try { return typeof caches === 'undefined' ? null : await caches.open(PULSE_CACHE); } catch { return null; } };
 const read = (text: string): PulseText => ({ text, pulse: JSON.parse(text) as Pulse });

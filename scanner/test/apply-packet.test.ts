@@ -61,7 +61,7 @@ test('a value is read back as the page keeps it: a phone number by its digits, t
 
 test('only an approved application of a form that is read here can be handed over', () => {
   assert.equal(cannotFill(prepared(), true), null);
-  assert.match(cannotFill(prepared(), false)!, /Approve it first/);
+  assert.match(cannotFill(prepared(), false)!, /Read it first/);
   assert.match(cannotFill(prepared({ submitted: { at: '2027-01-01T00:00:00Z', method: 'on-the-employers-page' } }), true)!, /marked as sent/);
   assert.match(cannotFill(prepared({ form: null }), true)!, /not read here/);
   assert.match(cannotFill(prepared({ form: form({ platform: 'ashby' }) }), true)!, /does not fill/);
@@ -83,6 +83,8 @@ test('the packet holds what you approved and is yours or written from your files
   assert.deepEqual(p.left, ['Cover Letter', 'Salary expectations', 'Time zone', 'Gender']);
   assert.deepEqual([p.v, p.key, p.title, p.system, p.board, p.job, p.url], [1, 'k1', 'Backend Engineer', 'greenhouse', 'acme', '4001', 'https://job-boards.greenhouse.io/acme/jobs/4001']);
   assert.equal(isPacket(JSON.parse(JSON.stringify(p))), true, 'the extension takes what the page makes');
+  // What was read from your own résumé was in front of you when you approved it, so it goes in too (#430).
+  assert.deepEqual(packetOf(prepared(), [filled(f.first, 'Ana', 'found')], true, {})!.fields.map((x) => x.value), ['Ana']);
   // Not approved, or approved and since changed: nothing to hand over.
   assert.equal(packetOf(prepared(), all, false, { cv: CV }), null);
   // A file that is not in this browser any more, or too large to carry, is left for you to attach.

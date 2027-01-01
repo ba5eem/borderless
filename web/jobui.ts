@@ -257,6 +257,11 @@ export function applyControl(job: Job, { tracker, onChange, cls = 'jb apply' }: 
 let customizer: ((job: Job) => unknown) | null = null;
 export const setCustomizer = (fn: typeof customizer) => { customizer = fn; };
 export const customizeResume = (job: Job) => customizer?.(job);
+// Set by app.ts too: opens Quick apply for a job, from wherever it is listed (#430).
+let quick: ((job: Job) => unknown) | null = null;
+export const setQuickApply = (fn: typeof quick) => { quick = fn; };
+/** ⚡ Quick apply for one job: walks through the résumé, what the form asks and sending it. */
+export const quickApplyBtn = (job: Job, cls = 'jb quick') => (quick ? h('button', { class: cls, type: 'button', title: 'Step by step: a résumé for this role, what its form asks with your details filled in, then the employer’s page to submit it. No need to save it first.', onclick: () => quick!(job) }, '⚡ Quick apply') : null);
 /** Names the AI service in use (#377). */
 export const customizeTip = () => `${aiName()} writes a résumé for this posting from the ones you have saved${activeProvider().noKey ? '' : ', with your own key'}, and an ATS scanner scores it. First you see what is sent and about what it costs. You get it as Word or PDF, to check and send.`;
 
@@ -269,6 +274,7 @@ export function jobActions(job: Job, ctx: JobActionsContext): HTMLElement[] {
   const url = safeUrl(job.url);
   const out: (HTMLElement | null)[] = [];
   out.push(applyControl(job, { tracker, onChange }));
+  if (!applied) out.push(quickApplyBtn(job));
   if (openPosting && tracked(job)) out.push(h('button', { class: 'jb', type: 'button', title: 'Read the whole posting here', onclick: () => { tracker.open(job, 'read'); openPosting(job.id); } }, 'Read'));
   if (!applied && tracker.setSaved) {
     const saved = !!r?.savedAt;
@@ -290,9 +296,9 @@ export function jobActions(job: Job, ctx: JobActionsContext): HTMLElement[] {
       onchange: (e: Event & { target: HTMLSelectElement }) => { tracker.setOutcome(r!.key, e.target.value as OutcomePick); onChange?.(); } },
     outcomeOptions(outcomePick(eventsOf(r)))));
   }
-  // On a phone only Apply, Save and the outcome show; the rest sit behind ⋯ (crowded rows).
+  // On a phone only Apply, Quick apply, Save and the outcome show; the rest sit behind ⋯ (crowded rows).
   const list = out.filter(Boolean) as HTMLElement[];
-  for (const el of list.slice(1)) if (!el.classList.contains('save') && !el.classList.contains('outcome')) el.classList.add('jx');
+  for (const el of list.slice(1)) if (!el.classList.contains('save') && !el.classList.contains('quick') && !el.classList.contains('outcome')) el.classList.add('jx');
   list.push(moreToggle());
   return list;
 }

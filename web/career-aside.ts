@@ -1,5 +1,5 @@
-// The side panel in the Career area (#403): what to do next, from your own applications, where the other areas
-// show the company you picked. Facts only: each line is counted from what this browser keeps.
+// The side panel in the Career and Applications areas (#403, #434): what to do next, from your own applications, where
+// Discover shows the company you picked. Facts only: each line is counted from what this browser keeps.
 
 import { dayPlus, followUpDue } from './applications.ts';
 import { fmtDay, h } from './dom.ts';
@@ -31,6 +31,8 @@ export function nextSteps(T: Partial<TrackerData>, wanted: Wanted[], today: Day 
 }
 
 export interface CareerAsideContext {
+  /** Beside the Career page, else beside Applications, which needs no way to itself nor to the parts of the other page. */
+  onCareer: boolean;
   companyName(id: string): string;
   /** Opens the Applications area on one of its tabs. */
   openApps(tab: 'due' | 'submitted'): void;
@@ -43,10 +45,10 @@ export function careerAside(x: NextSteps, read: number, ctx: CareerAsideContext)
   const name = (r: JobRecord) => r.title ?? 'A role', co = (r: JobRecord) => r.companyName ?? (r.company ? ctx.companyName(r.company) : '');
   const item = (r: JobRecord, note: Kid, ...act: Kid[]) => h('li', null, h('div', null, h('strong', null, name(r)), co(r) ? h('span', { class: 'mut' }, ` · ${co(r)}`) : null), h('div', { class: 'mut' }, note), ...act);
   const sec = (title: string, ...kids: Kid[]) => h('section', null, h('h3', { class: 'h' }, title), ...kids);
-  const all = (n: number, tab: 'due' | 'submitted') => h('button', { class: 'lk', type: 'button', onclick: () => ctx.openApps(tab) }, n > SHOWN ? `See all ${n} in Applications` : 'Open in Applications');
+  const all = (n: number, tab: 'due' | 'submitted') => h('button', { class: 'lk', type: 'button', onclick: () => ctx.openApps(tab) }, `${n > SHOWN ? `See all ${n}` : ctx.onCareer ? 'Open' : 'Show in the list'}${ctx.onCareer ? ' in Applications' : ''}`);
   const out: HTMLElement[] = [h('div', { class: 'hdr' }, h('h2', null, 'What to do next'), h('p', { class: 'mut note' }, 'From your own applications and answers, in this browser.'))];
   if (!x.sent && !x.due.length) out.push(sec('Start here', h('p', null, 'No applications yet. Mark a role as applied, or add one you sent elsewhere, and this panel shows who to write to and what employers ask you for.'),
-    h('div', { class: 'row' }, h('button', { class: 'sg', type: 'button', onclick: () => ctx.openRoles() }, 'Find open roles'), h('button', { class: 'sg', type: 'button', onclick: () => ctx.openApps('submitted') }, 'Open Applications'))));
+    h('div', { class: 'row' }, h('button', { class: 'sg', type: 'button', onclick: () => ctx.openRoles() }, 'Find open roles'), ctx.onCareer ? h('button', { class: 'sg', type: 'button', onclick: () => ctx.openApps('submitted') }, 'Open Applications') : null)));
   if (x.due.length) out.push(sec(`Follow-ups due (${x.due.length})`, h('ul', { class: 'ca-list' }, x.due.slice(0, SHOWN).map((r) => item(r, `Due ${fmtDay(r.followUp!.due)}`))), all(x.due.length, 'due')));
   if (x.quiet.length) out.push(sec(`No answer for ${QUIET_DAYS} days or more (${x.quiet.length})`,
     h('ul', { class: 'ca-list' }, x.quiet.slice(0, SHOWN).map(({ r, days }) => item(r, `Sent ${days} days ago`, h('button', { class: 'lk', type: 'button', 'aria-label': `Remind me tomorrow to follow up on ${name(r)}`, onclick: () => ctx.remind(r.key, dayPlus(1)) }, 'Remind me tomorrow to follow up')))), all(x.quiet.length, 'submitted')));
@@ -55,6 +57,6 @@ export function careerAside(x: NextSteps, read: number, ctx: CareerAsideContext)
       h('div', null, h('button', { class: 'lk', type: 'button', 'aria-label': `I have used ${w.label}`, onclick: () => ctx.answer(w.label, true) }, 'I have'), ' · ', h('button', { class: 'lk', type: 'button', 'aria-label': `I have not used ${w.label} yet`, onclick: () => ctx.answer(w.label, false) }, 'Not yet')))))));
   if (x.latest.length) out.push(sec('Latest applications', h('ul', { class: 'ca-list' }, x.latest.map((r) => item(r, `${fmtDay(localDay(r.appliedAt!))} · ${outcomeText(eventsOf(r)) || 'Waiting'}`))), all(x.sent, 'submitted')));
   if (x.noResume) out.push(sec('Which résumé did you send?', h('p', null, `${x.noResume} of your ${x.sent} application${x.sent === 1 ? '' : 's'} ${x.noResume === 1 ? 'does' : 'do'} not say. Pick it on the application, and Borderless can show which lines bring answers.`), all(0, 'submitted')));
-  out.push(sec('On this page', h('ul', { class: 'ca-list' }, ([['cp-disc', 'How your words come across'], ['cp-skills', 'Your skills'], ['cp-insights', 'How you work'], ['cp-search', 'Your search so far']]).map(([id, t]) => h('li', null, h('button', { class: 'lk', type: 'button', onclick: () => ctx.goTo(id) }, t))))));
+  if (ctx.onCareer) out.push(sec('On this page', h('ul', { class: 'ca-list' }, ([['cp-disc', 'How your words come across'], ['cp-skills', 'Your skills'], ['cp-insights', 'How you work'], ['cp-search', 'Your search so far']]).map(([id, t]) => h('li', null, h('button', { class: 'lk', type: 'button', onclick: () => ctx.goTo(id) }, t))))));
   return out;
 }

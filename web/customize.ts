@@ -192,7 +192,7 @@ export async function fit({ write, score, texts, posting, target = TARGET, round
 export const fileName = (r: Pick<ResumeParts, 'name'>, job: Job) => `${[r.name || 'Resume', job.title, job.companyName].filter(Boolean).join(' - ').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120)}.docx`;
 
 /** The scanner, in a worker started when first needed. */
-function scanner() {
+export function scanner() {
   let worker: Worker | null = null, id = 0;
   const waiting = new Map<number, { ok: (x: AtsDigest) => void; bad: (e: Error) => void }>();
   const drop = (err: Error) => { for (const w of waiting.values()) w.bad(err); waiting.clear(); worker?.terminate(); worker = null; };

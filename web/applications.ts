@@ -153,13 +153,16 @@ export function createApplications({ tracker, companyName = (id) => id, selectCo
   // ---------- Quick apply (#415): loaded the first time its tab is shown ----------
   const quickEl = h('div', { class: 'qa-host' }, h('p', { class: 'mut apps-empty' }, 'Loading…'));
   let quickUI: Promise<QuickApply> | null = null, quickNow: QuickApply | null = null;
-  const withQuick = (fn: (q: QuickApply) => unknown) => {
+  const withQuick = (fn: (q: QuickApply) => unknown, failed = () => {}) => {
     if (!quick) return;
     quickUI ??= quick(() => { if (dialog.open || el.isConnected) render(); }).then((q) => { quickNow = q; quickEl.replaceChildren(q.el); return q; });
-    quickUI.then(fn, (err) => { quickUI = null; console.warn(err); quickEl.replaceChildren(h('p', { class: 'err apps-empty' }, 'This part could not be loaded. Check your connection and try again.')); });
+    quickUI.then(fn, (err) => { quickUI = null; failed(); console.warn(err); quickEl.replaceChildren(h('p', { class: 'err apps-empty' }, 'This part could not be loaded. Check your connection and try again.')); });
   };
-  /** Shows Quick apply, with one role's application open if a role is given. */
-  function openQuick(job?: Job) { open('quick'); withQuick((q) => q.open(job)); }
+  /** Shows the Quick apply tab; or, for one role, walks through its application over whatever page you are on (#430). */
+  function openQuick(job?: Job) {
+    if (!job) { open('quick'); withQuick((q) => q.draw()); return; }
+    withQuick((q) => q.open(job), () => toast('Quick apply could not be loaded. Check your connection and try again.', { ms: 8000 }));
+  }
 
   const jobOf = (r: JobRecord): Job => ({ key: r.key, id: r.id ?? null, title: r.title, company: r.company ?? null, companyName: r.companyName ?? (r.company ? companyName(r.company) : null), url: r.url, cats: r.cats ?? [], platform: r.platform ?? null, source: r.source, sourceName: r.sourceName, sourceLabel: r.sourceLabel });
   const nameOf = (r: JobRecord) => r.title ?? (r.id ? `Posting ${r.id}` : 'A role');
@@ -311,7 +314,7 @@ export function createApplications({ tracker, companyName = (id) => id, selectCo
         meta ? `${co ? ' · ' : ''}${meta}` : '',
         also.length ? h('span', { title: 'The same role, opened from another list or source: shown once' }, ` · also tracked ${also.length === 1 ? 'once more' : `${also.length} more times`}`) : null),
       h('div', { class: 'jbs' }, jobActions(jobOf(r), { tracker, openPosting, onChange: () => {} })),
-      docs || openWork ? h('div', { class: 'docrow' }, quick && st !== 'submitted' ? h('button', { class: 'jb', type: 'button', title: 'Makes this application ready: what its form asks, your details, a résumé and the letter. You read it, approve it, and send it on the employer’s page.', onclick: () => openQuick(jobOf(r)) }, '⚡ Quick apply') : null, openWork ? h('button', { class: 'jb', type: 'button', title: 'The posting beside your résumé: compare, edit and save a version for this role', onclick: () => openWork(jobOf(r)) }, '✎ Work on it') : null,
+      docs || openWork ? h('div', { class: 'docrow' }, openWork ? h('button', { class: 'jb', type: 'button', title: 'The posting beside your résumé: compare, edit and save a version for this role', onclick: () => openWork(jobOf(r)) }, '✎ Work on it') : null,
         openPrep && cur !== 'rejected' ? h('button', { class: 'jb' + (cur === 'interview' ? ' on' : ''), type: 'button', title: 'What to say, what they may probe, what to ask and what to review, with your own AI key', onclick: () => openPrep(jobOf(r)) }, '✦ Interview prep') : null,
         openCover && cur !== 'rejected' ? h('button', { class: 'jb', type: 'button', title: 'A letter for this role from your résumés and earlier letters, to change by hand and download', onclick: () => openCover(jobOf(r)) }, '✦ Cover letter') : null, docs?.pickers(r)) : null,
       st === 'submitted' || r.followUp ? followUpCtl(r) : null,
@@ -349,7 +352,7 @@ export function createApplications({ tracker, companyName = (id) => id, selectCo
         onclick: () => { Q.tab = k; render(); } }, l, h('span', { class: 'n' }, ` ${L[k].length}`))),
         h('button', { class: 'sg sm' + (timeline ? ' on' : ''), type: 'button', role: 'tab', 'aria-selected': String(timeline), title: 'A line for each application, from the day you applied to what came back', onclick: () => { Q.tab = 'timeline'; render(); } }, 'Timeline'),
         docs ? h('button', { class: 'sg sm' + (Q.tab === 'works' ? ' on' : ''), type: 'button', role: 'tab', 'aria-selected': String(Q.tab === 'works'), title: 'The lines of the résumés you sent, with the interviews and rejections that followed', onclick: () => { Q.tab = 'works'; render(); } }, 'What works') : null,
-        quick ? h('button', { class: 'sg sm qa-tab' + (Q.tab === 'quick' ? ' on' : ''), type: 'button', role: 'tab', 'aria-selected': String(Q.tab === 'quick'), title: 'Saved roles made ready for their application forms, all at once. You read each, approve it, and send it on the employer’s page.', onclick: () => openQuick() }, '⚡ Quick apply', quickNow?.count() ? h('span', { class: 'n' }, ` ${quickNow.count()}`) : null) : null,
+        quick ? h('button', { class: 'sg sm qa-tab' + (Q.tab === 'quick' ? ' on' : ''), type: 'button', role: 'tab', 'aria-selected': String(Q.tab === 'quick'), title: 'Roles made ready for their application forms. You read each one and send it on the employer’s page.', onclick: () => openQuick() }, '⚡ Quick apply', quickNow?.count() ? h('span', { class: 'n' }, ` ${quickNow.count()}`) : null) : null,
         docs ? h('button', { class: 'sg sm' + (Q.tab === 'insights' ? ' on' : ''), type: 'button', role: 'tab', 'aria-selected': String(Q.tab === 'insights'), title: 'What your applications say together: where they stop, what the postings asked for, and what to try', onclick: () => { Q.tab = 'insights'; render(); } }, 'Insights') : null),
         h('button', { class: 'sg sm imp-btn', type: 'button', title: 'Bring in the jobs you applied to before from a spreadsheet saved as CSV. Read in this browser only.', onclick: () => importer.open() }, 'Import a file'),
         h('button', { class: 'sg sm add-btn', type: 'button', title: 'Enter a job you applied to outside Borderless, so its history is here too', onclick: () => addForm() }, '+ Add an application')),

@@ -96,6 +96,18 @@ test('the store keeps details, approved answers and prepared applications, and t
   assert.deepEqual((await createApplyStore().load()).details.firstName, 'Ana');
 });
 
+test('a role taken out stays out until you put it back or prepare it again (#430)', async () => {
+  const s = createApplyStore(), p = await prepareOne(job(), ctx());
+  await s.put(p);
+  await s.remove('7');
+  assert.deepEqual([Object.keys(s.data.prepared), Object.keys(s.data.out)], [[], ['7']]);
+  await s.putBack('7', p);
+  assert.deepEqual([Object.keys(s.data.prepared), s.data.out], [['7'], {}]);
+  await s.remove('7');
+  await s.put(p);
+  assert.deepEqual(s.data.out, {});
+});
+
 test('only the newest prepared applications are kept, and the ones you sent go first', () => {
   const p = (key: string, preparedAt: string, sent?: string): Prepared => ({ key, job: {}, system: null, url: null, form: null, resume: null, resumeWhy: '', cover: null, answers: {}, preparedAt, log: [], ...(sent ? { submitted: { at: sent, method: 'on-the-employers-page' as const } } : {}) });
   const all = { a: p('a', '2027-01-01'), b: p('b', '2027-01-02', '2027-01-05'), c: p('c', '2027-01-03'), d: p('d', '2027-01-04', '2027-01-06') };

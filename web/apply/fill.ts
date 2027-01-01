@@ -3,6 +3,7 @@
 //
 //   verified   you typed it: in your application details, as a saved answer to this very question, or
 //              for this application; or it is a file you added yourself
+//   found      read from your own résumé or profile (details.ts), until you save your own. Shown as such, to check
 //   generated  a résumé or letter written here by an AI service from your own files, which you read before sending
 //   inferred   a suggestion worked out from what you said, shown for you to confirm. Never used until you do
 //   missing    nothing is known, so you are asked
@@ -16,13 +17,15 @@ import { countriesOf, qKey } from './details.ts';
 import type { ApplyForm, Doc, FormField, Job } from '../types.ts';
 import type { Details, Prepared, SavedAnswer } from './types.ts';
 
-export type From = 'verified' | 'generated' | 'inferred' | 'missing' | 'yours';
+export type From = 'verified' | 'found' | 'generated' | 'inferred' | 'missing' | 'yours';
 export type Kind = 'first' | 'last' | 'full' | 'preferred' | 'email' | 'phone' | 'location' | 'country' | 'linkedin' | 'github' | 'website' | 'company'
   | 'salary' | 'notice' | 'relocate' | 'sponsorship' | 'workauth' | 'resume' | 'cover' | 'file' | 'consent' | 'voluntary' | 'question';
 /** One field with what goes into it. For a file, `value` is its name and `doc` its id in Résumés & letters. */
 export interface Filled { field: FormField; kind: Kind; value: string | string[] | null; doc?: string; from: From; why: string }
 export interface FillContext {
   details: Partial<Details>;
+  /** Which of them were read from your résumé or profile, and where. */
+  found?: Partial<Record<keyof Details, string>>;
   answers: Record<string, SavedAnswer>;
   /** What you answered or confirmed for this application. */
   given: Prepared['answers'];
@@ -33,6 +36,7 @@ export interface FillContext {
 
 export const FROM_LABEL: Record<From, [label: string, tip: string]> = {
   verified: ['Yours', 'You typed it yourself, or it is a file you added'],
+  found: ['Found', 'Read from your own résumé or profile. Check it, or save your own in Your details.'],
   generated: ['Written here', 'Written here by an AI service from your own files. Read it before you send it.'],
   inferred: ['Suggested', 'Worked out from what you said. It is not used until you confirm it.'],
   missing: ['Needs you', 'Nothing is known for this, and nothing is guessed'],
@@ -117,6 +121,19 @@ function fromDetails(f: FormField, kind: Kind, d: Partial<Details>): string | nu
   }
 }
 
+/** The details behind a field of each kind. */
+const USES: Partial<Record<Kind, (keyof Details)[]>> = { first: ['firstName'], last: ['lastName'], full: ['firstName', 'lastName'], preferred: ['preferredName'], email: ['email'], phone: ['phone'], linkedin: ['linkedin'], github: ['github'], website: ['website'], company: ['company'], salary: ['salary'], notice: ['notice'], location: ['city', 'country'], country: ['country'], relocate: ['relocate'] };
+/** The one detail that an answer typed into a form is, whoever the employer. Pay and dates can differ from role to role, so they are not among them. */
+export const DETAIL_OF: Partial<Record<Kind, Exclude<keyof Details, 'relocate'>>> = { first: 'firstName', last: 'lastName', preferred: 'preferredName', email: 'email', phone: 'phone', linkedin: 'linkedin', github: 'github', website: 'website', company: 'company' };
+/** What an answer typed into a form says for your details that are still empty (#429, #430). Pure. */
+export function learned(kind: Kind, value: string | string[], have: Partial<Details>): Partial<Details> {
+  const v = Array.isArray(value) ? '' : value.replace(/\s+/g, ' ').trim(), key = DETAIL_OF[kind];
+  if (!v) return {};
+  if (key) return have[key] ? {} : { [key]: v };
+  const [first, ...rest] = v.split(' ');
+  return kind === 'full' && rest.length && !have.firstName && !have.lastName ? { firstName: first, lastName: rest.join(' ') } : {};
+}
+
 const SHORT = /(?<![A-Za-z])(US|USA|U\.S\.|UK|UAE)(?![A-Za-z])/g;
 /** Whether a text names this country: by its full name, or in capitals by its short one ("Remote, US"). */
 function names(text: string, country: string): boolean {
@@ -137,7 +154,7 @@ function suggestWork(f: FormField, kind: Kind, ctx: FillContext): { value: strin
   const where = `${f.label} ${f.help ?? ''}`, place = String(ctx.job.location ?? '');
   const c = countriesOf(ctx.details.workIn).find((x) => names(where, x) || names(place, x));
   const value = c ? option(f, kind === 'workauth' ? 'yes' : 'no') : null;
-  return value ? { value, why: `You said you may work in ${countryLabel(c!)} without a visa or sponsorship, and this role names it. Confirm it, or change it.` } : null;
+  return value ? { value, why: `${ctx.found?.workIn ? `${ctx.found.workIn}: you should not need a visa or sponsorship in ${countryLabel(c!)}` : `You said you may work in ${countryLabel(c!)} without a visa or sponsorship`}, and this role names it. Confirm it, or change it.` } : null;
 }
 
 /** The kinds that are about your right to work. */
@@ -153,9 +170,12 @@ export function fillOne(f: FormField, ctx: FillContext): Filled {
   if (kind === 'resume') return ctx.resume ? make(ctx.resume.name, ctx.resume.resume ? 'generated' : 'verified', ctx.resume.resume ? 'A résumé made here from your own résumés' : 'A résumé you added', ctx.resume.id) : make(null, 'missing', MISSING.resume!);
   if (kind === 'cover') return ctx.cover ? make(ctx.cover.name, ctx.cover.letter ? 'generated' : 'verified', ctx.cover.letter ? 'A letter written here for this role' : 'A letter you added', ctx.cover.id) : make(null, 'missing', MISSING.cover!);
   const given = Object.hasOwn(ctx.given, f.name) ? fit(f, ctx.given[f.name].value) : null;
-  if (given !== null) return make(given, 'verified', 'Your answer for this application');
+  if (given !== null) return make(given, 'verified', DETAIL_OF[kind] && ctx.details[DETAIL_OF[kind]] === given && !ctx.found?.[DETAIL_OF[kind]] ? 'Your answer, kept in your details too' : 'Your answer for this application');
   const mine = fit(f, fromDetails(f, kind, ctx.details));
-  if (mine !== null) return make(mine, 'verified', 'From your application details');
+  if (mine !== null) {
+    const read = (USES[kind] ?? []).map((k) => ctx.found?.[k]).find(Boolean);
+    return read ? make(mine, 'found', `${read}. Check it.`) : make(mine, 'verified', 'From your application details');
+  }
   const k = qKey(f.label), saved = Object.hasOwn(ctx.answers, k) ? fit(f, ctx.answers[k].a) : null;
   // The same words about your right to work can mean another country at another employer: your earlier answer is a suggestion there.
   if (saved !== null) return WORK.has(kind) ? make(saved, 'inferred', 'You answered this question so before. Confirm it for this role, or change it.') : make(saved, 'verified', 'Your saved answer to this question');
@@ -170,7 +190,7 @@ export const fill = (form: ApplyForm, ctx: FillContext): Filled[] => form.fields
 /** Whether a field still stands between you and sending: required, and either empty or only a suggestion. */
 export const blocks = (x: Filled) => x.field.required && (x.from === 'missing' || x.from === 'inferred');
 /** What you would put in: the fields that have a value you stand behind. */
-export const toSend = (filled: Filled[]) => filled.filter((x) => x.value !== null && (x.from === 'verified' || x.from === 'generated'));
+export const toSend = (filled: Filled[]) => filled.filter((x) => x.value !== null && (x.from === 'verified' || x.from === 'found' || x.from === 'generated'));
 
 /** A short mark of an application's content, to notice that it changed after you approved it. Nothing secret rests on it. Pure. */
 export function markOf(url: string | null, filled: Filled[], resume: string | null, cover: string | null): string {

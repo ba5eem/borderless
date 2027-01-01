@@ -227,9 +227,9 @@ export function mergeKv(local: Obj | null | undefined, incoming: Obj | null | un
     if (k === 'quickApply' && isObj(cur) && isObj(v)) {
       out[k] = {};
       let c = 0;
-      for (const f of ['details', 'answers', 'prepared']) {
+      for (const f of ['details', 'answers', 'prepared', 'out']) {
         const a = isObj(cur[f]) ? cur[f] : {}, b = isObj(v[f]) ? v[f] : {};
-        c += Object.keys(b).filter((x) => x in a && JSON.stringify(a[x]) !== JSON.stringify(b[x])).length;
+        if (f !== 'out') c += Object.keys(b).filter((x) => x in a && JSON.stringify(a[x]) !== JSON.stringify(b[x])).length;
         out[k][f] = prefer === 'local' ? { ...b, ...a } : { ...a, ...b };
       }
       if (c) conflicts.quickApply = c;
