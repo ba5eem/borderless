@@ -27,8 +27,9 @@ add to the iOS app (`ios/`), bring it in step with the web app, or take on issue
 
 - **The website on a phone is not on pause.** It must keep working in the browser and when added to the home screen, on
   iPhone and Android. What is broken there gets fixed.
-- **The code stays**, and so do its checks. If a desktop change makes `scanner/test/ios-parity.test.ts` fail, change in
-  `ios/` only what that test needs.
+- **The code stays, and a desktop change needs no change in `ios/`.** When a rule of the web app changes on purpose,
+  `node ios/scripts/gen-parity.ts` writes its new answers for `scanner/test/web-rules.test.ts`. How the app catches up
+  later is in [ios/README.md](ios/README.md).
 - What the app becomes is open: it may be only Chat ([docs/CHAT.md](docs/CHAT.md)).
 
 ## Before a pull request

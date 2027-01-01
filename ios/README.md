@@ -23,7 +23,7 @@ On the phone, trust the developer in Settings → General → VPN & Device Manag
 
 Unit tests are in `ios/BorderlessPulseTests` (XCTest). They cover the Where filter and the other rules, the evidence wording, the API models, what is saved on the phone (also from older builds, and data that cannot be read), the store's filters, marks, lists and loading, the account and key, and research runs.
 In Xcode, press ⌘U. From the command line on a Mac, run `bash ios/scripts/test.sh`.
-`ParityTests` checks the app against `Fixtures/parity.json`, which holds the web app's answers for the same Where filter, category, region, evidence and research cases. The scanner suite checks the web side against the same file, so the phone and the browser cannot drift apart unnoticed. After changing a rule on purpose on both sides, run `node ios/scripts/gen-parity.ts`.
+`ParityTests` checks the app against `Fixtures/parity.json`, which holds the web app's answers for the same Where filter, category, region, evidence and research cases. The scanner suite holds the web app to a copy of its own, so while the app is on pause the web app can change without it (see Starting again).
 Every pull request runs the tests that need no Apple framework with Swift on Linux (`bash ios/scripts/test-linux.sh`). The iOS app workflow runs the full suite in the Simulator.
 
 UI tests are in `ios/BorderlessPulseUITests` (XCUITest). They launch the app and use it as a person would:
@@ -35,6 +35,16 @@ Apart from `LiveDataTests`, they run on `DemoData`, a small fixed slice of the l
 
 From the command line on a Mac: `bash ios/scripts/ui-tests.sh` (Simulator; the screenshots land in `build/ui-tests/screens`).
 On your iPhone: in Xcode, set the signing Team (see Run it) on all three targets, BorderlessPulse, BorderlessPulseTests and BorderlessPulseUITests, pick the phone and press ⌘U (or run one class from the Test navigator, ⌘6). Keep the phone unlocked while they run. The screenshots are on each test in the Report navigator (⌘9).
+
+## Starting again after the pause
+
+The web app's rules may have moved on. On any computer with Node:
+
+1. `node ios/scripts/gen-parity.ts --ios` brings `Fixtures/parity.json` up to date, and says if the place words in `Rules.swift` are behind.
+2. `node ios/scripts/gen-categories.ts` does the same for `Categories.swift`.
+3. Run the tests. Each case of `ParityTests` that fails is a rule to bring over.
+
+Then take the pause out of [CLAUDE.md](../CLAUDE.md) and the top of this page.
 
 ## Changing files
 

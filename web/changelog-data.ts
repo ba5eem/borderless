@@ -8,6 +8,9 @@ export type Kind = keyof typeof KINDS;
 export interface Release { version: string; date: string; title: string; items: [kind: Kind, text: string][] }
 
 export const CHANGES: Release[] = [
+  { version: '1.17.1', date: '2027-01-01', title: 'Room to change the web app', items: [
+    ['better', 'Behind the scenes: the web app can change without waiting for the iPhone app, which is not out yet. Nothing looks or works differently.'],
+  ] },
   { version: '1.17.0', date: '2027-01-01', title: 'Quick apply on every role', items: [
     ['new', '⚡ Quick apply is now a button on every role, next to Apply and Read. No saving first. It goes step by step: your résumé, what the form asks, then the employer’s page, where you submit it.'],
     ['new', 'In the first step you see the ATS score of your résumé for that posting and how it comes across (DISC). One button has AI build a résumé for the role, and it is attached by itself.'],
