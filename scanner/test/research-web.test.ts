@@ -132,11 +132,12 @@ test('growth over 30 days from the daily counts', () => {
 
 // ---------- research without signing in (#281, #282) ----------
 import { localApi, statsOf } from '../../web/research/local.ts';
+import type { LocalApiOptions } from '../../web/research/local.ts';
 import { stepText } from '../../web/research/progress.ts';
 
 test('a visitor’s runs: limits, tools and counts are kept in the browser (#282)', async () => {
   let t = Date.parse('2026-12-20T10:00:00Z'), kept: any = null;
-  const kv = { get: async () => kept && structuredClone(kept), put: async (_: string, __: string, v: any) => { kept = structuredClone(v); } };
+  const kv = { get: async () => kept && structuredClone(kept), update: async (_: string, __: string, fn: (was: any) => any) => { kept = structuredClone(fn(kept && structuredClone(kept))); } } as unknown as LocalApiOptions['kv'];
   const p: any = { id: 'himalayas', name: 'Himalayas', url: 'https://mcp.test', authKind: 'none', allowedTools: ['search_jobs'], reviewedTools: ['search_jobs', 'get_job'], maxRunsDay: 6, searchTerms: [], retentionDays: 30 };
   const make = () => localApi({ catalogue: async () => ({ providers: [p], closed: [] }), kv, now: () => t });
   let api = make();
@@ -160,6 +161,25 @@ test('a visitor’s runs: limits, tools and counts are kept in the browser (#282
   assert.equal((await api<any>('GET', '/api/research/providers')).providers[0].stats, null, 'forgotten after two weeks');
   await assert.rejects(api('POST', '/api/research/companies', {}), /owner/);
   assert.equal(statsOf([], 'x'), null);
+});
+
+test('two tabs of a visitor count one another’s runs and keep one another’s settings (#452)', async () => {
+  let kept: any = null;
+  const kv = { get: async () => kept && structuredClone(kept), update: async (_: string, __: string, fn: (was: any) => any) => { kept = structuredClone(fn(kept && structuredClone(kept))); } } as unknown as LocalApiOptions['kv'];
+  const p: any = { id: 'himalayas', name: 'Himalayas', url: 'https://mcp.test', authKind: 'none', allowedTools: ['search_jobs'], reviewedTools: ['search_jobs', 'get_job'], maxRunsDay: 6, searchTerms: [], retentionDays: 30 };
+  const tab = () => localApi({ catalogue: async () => ({ providers: [p, { ...p, id: 'jobicy', name: 'Jobicy' }], closed: [] }), kv });
+  const a = tab(), b = tab();
+  for (const api of [a, b]) await api('GET', '/api/research/providers'); // both were open before anything happened
+  await a('POST', '/api/research/providers/himalayas/update', { maxRunsDay: 1 });
+  await b('POST', '/api/research/providers/himalayas/update', { searchTerms: ['node'] });
+  await b('POST', '/api/research/providers/jobicy/update', { enabled: false });
+  assert.deepEqual(kept.set, { himalayas: { maxRunsDay: 1, searchTerms: ['node'] }, jobicy: { enabled: false } });
+  const got = await Promise.all([a, b].map((api) => api<any>('POST', '/api/research/runs', {})));
+  assert.equal(got.reduce((n, x) => n + x.tickets.length, 0), 1, 'the one run of the day is given out once');
+  const run = got.find((x) => x.tickets.length).tickets[0].runId;
+  await a('POST', `/api/research/runs/${run}/start`, {});
+  await a('POST', `/api/research/runs/${run}/finish`, { ok: true, results: 1, usd: 0.02 });
+  assert.equal((await b<any>('GET', '/api/research/providers')).providers[0].stats.usd_today, 0.02, 'and its cost counts in both');
 });
 
 test('what a run says about each provider (#281)', () => {

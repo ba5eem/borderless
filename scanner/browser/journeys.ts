@@ -2033,6 +2033,127 @@ journey('a visitor looks around Research without a key, then runs it with one: j
   clean(problems); clean(v.problems);
 });
 
+/** The app's own store, from any page of this server: another tab, as far as the app can tell. */
+const readKv = (page: Page, key: string): Promise<any> => page.evaluate(async (k) => {
+  // @ts-expect-error the page's own module, by its address there
+  return (await import('/store.js')).get('kv', k);
+}, key);
+const mergeKv = (page: Page, key: string, patch: object) => page.evaluate(async ([k, x]) => {
+  // @ts-expect-error the page's own module, by its address there
+  await (await import('/store.js')).update('kv', k, (was: object) => ({ ...was, ...(x as object) }));
+}, [key, patch] as const);
+/** Answers every Claude request with no jobs, and keeps what was asked. */
+async function claudeFindsNothing(context: Context) {
+  const asked: any[] = [];
+  await context.route('https://api.anthropic.com/**', (route) => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' } });
+    asked.push(route.request().postDataJSON());
+    return route.fulfill(claudeSays({ jobs: [] }));
+  });
+  return asked;
+}
+const AUTO_STARTS = 10_000; // automatic research waits 8 seconds after the page has opened
+
+journey('two tabs share the schedule, the spending and the off switch of automatic research (#452)', async () => {
+  const research = { on: true, every: '24h', dailyCap: 0.5, last: null, spent: {} };
+  const { page, context, problems } = await app({ kv: { ...RETURNING, settings: { keyMode: 'device', apiKey: 'sk-ant-test-0000' }, research }, hash: '#a' });
+  const asked = await claudeFindsNothing(context);
+  const today = await page.evaluate(() => new Date().toISOString().slice(0, 10));
+  const other = await context.newPage(); // writes what another tab would, and tells nobody
+  await other.goto(fx.base + '/about.html');
+  const settle = () => new Promise((r) => setTimeout(r, AUTO_STARTS));
+
+  let loads = 0;
+  page.on('request', (q) => { if (q.url().endsWith('/api/research/public')) loads++; });
+  /** Opens the app again, until it has read its settings. */
+  const readAgain = async () => { loads = 0; await page.reload(); await until(() => loads, 'research loaded'); await page.waitForTimeout(500); };
+
+  // The day's money is spent elsewhere after this tab has read its copy.
+  await readAgain();
+  await mergeKv(other, 'research', { spent: { [today]: 0.6 } });
+  await settle();
+  assert.equal(asked.length, 0, 'the limit holds for both tabs');
+  // A run you start yourself asks first, for the same reason.
+  await page.locator('button.area', { hasText: 'Opportunities' }).click();
+  await page.locator('.research-open').click();
+  const d = page.getByRole('dialog', { name: 'More job boards' });
+  await mergeKv(other, 'research', { on: false, spent: { [today]: 0.7 } });
+  await d.getByRole('button', { name: 'Run all now' }).click();
+  await d.getByRole('button', { name: 'Run anyway' }).waitFor();
+  assert.equal(asked.length, 0);
+
+  // Switched off elsewhere.
+  await mergeKv(other, 'research', { on: true, spent: {} });
+  await readAgain();
+  await mergeKv(other, 'research', { on: false });
+  await settle();
+  assert.equal(asked.length, 0, 'off is off in both tabs');
+  assert.equal((await readKv(other, 'research')).on, false, 'and it does not switch itself on again');
+
+  // Two tabs, one run a day.
+  await mergeKv(other, 'research', { on: true });
+  const tabs = [page, await context.newPage()];
+  for (const t of tabs) await t.goto(fx.base + '/?again=1#a');
+  await until(async () => (await readKv(other, 'research')).last, 'a run', 20_000);
+  await settle();
+  assert.equal(asked.length, 2, 'each of the two providers was paid for once');
+  const spent = (await readKv(other, 'research')).spent[today];
+  assert.ok(spent > 0);
+  assert.ok(Math.abs(Object.values(await readKv(other, 'spend') as Record<string, number>).reduce((a, x) => a + x, 0) - spent) < 1e-9, 'what the limit counts is what was spent');
+
+  // The switch in one tab is seen in the other.
+  for (const t of tabs) { await t.locator('button.area', { hasText: 'Opportunities' }).click(); await t.locator('.research-open').click(); }
+  const auto = (t: Page) => t.getByRole('dialog', { name: 'More job boards' }).getByLabel('Run automatically');
+  await auto(tabs[0]).click();
+  await until(async () => await auto(tabs[1]).evaluate((x) => !(x as HTMLInputElement).checked), 'the other tab shows it');
+  await tabs[1].getByLabel('US Remote').check();
+  await until(async () => (await readKv(other, 'research')).modes?.us, 'saved');
+  assert.equal((await readKv(other, 'research')).on, false, 'another setting does not bring it back');
+  clean(problems);
+});
+
+journey('automatic research of the owner stops at what the server says was spent today, and a saved token works (#452)', async () => {
+  const research = { on: true, every: '24h', dailyCap: 0.5, last: null, spent: {} };
+  const { page, context, problems } = await app({ kv: { ...RETURNING, settings: { keyMode: 'device', apiKey: 'sk-ant-test-0000' } }, cookie: await fx.ownerCookie() });
+  const asked = await claudeFindsNothing(context);
+  await signedIn(page);
+  let usd = 0, asks = 0;
+  await context.route('**/api/research/providers', async (route) => {
+    const r = await route.fetch(), d = await r.json();
+    for (const p of d.providers) if (p.id === 'himalayas') p.stats = { ...p.stats, usd_today: usd };
+    asks++;
+    return route.fulfill({ response: r, json: d });
+  });
+  // Two boards of the owner's are on, and as they were at the end.
+  const turn = (enabled: boolean) => page.evaluate(async (on) => { for (const id of ['himalayas', 'jobradar']) await fetch(`/api/research/providers/${id}/update`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ enabled: on }) }); }, enabled);
+  await turn(true);
+  await mergeKv(page, 'research', research);
+  asks = 0;
+  await page.reload();
+  await until(() => asks, 'the providers');
+  await page.waitForTimeout(500);
+  usd = 1; // another device of the owner's
+  await page.waitForTimeout(AUTO_STARTS);
+  assert.equal(asked.length, 0);
+
+  usd = 0;
+  await mergeKv(page, 'research', { on: false });
+  await page.reload();
+  await page.locator('button.area', { hasText: 'Opportunities' }).click();
+  await page.locator('.research-open').click();
+  const d = page.getByRole('dialog', { name: 'More job boards' });
+  await d.getByRole('button', { name: 'JobRadar' }).first().click();
+  await d.locator('input[type=password]').fill('token-1234');
+  await d.getByRole('button', { name: 'Save', exact: true }).click();
+  await d.getByText(/Token saved in this browser/).waitFor();
+  await d.getByRole('button', { name: 'Run now' }).click();
+  await until(() => asked.length, 'a run');
+  assert.match(asked[0].mcp_servers[0].url, /[?&]key=token-1234/);
+  await d.getByText(/^Found 0, kept 0/).waitFor();
+  await turn(false);
+  clean(problems);
+});
+
 // A real PDF, as this app writes them.
 const pdfOf = (bullet: string) => Buffer.from(resumePdf({ name: 'Jo Doe', headline: 'Engineer', contact: ['jo@example.test'], summary: '', skills: [{ group: 'Tools', items: ['React', 'Postgres'] }], education: [], other: [],
   experience: [{ role: 'Engineer', company: 'Umbrella Health', location: 'Remote', dates: '2021 - 2024', bullets: [bullet, 'Led the move of the billing system to Postgres with no downtime'] }] }));
