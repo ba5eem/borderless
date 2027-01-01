@@ -875,6 +875,12 @@ function sharedHiring(id: string, platform: string | null = null) {
     if (mobile) mobile.openIntel('platforms'); else goView('platforms');
   }) : null;
 }
+/** When a break must wait (#413): a dialog, the tour or a question is open, the layout is being changed, or you typed just now. */
+let typedAt = 0;
+document.addEventListener('input', (e) => { if (!(e.target instanceof HTMLInputElement && /^(?:checkbox|radio|range)$/.test(e.target.type))) typedAt = Date.now(); }, true);
+const underWay = () => !!document.querySelector('dialog[open]') || !!tour?.open || !!layout?.editing || !!build?.stale || apps?.banner.hidden === false || Date.now() - typedAt < 20_000;
+/** A résumé or letter is open for work. */
+const atResume = () => !!document.querySelector('dialog[open]:is(.docs-dlg, .workspace, .customize)');
 const goalsOf = (f: ReturnType<typeof createFocus>) => createGoals({ jobs: () => tracker.data.jobs, goals: f.goals, setGoals: f.setGoals, quiet: f.quiet });
 /** The name at the top left (#338): the view the app opens on, from its top. Filters stay as you set them. */
 function goHome() {
@@ -1060,7 +1066,7 @@ async function start() {
   });
   stats = createStats({ tracker, companyName, selectCompany: (id) => select(id), companyOf: (id) => C.find((c) => c.id === id) ?? null });
   // Applications (#154) is its own area (#147); its reminders open it there.
-  focus = createFocus({ tracker, motive, play: () => arcade.open() });
+  focus = createFocus({ tracker, motive, play: () => arcade.open(), busy: underWay, editing: atResume });
   const goals = goalsOf(focus);
   apps = createApplications({ tracker, companyName, selectCompany: (id) => select(id), openPosting: (id) => ai!.openPosting(id), openView: () => { goView('applications'); return true; }, docs, openWork: (job) => work.open(job), openPrep: (job) => prep.open(job), openCover: (job) => cover.open(job), goals, companies: () => C, publishCompany: () => (owner?.signedIn ? owner.addCompany : null) });
   themes = createThemes({ onChange: () => globe?.redraw() });
@@ -1210,7 +1216,7 @@ async function startPhone(app: HTMLElement) {
     ai, tracker, mine, save, companies: () => C, allowed: () => filtered(), companyName, outside: () => newJobs?.found() ?? [], outsideRow: (p) => newJobs!.row(p), openResearch: () => openResearch(), getCat: () => S.fCat, setCat: (k) => { S.fCat = k; mobile?.update(); },
     openCompany: (id) => openCompany(id), openPosting: (id) => ai!.openPosting(id), onTracked: () => { syncApplied(); mobile?.update(); },
   });
-  focus = createFocus({ tracker, motive, play: null });  // no games on phones: they need a keyboard or a larger screen
+  focus = createFocus({ tracker, motive, play: null, busy: underWay, editing: atResume });  // no games on phones: they need a keyboard or a larger screen
   const goals = goalsOf(focus);
   apps = createApplications({ tracker, companyName, selectCompany: openCompany, openPosting: (id) => ai!.openPosting(id), openView: () => { mobile?.go('applications'); return !!mobile; }, docs, openWork: (job) => work.open(job), openPrep: (job) => prep.open(job), openCover: (job) => cover.open(job), goals, companies: () => C, publishCompany: () => (owner?.signedIn ? owner.addCompany : null) });
   stats = createStats({ tracker, companyName, selectCompany: openCompany, companyOf: (id) => C.find((c) => c.id === id) ?? null });

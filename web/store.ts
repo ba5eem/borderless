@@ -12,6 +12,7 @@ import type { BackupFile, Prefer, StoreName } from './backup.ts';
 import type { NewRole } from './newjobs.ts';
 import type { LocalResearch } from './research/local.ts';
 import type { LegacySettings, ResearchSettings } from './research/research.ts';
+import type { HabitData } from './breaks.ts';
 import type { FocusData } from './focus.ts';
 import type { ProviderConfig, ProviderId } from './llm/providers.ts';
 import type { WatchlistData } from './watchlist.ts';
@@ -50,6 +51,7 @@ export interface KvSchema {
   setup: { at: IsoTime; how?: string; steps?: string[] };
   tourSeen: IsoTime;
   focus: Partial<FocusData>;
+  habits: HabitData;
   closeness: { on: boolean };
   newJobsMark: number;
   newJobsSeen: number;

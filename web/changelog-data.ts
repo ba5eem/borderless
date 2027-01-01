@@ -8,6 +8,12 @@ export type Kind = keyof typeof KINDS;
 export interface Release { version: string; date: string; title: string; items: [kind: Kind, text: string][] }
 
 export const CHANGES: Release[] = [
+  { version: '1.11.0', date: '2027-01-01', title: 'Breaks worth taking', items: [
+    ['new', 'A break now gives you one small thing to do: roll your shoulders, hug someone you love, take five slow breaths, clear a corner of your desk. Some have a timer. Say you did it, ask for something else, be reminded in five minutes, or skip it.'],
+    ['new', 'Breaks come after some minutes of searching, after some applications, or after a long stretch at a résumé or letter. You choose the numbers in ⏲ Focus, and whether a break asks with a line at the top, a card or the whole screen.'],
+    ['new', 'Write your own reminders, such as calling a friend, and have them come after so many minutes of searching. Focus shows how often you took each kind of break. Days without a search are no gap, and a skipped break counts against nothing.'],
+    ['better', 'A break waits while a dialog or the tour is open or you are typing, and comes less often on a day when you skip a few in a row.'],
+  ] },
   { version: '1.10.0', date: '2027-01-01', title: 'Your data in your hands, and a reason for a no', items: [
     ['new', '⇅ Your data, in ☰ More and in the phone’s settings: export everything to one file, import it again, or erase everything. Erasing asks first whether you want to export, and nothing goes before you type the word.'],
     ['new', 'Say why you were turned down: region not allowed, no work permit, role closed, salary too far apart, or not enough experience. A no about where you live or a closed role does not count against the résumé lines you sent.'],

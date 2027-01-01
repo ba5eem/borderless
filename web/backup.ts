@@ -91,6 +91,8 @@ export function summarize(d: StoreDump | null | undefined): [key: string, label:
     ['setup', 'First-visit setup', isObj(kv.setup) ? 1 : 0],
     ['searches', 'Research searches (owner)', isObj(kv.research) ? 1 : 0],
     ['focus', 'Focus settings', isObj(kv.focus) ? 1 : 0],
+    ['habits', 'Days with a break you took', n(kv.habits?.done)],
+    ['ownHabits', 'Your own break reminders', Array.isArray(kv.habits?.mine) ? kv.habits.mine.length : 0],
     ['newJobs', 'Roles in New jobs (this week)', Array.isArray(kv.newJobsRecent) ? kv.newJobsRecent.length : 0],
     ['results', 'Claude results (checks, scores, pages)', (['labels', 'fits', 'pages'] as const).reduce((s, k) => s + (isObj(d?.[k]) ? Object.keys(d[k]).length : 0), 0)],
     ['spend', 'Months of Claude spend', n(kv.spend)],
@@ -112,7 +114,7 @@ export function validateBackup(data: unknown): BackupCheck {
   else if (version > VERSION) errors.push('This backup was made by a newer Borderless. Reload the page to get the latest version, then try again.');
   for (const s of STORES) if (data[s] !== undefined && !isObj(data[s])) errors.push(`The “${s}” part of the file is damaged.`);
   const kv = isObj(data.kv) ? data.kv : {};
-  const shape: Record<string, (v: unknown) => boolean> = { mine: isObj, tracker: isObj, settings: isObj, profile: isObj, layout: isObj, layoutViews: isObj, savedSearches: isObj, setup: isObj, focus: isObj, spend: isObj, newJobsRecent: Array.isArray, applications: isObj, documents: isObj, workspace: isObj, career: isObj, disc: isObj, watchlist: isObj, interviewPrep: isObj, llm: isObj };
+  const shape: Record<string, (v: unknown) => boolean> = { mine: isObj, tracker: isObj, settings: isObj, profile: isObj, layout: isObj, layoutViews: isObj, savedSearches: isObj, setup: isObj, focus: isObj, habits: isObj, spend: isObj, newJobsRecent: Array.isArray, applications: isObj, documents: isObj, workspace: isObj, career: isObj, disc: isObj, watchlist: isObj, interviewPrep: isObj, llm: isObj };
   for (const [k, ok] of Object.entries(shape)) if (kv[k] !== undefined && kv[k] !== null && !ok(kv[k])) errors.push(`The saved “${k}” in the file is damaged.`);
   const T = isObj(kv.tracker) ? kv.tracker : null;
   if (T) {
@@ -226,6 +228,14 @@ export function mergeKv(local: Obj | null | undefined, incoming: Obj | null | un
         if (f === 'marks') { const c = Object.keys(b).filter((x) => x in a && JSON.stringify(a[x]) !== JSON.stringify(b[x])).length; if (c) conflicts.watchlist = c; }
         out[k][f] = prefer === 'local' ? { ...b, ...a } : { ...a, ...b };
       }
+      continue;
+    }
+    // Breaks you took (breaks.ts, #413): the days of both, and your own reminders from both.
+    if (k === 'habits' && isObj(cur) && isObj(v)) {
+      const a = isObj(cur.done) ? cur.done : {}, b = isObj(v.done) ? v.done : {}, mine = (x: Obj) => (Array.isArray(x.mine) ? x.mine.filter(isObj) : []);
+      const done = Object.fromEntries([...new Set([...Object.keys(a), ...Object.keys(b)])].map((d) => [d, maxEach(a[d], b[d])]));
+      const first = pick(cur, v), then = pick(v, cur), had = new Set(mine(first).map((m) => m.id));
+      out[k] = { ...then, ...first, done, mine: [...mine(first), ...mine(then).filter((m) => !had.has(m.id))] };
       continue;
     }
     // The AI service you chose: service by service. The keys here stay, and none comes from the file (#395).

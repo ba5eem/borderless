@@ -8,7 +8,8 @@ import { eventsOf, eventLabel, outcomePick, outcomeText, withOutcome, milestones
 import { summarize, applications } from '../../web/stats.ts';
 import { workspace, sorted, stageOf, followUpDue, pendingAsks, dayPlus } from '../../web/applications.ts';
 import { sourceInfo, cleanSourceName, pruneExpiredJobs } from '../../web/sources.ts';
-import { upgradeFocus, prompt, activeSince, rollDay } from '../../web/focus.ts';
+import { upgradeFocus, prompt, activeSince, rollDay, breakDue } from '../../web/focus.ts';
+import { ACTIVITIES, BREAK_CATS, choices, cleanHabits, nextActivity, ownDue, progress } from '../../web/breaks.ts';
 import { validateBackup, mergeKv, summarize as dataSummary } from '../../web/backup.ts';
 import type { JobEvent } from '../../web/types.ts';
 
@@ -215,6 +216,73 @@ test('Focus keeps earlier preferences, and a disabled goal or quiet mode never p
   assert.equal(prompt({ ...base, session: { kind: 'research', minutes: 30 } as any }, { since: 0, applied: 0, sessionS: 1800, day }), 'session');
   const F = { mark: { day: '2026-12-16', s: 10 } };
   assert.equal(rollDay(F, day), true);
+});
+
+// ---------- #413 ----------
+test('a break is due by time, applications, time at a résumé or your own reminder, and less often after skips', () => {
+  const day = '2026-12-17', F = { ...upgradeFocus(null), work: 45 }, now = { since: 900, applied: 0, day };
+  assert.equal(breakDue(F, now), null);
+  for (const work of [45, 60, 90]) {
+    assert.equal(breakDue({ ...F, work }, { ...now, since: work * 60 }), 'time');
+    assert.equal(breakDue({ ...F, work }, { ...now, since: work * 60 - 1 }), null);
+  }
+  assert.equal(breakDue(F, { ...now, applied: 5 }), 'apps');
+  assert.equal(breakDue(F, { ...now, applied: 5, since: 500 }), null, 'ten minutes between two breaks at least');
+  assert.equal(breakDue({ ...F, appsMark: { day, n: 3 } }, { ...now, applied: 5 }), null, 'counted from the last break');
+  assert.equal(breakDue({ ...F, appsMark: { day: '2026-12-16', n: 9 } }, { ...now, applied: 5 }), 'apps', 'a new day counts from none');
+  assert.equal(breakDue({ ...F, apps: 0 }, { ...now, applied: 50 }), null);
+  assert.equal(breakDue(F, { ...now, editing: 1200 }), 'edit');
+  assert.equal(breakDue({ ...F, edit: 0 }, { ...now, editing: 9000 }), null);
+  assert.equal(breakDue(F, { ...now, own: true }), 'own');
+  assert.equal(breakDue({ ...F, snoozeTo: 3000 }, { ...now, since: 2999 }), null);
+  const skipped = (n: number, since: number) => breakDue({ ...F, skips: { day, n } }, { ...now, since });
+  assert.deepEqual([skipped(1, 2700), skipped(2, 2700), skipped(2, 4050), skipped(4, 4050), skipped(4, 5400)], ['time', null, 'time', null, 'time']);
+  assert.equal(breakDue({ ...F, skips: { day: '2026-12-16', n: 9 } }, { ...now, since: 2700 }), 'time', 'yesterday’s skips are forgotten');
+  for (const off of [{ quiet: true }, { breaks: false }]) assert.equal(breakDue({ ...F, ...off }, { ...now, since: 9999, applied: 9, own: true }), null);
+  assert.equal(upgradeFocus({ work: 30, level: 'loud' } as any).level, 'card');
+});
+
+test('breaks rotate through kinds, and what you turned off stays away', () => {
+  assert.equal(new Set(ACTIVITIES.map((a) => a.id)).size, ACTIVITIES.length);
+  for (const c of Object.keys(BREAK_CATS)) if (c !== 'mine') assert.ok(ACTIVITIES.filter((a) => a.cat === c).length >= 5, c);
+  const H = cleanHabits({ mine: [{ id: 'my:1', title: 'Water the plants', every: 30 }], off: ['hug'], offCats: ['space'] });
+  const seen: string[] = [], half = Math.floor(choices(H).length / 2);
+  let r = 0;
+  for (let i = 0; i < 200; i++) {
+    const a = nextActivity(H, { random: () => (r = (r * 7 + 0.13) % 1) })!;
+    assert.ok(!seen.slice(-half).includes(a.id), `${a.id} again within ${half}`);
+    assert.ok(a.cat !== 'space' && a.id !== 'hug');
+    seen.push(a.id); H.recent = [a.id, ...H.recent.filter((x) => x !== a.id)];
+  }
+  assert.equal(new Set(seen).size, choices(H).length, 'each has its turn');
+  assert.equal(nextActivity(H, { id: 'my:1' })!.title, 'Water the plants');
+  assert.equal(nextActivity(cleanHabits({ offCats: Object.keys(BREAK_CATS) })), null);
+  const day = '2026-12-17';
+  assert.equal(ownDue(H, day, 1799), null);
+  assert.equal(ownDue(H, day, 1800)!.id, 'my:1');
+  assert.equal(ownDue({ ...H, marks: { 'my:1': { day, s: 600 } } }, day, 1800), null);
+  assert.equal(ownDue({ ...H, off: ['my:1'] }, day, 9000), null);
+});
+
+test('habits: days in a row count the days you searched, and damaged data is left out', () => {
+  const H = cleanHabits({ done: { '2026-12-10': { water: 1 }, '2026-12-14': { water: 2, hips: 1 }, '2026-12-16': { eyes: 1 }, '2026-10-01': { eyes: 5 } } });
+  const searched = ['2026-12-10', '2026-12-14', '2026-12-16', '2026-12-17'];
+  assert.deepEqual(progress(H, null, searched, '2026-12-17'), { row: 4, times: 5 }, 'days off are no gap, and today is not one yet');
+  assert.deepEqual(progress(H, 'body', searched, '2026-12-17'), { row: 2, times: 2 });
+  assert.deepEqual(progress(H, null, [...searched, '2026-12-15'], '2026-12-17'), { row: 1, times: 5 });
+  assert.deepEqual(progress(cleanHabits(null), 'mind', searched, '2026-12-17'), { row: 0, times: 0 });
+  assert.deepEqual(cleanHabits({ done: { x: { a: 1 }, '2026-12-10': { a: 'no', b: -1 } }, mine: [{ id: 1 }, { id: 'my:a', title: 'Stretch', every: 7 }], off: 'x', offCats: ['nope'], marks: { a: 3 }, recent: [4, 'eyes'] }),
+    { done: {}, recent: ['eyes'], off: [], offCats: [], mine: [{ id: 'my:a', title: 'Stretch', every: 0 }], marks: {} });
+});
+
+test('a restore keeps the breaks of both sides, and your own reminders', () => {
+  const here = { done: { '2026-12-16': { eyes: 1 } }, mine: [{ id: 'my:a', title: 'Here', every: 0 }], off: ['hug'] };
+  const file = { done: { '2026-12-16': { eyes: 3, water: 1 }, '2026-12-15': { tidy: 1 } }, mine: [{ id: 'my:a', title: 'File', every: 30 }, { id: 'my:b', title: 'Other', every: 0 }], off: [] };
+  const got = (p: 'local' | 'backup') => mergeKv({ habits: here }, { habits: file }, p).kv.habits;
+  assert.deepEqual(got('local').done, { '2026-12-16': { eyes: 3, water: 1 }, '2026-12-15': { tidy: 1 } });
+  assert.deepEqual([got('local').mine.map((m: any) => m.title), got('local').off], [['Here', 'Other'], ['hug']]);
+  assert.deepEqual([got('backup').mine.map((m: any) => m.title), got('backup').off], [['File', 'Other'], []]);
+  assert.equal(validateBackup({ format: 'borderless-backup', version: 1, kv: { habits: [] } }).ok, false);
 });
 
 test('active time counts once, splits at midnight, and sessions run across it', () => {
