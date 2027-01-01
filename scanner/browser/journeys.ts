@@ -14,6 +14,7 @@ import { createRequire } from 'node:module';
 import { startFixture, openApp, loadPlaywright, RETURNING, REPO } from './harness.ts';
 import type { AppOptions, Box, Browser, Context, Fixture, Fulfill, Locator, Page, Problems } from './harness.ts';
 import { BACKLOG } from './fixture.ts';
+import { ACTIVITIES } from '../../web/breaks.ts';
 import { resumePdf } from '../../web/resume-pdf.ts';
 
 const url = process.env.DATABASE_URL;
@@ -1259,6 +1260,84 @@ journey('the version number opens the changelog (#326)', async () => {
 
 /** Applications in a tracker: [day, title, what came back]. */
 const trackerOf = (list: [day: string, title: string, back?: string, o?: object][]) => ({ jobs: Object.fromEntries(list.map(([day, title, back, o], i) => [`mine:${i}`, { key: `mine:${i}`, source: 'you', title, companyName: `Employer ${i}`, appliedAt: `${day}T12:00:00Z`, prepMs: 0, events: [{ type: 'submitted', at: `${day}T12:00:00Z` }, ...(back ? [{ type: back, at: '2026-12-12T12:00:00Z' }] : [])], ...o }])), opens: [], browse: {} });
+
+const kvOf = (page: Page, key: string) => page.evaluate((k) => new Promise<any>((ok) => { const r = indexedDB.open('borderless'); r.onsuccess = () => { const g = r.result.transaction('kv').objectStore('kv').get(k); g.onsuccess = () => { r.result.close(); ok(g.result ?? {}); }; }; }), key);
+journey('a break: due by time or applications, one thing to do, done, later or skipped, and never over a dialog (#413)', async () => {
+  const day = '2026-12-17', browse = { [day]: 1600 }, card = (page: Page) => page.locator('dialog.brk');
+  for (const size of [{}, { width: 390, height: 844 }]) {
+    const { page, problems } = await app({ ...size, kv: { ...RETURNING, tracker: { ...trackerOf([]), browse }, habits: { done: { '2026-12-16': Object.fromEntries(ACTIVITIES.map((a) => [a.id, 1])) } } } });
+    const b = card(page);
+    await b.waitFor();
+    assert.match(await b.innerText(), /looking for a job for 26 minutes/);
+    const first = await b.locator('h2').innerText();
+    if (shots) await page.screenshot({ path: path.join(shots, `break-first-${size.width ?? 'wide'}.png`) });
+    const art = (await b.locator('.brk-art').boundingBox())!;
+    assert.deepEqual([Math.round(art.width), Math.round(art.height)], [128, 128], 'the picture keeps its size');
+    await b.getByRole('button', { name: 'Something else' }).click();
+    assert.notEqual(await b.locator('h2').innerText(), first);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'nothing runs off the side');
+    if (shots) await page.screenshot({ path: path.join(shots, `break-${size.width ?? 'wide'}.png`) });
+    for (let i = 0; i < 30 && !(await b.getByRole('button', { name: 'Start' }).count()); i++) await b.getByRole('button', { name: 'Something else' }).click();
+    const time = b.locator('.brk-time'), whole = await time.innerText();
+    await b.getByRole('button', { name: 'Start' }).click();
+    await until(async () => (await time.innerText()) !== whole, 'the time counts down');
+    await b.getByRole('button', { name: 'I did it' }).click();
+    await b.getByText(/2 days of searching in a row/).waitFor();
+    await b.getByRole('button', { name: 'Back to it' }).click();
+    await until(async () => !(await b.isVisible()), 'the break is over');
+    const kept = await kvOf(page, 'habits');
+    assert.equal(Object.values(kept.done[day]).length, 1);
+    assert.ok(kept.recent.length >= 2);
+    assert.equal((await kvOf(page, 'focus')).mark.s >= 1600, true, 'the timer starts again');
+    clean(problems);
+    await page.close();
+  }
+  // By applications, over the whole screen, and later on Escape. A page already open with a dialog waits.
+  const { page, problems } = await app({ kv: { ...RETURNING, focus: { work: 90, apps: 3, level: 'full' }, tracker: { ...trackerOf([[day, 'One'], [day, 'Two'], [day, 'Three']]), browse: { [day]: 700 } }, habits: { offCats: ['body', 'people', 'mind', 'space'], mine: [{ id: 'my:a', title: 'Water the plants', every: 0 }] } } });
+  const b = card(page);
+  await b.waitFor();
+  assert.match(await b.innerText(), /3 applications since your last break[\s\S]*Water the plants/);
+  const box = (await b.boundingBox())!, view = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+  assert.deepEqual([box.width, box.height], [view.width, view.height]);
+  if (shots) await page.screenshot({ path: path.join(shots, 'break-full.png') });
+  await page.keyboard.press('Escape');
+  await until(async () => (await kvOf(page, 'focus')).snoozeTo >= 700, 'it comes back later');
+  // Your own reminder, added in Focus; the kinds you turn off are kept.
+  await page.locator('button.area', { hasText: 'Applications' }).click();
+  await page.locator('.focus-btn').click();
+  const f = page.getByRole('dialog', { name: 'Focus' });
+  await f.getByLabel('A reminder of your own').fill('Call my mother');
+  await f.getByLabel('When').selectOption('45');
+  await f.getByRole('button', { name: 'Save' }).click();
+  assert.equal(await f.getByLabel('A reminder of your own').inputValue(), 'Call my mother', 'saving the rest keeps what is half typed');
+  await f.getByRole('button', { name: 'Add', exact: true }).click();
+  await f.getByText('every 45 minutes of searching').waitFor();
+  await f.getByLabel('A clear head').check();
+  await until(async () => { const H = await kvOf(page, 'habits'); return H.mine.length === 2 && !H.offCats.includes('mind'); }, 'both are saved');
+  if (shots) { await f.getByText('Your own reminders').scrollIntoViewIfNeeded(); await page.screenshot({ path: path.join(shots, 'break-focus.png') }); }
+  await accessible(page, 'Focus with habits');
+  problems.errors.length = 0;
+  // Asked for, and skipped.
+  await f.getByRole('button', { name: 'Take a break now' }).click();
+  await b.waitFor();
+  await accessible(page, 'a break');
+  problems.errors.length = 0;
+  await b.getByRole('button', { name: 'Skip this break' }).click();
+  await until(async () => !(await b.isVisible()), 'skipped');
+  clean(problems);
+  // Never over a dialog: due while Focus is open, it is a line at the top, and the card once Focus is closed.
+  const busy = await app({ kv: { ...RETURNING, focus: { breaks: false }, tracker: { ...trackerOf([]), browse: { [day]: 1600 } } } });
+  await busy.page.locator('button.area', { hasText: 'Applications' }).click();
+  await busy.page.locator('.focus-btn').click();
+  const d = busy.page.getByRole('dialog', { name: 'Focus' });
+  await d.getByLabel('Remind me to take breaks').check();
+  await d.getByRole('button', { name: 'Save' }).click();
+  await busy.page.locator('.focus-banner.work').waitFor();
+  assert.equal(await card(busy.page).count(), 0);
+  await d.getByRole('button', { name: 'Close' }).click();
+  await card(busy.page).waitFor({ timeout: 25_000 });
+  clean(busy.problems);
+});
 
 journey('goals: today, this week and this month, with a goal you set and congratulations when you reach it (#339)', async () => {
   for (const size of [{}, { width: 390, height: 844 }]) {

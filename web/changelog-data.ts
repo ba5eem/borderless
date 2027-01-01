@@ -8,13 +8,19 @@ export type Kind = keyof typeof KINDS;
 export interface Release { version: string; date: string; title: string; items: [kind: Kind, text: string][] }
 
 export const CHANGES: Release[] = [
-  { version: '1.11.0', date: '2027-01-01', title: 'What your applications say together', items: [
+  { version: '1.12.0', date: '2027-01-01', title: 'What your applications say together', items: [
     ['new', 'Insights, a new tab in Applications: how many you sent and what came back, where they seem to stop, when the rejections came, and what the postings asked for beside what your résumés show. It says something also when every answer so far was a no.'],
     ['new', 'What to look at first: each recommendation shows what it rests on, how many applications are behind it, how sure it is, why it might matter and what to try. Each line is marked as a fact, a pattern, a possible explanation, or something an employer told you. Nobody here knows why an employer said no, and the page never says it does.'],
     ['new', 'Experiments: change one thing, such as the résumé you send or the kind of job, and see your applications before and after side by side. Nothing is said about which did better until each side has 8 answers.'],
     ['new', 'Import a file: bring in the jobs you applied to before from a spreadsheet saved as CSV. It is read in your browser and shown first; a day or a status it cannot read is kept as not known, and says so.'],
     ['new', 'More about an application: its location, level, where you applied, which interview it was, the screening questions, the posting’s text, and what the employer said. “Withdrawn” is now one of the things that can come back.'],
     ['better', 'The words of a posting are kept in your browser when you apply, so what it asked for can still be read after it closes. They are in ⇅ Your data with everything else.'],
+  ] },
+  { version: '1.11.0', date: '2027-01-01', title: 'Breaks worth taking', items: [
+    ['new', 'A break now gives you one small thing to do: roll your shoulders, hug someone you love, take five slow breaths, clear a corner of your desk. Some have a timer. Say you did it, ask for something else, be reminded in five minutes, or skip it.'],
+    ['new', 'Breaks come after some minutes of searching, after some applications, or after a long stretch at a résumé or letter. You choose the numbers in ⏲ Focus, and whether a break asks with a line at the top, a card or the whole screen.'],
+    ['new', 'Write your own reminders, such as calling a friend, and have them come after so many minutes of searching. Focus shows how often you took each kind of break. Days without a search are no gap, and a skipped break counts against nothing.'],
+    ['better', 'A break waits while a dialog or the tour is open or you are typing, and comes less often on a day when you skip a few in a row.'],
   ] },
   { version: '1.10.0', date: '2027-01-01', title: 'Your data in your hands, and a reason for a no', items: [
     ['new', '⇅ Your data, in ☰ More and in the phone’s settings: export everything to one file, import it again, or erase everything. Erasing asks first whether you want to export, and nothing goes before you type the word.'],
