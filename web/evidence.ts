@@ -48,7 +48,7 @@ const NO_POLICY: Policy = { key: 'unknown', label: 'No hiring-policy evidence', 
 
 export const CONFIDENCE: Record<string, string> = {
   high: 'High confidence: the company’s own careers page or postings, checked by Borderless within 90 days.',
-  medium: 'Medium confidence: a profile of this company updated in 2024 or later. Borderless has not read the careers page itself.',
+  medium: 'Medium confidence: a profile of this company updated in 2024 or later, or a check of its own pages more than 90 days old.',
   low: 'Low confidence: a profile of this company last updated before 2024, a company page not yet read, or a regional list.',
   unverified: 'Unverified: only a general list of remote companies names it. Nothing about this company in particular says where it hires.',
 };

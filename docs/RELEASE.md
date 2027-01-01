@@ -60,19 +60,20 @@ unless the code is wrong.
       To only add new employers, append their rows to the file instead: the listed ones then stay exactly as they are.
 - [ ] **Startups.** When a newer list arrives, replace `data/startups.csv`, run `python3 -I scripts/import_startups.py data/startups.csv`
       from the repository root, then `discover --only` and `enrich --only` with the new ids it prints. Also run it after
-      `import_research.py`, which rebuilds the companies it added. `scanner/test/startups.test.ts` holds the counts.
+      `import_research.py`, every time: that one takes the startups off the list first. Both write the counts in `meta`. `scanner/test/startups.test.ts` holds the counts.
 - [ ] **Company counts.** Recompute the snapshot from the repository data and update README.md (How many
       companies), `web/about.html` (How it works, 1) and PROJECT.md §15.2, with the date of
       `data/job_boards.json` (`generated_on`):
 
       ```bash
       cd scanner && node --input-type=module -e "
-      import { readSeed, readJobBoards, readManualExclusions } from './src/catalog.ts';
-      import { exclusions } from './src/curate.ts';
-      const seed = readSeed(), boards = readJobBoards(), out = exclusions(seed, boards, readManualExclusions());
-      const kept = seed.filter((c) => !out[c.id]), e = (c) => boards[c.id] ?? {};
-      const board = kept.filter((c) => e(c).boards?.length).length, page = kept.filter((c) => !e(c).boards?.length && e(c).careers_page?.url).length;
-      console.log({ seed: seed.length, listed: kept.length, board, page, none: kept.length - board - page });"
+      import { currentCatalog } from './src/catalog.ts';
+      import { isHomepage } from './src/pageroles.ts';
+      const { companies, jobBoards, excluded } = currentCatalog(); // what a sync loads, without the owner's edits
+      const kept = companies.filter((c) => !Object.hasOwn(excluded, c.id)), e = (c) => (Object.hasOwn(jobBoards, c.id) ? jobBoards[c.id] : {});
+      const page = (p) => !!p && !isHomepage(p.final_url || p.url);
+      const board = kept.filter((c) => e(c).boards?.length).length, pages = kept.filter((c) => !e(c).boards?.length && page(e(c).careers_page)).length;
+      console.log({ seed: companies.length, listed: kept.length, board, pages, none: kept.length - board - pages });"
       ```
 
       This leaves out companies the owner added in the admin; production's live count is in the app header

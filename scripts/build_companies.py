@@ -7,12 +7,11 @@ import csv, json, os, re, sys, datetime
 from urllib.parse import urlparse
 import yaml
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from seed_common import host_of as dom, recount, same_site
+
 CSV, RIT_DIR, RIT_COMMIT, OUT = sys.argv[1:5]
 TODAY = datetime.date.fromisoformat(sys.argv[5]).isoformat() if len(sys.argv) > 5 else datetime.date.today().isoformat()
-
-def dom(u):
-    d = urlparse(u.strip()).netloc.lower()
-    return re.sub(r"^www\.", "", d)
 
 def slugify(s):
     return re.sub(r"-+", "-", re.sub(r"[^a-z0-9]+", "-", s.lower())).strip("-")
@@ -69,7 +68,7 @@ JOB_PLATFORMS = [("linkedin.com", "LinkedIn"), ("angel.co", "Wellfound (formerly
 
 def detect_ats(url, site=""):
     u = url.lower()
-    if site and dom(url).split(".")[-2:] == dom(site).split(".")[-2:]:
+    if same_site(url, site):
         return {"platform": None, "kind": "company_hosted_page", "detected_from": "jobs_url_domain"}
     for k, v in ATS:
         if k in u:
@@ -158,7 +157,7 @@ for canon in order:
         p = r["proof they hire globally url"].strip()
         d = dom(p)
         sname, stype = SOURCE_NAMES.get(d, (d, "other"))
-        if dom(p).split(".")[-2:] == dom(r["url"]).split(".")[-2:]:
+        if same_site(p, r["url"]):
             stype = "company_owned_page"; sname = "Company's own website"
         ev = {"url": p, "source_name": sname, "source_type": stype, "from_csv_line": ln}
         slug, prof = rit_for(p)
@@ -285,12 +284,6 @@ for canon in order:
     companies.append(c)
 
 companies.sort(key=lambda c: c["name"].lower())
-from collections import Counter
-st = Counter(c["worldwide_hiring"]["status"] for c in companies)
-cf = Counter(c["worldwide_hiring"]["confidence"] for c in companies)
-atsc = Counter(c["careers"]["ats"]["platform"] or c["careers"]["ats"]["kind"] for c in companies)
-fl = Counter(f for c in companies for f in c["data_quality_flags"])
-
 out = {
     "meta": {
         "dataset": "Borderless company seed list",
@@ -307,10 +300,6 @@ out = {
             "csv_rows": len(rows),
             "unique_companies": len(companies),
             "duplicate_rows_merged": len(rows) - len(companies),
-            "worldwide_status": dict(st),
-            "confidence": dict(cf),
-            "ats_or_platform": dict(atsc.most_common()),
-            "data_quality_flags": dict(fl.most_common()),
         },
         "status_definitions": {
             "source_verified_worldwide": "A company-specific source explicitly states worldwide hiring. Source-verified only: Borderless has not yet re-checked the live careers page (borderless_verified_on is null).",
@@ -331,5 +320,6 @@ out = {
     "related_entities_not_merged": RELATED,
     "companies": companies,
 }
+recount(out["meta"], companies)
 json.dump(out, open(OUT, "w", encoding="utf-8"), indent=2, ensure_ascii=False)
 print(json.dumps(out["meta"]["counts"], indent=1))

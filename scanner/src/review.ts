@@ -102,7 +102,7 @@ interface Settlement {
 }
 /** What the review queue needs of the admin (admin.ts). */
 export interface ReviewOptions {
-  discover: (company: SeedCompany) => Promise<Discovery>;
+  discover: (company: SeedCompany, override: BoardOverride | null) => Promise<Discovery>;
   sync: (db: Pool) => Promise<unknown>;
   note: (action: string, target: string | null, detail?: unknown) => Promise<unknown>;
   edit: (id: string, patch: Record<string, unknown>) => Promise<void>;
@@ -110,7 +110,7 @@ export interface ReviewOptions {
   taken: (id: string) => Promise<boolean>;
   recheck: (id: string) => Promise<{ id: string; done: Promise<void> }>;
   setWorldwide: (id: string, input: WorldwideInput) => Promise<unknown>;
-  readOverrides?: () => Record<string, BoardOverride>;
+  overrideFor?: (id: string) => BoardOverride | null;
   fetchPage?: (url: string, opts?: FetchOptions) => Promise<{ finalUrl: string }>;
   now?: () => Date;
   log?: (message: unknown) => void;
@@ -140,6 +140,9 @@ export type Review = ReturnType<typeof createReview>;
 export const KINDS: ReviewKind[] = ['employer', 'import', 'evidence', 'board', 'page', 'culture', 'report'];
 export const RESOLUTIONS: Resolution[] = ['corrected', 'verified', 'rechecked', 'wont_fix'];
 const RETRY_DAYS = [1, 3, 7, 14];
+// A check may take this long, far more than its page reads can add up to. One still "checking"
+// after it was cut off by a restart, and is started again (#379).
+const CHECK_MINUTES = 30;
 const MAX_DEFER_DAYS = 180;
 const FRESH_FROM = '2024-01-01';
 // Flags that say the sources disagree about where the company hires.
@@ -189,7 +192,7 @@ export function evidenceProblem(seed: Pick<SeedCompany, 'worldwide_hiring' | 'da
   return null;
 }
 
-export function createReview(db: Pool, { discover, sync, note, edit, addRecord, taken, recheck, setWorldwide, readOverrides = () => ({}), fetchPage = getHtml, now = () => new Date(), log = console.error, track = (work) => work }: ReviewOptions = {} as ReviewOptions) {
+export function createReview(db: Pool, { discover, sync, note, edit, addRecord, taken, recheck, setWorldwide, overrideFor = () => null, fetchPage = getHtml, now = () => new Date(), log = console.error, track = (work) => work }: ReviewOptions = {} as ReviewOptions) {
   const checking = new Set<string>(); // candidate ids being checked
   let cultureJob: CultureJob | null = null, lastCultureJob: (CultureJob & { finishedAt: IsoTime }) | null = null;
 
@@ -225,17 +228,25 @@ export function createReview(db: Pool, { discover, sync, note, edit, addRecord, 
     return { id, state: 'queued', done };
   }
 
-  /** Checks a queued employer's own site in the background. */
+  /**
+   * Checks a queued employer's own site in the background. The row is claimed first, with the time
+   * it is free again in next_check_at: during a deploy two servers run side by side, and the new one
+   * must not repeat a check the old one is still making (#379).
+   */
   function startCandidateCheck(id: string) {
     if (checking.has(id)) throw new Conflict('Already checking this employer');
     checking.add(id);
     const done = track((async () => {
-      const c = await candidate(id);
-      await db.query(`UPDATE employer_candidates SET check_state = 'checking' WHERE id = $1`, [id]);
+      const { rows: [c] } = await db.query<CandidateRow>(
+        `UPDATE employer_candidates SET check_state = 'checking', next_check_at = now() + make_interval(mins => $2::int)
+          WHERE id = $1 AND (check_state <> 'checking' OR next_check_at IS NULL OR next_check_at <= now()) RETURNING *`, [id, CHECK_MINUTES],
+      );
+      if (!c) return (await candidate(id)).check_state; // being checked elsewhere
       const record = newCompanyRecord({ name: c.name, website: c.website }, scanDay());
       let r: Discovery;
-      try { r = await discover(record); } catch (err) { r = { boards: [], page: null, errors: [`discovery failed: ${(err as Error).message}`] }; }
-      r = await applyOverride(r, readOverrides()[id]);
+      const override = overrideFor(id); // what was ruled out by hand is not looked at (#391)
+      try { r = await discover(record, override); } catch (err) { r = { boards: [], page: null, errors: [`discovery failed: ${(err as Error).message}`] }; }
+      r = await applyOverride(r, override);
       const entry = boardEntry(record, r, scanDay());
       const state = candidateState(entry);
       const found = state === 'confirmed' || state === 'guess';
@@ -245,31 +256,35 @@ export function createReview(db: Pool, { discover, sync, note, edit, addRecord, 
         `UPDATE employer_candidates SET check_state = $2::text, discovery = CASE WHEN $3::boolean THEN $4::jsonb ELSE discovery END,
                 last_error = $5, checks = checks + 1, checked_at = now(),
                 next_check_at = CASE WHEN $2::text = 'confirmed' THEN NULL ELSE now() + make_interval(days => $6::int) END
-          WHERE id = $1`,
+          WHERE id = $1 AND check_state = 'checking'`,
         [id, state, found, entry, found ? null : (entry.errors ?? []).slice(0, 3).join('; ').slice(0, 500) || null, wait],
       );
       return state;
     })().catch(async (err) => {
       log(err);
-      await db.query(`UPDATE employer_candidates SET check_state = 'unreachable', last_error = $2 WHERE id = $1`, [id, err.message.slice(0, 500)]).catch(() => {});
+      await db.query(`UPDATE employer_candidates SET check_state = 'unreachable', last_error = $2 WHERE id = $1 AND check_state = 'checking'`, [id, err.message.slice(0, 500)]).catch(() => {});
       return 'unreachable';
     }).finally(() => checking.delete(id)));
     return { done };
   }
 
-  /** Checks again the pending employers whose retry is due (the hourly job calls this). */
+  /** Checks again the pending employers whose retry is due, and those whose check was cut off (the hourly job calls this). */
   async function retryDue({ limit = 20 } = {}) {
     const { rows } = await db.query<{ id: string }>(
-      `SELECT id FROM employer_candidates WHERE status = 'pending' AND check_state <> 'checking' AND next_check_at <= now() ORDER BY next_check_at LIMIT $1`, [limit],
+      `SELECT id FROM employer_candidates WHERE status = 'pending' AND (next_check_at <= now() OR (check_state = 'checking' AND next_check_at IS NULL)) ORDER BY next_check_at LIMIT $1`, [limit],
     );
     const states: string[] = [];
-    for (const r of rows) if (!checking.has(r.id)) states.push(await startCandidateCheck(r.id).done);
+    for (const r of rows) {
+      const state = checking.has(r.id) ? 'checking' : await startCandidateCheck(r.id).done;
+      if (state !== 'checking') states.push(state); // else another server took it first
+    }
     return { checked: states.length, confirmed: states.filter((s) => s === 'confirmed').length };
   }
 
   async function recheckCandidate(id: string) {
     const c = await candidate(id);
     if (c.status !== 'pending') throw new Conflict('Only a pending employer is checked');
+    if (c.check_state === 'checking' && c.next_check_at && c.next_check_at > now()) throw new Conflict('Already checking this employer');
     const r = startCandidateCheck(id);
     await note('recheck_employer', id);
     return { id, checking: true, done: r.done };
@@ -431,7 +446,7 @@ export function createReview(db: Pool, { discover, sync, note, edit, addRecord, 
           d.careers_page ? `Careers page ${d.careers_page.final_url || d.careers_page.url}` : null,
           c.last_error ? `Last check: ${c.last_error}` : null,
           `Found ${c.seen}× since ${day(c.first_seen)}`,
-          c.next_check_at ? `next check ${day(c.next_check_at)}` : null,
+          c.next_check_at && c.check_state !== 'checking' ? `next check ${day(c.next_check_at)}` : null,
         ].filter(Boolean).join(' · '),
         sources: [{ label: 'Website', url: c.website }, ...(d.careers_page ? [{ label: 'Careers page', url: d.careers_page.final_url || d.careers_page.url }] : [])],
         canApprove: c.check_state === 'confirmed', since: day(c.first_seen), signature: `${c.check_state}`, weight: c.check_state === 'confirmed' ? 1 : 0,

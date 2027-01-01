@@ -6,6 +6,7 @@ The CSV has one row per company: Company, Website, Careers page, Status (Verifie
 Rejected), Remote scope, US citizens accepted, US citizen living abroad OK, Hiring now, HQ country,
 Industry, Opportunity score, Checked on (a row without one was checked on [checked_on]).
 Re-run it with a newer file: it is idempotent, and only replaces what came from an earlier run of this script.
+It also takes off everything import_startups.py added, so always run that one after it (#393).
 
 What it does:
   - Matches each row to a listed company by website domain, job-board address or name. Several
@@ -20,23 +21,19 @@ What it does:
     website nor a careers page, as new companies. Their job boards are found by
     `node src/cli.js discover --only <ids>` like every other company's.
 """
-import csv, json, re, sys
-from urllib.parse import urlparse
+import csv, json, os, re, sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from seed_common import confidence_on, host_of as dom, recount, same_site
 
 CSV = sys.argv[1]
 CHECKED_ON = sys.argv[2] if len(sys.argv) > 2 else "2026-12-17"
 SOURCE = "Borderless US-citizen research"
+AS_OF = CHECKED_ON  # the day the list is made: the newest check in it (main)
 # Another employer with the name of a listed one: matched by website and job board only.
 SAME_NAME_ONLY = {"headway.co", "withdouble.com"}
 SEED = "companies.json"
 BOARDS = "data/job_boards.json"
-
-def dom(u):
-    try:
-        d = urlparse((u or "").strip()).netloc.lower()
-    except ValueError:
-        return ""
-    return re.sub(r"^www\.", "", d.split(":")[0])
 
 def norm(s):
     return re.sub(r"[^a-z0-9]", "", (s or "").lower())
@@ -68,7 +65,7 @@ def detect_ats(url, site):
     u = (url or "").lower()
     if not u:
         return {"platform": None, "kind": "unknown_not_yet_detected", "detected_from": None}
-    if site and dom(url).split(".")[-2:] == dom(site).split(".")[-2:]:
+    if same_site(url, site):
         return {"platform": None, "kind": "company_hosted_page", "detected_from": "jobs_url_domain"}
     for k, v in ATS:
         if k in u:
@@ -144,8 +141,9 @@ def apply_status(company, r, res):
     worldwide = res["remote_scope"] in WORLDWIDE
     wh["status"] = "source_verified_worldwide" if worldwide else "likely_region_restricted"
     # Checked against the company's own sources by Borderless's research: the "high" level
-    # (company-owned evidence checked within 90 days), dated so it ages like any other.
-    wh["confidence"] = "high"
+    # (company-owned evidence checked within 90 days), and "medium" once that is longer ago (#393).
+    # scanner/src/catalog.ts ages it further by the date below.
+    wh["confidence"] = confidence_on(checked_on(r), AS_OF)
     wh["borderless_verified_on"] = checked_on(r)
     wh["source_region"] = "worldwide" if worldwide else "restricted"
     wh["basis"] = (f"{SCOPE_TEXT[res['remote_scope']]}, checked against the company's own sources on {checked_on(r)}. "
@@ -190,13 +188,18 @@ def new_company(cid, r, res, line):
     return c
 
 def main():
+    global AS_OF
     data = json.load(open(SEED, encoding="utf-8"))
     companies = data["companies"]
     boards = json.load(open(BOARDS, encoding="utf-8"))["companies"]
     rows = [clean(r) for r in csv.DictReader(open(CSV, encoding="utf-8"))]
 
+    AS_OF = max(map(checked_on, rows), default=CHECKED_ON)
+
     # Undo an earlier run: drop companies it added and the blocks it wrote, so this run starts clean.
-    companies = [c for c in companies if c.get("added_via") != "us_citizen_research"]
+    # The startups' own companies go too: import_startups.py makes them anew, and would throw away
+    # what a row put on one of them here (#393).
+    companies = [c for c in companies if c.get("added_via") not in ("us_citizen_research", "startup_research")]
     for c in companies:
         # import_startups.py ran on top of the last run: take its changes off first, then run it again.
         c.pop("startup", None)
@@ -277,18 +280,19 @@ def main():
     companies = sorted(companies + added, key=lambda c: c["id"])
     data["companies"] = companies
     meta = data.setdefault("meta", {})
-    latest = max(map(checked_on, rows), default=CHECKED_ON)
     meta.setdefault("inputs", {})["us_citizen_research"] = {
-        "file": "data/us_citizen_research.csv", "checked_on": latest, "rows": len(rows),
+        "file": "data/us_citizen_research.csv", "checked_on": AS_OF, "rows": len(rows),
         "matched_listed_companies": len(matched), "added_companies": len(added), "rows_not_added": skipped,
         "use": "US-citizen eligibility (accepted, living abroad), remote scope and hiring status per company. "
                "A Verified row sets the worldwide status; Rejected and Not remote rows are left out (scanner/src/curate.js).",
     }
-    meta["generated_on"] = latest
+    meta["generated_on"] = AS_OF
     meta.setdefault("confidence_definitions", {})["high"] = (
         "Evidence from the company itself (careers page or job posts) checked by Borderless within 90 days: "
         "the Verified rows of the US-citizen research.")
-    meta.setdefault("counts", {})["unique_companies"] = len(companies)
+    meta["confidence_definitions"]["medium"] = (
+        "Company-specific curated source updated in 2024 or later, or a check of the company's own sources more than 90 days old.")
+    recount(meta, companies)
     with open(SEED, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2, ensure_ascii=False)
     print(json.dumps({"rows": len(rows), "matched": len(matched), "added": len(added), "skipped": skipped, "total": len(companies)}))

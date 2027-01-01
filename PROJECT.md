@@ -271,20 +271,20 @@ Every data point therefore carries a certainty label:
 
 ## 11. Worldwide-hiring status taxonomy
 
-Used in `companies.json` → `companies[].worldwide_hiring`.
+Used in `companies.json` → `companies[].worldwide_hiring`. The counts are the file's own (`meta.counts`), written by the import scripts.
 
 | Status | Meaning | Count |
 |---|---|---|
-| `source_verified_worldwide` | A company-specific source explicitly says the company hires worldwide. **Source-verified only**: Borderless has not yet checked the live careers page (`borderless_verified_on` is `null` for every record). | 384 |
-| `requires_verification` | No company-specific worldwide evidence. Usually the company only appears on a generic "remote companies" list. | 182 |
-| `likely_region_restricted` | The only evidence points to a region (for example a Europe-only remote list). | 3 |
+| `source_verified_worldwide` | A company-specific source explicitly says the company hires worldwide. **Source-verified only** while `borderless_verified_on` is `null`; otherwise it is the day Borderless checked the company's own sources. | 815 |
+| `requires_verification` | No company-specific worldwide evidence. Usually the company only appears on a generic "remote companies" list. | 1,457 |
+| `likely_region_restricted` | The only evidence points to a region (for example a Europe-only remote list), or the company's own sources limit where it hires. | 1,184 |
 
 | Confidence | Meaning | Count |
 |---|---|---|
-| `high` | Reserved for the company's own careers page or job posts, checked by Borderless within 90 days. Set by the owner, or by the verification loop when a quote on the company's own page was found again by code ([docs/VERIFY-LOOP.md](./docs/VERIFY-LOOP.md)). | 0 |
-| `medium` | Company-specific curated profile updated in 2024 or later | 45 |
-| `low` | Company-specific profile last updated before 2024, an unread company-owned page, or a regional list | 344 |
-| `unverified` | Generic list inclusion only | 180 |
+| `high` | Reserved for the company's own careers page or job posts, checked by Borderless within 90 days. Set by the Verified rows of the US-citizen research and of the startup list, by the owner, or by the verification loop when a quote on the company's own page was found again by code ([docs/VERIFY-LOOP.md](./docs/VERIFY-LOOP.md)). Except for the owner's own word, a check older than 90 days counts as `medium` from then on (`scanner/src/catalog.ts`). | 1,778 |
+| `medium` | Company-specific curated profile updated in 2024 or later, or an older check of the company's own sources | 38 |
+| `low` | Company-specific profile last updated before 2024, an unread company-owned page, or a regional list | 183 |
+| `unverified` | Generic list inclusion only | 1,457 |
 
 **Promoting a company to `high`** (future pipeline): fetch the careers page or live job posts, confirm wording such as "work from anywhere" / "worldwide" / "any country", or confirm a hiring model that supports worldwide hiring (EOR or contractor), store the quote, URL and date, and set `borderless_verified_on`. Re-verify every 90 days. Downgrade if postings become region-limited.
 
@@ -472,7 +472,7 @@ Job board discovery (milestone 1, first run 2026-12-15; the numbers below are th
 - Boards by platform: Greenhouse 99, Ashby 71, Lever 27, Workday 21, Workable 15, Teamtailor 9, Rippling 6, Recruitee 5, BambooHR 3, Breezy 3, Gem 3, Pinpoint 3, SmartRecruiters 2, Homerun 1.
 - Found by: careers page 129, a guessed board name confirmed by the company's own domain 54, a linked jobs page 43, confirmed by hand 22, the seed jobs URL 13, the homepage 7.
 - **276 companies have only a careers page** (ATS such as UltiPro, SuccessFactors, iCIMS, Jobvite, JazzHR, or plain HTML). The scan stores their text and reads role titles from it.
-- Later, curation (`scanner/src/curate.ts`) left out hybrid companies and ones with nothing to follow. The 2026-12-16 re-check listed 460 of the 569 seeds: 243 with a board, 201 careers page only, 16 kept because their site blocked the check. On 2026-12-17 the US-citizen research (`data/us_citizen_research.csv`, 2,608 rows, merged by `scripts/import_research.py`) added 1,760 seeds and settled the status of 561 listed ones; rejected and not-remote employers are left out by curation. That re-check listed 1,780 of 2,329: 740 with a board, 944 careers page only, 96 blocked. On 2026-12-31 four employers and 53 startups (`data/startups.csv`, merged by `scripts/import_startups.py`) were added: 1,839 of 2,386 listed, 785 with a board, 958 careers page only, 96 blocked. Later that day The Agency Fund and 325 employers from a newer research file followed: 2,134 of 2,712 listed, 997 with a board, 1,036 careers page only, 101 blocked. On 2027-01-01 a second version of that file added 744 more: 2,796 of 3,456 listed, 1,333 with a board, 1,338 careers page only, 125 blocked. README.md (How many companies) has the current snapshot; the app and `/health` have the live counts.
+- Later, curation (`scanner/src/curate.ts`) left out hybrid companies and ones with nothing to follow. The 2026-12-16 re-check listed 460 of the 569 seeds: 243 with a board, 201 careers page only, 16 kept because their site blocked the check. On 2026-12-17 the US-citizen research (`data/us_citizen_research.csv`, 2,608 rows, merged by `scripts/import_research.py`) added 1,760 seeds and settled the status of 561 listed ones; rejected and not-remote employers are left out by curation. That re-check listed 1,780 of 2,329: 740 with a board, 944 careers page only, 96 blocked. On 2026-12-31 four employers and 53 startups (`data/startups.csv`, merged by `scripts/import_startups.py`) were added: 1,839 of 2,386 listed, 785 with a board, 958 careers page only, 96 blocked. Later that day The Agency Fund and 325 employers from a newer research file followed: 2,134 of 2,712 listed, 997 with a board, 1,036 careers page only, 101 blocked. On 2027-01-01 a second version of that file added 744 more: 2,797 of 3,456 listed, 1,334 with a board, 1,332 careers page only, 131 blocked. README.md (How many companies) has the current snapshot; the app and `/health` have the live counts.
 - **28 are unreachable** (HTTP 403 bot blocking, dead sites).
 - **Name guesses needed checking.** A matching name alone pointed at the wrong company several times, for example Ghost, Float, Calibre and Lightspeed. Those guesses were dropped, and every remaining name-only match was checked by reading the postings.
 - Hand-checked corrections live in [`data/job_board_overrides.json`](./data/job_board_overrides.json).

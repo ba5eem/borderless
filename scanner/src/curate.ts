@@ -50,11 +50,11 @@ export function exclusionReason(company: SeedCompany, boardEntry: BoardEntry | n
   return REASONS.no_careers_page;
 }
 
-/** { id: reason } for every company left out. */
+/** { id: reason } for every company left out. No prototype: `out[id]` is a reason or nothing, also for a company called "constructor" (#389). */
 export function exclusions(companies: SeedCompany[], jobBoards: JobBoards, manual: Record<string, string> = {}): Record<string, string> {
-  const out: Record<string, string> = {};
+  const out: Record<string, string> = Object.create(null);
   for (const c of companies) {
-    const r = exclusionReason(c, jobBoards[c.id], manual);
+    const r = exclusionReason(c, Object.hasOwn(jobBoards, c.id) ? jobBoards[c.id] : null, manual);
     if (r) out[c.id] = r;
   }
   return out;

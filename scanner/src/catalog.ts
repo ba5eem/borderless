@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { syncCatalog } from './sync.ts';
 import { exclusions } from './curate.ts';
+import { keepLastGood } from './discover.ts';
 import { ownEntries } from './ownboards.ts';
 import type { Day, IsoTime } from '../../web/types.ts';
 import type { BoardEntry, BoardOverride, CompanyLinks, JobBoards, Pool, Queryable, SeedCompany } from './types.ts';
@@ -87,15 +88,25 @@ export function withOwnerCheck(company: SeedCompany, w: OwnerWorldwide): SeedCom
 }
 
 const FRESH_DAYS = 90; // how long a check counts as "high" (PROJECT.md §11)
+/** Whether a check is recent enough for "high"; false for a date that is missing or cannot be read (#385). */
+const isFresh = (on: Day | null | undefined, today: Day) => (Date.parse(today) - Date.parse(on ?? '')) / 86_400_000 <= FRESH_DAYS;
+const today = (): Day => new Date().toISOString().slice(0, 10);
+
+/** A seed record whose "high" check has grown old counts as medium, whenever the list was made (#393). */
+export function withAge(company: SeedCompany, on: Day = today()): SeedCompany {
+  const wh = company.worldwide_hiring;
+  return wh?.confidence === 'high' && !isFresh(wh.borderless_verified_on, on) ? { ...company, worldwide_hiring: { ...wh, confidence: 'medium' } } : company;
+}
+
 const FOUND: Record<string, [status: string, says: string]> = {
   worldwide_confirmed: ['source_verified_worldwide', 'Its own pages say it hires worldwide'],
   regional_only: ['likely_region_restricted', 'Its own pages limit where it hires'],
   hybrid_or_onsite: ['likely_region_restricted', 'Its own pages ask people to be in an office'],
 };
 /** A company record with a check of its own pages applied. An older check stays, with less confidence. */
-export function withVerification(company: SeedCompany, v: Verification, today: Day = new Date().toISOString().slice(0, 10)) {
+export function withVerification(company: SeedCompany, v: Verification, on: Day = today()) {
   if (!FOUND[v.verdict]) return company;
-  const wh = company.worldwide_hiring ?? {}, [status, says] = FOUND[v.verdict], fresh = (Date.parse(today) - Date.parse(v.on)) / 86_400_000 <= FRESH_DAYS; // false for a date that cannot be read (#385)
+  const wh = company.worldwide_hiring ?? {}, [status, says] = FOUND[v.verdict], fresh = isFresh(v.on, on);
   return {
     ...company,
     worldwide_hiring: {
@@ -106,6 +117,23 @@ export function withVerification(company: SeedCompany, v: Verification, today: D
     },
     data_quality_flags: (company.data_quality_flags ?? []).filter((f) => !EVIDENCE_FLAGS.has(f)),
   };
+}
+
+/**
+ * The board entry in use: the newer of the weekly re-check and the check the owner asked for.
+ * Neither is typed in by hand (that is data/job_board_overrides.json, which goes over both), so the
+ * newer one knows better, except where the weekly one could not tell: a page or board that did not
+ * answer takes nothing away from what the owner's check found (#367). One that answers "not found" does.
+ */
+export function entryInUse(company: SeedCompany | undefined, mine: BoardEntry | null | undefined, file: BoardEntry | null | undefined): BoardEntry | null {
+  if (!mine || !file) return mine ?? file ?? null;
+  if ((mine.checked_on ?? '') >= (file.checked_on ?? '')) return mine;
+  if (!company) return file;
+  const weekly = { ...file, boards: file.boards ?? [] };
+  const kept = keepLastGood(company, mine, weekly);
+  if (kept === weekly) return file;
+  const boards = kept.boards.filter((b) => !b.misses || weekly.boards.includes(b));
+  return boards.length === weekly.boards.length && kept.careers_page === file.careers_page ? file : { ...kept, boards };
 }
 
 /**
@@ -120,10 +148,9 @@ export function applyEdits(seed: SeedCompany[], jobBoards: JobBoards, edits: Com
     const w = byId.get(c.id)?.worldwide;
     return w ? withOwnerCheck(c, w) : c;
   });
-  const boards = { ...jobBoards };
+  const boards = { ...jobBoards }, company = new Map(companies.map((c) => [c.id, c]));
   for (const e of edits) {
-    // The newer of the weekly re-check and the owner's own check wins.
-    if (e.discovery && (!boards[e.company_id] || (e.discovery.checked_on ?? '') >= (boards[e.company_id].checked_on ?? ''))) boards[e.company_id] = e.discovery;
+    if (e.discovery) boards[e.company_id] = entryInUse(company.get(e.company_id), e.discovery, Object.hasOwn(jobBoards, e.company_id) ? jobBoards[e.company_id] : null)!;
   }
   // The owner's link corrections (a broken culture page, #162) replace the found ones field by field.
   const links = Object.fromEntries(edits.filter((e) => e.links).map((e) => [e.company_id, e.links!]));
@@ -140,20 +167,25 @@ export async function addedCompanies(db: Queryable): Promise<SeedCompany[]> {
   return (await loadEdits(db)).filter((e) => e.added && !e.removed_at).map((e) => e.added!);
 }
 
-/** Loads the files and the owner's edits into the database. */
-export async function syncAll(db: Pool) {
+/** What the files say with the owner's edits on top, and which companies are left out: what a sync loads. */
+export function currentCatalog(allEdits: CompanyEdit[] = []) {
   // Checks of companies' own pages first: the owner's word goes over them.
-  const checks = readVerifications(), checked = (c: SeedCompany) => (Object.hasOwn(checks, c.id) ? withVerification(c, checks[c.id]) : c);
+  const checks = readVerifications(), checked = (c: SeedCompany) => (Object.hasOwn(checks, c.id) ? withVerification(c, checks[c.id]) : withAge(c));
   // One the owner added with a status of their own keeps it; one added undecided takes the check.
-  const edits = (await loadEdits(db)).map((e) => (e.added?.worldwide_hiring?.status === 'requires_verification' ? { ...e, added: checked(e.added) } : e));
+  const edits = allEdits.map((e) => (e.added?.worldwide_hiring?.status === 'requires_verification' ? { ...e, added: checked(e.added) } : e));
   const merged = applyEdits(readSeed().map(checked), readJobBoards(), edits);
   // The server's own copy of the list may hold boards found before a rule or correction changed.
   merged.jobBoards = ownEntries(merged.companies, merged.jobBoards, readOverrides());
   // Companies Borderless leaves out by rule or by hand are handled like removed ones.
   const excluded = exclusions(merged.companies, merged.jobBoards, readManualExclusions());
-  const removed = [...new Set([...merged.removed, ...Object.keys(excluded)])];
+  return { ...merged, excluded, removed: [...new Set([...merged.removed, ...Object.keys(excluded)])] };
+}
+
+/** Loads the files and the owner's edits into the database. */
+export async function syncAll(db: Pool) {
+  const { companies, jobBoards, excluded, removed, links: edited } = currentCatalog(await loadEdits(db));
   const links = readCompanyLinks();
-  for (const [id, l] of Object.entries(merged.links)) links[id] = { ...(Object.hasOwn(links, id) ? links[id] : {}), ...l };
-  const res = await syncCatalog(db, merged.companies, merged.jobBoards, { removed, excluded, links });
+  for (const [id, l] of Object.entries(edited)) links[id] = { ...(Object.hasOwn(links, id) ? links[id] : {}), ...l };
+  const res = await syncCatalog(db, companies, jobBoards, { removed, excluded, links });
   return { ...res, excluded: Object.keys(excluded).length };
 }

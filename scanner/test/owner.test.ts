@@ -20,7 +20,7 @@ import { createServer, health, readJson } from '../src/server.ts';
 import { createAuth, rateLimiter, readCookie, sessionCookie } from '../src/auth.ts';
 import { createAdmin, newCompanyRecord, slug, cleanLabel, BadInput } from '../src/admin.ts';
 import type { Admin } from '../src/admin.ts';
-import type { Pool, SeedCompany, JobBoards } from '../src/types.ts';
+import type { BoardEntry, Pool, SeedCompany, JobBoards } from '../src/types.ts';
 
 // ---------- unit ----------
 
@@ -69,6 +69,15 @@ test('owner edits apply on top of the seed lists', () => {
   assert.deepEqual(m.removed, ['b']);
   assert.equal(m.jobBoards.b.checked_on, '2026-12-20', 'a newer weekly re-check wins over an older owner check');
   assert.equal(m.jobBoards.c.boards![0].token, 'c');
+  // A newer weekly re-check that could not tell takes nothing away; one that could, does (#367).
+  const mine = { checked_on: '2026-12-16', boards: [{ platform: 'ashby', token: 'b', found_via: 'careers_page' }] };
+  const weekly = (e: BoardEntry) => applyEdits(seed, { b: { checked_on: '2026-12-20', boards: [], careers_page: null, ...e } }, [{ company_id: 'b', discovery: mine }]).jobBoards.b;
+  assert.deepEqual(weekly({ errors: ['page https://b.test/: HTTP 403 for https://b.test/'] }).boards, mine.boards, 'the site blocked it');
+  assert.deepEqual(weekly({ errors: ['ashby/b: HTTP 503 for https://api.test'] }).boards, mine.boards, 'the board did not answer');
+  assert.deepEqual(weekly({ errors: ['ashby/b: HTTP 404 for https://api.test'] }).boards, [], 'the board is gone');
+  assert.deepEqual(weekly({ errors: [] }).boards, [], 'the site was read and has no board');
+  const moved = { checked_on: '2026-12-20', boards: [{ platform: 'lever', token: 'new', found_via: 'careers_page' }] };
+  assert.deepEqual(weekly(moved).boards, moved.boards);
   assert.equal(withOwnerCheck({ id: 'x' } as SeedCompany, { status: 'likely_region_restricted', confidence: 'low', on: 'd' }).worldwide_hiring!.evidence!.length, 0);
 });
 
