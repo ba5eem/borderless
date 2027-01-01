@@ -171,7 +171,7 @@ export function createOpportunities<P extends OutsideRole = OutsideRole>(ctx: Op
       if (O.newOnly && (!lv || !r.firstSeen || r.firstSeen < lv)) return false;
       const job = jobOf(r);
       if (O.hideApplied && ctx.tracker.isApplied(job)) return false;
-      if (!O.showHidden && (ctx.tracker.isHidden(job) || (r.id !== null && ctx.mine.hidden[r.id]))) { seen.hidden++; return false; }
+      if (!O.showHidden && (ctx.tracker.isHidden({ ...job, companies: r.companies }) || (r.id !== null && ctx.mine.hidden[r.id]))) { seen.hidden++; return false; }
       // Your level and languages (⚙ Preferences, seeker.ts): only what a title says counts (#256).
       if (!O.showOff && unsuited(r.title, ctx.ai.profile)) { seen.off++; return false; }
       // Worldwide first: the Where filter (where.ts). A careers-page role gives a title only, so

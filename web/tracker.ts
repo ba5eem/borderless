@@ -269,8 +269,11 @@ export function createTracker() {
   const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('borderless-tracker') : null;
   (channel as { unref?(): void } | null)?.unref?.(); // Node's, so a test can end
   const adopt = (saved: SomeData): TrackerData => ({ jobs: Object.assign(Object.create(null), saved.jobs ?? {}), opens: Array.isArray(saved.opens) ? saved.opens : [], browse: saved.browse ?? {}, applyFix: saved.applyFix, usage: saved.usage, away: saved.away ?? {}, limits: saved.limits ?? {}, rev: saved.rev ?? 0, by: saved.by });
-  const flush = () => {
+  // Nothing is written before the saved history is read: an almost empty one would go over it (#394).
+  let loading: Promise<void> | null = null;
+  const flush = (): Promise<unknown> => {
     clearTimeout(saveTimer!); saveTimer = null;
+    if (loading) return loading.then(flush);
     T.rev = (T.rev ?? 0) + 1; T.by = tabId;
     return store.put('kv', KEY, T).then(() => channel?.postMessage({ rev: T.rev, by: tabId })).catch(() => {});
   };
@@ -295,10 +298,19 @@ export function createTracker() {
   }
   if (channel) channel.onmessage = (e) => { if (e.data?.by !== tabId) reread(); };
 
-  async function load(legacyApplied: Record<string, unknown> = {}) {
+  const load = (legacyApplied: Record<string, unknown> = {}) => (loading = read(legacyApplied).finally(() => { loading = null; }));
+  async function read(legacyApplied: Record<string, unknown>) {
     const saved = await store.get('kv', KEY).catch(() => null);
     if (saved && typeof saved === 'object') {
+      const early = T;
       T = adopt(saved);
+      // What you did before a slow store answered goes on top of what it holds (#394).
+      for (const [k, r] of Object.entries(early.jobs)) {
+        const was = T.jobs[k];
+        T.jobs[k] = { ...was, ...Object.fromEntries(Object.entries(r).filter(([, v]) => v)) as JobRecord, prepMs: (was?.prepMs ?? 0) + (r.prepMs ?? 0), ...(was?.events && r.events ? { events: [...was.events, ...r.events] } : {}) };
+      }
+      T.opens.push(...early.opens);
+      Object.assign(T.away, early.away); Object.assign(T.limits, early.limits);
     }
     // Once: every application gets its dated events (#155), from what it holds.
     if (mapEvents(T)) save();
@@ -547,7 +559,8 @@ export function createTracker() {
 
   const get = (job: Job): JobRecord | null => { const key = jobKey(job); legacy(job, key); return T.jobs[key] ?? null; };
   // An employer you hid takes its roles with it (#296).
-  const isHidden = (job: Job) => hiddenByYou(get(job)) || !!(job?.company && T.away[job.company]);
+  // A posting two employers share goes with either one (#362).
+  const isHidden = (job: Job & { companies?: string[] | null }) => hiddenByYou(get(job)) || [job?.company, ...(job?.companies ?? [])].some((id) => id && T.away[id]);
   /** Hides an employer from every list, or brings it back. */
   function setAway(companyId: string, on: boolean) { if (on) T.away[companyId] = { at: new Date().toISOString() }; else delete T.away[companyId]; changed(); }
   /** How often an employer lets you apply: { max, days }, or null for no limit. */
