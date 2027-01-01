@@ -376,7 +376,7 @@ export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, r
       if (p === '/health') {
         mayRead(heavyLimit);
         const h = await health(db);
-        // 503 lets an uptime monitor alert on a missed or failed night. The app reads where
+        // 503 lets an uptime monitor alert on a missed or failed scan. The app reads where
         // pre-filled reports go from here (GITHUB_REPO, validated in reports.ts).
         return send(h.status === 'failing' ? 503 : 200, { ...h, reports: { repo: reports.repo } });
       }

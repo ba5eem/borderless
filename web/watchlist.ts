@@ -216,7 +216,7 @@ export function createWatchlist({ companies, pulse, mine, save, details, loadDet
         h('div', { class: 'vhead' }, h('strong', null, 'Watchlist')),
         h('div', { class: 'wempty' },
           h('p', null, h('strong', null, 'Follow employers before they post.')),
-          h('p', { class: 'mut' }, 'Star a company with ★ Watch and this page collects what changes there: new and reopened roles, changes in where it says it hires, its news, nights its job board could not be read, and applications waiting for a follow-up. Employers with no openings stay here too.'),
+          h('p', { class: 'mut' }, 'Star a company with ★ Watch and this page collects what changes there: new and reopened roles, changes in where it says it hires, its news, days its job board could not be read, and applications waiting for a follow-up. Employers with no openings stay here too.'),
           h('p', { class: 'mut' }, 'It all stays in this browser. No account, no email, no Claude key.'),
           h('button', { class: 'sg', type: 'button', onclick: () => { for (const id of ['gitlab', 'automattic', 'zapier']) if (companies().some((c) => c.id === id)) mine.watch[id] = true; save({ now: true }); rerender(); } }, 'Watch three examples')));
     }
