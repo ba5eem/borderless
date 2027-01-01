@@ -142,9 +142,12 @@ export function reachChip(job: ReachJob, profile: SomeProfile | null | undefined
   return h('span', { class: `fx reach ${REACH[r.key].cls}`, title: r.why }, r.label, h('span', { class: 'vh' }, `: ${r.why}`));
 }
 
+// Open or folded, for every company, until the page is left. Noted at the click too: `toggle` comes later, and a redraw may come first.
+let evOpen = false;
 /**
- * The evidence block next to Watch: what the company says, the excerpt, the source link, the
- * dates and the confidence, the reasons it may be weak, and older or other sources.
+ * The evidence block next to Watch: what the company says in one line, and behind it (#422) the
+ * excerpt, the source link, the dates, the reasons it may be weak, and older or other sources.
+ * compact: a cell of Compare, short and never folded.
  */
 export function evidenceBlock(ev: CompanyEvidence, { hq = null, compact = false }: { hq?: Headquarters | null; compact?: boolean } = {}) {
   const dates = [
@@ -152,16 +155,21 @@ export function evidenceBlock(ev: CompanyEvidence, { hq = null, compact = false 
     ev.checkedOn ? `looked at ${ev.checkedOn}` : null,
     ev.verifiedOn ? `confirmed on the careers page ${ev.verifiedOn}` : null,
   ].filter(Boolean).join(' · ');
-  return h('div', { class: `evb p-${ev.policy} a-${ev.age}` },
-    h('div', { class: 'evh' },
-      h('strong', null, ev.label),
-      ev.confidence ? h('span', { class: 'tag ' + (ev.confidence === 'high' || ev.confidence === 'medium' ? 'real' : 'unk') }, `${ev.confidence} confidence`) : null,
-      ev.age === 'stale' || ev.age === 'undated' ? h('span', { class: 'tag part' }, ev.age) : null),
+  // "Not confirmed" says it all; a claim keeps how far to trust it beside it.
+  const claim = compact || ev.policy === 'worldwide' || ev.policy === 'regions';
+  const head = [h('strong', null, ev.label),
+      claim && ev.confidence ? h('span', { class: 'tag ' + (ev.confidence === 'high' || ev.confidence === 'medium' ? 'real' : 'unk') }, `${ev.confidence} confidence`) : null,
+      claim && (ev.age === 'stale' || ev.age === 'undated') ? h('span', { class: 'tag part' }, ev.age) : null];
+  const rest = [
     ev.excerpt ? h('p', { class: 'evq' }, `“${ev.excerpt}”`) : null,
     h('p', { class: 'evs mut' }, ev.url ? ext(ev.url, ev.source || 'Source') : 'No source link', dates ? ` · ${dates}` : ''),
     compact ? null : ev.notes.map((n) => h('p', { class: 'evn' }, n)),
     !compact && ev.others.length ? h('details', { class: 'evo' }, h('summary', null, `Other sources (${ev.others.length})`),
       h('ul', null, ev.others.map((o) => h('li', null, o.url ? ext(o.url, o.source || host(o.url)) : (o.source || 'Source'), o.text ? ` “${o.text}”` : '', h('span', { class: 'm mut' }, ` ${o.updated ?? 'undated'}`))))) : null,
     hq ? h('p', { class: 'evhq mut' }, `HQ ${[hq.city, hq.country].filter(Boolean).join(', ')}: context only, not where it hires.`) : null,
-    compact ? null : h('p', { class: 'evr mut' }, 'Each role below says for itself: Worldwide, Fits your location, Location restricted or Check requirements.'));
+    compact ? null : h('p', { class: 'evr mut' }, 'Each role below says for itself: Worldwide, Fits your location, Location restricted or Check requirements.')];
+  const cls = `evb p-${ev.policy} a-${ev.age}`;
+  if (compact) return h('div', { class: cls }, h('div', { class: 'evh' }, head), rest);
+  return h('details', { class: cls, open: evOpen, ontoggle: (e: Event & { target: HTMLDetailsElement }) => { if (e.target.isConnected && e.target.classList.contains('evb')) evOpen = e.target.open; } },
+    h('summary', { class: 'evh', title: 'The source, its date and how far to trust it', onclick: (e: MouseEvent & { currentTarget: HTMLElement }) => { evOpen = !(e.currentTarget.parentElement as HTMLDetailsElement).open; } }, head), rest);
 }

@@ -8,7 +8,7 @@ import { startingWatch, offerSetup, SAMPLE_EMPLOYERS } from '../../web/setup.ts'
 import { readPrefs } from '../../web/prefs.ts';
 import { validateBackup, mergeKv, summarize } from '../../web/backup.ts';
 
-const FILTERS = { q: '', fStatus: 'all', fCat: 'all', fTech: 'all', fSize: 'all', fRemote: 'all', fAts: 'all', fWatch: false, fWarn: false, fHiring: false, fAbroad: false, fStartup: false, sort: 'open' };
+const FILTERS = { q: '', fStatus: 'all', fCat: 'all', fTech: 'all', fSize: 'all', fRemote: 'all', fAts: 'all', fWatch: false, fWarn: false, fHiring: false, fListed: false, fAbroad: false, fStartup: false, sort: 'open' };
 
 test('a search stores only the filters that differ, and sets every key it names', () => {
   const S = { ...FILTERS, fStatus: 'source_verified_worldwide', fHiring: true, sort: 'new', view: 'cards', sel: 'gitlab' };

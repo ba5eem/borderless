@@ -31,6 +31,13 @@ const DEFAULT = (): LayoutPrefs => ({
 });
 const clamp = (v: unknown, lo: number, hi: number, d: number) => (Number.isFinite(+(v as number)) ? Math.max(lo, Math.min(hi, Math.round(+(v as number)))) : d);
 
+// The company panel may be as wide as the window but for a strip of the list (#423). The width you chose is kept
+// as it is; a window too small for it only shows less of it (--aside-w in app.css).
+export const PANEL_MIN = 280, LIST_MIN = 326; // a phone's width, and the handle
+const PANEL_KEPT = 6000;
+/** The widest the company panel can be in a window this wide. */
+export const panelMax = (windowW: number) => Math.max(PANEL_MIN, Math.floor(windowW) - LIST_MIN);
+
 /** Follows the pointer until it is released, cancelled or loses capture (issue #100). */
 function drag(el: HTMLElement, e: PointerEvent, onMove: (e: PointerEvent) => void) {
   el.setPointerCapture(e.pointerId);
@@ -43,7 +50,7 @@ function drag(el: HTMLElement, e: PointerEvent, onMove: (e: PointerEvent) => voi
 }
 
 /** A saved layout with anything unknown or missing put right. */
-function clean(x: { [K in keyof LayoutPrefs]?: any } | null | undefined): LayoutPrefs {
+export function cleanLayout(x: { [K in keyof LayoutPrefs]?: any } | null | undefined): LayoutPrefs {
   const d = DEFAULT();
   if (!x || typeof x !== 'object') return d;
   const order = {} as LayoutPrefs['order'];
@@ -54,7 +61,7 @@ function clean(x: { [K in keyof LayoutPrefs]?: any } | null | undefined): Layout
   }
   const hidden: LayoutPrefs['hidden'] = {};
   for (const [k, v] of Object.entries(x.hidden ?? {})) if (v && Object.values(GROUPS).some((g) => k in g.items)) hidden[k] = true;
-  return { order, hidden, chartH: clamp(x.chartH, 40, 220, d.chartH), asideW: clamp(x.asideW, 280, 760, d.asideW), compact: !!x.compact };
+  return { order, hidden, chartH: clamp(x.chartH, 40, 220, d.chartH), asideW: clamp(x.asideW, PANEL_MIN, PANEL_KEPT, d.asideW), compact: !!x.compact };
 }
 
 export function createLayout({ onChange, onShowTop = () => {} }: LayoutOptions) {
@@ -63,13 +70,17 @@ export function createLayout({ onChange, onShowTop = () => {} }: LayoutOptions) 
     clearTimeout(saveTimer!);
     saveTimer = setTimeout(() => store.put('kv', 'layout', L).catch(() => {}), 250);
   };
+  /** The panel's width as this window shows it. Dragging starts from it, so the handle moves at once. */
+  const shownW = () => Math.min(L.asideW, panelMax(innerWidth));
+  const setW = (w: number) => change({ asideW: Math.min(w, panelMax(innerWidth)) }, { quiet: true });
   function apply() {
     const root = document.documentElement.style;
     root.setProperty('--chart-h', `${L.chartH}px`);
     root.setProperty('--days-h', `${Math.round(L.chartH * 112 / 104)}px`);
     root.setProperty('--aside-w', `${L.asideW}px`);
     // How far each handle is dragged, for screen readers.
-    splitter.setAttribute('aria-valuenow', String(L.asideW));
+    splitter.setAttribute('aria-valuenow', String(shownW()));
+    splitter.setAttribute('aria-valuemax', String(panelMax(innerWidth)));
     for (const el of document.querySelectorAll('.resize-h')) el.setAttribute('aria-valuenow', String(L.chartH));
     document.body.classList.toggle('compact', L.compact);
   }
@@ -77,7 +88,7 @@ export function createLayout({ onChange, onShowTop = () => {} }: LayoutOptions) 
   /** opts.show: the change should be seen, so folded charts unfold (Reset, Use a view: #204). */
   function change(patch: Partial<LayoutPrefs>, { quiet = false, redraw = true, show = false } = {}) {
     const before = new Set(topShown());
-    L = clean({ ...L, ...patch });
+    L = cleanLayout({ ...L, ...patch });
     // A chart you just turned on, or a reset, unfolds the charts so you see what changed (#204).
     if (topShown().length && (show || topShown().some((id) => !before.has(id)))) onShowTop();
     apply();
@@ -88,8 +99,8 @@ export function createLayout({ onChange, onShowTop = () => {} }: LayoutOptions) 
 
   async function load() {
     const [saved, savedViews] = await Promise.all([store.get('kv', 'layout').catch(() => null), store.get('kv', 'layoutViews').catch(() => null)]);
-    L = clean(saved);
-    views = savedViews && typeof savedViews === 'object' ? Object.fromEntries(Object.entries(savedViews).map(([k, v]) => [k, clean(v)])) : {};
+    L = cleanLayout(saved);
+    views = savedViews && typeof savedViews === 'object' ? Object.fromEntries(Object.entries(savedViews).map(([k, v]) => [k, cleanLayout(v)])) : {};
     apply();
   }
 
@@ -102,18 +113,19 @@ export function createLayout({ onChange, onShowTop = () => {} }: LayoutOptions) 
   // ---------- side panel width ----------
   const splitter: HTMLElement = h('div', {
     class: 'split', role: 'separator', tabindex: '0', 'aria-orientation': 'vertical', 'aria-label': 'Resize the company panel',
-    'aria-valuemin': '280', 'aria-valuemax': '760', 'aria-valuenow': String(L.asideW),
+    'aria-valuemin': String(PANEL_MIN), 'aria-valuemax': String(panelMax(innerWidth)), 'aria-valuenow': String(L.asideW),
     title: 'Drag to resize the company panel (or use ← →)',
     onkeydown: (e: KeyboardEvent) => {
       const d = e.key === 'ArrowLeft' ? 24 : e.key === 'ArrowRight' ? -24 : 0;
-      if (d) { e.preventDefault(); change({ asideW: L.asideW + d }, { quiet: true }); }
+      if (d) { e.preventDefault(); setW(shownW() + d); }
     },
     onpointerdown: (e: PointerEvent) => {
       e.preventDefault();
-      const x0 = e.clientX, w0 = L.asideW;
-      drag(splitter, e, (ev) => change({ asideW: w0 + (x0 - ev.clientX) }, { quiet: true }));
+      const x0 = e.clientX, w0 = shownW();
+      drag(splitter, e, (ev) => setW(w0 + (x0 - ev.clientX)));
     },
   });
+  addEventListener('resize', apply);
 
   // ---------- dialog ----------
   const dialog = h('dialog', { class: 'dlg layout-dlg', 'aria-label': 'Layout' });
@@ -166,7 +178,7 @@ export function createLayout({ onChange, onShowTop = () => {} }: LayoutOptions) 
       h('div', { class: 'two' }, groups),
       h('fieldset', null, h('legend', null, 'Size'),
         range('Chart height', 'chartH', 40, 220, 4, 'px'),
-        range('Company panel width', 'asideW', 280, 760, 10, 'px'),
+        range('Company panel width', 'asideW', PANEL_MIN, panelMax(innerWidth), 10, 'px'),
         h('label', null, h('input', { type: 'checkbox', checked: L.compact, onchange: (e: Event & { target: HTMLInputElement }) => change({ compact: e.target.checked }) }), ' Compact matrix rows')),
       h('fieldset', null, h('legend', null, 'Saved views'),
         viewList.length ? h('ul', { class: 'views' }, viewList.map((name) => h('li', null,

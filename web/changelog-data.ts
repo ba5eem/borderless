@@ -8,6 +8,12 @@ export type Kind = keyof typeof KINDS;
 export interface Release { version: string; date: string; title: string; items: [kind: Kind, text: string][] }
 
 export const CHANGES: Release[] = [
+  { version: '1.13.1', date: '2027-01-01', title: 'Less in the way', items: [
+    ['better', 'Hide greyed out, beside Hiring now and in the phone’s filters: leave out the companies with no role there for you. The line above the list says how many there are. A search and your watchlist still find them.'],
+    ['better', 'Where a company hires is now one line in its panel. Its source, date and how far to trust it are behind that line, one click away, and it stays open or closed as you leave it.'],
+    ['fixed', 'The company panel stopped growing at 760 pixels. Drag its edge as far as you like: on a wide screen it can now take most of the window, and a strip of the list stays.'],
+    ['better', 'For those who are signed in: a new issue can be a feature or an enhancement too, and takes tags, such as small issue, plan it or mockup, or one of your own.'],
+  ] },
   { version: '1.13.0', date: '2027-01-01', title: 'What your applications say together', items: [
     ['new', 'Insights, a new tab in Applications: how many you sent and what came back, where they seem to stop, when the rejections came, and what the postings asked for beside what your résumés show. It says something also when every answer so far was a no.'],
     ['new', 'What to look at first: each recommendation shows what it rests on, how many applications are behind it, how sure it is, why it might matter and what to try. Each line is marked as a fact, a pattern, a possible explanation, or something an employer told you. Nobody here knows why an employer said no, and the page never says it does.'],
