@@ -4,6 +4,7 @@
 // "Pick on the page" attaches the parts of the page the issue is about (#213, picker.ts), each with
 // a picture of it, made without asking (#287, #292, redraw.ts). Once filed, the popup closes and a short notice slides in at the top right (#215).
 
+import { newId } from './browser-safe.ts';
 import { h } from './dom.ts';
 import { startPicker, environment } from './picker.ts';
 import { redraw } from './redraw.ts';
@@ -16,7 +17,7 @@ export interface IssueContext { signedIn(): boolean; page?(): string }
 /** A picked part of the page, with what you wrote about it. */
 type PagePick = Picked & { note?: string };
 /** The issue being written. Pictures are data URLs. */
-interface IssueDraft { kind: string; tags: string[]; /** Typed as a tag, not added yet. */ tagText: string; title: string; body: string; picks: PagePick[]; pictures: string[] }
+interface IssueDraft { kind: string; tags: string[]; /** Typed as a tag, not added yet. */ tagText: string; title: string; body: string; picks: PagePick[]; pictures: string[]; /** Names this draft to the server, so that pressing twice files it once. */ ref: string; /** It was sent before, and may have arrived. */ again: boolean }
 type KeyPress = Pick<KeyboardEvent, 'code' | 'altKey' | 'shiftKey' | 'metaKey' | 'ctrlKey'>;
 type InputEventOf<E> = Event & { target: E };
 
@@ -60,7 +61,7 @@ export function createIssueForm(ctx: IssueContext) {
   const button = h('button', { class: 'sg sm issue-btn', type: 'button', title: `Report a bug or suggest something (${SHORTCUT})`, hidden: true, onclick: () => open() }, '+ New issue');
   let busy = false;
   // What you have typed and picked stays while you pick, and until the issue is filed.
-  const fresh = (): IssueDraft => ({ kind: 'bug', tags: [], tagText: '', title: '', body: '', picks: [], pictures: [] });
+  const fresh = (): IssueDraft => ({ kind: 'bug', tags: [], tagText: '', title: '', body: '', picks: [], pictures: [], ref: newId(), again: false });
   let draft = fresh();
   const own: string[] = []; // tags you made, offered again until the page is left
   const room = () => MAX_PICTURES - draft.pictures.length - draft.picks.filter((p) => p.shot).length;
@@ -126,19 +127,23 @@ export function createIssueForm(ctx: IssueContext) {
       e.preventDefault();
       if (busy || !addOwn()) return; // a tag typed but not added goes along
       busy = true; submit.disabled = true; status.hidden = false; status.textContent = 'Filing…';
+      const mine = draft, again = draft.again;
+      let lost = true; // no answer says what became of it, so it may have arrived (#492)
       try {
         const pictures = [...draft.pictures];
         const items = draft.picks.map(({ shot, shooting, ...p }) => (shot ? { ...p, picture: pictures.push(shot) - 1 } : p));
         const context = items.length || pictures.length ? { ...environment(), items } : null;
         const r = await fetch('/api/issues', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ kind: draft.kind, tags: draft.tags, title: draft.title, body: draft.body, page: ctx.page?.() ?? '', context, pictures }) });
+          body: JSON.stringify({ kind: draft.kind, tags: draft.tags, title: draft.title, body: draft.body, page: ctx.page?.() ?? '', context, pictures, ref: draft.ref, again }) });
         const data = await r.json().catch(() => ({}));
+        lost = r.status === 502 || r.status === 504;
         if (!r.ok) throw new Error(data.error || `The server answered ${r.status}`);
         draft = fresh();
         dialog.close();
-        toast([h('strong', null, `Filed as #${data.issue.number}`), ' ', h('a', { href: data.issue.url, target: '_blank', rel: 'noopener noreferrer' }, 'Open ↗')]);
+        toast([h('strong', null, data.already ? `Your first try had arrived, as #${data.issue.number}` : `Filed as #${data.issue.number}`), ' ', h('a', { href: data.issue.url, target: '_blank', rel: 'noopener noreferrer' }, 'Open ↗')]);
       } catch (err) {
-        status.textContent = `Not filed: ${(err as Error).message}`;
+        mine.again = again || lost;
+        status.textContent = `${lost ? 'No answer' : 'Not filed'}: ${(err as Error).message}`;
         submit.disabled = false;
       } finally { busy = false; }
     }, onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); form.requestSubmit(); } },

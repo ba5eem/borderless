@@ -735,13 +735,15 @@ const heldBack = (c: Company) => !picked && c.tracked === 'board' && c.open! > H
 const loadRolesBtn = (c: Company) => h('button', { class: 'sg sm', type: 'button', onclick: () => { picked = true; renderAside(); } }, `Load ${c.open!.toLocaleString('en-US')} roles`);
 const whenIdle = () => new Promise<void>((ok) => ((window as Partial<Window>).requestIdleCallback ? requestIdleCallback(() => ok(), { timeout: 2000 }) : setTimeout(ok, 300)));
 
+/** The owner may have just corrected it: not the copy the browser kept, perhaps from before signing in (#485). */
+const keptOrNot = (): RequestInit => (owner?.signedIn ? { cache: 'no-cache' } : {});
 async function loadDetail(id: string, { retry = false, idle = false } = {}) {
   if (details.has(id) || (detailFailed.has(id) && !retry)) return;
   detailFailed.delete(id);
   details.set(id, null);
   if (idle) await whenIdle();
   try {
-    const r = await fetch(`/api/companies/${encodeURIComponent(id)}`);
+    const r = await fetch(`/api/companies/${encodeURIComponent(id)}`, keptOrNot());
     if (!r.ok) throw new Error(r.status as unknown as string);
     details.set(id, await r.json());
   } catch {
@@ -838,7 +840,7 @@ const closeness = createCloseness({ profile: () => ai!.profile, resume: () => do
 /** What an AI may look up when you ask it something: ✦ Ask and Chat. */
 const lookupSource: LookupSource = { get asOf() { return P.asOf; }, companies: () => C, user: () => ({ profile: ai!.profile, tracker: tracker.data, mine }),
     roles: () => (ai!.data.open ?? []).map((r) => ({ ...r, label: ai!.labelOf(r.id) ?? null })),
-    detail: (id) => (details.get(id) ? Promise.resolve(details.get(id)) : fetch(`/api/companies/${encodeURIComponent(id)}`).then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })),
+    detail: (id) => (details.get(id) ? Promise.resolve(details.get(id)) : fetch(`/api/companies/${encodeURIComponent(id)}`, keptOrNot()).then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })),
   // For Chat only: postings are public, and the résumé never leaves this browser but to the AI you chose.
   postings: async (ids) => { const r = await fetch(`/api/postings?ids=${ids.join(',')}`); if (!r.ok) throw new Error(`HTTP ${r.status}`); return ((await r.json()) as { postings: PostingText[] }).postings; },
   resume: async () => { await docs.load(); const use = docs.sources().use; return use.length ? { name: use.map((d) => d.name).join(', '), text: use.map((d) => d.text).join('\n\n') } : null; } };
@@ -866,7 +868,7 @@ const ahead = createAhead({ companies: () => C, pulse: () => P, pool: () => filt
 views.ahead = () => [ahead.view()];
 /** Watchlist, Compare, Trends, Skills and the panel's evidence and consistency (intel.ts). */
 function startIntel(rerender: () => void) {
-  intel = createIntel({ companies: () => C, pulse: () => P, mine, save, details, loadDetail, tracker, profile: () => ai?.profile, select: (id) => (mobile ? mobile.open(id) : select(id)), rerender,
+  intel = createIntel({ companies: () => C, pulse: () => P, mine, save, details, loadDetail, tracker, profile: () => ai?.profile, select: (id) => (mobile ? mobile.open(id) : select(id)), rerender, keptOrNot,
     careerView: (redraw) => Promise.all([import('./career-ui.ts'), import('./career.ts'), import('./disc-store.ts'), insightsStore()]).then(([m, { career }, { disc }, insights]) => m.createCareerView({ career, disc, insights, drafts, choose: () => chooser.open(), docs, tracker, getKey: claudeKey, addSpend: (usd) => addSpend(usd), openKey: () => ai!.openSettings('key'), postingOf: postingWords, rerender: redraw,
       side: { companyName: (id) => C.find((c) => c.id === id)?.name ?? id, openApps: (tab) => apps!.open(tab), openRoles } })) });
   // A shared comparison link carries public company ids only (#159); it opens Compare.
@@ -1074,7 +1076,7 @@ function appsView() {
 }
 
 /** Loads Pulse again after the owner changed something (milestone 6). */
-const reloadPulse = async () => usePulse((await fetchPulse()).pulse);
+const reloadPulse = async () => { const { pulse } = await fetchPulse(); intel?.history.clear(); usePulse(pulse); };
 /** start: the page was drawn from an older copy. The company it opened on by itself is chosen again. */
 function usePulse(next: Pulse, { start = false } = {}) {
   P = next;

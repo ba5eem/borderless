@@ -527,6 +527,15 @@ test('a change made through one instance is seen at once by the owner on the oth
   }
 });
 
+test('the browser keeps a company’s answers for a visitor, not for someone signed in (#485)', { skip }, async () => {
+  const c = await signIn();
+  for (const p of ['/api/companies/acme', '/api/companies/acme/history']) {
+    assert.equal((await call('GET', p)).headers.get('cache-control'), 'public, max-age=300', p);
+    const mine = await call('GET', p, { cookie: c });
+    assert.deepEqual([mine.status, mine.headers.get('cache-control')], [200, 'private, no-cache'], p);
+  }
+});
+
 test('the owner corrects a company worldwide status, and can undo it', { skip }, async () => {
   const c = await signIn();
   assert.equal((await call('POST', '/api/admin/companies/acme/worldwide', { cookie: c, body: { status: 'source_verified_worldwide', confidence: 'high' } })).status, 400, 'high needs evidence');

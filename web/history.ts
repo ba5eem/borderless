@@ -6,7 +6,7 @@
 import type { CompanyHistory } from './types.ts';
 
 export type HistoryCache = ReturnType<typeof createHistory>;
-export function createHistory({ onLoad }: { onLoad?: (id: string, days: number) => void } = {}) {
+export function createHistory({ onLoad, keptOrNot }: { onLoad?: (id: string, days: number) => void; keptOrNot?: () => RequestInit } = {}) {
   const data = new Map<string, CompanyHistory | null>();   // key -> payload, or null while loading
   const failed = new Set<string>();
   const key = (id: string, days: number) => `${id}|${days}`;
@@ -16,7 +16,7 @@ export function createHistory({ onLoad }: { onLoad?: (id: string, days: number) 
     if (data.has(k) || failed.has(k)) return;
     data.set(k, null);
     try {
-      const r = await fetch(`/api/companies/${encodeURIComponent(id)}/history?days=${days}`);
+      const r = await fetch(`/api/companies/${encodeURIComponent(id)}/history?days=${days}`, keptOrNot?.());
       if (!r.ok) throw new Error(r.status as unknown as string);
       data.set(k, await r.json());
     } catch {
