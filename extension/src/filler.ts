@@ -1,0 +1,34 @@
+// Runs on the application pages of Greenhouse and Lever, also where an employer shows one inside its
+// own site. It asks the background part whether an application is waiting for this very form, fills
+// it, shows what happened, and tells Borderless. On any other page it does nothing.
+
+import { formAt, type Packet } from '../../web/apply/packet.ts';
+import { fillForm, formIsThere } from './fill.ts';
+import { showPanel } from './panel.ts';
+import type { TakeAnswer } from './messages.ts';
+
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+async function waiting(): Promise<Packet | null> {
+  // The tab opens a moment before the background part has put the application down: ask a few times.
+  for (let i = 0; i < 4; i++) {
+    const a = await chrome.runtime.sendMessage({ type: 'take' }).catch(() => null) as TakeAnswer | null;
+    if (a && 'packet' in a) return a.packet;
+    await sleep(400);
+  }
+  return null;
+}
+async function run(p: Packet) {
+  const report = await fillForm(p);
+  showPanel(p, report, () => { run(p).catch((err) => console.warn(err)); });
+  await chrome.runtime.sendMessage({ type: 'done', report }).catch(() => {});
+}
+async function start() {
+  if (!formAt(location.href)) return;
+  const p = await waiting();
+  if (!p) return;
+  for (let i = 0; i < 60 && !formIsThere(p.system); i++) await sleep(500);
+  if (!formIsThere(p.system)) return;
+  await sleep(1200); // the page finishes drawing its boxes
+  await run(p);
+}
+start().catch((err) => console.warn(err));

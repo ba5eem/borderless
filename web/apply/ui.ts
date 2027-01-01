@@ -18,6 +18,7 @@ import { NOTE } from '../disc-ui.ts';
 import { textDocx } from '../resume-file.ts';
 import { DETAIL_FIELDS, detailsCount, detailsMissing, knownDetails, suggestDetails } from './details.ts';
 import { FROM_LABEL, WORK, blocks, learned, toSend, type Filled } from './fill.ts';
+import { CHANNEL, cannotFill, packetOf, type FillReport, type FromExtension, type FromPage, type PacketFile } from './packet.ts';
 import { followed, prepareMany, prepareOne, type PrepareContext } from './batch.ts';
 import { STATUS, alreadyApplied, nextStep, readiness, type Check, type NextStep, type Readiness, type Status } from './ready.ts';
 import { logged, type ApplyStore } from './store.ts';
@@ -31,7 +32,7 @@ import type { Details, Prepared } from './types.ts';
 export interface QuickApplyContext {
   store: ApplyStore;
   tracker: Tracker;
-  docs: Pick<Documents, 'load' | 'list' | 'get' | 'save' | 'open' | 'generals' | 'onChange'>;
+  docs: Pick<Documents, 'load' | 'list' | 'get' | 'save' | 'open' | 'generals' | 'onChange' | 'fileOf'>;
   profile(): SomeProfile | null;
   companyName(id: string): string;
   openCover(job: Job): unknown;
@@ -82,6 +83,41 @@ export function createQuickApply(ctx: QuickApplyContext) {
   const mine = () => { const g = docs.generals(); return g.length ? g : docs.list('resume').filter((d) => d.text); };
   const known = () => knownDetails(D().details, mine(), ctx.profile());
   const stateOf = (p: Prepared): Readiness => readiness(p, { ...known(), answers: D().answers, doc: (id) => (id ? docs.get(id) : null), applied: alreadyApplied(p.key, tracker.data.jobs) });
+
+  // ---------- the extension that fills the employer's form (extension/, packet.ts) ----------
+  // It says it is here with a window message; without it this part of the page never shows.
+  let filler: string | null = null;
+  const tell = (m: FromPage extends infer M ? (M extends { channel: string; from: string } ? Omit<M, 'channel' | 'from'> : never) : never) => window.postMessage({ channel: CHANNEL, from: 'page', ...m }, location.origin);
+  const countOf = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+  /** What the extension did on the form, for the application's own trail. */
+  const FILLED = 'The extension filled ', FILL_TIP = 'Opens the form and puts in what you approved. It does not press the form’s button.';
+  const reportText = (r: FillReport) => [`${FILLED}${countOf(r.filled.length, 'box', 'boxes')} on the form`,
+    r.failed.length ? `${r.failed.length} not filled: ${r.failed.map((f) => f.label).join(', ')}` : '', r.left.length ? `${r.left.length} left for you` : '', 'nothing was sent'].filter(Boolean).join('; ').slice(0, 600);
+  window.addEventListener('message', (e: MessageEvent) => {
+    const m = e.data as Partial<FromExtension> | null;
+    if (e.source !== window || e.origin !== location.origin || !m || m.channel !== CHANNEL || m.from !== 'extension') return;
+    if (m.type === 'here' && typeof m.version === 'string') { if (filler !== m.version) { filler = m.version; draw(); } return; }
+    if (m.type === 'opened' && typeof m.key === 'string' && D().prepared[m.key]) change(m.key, 'The extension opened the form to fill in what you approved', (q) => q);
+    if (m.type === 'refused' && typeof m.why === 'string') toast(m.why, { ms: 9000 });
+    if (m.type === 'filled' && m.report && D().prepared[m.report.key]) change(m.report.key, reportText(m.report), (q) => q);
+  });
+  tell({ type: 'hello' });
+  /** Hands an application to the extension. Pressing it is your approval, where there is none yet: only what you approved goes, and only to the form's own page, in this browser. */
+  async function fillForMe(key: string) {
+    await writing; // a box you were in when you pressed is saved first, and is part of what you approve
+    let p = D().prepared[key], s = p && stateOf(p);
+    if (!p || !s) return;
+    if (!s.approved) {
+      if (nextStep(p, s).do !== 'send') return draw();
+      await approve(p, s, 'The extension fills the form.');
+      p = D().prepared[key]; s = stateOf(p);
+    } else tracker.open(p.job as Job, 'apply');
+    const files: Record<string, PacketFile | null> = {};
+    for (const id of [p.resume, p.cover]) if (id) files[id] = await docs.fileOf(id).catch(() => null);
+    const packet = packetOf(p, s.filled, s.approved, files);
+    if (!packet) { toast(cannotFill(p, s.approved) ?? 'This application cannot be handed to the extension.', { ms: 8000 }); return; }
+    tell({ type: 'fill', packet });
+  }
 
   // ---------- making them ready ----------
   const prep: PrepareContext = {
@@ -318,9 +354,9 @@ export function createQuickApply(ctx: QuickApplyContext) {
     else { draw(); dialog.querySelector<HTMLElement>('.qa-bar3 a')?.focus(); }
   }
   /** You read it and go to the employer's form: that is your approval, with a mark of what it covered. */
-  async function approve(p: Prepared, s: Readiness) {
+  async function approve(p: Prepared, s: Readiness, how = 'You opened the application form.') {
     tracker.open(p.job as Job, 'apply');
-    await change(p.key, `Approved by you: ${s.filled.length ? `${toSend(s.filled).length} fields` : 'your details and files'}. You opened the application form.`, (q) => ({ ...q, approved: { at: new Date().toISOString(), mark: s.mark } }));
+    await change(p.key, `Approved by you: ${s.filled.length ? `${toSend(s.filled).length} fields` : 'your details and files'}. ${how}`, (q) => ({ ...q, approved: { at: new Date().toISOString(), mark: s.mark } }));
     // The answers you gave to its questions are kept for the same question elsewhere, unless you said not to.
     for (const x of s.filled) { const a = p.answers[x.field.name]; if (a && !a.once && (x.kind === 'question' || WORK.has(x.kind)) && x.from === 'verified' && x.value !== null) await store.saveAnswer(x.field.label, x.value); }
   }
@@ -343,14 +379,26 @@ export function createQuickApply(ctx: QuickApplyContext) {
     const warn = limit?.full ? h('p', { class: 'qa-warn' }, limitText(limit)) : null;
     if (n.do === 'none' || !url) return box(warn, h('p', null, s.checks.find((c) => c.key === 'form')?.text ?? 'There is no link to its application page.', ' It cannot be applied to from here.'));
     const formLink = (cls: string, text: string, onclick: () => unknown) => h('a', { class: cls, href: url, target: '_blank', rel: 'noopener noreferrer', onclick }, text);
+    // With the extension here, and a form it knows, it can put all of this in for you (packet.ts).
+    const fits = !cannotFill(p, true), fills = fits && !!filler;
     if (s.approved) {
+      const filled = [...p.log].reverse().find((l) => l.what.startsWith(FILLED) && l.at >= p.approved!.at);
       const note = h('input', { class: 'inp', 'data-k': `qa-c-${key}`, maxlength: 200, placeholder: 'Confirmation number (optional)', 'aria-label': `Confirmation for ${nameOf(p)}`, value: U.sent[key] ?? '', oninput: (e: Event & { target: HTMLInputElement }) => { U.sent[key] = e.target.value; } });
-      return box(warn, h('p', null, h('strong', null, 'The form is open in another tab. '), 'Put in what is above (Copy is beside each answer), attach your files, and press its own Submit button. Then come back:'),
+      return box(warn, filled ? h('p', null, h('strong', null, `${filled.what}. `), 'Read the form in its tab, do what is left, and press its own Submit button. Then come back:')
+        : h('p', null, h('strong', null, 'The form is open in another tab. '), 'Put in what is above (Copy is beside each answer), attach your files, and press its own Submit button. Then come back:'),
         h('div', { class: 'row' }, h('button', { class: 'sg on', type: 'button', title: 'Marks the role applied, with the résumé and letter that went with it', onclick: () => sent(p) }, 'I sent it'), note,
+          fills ? h('button', { class: 'sg', type: 'button', title: FILL_TIP, onclick: () => fillForMe(key) }, filled ? 'Fill it again' : 'Fill the form for me') : null,
           formLink('lk', 'Open the form again ↗', () => change(key, 'Opened the application form again', (q) => q)), fileOf(p.resume, 'Résumé'), fileOf(p.cover, 'Letter'),
-          h('button', { class: 'lk', type: 'button', title: 'Unlocks the boxes', onclick: () => change(key, 'Approval taken back', (q) => { const { approved: _, ...rest } = q; return rest; }) }, 'Change something')));
+          h('button', { class: 'lk', type: 'button', title: 'Unlocks the boxes', onclick: () => change(key, 'Approval taken back', (q) => { const { approved: _, ...rest } = q; return rest; }) }, 'Change something')),
+        fits && !filler && !matchMedia('(pointer: coarse)').matches ? h('p', { class: 'mut hint qa-fill' }, 'On a computer, the Borderless browser extension can put this into the form for you; it never presses the form’s button. ',
+          h('a', { href: 'https://github.com/ba5eem/borderless/blob/main/docs/QUICK-APPLY.md#the-extension', target: '_blank', rel: 'noopener noreferrer' }, 'How to get it ↗')) : null);
     }
     if (n.do !== 'send') return box(warn, h('div', { class: 'row' }, h('button', { class: 'sg on qa-next', type: 'button', onclick: () => go(key) }, n.text), h('span', { class: 'mut hint' }, `${n.left} ${n.left === 1 ? 'thing is' : 'things are'} still yours to do.`)));
+    if (fills) {
+      return box(warn, h('div', { class: 'row qa-fill' }, h('button', { class: 'sg on qa-next', type: 'button', title: FILL_TIP, onclick: () => fillForMe(key) }, 'Looks right: fill the form for me'),
+        formLink('lk', 'Open the form and fill it yourself ↗', () => { approve(p, s); }),
+        h('span', { class: 'mut hint' }, 'The Borderless extension opens the form and puts this in. A file it attaches goes to the employer’s hiring system at once, as when you pick it yourself. It never presses the form’s button: you check it and send it.')));
+    }
     return box(warn, h('div', { class: 'row' }, formLink('sg on qa-next', n.text, () => { approve(p, s); }),
       h('span', { class: 'mut hint' }, p.form ? 'Opens in a new tab, where you put this in and press Submit. Nothing is sent from here.' : 'Its own questions are on that page. Nothing is sent from here.')));
   }

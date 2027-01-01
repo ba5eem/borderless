@@ -341,7 +341,11 @@ export interface FormField {
   group: 'main' | 'voluntary';
 }
 /** feed: the hiring system's public job feed says it. page: read off its public application page. */
-export interface ApplyForm { platform: string; applyUrl: string; from: 'feed' | 'page'; fields: FormField[]; readAt: IsoTime }
+export interface ApplyForm {
+  platform: string; applyUrl: string; from: 'feed' | 'page'; fields: FormField[]; readAt: IsoTime;
+  /** The employer's board and the job on it, as the hiring system names them: how the extension knows a form is this one. */
+  board?: string; job?: string;
+}
 /** unsupported: this hiring system shows its questions only on its own page. closed: the role is closed. failed: it did not answer just now. */
 export type NoForm = 'unsupported' | 'closed' | 'failed';
 /** What is known of one posting's application form. No form: `form` is null and `why` says which case. */
