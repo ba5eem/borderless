@@ -327,6 +327,15 @@ journey('new issue: the shortcut opens it, a pick on the page goes with it, Ctrl
   const d = page.getByRole('dialog', { name: 'New issue' });
   await d.locator('#is-title').fill('Charts button does nothing');
   await d.locator('#is-body').fill('Steps in the picked part');
+  await d.getByLabel('Kind').selectOption('enhancement');
+  await d.getByRole('button', { name: 'Small issue' }).click();
+  await d.getByRole('button', { name: 'Mockup' }).click();
+  await d.getByRole('button', { name: 'Mockup' }).click(); // and off again
+  await d.getByRole('textbox', { name: 'A tag of your own' }).fill('Phone layout');
+  await d.getByRole('textbox', { name: 'A tag of your own' }).press('Enter');
+  assert.equal(await d.getByRole('button', { name: 'phone layout' }).getAttribute('aria-pressed'), 'true');
+  await d.getByRole('textbox', { name: 'A tag of your own' }).fill('not added yet');
+  if (shots) await page.screenshot({ path: path.join(shots, 'issue-tags.png') });
   await d.getByRole('button', { name: '◎ Pick on the page' }).click();
   await page.getByRole('toolbar', { name: 'Pick parts of the page' }).waitFor();
   const target = page.locator('tbody th button.rn', { hasText: 'Northwind Remote' });
@@ -345,6 +354,7 @@ journey('new issue: the shortcut opens it, a pick on the page goes with it, Ctrl
   assert.match(issue.body, /Selected on the page/);
   assert.match(issue.body, /Northwind Remote/);
   assert.match(issue.body, /Note: this one/);
+  assert.deepEqual(issue.labels, ['from-app', 'feedback', 'feedback:enhancement', 'small issue', 'tag:phone layout', 'tag:not added yet']);
   clean(problems, NO_CAMERA);
 });
 
@@ -2393,7 +2403,52 @@ journey('the list: a company with no role to list for you is grey, follows your 
     if (shots) await page.screenshot({ path: path.join(shots, `grey${size.width ? '-phone' : ''}.png`) });
     clean(problems);
     await accessible(page, 'the list with a grey row');
+    problems.errors.length = 0; // axe itself tries an inline style here, which the page refuses
+    // And out of the list, if you like (#421).
+    await page.getByRole('button', { name: /^Hide (them|1 greyed out)$/ }).click();
+    await row.waitFor({ state: 'detached' });
+    await page.locator('[data-co="northwind"]').waitFor();
+    if (shots) await page.screenshot({ path: path.join(shots, `grey-hidden${size.width ? '-phone' : ''}.png`) });
+    await page.reload();
+    await page.locator('[data-co="northwind"]').waitFor();
+    assert.equal(await row.count(), 0, 'kept after a reload');
+    await page.getByRole('searchbox', { name: 'Search companies' }).fill('globex');
+    await row.waitFor();
+    clean(problems);
   }
+});
+
+journey('the company panel: where it hires is one line with the rest behind it (#422), and it can take most of the window (#423)', async () => {
+  const { page, problems } = await app({ width: 1920, height: 929, kv: RETURNING });
+  await page.locator('[data-co="northwind"] button.rn').click();
+  const ev = aside(page).locator('.evb');
+  await ev.locator('summary').waitFor();
+  assert.equal(await ev.getByText('Each role below says for itself').isVisible(), false);
+  const box = await until(() => ev.boundingBox(), 'the line on screen'); // the panel is redrawn as its roles arrive
+  assert.ok(box.height < 32, 'one line');
+  if (shots) await page.screenshot({ path: path.join(shots, 'panel.png') });
+  await ev.locator('summary').click();
+  await ev.getByText('Each role below says for itself').waitFor();
+  await page.locator('[data-co="globex"] button.rn').click();
+  await aside(page).getByRole('heading', { name: 'Globex Anywhere' }).waitFor();
+  await ev.getByText('Each role below says for itself').waitFor(); // stays as you left it
+  const split = page.getByRole('separator', { name: 'Resize the company panel' });
+  const drag = async (to: number) => { const b = await split.boundingBox() as Box; await page.mouse.move(b.x + 3, 500); await page.mouse.down(); await page.mouse.move(to, 500, { steps: 5 }); await page.mouse.up(); };
+  const wide = async () => (await aside(page).boundingBox())!.width;
+  await drag(600);
+  await until(async () => Math.abs(await wide() - 1320) < 8, 'as wide as it was dragged');
+  if (shots) await page.screenshot({ path: path.join(shots, 'panel-wide.png') });
+  await drag(5);
+  assert.ok((await page.locator('.main').boundingBox())!.width >= 318, 'some of the list stays');
+  const now = Number(await split.getAttribute('aria-valuenow'));
+  assert.ok(Math.abs(now - await wide()) < 2, 'the handle says the width it has');
+  // A smaller window: it still fits, and the handle moves at once.
+  await page.setViewportSize({ width: 1300, height: 900 });
+  await until(async () => Number(await split.getAttribute('aria-valuenow')) === Math.round(await wide()), 'the handle follows the window');
+  assert.ok((await page.locator('.main').boundingBox())!.width >= 318);
+  await drag(700);
+  await until(async () => Math.abs(await wide() - 600) < 8, 'narrower again');
+  clean(problems);
 });
 
 journey('a break: articles by the employers, and from one to the company it is from (#411)', async () => {

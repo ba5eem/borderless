@@ -611,6 +611,8 @@ export interface Filters {
   fWatch: boolean;
   fWarn: boolean;
   fHiring: boolean;
+  /** Leaves out employers with no role listed for you: the grey rows (#421). */
+  fListed: boolean;
   fAbroad: boolean;
   fStartup: boolean;
   sort: string;

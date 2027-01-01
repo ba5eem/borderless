@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildPulse } from '../src/api.ts';
-import { nothingToList } from '../../web/where.ts';
+import { nothingToList, listedShows } from '../../web/where.ts';
 import type { PulseData } from '../src/api.ts';
 import type { Profile, ReachCounts, Where } from '../../web/types.ts';
 
@@ -39,4 +39,14 @@ test('Pulse counts open roles by where they can be done from, over all boards of
   const [a, b] = buildPulse(data).companies;
   assert.deepEqual(a.reach, { worldwide: 2, unstated: 1, us: 1, elsewhere: 1, office: 1 });
   assert.equal(b.reach, null, 'a board never read: not known');
+});
+
+test('the grey rows can be left out, and a search or the watchlist still finds them (#421)', () => {
+  const S = { fListed: true, q: '', fWatch: false }, grey = 'None of its 5 open roles is remote.';
+  assert.equal(listedShows(grey, S), false);
+  assert.equal(listedShows(null, S), true);
+  assert.equal(listedShows(grey, { ...S, fListed: false }), true);
+  assert.equal(listedShows(grey, { ...S, q: 'nvidia' }), true);
+  assert.equal(listedShows(grey, { ...S, q: '  ' }), false);
+  assert.equal(listedShows(grey, { ...S, fWatch: true }), true);
 });

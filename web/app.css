@@ -132,7 +132,8 @@ td.pad { padding: 0 8px; } td.c { text-align: center; }
 .empty { padding: 30px 14px; color: var(--mut); }
 
 /* Detail */
-aside { position: relative; width: var(--aside-w, 400px); flex: none; border-left: 1px solid var(--line); overflow-y: auto; scrollbar-gutter: stable; background: var(--bg); }
+/* However wide you made it, a strip of the list stays (LIST_MIN in layout.ts, #423). */
+aside { position: relative; width: min(var(--aside-w, 400px), max(280px, 100vw - 326px)); flex: none; border-left: 1px solid var(--line); overflow-y: auto; scrollbar-gutter: stable; background: var(--bg); }
 aside > div, aside > section { padding: 10px 16px 12px; border-bottom: 1px solid var(--line); }
 aside > .hdr { padding: 12px 16px 10px; }
 .hdr .row { display: flex; gap: 10px; align-items: flex-start; }
@@ -874,3 +875,4 @@ dialog.brk.full, html.mb dialog.brk.full { width: 100vw; max-width: 100vw; heigh
 .habits details { margin: 8px 0 14px; } .habits summary { cursor: pointer; font-size: 13px; } .habits details .chk { display: block; padding: 4px 0; }
 .hb-own { list-style: none; margin: 6px 0; padding: 0; font-size: 13px; } .hb-own li { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 6px 0; border-top: 1px solid var(--line3); } .hb-own li > span { flex: 1; min-width: 0; overflow-wrap: anywhere; } .hb-own .lk { min-height: 24px; }
 .habits form .inp { flex: 1; min-width: 180px; }
+.tag-row, .new-tag { flex-wrap: wrap; gap: 6px; } .new-tag { margin-top: 6px; } .new-tag .inp { width: 180px; }

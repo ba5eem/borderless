@@ -5,7 +5,7 @@
 import { h, num } from './dom.ts';
 import { whereOf, reachKind, whereShows, homeOn, WHERE_KINDS } from './filters.ts';
 import { citizenOf, countryLabel, isUSCitizen } from './seeker.ts';
-import type { PlacedJob, ReachCounts, SomeProfile, Where } from './types.ts';
+import type { Filters, PlacedJob, ReachCounts, SomeProfile, Where } from './types.ts';
 
 type P = SomeProfile | null | undefined;
 /** How many roles the Where filter hid, by kind. */
@@ -71,6 +71,9 @@ export function nothingToList(reach: ReachCounts | null | undefined, profile: P)
   const parts = ([[office, 'office or hybrid'], [us, 'US-only'], [elsewhere, 'limited to some countries or regions'], [unstated, 'not saying where']] as const).filter(([v]) => v).map(([v, t]) => `${num(v)} ${t}`);
   return `${n === 1 ? 'Its only open role is' : `None of its ${num(n)} open roles is`} ${n === 1 ? 'not ' : ''}${w.mode === 'anywhere' ? 'remote' : 'listed as open worldwide'}: ${parts.join(', ')}.`;
 }
+
+/** Whether the list shows an employer whose row is grey for the reason `none` (#421). A search and the watchlist look at every employer, as with Hiring now. */
+export const listedShows = (none: string | null, S: Pick<Filters, 'fListed' | 'q' | 'fWatch'>) => !S.fListed || !none || !!S.q.trim() || S.fWatch;
 
 /** One line saying what the Where filter hid, or null. */
 export function whereNote(profile: P, hidden: WhereHidden): string | null {
