@@ -31,7 +31,7 @@
 import * as store from './store.ts';
 import { cleanSourceName, pruneExpiredJobs } from './sources.ts';
 import { newId } from './browser-safe.ts';
-import type { ApplyLimit, Day, IsoTime, Job, JobEvent, JobRecord, OpenKind, Outcome, Reported, TrackerData, Usage } from './types.ts';
+import type { ApplyLimit, CompanyLinks, Day, IsoTime, Job, JobEvent, JobRecord, OpenKind, Outcome, OutcomePick, RejectWhy, Reported, TrackerData, Usage } from './types.ts';
 
 /** A tracker as saved data may hold it: any part may be missing. */
 type SomeData = Partial<TrackerData>;
@@ -83,6 +83,17 @@ export const OUTCOMES: [Outcome | '', string][] = [
   ['offer', 'Offer'],
 ];
 export const OUTCOME_LABEL: Record<string, string> = Object.fromEntries(OUTCOMES.filter(([k]) => k));
+/** A no that came with a reason (#407), often at once. */
+export const REJECT_WHY: [RejectWhy, string][] = [
+  ['region', 'Region not allowed'],
+  ['permit', 'No work permit or visa'],
+  ['filled', 'Role filled or closed'],
+  ['salary', 'Salary too far apart'],
+  ['experience', 'Not enough experience'],
+];
+const WHY_LABEL: Record<string, string> = Object.assign(Object.create(null), Object.fromEntries(REJECT_WHY));
+/** These say nothing about your résumé or your skills, so they do not count against either. */
+const OUTSIDE = new Set<unknown>(['region', 'permit', 'filled', 'salary']);
 
 /** Answers to "Did you apply?" other than yes (#217): key → [label, category]. */
 export const DECISIONS: Record<string, [label: string, category: string]> = {
@@ -114,25 +125,38 @@ export function eventsOf(r: Partial<JobRecord> | null | undefined): JobEvent[] {
 }
 /** The current status from the events: the latest outcome, or '' while waiting. */
 export const currentOutcome = (events: JobEvent[]) => [...events].reverse().find((e) => OUTCOME_TYPES.includes(e.type))?.type as Outcome | undefined ?? '';
+/** The last event with the current outcome. */
+const lastOutcome = (events: JobEvent[]) => [...events].reverse().find((e) => OUTCOME_TYPES.includes(e.type));
+/** The reason that came with the current rejection, if one was noted. */
+export const rejectWhy = (events: JobEvent[]): RejectWhy | undefined => { const e = lastOutcome(events); return e?.type === 'rejected' && Object.hasOwn(WHY_LABEL, e.why ?? '') ? e.why : undefined; };
+/** The current status as the menu has it: the outcome, with the reason of a no. */
+export const outcomePick = (events: JobEvent[]): OutcomePick => { const why = rejectWhy(events); return why ? `rejected:${why}` : currentOutcome(events); };
+/** An event in words; a no says its reason. `words`: for the types that are not outcomes. */
+export const eventLabel = (e: Pick<JobEvent, 'type' | 'why'>, words: Record<string, string> = {}): string => (e.type === 'rejected' && WHY_LABEL[e.why ?? '']) || (words[e.type] ?? OUTCOME_LABEL[e.type] ?? e.type);
+/** The current outcome in words, or '' while waiting. */
+export const outcomeText = (events: JobEvent[]): string => { const e = lastOutcome(events); return e ? eventLabel(e) : ''; };
 /** What an application reached, each counted once however often it was edited. */
 export function milestones(r: Partial<JobRecord> | null | undefined) {
   const ev = eventsOf(r), types = new Set<string>(ev.map((e) => e.type)), cur = currentOutcome(ev);
   return {
     submitted: !!r?.appliedAt, interview: types.has('interview') || types.has('offer'), offer: types.has('offer'), rejected: types.has('rejected'),
     replied: ev.some((e) => REPLY_TYPES.has(e.type)), noReply: cur === 'no_reply', waiting: !cur, current: cur,
+    /** Turned down for something that is not about you: where you live, a permit, a role that closed. */
+    outside: OUTSIDE.has(rejectWhy(ev)) && !types.has('interview') && !types.has('offer'),
   };
 }
 /**
  * Sets the current outcome of an application's events. Choosing an outcome it already reached
  * goes back to it (a correction: what came after is dropped); Waiting goes back to submitted.
- * Otherwise the new outcome is added after the others. Returns the new events.
+ * Otherwise the new outcome is added after the others. A no keeps the reason picked with it. Returns the new events.
  */
-export function withOutcome(events: JobEvent[], outcome: Outcome | '', at: IsoTime | null = new Date().toISOString()): JobEvent[] {
+export function withOutcome(events: JobEvent[], pick: OutcomePick, at: IsoTime | null = new Date().toISOString()): JobEvent[] {
+  const [outcome, why] = pick.split(':') as [Outcome | '', RejectWhy | undefined];
   const ev = events.slice();
   const back = outcome ? ev.map((e) => e.type).lastIndexOf(outcome) : -1;
   if (!outcome) return ev.filter((e) => !OUTCOME_TYPES.includes(e.type));
-  if (back >= 0) return ev.filter((e, i) => i <= back || !OUTCOME_TYPES.includes(e.type));
-  ev.push({ type: outcome, at });
+  if (back >= 0) { ev[back] = { type: ev[back].type, at: ev[back].at, ...(why ? { why } : {}) }; return ev.filter((e, i) => i <= back || !OUTCOME_TYPES.includes(e.type)); }
+  ev.push({ type: outcome, at, ...(why ? { why } : {}) });
   return ev;
 }
 /** Moves outcome and outcomeAt to match the events. */
@@ -257,7 +281,7 @@ export function fixApplyMarks(T: SomeData): boolean {
 }
 
 /** An application typed in by hand (saveManual). */
-export interface ManualApplication { title: string; companyName: string; company?: string | null; url?: string | null; appliedOn?: Day | null; outcome?: Outcome | ''; outcomeOn?: Day | null; note?: string | null }
+export interface ManualApplication { title: string; companyName: string; company?: string | null; url?: string | null; appliedOn?: Day | null; outcome?: OutcomePick; outcomeOn?: Day | null; note?: string | null }
 export type Tracker = ReturnType<typeof createTracker>;
 
 export function createTracker() {
@@ -398,13 +422,16 @@ export function createTracker() {
     const old = key ? T.jobs[key] : null;
     const r: JobRecord = old?.source === MANUAL ? old : { key: `mine:${newId()}`, prepMs: 0, source: MANUAL, addedAt: new Date().toISOString() };
     const text = (v: unknown, n: number) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
+    const was = r.companyName;
     r.title = text(f.title, 200); r.companyName = text(f.companyName, 120);
     if (!r.title || !r.companyName) throw new Error('Give the company and the job title.');
     for (const [k, v] of [['company', f.company], ['url', f.url]] as const) if (v) r[k] = v; else delete r[k];
     r.appliedAt = isDay(f.appliedOn) ? noonOf(f.appliedOn) : 'unknown';
     const later = eventsOf(r).filter((e) => e.type !== 'submitted');
     r.events = [{ type: 'submitted', at: r.appliedAt === 'unknown' ? null : r.appliedAt }, ...later];
-    if ((f.outcome ?? '') !== currentOutcome(later)) r.events = withOutcome(r.events, f.outcome ?? '', isDay(f.outcomeOn) ? noonOf(f.outcomeOn) : null);
+    if ((f.outcome ?? '') !== outcomePick(later)) r.events = withOutcome(r.events, f.outcome ?? '', isDay(f.outcomeOn) ? noonOf(f.outcomeOn) : null);
+    const links = manualAt(r.companyName).find((x) => x !== r && x.companyLinks)?.companyLinks;
+    if (links) r.companyLinks = { ...links }; else if (old && normTitle(was) !== normTitle(r.companyName)) delete r.companyLinks;
     T.jobs[r.key] = r;
     mirror(r);
     const note = String(f.note ?? '').slice(0, 4000);
@@ -412,10 +439,17 @@ export function createTracker() {
     changed();
     return r.key;
   }
+  /** The applications you entered for an employer, by its name. */
+  const manualAt = (name: string) => Object.values(T.jobs).filter((r) => r.source === MANUAL && normTitle(r.companyName) === normTitle(name));
+  /** What is known about an employer that is not on Borderless (#408), or, once it is, its id. Kept on every application you entered there. */
+  function setCompany(name: string, x: { links?: CompanyLinks; id?: string }) {
+    for (const r of manualAt(name)) { if (x.links) r.companyLinks = { ...x.links }; if (x.id) r.company = x.id; }
+    changed();
+  }
   /** Removes an application you entered yourself. */
   function removeManual(key: string) { if (T.jobs[key]?.source === MANUAL) { delete T.jobs[key]; changed(); } }
 
-  function setOutcome(key: string, outcome: Outcome | '') {
+  function setOutcome(key: string, outcome: OutcomePick) {
     const r = T.jobs[key];
     if (!r) return;
     if (outcome && !r.appliedAt) r.appliedAt = 'unknown';
@@ -631,7 +665,7 @@ export function createTracker() {
   }
 
   return {
-    load, open, prep, setApplied, saveManual, removeManual, setOutcome, removeEvent, settleApplyFix, reviewApplyFix, setReported, setHidden, setAway, setLimit, get, isHidden, isApplied, prepMs, forCompany, touch,
+    load, open, prep, setApplied, saveManual, setCompany, removeManual, setOutcome, removeEvent, settleApplyFix, reviewApplyFix, setReported, setHidden, setAway, setLimit, get, isHidden, isApplied, prepMs, forCompany, touch,
     setSaved, setNote, setDocs, forgetDoc, setFollowUp, followedUp, clearAsk, setDecision, restore, reread, flush, use, searched, viewCompany,
     onChange: (fn: () => void) => { listeners.add(fn); return () => listeners.delete(fn); },
     get data() { return T; },

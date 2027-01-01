@@ -76,3 +76,11 @@ test('two hundred long résumés are counted quickly', () => {
   assert.equal(rec.counted, 200);
   assert.ok(performance.now() - t < 3000);
 });
+
+test('a no because of your region does not count against the lines you sent (#407)', () => {
+  const jobs = hunt([1, 'api', 'Backend Engineer', 'interview'], [ENOUGH, 'ci', 'Backend Engineer', 'rejected']);
+  for (const r of Object.values<any>(jobs)) if (r.docs.resume === 'ci') r.events[1].why = 'region';
+  const rec = trackRecord(jobs, (id) => DOCS[id] ?? null);
+  assert.equal(rec.find(CI), null);
+  assert.deepEqual([rec.applied, rec.counted, rec.outside], [ENOUGH + 1, 1, ENOUGH]);
+});

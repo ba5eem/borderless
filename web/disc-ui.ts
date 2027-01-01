@@ -3,7 +3,7 @@
 // side, and what came before. The counting is in disc.ts, what is kept in disc-store.ts. Nothing is sent
 // anywhere unless you press ✦ and then Send.
 
-import { h, usd, fmtDay } from './dom.ts';
+import { ext, h, usd, fmtDay } from './dom.ts';
 import { DIMS, DIM_ABOUT, DIM_KEYS, TRAITS, TRAIT_KEYS, analyze, combine, compare, inputOf, numbersLine, readingOf, styleName, tipsFor } from './disc.ts';
 import { LINKEDIN, newest } from './disc-store.ts';
 import { localDay } from './tracker.ts';
@@ -23,12 +23,20 @@ const letter = (d: Dim) => h('b', { class: `dx-l ${d}`, 'aria-hidden': 'true' },
 /** What everyone should know before they read a percentage. */
 export const NOTE = 'An estimate from the words alone, not a psychological test. It says nothing about how well you would do a job, and no mix is better than another.';
 
-/** One bar for the four, for a list. The numbers are in its label. */
+/** What is behind one of the four, for its tip: what it is, its score, the lines it rests on and each of its traits (#401). Pure. */
+export const dimTip = (r: DiscResult, d: Dim): string => [
+  `${d} · ${DIMS[d]}${r.shares ? `: ${r.shares[d]}% of the four` : ''}`,
+  `${DIM_ABOUT[d][0].toUpperCase()}${DIM_ABOUT[d].slice(1)}.`,
+  r.dims[d].lines ? `From ${lines(r.dims[d].lines)}, ${SURE[r.dims[d].confidence]}. Its traits, from 0 to 100:` : 'No line speaks of it.',
+  ...(r.dims[d].lines ? TRAIT_KEYS.filter((t) => TRAITS[t][0] === d).map((t) => `${TRAITS[t][1]}: ${r.traits[t].lines ? `${r.traits[t].score}, ${lines(r.traits[t].lines)}` : 'not enough evidence'}`) : []),
+].join('\n');
+/** One bar for the four, for a list. Each part says more when pointed at; the keyboard gets all four at once. */
 const stack = (r: DiscResult) => (r.shares
-  ? h('span', { class: 'dx-stack', role: 'img', 'aria-label': DIM_KEYS.map((d) => `${DIMS[d]} ${r.shares![d]}%`).join(', ') }, DIM_KEYS.filter((d) => r.shares![d]).map((d) => h('i', { class: d, style: { width: `${r.shares![d]}%` } }, r.shares![d] >= 14 ? `${d} ${r.shares![d]}` : '')))
+  ? h('span', { class: 'dx-stack', role: 'img', tabindex: '0', 'data-tip-always': '', 'aria-label': DIM_KEYS.map((d) => `${DIMS[d]} ${r.shares![d]}%`).join(', '), title: DIM_KEYS.map((d) => dimTip(r, d).split('\n').slice(0, 2).join('\n')).join('\n\n') },
+    DIM_KEYS.filter((d) => r.shares![d]).map((d) => h('i', { class: d, title: dimTip(r, d), 'data-tip-always': '', style: { width: `${r.shares![d]}%` } }, r.shares![d] >= 14 ? `${d} ${r.shares![d]}` : '')))
   : h('span', { class: 'mut' }, 'Not enough evidence for percentages'));
 /** The four, each with its share and what is behind it. */
-const bars = (r: DiscResult) => h('ul', { class: 'dx-bars' }, DIM_KEYS.map((d) => h('li', null, letter(d), h('div', null,
+const bars = (r: DiscResult) => h('ul', { class: 'dx-bars' }, DIM_KEYS.map((d) => h('li', { title: dimTip(r, d), 'data-tip-always': '' }, letter(d), h('div', null,
   h('div', { class: 'dx-n' }, h('strong', null, DIMS[d]), h('span', { class: 'm' }, r.shares ? `${r.shares[d]}%` : '–')),
   h('span', { class: 'dx-bar' }, h('i', { class: d, style: { width: `${r.shares?.[d] ?? 0}%` } })),
   h('p', { class: 'mut' }, `${DIM_ABOUT[d]} · ${r.dims[d].lines ? `${lines(r.dims[d].lines)}, ${SURE[r.dims[d].confidence]}` : 'nothing found'}`)))));
@@ -122,24 +130,28 @@ export function createDiscPart(ctx: DiscContext) {
   }
 
   // ---------- LinkedIn ----------
+  /** To the text a file gave, once the page is drawn again: the button that was pressed is gone by then (#406). */
+  let liText: HTMLTextAreaElement | null = null;
+  const toText = () => requestAnimationFrame(() => requestAnimationFrame(() => { liText?.focus(); liText?.setSelectionRange(0, 0); }));
   async function pickLinkedIn(file: File) {
-    try { const { readLinkedIn } = await import('./linkedin.ts'); set({ linkedin: await readLinkedIn(file), from: file.name, error: '', note: 'Look it over, then save it. Take out anything you do not want kept.' }); }
+    try { const { readLinkedIn } = await import('./linkedin.ts'); set({ linkedin: await readLinkedIn(file), from: file.name, error: '', note: 'Look it over, then save it. Take out anything you do not want kept.' }); toText(); }
     catch (err) { set({ error: (err as Error).message }); }
   }
   function linkedInBox(): Kid {
     if (U.linkedin === null) return null;
     const have = ctx.disc.data.linkedin;
     const area = h('textarea', { class: 'inp', id: 'dx-li', rows: '12', placeholder: 'Headline\n…\n\nAbout\n…\n\nExperience\n…', oninput: () => { U.linkedin = area.value; save.disabled = !area.value.trim(); } });
-    area.value = U.linkedin;
+    area.value = U.linkedin; liText = area;
     const pick = h('input', { type: 'file', class: 'vh', id: 'dx-file', accept: '.zip,.csv,.pdf,.txt,.md', onchange: () => { const f = pick.files?.[0]; if (f) pickLinkedIn(f); } });
     const save = button('Save and read it', async () => {
       try { await ctx.disc.setLinkedIn(U.linkedin!.trim().slice(0, 200_000), U.from || 'typed'); set({ linkedin: null, error: '', note: 'Your LinkedIn text is saved in this browser and read.' }); }
       catch (err) { set({ error: `Could not be saved: ${(err as Error).message}` }); }
     }, 'sg sm on', { disabled: !U.linkedin.trim() });
     return h('div', { class: 'dx-li', role: 'group', 'aria-label': 'Your LinkedIn profile' }, h('h4', null, 'Your LinkedIn profile'),
-      h('p', null, 'Borderless does not go to LinkedIn. You bring the text, in one of these ways:'),
-      h('ul', null, h('li', null, h('strong', null, 'The data export: '), 'on LinkedIn, Settings → Data privacy → Get a copy of your data. Give the .zip it sends you. Only the files of your profile in it are read, not messages or contacts.'),
-        h('li', null, h('strong', null, 'The PDF: '), 'on your profile, Resources (or More) → Save to PDF.'), h('li', null, h('strong', null, 'By hand: '), 'copy the parts you want and paste them below, each under its heading.')),
+      h('p', null, 'LinkedIn shows a whole profile only to someone signed in to LinkedIn, and its rules do not let other sites read it. So Borderless does not go there: you bring the text. The quickest way first:'),
+      h('ol', null, h('li', null, h('strong', null, 'The PDF, about a minute: '), ext('https://www.linkedin.com/in/me/', 'open your profile ↗'), ', then Resources (or More) → Save to PDF, and pick that file here.'),
+        h('li', null, h('strong', null, 'By hand: '), 'copy the parts you want and paste them below, each under its heading.'),
+        h('li', null, h('strong', null, 'The data export, which can take LinkedIn a day: '), ext('https://www.linkedin.com/mypreferences/d/download-my-data', 'get a copy of your data ↗'), ', then pick the .zip it sends you. Only the files of your profile in it are read, not messages or contacts.')),
       h('div', { class: 'row' }, pick, h('label', { class: 'sg sm', for: 'dx-file' }, 'Pick a file')),
       h('label', { class: 'fld', for: 'dx-li' }, h('span', { class: 'lbl' }, 'The text that is kept and read'), area),
       h('div', { class: 'row' }, save, button('Cancel', () => set({ linkedin: null, note: '', error: '' })),

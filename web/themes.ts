@@ -1,6 +1,6 @@
 // Themes: Night Shift (the default) and six others, picked in ◐ Theme. The choice is kept in
 // localStorage in this browser (read by theme.js before the first paint) and is cleared by
-// Settings → Reset everything. The colours themselves are in app.css and themes.css.
+// Settings → Erase everything. The colours themselves are in app.css and themes.css.
 
 import { h } from './dom.ts';
 

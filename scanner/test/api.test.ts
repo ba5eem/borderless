@@ -201,11 +201,13 @@ test('pulse lists every company; baseline roles are not counted as new', { skip 
   const total = (ym: string) => acme.months[P.months.indexOf(ym)].reduce((x: any, y: any) => x + y, 0);
   assert.equal(total('2026-01'), 1, 'a is dated by its board');
   assert.equal(total('2026-03'), 1, 'd is dated by the night it appeared');
+  assert.equal(Object.values<number>(acme.reach).reduce((a, b) => a + b, 0), acme.open, 'every open role is counted in one place (#410)');
   assert.equal(acme.undated, 1, 'c has no date and was there on the first night');
   const page = P.companies.find((c: any) => c.id === 'pageonly');
   assert.equal(page.tracked, 'page');
   assert.equal(page.open, null, 'unknown, not zero');
   assert.equal(page.months, null);
+  assert.equal(page.reach, null, 'no board: where its roles can be done from is not known');
 });
 
 test('pulse answers 304 to a matching ETag and gzips when asked', { skip }, async () => {
@@ -377,6 +379,12 @@ test('page roles, culture, headquarters, news and role categories reach pulse an
   assert.equal(d.page.method, 'apply-links');
   assert.deepEqual(d.news.map((n: any) => [n.title, n.day, n.approx]), [['Released v5.0', '2026-02-28', false]]);
   assert.deepEqual(d.feeds, ['https://page.test/feed']);
+  // The latest articles of everyone, for a break (#411): two of each employer at most, newest first.
+  await db.query(`INSERT INTO company_news (company_id, url, title, published_on, feed, first_seen) VALUES
+    ('acme', 'https://acme.test/1', 'One', '2026-02-25', 'f', '2026-03-02'), ('acme', 'https://acme.test/2', 'Two', NULL, 'f', '2026-03-01'), ('acme', 'https://acme.test/3', 'Three', '2026-02-26', 'f', '2026-03-02'),
+    ('acme', 'https://acme.test/4', 'Dated far ahead', '2999-01-01', 'f', '2026-03-02')`);
+  assert.deepEqual((await get('/api/news')).json.articles.map((a: any) => [a.company, a.title, a.day, a.approx]),
+    [['acme', 'Two', '2026-03-01', true], ['pageonly', 'Released v5.0', '2026-02-28', false], ['acme', 'Three', '2026-02-26', false]]);
   const acme = (await get('/api/companies/acme')).json;
   assert.ok(acme.open.every((j: any) => Array.isArray(j.cats)));
 });

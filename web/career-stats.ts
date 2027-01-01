@@ -7,7 +7,7 @@ import { ENOUGH, kindLabel, kindOf, trackRecord, verdict } from './bullets.ts';
 import { keyOf, catOf } from './career.ts';
 import { skillsIn, SKILL_BY_KEY } from './skillwords.ts';
 import { applications } from './stats.ts';
-import { localDay } from './tracker.ts';
+import { REJECT_WHY, eventsOf, localDay, rejectWhy } from './tracker.ts';
 import type { Career, SkillCat } from './career.ts';
 import type { StatApplication } from './stats.ts';
 import type { Doc, TrackerData } from './types.ts';
@@ -29,7 +29,8 @@ export interface CareerInput {
 
 const DAY = 86_400_000;
 const s = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-const answered = (a: StatApplication) => a.m.interview || a.m.offer || a.m.rejected || a.m.noReply;
+/** A no because of your region, a permit or a closed role is no answer about you (#407). */
+const answered = (a: StatApplication) => !a.m.outside && (a.m.interview || a.m.offer || a.m.rejected || a.m.noReply);
 const won = (a: StatApplication) => !!(a.m.interview || a.m.offer);
 interface Tally { used: number; answered: number; interviews: number }
 const tally = (list: StatApplication[]): Tally => ({ used: list.length, answered: list.filter(answered).length, interviews: list.filter(won).length });
@@ -142,6 +143,10 @@ export function findings(input: CareerInput): Findings {
   split('With a cover letter', (a) => !!a.r.docs?.cover, ['Applications with a cover letter', 'those without']);
   const unlinked = apps.filter((a) => !a.r.docs?.resume).length;
   if (unlinked && apps.length >= 5) fact('behavior', `${s(unlinked, 'application')} without the résumé you sent. Link it in Applications and its lines count here too.`, `Of ${apps.length}.`);
+  const why = REJECT_WHY.map(([k, label]) => [k, label, apps.filter((a) => a.m.rejected && rejectWhy(eventsOf(a.r)) === k).length] as const).filter(([, , n]) => n).sort((a, b) => b[2] - a[2]);
+  if (why.length) fact('behavior', `Turned down with a reason: ${why.map(([, label, n]) => `${label[0].toLowerCase()}${label.slice(1)} (${n})`).join(', ')}.`, `From what you noted.${apps.some((a) => a.m.outside) ? ' A no for your region, a permit, pay or a closed role does not count against your skills or résumés.' : ''}`);
+  const region = why.find(([k]) => k === 'region')?.[2] ?? 0;
+  if (region >= 2) fact('opportunities', `${region} employers said no because of your region. Opportunities can list only roles open to where you live, if ⚙ Preferences knows it.`, 'From what you noted.');
   const waits = (type: string) => dated.flatMap((a) => { const e = (a.r.events ?? []).find((x) => x.type === type && x.at); const d = e ? (Date.parse(e.at!) - Date.parse(a.r.appliedAt!)) / DAY : -1; return d >= 0 ? [Math.round(d)] : []; });
   const back = [['interview', 'An invitation'], ['rejected', 'A rejection']].flatMap(([k, name]) => { const w = waits(k), m = median(w); return w.length >= 3 && m !== null ? [`${name} came after ${m ? s(m, 'day') : 'less than a day'} (middle of ${w.length})`] : []; });
   if (back.length) fact('behavior', `${back.join('. ')}.`, 'From the days you noted.');

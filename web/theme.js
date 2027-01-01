@@ -6,6 +6,8 @@
     var t = localStorage.getItem('borderless.theme');
     if (t && /^[a-z]{1,20}$/.test(t)) document.documentElement.setAttribute('data-theme', t);
   } catch (e) { /* storage blocked: the default theme */ }
+  // Back in a tab that has shown the app: its data is here already, so the outline waits a moment (boot.css, #405).
+  try { if (sessionStorage.getItem('borderless.drawn')) document.documentElement.setAttribute('data-back', ''); } catch (e) { /* storage blocked */ }
 })();
 
 // A page that arrives just as a new version goes live can name a script that is already gone (#346). The app

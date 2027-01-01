@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { eventsOf, withOutcome, milestones, mapEvents, sameRoles, addBrowse, localDay, createTracker } from '../../web/tracker.ts';
+import { eventsOf, eventLabel, outcomePick, outcomeText, withOutcome, milestones, mapEvents, sameRoles, addBrowse, localDay, createTracker } from '../../web/tracker.ts';
 import { summarize, applications } from '../../web/stats.ts';
 import { workspace, sorted, stageOf, followUpDue, pendingAsks, dayPlus } from '../../web/applications.ts';
 import { sourceInfo, cleanSourceName, pruneExpiredJobs } from '../../web/sources.ts';
@@ -43,6 +43,32 @@ test('the tracker records events, repeated edits do not inflate totals, and corr
   assert.equal(tr.data.jobs[k].outcome, 'interview');
   tr.removeEvent(k, 0); // the submission stays: undo Applied for that
   assert.equal(tr.data.jobs[k].events![0].type, 'submitted');
+});
+
+test('a no with its reason is a rejection everywhere, and says why where it is shown (#407)', () => {
+  const tr = createTracker();
+  tr.setApplied({ key: 'k', title: 'Engineer', companyName: 'Acme' } as any, true);
+  tr.setOutcome('k', 'rejected:region');
+  const r = () => tr.data.jobs.k;
+  assert.equal(r().outcome, 'rejected', 'the outcome other versions and the counts know');
+  assert.deepEqual([outcomePick(eventsOf(r())), outcomeText(eventsOf(r()))], ['rejected:region', 'Region not allowed']);
+  const t = summarize(tr.data).totals;
+  assert.deepEqual([t.applied, t.rejected, t.replied, t.interviews], [1, 1, 1, 0]);
+  assert.equal(milestones(r()).outside, true);
+  // Another reason changes the same rejection, with its day; none takes the reason away.
+  const when = r().events![1].at;
+  tr.setOutcome('k', 'rejected:experience');
+  assert.deepEqual(r().events!.slice(1), [{ type: 'rejected', at: when, why: 'experience' }]);
+  assert.equal(milestones(r()).outside, false, 'that one may be about you');
+  tr.setOutcome('k', 'rejected');
+  assert.deepEqual(r().events!.slice(1), [{ type: 'rejected', at: when }]);
+  // Typed in by hand, and a reason from a file this version does not know.
+  const k = tr.saveManual({ title: 'Writer', companyName: 'Umbrella', appliedOn: '2026-12-31', outcome: 'rejected:filled', outcomeOn: '2026-12-31' });
+  assert.equal(outcomeText(eventsOf(tr.data.jobs[k])), 'Role filled or closed');
+  tr.saveManual({ title: 'Writer', companyName: 'Umbrella', appliedOn: '2026-12-31', outcome: 'rejected:region', outcomeOn: '2026-12-31' }, k);
+  assert.equal(outcomePick(eventsOf(tr.data.jobs[k])), 'rejected:region', 'the reason can be changed there too');
+  assert.equal(eventLabel({ type: 'rejected', why: 'constructor' as any }), 'Not a fit');
+  assert.equal(outcomePick([{ type: 'rejected', at: null, why: 'moon' as any }]), 'rejected');
 });
 
 test('legacy records map to events without inventing history; unknown dates stay undated', () => {

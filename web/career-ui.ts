@@ -8,8 +8,10 @@ import { h, usd, fmtDay } from './dom.ts';
 import { applications } from './stats.ts';
 import { localDay } from './tracker.ts';
 import { sentTo } from './llm/providers.ts';
+import { careerAside, nextSteps } from './career-aside.ts';
 import { createDiscPart } from './disc-ui.ts';
 import { styleName } from './disc.ts';
+import type { CareerAsideContext } from './career-aside.ts';
 import type { CareerStore, SkillCat, Idea } from './career.ts';
 import type { CareerInput, Finding, Part, ProfileSkill } from './career-stats.ts';
 import type { PaidError } from './claude.ts';
@@ -29,6 +31,8 @@ export interface CareerViewContext {
   openKey(): unknown;
   postingOf(key: string): Promise<string>;
   rerender(): void;
+  /** What the side panel's buttons do (#403). */
+  side: Pick<CareerAsideContext, 'companyName' | 'openApps' | 'openRoles'>;
 }
 const PARTS: [Part, string, string, string][] = [
   ['strengths', 'Strengths', 'What speaks for you so far.', 'Nothing to say yet. It fills in as you apply and note what came back.'],
@@ -128,10 +132,11 @@ export function createCareerView(ctx: CareerViewContext) {
         h('span', { class: 'mut' }, ctx.getKey() ? `${U.est ? `About ${usd(U.est)}. ` : ''}Sends the statements on this page to ${sentTo()}, not your files. ${U.note}` : 'Optional. Everything else here is worked out without AI.'),
         saved ? h('button', { class: 'lk', type: 'button', onclick: () => { U.note = ''; ctx.career.setIdeas(null); } }, `Remove the guesses of ${fmtDay(localDay(saved.at))}`) : null));
   }
+  const goTo = (id: string) => { const el = root?.querySelector<HTMLElement>(`#${id}`); el?.scrollIntoView({ block: 'start' }); el?.focus({ preventScroll: true }); };
   /** Your whole profile in one row: each opens the part it is about. */
   function glance(): Kid {
     const apps = applications(ctx.tracker.data), won = apps.filter((a) => a.m.interview || a.m.offer).length, resumes = ctx.docs.list('resume').filter((d) => !d.forJob).length, P = profileOf(ctx.docs.list(), ctx.career.data), skillsN = [...P.values()].reduce((n, l) => n + l.length, 0), r = discPart.together();
-    const go = (id: string) => () => { const el = root?.querySelector<HTMLElement>(`#${id}`); el?.scrollIntoView({ block: 'start' }); el?.focus({ preventScroll: true }); };
+    const go = (id: string) => () => goTo(id);
     const cell = (n: Kid, text: string, id: string, cls = '') => h('li', { class: cls }, h('button', { type: 'button', onclick: go(id) }, h('b', null, n), h('span', null, text)));
     return h('ul', { class: 'cp-glance', 'aria-label': 'At a glance' },
       cell(r?.shares ? styleName(r.style) : 'Not read yet', r?.shares ? 'How your words come across' : r ? 'Too little to say how you come across' : 'How your words come across', 'cp-disc', 'wide'),
@@ -167,5 +172,12 @@ export function createCareerView(ctx: CareerViewContext) {
     for (const el of root.querySelectorAll<HTMLElement>('#cp-disc, #cp-skills, #cp-search')) el.tabIndex = -1;
     return root;
   }
-  return { view };
+  /** The side panel (#403): what to do next. */
+  function aside(): HTMLElement[] {
+    if (!ready) return [h('div', { class: 'loading' }, failed ? 'Your saved data could not be read.' : 'Loading…')];
+    const w = wantedIn(input());
+    return careerAside(nextSteps(ctx.tracker.data, w.list), w.read, { ...ctx.side, goTo,
+      remind: (key, day) => { ctx.tracker.setFollowUp(key, day); fresh(); }, answer: (skill, have) => { ctx.career.setSkill(skill, { have }); } });
+  }
+  return { view, aside };
 }

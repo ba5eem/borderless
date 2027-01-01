@@ -4,14 +4,14 @@
 
 import { h, safeUrl, num } from './dom.ts';
 import { CATEGORIES } from './categories.ts';
-import { OUTCOMES, OUTCOME_LABEL, agoText, appliedTime, durText, localDay, milestones, sameRoles, currentOutcome, eventsOf } from './tracker.ts';
+import { REJECT_WHY, agoText, appliedTime, durText, eventLabel, localDay, milestones, outcomePick, rejectWhy, sameRoles, currentOutcome, eventsOf } from './tracker.ts';
 import { sourceInfo } from './sources.ts';
-import { PLATFORM } from './jobui.ts';
+import { outcomeOptions, PLATFORM } from './jobui.ts';
 import { analytics, decisions } from './analytics.ts';
 import type { Kid } from './dom.ts';
 import type { StatCompany, StatRow } from './analytics.ts';
 import type { Tracker } from './tracker.ts';
-import type { Day, JobRecord, Outcome, TrackerData } from './types.ts';
+import type { Day, JobRecord, OutcomePick, TrackerData } from './types.ts';
 
 /** An application, what it reached, and the keys of its records. */
 export interface StatApplication { r: JobRecord; m: ReturnType<typeof milestones>; prepMs: number; keys: string[] }
@@ -43,6 +43,7 @@ export function applications(T: Partial<TrackerData>): StatApplication[] {
     const r = g[0], m = milestones(r);
     for (const o of g.slice(1)) { const x = milestones(o); for (const k of ['interview', 'offer', 'rejected', 'replied'] as const) m[k] ||= x[k]; }
     if (m.replied) m.noReply = false;
+    if (m.interview) m.outside = false;
     m.waiting = !m.replied && !m.noReply;
     out.push({ r, m, prepMs: Math.max(...g.map((x) => x.prepMs ?? 0)), keys: g.map((x) => x.key) });
   }
@@ -133,8 +134,8 @@ export function createStats({ tracker, companyName, selectCompany, companyOf = (
   const hbar = (label: string, v: number, max: number, right: string, tip: string) => h('div', { class: 'hb', title: tip }, h('span', { class: 'nm' }, label), h('span', { class: 'bar' }, h('span', { class: 'old', style: { width: (v / Math.max(1, max) * 100) + '%' } })), h('span', { class: 'm n' }, right));
 
   /** What happened, in order: "Submitted Dec 2 → Interview Dec 9 → Not a fit". */
-  const EV: Record<string, string> = { submitted: 'Submitted', follow_up: 'Followed up', ...OUTCOME_LABEL };
-  const trail = (r: JobRecord) => { const ev = eventsOf(r); return ev.length > 1 ? h('div', { class: 'mut trail' }, ev.map((e) => `${EV[e.type] ?? e.type}${e.at ? ` ${fmt(localDay(e.at))}` : ''}`).join(' → ')) : null; };
+  const EV = { submitted: 'Submitted', follow_up: 'Followed up' };
+  const trail = (r: JobRecord) => { const ev = eventsOf(r); return ev.length > 1 ? h('div', { class: 'mut trail' }, ev.map((e) => `${eventLabel(e, EV)}${e.at ? ` ${fmt(localDay(e.at))}` : ''}`).join(' → ')) : null; };
 
   /** The top 40 (#212), in four groups. A number with nothing to go on yet folds away (#229). */
   function top40(T: TrackerData) {
@@ -177,8 +178,8 @@ export function createStats({ tracker, companyName, selectCompany, companyOf = (
       h('td', { class: 'm' }, r.opened ? agoText(r.opened) : '–', opensBy.get(r.key) ? h('div', { class: 'mut' }, `${opensBy.get(r.key)} opens`) : null),
       h('td', { class: 'm', title: r.prepAt ? 'Timer running' : '' }, r.prepMs || r.prepAt ? durText(tracker.prepMs(r)) + (r.prepAt ? ' ⏱' : '') : '–'),
       h('td', { class: 'm' }, r.appliedAt ? (r.appliedAt === 'unknown' ? 'yes, date unknown' : agoText(r.appliedAt)) : '–'),
-      h('td', null, r.appliedAt ? [h('select', { class: 'se sm outcome o-' + (currentOutcome(eventsOf(r)) || 'wait'), 'aria-label': `Outcome of ${r.title ?? 'this application'}`, onchange: (e: Event & { target: HTMLSelectElement }) => { tracker.setOutcome(r.key, e.target.value as Outcome | ''); render(); } },
-        OUTCOMES.map(([k, l]) => h('option', { value: k, selected: currentOutcome(eventsOf(r)) === k }, l))), trail(r)] : null));
+      h('td', null, r.appliedAt ? [h('select', { class: 'se sm outcome o-' + (currentOutcome(eventsOf(r)) || 'wait'), 'aria-label': `Outcome of ${r.title ?? 'this application'}`, onchange: (e: Event & { target: HTMLSelectElement }) => { tracker.setOutcome(r.key, e.target.value as OutcomePick); render(); } },
+        outcomeOptions(outcomePick(eventsOf(r)))), trail(r)] : null));
 
     const wkLabels = S.weeks.map((w) => fmt(w));
     // What the rates rest on (#155): how many applications, over which days, and how many undated.
@@ -195,6 +196,8 @@ export function createStats({ tracker, companyName, selectCompany, companyOf = (
       ['Interview', t.interviews, 'Applications that reached an interview or an offer'],
       ['Offer', t.offers, 'Applications that reached an offer'],
     ];
+    // The reasons that came with a no (#407).
+    const why = REJECT_WHY.map(([k, label]) => [label.toLowerCase(), applications(T).filter((a) => a.m.rejected && rejectWhy(eventsOf(a.r)) === k).length] as const).filter(([, n]) => n).map(([l, n]) => `${n} ${l}`).join(', ');
     const stageMax = Math.max(1, ...stages.map(([, n]) => n));
     const pipeline = h('section', { class: 'pipe' },
       h('h3', { class: 'h' }, 'Your pipeline'),
@@ -204,7 +207,7 @@ export function createStats({ tracker, companyName, selectCompany, companyOf = (
         return h('li', { class: 'stage' + (outcome && !t.decided ? ' na' : ''), title: `${tip}: ${n}`, },
           h('span', { class: 'sl' }, l), h('span', { class: 'sbar' }, h('i', { style: { width: `${Math.max(n ? 2 : 0, n / stageMax * 100)}%` } })), h('span', { class: 'm sn' }, num(n)), h('span', { class: 'mut sp' }, sub));
       })),
-      t.applied || t.undated ? h('p', { class: 'mut note basis' }, `Rates are out of ${t.applied} submitted application${t.applied === 1 ? '' : 's'}${range ? ` (${range})` : ''}: ${t.waiting} waiting, ${t.noReply} marked no reply, ${t.replied} with a recorded reply (${t.rejected} not a fit). Browsing time, prep and opened links are counted apart from them.`, small) : null,
+      t.applied || t.undated ? h('p', { class: 'mut note basis' }, `Rates are out of ${t.applied} submitted application${t.applied === 1 ? '' : 's'}${range ? ` (${range})` : ''}: ${t.waiting} waiting, ${t.noReply} marked no reply, ${t.replied} with a recorded reply (${t.rejected} turned down${why ? `: ${why}` : ''}). Browsing time, prep and opened links are counted apart from them.`, small) : null,
       t.undated ? h('p', { class: 'mut note' }, `${t.undated} application${t.undated === 1 ? ' has' : 's have'} no date (marked before dates were kept): counted in totals, not in the weeks.`) : null);
     const tabs: [Tab, string][] = [['overview', 'Overview'], ['activity', 'Activity'], ['top40', 'All 40 numbers'], ['companies', `Companies${S.companies.length ? ` · ${S.companies.length}` : ''}`], ['history', 'History']];
     if (!tabs.some(([k]) => k === Q.tab)) Q.tab = 'overview';
@@ -213,7 +216,7 @@ export function createStats({ tracker, companyName, selectCompany, companyOf = (
         h('div', { class: 'kpis' },
         tile('Applied', num(t.applied), `${t.appliedWeek} this week`, 'Applications you confirmed. Opening a posting or saving it does not count.'),
         tile('Interviews', t.decided ? num(t.interviews) : '–', !t.decided ? 'record what came back' : t.offers ? `${t.offers} offer${t.offers === 1 ? '' : 's'}` : `${pct(t.interviews, t.applied)} ${base}`, 'Applications that reached an interview or an offer, each counted once, even if a rejection came after'),
-        tile('Response rate', t.decided ? pct(t.replied, t.applied) : '–', !t.decided ? (t.applied ? 'record what came back with the menu next to Applied ✓' : base) : `${t.replied} repl${t.replied === 1 ? 'y' : 'ies'} ${base}`, 'Applications with a reply you recorded (not a fit, interview or offer), out of every application you submitted. Waiting and No reply are not replies.'),
+        tile('Response rate', t.decided ? pct(t.replied, t.applied) : '–', !t.decided ? (t.applied ? 'record what came back with the menu next to Applied ✓' : base) : `${t.replied} repl${t.replied === 1 ? 'y' : 'ies'} ${base}`, 'Applications with a reply you recorded (turned down, interview or offer), out of every application you submitted. Waiting and No reply are not replies.'),
         tile('Avg prep', t.prepped ? durText(t.avgPrep) : '–', t.prepped ? `over ${t.prepped} timed` : 'use ⏱ Prep on a role', 'From ⏱ Prep to Applied, pauses left out'),
         tile('Browsing', durText(t.browse7 * 1000), `last 7 days · ${durText(t.browseToday * 1000)} today`, 'Time this tab was in front and you were using it (idle over 5 minutes is not counted)'),
         tile('Links opened', num(t.opens7), 'last 7 days', 'Apply, Read and Customize résumé clicks'),
@@ -241,7 +244,7 @@ export function createStats({ tracker, companyName, selectCompany, companyOf = (
       top40: () => [top40(T)],
       companies: () => [h('section', null, h('h3', { class: 'h' }, 'Response score by company'),
         S.companies.length ? h('table', { class: 'stbl' },
-          h('thead', null, h('tr', null, ['Company', 'Applied', 'Response', 'Not a fit', 'Interviews', 'Waiting', 'Prep', 'Last applied'].map((x) => h('th', null, x)))),
+          h('thead', null, h('tr', null, ['Company', 'Applied', 'Response', 'Turned down', 'Interviews', 'Waiting', 'Prep', 'Last applied'].map((x) => h('th', null, x)))),
           h('tbody', null, S.companies.slice(0, 40).map((c) => h('tr', null,
             h('td', null, c.id ? h('button', { class: 'co', type: 'button', onclick: () => { dialog.close(); selectCompany(c.id!); } }, c.name ?? companyName(c.id)) : c.name ?? '?'),
             h('td', { class: 'm' }, c.applied), h('td', { class: 'm', title: `${c.replied} recorded repl${c.replied === 1 ? 'y' : 'ies'} out of ${c.applied} application${c.applied === 1 ? '' : 's'}` }, pct(c.replied, c.applied)), h('td', { class: 'm' }, c.rejected), h('td', { class: 'm' }, c.interviews), h('td', { class: 'm' }, c.waiting),
@@ -267,7 +270,7 @@ export function createStats({ tracker, companyName, selectCompany, companyOf = (
           h('button', { class: 'lk', type: 'button', onclick: () => { tracker.reviewApplyFix(r.key, false); render(); } }, 'I didn’t'))))) : null,
       h('div', { class: 'segs stabs', role: 'tablist', 'aria-label': 'Analytics' }, tabs.map(([k, l]) => h('button', { class: 'sg sm' + (Q.tab === k ? ' on' : ''), type: 'button', role: 'tab', 'aria-selected': String(Q.tab === k), onclick: () => { Q.tab = k; render(); dialog.scrollTop = 0; } }, l))),
       h('div', { class: 'an-panel', role: 'tabpanel', 'aria-label': tabs.find(([k]) => k === Q.tab)![1] }, panel),
-      h('p', { class: 'mut snote sfoot' }, 'Kept in this browser only, like your watchlist. Use ⏱ Prep on a role to time an application; set what came back with the menu next to Applied ✓. Export a backup in ✦ Settings.'),
+      h('p', { class: 'mut snote sfoot' }, 'Kept in this browser only, like your watchlist. Use ⏱ Prep on a role to time an application; set what came back with the menu next to Applied ✓. Export it in ⇅ Your data.'),
     ].filter(Boolean) as HTMLElement[]);
   }
   function open() { render(); if (!dialog.open) dialog.showModal(); }
@@ -275,4 +278,4 @@ export function createStats({ tracker, companyName, selectCompany, companyOf = (
   return { button, dialog, open, render };
 }
 
-export { OUTCOME_LABEL };
+export { OUTCOME_LABEL } from './tracker.ts';

@@ -89,7 +89,9 @@ header { display: flex; align-items: center; gap: 8px 10px; padding: 8px 14px; b
 
 /* Body */
 .body { flex: 1; min-height: 0; display: flex; }
-.main { flex: 1; min-width: 0; min-height: 0; overflow: auto; scrollbar-gutter: stable; background: var(--panel); }
+/* Both scroll by themselves, so what is hidden in them (.vh) must belong to them: without `position` it made the page
+   itself longer, and you could scroll below the footer (#400). */
+.main { position: relative; flex: 1; min-width: 0; min-height: 0; overflow: auto; scrollbar-gutter: stable; background: var(--panel); }
 .mx { width: 100%; min-width: 820px; border-collapse: separate; border-spacing: 0; table-layout: fixed; }
 .mx th, .mx td { padding: 0; height: 26px; border-bottom: 1px solid var(--line3); vertical-align: middle; }
 .mx thead th { position: sticky; top: 0; background: var(--panel); z-index: 2; height: 30px; font: 500 10.5px 'Red Hat Mono', monospace; color: var(--mut); text-align: center; border-bottom: 1px solid var(--line2); }
@@ -103,6 +105,9 @@ header { display: flex; align-items: center; gap: 8px 10px; padding: 8px 14px; b
 .mx tbody th { font-weight: 500; }
 .rn { border: 0; background: none; width: 100%; text-align: left; padding: 0 6px 0 10px; height: 26px; display: flex; gap: 7px; align-items: center; font-weight: 500; overflow: hidden; }
 .rn .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* No open role to list for you (#410): still readable, but the colours that draw the eye are off. */
+.mx tr.none .rn, .mx tr.none .opn .m, .rk.none .nm, .rk.none .n, .card.none .nm, .card.none .big { color: var(--mut); font-weight: 400; }
+.none .cg, .none .hc, .none .fr, .none .pp, .none .opn .track, .none .bar, .none .spk { filter: grayscale(1); opacity: .35; }
 .sel .rn { box-shadow: inset 3px 0 0 var(--blue); }
 .w .rn .t::after { content: ' ★'; color: var(--blue); font-size: 10px; }
 .cg { width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--mut2); flex: none; }
@@ -127,7 +132,7 @@ td.pad { padding: 0 8px; } td.c { text-align: center; }
 .empty { padding: 30px 14px; color: var(--mut); }
 
 /* Detail */
-aside { width: var(--aside-w, 400px); flex: none; border-left: 1px solid var(--line); overflow-y: auto; scrollbar-gutter: stable; background: var(--bg); }
+aside { position: relative; width: var(--aside-w, 400px); flex: none; border-left: 1px solid var(--line); overflow-y: auto; scrollbar-gutter: stable; background: var(--bg); }
 aside > div, aside > section { padding: 10px 16px 12px; border-bottom: 1px solid var(--line); }
 aside > .hdr { padding: 12px 16px 10px; }
 .hdr .row { display: flex; gap: 10px; align-items: flex-start; }
@@ -849,3 +854,5 @@ h1 .startup-mk svg { width: 17px; height: 17px; }
 .cz-warn, .cz-need { padding: 10px 12px; border: 1px solid var(--gold2); } .cz-need { border-color: var(--blue2); } .cz-need p { margin: 0 0 8px; }
 .cz-use summary { cursor: pointer; } .cz-use ul, .cz-warn ul { margin: 6px 0 0; padding-left: 18px; } .cz-use ul { list-style: none; padding: 0; max-height: 220px; overflow: auto; } .cz-use li { padding: 3px 0; overflow-wrap: anywhere; }
 .cz-text summary { cursor: pointer; font-weight: 600; } .cz-text pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; line-height: 1.5; max-height: 340px; overflow: auto; margin: 8px 0 0; padding: 12px; border: 1px solid var(--line2); }
+
+.art-list { list-style: none; margin: 0; padding: 0; } .art-list li { padding: 9px 0; border-top: 1px solid var(--line3); overflow-wrap: anywhere; } .art-list li:first-child { border-top: 0; } .art-list .lk { min-height: 24px; text-align: left; }

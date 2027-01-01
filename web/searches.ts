@@ -264,7 +264,7 @@ export function createSearches(ctx: SearchesContext) {
             h('button', { class: 'jb', type: 'button', onclick: () => rename(s.id) }, 'Rename'),
             layoutPick(s.layout, (e) => setLayout(s.id, e.target.value)),
             h('button', { class: 'jb', type: 'button', 'aria-label': `Delete search ${s.name}`, onclick: () => removeSearch(s.id) }, 'Delete'))))) : h('p', { class: 'mut' }, 'No saved searches yet. Set the filters you want, then save them above.'),
-        h('p', { class: 'mut hint' }, 'Saved in this browser only and included in backups (✦ Settings → Your data). Searches are never put in links you share. Where you can work comes from your preferences, not the search.'))));
+        h('p', { class: 'mut hint' }, 'Saved in this browser only and included in backups (⇅ Your data). Searches are never put in links you share. Where you can work comes from your preferences, not the search.'))));
   }
   function open() {
     note = '';

@@ -15,10 +15,11 @@ import { deptOf, DEPTS } from './depts.ts';
 // The role categories are shared with the browser, so they live with the web files.
 import { CATEGORIES, categoriesOf } from '../../web/categories.ts';
 import { evidenceFacts } from './evidence.ts';
+import { reachKind } from '../../web/filters.ts';
 import { FACT_COLS, readFacts, type FactRow } from './facts.ts';
 import type {
-  CareersPage, CareersPageText, CompanyDetail, CompanyFacts, Counts, Coverage, Day, DetailPosting, IsoTime, JobFacts, LabelList, LabelRow, NewPosting, NewPostings, NewsItem,
-  OpenList, OpenRow, PostedSource, PostingBrief, PostingDetail, PostingText, Pulse, PulseCompany, Startup, UsCitizen, Workplace, WorldwideLabel,
+  Article, CareersPage, CareersPageText, CompanyDetail, CompanyFacts, Counts, Coverage, Day, DetailPosting, IsoTime, JobFacts, LabelList, LabelRow, NewPosting, NewPostings, NewsItem,
+  OpenList, OpenRow, PostedSource, PostingBrief, PostingDetail, PostingText, Pulse, PulseCompany, ReachCounts, Startup, UsCitizen, Workplace, WorldwideLabel,
 } from '../../web/types.ts';
 import type { CompanyRow, PageRoleRow, Queryable, SeedCompany, SeedEvidence, StartupResearch, UsCitizenResearch, WorldwideHiring } from './types.ts';
 
@@ -181,6 +182,53 @@ export interface PulseData {
   news?: { company_id: string; day: Day }[];
   counts?: { day: Day; companies: number }[];
   via?: { research: number; added30: number } | null;
+  /** Where each open role can be done from (#410). */
+  places?: PulsePlaceRow[];
+}
+interface PulsePlaceRow { board_id: number; location: string | null; workplace: Workplace | null; limit: string | null; label: WorldwideLabel | null }
+
+/**
+ * The open roles with what says where they can be done from, as the browser reads it (filters.ts): the location
+ * line, the limit in the text, and the saved label. Of Claude's labels only "worldwide" counts here: an older one
+ * never takes a role away.
+ */
+async function loadPlaces(db: Queryable): Promise<PulsePlaceRow[]> {
+  const { rows } = await db.query<FactRow & { board_id: number; label: WorldwideLabel | null; source: string | null }>(
+    `SELECT p.id, p.board_id, p.title, p.location, p.workplace, l.result AS label, l.source, ${FACT_COLS}
+       FROM postings p JOIN boards b ON b.id = p.board_id
+       LEFT JOIN (SELECT DISTINCT ON (posting_id) posting_id, content_hash, result, source FROM labels l
+                   WHERE kind = 'worldwide' AND EXISTS (SELECT 1 FROM postings q WHERE q.id = l.posting_id AND q.content_hash = l.content_hash)
+                   ORDER BY posting_id, (source = 'owner') DESC, created_at DESC) l ON l.posting_id = p.id
+      WHERE b.active AND p.closed_on IS NULL`,
+  );
+  await readFacts(rows);
+  return rows.map((r) => ({ board_id: r.board_id, location: r.location, workplace: r.workplace, limit: r.facts?.limit?.where ?? null,
+    label: r.label && (r.source === 'owner' || r.label.scope === 'worldwide') ? { ...r.label, source: r.source! } : null }));
+}
+const noReach = (): ReachCounts => ({ worldwide: 0, unstated: 0, us: 0, elsewhere: 0, office: 0 });
+/** Counts roles by where they can be done from, per board. Many say the same, so each wording is read once. */
+function reachByBoard(places: PulsePlaceRow[]): Map<number, ReachCounts> {
+  const out = new Map<number, ReachCounts>(), read = new Map<string, keyof ReachCounts>();
+  for (const { board_id, ...p } of places) {
+    const key = JSON.stringify([p.location, p.workplace, p.limit, p.label?.source, p.label?.scope, p.label?.regions]);
+    let k = read.get(key);
+    if (!k) { const r = reachKind({ location: p.location, workplace: p.workplace, label: p.label, limit: p.limit ? { where: p.limit } : null }, null); read.set(key, k = r === 'home' ? 'elsewhere' : r); }
+    if (!out.has(board_id)) out.set(board_id, noReach());
+    out.get(board_id)![k]++;
+  }
+  return out;
+}
+
+/** The latest articles of all employers together, two of each at most, so one busy blog does not fill the list (#411). */
+export async function latestNews(db: Queryable, limit = 60): Promise<{ articles: Article[] }> {
+  const { rows } = await db.query<Article>(
+    `SELECT company, title, url, day::text, approx FROM (
+       SELECT n.company_id AS company, n.title, n.url, n.id, coalesce(n.published_on, n.first_seen) AS day, n.published_on IS NULL AS approx,
+              row_number() OVER (PARTITION BY n.company_id ORDER BY coalesce(n.published_on, n.first_seen) DESC, n.id DESC) AS nth
+         FROM company_news n JOIN companies c ON c.id = n.company_id
+        WHERE c.removed_at IS NULL AND coalesce(n.published_on, n.first_seen) <= current_date + 1) x
+      WHERE nth <= 2 ORDER BY day DESC, id DESC LIMIT $1`, [limit]);
+  return { articles: rows };
 }
 
 /** Loads everything the Pulse payload needs in a handful of queries. */
@@ -211,7 +259,8 @@ async function load(db: Queryable): Promise<PulseData> {
             count(*) FILTER (WHERE seed->>'added_by_owner' IS NOT NULL AND (seed->>'added_by_owner')::date > current_date - 30)::int AS added30
        FROM companies WHERE removed_at IS NULL`,
   );
-  return { run, asOf, trackingSince: first?.day ?? null, companies, links, pages, postings, events, news, counts, via };
+  const places = await loadPlaces(db);
+  return { run, asOf, trackingSince: first?.day ?? null, companies, links, pages, postings, events, news, counts, via, places };
 }
 
 /** One board's counts, with the ids already counted. */
@@ -222,7 +271,8 @@ interface BoardAgg extends Counts { titles: Titles; seen7: Set<string>; seen30: 
  * open roles, roles posted per month (by department) and new/closed roles per day.
  */
 export function buildPulse(data: PulseData): Pulse {
-  const { run, asOf, trackingSince, companies, links, pages, postings, events, news = [], counts = [], via = null } = data;
+  const { run, asOf, trackingSince, companies, links, pages, postings, events, news = [], counts = [], via = null, places } = data;
+  const reachOf = places ? reachByBoard(places) : null;
   const newsBy = new Map(news.map((n) => [n.company_id, n.day]));
   const months = monthsEnding(asOf, 12);
   const monthIdx = new Map(months.map((m, i) => [m, i]));
@@ -285,12 +335,15 @@ export function buildPulse(data: PulseData): Pulse {
     const coverage = tracked === 'board' ? boardCoverage(bs) : pageCoverage(page);
     const unread = coverage && (coverage.state === 'unchecked' || coverage.state === 'failed');
     // Open roles per category (issue #62): from the boards, or the roles read off the careers page.
+    const reach = tracked === 'board' && !unread && reachOf ? noReach() : null;
+    if (reach) for (const b of bs) for (const [k, n] of Object.entries(reachOf!.get(b.id) ?? {})) reach[k as keyof ReachCounts] += n;
     const titles: Titles = tracked === 'board' ? bs.flatMap((b) => boardAgg.get(b.id)?.titles ?? []) : (page?.roles ?? []).map((r) => [r.title, []]);
     return {
       ...c,
       tracked,
       newsOn: newsBy.get(row.id) ?? null,
       cats: countCats(titles),
+      reach,
       coverage,
       boards: bs.map((b) => ({ platform: b.platform, token: b.token, status: b.last_status, errors: b.consecutive_errors, checkedAt: iso(b.last_ok_at) })),
       page: page ? { url: page.url, status: page.last_status, changedOn: page.changed_on, hash: page.hash, roles: page.roles?.length ?? null, none: !!page.roles_none, checkedAt: iso(page.last_ok_at) } : null,
@@ -543,8 +596,8 @@ export async function postingDetail(db: Queryable, id: number | string): Promise
   return { ...p, id: Number(p.id), dept: deptOf(p.title, p.departments), events };
 }
 
-/** Caches the Pulse payload until a newer scan finishes. */
-export const pulseCache = (watch = dataWatch(0)): PayloadCache => perScan(async (db) => buildPulse(await load(db)), watch);
+/** Caches the Pulse payload until a newer scan finishes or a label is saved. */
+export const pulseCache = (watch = dataWatch(0)): PayloadCache => perScan(async (db) => buildPulse(await load(db)), watch, (m) => `${m.scan}|${m.labels}`);
 
 /**
  * Every open posting in a compact form, for the browser's free code filters (milestone 5) and

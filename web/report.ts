@@ -48,7 +48,7 @@ const LABEL: Record<string, string> = Object.fromEntries(REASONS.map(([k, l]) =>
 /** The repository pre-filled issues go to: `repo` if it looks like owner/name, else Borderless's own. */
 export const validRepo = (repo: unknown): string => (typeof repo === 'string' && REPO_RE.test(repo) ? repo : DEFAULT_REPO);
 let repoP: Promise<string> | null = null;
-const serverRepo = () => (repoP ??= fetch('/health').then((r) => r.json()).then((d) => validRepo(d?.reports?.repo)).catch(() => { repoP = null; return DEFAULT_REPO; }));
+export const serverRepo = () => (repoP ??= fetch('/health').then((r) => r.json()).then((d) => validRepo(d?.reports?.repo)).catch(() => { repoP = null; return DEFAULT_REPO; }));
 
 // Roles found with your own research (job.source) are private: their link stays out of a public
 // draft unless you add it (issue #112).

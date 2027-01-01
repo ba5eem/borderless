@@ -6,13 +6,13 @@
 import { h, safeUrl, fmtDay } from './dom.ts';
 import { limitOf, limitText } from './avoid.ts';
 import { SENIORITY_LABEL, EMPLOYMENT_LABEL, salaryText } from './facts.ts';
-import { OUTCOMES, durText, agoText } from './tracker.ts';
+import { OUTCOMES, REJECT_WHY, durText, agoText, eventsOf, outcomePick, outcomeText } from './tracker.ts';
 import { reportButton } from './report.ts';
 import { placesOf } from './filters.ts';
 import { activeProvider, aiName } from './llm/providers.ts';
 import { linkOf, resolveLink, lookupFailed } from './links.ts';
 import type { Tracker } from './tracker.ts';
-import type { Coverage, Day, Eligible, IsoTime, Job, JobFacts, Outcome, PostedSource, PulseCompany, RemoteLimit, SomeProfile, Workplace } from './types.ts';
+import type { Coverage, Day, Eligible, IsoTime, Job, JobFacts, OutcomePick, PostedSource, PulseCompany, RemoteLimit, SomeProfile, Workplace } from './types.ts';
 
 /** The dates a row may carry, under the names each list uses. */
 export interface Dated {
@@ -287,8 +287,8 @@ export function jobActions(job: Job, ctx: JobActionsContext): HTMLElement[] {
   out.push(reportButton(job, ctx.reportReason ? { ...ctx, reason: ctx.reportReason } : ctx));
   if (applied) {
     out.push(h('select', { class: 'se sm outcome o-' + (r!.outcome || 'wait'), 'aria-label': 'What came back', title: 'What came back from this application. Feeds the response score in Stats.',
-      onchange: (e: Event & { target: HTMLSelectElement }) => { tracker.setOutcome(r!.key, e.target.value as Outcome | ''); onChange?.(); } },
-    OUTCOMES.map(([k, t]) => h('option', { value: k, selected: (r!.outcome || '') === k }, t))));
+      onchange: (e: Event & { target: HTMLSelectElement }) => { tracker.setOutcome(r!.key, e.target.value as OutcomePick); onChange?.(); } },
+    outcomeOptions(outcomePick(eventsOf(r)))));
   }
   // On a phone only Apply, Save and the outcome show; the rest sit behind ⋯ (crowded rows).
   const list = out.filter(Boolean) as HTMLElement[];
@@ -296,6 +296,11 @@ export function jobActions(job: Job, ctx: JobActionsContext): HTMLElement[] {
   list.push(moreToggle());
   return list;
 }
+
+/** The choices for what came back: the outcomes, then a no with its reason (#407). */
+export const outcomeOptions = (now: OutcomePick) => [
+  ...OUTCOMES.map(([k, t]) => h('option', { value: k, selected: k === now }, t)),
+  h('optgroup', { label: 'Turned down, and they said why' }, REJECT_WHY.map(([k, t]) => h('option', { value: `rejected:${k}`, selected: `rejected:${k}` === now }, t)))];
 
 /** The ⋯ button that shows a job's other actions on a narrow screen. Shown only there (CSS). */
 export function moreToggle() {
@@ -311,6 +316,6 @@ export function appliedBefore(tracker: Tracker, companyId: string, { exceptKey }
   if (limit?.full) return h('span', { class: 'prev full', title: limitText(limit) }, `⛔ Limit reached · again from ${fmtDay(limit.next)}`);
   if (!past.length) return null;
   const [last] = past;
-  const tip = past.slice(0, 8).map((r) => `${r.title ?? 'A role'}: applied ${agoText(r.appliedAt)}${r.outcome ? ` · ${OUTCOMES.find(([k]) => k === r.outcome)?.[1]}` : ''}`).join('\n');
+  const tip = past.slice(0, 8).map((r) => `${r.title ?? 'A role'}: applied ${agoText(r.appliedAt)}${r.outcome ? ` · ${outcomeText(eventsOf(r))}` : ''}`).join('\n');
   return h('span', { class: 'prev', title: tip }, `↺ Applied here ${agoText(last.appliedAt)}`, past.length > 1 ? ` (+${past.length - 1})` : '');
 }

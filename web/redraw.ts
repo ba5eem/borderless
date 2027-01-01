@@ -152,6 +152,7 @@ async function paint(g: CanvasRenderingContext2D, s: Box, view: { w: number; h: 
       if (shown && cs.display === 'list-item' && !/none/.test(cs.listStyleType)) line(el.localName === 'summary' ? ((el.parentElement as HTMLDetailsElement).open ? '▾' : '▸') : '•', r.x - (el.localName === 'summary' ? 0 : px(cs.fontSize)), { ...r, h: px(cs.lineHeight) || px(cs.fontSize) * 1.4 }, cs, clip);
       const later: [z: number, n: Element][] = [];
       for (const n of (el.shadowRoot ?? el).childNodes) {
+        if (el.localName === 'details' && !(el as HTMLDetailsElement).open && n.nodeName !== 'SUMMARY') continue; // folded: its words have a place, but are not on screen
         if (n.nodeType === 3) { if (shown && (n as Text).data.trim()) words(n as Text, el, cs, inner); continue; }
         if (n.nodeType !== 1) continue;
         const c = getComputedStyle(n as Element), z = parseInt(c.zIndex, 10) || 0;

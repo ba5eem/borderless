@@ -115,3 +115,12 @@ test('the skills profile joins résumés and answers, one entry for a skill, wit
   assert.deepEqual(all.map((x) => [x.name, x.from]).sort(), [['Node.js', 'résumé'], ['Postgres', 'both'], ['React', 'résumé'], ['Yocto Project', 'you']]);
   assert.equal(P.get('hardware' as any)![0].name, 'Yocto Project');
 });
+
+test('a no because of your region is told as it is, and is no gap (#407)', () => {
+  const jobs = [...Array.from({ length: 10 }, (_, i) => sent(`b${i}`, 'Backend Engineer', i < 5 ? 'interview' : 'rejected')),
+    ...Array.from({ length: 20 }, (_, i) => { const r = sent(`d${i}`, 'Customer Support Specialist', 'rejected'); (r.events[1] as any).why = 'region'; return r; })];
+  const F = findings(inputOf(jobs));
+  assert.equal(F.gaps.filter((f) => f.kind === 'pattern').length, 0);
+  assert.ok(F.behavior.some((f) => /^Turned down with a reason: region not allowed \(20\)\.$/.test(f.text)));
+  assert.ok(F.opportunities.some((f) => /^20 employers said no because of your region/.test(f.text)));
+});

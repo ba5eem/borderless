@@ -148,7 +148,13 @@ export interface PulseCompany extends CompanyFacts, MaybeCounts {
   coverage: Coverage | null;
   boards: PulseBoard[];
   page: PulsePage | null;
+  /** Open roles on its boards by where they can be done from, whoever asks (#410). Null when not known. */
+  reach: ReachCounts | null;
 }
+/** As reachKind (filters.ts) sorts them for someone who says nothing about themselves, so there is no 'home'. */
+export type ReachCounts = Record<Exclude<Reach, 'home'>, number>;
+/** GET /api/news: the latest article titles from the employers' own feeds, newest first (#411). */
+export interface Article extends NewsItem { company: string }
 export interface KeyLabel { key: string; label: string }
 export interface Pulse {
   asOf: Day;
@@ -437,10 +443,16 @@ export interface PageReadRole extends WorldwideLabel { title: string; regions: s
 export interface PageRead { roles: PageReadRole[]; note?: string; url: string; day: Day; model?: string; at: IsoTime }
 
 export type Outcome = 'no_reply' | 'rejected' | 'interview' | 'offer';
+/** Why an employer said no, when they said (#407). The outcome is 'rejected' all the same. */
+export type RejectWhy = 'region' | 'permit' | 'filled' | 'salary' | 'experience';
+/** What the menu of outcomes holds: an outcome, or a no with its reason. */
+export type OutcomePick = Outcome | '' | `rejected:${RejectWhy}`;
 export type JobEventType = 'submitted' | 'follow_up' | Outcome;
 /** Something that happened to an application; `at` is null when the time is not known. */
-export interface JobEvent { type: JobEventType; at: IsoTime | null }
+export interface JobEvent { type: JobEventType; at: IsoTime | null; /** Only on a rejection. */ why?: RejectWhy }
 export interface Reported { reason: string; at: IsoTime; issue?: string | null; number?: number | null; manual?: boolean; [more: string]: unknown }
+/** Where an employer that is not on Borderless is found, as you gave it (#408). */
+export interface CompanyLinks { website?: string; careers?: string }
 /** What you did with one posting (tracker.ts). */
 export interface JobRecord extends Omit<Job, 'jd'> {
   key: string;
@@ -461,6 +473,7 @@ export interface JobRecord extends Omit<Job, 'jd'> {
   note?: string;
   followUp?: { due: Day };
   docs?: { resume?: string; cover?: string };
+  companyLinks?: CompanyLinks;
   askAt?: IsoTime;
   decision?: { reason: string; at: IsoTime };
   reported?: Reported;
