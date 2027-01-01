@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Waits for the web server to answer /health, for setup.sh and update.sh (#352). Ends with 1 if it does
+# Waits for the web server to answer /health, for setup.sh (#352). Ends with 1 if it does
 # not, or if it answers with an error, as it does when PostgreSQL is down.
 # A late or failed scan also makes /health answer 503 (for uptime monitors), but then the server and the
-# database work: that is a warning here, or an update that repairs the scan would count as failed.
+# database work: that is a warning here, or running setup.sh again to repair the scan would count as failed.
 #   bash deploy/health-check.sh [address]
 set -euo pipefail
 url="${1:-http://127.0.0.1:3000/health}"

@@ -1,4 +1,4 @@
-// The systemd install (deploy/): when setup.sh and update.sh call the web server well (#352), and
+// The systemd install (deploy/): when setup.sh calls the web server well (#352), and
 // that the hourly scan and the weekly re-check keep out of each other's way (#382).
 import test from 'node:test';
 import fs from 'node:fs';
@@ -37,8 +37,8 @@ test('health check: an error answer is not a working server, a late scan is only
   assert.equal((await check([502, 'Bad Gateway'], [200, '{"status":"ok"}'])).code, 0, 'it may take a moment');
 });
 
-test('setup.sh and update.sh use it', () => {
-  for (const f of ['setup.sh', 'update.sh']) assert.match(fs.readFileSync(deploy(f), 'utf8'), /^bash "\$APP_DIR\/deploy\/health-check\.sh"$/m, f);
+test('setup.sh uses it', () => {
+  assert.match(fs.readFileSync(deploy('setup.sh'), 'utf8'), /^bash "\$APP_DIR\/deploy\/health-check\.sh"$/m);
 });
 
 test('the hourly scan and the weekly re-check take the same lock (#382)', () => {
