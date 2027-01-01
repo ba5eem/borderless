@@ -35,6 +35,8 @@ const REPO_RE = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/(?!\.\.?$)[\w.-]{1,100}$/;
 export const MAX_URL = 2000;
 
 export class Unavailable extends Error {}
+/** GitHub was asked and no clear answer came: the issue may be there. */
+export class Unanswered extends Unavailable {}
 
 /** What is known about a reported role: a tracked posting (with an id), or what the browser sent about another. */
 export interface ReportedJob {
@@ -267,8 +269,8 @@ export function createReports(db: Queryable, { token = process.env.GITHUB_TOKEN,
   }
 
   /** The issue carrying `marker`, if GitHub has one: how a lost answer is recovered without filing again. */
-  async function findFiled(marker: string, reason: Reason, since: Date): Promise<IssueRef | null> {
-    const q = new URLSearchParams({ state: 'all', labels: `listing:${reason}`, since: new Date(since.getTime() - 60_000).toISOString(), per_page: '100' });
+  async function findFiled(marker: string, label: string, since?: Date): Promise<IssueRef | null> {
+    const q = new URLSearchParams({ state: 'all', labels: label, per_page: '100', ...(since ? { since: new Date(since.getTime() - 60_000).toISOString() } : {}) });
     const res = await fetchFn(`https://api.github.com/repos/${repo}/issues?${q}`, { headers, signal: AbortSignal.timeout(15_000) });
     const list = await res.json().catch(() => null);
     if (!res.ok || !Array.isArray(list)) throw new Error(`GitHub answered ${res.status}`);
@@ -353,7 +355,7 @@ export function createReports(db: Queryable, { token = process.env.GITHUB_TOKEN,
 
       if (claim.recover) {
         let found;
-        try { found = await findFiled(marker, reason, claim.created_at); } catch (err) {
+        try { found = await findFiled(marker, `listing:${reason}`, claim.created_at); } catch (err) {
           await lost(`could not check GitHub for an earlier issue: ${(err as Error).message}`);
           throw new Unavailable('GitHub could not be reached');
         }
@@ -389,8 +391,10 @@ export function createReports(db: Queryable, { token = process.env.GITHUB_TOKEN,
   /**
    * A new issue written in the app by a signed-in user (#176): a title, a description and the
    * page it was written from. Filed with the server's token, so the token never reaches a browser.
+   * `ref`, an id the browser made for this draft, goes in the issue as a mark. `again`: the app pressed on after an
+   * answer that never came, so the issue is looked for first (#492), as listing reports do (#142).
    */
-  async function feedback(session: Reporter, input: JsonBody, { origin = '' } = {}): Promise<{ issue: IssueRef }> {
+  async function feedback(session: Reporter, input: JsonBody, { origin = '' } = {}): Promise<{ issue: IssueRef; already?: true }> {
     feedbackIssue(input); // refuses a bad title or text before anything is kept
     const pictures = readPictures(input.pictures);
     if (!configured) throw new Unavailable('Filing issues is not set up on this server');
@@ -398,19 +402,34 @@ export function createReports(db: Queryable, { token = process.env.GITHUB_TOKEN,
     // the request says could be another site (#343). Someone trying it on their own computer needs none.
     const base = (site || (LOCAL.test(origin) ? origin : '')).replace(/\/+$/, '');
     if (pictures.length && !base) throw new Unavailable('This server cannot show pictures in an issue yet (SITE_URL is not set). Send it without pictures.');
+    const ref = typeof input.ref === 'string' && /^[0-9a-f-]{36}$/.test(input.ref) ? digest(`${session?.userId ?? ''}\n${input.ref}`).slice(0, 24) : null;
+    const marker = ref && `borderless-feedback:${ref}`;
+    if (marker && input.again === true) {
+      let found: IssueRef | null;
+      try { found = await findFiled(marker, 'feedback'); } catch (err) {
+        log(`feedback: could not check GitHub for an earlier issue: ${(err as Error).message}`);
+        throw new Unanswered('GitHub could not be reached, so it is not known whether your first try arrived. Try again in a minute: it will not be filed twice');
+      }
+      if (found) return { issue: found, already: true };
+    }
     const ids = pictures.map(() => randomBytes(16).toString('hex'));
+    let filed: { issue: IssueRef };
     try {
       for (const [i, p] of pictures.entries()) await db.query('INSERT INTO issue_pictures (id, type, data) VALUES ($1, $2, $3)', [ids[i], p.type, p.data]);
-      const filed = await file(feedbackIssue(input, ids.map((id) => `${base}/api/issue-pictures/${id}`)));
-      if (ids.length) {
-        await db.query('UPDATE issue_pictures SET issue = $2 WHERE id = ANY($1)', [ids, filed.issue.number]);
-        await db.query('DELETE FROM issue_pictures WHERE id IN (SELECT id FROM issue_pictures ORDER BY created_at DESC OFFSET $1)', [KEEP_PICTURES]);
-      }
-      return filed;
+      const issue = feedbackIssue(input, ids.map((id) => `${base}/api/issue-pictures/${id}`));
+      if (marker) issue.body += `\n\n<!-- ${marker} -->`;
+      filed = await file(issue);
     } catch (err) {
-      if (ids.length) await db.query('DELETE FROM issue_pictures WHERE id = ANY($1) AND issue IS NULL', [ids]).catch(() => {});
+      // While nobody knows whether the issue is there, its pictures stay: it may show them.
+      if (ids.length && !(err instanceof Unanswered)) await db.query('DELETE FROM issue_pictures WHERE id = ANY($1) AND issue IS NULL', [ids]).catch(() => {});
       throw err;
     }
+    // The issue is there, whatever happens to the notes about its pictures.
+    if (ids.length) await (async () => {
+      await db.query('UPDATE issue_pictures SET issue = $2 WHERE id = ANY($1)', [ids, filed.issue.number]);
+      await db.query('DELETE FROM issue_pictures WHERE id IN (SELECT id FROM issue_pictures ORDER BY created_at DESC OFFSET $1)', [KEEP_PICTURES]);
+    })().catch((err) => log(`feedback: issue #${filed.issue.number} filed, its pictures not noted: ${err.message}`));
+    return filed;
   }
   /** One picture, or null. Public, as the issue is. */
   async function picture(id: string): Promise<Picture | null> {
@@ -436,10 +455,11 @@ export function createReports(db: Queryable, { token = process.env.GITHUB_TOKEN,
       data = await res.json().catch(() => null) as GithubAnswer | null;
     } catch (err) {
       log(`feedback: GitHub could not be reached: ${(err as Error).message}`);
-      throw new Unavailable('GitHub could not be reached');
+      throw new Unanswered('GitHub did not answer in time, so the issue may be there or not. File it again: it will not be filed twice');
     }
     if (res.ok && data?.number) return { issue: { number: data.number, url: data.html_url } };
     log(`feedback: GitHub answered ${res.status}: ${String(data?.message ?? '').slice(0, 200)}`);
+    if (res.ok || res.status >= 500) throw new Unanswered(`GitHub answered ${res.status}, so the issue may be there or not. File it again: it will not be filed twice`);
     throw new Unavailable(`GitHub refused the issue (${res.status})`);
   }
 

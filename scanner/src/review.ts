@@ -388,11 +388,13 @@ export function createReview(db: Pool, { discover, sync, note, edit, addRecord, 
         if (error) {
           job.broken++;
           const detail = { url: r.url, error: error.slice(0, 300), on: scanDay() };
+          // One the owner settled comes back only for another link; one that had recovered by itself, whenever it breaks (#491).
           await db.query(
             `INSERT INTO review_items (key, kind, company_id, detail) VALUES ($1, 'culture', $2, $3)
              ON CONFLICT (key) DO UPDATE SET detail = EXCLUDED.detail, updated_at = now(),
-               state = CASE WHEN review_items.state = 'resolved' AND review_items.signature IS DISTINCT FROM $4::text THEN 'open' ELSE review_items.state END,
-               opened_at = CASE WHEN review_items.state = 'resolved' AND review_items.signature IS DISTINCT FROM $4::text THEN now() ELSE review_items.opened_at END`,
+               (state, opened_at, resolution, resolved_at) = (SELECT CASE WHEN back THEN 'open' ELSE review_items.state END, CASE WHEN back THEN now() ELSE review_items.opened_at END,
+                 CASE WHEN back THEN NULL ELSE review_items.resolution END, CASE WHEN back THEN NULL ELSE review_items.resolved_at END
+                 FROM (SELECT review_items.state = 'resolved' AND (review_items.resolution = 'recovered' OR review_items.signature IS DISTINCT FROM $4::text) AS back) x)`,
             [key, r.id, detail, r.url],
           );
         } else {

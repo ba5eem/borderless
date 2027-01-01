@@ -29,7 +29,7 @@ import { ScanBusy } from './scan.ts';
 import { CONNECT } from '../../web/llm/providers.ts';
 import { isPrivateIp } from './http.ts';
 import { createMcp, MCP_BODY_LIMIT } from './mcp-server.ts';
-import { createReports, Unavailable } from './reports.ts';
+import { createReports, Unanswered, Unavailable } from './reports.ts';
 import type { IncomingMessage, OutgoingHttpHeaders } from 'node:http';
 import type { Day } from '../../web/types.ts';
 import type { Auth, Session } from './auth.ts';
@@ -342,6 +342,8 @@ export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, r
     const p = url.pathname;
     // Someone signed in may have just changed the data, through the other instance too: their answers are not kept ones.
     const seen = { fresh: !!readCookie(req.headers.cookie, cookie) };
+    // So the browser may not keep theirs either, or a correction would seem not to have worked (#485).
+    const kept = seen.fresh ? 'private, no-cache' : 'public, max-age=300';
     let m: RegExpExecArray | null;
     /**
      * Before an answer that is read from the database for this one request: not too many for one visitor (#340), and
@@ -412,12 +414,12 @@ export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, r
         const days = Number(url.searchParams.get('days') ?? 180);
         if (!COMPANY_ID.test(m[1]) || !HISTORY_WINDOWS.includes(days)) return send(404, { error: 'not found' });
         const d = await company.history(db, m[1], days, seen);
-        return d ? send(200, d.body, { gz: async () => d.gz, cache: 'public, max-age=300' }) : send(404, { error: 'not found' });
+        return d ? send(200, d.body, { gz: async () => d.gz, cache: kept }) : send(404, { error: 'not found' });
       }
       if ((m = /^\/api\/companies\/([^/]+)$/.exec(p))) {
         if (!COMPANY_ID.test(m[1])) return send(404, { error: 'not found' });
         const d = await company.detail(db, m[1], seen);
-        return d ? send(200, d.body, { gz: async () => d.gz, cache: 'public, max-age=300' }) : send(404, { error: 'not found' });
+        return d ? send(200, d.body, { gz: async () => d.gz, cache: kept }) : send(404, { error: 'not found' });
       }
       if (p === '/api/postings/new') {
         const q = Object.fromEntries(url.searchParams);
@@ -477,7 +479,7 @@ export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, r
       // No free database connection in time, or a statement over its limit (#341): busy, not broken.
       const busy = (err as { code?: string }).code === '57014' || /^timeout exceeded when trying to connect|due to connection timeout$/.test((err as Error).message);
       const status = busy ? 503 : err instanceof HttpError ? err.status : err instanceof BadInput ? 400 : err instanceof NotFound ? 404
-        : err instanceof Conflict || err instanceof ScanBusy ? 409 : err instanceof Unavailable ? 503 : 500;
+        : err instanceof Conflict || err instanceof ScanBusy ? 409 : err instanceof Unanswered ? 504 : err instanceof Unavailable ? 503 : 500;
       if (status === 500 || busy) console.error(busy ? `Too busy for ${p}: ${(err as Error).message}` : err);
       if (res.headersSent) return res.destroy();
       if (status === 429) res.setHeader('retry-after', '60');
@@ -556,7 +558,7 @@ export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, r
         await auth.requestCode(body.email);
       });
       // The same reply for every address, so the form never tells which one is the owner's.
-      return send(200, { ok: true, message: 'If that address may sign in, a code is on its way. It works for 10 minutes. If you asked a moment ago, use the code you already have.' });
+      return send(200, { ok: true, message: 'If that address may sign in, a code is on its way. If no new email comes, the code in the last one still works.' });
     }
     if (p === '/api/auth/verify' && write) {
       const newToken = await signIn(req, () => auth.verifyCode(body.email, body.code, agentName(req.headers['user-agent'])));

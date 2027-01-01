@@ -11,7 +11,7 @@
 // No secrets are stored or accepted: Claude keys and provider tokens stay in the browser.
 
 import crypto from 'node:crypto';
-import { PRESETS, presetById, NEVER } from './providers.ts';
+import { PRESETS, presetById, neverAllowed } from './providers.ts';
 import { discover as discoverMcp, checkUrl, UnsafeUrl, McpError, TOOL_NAME } from './mcp.ts';
 import { validate } from './compat.ts';
 import { slug, BadInput, Conflict, NotFound as NotFoundR } from './admin.ts';
@@ -307,7 +307,7 @@ export function createResearch(db: Pool, { admin, discover = discoverMcp, now = 
    */
   function toolProblem(name: unknown, p: ToolRules): string | null {
     if (typeof name !== 'string' || !TOOL_NAME.test(name)) return 'Bad tool name';
-    if (NEVER.test(name)) return `${name} can act on an account or spend money, so it can't be turned on`;
+    if (neverAllowed(name)) return `${name} can act on an account or spend money, so it can't be turned on`;
     const preset = p.preset ? presetById(p.preset) : null;
     // Presets: only the job-search tools reviewed for that server, whatever the toggle says.
     if (preset && !preset.reviewed.includes(name)) return `${name} is not one of the job-search tools reviewed for ${preset.name}`;

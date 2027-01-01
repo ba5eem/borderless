@@ -93,6 +93,10 @@ export const PRESETS: Preset[] = [
 
 /** Tools that are never turned on, even when a server marks them read-only: they touch an
  *  account, money, applications or another AI. */
-export const NEVER = /(^|_)(my|apply|application|applications|checkout|payment|pay|purchase|subscribe|billing|save|saved|skip|withdraw|update|delete|remove|post|create|send|message|messages|reply|submit|join|waitlist|feedback|generate|ask|prepare|login|auth|add|import|upload|mark|set|edit|use|start|cancel|invite|accept|decline|follow|verification|profile|account|inbox|notifications|conversation|conversations|documents?|headshots?)(_|$)/i;
+const NEVER = /(^|_)(my|apply|application|applications|checkout|payment|pay|purchase|subscribe|billing|save|saved|skip|withdraw|update|delete|remove|post|create|send|message|messages|reply|submit|join|waitlist|feedback|generate|ask|prepare|login|auth|add|import|upload|mark|set|edit|use|start|cancel|invite|accept|decline|follow|verification|profile|account|inbox|notifications|conversation|conversations|documents?|headshots?)(_|$)/i;
+/** Servers write names their own way: submit_application, submit-application, jobs.apply, applyToJob (#453). */
+export const neverAllowed = (tool: string): boolean => NEVER.test(tool
+  .replace(/[\p{Ll}\d](?=\p{Lu})|\p{Lu}(?=\p{Lu}\p{Ll})|\p{L}(?=\d)|\d(?=\p{L})/gu, '$&_')
+  .replace(/[^\p{L}\d]+/gu, '_'));
 
 export const presetById = (id: string | null | undefined): Preset | null => PRESETS.find((p) => p.id === id) ?? null;

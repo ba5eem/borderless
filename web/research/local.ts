@@ -126,7 +126,7 @@ export type ProviderPatch = Partial<Pick<Provider, 'enabled' | 'readOnlyOnly' | 
 export type ResearchApi = <T = unknown>(method: string, path: string, body?: object) => Promise<T>;
 /** What a visitor's browser keeps about research. */
 export interface LocalResearch { set: Record<string, ProviderPatch>; runs: ResearchRun[] }
-export interface LocalApiOptions { catalogue: () => Promise<Catalogue>; kv?: Pick<typeof store, 'get' | 'put'>; now?: () => number }
+export interface LocalApiOptions { catalogue: () => Promise<Catalogue>; kv?: Pick<typeof store, 'get' | 'update'>; now?: () => number }
 type LocalBody = ProviderPatch & Partial<RunOutcome> & { providers?: string[]; runs?: RunEvaluation[]; reason?: string };
 type SumKey = 'results' | 'kept' | 'ineligible' | 'usd' | 'eligible' | 'unique_new' | 'dupes' | 'unresolved' | 'stale';
 
@@ -155,73 +155,81 @@ export function statsOf(runs: ResearchRun[], id: string, now = Date.now()): Prov
 
 /** → api(method, path, body), like the owner's. `catalogue()` gives { providers, closed }. */
 export function localApi({ catalogue, kv = store, now = Date.now }: LocalApiOptions = {} as LocalApiOptions): ResearchApi {
-  let D: LocalResearch | null = null;
-  const load = async () => {
-    D ??= { set: {}, runs: [], ...((await kv.get('kv', KEY).catch(() => null)) ?? {}) };
-    for (const r of D!.runs) {
+  // Nothing is held between calls: another tab may have run a search or changed a setting since (#452).
+  const tidy = (kept: Partial<LocalResearch> | null | undefined): LocalResearch => {
+    const D: LocalResearch = { set: {}, runs: [], ...(kept ?? {}) };
+    for (const r of D.runs) {
       const age = now() - Date.parse(r.started_at);
       if (r.state === 'reserved' && age > STALE_MS) { r.state = 'expired'; r.skip_reason ??= 'never started'; }
       if (r.state === 'started' && age > 3 * STALE_MS) r.state = 'abandoned';
     }
-    D!.runs = D!.runs.filter((r) => now() - Date.parse(r.started_at) < KEEP_DAYS * DAY);
-    return D!;
+    D.runs = D.runs.filter((r) => now() - Date.parse(r.started_at) < KEEP_DAYS * DAY);
+    return D;
   };
-  const save = () => kv.put('kv', KEY, D!);
-  const providers = async () => {
-    const { providers: list, closed } = await catalogue();
-    await load();
-    // On unless you turn it off: nothing is contacted until you press Run.
-    return { closed, providers: list.map((p) => ({ ...p, enabled: true, ...(D!.set[p.id] ?? {}), stats: statsOf(D!.runs, p.id, now()) })) };
+  const load = async () => tidy(await kv.get('kv', KEY).catch(() => null));
+  /** Changes what is stored now, whichever tab wrote it, in one step. → what fn returned; when it throws, nothing is changed. */
+  const change = async <T>(fn: (D: LocalResearch) => T): Promise<T> => {
+    let out: { value: T } | { err: unknown };
+    await kv.update('kv', KEY, (was) => {
+      const D = tidy(was);
+      try { out = { value: fn(D) }; return D; } catch (err) { out = { err }; return was ?? D; }
+    });
+    if ('err' in out!) throw out.err;
+    return out!.value;
   };
+  // On unless you turn it off: nothing is contacted until you press Run.
+  const withSet = (list: Provider[], D: LocalResearch): Provider[] => list.map((p) => ({ ...p, enabled: true, ...(D.set[p.id] ?? {}), stats: statsOf(D.runs, p.id, now()) }));
+  const providers = async () => { const { providers: list, closed } = await catalogue(); return { closed, providers: withSet(list, await load()) }; };
 
   return async function api(method: string, path: string, body: LocalBody = {}) {
     let m: RegExpExecArray | null;
     if (method === 'GET' && path === '/api/research/providers') return { byomcp: false, ...(await providers()) };
-    if (method === 'GET' && path === '/api/research/runs') { await load(); return { runs: D!.runs }; }
+    if (method === 'GET' && path === '/api/research/runs') return { runs: (await load()).runs };
     if ((m = /^\/api\/research\/providers\/([a-z0-9-]+)\/update$/.exec(path))) {
       const p = (await providers()).providers.find((x) => x.id === m![1]);
       if (!p) throw fail(404, 'No such provider');
-      const s: ProviderPatch = { ...(D!.set[p.id] ?? {}) };
+      const s: ProviderPatch = {};
       if (body.enabled !== undefined) s.enabled = !!body.enabled;
       if (body.allowedTools !== undefined) s.allowedTools = body.allowedTools.filter((t) => p.reviewedTools!.includes(t));
       if (body.searchTerms !== undefined) s.searchTerms = body.searchTerms.map((t) => clean(t, 80)).filter(Boolean).slice(0, 6);
       if (body.maxRunsDay !== undefined) { if (!(Number.isInteger(body.maxRunsDay) && body.maxRunsDay >= 0 && body.maxRunsDay <= 48)) throw fail(400, 'Runs a day: 0 to 48'); s.maxRunsDay = body.maxRunsDay; }
-      D!.set[p.id] = s;
-      await save();
-      return { ...p, ...s };
+      return { ...p, ...await change((D) => (D.set[p.id] = { ...D.set[p.id], ...s })) };
     }
     if (path === '/api/research/runs') {
-      const want = body.providers?.length ? new Set(body.providers) : null, tickets: RunTicket[] = [], skipped: RunTickets['skipped'] = [];
-      for (const p of (await providers()).providers) {
-        if (want && !want.has(p.id)) continue;
-        const tools = p.allowedTools.filter((t) => p.reviewedTools!.includes(t));
-        if (!p.enabled) { if (want) skipped.push({ id: p.id, reason: 'off' }); continue; }
-        if (!tools.length) { skipped.push({ id: p.id, reason: 'no tools allowed' }); continue; }
-        if ((p.stats?.today ?? 0) >= p.maxRunsDay) { skipped.push({ id: p.id, reason: `daily limit of ${p.maxRunsDay} runs reached` }); continue; }
-        const run: ResearchRun = { id: newId(), provider_id: p.id, state: 'reserved', started_at: new Date(now()).toISOString() };
-        D!.runs.unshift(run);
-        tickets.push({ runId: run.id, id: p.id, name: p.name, url: p.url, authKind: p.authKind, tools, searchTerms: p.searchTerms, attribution: p.attribution, link: p.link, retentionDays: p.retentionDays, cacheHours: p.cacheHours });
-      }
-      await save();
-      return { tickets, skipped };
+      const want = body.providers?.length ? new Set(body.providers) : null, { providers: list } = await catalogue();
+      // Counted and reserved in one step, so two tabs cannot both take the last run of the day.
+      return change((D) => {
+        const tickets: RunTicket[] = [], skipped: RunTickets['skipped'] = [];
+        for (const p of withSet(list, D)) {
+          if (want && !want.has(p.id)) continue;
+          const tools = p.allowedTools.filter((t) => p.reviewedTools!.includes(t));
+          if (!p.enabled) { if (want) skipped.push({ id: p.id, reason: 'off' }); continue; }
+          if (!tools.length) { skipped.push({ id: p.id, reason: 'no tools allowed' }); continue; }
+          if ((p.stats?.today ?? 0) >= p.maxRunsDay) { skipped.push({ id: p.id, reason: `daily limit of ${p.maxRunsDay} runs reached` }); continue; }
+          const run: ResearchRun = { id: newId(), provider_id: p.id, state: 'reserved', started_at: new Date(now()).toISOString() };
+          D.runs.unshift(run);
+          tickets.push({ runId: run.id, id: p.id, name: p.name, url: p.url, authKind: p.authKind, tools, searchTerms: p.searchTerms, attribution: p.attribution, link: p.link, retentionDays: p.retentionDays, cacheHours: p.cacheHours });
+        }
+        return { tickets, skipped };
+      });
     }
-    await load();
     if (path === '/api/research/runs/evaluate') {
-      for (const e of body.runs ?? []) {
-        const r = D!.runs.find((x) => x.id === e.runId);
+      await change((D) => { for (const e of body.runs ?? []) {
+        const r = D.runs.find((x) => x.id === e.runId);
         if (r) Object.assign(r, { kept: e.kept, eligible: e.eligible, unique_new: e.unique, dupes: e.dupes, unresolved: e.unresolved, stale: e.stale, evaluated: true });
-      }
-      await save();
+      } });
       return { ok: true };
     }
     if ((m = /^\/api\/research\/runs\/([0-9a-f-]+)\/(start|release|finish)$/.exec(path))) {
-      const r = D!.runs.find((x) => x.id === m![1]);
-      if (!r) throw fail(404, 'No such run');
-      if (m[2] === 'start') { r.state = 'started'; r.dispatched_at = new Date(now()).toISOString(); }
-      else if (m[2] === 'release' || body.notSent) { r.state = 'released'; r.skip_reason = clean(body.reason ?? `not sent: ${body.error ?? 'no connection'}`, 120); }
-      else Object.assign(r, { state: 'finished', finished_at: new Date(now()).toISOString(), ok: !!body.ok, error: body.error ?? null, latency_ms: Math.round(body.latencyMs ?? 0), results: body.results ?? 0, ineligible: body.ineligible ?? 0,
-        input_tokens: body.inputTokens ?? null, output_tokens: body.outputTokens ?? null, cache_tokens: body.cacheTokens ?? null, usd: body.usd ?? null, model: body.model ?? null });
-      await save();
+      const [, id, what] = m;
+      await change((D) => {
+        const r = D.runs.find((x) => x.id === id);
+        if (!r) throw fail(404, 'No such run');
+        if (what === 'start') { r.state = 'started'; r.dispatched_at = new Date(now()).toISOString(); }
+        else if (what === 'release' || body.notSent) { r.state = 'released'; r.skip_reason = clean(body.reason ?? `not sent: ${body.error ?? 'no connection'}`, 120); }
+        else Object.assign(r, { state: 'finished', finished_at: new Date(now()).toISOString(), ok: !!body.ok, error: body.error ?? null, latency_ms: Math.round(body.latencyMs ?? 0), results: body.results ?? 0, ineligible: body.ineligible ?? 0,
+          input_tokens: body.inputTokens ?? null, output_tokens: body.outputTokens ?? null, cache_tokens: body.cacheTokens ?? null, usd: body.usd ?? null, model: body.model ?? null });
+      });
       return { ok: true };
     }
     throw fail(404, 'Not available without the owner’s session');

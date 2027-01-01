@@ -140,6 +140,7 @@ export function createOwner({ companyName, selectCompany, reloadPulse, uploadLab
   const say = (text: string) => { O.note = text; render(); };
   /** Runs an admin call, showing what happened, and reloads what it changed. */
   const act = async <T>(fn: () => Promise<T>, done?: string | ((r: T) => string), { reload = true } = {}) => {
+    let failed = false;
     try {
       const r = await fn();
       O.note = typeof done === 'function' ? done(r) : done!;
@@ -147,8 +148,9 @@ export function createOwner({ companyName, selectCompany, reloadPulse, uploadLab
     } catch (err) {
       if ((err as StatusError).status === 401) { O.signedIn = false; renderButton(); }
       O.note = (err as Error).message;
+      failed = true; // what was typed stays, to be put right
     }
-    if (dialog.open) { render(); if (O.signedIn) loadOverview(); }
+    if (dialog.open) { if (failed) refresh(); else render(); if (O.signedIn) loadOverview(); }
     onChange();
   };
 
@@ -159,7 +161,7 @@ export function createOwner({ companyName, selectCompany, reloadPulse, uploadLab
       h('p', null, 'Owner sign-in is off on this server. It is only for whoever runs the server, to rescan and edit companies; it turns on when ADMIN_EMAIL is set in the server config (see deploy/README.md). Signed in, the owner also gets owner-only tools such as HiringCafe search.'),
       noAccounts)];
     const email = h('input', { id: 'o-email', class: 'inp', type: 'email', autocomplete: 'email', value: O.email, required: true });
-    const code = h('input', { id: 'o-code', class: 'inp', inputmode: 'numeric', autocomplete: 'one-time-code', pattern: '[0-9]{6}', maxlength: '6', placeholder: '6 digits' });
+    const code = h('input', { id: 'o-code', class: 'inp', inputmode: 'numeric', autocomplete: 'one-time-code', pattern: '[0-9](?:[\\s\\-]*[0-9]){11}', maxlength: '20', placeholder: '1234 5678 9012', title: '12 digits. Spaces and hyphens are fine.' });
     const ask = async (e: SubmitEvent) => {
       e.preventDefault();
       O.email = email.value.trim();
@@ -182,7 +184,7 @@ export function createOwner({ companyName, selectCompany, reloadPulse, uploadLab
       noAccounts,
       O.step === 'email'
         ? h('form', { onsubmit: ask }, field('o-email', 'Email', email), h('button', { class: 'sg on', type: 'submit' }, 'Email me a code'))
-        : h('form', { onsubmit: verify }, h('p', null, 'Code sent to ', h('strong', null, O.email), ' if it may sign in.'), field('o-code', 'Code', code, 'Works once, for 10 minutes.'),
+        : h('form', { onsubmit: verify }, h('p', null, 'Code sent to ', h('strong', null, O.email), ' if it may sign in.'), field('o-code', 'Code', code, '12 digits, from the newest email. It works once, for as long as the email says.'),
           h('div', { class: 'row' }, h('button', { class: 'sg on', type: 'submit' }, 'Sign in'), h('button', { class: 'sg', type: 'button', onclick: () => { O.step = 'email'; say(''); } }, 'Use another address'))))];
   }
 
@@ -197,7 +199,7 @@ export function createOwner({ companyName, selectCompany, reloadPulse, uploadLab
       if ((err as StatusError).status === 401) { O.signedIn = false; renderButton(); }
       O.note = (err as Error).message;
     }
-    if (dialog.open) render();
+    if (dialog.open) refresh();
     // Follow background work until it ends, then reload Pulse once.
     const busy = O.overview && (O.overview.job || Object.values(O.overview.checks).some((c) => c.state === 'checking' || c.state === 'scanning')
       || O.review?.culture?.job || O.review?.groups.some((g) => g.kind === 'employer' && g.cause === 'Being checked'));
@@ -347,14 +349,44 @@ export function createOwner({ companyName, selectCompany, reloadPulse, uploadLab
       h('div', { class: 'alist' }, o.log.slice(0, 12).map((l) => h('div', { class: 'arow' }, h('span', { class: 'm' }, new Date(l.at).toLocaleString()), h('span', null, l.action.replace(/_/g, ' ')), h('span', { class: 'mut' }, l.target ?? '')))));
   }
 
-  function render() {
+  /** The parts of the dialog from top to bottom, by name: null where there is nothing to show. */
+  function parts(): Record<string, HTMLElement | null> {
     const o = O.overview;
-    dialog.replaceChildren(h('div', { class: 'sform' },
-      head(O.signedIn ? 'Owner admin' : 'Owner sign-in'),
-      O.note ? h('p', { class: 'snote', role: 'status' }, O.note) : null,
-      ...(O.signedIn
-        ? (o ? [toolsSection(), scanSection(o), reviewSection(), attentionSection(o), addSection(), editsSection(o), excludedSection(o), labelsSection(o), logSection(o), accountSection()] : [h('section', null, h('p', { class: 'mut' }, 'Loading…'))])
-        : signInForm())));
+    return {
+      head: head(O.signedIn ? 'Owner admin' : 'Owner sign-in'),
+      note: O.note ? h('p', { class: 'snote', role: 'status' }, O.note) : null,
+      ...(!O.signedIn ? { signIn: signInForm()[0] }
+        : !o ? { loading: h('section', null, h('p', { class: 'mut' }, 'Loading…')) }
+          : { tools: toolsSection(), scans: scanSection(o), review: reviewSection(), attention: attentionSection(o), add: addSection(), edits: editsSection(o), excluded: excludedSection(o), labels: labelsSection(o), log: logSection(o), account: accountSection() }),
+    };
+  }
+  /** What is on show: each part, and how it looked when it was made. */
+  let shown: Record<string, { el: HTMLElement; html: string } | null> = {};
+  function render() {
+    shown = Object.fromEntries(Object.entries(parts()).map(([k, el]) => [k, el && { el, html: el.outerHTML }]));
+    dialog.replaceChildren(h('div', { class: 'sform' }, Object.values(shown).map((x) => x?.el)));
+  }
+  const changed = (x: Element) => (x instanceof HTMLSelectElement ? [...x.options].some((y) => y.selected !== y.defaultSelected) : (x as HTMLInputElement | HTMLTextAreaElement).value !== (x as HTMLInputElement | HTMLTextAreaElement).defaultValue);
+  /** A form in it is open, has the focus or holds something typed. */
+  const inUse = (el: HTMLElement) => !!el.querySelector('details.otools[open], input:focus, select:focus, textarea:focus') || [...el.querySelectorAll('input, select, textarea')].some(changed);
+  /**
+   * Shows what is new without touching the rest (#493): while a scan runs this comes every 2.5 seconds, and a
+   * form must not close or lose its text. A part that is in use waits until it is not.
+   */
+  function refresh() {
+    const next = parts();
+    if (Object.keys(next).join() !== Object.keys(shown).join()) return render(); // signed in or out, or loaded just now
+    let before: HTMLElement | null = null;
+    for (const [k, el] of Object.entries(next)) {
+      const was = shown[k], html = el?.outerHTML;
+      if (was?.html !== html && was?.el.outerHTML !== html && !(was && inUse(was.el))) {
+        if (el && was) was.el.replaceWith(el);
+        else if (el) before!.after(el); // the head is always there
+        else was?.el.remove();
+        shown[k] = el && { el, html: html! };
+      }
+      before = shown[k]?.el ?? before;
+    }
   }
 
   // ---------- tools in the company panel and the posting dialog ----------

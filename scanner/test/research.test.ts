@@ -19,7 +19,7 @@ import type { Pool } from '../src/types.ts';
 import { PassThrough } from 'node:stream';
 import { blockedAddress, checkUrl, publicAddress, parseRpc, discover, sseReader, UnsafeUrl, McpError } from '../src/mcp.ts';
 import type { Discovery } from '../src/mcp.ts';
-import { PRESETS, NEVER } from '../src/providers.ts';
+import { PRESETS, neverAllowed } from '../src/providers.ts';
 
 // ---------- unit: SSRF guard ----------
 
@@ -144,11 +144,16 @@ test('URLs with a key or token in the query string are refused (#123)', () => {
 test('presets: only read-only search tools are on by default; account and money tools never', () => {
   for (const p of PRESETS) {
     assert.match(p.url, /^https:\/\//);
-    for (const t of p.tools) assert.equal(NEVER.test(t), false, `${p.id}:${t}`);
+    for (const t of p.tools) assert.equal(neverAllowed(t), false, `${p.id}:${t}`);
   }
   for (const t of ['get_apply_link', 'get_plus_checkout_link', 'withdraw_application', 'update_my_profile', 'get_my_profile', 'save_job', 'ask_csi', 'prepare_easy_apply', 'submit_feedback']) {
-    assert.equal(NEVER.test(t), true, t);
+    assert.equal(neverAllowed(t), true, t);
   }
+  // However the server writes them (#453).
+  for (const t of ['submit-application', 'submitApplication', 'SubmitApplication', 'applyToJob', 'jobs.apply', 'sendMessage', 'delete-profile', 'JOBSApply', 'getMyProfile', 'jobs/apply', 'apply2', 'v2Apply', 'SEND_MESSAGE', 'createJobAlert']) {
+    assert.equal(neverAllowed(t), true, t);
+  }
+  for (const t of ['searchJobs', 'get-job', 'jobs.search', 'listCompanies', 'getJobPosting', 'usefulLinks', 'getJobSettings']) assert.equal(neverAllowed(t), false, t);
   const owners = PRESETS.filter((p) => p.audience === 'owner').map((p) => p.id).sort();
   assert.deepEqual(owners, ['devglobaljobs', 'hiringcafe', 'jobradar', 'workable']);
 });
@@ -361,7 +366,7 @@ test('preset tickets carry only reviewed job-search tools, checked against the H
     const byName = new Map<string, any>((f.tools ?? f.result.tools).map((t: any) => [t.name, t]));
     for (const n of p.reviewed) {
       assert.equal(byName.get(n)?.annotations?.readOnlyHint, true, `${p.id}:${n}`);
-      assert.equal(NEVER.test(n), false, `${p.id}:${n}`);
+      assert.equal(neverAllowed(n), false, `${p.id}:${n}`);
     }
     for (const n of p.tools) assert.ok(p.reviewed.includes(n), `${p.id}:${n} is on by default but not reviewed`);
   }

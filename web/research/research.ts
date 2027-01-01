@@ -305,6 +305,17 @@ export function holdLock(now = Date.now()): string | null {
 export const releaseLock = (mark: string | null): void => { if (mark && device.get(LOCK) === mark) device.del(LOCK); };
 const EVERY: Record<string, number> = { '1h': 3600e3, '6h': 6 * 3600e3, '24h': 24 * 3600e3 };
 const DEFAULTS: ResearchSettings = { on: false, every: '6h', dailyCap: 0.25, model: HAIKU, modes: { worldwide: true, us: false, unverified: false }, addCompanies: true, last: null, lastResult: null, spent: {} };
+/** The settings as they are used, from what is stored: days of spending older than 30 days go. */
+function readSettings(x: Kept<'research'>): ResearchSettings {
+  const cutoff = new Date(Date.now() - 30 * 86400e3).toISOString().slice(0, 10);
+  return { ...DEFAULTS, ...(x ?? {}), modes: { ...DEFAULTS.modes, ...(x?.modes ?? {}) }, spent: Object.fromEntries(Object.entries(x?.spent ?? {}).filter(([d]) => d >= cutoff)) };
+}
+/** The roles seen, from what is stored. They are forgotten after 30 days, so a re-posted role can show again. */
+function readSeen(x: Kept<'researchSeen'>): Map<string, number> {
+  // Older entries are bare posting links; they are kept as link keys (#166).
+  return new Map((Array.isArray(x) ? x.filter((y) => Array.isArray(y)) : []).filter(([, at]) => Date.now() - at <= 30 * 86400e3)
+    .map(([k, at]) => [/^(req|rid|link):/.test(k) ? k : `link:${canonicalLink(k) ?? k}`, at]));
+}
 const CAT_LABEL: Record<string, string> = Object.fromEntries(CATEGORIES.map((c) => [c.key, c.label]));
 
 /** Searches from your ✦ profile when a provider has none of its own. */
@@ -353,15 +364,50 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
   let progress: ProviderStep[] = [], closed: ClosedProvider[] = [];
   const step = (id: string, patch: Partial<ProviderStep>) => { const x = progress.find((y) => y.id === id); if (x) Object.assign(x, patch); };
   let R = { ...DEFAULTS }, seen = new Map<string, number>(), tokens: KvSchema['researchTokens'] = {}, providers: Provider[] = [], byomcp = false;
-  let timer: ReturnType<typeof setInterval> | undefined | null = null, kick: ReturnType<typeof setTimeout> | null = null, running = false, stopped = false, note = '', detail: string | null = null, loadErr = '', results: NewRole[] = [];
+  let timer: ReturnType<typeof setInterval> | undefined | null = null, kick: ReturnType<typeof setTimeout> | null = null, running = false, starting = false, stopped = false, note = '', detail: string | null = null, loadErr = '', results: NewRole[] = [];
   // cancel: stop before the next provider. ask: a manual run that could pass the daily limit,
   // waiting for "Run anyway". preview: the cost preview is open. runs: the last 14 days of runs.
   let cancel = false, ctl: AbortController | null = null, ask: OverrideAsk | null = null, preview = false, runs: ResearchRun[] = [];
   const dialog = h('dialog', { class: 'settings research', 'aria-label': 'More job boards' });
   const button = h('button', { class: 'sg sm', type: 'button', title: 'Claude searches other job boards with your key', onclick: () => open() }, '🔎 More job boards');
   const today = () => new Date().toISOString().slice(0, 10);
-  const save = () => store.put('kv', KEY, R).catch(() => {});
-  const saveTokens = () => store.put('kv', TOKENS, tokens).catch(() => {});
+
+  // Every open tab has its own copy of the settings and today's spending (#452). So a change goes into what is
+  // stored now, never the whole copy over it; the other tabs are told; and a run reads everything again first.
+  const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('borderless-research') : null;
+  if (channel) channel.onmessage = async () => {
+    await reread();
+    if (stopped) return;
+    schedule();
+    if (!dialog.open || running) return;
+    await Promise.all([loadProviders(), loadRuns()]);
+    if (!dialog.querySelector('textarea:focus, input:focus:not([type="checkbox"])')) render();
+  };
+  const tell = () => { try { channel?.postMessage('changed'); } catch { /* closed: signed out */ } };
+  async function change(fn: (r: ResearchSettings) => void) {
+    try {
+      let next!: ResearchSettings;
+      await store.update('kv', KEY, (was) => { next = readSettings(was); fn(next); return next; });
+      R = next;
+      tell();
+    } catch { fn(R); /* nothing is kept in this browser: for this tab then */ }
+  }
+  const set = (patch: Partial<ResearchSettings>) => change((r) => { Object.assign(r, patch); });
+  /** What every tab shares, as it is stored now. Where nothing can be read, this tab's own copy stays. */
+  async function reread() {
+    try {
+      const [r, s, t] = await Promise.all([store.get('kv', KEY), store.get('kv', SEEN_KEY), store.get('kv', TOKENS)]);
+      if (r) R = readSettings(r);
+      for (const [k, at] of readSeen(s)) seen.set(k, at);
+      if (t && typeof t === 'object') tokens = t;
+    } catch { /* not readable */ }
+  }
+  async function saveToken(id: string) {
+    const mine = tokens[id];
+    const put = (all: KvSchema['researchTokens']) => { if (mine) all[id] = mine; else delete all[id]; return all; };
+    await store.update('kv', TOKENS, (was) => put({ ...was })).catch(() => {});
+    put(tokens); tell();
+  }
 
   async function loadRuns() {
     try { runs = (await api<{ runs: ResearchRun[] }>('GET', '/api/research/runs')).runs; } catch { /* the table just stays as it was */ }
@@ -374,6 +420,8 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
 
   // A provider's token: sealed for this device, or for this tab where it cannot be sealed (#355).
   const tokenSlot = (id: string) => `borderless.researchToken.${id}`;
+  /** Changes when the saved token does: each is sealed with a random iv of its own. */
+  const sealedAs = (id: string) => String(tokens[id]?.iv ?? '');
   const hasToken = (id: string) => !!(tab.get(tokenSlot(id)) || tokens[id]);
   const openToken = async (id: string) => tab.get(tokenSlot(id)) || (tokens[id] ? await vault.unseal(tokens[id]) : '');
 
@@ -382,25 +430,32 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
   const release = (t: RunTicket, reason: string) => api('POST', `/api/research/runs/${t.runId}/release`, { reason }).catch(() => {});
 
   async function run({ manual = false, only = null, override = false }: { manual?: boolean; only?: string[] | null; override?: boolean } = {}) {
-    if (stopped || running) return;
+    if (stopped || running || starting) return;
     if (!manual && !due()) return;
     const key = getKey();
     if (!key) { note = 'Add your Claude API key in ✦ Settings first.'; render(); return; }
+    const lock = holdLock();
+    if (!lock && !manual) return;
+    // Another tab may have run, spent or switched automatic runs off since this one read it all (#452).
+    starting = true;
+    try { await reread(); await loadProviders(); } finally { starting = false; }
+    const mark = device.get(LOCK);
+    // Two tabs can take the lock at the same moment: the one whose mark is there goes on.
+    if (stopped || (!manual && (!due() || loadErr || (mark && mark !== lock)))) return releaseLock(lock);
     // Before any ticket: automatic runs stop at the daily limit; a manual run that could pass it
     // asks first, and runs over it only when you choose to (#165).
     const base = spentToday(R.spent[today()], providers);
     const pl = plan(providers, { model: R.model, only, hasToken });
     const pre = mayDispatch({ manual, override, cap: R.dailyCap, spent: base, est: manual ? { low: pl.low, high: pl.high } : { low: 0, high: 0 } });
-    if (pre && !manual) { note = `Daily limit of ${usd(R.dailyCap)} reached; automatic runs start again tomorrow.`; render(); return; }
-    if (pre && pl.run.length) { ask = { only, high: pl.high, low: pl.low, spent: base, reason: base >= R.dailyCap ? pre.reason : `This run could pass your daily limit of ${usd(R.dailyCap)}` }; preview = false; note = ''; render(); return; }
-    const lock = holdLock();
-    if (!lock && !manual) return;
+    if (pre && !manual) { note = `Daily limit of ${usd(R.dailyCap)} reached; automatic runs start again tomorrow.`; releaseLock(lock); render(); return; }
+    if (pre && pl.run.length) { ask = { only, high: pl.high, low: pl.low, spent: base, reason: base >= R.dailyCap ? pre.reason : `This run could pass your daily limit of ${usd(R.dailyCap)}` }; preview = false; note = ''; releaseLock(lock); render(); return; }
     ask = null;
     running = true; cancel = false; note = 'Getting run tickets…'; render(); button.classList.add('busy');
     const totals: RunTotals = { found: 0, kept: 0, fresh: 0, usd: 0, drops: {}, providers: [], errors: [] };
     const pending = new Map<string, RunTicket>(); // runId → ticket not yet started: given back if the run ends early
-    const startKeys = { ...tokens }, startTab = new Map(providers.map((p) => [p.id, tab.get(tokenSlot(p.id))]));
-    const spentNow = () => base + totals.usd;
+    const startKeys = new Map(providers.map((p) => [p.id, sealedAs(p.id)])), startTab = new Map(providers.map((p) => [p.id, tab.get(tokenSlot(p.id))]));
+    // With what other tabs have spent meanwhile, and what the server knows of other devices.
+    const spentNow = () => Math.max(R.spent[today()] ?? 0, base + totals.usd);
     try {
       const { tickets, skipped } = await api<RunTickets>('POST', '/api/research/runs', { providers: only ?? [] });
       for (const t of tickets) pending.set(t.runId, t);
@@ -409,20 +464,22 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
       if (!tickets.length) { note = only ? totals.errors.join(' · ') || 'Nothing to run.' : 'No providers are on. Turn one on below.'; return; }
       const client = await makeClient(key, 'anthropic') as Anthropic;
       // What a provider's turns cost, counted once whether it succeeded or failed.
-      const spend = (stat: RunOutcome, r: Pick<SearchResult, 'usd' | 'usage'> & { model?: string | null }) => {
-        R.spent[today()] = (R.spent[today()] ?? 0) + r.usd; onSpend(r.usd); totals.usd += r.usd;
+      const spend = async (stat: RunOutcome, r: Pick<SearchResult, 'usd' | 'usage'> & { model?: string | null }) => {
+        onSpend(r.usd); totals.usd += r.usd;
         Object.assign(stat, { inputTokens: r.usage.input, outputTokens: r.usage.output, cacheTokens: r.usage.cache, usd: r.usd, model: r.model });
+        await change((x) => { x.spent[today()] = (x.spent[today()] ?? 0) + r.usd; });
       };
       const rows: ResultRow[] = []; // every result of every provider, compared once all have answered
       const done: RunTicket[] = []; // tickets that finished without an error, for the evaluation
       const companies = new Map<string, { name: string; website: string; postingSite: string }>();
       for (const t of tickets) {
+        await reread();
         if (stopped || cancel) break;
         const skip = async (reason: string, why?: string) => { step(t.id, { state: 'skipped', note: why ?? reason }); pending.delete(t.runId); await release(t, reason); if (why) totals.errors.push(`${t.name}: ${why}`); };
         if (!manual && !R.on) { await skip('automatic runs turned off'); continue; }
         // Credentials changed since the run began: nothing pending may use them (#165).
         if (getKey() !== key) { totals.errors.push('Your Claude key changed or was removed, so the run stopped.'); break; }
-        if (tokens[t.id] !== startKeys[t.id] || tab.get(tokenSlot(t.id)) !== (startTab.get(t.id) ?? null)) { await skip('token changed', 'its token changed during the run; run it again'); continue; }
+        if (sealedAs(t.id) !== (startKeys.get(t.id) ?? '') || tab.get(tokenSlot(t.id)) !== (startTab.get(t.id) ?? null)) { await skip('token changed', 'its token changed during the run; run it again'); continue; }
         const p = providers.find((x) => x.id === t.id) ?? { preset: t.id, stats: null };
         const gate = mayDispatch({ manual, override, cap: R.dailyCap, spent: spentNow(), est: estimate(p, R.model) });
         if (gate) { await skip('daily $ limit', gate.reason); continue; }
@@ -440,7 +497,7 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
         try {
           const searches = t.searchTerms.length ? t.searchTerms : defaultSearches(profile());
           const r = await searchProvider(client, t, { searches, livesIn: seekerCountry(profile()), model: R.model, token }, { signal: ctl.signal });
-          spend(stat, r);
+          await spend(stat, r);
           Object.assign(stat, { ok: true, results: r.jobs.length });
           totals.found += r.jobs.length;
           const expiresAt = new Date(Date.now() + t.retentionDays * 86400e3).toISOString();
@@ -472,7 +529,7 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
           step(t.id, { state: 'done', found: r.jobs.length, left: stat.ineligible, usd: r.usd });
         } catch (err) {
           const d = (err as Error | undefined)?.name === 'AbortError' ? { stop: true, text: 'stopped' } : await describeError(err);
-          if ((err as SpentError | undefined)?.usage) spend(stat, err as Required<SpentError>);
+          if ((err as SpentError | undefined)?.usage) await spend(stat, err as Required<SpentError>);
           // No connection to Anthropic before any turn: the provider was never contacted (#164).
           const A = (await import('../vendor/anthropic-sdk.js')).default;
           if (err instanceof A.APIConnectionError && !(err instanceof A.APIConnectionTimeoutError) && !stat.usd) stat.notSent = true;
@@ -510,10 +567,9 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
           if (totals.companiesAdded.length) onCompanies(d.added!);
         } catch (err) { totals.errors.push(`Adding companies: ${(err as Error).message}`); }
       }
-      R.last = new Date().toISOString();
-      R.lastResult = totals;
+      const last = new Date().toISOString();
       note = summary(totals) + (cancel ? ' Stopped before the remaining providers; they were not contacted or charged a run.' : '');
-      await Promise.all([save(), store.put('kv', SEEN_KEY, [...seen].slice(-SEEN_MAX))]);
+      await Promise.all([set({ last, lastResult: totals }), store.update('kv', SEEN_KEY, (was) => [...new Map([...readSeen(was), ...seen])].slice(-SEEN_MAX)).catch(() => {})]);
     } catch (err) {
       note = redact((err as StatusError).status ? (err as Error).message : (await describeError(err)).text, [key]);
     } finally {
@@ -535,7 +591,7 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
   }
 
   /** Sign-out: no more runs from this tab; a search under way is abandoned. */
-  function stop() { stopped = true; ctl?.abort(); clearInterval(timer!); clearTimeout(kick!); kick = null; }
+  function stop() { stopped = true; channel?.close(); ctl?.abort(); clearInterval(timer!); clearTimeout(kick!); kick = null; }
   function due() {
     if (!R.on || !getKey() || stopped) return false;
     return !R.last || Date.now() - Date.parse(R.last) >= EVERY[R.every];
@@ -571,7 +627,7 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
     let why = '';
     delete tokens[id];
     if (value) { const kept = await vault.keepSecret(tokenSlot(id), value, true); if (kept.sealed) tokens[id] = kept.sealed; why = kept.why; } else tab.del(tokenSlot(id));
-    await saveTokens();
+    await saveToken(id);
     note = (value ? `${why || 'Token saved in this browser, encrypted.'} It is sent only to Anthropic with your research requests.` : 'Token removed.')
       + (running ? ' A run under way will not use the old one for this provider.' : ''); render();
   }
@@ -647,7 +703,7 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
       visitor ? null : h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: p.readOnlyOnly, onchange: (e: ChangeOf<HTMLInputElement>) => update(p.id, { readOnlyOnly: e.target.checked }) }), ' Read-only tools only'),
       h('p', { class: 'mut hint' }, 'Tools that can apply, save, change a profile or spend money are never allowed, whatever this says.', p.reviewedTools ? ' For this provider only its reviewed job-search tools can be turned on.' : ''),
       h('div', { class: 'tools' }, toolRows),
-      p.preset ? null : h('button', { class: 'sg reset-btn', type: 'button', onclick: () => { if (confirm(`Remove ${p.name}? Its settings and run history go.`)) { detail = null; delete tokens[p.id]; tab.del(tokenSlot(p.id)); saveTokens(); act(() => api('POST', `/api/research/providers/${p.id}/remove`, {}), 'Removed.'); } } }, 'Remove this server'));
+      p.preset ? null : h('button', { class: 'sg reset-btn', type: 'button', onclick: () => { if (confirm(`Remove ${p.name}? Its settings and run history go.`)) { detail = null; delete tokens[p.id]; tab.del(tokenSlot(p.id)); saveToken(p.id); act(() => api('POST', `/api/research/providers/${p.id}/remove`, {}), 'Removed.'); } } }, 'Remove this server'));
   }
 
   function addForm() {
@@ -665,7 +721,7 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
     if (!dialog.open) return;
     const p = detail ? providers.find((x) => x.id === detail) : null;
     const lr = R.lastResult;
-    const mode = (k: SearchMode, label: string, hint: string) => h('label', { class: 'chk', title: hint }, h('input', { type: 'checkbox', checked: R.modes[k], onchange: async (e: ChangeOf<HTMLInputElement>) => { R.modes[k] = e.target.checked; await save(); } }), ` ${label}`);
+    const mode = (k: SearchMode, label: string, hint: string) => h('label', { class: 'chk', title: hint }, h('input', { type: 'checkbox', checked: R.modes[k], onchange: async (e: ChangeOf<HTMLInputElement>) => { const on = e.target.checked; await change((r) => { r.modes[k] = on; }); } }), ` ${label}`);
     dialog.replaceChildren(...[
       h('div', { class: 'shead' }, h('h2', { class: 'h' }, '🔎 More job boards'), h('button', { class: 'jb', type: 'button', onclick: () => dialog.close() }, 'Close')),
       note ? h('p', { class: 'snote', role: 'status' }, note) : null,
@@ -680,16 +736,16 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
           h('p', { class: 'mut hint rwhere' }, h('b', null, 'Where the roles go: '), 'the New jobs popup once, then the top of Opportunities, under “Found on other job boards”, each credited to its board. They are not in the company matrix: that lists employers whose own job board Borderless reads every hour. ',
             showFound ? h('button', { class: 'lk', type: 'button', onclick: () => { dialog.close(); showFound(); } }, `See the ${num(newJobs.found().length)} found so far`) : null),
           h('div', { class: 'row' },
-            h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: R.on, onchange: async (e: ChangeOf<HTMLInputElement>) => { R.on = e.target.checked; await save(); schedule(); render(); } }), ' Run automatically'),
-            h('label', null, ' every ', h('select', { class: 'se', onchange: async (e: ChangeOf<HTMLSelectElement>) => { R.every = e.target.value as Every; await save(); schedule(); } }, [['1h', 'hour'], ['6h', '6 hours'], ['24h', 'day']].map(([k, t]) => h('option', { value: k, selected: R.every === k }, t)))),
-            h('label', null, ' · stop after ', h('input', { class: 'inp n', type: 'number', min: '0.01', step: '0.05', value: R.dailyCap, onchange: async (e: ChangeOf<HTMLInputElement>) => { R.dailyCap = Math.max(0.01, +e.target.value || DEFAULTS.dailyCap); await save(); } }), ' USD a day')),
-          h('div', { class: 'row' }, h('label', null, 'Model ', h('select', { class: 'se', onchange: async (e: ChangeOf<HTMLSelectElement>) => { R.model = e.target.value; await save(); } }, MODELS.map(([m, t]) => h('option', { value: m, selected: R.model === m }, t))))),
+            h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: R.on, onchange: async (e: ChangeOf<HTMLInputElement>) => { await set({ on: e.target.checked }); schedule(); render(); } }), ' Run automatically'),
+            h('label', null, ' every ', h('select', { class: 'se', onchange: async (e: ChangeOf<HTMLSelectElement>) => { await set({ every: e.target.value as Every }); schedule(); } }, [['1h', 'hour'], ['6h', '6 hours'], ['24h', 'day']].map(([k, t]) => h('option', { value: k, selected: R.every === k }, t)))),
+            h('label', null, ' · stop after ', h('input', { class: 'inp n', type: 'number', min: '0.01', step: '0.05', value: R.dailyCap, onchange: async (e: ChangeOf<HTMLInputElement>) => { await set({ dailyCap: Math.max(0.01, +e.target.value || DEFAULTS.dailyCap) }); } }), ' USD a day')),
+          h('div', { class: 'row' }, h('label', null, 'Model ', h('select', { class: 'se', onchange: async (e: ChangeOf<HTMLSelectElement>) => { await set({ model: e.target.value }); } }, MODELS.map(([m, t]) => h('option', { value: m, selected: R.model === m }, t))))),
           h('div', { class: 'row', role: 'group', 'aria-label': 'Search modes' }, h('span', { class: 'lbl' }, 'Show:'),
             mode('worldwide', 'Worldwide Remote', 'Open to people in any country, or to where you live'),
             mode('us', 'US Remote', 'Remote, for people who can work in the US'),
             mode('unverified', 'Unverified Remote', 'Remote, but where you may work from is not stated')),
           h('p', { class: 'mut hint' }, 'Expired, unpaid, hybrid and onsite roles are always left out, and counted.'),
-          visitor ? null : h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: R.addCompanies, onchange: async (e: ChangeOf<HTMLInputElement>) => { R.addCompanies = e.target.checked; await save(); } }), ' Send employers research finds to your review queue (up to 25 a run)'),
+          visitor ? null : h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: R.addCompanies, onchange: async (e: ChangeOf<HTMLInputElement>) => { await set({ addCompanies: e.target.checked }); } }), ' Send employers research finds to your review queue (up to 25 a run)'),
           h('div', { class: 'row' },
             h('button', { class: 'sg', type: 'button', disabled: running, onclick: () => { preview = !preview; ask = null; render(); } }, preview ? 'Hide preview' : 'Preview cost'),
             h('button', { class: 'sg on', type: 'button', disabled: running || !getKey(), onclick: () => run({ manual: true }) }, running ? 'Running…' : 'Run all now'),
@@ -732,13 +788,8 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
 
   async function init() {
     const [saved, s, t, old] = await Promise.all(([KEY, SEEN_KEY, TOKENS, LEGACY] as const).map((k) => store.get('kv', k).catch(() => null))) as [Kept<'research'>, Kept<'researchSeen'>, Kept<'researchTokens'>, Kept<'hiringcafe'>];
-    const cutoff = new Date(Date.now() - 30 * 86400e3).toISOString().slice(0, 10);
-    R = { ...DEFAULTS, ...(saved ?? {}), modes: { ...DEFAULTS.modes, ...(saved?.modes ?? {}) } };
-    R.spent = Object.fromEntries(Object.entries(R.spent ?? {}).filter(([d]) => d >= cutoff));
-    // Older entries are bare posting links; they are kept as link keys (#166).
-    seen = new Map((Array.isArray(s) ? s.filter((x) => Array.isArray(x)) : []).map(([k, at]) => [/^(req|rid|link):/.test(k) ? k : `link:${canonicalLink(k) ?? k}`, at]));
-    // Results seen are forgotten after 30 days, so a re-posted role can show again.
-    for (const [k, at] of seen) if (Date.now() - at > 30 * 86400e3) seen.delete(k);
+    R = readSettings(saved);
+    seen = readSeen(s);
     tokens = t && typeof t === 'object' ? t : {};
     await loadProviders();
     if (old && !visitor) {

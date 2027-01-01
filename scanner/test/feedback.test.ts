@@ -1,7 +1,7 @@
 // New issue from the app (#176): validation, labels and the token staying on the server.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createReports, feedbackIssue, FEEDBACK_KINDS, FEEDBACK_TAGS, MAX_TAGS, contextText, plainly, Unavailable, readPictures, MAX_PICTURE } from '../src/reports.ts';
+import { createReports, feedbackIssue, FEEDBACK_KINDS, FEEDBACK_TAGS, MAX_TAGS, contextText, plainly, Unanswered, Unavailable, readPictures, MAX_PICTURE } from '../src/reports.ts';
 import { cropFor } from '../../web/capture.ts';
 import { BadInput } from '../src/admin.ts';
 import { KINDS, TAGS, MAX_TAGS as WEB_MAX_TAGS, cleanTag } from '../../web/issue.ts';
@@ -137,7 +137,7 @@ test('pictures: kept, shown in the issue beside their pick, and gone again if Gi
   assert.equal(rows.get(first).issue, 9);
   assert.equal((await r.picture(second))!.data.length, 60);
   assert.equal(await r.picture('../etc/passwd'), null);
-  status = 500;
+  status = 422;
   await assert.rejects(r.feedback({}, input), Unavailable);
   assert.equal(rows.size, 2, 'the refused issue left no pictures behind');
   // The second picture cannot be saved: the first goes too, and nothing is filed (#385).
@@ -145,6 +145,53 @@ test('pictures: kept, shown in the issue beside their pick, and gone again if Gi
   const half = { query: async (sql: string, args: any) => { if (/^INSERT/.test(sql) && ++saved === 2) throw new Error('disk full'); return db.query(sql, args); } };
   await assert.rejects(createReports(half as any, { token: 't', repo: 'o/r', site: 'https://site.example', fetchFn, log: () => {} }).feedback({}, input), /disk full/);
   assert.deepEqual([rows.size, body], [2, undefined]);
+});
+
+test('an answer of GitHub that is lost files no second issue and keeps the pictures of the first (#492)', async () => {
+  const pictures = new Map<string, { type: string; data: Buffer; issue: number | null }>();
+  let down = false;
+  const db = { query: async (sql: string, args: any) => {
+    if (/^INSERT/.test(sql)) pictures.set(args[0], { type: args[1], data: args[2], issue: null });
+    else if (/^UPDATE/.test(sql)) { if (down) throw new Error('database away'); for (const id of args[0]) pictures.get(id)!.issue = args[1]; }
+    else if (/^DELETE.*ANY/.test(sql)) for (const id of args[0]) pictures.delete(id);
+    else if (/^SELECT/.test(sql)) return { rows: pictures.has(args[0]) ? [pictures.get(args[0])] : [] };
+    return { rows: [] };
+  } };
+  const issues: { number: number; html_url: string; body: string }[] = [], asked: string[] = [];
+  let mode: 'lost' | 'late' | 'ok' | 'away' = 'lost';
+  const fetchFn = (async (url: string, init: RequestInit = {}) => {
+    asked.push(`${init.method ?? 'GET'} ${url}`);
+    if (mode === 'away') throw new Error('no connection');
+    if (!init.method) return new Response(JSON.stringify(issues));
+    const number = issues.length + 1;
+    issues.push({ number, html_url: `https://github.com/o/r/issues/${number}`, body: JSON.parse(String(init.body)).body });
+    if (mode === 'lost') throw new Error('timeout');
+    return mode === 'late' ? new Response('', { status: 502 }) : new Response(JSON.stringify(issues.at(-1)), { status: 201 });
+  }) as typeof fetch;
+  const make = () => createReports(db as any, { token: 't', repo: 'o/r', site: 'https://site.example', fetchFn, log: () => {} });
+  const r = make(), me = { userId: 1 };
+  for (const how of ['lost', 'late'] as const) {
+    mode = how;
+    issues.length = 0; pictures.clear();
+    const input = { title: 'Boxes overlap', pictures: [asUrl(webp())], ref: crypto.randomUUID() };
+    await assert.rejects(r.feedback(me, input), Unanswered);
+    const shown = /issue-pictures\/([0-9a-f]{32})/.exec(issues[0].body)![1];
+    assert.ok(await make().picture(shown), 'the picture the issue shows is there');
+    // GitHub cannot be asked: nothing is filed blindly.
+    mode = 'away'; asked.length = 0;
+    await assert.rejects(r.feedback(me, { ...input, again: true }), Unanswered);
+    assert.ok(asked.every((x) => x.startsWith('GET')), asked.join());
+    mode = 'ok';
+    assert.deepEqual(await r.feedback(me, { ...input, again: true }), { issue: { number: 1, url: 'https://github.com/o/r/issues/1' }, already: true });
+    assert.deepEqual([issues.length, pictures.size], [1, 1]);
+    // Another draft is another issue, and so is someone else's with the same id.
+    await r.feedback({ userId: 2 }, { ...input, again: true });
+    await r.feedback(me, { ...input, ref: crypto.randomUUID() });
+    assert.equal(issues.length, 3);
+  }
+  // The database fails after GitHub said yes: the issue is there, and that is the answer.
+  down = true;
+  assert.equal((await r.feedback(me, { title: 'Boxes overlap', pictures: [asUrl(webp())] })).issue.number, 4);
 });
 
 test('a picture keeps what is around the pick, inside the window, whatever its size (#287)', () => {

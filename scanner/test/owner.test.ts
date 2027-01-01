@@ -17,7 +17,7 @@ import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { EventEmitter } from 'node:events';
 import { createServer, health, readJson } from '../src/server.ts';
-import { createAuth, rateLimiter, readCookie, sessionCookie } from '../src/auth.ts';
+import { createAuth, KEEP_MINUTES, resendMailer, rateLimiter, readCookie, sessionCookie } from '../src/auth.ts';
 import { createAdmin, newCompanyRecord, slug, cleanLabel, BadInput } from '../src/admin.ts';
 import type { Admin } from '../src/admin.ts';
 import type { BoardEntry, Pool, SeedCompany, JobBoards } from '../src/types.ts';
@@ -190,12 +190,12 @@ test('every address gets the same reply; only the owner gets a code', { skip }, 
   await new Promise((r) => setImmediate(r));
   assert.equal(mail.length, 1);
   assert.equal(mail[0].to, 'owner@example.test');
-  assert.match(mail[0].code, /^\d{6}$/);
+  assert.match(mail[0].code, /^\d{12}$/);
   const { rows } = await db.query('SELECT code_hash FROM login_codes');
   assert.ok(rows.every((r) => !r.code_hash.includes(mail[0].code)), 'codes are stored hashed');
 });
 
-test('a code works once; five wrong tries cancel it', { skip }, async () => {
+test('a code works once; wrong tries do not cancel it (#449)', { skip }, async () => {
   await call('POST', '/api/auth/request', { body: { email: OWNER } });
   const second = lastCode();
   assert.equal((await call('POST', '/api/auth/verify', { body: { email: 'someone@else.test', code: second } })).status, 400, 'wrong address');
@@ -207,15 +207,15 @@ test('a code works once; five wrong tries cancel it', { skip }, async () => {
 
   await call('POST', '/api/auth/request', { body: { email: OWNER } });
   const third = lastCode();
-  const wrong = String((Number(third) + 1) % 1_000_000).padStart(6, '0');
-  for (let i = 0; i < 5; i++) assert.equal((await call('POST', '/api/auth/verify', { body: { email: OWNER, code: wrong } })).status, 400);
-  assert.equal((await call('POST', '/api/auth/verify', { body: { email: OWNER, code: third } })).status, 400, 'cancelled after five wrong tries');
+  for (let i = 0; i < 20; i++) assert.equal(await tryCode(wrongFor(third)), 400);
+  assert.equal(await tryCode(third.slice(0, 6)), 400, 'a part of it is not enough');
+  assert.equal(await tryCode(` ${third.slice(0, 4)} ${third.slice(4, 8)}-${third.slice(8)} `), 200, 'and it may be typed in groups');
 });
 
 const ago = (min: number) => db.query(`UPDATE login_codes SET created_at = created_at - make_interval(mins => $1), sent_at = sent_at - make_interval(mins => $1), expires_at = expires_at - make_interval(mins => $1)`, [min]);
 const ask = async () => { await call('POST', '/api/auth/request', { body: { email: OWNER } }); await new Promise((r) => setImmediate(r)); };
 const tryCode = async (code: string) => (await call('POST', '/api/auth/verify', { body: { email: OWNER, code } })).status;
-const wrongFor = (code: string) => String((Number(code) + 1) % 1_000_000).padStart(6, '0');
+const wrongFor = (code: string) => String((Number(code) + 1) % 1e12).padStart(12, '0');
 
 test('codes expire', { skip }, async () => {
   await db.query('DELETE FROM login_codes');
@@ -231,7 +231,8 @@ test('asking again and again cannot keep the owner out, or flood their inbox (#2
   for (let min = 0; min < 60; min++) {
     for (let i = 0; i < 3; i++) await ask();
     const { rows: [{ live }] } = await db.query('SELECT count(*)::int AS live FROM login_codes WHERE used_at IS NULL AND cancelled_at IS NULL AND expires_at > now()');
-    assert.equal(live, 1, `a code works at minute ${min}`);
+    // Two while a new one has been sent and the old one has its last minutes (#449).
+    assert.ok(live === 1 || live === 2, `${live} codes work at minute ${min}`);
     await ago(1);
   }
   assert.ok(mail.length <= 12, `${mail.length} emails in an hour`);
@@ -255,33 +256,78 @@ test('a code that still works is sent again, not replaced (#275)', { skip }, asy
   assert.equal(mail.length, 3);
 });
 
-test('a server that restarted replaces the code it can no longer send again', { skip }, async () => {
+/** An auth of its own, whose emails land in `sent` once they are on their way. */
+function another(fails = false) {
+  const sent: string[] = [], opts = { fails };
+  const auth = createAuth(db, { ownerEmail: OWNER, mailer: async (m) => { if (opts.fails) throw new Error('no mail today'); sent.push(m.code); }, log: () => {} });
+  return { sent, opts, ask: async () => { const r = await auth.requestCode(OWNER); await r.delivery; return r; }, enter: async (code: string) => !!await auth.verifyCode(OWNER, code) };
+}
+
+test('a server that restarted sends a new code, and the one in the inbox still works (#449)', { skip }, async () => {
+  for (const which of [0, 1]) {
+    await db.query('DELETE FROM login_codes');
+    const before = another(), after = another();
+    await before.ask();
+    await ago(2);
+    await after.ask();
+    assert.equal(after.sent.length, 1);
+    assert.equal(await after.enter([before.sent[0], after.sent[0]][which]), true);
+    assert.equal(await after.enter([after.sent[0], before.sent[0]][which]), false, 'a sign-in uses up both');
+  }
+  // Two servers side by side, asked in turn, share the two emails.
   await db.query('DELETE FROM login_codes');
-  await ask();
-  await ago(2);
-  const sent: string[] = [], restarted = createAuth(db, { ownerEmail: OWNER, mailer: async (m) => { sent.push(m.code); }, log: () => {} });
-  await (await restarted.requestCode(OWNER)).delivery;
-  assert.equal(sent.length, 1);
-  assert.equal(await tryCode(sent[0]), 200);
+  const a = another(), b = another();
+  for (let i = 0; i < 4; i++) { await (i % 2 ? b : a).ask(); await ago(1); }
+  assert.equal(a.sent.length + b.sent.length, 2);
 });
 
-test('codes used up by wrong tries make the next one wait, never over 15 minutes (#275)', { skip }, async () => {
+test('an email that could not be sent does not count: asking again sends the code (#449)', { skip }, async () => {
   await db.query('DELETE FROM login_codes');
-  mail.length = 0;
-  let tries = 0;
-  for (let min = 0; min < 180; min++) {
-    const n = mail.length;
-    await ask();
-    if (mail.length > n) for (let i = 0; i < 5; i++) { assert.equal(await tryCode(wrongFor(lastCode())), 400); tries++; }
-    if (min === 59) assert.ok(tries <= 35, `${tries} guesses in the first hour`);
+  const s = another(true);
+  for (let i = 0; i < 5; i++) { await s.ask(); await ago(1); }
+  s.opts.fails = false;
+  await s.ask();
+  assert.equal(s.sent.length, 1);
+  assert.equal(await s.enter(s.sent[0]), true);
+});
+
+test('codes of the version before, 6 digits long, are neither taken nor waited for (#449)', { skip }, async () => {
+  await db.query('DELETE FROM login_codes');
+  await db.query(`INSERT INTO login_codes (salt, code_hash, expires_at) VALUES ('s', $1, now() + interval '10 minutes')`, [crypto.createHash('sha256').update('s123456').digest('hex')]);
+  const s = another();
+  assert.equal(await s.enter('123456'), false);
+  assert.equal((await s.ask()).sent, true);
+  assert.equal(await s.enter(s.sent[0]), true);
+});
+
+test('someone asks and guesses every minute for a day: the owner can sign in at any time (#449)', { skip }, async () => {
+  await db.query('DELETE FROM login_codes');
+  const s = another();
+  const newest: string[] = []; // the newest email's code, by minute
+  for (let min = 0; min < 24 * 60; min++) {
+    await s.ask();
+    for (let i = 0; i < 6; i++) assert.equal(await s.enter(wrongFor(s.sent.at(-1)!)), false);
+    newest.push(s.sent.at(-1)!);
+    // The owner asks as well, mostly without getting an email, and takes up to five minutes to type the newest code.
+    await s.ask();
+    assert.equal(newest[min], s.sent.at(-1));
+    const typed = newest[Math.max(0, min - KEEP_MINUTES + 1)];
+    assert.equal(await s.enter(typed), true, `the code works at minute ${min}`);
+    await db.query('UPDATE login_codes SET used_at = NULL WHERE used_at IS NOT NULL'); // as if they had not signed in
     await ago(1);
   }
-  assert.ok(tries <= 90, `${tries} guesses in three hours`);
-  await ago(15);
-  const n = mail.length;
-  await ask();
-  assert.equal(mail.length, n + 1, 'a new code after at most 15 minutes');
-  assert.equal(await tryCode(lastCode()), 200);
+  assert.ok(s.sent.length <= 40, `${s.sent.length} emails in a day`);
+  await db.query('DELETE FROM sessions');
+});
+
+test('the email shows the code in groups and says how long it works (#449)', async () => {
+  const sent: { subject: string; text: string }[] = [], logged: string[] = [];
+  const fetchFn = (async (_: unknown, init: RequestInit) => { sent.push(JSON.parse(String(init.body))); return new Response('{}'); }) as typeof fetch;
+  await resendMailer({ apiKey: 'k', from: 'a@b.test', fetchFn })({ to: OWNER, code: '123456789012', minutes: 120 });
+  assert.equal(sent[0].subject, 'Borderless sign-in code: 1234 5678 9012');
+  assert.match(sent[0].text, /1234 5678 9012\n\nIt works once, for 2 hours\./);
+  await resendMailer({ apiKey: '', from: '', log: (m) => logged.push(m) })({ to: OWNER, code: '123456789012', minutes: 10 });
+  assert.match(logged[0], /sign-in code .*1234 5678 9012\. Works once, for 10 minutes\./);
 });
 
 test('the rate limiter holds a fixed number of keys, and drops old ones without a pass per request (#309)', () => {
@@ -294,7 +340,7 @@ test('the rate limiter holds a fixed number of keys, and drops old ones without 
   assert.equal(ok.size(), 1, 'keys whose window has passed go');
 });
 
-test('a wrong address does the same work as the owner’s, and uses up none of the tries (#308)', { skip }, async () => {
+test('a wrong address does the same work as the owner’s (#308)', { skip }, async () => {
   await db.query('DELETE FROM login_codes');
   await call('POST', '/api/auth/request', { body: { email: OWNER } });
   const queries = async (email: string, code: string) => {
@@ -303,11 +349,9 @@ test('a wrong address does the same work as the owner’s, and uses up none of t
     assert.equal(await createAuth(spy as unknown as Pool, { ownerEmail: OWNER, mailer: async () => {} }).verifyCode(email, code), null);
     return seen;
   };
-  const code = lastCode(), wrong = code === '000000' ? '111111' : '000000';
+  const code = lastCode(), wrong = wrongFor(code);
   assert.deepEqual(await queries('someone@else.test', wrong), await queries(OWNER, wrong));
-  for (let i = 0; i < 10; i++) await queries('someone@else.test', i % 2 ? code : wrong);
-  const { rows: [row] } = await db.query('SELECT attempts, cancelled_at FROM login_codes');
-  assert.deepEqual([row.attempts, row.cancelled_at], [1, null]);
+  assert.deepEqual(await queries('someone@else.test', code), await queries(OWNER, wrong), 'the right code says nothing either');
   assert.equal((await call('POST', '/api/auth/verify', { body: { email: OWNER, code } })).status, 200);
 });
 
@@ -480,6 +524,15 @@ test('a change made through one instance is seen at once by the owner on the oth
     await call('POST', '/api/admin/companies/beta/restore', { cookie: c, body: {} });
     other.closeAllConnections();
     await new Promise((ok) => other.close(ok));
+  }
+});
+
+test('the browser keeps a company’s answers for a visitor, not for someone signed in (#485)', { skip }, async () => {
+  const c = await signIn();
+  for (const p of ['/api/companies/acme', '/api/companies/acme/history']) {
+    assert.equal((await call('GET', p)).headers.get('cache-control'), 'public, max-age=300', p);
+    const mine = await call('GET', p, { cookie: c });
+    assert.deepEqual([mine.status, mine.headers.get('cache-control')], [200, 'private, no-cache'], p);
   }
 });
 

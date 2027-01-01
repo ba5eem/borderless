@@ -28,6 +28,8 @@ export interface IntelContext {
   profile: () => SomeProfile | null | undefined;
   select: (id: string) => void;
   rerender: () => void;
+  /** How public data is asked for: past the browser's own copy while the owner is signed in (#485). */
+  keptOrNot?: () => RequestInit;
   /** The Career profile view (#336), loaded when it is first opened. */
   careerView?: (rerender: () => void) => Promise<{ view(): HTMLElement; aside(onCareer: boolean): HTMLElement[] }>;
 }
@@ -50,7 +52,7 @@ export function createIntel(ctx: IntelContext) {
   let queued = false;
   // Many history and detail loads land together: one redraw for each frame.
   const rerender = () => { if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; ctx.rerender(); }); };
-  const history = createHistory({ onLoad: rerender });
+  const history = createHistory({ onLoad: rerender, keptOrNot: ctx.keptOrNot });
   const watched = (id: string) => !!ctx.mine.watch[id];
   const base = { ...ctx, rerender };
   const compare = createCompare({ ...base, history });
