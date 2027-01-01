@@ -62,7 +62,7 @@ const HELP: [say: string, does: string][] = [
 const PIECE_MS = 350, LETTERS_MS = 1500;
 
 export function createHandsFree(ctx: HandsFreeContext = {}) {
-  let on = false, showing = true, targets: Target[] = [], field: HTMLElement | null = null, lastPressed: HTMLElement | null = null;
+  let on = false, showing = true, targets: Target[] = [], field: HTMLElement | null = null, fieldName = '', lastPressed: HTMLElement | null = null;
   let asking: HTMLElement | null = null, options: { text: string; run: () => void }[] | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined, drawn = 0, ears: Recognizer | null = null, listening = false, quickEnds = 0;
 
@@ -157,13 +157,20 @@ export function createHandsFree(ctx: HandsFreeContext = {}) {
       choose(`${name}: say a number`, [...el.options].filter((o) => !o.disabled).map((o) => ({ text: o.label, run: () => { el.value = o.value; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); tell(`${name}: ${o.label}`); } })));
       return;
     }
-    if (isText(el) || el.isContentEditable) { field = el; tell(`Writing in “${name}”: say what goes there, then “done”.`); return; }
+    if (isText(el) || el.isContentEditable) { field = el; fieldName = name; tell(`Writing in “${name}”: say what goes there, then “done”.`); return; }
     el.click();
     tell(el instanceof HTMLAnchorElement && el.target === '_blank' ? `Opened “${name}” in a new tab. If none came, allow pop-ups for this site.` : `Pressed “${name}”.`);
   }
+  /** The field you chose, also after the page drew it again, as Quick apply does when it saves what you said (#470): by its id, else the only one with its name. */
+  function same(el: HTMLElement): HTMLElement | null {
+    if (el.isConnected) return el;
+    const d = front(), scopes = d ? [d] : [document, ...(ctx.roots?.() ?? [])], all = scopes.flatMap((s) => [...s.querySelectorAll<HTMLElement>('input, textarea, [contenteditable=true]')]).filter((e) => !mine(e) && e.tagName === el.tagName);
+    const hits = all.filter((e) => (el.id ? e.id === el.id : fieldName && nameOf(e) === fieldName));
+    return hits.length === 1 ? hits[0] : null;
+  }
   function write(text: string) {
-    const el = field!;
-    if (!el.isConnected) { field = null; tell('That field is gone. Choose one again.'); return; }
+    const el = field = same(field!);
+    if (!el) { tell('That field is gone. Choose one again.'); return; }
     if (isText(el)) {
       if (el.readOnly || el.disabled) { tell('That field cannot be changed.'); return; }
       el.value = el instanceof HTMLTextAreaElement && el.value ? `${el.value.trimEnd()} ${text}` : text;
@@ -209,7 +216,8 @@ export function createHandsFree(ctx: HandsFreeContext = {}) {
         return tell(`Scrolled ${c.to === 'top' || c.to === 'bottom' ? `to the ${c.to}` : c.to}.`);
       }
       case 'type': {
-        if (!field?.isConnected) { const only = targets.filter((t) => isText(t.el)); if (only.length !== 1) return tell('Choose a field first: say its number.'); field = only[0].el; }
+        field &&= same(field);
+        if (!field) { const only = targets.filter((t) => isText(t.el)); if (only.length !== 1) return tell('Choose a field first: say its number.'); field = only[0].el; fieldName = only[0].name; }
         return write(c.text);
       }
       case 'done': field = null; return tell('Done. Say a number or a name.');

@@ -41,6 +41,39 @@ test('skills that are not in your résumé are taken out, and other new claims a
   for (const re of [/number 35/, /employer “Initech”/, /job title “Staff Engineer”/, /Stanford/, /Kubernetes/]) assert.match(said, re);
 });
 
+const SUPPORT = `Maria Cruz
+Support specialist who maintained a help center
+Acme, 2019 - 2024
+- Trusted to answer customers; was applied to scalable Google Sheets macros
+- Wrote JavaScript snippets, to go live each week
+- Kept it's as a team, and the rest`;
+const kept = (original: string, ...items: string[]) => onlyYours(draft({ skills: [{ group: 'x', items }] }), original).resume.skills.flatMap((g) => g.items);
+
+test('a skill is yours only as a whole word, in any of the ways it is written (#468)', () => {
+  assert.deepEqual(kept(SUPPORT, 'Java', 'Go', 'Rust', 'Scala', 'R', 'C', 'SAP', 'AI', 'SAS', 'REST', 'IT'), []);
+  assert.deepEqual(kept(SUPPORT, 'JavaScript', 'JS', 'Google Sheets', 'Customers'), ['JavaScript', 'JS', 'Google Sheets', 'Customers']);
+  const all = ['React', 'ReactJS', 'React.js', 'Node', 'NodeJS', 'Node.js', 'C++', 'C#', '.NET', 'CI/CD', 'CICD', 'API', 'Kubernetes', 'Postgres', 'SQL', 'HTML/CSS', 'Python', 'CI/CD (GitHub Actions)', 'Machine Learning', 'Frontend', 'Google Tag Manager', 'Go', 'R'];
+  const own = `Built APIs with React.js, NodeJS, C++ and C# on .NET. CI/CD in GitHub Actions. K8s, PostgreSQL.
+HTML5 and CSS3, Python3, ML. Front-end work with Google Tag
+Manager. Services in Go, statistics in R.`;
+  assert.deepEqual(kept(own, ...all), all);
+  assert.deepEqual(kept(own, 'C', 'Java', 'Next.js', 'Nest', 'Rust', 'Kotlin'), []);
+  assert.deepEqual(kept('skills: react, go, docker, node', 'React', 'Go', 'Docker', 'Node.js'), ['React', 'Go', 'Docker', 'Node.js'], 'a list written small');
+  // Initials, grades, other words with a capital, and an address.
+  assert.deepEqual(kept('Maria C. Reyes, maria@work.net\nHepatitis C study. R&D and Go-to-market. React quickly to incidents. Canvas.', 'C', 'R', 'Go', 'React', 'Canva', '.NET'), []);
+});
+
+test('a skill or credential your résumés do not have is named wherever the draft says it, and ordinary rewording is not (#468)', () => {
+  const said = (over: Partial<ResumeParts>, posting = '') => notInResume({ ...draft({ name: 'Maria Cruz', headline: 'Support specialist', summary: '', experience: [], skills: [], education: [] }), ...over }, SUPPORT, posting);
+  assert.deepEqual(said({ headline: 'Certified SAP Solutions Architect' }), ['“Certified SAP Solutions Architect” in the headline']);
+  assert.deepEqual(said({ summary: 'Certified SAP architect who knows Scala and GraphQL.' }), ['the skill GraphQL', '“Certified SAP” in the summary', '“Scala” in the summary']);
+  assert.deepEqual(said({ experience: [{ role: '', company: 'Acme', location: '', dates: '2019 - 2024', bullets: ['Automated replies in Zapier.'] }] }), ['“Zapier” in “Automated replies in Zapier.”']);
+  // Not taken out of a list you typed yourself, so named there.
+  assert.deepEqual(said({ skills: [{ group: 'Tools', items: ['SAP', 'JavaScript'] }] }), ['the skill SAP']);
+  assert.deepEqual(said({ headline: 'Experienced support specialist', summary: 'Specialist with five years of support. Improved how customers get answers in Google Sheets and with JS, in May and since.' }), []);
+  assert.match(said({ experience: [{ role: 'Specialist', company: 'Help', location: '', dates: '', bullets: [] }, { role: '', company: 'Team', location: '', dates: '', bullets: [] }, { role: '', company: 'Scala', location: '', dates: '', bullets: [] }] }).join('; '), /employer “Scala”/);
+});
+
 const OTHER = `Jordan Sample
 Umbrella Health. Senior Engineer. Mar 2020 - Present
 Ran Kafka pipelines for 40 teams.

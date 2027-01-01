@@ -5,7 +5,9 @@ import assert from 'node:assert/strict';
 import { deflateRawSync } from 'node:zlib';
 import { usualShares, yearOf, aheadList, monthsAhead } from '../../web/season.ts';
 import { prepIdeas } from '../../web/prepare.ts';
-import { textOf, docxText, unzipOne, guessKind, tidy } from '../../web/documents.ts';
+import { textOf, docxText, unzipOne, guessKind, noContact, tidy } from '../../web/documents.ts';
+import { suggestDetails } from '../../web/apply/details.ts';
+import { wordFile } from './word-file.ts';
 import { matchSkills, scanResume } from '../../web/workspace.ts';
 import { timelineModel } from '../../web/timeline.ts';
 import { validateBackup, mergeKv, summarize } from '../../web/backup.ts';
@@ -54,6 +56,22 @@ function zip(name: string, text: string, { deflate = true } = {}) {
   const end = Buffer.alloc(22); end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(1, 8); end.writeUInt16LE(1, 10); end.writeUInt32LE(46 + n.length, 12); end.writeUInt32LE(30 + n.length + data.length, 16);
   return new Uint8Array(Buffer.concat([local, n, data, cd, n, end]));
 }
+
+test('the page header and footer of a Word file are read: the header first, and nothing twice (#469)', async () => {
+  const read = (x: Parameters<typeof wordFile>[0]) => textOf('cv.docx', wordFile(x).buffer), body = ['Experience', 'Support Lead, Acme, 2019 - 2024'];
+  const contact = 'maria.cruz@example.org | +63 917 555 0100 | linkedin.com/in/mariacruz';
+  const text = await read({ body, header: { default: ['Maria Cruz', contact] }, footer: { default: ['References on request', 'Page 1 of 2', '2'] } });
+  assert.equal(text, `Maria Cruz\n${contact}\nExperience\nSupport Lead, Acme, 2019 - 2024\nReferences on request`);
+  assert.deepEqual(suggestDetails({}, [{ name: 'cv.docx', text }], null).values, { firstName: 'Maria', lastName: 'Cruz', email: 'maria.cruz@example.org', phone: '+63 917 555 0100', linkedin: 'linkedin.com/in/mariacruz' });
+  // The same on a first page and the others, and again at the top of the page or in the footer: once.
+  assert.equal(await read({ body: ['Maria Cruz', ...body], titlePage: true, header: { default: ['Maria Cruz'], first: ['Maria Cruz', contact] }, footer: { default: [contact] } }), `Maria Cruz\n${contact}\nExperience\nSupport Lead, Acme, 2019 - 2024`);
+  // What Word keeps but shows on no page is not in it.
+  assert.equal(await read({ body, header: { first: ['Old Name'], even: ['Old Name'], default: ['Maria Cruz'] } }), 'Maria Cruz\nExperience\nSupport Lead, Acme, 2019 - 2024');
+  // A text box is in the file twice, the second time for old versions of Word.
+  const box = '<w:p><w:r><w:t>Maria Cruz</w:t></w:r></w:p>';
+  assert.equal(await read({ body: ['Experience'], header: { default: `<w:p><mc:AlternateContent><mc:Choice>${box}</mc:Choice><mc:Fallback>${box}</mc:Fallback></mc:AlternateContent></w:p>` } }), 'Maria Cruz\nExperience');
+  assert.deepEqual([text, 'Experience\nAcme, 2019 - 2024', 'Call (415) 555-2671', 'me@x.org'].map(noContact), [false, true, false, false]);
+});
 
 test('text comes out of Word and text files; a PDF or a broken file gives none', async () => {
   const xml = '<w:document><w:body><w:p><w:r><w:t>Jo &amp; Co</w:t></w:r></w:p><w:p><w:pPr><w:numPr><w:ilvl w:val="0"/></w:numPr></w:pPr><w:r><w:t xml:space="preserve">Built </w:t></w:r><w:r><w:t>APIs &#8212; fast</w:t></w:r></w:p></w:body></w:document>';

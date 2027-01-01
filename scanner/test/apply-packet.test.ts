@@ -85,6 +85,9 @@ test('the packet holds what you approved and is yours or written from your files
   assert.equal(isPacket(JSON.parse(JSON.stringify(p))), true, 'the extension takes what the page makes');
   // What was read from your own résumé was in front of you when you approved it, so it goes in too (#430).
   assert.deepEqual(packetOf(prepared(), [filled(f.first, 'Ana', 'found')], true, {})!.fields.map((x) => x.value), ['Ana']);
+  // A box you emptied on purpose is not filled, and said to be so (#467).
+  const held = packetOf(prepared(), [{ ...filled(f.pay, null, 'missing'), held: '90k' }], true, {})!;
+  assert.deepEqual([held.fields, held.left], [[], ['Salary expectations (you left it empty)']]);
   // Not approved, or approved and since changed: nothing to hand over.
   assert.equal(packetOf(prepared(), all, false, { cv: CV }), null);
   // A file that is not in this browser any more, or too large to carry, is left for you to attach.

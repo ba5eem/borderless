@@ -5,17 +5,20 @@
 // at most three times, until the score is 90. The result is a file to check, download (Word or PDF) and send.
 //
 // Everything in it must already be in one of your résumés. Code checks that too, not only the prompt: a
-// skill you do not list is taken out, and numbers, employers or schools that are new are pointed
-// out. When a posting asks for things you have not done, 90 is out of reach, and the box says so.
+// skill you do not list is taken out, and numbers, employers, schools, skills or credentials that are new
+// are pointed out. When a posting asks for things you have not done, 90 is out of reach, and the box says so.
 
+import { NO_CONTACT, noContact } from './documents.ts';
 import { trackRecord, recordFor, verdictFor, kindOf, bulletsOf } from './bullets.ts';
 import { answerFor, confirmedText, keyOf, CONFIRMED } from './career.ts';
 import { h, usd, fmtDay } from './dom.ts';
+import { capitalNouns, mentions, unnamed } from './mentions.ts';
 import { paperBox } from './paper.ts';
 import { discCard } from './disc-ui.ts';
 import { jobKey } from './tracker.ts';
 import { matchSkills } from './workspace.ts';
 import { resumeDocx, resumeText, textDocx, DOCX } from './resume-file.ts';
+import { SKILL_BY_KEY, skillsIn } from './skillwords.ts';
 import { toast } from './issue.ts';
 import { redact } from './redact.ts';
 import { activeProvider, aiName, isClaude, modelFor, priceOf, sentTo } from './llm/providers.ts';
@@ -103,9 +106,9 @@ export function roughCost(ai: Pick<typeof import('./claude.ts'), 'estimate' | 'S
 
 /** Takes out empty parts, what you have not done, and skills your résumé does not mention. → { resume, dropped } Pure. */
 export function onlyYours(r: Partial<ResumeParts>, original: string): { dropped: string[]; resume: ResumeParts } {
-  const has = squash(original), dropped: string[] = [], t = (v: unknown) => String(v ?? '').trim(), list = (xs: string[] | null | undefined) => (xs ?? []).map(t).filter(Boolean);
+  const has = mentions(original), dropped: string[] = [], t = (v: unknown) => String(v ?? '').trim(), list = (xs: string[] | null | undefined) => (xs ?? []).map(t).filter(Boolean);
   const own = (v: unknown) => noDenials(t(v), t(r.name)).text, lines = (xs: string[] | null | undefined) => list(xs).map(own).filter(Boolean);
-  const skills = (r.skills ?? []).map((g) => ({ group: t(g.group), items: list(g.items).filter((s) => { const ok = has.includes(squash(s)); if (!ok) dropped.push(s); return ok; }) })).filter((g) => g.items.length);
+  const skills = (r.skills ?? []).map((g) => ({ group: t(g.group), items: list(g.items).filter((s) => { const ok = has(s); if (!ok) dropped.push(s); return ok; }) })).filter((g) => g.items.length);
   return { dropped, resume: {
     name: t(r.name), headline: own(r.headline), contact: list(r.contact), summary: own(r.summary), skills, education: list(r.education),
     experience: (r.experience ?? []).map((e) => ({ role: t(e.role), company: t(e.company), location: t(e.location), dates: t(e.dates), bullets: lines(e.bullets) })),
@@ -113,14 +116,15 @@ export function onlyYours(r: Partial<ResumeParts>, original: string): { dropped:
   } };
 }
 /**
- * What a draft says that your résumés do not: numbers, employers, titles, schools and known skills.
+ * What a draft says that your résumés do not: numbers, employers, titles, schools, every skill in its list, and the
+ * names and credentials in its headline, summary and lines (#468).
  * With several résumés (texts), also a title or dates put with an employer that no single one of
  * them puts together. Pure.
  */
 export function notInResume(r: ResumeParts, original: string, posting = '', texts = [original]): string[] {
-  const has = squash(original), nums = new Set(numbers(original)), out: string[] = [], text = resumeText(r);
+  const has = squash(original), names = mentions(original), nums = new Set(numbers(original)), out: string[] = [], text = resumeText(r);
   for (const n of new Set(numbers(text))) if (!nums.has(n)) out.push(`the number ${n}`);
-  for (const e of r.experience) for (const [k, v] of [['employer', e.company], ['job title', e.role]]) if (v && !has.includes(squash(v))) out.push(`the ${k} “${v}”`);
+  for (const e of r.experience) for (const [k, v] of [['employer', e.company], ['job title', e.role]]) if (v && (!has.includes(squash(v)) || (!/\s/.test(v) && !names(v)))) out.push(`the ${k} “${v}”`);
   if (texts.length > 1) {
     const each = texts.map((t) => ({ has: squash(t), nums: new Set(numbers(t)) }));
     for (const e of r.experience) {
@@ -131,9 +135,17 @@ export function notInResume(r: ResumeParts, original: string, posting = '', text
       if (years.every((n) => nums.has(n)) && !at.some((t) => years.every((n) => t.nums.has(n)))) out.push(`the dates “${e.dates}” at “${e.company}”`);
     }
   }
-  for (const s of r.education) for (const w of s.match(/\p{Lu}[\p{L}]{3,}/gu) ?? []) if (!has.includes(squash(w))) { out.push(`“${w}” in “${s}”`); break; }
+  for (const s of r.education) for (const w of s.match(/\p{Lu}[\p{L}]{3,}/gu) ?? []) if (!names(w)) { out.push(`“${w}” in “${s}”`); break; }
+  // Known skills: any tool, language or certificate; a practice ("customer support") only where the posting asks for it, since it has many wordings.
   const before = new Set(matchSkills({ posting, resume: original }).rows.filter((x) => !x.have).map((x) => x.key));
-  for (const x of matchSkills({ posting, resume: text }).rows) if (x.have && before.has(x.key)) out.push(`the skill ${x.label}`);
+  const fresh = [...matchSkills({ posting, resume: text }).rows.filter((x) => x.have && before.has(x.key)), ...matchSkills({ posting: text, resume: original }).rows.filter((x) => !x.have && SKILL_BY_KEY.get(x.key)!.kind !== 'skill')].filter((x) => !names(x.label));
+  const skills = new Map(fresh.map((x) => [x.key, x.label])), named = (s: string) => skillsIn('', s).some(([k]) => skills.has(k)) || [...skills.values()].includes(s);
+  out.push(...[...skills.values()].map((l) => `the skill ${l}`), ...new Set(r.skills.flatMap((g) => g.items).filter((s) => !names(s) && !named(s)).map((s) => `the skill ${s}`)));
+  const nouns = capitalNouns(original), said = new Set<string>();
+  const look = (t: string, where: string, headline = false) => { for (const w of unnamed(t, names, { headline, nouns })) if (!named(w) && !said.has(w)) { said.add(w); out.push(`“${w}” in ${where}`); } };
+  look(r.headline, 'the headline', true);
+  look(r.summary, 'the summary');
+  for (const b of [...r.experience.flatMap((e) => e.bullets), ...r.other.flatMap((s) => s.items)]) look(b, `“${b.length > 60 ? `${b.slice(0, 57).trim()}…` : b}”`);
   return out;
 }
 
@@ -398,6 +410,7 @@ export function createCustomize(ctx: CustomizeContext) {
     return h('div', { class: 'cz-need cz-sends', role: 'group', 'aria-label': 'What is sent', tabindex: '-1' },
       names.length ? h('p', null, h('strong', null, local ? `${aiName()} reads these on your own computer: ` : `Sent to ${sentTo()} with your own key: `), names.join(', '), `. With ${also.join(also.length > 2 ? ', ' : ' and ')}.`) : null,
       scans.length ? h('p', null, h('strong', null, 'Sent to Anthropic with your Claude key, to be read first: '), scans.map((d) => d.name).join(', '), `. No words could be read from ${scans.length === 1 ? 'this PDF' : 'these PDFs'} here; reading one costs well under a cent, once.`, names.length ? null : ` Its text and the posting then go to ${local ? aiName() + ' on your own computer' : sentTo()}.`) : null,
+      names.length && resumes.every((x) => noContact(x.text)) ? h('p', { class: 'mut' }, `${names.length === 1 ? NO_CONTACT.replace('its text', 'your résumé') : NO_CONTACT.replace('its text', 'your résumés')} The one made from ${names.length === 1 ? 'it' : 'them'} will have none either: add them in 📄 Résumés & letters first.`) : null,
       left.length ? h('p', { class: 'mut' }, `Too much to send at once, so left out: ${left.join(', ')}.`) : null,
       h('p', { class: 'mut hint' }, 'Nothing is sent until you press the button, and nothing of it goes to Borderless. ', h('span', { class: 'cz-est' })));
   }

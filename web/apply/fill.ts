@@ -13,7 +13,7 @@
 // happens here is a suggestion, and only where the country you named is the one the role names.
 
 import { countryLabel, countryNames } from '../seeker.ts';
-import { countriesOf, qKey } from './details.ts';
+import { LINK_NAME, countriesOf, isLink, qKey } from './details.ts';
 import type { ApplyForm, Doc, FormField, Job } from '../types.ts';
 import type { Details, Prepared, SavedAnswer } from './types.ts';
 
@@ -21,7 +21,7 @@ export type From = 'verified' | 'found' | 'generated' | 'inferred' | 'missing' |
 export type Kind = 'first' | 'last' | 'full' | 'preferred' | 'email' | 'phone' | 'location' | 'country' | 'linkedin' | 'github' | 'website' | 'company'
   | 'salary' | 'notice' | 'relocate' | 'sponsorship' | 'workauth' | 'resume' | 'cover' | 'file' | 'consent' | 'voluntary' | 'question';
 /** One field with what goes into it. For a file, `value` is its name and `doc` its id in Résumés & letters. */
-export interface Filled { field: FormField; kind: Kind; value: string | string[] | null; doc?: string; from: From; why: string }
+export interface Filled { field: FormField; kind: Kind; value: string | string[] | null; doc?: string; from: From; why: string; /** You emptied the box for this application: what would be in it otherwise. */ held?: string | string[] }
 export interface FillContext {
   details: Partial<Details>;
   /** Which of them were read from your résumé or profile, and where. */
@@ -49,13 +49,12 @@ const BY_NAME: [RegExp, Kind][] = [
   [/^urls\[linkedin\]$/i, 'linkedin'], [/^urls\[github\]$/i, 'github'], [/^urls\[(portfolio|other|website)\]$/i, 'website'],
 ];
 // The narrow ones first: "Will you require sponsorship in your current location?" is about sponsorship, not about a location.
+const SPONSOR = /sponsor|work permit|immigration permission|\bvisa\b/i, AUTH = /(authori[sz]ed|eligible|entitled|permitted|legally able|legal right|the right) to work|work authori[sz]ation/i;
+/** "Do you require work authorization?" asks what "Do you need sponsorship?" asks, not whether you have it (#482). */
+const NEEDS_AUTH = /\b(require|need)s?\b[^.?]{0,40}\b(work authori[sz]ation|authori[sz]ation to work)/i;
 const BY_LABEL: [RegExp, Kind][] = [
-  [/sponsor|work permit|immigration permission|\bvisa\b/i, 'sponsorship'],
-  [/(authori[sz]ed|eligible|entitled|permitted|legally able|legal right|the right) to work|work authori[sz]ation/i, 'workauth'],
+  [SPONSOR, 'sponsorship'], [NEEDS_AUTH, 'sponsorship'], [AUTH, 'workauth'],
   [/relocat/i, 'relocate'],
-  [/salary|compensation expectation|(expected|desired) (compensation|pay)|pay expectation/i, 'salary'],
-  [/notice period|when (can|could) you start|start date|earliest .*start/i, 'notice'],
-  [/linkedin/i, 'linkedin'], [/github/i, 'github'], [/portfolio|website/i, 'website'],
   [/^(legal )?first name|^given name/i, 'first'], [/^(legal )?last name|^family name|^surname/i, 'last'],
   [/preferred (first )?name|name (you|you'd|you would) (prefer|like)|what should we call you/i, 'preferred'],
   [/^(full |legal |your )?name$/i, 'full'],
@@ -64,7 +63,23 @@ const BY_LABEL: [RegExp, Kind][] = [
   [/country (of|where) .*(resid|live|based)|country (do )?you (currently )?(live|reside)|^(current )?country$|country of residence/i, 'country'],
   [/^(current )?(location|city)\b|where are you (currently )?(based|located)/i, 'location'],
 ];
-/** Kinds that only a box you type into can be, and kinds that only a choice can be. */
+// Links, pay and notice only where the whole label names that field (#451): "How did you hear about us? (LinkedIn, a friend)"
+// and "Describe your experience with GitHub Actions" are questions, and a link there is no answer. Every word of the label must be one of these.
+const words = (s: string) => new Set(s.split(' '));
+const ASKS = 'your my the a to of for in please provide enter share add include paste give us optional required';
+const LINK = words(`${ASKS} or link links url urls address profile profiles page account public personal professional online other web site blog linkedin github gitlab portfolio website websites`);
+const PAY = words(`${ASKS} salary compensation pay remuneration expected desired target expectation expectations requirement requirements range annual yearly base gross total per year currency usd eur gbp`);
+const NOTICE = /^(?:(?:your |current )?notice period(?: (?:required|length))?|when (?:can|could) you start(?: work(?:ing)?)?(?: with us| (?:in )?(?:this|the) (?:role|job|position))?|(?:your )?(?:(?:earliest|desired|preferred|possible|available|expected|anticipated|potential) )*start date|(?:your )?earliest (?:possible |available )?(?:date )?(?:you (?:can|could) )?start)$/;
+function fieldOf(label: string): Kind | null {
+  // What is in brackets explains or lists examples; it does not name the field.
+  const plain = label.toLowerCase().replace(/\([^)]*\)|\[[^\]]*\]/g, ' ').replace(/linked[ -]in\b/g, 'linkedin').replace(/git hub\b/g, 'github').replace(/[^\p{L}\p{N}]+/gu, ' ').trim(), all = plain.split(' ');
+  const only = (set: Set<string>) => all.every((w) => set.has(w));
+  if (only(LINK)) for (const k of ['linkedin', 'github'] as const) if (all.includes(k)) return k;
+  if (only(LINK) && /\b(portfolio|websites?)\b/.test(plain)) return 'website';
+  if (only(PAY) && (/\bsalary\b/.test(plain) || (/\b(compensation|pay|remuneration)\b/.test(plain) && /\b(expect|desired|target|requirement)/.test(plain)))) return 'salary';
+  return NOTICE.test(plain) ? 'notice' : null;
+}
+/** Kinds that only a box of one line can be. */
 const TEXT_ONLY = new Set<Kind>(['first', 'last', 'full', 'preferred', 'email', 'phone', 'linkedin', 'github', 'website', 'company', 'salary', 'notice']);
 const CONSENT = /consent|privacy (policy|notice|statement)|\bi (agree|acknowledge|certify|confirm|understand)\b|terms (of|and)/i;
 
@@ -74,8 +89,8 @@ export function kindOf(f: FormField): Kind {
   const label = f.label.replace(/[’‘]/g, "'").trim(), typed = f.type === 'text' || f.type === 'textarea';
   if (f.type === 'file') return /cover|motivation/i.test(`${f.name} ${label}`) ? 'cover' : /resume|résumé|curriculum|\bcv\b/i.test(`${f.name} ${label}`) ? 'resume' : 'file';
   if (f.name === 'data_compliance' || (!typed && (f.options?.length ?? 0) <= 2 && CONSENT.test(label))) return 'consent';
-  const k = BY_NAME.find(([re]) => re.test(f.name))?.[1] ?? BY_LABEL.find(([re]) => re.test(label))?.[1] ?? 'question';
-  if (TEXT_ONLY.has(k) && !typed) return 'question';
+  const k = BY_NAME.find(([re]) => re.test(f.name))?.[1] ?? BY_LABEL.find(([re]) => re.test(label))?.[1] ?? fieldOf(label) ?? 'question';
+  if (TEXT_ONLY.has(k) && f.type !== 'text') return 'question';
   return k;
 }
 
@@ -108,9 +123,8 @@ function fromDetails(f: FormField, kind: Kind, d: Partial<Details>): string | nu
     case 'preferred': return text(d.preferredName);
     case 'email': return text(d.email);
     case 'phone': return text(d.phone);
-    case 'linkedin': return text(d.linkedin);
-    case 'github': return text(d.github);
-    case 'website': return text(d.website);
+    // One that is no such link was saved there by mistake, and is not an answer (#451).
+    case 'linkedin': case 'github': case 'website': return isLink(kind, d[kind]) ? text(d[kind]) : null;
     case 'company': return text(d.company);
     case 'salary': return text(d.salary);
     case 'notice': return text(d.notice);
@@ -128,10 +142,24 @@ export const DETAIL_OF: Partial<Record<Kind, Exclude<keyof Details, 'relocate'>>
 /** What an answer typed into a form says for your details that are still empty (#429, #430). Pure. */
 export function learned(kind: Kind, value: string | string[], have: Partial<Details>): Partial<Details> {
   const v = Array.isArray(value) ? '' : value.replace(/\s+/g, ' ').trim(), key = DETAIL_OF[kind];
-  if (!v) return {};
+  if (!v || ((key === 'linkedin' || key === 'github' || key === 'website') && !isLink(key, v))) return {};
   if (key) return have[key] ? {} : { [key]: v };
   const [first, ...rest] = v.split(' ');
   return kind === 'full' && rest.length && !have.firstName && !have.lastName ? { firstName: first, lastName: rest.join(' ') } : {};
+}
+
+const NOT = /\b(without|not|no|never|cannot|unless|except)\b|n['’]t\b/i;
+const NEEDS = /\b(require|requires|requiring|need|needs|needing|request|requesting)\b[^.?]*\b(sponsor\w*|visas?|permit|immigration|authori[sz]ation)\b|\b(sponsor\w*|visas?|permit)\b[^.?]*\b(required|needed|necessary)\b/i;
+const HAVE = /(authori[sz]ed|eligible|entitled|permitted|legally able) to work|\b(have|hold|possess)\b[^.?]*\b(right to work|work authori[sz]ation)/i, PARTLY = /expir|temporar|restrict|limited|pending|renew|transfer/i;
+/**
+ * The plain answer to a question about your right to work, for someone who needs no sponsorship there; null where its
+ * wording is not one of the plain ones. "Can you work here without sponsorship?" has the word and wants the other answer (#482).
+ */
+function plainAnswer(label: string, kind: Kind): 'yes' | 'no' | null {
+  const q = label.replace(/\byes\s*(?:\/|or)\s*no\b/gi, ' ');
+  if (NOT.test(q) || (SPONSOR.test(q) && AUTH.test(q.replace(NEEDS_AUTH, ' ')))) return null; // the second: a question that asks both at once cannot be answered with one word
+  if (kind === 'sponsorship') return NEEDS.test(q) ? 'no' : null;
+  return HAVE.test(q) && !PARTLY.test(q) ? 'yes' : null;
 }
 
 const SHORT = /(?<![A-Za-z])(US|USA|U\.S\.|UK|UAE)(?![A-Za-z])/g;
@@ -149,11 +177,11 @@ function names(text: string, country: string): boolean {
  */
 function suggestWork(f: FormField, kind: Kind, ctx: FillContext): { value: string; why: string } | null {
   if (!WORK.has(kind) || f.type !== 'select' || !yesNo(f)) return null;
-  // A question that asks both at once cannot be answered with one word.
-  if (BY_LABEL[0][0].test(f.label) && BY_LABEL[1][0].test(f.label)) return null;
+  const plain = plainAnswer(f.label, kind);
+  if (!plain) return null;
   const where = `${f.label} ${f.help ?? ''}`, place = String(ctx.job.location ?? '');
   const c = countriesOf(ctx.details.workIn).find((x) => names(where, x) || names(place, x));
-  const value = c ? option(f, kind === 'workauth' ? 'yes' : 'no') : null;
+  const value = c ? option(f, plain) : null;
   return value ? { value, why: `${ctx.found?.workIn ? `${ctx.found.workIn}: you should not need a visa or sponsorship in ${countryLabel(c!)}` : `You said you may work in ${countryLabel(c!)} without a visa or sponsorship`}, and this role names it. Confirm it, or change it.` } : null;
 }
 
@@ -163,13 +191,19 @@ const MISSING: Partial<Record<Kind, string>> = { question: 'Needs your answer', 
 
 /** One field with what goes into it. Pure. */
 export function fillOne(f: FormField, ctx: FillContext): Filled {
+  const answer = Object.hasOwn(ctx.given, f.name) ? ctx.given[f.name].value : null;
+  // Emptied by you: nothing you have elsewhere is put back in, here or by the extension (#467).
+  if (answer !== null && !answer.length) {
+    const { [f.name]: _, ...given } = ctx.given, x = fillOne(f, { ...ctx, given });
+    return x.value === null || x.from === 'yours' || f.type === 'file' ? x : { field: f, kind: x.kind, value: null, from: 'missing', why: 'You left it empty for this application', held: x.value };
+  }
   const kind = kindOf(f), make = (value: Filled['value'], from: From, why: string, doc?: string): Filled => ({ field: f, kind, value, from, why, ...(doc ? { doc } : {}) });
   if (kind === 'voluntary') return make(null, 'yours', 'Voluntary. Answer it on the employer’s page, or leave it. Borderless does not keep it.');
   if (kind === 'consent') return make(null, 'yours', 'Yours to give on the employer’s page.');
   if (kind === 'file') return make(null, 'yours', 'Another file, which you attach on the employer’s page.');
   if (kind === 'resume') return ctx.resume ? make(ctx.resume.name, ctx.resume.resume ? 'generated' : 'verified', ctx.resume.resume ? 'A résumé made here from your own résumés' : 'A résumé you added', ctx.resume.id) : make(null, 'missing', MISSING.resume!);
   if (kind === 'cover') return ctx.cover ? make(ctx.cover.name, ctx.cover.letter ? 'generated' : 'verified', ctx.cover.letter ? 'A letter written here for this role' : 'A letter you added', ctx.cover.id) : make(null, 'missing', MISSING.cover!);
-  const given = Object.hasOwn(ctx.given, f.name) ? fit(f, ctx.given[f.name].value) : null;
+  const given = fit(f, answer);
   if (given !== null) return make(given, 'verified', DETAIL_OF[kind] && ctx.details[DETAIL_OF[kind]] === given && !ctx.found?.[DETAIL_OF[kind]] ? 'Your answer, kept in your details too' : 'Your answer for this application');
   const mine = fit(f, fromDetails(f, kind, ctx.details));
   if (mine !== null) {
@@ -181,6 +215,7 @@ export function fillOne(f: FormField, ctx: FillContext): Filled {
   if (saved !== null) return WORK.has(kind) ? make(saved, 'inferred', 'You answered this question so before. Confirm it for this role, or change it.') : make(saved, 'verified', 'Your saved answer to this question');
   const guess = suggestWork(f, kind, ctx);
   if (guess) return make(guess.value, 'inferred', guess.why);
+  if ((kind === 'linkedin' || kind === 'github' || kind === 'website') && ctx.details[kind]) return make(null, 'missing', `Your details say “${ctx.details[kind].length > 60 ? `${ctx.details[kind].slice(0, 57).trim()}…` : ctx.details[kind]}” here, which is not ${LINK_NAME[kind]}, so it is not used. Correct it in your details`);
   const had = kind !== 'question' && !WORK.has(kind);
   return make(null, 'missing', MISSING[kind] ?? (had && (f.type === 'select' || f.type === 'multiselect') ? 'Your details do not match one of its choices: pick one' : 'Not in your application details yet'));
 }

@@ -68,6 +68,21 @@ test('it looks, then answers; the conversation only grows, and costs are counted
   assert.ok(steps.includes('query_companies'));
 });
 
+test('an answer cut short in the middle of a lookup does not break the questions after it (#484)', async () => {
+  const sent: any[] = [];
+  const client = { beta: { messages: { create: async (p: any) => {
+    sent.push(structuredClone(p.messages));
+    // The rule of the API: every lookup is followed by its result.
+    p.messages.forEach((x: any, i: number) => { for (const b of Array.isArray(x.content) ? x.content : []) if (b.type === 'tool_use' && !(Array.isArray(p.messages[i + 1]?.content) && p.messages[i + 1].content.some((c: any) => c.tool_use_id === b.id))) throw new Error(`400 messages.${i}: no tool_result for ${b.id}`); });
+    const cut = sent.length === 1;
+    return { model: 'claude-sonnet-5-5', usage: { input_tokens: 1, output_tokens: 1 }, stop_reason: cut ? 'max_tokens' : 'end_turn', content: cut ? [say('So far.'), { type: 'thinking', thinking: '', signature: 's' }, use('query_companies', {})] : [say('ok')] };
+  } } } } as unknown as AiClient;
+  const lookups = createLookups(src), first = await ask(client, { question: 'one', lookups });
+  assert.equal(first.text, 'So far. … (cut short)');
+  assert.deepEqual(first.history.at(-1), { role: 'assistant', content: [say('So far.')] });
+  assert.equal((await ask(client, { question: 'two', history: first.history, lookups })).text, 'ok');
+});
+
 test('it stops after five requests, and the last one may not look', async () => {
   const m = model([use('query_companies', {})]);
   await assert.rejects(ask(m, { question: 'loop', lookups: createLookups(src) }), (e: any) => /too many steps/.test(e.message) && e.usd > 0);
