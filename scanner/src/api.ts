@@ -17,6 +17,7 @@ import { CATEGORIES, categoriesOf } from '../../web/categories.ts';
 import { evidenceFacts } from './evidence.ts';
 import { reachKind } from '../../web/filters.ts';
 import { FACT_COLS, readFacts, type FactRow } from './facts.ts';
+import type { FormRef } from './ats/forms.ts';
 import type {
   Article, CareersPage, CareersPageText, CompanyDetail, CompanyFacts, Counts, Coverage, Day, DetailPosting, IsoTime, JobFacts, LabelList, LabelRow, NewPosting, NewPostings, NewsItem,
   OpenList, OpenRow, PostedSource, PostingBrief, PostingDetail, PostingText, Pulse, PulseCompany, ReachCounts, Startup, UsCitizen, Workplace, WorldwideLabel,
@@ -594,6 +595,14 @@ export async function postingDetail(db: Queryable, id: number | string): Promise
   await readFacts([p]);
   const { rows: events } = await db.query<PostingDetail['events'][number]>('SELECT day::text, kind, detail FROM posting_events WHERE posting_id = $1 ORDER BY id', [id]);
   return { ...p, id: Number(p.id), dept: deptOf(p.title, p.departments), events };
+}
+
+/** Where a posting's application form is: its link, its board and its id there (ats/forms.ts, #415). */
+export async function postingFormRef(db: Queryable, id: number | string): Promise<FormRef | null> {
+  const { rows: [p] } = await db.query<{ id: string; url: string; external_id: string; platform: string; token: string; closed: boolean }>(
+    `SELECT p.id, p.url, p.external_id, b.platform, b.token, p.closed_on IS NOT NULL AS closed
+       FROM postings p JOIN boards b ON b.id = p.board_id WHERE p.id = $1`, [id]);
+  return p ? { id: Number(p.id), url: p.url, externalId: p.external_id, platform: p.platform, token: p.token, closed: p.closed } : null;
 }
 
 /** Caches the Pulse payload until a newer scan finishes or a label is saved. */

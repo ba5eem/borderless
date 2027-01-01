@@ -83,8 +83,12 @@ unless the code is wrong.
       starts from (Help, `/?tour`) and that phones get Help without the tour match README.md and `web/setup.ts`.
 - [ ] **First visit.** The setup steps in `web/setup.ts` (today 4, all optional) match README.md and `web/about.html`.
       No sample employer is saved for a new visitor.
-- [ ] **Applications.** Apply only opens the posting; Mark applied (or Yes after coming back) is what marks a role
-      applied (`web/jobui.ts`, `web/applications.ts`). README.md, `web/about.html` and `web/privacy.html` say so.
+- [ ] **Applications.** Apply only opens the posting; Mark applied (or Yes after coming back, or I sent it in ⚡ Quick apply)
+      is what marks a role applied (`web/jobui.ts`, `web/applications.ts`, `web/apply/ui.ts`). README.md, `web/about.html` and `web/privacy.html` say so.
+- [ ] **Quick apply.** Borderless sends no application and no detail of a person to its server or to an employer
+      (`web/apply/`; the server only reads public forms, `scanner/src/ats/forms.ts`). What each hiring system allows is in
+      `web/apply/systems.ts` with its sources: read them again now and then, update `checked`, and keep
+      [QUICK-APPLY.md](QUICK-APPLY.md), README.md and `web/privacy.html` in step.
 - [ ] **Browser storage.** Every IndexedDB key, localStorage and sessionStorage key and cache the app writes (`grep -rn "store.put('kv'\|localStorage\|sessionStorage\|tab.set\|device.set\|keepSecret\|caches\." web/`)
       is in the table on `web/privacy.html`, and Erase everything and the export (`web/data-ui.ts`, `web/backup.ts`) still
       cover what the page says.

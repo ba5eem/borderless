@@ -16,6 +16,7 @@ import { refreshFacts } from '../src/facts.ts';
 import { createServer, clientIp, limitKey, CSP, webBuild } from '../src/server.ts';
 import { listPostings, postedOn, monthsEnding, isOpening, boardCoverage, pageCoverage } from '../src/api.ts';
 import { deptOf } from '../src/depts.ts';
+import { formAnswers, type FormRef } from '../src/ats/forms.ts';
 import type { BoardPosting, Pool } from '../src/types.ts';
 import { buildWeb } from '../../scripts/build-web.ts';
 
@@ -117,6 +118,7 @@ const url = process.env.DATABASE_URL;
 const skip = url ? false : 'DATABASE_URL not set';
 const dbName = `borderless_apitest_${process.pid}`;
 let admin: pg.Client, db: Pool, server: Server, base: string, webDir: string;
+const formReads: FormRef[] = [];
 
 const job = (id: string, extra: Partial<BoardPosting> = {}): BoardPosting => ({ externalId: id, title: `Backend Engineer ${id}`, url: `https://jobs.test/${id}`, location: 'Remote', departments: ['Engineering'], workplace: 'remote', description: `About ${id}`, postedAt: null, raw: {}, ...extra });
 const get = async (p: string, headers: Record<string, string> = {}) => {
@@ -163,7 +165,9 @@ before(async () => {
   fs.writeFileSync(path.join(webDir, 'manifest.webmanifest'), '{"name":"t"}');
   fs.mkdirSync(path.join(webDir, 'shots'));
   fs.writeFileSync(path.join(webDir, 'shots', 'a.jpg'), Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
-  server = createServer(db, { webDir, watchMs: 0 }); // the tests change the tables behind its back
+  // The employer's hiring system is not asked in a test: this stands in for it.
+  const forms = formAnswers({ readers: { greenhouse: { from: 'feed', applyUrl: (r) => r.url, read: async (r) => { formReads.push(r); return [{ name: 'first_name', label: 'First Name', type: 'text', required: true, group: 'main' }]; } } } });
+  server = createServer(db, { webDir, watchMs: 0, forms }); // the tests change the tables behind its back
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
@@ -267,6 +271,24 @@ test('postings list pages by id and a posting has its description and history', 
   for (const limit of ['1.5', '-1', 'x', '1e3']) assert.equal((await get(`/api/postings?limit=${limit}`)).status, 400, limit);
   assert.equal((await listPostings(db, { limit: 1.5 })).postings.length, 1);
   assert.equal((await get('/api/postings/999999')).status, 404);
+});
+
+test('the application form of a posting: read once from its board, and never for a closed role', { skip }, async () => {
+  const { rows } = await db.query<{ id: string; external_id: string; closed: boolean }>('SELECT id, external_id, closed_on IS NOT NULL AS closed FROM postings ORDER BY external_id');
+  const open = rows.find((r) => r.external_id === 'a')!, closed = rows.find((r) => r.closed)!;
+  const r = await get(`/api/postings/${open.id}/form`);
+  assert.equal(r.status, 200);
+  assert.deepEqual({ ...r.json, form: { ...r.json.form, readAt: null } }, { id: Number(open.id), platform: 'greenhouse', url: 'https://jobs.test/a', closed: false, why: null,
+    form: { platform: 'greenhouse', applyUrl: 'https://jobs.test/a', from: 'feed', readAt: null, fields: [{ name: 'first_name', label: 'First Name', type: 'text', required: true, group: 'main' }] } });
+  assert.match(r.headers.get('cache-control') ?? '', /public/);
+  await get(`/api/postings/${open.id}/form`);
+  assert.deepEqual(formReads.map((x) => [x.externalId, x.token, x.platform]), [['a', 'acme', 'greenhouse']]);
+  const c = await get(`/api/postings/${closed.id}/form`);
+  assert.deepEqual([c.status, c.json.form, c.json.why, c.json.closed], [200, null, 'closed', true]);
+  assert.equal(formReads.length, 1);
+  assert.equal((await get('/api/postings/999999/form')).status, 404);
+  assert.equal((await get('/api/postings/abc/form')).status, 404);
+  assert.equal((await fetch(`${base}/api/postings/${open.id}/form`, { method: 'POST' })).status, 405);
 });
 
 test('new postings: latest mark on a first visit, then open roles opened after it', { skip }, async () => {
