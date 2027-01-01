@@ -2341,3 +2341,84 @@ journey('a break: articles by the employers, and from one to the company it is f
   await aside(page).getByRole('heading', { name: 'Globex Anywhere' }).waitFor();
   clean(problems, { errors: [/503/] });
 });
+
+journey('application insights: rejections alone say something, each line says what it is, a file brings in the old ones, and an experiment waits for enough answers (#416)', async () => {
+  const text = 'Requirements\n5+ years with Node.js and PostgreSQL.\nProduction experience with Kubernetes.\nYou must be authorized to work in the United States.';
+  const day = (n: number) => new Date(Date.UTC(2026, 10, 1 + n, 12)).toISOString();
+  const jobs = Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`mine:${i}`, { key: `mine:${i}`, source: 'you', title: 'Backend Engineer', companyName: `Co ${i}`, appliedAt: day(i), outcome: 'rejected', outcomeAt: day(i + 1), prepMs: 0,
+    events: [{ type: 'submitted', at: day(i) }, { type: 'rejected', at: day(i + 1), ...(i > 5 ? { why: 'region' } : {}) }] }]));
+  const snapshots = Object.fromEntries(Object.keys(jobs).slice(0, 6).map((k) => [k, { at: day(0), text, from: 'you' }]));
+  const { page, problems } = await app({ kv: { ...RETURNING, tracker: { jobs, opens: [], browse: {}, applyFix: { at: '2026-01-01', keys: [], done: true, ordered: true } }, snapshots } });
+  const sent: string[] = [];
+  page.on('request', (r) => { if (r.method() !== 'GET') sent.push(r.url()); });
+  await page.locator('button.area', { hasText: 'Applications' }).click();
+  await page.getByRole('tab', { name: 'Insights' }).click();
+  const ins = page.locator('.ins');
+  await ins.getByRole('heading', { name: 'Application insights' }).waitFor();
+  // The funnel: eight sent, eight turned down, two of them for the region and left out of the rate.
+  assert.match(await ins.locator('.ins-funnel').first().innerText(), /Sent\s+8[\s\S]*Turned down\s+8\s+2 for your region[\s\S]*Interviews\s+0\s+0% of the 6 with an answer/);
+  assert.match(await ins.locator('.ins-stop').innerText(), /Right at the start: most rejections come within 2 days/);
+  // What an employer said comes first and is marked so; a skill gap is only possible, with what it rests on.
+  const recs = ins.locator('.ins-rec');
+  assert.match(await recs.first().innerText(), /^Employer said\s+2 employers told you: region not allowed\./);
+  const k8s = ins.locator('.ins-rec', { hasText: 'often ask for Kubernetes' });
+  assert.match(await k8s.innerText(), /^Possible[\s\S]*6 of the 6 postings read behind applications that went nowhere ask for Kubernetes[\s\S]*Low · 6 applications behind it[\s\S]*does not show that it was the reason/);
+  assert.match(await ins.locator('.ins-sec.gaps').innerText(), /Read in 6 of your 8 postings/);
+  assert.match(await ins.locator('.ins-sec.missing').innerText(), /2 of 8 applications have no posting text/);
+  if (shots) await page.screenshot({ path: path.join(shots, 'insights.png'), fullPage: true });
+  // Saying that you have it changes the advice: it is yours, and your résumé does not say so.
+  await k8s.getByRole('button', { name: 'I have used Kubernetes' }).click();
+  await ins.locator('.ins-rec', { hasText: 'You have Kubernetes, and your main résumés do not say so.' }).waitFor();
+
+  // An experiment says nothing until both sides have enough answers.
+  await ins.getByRole('button', { name: '+ Start an experiment' }).click();
+  await ins.getByLabel('What you are trying').fill('A résumé made for each role');
+  await ins.getByLabel('From which day').fill('2026-11-06');
+  await ins.getByRole('button', { name: 'Start', exact: true }).click();
+  const exp = ins.locator('.ins-exp', { hasText: 'A résumé made for each role' });
+  assert.match(await exp.innerText(), /Before\s+5\s+5\s+0\s+5\s+0\s+Since\s+3\s+1\s+0\s+3\s+0[\s\S]*Too early to compare: it needs 7 more answered since the change and 3 more answered from before it/);
+
+  // A file of earlier applications: shown first, with what could not be read, then saved as the same records.
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'bl-csv-')), 'applications.csv');
+  fs.writeFileSync(file, ['Company,Position,Date Applied,Status,Job Description,Salary', 'Umbrella Health,Staff Engineer,2026-10-02,Phone screen,"Requirements\nTerraform",100k', 'Co 0,Backend Engineer,2026-11-01,Rejected,,', 'Initech,Developer,whenever,Hmm,,'].join('\n'));
+  await page.getByRole('button', { name: 'Import a file' }).click();
+  const d = page.getByRole('dialog', { name: 'Import applications' });
+  await d.getByLabel('The CSV file').setInputFiles(file);
+  await d.getByText('2 applications to add.').waitFor();
+  assert.match(await d.innerText(), /1 already here: left as they are\.[\s\S]*Not used: Salary\.[\s\S]*Line 4, Initech: The day applied “whenever” could not be read: kept as not known\. The status “Hmm” was not understood: kept as waiting\./);
+  await d.getByRole('button', { name: 'Add 2 applications' }).click();
+  await page.locator('.apps-list li', { hasText: 'Staff Engineer' }).getByText('Interview').first().waitFor();
+  assert.match(await page.locator('.apps-list li', { hasText: 'Initech' }).innerText(), /Applied, date unknown · Waiting/);
+  await page.getByRole('tab', { name: 'Insights' }).click();
+  await until(async () => /Sent\s+10[\s\S]*Interviews\s+1/.test(await ins.locator('.ins-funnel').first().innerText()), 'the imported ones counted');
+  await until(async () => /Read in 7 of your 10 postings/.test(await ins.locator('.ins-sec.gaps').innerText()), 'the posting text of the file kept');
+  assert.deepEqual(sent, [], 'nothing about your applications is sent anywhere');
+  clean(problems);
+});
+
+journey('application insights with nothing or little to go on says so, on a phone too (#416)', async () => {
+  const { page, problems } = await app({ kv: RETURNING, width: 390, height: 800 });
+  await page.getByRole('button', { name: 'Applications' }).first().click();
+  await page.getByRole('tab', { name: 'Insights' }).click();
+  const ins = page.locator('.ins');
+  await ins.getByText('No applications yet.').waitFor();
+  await ins.getByRole('button', { name: '+ Add an application' }).click();
+  const d = page.getByRole('dialog', { name: 'Add an application' });
+  await d.getByLabel('Company', { exact: true }).fill('Umbrella Health');
+  await d.getByLabel('Job title').fill('Staff Engineer');
+  await d.getByLabel('What came back').selectOption('rejected');
+  await d.getByText('More about it (optional)').click();
+  await d.getByLabel('What the employer said').fill('They hired internally.');
+  await d.getByLabel('The posting’s text').fill('Requirements\nKubernetes in production.');
+  await d.getByRole('button', { name: 'Add', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Add a company' }).getByRole('button', { name: 'Not now' }).click();
+  await page.getByRole('tab', { name: 'Insights' }).click();
+  await ins.getByText('Too little to go on yet.').first().waitFor();
+  assert.match(await ins.locator('.ins-sec.recs').innerText(), /1 application so far\. Recommendations start at 5/);
+  assert.match(await ins.locator('.ins-stop').innerText(), /Too few applications to say where they stop/);
+  await until(async () => /Employer said\s+Umbrella Health: They hired internally\./.test(await ins.locator('.ins-sec.no').innerText()), 'what the employer said, marked as theirs');
+  await until(async () => /Kubernetes\s+1 of 1\s+1 of 1/.test(await ins.locator('.ins-sec.gaps').innerText()), 'the pasted posting read');
+  assert.equal(await ins.locator('.ins-rec').count(), 0);
+  if (shots) await page.screenshot({ path: path.join(shots, 'insights-phone.png'), fullPage: true });
+  clean(problems);
+});

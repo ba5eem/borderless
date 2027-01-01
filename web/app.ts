@@ -56,7 +56,7 @@ import type { startMobile } from './mobile.ts';
 import type { createResearch } from './research/research.ts';
 import type { createTour } from './tour.ts';
 import type { Handoff } from './nav.ts';
-import type { AppState, Company, CompanyDetail, DetailPosting, Filters, Mine, Pulse, PulseCompany } from './types.ts';
+import type { AppState, Company, CompanyDetail, DetailPosting, Filters, JobRecord, Mine, Pulse, PulseCompany } from './types.ts';
 
 type InputEv = Event & { target: HTMLInputElement };
 type SelectEv = Event & { target: HTMLSelectElement };
@@ -744,6 +744,19 @@ const work = onDemand(() => import('./workspace.ts').then((m) => m.createWorkspa
 const customize = onDemand(() => Promise.all([import('./customize.ts'), import('./career.ts')]).then(([m, { career }]) => m.createCustomize({ career, openCover: (job) => cover.open(job), docs, tracker, getKey: claudeKey, addSpend: (usd) => addSpend(usd), openKey: () => ai!.openSettings('key'), openWork: (job) => work.open(job), companyName: (id) => C.find((c) => c.id === id)?.name ?? id })));
 setCustomizer((job) => customize.open(job));
 const pastedPosting = async (key: string) => (await store.get('kv', 'workspace').catch(() => null))?.[key]?.posting ?? '';
+// The words of a posting are kept when you apply to it (#416): it may be closed and gone when you look back.
+// Only for applications of the last two days; Insights reads the older ones when it is opened.
+const keptPostings = () => import('./insight-store.ts').then(async (m) => { await m.insightStore.load(); return m; });
+let keepTimer: ReturnType<typeof setTimeout> | undefined, keeper: { run(records: JobRecord[], o: { since: number }): Promise<number> } | null = null;
+function keepPostings() {
+  const since = Date.now() - 2 * 86400000;
+  if (!Object.values(tracker.data.jobs).some((r) => r.appliedAt && r.appliedAt !== 'unknown' && Date.parse(r.appliedAt) >= since)) return;
+  clearTimeout(keepTimer);
+  keepTimer = setTimeout(() => keptPostings().then((m) => (keeper ??= m.createCapture(m.insightStore, { pasted: pastedPosting, posting: m.postingText })).run(Object.values(tracker.data.jobs), { since })).catch(() => {}), 2500);
+}
+tracker.onChange(keepPostings);
+/** What a posting said: the copy kept when you applied, or what you pasted for it. */
+const postingWords = async (key: string) => (await keptPostings().then((m) => m.insightStore.text(key), () => '')) || pastedPosting(key);
 // The cover letter that goes with it (#335).
 const cover = onDemand(() => Promise.all([import('./cover.ts'), import('./career.ts')]).then(([m, { career }]) => m.createCover({ career, docs, tracker, getKey: claudeKey, addSpend: (usd) => addSpend(usd), openKey: () => ai!.openSettings('key'), postingOf: pastedPosting })));
 // Getting ready for an interview (#301), from an application or the workspace.
@@ -769,7 +782,7 @@ views.ahead = () => [ahead.view()];
 /** Watchlist, Compare, Trends, Skills and the panel's evidence and consistency (intel.ts). */
 function startIntel(rerender: () => void) {
   intel = createIntel({ companies: () => C, pulse: () => P, mine, save, details, loadDetail, tracker, profile: () => ai?.profile, select: (id) => (mobile ? mobile.open(id) : select(id)), rerender,
-    careerView: (redraw) => Promise.all([import('./career-ui.ts'), import('./career.ts'), import('./disc-store.ts')]).then(([m, { career }, { disc }]) => m.createCareerView({ career, disc, docs, tracker, getKey: claudeKey, addSpend: (usd) => addSpend(usd), openKey: () => ai!.openSettings('key'), postingOf: pastedPosting, rerender: redraw,
+    careerView: (redraw) => Promise.all([import('./career-ui.ts'), import('./career.ts'), import('./disc-store.ts')]).then(([m, { career }, { disc }]) => m.createCareerView({ career, disc, docs, tracker, getKey: claudeKey, addSpend: (usd) => addSpend(usd), openKey: () => ai!.openSettings('key'), postingOf: postingWords, rerender: redraw,
       side: { companyName: (id) => C.find((c) => c.id === id)?.name ?? id, openApps: (tab) => apps!.open(tab), openRoles: () => { if (mobile) mobile.go('opportunities'); else goView('opportunities'); } } })) });
   // A shared comparison link carries public company ids only (#159); it opens Compare.
   const q = new URLSearchParams(location.search);
@@ -1062,7 +1075,7 @@ async function start() {
   // Applications (#154) is its own area (#147); its reminders open it there.
   focus = createFocus({ tracker, motive, play: () => arcade.open() });
   const goals = goalsOf(focus);
-  apps = createApplications({ tracker, companyName, selectCompany: (id) => select(id), openPosting: (id) => ai!.openPosting(id), openView: () => { goView('applications'); return true; }, docs, openWork: (job) => work.open(job), openPrep: (job) => prep.open(job), openCover: (job) => cover.open(job), goals, companies: () => C, publishCompany: () => (owner?.signedIn ? owner.addCompany : null) });
+  apps = createApplications({ tracker, companyName, selectCompany: (id) => select(id), openPosting: (id) => ai!.openPosting(id), openView: () => { goView('applications'); return true; }, docs, openWork: (job) => work.open(job), openPrep: (job) => prep.open(job), openCover: (job) => cover.open(job), goals, companies: () => C, publishCompany: () => (owner?.signedIn ? owner.addCompany : null), postingOf: pastedPosting });
   themes = createThemes({ onChange: () => globe?.redraw() });
   focus.onChange(goals.draw);
   nav = createDesktopNav();
@@ -1212,7 +1225,7 @@ async function startPhone(app: HTMLElement) {
   });
   focus = createFocus({ tracker, motive, play: null });  // no games on phones: they need a keyboard or a larger screen
   const goals = goalsOf(focus);
-  apps = createApplications({ tracker, companyName, selectCompany: openCompany, openPosting: (id) => ai!.openPosting(id), openView: () => { mobile?.go('applications'); return !!mobile; }, docs, openWork: (job) => work.open(job), openPrep: (job) => prep.open(job), openCover: (job) => cover.open(job), goals, companies: () => C, publishCompany: () => (owner?.signedIn ? owner.addCompany : null) });
+  apps = createApplications({ tracker, companyName, selectCompany: openCompany, openPosting: (id) => ai!.openPosting(id), openView: () => { mobile?.go('applications'); return !!mobile; }, docs, openWork: (job) => work.open(job), openPrep: (job) => prep.open(job), openCover: (job) => cover.open(job), goals, companies: () => C, publishCompany: () => (owner?.signedIn ? owner.addCompany : null), postingOf: pastedPosting });
   stats = createStats({ tracker, companyName, selectCompany: openCompany, companyOf: (id) => C.find((c) => c.id === id) ?? null });
   focus.onChange(goals.draw);
   newJobs = createNewJobs({

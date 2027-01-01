@@ -442,14 +442,27 @@ export interface Fit { score: number; summary: string; verdict: string; strength
 export interface PageReadRole extends WorldwideLabel { title: string; regions: string[]; location?: string | null; team?: string | null; evidence?: string; url?: string | null }
 export interface PageRead { roles: PageReadRole[]; note?: string; url: string; day: Day; model?: string; at: IsoTime }
 
-export type Outcome = 'no_reply' | 'rejected' | 'interview' | 'offer';
+/** 'withdrawn' is yours: you took the application back (#416). It is not an answer from the employer. */
+export type Outcome = 'no_reply' | 'rejected' | 'interview' | 'offer' | 'withdrawn';
 /** Why an employer said no, when they said (#407). The outcome is 'rejected' all the same. */
 export type RejectWhy = 'region' | 'permit' | 'filled' | 'salary' | 'experience';
 /** What the menu of outcomes holds: an outcome, or a no with its reason. */
 export type OutcomePick = Outcome | '' | `rejected:${RejectWhy}`;
 export type JobEventType = 'submitted' | 'follow_up' | Outcome;
 /** Something that happened to an application; `at` is null when the time is not known. */
-export interface JobEvent { type: JobEventType; at: IsoTime | null; /** Only on a rejection. */ why?: RejectWhy }
+export interface JobEvent { type: JobEventType; at: IsoTime | null; /** Only on a rejection. */ why?: RejectWhy; /** Only on an interview: which round, in your words (#416). */ stage?: string }
+/** More about an application, as you typed it or a file of yours gave it (#416). Nothing here is worked out or guessed. */
+export interface AppAbout {
+  seniority?: Seniority;
+  /** What the employer told you, in their words or yours. */
+  feedback?: string;
+  /** The screening questions of the form, and what you answered. */
+  screening?: string;
+  /** Where you found or sent it: a job site, a referral. */
+  via?: string;
+  /** It came from a file you imported, then. */
+  imported?: IsoTime;
+}
 export interface Reported { reason: string; at: IsoTime; issue?: string | null; number?: number | null; manual?: boolean; [more: string]: unknown }
 /** Where an employer that is not on Borderless is found, as you gave it (#408). */
 export interface CompanyLinks { website?: string; careers?: string }
@@ -474,6 +487,7 @@ export interface JobRecord extends Omit<Job, 'jd'> {
   followUp?: { due: Day };
   docs?: { resume?: string; cover?: string };
   companyLinks?: CompanyLinks;
+  about?: AppAbout;
   askAt?: IsoTime;
   decision?: { reason: string; at: IsoTime };
   reported?: Reported;

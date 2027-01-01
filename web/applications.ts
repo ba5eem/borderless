@@ -20,11 +20,13 @@ import { sourceInfo } from './sources.ts';
 import { timelineView } from './timeline.ts';
 import { recordView } from './bullets-ui.ts';
 import { onDemand } from './ondemand.ts';
+import { SENIORITY_LABEL } from './facts.ts';
+import { toast } from './issue.ts';
 import type { NewEmployer } from './add-company.ts';
 import type { Attrs, Kid } from './dom.ts';
 import type { Documents } from './documents.ts';
 import type { Tracker } from './tracker.ts';
-import type { Company, Day, Job, JobRecord, OutcomePick, TrackerData } from './types.ts';
+import type { Company, Day, Job, JobRecord, OutcomePick, Seniority, TrackerData } from './types.ts';
 
 export type Stage = 'saved' | 'preparing' | 'submitted';
 /** One role in a list: its fullest record, and the others that are the same role. */
@@ -46,6 +48,8 @@ export interface ApplicationsOptions {
   companies?: () => Pick<Company, 'id' | 'name'>[];
   /** Adds an employer to Borderless and gives its id; null unless the owner is signed in (#408). */
   publishCompany?: () => ((x: NewEmployer) => Promise<string>) | null;
+  /** The posting you pasted for a role (✎ Work on it), for Insights (#416). */
+  postingOf?: (key: string) => Promise<string>;
 }
 export type Applications = ReturnType<typeof createApplications>;
 
@@ -127,7 +131,7 @@ export function pendingAsks(T: Partial<TrackerData>, now = Date.now()) {
     .sort((a, b) => b.askAt!.localeCompare(a.askAt!));
 }
 
-export function createApplications({ tracker, companyName = (id) => id, selectCompany = () => {}, openPosting = null, openView = null, docs = null, openWork = null, openPrep = null, openCover = null, goals = null, companies = () => [], publishCompany = () => null }: ApplicationsOptions) {
+export function createApplications({ tracker, companyName = (id) => id, selectCompany = () => {}, openPosting = null, openView = null, docs = null, openWork = null, openPrep = null, openCover = null, goals = null, companies = () => [], publishCompany = () => null, postingOf = async () => '' }: ApplicationsOptions) {
   const Q: { tab: string; showClosed: boolean; drawn: boolean; record: { kind: string | null; more: boolean } } = { tab: 'saved', showClosed: true, drawn: false, record: { kind: null, more: false } };
   let A: { remindedDay: Day | null; sort?: string } = { remindedDay: null };
   let undo: { key: string; snapshot: JobRecord; title: string } | null = null; // { key, snapshot, title } after "Yes, I applied" from the note
@@ -147,6 +151,26 @@ export function createApplications({ tracker, companyName = (id) => id, selectCo
   const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
   const onBorderless = (name: string) => companies().find((c) => same(c.name, name));
 
+  // ---------- what they say together (#416): loaded when the tab is first opened ----------
+  const kept = () => import('./insight-store.ts').then(async (m) => { await m.insightStore.load(); return m; });
+  const insightTab = () => { if (el.isConnected && Q.tab === 'insights') render(); };
+  let insight: { view(): HTMLElement } | null = null, insightState: '' | 'loading' | 'failed' = '';
+  function insightView(): HTMLElement {
+    if (insight) return insight.view();
+    if (!insightState) {
+      insightState = 'loading';
+      Promise.all([import('./insight-ui.ts'), kept(), import('./career.ts')]).then(([ui, st, { career }]) => {
+        insight = ui.createInsightView({ tracker, docs: docs!, career, store: st.insightStore, redraw: insightTab, addApplication: () => addForm(), importCsv: () => importer.open(),
+          capture: st.createCapture(st.insightStore, { pasted: postingOf, posting: st.postingText }) });
+        insightState = '';
+      }, () => { insightState = 'failed'; }).finally(insightTab);
+    }
+    return insightState === 'failed' ? h('div', { class: 'ins' }, h('p', { class: 'mut' }, 'This view could not be loaded. '), h('button', { class: 'jb', type: 'button', onclick: () => { insightState = ''; render(); } }, 'Try again')) : h('div', { class: 'loading' }, 'Loading…');
+  }
+  /** Applications from a CSV file (apps-csv-ui.ts). */
+  const importer = onDemand(() => Promise.all([import('./apps-csv-ui.ts'), kept()]).then(([m, st]) => m.createCsvImport({ tracker, store: st.insightStore, companyId: (name) => onBorderless(name)?.id,
+    done: (n) => { Q.tab = 'submitted'; render(); toast(`Added ${n} application${n === 1 ? '' : 's'}. Insights reads them together.`, { ms: 6000 }); } })));
+
   // ---------- an application made somewhere else (#284) ----------
   const adder = h('dialog', { class: 'settings add-app', 'aria-label': 'Add an application' });
   function addForm(r: JobRecord | null = null) {
@@ -160,8 +184,25 @@ export function createApplications({ tracker, companyName = (id) => id, selectCo
     const outcome = h('select', { class: 'inp', id: 'aa-out', onchange: () => { backF.hidden = !outcome.value; } }, outcomeOptions(r ? outcomePick(eventsOf(r)) : ''));
     const [back, backF] = input('aa-back', 'The day it came back', { type: 'date', max: localDay(), value: came?.at ? localDay(came.at) : '' }, 'Leave it empty if you don’t remember.');
     backF.hidden = !outcome.value;
-    const note = h('textarea', { class: 'inp', id: 'aa-note', rows: 3, maxlength: 4000, placeholder: 'Where you applied, contacts, salary…' });
+    const note = h('textarea', { class: 'inp', id: 'aa-note', rows: 3, maxlength: 4000, placeholder: 'Contacts, salary, what to say when you follow up…' });
     note.value = r?.note ?? '';
+    // More of what is known (#416), each optional: Insights counts only what is here, and guesses nothing.
+    const area = (id: string, label: string, value: string, attrs: Attrs<HTMLTextAreaElement>, hint?: string): [HTMLTextAreaElement, HTMLLabelElement] => { const el = h('textarea', { class: 'inp', id, rows: 3, ...attrs }); el.value = value; return [el, h('label', { class: 'fld', for: id }, h('span', { class: 'lbl' }, label), el, hint ? h('span', { class: 'mut hint' }, hint) : null)]; };
+    const pick = (id: string, label: string, value: string, options: [string, string][]): [HTMLSelectElement, HTMLLabelElement] => { const el = h('select', { class: 'inp', id }, options.map(([k, t]) => h('option', { value: k, selected: k === value }, t))); return [el, h('label', { class: 'fld', for: id }, h('span', { class: 'lbl' }, label), el)]; };
+    const [loc, locF] = input('aa-loc', 'Location', { maxlength: 160, autocomplete: 'off', placeholder: 'Remote - US, Berlin…', value: r?.location ?? '' });
+    const [wp, wpF] = pick('aa-wp', 'Remote or on site', String(r?.workplace ?? ''), [['', 'Not known'], ['remote', 'Remote'], ['hybrid', 'Hybrid'], ['onsite', 'On site']]);
+    const [lvl, lvlF] = pick('aa-lvl', 'Level', r?.about?.seniority ?? '', [['', 'As the title says'], ...Object.entries(SENIORITY_LABEL)]);
+    const [via, viaF] = input('aa-via', 'Where you applied', { maxlength: 80, autocomplete: 'off', placeholder: 'LinkedIn, the company’s site, a referral…', value: r?.about?.via ?? '' });
+    const [stage, stageF] = input('aa-stage', 'Which interview', { maxlength: 80, autocomplete: 'off', placeholder: 'Phone screen, technical, final…', value: r ? eventsOf(r).findLast((e) => e.type === 'interview')?.stage ?? '' : '' });
+    const [said, saidF] = area('aa-said', 'What the employer said', r?.about?.feedback ?? '', { maxlength: 4000 }, 'Their reason or feedback, if they gave one. It is the only thing Insights treats as known.');
+    const [asked, askedF] = area('aa-asked', 'Screening questions, and what you answered', r?.about?.screening ?? '', { maxlength: 4000, placeholder: 'Are you authorized to work in…? Yes' });
+    const [jd, jdF] = area('aa-jd', 'The posting’s text', '', { maxlength: 16000, rows: 5, placeholder: 'Paste the job description' }, 'Kept in this browser, so that what it asked for can be compared with your résumés later.');
+    // What was kept for it shows once it is read; until then the box is not saved over it.
+    let jdWas: string | null = r ? null : '';
+    if (r) { jd.disabled = true; kept().then((m) => { jdWas = m.insightStore.text(r.key); if (!jd.value) jd.value = jdWas; jd.disabled = false; }, () => {}); }
+    stageF.hidden = outcome.value !== 'interview';
+    outcome.addEventListener('change', () => { stageF.hidden = outcome.value !== 'interview'; });
+    const more = h('details', { class: 'aa-more', open: !!(r && (r.location || r.workplace || r.about)) || null }, h('summary', null, 'More about it (optional)'), locF, wpF, lvlF, viaF, saidF, askedF, jdF);
     const bad = h('p', { class: 'snote', role: 'alert', hidden: true });
     const all = companies(), had = r ? coName(r) : '';
     const save = (again: boolean) => {
@@ -169,8 +210,10 @@ export function createApplications({ tracker, companyName = (id) => id, selectCo
       const name = co.value.trim(), known = onBorderless(name);
       let key: string;
       try {
-        key = tracker.saveManual({ title: title.value, companyName: known?.name ?? name, company: known?.id, url: url.value.trim(), appliedOn: on.value, outcome: outcome.value as OutcomePick, outcomeOn: back.value, note: note.value }, r?.key ?? null);
+        key = tracker.saveManual({ title: title.value, companyName: known?.name ?? name, company: known?.id, url: url.value.trim(), appliedOn: on.value, outcome: outcome.value as OutcomePick, outcomeOn: back.value, note: note.value,
+          location: loc.value, workplace: wp.value, seniority: lvl.value as Seniority | '', via: via.value, feedback: said.value, screening: asked.value, ...(outcome.value === 'interview' ? { stage: stage.value } : {}) }, r?.key ?? null);
       } catch (err) { bad.hidden = false; bad.textContent = (err as Error).message; return; }
+      if (jdWas !== null && jd.value.trim() !== jdWas.trim()) kept().then((m) => m.insightStore.keep(key, jd.value, 'you')).then(insightTab, () => {});
       // Asked once for an employer: with its links, or when only something else about the application changed, not again.
       const missing = !known && !tracker.data.jobs[key].companyLinks && !(r && same(name, had));
       Q.tab = 'submitted'; render();
@@ -182,8 +225,8 @@ export function createApplications({ tracker, companyName = (id) => id, selectCo
       h('form', { class: 'sform', onsubmit: (e: SubmitEvent) => { e.preventDefault(); save((e.submitter as HTMLButtonElement | null)?.value === 'again'); } }, bad, h('section', null,
         h('p', { class: 'mut hint' }, 'For a job you applied to outside Borderless. Kept in this browser only, and counted with your other applications in the timeline, Stats and Analytics.'),
         coF, h('datalist', { id: 'aa-cos' }, all.map((c) => h('option', { value: c.name }))), titleF, urlF, onF,
-        h('label', { class: 'fld', for: 'aa-out' }, h('span', { class: 'lbl' }, 'What came back'), outcome), backF,
-        h('label', { class: 'fld', for: 'aa-note' }, h('span', { class: 'lbl' }, 'Private note (optional)'), note),
+        h('label', { class: 'fld', for: 'aa-out' }, h('span', { class: 'lbl' }, 'What came back'), outcome), backF, stageF,
+        h('label', { class: 'fld', for: 'aa-note' }, h('span', { class: 'lbl' }, 'Private note (optional)'), note), more,
         h('div', { class: 'row' }, h('button', { class: 'sg on', type: 'submit', value: 'done' }, r ? 'Save' : 'Add'),
           r ? h('button', { class: 'lk', type: 'button', onclick: () => { if (confirm('Remove this application? Its history and note go too.')) { tracker.removeManual(r.key); adder.close(); render(); } } }, 'Remove')
             : h('button', { class: 'sg', type: 'submit', value: 'again' }, 'Add another')))));
@@ -228,6 +271,10 @@ export function createApplications({ tracker, companyName = (id) => id, selectCo
     const note = h('textarea', { class: 'inp note', rows: '2', maxlength: '4000', placeholder: 'Private note: contacts, salary, what to say when you follow up…', 'aria-label': `Note on ${nameOf(r)}`,
       onchange: (e: Event & { target: HTMLTextAreaElement }) => tracker.setNote(r.key, e.target.value) });
     note.value = r.note ?? '';
+    // What they told you (#416): the one thing about a no that is known.
+    const said = h('textarea', { class: 'inp note', rows: '2', maxlength: '4000', placeholder: 'What the employer said: their reason or feedback, if they gave one', 'aria-label': `What the employer said about ${nameOf(r)}`,
+      onchange: (e: Event & { target: HTMLTextAreaElement }) => tracker.setAbout(r.key, { feedback: e.target.value }) });
+    said.value = r.about?.feedback ?? '';
     const meta = [
       st === 'submitted' ? (r.appliedAt === 'unknown' ? 'Applied, date unknown' : `Applied ${agoText(r.appliedAt)}`) : r.savedAt ? `Saved ${agoText(r.savedAt)}` : r.opened ? `Opened ${agoText(r.opened)}` : null,
       tracker.prepMs(r) ? `${durText(tracker.prepMs(r))} prep${r.prepAt ? ' (running)' : ''}` : null,
@@ -249,7 +296,7 @@ export function createApplications({ tracker, companyName = (id) => id, selectCo
         openPrep && cur !== 'rejected' ? h('button', { class: 'jb' + (cur === 'interview' ? ' on' : ''), type: 'button', title: 'What to say, what they may probe, what to ask and what to review, with your own AI key', onclick: () => openPrep(jobOf(r)) }, '✦ Interview prep') : null,
         openCover && cur !== 'rejected' ? h('button', { class: 'jb', type: 'button', title: 'A letter for this role from your résumés and earlier letters, to change by hand and download', onclick: () => openCover(jobOf(r)) }, '✦ Cover letter') : null, docs?.pickers(r)) : null,
       st === 'submitted' || r.followUp ? followUpCtl(r) : null,
-      h('details', { class: 'more', open: !!r.note || null }, h('summary', null, r.note ? 'Note and history' : 'Add a note · history'), note, history(r)));
+      h('details', { class: 'more', open: !!r.note || !!r.about?.feedback || null }, h('summary', null, r.note || r.about?.feedback ? 'Note and history' : 'Add a note · history'), note, st === 'submitted' ? said : null, history(r)));
   }
 
   function render() {
@@ -280,11 +327,13 @@ export function createApplications({ tracker, companyName = (id) => id, selectCo
       h('div', { class: 'segs apps-tabs' }, h('div', { class: 'tabl', role: 'tablist', 'aria-label': 'Applications' }, tabs.map(([k, l]) => h('button', { class: 'sg sm' + (Q.tab === k ? ' on' : '') + (k === 'due' && L.due.length ? ' due' : ''), type: 'button', role: 'tab', 'aria-selected': String(Q.tab === k),
         onclick: () => { Q.tab = k; render(); } }, l, h('span', { class: 'n' }, ` ${L[k].length}`))),
         h('button', { class: 'sg sm' + (timeline ? ' on' : ''), type: 'button', role: 'tab', 'aria-selected': String(timeline), title: 'A line for each application, from the day you applied to what came back', onclick: () => { Q.tab = 'timeline'; render(); } }, 'Timeline'),
-        docs ? h('button', { class: 'sg sm' + (Q.tab === 'works' ? ' on' : ''), type: 'button', role: 'tab', 'aria-selected': String(Q.tab === 'works'), title: 'The lines of the résumés you sent, with the interviews and rejections that followed', onclick: () => { Q.tab = 'works'; render(); } }, 'What works') : null),
+        docs ? h('button', { class: 'sg sm' + (Q.tab === 'works' ? ' on' : ''), type: 'button', role: 'tab', 'aria-selected': String(Q.tab === 'works'), title: 'The lines of the résumés you sent, with the interviews and rejections that followed', onclick: () => { Q.tab = 'works'; render(); } }, 'What works') : null,
+        docs ? h('button', { class: 'sg sm' + (Q.tab === 'insights' ? ' on' : ''), type: 'button', role: 'tab', 'aria-selected': String(Q.tab === 'insights'), title: 'What your applications say together: where they stop, what the postings asked for, and what to try', onclick: () => { Q.tab = 'insights'; render(); } }, 'Insights') : null),
+        h('button', { class: 'sg sm imp-btn', type: 'button', title: 'Bring in the jobs you applied to before from a spreadsheet saved as CSV. Read in this browser only.', onclick: () => importer.open() }, 'Import a file'),
         h('button', { class: 'sg sm add-btn', type: 'button', title: 'Enter a job you applied to outside Borderless, so its history is here too', onclick: () => addForm() }, '+ Add an application')),
       canSort ? h('label', { class: 'apps-sort mut' }, 'Sort ', h('select', { class: 'se sm', 'aria-label': 'Sort applications', onchange: (e: Event & { target: HTMLSelectElement }) => { A.sort = e.target.value; saveA(); render(); } }, APP_SORTS.map(([k, t]) => h('option', { value: k, selected: k === (A.sort ?? 'new') }, t)))) : null,
       closed ? h('p', { class: 'mut apps-note' }, `${closed} turned down. They stay in your records. `, h('button', { class: 'lk', type: 'button', onclick: () => { Q.showClosed = !Q.showClosed; render(); } }, Q.showClosed ? 'Hide them' : 'Show them')) : null,
-      Q.tab === 'works' ? recordView(tracker.data.jobs, docs!.get, Q.record, { redraw: render, openDocs: () => docs!.open() }) : timeline ? timelineView(L.submitted.map((x) => x.r), { nameOf, coOf: coName, animate: grow }) : list.length ? h('ul', { class: 'apps-list' }, list.map(row)) : h('p', { class: 'mut apps-empty' }, empty)].filter(Boolean) as Node[]);
+      Q.tab === 'insights' ? insightView() : Q.tab === 'works' ? recordView(tracker.data.jobs, docs!.get, Q.record, { redraw: render, openDocs: () => docs!.open() }) : timeline ? timelineView(L.submitted.map((x) => x.r), { nameOf, coOf: coName, animate: grow }) : list.length ? h('ul', { class: 'apps-list' }, list.map(row)) : h('p', { class: 'mut apps-empty' }, empty)].filter(Boolean) as Node[]);
     renderButton(L);
   }
 

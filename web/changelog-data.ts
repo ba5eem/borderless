@@ -8,6 +8,14 @@ export type Kind = keyof typeof KINDS;
 export interface Release { version: string; date: string; title: string; items: [kind: Kind, text: string][] }
 
 export const CHANGES: Release[] = [
+  { version: '1.11.0', date: '2027-01-01', title: 'What your applications say together', items: [
+    ['new', 'Insights, a new tab in Applications: how many you sent and what came back, where they seem to stop, when the rejections came, and what the postings asked for beside what your résumés show. It says something also when every answer so far was a no.'],
+    ['new', 'What to look at first: each recommendation shows what it rests on, how many applications are behind it, how sure it is, why it might matter and what to try. Each line is marked as a fact, a pattern, a possible explanation, or something an employer told you. Nobody here knows why an employer said no, and the page never says it does.'],
+    ['new', 'Experiments: change one thing, such as the résumé you send or the kind of job, and see your applications before and after side by side. Nothing is said about which did better until each side has 8 answers.'],
+    ['new', 'Import a file: bring in the jobs you applied to before from a spreadsheet saved as CSV. It is read in your browser and shown first; a day or a status it cannot read is kept as not known, and says so.'],
+    ['new', 'More about an application: its location, level, where you applied, which interview it was, the screening questions, the posting’s text, and what the employer said. “Withdrawn” is now one of the things that can come back.'],
+    ['better', 'The words of a posting are kept in your browser when you apply, so what it asked for can still be read after it closes. They are in ⇅ Your data with everything else.'],
+  ] },
   { version: '1.10.0', date: '2027-01-01', title: 'Your data in your hands, and a reason for a no', items: [
     ['new', '⇅ Your data, in ☰ More and in the phone’s settings: export everything to one file, import it again, or erase everything. Erasing asks first whether you want to export, and nothing goes before you type the word.'],
     ['new', 'Say why you were turned down: region not allowed, no work permit, role closed, salary too far apart, or not enough experience. A no about where you live or a closed role does not count against the résumé lines you sent.'],

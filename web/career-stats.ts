@@ -66,11 +66,17 @@ export function profileOf(docs: Doc[], career: Career): Map<SkillCat, ProfileSki
   return out;
 }
 
-/** What the postings you applied to ask for, the most often first, and how those applications went. Pure. */
-export function wantedIn({ T, docs, career, postings }: CareerInput): { read: number; list: Wanted[] } {
+/** The skills your main résumés name (one made for a single job does not count, unless there is no other), and what you answered about the rest. Pure. */
+export function shownSkills(docs: Doc[], career: Career): { have: Set<string>; said: Map<string, boolean> } {
   const mine = own(docs).filter((d) => !d.forJob), have = new Set((mine.length ? mine : own(docs)).flatMap((d) => skillsIn('', d.text).map(([k]) => k)));
   const said = new Map<string, boolean>();
   for (const x of Object.values(career.skills)) { const k = skillsIn('', `${x.name}, `); if (k.length === 1) said.set(k[0][0], x.have); }
+  return { have, said };
+}
+
+/** What the postings you applied to ask for, the most often first, and how those applications went. Pure. */
+export function wantedIn({ T, docs, career, postings }: CareerInput): { read: number; list: Wanted[] } {
+  const { have, said } = shownSkills(docs, career);
   const by = new Map<string, StatApplication[]>();
   let read = 0;
   for (const a of applications(T)) {
