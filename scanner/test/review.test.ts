@@ -211,6 +211,40 @@ test('research imports from before the queue are kept until reviewed', { skip },
   assert.equal((await call('POST', '/api/admin/companies/acme/confirm-import', { cookie: owner, body: {} })).status, 404);
 });
 
+test('a culture link that worked again and breaks once more is back in the queue; so is evidence whose correction was undone (#491)', { skip }, async () => {
+  const owner = await signIn();
+  const queued = async (key: string) => (await call('GET', '/api/admin/review', { cookie: owner })).json.groups.some((g: any) => g.items.some((i: any) => i.key === key));
+  const link = 'https://acme.test/culture';
+  for (let round = 0; round < 2; round++) {
+    pages[link] = `HTTP 404 for ${link}`;
+    await admin.review.checkCultureLinks().done;
+    assert.equal(await queued('culture:acme'), true, `broken, round ${round + 1}`);
+    delete pages[link];
+    await admin.review.checkCultureLinks().done;
+    assert.equal(await queued('culture:acme'), false);
+  }
+  // One the owner has settled stays settled while the link is the same.
+  pages[link] = `HTTP 404 for ${link}`;
+  await admin.review.checkCultureLinks().done;
+  assert.equal((await call('POST', '/api/admin/review/resolve', { cookie: owner, body: { key: 'culture:acme', resolution: 'wont_fix' } })).status, 200);
+  await admin.review.checkCultureLinks().done;
+  assert.equal(await queued('culture:acme'), false);
+
+  const check = { key: 'evidence:acme', status: 'source_verified_worldwide', confidence: 'high', evidence_url: 'https://acme.test/careers' };
+  assert.equal((await call('POST', '/api/admin/review/correct', { cookie: owner, body: check })).status, 200);
+  assert.equal(await queued('evidence:acme'), false);
+  assert.equal((await call('POST', '/api/admin/companies/acme/worldwide-clear', { cookie: owner, body: {} })).status, 200);
+  assert.equal(await queued('evidence:acme'), true, 'the old evidence is back, and so is its item');
+  // Evidence the owner called fine is not asked about again.
+  assert.equal((await call('POST', '/api/admin/review/resolve', { cookie: owner, body: { key: 'evidence:acme', resolution: 'verified' } })).status, 200);
+  assert.equal((await call('POST', '/api/admin/companies/acme/worldwide', { cookie: owner, body: check })).status, 200);
+  assert.equal((await call('POST', '/api/admin/companies/acme/worldwide-clear', { cookie: owner, body: {} })).status, 200);
+  assert.equal(await queued('evidence:acme'), false);
+
+  delete pages[link];
+  await db.query(`DELETE FROM review_items WHERE key IN ('culture:acme', 'evidence:acme')`);
+});
+
 test('the queue: inspect, correct, defer, recheck; a failed recheck keeps the last good board (#162)', { skip }, async () => {
   const owner = await signIn();
   const q = (await call('GET', '/api/admin/review', { cookie: owner })).json;

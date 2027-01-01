@@ -353,6 +353,10 @@ export function createAdmin(db: Pool, { log = console.error, discover = discover
     const { rowCount } = await db.query('UPDATE company_edits SET worldwide = NULL, updated_at = now() WHERE company_id = $1 AND worldwide IS NOT NULL', [id]);
     if (!rowCount) throw new NotFound('No owner check to undo');
     await sync(db);
+    // The old evidence shows again, so what the correction settled in the review queue is open again (#491).
+    await db.query(
+      `UPDATE review_items SET state = 'open', resolution = NULL, resolved_at = NULL, signature = NULL, opened_at = now(), updated_at = now()
+        WHERE key = $1 AND state = 'resolved' AND resolution = 'corrected'`, [`evidence:${id}`]);
     await note('clear_worldwide', id);
     return { id };
   }
