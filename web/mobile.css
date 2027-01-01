@@ -300,9 +300,9 @@ a.ab { text-decoration: none; } .ab.apply { color: var(--blue); border-color: va
 .role .rm { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; font-size: 12px; color: var(--mut); margin-top: 5px; }
 .role .st { font: 500 10px/16px var(--mono); padding: 0 4px; border: 1px solid; text-transform: uppercase; }
 .role .st.new { color: var(--green2); border-color: #2F7470; } .role .st.closed { color: var(--red2); border-color: #7A3B3B; } .role .st.reopened { color: var(--gold); border-color: #8C7A3E; }
-.role .rb { display: flex; align-items: flex-end; gap: 8px; }
+.role .rb { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
 .role .rb .elig { flex: 1; }
-.role .ra { display: flex; gap: 6px; flex: none; }
+.role .ra { display: flex; flex-wrap: wrap; gap: 6px; }
 .ab.sm { height: 32px; padding: 0 9px; font-size: 12px; }
 .bar.flow { position: relative; }
 .mxh { top: var(--sat); }

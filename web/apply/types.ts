@@ -2,7 +2,7 @@
 
 import type { ApplyForm, IsoTime, Job, NoForm } from '../types.ts';
 
-/** What you told Borderless once, to put into application forms. Every one is optional, and typed by you. */
+/** What you told Borderless once, to put into application forms. Every one is optional, and yours: typed or confirmed by you. */
 export interface Details {
   firstName: string;
   lastName: string;
@@ -44,6 +44,8 @@ export interface Prepared {
   /** The résumé and letter that go with it (documents.ts ids), and why this résumé. */
   resume: string | null;
   resumeWhy: string;
+  /** When you chose the résumé yourself: one made for the role before that does not take its place. */
+  resumeAt?: IsoTime;
   cover: string | null;
   /** What you answered or confirmed for this application, by the form's field name. once: not to be kept for the same question elsewhere. */
   answers: Record<string, { value: string | string[]; at: IsoTime; once?: boolean }>;
@@ -54,4 +56,4 @@ export interface Prepared {
   submitted?: { at: IsoTime; method: 'on-the-employers-page'; confirmation?: string };
   log: LogEntry[];
 }
-export interface QuickApplyData { details: Partial<Details>; answers: Record<string, SavedAnswer>; prepared: Record<string, Prepared> }
+export interface QuickApplyData { details: Partial<Details>; answers: Record<string, SavedAnswer>; prepared: Record<string, Prepared>; /** Roles you took out of Quick apply, by key, and when: not offered there again until you ask (#430). */ out: Record<string, IsoTime> }

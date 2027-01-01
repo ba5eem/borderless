@@ -1,7 +1,7 @@
 // Your application details (#415): what nearly every form asks again, typed by you once and kept in
 // this browser only. Also the answers you approved for questions, to use where a form asks the same
-// one in the same words. Nothing here is guessed: a suggestion read from your résumé or profile is
-// shown in the box and becomes yours only when you save it. Your work history, education and skills
+// one in the same words. Nothing here is guessed: what your own résumé or profile says plainly (#430) is
+// used with a mark that says where it was read, until you save your own. Your work history, education and skills
 // are not copied here; they stay in your résumés and on the Career page. Pure: store.ts keeps it.
 
 import { citizenOf, countryLabel } from '../seeker.ts';
@@ -30,6 +30,8 @@ export const DETAIL_FIELDS: DetailField[] = [
 /** Without these no form can be sent. */
 export const NEEDED: (keyof Details)[] = ['firstName', 'lastName', 'email'];
 const MAX = 300;
+/** The newest this many roles taken out of Quick apply are remembered. */
+const MAX_OUT = 1000;
 const text = (v: unknown) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, MAX);
 const isObj = (v: unknown): v is Record<string, any> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
@@ -66,13 +68,30 @@ export function cleanData(x: unknown): QuickApplyData {
     if (!isObj(p) || p.key !== k || !isObj(p.job)) continue;
     prepared[k] = { ...p, answers: isObj(p.answers) ? p.answers : {}, log: Array.isArray(p.log) ? p.log.filter((e: unknown) => isObj(e) && typeof e.what === 'string') : [], form: isObj(p.form) && Array.isArray(p.form.fields) ? p.form : null } as QuickApplyData['prepared'][string];
   }
-  return { details: cleanDetails(d.details), answers: cleanAnswers(d.answers), prepared };
+  const out = Object.fromEntries(Object.entries(isObj(d.out) ? d.out : {}).filter((e): e is [string, string] => typeof e[1] === 'string' && !Object.hasOwn(prepared, e[0])).sort((a, b) => b[1].localeCompare(a[1])).slice(0, MAX_OUT));
+  return { details: cleanDetails(d.details), answers: cleanAnswers(d.answers), prepared, out };
 }
 
 /** The countries of "US, Philippines", lower case and by their usual names. Pure. */
 export const countriesOf = (list: string | undefined) => citizenOf({ citizenship: list ?? '' });
 
 export interface Suggested { values: Partial<Details>; from: Partial<Record<keyof Details, string>> }
+const CONTACT = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+|linkedin\.com\/in\/|(?:\+|\(?\d)[\d\s().-]{6,18}\d/i;
+/** Words that start a résumé or name a job, and are in nobody's name. */
+const NO_NAME = /\b(?:r[ée]sum[ée]|curriculum|vitae|cv|profile|summary|contact|experience|about|engineer|developer|designer|manager|director|lead|senior|junior|architect|analyst|consultant|scientist|administrator|specialist|assistant|officer|software|full|stack|front|back|end|data|product|remote|page)\b/i;
+/**
+ * The name at the top of a résumé (#430), or null. Only where it is plainly one: the first line is two to four
+ * words that begin with a capital, none of them a heading or a job, and how to reach the person follows within
+ * the next lines. A name in capitals is written the usual way. Pure.
+ */
+export function nameOnTop(resume: string | undefined): string | null {
+  const L = String(resume ?? '').split('\n').map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean).slice(0, 7), line = L[0] ?? '';
+  const words = line.split(' ');
+  if (line.length > 60 || words.length < 2 || words.length > 4 || NO_NAME.test(line) || !L.slice(1).some((l) => CONTACT.test(l.replace(/\b\d{4}\s*[-–]\s*\d{4}\b/g, '')))) return null;
+  if (!words.every((w) => /^\p{Lu}[\p{L}'’.-]*$/u.test(w)) || words.filter((w) => w.replace(/\P{L}/gu, '').length > 1).length < 2) return null;
+  return line === line.toUpperCase() ? line.toLowerCase().replace(/(^|[\s'’.-])(\p{L})/gu, (_, a: string, b: string) => a + b.toUpperCase()) : line;
+}
+
 /**
  * What your main résumé and your profile say for the boxes that are still empty, each with where it
  * was read. They are shown in the form for you to check, and saved only when you save. Pure.
@@ -83,7 +102,7 @@ export function suggestDetails(have: Partial<Details>, resumes: Pick<Doc, 'name'
   const d = resumes.find((r) => r.text || r.resume);
   if (d) {
     const where = `From ${d.name}`, top = `${(d.resume?.contact ?? []).join('\n')}\n${String(d.text ?? '').slice(0, 2000)}`;
-    const [first, ...rest] = text(d.resume?.name).split(' ');
+    const [first, ...rest] = text(d.resume?.name || nameOnTop(d.text)).split(' ');
     if (first && rest.length) { put('firstName', first, where); put('lastName', rest.join(' '), where); }
     put('email', /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/.exec(top)?.[0], where);
     const phone = [...top.matchAll(/(?:\+|\(?\d)[\d\s().-]{6,18}\d/g)].map((m) => m[0].trim()).find((p) => { const n = p.replace(/\D/g, '').length; return n >= 8 && n <= 15 && !/^\d{4}\s*-\s*\d{4}$/.test(p); });
@@ -94,4 +113,10 @@ export function suggestDetails(have: Partial<Details>, resumes: Pick<Doc, 'name'
   put('country', profile?.livesIn, 'From “I live in” in your profile');
   put('workIn', citizenOf(profile).map(countryLabel).join(', '), 'From your citizenship in your profile');
   return { values, from };
+}
+/** Your details, with what your résumé and profile say for the boxes you left empty (#430). found: where each of those was read. */
+export interface Known { details: Partial<Details>; found: Suggested['from'] }
+export function knownDetails(have: Partial<Details>, resumes: Pick<Doc, 'name' | 'text' | 'resume'>[], profile: SomeProfile | null | undefined): Known {
+  const { values, from } = suggestDetails(have, resumes, profile);
+  return { details: { ...values, ...have }, found: from };
 }

@@ -180,11 +180,11 @@ export function createCareerView(ctx: CareerViewContext) {
     for (const el of root.querySelectorAll<HTMLElement>('#cp-disc, #cp-skills, #cp-insights, #cp-insights .hw-ctl, #cp-search')) el.tabIndex = -1;
     return root;
   }
-  /** The side panel (#403): what to do next. */
-  function aside(): HTMLElement[] {
+  /** The side panel (#403): what to do next, beside this page and beside Applications (#434). */
+  function aside(onCareer: boolean): HTMLElement[] {
     if (!ready) return [h('div', { class: 'loading' }, failed ? 'Your saved data could not be read.' : 'Loading…')];
     const w = wantedIn(input());
-    return careerAside(nextSteps(ctx.tracker.data, w.list), w.read, { ...ctx.side, goTo,
+    return careerAside(nextSteps(ctx.tracker.data, w.list), w.read, { ...ctx.side, onCareer, goTo,
       remind: (key, day) => { ctx.tracker.setFollowUp(key, day); fresh(); }, answer: (skill, have) => { ctx.career.setSkill(skill, { have }); } });
   }
   return { view, aside };

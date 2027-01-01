@@ -26,8 +26,8 @@ import { createNewJobs } from './newjobs.ts';
 import { growthEl } from './growth.ts';
 import { CATEGORIES } from './categories.ts';
 import { createTracker } from './tracker.ts';
-import { jobFrom, PLATFORM, companyAts, freshClass, ageText, factChips, jobActions, appliedBefore, isRemoteRole, officeOnly, postedLabel, coverageText, setCustomizer } from './jobui.ts';
-import { listedShows, nothingToList, whereTally, whereControl, whereNote } from './where.ts';
+import { jobFrom, PLATFORM, companyAts, freshClass, ageText, factChips, jobActions, appliedBefore, isRemoteRole, officeOnly, postedLabel, coverageText, setCustomizer, setQuickApply } from './jobui.ts';
+import { FOR_ME_LABEL, listedShows, nothingToList, whereTally, whereControl, whereNote } from './where.ts';
 import { createThemes } from './themes.ts';
 import { createStats } from './stats.ts';
 import { createApplications, workspace } from './applications.ts';
@@ -63,7 +63,7 @@ import type { Job, AppState, Company, CompanyDetail, DetailPosting, Filters, Job
 type InputEv = Event & { target: HTMLInputElement };
 type SelectEv = Event & { target: HTMLSelectElement };
 /** The keys of S that are on or off. */
-type Toggle = 'fWatch' | 'fWarn' | 'fHiring' | 'fListed' | 'fAbroad' | 'fStartup' | 'hideApplied';
+type Toggle = 'fWatch' | 'fHiring' | 'fListed' | 'fAbroad' | 'fStartup' | 'hideApplied';
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const SIZES = ['1-10', '11-50', '51-250', '251-1000', '1001-5000', '5001-10000', '10000+', 'unknown'];
@@ -144,7 +144,7 @@ addEventListener('pagehide', () => { if (saveTimer) writeMine(); });
 const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
 const monLabel = (ym: string) => `${MON[+ym.slice(5, 7) - 1]} ${ym.slice(0, 4)}`;
 const bucket = (n: number) => (n <= 0 ? 0 : n === 1 ? 1 : n === 2 ? 2 : n <= 4 ? 3 : n <= 8 ? 4 : n <= 16 ? 5 : n <= 32 ? 6 : n <= 64 ? 7 : 8);
-const GREY_TIP = 'Leave out the grey companies: none of their open roles is listed with your Where choice (office or hybrid, or limited to places you did not ask for). A search and your watchlist still find them.';
+const GREY_TIP = 'Only companies with a role listed for you. Leaves out the grey ones: none of their open roles is listed with your Where choice (office or hybrid, or limited to places you did not ask for). A search and your watchlist still find them.';
 const REAL_TIP = 'Real: counted from the companies’ own job boards, read every hour, not estimated';
 const RAMP_TEXT = ['0', '1', '2', '3–4', '5–8', '9–16', '17–32', '33–64', '65+'];
 
@@ -153,7 +153,7 @@ let P: Pulse = null!; // set in start(), before anything is drawn: /api/pulse pa
 let C: Company[] = []; // companies with derived fields
 const details = new Map<string, CompanyDetail | null>(); // null while it loads
 const detailFailed = new Set<string>(); // ids whose detail fetch failed: shown with Retry, not refetched on every render (#102)
-const FILTERS: Filters = { q: '', fStatus: 'all', fCat: 'all', fTech: 'all', fSize: 'all', fRemote: 'all', fAts: 'all', fWatch: false, fWarn: false, fHiring: true, fListed: false, fAbroad: false, fStartup: false, sort: 'open' };
+const FILTERS: Filters = { q: '', fStatus: 'all', fCat: 'all', fTech: 'all', fSize: 'all', fRemote: 'all', fAts: 'all', fWatch: false, fHiring: true, fListed: false, fAbroad: false, fStartup: false, sort: 'open' };
 const S: AppState = { ...FILTERS, view: 'matrix', sel: null, lim: 60, dem: 'shown', remoteOnly: true, hideApplied: false, showClosed: false, roleCat: 'all', showReported: false };
 // Views that list roles rather than companies: the company panel follows your clicks there.
 const jobsView = () => S.view === 'matches' || S.view === 'opportunities' || S.view === 'applications';
@@ -188,7 +188,7 @@ function filtered({ hiring = true } = {}) {
     && (S.fStatus === 'all' || c.status === S.fStatus) && (S.fTech === 'all' || c.tech.includes(S.fTech))
     && (S.fSize === 'all' || c.size === S.fSize) && remoteMatches(c) && (S.fCat === 'all' || (c.cats?.[S.fCat] ?? 0) > 0)
     && (S.fAts === 'all' || (S.fAts === 'none' ? !c.ats.length : c.ats.includes(S.fAts)))
-    && (!S.fWatch || mine.watch[c.id]) && (!S.fWarn || c.atsWarning) && (!hiring || hiringShows(c, S)) && listed(c) && (!S.fAbroad || c.us?.abroad) && (!S.fStartup || c.startup));
+    && (!S.fWatch || mine.watch[c.id]) && (!hiring || hiringShows(c, S)) && listed(c) && (!S.fAbroad || c.us?.abroad) && (!S.fStartup || c.startup));
   const num = (v: number | null | undefined) => (v === null || v === undefined ? -1 : v);
   const by = ({
     open: (a, b) => num(b.open) - num(a.open),
@@ -264,7 +264,7 @@ function renderHeader(list: Company[]) {
   hdr.segs.replaceChildren(...([['all', 'All', pool.length], ...Object.entries(STATUS).map(([k, v]): [string, string, number] => [k, v.tiny, n(k)])] as [string, string, number][]).map(([k, t, cnt]) =>
     h('button', { class: 'sg' + (S.fStatus === k ? ' on' : ''), 'aria-pressed': String(S.fStatus === k), title: STATUS[k]?.label ?? 'All companies', onclick: () => set({ fStatus: k, lim: 60 }) }, t, ' ', h('span', { class: 'm n' }, cnt))));
   const tog = (key: Toggle, label: string, title: string) => h('button', { class: 'sg' + (S[key] ? ' on' : ''), 'aria-pressed': String(S[key]), title, onclick: () => set({ [key]: !S[key], lim: 60 }) }, label);
-  hdr.togs.replaceChildren(tog('fWatch', '★ Watchlist', 'Only companies you watch'), tog('fHiring', 'Hiring now', 'On: only companies with open roles right now, on their job board or read off their careers page. Off: also the ones with none, or none that could be read. A search and your watchlist always look at every company.'), tog('fListed', 'Hide greyed out', GREY_TIP), tog('fAbroad', ABROAD_LABEL, ABROAD_TIP), tog('fStartup', STARTUP_LABEL, STARTUP_TIP), tog('fWarn', 'ATS warning', 'Applications go through a third-party platform'));
+  hdr.togs.replaceChildren(tog('fWatch', '★ Watchlist', 'Only companies you watch'), tog('fHiring', 'Hiring now', 'On: only companies with open roles right now, on their job board or read off their careers page. Off: also the ones with none, or none that could be read. A search and your watchlist always look at every company.'), tog('fListed', FOR_ME_LABEL, GREY_TIP), tog('fAbroad', ABROAD_LABEL, ABROAD_TIP), tog('fStartup', STARTUP_LABEL, STARTUP_TIP));
   for (const [el, key] of hdr.sels) if (el.value !== S[key]) el.value = S[key];
   const search = document.querySelector<HTMLInputElement>('header .search');
   if (search && search.value !== S.q) search.value = S.q;
@@ -456,7 +456,6 @@ function jobRow(j: DetailPosting, c: Company) {
         ' ', catChips(j.cats), ' ', intel?.reach(j, c)),
       factChips(j.facts, { profile: ai?.profile })),
     h('div', { class: 'jbs' },
-      owner?.signedIn ? h('button', { class: 'jb', title: 'Read it and correct where it can be done from', onclick: () => ai!.openPosting(j.id) }, 'Label') : null,
       j.state === 'closed' ? null : jobActions(job, { tracker, openPosting: (id) => ai!.openPosting(id), onChange: onTracked })));
 }
 
@@ -506,17 +505,29 @@ const ago = (day: string) => {
 const NEWS_FRESH_DAYS = 14;
 
 let asideEl: HTMLElement, globe: ReturnType<typeof createGlobe>;
-/** In the Career area the panel is about you (#403), until you open a company there. */
-let companyInCareer = false;
-const careerPanel = () => areaOf(S.view) === 'career' && !companyInCareer;
+/** Beside the list of employers the panel is the one you picked. Elsewhere that is so only once you open one there (#434). */
+let companyHere = false;
+/** What the side panel holds: a company; what to do next, in Career and Applications (#403); or nothing, and the page has the whole width. */
+function panelOf(): 'company' | 'next' | 'none' {
+  const area = areaOf(S.view);
+  return area === 'discover' || companyHere || layout?.editing ? 'company' : area === 'career' || area === 'applications' ? 'next' : 'none';
+}
+/** Puts away a company opened outside Discover. */
+function closeCompany() {
+  companyHere = false;
+  renderAside();
+  nav!.el.querySelector<HTMLElement>('[aria-current="page"]')?.focus({ preventScroll: true });
+}
 function renderAside() {
-  const own = careerPanel();
+  const panel = panelOf(), own = panel === 'next';
+  asideEl.hidden = layout!.splitter.hidden = panel === 'none';
+  if (panel === 'none') { asideEl.replaceChildren(); return; }
   asideEl.setAttribute('aria-label', own ? 'What to do next' : 'Company detail');
   layout!.splitter.setAttribute('aria-label', own ? 'Resize the side panel' : 'Resize the company panel');
   layout!.splitter.title = `Drag to resize the ${own ? 'side' : 'company'} panel (or use ← →)`;
   if (own) {
     const at = document.activeElement, held = at && asideEl.contains(at) ? at.getAttribute('aria-label') ?? at.textContent : null;
-    asideEl.replaceChildren(...intel?.careerAside() ?? [h('div', { class: 'loading' }, 'Loading…')]);
+    asideEl.replaceChildren(...intel?.careerAside(areaOf(S.view) === 'career') ?? [h('div', { class: 'loading' }, 'Loading…')]);
     if (held !== null) ([...asideEl.querySelectorAll<HTMLElement>('button')].find((b) => (b.getAttribute('aria-label') ?? b.textContent) === held))?.focus({ preventScroll: true });
     return;
   }
@@ -546,8 +557,8 @@ function renderAside() {
   const choices = companyChoices(c, tracker, { redraw: () => render() });
   const outside = c.id === pinned && !away(c.id) && !jobsView() && !filtered().some((x) => x.id === c.id);
   const header = h('div', { class: 'hdr' },
-    areaOf(S.view) === 'career' ? h('p', { class: 'note' }, h('button', { class: 'lk', type: 'button', onclick: () => { companyInCareer = false; renderAside(); } }, '← What to do next')) : null,
-    outside ? h('p', { class: 'mut note', role: 'status' }, `${c.name} is outside your current filters. `,
+    companyHere ? h('p', { class: 'note' }, h('button', { class: 'lk', type: 'button', onclick: closeCompany }, ['career', 'applications'].includes(areaOf(S.view)) ? '← What to do next' : '✕ Close this company')) : null,
+    outside && !companyHere ? h('p', { class: 'mut note', role: 'status' }, `${c.name} is outside your current filters. `,
       h('button', { class: 'lk', type: 'button', onclick: goBack }, back?.id ? `← Back to ${C.find((x) => x.id === back!.id)?.name ?? 'the list'}` : '← Back to the list')) : null,
     alert, alertSum,
     failed ? h('p', { class: 'mut note', role: 'alert' }, 'This company’s details could not be loaded. ', h('button', { class: 'lk', type: 'button', onclick: () => { loadDetail(c.id, { retry: true }); renderAside(); } }, 'Retry')) : null,
@@ -751,6 +762,7 @@ const work = onDemand(() => import('./workspace.ts').then((m) => m.createWorkspa
 // A résumé for one posting, from all the ones you have saved (#288), from the button on every role.
 const customize = onDemand(() => Promise.all([import('./customize.ts'), import('./career.ts')]).then(([m, { career }]) => m.createCustomize({ onWork: noteWork, career, openCover: (job) => cover.open(job), docs, tracker, getKey: claudeKey, addSpend: (usd) => addSpend(usd), openKey: () => ai!.openSettings('key'), openWork: (job) => work.open(job), companyName: (id) => C.find((c) => c.id === id)?.name ?? id })));
 setCustomizer((job) => customize.open(job));
+setQuickApply((job) => apps?.openQuick(job));
 const pastedPosting = async (key: string) => (await store.get('kv', 'workspace').catch(() => null))?.[key]?.posting ?? '';
 // The words of a posting are kept when you apply to it (#416): it may be closed and gone when you look back.
 // Only for applications of the last two days; Insights reads the older ones when it is opened.
@@ -801,7 +813,7 @@ async function startNudge() {
 const closeness = createCloseness({ profile: () => ai!.profile, resume: () => docs.load().then(() => docs.sources().use[0]?.text ?? ''), onChange: () => { if (ai) render(); } });
 // Questions about the page, answered from its own data (#304). The button shows only with an AI key.
 const copilot = onDemand(() => import('./copilot.ts').then((m) => m.createCopilot({
-  getKey: claudeKey, addSpend: (usd) => addSpend(usd), area: () => (mobile ? mobile.area() : areaOf(S.view)), selected: () => C.find((c) => c.id === (mobile ? mobile.company() : S.sel)) ?? null,
+  getKey: claudeKey, addSpend: (usd) => addSpend(usd), area: () => (mobile ? mobile.area() : areaOf(S.view)), selected: () => C.find((c) => c.id === (mobile ? mobile.company() : panelOf() === 'company' ? S.sel : null)) ?? null,
   openCompany: (id) => (mobile ? mobile.open(id) : select(id)), openPosting: (id) => ai!.openPosting(id),
   src: { get asOf() { return P.asOf; }, companies: () => C, user: () => ({ profile: ai!.profile, tracker: tracker.data, mine }),
     roles: () => (ai!.data.open ?? []).map((r) => ({ ...r, label: ai!.labelOf(r.id) ?? null })),
@@ -884,7 +896,7 @@ function select(id: string, { push = true } = {}) {
     if (pinned === null) back = { id: S.sel, scroll: mainEl?.scrollTop ?? 0 };
     pinned = id;
   } else if (!outside) { pinned = null; back = null; }
-  companyInCareer = areaOf(S.view) === 'career';
+  companyHere = areaOf(S.view) !== 'discover';
   S.sel = id; S.roleLim = 40; S.showClosed = false; picked = true;
   if (outside && push) history.pushState({ view: S.view }, '', '#' + encodeURIComponent(id));
   else history.replaceState(history.state, '', '#' + encodeURIComponent(id));
@@ -894,7 +906,7 @@ function select(id: string, { push = true } = {}) {
 /** Back to the list and the company that was open before an out-of-filter visit. */
 function goBack() {
   const b = back;
-  pinned = null; back = null;
+  pinned = null; back = null; companyHere = false;
   S.sel = b?.id ?? null; S.roleLim = 40; S.showClosed = false;
   history.replaceState(history.state, '', S.sel ? '#' + encodeURIComponent(S.sel) : location.pathname + location.search);
   render();
@@ -940,7 +952,7 @@ function set(patch: Partial<AppState>) {
   // The tour and links set a view directly; remember it as if chosen (#147).
   if (patch.view && patch.view !== S.view) nav?.remember(patch.view);
   if ('fCat' in patch) S.roleCat = patch.fCat!; // the role type you filter by carries into the company panel (#150)
-  if (patch.view && patch.view !== S.view) { companyInCareer = false; if (asideEl) asideEl.scrollTop = 0; }
+  if (patch.view && patch.view !== S.view) { companyHere = false; if (asideEl) asideEl.scrollTop = 0; }
   Object.assign(S, patch); render();
 }
 
@@ -948,7 +960,7 @@ function set(patch: Partial<AppState>) {
 function filterLabel(k: string, v: string): string {
   return ({
     q: () => `“${String(v).trim()}”`, fStatus: () => STATUS[v]?.label ?? v, fCat: () => CAT_LABEL[v] ?? v, fTech: () => `Stack: ${v}`, fSize: () => `${v} employees`,
-    fRemote: () => REMOTE_FILTER.find(([k2]) => k2 === v)?.[1] ?? v, fAts: () => (v === 'none' ? 'Careers page only' : PLATFORM[v] ?? v), fWatch: () => 'Watchlist', fWarn: () => 'ATS warning', fHiring: () => (v ? 'Hiring now' : 'Including employers with nothing open'), fListed: () => 'Greyed out hidden', fAbroad: () => ABROAD_LABEL, fStartup: () => STARTUP_LABEL,
+    fRemote: () => REMOTE_FILTER.find(([k2]) => k2 === v)?.[1] ?? v, fAts: () => (v === 'none' ? 'Careers page only' : PLATFORM[v] ?? v), fWatch: () => 'Watchlist', fHiring: () => (v ? 'Hiring now' : 'Including employers with nothing open'), fListed: () => FOR_ME_LABEL, fAbroad: () => ABROAD_LABEL, fStartup: () => STARTUP_LABEL,
     sort: () => `Sorted by ${SORTS.find(([k2]) => k2 === v)?.[1] ?? v}`,
   } as Record<string, (() => string) | undefined>)[k]?.() ?? `${k}: ${v}`;
 }
@@ -959,7 +971,7 @@ function renderNote(list: Company[]) {
   noteEl.hidden = false;
   // The grey rows, and the way to leave them out (#421).
   const grey = S.fListed || jobsView() ? 0 : list.filter(nothing).length;
-  const hide = grey ? h('span', null, h('span', { class: 'mut' }, `${grey} greyed out: no role there for you. `), h('button', { class: 'lk', type: 'button', title: GREY_TIP, onclick: () => set({ fListed: true, lim: 60 }) }, 'Hide them')) : null;
+  const hide = grey ? h('span', null, h('span', { class: 'mut' }, `${grey} in grey ${grey === 1 ? 'has' : 'have'} no role for you. `), h('button', { class: 'lk', type: 'button', title: GREY_TIP, onclick: () => set({ fListed: true, lim: 60 }) }, 'Hide them')) : null;
   if (!act.length) {
     // Employers with nothing open are left out from the start (#261): say how many, and the way to them.
     const quiet = C.filter((c) => !away(c.id)).length - list.length;
@@ -1052,7 +1064,9 @@ async function start() {
   const fresh = fetchPulse();
   fresh.catch(() => {}); // looked at below
   const kept = await keptPulse();
-  const catchUp = () => { if (kept) fresh.then((d) => { if (d.text !== kept.text) usePulse(d.pulse, { start: true }); }, () => toast(`Could not check for newer hiring data. This is from ${fmtDay(P.asOf)}.`, { ms: 6000 })); };
+  // Meanwhile a thin bar at the top says that newer data is on its way (#432).
+  const getting = h('div', { class: 'getting', role: 'progressbar', 'aria-label': 'Checking for newer hiring data' });
+  const catchUp = () => { if (!kept) return; document.body.append(getting); fresh.finally(() => getting.remove()).then((d) => { if (d.text !== kept.text) usePulse(d.pulse, { start: true }); }, () => toast(`Could not check for newer hiring data. This is from ${fmtDay(P.asOf)}.`, { ms: 6000 })); };
   try {
     P = (kept ?? await fresh).pulse;
     if (MOBILE_Q.matches) phoneCode ??= import('./mobile.ts'); // the window got narrow while Pulse loaded
@@ -1084,6 +1098,7 @@ async function start() {
   if (handoff?.sel) fromHash = handoff.sel;
   S.sel = C.find((c) => c.id === fromHash)?.id ?? filtered()[0]?.id ?? null;
   picked = S.sel === fromHash;
+  companyHere = !!handoff?.sel && areaOf(S.view) !== 'discover';
   history.replaceState({ view: S.view }, '', S.sel ? '#' + encodeURIComponent(S.sel) : location.pathname + location.search);
   if (S.sel && !filtered().some((c) => c.id === S.sel)) pinned = S.sel; // a shared link opens that company
   window.addEventListener('popstate', (e) => {
@@ -1093,7 +1108,7 @@ async function start() {
     if (pinned !== null && (!id || id === back?.id)) goBack();
     else if (C.some((c) => c.id === id) && id !== S.sel) select(id, { push: false });
   });
-  tracker.onChange(syncApplied);
+  tracker.onChange(() => { syncApplied(); if (drawn && panelOf() === 'next') renderAside(); });
   const companyName = (id: string) => C.find((c) => c.id === id)?.name ?? id;
   owner = createOwner({ companyName, selectCompany: (id) => select(id), reloadPulse, uploadLabels: () => ai!.uploadLabels(), onChange: () => { render(); ownerTools(); }, openResearch: () => openResearch() });
   ai = createAI({ closeness, companyName, selectCompany: (id) => select(id), onChange: () => render(), owner, tracker, onTracked: () => syncApplied(), openPrefs: (o) => prefs.open(o), openWork: (job) => work.open(job), sharedHiring });

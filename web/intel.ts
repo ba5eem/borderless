@@ -29,7 +29,7 @@ export interface IntelContext {
   select: (id: string) => void;
   rerender: () => void;
   /** The Career profile view (#336), loaded when it is first opened. */
-  careerView?: (rerender: () => void) => Promise<{ view(): HTMLElement; aside(): HTMLElement[] }>;
+  careerView?: (rerender: () => void) => Promise<{ view(): HTMLElement; aside(onCareer: boolean): HTMLElement[] }>;
 }
 export type Intel = ReturnType<typeof createIntel>;
 
@@ -74,14 +74,14 @@ export function createIntel(ctx: IntelContext) {
     };
   };
   const platforms = later(() => import('./platforms-ui.ts').then((m) => m.createPlatforms(base)));
-  let career: { aside(): HTMLElement[] } | null = null;
+  let career: { aside(onCareer: boolean): HTMLElement[] } | null = null;
   const profile = later(() => ctx.careerView!(rerender).then((v) => (career = v)));
   const P: { cat: string; month: string | null; id: string | null } = { cat: 'all', month: null, id: null };
 
   return {
     history, compare, watchlist,
-    /** The side panel of the Career area (#403); null until the view has loaded. */
-    careerAside: () => career?.aside() ?? null,
+    /** The side panel of Career and Applications (#403, #434): what to do next. It loads with the Career view. */
+    careerAside: (onCareer: boolean): HTMLElement[] => career?.aside(onCareer) ?? [profile()],
     load: () => watchlist.load(),
     views: { watchlist: () => watchlist.view(), compare: () => compare.view(), trends: (list: Company[]) => trends.view(list), skills: () => skills.view(), platforms, profile },
     /** The label of a view button, with the unread count on Watchlist. */

@@ -12,8 +12,8 @@ import { usLine, ABROAD_LABEL } from './uscitizen.ts';
 import { startupEl, startupLine, STARTUP_LABEL } from './startup.ts';
 import { summaryControl } from './summary.ts';
 import { eligibility, textLabel } from './filters.ts';
-import { listedShows, whereTally, whereControl, whereNote } from './where.ts';
-import { isRemoteRole, officeOnly, applyControl, jobFrom } from './jobui.ts';
+import { FOR_ME_LABEL, listedShows, whereTally, whereControl, whereNote } from './where.ts';
+import { isRemoteRole, officeOnly, applyControl, jobFrom, quickApplyBtn } from './jobui.ts';
 import { CATEGORIES, categoriesOf } from './categories.ts';
 import { postedLabel, PLATFORM as JOB_SYSTEMS, customizeResume, customizeTip } from './jobui.ts';
 import { AREAS, LEGACY_TABS, loadPrefs, savePrefs, viewFor, areaOf } from './nav.ts';
@@ -179,7 +179,7 @@ export async function startMobile(ctx: MobileContext) {
   const byId = () => { const C = companies(); if (idx.C !== C) idx = { C, byId: new Map(C.map((c) => [c.id, c])) }; return idx.byId; };
   let memo: { key: string; C: Company[] | null; list: Company[] } = { key: '', C: null, list: [] };
   function list() {
-    const key = JSON.stringify([S.q, S.fStatus, S.fCat, S.fTech, S.fSize, S.fRemote, S.fAts, S.fWatch, S.fWarn, S.fHiring, S.fListed, S.fAbroad, S.fStartup, S.sort, S.fWatch ? Object.keys(mine.watch) : 0]);
+    const key = JSON.stringify([S.q, S.fStatus, S.fCat, S.fTech, S.fSize, S.fRemote, S.fAts, S.fWatch, S.fHiring, S.fListed, S.fAbroad, S.fStartup, S.sort, S.fWatch ? Object.keys(mine.watch) : 0]);
     // Which are grey follows your Where choice and the roles loaded since, so that list is made anew; the same companies stay the same list (#421).
     if (S.fListed) {
       const now = ctx.filtered();
@@ -248,7 +248,7 @@ export async function startMobile(ctx: MobileContext) {
     const techCount: Record<string, number> = {}; C.forEach((c) => c.tech.forEach((t) => { techCount[t] = (techCount[t] || 0) + 1; }));
     const catCount: Record<string, number> = {}; C.forEach((c) => Object.keys(c.cats ?? {}).forEach((k) => { catCount[k] = (catCount[k] || 0) + 1; }));
     const atsCount: Record<string, number> = {}; C.forEach((c) => (c.ats ?? []).forEach((k) => { atsCount[k] = (atsCount[k] || 0) + 1; }));
-    const tog = (key: 'fHiring' | 'fListed' | 'fAbroad' | 'fStartup' | 'fWatch' | 'fWarn', label: string) => h('button', { class: 'chip sm', type: 'button', 'aria-pressed': String(S[key]), onclick: () => { S[key] = !S[key]; U.lim = 80; update(); } }, label);
+    const tog = (key: 'fHiring' | 'fListed' | 'fAbroad' | 'fStartup' | 'fWatch', label: string) => h('button', { class: 'chip sm', type: 'button', 'aria-pressed': String(S[key]), onclick: () => { S[key] = !S[key]; U.lim = 80; update(); } }, label);
     function draw() {
       const act = activeFilters().filter((k) => k !== 'q' && k !== 'fStatus');
       fbtn.setAttribute('aria-expanded', String(U.filtersOpen));
@@ -262,7 +262,7 @@ export async function startMobile(ctx: MobileContext) {
           sel('Remote model', 'fRemote', REMOTE_FILTER),
           // The job system filter set on the desktop comes along when you rotate (#149).
           sel('Job system', 'fAts', [['all', 'Any job system'], ...Object.keys(atsCount).sort((a, b) => atsCount[b] - atsCount[a]).map((k) => [k, `${(JOB_SYSTEMS as Record<string, string>)[k] ?? k} · ${atsCount[k]}`]), ['none', 'Careers page only']])),
-        h('div', { class: 'frow' }, tog('fHiring', 'Hiring now'), tog('fListed', 'Hide greyed out'), tog('fAbroad', ABROAD_LABEL), tog('fStartup', STARTUP_LABEL), tog('fWatch', '★ Watchlist'), tog('fWarn', 'ATS warning'),
+        h('div', { class: 'frow' }, tog('fHiring', 'Hiring now'), tog('fListed', FOR_ME_LABEL), tog('fAbroad', ABROAD_LABEL), tog('fStartup', STARTUP_LABEL), tog('fWatch', '★ Watchlist'),
           h('button', { class: 'clear', type: 'button', disabled: !activeFilters().length, onclick: clearFilters }, 'Clear all'), ctx.searches?.menu));
       const pool = C.filter((c) => hiringShows(c, S) && listedShows(ctx.nothing(c), S));
       const n = (k: string) => pool.filter((c) => c.status === k).length;
@@ -280,12 +280,12 @@ export async function startMobile(ctx: MobileContext) {
   function filterNote() {
     const act = activeFilters();
     const grey = S.fListed ? 0 : list().filter(ctx.nothing).length;
-    const hide = grey ? h('button', { type: 'button', onclick: () => { S.fListed = true; U.lim = 80; update(); } }, `Hide ${grey} greyed out`) : null;
+    const hide = grey ? h('button', { type: 'button', onclick: () => { S.fListed = true; U.lim = 80; update(); } }, `Hide ${grey} with no role for you`) : null;
     // Always one line, so a filter never pushes the list down (#194).
     if (!act.length) return h('div', { class: 'fnote', role: 'status' }, h('span', { class: 'mut' }, `${list().length} companies with open roles`),
       list().length < companies().length ? h('button', { type: 'button', onclick: () => { S.fHiring = false; U.lim = 80; update(); } }, `+ ${companies().length - list().length} with none`) : null, hide);
     const name: Partial<Record<keyof Filters, string>> = { q: `“${S.q.trim()}”`, fStatus: STATUS[S.fStatus]?.tiny, fCat: CAT_LABEL[S.fCat], fTech: S.fTech, fSize: `${S.fSize} staff`, fRemote: REMOTE_FILTER.find(([k]) => k === S.fRemote)?.[1],
-      fAts: S.fAts === 'none' ? 'Careers page only' : (JOB_SYSTEMS as Record<string, string>)[S.fAts] ?? S.fAts, fWatch: 'Watchlist', fWarn: 'ATS warning', fHiring: 'also with nothing open', fListed: 'greyed out hidden', fAbroad: ABROAD_LABEL, fStartup: STARTUP_LABEL };
+      fAts: S.fAts === 'none' ? 'Careers page only' : (JOB_SYSTEMS as Record<string, string>)[S.fAts] ?? S.fAts, fWatch: 'Watchlist', fHiring: 'also with nothing open', fListed: FOR_ME_LABEL, fAbroad: ABROAD_LABEL, fStartup: STARTUP_LABEL };
     return h('div', { class: 'fnote', role: 'status' }, h('span', null, h('b', null, `${list().length} of ${companies().length}`), ' · ', act.map((k) => name[k]).filter(Boolean).join(' · ')), hide,
       h('button', { type: 'button', onclick: clearFilters }, 'Clear'));
   }
@@ -532,6 +532,7 @@ export async function startMobile(ctx: MobileContext) {
       h('div', { class: 'acts' },
         h('button', { class: 'ab', type: 'button', onclick: () => ai.openPosting(p.id) }, icon('doc'), 'Read'),
         ctx.tracker ? applyControl(jobFrom(p, { companyName: coName(p) }), { tracker: ctx.tracker, onChange: () => update(), cls: 'ab apply' }) : null,
+        ap ? null : quickApplyBtn(jobFrom(p, { companyName: coName(p) }), 'ab'),
         h('button', { class: 'ab', type: 'button', title: customizeTip(), onclick: () => customizeResume(jobFrom(p, { companyName: coName(p) })) }, 'Customize résumé'),
         h('span', { class: 'sp' }),
         h('button', { class: 'ab', type: 'button', 'aria-pressed': String(ap), 'aria-label': ap ? 'Applied' : 'Mark applied', onclick: () => { markApplied({ id: p.id, title: p.title, company: p.companies[0], companyName: coName(p), url: p.url ?? null, cats: p.cats ?? [] }, !ap); update(); } }, icon('check'), ap ? 'Applied' : h('span', { class: 'wide' }, 'Mark applied')),
@@ -807,6 +808,7 @@ export async function startMobile(ctx: MobileContext) {
       h('div', { class: 'rb' }, eligBadges(e, true),
         j.state === 'closed' ? null : h('span', { class: 'ra' },
           j.id ? h('button', { class: 'ab sm', type: 'button', title: 'Read the full posting', 'aria-label': 'Read', onclick: () => ai.openPosting(j.id) }, icon('doc')) : null,
+          ap ? null : quickApplyBtn(jobFrom(j, { company: c.id, companyName: c.name }), 'ab sm'),
           ctx.tracker && !ap ? saveIcon(jobFrom(j, { company: c.id, companyName: c.name })) : null,
           h('button', { class: 'ab sm', type: 'button', title: customizeTip(), onclick: () => customizeResume(jobFrom(j, { company: c.id, companyName: c.name })) }, 'Customize résumé'),
           h('button', { class: 'ab sm', type: 'button', 'aria-pressed': String(ap), 'aria-label': ap ? 'Applied' : 'Mark applied', onclick: () => { markApplied({ id: j.id ?? null, title: j.title, company: c.id, companyName: c.name, url: j.url, cats: j.cats ?? [] }, !ap); renderProfile(); } }, icon('check'), ap ? 'Applied' : null),

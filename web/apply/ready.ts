@@ -1,14 +1,14 @@
 // Whether an application is ready to send (#415), which résumé goes with it, and whether you applied
 // to the role before. Fixed rules, no AI. Each role ends in one of four lists:
 //
-//   ready        every required field has a value you stand behind, and there is a résumé
+//   ready        every required field has a value, and there is a résumé
 //   input        the form was read, and something in it still needs you
 //   manual       the hiring system shows its questions only on its own page: your details and files are ready, the rest is done there
 //   unsupported  no link, a closed role, or an application page Borderless cannot tell anything about
 
 import { skillsIn } from '../skillwords.ts';
 import { sameRoles } from '../tracker.ts';
-import { detailsMissing } from './details.ts';
+import { NEEDED, detailsMissing } from './details.ts';
 import { WORK, blocks, fill, markOf, type Filled } from './fill.ts';
 import { SYSTEMS } from './systems.ts';
 import type { Doc, JobRecord } from '../types.ts';
@@ -16,7 +16,7 @@ import type { Details, NoFormWhy, Prepared, SavedAnswer } from './types.ts';
 
 export type Status = 'ready' | 'input' | 'manual' | 'unsupported' | 'submitted';
 export const STATUS: [Status, label: string, what: string][] = [
-  ['ready', 'Ready to send', 'Everything a form requires is there. Read it, approve it, and send it on the employer’s page.'],
+  ['ready', 'Ready to send', 'Everything the form requires is there. Read it, then open the form and send it on the employer’s page.'],
   ['input', 'Needs your input', 'The form was read, and something in it is still yours to answer.'],
   ['manual', 'Finish on the employer’s page', 'Your details and files are ready. Its questions show only on its own page.'],
   ['unsupported', 'Cannot be prepared here', 'No link to apply, a closed role, or an application page Borderless knows nothing about.'],
@@ -27,6 +27,8 @@ export interface Check { key: 'details' | 'resume' | 'cover' | 'questions' | 'wo
 export interface Readiness { status: Status; checks: Check[]; filled: Filled[]; mark: string; /** You approved it, and nothing changed since. */ approved: boolean }
 export interface ReadyContext {
   details: Partial<Details>;
+  /** Which of the details were read from your résumé or profile, and where (details.ts knownDetails). */
+  found?: Partial<Record<keyof Details, string>>;
   answers: Record<string, SavedAnswer>;
   doc(id: string | null | undefined): Doc | null;
   /** The application you already made for this role, if any. */
@@ -50,14 +52,18 @@ export function noFormText(p: Pick<Prepared, 'noForm' | 'system'>): string {
 /** The state of one prepared application, worked out from what is saved now. Pure. */
 export function readiness(p: Prepared, ctx: ReadyContext): Readiness {
   const resume = ctx.doc(p.resume), cover = ctx.doc(p.cover);
-  const filled = p.form ? fill(p.form, { details: ctx.details, answers: ctx.answers, given: p.answers, resume, cover, job: p.job }) : [];
+  const filled = p.form ? fill(p.form, { details: ctx.details, found: ctx.found, answers: ctx.answers, given: p.answers, resume, cover, job: p.job }) : [];
   const checks: Check[] = [], lack = detailsMissing(ctx.details);
-  checks.push(lack.length ? { key: 'details', state: 'todo', text: `Your details lack: ${lack.join(', ')}.` } : { key: 'details', state: 'ok', text: 'Your name and email are in your details.' });
   checks.push(resume ? { key: 'resume', state: 'ok', text: `Résumé: ${resume.name}. ${p.resumeWhy}`.trim() } : { key: 'resume', state: 'todo', text: 'No résumé to send yet. Add one in Résumés & letters.' });
   const asksCover = filled.find((x) => x.kind === 'cover');
   if (cover) checks.push({ key: 'cover', state: 'ok', text: `Cover letter: ${cover.name}.` });
   else if (asksCover?.field.required) checks.push({ key: 'cover', state: 'todo', text: 'This form requires a cover letter, and there is none for this role yet.' });
   else checks.push({ key: 'cover', state: 'note', text: p.form && !asksCover ? 'This form has no place for a cover letter.' : 'No cover letter for this role yet. It is optional here.' });
+  // With a form, its own boxes say what is missing: typing a name there is enough (#429).
+  const read = p.form ? filled.filter((x) => x.from === 'found').length : NEEDED.some((k) => ctx.found?.[k]);
+  if (!p.form && lack.length) checks.push({ key: 'details', state: 'todo', text: `Your details lack: ${lack.join(', ')}.` });
+  else if (read) checks.push({ key: 'details', state: 'note', text: p.form ? `${read} ${read === 1 ? 'box was' : 'boxes were'} filled in from your résumé and profile. Check ${read === 1 ? 'it' : 'them'}.` : 'Your name and email were read from your résumé. Check them.' });
+  else if (!p.form) checks.push({ key: 'details', state: 'ok', text: 'Your name and email are in your details.' });
   if (p.form) {
     const asked = filled.filter((x) => x.field.required && x.from !== 'yours' && x.kind !== 'resume' && x.kind !== 'cover'), open = asked.filter(blocks);
     const confirm = open.filter((x) => x.from === 'inferred').length, need = open.length - confirm;
@@ -73,6 +79,20 @@ export function readiness(p: Prepared, ctx: ReadyContext): Readiness {
   const gone = !p.url || p.noForm === 'closed' || p.noForm === 'no-link' || p.noForm === 'unknown-system';
   const status: Status = p.submitted ? 'submitted' : gone ? 'unsupported' : !p.form ? 'manual' : checks.some((c) => c.state === 'todo' && c.key !== 'applied') ? 'input' : 'ready';
   return { status, checks, filled, mark, approved: !!p.approved && p.approved.mark === mark };
+}
+
+/** What to do now for one application: one thing at a time, in the order of the page (#429). */
+export interface NextStep { do: 'resume' | 'cover' | 'details' | 'field' | 'send' | 'none'; /** 1 the résumé, 2 the form, 3 sending it. */ step: 1 | 2 | 3; text: string; /** The field to answer, by its name in the form. */ field?: string; /** How many things are still yours to do before it can be sent. */ left: number }
+export function nextStep(p: Prepared, s: Readiness): NextStep {
+  const todo = (k: Check['key']) => s.checks.some((c) => c.key === k && c.state === 'todo');
+  const open = s.filled.filter((x) => blocks(x) && x.kind !== 'resume' && x.kind !== 'cover'), left = open.length + ['resume', 'cover', 'details'].filter((k) => todo(k as Check['key'])).length;
+  if (p.submitted || !p.url || p.noForm === 'closed' || p.noForm === 'no-link') return { do: 'none', step: 3, text: '', left: 0 };
+  if (todo('resume')) return { do: 'resume', step: 1, text: 'Next: choose a résumé', left };
+  if (todo('cover')) return { do: 'cover', step: 1, text: 'Next: write the cover letter', left };
+  if (todo('details')) return { do: 'details', step: 2, text: 'Next: add your name and email', left };
+  const f = open[0], label = f?.field.label.trim() ?? '';
+  if (f) return { do: 'field', step: 2, text: `Next: ${f.from === 'inferred' ? 'confirm' : 'answer'} “${label.length > 60 ? `${label.slice(0, 57).trim()}…` : label}”`, field: f.field.name, left };
+  return { do: 'send', step: 3, text: 'Looks right: open the employer’s form ↗', left: 0 };
 }
 
 type Resume = Pick<Doc, 'id' | 'name' | 'text' | 'forJob' | 'off' | 'general' | 'addedAt' | 'updatedAt'>;

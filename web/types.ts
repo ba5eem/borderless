@@ -605,7 +605,6 @@ export interface Filters {
   fRemote: string;
   fAts: string;
   fWatch: boolean;
-  fWarn: boolean;
   fHiring: boolean;
   /** Leaves out employers with no role listed for you: the grey rows (#421). */
   fListed: boolean;

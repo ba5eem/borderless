@@ -2,9 +2,9 @@
 // ready, which résumé goes with it, and that nothing about your right to work is ever answered for you.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanAnswers, cleanData, cleanDetails, detailsCount, detailsMissing, qKey, suggestDetails } from '../../web/apply/details.ts';
-import { blocks, fill, fillOne, kindOf, markOf, toSend, type FillContext } from '../../web/apply/fill.ts';
-import { alreadyApplied, pickCover, pickResume, readiness } from '../../web/apply/ready.ts';
+import { cleanAnswers, cleanData, cleanDetails, detailsCount, detailsMissing, knownDetails, nameOnTop, qKey, suggestDetails } from '../../web/apply/details.ts';
+import { blocks, fill, fillOne, kindOf, learned, markOf, toSend, type FillContext } from '../../web/apply/fill.ts';
+import { alreadyApplied, pickCover, nextStep, pickResume, readiness } from '../../web/apply/ready.ts';
 import { SYSTEMS, systemOf } from '../../web/apply/systems.ts';
 import type { ApplyForm, Doc, FormField, JobRecord } from '../../web/types.ts';
 import type { Details, Prepared } from '../../web/apply/types.ts';
@@ -142,7 +142,6 @@ test('suggestions come from your résumé and profile with where each was read, 
   assert.deepEqual(s.values, { firstName: 'Ana', lastName: 'Maria Reyes', phone: '+63 917 555 0100', linkedin: 'linkedin.com/in/ana-reyes', github: 'github.com/anar', country: 'Philippines', workIn: 'US, Ireland' });
   assert.equal(s.from.firstName, 'From ana-reyes.pdf');
   assert.equal(s.from.workIn, 'From your citizenship in your profile');
-  // A name is taken only from a résumé made here, whose parts are known: the first line of a file could be anything.
   assert.equal(suggestDetails({}, [{ name: 'cv.txt', text: 'Curriculum Vitae\nana@example.com' }], null).values.firstName, undefined);
   assert.deepEqual(suggestDetails({}, [], null), { values: {}, from: {} });
   // Years are not a phone number.
@@ -156,7 +155,8 @@ test('saved data that is damaged is left out, piece by piece', () => {
   assert.deepEqual(Object.keys(d.answers), ['dutch']);
   assert.deepEqual(Object.keys(d.prepared), ['a']);
   assert.deepEqual([d.prepared.a.answers, d.prepared.a.log, d.prepared.a.form], [{}, [{ what: 'Prepared' }], null]);
-  assert.deepEqual(cleanData(undefined), { details: {}, answers: {}, prepared: {} });
+  assert.deepEqual(cleanData(undefined), { details: {}, answers: {}, prepared: {}, out: {} });
+  assert.deepEqual(cleanData({ out: { gone: '2027-01-01', bad: 5, a: '2027-01-01' }, prepared: { a: { key: 'a', job: {} } } }).out, { gone: '2027-01-01' });
 });
 
 // ---------- hiring systems ----------
@@ -173,6 +173,34 @@ test('each hiring system says what can be read of its form, where the form is, a
   assert.equal(SYSTEMS.workday.reads, 'details');
 });
 
+test('a name is read off the top of a résumé only where it is plainly one (#430)', () => {
+  const top = (first: string, rest = 'ana@example.com') => nameOnTop(`${first}\n${rest}\nAcme, 2019 - 2024`);
+  assert.deepEqual([top('Ana Reyes'), top('  Ana   María O’Neil '), top('ANA REYES-CRUZ'), top('Ana B. Reyes')], ['Ana Reyes', 'Ana María O’Neil', 'Ana Reyes-Cruz', 'Ana B. Reyes']);
+  for (const no of ['Curriculum Vitae', 'Backend Engineer', 'Ana', 'ana reyes', 'Ana Reyes, PhD', 'A N A R E Y E S', 'I build APIs', 'Ana Reyes Backend Engineer', '']) assert.equal(top(no), null, no);
+  assert.equal(top('New York', 'I build things'), null, 'nothing to reach a person by under it');
+  assert.equal(nameOnTop(undefined), null);
+});
+
+test('what your résumé says is put in with where it was read, and yours takes its place (#430)', () => {
+  const k = knownDetails({ email: 'mine@example.com' }, [{ name: 'cv.pdf', text: 'Ana Reyes\nother@example.com' }], null);
+  assert.deepEqual(k.details, { firstName: 'Ana', lastName: 'Reyes', email: 'mine@example.com' });
+  const c = ctx({ details: k.details, found: k.found }), name = fillOne(field('name', 'Full name'), c);
+  assert.deepEqual([name.value, name.from, name.why], ['Ana Reyes', 'found', 'From cv.pdf. Check it.']);
+  assert.equal(fillOne(field('email', 'Email'), c).from, 'verified');
+  assert.equal(blocks(name), false);
+  assert.equal(toSend([name]).length, 1);
+  // Your right to work is still only a suggestion, also where your citizenship speaks for it.
+  const w = knownDetails({}, [], { citizenship: 'US' }), q = fillOne(yn('q', 'Are you legally authorized to work in the United States?'), ctx({ details: w.details, found: w.found }));
+  assert.deepEqual([q.value, q.from], ['Yes', 'inferred']);
+  assert.match(q.why, /^From your citizenship in your profile/);
+});
+
+test('a name or email typed into a form is kept for the next one; an answer for one employer is not (#429)', () => {
+  assert.deepEqual(learned('first', ' Ana ', {}), { firstName: 'Ana' });
+  assert.deepEqual(learned('full', 'Ana Maria Reyes', {}), { firstName: 'Ana', lastName: 'Maria Reyes' });
+  assert.deepEqual([learned('email', 'new@b.co', { email: 'a@b.co' }), learned('full', 'Ana', {}), learned('salary', '90000', {}), learned('question', 'Yes', {}), learned('email', '  ', {})], [{}, {}, {}, {}, {}]);
+});
+
 // ---------- ready or not ----------
 const FORM: ApplyForm = { platform: 'greenhouse', applyUrl: 'https://boards.test/acme/1', from: 'feed', readAt: '2027-01-01T00:00:00Z', fields: [
   field('first_name', 'First Name'), field('last_name', 'Last Name'), field('email', 'Email'), field('resume', 'Resume/CV', { type: 'file' }), field('cover_letter', 'Cover Letter', { type: 'file', required: false }),
@@ -184,23 +212,40 @@ const ready = (p: Prepared, over: Partial<Parameters<typeof readiness>[1]> = {})
 test('an application needs your input until every required field is yours, then it is ready', () => {
   const a = ready(prepared());
   assert.equal(a.status, 'input');
-  assert.deepEqual(a.checks.map((c) => [c.key, c.state]), [['details', 'ok'], ['resume', 'ok'], ['cover', 'note'], ['questions', 'todo'], ['work', 'todo'], ['form', 'note']]);
-  assert.equal(a.checks[3].text, '1 required field needs your answer, and 1 suggestion waits for your yes.');
-  assert.equal(a.checks[5].text, '1 question is left for you on the employer’s page: consent, and voluntary ones about who you are.');
+  assert.deepEqual(a.checks.map((c) => [c.key, c.state]), [['resume', 'ok'], ['cover', 'note'], ['questions', 'todo'], ['work', 'todo'], ['form', 'note']]);
+  assert.equal(a.checks[2].text, '1 required field needs your answer, and 1 suggestion waits for your yes.');
+  assert.equal(a.checks[4].text, '1 question is left for you on the employer’s page: consent, and voluntary ones about who you are.');
   const b = ready(prepared({ answers: { question_1: { value: 'No', at: '' }, question_2: { value: 'No', at: '' } } }));
   assert.equal(b.status, 'ready');
-  assert.deepEqual(b.checks.map((c) => [c.key, c.state]), [['details', 'ok'], ['resume', 'ok'], ['cover', 'note'], ['questions', 'ok'], ['work', 'ok'], ['form', 'note']]);
-  assert.equal(b.checks[3].text, 'All 5 required fields are filled in.');
+  assert.deepEqual(b.checks.map((c) => [c.key, c.state]), [['resume', 'ok'], ['cover', 'note'], ['questions', 'ok'], ['work', 'ok'], ['form', 'note']]);
+  assert.equal(b.checks[2].text, 'All 5 required fields are filled in.');
 });
 
 test('no résumé, missing details or a required letter each keep it from being ready', () => {
   const given = { question_1: { value: 'No', at: '' }, question_2: { value: 'No', at: '' } };
   assert.equal(ready(prepared({ answers: given, resume: null })).status, 'input');
   const lacking = ready(prepared({ answers: given }), { details: { firstName: 'Ana' } });
-  assert.deepEqual([lacking.status, lacking.checks[0].text], ['input', 'Your details lack: Last name, Email.']);
+  assert.deepEqual([lacking.status, lacking.checks[2].text], ['input', '2 required fields need your answer.']);
+  // Typed into the form itself, they need not be in your details as well (#429).
+  assert.equal(ready(prepared({ answers: { ...given, last_name: { value: 'Reyes', at: '' }, email: { value: 'a@b.co', at: '' } } }), { details: { firstName: 'Ana' } }).status, 'ready');
+  // Without its form here, they have to be there to copy.
+  assert.ok(ready(prepared({ form: null, system: 'lever', noForm: 'not-followed' }), { details: { firstName: 'Ana' } }).checks.some((c) => c.state === 'todo' && c.text === 'Your details lack: Last name, Email.'));
   const must: ApplyForm = { ...FORM, fields: FORM.fields.map((f) => (f.name === 'cover_letter' ? { ...f, required: true } : f)) };
-  assert.deepEqual([ready(prepared({ answers: given, form: must })).status, ready(prepared({ answers: given, form: must })).checks[2].state], ['input', 'todo']);
+  assert.deepEqual([ready(prepared({ answers: given, form: must })).status, ready(prepared({ answers: given, form: must })).checks[1].state], ['input', 'todo']);
   assert.equal(ready(prepared({ answers: given, form: must, cover: 'letter' })).status, 'ready');
+});
+
+test('there is always one next thing to do, in the order of the page (#429)', () => {
+  const given = { question_1: { value: 'No', at: '' }, question_2: { value: 'No', at: '' } };
+  const next = (p: Prepared, over: Parameters<typeof ready>[1] = {}) => { const n = nextStep(p, ready(p, over)); return [n.do, n.step, n.field, n.left]; };
+  assert.deepEqual(next(prepared({ resume: null })), ['resume', 1, undefined, 3]);
+  assert.deepEqual(next(prepared()), ['field', 2, 'question_1', 2]);
+  assert.equal(nextStep(prepared(), ready(prepared())).text, 'Next: answer “Are you fluent in Dutch?”');
+  assert.match(nextStep(prepared({ answers: { question_1: given.question_1 } }), ready(prepared({ answers: { question_1: given.question_1 } }))).text, /^Next: confirm “Will you require sponsorship/);
+  assert.deepEqual(next(prepared({ answers: given })), ['send', 3, undefined, 0]);
+  assert.deepEqual(next(prepared({ form: null, noForm: 'not-followed' }), { details: {} }), ['details', 2, undefined, 1]);
+  assert.equal(next(prepared({ form: null, noForm: 'not-followed' }))[0], 'send');
+  for (const p of [prepared({ form: null, noForm: 'closed' }), prepared({ url: null, form: null, noForm: 'no-link' }), prepared({ answers: given, submitted: { at: '2027-01-02', method: 'on-the-employers-page' } })]) assert.equal(next(p)[0], 'none');
 });
 
 test('approval covers what you read: it lapses when an answer, a detail or a file changes', () => {

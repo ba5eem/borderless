@@ -3,7 +3,7 @@
 // events in the tracker; an application with no date is counted, not drawn.
 
 import { h, fmtDay } from './dom.ts';
-import { eventsOf, currentOutcome, eventLabel, OUTCOME_LABEL } from './tracker.ts';
+import { eventsOf, currentOutcome, eventLabel, outcomeText, OUTCOME_LABEL } from './tracker.ts';
 import type { JobEventType, JobRecord, RejectWhy } from './types.ts';
 
 /** Something that happened, at a time in ms; x places it on the line, 0 to 1. */
@@ -18,6 +18,8 @@ export const MARKS: Record<JobEventType, [shape: string, word: string]> = {
   submitted: ['●', 'Applied'], follow_up: ['│', 'Followed up'], interview: ['◆', OUTCOME_LABEL.interview], offer: ['★', OUTCOME_LABEL.offer], rejected: ['✕', OUTCOME_LABEL.rejected], no_reply: ['○', OUTCOME_LABEL.no_reply], withdrawn: ['◌', OUTCOME_LABEL.withdrawn],
 };
 const WORDS = Object.fromEntries(Object.entries(MARKS).map(([k, [, word]]) => [k, word]));
+/** The legend: ✕ stands for every kind of no, whatever the reason, so it does not say one of them (#426). */
+const legend = (k: string, word: string) => (k === 'rejected' ? 'Turned down' : word);
 const ENDS = new Set<string>(['rejected', 'offer', 'no_reply', 'withdrawn']);
 
 /**
@@ -59,12 +61,13 @@ export function timelineView(records: JobRecord[], { nameOf, coOf, now = Date.no
   const waiting = M.rows.filter((x) => x.open).length;
   return h('div', { class: 'tl' + (animate ? ' grow' : '') },
     h('p', { class: 'mut' }, `${M.rows.length} application${M.rows.length === 1 ? '' : 's'}, ${waiting} still open. A solid line has ended; a dashed one is still waiting.`),
-    h('div', { class: 'tlk', 'aria-hidden': 'true' }, Object.entries(MARKS).map(([k, [g, t]]) => h('span', null, h('i', { class: 'tm-' + k }, g), ' ', t))),
+    h('div', { class: 'tlk', 'aria-hidden': 'true' }, Object.entries(MARKS).map(([k, [g, t]]) => h('span', null, h('i', { class: 'tm-' + k }, g), ' ', legend(k, t)))),
     h('div', { class: 'tlaxis', 'aria-hidden': 'true' }, h('span'), h('div', null, M.ticks.map((t) => h('span', { style: { left: `${t.x * 100}%` } }, t.label)), h('span', { class: 'now' }, 'today'))),
     h('ol', { class: 'tlrows' }, M.rows.slice(0, lim).map((q, i) => {
       const words = q.marks.map((m) => `${eventLabel(m, WORDS)} ${fmtDay(iso(m.at))}`).join(', ') + (q.open ? `, ${q.days} day${q.days === 1 ? '' : 's'} so far` : `, ${q.days} day${q.days === 1 ? '' : 's'} in all`);
+      const came = outcomeText(eventsOf(q.r));
       return h('li', { title: words },
-        h('div', { class: 'tln' }, h('strong', null, coOf(q.r) || nameOf(q.r)), h('span', { class: 'mut' }, coOf(q.r) ? nameOf(q.r) : '')),
+        h('div', { class: 'tln' }, h('strong', null, coOf(q.r) || nameOf(q.r)), h('span', { class: 'mut' }, coOf(q.r) ? nameOf(q.r) : ''), came ? h('span', { class: 'tlo tm-' + currentOutcome(eventsOf(q.r)) }, came) : null),
         h('div', { class: 'tlt' }, h('span', { class: 'vh' }, words),
           h('i', { class: 'ln' + (q.open ? ' open' : ''), 'aria-hidden': 'true', style: { left: `${q.x0 * 100}%`, width: `max(2px, ${(q.x1 - q.x0) * 100}%)`, animationDelay: `${Math.min(i, 12) * 50}ms` } }),
           q.marks.map((m) => h('i', { class: 'mk tm-' + m.type, 'aria-hidden': 'true', style: { left: `${m.x * 100}%` } }, MARKS[m.type][0]))));

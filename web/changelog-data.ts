@@ -8,6 +8,18 @@ export type Kind = keyof typeof KINDS;
 export interface Release { version: string; date: string; title: string; items: [kind: Kind, text: string][] }
 
 export const CHANGES: Release[] = [
+  { version: '1.15.0', date: '2027-01-01', title: 'Quick apply on every role', items: [
+    ['new', '⚡ Quick apply is now a button on every role, next to Apply and Read. No saving first. It goes step by step: your résumé, what the form asks, then the employer’s page, where you submit it.'],
+    ['new', 'In the first step you see the ATS score of your résumé for that posting and how it comes across (DISC). One button has AI build a résumé for the role, and it is attached by itself.'],
+    ['new', 'Quick apply no longer asks for your name and email. It reads them, and your phone and links, from your own résumé, says where each came from, and you check them. This happens in your browser.'],
+    ['new', 'Remove a role from Quick apply, prepared or not. It stays in your other lists, and Undo brings it back.'],
+    ['fixed', 'In Quick apply, “Approve what is ready” stayed grey after everything was answered, and a press could be lost. One button now always says what is next and takes you there, and a name typed into the form counts.'],
+    ['fixed', 'After every update the page waited for all its data again, with almost nothing to see. It now opens at once with the data from your last visit and fetches the newest behind it. A first visit shows a loading bar.'],
+    ['better', 'The panel on the right fits the page. Discover shows the company, Career and Applications show what to do next, and Watchlist, Opportunities and Intelligence use the whole width until you open a company there.'],
+    ['fixed', 'The timeline of your applications shows what came back on each line, such as “Region not allowed”. Its legend said “Not a fit” for every no.'],
+    ['better', '“Hide greyed out” is now called Roles for me. The ATS warning filter is gone; a company’s panel still says it.'],
+    ['better', 'For those who are signed in: the Label button is gone from the roles of a company. It did the same as Read, which is where you correct where a role can be done from.'],
+  ] },
   { version: '1.14.1', date: '2027-01-01', title: 'Less in the way', items: [
     ['better', 'Hide greyed out, beside Hiring now and in the phone’s filters: leave out the companies with no role there for you. The line above the list says how many there are. A search and your watchlist still find them.'],
     ['better', 'Where a company hires is now one line in its panel. Its source, date and how far to trust it are behind that line, one click away, and it stays open or closed as you leave it.'],

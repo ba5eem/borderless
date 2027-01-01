@@ -1789,13 +1789,18 @@ journey('closest to you first: off until asked, ranked here, with why; similar t
 
 journey('applications timeline: a line for each, with what came back in words (#267)', async () => {
   const job = (k: string, events: { type: string; at: string }[]) => ({ key: k, title: `Role ${k}`, companyName: `Co ${k}`, appliedAt: events[0].at, events, prepMs: 0 });
-  const tracker = { jobs: { a: { ...job('a', [{ type: 'submitted', at: '2026-10-01T09:00:00Z' }, { type: 'interview', at: '2026-10-12T09:00:00Z' }, { type: 'rejected', at: '2026-10-20T09:00:00Z' }]), outcome: 'rejected' }, b: job('b', [{ type: 'submitted', at: '2026-12-01T09:00:00Z' }]) }, opens: [], browse: {}, applyFix: { at: '2026-01-01', keys: [], done: true, ordered: true } };
+  const tracker = { jobs: { c: { ...job('c', [{ type: 'submitted', at: '2026-09-01T09:00:00Z' }, { type: 'rejected', at: '2026-09-02T09:00:00Z', why: 'region' } as { type: string; at: string }]), outcome: 'rejected' }, a: { ...job('a', [{ type: 'submitted', at: '2026-10-01T09:00:00Z' }, { type: 'interview', at: '2026-10-12T09:00:00Z' }, { type: 'rejected', at: '2026-10-20T09:00:00Z' }]), outcome: 'rejected' }, b: job('b', [{ type: 'submitted', at: '2026-12-01T09:00:00Z' }]) }, opens: [], browse: {}, applyFix: { at: '2026-01-01', keys: [], done: true, ordered: true } };
   const { page, problems } = await app({ kv: { ...RETURNING, tracker } });
   await page.locator('button.area', { hasText: 'Applications' }).click();
   await page.getByRole('tab', { name: 'Timeline' }).click();
   const tl = page.locator('.tl');
-  await tl.getByText(/^2 applications, 1 still open/).waitFor();
-  assert.deepEqual(await tl.locator('.tlrows li strong').allInnerTexts(), ['Co b', 'Co a']);
+  await tl.getByText(/^3 applications, 1 still open/).waitFor();
+  assert.deepEqual(await tl.locator('.tlrows li strong').allInnerTexts(), ['Co b', 'Co a', 'Co c']);
+  // What came back is on each line, with its reason; the legend does not name one of the reasons for all (#426).
+  assert.deepEqual(await tl.locator('.tlo').allInnerTexts(), ['Not a fit', 'Region not allowed']);
+  assert.match(await tl.locator('.tlk').innerText(), /Turned down/);
+  assert.doesNotMatch(await tl.locator('.tlk').innerText(), /Not a fit/);
+  if (shots) await page.screenshot({ path: path.join(shots, 'timeline.png') });
   assert.match(await tl.locator('.tlrows li').nth(1).getAttribute('title') as string, /Applied Oct 01, Interview Oct 12, Not a fit Oct 20, 19 days in all/);
   clean(problems);
 });
@@ -2268,14 +2273,29 @@ journey('back from another page of the site: the list is there at once, and what
     await page.locator('a.brand').click();
     await row('Globex Anywhere').waitFor();
     assert.equal(await page.locator('#boot').count(), 0, 'no outline');
+    await page.getByRole('progressbar', { name: 'Checking for newer hiring data' }).waitFor(); // it says that more is coming (#432)
     go();
     await row('Globex Everywhere').waitFor();
+    await page.locator('.getting').waitFor({ state: 'detached' });
     // With no answer at all the copy stays, and says how old it is.
     await context.unroute('**/api/pulse');
     await context.route('**/api/pulse', (r) => r.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"boom"}' }));
     await page.reload();
     await row('Globex Everywhere').waitFor();
     await page.locator('.toast', { hasText: /Could not check for newer hiring data\. This is from Dec 16/ }).waitFor();
+    // Without a copy, a bar moves from the first paint until the data is here (#432).
+    await context.unroute('**/api/pulse');
+    let free = () => {};
+    const slow = new Promise<void>((ok) => { free = ok; });
+    await context.route('**/api/pulse', async (route) => { await slow; return route.continue(); });
+    await page.evaluate(() => caches.delete('borderless-pulse'));
+    await page.evaluate(() => { location.reload(); }).catch(() => {}); // not page.reload, which waits for the data
+    await page.locator('#boot .sk-prog').waitFor();
+    await page.getByText('Still on its way.').waitFor();
+    if (shots) await page.screenshot({ path: path.join(shots, `loading${size.width ? '-phone' : ''}.png`) });
+    free();
+    await row('Globex Anywhere').waitFor();
+    assert.equal(await page.locator('#boot').count(), 0);
     // Reset deletes the copy too (from a page that does not fetch it again).
     await page.goto(`${fx.base}/about`);
     // @ts-expect-error the page's own module, by its address there
@@ -2381,7 +2401,20 @@ journey('career: the side panel says what to do next, not the company picked in 
   problems.errors.length = 0; // axe itself tries an inline style here, which the page refuses
   await next.getByRole('button', { name: 'Open in Applications' }).first().click();
   await page.locator('.apps-list li', { hasText: 'Due Engineer' }).waitFor();
-  await aside(page).getByRole('heading', { name: 'Northwind Remote' }).waitFor();
+  // Applications has the same panel; the areas that are not about one employer have none (#434) …
+  await next.getByText('Latest applications').waitFor();
+  assert.equal(await aside(page).count(), 0);
+  for (const area of ['Watchlist', 'Opportunities', 'Intelligence']) {
+    await page.locator('button.area', { hasText: area }).click();
+    await until(async () => !(await page.locator('aside').isVisible()) && !(await page.locator('.split').isVisible()), `no side panel in ${area}`);
+  }
+  // … until you open an employer there, which you can put away again.
+  await page.locator('button.area', { hasText: 'Opportunities' }).click();
+  await page.locator('section.main button.co').first().click();
+  await aside(page).getByRole('button', { name: '✕ Close this company' }).click();
+  await until(async () => !(await page.locator('aside').isVisible()), 'put away');
+  await page.locator('button.area', { hasText: 'Discover' }).click();
+  await aside(page).getByRole('heading', { level: 2 }).first().waitFor();
   clean(problems);
 });
 
@@ -2405,7 +2438,7 @@ journey('the list: a company with no role to list for you is grey, follows your 
     await accessible(page, 'the list with a grey row');
     problems.errors.length = 0; // axe itself tries an inline style here, which the page refuses
     // And out of the list, if you like (#421).
-    await page.getByRole('button', { name: /^Hide (them|1 greyed out)$/ }).click();
+    await page.getByRole('button', { name: /^Hide (them|1 with no role for you)$/ }).click();
     await row.waitFor({ state: 'detached' });
     await page.locator('[data-co="northwind"]').waitFor();
     if (shots) await page.screenshot({ path: path.join(shots, `grey-hidden${size.width ? '-phone' : ''}.png`) });
@@ -2682,57 +2715,80 @@ journey('Quick apply: a saved role is made ready from its form, nothing is guess
   const apps = page.locator('section.main');
   await apps.getByRole('tab', { name: 'Saved 1' }).waitFor();
 
-  // From the saved role: its form is read once, by the server, and the role is listed by what it still needs.
+  // From any list the role is in (#430): its form is read once, by the server, and the steps open over the page.
   await apps.locator('.arow-app', { hasText: title }).getByRole('button', { name: '⚡ Quick apply' }).click();
-  const needs = apps.getByRole('region', { name: 'Needs your input' });
-  const row = apps.locator('.qa-app', { hasText: title });
-  await needs.locator('.qa-app', { hasText: title }).waitFor();
+  const row = page.getByRole('dialog', { name: 'Quick apply' });
+  const next = row.locator('.qa-next');
+  await row.getByRole('region', { name: 'What the form asks' }).waitFor();
   assert.equal(fx.formReads.length, reads + 1, 'the form is read once');
-  await apps.getByRole('tab', { name: /Quick apply 1$/ }).waitFor();
-  await row.locator('.qa-checks').getByText('Your details lack: First name, Last name, Email.').waitFor();
   const box = (label: string) => row.locator('.qa-field', { hasText: label });
   const field = (label: string) => box(label).locator('.inp');
+  // What the résumé says plainly is there already, with where it was read; nobody types a name again.
+  assert.deepEqual([await field('First Name').inputValue(), await field('Last Name').inputValue(), await field('Email').inputValue()], ['Jordan', 'Sample', 'jordan@samplemail.org']);
+  await box('First Name').getByText('From General. Check it.').waitFor();
+  // The résumé, scored against this posting in the browser, and how it comes across.
+  await row.locator('.qa-read').getByText(/^\d+ of 100$/).waitFor();
+  await row.locator('.qa-read').getByText(/how it comes across$|^it comes across as/).waitFor();
+  await row.getByRole('button', { name: '✦ Build a résumé for this role' }).waitFor();
   // Nothing is answered for you: the question of the form and the one about the right to work are empty.
   assert.equal(await field('Why do you want to work at this company?').inputValue(), '');
   assert.equal(await field('Are you legally authorized to work in the United States?').inputValue(), '');
   await box('Are you legally authorized').getByText('Needs you').waitFor();
   await box('Which time zone').getByText('Empty').waitFor();
-  assert.equal(await row.getByRole('button', { name: 'Approve what is ready' }).isDisabled(), true);
   // The voluntary question about who you are is not answered here at all.
   await row.getByText('Left for you on the employer’s page · 1').click();
   await box('Gender').getByText('On their page').waitFor();
 
-  // Your details: what a résumé says is offered, marked, and yours only once you save it.
-  await apps.getByRole('button', { name: 'Your details · 0 of 15' }).click();
-  const form = apps.getByRole('form', { name: 'Your application details' });
-  assert.equal(await form.getByLabel('Email').inputValue(), 'jordan@samplemail.org');
-  await form.getByText('From General. Check it: it is saved as yours when you save.').first().waitFor();
-  assert.equal(await form.getByLabel('First name').inputValue(), '', 'a name is never read out of free text');
-  await form.getByLabel('First name').fill('Jordan');
-  await form.getByLabel('Last name').fill('Sample');
-  await form.getByRole('button', { name: 'Save my details' }).click();
-  await until(async () => (await field('First Name').inputValue()) === 'Jordan', 'your name in the form of the role');
-  await box('Email').getByText('Yours', { exact: true }).waitFor();
-
-  // With its questions answered by you, it is ready; approving sends nothing, and gives the way to the form.
-  await field('Why do you want to work at this company?').fill('Its roles are open to the whole world.');
-  await field('Why do you want to work at this company?').press('Tab');
-  await field('Are you legally authorized to work in the United States?').selectOption('Yes');
-  const ready = apps.getByRole('region', { name: 'Ready to send' });
-  await ready.locator('.qa-app', { hasText: title }).waitFor();
-  assert.equal(await row.getByRole('link', { name: /Open the application form/ }).count(), 0, 'no way to the form before you approve');
+  // One button says what is next and takes you there (#429): never a dead one.
+  assert.match(await next.innerText(), /^Next: answer “Why do you want to work at this company\?”$/);
+  assert.equal(await row.getByRole('link', { name: /employer’s form/ }).count(), 0, 'no way to the form before it is ready');
+  await next.click();
+  assert.ok(await field('Why do you want to work at this company?').evaluate((e) => e === document.activeElement), 'the box to fill in has the cursor');
+  await page.keyboard.type('Its roles are open to the whole world.');
+  // Pressed straight from the box: the press counts, though leaving the box saves and draws it all again.
+  await next.click();
+  await until(() => field('Are you legally authorized to work in the United States?').evaluate((e) => e === document.activeElement), 'on to the next question with one press');
+  assert.equal(await field('Why do you want to work at this company?').inputValue(), 'Its roles are open to the whole world.');
   if (shots) await page.screenshot({ path: path.join(shots, 'quick-apply.png') });
   clean(problems);
   await accessible(page, 'Quick apply with an application open');
   problems.errors.length = 0; // axe itself tries an inline style here, which the page refuses
-  await row.getByRole('button', { name: 'Approve this application' }).click();
-  const link = row.getByRole('link', { name: 'Open the application form ↗' });
+  await field('Are you legally authorized to work in the United States?').selectOption('Yes');
+
+  // Your details: what was read is offered, marked, and yours once you save it.
+  await row.getByRole('button', { name: 'See or change your details' }).click();
+  const form = row.getByRole('form', { name: 'Your application details' });
+  assert.equal(await form.getByLabel('Email').inputValue(), 'jordan@samplemail.org');
+  await form.getByText('From General. Check it: it is saved as yours when you save.').first().waitFor();
+  await form.getByLabel('First name').fill('Jo');
+  await form.getByRole('button', { name: 'Save my details' }).click();
+  await until(async () => (await field('First Name').inputValue()) === 'Jo', 'your name in the form of the role');
+  await box('Email').getByText('Yours', { exact: true }).waitFor();
+
+  // A letter made for the role goes with its application by itself (#430).
+  await row.getByRole('button', { name: '✦ Write a cover letter' }).click();
+  const letter = page.getByRole('dialog', { name: 'Cover letter' });
+  await letter.getByRole('button', { name: 'Start from a blank letter' }).click();
+  await letter.locator('.paper').waitFor();
+  await letter.getByRole('button', { name: 'Close', exact: true }).click();
+  await row.locator('.qa-checks').getByText(/Cover letter: /).waitFor();
+
+  // Ready: the way to the employer's form. Going there is your approval, and sends nothing.
+  const link = row.getByRole('link', { name: 'Looks right: open the employer’s form ↗' });
   assert.match(await link.getAttribute('href') as string, /^https:\/\/jobs\.example\/northwind\//);
+  await page.context().route('https://jobs.example/**', (r) => r.fulfill({ contentType: 'text/html', body: '<title>Form</title>' }));
+  const [tab] = await Promise.all([page.context().waitForEvent('page'), link.click()]);
+  await tab.close();
+  await row.getByText('The form is open in another tab.').waitFor();
   await apps.getByRole('tab', { name: 'Submitted 0' }).waitFor();
+  if (shots) await page.screenshot({ path: path.join(shots, 'quick-apply-sent.png') });
 
   // Only you know it was sent: saying so marks the role applied, with the résumé that went with it.
   await row.getByLabel(/^Confirmation for/).fill('NW-2041');
   await row.getByRole('button', { name: 'I sent it' }).click();
+  await row.getByText(/^Sent .* on the employer’s page\./).waitFor();
+  await row.getByRole('button', { name: 'Close' }).click();
+  await apps.getByRole('tab', { name: /Quick apply/ }).click();
   await apps.getByRole('region', { name: 'Sent' }).locator('.qa-app', { hasText: title }).waitFor();
   await apps.getByRole('tab', { name: 'Submitted 1' }).waitFor();
   // @ts-expect-error the page's own module, by its address there
@@ -2767,13 +2823,36 @@ journey('Quick apply on a phone: several roles at once, and a role whose form is
   await page.getByText('3 applications prepared.').waitFor();
   assert.equal(await page.getByRole('region', { name: 'Needs your input' }).locator('.qa-app').count(), 2);
   // A page Borderless knows nothing about is said to be so, with your details and files ready for it.
-  const other = page.locator('.qa-app', { hasText: 'Support Lead' });
+  const steps = page.getByRole('dialog', { name: 'Quick apply' });
   assert.equal(await page.getByRole('region', { name: 'Cannot be prepared here' }).locator('.qa-app', { hasText: 'Support Lead' }).count(), 1);
-  await other.locator('.qa-title').click();
-  await other.getByText('Ready to put in').waitFor();
-  await other.getByText('The employer takes applications on a page Borderless knows nothing about.').first().waitFor();
+  await page.locator('.qa-app', { hasText: 'Support Lead' }).locator('.qa-title').click();
+  await steps.getByText('Ready to put in').waitFor();
+  await steps.getByText('The employer takes applications on a page Borderless knows nothing about.').first().waitFor();
+  await steps.getByRole('link', { name: 'Looks right: open the employer’s form ↗' }).waitFor();
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'nothing wider than the phone');
   if (shots) await page.screenshot({ path: path.join(shots, 'quick-apply-phone.png') });
+  // Out of the list, and back (#430). The role itself stays where it was.
+  await steps.getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('button', { name: 'Remove Support Lead from Quick apply' }).click();
+  await page.locator('.qa-app', { hasText: 'Support Lead' }).waitFor({ state: 'detached' });
+  assert.equal(await page.getByText(/saved roles? not prepared yet/).count(), 0, 'not offered again by itself');
+  await page.getByRole('tab', { name: 'Saved 3' }).waitFor();
+  await page.locator('.toast').getByRole('button', { name: 'Undo' }).click();
+  await page.locator('.qa-app', { hasText: 'Support Lead' }).waitFor();
+  // “Did you apply?”, asked when you come back from the form, is the same answer as “I sent it”.
+  await page.context().route('https://elsewhere.example/**', (r) => r.fulfill({ contentType: 'text/html', body: '<title>Form</title>' }));
+  await page.locator('.qa-app', { hasText: 'Support Lead' }).locator('.qa-title').click();
+  const [tab] = await Promise.all([page.context().waitForEvent('page'), steps.getByRole('link', { name: 'Looks right: open the employer’s form ↗' }).click()]);
+  await tab.close();
+  await steps.getByRole('button', { name: 'I sent it' }).waitFor();
+  await steps.getByRole('button', { name: 'Close' }).click();
+  // @ts-expect-error the page's own module, by its address there
+  await until(() => page.evaluate(async () => !!Object.values((await (await import('/store.js')).get('kv', 'quickApply'))?.prepared ?? {}).find((p: any) => p.approved)), 'the approval kept');
+  await page.getByRole('tab', { name: 'Saved 3' }).click();
+  await page.locator('.arow-app', { hasText: 'Support Lead' }).getByRole('button', { name: 'More actions' }).click();
+  await page.locator('.arow-app', { hasText: 'Support Lead' }).getByRole('button', { name: 'Mark applied' }).click();
+  await page.getByRole('tab', { name: /Quick apply/ }).click();
+  await page.getByRole('region', { name: 'Sent' }).locator('.qa-app', { hasText: 'Support Lead' }).waitFor();
   clean(problems);
   await accessible(page, 'Quick apply on a phone'); // last: axe itself tries an inline style here, which the page refuses
 });
