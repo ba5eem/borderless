@@ -8,6 +8,14 @@ export type Kind = keyof typeof KINDS;
 export interface Release { version: string; date: string; title: string; items: [kind: Kind, text: string][] }
 
 export const CHANGES: Release[] = [
+  { version: '1.15.0', date: '2027-01-01', title: 'An extension that fills the employer’s form', items: [
+    ['new', 'A browser extension for Chrome, Edge and Brave. On an application you approved in ⚡ Quick apply, “Fill the form for me” opens the employer’s form and puts in what you approved. Greenhouse and Lever forms today.'],
+    ['new', 'It never presses the form’s button. You read the form, answer what is left, and send it yourself.'],
+    ['new', 'Every box is read back after it is filled. A small box on the form lists what was filled, what could not be and why, and what is left for you; the same is written in the application’s list of what happened.'],
+    ['new', 'It fills only what you approved: a suggestion you did not confirm, a box you left empty, voluntary questions about who you are and consent boxes are left alone. Where you live is left for you to pick from the form’s own list.'],
+    ['new', 'The extension keeps nothing and talks to no server. One thing to know: a file it attaches is uploaded by the hiring system’s form at once, as when you pick the file by hand.'],
+    ['better', 'It is not in a browser’s store yet: the Quick apply document says how to build it and load it.'],
+  ] },
   { version: '1.14.0', date: '2027-01-01', title: 'Quick apply: applications made ready, sent by you', items: [
     ['new', '⚡ Quick apply, a tab in Applications: the roles you saved are made ready for their application forms, several at once. You read each one, approve it, and send it on the employer’s page.'],
     ['new', 'Your details for application forms, typed once: name, email, phone, links, where you may work, notice period. They stay in this browser, and are in your backup file.'],

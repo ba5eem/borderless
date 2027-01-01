@@ -279,7 +279,7 @@ test('the application form of a posting: read once from its board, and never for
   const r = await get(`/api/postings/${open.id}/form`);
   assert.equal(r.status, 200);
   assert.deepEqual({ ...r.json, form: { ...r.json.form, readAt: null } }, { id: Number(open.id), platform: 'greenhouse', url: 'https://jobs.test/a', closed: false, why: null,
-    form: { platform: 'greenhouse', applyUrl: 'https://jobs.test/a', from: 'feed', readAt: null, fields: [{ name: 'first_name', label: 'First Name', type: 'text', required: true, group: 'main' }] } });
+    form: { platform: 'greenhouse', applyUrl: 'https://jobs.test/a', from: 'feed', readAt: null, board: 'acme', job: 'a', fields: [{ name: 'first_name', label: 'First Name', type: 'text', required: true, group: 'main' }] } });
   assert.match(r.headers.get('cache-control') ?? '', /public/);
   await get(`/api/postings/${open.id}/form`);
   assert.deepEqual(formReads.map((x) => [x.externalId, x.token, x.platform]), [['a', 'acme', 'greenhouse']]);

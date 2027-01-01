@@ -128,6 +128,14 @@ jobs:
       - name: Counts (fails if any journey was skipped)
         if: ${{ !cancelled() }}
         run: node .github/scripts/test-summary.ts "Browser journeys" "$RUNNER_TEMP/browser.tap"
+      # The browser extension as a folder to load (docs/QUICK-APPLY.md), built from what the journeys just tried.
+      - name: Build the extension
+        run: node scripts/build-extension.ts
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: borderless-extension
+          path: dist/extension
+          if-no-files-found: error
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: failure()
         with:

@@ -140,7 +140,7 @@ export function formAnswers({ readers = FORM_READERS, keepMs = KEEP_MS, retryMs 
     if (old && now() - old.at < (old.ok ? keepMs : retryMs)) return old.made;
     const mine = { at: now(), ok: true, made: Promise.resolve(none('failed')) };
     mine.made = turn(() => reader.read(ref)).then(
-      (fields): PostingForm => ({ ...base, form: { platform: ref.platform, applyUrl: reader.applyUrl(ref), from: reader.from, fields, readAt: new Date(now()).toISOString() }, why: null }),
+      (fields): PostingForm => ({ ...base, form: { platform: ref.platform, applyUrl: reader.applyUrl(ref), from: reader.from, fields, readAt: new Date(now()).toISOString(), board: ref.token, job: ref.externalId }, why: null }),
       (err) => { mine.ok = false; mine.at = now(); console.warn(`Application form of posting ${ref.id}:`, (err as Error).message); return none('failed'); });
     kept.delete(ref.id);
     kept.set(ref.id, mine);

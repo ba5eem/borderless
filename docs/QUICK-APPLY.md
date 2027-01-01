@@ -65,6 +65,9 @@ The server is asked two things, by the number of a posting: `GET /api/postings/:
 Nothing you typed goes with them. The page's Content-Security-Policy lets the browser talk to no hiring system, so the
 server reads the form from the system's public page and keeps it in memory for six hours, the same for everyone.
 
+With [the extension](#the-extension), an approved application also goes from this page to the employer's form, inside
+your browser and at your click. It passes no server of Borderless on the way.
+
 ## The parts
 
 | File | What |
@@ -77,6 +80,8 @@ server reads the form from the system's public page and keeps it in memory for s
 | `web/apply/batch.ts` | Preparing one role or many, three at a time |
 | `web/apply/store.ts` | Keeping it, with the trail of what happened |
 | `web/apply/ui.ts` | The tab |
+| `web/apply/packet.ts` | What is handed to the extension, and which form it is for |
+| `extension/` | The browser extension that fills the employer's form ([below](#the-extension)) |
 
 **A new hiring system** is one entry in `systems.ts`. To read its questions too, add a reader to `FORM_READERS` in
 `forms.ts` (a function from a posting to its fields) and set `reads: 'form'`. Nothing else changes.
@@ -103,15 +108,96 @@ Three ways were weighed:
 | Way | Verdict |
 |---|---|
 | A browser run by the Borderless server (Playwright) | Rejected. Your details and résumé would pass through the server, which the project forbids. It would also meet CAPTCHAs, which are not to be worked around. |
-| A browser extension you install | Possible. It would fill the employer's page in your own browser from what Quick apply prepared, and you would press Send. It needs its own review and store listing. |
-| A small program on your own computer | Possible, on the same terms, for people who would not install an extension. |
+| A browser extension you install | **Built** ([the extension](#the-extension)). It fills the employer's page in your own browser from what you approved, and you press Send. |
+| A small program on your own computer | Possible, on the same terms, for people who would not install an extension. Not built. |
 
-None is built. The prepared application is already in the shape either would need: each field by the name its form
-uses, its value, and your approval with a fingerprint of what you approved.
+## The extension
+
+A browser extension (`extension/`) for Chrome, Edge and Brave on a computer. On an application you approved, Quick
+apply shows **Fill the form for me**. It opens the employer's form in a new tab, puts in what you approved, reads
+every box back, and shows on the form what it filled, what it could not, and what is left for you. You read the form,
+answer the rest, pass the CAPTCHA if there is one, and press the form's own button. Then you say **I sent it** in
+Borderless, as before.
+
+### What it never does
+
+- **It never sends.** Nothing in it presses a form's button or calls one (`scanner/test/apply-packet.test.ts` reads the
+  built code for it).
+- **It fills only what you approved.** A suggestion you did not confirm, a box you left empty, a voluntary question
+  about who you are and a consent box are named under "Left for you" and not touched. If you change the application
+  after approving, the approval lapses and the button goes away.
+- **It fills only the form the application was made for.** The application names the hiring system, the employer's
+  board and the job. It is given to one tab, the one opened for it, and only while that tab shows that form.
+- **It touches no CAPTCHA**, signs in nowhere, and makes no request of its own. It has no server.
+- **It keeps nothing.** One application at a time, in the browser's memory (`chrome.storage.session`, which pages
+  cannot read). It is dropped when the form's tab is closed, when the browser is closed, and after 30 minutes.
+- **It asks for little.** The permission `storage`, and to run on four addresses: `job-boards.greenhouse.io`,
+  `boards.greenhouse.io`, `jobs.lever.co`, `jobs.eu.lever.co`, plus the Borderless site it was built for. It cannot
+  read your tabs or any other site.
+
+### What you should know
+
+**Attaching a file gives it to the hiring system at once.** Both forms upload a résumé the moment it is attached,
+before you press anything: Greenhouse to its file store, Lever to its own address, where it also reads the file and
+writes what it finds into the boxes. This is what happens when you pick the file by hand too. The button says so.
+
+**Where you live is yours to pick.** Both forms take a place only from a list they look up as you type. Which place
+is meant is your choice, so the extension leaves that box and says why.
+
+### How it works
+
+| Part | File | What |
+|---|---|---|
+| The packet | `web/apply/packet.ts` | One approved application: each field by the name its form uses, its value or file, and what is left for you. Also which address is which form. Shared by the page and the extension |
+| The bridge | `extension/src/bridge.ts` | Runs on the Borderless page only. Passes window messages between the page and the extension, and says the extension is there |
+| The background part | `extension/src/background.ts` | Checks the packet, opens the form's own page, holds the packet for that tab, and passes the result back |
+| The filler | `extension/src/filler.ts`, `fill.ts`, `panel.ts` | Runs on the four form addresses. Asks whether an application waits for this form, fills it, reads it back, shows the result |
+
+The page gives the form's address, but the extension decides what to open: the address itself when that is the form,
+else the hiring system's own page of the same form (`formUrl`). An employer may show a Greenhouse form inside its own
+site, where the extension does not run.
+
+What a form does was found on real forms on 2027-01-01 (GitLab, Airtable and Algolia on Greenhouse; ActiveCampaign on
+Lever), with made-up values, every request that sends anything refused, and nothing submitted:
+
+| | Greenhouse | Lever |
+|---|---|---|
+| The page | Made with React | A plain form |
+| A box is found by | Its `id`, which is the name the public feed gives (`first_name`, `question_123`) | Its `name` (`name`, `urls[LinkedIn]`, `cards[…][field0]`) |
+| Text | Set with an `input` event, or the page puts its own value back | Set with an `input` event |
+| One choice | A list that opens on the Down key while it has the focus; a click on the option chooses. A press of the mouse made by a script does not open it | Radio buttons |
+| Several choices | Checkboxes beside their words | Checkboxes |
+| A phone number | The page writes it its own way, so it is compared by its digits | Kept as typed |
+| A file | Given to the page's file input; uploaded at once | Given to the page's file input; uploaded and read at once. Your values are put in after that, so they are the last word |
+| Where you live | From a looked-up list only: left to you | From a looked-up list only: left to you |
+
+A form that changes its build can break any of this. That is why every box is read back and a box that did not take
+is said to be "Not filled", with the reason, never counted as done.
+
+### Installing it
+
+It is not in a browser's store yet. Build it and load the folder:
+
+```bash
+cd scanner
+npm run build:extension
+```
+
+Then open `chrome://extensions`, switch on Developer mode, press **Load unpacked** and choose `dist/extension`. Every
+run of the tests on GitHub also keeps the built folder as `borderless-extension`, to download without building.
+
+For a Borderless you run yourself, build it for your address, or it will not see your page:
+
+```bash
+node scripts/build-extension.ts --site https://your.host
+```
+
+Its version is the app's. Nothing built is kept in the repository.
 
 ## Not built yet
 
-- Filling the employer's page for you (above). Today you copy each value, or type it.
+- The extension in a browser's store, and for Firefox. Phones have no extensions of this kind: there you copy each value.
+- Filling forms of any system but Greenhouse and Lever, and choosing where you live from a form's list.
 - Reading the forms of Ashby, Workable, Workday and others.
 - Writing cover letters for many roles at once. A letter is written one role at a time, in ✦ Write a cover letter,
   because each costs money on your own key and is yours to read.
@@ -122,3 +208,9 @@ uses, its value, and your approval with a fingerprint of what you approved.
 `scanner/test/apply-forms.test.ts` (the readers and the cache), `quick-apply.test.ts` (filling, the right-to-work rule,
 readiness, approval, duplicates), `quick-apply-store.test.ts` (preparing, keeping, backup), `api.test.ts` (the route),
 and two journeys in `scanner/browser/journeys.ts` (desktop and phone).
+
+The extension: `scanner/test/apply-packet.test.ts` (the packet, which form an address is, what the extension accepts,
+and the built code) and two journeys with the real extension loaded in Chromium. No journey reaches a hiring system:
+the two forms are stand-ins (`scanner/browser/forms.ts`, `forms-page.ts`) built to behave as the real ones were found
+to, and that browser can reach this computer only. A stand-in proves the extension against what was seen on
+2027-01-01, not against what a hiring system does today; try it on a real form, without sending, after either changes.

@@ -1,0 +1,104 @@
+// What Quick apply hands to the Borderless browser extension (extension/, docs/QUICK-APPLY.md): one
+// approved application, to be put into the employer's form in this same browser. Only what you
+// approved is in it. It never goes to a server: the page gives it to the extension, and the extension
+// to the form. The extension fills; pressing the form's own button stays with you.
+//
+// Pure, and shared by the page (web/apply/ui.ts) and the extension (extension/src/).
+
+import type { FormField } from '../types.ts';
+import type { Filled } from './fill.ts';
+import type { Prepared } from './types.ts';
+
+/** The name both sides put on their window messages. */
+export const CHANNEL = 'borderless-quick-apply';
+/** Forms the extension fills. Every other one is filled by hand. */
+export const FILLS = ['greenhouse', 'lever'] as const;
+export type FillSystem = typeof FILLS[number];
+/** A file larger than this is left for you to attach: the packet, with a résumé and a letter, must fit in the 10 MB a browser gives an extension in memory. */
+export const MAX_FILE = 3_000_000;
+/** How long the extension keeps an application it was handed. */
+export const KEEP_MS = 30 * 60_000;
+
+export interface PacketFile { name: string; type: string; /** base64 */ data: string }
+export interface PacketField { name: string; label: string; type: FormField['type']; value?: string | string[]; file?: PacketFile }
+export interface Packet {
+  v: 1; key: string; title: string; system: FillSystem;
+  /** The employer's board and the job on it, as the hiring system names them: the form must be this one. */
+  board: string; job: string;
+  /** The page to open. */
+  url: string;
+  fields: PacketField[];
+  /** What is not filled here, in words: voluntary questions, consent, and what you left empty. */
+  left: string[];
+}
+export interface FillReport { key: string; filled: string[]; failed: { label: string; why: string }[]; left: string[]; at: string }
+
+/** Page to extension, and back. */
+export type FromPage = { channel: typeof CHANNEL; from: 'page' } & ({ type: 'hello' } | { type: 'fill'; packet: Packet });
+export type FromExtension = { channel: typeof CHANNEL; from: 'extension' } & ({ type: 'here'; version: string } | { type: 'opened'; key: string } | { type: 'refused'; key: string; why: string } | { type: 'filled'; report: FillReport });
+
+const GREENHOUSE = new Set(['job-boards.greenhouse.io', 'boards.greenhouse.io']), LEVER = new Set(['jobs.lever.co', 'jobs.eu.lever.co']);
+/**
+ * Which form an address is: the hiring system, the employer's board and the job. Null for any other
+ * page, also for another page of the same site. Pure.
+ */
+export function formAt(address: string): { system: FillSystem; board: string; job: string } | null {
+  let u: URL;
+  try { u = new URL(address); } catch { return null; }
+  if (u.protocol !== 'https:') return null;
+  const parts = u.pathname.split('/').filter(Boolean);
+  if (GREENHOUSE.has(u.hostname)) {
+    if (parts[0] === 'embed' && parts[1] === 'job_app') { const board = u.searchParams.get('for'), job = u.searchParams.get('token'); return board && job ? { system: 'greenhouse', board, job } : null; }
+    return parts.length === 3 && parts[1] === 'jobs' && /^\d+$/.test(parts[2]) ? { system: 'greenhouse', board: parts[0], job: parts[2] } : null;
+  }
+  if (LEVER.has(u.hostname)) return (parts.length === 2 || (parts.length === 3 && parts[2] === 'apply')) && /^[\w-]{1,80}$/.test(parts[1]) ? { system: 'lever', board: parts[0], job: parts[1] } : null;
+  return null;
+}
+const lower = (s: string) => s.toLowerCase();
+/** Is this the form the packet was made for? Pure. */
+export const sameForm = (p: Pick<Packet, 'system' | 'board' | 'job'>, at: ReturnType<typeof formAt>) => !!at && at.system === p.system && lower(at.board) === lower(p.board) && at.job === p.job;
+
+/**
+ * The page the extension opens: the packet's own address when that is the form itself, else the
+ * hiring system's own page of the same form (an employer may show the form inside its own site,
+ * where the extension does not run). So it only ever opens a form of a system it fills. Pure.
+ */
+export function formUrl(p: Pick<Packet, 'system' | 'board' | 'job' | 'url'>): string {
+  if (sameForm(p, formAt(p.url))) return p.url;
+  const board = encodeURIComponent(p.board), job = encodeURIComponent(p.job);
+  return p.system === 'greenhouse' ? `https://job-boards.greenhouse.io/embed/job_app?for=${board}&token=${job}` : `https://jobs.lever.co/${board}/${job}/apply`;
+}
+
+/** A phone number is the same when its digits are: forms write it their own way. Pure. */
+export const sameValue = (a: string, b: string, phone = false) => (phone ? a.replace(/\D/g, '') === b.replace(/\D/g, '') && /\d/.test(a) : a.replace(/\r\n/g, '\n').trim() === b.replace(/\r\n/g, '\n').trim());
+
+/** Why an application cannot be handed over, in words; null when it can. Pure. */
+export function cannotFill(p: Prepared, approved: boolean): string | null {
+  if (p.submitted) return 'It is marked as sent.';
+  if (!approved) return 'Approve it first: only what you approved is filled in.';
+  if (!p.form) return 'Its questions are not read here, so there is nothing to match to its boxes.';
+  if (!(FILLS as readonly string[]).includes(p.form.platform)) return 'The extension does not fill this hiring system’s form.';
+  if (!boardOf(p)) return 'Prepare it again: it was prepared before Borderless kept which form it is.';
+  return null;
+}
+const boardOf = (p: Prepared) => (p.form?.board && p.form.job ? { board: p.form.board, job: p.form.job } : formAt(p.form?.applyUrl ?? ''));
+
+/**
+ * The packet of an approved application: what goes into a box and is yours or written here from
+ * your files. What only waits as a suggestion, what is empty and what belongs on the employer's
+ * page are named in `left`, never filled. files: the bytes of the résumé and the letter, by document.
+ */
+export function packetOf(p: Prepared, filled: Filled[], approved: boolean, files: Record<string, PacketFile | null>): Packet | null {
+  const at = boardOf(p);
+  if (cannotFill(p, approved) || !p.form || !at || !p.url) return null;
+  const fields: PacketField[] = [], left: string[] = [];
+  for (const x of filled) {
+    const f = x.field, sure = x.value !== null && (x.from === 'verified' || x.from === 'generated');
+    if (!sure) { left.push(f.label); continue; }
+    if (f.type === 'file') {
+      const file = x.doc ? files[x.doc] : null;
+      if (file && file.data.length * 0.75 <= MAX_FILE) fields.push({ name: f.name, label: f.label, type: f.type, file }); else left.push(f.label);
+    } else fields.push({ name: f.name, label: f.label, type: f.type, value: x.value! });
+  }
+  return { v: 1, key: p.key, title: p.job.title ?? 'A role', system: p.form.platform as FillSystem, board: at.board, job: at.job, url: p.form.applyUrl || p.url, fields, left };
+}

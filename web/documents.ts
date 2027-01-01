@@ -202,6 +202,14 @@ export function createDocuments({ tracker, getKey = () => '', addSpend = () => {
     if (f?.data) download(d.name, fromBase64(f.data), f.type);
     else download(/\.\w+$/.test(d.name) ? d.name : `${d.name}.txt`, d.text ?? '');
   }
+  /** A document as the file that Download gives, for the extension that attaches it to a form (apply/packet.ts). */
+  async function fileOf(id: string): Promise<{ name: string; type: string; data: string } | null> {
+    const d = D[id];
+    if (!d) return null;
+    const f = await store.get('kv', fileKey(d.id)).catch(() => null);
+    if (f?.data) return { name: d.name, type: f.type, data: f.data };
+    return d.text ? { name: /\.\w+$/.test(d.name) ? d.name : `${d.name}.txt`, type: 'text/plain', data: toBase64(new TextEncoder().encode(d.text).buffer as ArrayBuffer) } : null;
+  }
   /** Has Claude read a PDF's text and keeps it. → what it cost */
   async function readText(d: Doc, claude: typeof import('./claude.ts'), opts?: { signal?: AbortSignal }, key = getKey()): Promise<number> {
     if (!key) throw new Error('Add your Claude key first: ☰ More → ✦ AI.');
@@ -289,5 +297,5 @@ export function createDocuments({ tracker, getKey = () => '', addSpend = () => {
         h('button', { class: 'lk', type: 'button', 'aria-label': `Take the ${name} off ${what}`, title: 'Not this file. It stays in Résumés & letters.', onclick: () => tracker.setDocs(r.key, { [k]: '' }) }, '×')] : up(`↑ Upload ${name}`, 'sg sm'));
     }));
   }
-  return { dialog, button, open, load, list, get: (id: string): Doc | null => D[id] ?? null, addFile, saveText, saveParts, setScore: (id: string, score: number | null) => patch(id, { score }), save, saveButtons, generals, setGeneral, sources, setUse, readText, canRead: () => !!getKey(), readStored, remove, pickers, onChange: (fn: () => void) => { listeners.add(fn); return () => listeners.delete(fn); } };
+  return { dialog, button, open, load, list, get: (id: string): Doc | null => D[id] ?? null, addFile, fileOf, saveText, saveParts, setScore: (id: string, score: number | null) => patch(id, { score }), save, saveButtons, generals, setGeneral, sources, setUse, readText, canRead: () => !!getKey(), readStored, remove, pickers, onChange: (fn: () => void) => { listeners.add(fn); return () => listeners.delete(fn); } };
 }

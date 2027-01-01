@@ -21,7 +21,9 @@ import { connect, migrate } from '../src/db.ts';
 import { createServer } from '../src/server.ts';
 import { createAuth } from '../src/auth.ts';
 import { createReports } from '../src/reports.ts';
-import { formAnswers, greenhouseFields, type FormRef } from '../src/ats/forms.ts';
+import { formAnswers, greenhouseFields, leverFields, type FormRef } from '../src/ats/forms.ts';
+import { greenhousePage, LEVER_PAGE_HTML } from './forms.ts';
+import { buildExtension } from '../../scripts/build-extension.ts';
 import { seedFixture, NOW } from './fixture.ts';
 import { buildWeb } from '../../scripts/build-web.ts';
 
@@ -125,7 +127,7 @@ export interface Context {
   close(): Promise<void>;
 }
 export interface Browser { newContext(options?: Record<string, unknown>): Promise<Context>; close(): Promise<void> }
-export interface Playwright { chromium: { launch(options?: { channel?: string; args?: string[] }): Promise<Browser> } }
+export interface Playwright { chromium: { launch(options?: { channel?: string; args?: string[] }): Promise<Browser>; launchPersistentContext(dir: string, options?: Record<string, unknown>): Promise<Context> } }
 
 /** An issue as it was sent to GitHub, with the number it got. */
 export interface FiledIssue { number: number; title: string; body: string; labels: string[] }
@@ -172,6 +174,7 @@ const GREENHOUSE_FORM = {
     { label: 'Why do you want to work at this company?', required: true, fields: [{ name: 'question_2', type: 'textarea' }] },
     { label: 'Are you legally authorized to work in the United States?', required: true, fields: [{ name: 'question_3', type: 'multi_value_single_select', values: [{ label: 'Yes', value: 1 }, { label: 'No', value: 0 }] }] },
     { label: 'Which time zone do you work in?', required: false, fields: [{ name: 'question_4', type: 'input_text' }] },
+    { label: 'Which days can you take a call?', required: false, fields: [{ name: 'question_5[]', type: 'multi_value_multi_select', values: [{ label: 'Monday', value: 1 }, { label: 'Wednesday', value: 3 }, { label: 'Friday', value: 5 }] }] },
   ],
   compliance: [{ type: 'eeoc', questions: [{ label: 'Gender', required: false, fields: [{ name: 'gender', type: 'multi_value_single_select', values: [{ label: 'Decline to self-identify', value: 3 }] }] }] }],
 };
@@ -197,7 +200,10 @@ export async function startFixture(url = process.env.DATABASE_URL) {
   const reports = createReports(db, { token: 'stub', repo: REPO, fetchFn: fakeGitHub(filed), log: () => {} });
   // The application form of a Greenhouse role (#415), as its board gives it: never read from the network here.
   const formReads: FormRef[] = [];
-  const forms = formAnswers({ readers: { greenhouse: { from: 'feed', applyUrl: (r) => r.url, read: async (r) => { formReads.push(r); return greenhouseFields(GREENHOUSE_FORM); } } } });
+  const forms = formAnswers({ readers: {
+    greenhouse: { from: 'feed', applyUrl: (r) => r.url, read: async (r) => { formReads.push(r); return greenhouseFields(GREENHOUSE_FORM); } },
+    lever: { from: 'page', applyUrl: (r) => `${r.url}/apply`, read: async (r) => { formReads.push(r); return leverFields(LEVER_PAGE_HTML); } },
+  } });
   const server = createServer(db, { auth, reports, secureCookie: false, webDir, forms });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -221,8 +227,12 @@ export async function startFixture(url = process.env.DATABASE_URL) {
     await admin.query(`DROP DATABASE IF EXISTS ${dbName}`);
     await admin.end();
     fs.rmSync(path.dirname(webDir), { recursive: true, force: true });
+    if (built) fs.rmSync(path.dirname(await built), { recursive: true, force: true });
   }
-  return { base, db, markBefore, filed, formReads, ownerCookie, close };
+  /** The browser extension (extension/), built for this server's address. Built once, when a journey first asks. */
+  let built: Promise<string> | null = null;
+  const extension = () => (built ??= buildExtension({ to: path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'bl-ext-')), 'extension'), sites: [base] }).then((b) => b.to));
+  return { base, db, markBefore, filed, formReads, ownerCookie, extension, close };
 }
 
 /**
@@ -251,6 +261,40 @@ export async function openApp(browser: Browser, base: string, { width = 1400, he
   await page.goto(base + '/' + hash);
   await page.locator('#app').waitFor();
   return { context, page, problems };
+}
+
+/**
+ * A browser with the extension in it, in the shape openApp takes. An extension needs a profile of
+ * its own and the full Chromium, so each context is a browser by itself; closing it closes that.
+ *
+ * It can reach this computer only: everything else is sent to a proxy that is not there. A tab that
+ * the extension opens begins to load before a route can stand in for its address, so without this
+ * the first load of such a tab would go to the real site. With it that load fails; see formTab in
+ * journeys.ts. (A rule for looking up hosts would not do: behind a proxy the browser looks up none.)
+ */
+export function browserWithExtension(pw: Playwright, dir: string): Browser {
+  return {
+    newContext: (options = {}) => pw.chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), 'bl-profile-')), { ...options, channel: 'chromium', headless: true, proxy: { server: 'http://127.0.0.1:9', bypass: '127.0.0.1' }, args: [`--disable-extensions-except=${dir}`, `--load-extension=${dir}`] }),
+    close: async () => {},
+  };
+}
+
+let standIn: string | null = null;
+/**
+ * Stand-ins for the hiring systems' application pages (forms.ts), at their real addresses, in one
+ * browser context. Nothing reaches the real ones. Returns what the pages sent to "their" system:
+ * the method, the host and the path of each request that was not a plain read.
+ */
+export async function hiringSystems(context: Context) {
+  standIn ??= (require('esbuild') as typeof import('esbuild')).buildSync({ entryPoints: [path.join(import.meta.dirname, 'forms-page.ts')], bundle: true, write: false, format: 'esm', target: 'chrome116' }).outputFiles[0].text;
+  const sent: string[] = [], script = standIn;
+  await context.route(/^https:\/\/(job-boards\.greenhouse\.io|boards\.greenhouse\.io|jobs\.lever\.co)\//, (route) => {
+    const r = route.request(), u = new URL(r.url());
+    if (r.method() !== 'GET') { sent.push(`${r.method()} ${u.hostname}${u.pathname}${u.search}`); return route.fulfill({ status: 200, contentType: 'text/plain', body: 'ok' }); }
+    if (u.pathname === '/stand-in.js') return route.fulfill({ contentType: 'text/javascript', body: script });
+    return route.fulfill({ contentType: 'text/html', body: u.hostname === 'jobs.lever.co' ? LEVER_PAGE_HTML : greenhousePage(GREENHOUSE_FORM) });
+  });
+  return sent;
 }
 
 /** Puts entries in the app's IndexedDB `kv` store from a page that does not run the app. */
