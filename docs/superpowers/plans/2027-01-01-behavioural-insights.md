@@ -19,4 +19,4 @@ TypeScript only, no `any`; nothing leaves the browser; unknown is shown as unkno
 - [x] 2. `workStyle`: rhythm, path, time to apply, finish rate, where it stops. Same test file
 - [x] 3. `rankOptions`, `reasonsFor`, `stepsFor`. Test: `scanner/test/choose.test.ts`
 - [x] 4. The message, popup and Career part, wired on desktop and phone. Test: browser journeys
-- [x] 5. Documents, changelog, 1.11.0, checks, pull request
+- [x] 5. Documents, changelog, 1.12.0, checks, pull request

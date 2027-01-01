@@ -53,7 +53,7 @@ test('a removed file is gone after the next build, and a broken one leaves the l
 test('the real build: the same first download, and every file a script names by address is there', async () => {
   const { first } = await built;
   assert.doesNotMatch(fs.readFileSync(path.join(real, 'theme.js'), 'utf8'), /^\s*(?:export|import)\b/m, 'theme.js is a classic script');
-  assert.equal(first.length, 79);
+  assert.equal(first.length, 80);
   for (const m of first) assert.ok(fs.existsSync(path.join(real, m)), m);
   // The checker cannot see these: a worker with a wrong address fails only when it is opened.
   let named = 0;
