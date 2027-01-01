@@ -23,7 +23,7 @@ export function currentTheme(): string {
 export function setTheme(id: string) {
   if (!IDS.has(id)) return;
   if (id === 'night') document.documentElement.removeAttribute('data-theme'); else document.documentElement.setAttribute('data-theme', id);
-  try { if (id === 'night') localStorage.removeItem(KEY); else localStorage.setItem(KEY, id); } catch { /* storage blocked: lasts until reload */ }
+  try { localStorage.setItem(KEY, id); } catch { /* storage blocked: lasts until reload */ }
 }
 
 export function createThemes({ onChange }: { onChange?: (id: string) => void } = {}) {

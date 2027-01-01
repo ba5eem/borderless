@@ -65,6 +65,8 @@ export interface MobileContext {
   focus?: { button: HTMLElement } | null;
   newJobs?: { button: HTMLElement } | null;
   help?: () => void;
+  /** The simple way to use the page (#418). */
+  openChat?: () => void;
   explain?: () => void;
   newIssue?: () => void;
   openResearch?: () => void;
@@ -395,6 +397,7 @@ export async function startMobile(ctx: MobileContext) {
     const chartsBtn = h('button', { class: 'fbtn charts', type: 'button', 'aria-expanded': String(U.charts), 'aria-controls': 'mcharts', onclick: () => { U.charts = !U.charts; update(); } }, icon('pulse'), 'Charts');
     const bar = h('header', { class: 'bar flow' },
       h('div', { class: 'row' }, h('h1', { class: 'brand' }, h('a', { href: '/', onclick: (e: MouseEvent) => { if (e.ctrlKey || e.metaKey) return; e.preventDefault(); U.ahead = false; update(); window.scrollTo(0, 0); } }, 'BORDERLESS ', h('span', null, 'PULSE'))), h('span', { class: 'm cnt' }, `${L.length}`), h('span', { class: 'grow' }),
+        ctx.openChat ? h('button', { class: 'fbtn chatb', type: 'button', onclick: () => ctx.openChat!() }, 'Chat') : null,
         ctx.newJobs ? slotted('newjobs', ctx.newJobs.button) : null,
         ctx.explain ? h('button', { class: 'ib helpmode-btn', type: 'button', 'aria-label': 'Explain a chart: tap, then tap any chart', onclick: () => ctx.explain!() }, icon('help'))
           : ctx.help ? h('button', { class: 'ib', type: 'button', 'aria-label': 'Help', onclick: () => ctx.help!() }, icon('help')) : null,

@@ -8,7 +8,7 @@ export type Kind = keyof typeof KINDS;
 export interface Release { version: string; date: string; title: string; items: [kind: Kind, text: string][] }
 
 export const CHANGES: Release[] = [
-  { version: '1.16.0', date: '2027-01-01', title: 'Quick apply on every role', items: [
+  { version: '1.17.0', date: '2027-01-01', title: 'Quick apply on every role', items: [
     ['new', '⚡ Quick apply is now a button on every role, next to Apply and Read. No saving first. It goes step by step: your résumé, what the form asks, then the employer’s page, where you submit it.'],
     ['new', 'In the first step you see the ATS score of your résumé for that posting and how it comes across (DISC). One button has AI build a résumé for the role, and it is attached by itself.'],
     ['new', 'Quick apply no longer asks for your name and email. It reads them, and your phone and links, from your own résumé, says where each came from, and you check them. This happens in your browser.'],
@@ -20,6 +20,14 @@ export const CHANGES: Release[] = [
     ['fixed', 'The timeline of your applications shows what came back on each line, such as “Region not allowed”. Its legend said “Not a fit” for every no.'],
     ['better', '“Hide greyed out” is now called Roles for me. The ATS warning filter is gone; a company’s panel still says it.'],
     ['better', 'For those who are signed in: the Label button is gone from the roles of a company. It did the same as Read, which is where you correct where a role can be done from.'],
+  ] },
+  { version: '1.16.0', date: '2027-01-01', title: 'Chat: every job is a conversation', items: [
+    ['new', 'Chat, a second and simpler way to look for jobs. The jobs that fit you are a list of conversations, the best first. Press Chat at the top, or choose it on your first visit. Advanced is the page you know, one button away.'],
+    ['new', 'Ask a job what the work is, where you can do it from, what it pays and whether you fit. The answers come from its posting and your résumé, with no AI key. What is not known is said to be not known.'],
+    ['new', 'With your own AI key, ask anything in your own words, about one job or about all of them. Words shown as a quote are checked against the posting first. Nothing is sent before you agree, and each answer shows what it cost.'],
+    ['new', 'What a posting does not say can be kept as a question for the employer, and copied when you write to them.'],
+    ['new', 'Keep or pass with a button, a key, or a swipe on a phone. Passing can be undone, and the jobs you passed on stay in a list of their own.'],
+    ['new', 'Help me apply: choose a résumé, copy your details, open the employer’s form and send it there. Chat asks whether you sent it, and later what they said. What you keep, pass on and send shows in Advanced too.'],
   ] },
   { version: '1.15.0', date: '2027-01-01', title: 'An extension that fills the employer’s form', items: [
     ['new', 'A browser extension for Chrome, Edge and Brave. On an application you approved in ⚡ Quick apply, “Fill the form for me” opens the employer’s form and puts in what you approved. Greenhouse and Lever forms today.'],

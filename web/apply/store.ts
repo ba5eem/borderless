@@ -57,3 +57,6 @@ export function createApplyStore() {
     onChange: (fn: () => void) => { listeners.add(fn); return () => listeners.delete(fn); },
   };
 }
+/** The one the page uses: Quick apply and Chat (#418) see each other's changes at once. */
+let shared: ApplyStore | null = null;
+export const applyStore = () => (shared ??= createApplyStore());

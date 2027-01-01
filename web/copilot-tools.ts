@@ -9,7 +9,9 @@ import { currentOutcome, eventsOf, outcomeText, rejectWhy } from './tracker.ts';
 import { SONNET, cost, Refused } from './claude.ts';
 import type { AiBlock, AiClient, AiMessage, AiTool, AiTurn, PaidError } from './claude.ts';
 import type { ArgSchema, CompanyQuery, QueryCompany, QueryRole, RoleQuery } from './query.ts';
-import type { CompanyDetail, Day, JobRecord, Mine, SomeProfile, TrackerData } from './types.ts';
+import { jobFacts, salaryText } from './facts.ts';
+import { fitExcerpt } from './filters.ts';
+import type { CompanyDetail, Day, JobRecord, Mine, PostingText, SomeProfile, TrackerData } from './types.ts';
 
 export const MAX_TURNS = 5, MAX_RESULT = 14_000;
 const LIMIT = 20;
@@ -18,12 +20,19 @@ const limited = (schema: ArgSchema): ArgSchema => ({ ...schema, properties: { ..
 export const CONTEXT = { preferences: 'your preferences', watchlist: 'your watchlist', applications: 'your applications', saved: 'your saved roles' };
 
 export type ContextPart = keyof typeof CONTEXT;
-export type ToolName = 'query_companies' | 'get_company_detail' | 'search_open_roles' | 'get_user_context';
-export const TOOLS: (AiTool & { name: ToolName; input_schema: ArgSchema })[] = [
+export type ToolName = 'query_companies' | 'get_company_detail' | 'search_open_roles' | 'get_user_context' | 'read_postings' | 'get_resume';
+type Tool = AiTool & { name: ToolName; input_schema: ArgSchema };
+export const TOOLS: Tool[] = [
   { name: 'query_companies', description: 'Find companies on this page by worldwide-hiring evidence, US citizens abroad, remote model, stack, startup, hiring now or kind of open role. Returns ids.', input_schema: limited(COMPANY_ARGS) },
   { name: 'get_company_detail', description: 'One company: evidence with dates and quote, news, 30 days of openings and closings, and its open roles by title.', input_schema: { type: 'object', properties: { company_id: ROLE_ARGS.properties!.company_id }, required: ['company_id'], additionalProperties: false } },
   { name: 'search_open_roles', description: 'Search open roles by title words, category, company, scope (worldwide unless you say otherwise) and how recently they appeared.', input_schema: limited(ROLE_ARGS) },
   { name: 'get_user_context', description: 'Read what this person keeps in their browser. Ask only for the parts the question needs; they are told which parts you read.', input_schema: { type: 'object', properties: { include: { type: 'array', items: { type: 'string', enum: Object.keys(CONTEXT) }, minItems: 1, maxItems: 4 } }, required: ['include'], additionalProperties: false } },
+];
+export const MAX_READ = 6;
+/** What Chat (#418) can look up besides: the words of postings, and your résumé. */
+export const CHAT_TOOLS: Tool[] = [...TOOLS,
+  { name: 'read_postings', description: `The text of up to ${MAX_READ} open roles, with the pay, years and seniority read from it. Use it after search_open_roles for what a title does not show, such as pay or skills.`, input_schema: { type: 'object', properties: { role_ids: { type: 'array', items: { type: 'integer', minimum: 1 }, minItems: 1, maxItems: MAX_READ } }, required: ['role_ids'], additionalProperties: false } },
+  { name: 'get_resume', description: 'The text of this person’s own résumé. Only when the question is about them; they are told that you read it.', input_schema: { type: 'object', properties: {}, additionalProperties: false } },
 ];
 
 const SYSTEM = `You are the assistant inside Borderless Pulse, a page that tracks companies that hire remotely worldwide. You answer one job seeker's questions by looking things up with the tools.
@@ -43,6 +52,9 @@ export interface LookupSource {
   roles(): QueryRole[];
   detail(id: string): Promise<CompanyDetail | null>;
   user(): { profile?: SomeProfile; tracker?: Partial<TrackerData>; mine?: Partial<Mine> };
+  /** For Chat only. */
+  postings?(ids: number[]): Promise<PostingText[]>;
+  resume?(): Promise<{ name: string; text: string } | null>;
 }
 /** What was really looked up, id to name. */
 export interface Known { company: Map<string, string>; role: Map<string, string> }
@@ -98,12 +110,28 @@ export function createLookups(src: LookupSource) {
       if (include.includes('saved')) out.saved = jobs.filter((r) => ['saved', 'preparing'].includes(stageOf(r)!)).slice(0, 60).map((r) => ({ ...role(r), saved: when(r.savedAt) }));
       return out;
     },
+    async read_postings({ role_ids: ids }: { role_ids: number[] }) {
+      const list = await src.postings?.(ids) ?? [], each = Math.floor((MAX_RESULT - 1500) / Math.max(1, list.length));
+      return {
+        as_of: src.asOf,
+        postings: list.map((p) => {
+          seeRole({ id: p.id, title: p.title, companies: (p.companies ?? []).map((id) => ({ id, name: nameOf(id) })) });
+          const f = jobFacts(p);
+          return { id: p.id, title: p.title, companies: (p.companies ?? []).map(nameOf), location: p.location, pay: f.salary ? salaryText(f.salary) : null, years_asked: f.years, seniority: f.seniority, text: fitExcerpt(p.description, Math.max(700, each - 400)) };
+        }),
+        not_found: ids.filter((id) => !list.some((p) => p.id === id)),
+      };
+    },
+    async get_resume() {
+      const r = await src.resume?.();
+      return r?.text ? { name: r.name, text: r.text.slice(0, MAX_RESULT - 500) } : { error: 'There is no résumé here. They can add one.' };
+    },
   };
   return {
-    known,
+    known, seeCompany, seeRole,
     /** → { text, error } for a tool_result: checked, cut to size, marked as data. */
     async call(name: string, input: unknown): Promise<{ text: string; error: boolean }> {
-      const t = TOOLS.find((x) => x.name === name);
+      const t = CHAT_TOOLS.find((x) => x.name === name);
       if (!t) return { text: `There is no tool called ${name}.`, error: true };
       const bad = input === null ? ['the arguments were not JSON'] : badArgs(t.input_schema, input ?? {});
       if (bad.length) return { text: `Wrong arguments: ${bad.slice(0, 4).join('; ')}`, error: true };
@@ -125,24 +153,28 @@ export interface AskOptions {
   where?: string;
   signal?: AbortSignal;
   onStep?: (step: AskStep) => void;
+  /** Chat (#418) has its own words and two more lookups. */
+  system?: string;
+  tools?: Tool[];
 }
-export interface Answer { text: string; usd: number; history: AiTurn[]; read: ContextPart[]; tools: number }
+/** resume: your résumé was read for it. */
+export interface Answer { text: string; usd: number; history: AiTurn[]; read: ContextPart[]; tools: number; resume: boolean }
 /**
  * One question. history: the conversation so far in API form; it is only ever added to, and on an
  * error it is left as it was. onStep({ usd, tool?, input? }) as things happen.
  * → { text, usd, history, read: [context parts], tools: n }
  */
-export async function ask(client: AiClient, { question, history = [], lookups, where = '', signal, onStep = () => {} }: AskOptions): Promise<Answer> {
+export async function ask(client: AiClient, { question, history = [], lookups, where = '', signal, onStep = () => {}, system = SYSTEM, tools = TOOLS }: AskOptions): Promise<Answer> {
   const messages: AiTurn[] = [...history, { role: 'user', content: where ? `(I am looking at: ${where})\n${question}` : question }];
   const read = new Set<ContextPart>();
-  let usd = 0, used = 0;
+  let usd = 0, used = 0, resume = false;
   for (let turn = 1; turn <= MAX_TURNS; turn++) {
     let res: AiMessage;
     try {
       res = await client.beta.messages.create({
         model: SONNET, max_tokens: 6000, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
-        system: [{ type: 'text', text: SYSTEM, cache_control: { type: 'ephemeral' } }], cache_control: { type: 'ephemeral' },
-        output_config: { effort: 'low' }, tools: TOOLS, tool_choice: { type: turn === MAX_TURNS ? 'none' : 'auto' }, messages,
+        system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }], cache_control: { type: 'ephemeral' },
+        output_config: { effort: 'low' }, tools, tool_choice: { type: turn === MAX_TURNS ? 'none' : 'auto' }, messages,
       }, signal ? { signal } : undefined);
     } catch (err) { (err as PaidError).usd = usd + ((err as PaidError).usd ?? 0); throw err; }
     usd += cost(res.model, res.usage);
@@ -153,12 +185,13 @@ export async function ask(client: AiClient, { question, history = [], lookups, w
     if (!calls.length) {
       const text = res.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n').trim();
       if (!text) throw Object.assign(new Error('It gave no answer. Try asking in another way.'), { usd });
-      return { text: res.stop_reason === 'max_tokens' ? `${text} … (cut short)` : text, usd, history: messages, read: [...read], tools: used };
+      return { text: res.stop_reason === 'max_tokens' ? `${text} … (cut short)` : text, usd, history: messages, read: [...read], tools: used, resume };
     }
     const results: AiBlock[] = [];
     for (const c of calls) {
       onStep({ usd, tool: c.name, input: c.input });
-      const r = await lookups.call(c.name!, c.input);
+      const r = tools.some((t) => t.name === c.name) ? await lookups.call(c.name!, c.input) : { text: `There is no tool called ${c.name}.`, error: true };
+      if (c.name === 'get_resume' && !r.error) resume = true;
       if (c.name === 'get_user_context' && !r.error) (c.input as { include: ContextPart[] }).include.forEach((k) => read.add(k));
       used++;
       results.push({ type: 'tool_result', tool_use_id: c.id, content: r.text, ...(r.error ? { is_error: true } : {}) });

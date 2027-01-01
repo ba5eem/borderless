@@ -20,6 +20,17 @@ Take a file off it when its reason is gone.
 | `design/` (`mobile.js`, `core.js`, `viz.js`) | The first design drafts, kept as they were; not part of the app |
 | `web/vendor/` | Other people's libraries, unchanged |
 
+## The iOS app is on pause
+
+Since January 1, 2027, work goes into the desktop version, which still changes a lot. Until the owner says otherwise, do not
+add to the iOS app (`ios/`), bring it in step with the web app, or take on issues about it.
+
+- **The website on a phone is not on pause.** It must keep working in the browser and when added to the home screen, on
+  iPhone and Android. What is broken there gets fixed.
+- **The code stays**, and so do its checks. If a desktop change makes `scanner/test/ios-parity.test.ts` fail, change in
+  `ios/` only what that test needs.
+- What the app becomes is open: it may be only Chat ([docs/CHAT.md](docs/CHAT.md)).
+
 ## Before a pull request
 
 - In `scanner/`: `npm run typecheck`, `npm test` (with `DATABASE_URL` set, so the database tests run), `npm run build:web`
