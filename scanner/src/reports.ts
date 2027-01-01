@@ -107,7 +107,20 @@ export function issueFor(job: ReportedJob, reason: Reason, note: string, { site 
   };
 }
 
-export const FEEDBACK_KINDS = { bug: 'Bug', idea: 'Idea', question: 'Question' };
+// Keep in step with KINDS and TAGS in web/issue.ts (feedback.test.ts compares them).
+export const FEEDBACK_KINDS = { bug: 'Bug', feature: 'Feature', enhancement: 'Enhancement', idea: 'Idea', question: 'Question' };
+export const FEEDBACK_TAGS = ['small issue', 'big issue', 'plan it', 'mockup', 'discussion'];
+export const MAX_TAGS = 8;
+/**
+ * The labels for the tags of a new issue (#424). One of your own gets "tag:" in front: some labels start a workflow
+ * (run-evals, .github/workflows/loop.yml) or mean something to the scripts, and a tag must never be one of those.
+ */
+function tagLabels(tags: unknown): string[] {
+  if (tags === undefined || tags === null) return [];
+  if (!Array.isArray(tags) || tags.length > MAX_TAGS || tags.some((t) => typeof t !== 'string')) throw new BadInput(`An issue takes up to ${MAX_TAGS} tags`);
+  const names = tags.map((t: string) => t.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N} _-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 30).trim()).filter(Boolean);
+  return [...new Set(names.map((t) => (FEEDBACK_TAGS.includes(t) ? t : `tag:${t}`)))];
+}
 export const MAX_FEEDBACK = 5000;
 
 // What the app may attach to a new issue (#213): the parts of the page you picked, as plain
@@ -213,7 +226,7 @@ export function feedbackIssue(input: JsonBody, urls: string[] = []): GithubIssue
     '---',
     `Filed from the app (${FEEDBACK_KINDS[kind].toLowerCase()})${page ? ` on \`${page}\`` : ''} by a signed-in user.`,
   ].join('\n');
-  return { title, body, labels: ['from-app', 'feedback', `feedback:${kind}`] };
+  return { title, body, labels: ['from-app', 'feedback', `feedback:${kind}`, ...tagLabels(input.tags)] };
 }
 
 export interface ReportsOptions {

@@ -29,11 +29,11 @@ export interface SearchesContext {
 }
 export type Searches = ReturnType<typeof createSearches>;
 
-export const SEARCH_KEYS: FilterKey[] = ['q', 'fStatus', 'fCat', 'fTech', 'fSize', 'fRemote', 'fAts', 'fWatch', 'fWarn', 'fHiring', 'fAbroad', 'fStartup', 'sort'];
+export const SEARCH_KEYS: FilterKey[] = ['q', 'fStatus', 'fCat', 'fTech', 'fSize', 'fRemote', 'fAts', 'fWatch', 'fWarn', 'fHiring', 'fListed', 'fAbroad', 'fStartup', 'sort'];
 const KEY = 'savedSearches';
 const CURRENT = 'borderless.search';
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-const NAMES: Record<string, string> = { q: 'Search', fStatus: 'Worldwide status', fCat: 'Role type', fTech: 'Stack', fSize: 'Company size', fRemote: 'Remote model', fAts: 'Job system', fWatch: 'Watchlist', fWarn: 'ATS warning', fHiring: 'Hiring now', fAbroad: 'US citizens abroad', fStartup: 'Startups', sort: 'Sort' };
+const NAMES: Record<string, string> = { q: 'Search', fStatus: 'Worldwide status', fCat: 'Role type', fTech: 'Stack', fSize: 'Company size', fRemote: 'Remote model', fAts: 'Job system', fWatch: 'Watchlist', fWarn: 'ATS warning', fHiring: 'Hiring now', fListed: 'Greyed out', fAbroad: 'US citizens abroad', fStartup: 'Startups', sort: 'Sort' };
 
 /** A saved search with anything damaged put right, or null if it cannot be used at all. */
 export function cleanSearch(x: unknown, id: unknown = (x as { id?: unknown } | null | undefined)?.id): SavedSearch | null {

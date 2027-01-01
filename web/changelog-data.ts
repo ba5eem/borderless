@@ -8,6 +8,12 @@ export type Kind = keyof typeof KINDS;
 export interface Release { version: string; date: string; title: string; items: [kind: Kind, text: string][] }
 
 export const CHANGES: Release[] = [
+  { version: '1.14.1', date: '2027-01-01', title: 'Less in the way', items: [
+    ['better', 'Hide greyed out, beside Hiring now and in the phone’s filters: leave out the companies with no role there for you. The line above the list says how many there are. A search and your watchlist still find them.'],
+    ['better', 'Where a company hires is now one line in its panel. Its source, date and how far to trust it are behind that line, one click away, and it stays open or closed as you leave it.'],
+    ['fixed', 'The company panel stopped growing at 760 pixels. Drag its edge as far as you like: on a wide screen it can now take most of the window, and a strip of the list stays.'],
+    ['better', 'For those who are signed in: a new issue can be a feature or an enhancement too, and takes tags, such as small issue, plan it or mockup, or one of your own.'],
+  ] },
   { version: '1.14.0', date: '2027-01-01', title: 'Quick apply: applications made ready, sent by you', items: [
     ['new', '⚡ Quick apply, a tab in Applications: the roles you saved are made ready for their application forms, several at once. You read each one, approve it, and send it on the employer’s page.'],
     ['new', 'Your details for application forms, typed once: name, email, phone, links, where you may work, notice period. They stay in this browser, and are in your backup file.'],

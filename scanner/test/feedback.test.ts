@@ -1,9 +1,10 @@
 // New issue from the app (#176): validation, labels and the token staying on the server.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createReports, feedbackIssue, contextText, plainly, Unavailable, readPictures, MAX_PICTURE } from '../src/reports.ts';
+import { createReports, feedbackIssue, FEEDBACK_KINDS, FEEDBACK_TAGS, MAX_TAGS, contextText, plainly, Unavailable, readPictures, MAX_PICTURE } from '../src/reports.ts';
 import { cropFor } from '../../web/capture.ts';
 import { BadInput } from '../src/admin.ts';
+import { KINDS, TAGS, MAX_TAGS as WEB_MAX_TAGS, cleanTag } from '../../web/issue.ts';
 
 test('a new issue needs a title and keeps to its labels', () => {
   assert.throws(() => feedbackIssue({ title: 'x' }), BadInput);
@@ -13,6 +14,24 @@ test('a new issue needs a title and keeps to its labels', () => {
   assert.deepEqual(i.labels, ['from-app', 'feedback', 'feedback:bug']);
   assert.match(i.body, /on `matrixx`/);
   assert.deepEqual(feedbackIssue({ title: 'Some idea', kind: 'nope' }).labels.at(-1), 'feedback:idea');
+});
+
+test('tags become labels, and a tag of your own can never be one that starts something (#424)', () => {
+  const labels = (tags: unknown, kind = 'feature') => feedbackIssue({ title: 'Long enough', kind, tags }).labels;
+  assert.deepEqual(labels(['small issue', 'mockup']), ['from-app', 'feedback', 'feedback:feature', 'small issue', 'mockup']);
+  assert.deepEqual(labels(undefined, 'enhancement'), ['from-app', 'feedback', 'feedback:enhancement']);
+  // run-evals and run-boards start a workflow when the owner's token sets them (loop.yml).
+  assert.deepEqual(labels(['run-evals', 'loop:pr', ' Phone  Layout ', 'phone layout', '', '::']).slice(3), ['tag:run-evals', 'tag:looppr', 'tag:phone layout']);
+  assert.deepEqual(labels(['__proto__', 'constructor']).slice(3), ['tag:__proto__', 'tag:constructor']);
+  assert.equal(labels(['x'.repeat(200)])[3], `tag:${'x'.repeat(30)}`);
+  for (const bad of ['mockup', [1], Array(MAX_TAGS + 1).fill('a')]) assert.throws(() => labels(bad), BadInput);
+});
+
+test('the form offers the kinds and tags the server knows (#424)', () => {
+  assert.deepEqual(Object.fromEntries(KINDS), FEEDBACK_KINDS);
+  assert.deepEqual(TAGS.map(([k]) => k), FEEDBACK_TAGS);
+  assert.equal(WEB_MAX_TAGS, MAX_TAGS);
+  for (const t of [' Phone  Layout ', 'loop:pr', 'Ünï ✓', 'y'.repeat(40)]) assert.equal(feedbackIssue({ title: 'Long enough', tags: [t] }).labels[3], `tag:${cleanTag(t)}`);
 });
 
 test('the issue is filed with the server token, and refused without one', async () => {

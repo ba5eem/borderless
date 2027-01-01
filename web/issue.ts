@@ -16,11 +16,16 @@ export interface IssueContext { signedIn(): boolean; page?(): string }
 /** A picked part of the page, with what you wrote about it. */
 type PagePick = Picked & { note?: string };
 /** The issue being written. Pictures are data URLs. */
-interface IssueDraft { kind: string; title: string; body: string; picks: PagePick[]; pictures: string[] }
+interface IssueDraft { kind: string; tags: string[]; /** Typed as a tag, not added yet. */ tagText: string; title: string; body: string; picks: PagePick[]; pictures: string[] }
 type KeyPress = Pick<KeyboardEvent, 'code' | 'altKey' | 'shiftKey' | 'metaKey' | 'ctrlKey'>;
 type InputEventOf<E> = Event & { target: E };
 
-const KINDS = [['bug', 'Bug'], ['idea', 'Idea'], ['question', 'Question']];
+// Keep in step with FEEDBACK_KINDS and FEEDBACK_TAGS in scanner/src/reports.ts.
+export const KINDS: [key: string, label: string][] = [['bug', 'Bug'], ['feature', 'Feature'], ['enhancement', 'Enhancement'], ['idea', 'Idea'], ['question', 'Question']];
+export const TAGS: [key: string, label: string][] = [['small issue', 'Small issue'], ['big issue', 'Big issue'], ['plan it', 'Plan it'], ['mockup', 'Mockup'], ['discussion', 'Discussion']];
+export const MAX_TAGS = 8;
+/** A tag of your own as the server keeps it, '' when nothing is left of it. */
+export const cleanTag = (s: string) => s.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N} _-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 30).trim();
 const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 /** The shortcut, as it is written on this computer. */
 export const SHORTCUT = mac ? '⌥⇧I' : 'Alt+Shift+I';
@@ -55,8 +60,9 @@ export function createIssueForm(ctx: IssueContext) {
   const button = h('button', { class: 'sg sm issue-btn', type: 'button', title: `Report a bug or suggest something (${SHORTCUT})`, hidden: true, onclick: () => open() }, '+ New issue');
   let busy = false;
   // What you have typed and picked stays while you pick, and until the issue is filed.
-  const fresh = (): IssueDraft => ({ kind: 'bug', title: '', body: '', picks: [], pictures: [] });
+  const fresh = (): IssueDraft => ({ kind: 'bug', tags: [], tagText: '', title: '', body: '', picks: [], pictures: [] });
   let draft = fresh();
+  const own: string[] = []; // tags you made, offered again until the page is left
   const room = () => MAX_PICTURES - draft.pictures.length - draft.picks.filter((p) => p.shot).length;
 
   function draw(note = '', { picked = false } = {}) {
@@ -65,6 +71,34 @@ export function createIssueForm(ctx: IssueContext) {
     const title = h('input', { class: 'inp', id: 'is-title', maxlength: 120, required: true, placeholder: 'Short summary', autocomplete: 'off', value: draft.title, oninput: (e: InputEventOf<HTMLInputElement>) => { draft.title = e.target.value; } });
     const body = h('textarea', { class: 'inp', id: 'is-body', rows: 6, maxlength: 5000, placeholder: 'What happened, what you expected, or what you would like', oninput: (e: InputEventOf<HTMLTextAreaElement>) => { draft.body = e.target.value; } });
     body.value = draft.body;
+    // Tags (#424): pressed ones go with the issue as labels. Redrawn by themselves, so what you type elsewhere stays.
+    const tagRow = h('div', { class: 'row tag-row', role: 'group', 'aria-label': 'Tags' });
+    const ownTag = h('input', { class: 'inp sm', type: 'text', maxlength: 30, placeholder: 'Your own tag', 'aria-label': 'A tag of your own', autocomplete: 'off', value: draft.tagText, oninput: (e: InputEventOf<HTMLInputElement>) => { draft.tagText = e.target.value; },
+      onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter' && !e.metaKey && !e.ctrlKey && !e.isComposing) { e.preventDefault(); addOwn(); } } });
+    const drawTags = () => {
+      const full = draft.tags.length >= MAX_TAGS;
+      tagRow.replaceChildren(...[...TAGS, ...own.map((t): [string, string] => [t, t])].map(([k, t]) => {
+        const on = draft.tags.includes(k);
+        return h('button', { class: 'sg sm' + (on ? ' on' : ''), type: 'button', 'aria-pressed': String(on), disabled: full && !on, onclick: () => {
+          draft.tags = on ? draft.tags.filter((x) => x !== k) : [...draft.tags, k];
+          drawTags();
+          [...tagRow.querySelectorAll('button')].find((b) => b.textContent === t)?.focus();
+        } }, t);
+      }));
+    };
+    /** Takes what is typed as a tag. False when the issue has no room for it. */
+    function addOwn(): boolean {
+      const t = cleanTag(ownTag.value);
+      if (t && !draft.tags.includes(t)) {
+        if (draft.tags.length >= MAX_TAGS) { status.hidden = false; status.textContent = `An issue takes up to ${MAX_TAGS} tags.`; return false; }
+        if (!own.includes(t) && !TAGS.some(([k]) => k === t)) own.push(t);
+        draft.tags.push(t);
+      }
+      ownTag.value = draft.tagText = '';
+      drawTags();
+      return true;
+    }
+    drawTags();
     const status = h('p', { class: 'snote', role: 'status', hidden: !note }, note);
     const submit = h('button', { class: 'sg on', type: 'submit', title: `File it (${SUBMIT_SHORTCUT})` }, 'File issue');
     const add = async (files: Iterable<File>) => {
@@ -90,14 +124,14 @@ export function createIssueForm(ctx: IssueContext) {
       draft.pictures.length || draft.picks.some((p) => p.shot) ? h('p', { class: 'mut hint pic-note' }, 'Pictures are public with the issue. Look them over and remove any that show something private.') : null);
     const form = h('form', { class: 'sform', onsubmit: async (e: SubmitEvent) => {
       e.preventDefault();
-      if (busy) return;
+      if (busy || !addOwn()) return; // a tag typed but not added goes along
       busy = true; submit.disabled = true; status.hidden = false; status.textContent = 'Filing…';
       try {
         const pictures = [...draft.pictures];
         const items = draft.picks.map(({ shot, shooting, ...p }) => (shot ? { ...p, picture: pictures.push(shot) - 1 } : p));
         const context = items.length || pictures.length ? { ...environment(), items } : null;
         const r = await fetch('/api/issues', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ kind: draft.kind, title: draft.title, body: draft.body, page: ctx.page?.() ?? '', context, pictures }) });
+          body: JSON.stringify({ kind: draft.kind, tags: draft.tags, title: draft.title, body: draft.body, page: ctx.page?.() ?? '', context, pictures }) });
         const data = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(data.error || `The server answered ${r.status}`);
         draft = fresh();
@@ -112,6 +146,8 @@ export function createIssueForm(ctx: IssueContext) {
       status,
       h('section', null,
         h('label', { class: 'fld', for: 'is-kind' }, h('span', { class: 'lbl' }, 'Kind'), kind),
+        h('div', { class: 'fld' }, h('span', { class: 'lbl' }, 'Tags (optional)'), tagRow,
+          h('div', { class: 'row new-tag' }, ownTag, h('button', { class: 'sg sm', type: 'button', onclick: () => { addOwn(); ownTag.focus(); } }, 'Add tag'))),
         h('label', { class: 'fld', for: 'is-title' }, h('span', { class: 'lbl' }, 'Title'), title),
         h('label', { class: 'fld', for: 'is-body' }, h('span', { class: 'lbl' }, 'Description'), body),
         picks,

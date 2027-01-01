@@ -27,7 +27,7 @@ import { growthEl } from './growth.ts';
 import { CATEGORIES } from './categories.ts';
 import { createTracker } from './tracker.ts';
 import { jobFrom, PLATFORM, companyAts, freshClass, ageText, factChips, jobActions, appliedBefore, isRemoteRole, officeOnly, postedLabel, coverageText, setCustomizer } from './jobui.ts';
-import { nothingToList, whereTally, whereControl, whereNote } from './where.ts';
+import { listedShows, nothingToList, whereTally, whereControl, whereNote } from './where.ts';
 import { createThemes } from './themes.ts';
 import { createStats } from './stats.ts';
 import { createApplications, workspace } from './applications.ts';
@@ -63,7 +63,7 @@ import type { Job, AppState, Company, CompanyDetail, DetailPosting, Filters, Job
 type InputEv = Event & { target: HTMLInputElement };
 type SelectEv = Event & { target: HTMLSelectElement };
 /** The keys of S that are on or off. */
-type Toggle = 'fWatch' | 'fWarn' | 'fHiring' | 'fAbroad' | 'fStartup' | 'hideApplied';
+type Toggle = 'fWatch' | 'fWarn' | 'fHiring' | 'fListed' | 'fAbroad' | 'fStartup' | 'hideApplied';
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const SIZES = ['1-10', '11-50', '51-250', '251-1000', '1001-5000', '5001-10000', '10000+', 'unknown'];
@@ -144,6 +144,7 @@ addEventListener('pagehide', () => { if (saveTimer) writeMine(); });
 const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
 const monLabel = (ym: string) => `${MON[+ym.slice(5, 7) - 1]} ${ym.slice(0, 4)}`;
 const bucket = (n: number) => (n <= 0 ? 0 : n === 1 ? 1 : n === 2 ? 2 : n <= 4 ? 3 : n <= 8 ? 4 : n <= 16 ? 5 : n <= 32 ? 6 : n <= 64 ? 7 : 8);
+const GREY_TIP = 'Leave out the grey companies: none of their open roles is listed with your Where choice (office or hybrid, or limited to places you did not ask for). A search and your watchlist still find them.';
 const REAL_TIP = 'Real: counted from the companies’ own job boards, read every hour, not estimated';
 const RAMP_TEXT = ['0', '1', '2', '3–4', '5–8', '9–16', '17–32', '33–64', '65+'];
 
@@ -152,7 +153,7 @@ let P: Pulse = null!; // set in start(), before anything is drawn: /api/pulse pa
 let C: Company[] = []; // companies with derived fields
 const details = new Map<string, CompanyDetail | null>(); // null while it loads
 const detailFailed = new Set<string>(); // ids whose detail fetch failed: shown with Retry, not refetched on every render (#102)
-const FILTERS: Filters = { q: '', fStatus: 'all', fCat: 'all', fTech: 'all', fSize: 'all', fRemote: 'all', fAts: 'all', fWatch: false, fWarn: false, fHiring: true, fAbroad: false, fStartup: false, sort: 'open' };
+const FILTERS: Filters = { q: '', fStatus: 'all', fCat: 'all', fTech: 'all', fSize: 'all', fRemote: 'all', fAts: 'all', fWatch: false, fWarn: false, fHiring: true, fListed: false, fAbroad: false, fStartup: false, sort: 'open' };
 const S: AppState = { ...FILTERS, view: 'matrix', sel: null, lim: 60, dem: 'shown', remoteOnly: true, hideApplied: false, showClosed: false, roleCat: 'all', showReported: false };
 // Views that list roles rather than companies: the company panel follows your clicks there.
 const jobsView = () => S.view === 'matches' || S.view === 'opportunities' || S.view === 'applications';
@@ -175,6 +176,11 @@ function remoteMatches(c: Company) {
 
 /** An employer you hid (avoid.ts, #296) is in no list. */
 const away = (id: string | null) => !!tracker.data.away?.[id!];
+/**
+ * With the grey ones left out (#421). An employer that turns grey only once its own roles are here stays while it is
+ * open, so the company you just clicked does not vanish under you.
+ */
+const listed = (c: Company) => !S.fListed || (c.id === S.sel && !nothingToList(c.reach, ai?.profile)) || listedShows(nothing(c), S);
 /** The employers the filters show, sorted. hiring: false leaves Hiring now out of it (Look ahead). */
 function filtered({ hiring = true } = {}) {
   const q = S.q.trim().toLowerCase();
@@ -182,7 +188,7 @@ function filtered({ hiring = true } = {}) {
     && (S.fStatus === 'all' || c.status === S.fStatus) && (S.fTech === 'all' || c.tech.includes(S.fTech))
     && (S.fSize === 'all' || c.size === S.fSize) && remoteMatches(c) && (S.fCat === 'all' || (c.cats?.[S.fCat] ?? 0) > 0)
     && (S.fAts === 'all' || (S.fAts === 'none' ? !c.ats.length : c.ats.includes(S.fAts)))
-    && (!S.fWatch || mine.watch[c.id]) && (!S.fWarn || c.atsWarning) && (!hiring || hiringShows(c, S)) && (!S.fAbroad || c.us?.abroad) && (!S.fStartup || c.startup));
+    && (!S.fWatch || mine.watch[c.id]) && (!S.fWarn || c.atsWarning) && (!hiring || hiringShows(c, S)) && listed(c) && (!S.fAbroad || c.us?.abroad) && (!S.fStartup || c.startup));
   const num = (v: number | null | undefined) => (v === null || v === undefined ? -1 : v);
   const by = ({
     open: (a, b) => num(b.open) - num(a.open),
@@ -253,12 +259,12 @@ function buildHeader() {
     hdr.count);
 }
 function renderHeader(list: Company[]) {
-  const pool = C.filter((c) => hiringShows(c, S) && !away(c.id));
+  const pool = C.filter((c) => hiringShows(c, S) && listed(c) && !away(c.id));
   const n = (k: string) => pool.filter((c) => c.status === k).length;
   hdr.segs.replaceChildren(...([['all', 'All', pool.length], ...Object.entries(STATUS).map(([k, v]): [string, string, number] => [k, v.tiny, n(k)])] as [string, string, number][]).map(([k, t, cnt]) =>
     h('button', { class: 'sg' + (S.fStatus === k ? ' on' : ''), 'aria-pressed': String(S.fStatus === k), title: STATUS[k]?.label ?? 'All companies', onclick: () => set({ fStatus: k, lim: 60 }) }, t, ' ', h('span', { class: 'm n' }, cnt))));
   const tog = (key: Toggle, label: string, title: string) => h('button', { class: 'sg' + (S[key] ? ' on' : ''), 'aria-pressed': String(S[key]), title, onclick: () => set({ [key]: !S[key], lim: 60 }) }, label);
-  hdr.togs.replaceChildren(tog('fWatch', '★ Watchlist', 'Only companies you watch'), tog('fHiring', 'Hiring now', 'On: only companies with open roles right now, on their job board or read off their careers page. Off: also the ones with none, or none that could be read. A search and your watchlist always look at every company.'), tog('fAbroad', ABROAD_LABEL, ABROAD_TIP), tog('fStartup', STARTUP_LABEL, STARTUP_TIP), tog('fWarn', 'ATS warning', 'Applications go through a third-party platform'));
+  hdr.togs.replaceChildren(tog('fWatch', '★ Watchlist', 'Only companies you watch'), tog('fHiring', 'Hiring now', 'On: only companies with open roles right now, on their job board or read off their careers page. Off: also the ones with none, or none that could be read. A search and your watchlist always look at every company.'), tog('fListed', 'Hide greyed out', GREY_TIP), tog('fAbroad', ABROAD_LABEL, ABROAD_TIP), tog('fStartup', STARTUP_LABEL, STARTUP_TIP), tog('fWarn', 'ATS warning', 'Applications go through a third-party platform'));
   for (const [el, key] of hdr.sels) if (el.value !== S[key]) el.value = S[key];
   const search = document.querySelector<HTMLInputElement>('header .search');
   if (search && search.value !== S.q) search.value = S.q;
@@ -942,7 +948,7 @@ function set(patch: Partial<AppState>) {
 function filterLabel(k: string, v: string): string {
   return ({
     q: () => `“${String(v).trim()}”`, fStatus: () => STATUS[v]?.label ?? v, fCat: () => CAT_LABEL[v] ?? v, fTech: () => `Stack: ${v}`, fSize: () => `${v} employees`,
-    fRemote: () => REMOTE_FILTER.find(([k2]) => k2 === v)?.[1] ?? v, fAts: () => (v === 'none' ? 'Careers page only' : PLATFORM[v] ?? v), fWatch: () => 'Watchlist', fWarn: () => 'ATS warning', fHiring: () => (v ? 'Hiring now' : 'Including employers with nothing open'), fAbroad: () => ABROAD_LABEL, fStartup: () => STARTUP_LABEL,
+    fRemote: () => REMOTE_FILTER.find(([k2]) => k2 === v)?.[1] ?? v, fAts: () => (v === 'none' ? 'Careers page only' : PLATFORM[v] ?? v), fWatch: () => 'Watchlist', fWarn: () => 'ATS warning', fHiring: () => (v ? 'Hiring now' : 'Including employers with nothing open'), fListed: () => 'Greyed out hidden', fAbroad: () => ABROAD_LABEL, fStartup: () => STARTUP_LABEL,
     sort: () => `Sorted by ${SORTS.find(([k2]) => k2 === v)?.[1] ?? v}`,
   } as Record<string, (() => string) | undefined>)[k]?.() ?? `${k}: ${v}`;
 }
@@ -951,18 +957,21 @@ function renderNote(list: Company[]) {
   const act = activeFilters();
   // The bar is always there, one line high, so adding a filter never pushes the page down (#194).
   noteEl.hidden = false;
+  // The grey rows, and the way to leave them out (#421).
+  const grey = S.fListed || jobsView() ? 0 : list.filter(nothing).length;
+  const hide = grey ? h('span', null, h('span', { class: 'mut' }, `${grey} greyed out: no role there for you. `), h('button', { class: 'lk', type: 'button', title: GREY_TIP, onclick: () => set({ fListed: true, lim: 60 }) }, 'Hide them')) : null;
   if (!act.length) {
     // Employers with nothing open are left out from the start (#261): say how many, and the way to them.
     const quiet = C.filter((c) => !away(c.id)).length - list.length;
     noteEl.replaceChildren(h('span', { class: 'mut' }, `Showing ${list.length} companies with open roles`, quiet ? ` · ${quiet} more have none, or none that could be read. ` : ''),
-      ...(quiet ? [h('button', { class: 'lk', type: 'button', onclick: () => set({ fHiring: false, lim: 60 }) }, 'Show them too')] : []));
+      ...(quiet ? [h('button', { class: 'lk', type: 'button', onclick: () => set({ fHiring: false, lim: 60 }) }, 'Show them too')] : []), ...(hide ? [hide] : []));
     return;
   }
   // The search box finds companies; a role title finds its roles in Opportunities (#150).
   const roles = S.q.trim() && S.view !== 'opportunities' ? opps?.count(S.q) : null;
   noteEl.replaceChildren(...[h('strong', null, `Showing ${list.length} of ${C.length} companies`), searches.chips(),
     roles?.roles ? h('button', { class: 'lk', type: 'button', title: 'Search open roles by this title across every employer', onclick: () => { opps!.search(S.q.trim()); set({ q: '', view: 'opportunities', lim: 60 }); } },
-      `${roles.roles} role${roles.roles === 1 ? '' : 's'} titled “${S.q.trim()}” at ${roles.employers} employer${roles.employers === 1 ? '' : 's'} →`) : null].filter(Boolean) as Node[]);
+      `${roles.roles} role${roles.roles === 1 ? '' : 's'} titled “${S.q.trim()}” at ${roles.employers} employer${roles.employers === 1 ? '' : 's'} →`) : null, hide].filter(Boolean) as Node[]);
 }
 function render() {
   searches.track();

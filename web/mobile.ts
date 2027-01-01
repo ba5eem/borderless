@@ -12,7 +12,7 @@ import { usLine, ABROAD_LABEL } from './uscitizen.ts';
 import { startupEl, startupLine, STARTUP_LABEL } from './startup.ts';
 import { summaryControl } from './summary.ts';
 import { eligibility, textLabel } from './filters.ts';
-import { whereTally, whereControl, whereNote } from './where.ts';
+import { listedShows, whereTally, whereControl, whereNote } from './where.ts';
 import { isRemoteRole, officeOnly, applyControl, jobFrom } from './jobui.ts';
 import { CATEGORIES, categoriesOf } from './categories.ts';
 import { postedLabel, PLATFORM as JOB_SYSTEMS, customizeResume, customizeTip } from './jobui.ts';
@@ -179,8 +179,12 @@ export async function startMobile(ctx: MobileContext) {
   const byId = () => { const C = companies(); if (idx.C !== C) idx = { C, byId: new Map(C.map((c) => [c.id, c])) }; return idx.byId; };
   let memo: { key: string; C: Company[] | null; list: Company[] } = { key: '', C: null, list: [] };
   function list() {
-    const key = JSON.stringify([S.q, S.fStatus, S.fCat, S.fTech, S.fSize, S.fRemote, S.fAts, S.fWatch, S.fWarn, S.fHiring, S.fAbroad, S.fStartup, S.sort, S.fWatch ? Object.keys(mine.watch) : 0]);
-    if (memo.key !== key || memo.C !== companies()) memo = { key, C: companies(), list: ctx.filtered() };
+    const key = JSON.stringify([S.q, S.fStatus, S.fCat, S.fTech, S.fSize, S.fRemote, S.fAts, S.fWatch, S.fWarn, S.fHiring, S.fListed, S.fAbroad, S.fStartup, S.sort, S.fWatch ? Object.keys(mine.watch) : 0]);
+    // Which are grey follows your Where choice and the roles loaded since, so that list is made anew; the same companies stay the same list (#421).
+    if (S.fListed) {
+      const now = ctx.filtered();
+      if (now.length !== memo.list.length || now.some((c, i) => c !== memo.list[i])) memo = { key, C: companies(), list: now };
+    } else if (memo.key !== key || memo.C !== companies()) memo = { key, C: companies(), list: ctx.filtered() };
     return memo.list;
   }
   let cmemo: { L: Company[] | null; cand: OpenRole[] | null; out: Candidate[] } = { L: null, cand: null, out: [] };
@@ -244,7 +248,7 @@ export async function startMobile(ctx: MobileContext) {
     const techCount: Record<string, number> = {}; C.forEach((c) => c.tech.forEach((t) => { techCount[t] = (techCount[t] || 0) + 1; }));
     const catCount: Record<string, number> = {}; C.forEach((c) => Object.keys(c.cats ?? {}).forEach((k) => { catCount[k] = (catCount[k] || 0) + 1; }));
     const atsCount: Record<string, number> = {}; C.forEach((c) => (c.ats ?? []).forEach((k) => { atsCount[k] = (atsCount[k] || 0) + 1; }));
-    const tog = (key: 'fHiring' | 'fAbroad' | 'fStartup' | 'fWatch' | 'fWarn', label: string) => h('button', { class: 'chip sm', type: 'button', 'aria-pressed': String(S[key]), onclick: () => { S[key] = !S[key]; U.lim = 80; update(); } }, label);
+    const tog = (key: 'fHiring' | 'fListed' | 'fAbroad' | 'fStartup' | 'fWatch' | 'fWarn', label: string) => h('button', { class: 'chip sm', type: 'button', 'aria-pressed': String(S[key]), onclick: () => { S[key] = !S[key]; U.lim = 80; update(); } }, label);
     function draw() {
       const act = activeFilters().filter((k) => k !== 'q' && k !== 'fStatus');
       fbtn.setAttribute('aria-expanded', String(U.filtersOpen));
@@ -258,9 +262,9 @@ export async function startMobile(ctx: MobileContext) {
           sel('Remote model', 'fRemote', REMOTE_FILTER),
           // The job system filter set on the desktop comes along when you rotate (#149).
           sel('Job system', 'fAts', [['all', 'Any job system'], ...Object.keys(atsCount).sort((a, b) => atsCount[b] - atsCount[a]).map((k) => [k, `${(JOB_SYSTEMS as Record<string, string>)[k] ?? k} · ${atsCount[k]}`]), ['none', 'Careers page only']])),
-        h('div', { class: 'frow' }, tog('fHiring', 'Hiring now'), tog('fAbroad', ABROAD_LABEL), tog('fStartup', STARTUP_LABEL), tog('fWatch', '★ Watchlist'), tog('fWarn', 'ATS warning'),
+        h('div', { class: 'frow' }, tog('fHiring', 'Hiring now'), tog('fListed', 'Hide greyed out'), tog('fAbroad', ABROAD_LABEL), tog('fStartup', STARTUP_LABEL), tog('fWatch', '★ Watchlist'), tog('fWarn', 'ATS warning'),
           h('button', { class: 'clear', type: 'button', disabled: !activeFilters().length, onclick: clearFilters }, 'Clear all'), ctx.searches?.menu));
-      const pool = C.filter((c) => hiringShows(c, S));
+      const pool = C.filter((c) => hiringShows(c, S) && listedShows(ctx.nothing(c), S));
       const n = (k: string) => pool.filter((c) => c.status === k).length;
       chipRow.replaceChildren(...([['all', 'All', pool.length], ...Object.entries(STATUS).map(([k, v]) => [k, v.tiny, n(k)])] as [string, string, number][]).map(([k, t, cnt]) =>
         h('button', { class: 'chip', type: 'button', 'aria-pressed': String(S.fStatus === k), title: STATUS[k]?.label ?? 'All companies', onclick: () => { S.fStatus = k; U.lim = 80; update(); } },
@@ -275,12 +279,14 @@ export async function startMobile(ctx: MobileContext) {
   /** "41 of 461 · Unproven · Hiring now" under a bar when filters narrow the list. */
   function filterNote() {
     const act = activeFilters();
+    const grey = S.fListed ? 0 : list().filter(ctx.nothing).length;
+    const hide = grey ? h('button', { type: 'button', onclick: () => { S.fListed = true; U.lim = 80; update(); } }, `Hide ${grey} greyed out`) : null;
     // Always one line, so a filter never pushes the list down (#194).
     if (!act.length) return h('div', { class: 'fnote', role: 'status' }, h('span', { class: 'mut' }, `${list().length} companies with open roles`),
-      list().length < companies().length ? h('button', { type: 'button', onclick: () => { S.fHiring = false; U.lim = 80; update(); } }, `+ ${companies().length - list().length} with none`) : null);
+      list().length < companies().length ? h('button', { type: 'button', onclick: () => { S.fHiring = false; U.lim = 80; update(); } }, `+ ${companies().length - list().length} with none`) : null, hide);
     const name: Partial<Record<keyof Filters, string>> = { q: `“${S.q.trim()}”`, fStatus: STATUS[S.fStatus]?.tiny, fCat: CAT_LABEL[S.fCat], fTech: S.fTech, fSize: `${S.fSize} staff`, fRemote: REMOTE_FILTER.find(([k]) => k === S.fRemote)?.[1],
-      fAts: S.fAts === 'none' ? 'Careers page only' : (JOB_SYSTEMS as Record<string, string>)[S.fAts] ?? S.fAts, fWatch: 'Watchlist', fWarn: 'ATS warning', fHiring: 'also with nothing open', fAbroad: ABROAD_LABEL, fStartup: STARTUP_LABEL };
-    return h('div', { class: 'fnote', role: 'status' }, h('span', null, h('b', null, `${list().length} of ${companies().length}`), ' · ', act.map((k) => name[k]).filter(Boolean).join(' · ')),
+      fAts: S.fAts === 'none' ? 'Careers page only' : (JOB_SYSTEMS as Record<string, string>)[S.fAts] ?? S.fAts, fWatch: 'Watchlist', fWarn: 'ATS warning', fHiring: 'also with nothing open', fListed: 'greyed out hidden', fAbroad: ABROAD_LABEL, fStartup: STARTUP_LABEL };
+    return h('div', { class: 'fnote', role: 'status' }, h('span', null, h('b', null, `${list().length} of ${companies().length}`), ' · ', act.map((k) => name[k]).filter(Boolean).join(' · ')), hide,
       h('button', { type: 'button', onclick: clearFilters }, 'Clear'));
   }
 
