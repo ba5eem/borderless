@@ -19,7 +19,7 @@ async function snapshot() {
 }
 
 /** What Erase everything deletes (store.clearAll). */
-export const RESETS = 'watchlist, applications, saved roles and follow-ups, résumés and cover letters, “Work on it” drafts, stats, notes, profile and preferences, layout, saved views, saved searches, Focus settings, your AI keys and the service you chose, and every AI result';
+export const RESETS = 'watchlist, applications, saved roles and follow-ups, résumés and cover letters, “Work on it” drafts, your application details, saved answers and the applications made ready in Quick apply, stats, notes, profile and preferences, layout, saved views, saved searches, Focus settings, your AI keys and the service you chose, and every AI result';
 
 export interface DataUIOptions {
   apiKey?: () => string;

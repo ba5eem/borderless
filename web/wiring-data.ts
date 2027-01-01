@@ -31,6 +31,7 @@ export const PARTS: Part[] = [
   { id: 'mine', lane: 'browser', name: 'Your data', line: 'Applications, notes, profile', what: 'Kept in this browser’s own database. The backup is a file you save yourself.', files: ['web/store.ts', 'web/backup.ts', 'web/tracker.ts'] },
   { id: 'closest', lane: 'browser', name: 'Closest to you first', line: 'Compares meaning, on your device', what: 'Puts the roles nearest to your profile and résumé on top. A small word model is downloaded once and runs here, with no key and no cost.', files: ['web/semantic/closeness.ts', 'web/semantic/hybrid.ts', 'web/semantic/worker.ts'], libs: [['potion-base-4M', 'The word model, MIT license']], doc: 'docs/SEMANTIC-SEARCH.md' },
   { id: 'resume', lane: 'browser', name: 'Résumé workshop', line: 'Résumés, letters, interviews', state: 'you', what: 'Writes a résumé or a cover letter for one posting from the ones you saved, scores the résumé, lets you change every line by hand, and gets you ready for the interview. The files are read, scored and made in the browser; the writing is done by the AI service you choose.', files: ['web/customize.ts', 'web/cover.ts', 'web/paper.ts', 'web/interview.ts', 'web/resume-file.ts', 'web/resume-pdf.ts', 'web/ats-worker.ts'], libs: [['pdf.js', 'Reads a PDF résumé'], ['ATS scanner', 'Scores a résumé against a posting']], doc: 'docs/INTERVIEW-PREP.md' },
+  { id: 'quick', lane: 'browser', name: 'Quick apply', line: 'Applications made ready', what: 'Makes the roles you saved ready for their forms: what each form asks, your details, the résumé that fits and the letter. Every value says where it came from, and what is not known is asked. You approve each one and send it on the employer’s page: Borderless sends nothing.', files: ['web/apply/ui.ts', 'web/apply/fill.ts', 'web/apply/ready.ts', 'web/apply/batch.ts', 'web/apply/systems.ts', 'web/apply/store.ts'], doc: 'docs/QUICK-APPLY.md' },
   { id: 'career', lane: 'browser', name: 'Career profile', line: 'What your search says', what: 'How the words in your résumés and LinkedIn text come across (a DISC reading, by fixed rules), your skills, goals, and what your own applications say so far, as facts and patterns. Also the hiring systems you met before. Worked out here from your data and the public data; only a guess or a closer reading you ask for goes to the AI service you choose.', files: ['web/career.ts', 'web/career-stats.ts', 'web/career-ui.ts', 'web/disc.ts', 'web/disc-store.ts', 'web/disc-ui.ts', 'web/linkedin.ts', 'web/goals.ts', 'web/platforms.ts', 'web/platforms-ui.ts', 'web/platforms-data.ts'] },
   { id: 'ask', lane: 'browser', name: 'Ask Borderless', line: 'Questions about the data', state: 'you', what: 'You ask in plain words. The AI may only use read-only lookups that run here, and every company or role it names links to the real one.', files: ['web/copilot.ts', 'web/copilot-tools.ts'], doc: 'docs/COPILOT.md' },
   { id: 'keys', lane: 'browser', name: 'Your key', line: 'Locked in this browser', state: 'you', what: 'Every AI request starts here. The key is stored encrypted and goes only to the service it belongs to. The page is not allowed to connect anywhere else.', files: ['web/vault.ts', 'web/claude.ts', 'web/llm/providers.ts', 'web/llm/openai-compat.ts'], libs: [['Anthropic SDK', 'Talks to Claude']], doc: 'docs/AI-PROVIDERS.md' },
@@ -71,6 +72,8 @@ export const WIRES: Wire[] = [
   ['closest', 'app', 'the order'],
   ['mine', 'resume', 'your résumés'],
   ['mine', 'career', 'résumés, applications and answers'],
+  ['api', 'quick', 'what a role’s form asks'],
+  ['mine', 'quick', 'your details, résumés and saved roles'],
   ['app', 'ask', 'read-only lookups'],
   ['app', 'keys', 'roles to check'],
   ['resume', 'keys', 'a posting and your résumé'],
@@ -97,6 +100,9 @@ export const PATHS: Path[] = [
     ['app', 'keys', 'Code drops the clear cases first, which is free. The rest needs reading.'],
     ['keys', 'llm', 'You see the price and press Run. The posting goes to the AI service with your key, not through Borderless.'],
     ['app', 'mine', 'The answer and its reason are saved here, so the same role is not paid for twice.']] },
+  { id: 'quick', name: 'An application made ready', note: 'Your details never leave the browser. The server is asked only what the form of a posting asks.', steps: [
+    ['api', 'quick', 'The server reads what the form of the role asks from its hiring system’s public page, and hands it on.'],
+    ['mine', 'quick', 'Your details, the résumé that fits and the letter for the role go into it here. You approve it, and send it on the employer’s page.']] },
   { id: 'resume', name: 'A résumé for one posting', steps: [
     ['mine', 'resume', 'It picks the best parts of all the résumés you saved.'],
     ['resume', 'keys', 'The posting and those parts are sent, and the answer is checked for anything your résumés never said.'],

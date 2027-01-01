@@ -8,6 +8,14 @@ export type Kind = keyof typeof KINDS;
 export interface Release { version: string; date: string; title: string; items: [kind: Kind, text: string][] }
 
 export const CHANGES: Release[] = [
+  { version: '1.11.0', date: '2027-01-01', title: 'Quick apply: applications made ready, sent by you', items: [
+    ['new', '⚡ Quick apply, a tab in Applications: the roles you saved are made ready for their application forms, several at once. You read each one, approve it, and send it on the employer’s page.'],
+    ['new', 'Your details for application forms, typed once: name, email, phone, links, where you may work, notice period. They stay in this browser, and are in your backup file.'],
+    ['new', 'For roles on Greenhouse and Lever, every question of the form is shown before you open it, with what Borderless can already put in. Each value says where it came from: yours, written here, suggested, or needing you.'],
+    ['new', 'Nothing is answered for you. What is not known is asked, a question about your right to work waits for your own yes, and voluntary questions about who you are are left for the employer’s page.'],
+    ['new', 'Four lists say what each application needs: ready to send, needs your input, finish on the employer’s page, or cannot be prepared here. A role you already applied to is said to be so before you send it twice.'],
+    ['new', 'An answer you approved is offered again where another form asks the same question. “I sent it” marks the role applied with the résumé and letter that went with it, and each application keeps a dated list of what happened.'],
+  ] },
   { version: '1.10.0', date: '2027-01-01', title: 'Your data in your hands, and a reason for a no', items: [
     ['new', '⇅ Your data, in ☰ More and in the phone’s settings: export everything to one file, import it again, or erase everything. Erasing asks first whether you want to export, and nothing goes before you type the word.'],
     ['new', 'Say why you were turned down: region not allowed, no work permit, role closed, salary too far apart, or not enough experience. A no about where you live or a closed role does not count against the résumé lines you sent.'],

@@ -19,7 +19,8 @@ import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { connect, FOR_VISITORS } from './db.ts';
-import { dataWatch, pulseCache, openCache, labelsCache, listPostings, newPostings, postingDetail, postingsByIds, postingBriefs, latestNews, careersPages, careersPageText } from './api.ts';
+import { dataWatch, pulseCache, openCache, labelsCache, listPostings, newPostings, postingDetail, postingFormRef, postingsByIds, postingBriefs, latestNews, careersPages, careersPageText } from './api.ts';
+import { formAnswers, type FormAnswers } from './ats/forms.ts';
 import { companyAnswers } from './answers.ts';
 import { HISTORY_WINDOWS } from './intel.ts';
 import { createAuth, sessionCookie, cookieName, readCookie, rateLimiter } from './auth.ts';
@@ -255,6 +256,8 @@ export interface ServerOptions {
   /** Reading companies, roles and pictures, and the answers that cost the most, per visitor (#340). */
   readLimit?: ReturnType<typeof rateLimiter>;
   heavyLimit?: ReturnType<typeof rateLimiter>;
+  /** Reads an employer's application form (ats/forms.ts); a test gives its own. */
+  forms?: FormAnswers;
   /** How long a change may go unseen (WATCH_MS in api.ts); 0 asks the database every time. */
   watchMs?: number;
   /** What must have worked once before /ready says yes: reading the data every page starts from. */
@@ -267,7 +270,7 @@ interface SendOptions { type?: string; cache?: string; etag?: string; gz?: () =>
 interface ReviewAnswer { id?: string; key?: string; done?: unknown }
 type Send = (code: number, body: unknown, opts?: SendOptions) => Promise<unknown>;
 
-export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, readOnce = process.env.NODE_ENV === 'production', auth = createAuth(db), admin = createAdmin(db), research = createResearch(db, { admin }), reports = createReports(db), reportLimit = rateLimiter({ limit: 40, windowMs: 60 * 60_000 }), secureCookie = process.env.COOKIE_SECURE !== '0', authLimit = rateLimiter({ limit: 10, windowMs: 15 * 60_000 }), mcpLimit = rateLimiter({ limit: 60, windowMs: 60_000 }), readLimit = rateLimiter({ limit: 600, windowMs: 60_000 }), heavyLimit = rateLimiter({ limit: 120, windowMs: 60_000 }), watchMs, warm, draining = () => false }: ServerOptions = {}) {
+export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, readOnce = process.env.NODE_ENV === 'production', auth = createAuth(db), admin = createAdmin(db), research = createResearch(db, { admin }), reports = createReports(db), reportLimit = rateLimiter({ limit: 40, windowMs: 60 * 60_000 }), secureCookie = process.env.COOKIE_SECURE !== '0', authLimit = rateLimiter({ limit: 10, windowMs: 15 * 60_000 }), mcpLimit = rateLimiter({ limit: 60, windowMs: 60_000 }), readLimit = rateLimiter({ limit: 600, windowMs: 60_000 }), heavyLimit = rateLimiter({ limit: 120, windowMs: 60_000 }), forms = formAnswers(), watchMs, warm, draining = () => false }: ServerOptions = {}) {
   const watch = dataWatch(watchMs);
   const pulse = pulseCache(watch);
   const openList = openCache(watch);
@@ -395,6 +398,7 @@ export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, r
         return send(200, body, { etag: `"labels-${build}-${key}"`, cache: 'public, no-cache', gz: gzFor('labels', key, body) });
       }
       if (/^\/api\/companies\/[^/]+\/history$/.test(p)) mayRead(heavyLimit);
+      else if (/^\/api\/postings\/\d+\/form$/.test(p)) mayRead(heavyLimit);
       else if (/^\/api\/(?:companies|postings|careers-pages|news|issue-pictures|research)(?:\/|$)/.test(p)) mayRead(readLimit);
       if (p === '/api/news') return send(200, await latestNews(db), { cache: 'public, max-age=300' });
       if (p === '/api/careers-pages') return send(200, await careersPages(db), { cache: 'public, max-age=300' });
@@ -435,6 +439,11 @@ export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, r
         if (q.limit && !/^\d{1,4}$/.test(q.limit)) return send(400, { error: 'limit is a whole number, 1 to 1000' });
         if (q.state && !['open', 'closed', 'all'].includes(q.state)) return send(400, { error: 'state is open, closed or all' });
         return send(200, await listPostings(db, q), { cache: 'public, max-age=300' });
+      }
+      if ((m = /^\/api\/postings\/(\d{1,18})\/form$/.exec(p))) {
+        // What the employer's application form asks (#415). Read from its hiring system when first asked for, then kept.
+        const ref = await postingFormRef(db, m[1]);
+        return ref ? send(200, await forms(ref), { cache: 'public, max-age=300' }) : send(404, { error: 'not found' });
       }
       if ((m = /^\/api\/postings\/(\d{1,18})$/.exec(p))) {
         const d = await postingDetail(db, m[1]);

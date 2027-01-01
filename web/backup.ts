@@ -79,6 +79,9 @@ export function summarize(d: StoreDump | null | undefined): [key: string, label:
     ['disc', 'DISC readings', n(kv.disc?.scans)],
     ['linkedin', 'Your LinkedIn text', isObj(kv.disc?.linkedin) ? 1 : 0],
     ['interviewPrep', 'Interview preps', n(kv.interviewPrep)],
+    ['applyDetails', 'Application details you typed', n(kv.quickApply?.details)],
+    ['applyAnswers', 'Answers saved for application forms', n(kv.quickApply?.answers)],
+    ['applyPrepared', 'Applications prepared with Quick apply', n(kv.quickApply?.prepared)],
     ['appNotes', 'Notes on applications', count((r) => r.note)],
     ['roles', 'Roles opened or tracked', jobs.length],
     ['reported', 'Roles you reported or hid', count((r) => r.reported || r.hiddenAt)],
@@ -112,7 +115,7 @@ export function validateBackup(data: unknown): BackupCheck {
   else if (version > VERSION) errors.push('This backup was made by a newer Borderless. Reload the page to get the latest version, then try again.');
   for (const s of STORES) if (data[s] !== undefined && !isObj(data[s])) errors.push(`The “${s}” part of the file is damaged.`);
   const kv = isObj(data.kv) ? data.kv : {};
-  const shape: Record<string, (v: unknown) => boolean> = { mine: isObj, tracker: isObj, settings: isObj, profile: isObj, layout: isObj, layoutViews: isObj, savedSearches: isObj, setup: isObj, focus: isObj, spend: isObj, newJobsRecent: Array.isArray, applications: isObj, documents: isObj, workspace: isObj, career: isObj, disc: isObj, watchlist: isObj, interviewPrep: isObj, llm: isObj };
+  const shape: Record<string, (v: unknown) => boolean> = { quickApply: isObj, mine: isObj, tracker: isObj, settings: isObj, profile: isObj, layout: isObj, layoutViews: isObj, savedSearches: isObj, setup: isObj, focus: isObj, spend: isObj, newJobsRecent: Array.isArray, applications: isObj, documents: isObj, workspace: isObj, career: isObj, disc: isObj, watchlist: isObj, interviewPrep: isObj, llm: isObj };
   for (const [k, ok] of Object.entries(shape)) if (kv[k] !== undefined && kv[k] !== null && !ok(kv[k])) errors.push(`The saved “${k}” in the file is damaged.`);
   const T = isObj(kv.tracker) ? kv.tracker : null;
   if (T) {
@@ -125,6 +128,7 @@ export function validateBackup(data: unknown): BackupCheck {
   if (isObj(kv.documents) && Object.values(kv.documents).some((d) => !isObj(d) || typeof d.id !== 'string' || typeof d.name !== 'string')) errors.push('The list of résumés and letters in the file is damaged.');
   if (isObj(kv.documents) && n(kv.documents)) warnings.push('The file holds your résumés and cover letters. Keep it private.');
   if (isObj(kv.disc?.linkedin)) warnings.push('The file holds the text of your LinkedIn profile.');
+  if (n(kv.quickApply?.details) || n(kv.quickApply?.answers)) warnings.push('The file holds your application details and the answers you saved for application forms. Keep it private.');
   if (isObj(kv.mine)) for (const k of ['watch', 'notes', 'hidden', 'applied']) if (kv.mine[k] !== undefined && !isObj(kv.mine[k])) errors.push(`The saved ${k} list in the file is damaged.`);
   if (version === 1) warnings.push('Made by an earlier version: application history is brought up to date after the restore, with no dates made up.');
   const s = isObj(kv.settings) ? kv.settings : null;
@@ -211,6 +215,18 @@ export function mergeKv(local: Obj | null | undefined, incoming: Obj | null | un
       if (c) conflicts.career = c;
       continue;
     }
+    // Quick apply (apply/store.ts, #415): your details box by box, answers question by question, applications role by role.
+    if (k === 'quickApply' && isObj(cur) && isObj(v)) {
+      out[k] = {};
+      let c = 0;
+      for (const f of ['details', 'answers', 'prepared']) {
+        const a = isObj(cur[f]) ? cur[f] : {}, b = isObj(v[f]) ? v[f] : {};
+        c += Object.keys(b).filter((x) => x in a && JSON.stringify(a[x]) !== JSON.stringify(b[x])).length;
+        out[k][f] = prefer === 'local' ? { ...b, ...a } : { ...a, ...b };
+      }
+      if (c) conflicts.quickApply = c;
+      continue;
+    }
     // DISC readings (disc-store.ts, #398): every one from both sides; one LinkedIn text.
     if (k === 'disc' && isObj(cur) && isObj(v)) {
       const a = isObj(cur.scans) ? cur.scans : {}, b = isObj(v.scans) ? v.scans : {}, l = pick(cur.linkedin ?? v.linkedin, v.linkedin ?? cur.linkedin);
@@ -249,4 +265,4 @@ export function mergeKv(local: Obj | null | undefined, incoming: Obj | null | un
   return { kv: out, conflicts };
 }
 
-export const CONFLICT_LABEL: Record<string, string> = { applications: 'applications', watch: 'watchlist entries', notes: 'company notes', hidden: 'hidden roles', applied: 'applied marks', views: 'saved views', savedSearches: 'saved searches', documents: 'résumés and letters', workspace: 'unsaved edits', watchlist: 'employers marked read', interviewPrep: 'interview preps', llm: 'AI service', career: 'skills and facts', linkedin: 'LinkedIn text', setup: 'first-visit setup', settings: 'settings', profile: 'profile', layout: 'layout', focus: 'Focus settings' };
+export const CONFLICT_LABEL: Record<string, string> = { applications: 'applications', watch: 'watchlist entries', notes: 'company notes', hidden: 'hidden roles', applied: 'applied marks', views: 'saved views', savedSearches: 'saved searches', documents: 'résumés and letters', workspace: 'unsaved edits', watchlist: 'employers marked read', interviewPrep: 'interview preps', llm: 'AI service', career: 'skills and facts', quickApply: 'application details, answers and prepared applications', linkedin: 'LinkedIn text', setup: 'first-visit setup', settings: 'settings', profile: 'profile', layout: 'layout', focus: 'Focus settings' };

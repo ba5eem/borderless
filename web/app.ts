@@ -746,6 +746,9 @@ setCustomizer((job) => customize.open(job));
 const pastedPosting = async (key: string) => (await store.get('kv', 'workspace').catch(() => null))?.[key]?.posting ?? '';
 // The cover letter that goes with it (#335).
 const cover = onDemand(() => Promise.all([import('./cover.ts'), import('./career.ts')]).then(([m, { career }]) => m.createCover({ career, docs, tracker, getKey: claudeKey, addSpend: (usd) => addSpend(usd), openKey: () => ai!.openSettings('key'), postingOf: pastedPosting })));
+// Quick apply (#415): saved roles made ready for their application forms. Loaded with its tab in Applications.
+const quickApply = (redraw: () => void) => Promise.all([import('./apply/ui.ts'), import('./apply/store.ts')]).then(([ui, s]) => ui.createQuickApply({ store: s.createApplyStore(), tracker, docs, profile: () => ai?.profile ?? null,
+  companyName: (id) => C.find((c) => c.id === id)?.name ?? id, openCover: (job) => cover.open(job), postingOf: pastedPosting, redraw }));
 // Getting ready for an interview (#301), from an application or the workspace.
 const prep = onDemand(() => import('./interview.ts').then((m) => m.createInterview({ docs, tracker, getKey: claudeKey, addSpend: (usd) => addSpend(usd), openKey: () => ai!.openSettings('key'),
   companyOf: (id) => C.find((c) => c.id === id) ?? null, fitOf: (id) => ai?.fitOf(id) ?? null, postingOf: pastedPosting })));
@@ -1062,7 +1065,7 @@ async function start() {
   // Applications (#154) is its own area (#147); its reminders open it there.
   focus = createFocus({ tracker, motive, play: () => arcade.open() });
   const goals = goalsOf(focus);
-  apps = createApplications({ tracker, companyName, selectCompany: (id) => select(id), openPosting: (id) => ai!.openPosting(id), openView: () => { goView('applications'); return true; }, docs, openWork: (job) => work.open(job), openPrep: (job) => prep.open(job), openCover: (job) => cover.open(job), goals, companies: () => C, publishCompany: () => (owner?.signedIn ? owner.addCompany : null) });
+  apps = createApplications({ tracker, companyName, selectCompany: (id) => select(id), openPosting: (id) => ai!.openPosting(id), openView: () => { goView('applications'); return true; }, docs, openWork: (job) => work.open(job), openPrep: (job) => prep.open(job), openCover: (job) => cover.open(job), goals, companies: () => C, publishCompany: () => (owner?.signedIn ? owner.addCompany : null), quick: quickApply });
   themes = createThemes({ onChange: () => globe?.redraw() });
   focus.onChange(goals.draw);
   nav = createDesktopNav();
@@ -1212,7 +1215,7 @@ async function startPhone(app: HTMLElement) {
   });
   focus = createFocus({ tracker, motive, play: null });  // no games on phones: they need a keyboard or a larger screen
   const goals = goalsOf(focus);
-  apps = createApplications({ tracker, companyName, selectCompany: openCompany, openPosting: (id) => ai!.openPosting(id), openView: () => { mobile?.go('applications'); return !!mobile; }, docs, openWork: (job) => work.open(job), openPrep: (job) => prep.open(job), openCover: (job) => cover.open(job), goals, companies: () => C, publishCompany: () => (owner?.signedIn ? owner.addCompany : null) });
+  apps = createApplications({ tracker, companyName, selectCompany: openCompany, openPosting: (id) => ai!.openPosting(id), openView: () => { mobile?.go('applications'); return !!mobile; }, docs, openWork: (job) => work.open(job), openPrep: (job) => prep.open(job), openCover: (job) => cover.open(job), goals, companies: () => C, publishCompany: () => (owner?.signedIn ? owner.addCompany : null), quick: quickApply });
   stats = createStats({ tracker, companyName, selectCompany: openCompany, companyOf: (id) => C.find((c) => c.id === id) ?? null });
   focus.onChange(goals.draw);
   newJobs = createNewJobs({

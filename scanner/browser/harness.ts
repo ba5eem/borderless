@@ -21,6 +21,7 @@ import { connect, migrate } from '../src/db.ts';
 import { createServer } from '../src/server.ts';
 import { createAuth } from '../src/auth.ts';
 import { createReports } from '../src/reports.ts';
+import { formAnswers, greenhouseFields, type FormRef } from '../src/ats/forms.ts';
 import { seedFixture, NOW } from './fixture.ts';
 import { buildWeb } from '../../scripts/build-web.ts';
 
@@ -158,6 +159,23 @@ function fakeGitHub(filed: FiledIssue[]) {
   };
 }
 
+/** What a Greenhouse board says a form asks: the usual boxes, its own questions, a right-to-work question and a voluntary one. */
+const GREENHOUSE_FORM = {
+  questions: [
+    { label: 'First Name', required: true, fields: [{ name: 'first_name', type: 'input_text' }] },
+    { label: 'Last Name', required: true, fields: [{ name: 'last_name', type: 'input_text' }] },
+    { label: 'Email', required: true, fields: [{ name: 'email', type: 'input_text' }] },
+    { label: 'Phone', required: false, fields: [{ name: 'phone', type: 'input_text' }] },
+    { label: 'Resume/CV', required: true, fields: [{ name: 'resume', type: 'input_file' }, { name: 'resume_text', type: 'textarea' }] },
+    { label: 'Cover Letter', required: false, fields: [{ name: 'cover_letter', type: 'input_file' }, { name: 'cover_letter_text', type: 'textarea' }] },
+    { label: 'LinkedIn Profile', required: false, fields: [{ name: 'question_1', type: 'input_text' }] },
+    { label: 'Why do you want to work at this company?', required: true, fields: [{ name: 'question_2', type: 'textarea' }] },
+    { label: 'Are you legally authorized to work in the United States?', required: true, fields: [{ name: 'question_3', type: 'multi_value_single_select', values: [{ label: 'Yes', value: 1 }, { label: 'No', value: 0 }] }] },
+    { label: 'Which time zone do you work in?', required: false, fields: [{ name: 'question_4', type: 'input_text' }] },
+  ],
+  compliance: [{ type: 'eeoc', questions: [{ label: 'Gender', required: false, fields: [{ name: 'gender', type: 'multi_value_single_select', values: [{ label: 'Decline to self-identify', value: 3 }] }] }] }],
+};
+
 /** Makes the database, seeds it and starts the server. Returns what the journeys need. */
 export async function startFixture(url = process.env.DATABASE_URL) {
   const dbName = `borderless_browser_${process.pid}`;
@@ -177,7 +195,10 @@ export async function startFixture(url = process.env.DATABASE_URL) {
   const codes: string[] = [], filed: FiledIssue[] = [];
   const auth = createAuth(db, { ownerEmail: OWNER, mailer: async ({ code }) => { codes.push(code); }, log: () => {} });
   const reports = createReports(db, { token: 'stub', repo: REPO, fetchFn: fakeGitHub(filed), log: () => {} });
-  const server = createServer(db, { auth, reports, secureCookie: false, webDir });
+  // The application form of a Greenhouse role (#415), as its board gives it: never read from the network here.
+  const formReads: FormRef[] = [];
+  const forms = formAnswers({ readers: { greenhouse: { from: 'feed', applyUrl: (r) => r.url, read: async (r) => { formReads.push(r); return greenhouseFields(GREENHOUSE_FORM); } } } });
+  const server = createServer(db, { auth, reports, secureCookie: false, webDir, forms });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 
@@ -201,7 +222,7 @@ export async function startFixture(url = process.env.DATABASE_URL) {
     await admin.end();
     fs.rmSync(path.dirname(webDir), { recursive: true, force: true });
   }
-  return { base, db, markBefore, filed, ownerCookie, close };
+  return { base, db, markBefore, filed, formReads, ownerCookie, close };
 }
 
 /**

@@ -326,6 +326,27 @@ export interface PostingDetail {
   dept: string;
   events: { day: Day; kind: string; detail: Record<string, unknown> | null }[];
 }
+// ---------- an employer's application form (/api/postings/:id/form, scanner/src/ats/forms.ts) ----------
+/** One thing a form asks. `name` is the form's own name for it, which is what fills it in on the employer's page. */
+export interface FormField {
+  name: string;
+  label: string;
+  type: 'text' | 'textarea' | 'file' | 'select' | 'multiselect';
+  required: boolean;
+  /** The choices of a select, as the form words them. */
+  options?: string[];
+  /** What the form says under the question. */
+  help?: string;
+  /** voluntary: questions about who you are that an employer may ask and you may leave (equal opportunity surveys, pronouns). */
+  group: 'main' | 'voluntary';
+}
+/** feed: the hiring system's public job feed says it. page: read off its public application page. */
+export interface ApplyForm { platform: string; applyUrl: string; from: 'feed' | 'page'; fields: FormField[]; readAt: IsoTime }
+/** unsupported: this hiring system shows its questions only on its own page. closed: the role is closed. failed: it did not answer just now. */
+export type NoForm = 'unsupported' | 'closed' | 'failed';
+/** What is known of one posting's application form. No form: `form` is null and `why` says which case. */
+export interface PostingForm { id: number; platform: string; url: string; closed: boolean; form: ApplyForm | null; why: NoForm | null }
+
 /** A company's careers page, for the browser to read roles from. */
 export interface CareersPage { company: string; url: string; finalUrl: string | null; hash: string | null; changedOn: Day | null; status: string | null; chars: number | null }
 export interface CareersPageText { company: string; url: string; finalUrl: string | null; hash: string; day: Day; text: string }
