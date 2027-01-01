@@ -16,8 +16,9 @@ import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { connect } from './db.ts';
-import { pulseCache, openCache, labelsCache, companyDetail, listPostings, newPostings, postingDetail, postingsByIds, postingBriefs, careersPages, careersPageText } from './api.ts';
-import { companyHistory, HISTORY_WINDOWS } from './intel.ts';
+import { dataWatch, pulseCache, openCache, labelsCache, listPostings, newPostings, postingDetail, postingsByIds, postingBriefs, careersPages, careersPageText } from './api.ts';
+import { companyAnswers } from './answers.ts';
+import { HISTORY_WINDOWS } from './intel.ts';
 import { createAuth, sessionCookie, cookieName, readCookie, rateLimiter } from './auth.ts';
 import { createAdmin, BadInput, NotFound, Conflict } from './admin.ts';
 import { ScanBusy } from './scan.ts';
@@ -248,6 +249,8 @@ export interface ServerOptions {
   secureCookie?: boolean;
   authLimit?: ReturnType<typeof rateLimiter>;
   mcpLimit?: ReturnType<typeof rateLimiter>;
+  /** How long a change may go unseen (WATCH_MS in api.ts); 0 asks the database every time. */
+  watchMs?: number;
   /** What must have worked once before /ready says yes: reading the data every page starts from. */
   warm?: (db: Pool) => Promise<unknown>;
   /** The server was told to stop and sends visitors elsewhere. */
@@ -258,11 +261,13 @@ interface SendOptions { type?: string; cache?: string; etag?: string; gz?: Buffe
 interface ReviewAnswer { id?: string; key?: string; done?: unknown }
 type Send = (code: number, body: unknown, opts?: SendOptions) => Promise<unknown>;
 
-export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, auth = createAuth(db), admin = createAdmin(db), research = createResearch(db, { admin }), reports = createReports(db), reportLimit = rateLimiter({ limit: 40, windowMs: 60 * 60_000 }), secureCookie = process.env.COOKIE_SECURE !== '0', authLimit = rateLimiter({ limit: 10, windowMs: 15 * 60_000 }), mcpLimit = rateLimiter({ limit: 60, windowMs: 60_000 }), warm, draining = () => false }: ServerOptions = {}) {
-  const pulse = pulseCache();
-  const openList = openCache();
-  const labels = labelsCache();
-  const mcp = createMcp(db, { pulse, openList });
+export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, auth = createAuth(db), admin = createAdmin(db), research = createResearch(db, { admin }), reports = createReports(db), reportLimit = rateLimiter({ limit: 40, windowMs: 60 * 60_000 }), secureCookie = process.env.COOKIE_SECURE !== '0', authLimit = rateLimiter({ limit: 10, windowMs: 15 * 60_000 }), mcpLimit = rateLimiter({ limit: 60, windowMs: 60_000 }), watchMs, warm, draining = () => false }: ServerOptions = {}) {
+  const watch = dataWatch(watchMs);
+  const pulse = pulseCache(watch);
+  const openList = openCache(watch);
+  const labels = labelsCache(watch);
+  const company = companyAnswers(watch);
+  const mcp = createMcp(db, { pulse, openList, detail: company.detail });
   const cookie = cookieName(secureCookie);
   // Without a build the site would start and answer 404 to everything: say what is missing instead.
   if (requireWeb && !fs.existsSync(path.join(webDir, 'index.html'))) throw new Error(`The web app is not built (${webDir}). Run: npm run build:web`);
@@ -328,9 +333,15 @@ export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, a
       return page ? send(404, page.body, { type: page.type, gz: page.gz }) : send(404, 'Not found\n', { type: 'text/plain; charset=utf-8' });
     };
     const p = url.pathname;
+    // Someone signed in may have just changed the data, through the other instance too: their answers are not kept ones.
+    const seen = { fresh: !!readCookie(req.headers.cookie, cookie) };
     let m: RegExpExecArray | null;
     const route = async () => {
-      if (p.startsWith('/api/auth/') || p.startsWith('/api/admin/') || (p.startsWith('/api/research/') && p !== '/api/research/public') || p === '/api/reports' || p === '/api/issues') return await ownerRoutes(req, p, send);
+      if (p.startsWith('/api/auth/') || p.startsWith('/api/admin/') || (p.startsWith('/api/research/') && p !== '/api/research/public') || p === '/api/reports' || p === '/api/issues') {
+        await ownerRoutes(req, p, send);
+        if (req.method === 'POST' && p.startsWith('/api/admin/')) watch.stale(); // everyone here sees the owner's change at once
+        return;
+      }
       if (p === '/mcp') {
         // MCP for AI apps (#298). They send no Origin; a web page of another site is refused.
         const rpcError = (code: number, message: string) => ({ jsonrpc: '2.0', id: null, error: { code, message } });
@@ -352,17 +363,17 @@ export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, a
       }
       if (p === '/api/build') return send(200, { build });
       if (p === '/api/pulse') {
-        const { key, body } = await pulse(db);
+        const { key, body } = await pulse(db, seen);
         // Browsers revalidate with the ETag: the data's key and the app's build, since a release
         // may change the shape of the same data (#248).
         return send(200, body, { etag: `"pulse-${build}-${key}"`, cache: 'public, no-cache', gz: gzFor('pulse', key, body) });
       }
       if (p === '/api/open') {
-        const { key, body } = await openList(db);
+        const { key, body } = await openList(db, seen);
         return send(200, body, { etag: `"open-${build}-${key}"`, cache: 'public, no-cache', gz: gzFor('open', key, body) });
       }
       if (p === '/api/labels') {
-        const { key, body } = await labels(db);
+        const { key, body } = await labels(db, seen);
         return send(200, body, { etag: `"labels-${build}-${key}"`, cache: 'public, no-cache', gz: gzFor('labels', key, body) });
       }
       if (p === '/api/careers-pages') return send(200, await careersPages(db), { cache: 'public, max-age=300' });
@@ -375,19 +386,19 @@ export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, a
         // Coverage, monthly activity and the roles behind them (#160, #161).
         const days = Number(url.searchParams.get('days') ?? 180);
         if (!COMPANY_ID.test(m[1]) || !HISTORY_WINDOWS.includes(days)) return send(404, { error: 'not found' });
-        const d = await companyHistory(db, m[1], { days });
-        return d ? send(200, d, { cache: 'public, max-age=300' }) : send(404, { error: 'not found' });
+        const d = await company.history(db, m[1], days, seen);
+        return d ? send(200, d.body, { gz: d.gz, cache: 'public, max-age=300' }) : send(404, { error: 'not found' });
       }
       if ((m = /^\/api\/companies\/([^/]+)$/.exec(p))) {
         if (!COMPANY_ID.test(m[1])) return send(404, { error: 'not found' });
-        const d = await companyDetail(db, m[1]);
-        return d ? send(200, d, { cache: 'public, max-age=300' }) : send(404, { error: 'not found' });
+        const d = await company.detail(db, m[1], seen);
+        return d ? send(200, d.body, { gz: d.gz, cache: 'public, max-age=300' }) : send(404, { error: 'not found' });
       }
       if (p === '/api/postings/new') {
         const q = Object.fromEntries(url.searchParams);
         for (const k of ['since', 'after', 'upto']) if (q[k] !== undefined && !/^\d{1,18}$/.test(q[k])) return send(400, { error: `${k} is an id` });
         if (q.limit !== undefined && !/^\d{1,3}$/.test(q.limit)) return send(400, { error: 'limit is 0 to 200' });
-        return send(200, await newPostings(db, { since: q.since, after: q.after, upto: q.upto, limit: q.limit }), { cache: 'no-store' });
+        return send(200, await newPostings(db, { since: q.since, after: q.after, upto: q.upto, limit: q.limit }, watch), { cache: 'no-store' });
       }
       if (p === '/api/postings' || p === '/api/postings/brief') {
         const q = Object.fromEntries(url.searchParams);

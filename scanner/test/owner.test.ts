@@ -438,6 +438,24 @@ test('remove hides a company and stops its board; restore brings it back', { ski
   assert.equal((await call('POST', '/api/admin/companies/nope/remove', { cookie: c, body: {} })).status, 404);
 });
 
+test('a change made through one instance is seen at once by the owner on the other (#344)', { skip }, async () => {
+  const c = await signIn(), other = createServer(db, { webDir, auth: createAuth(db, { ownerEmail: OWNER, log: () => {} }), admin, watchMs: 60_000 });
+  await new Promise<void>((ok) => other.listen(0, '127.0.0.1', ok));
+  try {
+    const to = `http://127.0.0.1:${(other.address() as AddressInfo).port}`;
+    const shown = async (headers: Record<string, string> = {}) => ((await (await fetch(to + '/api/pulse', { headers })).json()) as any).companies.some((x: any) => x.id === 'beta');
+    assert.equal(await shown(), true);
+    assert.equal((await call('POST', '/api/admin/companies/beta/remove', { cookie: c, body: {} })).status, 200);
+    assert.equal(await shown(), true, 'a visitor is told within the time the answer is kept');
+    assert.equal(await shown({ cookie: c }), false);
+    assert.equal(await shown(), false);
+  } finally {
+    await call('POST', '/api/admin/companies/beta/restore', { cookie: c, body: {} });
+    other.closeAllConnections();
+    await new Promise((ok) => other.close(ok));
+  }
+});
+
 test('the owner corrects a company worldwide status, and can undo it', { skip }, async () => {
   const c = await signIn();
   assert.equal((await call('POST', '/api/admin/companies/acme/worldwide', { cookie: c, body: { status: 'source_verified_worldwide', confidence: 'high' } })).status, 400, 'high needs evidence');
