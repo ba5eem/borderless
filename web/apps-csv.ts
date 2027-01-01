@@ -3,7 +3,8 @@
 //
 // Columns are found by their heading, in any order, and ones it does not know are left out and named. Nothing
 // is filled in: a day it cannot read is "not known", a status it cannot read leaves the application waiting,
-// and each such row says so before anything is saved.
+// and each such row says so before anything is saved. Each different status is shown with how it is read, for you to
+// correct (#464).
 
 import type { ManualApplication } from './tracker.ts';
 import type { Day, OutcomePick, Seniority } from './types.ts';
@@ -81,18 +82,46 @@ export function dayOf(value: string, dayFirst = false): Day | null {
   return null;
 }
 
+// A status is a few words, and one of them can turn the others around: "Not hired", "Passed phone screen",
+// "Applied - Rejected" (#464). What these rules cannot tell stays unread, and the page asks.
+const WAITING = new Set('a already and applied application applications active awaiting back been being decision for from have hear i in is it just my n new na not online on open pending process progress received reply response result results review reviewed reviewing sent still submitted tbd the their to under via waiting was yet'.split(' '));
+/** Only such words in it: nothing came back yet. */
+const waits = (t: string) => (t.match(/\p{L}+/gu) ?? []).every((w) => WAITING.has(w)) && !/\bnot\b(?! yet)/.test(t);
+const NOT = String.raw`(?:\b(?:not|never|no|without|neither)\b|\w+n['’]?t\b)`;
+const near = (a: string, b: string) => new RegExp(`${a}[^,;.()]{0,30}?${b}`);
+const ELSE = /\b(?:hired|chose|selected|picked|went with|offered (?:it )?to)\b.{0,12}\b(?:some(?:one|body) else|another|other|internal\w*)/;
+const NO_OFFER = near(NOT, String.raw`\b(?:offer\w*|hired|accepted|selected|successful|chosen|shortlisted|got the job|get the job|moving forward|pass(?:ed)?|a fit|a match|the (?:right )?(?:fit|match)|fit|match)\b`), OFFER_NOT = near(String.raw`\boffer\w*`, `${NOT}[^,;.()]{0,12}(?:receiv|made|extend|given|came|get|got)`);
+const SAID_NO = /reject|declin|turned down|unsuccessful|no longer|(?:position|role|job|req\w*|opening|vacancy) (?:was |is |been )?(?:closed|filled|cancel\w*|frozen)|denied|\bfail(?:ed)?\b|^(?:(?:they|company|employer) )?passed$|\bpassed on (?:me|my)\b|^no[.!]?$|\b(?:a|hard|said|was) no\b|[-:–—] ?no$/;
+const TALK = /interview|screen|phone|\bcalls?\b|on-?site|assessment|technical|\bround\b|take[- ]?home|\bfinal\b|\bpanel\b|recruiter chat|\btests?\b|challenge/;
+
 /** A status in a spreadsheet's words as an outcome here: { pick, stage? }, or null when it cannot be read. Pure. */
 export function statusOf(value: string): { pick: OutcomePick; stage?: string } | null {
   const v = value.replace(/\s+/g, ' ').trim(), t = v.toLowerCase();
-  if (!t || /^(?:applied|submitted|sent|pending|waiting|awaiting|in progress|in review|under review|open|active|received|new|tbd|n\/?a|-+)\b/.test(t)) return { pick: '' };
-  if (/withdr[ae]w|cancel+ed|pulled out/.test(t)) return { pick: 'withdrawn' };
-  if (/offer|hired|accepted|got the job/.test(t) && !/no offer|without (?:an )?offer/.test(t)) return { pick: 'offer' };
-  if (/reject|declin|turned down|not selected|not (?:a |the )?(?:fit|match)|unsuccessful|not moving forward|no longer|position (?:closed|filled)|denied|passed\b|\bno\b(?! (?:reply|response|answer))/.test(t)) {
-    return { pick: /region|location|country|geograph/.test(t) ? 'rejected:region' : /visa|permit|sponsor|authori[sz]/.test(t) ? 'rejected:permit' : /filled|closed|cancel/.test(t) ? 'rejected:filled' : /salar|pay|compensation/.test(t) ? 'rejected:salary' : /experience|junior|years/.test(t) ? 'rejected:experience' : 'rejected' };
-  }
-  if (/interview|screen|phone|call\b|on-?site|assessment|technical|round|take[- ]?home|final|panel|recruiter chat|test\b|challenge/.test(t)) return { pick: 'interview', ...(/^interview(?:ed|ing)?$/.test(t) ? {} : { stage: v.slice(0, 80) }) };
-  if (/no (?:reply|response|answer)|ghost|silence|never heard|nothing/.test(t)) return { pick: 'no_reply' };
+  if (waits(t)) return { pick: '' };
+  const no = (): { pick: OutcomePick } => ({ pick: /region|location|country|geograph/.test(t) ? 'rejected:region' : /visa|permit|sponsor|authori[sz]/.test(t) ? 'rejected:permit' : /filled|closed|cancel|frozen/.test(t) ? 'rejected:filled' : /salar|\bpay\b|compensation/.test(t) ? 'rejected:salary' : /experience|junior|years/.test(t) ? 'rejected:experience' : 'rejected' });
+  // A no to a no, an answer still to come, or an offer taken back: it does not say what came back.
+  if (near(NOT, String.raw`\b(?:reject|declin|withdr|ghost)`).test(t) || /offer.*(?:withdr|rescind|revoked|expired)|(?:withdrew|rescinded|revoked) .*offer|(?:awaiting|waiting|pending|expect|hoping|possible|potential)\w*\b.*\boffer|\boffer (?:pending|expected)|\boffer\w*\W+(?:was |is )?not accepted|interview cancel/.test(t)) return null;
+  // You said no to an offer: there was one.
+  if (/(?:declin\w*|reject\w*|turned down|refused) (?:(?:the|their|an?|my) )?(?:job )?offer\b|\boffer(?:ed)?\W+(?:was |but |i |and )*(?:declin|reject|turned|refused)/.test(t)) return { pick: 'offer' };
+  if (/\bi (?:have |had )?(?:declined|rejected|passed|said no|turned (?:it|them) down)|\b(?:declined|rejected) by me\b/.test(t)) return { pick: 'withdrawn' };
+  if (NO_OFFER.test(t) || OFFER_NOT.test(t)) return /\byet\b/.test(t) ? { pick: '' } : no();
+  if (ELSE.test(t)) return { pick: 'rejected' };
+  if (SAID_NO.test(t)) return no();
+  if (/withdr[ae]w|cancel+ed|pulled out/.test(t)) return /\b(?:they|company|employer)\b/.test(t) ? null : { pick: 'withdrawn' };
+  if (/\bno (?:\w+ )?(?:reply|response|answer|news|update|feedback|contact|word)\b|ghost|silence|never heard|nothing/.test(t)) return { pick: 'no_reply' };
+  if (new RegExp(NOT).test(t)) return null;
+  if (/\boffer|\bhired\b|^(?:i )?accepted$|got the job/.test(t)) return { pick: 'offer' };
+  if (TALK.test(t)) return { pick: 'interview', ...(/^interview(?:ed|ing)?$/.test(t) ? {} : { stage: v.slice(0, 80) }) };
+  // "Applied through a friend": nothing in it says more.
+  if (/^(?:applied|submitted|sent|pending|waiting|awaiting|in progress|in review|under review)\b/.test(t)) return { pick: '' };
   return null;
+}
+/** How a status is told apart from another one in the same file. */
+export const statusKey = (v: string) => v.replace(/\s+/g, ' ').trim().toLowerCase();
+/** A file's text. Excel saves CSV in the old Windows letters unless asked for UTF-8: "Nestlé" is no valid UTF-8 then (#464). Pure. */
+export function decodeCsv(bytes: Uint8Array): string {
+  if ((bytes[0] === 0xff && bytes[1] === 0xfe)) return new TextDecoder('utf-16le').decode(bytes);
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { return new TextDecoder('windows-1252').decode(bytes); }
 }
 const workplaceOf = (v: string): string | null => { const t = v.toLowerCase(); return /hybrid/.test(t) ? 'hybrid' : /on-?site|office|in[- ]person/.test(t) || /^(?:no|false|n)$/.test(t) ? 'onsite' : /remote|home|anywhere/.test(t) || /^(?:yes|true|y)$/.test(t) ? 'remote' : null; };
 const LEVELS: [Seniority, RegExp][] = [['intern', /intern|trainee|apprentice/], ['vp', /\bvp\b|vice president|executive|chief|c-level/], ['director', /director|head/], ['principal', /principal/], ['staff', /staff/], ['lead', /lead/], ['manager', /manag/], ['senior', /senior|\bsr\b/], ['junior', /junior|\bjr\b|entry|graduate|associate/], ['mid', /mid|intermediate|regular/]];
@@ -106,12 +135,14 @@ export interface CsvRead {
   rows: CsvRow[];
   /** Why the file cannot be used at all. */
   error: string;
+  /** Each different status of the file, in its order: how many rows have it, and what it is read as (`understood`: by the rules here). */
+  statuses: { text: string; rows: number; pick: OutcomePick; understood: boolean }[];
   /** Some days could be read two ways (3/4/2026). */
   twoWays: boolean;
 }
-/** Reads the file. Nothing is saved here: the page shows this first. `today` bounds the days. Pure. */
-export function readCsv(text: string, { dayFirst = false, today = new Date().toISOString().slice(0, 10) }: { dayFirst?: boolean; today?: Day } = {}): CsvRead {
-  const empty = (error: string): CsvRead => ({ columns: [], rows: [], error, twoWays: false });
+/** Reads the file. Nothing is saved here: the page shows this first. `today` bounds the days. `read`: what you say a status means, by statusKey(). Pure. */
+export function readCsv(text: string, { dayFirst = false, today = new Date().toISOString().slice(0, 10), read }: { dayFirst?: boolean; today?: Day; read?: ReadonlyMap<string, OutcomePick> } = {}): CsvRead {
+  const empty = (error: string): CsvRead => ({ columns: [], rows: [], statuses: [], error, twoWays: false });
   if (text.length > MAX_BYTES) return empty('This file is too large. Split it, or leave out the posting texts.');
   const table = parseCsv(text);
   if (table.length < 2) return empty('No rows found. The first line should name the columns: Company, Job title, Day applied, Status…');
@@ -119,6 +150,7 @@ export function readCsv(text: string, { dayFirst = false, today = new Date().toI
   if (!used.has('company') || !used.has('title')) return empty(`The file needs a column for the company and one for the job title. Found: ${columns.map((c) => c.heading).filter(Boolean).join(', ') || 'none'}.`);
   if (table.length - 1 > MAX_ROWS) return empty(`This file has ${table.length - 1} rows. At most ${MAX_ROWS} at a time.`);
   let both = false;
+  const statuses = new Map<string, CsvRead['statuses'][number]>();
   const rows = table.slice(1).map((cells, i): CsvRow => {
     const get = (f: Field) => { const c = columns.findIndex((x) => x.field === f); return c < 0 ? '' : (cells[c] ?? '').trim(); }, notes: string[] = [], line = i + 2;
     const company = get('company').replace(/\s+/g, ' '), title = get('title').replace(/\s+/g, ' ');
@@ -132,7 +164,9 @@ export function readCsv(text: string, { dayFirst = false, today = new Date().toI
       else if (d > today) { notes.push(`${what} ${d} is in the future: kept as not known.`); return null; }
       return d;
     };
-    const appliedOn = day('appliedOn', 'The day applied'), status = get('status'), st = statusOf(status);
+    const appliedOn = day('appliedOn', 'The day applied'), status = get('status'), ruled = statusOf(status), said = read?.get(statusKey(status));
+    const st = said === undefined || said === ruled?.pick ? ruled : { pick: said, stage: undefined };
+    if (status) { const s = statuses.get(statusKey(status)) ?? { text: status.replace(/\s+/g, ' ').trim(), rows: 0, pick: st?.pick ?? '', understood: !!ruled }; s.rows++; statuses.set(statusKey(status), s); }
     let outcomeOn = day('outcomeOn', 'The day it came back');
     if (status && !st) notes.push(`The status “${status}” was not understood: kept as waiting.`);
     if (outcomeOn && appliedOn && outcomeOn < appliedOn) { notes.push('The answer is dated before the application: its day is kept as not known.'); outcomeOn = null; }
@@ -146,7 +180,7 @@ export function readCsv(text: string, { dayFirst = false, today = new Date().toI
       title: title.slice(0, 200), companyName: company.slice(0, 120), url: okUrl ? url.slice(0, 2000) : null, appliedOn, outcome: st?.pick ?? '', outcomeOn: st?.pick ? outcomeOn : null, note: get('note') || null,
       location: opt(get('location')), workplace: opt(workplace), seniority: opt(seniority), feedback: opt(get('feedback')), screening: opt(get('screening')), via: opt(get('via')), stage: opt(st?.stage), imported: true } };
   });
-  return { columns, rows, error: '', twoWays: both };
+  return { columns, rows, statuses: [...statuses.values()], error: '', twoWays: both };
 }
 
 const squash = (v: unknown) => String(v ?? '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');

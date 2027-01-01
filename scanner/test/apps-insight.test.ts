@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { asksOf, breakOf, compare, confidenceOf, funnelOf, gapsOf, groupsOf, insights, missingOf, recommend, rowsOf, statementsOf, timingOf, MIN_SAY } from '../../web/apps-insight.ts';
-import { dayOf, fieldOf, parseCsv, readCsv, sameKey, statusOf, CSV_SAMPLE } from '../../web/apps-csv.ts';
+import { dayOf, decodeCsv, fieldOf, parseCsv, readCsv, sameKey, statusOf, CSV_SAMPLE } from '../../web/apps-csv.ts';
 import { cleanExperiments, cleanIdeas, cleanSnapshots, createInsightStore, MAX_SNAPSHOT } from '../../web/apps-insight-store.ts';
 import { cleanAbout, createTracker, eventLabel, milestones } from '../../web/tracker.ts';
 import { applications, summarize } from '../../web/stats.ts';
@@ -195,6 +195,35 @@ test('a CSV file: headings in any order, quotes, and days and statuses as people
   assert.deepEqual(['', 'Applied', 'Rejected', 'Declined - location', 'Not selected', 'Phone screen', 'Interviewing', 'Offer', 'Offer declined', 'Ghosted', 'No response', 'Withdrawn', 'Rejected after interview', 'No visa sponsorship, rejected', 'Maybe?'].map(st),
     ['', '', 'rejected', 'rejected:region', 'rejected', 'interview', 'interview', 'offer', 'offer', 'no_reply', 'no_reply', 'withdrawn', 'rejected', 'rejected:permit', null]);
   assert.deepEqual([statusOf('Phone screen')!.stage, statusOf('Interview')!.stage], ['Phone screen', undefined]);
+});
+
+test('one word of a status does not turn it into another result (#464)', () => {
+  const as: [string, string | null][] = [
+    ...['Not hired', 'They hired someone else', 'Not accepted', 'Job offer not received', 'Applied - Rejected', 'Received rejection', 'Did not pass interview', 'Rejected at offer stage', 'They passed', 'Rejected, no offer'].map((v): [string, string] => [v, 'rejected']),
+    ...['Received offer', 'Accepted', 'Hired', 'Turned down offer'].map((v): [string, string] => [v, 'offer']),
+    ...['In progress - onsite', 'Passed phone screen', 'Interview - passed', 'Accepted for interview'].map((v): [string, string] => [v, 'interview']),
+    ...['Applied online', 'In review', 'No offer yet', 'N/A', 'Applied via LinkedIn'].map((v): [string, string] => [v, '']),
+    ...['Received no response', 'Applied, no reply', 'No news'].map((v): [string, string] => [v, 'no_reply']),
+    ['Position cancelled', 'rejected:filled'], ['I declined', 'withdrawn'],
+    // Not said clearly enough to call it a result.
+    ...['Offer rescinded', 'Awaiting offer', 'Offer not accepted', 'Not rejected yet', 'No interview', 'On hold'].map((v): [string, null] => [v, null]),
+  ];
+  for (const [v, want] of as) assert.equal(statusOf(v)?.pick ?? null, want, v);
+});
+
+test('each different status of a file is listed with how it is read, and your correction counts for all its rows (#464)', () => {
+  const csv = ['Company,Title,Status', 'A,Dev,Hmm', 'B,Dev, hmm ', 'C,Dev,Phone screen', 'D,Dev,', 'E,Dev,Not hired'].join('\n');
+  const r = readCsv(csv, { today: '2026-12-31' });
+  assert.deepEqual(r.statuses, [{ text: 'Hmm', rows: 2, pick: '', understood: false }, { text: 'Phone screen', rows: 1, pick: 'interview', understood: true }, { text: 'Not hired', rows: 1, pick: 'rejected', understood: true }]);
+  const mine = readCsv(csv, { today: '2026-12-31', read: new Map<string, any>([['hmm', 'offer'], ['phone screen', 'no_reply']]) });
+  assert.deepEqual(mine.rows.map((x) => [x.app!.outcome, x.app!.stage, x.notes.length]), [['offer', undefined, 0], ['offer', undefined, 0], ['no_reply', undefined, 0], ['', undefined, 0], ['rejected', undefined, 0]]);
+});
+
+test('a file Excel saved in the old Windows letters keeps them (#464)', () => {
+  const text = 'Nestlé – “Ingénieur”', old = Uint8Array.from([...text].map((c) => ({ '–': 0x96, '“': 0x93, '”': 0x94 } as Record<string, number>)[c] ?? c.charCodeAt(0)));
+  assert.equal(decodeCsv(old), text);
+  assert.equal(decodeCsv(new TextEncoder().encode(text)), text);
+  assert.equal(decodeCsv(Uint8Array.from([0xff, 0xfe, 0xe9, 0x00])), 'é');
 });
 
 test('a CSV import reads what it can, says what it could not, and fills nothing in', () => {

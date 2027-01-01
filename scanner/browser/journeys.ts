@@ -2741,6 +2741,13 @@ journey('application insights: rejections alone say something, each line says wh
   await d.getByLabel('The CSV file').setInputFiles(file);
   await d.getByText('2 applications to add.').waitFor();
   assert.match(await d.innerText(), /1 already here: left as they are\.[\s\S]*Not used: Salary\.[\s\S]*Line 4, Initech: The day applied “whenever” could not be read: kept as not known\. The status “Hmm” was not understood: kept as waiting\./);
+  // Each status is shown with how it is read, and yours to correct (#464).
+  const hmm = () => d.getByLabel(/“Hmm” 1 row/);
+  assert.equal(await d.getByLabel(/“Phone screen”/).inputValue(), 'interview');
+  await hmm().selectOption('offer');
+  await d.locator('tr', { hasText: 'Initech' }).getByText('Offer').waitFor();
+  assert.doesNotMatch(await d.innerText(), /was not understood/);
+  await hmm().selectOption('');
   await d.getByRole('button', { name: 'Add 2 applications' }).click();
   await page.locator('.apps-list li', { hasText: 'Staff Engineer' }).getByText('Interview').first().waitFor();
   assert.match(await page.locator('.apps-list li', { hasText: 'Initech' }).innerText(), /Applied, date unknown · Waiting/);
