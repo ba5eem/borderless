@@ -47,7 +47,7 @@ unless the code is wrong.
 - [ ] **Scan schedule.** `deploy/docker/crontab` and `deploy/systemd/borderless-*.timer` (today: scan every hour
       at :05, weekly re-check Sundays 01:15 Manila time, backup 04:00 Manila time) match README.md,
       deploy/README.md, scanner/README.md, PROJECT.md §15–16, `web/about.html`, the tour (`web/tour.ts`),
-      Help (`web/setup.ts`) and the "every hour" tooltips in `web/*.ts`. `grep -rn -i "nightly\|every night" web/ *.md deploy/ scanner/src`
+      Help (`web/setup.ts`) and the "every hour" tooltips in `web/*.ts`. `grep -rn -i "nightly\|every night" web/ *.md deploy/ scanner/src ios/BorderlessPulse`
       should only find the nightly backup.
 - [ ] **Late threshold.** `HEALTH_STALE_HOURS` default in `scanner/src/server.ts` (today 3) matches
       deploy/README.md, scanner/README.md and README.md.
