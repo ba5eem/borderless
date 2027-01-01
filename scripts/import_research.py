@@ -27,7 +27,7 @@ CSV = sys.argv[1]
 CHECKED_ON = sys.argv[2] if len(sys.argv) > 2 else "2026-12-17"
 SOURCE = "Borderless US-citizen research"
 # Another employer with the name of a listed one: matched by website and job board only.
-SAME_NAME_ONLY = {"headway.co"}
+SAME_NAME_ONLY = {"headway.co", "withdouble.com"}
 SEED = "companies.json"
 BOARDS = "data/job_boards.json"
 
