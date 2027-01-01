@@ -574,6 +574,8 @@ export interface Doc {
   general?: boolean;
   off?: boolean;
   noText?: string;
+  /** The page header and footer of a Word file were read too (#469). */
+  headers?: boolean;
   missing?: string[];
   [more: string]: unknown;
 }

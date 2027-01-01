@@ -8,6 +8,7 @@
 // skill you do not list is taken out, and numbers, employers, schools, skills or credentials that are new
 // are pointed out. When a posting asks for things you have not done, 90 is out of reach, and the box says so.
 
+import { NO_CONTACT, noContact } from './documents.ts';
 import { trackRecord, recordFor, verdictFor, kindOf, bulletsOf } from './bullets.ts';
 import { answerFor, confirmedText, keyOf, CONFIRMED } from './career.ts';
 import { h, usd, fmtDay } from './dom.ts';
@@ -409,6 +410,7 @@ export function createCustomize(ctx: CustomizeContext) {
     return h('div', { class: 'cz-need cz-sends', role: 'group', 'aria-label': 'What is sent', tabindex: '-1' },
       names.length ? h('p', null, h('strong', null, local ? `${aiName()} reads these on your own computer: ` : `Sent to ${sentTo()} with your own key: `), names.join(', '), `. With ${also.join(also.length > 2 ? ', ' : ' and ')}.`) : null,
       scans.length ? h('p', null, h('strong', null, 'Sent to Anthropic with your Claude key, to be read first: '), scans.map((d) => d.name).join(', '), `. No words could be read from ${scans.length === 1 ? 'this PDF' : 'these PDFs'} here; reading one costs well under a cent, once.`, names.length ? null : ` Its text and the posting then go to ${local ? aiName() + ' on your own computer' : sentTo()}.`) : null,
+      names.length && resumes.every((x) => noContact(x.text)) ? h('p', { class: 'mut' }, `${names.length === 1 ? NO_CONTACT.replace('its text', 'your résumé') : NO_CONTACT.replace('its text', 'your résumés')} The one made from ${names.length === 1 ? 'it' : 'them'} will have none either: add them in 📄 Résumés & letters first.`) : null,
       left.length ? h('p', { class: 'mut' }, `Too much to send at once, so left out: ${left.join(', ')}.`) : null,
       h('p', { class: 'mut hint' }, 'Nothing is sent until you press the button, and nothing of it goes to Borderless. ', h('span', { class: 'cz-est' })));
   }

@@ -16,6 +16,7 @@ import type { AppOptions, Box, Browser, Context, Fixture, Fulfill, Locator, Page
 import { BACKLOG } from './fixture.ts';
 import { ACTIVITIES } from '../../web/breaks.ts';
 import { jobFacts } from '../../web/facts.ts';
+import { wordFile } from '../test/word-file.ts';
 import { resumePdf } from '../../web/resume-pdf.ts';
 
 const url = process.env.DATABASE_URL;
@@ -2814,6 +2815,21 @@ journey('Quick apply: a saved role is made ready from its form, nothing is guess
   // The answers you approved are kept for the same question elsewhere.
   await apps.getByRole('button', { name: 'Saved answers · 2' }).waitFor();
   // Nothing about you went to the server: it was asked for the form and the posting by their number only.
+  clean(problems);
+});
+
+journey('a Word résumé with the name and email in its page header: both are read, also in one added before, and one without them says so (#469)', async () => {
+  const body = ['Experience', 'Support Lead, Acme, 2019 - 2024'], file = Buffer.from(wordFile({ body, header: { default: ['Maria Cruz', 'maria.cruz@example.org'] } })), bare = Buffer.from(wordFile({ body }));
+  const type = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+  const before = { id: 'd1', name: 'before.docx', kind: 'resume', type, size: file.length, text: body.join('\n'), textFrom: 'file', addedAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z' };
+  const { page, problems } = await app({ kv: { ...RETURNING, documents: { d1: before }, 'docfile:d1': { type, data: file.toString('base64') } } });
+  await page.locator('button.area', { hasText: 'Applications' }).click();
+  await page.getByRole('button', { name: /Résumés & letters/ }).first().click();
+  const docs = page.getByRole('dialog', { name: 'Résumés and cover letters' }), row = (name: string) => docs.locator('li.doc', { hasText: name });
+  await until(async () => (await kvOf(page, 'documents')).d1.text === 'Maria Cruz\nmaria.cruz@example.org\nExperience\nSupport Lead, Acme, 2019 - 2024', 'the one added before is read again');
+  await docs.locator('#doc-file').setInputFiles([{ name: 'new.docx', mimeType: type, buffer: Buffer.concat([file, Buffer.from(' ')]) }, { name: 'bare.docx', mimeType: type, buffer: bare }]);
+  await row('bare.docx').getByText(/^No email address or phone number was found in its text\./).waitFor();
+  for (const name of ['before.docx', 'new.docx']) assert.equal(await row(name).getByText(/No email address/).count(), 0, name);
   clean(problems);
 });
 
