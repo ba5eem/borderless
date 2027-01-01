@@ -9,8 +9,11 @@ User=borderless
 Group=borderless
 EnvironmentFile=/etc/borderless/borderless.env
 WorkingDirectory=/opt/borderless/scanner
-ExecStart=/usr/bin/node src/cli.js weekly
-TimeoutStartSec=1h
+# One scan at a time, like the lock in deploy/docker/crontab (#382). The lock is on the folder itself, which
+# both units can open: PrivateTmp gives each its own /tmp.
+# This one waits for a running scan, so the time limit covers the wait (2 h at most) and the re-check.
+ExecStart=/usr/bin/flock /var/lib/borderless /usr/bin/node src/cli.js weekly
+TimeoutStartSec=3h
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true

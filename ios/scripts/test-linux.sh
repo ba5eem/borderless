@@ -26,5 +26,10 @@ let package = Package(name: "BorderlessPulse", targets: [
   .testTarget(name: "BorderlessPulseTests", dependencies: ["BorderlessPulse"], exclude: ["Fixtures"]),
 ])
 SWIFT
-cd "$PKG" && swift test 2>&1 | tee "$PKG/log" | grep -E "error:|Executed [0-9]+ tests" | tail -n 40
-grep -qE "with 0 failures" "$PKG/log" && ! grep -q "error:" "$PKG/log"
+cd "$PKG"
+# A few lines when all is well, all of the output when not: a failed assertion can take several lines (#383).
+ok=1
+swift test > "$PKG/log" 2>&1 || ok=0
+grep -q "with 0 failures" "$PKG/log" && ! grep -q "error:" "$PKG/log" || ok=0
+if [ "$ok" = 0 ]; then cat "$PKG/log"; exit 1; fi
+grep -E "Executed [0-9]+ tests" "$PKG/log"

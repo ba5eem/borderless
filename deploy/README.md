@@ -11,16 +11,16 @@ One droplet runs everything: PostgreSQL, the hourly scan, the web server and Cad
 
 ## First time
 
-1. **DNS.** Add an **A record** for `borderless.cyclebyte.dev` pointing at the droplet's IP
-   (`138.68.15.152`). Not a CNAME: a CNAME must point at another name, not an IP.
+1. **DNS.** Add an **A record** for `borderless.cyclebyte.dev` pointing at the droplet's IP.
+   Not a CNAME: a CNAME must point at another name, not an IP.
 2. **Run the setup script on the droplet** as root:
 
    ```bash
-   curl -fsSLO https://raw.githubusercontent.com/ba5eem/borderless/claude/brave-mendel-mftcvi/deploy/setup.sh
-   sudo bash setup.sh --branch claude/brave-mendel-mftcvi
+   curl -fsSLO https://raw.githubusercontent.com/ba5eem/borderless/main/deploy/setup.sh
+   sudo bash setup.sh
    ```
 
-   Once the code is merged into the default branch, drop `--branch` (and use that branch in the URL).
+   To set up another branch, put its name in the URL and add `--branch <branch>`.
    The script starts the first scan in the background; it takes about 4 minutes.
 3. **Check** `https://borderless.cyclebyte.dev/` (the Pulse app) and `/health`. Health says `waiting` until the first scan
    finishes, then `ok`. Caddy gets the certificate on the first HTTPS request after DNS resolves.
@@ -233,12 +233,12 @@ docker compose -p borderless exec --user node cron sh -c '. /app/deploy/pg-env.s
 docker compose -p borderless exec db dropdb -U borderless borderless_drill
 ```
 
-**Restoring for real** replaces the live database with the dump. Stop the scan and the web server
-first, so nothing writes while it runs, then start them again; the next hourly scan catches up on
-whatever changed since the dump.
+**Restoring for real** replaces the live database with the dump. Stop the scan, the weekly
+re-check, the backup and the web server first, so nothing writes while it runs, then start them
+again; the next hourly scan catches up on whatever changed since the dump.
 
 ```bash
-sudo systemctl stop borderless-daily.timer borderless-daily.service borderless-web
+sudo systemctl stop borderless-daily.timer borderless-weekly.timer borderless-backup.timer borderless-daily.service borderless-weekly.service borderless-backup.service borderless-web
 ```
 
 ```bash
@@ -246,7 +246,7 @@ sudo -u borderless bash -c 'set -a; . /etc/borderless/borderless.env; . /opt/bor
 ```
 
 ```bash
-sudo systemctl start borderless-web borderless-daily.timer
+sudo systemctl start borderless-web borderless-daily.timer borderless-weekly.timer borderless-backup.timer
 ```
 
 With Docker Compose, stop the site and `cron`, restore from a one-off `cron` container, and start them:
