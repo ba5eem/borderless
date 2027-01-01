@@ -198,8 +198,8 @@ test('migrations leave the version before them working: it runs beside the new o
   for (const f of fs.readdirSync(path.join(root, dir)).filter((x) => x > '028')) assert.equal(breaksOld(read(`${dir}/${f}`)), null, `${f}: add first, and remove in a later release. If the version before does not use it, say so in a line that starts with "-- old version: "`);
 });
 
-/** deploy/update.sh with its folders moved into a temporary one. refuse: the port that never gets ready. */
-function update(name: string, refuse = '') {
+/** deploy/update.sh with its folders moved into a temporary one. refuse: the port that never gets ready; migrate: how that step ends. */
+function update(name: string, refuse = '', migrate = 0) {
   const at = path.join(tmp, name), app = path.join(at, 'app'), bin = path.join(at, 'bin'), calls = path.join(at, 'calls');
   const git = (dir: string, ...a: string[]) => { const r = spawnSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@example.test', ...a], { encoding: 'utf8' }); assert.equal(r.status, 0, r.stderr); return r.stdout.trim(); };
   const origin = path.join(at, 'origin');
@@ -216,7 +216,9 @@ function update(name: string, refuse = '') {
   git(at, 'clone', '-q', origin, app);
   const old = git(app, 'rev-parse', 'HEAD');
   fs.writeFileSync(path.join(origin, 'scanner/x'), '2'); fs.writeFileSync(path.join(origin, 'data/job_boards.json'), JSON.stringify(LISTS.next)); git(origin, 'commit', '-qam', 'two');
-  for (const c of ['npm', 'sudo', 'journalctl', 'sleep', 'install']) sh(bin, c, 'exit 0');
+  for (const c of ['npm', 'journalctl', 'sleep', 'install']) sh(bin, c, 'exit 0');
+  sh(bin, 'sudo', `exit ${migrate}`);
+  fs.writeFileSync(calls, '');
   sh(bin, 'systemctl', `case "$1" in restart|stop) echo "$*" >> ${calls} ;; esac`);
   sh(bin, 'curl', `case "$*" in *:${refuse || 'none'}/ready*) exit 7 ;; *) echo ok ;; esac`);
   const r = spawnSync('bash', [path.join(app, 'deploy/update.sh')], { encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, TRIES: '2' } });
@@ -240,6 +242,13 @@ test('update.sh: a version that does not start leaves the running one alone and 
   const s = update('sys-half', '3000');
   assert.equal(s.status, 1);
   assert.deepEqual(s.calls, ['restart borderless-web-next.service', 'restart borderless-web.service']);
+});
+test('update.sh: a database that cannot be brought up to date leaves the old version, its code and its lists', { skip }, () => {
+  const r = update('sys-db', '', 1);
+  assert.equal(r.status, 1, r.out);
+  assert.deepEqual(r.calls, [''], 'nothing was restarted');
+  assert.ok(r.back, r.out);
+  assert.deepEqual(r.list, LISTS.server);
 });
 test('systemd: the stand-in listens on the second address Caddy tries', () => {
   assert.match(read('deploy/Caddyfile'), /reverse_proxy 127\.0\.0\.1:3000 127\.0\.0\.1:3001 \{\s+lb_policy first/);

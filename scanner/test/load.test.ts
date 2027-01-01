@@ -7,7 +7,9 @@ import pg from 'pg';
 import { connect, migrate, tx } from '../src/db.ts';
 import { syncCatalog } from '../src/sync.ts';
 import { applyBoardScan } from '../src/scan.ts';
-import { refreshFacts, postingSkills, SKILLS_VERSION } from '../src/facts.ts';
+import { jobFacts } from '../../web/facts.ts';
+import { skillsIn } from '../../web/skillwords.ts';
+import { refreshFacts, postingSkills, storedFacts, SKILLS_VERSION } from '../src/facts.ts';
 import { dataWatch, newPostings, openCache, pulseCache } from '../src/api.ts';
 import { answerCache, companyAnswers } from '../src/answers.ts';
 import { companyHistory } from '../src/intel.ts';
@@ -122,6 +124,19 @@ after(async () => {
   await db.end();
   await admin.query(`DROP DATABASE ${dbName}`);
   await admin.end();
+});
+
+test('a quote cut in the middle of an emoji is still stored: half of one is not JSON to PostgreSQL (#345)', { skip }, async () => {
+  let cut = 0;
+  // Every place the cut can fall, before the words and after them, for the skills and for the facts.
+  for (let n = 80; n <= 170; n++) {
+    for (const d of [`\u{1F680}${'a'.repeat(n)} Python `, `Python ${'a'.repeat(n)}\u{1F680} b`, `\u{1F680}${'a'.repeat(n)} must be based in Germany`, `must be based in Germany ${'a'.repeat(n)}\u{1F680} b`]) {
+      if (/\\ud[89a-f]/.test(JSON.stringify([skillsIn('Engineer', d), jobFacts({ title: 'Engineer', description: d })]))) cut++;
+      const [facts, skills] = storedFacts({ title: 'Engineer', location: 'Remote', workplace: 'remote', description: d }, 'x');
+      await db.query('SELECT $1::jsonb, $2::jsonb', [facts, skills]);
+    }
+  }
+  assert.ok(cut > 0, 'the rules do cut an emoji in half here');
 });
 
 test('skills and years come from the scan; an old or foreign row is read from its text (#345, #340)', { skip }, async () => {

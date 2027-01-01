@@ -61,9 +61,15 @@ export async function postingSkills(db: Queryable, ids: number[]): Promise<Map<n
   return new Map(rows.map((r) => [Number(r.id), r.keys ?? skillsIn(r.title, r.skill_text ?? '').map(([k]) => k)]));
 }
 
+/**
+ * JSON that PostgreSQL takes: a quote cut in the middle of an emoji leaves half of it, which jsonb refuses,
+ * and one such posting would stop a whole migration or board. The half goes.
+ */
+export const safeJson = (value: unknown): string => JSON.stringify(value, (_, v: unknown) => (typeof v === 'string' && !v.isWellFormed() ? v.replace(/\p{Surrogate}/gu, '').trim() : v));
+
 /** What the scan stores with a posting: facts, skills and skills_key, the JSON as text. */
 export function storedFacts(p: { title: string; location: string | null; workplace: Workplace | null; description: string | null }, contentHash: string): [facts: string, skills: string, skillsKey: string] {
-  return [JSON.stringify(jobFacts(p)), JSON.stringify(skillsIn(p.title, p.description ?? '')), `${SKILLS_VERSION}:${contentHash.slice(0, 16)}`];
+  return [safeJson(jobFacts(p)), safeJson(skillsIn(p.title, p.description ?? '')), `${SKILLS_VERSION}:${contentHash.slice(0, 16)}`];
 }
 
 interface StoredWords { id: string; title: string; location: string | null; workplace: Workplace | null; description: string | null; content_hash: string }

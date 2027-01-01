@@ -7,6 +7,7 @@
 set -euo pipefail
 APP_DIR=/opt/borderless
 ENV_FILE=/etc/borderless/borderless.env
+DATA_DIR=/var/lib/borderless
 [ "$(id -u)" -eq 0 ] || { echo "Run as root (sudo)." >&2; exit 1; }
 BRANCH="$(git -C "$APP_DIR" rev-parse --abbrev-ref HEAD)"
 while [ $# -gt 0 ]; do
@@ -19,6 +20,12 @@ done
 # Checked before the code changes, so a Node that is too old leaves the running version alone.
 node -e 'const [a, b] = process.versions.node.split(".").map(Number); process.exit(a > 22 || (a === 22 && b >= 18) ? 0 : 1)' \
   || { echo "Node 22.18 or newer is needed (this is $(node --version)): apt-get update && apt-get install nodejs" >&2; exit 1; }
+
+# A scan holds this lock and the lists are merged under it (below): wait now, while nothing has changed yet.
+if [ -d "$DATA_DIR" ] && ! flock -n "$DATA_DIR" true; then
+  echo "A scan is running: waiting until it ends, at most an hour."
+  flock -w 3600 "$DATA_DIR" true || { echo "The scan is still running. Nothing was changed: try again later." >&2; exit 1; }
+fi
 
 # The commit to go back to if this one does not build. Set already when the script has restarted itself (below).
 old="${BORDERLESS_UPDATE_FROM:-$(git -C "$APP_DIR" rev-parse HEAD)}"
@@ -43,7 +50,6 @@ if ! grep -q "^SITE_URL=" "$ENV_FILE" && [ -f /etc/caddy/Caddyfile ]; then
 fi
 # Culture links, news feeds and headquarters: rewritten weekly by `cli.js enrich`, so kept
 # outside the git checkout like job_boards.json. Seeded from the repo once.
-DATA_DIR=/var/lib/borderless
 grep -q "^COMPANY_LINKS_FILE=" "$ENV_FILE" || echo "COMPANY_LINKS_FILE=$DATA_DIR/company_links.json" >> "$ENV_FILE"
 [ -f "$DATA_DIR/company_links.json" ] || install -o borderless -g borderless -m 0640 "$APP_DIR/data/company_links.json" "$DATA_DIR/company_links.json"
 # The compiler is a dev dependency: it builds the web app, then goes.
@@ -77,7 +83,8 @@ go_back() { # $1 what happened. The web server was not touched: it still runs th
 }
 install_code || { go_back 'The new version does not install or build.'; exit 1; }
 merge_lists || { go_back "The server's company lists could not be updated."; exit 1; }
-sudo -u borderless bash -c "set -a; . $ENV_FILE; cd $APP_DIR/scanner && node src/cli.js migrate && node src/cli.js sync"
+sudo -u borderless bash -c "set -a; . $ENV_FILE; cd $APP_DIR/scanner && node src/cli.js migrate && node src/cli.js sync" \
+  || { go_back 'The database could not be brought up to date.'; exit 1; } # a migration leaves the old version working
 
 # Unit files may have changed too.
 install_units
