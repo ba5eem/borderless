@@ -2,7 +2,8 @@
 //
 //   kv 'quickApply' { details: { firstName, email, … },                      what you typed once (details.ts)
 //                     answers: { [question]: { q, a, at } },                  answers you approved, to use again
-//                     prepared: { [job key]: { job, system, url, form, resume, cover, answers, approved?, submitted?, log } } }
+//                     prepared: { [job key]: { job, system, url, form, resume, cover, answers, approved?, submitted?, log } }
+//                     out: { [job key]: when } }                              roles you took out of Quick apply
 //
 // Read again before each write, so that two tabs keep each other's. It is part of a backup file.
 
@@ -29,7 +30,7 @@ export function pruned(prepared: QuickApplyData['prepared'], max = MAX_PREPARED)
 
 export type ApplyStore = ReturnType<typeof createApplyStore>;
 export function createApplyStore() {
-  let D: QuickApplyData = { details: {}, answers: {}, prepared: {} }, loaded: Promise<QuickApplyData> | null = null;
+  let D: QuickApplyData = { details: {}, answers: {}, prepared: {}, out: {} }, loaded: Promise<QuickApplyData> | null = null;
   const listeners = new Set<() => void>(), now = () => new Date().toISOString();
   const load = () => (loaded ??= store.get('kv', 'quickApply').then((x) => (D = cleanData(x))).catch(() => D));
   function write(fn: (d: QuickApplyData) => void): Promise<void> {
@@ -46,10 +47,16 @@ export function createApplyStore() {
       if (empty) delete x.answers[k]; else x.answers[k] = { q: q.slice(0, 600), a, at: now() };
     }),
     removeAnswer: (key: string) => write((x) => { delete x.answers[key]; }),
-    put: (p: Prepared) => write((x) => { x.prepared[p.key] = p; }),
+    put: (p: Prepared) => write((x) => { x.prepared[p.key] = p; delete x.out[p.key]; }),
     /** Changes one prepared application as it is now, whichever tab wrote it last. */
     change: (key: string, fn: (p: Prepared) => Prepared) => write((x) => { if (x.prepared[key]) x.prepared[key] = fn(x.prepared[key]); }),
-    remove: (key: string) => write((x) => { delete x.prepared[key]; }),
+    /** Takes a role out of Quick apply: what was prepared is forgotten, and the role is not offered there again by itself. */
+    remove: (key: string) => write((x) => { delete x.prepared[key]; x.out[key] = now(); }),
+    /** Undoes that. */
+    putBack: (key: string, p?: Prepared) => write((x) => { delete x.out[key]; if (p) x.prepared[key] = p; }),
     onChange: (fn: () => void) => { listeners.add(fn); return () => listeners.delete(fn); },
   };
 }
+/** The one the page uses: Quick apply and Chat (#418) see each other's changes at once. */
+let shared: ApplyStore | null = null;
+export const applyStore = () => (shared ??= createApplyStore());

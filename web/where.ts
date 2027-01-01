@@ -72,6 +72,8 @@ export function nothingToList(reach: ReachCounts | null | undefined, profile: P)
   return `${n === 1 ? 'Its only open role is' : `None of its ${num(n)} open roles is`} ${n === 1 ? 'not ' : ''}${w.mode === 'anywhere' ? 'remote' : 'listed as open worldwide'}: ${parts.join(', ')}.`;
 }
 
+/** The button that leaves them out, named for what stays (#433). */
+export const FOR_ME_LABEL = 'Roles for me';
 /** Whether the list shows an employer whose row is grey for the reason `none` (#421). A search and the watchlist look at every employer, as with Hiring now. */
 export const listedShows = (none: string | null, S: Pick<Filters, 'fListed' | 'q' | 'fWatch'>) => !S.fListed || !none || !!S.q.trim() || S.fWatch;
 

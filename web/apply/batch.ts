@@ -55,7 +55,7 @@ export async function prepareOne(job: Job, ctx: PrepareContext): Promise<Prepare
   return logged({
     key, job: { id: job.id ?? null, key, title: job.title ?? null, company: job.company ?? null, companyName: job.companyName ?? null, url: job.url ?? url, platform: job.platform ?? system?.key ?? null, source: job.source ?? null, sourceName: job.sourceName ?? null, sourceLabel: job.sourceLabel ?? null, location: job.location ?? rec?.location ?? null, cats: job.cats ?? [] },
     system: system?.key ?? null, url, form, ...(noForm ? { noForm } : {}),
-    resume: resume.id, resumeWhy: resume.why, cover, answers, preparedAt: now(),
+    resume: resume.id, resumeWhy: resume.why, ...(old?.resumeAt ? { resumeAt: old.resumeAt } : {}), cover, answers, preparedAt: now(),
     ...(old?.approved ? { approved: old.approved } : {}), ...(old?.submitted ? { submitted: old.submitted } : {}), log: old?.log ?? [],
   }, what, now());
 }

@@ -317,7 +317,7 @@ function buildSteps(ctx: TourContext): Step[] {
         check: () => !ctx.S.fHiring, doneText: 'The list now has the companies with nothing open too.', failText: '“Hiring now” is on. Click it to see the companies with nothing open, or press Next.',
       },
       body: () => [
-        p(b('Hiring now'), ' is on from the start: companies with nothing open are left out, though a search and your watchlist still find them. ', b('★ Watchlist'), ' shows only companies you star. ', b('ATS warning'), ' shows companies whose applications go through a third-party platform.'),
+        p(b('Hiring now'), ' is on from the start: companies with nothing open are left out, though a search and your watchlist still find them. ', b('★ Watchlist'), ' shows only companies you star. ', b('Roles for me'), ' leaves out the grey ones: they hire, but have no role for where you can work.'),
       ],
     },
     {

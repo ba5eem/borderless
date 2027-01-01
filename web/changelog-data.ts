@@ -8,8 +8,21 @@ export type Kind = keyof typeof KINDS;
 export interface Release { version: string; date: string; title: string; items: [kind: Kind, text: string][] }
 
 export const CHANGES: Release[] = [
-  { version: '1.16.1', date: '2027-01-01', title: 'Room to change the web app', items: [
+  { version: '1.17.1', date: '2027-01-01', title: 'Room to change the web app', items: [
     ['better', 'Behind the scenes: the web app can change without waiting for the iPhone app, which is not out yet. Nothing looks or works differently.'],
+  ] },
+  { version: '1.17.0', date: '2027-01-01', title: 'Quick apply on every role', items: [
+    ['new', '⚡ Quick apply is now a button on every role, next to Apply and Read. No saving first. It goes step by step: your résumé, what the form asks, then the employer’s page, where you submit it.'],
+    ['new', 'In the first step you see the ATS score of your résumé for that posting and how it comes across (DISC). One button has AI build a résumé for the role, and it is attached by itself.'],
+    ['new', 'Quick apply no longer asks for your name and email. It reads them, and your phone and links, from your own résumé, says where each came from, and you check them. This happens in your browser.'],
+    ['better', 'With the browser extension, one press does both: “Looks right: fill the form for me” approves what you read and puts it into the form.'],
+    ['new', 'Remove a role from Quick apply, prepared or not. It stays in your other lists, and Undo brings it back.'],
+    ['fixed', 'In Quick apply, “Approve what is ready” stayed grey after everything was answered, and a press could be lost. One button now always says what is next and takes you there, and a name typed into the form counts.'],
+    ['fixed', 'After every update the page waited for all its data again, with almost nothing to see. It now opens at once with the data from your last visit and fetches the newest behind it. A first visit shows a loading bar.'],
+    ['better', 'The panel on the right fits the page. Discover shows the company, Career and Applications show what to do next, and Watchlist, Opportunities and Intelligence use the whole width until you open a company there.'],
+    ['fixed', 'The timeline of your applications shows what came back on each line, such as “Region not allowed”. Its legend said “Not a fit” for every no.'],
+    ['better', '“Hide greyed out” is now called Roles for me. The ATS warning filter is gone; a company’s panel still says it.'],
+    ['better', 'For those who are signed in: the Label button is gone from the roles of a company. It did the same as Read, which is where you correct where a role can be done from.'],
   ] },
   { version: '1.16.0', date: '2027-01-01', title: 'Chat: every job is a conversation', items: [
     ['new', 'Chat, a second and simpler way to look for jobs. The jobs that fit you are a list of conversations, the best first. Press Chat at the top, or choose it on your first visit. Advanced is the page you know, one button away.'],

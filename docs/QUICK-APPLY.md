@@ -1,33 +1,44 @@
 # Quick apply
 
-**⚡ Quick apply** is a tab in Applications (issue #415). It makes the roles you saved ready for their application
-forms, several at once. You read each one, approve it, and send it on the employer's page.
+**⚡ Quick apply** is a button on every role (issues #415, #430) and a tab in Applications. The button goes through one
+application step by step, over whatever page you are on; the role need not be saved first. The tab lists the roles you
+started, prepares the ones you saved all at once, and lets you remove any.
 
 Borderless does not send an application. The reason is in [What was looked into](#what-was-looked-into): no hiring
 system takes one from outside without the employer's own key.
 
 ## What it does
 
-1. **Your details**, typed once: name, email, phone, where you live, links, current employer, where you may work
-   without a visa, whether you would move, the pay you expect, your notice period. Work history, education and skills
-   are not copied: they stay in your résumés and on the Career page.
-2. **Prepare**: for each saved role it finds the hiring system, asks the server what the form asks, picks a résumé and
-   the letter written for the role, and fills each box it can.
-3. **Four lists** say what each application needs:
+1. **Your résumé.** The one that fits is chosen: one made for the role, else the one of yours that names the most of the
+   skills asked for. Beside it are its ATS score for this posting (the scanner of Customize résumé, in the browser, free)
+   and its DISC reading. *Build a résumé for this role* opens Customize résumé. The AI runs only when you press its button
+   there, because it costs money on your own key; what it makes is attached to the application by itself, unless you chose
+   another one since. A cover letter works the same way.
+2. **What the form asks.** The server reads the form, and each box that can be filled is. Your details (name, email,
+   phone, links, where you live) come from what you typed once, else from your résumé and preferences, marked *Found*.
+   A name or email typed into a form is kept in your details too. Work history, education and skills are not copied:
+   they stay in your résumés and on the Career page.
+3. **Submit on their page.** When nothing is missing, *Looks right: open the employer's form* opens it in a new tab. That
+   press is your approval (with [the extension](#the-extension), *Looks right: fill the form for me* is the same press), and it is written down with a fingerprint of what you approved: if a detail, an answer or a
+   file changes afterwards, the approval lapses and you are asked again. Each answer has a *Copy* beside it. Back here, *I
+   sent it* marks the role applied, with the résumé and letter that went with it and a confirmation number if you got one.
+   Saying *Yes* to "Did you apply?" does the same. Borderless cannot see the employer's system, so this is what you said.
 
-   | List | Meaning |
-   |---|---|
-   | Ready to send | Everything the form requires is there. |
-   | Needs your input | The form was read, and something in it is still yours to answer. |
-   | Finish on the employer's page | Your details and files are ready. Its questions show only on its own page. |
-   | Cannot be prepared here | The role is closed, has no link, or is on a page Borderless knows nothing about. |
+One button at the bottom always says what is next ("Next: answer “…”") and takes you to it. It is never greyed out.
 
-4. **Approve**: you read it and press *Approve this application*. Only then do you get the link to the form. If a
-   detail, an answer or a file changes afterwards, the approval lapses and you are asked again.
-5. **I sent it**: you say when you sent it, with a confirmation number if you got one. The role is then marked applied,
-   with the résumé and letter that went with it. Borderless cannot see the employer's system, so this is what you said.
+**Remove** takes a role out of the tab, and what was prepared for it is forgotten. It stays in your other lists, is not
+offered in the tab again by itself, and can be brought back with Undo or with the button on the role.
 
-A role you already applied to is said to be so before you approve, and so is an employer whose limit you reached.
+**Four lists** in the tab say what each application needs:
+
+| List | Meaning |
+|---|---|
+| Ready to send | Everything the form requires is there. |
+| Needs your input | The form was read, and something in it is still yours to answer. |
+| Finish on the employer's page | Your details and files are ready. Its questions show only on its own page. |
+| Cannot be prepared here | The role is closed, has no link, or is on a page Borderless knows nothing about. |
+
+A role you already applied to is said to be so before you open the form, and so is an employer whose limit you reached.
 
 ## Where each value comes from
 
@@ -36,6 +47,7 @@ Every box carries a mark:
 | Mark | Meaning |
 |---|---|
 | Yours | You typed it, or it is a file you added. |
+| Found | Read from your own résumé or preferences, and where. Used, and shown for you to check, until you save your own. |
 | Written here | A résumé or letter an AI service wrote here from your own files. |
 | Suggested | Worked out from what you said. It is not used until you confirm it. |
 | Needs you | Required, and nothing is known. Nothing is guessed. |
@@ -52,13 +64,14 @@ Rules that do not bend (`web/apply/fill.ts`):
   answered and not kept. They are listed as left for the employer's page.
 - **An answer you approved** is kept for the same question in the same words, and only where the form offers that
   choice. You can turn this off for one answer, and see or forget all of them under *Saved answers*.
-- A name is taken only from the name line of a résumé made here, never out of free text. Email, phone and links found
-  in a résumé are offered, marked, and become yours when you save.
+- **A name is read only where it is plainly one** (`nameOnTop` in `web/apply/details.ts`): the name line of a résumé made
+  here, or a first line of two to four capitalised words, none of them a heading or a job title, with an email, phone or
+  LinkedIn address in the lines right under it. Anything else is left for you to type.
 
 ## Your data
 
-Everything is in this browser (IndexedDB `kv.quickApply`): your details, saved answers, and the newest 300 prepared
-applications, each with a dated list of what happened (prepared, answered, approved, opened, sent). It is part of the
+Everything is in this browser (IndexedDB `kv.quickApply`): your details, saved answers, which roles you removed, and the
+newest 300 prepared applications, each with a dated list of what happened (prepared, answered, approved, opened, sent). It is part of the
 backup file, and Erase everything deletes it.
 
 The server is asked two things, by the number of a posting: `GET /api/postings/:id/form` and `GET /api/postings/:id`.
@@ -76,10 +89,10 @@ your browser and at your click. It passes no server of Borderless on the way.
 | `scanner/src/ats/forms.ts` | The server's readers: Greenhouse (its feed) and Lever (its application page), with the cache |
 | `web/apply/details.ts` | Your details, saved answers, and what a résumé or your profile suggests |
 | `web/apply/fill.ts` | What kind of box a field is, what goes in it, and the mark it gets |
-| `web/apply/ready.ts` | The checks, the four lists, the résumé and letter chosen, duplicates |
+| `web/apply/ready.ts` | The checks, what is next, the four lists, the résumé and letter chosen, duplicates |
 | `web/apply/batch.ts` | Preparing one role or many, three at a time |
 | `web/apply/store.ts` | Keeping it, with the trail of what happened |
-| `web/apply/ui.ts` | The tab |
+| `web/apply/ui.ts` | The steps for one role, and the tab |
 | `web/apply/packet.ts` | What is handed to the extension, and which form it is for |
 | `extension/` | The browser extension that fills the employer's form ([below](#the-extension)) |
 
@@ -113,8 +126,8 @@ Three ways were weighed:
 
 ## The extension
 
-A browser extension (`extension/`) for Chrome, Edge and Brave on a computer. On an application you approved, Quick
-apply shows **Fill the form for me**. It opens the employer's form in a new tab, puts in what you approved, reads
+A browser extension (`extension/`) for Chrome, Edge and Brave on a computer. When an application is ready,
+Quick apply shows **Looks right: fill the form for me**. That press is your approval. It opens the employer's form in a new tab, puts in what you approved, reads
 every box back, and shows on the form what it filled, what it could not, and what is left for you. You read the form,
 answer the rest, pass the CAPTCHA if there is one, and press the form's own button. Then you say **I sent it** in
 Borderless, as before.
@@ -125,7 +138,7 @@ Borderless, as before.
   built code for it).
 - **It fills only what you approved.** A suggestion you did not confirm, a box you left empty, a voluntary question
   about who you are and a consent box are named under "Left for you" and not touched. If you change the application
-  after approving, the approval lapses and the button goes away.
+  after approving, the approval lapses, and the next press approves it as it is then.
 - **It fills only the form the application was made for.** The application names the hiring system, the employer's
   board and the job. It is given to one tab, the one opened for it, and only while that tab shows that form.
 - **It touches no CAPTCHA**, signs in nowhere, and makes no request of its own. It has no server.

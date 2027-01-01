@@ -29,11 +29,11 @@ export interface SearchesContext {
 }
 export type Searches = ReturnType<typeof createSearches>;
 
-export const SEARCH_KEYS: FilterKey[] = ['q', 'fStatus', 'fCat', 'fTech', 'fSize', 'fRemote', 'fAts', 'fWatch', 'fWarn', 'fHiring', 'fListed', 'fAbroad', 'fStartup', 'sort'];
+export const SEARCH_KEYS: FilterKey[] = ['q', 'fStatus', 'fCat', 'fTech', 'fSize', 'fRemote', 'fAts', 'fWatch', 'fHiring', 'fListed', 'fAbroad', 'fStartup', 'sort'];
 const KEY = 'savedSearches';
 const CURRENT = 'borderless.search';
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-const NAMES: Record<string, string> = { q: 'Search', fStatus: 'Worldwide status', fCat: 'Role type', fTech: 'Stack', fSize: 'Company size', fRemote: 'Remote model', fAts: 'Job system', fWatch: 'Watchlist', fWarn: 'ATS warning', fHiring: 'Hiring now', fListed: 'Greyed out', fAbroad: 'US citizens abroad', fStartup: 'Startups', sort: 'Sort' };
+const NAMES: Record<string, string> = { q: 'Search', fStatus: 'Worldwide status', fCat: 'Role type', fTech: 'Stack', fSize: 'Company size', fRemote: 'Remote model', fAts: 'Job system', fWatch: 'Watchlist', fWarn: 'ATS warning', fHiring: 'Hiring now', fListed: 'Roles for me', fAbroad: 'US citizens abroad', fStartup: 'Startups', sort: 'Sort' };
 
 /** A saved search with anything damaged put right, or null if it cannot be used at all. */
 export function cleanSearch(x: unknown, id: unknown = (x as { id?: unknown } | null | undefined)?.id): SavedSearch | null {
@@ -147,7 +147,7 @@ export function createSearches(ctx: SearchesContext) {
     if (!s) return false;
     const { filters, missing } = resolveFilters(s.filters, FILTERS, options());
     active = id;
-    const msgs = missing.map((m) => (m.why === 'unknown' ? `“${m.key}” is not a filter this version of Borderless knows, so it was left out.`
+    const msgs = missing.map((m) => (m.why === 'unknown' ? `“${NAMES[m.key] ?? m.key}” is not a filter this version of Borderless knows, so it was left out.`
       : m.why === 'damaged' ? `The saved ${NAMES[m.key] ?? m.key} could not be read, so it was left out.`
         : `${NAMES[m.key] ?? m.key} “${label(m.key, m.value)}”: no employer in today’s data has it, so it was left out.`));
     if (s.layout) {

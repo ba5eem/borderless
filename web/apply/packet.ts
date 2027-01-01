@@ -75,7 +75,7 @@ export const sameValue = (a: string, b: string, phone = false) => (phone ? a.rep
 /** Why an application cannot be handed over, in words; null when it can. Pure. */
 export function cannotFill(p: Prepared, approved: boolean): string | null {
   if (p.submitted) return 'It is marked as sent.';
-  if (!approved) return 'Approve it first: only what you approved is filled in.';
+  if (!approved) return 'Read it first and press “Looks right”: only what you approved is filled in.';
   if (!p.form) return 'Its questions are not read here, so there is nothing to match to its boxes.';
   if (!(FILLS as readonly string[]).includes(p.form.platform)) return 'The extension does not fill this hiring system’s form.';
   if (!boardOf(p)) return 'Prepare it again: it was prepared before Borderless kept which form it is.';
@@ -84,8 +84,8 @@ export function cannotFill(p: Prepared, approved: boolean): string | null {
 const boardOf = (p: Prepared) => (p.form?.board && p.form.job ? { board: p.form.board, job: p.form.job } : formAt(p.form?.applyUrl ?? ''));
 
 /**
- * The packet of an approved application: what goes into a box and is yours or written here from
- * your files. What only waits as a suggestion, what is empty and what belongs on the employer's
+ * The packet of an approved application: what goes into a box and is yours, read from your own
+ * résumé, or written here from your files. What only waits as a suggestion, what is empty and what belongs on the employer's
  * page are named in `left`, never filled. files: the bytes of the résumé and the letter, by document.
  */
 export function packetOf(p: Prepared, filled: Filled[], approved: boolean, files: Record<string, PacketFile | null>): Packet | null {
@@ -93,7 +93,7 @@ export function packetOf(p: Prepared, filled: Filled[], approved: boolean, files
   if (cannotFill(p, approved) || !p.form || !at || !p.url) return null;
   const fields: PacketField[] = [], left: string[] = [];
   for (const x of filled) {
-    const f = x.field, sure = x.value !== null && (x.from === 'verified' || x.from === 'generated');
+    const f = x.field, sure = x.value !== null && (x.from === 'verified' || x.from === 'generated' || x.from === 'found');
     if (!sure) { left.push(f.label); continue; }
     if (f.type === 'file') {
       const file = x.doc ? files[x.doc] : null;
