@@ -1,13 +1,13 @@
 # Job board loop: what it has done
 
-Counted from `runs.jsonl` on 2026-12-31. Nothing here is written by hand.
+Counted from `runs.jsonl` on 2027-01-01. Nothing here is written by hand.
 
 - **11 runs** on 11 failing job boards, 1 of them started by the schedule.
 - **2 found to have moved**, 0 of those with proof that plain code confirmed.
 - **2 draft pull requests**, 2 of them after the owner confirmed the board by hand: 1 merged as proposed, 1 merged with changes, 0 closed.
 - **2 judged by the owner:** 2 accepted, 0 changed, 0 rejected. 9 not judged yet.
-- **Evals:** 6 of 6 cases pass on the current version (24 case runs so far).
-- **Cost:** $0.95 in all, evals included; $0.04 on average for a run that used Claude.
+- **Evals:** 6 of 6 cases pass on the current version (30 case runs so far).
+- **Cost:** $1.11 in all, evals included; $0.04 on average for a run that used Claude.
 
 | Run | Started by | Company | Verdict | Result | Model | Cost | Owner |
 |---|---|---|---|---|---|---|---|
