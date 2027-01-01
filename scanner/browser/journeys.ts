@@ -816,6 +816,110 @@ journey('keyboard: search, pick a company and use dialogs without a mouse', asyn
   clean(problems);
 });
 
+journey('keyboard: what you press keeps the focus when the page is drawn again (#473)', async () => {
+  const { page, problems } = await app({ kv: RETURNING });
+  await page.locator('button.rn').first().waitFor();
+  const on = () => page.evaluate(() => { const e = document.activeElement!; return e === document.body ? 'the page' : (e.getAttribute('aria-label') || e.textContent || '').trim(); });
+  const press = async (l: Locator, want: RegExp) => { await l.focus(); await page.keyboard.press('Enter'); await page.waitForTimeout(150); assert.match(await on(), want); };
+  // The header and the list's own controls.
+  await press(page.locator('header .segs button', { hasText: 'Sourced' }), /^Sourced/);
+  await page.locator('header .segs button').first().click();
+  await pick(page, 'Globex Anywhere');
+  // The company panel: a button whose words change, and one that is gone after the last press.
+  await press(watchBtn(page), /Watching/);
+  const row = aside(page).locator('.job').nth(1);
+  await press(row.getByRole('button', { name: '☆ Save' }), /^★ Saved/);
+  assert.equal(await row.evaluate((el) => el.contains(document.activeElement)), true, 'in the same row');
+  await press(row.getByRole('button', { name: 'Mark applied' }), /^Applied/);
+
+  // A note being written is not taken from under you by a refresh.
+  const note = aside(page).locator('#note');
+  if (!(await note.isVisible())) await aside(page).locator('[data-sec=note] summary').click();
+  await note.focus();
+  await page.keyboard.type('Ask about the tema');
+  await note.evaluate((el) => { (el as HTMLTextAreaElement & { mark?: number }).mark = 1; });
+  for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowLeft');
+  await page.locator('header .segs button').first().evaluate((b) => { (b as HTMLButtonElement).click(); });
+  await page.keyboard.type('X');
+  assert.equal(await note.inputValue(), 'Ask about the tXema');
+  assert.equal(await note.evaluate((el) => (el as HTMLTextAreaElement & { mark?: number }).mark), 1, 'the same field, so undo still works');
+
+  // A dialog opened from More gives the focus back to More, which is what is left of the menu.
+  await more(page).focus();
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: '⚙ Preferences', exact: true }).focus();
+  await page.keyboard.press('Enter');
+  await page.getByRole('dialog', { name: 'Your preferences' }).waitFor();
+  await page.keyboard.press('Escape');
+  await until(async () => /^More/.test(await on()), 'focus back on More');
+  clean(problems);
+});
+
+for (const [where, size] of [['desktop', { width: 1280, height: 800 }], ['phone', { width: 390, height: 844 }]] as const) {
+  journey(`Opportunities on ${where}: you can type a whole word, and what you save shows at once (#462, #477)`, async () => {
+    const { page, problems } = await app({ ...size, kv: RETURNING });
+    await page.locator('[data-co]').first().waitFor();
+    await page.locator('[data-area=opportunities]').first().click();
+    const q = page.getByRole('searchbox', { name: 'Search role titles or employers' });
+    await q.click();
+    for (const key of 'globex') { await page.keyboard.press(key); await page.waitForTimeout(80); }
+    assert.equal(await q.inputValue(), 'globex');
+    const g = page.locator('.opp-g');
+    await until(async () => (await g.count()) === 1, 'one employer left');
+    const rows = g.locator('.match');
+    await rows.first().getByRole('button', { name: '☆ Save' }).focus();
+    await page.keyboard.press('Enter');
+    await rows.first().getByRole('button', { name: '★ Saved' }).waitFor();
+    assert.equal(await page.evaluate(() => { let a = document.activeElement; while (a?.shadowRoot?.activeElement) a = a.shadowRoot.activeElement; return a?.textContent?.startsWith('★ Saved'); }), true, 'still on the button');
+    if (where === 'phone') await rows.first().getByRole('button', { name: 'More actions' }).click();
+    await rows.first().getByRole('button', { name: 'Mark applied' }).click();
+    await page.locator('.match.ap').waitFor();
+    await rows.first().getByRole('combobox', { name: 'What came back' }).waitFor();
+    clean(problems);
+  });
+}
+
+journey('phone: sheets and profiles hold the keyboard, and give it back (#474, #494)', async () => {
+  const { page, problems } = await app({ width: 390, height: 844, kv: RETURNING });
+  const row = page.locator('.mxr[data-co]').first();
+  await row.waitFor();
+  const on = () => page.evaluate(() => { let a = document.activeElement; while (a?.shadowRoot?.activeElement) a = a.shadowRoot.activeElement;
+    return { text: (a?.getAttribute('aria-label') || a?.textContent || '').trim(), sheet: !!a?.closest('.sheet'), prof: !!a?.closest('.prof'), panel: !!a?.closest('.fpanel'), co: a?.getAttribute('data-co') ?? null, body: a === document.body }; });
+  // The folded filters are not there for the keyboard.
+  for (let i = 0; i < 30; i++) { await page.keyboard.press('Tab'); assert.equal((await on()).panel, false, 'never in the folded filters'); }
+
+  const gear = page.getByRole('button', { name: /^(Settings and profile|Profile and title filters)$/ }).first();
+  await gear.focus();
+  await page.keyboard.press('Enter');
+  await page.locator('.sheet.open').waitFor();
+  assert.equal((await on()).sheet, true, 'the sheet has the focus');
+  for (let i = 0; i < 60; i++) { await page.keyboard.press('Tab'); const at = await on(); assert.ok(at.sheet || at.body, `stays in the sheet, not on ${at.text}`); }
+  await page.keyboard.press('Escape');
+  await page.locator('.sheet.open').waitFor({ state: 'detached' });
+  await until(async () => /^(Settings|Profile) and/.test((await on()).text), 'focus back on the gear');
+
+  const id = await row.getAttribute('data-co');
+  await row.focus();
+  await page.keyboard.press('Enter');
+  const prof = page.getByRole('dialog', { name: 'Company profile' });
+  await prof.waitFor();
+  assert.equal((await on()).prof, true, 'the profile has the focus');
+  for (let i = 0; i < 40; i++) { await page.keyboard.press('Tab'); assert.equal((await on()).co, null, 'not in the list behind it'); }
+  const watch = prof.getByRole('button', { name: /^Watch(ing)?$/ });
+  await watch.focus();
+  await page.keyboard.press('Enter');
+  await prof.getByRole('button', { name: 'Watching', exact: true }).waitFor();
+  assert.match((await on()).text, /Watching/);
+  // The list behind it has the star already (#494).
+  assert.equal(await page.locator(`.mxr[data-co="${id}"] .st`).count(), 1);
+  await page.keyboard.press('Escape');
+  await until(async () => (await on()).co === id, 'focus back on its row');
+  clean(problems);
+  // Last, as the check itself sets styles the page's rules refuse.
+  await gear.click();
+  await accessible(page, 'the phone settings');
+});
+
 journey('theme: picking one recolours the page and survives a reload; Night Shift goes back', async () => {
   const { page, problems } = await app({ kv: RETURNING });
   const bg = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);

@@ -67,6 +67,8 @@ export function popover(summary: Kid, kids: Kid, { cls = '', label, closeOnClick
   const el = h('details', { class: 'popd ' + cls }, sum, panel);
   panel.append(...[kids].flat().filter(Boolean) as Node[]);
   el.addEventListener('keydown', (e) => { if (e.key === 'Escape' && el.open) { e.stopPropagation(); el.open = false; sum.focus(); } });
+  // Before the button acts: a dialog it opens gives the focus back to the menu, as the button is out of sight by then (#473).
+  if (closeOnClick) panel.addEventListener('click', (e) => { if ((e.target as Element).closest('button, a')) sum.focus({ preventScroll: true }); }, true);
   if (closeOnClick) panel.addEventListener('click', (e) => { if ((e.target as Element).closest('button, a')) el.open = false; });
   document.addEventListener('click', (e) => { if (el.open && !el.contains(e.target as Node)) el.open = false; });
   return Object.assign(el, { panel, summaryEl: sum });

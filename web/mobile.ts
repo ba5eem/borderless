@@ -25,6 +25,7 @@ import { createLanding } from './landing.ts';
 import { hiringKey, whenTheyHire } from './season.ts';
 import { prepareBlock } from './prepare.ts';
 import { citizenOf, countryLabel } from './seeker.ts';
+import { activeEl, holdFocus, keepFocus, putChildren } from './keepfocus.ts';
 import { hiringShows, SORTS as LIST_SORTS } from './listing.ts';
 import type { Kid } from './dom.ts';
 import type { createOwner } from './admin.ts';
@@ -115,7 +116,7 @@ const CAT_LABEL: Record<string, string> = Object.fromEntries(CATEGORIES.map((c) 
 const TABS = AREAS.map(([k, t]): [Area, string] => [k, t]);
 const TAB_ICON: Record<Area, IconName> = { discover: 'matrix', watchlist: 'star', opportunities: 'matches', applications: 'apps', career: 'person', intelligence: 'pulse' };
 const bucket = (n: number) => (n <= 0 ? 0 : n === 1 ? 1 : n === 2 ? 2 : n <= 4 ? 3 : n <= 8 ? 4 : n <= 16 ? 5 : n <= 32 ? 6 : n <= 64 ? 7 : 8);
-const put = (el: Element, ...kids: Kid[]) => el.replaceChildren(...(kids as unknown[]).flat(Infinity).filter((k) => k !== null && k !== undefined && k !== false) as (Node | string)[]);
+const put = (el: Element, ...kids: Kid[]) => putChildren(el, (kids as unknown[]).flat(Infinity).filter((k) => k !== null && k !== undefined && k !== false) as (Node | string)[]);
 const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
 const monLabel = (ym: string) => `${MON[+ym.slice(5, 7) - 1]} ${ym.slice(0, 4)}`;
 
@@ -259,6 +260,7 @@ export async function startMobile(ctx: MobileContext) {
       fbtn.setAttribute('aria-expanded', String(U.filtersOpen));
       put(fbtn, icon('filter'), 'Filters', act.length ? h('span', { class: 'm' }, act.length) : null);
       panel.classList.toggle('open', U.filtersOpen);
+      panel.inert = !U.filtersOpen; // folded, it is still there for the keyboard (#474)
       (panel.firstChild as HTMLElement).replaceChildren(
         h('div', { class: 'fgrid' },
           sel('Role type', 'fCat', [['all', 'Any role type'], ...CATEGORIES.filter((c) => catCount[c.key]).map((c) => [c.key, `${c.label} · ${catCount[c.key]}`])]),
@@ -525,7 +527,7 @@ export async function startMobile(ctx: MobileContext) {
     const cats = (p._cats ??= categoriesOf(p.title)).slice(0, 2).map((i) => CATEGORIES[i].label);
     const type = /\bcontract(or)?\b/i.test(p.title) ? 'Contract' : /\bpart[- ]time\b/i.test(p.title) ? 'Part-time' : /\bfreelanc/i.test(p.title) ? 'Freelance' : null;
     const c = byId().get(p.companies[0]);
-    return h('article', { class: 'job' + (ap ? ' ap' : '') + (hid ? ' hid' : '') },
+    return h('article', { class: 'job' + (ap ? ' ap' : '') + (hid ? ' hid' : ''), 'data-job': String(p.id) },
       h('button', { class: 'co', type: 'button', onclick: () => openCompany(p.companies[0]) }, c ? glyph(c) : null, h('span', { class: 't' }, coName(p))),
       fit ? h('div', { class: `score s${fit.score >= 80 ? 'hi' : fit.score >= 60 ? 'mid' : 'lo'}`, title: `${fit.verdict ?? ''} · scored by ${fit.model ?? 'Claude'}` }, fit.score, h('small', null, 'FIT'))
         : h('div', { class: 'score sna', title: 'Not scored yet: Claude scores roles against your profile when you add your key' }, '—'),
@@ -541,8 +543,8 @@ export async function startMobile(ctx: MobileContext) {
         ap ? null : quickApplyBtn(jobFrom(p, { companyName: coName(p) }), 'ab'),
         h('button', { class: 'ab', type: 'button', title: customizeTip(), onclick: () => customizeResume(jobFrom(p, { companyName: coName(p) })) }, 'Customize résumé'),
         h('span', { class: 'sp' }),
-        h('button', { class: 'ab', type: 'button', 'aria-pressed': String(ap), 'aria-label': ap ? 'Applied' : 'Mark applied', onclick: () => { markApplied({ id: p.id, title: p.title, company: p.companies[0], companyName: coName(p), url: p.url ?? null, cats: p.cats ?? [] }, !ap); update(); } }, icon('check'), ap ? 'Applied' : h('span', { class: 'wide' }, 'Mark applied')),
-        h('button', { class: 'ab', type: 'button', 'aria-label': gone.length ? 'Unhide employer' : hid ? 'Unhide' : 'Hide', 'aria-pressed': String(hid), onclick: () => { if (gone.length) for (const id of gone) ctx.tracker.setAway(id, false); else if (isHidden({ id: p.id })) { ctx.unhide({ id: p.id }); delete mine.hidden[p.id]; save(); } else toggle(mine.hidden, p.id); update(); } }, icon(hid ? 'eye' : 'hide'))),
+        h('button', { class: 'ab', 'data-act': 'applied', type: 'button', 'aria-pressed': String(ap), 'aria-label': ap ? 'Applied' : 'Mark applied', onclick: () => { markApplied({ id: p.id, title: p.title, company: p.companies[0], companyName: coName(p), url: p.url ?? null, cats: p.cats ?? [] }, !ap); update(); } }, icon('check'), ap ? 'Applied' : h('span', { class: 'wide' }, 'Mark applied')),
+        h('button', { class: 'ab', 'data-act': 'hide', type: 'button', 'aria-label': gone.length ? 'Unhide employer' : hid ? 'Unhide' : 'Hide', 'aria-pressed': String(hid), onclick: () => { if (gone.length) for (const id of gone) ctx.tracker.setAway(id, false); else if (isHidden({ id: p.id })) { ctx.unhide({ id: p.id }); delete mine.hidden[p.id]; save(); } else toggle(mine.hidden, p.id); update(); } }, icon(hid ? 'eye' : 'hide'))),
       ctx.tracker ? trackRow(jobFrom(p, { companyName: coName(p) }), ap) : null);
   }
 
@@ -552,9 +554,9 @@ export async function startMobile(ctx: MobileContext) {
     const saved = !!r?.savedAt, running = !!r?.prepAt, ms = T.prepMs(r);
     const rep = r?.reported;
     return h('div', { class: 'acts acts2' },
-      applied ? null : h('button', { class: 'ab', type: 'button', 'aria-pressed': String(saved), title: saved ? 'Saved in Applications. Tap to unsave.' : 'Save it to Applications without applying (this browser only)',
+      applied ? null : h('button', { class: 'ab', 'data-act': 'save', type: 'button', 'aria-pressed': String(saved), title: saved ? 'Saved in Applications. Tap to unsave.' : 'Save it to Applications without applying (this browser only)',
         onclick: () => { T.setSaved(job, !saved); update(); } }, icon('star', saved), saved ? 'Saved' : 'Save'),
-      applied ? null : h('button', { class: 'ab', type: 'button', 'aria-pressed': String(running), title: running ? 'Prep timer running: tap to pause' : 'Time your application. Stats show how long each one takes.',
+      applied ? null : h('button', { class: 'ab', 'data-act': 'prep', type: 'button', 'aria-pressed': String(running), title: running ? 'Prep timer running: tap to pause' : 'Time your application. Stats show how long each one takes.',
         onclick: () => { T.prep(job); update(); } }, '⏱ ', running ? durText(ms) : ms ? `Prep ${durText(ms)}` : 'Prep'),
       h('span', { class: 'sp' }),
       !reportsAllowed() ? null : h('button', { class: 'ab', type: 'button', 'aria-pressed': String(!!rep), title: 'Should this role not be here? Report it (hybrid, office, dead link…)',
@@ -656,18 +658,23 @@ export async function startMobile(ctx: MobileContext) {
   }
 
   // ---------- COMPANY PROFILE ----------
-  const profEl = h('div', { class: 'prof', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Company profile' });
-  let profId: string | null = null;
-  function renderProfile() {
+  // Over the list but not over the tabs, which stay in use: no aria-modal, and the list behind it is inert (#474).
+  const profEl = h('div', { class: 'prof', role: 'dialog', tabindex: '-1', inert: true, 'aria-label': 'Company profile' });
+  let profId: string | null = null, profBack: (() => void) | null = null;
+  /** The open company's note: left in its place while you write in it (#473). */
+  let noteSec: { id: string; el: HTMLElement } | null = null;
+  const renderProfile = () => keepFocus([profEl], drawProfile);
+  function drawProfile() {
     const c = byId().get(profId!);
     if (!c) { profEl.replaceChildren(h('p', { class: 'empty' }, 'Company not found.')); return; }
+    profEl.setAttribute('aria-label', `Company profile: ${c.name}`);
     const p = P();
     const d = details.get(c.id);
     const watched = !!mine.watch[c.id], st = STATUS[c.status!];
     const pbar = h('div', { class: 'pbar' },
       h('button', { class: 'back', type: 'button', onclick: closeCompany }, icon('back'), tabName()),
       h('span', { class: 'nm' }, c.name),
-      h('button', { class: 'watch', type: 'button', 'aria-pressed': String(watched), onclick: () => { toggleWatch(c.id); renderProfile(); } }, icon('star', watched), watched ? 'Watching' : 'Watch'));
+      h('button', { class: 'watch', 'data-act': 'watch', type: 'button', 'aria-pressed': String(watched), onclick: () => { toggleWatch(c.id); update(); } }, icon('star', watched), watched ? 'Watching' : 'Watch'));
     const choices = companyChoices(c, ctx.tracker, { redraw: () => { renderProfile(); }, cls: 'more' });
     const link = (href: string | null, text: string) => (safeUrl(href) ? h('a', { href, target: '_blank', rel: 'noopener noreferrer' }, text, icon('ext')) : null);
     const head = h('div', { class: 'phead' },
@@ -789,7 +796,8 @@ export async function startMobile(ctx: MobileContext) {
       (c.flags ?? []).map((k) => h('div', { class: 'flag' }, h('span', null, '▲'), h('span', null, FLAGS[k] ?? k))),
       d?.boards?.length ? h('div', { class: 'boards', style: { marginTop: '12px' } }, h('div', { class: 'lbl sm', style: { marginBottom: '4px' } }, 'Read every hour from'),
         d.boards.map((b) => h('div', null, h('span', null, `${PLATFORM[b.platform] ?? b.platform} · `, h('span', { class: 'm' }, b.token)), h('span', { class: 'm mut' }, b.status === 'ok' ? `${b.jobCount} jobs` : b.status)))) : null);
-    const note = sec('Private note', null,
+    const writing = noteSec?.id === c.id && noteSec.el.contains(activeEl());
+    const note = writing ? noteSec!.el : sec('Private note', null,
       h('textarea', { class: 'note', id: 'pnote', 'aria-label': 'Private note', rows: '2', placeholder: 'Who you know there, when to check back', value: mine.notes[c.id] ?? '', oninput: (e: Event & { target: HTMLTextAreaElement }) => { if (e.target.value) mine.notes[c.id] = e.target.value; else delete mine.notes[c.id]; save(); } }));
     const news = d?.news?.length ? sec('News and releases', h('span', { class: 'tag real' }, 'Feeds'),
       h('ul', { class: 'news' }, d.news.slice(0, 4).map((n) => h('li', null, safeUrl(n.url) ? h('a', { href: n.url, target: '_blank', rel: 'noopener noreferrer' }, n.title) : n.title, h('span', { class: 'm mut' }, fmtDay(n.day)), summaryControl({ url: safeUrl(n.url), title: n.title, company: c.name }, { getKey: () => (ai?.claudeKey ?? ''), addSpend: (usd: number) => ai?.addSpend(usd) }))))) : null;
@@ -804,7 +812,8 @@ export async function startMobile(ctx: MobileContext) {
     if (depts) foldSection(depts, [...dept].sort((a, b) => b.n - a.n).slice(0, 2).map((x) => `${x.label} ${x.n}`).join(' · '));
     foldSection(prepare, hiringKey(c, companies(), p));
     foldSection(evidence, d?.boards?.length ? `Read from ${[...new Set(d.boards.map((b) => PLATFORM[b.platform] ?? b.platform))].join(', ')}` : 'Where the facts come from');
-    foldSection(note, mine.notes[c.id]?.trim() || 'Add one: only you see it');
+    if (!writing) foldSection(note, mine.notes[c.id]?.trim() || 'Add one: only you see it');
+    noteSec = { id: c.id, el: note };
     if (news) foldSection(news, newsKey(d, ''));
 
     // Owner tools (admin.ts) are app.css-styled light-DOM elements shown through a slot.
@@ -821,7 +830,7 @@ export async function startMobile(ctx: MobileContext) {
     const ap = !!mine.applied[j.id];
     const hid = isHidden({ id: j.id ?? null, url: j.url });
     const e = eligOf(j);
-    return h('div', { class: 'role' },
+    return h('div', { class: 'role', 'data-job': String(j.id) },
       safeUrl(j.url) ? h('a', { class: 'rt', href: j.url, target: '_blank', rel: 'noopener noreferrer' }, j.title, icon('ext')) : h('span', { class: 'rt' }, j.title),
       h('div', { class: 'rm' }, h('span', null, j.location || 'Location not given'), ctx.intel?.reach(j, c),
         j.posted || j.url ? (() => { const pl = postedLabel(j); return h('span', { class: 'm', title: pl.tip }, '· ' + pl.text); })() : null,
@@ -832,12 +841,12 @@ export async function startMobile(ctx: MobileContext) {
           ap ? null : quickApplyBtn(jobFrom(j, { company: c.id, companyName: c.name }), 'ab sm'),
           ctx.tracker && !ap ? saveIcon(jobFrom(j, { company: c.id, companyName: c.name })) : null,
           h('button', { class: 'ab sm', type: 'button', title: customizeTip(), onclick: () => customizeResume(jobFrom(j, { company: c.id, companyName: c.name })) }, 'Customize résumé'),
-          h('button', { class: 'ab sm', type: 'button', 'aria-pressed': String(ap), 'aria-label': ap ? 'Applied' : 'Mark applied', onclick: () => { markApplied({ id: j.id ?? null, title: j.title, company: c.id, companyName: c.name, url: j.url, cats: j.cats ?? [] }, !ap); renderProfile(); } }, icon('check'), ap ? 'Applied' : null),
+          h('button', { class: 'ab sm', 'data-act': 'applied', type: 'button', 'aria-pressed': String(ap), 'aria-label': ap ? 'Applied' : 'Mark applied', onclick: () => { markApplied({ id: j.id ?? null, title: j.title, company: c.id, companyName: c.name, url: j.url, cats: j.cats ?? [] }, !ap); renderProfile(); } }, icon('check'), ap ? 'Applied' : null),
           hid ? h('button', { class: 'ab sm', type: 'button', title: 'You reported or hid this role. Show it again in this browser; a GitHub issue stays open.', onclick: () => { ctx.unhide({ id: j.id ?? null, url: j.url }); renderProfile(); } }, 'Show again') : null)));
   }
   function saveIcon(job: Job) {
     const sv = !!ctx.tracker.get(job)?.savedAt;
-    return h('button', { class: 'ab sm', type: 'button', 'aria-pressed': String(sv), 'aria-label': sv ? 'Saved in Applications' : 'Save to Applications', title: sv ? 'Saved in Applications. Tap to unsave.' : 'Save it to Applications without applying',
+    return h('button', { class: 'ab sm', 'data-act': 'save', type: 'button', 'aria-pressed': String(sv), 'aria-label': sv ? 'Saved in Applications' : 'Save to Applications', title: sv ? 'Saved in Applications. Tap to unsave.' : 'Save it to Applications without applying',
       onclick: () => { ctx.tracker.setSaved(job, !sv); renderProfile(); } }, icon('star', sv));
   }
   function openCompany(id: string) { location.hash = encodeURIComponent(id); }
@@ -849,13 +858,32 @@ export async function startMobile(ctx: MobileContext) {
 
   // ---------- sheets ----------
   const scrim = h('div', { class: 'scrim', onclick: () => closeSheet() });
-  const sheet = h('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true' });
+  const sheet = h('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true', tabindex: '-1', inert: true });
+  let sheetBack: (() => void) | null = null;
   function openSheet(title: string, ...kids: Kid[]) {
-    put(sheet, h('div', { class: 'shd' }, h('h2', { class: 'lbl' }, title), h('button', { class: 'ib', type: 'button', 'aria-label': 'Close', onclick: () => closeSheet() }, icon('close'))), ...kids);
+    const first = !sheet.classList.contains('open');
+    if (first) sheetBack = holdFocus();
+    keepFocus([sheet], () => put(sheet, h('div', { class: 'shd' }, h('h2', { class: 'lbl' }, title), h('button', { class: 'ib', type: 'button', 'aria-label': 'Close', onclick: () => closeSheet() }, icon('close'))), ...kids));
     sheet.setAttribute('aria-label', title);
     scrim.classList.add('open'); sheet.classList.add('open');
+    cover();
+    if (first) sheet.focus({ preventScroll: true });
   }
-  function closeSheet() { scrim.classList.remove('open'); sheet.classList.remove('open'); }
+  function closeSheet() {
+    if (!sheet.classList.contains('open')) return;
+    scrim.classList.remove('open'); sheet.classList.remove('open');
+    cover();
+    sheetBack?.(); sheetBack = null;
+  }
+  /** What the sheet or a profile covers cannot be reached, by the keyboard or a screen reader (#474). Dialogs of the page are over both. */
+  function cover() {
+    const up = sheet.classList.contains('open'), prof = profEl.classList.contains('open');
+    sheet.inert = !up;
+    profEl.inert = up || !prof;
+    shell.inert = up || prof;
+    tabbar.inert = up;
+    for (const el of ctx.app.children) if (el !== hostEl && el.localName !== 'dialog') (el as HTMLElement).inert = up;
+  }
   /** Quick profile edits, then the full Claude settings and owner sign-in as on the desktop. */
   function openSettings() {
     const pf = profile();
@@ -916,16 +944,19 @@ export async function startMobile(ctx: MobileContext) {
   /** Re-renders the open tab in place, keeping focus and scroll (search typing, toggles). */
   function update() {
     if (!cur) return;
-    const act = root.activeElement as HTMLInputElement | null, isSearch = act?.type === 'search', sel: [number | null, number | null] | null = isSearch ? [act!.selectionStart, act!.selectionEnd] : null;
     const y = window.scrollY;
     const keepChips = [...shell.querySelectorAll('.chips')].map((x) => x.scrollLeft);
     render(false);
     window.scrollTo(0, y);
     shell.querySelectorAll('.chips').forEach((x, i) => { x.scrollLeft = keepChips[i] ?? 0; });
-    if (isSearch) { const n = shell.querySelector<HTMLInputElement>('input[type=search]'); n?.focus({ preventScroll: true }); n?.setSelectionRange(...sel!); }
-    if (profId && root.activeElement?.id !== 'pnote') { const py = profEl.scrollTop; renderProfile(); profEl.scrollTop = py; }
+    if (profId) { const py = profEl.scrollTop; renderProfile(); profEl.scrollTop = py; }
   }
-  function render(animate = true) {
+  /**
+   * Your records changed. Opportunities looks after its own rows (#477); anything else is drawn again.
+   */
+  function tracked() { if (U.tab !== 'opportunities' || U.opp === 'matches' || !ctx.opps || profId) update(); }
+  const render = (animate = true) => keepFocus([shell, tabbar, hostEl], () => drawTab(animate));
+  function drawTab(animate: boolean) {
     cur?.cleanup?.();
     cur = { discover: discoverView, watchlist: watchView, opportunities: oppView, applications: appsView, career: careerView, intelligence: intelView }[U.tab]();
     if (!animate) cur.style.animation = 'none';
@@ -944,14 +975,21 @@ export async function startMobile(ctx: MobileContext) {
     if (!TABS.some(([k]) => k === hash) && byId().has(hash)) {
       if (!cur) render(false);
       if (profId !== hash) { ctx.tracker?.viewCompany?.(hash); profId = hash; Object.assign(PS, { remoteOnly: true, roleCat: 'all', lim: 25, showClosed: false }); renderProfile(); profEl.scrollTop = 0; }
+      const first = !profEl.classList.contains('open');
+      if (first) profBack = holdFocus();
       profEl.classList.add('open'); document.documentElement.style.overflow = 'hidden';
+      cover();
+      if (first) profEl.focus({ preventScroll: true });
       return;
     }
     const closed = profId;
     if (profId) hostEl.querySelector(':scope > [slot=ctools]')?.remove();
     profEl.classList.remove('open'); document.documentElement.style.overflow = ''; profId = null;
+    cover();
     // Back from a profile: the row you opened it from has the focus again, where you left it.
-    if (closed) shell.querySelector<HTMLElement>(`[data-co="${CSS.escape(closed)}"]`)?.focus({ preventScroll: true });
+    const row = closed ? shell.querySelector<HTMLElement>(`[data-co="${CSS.escape(closed)}"]`) : null;
+    if (row) row.focus({ preventScroll: true }); else if (closed) profBack?.();
+    profBack = null;
     const tab = TABS.some(([k]) => k === hash) ? hash as Area : U.tab;
     if (tab !== U.tab || !cur) {
       if (cur) scrollY[U.tab] = window.scrollY;
@@ -1011,6 +1049,7 @@ export async function startMobile(ctx: MobileContext) {
 
   return {
     update,
+    tracked,
     go,
     root,
     /** The view on screen, for the explain mode (helpmode.ts). */

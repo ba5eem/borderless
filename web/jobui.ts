@@ -278,17 +278,17 @@ export function jobActions(job: Job, ctx: JobActionsContext): HTMLElement[] {
   if (openPosting && tracked(job)) out.push(h('button', { class: 'jb', type: 'button', title: 'Read the whole posting here', onclick: () => { tracker.open(job, 'read'); openPosting(job.id); } }, 'Read'));
   if (!applied && tracker.setSaved) {
     const saved = !!r?.savedAt;
-    out.push(h('button', { class: 'jb save', type: 'button', 'aria-pressed': String(saved), title: saved ? 'Saved in Applications. Click to unsave.' : 'Save it to Applications to come back to, without applying (this browser only)',
+    out.push(h('button', { class: 'jb save', 'data-act': 'save', type: 'button', 'aria-pressed': String(saved), title: saved ? 'Saved in Applications. Click to unsave.' : 'Save it to Applications to come back to, without applying (this browser only)',
       onclick: () => { tracker.setSaved(job, !saved); onChange?.(); } }, saved ? '★ Saved' : '☆ Save'));
   }
   if (!applied) {
     const running = !!r?.prepAt, ms = tracker.prepMs(r);
-    out.push(h('button', { class: 'jb prep' + (running ? ' on' : ''), type: 'button', 'aria-pressed': String(running),
+    out.push(h('button', { class: 'jb prep' + (running ? ' on' : ''), 'data-act': 'prep', type: 'button', 'aria-pressed': String(running),
       title: running ? 'Prep timer running: click to pause. It stops when you mark the job applied.' : 'Start a prep timer for this application. Stats show how long each one takes.',
       onclick: () => { tracker.prep(job); onChange?.(); } }, running ? `⏱ ${durText(ms)}` : ms ? `⏱ Prep ${durText(ms)}` : '⏱ Prep'));
   }
   out.push(h('button', { class: 'jb', type: 'button', title: customizeTip(), onclick: () => customizeResume(job) }, 'Customize résumé'));
-  out.push(h('button', { class: 'jb', type: 'button', 'aria-pressed': String(applied), title: applied ? `Applied ${agoText(r!.appliedAt)}${r!.prepMs ? ` after ${durText(r!.prepMs)} of prep` : ''}. Click to undo.` : 'Remember that you applied (this browser only)',
+  out.push(h('button', { class: 'jb', 'data-act': 'applied', type: 'button', 'aria-pressed': String(applied), title: applied ? `Applied ${agoText(r!.appliedAt)}${r!.prepMs ? ` after ${durText(r!.prepMs)} of prep` : ''}. Click to undo.` : 'Remember that you applied (this browser only)',
     onclick: () => { tracker.setApplied(job, !applied); onChange?.(); } }, applied ? 'Applied ✓' : 'Mark applied'));
   out.push(reportButton(job, ctx.reportReason ? { ...ctx, reason: ctx.reportReason } : ctx));
   if (applied) {
