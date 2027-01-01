@@ -82,7 +82,7 @@ enum Rules {
         let pattern = "(^|[^a-z0-9])" + NSRegularExpression.escapedPattern(for: w) + "($|[^a-z0-9])"
         return text.range(of: pattern, options: .regularExpression) != nil
     }
-    private static let officeRe = #"\b(on-?site|in[- ]office|hybrid)\b"#
+    private static let officeRe = #"\b(on-?site|in[- ]office|in[- ]person|hybrid)\b"#
 
     /// Step 1: title and location wording. True if the posting is worth a closer look.
     static func passesCodeFilter(_ p: Posting, _ profile: Profile) -> Bool {

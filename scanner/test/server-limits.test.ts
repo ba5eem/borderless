@@ -26,7 +26,8 @@ async function serve(query: Query, opts: ServerOptions = {}, more: object = {}) 
   };
   return { server, base, get, close: () => { server.closeAllConnections(); return new Promise((r) => server.close(r)); } };
 }
-const none: Query = async () => ({ rows: [] }), warm = async () => {};
+// Nothing in the tables; the question what changed last (dataWatch) still gets its one row.
+const none: Query = async (sql) => ({ rows: /AS latest/.test(String(sql)) ? [{ key: 'k', labels: 'l', latest: '0' }] : [] }), warm = async () => {};
 
 test('reading is limited per visitor, and nobody pays for another or for the proxy (#340)', async () => {
   const s = await serve(none, { warm, readLimit: rateLimiter({ limit: 3, windowMs: 60_000 }), heavyLimit: rateLimiter({ limit: 1, windowMs: 60_000 }) });

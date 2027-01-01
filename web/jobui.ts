@@ -9,6 +9,7 @@ import { SENIORITY_LABEL, EMPLOYMENT_LABEL, salaryText } from './facts.ts';
 import { OUTCOMES, durText, agoText } from './tracker.ts';
 import { reportButton } from './report.ts';
 import { placesOf } from './filters.ts';
+import { activeProvider, aiName } from './llm/providers.ts';
 import { linkOf, resolveLink, lookupFailed } from './links.ts';
 import type { Tracker } from './tracker.ts';
 import type { Coverage, Day, Eligible, IsoTime, Job, JobFacts, Outcome, PostedSource, PulseCompany, RemoteLimit, SomeProfile, Workplace } from './types.ts';
@@ -152,6 +153,8 @@ export const officeOnly = (n: number) => `All ${n.toLocaleString('en-US')} open 
 
 // ---------- remote limits (issue #83) ----------
 const norm = (s: unknown) => String(s || '').toLowerCase().trim();
+/** As a whole word: India is not in Indiana. */
+const hasWord = (text: string, word: string) => ` ${text.replace(/[^\p{L}\p{N}]+/gu, ' ')} `.includes(` ${word.replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `);
 /**
  * Whether a limit still lets you apply, from your ✦ profile: yes, maybe or no. Maybe is US work
  * rights from abroad, or no country set yet: then nothing is ruled out by place (#129).
@@ -161,7 +164,7 @@ export function limitFits(limit: Pick<RemoteLimit, 'where'> | null | undefined, 
   const where = norm(limit.where);
   const mine = placesOf(profile);
   if (!mine.length) return 'maybe';
-  if (mine.some((m) => where === m || where.split(', ').includes(m) || (m.length > 2 && where.includes(m)))) return 'yes';
+  if (mine.some((m) => where === m || where.split(', ').includes(m) || (m.length > 2 && hasWord(where, m)))) return 'yes';
   if (where === 'united states' && profile?.where?.us) return 'maybe';
   return 'no';
 }
@@ -254,7 +257,8 @@ export function applyControl(job: Job, { tracker, onChange, cls = 'jb apply' }: 
 let customizer: ((job: Job) => unknown) | null = null;
 export const setCustomizer = (fn: typeof customizer) => { customizer = fn; };
 export const customizeResume = (job: Job) => customizer?.(job);
-export const CUSTOMIZE_TIP = 'Claude writes a résumé for this posting from all the ones you have saved, with your own key, and an ATS scanner scores it. You get it as Word or PDF, to check and send.';
+/** Names the AI service in use (#377). */
+export const customizeTip = () => `${aiName()} writes a résumé for this posting from the ones you have saved${activeProvider().noKey ? '' : ', with your own key'}, and an ATS scanner scores it. First you see what is sent and about what it costs. You get it as Word or PDF, to check and send.`;
 
 export function jobActions(job: Job, ctx: JobActionsContext): HTMLElement[] {
   const { tracker, openPosting, onChange } = ctx;
@@ -277,7 +281,7 @@ export function jobActions(job: Job, ctx: JobActionsContext): HTMLElement[] {
       title: running ? 'Prep timer running: click to pause. It stops when you mark the job applied.' : 'Start a prep timer for this application. Stats show how long each one takes.',
       onclick: () => { tracker.prep(job); onChange?.(); } }, running ? `⏱ ${durText(ms)}` : ms ? `⏱ Prep ${durText(ms)}` : '⏱ Prep'));
   }
-  out.push(h('button', { class: 'jb', type: 'button', title: CUSTOMIZE_TIP, onclick: () => customizeResume(job) }, 'Customize résumé'));
+  out.push(h('button', { class: 'jb', type: 'button', title: customizeTip(), onclick: () => customizeResume(job) }, 'Customize résumé'));
   out.push(h('button', { class: 'jb', type: 'button', 'aria-pressed': String(applied), title: applied ? `Applied ${agoText(r!.appliedAt)}${r!.prepMs ? ` after ${durText(r!.prepMs)} of prep` : ''}. Click to undo.` : 'Remember that you applied (this browser only)',
     onclick: () => { tracker.setApplied(job, !applied); onChange?.(); } }, applied ? 'Applied ✓' : 'Mark applied'));
   out.push(reportButton(job, ctx.reportReason ? { ...ctx, reason: ctx.reportReason } : ctx));

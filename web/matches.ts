@@ -91,7 +91,7 @@ export function createMatches(ctx: MatchesContext) {
       counts[state] = (counts[state] ?? 0) + 1;
       if (M.state ? state !== M.state : (state === 'ineligible' ? !M.showInel : TIER[tier] && !TIER[tier]!.includes(state))) continue;
       if (M.hideApplied && (mine.applied[p.id] || ctx.tracker.isApplied({ id: p.id }))) continue;
-      if (!M.showHidden && (mine.hidden[p.id] || ctx.tracker.isHidden({ id: p.id, company: p.companies[0] }))) { seen.hidden++; continue; }
+      if (!M.showHidden && (mine.hidden[p.id] || ctx.tracker.isHidden({ id: p.id, companies: p.companies }))) { seen.hidden++; continue; }
       if (M.newOnly && A.lastVisit && p.firstSeen < A.lastVisit) continue;
       rows.push({ p, label, fit, old, state });
     }
@@ -138,6 +138,7 @@ export function createMatches(ctx: MatchesContext) {
     const { p, label, fit, state } = r;
     const mine = ctx.mine();
     const hid = !!mine.hidden[p.id];
+    const gone = p.companies.filter((id) => ctx.tracker.data.away[id]); // employers you hid (#362)
     const isNew = A.lastVisit && p.firstSeen >= A.lastVisit;
     const fr = freshClass({ firstSeen: p.firstSeen });
     const job = jobFrom(p, { companyName: p.companies.map(ctx.companyName).join(' / ') });
@@ -162,7 +163,8 @@ export function createMatches(ctx: MatchesContext) {
         open ? explain(r, A) : null),
       h('div', { class: 'ma' },
         jobActions(job, { tracker: ctx.tracker, openPosting: ctx.openPosting, onChange: () => { ctx.onTracked(); ctx.onChange(); }, reportReason: conflicts[0]?.reason }),
-        h('button', { class: 'jb', 'aria-pressed': String(hid), title: hid ? 'Show again' : 'Hide this role', onclick: () => { if (hid) delete mine.hidden[p.id]; else mine.hidden[p.id] = true; ctx.saveMine(); ctx.onChange(); } }, hid ? 'Unhide' : 'Hide')));
+        gone.length ? h('button', { class: 'jb', type: 'button', title: 'You hid this employer. Show its roles again.', onclick: () => { for (const id of gone) ctx.tracker.setAway(id, false); ctx.onChange(); } }, 'Unhide employer')
+          : h('button', { class: 'jb', 'aria-pressed': String(hid), title: hid ? 'Show again' : 'Hide this role', onclick: () => { if (hid) delete mine.hidden[p.id]; else mine.hidden[p.id] = true; ctx.saveMine(); ctx.onChange(); } }, hid ? 'Unhide' : 'Hide')));
   }
   // The badge of a role no one has checked: read from the location line, drawn dashed.
   function textBadge(p: OpenRole, profile: Profile) {
@@ -213,6 +215,8 @@ export function createMatches(ctx: MatchesContext) {
       if (A.currentPageHash?.(company) !== hash) continue;
       for (const r of v.roles) {
         if (eligibility(r, A.profile) === 'no' || !where.keep({ label: r, location: r.location ?? '', workplace: null })) continue;
+        // One you hid, or of an employer you hid, here too (#362).
+        if (!M.showHidden && ctx.tracker.isHidden(jobFrom(r, { company, page: v.url }))) { seen.hidden++; continue; }
         pageItems.push(h('div', { class: 'match page' },
           h('span', { class: 'score big sna', title: 'Not scored: careers pages give no description' }, '–'),
           h('div', { class: 'mb' }, h('div', { class: 'mt' }, ext(v.url, r.title) ?? r.title, ' ', h('button', { class: 'co', onclick: () => ctx.selectCompany(company) }, ctx.companyName(company))),

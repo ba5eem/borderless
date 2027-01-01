@@ -104,13 +104,14 @@ async function loadMine() {
     // Before #148 a first visit watched three examples without saving them; keep them for anyone who came before.
     const returning = !!((await store.get('kv', 'lastVisit').catch(() => null)) || (await store.get('kv', 'tourSeen').catch(() => null)));
     const ids = startingWatch({ returning });
-    if (ids.length) { mine.watch = dict(Object.fromEntries(ids.map((id) => [id, true as boolean]))); await store.put('kv', 'mine', { ...mine }).catch(() => {}); }
+    if (ids.length) { mine.watch = dict({ ...Object.fromEntries(ids.map((id) => [id, true as boolean])), ...mine.watch }); await store.put('kv', 'mine', { ...mine }).catch(() => {}); }
   }
   if (saved && typeof saved === 'object') {
-    if (saved.watch && typeof saved.watch === 'object') mine.watch = dict(saved.watch);
-    if (saved.applied && typeof saved.applied === 'object') mine.applied = dict(saved.applied);
-    if (saved.notes && typeof saved.notes === 'object') mine.notes = dict(saved.notes);
-    if (saved.hidden && typeof saved.hidden === 'object') mine.hidden = dict(saved.hidden);
+    // What you did before a slow store answered goes on top of what it holds (#394).
+    if (saved.watch && typeof saved.watch === 'object') mine.watch = dict({ ...saved.watch, ...mine.watch });
+    if (saved.applied && typeof saved.applied === 'object') mine.applied = dict({ ...saved.applied, ...mine.applied });
+    if (saved.notes && typeof saved.notes === 'object') mine.notes = dict({ ...saved.notes, ...mine.notes });
+    if (saved.hidden && typeof saved.hidden === 'object') mine.hidden = dict({ ...saved.hidden, ...mine.hidden });
     if (Array.isArray(saved.stack)) mine.stack = saved.stack;
   }
   const profile = await store.get('kv', 'profile').catch(() => null);
@@ -122,11 +123,17 @@ const tracker = createTracker();
 function syncApplied() {
   const a = dict<boolean>();
   for (const r of Object.values(tracker.data.jobs)) if (r.appliedAt && r.id !== null && r.id !== undefined) a[r.id] = true;
+  // Written only when a mark came or went, not on every page load (#394).
+  const ids = Object.keys(a), same = ids.length === Object.keys(mine.applied).length && ids.every((id) => mine.applied[id]);
   mine.applied = a;
-  save();
+  if (!same) save();
 }
+/** What this browser keeps: read once at the start, before the first company is chosen (#394). */
+let localReady: Promise<unknown> = Promise.resolve();
+const loadLocal = () => (localReady = loadMine().catch(() => {}).then(() => tracker.load(mine.applied)).catch(() => {}).then(syncApplied));
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
-const writeMine = () => { clearTimeout(saveTimer!); saveTimer = null; return store.put('kv', 'mine', { ...mine }).catch(() => {}); };
+// Never before the saved copy is read: an almost empty one would go over it.
+const writeMine = () => { clearTimeout(saveTimer!); saveTimer = null; return localReady.then(() => store.put('kv', 'mine', { ...mine })).catch(() => {}); };
 /** Saves `mine` after 300 ms (typing a note), or at once with { now: true } (Watch), so a reload right after a click keeps it. */
 const save = (opts?: { now?: boolean }) => { if (opts?.now) { writeMine(); return; } clearTimeout(saveTimer!); saveTimer = setTimeout(writeMine, 300); };
 addEventListener('pagehide', () => { if (saveTimer) writeMine(); });
@@ -761,8 +768,7 @@ function lazyTour(ctx: () => Parameters<typeof createTour>[0]) {
 const KEEP = [...Object.keys(FILTERS), 'dem'] as (keyof Filters | 'dem')[];
 let handoff: Handoff | null = null, picked = false, build: ReturnType<typeof watchBuild> | null = null;
 async function flushSaves() {
-  clearTimeout(saveTimer!);
-  await Promise.all([store.put('kv', 'mine', { ...mine }).catch(() => {}), tracker.flush?.()]).catch(() => {});
+  await Promise.race([Promise.all([writeMine(), tracker.flush?.()]).catch(() => {}), new Promise((r) => setTimeout(r, LOCAL_MS))]);
 }
 async function crossBreakpoint() {
   // A note being typed is in `mine` already; a debounced save would be lost by the reload.
@@ -935,8 +941,21 @@ async function reloadPulse() {
   render();
 }
 
+/**
+ * Waits for what this browser keeps, all of it together for at most LOCAL_MS: a slow or blocked
+ * store must not leave the page blank (#394). What comes later than that is drawn when it comes.
+ */
+const LOCAL_MS = 2500;
+let tooLong: Promise<void> | null = null, drawn = false;
+function inTime(p: Promise<unknown>): Promise<unknown> {
+  let late = false;
+  tooLong ??= new Promise((r) => setTimeout(r, LOCAL_MS));
+  return Promise.race([p.catch(() => {}).then(() => { if (late && P) { C = P.companies.map(derive); if (drawn) render(); } }), tooLong.then(() => { late = true; })]);
+}
+
 async function start() {
   const app = document.getElementById('app')!;
+  const local = loadLocal(); // while Pulse is on its way
   try {
     P = await fetchPulse();
     if (MOBILE_Q.matches) phoneCode ??= import('./mobile.ts'); // the window got narrow while Pulse loaded
@@ -945,6 +964,8 @@ async function start() {
     app.replaceChildren(h('div', { class: 'boot' }, h('p', null, 'Could not load hiring data.'), h('p', { class: 'mut' }, String((e as Error).message || e)), h('button', { class: 'sg', onclick: () => location.reload() }, 'Try again')));
     return;
   }
+  // Your watchlist, stack and hidden employers decide which company opens first (#394).
+  await inTime(local);
   C = P.companies.map(derive);
   searches.restore(); // the filters in use when the page was last left (#151)
   restoreFilters();
@@ -959,7 +980,7 @@ async function start() {
   else if (landing.start() && S.view !== 'compare') S.view = landing.start()!;
   installTips();
   layout = createLayout({ onChange: () => render(), onShowTop: () => { if (nav && !nav.prefs.charts) nav.setCharts(true); } });
-  await layout.load().catch(() => {});
+  await inTime(layout.load());
   globe = createGlobe();
   let fromHash = '';
   try { fromHash = decodeURIComponent(location.hash.slice(1)); } catch { fromHash = ''; }
@@ -975,11 +996,7 @@ async function start() {
     if (pinned !== null && (!id || id === back?.id)) goBack();
     else if (C.some((c) => c.id === id) && id !== S.sel) select(id, { push: false });
   });
-  await loadMine().catch(() => {});
-  await tracker.load(mine.applied).catch(() => {});
-  syncApplied();
   tracker.onChange(syncApplied);
-  C = P.companies.map(derive);
   const companyName = (id: string) => C.find((c) => c.id === id)?.name ?? id;
   owner = createOwner({ companyName, selectCompany: (id) => select(id), reloadPulse, uploadLabels: () => ai!.uploadLabels(), onChange: () => { render(); ownerTools(); }, openResearch: () => openResearch() });
   ai = createAI({ closeness, companyName, selectCompany: (id) => select(id), onChange: () => render(), owner, tracker, onTracked: () => syncApplied(), openPrefs: (o) => prefs.open(o), openWork: (job) => work.open(job), sharedHiring });
@@ -989,7 +1006,7 @@ async function start() {
     ai, tracker, mine, save, companies: () => C, allowed: () => filtered(), companyName, outside: () => newJobs?.found() ?? [], outsideRow: (p) => newJobs!.row(p), openResearch: () => openResearch(), getCat: () => S.fCat, setCat: (k) => set({ fCat: k, lim: 60 }),
     openCompany: (id, cat) => { if (cat && cat !== 'all') S.roleCat = cat; select(id); }, openPosting: (id) => ai!.openPosting(id), onTracked,
   });
-  await startIntel(() => render()).catch(() => {});
+  await inTime(startIntel(() => render()));
   topEl = h('div', { class: 'top' });
   noteEl = h('div', { class: 'fnote', role: 'status' });
   mainEl = h('section', { class: 'main', 'aria-label': 'Company hiring matrix' });
@@ -1010,6 +1027,7 @@ async function start() {
   focus.onChange(goals.draw);
   nav = createDesktopNav();
   app.replaceChildren(buildHeader(), noteEl, nav.el, apps.banner, focus.banner, layout.editBar, topEl, h('div', { class: 'body' }, mainEl, layout.splitter, asideEl), footer(), newJobs.dialog, apps.dialog, stats.dialog, focus.dialog, ownerDialogs, ai.dialog, ai.postingDialog, owner.dialog, layout.dialog, themes.dialog, ...personalDialogs());
+  drawn = true;
   render();
   restoreView();
   await owner.init().catch(() => {});
@@ -1133,17 +1151,13 @@ async function ownerTools() {
  */
 async function startPhone(app: HTMLElement) {
   document.documentElement.classList.add('mb');
-  await loadMine().catch(() => {});
-  await tracker.load(mine.applied).catch(() => {});
-  syncApplied();
   tracker.onChange(() => { syncApplied(); mobile?.update(); });
-  C = P.companies.map(derive);
   const companyName = (id: string) => C.find((c) => c.id === id)?.name ?? id;
   const openCompany = (id: string) => mobile?.open(id);
   owner = createOwner({ companyName, selectCompany: openCompany, reloadPulse, uploadLabels: () => ai!.uploadLabels(), onChange: () => { render(); ownerTools(); }, openResearch: () => openResearch() });
   ai = createAI({ closeness, companyName, selectCompany: openCompany, onChange: () => render(), owner, tracker, onTracked: () => syncApplied(), openPrefs: (o) => prefs.open(o), openWork: (job) => work.open(job), sharedHiring });
   ai.setPageHashLookup((id) => C.find((c) => c.id === id)?.page?.hash);
-  await startIntel(() => mobile?.update()).catch(() => {});
+  await inTime(startIntel(() => mobile?.update()));
   setup = createSetup({ companies: () => C, profile: () => ai!.profile, updateProfile: (p) => ai!.updateProfile(p), mine, save, set: (patch) => { Object.assign(S, patch); render(); }, select: openCompany, openPrefs: (o) => prefs.open(o) });
   searches.menu.className = 'chip sm searches-btn'; // styled by mobile.css inside the phone shell
   // Opportunities, Applications, Stats, Focus and New jobs are the desktop's own modules (#149).
@@ -1173,6 +1187,7 @@ async function startPhone(app: HTMLElement) {
   app.prepend(apps.banner, focus.banner);
   askBtn.className = 'sg ask-float';
   app.append(apps.dialog, stats.dialog, focus.dialog, newJobs.dialog, ownerDialogs, askBtn, ...personalDialogs());
+  drawn = true;
   apps.init().catch(() => {});
   focus.init().catch(() => {});
   await owner.init().catch(() => {});

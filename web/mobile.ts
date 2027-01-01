@@ -15,7 +15,7 @@ import { eligibility, textLabel } from './filters.ts';
 import { whereTally, whereControl, whereNote } from './where.ts';
 import { isRemoteRole, officeOnly, applyControl, jobFrom } from './jobui.ts';
 import { CATEGORIES, categoriesOf } from './categories.ts';
-import { postedLabel, PLATFORM as JOB_SYSTEMS, customizeResume, CUSTOMIZE_TIP } from './jobui.ts';
+import { postedLabel, PLATFORM as JOB_SYSTEMS, customizeResume, customizeTip } from './jobui.ts';
 import { AREAS, LEGACY_TABS, loadPrefs, savePrefs, viewFor, areaOf } from './nav.ts';
 import { durText } from './tracker.ts';
 import { openReport, reportsAllowed } from './report.ts';
@@ -49,7 +49,7 @@ export interface MobileContext {
   owner: ReturnType<typeof createOwner>;
   tracker: Tracker;
   setApplied: (job: Job, on: boolean) => void;
-  isHidden?: (job: Job) => boolean;
+  isHidden?: (job: Job & { companies?: string[] | null }) => boolean;
   unhide: (job: Job) => void;
   intel?: Intel | null;
   /** The note that you met this hiring system at another employer before (#330). */
@@ -167,7 +167,7 @@ export async function startMobile(ctx: MobileContext) {
   const pick = (view: string) => { U[areaOf(view) === 'opportunities' ? 'opp' : 'intel'] = view; prefs.pick[areaOf(view)] = view; savePrefs(prefs); update(); };
   const M = { sort: 'best', scored: false, newOnly: false, hideApplied: false, showHidden: false, lim: 40 };
   const PS = { remoteOnly: true, roleCat: 'all', lim: 25, showClosed: false, showReported: false };
-  const isHidden = (job: Job) => !!ctx.isHidden?.(job);
+  const isHidden = (job: Job & { companies?: string[] | null }) => !!ctx.isHidden?.(job);
   const activeFilters = () => (Object.keys(FILTERS) as (keyof Filters)[]).filter((k) => k !== 'sort' && S[k] !== FILTERS[k]);
   const clearFilters = () => { Object.assign(S, FILTERS, { sort: S.sort }); U.lim = 80; update(); };
 
@@ -441,14 +441,17 @@ export async function startMobile(ctx: MobileContext) {
     let scoredN = 0;
     // Worldwide first: the same Where filter as every other list (where.ts).
     const where = whereTally(profile());
-    for (const p of cand) {
+    // The employer list leaves out the ones you hid; Show hidden brings their roles back too (#362).
+    const isAway = (id: string) => !!ctx.tracker?.data.away[id], had = new Set(cand);
+    const listed = M.showHidden ? [...cand, ...(ai.data.candidates ?? []).filter((p) => !had.has(p) && p.companies.some(isAway))] : cand;
+    for (const p of listed) {
       const e = eligOf(p);
       const fit = ai.fitOf(p.id);
       if (fit) scoredN++;
       if (!where.keep({ label: ai.labelOf(p.id), location: p.location, workplace: p.workplace, limit: p.limit })) continue;
       if (M.scored && !fit) continue;
       if (M.hideApplied && mine.applied[p.id]) continue;
-      if (!M.showHidden && (mine.hidden[p.id] || isHidden({ id: p.id }))) continue;
+      if (!M.showHidden && (mine.hidden[p.id] || isHidden({ id: p.id, companies: p.companies }))) continue;
       if (M.newOnly && !isNew(p)) continue;
       rows.push({ p, e, fit });
     }
@@ -502,7 +505,7 @@ export async function startMobile(ctx: MobileContext) {
       compact ? null : (e.l.scope === 'unclear' ? h('span', { class: 'eb maybe' + src }, 'Verify before applying') : null));
   }
   function jobCard({ p, e, fit }: Row, isNew: boolean) {
-    const ap = !!mine.applied[p.id], hid = !!mine.hidden[p.id] || isHidden({ id: p.id });
+    const ap = !!mine.applied[p.id], gone = p.companies.filter((id) => ctx.tracker?.data.away[id]), hid = !!mine.hidden[p.id] || isHidden({ id: p.id, companies: p.companies });
     const cats = (p._cats ??= categoriesOf(p.title)).slice(0, 2).map((i) => CATEGORIES[i].label);
     const type = /\bcontract(or)?\b/i.test(p.title) ? 'Contract' : /\bpart[- ]time\b/i.test(p.title) ? 'Part-time' : /\bfreelanc/i.test(p.title) ? 'Freelance' : null;
     const c = byId().get(p.companies[0]);
@@ -519,10 +522,10 @@ export async function startMobile(ctx: MobileContext) {
       h('div', { class: 'acts' },
         h('button', { class: 'ab', type: 'button', onclick: () => ai.openPosting(p.id) }, icon('doc'), 'Read'),
         ctx.tracker ? applyControl(jobFrom(p, { companyName: coName(p) }), { tracker: ctx.tracker, onChange: () => update(), cls: 'ab apply' }) : null,
-        h('button', { class: 'ab', type: 'button', title: CUSTOMIZE_TIP, onclick: () => customizeResume(jobFrom(p, { companyName: coName(p) })) }, 'Customize résumé'),
+        h('button', { class: 'ab', type: 'button', title: customizeTip(), onclick: () => customizeResume(jobFrom(p, { companyName: coName(p) })) }, 'Customize résumé'),
         h('span', { class: 'sp' }),
         h('button', { class: 'ab', type: 'button', 'aria-pressed': String(ap), 'aria-label': ap ? 'Applied' : 'Mark applied', onclick: () => { markApplied({ id: p.id, title: p.title, company: p.companies[0], companyName: coName(p), url: p.url ?? null, cats: p.cats ?? [] }, !ap); update(); } }, icon('check'), ap ? 'Applied' : h('span', { class: 'wide' }, 'Mark applied')),
-        h('button', { class: 'ab', type: 'button', 'aria-label': hid ? 'Unhide' : 'Hide', 'aria-pressed': String(hid), onclick: () => { if (isHidden({ id: p.id })) { ctx.unhide({ id: p.id }); delete mine.hidden[p.id]; save(); } else toggle(mine.hidden, p.id); update(); } }, icon(hid ? 'eye' : 'hide'))),
+        h('button', { class: 'ab', type: 'button', 'aria-label': gone.length ? 'Unhide employer' : hid ? 'Unhide' : 'Hide', 'aria-pressed': String(hid), onclick: () => { if (gone.length) for (const id of gone) ctx.tracker.setAway(id, false); else if (isHidden({ id: p.id })) { ctx.unhide({ id: p.id }); delete mine.hidden[p.id]; save(); } else toggle(mine.hidden, p.id); update(); } }, icon(hid ? 'eye' : 'hide'))),
       ctx.tracker ? trackRow(jobFrom(p, { companyName: coName(p) }), ap) : null);
   }
 
@@ -788,7 +791,7 @@ export async function startMobile(ctx: MobileContext) {
         j.state === 'closed' ? null : h('span', { class: 'ra' },
           j.id ? h('button', { class: 'ab sm', type: 'button', title: 'Read the full posting', 'aria-label': 'Read', onclick: () => ai.openPosting(j.id) }, icon('doc')) : null,
           ctx.tracker && !ap ? saveIcon(jobFrom(j, { company: c.id, companyName: c.name })) : null,
-          h('button', { class: 'ab sm', type: 'button', title: CUSTOMIZE_TIP, onclick: () => customizeResume(jobFrom(j, { company: c.id, companyName: c.name })) }, 'Customize résumé'),
+          h('button', { class: 'ab sm', type: 'button', title: customizeTip(), onclick: () => customizeResume(jobFrom(j, { company: c.id, companyName: c.name })) }, 'Customize résumé'),
           h('button', { class: 'ab sm', type: 'button', 'aria-pressed': String(ap), 'aria-label': ap ? 'Applied' : 'Mark applied', onclick: () => { markApplied({ id: j.id ?? null, title: j.title, company: c.id, companyName: c.name, url: j.url, cats: j.cats ?? [] }, !ap); renderProfile(); } }, icon('check'), ap ? 'Applied' : null),
           hid ? h('button', { class: 'ab sm', type: 'button', title: 'You reported or hid this role. Show it again in this browser; a GitHub issue stays open.', onclick: () => { ctx.unhide({ id: j.id ?? null, url: j.url }); renderProfile(); } }, 'Show again') : null)));
   }

@@ -65,7 +65,9 @@ test('old board reads become one a day, and the history says the same; page text
 
   // Not when much failed, nor when everything is to be kept.
   const all = await rows();
-  assert.equal(await prune(db, { runId: id, stats: { ...good, board_errors: 3 }, ...keep }), null);
+  const said: string[] = [];
+  assert.equal(await prune(db, { runId: id, stats: { ...good, board_errors: 3 }, ...keep, log: (m) => { said.push(m); } }), null);
+  assert.match(said.join(), /not deleted: 3 of/, 'and the scan log says why');
   assert.equal(await prune(db, { runId: id, stats: { ...good, boards: 0 }, ...keep }), null);
   assert.equal(await prune(db, { runId: id, stats: good, rawDays: 0, pageTextDays: 0 }), null);
   // Out of time: nothing is marked as done, so the next scan goes on.

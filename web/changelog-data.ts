@@ -8,6 +8,22 @@ export type Kind = keyof typeof KINDS;
 export interface Release { version: string; date: string; title: string; items: [kind: Kind, text: string][] }
 
 export const CHANGES: Release[] = [
+  { version: '1.8.1', date: '2027-01-01', title: 'You are asked first, and it all loads faster', items: [
+    ['better', 'No paid AI run starts when you open the page. You see the cost first, and can turn on small automatic runs in ✦ AI settings. When the price of a model is not known, Borderless says so and always asks.'],
+    ['better', 'Customize résumé first shows which résumés it sends, to which AI service and for about how much. Nothing goes until you press the button.'],
+    ['better', 'The first visit loads faster: the app comes in a few files instead of 78, and your browser keeps them until they change. Company pages and their history open faster too.'],
+    ['better', 'An AI key is never saved on your device in plain text. Where the browser cannot encrypt it, it is kept for the tab only, and the settings say why. Keys of every supported AI service are cut out of error messages.'],
+    ['better', 'Backups keep your AI service, models and prices, never those keys. Restoring merges watchlist marks and interview preps one by one, and no longer loses a Claude key the file holds.'],
+    ['better', 'A check of an employer’s own pages counts as high confidence for 90 days, then as medium.'],
+    ['fixed', 'An employer you hide is hidden in every list, including roles read from careers pages and postings shared by two employers.'],
+    ['fixed', 'The app opens on the right company for your own stack, watchlist and hidden employers.'],
+    ['fixed', 'The ATS score of your main résumé is measured the same way as the new one, so the difference is real.'],
+    ['fixed', 'Roles marked “in-person” count as office work, and a limit to Indiana no longer fits someone in India.'],
+    ['fixed', 'Start over in ✦ Ask no longer mixes the old answer into the new conversation.'],
+    ['fixed', 'Adding documents in two tabs at once keeps both.'],
+    ['fixed', 'The company count is right again: 2,797 employers listed.'],
+    ['fixed', 'iPhone app: saved roles keep their name after they close and can be removed, office and hybrid roles are no longer listed as remote, and evidence is told in words, not a percentage.'],
+  ] },
   { version: '1.8.0', date: '2027-01-01', title: 'Cover letters, your career profile, and goals', items: [
     ['new', 'Cover letters: build one from your résumés, your earlier letters and the posting, then change it by hand and download it as Word or PDF. It works without AI too.'],
     ['new', 'Career profile: in Intelligence, your skills by kind and what your own applications say so far, with facts, patterns and guesses kept apart.'],

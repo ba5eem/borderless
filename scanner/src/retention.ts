@@ -39,7 +39,10 @@ const back = (day: Day, days: number): Day | null => (days ? new Date(Date.parse
  */
 export async function prune(pool: Pool, { runId, stats, rawDays, pageTextDays, log = () => {}, budgetMs = 120_000 }: PruneOptions): Promise<Pruned | null> {
   if (!rawDays && !pageTextDays) return null;
-  if (!stats.boards || stats.board_errors > stats.boards * MAX_FAILED) return null;
+  if (!stats.boards || stats.board_errors > stats.boards * MAX_FAILED) {
+    log(`  old rows were not deleted: ${stats.board_errors} of ${stats.boards} boards failed, more than ${MAX_FAILED * 100}%`);
+    return null;
+  }
   if ((await pool.query(`SELECT 1 FROM scan_runs WHERE day = $1 AND stats ? 'pruned' LIMIT 1`, [stats.day])).rows.length) return null;
   const until = Date.now() + budgetMs;
   const raw = back(stats.day, rawDays), text = back(stats.day, pageTextDays);

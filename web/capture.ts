@@ -5,6 +5,7 @@
 // issue is filed, and can add your own.
 
 import type { PickRect } from './picker.ts';
+import { newId } from './browser-safe.ts';
 
 export const MAX_PICTURES = 4;
 export const MAX_W = 1600;
@@ -60,7 +61,7 @@ export async function fromFile(file: File): Promise<string> {
  * null if you said no. Throws, with what to do, if something other than this tab was shared.
  */
 export async function startCapture(): Promise<Camera | null> {
-  const media = navigator.mediaDevices as CaptureMedia, handle = `borderless-${crypto.randomUUID()}`;
+  const media = navigator.mediaDevices as CaptureMedia, handle = `borderless-${newId()}`;
   media.setCaptureHandleConfig({ handle, permittedOrigins: [location.origin] });
   let stream: MediaStream;
   try {

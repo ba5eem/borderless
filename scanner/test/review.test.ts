@@ -355,9 +355,12 @@ test('a check cut off by a restart is made again; one that is running is left al
 });
 
 test('the finished checks kept for the admin page are limited (#347)', { skip }, async () => {
-  const a = createAdmin(db, { seed: () => seed, jobBoards: () => jobBoards, maxChecks: 1, sync: async () => {}, log: () => {}, scan: async () => ({}), discover: async () => ({ boards: [], page: null, guesses: [], errors: [] }) });
+  let open = () => {};
+  const gate = new Promise<void>((ok) => { open = ok; }); // both checks run until it opens
+  const a = createAdmin(db, { seed: () => seed, jobBoards: () => jobBoards, maxChecks: 1, sync: async () => {}, log: () => {}, scan: async () => ({}), discover: async () => { await gate; return { boards: [], page: null, guesses: [], errors: [] }; } });
   const one = await a.recheck('acme'), two = await a.recheck('beta');
   assert.deepEqual(Object.keys((await a.overview()).checks), ['acme', 'beta'], 'a running one is never dropped');
+  open();
   await one.done; await two.done;
   await (await a.recheck('acme')).done;
   assert.deepEqual(Object.keys((await a.overview()).checks), ['acme']);

@@ -174,7 +174,7 @@ Only the owner signs in; everything above stays public. Research (`web/research/
 | `RESEND_API_KEY` | A Resend key with sending access only |
 | `TRUST_PROXY=1` | When the reverse proxy runs on another machine or container, so the sign-in limits count each visitor and not the proxy. `deploy/docker/` sets it. Leave it out when visitors can reach the server directly. With a CDN before the proxy it is `2`: [deploy/README.md](../deploy/README.md) |
 | `COOKIE_SECURE=0` | Only to try sign-in over plain http on a host other than localhost |
-| `GITHUB_TOKEN` | Optional. A fine-grained GitHub token with **Issues: read and write** on this repository only. With it, **⚑ Report** on a job row files the issue from the server while the owner is signed in (`src/reports.ts`). Visitors, and the owner without a token, get a draft to read first and send from their own GitHub account. |
+| `GITHUB_TOKEN` | Optional. A fine-grained GitHub token with **Issues: read and write** on this repository only. With it, **⚑ Report** on a job row files the issue from the server while the owner is signed in (`src/reports.ts`). Without a token the owner gets a draft to read first and send from their own GitHub account. Visitors do not see the button. |
 | `SITE_URL` | This site's address, for the pictures in an issue. Without it an issue with pictures is refused. |
 | `GITHUB_REPO` | Where those issues go, `owner/name`, for both the server and the drafts (the app reads it from `/health`). Default `ba5eem/borderless`. |
 

@@ -12,6 +12,17 @@ import { h } from './dom.ts';
 
 const EVERY_MS = 10 * 60_000;
 
+/**
+ * Runs fn about every ms, each wait up to a fifth shorter or longer, so that tabs opened or
+ * reloaded together do not go on asking the server together (#347). → stop()
+ */
+export function repeat(fn: () => void, ms: number, random = Math.random): () => void {
+  let timer: ReturnType<typeof setTimeout>;
+  const next = () => { timer = setTimeout(() => { next(); fn(); }, ms * (0.8 + 0.4 * random())); };
+  next();
+  return () => clearTimeout(timer);
+}
+
 async function fetchBuild(): Promise<string | null> {
   try {
     const r = await fetch('/api/build', { cache: 'no-store' });
@@ -61,12 +72,12 @@ export function watchBuild({ reload, fetchFn = fetchBuild, doc = document, every
     const gone = (e: PerformanceEntry) => (e as PerformanceResourceTiming).responseStatus === 404 && /\/js\/[^/]+\.js$/.test(e.name);
     new PerformanceObserver((list) => { if (list.getEntries().some(gone)) check(); }).observe({ type: 'resource' });
   }
-  const timer = setInterval(() => { if (doc.visibilityState === 'visible') check(); }, every);
+  const stop = repeat(() => { if (doc.visibilityState === 'visible') check(); }, every);
   doc.addEventListener('visibilitychange', () => {
     if (doc.visibilityState !== 'visible') return;
     if (stale && safeToReload(doc)) return go();
     check({ returning: true });
   });
 
-  return { bar, get stale() { return stale; }, check, stop: () => clearInterval(timer) };
+  return { bar, get stale() { return stale; }, check, stop };
 }

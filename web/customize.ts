@@ -1,6 +1,7 @@
 // "Customize résumé" (#288): a résumé for one posting, made from all the résumés you have saved. It
-// runs only when you press the button. Claude (Sonnet, your own key) writes a draft; the ATS scanner that came with
-// Éleve scores the Word file, here in the browser; Claude gets the scanner's notes and tries again,
+// first says which résumés go to which AI service and for about how much, and sends them only when you
+// press the button there (#377). The AI writes a draft; the ATS scanner that came with
+// Éleve scores the Word file, here in the browser; the AI gets the scanner's notes and tries again,
 // at most three times, until the score is 90. The result is a file to check, download (Word or PDF) and send.
 //
 // Everything in it must already be in one of your résumés. Code checks that too, not only the prompt: a
@@ -13,10 +14,10 @@ import { h, usd, fmtDay } from './dom.ts';
 import { paperBox } from './paper.ts';
 import { jobKey } from './tracker.ts';
 import { matchSkills } from './workspace.ts';
-import { resumeDocx, resumeText, DOCX } from './resume-file.ts';
+import { resumeDocx, resumeText, textDocx, DOCX } from './resume-file.ts';
 import { toast } from './issue.ts';
 import { redact } from './redact.ts';
-import { aiName } from './llm/providers.ts';
+import { activeProvider, aiName, isClaude, modelFor, priceOf, sentTo } from './llm/providers.ts';
 import type { AtsAnswer, AtsAsk, AtsDigest } from './ats-worker.ts';
 import type { CareerStore } from './career.ts';
 import type { CustomResume, EarlierDraft, NamedText, PaidError } from './claude.ts';
@@ -88,6 +89,17 @@ export function undated(r: Pick<ResumeParts, 'education'>, texts: string[]): { i
   });
 }
 
+/**
+ * About what it will cost: one round, and all of them. null when the price of the model is not known.
+ * A round answers with about 5,000 tokens, thinking included, and a later one also reads the last
+ * draft. Counted without what a service saves on text it has read before, so it is rather too much.
+ */
+export function roughCost(ai: Pick<typeof import('./claude.ts'), 'estimate' | 'SONNET'>, sent: { resumes: NamedText[]; posting: string; track?: unknown[] }): { one: number; all: number } | null {
+  if (!isClaude() && !priceOf(modelFor(ai.SONNET))) return null;
+  const chars = 6000 + JSON.stringify(sent).length, one = ai.estimate(ai.SONNET, chars, 5000);
+  return { one, all: one + (ROUNDS - 1) * ai.estimate(ai.SONNET, chars + 8000, 5000) };
+}
+
 /** Takes out empty parts, what you have not done, and skills your résumé does not mention. → { resume, dropped } Pure. */
 export function onlyYours(r: Partial<ResumeParts>, original: string): { dropped: string[]; resume: ResumeParts } {
   const has = squash(original), dropped: string[] = [], t = (v: unknown) => String(v ?? '').trim(), list = (xs: string[] | null | undefined) => (xs ?? []).map(t).filter(Boolean);
@@ -135,12 +147,12 @@ export interface TailoredDraft {
   conflicts: string[];
   extra: string[];
 }
-/** before: what your main résumé scores. */
+/** before: what the words of your main résumé score, as the same kind of file. */
 export interface Tailored extends TailoredDraft { before: number | null; rounds: number; usd: number }
 export interface Step { step: 'read' | 'write' | 'score'; round?: number; score?: number | null; n?: number; of?: number }
 export interface FitOptions {
   write(earlier: EarlierDraft | null): Promise<CustomResume>;
-  score(x: Pick<AtsAsk, 'file' | 'text'>): Promise<AtsDigest>;
+  score(x: Pick<AtsAsk, 'file'>): Promise<AtsDigest>;
   texts: string[];
   posting: string;
   target?: number;
@@ -148,13 +160,13 @@ export interface FitOptions {
   onStep?: (step: Step) => void;
 }
 /**
- * The rounds. write(earlier) → { resume, missing, usd }; score({ file } | { text }) → { score, missing, notes }.
+ * The rounds. write(earlier) → { resume, missing, usd }; score({ file }) → { score, missing, notes }.
  * texts: your résumés, the main one first. → { resume, file, score, before, missing, conflicts, extra, dropped, rounds, usd }. The best draft wins: nothing
  * made up counts before the score. A later round that fails leaves the earlier draft standing.
  */
 export async function fit({ write, score, texts, posting, target = TARGET, rounds = ROUNDS, onStep = () => {} }: FitOptions): Promise<Tailored> {
-  const scan = async (x: Pick<AtsAsk, 'file' | 'text'>): Promise<AtsDigest> => { try { return await score(x); } catch (err) { console.warn('ATS scan:', err); return { score: null, missing: [], notes: [] }; } };
-  const original = texts.join('\n\n'), before = (await scan({ text: texts[0] })).score;
+  const scan = async (x: Pick<AtsAsk, 'file'>): Promise<AtsDigest> => { try { return await score(x); } catch (err) { console.warn('ATS scan:', err); return { score: null, missing: [], notes: [] }; } };
+  const original = texts.join('\n\n'), before = (await scan({ file: textDocx(texts[0]) })).score; // as a Word file too: the same scan on both sides (#366)
   let best: TailoredDraft | null = null, last: TailoredDraft | null = null, spent = 0, n = 0;
   const better = (a: TailoredDraft, b: TailoredDraft | null) => !b || a.extra.length < b.extra.length || (a.extra.length === b.extra.length && (a.score ?? -1) > (b.score ?? -1));
   while (n < rounds) {
@@ -252,7 +264,7 @@ export function createCustomize(ctx: CustomizeContext) {
     if (!dialog.open) dialog.showModal();
     if (S.state === 'loading' || S.state === 'error' || S.state === 'need') await prepare(S);
   }
-  /** Finds the posting and your résumés; starts at once when nothing is missing and nothing was made before. */
+  /** Finds the posting and your résumés, then shows the one made before, or asks. Nothing is sent from here (#377). */
   async function prepare(S: Work) {
     S.state = 'loading'; render(S);
     await Promise.all([ctx.docs.load(), ctx.career.load()]);
@@ -267,8 +279,14 @@ export function createCustomize(ctx: CustomizeContext) {
     const made = ctx.docs.list('resume').find((d) => d.forJob === S.key);
     if (made) { S.state = 'made'; S.doc = made; return render(S); }
     if (S.state !== 'loading') return;
-    if (!ctx.getKey() || !hasSource() || !S.posting.trim()) { S.state = 'need'; return render(S); }
-    start(S);
+    S.state = 'need'; render(S);
+  }
+  /** What goes to the AI, as the résumés are ticked now. */
+  function toSend(S: Work) {
+    const { use, unread } = ctx.docs.sources(), { resumes, left } = gather(use), told = confirmedText(ctx.career.data);
+    const all = told ? [...resumes, { name: CONFIRMED, text: told }] : resumes;
+    const track = recordFor(trackRecord(ctx.tracker.data.jobs, ctx.docs.get), all.map((x) => x.text), S.job.title);
+    return { resumes: all, track, left, scans: ctx.docs.canRead() ? unread : [] };
   }
 
   /** Is there a résumé to work from: one with its text, or a PDF Claude can read first? */
@@ -293,7 +311,7 @@ export function createCustomize(ctx: CustomizeContext) {
   async function start(S: Work) {
     const key = ctx.getKey();
     if (!hasSource() || !key || S.state === 'running') return;
-    Object.assign(S, { state: 'running', step: { step: 'write', round: 1 }, error: '', ctl: new AbortController() });
+    Object.assign(S, { state: 'running', useOpen: undefined, step: { step: 'write', round: 1 }, error: '', ctl: new AbortController() });
     render(S);
     const claude = await import('./claude.ts').catch(() => null);
     try {
@@ -342,11 +360,13 @@ export function createCustomize(ctx: CustomizeContext) {
 
   // ---------- view ----------
   const button = (text: string, onclick: () => unknown, cls = 'sg') => h('button', { class: cls, type: 'button', onclick }, text);
-  const again = (S: Work, text = 'Make a new one') => button(text, () => start(S));
+  /** Back to the step that says what is sent: making another one sends them again (#377). */
+  const ask = (S: Work) => { S.state = 'need'; S.useOpen = undefined; render(S); dialog.querySelector<HTMLElement>('.cz-sends')?.focus(); };
+  const again = (S: Work, text = 'Make a new one') => button(text, () => ask(S));
   function scoreLine(R: { score: number | null; before?: number | null }) {
     if (R.score === null) return h('p', { class: 'mut' }, 'The ATS scanner could not score this one.');
     return h('div', { class: 'cz-score' }, h('b', { class: `cz-n${R.score >= TARGET ? ' good' : ''}` }, String(R.score)), h('div', null, h('strong', null, 'ATS score out of 100'),
-      h('p', { class: 'mut hint' }, `${R.before === null || R.before === undefined ? '' : `Your main résumé scores ${R.before} for this posting. `}It is this scanner’s estimate of how a hiring system reads the file against the posting, not a promise from any employer.`)));
+      h('p', { class: 'mut hint' }, `${R.before === null || R.before === undefined ? '' : `The words of your main résumé score ${R.before} for this posting, put in a Word file the same way. `}It is this scanner’s estimate of how a hiring system reads the file against the posting, not a promise from any employer.`)));
   }
   /** The main résumé: the one for your name, contact details and anything the others disagree on. */
   function basePick(S: Work) {
@@ -361,9 +381,27 @@ export function createCustomize(ctx: CustomizeContext) {
   function usePick(S: Work) {
     const own = ctx.docs.list('resume').filter((d) => !d.forJob), { use, unread, left } = ctx.docs.sources();
     if (own.length < 2) return null;
-    return h('details', { class: 'cz-use', open: !!S.useOpen, ontoggle: (e: Event & { target: HTMLDetailsElement }) => { S.useOpen = e.target.open; } }, h('summary', null, `Using ${use.length + unread.length} of your ${own.length} résumés`),
+    return h('details', { class: 'cz-use', open: S.useOpen ?? (S.state === 'need' || S.state === 'error'), ontoggle: (e: Event & { target: HTMLDetailsElement }) => { S.useOpen = e.target.open; } }, h('summary', null, `Using ${use.length + unread.length} of your ${own.length} résumés`),
       h('ul', null, own.map((d) => h('li', null, h('label', null, h('input', { type: 'checkbox', checked: !d.off, onchange: async (e: Event & { target: HTMLInputElement }) => { await ctx.docs.setUse(d.id, e.target.checked); render(S); } }), ' ', d.name),
         d.off || d.text ? null : h('span', { class: 'mut' }, left.includes(d) ? ' · no text yet, so not used: add it in 📄 Résumés & letters' : ' · a PDF with no words in it (a scan?): ' + (ctx.docs.canRead() ? 'Claude reads it first, once' : 'only a Claude key can read it, so add its text in 📄 Résumés & letters'))))));
+  }
+  /** Before anything goes: which résumés, to whom, and about what it costs (#377). */
+  function sendsBox(S: Work): Kid {
+    const { resumes, track, left, scans } = toSend(S), { local } = activeProvider(), names = resumes.map((x) => x.name).filter((n) => n !== CONFIRMED);
+    if (!names.length && !scans.length) return null;
+    const also = ['the posting', resumes.length > names.length ? 'what you confirmed in your career profile' : '', track.length ? 'how often their lines were followed by an interview (counts only)' : ''].filter(Boolean);
+    return h('div', { class: 'cz-need cz-sends', role: 'group', 'aria-label': 'What is sent', tabindex: '-1' },
+      names.length ? h('p', null, h('strong', null, local ? `${aiName()} reads these on your own computer: ` : `Sent to ${sentTo()} with your own key: `), names.join(', '), `. With ${also.join(also.length > 2 ? ', ' : ' and ')}.`) : null,
+      scans.length ? h('p', null, h('strong', null, 'Sent to Anthropic with your Claude key, to be read first: '), scans.map((d) => d.name).join(', '), `. No words could be read from ${scans.length === 1 ? 'this PDF' : 'these PDFs'} here; reading one costs well under a cent, once.`, names.length ? null : ` Its text and the posting then go to ${local ? aiName() + ' on your own computer' : sentTo()}.`) : null,
+      left.length ? h('p', { class: 'mut' }, `Too much to send at once, so left out: ${left.join(', ')}.`) : null,
+      h('p', { class: 'mut hint' }, 'Nothing is sent until you press the button, and nothing of it goes to Borderless. ', h('span', { class: 'cz-est' })));
+  }
+  /** Fills in the expected cost; the prices come with the AI code. */
+  async function price(S: Work) {
+    const ai = await import('./claude.ts').catch(() => null), el = dialog.querySelector('.cz-est');
+    if (!ai || !el || shown !== S) return;
+    const { resumes, track } = toSend(S), c = roughCost(ai, { resumes, track, posting: S.posting.slice(0, 60_000) });
+    el.textContent = activeProvider().local ? 'It costs nothing: the model runs on your computer.' : c ? `A rough estimate: ${usd(c.one)} for one round, ${usd(c.all)} if it takes all three.` : 'What it costs is not known: this model has no price in ✦ AI settings.';
   }
   const fromLine = (S: Work) => (S.from ? h('p', { class: 'mut' }, ((own) => (own.length === 1 ? `Made from ${own[0]}` : `Made from ${own.length} different résumés of yours`))(S.from.filter((n) => n !== CONFIRMED)), S.from.includes(CONFIRMED) ? ' and what you confirmed here.' : '.', S.left!.length ? ` Not used, because ${S.left!.length === 1 ? 'it' : 'they'} could not be read or did not fit: ${S.left!.join(', ')}.` : '') : null);
   /** The résumé as its page, to read and to change by hand; a change is scored again, which is free. */
@@ -400,7 +438,7 @@ export function createCustomize(ctx: CustomizeContext) {
           h('button', { class: `sg sm${a && !a.have ? ' on' : ''}`, type: 'button', 'data-ask': name, 'aria-pressed': String(!!a && !a.have), onclick: () => answer(name, false) }, 'No'))),
         a?.have ? h('input', { class: 'inp', type: 'text', maxlength: 600, value: a.where ?? '', 'data-where': name, 'aria-label': `Where you did it, and what: ${name}`, placeholder: 'Which job, and what did you do with it? Without this it only goes in the skills list.',
           onchange: async (e: Event & { target: HTMLInputElement }) => { await ctx.career.setSkill(a.name, { have: true, where: e.target.value }); S.told = true; } }) : null))),
-      rows.some((r) => r.a?.have) && S.posting.trim() && ctx.getKey() && hasSource() ? h('div', { class: 'row' }, button('Make it again with these', () => start(S), S.told ? 'sg on' : 'sg')) : left ? null : h('p', { class: 'mut hint' }, 'Nothing here to add, then. The score says how the file matches the posting, not whether you should apply.'));
+      rows.some((r) => r.a?.have) && S.posting.trim() && ctx.getKey() && hasSource() ? h('div', { class: 'row' }, button('Make it again with these', () => ask(S), S.told ? 'sg on' : 'sg')) : left ? null : h('p', { class: 'mut hint' }, 'Nothing here to add, then. The score says how the file matches the posting, not whether you should apply.'));
   }
   /** Training or a degree with no year: many forms and scanners ask for one (#331). */
   function years(S: Work): Kid {
@@ -447,19 +485,20 @@ export function createCustomize(ctx: CustomizeContext) {
       ];
     }
     const has = hasSource(), key = ctx.getKey();
-    const paste = h('textarea', { class: 'inp', id: 'cz-post', rows: '8', placeholder: 'Paste the job description here', oninput: () => { S.posting = paste.value; go.disabled = !ready(); } });
+    const paste = h('textarea', { class: 'inp', id: 'cz-post', rows: '8', placeholder: 'Paste the job description here', oninput: () => { S.posting = paste.value; go.disabled = !ready(); price(S); } });
     paste.value = S.posting;
     const ready = () => !!(key && has && S.posting.trim());
     const go = button('Customize my résumé', () => start(S), 'sg on');
     go.disabled = !ready();
+    if (key && has) price(S);
     return [
       S.error ? h('p', { class: 'err', role: 'alert' }, S.error) : null,
-      h('p', null, aiName() + ' reads all your saved résumés and writes one for this posting from what fits best, using only what they already say. An ATS scanner scores the file, and the AI improves it, up to three rounds, aiming for 90. You get it as Word or PDF, to check and send.'),
+      h('p', null, aiName() + ' reads the résumés you choose and writes one for this posting from what fits best, using only what they already say. An ATS scanner scores the file, and the AI improves it, up to three rounds, aiming for 90. You get it as Word or PDF, to check and send.'),
       key ? null : h('div', { class: 'cz-need' }, h('p', null, h('strong', null, 'It needs your own AI key. '), 'The key stays in this browser. Your résumés and the posting go to the AI service you choose (Anthropic for Claude), not to Borderless.'), button('Add your AI key', () => { close(); ctx.openKey(); })),
       has ? null : h('div', { class: 'cz-need' }, h('p', null, h('strong', null, 'It needs a résumé of yours. '), ctx.docs.sources().left.length ? 'The one you added has no text yet: open it and press “Add its text”.' : 'Add the ones you have, as PDF, Word or text. The more you add, the more there is to choose from.'), button('📄 Résumés & letters', () => { close(); ctx.docs.open(); })),
-      basePick(S), usePick(S),
+      basePick(S), usePick(S), key ? sendsBox(S) : null,
       h('label', { class: 'fld', for: 'cz-post' }, h('span', { class: 'lbl' }, 'The job description'), paste),
-      h('div', { class: 'row' }, go, h('span', { class: 'mut hint' }, 'Uses Sonnet with your key, usually well under half a dollar.')),
+      h('div', { class: 'row' }, go, S.doc ? button('Back to the one you made', () => { S.state = S.R ? 'ready' : 'made'; S.error = ''; render(S); }) : null),
     ];
   }
   /** Draws the box, unless it now shows another job. */

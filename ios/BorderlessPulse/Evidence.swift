@@ -20,7 +20,7 @@ struct Evidence: Equatable {
         "requires_verification": ("Worldwide hiring not confirmed", "Unconfirmed"),
     ]
     private static let confidenceNotes = [
-        "medium": "Medium confidence: a profile of this company updated in 2024 or later. Borderless has not read the careers page itself.",
+        "medium": "Medium confidence: a profile of this company updated in 2024 or later, or a check of its own pages more than 90 days old.",
         "low": "Low confidence: a profile of this company last updated before 2024, a company page not yet read, or a regional list.",
         "unverified": "Unverified: only a general list of remote companies names it. Nothing about this company in particular says where it hires.",
     ]

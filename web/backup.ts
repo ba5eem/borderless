@@ -6,6 +6,7 @@
 // restore as they are and the tracker maps them on the next load (tracker.ts mapEvents).
 // Version 2 adds nothing a version 1 reader would trip on.
 
+import type { LlmChoice, LlmService } from './store.ts';
 import type { TrackerData, Usage } from './types.ts';
 
 export const FORMAT = 'borderless-backup';
@@ -13,7 +14,7 @@ export const VERSION = 2;
 export type StoreName = 'kv' | 'labels' | 'fits' | 'pages';
 export const STORES: StoreName[] = ['kv', 'labels', 'fits', 'pages'];
 /** Never in a backup and never taken from one: this browser's own key, tokens, the db generation. */
-export const NOT_IN_BACKUP: string[] = ['vaultKey', 'researchTokens', 'dbGeneration', 'llm'];
+export const NOT_IN_BACKUP: string[] = ['vaultKey', 'researchTokens', 'dbGeneration'];
 
 // Everything here reads saved data that may be damaged, so an object's values are `any` until checked.
 type Obj = Record<string, any>;
@@ -22,6 +23,37 @@ export type StoreDump = { [S in StoreName]?: Obj };
 export interface BackupFile extends StoreDump { format?: string; version?: number; exportedAt?: string }
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
 const n = (o: unknown) => (isObj(o) ? Object.values(o).filter(Boolean).length : 0);
+
+/**
+ * The AI service you chose, with its models and the prices you typed, and no key, sealed or not
+ * (#395). Only the fields named here go in a backup or come out of one.
+ */
+export function withoutKeys(llm: unknown): LlmChoice {
+  const x = isObj(llm) ? llm : {}, services: LlmChoice['services'] = {};
+  for (const [id, s] of Object.entries(isObj(x.services) ? x.services : {})) {
+    if (!isObj(s)) continue;
+    const out: LlmService = {};
+    for (const size of ['fast', 'strong'] as const) if (typeof s[size] === 'string') out[size] = s[size];
+    if (isObj(s.prices)) out.prices = s.prices;
+    services[id as keyof typeof services] = out;
+  }
+  return { provider: x.provider, services };
+}
+/** That choice, with the sealed keys this browser already has. */
+export function withKeysOf(llm: LlmChoice, cur: unknown): LlmChoice {
+  const services = { ...llm.services };
+  for (const [id, s] of Object.entries(isObj(cur) && isObj(cur.services) ? cur.services : {})) {
+    const k = id as keyof typeof services;
+    if (isObj(s) && s.sealed) services[k] = { ...services[k], sealed: s.sealed };
+  }
+  return { ...llm, services };
+}
+
+/** The `docfile:` keys of files no document names (#381). None when the list itself cannot be read. */
+export function looseFiles(documents: unknown, keys: string[]): string[] {
+  if (documents !== undefined && !isObj(documents)) return [];
+  return keys.filter((k) => k.startsWith('docfile:') && !Object.hasOwn(documents ?? {}, k.slice(8)));
+}
 
 /** What a set of stores holds, by category, for the summary and the restore preview. */
 export function summarize(d: StoreDump | null | undefined): [key: string, label: string, count: number][] {
@@ -32,6 +64,7 @@ export function summarize(d: StoreDump | null | undefined): [key: string, label:
   return [
     ['watch', 'Watchlist', n(mine.watch)],
     ['notes', 'Notes on companies', isObj(mine.notes) ? Object.values(mine.notes).filter((x) => String(x ?? '').trim()).length : 0],
+    ['watchlist', 'Employers you marked read', n(kv.watchlist?.marks)],
     ['hidden', 'Roles you hid', n(mine.hidden)],
     ['away', 'Employers you hid', n(T.away)],
     ['limits', 'Application limits', n(T.limits)],
@@ -40,8 +73,10 @@ export function summarize(d: StoreDump | null | undefined): [key: string, label:
     ['saved', 'Saved roles', count((r) => r.savedAt && !r.appliedAt)],
     ['followUps', 'Follow-up reminders', count((r) => r.followUp)],
     ['documents', 'Résumés and cover letters', n(kv.documents)],
+    ['files', 'Their files (PDF, Word…)', Object.keys(kv).filter((k) => k.startsWith('docfile:')).length],
     ['drafts', 'Unsaved edits to them', n(kv.workspace)],
     ['career', 'Skills and facts you confirmed', n(kv.career?.skills) + n(kv.career?.facts)],
+    ['interviewPrep', 'Interview preps', n(kv.interviewPrep)],
     ['appNotes', 'Notes on applications', count((r) => r.note)],
     ['roles', 'Roles opened or tracked', jobs.length],
     ['reported', 'Roles you reported or hid', count((r) => r.reported || r.hiddenAt)],
@@ -57,6 +92,7 @@ export function summarize(d: StoreDump | null | undefined): [key: string, label:
     ['newJobs', 'Roles in New jobs (this week)', Array.isArray(kv.newJobsRecent) ? kv.newJobsRecent.length : 0],
     ['results', 'Claude results (checks, scores, pages)', (['labels', 'fits', 'pages'] as const).reduce((s, k) => s + (isObj(d?.[k]) ? Object.keys(d[k]).length : 0), 0)],
     ['spend', 'Months of Claude spend', n(kv.spend)],
+    ['llm', 'AI service, models and prices', isObj(kv.llm) ? 1 : 0],
     ['key', 'Claude API key', settings.apiKey || settings.apiKeySealed ? 1 : 0],
   ];
 }
@@ -74,7 +110,7 @@ export function validateBackup(data: unknown): BackupCheck {
   else if (version > VERSION) errors.push('This backup was made by a newer Borderless. Reload the page to get the latest version, then try again.');
   for (const s of STORES) if (data[s] !== undefined && !isObj(data[s])) errors.push(`The “${s}” part of the file is damaged.`);
   const kv = isObj(data.kv) ? data.kv : {};
-  const shape: Record<string, (v: unknown) => boolean> = { mine: isObj, tracker: isObj, settings: isObj, profile: isObj, layout: isObj, layoutViews: isObj, savedSearches: isObj, setup: isObj, focus: isObj, spend: isObj, newJobsRecent: Array.isArray, applications: isObj, documents: isObj, workspace: isObj, career: isObj };
+  const shape: Record<string, (v: unknown) => boolean> = { mine: isObj, tracker: isObj, settings: isObj, profile: isObj, layout: isObj, layoutViews: isObj, savedSearches: isObj, setup: isObj, focus: isObj, spend: isObj, newJobsRecent: Array.isArray, applications: isObj, documents: isObj, workspace: isObj, career: isObj, watchlist: isObj, interviewPrep: isObj, llm: isObj };
   for (const [k, ok] of Object.entries(shape)) if (kv[k] !== undefined && kv[k] !== null && !ok(kv[k])) errors.push(`The saved “${k}” in the file is damaged.`);
   const T = isObj(kv.tracker) ? kv.tracker : null;
   if (T) {
@@ -89,7 +125,7 @@ export function validateBackup(data: unknown): BackupCheck {
   if (isObj(kv.mine)) for (const k of ['watch', 'notes', 'hidden', 'applied']) if (kv.mine[k] !== undefined && !isObj(kv.mine[k])) errors.push(`The saved ${k} list in the file is damaged.`);
   if (version === 1) warnings.push('Made by an earlier version: application history is brought up to date after the restore, with no dates made up.');
   const s = isObj(kv.settings) ? kv.settings : null;
-  if (s?.apiKey) warnings.push('The file holds a Claude API key. It is sealed in this browser when restored, never stored in plain text.');
+  if (s?.apiKey) warnings.push('The file holds a Claude API key. When restored it is encrypted in this browser, or kept for this tab only where the browser cannot encrypt, never stored in plain text.');
   else warnings.push('The file holds no Claude API key: the key and key setting in this browser stay as they are.');
   for (const k of NOT_IN_BACKUP) if (kv[k] !== undefined) warnings.push(`“${k}” in the file is ignored: it is never taken from a backup.`);
   return { ok: !errors.length, errors, warnings, version, exportedAt: typeof data.exportedAt === 'string' ? data.exportedAt : null };
@@ -130,7 +166,7 @@ export function mergeKv(local: Obj | null | undefined, incoming: Obj | null | un
   for (const [k, v] of Object.entries(incoming ?? {})) {
     if (NOT_IN_BACKUP.includes(k)) continue;
     const cur = local?.[k];
-    if (cur === undefined || cur === null) { out[k] = v; continue; }
+    if (cur === undefined || cur === null) { out[k] = k === 'llm' ? withoutKeys(v) : v; continue; }
     if (k === 'tracker' && isObj(cur) && isObj(v)) {
       const jobs = { ...(cur.jobs ?? {}) };
       let c = 0;
@@ -172,9 +208,26 @@ export function mergeKv(local: Obj | null | undefined, incoming: Obj | null | un
       if (c) conflicts.career = c;
       continue;
     }
+    // What you marked read (watchlist.ts): employer by employer, change by change (#363).
+    if (k === 'watchlist' && isObj(cur) && isObj(v)) {
+      out[k] = { ...v, ...cur };
+      for (const f of ['marks', 'dismissed']) {
+        const a = isObj(cur[f]) ? cur[f] : {}, b = isObj(v[f]) ? v[f] : {};
+        if (f === 'marks') { const c = Object.keys(b).filter((x) => x in a && JSON.stringify(a[x]) !== JSON.stringify(b[x])).length; if (c) conflicts.watchlist = c; }
+        out[k][f] = prefer === 'local' ? { ...b, ...a } : { ...a, ...b };
+      }
+      continue;
+    }
+    // The AI service you chose: service by service. The keys here stay, and none comes from the file (#395).
+    if (k === 'llm' && isObj(cur) && isObj(v)) {
+      const a = withoutKeys(cur), b = withoutKeys(v);
+      if (JSON.stringify(a) !== JSON.stringify(b)) conflicts.llm = 1;
+      out[k] = withKeysOf({ provider: pick(a.provider, b.provider), services: prefer === 'local' ? { ...b.services, ...a.services } : { ...a.services, ...b.services } }, cur);
+      continue;
+    }
     // Saved views (layout.ts), saved searches (searches.ts, #151), documents and their unsaved
-    // edits (#264, #267) merge by name or id.
-    if ((k === 'layoutViews' || k === 'savedSearches' || k === 'documents' || k === 'workspace') && isObj(cur) && isObj(v)) {
+    // edits (#264, #267), and interview preps (#363) merge by name or id.
+    if ((k === 'layoutViews' || k === 'savedSearches' || k === 'documents' || k === 'workspace' || k === 'interviewPrep') && isObj(cur) && isObj(v)) {
       const c = Object.keys(v).filter((x) => x in cur && JSON.stringify(cur[x]) !== JSON.stringify(v[x])).length;
       out[k] = prefer === 'local' ? { ...v, ...cur } : { ...cur, ...v };
       if (c) conflicts[k === 'layoutViews' ? 'views' : k] = c;
@@ -186,4 +239,4 @@ export function mergeKv(local: Obj | null | undefined, incoming: Obj | null | un
   return { kv: out, conflicts };
 }
 
-export const CONFLICT_LABEL: Record<string, string> = { applications: 'applications', watch: 'watchlist entries', notes: 'company notes', hidden: 'hidden roles', applied: 'applied marks', views: 'saved views', savedSearches: 'saved searches', documents: 'résumés and letters', workspace: 'unsaved edits', career: 'skills and facts', setup: 'first-visit setup', settings: 'settings', profile: 'profile', layout: 'layout', focus: 'Focus settings' };
+export const CONFLICT_LABEL: Record<string, string> = { applications: 'applications', watch: 'watchlist entries', notes: 'company notes', hidden: 'hidden roles', applied: 'applied marks', views: 'saved views', savedSearches: 'saved searches', documents: 'résumés and letters', workspace: 'unsaved edits', watchlist: 'employers marked read', interviewPrep: 'interview preps', llm: 'AI service', career: 'skills and facts', setup: 'first-visit setup', settings: 'settings', profile: 'profile', layout: 'layout', focus: 'Focus settings' };
