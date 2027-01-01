@@ -31,6 +31,7 @@
 import * as store from './store.ts';
 import { cleanSourceName, pruneExpiredJobs } from './sources.ts';
 import { newId } from './browser-safe.ts';
+import { mergeTracker } from './merged.ts';
 import type { AppAbout, ApplyLimit, CompanyLinks, Day, IsoTime, Job, JobEvent, JobRecord, OpenKind, Outcome, OutcomePick, RejectWhy, Reported, Seniority, TrackerData, Usage } from './types.ts';
 
 /** A tracker as saved data may hold it: any part may be missing. */
@@ -314,7 +315,7 @@ export function createTracker() {
   const tabId = Math.random().toString(36).slice(2);
   const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('borderless-tracker') : null;
   (channel as { unref?(): void } | null)?.unref?.(); // Node's, so a test can end
-  const adopt = (saved: SomeData): TrackerData => ({ jobs: Object.assign(Object.create(null), saved.jobs ?? {}), opens: Array.isArray(saved.opens) ? saved.opens : [], browse: saved.browse ?? {}, applyFix: saved.applyFix, usage: saved.usage, away: saved.away ?? {}, limits: saved.limits ?? {}, rev: saved.rev ?? 0, by: saved.by });
+  const adopt = (saved: SomeData): TrackerData => mergeTracker({ jobs: Object.assign(Object.create(null), saved.jobs ?? {}), opens: Array.isArray(saved.opens) ? saved.opens : [], browse: saved.browse ?? {}, applyFix: saved.applyFix, usage: saved.usage, away: saved.away ?? {}, limits: saved.limits ?? {}, rev: saved.rev ?? 0, by: saved.by });
   // Nothing is written before the saved history is read: an almost empty one would go over it (#394).
   let loading: Promise<void> | null = null;
   const flush = (): Promise<unknown> => {

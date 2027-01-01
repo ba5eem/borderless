@@ -32,6 +32,7 @@ import type { AI, BackTo } from './ai-ui.ts';
 import type { Intel, IntelView } from './intel.ts';
 import type { Area, Handoff } from './nav.ts';
 import type { Tracker } from './tracker.ts';
+import { currentId } from './merged.ts';
 import type { AppState, Company, Details, DetailPosting, Eligible, Filters, Fit, Job, JobFacts, Mine, OpenRole, PlacedJob, Profile, Pulse, WorldwideLabel } from './types.ts';
 
 /** What app.ts hands over: its data and state, and the desktop's own modules. */
@@ -934,7 +935,7 @@ export async function startMobile(ctx: MobileContext) {
   }
   function route() {
     let hash = '';
-    try { hash = decodeURIComponent(location.hash.slice(1)); } catch { hash = ''; }
+    try { hash = currentId(decodeURIComponent(location.hash.slice(1))); } catch { hash = ''; }
     // Links and the iOS app may still use the tabs from before the areas.
     if (LEGACY_TABS[hash]) {
       if (hash === 'matches') U.opp = 'matches';

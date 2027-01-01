@@ -13,6 +13,7 @@ import { startupEl, startupLine, STARTUP_LABEL, STARTUP_TIP } from './startup.ts
 import { h, safeUrl, ext, host, fmtDay } from './dom.ts';
 import { VERSION, RELEASED } from './version.js';
 import { watchBuild } from './build.ts';
+import { currentId, mergeMine } from './merged.ts';
 import { fetchPulse, keptPulse, markDrawn } from './pulse.ts';
 import { usLine, ABROAD_LABEL, ABROAD_TIP } from './uscitizen.ts';
 import * as store from './store.ts';
@@ -121,6 +122,7 @@ async function loadMine() {
     if (saved.notes && typeof saved.notes === 'object') mine.notes = dict({ ...saved.notes, ...mine.notes });
     if (saved.hidden && typeof saved.hidden === 'object') mine.hidden = dict({ ...saved.hidden, ...mine.hidden });
     if (Array.isArray(saved.stack)) mine.stack = saved.stack;
+    mergeMine(mine);
   }
   const profile = await store.get('kv', 'profile').catch(() => null);
   if (profile?.stack?.length) mine.stack = profile.stack;
@@ -1139,6 +1141,7 @@ async function start() {
   let fromHash = '';
   try { fromHash = decodeURIComponent(location.hash.slice(1)); } catch { fromHash = ''; }
   if (handoff?.sel) fromHash = handoff.sel;
+  fromHash = currentId(fromHash);
   S.sel = C.find((c) => c.id === fromHash)?.id ?? filtered()[0]?.id ?? null;
   picked = S.sel === fromHash;
   companyHere = !!handoff?.sel && areaOf(S.view) !== 'discover';

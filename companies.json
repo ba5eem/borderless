@@ -27,8 +27,8 @@
         "file": "data/us_citizen_research.csv",
         "checked_on": "2026-12-31",
         "rows": 3674,
-        "matched_listed_companies": 561,
-        "added_companies": 2829,
+        "matched_listed_companies": 566,
+        "added_companies": 2824,
         "rows_not_added": {
           "rejected": 86,
           "not_remote": 157,
@@ -47,22 +47,22 @@
     },
     "counts": {
       "csv_rows": 574,
-      "unique_companies": 3456,
+      "unique_companies": 3451,
       "duplicate_rows_merged": 5,
       "worldwide_status": {
-        "requires_verification": 1457,
+        "requires_verification": 1456,
         "likely_region_restricted": 1184,
-        "source_verified_worldwide": 815
+        "source_verified_worldwide": 811
       },
       "confidence": {
         "high": 1778,
-        "unverified": 1457,
-        "low": 183,
+        "unverified": 1456,
+        "low": 179,
         "medium": 38
       },
       "ats_or_platform": {
-        "company_hosted_page": 1961,
-        "unknown_not_yet_detected": 677,
+        "company_hosted_page": 1957,
+        "unknown_not_yet_detected": 676,
         "Greenhouse": 205,
         "Ashby": 161,
         "Y Combinator Work at a Startup": 80,
@@ -88,7 +88,7 @@
       },
       "data_quality_flags": {
         "no_careers_page_in_research": 454,
-        "worldwide_evidence_older_than_2024": 183,
+        "worldwide_evidence_older_than_2024": 179,
         "no_website_in_research": 161,
         "company_size_unknown": 26,
         "jobs_url_is_homepage_no_careers_page_found": 25,
@@ -148,6 +148,61 @@
         "Platform.sh"
       ],
       "reason": "Same company. Platform.sh rebranded as Upsun; the plain row uses an http:// legacy URL."
+    },
+    {
+      "canonical": "Bird (formerly MessageBird)",
+      "id": "messagebird",
+      "merged": [
+        "Bird (formerly MessageBird)"
+      ],
+      "merged_ids": [
+        "bird-formerly-messagebird"
+      ],
+      "reason": "Its old careers address leads to the same careers page as the newer entry's."
+    },
+    {
+      "canonical": "Recharge",
+      "id": "recharge-payments",
+      "merged": [
+        "Recharge"
+      ],
+      "merged_ids": [
+        "recharge"
+      ],
+      "reason": "Both entries gave the same careers page."
+    },
+    {
+      "canonical": "CARTO",
+      "id": "cartodb",
+      "merged": [
+        "CARTO"
+      ],
+      "merged_ids": [
+        "carto"
+      ],
+      "reason": "Its old careers address leads to the same careers page as the newer entry's. Both had the same job board (Pinpoint, carto)."
+    },
+    {
+      "canonical": "FileCloud (CodeLathe)",
+      "id": "codelathe",
+      "merged": [
+        "FileCloud (CodeLathe)"
+      ],
+      "merged_ids": [
+        "filecloud-codelathe"
+      ],
+      "reason": "Its old careers address leads to the same careers page as the newer entry's."
+    },
+    {
+      "canonical": "Xapo Bank",
+      "id": "xapo",
+      "merged": [
+        "Xapo Bank"
+      ],
+      "merged_ids": [
+        "xapo-bank"
+      ],
+      "reason": "Its old careers address leads to the same careers page as the newer entry's."
     }
   ],
   "related_entities_not_merged": [
@@ -38532,108 +38587,6 @@
       }
     },
     {
-      "id": "bird-formerly-messagebird",
-      "name": "Bird (formerly MessageBird)",
-      "aliases": [],
-      "website": "https://bird.com",
-      "additional_websites": [],
-      "industry": "communications APIs (CPaaS)",
-      "company_size": {
-        "raw": "Unknown",
-        "band": "unknown",
-        "other_reported_values": [],
-        "source": null,
-        "verified": false
-      },
-      "recognition": {
-        "label": null,
-        "source": null,
-        "verified": false
-      },
-      "remote_model": {
-        "value": "fully_remote",
-        "source": "Borderless US-citizen research"
-      },
-      "worldwide_hiring": {
-        "status": "likely_region_restricted",
-        "confidence": "high",
-        "basis": "Hires remotely in a few named countries only, checked against the company's own sources on 2026-12-17. Each role can still say otherwise; read the posting.",
-        "source_region": "restricted",
-        "location_restriction_notes": [],
-        "source_last_updated": "2026-12-17",
-        "evidence_checked_on": "2026-12-17",
-        "borderless_verified_on": "2026-12-17",
-        "evidence": [
-          {
-            "url": "https://bird.com/careers",
-            "source_name": "Borderless US-citizen research",
-            "source_type": "owner_research",
-            "region_text": "Hires remotely in a few named countries only",
-            "source_updated_at": "2026-12-17",
-            "claim": "Checked against the company's own sources: hires remotely in a few named countries only."
-          }
-        ]
-      },
-      "hires_us_citizens": {
-        "value": "Yes",
-        "source": "Borderless US-citizen research",
-        "verified": true
-      },
-      "careers": {
-        "careers_url": "https://bird.com/careers",
-        "other_jobs_urls": [],
-        "ats": {
-          "platform": null,
-          "kind": "company_hosted_page",
-          "detected_from": "jobs_url_domain"
-        },
-        "ats_warning": false
-      },
-      "tech_stack": {
-        "values": [],
-        "source": null,
-        "verified": false
-      },
-      "intelligence": {
-        "engineering_blog": null,
-        "financial_health": null,
-        "growth_potential": null,
-        "headcount_trend": null,
-        "compensation": null,
-        "benefits_notes": null,
-        "hiring_score": null,
-        "open_jobs_count": null,
-        "last_jobs_scan": null,
-        "engineering_culture_links": [],
-        "product_releases": [],
-        "news": []
-      },
-      "data_quality_flags": [],
-      "source_records": [
-        {
-          "source": "Borderless US-citizen research",
-          "file": "data/us_citizen_research.csv",
-          "csv_line": 531
-        }
-      ],
-      "added_via": "us_citizen_research",
-      "us_citizen_research": {
-        "checked_on": "2026-12-17",
-        "source": "Borderless US-citizen research",
-        "csv_line": 531,
-        "status": "Verified",
-        "remote_scope": "Country-restricted",
-        "us_citizens_accepted": "Yes",
-        "us_citizen_abroad_ok": "Unknown",
-        "hiring_now": "currently hiring restricted",
-        "hq_country": "NL",
-        "industry": "communications APIs (CPaaS)",
-        "opportunity_score": 52.3,
-        "careers_url": "https://bird.com/careers",
-        "website": "https://bird.com"
-      }
-    },
-    {
       "id": "birdfeed-ai",
       "name": "Birdfeed AI",
       "aliases": [],
@@ -55184,27 +55137,31 @@
       }
     },
     {
-      "id": "carto",
+      "id": "cartodb",
       "name": "CARTO",
-      "aliases": [],
+      "aliases": [
+        "CartoDB"
+      ],
       "website": "https://carto.com",
-      "additional_websites": [],
+      "additional_websites": [
+        "https://cartodb.com"
+      ],
       "industry": "geospatial / location intelligence software",
       "company_size": {
-        "raw": "Unknown",
-        "band": "unknown",
+        "raw": "51-250",
+        "band": "51-250",
         "other_reported_values": [],
-        "source": null,
+        "source": "input_csv",
         "verified": false
       },
       "recognition": {
-        "label": null,
-        "source": null,
+        "label": "Less known",
+        "source": "input_csv",
         "verified": false
       },
       "remote_model": {
         "value": "fully_remote",
-        "source": "Borderless US-citizen research"
+        "source": "remoteintech"
       },
       "worldwide_hiring": {
         "status": "likely_region_restricted",
@@ -55223,101 +55180,7 @@
             "region_text": "Hires remotely in a few named countries only",
             "source_updated_at": "2026-12-17",
             "claim": "Checked against the company's own sources: hires remotely in a few named countries only. US citizens must live in the US."
-          }
-        ]
-      },
-      "hires_us_citizens": {
-        "value": "Yes",
-        "source": "Borderless US-citizen research",
-        "verified": true
-      },
-      "careers": {
-        "careers_url": "https://carto.com/careers/",
-        "other_jobs_urls": [],
-        "ats": {
-          "platform": null,
-          "kind": "company_hosted_page",
-          "detected_from": "jobs_url_domain"
-        },
-        "ats_warning": false
-      },
-      "tech_stack": {
-        "values": [],
-        "source": null,
-        "verified": false
-      },
-      "intelligence": {
-        "engineering_blog": null,
-        "financial_health": null,
-        "growth_potential": null,
-        "headcount_trend": null,
-        "compensation": null,
-        "benefits_notes": null,
-        "hiring_score": null,
-        "open_jobs_count": null,
-        "last_jobs_scan": null,
-        "engineering_culture_links": [],
-        "product_releases": [],
-        "news": []
-      },
-      "data_quality_flags": [],
-      "source_records": [
-        {
-          "source": "Borderless US-citizen research",
-          "file": "data/us_citizen_research.csv",
-          "csv_line": 477
-        }
-      ],
-      "added_via": "us_citizen_research",
-      "us_citizen_research": {
-        "checked_on": "2026-12-17",
-        "source": "Borderless US-citizen research",
-        "csv_line": 477,
-        "status": "Verified",
-        "remote_scope": "Country-restricted",
-        "us_citizens_accepted": "Yes",
-        "us_citizen_abroad_ok": "No (must live in US)",
-        "hiring_now": "currently hiring restricted",
-        "hq_country": null,
-        "industry": "geospatial / location intelligence software",
-        "opportunity_score": 54.6,
-        "careers_url": "https://carto.com/careers/",
-        "website": "https://carto.com"
-      }
-    },
-    {
-      "id": "cartodb",
-      "name": "CartoDB",
-      "aliases": [],
-      "website": "https://cartodb.com",
-      "additional_websites": [],
-      "industry": null,
-      "company_size": {
-        "raw": "51-250",
-        "band": "51-250",
-        "other_reported_values": [],
-        "source": "input_csv",
-        "verified": false
-      },
-      "recognition": {
-        "label": "Less known",
-        "source": "input_csv",
-        "verified": false
-      },
-      "remote_model": {
-        "value": "fully_remote",
-        "source": "remoteintech"
-      },
-      "worldwide_hiring": {
-        "status": "source_verified_worldwide",
-        "confidence": "low",
-        "basis": "A company-specific curated profile (Remote In Tech) states region: Worldwide. Secondary source; not yet re-checked against the company's live careers page.",
-        "source_region": "worldwide",
-        "location_restriction_notes": [],
-        "source_last_updated": "2018-04-16",
-        "evidence_checked_on": "2026-12-15",
-        "borderless_verified_on": null,
-        "evidence": [
+          },
           {
             "url": "https://remoteintech.company/company/cartodb/",
             "source_name": "Remote In Tech (remoteintech/remote-jobs)",
@@ -55334,13 +55197,14 @@
       },
       "hires_us_citizens": {
         "value": "Yes",
-        "source": "input_csv",
-        "verified": false,
-        "note": "Every CSV row says 'Yes'; treated as an unverified claim."
+        "source": "Borderless US-citizen research",
+        "verified": true
       },
       "careers": {
-        "careers_url": "https://cartodb.com/jobs/",
-        "other_jobs_urls": [],
+        "careers_url": "https://carto.com/careers/",
+        "other_jobs_urls": [
+          "https://cartodb.com/jobs/"
+        ],
         "ats": {
           "platform": null,
           "kind": "company_hosted_page",
@@ -55372,9 +55236,7 @@
         "open_jobs_count": null,
         "last_jobs_scan": null
       },
-      "data_quality_flags": [
-        "worldwide_evidence_older_than_2024"
-      ],
+      "data_quality_flags": [],
       "source_records": [
         {
           "csv_line": 92,
@@ -55386,7 +55248,70 @@
           "do they hire US citizen": "Yes",
           "is the company well known or not": "Less known"
         }
-      ]
+      ],
+      "before_us_citizen_research": {
+        "worldwide_hiring": {
+          "status": "source_verified_worldwide",
+          "confidence": "low",
+          "basis": "A company-specific curated profile (Remote In Tech) states region: Worldwide. Secondary source; not yet re-checked against the company's live careers page.",
+          "source_region": "worldwide",
+          "location_restriction_notes": [],
+          "source_last_updated": "2018-04-16",
+          "evidence_checked_on": "2026-12-15",
+          "borderless_verified_on": null,
+          "evidence": [
+            {
+              "url": "https://remoteintech.company/company/cartodb/",
+              "source_name": "Remote In Tech (remoteintech/remote-jobs)",
+              "source_type": "curated_company_profile",
+              "from_csv_line": 92,
+              "lookup_result": "profile_found",
+              "region_field": "worldwide",
+              "region_text": "Remote friendly worldwide",
+              "source_updated_at": "2018-04-16",
+              "source_added_at": "2015-11-11",
+              "claim": "Profile lists region: Worldwide"
+            }
+          ]
+        },
+        "data_quality_flags": [
+          "worldwide_evidence_older_than_2024"
+        ],
+        "industry": null,
+        "careers": {
+          "careers_url": "https://carto.com/careers/",
+          "other_jobs_urls": [
+            "https://cartodb.com/jobs/"
+          ],
+          "ats": {
+            "platform": null,
+            "kind": "company_hosted_page",
+            "detected_from": "jobs_url_domain"
+          },
+          "ats_warning": false
+        },
+        "hires_us_citizens": {
+          "value": "Yes",
+          "source": "input_csv",
+          "verified": false,
+          "note": "Every CSV row says 'Yes'; treated as an unverified claim."
+        }
+      },
+      "us_citizen_research": {
+        "checked_on": "2026-12-17",
+        "source": "Borderless US-citizen research",
+        "csv_line": 477,
+        "status": "Verified",
+        "remote_scope": "Country-restricted",
+        "us_citizens_accepted": "Yes",
+        "us_citizen_abroad_ok": "No (must live in US)",
+        "hiring_now": "currently hiring restricted",
+        "hq_country": null,
+        "industry": "geospatial / location intelligence software",
+        "opportunity_score": 54.6,
+        "careers_url": "https://carto.com/careers/",
+        "website": "https://carto.com"
+      }
     },
     {
       "id": "cartpanda",
@@ -68001,11 +67926,15 @@
     },
     {
       "id": "codelathe",
-      "name": "Codelathe",
-      "aliases": [],
-      "website": "https://www.getfilecloud.com",
-      "additional_websites": [],
-      "industry": null,
+      "name": "FileCloud (CodeLathe)",
+      "aliases": [
+        "Codelathe"
+      ],
+      "website": "https://www.filecloud.com/",
+      "additional_websites": [
+        "https://www.getfilecloud.com"
+      ],
+      "industry": "enterprise file sharing, sync and backup software",
       "company_size": {
         "raw": "Unknown",
         "band": "unknown",
@@ -68019,19 +67948,27 @@
         "verified": false
       },
       "remote_model": {
-        "value": null,
-        "source": null
+        "value": "fully_remote",
+        "source": "Borderless US-citizen research"
       },
       "worldwide_hiring": {
-        "status": "requires_verification",
-        "confidence": "unverified",
-        "basis": "Only evidence is inclusion in a generic remote-company list or directory. Generic 'remote' is not treated as worldwide.",
-        "source_region": null,
+        "status": "likely_region_restricted",
+        "confidence": "high",
+        "basis": "Hires remotely in a few named countries only, checked against the company's own sources on 2026-12-17. Each role can still say otherwise; read the posting.",
+        "source_region": "restricted",
         "location_restriction_notes": [],
-        "source_last_updated": null,
-        "evidence_checked_on": "2026-12-15",
-        "borderless_verified_on": null,
+        "source_last_updated": "2026-12-17",
+        "evidence_checked_on": "2026-12-17",
+        "borderless_verified_on": "2026-12-17",
         "evidence": [
+          {
+            "url": "https://www.filecloud.com/careers/",
+            "source_name": "Borderless US-citizen research",
+            "source_type": "owner_research",
+            "region_text": "Hires remotely in a few named countries only",
+            "source_updated_at": "2026-12-17",
+            "claim": "Checked against the company's own sources: hires remotely in a few named countries only. US citizens living outside the US can apply."
+          },
           {
             "url": "https://github.com/yanirs/established-remote",
             "source_name": "yanirs/established-remote list",
@@ -68042,14 +67979,15 @@
         ]
       },
       "hires_us_citizens": {
-        "value": "Yes",
-        "source": "input_csv",
-        "verified": false,
-        "note": "Every CSV row says 'Yes'; treated as an unverified claim."
+        "value": "Depends on role",
+        "source": "Borderless US-citizen research",
+        "verified": true
       },
       "careers": {
-        "careers_url": "https://www.getfilecloud.com/jobs",
-        "other_jobs_urls": [],
+        "careers_url": "https://www.filecloud.com/careers/",
+        "other_jobs_urls": [
+          "https://www.getfilecloud.com/jobs"
+        ],
         "ats": {
           "platform": null,
           "kind": "company_hosted_page",
@@ -68090,7 +68028,65 @@
           "do they hire US citizen": "Yes",
           "is the company well known or not": "Less known"
         }
-      ]
+      ],
+      "before_us_citizen_research": {
+        "worldwide_hiring": {
+          "status": "requires_verification",
+          "confidence": "unverified",
+          "basis": "Only evidence is inclusion in a generic remote-company list or directory. Generic 'remote' is not treated as worldwide.",
+          "source_region": null,
+          "location_restriction_notes": [],
+          "source_last_updated": null,
+          "evidence_checked_on": "2026-12-15",
+          "borderless_verified_on": null,
+          "evidence": [
+            {
+              "url": "https://github.com/yanirs/established-remote",
+              "source_name": "yanirs/established-remote list",
+              "source_type": "curated_list",
+              "from_csv_line": 119,
+              "claim": "Company appears on a list of remote / globally hiring employers. List inclusion is not per-company evidence of worldwide eligibility."
+            }
+          ]
+        },
+        "data_quality_flags": [
+          "company_size_unknown"
+        ],
+        "industry": null,
+        "careers": {
+          "careers_url": "https://www.filecloud.com/careers/",
+          "other_jobs_urls": [
+            "https://www.getfilecloud.com/jobs"
+          ],
+          "ats": {
+            "platform": null,
+            "kind": "company_hosted_page",
+            "detected_from": "jobs_url_domain"
+          },
+          "ats_warning": false
+        },
+        "hires_us_citizens": {
+          "value": "Yes",
+          "source": "input_csv",
+          "verified": false,
+          "note": "Every CSV row says 'Yes'; treated as an unverified claim."
+        }
+      },
+      "us_citizen_research": {
+        "checked_on": "2026-12-17",
+        "source": "Borderless US-citizen research",
+        "csv_line": 1034,
+        "status": "Verified",
+        "remote_scope": "Country-restricted",
+        "us_citizens_accepted": "Depends on role",
+        "us_citizen_abroad_ok": "Yes",
+        "hiring_now": "currently hiring restricted",
+        "hq_country": "US",
+        "industry": "enterprise file sharing, sync and backup software",
+        "opportunity_score": 43.0,
+        "careers_url": "https://www.filecloud.com/careers/",
+        "website": "https://www.filecloud.com/"
+      }
     },
     {
       "id": "codemotion",
@@ -127295,108 +127291,6 @@
         "opportunity_score": null,
         "careers_url": null,
         "website": "https://www.filamentgroup.com/"
-      }
-    },
-    {
-      "id": "filecloud-codelathe",
-      "name": "FileCloud (CodeLathe)",
-      "aliases": [],
-      "website": "https://www.filecloud.com/",
-      "additional_websites": [],
-      "industry": "enterprise file sharing, sync and backup software",
-      "company_size": {
-        "raw": "Unknown",
-        "band": "unknown",
-        "other_reported_values": [],
-        "source": null,
-        "verified": false
-      },
-      "recognition": {
-        "label": null,
-        "source": null,
-        "verified": false
-      },
-      "remote_model": {
-        "value": "fully_remote",
-        "source": "Borderless US-citizen research"
-      },
-      "worldwide_hiring": {
-        "status": "likely_region_restricted",
-        "confidence": "high",
-        "basis": "Hires remotely in a few named countries only, checked against the company's own sources on 2026-12-17. Each role can still say otherwise; read the posting.",
-        "source_region": "restricted",
-        "location_restriction_notes": [],
-        "source_last_updated": "2026-12-17",
-        "evidence_checked_on": "2026-12-17",
-        "borderless_verified_on": "2026-12-17",
-        "evidence": [
-          {
-            "url": "https://www.filecloud.com/careers/",
-            "source_name": "Borderless US-citizen research",
-            "source_type": "owner_research",
-            "region_text": "Hires remotely in a few named countries only",
-            "source_updated_at": "2026-12-17",
-            "claim": "Checked against the company's own sources: hires remotely in a few named countries only. US citizens living outside the US can apply."
-          }
-        ]
-      },
-      "hires_us_citizens": {
-        "value": "Depends on role",
-        "source": "Borderless US-citizen research",
-        "verified": true
-      },
-      "careers": {
-        "careers_url": "https://www.filecloud.com/careers/",
-        "other_jobs_urls": [],
-        "ats": {
-          "platform": null,
-          "kind": "company_hosted_page",
-          "detected_from": "jobs_url_domain"
-        },
-        "ats_warning": false
-      },
-      "tech_stack": {
-        "values": [],
-        "source": null,
-        "verified": false
-      },
-      "intelligence": {
-        "engineering_blog": null,
-        "financial_health": null,
-        "growth_potential": null,
-        "headcount_trend": null,
-        "compensation": null,
-        "benefits_notes": null,
-        "hiring_score": null,
-        "open_jobs_count": null,
-        "last_jobs_scan": null,
-        "engineering_culture_links": [],
-        "product_releases": [],
-        "news": []
-      },
-      "data_quality_flags": [],
-      "source_records": [
-        {
-          "source": "Borderless US-citizen research",
-          "file": "data/us_citizen_research.csv",
-          "csv_line": 1034
-        }
-      ],
-      "added_via": "us_citizen_research",
-      "us_citizen_research": {
-        "checked_on": "2026-12-17",
-        "source": "Borderless US-citizen research",
-        "csv_line": 1034,
-        "status": "Verified",
-        "remote_scope": "Country-restricted",
-        "us_citizens_accepted": "Depends on role",
-        "us_citizen_abroad_ok": "Yes",
-        "hiring_now": "currently hiring restricted",
-        "hq_country": "US",
-        "industry": "enterprise file sharing, sync and backup software",
-        "opportunity_score": 43.0,
-        "careers_url": "https://www.filecloud.com/careers/",
-        "website": "https://www.filecloud.com/"
       }
     },
     {
@@ -211458,11 +211352,15 @@
     },
     {
       "id": "messagebird",
-      "name": "messagebird",
-      "aliases": [],
-      "website": "https://messagebird.com",
-      "additional_websites": [],
-      "industry": null,
+      "name": "Bird (formerly MessageBird)",
+      "aliases": [
+        "messagebird"
+      ],
+      "website": "https://bird.com",
+      "additional_websites": [
+        "https://messagebird.com"
+      ],
+      "industry": "communications APIs (CPaaS)",
       "company_size": {
         "raw": "251-1,000",
         "band": "251-1000",
@@ -211480,15 +211378,23 @@
         "source": "remoteintech"
       },
       "worldwide_hiring": {
-        "status": "source_verified_worldwide",
-        "confidence": "low",
-        "basis": "A company-specific curated profile (Remote In Tech) states region: Worldwide. Secondary source; not yet re-checked against the company's live careers page.",
-        "source_region": "worldwide",
+        "status": "likely_region_restricted",
+        "confidence": "high",
+        "basis": "Hires remotely in a few named countries only, checked against the company's own sources on 2026-12-17. Each role can still say otherwise; read the posting.",
+        "source_region": "restricted",
         "location_restriction_notes": [],
-        "source_last_updated": "2023-10-02",
-        "evidence_checked_on": "2026-12-15",
-        "borderless_verified_on": null,
+        "source_last_updated": "2026-12-17",
+        "evidence_checked_on": "2026-12-17",
+        "borderless_verified_on": "2026-12-17",
         "evidence": [
+          {
+            "url": "https://bird.com/careers",
+            "source_name": "Borderless US-citizen research",
+            "source_type": "owner_research",
+            "region_text": "Hires remotely in a few named countries only",
+            "source_updated_at": "2026-12-17",
+            "claim": "Checked against the company's own sources: hires remotely in a few named countries only."
+          },
           {
             "url": "https://remoteintech.company/company/messagebird/",
             "source_name": "Remote In Tech (remoteintech/remote-jobs)",
@@ -211505,13 +211411,14 @@
       },
       "hires_us_citizens": {
         "value": "Yes",
-        "source": "input_csv",
-        "verified": false,
-        "note": "Every CSV row says 'Yes'; treated as an unverified claim."
+        "source": "Borderless US-citizen research",
+        "verified": true
       },
       "careers": {
-        "careers_url": "https://messagebird.com/careers#jobs",
-        "other_jobs_urls": [],
+        "careers_url": "https://bird.com/careers",
+        "other_jobs_urls": [
+          "https://messagebird.com/careers#jobs"
+        ],
         "ats": {
           "platform": null,
           "kind": "company_hosted_page",
@@ -211541,9 +211448,7 @@
         "open_jobs_count": null,
         "last_jobs_scan": null
       },
-      "data_quality_flags": [
-        "worldwide_evidence_older_than_2024"
-      ],
+      "data_quality_flags": [],
       "source_records": [
         {
           "csv_line": 319,
@@ -211555,7 +211460,70 @@
           "do they hire US citizen": "Yes",
           "is the company well known or not": "Less known"
         }
-      ]
+      ],
+      "before_us_citizen_research": {
+        "worldwide_hiring": {
+          "status": "source_verified_worldwide",
+          "confidence": "low",
+          "basis": "A company-specific curated profile (Remote In Tech) states region: Worldwide. Secondary source; not yet re-checked against the company's live careers page.",
+          "source_region": "worldwide",
+          "location_restriction_notes": [],
+          "source_last_updated": "2023-10-02",
+          "evidence_checked_on": "2026-12-15",
+          "borderless_verified_on": null,
+          "evidence": [
+            {
+              "url": "https://remoteintech.company/company/messagebird/",
+              "source_name": "Remote In Tech (remoteintech/remote-jobs)",
+              "source_type": "curated_company_profile",
+              "from_csv_line": 319,
+              "lookup_result": "profile_found",
+              "region_field": "worldwide",
+              "region_text": "Worldwide",
+              "source_updated_at": "2023-10-02",
+              "source_added_at": "2023-10-02",
+              "claim": "Profile lists region: Worldwide"
+            }
+          ]
+        },
+        "data_quality_flags": [
+          "worldwide_evidence_older_than_2024"
+        ],
+        "industry": null,
+        "careers": {
+          "careers_url": "https://bird.com/careers",
+          "other_jobs_urls": [
+            "https://messagebird.com/careers#jobs"
+          ],
+          "ats": {
+            "platform": null,
+            "kind": "company_hosted_page",
+            "detected_from": "jobs_url_domain"
+          },
+          "ats_warning": false
+        },
+        "hires_us_citizens": {
+          "value": "Yes",
+          "source": "input_csv",
+          "verified": false,
+          "note": "Every CSV row says 'Yes'; treated as an unverified claim."
+        }
+      },
+      "us_citizen_research": {
+        "checked_on": "2026-12-17",
+        "source": "Borderless US-citizen research",
+        "csv_line": 531,
+        "status": "Verified",
+        "remote_scope": "Country-restricted",
+        "us_citizens_accepted": "Yes",
+        "us_citizen_abroad_ok": "Unknown",
+        "hiring_now": "currently hiring restricted",
+        "hq_country": "NL",
+        "industry": "communications APIs (CPaaS)",
+        "opportunity_score": 52.3,
+        "careers_url": "https://bird.com/careers",
+        "website": "https://bird.com"
+      }
     },
     {
       "id": "meta",
@@ -281379,27 +281347,31 @@
       }
     },
     {
-      "id": "recharge",
+      "id": "recharge-payments",
       "name": "Recharge",
-      "aliases": [],
+      "aliases": [
+        "ReCharge Payments"
+      ],
       "website": "https://getrecharge.com/",
-      "additional_websites": [],
+      "additional_websites": [
+        "https://rechargepayments.com"
+      ],
       "industry": "subscription payments for e-commerce",
       "company_size": {
-        "raw": "Unknown",
-        "band": "unknown",
+        "raw": "11-50",
+        "band": "11-50",
         "other_reported_values": [],
-        "source": null,
+        "source": "input_csv",
         "verified": false
       },
       "recognition": {
-        "label": null,
-        "source": null,
+        "label": "Less known",
+        "source": "input_csv",
         "verified": false
       },
       "remote_model": {
         "value": "fully_remote",
-        "source": "Borderless US-citizen research"
+        "source": "remoteintech"
       },
       "worldwide_hiring": {
         "status": "likely_region_restricted",
@@ -281418,101 +281390,7 @@
             "region_text": "Hires remotely in a few named countries only",
             "source_updated_at": "2026-12-17",
             "claim": "Checked against the company's own sources: hires remotely in a few named countries only. US citizens living outside the US can apply."
-          }
-        ]
-      },
-      "hires_us_citizens": {
-        "value": "Yes",
-        "source": "Borderless US-citizen research",
-        "verified": true
-      },
-      "careers": {
-        "careers_url": "https://getrecharge.com/careers/",
-        "other_jobs_urls": [],
-        "ats": {
-          "platform": null,
-          "kind": "company_hosted_page",
-          "detected_from": "jobs_url_domain"
-        },
-        "ats_warning": false
-      },
-      "tech_stack": {
-        "values": [],
-        "source": null,
-        "verified": false
-      },
-      "intelligence": {
-        "engineering_blog": null,
-        "financial_health": null,
-        "growth_potential": null,
-        "headcount_trend": null,
-        "compensation": null,
-        "benefits_notes": null,
-        "hiring_score": null,
-        "open_jobs_count": null,
-        "last_jobs_scan": null,
-        "engineering_culture_links": [],
-        "product_releases": [],
-        "news": []
-      },
-      "data_quality_flags": [],
-      "source_records": [
-        {
-          "source": "Borderless US-citizen research",
-          "file": "data/us_citizen_research.csv",
-          "csv_line": 116
-        }
-      ],
-      "added_via": "us_citizen_research",
-      "us_citizen_research": {
-        "checked_on": "2026-12-17",
-        "source": "Borderless US-citizen research",
-        "csv_line": 116,
-        "status": "Verified",
-        "remote_scope": "Country-restricted",
-        "us_citizens_accepted": "Yes",
-        "us_citizen_abroad_ok": "Yes",
-        "hiring_now": "currently hiring restricted",
-        "hq_country": "US",
-        "industry": "subscription payments for e-commerce",
-        "opportunity_score": 66.7,
-        "careers_url": "https://getrecharge.com/careers/",
-        "website": "https://getrecharge.com/"
-      }
-    },
-    {
-      "id": "recharge-payments",
-      "name": "ReCharge Payments",
-      "aliases": [],
-      "website": "https://rechargepayments.com",
-      "additional_websites": [],
-      "industry": null,
-      "company_size": {
-        "raw": "11-50",
-        "band": "11-50",
-        "other_reported_values": [],
-        "source": "input_csv",
-        "verified": false
-      },
-      "recognition": {
-        "label": "Less known",
-        "source": "input_csv",
-        "verified": false
-      },
-      "remote_model": {
-        "value": "fully_remote",
-        "source": "remoteintech"
-      },
-      "worldwide_hiring": {
-        "status": "source_verified_worldwide",
-        "confidence": "low",
-        "basis": "A company-specific curated profile (Remote In Tech) states region: Worldwide. Secondary source; not yet re-checked against the company's live careers page.",
-        "source_region": "worldwide",
-        "location_restriction_notes": [],
-        "source_last_updated": "2019-07-15",
-        "evidence_checked_on": "2026-12-15",
-        "borderless_verified_on": null,
-        "evidence": [
+          },
           {
             "url": "https://remoteintech.company/company/recharge/",
             "source_name": "Remote In Tech (remoteintech/remote-jobs)",
@@ -281529,17 +281407,16 @@
       },
       "hires_us_citizens": {
         "value": "Yes",
-        "source": "input_csv",
-        "verified": false,
-        "note": "Every CSV row says 'Yes'; treated as an unverified claim."
+        "source": "Borderless US-citizen research",
+        "verified": true
       },
       "careers": {
         "careers_url": "https://getrecharge.com/careers/",
         "other_jobs_urls": [],
         "ats": {
           "platform": null,
-          "kind": "unknown_not_yet_detected",
-          "detected_from": null
+          "kind": "company_hosted_page",
+          "detected_from": "jobs_url_domain"
         },
         "ats_warning": false
       },
@@ -281566,9 +281443,7 @@
         "open_jobs_count": null,
         "last_jobs_scan": null
       },
-      "data_quality_flags": [
-        "worldwide_evidence_older_than_2024"
-      ],
+      "data_quality_flags": [],
       "source_records": [
         {
           "csv_line": 415,
@@ -281580,7 +281455,68 @@
           "do they hire US citizen": "Yes",
           "is the company well known or not": "Less known"
         }
-      ]
+      ],
+      "before_us_citizen_research": {
+        "worldwide_hiring": {
+          "status": "source_verified_worldwide",
+          "confidence": "low",
+          "basis": "A company-specific curated profile (Remote In Tech) states region: Worldwide. Secondary source; not yet re-checked against the company's live careers page.",
+          "source_region": "worldwide",
+          "location_restriction_notes": [],
+          "source_last_updated": "2019-07-15",
+          "evidence_checked_on": "2026-12-15",
+          "borderless_verified_on": null,
+          "evidence": [
+            {
+              "url": "https://remoteintech.company/company/recharge/",
+              "source_name": "Remote In Tech (remoteintech/remote-jobs)",
+              "source_type": "curated_company_profile",
+              "from_csv_line": 415,
+              "lookup_result": "profile_found",
+              "region_field": "worldwide",
+              "region_text": "Worldwide",
+              "source_updated_at": "2019-07-15",
+              "source_added_at": "2017-04-07",
+              "claim": "Profile lists region: Worldwide"
+            }
+          ]
+        },
+        "data_quality_flags": [
+          "worldwide_evidence_older_than_2024"
+        ],
+        "industry": null,
+        "careers": {
+          "careers_url": "https://getrecharge.com/careers/",
+          "other_jobs_urls": [],
+          "ats": {
+            "platform": null,
+            "kind": "company_hosted_page",
+            "detected_from": "jobs_url_domain"
+          },
+          "ats_warning": false
+        },
+        "hires_us_citizens": {
+          "value": "Yes",
+          "source": "input_csv",
+          "verified": false,
+          "note": "Every CSV row says 'Yes'; treated as an unverified claim."
+        }
+      },
+      "us_citizen_research": {
+        "checked_on": "2026-12-17",
+        "source": "Borderless US-citizen research",
+        "csv_line": 116,
+        "status": "Verified",
+        "remote_scope": "Country-restricted",
+        "us_citizens_accepted": "Yes",
+        "us_citizen_abroad_ok": "Yes",
+        "hiring_now": "currently hiring restricted",
+        "hq_country": "US",
+        "industry": "subscription payments for e-commerce",
+        "opportunity_score": 66.7,
+        "careers_url": "https://getrecharge.com/careers/",
+        "website": "https://getrecharge.com/"
+      }
     },
     {
       "id": "rechat",
@@ -370100,11 +370036,15 @@
     },
     {
       "id": "xapo",
-      "name": "Xapo",
-      "aliases": [],
-      "website": "https://xapo.com",
-      "additional_websites": [],
-      "industry": null,
+      "name": "Xapo Bank",
+      "aliases": [
+        "Xapo"
+      ],
+      "website": "https://www.xapobank.com/",
+      "additional_websites": [
+        "https://xapo.com"
+      ],
+      "industry": "digital banking / bitcoin",
       "company_size": {
         "raw": "251-1,000",
         "band": "251-1000",
@@ -370123,14 +370063,22 @@
       },
       "worldwide_hiring": {
         "status": "source_verified_worldwide",
-        "confidence": "low",
-        "basis": "A company-specific curated profile (Remote In Tech) states region: Worldwide. Secondary source; not yet re-checked against the company's live careers page.",
+        "confidence": "high",
+        "basis": "Hires remotely worldwide, checked against the company's own sources on 2026-12-17. Each role can still say otherwise; read the posting.",
         "source_region": "worldwide",
         "location_restriction_notes": [],
-        "source_last_updated": "2019-12-13",
-        "evidence_checked_on": "2026-12-15",
-        "borderless_verified_on": null,
+        "source_last_updated": "2026-12-17",
+        "evidence_checked_on": "2026-12-17",
+        "borderless_verified_on": "2026-12-17",
         "evidence": [
+          {
+            "url": "https://www.xapobank.com/en/careers",
+            "source_name": "Borderless US-citizen research",
+            "source_type": "owner_research",
+            "region_text": "Hires remotely worldwide",
+            "source_updated_at": "2026-12-17",
+            "claim": "Checked against the company's own sources: hires remotely worldwide. US citizens living outside the US can apply."
+          },
           {
             "url": "https://remoteintech.company/company/xapo/",
             "source_name": "Remote In Tech (remoteintech/remote-jobs)",
@@ -370146,14 +370094,15 @@
         ]
       },
       "hires_us_citizens": {
-        "value": "Yes",
-        "source": "input_csv",
-        "verified": false,
-        "note": "Every CSV row says 'Yes'; treated as an unverified claim."
+        "value": "Conditional",
+        "source": "Borderless US-citizen research",
+        "verified": true
       },
       "careers": {
-        "careers_url": "https://xapo.com/en/careers",
-        "other_jobs_urls": [],
+        "careers_url": "https://www.xapobank.com/en/careers",
+        "other_jobs_urls": [
+          "https://xapo.com/en/careers"
+        ],
         "ats": {
           "platform": null,
           "kind": "company_hosted_page",
@@ -370192,9 +370141,7 @@
         "open_jobs_count": null,
         "last_jobs_scan": null
       },
-      "data_quality_flags": [
-        "worldwide_evidence_older_than_2024"
-      ],
+      "data_quality_flags": [],
       "source_records": [
         {
           "csv_line": 561,
@@ -370206,94 +370153,55 @@
           "do they hire US citizen": "Yes",
           "is the company well known or not": "Less known"
         }
-      ]
-    },
-    {
-      "id": "xapo-bank",
-      "name": "Xapo Bank",
-      "aliases": [],
-      "website": "https://www.xapobank.com/",
-      "additional_websites": [],
-      "industry": "digital banking / bitcoin",
-      "company_size": {
-        "raw": "Unknown",
-        "band": "unknown",
-        "other_reported_values": [],
-        "source": null,
-        "verified": false
-      },
-      "recognition": {
-        "label": null,
-        "source": null,
-        "verified": false
-      },
-      "remote_model": {
-        "value": "fully_remote",
-        "source": "Borderless US-citizen research"
-      },
-      "worldwide_hiring": {
-        "status": "source_verified_worldwide",
-        "confidence": "high",
-        "basis": "Hires remotely worldwide, checked against the company's own sources on 2026-12-17. Each role can still say otherwise; read the posting.",
-        "source_region": "worldwide",
-        "location_restriction_notes": [],
-        "source_last_updated": "2026-12-17",
-        "evidence_checked_on": "2026-12-17",
-        "borderless_verified_on": "2026-12-17",
-        "evidence": [
-          {
-            "url": "https://www.xapobank.com/en/careers",
-            "source_name": "Borderless US-citizen research",
-            "source_type": "owner_research",
-            "region_text": "Hires remotely worldwide",
-            "source_updated_at": "2026-12-17",
-            "claim": "Checked against the company's own sources: hires remotely worldwide. US citizens living outside the US can apply."
-          }
-        ]
-      },
-      "hires_us_citizens": {
-        "value": "Conditional",
-        "source": "Borderless US-citizen research",
-        "verified": true
-      },
-      "careers": {
-        "careers_url": "https://www.xapobank.com/en/careers",
-        "other_jobs_urls": [],
-        "ats": {
-          "platform": null,
-          "kind": "company_hosted_page",
-          "detected_from": "jobs_url_domain"
-        },
-        "ats_warning": false
-      },
-      "tech_stack": {
-        "values": [],
-        "source": null,
-        "verified": false
-      },
-      "intelligence": {
-        "engineering_blog": null,
-        "financial_health": null,
-        "growth_potential": null,
-        "headcount_trend": null,
-        "compensation": null,
-        "benefits_notes": null,
-        "hiring_score": null,
-        "open_jobs_count": null,
-        "last_jobs_scan": null,
-        "engineering_culture_links": [],
-        "product_releases": [],
-        "news": []
-      },
-      "data_quality_flags": [],
-      "source_records": [
-        {
-          "source": "Borderless US-citizen research",
-          "file": "data/us_citizen_research.csv",
-          "csv_line": 740
-        }
       ],
-      "added_via": "us_citizen_research",
+      "before_us_citizen_research": {
+        "worldwide_hiring": {
+          "status": "source_verified_worldwide",
+          "confidence": "low",
+          "basis": "A company-specific curated profile (Remote In Tech) states region: Worldwide. Secondary source; not yet re-checked against the company's live careers page.",
+          "source_region": "worldwide",
+          "location_restriction_notes": [],
+          "source_last_updated": "2019-12-13",
+          "evidence_checked_on": "2026-12-15",
+          "borderless_verified_on": null,
+          "evidence": [
+            {
+              "url": "https://remoteintech.company/company/xapo/",
+              "source_name": "Remote In Tech (remoteintech/remote-jobs)",
+              "source_type": "curated_company_profile",
+              "from_csv_line": 561,
+              "lookup_result": "profile_found",
+              "region_field": "worldwide",
+              "region_text": "Worldwide",
+              "source_updated_at": "2019-12-13",
+              "source_added_at": "2019-11-04",
+              "claim": "Profile lists region: Worldwide"
+            }
+          ]
+        },
+        "data_quality_flags": [
+          "worldwide_evidence_older_than_2024"
+        ],
+        "industry": null,
+        "careers": {
+          "careers_url": "https://www.xapobank.com/en/careers",
+          "other_jobs_urls": [
+            "https://xapo.com/en/careers"
+          ],
+          "ats": {
+            "platform": null,
+            "kind": "company_hosted_page",
+            "detected_from": "jobs_url_domain"
+          },
+          "ats_warning": false
+        },
+        "hires_us_citizens": {
+          "value": "Yes",
+          "source": "input_csv",
+          "verified": false,
+          "note": "Every CSV row says 'Yes'; treated as an unverified claim."
+        }
+      },
       "us_citizen_research": {
         "checked_on": "2026-12-17",
         "source": "Borderless US-citizen research",

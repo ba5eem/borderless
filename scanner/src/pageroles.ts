@@ -139,6 +139,21 @@ export function redirectedHome(url: string, finalUrl: string): boolean {
   } catch { return false; }
 }
 
+/** Where hiring systems keep every customer's jobs: their own front page is nobody's careers page. */
+const SHARED_JOBS_HOST = /^(?:(?:jobs|careers)\.smartrecruiters\.com|(?:job-boards|boards)(?:\.eu)?\.greenhouse\.io|jobs(?:\.eu)?\.lever\.co|jobs\.ashbyhq\.com|apply\.workable\.com)$/i;
+
+/**
+ * Where a careers address led, as the link to show; null when that is not this employer's page (#497): a hiring
+ * system's front page, or a stop on the way that names the address it came from, such as a sign-in.
+ */
+export function landedOn(url: string, finalUrl: string): string | null {
+  try {
+    const to = new URL(finalUrl), from = new URL(url);
+    if (SHARED_JOBS_HOST.test(to.hostname) && ROOT(to.pathname)) return null;
+    return to.hostname !== from.hostname && decodeURIComponent(to.search + to.hash).includes(`//${from.hostname}`) ? null : finalUrl;
+  } catch { return finalUrl; }
+}
+
 /** True when the URL's address says it is a careers page (/careers, /jobs, careers.example.com…). */
 export function careersAddress(url: string): boolean {
   try {

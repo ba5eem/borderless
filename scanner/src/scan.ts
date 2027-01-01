@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import { fetchJobs, type ReadJobs } from './ats/index.ts';
 import { getHtml, pool as runPool } from './http.ts';
 import { htmlToText } from './text.ts';
-import { extractPageRoles, redirectedHome } from './pageroles.ts';
+import { extractPageRoles, landedOn, redirectedHome } from './pageroles.ts';
 import { parseFeed } from './enrich.ts';
 import { tx } from './db.ts';
 import { storedFacts } from './facts.ts';
@@ -335,7 +335,7 @@ export async function scanCareersPage(pool: Pool, page: PageToScan, day: Day): P
          current_hash = $3, changed_on = CASE WHEN $4 THEN $5::date ELSE changed_on END,
          roles = $6, roles_none = $7, roles_method = $8
        WHERE company_id = $1`,
-      [page.company_id, finalUrl, hash, changed, day, found.roles ? JSON.stringify(found.roles) : null, found.none, found.method],
+      [page.company_id, landedOn(page.url, finalUrl), hash, changed, day, found.roles ? JSON.stringify(found.roles) : null, found.none, found.method],
     );
     return changed ? 'changed' : 'same';
   });
