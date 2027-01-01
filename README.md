@@ -136,7 +136,7 @@ The page shows a lot at once, so it comes with a guided tour of up to 15 steps (
 - **Remote-only and followable.** Hybrid companies are left out, and so are companies with no job board or careers page to follow (`scanner/src/curate.ts`, plus a hand list in `data/company_exclusions.json`). A site that blocked the check is kept until a check gets through.
 - **No guessing.** Unknown values show as unknown. Months before tracking began only count roles that were still open on the first scan, so they are faded.
 - **Safe scans.** A failed read changes nothing. A board of three or more roles that suddenly drops to zero must stay empty on three different days before its roles close; one of twenty or more that loses over half must still say so on a later day. Running a scan twice on one day is harmless.
-- **TypeScript, no framework, no bundler.** The app in `web/` is ES modules and CSS; one short script (`scripts/build-web.ts`) takes the types out for the browser. Node runs the server's TypeScript as it is. The server has one runtime dependency (`pg`).
+- **TypeScript, no framework.** The app in `web/` is ES modules and CSS; one short script (`scripts/build-web.ts`) takes the types out for the browser and joins the modules into a few files, so the first visit loads fast. Node runs the server's TypeScript as it is. The server has one runtime dependency (`pg`).
 
 ### How many companies
 

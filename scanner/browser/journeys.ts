@@ -895,6 +895,27 @@ journey('a window that gets narrow while the data loads still starts, in the pho
   clean(problems);
 });
 
+journey('a deploy while a tab is open or a page arrives: what is gone from the server says so or is asked for again (#346)', async () => {
+  const { page, context, problems } = await app({ kv: RETURNING });
+  // The new version has another arcade, so the one this tab knows is a 404.
+  await context.route('**/js/arcade-*.js', (x) => x.fulfill({ status: 404, contentType: 'text/plain', body: 'Not found\n' }));
+  await context.route('**/api/build', (x) => x.fulfill({ json: { build: 'the-next-one' } }));
+  await page.evaluate(() => { const s = document.createElement('link'); s.rel = 'modulepreload'; s.href = '/js/arcade-OLD.js'; document.head.append(s); });
+  await page.locator('.build-bar button').waitFor();
+  // A page whose script went while it was on its way tries once more by itself.
+  const late = await context.newPage();
+  let asked = 0;
+  await late.route('**/js/app-*.js', (x) => (++asked === 1 ? x.fulfill({ status: 404, contentType: 'text/plain', body: 'Not found\n' }) : x.continue()));
+  await late.goto(`${fx.base}/`, { waitUntil: 'commit' });
+  await late.locator('[data-co]').first().waitFor();
+  await late.route('**/js/app-*.js', (x) => { asked++; return x.fulfill({ status: 404, contentType: 'text/plain', body: 'Not found\n' }); });
+  asked = 0;
+  await late.goto(`${fx.base}/?again`);
+  await late.waitForTimeout(1500);
+  assert.equal(asked, 2, 'once more, not again and again');
+  clean(problems, { errors: [/status of 404/] });
+});
+
 journey('citizenship: a US citizen has one switch for US-only roles, and it holds (#255)', async () => {
   const { page, problems } = await app({ kv: RETURNING });
   await pick(page, 'Northwind Remote');
@@ -1600,7 +1621,7 @@ journey('Research is in plain sight for the owner, with HiringCafe, and says so 
   await page.getByRole('dialog', { name: 'Owner' }).getByRole('button', { name: /Open More job boards/ }).click();
   await r.waitFor();
   // A module that fails to load is said, not hidden.
-  await context.route('**/research/research.js', (x) => x.abort('failed'));
+  await context.route('**/js/research-*.js', (x) => x.abort('failed'));
   await page.reload();
   await page.locator('button.area', { hasText: 'Opportunities' }).click();
   await page.locator('.research-open').click();
@@ -1675,7 +1696,7 @@ journey('a visitor looks around Research without a key, then runs it with one: j
   await v.page.locator('.research-open').click();
   assert.equal(asked.length, 2);
   assert.equal(asked[0].tools[0].default_config.enabled, false);
-  assert.deepEqual([...new Set(posts)], ['GET /research/research.js', 'GET /research/evaluate.js', 'GET /research/budget.js', 'GET /research/research-panels.js', 'GET /research/compat.js', 'GET /research/progress.js', 'GET /research/local.js', 'GET /api/research/public'].filter((x) => posts.includes(x)), 'the server was asked for code and the provider list only');
+  assert.deepEqual([...new Set(posts.map((x) => x.replace(/-\w+\.js$/, '.js')))], ['GET /js/research.js', 'GET /api/research/public'], 'the server was asked for code and the provider list only');
   // Counted against the day's limit after a reload too.
   await v.page.reload();
   await v.page.locator('button.area', { hasText: 'Opportunities' }).click();

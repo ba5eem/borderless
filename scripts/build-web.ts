@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 // Builds the web app: web/ -> dist/web/, which is what the server serves. Browsers do not run
 // TypeScript, so each .ts file becomes the .js file of the same name with its types taken out,
-// and './x.ts' in an import becomes './x.js'. Nothing is bundled or minified: the modules and
-// their addresses are the ones in web/. Everything else is copied as it is. Types are not checked
-// here (npm run typecheck does that), so it takes about a second.
+// and './x.ts' in an import becomes './x.js', at the address it has in web/. The app's own modules
+// are then also joined into a few files in js/ (bundleApp), which is what index.html loads; the plain pages,
+// the workers and the tests use the single modules. Everything else is copied as it is. Types are not
+// checked here (npm run typecheck does that), so it takes a few seconds.
 //
 //   node scripts/build-web.ts           one build
 //   node scripts/build-web.ts --watch   builds again whenever a file in web/ changes
@@ -13,9 +14,11 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import type { CompilerOptions } from 'typescript';
+import type { Metafile, Plugin } from 'esbuild';
 
 const root = path.join(import.meta.dirname, '..');
-const ts = createRequire(path.join(root, 'scanner', 'package.json'))('typescript') as typeof import('typescript');
+const need = createRequire(path.join(root, 'scanner', 'package.json'));
+const ts = need('typescript') as typeof import('typescript');
 
 const OPTIONS: CompilerOptions = {
   target: ts.ScriptTarget.ES2023, module: ts.ModuleKind.ESNext, moduleDetection: ts.ModuleDetectionKind.Force,
@@ -35,30 +38,112 @@ export function strip(src: string, file: string, options = OPTIONS) {
   return outputText;
 }
 
-/** Builds `from` into `to`. The last good build stays in place until the new one is complete. */
+/** Files that run before the page paints, as classic scripts: the compiler would end them with an `export {}` that stops them. */
+const CLASSIC = new Set(['theme.js']);
+
+/** Whether this JavaScript imports a TypeScript file, going by its imports and not by what its comments and texts say (#367). */
+export function importsTs(src: string) {
+  return ts.preProcessFile(src, true, true).importedFiles.some((f) => /^\.{1,2}\/.*\.ts$/.test(f.fileName));
+}
+
+/** Whether a source leaves nothing behind for a browser to load: only types, and nothing that runs. */
+function onlyTypes(src: string, file: string) {
+  return ts.createSourceFile(file, src, ts.ScriptTarget.ES2023).statements.every((s) => ts.isInterfaceDeclaration(s) || ts.isTypeAliasDeclaration(s)
+    || (ts.isImportDeclaration(s) && !!s.importClause?.isTypeOnly) || (ts.isExportDeclaration(s) && (s.isTypeOnly || (!s.moduleSpecifier && !!s.exportClause && ts.isNamedExports(s.exportClause) && !s.exportClause.elements.length))));
+}
+
+const APP_TAG = '<script type="module" src="app.js"></script>';
+const PHONE_TAG = /<link rel="modulepreload" href="mobile\.js"( media="[^"]*")?>/;
+
+/**
+ * Joins the app's modules into a few files in js/ (#346), so that a first visit asks for a handful
+ * of files and not for every module. Each name holds a hash of what is in the file, so a browser may keep it
+ * for good. What is loaded on demand (import()) stays in files of its own, and what only the owner may see in js/owner/.
+ * The names of functions are kept, so an error still says where it was. index.html then names these files.
+ * Returns the modules that the first visit loads.
+ */
+async function bundleApp(dir: string): Promise<string[]> {
+  const page = path.join(dir, 'index.html');
+  const html = fs.existsSync(page) && fs.existsSync(path.join(dir, 'app.js')) ? fs.readFileSync(page, 'utf8') : '';
+  if (!html.includes(APP_TAG)) return [];
+  const { build } = need('esbuild') as typeof import('esbuild');
+  const at = (file: string) => `/${path.relative(dir, file).split(path.sep).join('/')}`;
+  const fix: Plugin = {
+    name: 'addresses',
+    setup(b) {
+      // Other people's libraries stay whole, at the address they have.
+      b.onResolve({ filter: /\/vendor\// }, (a) => {
+        const file = at(path.resolve(a.resolveDir, a.path));
+        return /^\/vendor\/ats\//.test(file) ? null : { path: file, external: true };
+      });
+      // A module that names a file beside it (a worker, a font) means beside the module, not beside js/.
+      b.onLoad({ filter: /\.js$/ }, (a) => ({ loader: 'js', contents: fs.readFileSync(a.path, 'utf8').replaceAll('import.meta.url', `new URL(${JSON.stringify(at(a.path))}, import.meta.url).href`) }));
+    },
+  };
+  const owner = fs.existsSync(path.join(dir, 'owner')) ? fs.readdirSync(path.join(dir, 'owner')).filter((f) => f.endsWith('.js')).map((f) => path.join(dir, 'owner', f)) : [];
+  const { metafile } = await build({
+    absWorkingDir: dir, entryPoints: [path.join(dir, 'app.js'), ...owner], outbase: dir, outdir: path.join(dir, 'js'),
+    entryNames: '[dir]/[name]-[hash]', chunkNames: '[name]-[hash]', bundle: true, splitting: true, format: 'esm', target: 'es2023',
+    minifyWhitespace: true, minifySyntax: true, metafile: true, logLevel: 'silent', plugins: [fix],
+  });
+  const out = metafile.outputs;
+  for (const [file, o] of Object.entries(out)) {
+    const leak = Object.entries(o.inputs).find(([i, x]) => i.startsWith('owner/') && x.bytesInOutput > 0);
+    if (leak && !file.startsWith('js/owner/')) throw new Error(`${leak[0]}: the owner's code would be in ${file}, which everyone may read`);
+  }
+  const app = fileOf(metafile, 'app.js')!, first = loads(metafile, app);
+  const phone = fileOf(metafile, 'mobile.js');
+  const link = (f: string, media = '') => `<link rel="modulepreload" href="${f}"${media}>`;
+  fs.writeFileSync(page, html
+    .replace(PHONE_TAG, (_, media = '') => (phone ? [phone, ...loads(metafile, phone)].filter((f) => !first.includes(f)).map((f) => link(f, media)).join('\n') : ''))
+    .replace(APP_TAG, [...first.map((f) => link(f)), `<script type="module" src="${app}"></script>`].join('\n')));
+  return [app, ...first].flatMap((f) => Object.keys(out[f].inputs)).sort();
+}
+const fileOf = (m: Metafile, entry: string) => Object.keys(m.outputs).find((f) => m.outputs[f].entryPoint === entry);
+/** The files in js/ that one of them needs before it runs. */
+function loads(m: Metafile, file: string): string[] {
+  const seen = new Set([file]);
+  for (const f of seen) for (const i of m.outputs[f].imports) if (i.kind === 'import-statement' && !i.external) seen.add(i.path);
+  return [...seen].slice(1);
+}
+
+/** Puts the new build in the place of the last one. A running server finds the old files or the new ones: the place is empty only between two renames (#364). */
+function swap(next: string, to: string) {
+  const last = `${to}.last`;
+  fs.rmSync(last, { recursive: true, force: true });
+  let had = true;
+  try { fs.renameSync(to, last); } catch (err) { if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err; had = false; }
+  try { fs.renameSync(next, to); } catch (err) { if (had) fs.renameSync(last, to); throw err; }
+  fs.rmSync(last, { recursive: true, force: true });
+}
+
+/** Builds `from` into `to`. The last good build stays in place until the new one is complete. `first`: the modules the first visit loads. */
 export async function buildWeb({ from = path.join(root, 'web'), to = path.join(root, 'dist', 'web') } = {}) {
   const next = `${to}.next`;
   fs.rmSync(next, { recursive: true, force: true });
-  let files = 0;
+  let files = 0, first: string[];
   try {
     for (const e of fs.readdirSync(from, { withFileTypes: true, recursive: true })) {
       if (!e.isFile() || e.name.endsWith('.d.ts')) continue;
       const full = path.join(e.parentPath, e.name), rel = path.relative(from, full);
-      // Types only: they leave nothing behind for a browser to load.
-      if (e.name === 'types.ts') continue;
+      const isTs = rel.endsWith('.ts');
+      // JavaScript that imports no TypeScript, the classic scripts and all JavaScript in vendor/ go out as written.
+      const code = isTs || (rel.endsWith('.js') && !CLASSIC.has(rel) && !rel.startsWith(`vendor${path.sep}`)) ? fs.readFileSync(full, 'utf8') : null;
+      if (code !== null && isTs && e.name === 'types.ts') {
+        // The server answers 404 for it, so nothing that runs may be in it (#367).
+        if (!onlyTypes(code, rel)) throw new Error(`${rel}: a types.ts holds types only, because browsers never get it; put what runs in another file`);
+        continue;
+      }
       const out = path.join(next, rel);
       fs.mkdirSync(path.dirname(out), { recursive: true });
-      // JavaScript that imports no TypeScript, and all of it in vendor/, goes out as written. theme.js must: it is a classic
-      // script, and the compiler would end it with an `export {}` that stops it.
-      const code = rel.endsWith('.ts') || (rel.endsWith('.js') && !rel.startsWith(`vendor${path.sep}`)) ? fs.readFileSync(full, 'utf8') : null;
-      if (code !== null && (rel.endsWith('.ts') || /\.ts['"`]/.test(code))) fs.writeFileSync(out.replace(/\.ts$/, '.js'), strip(code, rel));
+      if (code !== null && (isTs || importsTs(code))) fs.writeFileSync(out.replace(/\.ts$/, '.js'), strip(code, rel));
       else fs.copyFileSync(full, out);
       files++;
     }
+    first = await bundleApp(next);
   } catch (err) { fs.rmSync(next, { recursive: true, force: true }); throw err; }
-  fs.rmSync(to, { recursive: true, force: true });
-  fs.renameSync(next, to);
-  return { files };
+  swap(next, to);
+  return { files, first };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

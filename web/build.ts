@@ -4,6 +4,8 @@
 //   - coming back to the tab with nothing open or being typed: reload onto the new code at once,
 //     keeping the view and filters (the same handoff as crossing the phone breakpoint);
 //   - otherwise: a bar with a Reload button, and the reload waits for the next return to the tab.
+// A part that loads on demand is a file of the build this tab came with (js/). When the server no longer has
+// it, there is a new build, so that is asked at once (#346).
 // While stale, `stale` is true so popups such as New jobs wait rather than show old results.
 
 import { h } from './dom.ts';
@@ -55,6 +57,10 @@ export function watchBuild({ reload, fetchFn = fetchBuild, doc = document, every
   }
 
   check();
+  if (typeof PerformanceObserver !== 'undefined') {
+    const gone = (e: PerformanceEntry) => (e as PerformanceResourceTiming).responseStatus === 404 && /\/js\/[^/]+\.js$/.test(e.name);
+    new PerformanceObserver((list) => { if (list.getEntries().some(gone)) check(); }).observe({ type: 'resource' });
+  }
   const timer = setInterval(() => { if (doc.visibilityState === 'visible') check(); }, every);
   doc.addEventListener('visibilitychange', () => {
     if (doc.visibilityState !== 'visible') return;
