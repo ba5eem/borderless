@@ -45,7 +45,7 @@ export function optionsOf(x: OptionInput): Option[] {
     const key = String(p.id), r = jobs[key] ?? null, job = jobOfRole(p, x.companyName), label = x.labelOf(p.id), stage = stageFor(r, x.worked);
     if ((r && !undecided(r)) || x.isHidden({ ...job, companies: p.companies })) continue;
     const placed = { label, location: p.location, workplace: p.workplace, limit: p.limit };
-    if (eligibility(label ?? textLabel(p), x.profile) === 'no' || (stage === 'new' && !whereShows(reachKind(placed, x.profile), x.profile))) continue;
+    if (eligibility(label ?? textLabel(p), x.profile, placed) === 'no' || (stage === 'new' && !whereShows(reachKind(placed, x.profile), x.profile))) continue;
     out.push({ job, key, role: p, r, stage, label, fit: x.fitOf(p.id), place: x.placeOf?.(p.id) ?? null });
   }
   return out;

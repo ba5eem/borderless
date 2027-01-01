@@ -14,7 +14,7 @@ import { eligibility, textLabel } from './filters.ts';
 import { loadBriefs, briefOf, onBriefs } from './links.ts';
 import { whereTally, whereControl, whereNote } from './where.ts';
 import { sentTo } from './llm/providers.ts';
-import type { AiLabel, Day, Fit, Mine, OpenRole, OpenRoles, PageRead, Profile } from './types.ts';
+import type { AiLabel, Day, Fit, Mine, OpenRole, OpenRoles, PageRead, PlacedJob, Profile } from './types.ts';
 import type { Tracker } from './tracker.ts';
 import type { Closeness, Order, Place } from './semantic/closeness.ts';
 import type { MatchState, StaleFit } from './explain.ts';
@@ -38,7 +38,7 @@ export interface MatchesState {
 }
 export interface MatchesContext {
   state: () => MatchesState;
-  whereBadge: (label: AiLabel) => HTMLElement | null;
+  whereBadge: (label: AiLabel, job?: PlacedJob | null) => HTMLElement | null;
   companyName: (id: string) => string;
   selectCompany: (id: string) => void;
   openPosting: (id: number) => void;
@@ -153,7 +153,7 @@ export function createMatches(ctx: MatchesContext) {
           ' ', h('button', { class: 'co', onclick: () => ctx.selectCompany(p.companies[0]) }, p.companies.map(ctx.companyName).join(' / ')),
           ' ', h('span', { class: `stk k-${state}`, title: STATES[state][1] }, STATES[state][0]),
           isNew ? h('span', { class: 'st new' }, 'new') : null),
-        h('div', { class: 'meta mut' }, label ? ctx.whereBadge(label) : textBadge(p, A.profile), ' ', p.location ?? '',
+        h('div', { class: 'meta mut' }, label ? ctx.whereBadge(label, p) : textBadge(p, A.profile), ' ', p.location ?? '',
           h('span', { class: 'm', title: fr.tip }, ` · seen ${fmtDay(p.firstSeen)} · ${ageText(fr.age)}`), ' ', appliedBefore(ctx.tracker, p.companies[0], { exceptKey: String(p.id) })),
         b ? factChips(b.facts, { profile: A.profile, platform: b.platform }) : null,
         fit ? [h('div', { class: 'sum' }, fit.summary), h('div', { class: 'pc' }, fit.strengths.map((s) => h('span', { class: 'pro' }, '+ ', s)), fit.gaps.map((s) => h('span', { class: 'con' }, '− ', s)))] : null,

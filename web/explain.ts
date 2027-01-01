@@ -4,6 +4,7 @@
 // DOM: the Matches and Opportunities views render what these return.
 
 import { eligibility, textLabel, located, placesOf } from './filters.ts';
+import { placesNamed } from './places.ts';
 import { citizenOf, countryLabel } from './seeker.ts';
 import { categoriesOf, CATEGORIES } from './categories.ts';
 import { SENIORITY_LABEL, EMPLOYMENT_LABEL, salaryText } from './facts.ts';
@@ -29,19 +30,26 @@ export interface WhereReason { e: Eligible | null; text: string; evidence: strin
 export function whereReason(label: AnyLabel | null | undefined, profile: P, p: PlacedJob | null = null): WhereReason {
   const l: AnyLabel | null = label ?? (p ? textLabel(p) : null);
   if (!l) return { e: null, text: 'Not known where it can be done from.', evidence: '', src: null, srcText: '' };
-  const e = eligibility(l, profile);
+  const e = eligibility(l, profile, p);
   const src = labelSource(l);
+  // A limit in the posting's own words counts besides the label, as in the Where filter (#450).
+  const said = src !== 'owner' && p?.limit?.where || null, free = l.scope === 'worldwide' || l.scope === 'unclear';
   const mine = placesOf(profile);
   const cit = citizenOf(profile).map(countryLabel).join(' and ');
   const you = profile?.livesIn ? `you work from ${profile.livesIn}` : cit ? `you are a citizen of ${cit === 'US' ? 'the US' : cit}` : mine.length ? `your regions are ${mine.join(', ')}` : '';
+  const place = said && free ? said : said && src !== 'text' && !placeText(l).toLowerCase().includes(said.toLowerCase()) ? `${placeText(l)}, and to ${said} in the posting` : placeText(l);
+  // "Austin, TX" is in your country, and may still not be where you live.
+  const named = placesNamed(place), within = named.length > 0 && !placesNamed(place, { whole: true }).length;
   let text: string;
-  if (l.scope === 'worldwide') text = 'Open worldwide.';
-  else if (l.scope === 'unclear') text = 'The posting does not say where you can work from.';
+  if (said && free && l.scope === 'worldwide' && e === 'no') text = `Read as open worldwide, but the posting limits it to ${said}; ${you}.`;
+  else if (l.scope === 'worldwide' && !said) text = 'Open worldwide.';
+  else if (l.scope === 'unclear' && !said) text = 'The posting does not say where you can work from.';
   else if (l.scope === 'onsite_or_hybrid') text = `Office or hybrid${l.regions?.length ? ` in ${l.regions.join(', ')}` : ''}: not remote.`;
-  else if (!located(profile)) text = `Limited to ${placeText(l)} (set your citizenship in ⚙ Preferences to check it).`;
-  else if (e === 'yes') text = !profile?.livesIn && cit ? `Limited to ${placeText(l)}, and ${you}. Check whether it also asks you to live there.` : `Limited to ${placeText(l)}, which includes where ${you}.`;
-  else if (e === 'maybe') text = cit ? `Limited to ${placeText(l)}. Your citizenship may let you work there; check whether it also asks you to live there.` : `Limited to ${placeText(l)}: counted as maybe because you turned on US-only roles.`;
-  else text = `Limited to ${placeText(l)}; ${you}.`;
+  else if (!located(profile)) text = `Limited to ${place} (set your citizenship in ⚙ Preferences to check it).`;
+  else if (e === 'yes') text = !profile?.livesIn && cit ? `Limited to ${place}, and ${you}. Check whether it also asks you to live there.` : within ? `Limited to ${place}, in ${named.map((x) => x.where.replace(/^United/, 'the United')).join(', ')}; ${you}. Check whether you have to live in that place.` : `Limited to ${place}, which includes where ${you}.`;
+  else if (e === 'maybe' && !named.length) text = `Limited to ${place}. Borderless does not know which country that is, so check it yourself${you ? `; ${you}` : ''}.`;
+  else if (e === 'maybe') text = cit ? `Limited to ${place}. Your citizenship may let you work there; check whether it also asks you to live there.` : `Limited to ${place}: counted as maybe because you turned on US-only roles.`;
+  else text = `Limited to ${place}; ${you}.`;
   const evidence = src === 'text' ? (p?.location ? `Location: “${p.location}”` : 'No location given.') : l.evidence ? `“${l.evidence}”` : 'The posting does not say.';
   const by = src === 'claude' ? `${SOURCE_TEXT.claude}${l.model ? ` (${l.model}` : ''}${l.confidence ? `${l.model ? ', ' : ' ('}${l.confidence} confidence)` : l.model ? ')' : ''}` : SOURCE_TEXT[src!];
   return { e, text, evidence, src, srcText: by };
@@ -136,7 +144,7 @@ export interface MatchParts { label?: WorldwideLabel | null; fit?: Pick<Fit, 'sc
  */
 export function matchState({ label, fit, stale, profile, p }: MatchParts): MatchState {
   const l = label ?? (p ? textLabel(p) : null);
-  if (l && eligibility(l, profile) === 'no') return 'ineligible';
+  if (l && eligibility(l, profile, p) === 'no') return 'ineligible';
   if (fit) return fit.score >= 80 ? 'good' : fit.score >= 60 ? 'ok' : 'low';
   if (stale) return 'stale';
   if (!label || labelSource(label) === 'text') return 'unknown';

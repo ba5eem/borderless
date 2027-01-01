@@ -213,7 +213,7 @@ export async function startMobile(ctx: MobileContext) {
     const l = real ?? (p._tl ??= textLabel(p));
     const pf = profile();
     if (p._e && p._e.l === l && p._e.pf === pf) return p._e.v;
-    const v = { l, ww: l.scope === 'worldwide' ? 'yes' : l.scope === 'unclear' ? 'maybe' : 'no', here: eligibility(l, { ...pf, where: { ...pf.where, us: false } }), you: eligibility(l, pf) } as Elig; // null only without a label
+    const v = { l, ww: eligibility(l, null, p) === 'yes' ? 'yes' : l.scope === 'unclear' && !p.limit ? 'maybe' : 'no', here: eligibility(l, { ...pf, where: { ...pf.where, us: false } }, p), you: eligibility(l, pf, p) } as Elig; // null only without a label
     p._e = { l, pf, v };
     return v;
   }

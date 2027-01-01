@@ -3,174 +3,13 @@
 // Rules and word lists only. Shared by the scanner (which stores the result with each posting)
 // and the browser (for roles that come from elsewhere, like HiringCafe).
 
+import { EXCLUDE_SPLIT, NAME_TO, openLine, placeOf, placesIn, REGIONS } from './places.ts';
+export { PLACE_WORDS } from './places.ts';
 import type { Employment, JobFacts, RemoteLimit, Salary, Seniority, Workplace } from './types.ts';
 
-export const FACTS_VERSION = 3;
+export const FACTS_VERSION = 4;
 
-const COUNTRIES = {
-  'United States': ['united states', 'united states of america', 'usa', 'u\\.s\\.a\\.', 'u\\.s\\.', 'us'],
-  Canada: ['canada'],
-  'United Kingdom': ['united kingdom', 'uk', 'u\\.k\\.', 'great britain', 'england', 'scotland', 'wales'],
-  Ireland: ['ireland'],
-  Germany: ['germany', 'deutschland'],
-  France: ['france'],
-  Spain: ['spain'],
-  Portugal: ['portugal'],
-  Italy: ['italy'],
-  Netherlands: ['netherlands', 'the netherlands', 'holland'],
-  Belgium: ['belgium'],
-  Switzerland: ['switzerland'],
-  Austria: ['austria'],
-  Poland: ['poland'],
-  Romania: ['romania'],
-  Sweden: ['sweden'],
-  Norway: ['norway'],
-  Denmark: ['denmark'],
-  Finland: ['finland'],
-  Estonia: ['estonia'],
-  Ukraine: ['ukraine'],
-  Israel: ['israel'],
-  Turkey: ['turkey', 'türkiye'],
-  India: ['india'],
-  Pakistan: ['pakistan'],
-  Bangladesh: ['bangladesh'],
-  Philippines: ['philippines'],
-  Vietnam: ['vietnam'],
-  Indonesia: ['indonesia'],
-  Malaysia: ['malaysia'],
-  Singapore: ['singapore'],
-  Japan: ['japan'],
-  'South Korea': ['south korea', 'korea'],
-  China: ['china'],
-  Taiwan: ['taiwan'],
-  'Hong Kong': ['hong kong'],
-  Australia: ['australia'],
-  'New Zealand': ['new zealand'],
-  Mexico: ['mexico'],
-  Brazil: ['brazil', 'brasil'],
-  Argentina: ['argentina'],
-  Colombia: ['colombia'],
-  Chile: ['chile'],
-  Peru: ['peru'],
-  'South Africa': ['south africa'],
-  Nigeria: ['nigeria'],
-  Kenya: ['kenya'],
-  Egypt: ['egypt'],
-  'United Arab Emirates': ['united arab emirates', 'uae'],
-  'Saudi Arabia': ['saudi arabia'],
-  Qatar: ['qatar'],
-  Morocco: ['morocco'],
-  Tunisia: ['tunisia'],
-  Ghana: ['ghana'],
-  Greece: ['greece'],
-  Czechia: ['czechia', 'czech republic'],
-  Slovakia: ['slovakia'],
-  Slovenia: ['slovenia'],
-  Hungary: ['hungary'],
-  Bulgaria: ['bulgaria'],
-  Serbia: ['serbia'],
-  Croatia: ['croatia'],
-  Lithuania: ['lithuania'],
-  Latvia: ['latvia'],
-  Luxembourg: ['luxembourg'],
-  Malta: ['malta'],
-  Cyprus: ['cyprus'],
-  Iceland: ['iceland'],
-  Armenia: ['armenia'],
-  Georgia: ['tbilisi', 'batumi', 'kutaisi'], // "Georgia" alone is the US state
-  Thailand: ['thailand'],
-  'Sri Lanka': ['sri lanka'],
-  Nepal: ['nepal'],
-  'Costa Rica': ['costa rica'],
-  Uruguay: ['uruguay'],
-  Paraguay: ['paraguay'],
-  Bolivia: ['bolivia'],
-  Ecuador: ['ecuador'],
-  Guatemala: ['guatemala'],
-  Panama: ['panama'],
-  'El Salvador': ['el salvador'],
-  Honduras: ['honduras'],
-  'Dominican Republic': ['dominican republic'],
-};
-const US_STATES = ['alabama', 'alaska', 'arizona', 'arkansas', 'california', 'colorado', 'connecticut', 'delaware', 'florida', 'georgia', 'hawaii', 'idaho', 'illinois', 'indiana', 'iowa', 'kansas', 'kentucky', 'louisiana', 'maine', 'maryland', 'massachusetts', 'michigan', 'minnesota', 'mississippi', 'missouri', 'montana', 'nebraska', 'nevada', 'new hampshire', 'new jersey', 'new mexico', 'new york', 'north carolina', 'north dakota', 'ohio', 'oklahoma', 'oregon', 'pennsylvania', 'rhode island', 'south carolina', 'south dakota', 'tennessee', 'texas', 'utah', 'vermont', 'virginia', 'washington', 'west virginia', 'wisconsin', 'wyoming'];
-const CA_PROVINCES = ['ontario', 'quebec', 'british columbia', 'alberta', 'manitoba', 'saskatchewan', 'nova scotia'];
-// Cities that only ever mean an office in one country.
-const CITIES = {
-  'United States': ['san francisco', 'new york city', 'nyc', 'seattle', 'austin', 'boston', 'chicago', 'denver', 'los angeles', 'atlanta', 'miami', 'portland'],
-  Canada: ['toronto', 'vancouver', 'montreal', 'ottawa', 'calgary'],
-  'United Kingdom': ['london', 'manchester', 'edinburgh'],
-  Germany: ['berlin', 'munich', 'hamburg'],
-  France: ['paris'],
-  Spain: ['madrid', 'barcelona'],
-  Netherlands: ['amsterdam'],
-  Ireland: ['dublin'],
-  India: ['bengaluru', 'bangalore', 'hyderabad', 'pune', 'mumbai', 'chennai', 'gurgaon', 'gurugram', 'noida', 'new delhi'],
-  Japan: ['tokyo', 'osaka'],
-  Australia: ['sydney', 'melbourne', 'brisbane'],
-  Singapore: [],
-  Brazil: ['são paulo', 'sao paulo'],
-  Philippines: ['manila', 'cebu', 'makati', 'taguig'],
-  Israel: ['tel aviv'],
-  Poland: ['warsaw', 'krakow', 'kraków'],
-};
-const REGIONS = {
-  EMEA: ['emea'], APAC: ['apac', 'asia[- ]pacific'], LATAM: ['latam', 'latin america', 'south america', 'central america'], Americas: ['the americas', 'americas'],
-  'North America': ['north america'], Europe: ['europe', 'european union', 'the eu', 'eu'], 'European time zones': ['cet', 'european time ?zones?'],
-};
-// Words in a location line that mean every country, and words that only do when no place is named
-// beside them: "US (Global team)" and "Anywhere in the US" are limited to the US (#359).
-const OPEN_ALWAYS = /\b(?:world ?wide|all countries|any country|any ?where in the world|any ?where(?!\s+(?:in|within)\b))\b/i;
-const OPEN_ALONE = /\b(?:any ?where|global(?:ly)?|international)\b/i;
-/** Where an exclusion starts in a location line: "Remote, excluding US". */
-export const EXCLUDE_SPLIT = /\b(?:except|exclud(?:ing|ed)?|not in|outside(?:\s+of)?)\b/i;
 const WORLDWIDE = /\b(anywhere in the world|work from anywhere|worldwide|globally|global remote|remote[- ]global|any country|any location|fully distributed across the (?:world|globe)|from anywhere)\b/i;
-
-const alt = (xs: string[]) => xs.join('|');
-const NAME_TO: [string, string[]][] = [];
-for (const [c, names] of Object.entries(COUNTRIES)) NAME_TO.push([c, names]);
-NAME_TO.push(['United States', US_STATES], ['Canada', CA_PROVINCES]);
-for (const [c, names] of Object.entries(CITIES)) if (names.length) NAME_TO.push([c, names]);
-const PLACE_RE = new RegExp(`\\b(${NAME_TO.flatMap(([, n]) => n).sort((a, b) => b.length - a.length).join('|')})\\b`, 'i');
-const REGION_RE = new RegExp(`\\b(${Object.values(REGIONS).flat().join('|')})\\b`, 'i');
-
-// "Paris, Texas" is not in France: a state or province right after a city says which one it is.
-// Only abbreviations that are not also a country's code ("Berlin, DE") are read. New York is
-// left out, since "London, New York" is two places.
-const states = [...US_STATES, ...CA_PROVINCES].filter((s) => s !== 'new york');
-const CITY_STATE = new RegExp(`\\b(?:${alt(Object.values(CITIES).flat())}),?\\s+(${alt(states)})\\b`, 'i');
-const CITY_ABBR = new RegExp(`\\b(?:${alt(Object.values(CITIES).flat())}),\\s*(WA|TX|OH|KY|NY|NJ|FL|OR|AZ|WI|MI|ON|BC|QC)\\b`, 'i');
-const IN_GEORGIA = /\b(tbilisi|batumi|kutaisi)\b/i;
-
-interface Place { kind: 'country' | 'region'; where: string }
-/** The places one part of a location line names: a country first, else every region in it. */
-function placesIn(part: string, loc: string): Place[] {
-  if (IN_GEORGIA.test(loc) && /\bgeorgia\b/i.test(part)) return [{ kind: 'country', where: 'Georgia' }];
-  const st = part.match(CITY_STATE) || part.match(CITY_ABBR);
-  if (st) return [{ kind: 'country', where: CA_PROVINCES.includes(st[1].toLowerCase()) || /^(on|bc|qc)$/i.test(st[1]) ? 'Canada' : 'United States' }];
-  const m = part.match(PLACE_RE);
-  if (m && !(LOOKS_LIKE_US_PRONOUN.test(m[1]) && !/\bUS\b|\bU\.S\./.test(part))) return [placeOf(m[1])].filter(Boolean) as Place[];
-  if (m) return [];
-  const regions = [...part.matchAll(new RegExp(REGION_RE.source, 'gi'))].map((x) => placeOf(x[1])).filter(Boolean) as Place[];
-  // "America" by itself is the US; in "Latin America" it is part of a region's name.
-  return !regions.length && /\bamerica\b/i.test(part) ? [{ kind: 'country', where: 'United States' }] : regions;
-}
-
-/** Every place word, as one pattern. Rules.swift has a copy (ios/scripts/gen-parity.ts --ios compares them). */
-export const PLACE_WORDS = `\\b(?:${[...new Set([...NAME_TO.flatMap(([, n]) => n), ...Object.values(REGIONS).flat(), 'america'])].sort((a, b) => b.length - a.length || (a < b ? -1 : 1)).join('|')})\\b`;
-const PLACE_WORDS_RE = new RegExp(PLACE_WORDS, 'gi');
-/** Whether a text names a country, state, city or region known here. "us" counts only in capitals. */
-export const namesPlace = (text: string): boolean => [...text.matchAll(PLACE_WORDS_RE)].some(([w]) => w !== 'us');
-/** Whether a location line says the role is open in every country. */
-export const openLine = (loc: string): boolean => !EXCLUDE_SPLIT.test(loc)
-  && (OPEN_ALWAYS.test(loc) || loc.split(/[;|/]|\s+or\s+/i).some((part) => OPEN_ALONE.test(part) && !namesPlace(part)));
-
-/** The country (or region) a place name means. */
-function placeOf(word: string): Place | null {
-  const w = word.toLowerCase();
-  for (const [c, names] of NAME_TO) if (names.some((n) => new RegExp(`^${n}$`, 'i').test(w))) return { kind: 'country', where: c };
-  for (const [r, names] of Object.entries(REGIONS)) if (names.some((n) => new RegExp(`^${n}$`, 'i').test(w))) return { kind: 'region', where: r };
-  return null;
-}
 
 const PLACE = `(?:the )?((?:${NAME_TO.flatMap(([, n]) => n).concat(Object.values(REGIONS).flat()).sort((a, b) => b.length - a.length).join('|')}))`;
 // Sentences that tie a remote role to a place. "us" is only trusted in capitals (US, U.S.), so
@@ -213,7 +52,8 @@ export function remoteLimit({ location = '', workplace = null, description = '' 
     const parts = loc.split(EXCLUDE_SPLIT)[0].split(/[;|/]|\s+or\s+/i).map((s) => s.trim()).filter(Boolean);
     const found = new Map();
     for (const part of parts) {
-      for (const p of placesIn(part, loc)) found.set(p.where, p);
+
+      for (const p of placesIn(part)) found.set(p.where, p);
     }
     if (found.size === 1) { const [p] = found.values(); return { scope: p.kind, where: p.where, quote: loc, from: 'location' }; }
     if (found.size > 1) return { scope: 'region', where: [...found.keys()].join(', '), quote: loc, from: 'location' };

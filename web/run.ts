@@ -98,7 +98,7 @@ export interface PlanOptions extends Paid {
  */
 export async function plan({ open, profile, profHash, labels, fits, pages, order = null }: PlanOptions): Promise<RunPlan> {
   let candidates = open.filter((p) => passesCodeFilter(p, profile)), left = 0;
-  const unlabelled = (p: OpenRole) => !labels.has(labelKey(p)), unscored = (p: OpenRole) => { const l = labels.get(labelKey(p)); return l && worthScoring(l, profile) && !fits.has(fitKey(p, profHash)); };
+  const unlabelled = (p: OpenRole) => !labels.has(labelKey(p)), unscored = (p: OpenRole) => { const l = labels.get(labelKey(p)); return l && worthScoring(l, profile, p) && !fits.has(fitKey(p, profHash)); };
   if (order) {
     const todo = candidates.filter((p) => unlabelled(p) || unscored(p)).sort((a, b) => (order.get(a.id)?.place ?? Infinity) - (order.get(b.id)?.place ?? Infinity));
     candidates = todo.slice(0, TOP);
@@ -162,7 +162,7 @@ export const mayAutoRun = (s: Settings, p: Pick<RunPlan, 'needsConfirm'>): boole
  */
 export function shortlistPlan({ list, profile, profHash, labels, fits }: { list: OpenRole[]; profile: Profile; profHash: string } & Pick<Paid, 'labels' | 'fits'>): RunPlan {
   const needLabel = list.filter((p) => !labels.has(labelKey(p)));
-  const needFit = list.filter((p) => { const l = labels.get(labelKey(p)); return l && worthScoring(l, profile) && !fits.has(fitKey(p, profHash)); });
+  const needFit = list.filter((p) => { const l = labels.get(labelKey(p)); return l && worthScoring(l, profile, p) && !fits.has(fitKey(p, profHash)); });
   const p = costed({ candidates: list, needLabel, needFit, needPage: [], shortlist: true });
   return { ...p, needsConfirm: true };
 }
@@ -272,7 +272,7 @@ export async function run(p: RunPlan, { client, profile, profHash, labels, fits,
     if (signal?.aborted) throw new Stop('Stopped.');
 
     // 2. How well does each eligible role fit? (Sonnet)
-    const toFit = p.candidates.filter((q) => { const l = labels.get(labelKey(q)); return l && worthScoring(l, profile) && !fits.has(fitKey(q, profHash)); });
+    const toFit = p.candidates.filter((q) => { const l = labels.get(labelKey(q)); return l && worthScoring(l, profile, q) && !fits.has(fitKey(q, profHash)); });
     Object.assign(state, { stage: 'fits', done: 0, total: toFit.length });
     tick();
     await parallel(chunks(toFit, FIT_BATCH), FIT_PARALLEL, async (batch) => {
