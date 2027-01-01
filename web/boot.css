@@ -6,7 +6,7 @@
 [data-theme="blueprint"] { --sk-bg: #0E2E66; --sk-fg: #EEF4FF; --sk-mut: #A3BAE0; --sk-line: #2B5399; --sk-bar: #163E80; --sk-blue: #8FE3FF; }
 [data-theme="dusk"] { --sk-bg: #1A1027; --sk-fg: #F7EAE5; --sk-mut: #A892A9; --sk-line: #3A2850; --sk-bar: #2A1B3C; --sk-blue: #FF9E7A; }
 [data-theme="terminal"] { --sk-bg: #040905; --sk-fg: #B9FFC2; --sk-mut: #5FAA6C; --sk-line: #163219; --sk-bar: #0D190F; --sk-blue: #39FF6A; }
-[data-theme="paper"] { --sk-bg: #F3EEE2; --sk-fg: #1C1913; --sk-mut: #6C6555; --sk-line: #D8CFBA; --sk-bar: #EFE9DA; --sk-blue: #1B4DB1; }
+[data-theme="paper"] { --sk-bg: #F3EEE2; --sk-fg: #1C1913; --sk-mut: #655E4F; --sk-line: #D8CFBA; --sk-bar: #EFE9DA; --sk-blue: #1B4DB1; }
 [data-theme="glacier"] { --sk-bg: #EDF2F6; --sk-fg: #0F1E2E; --sk-mut: #5A6D81; --sk-line: #D2DCE6; --sk-bar: #F3F7FA; --sk-blue: #0B66D8; }
 html, body { margin: 0; height: 100%; background: var(--sk-bg); }
 .sk { height: 100vh; color: var(--sk-fg); font: 400 13px/1.4 'Archivo', 'Arial Narrow', Arial, sans-serif; }

@@ -8,6 +8,8 @@ import { citizenOf, countryLabel, isUSCitizen } from './seeker.ts';
 import type { Filters, PlacedJob, ReachCounts, SomeProfile, Where } from './types.ts';
 
 type P = SomeProfile | null | undefined;
+/** Where a role can be done from, for you (filters.ts). */
+export type Reach = ReturnType<typeof reachKind>;
 /** How many roles the Where filter hid, by kind. */
 export interface WhereHidden { us: number; home: number; unstated: number; elsewhere: number }
 
@@ -20,18 +22,20 @@ export function homeName(profile: P): string | null {
   return !names.length ? null : names.length > 2 ? 'your countries' : names.join(' & ');
 }
 
-/** Counts roles by kind and returns { keep(job) → bool, hidden: { us, home, unstated, elsewhere } }. */
+/**
+ * Counts roles by kind and returns { keep(job) → bool, keepKind(kind) → bool, hidden: { us, home, unstated, elsewhere } }.
+ * keepKind is for a list that keeps each role's kind (Opportunities, #477).
+ */
 export function whereTally(profile: P) {
   const hidden: WhereHidden = { us: 0, home: 0, unstated: 0, elsewhere: 0 };
-  return {
-    hidden,
-    keep(job: PlacedJob): boolean {
-      const k = reachKind(job, profile);
-      if (whereShows(k, profile)) return true;
-      hidden[k as keyof WhereHidden]++;
-      return false;
-    },
-  };
+  const shows = new Map<Reach, boolean>();
+  function keepKind(k: Reach): boolean {
+    if (!shows.has(k)) shows.set(k, whereShows(k, profile));
+    if (shows.get(k)) return true;
+    hidden[k as keyof WhereHidden]++;
+    return false;
+  }
+  return { hidden, keepKind, keep: (job: PlacedJob) => keepKind(reachKind(job, profile)) };
 }
 
 /**

@@ -11,6 +11,7 @@
 import { h, fmtDay, num } from './dom.ts';
 import * as store from './store.ts';
 import { repeat } from './build.ts';
+import { keepFocus } from './keepfocus.ts';
 import { sourceInfo } from './sources.ts';
 import { freshClass, ageText, factChips, jobActions, appliedBefore, isRemoteRole, isOldNews } from './jobui.ts';
 import { reachKind, whereShows } from './filters.ts';
@@ -50,6 +51,8 @@ export interface NewRole extends RoleSource {
 }
 export interface NewJobsContext {
   busy?: () => boolean | undefined;
+  /** Someone is writing now: the popup does not open by itself (#475). */
+  typing?: () => boolean;
   companyName: (id: string) => string;
   selectCompany: (id: string) => void;
   isWatched: (id: string) => boolean;
@@ -72,6 +75,8 @@ interface NewJobsState {
   extra: NewRole[];
   showOffice: boolean;
   showReported: boolean;
+  /** What the last check said: nothing yet, an answer, or no answer (#476). */
+  state: 'unknown' | 'ok' | 'failed';
 }
 
 const KEY = 'newJobsMark';
@@ -82,12 +87,13 @@ const RECENT_DAYS = 7;
 const RECENT_MAX = 300;
 const POLL_MS = 5 * 60_000;
 
-export function createNewJobs({ busy = () => false, companyName, selectCompany, isWatched, openPosting, tracker, profile = () => null, labelOf = () => null, updateProfile = null, onChange = () => {} }: NewJobsContext) {
+export function createNewJobs({ busy = () => false, typing = () => false, companyName, selectCompany, isWatched, openPosting, tracker, profile = () => null, labelOf = () => null, updateProfile = null, onChange = () => {} }: NewJobsContext) {
   // mark: reviewed up to here. postings: loaded, unreviewed, after mark up to `through`.
   // more: unread roles after `through` not loaded yet. latest: the newest mark the server gave.
-  const N: NewJobsState = { mark: null, legacy: null, through: null, latest: null, more: 0, postings: [], recent: [], extra: [], showOffice: false, showReported: false };
+  const N: NewJobsState = { mark: null, legacy: null, through: null, latest: null, more: 0, postings: [], recent: [], extra: [], showOffice: false, showReported: false, state: 'unknown' };
   const dialog = h('dialog', { class: 'settings newjobs', 'aria-label': 'New jobs' });
   const button = h('button', { class: 'sg sm newjobs-btn', type: 'button', title: 'New roles since you last looked, and the ones from earlier this week', onclick: () => show() });
+  const BUTTON_TIP = button.title;
 
   // Only closing it yourself marks the jobs seen; another dialog (the tour) closing it does not.
   let dismissed = false;
@@ -155,6 +161,8 @@ export function createNewJobs({ busy = () => false, companyName, selectCompany, 
   async function check({ popup = true, more = false } = {}) {
     if (checking) return;
     checking = true;
+    if (dialog.open && N.state === 'failed') render(); // Retry was pressed: say that it is asking
+    let state: NewJobsState['state'] = 'failed';
     try {
       let q;
       if (N.legacy !== null) q = `?after=${N.legacy}&limit=${PAGE}`;
@@ -168,6 +176,7 @@ export function createNewJobs({ busy = () => false, companyName, selectCompany, 
       if (!r.ok) return;
       const d: NewPostings = await r.json();
       N.latest = d.latest;
+      state = N.state = 'ok';
       if (N.legacy !== null) {
         N.legacy = null;
         await saveMark(d.since!);
@@ -177,7 +186,6 @@ export function createNewJobs({ busy = () => false, companyName, selectCompany, 
         // First visit: start counting from now rather than showing every open role.
         await saveMark(d.latest);
         N.through = N.mark;
-        renderButton();
         return;
       }
       const before = count();
@@ -189,10 +197,13 @@ export function createNewJobs({ busy = () => false, companyName, selectCompany, 
       if (own.size) N.extra = N.extra.filter((p) => !dedupeKeys(p).some((k) => own.has(k)));
       N.through = d.through;
       N.more = d.total - d.postings.length;
+      if (!dialog.open && popup && count() > before && count() > 0) show({ auto: true });
+    } catch { /* offline or server restarting: said in the dialog, and asked again next time */ } finally {
+      checking = false;
+      N.state = state;
       renderButton();
       if (dialog.open) render();
-      else if (popup && count() > before && count() > 0) show();
-    } catch { /* offline or server restarting: try again next time */ } finally { checking = false; }
+    }
   }
 
   /** Roles found elsewhere (owner research through MCP providers) that Borderless does not have. */
@@ -205,7 +216,7 @@ export function createNewJobs({ busy = () => false, companyName, selectCompany, 
     N.extra = [...fresh, ...N.extra];
     renderButton();
     if (dialog.open) render();
-    else if (popup) show();
+    else if (popup) show({ auto: true });
     return fresh.length;
   }
 
@@ -225,16 +236,23 @@ export function createNewJobs({ busy = () => false, companyName, selectCompany, 
 
   function renderButton() {
     const n = count();
-    button.textContent = n ? `● ${num(n)} new` : 'New jobs';
+    // "?" is how the app writes what is not known (#476).
+    button.textContent = n ? `● ${num(n)} new` : N.state === 'failed' ? 'New jobs ?' : 'New jobs';
+    button.title = N.state === 'failed' ? 'The last check for new roles got no answer. Open it to try again.' : BUTTON_TIP;
     button.classList.toggle('has', n > 0);
   }
 
-  function show() {
+  /** auto: it opens by itself, so it also waits until no one is typing (#475). */
+  function show({ auto = false } = {}) {
     // Wait for the guided tour to finish rather than stacking on top of it.
     clearTimeout(showTimer);
-    if (busy()) { showTimer = setTimeout(show, 3000); return; }
+    if (auto && !(N.postings.length + N.extra.length + N.more)) return; // seen meanwhile
+    if (busy() || (auto && typing())) { showTimer = setTimeout(() => show({ auto }), 3000); return; }
     render();
-    if (!dialog.open) dialog.showModal();
+    if (dialog.open) return;
+    dialog.showModal();
+    // Not on Done, which marks the roles seen: a key pressed a moment too late must do nothing.
+    dialog.querySelector<HTMLElement>('#nj-title')!.focus({ preventScroll: true });
   }
 
   const job = (p: NewRole): Job => ({ id: p.source ? null : p.id, key: p.source ? `url:${p.url}` : undefined, title: p.title, company: p.companies?.[0] ?? null, companyName: p.companyName ?? (p.companies ?? []).map(companyName).join(' / '), url: p.url, platform: p.platform, source: p.source, sourceName: p.sourceName, sourceLabel: p.sourceLabel, expiresAt: p.expiresAt, jd: p.jd });
@@ -244,7 +262,7 @@ export function createNewJobs({ busy = () => false, companyName, selectCompany, 
     const watched = cos.some(isWatched);
     const fr = freshClass({ posted: p.posted_on ?? p.posted, firstSeen: p.first_seen ?? p.firstSeen });
     const j = job(p);
-    return h('div', { class: `nrow ${fr.cls}` + (watched ? ' w' : '') + (tracker.isApplied(j) ? ' ap' : '') },
+    return h('div', { class: `nrow ${fr.cls}` + (watched ? ' w' : '') + (tracker.isApplied(j) ? ' ap' : ''), 'data-job': keyOf(p) },
       h('div', { class: 'nmain' },
         h('div', { class: 'ntitle', title: fr.tip }, watched ? h('span', { class: 'star', title: 'On your watchlist' }, '★ ') : null, h('span', { class: 'fresh-t' }, p.title),
           (() => { const si = sourceInfo(p); if (!si) return null; const all = (p.sources ?? [p]).map(sourceInfo).filter(Boolean) as NonNullable<ReturnType<typeof sourceInfo>>[]; return h('span', { class: 'src-tag', title: all.map((x) => x.tip).join('\n') }, si.name, all.length > 1 ? ` +${all.length - 1}` : ''); })()),
@@ -281,7 +299,8 @@ export function createNewJobs({ busy = () => false, companyName, selectCompany, 
         h('button', { class: 'lk', type: 'button', onclick: () => { N.showReported = !N.showReported; render(); renderButton(); } }, N.showReported ? 'Hide them' : 'Show them')) : null];
   }
 
-  function render() {
+  const render = () => keepFocus([dialog], draw);
+  function draw() {
     const fresh = [...N.extra, ...N.postings];
     const shownKeys = new Set(fresh.map(keyOf));
     const earlier = N.recent.filter((p) => !shownKeys.has(keyOf(p)));
@@ -290,8 +309,10 @@ export function createNewJobs({ busy = () => false, companyName, selectCompany, 
     [...fresh, ...earlier].filter((p) => isRemoteRole(p)).forEach((p) => where.keep(whereJob(p)));
     dialog.replaceChildren(...[
       h('div', { class: 'shead' },
-        h('h2', null, n ? `${num(n)} new ${n === 1 ? 'job' : 'jobs'} since you last looked` : 'No new jobs since you last looked'),
+        h('h2', { id: 'nj-title', tabindex: '-1' }, n ? `${num(n)} new ${n === 1 ? 'job' : 'jobs'} since you last looked` : N.state === 'ok' ? 'No new jobs since you last looked' : N.state === 'failed' && !checking ? 'Could not check for new jobs' : 'Checking for new jobs…'),
         h('button', { class: 'jb', type: 'button', onclick: () => dismiss() }, 'Done')),
+      N.state === 'failed' ? h('p', { class: 'nnote warnt', role: 'alert' }, checking ? 'Checking again… ' : `${navigator.onLine === false ? 'You are offline' : 'Borderless did not answer'}, so there may be new roles that are not shown here. `,
+        h('button', { class: 'jb', 'data-act': 'retry', type: 'button', 'aria-disabled': String(checking), onclick: () => check({ popup: false }) }, 'Retry')) : null,
       h('p', { class: 'mut nnote' }, 'Boards are scanned every hour. Closing this marks the roles shown seen; they stay under “Earlier” for a week and the New jobs button brings this back. Roles not shown yet stay unread. Brighter titles are newer. Open posting opens it on the company’s site; press Mark applied once you have applied.',
         null),
       updateProfile ? h('div', { class: 'nnote opp-where' }, whereControl(profile(), (patch: Partial<Profile>) => updateProfile(patch).then(() => { render(); renderButton(); }), where.hidden)) : null,
@@ -300,7 +321,7 @@ export function createNewJobs({ busy = () => false, companyName, selectCompany, 
         h('button', { class: 'jb', type: 'button', onclick: () => check({ popup: false, more: true }) }, `Show ${num(Math.min(N.more, PAGE))} more`), ' ',
         h('button', { class: 'jb', type: 'button', title: 'Mark every unread role seen, including the ones not shown', onclick: () => markAllSeen() }, 'Mark all seen')) : null,
       earlier.length ? section(`Earlier this week`, earlier) : null,
-      !fresh.length && !earlier.length ? h('p', { class: 'mut nnote' }, 'Nothing yet. New roles show up here as the hourly scan finds them.') : null,
+      !fresh.length && !earlier.length && N.state === 'ok' ? h('p', { class: 'mut nnote' }, 'Nothing yet. New roles show up here as the hourly scan finds them.') : null,
     ].flat().filter(Boolean) as HTMLElement[]);
   }
 
