@@ -140,3 +140,10 @@ test('a word that is a rank in one job and the job itself in another (#466)', ()
   for (const t of ['Customer Success Manager', 'Product Manager', 'Account Manager', 'Assistant Manager', 'Business Development Manager', 'Engineering Program Manager', 'Staff Accountant', 'Staff Nurse', 'Staff Registered Nurse', 'Kitchen Staff', 'Lead Generation Specialist', 'Executive Assistant to the CEO', 'Assistant to the Director', 'Chief of Staff', 'Associate General Counsel']) assert.equal(seniorityOf(t), null, t);
   for (const [t, want] of [['Engineering Manager', 'manager'], ['Manager, Software Engineering', 'manager'], ['Customer Support Manager', 'manager'], ['General Manager', 'manager'], ['Senior Product Manager', 'senior'], ['Junior Account Manager', 'junior'], ['Engineer, Staff', 'staff'], ['Senior Staff Engineer', 'staff'], ['Chief Technology Officer', 'vp'], ['Lead Engineer', 'lead'], ['Associate Director', 'director'], ['Sales Associate', 'junior']]) assert.equal(seniorityOf(t), want, t);
 });
+
+test('pay: a long run of spaces after an amount takes no time (#489)', () => {
+  const from = performance.now();
+  assert.equal(salaryOf(`$100${' '.repeat(100_000)}`), null);
+  assert.ok(performance.now() - from < 2000);
+  assert.deepEqual(salaryOf(`Salary: $100,000${' '.repeat(50)}-\n\n$120,000`), { min: 100000, max: 120000, cur: 'USD', per: 'year' });
+});

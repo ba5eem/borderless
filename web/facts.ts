@@ -174,7 +174,8 @@ function amount(s: string, k?: string) {
 
 /** A pay range from the posting: { min, max, cur, per } or null. The first range that is about pay counts, not the first one. */
 export function salaryOf(text: string | null | undefined): Salary | null {
-  const t = String(text || '');
+  // A long run of spaces after an amount would be tried from each of its places (#489).
+  const t = String(text || '').replace(/\s+/g, (x) => (x.includes('\n') ? '\n' : ' '));
   for (const m of t.matchAll(SALARY_RE)) {
     const g = m.groups!, end = m.index + m[0].length, after = t.slice(end, end + 60).split(/\n|[.!?](?:\s|$)/)[0];
     const before = t.slice(Math.max(0, m.index - 120), m.index).split(/\n|[.!?;](?:\s|$)/).at(-1)!;
