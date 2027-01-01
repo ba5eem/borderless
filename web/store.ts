@@ -6,7 +6,7 @@
 //   fits    fit score per posting version+profile key `${postingId}:${hash}:${profileHash}`
 //   pages   roles read from a careers page         key `${companyId}:${pageHash}`
 
-import { FORMAT, VERSION, STORES, NOT_IN_BACKUP, validateBackup, mergeKv } from './backup.ts';
+import { FORMAT, VERSION, STORES, NOT_IN_BACKUP, validateBackup, mergeKv, withoutKeys, withKeysOf, looseFiles } from './backup.ts';
 import { pruneExpiredJobs } from './sources.ts';
 import type { BackupFile, Prefer, StoreName } from './backup.ts';
 import type { NewRole } from './newjobs.ts';
@@ -154,10 +154,23 @@ export async function putIfAbsent<S extends StoreName, K extends Key<S>>(store: 
   return out!;
 }
 
-/** Changes one value in place: fn gets what is stored now, whichever tab wrote it, and returns what to store. */
-export const update = <S extends StoreName, K extends Key<S>>(store: S, key: K, fn: (was: Value<S, K> | undefined) => Value<S, K>) => write([store], (tx) => {
+/**
+ * Changes one value in place: fn gets what is stored now, whichever tab wrote it, and returns what
+ * to store. also: other entries of the same store to write or delete with it, all or nothing (#381).
+ */
+export const update = <S extends StoreName, K extends Key<S>>(store: S, key: K, fn: (was: Value<S, K> | undefined) => Value<S, K>, also: { put?: [Key<S>, Value<S, Key<S>>][]; del?: Key<S>[] } = {}) => write([store], (tx) => {
   const os = tx.objectStore(store), r = os.get(key as string);
-  r.onsuccess = () => { os.put(fn(r.result), key as string); };
+  r.onsuccess = () => {
+    os.put(fn(r.result), key as string);
+    for (const [k, v] of also.put ?? []) os.put(v, k as string);
+    for (const k of also.del ?? []) os.delete(k as string);
+  };
+});
+
+/** Deletes the files no document names any more, which a failed write could leave before #381. */
+export const pruneFiles = () => write(['kv'], (tx) => {
+  const os = tx.objectStore('kv'), docs = os.get('documents'), keys = os.getAllKeys();
+  keys.onsuccess = () => { for (const k of looseFiles(docs.result, keys.result as string[])) os.delete(k); };
 });
 
 const isPlainObject = (v: unknown): v is Record<string, any> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -172,7 +185,7 @@ export async function all<S extends StoreName>(store: S): Promise<Map<string, Va
 
 // Kept out of backups (backup.ts NOT_IN_BACKUP): the browser's own encryption key and anything
 // sealed with it (they would not open in another browser anyway), research tokens for MCP
-// servers, and the database generation.
+// servers, and the database generation. The AI service you chose goes in, without its keys (#395).
 
 /** False for a research result whose provider's retention has run out (expiresAt). */
 export const notExpired = (p: Pick<Job, 'expiresAt'> | null | undefined, now = Date.now()) => !(p?.expiresAt && Date.parse(p.expiresAt) < now);
@@ -181,7 +194,8 @@ export const notExpired = (p: Pick<Job, 'expiresAt'> | null | undefined, now = D
 export async function exportAll({ apiKey = '' } = {}) {
   const out = { format: FORMAT, version: VERSION, exportedAt: new Date().toISOString() } as BackupFile & Record<StoreName, Record<string, any>>;
   for (const s of STORES) out[s] = Object.fromEntries(await all(s));
-  for (const k of NOT_IN_BACKUP) delete out.kv[k];
+  for (const k of [...NOT_IN_BACKUP, ...looseFiles(out.kv.documents, Object.keys(out.kv))]) delete out.kv[k];
+  if (out.kv.llm) out.kv.llm = withoutKeys(out.kv.llm);
   // Research results past their retention are hidden, so they are not exported either (#120),
   // nor tracked roles from them you never acted on (#156).
   if (Array.isArray(out.kv.newJobsRecent)) out.kv.newJobsRecent = out.kv.newJobsRecent.filter((p) => notExpired(p));
@@ -194,6 +208,8 @@ export interface ImportOptions {
   restoreKey?: ((key: string, keyMode?: Settings['keyMode']) => Partial<Settings> | Promise<Partial<Settings>>) | null;
   mode?: 'merge' | 'replace';
   prefer?: Prefer;
+  /** This tab holds a Claude key of its own (“This tab only”), which storage does not show. */
+  tabKey?: boolean;
   lock?: boolean;
 }
 /**
@@ -205,10 +221,11 @@ export interface ImportOptions {
  * A Claude key in the file is never stored here in plain text (#124): it goes to
  * restoreKey(key, keyMode), which keeps it for this tab or seals it and returns the settings
  * fields to store with it. Without restoreKey it is dropped. A file without a key never changes
- * the key, or how it is kept, in this browser. With `lock` (Settings, which reloads next), other
+ * the key, or how it is kept, in this browser; nor does one with a key when this browser has its
+ * own and `prefer` is 'local' (#363). With `lock` (Settings, which reloads next), other
  * open tabs reload and this tab writes nothing more, so no copy held in memory goes over it.
  */
-export async function importAll(data: unknown, { restoreKey = null, mode = 'merge', prefer = 'backup', lock = false }: ImportOptions = {}): Promise<number> {
+export async function importAll(data: unknown, { restoreKey = null, mode = 'merge', prefer = 'backup', tabKey = false, lock = false }: ImportOptions = {}): Promise<number> {
   const check = validateBackup(data);
   if (!check.ok) throw new Error(check.errors[0]);
   const current = {} as Record<StoreName, Record<string, any>>;
@@ -216,23 +233,30 @@ export async function importAll(data: unknown, { restoreKey = null, mode = 'merg
   const incoming = {} as Record<StoreName, Record<string, any>>;
   for (const s of STORES) incoming[s] = { ...((data as BackupFile)[s] ?? {}) };
   for (const k of NOT_IN_BACKUP) delete incoming.kv[k];
+  if (incoming.kv.llm) incoming.kv.llm = withoutKeys(incoming.kv.llm);
 
   // The key: decided here, before anything is written.
   const cur = current.kv.settings;
+  let adopted: Partial<Settings> | null = null; // the file's key, where this browser has none
   if (isPlainObject(incoming.kv.settings)) {
     const { apiKey, apiKeySealed, ...rest } = incoming.kv.settings;
     const keep = { keyMode: cur?.keyMode ?? rest.keyMode, apiKey: cur?.apiKey, apiKeySealed: cur?.apiKeySealed };
     if (!apiKey) incoming.kv.settings = { ...rest, ...keep };
-    else if (mode === 'merge' && prefer === 'local' && cur) incoming.kv.settings = { ...rest, ...keep };
+    else if (mode === 'merge' && prefer === 'local' && cur) {
+      incoming.kv.settings = { ...rest, ...keep };
+      if (!tabKey && !cur.apiKey && !cur.apiKeySealed && restoreKey) adopted = { ...rest, ...cur, keyMode: rest.keyMode ?? cur.keyMode, ...await restoreKey(String(apiKey), rest.keyMode) };
+    }
     else incoming.kv.settings = { ...rest, ...(restoreKey ? await restoreKey(String(apiKey), rest.keyMode) : {}) };
   }
 
   let kv = incoming.kv;
   if (mode === 'merge') kv = mergeKv(current.kv, incoming.kv, prefer).kv;
+  else if (kv.llm) kv.llm = withKeysOf(kv.llm, current.kv.llm);
+  if (adopted) kv.settings = adopted;
   // Other tabs read the history back only if it is newer than theirs.
   if (isPlainObject(kv.tracker)) kv.tracker = { ...kv.tracker, rev: Math.max(current.kv.tracker?.rev ?? 0, kv.tracker.rev ?? 0) + 1 };
   if (mode === 'replace') {
-    for (const k of [...NOT_IN_BACKUP, 'settings']) if (current.kv[k] !== undefined && kv[k] === undefined) kv[k] = current.kv[k];
+    for (const k of [...NOT_IN_BACKUP, 'settings', 'llm']) if (current.kv[k] !== undefined && kv[k] === undefined) kv[k] = current.kv[k];
   }
   const next = crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
   let n = 0;

@@ -24,7 +24,7 @@ Each service has two models. The fast one reads and checks, the strong one judge
 ## Keys
 
 - Keys for services other than Claude are encrypted with the same browser key as the Claude one (`web/vault.ts`), or kept for one tab only if you choose that.
-- They are never put in a backup file, and never sent to Borderless.
+- They are never put in a backup file, and never sent to Borderless. The backup does hold which service you chose, its models and the prices you typed.
 - They are cut out of error messages.
 - The page can connect to these addresses and no others: `api.anthropic.com`, `api.openai.com`, `generativelanguage.googleapis.com`, `openrouter.ai`, and `localhost:11434`. The list is `CONNECT` in `web/llm/providers.ts`, and the server builds the Content-Security-Policy from it.
 - OpenRouter is asked to use only hosts that do not collect prompts. If no host of a model agrees, the request fails rather than going somewhere else.

@@ -19,7 +19,7 @@ async function snapshot() {
 }
 
 /** What Reset everything deletes, for its two warnings (store.clearAll). */
-export const RESETS = 'watchlist, applications, saved roles and follow-ups, résumés and cover letters, “Work on it” drafts, stats, notes, profile and preferences, layout, saved views, saved searches, Focus settings, your Claude key and every Claude result';
+export const RESETS = 'watchlist, applications, saved roles and follow-ups, résumés and cover letters, “Work on it” drafts, stats, notes, profile and preferences, layout, saved views, saved searches, Focus settings, your AI keys and the service you chose, and every AI result';
 
 export interface DataUIOptions {
   apiKey?: () => string;
@@ -67,7 +67,7 @@ export function createDataUI({ apiKey = () => '', getMine = () => null, restoreK
     if (!p?.check.ok) return;
     if (p.mode === 'replace' && !confirm('Replace the data in this browser with the backup? What is here and not in the file will be gone.')) return;
     try {
-      const n = await store.importAll(p.data, { restoreKey, mode: p.mode, prefer: p.prefer, lock: true });
+      const n = await store.importAll(p.data, { restoreKey, mode: p.mode, prefer: p.prefer, tabKey: !!apiKey(), lock: true });
       preview = null; msg = `Restored ${num(n)} entries. Reloading…`; fill();
       setTimeout(() => location.reload(), 800);
     } catch (err) {
