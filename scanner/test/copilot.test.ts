@@ -86,7 +86,7 @@ test('links are made only for what was looked up', async () => {
 });
 
 test('each area has questions to start from', () => {
-  for (const a of ['discover', 'watchlist', 'opportunities', 'applications', 'intelligence']) assert.equal(starters(a).length, 3, a);
+  for (const a of ['discover', 'watchlist', 'opportunities', 'applications', 'career', 'intelligence']) assert.equal(starters(a).length, 3, a);
   assert.match(starters('discover', 'Acme')[0], /Does Acme really/);
 });
 

@@ -12,6 +12,7 @@ import { jobKey } from './tracker.ts';
 import { download, tidy } from './documents.ts';
 import { activeProvider, aiName, sentTo } from './llm/providers.ts';
 import { redact } from './redact.ts';
+import { discCard } from './disc-ui.ts';
 import type { tailorResume } from './claude.ts';
 import type { Documents } from './documents.ts';
 import type { Tracker } from './tracker.ts';
@@ -147,7 +148,7 @@ export function createWorkspace(ctx: WorkspaceContext) {
     const readSel = () => { picked = W!.pasted ? (post as HTMLTextAreaElement).value.slice((post as HTMLTextAreaElement).selectionStart, (post as HTMLTextAreaElement).selectionEnd) : (post.contains(getSelection()?.anchorNode!) ? String(getSelection()) : ''); };
     for (const t of ['pointerup', 'keyup', 'pointerleave', 'select']) post.addEventListener(t, readSel);
 
-    const side = h('div', { class: 'ws-checks', 'aria-live': 'polite' });
+    const side = h('div', { class: 'ws-checks', 'aria-live': 'polite' }), across = h('div', null), folds = new Set<string>();
     function checks() {
       const m = matchSkills({ title: J.title, posting: W!.posting, resume: cur.text });
       const scan = isResume && cur.text.trim() ? scanResume(cur.text, { title: J.title }) : null;
@@ -158,6 +159,7 @@ export function createWorkspace(ctx: WorkspaceContext) {
         scan ? h('h3', { class: 'h' }, `Quick scan · ${scan.filter((x) => x.ok).length} of ${scan.length} fine`) : null,
         scan ? h('ul', { class: 'ws-scan' }, scan.map((x) => h('li', { class: x.ok ? 'ok' : 'no' }, h('span', null, x.ok ? '✓ ' : '! ', x.label), x.ok ? null : h('span', { class: 'mut' }, ` ${x.tip}`)))) : null,
         scan ? h('p', { class: 'mut hint' }, 'Rules of thumb read from the text. No employer’s system publishes a score, so none is made up here.') : null].filter(Boolean) as HTMLElement[]);
+      across.replaceChildren(...(isResume && cur.text.trim() ? [discCard(cur.text, folds)] : []));
     }
 
     const docs = ctx.docs.list(W!.kind);
@@ -220,7 +222,7 @@ export function createWorkspace(ctx: WorkspaceContext) {
             h('button', { class: 'sg', type: 'button', onclick: () => navigator.clipboard.writeText(cur.text).then(() => say('Copied.'), () => { editor.select(); say('Press Ctrl or ⌘ + C to copy.'); }) }, 'Copy all'),
             h('button', { class: 'sg', type: 'button', onclick: () => download(`${verName.replace(/[\\/:*?"<>|]+/g, ' ')}.txt`, tidy(cur.text)) }, 'Download .txt')),
           h('p', { class: 'mut hint' }, 'Everything here stays in this browser. Your edits are kept as you type.'),
-          ai, side)));
+          ai, side, across)));
     checks();
   }
 

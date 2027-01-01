@@ -45,8 +45,8 @@ async function inflate(bytes: Uint8Array<ArrayBuffer>, limit: number) {
   }
   return new Uint8Array(await new Blob(parts).arrayBuffer());
 }
-/** One file out of a zip, or null. */
-export async function unzipOne(buf: ArrayBuffer, want: string, limit = 20 * 1024 * 1024) {
+/** One file out of a zip, by its name or the first one a test picks, or null. */
+export async function unzipOne(buf: ArrayBuffer, want: string | ((name: string) => boolean), limit = 20 * 1024 * 1024) {
   const b = new Uint8Array(buf), v = new DataView(b.buffer, b.byteOffset, b.byteLength);
   let end = -1;
   for (let i = b.length - 22; i >= 0 && i >= b.length - 65_600; i--) if (v.getUint32(i, true) === 0x06054b50) { end = i; break; }
@@ -54,7 +54,8 @@ export async function unzipOne(buf: ArrayBuffer, want: string, limit = 20 * 1024
   let at = v.getUint32(end + 16, true);
   for (let k = v.getUint16(end + 10, true); k > 0 && at + 46 <= b.length && v.getUint32(at, true) === 0x02014b50; k--) {
     const method = v.getUint16(at + 10, true), size = v.getUint32(at + 20, true), nl = v.getUint16(at + 28, true), xl = v.getUint16(at + 30, true), cl = v.getUint16(at + 32, true), local = v.getUint32(at + 42, true);
-    if (new TextDecoder().decode(b.subarray(at + 46, at + 46 + nl)) === want) {
+    const name = new TextDecoder().decode(b.subarray(at + 46, at + 46 + nl));
+    if (typeof want === 'string' ? name === want : want(name)) {
       const from = local + 30 + v.getUint16(local + 26, true) + v.getUint16(local + 28, true);
       const data = b.subarray(from, from + size);
       return method === 0 ? data : method === 8 ? inflate(data, limit) : null;
@@ -101,16 +102,19 @@ export interface DocumentsOptions {
   /** A Claude key: only Claude reads a scan here. */
   getKey?: () => string;
   addSpend?: (usd: number) => void;
+  /** A document has new text: added, read, written or changed by hand. */
+  onText?: (d: Doc) => void;
 }
 export type Documents = ReturnType<typeof createDocuments>;
 
-export function createDocuments({ tracker, getKey = () => '', addSpend = () => {} }: DocumentsOptions) {
+export function createDocuments({ tracker, getKey = () => '', addSpend = () => {}, onText = () => {} }: DocumentsOptions) {
   let D: Docs = {}, loaded: Promise<void> | null = null, note = '', openId: string | null = null;
   const listeners = new Set<() => void>();
   const dialog = h('dialog', { class: 'settings docs-dlg', 'aria-label': 'Résumés and cover letters' });
   const button = h('button', { class: 'sg sm', type: 'button', title: 'Your résumés and cover letters, kept in this browser only', onclick: () => open() }, '📄 Résumés & letters');
   const load = () => (loaded ??= store.get('kv', 'documents').then((x) => { if (x && typeof x === 'object') D = x; }).catch(() => {}).then(() => { setTimeout(() => { store.pruneFiles().catch(() => {}); readStored().catch(() => {}); }, 1500); }));
   const changed = () => { if (dialog.open) render(); for (const fn of listeners) fn(); };
+  const told = (id: string) => { if (D[id]?.text) onText(D[id]); };
   // The list is read and written in one go, so two tabs do not drop each other's documents, and a
   // file goes with its entry or not at all (#381). A write that fails changes nothing here either.
   async function write(fn: (all: Docs) => void, files?: Parameters<typeof store.update<'kv', 'documents'>>[3]) {
@@ -134,7 +138,7 @@ export function createDocuments({ tracker, getKey = () => '', addSpend = () => {
       if (!f?.data) continue;
       const { text, noText } = await words(d.name, fromBase64(f.data).buffer);
       // Not one you gave text to, or removed, in the meantime. When it was added stays as it was.
-      if (text || noText) { await write((all) => { const x = all[d.id]; if (x && !x.text) Object.assign(x, text ? { text, textFrom: 'file' } : { noText }); }); changed(); }
+      if (text || noText) { await write((all) => { const x = all[d.id]; if (x && !x.text) Object.assign(x, text ? { text, textFrom: 'file' } : { noText }); }); changed(); told(d.id); }
     }
   })().finally(() => { reading = null; }));
   /** Saves a file from the picker. Returns its record. */
@@ -149,7 +153,7 @@ export function createDocuments({ tracker, getKey = () => '', addSpend = () => {
     const { text, noText } = await words(file.name, buf);
     const id = newId(), at = new Date().toISOString(), type = file.type || 'application/octet-stream';
     await write((all) => { all[id] = { id, name: file.name.slice(0, 160), kind, type, size: file.size, text, textFrom: text ? 'file' : null, ...(noText ? { noText } : {}), addedAt: at, updatedAt: at, ...extra }; }, { put: [[fileKey(id), { type, data }]] });
-    changed();
+    changed(); told(id);
     return D[id];
   }
   /** Saves text written here (a version made in the job workspace). With an id, over that one. */
@@ -158,7 +162,7 @@ export function createDocuments({ tracker, getKey = () => '', addSpend = () => {
     if (!id && Object.keys(D).length >= MAX_DOCS) throw new Error(`You have ${MAX_DOCS} documents, the most kept here. Remove one first.`);
     const at = new Date().toISOString(), key = id ?? newId();
     await write((all) => { all[key] = { id: key, type: 'text/plain', size: 0, addedAt: at, ...(all[key] as Partial<Doc>), name: String(name).slice(0, 160), kind, text: tidy(text), textFrom: 'you', updatedAt: at }; });
-    changed();
+    changed(); told(key);
     return D[key];
   }
   /** A résumé or letter made here, changed by hand (#335): its parts, its text and the Word file, all three. */
@@ -168,10 +172,10 @@ export function createDocuments({ tracker, getKey = () => '', addSpend = () => {
     const f = await import('./resume-file.ts');
     const file = letter ? f.letterDocx(letter) : f.resumeDocx(resume!), text = tidy(letter ? f.letterText(letter) : f.resumeText(resume!));
     await write((all) => { if (all[id]) Object.assign(all[id], letter ? { letter } : { resume }, { text, size: file.length, score: null, edited: true, updatedAt: new Date().toISOString() }); }, { put: [[fileKey(id), { type: f.DOCX, data: toBase64(file.buffer) }]] });
-    changed();
+    changed(); told(id);
     return D[id];
   }
-  async function patch(id: string, p: Partial<Doc>) { await write((all) => { if (all[id]) Object.assign(all[id], p, { updatedAt: new Date().toISOString() }); }); changed(); }
+  async function patch(id: string, p: Partial<Doc>) { await write((all) => { if (all[id]) Object.assign(all[id], p, { updatedAt: new Date().toISOString() }); }); changed(); if ('text' in p || 'kind' in p) told(id); }
   /** Your own résumés that have their text, not ones made for a role: the main one first, then the newest. */
   const generals = () => list('resume').filter((d) => d.text && !d.forJob).sort((a, b) => (!!b.general as unknown as number) - (!!a.general as unknown as number) || String(b.addedAt).localeCompare(String(a.addedAt)));
   const setGeneral = (id: string) => write((all) => { for (const d of Object.values(all)) if (d.id === id) d.general = true; else delete d.general; });
@@ -228,6 +232,12 @@ export function createDocuments({ tracker, getKey = () => '', addSpend = () => {
     import('./paper.ts').then(({ paperBox }) => el.replaceChildren(paperBox(d, { docs: { saveParts, get: (id) => D[id] ?? null } })), () => el.replaceChildren(h('p', { class: 'err' }, 'This part could not be loaded. Check your connection and try again.')));
     return el;
   }
+  /** How the text may come across (#398), worked out when it is opened. */
+  function discOf(d: Doc) {
+    const el = h('div', null);
+    import('./disc-ui.ts').then(({ discCard }) => el.replaceChildren(discCard(d.text)), () => {});
+    return el;
+  }
   function row(d: Doc) {
     const used = Object.values(tracker.data.jobs ?? {}).filter((r) => r.docs?.resume === d.id || r.docs?.cover === d.id).length;
     const isPdf = ext(d.name) === 'pdf';
@@ -241,9 +251,10 @@ export function createDocuments({ tracker, getKey = () => '', addSpend = () => {
         saveButtons(d, 'sg sm'),
         h('button', { class: 'sg sm', type: 'button', 'aria-expanded': String(openId === d.id), onclick: () => { openId = openId === d.id ? null : d.id; render(); } }, d.resume || d.letter ? 'Read or edit' : d.text ? 'Text' : 'Add its text'),
         !d.text && isPdf && getKey() ? h('button', { class: 'sg sm', type: 'button', title: 'Sends the PDF to Anthropic with your own key and saves the text it reads (well under a cent for a résumé)', onclick: () => readPdf(d) }, '✦ Read with Claude') : null,
-        h('button', { class: 'lk', type: 'button', 'aria-label': `Remove ${d.name}`, onclick: () => { if (confirm(`Remove ${d.name} from this browser?${used ? ' The applications that used it stay, without it, and its lines leave What works.' : ''}`)) remove(d.id); } }, 'Remove')),
+        h('button', { class: 'lk', type: 'button', 'aria-label': `Remove ${d.name}`, onclick: () => { if (confirm(`Remove ${d.name} from this browser?${used ? ' The applications that used it stay, without it, and its lines leave What works.' : ''}${d.kind === 'resume' ? ' Readings of it under Career stay until you delete them there.' : ''}`)) remove(d.id); } }, 'Remove')),
       openId === d.id && (d.resume || d.letter) ? pageOf(d) : openId === d.id ? h('div', null, text, h('div', { class: 'row' }, h('button', { class: 'sg sm on', type: 'button', onclick: () => { note = 'Text saved.'; openId = null; patch(d.id, { text: tidy(text.value), textFrom: 'you' }); } }, 'Save text'),
-        h('span', { class: 'mut hint' }, 'Used to compare with postings. The file itself does not change.'))) : null);
+        h('span', { class: 'mut hint' }, 'Used to compare with postings. The file itself does not change.'))) : null,
+      openId === d.id && d.kind === 'resume' && d.text ? discOf(d) : null);
   }
 
   function render() {

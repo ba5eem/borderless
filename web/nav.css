@@ -1,4 +1,4 @@
-/* Top-level navigation (nav.ts, #147): five areas, the views inside one, and the More menu.
+/* Top-level navigation (nav.ts, #147): six areas, the views inside one, and the More menu.
    Desktop only: the phone layout has its own tab bar (mobile.css). */
 
 .viewbar.nav { gap: 6px 12px; flex-wrap: wrap; padding-top: 0; padding-bottom: 0; }

@@ -706,7 +706,9 @@ const arcade = onDemand(() => import('./arcade.ts').then((m) => m.createArcade()
 const personalDialogs = () => [searches.dialog, prefs.dialog, setup!.dialog, setup!.help, issueForm.dialog, issueForm.keys, arcade.dialog, work.dialog, docs.dialog, customize.dialog, cover.dialog, prep.dialog, copilot.dialog];
 // Résumés and letters, and the job workspace (#264, #267): kept in this browser.
 const claudeKey = () => (ai?.hasKey() ? ai.apiKey : '');
-const docs = createDocuments({ tracker, getKey: () => ai?.claudeKey ?? '', addSpend: (usd) => addSpend(usd) });
+const docs = createDocuments({ tracker, getKey: () => ai?.claudeKey ?? '', addSpend: (usd) => addSpend(usd),
+  // A résumé with new text is read again for the Career page (#398): fixed rules, in this browser.
+  onText: (d) => { import('./disc-store.ts').then(({ disc }) => disc.scanDoc(d)).catch((err) => { if (!store.isReset(err)) console.warn('DISC reading:', err); }); } });
 const work = onDemand(() => import('./workspace.ts').then((m) => m.createWorkspace({ openPrep: (job) => prep.open(job), openCover: (job) => cover.open(job), docs, tracker, getKey: claudeKey, addSpend: (usd) => addSpend(usd), companyName: (id) => C.find((c) => c.id === id)?.name ?? id })));
 // A résumé for one posting, from all the ones you have saved (#288), from the button on every role.
 const customize = onDemand(() => Promise.all([import('./customize.ts'), import('./career.ts')]).then(([m, { career }]) => m.createCustomize({ career, openCover: (job) => cover.open(job), docs, tracker, getKey: claudeKey, addSpend: (usd) => addSpend(usd), openKey: () => ai!.openSettings('key'), openWork: (job) => work.open(job), companyName: (id) => C.find((c) => c.id === id)?.name ?? id })));
@@ -737,7 +739,7 @@ views.ahead = () => [ahead.view()];
 /** Watchlist, Compare, Trends, Skills and the panel's evidence and consistency (intel.ts). */
 function startIntel(rerender: () => void) {
   intel = createIntel({ companies: () => C, pulse: () => P, mine, save, details, loadDetail, tracker, profile: () => ai?.profile, select: (id) => (mobile ? mobile.open(id) : select(id)), rerender,
-    careerView: (redraw) => Promise.all([import('./career-ui.ts'), import('./career.ts')]).then(([m, { career }]) => m.createCareerView({ career, docs, tracker, getKey: claudeKey, addSpend: (usd) => addSpend(usd), openKey: () => ai!.openSettings('key'), postingOf: pastedPosting, rerender: redraw })) });
+    careerView: (redraw) => Promise.all([import('./career-ui.ts'), import('./career.ts'), import('./disc-store.ts')]).then(([m, { career }, { disc }]) => m.createCareerView({ career, disc, docs, tracker, getKey: claudeKey, addSpend: (usd) => addSpend(usd), openKey: () => ai!.openSettings('key'), postingOf: pastedPosting, rerender: redraw })) });
   // A shared comparison link carries public company ids only (#159); it opens Compare.
   const q = new URLSearchParams(location.search);
   if (q.has('compare')) {
@@ -1067,6 +1069,7 @@ function createDesktopNav() {
         return chartsBtn;
       }
       if (area === 'applications') return [docs.button, stats!.button, focus!.button];
+      if (area === 'career') return docs.button;
       if (area === 'opportunities') return researchBtn;
       return ai?.data.status === 'running' ? ai.bar : null;
     },
@@ -1147,7 +1150,7 @@ async function ownerTools() {
 }
 /**
  * The mobile layout: same data, filters, watchlist, Claude layer and owner tools, in the same
- * five areas (#149); no tour, globe, layout editing or themes.
+ * six areas (#149); no tour, globe, layout editing or themes.
  */
 async function startPhone(app: HTMLElement) {
   document.documentElement.classList.add('mb');

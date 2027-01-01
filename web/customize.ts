@@ -12,6 +12,7 @@ import { trackRecord, recordFor, verdictFor, kindOf, bulletsOf } from './bullets
 import { answerFor, confirmedText, keyOf, CONFIRMED } from './career.ts';
 import { h, usd, fmtDay } from './dom.ts';
 import { paperBox } from './paper.ts';
+import { discCard } from './disc-ui.ts';
 import { jobKey } from './tracker.ts';
 import { matchSkills } from './workspace.ts';
 import { resumeDocx, resumeText, textDocx, DOCX } from './resume-file.ts';
@@ -243,6 +244,8 @@ interface Work {
   /** The page of the document, kept so that drawing the box again does not lose what you are typing. */
   page?: { id: string; el: HTMLElement };
   rescoring?: boolean;
+  /** What is open in the DISC reading. */
+  folds?: Set<string>;
   /** How often it was changed here: a score of an older text is not kept. */
   changes?: number;
 }
@@ -477,6 +480,7 @@ export function createCustomize(ctx: CustomizeContext) {
         S.R?.conflicts.length ? h('div', { class: 'cz-warn', role: 'note' }, h('strong', null, 'Your résumés disagree. '), 'This one follows your main résumé. ', h('ul', null, S.R.conflicts.map((x) => h('li', null, x)))) : null,
         S.R && S.R.score !== null && S.R.score < TARGET ? h('p', null, `It stopped at ${S.R.score} after ${S.R.rounds} round${S.R.rounds === 1 ? '' : 's'}: going higher would mean claiming things your résumés do not show. If they leave something out, say so here.`) : null,
         questions(S), years(S),
+        S.doc!.text ? discCard(S.doc!.text, S.folds ??= new Set()) : null,
         S.doc!.resume ? h('section', { class: 'cz-page', 'aria-label': 'Read it before you send it' }, h('h3', { class: 'h' }, 'Read it before you send it'), pageOf(S))
           : h('details', { class: 'cz-text', open: S.state === 'ready' }, h('summary', null, 'Read it before you send it'), h('pre', { tabindex: '0' }, S.doc!.text ?? '')),
         fromLine(S), basePick(S), usePick(S),

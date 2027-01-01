@@ -1,9 +1,10 @@
-// Top-level navigation (#147): five task areas instead of a row of a dozen view buttons.
+// Top-level navigation (#147): six task areas instead of a row of a dozen view buttons.
 //   Discover       Matrix, Ranking, Role types, Cards, Look ahead: employers first, with the charts folded
 //   Watchlist      what changed at the employers you watch
 //   Opportunities  open roles across employers, and ✦ Matches (the scored variant)
 //   Applications   saved, preparing, submitted and follow-ups, with Stats and Focus
-//   Intelligence   Compare, Trends, Skills
+//   Career         your profile: how your words come across, your skills, what your search says (#398)
+//   Intelligence   Compare, Trends, Skills, Hiring systems
 // Settings, theme, layout, owner tools and help sit in one "More" menu; New jobs stays out as a
 // notification. The phone layout (mobile.ts) uses the same areas as its tabs (#149).
 //
@@ -15,7 +16,7 @@
 import { h } from './dom.ts';
 import type { Kid } from './dom.ts';
 
-export type Area = 'discover' | 'watchlist' | 'opportunities' | 'applications' | 'intelligence';
+export type Area = 'discover' | 'watchlist' | 'opportunities' | 'applications' | 'career' | 'intelligence';
 /** The view last used in each area, and whether the charts are open. */
 export interface NavPrefs { pick: Partial<Record<Area, string>>; charts: boolean }
 
@@ -24,6 +25,7 @@ export const AREAS: [area: Area, label: string, tip: string][] = [
   ['watchlist', 'Watchlist', 'What changed at the employers you watch since you last looked'],
   ['opportunities', 'Opportunities', 'Open roles across every employer, and ✦ Matches scored against your profile'],
   ['applications', 'Applications', 'Roles you saved, are preparing, applied to and need to follow up on, with Stats and Focus'],
+  ['career', 'Career', 'Your career profile: how your résumés and LinkedIn come across, your skills, and what your own search says so far'],
   ['intelligence', 'Intelligence', 'Compare employers, hiring trends and the skills that keep coming up'],
 ];
 export const AREA_VIEWS: Record<Area, string[]> = {
@@ -31,7 +33,8 @@ export const AREA_VIEWS: Record<Area, string[]> = {
   watchlist: ['watchlist'],
   opportunities: ['opportunities', 'matches'],
   applications: ['applications'],
-  intelligence: ['compare', 'trends', 'skills', 'platforms', 'profile'],
+  career: ['profile'],
+  intelligence: ['compare', 'trends', 'skills', 'platforms'],
 };
 /** Phone tabs from before the areas, still in bookmarks and the iOS app. */
 export const LEGACY_TABS: Record<string, Area> = { pulse: 'discover', matrix: 'discover', matches: 'opportunities' };

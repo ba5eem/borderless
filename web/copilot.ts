@@ -32,6 +32,7 @@ export function starters(area: string, company: string | null = null): string[] 
     watchlist: ['What changed at the companies I watch in the last 30 days?', 'Which company on my watchlist has the strongest evidence of hiring worldwide?', 'Suggest three companies like the ones I watch.'],
     opportunities: ['Which worldwide roles posted this week fit my skills?', 'Find worldwide roles one level below mine.', 'Which kinds of role have the most worldwide openings?'],
     applications: ['Which of my applications should I follow up on first?', 'What do the companies that replied to me have in common?', 'Find open roles like the ones I applied to.'],
+    career: ['Which of my skills do worldwide roles ask for most?', 'Which roles match the work I have applied for so far?', 'Which companies are hiring for my skills right now?'],
     intelligence: ['Which companies opened the most roles in the last 30 days?', 'Which companies hire worldwide but have no open roles now?', 'Where is demand for my skills highest?'],
   } as Record<string, string[]>)[area] ?? [];
   return company ? [`Does ${company} really hire worldwide? What is the evidence?`, ...own.slice(0, 2)] : own;

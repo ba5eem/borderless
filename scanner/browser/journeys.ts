@@ -727,7 +727,7 @@ for (const [width, height, phone] of [[390, 844, true], [820, 1180, true], [1100
       await page.getByRole('heading', { name: 'Globex Anywhere' }).first().waitFor();
       assert.equal(await overflow(), 0, 'no sideways scroll on a company');
       await page.goBack();
-      for (const tab of ['Watchlist', 'Opportunities', 'Applications', 'Intelligence', 'Discover']) {
+      for (const tab of ['Watchlist', 'Opportunities', 'Applications', 'Career', 'Intelligence', 'Discover']) {
         await page.getByRole('button', { name: tab, exact: true }).last().click();
         await page.waitForTimeout(150);
         assert.equal(await overflow(), 0, `no sideways scroll in ${tab}`);
@@ -736,7 +736,7 @@ for (const [width, height, phone] of [[390, 844, true], [820, 1180, true], [1100
       await page.locator('button.rn', { hasText: 'Globex Anywhere' }).click();
       await aside(page).getByText(/^Roles · 35$/).waitFor();
       assert.equal(await overflow(), 0, 'no sideways scroll');
-      for (const tab of ['Watchlist', 'Opportunities', 'Applications', 'Intelligence', 'Discover']) {
+      for (const tab of ['Watchlist', 'Opportunities', 'Applications', 'Career', 'Intelligence', 'Discover']) {
         await page.locator('button.area', { hasText: tab }).click();
         assert.equal(await overflow(), 0, `no sideways scroll in ${tab}`);
       }
@@ -1273,8 +1273,7 @@ journey('career profile: skills by kind, findings marked as fact, pattern or gue
     asked.push(route.request().postDataJSON());
     return route.fulfill(claudeSays({ ideas: [{ kind: 'opportunity', text: 'Backend titles may fit your résumé better.', based_on: [1, 99], test: 'Send the next five to backend roles.' }, { kind: 'gap', text: 'Made up.', based_on: [999], test: '' }] }));
   });
-  await page.locator('button.area', { hasText: 'Intelligence' }).click();
-  await page.getByRole('button', { name: 'Career profile' }).click();
+  await page.locator('button.area', { hasText: 'Career' }).click();
   const v = page.locator('.cp');
   await v.getByText(/You are invited more often for/).waitFor();
   await v.locator('.cp-part.gaps').getByText(/not in your résumés: Kubernetes \(6\)/).waitFor();
@@ -1294,8 +1293,88 @@ journey('career profile: skills by kind, findings marked as fact, pattern or gue
   assert.equal(await v.getByText('Made up.').count(), 0, 'a guess that rests on nothing is left out');
   assert.doesNotMatch(JSON.stringify(asked[0]), /samplemail|Jordan/, 'statements only, not your files');
   await page.reload();
-  await page.locator('button.area', { hasText: 'Intelligence' }).click();
+  await page.locator('button.area', { hasText: 'Career' }).click();
   await v.getByText('Backend titles may fit your résumé better.').waitFor();
+  clean(problems);
+});
+
+journey('how your words come across: a résumé and LinkedIn read here, side by side, with the lines behind it, and an AI only when asked (#398)', async () => {
+  const text = 'Jordan Sample\njordan@samplemail.org\nResults-driven engineering manager.\n\nExperience\nEngineering Manager at Umbrella Health (Mar 2021 - Present)\n- Led a team of 8 engineers and hired 3 of them.\n- Cut page load time by 45% and grew weekly signups by 20%.\n- Negotiated the hosting contract, saving $40,000 a year.\n- Analyzed support tickets to find the root cause of failed payments.\n- Mentored two junior developers.';
+  const doc = { id: 'd1', name: 'General', kind: 'resume', type: 'text/plain', size: 0, text, textFrom: 'typed', addedAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z' };
+  for (const size of [{}, { width: 390, height: 844 }]) {
+    const where = size.width ? 'phone' : 'desktop';
+    const { page, context, problems } = await app({ ...size, kv: { ...RETURNING, documents: { d1: doc }, settings: { keyMode: 'device', apiKey: 'sk-ant-test-0000' } } });
+    const asked: any[] = [], posts: string[] = [];
+    page.on('request', (r) => { if (r.method() !== 'GET' && !r.url().includes('api.anthropic.com')) posts.push(r.url()); });
+    page.on('dialog', (d) => d.accept());
+    await context.route('https://api.anthropic.com/**', async (route) => {
+      if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+      const b = route.request().postDataJSON(); asked.push(b);
+      const { lines } = JSON.parse(b.messages[0].content) as { lines: { n: number; text: string }[] }, n = (re: RegExp) => lines.find((l) => re.test(l.text))!.n;
+      return route.fulfill(claudeSays({ evidence: [{ n: n(/^Led/), trait: 'leadership', kind: 'shown', quote: 'Led a team of 8 engineers' }, { n: n(/^Cut/), trait: 'results', kind: 'shown', quote: 'Cut page load time by 45%' }, { n: n(/^Mentored/), trait: 'support', kind: 'shown', quote: 'Mentored two junior developers' }, { n: n(/^Analyzed/), trait: 'analysis', kind: 'shown', quote: 'find the root cause' }, { n: n(/^Led/), trait: 'influence', kind: 'shown', quote: 'inspired the whole company' }] }));
+    });
+    const open = () => page.locator(size.width ? '.tabbar button' : 'button.area', { hasText: 'Career' }).click();
+    await open();
+    const v = page.locator('.cp');
+    await v.getByRole('button', { name: 'Read them' }).click();
+    await v.getByRole('heading', { name: 'All of it together' }).waitFor();
+    // A trait opens to the lines of the résumé behind it, and one without any says so.
+    await v.locator('.dx-traits summary', { hasText: 'Leadership' }).first().click();
+    await v.getByText('“Led a team of 8 engineers and hired 3 of them.”').first().waitFor();
+    await v.locator('.dx-none', { hasText: 'Persuasion' }).getByText('not enough evidence').waitFor();
+    // LinkedIn, by hand: nothing is fetched from it.
+    await v.getByRole('button', { name: 'Add your LinkedIn profile' }).click();
+    await v.getByLabel('The text that is kept and read').fill('About\nI like to help people grow, and I am a team player.\n\nExperience\n- Mentored new colleagues for three years.\n- Collaborated with designers and support on every release we made.\n- Presented at four conferences about how our small team works.\n- Supported 40 shops.');
+    await v.getByRole('button', { name: 'Save and read it' }).click();
+    const both = v.locator('.dx-cmp');
+    await both.getByText(/Steadiness is \d+ points higher in the second/).waitFor();
+    // The same text again is the same reading, not a second one.
+    await v.getByRole('button', { name: 'Read again' }).click();
+    await v.getByText(/Nothing changed since the last time/).waitFor();
+    assert.equal(await v.locator('.dx-hist > ul > li').count(), 2);
+    assert.equal(asked.length, 0, 'nothing is sent before you ask');
+    if (shots) await page.screenshot({ path: path.join(shots, `disc-${where}.png`) });
+    // An AI looks for the evidence: first what goes where, then a quote that is not in the text is left out.
+    await v.getByRole('button', { name: 'Read General with AI' }).click();
+    await v.getByRole('group', { name: 'What is sent' }).getByText(/^Sends the \d+ lines of General to .*About \$/).waitFor();
+    assert.equal(asked.length, 0, 'nor before Send');
+    await v.getByRole('button', { name: 'Send', exact: true }).click();
+    await v.getByText(/1 of its 5 quotes was not in the text or said twice, and left out/).waitFor();
+    assert.equal(asked.length, 1);
+    assert.doesNotMatch(JSON.stringify(asked[0].messages), /Jordan|samplemail/, 'without the name and the contact details');
+    await v.getByRole('button', { name: 'Read General with AI' }).click();
+    await v.getByRole('button', { name: 'Send', exact: true }).click();
+    await v.getByText('This text was read by this AI before, so nothing was sent.').waitFor();
+    assert.equal(asked.length, 1, 'not paid for twice');
+    await v.getByRole('button', { name: 'Fixed rules' }).click();
+    clean(problems);
+    await accessible(page, `Career, ${where}`);
+    problems.errors.length = 0; // axe itself tries an inline style here, which the page refuses
+    // Kept on this device, and gone when you delete it.
+    await page.reload();
+    await open();
+    await v.locator('.dx-hist > ul > li').nth(2).waitFor();
+    await v.getByRole('button', { name: /^Delete the reading of General/ }).first().click();
+    await until(async () => (await v.locator('.dx-hist > ul > li').count()) === 2, 'one reading less');
+    await v.getByRole('button', { name: 'Delete all readings' }).click();
+    await until(async () => (await v.locator('.dx-hist').count()) === 0, 'none left');
+    assert.deepEqual(posts, [], 'nothing goes to the Borderless server');
+    clean(problems);
+  }
+});
+
+journey('a résumé is read again when its text changes, and shows how it may come across beside it (#398)', async () => {
+  const doc = { id: 'd1', name: 'General', kind: 'resume', type: 'text/plain', size: 0, text: JORDAN_TEXT, textFrom: 'typed', addedAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z' };
+  const { page, problems } = await app({ kv: { ...RETURNING, documents: { d1: doc } } });
+  await page.locator('button.area', { hasText: 'Career' }).click();
+  await page.locator('.navtools').getByRole('button', { name: /Résumés & letters/ }).click();
+  const d = page.getByRole('dialog', { name: 'Résumés and cover letters' });
+  await d.getByRole('button', { name: 'Text', exact: true }).click();
+  await d.locator('.dx-card').getByText(/It has nothing to do with the ATS score/).waitFor();
+  await d.locator('textarea').fill(`${JORDAN_TEXT}\nLed a team of 4.`);
+  await d.getByRole('button', { name: 'Save text' }).click();
+  await page.keyboard.press('Escape');
+  await until(async () => (await page.locator('.cp .dx-hist > ul > li').count()) === 1, 'read by itself');
   clean(problems);
 });
 

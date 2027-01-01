@@ -3,15 +3,16 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { AREAS, AREA_VIEWS, LEGACY_TABS, areaOf, cleanPrefs, viewFor, filtersFrom } from '../../web/nav.ts';
 
-test('every view belongs to exactly one of the five areas', () => {
-  assert.deepEqual(AREAS.map(([k]) => k), ['discover', 'watchlist', 'opportunities', 'applications', 'intelligence']);
+test('every view belongs to exactly one of the six areas', () => {
+  assert.deepEqual(AREAS.map(([k]) => k), ['discover', 'watchlist', 'opportunities', 'applications', 'career', 'intelligence']);
   const all = Object.values(AREA_VIEWS).flat();
   assert.equal(new Set(all).size, all.length);
   for (const v of ['matrix', 'rank', 'types', 'cards']) assert.equal(areaOf(v), 'discover');
   assert.equal(areaOf('matches'), 'opportunities');
   assert.equal(areaOf('opportunities'), 'opportunities');
   assert.equal(areaOf('applications'), 'applications');
-  for (const v of ['compare', 'trends', 'skills', 'platforms', 'profile']) assert.equal(areaOf(v), 'intelligence');
+  for (const v of ['compare', 'trends', 'skills', 'platforms']) assert.equal(areaOf(v), 'intelligence');
+  assert.equal(areaOf('profile'), 'career');
   assert.equal(areaOf('nonsense'), 'discover');
 });
 
@@ -27,6 +28,7 @@ test('saved navigation keeps only known views, each in its own area', () => {
   assert.equal(viewFor('discover', p), 'cards');
   assert.equal(viewFor('opportunities', p), 'opportunities');
   assert.equal(viewFor('watchlist', p), 'watchlist');
+  assert.deepEqual(cleanPrefs({ pick: { intelligence: 'profile' } }).pick, {}, 'Career profile was under Intelligence before (#398)');
   assert.deepEqual(cleanPrefs(null), { pick: {}, charts: false });
   assert.equal(cleanPrefs({ charts: 'yes' }).charts, false);
 });
