@@ -44,6 +44,18 @@ export function cleanDetails(x: unknown): Partial<Details> {
   }
   return out;
 }
+const LINK_IS: Record<'linkedin' | 'github' | 'website', RegExp> = {
+  linkedin: /^(?:https?:\/\/)?(?:[\w-]+\.)*(?:linkedin\.com|lnkd\.in)\/\S+$/i, github: /^(?:https?:\/\/)?(?:(?:[\w-]+\.)*github\.com\/\S+|[\w-]+\.github\.io(?:\/\S*)?)$/i,
+  website: /^(?:https?:\/\/)?(?:[\p{L}\p{N}_-]+\.)+[\p{L}][\p{L}\p{N}-]+(?::\d+)?(?:[/?#]\S*)?$/iu,
+};
+export const LINK_NAME = { linkedin: 'a LinkedIn address', github: 'a GitHub address', website: 'a web address' };
+/** Whether a detail is a link of its kind, or a few of them (#451). Pure. */
+export const isLink = (key: keyof typeof LINK_NAME, v: string | undefined): v is string => { const all = (v ?? '').split(/[\s,;|]+/).filter(Boolean); return all.length > 0 && all.every((x) => LINK_IS[key].test(x)); };
+/**
+ * The links among your details that are not one. In 1.18.0 and earlier an answer to "How did you hear about us? (LinkedIn, a friend)" could
+ * be saved as your LinkedIn. It is kept, shown and never used, until you correct it. Pure.
+ */
+export const wrongLinks = (d: Partial<Details>): (keyof typeof LINK_NAME)[] => (['linkedin', 'github', 'website'] as const).filter((k) => d[k] && !isLink(k, d[k]));
 /** The needed details that are still empty, by their labels. Pure. */
 export const detailsMissing = (d: Partial<Details>): string[] => DETAIL_FIELDS.filter((f) => NEEDED.includes(f.key) && !d[f.key]).map((f) => f.label);
 /** How many boxes are filled, of how many. Pure. */

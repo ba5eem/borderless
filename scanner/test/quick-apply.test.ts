@@ -2,7 +2,7 @@
 // ready, which résumé goes with it, and that nothing about your right to work is ever answered for you.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanAnswers, cleanData, cleanDetails, detailsCount, detailsMissing, knownDetails, nameOnTop, qKey, suggestDetails } from '../../web/apply/details.ts';
+import { cleanAnswers, cleanData, cleanDetails, detailsCount, detailsMissing, knownDetails, nameOnTop, qKey, suggestDetails, wrongLinks } from '../../web/apply/details.ts';
 import { blocks, fill, fillOne, kindOf, learned, markOf, toSend, type FillContext } from '../../web/apply/fill.ts';
 import { alreadyApplied, pickCover, nextStep, pickResume, readiness } from '../../web/apply/ready.ts';
 import { SYSTEMS, systemOf } from '../../web/apply/systems.ts';
@@ -125,6 +125,57 @@ test('the mark of an application changes with what would be sent, and with nothi
   assert.notEqual(a, markOf('u', fill(form, ctx({ given: { q: { value: 'Yes', at: '' } } })), 'cv', null));
   assert.notEqual(a, markOf('u', fill(form, ctx()), 'other', null));
   assert.notEqual(a, markOf('u', fill(form, ctx({ details: { ...DETAILS, email: 'b@example.com' } })), 'cv', null));
+});
+
+test('a link, pay and notice go only where the whole label is that field, never into a question that has the word (#451)', () => {
+  const all: Partial<Details> = { ...DETAILS, github: 'https://github.com/anar', website: 'https://ana.dev', notice: 'Two weeks' };
+  for (const label of ['How did you hear about this job? (LinkedIn, referral, etc.)', 'How did you hear about this job? (e.g. LinkedIn, referral)', 'If you were referred, how? e.g. LinkedIn, GitHub, our website', 'Describe your experience with GitHub Actions and CI/CD', 'Tell us about your experience building marketing websites', 'What do you think of our website?',
+    'What was the start date of your most recent role?', 'Have you managed salary or payroll data? Describe.', 'What are your salary expectations?', 'Current salary', 'Salary expectations and notice period', 'Company website', 'When could you start, and why now?', 'GitHub Actions']) {
+    for (const type of ['text', 'textarea'] as const) { const x = fillOne(field('question_1', label, { type }), ctx({ details: all })); assert.deepEqual([x.kind, x.value, x.from], ['question', null, 'missing'], label); }
+  }
+  for (const label of ['LinkedIn', 'Salary expectations', 'Website', 'Notice period']) assert.equal(kindOf(field('q', label, { type: 'textarea' })), 'question', `${label} in a box of several lines`);
+  const is = (...labels: string[]) => labels.map((l) => fillOne(field('q', l), ctx({ details: all })).value);
+  assert.deepEqual(new Set(is('LinkedIn', 'LinkedIn Profile', 'LinkedIn profile URL *', 'Your Linked-In profile (optional)', 'Link to your LinkedIn profile', 'Please provide your LinkedIn URL', 'LinkedIn or personal website')), new Set([all.linkedin]));
+  assert.deepEqual(new Set(is('GitHub', 'GitHub URL', 'GitHub/GitLab profile')), new Set([all.github]));
+  assert.deepEqual(new Set(is('Website', 'Website URL', 'Personal website', 'Portfolio', 'Portfolio link', 'Website or portfolio', 'Website (if any)')), new Set([all.website]));
+  assert.deepEqual(new Set(is('Salary', 'Salary expectations', 'Expected salary (USD)', 'Desired annual compensation', 'Pay expectations')), new Set([all.salary]));
+  assert.deepEqual(new Set(is('Notice period', 'Notice period (weeks)', 'When can you start?', 'Earliest start date', 'Desired start date', 'Earliest possible date you can start')), new Set([all.notice]));
+});
+
+test('only a link of its kind is kept as your link, and one saved by mistake is shown and never used (#451)', () => {
+  assert.deepEqual([learned('linkedin', 'A friend at your company', {}), learned('github', 'https://linkedin.com/in/ana', {}), learned('website', 'N/A', {}), learned('website', 'a@b.co', {})], [{}, {}, {}, {}]);
+  assert.deepEqual([learned('linkedin', 'www.linkedin.com/in/ana', {}), learned('github', 'github.com/ana', {}), learned('website', 'ana.dev', {})], [{ linkedin: 'www.linkedin.com/in/ana' }, { github: 'github.com/ana' }, { website: 'ana.dev' }]);
+  const broken = { ...DETAILS, linkedin: 'A friend at your company', website: 'https://ana.dev/work?x=1, https://anä.example' };
+  assert.deepEqual(wrongLinks(broken), ['linkedin']);
+  assert.equal(cleanDetails(broken).linkedin, 'A friend at your company', 'never taken away by itself');
+  const x = fillOne(field('q', 'LinkedIn Profile'), ctx({ details: broken }));
+  assert.deepEqual([x.value, x.from, blocks(x)], [null, 'missing', true]);
+  assert.match(x.why, /“A friend at your company” here, which is not a LinkedIn address, so it is not used/);
+  assert.deepEqual([fillOne(field('q', 'Website'), ctx({ details: broken })).value, wrongLinks(DETAILS)], [broken.website, []]);
+});
+
+test('a box you emptied stays empty for this application, whatever you have saved (#467)', () => {
+  const empty = (f: FormField, over: Partial<FillContext> = {}, value: string | string[] = '') => fillOne(f, ctx({ given: { [f.name]: { value, at: '' } }, ...over }));
+  const pay = empty(field('q', 'Salary expectations', { required: false }));
+  assert.deepEqual([pay.value, pay.from, pay.held, blocks(pay), toSend([pay])], [null, 'missing', 'USD 90,000 a year', false, []]);
+  assert.equal(blocks(empty(field('email', 'Email'))), true, 'a required one is missing then');
+  const asked = yn('q', 'Have you worked at Acme?'), answers = cleanAnswers({ [qKey(asked.label)]: { q: asked.label, a: 'No', at: '' } });
+  assert.deepEqual([empty(asked, { answers }).value, empty(asked, { answers }).held], [null, 'No']);
+  const langs = field('q', 'Which languages?', { type: 'multiselect', options: ['English', 'French'] });
+  assert.deepEqual(empty(langs, { answers: cleanAnswers({ [qKey(langs.label)]: { q: langs.label, a: ['English'], at: '' } }) }, []).held, ['English']);
+  const work = empty(yn('q', 'Are you legally authorized to work in the United States?'));
+  assert.deepEqual([work.value, work.from, work.held], [null, 'missing', 'Yes'], 'a suggestion does not come back either');
+  // With nothing behind it, it is a box like any other.
+  const plain = empty(field('q', 'Dutch?'));
+  assert.deepEqual([plain.why, plain.held], ['Needs your answer', undefined]);
+  assert.equal(cleanData({ prepared: { a: { key: 'a', job: {}, answers: { q: { value: '', at: '' } } } } }).prepared.a.answers.q.value, '', 'kept with the application');
+});
+
+test('a question about your right to work that is not worded plainly gets no suggestion (#482)', () => {
+  const us = ctx({ job: { location: 'Remote, US' } }), says = (label: string) => fillOne(yn('q', label), us).value;
+  for (const label of ['Are you able to work in the US without visa sponsorship?', 'Can you work in the US without requiring sponsorship now or in the future?', 'Is it true that you will not require sponsorship?', 'Do you currently hold a valid work permit for the United States?', 'Do you have a valid US work visa or citizenship?', 'Will your work authorization for the United States expire?', "Are you aware that we don't offer visa sponsorship?"]) assert.equal(says(label), null, label);
+  for (const label of ['Do you require work authorization to work in the United States?', 'Do you need authorization to work in the US?', 'Do you need a visa to work in the US?', 'Will you now or in the future require sponsorship for employment visa status (e.g. H-1B)? (Yes/No)', 'Is visa sponsorship required?']) assert.equal(says(label), 'No', label);
+  for (const label of ['Are you legally authorized to work in the United States?', 'Do you have the right to work in the US?', 'Do you have work authorization in the US?', 'Are you eligible to work in the US for any employer?']) assert.equal(says(label), 'Yes', label);
 });
 
 // ---------- your details ----------
@@ -257,6 +308,23 @@ test('approval covers what you read: it lapses when an answer, a detail or a fil
   assert.equal(ready(p, { details: { ...DETAILS, email: 'new@example.com' } }).approved, false);
   assert.equal(ready({ ...p, cover: 'letter' }).approved, false);
   assert.equal(ready(prepared({ answers: given })).approved, false);
+});
+
+test('approval lapses when the résumé or letter is edited, not when it is only scored again (#483)', () => {
+  const given = { question_1: { value: 'No', at: '' }, question_2: { value: 'No', at: '' } }, parts = { name: 'Ana Reyes', headline: 'Engineer', contact: [], summary: '', experience: [], skills: [], education: [], other: [] };
+  const cv = doc('cv', { resume: parts, text: 'Ana Reyes\nEngineer', size: 900, updatedAt: '2027-01-01T00:00:00Z' }), letter = doc('letter', { kind: 'cover', letter: { name: 'Ana', contact: [], date: '', to: [], greeting: 'Hi', body: ['One'], closing: 'Bye' } });
+  const at = (p: Prepared, a: Doc, b = letter) => ready(p, { doc: (id) => (id === 'cv' ? a : id === 'letter' ? b : null) });
+  const base = prepared({ answers: given, cover: 'letter' }), p: Prepared = { ...base, approved: { at: '2027-01-02T00:00:00Z', mark: at(base, cv).mark } };
+  assert.equal(at(p, cv).approved, true);
+  assert.equal(at(p, { ...cv, score: 91, updatedAt: '2027-01-03T00:00:00Z' }).approved, true, 'a new score');
+  const edited = { ...cv, resume: { ...parts, headline: 'Chief Executive' }, text: 'Ana Reyes\nChief Executive', score: null, edited: true, updatedAt: '2027-01-03T00:00:00Z' };
+  assert.equal(at(p, edited).approved, false);
+  assert.equal(at(p, cv, { ...letter, letter: { ...letter.letter!, body: ['Two'] } }).approved, false);
+  // An uploaded file does not change with the text kept beside it; one that is only text does.
+  for (const [size, still] of [[10, true], [0, false]] as const) { const d = doc('cv', { size }), q = { ...p, approved: { at: '2027-01-02T00:00:00Z', mark: at(base, d).mark } }; assert.equal(at(q, { ...d, text: 'Other words' }).approved, still); }
+  // Approved before the content was covered: it stands, until the document is written again.
+  const old: Prepared = { ...p, approved: { at: '2027-01-02T00:00:00Z', mark: markOf(p.url, at(p, cv).filled, 'cv', 'letter') } };
+  assert.deepEqual([at(old, cv).approved, at(old, { ...cv, score: 91, updatedAt: '2027-01-03T00:00:00Z' }).approved, at(old, { ...cv, edited: true }).approved, at(old, edited).approved], [true, true, true, false]);
 });
 
 test('a form that cannot be read means finishing on the employer’s page; no link or a closed role cannot be prepared', () => {

@@ -49,6 +49,10 @@ export function noFormText(p: Pick<Prepared, 'noForm' | 'system'>): string {
   return why[p.noForm ?? 'unknown-system'];
 }
 
+/** A document and what is in it: editing one by hand keeps its id (#483). Its score is not part of it, nor is the text beside an uploaded file, which does not change the file. Pure. */
+const markOfDoc = (id: string | null, d: Doc | null) => (d ? JSON.stringify([id, d.name, d.letter ?? d.resume ?? (d.size ? d.size : d.text)]) : id);
+/** An approval given in 1.18.0 or earlier covered the documents by id only: it stands unless one of them was written again since. Pure. */
+const writtenSince = (d: Doc | null, at: string) => !!d && (!!d.edited || !d.size) && d.updatedAt > at;
 /** The state of one prepared application, worked out from what is saved now. Pure. */
 export function readiness(p: Prepared, ctx: ReadyContext): Readiness {
   const resume = ctx.doc(p.resume), cover = ctx.doc(p.cover);
@@ -75,10 +79,11 @@ export function readiness(p: Prepared, ctx: ReadyContext): Readiness {
     if (theirs) checks.push({ key: 'form', state: 'note', text: `${theirs} ${theirs === 1 ? 'question is' : 'questions are'} left for you on the employer’s page: consent, and voluntary ones about who you are.` });
   } else checks.push({ key: 'form', state: 'note', text: noFormText(p) });
   if (ctx.applied && !p.submitted) checks.push({ key: 'applied', state: 'todo', text: 'You already applied to this role.' });
-  const mark = markOf(p.url, filled, p.resume, p.cover);
+  const mark = markOf(p.url, filled, markOfDoc(p.resume, resume), markOfDoc(p.cover, cover)), ok = p.approved;
+  const approved = !!ok && (ok.mark === mark || (ok.mark === markOf(p.url, filled, p.resume, p.cover) && !writtenSince(resume, ok.at) && !writtenSince(cover, ok.at)));
   const gone = !p.url || p.noForm === 'closed' || p.noForm === 'no-link' || p.noForm === 'unknown-system';
   const status: Status = p.submitted ? 'submitted' : gone ? 'unsupported' : !p.form ? 'manual' : checks.some((c) => c.state === 'todo' && c.key !== 'applied') ? 'input' : 'ready';
-  return { status, checks, filled, mark, approved: !!p.approved && p.approved.mark === mark };
+  return { status, checks, filled, mark, approved };
 }
 
 /** What to do now for one application: one thing at a time, in the order of the page (#429). */

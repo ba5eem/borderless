@@ -2817,6 +2817,63 @@ journey('Quick apply: a saved role is made ready from its form, nothing is guess
   clean(problems);
 });
 
+journey('Quick apply: a box you emptied stays empty, a link is no answer to a question, and an edited résumé needs your approval again (#451, #467, #483)', async () => {
+  const resume = { name: 'Jordan Sample', headline: 'Engineer', contact: ['jordan@samplemail.org'], summary: 'Node.js engineer.', experience: [{ role: 'Engineer', company: 'Acme', location: '', dates: '2019 - 2024', bullets: ['Built APIs in Node.js'] }], skills: [], education: [], other: [] };
+  const doc = { id: 'd1', name: 'Made.docx', kind: 'resume', type: 'text/plain', size: 5, text: 'Jordan Sample\njordan@samplemail.org\nEngineer, Acme 2019 - 2024\nBuilt APIs in Node.js', resume, addedAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z' };
+  const { page, context, problems } = await app({ kv: { ...RETURNING, documents: { d1: doc }, quickApply: { details: { firstName: 'Jordan', lastName: 'Sample', email: 'jordan@samplemail.org', salary: 'USD 90,000 a year', github: 'A friend at your company' }, answers: {}, prepared: {}, out: {} } } });
+  const more = [['x1', 'How did you hear about this job? (LinkedIn, a friend)', true], ['x3', 'Salary expectations', false], ['x4', 'GitHub URL', false]] as const;
+  await context.route(/\/api\/postings\/\d+\/form$/, async (route) => { const r = await route.fetch(), j = await r.json() as { form: { fields: object[] } }; j.form.fields.push(...more.map(([name, label, required]) => ({ name, label, type: 'text', required, group: 'main' }))); await route.fulfill({ response: r, json: j }); });
+  await pick(page, 'Northwind Remote');
+  await aside(page).locator('.job').first().getByRole('button', { name: '⚡ Quick apply' }).click();
+  const row = page.getByRole('dialog', { name: 'Quick apply' });
+  const box = (label: string) => row.locator('.qa-field', { hasText: label }), field = (label: string) => box(label).locator('.inp');
+  const type = async (label: string, text: string) => { await field(label).fill(text); await field(label).press('Tab'); };
+  // The question has the word LinkedIn in it. It is yours to answer, and the answer is not your LinkedIn.
+  await type('How did you hear', 'A friend at your company');
+  await box('How did you hear').getByText('Your answer for this application').waitFor();
+  assert.equal(await field('LinkedIn Profile').inputValue(), '');
+  assert.equal((await kvOf(page, 'quickApply')).details.linkedin, undefined);
+  // What an earlier version kept as a link that way is shown, and not used.
+  await box('GitHub URL').getByText('Your details say “A friend at your company” here, which is not a GitHub address, so it is not used.').waitFor();
+  await row.getByRole('button', { name: 'See or change your details' }).click();
+  const form = row.getByRole('form', { name: 'Your application details' });
+  await form.getByText('This is not a GitHub address, so it is put into no form. Correct it or empty it.').waitFor();
+  await form.getByLabel('GitHub').fill('github.com/jordan');
+  await form.getByRole('button', { name: 'Save my details' }).click();
+  await until(async () => (await field('GitHub URL').inputValue()) === 'github.com/jordan', 'the corrected link');
+  // Emptied here: it stays so, and there is a way back.
+  assert.equal(await field('Salary expectations').inputValue(), 'USD 90,000 a year');
+  await type('Salary expectations', '');
+  await box('Salary expectations').getByText('You left it empty for this application').waitFor();
+  assert.equal(await field('Salary expectations').inputValue(), '');
+  await box('Salary expectations').getByRole('button', { name: 'Put it back: Salary expectations' }).click();
+  await until(async () => (await field('Salary expectations').inputValue()) === 'USD 90,000 a year', 'put back');
+  await type('Salary expectations', '');
+  await box('Salary expectations').getByText('You left it empty for this application').waitFor();
+
+  await type('Why do you want to work', 'It is open to the whole world.');
+  await field('Are you legally authorized').selectOption('Yes');
+  await context.route('https://jobs.example/**', (r) => r.fulfill({ contentType: 'text/html', body: '<title>Form</title>' }));
+  const [tab] = await Promise.all([context.waitForEvent('page'), row.getByRole('link', { name: 'Looks right: open the employer’s form ↗' }).click()]);
+  await tab.close();
+  await row.getByText('The form is open in another tab.').waitFor();
+  assert.equal(await box('Salary expectations').locator('.qa-val').innerText(), '—');
+  // The résumé changed by hand since: you are asked again.
+  await row.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.locator('button.area', { hasText: 'Applications' }).click();
+  await page.getByRole('button', { name: /Résumés & letters/ }).first().click();
+  const docs = page.getByRole('dialog', { name: 'Résumés and cover letters' });
+  await docs.getByRole('button', { name: 'Read or edit' }).click();
+  await docs.getByRole('button', { name: '✎ Edit by hand' }).click();
+  await docs.getByRole('textbox', { name: 'Headline' }).fill('Chief Executive');
+  await docs.getByRole('button', { name: 'Save changes' }).click();
+  await until(async () => (await kvOf(page, 'documents')).d1.resume.headline === 'Chief Executive', 'the change kept');
+  await docs.getByRole('button', { name: 'Close', exact: true }).first().click();
+  await page.getByRole('tab', { name: /Quick apply/ }).click();
+  await page.locator('.qa-app').getByText('Ready: read it, then open its form.').waitFor();
+  clean(problems);
+});
+
 journey('Quick apply on a phone: several roles at once, and a role whose form is not read here (#415)', async () => {
   const doc = { id: 'd1', name: 'General', kind: 'resume', type: 'text/plain', size: 0, text: JORDAN_TEXT, textFrom: 'typed', addedAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z' };
   // A role saved from a page Borderless knows nothing about, and two saved from a board it follows.
