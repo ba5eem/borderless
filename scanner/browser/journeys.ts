@@ -16,6 +16,7 @@ import type { AppOptions, Box, Browser, Context, Fixture, Fulfill, Locator, Page
 import { BACKLOG } from './fixture.ts';
 import { ACTIVITIES } from '../../web/breaks.ts';
 import { jobFacts } from '../../web/facts.ts';
+import { wordFile } from '../test/word-file.ts';
 import { resumePdf } from '../../web/resume-pdf.ts';
 
 const url = process.env.DATABASE_URL;
@@ -227,6 +228,56 @@ journey(`New jobs: a ${BACKLOG}-role backlog loads 100 at a time and stays unrea
   await page.waitForTimeout(500);
   assert.equal(await d.isVisible(), false, 'nothing new: no popup');
   clean(problems);
+});
+
+journey('New jobs never opens over what you type, and never starts on Done (#475)', async () => {
+  const { page, context, problems } = await app({ kv: { ...RETURNING, newJobsMark: fx.markBefore } });
+  const d = page.getByRole('dialog', { name: 'New jobs' });
+  // The answer comes while you are searching.
+  let answer = () => {};
+  const asked = new Promise<void>((r) => { answer = r; });
+  await page.route('**/api/postings/new*', async (r) => { await asked; await r.continue(); });
+  await page.reload();
+  await page.locator('button.rn').first().waitFor();
+  const search = page.locator('header .search');
+  await search.focus();
+  await page.keyboard.type('glo');
+  answer();
+  await until(async () => /new$/.test(await page.locator('.newjobs-btn').innerText()), 'the new roles counted');
+  await page.keyboard.type('bex ');
+  await page.waitForTimeout(500);
+  assert.equal(await d.isVisible(), false, 'nothing opens while you type');
+  assert.equal(await search.inputValue(), 'globex ');
+  // Once you have stopped it opens, and a key pressed a moment too late does nothing.
+  await context.clock.setFixedTime(new Date(Date.now() + 60_000));
+  await d.waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement?.id), 'nj-title');
+  await page.keyboard.press('Space');
+  await page.keyboard.press('Enter');
+  assert.equal(await d.isVisible(), true);
+  await accessible(page, 'New jobs');
+  clean(problems);
+});
+
+journey('New jobs: a check without an answer says so, with Retry, and never “nothing new” (#476)', async () => {
+  const { page, problems } = await app({ kv: RETURNING });
+  await page.route('**/api/postings/new*', (r) => r.fulfill({ status: 503, body: '{}' }));
+  await page.reload();
+  const button = page.locator('.newjobs-btn');
+  await until(async () => (await button.innerText()) === 'New jobs ?', 'not known, and shown so');
+  await button.click();
+  const d = page.getByRole('dialog', { name: 'New jobs' });
+  await d.getByRole('heading', { name: 'Could not check for new jobs' }).waitFor();
+  await d.getByRole('alert').getByText(/Borderless did not answer/).waitFor();
+  assert.equal(await d.getByText(/No new jobs|Nothing new/i).count(), 0);
+  await d.getByRole('button', { name: 'Retry' }).click();
+  await d.getByRole('heading', { name: 'Could not check for new jobs' }).waitFor();
+  await page.unroute('**/api/postings/new*');
+  await d.getByRole('button', { name: 'Retry' }).click();
+  await d.getByRole('heading', { name: 'No new jobs since you last looked' }).waitFor();
+  assert.equal(await d.getByRole('alert').count(), 0);
+  assert.equal(await button.innerText(), 'New jobs');
+  clean(problems, { errors: [/503/] });
 });
 
 journey('Watch: an employer with no openings stays on the watchlist', async () => {
@@ -816,6 +867,110 @@ journey('keyboard: search, pick a company and use dialogs without a mouse', asyn
   clean(problems);
 });
 
+journey('keyboard: what you press keeps the focus when the page is drawn again (#473)', async () => {
+  const { page, problems } = await app({ kv: RETURNING });
+  await page.locator('button.rn').first().waitFor();
+  const on = () => page.evaluate(() => { const e = document.activeElement!; return e === document.body ? 'the page' : (e.getAttribute('aria-label') || e.textContent || '').trim(); });
+  const press = async (l: Locator, want: RegExp) => { await l.focus(); await page.keyboard.press('Enter'); await page.waitForTimeout(150); assert.match(await on(), want); };
+  // The header and the list's own controls.
+  await press(page.locator('header .segs button', { hasText: 'Sourced' }), /^Sourced/);
+  await page.locator('header .segs button').first().click();
+  await pick(page, 'Globex Anywhere');
+  // The company panel: a button whose words change, and one that is gone after the last press.
+  await press(watchBtn(page), /Watching/);
+  const row = aside(page).locator('.job').nth(1);
+  await press(row.getByRole('button', { name: '☆ Save' }), /^★ Saved/);
+  assert.equal(await row.evaluate((el) => el.contains(document.activeElement)), true, 'in the same row');
+  await press(row.getByRole('button', { name: 'Mark applied' }), /^Applied/);
+
+  // A note being written is not taken from under you by a refresh.
+  const note = aside(page).locator('#note');
+  if (!(await note.isVisible())) await aside(page).locator('[data-sec=note] summary').click();
+  await note.focus();
+  await page.keyboard.type('Ask about the tema');
+  await note.evaluate((el) => { (el as HTMLTextAreaElement & { mark?: number }).mark = 1; });
+  for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowLeft');
+  await page.locator('header .segs button').first().evaluate((b) => { (b as HTMLButtonElement).click(); });
+  await page.keyboard.type('X');
+  assert.equal(await note.inputValue(), 'Ask about the tXema');
+  assert.equal(await note.evaluate((el) => (el as HTMLTextAreaElement & { mark?: number }).mark), 1, 'the same field, so undo still works');
+
+  // A dialog opened from More gives the focus back to More, which is what is left of the menu.
+  await more(page).focus();
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: '⚙ Preferences', exact: true }).focus();
+  await page.keyboard.press('Enter');
+  await page.getByRole('dialog', { name: 'Your preferences' }).waitFor();
+  await page.keyboard.press('Escape');
+  await until(async () => /^More/.test(await on()), 'focus back on More');
+  clean(problems);
+});
+
+for (const [where, size] of [['desktop', { width: 1280, height: 800 }], ['phone', { width: 390, height: 844 }]] as const) {
+  journey(`Opportunities on ${where}: you can type a whole word, and what you save shows at once (#462, #477)`, async () => {
+    const { page, problems } = await app({ ...size, kv: RETURNING });
+    await page.locator('[data-co]').first().waitFor();
+    await page.locator('[data-area=opportunities]').first().click();
+    const q = page.getByRole('searchbox', { name: 'Search role titles or employers' });
+    await q.click();
+    for (const key of 'globex') { await page.keyboard.press(key); await page.waitForTimeout(80); }
+    assert.equal(await q.inputValue(), 'globex');
+    const g = page.locator('.opp-g');
+    await until(async () => (await g.count()) === 1, 'one employer left');
+    const rows = g.locator('.match');
+    await rows.first().getByRole('button', { name: '☆ Save' }).focus();
+    await page.keyboard.press('Enter');
+    await rows.first().getByRole('button', { name: '★ Saved' }).waitFor();
+    assert.equal(await page.evaluate(() => { let a = document.activeElement; while (a?.shadowRoot?.activeElement) a = a.shadowRoot.activeElement; return a?.textContent?.startsWith('★ Saved'); }), true, 'still on the button');
+    if (where === 'phone') await rows.first().getByRole('button', { name: 'More actions' }).click();
+    await rows.first().getByRole('button', { name: 'Mark applied' }).click();
+    await page.locator('.match.ap').waitFor();
+    await rows.first().getByRole('combobox', { name: 'What came back' }).waitFor();
+    clean(problems);
+  });
+}
+
+journey('phone: sheets and profiles hold the keyboard, and give it back (#474, #494)', async () => {
+  const { page, problems } = await app({ width: 390, height: 844, kv: RETURNING });
+  const row = page.locator('.mxr[data-co]').first();
+  await row.waitFor();
+  const on = () => page.evaluate(() => { let a = document.activeElement; while (a?.shadowRoot?.activeElement) a = a.shadowRoot.activeElement;
+    return { text: (a?.getAttribute('aria-label') || a?.textContent || '').trim(), sheet: !!a?.closest('.sheet'), prof: !!a?.closest('.prof'), panel: !!a?.closest('.fpanel'), co: a?.getAttribute('data-co') ?? null, body: a === document.body }; });
+  // The folded filters are not there for the keyboard.
+  for (let i = 0; i < 30; i++) { await page.keyboard.press('Tab'); assert.equal((await on()).panel, false, 'never in the folded filters'); }
+
+  const gear = page.getByRole('button', { name: /^(Settings and profile|Profile and title filters)$/ }).first();
+  await gear.focus();
+  await page.keyboard.press('Enter');
+  await page.locator('.sheet.open').waitFor();
+  assert.equal((await on()).sheet, true, 'the sheet has the focus');
+  for (let i = 0; i < 60; i++) { await page.keyboard.press('Tab'); const at = await on(); assert.ok(at.sheet || at.body, `stays in the sheet, not on ${at.text}`); }
+  await page.keyboard.press('Escape');
+  await page.locator('.sheet.open').waitFor({ state: 'detached' });
+  await until(async () => /^(Settings|Profile) and/.test((await on()).text), 'focus back on the gear');
+
+  const id = await row.getAttribute('data-co');
+  await row.focus();
+  await page.keyboard.press('Enter');
+  const prof = page.getByRole('dialog', { name: 'Company profile' });
+  await prof.waitFor();
+  assert.equal((await on()).prof, true, 'the profile has the focus');
+  for (let i = 0; i < 40; i++) { await page.keyboard.press('Tab'); assert.equal((await on()).co, null, 'not in the list behind it'); }
+  const watch = prof.getByRole('button', { name: /^Watch(ing)?$/ });
+  await watch.focus();
+  await page.keyboard.press('Enter');
+  await prof.getByRole('button', { name: 'Watching', exact: true }).waitFor();
+  assert.match((await on()).text, /Watching/);
+  // The list behind it has the star already (#494).
+  assert.equal(await page.locator(`.mxr[data-co="${id}"] .st`).count(), 1);
+  await page.keyboard.press('Escape');
+  await until(async () => (await on()).co === id, 'focus back on its row');
+  clean(problems);
+  // Last, as the check itself sets styles the page's rules refuse.
+  await gear.click();
+  await accessible(page, 'the phone settings');
+});
+
 journey('theme: picking one recolours the page and survives a reload; Night Shift goes back', async () => {
   const { page, problems } = await app({ kv: RETURNING });
   const bg = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
@@ -867,6 +1022,45 @@ journey('accessibility: the main views and the plain pages pass the automatic ch
   const phone = (await app({ width: 390, height: 844, kv: RETURNING })).page;
   await phone.locator('[data-co]').first().waitFor();
   await accessible(phone, 'the phone matrix');
+});
+
+journey('the dot by a name: filled is sourced, hollow is unproven, orange is regional, in every theme (#472)', async () => {
+  const { page } = await app({ kv: RETURNING });
+  await page.locator('button.rn').first().waitFor();
+  const { page: phone } = await app({ width: 390, height: 844, kv: RETURNING });
+  await phone.locator('.mxr').first().waitFor();
+  for (const theme of ['', 'departures', 'blueprint', 'dusk', 'terminal', 'paper', 'glacier']) for (const [where, p] of [['desktop', page], ['phone', phone]] as const) {
+    const fills = await p.evaluate(([theme, where]) => {
+      if (theme) document.documentElement.dataset.theme = theme; else delete document.documentElement.dataset.theme;
+      const list = where === 'desktop' ? document.querySelector('table.mx tbody')! : [...document.querySelectorAll('*')].map((e) => e.shadowRoot?.querySelector('.mxr')).find(Boolean)!.parentElement!;
+      const out: Record<string, string> = {};
+      for (const s of ['s-ok', 's-req', 's-reg']) for (const k of ['k-high', 'k-medium', 'k-low', 'k-unverified']) {
+        const row = document.createElement('div'); row.className = `${s} ${k}`;
+        const dot = document.createElement('span'); dot.className = 'cg'; row.append(dot); list.append(row);
+        out[`${s} ${k}`] = getComputedStyle(dot).backgroundColor; row.remove();
+      }
+      const hue = document.createElement('i'); hue.style.color = 'var(--orange)'; list.append(hue); out.orange = getComputedStyle(hue).color; hue.remove();
+      return out;
+    }, [theme, where]);
+    const clear = 'rgba(0, 0, 0, 0)', at = `${where} ${theme || 'night'}`;
+    for (const k of ['k-high', 'k-medium', 'k-low', 'k-unverified']) {
+      assert.ok(![clear, fills.orange].includes(fills[`s-ok ${k}`]), `sourced is filled: ${k}, ${at}`);
+      assert.equal(fills[`s-req ${k}`], clear, `unproven is hollow: ${k}, ${at}`);
+      assert.equal(fills[`s-reg ${k}`], fills.orange, `regional is orange: ${k}, ${at}`);
+    }
+  }
+});
+
+journey('accessibility: AI settings and the Paper theme (#495)', async () => {
+  const { page } = await app({ kv: RETURNING });
+  await page.locator('button.rn').first().waitFor();
+  const d = await settings(page);
+  await d.getByRole('combobox', { name: 'How your key is kept' }).waitFor();
+  await accessible(page, 'AI settings');
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'paper'; });
+  await accessible(page, 'AI settings on Paper');
+  await page.keyboard.press('Escape');
+  await accessible(page, 'the matrix on Paper');
 });
 
 journey('a dead link: the 404 page hides an island to find, by hand or shown', async () => {
@@ -1844,6 +2038,99 @@ journey('issue from the keyboard: ⌥⇧P picks, Enter is done, Enter files (#25
   clean(problems, NO_CAMERA);
 });
 
+journey('a new issue whose answer is lost is looked for, not filed twice (#492)', async () => {
+  const { page, context, problems } = await app({ kv: RETURNING, cookie: await fx.ownerCookie() });
+  await signedIn(page);
+  const sent: any[] = [];
+  await context.route('**/api/issues', (route) => {
+    sent.push(route.request().postDataJSON());
+    return sent.length === 1 ? route.abort('connectionreset')
+      : sent.length === 2 ? route.fulfill({ status: 504, json: { error: 'GitHub did not answer' } })
+        : route.fulfill({ status: 201, json: { issue: { number: 41, url: 'https://github.com/o/r/issues/41' }, already: true } });
+  });
+  await page.keyboard.press('Alt+Shift+KeyI');
+  const d = page.getByRole('dialog', { name: 'New issue' });
+  await d.locator('#is-title').fill('The list is empty');
+  const send = d.getByRole('button', { name: 'File issue' });
+  await send.click();
+  await d.getByText(/^No answer: /).waitFor();
+  await send.click();
+  await d.getByText('No answer: GitHub did not answer').waitFor();
+  await send.click();
+  await page.locator('.toast', { hasText: 'Your first try had arrived, as #41' }).waitFor();
+  assert.deepEqual(sent.map((x) => x.again), [false, true, true]);
+  assert.equal(new Set(sent.map((x) => x.ref)).size, 1);
+  clean(problems, { errors: [/ERR_CONNECTION_RESET/, /status of 504/] });
+});
+
+journey('the owner’s pages do not show a company as the browser kept it, perhaps from before a correction (#485)', async () => {
+  // How the page asks for a company, by whether the browser's own copy may answer.
+  const asks = async (cookie: Awaited<ReturnType<typeof fx.ownerCookie>> | null) => {
+    const { page } = await app({ kv: RETURNING, cookie });
+    await page.addInitScript(() => {
+      const w = window as unknown as { asked: string[] }, real = window.fetch;
+      w.asked = [];
+      window.fetch = (url, init) => { if (/^\/api\/companies\//.test(String(url))) w.asked.push(`${url} ${init?.cache ?? 'default'}`); return real(url, init); };
+    });
+    await page.reload();
+    if (cookie) await signedIn(page);
+    await pick(page, 'Globex Anywhere');
+    await aside(page).locator('.job').first().waitFor();
+    await page.locator('button.area', { hasText: 'Intelligence' }).click();
+    await page.getByRole('button', { name: 'Trends' }).click();
+    return until(async () => { const a = await page.evaluate(() => (window as unknown as { asked: string[] }).asked); return a.some((x) => x.includes('/history')) && a; }, 'the history of a company');
+  };
+  const visitor = await asks(null), owner = await asks(await fx.ownerCookie());
+  assert.ok(visitor.every((x) => x.endsWith(' default')), visitor.join());
+  // The company the page opens on is asked for before the page knows who is signed in.
+  assert.ok(owner.some((x) => x === '/api/companies/globex no-cache'), owner.join());
+  assert.ok(owner.some((x) => /globex\/history\S* no-cache$/.test(x)), owner.join());
+});
+
+journey('Admin keeps what is being typed while a scan runs (#493)', async () => {
+  const { page, context, problems } = await app({ kv: RETURNING, cookie: await fx.ownerCookie() });
+  await signedIn(page);
+  let polls = 0, running = true;
+  await context.route('**/api/admin/overview', async (route) => {
+    const r = await route.fetch(), d = await r.json();
+    polls++;
+    if (running) d.job = { kind: 'rescan', company: null, startedAt: '2026-12-20T10:00:00Z' };
+    d.runs = [{ id: 999, day: '2026-12-20', status: running ? 'running' : 'done', started_by: 'owner', only_companies: null, stats: { seen: polls } }, ...d.runs];
+    d.log = [{ at: '2026-12-20T10:00:00Z', action: `poll_${polls}`, target: null }, ...d.log];
+    return route.fulfill({ response: r, json: d });
+  });
+  await more(page).click();
+  await page.getByRole('button', { name: 'Admin', exact: true }).click();
+  const d = page.getByRole('dialog', { name: 'Owner' });
+  const later = async () => { const n = polls; await until(() => polls >= n + 2, 'two more polls'); await d.getByText(`poll ${polls - 1}`).or(d.getByText(`poll ${polls}`)).first().waitFor(); };
+
+  await d.locator('#a-name').focus();
+  await page.keyboard.type('Ne');
+  await later();
+  await page.keyboard.type('w co');
+  assert.equal(await d.locator('#a-name').inputValue(), 'New co');
+
+  await d.locator('summary', { hasText: 'Worldwide evidence' }).first().click();
+  await d.locator('summary', { hasText: /^Correct$/ }).first().click();
+  await d.getByLabel('Quote').first().fill('work from anywhere');
+  await d.getByText('Scanning everything').waitFor();
+  await d.getByLabel('Note').first().focus();
+  await later();
+  assert.equal(await d.getByLabel('Quote').first().inputValue(), 'work from anywhere');
+  assert.ok(await d.getByLabel('Quote').first().isVisible(), 'the form is still open');
+  // A refusal leaves it too.
+  await d.getByLabel('Confidence').first().selectOption('high');
+  await d.getByRole('button', { name: 'Save correction' }).first().click();
+  await d.getByText(/High confidence needs/).waitFor();
+  assert.equal(await d.getByLabel('Quote').first().inputValue(), 'work from anywhere');
+  // The end of the work shows, with the form still there.
+  running = false;
+  await d.getByText('Scanning everything').waitFor({ state: 'detached' });
+  assert.equal(await d.getByLabel('Quote').first().inputValue(), 'work from anywhere');
+  assert.equal(await d.locator('#a-name').inputValue(), 'New co');
+  clean(problems, { errors: [/status of 400/] });
+});
+
 journey('Research is in plain sight for the owner, with HiringCafe, and says so when it cannot load (#254)', async () => {
   const { page, context, problems } = await app({ kv: RETURNING, cookie: await fx.ownerCookie() });
   await page.locator('button.area', { hasText: 'Opportunities' }).click();
@@ -1938,6 +2225,127 @@ journey('a visitor looks around Research without a key, then runs it with one: j
   await v.page.locator('.research-open').click();
   await d.locator('tr', { hasText: 'Himalayas' }).first().getByText('1/6').waitFor();
   clean(problems); clean(v.problems);
+});
+
+/** The app's own store, from any page of this server: another tab, as far as the app can tell. */
+const readKv = (page: Page, key: string): Promise<any> => page.evaluate(async (k) => {
+  // @ts-expect-error the page's own module, by its address there
+  return (await import('/store.js')).get('kv', k);
+}, key);
+const mergeKv = (page: Page, key: string, patch: object) => page.evaluate(async ([k, x]) => {
+  // @ts-expect-error the page's own module, by its address there
+  await (await import('/store.js')).update('kv', k, (was: object) => ({ ...was, ...(x as object) }));
+}, [key, patch] as const);
+/** Answers every Claude request with no jobs, and keeps what was asked. */
+async function claudeFindsNothing(context: Context) {
+  const asked: any[] = [];
+  await context.route('https://api.anthropic.com/**', (route) => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' } });
+    asked.push(route.request().postDataJSON());
+    return route.fulfill(claudeSays({ jobs: [] }));
+  });
+  return asked;
+}
+const AUTO_STARTS = 10_000; // automatic research waits 8 seconds after the page has opened
+
+journey('two tabs share the schedule, the spending and the off switch of automatic research (#452)', async () => {
+  const research = { on: true, every: '24h', dailyCap: 0.5, last: null, spent: {} };
+  const { page, context, problems } = await app({ kv: { ...RETURNING, settings: { keyMode: 'device', apiKey: 'sk-ant-test-0000' }, research }, hash: '#a' });
+  const asked = await claudeFindsNothing(context);
+  const today = await page.evaluate(() => new Date().toISOString().slice(0, 10));
+  const other = await context.newPage(); // writes what another tab would, and tells nobody
+  await other.goto(fx.base + '/about.html');
+  const settle = () => new Promise((r) => setTimeout(r, AUTO_STARTS));
+
+  let loads = 0;
+  page.on('request', (q) => { if (q.url().endsWith('/api/research/public')) loads++; });
+  /** Opens the app again, until it has read its settings. */
+  const readAgain = async () => { loads = 0; await page.reload(); await until(() => loads, 'research loaded'); await page.waitForTimeout(500); };
+
+  // The day's money is spent elsewhere after this tab has read its copy.
+  await readAgain();
+  await mergeKv(other, 'research', { spent: { [today]: 0.6 } });
+  await settle();
+  assert.equal(asked.length, 0, 'the limit holds for both tabs');
+  // A run you start yourself asks first, for the same reason.
+  await page.locator('button.area', { hasText: 'Opportunities' }).click();
+  await page.locator('.research-open').click();
+  const d = page.getByRole('dialog', { name: 'More job boards' });
+  await mergeKv(other, 'research', { on: false, spent: { [today]: 0.7 } });
+  await d.getByRole('button', { name: 'Run all now' }).click();
+  await d.getByRole('button', { name: 'Run anyway' }).waitFor();
+  assert.equal(asked.length, 0);
+
+  // Switched off elsewhere.
+  await mergeKv(other, 'research', { on: true, spent: {} });
+  await readAgain();
+  await mergeKv(other, 'research', { on: false });
+  await settle();
+  assert.equal(asked.length, 0, 'off is off in both tabs');
+  assert.equal((await readKv(other, 'research')).on, false, 'and it does not switch itself on again');
+
+  // Two tabs, one run a day.
+  await mergeKv(other, 'research', { on: true });
+  const tabs = [page, await context.newPage()];
+  for (const t of tabs) await t.goto(fx.base + '/?again=1#a');
+  await until(async () => (await readKv(other, 'research')).last, 'a run', 20_000);
+  await settle();
+  assert.equal(asked.length, 2, 'each of the two providers was paid for once');
+  const spent = (await readKv(other, 'research')).spent[today];
+  assert.ok(spent > 0);
+  assert.ok(Math.abs(Object.values(await readKv(other, 'spend') as Record<string, number>).reduce((a, x) => a + x, 0) - spent) < 1e-9, 'what the limit counts is what was spent');
+
+  // The switch in one tab is seen in the other.
+  for (const t of tabs) { await t.locator('button.area', { hasText: 'Opportunities' }).click(); await t.locator('.research-open').click(); }
+  const auto = (t: Page) => t.getByRole('dialog', { name: 'More job boards' }).getByLabel('Run automatically');
+  await auto(tabs[0]).click();
+  await until(async () => await auto(tabs[1]).evaluate((x) => !(x as HTMLInputElement).checked), 'the other tab shows it');
+  await tabs[1].getByLabel('US Remote').check();
+  await until(async () => (await readKv(other, 'research')).modes?.us, 'saved');
+  assert.equal((await readKv(other, 'research')).on, false, 'another setting does not bring it back');
+  clean(problems);
+});
+
+journey('automatic research of the owner stops at what the server says was spent today, and a saved token works (#452)', async () => {
+  const research = { on: true, every: '24h', dailyCap: 0.5, last: null, spent: {} };
+  const { page, context, problems } = await app({ kv: { ...RETURNING, settings: { keyMode: 'device', apiKey: 'sk-ant-test-0000' } }, cookie: await fx.ownerCookie() });
+  const asked = await claudeFindsNothing(context);
+  await signedIn(page);
+  let usd = 0, asks = 0;
+  await context.route('**/api/research/providers', async (route) => {
+    const r = await route.fetch(), d = await r.json();
+    for (const p of d.providers) if (p.id === 'himalayas') p.stats = { ...p.stats, usd_today: usd };
+    asks++;
+    return route.fulfill({ response: r, json: d });
+  });
+  // Two boards of the owner's are on, and as they were at the end.
+  const turn = (enabled: boolean) => page.evaluate(async (on) => { for (const id of ['himalayas', 'jobradar']) await fetch(`/api/research/providers/${id}/update`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ enabled: on }) }); }, enabled);
+  await turn(true);
+  await mergeKv(page, 'research', research);
+  asks = 0;
+  await page.reload();
+  await until(() => asks, 'the providers');
+  await page.waitForTimeout(500);
+  usd = 1; // another device of the owner's
+  await page.waitForTimeout(AUTO_STARTS);
+  assert.equal(asked.length, 0);
+
+  usd = 0;
+  await mergeKv(page, 'research', { on: false });
+  await page.reload();
+  await page.locator('button.area', { hasText: 'Opportunities' }).click();
+  await page.locator('.research-open').click();
+  const d = page.getByRole('dialog', { name: 'More job boards' });
+  await d.getByRole('button', { name: 'JobRadar' }).first().click();
+  await d.locator('input[type=password]').fill('token-1234');
+  await d.getByRole('button', { name: 'Save', exact: true }).click();
+  await d.getByText(/Token saved in this browser/).waitFor();
+  await d.getByRole('button', { name: 'Run now' }).click();
+  await until(() => asked.length, 'a run');
+  assert.match(asked[0].mcp_servers[0].url, /[?&]key=token-1234/);
+  await d.getByText(/^Found 0, kept 0/).waitFor();
+  await turn(false);
+  clean(problems);
 });
 
 // A real PDF, as this app writes them.
@@ -2100,6 +2508,71 @@ journey('the first company is chosen from your own stack; a store that never ans
   await slow.page.reload();
   await slow.page.locator('button.rn').first().waitFor();
   assert.ok(await slow.page.locator('button.rn').count() > 5);
+});
+
+journey('a store that fails is told and tried again, and never written over unread (#459, #460)', async () => {
+  const { page, problems } = await app({ kv: { ...RETURNING, profile: { about: 'Support lead', where: { mode: 'anywhere' } }, mine: { watch: { firworks: true }, notes: { firworks: 'Ask about the team' } } } });
+  // While `broken` names a kind of transaction, the browser refuses it.
+  await page.addInitScript(() => {
+    const real = IDBDatabase.prototype.transaction, w = window as unknown as { broken: string };
+    w.broken = sessionStorage.getItem('broken') ?? '';
+    IDBDatabase.prototype.transaction = function (this: IDBDatabase, names: string | string[], mode: IDBTransactionMode = 'readonly') {
+      if (w.broken === mode) throw new DOMException('disk trouble', 'UnknownError');
+      return real.call(this, names, mode);
+    } as typeof real;
+  });
+  const broken = (mode: string) => page.evaluate((m) => { (window as unknown as { broken: string }).broken = m; sessionStorage.setItem('broken', m); }, mode);
+  await page.reload();
+  await pick(page, 'Northwind Remote');
+  await broken('readwrite');
+  await watchBtn(page).click();
+  const notice = page.getByRole('alert');
+  await notice.getByText('not saved yet').waitFor();
+  await broken('');
+  await notice.getByRole('button', { name: 'Try again' }).click();
+  await notice.waitFor({ state: 'detached' });
+  assert.deepEqual(Object.keys((await kvOf(page, 'mine')).watch).sort(), ['firworks', 'northwind']);
+
+  // Nothing can be read when the page opens: what you do then is added to what is there.
+  await broken('readonly');
+  await page.reload();
+  await notice.getByText('could not read').waitFor();
+  await pick(page, 'Globex Anywhere');
+  await watchBtn(page).click();
+  await broken('');
+  await notice.getByRole('button', { name: 'Try again' }).click();
+  await notice.waitFor({ state: 'detached' });
+  const mine = await until(async () => { const m = await kvOf(page, 'mine'); return m.watch?.globex && m; }, 'the late change is stored');
+  assert.deepEqual(Object.keys(mine.watch).sort(), ['firworks', 'globex', 'northwind']);
+  assert.equal(mine.notes.firworks, 'Ask about the team');
+  assert.equal((await kvOf(page, 'profile')).about, 'Support lead');
+  await pick(page, 'Northwind Remote');
+  assert.equal(await watchBtn(page).innerText(), '★ Watching', 'drawn again with what was read late');
+  clean(problems, { errors: [/disk trouble/] });
+});
+
+journey('searches saved in two open tabs are all kept, and shown in both (#461)', async () => {
+  const { page, context, problems } = await app({ kv: RETURNING });
+  const two = await context.newPage();
+  await two.goto(page.url());
+  const save = async (p: Page, name: string) => {
+    await p.getByRole('button', { name: /Searches/ }).first().click();
+    const d = p.getByRole('dialog', { name: 'Saved searches' });
+    await d.locator('#ss-name').fill(name);
+    await d.getByRole('button', { name: 'Save', exact: true }).click();
+    await d.getByText(`Saved “${name}”.`).waitFor();
+    return d;
+  };
+  for (const p of [page, two]) await p.locator('button.rn').first().waitFor();
+  const a = await save(page, 'From tab A'), b = await save(two, 'From tab B');
+  for (const d of [a, b]) for (const name of ['From tab A', 'From tab B']) await d.getByRole('button', { name, exact: true }).waitFor();
+  const names = async () => Object.values(await kvOf(page, 'savedSearches') as Record<string, { name: string }>).map((s) => s.name).sort();
+  assert.deepEqual(await names(), ['From tab A', 'From tab B']);
+  page.on('dialog', (d) => d.accept());
+  await a.getByRole('button', { name: 'Delete search From tab B' }).click();
+  await b.getByRole('button', { name: 'From tab B', exact: true }).waitFor({ state: 'detached' });
+  assert.deepEqual(await names(), ['From tab A']);
+  clean(problems);
 });
 
 journey('phone: look ahead, résumés and preferences work and fit (#255, #262, #267)', async () => {
@@ -2676,6 +3149,13 @@ journey('application insights: rejections alone say something, each line says wh
   await d.getByLabel('The CSV file').setInputFiles(file);
   await d.getByText('2 applications to add.').waitFor();
   assert.match(await d.innerText(), /1 already here: left as they are\.[\s\S]*Not used: Salary\.[\s\S]*Line 4, Initech: The day applied “whenever” could not be read: kept as not known\. The status “Hmm” was not understood: kept as waiting\./);
+  // Each status is shown with how it is read, and yours to correct (#464).
+  const hmm = () => d.getByLabel(/“Hmm” 1 row/);
+  assert.equal(await d.getByLabel(/“Phone screen”/).inputValue(), 'interview');
+  await hmm().selectOption('offer');
+  await d.locator('tr', { hasText: 'Initech' }).getByText('Offer').waitFor();
+  assert.doesNotMatch(await d.innerText(), /was not understood/);
+  await hmm().selectOption('');
   await d.getByRole('button', { name: 'Add 2 applications' }).click();
   await page.locator('.apps-list li', { hasText: 'Staff Engineer' }).getByText('Interview').first().waitFor();
   assert.match(await page.locator('.apps-list li', { hasText: 'Initech' }).innerText(), /Applied, date unknown · Waiting/);
@@ -2712,6 +3192,44 @@ journey('application insights with nothing or little to go on says so, on a phon
   assert.match(await ins.locator('.ins-sec.ai').innerText(), /The AI is only asked once there are 5 applications/);
   if (shots) await page.screenshot({ path: path.join(shots, 'insights-phone.png'), fullPage: true });
   clean(problems);
+});
+
+journey('a saved role whose board nobody reads any more says so, in Applications, its posting, Quick apply and where you stand (#487)', async () => {
+  // The employer moved to another board (sync.ts): the old one is not read, and its roles can close no more.
+  const move = async (active: boolean) => { await fx.db.query(`UPDATE boards SET active = $1 WHERE token = 'dogwoodworks'`, [active]); await fx.db.query(`UPDATE companies SET updated_at = clock_timestamp() WHERE id = 'dogwoodworks'`); };
+  const ids = async (token: string) => Number((await fx.db.query<{ id: string }>('SELECT p.id FROM postings p JOIN boards b ON b.id = p.board_id WHERE b.token = $1 AND p.closed_on IS NULL ORDER BY p.id LIMIT 1', [token])).rows[0].id);
+  const old = await ids('dogwoodworks'), open = await ids('northwind');
+  await move(false);
+  try {
+    await new Promise((r) => setTimeout(r, 2100)); // how long the server may miss a change (WATCH_MS)
+    const role = (id: number, title: string, co: string) => ({ key: String(id), id, title, company: co, companyName: co, savedAt: '2026-12-15T10:00:00Z', prepMs: 0 });
+    const { page, problems } = await app({ kv: { ...RETURNING, tracker: { jobs: { [old]: role(old, 'Moved Engineer', 'dogwoodworks'), [open]: role(open, 'Open Engineer', 'northwind') }, opens: ['17', '15', '12'].map((d) => ({ key: String(old), at: `2026-12-${d}T09:00:00Z`, kind: 'read' })), browse: {} } } });
+    const asked: string[] = [];
+    let last = Date.now();
+    page.on('request', () => { last = Date.now(); });
+    const quiet = () => until(async () => Date.now() - last > 1000, 'no request for a second');
+    const bar = page.locator('.focus-banner.hint'), d = page.locator('dialog.choose');
+    await bar.getByRole('button', { name: 'See where you stand' }).click();
+    await d.getByText('No longer tracked: last seen on its job board Dec 16').waitFor();
+    await d.getByRole('button', { name: 'Close' }).click();
+    await quiet();
+    page.on('request', (r) => asked.push(`${decodeURIComponent(r.url())} ${r.postData() ?? ''}`));
+    await page.locator('button.area', { hasText: 'Applications' }).click();
+    const row = (title: string) => page.locator('section.main .arow-app', { hasText: title });
+    await row('Moved Engineer').getByText('No longer tracked: last seen on its job board Dec 16').waitFor();
+    assert.doesNotMatch(await row('Open Engineer').innerText(), /No longer tracked|Closed/);
+    await page.locator('section.main').getByRole('tab', { name: /^Preparing/ }).click();
+    await page.locator('section.main').getByRole('tab', { name: /^Saved/ }).click();
+    await quiet();
+    assert.equal(asked.filter((u) => u.includes('/api/postings/untracked')).length, 1, 'the whole list, once');
+    assert.deepEqual(asked.filter((u) => new RegExp(`\\b(${old}|${open})\\b`).test(u.replace(fx.base, ''))), [], 'the server is not told which roles were saved');
+    await row('Moved Engineer').getByRole('button', { name: 'Read', exact: true }).click();
+    await page.locator('dialog.posting .warn', { hasText: 'No longer tracked' }).waitFor();
+    await page.locator('dialog.posting').getByRole('button', { name: 'Close' }).click();
+    await row('Moved Engineer').getByRole('button', { name: '⚡ Quick apply' }).click();
+    await page.getByRole('dialog', { name: 'Quick apply' }).getByText('No longer tracked: last seen on its job board Dec 16').first().waitFor();
+    clean(problems);
+  } finally { await move(true); }
 });
 
 journey('Quick apply: a saved role is made ready from its form, nothing is guessed, you approve it and say when you sent it (#415)', async () => {
@@ -2814,6 +3332,78 @@ journey('Quick apply: a saved role is made ready from its form, nothing is guess
   // The answers you approved are kept for the same question elsewhere.
   await apps.getByRole('button', { name: 'Saved answers · 2' }).waitFor();
   // Nothing about you went to the server: it was asked for the form and the posting by their number only.
+  clean(problems);
+});
+
+journey('a Word résumé with the name and email in its page header: both are read, also in one added before, and one without them says so (#469)', async () => {
+  const body = ['Experience', 'Support Lead, Acme, 2019 - 2024'], file = Buffer.from(wordFile({ body, header: { default: ['Maria Cruz', 'maria.cruz@example.org'] } })), bare = Buffer.from(wordFile({ body }));
+  const type = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+  const before = { id: 'd1', name: 'before.docx', kind: 'resume', type, size: file.length, text: body.join('\n'), textFrom: 'file', addedAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z' };
+  const { page, problems } = await app({ kv: { ...RETURNING, documents: { d1: before }, 'docfile:d1': { type, data: file.toString('base64') } } });
+  await page.locator('button.area', { hasText: 'Applications' }).click();
+  await page.getByRole('button', { name: /Résumés & letters/ }).first().click();
+  const docs = page.getByRole('dialog', { name: 'Résumés and cover letters' }), row = (name: string) => docs.locator('li.doc', { hasText: name });
+  await until(async () => (await kvOf(page, 'documents')).d1.text === 'Maria Cruz\nmaria.cruz@example.org\nExperience\nSupport Lead, Acme, 2019 - 2024', 'the one added before is read again');
+  await docs.locator('#doc-file').setInputFiles([{ name: 'new.docx', mimeType: type, buffer: Buffer.concat([file, Buffer.from(' ')]) }, { name: 'bare.docx', mimeType: type, buffer: bare }]);
+  await row('bare.docx').getByText(/^No email address or phone number was found in its text\./).waitFor();
+  for (const name of ['before.docx', 'new.docx']) assert.equal(await row(name).getByText(/No email address/).count(), 0, name);
+  clean(problems);
+});
+
+journey('Quick apply: a box you emptied stays empty, a link is no answer to a question, and an edited résumé needs your approval again (#451, #467, #483)', async () => {
+  const resume = { name: 'Jordan Sample', headline: 'Engineer', contact: ['jordan@samplemail.org'], summary: 'Node.js engineer.', experience: [{ role: 'Engineer', company: 'Acme', location: '', dates: '2019 - 2024', bullets: ['Built APIs in Node.js'] }], skills: [], education: [], other: [] };
+  const doc = { id: 'd1', name: 'Made.docx', kind: 'resume', type: 'text/plain', size: 5, text: 'Jordan Sample\njordan@samplemail.org\nEngineer, Acme 2019 - 2024\nBuilt APIs in Node.js', resume, addedAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z' };
+  const { page, context, problems } = await app({ kv: { ...RETURNING, documents: { d1: doc }, quickApply: { details: { firstName: 'Jordan', lastName: 'Sample', email: 'jordan@samplemail.org', salary: 'USD 90,000 a year', github: 'A friend at your company' }, answers: {}, prepared: {}, out: {} } } });
+  const more = [['x1', 'How did you hear about this job? (LinkedIn, a friend)', true], ['x3', 'Salary expectations', false], ['x4', 'GitHub URL', false]] as const;
+  await context.route(/\/api\/postings\/\d+\/form$/, async (route) => { const r = await route.fetch(), j = await r.json() as { form: { fields: object[] } }; j.form.fields.push(...more.map(([name, label, required]) => ({ name, label, type: 'text', required, group: 'main' }))); await route.fulfill({ response: r, json: j }); });
+  await pick(page, 'Northwind Remote');
+  await aside(page).locator('.job').first().getByRole('button', { name: '⚡ Quick apply' }).click();
+  const row = page.getByRole('dialog', { name: 'Quick apply' });
+  const box = (label: string) => row.locator('.qa-field', { hasText: label }), field = (label: string) => box(label).locator('.inp');
+  const type = async (label: string, text: string) => { await field(label).fill(text); await field(label).press('Tab'); };
+  // The question has the word LinkedIn in it. It is yours to answer, and the answer is not your LinkedIn.
+  await type('How did you hear', 'A friend at your company');
+  await box('How did you hear').getByText('Your answer for this application').waitFor();
+  assert.equal(await field('LinkedIn Profile').inputValue(), '');
+  assert.equal((await kvOf(page, 'quickApply')).details.linkedin, undefined);
+  // What an earlier version kept as a link that way is shown, and not used.
+  await box('GitHub URL').getByText('Your details say “A friend at your company” here, which is not a GitHub address, so it is not used.').waitFor();
+  await row.getByRole('button', { name: 'See or change your details' }).click();
+  const form = row.getByRole('form', { name: 'Your application details' });
+  await form.getByText('This is not a GitHub address, so it is put into no form. Correct it or empty it.').waitFor();
+  await form.getByLabel('GitHub').fill('github.com/jordan');
+  await form.getByRole('button', { name: 'Save my details' }).click();
+  await until(async () => (await field('GitHub URL').inputValue()) === 'github.com/jordan', 'the corrected link');
+  // Emptied here: it stays so, and there is a way back.
+  assert.equal(await field('Salary expectations').inputValue(), 'USD 90,000 a year');
+  await type('Salary expectations', '');
+  await box('Salary expectations').getByText('You left it empty for this application').waitFor();
+  assert.equal(await field('Salary expectations').inputValue(), '');
+  await box('Salary expectations').getByRole('button', { name: 'Put it back: Salary expectations' }).click();
+  await until(async () => (await field('Salary expectations').inputValue()) === 'USD 90,000 a year', 'put back');
+  await type('Salary expectations', '');
+  await box('Salary expectations').getByText('You left it empty for this application').waitFor();
+
+  await type('Why do you want to work', 'It is open to the whole world.');
+  await field('Are you legally authorized').selectOption('Yes');
+  await context.route('https://jobs.example/**', (r) => r.fulfill({ contentType: 'text/html', body: '<title>Form</title>' }));
+  const [tab] = await Promise.all([context.waitForEvent('page'), row.getByRole('link', { name: 'Looks right: open the employer’s form ↗' }).click()]);
+  await tab.close();
+  await row.getByText('The form is open in another tab.').waitFor();
+  assert.equal(await box('Salary expectations').locator('.qa-val').innerText(), '—');
+  // The résumé changed by hand since: you are asked again.
+  await row.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.locator('button.area', { hasText: 'Applications' }).click();
+  await page.getByRole('button', { name: /Résumés & letters/ }).first().click();
+  const docs = page.getByRole('dialog', { name: 'Résumés and cover letters' });
+  await docs.getByRole('button', { name: 'Read or edit' }).click();
+  await docs.getByRole('button', { name: '✎ Edit by hand' }).click();
+  await docs.getByRole('textbox', { name: 'Headline' }).fill('Chief Executive');
+  await docs.getByRole('button', { name: 'Save changes' }).click();
+  await until(async () => (await kvOf(page, 'documents')).d1.resume.headline === 'Chief Executive', 'the change kept');
+  await docs.getByRole('button', { name: 'Close', exact: true }).first().click();
+  await page.getByRole('tab', { name: /Quick apply/ }).click();
+  await page.locator('.qa-app').getByText('Ready: read it, then open its form.').waitFor();
   clean(problems);
 });
 
@@ -3310,6 +3900,31 @@ journey('hands-free: numbers on everything, by number and by name, in dialogs to
   await accessible(page, 'hands-free');
   await page.keyboard.insertText('stop'); // the box goes with it
   await until(async () => (await page.locator('.hf').count()) === 0, 'off');
+  clean(problems);
+});
+
+journey('hands-free in Quick apply: an answer dictated in several phrases is written whole (#470)', async () => {
+  const { page, problems } = await app({ kv: { ...RETURNING, documents: { d1: GENERAL } } });
+  await pick(page, 'Northwind Remote');
+  await more(page).click();
+  await page.getByRole('button', { name: '🎙 Hands-free' }).click();
+  await aside(page).locator('.job').first().getByRole('button', { name: '⚡ Quick apply' }).click();
+  const why = page.getByRole('dialog', { name: 'Quick apply' }).locator('.qa-field', { hasText: 'Why do you want to work at this company?' }).locator('.inp');
+  await why.scrollIntoViewIfNeeded();
+  const box = page.getByRole('textbox', { name: 'Say or type a command' }), told = page.locator('.hf-say');
+  await box.waitFor();
+  const speak = async (text: string) => { await box.evaluate((el) => el.focus()); await page.keyboard.insertText(text); await until(async () => (await box.inputValue()) === '', `“${text}” taken`); };
+  const number = async () => { const at = await why.boundingBox() as Box; return page.locator('.hf-marks b').evaluateAll((els) => els.map((e) => [parseFloat(e.style.left), parseFloat(e.style.top), e.textContent!] as const)).then((all) => all.find(([x, y]) => Math.abs(x - at.x) < 2 && Math.abs(y - at.y) < 2)?.[2]); };
+  await speak(`number ${await until(number, 'a number on the question')}`);
+  await told.getByText(/^Writing in “Why do you want/).waitFor();
+  const kept = (text: string) => until(async () => Object.values((await kvOf(page, 'quickApply')).prepared as Record<string, { answers: Record<string, { value: unknown }> }>)[0].answers.question_2?.value === text, `“${text}” kept`);
+  await speak('I have built APIs for eight years.');
+  await kept('I have built APIs for eight years.');
+  await speak('I like remote teams.');
+  await kept('I have built APIs for eight years. I like remote teams.');
+  assert.equal(await why.inputValue(), 'I have built APIs for eight years. I like remote teams.');
+  await speak('done');
+  await told.getByText(/^Done\./).waitFor();
   clean(problems);
 });
 

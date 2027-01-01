@@ -62,10 +62,13 @@ export async function postingSkills(db: Queryable, ids: number[]): Promise<Map<n
 }
 
 /**
- * JSON that PostgreSQL takes: a quote cut in the middle of an emoji leaves half of it, which jsonb refuses,
- * and one such posting would stop a whole migration or board. The half goes.
+ * JSON that PostgreSQL takes, for every jsonb column that holds words from outside (#454). A text cut in the
+ * middle of an emoji leaves half of it, which jsonb refuses, and so it does a NUL: one such posting or page
+ * would stop a whole migration, board or scan. They go. JSON writes both as \uXXXX, in names too; with an
+ * escaped backslash before it, it is those six characters, and stays.
  */
-export const safeJson = (value: unknown): string => JSON.stringify(value, (_, v: unknown) => (typeof v === 'string' && !v.isWellFormed() ? v.replace(/\p{Surrogate}/gu, '').trim() : v));
+export const safeJson = (value: unknown): string => JSON.stringify(value, (_, v: unknown) => (typeof v === 'string' && !v.isWellFormed() ? v.replace(/\p{Surrogate}/gu, '').trim() : v))
+  .replace(/(?<!\\)((?:\\\\)*)\\u(?:0000|d[89a-f][0-9a-f]{2})/g, '$1');
 
 /** What the scan stores with a posting: facts, skills and skills_key, the JSON as text. */
 export function storedFacts(p: { title: string; location: string | null; workplace: Workplace | null; description: string | null }, contentHash: string): [facts: string, skills: string, skillsKey: string] {

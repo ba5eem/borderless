@@ -94,7 +94,7 @@ export function packetOf(p: Prepared, filled: Filled[], approved: boolean, files
   const fields: PacketField[] = [], left: string[] = [];
   for (const x of filled) {
     const f = x.field, sure = x.value !== null && (x.from === 'verified' || x.from === 'generated' || x.from === 'found');
-    if (!sure) { left.push(f.label); continue; }
+    if (!sure) { left.push(x.held === undefined ? f.label : `${f.label} (you left it empty)`.slice(0, 600)); continue; }
     if (f.type === 'file') {
       const file = x.doc ? files[x.doc] : null;
       if (file && file.data.length * 0.75 <= MAX_FILE) fields.push({ name: f.name, label: f.label, type: f.type, file }); else left.push(f.label);

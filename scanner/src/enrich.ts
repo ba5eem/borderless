@@ -6,7 +6,7 @@
 //   hq       { city, country, lat, lon } from Wikidata, matched by the company's website
 
 import { getHtml, postFormJson } from './http.ts';
-import { decodeEntities } from './text.ts';
+import { decodeEntities, elements, stripTags } from './text.ts';
 import type { Day } from '../../web/types.ts';
 
 interface Anchor { url: string; text: string; path: string }
@@ -30,16 +30,20 @@ const CULTURE_PATH = [/\/(culture|values|our-values|company-values|handbook|mani
 const host = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
 const site = (h: string) => h.split('.').slice(-2).join('.');
 
+const hrefIn = (attrs: string) => /\bhref\s*=\s*["']([^"']+)["']/i.exec(attrs)?.[1];
+/** The attributes of every <link> tag. After the last > there is none (text.ts, #489). */
+const linkTags = (s: string) => [...s.slice(0, s.lastIndexOf('>') + 1).matchAll(/<link\b([^>]*)>/gi)].map((m) => m[1]);
+
 function anchors(html: string, base: string): Anchor[] {
   const out: Anchor[] = [];
-  for (const m of html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)) {
-    const href = /\bhref\s*=\s*["']([^"']+)["']/i.exec(m[1])?.[1];
+  for (const a of elements(html, 'a')) {
+    const href = hrefIn(a.attrs);
     if (!href || href.startsWith('#') || /^(mailto|tel|javascript):/i.test(href)) continue;
     let url: URL;
     try { url = new URL(decodeEntities(href), base); } catch { continue; }
     if (!/^https?:$/.test(url.protocol)) continue;
     url.hash = '';
-    const text = decodeEntities(m[2].replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
+    const text = decodeEntities(stripTags(a.inner)).replace(/\s+/g, ' ').trim();
     out.push({ url: url.href, text, path: url.pathname });
   }
   return out;
@@ -61,10 +65,9 @@ export function cultureLink(html: string, baseUrl: string): string | null {
 /** RSS / Atom feeds announced with <link rel="alternate">. */
 export function announcedFeeds(html: string, baseUrl: string): string[] {
   const out: string[] = [];
-  for (const m of html.matchAll(/<link\b([^>]*)>/gi)) {
-    const a = m[1];
+  for (const a of linkTags(html)) {
     if (!/\brel\s*=\s*["']?alternate/i.test(a) || !/application\/(rss|atom)\+xml/i.test(a)) continue;
-    const href = /\bhref\s*=\s*["']([^"']+)["']/i.exec(a)?.[1];
+    const href = hrefIn(a);
     if (!href || /comments/i.test(href)) continue;
     try { out.push(new URL(decodeEntities(href), baseUrl).href); } catch { /* skip */ }
   }
@@ -80,19 +83,19 @@ export function newsPages(html: string, baseUrl: string): string[] {
 }
 
 const tag = (xml: string, name: string) => {
-  const m = new RegExp(`<${name}\\b[^>]*>([\\s\\S]*?)</${name}>`, 'i').exec(xml);
-  return m ? decodeEntities(m[1].replace(/^\s*<!\[CDATA\[([\s\S]*?)\]\]>\s*$/, '$1')).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim() : null;
+  const [e] = elements(xml, name);
+  return e ? stripTags(decodeEntities(e.inner.replace(/^\s*<!\[CDATA\[([\s\S]*?)\]\]>\s*$/, '$1'))).replace(/\s+/g, ' ').trim() : null;
 };
 
 /** Items of an RSS or Atom feed: [{ title, url, published }] (published as YYYY-MM-DD or null). */
 export function parseFeed(xml: string, feedUrl: string): FeedItem[] | null {
   if (!/<(rss|feed|rdf:RDF)\b/i.test(xml)) return null;
   const items: FeedItem[] = [];
-  for (const m of xml.matchAll(/<(item|entry)\b[^>]*>([\s\S]*?)<\/\1>/gi)) {
-    const body = m[2];
+  for (const { inner: body } of elements(xml, 'item|entry')) {
     const title = tag(body, 'title');
-    let link = /<link\b[^>]*\brel\s*=\s*["']alternate["'][^>]*\bhref\s*=\s*["']([^"']+)["']/i.exec(body)?.[1]
-      ?? /<link\b(?![^>]*\brel\s*=\s*["'](?!alternate))[^>]*\bhref\s*=\s*["']([^"']+)["']/i.exec(body)?.[1]
+    const links = linkTags(body).filter((a) => hrefIn(a)), rel = (a: string) => /\brel\s*=\s*["']([^"']*)/i.exec(a)?.[1].toLowerCase();
+    const at = links.find((a) => rel(a) === 'alternate') ?? links.find((a) => !rel(a));
+    let link = (at && hrefIn(at))
       ?? tag(body, 'link') ?? tag(body, 'guid');
     if (!title || !link) continue;
     try { link = new URL(decodeEntities(link.trim()), feedUrl).href; } catch { continue; }

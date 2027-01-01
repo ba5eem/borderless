@@ -2,6 +2,8 @@
 // WebCrypto is there only on HTTPS and on localhost. These stand-ins keep the app working without
 // them (#355); keeping a key is vault.ts.
 
+import type { Day } from './types.ts';
+
 /** sessionStorage or localStorage, or this page's memory for what the browser would not take. */
 function guarded(storage: () => Storage) {
   const memory = new Map<string, string>();
@@ -20,6 +22,9 @@ function guarded(storage: () => Storage) {
 export const tab = guarded(() => sessionStorage);
 /** Kept in this browser, shared by its tabs. Never for a key. */
 export const device = guarded(() => localStorage);
+
+/** The local calendar day, YYYY-MM-DD, so "today" starts at midnight where you are. */
+export const localDay = (t: Date | number | string = new Date()): Day => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
 /** Whether this page can encrypt at all. */
 export const canSeal = (): boolean => !!globalThis.crypto?.subtle;

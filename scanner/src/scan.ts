@@ -5,10 +5,10 @@ import crypto from 'node:crypto';
 import { fetchJobs, type ReadJobs } from './ats/index.ts';
 import { getHtml, pool as runPool } from './http.ts';
 import { htmlToText } from './text.ts';
-import { extractPageRoles, redirectedHome } from './pageroles.ts';
+import { extractPageRoles, landedOn, redirectedHome } from './pageroles.ts';
 import { parseFeed } from './enrich.ts';
 import { tx } from './db.ts';
-import { storedFacts } from './facts.ts';
+import { safeJson, storedFacts } from './facts.ts';
 import { RETENTION, prune, type Pruned } from './retention.ts';
 import type { Day, Workplace } from '../../web/types.ts';
 import type { BoardPosting, Pool, Queryable } from './types.ts';
@@ -55,7 +55,7 @@ export interface ScanOptions {
 /** A careers page to read, as careers_pages holds it. */
 export interface PageToScan { company_id: string; url: string; final_url?: string | null; current_hash?: string | null }
 export type PageScan = 'changed' | 'same' | 'gone' | 'error';
-interface BoardState { consecutive_empty: number | null; last_empty_day: Day | null; baselined_at: Date | null; suspect_drop_day: Day | null }
+interface BoardState { consecutive_empty: number | null; last_empty: Date | null; baselined_at: Date | null; suspect_drop: Date | null }
 interface KnownPosting {
   id: string;
   external_id: string;
@@ -76,16 +76,20 @@ interface KnownPosting {
 export const EMPTY_NIGHTS_BEFORE_CLOSING = 3;
 const SUSPECT_EMPTY_MIN_OPEN = 3;
 // A sizeable board that suddenly lists less than half of its open postings was more likely read
-// in part than emptied (#239). Nothing closes until a read on a later day says the same.
+// in part than emptied (#239). Nothing closes until a read a night later says the same.
 const SUSPECT_DROP_MIN_OPEN = 20;
+// Scans run every hour, so "a night later" is a time apart, not another date: 23:30 and 00:30 are one outage (#486).
+// A little under a day, for a scan that runs once a day and not always at the same minute.
+const NIGHT_MS = 20 * 3_600_000;
 // A list cut short cannot say what closed. A posting not seen in it for this long is closed (#238).
 export const TRUNCATED_EXPIRE_DAYS = 30;
 const MAX_PAGE_TEXT = 300_000;
 
 const sha256 = (s: string) => crypto.createHash('sha256').update(s).digest('hex');
 const cleanText = <T extends string | null | undefined>(s: T): T => (s === null || s === undefined ? s : String(s).replace(/\u0000/g, '')) as T;
-// A NUL is written \u0000 in JSON; one with an escaped backslash before it is those six characters, and stays.
-const cleanJson = (v: Record<string, unknown> | null): Record<string, unknown> | null => (v === null || v === undefined ? null : JSON.parse(JSON.stringify(v).replace(/(?<!\\)((?:\\\\)*)\\u0000/g, '$1')));
+const cleanJson = (v: Record<string, unknown> | null): Record<string, unknown> | null => (v === null || v === undefined ? null : JSON.parse(safeJson(v)));
+/** What went wrong, for a text column: PostgreSQL takes no NUL there, and a message may quote the reply. */
+const errorText = (err: unknown): string => cleanText(String((err as Error | null)?.message ?? err)).slice(0, 500);
 const sameArr = (a: string[], b: string[]) => a.length === b.length && a.every((v, i) => v === b[i]);
 
 /**
@@ -109,9 +113,9 @@ export function scanDay(date = new Date(), timeZone = process.env.SCAN_TZ || 'UT
 /**
  * Records one board's current job list for `day`. `jobs` is the normalized list from an adapter.
  * Returns counts of what happened. Safe to run twice on the same day: unchanged postings
- * produce no events.
+ * produce no events. `at` is when the list was read: noon of the day, unless it is given.
  */
-export async function applyBoardScan(client: Queryable, { boardId, jobs, day, runId = null, truncated = false }: { boardId: number; jobs: BoardPosting[]; day: Day; runId?: number | null; truncated?: boolean }): Promise<BoardScan> {
+export async function applyBoardScan(client: Queryable, { boardId, jobs, day, at = new Date(`${day}T12:00:00Z`), runId = null, truncated = false }: { boardId: number; jobs: BoardPosting[]; day: Day; at?: Date; runId?: number | null; truncated?: boolean }): Promise<BoardScan> {
   const counts: BoardScan = { seen: 0, opened: 0, changed: 0, reopened: 0, closed: 0, status: 'ok' };
 
   // The same id twice in one feed (Rippling lists a job once per location) counts once.
@@ -124,7 +128,12 @@ export async function applyBoardScan(client: Queryable, { boardId, jobs, day, ru
 
   // Lock the board row BEFORE reading postings so concurrent scans cannot read a stale snapshot.
   const { rows: [board] } = await client.query<BoardState>(
-    'SELECT consecutive_empty, last_empty_day, baselined_at, suspect_drop_day FROM boards WHERE id = $1 FOR UPDATE',
+    // A day without its time was written by the version before the times were kept, and so was one whose time is days
+    // older than it: it counts from its end.
+    `SELECT consecutive_empty, baselined_at,
+            CASE WHEN last_empty_at > last_empty_day - 2 THEN last_empty_at ELSE last_empty_day + 1 END AS last_empty,
+            CASE WHEN suspect_drop_at > suspect_drop_day - 2 THEN suspect_drop_at ELSE suspect_drop_day + 1 END AS suspect_drop
+       FROM boards WHERE id = $1 FOR UPDATE`,
     [boardId],
   );
 
@@ -138,17 +147,21 @@ export async function applyBoardScan(client: Queryable, { boardId, jobs, day, ru
   const baseline = !board?.baselined_at;
   const openBefore = existing.filter((r) => !r.closed_on).length;
 
-  const sameEmptyDay = board?.last_empty_day === day;
+  const nightAfter = (t: Date | null | undefined) => !!t && at.getTime() - t.getTime() >= NIGHT_MS;
+  const sameNight = !!board?.last_empty && !nightAfter(board.last_empty);
   const nextEmpty = byId.size === 0
-    ? (sameEmptyDay ? (board?.consecutive_empty ?? 1) : (board?.consecutive_empty ?? 0) + 1)
+    ? (sameNight ? (board?.consecutive_empty || 1) : (board?.consecutive_empty ?? 0) + 1)
     : 0;
+  // The time of the empty read that counted, not of every one since: an hourly scan would push it along for ever.
+  const emptyAt = byId.size ? null : sameNight ? board!.last_empty : at;
 
   if (byId.size === 0 && openBefore >= SUSPECT_EMPTY_MIN_OPEN) {
     if (nextEmpty < EMPTY_NIGHTS_BEFORE_CLOSING) {
       await client.query(
         `UPDATE boards SET last_scanned_at = now(), last_status = 'suspect_empty', last_error = null,
-           last_job_count = 0, consecutive_errors = 0, consecutive_empty = $2, last_empty_day = $3, suspect_drop_day = null WHERE id = $1`,
-        [boardId, nextEmpty, day],
+           last_job_count = 0, consecutive_errors = 0, consecutive_empty = $2, last_empty_day = $3, last_empty_at = $4,
+           suspect_drop_day = null, suspect_drop_at = null WHERE id = $1`,
+        [boardId, nextEmpty, day, emptyAt],
       );
       return { ...counts, status: 'suspect_empty' };
     }
@@ -159,20 +172,21 @@ export async function applyBoardScan(client: Queryable, { boardId, jobs, day, ru
   const oldest = new Date(Date.parse(day) - TRUNCATED_EXPIRE_DAYS * 86_400_000).toISOString().slice(0, 10);
   if (truncated) gone = gone.filter((r) => r.last_seen < oldest);
   const bigDrop = !truncated && byId.size > 0 && openBefore >= SUSPECT_DROP_MIN_OPEN && gone.length > openBefore / 2;
-  const suspectDrop = bigDrop && !(board?.suspect_drop_day && board.suspect_drop_day < day);
+  const suspectDrop = bigDrop && !nightAfter(board?.suspect_drop);
   // Asked before anything is written: a list that may be partial changes nothing at all (#360).
   if (suspectDrop) {
     await client.query(
       `UPDATE boards SET last_scanned_at = now(), last_status = 'suspect_drop', last_error = null, last_job_count = $2,
-         consecutive_errors = 0, consecutive_empty = 0, last_empty_day = null, suspect_drop_day = coalesce(suspect_drop_day, $3) WHERE id = $1`,
-      [boardId, byId.size, day],
+         consecutive_errors = 0, consecutive_empty = 0, last_empty_day = null, last_empty_at = null,
+         suspect_drop_day = coalesce(suspect_drop_day, $3), suspect_drop_at = $4 WHERE id = $1`,
+      [boardId, byId.size, day, board?.suspect_drop ?? at],
     );
     return { ...counts, status: 'suspect_drop' };
   }
 
   const event = (postingId: string, kind: string, detail: Record<string, unknown> | null = null) => client.query(
     'INSERT INTO posting_events (posting_id, run_id, day, kind, detail) VALUES ($1, $2, $3, $4, $5)',
-    [postingId, runId, day, kind, detail],
+    [postingId, runId, day, kind, detail && safeJson(detail)],
   );
   const unchanged: string[] = [];
 
@@ -260,8 +274,9 @@ export async function applyBoardScan(client: Queryable, { boardId, jobs, day, ru
   counts.status = truncated ? 'truncated' : 'ok';
   await client.query(
     `UPDATE boards SET last_scanned_at = now(), last_ok_at = now(), baselined_at = coalesce(baselined_at, now()), last_status = $2,
-       last_error = null, last_job_count = $3, consecutive_errors = 0, consecutive_empty = $4, last_empty_day = $5, suspect_drop_day = null WHERE id = $1`,
-    [boardId, counts.status, byId.size, nextEmpty, byId.size === 0 ? day : null],
+       last_error = null, last_job_count = $3, consecutive_errors = 0, consecutive_empty = $4, last_empty_day = $5, last_empty_at = $6,
+       suspect_drop_day = null, suspect_drop_at = null WHERE id = $1`,
+    [boardId, counts.status, byId.size, nextEmpty, byId.size === 0 ? day : null, emptyAt],
   );
   return counts;
 }
@@ -286,40 +301,45 @@ export async function recordRead(client: Queryable, boardId: number, runId: numb
 export async function recordBoardError(client: Queryable, boardId: number, err: unknown): Promise<void> {
   await client.query(
     `UPDATE boards SET last_scanned_at = now(), last_status = 'error', last_error = $2,
-       consecutive_errors = consecutive_errors + 1, suspect_drop_day = null WHERE id = $1`,
-    [boardId, String((err as Error | null)?.message ?? err).slice(0, 500)],
+       consecutive_errors = consecutive_errors + 1, suspect_drop_day = null, suspect_drop_at = null WHERE id = $1`,
+    [boardId, errorText(err)],
   );
 }
 
-/** Stores a careers page's text when it changed. Returns 'changed' | 'same' | 'error'. */
+/**
+ * Stores a careers page's text when it changed. A page that cannot be read, or not be saved, is an
+ * 'error' of its own: it must not end the scan for everyone else (#454).
+ */
 export async function scanCareersPage(pool: Pool, page: PageToScan, day: Day): Promise<PageScan> {
-  let text: string;
-  let finalUrl: string;
-  let found: ReturnType<typeof extractPageRoles>;
   try {
-    const res = await getHtml(page.final_url || page.url);
-    finalUrl = res.finalUrl;
-    // A careers address that now sends you to the front page has no careers page behind it
-    // (issue #51): say so instead of watching the front page. Where it led is not kept, so the next scan
-    // tries the careers address itself again (#246).
-    if (redirectedHome(page.url, finalUrl)) {
-      await pool.query(
-        `UPDATE careers_pages SET last_fetched_at = now(), last_status = 'gone', final_url = null,
-           last_error = 'The careers address now leads to the front page', roles = null, roles_none = null, roles_method = null
-         WHERE company_id = $1`,
-        [page.company_id],
-      );
-      return 'gone';
-    }
-    text = cleanText(htmlToText(res.html)).slice(0, MAX_PAGE_TEXT);
-    found = extractPageRoles(res.html, finalUrl);
+    return await readCareersPage(pool, page, day);
   } catch (err) {
     await pool.query(
       `UPDATE careers_pages SET last_fetched_at = now(), last_status = 'error', last_error = $2 WHERE company_id = $1`,
-      [page.company_id, String((err as Error).message).slice(0, 500)],
-    );
+      [page.company_id, errorText(err)],
+    ).catch(() => {});
     return 'error';
   }
+}
+
+async function readCareersPage(pool: Pool, page: PageToScan, day: Day): Promise<PageScan> {
+  const { html, finalUrl, cut } = await getHtml(page.final_url || page.url);
+  // A careers address that now sends you to the front page has no careers page behind it
+  // (issue #51): say so instead of watching the front page. Where it led is not kept, so the next scan
+  // tries the careers address itself again (#246).
+  if (redirectedHome(page.url, finalUrl)) {
+    await pool.query(
+      `UPDATE careers_pages SET last_fetched_at = now(), last_status = 'gone', final_url = null,
+         last_error = 'The careers address now leads to the front page', roles = null, roles_none = null, roles_method = null
+       WHERE company_id = $1`,
+      [page.company_id],
+    );
+    return 'gone';
+  }
+  const text = cleanText(htmlToText(html)).slice(0, MAX_PAGE_TEXT);
+  let found = extractPageRoles(html, finalUrl);
+  // "No openings" in the part that was read says nothing about the part that was not (#455).
+  if (cut && found.none) found = { roles: null, none: false, method: null };
   const hash = sha256(comparablePageText(text));
   return tx(pool, async (c) => {
     const changed = hash !== page.current_hash;
@@ -335,7 +355,7 @@ export async function scanCareersPage(pool: Pool, page: PageToScan, day: Day): P
          current_hash = $3, changed_on = CASE WHEN $4 THEN $5::date ELSE changed_on END,
          roles = $6, roles_none = $7, roles_method = $8
        WHERE company_id = $1`,
-      [page.company_id, finalUrl, hash, changed, day, found.roles ? JSON.stringify(found.roles) : null, found.none, found.method],
+      [page.company_id, landedOn(page.url, finalUrl), hash, changed, day, found.roles && safeJson(found.roles), found.none, found.method],
     );
     return changed ? 'changed' : 'same';
   });
@@ -419,7 +439,7 @@ async function scanLocked(pool: Pool, { only, concurrency, log, startedBy, read 
         return;
       }
       try {
-        const r = await tx(pool, (c) => applyBoardScan(c, { boardId: b.id, jobs, day, runId: run.id, truncated: jobs.truncated }));
+        const r = await tx(pool, (c) => applyBoardScan(c, { boardId: b.id, jobs, day, at: new Date(), runId: run.id, truncated: jobs.truncated }));
         for (const k of ['seen', 'opened', 'changed', 'reopened', 'closed'] as const) stats[k] += r[k];
         if (r.status === 'suspect_empty') stats.suspect_empty++;
         if (r.status === 'suspect_drop') stats.suspect_drop++;
@@ -463,7 +483,7 @@ async function scanLocked(pool: Pool, { only, concurrency, log, startedBy, read 
     });
 
     stats.seconds = Math.round((Date.now() - started) / 1000);
-    await pool.query(`UPDATE scan_runs SET finished_at = now(), status = 'done', stats = $2 WHERE id = $1`, [run.id, stats]);
+    await pool.query(`UPDATE scan_runs SET finished_at = now(), status = 'done', stats = $2 WHERE id = $1`, [run.id, safeJson(stats)]);
     // The scan is over and counts as done; what is deleted now cannot fail it.
     if (!only) {
       const pruned = await prune(pool, { runId: run.id, stats, ...RETENTION, log }).catch((err) => log(`  old rows were not deleted: ${(err as Error).message}`));
@@ -472,7 +492,7 @@ async function scanLocked(pool: Pool, { only, concurrency, log, startedBy, read 
     return stats;
   } catch (err) {
     stats.error = (err as Error).message;
-    await pool.query(`UPDATE scan_runs SET finished_at = now(), status = 'failed', stats = $2 WHERE id = $1`, [run.id, stats]);
+    await pool.query(`UPDATE scan_runs SET finished_at = now(), status = 'failed', stats = $2 WHERE id = $1`, [run.id, safeJson(stats)]);
     throw err;
   }
 }

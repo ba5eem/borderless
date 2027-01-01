@@ -10,7 +10,7 @@ import * as store from './store.ts';
 import { jobKey } from './tracker.ts';
 import { aiName, sentTo } from './llm/providers.ts';
 import { redact } from './redact.ts';
-import { shortHash } from './browser-safe.ts';
+import { localDay, shortHash } from './browser-safe.ts';
 import { toast } from './issue.ts';
 import type { InterviewContext, InterviewPrep, PaidError } from './claude.ts';
 import type { Documents } from './documents.ts';
@@ -82,7 +82,7 @@ export function contextFor({ job, posting, resume, d = null, company = null, fit
 
 export function toMarkdown(job: Pick<Job, 'title' | 'companyName'>, prep: InterviewPrep, at: IsoTime): string {
   const part = (title: string, rows: string[]) => (rows.length ? `## ${title}\n\n${rows.join('\n')}\n` : '');
-  return [`# Interview prep: ${job.title ?? 'a role'}${job.companyName ? ` at ${job.companyName}` : ''}\n`, `Made ${at.slice(0, 10)} by an AI from your résumé and the posting. Check it before you rely on it.\n`,
+  return [`# Interview prep: ${job.title ?? 'a role'}${job.companyName ? ` at ${job.companyName}` : ''}\n`, `Made ${localDay(at)} by an AI from your résumé and the posting. Check it before you rely on it.\n`,
     part('What to say', prep.talking_points.map((t) => `- **${t.requirement}**: ${t.say}\n  - From your résumé: “${t.resume_quote}”${t.checked === false ? ' (not found there word for word)' : ''}`)),
     part('What they may probe', prep.gap_probes.map((g) => `- **${g.question}** ${g.answer}`)),
     part('What to ask them', prep.company_questions.map((q) => `- ${q.question} (${q.why})`)),

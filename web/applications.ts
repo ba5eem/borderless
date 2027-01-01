@@ -17,8 +17,10 @@
 
 import { ext, h, safeUrl, fmtDay } from './dom.ts';
 import * as store from './store.ts';
+import { keep } from './keeper.ts';
 import { MANUAL, DECISIONS, eventLabel, outcomePick, outcomeText, agoText, durText, localDay, eventsOf, currentOutcome, sameRoles, hiddenByYou } from './tracker.ts';
 import { jobActions, outcomeOptions } from './jobui.ts';
+import { loadUntracked, notOpen, untrackedSince } from './links.ts';
 import { sourceInfo } from './sources.ts';
 import { timelineView } from './timeline.ts';
 import { recordView } from './bullets-ui.ts';
@@ -148,7 +150,7 @@ export function createApplications({ tracker, companyName = (id) => id, selectCo
   const dialog = h('dialog', { class: 'settings apps-dlg', 'aria-label': 'Applications' });
   const button = h('button', { class: 'sg sm apps-btn', type: 'button', title: 'Roles you saved, are preparing, applied to, and need to follow up on (this browser only)', onclick: () => open() }, '▦ Applications');
   const banner = h('div', { class: 'focus-banner apps-banner', role: 'status', 'aria-live': 'polite', hidden: true });
-  const saveA = () => store.put('kv', 'applications', A).catch(() => {});
+  const saveA = () => keep('applications', () => store.put('kv', 'applications', A), { whole: true });
 
   // ---------- Quick apply (#415): loaded the first time its tab is shown ----------
   const quickEl = h('div', { class: 'qa-host' }, h('p', { class: 'mut apps-empty' }, 'Loading…'));
@@ -276,6 +278,10 @@ export function createApplications({ tracker, companyName = (id) => id, selectCo
       r.followUp ? [' ', h('button', { class: 'lk', type: 'button', onclick: () => set('') }, 'Remove')] : null);
   }
 
+  // ---------- is its board still read? (#487) ----------
+  // Looked up in the list of all such roles, here: the server is never told which ones you saved.
+  const standingOf = (r: JobRecord) => (typeof r.id === 'number' && !r.source ? notOpen(null, untrackedSince(r.id)) : null);
+
   function history(r: JobRecord) {
     const ev = eventsOf(r);
     if (!ev.length) return null;
@@ -301,6 +307,7 @@ export function createApplications({ tracker, companyName = (id) => id, selectCo
       st === 'submitted' ? (r.appliedAt === 'unknown' ? 'Applied, date unknown' : `Applied ${agoText(r.appliedAt)}`) : r.savedAt ? `Saved ${agoText(r.savedAt)}` : r.opened ? `Opened ${agoText(r.opened)}` : null,
       tracker.prepMs(r) ? `${durText(tracker.prepMs(r))} prep${r.prepAt ? ' (running)' : ''}` : null,
       cur ? outcomeText(eventsOf(r)) : st === 'submitted' ? 'Waiting' : null,
+      st === 'submitted' ? null : standingOf(r),
     ].filter(Boolean).join(' · ');
     return h('li', { class: 'arow-app' + (cur === 'rejected' ? ' closed' : '') },
       h('div', { class: 'at' },
@@ -338,6 +345,7 @@ export function createApplications({ tracker, companyName = (id) => id, selectCo
     // Follow-ups due keep their own order: the longest due first.
     const canSort = list.length > 1 && ['saved', 'preparing', 'submitted'].includes(Q.tab);
     if (canSort) list = sorted(list, A.sort, coName);
+    if (Q.tab === 'saved' || Q.tab === 'preparing') void loadUntracked().then((news) => { if (news && el.isConnected) render(); });
     // The lines grow once, when you open the tab, not on every change behind it.
     const grow = timeline && !Q.drawn;
     Q.drawn = timeline;

@@ -121,7 +121,7 @@ jobs:
           (cd scanner && npm test) || stopped "not proposed: the scanner suite failed"
           [ "$(cd scanner && node loop/switch.ts verify)" = pr ] || stopped "not proposed: the switch was turned down"
           git checkout -q -b "$branch"
-          git add data/verifications.json web/version.js
+          git add data/verifications.json web/version.js web/changelog-data.ts
           git commit -q -m "$title" -m "Proposed by the verification loop, runs $ids."
           git push -q origin "$branch"
           number=$(gh api "repos/$GITHUB_REPOSITORY/pulls" -f title="$title" -f head="$branch" -f base=main -F draft=true -F body=@"$RUNNER_TEMP/body.md" --jq .number)

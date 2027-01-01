@@ -162,27 +162,31 @@ export async function getJson(url: string, opts?: FetchOptions): Promise<any> {
   return readJson(res, finalUrl);
 }
 
-/** Returns { html, finalUrl }. Streams and cancels at maxBytes so huge pages cannot exhaust memory. */
-export async function getHtml(url: string, { maxBytes = 3_000_000, ...opts }: FetchOptions = {}): Promise<{ html: string; finalUrl: string }> {
+/**
+ * Returns { html, finalUrl, cut }. Streams and cancels at maxBytes so huge pages cannot exhaust memory.
+ * `cut`: the page is longer than what was read, so what is missing from it may just be further down (#455).
+ */
+export async function getHtml(url: string, { maxBytes = 3_000_000, ...opts }: FetchOptions = {}): Promise<{ html: string; finalUrl: string; cut: boolean }> {
   const { res, finalUrl } = await request(url, { ...opts, headers: { accept: 'text/html,*/*;q=0.8', ...opts?.headers } });
   const ctype = (res.headers.get('content-type') ?? '').toLowerCase();
   if (ctype && !/(text\/|html|xml|json)/.test(ctype)) {
     await res.body?.cancel().catch(() => {});
     throw new Error(`Unsupported content-type ${ctype} for ${finalUrl}`);
   }
-  if (!res.body) return { html: '', finalUrl };
+  if (!res.body) return { html: '', finalUrl, cut: false };
   const reader = res.body.getReader();
   const decoder = new TextDecoder('utf-8');
   let html = '';
-  let received = 0;
+  let received = 0, cut = false;
   try {
-    while (received < maxBytes) {
+    for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
       const take = received + value.byteLength > maxBytes ? value.subarray(0, maxBytes - received) : value;
       html += decoder.decode(take, { stream: true });
       received += take.byteLength;
-      if (received >= maxBytes) {
+      if (take.byteLength < value.byteLength) {
+        cut = true;
         await reader.cancel().catch(() => {});
         break;
       }
@@ -191,7 +195,7 @@ export async function getHtml(url: string, { maxBytes = 3_000_000, ...opts }: Fe
   } finally {
     reader.releaseLock();
   }
-  return { html, finalUrl };
+  return { html, finalUrl, cut };
 }
 
 /** Runs fn over items with at most `limit` in flight. Results keep input order. */

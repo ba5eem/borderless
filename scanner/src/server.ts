@@ -19,9 +19,9 @@ import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { connect, FOR_VISITORS } from './db.ts';
-import { dataWatch, pulseCache, openCache, labelsCache, listPostings, newPostings, postingDetail, postingFormRef, postingsByIds, postingBriefs, latestNews, careersPages, careersPageText } from './api.ts';
+import { dataWatch, pulseCache, openCache, labelsCache, listPostings, newPostings, postingDetail, postingFormRef, postingsByIds, postingBriefs, untrackedRoles, latestNews, careersPages, careersPageText } from './api.ts';
 import { formAnswers, type FormAnswers } from './ats/forms.ts';
-import { companyAnswers } from './answers.ts';
+import { answerCache, companyAnswers } from './answers.ts';
 import { HISTORY_WINDOWS } from './intel.ts';
 import { createAuth, sessionCookie, cookieName, readCookie, rateLimiter } from './auth.ts';
 import { createAdmin, BadInput, NotFound, Conflict } from './admin.ts';
@@ -29,7 +29,7 @@ import { ScanBusy } from './scan.ts';
 import { CONNECT } from '../../web/llm/providers.ts';
 import { isPrivateIp } from './http.ts';
 import { createMcp, MCP_BODY_LIMIT } from './mcp-server.ts';
-import { createReports, Unavailable } from './reports.ts';
+import { createReports, Unanswered, Unavailable } from './reports.ts';
 import type { IncomingMessage, OutgoingHttpHeaders } from 'node:http';
 import type { Day } from '../../web/types.ts';
 import type { Auth, Session } from './auth.ts';
@@ -276,6 +276,7 @@ export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, r
   const openList = openCache(watch);
   const labels = labelsCache(watch);
   const company = companyAnswers(watch);
+  const lists = answerCache({ watch });
   const mcp = createMcp(db, { pulse, openList, detail: company.detail });
   const cookie = cookieName(secureCookie);
   // Without a build the site would start and answer 404 to everything: say what is missing instead.
@@ -342,6 +343,8 @@ export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, r
     const p = url.pathname;
     // Someone signed in may have just changed the data, through the other instance too: their answers are not kept ones.
     const seen = { fresh: !!readCookie(req.headers.cookie, cookie) };
+    // So the browser may not keep theirs either, or a correction would seem not to have worked (#485).
+    const kept = seen.fresh ? 'private, no-cache' : 'public, max-age=300';
     let m: RegExpExecArray | null;
     /**
      * Before an answer that is read from the database for this one request: not too many for one visitor (#340), and
@@ -372,11 +375,11 @@ export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, r
         return send(status, body ?? '');
       }
       if (req.method !== 'GET' && req.method !== 'HEAD') return send(405, { error: 'method not allowed' });
-      if (p === '/ready') { const ok = await ready(); return send(ok ? 200 : 503, { ready: ok }); } // for the proxy (#325); /health is about the scans
+      if (p === '/ready') { const ok = await ready(); return send(ok ? 200 : 503, { ready: ok }); } // for the proxy (#325); /health is about the scans, the backup and the weekly re-check
       if (p === '/health') {
         mayRead(heavyLimit);
         const h = await health(db);
-        // 503 lets an uptime monitor alert on a missed or failed night. The app reads where
+        // 503 lets an uptime monitor alert on a missed or failed scan. The app reads where
         // pre-filled reports go from here (GITHUB_REPO, validated in reports.ts).
         return send(h.status === 'failing' ? 503 : 200, { ...h, reports: { repo: reports.repo } });
       }
@@ -401,6 +404,7 @@ export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, r
       else if (/^\/api\/postings\/\d+\/form$/.test(p)) mayRead(heavyLimit);
       else if (/^\/api\/(?:companies|postings|careers-pages|news|issue-pictures|research)(?:\/|$)/.test(p)) mayRead(readLimit);
       if (p === '/api/news') return send(200, await latestNews(db), { cache: 'public, max-age=300' });
+      if (p === '/api/postings/untracked') { const d = (await lists(db, 'untracked', () => untrackedRoles(db), seen))!; return send(200, d.body, { gz: async () => d.gz, cache: 'public, max-age=300' }); }
       if (p === '/api/careers-pages') return send(200, await careersPages(db), { cache: 'public, max-age=300' });
       if ((m = /^\/api\/careers-pages\/([^/]+)$/.exec(p))) {
         if (!COMPANY_ID.test(m[1])) return send(404, { error: 'not found' });
@@ -412,12 +416,12 @@ export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, r
         const days = Number(url.searchParams.get('days') ?? 180);
         if (!COMPANY_ID.test(m[1]) || !HISTORY_WINDOWS.includes(days)) return send(404, { error: 'not found' });
         const d = await company.history(db, m[1], days, seen);
-        return d ? send(200, d.body, { gz: async () => d.gz, cache: 'public, max-age=300' }) : send(404, { error: 'not found' });
+        return d ? send(200, d.body, { gz: async () => d.gz, cache: kept }) : send(404, { error: 'not found' });
       }
       if ((m = /^\/api\/companies\/([^/]+)$/.exec(p))) {
         if (!COMPANY_ID.test(m[1])) return send(404, { error: 'not found' });
         const d = await company.detail(db, m[1], seen);
-        return d ? send(200, d.body, { gz: async () => d.gz, cache: 'public, max-age=300' }) : send(404, { error: 'not found' });
+        return d ? send(200, d.body, { gz: async () => d.gz, cache: kept }) : send(404, { error: 'not found' });
       }
       if (p === '/api/postings/new') {
         const q = Object.fromEntries(url.searchParams);
@@ -477,7 +481,7 @@ export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, r
       // No free database connection in time, or a statement over its limit (#341): busy, not broken.
       const busy = (err as { code?: string }).code === '57014' || /^timeout exceeded when trying to connect|due to connection timeout$/.test((err as Error).message);
       const status = busy ? 503 : err instanceof HttpError ? err.status : err instanceof BadInput ? 400 : err instanceof NotFound ? 404
-        : err instanceof Conflict || err instanceof ScanBusy ? 409 : err instanceof Unavailable ? 503 : 500;
+        : err instanceof Conflict || err instanceof ScanBusy ? 409 : err instanceof Unanswered ? 504 : err instanceof Unavailable ? 503 : 500;
       if (status === 500 || busy) console.error(busy ? `Too busy for ${p}: ${(err as Error).message}` : err);
       if (res.headersSent) return res.destroy();
       if (status === 429) res.setHeader('retry-after', '60');
@@ -556,7 +560,7 @@ export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, r
         await auth.requestCode(body.email);
       });
       // The same reply for every address, so the form never tells which one is the owner's.
-      return send(200, { ok: true, message: 'If that address may sign in, a code is on its way. It works for 10 minutes. If you asked a moment ago, use the code you already have.' });
+      return send(200, { ok: true, message: 'If that address may sign in, a code is on its way. If no new email comes, the code in the last one still works.' });
     }
     if (p === '/api/auth/verify' && write) {
       const newToken = await signIn(req, () => auth.verifyCode(body.email, body.code, agentName(req.headers['user-agent'])));
@@ -640,6 +644,14 @@ const STALE_AFTER_HOURS = Number(process.env.HEALTH_STALE_HOURS) > 0 ? Number(pr
 // A scan left in 'running' past TimeoutStartSec (2h) likely crashed (SIGKILL / OOM / reboot).
 const STUCK_RUNNING_HOURS = 3;
 
+// The other two jobs (#480): the nightly backup is late after 26 hours, the weekly re-check after 8 days. 0 turns
+// a check off, for a server that has no such job.
+const hours = (v: string | undefined, usual: number) => (v?.trim() && Number(v) >= 0 ? Number(v) : usual);
+const JOBS: Record<string, { name: string; late: number }> = {
+  backup: { name: 'backup', late: hours(process.env.HEALTH_BACKUP_HOURS, 26) },
+  weekly: { name: 'weekly re-check', late: hours(process.env.HEALTH_WEEKLY_HOURS, 8 * 24) },
+};
+
 interface ScanRunRow { id: string; day: Day; status: string; finished_at: Date; stats: (Partial<ScanStats> & { error?: string }) | null }
 interface HealthCounts { open_postings: number; boards: number; boards_failing: number; history_since: Day | null }
 
@@ -679,11 +691,20 @@ export async function health(db: Queryable, now = new Date(), { staleAfterHours 
       problems.push(`scan stuck in running state for ${Math.round(runningHours)} hours`);
     }
   }
+  const { rows: jobs } = await db.query<{ job: string; ok_at: Date | null; watched_since: Date }>('SELECT job, ok_at, watched_since FROM job_runs');
+  for (const r of jobs) {
+    const j = Object.hasOwn(JOBS, r.job) ? JOBS[r.job] : null, age = (now.getTime() - (r.ok_at ?? r.watched_since).getTime()) / 3_600_000;
+    if (!j?.late || age <= j.late) continue;
+    status = 'failing';
+    const ago = age < 72 ? `${Math.round(age)} hours` : `${Math.round(age / 24)} days`;
+    problems.push(r.ok_at ? `last good ${j.name} was ${ago} ago` : `no good ${j.name} in the ${ago} since it is watched`);
+  }
   const publicStats = last?.stats ? (({ error: _e, ...rest }) => rest)(last.stats) : null;
   return {
     status,
     problems,
     last_scan: last ? { day: last.day, status: last.status, finished_at: last.finished_at, stats: publicStats } : null,
+    jobs: Object.fromEntries(jobs.map((r) => [r.job, r.ok_at])),
     ...counts,
   };
 }

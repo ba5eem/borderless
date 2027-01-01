@@ -101,6 +101,7 @@ async function discover(opts: Options) {
   }, null, 2) + '\n');
   fs.renameSync(tmpPath, outPath);
   console.log(JSON.stringify(summary, null, 2));
+  return summary;
 }
 
 async function enrich(opts: Options) {
@@ -166,18 +167,20 @@ async function reread(db: Pool) {
   if (n) console.log(`Read the facts of ${n} postings again`);
 }
 
-async function doSync(db: Pool) {
+/** Whether the lists were loaded. */
+async function doSync(db: Pool): Promise<boolean> {
   let r: Awaited<ReturnType<typeof syncAll>>;
   try { r = await syncAll(db); } catch (err) {
     if (!(err instanceof DamagedLists)) throw err;
     // The companies loaded before are still there to scan.
     console.error(err.message);
     process.exitCode = 2;
-    return;
+    return false;
   }
   console.log(`Synced ${r.companies} companies, ${r.boards} active boards${r.removed ? `, ${r.removed} hidden (${r.excluded ?? 0} left out by rule or by hand)` : ''}${r.deactivated ? `, ${r.deactivated} boards retired` : ''}`);
+  return true;
 }
-const sync = () => withDb(doSync);
+const sync = () => withDb(async (db) => { await doSync(db); });
 
 async function doScan(db: Pool, opts: Options) {
   // Waits for a scan the owner started from the admin, rather than running alongside it.
@@ -200,9 +203,18 @@ const daily = (opts: Options) => withDb(async (db) => {
 });
 
 const weekly = async (opts: Options) => {
-  await discover(opts);
+  const summary = await discover(opts);
   await enrich(opts);
-  await withDb(doSync);
+  await withDb(async (db) => {
+    const loaded = await doSync(db);
+    if (summary.unreachable + summary.kept_from_last_check > summary.companies / 2) {
+      console.error('More than half the companies could not be checked: check the network.');
+      process.exitCode = 2;
+      return;
+    }
+    // For /health, which says when this stops (#480).
+    if (loaded && !opts.only) await db.query(`INSERT INTO job_runs (job, ok_at) VALUES ('weekly', now()) ON CONFLICT (job) DO UPDATE SET ok_at = now()`);
+  });
 };
 
 const status = () => withDb(async (db) => {
@@ -223,7 +235,7 @@ const status = () => withDb(async (db) => {
   }
 });
 
-const commands: Record<string, (opts: Options) => Promise<void>> = { discover, enrich, migrate, sync, scan, daily, weekly, status };
+const commands: Record<string, (opts: Options) => Promise<unknown>> = { discover, enrich, migrate, sync, scan, daily, weekly, status };
 
 /** Runs one command (cli.js calls it with the words after its name). */
 export async function main(argv: string[]) {

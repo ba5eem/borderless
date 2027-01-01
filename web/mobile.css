@@ -73,7 +73,7 @@ svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-widt
 .fgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding-top: 10px; }
 .fgrid label { display: flex; flex-direction: column; gap: 4px; }
 .fgrid label > span { font: 500 10px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--mut); }
-select.se { height: 40px; width: 100%; padding: 0 8px; background: var(--panel); border: 1px solid var(--line2); font-size: 16px; border-radius: 0; -webkit-appearance: none; appearance: none;
+select.se, select.inp { height: 40px; width: 100%; padding: 0 8px; background: var(--panel); border: 1px solid var(--line2); font-size: 16px; border-radius: 0; -webkit-appearance: none; appearance: none;
   background-image: linear-gradient(45deg, transparent 50%, var(--mut) 50%), linear-gradient(135deg, var(--mut) 50%, transparent 50%); background-position: calc(100% - 14px) 18px, calc(100% - 9px) 18px; background-size: 5px 5px; background-repeat: no-repeat; padding-right: 22px; }
 .frow { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; align-items: center; }
 .clear { margin-left: auto; height: 34px; padding: 0 4px; color: var(--blue); font-size: 13px; }
@@ -155,8 +155,9 @@ select.se { height: 40px; width: 100%; padding: 0 8px; background: var(--panel);
 
 /* status glyph: filled = sourced, hollow = unproven, orange = regional */
 .cg { width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--mut2); flex: none; display: inline-block; }
-.k-medium .cg, .cg.k-medium { background: var(--blue); border-color: var(--blue); }
-.k-low .cg, .cg.k-low { background: var(--blue2); border-color: var(--blue); }
+/* As in app.css: filled is sourced, hollow is unproven, orange is regional (#472). */
+.s-ok .cg, .cg.s-ok { background: var(--blue2); border-color: var(--blue); }
+.s-ok.k-high .cg, .cg.s-ok.k-high, .s-ok.k-medium .cg, .cg.s-ok.k-medium { background: var(--blue); }
 .s-reg .cg, .cg.s-reg { background: var(--orange); border-color: var(--orange); }
 .warnmk { color: var(--gold); font-size: 9px; margin-left: 2px; flex: none; }
 
@@ -319,6 +320,8 @@ textarea.note { width: 100%; min-height: 64px; margin-top: 8px; background: var(
 .loading { color: var(--mut); font: 400 12px/1 var(--mono); padding: 6px 0; }
 
 /* sheets (settings, posting) */
+/* They take the focus as a whole when they open (#474). */
+.prof:focus, .sheet:focus { outline: none; }
 .scrim { position: fixed; inset: 0; z-index: 40; background: rgba(5, 8, 12, .6); opacity: 0; visibility: hidden; transition: opacity .2s, visibility 0s linear .2s; }
 .scrim.open { opacity: 1; visibility: visible; transition: opacity .2s; }
 .sheet { overscroll-behavior: contain; position: fixed; z-index: 41; left: 0; right: 0; bottom: 0; max-height: 88dvh; overflow-y: auto; background: var(--panel); border-top: 1px solid var(--line2);

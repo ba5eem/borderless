@@ -1,10 +1,11 @@
 """Merge the US-citizen research CSV into companies.json.
 
-Usage: python3 -I scripts/import_research.py data/us_citizen_research.csv [checked_on]
+Usage: python3 -I scripts/import_research.py data/us_citizen_research.csv
 
 The CSV has one row per company: Company, Website, Careers page, Status (Verified, Unconfirmed,
 Rejected), Remote scope, US citizens accepted, US citizen living abroad OK, Hiring now, HQ country,
-Industry, Opportunity score, Checked on (a row without one was checked on [checked_on]).
+Industry, Opportunity score, Checked on (YYYY-MM-DD). A row without that date stops the import: a date
+given for the whole file would claim checks that were never made (#481).
 Re-run it with a newer file: it is idempotent, and only replaces what came from an earlier run of this script.
 It also takes off everything import_startups.py added, so always run that one after it (#393).
 
@@ -21,15 +22,14 @@ What it does:
     website nor a careers page, as new companies. Their job boards are found by
     `node src/cli.js discover --only <ids>` like every other company's.
 """
-import csv, json, os, re, sys
+import csv, datetime, json, os, re, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from seed_common import confidence_on, host_of as dom, recount, same_site
 
 CSV = sys.argv[1]
-CHECKED_ON = sys.argv[2] if len(sys.argv) > 2 else "2026-12-17"
 SOURCE = "Borderless US-citizen research"
-AS_OF = CHECKED_ON  # the day the list is made: the newest check in it (main)
+AS_OF = None  # the day the list is made: the newest check in it (main)
 # Another employer with the name of a listed one: matched by website and job board only.
 SAME_NAME_ONLY = {"headway.co", "withdouble.com"}
 SEED = "companies.json"
@@ -99,8 +99,16 @@ def score(r):
 def clean(r):
     return {k: (v or "").strip() for k, v in r.items()}
 
+def is_day(s):
+    try:
+        return datetime.date.fromisoformat(s or "").isoformat() == s
+    except ValueError:
+        return False
+
 def checked_on(r):
-    return r.get("Checked on") or CHECKED_ON
+    if not r.get("Checked on"):
+        sys.exit(f"{r['Company']} has no date it was checked on (YYYY-MM-DD): nothing was changed.")
+    return r["Checked on"]
 
 def research_block(r, line):
     s = score(r)
@@ -189,12 +197,17 @@ def new_company(cid, r, res, line):
 
 def main():
     global AS_OF
+    if len(sys.argv) > 2:
+        sys.exit("The date goes into the Checked on column of each row, not here (#481).")
     data = json.load(open(SEED, encoding="utf-8"))
     companies = data["companies"]
     boards = json.load(open(BOARDS, encoding="utf-8"))["companies"]
     rows = [clean(r) for r in csv.DictReader(open(CSV, encoding="utf-8"))]
 
-    AS_OF = max(map(checked_on, rows), default=CHECKED_ON)
+    undated = [f"line {i + 2} ({r['Company']})" for i, r in enumerate(rows) if not is_day(r.get("Checked on"))]
+    if undated or not rows:
+        sys.exit(f"{len(undated)} of {len(rows)} rows have no date in Checked on (YYYY-MM-DD), so nothing was changed: " + ", ".join(undated[:10]))
+    AS_OF = max(map(checked_on, rows))
 
     # Undo an earlier run: drop companies it added and the blocks it wrote, so this run starts clean.
     # The startups' own companies go too: import_startups.py makes them anew, and would throw away

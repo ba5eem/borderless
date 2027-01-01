@@ -3,11 +3,11 @@
   "generated_by": "scanner/src/cli.js discover",
   "note": "open_jobs is the count seen when the board was checked, not a live number.",
   "summary": {
-    "companies": 3456,
-    "with_board": 1386,
-    "with_open_jobs": 1283,
-    "open_jobs": 72348,
-    "careers_page_only": 1435,
+    "companies": 3451,
+    "with_board": 1385,
+    "with_open_jobs": 1282,
+    "open_jobs": 72347,
+    "careers_page_only": 1431,
     "unreachable": 635,
     "kept_from_last_check": 0,
     "unverified_guesses": 119,
@@ -24,11 +24,11 @@
       "rippling": 22,
       "gem": 13,
       "smartrecruiters": 14,
-      "pinpoint": 11,
+      "pinpoint": 10,
       "homerun": 1
     },
     "by_method": {
-      "careers_page": 577,
+      "careers_page": 576,
       "jobs_url": 569,
       "linked_page": 124,
       "manual": 28,
@@ -2295,7 +2295,7 @@
       "unverified_guesses": [],
       "careers_page": {
         "url": "https://www.amazon.jobs/",
-        "final_url": "https://atoz.amazon/en-us/jobs/#origurl=https%3A%2F%2Fwww.amazon.jobs%2F"
+        "final_url": null
       },
       "errors": []
     },
@@ -4998,17 +4998,6 @@
       },
       "errors": []
     },
-    "bird-formerly-messagebird": {
-      "name": "Bird (formerly MessageBird)",
-      "checked_on": "2026-12-17",
-      "boards": [],
-      "unverified_guesses": [],
-      "careers_page": {
-        "url": "https://bird.com/careers",
-        "final_url": "https://bird.com/careers"
-      },
-      "errors": []
-    },
     "birdfeed-ai": {
       "name": "Birdfeed AI",
       "checked_on": "2027-01-01",
@@ -7112,7 +7101,7 @@
       },
       "errors": []
     },
-    "carto": {
+    "cartodb": {
       "name": "CARTO",
       "checked_on": "2026-12-17",
       "boards": [
@@ -7127,25 +7116,6 @@
       "unverified_guesses": [],
       "careers_page": {
         "url": "https://carto.com/careers/",
-        "final_url": "https://carto.com/careers/"
-      },
-      "errors": []
-    },
-    "cartodb": {
-      "name": "CartoDB",
-      "checked_on": "2026-12-15",
-      "boards": [
-        {
-          "platform": "pinpoint",
-          "token": "carto",
-          "found_via": "careers_page",
-          "evidence": null,
-          "open_jobs": 1
-        }
-      ],
-      "unverified_guesses": [],
-      "careers_page": {
-        "url": "https://cartodb.com/jobs/",
         "final_url": "https://carto.com/careers/"
       },
       "errors": []
@@ -8725,12 +8695,12 @@
       "errors": []
     },
     "codelathe": {
-      "name": "Codelathe",
-      "checked_on": "2026-12-15",
+      "name": "FileCloud (CodeLathe)",
+      "checked_on": "2026-12-17",
       "boards": [],
       "unverified_guesses": [],
       "careers_page": {
-        "url": "https://www.getfilecloud.com/jobs",
+        "url": "https://www.filecloud.com/careers/",
         "final_url": "https://www.filecloud.com/careers/"
       },
       "errors": []
@@ -16340,17 +16310,6 @@
       "boards": [],
       "unverified_guesses": [],
       "careers_page": null,
-      "errors": []
-    },
-    "filecloud-codelathe": {
-      "name": "FileCloud (CodeLathe)",
-      "checked_on": "2026-12-17",
-      "boards": [],
-      "unverified_guesses": [],
-      "careers_page": {
-        "url": "https://www.filecloud.com/careers/",
-        "final_url": "https://www.filecloud.com/careers/"
-      },
       "errors": []
     },
     "filecoin-foundation": {
@@ -26774,12 +26733,12 @@
       "errors": []
     },
     "messagebird": {
-      "name": "messagebird",
-      "checked_on": "2026-12-15",
+      "name": "Bird (formerly MessageBird)",
+      "checked_on": "2026-12-17",
       "boards": [],
       "unverified_guesses": [],
       "careers_page": {
-        "url": "https://messagebird.com/careers#jobs",
+        "url": "https://bird.com/careers",
         "final_url": "https://bird.com/careers"
       },
       "errors": []
@@ -31333,7 +31292,7 @@
       "unverified_guesses": [],
       "careers_page": {
         "url": "https://jobs.smartrecruiters.com/Outsourced1",
-        "final_url": "https://jobs.smartrecruiters.com/"
+        "final_url": null
       },
       "errors": []
     },
@@ -35549,20 +35508,9 @@
       "careers_page": null,
       "errors": []
     },
-    "recharge": {
+    "recharge-payments": {
       "name": "Recharge",
       "checked_on": "2026-12-17",
-      "boards": [],
-      "unverified_guesses": [],
-      "careers_page": {
-        "url": "https://getrecharge.com/careers/",
-        "final_url": "https://getrecharge.com/careers/"
-      },
-      "errors": []
-    },
-    "recharge-payments": {
-      "name": "ReCharge Payments",
-      "checked_on": "2026-12-15",
       "boards": [
         {
           "platform": "ashby",
@@ -37670,7 +37618,7 @@
       "unverified_guesses": [],
       "careers_page": {
         "url": "https://careers.smartrecruiters.com/SeaplaneIOInc",
-        "final_url": "https://jobs.smartrecruiters.com/"
+        "final_url": null
       },
       "errors": [
         "page https://www.seaplane.io: fetch failed"
@@ -46838,17 +46786,6 @@
       ]
     },
     "xapo": {
-      "name": "Xapo",
-      "checked_on": "2026-12-15",
-      "boards": [],
-      "unverified_guesses": [],
-      "careers_page": {
-        "url": "https://xapo.com/en/careers",
-        "final_url": "https://www.xapobank.com/en/careers"
-      },
-      "errors": []
-    },
-    "xapo-bank": {
       "name": "Xapo Bank",
       "checked_on": "2026-12-17",
       "boards": [],

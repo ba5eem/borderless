@@ -469,7 +469,7 @@
    "regions": [],
    "citizenship": "",
    "expect": "home",
-   "eligible": "no"
+   "eligible": "maybe"
   },
   {
    "location": "Remote - CET",
@@ -479,7 +479,7 @@
    "regions": [],
    "citizenship": "",
    "expect": "home",
-   "eligible": "no"
+   "eligible": "yes"
   },
   {
    "location": "",
@@ -3949,14 +3949,14 @@
   [
    "Remote - u.k.",
    "",
-   null,
-   null
+   "United Kingdom",
+   "country"
   ],
   [
    "Remote - u.s.",
    "",
-   null,
-   null
+   "United States",
+   "country"
   ],
   [
    "Remote - warsaw",
@@ -4207,8 +4207,8 @@
   [
    "London, New York",
    "",
-   "United Kingdom",
-   "country"
+   "United Kingdom, United States",
+   "region"
   ],
   [
    "Remote, Dublin, OH",

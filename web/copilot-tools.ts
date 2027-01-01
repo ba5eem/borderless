@@ -5,7 +5,7 @@
 import { CATEGORIES } from './categories.ts';
 import { COMPANY_ARGS, ROLE_ARGS, badArgs, companyCard, queryCompanies, queryRoles, roleCard } from './query.ts';
 import { stageOf } from './applications.ts';
-import { currentOutcome, eventsOf, outcomeText, rejectWhy } from './tracker.ts';
+import { currentOutcome, eventsOf, isDay, localDay, outcomeText, rejectWhy } from './tracker.ts';
 import { SONNET, cost, Refused } from './claude.ts';
 import type { AiBlock, AiClient, AiMessage, AiTool, AiTurn, PaidError } from './claude.ts';
 import type { ArgSchema, CompanyQuery, QueryCompany, QueryRole, RoleQuery } from './query.ts';
@@ -99,7 +99,7 @@ export function createLookups(src: LookupSource) {
     },
     get_user_context({ include }: { include: ContextPart[] }) {
       const { profile = {}, tracker = {}, mine = {} } = src.user(), out: Record<string, unknown> = {};
-      const jobs = Object.values(tracker.jobs ?? {}), when = (d: string | null | undefined) => (d && d !== 'unknown' ? String(d).slice(0, 10) : null);
+      const jobs = Object.values(tracker.jobs ?? {}), when = (d: string | null | undefined) => (!d || d === 'unknown' ? null : isDay(d) ? d : localDay(d));
       const role = (r: JobRecord) => { if (r.id != null) known.role.set(String(r.id), r.title ?? ''); return { id: r.id ?? null, title: r.title ?? null, company: r.companyName ?? (r.company ? nameOf(r.company) : null) }; };
       if (include.includes('preferences')) out.preferences = { about: profile.about ?? '', skills: profile.stack ?? [], level: profile.level || null, citizenship: profile.citizenship || null, lives_in: profile.livesIn || null, languages: profile.languages ?? [], role_kinds: (profile.categories ?? []).map((k) => CATEGORIES.find((c) => c.key === k)?.label ?? k) };
       if (include.includes('watchlist')) out.watchlist = Object.keys(mine.watch ?? {}).filter((id) => mine.watch![id]).slice(0, 100).map((id) => { seeCompany(id); return { id, name: nameOf(id) }; });
@@ -180,8 +180,10 @@ export async function ask(client: AiClient, { question, history = [], lookups, w
     usd += cost(res.model, res.usage);
     onStep({ usd });
     if (res.stop_reason === 'refusal') throw Object.assign(new Refused('It declined to answer that.'), { usd });
-    messages.push({ role: 'assistant', content: res.content });
     const calls = res.stop_reason === 'tool_use' ? res.content.filter((b) => b.type === 'tool_use') : [];
+    // A lookup in an answer that was cut short is never done, and the API refuses a history with a lookup that has no result (#484),
+    // or an answer that ends in thinking.
+    messages.push({ role: 'assistant', content: calls.length ? res.content : res.content.slice(0, res.content.findLastIndex((b) => b.type === 'text') + 1).filter((b) => b.type !== 'tool_use') });
     if (!calls.length) {
       const text = res.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n').trim();
       if (!text) throw Object.assign(new Error('It gave no answer. Try asking in another way.'), { usd });

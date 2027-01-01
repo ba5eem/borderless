@@ -9,7 +9,7 @@
 // and one negative reading: the page says it has no openings ("none-phrase").
 // When none of them applies the result is { roles: null }: unknown, not zero.
 
-import { htmlToText, decodeEntities } from './text.ts';
+import { htmlToText, decodeEntities, elements, stripTags } from './text.ts';
 
 /** A role read off a careers page. */
 export interface ReadRole { title: string; url: string | null }
@@ -29,8 +29,11 @@ const PERSON = /\b(engineers?|developers?|programmers?|architects?|designers?|ma
 const NAV = /(^(explore|browse|search|see|view|meet|discover|find|learn|read|download|join|save|our|life|why|how|what|the|a|an|your)\b)|\bteam$|work from home|\bjobs?$|\bcareers?\b|\bopen (positions|roles)\b|\{\{|^(remote|hybrid|on-?site|full[- ]time|part[- ]time)$/i;
 const roleLike = (t: string) => PERSON.test(t) && !NAV.test(t);
 
-const clean = (s: unknown) => decodeEntities(String(s ?? '').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
+const clean = (s: unknown) => decodeEntities(stripTags(String(s ?? ''))).replace(/\s+/g, ' ').trim();
 const plausible = (t: string) => t.length >= 2 && t.length <= 90 && !NOT_A_ROLE.test(t) && /[a-z]/i.test(t) && !/[.!?]$/.test(t) && t.split(' ').length <= 12;
+
+/** A link's address, from the attributes of its tag. */
+const hrefIn = (attrs: string) => [...attrs.matchAll(/href\s*=\s*["']([^"']+)["']/gi)].at(-1)?.[1];
 
 function absolute(href: unknown, base: string) {
   try {
@@ -63,8 +66,8 @@ function fromJsonLd(html: string, base: string) {
     }
     for (const v of Object.values(n)) if (v && typeof v === 'object') visit(v);
   };
-  for (const m of html.matchAll(/<script\b[^>]*type\s*=\s*["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)) {
-    try { visit(JSON.parse(m[1].trim())); } catch { /* not JSON */ }
+  for (const s of elements(html, 'script', (_, attrs) => /type\s*=\s*["']application\/ld\+json["']/i.test(attrs))) {
+    try { visit(JSON.parse(s.inner.trim())); } catch { /* not JSON */ }
   }
   return roles.filter((r) => plausible(r.title));
 }
@@ -72,9 +75,9 @@ function fromJsonLd(html: string, base: string) {
 /** "Apply" links, each named by the closest heading before it. */
 function fromApplyLinks(html: string, base: string) {
   const tokens: ({ kind: 'h'; text: string } | { kind: 'a'; href: string; text: string })[] = [];
-  for (const m of html.matchAll(/<(h[1-5])\b[^>]*>([\s\S]*?)<\/\1>|<a\b[^>]*href\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)) {
-    if (m[1]) tokens.push({ kind: 'h', text: clean(m[2]) });
-    else tokens.push({ kind: 'a', href: m[3], text: clean(m[4]) });
+  for (const e of elements(html, 'h[1-5]|a', (name, attrs) => name !== 'a' || !!hrefIn(attrs))) {
+    if (e.name !== 'a') tokens.push({ kind: 'h', text: clean(e.inner) });
+    else tokens.push({ kind: 'a', href: hrefIn(e.attrs)!, text: clean(e.inner) });
   }
   const roles: ReadRole[] = [];
   let heading: string | null = null, used = new Set<string>();
@@ -94,14 +97,14 @@ function fromJobLinks(html: string, base: string) {
   let baseUrl: URL;
   try { baseUrl = new URL(base); } catch { return []; }
   const roles: ReadRole[] = [];
-  for (const m of html.matchAll(/<a\b[^>]*href\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)) {
-    const url = absolute(m[1], base);
+  for (const a of elements(html, 'a', (_, attrs) => !!hrefIn(attrs))) {
+    const url = absolute(hrefIn(a.attrs), base);
     if (!url) continue;
     const u = new URL(url);
     if (u.host !== baseUrl.host || u.pathname.replace(/\/$/, '') === baseUrl.pathname.replace(/\/$/, '')) continue;
     if (!JOB_PATH.test(u.pathname)) continue;
     // Link text: the first line of it, since cards often hold title + location + team.
-    const text = clean(htmlToText(m[2]).split('\n').map((s) => s.trim()).filter(Boolean)[0] ?? '');
+    const text = clean(htmlToText(a.inner).split('\n').map((s) => s.trim()).filter(Boolean)[0] ?? '');
     if (!plausible(text) || APPLY.test(text) || !roleLike(text)) continue;
     roles.push({ title: text, url });
   }
@@ -137,6 +140,21 @@ export function redirectedHome(url: string, finalUrl: string): boolean {
   try {
     return !ROOT(new URL(url).pathname) && isHomepage(finalUrl);
   } catch { return false; }
+}
+
+/** Where hiring systems keep every customer's jobs: their own front page is nobody's careers page. */
+const SHARED_JOBS_HOST = /^(?:(?:jobs|careers)\.smartrecruiters\.com|(?:job-boards|boards)(?:\.eu)?\.greenhouse\.io|jobs(?:\.eu)?\.lever\.co|jobs\.ashbyhq\.com|apply\.workable\.com)$/i;
+
+/**
+ * Where a careers address led, as the link to show; null when that is not this employer's page (#497): a hiring
+ * system's front page, or a stop on the way that names the address it came from, such as a sign-in.
+ */
+export function landedOn(url: string, finalUrl: string): string | null {
+  try {
+    const to = new URL(finalUrl), from = new URL(url);
+    if (SHARED_JOBS_HOST.test(to.hostname) && ROOT(to.pathname)) return null;
+    return to.hostname !== from.hostname && decodeURIComponent(to.search + to.hash).includes(`//${from.hostname}`) ? null : finalUrl;
+  } catch { return finalUrl; }
 }
 
 /** True when the URL's address says it is a careers page (/careers, /jobs, careers.example.com…). */

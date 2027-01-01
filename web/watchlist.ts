@@ -16,7 +16,8 @@ import { flagEl } from './flags.ts';
 import { startupEl } from './startup.ts';
 import { roleReach, REACH } from './evidence.ts';
 import { coverageText } from './jobui.ts';
-import * as store from './store.ts';
+import { localDay } from './browser-safe.ts';
+import { createKeeper } from './keeper.ts';
 import type { Company, CompanyDetail, Day, DetailPosting, JobRecord, PulseCompany, SomeProfile } from './types.ts';
 import type { IntelContext } from './intel.ts';
 import type { Compare } from './compare.ts';
@@ -90,16 +91,16 @@ export function changesFor(c: PulseCompany, d: CompanyDetail | null, mark: Mark 
   }
   const cov = c.coverage;
   if (cov && BAD_COVERAGE.has(cov.state)) {
-    out.push({ key: `coverage:${c.id}:${cov.state}:${cov.checkedAt ?? ''}`, kind: 'coverage', day: cov.checkedAt?.slice(0, 10) ?? asOf, title: cov.state === 'gone' ? 'Careers page gone' : 'Coverage interrupted', text: coverageText(cov) });
+    out.push({ key: `coverage:${c.id}:${cov.state}:${cov.checkedAt ?? ''}`, kind: 'coverage', day: cov.checkedAt ? localDay(cov.checkedAt) : asOf, title: cov.state === 'gone' ? 'Careers page gone' : 'Coverage interrupted', text: coverageText(cov) });
   } else if (snap?.cov && BAD_COVERAGE.has(snap.cov) && cov?.state === 'ok') {
-    out.push({ key: `coverage:${c.id}:back:${cov.checkedAt ?? ''}`, kind: 'coverage', day: cov.checkedAt?.slice(0, 10) ?? asOf, title: 'Coverage back', text: `Read again after a gap. ${coverageText(cov)} Roles that opened during the gap may show as new now.` });
+    out.push({ key: `coverage:${c.id}:back:${cov.checkedAt ?? ''}`, kind: 'coverage', day: cov.checkedAt ? localDay(cov.checkedAt) : asOf, title: 'Coverage back', text: `Read again after a gap. ${coverageText(cov)} Roles that opened during the gap may show as new now.` });
   }
   for (const r of applications) {
     if (r.outcome || !r.appliedAt || r.appliedAt === 'unknown') continue;
     const t = Date.parse(r.appliedAt);
     if (!Number.isFinite(t) || now - t < FOLLOW_UP_DAYS * DAY) continue;
     const days = Math.floor((now - t) / DAY);
-    out.push({ key: `followup:${r.key}`, kind: 'followup', day: new Date(t).toISOString().slice(0, 10), title: r.title ?? 'An application', text: `Applied ${days} days ago, no reply recorded. Follow up, or record what came back.`, url: r.url });
+    out.push({ key: `followup:${r.key}`, kind: 'followup', day: localDay(t), title: r.title ?? 'An application', text: `Applied ${days} days ago, no reply recorded. Follow up, or record what came back.`, url: r.url });
   }
   return out.sort((a, b) => KINDS.findIndex(([k]) => k === a.kind) - KINDS.findIndex(([k]) => k === b.kind) || (b.day ?? '').localeCompare(a.day ?? ''));
 }
@@ -118,14 +119,18 @@ export function createWatchlist({ companies, pulse, mine, save, details, loadDet
   let loaded = false;
   const V: { kind: ChangeKind | 'all'; quiet: boolean } = { kind: 'all', quiet: true };
   let saveTimer: ReturnType<typeof setTimeout> | null = null;
-  const persist = () => { clearTimeout(saveTimer!); saveTimer = setTimeout(() => store.put('kv', KEY, W).catch(() => {}), 300); };
+  // First marks are set only once the stored ones are known, and nothing is written before (#460).
+  const keeper = createKeeper(KEY, {
+    take(saved) {
+      if (saved && typeof saved === 'object') W = { v: 1, marks: Object.assign(Object.create(null), saved.marks ?? {}, W.marks), dismissed: Object.assign(Object.create(null), saved.dismissed ?? {}, W.dismissed) };
+      loaded = true;
+    },
+    value: () => W,
+  });
+  const persist = () => { clearTimeout(saveTimer!); saveTimer = setTimeout(keeper.save, 300); };
 
   async function load() {
-    const saved = await store.get('kv', KEY).catch(() => null);
-    if (saved && typeof saved === 'object') {
-      W = { v: 1, marks: Object.assign(Object.create(null), saved.marks ?? {}), dismissed: Object.assign(Object.create(null), saved.dismissed ?? {}) };
-    }
-    loaded = true;
+    await keeper.load();
   }
 
   const watchedList = () => companies().filter((c) => mine.watch[c.id]);
@@ -216,7 +221,7 @@ export function createWatchlist({ companies, pulse, mine, save, details, loadDet
         h('div', { class: 'vhead' }, h('strong', null, 'Watchlist')),
         h('div', { class: 'wempty' },
           h('p', null, h('strong', null, 'Follow employers before they post.')),
-          h('p', { class: 'mut' }, 'Star a company with ★ Watch and this page collects what changes there: new and reopened roles, changes in where it says it hires, its news, nights its job board could not be read, and applications waiting for a follow-up. Employers with no openings stay here too.'),
+          h('p', { class: 'mut' }, 'Star a company with ★ Watch and this page collects what changes there: new and reopened roles, changes in where it says it hires, its news, days its job board could not be read, and applications waiting for a follow-up. Employers with no openings stay here too.'),
           h('p', { class: 'mut' }, 'It all stays in this browser. No account, no email, no Claude key.'),
           h('button', { class: 'sg', type: 'button', onclick: () => { for (const id of ['gitlab', 'automattic', 'zapier']) if (companies().some((c) => c.id === id)) mine.watch[id] = true; save({ now: true }); rerender(); } }, 'Watch three examples')));
     }

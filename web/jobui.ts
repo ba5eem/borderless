@@ -8,7 +8,7 @@ import { limitOf, limitText } from './avoid.ts';
 import { SENIORITY_LABEL, EMPLOYMENT_LABEL, salaryText } from './facts.ts';
 import { OUTCOMES, REJECT_WHY, durText, agoText, eventsOf, outcomePick, outcomeText } from './tracker.ts';
 import { reportButton } from './report.ts';
-import { placesOf } from './filters.ts';
+import { eligibility, placesOf } from './filters.ts';
 import { activeProvider, aiName } from './llm/providers.ts';
 import { linkOf, resolveLink, lookupFailed } from './links.ts';
 import type { Tracker } from './tracker.ts';
@@ -153,20 +153,13 @@ export const officeOnly = (n: number) => `All ${n.toLocaleString('en-US')} open 
 
 // ---------- remote limits (issue #83) ----------
 const norm = (s: unknown) => String(s || '').toLowerCase().trim();
-/** As a whole word: India is not in Indiana. */
-const hasWord = (text: string, word: string) => ` ${text.replace(/[^\p{L}\p{N}]+/gu, ' ')} `.includes(` ${word.replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `);
 /**
- * Whether a limit still lets you apply, from your ✦ profile: yes, maybe or no. Maybe is US work
- * rights from abroad, or no country set yet: then nothing is ruled out by place (#129).
+ * Whether a limit still lets you apply, from your ✦ profile: yes, maybe or no. Maybe is a country you are a citizen of
+ * but do not live in, US work rights from abroad, or no country set yet: then nothing is ruled out by place (#129).
  */
 export function limitFits(limit: Pick<RemoteLimit, 'where'> | null | undefined, profile: SomeProfile | null | undefined): Eligible {
-  if (!limit) return 'yes';
-  const where = norm(limit.where);
-  const mine = placesOf(profile);
-  if (!mine.length) return 'maybe';
-  if (mine.some((m) => where === m || where.split(', ').includes(m) || (m.length > 2 && hasWord(where, m)))) return 'yes';
-  if (where === 'united states' && profile?.where?.us) return 'maybe';
-  return 'no';
+  // By the same rules as the Where filter and the "open to you" chip (#450, #458).
+  return limit ? eligibility({ scope: 'unclear' }, profile, { limit })! : 'yes';
 }
 
 // ---------- tags (issue #82) ----------
@@ -176,7 +169,7 @@ export function factChips(facts: Partial<JobFacts> | null | undefined, { profile
   if (f.limit) {
     const fit = limitFits(f.limit, profile);
     const label = f.limit.scope === 'country' ? `${f.limit.where === 'United States' ? 'US' : f.limit.where} only` : `${f.limit.where} only`;
-    chips.push(h('span', { class: `fx lim l-${fit}`, title: `Remote is limited to ${f.limit.where}${fit === 'yes' ? ', which matches your profile' : fit === 'maybe' ? (placesOf(profile).length ? '; you turned on US-only roles, but check whether it also asks you to live there' : '; set your citizenship (⚙ Preferences) to check it') : ''}.\n“${f.limit.quote}”` }, '⌖ ', label));
+    chips.push(h('span', { class: `fx lim l-${fit}`, title: `Remote is limited to ${f.limit.where}${fit === 'yes' ? ', which matches your profile' : fit === 'maybe' ? (placesOf(profile).length ? '; you may be able to work there, but check whether it also asks you to live there' : '; set your citizenship (⚙ Preferences) to check it') : ''}.\n“${f.limit.quote}”` }, '⌖ ', label));
   }
   if (f.years) chips.push(h('span', { class: 'fx', title: `Asks for at least ${f.years} years of experience` }, `${f.years}+ yrs`));
   if (f.seniority) chips.push(h('span', { class: 'fx', title: 'Seniority, read from the title' }, SENIORITY_LABEL[f.seniority]));
@@ -278,17 +271,17 @@ export function jobActions(job: Job, ctx: JobActionsContext): HTMLElement[] {
   if (openPosting && tracked(job)) out.push(h('button', { class: 'jb', type: 'button', title: 'Read the whole posting here', onclick: () => { tracker.open(job, 'read'); openPosting(job.id); } }, 'Read'));
   if (!applied && tracker.setSaved) {
     const saved = !!r?.savedAt;
-    out.push(h('button', { class: 'jb save', type: 'button', 'aria-pressed': String(saved), title: saved ? 'Saved in Applications. Click to unsave.' : 'Save it to Applications to come back to, without applying (this browser only)',
+    out.push(h('button', { class: 'jb save', 'data-act': 'save', type: 'button', 'aria-pressed': String(saved), title: saved ? 'Saved in Applications. Click to unsave.' : 'Save it to Applications to come back to, without applying (this browser only)',
       onclick: () => { tracker.setSaved(job, !saved); onChange?.(); } }, saved ? '★ Saved' : '☆ Save'));
   }
   if (!applied) {
     const running = !!r?.prepAt, ms = tracker.prepMs(r);
-    out.push(h('button', { class: 'jb prep' + (running ? ' on' : ''), type: 'button', 'aria-pressed': String(running),
+    out.push(h('button', { class: 'jb prep' + (running ? ' on' : ''), 'data-act': 'prep', type: 'button', 'aria-pressed': String(running),
       title: running ? 'Prep timer running: click to pause. It stops when you mark the job applied.' : 'Start a prep timer for this application. Stats show how long each one takes.',
       onclick: () => { tracker.prep(job); onChange?.(); } }, running ? `⏱ ${durText(ms)}` : ms ? `⏱ Prep ${durText(ms)}` : '⏱ Prep'));
   }
   out.push(h('button', { class: 'jb', type: 'button', title: customizeTip(), onclick: () => customizeResume(job) }, 'Customize résumé'));
-  out.push(h('button', { class: 'jb', type: 'button', 'aria-pressed': String(applied), title: applied ? `Applied ${agoText(r!.appliedAt)}${r!.prepMs ? ` after ${durText(r!.prepMs)} of prep` : ''}. Click to undo.` : 'Remember that you applied (this browser only)',
+  out.push(h('button', { class: 'jb', 'data-act': 'applied', type: 'button', 'aria-pressed': String(applied), title: applied ? `Applied ${agoText(r!.appliedAt)}${r!.prepMs ? ` after ${durText(r!.prepMs)} of prep` : ''}. Click to undo.` : 'Remember that you applied (this browser only)',
     onclick: () => { tracker.setApplied(job, !applied); onChange?.(); } }, applied ? 'Applied ✓' : 'Mark applied'));
   out.push(reportButton(job, ctx.reportReason ? { ...ctx, reason: ctx.reportReason } : ctx));
   if (applied) {

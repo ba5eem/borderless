@@ -109,6 +109,25 @@ DUPLICATES = {
 }
 DUPE_TO_CANON = {d: c for c, v in DUPLICATES.items() for d in v["dupes"]}
 
+# The CSV has these under an older name or site, and the US-citizen research has them under the newer one. The
+# newer name, site and careers page go on the older entry, which keeps its id and its source records: then
+# import_research.py finds it by its site and puts the newer evidence on it, in place of a second entry (#497).
+# "merged_id" is the id that second entry had. web/merged.ts moves what people saved under it: keep MERGED_IDS there in step.
+SAME_CAREERS = "Its old careers address leads to the same careers page as the newer entry's."
+RENAMED = {
+    "messagebird": {"name": "Bird (formerly MessageBird)", "url": "https://bird.com", "jobs url": "https://bird.com/careers",
+                    "merged": "Bird (formerly MessageBird)", "merged_id": "bird-formerly-messagebird", "reason": SAME_CAREERS},
+    "ReCharge Payments": {"name": "Recharge", "url": "https://getrecharge.com/", "jobs url": "https://getrecharge.com/careers/",
+                          "merged": "Recharge", "merged_id": "recharge", "reason": "Both entries gave the same careers page."},
+    "CartoDB": {"name": "CARTO", "url": "https://carto.com", "jobs url": "https://carto.com/careers/",
+                "merged": "CARTO", "merged_id": "carto", "reason": SAME_CAREERS + " Both had the same job board (Pinpoint, carto)."},
+    "Codelathe": {"name": "FileCloud (CodeLathe)", "url": "https://www.filecloud.com/", "jobs url": "https://www.filecloud.com/careers/",
+                  "merged": "FileCloud (CodeLathe)", "merged_id": "filecloud-codelathe", "reason": SAME_CAREERS,
+                  "remote_model": {"value": "fully_remote", "source": "Borderless US-citizen research"}},
+    "Xapo": {"name": "Xapo Bank", "url": "https://www.xapobank.com/", "jobs url": "https://www.xapobank.com/en/careers",
+             "merged": "Xapo Bank", "merged_id": "xapo-bank", "reason": SAME_CAREERS},
+}
+
 # related but distinct entities (not merged)
 RELATED = [
     {"names": ["Slack", "Salesforce"], "relationship": "Slack is a Salesforce subsidiary (acquired 2021). Hiring may run through Salesforce's Workday instance. Kept as separate records."},
@@ -151,6 +170,8 @@ companies = []
 for canon in order:
     recs = groups[canon]
     primary = next((r for ln, r in recs if r["company name"].strip() == canon), recs[0][1])
+    renamed = RENAMED.get(canon, {})
+    primary = {**primary, **{k: renamed[k] for k in ("url", "jobs url") if k in renamed}}
     evidence, flags, restriction_notes = [], [], []
     rit_profile, region, remote_model, techs, rit_updated = None, None, None, [], None
     for ln, r in recs:
@@ -239,10 +260,12 @@ for canon in order:
         aliases += ["Block, Inc.", "Cash App"]
     if canon == "Kit (formerly ConvertKit)":
         aliases += ["ConvertKit"]
+    if renamed and canon.lower() != renamed["name"].lower():
+        aliases.append(canon)
 
     c = {
         "id": slugify(canon),
-        "name": canon,
+        "name": renamed.get("name", canon),
         "aliases": aliases,
         "website": primary["url"].strip(),
         "additional_websites": sorted({r["url"].strip() for ln, r in recs} - {primary["url"].strip()}),
@@ -252,7 +275,7 @@ for canon in order:
                           "other_reported_values": sorted({r["company size"].strip() for ln, r in recs} - {primary["company size"].strip()}),
                           "source": "input_csv", "verified": False},
         "recognition": {"label": primary["is the company well known or not"].strip(), "source": "input_csv", "verified": False},
-        "remote_model": {"value": remote_model, "source": "remoteintech" if remote_model else None},
+        "remote_model": renamed.get("remote_model") or {"value": remote_model, "source": "remoteintech" if remote_model else None},
         "worldwide_hiring": {
             "status": status,
             "confidence": confidence,
@@ -316,6 +339,8 @@ out = {
     },
     "duplicates": [
         {"canonical": c, "merged": v["dupes"], "reason": v["reason"]} for c, v in DUPLICATES.items()
+    ] + [
+        {"canonical": v["name"], "id": slugify(c), "merged": [v["merged"]], "merged_ids": [v["merged_id"]], "reason": v["reason"]} for c, v in RENAMED.items()
     ],
     "related_entities_not_merged": RELATED,
     "companies": companies,

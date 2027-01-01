@@ -7,7 +7,7 @@
 //     description (plain text, may be ''), postedAt (ISO string or null), raw }
 
 import { getJson, getHtml, postJson } from '../http.ts';
-import { htmlToText, decodeEntities } from '../text.ts';
+import { htmlToText, decodeEntities, elements } from '../text.ts';
 import type { IsoTime, StatusError, Workplace } from '../../../web/types.ts';
 import type { AdapterJobs, BoardJobs, BoardRef, Platform, ReadOptions } from '../types.ts';
 
@@ -101,6 +101,28 @@ export function cleanLocation(v: unknown): string {
 const uniq = (arr: (string | null | undefined)[]) => [...new Set(arr.filter(Boolean))] as string[];
 
 const WORKDAY_CAP = 2000;
+// Teamtailor's feed seems to stop at 100: the three largest boards here list exactly that many, and no other
+// system's boards pile up there. How to ask it for the next hundred is not known, so a feed of exactly 100 counts as cut short (#455).
+const TEAMTAILOR_PAGE = 100;
+
+// A maintenance page or an error message can come with status 200. Read as "no jobs" it closed the board's
+// roles (#457), so a reply that is not the list this platform sends is a failed read. An empty list is fine.
+const NOT_A_LIST = 'The reply is not a list of jobs';
+function listOf<T>(list: unknown): T[] {
+  if (!Array.isArray(list)) throw new Error(NOT_A_LIST);
+  return list;
+}
+/** The entries of an RSS or Atom feed. `cut`: the feed is longer than what was read. */
+async function feedEntries(url: string, name: 'item' | 'entry'): Promise<{ entries: string[]; cut: boolean }> {
+  const { html: xml, cut } = await getHtml(url);
+  if (!/<(rss|feed|rdf:RDF)\b/i.test(xml)) throw new Error(NOT_A_LIST);
+  return { entries: [...elements(xml, name)].map((e) => e.inner), cut };
+}
+/** What a tag in a feed entry holds, or ''. */
+function xmlText(entry: string, name: string): string {
+  for (const e of elements(entry, name, (_, attrs) => !attrs.endsWith('/'))) return decodeEntities(e.inner.replace(/^\s*<!\[CDATA\[|\]\]>\s*$/g, '')).trim();
+  return '';
+}
 
 export const PLATFORMS: Record<string, Platform> = {
   greenhouse: {
@@ -112,7 +134,7 @@ export const PLATFORMS: Record<string, Platform> = {
     ],
     async fetchJobs(token) {
       const data = await getJson(`https://boards-api.greenhouse.io/v1/boards/${token}/jobs?content=true`) as { jobs?: GreenhouseJob[] };
-      return (data.jobs ?? []).map((j) => ({
+      return listOf<GreenhouseJob>(data?.jobs).map((j) => ({
         externalId: String(j.id),
         title: j.title,
         url: j.absolute_url,
@@ -140,8 +162,7 @@ export const PLATFORMS: Record<string, Platform> = {
         if ((err as StatusError).status !== 404) throw err;
         data = await getJson(`https://api.eu.lever.co/v0/postings/${token}?mode=json`);
       }
-      if (!Array.isArray(data)) return [];
-      return data.map((j) => {
+      return listOf<LeverJob>(data).map((j) => {
         const lists = (j.lists ?? []).map((l) => `${l.text}\n${htmlToText(l.content ?? '')}`).join('\n\n');
         const c = j.categories ?? {};
         return {
@@ -167,7 +188,7 @@ export const PLATFORMS: Record<string, Platform> = {
     ],
     async fetchJobs(token) {
       const data = await getJson(`https://api.ashbyhq.com/posting-api/job-board/${encodeURIComponent(token)}?includeCompensation=true`) as { jobs?: AshbyJob[] };
-      return (data.jobs ?? [])
+      return listOf<AshbyJob>(data?.jobs)
         .filter((j) => j.isListed !== false)
         .map((j) => ({
           externalId: String(j.id),
@@ -196,7 +217,7 @@ export const PLATFORMS: Record<string, Platform> = {
     ],
     async fetchJobs(token) {
       const data = await getJson(`https://apply.workable.com/api/v1/widget/accounts/${token}?details=true`) as { jobs?: WorkableJob[] };
-      return (data.jobs ?? []).map((j) => {
+      return listOf<WorkableJob>(data?.jobs).map((j) => {
         const locs = (j.locations ?? []).filter((l) => !l.hidden).map((l) => [l.city, l.region, l.country].filter(Boolean).join(', '));
         return {
           externalId: String(j.shortcode ?? j.code ?? j.id),
@@ -218,7 +239,7 @@ export const PLATFORMS: Record<string, Platform> = {
     patterns: [/\/\/([A-Za-z0-9-]+)\.recruitee\.com/g],
     async fetchJobs(token) {
       const data = await getJson(`https://${token}.recruitee.com/api/offers/`) as { offers?: RecruiteeJob[] };
-      return (data.offers ?? [])
+      return listOf<RecruiteeJob>(data?.offers)
         .filter((j) => !j.status || j.status === 'published')
         .map((j) => ({
           externalId: String(j.id),
@@ -244,7 +265,8 @@ export const PLATFORMS: Record<string, Platform> = {
       const out: AdapterJobs = [];
       for (let offset = 0; offset < 2000; offset += 100) {
         const data = await getJson(`https://api.smartrecruiters.com/v1/companies/${token}/postings?limit=100&offset=${offset}`) as { content?: SmartRecruitersJob[]; totalFound?: number };
-        for (const j of data.content ?? []) {
+        const page = listOf<SmartRecruitersJob>(data?.content);
+        for (const j of page) {
           const l = j.location ?? {};
           out.push({
             externalId: String(j.id),
@@ -259,7 +281,7 @@ export const PLATFORMS: Record<string, Platform> = {
           });
         }
         if (offset === 0) out.total = data.totalFound ?? 0;
-        if (!data.content?.length || out.length >= (data.totalFound ?? 0)) break;
+        if (!page.length || out.length >= (data.totalFound ?? 0)) break;
       }
       return out;
     },
@@ -270,8 +292,7 @@ export const PLATFORMS: Record<string, Platform> = {
     patterns: [/\/\/([A-Za-z0-9-]+)\.breezy\.hr/g],
     async fetchJobs(token) {
       const data = await getJson(`https://${token}.breezy.hr/json`) as BreezyJob[];
-      if (!Array.isArray(data)) return [];
-      return data.map((j) => ({
+      return listOf<BreezyJob>(data).map((j) => ({
         externalId: String(j.id ?? j.friendly_id),
         title: j.name,
         url: j.url,
@@ -292,13 +313,9 @@ export const PLATFORMS: Record<string, Platform> = {
     patterns: [/\/\/([A-Za-z0-9-]+)\.teamtailor\.com/g],
     async fetchJobs(token) {
       const host = token.includes('.') ? token : `${token}.teamtailor.com`;
-      const { html: xml } = await getHtml(`https://${host}/jobs.rss`);
-      const tag = (s: string, name: string) => {
-        const m = s.match(new RegExp(`<${name}(?:\\s[^>]*)?>([\\s\\S]*?)</${name}>`));
-        return m ? decodeEntities(m[1].replace(/^<!\[CDATA\[|\]\]>$/g, '')).trim() : '';
-      };
-      return [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].map(([, it]) => {
-        const locs = [...it.matchAll(/<tt:name>([\s\S]*?)<\/tt:name>/g)].map((m) => decodeEntities(m[1]).trim());
+      const { entries, cut } = await feedEntries(`https://${host}/jobs.rss`, 'item'), tag = xmlText;
+      const out: AdapterJobs = entries.map((it) => {
+        const locs = [...elements(it, 'tt:name')].map((e) => decodeEntities(e.inner).trim());
         return {
           externalId: tag(it, 'guid') || tag(it, 'link'),
           title: tag(it, 'title'),
@@ -311,6 +328,8 @@ export const PLATFORMS: Record<string, Platform> = {
           raw: { remoteStatus: tag(it, 'remoteStatus'), locations: locs },
         };
       });
+      out.truncated = cut || out.length === TEAMTAILOR_PAGE;
+      return out;
     },
   },
   workday: {
@@ -328,7 +347,7 @@ export const PLATFORMS: Record<string, Platform> = {
       // Workday itself never reports a total above 2,000, so reaching it means "or more" (#238).
       for (let offset = 0; offset < WORKDAY_CAP; offset += 20) {
         const data = await post(`${base}/wday/cxs/${tenant}/${site}/jobs`, { limit: 20, offset, searchText: '', appliedFacets: {} }) as { jobPostings?: WorkdayJob[]; total?: number };
-        const page = data.jobPostings ?? [];
+        const page = listOf<WorkdayJob>(data?.jobPostings);
         read += page.length;
         for (const j of page) {
           if (!j.externalPath) continue;
@@ -339,8 +358,8 @@ export const PLATFORMS: Record<string, Platform> = {
             location: j.locationsText ?? '',
             departments: [],
             // Workday says remote or hybrid in remoteType; a role with neither, at a named place,
-            // is an office role (#177).
-            workplace: workplaceFrom(j.remoteType) ?? workplaceFrom(j.locationsText) ?? (j.locationsText ? 'onsite' : null),
+            // is an office role (#177). "3 Locations" names none, and one of them may be remote: not known (#456).
+            workplace: workplaceFrom(j.remoteType) ?? workplaceFrom(j.locationsText) ?? (j.locationsText && !/^\s*(\d+|multiple|various)\s+locations?\s*$/i.test(j.locationsText) ? 'onsite' : null),
             description: '', // list endpoint has no body
             postedAt: null,  // only relative text ("Posted 2 Days Ago"); first_seen is used instead
             raw: { externalPath: j.externalPath, bulletFields: j.bulletFields ?? null, postedOn: j.postedOn, remoteType: j.remoteType ?? null },
@@ -367,10 +386,9 @@ export const PLATFORMS: Record<string, Platform> = {
     ],
     async fetchJobs(token) {
       const data = await getJson(`https://api.rippling.com/platform/api/ats/v1/board/${token}/jobs`) as RipplingJob[];
-      if (!Array.isArray(data)) return [];
       // The feed repeats a job once per location; merge them.
       const byId = new Map<Id | undefined, { j: RipplingJob; locs: string[] }>();
-      for (const j of data) {
+      for (const j of listOf<RipplingJob>(data)) {
         const prev = byId.get(j.uuid);
         const loc = j.workLocation?.label;
         if (prev) { if (loc && !prev.locs.includes(loc)) prev.locs.push(loc); continue; }
@@ -395,7 +413,7 @@ export const PLATFORMS: Record<string, Platform> = {
     patterns: [/(?<![A-Za-z0-9-])([A-Za-z0-9-]+)\.bamboohr\.com/g],
     async fetchJobs(token) {
       const data = await getJson(`https://${token}.bamboohr.com/careers/list`) as { result?: BambooJob[] };
-      return (data.result ?? []).map((j) => {
+      return listOf<BambooJob>(data?.result).map((j) => {
         const l: BambooPlace = j.atsLocation ?? j.location ?? {};
         const location = [l.city, l.state ?? l.province, l.country].filter(Boolean).join(', ');
         return {
@@ -419,7 +437,7 @@ export const PLATFORMS: Record<string, Platform> = {
     patterns: [/\/\/([A-Za-z0-9-]+)\.pinpointhq\.com/g],
     async fetchJobs(token) {
       const data = await getJson(`https://${token}.pinpointhq.com/postings.json`) as { data?: PinpointJob[] };
-      return (data.data ?? []).map((j) => ({
+      return listOf<PinpointJob>(data?.data).map((j) => ({
         externalId: String(j.id),
         title: j.title,
         url: j.url,
@@ -441,8 +459,7 @@ export const PLATFORMS: Record<string, Platform> = {
     ],
     async fetchJobs(token) {
       const data = await getJson(`https://api.gem.com/job_board/v0/${token}/job_posts/`) as GemJob[];
-      if (!Array.isArray(data)) return [];
-      return data.map((j) => ({
+      return listOf<GemJob>(data).map((j) => ({
         externalId: String(j.id ?? j.absolute_url),
         title: j.title,
         url: j.absolute_url,
@@ -460,12 +477,8 @@ export const PLATFORMS: Record<string, Platform> = {
     label: 'Homerun',
     patterns: [/feed\.homerun\.co\/([A-Za-z0-9-]+)/g],
     async fetchJobs(token) {
-      const { html: xml } = await getHtml(`https://feed.homerun.co/${token}`);
-      const tag = (s: string, name: string) => {
-        const m = s.match(new RegExp(`<${name}[^>]*>([\\s\\S]*?)</${name}>`));
-        return m ? decodeEntities(m[1].replace(/^\s*<!\[CDATA\[|\]\]>\s*$/g, '')).trim() : '';
-      };
-      return [...xml.matchAll(/<entry\b[\s\S]*?<\/entry>/g)].map(([it]) => ({
+      const { entries, cut } = await feedEntries(`https://feed.homerun.co/${token}`, 'entry'), tag = xmlText;
+      const out: AdapterJobs = entries.map((it) => ({
         externalId: tag(it, 'id'),
         title: tag(it, 'title'),
         url: (it.match(/<link[^>]*href="([^"]+)"/) ?? [])[1] ?? tag(it, 'id'),
@@ -476,6 +489,8 @@ export const PLATFORMS: Record<string, Platform> = {
         postedAt: isoOrNull(tag(it, 'published') || tag(it, 'updated')),
         raw: {},
       }));
+      out.truncated = cut;
+      return out;
     },
   },
 };
@@ -517,9 +532,12 @@ export async function fetchJobs(platform: string, token: string, opts: ReadOptio
   if (!def) throw new Error(`Unknown platform ${platform}`);
   const jobs = await def.fetchJobs(token, opts);
   const valid = jobs.filter((j) => j.externalId && j.title) as ReadJobs;
+  // Rows, but not one that is a job: this is not the list it used to be either (#457).
+  if (jobs.length && !valid.length) throw new Error(NOT_A_LIST);
   for (const j of valid) j.location = cleanLocation(j.location);
   valid.total = jobs.total ?? valid.length;
-  // True when the platform listed more jobs than were read (Workday and SmartRecruiters stop at 2,000).
+  // True when the platform listed more jobs than were read (Workday and SmartRecruiters stop at
+  // 2,000, Teamtailor at 100) or the feed was longer than is read.
   // A truncated list must not be used to close postings.
   valid.truncated = jobs.truncated ?? (jobs.total ?? jobs.length) > jobs.length;
   return valid;

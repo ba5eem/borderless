@@ -240,6 +240,43 @@ test('a failed read between two big drops means the second confirms nothing (#36
   assert.equal(await openOn(id), 5);
 });
 
+test('a night later is a time apart, not the next date: an outage around midnight confirms nothing (#486)', { skip }, async () => {
+  const id = await newBoard('midnight');
+  const at = (time: string, jobs: BoardPosting[]) => tx(db, (c) => applyBoardScan(c, { boardId: id, jobs, day: time.slice(0, 10), at: new Date(`${time}:00Z`) }));
+  await at('2026-03-01T22:30', some(40));
+  assert.equal((await at('2026-03-01T23:30', some(10))).status, 'suspect_drop');
+  assert.equal((await at('2026-03-02T00:30', some(10))).status, 'suspect_drop');
+  assert.deepEqual((({ status, reopened }) => [status, reopened])(await at('2026-03-02T01:30', some(40))), ['ok', 0]);
+  // The same list hour after hour: it is believed a night after it was first seen, not never.
+  for (let h = 2; h < 22; h++) assert.equal((await at(`2026-03-02T${String(h).padStart(2, '0')}:00`, some(10))).status, 'suspect_drop');
+  assert.equal((await at('2026-03-02T22:00', some(10))).closed, 30);
+
+  // Empty reads, every hour from just before midnight: three nights are at least forty hours.
+  const start = Date.parse('2026-03-03T23:30:00Z');
+  let hours = 0;
+  for (; ; hours++) {
+    const r = await at(new Date(start + hours * 3_600_000).toISOString().slice(0, 16), []);
+    if (r.status !== 'suspect_empty') { assert.equal(r.closed, 10); break; }
+    assert.ok(hours < 72, 'an hourly scan gets there');
+  }
+  assert.equal(hours, 40);
+});
+
+test('a board suspected before its time was kept is judged by the day (#486)', { skip }, async () => {
+  const id = await newBoard('old-style');
+  await scanBoard(id, '2026-03-01', some(30));
+  // What the version before this one writes, and what it clears without knowing of the time.
+  await db.query(`UPDATE boards SET suspect_drop_day = '2026-03-02' WHERE id = $1`, [id]);
+  const at = (time: string, n: number) => tx(db, (c) => applyBoardScan(c, { boardId: id, jobs: some(n), day: time.slice(0, 10), at: new Date(`${time}:00Z`) }));
+  assert.equal((await at('2026-03-03T00:30', 5)).status, 'suspect_drop');
+  await db.query('UPDATE boards SET suspect_drop_day = NULL WHERE id = $1', [id]);
+  assert.equal((await at('2026-03-09T12:00', 5)).status, 'suspect_drop', 'cleared by a good read: nothing to confirm');
+  // The older version running again cleared that one and suspects anew: its day counts, not the time left from before.
+  await db.query(`UPDATE boards SET suspect_drop_day = '2026-03-20' WHERE id = $1`, [id]);
+  assert.equal((await at('2026-03-20T23:30', 5)).status, 'suspect_drop');
+  assert.equal((await at('2026-03-21T20:00', 5)).status, 'ok');
+});
+
 test('a role not seen in a cut-short list for a month is closed (#238)', { skip }, async () => {
   const id = await newBoard('huge');
   await scanBoard(id, '2026-03-01', some(3));

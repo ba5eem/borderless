@@ -6,6 +6,7 @@
 //   kv 'career' { skills: { [key]: { name, cat, have, where?, at } }, facts: { [key]: { about, text, at } }, ideas?: { … } }
 
 import * as store from './store.ts';
+import { keep } from './keeper.ts';
 import { SKILLS, skillsIn } from './skillwords.ts';
 import type { IsoTime } from './types.ts';
 
@@ -78,7 +79,7 @@ export function createCareer() {
   const load = () => (loaded ??= store.get('kv', 'career').then((x) => (C = cleanCareer(x))).catch(() => C));
   let writing: Promise<unknown> = Promise.resolve();
   function write(fn: (c: Career) => void): Promise<void> {
-    const done = load().then(() => store.update('kv', 'career', (x) => { C = cleanCareer(x); fn(C); return C; })).then(() => { for (const f of listeners) f(); });
+    const done = load().then(() => keep('career', () => store.update('kv', 'career', (x) => { C = cleanCareer(x); fn(C); return C; }).then(() => queueMicrotask(() => { for (const f of listeners) f(); }))));
     writing = done.catch(() => {});
     return done;
   }

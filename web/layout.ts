@@ -6,6 +6,7 @@
 
 import { h } from './dom.ts';
 import * as store from './store.ts';
+import { keep } from './keeper.ts';
 
 export type Group = 'top' | 'aside';
 /** An arrangement of the page: what is shown, in which order, and the sizes in px. */
@@ -72,7 +73,7 @@ export function createLayout({ onChange, onShowTop = () => {} }: LayoutOptions) 
   let L = DEFAULT(), views: Record<string, LayoutPrefs> = {}, saveTimer: ReturnType<typeof setTimeout> | undefined | null = null;
   const persist = () => {
     clearTimeout(saveTimer!);
-    saveTimer = setTimeout(() => store.put('kv', 'layout', L).catch(() => {}), 250);
+    saveTimer = setTimeout(() => keep('layout', () => store.put('kv', 'layout', L), { whole: true }), 250);
   };
   /** The panel's width as this window shows it. Dragging starts from it, so the handle moves at once. */
   const shownW = () => Math.min(L.asideW, panelMax(innerWidth));
@@ -188,14 +189,14 @@ export function createLayout({ onChange, onShowTop = () => {} }: LayoutOptions) 
         viewList.length ? h('ul', { class: 'views' }, viewList.map((name) => h('li', null,
           h('span', null, name),
           h('button', { class: 'jb', type: 'button', onclick: () => change(structuredClone(views[name]), { show: true }) }, 'Use'),
-          h('button', { class: 'jb', type: 'button', 'aria-label': `Delete view ${name}`, onclick: () => { delete views[name]; store.put('kv', 'layoutViews', views).catch(() => {}); renderDialog(); } }, 'Delete')))) : h('p', { class: 'mut note' }, 'No saved views yet.'),
+          h('button', { class: 'jb', type: 'button', 'aria-label': `Delete view ${name}`, onclick: () => { delete views[name]; keep('layoutViews', () => store.put('kv', 'layoutViews', views), { whole: true }); renderDialog(); } }, 'Delete')))) : h('p', { class: 'mut note' }, 'No saved views yet.'),
         h('form', { class: 'vsave', onsubmit: (e: SubmitEvent) => {
           e.preventDefault();
           const name = viewName.trim().slice(0, 40);
           if (!name) return;
           views[name] = structuredClone(L);
           viewName = '';
-          store.put('kv', 'layoutViews', views).catch(() => {});
+          keep('layoutViews', () => store.put('kv', 'layoutViews', views), { whole: true });
           renderDialog();
         } },
         h('input', { type: 'text', placeholder: 'Name this layout, e.g. “Focus”', 'aria-label': 'View name', value: viewName, maxlength: '40', oninput: (e: Event & { target: HTMLInputElement }) => { viewName = e.target.value; } }),
@@ -236,7 +237,7 @@ export function createLayout({ onChange, onShowTop = () => {} }: LayoutOptions) 
         const n = name.value.trim().slice(0, 40);
         if (!n) { name.focus(); return; }
         views[n] = structuredClone(L);
-        store.put('kv', 'layoutViews', views).catch(() => {});
+        keep('layoutViews', () => store.put('kv', 'layoutViews', views), { whole: true });
         renderEditBar();
       } }, name, h('button', { class: 'sg sm', type: 'submit' }, 'Save view')),
       h('button', { class: 'sg sm', type: 'button', onclick: () => { change(DEFAULT(), { show: true }); renderEditBar(); } }, 'Reset'),

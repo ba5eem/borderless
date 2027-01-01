@@ -5,11 +5,10 @@
 // Prints "ids=", "branch=" and "title=" when there is something to propose, and "dropped=" for the runs left out.
 
 import fs from 'node:fs';
-import path from 'node:path';
-import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { readSeed, readJobBoards, repoFile } from '../src/catalog.ts';
 import { plain } from '../loop/fix.ts';
+import { step } from '../../scripts/bump-version.ts';
 import { live, proof, found } from './evidence.ts';
 import type { RunRow, Signal } from '../loop/log.ts';
 import type { Failure, Page, Source } from './evidence.ts';
@@ -65,6 +64,15 @@ Cost: $${list.reduce((s, x) => s + x.row.usd, 0).toFixed(3)}.
 **For you:** open each page and read the quote in its place. Remove a line from \`data/verifications.json\` to leave that company as it was. Press *Approve workflows to run* for the usual checks, then merge or close. A merged check holds for 90 days.
 `;
 
+/** Writes the checks, and the version step they are with what it says on /changelog. */
+export function write(list: Pick<Rechecked, 'company' | 'entry'>[]) {
+  fs.writeFileSync(FILE, withEntries(fs.readFileSync(FILE, 'utf8'), Object.fromEntries(list.map((x) => [x.company.id, x.entry]))));
+  const names = list.map((x) => plain(x.company.name));
+  return step('patch', { title: 'Where companies hire, checked', items: [
+    ['better', names.length === 1 ? `Where ${names[0]} hires was checked on its own pages.` : `Where these companies hire was checked on their own pages: ${names.join(', ')}.`],
+  ] });
+}
+
 /** What the workflow reads: the runs that go into the draft, and the ready ones that did not hold, so that the log does not keep them as ready (#392). */
 export function outputs(ready: Pick<RunRow, 'id'>[], list: Pick<Rechecked & { row: RunRow }, 'company' | 'row'>[]): string[] {
   const ids = list.map((x) => plain(x.row.id));
@@ -83,8 +91,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     try { list.push({ row, ...(await recheck(row)) }); } catch (err) { console.error(`${row.company}: not proposed, ${(err as Error).message}`); }
   }
   if (list.length) {
-    fs.writeFileSync(FILE, withEntries(fs.readFileSync(FILE, 'utf8'), Object.fromEntries(list.map((x) => [x.company.id, x.entry]))));
-    execFileSync(process.execPath, [repoFile('scripts/bump-version.ts'), 'patch'], { cwd: path.join(import.meta.dirname, '..', '..'), stdio: ['ignore', 'ignore', 'inherit'] });
+    write(list);
     fs.writeFileSync(process.argv[3], body(list));
     console.log(outputs(ready, list).join('\n'));
   }

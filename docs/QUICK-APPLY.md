@@ -19,8 +19,8 @@ system takes one from outside without the employer's own key.
    A name or email typed into a form is kept in your details too. Work history, education and skills are not copied:
    they stay in your résumés and on the Career page.
 3. **Submit on their page.** When nothing is missing, *Looks right: open the employer's form* opens it in a new tab. That
-   press is your approval (with [the extension](#the-extension), *Looks right: fill the form for me* is the same press), and it is written down with a fingerprint of what you approved: if a detail, an answer or a
-   file changes afterwards, the approval lapses and you are asked again. Each answer has a *Copy* beside it. Back here, *I
+   press is your approval (with [the extension](#the-extension), *Looks right: fill the form for me* is the same press), and it is written down with a fingerprint of what you approved: if a detail, an answer or what a
+   file says changes afterwards, the approval lapses and you are asked again. A new score for the same résumé changes nothing. Each answer has a *Copy* beside it. Back here, *I
    sent it* marks the role applied, with the résumé and letter that went with it and a confirmation number if you got one.
    Saying *Yes* to "Did you apply?" does the same. Borderless cannot see the employer's system, so this is what you said.
 
@@ -57,8 +57,15 @@ Every box carries a mark:
 Rules that do not bend (`web/apply/fill.ts`):
 
 - **Nothing is made up.** A box with no answer of yours stays empty.
-- **Your right to work is never answered for you.** Where you named a country you may work in, and the question names
-  that country, *Yes* is suggested and waits for you. *No* is never suggested. An answer you gave before to the same
+- **A box you empty stays empty** for that application, whatever your details or saved answers say, also when the
+  extension fills the form. *Put it back* undoes it.
+- **Links, pay and notice go only into a box of one line whose whole label names them** ("LinkedIn profile", "Salary
+  expectations"). "How did you hear about us? (LinkedIn, a friend)" and "What are your salary expectations?" are questions: yours to answer, and kept for the same question.
+  Only a LinkedIn address is kept as your LinkedIn, and so on. A detail that is not such a link is shown to you as wrong, put into no form, and never removed by itself.
+- **Your right to work is never answered for you.** Where you named a country you may work in, and the question or the role
+  names that country, an answer is suggested and waits for you to confirm it: *Yes* to "Are you authorized to work in the US?", *No*
+  to "Do you require sponsorship?". Worded in any other way ("... without sponsorship?"), or asking both at once, it gets no
+  suggestion, and a country you did not name is never a reason to suggest *No*. An answer you gave before to the same
   question is also only suggested, because the same words can mean another country.
 - **Voluntary questions about who you are** (gender, race, disability, veteran status) and **consent boxes** are not
   answered and not kept. They are listed as left for the employer's page.
@@ -77,6 +84,8 @@ backup file, and Erase everything deletes it.
 The server is asked two things, by the number of a posting: `GET /api/postings/:id/form` and `GET /api/postings/:id`.
 Nothing you typed goes with them. The page's Content-Security-Policy lets the browser talk to no hiring system, so the
 server reads the form from the system's public page and keeps it in memory for six hours, the same for everyone.
+When the employer's board is not read any more, the answer carries the day the role was last seen, and the application
+says that it may be gone.
 
 With [the extension](#the-extension), an approved application also goes from this page to the employer's form, inside
 your browser and at your click. It passes no server of Borderless on the way.
@@ -136,7 +145,7 @@ Borderless, as before.
 
 - **It never sends.** Nothing in it presses a form's button or calls one (`scanner/test/apply-packet.test.ts` reads the
   built code for it).
-- **It fills only what you approved.** A suggestion you did not confirm, a box you left empty, a voluntary question
+- **It fills only what you approved.** A suggestion you did not confirm, a box you left empty (said to be so where you emptied it), a voluntary question
   about who you are and a consent box are named under "Left for you" and not touched. If you change the application
   after approving, the approval lapses, and the next press approves it as it is then.
 - **It fills only the form the application was made for.** The application names the hiring system, the employer's

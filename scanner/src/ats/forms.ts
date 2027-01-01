@@ -8,10 +8,10 @@
 
 import { getJson, getHtml } from '../http.ts';
 import { htmlToText, decodeEntities } from '../text.ts';
-import type { ApplyForm, FormField, NoForm, PostingForm } from '../../../web/types.ts';
+import type { ApplyForm, Day, FormField, NoForm, PostingForm } from '../../../web/types.ts';
 
 /** A posting as the database has it: where it is, and on which board. */
-export interface FormRef { id: number; url: string; externalId: string; platform: string; token: string; closed: boolean }
+export interface FormRef { id: number; url: string; externalId: string; platform: string; token: string; closed: boolean; trackedUntil?: Day | null }
 /** How one hiring system's form is read. */
 export interface FormReader {
   from: ApplyForm['from'];
@@ -107,7 +107,9 @@ export const FORM_READERS: Record<string, FormReader> = {
       // Only Lever's own pages are read: the link comes from its feed, and nothing else is ever followed from here.
       const page = FORM_READERS.lever.applyUrl(ref);
       if (!LEVER_PAGE.test(page)) throw new Error('Not a Lever application page');
-      const fields = leverFields((await getHtml(page)).html);
+      const { html, cut } = await getHtml(page);
+      if (cut) throw new Error('The application page is longer than is read'); // part of a form is not the form (#455)
+      const fields = leverFields(html);
       if (!fields.length) throw new Error('No application form on the page');
       return fields;
     },
@@ -131,7 +133,7 @@ export function formAnswers({ readers = FORM_READERS, keepMs = KEEP_MS, retryMs 
     try { return await fn(); } finally { busy--; waiting.shift()?.(); }
   };
   return (ref: FormRef): Promise<PostingForm> => {
-    const base = { id: ref.id, platform: ref.platform, url: ref.url, closed: ref.closed };
+    const base = { id: ref.id, platform: ref.platform, url: ref.url, closed: ref.closed, ...(ref.trackedUntil ? { trackedUntil: ref.trackedUntil } : {}) };
     const none = (why: NoForm): PostingForm => ({ ...base, form: null, why });
     if (ref.closed) return Promise.resolve(none('closed'));
     const reader = Object.hasOwn(readers, ref.platform) ? readers[ref.platform] : null;

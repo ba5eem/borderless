@@ -16,7 +16,7 @@ import { findBoards, fetchJobs, PLATFORMS } from './ats/index.ts';
 import { getHtml, getJson } from './http.ts';
 import { keepOwnBoards, isDirectory, boardKey } from './ownboards.ts';
 import { jobsLinks } from './text.ts';
-import { isHomepage, careersAddress } from './pageroles.ts';
+import { isHomepage, careersAddress, landedOn } from './pageroles.ts';
 import type { Day, StatusError } from '../../web/types.ts';
 import type { BoardEntry, BoardOverride, BoardRef, FoundBoard, SeedCompany } from './types.ts';
 
@@ -264,7 +264,7 @@ export function boardEntry(company: { name: string }, r: Discovery, checkedOn: D
     checked_on: checkedOn,
     boards: r.boards.map((b) => ({ platform: b.platform, token: b.token, found_via: b.foundVia, evidence: b.evidence ?? null, open_jobs: b.jobs })),
     unverified_guesses: r.guesses ?? [],
-    careers_page: r.page ? { url: r.page.url, final_url: r.page.finalUrl } : null,
+    careers_page: r.page ? { url: r.page.url, final_url: landedOn(r.page.url, r.page.finalUrl) } : null,
     errors: r.errors,
   };
 }

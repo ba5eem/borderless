@@ -3,6 +3,7 @@
 // checks and merging are in backup.ts; reading and writing in store.ts.
 
 import { h, num } from './dom.ts';
+import { localDay } from './browser-safe.ts';
 import * as store from './store.ts';
 import { summarize, validateBackup, mergeKv, STORES, CONFLICT_LABEL } from './backup.ts';
 import type { BackupCheck, BackupFile, Prefer, StoreDump } from './backup.ts';
@@ -42,7 +43,7 @@ export function createDataUI({ apiKey = () => '', getMine = () => null, restoreK
     const data = await store.exportAll({ apiKey: withKey ? apiKey() : '' });
     const mine = getMine();
     if (mine) data.kv.mine = { ...mine };
-    const a = h('a', { href: URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' })), download: `borderless-backup-${new Date().toISOString().slice(0, 10)}.json` });
+    const a = h('a', { href: URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' })), download: `borderless-backup-${localDay()}.json` });
     document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     return a.download;

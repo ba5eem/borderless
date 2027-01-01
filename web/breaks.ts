@@ -9,6 +9,7 @@
 // Nothing is held against anyone: a day without a search does not end a row, and a break not taken is not counted.
 
 import * as store from './store.ts';
+import { keep } from './keeper.ts';
 import type { Day } from './types.ts';
 
 export const BREAK_CATS = {
@@ -128,7 +129,7 @@ export type Habits = ReturnType<typeof createHabits>;
 export function createHabits() {
   let H = cleanHabits(null);
   const load = async () => { H = cleanHabits(await store.get('kv', 'habits').catch(() => null)); return H; };
-  const write = (fn: (h: HabitData) => void) => { fn(H); return store.update('kv', 'habits', (x) => { const h = cleanHabits(x); fn(h); H = h; return h; }).catch(() => {}); };
+  const write = (fn: (h: HabitData) => void) => { fn(H); return keep('habits', () => store.update('kv', 'habits', (x) => { const h = cleanHabits(x); fn(h); H = h; return h; })); };
   const flip = <T>(list: T[], x: T, on: boolean) => { const i = list.indexOf(x); if (on && i >= 0) list.splice(i, 1); else if (!on && i < 0) list.push(x); };
   return {
     load,

@@ -9,13 +9,13 @@ import { eligibility, reachKind, textLabel, whereShows } from './filters.ts';
 import { undecided } from './insights.ts';
 import { matchSkills } from './workspace.ts';
 import { ageDays } from './jobui.ts';
-import type { AiLabel, Eligible, Fit, Job, JobFacts, JobRecord, OpenRole, Profile, TrackerData } from './types.ts';
+import type { AiLabel, Day, Eligible, Fit, Job, JobFacts, JobRecord, OpenRole, Profile, TrackerData } from './types.ts';
 
 export type Stage = 'started' | 'saved' | 'new';
 /** A role you could start with. */
 export interface Option { job: Job; key: string; role: OpenRole | null; r: JobRecord | null; stage: Stage; label: AiLabel | null; fit: Fit | null; /** Its place among the roles closest to you, 1 the closest. */ place: number | null }
 /** What the posting itself adds, once it is read. */
-export interface Posting { text: string; facts: JobFacts | null; location: string | null; workplace: OpenRole['workplace']; closed: boolean; skills: ReturnType<typeof matchSkills> | null }
+export interface Posting { text: string; facts: JobFacts | null; location: string | null; workplace: OpenRole['workplace']; closed: boolean; /** The last day it was seen, when its board is not read any more: open or not is not known (#487). */ untracked?: Day | null; skills: ReturnType<typeof matchSkills> | null }
 
 export interface OptionInput {
   /** Every open role, and the ones that pass your title filters. */
@@ -45,11 +45,14 @@ export function optionsOf(x: OptionInput): Option[] {
     const key = String(p.id), r = jobs[key] ?? null, job = jobOfRole(p, x.companyName), label = x.labelOf(p.id), stage = stageFor(r, x.worked);
     if ((r && !undecided(r)) || x.isHidden({ ...job, companies: p.companies })) continue;
     const placed = { label, location: p.location, workplace: p.workplace, limit: p.limit };
-    if (eligibility(label ?? textLabel(p), x.profile) === 'no' || (stage === 'new' && !whereShows(reachKind(placed, x.profile), x.profile))) continue;
+    if (eligibility(label ?? textLabel(p), x.profile, placed) === 'no' || (stage === 'new' && !whereShows(reachKind(placed, x.profile), x.profile))) continue;
     out.push({ job, key, role: p, r, stage, label, fit: x.fitOf(p.id), place: x.placeOf?.(p.id) ?? null });
   }
   return out;
 }
+
+/** Only a role known to be open is one to start with; one not read yet counts as open, as its list says. */
+export const canStart = (p: Posting | null | undefined): boolean => !p?.closed && !p?.untracked;
 
 const TIER: Record<Stage, number> = { started: 2, saved: 1, new: 0 };
 /** What you started comes first, then what you saved. Within those: an AI score you already have, where it is open, how close it is to you, the kinds of job you apply to, skills in your résumé, and how new it is. */
@@ -63,7 +66,7 @@ export function rankOptions(list: Option[], { profile, usual = {}, postings = ne
       + (s && s.total >= 3 ? 4 * s.have / s.total : 0)
       + (age === null ? 0 : age <= 7 ? 1 : age > 60 ? -1 : 0);
   };
-  return list.filter((o) => !postings.get(o.key)?.closed).map((o) => ({ o, p: points(o) }))
+  return list.filter((o) => canStart(postings.get(o.key))).map((o) => ({ o, p: points(o) }))
     .sort((a, b) => TIER[b.o.stage] - TIER[a.o.stage] || b.p - a.p || String(b.o.role?.firstSeen ?? '').localeCompare(String(a.o.role?.firstSeen ?? '')) || a.o.key.localeCompare(b.o.key)).map((x) => x.o);
 }
 

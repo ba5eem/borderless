@@ -16,7 +16,7 @@ import { agoText, jobKey, localDay } from '../tracker.ts';
 import { DIMS, DIM_KEYS, analyze, inputOf, styleName } from '../disc.ts';
 import { NOTE } from '../disc-ui.ts';
 import { textDocx } from '../resume-file.ts';
-import { DETAIL_FIELDS, detailsCount, detailsMissing, knownDetails, suggestDetails } from './details.ts';
+import { DETAIL_FIELDS, LINK_NAME, detailsCount, detailsMissing, knownDetails, suggestDetails, wrongLinks } from './details.ts';
 import { FROM_LABEL, WORK, blocks, learned, toSend, type Filled } from './fill.ts';
 import { CHANNEL, cannotFill, packetOf, type FillReport, type FromExtension, type FromPage, type PacketFile } from './packet.ts';
 import { followed, prepareMany, prepareOne, type PrepareContext } from './batch.ts';
@@ -44,6 +44,7 @@ export interface QuickApplyContext {
 export type QuickApply = ReturnType<typeof createQuickApply>;
 
 const MARK: Record<'ok' | 'todo' | 'note', [sign: string, word: string]> = { ok: ['✓', 'Done'], todo: ['!', 'To do'], note: ['·', 'To know'] };
+const LABEL = Object.fromEntries(DETAIL_FIELDS.map((f) => [f.key, f.label])) as Record<keyof Details, string>;
 const shown = (v: Filled['value']) => (Array.isArray(v) ? v.join(', ') : v ?? '');
 
 /** What the scan of a résumé against a posting said. */
@@ -197,18 +198,19 @@ export function createQuickApply(ctx: QuickApplyContext) {
 
   // ---------- your details, and the answers you saved ----------
   function detailsPanel() {
-    const have = D().details, sug = suggestDetails(have, mine(), ctx.profile());
+    const have = D().details, wrong = wrongLinks(have), sug = suggestDetails(have, mine(), ctx.profile());
     U.draft ??= { ...sug.values, ...have };
     const draft = U.draft;
+    const isWrong = (k: keyof Details): k is keyof typeof LINK_NAME => (wrong as string[]).includes(k);
     const box = (f: typeof DETAIL_FIELDS[number]) => {
       const id = `qa-d-${f.key}`, from = !have[f.key] && draft[f.key] === sug.values[f.key] ? sug.from[f.key] : null;
       const input = f.choices
         ? h('select', { class: 'inp', id, 'data-k': id, onchange: (e: Event & { target: HTMLSelectElement }) => { (draft as Record<string, string>)[f.key] = e.target.value; } }, f.choices.map(([v, l]) => h('option', { value: v, selected: (draft[f.key] ?? '') === v }, l)))
-        : h('input', { class: 'inp', id, 'data-k': id, type: f.type ?? 'text', autocomplete: f.auto ?? 'off', maxlength: 300, value: draft[f.key] ?? '', oninput: (e: Event & { target: HTMLInputElement }) => { (draft as Record<string, string>)[f.key] = e.target.value; } });
-      return h('label', { class: 'fld', for: id }, h('span', { class: 'lbl' }, f.label), input, from ? h('span', { class: 'mut hint qa-from' }, `${from}. Check it: it is saved as yours when you save.`) : f.hint ? h('span', { class: 'mut hint' }, f.hint) : null);
+        : h('input', { class: 'inp', id, 'data-k': id, type: f.type === 'url' ? 'text' : f.type ?? 'text', inputmode: f.type === 'url' ? 'url' : null, 'aria-describedby': isWrong(f.key) ? `${id}-w` : null, autocomplete: f.auto ?? 'off', maxlength: 300, value: draft[f.key] ?? '', oninput: (e: Event & { target: HTMLInputElement }) => { (draft as Record<string, string>)[f.key] = e.target.value; } });
+      return h('label', { class: 'fld', for: id }, h('span', { class: 'lbl' }, f.label), input, isWrong(f.key) ? h('span', { class: 'err hint', id: `${id}-w` }, `This is not ${LINK_NAME[f.key]}, so it is put into no form. Correct it or empty it.`) : from ? h('span', { class: 'mut hint qa-from' }, `${from}. Check it: it is saved as yours when you save.`) : f.hint ? h('span', { class: 'mut hint' }, f.hint) : null);
     };
     const nDocs = docs.list('resume').length;
-    return h('form', { class: 'qa-panel', 'aria-label': 'Your application details', onsubmit: async (e: SubmitEvent) => { e.preventDefault(); await store.setDetails(draft); U.draft = null; U.details = ''; draw(); toast('Your details are saved in this browser.'); } },
+    return h('form', { class: 'qa-panel', 'aria-label': 'Your application details', onsubmit: async (e: SubmitEvent) => { e.preventDefault(); await store.setDetails(draft); U.draft = null; U.details = ''; draw(); const no = wrongLinks(D().details); toast(`Your details are saved in this browser.${no.map((k) => ` What is under ${LABEL[k]} is not ${LINK_NAME[k]}, so it is put into no form.`).join('')}`, no.length ? { ms: 9000 } : undefined); } },
       h('p', { class: 'mut hint' }, 'What nearly every form asks again. What your résumé and profile say is filled in already. Kept in this browser only, and part of a backup file. Nothing here is sent anywhere by Borderless: you put it into the employer’s form yourself.'),
       h('div', { class: 'qa-grid' }, DETAIL_FIELDS.map(box)),
       h('p', { class: 'mut hint' }, `Your work history, education and skills are not copied here. They stay in your résumés (${nDocs}) and on the Career page, and a résumé goes with every application.`),
@@ -254,13 +256,16 @@ export function createQuickApply(ctx: QuickApplyContext) {
     // A box the form does not require, and nothing is known for: empty, and said so without asking for it.
     const free = x.from === 'missing' && !blocks(x), [badge, tip] = free ? ['Empty', 'The form does not require it. Nothing is guessed for it.'] : FROM_LABEL[x.from];
     const set = (value: string | string[]) => {
-      const empty = Array.isArray(value) ? !value.length : !value.trim();
-      if (!empty && JSON.stringify(p.answers[f.name]?.value) === JSON.stringify(value)) return;
+      const empty = !(typeof value === 'string' ? value.trim() : value).length;
+      if (empty) value = Array.isArray(value) ? [] : '';
+      if (JSON.stringify(p.answers[f.name]?.value) === JSON.stringify(value)) return;
       // Your name or email typed here is typed once: it goes to your details too, when they do not have it.
       const fresh = empty ? {} : learned(x.kind, value, D().details);
       if (Object.keys(fresh).length) store.setDetails({ ...D().details, ...fresh }).catch(() => {});
-      change(p.key, `${empty ? 'Cleared' : 'Answered'}: ${f.label}`, (q) => { const answers = { ...q.answers }; if (empty) delete answers[f.name]; else answers[f.name] = { ...answers[f.name], value, at: new Date().toISOString() }; return { ...q, answers }; });
+      change(p.key, `${empty ? 'Cleared' : 'Answered'}: ${f.label}`, (q) => { const answers = { ...q.answers }; answers[f.name] = { ...answers[f.name], value, at: new Date().toISOString() }; return { ...q, answers }; });
     };
+    /** The way back from a box you emptied (#467). */
+    const putBack = () => change(p.key, `Put back: ${f.label}`, (q) => { const { [f.name]: _, ...answers } = q.answers; return { ...q, answers }; });
     const keeps = x.kind === 'question' || WORK.has(x.kind);
     let control: Kid;
     if (x.from === 'yours') control = h('span', { class: 'mut' }, x.why);
@@ -276,18 +281,20 @@ export function createQuickApply(ctx: QuickApplyContext) {
     return h('li', { class: `qa-field f-${x.from}${blocks(x) ? ' open' : ''}` },
       h('label', { class: 'qa-label', for: id }, f.label, f.required ? h('span', { class: 'qa-req', title: 'The form requires it' }, ' *') : null, f.help ? h('span', { class: 'mut hint' }, f.help) : null),
       h('div', { class: 'qa-value' }, control,
-        x.from === 'inferred' && !locked ? h('button', { class: 'sg sm on', type: 'button', onclick: () => set(x.value!) }, `Yes, ${shown(x.value)}`) : null,
+        x.from === 'inferred' && !locked ? h('button', { class: 'sg sm on', type: 'button', onclick: () => set(x.value!) }, `Confirm: ${shown(x.value)}`) : null,
+        x.held !== undefined && !locked ? h('button', { class: 'lk sm', type: 'button', title: shown(x.held), 'aria-label': `Put it back: ${f.label}`, onclick: putBack }, 'Put it back') : null,
         x.value !== null && f.type !== 'file' && (x.from === 'verified' || x.from === 'found' || x.from === 'generated') ? copy(shown(x.value), f.label) : null),
       h('div', { class: 'qa-src' }, h('span', { class: `qa-badge b-${free ? 'free' : x.from}`, title: tip }, badge), x.from === 'yours' || (f.type === 'file' && !x.value) ? null : h('span', { class: 'mut' }, free && x.why === 'Needs your answer' ? ' Not required. Answer it if you wish.' : ` ${x.why}`),
-        keeps && given && !locked ? h('label', { class: 'qa-keep' }, h('input', { type: 'checkbox', checked: !given.once, 'data-k': `${id}-keep`, onchange: (e: Event & { target: HTMLInputElement }) => change(p.key, `${e.target.checked ? 'To keep' : 'Not to keep'}: ${f.label}`, (q) => ({ ...q, answers: { ...q.answers, [f.name]: { ...q.answers[f.name], once: !e.target.checked } } })) }), ' Keep for the same question') : null));
+        keeps && given?.value.length && !locked ? h('label', { class: 'qa-keep' }, h('input', { type: 'checkbox', checked: !given.once, 'data-k': `${id}-keep`, onchange: (e: Event & { target: HTMLInputElement }) => change(p.key, `${e.target.checked ? 'To keep' : 'Not to keep'}: ${f.label}`, (q) => ({ ...q, answers: { ...q.answers, [f.name]: { ...q.answers[f.name], once: !e.target.checked } } })) }), ' Keep for the same question') : null));
   }
 
   /** Your details and files, ready to copy, for a form that is not read here. */
   function packet(p: Prepared) {
     const { details: d, found } = known(), full = [d.firstName, d.lastName].filter(Boolean).join(' '), place = [d.city, d.country].filter(Boolean).join(', ');
     const rows: [string, string | undefined, ...(keyof Details)[]][] = [['Name', full, 'firstName', 'lastName'], ['Email', d.email, 'email'], ['Phone', d.phone, 'phone'], ['Location', place, 'city', 'country'], ['LinkedIn', d.linkedin, 'linkedin'], ['GitHub', d.github, 'github'], ['Website', d.website, 'website'], ['Current employer', d.company, 'company'], ['Salary you expect', d.salary, 'salary'], ['Notice period or start', d.notice, 'notice']];
-    const have = rows.flatMap(([l, v, ...keys]) => (v ? [{ l, v, from: keys.some((k) => found[k]) ? 'found' as const : 'verified' as const }] : []));
+    const wrong = wrongLinks(d), have = rows.flatMap(([l, v, ...keys]) => (v && !wrong.some((k) => keys.includes(k)) ? [{ l, v, from: keys.some((k) => found[k]) ? 'found' as const : 'verified' as const }] : []));
     return h('div', { class: 'qa-packet' }, h('h4', { class: 'h' }, 'Ready to put in'),
+      wrong.length ? h('p', { class: 'err hint' }, `Left out, to correct in your details: ${wrong.map((w) => `“${d[w]}” is not ${LINK_NAME[w]}`).join(', ')}.`) : null,
       have.length ? h('ul', { class: 'qa-fields' }, have.map(({ l, v, from }) => h('li', { class: `qa-field f-${from}` }, h('span', { class: 'qa-label' }, l), h('div', { class: 'qa-value' }, h('span', { class: 'qa-val' }, v), copy(v, l)), h('div', { class: 'qa-src' }, h('span', { class: `qa-badge b-${from}`, title: FROM_LABEL[from][1] }, FROM_LABEL[from][0])))))
         : h('p', { class: 'mut' }, 'Nothing yet. Add your details.'),
       h('p', { class: 'mut hint' }, 'The questions of this form are seen on the employer’s page. Nothing is answered for you here.'));
@@ -471,7 +478,7 @@ export function createQuickApply(ctx: QuickApplyContext) {
   function drawPage() {
     if (!U.ready) { el.replaceChildren(h('p', { class: U.failed ? 'err' : 'mut' }, U.failed ? 'Your browser did not let Borderless read what it keeps here. Reload the page and try again.' : 'Loading…')); return; }
     const all = Object.values(D().prepared).map((p) => ({ p, s: stateOf(p) })).sort((a, b) => String(b.p.preparedAt).localeCompare(String(a.p.preparedAt)));
-    const k = known(), [filled, of] = detailsCount(k.details), lack = detailsMissing(k.details), read = Object.keys(k.found).length, nAnswers = Object.keys(D().answers).length;
+    const k = known(), [filled, of] = detailsCount(k.details), lack = detailsMissing(k.details), wrong = wrongLinks(D().details), read = Object.keys(k.found).length, nAnswers = Object.keys(D().answers).length;
     const group = (st: Status, label: string, what: string) => {
       const list = all.filter((x) => x.s.status === st);
       if (!list.length) return null;
@@ -481,9 +488,10 @@ export function createQuickApply(ctx: QuickApplyContext) {
     el.replaceChildren(...([
       h('p', { class: 'qa-intro' }, 'Borderless makes each application ready: the résumé, your details, and what the form asks. ', h('strong', null, 'You read it and send it on the employer’s page.'), ' Nothing about you goes to the Borderless server, and nothing is answered for you.'),
       h('div', { class: 'row qa-bar' },
-        h('button', { class: 'sg sm' + (U.details === PAGE ? ' on' : '') + (lack.length ? ' due' : ''), type: 'button', 'aria-expanded': String(U.details === PAGE), onclick: () => { U.details = U.details === PAGE ? '' : PAGE; U.answers = false; U.draft = null; draw(); } }, `Your details · ${filled} of ${of}`),
+        h('button', { class: 'sg sm' + (U.details === PAGE ? ' on' : '') + (lack.length || wrong.length ? ' due' : ''), type: 'button', 'aria-expanded': String(U.details === PAGE), onclick: () => { U.details = U.details === PAGE ? '' : PAGE; U.answers = false; U.draft = null; draw(); } }, `Your details · ${filled} of ${of}`),
         h('button', { class: 'sg sm' + (U.answers ? ' on' : ''), type: 'button', 'aria-expanded': String(U.answers), onclick: () => { U.answers = !U.answers; U.details = ''; draw(); } }, `Saved answers · ${nAnswers}`),
-        lack.length ? h('span', { class: 'mut hint' }, `Every form asks for your ${lack.join(', ').toLowerCase()}.`) : read ? h('span', { class: 'mut hint' }, `${read} read from your résumé and profile.`) : null),
+        lack.length ? h('span', { class: 'mut hint' }, `Every form asks for your ${lack.join(', ').toLowerCase()}.`) : read ? h('span', { class: 'mut hint' }, `${read} read from your résumé and profile.`) : null,
+        wrong.length ? h('span', { class: 'err hint' }, `To correct in your details: ${wrong.map((w) => `“${D().details[w]}” is not ${LINK_NAME[w]}`).join(', ')}.`) : null),
       U.details === PAGE ? detailsPanel() : U.answers ? answersPanel() : null,
       U.note ? h('p', { class: 'snote', role: 'status' }, U.note) : null,
       pickPanel(),

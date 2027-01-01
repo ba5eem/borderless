@@ -54,23 +54,10 @@ grep -q "^COMPANY_LINKS_FILE=" "$ENV_FILE" || echo "COMPANY_LINKS_FILE=$DATA_DIR
 [ -f "$DATA_DIR/company_links.json" ] || install -o borderless -g borderless -m 0640 "$APP_DIR/data/company_links.json" "$DATA_DIR/company_links.json"
 # The compiler is a dev dependency: it builds the web app, then goes.
 install_code() { (cd "$APP_DIR/scanner" && npm ci --ignore-scripts --no-audit --no-fund && npm run --silent --if-present build:web && npm prune --omit=dev --ignore-scripts --no-audit --no-fund); }
-# The server keeps its own lists, rewritten by the weekly re-check: what changed in the repository goes into
-# them, as in deploy/docker/autodeploy.sh (#364). Scans hold the lock on the folder (the systemd units), so
-# none reads or rewrites a list meanwhile.
+# shellcheck source=deploy/merge-lists.sh
+. "$APP_DIR/deploy/merge-lists.sh"
 lists="$(mktemp -d)"
 trap 'rm -rf "$lists"' EXIT
-merge_lists() {
-  local f n
-  for f in job_boards company_links; do
-    [ -f "$DATA_DIR/$f.json" ] && git -C "$APP_DIR" cat-file -e "$old:data/$f.json" 2>/dev/null || continue
-    ! git -C "$APP_DIR" diff --quiet "$old" HEAD -- "data/$f.json" || continue
-    git -C "$APP_DIR" show "$old:data/$f.json" > "$lists/base.json" || return 1
-    flock -n "$DATA_DIR" true || echo "A scan is running: waiting until it ends, at most an hour."
-    n="$(flock -w 3600 "$DATA_DIR" bash -c 'cp -p "$1" "$2" && node "$3" "$4" "$5" "$1"' bash \
-      "$DATA_DIR/$f.json" "$lists/$f.before" "$APP_DIR/scripts/merge-list.ts" "$lists/base.json" "$APP_DIR/data/$f.json")" || return 1
-    echo "$f: $n companies updated in the server's list"
-  done
-}
 install_units() { install -m 0644 "$APP_DIR"/deploy/systemd/*.service "$APP_DIR"/deploy/systemd/*.timer /etc/systemd/system/ && systemctl daemon-reload; }
 go_back() { # $1 what happened. The web server was not touched: it still runs the old version.
   local f
@@ -82,7 +69,7 @@ go_back() { # $1 what happened. The web server was not touched: it still runs th
   install_code || echo "Going back failed too: see the messages above." >&2
 }
 install_code || { go_back 'The new version does not install or build.'; exit 1; }
-merge_lists || { go_back "The server's company lists could not be updated."; exit 1; }
+merge_lists "$old" "$lists" || { go_back "The server's company lists could not be updated."; exit 1; }
 sudo -u borderless bash -c "set -a; . $ENV_FILE; cd $APP_DIR/scanner && node src/cli.js migrate && node src/cli.js sync" \
   || { go_back 'The database could not be brought up to date.'; exit 1; } # a migration leaves the old version working
 

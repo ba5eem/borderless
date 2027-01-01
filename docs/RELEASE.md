@@ -49,15 +49,15 @@ unless the code is wrong.
 - [ ] **Scan schedule.** `deploy/docker/crontab` and `deploy/systemd/borderless-*.timer` (today: scan every hour
       at :05, weekly re-check Sundays 01:15 Manila time, backup 04:00 Manila time) match README.md,
       deploy/README.md, scanner/README.md, PROJECT.md §15–16, `web/about.html`, the tour (`web/tour.ts`),
-      Help (`web/setup.ts`) and the "every hour" tooltips in `web/*.ts`. `grep -rn -i "nightly\|every night" web/ *.md deploy/ scanner/src ios/BorderlessPulse`
-      should only find the nightly backup.
-- [ ] **Late threshold.** `HEALTH_STALE_HOURS` default in `scanner/src/server.ts` (today 3) matches
+      Help (`web/setup.ts`) and the "every hour" tooltips in `web/*.ts`. `scanner/test/schedule-words.test.ts` fails when one of them calls
+      anything but the backup nightly.
+- [ ] **Late threshold.** `HEALTH_STALE_HOURS` default in `scanner/src/server.ts` (today 3), and those of the backup (26 hours) and the weekly re-check (8 days), match
       deploy/README.md, scanner/README.md and README.md.
 - [ ] **What is deleted.** The defaults in `scanner/src/retention.ts` (today 30 and 180 days) match scanner/README.md,
       `deploy/docker/.env.example` and `web/backend-data.ts`.
 - [ ] **US-citizen research.** When a newer research file arrives, replace `data/us_citizen_research.csv`, run
-      `python3 -I scripts/import_research.py data/us_citizen_research.csv <checked on, YYYY-MM-DD>` from the repository root
-      (it undoes the previous import first, so it can run again; a row's own *Checked on* wins over that date), then run
+      `python3 -I scripts/import_research.py data/us_citizen_research.csv` from the repository root (it undoes the previous
+      import first, so it can run again; every row needs its own *Checked on*, and a row without one stops it), then run
       `import_startups.py` as below, then `cd scanner && node src/cli.js discover --only <the new ids it prints on stderr>`.
       To only add new employers, append their rows to the file instead: the listed ones then stay exactly as they are.
 - [ ] **Startups.** When a newer list arrives, replace `data/startups.csv`, run `python3 -I scripts/import_startups.py data/startups.csv`

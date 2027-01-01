@@ -113,17 +113,28 @@ function open(): Promise<IDBDatabase> {
     req.onerror = () => reject(req.error);
     req.onblocked = () => reject(new Error('IndexedDB open blocked'));
   }).then(async (db) => {
+    // The browser can close it by itself (disk trouble). The next use opens it again (#459).
+    db.onclose = () => { dbp = null; };
     // The generation this tab works in: the one stored, or a new one if there is none yet.
     const tx = db.transaction('kv', 'readwrite');
     const os = tx.objectStore('kv');
     const r = os.get(GEN);
-    r.onsuccess = () => { gen = r.result; if (typeof gen !== 'string') os.put(gen = crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`, GEN); };
+    r.onsuccess = () => {
+      // Opened again after everything was reset or restored elsewhere: this tab's copy is old (#118).
+      if (gen !== null && r.result !== gen) return markStale(r.result === undefined ? 'reset' : 'restored');
+      gen = r.result;
+      if (typeof gen !== 'string') os.put(gen = crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`, GEN);
+    };
     await txDone(tx);
     return db;
   }).catch((err) => { dbp = null; throw err; });
   return dbp;
 }
 
+/** A transaction. Safari can lose the connection without saying so: then the next try opens it again (#459). */
+function begin(db: IDBDatabase, stores: StoreName | readonly StoreName[], mode: IDBTransactionMode = 'readonly') {
+  try { return db.transaction(stores, mode); } catch (err) { if ((err as Error).name === 'InvalidStateError') dbp = null; throw err; }
+}
 const done = <R>(req: IDBRequest<R>) => new Promise<R>((resolve, reject) => { req.onsuccess = () => resolve(req.result); req.onerror = () => reject(req.error); });
 const txDone = (tx: IDBTransaction) => new Promise<unknown>((resolve, reject) => {
   tx.oncomplete = resolve;
@@ -133,7 +144,7 @@ const txDone = (tx: IDBTransaction) => new Promise<unknown>((resolve, reject) =>
 
 export async function get<S extends StoreName, K extends Key<S>>(store: S, key: K): Promise<Value<S, K> | undefined> {
   const db = await open();
-  return done(db.transaction(store).objectStore(store).get(key as string));
+  return done(begin(db, store).objectStore(store).get(key as string));
 }
 
 /** What a write fails with when it is dropped because of a reset or a restore: expected, the tab is about to reload. */
@@ -144,7 +155,7 @@ export const isReset = (err: unknown) => (err as Error | undefined)?.name === 'R
 async function write(stores: StoreName[], fn: (tx: IDBTransaction) => void) {
   const db = await open();
   if (stale) throw dropped();
-  const tx = db.transaction([...new Set(['kv', ...stores])], 'readwrite');
+  const tx = begin(db, [...new Set<StoreName>(['kv', ...stores])], 'readwrite');
   const r = tx.objectStore('kv').get(GEN);
   let old = false;
   r.onsuccess = () => { if (r.result === gen) fn(tx); else { old = true; tx.abort(); markStale(r.result === undefined ? 'reset' : 'restored'); } };
@@ -176,14 +187,21 @@ export async function putIfAbsent<S extends StoreName, K extends Key<S>>(store: 
  * Changes one value in place: fn gets what is stored now, whichever tab wrote it, and returns what
  * to store. also: other entries of the same store to write or delete with it, all or nothing (#381).
  */
-export const update = <S extends StoreName, K extends Key<S>>(store: S, key: K, fn: (was: Value<S, K> | undefined) => Value<S, K>, also: { put?: [Key<S>, Value<S, Key<S>>][]; del?: Key<S>[] } = {}) => write([store], (tx) => {
-  const os = tx.objectStore(store), r = os.get(key as string);
-  r.onsuccess = () => {
-    os.put(fn(r.result), key as string);
-    for (const [k, v] of also.put ?? []) os.put(v, k as string);
-    for (const k of also.del ?? []) os.delete(k as string);
-  };
-});
+export const update = <S extends StoreName, K extends Key<S>>(store: S, key: K, fn: (was: Value<S, K> | undefined) => Value<S, K>, also: { put?: [Key<S>, Value<S, Key<S>>][]; del?: Key<S>[] } = {}) => {
+  let bad: { err: unknown } | null = null;
+  return write([store], (tx) => {
+    const os = tx.objectStore(store), r = os.get(key as string);
+    r.onsuccess = () => {
+      let next: Value<S, K>;
+      try { next = fn(r.result); } catch (err) { bad = { err }; tx.abort(); return; }
+      os.put(next, key as string);
+      for (const [k, v] of also.put ?? []) os.put(v, k as string);
+      for (const k of also.del ?? []) os.delete(k as string);
+    };
+  }).catch((err) => { throw bad ? Object.assign(new Error((bad.err as Error).message, { cause: bad.err }), { name: 'ChangeError' }) : err; });
+};
+/** The function given to update() failed, not the store. */
+export const isBadChange = (err: unknown) => (err as Error | undefined)?.name === 'ChangeError';
 
 /** Deletes the files no document names any more, which a failed write could leave before #381. */
 export const pruneFiles = () => write(['kv'], (tx) => {

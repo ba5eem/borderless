@@ -13,7 +13,7 @@ export type IsoTime = string;
 export type Workplace = 'remote' | 'hybrid' | 'onsite';
 export type Seniority = 'intern' | 'junior' | 'mid' | 'senior' | 'staff' | 'principal' | 'lead' | 'manager' | 'director' | 'vp';
 export type Employment = 'full_time' | 'part_time' | 'contract' | 'internship';
-export interface Salary { min: number; max: number; cur: string; per: 'hour' | 'month' | 'year' }
+export interface Salary { min: number; max: number; cur: string; per: 'hour' | 'day' | 'month' | 'year' }
 /** Where a remote role is limited to, and the words that say so. */
 export interface RemoteLimit { scope: 'country' | 'region'; where: string; quote: string; from: 'location' | 'description' }
 /** What fixed rules read from a posting (facts.ts). */
@@ -153,6 +153,8 @@ export interface PulseCompany extends CompanyFacts, MaybeCounts {
 }
 /** As reachKind (filters.ts) sorts them for someone who says nothing about themselves, so there is no 'home'. */
 export type ReachCounts = Record<Exclude<Reach, 'home'>, number>;
+/** GET /api/postings/untracked: every role whose board is not read any more, as [id, day last seen] (#487). */
+export interface UntrackedRoles { roles: [number, Day][] }
 /** GET /api/news: the latest article titles from the employers' own feeds, newest first (#411). */
 export interface Article extends NewsItem { company: string }
 export interface KeyLabel { key: string; label: string }
@@ -317,6 +319,8 @@ export interface PostingDetail {
   first_seen: Day;
   last_seen: Day;
   closed_on: Day | null;
+  /** As in PostingBrief. */
+  tracked_until: Day | null;
   reopened_count: number;
   content_hash: string;
   platform: string;
@@ -349,7 +353,7 @@ export interface ApplyForm {
 /** unsupported: this hiring system shows its questions only on its own page. closed: the role is closed. failed: it did not answer just now. */
 export type NoForm = 'unsupported' | 'closed' | 'failed';
 /** What is known of one posting's application form. No form: `form` is null and `why` says which case. */
-export interface PostingForm { id: number; platform: string; url: string; closed: boolean; form: ApplyForm | null; why: NoForm | null }
+export interface PostingForm { id: number; platform: string; url: string; closed: boolean; /** As tracked_until in PostingDetail, when there is one. */ trackedUntil?: Day; form: ApplyForm | null; why: NoForm | null }
 
 /** A company's careers page, for the browser to read roles from. */
 export interface CareersPage { company: string; url: string; finalUrl: string | null; hash: string | null; changedOn: Day | null; status: string | null; chars: number | null }
@@ -574,6 +578,8 @@ export interface Doc {
   general?: boolean;
   off?: boolean;
   noText?: string;
+  /** The page header and footer of a Word file were read too (#469). */
+  headers?: boolean;
   missing?: string[];
   [more: string]: unknown;
 }
