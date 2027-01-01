@@ -220,7 +220,7 @@ export function createStats({ tracker, companyName, selectCompany, companyOf = (
         tile('Response rate', t.decided ? pct(t.replied, t.applied) : '–', !t.decided ? (t.applied ? 'record what came back with the menu next to Applied ✓' : base) : `${t.replied} repl${t.replied === 1 ? 'y' : 'ies'} ${base}`, 'Applications with a reply you recorded (turned down, interview or offer), out of every application you submitted. Waiting and No reply are not replies.'),
         tile('Avg prep', t.prepped ? durText(t.avgPrep) : '–', t.prepped ? `over ${t.prepped} timed` : 'use ⏱ Prep on a role', 'From ⏱ Prep to Applied, pauses left out'),
         tile('Browsing', durText(t.browse7 * 1000), `last 7 days · ${durText(t.browseToday * 1000)} today`, 'Time this tab was in front and you were using it (idle over 5 minutes is not counted)'),
-        tile('Links opened', num(t.opens7), 'last 7 days', 'Apply, Read and Customize résumé clicks'),
+        tile('Links opened', num(t.opens7), 'last 7 days', 'Open posting, Read and Customize résumé clicks'),
         top ? tile('Mostly', CAT_LABEL[top[0]] ?? top[0], `${top[1].applied} applied · ${top[1].opened} opened`, 'The role type you apply to most') : null),
         h('div', { class: 'sgrid' },
           h('section', null, h('h3', { class: 'h' }, 'Applications per week'), bars(S.appliedPerWeek, wkLabels.map((l, i) => (i % 2 ? '' : l)), { unit: ' applied' })),
@@ -261,7 +261,7 @@ export function createStats({ tracker, companyName, selectCompany, companyOf = (
     dialog.replaceChildren(...[
       h('div', { class: 'shead' }, h('h2', null, 'Analytics'), h('button', { class: 'jb', type: 'button', onclick: () => dialog.close() }, 'Close')),
       T.applyFix && !T.applyFix.done && T.applyFix.keys!.length ? h('p', { class: 'snote fixnote' },
-        `Fixed: clicking Apply ↗ used to mark a role as applied by itself. ${T.applyFix.keys!.length} mark${T.applyFix.keys!.length === 1 ? '' : 's'} made that way ${T.applyFix.keys!.length === 1 ? 'was' : 'were'} removed, so the numbers below count only roles you marked yourself. `,
+        `Fixed: clicking Apply ↗ (now Open posting) used to mark a role as applied by itself. ${T.applyFix.keys!.length} mark${T.applyFix.keys!.length === 1 ? '' : 's'} made that way ${T.applyFix.keys!.length === 1 ? 'was' : 'were'} removed, so the numbers below count only roles you marked yourself. `,
         h('button', { class: 'lk', type: 'button', onclick: () => { tracker.settleApplyFix(false); render(); } }, 'OK'), ' · ',
         h('button', { class: 'lk', type: 'button', title: 'If you did apply to them', onclick: () => { tracker.settleApplyFix(true); render(); } }, 'I did apply: put them back'),
         // Or one by one, for a mix of real applications and marks the click made (#133).

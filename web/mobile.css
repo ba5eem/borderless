@@ -301,7 +301,9 @@ a.ab { text-decoration: none; } .ab.apply { color: var(--blue); border-color: va
 .role .st { font: 500 10px/16px var(--mono); padding: 0 4px; border: 1px solid; text-transform: uppercase; }
 .role .st.new { color: var(--green2); border-color: #2F7470; } .role .st.closed { color: var(--red2); border-color: #7A3B3B; } .role .st.reopened { color: var(--gold); border-color: #8C7A3E; }
 .role .rb { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
-.role .rb .elig { flex: 1; }
+.role .rb .elig { flex: 1 1 170px; }
+.co-limit > summary { min-height: 40px; display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.co-limit > summary::before { content: '▸'; color: var(--mut); } .co-limit[open] > summary::before { content: '▾'; }
 .role .ra { display: flex; flex-wrap: wrap; gap: 6px; }
 .ab.sm { height: 32px; padding: 0 9px; font-size: 12px; }
 .bar.flow { position: relative; }

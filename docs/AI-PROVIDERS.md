@@ -7,7 +7,7 @@ Borderless works without any AI. If you add your own key, one service does the o
 | Feature | Claude | OpenAI, Gemini, OpenRouter, Ollama |
 |---|---|---|
 | Location checks, fit scores, careers pages | Yes | Yes |
-| Customize résumé, résumé lines, ideas to prepare | Yes | Yes |
+| Customize résumé, résumé lines, ideas to prepare, a project to show | Yes | Yes |
 | Interview prep, Ask Borderless | Yes | Yes |
 | 🔎 More job boards | Yes | No: it uses MCP tools that run at Anthropic |
 | ✦ Summary of a news article | Yes | No: it uses Anthropic's web fetch |

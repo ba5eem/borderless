@@ -347,8 +347,8 @@ function buildSteps(ctx: TourContext): Step[] {
         const a = $('aside'); if (a) a.scrollTop = 0;
       },
       body: () => [
-        p('Links to their website, careers and culture pages, where they are based (the globe turns there), the worldwide status with its confidence, and any news from the last two weeks.'),
-        p('Lower down: open and closed roles over the last 30 days, a mix by department, and the evidence behind the worldwide status.'),
+        p('Links to their website, careers and culture pages, where they are based (the globe turns there) and the worldwide status with its confidence. Right below come their open roles.'),
+        p('Under the roles, each section is one line. Click it to open it: a project to show them, open and closed roles over the last 30 days, their news, and the evidence behind the worldwide status.'),
       ],
     },
     {

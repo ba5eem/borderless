@@ -26,6 +26,8 @@ const PROJECT: [kinds: RegExp, idea: (company: string, tools?: string) => string
   [/^(sales|tsales|se|bd|am|tam)$/, (c) => `Write a one-page account plan: who ${c} should sell to next, the problem it solves for them, and the first message you would send.`],
   [/^(pm|proj|prog|opsm|bizops|itm|tcons)$/, (c) => `Write a two-page brief for one improvement to ${c}'s product or process: the problem, what you would try first, and how you would know it worked.`],
 ];
+/** What to make for a kind of role at one employer. Shared with project.ts. */
+export const projectText = (cat: string | null, company: string, tools?: string) => (PROJECT.find(([re]) => cat && re.test(cat))?.[1] ?? ANY_PROJECT)(company, tools);
 const ANY_PROJECT = (c: string) => `Make one short piece of work a person at ${c} could use tomorrow: a review of something public, a sample of your work on their subject, or a before and after.`;
 
 /** Ideas for one employer: [{ key, title, text, url?, link? }]. Pure. */
@@ -52,14 +54,13 @@ export function prepIdeas(c: PrepCompany, d: CompanyDetail | null | undefined, p
   const news = (d?.news ?? []).find((n) => safeUrl(n.url));
   if (news) out.push({ key: 'news', title: 'Read their latest news', text: `${news.title}${news.day ? ` (${fmtDay(news.day)})` : ''}. Use one line of it to say why you are writing now.`, url: news.url, link: 'Read it' });
   if (c.culture || c.site) out.push({ key: 'culture', title: 'Learn how they work', text: 'Note two things they say about how they work, and one time you worked that way. That is most of a good cover letter.', url: c.culture ?? c.site, link: c.culture ? 'About and culture' : 'Website' });
-  const project = PROJECT.find(([re]) => top && re.test(top))?.[1] ?? ANY_PROJECT;
-  out.push({ key: 'project', title: `A portfolio piece${top ? ` for ${CAT_LABEL[top] ?? 'this work'}` : ''}`, text: project(c.name, (both.filter(isTool).slice(0, 2).join(' and ')) || names.find(isTool)) });
+  out.push({ key: 'project', title: `A portfolio piece${top ? ` for ${CAT_LABEL[top] ?? 'this work'}` : ''}`, text: projectText(top, c.name, (both.filter(isTool).slice(0, 2).join(' and ')) || names.find(isTool)) });
   if ((c.tech?.length || top === 'swe') && profileIsTechnical(profile, top)) {
     out.push({ key: 'oss', title: 'Contribute to their open source', text: `Look for ${c.name}'s public repositories. A documentation fix or a well-described bug is a fair start, and a maintainer has then seen your name.`, url: `https://github.com/search?type=repositories&q=${encodeURIComponent(c.name)}`, link: 'Search GitHub' });
   }
-  if (gaps.length && stack.length) out.push({ key: 'gap', title: 'Close one gap', text: `Its roles or stack name ${gaps.slice(0, 3).join(', ')}, not in your skills. Pick one, learn enough to use it in the piece above, and say so plainly.` });
+  if (gaps.length && stack.length) out.push({ key: 'gap', title: 'Close one gap', text: `Its roles or stack name ${gaps.slice(0, 3).join(', ')}, not in your skills. Pick one, learn enough to use it in your project for them, and say so plainly.` });
   if (both.length) out.push({ key: 'show', title: 'Show what matches', text: `You both list ${both.slice(0, 4).join(', ')}. Have one example with a result ready for each.` });
-  if (!open.length) out.push({ key: 'wait', title: 'Nothing open right now', text: 'Watch the employer (★) to see new roles here first, and use the time for the piece above.' });
+  if (!open.length) out.push({ key: 'wait', title: 'Nothing open right now', text: 'Watch the employer (★) to see new roles here first, and use the time for your project for them.' });
   return out;
 }
 const profileIsTechnical = (profile: SomeProfile | null | undefined, top: string | null) => /^(swe|cloudadm|sysadmin|sa|qa|test|tw|docs)$/.test(top ?? '') || (profile?.categories ?? []).some((k) => /^(swe|cloudadm|sysadmin|sa|qa|test)$/.test(k));
@@ -68,7 +69,7 @@ const cache = new Map<string, EmployerIdeas>(); // company id → Claude's ideas
 
 /** The section's content. ctx: { profile, getKey(), addSpend(usd) }. */
 export function prepareBlock(c: PrepCompany, d: CompanyDetail | null | undefined, { profile, getKey = () => '', addSpend = () => {} }: PrepareOptions = {}) {
-  const ideas = prepIdeas(c, d, profile);
+  const ideas = prepIdeas(c, d, profile).filter((x) => x.key !== 'project'); // it has a section of its own (project.ts, #443)
   const out = h('div', { class: 'prep-ai', 'aria-live': 'polite' });
   const list = (rows: Pick<Idea, 'title' | 'text' | 'url' | 'link'>[]) => h('ul', { class: 'prep' }, rows.map((x) => h('li', null, h('strong', null, x.title), h('span', null, ' ', x.text), x.url ? [' ', ext(x.url, `${x.link} ↗`)] : null)));
   const show = (r: EmployerIdeas) => out.replaceChildren(h('div', { class: 'lbl' }, `From ${aiName()}`), list(r.ideas), h('p', { class: 'mut note' }, `Written by ${aiName()} from this company’s open roles, news titles and your profile · $${r.usd.toFixed(4)}. Check any fact before you use it.`));

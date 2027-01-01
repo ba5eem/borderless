@@ -32,7 +32,8 @@ Install: [README.md, Run it yourself](../README.md#run-it-yourself) (local or Do
 - [ ] **Migrations.** During a deploy the old and the new version run side by side for about a minute, so a change to the database
       must leave the old code working ([deploy/docker/AUTODEPLOY.md](../deploy/docker/AUTODEPLOY.md)). A failed deploy goes back to the old
       code and keeps the new tables, so this is what makes going back safe. `deploy.test.ts` checks it in new migrations.
-- [ ] **Hiring systems.** Read the sources in `web/platforms-data.ts` again now and then, and update `checked`.
+- [ ] **Hiring systems.** Read the sources in `web/platforms-data.ts` and of the tips in `web/ats-tips.ts` again now and then, and update `checked`.
+      A tip says only what its source says. Lever and SmartRecruiters have none of their own yet: their help pages could not be read.
 - [ ] **The map.** A new part of the code is on `/wiring` too (`web/wiring-data.ts`), and a new route, table or outside service on `/backend` (`web/backend-data.ts`).
 - [ ] **TypeScript page.** `/typescript` tells what happened on 2026-12-31. It is dated, so it is not updated with later counts.
 - [ ] **Quality page.** `node scripts/quality.ts` counts the GitHub issues again and rewrites `/quality`; the test counts on it are typed by hand.
@@ -83,10 +84,12 @@ unless the code is wrong.
       starts from (Help, `/?tour`) and that phones get Help without the tour match README.md and `web/setup.ts`.
 - [ ] **First visit.** The setup steps in `web/setup.ts` (today 4, all optional) match README.md and `web/about.html`.
       No sample employer is saved for a new visitor.
-- [ ] **Applications.** Apply only opens the posting; Mark applied (or Yes after coming back, or I sent it in ⚡ Quick apply)
+- [ ] **Applications.** Open posting only opens it; Mark applied (or Yes after coming back, or I sent it in ⚡ Quick apply)
       is what marks a role applied (`web/jobui.ts`, `web/applications.ts`, `web/apply/ui.ts`). README.md, `web/about.html` and `web/privacy.html` say so.
 - [ ] **Chat.** Keep, Pass and "Yes, sent" write the same records as Advanced (`web/chat/ui.ts`, `web/tracker.ts`), no typed question reaches the Borderless
       server, and nothing goes to an AI before you agree (docs/CHAT.md, `web/privacy.html`; the journeys named #418 in `scanner/browser/journeys.ts`).
+- [ ] **Hands-free.** Nothing said is saved or sent, and the browser listens only on the device (`processLocally` in `web/handsfree.ts`);
+      [HANDS-FREE.md](HANDS-FREE.md), README.md and `web/privacy.html` say so.
 - [ ] **Quick apply.** Borderless sends no application, and no detail of a person to its server
       (`web/apply/`; the server only reads public forms, `scanner/src/ats/forms.ts`). The extension (`extension/`) puts
       an approved application into the employer's form in the person's own browser, at their click: it never presses

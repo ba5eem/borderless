@@ -177,7 +177,7 @@ export function createMatches(ctx: MatchesContext) {
   function scorePanel(rows: Row[], A: MatchesState) {
     const todo = rows.slice(0, M.lim).filter((r) => r.state === 'unscored' || r.state === 'stale' || r.state === 'unknown').map((r) => r.p);
     if (!todo.length) return null;
-    if (!A.apiKey) return h('div', { class: 'mscore mut' }, `${num(todo.length)} role${todo.length === 1 ? '' : 's'} on screen not scored. Scoring is optional and needs your own AI key (Claude or another); filters, reasons, Read, Apply and saving work without it. `, h('button', { class: 'lk', type: 'button', onclick: () => ctx.openSettings('key') }, 'Add a key'));
+    if (!A.apiKey) return h('div', { class: 'mscore mut' }, `${num(todo.length)} role${todo.length === 1 ? '' : 's'} on screen not scored. Scoring is optional and needs your own AI key (Claude or another); filters, reasons, Read, Open posting and saving work without it. `, h('button', { class: 'lk', type: 'button', onclick: () => ctx.openSettings('key') }, 'Add a key'));
     if (A.status === 'running') return null;
     if (!M.preview) return h('div', { class: 'mscore' }, h('button', { class: 'sg sm on', type: 'button', title: 'See the model and the cost first', onclick: () => { M.preview = ctx.preview(todo); ctx.onChange(); } }, `✦ Score these ${num(todo.length)}…`),
       h('span', { class: 'mut' }, ' Only the roles on screen that are unscored, out of date or not location-checked.'));

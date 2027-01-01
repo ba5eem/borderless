@@ -327,7 +327,7 @@ export function createOpportunities<P extends OutsideRole = OutsideRole>(ctx: Op
       similarBlock(cos, keepFn(ctx.ai.profile, { hidden: 0, off: 0 }, whereTally(ctx.ai.profile))),
       res.groups.length > O.lim ? h('button', { class: 'sg more', type: 'button', onclick: () => { O.lim += 25; paint(); } }, `Show more employers (${num(res.groups.length - O.lim)} left)`) : null,
       notes.length ? h('p', { class: 'mut note', style: { margin: '10px 14px' } }, notes) : null,
-      h('p', { class: 'mut note', style: { margin: '10px 14px' } }, 'No AI and no account needed. Worldwide only hides every role limited to a country or region, read from its location line and its description, and roles that do not say; the + buttons add them back. ✓ ? ✕ say whether a role is open to you, from the location line until Claude or the owner checks it (dashed). Read opens the full posting here; Apply opens it on the employer’s site.'),
+      h('p', { class: 'mut note', style: { margin: '10px 14px' } }, 'No AI and no account needed. Worldwide only hides every role limited to a country or region, read from its location line and its description, and roles that do not say; the + buttons add them back. ✓ ? ✕ say whether a role is open to you, from the location line until Claude or the owner checks it (dashed). Read opens the full posting here; Open posting opens it on the employer’s site.'),
     ].flat().filter(Boolean) as HTMLElement[]);
   }
 

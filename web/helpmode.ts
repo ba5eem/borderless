@@ -39,6 +39,11 @@ export const HELP: [key: string, selectors: string, title: string, body: string[
     'Each bar is a day: green up = roles that opened or reopened that day, red down = roles taken down. Heights are relative to the busiest day.',
     'The department mix splits the roles open right now by department (title first, then the board’s own department).',
   ]],
+  ['project', '[data-sec="project"]', 'A project to show them', [
+    'One thing to build for the newest open role that is of a kind you look for. What to build comes from fixed rules: the kind of role, the tools its title names and the ones you share with the company’s stack.',
+    'The days come from the roles this company took down in the last 30 days: how long the middle one had been open, less the days yours has been open already, between 3 and 14. With fewer than 5 closed roles it says 14 is a guess.',
+  ]],
+  ['note', '[data-sec="note"]', 'Private note', ['What you write about this company, kept in this browser only.']],
   ['signals', '[data-sec="signals"]', 'Signals and hiring consistency', [
     'Open roles now and New roles (30 days) come straight from the job board. Their bars use a log scale so 5 and 50 both read clearly (full at 64 open or 32 new).',
     'Stack fit compares the company’s tech tags with your skills. Consistency counts the observed months in which the company opened at least one role; months nobody could read are left out rather than counted as quiet.',

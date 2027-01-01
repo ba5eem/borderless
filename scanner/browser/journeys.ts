@@ -172,28 +172,28 @@ journey('Where: worldwide only by default; US-only, your country and not stated 
     await d.getByRole('button', { name: 'Close' }).click();
   };
   // Northwind's 162 roles: 27 each worldwide, "Anywhere", not stated, US-only, Germany-only and EMEA-only.
-  await aside(page).getByText(/^Roles · 54$/).waitFor();
+  await aside(page).getByText(/^54 (?:of \d+ )?open roles$/).waitFor();
   await until(async () => /^Worldwide only: 108 hidden/.test(await limitedNote(page).innerText()), '108 hidden');
   await whereCtl(page).getByRole('button', { name: '+ US-only · 27' }).click();
-  await aside(page).getByText(/^Roles · 81$/).waitFor();
+  await aside(page).getByText(/^81 (?:of \d+ )?open roles$/).waitFor();
   // Germany covers EMEA too.
   await setPlace('Germany');
   await whereCtl(page).getByRole('button', { name: '+ Germany-only · 54' }).click();
-  await aside(page).getByText(/^Roles · 135$/).waitFor();
+  await aside(page).getByText(/^135 (?:of \d+ )?open roles$/).waitFor();
   await whereCtl(page).getByRole('button', { name: '+ Not stated · 27' }).click();
-  await aside(page).getByText(/^Roles · 162$/).waitFor();
+  await aside(page).getByText(/^162 (?:of \d+ )?open roles$/).waitFor();
   assert.equal(await limitedNote(page).count(), 0, 'nothing hidden');
 
   // Saved in this browser: a reload keeps it. Anywhere shows every role; Worldwide only goes back.
   await page.reload();
   await pick(page, 'Northwind Remote');
-  await aside(page).getByText(/^Roles · 162$/).waitFor();
+  await aside(page).getByText(/^162 (?:of \d+ )?open roles$/).waitFor();
   await whereCtl(page).getByRole('button', { name: '+ US-only', exact: true }).click();
-  await aside(page).getByText(/^Roles · 135$/).waitFor();
+  await aside(page).getByText(/^135 (?:of \d+ )?open roles$/).waitFor();
   await whereCtl(page).getByRole('button', { name: 'Anywhere', exact: true }).click();
-  await aside(page).getByText(/^Roles · 162$/).waitFor();
+  await aside(page).getByText(/^162 (?:of \d+ )?open roles$/).waitFor();
   await whereCtl(page).getByRole('button', { name: 'Worldwide only', exact: true }).click();
-  await aside(page).getByText(/^Roles · 135$/).waitFor();
+  await aside(page).getByText(/^135 (?:of \d+ )?open roles$/).waitFor();
   clean(problems);
 });
 
@@ -264,12 +264,13 @@ journey('Mark applied and Watch survive a reload straight after the click', asyn
   clean(problems);
 });
 
-journey('Apply only opens the posting; Mark applied is what records an application', async () => {
+journey('Open posting only opens it, and says so (#446); Mark applied is what records an application', async () => {
   const { page, context, problems } = await app({ kv: RETURNING });
   await pick(page, 'Globex Anywhere');
   const row = aside(page).locator('.job').first();
   const title = await row.locator('.jt a').innerText();
-  const apply = row.getByRole('link', { name: 'Apply ↗' });
+  const apply = row.getByRole('link', { name: 'Open posting ↗' });
+  assert.equal(await row.getByRole('link', { name: /^Apply/ }).count(), 0, 'nothing is called Apply that does not apply');
   assert.match(await apply.getAttribute('href') as string, /^https:\/\/jobs\.example\/globex\//);
   const [tab] = await Promise.all([context.waitForEvent('page'), apply.click()]);
   await tab.close();
@@ -514,6 +515,7 @@ journey('a company whose open roles are all in an office says so, instead of an 
   await roles.getByText(/^All 4 open roles are in an office, on-site or hybrid, so none are listed/).waitFor();
   assert.equal(await roles.getByText(/office or hybrid roles? not listed/).count(), 0, 'no second, smaller note');
   assert.equal(await roles.locator('.wnote, select').count(), 0, 'no Where or role-type control that cannot change anything');
+  await aside(page).locator('[data-sec="activity"] > .fold > summary').click();
   await aside(page).getByText('· 0 remote').waitFor();
   clean(problems);
 });
@@ -746,7 +748,7 @@ journey('error recovery: a failing API shows what failed and Try again / Retry w
   await alert.waitFor();
   await context.unroute('**/api/companies/globex');
   await alert.getByRole('button', { name: 'Retry' }).click();
-  await aside(page).getByText(/^Roles · 35$/).waitFor();
+  await aside(page).getByText(/^35 (?:of \d+ )?open roles$/).waitFor();
 
   // New jobs failing to check does not break the page or lose the mark.
   await context.route('**/api/postings/new*', (r) => r.abort('failed'));
@@ -773,7 +775,7 @@ for (const [width, height, phone] of [[390, 844, true], [820, 1180, true], [1100
       }
     } else {
       await page.locator('button.rn', { hasText: 'Globex Anywhere' }).click();
-      await aside(page).getByText(/^Roles · 35$/).waitFor();
+      await aside(page).getByText(/^35 (?:of \d+ )?open roles$/).waitFor();
       assert.equal(await overflow(), 0, 'no sideways scroll');
       for (const tab of ['Watchlist', 'Opportunities', 'Applications', 'Career', 'Intelligence', 'Discover']) {
         await page.locator('button.area', { hasText: tab }).click();
@@ -798,7 +800,7 @@ journey('keyboard: search, pick a company and use dialogs without a mouse', asyn
   for (let i = 0; i < 40 && !(await focused()).startsWith('button.rn:Globex'); i++) await page.keyboard.press('Tab');
   assert.match(await focused(), /^button\.rn:Globex/);
   await page.keyboard.press('Enter');
-  await aside(page).getByText(/^Roles · 35$/).waitFor();
+  await aside(page).getByText(/^35 (?:of \d+ )?open roles$/).waitFor();
 
   // A dialog opened from the keyboard takes focus and gives it back on Escape.
   await page.locator('.newjobs-btn').focus();
@@ -851,7 +853,7 @@ journey('accessibility: the main views and the plain pages pass the automatic ch
   await page.locator('button.rn').first().waitFor();
   await accessible(page, 'the matrix');
   await page.locator('button.rn').first().click();
-  await aside(page).getByText(/^Roles · /).waitFor();
+  await aside(page).getByRole('heading', { name: / open roles?$/ }).waitFor();
   await accessible(page, 'a company');
   const splitter = page.getByRole('separator', { name: 'Resize the company panel' });
   const width = Number(await splitter.getAttribute('aria-valuenow'));
@@ -963,7 +965,7 @@ journey('a deploy while a tab is open or a page arrives: what is gone from the s
 journey('citizenship: a US citizen has one switch for US-only roles, and it holds (#255)', async () => {
   const { page, problems } = await app({ kv: RETURNING });
   await pick(page, 'Northwind Remote');
-  await aside(page).getByText(/^Roles · 54$/).waitFor();
+  await aside(page).getByText(/^54 (?:of \d+ )?open roles$/).waitFor();
   const d = await preferences(page);
   await d.getByLabel('Citizenship', { exact: false }).first().fill('United States');
   await d.getByRole('button', { name: 'Save preferences' }).click();
@@ -971,10 +973,10 @@ journey('citizenship: a US citizen has one switch for US-only roles, and it hold
   await d.getByRole('button', { name: 'Close' }).click();
   assert.equal(await whereCtl(page).getByRole('button', { name: /US-only/ }).count(), 1);
   await whereCtl(page).getByRole('button', { name: '+ US-only · 27' }).click();
-  await aside(page).getByText(/^Roles · 81$/).waitFor();
+  await aside(page).getByText(/^81 (?:of \d+ )?open roles$/).waitFor();
   await page.reload();
   await pick(page, 'Northwind Remote');
-  await aside(page).getByText(/^Roles · 81$/).waitFor();
+  await aside(page).getByText(/^81 (?:of \d+ )?open roles$/).waitFor();
   clean(problems);
 });
 
@@ -989,6 +991,8 @@ journey('look ahead: pick a month, open an employer, see what to prepare (#262, 
   await page.getByText('Look ahead · December 2027').waitFor();
   await page.locator('.ahead').getByRole('button', { name: 'Northwind Remote' }).click();
   const prep = aside(page).locator('section[data-sec="prepare"]');
+  assert.equal(await prep.getByText('Learn how they work').isVisible(), false, 'one line until it is opened (#438)');
+  await prep.locator('summary').first().click();
   await prep.getByText('Ideas to prepare').waitFor();
   await prep.getByText('Learn how they work').waitFor();
   assert.equal(await prep.getByRole('button', { name: '✦ Ideas from Claude' }).count(), 0, 'no Claude button without a key');
@@ -1557,6 +1561,7 @@ journey('article summaries and Ideas count in the month’s spend, on desktop an
     let at: Page | Locator = page;
     if (size.width) { await page.locator('[data-co]:visible', { hasText: 'Northwind Remote' }).first().click(); at = page.getByRole('dialog', { name: 'Company profile' }); } else { await pick(page, 'Northwind Remote'); at = aside(page); }
     // Haiku for the summary (50,000 tokens at $0.10 a million), Sonnet for the ideas (at $2).
+    for (const sec of ['news', 'prepare']) await at.locator(`[data-sec="${sec}"] > .fold > summary`).click();
     const sum = at.getByRole('button', { name: '✦ Summary' }).first();
     await sum.click();
     await at.getByText('Summary by Claude · $0.0050').waitFor();
@@ -2107,6 +2112,7 @@ journey('phone: look ahead, résumés and preferences work and fit (#255, #262, 
   await page.locator('.ahead').getByRole('button', { name: 'Northwind Remote' }).waitFor();
   await fits('look ahead');
   await page.locator('.ahead').getByRole('button', { name: 'Northwind Remote' }).click();
+  await page.getByRole('dialog', { name: 'Company profile' }).locator('[data-sec="prepare"] > .fold > summary').click();
   await page.getByText('Ideas to prepare').waitFor();
   await fits('company');
   await page.getByRole('button', { name: 'Customize résumé' }).first().click();
@@ -3182,5 +3188,174 @@ journey('The extension on a Lever form: your own values come after what the form
   await panel.getByText('Not filled · 1').waitFor();
   await panel.getByText('The form takes a place only from its own list: pick it on the page').waitFor();
   await until(async () => /The extension filled 6 boxes on the form; 1 not filled: Current location; 3 left for you; nothing was sent/.test(await row.locator('.qa-log').textContent() ?? ''), 'what the extension did, in the trail');
+  clean(problems);
+});
+
+// ---------- the company panel in one look, and hands-free (#436 to #447) ----------
+journey('the company panel: the roles come first with their number, the Where choice above them, and the rest is one line each (#436 to #439, #441)', async () => {
+  // A layout saved by an older version, with nothing in it but a wider panel.
+  const old = { order: { top: ['demand', 'watch', 'days'], aside: ['profile', 'activity', 'roles', 'news', 'signals', 'prepare', 'evidence'] }, hidden: {}, asideW: 560 };
+  const { page, problems } = await app({ width: 1920, height: 929, kv: { ...RETURNING, layout: old } });
+  await pick(page, 'Northwind');
+  await aside(page).getByText(/^54 of 162 open roles$/).waitFor();
+  const secs = await aside(page).locator(':scope > section').evaluateAll((els) => els.map((e) => e.dataset.sec));
+  assert.deepEqual(secs, ['roles', 'project', 'profile', 'activity', 'news', 'signals', 'prepare', 'evidence', 'note']);
+  const top = async (l: Locator) => (await until(() => l.boundingBox(), 'on the page')).y;
+  assert.ok(await top(aside(page).locator('[data-sec="roles"]')) < 500, 'the roles are on the first screen');
+  assert.ok(await top(whereCtl(page)) < await top(aside(page).locator('.job').first()), 'the Where choice is above the roles');
+  for (const sec of secs.slice(1)) assert.ok((await aside(page).locator(`[data-sec="${sec}"]`).boundingBox())!.height < 50, `${sec} is one line`);
+  // Open one: it stays open for the next company, and folds again.
+  const signals = aside(page).locator('[data-sec="signals"]');
+  assert.match(await signals.locator('.fold-key').innerText(), /^Opened roles in \d+ of \d+ months? read$|^How steadily it hires$/);
+  await signals.locator('summary').first().click();
+  await signals.getByText('Stack fit').waitFor();
+  await pick(page, 'Globex Anywhere');
+  await aside(page).getByRole('heading', { name: 'Globex Anywhere' }).waitFor();
+  await signals.getByText('Stack fit').waitFor();
+  // The private note is its own line, and shows what it says.
+  const note = aside(page).locator('[data-sec="note"]');
+  await note.locator('summary').click();
+  await note.getByRole('textbox', { name: 'Private note' }).fill('Ask Kim');
+  await pick(page, 'Northwind');
+  await pick(page, 'Globex Anywhere');
+  await until(async () => (await note.getByRole('textbox').inputValue()) === 'Ask Kim', 'the note kept');
+  await accessible(page, 'company panel');
+  clean(problems);
+});
+
+journey('tips for the hiring system, with their sources and a copy for an AI (#442)', async () => {
+  const { page, context, problems } = await app({ kv: RETURNING });
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await pick(page, 'Northwind');
+  await aside(page).getByText('Tips for applying through Greenhouse').click();
+  const tips = aside(page).locator('.ats-tips');
+  await tips.getByText(/Put your name and contact details in the text/).waitFor();
+  assert.match(await tips.getByRole('link').first().getAttribute('href') as string, /^https:\/\/support\.greenhouse\.io\//);
+  await tips.getByRole('button', { name: 'Copy the tips for your AI' }).click();
+  await page.getByText('Tips copied.').waitFor();
+  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  assert.match(copied, /goes through Greenhouse/);
+  assert.match(copied, /do not add a skill/);
+  clean(problems);
+});
+
+journey('a project to show them: a plan without AI, and one from the posting with your own key (#443)', async () => {
+  const { page, context, problems } = await app({ kv: { ...RETURNING, settings: { keyMode: 'device', apiKey: 'sk-ant-test-0000' } } });
+  let asked: any = null;
+  await context.route('https://api.anthropic.com/**', async (route) => {
+    const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+    asked = route.request().postDataJSON();
+    const plan = { title: 'A tiny order book', what: 'Shows live prices.', why: 'The posting asks for APIs.', steps: [{ days: '1-2', text: 'Something runs.' }], show: ['A live link'] };
+    return route.fulfill({ status: 200, headers, contentType: 'application/json', body: JSON.stringify({ id: 'm', type: 'message', role: 'assistant', model: asked.model, stop_reason: 'end_turn', usage: { input_tokens: 1000, output_tokens: 100 }, content: [{ type: 'text', text: JSON.stringify(plan) }] }) });
+  });
+  await pick(page, 'Northwind');
+  const sec = aside(page).locator('[data-sec="project"]');
+  await sec.locator('summary').click();
+  await sec.getByText(/Too few of their roles closed lately/).waitFor();
+  assert.equal(asked, null, 'nothing is sent before the button');
+  await sec.getByRole('button', { name: '✦ Plan one with Claude' }).click();
+  await sec.getByText('A tiny order book').waitFor();
+  await sec.getByText('Day 1-2').waitFor();
+  const sent = JSON.parse((asked as any).messages[0].content);
+  assert.equal(sent.company, 'Northwind Remote');
+  assert.ok(sent.posting.length > 20, 'the posting goes with it');
+  clean(problems);
+});
+
+journey('hands-free: numbers on everything, by number and by name, in dialogs too, and nothing risky without a yes (#447)', async () => {
+  const { page, problems } = await app({ kv: RETURNING });
+  await page.locator('button.rn').first().waitFor();
+  await more(page).click();
+  await page.getByRole('button', { name: '🎙 Hands-free' }).click();
+  const box = page.getByRole('textbox', { name: 'Say or type a command' }), told = page.locator('.hf-say');
+  await box.waitFor();
+  /** As a dictation app does it: the words arrive at once, and no Enter. */
+  const speak = async (text: string) => { await box.evaluate((el) => el.focus()); await page.keyboard.insertText(text); await until(async () => (await box.inputValue()) === '', `“${text}” taken`); };
+  await speak('Open Globex Anywhere.');
+  await aside(page).getByRole('heading', { name: 'Globex Anywhere' }).waitFor();
+  await aside(page).locator('.job').first().waitFor();
+  // By number: the one drawn on the Watch button.
+  await until(async () => (await page.locator('.hf-marks b').count()) > 20, 'the numbers');
+  const at = await watchBtn(page).boundingBox() as Box;
+  const number = async () => page.locator('.hf-marks b').evaluateAll((els) => els.map((e) => [parseFloat(e.style.left), parseFloat(e.style.top), e.textContent!] as const)).then((all) => all.find(([x, y]) => Math.abs(x - at.x) < 2 && Math.abs(y - at.y) < 2)?.[2]);
+  await speak(`number ${await until(number, 'a number on Watch')}`);
+  await until(async () => (await watchBtn(page).innerText()) === '★ Watching', 'watching');
+  // Several with one name: says which, and “two” is the second.
+  await speak('read');
+  await told.getByText(/are called “read”: say/).waitFor();
+  await speak('read two');
+  const posting = page.locator('dialog.posting');
+  await posting.waitFor();
+  // The box came along into the dialog, which makes the rest of the page dead.
+  await box.waitFor();
+  await speak('close');
+  await until(async () => !(await posting.isVisible()), 'closed');
+  // A choice from a list.
+  await speak('by open roles');
+  await page.locator('.hf-list li').first().waitFor();
+  await speak('two');
+  await told.getByText(/^Sort rows: /).waitFor();
+  // Into a field, then out of it.
+  await speak('search companies');
+  await told.getByText(/^Writing in/).waitFor();
+  await speak('Northwind');
+  await page.getByText(/^Showing 1 of/).or(page.getByText(/^Showing 1 compan/)).first().waitFor();
+  await speak('done');
+  // What takes something away waits for a yes.
+  await speak('clear all');
+  await told.getByText(/Say yes or no/).waitFor();
+  await speak('no');
+  await told.getByText('Not pressed.').waitFor();
+  await accessible(page, 'hands-free');
+  await page.keyboard.insertText('stop'); // the box goes with it
+  await until(async () => (await page.locator('.hf').count()) === 0, 'off');
+  clean(problems);
+});
+
+journey('hands-free listens only where speech becomes text on this computer (#447)', async () => {
+  const { page, problems } = await app({ kv: RETURNING });
+  const fake = (can: string) => page.evaluate((answer) => {
+    const w = window as any;
+    w.SpeechRecognition = class { static available = async () => answer; static install = async () => false; get processLocally() { return this.local; } set processLocally(v) { this.local = v; } local = false; start() { w.started = { local: this.local }; w.ear = this; } abort() {} };
+  }, can);
+  await fake('unavailable');
+  const open = async () => { await more(page).click(); await page.getByRole('button', { name: '🎙 Hands-free' }).click(); };
+  await open();
+  await page.getByRole('button', { name: 'Listen', exact: true }).click();
+  await page.locator('.hf-say').getByText(/cannot turn speech into text on your computer/).waitFor();
+  assert.equal(await page.evaluate(() => (window as any).started), undefined, 'it does not fall back to sending sound away');
+  await page.getByRole('button', { name: 'Turn off' }).click();
+  await fake('available');
+  await open();
+  await page.getByRole('button', { name: 'Listen', exact: true }).click();
+  await page.getByRole('button', { name: '● Listening' }).waitFor();
+  assert.deepEqual(await page.evaluate(() => (window as any).started), { local: true });
+  await page.evaluate(() => { const r: any = [{ transcript: ' opportunities' }]; r.isFinal = true; (window as any).ear.onresult({ resultIndex: 0, results: [r] }); });
+  await page.locator('button.area[aria-current="page"]', { hasText: 'Opportunities' }).waitFor();
+  clean(problems);
+});
+
+journey('phone: roles first and the rest folded, and hands-free works there (#439, #447)', async () => {
+  const { page, problems } = await app({ width: 390, height: 844, hash: '#northwind', kv: RETURNING });
+  const at = page.getByRole('dialog', { name: 'Company profile' });
+  await at.getByRole('heading', { name: '54 of 162 open roles' }).waitFor();
+  assert.ok((await at.locator('[data-sec="roles"]').boundingBox())!.y < 560, 'on the first screen');
+  assert.equal(await at.getByText('Technology', { exact: true }).isVisible(), false);
+  if (shots) await page.screenshot({ path: path.join(shots, 'phone-company.png') });
+  await usable(page, problems, 'phone company');
+  await page.goBack().catch(() => {});
+  await page.goto(`${fx.base}/`);
+  await page.getByRole('button', { name: 'Settings and profile' }).click();
+  await page.getByRole('button', { name: 'Hands-free: use it with your voice' }).click();
+  const box = page.getByRole('textbox', { name: 'Say or type a command' });
+  await box.waitFor();
+  await until(async () => (await page.locator('.hf-marks b').count()) > 10, 'the numbers');
+  await box.fill('open northwind remote');
+  await box.press('Enter');
+  await at.getByRole('heading', { name: 'Northwind Remote' }).waitFor();
+  const n = () => page.locator('.hf-marks b').count();
+  await until(async () => (await n()) > 5, 'its own numbers');
+  if (shots) { await page.waitForTimeout(700); await page.screenshot({ path: path.join(shots, 'phone-hands.png') }); }
   clean(problems);
 });

@@ -86,6 +86,14 @@ function yearBars(y: HiringYear, months: string[], at = -1) {
       h('i', { style: { height: `${m.n ? Math.max(8, m.n / max * 100) : 2}%` } }), h('b', null, MONTHS[+months[m.i].slice(5, 7) - 1][0]))));
 }
 
+/** When they hire, in one line (#438). */
+export function hiringKey(c: Months, companies: Months[], pulse: Pick<Pulse, 'months'>): string {
+  const y = yearOf(c, usualShares(companies));
+  if (!y) return 'Too few dated roles to say when';
+  const names = y.busy.slice(0, 2).map((m) => MONTHS[+pulse.months[m.i].slice(5, 7) - 1]);
+  return names.length ? `Busiest in ${names.join(' and ')}` : 'No busier month than others';
+}
+
 /** "When they hire", for the company panel (#263). Null when there is no history to speak of. */
 export function whenTheyHire(c: Months, companies: Months[], pulse: Pick<Pulse, 'months'>) {
   const y = yearOf(c, usualShares(companies));

@@ -4,7 +4,7 @@ import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { PROVIDERS, CONNECT, modelFor, priceOf } from '../../web/llm/providers.ts';
 import { compatClient, strictSchema, toChat, toRequest, misfit, ProviderError } from '../../web/llm/openai-compat.ts';
-import { useProvider, makeClient, checkWorldwide, scoreFit, prepareIdeas, tailorResume, customizeResume, readPdf, testKey, estimate, cost, describeError, HAIKU, SONNET } from '../../web/claude.ts';
+import { useProvider, makeClient, checkWorldwide, scoreFit, prepareIdeas, suggestProject, tailorResume, customizeResume, readPdf, testKey, estimate, cost, describeError, HAIKU, SONNET } from '../../web/claude.ts';
 import { CSP } from '../src/server.ts';
 import type { ProviderConfig } from '../../web/llm/providers.ts';
 
@@ -44,6 +44,10 @@ test('scoring, ideas, résumé lines and the whole résumé work too', async () 
   const fit = await scoreFit(fake([reply(said({ results: [{ id: 7, score: 140, verdict: 'apply', summary: 's', strengths: [], gaps: [] }] }))]).client, { about: '', stack: [] } as any, [posting]);
   assert.equal(fit.fits.get(7)!.score, 100);
   assert.equal((await prepareIdeas(fake([reply(said({ ideas: [{ title: 'a', text: 'b' }] }))]).client, { about: '', stack: [] } as any, {} as any)).ideas.length, 1);
+  const plan = { title: 'A', what: 'b', why: 'c', steps: [{ days: '1-2', text: 'd' }], show: ['e'] }, one = fake([reply(said(plan))]);
+  const { usd, ...got } = await suggestProject(one.client, { about: '', stack: [] } as any, { company: 'Acme', role: 'Dev', posting: 'x'.repeat(30_000), stack: [], news: [], days: 5 });
+  assert.deepEqual(got, plan);
+  assert.ok(usd > 0 && JSON.stringify(one.sent[0].body.messages[1]).length < 21_000, 'a very long posting is cut');
   assert.deepEqual((await tailorResume(fake([reply(said({ suggestions: [], missing: ['Go'] }))]).client, { posting: '', resume: '' })).missing, ['Go']);
   const { client, sent } = fake([reply(said({ name: 'N', headline: '', contact: [], summary: '', experience: [], skills: [], education: [], other: [], missing: [], conflicts: [] }))]);
   assert.equal((await customizeResume(client, { posting: 'p', resumes: [] })).resume.name, 'N');
