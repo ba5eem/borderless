@@ -2424,7 +2424,8 @@ journey('the company panel: where it hires is one line with the rest behind it (
   const ev = aside(page).locator('.evb');
   await ev.locator('summary').waitFor();
   assert.equal(await ev.getByText('Each role below says for itself').isVisible(), false);
-  assert.ok((await ev.boundingBox())!.height < 32, 'one line');
+  const box = await until(() => ev.boundingBox(), 'the line on screen'); // the panel is redrawn as its roles arrive
+  assert.ok(box.height < 32, 'one line');
   if (shots) await page.screenshot({ path: path.join(shots, 'panel.png') });
   await ev.locator('summary').click();
   await ev.getByText('Each role below says for itself').waitFor();
