@@ -10,6 +10,7 @@
 
 import { h, fmtDay, num } from './dom.ts';
 import * as store from './store.ts';
+import { repeat } from './build.ts';
 import { sourceInfo } from './sources.ts';
 import { freshClass, ageText, factChips, jobActions, appliedBefore, isRemoteRole, isOldNews } from './jobui.ts';
 import { reachKind, whereShows } from './filters.ts';
@@ -69,7 +70,6 @@ interface NewJobsState {
   postings: NewRole[];
   recent: NewRole[];
   extra: NewRole[];
-  timer: ReturnType<typeof setInterval> | null;
   showOffice: boolean;
   showReported: boolean;
 }
@@ -85,7 +85,7 @@ const POLL_MS = 5 * 60_000;
 export function createNewJobs({ busy = () => false, companyName, selectCompany, isWatched, openPosting, tracker, profile = () => null, labelOf = () => null, updateProfile = null, onChange = () => {} }: NewJobsContext) {
   // mark: reviewed up to here. postings: loaded, unreviewed, after mark up to `through`.
   // more: unread roles after `through` not loaded yet. latest: the newest mark the server gave.
-  const N: NewJobsState = { mark: null, legacy: null, through: null, latest: null, more: 0, postings: [], recent: [], extra: [], timer: null, showOffice: false, showReported: false };
+  const N: NewJobsState = { mark: null, legacy: null, through: null, latest: null, more: 0, postings: [], recent: [], extra: [], showOffice: false, showReported: false };
   const dialog = h('dialog', { class: 'settings newjobs', 'aria-label': 'New jobs' });
   const button = h('button', { class: 'sg sm newjobs-btn', type: 'button', title: 'New roles since you last looked, and the ones from earlier this week', onclick: () => show() });
 
@@ -214,12 +214,13 @@ export function createNewJobs({ busy = () => false, companyName, selectCompany, 
   // remote; and the Where filter, worldwide first (where.ts), as on every other list.
   const whereJob = (p: NewRole) => ({ label: p.source ? null : labelOf(p.id!), location: p.location, workplace: p.workplace, limit: p.facts?.limit ?? null });
   const limitedOut = (p: NewRole) => !whereShows(reachKind(whereJob(p), profile()), profile());
-  const reportedOut = (p: NewRole) => !N.showReported && tracker.isHidden(job(p));
+  const hiddenHere = (p: NewRole) => tracker.isHidden({ ...job(p), companies: p.companies });
+  const reportedOut = (p: NewRole) => !N.showReported && hiddenHere(p);
   const officeOut = (p: NewRole) => !N.showOffice && !isRemoteRole(p);
   const visible = (p: NewRole) => !reportedOut(p) && !officeOut(p) && !limitedOut(p);
   // Arrivals, loaded or not. Roles you reported or hid yourself are not counted (#140), nor
   // loaded roles the Where filter or the office rule hides: the button counts what you would see.
-  const counted = (p: NewRole) => !tracker.isHidden(job(p)) && !limitedOut(p) && !officeOut(p);
+  const counted = (p: NewRole) => !hiddenHere(p) && !limitedOut(p) && !officeOut(p);
   const count = () => N.postings.filter(counted).length + N.more + N.extra.filter(counted).length;
 
   function renderButton() {
@@ -261,12 +262,12 @@ export function createNewJobs({ busy = () => false, companyName, selectCompany, 
   /** Roles found on other job boards that may still be kept, newest find first, for Opportunities (#305). */
   const found = () => {
     const by = new Map([...N.extra, ...N.recent].filter((p) => p.source && store.notExpired(p)).map((p) => [keyOf(p), p]));
-    return [...by.values()].filter((p) => !tracker.isHidden(job(p)));
+    return [...by.values()].filter((p) => !hiddenHere(p));
   };
 
   function section(title: string | null, list: NewRole[]) {
     const shown = list.filter(visible);
-    const reported = list.filter((p) => tracker.isHidden(job(p))).length;
+    const reported = list.filter((p) => hiddenHere(p)).length;
     const office = list.filter((p) => !reportedOut(p) && officeOut(p)).length;
     const where = whereTally(profile());
     list.filter((p) => !reportedOut(p) && !officeOut(p)).forEach((p) => where.keep(whereJob(p)));
@@ -315,7 +316,7 @@ export function createNewJobs({ busy = () => false, companyName, selectCompany, 
     await pruneExpired();
     renderButton();
     await check();
-    N.timer = setInterval(() => { pruneExpired(); if (document.visibilityState === 'visible') check(); }, POLL_MS);
+    repeat(() => { pruneExpired(); if (document.visibilityState === 'visible') check(); }, POLL_MS);
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
   }
 

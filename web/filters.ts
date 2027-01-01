@@ -97,7 +97,7 @@ export function passesCodeFilter(p: PlacedJob & { title: string }, profile: Some
   if (unsuited(p.title, profile)) return false;
   if (p.workplace === 'onsite' || p.workplace === 'hybrid') return false;
   const loc = norm(p.location);
-  if (/\b(on-?site|in[- ]office|hybrid)\b/.test(loc)) return false;
+  if (/\b(on-?site|in[- ]office|in[- ]person|hybrid)\b/.test(loc)) return false;
   return true;
 }
 
@@ -236,7 +236,7 @@ const GLOBAL_TEAM = /\b(?:any ?where\s+(?:in|within)|(?:global(?:ly)?|internatio
  */
 export function textLabel(p: PlacedJob): WorldwideLabel {
   const loc = (p.location ?? '').trim();
-  if (p.workplace === 'onsite' || p.workplace === 'hybrid' || /\b(on-?site|in[- ]office|hybrid)\b/i.test(loc)) return { scope: 'onsite_or_hybrid', regions: [], src: 'text' };
+  if (p.workplace === 'onsite' || p.workplace === 'hybrid' || /\b(on-?site|in[- ]office|in[- ]person|hybrid)\b/i.test(loc)) return { scope: 'onsite_or_hybrid', regions: [], src: 'text' };
   // "Anywhere except the US" is not open to someone in the US: an exclusion keeps the whole line
   // as one place, so reachKind and eligibility read both sides of it.
   const excludes = EXCLUDE_SPLIT.test(loc);

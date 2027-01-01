@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { webBuild } from '../src/server.ts';
-import { safeToReload } from '../../web/build.ts';
+import { repeat, safeToReload } from '../../web/build.ts';
 
 test('the build id changes with any script, stylesheet or page in web/, and only with those', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bl-build-'));
@@ -37,4 +37,17 @@ test('a reload waits while a dialog is open or a field is being typed in', () =>
   assert.equal(safeToReload(doc(false, 'TEXTAREA')), false);
   assert.equal(safeToReload(doc(false, 'DIV', true)), false);
   assert.equal(safeToReload(doc(false, 'BUTTON')), true);
+});
+
+test('open tabs do not ask the server in step: each wait is up to a fifth shorter or longer (#347)', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const at = [0, 1, 0.5];
+  let n = 0;
+  const stop = repeat(() => n++, 1000, () => at.shift() ?? 0.5);
+  t.mock.timers.tick(799); assert.equal(n, 0);
+  t.mock.timers.tick(1); assert.equal(n, 1);
+  t.mock.timers.tick(1199); assert.equal(n, 1);
+  t.mock.timers.tick(2); assert.equal(n, 2);
+  stop();
+  t.mock.timers.tick(5000); assert.equal(n, 2);
 });
