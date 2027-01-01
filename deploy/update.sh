@@ -36,6 +36,11 @@ for key in ADMIN_EMAIL MAIL_FROM RESEND_API_KEY; do
 done
 # Bad listings reported from the app become GitHub issues (deploy/README.md). Optional.
 grep -q "^GITHUB_TOKEN=" "$ENV_FILE" || echo "GITHUB_TOKEN=" >> "$ENV_FILE"
+# The address people reach the site at, for the pictures in those issues (#343): the domain Caddy serves.
+if ! grep -q "^SITE_URL=" "$ENV_FILE" && [ -f /etc/caddy/Caddyfile ]; then
+  domain="$(sed -nE 's/^([A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+) \{$/\1/p' /etc/caddy/Caddyfile | head -n 1)"
+  [ -z "$domain" ] || echo "SITE_URL=https://$domain" >> "$ENV_FILE"
+fi
 # Culture links, news feeds and headquarters: rewritten weekly by `cli.js enrich`, so kept
 # outside the git checkout like job_boards.json. Seeded from the repo once.
 DATA_DIR=/var/lib/borderless

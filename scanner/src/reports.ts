@@ -4,6 +4,7 @@
 //
 //   GITHUB_TOKEN   a fine-grained token with Issues: read and write on the repository
 //   GITHUB_REPO    owner/name (default ba5eem/borderless)
+//   SITE_URL       this site's address, for the pictures in an issue
 //
 // Without a token nothing is filed and the app offers a pre-filled GitHub issue link instead.
 // What the issue says about a tracked posting comes from the database, not from the browser:
@@ -118,6 +119,14 @@ const codeSpan = (v: unknown, n = 120) => {
   return t ? `\`${t}\`` : '';
 };
 const whole = (v: unknown) => (Number.isFinite(+(v as number)) ? Math.round(+(v as number)) : 0);
+/**
+ * What someone typed, as GitHub should show it (#343). The issue is filed under the server's own name, so the
+ * text may not call people (@name), fetch a picture, hide a link behind other words or hold HTML: it is
+ * shown as it was written. A zero-width space does it, in code too; lists, code and plain links still work.
+ */
+export const plainly = (text: string) => text
+  .replace(/(?<![a-z0-9]|(?<=^|[\s(*~_])https?:\/\/[\w.-]+\.[a-z]{2,}\/[^\s<]*)@(?=\w)|(?<=!)(?=\[)|(?<=<)(?=[a-z/!?])|(?<=\])(?=[(:[])|(?<=&)(?=#|commat)/gi, (at) => `${at}\u200b`);
+
 /** What the app says about the page an issue was written on. It comes from a browser, so no value is trusted. */
 interface PageContext {
   items?: { kind?: unknown; type?: unknown; label?: unknown; contains?: unknown; selector?: unknown; section?: unknown; shadow?: unknown; note?: unknown; picture?: unknown; rect?: { x?: unknown; y?: unknown; w?: unknown; h?: unknown } }[];
@@ -146,7 +155,7 @@ export function contextText(c: PageContext | null | undefined, urls: string[] = 
       x.shadow ? 'inside the phone layout (shadow DOM)' : '',
     ].filter(Boolean);
     if (facts.length) out.push(`- ${facts.join(' · ')}`);
-    const note = clip(x.note, 300).replace(/[<>]/g, '');
+    const note = plainly(clip(x.note, 300).replace(/[<>]/g, ''));
     if (note) out.push(`- Note: ${note}`);
     const url = Number.isInteger(x.picture) ? urls[x.picture as number] : null;
     if (url) out.push('', `![Picture of pick ${i + 1}](${url})`);
@@ -165,6 +174,8 @@ export function contextText(c: PageContext | null | undefined, urls: string[] = 
 // ---------- pictures (#287) ----------
 export const MAX_PICTURES = 4, MAX_PICTURE = 1024 * 1024;
 const KEEP_PICTURES = 1000; // the oldest go first, so the table cannot grow without end
+const SHOWN = 32; // kept in memory, so at most 32 MB
+const LOCAL = /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/;
 const MAGIC: Record<string, (b: Buffer) => boolean> = {
   'image/webp': (b) => b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP',
   'image/jpeg': (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff,
@@ -196,7 +207,7 @@ export function feedbackIssue(input: JsonBody, urls: string[] = []): GithubIssue
   const page = clip(input.page, 200).replace(/[`<>]/g, '');
   const ctx = contextText((input.context as PageContext | null | undefined) ?? (urls.length ? {} : null), urls);
   const body = [
-    text || '_No description._',
+    plainly(text) || '_No description._',
     ...(ctx ? ['', ctx] : []),
     '',
     '---',
@@ -224,6 +235,7 @@ interface GithubAnswer { number?: number; html_url: string; message?: string }
 export interface Filed { issue: IssueRef; already: boolean }
 
 export function createReports(db: Queryable, { token = process.env.GITHUB_TOKEN, repo = process.env.GITHUB_REPO || DEFAULT_REPO, site = process.env.SITE_URL || '', fetchFn = fetch, log = console.error, waitMs = 20_000, pollMs = 250, staleMs = 60_000 }: ReportsOptions = {}) {
+  const shown = new Map<string, Picture>();
   const configured = !!token && REPO_RE.test(repo);
   const headers = { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28', 'user-agent': 'borderless-reports' };
 
@@ -369,8 +381,10 @@ export function createReports(db: Queryable, { token = process.env.GITHUB_TOKEN,
     feedbackIssue(input); // refuses a bad title or text before anything is kept
     const pictures = readPictures(input.pictures);
     if (!configured) throw new Unavailable('Filing issues is not set up on this server');
-    // The address people reach this server at, for the pictures in the issue.
-    const base = (site || origin).replace(/\/+$/, '');
+    // The address people reach this server at, for the pictures in the issue: from the settings, because what
+    // the request says could be another site (#343). Someone trying it on their own computer needs none.
+    const base = (site || (LOCAL.test(origin) ? origin : '')).replace(/\/+$/, '');
+    if (pictures.length && !base) throw new Unavailable('This server cannot show pictures in an issue yet (SITE_URL is not set). Send it without pictures.');
     const ids = pictures.map(() => randomBytes(16).toString('hex'));
     try {
       for (const [i, p] of pictures.entries()) await db.query('INSERT INTO issue_pictures (id, type, data) VALUES ($1, $2, $3)', [ids[i], p.type, p.data]);
@@ -388,7 +402,16 @@ export function createReports(db: Queryable, { token = process.env.GITHUB_TOKEN,
   /** One picture, or null. Public, as the issue is. */
   async function picture(id: string): Promise<Picture | null> {
     if (!PICTURE_ID.test(id)) return null;
-    return (await db.query<Picture>('SELECT type, data FROM issue_pictures WHERE id = $1', [id])).rows[0] ?? null;
+    // A picture never changes, so the last ones asked for are kept in memory (#346).
+    let pic = shown.get(id) ?? null;
+    if (pic) shown.delete(id);
+    else {
+      pic = (await db.query<Picture>('SELECT type, data FROM issue_pictures WHERE id = $1', [id])).rows[0] ?? null;
+      if (!pic) return null;
+    }
+    shown.set(id, pic);
+    if (shown.size > SHOWN) shown.delete(shown.keys().next().value!);
+    return pic;
   }
 
   async function file(issue: GithubIssue): Promise<{ issue: IssueRef }> {
