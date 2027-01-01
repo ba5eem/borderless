@@ -26,7 +26,7 @@ import type { Company, Day, Job, JobRecord, Outcome, TrackerData } from './types
 
 export type Stage = 'saved' | 'preparing' | 'submitted';
 /** One role in a list: its fullest record, and the others that are the same role. */
-export interface AppItem { r: JobRecord; also: JobRecord[] }
+export interface AppItem { r: JobRecord; also: JobRecord[]; /** When it was applied to or saved, and its place among all records, for sorting. */ t?: string; i?: number }
 export type AppLists = Record<Stage | 'due', AppItem[]>;
 export interface ApplicationsOptions {
   tracker: Tracker;
@@ -38,6 +38,9 @@ export interface ApplicationsOptions {
   docs?: Documents | null;
   openWork?: ((job: Job) => void) | null;
   openPrep?: ((job: Job) => void) | null;
+  openCover?: ((job: Job) => void) | null;
+  /** Today, this week and this month beside your goals (#339): goals.ts. */
+  goals?: { el: HTMLElement; draw(): void } | null;
   companies?: () => Pick<Company, 'id' | 'name'>[];
 }
 export type Applications = ReturnType<typeof createApplications>;
@@ -63,14 +66,37 @@ export const followUpDue = (r: Pick<JobRecord, 'followUp'> | null | undefined, t
 /** How the lists can be sorted (#306). */
 export const APP_SORTS: [key: string, label: string][] = [['new', 'Newest first'], ['old', 'Oldest first'], ['active', 'Latest news first'], ['company', 'Company, A to Z']];
 /**
- * The list in that order. The day is when you applied, or saved it; one with no date goes last
- * either way, and of two on the same day the one entered later counts as newer.
+ * When each record was applied to, saved or opened, for putting them in order (#337), in the order
+ * they were entered. An application typed in by hand gives only the day, kept as noon; typed in on
+ * that same day, it counts from when it was typed in. For one from before that was written down,
+ * that is no earlier than the record entered just before it. Pure.
  */
-export function sorted<I extends { r: JobRecord }>(list: I[], by = 'new', coName = (r: JobRecord) => r.companyName ?? r.company ?? ''): I[] {
-  const day = (r: JobRecord) => String(r.appliedAt === 'unknown' ? '' : r.appliedAt ?? r.savedAt ?? r.opened ?? '');
-  const news = (r: JobRecord) => eventsOf(r).map((e) => e.at ?? '').concat(day(r)).sort().at(-1)!;
+export function orderOf(jobs: TrackerData['jobs'] | undefined): Map<string, { t: string; i: number }> {
+  const out = new Map<string, { t: string; i: number }>();
+  let latest = '';
+  for (const [i, r] of Object.values(jobs ?? {}).entries()) {
+    let t = String(r.appliedAt === 'unknown' ? '' : r.appliedAt ?? r.savedAt ?? r.opened ?? '');
+    const entered = r.addedAt ?? (r.source === MANUAL ? latest : r.opened ?? r.savedAt ?? '');
+    if (r.source === MANUAL && t) {
+      const day = localDay(t);
+      if (entered && localDay(entered) === day) t = entered;
+      else if (!r.addedAt) t = new Date(`${day}T00:00:00`).toISOString(); // entered before anything else that day
+    }
+    if (entered > latest) latest = entered;
+    out.set(r.key, { t, i });
+  }
+  return out;
+}
+/**
+ * The list in that order. The time is when you applied, or saved it; one with no date goes last
+ * either way, and of two at the same time the one entered later counts as newer. The list may be
+ * in any order to begin with: each item brings its time and place (workspace), else its index.
+ */
+export function sorted<I extends { r: JobRecord; t?: string; i?: number }>(list: I[], by = 'new', coName = (r: JobRecord) => r.companyName ?? r.company ?? ''): I[] {
+  const day = ({ r, t }: I) => t ?? String(r.appliedAt === 'unknown' ? '' : r.appliedAt ?? r.savedAt ?? r.opened ?? '');
+  const news = (x: I) => eventsOf(x.r).filter((e) => e.type !== 'submitted').map((e) => e.at ?? '').concat(day(x)).sort().at(-1)!;
   const of = by === 'active' ? news : day;
-  const x = list.map((item, i) => ({ item, i, t: of(item.r) }));
+  const x = list.map((item, i) => ({ item, i: item.i ?? i, t: of(item) }));
   if (by === 'company') x.sort((a, b) => coName(a.item.r).localeCompare(coName(b.item.r)) || b.t.localeCompare(a.t) || b.i - a.i);
   else { const s = by === 'old' ? 1 : -1; x.sort((a, b) => (!a.t as unknown as number) - (!b.t as unknown as number) || s * a.t.localeCompare(b.t) || s * (a.i - b.i)); }
   return x.map((y) => y.item);
@@ -79,10 +105,10 @@ export function sorted<I extends { r: JobRecord }>(list: I[], by = 'new', coName
 /** The workspace's lists from the tracker data: one entry per role (#154), the fullest record first. */
 export function workspace(T: Partial<TrackerData>, today = localDay()): AppLists {
   const recs = Object.values(T.jobs ?? {}).filter((r) => stageOf(r) || r.followUp);
-  const L: AppLists = { saved: [], preparing: [], submitted: [], due: [] };
+  const L: AppLists = { saved: [], preparing: [], submitted: [], due: [] }, order = orderOf(T.jobs);
   for (const g of sameRoles(recs)) {
     const r = g[0], st = stageOf(r);
-    const item = { r, also: g.slice(1) };
+    const item = { r, also: g.slice(1), ...order.get(r.key) };
     if (st) L[st].push(item);
     if (g.some((x) => followUpDue(x, today))) L.due.push(item);
   }
@@ -97,7 +123,7 @@ export function pendingAsks(T: Partial<TrackerData>, now = Date.now()) {
     .sort((a, b) => b.askAt!.localeCompare(a.askAt!));
 }
 
-export function createApplications({ tracker, companyName = (id) => id, selectCompany = () => {}, openPosting = null, openView = null, docs = null, openWork = null, openPrep = null, companies = () => [] }: ApplicationsOptions) {
+export function createApplications({ tracker, companyName = (id) => id, selectCompany = () => {}, openPosting = null, openView = null, docs = null, openWork = null, openPrep = null, openCover = null, goals = null, companies = () => [] }: ApplicationsOptions) {
   const Q: { tab: string; showClosed: boolean; drawn: boolean; record: { kind: string | null; more: boolean } } = { tab: 'saved', showClosed: true, drawn: false, record: { kind: null, more: false } };
   let A: { remindedDay: Day | null; sort?: string } = { remindedDay: null };
   let undo: { key: string; snapshot: JobRecord; title: string } | null = null; // { key, snapshot, title } after "Yes, I applied" from the note
@@ -204,7 +230,8 @@ export function createApplications({ tracker, companyName = (id) => id, selectCo
         also.length ? h('span', { title: 'The same role, opened from another list or source: shown once' }, ` · also tracked ${also.length === 1 ? 'once more' : `${also.length} more times`}`) : null),
       h('div', { class: 'jbs' }, jobActions(jobOf(r), { tracker, openPosting, onChange: () => {} })),
       docs || openWork ? h('div', { class: 'docrow' }, openWork ? h('button', { class: 'jb', type: 'button', title: 'The posting beside your résumé: compare, edit and save a version for this role', onclick: () => openWork(jobOf(r)) }, '✎ Work on it') : null,
-        openPrep && cur !== 'rejected' ? h('button', { class: 'jb' + (cur === 'interview' ? ' on' : ''), type: 'button', title: 'What to say, what they may probe, what to ask and what to review, with your own AI key', onclick: () => openPrep(jobOf(r)) }, '✦ Interview prep') : null, docs?.pickers(r)) : null,
+        openPrep && cur !== 'rejected' ? h('button', { class: 'jb' + (cur === 'interview' ? ' on' : ''), type: 'button', title: 'What to say, what they may probe, what to ask and what to review, with your own AI key', onclick: () => openPrep(jobOf(r)) }, '✦ Interview prep') : null,
+        openCover && cur !== 'rejected' ? h('button', { class: 'jb', type: 'button', title: 'A letter for this role from your résumés and earlier letters, to change by hand and download', onclick: () => openCover(jobOf(r)) }, '✦ Cover letter') : null, docs?.pickers(r)) : null,
       st === 'submitted' || r.followUp ? followUpCtl(r) : null,
       h('details', { class: 'more', open: !!r.note || null }, h('summary', null, r.note ? 'Note and history' : 'Add a note · history'), note, history(r)));
   }
@@ -228,11 +255,15 @@ export function createApplications({ tracker, companyName = (id) => id, selectCo
     // The lines grow once, when you open the tab, not on every change behind it.
     const grow = timeline && !Q.drawn;
     Q.drawn = timeline;
-    el.replaceChildren(...[
-      h('div', { class: 'segs apps-tabs', role: 'tablist', 'aria-label': 'Applications' }, tabs.map(([k, l]) => h('button', { class: 'sg sm' + (Q.tab === k ? ' on' : '') + (k === 'due' && L.due.length ? ' due' : ''), type: 'button', role: 'tab', 'aria-selected': String(Q.tab === k),
+    goals?.draw();
+    if (goals && goals.el.parentElement !== el) el.prepend(goals.el);
+    // It stays in place, so that a goal you are typing is not lost when the list changes.
+    while (el.lastChild && el.lastChild !== goals?.el) el.lastChild.remove();
+    el.append(...[
+      h('div', { class: 'segs apps-tabs' }, h('div', { class: 'tabl', role: 'tablist', 'aria-label': 'Applications' }, tabs.map(([k, l]) => h('button', { class: 'sg sm' + (Q.tab === k ? ' on' : '') + (k === 'due' && L.due.length ? ' due' : ''), type: 'button', role: 'tab', 'aria-selected': String(Q.tab === k),
         onclick: () => { Q.tab = k; render(); } }, l, h('span', { class: 'n' }, ` ${L[k].length}`))),
         h('button', { class: 'sg sm' + (timeline ? ' on' : ''), type: 'button', role: 'tab', 'aria-selected': String(timeline), title: 'A line for each application, from the day you applied to what came back', onclick: () => { Q.tab = 'timeline'; render(); } }, 'Timeline'),
-        docs ? h('button', { class: 'sg sm' + (Q.tab === 'works' ? ' on' : ''), type: 'button', role: 'tab', 'aria-selected': String(Q.tab === 'works'), title: 'The lines of the résumés you sent, with the interviews and rejections that followed', onclick: () => { Q.tab = 'works'; render(); } }, 'What works') : null,
+        docs ? h('button', { class: 'sg sm' + (Q.tab === 'works' ? ' on' : ''), type: 'button', role: 'tab', 'aria-selected': String(Q.tab === 'works'), title: 'The lines of the résumés you sent, with the interviews and rejections that followed', onclick: () => { Q.tab = 'works'; render(); } }, 'What works') : null),
         h('button', { class: 'sg sm add-btn', type: 'button', title: 'Enter a job you applied to outside Borderless, so its history is here too', onclick: () => addForm() }, '+ Add an application')),
       canSort ? h('label', { class: 'apps-sort mut' }, 'Sort ', h('select', { class: 'se sm', 'aria-label': 'Sort applications', onchange: (e: Event & { target: HTMLSelectElement }) => { A.sort = e.target.value; saveA(); render(); } }, APP_SORTS.map(([k, t]) => h('option', { value: k, selected: k === (A.sort ?? 'new') }, t)))) : null,
       closed ? h('p', { class: 'mut apps-note' }, `${closed} marked not a fit. They stay in your records. `, h('button', { class: 'lk', type: 'button', onclick: () => { Q.showClosed = !Q.showClosed; render(); } }, Q.showClosed ? 'Hide them' : 'Show them')) : null,

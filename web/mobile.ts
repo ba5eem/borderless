@@ -52,6 +52,8 @@ export interface MobileContext {
   isHidden?: (job: Job) => boolean;
   unhide: (job: Job) => void;
   intel?: Intel | null;
+  /** The note that you met this hiring system at another employer before (#330). */
+  sharedHiring?: (company: string) => HTMLElement | null;
   searches?: { menu: HTMLElement } | null;
   prefs?: { open: (opts?: { back?: BackTo }) => unknown } | null;
   opps?: { view: () => HTMLElement } | null;
@@ -372,7 +374,7 @@ export async function startMobile(ctx: MobileContext) {
   }
   const foot = () => h('footer', { class: 'foot' }, h('span', null, 'Free · No tracking · Open source'), h('a', { href: '/features' }, 'Features'), h('a', { href: '/about' }, 'About'), h('a', { href: '/privacy' }, 'Privacy'),
     h('a', { href: 'https://github.com/ba5eem/borderless', target: '_blank', rel: 'noopener noreferrer' }, 'Source'),
-    h('span', { class: 'ver', title: `Released ${RELEASED}` }, `v${VERSION}`));
+    h('a', { class: 'ver', href: '/changelog', title: `Released ${RELEASED}. See what is new.` }, `v${VERSION}`));
 
   // ---------- DISCOVER: the employer list ----------
   // Search, filters and compact rows come first, so two employers or more show before any
@@ -383,7 +385,7 @@ export async function startMobile(ctx: MobileContext) {
       SORTS.map(([v, t]) => h('option', { value: v, selected: S.sort === v }, 'Sort: ' + t))));
     const chartsBtn = h('button', { class: 'fbtn charts', type: 'button', 'aria-expanded': String(U.charts), 'aria-controls': 'mcharts', onclick: () => { U.charts = !U.charts; update(); } }, icon('pulse'), 'Charts');
     const bar = h('header', { class: 'bar flow' },
-      h('div', { class: 'row' }, h('h1', { class: 'brand' }, 'BORDERLESS ', h('span', null, 'PULSE')), h('span', { class: 'm cnt' }, `${L.length}`), h('span', { class: 'grow' }),
+      h('div', { class: 'row' }, h('h1', { class: 'brand' }, h('a', { href: '/', onclick: (e: MouseEvent) => { if (e.ctrlKey || e.metaKey) return; e.preventDefault(); U.ahead = false; update(); window.scrollTo(0, 0); } }, 'BORDERLESS ', h('span', null, 'PULSE'))), h('span', { class: 'm cnt' }, `${L.length}`), h('span', { class: 'grow' }),
         ctx.newJobs ? slotted('newjobs', ctx.newJobs.button) : null,
         ctx.explain ? h('button', { class: 'ib helpmode-btn', type: 'button', 'aria-label': 'Explain a chart: tap, then tap any chart', onclick: () => ctx.explain!() }, icon('help'))
           : ctx.help ? h('button', { class: 'ib', type: 'button', 'aria-label': 'Help', onclick: () => ctx.help!() }, icon('help')) : null,
@@ -623,7 +625,7 @@ export async function startMobile(ctx: MobileContext) {
   function intelView(): View {
     return h('div', { class: 'view' }, h('header', { class: 'bar' }, h('div', { class: 'row' }, h('h1', { class: 'ttl' }, 'Intelligence'), h('span', { class: 'grow' }),
       h('span', { class: 'asof' }, fmtDay(P().asOf)))),
-    ctx.intel ? ctx.intel.mobile({ tabs: ['compare', 'trends', 'skills'], tab: U.intel as IntelView, onTab: (k) => { U.intel = k; prefs.pick.intelligence = k; savePrefs(prefs); } }) : null);
+    ctx.intel ? ctx.intel.mobile({ tabs: ['compare', 'trends', 'skills', 'platforms', 'profile'], tab: U.intel as IntelView, onTab: (k) => { U.intel = k; prefs.pick.intelligence = k; savePrefs(prefs); } }) : null);
   }
 
   // ---------- COMPANY PROFILE ----------
@@ -650,6 +652,7 @@ export async function startMobile(ctx: MobileContext) {
       startupLine(c),
       usLine(c),
       h('div', { class: 'choices' }, choices.note, choices.button),
+      ctx.sharedHiring?.(c.id),
       c.atsWarning ? h('div', { class: 'warn' }, icon('warn'), h('span', null, h('b', null, 'ATS warning. '), 'Applications go through a third-party platform; your résumé is parsed by software before a person sees it.')) : null);
     const hasBoard = c.tracked === 'board';
     const kpi = h('div', { class: 'kpi4' },
@@ -976,6 +979,8 @@ export async function startMobile(ctx: MobileContext) {
     area: () => U.tab,
     company: () => profId,
     open: (id: string) => { closeSheet(); openCompany(id); },
+    /** Shows a view of the Intelligence tab, from wherever you are (#330). */
+    openIntel: (view: IntelView) => { closeSheet(); U.intel = view; go('intelligence'); if (!profId) update(); },
     onDetail(id: string) {
       if (profId === id) { const py = profEl.scrollTop; renderProfile(); profEl.scrollTop = py; }
       if (U.tab === 'watchlist' && mine.watch[id] && !profId) update();

@@ -11,7 +11,7 @@ test('every view belongs to exactly one of the five areas', () => {
   assert.equal(areaOf('matches'), 'opportunities');
   assert.equal(areaOf('opportunities'), 'opportunities');
   assert.equal(areaOf('applications'), 'applications');
-  for (const v of ['compare', 'trends', 'skills']) assert.equal(areaOf(v), 'intelligence');
+  for (const v of ['compare', 'trends', 'skills', 'platforms', 'profile']) assert.equal(areaOf(v), 'intelligence');
   assert.equal(areaOf('nonsense'), 'discover');
 });
 

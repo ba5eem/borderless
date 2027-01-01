@@ -5,6 +5,7 @@
 // dialog for when you want them.
 //
 //   kv 'focus' { quiet, breaks, work: minutes, rest: minutes, goalOn, goal: applications a day,
+//                weekGoal, monthGoal (#339, shown by goals.ts),
 //                motivation, mark: { day, s } active seconds at the end of the last break,
 //                breakUntil: ms, breakAt: { day, s } active seconds when it began,
 //                snoozeTo: active seconds, doneDay: day the goal was hit,
@@ -12,9 +13,11 @@
 // Saved before #157 as { on, work, rest, goal }: `on` turned both break and goal prompts on or
 // off, so it becomes breaks and goalOn, and everything else is kept.
 
+import { countsOf, MAX_GOAL } from './goals.ts';
 import { h } from './dom.ts';
 import * as store from './store.ts';
 import { localDay } from './tracker.ts';
+import type { Goals } from './goals.ts';
 import type { Day } from './types.ts';
 import type { Kid } from './dom.ts';
 import type { Tracker } from './tracker.ts';
@@ -29,6 +32,9 @@ export interface FocusData {
   rest: number;
   goalOn: boolean;
   goal: number;
+  /** Applications a week and a month (#339); none or 0 for no goal. */
+  weekGoal?: number;
+  monthGoal?: number;
   motivation: boolean;
   session: FocusSession | null;
   mark?: FocusMark;
@@ -104,12 +110,21 @@ export function createFocus({ tracker, motive = null, play = null }: { tracker: 
   const browse = () => tracker.data.browse;
   const activeToday = () => browse()[localDay()] ?? 0;
   // Only applications you confirmed count (#157): opening or saving a role does not.
-  const appliedToday = () => Object.values(tracker.data.jobs).filter((r) => r.appliedAt && r.appliedAt !== 'unknown' && localDay(r.appliedAt) === localDay()).length;
+  const appliedToday = () => countsOf(tracker.data.jobs).day;
   /** Active seconds since the last break ended (resets each day). */
   const sinceBreak = () => {
     if (rollDay(F, localDay())) save();
     return Math.max(0, activeToday() - F.mark!.s);
   };
+  const listeners = new Set<() => void>();
+  const goals = (): Goals => ({ day: F.goalOn ? F.goal : 0, week: F.weekGoal ?? 0, month: F.monthGoal ?? 0 });
+  function setGoals(g: Goals) {
+    F.goalOn = g.day > 0; if (g.day > 0) F.goal = g.day;
+    F.weekGoal = g.week; F.monthGoal = g.month;
+    // The strip where it was set says so already: no second "goal reached" above it for what is done today.
+    if (F.goalOn && appliedToday() >= F.goal) F.doneDay = localDay(); else if (F.doneDay === localDay()) F.doneDay = null;
+    save(); tick();
+  }
   const sessionS = () => sessionSeconds(F.session, browse(), localDay());
   const mins = (s: number) => Math.floor(s / 60);
   const tile = (label: string, value: Kid) => h('div', { class: 'kpi' }, h('div', { class: 'lbl' }, label), h('div', { class: 'kv' }, value));
@@ -139,6 +154,7 @@ export function createFocus({ tracker, motive = null, play = null }: { tracker: 
   }
 
   function tick() {
+    for (const fn of listeners) fn();
     const s = sinceBreak(), applied = appliedToday(), d = localDay(), ss = sessionS();
     if (motive) motive.hidden = F.quiet || !F.motivation;
     const parts = [`${mins(activeToday())}m`];
@@ -187,10 +203,11 @@ export function createFocus({ tracker, motive = null, play = null }: { tracker: 
     const work = num('f-work', F.work, 5, 120), rest = num('f-rest', F.rest, 1, 60), goal = num('f-goal', F.goal, 1, 100);
     const kind = h('select', { id: 'f-kind', class: 'se' }, Object.entries(SESSION_KINDS).map(([k, l]) => h('option', { value: k, selected: F.session?.kind === k }, l)));
     const len = num('f-len', F.session?.minutes ?? 45, 10, 240);
+    const week = num('f-week', F.weekGoal ?? 0, 0, MAX_GOAL.week), month = num('f-month', F.monthGoal ?? 0, 0, MAX_GOAL.month);
     const clamp = (el: HTMLInputElement, lo: number, hi: number, dflt: number) => { const n = Math.round(Number(el.value)); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : dflt; };
     const apply = () => {
       F.quiet = quiet.checked; F.breaks = breaks.checked; F.goalOn = goalOn.checked; F.motivation = motiv.checked;
-      F.work = clamp(work, 5, 120, 25); F.rest = clamp(rest, 1, 60, 5); F.goal = clamp(goal, 1, 100, 5);
+      F.work = clamp(work, 5, 120, 25); F.rest = clamp(rest, 1, 60, 5); F.goal = clamp(goal, 1, 100, 5); F.weekGoal = clamp(week, 0, MAX_GOAL.week, 0); F.monthGoal = clamp(month, 0, MAX_GOAL.month, 0);
       if (F.doneDay === localDay() && appliedToday() < F.goal) F.doneDay = null;
       save(); note = 'Saved.'; render(); tick();
     };
@@ -208,9 +225,10 @@ export function createFocus({ tracker, motive = null, play = null }: { tracker: 
         h('fieldset', null, h('legend', null, 'Breaks'),
           h('label', { class: 'chk', for: 'f-breaks' }, breaks, ' Remind me to take breaks'),
           h('div', { class: 'row' }, h('label', { for: 'f-work' }, 'Break after '), work, h('span', null, ' minutes of searching, for '), rest, h('span', null, ' minutes'))),
-        h('fieldset', null, h('legend', null, 'Daily goal'),
+        h('fieldset', null, h('legend', null, 'Goals'),
           h('label', { class: 'chk', for: 'f-goalon' }, goalOn, ' Set a goal for applications a day'),
-          h('div', { class: 'row' }, h('label', { for: 'f-goal' }, 'Apply to '), goal, h('span', null, ' jobs a day. With the goal off, nothing is celebrated or counted against you.'))),
+          h('div', { class: 'row' }, h('label', { for: 'f-goal' }, 'Apply to '), goal, h('span', null, ' jobs a day. With the goal off, nothing is celebrated or counted against you.')),
+          h('div', { class: 'row' }, h('label', { for: 'f-week' }, 'A week '), week, h('label', { for: 'f-month' }, ' and a month '), month, h('span', { class: 'mut' }, ' 0 for no goal. Your progress is at the top of Applications.'))),
         h('fieldset', null, h('legend', null, 'Encouragement'),
           h('label', { class: 'chk', for: 'f-motive' }, motiv, ' Show a short encouraging line at the bottom of the page')),
         h('div', { class: 'row' }, h('button', { class: 'sg on', type: 'button', onclick: apply }, 'Save'),
@@ -235,5 +253,5 @@ export function createFocus({ tracker, motive = null, play = null }: { tracker: 
     tracker.onChange(tick);
   }
 
-  return { button, banner, dialog, init };
+  return { button, banner, dialog, init, goals, setGoals, quiet: () => F.quiet, onChange: (fn: () => void) => { listeners.add(fn); } };
 }

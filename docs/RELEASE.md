@@ -12,7 +12,7 @@ Install: [README.md, Run it yourself](../README.md#run-it-yourself) (local or Do
 
 - [ ] `cd scanner && DATABASE_URL=postgres://… npm test` passes, with a Postgres so the database tests run too.
 - [ ] `npm run typecheck` and `npm run build:web` pass in `scanner/`.
-- [ ] With a local server on a scanned database, `/`, `/features`, `/wiring`, `/backend`, `/loops`, `/quality`, `/visualize`, `/typescript`, `/about`, `/privacy` and `/terms` load with no console
+- [ ] With a local server on a scanned database, `/`, `/features`, `/wiring`, `/backend`, `/loops`, `/quality`, `/visualize`, `/typescript`, `/changelog`, `/about`, `/privacy` and `/terms` load with no console
       errors or Content-Security-Policy violations, at desktop width and at phone width (390 px). An address that
       does not exist shows the 404 page (`web/404.html`, `web/lost.ts`), and its globe finds the island.
 
@@ -26,6 +26,12 @@ Install: [README.md, Run it yourself](../README.md#run-it-yourself) (local or Do
       Numbers do not stop at 9: 1.7.10 follows 1.7.9. No letters. Small fixes that come in together share one pull
       request and one version. The script also sets `RELEASED` to today. CI's *Version bumped* check fails a pull request
       that forgets, or skips a step. The version shows in the app's bottom bar, the phone footer and the plain pages' footers.
+- [ ] **Changelog.** Every version step adds its entry to `web/changelog-data.ts`, in the words of someone who uses the app.
+      `changelog.test.ts` fails without it. The version number in the app opens `/changelog`.
+- [ ] **TypeScript only.** No new JavaScript file ([CLAUDE.md](../CLAUDE.md)); `typescript-only.test.ts` holds the few that are left.
+- [ ] **Migrations.** During a deploy the old and the new version run side by side for about a minute, so a change to the database
+      must leave the old code working ([deploy/docker/AUTODEPLOY.md](../deploy/docker/AUTODEPLOY.md)).
+- [ ] **Hiring systems.** Read the sources in `web/platforms-data.ts` again now and then, and update `checked`.
 - [ ] **The map.** A new part of the code is on `/wiring` too (`web/wiring-data.ts`), and a new route, table or outside service on `/backend` (`web/backend-data.ts`).
 - [ ] **TypeScript page.** `/typescript` tells what happened on 2026-12-31. It is dated, so it is not updated with later counts.
 - [ ] **Quality page.** `node scripts/quality.ts` counts the GitHub issues again and rewrites `/quality`; the test counts on it are typed by hand.

@@ -161,6 +161,17 @@ export function createDocuments({ tracker, getKey = () => '', addSpend = () => {
     changed();
     return D[key];
   }
+  /** A résumé or letter made here, changed by hand (#335): its parts, its text and the Word file, all three. */
+  async function saveParts(id: string, { resume, letter }: Pick<Doc, 'resume' | 'letter'>): Promise<Doc> {
+    await load();
+    if (!D[id]) throw new Error('It is not here any more.');
+    const f = await import('./resume-file.ts');
+    const file = letter ? f.letterDocx(letter) : f.resumeDocx(resume!), text = tidy(letter ? f.letterText(letter) : f.resumeText(resume!));
+    await store.put('kv', fileKey(id), { type: f.DOCX, data: toBase64(file.buffer) });
+    await write((all) => { if (all[id]) Object.assign(all[id], letter ? { letter } : { resume }, { text, size: file.length, score: null, edited: true, updatedAt: new Date().toISOString() }); });
+    changed();
+    return D[id];
+  }
   async function patch(id: string, p: Partial<Doc>) { await write((all) => { if (all[id]) Object.assign(all[id], p, { updatedAt: new Date().toISOString() }); }); changed(); }
   /** Your own résumés that have their text, not ones made for a role: the main one first, then the newest. */
   const generals = () => list('resume').filter((d) => d.text && !d.forJob).sort((a, b) => (!!b.general as unknown as number) - (!!a.general as unknown as number) || String(b.addedAt).localeCompare(String(a.addedAt)));
@@ -178,9 +189,10 @@ export function createDocuments({ tracker, getKey = () => '', addSpend = () => {
     changed();
   }
   /** Downloads a document. A résumé made here can also be had as a PDF, written when you ask for it. */
-  async function save(d: Doc, as = '') {
+  async function save(old: Doc, as = '') {
+    const d = D[old.id] ?? old; // as it is now: it may have been changed by hand since the button was drawn
     if (as === 'pdf') {
-      try { const { resumePdf } = await import('./resume-pdf.ts'); download(`${d.name.replace(/\.docx$/i, '')}.pdf`, resumePdf(d.resume!), 'application/pdf'); }
+      try { const { pdfOf } = await import('./resume-pdf.ts'); download(`${d.name.replace(/\.docx$/i, '')}.pdf`, await pdfOf(d) as BlobPart, 'application/pdf'); }
       catch (err) { toast((err as Error).message, { ms: 10_000 }); }
       return;
     }
@@ -209,9 +221,15 @@ export function createDocuments({ tracker, getKey = () => '', addSpend = () => {
   }
 
   /** Word and PDF for a résumé made here, else the one file there is. */
-  const saveButtons = (d: Doc, cls = 'sg') => (d.resume ? [['', 'Download Word'], ['pdf', 'Download PDF']] : [['', 'Download']])
+  const saveButtons = (d: Doc, cls = 'sg') => (d.resume || d.letter ? [['', 'Download Word'], ['pdf', 'Download PDF']] : [['', 'Download']])
     .map(([as, text]) => h('button', { class: cls, type: 'button', onclick: () => save(d, as) }, text));
 
+  /** The page of one made here, to read and to change by hand. */
+  function pageOf(d: Doc) {
+    const el = h('div', null, h('p', { class: 'mut' }, 'Loading…'));
+    import('./paper.ts').then(({ paperBox }) => el.replaceChildren(paperBox(d, { docs: { saveParts, get: (id) => D[id] ?? null } })), () => el.replaceChildren(h('p', { class: 'err' }, 'This part could not be loaded. Check your connection and try again.')));
+    return el;
+  }
   function row(d: Doc) {
     const used = Object.values(tracker.data.jobs ?? {}).filter((r) => r.docs?.resume === d.id || r.docs?.cover === d.id).length;
     const isPdf = ext(d.name) === 'pdf';
@@ -223,10 +241,10 @@ export function createDocuments({ tracker, getKey = () => '', addSpend = () => {
       h('div', { class: 'row' },
         h('select', { class: 'se sm', 'aria-label': `Kind of ${d.name}`, onchange: (e: Event & { target: HTMLSelectElement }) => patch(d.id, { kind: e.target.value as DocKind }) }, KINDS.map(([k, t]) => h('option', { value: k, selected: k === d.kind }, t))),
         saveButtons(d, 'sg sm'),
-        h('button', { class: 'sg sm', type: 'button', 'aria-expanded': String(openId === d.id), onclick: () => { openId = openId === d.id ? null : d.id; render(); } }, d.text ? 'Text' : 'Add its text'),
+        h('button', { class: 'sg sm', type: 'button', 'aria-expanded': String(openId === d.id), onclick: () => { openId = openId === d.id ? null : d.id; render(); } }, d.resume || d.letter ? 'Read or edit' : d.text ? 'Text' : 'Add its text'),
         !d.text && isPdf && getKey() ? h('button', { class: 'sg sm', type: 'button', title: 'Sends the PDF to Anthropic with your own key and saves the text it reads (well under a cent for a résumé)', onclick: () => readPdf(d) }, '✦ Read with Claude') : null,
         h('button', { class: 'lk', type: 'button', 'aria-label': `Remove ${d.name}`, onclick: () => { if (confirm(`Remove ${d.name} from this browser?${used ? ' The applications that used it stay, without it, and its lines leave What works.' : ''}`)) remove(d.id); } }, 'Remove')),
-      openId === d.id ? h('div', null, text, h('div', { class: 'row' }, h('button', { class: 'sg sm on', type: 'button', onclick: () => { note = 'Text saved.'; openId = null; patch(d.id, { text: tidy(text.value), textFrom: 'you' }); } }, 'Save text'),
+      openId === d.id && (d.resume || d.letter) ? pageOf(d) : openId === d.id ? h('div', null, text, h('div', { class: 'row' }, h('button', { class: 'sg sm on', type: 'button', onclick: () => { note = 'Text saved.'; openId = null; patch(d.id, { text: tidy(text.value), textFrom: 'you' }); } }, 'Save text'),
         h('span', { class: 'mut hint' }, 'Used to compare with postings. The file itself does not change.'))) : null);
   }
 
@@ -262,5 +280,5 @@ export function createDocuments({ tracker, getKey = () => '', addSpend = () => {
         h('button', { class: 'lk', type: 'button', 'aria-label': `Take the ${name} off ${what}`, title: 'Not this file. It stays in Résumés & letters.', onclick: () => tracker.setDocs(r.key, { [k]: '' }) }, '×')] : up(`↑ Upload ${name}`, 'sg sm'));
     }));
   }
-  return { dialog, button, open, load, list, get: (id: string): Doc | null => D[id] ?? null, addFile, saveText, save, saveButtons, generals, setGeneral, sources, setUse, readText, canRead: () => !!getKey(), readStored, remove, pickers, onChange: (fn: () => void) => { listeners.add(fn); return () => listeners.delete(fn); } };
+  return { dialog, button, open, load, list, get: (id: string): Doc | null => D[id] ?? null, addFile, saveText, saveParts, setScore: (id: string, score: number | null) => patch(id, { score }), save, saveButtons, generals, setGeneral, sources, setUse, readText, canRead: () => !!getKey(), readStored, remove, pickers, onChange: (fn: () => void) => { listeners.add(fn); return () => listeners.delete(fn); } };
 }

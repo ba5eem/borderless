@@ -5,6 +5,7 @@
 
 import { motivationLine } from './motivation.ts';
 import { createFocus } from './focus.ts';
+import { createGoals } from './goals.ts';
 import { flagEl } from './flags.ts';
 import { startupEl, startupLine, STARTUP_LABEL, STARTUP_TIP } from './startup.ts';
 import { h, safeUrl, ext, host, fmtDay } from './dom.ts';
@@ -31,6 +32,7 @@ import { createViews, VIEWS, postedGlow } from './views.ts';
 import { summaryControl } from './summary.ts';
 import { createOpportunities } from './opportunities.ts';
 import { createIntel, INTEL_VIEWS } from './intel.ts';
+import { sharedBefore, sharedNote } from './platforms.ts';
 import { createDocuments } from './documents.ts';
 import { onDemand } from './ondemand.ts';
 import { createAhead, whenTheyHire } from './season.ts';
@@ -228,7 +230,7 @@ function buildHeader() {
       sel('Job system', 'fAts', [['all', 'Any job system'], ...Object.keys(atsCount).sort((a, b) => atsCount[b] - atsCount[a]).map((k): [string, string] => [k, `${PLATFORM[k] ?? k} · ${atsCount[k]}`]), ['none', 'Careers page only']])),
   ], { cls: 'morefilt', label: 'More filters: stack, size, remote model, job system' });
   return h('header', null,
-    h('span', { class: 'brand' }, 'BORDERLESS ', h('span', null, 'PULSE')),
+    h('a', { class: 'brand', href: '/', title: 'Back to the first view', onclick: (e: MouseEvent) => { if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return; e.preventDefault(); goHome(); } }, 'BORDERLESS ', h('span', null, 'PULSE')),
     hdr.growth,
     h('input', { type: 'search', class: 'search', 'aria-label': 'Search companies', placeholder: `Search ${C.length} companies`, value: S.q, oninput: (e: InputEv) => set({ q: e.target.value, lim: 60 }) }),
     hdr.segs,
@@ -523,6 +525,7 @@ function renderAside() {
       c.ats.length ? h('span', { class: 'fx ats', title: c.tracked === 'board' ? 'Read every hour from this job system; you apply through it' : 'Seen in the careers link' }, 'Applies via ', c.ats.map((k) => PLATFORM[k] ?? k).join(', '))
         : h('span', { class: 'fx', title: 'No known job system: applications go through the company’s own careers page' }, 'Applies on its careers page'),
       appliedBefore(tracker, c.id)),
+    sharedHiring(c.id),
     c.atsWarning ? h('div', { class: 'warn' }, 'ATS warning · applications go through a third-party platform') : null);
 
   const news = h('section', { 'data-sec': 'news' },
@@ -693,17 +696,20 @@ let setup: ReturnType<typeof createSetup> | null = null;
 const issueForm = createIssueForm({ signedIn: () => !!owner?.signedIn, page: () => (mobile ? mobile.view() : S.view) + (S.sel ? ` · ${S.sel}` : '') });
 // Parts most visits never open load the first time they are opened (#279).
 const arcade = onDemand(() => import('./arcade.ts').then((m) => m.createArcade()));
-const personalDialogs = () => [searches.dialog, prefs.dialog, setup!.dialog, setup!.help, issueForm.dialog, issueForm.keys, arcade.dialog, work.dialog, docs.dialog, customize.dialog, prep.dialog, copilot.dialog];
+const personalDialogs = () => [searches.dialog, prefs.dialog, setup!.dialog, setup!.help, issueForm.dialog, issueForm.keys, arcade.dialog, work.dialog, docs.dialog, customize.dialog, cover.dialog, prep.dialog, copilot.dialog];
 // Résumés and letters, and the job workspace (#264, #267): kept in this browser.
 const claudeKey = () => (ai?.hasKey() ? ai.apiKey : '');
 const docs = createDocuments({ tracker, getKey: () => ai?.claudeKey ?? '', addSpend: (usd) => addSpend(usd) });
-const work = onDemand(() => import('./workspace.ts').then((m) => m.createWorkspace({ openPrep: (job) => prep.open(job), docs, tracker, getKey: claudeKey, addSpend: (usd) => addSpend(usd), companyName: (id) => C.find((c) => c.id === id)?.name ?? id })));
+const work = onDemand(() => import('./workspace.ts').then((m) => m.createWorkspace({ openPrep: (job) => prep.open(job), openCover: (job) => cover.open(job), docs, tracker, getKey: claudeKey, addSpend: (usd) => addSpend(usd), companyName: (id) => C.find((c) => c.id === id)?.name ?? id })));
 // A résumé for one posting, from all the ones you have saved (#288), from the button on every role.
-const customize = onDemand(() => import('./customize.ts').then((m) => m.createCustomize({ docs, tracker, getKey: claudeKey, addSpend: (usd) => addSpend(usd), openKey: () => ai!.openSettings('key'), openWork: (job) => work.open(job), companyName: (id) => C.find((c) => c.id === id)?.name ?? id })));
+const customize = onDemand(() => Promise.all([import('./customize.ts'), import('./career.ts')]).then(([m, { career }]) => m.createCustomize({ career, openCover: (job) => cover.open(job), docs, tracker, getKey: claudeKey, addSpend: (usd) => addSpend(usd), openKey: () => ai!.openSettings('key'), openWork: (job) => work.open(job), companyName: (id) => C.find((c) => c.id === id)?.name ?? id })));
 setCustomizer((job) => customize.open(job));
+const pastedPosting = async (key: string) => (await store.get('kv', 'workspace').catch(() => null))?.[key]?.posting ?? '';
+// The cover letter that goes with it (#335).
+const cover = onDemand(() => Promise.all([import('./cover.ts'), import('./career.ts')]).then(([m, { career }]) => m.createCover({ career, docs, tracker, getKey: claudeKey, addSpend: (usd) => addSpend(usd), openKey: () => ai!.openSettings('key'), postingOf: pastedPosting })));
 // Getting ready for an interview (#301), from an application or the workspace.
 const prep = onDemand(() => import('./interview.ts').then((m) => m.createInterview({ docs, tracker, getKey: claudeKey, addSpend: (usd) => addSpend(usd), openKey: () => ai!.openSettings('key'),
-  companyOf: (id) => C.find((c) => c.id === id) ?? null, fitOf: (id) => ai?.fitOf(id) ?? null, postingOf: async (key) => (await store.get('kv', 'workspace').catch(() => null))?.[key]?.posting ?? '' })));
+  companyOf: (id) => C.find((c) => c.id === id) ?? null, fitOf: (id) => ai?.fitOf(id) ?? null, postingOf: pastedPosting })));
 // Roles in order of how close they are to you, worked out here (#299).
 const closeness = createCloseness({ profile: () => ai!.profile, resume: () => docs.load().then(() => docs.sources().use[0]?.text ?? ''), onChange: () => { if (ai) render(); } });
 // Questions about the page, answered from its own data (#304). The button shows only with an AI key.
@@ -723,7 +729,8 @@ const ahead = createAhead({ companies: () => C, pulse: () => P, pool: () => filt
 views.ahead = () => [ahead.view()];
 /** Watchlist, Compare, Trends, Skills and the panel's evidence and consistency (intel.ts). */
 function startIntel(rerender: () => void) {
-  intel = createIntel({ companies: () => C, pulse: () => P, mine, save, details, loadDetail, tracker, profile: () => ai?.profile, select: (id) => (mobile ? mobile.open(id) : select(id)), rerender });
+  intel = createIntel({ companies: () => C, pulse: () => P, mine, save, details, loadDetail, tracker, profile: () => ai?.profile, select: (id) => (mobile ? mobile.open(id) : select(id)), rerender,
+    careerView: (redraw) => Promise.all([import('./career-ui.ts'), import('./career.ts')]).then(([m, { career }]) => m.createCareerView({ career, docs, tracker, getKey: claudeKey, addSpend: (usd) => addSpend(usd), openKey: () => ai!.openSettings('key'), postingOf: pastedPosting, rerender: redraw })) });
   // A shared comparison link carries public company ids only (#159); it opens Compare.
   const q = new URLSearchParams(location.search);
   if (q.has('compare')) {
@@ -819,6 +826,20 @@ function goView(view: string, { push = true } = {}) {
   if (push) history.pushState({ view }, '', location.href);
   set({ view });
   if (mainEl) mainEl.scrollTop = viewScroll[view] ?? 0;
+}
+/** The note that you applied to another employer through the hiring system this one uses (#330), or null. */
+function sharedHiring(id: string, platform: string | null = null) {
+  const c = C.find((x) => x.id === id);
+  return c ? sharedNote(sharedBefore(c, tracker.data.jobs, (k) => C.find((x) => x.id === k), platform), () => {
+    document.querySelectorAll<HTMLDialogElement>('dialog[open]').forEach((d) => d.close());
+    if (mobile) mobile.openIntel('platforms'); else goView('platforms');
+  }) : null;
+}
+const goalsOf = (f: ReturnType<typeof createFocus>) => createGoals({ jobs: () => tracker.data.jobs, goals: f.goals, setGoals: f.setGoals, quiet: f.quiet });
+/** The name at the top left (#338): the view the app opens on, from its top. Filters stay as you set them. */
+function goHome() {
+  goView(landing.start() ?? AREA_VIEWS.discover[0]);
+  if (mainEl) mainEl.scrollTop = 0;
 }
 function set(patch: Partial<AppState>) {
   if (Object.keys(patch).some((k) => k in FILTERS)) { pinned = null; back = null; }
@@ -961,7 +982,7 @@ async function start() {
   C = P.companies.map(derive);
   const companyName = (id: string) => C.find((c) => c.id === id)?.name ?? id;
   owner = createOwner({ companyName, selectCompany: (id) => select(id), reloadPulse, uploadLabels: () => ai!.uploadLabels(), onChange: () => { render(); ownerTools(); }, openResearch: () => openResearch() });
-  ai = createAI({ closeness, companyName, selectCompany: (id) => select(id), onChange: () => render(), owner, tracker, onTracked: () => syncApplied(), openPrefs: (o) => prefs.open(o), openWork: (job) => work.open(job) });
+  ai = createAI({ closeness, companyName, selectCompany: (id) => select(id), onChange: () => render(), owner, tracker, onTracked: () => syncApplied(), openPrefs: (o) => prefs.open(o), openWork: (job) => work.open(job), sharedHiring });
   ai.setPageHashLookup((id) => C.find((c) => c.id === id)?.page?.hash);
   opps = createOpportunities({
     closeness,
@@ -982,9 +1003,11 @@ async function start() {
   });
   stats = createStats({ tracker, companyName, selectCompany: (id) => select(id), companyOf: (id) => C.find((c) => c.id === id) ?? null });
   // Applications (#154) is its own area (#147); its reminders open it there.
-  apps = createApplications({ tracker, companyName, selectCompany: (id) => select(id), openPosting: (id) => ai!.openPosting(id), openView: () => { goView('applications'); return true; }, docs, openWork: (job) => work.open(job), openPrep: (job) => prep.open(job), companies: () => C });
-  themes = createThemes({ onChange: () => globe?.redraw() });
   focus = createFocus({ tracker, motive, play: () => arcade.open() });
+  const goals = goalsOf(focus);
+  apps = createApplications({ tracker, companyName, selectCompany: (id) => select(id), openPosting: (id) => ai!.openPosting(id), openView: () => { goView('applications'); return true; }, docs, openWork: (job) => work.open(job), openPrep: (job) => prep.open(job), openCover: (job) => cover.open(job), goals, companies: () => C });
+  themes = createThemes({ onChange: () => globe?.redraw() });
+  focus.onChange(goals.draw);
   nav = createDesktopNav();
   app.replaceChildren(buildHeader(), noteEl, nav.el, apps.banner, focus.banner, layout.editBar, topEl, h('div', { class: 'body' }, mainEl, layout.splitter, asideEl), footer(), newJobs.dialog, apps.dialog, stats.dialog, focus.dialog, ownerDialogs, ai.dialog, ai.postingDialog, owner.dialog, layout.dialog, themes.dialog, ...personalDialogs());
   render();
@@ -1118,7 +1141,7 @@ async function startPhone(app: HTMLElement) {
   const companyName = (id: string) => C.find((c) => c.id === id)?.name ?? id;
   const openCompany = (id: string) => mobile?.open(id);
   owner = createOwner({ companyName, selectCompany: openCompany, reloadPulse, uploadLabels: () => ai!.uploadLabels(), onChange: () => { render(); ownerTools(); }, openResearch: () => openResearch() });
-  ai = createAI({ closeness, companyName, selectCompany: openCompany, onChange: () => render(), owner, tracker, onTracked: () => syncApplied(), openPrefs: (o) => prefs.open(o), openWork: (job) => work.open(job) });
+  ai = createAI({ closeness, companyName, selectCompany: openCompany, onChange: () => render(), owner, tracker, onTracked: () => syncApplied(), openPrefs: (o) => prefs.open(o), openWork: (job) => work.open(job), sharedHiring });
   ai.setPageHashLookup((id) => C.find((c) => c.id === id)?.page?.hash);
   await startIntel(() => mobile?.update()).catch(() => {});
   setup = createSetup({ companies: () => C, profile: () => ai!.profile, updateProfile: (p) => ai!.updateProfile(p), mine, save, set: (patch) => { Object.assign(S, patch); render(); }, select: openCompany, openPrefs: (o) => prefs.open(o) });
@@ -1129,9 +1152,11 @@ async function startPhone(app: HTMLElement) {
     ai, tracker, mine, save, companies: () => C, allowed: () => filtered(), companyName, outside: () => newJobs?.found() ?? [], outsideRow: (p) => newJobs!.row(p), openResearch: () => openResearch(), getCat: () => S.fCat, setCat: (k) => { S.fCat = k; mobile?.update(); },
     openCompany: (id) => openCompany(id), openPosting: (id) => ai!.openPosting(id), onTracked: () => { syncApplied(); mobile?.update(); },
   });
-  apps = createApplications({ tracker, companyName, selectCompany: openCompany, openPosting: (id) => ai!.openPosting(id), openView: () => { mobile?.go('applications'); return !!mobile; }, docs, openWork: (job) => work.open(job), openPrep: (job) => prep.open(job), companies: () => C });
-  stats = createStats({ tracker, companyName, selectCompany: openCompany, companyOf: (id) => C.find((c) => c.id === id) ?? null });
   focus = createFocus({ tracker, motive, play: null });  // no games on phones: they need a keyboard or a larger screen
+  const goals = goalsOf(focus);
+  apps = createApplications({ tracker, companyName, selectCompany: openCompany, openPosting: (id) => ai!.openPosting(id), openView: () => { mobile?.go('applications'); return !!mobile; }, docs, openWork: (job) => work.open(job), openPrep: (job) => prep.open(job), openCover: (job) => cover.open(job), goals, companies: () => C });
+  stats = createStats({ tracker, companyName, selectCompany: openCompany, companyOf: (id) => C.find((c) => c.id === id) ?? null });
+  focus.onChange(goals.draw);
   newJobs = createNewJobs({
     busy: () => build?.stale || [...document.querySelectorAll('dialog[open]')].some((d) => d !== newJobs!.dialog),
     companyName, selectCompany: openCompany, isWatched: (id) => !!mine.watch[id],
@@ -1139,7 +1164,7 @@ async function startPhone(app: HTMLElement) {
   });
   // The phone list asks for filtered() whenever a filter changes: the moment to note them for a reload.
   mobile = await (await phoneCode)!.startMobile({
-    intel, app, pulse: () => P, companies: () => C, S, FILTERS, filtered: () => { searches.track(); return filtered(); }, searches, prefs, mine, save, details, detailFailed: (id) => detailFailed.has(id), loadDetail, ai, owner, tracker,
+    intel, sharedHiring, app, pulse: () => P, companies: () => C, S, FILTERS, filtered: () => { searches.track(); return filtered(); }, searches, prefs, mine, save, details, detailFailed: (id) => detailFailed.has(id), loadDetail, ai, owner, tracker,
     setApplied: (job, on) => tracker.setApplied(job, on), isHidden: (job) => tracker.isHidden(job), unhide: (job) => tracker.setHidden(job, false),
     opps, apps, stats, focus, newJobs, help: () => setup!.openHelp(), explain: () => helpMode.toggle(), newIssue: () => issueForm.open(), handoff,
     openResearch: () => openResearch(), ahead: () => ahead.view(), docs,
@@ -1169,6 +1194,6 @@ function footer() {
       h('a', { href: 'https://github.com/ba5eem/borderless', target: '_blank', rel: 'noopener noreferrer' }, 'Source')),
     motive,
     h('span', { class: 'by' }, 'Built by ', h('a', { href: 'https://cyclebyte.dev', target: '_blank', rel: 'noopener' }, 'Cyclebyte')),
-    h('a', { class: 'ver', href: '/features', title: `Borderless v${VERSION}, released ${RELEASED}. See what it does.` }, `v${VERSION}`));
+    h('a', { class: 'ver', href: '/changelog', title: `Borderless v${VERSION}, released ${RELEASED}. See what is new.` }, `v${VERSION}`));
 }
 start();

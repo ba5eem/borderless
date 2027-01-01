@@ -41,6 +41,7 @@ export function summarize(d: StoreDump | null | undefined): [key: string, label:
     ['followUps', 'Follow-up reminders', count((r) => r.followUp)],
     ['documents', 'Résumés and cover letters', n(kv.documents)],
     ['drafts', 'Unsaved edits to them', n(kv.workspace)],
+    ['career', 'Skills and facts you confirmed', n(kv.career?.skills) + n(kv.career?.facts)],
     ['appNotes', 'Notes on applications', count((r) => r.note)],
     ['roles', 'Roles opened or tracked', jobs.length],
     ['reported', 'Roles you reported or hid', count((r) => r.reported || r.hiddenAt)],
@@ -73,7 +74,7 @@ export function validateBackup(data: unknown): BackupCheck {
   else if (version > VERSION) errors.push('This backup was made by a newer Borderless. Reload the page to get the latest version, then try again.');
   for (const s of STORES) if (data[s] !== undefined && !isObj(data[s])) errors.push(`The “${s}” part of the file is damaged.`);
   const kv = isObj(data.kv) ? data.kv : {};
-  const shape: Record<string, (v: unknown) => boolean> = { mine: isObj, tracker: isObj, settings: isObj, profile: isObj, layout: isObj, layoutViews: isObj, savedSearches: isObj, setup: isObj, focus: isObj, spend: isObj, newJobsRecent: Array.isArray, applications: isObj, documents: isObj, workspace: isObj };
+  const shape: Record<string, (v: unknown) => boolean> = { mine: isObj, tracker: isObj, settings: isObj, profile: isObj, layout: isObj, layoutViews: isObj, savedSearches: isObj, setup: isObj, focus: isObj, spend: isObj, newJobsRecent: Array.isArray, applications: isObj, documents: isObj, workspace: isObj, career: isObj };
   for (const [k, ok] of Object.entries(shape)) if (kv[k] !== undefined && kv[k] !== null && !ok(kv[k])) errors.push(`The saved “${k}” in the file is damaged.`);
   const T = isObj(kv.tracker) ? kv.tracker : null;
   if (T) {
@@ -159,6 +160,18 @@ export function mergeKv(local: Obj | null | undefined, incoming: Obj | null | un
       out[k] = m;
       continue;
     }
+    // What you told Borderless about yourself (career.ts, #333): skill by skill, fact by fact.
+    if (k === 'career' && isObj(cur) && isObj(v)) {
+      out[k] = { ...cur, ...v, ...(prefer === 'local' ? cur : {}) };
+      let c = 0;
+      for (const f of ['skills', 'facts']) {
+        const a = isObj(cur[f]) ? cur[f] : {}, b = isObj(v[f]) ? v[f] : {};
+        c += Object.keys(b).filter((x) => x in a && JSON.stringify(a[x]) !== JSON.stringify(b[x])).length;
+        out[k][f] = prefer === 'local' ? { ...b, ...a } : { ...a, ...b };
+      }
+      if (c) conflicts.career = c;
+      continue;
+    }
     // Saved views (layout.ts), saved searches (searches.ts, #151), documents and their unsaved
     // edits (#264, #267) merge by name or id.
     if ((k === 'layoutViews' || k === 'savedSearches' || k === 'documents' || k === 'workspace') && isObj(cur) && isObj(v)) {
@@ -173,4 +186,4 @@ export function mergeKv(local: Obj | null | undefined, incoming: Obj | null | un
   return { kv: out, conflicts };
 }
 
-export const CONFLICT_LABEL: Record<string, string> = { applications: 'applications', watch: 'watchlist entries', notes: 'company notes', hidden: 'hidden roles', applied: 'applied marks', views: 'saved views', savedSearches: 'saved searches', documents: 'résumés and letters', workspace: 'unsaved edits', setup: 'first-visit setup', settings: 'settings', profile: 'profile', layout: 'layout', focus: 'Focus settings' };
+export const CONFLICT_LABEL: Record<string, string> = { applications: 'applications', watch: 'watchlist entries', notes: 'company notes', hidden: 'hidden roles', applied: 'applied marks', views: 'saved views', savedSearches: 'saved searches', documents: 'résumés and letters', workspace: 'unsaved edits', career: 'skills and facts', setup: 'first-visit setup', settings: 'settings', profile: 'profile', layout: 'layout', focus: 'Focus settings' };

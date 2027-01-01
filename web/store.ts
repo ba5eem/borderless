@@ -17,6 +17,7 @@ import type { ProviderConfig, ProviderId } from './llm/providers.ts';
 import type { WatchlistData } from './watchlist.ts';
 import type { LayoutPrefs } from './layout.ts';
 import type { SavedSearch } from './searches.ts';
+import type { Career } from './career.ts';
 import type { SavedPrep } from './interview.ts';
 import type { AiLabel, Day, Doc, Draft, Fit, IsoTime, Job, Mine, PageRead, Profile, Sealed, Settings, TrackerData } from './types.ts';
 
@@ -35,6 +36,7 @@ export interface KvSchema {
   documents: Record<string, Doc>;
   workspace: Record<string, Draft>;
   interviewPrep: Record<string, SavedPrep>;
+  career: Career;
   applications: { remindedDay: Day | null; sort?: string };
   watchlist: Partial<WatchlistData>;
   layout: LayoutPrefs;

@@ -1020,7 +1020,7 @@ journey('Customize résumé: one press, up to three scored rounds, as Word or PD
   assert.match(second.earlier.not_in_resume.join('|'), /Kubernetes/);
   assert.match(await d.locator('.cz-n').textContent() as string, /^\d+$/);
   await d.getByText(/Your main résumé scores \d+ for this posting/).waitFor();
-  assert.doesNotMatch(await d.locator('.cz-text pre').textContent() as string, /Initech|Kubernetes/);
+  assert.doesNotMatch(await d.locator('.paper').textContent() as string, /Initech|Kubernetes/);
   assert.equal(await d.getByText('Check these before you send it.').count(), 0);
   if (shots) await page.screenshot({ path: path.join(shots, 'customize.png') });
   const [file] = await Promise.all([page.waitForEvent('download'), d.getByRole('button', { name: 'Download Word' }).click()]);
@@ -1041,6 +1041,219 @@ journey('Customize résumé: one press, up to three scored rounds, as Word or PD
   await page.keyboard.press('Escape');
   await page.locator('.runbar').getByRole('button', { name: /^✦/ }).click();
   assert.match(await page.locator('dialog[open] .spend').innerText(), /^\d{4}-\d\d\s+\$0\.\d*[1-9]/);
+  clean(problems);
+});
+
+journey('a résumé as its page: what you confirm goes in, a missing year is added, and your own edits are scored and kept (#331 to #334)', async () => {
+  const doc = { id: 'd1', name: 'General', kind: 'resume', type: 'text/plain', size: 0, text: `${JORDAN_TEXT}\nWeb bootcamp, Dev League, Honolulu, Jan 2016`, textFrom: 'typed', addedAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z' };
+  const { page, context, problems } = await app({ kv: { ...RETURNING, documents: { d1: doc }, settings: { keyMode: 'device', apiKey: 'sk-ant-test-0000' } } });
+  const asked: any[] = [];
+  await context.route('https://api.anthropic.com/**', async (route) => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    asked.push(route.request().postDataJSON());
+    return route.fulfill(claudeStreams({ ...JORDAN, conflicts: [], summary: `${JORDAN.summary} Does not have hands-on experience with Kubernetes or Terraform.`, education: [...JORDAN.education, 'Web bootcamp, Dev League, University of Hawaiʻi'], missing: ['Kubernetes', 'Terraform'] }));
+  });
+  await page.locator('button.area', { hasText: 'Opportunities' }).click();
+  await page.getByRole('button', { name: 'Customize résumé' }).first().click();
+  const d = page.getByRole('dialog', { name: 'Customize résumé' }), paste = d.getByRole('textbox', { name: 'The job description' }), ready = d.getByText('Your résumé is ready.');
+  await ready.or(paste).first().waitFor();
+  if (await paste.isVisible()) { await paste.fill('Requirements\n- Node.js and PostgreSQL\n- Kubernetes\n- Terraform'); await d.getByRole('button', { name: 'Customize my résumé' }).click(); }
+  await ready.waitFor({ timeout: 30_000 });
+  const page1 = d.locator('.paper');
+  assert.doesNotMatch(await page1.innerText(), /does not have|Kubernetes/i, 'no word about what is missing (#334)');
+  // The year is in the general résumé: offered, added by one press.
+  assert.equal(await d.getByRole('textbox', { name: /^Year of Web bootcamp/ }).inputValue(), '2016');
+  await d.getByRole('button', { name: 'Add the year' }).click();
+  await until(async () => /Hawaiʻi, 2016/.test(await page1.innerText()), 'the year on the page');
+  assert.equal(await d.getByText('No year given').count(), 0);
+  // One yes with where, one no.
+  await d.getByRole('group', { name: 'Terraform' }).getByRole('button', { name: 'No' }).click();
+  await d.getByRole('group', { name: 'Kubernetes' }).getByRole('button', { name: 'Yes' }).click();
+  await d.getByRole('textbox', { name: /^Where you did it, and what: Kubernetes/ }).fill('At Umbrella Health I ran the billing API on Kubernetes.');
+  const n = asked.length;
+  if (shots) await page.screenshot({ path: path.join(shots, 'customize-ask.png') });
+  await d.getByRole('button', { name: 'Make it again with these' }).click();
+  await until(() => asked.length > n, 'another round');
+  await ready.waitFor({ timeout: 30_000 });
+  const sent = JSON.parse(asked[n].messages[0].content[0].text).resumes.at(-1);
+  assert.match(sent.name, /^Confirmed by them/); assert.match(sent.text, /Kubernetes: At Umbrella Health I ran/); assert.match(sent.text, /Hawaiʻi, 2016/); assert.doesNotMatch(sent.text, /Terraform/);
+  await d.getByText('Made from General and what you confirmed here.').waitFor();
+  assert.equal(await d.getByRole('group', { name: 'Terraform' }).getByRole('button', { name: 'No' }).getAttribute('aria-pressed'), 'true', 'not asked twice');
+  // By hand: change a line, add one with Enter, save. Nothing is sent, the score is made again.
+  await d.getByRole('button', { name: 'Edit by hand' }).click();
+  await d.getByRole('textbox', { name: 'Headline' }).fill('Senior Backend Engineer');
+  const bullet = d.getByRole('textbox', { name: 'What you did' }).first();
+  await bullet.focus(); await page.keyboard.press('End'); await page.keyboard.press('Enter'); await page.keyboard.type('Ran it on Kubernetes.');
+  const spent = asked.length;
+  await d.getByRole('button', { name: 'Save changes' }).click();
+  await until(async () => /Senior Backend Engineer/.test(await page1.innerText()) && /Ran it on Kubernetes\./.test(await page1.innerText()), 'the changes on the page');
+  await until(async () => /^\d+$/.test(await d.locator('.cz-n').innerText()), 'a new score');
+  assert.equal(asked.length, spent);
+  const [pdf] = await Promise.all([page.waitForEvent('download'), d.getByRole('button', { name: 'Download PDF' }).click()]);
+  assert.match(fs.readFileSync(await pdf.path()).toString('latin1'), /Senior Backend Engineer[\s\S]*Hawai\\221i, 2016/, 'the ʻ of Hawaiʻi is no reason to refuse a PDF (#331)');
+  await accessible(page, 'Customize résumé, made');
+  clean(problems);
+});
+
+journey('a cover letter: in your way of writing, changed by hand, saved with the role; or a blank one without a key (#335)', async () => {
+  const doc = { id: 'd1', name: 'General', kind: 'resume', type: 'text/plain', size: 0, text: JORDAN_TEXT, textFrom: 'typed', addedAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z' };
+  const docs = { d1: doc, c1: { ...doc, id: 'c1', name: 'Letter to Initech', kind: 'cover', text: 'Dear Initech team,\n\nI keep billing systems boring.\n\nBest,\nJordan' } };
+  const { page, context, problems } = await app({ kv: { ...RETURNING, documents: docs, settings: { keyMode: 'device', apiKey: 'sk-ant-test-0000' }, tracker: { jobs: { 'mine:1': { key: 'mine:1', source: 'you', title: 'Platform Engineer', companyName: 'Globex', appliedAt: '2026-12-15T12:00:00Z', prepMs: 0 } }, opens: [], browse: {} } } });
+  const asked: any[] = [];
+  await context.route('https://api.anthropic.com/**', async (route) => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    asked.push(route.request().postDataJSON());
+    return route.fulfill(claudeSays({ name: 'Jordan Sample', contact: ['jordan@samplemail.org'], to: ['Globex'], greeting: 'Dear Globex team,', body: ['I keep a billing API running that handles 2 million invoices a month.', 'I cut costs by 70%. I do not have experience with Kubernetes.'], closing: 'Best,' }));
+  });
+  await page.locator('button.area', { hasText: 'Applications' }).click();
+  await page.getByRole('tab', { name: /^Submitted/ }).click();
+  await page.getByRole('button', { name: 'Cover letter', exact: false }).first().click();
+  const d = page.getByRole('dialog', { name: 'Cover letter' });
+  await d.getByRole('textbox', { name: 'The job description' }).fill('We run Kubernetes. Requirements: Node.js.');
+  await d.getByLabel(/Anything it should say/).focus();
+  await d.getByText('Learns how you write from your earlier letter').waitFor();
+  await d.getByRole('button', { name: 'Write my letter' }).click();
+  await d.getByText('Your letter is ready.').waitFor();
+  const sent = JSON.parse(asked[0].messages[0].content);
+  assert.deepEqual([sent.resumes[0].name, sent.letters[0].name, sent.company], ['General', 'Letter to Initech', 'Globex']);
+  const p = d.locator('.paper');
+  assert.match(await p.innerText(), /Dear Globex team,/); assert.doesNotMatch(await p.innerText(), /do not have experience/);
+  await d.getByText(/Nothing you gave it says: the number 70/).waitFor();
+  await d.getByRole('button', { name: 'Edit by hand' }).click();
+  await d.getByRole('textbox', { name: 'Paragraph' }).nth(1).fill('I would like to talk.');
+  if (shots) await page.screenshot({ path: path.join(shots, 'cover.png') });
+  await d.getByRole('button', { name: 'Save changes' }).click();
+  await until(async () => /I would like to talk\./.test(await p.innerText()), 'the change on the page');
+  assert.equal(asked.length, 1, 'no AI in an edit');
+  const [pdf] = await Promise.all([page.waitForEvent('download'), d.getByRole('button', { name: 'Download PDF' }).click()]);
+  assert.match(pdf.suggestedFilename(), /^Jordan Sample - Platform Engineer - Globex - Cover letter\.pdf$/);
+  assert.match(fs.readFileSync(await pdf.path()).toString('latin1'), /I would like to talk\./);
+  await accessible(page, 'Cover letter, made');
+  await d.getByRole('button', { name: 'Close' }).click();
+  await page.locator('.docp[data-kind=cover]').getByText(/Jordan Sample - Platform Engineer/).waitFor();
+  clean(problems);
+  // No key: a page to fill in, with your name on it.
+  const b = await app({ kv: { ...RETURNING, documents: docs, tracker: { jobs: { 'mine:1': { key: 'mine:1', source: 'you', title: 'Platform Engineer', companyName: 'Globex', appliedAt: '2026-12-15T12:00:00Z', prepMs: 0 } }, opens: [], browse: {} } } });
+  await b.page.locator('button.area', { hasText: 'Applications' }).click();
+  await b.page.getByRole('tab', { name: /^Submitted/ }).click();
+  await b.page.getByRole('button', { name: 'Cover letter', exact: false }).first().click();
+  await b.page.getByRole('button', { name: 'Start from a blank letter' }).click();
+  assert.equal(await b.page.locator('.paper').getByRole('textbox', { name: 'Your name' }).innerText(), 'Jordan Sample');
+  clean(b.problems);
+});
+
+journey('the name at the top left goes back to the first view, on desktop and phone (#338)', async () => {
+  const { page, problems } = await app({ kv: RETURNING });
+  await page.locator('button.area', { hasText: 'Applications' }).click();
+  await page.locator('header a.brand').click();
+  await until(async () => (await page.locator('button.area[aria-current=page]').textContent()) === 'Discover', 'Discover again');
+  await page.goBack();
+  await until(async () => /^Applications/.test(await page.locator('button.area[aria-current=page]').textContent() as string), 'and Back works');
+  clean(problems);
+});
+
+const metBefore = { jobs: { m1: { key: 'm1', title: 'Platform Engineer', companyName: 'Acme Remote', source: 'you', url: 'https://boards.greenhouse.io/acme/jobs/1', appliedAt: '2026-12-10T09:00:00Z', events: [{ type: 'submitted', at: '2026-12-10T09:00:00Z' }], prepMs: 0 } }, opens: [], browse: {}, applyFix: { at: '2026-01-01', keys: [], done: true, ordered: true } };
+
+journey('a hiring system you met before is named on the company and the posting, and leads to what is known (#330)', async () => {
+  const { page, problems } = await app({ kv: { ...RETURNING, tracker: metBefore } });
+  await pick(page, 'Northwind');
+  await aside(page).getByText('You previously applied to Acme Remote, which also uses Greenhouse.').waitFor();
+  await aside(page).locator('.job').first().getByRole('button', { name: 'Read', exact: true }).click();
+  const d = page.locator('dialog.posting');
+  await d.getByText('Shared hiring platform detected').click();
+  await d.getByText(/shared rejection data has not been established/).waitFor();
+  await d.getByRole('button', { name: /What is known/ }).click();
+  await page.getByRole('heading', { name: 'Hiring systems' }).waitFor();
+  assert.equal(await page.locator('dialog[open]').count(), 0);
+  await page.locator('.hs-s', { hasText: 'Greenhouse' }).locator('summary').click();
+  await page.locator('.hs-e').getByRole('button', { name: /Northwind/ }).waitFor();
+  await accessible(page, 'Hiring systems');
+  clean(problems);
+});
+
+journey('phone: the hiring system note opens the Hiring systems view (#330)', async () => {
+  const { page, problems } = await app({ width: 390, height: 844, hash: '#northwind', kv: { ...RETURNING, tracker: metBefore } });
+  await page.getByText('Shared hiring platform detected').click();
+  await page.getByRole('button', { name: /What is known/ }).click();
+  await page.getByRole('heading', { name: 'Hiring systems' }).waitFor();
+  clean(problems);
+});
+
+journey('the version number opens the changelog (#326)', async () => {
+  const { page, problems } = await app({ kv: RETURNING });
+  await page.locator('a.ver').click();
+  await page.getByRole('heading', { name: 'What’s new.' }).waitFor();
+  await page.getByRole('heading', { name: 'Much faster to open' }).waitFor();
+  clean(problems);
+});
+
+/** Applications in a tracker: [day, title, what came back]. */
+const trackerOf = (list: [day: string, title: string, back?: string, o?: object][]) => ({ jobs: Object.fromEntries(list.map(([day, title, back, o], i) => [`mine:${i}`, { key: `mine:${i}`, source: 'you', title, companyName: `Employer ${i}`, appliedAt: `${day}T12:00:00Z`, prepMs: 0, events: [{ type: 'submitted', at: `${day}T12:00:00Z` }, ...(back ? [{ type: back, at: '2026-12-12T12:00:00Z' }] : [])], ...o }])), opens: [], browse: {} });
+
+journey('goals: today, this week and this month, with a goal you set and congratulations when you reach it (#339)', async () => {
+  for (const size of [{}, { width: 390, height: 844 }]) {
+    const { page, problems } = await app({ ...size, kv: { ...RETURNING, tracker: trackerOf([['2026-12-17', 'One'], ['2026-12-17', 'Two'], ['2026-12-15', 'Three'], ['2026-12-02', 'Four']]) } });
+    await page.locator(size.width ? '.tabbar button, nav button' : 'button.area', { hasText: 'Applications' }).first().click();
+    const g = page.locator('.goals');
+    await g.getByText('2 sent').waitFor();
+    await g.getByRole('button', { name: 'Set goals' }).click();
+    await g.getByLabel('A day').fill('3'); await g.getByLabel('A week').fill('10');
+    await g.getByRole('button', { name: 'Save goals' }).click();
+    await g.getByText('You’ve made it this far: two today.').waitFor();
+    await g.getByText('One more and today’s goal is done.').waitFor();
+    assert.match(await g.locator('.g-card').first().innerText(), /67%\s*· 2 of 3/);
+    if (shots) await page.screenshot({ path: path.join(shots, `goals${size.width ? '-phone' : ''}.png`) });
+    if (!size.width) {
+      await page.getByRole('button', { name: '+ Add an application' }).click();
+      const a = page.getByRole('dialog', { name: 'Add an application' });
+      await a.getByLabel('Company').fill('Globex'); await a.getByLabel('Job title').fill('Engineer');
+      await a.getByRole('button', { name: 'Add', exact: true }).click();
+      await g.getByText('Congratulations: today’s goal is done.').waitFor();
+      assert.equal(await g.locator('.g-card.done.fresh').count(), 1);
+      await page.reload();
+      await page.locator('button.area', { hasText: 'Applications' }).click();
+      await g.getByText('100%').waitFor();
+      await g.getByRole('button', { name: 'Change goals' }).waitFor();
+    }
+    clean(problems);
+    await accessible(page, 'Applications with goals'); // last: axe itself tries an inline style here, which the page refuses
+  }
+});
+
+journey('career profile: skills by kind, findings marked as fact, pattern or guess, and the AI only when asked (#336)', async () => {
+  const doc = { id: 'd1', name: 'General', kind: 'resume', type: 'text/plain', size: 0, text: JORDAN_TEXT, textFrom: 'typed', addedAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z' };
+  const many = [...Array.from({ length: 10 }, (_, i): [string, string, string] => ['2026-12-05', `Backend Engineer ${i}`, i < 5 ? 'interview' : 'rejected']), ...Array.from({ length: 20 }, (_, i): [string, string, string] => ['2026-11-25', `Data Scientist ${i}`, 'rejected'])];
+  const T = trackerOf(many), workspace = Object.fromEntries(Object.keys(T.jobs).slice(0, 6).map((k) => [k, { posting: 'We use React, Node.js and Kubernetes.' }]));
+  const { page, context, problems } = await app({ kv: { ...RETURNING, tracker: T, workspace, documents: { d1: doc }, settings: { keyMode: 'device', apiKey: 'sk-ant-test-0000' } } });
+  const asked: any[] = [];
+  await context.route('https://api.anthropic.com/**', async (route) => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    asked.push(route.request().postDataJSON());
+    return route.fulfill(claudeSays({ ideas: [{ kind: 'opportunity', text: 'Backend titles may fit your résumé better.', based_on: [1, 99], test: 'Send the next five to backend roles.' }, { kind: 'gap', text: 'Made up.', based_on: [999], test: '' }] }));
+  });
+  await page.locator('button.area', { hasText: 'Intelligence' }).click();
+  await page.getByRole('button', { name: 'Career profile' }).click();
+  const v = page.locator('.cp');
+  await v.getByText(/You are invited more often for/).waitFor();
+  await v.locator('.cp-part.gaps').getByText(/not in your résumés: Kubernetes \(6\)/).waitFor();
+  await v.getByRole('button', { name: 'I have experience with Kubernetes' }).click();
+  await v.locator('[data-skill=kubernetes]').click();
+  await v.getByLabel('What you did with it').fill('Ran the billing API on it at Umbrella Health');
+  await v.locator('.cp-edit').getByRole('button', { name: 'Save' }).click();
+  await until(async () => (await v.locator('.cp-edit').count()) === 0, 'saved');
+  await v.getByRole('textbox', { name: 'A skill or tool to add' }).fill('Yocto Project');
+  await page.keyboard.press('Enter');
+  await v.locator('dl > div', { hasText: 'Hardware and embedded' }).getByRole('button', { name: /Yocto/ }).waitFor();
+  assert.equal(asked.length, 0, 'nothing is sent before you ask');
+  await accessible(page, 'Career profile');
+  if (shots) await page.screenshot({ path: path.join(shots, 'profile.png') });
+  await v.getByRole('button', { name: /Ask the AI what it makes/ }).click();
+  await v.locator('.cp-part.opportunities').getByText('Backend titles may fit your résumé better.').waitFor();
+  assert.equal(await v.getByText('Made up.').count(), 0, 'a guess that rests on nothing is left out');
+  assert.doesNotMatch(JSON.stringify(asked[0]), /samplemail|Jordan/, 'statements only, not your files');
+  await page.reload();
+  await page.locator('button.area', { hasText: 'Intelligence' }).click();
+  await v.getByText('Backend titles may fit your résumé better.').waitFor();
   clean(problems);
 });
 

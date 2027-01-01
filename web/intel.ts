@@ -16,7 +16,7 @@ import type { ReachJob } from './evidence.ts';
 import type { Company, CompanyDetail, Details, Mine, Pulse, SomeProfile } from './types.ts';
 import type { Tracker } from './tracker.ts';
 
-export type IntelView = 'watchlist' | 'compare' | 'trends' | 'skills';
+export type IntelView = 'watchlist' | 'compare' | 'trends' | 'skills' | 'platforms' | 'profile';
 export interface IntelContext {
   companies: () => Company[];
   pulse: () => Pulse;
@@ -28,6 +28,8 @@ export interface IntelContext {
   profile: () => SomeProfile | null | undefined;
   select: (id: string) => void;
   rerender: () => void;
+  /** The Career profile view (#336), loaded when it is first opened. */
+  careerView?: (rerender: () => void) => Promise<{ view(): HTMLElement }>;
 }
 export type Intel = ReturnType<typeof createIntel>;
 
@@ -36,6 +38,8 @@ export const INTEL_VIEWS: [key: IntelView, name: string, tip: string][] = [
   ['compare', 'Compare', 'Two or three employers side by side, with dated sources'],
   ['trends', 'Trends', 'Openings, reopenings and closures month by month, with coverage'],
   ['skills', 'Skills', 'Titles, skills and certifications that keep coming up in your watched employers’ postings'],
+  ['platforms', 'Hiring systems', 'The system each employer takes applications through, and what is known about it'],
+  ['profile', 'Career profile', 'Your skills, and what your own applications say so far: strengths, gaps, opportunities and how you apply'],
 ];
 
 /**
@@ -59,12 +63,24 @@ export function createIntel(ctx: IntelContext) {
     },
   });
   const skills = createSkills({ ...base, watched, history });
+  /** A view that loads when it is first opened. */
+  const later = (get: () => Promise<{ view(): HTMLElement }>) => {
+    let it: { view(): HTMLElement } | null = null, loading = false, failed = false;
+    const load = () => { loading = true; failed = false; get().then((v) => { it = v; }, () => { failed = true; }).finally(() => { loading = false; rerender(); }); };
+    return (): HTMLElement => {
+      if (it) return it.view();
+      if (!loading && !failed) load();
+      return failed ? h('div', { class: 'intel' }, h('div', { class: 'wempty' }, h('p', null, 'This view could not be loaded.'), h('button', { class: 'jb', type: 'button', onclick: () => { load(); rerender(); } }, 'Try again'))) : h('div', { class: 'loading' }, 'Loading…');
+    };
+  };
+  const platforms = later(() => import('./platforms-ui.ts').then((m) => m.createPlatforms(base)));
+  const profile = later(() => ctx.careerView!(rerender));
   const P: { cat: string; month: string | null; id: string | null } = { cat: 'all', month: null, id: null };
 
   return {
     history, compare, watchlist,
     load: () => watchlist.load(),
-    views: { watchlist: () => watchlist.view(), compare: () => compare.view(), trends: (list: Company[]) => trends.view(list), skills: () => skills.view() },
+    views: { watchlist: () => watchlist.view(), compare: () => compare.view(), trends: (list: Company[]) => trends.view(list), skills: () => skills.view(), platforms, profile },
     /** The label of a view button, with the unread count on Watchlist. */
     label: (k: string, t: string): Kid => (k === 'watchlist' ? [t, ' ', h('span', { class: 'm n' }, watchlist.count())] : t),
     /** Company panel: the evidence block next to Watch. */
@@ -85,12 +101,12 @@ export function createIntel(ctx: IntelContext) {
      * tab Compare, Trends and Skills. `tab` and `onTab` let the caller keep which one is open.
      */
     mobile({ tabs: keys = ['watchlist', 'compare', 'trends', 'skills'], tab = M.tab, onTab = null }: { tabs?: IntelView[]; tab?: IntelView; onTab?: ((tab: IntelView) => void) | null } = {}) {
-      const tabs = ([['watchlist', 'Changes'], ['compare', 'Compare'], ['trends', 'Trends'], ['skills', 'Skills']] as [IntelView, string][]).filter(([k]) => keys.includes(k));
+      const tabs = ([['watchlist', 'Changes'], ['compare', 'Compare'], ['trends', 'Trends'], ['skills', 'Skills'], ['platforms', 'Hiring systems'], ['profile', 'Career profile']] as [IntelView, string][]).filter(([k]) => keys.includes(k));
       M.tab = tabs.some(([k]) => k === tab) ? tab : tabs[0][0];
       return h('div', { class: 'intel-m' },
         tabs.length > 1 ? h('div', { class: 'segs isub', role: 'group', 'aria-label': 'Views' }, tabs.map(([k, t]) =>
           h('button', { class: 'sg sm' + (M.tab === k ? ' on' : ''), type: 'button', 'aria-pressed': String(M.tab === k), onclick: () => { M.tab = k; onTab?.(k); ctx.rerender(); } }, t))) : null,
-        M.tab === 'compare' ? compare.view({ stacked: true }) : M.tab === 'trends' ? trends.view(ctx.companies().filter((c) => watched(c.id)), { stacked: true }) : M.tab === 'skills' ? skills.view() : watchlist.view());
+        M.tab === 'compare' ? compare.view({ stacked: true }) : M.tab === 'trends' ? trends.view(ctx.companies().filter((c) => watched(c.id)), { stacked: true }) : M.tab === 'skills' ? skills.view() : M.tab === 'platforms' ? platforms() : M.tab === 'profile' ? profile() : watchlist.view());
     },
   };
 }

@@ -1,0 +1,38 @@
+# The gateway of the Docker setup (#325): it stays up while the app is replaced, and sends visitors
+# only to an instance that says it is ready. After a change here: deploy/docker/AUTODEPLOY.md.
+{
+	auto_https off
+	persist_config off
+	log {
+		level WARN
+	}
+	servers {
+		# Only other containers reach it: believe what the proxy in front says about the visitor.
+		trusted_proxies static private_ranges
+	}
+}
+
+:3000 {
+	header {
+		-Server
+		-Via
+	}
+	reverse_proxy app-a:3000 app-b:3000 {
+		# One instance answers, the other stands by, so nobody gets a page of one version and a script of the next.
+		lb_policy first
+		# With none ready (a restart of both), requests wait instead of failing.
+		lb_try_duration 45s
+		lb_try_interval 250ms
+		health_uri /ready
+		health_interval 1s
+		health_timeout 5s
+		fail_duration 2s
+		# As it came: the app takes the last address in it for the visitor's.
+		header_up X-Forwarded-For {http.request.header.X-Forwarded-For}
+		transport http {
+			dial_timeout 1s
+			# Less than the app's own 5 seconds, so that no request goes down a connection it is closing.
+			keepalive 4s
+		}
+	}
+}

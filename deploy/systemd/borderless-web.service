@@ -9,7 +9,10 @@ User=borderless
 Group=borderless
 EnvironmentFile=/etc/borderless/borderless.env
 WorkingDirectory=/opt/borderless/scanner
+# Told to stop: says so to Caddy for 3 seconds, then finishes what it began (server.ts).
+Environment=DRAIN_MS=3000
 ExecStart=/usr/bin/node src/server.js
+TimeoutStopSec=30
 Restart=always
 RestartSec=5
 NoNewPrivileges=true

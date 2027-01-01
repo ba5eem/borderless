@@ -61,12 +61,13 @@
     <tr><th>Watchlist, hidden roles, notes</th><td>The things you track. Saved as you use them.</td></tr>
     <tr><th>Watchlist changes</th><td>When you last marked each watched employer read, a copy of its hiring-policy evidence to compare against, and the changes you dismissed. Worked out in your browser from public data; no email, no key.</td></tr>
     <tr><th>Applications and Analytics</th><td>For each role you save, open, prep or apply to: when, how long the ⏱ Prep timer ran, the dated steps you record and the outcome you pick (no reply, not a fit, interview, offer), and when to follow up. Applications you add by hand (title, company, link, date and your notes) are kept the same way and never sent anywhere. Opening a posting with Apply ↗ is not counted as applying: only “Mark applied”, or “Yes” when the app asks after you come back, marks it. Plus how many job links you opened and how many minutes this tab was in active use each day. For ▤ Analytics, also: active minutes by hour and your sessions (start and end), which companies you opened and how often, how many searches you made (never what you typed) and which filters you picked, and a count of the buttons you use, by their label. When you say you did not apply to a role you opened, the reason you pick (salary, skills, location…). Counted only in your browser and shown only to you in Applications and ▤ Analytics.</td></tr>
-    <tr><th>Résumés, cover letters and drafts</th><td>The files you add, the text read from them, which one you used for which role, the postings and edits in “Work on it”, and the versions Customize résumé makes, with their score. They are read in your browser and never sent to the Borderless server. They are in the backup file, so keep that file private.</td></tr>
+    <tr><th>Résumés, cover letters and drafts</th><td>The files you add, the text read from them, which one you used for which role, the postings and edits in “Work on it”, the versions Customize résumé makes, with their score, and the cover letters made here. They are read in your browser and never sent to the Borderless server. They are in the backup file, so keep that file private.</td></tr>
+    <tr><th>Career profile</th><td>The skills you confirmed, moved or said no to, with what you wrote about them, years you added to your education, and the AI’s guesses if you asked for them. The rest of the page is worked out anew each time from your applications and files. The note about a shared hiring system is worked out in your browser too, from public company data and your applications.</td></tr>
     <tr><th>Take a break</th><td>Your best score in each game. Kept only in your browser.</td></tr>
     <tr><th>New jobs popup</th><td>The roles from the last week’s popups, so you can reopen them.</td></tr>
     <tr><th>Theme, navigation and filters in use</th><td>The theme you picked in ◐ Theme, the view you last used in each area, whether the charts are open, and the filters in use, in the browser’s localStorage so a reload looks the same. The employers you are comparing are kept for this tab only (session storage).</td></tr>
     <tr><th>Reported roles</th><td>Which roles you reported with ⚑ Report and why, and the issue link if the server filed it, so they stay hidden for you.</td></tr>
-    <tr><th>Focus</th><td>Whether breaks, the daily application goal and the encouraging line are on (the goal is off until you turn it on), their lengths and goal, quiet mode, a planned session, and when your last break ended.</td></tr>
+    <tr><th>Focus</th><td>Whether breaks, the application goals for a day, a week and a month, and the encouraging line are on (goals are off until you set one), their lengths and goal, quiet mode, a planned session, and when your last break ended.</td></tr>
     <tr><th>Preferences</th><td>Your citizenship, languages, level, how far below it you would go and where you are based, all optional; the role types you want, title words and your skills, from the first-visit setup or Preferences. Used to filter roles and check where they are open, in your browser. Whether you finished or skipped the setup.</td></tr>
     <tr><th>Saved searches, layout and saved views</th><td>The filters you saved by name; which sections you show, their order and sizes, and the layouts you saved by name.</td></tr>
     <tr><th>AI keys (optional)</th><td>Saved only if you add one, with the service and models you picked. You choose “Remember on this device” or “This tab only” (session storage, gone when you close the tab). On this device it is encrypted (AES-GCM) with a key your browser creates and will not hand out, so the stored files and backups hold only ciphertext. That protects a copied profile or backup file; it can’t protect against someone using your unlocked browser. Remove it any time in ☰ More → ✦ AI (optional). Backups leave it out unless you tick “include API key”, which writes it in plain text.</td></tr>
@@ -117,7 +118,7 @@
 
   <h2>Check it yourself</h2>
   <p>Borderless is open source. The server, the scanner and this page are all on <a href="https://github.com/ba5eem/borderless">GitHub</a>, including the Content-Security-Policy that enforces the rules above (<code>scanner/src/server.ts</code>). Questions or concerns: open an <a href="https://github.com/ba5eem/borderless/issues">issue</a>.</p>
-  <p class="note">Last updated December 31, 2026.</p>
+  <p class="note">Last updated January 1, 2027.</p>
 </main>
 
 <footer class="foot">
@@ -126,12 +127,13 @@
   <a href="/loops">Loops</a>
   <a href="/typescript">TypeScript</a>
   <a href="/wiring">Wiring</a>
+  <a href="/changelog">Changelog</a>
   <a href="/about">About</a>
   <a href="/privacy">Privacy</a>
   <a href="/terms">Terms</a>
   <a href="https://github.com/ba5eem/borderless">Source on GitHub</a>
   <span class="by">Built by <a href="https://cyclebyte.dev">Cyclebyte</a> · <a href="https://baseem.dev">Hire me</a></span>
-  <span class="ver" data-version></span>
+  <a class="ver" href="/changelog" data-version></a>
 </footer>
 </body>
 </html>

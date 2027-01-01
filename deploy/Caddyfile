@@ -1,5 +1,12 @@
 # Installed to /etc/caddy/Caddyfile by deploy/setup.sh, with __DOMAIN__ replaced.
 # Caddy gets and renews the HTTPS certificate on its own once the A record points here.
+{
+	log {
+		# The stand-in on port 3001 is away most of the time: not a line in the log every second.
+		exclude http.handlers.reverse_proxy.health_checker.active
+	}
+}
+
 __DOMAIN__ {
 	encode zstd gzip
 	header {
@@ -8,5 +15,16 @@ __DOMAIN__ {
 		Referrer-Policy no-referrer
 		-Server
 	}
-	reverse_proxy 127.0.0.1:3000
+	# 3001 answers only while deploy/update.sh restarts 3000 (#325). If neither does, requests wait.
+	reverse_proxy 127.0.0.1:3000 127.0.0.1:3001 {
+		lb_policy first
+		lb_try_duration 30s
+		lb_try_interval 250ms
+		health_uri /ready
+		health_interval 1s
+		health_timeout 5s
+		transport http {
+			keepalive 4s
+		}
+	}
 }

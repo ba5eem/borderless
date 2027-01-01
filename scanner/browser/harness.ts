@@ -12,6 +12,8 @@
 
 import { createRequire } from 'node:module';
 import { execSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import pg from 'pg';
@@ -168,12 +170,14 @@ export async function startFixture(url = process.env.DATABASE_URL) {
   const db = connect(u.toString());
   await migrate(db);
   const { markBefore } = await seedFixture(db);
-  await buildWeb(); // what the server serves
+  // What the server serves, in a place of its own, so that two runs can go on at once.
+  const webDir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'bl-web-')), 'web');
+  await buildWeb({ to: webDir });
 
   const codes: string[] = [], filed: FiledIssue[] = [];
   const auth = createAuth(db, { ownerEmail: OWNER, mailer: async ({ code }) => { codes.push(code); }, log: () => {} });
   const reports = createReports(db, { token: 'stub', repo: REPO, fetchFn: fakeGitHub(filed), log: () => {} });
-  const server = createServer(db, { auth, reports, secureCookie: false });
+  const server = createServer(db, { auth, reports, secureCookie: false, webDir });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 
@@ -195,6 +199,7 @@ export async function startFixture(url = process.env.DATABASE_URL) {
     await db.end();
     await admin.query(`DROP DATABASE IF EXISTS ${dbName}`);
     await admin.end();
+    fs.rmSync(path.dirname(webDir), { recursive: true, force: true });
   }
   return { base, db, markBefore, filed, ownerCookie, close };
 }
