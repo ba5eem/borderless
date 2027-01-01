@@ -2420,3 +2420,99 @@ journey('a break: articles by the employers, and from one to the company it is f
   await aside(page).getByRole('heading', { name: 'Globex Anywhere' }).waitFor();
   clean(problems, { errors: [/503/] });
 });
+
+// Suggestions when a search is stuck, Help me choose and How you work (#414).
+const ROLE = (id: number, title: string, x: object = {}) => ({ key: String(id), id, title, company: 'northwind', companyName: 'Northwind Remote', opened: '2026-12-10T10:00:00Z', prepMs: 0, ...x });
+const READ_NINE = { jobs: Object.fromEntries(Array.from({ length: 9 }, (_, i) => [String(i + 1), ROLE(i + 1, `Role ${i + 1}`)])), opens: Array.from({ length: 9 }, (_, i) => ({ key: String(i + 1), at: '2026-12-17T09:30:00Z', kind: 'read' })), browse: {} };
+
+journey('many roles read, none applied to: one suggestion, then one role with its reasons and steps, on desktop and phone (#414)', async () => {
+  for (const size of [{}, { width: 390, height: 844 }]) {
+    const { page, problems } = await app({ ...size, kv: { ...RETURNING, tracker: READ_NINE } });
+    const bar = page.locator('.focus-banner.hint'), d = page.locator('dialog.choose');
+    await bar.getByText('You’ve read 9 roles today.').waitFor();
+    await bar.getByText(/nothing leaves this browser/).waitFor();
+    await bar.getByRole('button', { name: 'Why this?' }).click();
+    await bar.getByText(/It only says what was counted/).waitFor();
+    await accessible(page, 'the suggestion');
+    await bar.getByRole('button', { name: 'Help me choose' }).click();
+    await d.locator('.ch-who h3').waitFor();
+    await bar.waitFor({ state: 'hidden' });
+    await accessible(page, 'Help me choose');
+    problems.errors.length = 0; // axe itself tries an inline style here, which the page refuses
+    assert.equal(await d.evaluate((e) => e.scrollWidth <= e.clientWidth), true, 'nothing runs off the side');
+    await d.getByText('Open worldwide.').waitFor();
+    await d.getByText('Not found in the posting.').waitFor();
+    const first = await d.locator('.ch-who').innerText();
+    await d.getByRole('button', { name: 'Show me another' }).click();
+    await until(async () => (await d.locator('.ch-who').innerText()) !== first, 'another role');
+    await d.getByRole('button', { name: 'Not for me' }).click();
+    await d.getByText(/will not be offered again/).waitFor();
+    await d.getByRole('button', { name: 'Undo' }).click();
+    await d.getByText(/will not be offered again/).waitFor({ state: 'detached' });
+    await d.getByRole('button', { name: 'Mark applied' }).click();
+    await d.getByText('Applied.', { exact: true }).waitFor();
+    const h = await kvOf(page, 'insights');
+    assert.deepEqual(h.shown.map((s: any) => [s.kind, s.end]), [['browse', 'acted']]);
+    clean(problems);
+  }
+});
+
+journey('a role opened on several days: where you stand; “Not now” holds after a reload, and off means off (#414)', async () => {
+  const doc = { id: 'd1', name: 'General', kind: 'resume', type: 'text/plain', size: 0, text: JORDAN_TEXT, textFrom: 'typed', addedAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z' };
+  const T = { jobs: { 1: ROLE(1, 'Backend Engineer'), 2: ROLE(2, 'Frontend Engineer', { prepStartedAt: '2026-12-12T10:00:00Z' }) }, opens: ['17', '15', '12'].map((d) => ({ key: '1', at: `2026-12-${d}T09:00:00Z`, kind: 'read' })), browse: {} };
+  const { page, context, problems } = await app({ kv: { ...RETURNING, tracker: T, documents: { d1: doc } } });
+  const bar = page.locator('.focus-banner.hint'), d = page.locator('dialog.choose');
+  await bar.getByText('You’ve come back to Backend Engineer at Northwind Remote on 3 days.').waitFor();
+  await bar.getByRole('button', { name: 'See where you stand' }).click();
+  await d.getByText('Use “General”').click();
+  await d.getByText('Get the résumé ready').waitFor();
+  await until(async () => (await kvOf(page, 'tracker')).jobs[1].docs?.resume === 'd1', 'the résumé is linked to the role');
+  await d.getByRole('button', { name: 'Close' }).click();
+  await bar.waitFor({ state: 'hidden' });
+  // An hour later, the next one; put off, it stays away.
+  await context.clock.setFixedTime(new Date('2026-12-17T11:05:00Z'));
+  await page.reload();
+  await bar.getByText(/You last worked on Frontend Engineer at Northwind Remote 5 days ago/).waitFor();
+  await bar.getByRole('button', { name: 'Not now' }).click();
+  await bar.waitFor({ state: 'hidden' });
+  await context.clock.setFixedTime(new Date('2026-12-18T11:05:00Z'));
+  await page.reload();
+  await page.locator('button.area', { hasText: 'Career' }).click();
+  const hw = page.locator('#cp-insights');
+  await hw.getByText('How far roles get').waitFor();
+  assert.equal(await bar.isVisible(), false);
+  const n = hw.getByRole('spinbutton', { name: /^I have read/ });
+  await n.fill('999'); await n.press('Tab');
+  await until(async () => (await kvOf(page, 'insights')).set.browse.n === 50, 'a number out of range is moved into it');
+  await accessible(page, 'How you work');
+  problems.errors.length = 0;
+  await hw.getByRole('button', { name: 'Delete what was noticed' }).click();
+  await hw.getByRole('button', { name: 'Yes, delete it' }).click();
+  await hw.getByRole('button', { name: 'Turn all of this off' }).click();
+  await hw.getByText(/Turned off. Nothing is noticed/).waitFor();
+  const h = await kvOf(page, 'insights');
+  assert.deepEqual([h.on, h.shown.length, h.set.browse.n], [false, 0, 50]);
+  clean(problems);
+});
+
+journey('a résumé edited by hand counts as one session, and quiet mode says nothing (#414)', async () => {
+  const doc = { id: 'd1', name: 'General', kind: 'resume', type: 'text/plain', size: 0, text: JORDAN_TEXT, textFrom: 'typed', addedAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z' };
+  const work = [1, 2, 3].map((d) => ({ at: `2026-12-${17 - d}T10:00:00Z`, key: '1', kind: 'edit' }));
+  const { page, problems } = await app({ kv: { ...RETURNING, tracker: { jobs: { 1: ROLE(1, 'Backend Engineer', { savedAt: '2026-12-10T10:00:00Z' }) }, opens: [], browse: {} }, documents: { d1: doc }, insights: { work } } });
+  await page.locator('button.area', { hasText: 'Opportunities' }).click();
+  await page.getByRole('button', { name: 'Help me choose' }).click();
+  const d = page.locator('dialog.choose'), ws = page.locator('dialog.workspace');
+  await d.getByText('You saved it 7 days ago.').waitFor();
+  await d.getByRole('button', { name: 'Work on it' }).click();
+  await ws.locator('textarea').first().fill(`${JORDAN_TEXT} More.`);
+  await ws.getByRole('button', { name: 'Close' }).click();
+  await until(async () => (await kvOf(page, 'insights')).work.length === 4, 'the session is noted');
+  await d.getByRole('button', { name: 'Close' }).click();
+  const bar = page.locator('.focus-banner.hint');
+  await bar.getByText('You’ve worked on your résumé for Backend Engineer 4 times.').waitFor();
+  clean(problems);
+  const quiet = await app({ kv: { ...RETURNING, tracker: READ_NINE, focus: { quiet: true } } });
+  await quiet.page.locator('button.rn').first().waitFor();
+  await new Promise((r) => setTimeout(r, 2500));
+  assert.equal(await quiet.page.locator('.focus-banner.hint').count(), 0);
+});

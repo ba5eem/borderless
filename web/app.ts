@@ -5,6 +5,8 @@
 
 import { motivationLine } from './motivation.ts';
 import { createFocus } from './focus.ts';
+import type { Nudge } from './nudge.ts';
+import type { WorkKind } from './insights.ts';
 import { createGoals } from './goals.ts';
 import { flagEl } from './flags.ts';
 import { startupEl, startupLine, STARTUP_LABEL, STARTUP_TIP } from './startup.ts';
@@ -56,7 +58,7 @@ import type { startMobile } from './mobile.ts';
 import type { createResearch } from './research/research.ts';
 import type { createTour } from './tour.ts';
 import type { Handoff } from './nav.ts';
-import type { AppState, Company, CompanyDetail, DetailPosting, Filters, Mine, Pulse, PulseCompany } from './types.ts';
+import type { Job, AppState, Company, CompanyDetail, DetailPosting, Filters, Mine, Pulse, PulseCompany } from './types.ts';
 
 type InputEv = Event & { target: HTMLInputElement };
 type SelectEv = Event & { target: HTMLSelectElement };
@@ -733,15 +735,15 @@ let setup: ReturnType<typeof createSetup> | null = null;
 const issueForm = createIssueForm({ signedIn: () => !!owner?.signedIn, page: () => (mobile ? mobile.view() : S.view) + (S.sel ? ` · ${S.sel}` : '') });
 // Parts most visits never open load the first time they are opened (#279).
 const arcade = onDemand(() => import('./arcade.ts').then((m) => m.createArcade({ company: (id) => C.find((c) => c.id === id) ?? null, nothing: (id) => { const c = C.find((x) => x.id === id); return c ? nothing(c) : null; }, openCompany: (id) => { if (mobile) mobile.open(id); else select(id); } })));
-const personalDialogs = () => [searches.dialog, prefs.dialog, setup!.dialog, setup!.help, issueForm.dialog, issueForm.keys, arcade.dialog, work.dialog, docs.dialog, customize.dialog, cover.dialog, prep.dialog, copilot.dialog];
+const personalDialogs = () => [searches.dialog, prefs.dialog, setup!.dialog, setup!.help, issueForm.dialog, issueForm.keys, arcade.dialog, work.dialog, docs.dialog, customize.dialog, cover.dialog, prep.dialog, copilot.dialog, chooser.dialog];
 // Résumés and letters, and the job workspace (#264, #267): kept in this browser.
 const claudeKey = () => (ai?.hasKey() ? ai.apiKey : '');
 const docs = createDocuments({ tracker, getKey: () => ai?.claudeKey ?? '', addSpend: (usd) => addSpend(usd),
   // A résumé with new text is read again for the Career page (#398): fixed rules, in this browser.
   onText: (d) => { import('./disc-store.ts').then(({ disc }) => disc.scanDoc(d)).catch((err) => { if (!store.isReset(err)) console.warn('DISC reading:', err); }); } });
-const work = onDemand(() => import('./workspace.ts').then((m) => m.createWorkspace({ openPrep: (job) => prep.open(job), openCover: (job) => cover.open(job), docs, tracker, getKey: claudeKey, addSpend: (usd) => addSpend(usd), companyName: (id) => C.find((c) => c.id === id)?.name ?? id })));
+const work = onDemand(() => import('./workspace.ts').then((m) => m.createWorkspace({ onEdit: (job) => noteWork(job, 'edit'), openPrep: (job) => prep.open(job), openCover: (job) => cover.open(job), docs, tracker, getKey: claudeKey, addSpend: (usd) => addSpend(usd), companyName: (id) => C.find((c) => c.id === id)?.name ?? id })));
 // A résumé for one posting, from all the ones you have saved (#288), from the button on every role.
-const customize = onDemand(() => Promise.all([import('./customize.ts'), import('./career.ts')]).then(([m, { career }]) => m.createCustomize({ career, openCover: (job) => cover.open(job), docs, tracker, getKey: claudeKey, addSpend: (usd) => addSpend(usd), openKey: () => ai!.openSettings('key'), openWork: (job) => work.open(job), companyName: (id) => C.find((c) => c.id === id)?.name ?? id })));
+const customize = onDemand(() => Promise.all([import('./customize.ts'), import('./career.ts')]).then(([m, { career }]) => m.createCustomize({ onWork: noteWork, career, openCover: (job) => cover.open(job), docs, tracker, getKey: claudeKey, addSpend: (usd) => addSpend(usd), openKey: () => ai!.openSettings('key'), openWork: (job) => work.open(job), companyName: (id) => C.find((c) => c.id === id)?.name ?? id })));
 setCustomizer((job) => customize.open(job));
 const pastedPosting = async (key: string) => (await store.get('kv', 'workspace').catch(() => null))?.[key]?.posting ?? '';
 // The cover letter that goes with it (#335).
@@ -749,6 +751,30 @@ const cover = onDemand(() => Promise.all([import('./cover.ts'), import('./career
 // Getting ready for an interview (#301), from an application or the workspace.
 const prep = onDemand(() => import('./interview.ts').then((m) => m.createInterview({ docs, tracker, getKey: claudeKey, addSpend: (usd) => addSpend(usd), openKey: () => ai!.openSettings('key'),
   companyOf: (id) => C.find((c) => c.id === id) ?? null, fitOf: (id) => ai?.fitOf(id) ?? null, postingOf: pastedPosting })));
+// Patterns in your own activity, and a next step when a search is stuck (#414): insights.ts, nudge.ts, choose.ts.
+const drafts = () => store.get('kv', 'workspace').then((x) => x ?? {});
+const insightsStore = () => import('./insights-store.ts').then((m) => m.insights);
+const noteWork = (job: Job, kind: WorkKind) => { insightsStore().then((x) => x.note(tracker, job, kind)).catch((err) => console.warn('Suggestions:', err)); };
+const openRoles = () => { if (mobile) mobile.go('opportunities'); else goView('opportunities'); };
+const chooser = onDemand(() => Promise.all([import('./choose-ui.ts'), insightsStore()]).then(([m, insights]) => m.createChooser({ ai: ai!, places: (roles) => closeness.order(roles), tracker, docs, insights, drafts, hiddenHere: (id) => !!mine.hidden[id],
+  companyName: (id) => C.find((c) => c.id === id)?.name ?? id, openWork: (job) => work.open(job), openCover: (job) => cover.open(job), openPrefs: () => prefs.open(), openRoles })));
+/** The part of Career that shows and sets what is noticed, once the page is there. */
+async function openInsights() {
+  if (mobile) mobile.go('career'); else goView('profile');
+  for (let i = 0; i < 50; i++) {
+    const el = (mobile ? mobile.root : document).querySelector<HTMLElement>('#cp-insights .hw-ctl');
+    if (el) { el.scrollIntoView({ block: 'start' }); el.focus({ preventScroll: true }); return; }
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+let nudge: Nudge | null = null;
+/** After the page is up: nothing here is needed to show it. */
+async function startNudge() {
+  const [m, insights] = await Promise.all([import('./nudge.ts'), insightsStore()]);
+  nudge = m.createNudge({ insights, tracker, drafts, asking: () => !apps!.banner.hidden, covered: () => !!document.querySelector('dialog[open]') || !!mobile?.root.querySelector('.sheet.open'),
+    choose: () => chooser.open(), stand: (job) => chooser.open(job), work: (job) => work.open(job), saved: () => apps!.open('saved'), settings: openInsights, changed: () => focus!.look() });
+  nudge.init();
+}
 // Roles in order of how close they are to you, worked out here (#299).
 const closeness = createCloseness({ profile: () => ai!.profile, resume: () => docs.load().then(() => docs.sources().use[0]?.text ?? ''), onChange: () => { if (ai) render(); } });
 // Questions about the page, answered from its own data (#304). The button shows only with an AI key.
@@ -769,8 +795,8 @@ views.ahead = () => [ahead.view()];
 /** Watchlist, Compare, Trends, Skills and the panel's evidence and consistency (intel.ts). */
 function startIntel(rerender: () => void) {
   intel = createIntel({ companies: () => C, pulse: () => P, mine, save, details, loadDetail, tracker, profile: () => ai?.profile, select: (id) => (mobile ? mobile.open(id) : select(id)), rerender,
-    careerView: (redraw) => Promise.all([import('./career-ui.ts'), import('./career.ts'), import('./disc-store.ts')]).then(([m, { career }, { disc }]) => m.createCareerView({ career, disc, docs, tracker, getKey: claudeKey, addSpend: (usd) => addSpend(usd), openKey: () => ai!.openSettings('key'), postingOf: pastedPosting, rerender: redraw,
-      side: { companyName: (id) => C.find((c) => c.id === id)?.name ?? id, openApps: (tab) => apps!.open(tab), openRoles: () => { if (mobile) mobile.go('opportunities'); else goView('opportunities'); } } })) });
+    careerView: (redraw) => Promise.all([import('./career-ui.ts'), import('./career.ts'), import('./disc-store.ts'), insightsStore()]).then(([m, { career }, { disc }, insights]) => m.createCareerView({ career, disc, insights, drafts, choose: () => chooser.open(), docs, tracker, getKey: claudeKey, addSpend: (usd) => addSpend(usd), openKey: () => ai!.openSettings('key'), postingOf: pastedPosting, rerender: redraw,
+      side: { companyName: (id) => C.find((c) => c.id === id)?.name ?? id, openApps: (tab) => apps!.open(tab), openRoles } })) });
   // A shared comparison link carries public company ids only (#159); it opens Compare.
   const q = new URLSearchParams(location.search);
   if (q.has('compare')) {
@@ -1048,7 +1074,7 @@ async function start() {
   ai = createAI({ closeness, companyName, selectCompany: (id) => select(id), onChange: () => render(), owner, tracker, onTracked: () => syncApplied(), openPrefs: (o) => prefs.open(o), openWork: (job) => work.open(job), sharedHiring });
   ai.setPageHashLookup((id) => C.find((c) => c.id === id)?.page?.hash);
   opps = createOpportunities({
-    closeness,
+    closeness, choose: () => chooser.open(),
     ai, tracker, mine, save, companies: () => C, allowed: () => filtered(), companyName, outside: () => newJobs?.found() ?? [], outsideRow: (p) => newJobs!.row(p), openResearch: () => openResearch(), getCat: () => S.fCat, setCat: (k) => set({ fCat: k, lim: 60 }),
     openCompany: (id, cat) => { if (cat && cat !== 'all') S.roleCat = cat; select(id); }, openPosting: (id) => ai!.openPosting(id), onTracked,
   });
@@ -1066,7 +1092,7 @@ async function start() {
   });
   stats = createStats({ tracker, companyName, selectCompany: (id) => select(id), companyOf: (id) => C.find((c) => c.id === id) ?? null });
   // Applications (#154) is its own area (#147); its reminders open it there.
-  focus = createFocus({ tracker, motive, play: () => arcade.open(), busy: underWay, editing: atResume });
+  focus = createFocus({ tracker, motive, play: () => arcade.open(), busy: underWay, editing: atResume, hint: () => nudge?.el() ?? null });
   const goals = goalsOf(focus);
   apps = createApplications({ tracker, companyName, selectCompany: (id) => select(id), openPosting: (id) => ai!.openPosting(id), openView: () => { goView('applications'); return true; }, docs, openWork: (job) => work.open(job), openPrep: (job) => prep.open(job), openCover: (job) => cover.open(job), goals, companies: () => C, publishCompany: () => (owner?.signedIn ? owner.addCompany : null) });
   themes = createThemes({ onChange: () => globe?.redraw() });
@@ -1079,7 +1105,7 @@ async function start() {
   restoreView();
   catchUp();
   await owner.init().catch(() => {});
-  focus.init().catch(() => {});
+  focus.init().then(startNudge).catch((err) => { if (!store.isReset(err)) console.warn('Suggestions:', err); });
   apps.init().catch(() => {});
   render();
   ai.init(mine, () => { save(); C = C.map((c) => derive(c)); }).catch((e) => { if (!store.isReset(e)) console.error(e); });
@@ -1212,11 +1238,11 @@ async function startPhone(app: HTMLElement) {
   searches.menu.className = 'chip sm searches-btn'; // styled by mobile.css inside the phone shell
   // Opportunities, Applications, Stats, Focus and New jobs are the desktop's own modules (#149).
   opps = createOpportunities({
-    closeness,
+    closeness, choose: () => chooser.open(),
     ai, tracker, mine, save, companies: () => C, allowed: () => filtered(), companyName, outside: () => newJobs?.found() ?? [], outsideRow: (p) => newJobs!.row(p), openResearch: () => openResearch(), getCat: () => S.fCat, setCat: (k) => { S.fCat = k; mobile?.update(); },
     openCompany: (id) => openCompany(id), openPosting: (id) => ai!.openPosting(id), onTracked: () => { syncApplied(); mobile?.update(); },
   });
-  focus = createFocus({ tracker, motive, play: null, busy: underWay, editing: atResume });  // no games on phones: they need a keyboard or a larger screen
+  focus = createFocus({ tracker, motive, play: null, busy: underWay, editing: atResume, hint: () => nudge?.el() ?? null });  // no games on phones: they need a keyboard or a larger screen
   const goals = goalsOf(focus);
   apps = createApplications({ tracker, companyName, selectCompany: openCompany, openPosting: (id) => ai!.openPosting(id), openView: () => { mobile?.go('applications'); return !!mobile; }, docs, openWork: (job) => work.open(job), openPrep: (job) => prep.open(job), openCover: (job) => cover.open(job), goals, companies: () => C, publishCompany: () => (owner?.signedIn ? owner.addCompany : null) });
   stats = createStats({ tracker, companyName, selectCompany: openCompany, companyOf: (id) => C.find((c) => c.id === id) ?? null });
@@ -1240,7 +1266,7 @@ async function startPhone(app: HTMLElement) {
   drawn = true;
   markDrawn();
   apps.init().catch(() => {});
-  focus.init().catch(() => {});
+  focus.init().then(startNudge).catch((err) => { if (!store.isReset(err)) console.warn('Suggestions:', err); });
   await owner.init().catch(() => {});
   render();
   ai.init(mine, () => { save(); C = C.map((c) => derive(c)); }).catch((e) => { if (!store.isReset(e)) console.error(e); });
