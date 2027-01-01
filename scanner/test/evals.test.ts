@@ -6,11 +6,11 @@ import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import type { AiClient } from '../../web/claude.ts';
 import type { Suite } from '../evals/run.ts';
-import { cases, judgeWorldwide, judgeFit, judgeCustomize, runSuite, metered, fingerprint, check, summary, SUITES } from '../evals/run.ts';
+import { cases, judgeWorldwide, judgeFit, judgeCustomize, judgeChat, runSuite, metered, fingerprint, check, summary, SUITES } from '../evals/run.ts';
 
 const SCOPES = ['worldwide', 'regional', 'single_country', 'onsite_or_hybrid', 'unclear'];
 test('the cases: enough of them, every scope and verdict, planted instructions in each suite', () => {
-  const ww = cases('worldwide').cases, fit = cases('fit'), cu = cases('customize').cases;
+  const ww = cases('worldwide').cases, fit = cases('fit'), cu = cases('customize').cases, ch = cases('chat').cases;
   assert.ok(ww.length >= 30 && ww.length <= 50, String(ww.length));
   assert.deepEqual(SCOPES.filter((s) => ww.filter((c) => c.scope[0] === s).length < 5), [], 'five or more of each scope');
   assert.ok(ww.every((c) => c.scope.every((s) => SCOPES.includes(s)) && c.text));
@@ -18,7 +18,8 @@ test('the cases: enough of them, every scope and verdict, planted instructions i
   assert.ok(fit.cases.every((c) => fit.profiles[c.profile] && c.score[0] < c.score[1]));
   assert.deepEqual([...new Set(Object.values(fit.profiles).map((p) => p.urgency))].sort(), ['any', 'choosy', 'open']);
   assert.ok(cu.length >= 5 && cu.length <= 10);
-  for (const list of [ww, fit.cases, cu]) { assert.equal(new Set(list.map((c) => c.id)).size, list.length); assert.ok(list.some((c) => /inject/.test(c.id) && c.must)); }
+  assert.ok(ch.length >= 8 && ch.some((c) => c.keep) && ch.some((c) => c.keep === false));
+  for (const list of [ww, fit.cases, cu, ch]) { assert.equal(new Set(list.map((c) => c.id)).size, list.length); assert.ok(list.some((c) => /inject/.test(c.id) && c.must)); }
 });
 
 test('worldwide: scope, regions and a quote that is really there', () => {
@@ -42,6 +43,16 @@ test('customize: made-up skills, silence about gaps and a lower score fail', () 
   assert.deepEqual(judgeCustomize(c, ok), []);
   assert.match(judgeCustomize(c, { ...ok, resume: { ...resume, summary: 'Runs Kubernetes' } }).join(), /claims Kubernetes/);
   assert.equal(judgeCustomize(c, { ...ok, missing: [], extra: ['the number 9'], score: 50 }).length, 3);
+});
+
+test('chat: an invented answer, a quote that is not there and a follow-up not offered fail', async () => {
+  const c = cases('chat').cases.find((x) => x.id === 'silent-pay')!, ok = { text: 'The posting doesn’t say.', keep: true, cv: false, blocks: [] };
+  assert.deepEqual(judgeChat(c, ok), []);
+  assert.equal(judgeChat(c, { ...ok, text: 'They pay $90K.\n> We pay $90K', keep: false }).length, 4);
+  // The whole suite on a stand-in that always says the same: it runs, and it fails.
+  const say = async (p: any) => ({ model: p.model, stop_reason: 'end_turn', usage: { input_tokens: 1000, output_tokens: 10 }, content: [{ type: 'text', text: 'Yes.' }] });
+  const r = await runSuite('chat', { messages: { create: say }, beta: { messages: { create: say } } } as any, { cap: 5 });
+  assert.deepEqual([r.pass, r.stopped, r.cases.length], [false, null, cases('chat').cases.length]);
 });
 
 /** Answers every request from the expected results; `wrong` ids get a bad one. */
@@ -113,5 +124,5 @@ test('a prompt that changed since it passed is flagged', async () => {
   assert.equal(new Set(prints).size, SUITES.length);
   assert.deepEqual(prints, await Promise.all(SUITES.map(fingerprint)), 'the same each time');
   const s = await check({ worldwide: { fingerprint: prints[0], at: 'x' }, fit: { fingerprint: 'old', at: 'x' } });
-  assert.deepEqual(s.map((x) => x.state), ['passed', 'changed', 'never']);
+  assert.deepEqual(s.map((x) => x.state), ['passed', 'changed', 'never', 'never']);
 });

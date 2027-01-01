@@ -17,6 +17,7 @@ import { fetchPulse, keptPulse, markDrawn } from './pulse.ts';
 import { usLine, ABROAD_LABEL, ABROAD_TIP } from './uscitizen.ts';
 import * as store from './store.ts';
 import { createCloseness } from './semantic/closeness.ts';
+import { beginsInChat, createChatHost } from './chat/host.ts';
 import { createAI } from './ai-ui.ts';
 import { createOwner } from './admin.ts';
 import { installTips } from './tips.ts';
@@ -58,7 +59,8 @@ import type { startMobile } from './mobile.ts';
 import type { createResearch } from './research/research.ts';
 import type { createTour } from './tour.ts';
 import type { Handoff } from './nav.ts';
-import type { Job, AppState, Company, CompanyDetail, DetailPosting, Filters, JobRecord, Mine, Pulse, PulseCompany } from './types.ts';
+import type { LookupSource } from './copilot-tools.ts';
+import type { Job, AppState, Company, CompanyDetail, DetailPosting, Filters, JobRecord, Mine, PostingText, Pulse, PulseCompany } from './types.ts';
 
 type InputEv = Event & { target: HTMLInputElement };
 type SelectEv = Event & { target: HTMLSelectElement };
@@ -799,14 +801,28 @@ async function startNudge() {
 }
 // Roles in order of how close they are to you, worked out here (#299).
 const closeness = createCloseness({ profile: () => ai!.profile, resume: () => docs.load().then(() => docs.sources().use[0]?.text ?? ''), onChange: () => { if (ai) render(); } });
+/** What an AI may look up when you ask it something: ✦ Ask and Chat. */
+const lookupSource: LookupSource = { get asOf() { return P.asOf; }, companies: () => C, user: () => ({ profile: ai!.profile, tracker: tracker.data, mine }),
+    roles: () => (ai!.data.open ?? []).map((r) => ({ ...r, label: ai!.labelOf(r.id) ?? null })),
+    detail: (id) => (details.get(id) ? Promise.resolve(details.get(id)) : fetch(`/api/companies/${encodeURIComponent(id)}`).then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })),
+  // For Chat only: postings are public, and the résumé never leaves this browser but to the AI you chose.
+  postings: async (ids) => { const r = await fetch(`/api/postings?ids=${ids.join(',')}`); if (!r.ok) throw new Error(`HTTP ${r.status}`); return ((await r.json()) as { postings: PostingText[] }).postings; },
+  resume: async () => { await docs.load(); const use = docs.sources().use; return use.length ? { name: use.map((d) => d.name).join(', '), text: use.map((d) => d.text).join('\n\n') } : null; } };
 // Questions about the page, answered from its own data (#304). The button shows only with an AI key.
 const copilot = onDemand(() => import('./copilot.ts').then((m) => m.createCopilot({
   getKey: claudeKey, addSpend: (usd) => addSpend(usd), area: () => (mobile ? mobile.area() : areaOf(S.view)), selected: () => C.find((c) => c.id === (mobile ? mobile.company() : S.sel)) ?? null,
   openCompany: (id) => (mobile ? mobile.open(id) : select(id)), openPosting: (id) => ai!.openPosting(id),
-  src: { get asOf() { return P.asOf; }, companies: () => C, user: () => ({ profile: ai!.profile, tracker: tracker.data, mine }),
-    roles: () => (ai!.data.open ?? []).map((r) => ({ ...r, label: ai!.labelOf(r.id) ?? null })),
-    detail: (id) => (details.get(id) ? Promise.resolve(details.get(id)) : fetch(`/api/companies/${encodeURIComponent(id)}`).then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })) },
+  src: lookupSource,
 })));
+// Chat (#418): the jobs as conversations, over the same data. Loads when it is first opened.
+const loadChat = () => Promise.all([import('./chat/ui.ts'), import('./apply/store.ts'), insightsStore()]).then(([m, s, insights]) => m.createChat({
+  ai: ai!, tracker, docs, insights, applyStore: s.createApplyStore(), src: lookupSource, drafts, places: (roles) => closeness.order(roles), hiddenHere: (id) => !!mine.hidden[id],
+  companyName: (id) => C.find((c) => c.id === id)?.name ?? id, asOf: () => P.asOf, getKey: claudeKey, addSpend: (usd) => addSpend(usd), openPrefs: () => prefs.open(),
+  openPrep: (job) => prep.open(job), openCover: (job) => cover.open(job), customize: (job) => customize.open(job), openThemes: themes ? () => themes!.button.click() : null, leave: () => chat.leave(),
+}));
+const chat = createChatHost({ load: loadChat, redraw: () => render(), failed: () => toast('Chat could not be loaded. Check your connection and try again.', { ms: 6000 }) });
+if (beginsInChat) { import('./chat/ui.ts').catch(() => {}); }
+const chatBtn = h('button', { class: 'sg sm chat-btn', type: 'button', title: 'The simple way: every job is a conversation. What you keep and send shows in both.', onclick: () => chat.enter() }, 'Chat');
 const askBtn = h('button', { class: 'sg sm ask-btn', type: 'button', hidden: true, title: 'Ask about companies, roles and your own search. Uses your AI key.', onclick: () => copilot.open() }, '✦ Ask');
 const showAsk = () => { askBtn.hidden = !ai?.hasKey(); };
 const views = createViews({ select: (id) => select(id), isWatched: (id) => !!mine.watch[id], selected: () => S.sel, more: () => render(), nothing, monthLabel: (i) => monLabel(P.months[i]), evidence: (c) => evidenceShort(companyEvidence(c, P.asOf)) });
@@ -878,6 +894,7 @@ function restoreFilters() {
 // change. Browser Back returns too.
 let pinned: string | null = null, back: { id: string | null; scroll: number } | null = null;
 function select(id: string, { push = true } = {}) {
+  chat.leave(); // it was asked for from Chat
   if (S.sel !== id) { asideEl.scrollTop = 0; tracker.viewCompany(id); }
   const outside = !jobsView() && !filtered().some((c) => c.id === id);
   if (outside && id !== pinned) {
@@ -907,6 +924,7 @@ function goBack() {
  */
 const viewScroll: Record<string, number> = {};
 function goView(view: string, { push = true } = {}) {
+  chat.leave(); // it was asked for from Chat
   if (view === S.view) return;
   if (push) landing.noteFirst(view);
   viewScroll[S.view] = mainEl?.scrollTop ?? 0;
@@ -979,6 +997,7 @@ function render() {
   setReportsAllowed(!!owner?.signedIn);
   checkedWorldwide = ai?.worldwideAt() ?? new Set();
   showAsk();
+  if (chat.isOpen) { chat.refresh(); return; }
   if (mobile) { mobile.update(); return; }
   const list = filtered();
   // A filter that hides the open company opens the first one it shows instead, so the
@@ -1109,9 +1128,9 @@ async function start() {
   mainEl = h('section', { class: 'main', 'aria-label': 'Company hiring matrix' });
   asideEl = h('aside', { 'aria-label': 'Company detail' });
   tour = lazyTour(() => ({ S, set, select, companies: () => C, isWatched: (id) => !!mine.watch[id] }));
-  setup = createSetup({ companies: () => C, profile: () => ai!.profile, updateProfile: (p) => ai!.updateProfile(p), mine, save, set, select, startTour: () => tour!.start(), openPrefs: (o) => prefs.open(o) });
+  setup = createSetup({ companies: () => C, profile: () => ai!.profile, updateProfile: (p) => ai!.updateProfile(p), mine, save, set, select, startTour: () => tour!.start(), openPrefs: (o) => prefs.open(o), openChat: () => chat.enter() });
   newJobs = createNewJobs({
-    busy: () => build?.stale || tour!.open || [...document.querySelectorAll('dialog[open]')].some((d) => d !== newJobs!.dialog),
+    busy: () => build?.stale || chat.isOpen || tour!.open || [...document.querySelectorAll('dialog[open]')].some((d) => d !== newJobs!.dialog),
     companyName, selectCompany: (id) => select(id), isWatched: (id) => !!mine.watch[id],
     openPosting: (id) => ai!.openPosting(id), tracker, profile: () => ai?.profile, labelOf: (id) => ai?.labelOf(id) ?? null, updateProfile: (p) => ai!.updateProfile(p), onChange: () => { syncApplied(); renderAside(); },
   });
@@ -1126,6 +1145,7 @@ async function start() {
   app.replaceChildren(buildHeader(), noteEl, nav.el, apps.banner, focus.banner, layout.editBar, topEl, h('div', { class: 'body' }, mainEl, layout.splitter, asideEl), footer(), newJobs.dialog, apps.dialog, stats.dialog, focus.dialog, ownerDialogs, ai.dialog, ai.dataDialog, ai.postingDialog, owner.dialog, layout.dialog, themes.dialog, ...personalDialogs());
   drawn = true;
   markDrawn();
+  if (beginsInChat) chat.enter({ push: false });
   render();
   restoreView();
   catchUp();
@@ -1136,7 +1156,7 @@ async function start() {
   ai.init(mine, () => { save(); C = C.map((c) => derive(c)); }).catch((e) => { if (!store.isReset(e)) console.error(e); });
   searches.load().catch(() => {});
   // /?tour starts the tour; a first visit gets the short setup (#148). The new-jobs popup waits until they end.
-  setTimeout(async () => { if (!(await tour!.maybeAutoStart().catch(() => false)) && await setup!.shouldOffer()) setup!.open(); await newJobs!.init().catch(() => {}); ownerTools(); }, 400);
+  setTimeout(async () => { if (!(await tour!.maybeAutoStart().catch(() => false)) && !chat.isOpen && await setup!.shouldOffer()) setup!.open({ ways: true }); await newJobs!.init().catch(() => {}); ownerTools(); }, 400);
 }
 
 /** The area tabs, the views inside an area, and the More menu (nav.ts, #147). */
@@ -1170,7 +1190,7 @@ function createDesktopNav() {
       if (area === 'opportunities') return researchBtn;
       return ai?.data.status === 'running' ? ai.bar : null;
     },
-    notify: [askBtn, helpMode.button, newJobs!.button],
+    notify: [chatBtn, askBtn, helpMode.button, newJobs!.button],
     menu: [
       item('⚙ Preferences', 'Your skills and stack, your level, the roles you want and where you can be hired. No key needed.', () => prefs.open()),
       item('✦ AI (optional)', 'Optional: add your own Claude, OpenAI, Gemini, OpenRouter or Ollama key so it reads postings for where they can be done from and scores them against you. Also what it cost.', () => ai!.openSettings()),
@@ -1259,7 +1279,7 @@ async function startPhone(app: HTMLElement) {
   ai = createAI({ closeness, companyName, selectCompany: openCompany, onChange: () => render(), owner, tracker, onTracked: () => syncApplied(), openPrefs: (o) => prefs.open(o), openWork: (job) => work.open(job), sharedHiring });
   ai.setPageHashLookup((id) => C.find((c) => c.id === id)?.page?.hash);
   await inTime(startIntel(() => mobile?.update()));
-  setup = createSetup({ companies: () => C, profile: () => ai!.profile, updateProfile: (p) => ai!.updateProfile(p), mine, save, set: (patch) => { Object.assign(S, patch); render(); }, select: openCompany, openPrefs: (o) => prefs.open(o) });
+  setup = createSetup({ companies: () => C, profile: () => ai!.profile, updateProfile: (p) => ai!.updateProfile(p), mine, save, set: (patch) => { Object.assign(S, patch); render(); }, select: openCompany, openPrefs: (o) => prefs.open(o), openChat: () => chat.enter() });
   searches.menu.className = 'chip sm searches-btn'; // styled by mobile.css inside the phone shell
   // Opportunities, Applications, Stats, Focus and New jobs are the desktop's own modules (#149).
   opps = createOpportunities({
@@ -1273,7 +1293,7 @@ async function startPhone(app: HTMLElement) {
   stats = createStats({ tracker, companyName, selectCompany: openCompany, companyOf: (id) => C.find((c) => c.id === id) ?? null });
   focus.onChange(goals.draw);
   newJobs = createNewJobs({
-    busy: () => build?.stale || [...document.querySelectorAll('dialog[open]')].some((d) => d !== newJobs!.dialog),
+    busy: () => build?.stale || chat.isOpen || [...document.querySelectorAll('dialog[open]')].some((d) => d !== newJobs!.dialog),
     companyName, selectCompany: openCompany, isWatched: (id) => !!mine.watch[id],
     openPosting: (id) => ai!.openPosting(id), tracker, profile: () => ai?.profile, labelOf: (id) => ai?.labelOf(id) ?? null, updateProfile: (p) => ai!.updateProfile(p), onChange: () => { syncApplied(); mobile?.update(); },
   });
@@ -1281,22 +1301,27 @@ async function startPhone(app: HTMLElement) {
   mobile = await (await phoneCode)!.startMobile({
     intel, sharedHiring, app, pulse: () => P, nothing, companies: () => C, S, FILTERS, filtered: () => { searches.track(); return filtered(); }, searches, prefs, mine, save, details, detailFailed: (id) => detailFailed.has(id), loadDetail, ai, owner, tracker,
     setApplied: (job, on) => tracker.setApplied(job, on), isHidden: (job) => tracker.isHidden(job), unhide: (job) => tracker.setHidden(job, false),
-    opps, apps, stats, focus, newJobs, help: () => setup!.openHelp(), explain: () => helpMode.toggle(), newIssue: () => issueForm.open(), handoff,
+    opps, apps, stats, focus, newJobs, help: () => setup!.openHelp(), openChat: () => chat.enter(), explain: () => helpMode.toggle(), newIssue: () => issueForm.open(), handoff,
     openResearch: () => openResearch(), ahead: () => ahead.view(), docs,
   });
   handoff = null;
+  // A company or an area opened from Chat's dialogs is shown on the page behind it.
+  const { open, go } = mobile;
+  mobile.open = (...a) => { chat.leave(); return open(...a); };
+  mobile.go = (...a) => { chat.leave(); return go(...a); };
   app.prepend(apps.banner, focus.banner);
   askBtn.className = 'sg ask-float';
   app.append(apps.dialog, stats.dialog, focus.dialog, newJobs.dialog, ownerDialogs, askBtn, ...personalDialogs());
   drawn = true;
   markDrawn();
+  if (beginsInChat) chat.enter({ push: false });
   apps.init().catch(() => {});
   focus.init().then(startNudge).catch((err) => { if (!store.isReset(err)) console.warn('Suggestions:', err); });
   await owner.init().catch(() => {});
   render();
   ai.init(mine, () => { save(); C = C.map((c) => derive(c)); }).catch((e) => { if (!store.isReset(e)) console.error(e); });
   searches.load().catch(() => {});
-  setTimeout(async () => { if (await setup!.shouldOffer()) setup!.open(); await newJobs!.init().catch(() => {}); ownerTools(); }, 400);
+  setTimeout(async () => { if (!chat.isOpen && await setup!.shouldOffer()) setup!.open({ ways: true }); await newJobs!.init().catch(() => {}); ownerTools(); }, 400);
 }
 
 function footer() {

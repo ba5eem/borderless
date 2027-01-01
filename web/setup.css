@@ -29,3 +29,9 @@ dialog.prefs .catpick { max-height: 180px; overflow-y: auto; }
   dialog.setup .su-list li .m { display: none; }
   dialog.help-dlg .help-list li, dialog.prefs .two { grid-template-columns: 1fr; }
 }
+
+/* The two ways to use the page (#418) */
+.su-ways { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 14px 0; }
+.su-way { display: grid; gap: 8px; align-content: start; text-align: left; padding: 18px; border: 1px solid var(--line2); background: var(--panel); color: var(--fg); font-size: 14px; line-height: 1.45; }
+.su-way strong { font-size: 20px; } .su-way:hover { background: var(--hover); border-color: var(--blue); }
+@media (max-width: 560px) { .su-ways { grid-template-columns: 1fr; } }

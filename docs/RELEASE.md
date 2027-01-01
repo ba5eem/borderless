@@ -85,6 +85,8 @@ unless the code is wrong.
       No sample employer is saved for a new visitor.
 - [ ] **Applications.** Apply only opens the posting; Mark applied (or Yes after coming back, or I sent it in ⚡ Quick apply)
       is what marks a role applied (`web/jobui.ts`, `web/applications.ts`, `web/apply/ui.ts`). README.md, `web/about.html` and `web/privacy.html` say so.
+- [ ] **Chat.** Keep, Pass and "Yes, sent" write the same records as Advanced (`web/chat/ui.ts`, `web/tracker.ts`), no typed question reaches the Borderless
+      server, and nothing goes to an AI before you agree (docs/CHAT.md, `web/privacy.html`; the journeys named #418 in `scanner/browser/journeys.ts`).
 - [ ] **Quick apply.** Borderless sends no application and no detail of a person to its server or to an employer
       (`web/apply/`; the server only reads public forms, `scanner/src/ats/forms.ts`). What each hiring system allows is in
       `web/apply/systems.ts` with its sources: read them again now and then, update `checked`, and keep
