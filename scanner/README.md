@@ -187,7 +187,7 @@ How changes last:
 
 - `companies.json` and `data/job_boards.json` are reloaded on every scan, so the owner's changes are kept in `company_edits` and applied on top of them (`src/catalog.ts`) by both the hourly job and the admin.
 - A removed company keeps its rows and history, marked `removed_at`, and drops out of the public API. Its board stops being scanned unless another company shares it.
-- The weekly re-check also re-checks companies the owner added. For a board, the newer of the weekly check and the owner's check wins.
+- The weekly re-check also re-checks companies the owner added. For a board, the newer of the weekly check and the owner's check wins, unless the weekly one could not read the site or the board: then what the owner's check found stays.
 - Only one scan runs at a time (a Postgres advisory lock). The scheduled scan waits for one the owner started; the owner's waits for nothing and is refused while another runs.
 - Every change is written to `admin_log`.
 
