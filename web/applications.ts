@@ -12,17 +12,19 @@
 //
 //   kv 'applications' { remindedDay, sort }   the day the follow-up reminder was last dismissed; the order you chose
 
-import { h, safeUrl, fmtDay } from './dom.ts';
+import { ext, h, safeUrl, fmtDay } from './dom.ts';
 import * as store from './store.ts';
-import { MANUAL, OUTCOMES, OUTCOME_LABEL, DECISIONS, agoText, durText, localDay, eventsOf, currentOutcome, sameRoles, hiddenByYou } from './tracker.ts';
-import { jobActions } from './jobui.ts';
+import { MANUAL, DECISIONS, eventLabel, outcomePick, outcomeText, agoText, durText, localDay, eventsOf, currentOutcome, sameRoles, hiddenByYou } from './tracker.ts';
+import { jobActions, outcomeOptions } from './jobui.ts';
 import { sourceInfo } from './sources.ts';
 import { timelineView } from './timeline.ts';
 import { recordView } from './bullets-ui.ts';
+import { onDemand } from './ondemand.ts';
+import type { NewEmployer } from './add-company.ts';
 import type { Attrs, Kid } from './dom.ts';
 import type { Documents } from './documents.ts';
 import type { Tracker } from './tracker.ts';
-import type { Company, Day, Job, JobRecord, Outcome, TrackerData } from './types.ts';
+import type { Company, Day, Job, JobRecord, OutcomePick, TrackerData } from './types.ts';
 
 export type Stage = 'saved' | 'preparing' | 'submitted';
 /** One role in a list: its fullest record, and the others that are the same role. */
@@ -42,12 +44,14 @@ export interface ApplicationsOptions {
   /** Today, this week and this month beside your goals (#339): goals.ts. */
   goals?: { el: HTMLElement; draw(): void } | null;
   companies?: () => Pick<Company, 'id' | 'name'>[];
+  /** Adds an employer to Borderless and gives its id; null unless the owner is signed in (#408). */
+  publishCompany?: () => ((x: NewEmployer) => Promise<string>) | null;
 }
 export type Applications = ReturnType<typeof createApplications>;
 
 const DAY = 86400000;
 const ASK_HOURS = 24;
-const EV: Record<string, string> = { submitted: 'Submitted', follow_up: 'Followed up', ...OUTCOME_LABEL };
+const EV = { submitted: 'Submitted', follow_up: 'Followed up' };
 
 /** The day `n` days after `from` (YYYY-MM-DD). */
 export const dayPlus = (n: number, from = Date.now()) => localDay(from + n * DAY);
@@ -123,7 +127,7 @@ export function pendingAsks(T: Partial<TrackerData>, now = Date.now()) {
     .sort((a, b) => b.askAt!.localeCompare(a.askAt!));
 }
 
-export function createApplications({ tracker, companyName = (id) => id, selectCompany = () => {}, openPosting = null, openView = null, docs = null, openWork = null, openPrep = null, openCover = null, goals = null, companies = () => [] }: ApplicationsOptions) {
+export function createApplications({ tracker, companyName = (id) => id, selectCompany = () => {}, openPosting = null, openView = null, docs = null, openWork = null, openPrep = null, openCover = null, goals = null, companies = () => [], publishCompany = () => null }: ApplicationsOptions) {
   const Q: { tab: string; showClosed: boolean; drawn: boolean; record: { kind: string | null; more: boolean } } = { tab: 'saved', showClosed: true, drawn: false, record: { kind: null, more: false } };
   let A: { remindedDay: Day | null; sort?: string } = { remindedDay: null };
   let undo: { key: string; snapshot: JobRecord; title: string } | null = null; // { key, snapshot, title } after "Yes, I applied" from the note
@@ -138,6 +142,11 @@ export function createApplications({ tracker, companyName = (id) => id, selectCo
   const nameOf = (r: JobRecord) => r.title ?? (r.id ? `Posting ${r.id}` : 'A role');
   const coName = (r: JobRecord) => r.companyName ?? (r.company ? companyName(r.company) : '');
 
+  // ---------- an employer that is not on Borderless (#408) ----------
+  const addCompany = onDemand(() => import('./add-company.ts').then((m) => m.createAddCompany({ publish: publishCompany, keep: ({ name, website, careers }) => tracker.setCompany(name, { links: { website, ...(careers ? { careers } : {}) } }), added: (name, id) => tracker.setCompany(name, { id }) })));
+  const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+  const onBorderless = (name: string) => companies().find((c) => same(c.name, name));
+
   // ---------- an application made somewhere else (#284) ----------
   const adder = h('dialog', { class: 'settings add-app', 'aria-label': 'Add an application' });
   function addForm(r: JobRecord | null = null) {
@@ -148,21 +157,24 @@ export function createApplications({ tracker, companyName = (id) => id, selectCo
     const [title, titleF] = input('aa-title', 'Job title', { required: true, maxlength: 200, autocomplete: 'off', value: r?.title ?? '' });
     const [url, urlF] = input('aa-url', 'Link to the posting (optional)', { type: 'url', maxlength: 2000, placeholder: 'https://…', autocomplete: 'off', value: r?.url ?? '' });
     const [on, onF] = input('aa-on', 'The day you applied', { type: 'date', max: localDay(), value: r ? day(r.appliedAt) : localDay() }, 'Leave it empty if you don’t remember.');
-    const outcome = h('select', { class: 'inp', id: 'aa-out', onchange: () => { backF.hidden = !outcome.value; } }, OUTCOMES.map(([k, t]) => h('option', { value: k, selected: k === (r ? currentOutcome(eventsOf(r)) : '') }, t)));
+    const outcome = h('select', { class: 'inp', id: 'aa-out', onchange: () => { backF.hidden = !outcome.value; } }, outcomeOptions(r ? outcomePick(eventsOf(r)) : ''));
     const [back, backF] = input('aa-back', 'The day it came back', { type: 'date', max: localDay(), value: came?.at ? localDay(came.at) : '' }, 'Leave it empty if you don’t remember.');
     backF.hidden = !outcome.value;
     const note = h('textarea', { class: 'inp', id: 'aa-note', rows: 3, maxlength: 4000, placeholder: 'Where you applied, contacts, salary…' });
     note.value = r?.note ?? '';
     const bad = h('p', { class: 'snote', role: 'alert', hidden: true });
-    const all = companies();
+    const all = companies(), had = r ? coName(r) : '';
     const save = (again: boolean) => {
       if (url.value.trim() && !safeUrl(url.value.trim())) { bad.hidden = false; bad.textContent = 'The link should start with https://'; url.focus(); return; }
-      const name = co.value.trim(), known = all.find((c) => c.name.toLowerCase() === name.toLowerCase());
+      const name = co.value.trim(), known = onBorderless(name);
+      let key: string;
       try {
-        tracker.saveManual({ title: title.value, companyName: known?.name ?? name, company: known?.id, url: url.value.trim(), appliedOn: on.value, outcome: outcome.value as Outcome | '', outcomeOn: back.value, note: note.value }, r?.key ?? null);
+        key = tracker.saveManual({ title: title.value, companyName: known?.name ?? name, company: known?.id, url: url.value.trim(), appliedOn: on.value, outcome: outcome.value as OutcomePick, outcomeOn: back.value, note: note.value }, r?.key ?? null);
       } catch (err) { bad.hidden = false; bad.textContent = (err as Error).message; return; }
+      // Asked once for an employer: with its links, or when only something else about the application changed, not again.
+      const missing = !known && !tracker.data.jobs[key].companyLinks && !(r && same(name, had));
       Q.tab = 'submitted'; render();
-      if (again) { addForm(); adder.querySelector<HTMLElement>('.snote')!.hidden = false; adder.querySelector('.snote')!.textContent = 'Added. Enter the next one.'; } else adder.close();
+      if (again) { addForm(); adder.querySelector<HTMLElement>('.snote')!.hidden = false; adder.querySelector('.snote')!.replaceChildren('Added. Enter the next one.', ...(missing ? [` ${name} is not on Borderless yet. `, h('button', { class: 'lk', type: 'button', onclick: () => addCompany.open({ name }, { sure: true }) }, 'Add it')] : [])); } else { adder.close(); if (missing) addCompany.open({ name }); }
     };
     adder.setAttribute('aria-label', r ? 'Edit application' : 'Add an application');
     adder.replaceChildren(
@@ -203,12 +215,14 @@ export function createApplications({ tracker, companyName = (id) => id, selectCo
     const ev = eventsOf(r);
     if (!ev.length) return null;
     return h('ol', { class: 'evs', 'aria-label': 'What happened' }, ev.map((e, i) => h('li', null,
-      h('span', null, EV[e.type] ?? e.type), ' ', h('span', { class: 'm mut' }, e.at ? fmtDay(localDay(e.at)) : 'date unknown'),
-      e.type !== 'submitted' && Array.isArray(r.events) ? h('button', { class: 'lk sm', type: 'button', title: 'Entered by mistake: remove it', 'aria-label': `Remove ${EV[e.type] ?? e.type}`, onclick: () => tracker.removeEvent(r.key, i) }, '×') : null)));
+      h('span', null, eventLabel(e, EV)), ' ', h('span', { class: 'm mut' }, e.at ? fmtDay(localDay(e.at)) : 'date unknown'),
+      e.type !== 'submitted' && Array.isArray(r.events) ? h('button', { class: 'lk sm', type: 'button', title: 'Entered by mistake: remove it', 'aria-label': `Remove ${eventLabel(e, EV)}`, onclick: () => tracker.removeEvent(r.key, i) }, '×') : null)));
   }
 
+  let ids = new Map<string, string>(); // employers by name: one you typed in may have come to Borderless since
   function row({ r, also }: AppItem) {
     const si = sourceInfo(r), co = coName(r);
+    const at = r.company ?? (r.source === MANUAL ? ids.get(co.toLowerCase()) : undefined);
     const st = stageOf(r);
     const cur = currentOutcome(eventsOf(r));
     const note = h('textarea', { class: 'inp note', rows: '2', maxlength: '4000', placeholder: 'Private note: contacts, salary, what to say when you follow up…', 'aria-label': `Note on ${nameOf(r)}`,
@@ -217,7 +231,7 @@ export function createApplications({ tracker, companyName = (id) => id, selectCo
     const meta = [
       st === 'submitted' ? (r.appliedAt === 'unknown' ? 'Applied, date unknown' : `Applied ${agoText(r.appliedAt)}`) : r.savedAt ? `Saved ${agoText(r.savedAt)}` : r.opened ? `Opened ${agoText(r.opened)}` : null,
       tracker.prepMs(r) ? `${durText(tracker.prepMs(r))} prep${r.prepAt ? ' (running)' : ''}` : null,
-      cur ? OUTCOME_LABEL[cur] : st === 'submitted' ? 'Waiting' : null,
+      cur ? outcomeText(eventsOf(r)) : st === 'submitted' ? 'Waiting' : null,
     ].filter(Boolean).join(' · ');
     return h('li', { class: 'arow-app' + (cur === 'rejected' ? ' closed' : '') },
       h('div', { class: 'at' },
@@ -225,7 +239,9 @@ export function createApplications({ tracker, companyName = (id) => id, selectCo
         si ? h('span', { class: 'src-tag', title: si.tip }, si.name) : null,
         r.source === MANUAL ? h('button', { class: 'lk sm', type: 'button', 'aria-label': `Edit ${nameOf(r)}`, onclick: () => addForm(r) }, 'Edit') : null),
       h('div', { class: 'mut am' },
-        r.company ? h('button', { class: 'co', type: 'button', onclick: () => { close(); selectCompany(r.company!); } }, co) : co,
+        at ? h('button', { class: 'co', type: 'button', onclick: () => { close(); selectCompany(at); } }, co) : co,
+        at || r.source !== MANUAL || !co ? null : r.companyLinks ? [' · ', ext(r.companyLinks.careers ?? r.companyLinks.website, r.companyLinks.careers ? 'Careers page ↗' : 'Website ↗'), ' ', h('button', { class: 'lk sm', type: 'button', 'aria-label': `Edit the links of ${co}`, onclick: () => addCompany.open({ name: co, ...r.companyLinks }, { sure: true }) }, 'Edit links')]
+          : [' ', h('button', { class: 'lk sm', type: 'button', title: `${co} is not on Borderless yet`, 'aria-label': `Add the company ${co}`, onclick: () => addCompany.open({ name: co }, { sure: true }) }, '+ Add company')],
         meta ? `${co ? ' · ' : ''}${meta}` : '',
         also.length ? h('span', { title: 'The same role, opened from another list or source: shown once' }, ` · also tracked ${also.length === 1 ? 'once more' : `${also.length} more times`}`) : null),
       h('div', { class: 'jbs' }, jobActions(jobOf(r), { tracker, openPosting, onChange: () => {} })),
@@ -237,6 +253,7 @@ export function createApplications({ tracker, companyName = (id) => id, selectCo
   }
 
   function render() {
+    ids = new Map(companies().map((c) => [c.name.toLowerCase(), c.id]));
     const L = workspace(tracker.data);
     const tabs: [key: keyof AppLists, label: string][] = [['saved', 'Saved'], ['preparing', 'Preparing'], ['submitted', 'Submitted'], ['due', 'Follow-up due']];
     let list = L[Q.tab as keyof AppLists] ?? [];
@@ -266,7 +283,7 @@ export function createApplications({ tracker, companyName = (id) => id, selectCo
         docs ? h('button', { class: 'sg sm' + (Q.tab === 'works' ? ' on' : ''), type: 'button', role: 'tab', 'aria-selected': String(Q.tab === 'works'), title: 'The lines of the résumés you sent, with the interviews and rejections that followed', onclick: () => { Q.tab = 'works'; render(); } }, 'What works') : null),
         h('button', { class: 'sg sm add-btn', type: 'button', title: 'Enter a job you applied to outside Borderless, so its history is here too', onclick: () => addForm() }, '+ Add an application')),
       canSort ? h('label', { class: 'apps-sort mut' }, 'Sort ', h('select', { class: 'se sm', 'aria-label': 'Sort applications', onchange: (e: Event & { target: HTMLSelectElement }) => { A.sort = e.target.value; saveA(); render(); } }, APP_SORTS.map(([k, t]) => h('option', { value: k, selected: k === (A.sort ?? 'new') }, t)))) : null,
-      closed ? h('p', { class: 'mut apps-note' }, `${closed} marked not a fit. They stay in your records. `, h('button', { class: 'lk', type: 'button', onclick: () => { Q.showClosed = !Q.showClosed; render(); } }, Q.showClosed ? 'Hide them' : 'Show them')) : null,
+      closed ? h('p', { class: 'mut apps-note' }, `${closed} turned down. They stay in your records. `, h('button', { class: 'lk', type: 'button', onclick: () => { Q.showClosed = !Q.showClosed; render(); } }, Q.showClosed ? 'Hide them' : 'Show them')) : null,
       Q.tab === 'works' ? recordView(tracker.data.jobs, docs!.get, Q.record, { redraw: render, openDocs: () => docs!.open() }) : timeline ? timelineView(L.submitted.map((x) => x.r), { nameOf, coOf: coName, animate: grow }) : list.length ? h('ul', { class: 'apps-list' }, list.map(row)) : h('p', { class: 'mut apps-empty' }, empty)].filter(Boolean) as Node[]);
     renderButton(L);
   }
@@ -283,7 +300,7 @@ export function createApplications({ tracker, companyName = (id) => id, selectCo
     if (openView?.(Q.tab)) { render(); return; }
     render();
     dialog.replaceChildren(h('div', { class: 'shead' }, h('h2', { class: 'h' }, 'Applications'), h('button', { class: 'jb', type: 'button', onclick: () => dialog.close() }, 'Close')),
-      h('p', { class: 'mut snote' }, 'Kept in this browser only. Only roles you confirm count as applied; opening a posting or saving it never does. Back it up in ✦ Settings → Your data.'), el);
+      h('p', { class: 'mut snote' }, 'Kept in this browser only. Only roles you confirm count as applied; opening a posting or saving it never does. Export it in ⇅ Your data.'), el);
     if (!dialog.open) dialog.showModal();
   }
   function close() { if (dialog.open) dialog.close(); }

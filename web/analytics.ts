@@ -128,7 +128,7 @@ export function analytics(T: Partial<TrackerData>, { now = Date.now(), companyOf
   const thisMonth = dated.filter((r) => localDay(time(r.appliedAt)).slice(0, 7) === today.slice(0, 7)).length;
   const ms = applied.map((r) => milestones(r));
   const recorded = ms.filter((m) => m.replied || m.noReply).length;
-  const status = { Waiting: ms.filter((m) => !m.replied && !m.noReply).length, 'No reply': ms.filter((m) => m.noReply && !m.replied).length, 'Not a fit': ms.filter((m) => m.rejected && !m.interview).length, Interviewing: ms.filter((m) => m.interview && !m.offer).length, Offer: ms.filter((m) => m.offer).length };
+  const status = { Waiting: ms.filter((m) => !m.replied && !m.noReply).length, 'No reply': ms.filter((m) => m.noReply && !m.replied).length, 'Turned down': ms.filter((m) => m.rejected && !m.interview).length, Interviewing: ms.filter((m) => m.interview && !m.offer).length, Offer: ms.filter((m) => m.offer).length };
   const application = [
     toApply.length ? row('Time to apply', durText(median(toApply)!), `typical time from first opening a role to applying, over ${plural(toApply.length, 'application')}`) : none('Time to apply', 'Needs an application to a role you first opened here.'),
     prepped.length ? row('Preparation time', durText(prepTotal), `${durText(prepTotal / prepped.length)} on average over ${plural(prepped.length, 'role')}`, 'Time on the ⏱ Prep timer, pauses left out') : none('Preparation time', 'Use ⏱ Prep on a role to time your preparation.'),

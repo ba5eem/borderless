@@ -1,6 +1,6 @@
-// ✦ Settings → Your data and Reset everything (#158): what this browser keeps, a backup with a
-// preview before anything is restored, and what a reset does and does not touch. The checks
-// and merging are in backup.ts; reading and writing in store.ts.
+// ☰ More → ⇅ Your data (#158, #409): what this browser keeps, everything in one file to take along, an import
+// with a preview before anything is changed, and erasing all of it, which first asks whether to export. The
+// checks and merging are in backup.ts; reading and writing in store.ts.
 
 import { h, num } from './dom.ts';
 import * as store from './store.ts';
@@ -18,7 +18,7 @@ async function snapshot() {
   return d;
 }
 
-/** What Reset everything deletes, for its two warnings (store.clearAll). */
+/** What Erase everything deletes (store.clearAll). */
 export const RESETS = 'watchlist, applications, saved roles and follow-ups, résumés and cover letters, “Work on it” drafts, stats, notes, profile and preferences, layout, saved views, saved searches, Focus settings, your AI keys and the service you chose, and every AI result';
 
 export interface DataUIOptions {
@@ -28,13 +28,11 @@ export interface DataUIOptions {
 }
 /** A backup file waiting to be restored. */
 interface Preview { data: BackupFile | null; check: BackupCheck; here: StoreDump | null; name: string; mode: 'merge' | 'replace'; prefer: Prefer }
-/**
- * The two settings sections. ctx: { apiKey(), getMine(), restoreKey(key, mode) }. Returns
- * { sections(clearResults), exportData }: sections() builds fresh elements each time the settings
- * dialog renders; the summary fills in when storage answers.
- */
+/** The popup. ctx: { apiKey(), getMine(), restoreKey(key, mode) }. The summary fills in when storage answers. */
 export function createDataUI({ apiKey = () => '', getMine = () => null, restoreKey = null }: DataUIOptions) {
-  let clearResults: (() => void) | null = null;
+  const dialog = h('dialog', { class: 'settings', 'aria-label': 'Your data' });
+  /** Where erasing has got to: not asked, whether to export first, or the last word. */
+  let erase: '' | 'ask' | 'sure' = '', saved = '';
   let preview: Preview | null = null; // { data, check, here, name } while a file waits to be restored
   let msg = '';
   let host: HTMLElement | null = null;
@@ -47,7 +45,7 @@ export function createDataUI({ apiKey = () => '', getMine = () => null, restoreK
     const a = h('a', { href: URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' })), download: `borderless-backup-${new Date().toISOString().slice(0, 10)}.json` });
     document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-    return true;
+    return a.download;
   }
 
   async function pick(fl: File) {
@@ -113,40 +111,60 @@ export function createDataUI({ apiKey = () => '', getMine = () => null, restoreK
     const includeKey = h('input', { type: 'checkbox', id: 'd-key' });
     const file = h('input', { type: 'file', accept: 'application/json,.json', class: 'vh', id: 'd-file', onchange: (e: Event & { target: HTMLInputElement }) => { const fl = e.target.files![0]; e.target.value = ''; if (fl) pick(fl); } });
     el.replaceChildren(...[
-      h('p', { class: 'mut hint' }, 'All of this is kept only in this browser, on this device. It is never sent to the Borderless server, and other browsers and devices have their own. Back it up so clearing the browser loses nothing.'),
+      h('p', { class: 'mut hint' }, 'All of this is kept only in this browser, on this device. It is never sent to the Borderless server, and other browsers and devices have their own. Export everything to one file to keep a copy, or to move to another browser and import it there.'),
       err ? h('p', { class: 'store-warn', role: 'alert' }, UNAVAILABLE) : null,
       d ? (S.length ? h('table', { class: 'data-sum', 'aria-label': 'What this browser keeps' }, h('tbody', null, S.map(([, label, n]) => h('tr', null, h('td', null, label), h('td', { class: 'm' }, num(n))))))
         : h('p', { class: 'mut' }, 'Nothing kept yet.')) : null,
-      h('p', { class: 'mut hint' }, 'Never in a backup: this browser’s own encryption key, keys for AI services other than Claude, and the tokens for research servers. Your Claude key only if you tick “include API key”. The colour theme stays with this browser.'),
+      h('p', { class: 'mut hint' }, 'Never in the file: this browser’s own encryption key, keys for AI services other than Claude, and the tokens for research servers. Your Claude key only if you tick “include API key”. The colour theme stays with this browser.'),
       msg ? h('p', { class: 'snote', role: 'status' }, msg) : null,
       preview ? previewEl() : null,
-      h('div', { class: 'row' }, h('button', { class: 'sg', type: 'button', onclick: () => exportData(includeKey.checked) }, 'Export backup'), h('label', { class: 'chk', for: 'd-key' }, includeKey, ' include API key'),
-        h('label', { class: 'sg', for: 'd-file', role: 'button', tabindex: '0', onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); file.click(); } } }, 'Import backup…'), file),
-      clearResults ? h('button', { class: 'sg', type: 'button', onclick: clearResults }, 'Clear Claude results') : null].filter(Boolean) as HTMLElement[]);
+      h('div', { class: 'row' }, h('button', { class: 'sg', type: 'button', onclick: () => exportData(includeKey.checked) }, 'Export everything'), h('label', { class: 'chk', for: 'd-key' }, includeKey, ' include API key'),
+        h('label', { class: 'sg', for: 'd-file', role: 'button', tabindex: '0', onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); file.click(); } } }, 'Import a file…'), file)].filter(Boolean) as HTMLElement[]);
   }
 
-  const resetAll = async () => {
-    if (!confirm(`Delete everything Borderless keeps in this browser?\n\n${RESETS[0].toUpperCase()}${RESETS.slice(1)} will be gone from this browser. Other devices and the Borderless server are not touched. This cannot be undone, so export a backup first if you may want any of it.`)) return;
-    if (prompt('Type RESET to confirm.') !== 'RESET') return;
-    await store.clearAll();
-    location.reload();
-  };
+  const word = 'ERASE';
+  /** Erasing, one question at a time (#409). Nothing is deleted before the last button. */
+  function eraser(): HTMLElement {
+    const to = (step: typeof erase) => { erase = step; draw(); };
+    const row = (...k: HTMLElement[]) => h('div', { class: 'row' }, ...k), no = () => h('button', { class: 'sg', type: 'button', onclick: () => { saved = ''; to(''); } }, 'Cancel');
+    if (erase === 'ask') return h('div', { class: 'erase', role: 'group', 'aria-label': 'Before you erase' },
+      h('p', null, h('strong', null, 'This is supposed to delete everything. Do you want to export it first?')),
+      h('p', { class: 'mut hint' }, 'Import brings it back from the file. AI keys and the colour theme are not in it.'),
+      row(h('button', { class: 'sg on', type: 'button', onclick: async () => { try { saved = await exportData(false) || ''; to('sure'); } catch (err) { msg = `Could not export, and nothing was erased: ${(err as Error).message}`; to(''); } } }, 'Export it first'),
+        h('button', { class: 'sg', type: 'button', onclick: () => { saved = ''; to('sure'); } }, 'Erase without a copy'), no()));
+    if (erase === 'sure') {
+      const go = h('button', { class: 'sg reset-btn', type: 'submit', disabled: true }, 'Erase everything now');
+      const typed = h('input', { class: 'inp', id: 'd-sure', autocomplete: 'off', spellcheck: 'false', oninput: () => { go.disabled = typed.value.trim().toUpperCase() !== word; } });
+      return h('form', { class: 'erase', 'aria-label': 'Erase everything', onsubmit: async (e: SubmitEvent) => {
+        e.preventDefault();
+        if (go.disabled) return;
+        go.disabled = true;
+        try { await store.clearAll(); } catch (err) { msg = `Could not erase: ${(err as Error).message}`; to(''); return; }
+        location.reload();
+      } },
+        h('p', { role: 'status' }, saved ? `Exported as ${saved}. Check that it is in your downloads before you go on.` : 'No copy is made.', ' This cannot be undone.'),
+        h('label', { class: 'fld', for: 'd-sure' }, h('span', { class: 'lbl' }, `Type ${word} to confirm`), typed), row(go, no()));
+    }
+    return row(h('button', { class: 'sg reset-btn', type: 'button', onclick: () => to('ask') }, 'Erase everything…'));
+  }
 
-  function sections(clear: (() => void) | null = null) {
-    clearResults = clear;
-    host = h('div', { class: 'data-host' }, h('p', { class: 'mut' }, 'Reading what this browser keeps…'));
-    fill();
-    return [
-      h('section', null, h('h3', { class: 'h' }, 'Your data'), host),
+  function draw() {
+    host ??= h('div', { class: 'data-host' }, h('p', { class: 'mut' }, 'Reading what this browser keeps…'));
+    dialog.replaceChildren(h('div', { class: 'sform' },
+      h('div', { class: 'shead' }, h('h2', { class: 'h' }, '⇅ Your data'), h('button', { class: 'jb', type: 'button', onclick: () => dialog.close() }, 'Close')),
+      h('section', null, host),
       h('section', { class: 'danger' },
-        h('h3', { class: 'h' }, 'Reset everything'),
+        h('h3', { class: 'h' }, 'Erase and start over'),
         h('p', { class: 'mut hint' }, `Deletes everything Borderless keeps in this browser: ${RESETS}. Other open Borderless tabs reload empty.`),
         h('p', { class: 'mut hint' }, 'It does not touch other browsers or devices, or anything on the Borderless server, and it does not sign the owner out (Admin → Sign out does that, and signing out keeps all of this).'),
-        h('div', { class: 'row' },
-          h('button', { class: 'sg', type: 'button', onclick: () => exportData(false) }, 'Export a backup first'),
-          h('button', { class: 'sg reset-btn', type: 'button', onclick: resetAll }, 'Reset everything…'))),
-    ];
+        eraser())));
+    fill();
+    if (erase) dialog.querySelector<HTMLElement>('.erase input, .erase .sg.on')?.focus();
   }
-
-  return { sections, exportData };
+  function open() {
+    erase = ''; saved = ''; msg = ''; preview = null; host = null;
+    draw();
+    if (!dialog.open) dialog.showModal();
+  }
+  return { dialog, open, exportData };
 }

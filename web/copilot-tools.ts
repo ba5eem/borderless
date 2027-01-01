@@ -5,7 +5,7 @@
 import { CATEGORIES } from './categories.ts';
 import { COMPANY_ARGS, ROLE_ARGS, badArgs, companyCard, queryCompanies, queryRoles, roleCard } from './query.ts';
 import { stageOf } from './applications.ts';
-import { currentOutcome, eventsOf } from './tracker.ts';
+import { currentOutcome, eventsOf, outcomeText, rejectWhy } from './tracker.ts';
 import { SONNET, cost, Refused } from './claude.ts';
 import type { AiBlock, AiClient, AiMessage, AiTool, AiTurn, PaidError } from './claude.ts';
 import type { ArgSchema, CompanyQuery, QueryCompany, QueryRole, RoleQuery } from './query.ts';
@@ -93,7 +93,7 @@ export function createLookups(src: LookupSource) {
       if (include.includes('watchlist')) out.watchlist = Object.keys(mine.watch ?? {}).filter((id) => mine.watch![id]).slice(0, 100).map((id) => { seeCompany(id); return { id, name: nameOf(id) }; });
       if (include.includes('applications')) {
         out.applications = jobs.filter((r) => r.appliedAt).sort((a, b) => String(b.appliedAt).localeCompare(String(a.appliedAt))).slice(0, 60)
-          .map((r) => ({ ...role(r), applied: when(r.appliedAt), outcome: currentOutcome(eventsOf(r)) || 'waiting', follow_up: r.followUp?.due ?? null }));
+          .map((r) => ({ ...role(r), applied: when(r.appliedAt), outcome: currentOutcome(eventsOf(r)) || 'waiting', ...(rejectWhy(eventsOf(r)) ? { reason_given: outcomeText(eventsOf(r)) } : {}), follow_up: r.followUp?.due ?? null }));
       }
       if (include.includes('saved')) out.saved = jobs.filter((r) => ['saved', 'preparing'].includes(stageOf(r)!)).slice(0, 60).map((r) => ({ ...role(r), saved: when(r.savedAt) }));
       return out;

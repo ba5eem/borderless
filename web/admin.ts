@@ -154,7 +154,7 @@ export function createOwner({ companyName, selectCompany, reloadPulse, uploadLab
 
   // ---------- sign-in ----------
   function signInForm() {
-    const noAccounts = h('p', { class: 'mut hint' }, 'Visitors don’t need an account: your watchlist, applications, stats and Claude key stay in this browser. To move them to another browser, use ✦ Settings → Export backup, then Import backup there.');
+    const noAccounts = h('p', { class: 'mut hint' }, 'Visitors don’t need an account: your watchlist, applications, stats and Claude key stay in this browser. To move them to another browser, use ⇅ Your data: Export everything here, then Import there.');
     if (O.me && !O.available) return [h('section', null,
       h('p', null, 'Owner sign-in is off on this server. It is only for whoever runs the server, to rescan and edit companies; it turns on when ADMIN_EMAIL is set in the server config (see deploy/README.md). Signed in, the owner also gets owner-only tools such as HiringCafe search.'),
       noAccounts)];
@@ -409,5 +409,11 @@ export function createOwner({ companyName, selectCompany, reloadPulse, uploadLab
   }
 
   renderButton();
-  return { button, dialog, init, open, companyTools, postingTools, get signedIn() { return O.signedIn; } };
+  /** Adds an employer from an application you typed in (#408). → its id */
+  async function addCompany(x: { name: string; website?: string; careers?: string }): Promise<string> {
+    const { id } = await api<{ id: string }>('POST', '/api/admin/companies', { name: x.name, website: x.website, careers_url: x.careers ?? '' });
+    await reloadPulse().catch(() => {}); // it is added all the same
+    return id;
+  }
+  return { button, dialog, init, open, companyTools, postingTools, addCompany, get signedIn() { return O.signedIn; } };
 }

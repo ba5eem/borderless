@@ -11,6 +11,7 @@ import { startupEl, startupLine, STARTUP_LABEL, STARTUP_TIP } from './startup.ts
 import { h, safeUrl, ext, host, fmtDay } from './dom.ts';
 import { VERSION, RELEASED } from './version.js';
 import { watchBuild } from './build.ts';
+import { fetchPulse, keptPulse, markDrawn } from './pulse.ts';
 import { usLine, ABROAD_LABEL, ABROAD_TIP } from './uscitizen.ts';
 import * as store from './store.ts';
 import { createCloseness } from './semantic/closeness.ts';
@@ -482,7 +483,20 @@ const ago = (day: string) => {
 const NEWS_FRESH_DAYS = 14;
 
 let asideEl: HTMLElement, globe: ReturnType<typeof createGlobe>;
+/** In the Career area the panel is about you (#403), until you open a company there. */
+let companyInCareer = false;
+const careerPanel = () => areaOf(S.view) === 'career' && !companyInCareer;
 function renderAside() {
+  const own = careerPanel();
+  asideEl.setAttribute('aria-label', own ? 'What to do next' : 'Company detail');
+  layout!.splitter.setAttribute('aria-label', own ? 'Resize the side panel' : 'Resize the company panel');
+  layout!.splitter.title = `Drag to resize the ${own ? 'side' : 'company'} panel (or use ← →)`;
+  if (own) {
+    const at = document.activeElement, held = at && asideEl.contains(at) ? at.getAttribute('aria-label') ?? at.textContent : null;
+    asideEl.replaceChildren(...intel?.careerAside() ?? [h('div', { class: 'loading' }, 'Loading…')]);
+    if (held !== null) ([...asideEl.querySelectorAll<HTMLElement>('button')].find((b) => (b.getAttribute('aria-label') ?? b.textContent) === held))?.focus({ preventScroll: true });
+    return;
+  }
   const c = C.find((x) => x.id === S.sel);
   if (!c) {
     const none = !jobsView() && !filtered().length;
@@ -509,6 +523,7 @@ function renderAside() {
   const choices = companyChoices(c, tracker, { redraw: () => render() });
   const outside = c.id === pinned && !away(c.id) && !jobsView() && !filtered().some((x) => x.id === c.id);
   const header = h('div', { class: 'hdr' },
+    areaOf(S.view) === 'career' ? h('p', { class: 'note' }, h('button', { class: 'lk', type: 'button', onclick: () => { companyInCareer = false; renderAside(); } }, '← What to do next')) : null,
     outside ? h('p', { class: 'mut note', role: 'status' }, `${c.name} is outside your current filters. `,
       h('button', { class: 'lk', type: 'button', onclick: goBack }, back?.id ? `← Back to ${C.find((x) => x.id === back!.id)?.name ?? 'the list'}` : '← Back to the list')) : null,
     alert, alertSum,
@@ -739,7 +754,8 @@ views.ahead = () => [ahead.view()];
 /** Watchlist, Compare, Trends, Skills and the panel's evidence and consistency (intel.ts). */
 function startIntel(rerender: () => void) {
   intel = createIntel({ companies: () => C, pulse: () => P, mine, save, details, loadDetail, tracker, profile: () => ai?.profile, select: (id) => (mobile ? mobile.open(id) : select(id)), rerender,
-    careerView: (redraw) => Promise.all([import('./career-ui.ts'), import('./career.ts'), import('./disc-store.ts')]).then(([m, { career }, { disc }]) => m.createCareerView({ career, disc, docs, tracker, getKey: claudeKey, addSpend: (usd) => addSpend(usd), openKey: () => ai!.openSettings('key'), postingOf: pastedPosting, rerender: redraw })) });
+    careerView: (redraw) => Promise.all([import('./career-ui.ts'), import('./career.ts'), import('./disc-store.ts')]).then(([m, { career }, { disc }]) => m.createCareerView({ career, disc, docs, tracker, getKey: claudeKey, addSpend: (usd) => addSpend(usd), openKey: () => ai!.openSettings('key'), postingOf: pastedPosting, rerender: redraw,
+      side: { companyName: (id) => C.find((c) => c.id === id)?.name ?? id, openApps: (tab) => apps!.open(tab), openRoles: () => { if (mobile) mobile.go('opportunities'); else goView('opportunities'); } } })) });
   // A shared comparison link carries public company ids only (#159); it opens Compare.
   const q = new URLSearchParams(location.search);
   if (q.has('compare')) {
@@ -805,6 +821,7 @@ function select(id: string, { push = true } = {}) {
     if (pinned === null) back = { id: S.sel, scroll: mainEl?.scrollTop ?? 0 };
     pinned = id;
   } else if (!outside) { pinned = null; back = null; }
+  companyInCareer = areaOf(S.view) === 'career';
   S.sel = id; S.roleLim = 40; S.showClosed = false; picked = true;
   if (outside && push) history.pushState({ view: S.view }, '', '#' + encodeURIComponent(id));
   else history.replaceState(history.state, '', '#' + encodeURIComponent(id));
@@ -854,6 +871,7 @@ function set(patch: Partial<AppState>) {
   // The tour and links set a view directly; remember it as if chosen (#147).
   if (patch.view && patch.view !== S.view) nav?.remember(patch.view);
   if ('fCat' in patch) S.roleCat = patch.fCat!; // the role type you filter by carries into the company panel (#150)
+  if (patch.view && patch.view !== S.view) { companyInCareer = false; if (asideEl) asideEl.scrollTop = 0; }
   Object.assign(S, patch); render();
 }
 
@@ -927,19 +945,18 @@ function appsView() {
     apps!.el);
 }
 
-async function fetchPulse(): Promise<Pulse> {
-  const r = await fetch('/api/pulse');
-  if (!r.ok) throw new Error(`HTTP ${r.status}`);
-  return r.json();
-}
-
 /** Loads Pulse again after the owner changed something (milestone 6). */
-async function reloadPulse() {
-  P = await fetchPulse();
+const reloadPulse = async () => usePulse((await fetchPulse()).pulse);
+/** start: the page was drawn from an older copy. The company it opened on by itself is chosen again. */
+function usePulse(next: Pulse, { start = false } = {}) {
+  P = next;
   C = P.companies.map(derive);
   details.clear();
   detailFailed.clear();
-  if (!C.some((c) => c.id === S.sel)) S.sel = filtered()[0]?.id ?? null;
+  if (!C.some((c) => c.id === S.sel) || (start && !picked && !mobile)) {
+    S.sel = filtered()[0]?.id ?? null;
+    if (start && !mobile) history.replaceState(history.state, '', S.sel ? '#' + encodeURIComponent(S.sel) : location.pathname + location.search);
+  }
   render();
 }
 
@@ -958,8 +975,13 @@ function inTime(p: Promise<unknown>): Promise<unknown> {
 async function start() {
   const app = document.getElementById('app')!;
   const local = loadLocal(); // while Pulse is on its way
+  // Coming back to the app draws from the copy this browser kept, and the server's answer replaces it (#405).
+  const fresh = fetchPulse();
+  fresh.catch(() => {}); // looked at below
+  const kept = await keptPulse();
+  const catchUp = () => { if (kept) fresh.then((d) => { if (d.text !== kept.text) usePulse(d.pulse, { start: true }); }, () => toast(`Could not check for newer hiring data. This is from ${fmtDay(P.asOf)}.`, { ms: 6000 })); };
   try {
-    P = await fetchPulse();
+    P = (kept ?? await fresh).pulse;
     if (MOBILE_Q.matches) phoneCode ??= import('./mobile.ts'); // the window got narrow while Pulse loaded
     await phoneCode;
   } catch (e) {
@@ -977,7 +999,7 @@ async function start() {
   // A tab left open across a deploy reloads onto the new code, the same way (build.ts).
   build = watchBuild({ reload: crossBreakpoint });
   document.body.append(build.bar);
-  if (MOBILE_Q.matches) { await startPhone(app); return; }
+  if (MOBILE_Q.matches) { await startPhone(app); catchUp(); return; }
   if (handoff?.view) S.view = handoff.view;
   else if (landing.start() && S.view !== 'compare') S.view = landing.start()!;
   installTips();
@@ -1024,14 +1046,16 @@ async function start() {
   // Applications (#154) is its own area (#147); its reminders open it there.
   focus = createFocus({ tracker, motive, play: () => arcade.open() });
   const goals = goalsOf(focus);
-  apps = createApplications({ tracker, companyName, selectCompany: (id) => select(id), openPosting: (id) => ai!.openPosting(id), openView: () => { goView('applications'); return true; }, docs, openWork: (job) => work.open(job), openPrep: (job) => prep.open(job), openCover: (job) => cover.open(job), goals, companies: () => C });
+  apps = createApplications({ tracker, companyName, selectCompany: (id) => select(id), openPosting: (id) => ai!.openPosting(id), openView: () => { goView('applications'); return true; }, docs, openWork: (job) => work.open(job), openPrep: (job) => prep.open(job), openCover: (job) => cover.open(job), goals, companies: () => C, publishCompany: () => (owner?.signedIn ? owner.addCompany : null) });
   themes = createThemes({ onChange: () => globe?.redraw() });
   focus.onChange(goals.draw);
   nav = createDesktopNav();
-  app.replaceChildren(buildHeader(), noteEl, nav.el, apps.banner, focus.banner, layout.editBar, topEl, h('div', { class: 'body' }, mainEl, layout.splitter, asideEl), footer(), newJobs.dialog, apps.dialog, stats.dialog, focus.dialog, ownerDialogs, ai.dialog, ai.postingDialog, owner.dialog, layout.dialog, themes.dialog, ...personalDialogs());
+  app.replaceChildren(buildHeader(), noteEl, nav.el, apps.banner, focus.banner, layout.editBar, topEl, h('div', { class: 'body' }, mainEl, layout.splitter, asideEl), footer(), newJobs.dialog, apps.dialog, stats.dialog, focus.dialog, ownerDialogs, ai.dialog, ai.dataDialog, ai.postingDialog, owner.dialog, layout.dialog, themes.dialog, ...personalDialogs());
   drawn = true;
+  markDrawn();
   render();
   restoreView();
+  catchUp();
   await owner.init().catch(() => {});
   focus.init().catch(() => {});
   apps.init().catch(() => {});
@@ -1076,7 +1100,8 @@ function createDesktopNav() {
     notify: [askBtn, helpMode.button, newJobs!.button],
     menu: [
       item('⚙ Preferences', 'Your skills and stack, your level, the roles you want and where you can be hired. No key needed.', () => prefs.open()),
-      item('✦ AI (optional)', 'Optional: add your own Claude, OpenAI, Gemini, OpenRouter or Ollama key so it reads postings for where they can be done from and scores them against you. Also spend and backups.', () => ai!.openSettings()),
+      item('✦ AI (optional)', 'Optional: add your own Claude, OpenAI, Gemini, OpenRouter or Ollama key so it reads postings for where they can be done from and scores them against you. Also what it cost.', () => ai!.openSettings()),
+      item('⇅ Your data', 'Export everything to one file, import it again, or erase everything. All of it is kept in this browser only.', () => ai!.openData()),
       item('☕ Take a break', 'Seven small games for a few minutes away from the search. Best scores stay in this browser.', () => arcade.open()),
       item('▤ Analytics', 'How you use Borderless, what you look at, your applications and prep time. Kept in this browser only.', () => stats!.open()),
       themes!.button, layout!.button,
@@ -1171,7 +1196,7 @@ async function startPhone(app: HTMLElement) {
   });
   focus = createFocus({ tracker, motive, play: null });  // no games on phones: they need a keyboard or a larger screen
   const goals = goalsOf(focus);
-  apps = createApplications({ tracker, companyName, selectCompany: openCompany, openPosting: (id) => ai!.openPosting(id), openView: () => { mobile?.go('applications'); return !!mobile; }, docs, openWork: (job) => work.open(job), openPrep: (job) => prep.open(job), openCover: (job) => cover.open(job), goals, companies: () => C });
+  apps = createApplications({ tracker, companyName, selectCompany: openCompany, openPosting: (id) => ai!.openPosting(id), openView: () => { mobile?.go('applications'); return !!mobile; }, docs, openWork: (job) => work.open(job), openPrep: (job) => prep.open(job), openCover: (job) => cover.open(job), goals, companies: () => C, publishCompany: () => (owner?.signedIn ? owner.addCompany : null) });
   stats = createStats({ tracker, companyName, selectCompany: openCompany, companyOf: (id) => C.find((c) => c.id === id) ?? null });
   focus.onChange(goals.draw);
   newJobs = createNewJobs({
@@ -1191,6 +1216,7 @@ async function startPhone(app: HTMLElement) {
   askBtn.className = 'sg ask-float';
   app.append(apps.dialog, stats.dialog, focus.dialog, newJobs.dialog, ownerDialogs, askBtn, ...personalDialogs());
   drawn = true;
+  markDrawn();
   apps.init().catch(() => {});
   focus.init().catch(() => {});
   await owner.init().catch(() => {});

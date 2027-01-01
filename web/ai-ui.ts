@@ -88,7 +88,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
   const bar = h('div', { class: 'runbar', role: 'status', 'aria-live': 'polite' });
   const dataUI = createDataUI({ apiKey: () => A.claudeKey, getMine: () => mine, restoreKey });
   const dialog = h('dialog', { class: 'settings', 'aria-label': 'AI settings' });
-  // Reset everything ran in another tab (#118): drop what this tab holds and start again empty.
+  // Erase everything ran in another tab (#118): drop what this tab holds and start again empty.
   // A restore in another tab (#158) keeps this tab's own key; a reset does not.
   store.onReset((why) => { if (why !== 'restored') try { sessionStorage.clear(); } catch { /* blocked */ } location.reload(); });
 
@@ -404,8 +404,11 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
         h('h3', { class: 'h' }, 'Spend'),
         h('p', { class: 'mut hint' }, 'Worked out from token counts the API returns, at list prices. Your AI service has the exact bill.'),
         months.length ? h('div', { class: 'spend m' }, months.map(([m, v]) => h('div', null, h('span', null, m), h('span', null, usd(v))))) : h('p', { class: 'mut' }, 'Nothing spent yet.')),
-      // Your data and Reset everything (#158): data-ui.ts.
-      dataUI.sections(clearResults)));
+      h('section', null,
+        h('h3', { class: 'h' }, 'What is kept'),
+        h('p', { class: 'mut hint' }, 'Results are kept in this browser, so you do not pay for the same thing twice.'),
+        h('div', { class: 'row' }, h('button', { class: 'sg', type: 'button', onclick: clearResults }, 'Clear AI results'),
+          h('button', { class: 'lk', type: 'button', onclick: () => { dialog.close(); dataUI.open(); } }, 'Export, import or erase everything →')))));
   }
 
   // ---------- Matches view (matches.ts, issue #168) ----------
@@ -482,6 +485,8 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
       return { open: A.ready ? A.open : null, candidates: A.candidates, error: A.status === 'error' ? A.message : '', lastVisit: A.lastVisit, status: A.status, hasKey: !!A.apiKey, summary: A.open ? summary() : '' };
     },
     bar, dialog, postingDialog, init, refresh, matchesView, jobBadges, pageRoles, whereBadge, openSettings, openPosting, uploadLabels,
+    /** Export, import and erase everything (data-ui.ts). */
+    openData: dataUI.open, dataDialog: dataUI.dialog,
     setPageHashLookup: (fn: NonNullable<AIState['currentPageHash']>) => { A.currentPageHash = fn; },
     get profile() { return A.profile; },
   };

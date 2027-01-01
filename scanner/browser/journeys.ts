@@ -84,7 +84,14 @@ async function settings(page: Page) {
   await more(page).click();
   await page.getByRole('button', { name: '✦ AI (optional)' }).click();
   const d = page.getByRole('dialog', { name: 'AI settings' });
-  await d.getByRole('button', { name: 'Export backup' }).waitFor();
+  await d.getByRole('button', { name: 'Clear AI results' }).waitFor();
+  return d;
+}
+async function yourData(page: Page) {
+  await more(page).click();
+  await page.getByRole('button', { name: '⇅ Your data', exact: true }).click();
+  const d = page.getByRole('dialog', { name: 'Your data' });
+  await d.getByRole('button', { name: 'Export everything' }).waitFor();
   return d;
 }
 async function preferences(page: Page) {
@@ -546,6 +553,10 @@ journey('an application made elsewhere: added by hand, listed as submitted, edit
   await d.getByLabel('What came back').selectOption('interview');
   await d.getByRole('button', { name: 'Add', exact: true }).click();
   assert.equal(await d.isVisible(), false);
+  // The employer is not on Borderless: it asks, and the application is kept either way (#408).
+  const ask = page.getByRole('dialog', { name: 'Add a company' });
+  await ask.getByText('Umbrella Health is not on Borderless yet. Add it?').waitFor();
+  await ask.getByRole('button', { name: 'Not now' }).click();
   const row = page.locator('.apps-list li', { hasText: 'Staff Engineer' });
   await row.getByText('Added by you').waitFor();
   assert.match(await row.innerText(), /Umbrella Health/);
@@ -611,14 +622,20 @@ journey('did you apply: say why not, and Analytics counts it by category (#217)'
   clean(problems);
 });
 
-journey('backup and restore: export, reset, then import brings the watchlist back', async () => {
+journey('your data: export everything, erase it, then import brings the watchlist back (#158, #409)', async () => {
   const { page, problems } = await app({ kv: RETURNING });
   await pick(page, 'Northwind Remote');
   await watchBtn(page).click();
   await until(async () => (await watchBtn(page).innerText()) === '★ Watching', 'watching');
 
-  let d = await settings(page);
-  const [download] = await Promise.all([page.waitForEvent('download'), d.getByRole('button', { name: 'Export backup' }).click()]);
+  let d = await yourData(page);
+  // Erasing asks first: nothing goes on a single press, and there is a way back at each step.
+  await d.getByRole('button', { name: 'Erase everything…' }).click();
+  await d.getByText('This is supposed to delete everything. Do you want to export it first?').waitFor();
+  if (shots) await page.screenshot({ path: path.join(shots, 'erase.png') });
+  await d.getByRole('button', { name: 'Cancel' }).click();
+  await d.getByRole('button', { name: 'Erase everything…' }).click();
+  const [download] = await Promise.all([page.waitForEvent('download'), d.getByRole('button', { name: 'Export it first' }).click()]);
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'bl-backup-')), download.suggestedFilename());
   await download.saveAs(file);
   const data = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -626,13 +643,18 @@ journey('backup and restore: export, reset, then import brings the watchlist bac
   assert.equal(data.kv.mine.watch.northwind, true);
   assert.equal(data.kv.apiKey, undefined);
 
-  page.on('dialog', (dlg) => dlg.accept(dlg.type() === 'prompt' ? 'RESET' : undefined));
-  await Promise.all([page.waitForEvent('load'), d.getByRole('button', { name: 'Reset everything…' }).click()]);
+  await d.getByText(/^Exported as borderless-backup-.*Check that it is in your downloads/).waitFor();
+  const last = d.getByRole('button', { name: 'Erase everything now' });
+  assert.equal(await last.isDisabled(), true, 'not before the word is typed');
+  await accessible(page, 'the last question before erasing');
+  problems.errors.length = 0; // axe itself tries an inline style here, which the page refuses
+  await d.getByLabel('Type ERASE to confirm').fill('erase');
+  await Promise.all([page.waitForEvent('load'), last.click()]);
   await page.getByRole('dialog', { name: /Get started/ }).getByRole('button', { name: 'Skip' }).click();
   await pick(page, 'Northwind Remote');
   assert.equal(await watchBtn(page).innerText(), '★ Watch', 'reset cleared the watchlist');
 
-  d = await settings(page);
+  d = await yourData(page);
   await page.locator('#d-file').setInputFiles(file);
   const preview = d.getByRole('region', { name: 'Backup preview' });
   await preview.getByText(/^Backup: borderless-backup-/).waitFor();
@@ -661,7 +683,7 @@ journey('a tab still starting when another one resets drops its writes without a
   clean(problems);
 });
 
-journey('Reset everything in one tab empties the other open tab too', async () => {
+journey('Erase everything in one tab empties the other open tab too', async () => {
   const { page: a, context, problems } = await app({ kv: RETURNING });
   await pick(a, 'Northwind Remote');
   await watchBtn(a).click();
@@ -670,10 +692,13 @@ journey('Reset everything in one tab empties the other open tab too', async () =
   await b.goto(fx.base + '/#northwind');
   await until(async () => (await watchBtn(b).innerText()) === '★ Watching', 'the second tab sees the watch');
 
-  const d = await settings(a);
-  a.on('dialog', (dlg) => dlg.accept(dlg.type() === 'prompt' ? 'RESET' : undefined));
+  const d = await yourData(a);
+  await d.getByRole('button', { name: 'Erase everything…' }).click();
+  await d.getByRole('button', { name: 'Erase without a copy' }).click();
+  await d.getByText('No copy is made.').waitFor();
+  await d.getByLabel('Type ERASE to confirm').fill('ERASE');
   const bReloaded = b.waitForEvent('load');
-  await Promise.all([a.waitForEvent('load'), d.getByRole('button', { name: 'Reset everything…' }).click()]);
+  await Promise.all([a.waitForEvent('load'), d.getByRole('button', { name: 'Erase everything now' }).click()]);
   await bReloaded;
   // Both tabs start over: the setup is offered again and nothing is watched. Wait for it in both
   // before skipping it in either: a skip is saved for every tab, so a tab still loading would
@@ -694,6 +719,7 @@ journey('error recovery: a failing API shows what failed and Try again / Retry w
 
   // The whole page's data.
   await context.route('**/api/pulse', (r) => r.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"boom"}' }));
+  await page.evaluate(() => caches.delete('borderless-pulse')); // no copy from before (#405)
   await page.reload();
   await page.getByText('Could not load hiring data.').waitFor();
   await context.unroute('**/api/pulse');
@@ -876,6 +902,8 @@ journey('Trends: the same month at another company opens on the first click', as
 
 journey('a window that gets narrow while the data loads still starts, in the phone layout', async () => {
   const { context, page, problems } = await app({ kv: RETURNING });
+  await page.locator('button.rn').first().waitFor();
+  await page.evaluate(() => caches.delete('borderless-pulse')); // as on a first visit: with a copy there is no wait (#405)
   const late = await context.newPage();
   let go = () => {};
   const held = new Promise<void>((ok) => { go = ok; });
@@ -1250,6 +1278,7 @@ journey('goals: today, this week and this month, with a goal you set and congrat
       const a = page.getByRole('dialog', { name: 'Add an application' });
       await a.getByLabel('Company').fill('Globex'); await a.getByLabel('Job title').fill('Engineer');
       await a.getByRole('button', { name: 'Add', exact: true }).click();
+      await page.getByRole('dialog', { name: 'Add a company' }).getByRole('button', { name: 'Not now' }).click(); // "Globex" alone is no employer here
       await g.getByText('Congratulations: today’s goal is done.').waitFor();
       assert.equal(await g.locator('.g-card.done.fresh').count(), 1);
       await page.reload();
@@ -1957,8 +1986,7 @@ journey('the first company is chosen from your own stack; a store that never ans
   await page.evaluate(() => { localStorage.setItem('borderless.search', JSON.stringify({ filters: { sort: 'fit' }, active: null })); });
   await page.goto(`${fx.base}/?a`);
   const first = page.locator('button.rn').first();
-  await first.waitFor();
-  assert.match(await first.innerText(), /Fir Works/);
+  await until(async () => /Fir Works/.test(await first.innerText()), 'the list from the server, after the copy this browser kept (#405)');
   await aside(page).getByRole('heading', { name: 'Fir Works' }).waitFor();
   assert.match(page.url(), /#firworks$/);
   clean(problems);
@@ -2069,4 +2097,201 @@ journey('the backend map: follow a HiringCafe search from the key to the tables,
   await phone.page.locator('#about-part').getByText('a file on your computer').waitFor();
   assert.equal(await phone.page.evaluate(() => document.documentElement.scrollWidth), 390);
   await clean(phone.problems);
+});
+
+// The page is as tall as the window: only its parts scroll. What is hidden inside them (a file field, a
+// label for screen readers) must not make the page itself longer.
+const pageFits = (page: Page) => page.evaluate(() => { scrollTo(0, 1e6); return [Math.round(scrollY), document.documentElement.scrollHeight - innerHeight]; });
+
+journey('nothing but background is ever below the footer, also after picking a LinkedIn file (#400, #406)', async () => {
+  const doc = { id: 'd1', name: 'General', kind: 'resume', type: 'text/plain', size: 0, text: JORDAN_TEXT, textFrom: 'typed', addedAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z' };
+  const { page, problems } = await app({ width: 1280, height: 620, kv: { ...RETURNING, documents: { d1: doc } } });
+  for (const area of ['Opportunities', 'Applications', 'Watchlist', 'Career']) {
+    await page.locator('button.area', { hasText: area }).click();
+    if (area === 'Career') { await page.locator('.cp').getByRole('button', { name: 'Read them' }).click(); await page.locator('.dx-hist').waitFor(); }
+    assert.deepEqual(await pageFits(page), [0, 0], area);
+  }
+  const v = page.locator('.cp');
+  await v.getByRole('button', { name: 'Add your LinkedIn profile' }).click();
+  await v.locator('#dx-file').focus();
+  await v.locator('#dx-file').setInputFiles({ name: 'Profile.txt', mimeType: 'text/plain', buffer: Buffer.from('About\nI mentor people.\n\nExperience\n- Led a team of 4.\n') });
+  await until(async () => (await v.getByLabel('The text that is kept and read').inputValue()).includes('I mentor people'), 'the text of the file');
+  assert.deepEqual(await pageFits(page), [0, 0], 'after the file');
+  const seen = await v.getByLabel('The text that is kept and read').boundingBox();
+  assert.ok(seen && seen.y >= 0 && seen.y < 560, `the text is in view: ${seen?.y}`);
+  clean(problems);
+});
+
+journey('the DISC bar tells what each part is, its score and what is behind it, by mouse and by keyboard (#401)', async () => {
+  const doc = { id: 'd1', name: 'General', kind: 'resume', type: 'text/plain', size: 0, text: `${JORDAN_TEXT}\nLed a team of 4.\nMentored two junior developers.\nAnalyzed support tickets to find the root cause of failed payments.\nNegotiated the hosting contract, saving $40,000 a year.`, textFrom: 'typed', addedAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z' };
+  const { page, problems } = await app({ kv: { ...RETURNING, documents: { d1: doc } } });
+  await page.locator('button.area', { hasText: 'Career' }).click();
+  await page.locator('.cp').getByRole('button', { name: 'Read them' }).click();
+  await page.locator('.dx-src .dx-stack i.D').hover();
+  const tip = page.locator('#tip');
+  await tip.getByText(/D · Dominance: \d+% of the four/).waitFor();
+  const said = await tip.innerText();
+  assert.match(said, /taking the lead/);
+  assert.match(said, /From \d+ lines?, /);
+  assert.match(said, /Leadership: \d+, \d+ line/);
+  await page.keyboard.press('Escape');
+  await page.mouse.move(2, 2);
+  await page.locator('.dx-src .dx-stack').focus();
+  await page.keyboard.press('Shift+Tab'); await page.keyboard.press('Tab');
+  await tip.getByText(/Conscientiousness/).waitFor();
+  clean(problems);
+});
+
+journey('a picture for an issue leaves out what is folded away', async () => {
+  const { page, problems } = await app({ kv: RETURNING });
+  await page.locator('button.rn').first().waitFor();
+  const [folded, empty] = await page.evaluate(async () => {
+    // @ts-expect-error the page's own module, by its address there
+    const { redraw } = await import('/redraw.js');
+    const d = document.createElement('details');
+    d.style.cssText = 'position:fixed;left:20px;top:200px;width:300px;z-index:9999;background:#fff;color:#000';
+    d.innerHTML = '<summary>Fold</summary><div>HIDDEN WORDS</div>';
+    document.body.append(d);
+    const rect = { x: 20, y: 200, w: 300, h: 60 }, a = await redraw(rect);
+    d.lastElementChild!.remove();
+    return [a, await redraw(rect)];
+  });
+  assert.equal(folded, empty);
+  clean(problems);
+});
+
+journey('back from another page of the site: the list is there at once, and what is new comes after (#405)', async () => {
+  for (const size of [{}, { width: 390, height: 844 }]) {
+    const { page, context, problems } = await app({ ...size, kv: RETURNING });
+    const row = (name: string) => page.locator('[data-co]', { hasText: name }).first();
+    await row('Globex Anywhere').waitFor();
+    await until(() => page.evaluate(async () => (await (await caches.open('borderless-pulse')).keys()).length === 1), 'the copy is kept');
+    await page.goto(`${fx.base}/wiring`);
+    // The server takes its time, and then has another name for one of them.
+    let go = () => {};
+    const held = new Promise<void>((ok) => { go = ok; });
+    await context.route('**/api/pulse', async (route) => {
+      const r = await route.fetch(), d = await r.json();
+      d.companies.find((c: { id: string }) => c.id === 'globex').name = 'Globex Everywhere';
+      await held;
+      return route.fulfill({ response: r, json: d });
+    });
+    await page.locator('a.brand').click();
+    await row('Globex Anywhere').waitFor();
+    assert.equal(await page.locator('#boot').count(), 0, 'no outline');
+    go();
+    await row('Globex Everywhere').waitFor();
+    // With no answer at all the copy stays, and says how old it is.
+    await context.unroute('**/api/pulse');
+    await context.route('**/api/pulse', (r) => r.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"boom"}' }));
+    await page.reload();
+    await row('Globex Everywhere').waitFor();
+    await page.locator('.toast', { hasText: /Could not check for newer hiring data\. This is from Dec 16/ }).waitFor();
+    // Reset deletes the copy too (from a page that does not fetch it again).
+    await page.goto(`${fx.base}/about`);
+    // @ts-expect-error the page's own module, by its address there
+    await page.evaluate(async () => (await import('/store.js')).clearAll());
+    assert.equal(await page.evaluate(() => caches.has('borderless-pulse')), false);
+    clean(problems, { errors: [/status of 500/] });
+  }
+});
+
+journey('an application at an employer Borderless does not have: a visitor keeps its links here, the owner adds it for everyone; and a no that says why (#407, #408)', async () => {
+  const fill = async (page: Page, company: string, title: string) => {
+    await page.getByRole('button', { name: '+ Add an application' }).click();
+    const d = page.getByRole('dialog', { name: 'Add an application' });
+    await d.getByLabel('Company', { exact: true }).fill(company);
+    await d.getByLabel('Job title').fill(title);
+    await d.getByLabel('What came back').selectOption({ label: 'Region not allowed' });
+    await d.getByRole('button', { name: 'Add', exact: true }).click();
+  };
+  for (const size of [{}, { width: 390, height: 844 }]) {
+    const { page, problems } = await app({ ...size, kv: RETURNING });
+    const posts: string[] = [];
+    page.on('request', (r) => { if (r.method() !== 'GET') posts.push(r.url()); });
+    await page.locator(size.width ? '.tabbar button' : 'button.area', { hasText: 'Applications' }).click();
+    await fill(page, 'Umbrella Health', 'Staff Engineer');
+    const d = page.getByRole('dialog', { name: 'Add a company' });
+    await d.getByRole('button', { name: 'Add it' }).click();
+    await d.getByLabel('Website').fill('not a site');
+    await d.getByRole('button', { name: 'Save' }).click();
+    await d.getByRole('alert').getByText(/should look like https/).waitFor();
+    await d.getByLabel('Website').fill('umbrella.example');
+    await d.getByLabel(/^Careers page/).fill('https://umbrella.example/jobs');
+    if (shots) await page.screenshot({ path: path.join(shots, `add-company${size.width ? '-phone' : ''}.png`) });
+    await d.getByRole('button', { name: 'Save' }).click();
+    const link = new URL((await d.getByRole('link', { name: /Ask for it on GitHub/ }).getAttribute('href'))!);
+    assert.equal(link.pathname, `/${REPO}/issues/new`);
+    assert.match(link.searchParams.get('body')!, /Umbrella Health[\s\S]*umbrella\.example\/[\s\S]*umbrella\.example\/jobs/);
+    assert.doesNotMatch(link.search, /Staff|Engineer|Region/, 'nothing about the application');
+    await d.getByRole('button', { name: 'Done' }).click();
+    const row = page.locator('.apps-list li', { hasText: 'Staff Engineer' });
+    assert.equal(await row.getByRole('link', { name: 'Careers page ↗' }).getAttribute('href'), 'https://umbrella.example/jobs');
+    assert.match(await row.innerText(), /Region not allowed/);
+    // A second one there is not asked about again.
+    await fill(page, 'umbrella health', 'Editor');
+    await page.locator('.apps-list li', { hasText: 'Editor' }).getByRole('link', { name: 'Careers page ↗' }).waitFor();
+    assert.equal(await d.isVisible(), false);
+    assert.deepEqual(posts, [], 'a visitor sends nothing');
+    clean(problems);
+  }
+  const { page, context } = await app({ kv: RETURNING, cookie: await fx.ownerCookie() });
+  await signedIn(page);
+  const sent: unknown[] = [];
+  await context.route('**/api/admin/companies', (r) => { sent.push(r.request().postDataJSON()); return r.fulfill({ status: 201, json: { id: 'northwind', checking: true } }); });
+  await page.locator('button.area', { hasText: 'Applications' }).click();
+  await fill(page, 'Umbrella Health', 'Staff Engineer');
+  const d = page.getByRole('dialog', { name: 'Add a company' });
+  await d.getByRole('button', { name: 'Add it' }).click();
+  await d.getByLabel('Website').fill('umbrella.example');
+  await d.getByRole('button', { name: 'Add to Borderless' }).click();
+  await d.getByText('Umbrella Health is on Borderless.').waitFor();
+  assert.deepEqual(sent, [{ name: 'Umbrella Health', website: 'https://umbrella.example/', careers_url: '' }]);
+  await d.getByRole('button', { name: 'Done' }).click();
+  await page.locator('.apps-list li', { hasText: 'Staff Engineer' }).getByRole('button', { name: 'Umbrella Health' }).waitFor();
+});
+
+journey('phone: your data is in the settings, with the same question before it goes (#409)', async () => {
+  const { page, problems } = await app({ width: 390, height: 844, kv: RETURNING });
+  await page.locator('[data-co]').first().waitFor();
+  await page.getByRole('button', { name: /^(Settings and profile|Profile and title filters)$/ }).first().click();
+  await page.getByRole('button', { name: 'Export, import or erase everything' }).click();
+  const d = page.getByRole('dialog', { name: 'Your data' });
+  await d.getByRole('button', { name: 'Erase everything…' }).click();
+  await d.getByRole('button', { name: 'Erase without a copy' }).click();
+  await d.getByLabel('Type ERASE to confirm').fill('ERASE');
+  if (shots) await page.screenshot({ path: path.join(shots, 'erase-phone.png') });
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+  await Promise.all([page.waitForEvent('load'), d.getByRole('button', { name: 'Erase everything now' }).click()]);
+  await page.getByRole('dialog', { name: /Get started/ }).waitFor();
+  clean(problems);
+});
+
+journey('career: the side panel says what to do next, not the company picked in Discover (#403)', async () => {
+  const doc = { id: 'd1', name: 'General', kind: 'resume', type: 'text/plain', size: 0, text: JORDAN_TEXT, textFrom: 'typed', addedAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z' };
+  const T = trackerOf([['2026-10-01', 'Quiet Engineer'], ['2026-10-02', 'Due Engineer', undefined, { followUp: { due: '2026-12-01' } }]]);
+  const workspace = Object.fromEntries(Object.keys(T.jobs).map((k) => [k, { posting: 'We use Kubernetes and Terraform.' }]));
+  const { page, problems } = await app({ kv: { ...RETURNING, tracker: T, workspace, documents: { d1: doc } } });
+  await pick(page, 'Northwind Remote');
+  await aside(page).getByRole('heading', { name: 'Northwind Remote' }).waitFor();
+  await page.locator('button.area', { hasText: 'Career' }).click();
+  const next = page.locator('aside[aria-label="What to do next"]');
+  await next.getByText('Follow-ups due (1)').waitFor();
+  assert.doesNotMatch(await next.innerText(), /Northwind/);
+  const quiet = next.locator('section', { hasText: 'No answer for 14 days or more (1)' });
+  await quiet.getByText('Quiet Engineer').waitFor();
+  const ask = next.getByRole('button', { name: /^I have used / });
+  await ask.first().waitFor();
+  if (shots) await page.screenshot({ path: path.join(shots, 'career-aside.png') });
+  const n = await ask.count();
+  await next.getByRole('button', { name: /^I have not used / }).first().click();
+  await until(async () => (await ask.count()) === n - 1, 'the answer is kept');
+  await quiet.getByRole('button', { name: /^Remind me tomorrow/ }).click();
+  await quiet.waitFor({ state: 'detached' });
+  await accessible(page, 'the Career panel');
+  problems.errors.length = 0; // axe itself tries an inline style here, which the page refuses
+  await next.getByRole('button', { name: 'Open in Applications' }).first().click();
+  await page.locator('.apps-list li', { hasText: 'Due Engineer' }).waitFor();
+  await aside(page).getByRole('heading', { name: 'Northwind Remote' }).waitFor();
+  clean(problems);
 });

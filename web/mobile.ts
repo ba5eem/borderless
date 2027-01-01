@@ -849,7 +849,10 @@ export async function startMobile(ctx: MobileContext) {
       h('div', { class: 'fld' }, h('span', { class: 'lbl sm' }, '✦ AI'),
         h('p', { class: 'src mut', style: { margin: 0 } }, 'With your own API key, an AI checks where each role can be done from and scores it against your profile. The key stays in this browser.'),
         h('p', { class: 'keyline' }, d.hasKey ? `Key saved · ${d.summary}` : 'No key saved.'),
-        h('button', { class: 'more', type: 'button', onclick: () => { closeSheet(); ai.openSettings(d.hasKey ? undefined : 'key'); } }, d.hasKey ? 'AI settings, about you, spend and backup' : 'Add API key and full profile')),
+        h('button', { class: 'more', type: 'button', onclick: () => { closeSheet(); ai.openSettings(d.hasKey ? undefined : 'key'); } }, d.hasKey ? 'AI settings, about you and spend' : 'Add API key and full profile')),
+      h('div', { class: 'fld' }, h('span', { class: 'lbl sm' }, 'Your data'),
+        h('p', { class: 'src mut', style: { margin: 0 } }, 'Kept in this browser only.'),
+        h('button', { class: 'more', type: 'button', onclick: () => { closeSheet(); ai.openData(); } }, 'Export, import or erase everything')),
       h('div', { class: 'fld' }, h('span', { class: 'lbl sm' }, 'Owner'),
         h('button', { class: 'more', type: 'button', onclick: () => { closeSheet(); owner.open(); } }, owner.signedIn ? 'Admin' : 'Owner sign-in'),
         owner.signedIn && ctx.newIssue ? h('button', { class: 'more', type: 'button', style: { marginTop: '8px' }, onclick: () => { closeSheet(); ctx.newIssue!(); } }, '+ New issue') : null,
@@ -948,7 +951,7 @@ export async function startMobile(ctx: MobileContext) {
   ctx.app.append(hostEl); // the stylesheet only loads once the shadow root is in the document
   await cssReady;
   root.append(shell, tabbar, profEl, scrim, sheet);
-  ctx.app.replaceChildren(hostEl, ai.dialog, ai.postingDialog, owner.dialog);
+  ctx.app.replaceChildren(hostEl, ai.dialog, ai.dataDialog, ai.postingDialog, owner.dialog);
   // Coming from the desktop layout (a rotation or a resize, #149): the same area and view, the
   // company you had opened, the same rows in view and the same focus.
   const hand = ctx.handoff;

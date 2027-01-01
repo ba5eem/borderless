@@ -97,14 +97,15 @@ function groups() {
 
 /**
  * The record. jobs: the tracker's; docOf(id): a document. →
- * { lines: [{ text, all, by }], all, by: Map(kind → counts), applied, counted, noResume, noText, find(text) }
+ * { lines: [{ text, all, by }], all, by: Map(kind → counts), applied, counted, noResume, noText, outside, find(text) }
  * Counts are { used, interview, rejected, noReply, waiting }. A line keeps its latest wording. Pure.
  */
 export function trackRecord(jobs: Record<string, JobRecord> | null | undefined, docOf: (id: string) => Pick<Doc, 'id' | 'text' | 'resume'> | null | undefined) {
   const G = groups(), read = new Map<string, string[]>(), all = zero(), by = new Map<string, LineCounts>();
   const sent = Object.values(jobs ?? {}).filter((r) => r.appliedAt).sort((a, b) => String(a.appliedAt).localeCompare(String(b.appliedAt)));
-  let noResume = 0, noText = 0;
+  let noResume = 0, noText = 0, outside = 0;
   for (const r of sent) {
+    if (milestones(r).outside) { outside++; continue; } // the region, a permit, a closed role: not about what the résumé says (#407)
     const doc = r.docs?.resume ? docOf(r.docs.resume) : null;
     if (!doc) { noResume++; continue; }
     if (!read.has(doc.id)) read.set(doc.id, bulletsOf(doc));
@@ -123,7 +124,7 @@ export function trackRecord(jobs: Record<string, JobRecord> | null | undefined, 
       count(g.all); count(g.by.get(kind)!);
     }
   }
-  return { lines: G.list, all, by, applied: sent.length, counted: all.used, noResume, noText, find: G.find };
+  return { lines: G.list, all, by, applied: sent.length, counted: all.used, noResume, noText, outside, find: G.find };
 }
 
 /** 'better', 'weaker' or '' (too early, or no different): a line's counts beside those of all your applications. */

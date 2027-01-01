@@ -22,6 +22,9 @@ import type { DiscData } from './disc-store.ts';
 import type { SavedPrep } from './interview.ts';
 import type { AiLabel, Day, Doc, Draft, Fit, IsoTime, Job, Mine, PageRead, Profile, Sealed, Settings, TrackerData } from './types.ts';
 
+/** The browser cache with the last hiring data (pulse.ts, #405). Named here because erasing everything deletes it. */
+export const PULSE_CACHE = 'borderless-pulse';
+
 /** What is under each key of the `kv` store. Anything read may come from an older version. */
 export interface KvSchema {
   dbGeneration: string;
@@ -291,4 +294,5 @@ export async function clearAll() {
   channel?.postMessage('reset');
   try { sessionStorage.clear(); } catch { /* blocked */ }
   try { localStorage.clear(); } catch { /* blocked */ }
+  try { await caches.delete(PULSE_CACHE); } catch { /* none kept */ }
 }

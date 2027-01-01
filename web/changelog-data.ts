@@ -8,6 +8,17 @@ export type Kind = keyof typeof KINDS;
 export interface Release { version: string; date: string; title: string; items: [kind: Kind, text: string][] }
 
 export const CHANGES: Release[] = [
+  { version: '1.10.0', date: '2027-01-01', title: 'Your data in your hands, and a reason for a no', items: [
+    ['new', '⇅ Your data, in ☰ More and in the phone’s settings: export everything to one file, import it again, or erase everything. Erasing asks first whether you want to export, and nothing goes before you type the word.'],
+    ['new', 'Say why you were turned down: region not allowed, no work permit, role closed, salary too far apart, or not enough experience. A no about where you live or a closed role does not count against the résumé lines you sent.'],
+    ['new', 'Add an application at an employer Borderless does not have, and it asks whether to add the employer, with its website and careers page. They stay in your browser; you can also ask for the employer with a public GitHub issue that you send yourself.'],
+    ['new', 'In Career, the side panel is now about you: follow-ups due, applications with no answer yet, and what your postings ask for that your résumés do not show.'],
+    ['better', 'Coming back from About, Wiring or another page shows the list at once, without loading it all again. The newest data follows by itself.'],
+    ['better', 'Point at a part of a DISC bar to see what it is, its score and what it is made of.'],
+    ['better', 'Reading your LinkedIn profile starts with the quick way, the PDF of your profile, instead of the slow data export. Your text is in front of you once the file is read.'],
+    ['fixed', 'The page no longer scrolls past the bottom into empty space.'],
+    ['better', 'The pages about the project link to TypeScript next to Loops.'],
+  ] },
   { version: '1.9.0', date: '2027-01-01', title: 'How your words come across', items: [
     ['new', 'A DISC reading of your résumés: how much the words speak of dominance, influence, steadiness and conscientiousness, and of 13 traits such as leadership and analytical thinking. Press a trait to see the lines behind it. With too few lines it says so instead of guessing.'],
     ['new', 'Read your LinkedIn profile the same way. Give it the data export LinkedIn sends you, the PDF of your profile, or the text. Borderless never goes to LinkedIn itself.'],

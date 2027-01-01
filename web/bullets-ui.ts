@@ -22,7 +22,7 @@ export function recordView(jobs: Record<string, JobRecord> | null | undefined, d
   const rows = rec.lines.filter((l) => of(l)).map((l) => ({ l, s: of(l)!, v: verdict(rec, l, kind) }))
     .sort((a, b) => rank[a.v] - rank[b.v] || b.s.interview - a.s.interview || b.s.used - a.s.used);
   const seen = base.interview + base.rejected;
-  const missing = [rec.noResume ? `${rec.noResume} ${rec.noResume === 1 ? 'has' : 'have'} no résumé attached` : '', rec.noText ? `${rec.noText} ${rec.noText === 1 ? 'uses' : 'use'} a résumé with no text yet` : ''].filter(Boolean).join(', ');
+  const missing = [rec.noResume ? `${rec.noResume} ${rec.noResume === 1 ? 'has' : 'have'} no résumé attached` : '', rec.noText ? `${rec.noText} ${rec.noText === 1 ? 'uses' : 'use'} a résumé with no text yet` : '', rec.outside ? `${rec.outside} ${rec.outside === 1 ? 'was' : 'were'} turned down for something a résumé does not change, like your region` : ''].filter(Boolean).join(', ');
   const docsBtn = () => h('button', { class: 'lk', type: 'button', onclick: on.openDocs }, 'Open 📄 Résumés & letters');
   if (!rec.counted) return h('div', { class: 'wk' }, h('p', { class: 'mut' }, rec.applied ? `Nothing to count yet: of your ${n(rec.applied, 'application')}, ${missing}. Pick the résumé you sent on each one in Submitted. ` : 'After you apply, pick the résumé you sent and what came back. This then shows which of its lines were sent before an interview.', rec.applied ? docsBtn() : null));
   const shown = V.more ? rows : rows.slice(0, 20);

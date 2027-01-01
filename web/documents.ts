@@ -268,7 +268,7 @@ export function createDocuments({ tracker, getKey = () => '', addSpend = () => {
     dialog.replaceChildren(
       h('div', { class: 'shead' }, h('h2', { class: 'h' }, '📄 Résumés and cover letters'), h('button', { class: 'jb', type: 'button', onclick: () => dialog.close() }, 'Close')),
       h('div', { class: 'sform' }, note ? h('p', { class: 'snote', role: 'status' }, note) : null,
-        h('section', null, h('p', { class: 'mut hint' }, 'Kept in this browser only, never on the Borderless server. They are part of a backup file (✦ AI → Your data), so keep that file private.'),
+        h('section', null, h('p', { class: 'mut hint' }, 'Kept in this browser only, never on the Borderless server. They are part of a backup file (⇅ Your data), so keep that file private.'),
           h('div', { class: 'row' }, pick, h('label', { class: 'sg on', for: 'doc-file' }, 'Add files'), h('span', { class: 'mut hint' }, 'PDF, Word or text, up to 4 MB each. Their text is read here, in your browser, without AI.'))),
         KINDS.map(([k, t]) => h('section', null, h('h3', { class: 'h' }, `${t}s · ${list(k).length}`), list(k).length ? h('ul', { class: 'docs' }, list(k).map(row)) : h('p', { class: 'mut' }, `No ${t.toLowerCase()} yet.`)))));
   }

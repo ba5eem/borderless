@@ -89,7 +89,9 @@ header { display: flex; align-items: center; gap: 8px 10px; padding: 8px 14px; b
 
 /* Body */
 .body { flex: 1; min-height: 0; display: flex; }
-.main { flex: 1; min-width: 0; min-height: 0; overflow: auto; scrollbar-gutter: stable; background: var(--panel); }
+/* Both scroll by themselves, so what is hidden in them (.vh) must belong to them: without `position` it made the page
+   itself longer, and you could scroll below the footer (#400). */
+.main { position: relative; flex: 1; min-width: 0; min-height: 0; overflow: auto; scrollbar-gutter: stable; background: var(--panel); }
 .mx { width: 100%; min-width: 820px; border-collapse: separate; border-spacing: 0; table-layout: fixed; }
 .mx th, .mx td { padding: 0; height: 26px; border-bottom: 1px solid var(--line3); vertical-align: middle; }
 .mx thead th { position: sticky; top: 0; background: var(--panel); z-index: 2; height: 30px; font: 500 10.5px 'Red Hat Mono', monospace; color: var(--mut); text-align: center; border-bottom: 1px solid var(--line2); }
@@ -127,7 +129,7 @@ td.pad { padding: 0 8px; } td.c { text-align: center; }
 .empty { padding: 30px 14px; color: var(--mut); }
 
 /* Detail */
-aside { width: var(--aside-w, 400px); flex: none; border-left: 1px solid var(--line); overflow-y: auto; scrollbar-gutter: stable; background: var(--bg); }
+aside { position: relative; width: var(--aside-w, 400px); flex: none; border-left: 1px solid var(--line); overflow-y: auto; scrollbar-gutter: stable; background: var(--bg); }
 aside > div, aside > section { padding: 10px 16px 12px; border-bottom: 1px solid var(--line); }
 aside > .hdr { padding: 12px 16px 10px; }
 .hdr .row { display: flex; gap: 10px; align-items: flex-start; }

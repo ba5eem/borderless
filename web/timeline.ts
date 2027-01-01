@@ -3,11 +3,11 @@
 // events in the tracker; an application with no date is counted, not drawn.
 
 import { h, fmtDay } from './dom.ts';
-import { eventsOf, currentOutcome, OUTCOME_LABEL } from './tracker.ts';
-import type { JobEventType, JobRecord } from './types.ts';
+import { eventsOf, currentOutcome, eventLabel, OUTCOME_LABEL } from './tracker.ts';
+import type { JobEventType, JobRecord, RejectWhy } from './types.ts';
 
 /** Something that happened, at a time in ms; x places it on the line, 0 to 1. */
-export interface TimelineMark { type: JobEventType; at: number; x: number }
+export interface TimelineMark { type: JobEventType; at: number; x: number; /** The reason that came with a no. */ why?: RejectWhy }
 export interface TimelineRow { r: JobRecord; start: number; end: number; open: boolean; days: number; marks: TimelineMark[]; x0: number; x1: number }
 export interface Timeline { from: number; to: number; rows: TimelineRow[]; undated: number; ticks: { x: number; label: string }[] }
 export interface TimelineOptions { nameOf: (r: JobRecord) => string; coOf: (r: JobRecord) => string | null | undefined; now?: number; animate?: boolean; lim?: number }
@@ -17,6 +17,7 @@ const DAY = 86400000;
 export const MARKS: Record<JobEventType, [shape: string, word: string]> = {
   submitted: ['●', 'Applied'], follow_up: ['│', 'Followed up'], interview: ['◆', OUTCOME_LABEL.interview], offer: ['★', OUTCOME_LABEL.offer], rejected: ['✕', OUTCOME_LABEL.rejected], no_reply: ['○', OUTCOME_LABEL.no_reply],
 };
+const WORDS = Object.fromEntries(Object.entries(MARKS).map(([k, [, word]]) => [k, word]));
 const ENDS = new Set<string>(['rejected', 'offer', 'no_reply']);
 
 /**
@@ -28,7 +29,7 @@ export function timelineModel(records: JobRecord[], now = Date.now()): Timeline 
   const rows: TimelineRow[] = [];
   let undated = 0;
   for (const r of apps) {
-    const ev = eventsOf(r).map((e) => ({ type: e.type, at: Date.parse(e.at ?? '') })).filter((e) => Number.isFinite(e.at) && MARKS[e.type]);
+    const ev = eventsOf(r).map((e) => ({ type: e.type, at: Date.parse(e.at ?? ''), ...(e.why ? { why: e.why } : {}) })).filter((e) => Number.isFinite(e.at) && MARKS[e.type]);
     const start = ev.find((e) => e.type === 'submitted')?.at;
     if (start === undefined) { undated++; continue; }
     const marks = ev.filter((e) => e.at >= start - DAY).sort((a, b) => a.at - b.at);
@@ -61,7 +62,7 @@ export function timelineView(records: JobRecord[], { nameOf, coOf, now = Date.no
     h('div', { class: 'tlk', 'aria-hidden': 'true' }, Object.entries(MARKS).map(([k, [g, t]]) => h('span', null, h('i', { class: 'tm-' + k }, g), ' ', t))),
     h('div', { class: 'tlaxis', 'aria-hidden': 'true' }, h('span'), h('div', null, M.ticks.map((t) => h('span', { style: { left: `${t.x * 100}%` } }, t.label)), h('span', { class: 'now' }, 'today'))),
     h('ol', { class: 'tlrows' }, M.rows.slice(0, lim).map((q, i) => {
-      const words = q.marks.map((m) => `${MARKS[m.type][1]} ${fmtDay(iso(m.at))}`).join(', ') + (q.open ? `, ${q.days} day${q.days === 1 ? '' : 's'} so far` : `, ${q.days} day${q.days === 1 ? '' : 's'} in all`);
+      const words = q.marks.map((m) => `${eventLabel(m, WORDS)} ${fmtDay(iso(m.at))}`).join(', ') + (q.open ? `, ${q.days} day${q.days === 1 ? '' : 's'} so far` : `, ${q.days} day${q.days === 1 ? '' : 's'} in all`);
       return h('li', { title: words },
         h('div', { class: 'tln' }, h('strong', null, coOf(q.r) || nameOf(q.r)), h('span', { class: 'mut' }, coOf(q.r) ? nameOf(q.r) : '')),
         h('div', { class: 'tlt' }, h('span', { class: 'vh' }, words),
