@@ -4,14 +4,16 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { onlyYours, notInResume, gather, fit, fileName } from '../../web/customize.ts';
-import { resumeDocx, resumeText } from '../../web/resume-file.ts';
+import { onlyYours, notInResume, gather, fit, fileName, roughCost } from '../../web/customize.ts';
+import { resumeDocx, resumeText, textDocx } from '../../web/resume-file.ts';
 import { resumePdf, notInPdf, pdfOf, readFont } from '../../web/resume-pdf.ts';
 import { pdfText } from '../../web/pdf-text.ts';
 import { GlobalWorkerOptions } from '../../web/vendor/pdfjs/pdf.js';
 import { textOf } from '../../web/documents.ts';
 import { digest } from '../../web/ats-worker.ts';
 import { analyze } from '../../web/vendor/ats/analyze.ts';
+import { estimate, SONNET } from '../../web/claude.ts';
+import { setActive } from '../../web/llm/providers.ts';
 import type { AtsDigest } from '../../web/ats-worker.ts';
 import type { CustomResume, EarlierDraft } from '../../web/claude.ts';
 import type { ResumeParts } from '../../web/types.ts';
@@ -64,8 +66,8 @@ test('facts of different résumés may be used together, but not mixed into a jo
 
 test('it stops at 90, tries three times at most, and a truthful draft beats a higher score', async () => {
   const run = (scores: number[], drafts: ResumeParts[] = []) => {
-    const asked: (EarlierDraft | null)[] = []; let n = -1;
-    return fit({ texts: [ORIGINAL], posting: POSTING, score: async (x) => ({ score: x.text ? 40 : scores[n], missing: ['Kubernetes'], notes: ['n'] }) as AtsDigest,
+    const asked: (EarlierDraft | null)[] = []; let n = -1, scans = 0;
+    return fit({ texts: [ORIGINAL], posting: POSTING, score: async () => ({ score: scans++ ? scores[n] : 40, missing: ['Kubernetes'], notes: ['n'] }) as AtsDigest,
       write: async (earlier) => { n++; asked.push(earlier); return { resume: drafts[n] ?? draft(), missing: ['Kubernetes'], usd: 0.1 } as CustomResume; } }).then((r) => ({ ...r, asked }));
   };
   const one = await run([93]);
@@ -157,9 +159,32 @@ test('the vendored scanner scores the file and names what is missing', async () 
   const dir = path.join(import.meta.dirname, '..', '..', 'web', 'vendor', 'ats', 'data');
   const [onet, linguist] = ['onet', 'linguist'].map((n) => JSON.parse(fs.readFileSync(path.join(dir, `${n}.json`), 'utf8')));
   const scan = async (r: ResumeParts) => digest(await analyze({ file: resumeDocx(r), fileName: 'resume.docx', jobText: `Backend Engineer\n\n${POSTING}` }, { data: { onet, linguist }, effectiveDate: '2026-12-31' }));
+  // The same words score the same as a résumé made here and as one of yours: both are scanned as a Word file (#366).
+  const mine = onlyYours(draft({ headline: '' }), ORIGINAL).resume, asFile = async (file: Uint8Array) => digest(await analyze({ file, fileName: 'resume.docx', jobText: `Backend Engineer\n\n${POSTING}` }, { data: { onet, linguist }, effectiveDate: '2026-12-31' })).score;
+  assert.equal(await asFile(textDocx(resumeText(mine))), await asFile(resumeDocx(mine)));
   const good = await scan(onlyYours(draft(), ORIGINAL).resume);
   assert.ok(good.score! > 50 && good.score! <= 100, String(good.score));
   assert.ok(good.missing.some((m) => /Kubernetes/.test(m)), good.missing.join());
   assert.ok(!good.missing.some((m) => /Node\.js|PostgreSQL/.test(m)), good.missing.join());
   assert.ok((await scan({ ...draft(), experience: [], skills: [] })).score! < good.score!);
+});
+
+test('before and after are scanned the same way, as a Word file (#366)', async () => {
+  const seen: unknown[] = [];
+  await fit({ texts: [ORIGINAL], posting: POSTING, score: async (x) => { seen.push(x); return { score: 95, missing: [], notes: [] } as AtsDigest; }, write: async () => ({ resume: draft(), missing: [], conflicts: [], usd: 0 }) });
+  assert.equal(seen.length, 2);
+  for (const x of seen as { file: Uint8Array }[]) { assert.deepEqual(Object.keys(x), ['file']); assert.equal(String.fromCharCode(...x.file.subarray(0, 2)), 'PK'); }
+  assert.equal(await textOf('r.docx', (seen[0] as { file: Uint8Array<ArrayBuffer> }).file as unknown as ArrayBuffer), ORIGINAL);
+});
+
+test('the cost said before anything is sent: three rounds cost more than one, a local model nothing, an unknown one is said to be unknown (#377)', () => {
+  const sent = { resumes: [{ name: 'a', text: ORIGINAL }], posting: POSTING }, ai = { estimate, SONNET } as const;
+  const c = roughCost(ai, sent)!;
+  assert.ok(c.one > 0.03 && c.one < 0.15 && c.all > 2 * c.one && c.all < 0.5, JSON.stringify(c));
+  try {
+    setActive({ provider: 'ollama', strong: 'llama' });
+    assert.deepEqual(roughCost(ai, sent), { one: 0, all: 0 });
+    setActive({ provider: 'openrouter', strong: 'some/model' });
+    assert.equal(roughCost(ai, sent), null);
+  } finally { setActive(null); }
 });
