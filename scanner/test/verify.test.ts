@@ -149,6 +149,7 @@ test('on the site: high while it is fresh, medium later, and the owner’s word 
   const w = withVerification(company, v, '2027-01-10').worldwide_hiring!;
   assert.deepEqual([w.status, w.confidence, w.borderless_verified_on, w.evidence![0].region_text], ['source_verified_worldwide', 'high', '2026-12-31', Q]);
   assert.equal(withVerification(company, v, '2027-06-01').worldwide_hiring!.confidence, 'medium');
+  assert.equal(withVerification(company, { ...v, on: 'soon' }, '2027-01-10').worldwide_hiring!.confidence, 'medium', 'a date that cannot be read is not fresh (#385)');
   assert.deepEqual(withVerification(company, v).data_quality_flags, []);
   assert.equal(withVerification(company, { ...v, verdict: 'regional_only', regions: ['Canada'] }).worldwide_hiring!.status, 'likely_region_restricted');
   assert.equal(withVerification(company, { ...v, verdict: 'unclear' }), company);

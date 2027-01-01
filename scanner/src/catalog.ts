@@ -95,11 +95,11 @@ const FOUND: Record<string, [status: string, says: string]> = {
 /** A company record with a check of its own pages applied. An older check stays, with less confidence. */
 export function withVerification(company: SeedCompany, v: Verification, today: Day = new Date().toISOString().slice(0, 10)) {
   if (!FOUND[v.verdict]) return company;
-  const wh = company.worldwide_hiring ?? {}, [status, says] = FOUND[v.verdict], old = (Date.parse(today) - Date.parse(v.on)) / 86_400_000 > FRESH_DAYS;
+  const wh = company.worldwide_hiring ?? {}, [status, says] = FOUND[v.verdict], fresh = (Date.parse(today) - Date.parse(v.on)) / 86_400_000 <= FRESH_DAYS; // false for a date that cannot be read (#385)
   return {
     ...company,
     worldwide_hiring: {
-      ...wh, status, confidence: old ? 'medium' : 'high',
+      ...wh, status, confidence: fresh ? 'high' : 'medium',
       basis: `${says}${v.regions?.length ? `: ${v.regions.join(', ')}` : ''}. Checked on ${v.on}. Each role can still say otherwise.`,
       source_last_updated: v.on, evidence_checked_on: v.on, borderless_verified_on: v.on,
       evidence: [{ url: v.url, source_name: 'The company’s own page', source_type: 'company_page', region_text: v.quote, source_updated_at: v.on }, ...(wh.evidence ?? [])],
@@ -143,8 +143,10 @@ export async function addedCompanies(db: Queryable): Promise<SeedCompany[]> {
 /** Loads the files and the owner's edits into the database. */
 export async function syncAll(db: Pool) {
   // Checks of companies' own pages first: the owner's word goes over them.
-  const checks = readVerifications(), seed = readSeed().map((c) => (Object.hasOwn(checks, c.id) ? withVerification(c, checks[c.id]) : c));
-  const merged = applyEdits(seed, readJobBoards(), await loadEdits(db));
+  const checks = readVerifications(), checked = (c: SeedCompany) => (Object.hasOwn(checks, c.id) ? withVerification(c, checks[c.id]) : c);
+  // One the owner added with a status of their own keeps it; one added undecided takes the check.
+  const edits = (await loadEdits(db)).map((e) => (e.added?.worldwide_hiring?.status === 'requires_verification' ? { ...e, added: checked(e.added) } : e));
+  const merged = applyEdits(readSeed().map(checked), readJobBoards(), edits);
   // The server's own copy of the list may hold boards found before a rule or correction changed.
   merged.jobBoards = ownEntries(merged.companies, merged.jobBoards, readOverrides());
   // Companies Borderless leaves out by rule or by hand are handled like removed ones.

@@ -101,6 +101,24 @@ enum Rules {
     }
 
     private static let us = #"\b(us|u\.s\.|usa|united states|north america|americas)\b"#
+    /// Every country, state, city and region the location rules know: web/facts.ts PLACE_WORDS, checked by scanner/test/ios-parity.test.ts.
+    private static let placeWords = try! NSRegularExpression(pattern: #"\b(?:united states of america|european time ?zones?|united arab emirates|dominican republic|british columbia|asia[- ]pacific|central america|the netherlands|czech republic|european union|north carolina|south carolina|united kingdom|great britain|latin america|massachusetts|new hampshire|new york city|north america|san francisco|south america|united states|west virginia|north dakota|pennsylvania|rhode island|saskatchewan|saudi arabia|south africa|south dakota|the americas|connecticut|deutschland|el salvador|los angeles|mississippi|netherlands|new zealand|nova scotia|philippines|south korea|switzerland|bangladesh|california|costa rica|luxembourg|manchester|new jersey|new mexico|washington|amsterdam|argentina|australia|bangalore|barcelona|bengaluru|edinburgh|guatemala|hong kong|hyderabad|indonesia|lithuania|louisiana|melbourne|minnesota|new delhi|sao paulo|singapore|sri lanka|são paulo|tennessee|u\.s\.a\.|vancouver|wisconsin|americas|arkansas|brisbane|bulgaria|colombia|colorado|delaware|gurugram|honduras|illinois|kentucky|malaysia|manitoba|maryland|michigan|missouri|montreal|nebraska|new york|oklahoma|pakistan|paraguay|portland|portugal|scotland|slovakia|slovenia|tel aviv|thailand|virginia|alabama|alberta|america|arizona|armenia|atlanta|austria|belgium|bolivia|calgary|chennai|chicago|croatia|czechia|denmark|ecuador|england|estonia|finland|florida|georgia|germany|gurgaon|hamburg|holland|hungary|iceland|indiana|ireland|kutaisi|montana|morocco|nigeria|ontario|romania|seattle|tbilisi|toronto|tunisia|türkiye|ukraine|uruguay|vermont|vietnam|wyoming|alaska|austin|batumi|berlin|boston|brasil|brazil|canada|cyprus|denver|dublin|europe|france|greece|hawaii|israel|kansas|krakow|kraków|latvia|london|madrid|makati|manila|mexico|mumbai|munich|nevada|norway|oregon|ottawa|panama|poland|quebec|serbia|sweden|sydney|taguig|taiwan|the eu|turkey|u\.k\.|u\.s\.|warsaw|chile|china|egypt|ghana|idaho|india|italy|japan|kenya|korea|latam|maine|malta|miami|nepal|noida|osaka|paris|qatar|spain|texas|tokyo|wales|apac|cebu|emea|iowa|ohio|peru|pune|utah|cet|nyc|uae|usa|eu|uk|us)\b"#, options: .caseInsensitive)
+    /// Whether a text names a place. "us" counts only in capitals (web/facts.ts namesPlace).
+    private static func namesPlace(_ s: String) -> Bool {
+        placeWords.matches(in: s, range: NSRange(s.startIndex..., in: s)).contains { m in Range(m.range, in: s).map { s[$0] != "us" } ?? false }
+    }
+    private static let openAlways = #"\b(?:world ?wide|all countries|any country|any ?where in the world|any ?where(?!\s+(?:in|within)\b))\b"#
+    private static let openAlone = #"\b(?:any ?where|global(?:ly)?|international)\b"#
+    /// Whether a location line says the role is open in every country: "US (Global team)" does not (web/facts.ts openLine).
+    private static func openLine(_ loc: String) -> Bool {
+        if excludeSplit.firstMatch(in: loc, range: NSRange(loc.startIndex..., in: loc)) != nil { return false }
+        if test(loc, openAlways) { return true }
+        return loc.replacingOccurrences(of: #"\s+or\s+"#, with: ";", options: [.regularExpression, .caseInsensitive])
+            .split(whereSeparator: { ";|/".contains($0) }).contains { test(String($0), openAlone) && !namesPlace(String($0)) }
+    }
+    /// "Remote, excluding US": nothing before the exclusion leaves every other place open.
+    private static func openBefore(_ inc: String) -> Bool { inc.range(of: "[a-z]", options: [.regularExpression, .caseInsensitive]) == nil || test(inc, openWords) }
+    private static let globalTeam = #"\b(?:any ?where\s+(?:in|within)|(?:global(?:ly)?|international)(?:\s+(?:team|hq|headquarters|company|remote))?)\b"#
     private static let excludeSplit = try! NSRegularExpression(pattern: #"\b(?:except|exclud(?:ing|ed)?|not in|outside(?:\s+of)?)\b"#, options: .caseInsensitive)
     private static let ambiguous: Set<String> = ["pacific", "atlantic", "north", "south", "east", "west", "central"]
 
@@ -128,7 +146,7 @@ enum Rules {
                 let inc = String(r[..<hr.lowerBound]).trimmingCharacters(in: .whitespaces), exc = String(r[hr.upperBound...])
                 if !exc.isEmpty && out.contains(where: { has(exc, $0) }) { return .no }
                 // "Worldwide except X" is open to everyone else.
-                if !inc.isEmpty && (inc.range(of: #"\b(worldwide|anywhere|global)\b"#, options: .regularExpression) != nil || mine.contains(where: { matches(inc, $0) })) { return .yes }
+                if openBefore(inc) || mine.contains(where: { matches(inc, $0) }) { return .yes }
                 continue
             }
             if here.contains(where: { matches(r, $0) }) { return .yes }
@@ -150,16 +168,21 @@ enum Rules {
         // "Anywhere except the US" is not open to someone in the US: an exclusion keeps the whole
         // line as one place, so reach and eligibility read both sides of it (web/filters.ts).
         let excludes = excludeSplit.firstMatch(in: loc, range: NSRange(loc.startIndex..., in: loc)) != nil
-        if !excludes && loc.range(of: #"\b(worldwide|anywhere|global(ly)?|international|all countries)\b"#, options: [.regularExpression, .caseInsensitive]) != nil {
+        if openLine(loc) {
             return WhereLabel(scope: .worldwide, regions: [], fromText: true)
         }
-        let rest = loc
+        let words = excludes ? loc : loc.replacingOccurrences(of: globalTeam, with: " ", options: [.regularExpression, .caseInsensitive])
+        let rest = words
             .replacingOccurrences(of: #"\b(remote|fully remote|remote[- ]first|work from home|wfh|distributed)\b"#, with: " ", options: [.regularExpression, .caseInsensitive])
             .replacingOccurrences(of: #"[()\-–—:]+"#, with: " ", options: .regularExpression)
             .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
             .trimmingCharacters(in: .whitespaces)
         if rest.isEmpty { return WhereLabel(scope: .unclear, regions: [], fromText: true) }
-        if excludes { return WhereLabel(scope: .regions, regions: [rest], fromText: true) }
+        if excludes {
+            let line = rest.replacingOccurrences(of: #"^[\s,;/|]+"#, with: "", options: .regularExpression)
+                .replacingOccurrences(of: #"\s*,\s*(?=(?:except|exclud|not in|outside))"#, with: " ", options: [.regularExpression, .caseInsensitive])
+            return WhereLabel(scope: .regions, regions: [line], fromText: true)
+        }
         let parts = rest.replacingOccurrences(of: #"\s+(or|and)\s+"#, with: ",", options: [.regularExpression, .caseInsensitive])
             .split(whereSeparator: { ",;/|".contains($0) }).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         return WhereLabel(scope: .regions, regions: parts, fromText: true)
@@ -197,7 +220,11 @@ enum Rules {
     }
     private static func lives(_ p: Profile) -> String { p.livesIn.trimmingCharacters(in: .whitespaces).lowercased() }
     /// Where you are: the country you are based in, its regions and any regions you added.
-    private static func basedIn(_ p: Profile) -> [String] { clean([lives(p)] + regionsFor(lives(p)) + words(p.regions)) }
+    private static func basedIn(_ p: Profile) -> [String] {
+        // Under every name a posting may use: "excluding US" is about someone in the United States.
+        let c = Seeker.oneCountry(p.livesIn) ?? lives(p)
+        return clean([lives(p)] + Seeker.countryNames(c) + regionsFor(c) + words(p.regions))
+    }
     /// Where you can be hired from: the countries you are a citizen of and where you are.
     static func placesOf(_ p: Profile) -> [String] {
         clean(Seeker.citizenOf(p).flatMap { Seeker.countryNames($0) + regionsFor($0) } + basedIn(p))
@@ -205,7 +232,7 @@ enum Rules {
     /// The places an "except" rules you out by: where you are based, or your citizenship when that is all you gave.
     private static func excludedBy(_ p: Profile) -> [String] { lives(p).isEmpty ? placesOf(p) : basedIn(p) }
 
-    private static let usPlace = #"\b(us|u\.s\.?|usa|united states(?: of america)?|north america)\b"#
+    private static let usPlace = #"\b(us|u\.s\.?|usa|united states(?: of america)?|north america|americas)\b"#
     private static let openWords = #"\b(worldwide|anywhere|global(?:ly)?|international|all countries|any country)\b"#
     private static func test(_ s: String, _ re: String) -> Bool { s.range(of: re, options: [.regularExpression, .caseInsensitive]) != nil }
 
@@ -214,25 +241,38 @@ enum Rules {
     static func reach(location: String?, workplace: String?, limit: String?, _ profile: Profile) -> Reach {
         let l = textLabel(location: location, workplace: workplace)
         if l.scope == .onsiteOrHybrid { return .office }
-        var places = l.scope == .regions ? l.regions.map { $0.lowercased() } : []
-        if let limit, !limit.isEmpty { places += limit.lowercased().components(separatedBy: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty } }
-        if places.isEmpty { return l.scope == .worldwide ? .worldwide : l.scope == .regions ? .elsewhere : .unstated }
+        let listed = l.scope == .regions ? l.regions.map { $0.lowercased() } : []
+        let limited = (limit ?? "").lowercased().replacingOccurrences(of: "european time zones", with: "europe")
+            .components(separatedBy: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        if listed.isEmpty && limited.isEmpty { return l.scope == .worldwide ? .worldwide : l.scope == .regions ? .elsewhere : .unstated }
         let mine = placesOf(profile), out = excludedBy(profile)
         func matches(_ r: String) -> Bool { mine.contains { has(r, $0) || (!ambiguous.contains(r) && has($0, r)) } }
-        var open = 0, home = false, us = false
-        for r in places {
-            if let hit = excludeSplit.firstMatch(in: r, range: NSRange(r.startIndex..., in: r)), let hr = Range(hit.range, in: r) {
-                let inc = String(r[..<hr.lowerBound]).trimmingCharacters(in: .whitespaces), exc = String(r[hr.upperBound...])
-                if !exc.isEmpty && out.contains(where: { has(exc, $0) }) { return .elsewhere }
-                if test(inc, openWords) { open += 1 } else if !inc.isEmpty && matches(inc) { home = true } else if test(inc, usPlace) { us = true }
-                continue
+        // Any one of these places will do.
+        func oneOf(_ places: [String]) -> Reach {
+            var open = 0, home = false, us = false
+            for r in places {
+                if let hit = excludeSplit.firstMatch(in: r, range: NSRange(r.startIndex..., in: r)), let hr = Range(hit.range, in: r) {
+                    let inc = String(r[..<hr.lowerBound]).trimmingCharacters(in: .whitespaces), exc = String(r[hr.upperBound...])
+                    if !exc.isEmpty && out.contains(where: { has(exc, $0) }) { return .elsewhere }
+                    if openBefore(inc) { open += 1 } else if matches(inc) { home = true } else if test(inc, usPlace) { us = true }
+                    continue
+                }
+                if test(r, openWords) { open += 1; continue }
+                if matches(r) { home = true } else if test(r, usPlace) { us = true }
             }
-            if test(r, openWords) { open += 1; continue }
-            if matches(r) { home = true } else if test(r, usPlace) { us = true }
+            if open == places.count { return .worldwide }
+            return home ? .home : us ? .us : .elsewhere
         }
-        if open == places.count { return .worldwide }
-        return home ? .home : us ? .us : .elsewhere
+        // When the location line names a place, the limit was read from that same line.
+        if listed.isEmpty || limited.isEmpty || namesPlace(location ?? "") { return oneOf(listed + limited) }
+        // Otherwise they are two rules, and a role has to pass both (web/filters.ts reachKind).
+        let a = oneOf(listed), b = oneOf(limited)
+        if b == .elsewhere || (a == .elsewhere && !listed.contains(where: { r in knownPlaces.contains { has(r, $0) } })) { return b }
+        if a == .elsewhere || b == .worldwide { return a }
+        return a == .us ? .us : b
     }
+    /// Region and country names a limit can be judged by. A city or state is not one of them.
+    private static let knownPlaces: Set<String> = Set(countryRegions.flatMap { names, regions in names.split(separator: "|").map(String.init) + regions } + ["u.s.", "u.s"])
 
     /// Whether roles limited to your own countries show. For a US citizen the US-only switch is the same one.
     static func homeOn(_ p: Profile) -> Bool { p.where.home || (p.where.us && Seeker.isUSCitizen(p)) }

@@ -5,7 +5,7 @@
 
 import type { Employment, JobFacts, RemoteLimit, Salary, Seniority, Workplace } from './types.ts';
 
-export const FACTS_VERSION = 2;
+export const FACTS_VERSION = 3;
 
 const COUNTRIES = {
   'United States': ['united states', 'united states of america', 'usa', 'u\\.s\\.a\\.', 'u\\.s\\.', 'us'],
@@ -117,7 +117,12 @@ const REGIONS = {
   EMEA: ['emea'], APAC: ['apac', 'asia[- ]pacific'], LATAM: ['latam', 'latin america', 'south america', 'central america'], Americas: ['the americas', 'americas'],
   'North America': ['north america'], Europe: ['europe', 'european union', 'the eu', 'eu'], 'European time zones': ['cet', 'european time ?zones?'],
 };
-const LOC_WORLDWIDE = /\b(anywhere|global|worldwide|world ?wide|international|distributed|any ?where in the world)\b/i;
+// Words in a location line that mean every country, and words that only do when no place is named
+// beside them: "US (Global team)" and "Anywhere in the US" are limited to the US (#359).
+const OPEN_ALWAYS = /\b(?:world ?wide|all countries|any country|any ?where in the world|any ?where(?!\s+(?:in|within)\b))\b/i;
+const OPEN_ALONE = /\b(?:any ?where|global(?:ly)?|international)\b/i;
+/** Where an exclusion starts in a location line: "Remote, excluding US". */
+export const EXCLUDE_SPLIT = /\b(?:except|exclud(?:ing|ed)?|not in|outside(?:\s+of)?)\b/i;
 const WORLDWIDE = /\b(anywhere in the world|work from anywhere|worldwide|globally|global remote|remote[- ]global|any country|any location|fully distributed across the (?:world|globe)|from anywhere)\b/i;
 
 const alt = (xs: string[]) => xs.join('|');
@@ -150,6 +155,15 @@ function placesIn(part: string, loc: string): Place[] {
   return !regions.length && /\bamerica\b/i.test(part) ? [{ kind: 'country', where: 'United States' }] : regions;
 }
 
+/** Every place word, as one pattern. Rules.swift has the same one (ios-parity.test.ts). */
+export const PLACE_WORDS = `\\b(?:${[...new Set([...NAME_TO.flatMap(([, n]) => n), ...Object.values(REGIONS).flat(), 'america'])].sort((a, b) => b.length - a.length || (a < b ? -1 : 1)).join('|')})\\b`;
+const PLACE_WORDS_RE = new RegExp(PLACE_WORDS, 'gi');
+/** Whether a text names a country, state, city or region known here. "us" counts only in capitals. */
+export const namesPlace = (text: string): boolean => [...text.matchAll(PLACE_WORDS_RE)].some(([w]) => w !== 'us');
+/** Whether a location line says the role is open in every country. */
+export const openLine = (loc: string): boolean => !EXCLUDE_SPLIT.test(loc)
+  && (OPEN_ALWAYS.test(loc) || loc.split(/[;|/]|\s+or\s+/i).some((part) => OPEN_ALONE.test(part) && !namesPlace(part)));
+
 /** The country (or region) a place name means. */
 function placeOf(word: string): Place | null {
   const w = word.toLowerCase();
@@ -171,6 +185,8 @@ const LIMIT_RULES = [
   new RegExp(`\\bremote\\s*,?\\s*${PLACE}\\s*(?:only)\\b`, 'i'),
   new RegExp(`\\bthis (?:role|position|job) is (?:only )?(?:open|available) (?:to candidates )?(?:in|within) ${PLACE}\\b`, 'i'),
 ];
+// The rules above that say who can apply, rather than where some people are.
+const RULE_FOR_ALL = new Set([1, 3, 4, 6, 7]);
 const LOOKS_LIKE_US_PRONOUN = /^us$/;
 
 function sentenceAround(text: string, i: number, len: number) {
@@ -190,13 +206,13 @@ export interface PostingWords { title?: string | null; location?: string | null;
 export function remoteLimit({ location = '', workplace = null, description = '' }: PostingWords = {}): RemoteLimit | null {
   const loc = String(location || '').trim();
   const desc = String(description || '');
-  if (LOC_WORLDWIDE.test(loc)) return null;
+  const open = openLine(loc);
   // The location field first: "Remote - US", "US Remote", "Massachusetts Remote", "Remote (Canada)", or a city.
-  if (loc) {
-    const parts = loc.split(/[;|/]|\s+or\s+/i).map((s) => s.trim()).filter(Boolean);
+  if (loc && !open) {
+    // "Remote, excluding US" is not limited to the US: only what comes before is a place to be.
+    const parts = loc.split(EXCLUDE_SPLIT)[0].split(/[;|/]|\s+or\s+/i).map((s) => s.trim()).filter(Boolean);
     const found = new Map();
     for (const part of parts) {
-      if (LOC_WORLDWIDE.test(part)) return null;
       for (const p of placesIn(part, loc)) found.set(p.where, p);
     }
     if (found.size === 1) { const [p] = found.values(); return { scope: p.kind, where: p.where, quote: loc, from: 'location' }; }
@@ -207,7 +223,10 @@ export function remoteLimit({ location = '', workplace = null, description = '' 
       // Says worldwide somewhere; still trust an explicit "must be located in" over it.
       if (![0, 1, 3, 4].some((i) => LIMIT_RULES[i].test(desc))) return null;
     }
-    for (const re of LIMIT_RULES) {
+    for (const [i, re] of LIMIT_RULES.entries()) {
+      // A location line that says worldwide is only overruled by words that set a rule, not by
+      // "candidates based in the US are paid…" (#370).
+      if (open && !RULE_FOR_ALL.has(i)) continue;
       const m = re.exec(desc);
       if (!m) continue;
       const word = m[1];
@@ -295,9 +314,10 @@ export function salaryOf(text: string | null | undefined): Salary | null {
   const code = (m[1] || m[7] || '').toLowerCase();
   const sym = (m[2] || '').toLowerCase();
   const cur = CUR[code] || (sym === 'ca$' ? 'CAD' : sym === 'a$' ? 'AUD' : sym === 'us$' ? 'USD' : CUR[sym]) || 'USD';
-  let min = amount(m[3], m[4]), max = amount(m[5], m[6] || m[4]);
+  let min = amount(m[3], m[4]), max = amount(m[5], m[6]);
   if (min === null || max === null) return null;
   if (m[6] && !m[4] && min < 1000) min *= 1000; // "$120 - 150k"
+  if (m[4] && !m[6] && max < 1000) max *= 1000; // "$120k - 150", but not "$120k - $150,000" (#371)
   if (min > max) [min, max] = [max, min];
   const unit = (m[8] || '').toLowerCase();
   const per = /^(hour|hr)$/.test(unit) ? 'hour' : /^(month|mo)$/.test(unit) ? 'month' : max < 500 ? 'hour' : 'year';

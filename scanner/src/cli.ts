@@ -19,6 +19,7 @@ import { discoverCompany, applyOverride, boardEntry, keepLastGood } from './disc
 import { pool } from './http.ts';
 import { connect, migrate as runMigrations } from './db.ts';
 import { jobBoardsPath, companyLinksPath, readSeed, syncAll, addedCompanies, readOverrides } from './catalog.ts';
+import { DamagedLists } from './sync.ts';
 import { runScan, refreshFacts } from './scan.ts';
 import { createAdmin } from './admin.ts';
 import { enrichSite, headquarters } from './enrich.ts';
@@ -165,7 +166,14 @@ async function reread(db: Pool) {
 }
 
 async function doSync(db: Pool) {
-  const r = await syncAll(db);
+  let r: Awaited<ReturnType<typeof syncAll>>;
+  try { r = await syncAll(db); } catch (err) {
+    if (!(err instanceof DamagedLists)) throw err;
+    // The companies loaded before are still there to scan.
+    console.error(err.message);
+    process.exitCode = 2;
+    return;
+  }
   console.log(`Synced ${r.companies} companies, ${r.boards} active boards${r.removed ? `, ${r.removed} hidden (${r.excluded ?? 0} left out by rule or by hand)` : ''}${r.deactivated ? `, ${r.deactivated} boards retired` : ''}`);
 }
 const sync = () => withDb(doSync);

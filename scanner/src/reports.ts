@@ -228,12 +228,12 @@ export function createReports(db: Queryable, { token = process.env.GITHUB_TOKEN,
   const headers = { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28', 'user-agent': 'borderless-reports' };
 
   async function postingJob(id: string): Promise<ReportedJob> {
-    const { rows: [p] } = await db.query<{ id: string; title: string; url: string; location: string | null; workplace: Workplace | null; first_seen: Day; closed_on: Day | null; facts: { limit?: RemoteLimit | null } | null; platform: string; token: string; companies: string[] | null }>(
+    const { rows: [p] } = await db.query<{ id: string; title: string; url: string; location: string | null; workplace: Workplace | null; first_seen: Day; closed_on: Day | null; facts: { limit?: RemoteLimit | null } | null; platform: string; token: string; companies: [id: string, name: string][] | null }>(
       `SELECT p.id, p.title, p.url, p.location, p.workplace, p.first_seen::text, p.closed_on::text, p.facts, b.platform, b.token,
-              (SELECT array_agg(c.id || '|' || c.name ORDER BY c.id) FROM board_companies bc JOIN companies c ON c.id = bc.company_id WHERE bc.board_id = p.board_id) AS companies
+              (SELECT jsonb_agg(jsonb_build_array(c.id, c.name) ORDER BY c.id) FROM board_companies bc JOIN companies c ON c.id = bc.company_id WHERE bc.board_id = p.board_id) AS companies
          FROM postings p JOIN boards b ON b.id = p.board_id WHERE p.id = $1`, [id]);
     if (!p) throw new NotFound('No such posting');
-    const cos = (p.companies ?? []).map((s) => s.split('|'));
+    const cos = p.companies ?? [];
     return {
       id: Number(p.id), title: p.title, url: httpUrl(p.url), location: p.location, workplace: p.workplace, platform: p.platform, token: p.token,
       firstSeen: p.first_seen, closedOn: p.closed_on, limit: p.facts?.limit ?? null,
@@ -372,8 +372,8 @@ export function createReports(db: Queryable, { token = process.env.GITHUB_TOKEN,
     // The address people reach this server at, for the pictures in the issue.
     const base = (site || origin).replace(/\/+$/, '');
     const ids = pictures.map(() => randomBytes(16).toString('hex'));
-    for (const [i, p] of pictures.entries()) await db.query('INSERT INTO issue_pictures (id, type, data) VALUES ($1, $2, $3)', [ids[i], p.type, p.data]);
     try {
+      for (const [i, p] of pictures.entries()) await db.query('INSERT INTO issue_pictures (id, type, data) VALUES ($1, $2, $3)', [ids[i], p.type, p.data]);
       const filed = await file(feedbackIssue(input, ids.map((id) => `${base}/api/issue-pictures/${id}`)));
       if (ids.length) {
         await db.query('UPDATE issue_pictures SET issue = $2 WHERE id = ANY($1)', [ids, filed.issue.number]);

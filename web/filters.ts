@@ -2,6 +2,7 @@
 // turn a job's worldwide label into "can this person apply" (PROJECT.md §15.4 step 2).
 
 import { categoriesOf, CATEGORIES } from './categories.ts';
+import { EXCLUDE_SPLIT, namesPlace, openLine } from './facts.ts';
 import { citizenOf, countryNames, isUSCitizen, unsuited } from './seeker.ts';
 import type { Eligible, PlacedJob, Profile, Reach, SomeProfile, Where, WorldwideLabel } from './types.ts';
 
@@ -67,7 +68,9 @@ const clean = (list: string[]) => [...new Set(list)].filter((m) => m && !BROAD.h
 /** Where you are: the country you are based in, its regions and any regions you added. */
 function basedIn(profile: P) {
   const lives = norm(profile?.livesIn).trim();
-  return clean([lives, ...regionsFor(lives), ...(profile?.regions ?? []).map((r) => norm(r).trim())]);
+  // Under every name a posting may use: "excluding US" is about someone in the United States (#359).
+  const at = citizenOf({ citizenship: lives }), c = at.length === 1 ? at[0] : lives;
+  return clean([lives, ...countryNames(c), ...regionsFor(c), ...(profile?.regions ?? []).map((r) => norm(r).trim())]);
 }
 /** Where you can be hired from: the countries you are a citizen of and where you are (#255). */
 export function placesOf(profile: P): string[] {
@@ -99,7 +102,8 @@ export function passesCodeFilter(p: PlacedJob & { title: string }, profile: Some
 }
 
 const US = /\b(us|u\.s\.|usa|united states|north america|americas)\b/i;
-const EXCLUDE_SPLIT = /\b(?:except|exclud(?:ing|ed)?|not in|outside(?:\s+of)?)\b/i;
+/** An exclusion with no place before it ("Remote, excluding US") leaves every other place open (#359). */
+const openBefore = (inc: string | undefined) => !/[a-z]/i.test(inc ?? '') || OPEN_WORDS.test(inc!);
 const AMBIGUOUS_REV = new Set(['pacific', 'atlantic', 'north', 'south', 'east', 'west', 'central']);
 
 /**
@@ -125,7 +129,7 @@ export function eligibility(label: WorldwideLabel | null | undefined, profile: P
       const [inc, exc] = r.split(EXCLUDE_SPLIT);
       if (exc && out.some((m) => has(exc, m))) return 'no';
       // "Worldwide except X" is open to everyone else.
-      if (inc && (/\b(worldwide|anywhere|global)\b/.test(inc) || mine.some((m) => matchesRegion(inc.trim(), m)))) return 'yes';
+      if (openBefore(inc) || mine.some((m) => matchesRegion(inc.trim(), m))) return 'yes';
       continue;
     }
     // Whole words only: "us" must not match inside "australia".
@@ -143,8 +147,11 @@ export function eligibility(label: WorldwideLabel | null | undefined, profile: P
 // do not say. "Anywhere" shows every remote role. Every list uses it, so none disagree.
 export const DEFAULT_WHERE: Where = { mode: 'worldwide', us: false, home: false, unstated: false };
 export const whereOf = (profile: P): Where => ({ ...DEFAULT_WHERE, ...(profile?.where ?? {}) });
-const US_PLACE = /\b(us|u\.s\.?|usa|united states(?: of america)?|north america)\b/i;
+const US_PLACE = /\b(us|u\.s\.?|usa|united states(?: of america)?|north america|americas)\b/i;
 const OPEN_WORDS = /\b(worldwide|anywhere|global(?:ly)?|international|all countries|any country)\b/i;
+// Region and country names a limit can be judged by. A city or state is not one of them.
+const KNOWN_PLACES = new Set([...COUNTRY_REGIONS.flatMap(([re, regions]) => [...re.source.slice(4, -2).split('|'), ...regions]), 'u.s.', 'u.s']);
+const knownPlace = (r: string) => [...KNOWN_PLACES].some((k) => has(r, k));
 const LIMITED_SCOPES = new Set(['regional', 'single_country', 'regions']);
 
 /**
@@ -166,28 +173,40 @@ export function reachKind(job: PlacedJob | null | undefined, profile: P): Reach 
   const l = label ?? textLabel(job ?? {});
   if (l.scope === 'onsite_or_hybrid') return 'office';
   const owner = l.source === 'owner' && l.src !== 'text';
-  const places: string[] = [];
-  if (LIMITED_SCOPES.has(l.scope)) places.push(...(l.regions ?? []).map((r) => norm(r).trim()).filter(Boolean));
-  if (limit?.where && !owner) places.push(...norm(limit.where).split(/,\s*/).filter(Boolean));
-  if (!places.length) return l.scope === 'worldwide' ? 'worldwide' : LIMITED_SCOPES.has(l.scope) ? 'elsewhere' : 'unstated';
+  const listed = LIMITED_SCOPES.has(l.scope) ? (l.regions ?? []).map((r) => norm(r).trim()).filter(Boolean) : [];
+  // A time zone is a place for this: where its people are.
+  const limited = limit?.where && !owner ? norm(limit.where).replace('european time zones', 'europe').split(/,\s*/).filter(Boolean) : [];
+  if (!listed.length && !limited.length) return l.scope === 'worldwide' ? 'worldwide' : LIMITED_SCOPES.has(l.scope) ? 'elsewhere' : 'unstated';
   const mine = placesOf(profile), out = excludedBy(profile);
   const matches = (r: string) => mine.some((m) => has(r, m) || (!AMBIGUOUS_REV.has(r) && has(m, r)));
-  let open = 0, home = false, us = false;
-  for (const r of places) {
-    if (EXCLUDE_SPLIT.test(r)) {
-      const [inc, exc] = r.split(EXCLUDE_SPLIT);
-      if (exc && out.some((m) => has(exc, m))) return 'elsewhere';
-      if (OPEN_WORDS.test(inc ?? '')) { open++; continue; }
-      if (inc && matches(inc.trim())) home = true;
-      else if (inc && US_PLACE.test(inc)) us = true;
-      continue;
+  // Any one of these places will do.
+  const oneOf = (places: string[]): 'worldwide' | 'home' | 'us' | 'elsewhere' => {
+    let open = 0, home = false, us = false;
+    for (const r of places) {
+      if (EXCLUDE_SPLIT.test(r)) {
+        const [inc, exc] = r.split(EXCLUDE_SPLIT);
+        if (exc && out.some((m) => has(exc, m))) return 'elsewhere';
+        if (openBefore(inc)) { open++; continue; }
+        if (matches(inc.trim())) home = true;
+        else if (US_PLACE.test(inc)) us = true;
+        continue;
+      }
+      if (OPEN_WORDS.test(r)) { open++; continue; }
+      if (matches(r)) home = true;
+      else if (US_PLACE.test(r)) us = true;
     }
-    if (OPEN_WORDS.test(r)) { open++; continue; }
-    if (matches(r)) home = true;
-    else if (US_PLACE.test(r)) us = true;
-  }
-  if (open === places.length) return 'worldwide';
-  return home ? 'home' : us ? 'us' : 'elsewhere';
+    if (open === places.length) return 'worldwide';
+    return home ? 'home' : us ? 'us' : 'elsewhere';
+  };
+  // When the location line names a place, the limit was read from that same line: one list, read twice.
+  const text = !label || label.src === 'text';
+  if (!listed.length || !limited.length || (text && namesPlace(job?.location ?? ''))) return oneOf([...listed, ...limited]);
+  // Otherwise they are two rules, and a role has to pass both (#369): "EMEA" and "must live in
+  // Germany" is Germany. A label with only a city in it ("Lyon") says nothing against the limit.
+  const a = oneOf(listed), b = oneOf(limited);
+  if (b === 'elsewhere' || (a === 'elsewhere' && !listed.some(knownPlace))) return b;
+  if (a === 'elsewhere' || b === 'worldwide') return a;
+  return a === 'us' ? 'us' : b;
 }
 
 /** Whether roles limited to your own countries show. For a US citizen the US-only switch is the same one (#255). */
@@ -208,6 +227,9 @@ export const WHERE_KINDS = {
   unstated: 'not saying where',
 };
 
+// "US (Global team)", "Global HQ: Austin", "Anywhere in Canada": the place is what is left without these.
+const GLOBAL_TEAM = /\b(?:any ?where\s+(?:in|within)|(?:global(?:ly)?|international)(?:\s+(?:team|hq|headquarters|company|remote))?)\b/gi;
+
 /**
  * A stand-in label read from a role's location line only, for roles Claude or the owner has not
  * checked yet. Marked src: 'text' so it is shown as unverified and never counted as checked.
@@ -218,10 +240,10 @@ export function textLabel(p: PlacedJob): WorldwideLabel {
   // "Anywhere except the US" is not open to someone in the US: an exclusion keeps the whole line
   // as one place, so reachKind and eligibility read both sides of it.
   const excludes = EXCLUDE_SPLIT.test(loc);
-  if (!excludes && /\b(worldwide|anywhere|global(ly)?|international|all countries)\b/i.test(loc)) return { scope: 'worldwide', regions: [], src: 'text' };
-  const rest = loc.replace(/\b(remote|fully remote|remote[- ]first|work from home|wfh|distributed)\b/gi, ' ').replace(/[()\-–—:]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (openLine(loc)) return { scope: 'worldwide', regions: [], src: 'text' };
+  const rest = loc.replace(/\b(remote|fully remote|remote[- ]first|work from home|wfh|distributed)\b/gi, ' ').replace(excludes ? /$^/ : GLOBAL_TEAM, ' ').replace(/[()\-–—:]+/g, ' ').replace(/\s+/g, ' ').trim();
   if (!rest) return { scope: 'unclear', regions: [], src: 'text' };
-  if (excludes) return { scope: 'regions', regions: [rest], src: 'text' };
+  if (excludes) return { scope: 'regions', regions: [rest.replace(/^[\s,;/|]+/, '').replace(/\s*,\s*(?=(?:except|exclud|not in|outside))/i, ' ')], src: 'text' };
   return { scope: 'regions', regions: rest.split(/[,;/|]|\s+or\s+|\s+and\s+/i).map((r) => r.trim()).filter(Boolean), src: 'text' };
 }
 

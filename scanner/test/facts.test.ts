@@ -99,3 +99,23 @@ test('an age or the company\'s history is not years of experience (#241)', () =>
     ['At least 5 years building APIs', 5], ['5-7 years of experience', 5], ['Over 6 years of experience', 6],
   ] as [string, number | null][]) assert.equal(yearsAsked(text), want, text);
 });
+
+test('a range with "k" on one side only (#371)', () => {
+  const pay = { min: 120000, max: 150000, cur: 'USD', per: 'year' };
+  for (const t of ['$120k - $150,000', '$120k - $150k', '$120k - 150', '$120 - 150k', '$120,000 - $150k']) assert.deepEqual(salaryOf(t), pay, t);
+});
+
+test('a worldwide or distributed location does not hide a rule in the text (#370)', () => {
+  const us = 'Must be located in the United States.';
+  for (const location of ['Distributed', 'Global', 'Worldwide', 'Remote']) assert.equal(remoteLimit({ location, description: us })?.where, 'United States', location);
+  assert.equal(remoteLimit({ location: 'Worldwide', description: 'Candidates based in the US are paid $100,000.' }), null, 'where some people are is not a rule');
+  assert.equal(remoteLimit({ location: 'Distributed - Canada' })?.where, 'Canada');
+});
+
+test('a location line with an exclusion or a global team (#359)', () => {
+  assert.equal(remoteLimit({ location: 'Remote, excluding US' }), null);
+  assert.equal(remoteLimit({ location: 'Europe, excluding UK' })?.where, 'Europe');
+  assert.equal(remoteLimit({ location: 'Remote - US (Global team)' })?.where, 'United States');
+  assert.equal(remoteLimit({ location: 'Anywhere in the US' })?.where, 'United States');
+  assert.equal(remoteLimit({ location: 'Anywhere in the world' }), null);
+});

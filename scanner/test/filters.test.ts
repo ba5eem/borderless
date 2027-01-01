@@ -160,3 +160,34 @@ test('Where filter: worldwide only by default; US-only, your country and unstate
   assert.deepEqual(up.where, { mode: 'worldwide', us: false, home: false, unstated: false });
   assert.equal(upgradeProfile({ where: { us: true } }).where.mode, 'worldwide');
 });
+
+test('a label and a limit in the text both have to fit (#369)', async () => {
+  const { reachKind } = await import('../../web/filters.ts');
+  const k = (regions: string[], where: string, from: string) => reachKind({ label: { scope: 'regional', regions }, limit: { where } }, { citizenship: from, livesIn: from });
+  assert.equal(k(['EMEA'], 'Germany', 'France'), 'elsewhere');
+  assert.equal(k(['EMEA'], 'Germany', 'Germany'), 'home');
+  assert.equal(k(['United States', 'Canada'], 'Canada', 'US'), 'elsewhere');
+  assert.equal(k(['United States', 'Canada'], 'Canada', 'Canada'), 'home');
+  assert.equal(k(['France'], 'Europe', 'Germany'), 'elsewhere', 'the other way round too');
+  assert.equal(k(['Lyon'], 'France', 'France'), 'home', 'a city says nothing against its country');
+  assert.equal(k(['Europe'], 'European time zones', 'Germany'), 'home');
+});
+
+test('"excluding US" is open to everyone else, and "global team" is not worldwide (#359)', async () => {
+  const { reachKind } = await import('../../web/filters.ts');
+  const k = (location: string, livesIn: string) => reachKind({ location }, { livesIn });
+  assert.equal(k('Remote, excluding US', 'Philippines'), 'worldwide');
+  for (const at of ['US', 'United States', 'USA']) assert.equal(k('Remote, excluding US', at), 'elsewhere', at);
+  assert.equal(k('Remote - US (Global team)', 'Philippines'), 'us');
+  assert.equal(k('Americas', 'Philippines'), 'us');
+  assert.equal(k('Global', 'Philippines'), 'worldwide');
+});
+
+test('the Where button names a country once (#385)', async () => {
+  const { homeName } = await import('../../web/where.ts');
+  assert.equal(homeName({ citizenship: 'US', livesIn: 'United States' }), 'US');
+  assert.equal(homeName({ citizenship: 'Germany', livesIn: 'germany' }), 'Germany');
+  assert.equal(homeName({ citizenship: 'US', livesIn: 'Philippines' }), 'US & Philippines');
+  assert.equal(homeName({ livesIn: 'Bali, Indonesia' }), 'Bali, Indonesia');
+  assert.equal(homeName({}), null);
+});

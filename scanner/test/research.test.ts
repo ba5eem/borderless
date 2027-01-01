@@ -106,6 +106,7 @@ test('discovery fails on replies to another request, failed notifications and mi
   await assert.rejects(disc((m) => (m.method === 'notifications/initialized' ? { status: 500, chunks: ['boom'] } : normal(m))), /HTTP 500 from notifications\/initialized/);
   await assert.rejects(disc((m) => normal(m, { list: {} })), /no tools list/, 'a missing tools field is not an empty server');
   await assert.rejects(disc((m) => (m.method === 'initialize' ? json({ jsonrpc: '2.0', id: m.id, result: {} }) : normal(m))), /protocol version/);
+  await assert.rejects(disc((m) => (m.method === 'initialize' ? json({ jsonrpc: '2.0', id: m.id, result: { protocolVersion: '2025\r\nx: y' } }) : normal(m))), /protocol version is not valid/, 'it goes back in a header (#385)');
   const empty = await disc((m) => normal(m, { list: { tools: [] } }));
   assert.equal(empty.status, 'ok');
   assert.deepEqual(empty.tools, [], 'a genuine empty list is fine');
@@ -455,6 +456,33 @@ test('removing a custom server removes its run history, and only its own (#108)'
   assert.equal(await count(uid, 'jobicy'), jobicyBefore, 'other providers stay');
   await db.query('DELETE FROM research_runs WHERE user_id = $1 OR (user_id = $2 AND provider_id = $3)', [other, uid, 'jobicy']);
   await db.query('DELETE FROM users WHERE id = $1', [other]);
+});
+
+test('a server removed while its run is starting is a 404, and adding many at once keeps the limit (#380)', { skip }, async () => {
+  const owner = await signInOwner();
+  const c = (await call('POST', '/api/research/providers', { cookie: owner, body: { name: 'Racing', url: 'https://racing.example.test/mcp' } })).json;
+  const { rows: [{ id: uid }] } = await db.query('SELECT id FROM users WHERE email = $1', [OWNER]);
+  const { rows: [run] } = await db.query('INSERT INTO research_runs (user_id, provider_id) VALUES ($1, $2) RETURNING id', [uid, c.id]);
+  // The removal holds the server's row; the start has read its run and waits for that row.
+  const r = await db.connect();
+  let started: ReturnType<typeof call>;
+  try {
+    await r.query('BEGIN');
+    await r.query('DELETE FROM mcp_providers WHERE id = $1', [c.id]);
+    started = call('POST', `/api/research/runs/${run.id}/dispatch`, { cookie: owner, body: {} });
+    for (let i = 0; i < 100; i++) {
+      if ((await db.query(`SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`)).rowCount) break;
+      await new Promise((ok) => setTimeout(ok, 20));
+    }
+    await r.query('DELETE FROM research_runs WHERE id = $1', [run.id]);
+    await r.query('COMMIT');
+  } finally { r.release(); }
+  assert.equal((await started).status, 404);
+
+  const all = await Promise.all(Array.from({ length: 26 }, (_, i) => call('POST', '/api/research/providers', { cookie: owner, body: { name: `M${i}`, url: `https://m${i}.example.test/mcp` } })));
+  assert.ok(all.some((x) => x.status === 400));
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM mcp_providers WHERE user_id = $1 AND preset IS NULL', [uid])).rows[0].n, 20);
+  await db.query(`DELETE FROM mcp_providers WHERE user_id = $1 AND name ~ '^M[0-9]+$'`, [uid]);
 });
 
 test('runs started at the same time stay within the daily cap (#111)', { skip }, async () => {

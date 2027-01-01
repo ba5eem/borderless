@@ -378,13 +378,17 @@ export function createResearch(db: Pool, { admin, discover = discoverMcp, now = 
     let url: string;
     try { url = checkUrl(input.url as string).href; } catch (err) { throw new BadInput((err as Error).message); }
     const authKind = input.authKind === 'bearer' ? 'bearer' : 'none';
-    const { rows: [{ n }] } = await db.query<{ n: number }>('SELECT count(*)::int AS n FROM mcp_providers WHERE user_id = $1 AND preset IS NULL', [user.userId!]);
-    if (n >= MAX_CUSTOM) throw new BadInput(`At most ${MAX_CUSTOM} servers`);
     const id = 'c-' + crypto.randomBytes(5).toString('hex');
-    await db.query(
-      'INSERT INTO mcp_providers (id, user_id, name, url, auth_kind, allowed_tools) VALUES ($1, $2, $3, $4, $5, $6)',
-      [id, user.userId!, name, url, authKind, []],
-    );
+    await tx(db, async (c) => {
+      // One at a time per person, so servers added at once cannot pass the limit together (#380).
+      await c.query('SELECT 1 FROM users WHERE id = $1 FOR UPDATE', [user.userId!]);
+      const { rows: [{ n }] } = await c.query<{ n: number }>('SELECT count(*)::int AS n FROM mcp_providers WHERE user_id = $1 AND preset IS NULL', [user.userId!]);
+      if (n >= MAX_CUSTOM) throw new BadInput(`At most ${MAX_CUSTOM} servers`);
+      await c.query(
+        'INSERT INTO mcp_providers (id, user_id, name, url, auth_kind, allowed_tools) VALUES ($1, $2, $3, $4, $5, $6)',
+        [id, user.userId!, name, url, authKind, []],
+      );
+    });
     return (await list(user)).providers.find((p) => p.id === id);
   }
 
@@ -497,6 +501,8 @@ export function createResearch(db: Pool, { admin, discover = discoverMcp, now = 
       if (!run) throw new NotFoundR('No such run');
       const { rows: [prov] } = await c.query<{ max_runs_day: number; enabled: boolean }>('SELECT max_runs_day, enabled FROM mcp_providers WHERE user_id = $1 AND id = $2 FOR UPDATE', [user.userId!, run.provider_id]);
       const { rows: [cur] } = await c.query<{ state: RunState }>('SELECT state FROM research_runs WHERE id = $1 FOR UPDATE', [runId]);
+      // Its server was removed, with its runs, while this waited for the lock (#380).
+      if (!cur) throw new NotFoundR('No such run');
       if (cur.state === 'started') return false;
       if (!prov?.enabled) {
         // Given back (kept, unlike a throw inside the transaction), then refused below.

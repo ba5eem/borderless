@@ -241,7 +241,9 @@ export async function discover(rawUrl: unknown, { lookup, request, timeoutMs = T
   try {
     const init = await call('initialize', { protocolVersion: PROTOCOL_VERSION, capabilities: {}, clientInfo: { name: 'borderless', version: '1' } });
     if (typeof init.protocolVersion !== 'string' || !init.protocolVersion) throw new McpError('initialize: the reply has no protocol version');
-    version = init.protocolVersion.slice(0, 20);
+    // Sent back as a header from here on, so only plain characters (#385).
+    if (!/^[\x21-\x7e]{1,20}$/.test(init.protocolVersion)) throw new McpError('initialize: the protocol version is not valid');
+    version = init.protocolVersion;
     await call('notifications/initialized', {}, { notify: true });
     const tools: DiscoveredTool[] = [];
     let cursor: string | null | undefined, pages = 0;
