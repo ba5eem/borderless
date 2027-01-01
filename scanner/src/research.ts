@@ -16,6 +16,7 @@ import { discover as discoverMcp, checkUrl, UnsafeUrl, McpError, TOOL_NAME } fro
 import { validate } from './compat.ts';
 import { slug, BadInput, Conflict, NotFound as NotFoundR } from './admin.ts';
 import { tx } from './db.ts';
+import { rateLimiter } from './auth.ts';
 import type { CompatOutcome, CompatReport } from './compat.ts';
 import type { DiscoveredTool, Discovery } from './mcp.ts';
 import type { Preset } from './providers.ts';
@@ -161,7 +162,7 @@ const cleanStr = (v: unknown, max: number) => (typeof v === 'string' ? v.replace
 const httpsUrl = (v: unknown) => { try { const u = new URL(String(v)); return u.protocol === 'https:' || u.protocol === 'http:' ? u.href : null; } catch { return null; } };
 
 export function createResearch(db: Pool, { admin, discover = discoverMcp, now = () => new Date(), testsPerMin = TESTS_PER_MIN }: ResearchOptions = {}) {
-  const testTimes = new Map<number, number[]>(); // userId → recent test timestamps
+  const testLimit = rateLimiter({ limit: testsPerMin, windowMs: 60_000 }); // by user id; forgets old ones (#347)
 
   // ---------- access ----------
   async function flags(): Promise<Flags> {
@@ -405,9 +406,7 @@ export function createResearch(db: Pool, { admin, discover = discoverMcp, now = 
 
   async function test(user: ResearchUser, id: string) {
     const { preset, row } = await find(user, id);
-    const recent = (testTimes.get(user.userId!) ?? []).filter((t) => Date.now() - t < 60_000);
-    if (recent.length >= testsPerMin) throw new BadInput('Too many tests; wait a minute');
-    recent.push(Date.now()); testTimes.set(user.userId!, recent);
+    if (!testLimit(String(user.userId))) throw new BadInput('Too many tests; wait a minute');
     if (preset && !row) await ensureRow(user, preset);
     const url = row?.url ?? preset!.url;
     let result: Tested, status: string, error: string | null = null, thrown: McpError | null = null;
