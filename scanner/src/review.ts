@@ -114,6 +114,8 @@ export interface ReviewOptions {
   fetchPage?: (url: string, opts?: FetchOptions) => Promise<{ finalUrl: string }>;
   now?: () => Date;
   log?: (message: unknown) => void;
+  /** Told of checks that go on after the answer, so that a stop waits for them (#379). */
+  track?: <T>(work: Promise<T>) => Promise<T>;
 }
 /** A filed listing report with what is known of its posting; all of that is null for a role from elsewhere. */
 interface ReportRow {
@@ -187,7 +189,7 @@ export function evidenceProblem(seed: Pick<SeedCompany, 'worldwide_hiring' | 'da
   return null;
 }
 
-export function createReview(db: Pool, { discover, sync, note, edit, addRecord, taken, recheck, setWorldwide, readOverrides = () => ({}), fetchPage = getHtml, now = () => new Date(), log = console.error }: ReviewOptions = {} as ReviewOptions) {
+export function createReview(db: Pool, { discover, sync, note, edit, addRecord, taken, recheck, setWorldwide, readOverrides = () => ({}), fetchPage = getHtml, now = () => new Date(), log = console.error, track = (work) => work }: ReviewOptions = {} as ReviewOptions) {
   const checking = new Set<string>(); // candidate ids being checked
   let cultureJob: CultureJob | null = null, lastCultureJob: (CultureJob & { finishedAt: IsoTime }) | null = null;
 
@@ -227,7 +229,7 @@ export function createReview(db: Pool, { discover, sync, note, edit, addRecord, 
   function startCandidateCheck(id: string) {
     if (checking.has(id)) throw new Conflict('Already checking this employer');
     checking.add(id);
-    const done = (async () => {
+    const done = track((async () => {
       const c = await candidate(id);
       await db.query(`UPDATE employer_candidates SET check_state = 'checking' WHERE id = $1`, [id]);
       const record = newCompanyRecord({ name: c.name, website: c.website }, scanDay());
@@ -251,7 +253,7 @@ export function createReview(db: Pool, { discover, sync, note, edit, addRecord, 
       log(err);
       await db.query(`UPDATE employer_candidates SET check_state = 'unreachable', last_error = $2 WHERE id = $1`, [id, err.message.slice(0, 500)]).catch(() => {});
       return 'unreachable';
-    }).finally(() => checking.delete(id));
+    }).finally(() => checking.delete(id)));
     return { done };
   }
 
@@ -353,7 +355,7 @@ export function createReview(db: Pool, { discover, sync, note, edit, addRecord, 
   function checkCultureLinks({ only = null, concurrency = 6 }: { only?: string[] | null; concurrency?: number } = {}) {
     if (cultureJob) throw new Conflict('Already checking culture links');
     const job: CultureJob = cultureJob = { startedAt: now().toISOString(), done: 0, total: 0, broken: 0 };
-    const finished = (async () => {
+    const finished = track((async () => {
       const { rows } = await db.query<{ id: string; url: string }>(
         `SELECT id, links->>'culture' AS url FROM companies WHERE removed_at IS NULL AND links->>'culture' IS NOT NULL ${only ? 'AND id = ANY($1)' : ''} ORDER BY id`,
         only ? [only] : [],
@@ -385,7 +387,7 @@ export function createReview(db: Pool, { discover, sync, note, edit, addRecord, 
           );
         }
       });
-    })().catch((err) => { job.error = err.message; log(err); }).finally(() => { lastCultureJob = { ...job, finishedAt: now().toISOString() }; cultureJob = null; });
+    })().catch((err) => { job.error = err.message; log(err); }).finally(() => { lastCultureJob = { ...job, finishedAt: now().toISOString() }; cultureJob = null; }));
     return { job, done: finished };
   }
 

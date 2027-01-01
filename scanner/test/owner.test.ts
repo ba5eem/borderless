@@ -386,9 +386,15 @@ test('admin needs a session; sign out ends it; sign out everywhere ends all', { 
   assert.match(out.headers.get('set-cookie')!, /Max-Age=0/);
   assert.equal((await call('GET', '/api/admin/overview', { cookie: a })).status, 401);
   assert.equal((await call('GET', '/api/admin/overview', { cookie: b })).status, 200);
+  // Someone else's session is theirs to end (#343); one from before accounts existed is the owner's.
+  const { rows: [u] } = await db.query(`INSERT INTO users (email, role) VALUES ('other@example.test', 'member') RETURNING id`);
+  await db.query(`INSERT INTO sessions (token_hash, expires_at, user_id) VALUES ('theirs', now() + interval '1 day', $1), ('old', now() + interval '1 day', NULL)`, [u.id]);
   await call('POST', '/api/auth/signout-everywhere', { cookie: b, body: {} });
   assert.equal((await call('GET', '/api/admin/overview', { cookie: b })).status, 401);
-  assert.equal((await db.query('SELECT count(*)::int AS n FROM sessions')).rows[0].n, 0);
+  assert.deepEqual((await db.query('SELECT token_hash FROM sessions')).rows, [{ token_hash: 'theirs' }]);
+  await db.query('DELETE FROM users WHERE id = $1', [u.id]).catch(() => {});
+  await db.query(`DELETE FROM sessions WHERE token_hash = 'theirs'`);
+  await db.query('DELETE FROM users WHERE id = $1', [u.id]);
 });
 
 test('owner-only files exist only for a signed-in owner, however the URL is spelled', { skip }, async () => {
@@ -404,6 +410,18 @@ test('owner-only files exist only for a signed-in owner, however the URL is spel
   assert.equal(ok.status, 200);
   assert.match(ok.headers.get('cache-control')!, /private, no-store/);
   assert.equal((await call('GET', '/')).status, 200, 'public files still served');
+});
+
+test('a stop can wait for a scan that goes on after its answer (#379)', { skip }, async () => {
+  const c = await signIn();
+  assert.equal((await call('POST', '/api/admin/rescan', { cookie: c, body: {} })).status, 202);
+  let idle = false;
+  const done = admin.idle().then(() => { idle = true; });
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(idle, false);
+  admin.releaseScan!();
+  await done;
+  assert.equal(admin.busy, false);
 });
 
 test('add a company: it is checked, synced, scanned and shown; duplicates are refused', { skip }, async () => {

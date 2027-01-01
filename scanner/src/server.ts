@@ -3,19 +3,22 @@
 //
 //   PORT (default 3000), HOST (default 127.0.0.1), DATABASE_URL, WEB_DIR (default ../dist/web, made by npm run build:web)
 //   ADMIN_EMAIL, RESEND_API_KEY, MAIL_FROM   the owner's sign-in (codes are emailed through Resend)
-//   TRUST_PROXY=1                            the proxy is on another machine or container (deploy/docker)
+//   TRUST_PROXY=1                            the proxy is on another machine or container (deploy/docker). 2 when a
+//                                            CDN stands before that proxy, 3 with one more, and so on (clientIp)
+//   NODE_ENV=production                      web/ is read once, at the start; without it a changed file is seen at once
 //   DRAIN_MS (default 0)                     told to stop: how long /ready says no, before it stops taking requests
 //   COOKIE_SECURE=0                          only for trying it over plain http on another host
-//   GITHUB_TOKEN, GITHUB_REPO                bad listings reported from the app become GitHub issues (reports.ts)
+//   GITHUB_TOKEN, GITHUB_REPO, SITE_URL      bad listings reported from the app become GitHub issues (reports.ts)
 
 import { createResearch, Forbidden } from './research.ts';
 import http from 'node:http';
+import net from 'node:net';
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { connect } from './db.ts';
+import { connect, FOR_VISITORS } from './db.ts';
 import { pulseCache, openCache, labelsCache, companyDetail, listPostings, newPostings, postingDetail, postingsByIds, postingBriefs, careersPages, careersPageText } from './api.ts';
 import { companyHistory, HISTORY_WINDOWS } from './intel.ts';
 import { createAuth, sessionCookie, cookieName, readCookie, rateLimiter } from './auth.ts';
@@ -66,15 +69,23 @@ const TYPES: Record<string, string> = {
 const COMPANY_ID = /^[a-z0-9][a-z0-9-]{0,80}$/;
 const BODY_LIMIT = 16 * 1024, LABELS_BODY_LIMIT = 1024 * 1024, ISSUE_BODY_LIMIT = 6 * 1024 * 1024; // an issue may hold pictures (#287)
 const HANG_UP_MS = 2000;
+/** How long a body may take to arrive (#341): a form is there at once, pictures over a slow phone line are not. */
+const bodyMs = (limit: number) => (limit > 64 * 1024 ? 90_000 : 15_000);
+/** With this many requests waiting for a database connection, more are refused at once (#341). */
+const MAX_WAITING = 100;
+/** Sign-in requests at work in the database at once. Each holds one of its ten connections (#342). */
+const MAX_SIGNING_IN = 3;
 
 class HttpError extends Error {
   declare status: number;
   constructor(status: number, message: string) { super(message); this.status = status; }
 }
 
-/** Reads a JSON request body, refusing anything larger than `limit` bytes. Always settles, also when the visitor goes away (#311). */
-export function readJson(req: IncomingMessage, limit: number): Promise<JsonBody> {
-  return new Promise((resolve, reject) => {
+/** Reads a JSON request body, refusing anything larger than `limit` bytes or slower than `ms`. Always settles, also when the visitor goes away (#311). */
+export function readJson(req: IncomingMessage, limit: number, ms = bodyMs(limit)): Promise<JsonBody> {
+  let late: ReturnType<typeof setTimeout>;
+  return new Promise<JsonBody>((resolve, reject) => {
+    late = setTimeout(() => reject(new HttpError(408, 'the request took too long')), ms);
     const cutOff = () => reject(new HttpError(400, 'the request was cut off'));
     req.on('error', cutOff);
     req.on('close', cutOff); // after a full body this comes too late to change anything
@@ -102,7 +113,7 @@ export function readJson(req: IncomingMessage, limit: number): Promise<JsonBody>
       if (body === null || typeof body !== 'object' || Array.isArray(body)) return reject(new HttpError(400, 'body must be a JSON object'));
       resolve(body);
     });
-  });
+  }).finally(() => clearTimeout(late));
 }
 
 /**
@@ -123,16 +134,28 @@ function sameOrigin(req: IncomingMessage, secure = true) {
 }
 
 /**
- * The visitor's address, which the sign-in limits count by. The proxy adds it at the end of
- * X-Forwarded-For. That header is believed only from this machine (Caddy) or, with TRUST_PROXY=1,
+ * The visitor's address, which the limits count by. The proxy adds it at the end of
+ * X-Forwarded-For. That header is believed only from this machine (Caddy) or, with TRUST_PROXY,
  * from a private address: with Docker Compose the proxy is another container, and without this every
- * visitor would share its address and one limit.
+ * visitor would share its address and one limit. Each proxy adds the address it was called from, so behind a CDN
+ * the last one is the CDN's: TRUST_PROXY=2 then takes the one before it (#349). Only when nobody can reach
+ * the proxy past the CDN, or visitors could write that address themselves.
  */
-export function clientIp(req: IncomingMessage, trustProxy = process.env.TRUST_PROXY === '1') {
+export function clientIp(req: IncomingMessage, proxies: boolean | number = Number(process.env.TRUST_PROXY) || 0) {
   const peer = req.socket.remoteAddress ?? '';
-  const fwd = String(req.headers['x-forwarded-for'] ?? '').split(',').pop()!.trim();
-  if (fwd && (/^(::1$|127\.|::ffff:127\.)/.test(peer) || (trustProxy && isPrivateIp(peer)))) return fwd;
-  return peer;
+  if (!/^(::1$|127\.|::ffff:127\.)/.test(peer) && !(proxies && isPrivateIp(peer))) return peer;
+  const list = String(req.headers['x-forwarded-for'] ?? '').split(',').map((a) => a.trim());
+  const ip = list.at(-Math.max(1, Number(proxies))) ?? list.at(-1)!;
+  return net.isIP(ip) ? ip : peer; // what is not an address is not believed (#342)
+}
+
+/** What a limit counts for an address. One line of IPv6 has 2^64 addresses, so its first half counts as one visitor (#342). */
+export function limitKey(ip: string) {
+  const v4 = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(ip)?.[1];
+  if (v4 || net.isIP(ip) !== 6) return v4 ?? ip;
+  const [head, tail] = ip.split('%')[0].split('::').map((x) => x.split(':').filter(Boolean));
+  const groups = tail ? [...head, ...Array<string>(Math.max(0, 8 - head.length - tail.length)).fill('0'), ...tail] : head;
+  return groups.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, '').toLowerCase()).join(':');
 }
 
 /** A short name for the browser, so the owner can tell their sessions apart. Nothing else is kept. */
@@ -142,75 +165,53 @@ function agentName(ua = '') {
   return os ? `${b} on ${os}` : b;
 }
 
+/** Compresses off the main thread. null when it cannot: the answer then goes out as it is. */
+const zip = (body: string | Buffer) => new Promise<Buffer | null>((ok) => zlib.gzip(body, (err, z) => ok(err ? null : z)));
+
+/** `gz`: its gzip form, made the first time it is asked for. */
+interface StaticFile { body: Buffer; type: string; mtime: number; gz?: () => Promise<Buffer | null>; etag: string; immutable: boolean; ownerOnly: boolean; lost: boolean }
+
 /**
- * Every module app.js loads through static imports, in the order they are found. The browser
- * only finds an import once the file that names it has arrived, so without help it loads the
- * app's ~65 modules five round trips deep; listing them all up front fetches them at once.
- * Dynamic import() and the owner's files (web/owner/, served only to the owner) are left out.
+ * Serves files from the built web/, kept in memory with their gzip form. Paths outside web/ are refused.
+ * `once`: everything is read at the start and the disk is not asked again (#346). That is also what keeps the old
+ * version whole while an update builds the new one in its place. Without it, a file is read again when it changed.
  */
-export function moduleGraph(dir: string, entry = 'app.js') {
-  const seen = new Set<string>(), out: string[] = [];
-  const visit = (rel: string) => {
-    if (seen.has(rel)) return;
-    seen.add(rel);
-    let src;
-    try { src = fs.readFileSync(path.join(dir, rel), 'utf8'); } catch { return; }
-    if (rel !== entry) out.push(rel);
-    const re = /(?:^|[;\n])\s*(?:import|export)\s+(?:[^'"();]*?\s+from\s+)?['"](\.{1,2}\/[^'"]+\.js)['"]/g;
-    for (const [, spec] of src.matchAll(re)) {
-      const next = path.posix.normalize(path.posix.join(path.posix.dirname(rel), spec));
-      if (next.startsWith('../') || next.startsWith('owner/')) continue;
-      visit(next);
-    }
-  };
-  visit(entry);
-  return out;
-}
-
-/** index.html with a modulepreload link for every module app.js imports (moduleGraph). */
-export function withModulePreloads(html: string, dir: string) {
-  const tag = '<script type="module" src="app.js"></script>';
-  if (!html.includes(tag)) return html;
-  const links = moduleGraph(dir).map((m) => `<link rel="modulepreload" href="${m}">`).join('\n');
-  return html.replace(tag, `${links}\n${tag}`);
-}
-
-interface StaticFile { body: Buffer; type: string; mtime: number; gz: Buffer | null; etag: string; immutable: boolean; ownerOnly: boolean; lost: boolean }
-
-/** Serves files from web/, kept in memory with their gzip form until they change. Paths outside web/ are refused. */
-function staticFiles(dir: string) {
+function staticFiles(dir: string, once: boolean) {
   const cache = new Map<string, StaticFile>();
-  const ownerDir = path.join(dir, 'owner') + path.sep;
-  return (urlPath: string): StaticFile | null => {
-    let rel;
-    try { rel = urlPath === '/' ? 'index.html' : decodeURIComponent(urlPath).replace(/^\/+/, ''); } catch { return null; }
-    let full = path.resolve(dir, rel);
-    if (!full.startsWith(dir + path.sep)) return null;
-    let stat;
-    try { stat = fs.statSync(full); } catch { stat = null; }
-    // Clean page URLs: /about and /about/ serve about.html.
-    if (!stat?.isFile() && !path.extname(rel)) {
-      full = path.resolve(dir, rel.replace(/\/+$/, '') + '.html');
-      if (!full.startsWith(dir + path.sep)) return null;
-      try { stat = fs.statSync(full); } catch { return null; }
-    }
-    if (!stat?.isFile()) return null;
-    const hit = cache.get(full);
-    if (hit && hit.mtime === stat.mtimeMs) return hit;
-    let body;
+  // js/owner/ is web/owner/ as the app loads it (scripts/build-web.ts).
+  const ownerDirs = [path.join(dir, 'owner') + path.sep, path.join(dir, 'js', 'owner') + path.sep];
+  const names = [path.join(dir, 'js') + path.sep, path.join(dir, 'fonts') + path.sep];
+  const load = (full: string, mtime: number): StaticFile | null => {
+    let body: Buffer;
     try { body = fs.readFileSync(full); } catch { return null; }
-    if (full === path.join(dir, 'index.html')) body = Buffer.from(withModulePreloads(body.toString('utf8'), dir));
     const type = TYPES[path.extname(full)] ?? 'application/octet-stream';
-    const f = {
-      body, type, mtime: stat.mtimeMs,
-      gz: /text|json|svg|xml/.test(type) ? zlib.gzipSync(body) : null,
+    let gz: Promise<Buffer | null> | undefined;
+    const f: StaticFile = {
+      body, type, mtime,
+      gz: /text|json|svg|xml/.test(type) ? () => (gz ??= zip(body)) : undefined,
       etag: '"' + crypto.createHash('sha1').update(body).digest('base64url').slice(0, 16) + '"',
-      immutable: rel.startsWith('fonts/'),
-      ownerOnly: full.startsWith(ownerDir),
+      immutable: names.some((d) => full.startsWith(d)), // a name in js/ holds a hash of what is in the file
+      ownerOnly: ownerDirs.some((d) => full.startsWith(d)),
       lost: full === path.join(dir, '404.html'),
     };
     cache.set(full, f);
     return f;
+  };
+  const get = (full: string): StaticFile | null => {
+    const hit = cache.get(full) ?? null;
+    if (once) return hit;
+    let stat;
+    try { stat = fs.statSync(full); } catch { return null; }
+    if (!stat.isFile()) return null;
+    return hit?.mtime === stat.mtimeMs ? hit : load(full, stat.mtimeMs);
+  };
+  if (once) for (const e of fs.readdirSync(dir, { withFileTypes: true, recursive: true })) if (e.isFile()) load(path.join(e.parentPath, e.name), 0);
+  return (urlPath: string): StaticFile | null => {
+    let rel;
+    try { rel = urlPath === '/' ? 'index.html' : decodeURIComponent(urlPath).replace(/^\/+/, ''); } catch { return null; }
+    const inside = (r: string) => { const full = path.resolve(dir, r); return full.startsWith(dir + path.sep) ? get(full) : null; };
+    // Clean page URLs: /about and /about/ serve about.html.
+    return inside(rel) ?? (path.extname(rel) ? null : inside(rel.replace(/\/+$/, '') + '.html'));
   };
 }
 
@@ -240,6 +241,8 @@ export interface ServerOptions {
   webDir?: string;
   /** Refuse to start when the web app is not built. */
   requireWeb?: boolean;
+  /** Read web/ once, at the start (NODE_ENV=production). */
+  readOnce?: boolean;
   auth?: Auth;
   admin?: ReturnType<typeof createAdmin>;
   research?: ReturnType<typeof createResearch>;
@@ -248,17 +251,20 @@ export interface ServerOptions {
   secureCookie?: boolean;
   authLimit?: ReturnType<typeof rateLimiter>;
   mcpLimit?: ReturnType<typeof rateLimiter>;
+  /** Reading companies, roles and pictures, and the answers that cost the most, per visitor (#340). */
+  readLimit?: ReturnType<typeof rateLimiter>;
+  heavyLimit?: ReturnType<typeof rateLimiter>;
   /** What must have worked once before /ready says yes: reading the data every page starts from. */
   warm?: (db: Pool) => Promise<unknown>;
   /** The server was told to stop and sends visitors elsewhere. */
   draining?: () => boolean;
 }
-interface SendOptions { type?: string; cache?: string; etag?: string; gz?: Buffer | null; setCookie?: string }
+interface SendOptions { type?: string; cache?: string; etag?: string; gz?: () => Promise<Buffer | null>; setCookie?: string }
 /** What a review action answers; `done` is its work still going on, which is not sent. */
 interface ReviewAnswer { id?: string; key?: string; done?: unknown }
 type Send = (code: number, body: unknown, opts?: SendOptions) => Promise<unknown>;
 
-export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, auth = createAuth(db), admin = createAdmin(db), research = createResearch(db, { admin }), reports = createReports(db), reportLimit = rateLimiter({ limit: 40, windowMs: 60 * 60_000 }), secureCookie = process.env.COOKIE_SECURE !== '0', authLimit = rateLimiter({ limit: 10, windowMs: 15 * 60_000 }), mcpLimit = rateLimiter({ limit: 60, windowMs: 60_000 }), warm, draining = () => false }: ServerOptions = {}) {
+export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, readOnce = process.env.NODE_ENV === 'production', auth = createAuth(db), admin = createAdmin(db), research = createResearch(db, { admin }), reports = createReports(db), reportLimit = rateLimiter({ limit: 40, windowMs: 60 * 60_000 }), secureCookie = process.env.COOKIE_SECURE !== '0', authLimit = rateLimiter({ limit: 10, windowMs: 15 * 60_000 }), mcpLimit = rateLimiter({ limit: 60, windowMs: 60_000 }), readLimit = rateLimiter({ limit: 600, windowMs: 60_000 }), heavyLimit = rateLimiter({ limit: 120, windowMs: 60_000 }), warm, draining = () => false }: ServerOptions = {}) {
   const pulse = pulseCache();
   const openList = openCache();
   const labels = labelsCache();
@@ -266,16 +272,16 @@ export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, a
   const cookie = cookieName(secureCookie);
   // Without a build the site would start and answer 404 to everything: say what is missing instead.
   if (requireWeb && !fs.existsSync(path.join(webDir, 'index.html'))) throw new Error(`The web app is not built (${webDir}). Run: npm run build:web`);
-  const files = staticFiles(path.resolve(webDir));
+  const files = staticFiles(path.resolve(webDir), readOnce && fs.existsSync(webDir));
   const build = webBuild(path.resolve(webDir));
-  const gzCache = new Map<string, { key: string; gz: Buffer }>();
-  const gzFor = (name: string, key: string, body: string) => {
-    const hit = gzCache.get(name);
-    if (hit?.key === key) return hit.gz;
-    const gz = zlib.gzipSync(body);
-    gzCache.set(name, { key, gz });
-    return gz;
+  // One compression for everyone who asks while it goes on (#344).
+  const gzCache = new Map<string, { key: string; gz: Promise<Buffer | null> }>();
+  const gzFor = (name: string, key: string, body: string) => () => {
+    let hit = gzCache.get(name);
+    if (hit?.key !== key) gzCache.set(name, hit = { key, gz: zip(body) });
+    return hit.gz;
   };
+  let signingIn = 0;
 
   // Once is enough: a database that is away for a moment later must not take every page down with it.
   let warmed = false, warming: Promise<unknown> | null = null;
@@ -284,7 +290,7 @@ export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, a
     return warmed && !draining();
   };
 
-  return http.createServer(async (req, res) => {
+  const server = http.createServer(async (req, res) => {
     // The proxy then opens its next connection to another instance.
     if (draining()) res.setHeader('connection', 'close');
     let url;
@@ -297,20 +303,18 @@ export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, a
       }
       const raw = typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body);
       // Answers made per request (a company's roles can be megabytes of JSON) are compressed
-      // here, off the main thread; the big shared ones come with their gzip already made.
-      if (!gz && gzipOk && /json|text/.test(type) && Buffer.byteLength(raw) > GZIP_MIN) {
-        gz = await new Promise<Buffer | null>((ok) => zlib.gzip(raw, (err, z) => ok(err ? null : z)));
-      }
-      const zipped = gz && gzipOk;
-      const out = zipped ? gz! : raw;
+      // here; the files and the big shared ones keep their gzip form.
+      const pays = gz || (gzipOk && /json|text/.test(type) && Buffer.byteLength(raw) > GZIP_MIN);
+      const zipped = pays && gzipOk ? await (gz ? gz() : zip(raw)) : null;
+      const out = zipped ?? raw;
       const headers: OutgoingHttpHeaders = { ...SECURITY_HEADERS, 'content-type': type, 'cache-control': cache, 'content-length': Buffer.byteLength(out) };
-      if (gz) headers.vary = 'accept-encoding';
+      if (pays) headers.vary = 'accept-encoding';
       if (zipped) headers['content-encoding'] = 'gzip';
       if (etag) headers.etag = etag;
       if (setCookie) headers['set-cookie'] = setCookie;
-      // A body refused as too large may still be on its way: give the visitor a moment to read
+      // A body refused as too large or too slow may still be on its way: give the visitor a moment to read
       // the answer, then hang up instead of receiving the rest.
-      if (code === 413) {
+      if (code === 413 || code === 408) {
         res.once('finish', () => {
           if (req.complete) return;
           const t = setTimeout(() => req.destroy(), HANG_UP_MS);
@@ -329,6 +333,16 @@ export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, a
     };
     const p = url.pathname;
     let m: RegExpExecArray | null;
+    /**
+     * Before an answer that is read from the database for this one request: not too many for one visitor (#340), and
+     * not when it would only join a long queue (#341). Without a visitor's own address (this machine, or a proxy that
+     * passes none on) nobody is counted, because everyone would count as one.
+     */
+    const mayRead = (limit: typeof readLimit) => {
+      const ip = clientIp(req);
+      if (!isPrivateIp(ip) && !limit(limitKey(ip))) throw new HttpError(429, 'Too many requests. Wait a minute.');
+      if (db.waitingCount >= MAX_WAITING) throw new HttpError(503, 'Too busy right now. Try again in a moment.');
+    };
     const route = async () => {
       if (p.startsWith('/api/auth/') || p.startsWith('/api/admin/') || (p.startsWith('/api/research/') && p !== '/api/research/public') || p === '/api/reports' || p === '/api/issues') return await ownerRoutes(req, p, send);
       if (p === '/mcp') {
@@ -336,7 +350,8 @@ export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, a
         const rpcError = (code: number, message: string) => ({ jsonrpc: '2.0', id: null, error: { code, message } });
         if (req.method !== 'POST') { res.setHeader('allow', 'POST'); return send(405, rpcError(-32000, 'This is an MCP server: send JSON-RPC with POST. See /features#mcp.')); }
         if (req.headers.origin && !sameOrigin(req, secureCookie)) return send(403, rpcError(-32000, 'cross-site request refused'));
-        if (!mcpLimit(clientIp(req))) { res.setHeader('retry-after', '60'); return send(429, rpcError(-32000, 'Too many requests. Wait a minute.')); }
+        if (!mcpLimit(limitKey(clientIp(req)))) { res.setHeader('retry-after', '60'); return send(429, rpcError(-32000, 'Too many requests. Wait a minute.')); }
+        if (db.waitingCount >= MAX_WAITING) { res.setHeader('retry-after', '5'); return send(503, rpcError(-32000, 'Too busy right now. Try again in a moment.')); }
         let msg: RpcMessage;
         try { msg = await readJson(req, MCP_BODY_LIMIT); } catch (e) { if (e instanceof HttpError) return send(e.status, rpcError(-32700, e.message)); throw e; }
         const { status, body } = await mcp(msg, req.headers);
@@ -345,6 +360,7 @@ export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, a
       if (req.method !== 'GET' && req.method !== 'HEAD') return send(405, { error: 'method not allowed' });
       if (p === '/ready') { const ok = await ready(); return send(ok ? 200 : 503, { ready: ok }); } // for the proxy (#325); /health is about the scans
       if (p === '/health') {
+        mayRead(heavyLimit);
         const h = await health(db);
         // 503 lets an uptime monitor alert on a missed or failed night. The app reads where
         // pre-filled reports go from here (GITHUB_REPO, validated in reports.ts).
@@ -365,6 +381,8 @@ export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, a
         const { key, body } = await labels(db);
         return send(200, body, { etag: `"labels-${build}-${key}"`, cache: 'public, no-cache', gz: gzFor('labels', key, body) });
       }
+      if (/^\/api\/companies\/[^/]+\/history$/.test(p)) mayRead(heavyLimit);
+      else if (/^\/api\/(?:companies|postings|careers-pages|issue-pictures|research)(?:\/|$)/.test(p)) mayRead(readLimit);
       if (p === '/api/careers-pages') return send(200, await careersPages(db), { cache: 'public, max-age=300' });
       if ((m = /^\/api\/careers-pages\/([^/]+)$/.exec(p))) {
         if (!COMPANY_ID.test(m[1])) return send(404, { error: 'not found' });
@@ -418,7 +436,7 @@ export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, a
       }
       if (p.startsWith('/api/')) return send(404, { error: 'not found' });
       const f = files(p);
-      // web/owner/ holds owner-only tools (#94). Decided on the resolved file, so no spelling of
+      // web/owner/ and its built form hold owner-only tools (#94). Decided on the resolved file, so no spelling of
       // the URL gets around it. Without an owner session those files do not exist.
       if (f?.ownerOnly) {
         const session = await auth.session(readCookie(req.headers.cookie, cookie));
@@ -433,18 +451,37 @@ export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, a
     try {
       await route();
     } catch (err) {
-      const status = err instanceof HttpError ? err.status : err instanceof BadInput ? 400 : err instanceof NotFound ? 404
+      // No free database connection in time, or a statement over its limit (#341): busy, not broken.
+      const busy = (err as { code?: string }).code === '57014' || /^timeout exceeded when trying to connect|due to connection timeout$/.test((err as Error).message);
+      const status = busy ? 503 : err instanceof HttpError ? err.status : err instanceof BadInput ? 400 : err instanceof NotFound ? 404
         : err instanceof Conflict || err instanceof ScanBusy ? 409 : err instanceof Unavailable ? 503 : 500;
-      if (status === 500) console.error(err);
+      if (status === 500 || busy) console.error(busy ? `Too busy for ${p}: ${(err as Error).message}` : err);
       if (res.headersSent) return res.destroy();
+      if (status === 429) res.setHeader('retry-after', '60');
+      if (busy || (status === 503 && err instanceof HttpError)) res.setHeader('retry-after', '5');
       try {
-        await send(status, { error: err instanceof ScanBusy ? 'A scan is already running' : status === 500 ? 'internal error' : (err as Error).message });
+        await send(status, { error: busy ? 'Too busy right now. Try again in a moment.' : err instanceof ScanBusy ? 'A scan is already running' : status === 500 ? 'internal error' : (err as Error).message });
       } catch (again) {
         console.error(again);
         res.destroy();
       }
     }
   });
+
+  // Slow visitors (#341): 10 seconds for the headers, 2 minutes for a whole request (an issue with pictures
+  // over a phone line). A body has its own, shorter limit (readJson).
+  server.headersTimeout = 10_000;
+  server.requestTimeout = 120_000;
+  server.keepAliveTimeout = 5000; // more than the 4 seconds the proxies use (deploy/)
+  return server;
+
+  /** Sign-in work, a few at a time: each holds a database connection, and codes may be tried from many addresses at once (#342). */
+  async function signIn<T>(req: IncomingMessage, work: () => Promise<T>): Promise<T> {
+    if (!authLimit(limitKey(clientIp(req)))) throw new HttpError(429, 'Too many tries. Wait a few minutes.');
+    if (signingIn >= MAX_SIGNING_IN) throw new HttpError(503, 'Too busy right now. Try again in a moment.');
+    signingIn++;
+    try { return await work(); } finally { signingIn--; }
+  }
 
   // ---------- MCP research (issue #95): signed in + feature flag, checked in research.ts ----------
   async function researchRoutes(req: IncomingMessage, p: string, body: JsonBody, session: Session, send: Send) {
@@ -491,15 +528,15 @@ export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, a
       return send(200, { signedIn: true, session, sessions: await auth.listSessions(session.userId) });
     }
     if (p === '/api/auth/request' && write) {
-      if (!authLimit(clientIp(req))) throw new HttpError(429, 'Too many tries. Wait a few minutes.');
-      if (typeof body.email !== 'string' || body.email.length > 254 || !/^[^@\s]+@[^@\s]+$/.test(body.email.trim())) throw new HttpError(400, 'Enter an email address');
-      await auth.requestCode(body.email);
+      await signIn(req, async () => {
+        if (typeof body.email !== 'string' || body.email.length > 254 || !/^[^@\s]+@[^@\s]+$/.test(body.email.trim())) throw new HttpError(400, 'Enter an email address');
+        await auth.requestCode(body.email);
+      });
       // The same reply for every address, so the form never tells which one is the owner's.
       return send(200, { ok: true, message: 'If that address may sign in, a code is on its way. It works for 10 minutes. If you asked a moment ago, use the code you already have.' });
     }
     if (p === '/api/auth/verify' && write) {
-      if (!authLimit(clientIp(req))) throw new HttpError(429, 'Too many tries. Wait a few minutes.');
-      const newToken = await auth.verifyCode(body.email, body.code, agentName(req.headers['user-agent']));
+      const newToken = await signIn(req, () => auth.verifyCode(body.email, body.code, agentName(req.headers['user-agent'])));
       if (!newToken) throw new HttpError(400, 'That code is wrong or has expired.');
       return send(200, { signedIn: true }, { setCookie: sessionCookie(newToken, { secure: secureCookie }) });
     }
@@ -526,7 +563,7 @@ export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, a
       return send(r.already ? 200 : 201, r);
     }
     if (p === '/api/auth/signout-everywhere' && write) {
-      await auth.signOutEverywhere();
+      await auth.signOutEverywhere(session.userId);
       return send(200, { signedIn: false }, { setCookie: clear });
     }
     if (p === '/api/admin/overview' && !write) return send(200, await admin.overview());
@@ -628,21 +665,38 @@ export async function health(db: Queryable, now = new Date(), { staleAfterHours 
   };
 }
 
+/** From the stop to the end, after DRAIN_MS: what must fit in the 30 seconds that systemd and Docker wait. */
+const STOP_MS = 20_000, JOBS_MS = 17_000;
+
 /** Starts the web server (server.js runs it). */
 export async function main() {
-  const db = connect();
+  const db = connect(undefined, FOR_VISITORS);
+  // The owner's scans and checks take long and hold connections, so they have their own (#341).
+  const jobs = connect();
+  const auth = createAuth(db), admin = createAdmin(jobs);
   const port = Number(process.env.PORT) || 3000;
   const host = process.env.HOST || '127.0.0.1';
   let stopping = false;
-  const server = createServer(db, { requireWeb: true, draining: () => stopping }).listen(port, host, () => console.log(`Borderless listening on http://${host}:${port}`));
+  const server = createServer(db, { requireWeb: true, auth, admin, draining: () => stopping }).listen(port, host, () => console.log(`Borderless listening on http://${host}:${port}`));
   // Told to stop (#325): first /ready says no, while requests are still answered, so that the proxy
-  // turns to another instance; then no new ones are taken, and those under way get 20 seconds.
+  // turns to another instance; then no new ones are taken, and those under way get 20 seconds. So does work
+  // that goes on after its answer (#379): a whole scan does not fit in it, and the next one picks that up.
   const stop = () => {
     if (stopping) return;
     stopping = true;
     const drain = Number(process.env.DRAIN_MS) || 0;
-    setTimeout(() => process.exit(1), drain + 20_000).unref();
-    setTimeout(() => server.close(() => { db.end().finally(() => process.exit(0)); }), drain);
+    setTimeout(() => process.exit(1), drain + STOP_MS).unref();
+    setTimeout(() => {
+      const late = new Promise<'late'>((ok) => { setTimeout(ok, JOBS_MS, 'late'); });
+      server.close(async () => {
+        if (await Promise.race([Promise.all([admin.idle(), auth.idle()]), late]) === 'late') {
+          console.error('Stopped before a scan or a check had ended');
+          process.exit(0); // end() would wait for the connections it holds
+        }
+        await Promise.allSettled([db.end(), jobs.end()]);
+        process.exit(0);
+      });
+    }, drain);
   };
   process.on('SIGTERM', stop);
   process.on('SIGINT', stop);

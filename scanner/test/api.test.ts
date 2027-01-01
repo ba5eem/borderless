@@ -12,7 +12,7 @@ import pg from 'pg';
 import { connect, migrate, tx } from '../src/db.ts';
 import { syncCatalog } from '../src/sync.ts';
 import { applyBoardScan } from '../src/scan.ts';
-import { createServer, clientIp, CSP, moduleGraph, withModulePreloads, webBuild } from '../src/server.ts';
+import { createServer, clientIp, limitKey, CSP, webBuild } from '../src/server.ts';
 import { listPostings, postedOn, monthsEnding, isOpening, boardCoverage, pageCoverage } from '../src/api.ts';
 import { deptOf } from '../src/depts.ts';
 import type { BoardPosting, Pool } from '../src/types.ts';
@@ -67,6 +67,18 @@ test('the visitor address is read from the proxy only where there is one', () =>
   assert.equal(clientIp(req('::ffff:172.18.0.5', '9.9.9.9'), true), '9.9.9.9', 'Docker: the proxy is another container');
   assert.equal(clientIp(req('8.8.8.8', '9.9.9.9'), true), '8.8.8.8', 'a public peer is never the proxy');
   assert.equal(clientIp(req('172.18.0.5'), true), '172.18.0.5');
+  for (const junk of ['unknown', '9.9.9.9:80', '<script>', '9.9.9.9, ']) assert.equal(clientIp(req('127.0.0.1', junk), true), '127.0.0.1', `${junk} is not an address (#342)`);
+  // A CDN before the proxy (#349): the last address is the CDN's.
+  assert.equal(clientIp(req('172.18.0.5', '6.6.6.6, 9.9.9.9, 104.16.0.1'), 2), '9.9.9.9');
+  assert.equal(clientIp(req('172.18.0.5', '9.9.9.9'), 2), '9.9.9.9', 'a shorter list than expected: the address the nearest proxy saw');
+});
+
+test('a line of IPv6 counts as one visitor, as an IPv4 address does (#342)', () => {
+  assert.equal(limitKey('9.9.9.9'), '9.9.9.9');
+  assert.equal(limitKey('::ffff:9.9.9.9'), '9.9.9.9');
+  assert.equal(limitKey('2606:4700:0010:1::5'), limitKey('2606:4700:10:1:ffff:1:2:3'));
+  assert.notEqual(limitKey('2606:4700:10:1::5'), limitKey('2606:4700:10:2::5'));
+  assert.equal(limitKey('2606::1'), '2606:0:0:0');
 });
 
 test('every public page has a link preview, and robots.txt and the sitemap list them (#251)', () => {
@@ -360,30 +372,29 @@ test('page roles, culture, headquarters, news and role categories reach pulse an
   assert.ok(acme.open.every((j: any) => Array.isArray(j.cats)));
 });
 
-test('first load: index.html lists every statically imported module up front, not the owner files or dynamic imports', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bl-graph-'));
-  fs.mkdirSync(path.join(dir, 'owner'));
-  fs.writeFileSync(path.join(dir, 'app.js'), "import { a } from './a.js';\nimport './b.js';\nconst later = () => import('./lazy.js');\nexport { x } from './c.js';\n// import { no } from './comment.js' is still read: harmless\n");
-  fs.writeFileSync(path.join(dir, 'a.js'), "import { b } from './b.js';\nimport { o } from './owner/tool.js';\nexport const a = 1;");
-  fs.writeFileSync(path.join(dir, 'b.js'), "import { a } from './a.js';\nexport const b = 1;");
-  fs.writeFileSync(path.join(dir, 'c.js'), 'export const x = 1;');
-  try {
-    const g = moduleGraph(dir);
-    assert.deepEqual(g.filter((m) => m !== 'comment.js').sort(), ['a.js', 'b.js', 'c.js'], 'imports and re-exports, each once, cycles included');
-    assert.ok(!g.includes('lazy.js') && !g.some((m) => m.startsWith('owner/')));
-    const html = withModulePreloads('<head>\n<script type="module" src="app.js"></script>\n</head>', dir);
-    assert.match(html, /<link rel="modulepreload" href="a\.js">[\s\S]*<script type="module" src="app\.js"><\/script>/);
-    assert.equal(withModulePreloads('<p>no app</p>', dir), '<p>no app</p>');
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
-});
-
-test('first load: the real app lists all its modules, and big API answers go out gzipped', { skip }, async () => {
+test('first load: the app’s modules are a few files that may be kept for good, and big API answers go out gzipped', { skip }, async () => {
   const web = path.join(webDir, 'built'); // built in before(): a build blocks this process for seconds, and idle connections die meanwhile
-  const g = moduleGraph(web);
-  assert.ok(g.length > 40 && g.includes('dom.js') && g.includes('store.js'), `found ${g.length} modules`);
-  for (const m of g) assert.ok(fs.existsSync(path.join(web, m)), m);
   const html = fs.readFileSync(path.join(web, 'index.html'), 'utf8');
   assert.match(html, /<link rel="preload" href="\/api\/pulse" as="fetch" crossorigin>/, 'Pulse starts loading with the page, not after the modules');
+  const files = [...html.matchAll(/(?:href|src)="(js\/[^"]+)"/g)].map((m) => m[1]);
+  assert.ok(files.length > 1 && files.length < 30, `${files.length} files instead of 77 modules (#346)`);
+  for (const f of files) {
+    const r = await fetch(`${base}/built/${f}`);
+    assert.equal(r.status, 200, f);
+    await r.arrayBuffer();
+  }
+  const own = createServer(db, { webDir: web, readOnce: true });
+  await new Promise<void>((r) => own.listen(0, '127.0.0.1', r));
+  const at = `http://127.0.0.1:${(own.address() as AddressInfo).port}`;
+  try {
+    const kept = async (p: string) => { const r = await fetch(at + p); await r.arrayBuffer(); return `${r.status} ${r.headers.get('cache-control')}`; };
+    assert.equal(await kept(`/${files[0]}`), '200 public, max-age=31536000, immutable');
+    assert.equal(await kept('/version.js'), '200 no-cache', 'a name without a hash is asked for again');
+    assert.equal(await kept('/about'), '200 no-cache');
+    const [review] = fs.readdirSync(path.join(web, 'js', 'owner'));
+    assert.match(review, /^review-\w+\.js$/);
+    assert.equal(await kept(`/js/owner/${review}`), '404 no-store', 'the owner’s tools are for the owner in this form too');
+  } finally { own.closeAllConnections(); await new Promise((r) => own.close(r)); }
 
   const zipped = await fetch(base + '/api/companies/acme', { headers: { 'accept-encoding': 'gzip' } });
   assert.equal(zipped.headers.get('content-encoding'), 'gzip');

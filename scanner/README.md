@@ -124,6 +124,15 @@ your watchlist, applied marks, notes, profile, Claude key and Claude results in 
 | `GET /api/labels` | Worldwide labels saved on the server for open postings (`fields` + `rows`: id, hash, source `claude` or `owner`, prompt version, model, result). Only labels made from a posting's current text; the owner's correction wins. Cached with an ETag. |
 | `GET /health` | Scan health; HTTP 503 when the last full scan failed or is late. Scans the owner starts for one company do not count. |
 
+One address may read 600 companies, roles, careers pages and pictures a minute, and ask 120 times for a company's history or
+`/health`; past that the answer is HTTP 429 (#340). `/api/pulse`, `/api/open` and `/api/labels` come from memory and are not counted.
+When the database has no free connection within 5 seconds, a query takes over 20, or 100 requests are waiting already, the answer is HTTP
+503 (#341). Scans, migrations and the owner's own scans have connections of their own, without these limits.
+
+`build-web.ts` joins the app's modules into a few files in `js/`, with a hash of the contents in each name, so browsers keep them for
+good. The single modules stay beside them for the plain pages and the workers. With `NODE_ENV=production` the server reads the build once, when it
+starts; without it, a changed file is served at once.
+
 How the numbers are counted, so nothing is guessed:
 
 - **Posted month.** The board's own posted date when it gives one. Workday only says "Posted 12 Days Ago", which is counted back from the day the posting was first seen (shown with `~`). Postings that appeared after a board's first scan are dated by the day they were first seen. Anything else is undated and left out of the months.
@@ -151,9 +160,10 @@ Only the owner signs in; everything above stays public. Research (`web/research/
 | `ADMIN_EMAIL` | The owner's address. Not stored in the database. Without it, sign-in is off. |
 | `MAIL_FROM` | Sender, on a domain verified in Resend, e.g. `Borderless <login@cyclebyte.dev>` |
 | `RESEND_API_KEY` | A Resend key with sending access only |
-| `TRUST_PROXY=1` | When the reverse proxy runs on another machine or container, so the sign-in limits count each visitor and not the proxy. `deploy/docker/` sets it. Leave it out when visitors can reach the server directly |
+| `TRUST_PROXY=1` | When the reverse proxy runs on another machine or container, so the sign-in limits count each visitor and not the proxy. `deploy/docker/` sets it. Leave it out when visitors can reach the server directly. With a CDN before the proxy it is `2`: [deploy/README.md](../deploy/README.md) |
 | `COOKIE_SECURE=0` | Only to try sign-in over plain http on a host other than localhost |
 | `GITHUB_TOKEN` | Optional. A fine-grained GitHub token with **Issues: read and write** on this repository only. With it, **⚑ Report** on a job row files the issue from the server while the owner is signed in (`src/reports.ts`). Visitors, and the owner without a token, get a draft to read first and send from their own GitHub account. |
+| `SITE_URL` | This site's address, for the pictures in an issue. Without it an issue with pictures is refused. |
 | `GITHUB_REPO` | Where those issues go, `owner/name`, for both the server and the drafts (the app reads it from `/health`). Default `ba5eem/borderless`. |
 
 Sign-in (`src/auth.ts`):
@@ -161,14 +171,14 @@ Sign-in (`src/auth.ts`):
 - A 6-digit code, emailed through Resend, valid 10 minutes, single use. Five wrong tries cancel it. Asking again sends the code that still works (at most once a minute, twice per code), so someone who knows the owner's address cannot use up or replace their codes. Codes cancelled by wrong tries make the next one wait longer, up to 15 minutes. Codes are stored as salted hashes.
 - Every address gets the same reply, sent before the email goes out, so the reply does not tell which address is the owner's and the slow email call does not show in its timing.
 - A correct code starts a 30-day session: cookie `__Host-borderless`, `HttpOnly`, `Secure`, `SameSite=Strict`. Only a hash of the token is stored, with a short browser name ("Chrome on macOS") so sessions can be told apart.
-- Writes must be JSON from this site's own pages: requests with another `Origin`, or none, are refused. The auth endpoints allow 10 requests per 15 minutes per address.
+- Writes must be JSON from this site's own pages: requests with another `Origin`, or none, are refused. The auth endpoints allow 10 requests per 15 minutes per address, and work on three at a time.
 
 | Endpoint | |
 |---|---|
 | `GET /api/auth/me` | `{ signedIn, session, sessions }`, or `{ signedIn: false, available }` |
 | `POST /api/auth/request` `{ email }` | Emails a code if the address is the owner's. Same reply either way. |
 | `POST /api/auth/verify` `{ email, code }` | Sets the session cookie |
-| `POST /api/auth/signout`, `POST /api/auth/signout-everywhere` | Ends this session, or all of them |
+| `POST /api/auth/signout`, `POST /api/auth/signout-everywhere` | Ends this session, or all of yours |
 
 Admin (`src/admin.ts`), owner only:
 

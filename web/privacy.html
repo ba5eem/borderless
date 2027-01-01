@@ -85,6 +85,7 @@
     <li>The Borderless app writes no access logs and keeps no record of who visited or what they looked at.</li>
     <li>The web host and its HTTPS proxy handle the connection, as with any website. Nothing from them is used for analytics or profiling.</li>
     <li>The owner sign-in form keeps the IP address of anyone trying to sign in in memory for up to 15 minutes to slow down code guessing. It is not written to disk.</li>
+    <li>To keep the site from being overloaded, the address that asks for companies and roles is counted in memory for a minute or so. Only the address and the times are counted, not what was asked for, and nothing is written down.</li>
   </ul>
 
   <h2>Customize résumé</h2>

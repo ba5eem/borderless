@@ -7,6 +7,7 @@
 // research finds and for stale or broken evidence (issues #144, #162) is in review.ts.
 
 import fs from 'node:fs';
+import { background } from './background.ts';
 import { discoverCompany, applyOverride, boardEntry } from './discover.ts';
 import { runScan, ScanBusy, scanDay } from './scan.ts';
 import { syncAll, readSeed, readJobBoards, repoFile, WORLDWIDE_STATUSES, CONFIDENCES } from './catalog.ts';
@@ -153,6 +154,7 @@ export function cleanLabel(r: LabelInput | null | undefined) {
 }
 
 export function createAdmin(db: Pool, { log = console.error, discover = discoverCompany, scan = runScan, sync = syncAll, seed = readSeed, jobBoards = readJobBoards, fetchPage, scanConcurrency = 4 }: AdminOptions = {}) {
+  const work = background();
   // Work started from the admin runs in the background; its state is kept here for the page.
   let job: AdminJob | null = null, lastJob: FinishedJob | null = null;
   const checks = new Map<string, BoardCheck>(); // by company id
@@ -177,10 +179,10 @@ export function createAdmin(db: Pool, { log = console.error, discover = discover
     if (job) throw new ScanBusy();
     job = { kind: reason, company, startedAt: new Date().toISOString() };
     const mine = job;
-    const done = scan(db, { only: company ? [company] : null, concurrency: scanConcurrency, startedBy: 'owner', log: () => {} })
+    const done = work.track(scan(db, { only: company ? [company] : null, concurrency: scanConcurrency, startedBy: 'owner', log: () => {} })
       .then((stats) => { lastJob = { ...mine, finishedAt: new Date().toISOString(), stats }; })
       .catch((err) => { lastJob = { ...mine, finishedAt: new Date().toISOString(), error: err instanceof ScanBusy ? 'The scheduled scan was running; try again when it ends.' : err.message }; if (!(err instanceof ScanBusy)) log(err); })
-      .finally(() => { job = null; });
+      .finally(() => { job = null; }));
     return { job: mine, done };
   }
 
@@ -201,7 +203,7 @@ export function createAdmin(db: Pool, { log = console.error, discover = discover
     if (checking(company)) throw new Conflict('Already checking this company');
     const state: BoardCheck = { state: 'checking', at: new Date().toISOString() };
     checks.set(company, state);
-    const done = (async () => {
+    const done = work.track((async () => {
       let r: Discovery;
       try { r = await discover(record); } catch (err) { r = { boards: [], page: null, errors: [`discovery failed: ${(err as Error).message}`] }; }
       const overrides = readOverrides();
@@ -221,7 +223,7 @@ export function createAdmin(db: Pool, { log = console.error, discover = discover
       // Scan just this company so its roles show at once; if a scan is running, the next hourly one picks it up.
       try { await startRescan(company, { reason: 'check' }).done; } catch (err) { if (!(err instanceof ScanBusy)) throw err; }
       Object.assign(state, { state: 'done', at: new Date().toISOString() });
-    })().catch((err) => { Object.assign(state, { state: 'failed', error: err.message }); log(err); });
+    })().catch((err) => { Object.assign(state, { state: 'failed', error: err.message }); log(err); }));
     return { state, done };
   }
   const followable = (e: BoardEntry | null | undefined) => !!(e && ((e.boards ?? []).length || e.careers_page));
@@ -420,7 +422,7 @@ export function createAdmin(db: Pool, { log = console.error, discover = discover
     };
   }
 
-  const review = createReview(db, { discover, sync, note, edit, addRecord, taken, recheck, setWorldwide, readOverrides, fetchPage, log });
+  const review = createReview(db, { discover, sync, note, edit, addRecord, taken, recheck, setWorldwide, readOverrides, fetchPage, log, track: work.track });
 
-  return { overview, rescan, addCompany, review, queueCandidate: review.queueCandidate, recheck, removeCompany, restoreCompany, setWorldwide, clearWorldwide, labelPosting, clearPostingLabel, saveLabels, get busy() { return !!job; } };
+  return { overview, rescan, addCompany, review, queueCandidate: review.queueCandidate, recheck, removeCompany, restoreCompany, setWorldwide, clearWorldwide, labelPosting, clearPostingLabel, saveLabels, get busy() { return !!job; }, /** Resolves when no scan or check is under way (#379). */ idle: work.idle };
 }
