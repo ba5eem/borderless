@@ -1,13 +1,17 @@
 // The Insights tab of Applications (#416): what your applications say together. The funnel, where it seems to
 // stop, what to look at first, when the rejections came, what the postings asked for beside what you have, how
-// each group did, and the changes you are trying out. Worked out here by insight.ts; nothing is sent anywhere.
+// each group did, and the changes you are trying out. Worked out here by insight.ts, without AI and sent nowhere.
 // Every line says what it is: a fact, a pattern, a possible explanation, or something an employer told you.
+// With your own AI key, and only when you press the button, the statements of the page (never your files, the
+// postings or an employer's name) go to the AI service you chose, and its guesses are shown as guesses.
 
 import { ENOUGH, kindLabel } from './bullets.ts';
-import { fmtDay, h } from './dom.ts';
-import { MIN_SAY, TIMING, compare, groupsOf, insights } from './insight.ts';
+import { fmtDay, h, usd } from './dom.ts';
+import { MIN_SAY, TIMING, compare, groupsOf, insights, statementsOf } from './insight.ts';
+import { sentTo } from './llm/providers.ts';
 import { localDay } from './tracker.ts';
-import type { CareerStore } from './career.ts';
+import type { CareerStore, Idea } from './career.ts';
+import type { PaidError } from './claude.ts';
 import type { Documents } from './documents.ts';
 import type { Kid } from './dom.ts';
 import type { Basis, Confidence, Cut, Gap, Group, Insights, Rec, Side, TimingKey } from './insight.ts';
@@ -22,6 +26,10 @@ export interface InsightViewContext {
   store: InsightStore;
   /** Reads the postings that have no words kept yet; `busy` while it does. */
   capture: { run(records: { key: string; appliedAt?: string }[]): Promise<number>; readonly busy: number };
+  /** Your AI key, if you added one: then the page offers the AI's guesses too. '' without. */
+  getKey(): string;
+  addSpend(usd: number): unknown;
+  openKey(): unknown;
   redraw(): void;
   addApplication(): void;
   importCsv(): void;
@@ -40,7 +48,7 @@ const s = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : 
 const pct = (n: number, of: number) => (of ? Math.round(n / of * 100) : 0);
 
 export function createInsightView(ctx: InsightViewContext) {
-  const U: { cut: Cut; allGaps: boolean; form: { name: string; change: string; start: Day; kind: string } | null; error: string } = { cut: 'kind', allGaps: false, form: null, error: '' };
+  const U: { cut: Cut; allGaps: boolean; form: { name: string; change: string; start: Day; kind: string } | null; error: string; ai: { busy: boolean; error: string; note: string; est: number; estFor: string } } = { cut: 'kind', allGaps: false, form: null, error: '', ai: { busy: false, error: '', note: '', est: 0, estFor: '' } };
   let ready = false, failed = false;
   Promise.all([ctx.store.load(), ctx.docs.load(), ctx.career.load()]).then(() => { ready = true; ctx.redraw(); }, () => { failed = true; ctx.redraw(); });
   ctx.store.onChange(ctx.redraw); ctx.career.onChange(ctx.redraw);
@@ -79,6 +87,40 @@ export function createInsightView(ctx: InsightViewContext) {
       !I.enough ? little(`${s(I.rows.length, 'application')} so far. Recommendations start at ${MIN_SAY}, so that one unlucky answer is not read as a pattern.`)
         : I.recs.length ? h('ol', { class: 'ins-recs' }, I.recs.map(rec))
           : h('p', { class: 'ins-none' }, 'Nothing stands out in your records so far. ', I.missing.length ? 'What is missing below would let this page say more.' : 'That is an answer too: no single thing explains your results.'));
+  }
+
+  // ---------- the AI's guesses, when you ask (your own key) ----------
+  const KIND: Record<Idea['kind'], string> = { strength: 'May be working', gap: 'May be holding you back', opportunity: 'Worth trying' };
+  async function guess(I: Insights) {
+    const key = ctx.getKey(), A = U.ai, all = statementsOf(I);
+    if (!key || A.busy) return;
+    Object.assign(A, { busy: true, error: '', note: '' }); ctx.redraw();
+    const ai = await import('./claude.ts').catch(() => null);
+    try {
+      if (!ai) throw new Error('This part could not be loaded. Check your connection and try again.');
+      const r = await ai.careerIdeas(await ai.makeClient(key), all);
+      ctx.addSpend(r.usd);
+      await ctx.store.setIdeas(r.ideas.map((i) => ({ ...i, based_on: i.based_on.map((n) => all[n - 1].text) })));
+      A.note = `Cost ${usd(r.usd)}.${r.ideas.length ? '' : ' It had nothing to add: there is too little to go on yet.'}`;
+    } catch (err) {
+      if ((err as PaidError | undefined)?.usd) ctx.addSpend((err as PaidError).usd!);
+      A.error = String(ai ? (await ai.describeError(err)).text : (err as Error).message).split(key).join('[key]');
+    }
+    A.busy = false; ctx.redraw();
+  }
+  function aiPart(I: Insights): Kid {
+    const A = U.ai, all = statementsOf(I), saved = ctx.store.ideas, key = ctx.getKey(), sig = JSON.stringify(all);
+    const idea = (i: Idea) => h('li', { class: 'ins-rec idea' }, h('div', { class: 'ins-rec-h' }, h('span', { class: 'ins-k idea', title: 'A hypothesis by the AI. Test it before you believe it.' }, 'AI guess'), h('h4', null, i.text)),
+      h('dl', null, h('div', null, h('dt', null, 'Kind'), h('dd', null, KIND[i.kind])), i.test ? h('div', null, h('dt', null, 'Try it'), h('dd', null, i.test)) : null,
+        h('div', null, h('dt', null, 'Based on'), h('dd', null, h('ul', null, i.based_on.map((b) => h('li', null, b)))))));
+    if (all.length < 3) return sec('ai', 'What an AI makes of it', null, little(`The AI is only asked once there are ${MIN_SAY} applications: from less, a guess would be made up.`));
+    if (key && A.estFor !== sig) { A.estFor = sig; import('./claude.ts').then((m) => { A.est = m.ideasCost(all); ctx.redraw(); }, () => {}); }
+    return sec('ai', 'What an AI makes of it', 'Guesses, each with the statements of this page it rests on and a way to test it. The counts above stay as they are: the AI adds to them, and changes none.',
+      A.error ? h('p', { class: 'err', role: 'alert' }, A.error) : null,
+      saved?.list.length ? h('ol', { class: 'ins-recs' }, saved.list.map(idea)) : null,
+      h('div', { class: 'row' }, key ? h('button', { class: 'sg', type: 'button', disabled: A.busy, onclick: () => guess(I) }, A.busy ? 'Thinking…' : saved ? '✦ Ask the AI again' : '✦ Ask the AI what it makes of this') : h('button', { class: 'sg', type: 'button', onclick: () => ctx.openKey() }, 'Add your AI key for guesses'),
+        h('span', { class: 'mut' }, key ? `${A.est ? `About ${usd(A.est)}. ` : ''}Sends the ${all.length} statements of this page to ${sentTo()}: counts and patterns, no employer’s name, no posting, none of your files. ${A.note}` : 'Optional. Everything else here is worked out without AI.'),
+        saved ? h('button', { class: 'lk', type: 'button', onclick: () => { A.note = ''; ctx.store.setIdeas(null); } }, `Remove the guesses of ${fmtDay(localDay(saved.at))}`) : null));
   }
 
   // ---------- rejections ----------
@@ -160,7 +202,7 @@ export function createInsightView(ctx: InsightViewContext) {
       h('div', { class: 'row' }, h('button', { class: 'sg', type: 'button', onclick: () => ctx.addApplication() }, '+ Add an application'), h('button', { class: 'sg', type: 'button', onclick: () => ctx.importCsv() }, 'Import a CSV file'))));
     return h('div', { class: 'ins' }, head,
       !I.enough ? little(`${s(I.rows.length, 'application')} so far. What was counted is shown below; patterns and recommendations start at ${MIN_SAY}. Applied elsewhere before? Add those, or import them from a file.`) : null,
-      overview(I), recs(I), rejections(I), gaps(I), groups(I), experiments(I),
+      overview(I), recs(I), aiPart(I), rejections(I), gaps(I), groups(I), experiments(I),
       I.missing.length ? sec('missing', 'What is missing', 'Nothing is guessed for these. Filling them in lets the page say more.', h('ul', null, I.missing.map((m) => h('li', null, m))),
         h('div', { class: 'row' }, h('button', { class: 'lk', type: 'button', onclick: () => ctx.importCsv() }, 'Import applications from a CSV file'))) : null);
   }

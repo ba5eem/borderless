@@ -3,17 +3,28 @@
 //
 //   kv 'snapshots'   { [application key]: { at, text, from } }   from: 'borderless' (read off the posting) or 'you' (pasted)
 //   kv 'experiments' { [id]: { id, name, change, start, end?, kind?, at } }
+//   kv 'insightIdeas' { at, list }   the AI's guesses, when you asked for them: each with the statements it rests on
 //
 // A posting closes and its words go; the copy here stays, so that what it asked for can still be counted months
 // later. It is taken once, when you apply, and never changed after that unless you paste another.
 
 import * as store from './store.ts';
 import { newId } from './browser-safe.ts';
+import type { Idea } from './career.ts';
 import type { Day, IsoTime } from './types.ts';
 
 export interface Snapshot { at: IsoTime; text: string; from: 'borderless' | 'you' }
 /** A change to how you apply, from a day on; `kind` keeps it to one kind of job (bullets.ts kindOf). */
 export interface Experiment { id: string; name: string; change: string; start: Day; end?: Day; kind?: string; at: IsoTime }
+
+/** What an AI made of the page, and when. */
+export interface SavedIdeas { at: IsoTime; list: Idea[] }
+/** What was saved, or null for none or something damaged. Pure. */
+export function cleanIdeas(x: unknown): SavedIdeas | null {
+  if (!isObj(x) || !Array.isArray(x.list)) return null;
+  const list = x.list.filter((i: unknown) => isObj(i) && typeof i.text === 'string' && i.text.trim() && Array.isArray(i.based_on)).map((i: Record<string, any>): Idea => ({ kind: i.kind === 'strength' || i.kind === 'gap' ? i.kind : 'opportunity', text: String(i.text), based_on: i.based_on.map(String), test: String(i.test ?? '') }));
+  return { at: String(x.at ?? ''), list };
+}
 
 export const MAX_SNAPSHOT = 16_000;
 export const MAX_SNAPSHOTS = 600;
@@ -39,9 +50,9 @@ export function cleanExperiments(x: unknown): Record<string, Experiment> {
 export type InsightStore = ReturnType<typeof createInsightStore>;
 /** Read again before each write, so that two tabs keep each other's. */
 export function createInsightStore(db: Pick<typeof store, 'get' | 'update'> = store) {
-  let S: Record<string, Snapshot> = {}, E: Record<string, Experiment> = {}, loaded: Promise<void> | null = null;
+  let S: Record<string, Snapshot> = {}, E: Record<string, Experiment> = {}, A: SavedIdeas | null = null, loaded: Promise<void> | null = null;
   const listeners = new Set<() => void>(), now = () => new Date().toISOString(), tell = () => { for (const f of listeners) f(); };
-  const load = () => (loaded ??= Promise.all([db.get('kv', 'snapshots'), db.get('kv', 'experiments')]).then(([s, e]) => { S = cleanSnapshots(s); E = cleanExperiments(e); }).catch(() => {}));
+  const load = () => (loaded ??= Promise.all([db.get('kv', 'snapshots'), db.get('kv', 'experiments'), db.get('kv', 'insightIdeas')]).then(([s, e, a]) => { S = cleanSnapshots(s); E = cleanExperiments(e); A = cleanIdeas(a); }).catch(() => {}));
   /** Keeps the words of a posting. One read off Borderless never goes over one you pasted, or over an earlier copy. */
   async function keep(key: string, text: string, from: Snapshot['from']): Promise<void> {
     const t = String(text ?? '').replace(/\r\n?/g, '\n').trim().slice(0, MAX_SNAPSHOT);
@@ -71,6 +82,10 @@ export function createInsightStore(db: Pick<typeof store, 'get' | 'update'> = st
       return id;
     },
     removeExperiment: (id: string) => writeE((all) => { delete all[id]; }),
+    /** The AI's guesses, if you asked for them. */
+    get ideas() { return A; },
+    /** Keeps them, or removes them with null. */
+    setIdeas: (list: Idea[] | null) => load().then(() => db.update('kv', 'insightIdeas', () => (A = list ? { at: now(), list } : null))).then(tell),
     onChange: (fn: () => void) => { listeners.add(fn); return () => listeners.delete(fn); },
   };
 }

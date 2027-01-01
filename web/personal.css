@@ -214,7 +214,7 @@ dialog.copilot[open] { display: flex; flex-direction: column; }
 .ins-sec { margin-top: 26px; padding-top: 16px; border-top: 1px solid var(--line2); }
 .ins-key { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; font-size: 12.5px; color: var(--mut); }
 .ins-k { display: inline-block; padding: 1px 6px; border: 1px solid var(--line2); font: 600 11px/1.5 'Red Hat Mono', monospace; color: var(--fg); white-space: nowrap; }
-.ins-k.pattern { border-color: var(--blue2); color: var(--blue); } .ins-k.possible { border-style: dashed; border-color: var(--gold2); color: var(--gold); } .ins-k.confirmed { border-color: var(--green2); color: var(--green2); }
+.ins-k.pattern { border-color: var(--blue2); color: var(--blue); } .ins-k.possible { border-style: dashed; border-color: var(--gold2); color: var(--gold); } .ins-k.confirmed { border-color: var(--green2); color: var(--green2); } .ins-k.idea { border-style: dotted; border-color: var(--mut); }
 .ins-little, .ins-start { margin: 14px 0 0 !important; padding: 10px 12px; background: var(--note-bg); max-width: 78ch; } .ins-none { color: var(--mut); }
 .ins-funnel { list-style: none; margin: 10px 0; padding: 0; display: grid; gap: 6px; max-width: 860px; }
 .ins-funnel li { display: grid; grid-template-columns: 170px minmax(60px, 1fr) 40px minmax(0, 1.4fr); gap: 12px; align-items: center; font-size: 13px; }

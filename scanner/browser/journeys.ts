@@ -2427,9 +2427,14 @@ journey('application insights: rejections alone say something, each line says wh
   const jobs = Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`mine:${i}`, { key: `mine:${i}`, source: 'you', title: 'Backend Engineer', companyName: `Co ${i}`, appliedAt: day(i), outcome: 'rejected', outcomeAt: day(i + 1), prepMs: 0,
     events: [{ type: 'submitted', at: day(i) }, { type: 'rejected', at: day(i + 1), ...(i > 5 ? { why: 'region' } : {}) }] }]));
   const snapshots = Object.fromEntries(Object.keys(jobs).slice(0, 6).map((k) => [k, { at: day(0), text, from: 'you' }]));
-  const { page, problems } = await app({ kv: { ...RETURNING, tracker: { jobs, opens: [], browse: {}, applyFix: { at: '2026-01-01', keys: [], done: true, ordered: true } }, snapshots } });
-  const sent: string[] = [];
-  page.on('request', (r) => { if (r.method() !== 'GET') sent.push(r.url()); });
+  const { page, context, problems } = await app({ kv: { ...RETURNING, tracker: { jobs, opens: [], browse: {}, applyFix: { at: '2026-01-01', keys: [], done: true, ordered: true } }, snapshots, settings: { keyMode: 'device', apiKey: 'sk-ant-test-0000' } } });
+  const sent: string[] = [], asked: any[] = [];
+  page.on('request', (r) => { if (r.method() !== 'GET' && !/anthropic\.com/.test(r.url())) sent.push(r.url()); });
+  await context.route('https://api.anthropic.com/**', async (route) => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    asked.push(route.request().postDataJSON());
+    return route.fulfill(claudeSays({ ideas: [{ kind: 'gap', text: 'The quick rejections may follow a location rule.', based_on: [2, 99], test: 'Send the next five only to roles open to your region.' }, { kind: 'gap', text: 'Made up.', based_on: [999], test: '' }] }));
+  });
   await page.locator('button.area', { hasText: 'Applications' }).click();
   await page.getByRole('tab', { name: 'Insights' }).click();
   const ins = page.locator('.ins');
@@ -2445,6 +2450,17 @@ journey('application insights: rejections alone say something, each line says wh
   assert.match(await ins.locator('.ins-sec.gaps').innerText(), /Read in 6 of your 8 postings/);
   assert.match(await ins.locator('.ins-sec.missing').innerText(), /2 of 8 applications have no posting text/);
   if (shots) await page.screenshot({ path: path.join(shots, 'insights.png'), fullPage: true });
+  // With your AI key, and only when you ask: the page's statements go out, never an employer's name or a posting, and what comes back is a guess.
+  assert.equal(asked.length, 0, 'nothing is sent before you ask');
+  const aiPart = ins.locator('.ins-sec.ai');
+  assert.match(await aiPart.innerText(), /statements of this page to Anthropic: counts and patterns, no employer’s name, no posting, none of your files/);
+  await aiPart.getByRole('button', { name: '✦ Ask the AI what it makes of this' }).click();
+  const idea = aiPart.locator('.ins-rec.idea');
+  await idea.getByText('The quick rejections may follow a location rule.').waitFor();
+  assert.match(await idea.innerText(), /^AI guess[\s\S]*May be holding you back[\s\S]*Send the next five only to roles open to your region\.[\s\S]*Right at the start: most rejections come within 2 days/);
+  assert.equal(await idea.count(), 1, 'a guess that rests on nothing of the page is dropped');
+  assert.equal(asked.length, 1);
+  assert.doesNotMatch(JSON.stringify(asked[0]), /Co \d|Backend Engineer|authorized to work in the United States/);
   // Saying that you have it changes the advice: it is yours, and your résumé does not say so.
   await k8s.getByRole('button', { name: 'I have used Kubernetes' }).click();
   await ins.locator('.ins-rec', { hasText: 'You have Kubernetes, and your main résumés do not say so.' }).waitFor();
@@ -2498,6 +2514,7 @@ journey('application insights with nothing or little to go on says so, on a phon
   await until(async () => /Employer said\s+Umbrella Health: They hired internally\./.test(await ins.locator('.ins-sec.no').innerText()), 'what the employer said, marked as theirs');
   await until(async () => /Kubernetes\s+1 of 1\s+1 of 1/.test(await ins.locator('.ins-sec.gaps').innerText()), 'the pasted posting read');
   assert.equal(await ins.locator('.ins-rec').count(), 0);
+  assert.match(await ins.locator('.ins-sec.ai').innerText(), /The AI is only asked once there are 5 applications/);
   if (shots) await page.screenshot({ path: path.join(shots, 'insights-phone.png'), fullPage: true });
   clean(problems);
 });

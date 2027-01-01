@@ -365,3 +365,24 @@ export function insights(input: InsightInput): Insights {
     feedback: rows.filter((r) => r.feedback),
   };
 }
+
+// ---------- what an AI is given, when you ask it ----------
+/** A statement of this page, numbered, for the AI you chose. kind: 'fact' or 'pattern', never more than the page says. */
+export interface Statement { n: number; kind: 'fact' | 'pattern'; part: string; text: string; from: string }
+/**
+ * The page as numbered statements: counts and patterns only. No employer's name, no posting, nothing you typed:
+ * the AI reads what was worked out here, and guesses from that. Pure.
+ */
+export function statementsOf(I: Insights): Statement[] {
+  const out: Omit<Statement, 'n'>[] = [], F = I.funnel, T = I.timing, G = I.gaps;
+  if (!I.enough) return [];
+  out.push({ kind: 'fact', part: 'funnel', text: `${F.total} applications: ${F.waiting} waiting, ${F.noReply} with no reply, ${F.rejected} turned down, ${F.interviews} with an interview, ${F.offers} with an offer, ${F.withdrawn} withdrawn.`, from: `${F.answered} have an answer that can be about the person; ${F.outside} were turned down for their region, a permit, pay or a closed role.` });
+  out.push({ kind: I.stops.stage === 'unknown' ? 'fact' : 'pattern', part: 'where it stops', text: I.stops.text, from: I.stops.from });
+  if (T.total) out.push({ kind: 'fact', part: 'rejection timing', text: `Of ${T.total} rejections: ${(Object.keys(TIMING) as TimingKey[]).map((k) => `${T.by[k]} ${TIMING[k].toLowerCase()}`).join(', ')}.`, from: T.median === null ? 'Too few dated ones for a middle wait.' : `The middle wait was ${T.median} days.` });
+  for (const [, label, n] of I.reasons) out.push({ kind: 'fact', part: 'reasons employers gave', text: `${label}: ${n}.`, from: 'As the person noted it. The only reasons that are known.' });
+  for (const r of I.recs.filter((x) => !x.id.startsWith('told-'))) out.push({ kind: r.basis === 'fact' ? 'fact' : 'pattern', part: 'recommendation', text: r.pattern, from: `${r.evidence.join(' ')} Confidence: ${r.confidence}.` });
+  for (const g of G.list.filter((x) => x.n >= 2).slice(0, 12)) out.push({ kind: 'fact', part: 'what the postings ask for', text: `${g.label}: asked for in ${g.n} of ${G.read} postings read, ${g.unsuccessful} of the ${G.unsuccessfulRead} behind applications that went nowhere; required in ${g.required}.`, from: { shown: 'Their résumés show it.', unshown: 'They said they have it; their main résumés do not say so.', no: 'They said they have not done it.', unknown: 'Not in their résumés; they have not said whether they have it.' }[g.state] });
+  for (const cut of ['kind', 'seniority', 'workplace'] as const) for (const g of groupsOf(I.rows, cut).filter((x) => x.key && x.n >= 3).slice(0, 6)) out.push({ kind: g.beside ? 'pattern' : 'fact', part: `by ${cut}`, text: `${g.label}: ${g.n} sent, ${g.answered} answered, ${g.interviews} with an interview, ${g.rejected} turned down.`, from: g.beside ? `${g.beside === 'better' ? 'More' : 'Fewer'} interviews than the rest, with ${ENOUGH} answers on both sides.` : 'No clear difference from the rest, or too few answers to say.' });
+  for (const m of I.missing) out.push({ kind: 'fact', part: 'what is missing', text: m, from: 'Nothing is guessed for these.' });
+  return out.map((x, i) => ({ n: i + 1, ...x }));
+}

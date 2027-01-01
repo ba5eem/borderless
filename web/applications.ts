@@ -50,6 +50,8 @@ export interface ApplicationsOptions {
   publishCompany?: () => ((x: NewEmployer) => Promise<string>) | null;
   /** The posting you pasted for a role (✎ Work on it), for Insights (#416). */
   postingOf?: (key: string) => Promise<string>;
+  /** Your AI key and what it spent, for the guesses Insights can ask for. */
+  ai?: { getKey(): string; addSpend(usd: number): unknown; openKey(): unknown } | null;
 }
 export type Applications = ReturnType<typeof createApplications>;
 
@@ -131,7 +133,7 @@ export function pendingAsks(T: Partial<TrackerData>, now = Date.now()) {
     .sort((a, b) => b.askAt!.localeCompare(a.askAt!));
 }
 
-export function createApplications({ tracker, companyName = (id) => id, selectCompany = () => {}, openPosting = null, openView = null, docs = null, openWork = null, openPrep = null, openCover = null, goals = null, companies = () => [], publishCompany = () => null, postingOf = async () => '' }: ApplicationsOptions) {
+export function createApplications({ tracker, companyName = (id) => id, selectCompany = () => {}, openPosting = null, openView = null, docs = null, openWork = null, openPrep = null, openCover = null, goals = null, companies = () => [], publishCompany = () => null, postingOf = async () => '', ai = null }: ApplicationsOptions) {
   const Q: { tab: string; showClosed: boolean; drawn: boolean; record: { kind: string | null; more: boolean } } = { tab: 'saved', showClosed: true, drawn: false, record: { kind: null, more: false } };
   let A: { remindedDay: Day | null; sort?: string } = { remindedDay: null };
   let undo: { key: string; snapshot: JobRecord; title: string } | null = null; // { key, snapshot, title } after "Yes, I applied" from the note
@@ -160,7 +162,7 @@ export function createApplications({ tracker, companyName = (id) => id, selectCo
     if (!insightState) {
       insightState = 'loading';
       Promise.all([import('./insight-ui.ts'), kept(), import('./career.ts')]).then(([ui, st, { career }]) => {
-        insight = ui.createInsightView({ tracker, docs: docs!, career, store: st.insightStore, redraw: insightTab, addApplication: () => addForm(), importCsv: () => importer.open(),
+        insight = ui.createInsightView({ tracker, docs: docs!, career, store: st.insightStore, getKey: () => ai?.getKey() ?? '', addSpend: (usd) => ai?.addSpend(usd), openKey: () => ai?.openKey(), redraw: insightTab, addApplication: () => addForm(), importCsv: () => importer.open(),
           capture: st.createCapture(st.insightStore, { pasted: postingOf, posting: st.postingText }) });
         insightState = '';
       }, () => { insightState = 'failed'; }).finally(insightTab);

@@ -3,9 +3,9 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { asksOf, breakOf, compare, confidenceOf, funnelOf, gapsOf, groupsOf, insights, missingOf, recommend, rowsOf, timingOf, MIN_SAY } from '../../web/insight.ts';
+import { asksOf, breakOf, compare, confidenceOf, funnelOf, gapsOf, groupsOf, insights, missingOf, recommend, rowsOf, statementsOf, timingOf, MIN_SAY } from '../../web/insight.ts';
 import { dayOf, fieldOf, parseCsv, readCsv, sameKey, statusOf, CSV_SAMPLE } from '../../web/apps-csv.ts';
-import { cleanExperiments, cleanSnapshots, createInsightStore, MAX_SNAPSHOT } from '../../web/insight-store.ts';
+import { cleanExperiments, cleanIdeas, cleanSnapshots, createInsightStore, MAX_SNAPSHOT } from '../../web/insight-store.ts';
 import { cleanAbout, createTracker, eventLabel, milestones } from '../../web/tracker.ts';
 import { applications, summarize } from '../../web/stats.ts';
 import { timelineModel } from '../../web/timeline.ts';
@@ -264,4 +264,27 @@ test('posting texts and experiments are kept here, cleaned when read, and travel
   assert.deepEqual([m.kv.snapshots.a.text, m.kv.snapshots.b.text, Object.keys(m.kv.experiments), m.conflicts.snapshots], ['mine', 'b', ['x'], 1]);
   assert.deepEqual(['snapshots', 'experiments'].map((k) => dataSummary({ kv: file }).find(([x]) => x === k)![2]), [2, 1]);
   assert.equal(validateBackup({ format: 'borderless-backup', version: 2, kv: { snapshots: 'no' } }).ok, false);
+});
+
+test('what an AI is given: the page’s counts and patterns, numbered, and nothing that names an employer or quotes you', async () => {
+  const { T, postings } = world([...many(12, (i) => ({ co: `Secret Co ${i}`, out: 'rejected' as const, back: day(i + 1), text: K8S, over: { about: { feedback: 'Private words from them.' }, note: 'My private note' } })), ...many(2, { co: 'Hidden Ltd', out: 'rejected:region' as const })]);
+  const I = insights({ T, postings, docs: [doc('Node.js')], career: career(), now: NOW }), S = statementsOf(I), all = JSON.stringify(S);
+  assert.deepEqual(S.map((x) => x.n), S.map((_, i) => i + 1));
+  assert.ok(S.every((x) => (x.kind === 'fact' || x.kind === 'pattern') && x.text && x.from && x.part));
+  assert.match(S[0].text, /^14 applications: 0 waiting, 0 with no reply, 14 turned down/);
+  assert.ok(S.some((x) => /^Kubernetes: asked for in 12 of 12 postings read/.test(x.text)) && S.some((x) => x.text === 'Region not allowed: 2.') && S.some((x) => /often ask for Kubernetes/.test(x.text)));
+  assert.doesNotMatch(all, /Secret Co|Hidden Ltd|Private words|My private note|authorized to work in the United States/);
+  // Below MIN_SAY there is nothing to send: a guess from less would be made up.
+  assert.deepEqual(statementsOf(insights({ ...world(many(MIN_SAY - 1, { out: 'rejected' as const, text: K8S })), docs: [], career: career(), now: NOW })), []);
+
+  // The guesses are kept with what they rest on, cleaned when read, and removed when you say.
+  let kv: Record<string, unknown> = {};
+  const db = { get: async (_: string, k: string) => kv[k], update: async (_: string, k: string, fn: (was: unknown) => unknown) => { kv[k] = fn(kv[k]); } } as unknown as Parameters<typeof createInsightStore>[0];
+  const store = createInsightStore(db);
+  await store.setIdeas([{ kind: 'gap', text: 'It may be Kubernetes.', based_on: [S[0].text], test: 'Send five without it.' }]);
+  assert.deepEqual([store.ideas!.list.length, store.ideas!.list[0].based_on], [1, [S[0].text]]);
+  await store.setIdeas(null);
+  assert.equal(store.ideas, null);
+  assert.deepEqual(cleanIdeas({ at: 1, list: [{ kind: 'odd', text: 'x', based_on: [1] }, { text: '', based_on: [] }, 5] }), { at: '1', list: [{ kind: 'opportunity', text: 'x', based_on: ['1'], test: '' }] });
+  assert.equal(cleanIdeas({ list: 'no' }), null);
 });
