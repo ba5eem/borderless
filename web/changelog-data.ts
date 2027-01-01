@@ -8,13 +8,22 @@ export type Kind = keyof typeof KINDS;
 export interface Release { version: string; date: string; title: string; items: [kind: Kind, text: string][] }
 
 export const CHANGES: Release[] = [
-  { version: '1.13.0', date: '2027-01-01', title: 'Quick apply: applications made ready, sent by you', items: [
+  { version: '1.14.0', date: '2027-01-01', title: 'Quick apply: applications made ready, sent by you', items: [
     ['new', '⚡ Quick apply, a tab in Applications: the roles you saved are made ready for their application forms, several at once. You read each one, approve it, and send it on the employer’s page.'],
     ['new', 'Your details for application forms, typed once: name, email, phone, links, where you may work, notice period. They stay in this browser, and are in your backup file.'],
     ['new', 'For roles on Greenhouse and Lever, every question of the form is shown before you open it, with what Borderless can already put in. Each value says where it came from: yours, written here, suggested, or needing you.'],
     ['new', 'Nothing is answered for you. What is not known is asked, a question about your right to work waits for your own yes, and voluntary questions about who you are are left for the employer’s page.'],
     ['new', 'Four lists say what each application needs: ready to send, needs your input, finish on the employer’s page, or cannot be prepared here. A role you already applied to is said to be so before you send it twice.'],
     ['new', 'An answer you approved is offered again where another form asks the same question. “I sent it” marks the role applied with the résumé and letter that went with it, and each application keeps a dated list of what happened.'],
+  ] },
+  { version: '1.13.0', date: '2027-01-01', title: 'What your applications say together', items: [
+    ['new', 'Insights, a new tab in Applications: how many you sent and what came back, where they seem to stop, when the rejections came, and what the postings asked for beside what your résumés show. It says something also when every answer so far was a no.'],
+    ['new', 'What to look at first: each recommendation shows what it rests on, how many applications are behind it, how sure it is, why it might matter and what to try. Each line is marked as a fact, a pattern, a possible explanation, or something an employer told you. Nobody here knows why an employer said no, and the page never says it does.'],
+    ['new', 'With your own AI key, Insights can ask the AI what it makes of the page. It gets the counts and patterns only, never an employer’s name, a posting or your files, and only when you press the button. What it says is shown as a guess, with what it rests on and a way to test it.'],
+    ['new', 'Experiments: change one thing, such as the résumé you send or the kind of job, and see your applications before and after side by side. Nothing is said about which did better until each side has 8 answers.'],
+    ['new', 'Import a file: bring in the jobs you applied to before from a spreadsheet saved as CSV. It is read in your browser and shown first; a day or a status it cannot read is kept as not known, and says so.'],
+    ['new', 'More about an application: its location, level, where you applied, which interview it was, the screening questions, the posting’s text, and what the employer said. “Withdrawn” is now one of the things that can come back.'],
+    ['better', 'The words of a posting are kept in your browser when you apply, so what it asked for can still be read after it closes. They are in ⇅ Your data with everything else.'],
   ] },
   { version: '1.12.0', date: '2027-01-01', title: 'A next step when you are stuck', items: [
     ['new', 'Borderless notices when a search gets stuck and offers one small step, in the bar at the top: many roles read and none applied to, one role you keep coming back to, a résumé you edit again and again, or an application you started and left. At most twice a day, never in quiet mode, and “Why this?” says what was counted.'],

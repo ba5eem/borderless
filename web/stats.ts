@@ -44,7 +44,8 @@ export function applications(T: Partial<TrackerData>): StatApplication[] {
     for (const o of g.slice(1)) { const x = milestones(o); for (const k of ['interview', 'offer', 'rejected', 'replied'] as const) m[k] ||= x[k]; }
     if (m.replied) m.noReply = false;
     if (m.interview) m.outside = false;
-    m.waiting = !m.replied && !m.noReply;
+    m.withdrawn = g.some((x) => milestones(x).withdrawn) && !m.offer;
+    m.waiting = !m.replied && !m.noReply && !m.withdrawn;
     out.push({ r, m, prepMs: Math.max(...g.map((x) => x.prepMs ?? 0)), keys: g.map((x) => x.key) });
   }
   return out;

@@ -31,7 +31,7 @@
 import * as store from './store.ts';
 import { cleanSourceName, pruneExpiredJobs } from './sources.ts';
 import { newId } from './browser-safe.ts';
-import type { ApplyLimit, CompanyLinks, Day, IsoTime, Job, JobEvent, JobRecord, OpenKind, Outcome, OutcomePick, RejectWhy, Reported, TrackerData, Usage } from './types.ts';
+import type { AppAbout, ApplyLimit, CompanyLinks, Day, IsoTime, Job, JobEvent, JobRecord, OpenKind, Outcome, OutcomePick, RejectWhy, Reported, Seniority, TrackerData, Usage } from './types.ts';
 
 /** A tracker as saved data may hold it: any part may be missing. */
 type SomeData = Partial<TrackerData>;
@@ -81,6 +81,7 @@ export const OUTCOMES: [Outcome | '', string][] = [
   ['rejected', 'Not a fit'],
   ['interview', 'Interview'],
   ['offer', 'Offer'],
+  ['withdrawn', 'Withdrawn'],
 ];
 export const OUTCOME_LABEL: Record<string, string> = Object.fromEntries(OUTCOMES.filter(([k]) => k));
 /** A no that came with a reason (#407), often at once. */
@@ -112,7 +113,7 @@ export const DECISIONS: Record<string, [label: string, category: string]> = {
   unsure: ['Not sure yet', 'Pending'],
 };
 
-export const OUTCOME_TYPES: string[] = ['no_reply', 'rejected', 'interview', 'offer'];
+export const OUTCOME_TYPES: string[] = ['no_reply', 'rejected', 'interview', 'offer', 'withdrawn'];
 const REPLY_TYPES = new Set<string>(['rejected', 'interview', 'offer']);
 
 /** A record's events: its own, or mapped from the fields kept before events (no dates made up). */
@@ -132,7 +133,7 @@ export const rejectWhy = (events: JobEvent[]): RejectWhy | undefined => { const 
 /** The current status as the menu has it: the outcome, with the reason of a no. */
 export const outcomePick = (events: JobEvent[]): OutcomePick => { const why = rejectWhy(events); return why ? `rejected:${why}` : currentOutcome(events); };
 /** An event in words; a no says its reason. `words`: for the types that are not outcomes. */
-export const eventLabel = (e: Pick<JobEvent, 'type' | 'why'>, words: Record<string, string> = {}): string => (e.type === 'rejected' && WHY_LABEL[e.why ?? '']) || (words[e.type] ?? OUTCOME_LABEL[e.type] ?? e.type);
+export const eventLabel = (e: Pick<JobEvent, 'type' | 'why' | 'stage'>, words: Record<string, string> = {}): string => (e.type === 'rejected' && WHY_LABEL[e.why ?? '']) || `${words[e.type] ?? OUTCOME_LABEL[e.type] ?? e.type}${e.type === 'interview' && e.stage ? `: ${e.stage}` : ''}`;
 /** The current outcome in words, or '' while waiting. */
 export const outcomeText = (events: JobEvent[]): string => { const e = lastOutcome(events); return e ? eventLabel(e) : ''; };
 /** What an application reached, each counted once however often it was edited. */
@@ -141,6 +142,8 @@ export function milestones(r: Partial<JobRecord> | null | undefined) {
   return {
     submitted: !!r?.appliedAt, interview: types.has('interview') || types.has('offer'), offer: types.has('offer'), rejected: types.has('rejected'),
     replied: ev.some((e) => REPLY_TYPES.has(e.type)), noReply: cur === 'no_reply', waiting: !cur, current: cur,
+    /** You took it back (#416): not waiting, and not an answer. */
+    withdrawn: cur === 'withdrawn',
     /** Turned down for something that is not about you: where you live, a permit, a role that closed. */
     outside: OUTSIDE.has(rejectWhy(ev)) && !types.has('interview') && !types.has('offer'),
   };
@@ -155,7 +158,7 @@ export function withOutcome(events: JobEvent[], pick: OutcomePick, at: IsoTime |
   const ev = events.slice();
   const back = outcome ? ev.map((e) => e.type).lastIndexOf(outcome) : -1;
   if (!outcome) return ev.filter((e) => !OUTCOME_TYPES.includes(e.type));
-  if (back >= 0) { ev[back] = { type: ev[back].type, at: ev[back].at, ...(why ? { why } : {}) }; return ev.filter((e, i) => i <= back || !OUTCOME_TYPES.includes(e.type)); }
+  if (back >= 0) { ev[back] = { type: ev[back].type, at: ev[back].at, ...(why ? { why } : {}), ...(ev[back].stage ? { stage: ev[back].stage } : {}) }; return ev.filter((e, i) => i <= back || !OUTCOME_TYPES.includes(e.type)); }
   ev.push({ type: outcome, at, ...(why ? { why } : {}) });
   return ev;
 }
@@ -281,7 +284,25 @@ export function fixApplyMarks(T: SomeData): boolean {
 }
 
 /** An application typed in by hand (saveManual). */
-export interface ManualApplication { title: string; companyName: string; company?: string | null; url?: string | null; appliedOn?: Day | null; outcome?: OutcomePick; outcomeOn?: Day | null; note?: string | null }
+export interface ManualApplication {
+  title: string; companyName: string; company?: string | null; url?: string | null; appliedOn?: Day | null; outcome?: OutcomePick; outcomeOn?: Day | null; note?: string | null;
+  /** More of what is known (#416). Left out, what the record has stays; '' clears it. */
+  location?: string | null; workplace?: string | null; seniority?: Seniority | '' | null; feedback?: string | null; screening?: string | null; via?: string | null;
+  /** Which round an interview was, when the outcome is one. */
+  stage?: string | null;
+  /** It comes from a file you imported. */
+  imported?: boolean;
+}
+const SENIORITIES = new Set<string>(['intern', 'junior', 'mid', 'senior', 'staff', 'principal', 'lead', 'manager', 'director', 'vp']);
+const WORKPLACES = new Set<string>(['remote', 'hybrid', 'onsite']);
+/** What is kept of `about`: short text, a seniority the app knows, and nothing empty. Pure. */
+export function cleanAbout(x: Partial<Record<keyof AppAbout, unknown>> | null | undefined): AppAbout | undefined {
+  const text = (v: unknown, n: number) => String(v ?? '').trim().slice(0, n), out: AppAbout = {};
+  if (SENIORITIES.has(String(x?.seniority))) out.seniority = x!.seniority as Seniority;
+  for (const [k, n] of [['feedback', 4000], ['screening', 4000], ['via', 80]] as const) { const t = k === 'via' ? text(x?.[k], n).replace(/\s+/g, ' ') : text(x?.[k], n); if (t) out[k] = t; }
+  if (typeof x?.imported === 'string' && x.imported) out.imported = x.imported;
+  return Object.keys(out).length ? out : undefined;
+}
 export type Tracker = ReturnType<typeof createTracker>;
 
 export function createTracker() {
@@ -312,7 +333,13 @@ export function createTracker() {
     writing = true;
     queueMicrotask(() => { writing = false; flush(); });
   };
-  const changed = () => { saveNow(); for (const fn of listeners) fn(); };
+  let held = 0, pending = false;
+  const changed = () => { if (held) { pending = true; return; } saveNow(); for (const fn of listeners) fn(); };
+  /** Many changes as one: saved and told once, at the end (a file of applications, #416). */
+  function batch<X>(fn: () => X): X {
+    held++;
+    try { return fn(); } finally { if (!--held && pending) { pending = false; changed(); } }
+  }
   /** Reads back what another tab saved, if it is newer. A change of ours not saved yet goes first. */
   async function reread() {
     if (saveTimer) await flush();
@@ -436,8 +463,22 @@ export function createTracker() {
     mirror(r);
     const note = String(f.note ?? '').slice(0, 4000);
     if (note.trim()) r.note = note; else delete r.note;
+    if (f.location !== undefined) { const l = text(f.location, 160); if (l) r.location = l; else delete r.location; }
+    if (f.workplace !== undefined) { if (WORKPLACES.has(String(f.workplace))) r.workplace = f.workplace; else delete r.workplace; }
+    const about = cleanAbout({ ...r.about, ...Object.fromEntries((['seniority', 'feedback', 'screening', 'via'] as const).filter((k) => f[k] !== undefined).map((k) => [k, f[k]])), ...(f.imported && !old ? { imported: new Date().toISOString() } : {}) });
+    if (about) r.about = about; else delete r.about;
+    const stage = text(f.stage, 80), talk = r.events.findLast((e) => e.type === 'interview');
+    if (f.stage !== undefined && talk) { if (stage) talk.stage = stage; else delete talk.stage; }
     changed();
     return r.key;
+  }
+  /** What the employer said, the screening questions, the level: on any application, yours to correct (#416). '' clears one. */
+  function setAbout(key: string, patch: Partial<Record<keyof AppAbout, string | null>>) {
+    const r = T.jobs[key];
+    if (!r) return;
+    const about = cleanAbout({ ...r.about, ...patch });
+    if (about) r.about = about; else delete r.about;
+    changed();
   }
   /** The applications you entered for an employer, by its name. */
   const manualAt = (name: string) => Object.values(T.jobs).filter((r) => r.source === MANUAL && normTitle(r.companyName) === normTitle(name));
@@ -665,7 +706,7 @@ export function createTracker() {
   }
 
   return {
-    load, open, prep, setApplied, saveManual, setCompany, removeManual, setOutcome, removeEvent, settleApplyFix, reviewApplyFix, setReported, setHidden, setAway, setLimit, get, isHidden, isApplied, prepMs, forCompany, touch,
+    load, open, prep, setApplied, saveManual, setAbout, batch, setCompany, removeManual, setOutcome, removeEvent, settleApplyFix, reviewApplyFix, setReported, setHidden, setAway, setLimit, get, isHidden, isApplied, prepMs, forCompany, touch,
     setSaved, setNote, setDocs, forgetDoc, setFollowUp, followedUp, clearAsk, setDecision, restore, reread, flush, use, searched, viewCompany,
     onChange: (fn: () => void) => { listeners.add(fn); return () => listeners.delete(fn); },
     get data() { return T; },
