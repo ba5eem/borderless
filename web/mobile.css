@@ -363,8 +363,8 @@ textarea.note { width: 100%; min-height: 64px; margin-top: 8px; background: var(
 .ab { white-space: nowrap; }
 @media (max-width: 359px) { .acts .wide { display: none; } }
 
-/* ---------- five areas (#147, #149) ---------- */
-.tabbar { grid-template-columns: repeat(5, 1fr); }
+/* ---------- six areas (#147, #149, #398) ---------- */
+.tabbar { grid-template-columns: repeat(6, auto); } /* by the width of the words, so all six fit at 320px */
 .tabbar button { font: 500 10.5px/1.1 'Archivo', sans-serif; letter-spacing: 0; text-transform: none; padding: 0 2px; }
 .tabbar .tl { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 359px) { .tabbar button { font-size: 9.5px; } .brand { font-size: 17px; } .brand + .cnt { display: none; } }
@@ -389,7 +389,7 @@ textarea.note { width: 100%; min-height: 64px; margin-top: 8px; background: var(
 .tabbar { --tab: 49px; height: calc(49px + var(--sab)); background: color-mix(in srgb, var(--bar) 94%, transparent);
   -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px); border-top: .5px solid var(--line2); }
 .tabbar button { gap: 3px; justify-content: flex-start; padding-top: 6px; color: var(--mut);
-  font: 500 10px/1.1 -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Archivo', sans-serif; letter-spacing: .1px; text-transform: none; }
+  font: 500 10px/1.1 -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Archivo', sans-serif; letter-spacing: -.1px; padding-inline: 0; text-transform: none; }
 .tabbar button svg.i { width: 24px; height: 24px; }
 .tabbar button[aria-current=page] { color: var(--blue); background: none; }
 .tabbar button[aria-current=page]::before { content: none; }

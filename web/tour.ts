@@ -393,7 +393,7 @@ function buildSteps(ctx: TourContext): Step[] {
     },
     {
       title: 'Make it yours',
-      // Layout, Theme, Settings and Help are in the ☰ More menu since the five areas (#147).
+      // Layout, Theme, Settings and Help are in the ☰ More menu since the areas (#147).
       target: () => $('.navmenu > summary') ?? $('.viewbar .layout-btn'),
       need: () => !!($('.navmenu > summary') ?? $('.viewbar .layout-btn')),
       body: () => [p(b('▦ Layout'), ' (in ', b('☰ More'), ') hides the parts you don’t use, reorders them, resizes the charts and the side panel, and saves the arrangement as named views. Drag the side panel’s edge to resize it too.')],

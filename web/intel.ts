@@ -39,7 +39,7 @@ export const INTEL_VIEWS: [key: IntelView, name: string, tip: string][] = [
   ['trends', 'Trends', 'Openings, reopenings and closures month by month, with coverage'],
   ['skills', 'Skills', 'Titles, skills and certifications that keep coming up in your watched employers’ postings'],
   ['platforms', 'Hiring systems', 'The system each employer takes applications through, and what is known about it'],
-  ['profile', 'Career profile', 'Your skills, and what your own applications say so far: strengths, gaps, opportunities and how you apply'],
+  ['profile', 'Career profile', 'How your résumés and LinkedIn come across, your skills, and what your own applications say so far: strengths, gaps, opportunities and how you apply'],
 ];
 
 /**

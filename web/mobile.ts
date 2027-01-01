@@ -1,5 +1,5 @@
-// Borderless Pulse on phones and small tablets (≤ 820px): the five areas of the desktop (nav.ts,
-// #147, #149) as tabs (Discover, Watchlist, Opportunities, Applications, Intelligence) and a
+// Borderless Pulse on phones and small tablets (≤ 820px): the six areas of the desktop (nav.ts,
+// #147, #149) as tabs (Discover, Watchlist, Opportunities, Applications, Career, Intelligence) and a
 // full-screen company profile. Discover opens on the employer list, the charts folded above it. It is a different layout over the same state
 // as the desktop page: app.ts hands over its companies, filters, watchlist and details, and the
 // Claude layer (ai-ui.ts) and owner tools (admin.ts) are the same objects the desktop uses.
@@ -106,7 +106,7 @@ const FLAGS: Record<string, string> = {
 const PLATFORM: Record<string, string> = { greenhouse: 'Greenhouse', lever: 'Lever', ashby: 'Ashby', workable: 'Workable', recruitee: 'Recruitee', smartrecruiters: 'SmartRecruiters', breezy: 'Breezy', teamtailor: 'Teamtailor', workday: 'Workday', rippling: 'Rippling', bamboohr: 'BambooHR', pinpoint: 'Pinpoint', gem: 'Gem', homerun: 'Homerun' };
 const CAT_LABEL: Record<string, string> = Object.fromEntries(CATEGORIES.map((c) => [c.key, c.label]));
 const TABS = AREAS.map(([k, t]): [Area, string] => [k, t]);
-const TAB_ICON: Record<Area, IconName> = { discover: 'matrix', watchlist: 'star', opportunities: 'matches', applications: 'apps', intelligence: 'pulse' };
+const TAB_ICON: Record<Area, IconName> = { discover: 'matrix', watchlist: 'star', opportunities: 'matches', applications: 'apps', career: 'person', intelligence: 'pulse' };
 const bucket = (n: number) => (n <= 0 ? 0 : n === 1 ? 1 : n === 2 ? 2 : n <= 4 ? 3 : n <= 8 ? 4 : n <= 16 ? 5 : n <= 32 ? 6 : n <= 64 ? 7 : 8);
 const put = (el: Element, ...kids: Kid[]) => el.replaceChildren(...(kids as unknown[]).flat(Infinity).filter((k) => k !== null && k !== undefined && k !== false) as (Node | string)[]);
 const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
@@ -115,6 +115,7 @@ const monLabel = (ym: string) => `${MON[+ym.slice(5, 7) - 1]} ${ym.slice(0, 4)}`
 // ---------- line icons (one 24px grid, 1.5 stroke) ----------
 const ICON = {
   pulse: 'M3 12h4l2.5-6 4 12 2.5-6H21',
+  person: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.5 20.5c.6-4 3.6-6 7.5-6s6.9 2 7.5 6',
   matrix: 'M4 4h16v16H4zM4 9.33h16M4 14.66h16M9.33 4v16M14.66 4v16',
   matches: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 12h.01',
   star: 'M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z',
@@ -628,7 +629,14 @@ export async function startMobile(ctx: MobileContext) {
   function intelView(): View {
     return h('div', { class: 'view' }, h('header', { class: 'bar' }, h('div', { class: 'row' }, h('h1', { class: 'ttl' }, 'Intelligence'), h('span', { class: 'grow' }),
       h('span', { class: 'asof' }, fmtDay(P().asOf)))),
-    ctx.intel ? ctx.intel.mobile({ tabs: ['compare', 'trends', 'skills', 'platforms', 'profile'], tab: U.intel as IntelView, onTab: (k) => { U.intel = k; prefs.pick.intelligence = k; savePrefs(prefs); } }) : null);
+    ctx.intel ? ctx.intel.mobile({ tabs: ['compare', 'trends', 'skills', 'platforms'], tab: U.intel as IntelView, onTab: (k) => { U.intel = k; prefs.pick.intelligence = k; savePrefs(prefs); } }) : null);
+  }
+
+  /** Your career profile (#398): the same page as on the desktop. */
+  function careerView(): View {
+    return h('div', { class: 'view' }, h('header', { class: 'bar' }, h('div', { class: 'row' }, h('h1', { class: 'ttl' }, 'Career'), h('span', { class: 'grow' }),
+      ctx.docs ? h('button', { class: 'lk', type: 'button', onclick: () => ctx.docs!.open() }, 'Résumés') : null)),
+    ctx.intel ? ctx.intel.mobile({ tabs: ['profile'] }) : null);
   }
 
   // ---------- COMPANY PROFILE ----------
@@ -883,7 +891,7 @@ export async function startMobile(ctx: MobileContext) {
   }
   function render(animate = true) {
     cur?.cleanup?.();
-    cur = { discover: discoverView, watchlist: watchView, opportunities: oppView, applications: appsView, intelligence: intelView }[U.tab]();
+    cur = { discover: discoverView, watchlist: watchView, opportunities: oppView, applications: appsView, career: careerView, intelligence: intelView }[U.tab]();
     if (!animate) cur.style.animation = 'none';
     shell.replaceChildren(cur);
     drawTabs();

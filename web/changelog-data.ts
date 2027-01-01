@@ -8,6 +8,14 @@ export type Kind = keyof typeof KINDS;
 export interface Release { version: string; date: string; title: string; items: [kind: Kind, text: string][] }
 
 export const CHANGES: Release[] = [
+  { version: '1.9.0', date: '2027-01-01', title: 'How your words come across', items: [
+    ['new', 'A DISC reading of your résumés: how much the words speak of dominance, influence, steadiness and conscientiousness, and of 13 traits such as leadership and analytical thinking. Press a trait to see the lines behind it. With too few lines it says so instead of guessing.'],
+    ['new', 'Read your LinkedIn profile the same way. Give it the data export LinkedIn sends you, the PDF of your profile, or the text. Borderless never goes to LinkedIn itself.'],
+    ['new', 'Put a résumé beside LinkedIn, or beside an older version, and see what changed. Every reading is kept in your browser until you delete it, and you can read as often as you like.'],
+    ['new', 'The reading is free and needs no key. With an AI key, ✦ AI can look for the lines instead, also in other languages. It shows what it sends and about what it costs first, and a quote that is not in your text is left out.'],
+    ['better', 'Career is now an area of its own, one press from anywhere, on the computer and on the phone. Career profile has moved there from Intelligence, with a short summary on top.'],
+    ['fixed', 'On a phone, the bars under “What your postings keep asking for” in Career profile show their color again.'],
+  ] },
   { version: '1.8.1', date: '2027-01-01', title: 'You are asked first, and it all loads faster', items: [
     ['better', 'No paid AI run starts when you open the page. You see the cost first, and can turn on small automatic runs in ✦ AI settings. When the price of a model is not known, Borderless says so and always asks.'],
     ['better', 'Customize résumé first shows which résumés it sends, to which AI service and for about how much. Nothing goes until you press the button.'],
