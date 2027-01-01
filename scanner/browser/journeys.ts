@@ -978,7 +978,7 @@ const JORDAN = {
 };
 const JORDAN_TEXT = 'Jordan Sample\nBackend Engineer\njordan@samplemail.org, +1 415 555 2671, Lisbon, Portugal\nI build APIs with Node.js and PostgreSQL.\nUmbrella Health, Remote. Backend Engineer. Mar 2021 - Present\nBuilt a Node.js and PostgreSQL billing API, 2 million invoices a month. Cut React dashboard load time by 45%.\nAcme Tools, Lisbon. Web Developer. Jun 2017 - Feb 2021\nREST APIs in JavaScript for 1,200 shops.\nSkills: JavaScript, SQL, Node.js, React, PostgreSQL\nBSc Computer Science, University of Lisbon, 2017';
 
-journey('Customize résumé: one press, up to three scored rounds, as Word or PDF; nothing made up gets through (#288)', async () => {
+journey('Customize résumé: says what goes where first, then up to three scored rounds, as Word or PDF; nothing made up gets through (#288)', async () => {
   const doc = { id: 'd1', name: 'General', kind: 'resume', type: 'text/plain', size: 0, text: JORDAN_TEXT, textFrom: 'typed', addedAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z' };
   const { page, context, problems } = await app({ kv: { ...RETURNING, documents: { d1: doc,
     // One résumé for each job applied to: a text one, the same text again, a PDF not read yet, one turned off.
@@ -1004,8 +1004,21 @@ journey('Customize résumé: one press, up to three scored rounds, as Word or PD
   const d = page.getByRole('dialog', { name: 'Customize résumé' });
   const paste = d.getByRole('textbox', { name: 'The job description' });
   const ready = d.getByText('Your résumé is ready.');
-  await ready.or(paste).first().waitFor();
-  if (await paste.isVisible()) { await paste.fill('Requirements\n- 5+ years with Node.js and PostgreSQL\n- React\nNice to have\n- Kubernetes'); await d.getByRole('button', { name: 'Customize my résumé' }).click(); }
+  await paste.waitFor();
+  await paste.fill('Requirements\n- 5+ years with Node.js and PostgreSQL\n- React\nNice to have\n- Kubernetes');
+  // First which résumés go, to whom and about what it costs; nothing is sent until the button (#377).
+  const sends = d.getByRole('group', { name: 'What is sent' });
+  await sends.getByText(/^Sent to Anthropic with your own key: General, Telnet Co\. With the posting\./).waitFor();
+  await sends.getByText(/to be read first: Acme\.pdf/).waitFor();
+  await sends.getByText(/A rough estimate: \$0\.\d\d for one round, \$0\.\d\d if it takes all three/).waitFor();
+  await d.getByRole('checkbox', { name: 'Telnet Co' }).click();
+  await sends.getByText(/your own key: General, Copy\. |your own key: General\. /).waitFor();
+  await d.getByRole('checkbox', { name: 'Telnet Co' }).click();
+  await sends.getByText(/your own key: General, Telnet Co\. /).waitFor();
+  await accessible(page, 'Customize résumé, before');
+  if (shots) await page.screenshot({ path: path.join(shots, 'customize-before.png') });
+  assert.deepEqual([asked.length, read.length], [0, 0], 'nothing sent yet');
+  await d.getByRole('button', { name: 'Customize my résumé' }).click();
   await ready.waitFor({ timeout: 30_000 });
   assert.ok(asked.length >= 2 && asked.length <= 3, `${asked.length} rounds`);
   assert.equal(asked[0].model, 'claude-sonnet-5-5');
@@ -1019,7 +1032,7 @@ journey('Customize résumé: one press, up to three scored rounds, as Word or PD
   assert.match(second.earlier.not_in_resume.join('|'), /Initech/);
   assert.match(second.earlier.not_in_resume.join('|'), /Kubernetes/);
   assert.match(await d.locator('.cz-n').textContent() as string, /^\d+$/);
-  await d.getByText(/Your main résumé scores \d+ for this posting/).waitFor();
+  await d.getByText(/The words of your main résumé score \d+ for this posting/).waitFor();
   assert.doesNotMatch(await d.locator('.paper').textContent() as string, /Initech|Kubernetes/);
   assert.equal(await d.getByText('Check these before you send it.').count(), 0);
   if (shots) await page.screenshot({ path: path.join(shots, 'customize.png') });
@@ -1033,6 +1046,11 @@ journey('Customize résumé: one press, up to three scored rounds, as Word or PD
   const n = asked.length;
   await d.getByRole('button', { name: 'Close' }).click();
   await page.getByRole('button', { name: 'Customize résumé' }).first().click();
+  await ready.or(d.getByText(/^You made one for this role/)).first().waitFor();
+  // Making another one asks again, and can be left.
+  await d.getByRole('button', { name: 'Make a new one' }).click();
+  await sends.waitFor();
+  await d.getByRole('button', { name: 'Back to the one you made' }).click();
   await ready.waitFor();
   assert.equal(asked.length, n);
   assert.ok(!toServer.some((b) => /Jordan|sk-ant/.test(b)), 'the résumé and key stay away from Borderless');
@@ -1073,6 +1091,9 @@ journey('a résumé as its page: what you confirm goes in, a missing year is add
   const n = asked.length;
   if (shots) await page.screenshot({ path: path.join(shots, 'customize-ask.png') });
   await d.getByRole('button', { name: 'Make it again with these' }).click();
+  await d.getByRole('group', { name: 'What is sent' }).getByText(/what you confirmed in your career profile/).waitFor();
+  assert.equal(asked.length, n, 'nothing sent before the button');
+  await d.getByRole('button', { name: 'Customize my résumé' }).click();
   await until(() => asked.length > n, 'another round');
   await ready.waitFor({ timeout: 30_000 });
   const sent = JSON.parse(asked[n].messages[0].content[0].text).resumes.at(-1);
@@ -1363,7 +1384,7 @@ journey('Opportunities: roles you hid can be shown, and hidden again (#316)', as
   await page.getByRole('button', { name: 'Hide', exact: true }).first().click();
   await until(async () => (await count()) === all - 1, 'one fewer');
   const note = page.locator('span', { hasText: 'you hid or reported' }).last();
-  await note.getByRole('button', { name: 'Show them' }).click();
+  await note.getByRole('button', { name: 'Show them', exact: true }).click();
   await until(async () => (await count()) === all, 'shown again');
   await note.getByRole('button', { name: 'Hide them' }).click();
   await until(async () => (await count()) === all - 1, 'hidden again');
@@ -1448,7 +1469,9 @@ journey('another AI service, and asking questions about the page (#303, #304)', 
   const kept = await page.evaluate(async () => JSON.stringify(await (await import('/store.js')).get('kv', 'llm')));
   assert.ok(!kept.includes('sk-openai-test-9876'), 'the key is sealed');
   // @ts-expect-error the page's own module, by its address there
-  assert.ok(!(await page.evaluate(async () => JSON.stringify(await (await import('/store.js')).exportAll()))).includes('gpt-6.2-sol'), 'nothing of it is in a backup');
+  const saved = await page.evaluate(async () => JSON.stringify(await (await import('/store.js')).exportAll())), sealed = JSON.parse(kept).services.openai.sealed;
+  assert.ok(saved.includes('gpt-6.2-sol'), 'the service and its models are in a backup (#395)');
+  assert.ok(sealed && !saved.includes(JSON.stringify(sealed)) && !saved.includes('sk-openai-test-9876') && !saved.includes('"sealed"'), 'its key is not, sealed or readable');
   await s.getByRole('button', { name: 'Close' }).click();
 
   await askBtn.click();
@@ -1737,6 +1760,13 @@ journey('hide an employer and bring it back; an application limit shows before y
   await page.locator('button.area', { hasText: 'Opportunities' }).click();
   await page.locator('.opp-gh').first().waitFor();
   assert.equal(await page.locator('.opp-gh', { hasText: 'Globex' }).count(), 0, 'its roles are out too');
+  // In ✦ Matches as well (#362), with a way to bring it back.
+  await page.getByRole('button', { name: '✦ Matches' }).click();
+  await page.locator('.match').first().waitFor();
+  const inMatches = page.locator('.match', { hasText: 'Globex Anywhere' });
+  assert.equal(await inMatches.count(), 0);
+  await page.getByRole('button', { name: 'Show hidden' }).click();
+  await inMatches.first().getByRole('button', { name: 'Unhide employer' }).waitFor();
   await page.locator('button.area', { hasText: 'Discover' }).click();
   await page.reload();
   await page.locator('tr[data-co]').first().waitFor();
@@ -1745,6 +1775,99 @@ journey('hide an employer and bring it back; an application limit shows before y
   await page.getByRole('button', { name: 'Show Globex Anywhere again' }).click();
   await row.waitFor();
   clean(problems);
+});
+
+journey('roles read from the careers page of an employer you hid are not in Matches either (#362)', async () => {
+  const { page, problems } = await app({ kv: { ...RETURNING, profile: { where: { mode: 'anywhere' } } } });
+  await page.route('**/api/pulse', async (route) => {
+    const r = await route.fetch(), d = await r.json();
+    const c = d.companies.find((x: { id: string }) => x.id === 'pagehouse');
+    c.page = { ...c.page, hash: 'h1' };
+    return route.fulfill({ response: r, json: d });
+  });
+  await page.goto(`${fx.base}/about.html`);
+  await page.evaluate(async () => {
+    // @ts-expect-error the page's own module, by its address there
+    const store = await import('/store.js'), at = '2026-12-14T09:00:00.000Z';
+    const role = (title: string) => ({ title, location: 'Anywhere', team: '', scope: 'worldwide', regions: [], evidence: 'work from anywhere' });
+    await store.put('pages', 'pagehouse:h1', { roles: [role('Editor of Pages')], url: 'https://pagehouse.example/careers', day: '2026-12-14', at });
+  });
+  await page.goto(fx.base);
+  const role = page.locator('.match.page', { hasText: 'Editor of Pages' });
+  const matches = async () => { await page.locator('button.area', { hasText: 'Opportunities' }).click(); await page.getByRole('button', { name: '✦ Matches' }).click(); };
+  await matches();
+  await role.waitFor();
+  await page.evaluate(async () => {
+    // @ts-expect-error the page's own module, by its address there
+    const store = await import('/store.js');
+    await store.update('kv', 'tracker', (t: object | undefined) => ({ jobs: {}, opens: [], browse: {}, ...t, away: { pagehouse: { at: '2026-12-14' } } }));
+  });
+  await page.reload();
+  await matches();
+  await page.locator('.match').first().waitFor();
+  assert.equal(await role.count(), 0);
+  await page.getByText(/1 role you hid or reported, hidden\./).waitFor();
+  await page.getByRole('button', { name: 'Show them', exact: true }).click();
+  await role.waitFor();
+  clean(problems);
+});
+
+journey('Customize résumé with a model on your own computer: it says nothing is sent away, and costs nothing (#377)', async () => {
+  const documents = { a: { id: 'a', kind: 'resume', name: 'General', text: 'Jordan Example\nBackend Engineer\nBuilt the claims dashboard with Node.js and PostgreSQL.', usedFor: [], updatedAt: '2026-12-10T09:00:00.000Z', addedAt: '2026-12-10T09:00:00.000Z' } };
+  const { page, problems } = await app({ kv: { ...RETURNING, documents, llm: { provider: 'ollama', services: { ollama: { fast: 'llama3', strong: 'llama3' } } } } });
+  await page.locator('tr[data-co="globex"] .rn').click();
+  await aside(page).getByRole('button', { name: 'Customize résumé' }).first().click();
+  const d = page.getByRole('dialog', { name: 'Customize résumé' }), sends = d.getByRole('group', { name: 'What is sent' });
+  await sends.getByText(/reads these on your own computer: General\./).waitFor();
+  await sends.getByText(/It costs nothing: the model runs on your computer\./).waitFor();
+  assert.doesNotMatch(await d.innerText(), /Anthropic|Claude|Sonnet|with your own key/);
+  clean(problems);
+});
+
+journey('phone: the roles of an employer you hid are not in Matches (#362)', async () => {
+  const { page, problems } = await app({ kv: { ...RETURNING, profile: { where: { mode: 'anywhere' } }, tracker: { jobs: {}, opens: [], browse: {}, away: { globex: { at: '2026-12-10' } } } }, width: 390, height: 844 });
+  // Initrode's board is also Globex's here: a role of both goes when you hide either one.
+  await page.route('**/api/open', async (route) => {
+    const r = await route.fetch(), d = await r.json();
+    for (const ids of Object.values(d.boards) as string[][]) if (ids.includes('initrode')) ids.push('globex');
+    return route.fulfill({ response: r, json: d });
+  });
+  await page.reload();
+  await page.locator('.tabbar [data-area=opportunities]').click();
+  await page.getByRole('button', { name: '✦ Matches' }).click();
+  const cards = page.locator('article.job'), counted = async () => Number((await page.locator('.big strong').first().innerText()).replace(/\D/g, ''));
+  await cards.first().waitFor();
+  const without = await counted();
+  await page.locator('.view select').first().selectOption('company'); // by employer: Globex, then Initrode, then Northwind
+  await until(async () => (await cards.count()) > 0 && !/Globex|Initrode/.test((await cards.allInnerTexts()).join(' ')), 'neither is listed');
+  await page.getByRole('button', { name: 'Show hidden' }).click();
+  await cards.filter({ hasText: /Globex Anywhere|Initrode Labs/ }).first().getByRole('button', { name: 'Unhide employer' }).waitFor();
+  assert.ok(await counted() > without);
+  clean(problems);
+});
+
+journey('the first company is chosen from your own stack; a store that never answers does not keep the page blank (#394)', async () => {
+  const { page, problems } = await app({ kv: { ...RETURNING, profile: { stack: ['cobol'] } } });
+  // Sorted by how well the stack fits, kept from last time: one small employer fits, the largest does not.
+  await page.route('**/api/pulse', async (route) => {
+    const r = await route.fetch(), d = await r.json();
+    d.companies.find((c: { id: string }) => c.id === 'firworks').tech = ['cobol'];
+    return route.fulfill({ response: r, json: d });
+  });
+  await page.evaluate(() => { localStorage.setItem('borderless.search', JSON.stringify({ filters: { sort: 'fit' }, active: null })); });
+  await page.goto(`${fx.base}/?a`);
+  const first = page.locator('button.rn').first();
+  await first.waitFor();
+  assert.match(await first.innerText(), /Fir Works/);
+  await aside(page).getByRole('heading', { name: 'Fir Works' }).waitFor();
+  assert.match(page.url(), /#firworks$/);
+  clean(problems);
+
+  const slow = await app({ kv: RETURNING });
+  await slow.page.addInitScript(() => { indexedDB.open = () => ({}) as IDBOpenDBRequest; });
+  await slow.page.reload();
+  await slow.page.locator('button.rn').first().waitFor();
+  assert.ok(await slow.page.locator('button.rn').count() > 5);
 });
 
 journey('phone: look ahead, résumés and preferences work and fit (#255, #262, #267)', async () => {
