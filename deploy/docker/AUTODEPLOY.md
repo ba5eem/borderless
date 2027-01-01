@@ -13,7 +13,7 @@ GitHub; GitHub has no key to the server and nothing new is open to the internet.
    data and the sync.
 5. **Go back.** If the new version does not get ready, the old one never stopped answering, and the replaced container goes
    back too, with the lists. The database is never put back by itself: that would lose what was written since the copy, and the old
-   version can use the new tables (below). To put it back anyway, take the dump the log names and follow
+   version can use the new tables (below). To put it back anyway, pause the deploys, take the dump the log names and follow
    [Restoring for real](../README.md#backups-and-the-restore-drill). A failed commit is not tried again; the next merge is.
 
 **Email.** The owner (`ADMIN_EMAIL` in `.env`) gets one email when a deploy fails, when the tests of a merge fail, or when the

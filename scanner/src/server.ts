@@ -372,7 +372,7 @@ export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, r
         return send(status, body ?? '');
       }
       if (req.method !== 'GET' && req.method !== 'HEAD') return send(405, { error: 'method not allowed' });
-      if (p === '/ready') { const ok = await ready(); return send(ok ? 200 : 503, { ready: ok }); } // for the proxy (#325); /health is about the scans
+      if (p === '/ready') { const ok = await ready(); return send(ok ? 200 : 503, { ready: ok }); } // for the proxy (#325); /health is about the scans, the backup and the weekly re-check
       if (p === '/health') {
         mayRead(heavyLimit);
         const h = await health(db);
@@ -640,6 +640,14 @@ const STALE_AFTER_HOURS = Number(process.env.HEALTH_STALE_HOURS) > 0 ? Number(pr
 // A scan left in 'running' past TimeoutStartSec (2h) likely crashed (SIGKILL / OOM / reboot).
 const STUCK_RUNNING_HOURS = 3;
 
+// The other two jobs (#480): the nightly backup is late after 26 hours, the weekly re-check after 8 days. 0 turns
+// a check off, for a server that has no such job.
+const hours = (v: string | undefined, usual: number) => (v?.trim() && Number(v) >= 0 ? Number(v) : usual);
+const JOBS: Record<string, { name: string; late: number }> = {
+  backup: { name: 'backup', late: hours(process.env.HEALTH_BACKUP_HOURS, 26) },
+  weekly: { name: 'weekly re-check', late: hours(process.env.HEALTH_WEEKLY_HOURS, 8 * 24) },
+};
+
 interface ScanRunRow { id: string; day: Day; status: string; finished_at: Date; stats: (Partial<ScanStats> & { error?: string }) | null }
 interface HealthCounts { open_postings: number; boards: number; boards_failing: number; history_since: Day | null }
 
@@ -679,11 +687,20 @@ export async function health(db: Queryable, now = new Date(), { staleAfterHours 
       problems.push(`scan stuck in running state for ${Math.round(runningHours)} hours`);
     }
   }
+  const { rows: jobs } = await db.query<{ job: string; ok_at: Date | null; watched_since: Date }>('SELECT job, ok_at, watched_since FROM job_runs');
+  for (const r of jobs) {
+    const j = Object.hasOwn(JOBS, r.job) ? JOBS[r.job] : null, age = (now.getTime() - (r.ok_at ?? r.watched_since).getTime()) / 3_600_000;
+    if (!j?.late || age <= j.late) continue;
+    status = 'failing';
+    const ago = age < 72 ? `${Math.round(age)} hours` : `${Math.round(age / 24)} days`;
+    problems.push(r.ok_at ? `last good ${j.name} was ${ago} ago` : `no good ${j.name} in the ${ago} since it is watched`);
+  }
   const publicStats = last?.stats ? (({ error: _e, ...rest }) => rest)(last.stats) : null;
   return {
     status,
     problems,
     last_scan: last ? { day: last.day, status: last.status, finished_at: last.finished_at, stats: publicStats } : null,
+    jobs: Object.fromEntries(jobs.map((r) => [r.job, r.ok_at])),
     ...counts,
   };
 }

@@ -133,7 +133,7 @@ your watchlist, applied marks, notes, profile, Claude key and Claude results in 
 | `GET /api/research/public` | Whether visitors may use Research, and with which job boards. |
 | `GET /api/issue-pictures/<id>` | A picture the owner attached to an issue (#287). Public, because the issue is; the id is 32 random hex characters. The latest 1,000 are kept. |
 | `GET /api/labels` | Worldwide labels saved on the server for open postings (`fields` + `rows`: id, hash, source `claude` or `owner`, prompt version, model, result). Only labels made from a posting's current text; the owner's correction wins. Cached with an ETag. |
-| `GET /health` | Scan health; HTTP 503 when the last full scan failed or is late. Scans the owner starts for one company do not count. |
+| `GET /health` | Scan health; HTTP 503 when the last full scan failed or is late. Scans the owner starts for one company do not count. Also when no backup ended well for 26 hours or no weekly re-check for 8 days (table `job_runs`, written by `deploy/backup.sh` and `cli.js weekly`); a server is judged from the day its tables were made. |
 
 One address may read 600 companies, roles, careers pages and pictures a minute, and ask 120 times for a company's history or
 `/health`; past that the answer is HTTP 429 (#340). `/api/pulse`, `/api/open` and `/api/labels` come from memory and are not counted.

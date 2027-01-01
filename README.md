@@ -263,7 +263,7 @@ Everything is public and read-only. The main endpoints:
 | `GET /api/postings` | Postings, filterable by company, date and state, paged |
 | `GET /api/open` | Every open posting in a compact form |
 | `POST /mcp` | The same data as MCP tools ([`docs/MCP.md`](docs/MCP.md)) |
-| `GET /health` | Scan health: the last full scan, open postings and active boards, with HTTP 503 when the last scan failed or finished more than `HEALTH_STALE_HOURS` (default 3) hours ago |
+| `GET /health` | Scan health: the last full scan, open postings and active boards, with HTTP 503 when the last scan failed or finished more than `HEALTH_STALE_HOURS` (default 3) hours ago, or when no backup ended well for 26 hours or no weekly re-check for 8 days |
 
 Full reference in [`scanner/README.md`](scanner/README.md).
 

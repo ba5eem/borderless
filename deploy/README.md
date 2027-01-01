@@ -25,7 +25,9 @@ One droplet runs everything: PostgreSQL, the hourly scan, the web server and Cad
 3. **Check** `https://borderless.cyclebyte.dev/` (the Pulse app) and `/health`. Health says `waiting` until the first scan
    finishes, then `ok`. Caddy gets the certificate on the first HTTPS request after DNS resolves.
 4. **Optional:** point a free uptime monitor (UptimeRobot, Better Stack) at `/health`. It returns
-   HTTP 503 when the last scan failed, finished over 3 hours ago (two missed hourly runs; set `HEALTH_STALE_HOURS` to change it), or more than half the boards errored.
+   HTTP 503 when the last scan failed, finished over 3 hours ago (two missed hourly runs; set `HEALTH_STALE_HOURS` to change it), or more than half the boards errored. It also
+   does when no backup ended well for 26 hours or no weekly re-check for 8 days (`HEALTH_BACKUP_HOURS`, `HEALTH_WEEKLY_HOURS`; `0` turns
+   one off, for a server without that job). `problems` in the answer says which. Deploys do not look at it: they ask `/ready`.
 
 ## Owner sign-in (milestone 6)
 
@@ -254,34 +256,55 @@ docker compose -p borderless exec --user node cron sh -c '. /app/deploy/pg-env.s
 docker compose -p borderless exec db dropdb -U borderless borderless_drill
 ```
 
-**Restoring for real** replaces the live database with the dump. Stop the scan, the weekly
-re-check, the backup and the web server first, so nothing writes while it runs, then start them
-again; the next hourly scan catches up on whatever changed since the dump.
+**Restoring for real** replaces the live database with the dump. `deploy/restore.sh` puts the dump into a new
+database, brings its tables up to date, and only when all of that worked gives it the name of the live one. If anything
+goes wrong, the live database is as it was. The one from before is kept under another name, which the script
+prints, so the disk needs room for both. Stop the scan, the weekly re-check, the backup and the web server first, so
+nothing is written that would be lost, then start them again; the next hourly scan catches up on whatever changed since the dump.
 
 ```bash
 sudo systemctl stop borderless-daily.timer borderless-weekly.timer borderless-backup.timer borderless-daily.service borderless-weekly.service borderless-backup.service borderless-web
 ```
 
 ```bash
-sudo -u borderless bash -c 'set -a; . /etc/borderless/borderless.env; . /opt/borderless/deploy/pg-env.sh; pg_restore --clean --if-exists -d "$PGDATABASE" /var/backups/borderless/borderless-YYYY-MM-DD.dump'
+sudo bash /opt/borderless/deploy/restore.sh /var/backups/borderless/borderless-YYYY-MM-DD.dump
 ```
 
 ```bash
 sudo systemctl start borderless-web borderless-daily.timer borderless-weekly.timer borderless-backup.timer
 ```
 
-With Docker Compose, stop the site and `cron`, restore from a one-off `cron` container, and start them:
+Once the site is as it should be, drop the database from before, with the name the script printed:
+
+```bash
+sudo -u postgres dropdb borderless_before_YYYYMMDD_HHMMSS
+```
+
+With Docker Compose, pause the automatic deploys if you have them (a deploy would start the site in the middle), stop the
+site and `cron`, restore from a one-off `cron` container, and start everything again. Run these in `deploy/docker`:
+
+```bash
+~/bin/borderless-autodeploy pause
+```
 
 ```bash
 docker compose -p borderless stop web app-a app-b cron
 ```
 
 ```bash
-docker compose -p borderless run --rm --no-deps --entrypoint sh cron -c '. /app/deploy/pg-env.sh; pg_restore --clean --if-exists -d "$PGDATABASE" /backups/borderless-YYYY-MM-DD.dump'
+docker compose -p borderless run --rm --no-deps --user node --entrypoint bash cron /app/deploy/restore.sh /backups/borderless-YYYY-MM-DD.dump
 ```
 
 ```bash
 docker compose -p borderless up -d
+```
+
+```bash
+~/bin/borderless-autodeploy resume
+```
+
+```bash
+docker compose -p borderless exec db dropdb -U borderless borderless_before_YYYYMMDD_HHMMSS
 ```
 
 `/health` reports `failing` until the first scan after the restore finishes, because the last scan

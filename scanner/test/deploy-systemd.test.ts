@@ -37,6 +37,12 @@ test('health check: an error answer is not a working server, a late scan is only
   assert.equal((await check([502, 'Bad Gateway'], [200, '{"status":"ok"}'])).code, 0, 'it may take a moment');
 });
 
+test('a late backup or weekly re-check neither stops a deploy nor undoes one (#480)', async () => {
+  assert.equal((await check([503, '{"status":"failing","problems":["last good backup was 3 days ago"]}'])).code, 0);
+  for (const f of ['docker/autodeploy.sh', 'docker/docker-compose.yml', 'docker/gateway/Caddyfile', 'Caddyfile']) assert.doesNotMatch(fs.readFileSync(deploy(f), 'utf8'), /\/health\b/, `${f} asks /ready`);
+  assert.match(fs.readFileSync(deploy('update.sh'), 'utf8'), /^out=\$\(curl [^\n]*\/health \|\| true\)$/m, 'only shown');
+});
+
 test('setup.sh uses it', () => {
   assert.match(fs.readFileSync(deploy('setup.sh'), 'utf8'), /^bash "\$APP_DIR\/deploy\/health-check\.sh"$/m);
 });
