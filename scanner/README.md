@@ -181,7 +181,7 @@ Only the owner signs in; everything above stays public. Research (`web/research/
 
 Sign-in (`src/auth.ts`):
 
-- A 6-digit code, emailed through Resend, valid 10 minutes, single use. Five wrong tries cancel it. Asking again sends the code that still works (at most once a minute, twice per code), so someone who knows the owner's address cannot use up or replace their codes. Codes cancelled by wrong tries make the next one wait longer, up to 15 minutes. Codes are stored as salted hashes.
+- A 12-digit code, emailed through Resend, single use, valid 10 minutes. Spaces and hyphens are accepted when it is typed. Wrong tries never cancel it: with 10^12 codes and the limit below, guessing is pointless, and nobody who knows the owner's address can lock the owner out (#449). Asking again sends the code that still works (at most once a minute, twice per code), or a new one when it has less than 5 minutes left; the old one works until its own end. After three unused codes in a day a code works for two hours, which keeps the emails a stranger can cause at about 30 a day. An email that could not be sent does not count. Codes are stored as salted hashes.
 - Every address gets the same reply, sent before the email goes out, so the reply does not tell which address is the owner's and the slow email call does not show in its timing.
 - A correct code starts a 30-day session: cookie `__Host-borderless`, `HttpOnly`, `Secure`, `SameSite=Strict`. Only a hash of the token is stored, with a short browser name ("Chrome on macOS") so sessions can be told apart.
 - Writes must be JSON from this site's own pages: requests with another `Origin`, or none, are refused. The auth endpoints allow 10 requests per 15 minutes per address, and work on three at a time.

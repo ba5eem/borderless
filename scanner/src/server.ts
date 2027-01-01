@@ -556,7 +556,7 @@ export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, r
         await auth.requestCode(body.email);
       });
       // The same reply for every address, so the form never tells which one is the owner's.
-      return send(200, { ok: true, message: 'If that address may sign in, a code is on its way. It works for 10 minutes. If you asked a moment ago, use the code you already have.' });
+      return send(200, { ok: true, message: 'If that address may sign in, a code is on its way. If no new email comes, the code in the last one still works.' });
     }
     if (p === '/api/auth/verify' && write) {
       const newToken = await signIn(req, () => auth.verifyCode(body.email, body.code, agentName(req.headers['user-agent'])));

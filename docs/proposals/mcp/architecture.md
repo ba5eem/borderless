@@ -12,7 +12,7 @@ except where it says *exists today*.
 | Models | Fixed: Haiku 5.5 checks where a role can be done from, Sonnet 5.5 scores fit. | No model choice. |
 | Cost | `cost()` converts each response's `usage` into dollars at list prices. A monthly total shows in Settings. A pre-run estimate is shown for worldwide checks and fit scores. | Token counts aren't shown, only dollars. |
 | HiringCafe | One MCP server, hard-coded in `web/owner/hiringcafe.js`. Called through Anthropic's MCP connector (`mcp-client-2025-11-20`). (Since #281 it is a preset in `web/research/`, still owner-only.) Owner-only since #94: the server sends `web/owner/*` only to a signed-in owner session. | Its search code, prompt and schema all live in one provider-specific file. |
-| Accounts | One owner, defined by `ADMIN_EMAIL`. Emailed (or logged) 6-digit codes. Sessions in `sessions` (hashed tokens, HttpOnly `__Host-` cookie, SameSite=Strict). | No user table, no roles, no feature flags. |
+| Accounts | One owner, defined by `ADMIN_EMAIL`. Emailed (or logged) 12-digit codes. Sessions in `sessions` (hashed tokens, HttpOnly `__Host-` cookie, SameSite=Strict). | No user table, no roles, no feature flags. |
 | Eligibility | `web/facts.ts` reads "remote within X" limits from postings. Claude Haiku labels `worldwide / regional / single_country / onsite_or_hybrid / unclear`, with a quote. | These are good building blocks for search modes. |
 
 ### Security findings to fix regardless of MCP

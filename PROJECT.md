@@ -508,7 +508,7 @@ Storage and the key:
 - Only the owner signs in. Visitors never need to.
 - The owner's email address is in the server's config file, which decides who the owner is. Since accounts came (#95), the first sign-in also stores it in the table `users`; nobody else's address is stored.
 - Codes are sent through **Resend** (DigitalOcean blocks outgoing mail ports, and the owner already has Resend). The cyclebyte.dev domain needs Resend's SPF/DKIM records.
-- 6-digit code, valid 10 minutes, single use, stored only as a hash. Five wrong tries cancels it; asking again resends the code that still works, at most once a minute and twice per code.
+- 12-digit code, valid 10 minutes, single use, stored only as a hash. It is long enough that guessing is pointless, so wrong tries do not cancel it and a stranger cannot lock the owner out (#449). Asking again resends the code that still works, at most once a minute and twice per code. After three unused codes in a day a code works for two hours, so a stranger who keeps asking causes about 30 emails a day at most, and the newest email always holds a working code.
 - Every address gets the same "check your inbox" reply, so the form never reveals which address is the admin.
 - A successful code sets a ~30-day `HttpOnly`, `Secure`, `SameSite=Strict` session cookie, with "sign out everywhere".
 - Passkeys (Touch ID) can be added later.

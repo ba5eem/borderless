@@ -63,7 +63,7 @@ by email instead.
 If the email never arrives, the reason is in the web server's log:
 
 ```bash
-journalctl -u borderless-web --since '10 min ago' | grep 'sign-in code'
+journalctl -u borderless-web --since '2 hours ago' | grep 'sign-in code' | tail -1
 ```
 
 The form gives every address the same answer, so it does not reveal the owner's address.
