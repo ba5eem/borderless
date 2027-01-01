@@ -69,7 +69,7 @@ jobs:
       pull-requests: write
     services:
       postgres:
-        image: postgres:16
+        image: postgres:17
         env:
           POSTGRES_USER: bl
           POSTGRES_PASSWORD: bl

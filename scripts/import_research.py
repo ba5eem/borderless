@@ -292,8 +292,7 @@ def main():
     with open(SEED, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2, ensure_ascii=False)
     print(json.dumps({"rows": len(rows), "matched": len(matched), "added": len(added), "skipped": skipped, "total": len(companies)}))
-    with open("/dev/stderr", "w") as e:
-        e.write(",".join(c["id"] for c in added) + "\n")
+    print(",".join(c["id"] for c in added), file=sys.stderr)
 
 if __name__ == "__main__":
     main()

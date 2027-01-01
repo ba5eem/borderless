@@ -9,7 +9,10 @@ User=borderless
 Group=borderless
 EnvironmentFile=/etc/borderless/borderless.env
 WorkingDirectory=/opt/borderless/scanner
-ExecStart=/usr/bin/node src/cli.js daily
+# One scan at a time, like the lock in deploy/docker/crontab (#382). The lock is on the folder itself, which
+# both units can open: PrivateTmp gives each its own /tmp.
+# While the other one runs, this hour is skipped, and that is no failure.
+ExecStart=/usr/bin/flock -n -E 0 /var/lib/borderless /usr/bin/node src/cli.js daily
 TimeoutStartSec=2h
 NoNewPrivileges=true
 ProtectSystem=strict

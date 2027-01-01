@@ -9,7 +9,7 @@ cp "$HERE"/{index.html,app.html} "$OUT/"
 sed 's#\.\./\.\./dist/web/#./web/#g' "$HERE/mobile.js" > "$OUT/mobile.js"
 sed 's#\.\./\.\./web/#./web/#g' "$HERE/mobile.css" > "$OUT/mobile.css"
 node "$ROOT/scripts/build-web.ts" > /dev/null   # the browser needs the JavaScript of web/*.ts
-cp "$ROOT"/dist/web/{dom.js,filters.js,categories.js} "$OUT/web/"
+cp "$ROOT"/dist/web/{dom.js,filters.js,categories.js,seeker.js,facts.js} "$OUT/web/"
 cp "$ROOT"/web/fonts/*.woff2 "$OUT/web/fonts/"
 cp -r "$HERE/data" "$OUT/data"
 echo "$OUT"

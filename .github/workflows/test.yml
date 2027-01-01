@@ -1,5 +1,5 @@
 name: Tests
-# Every pull request and every push (#145): the scanner suite on PostgreSQL on each supported
+# Every pull request and every push to main (#145; a push to a pull request runs once, not twice, #383): the scanner suite on PostgreSQL on each supported
 # Node, a clean install and an upgrade from the previous schema, and the browser journeys on a
 # synthetic fixture. No step reaches a job board, Claude, GitHub's API or any other third party:
 # the journeys refuse every request that is not to the local server. The iOS app's logic tests
@@ -8,6 +8,7 @@ name: Tests
 on:
   pull_request:
   push:
+    branches: [main] # the automatic deploy waits for this run (deploy/docker/autodeploy.sh)
 permissions:
   contents: read
 concurrency:
@@ -46,7 +47,7 @@ jobs:
         node: [22, 24]
     services:
       postgres:
-        image: postgres:16
+        image: postgres:17 # as in deploy/docker/docker-compose.yml
         env:
           POSTGRES_USER: bl
           POSTGRES_PASSWORD: bl
@@ -65,7 +66,7 @@ jobs:
           cache-dependency-path: scanner/package-lock.json
       - name: Install from the lockfile
         working-directory: scanner
-        run: npm ci
+        run: npm ci --ignore-scripts
       - name: Types
         working-directory: scanner
         run: npm run typecheck
@@ -96,7 +97,7 @@ jobs:
     timeout-minutes: 20
     services:
       postgres:
-        image: postgres:16
+        image: postgres:17 # as in deploy/docker/docker-compose.yml
         env:
           POSTGRES_USER: bl
           POSTGRES_PASSWORD: bl
@@ -113,10 +114,10 @@ jobs:
           cache-dependency-path: scanner/package-lock.json
       - name: Install from the lockfile
         working-directory: scanner
-        run: npm ci
+        run: npm ci --ignore-scripts
       - name: Install Playwright ${{ env.PLAYWRIGHT_VERSION }} and Chromium
         run: |
-          npm install -g "playwright@$PLAYWRIGHT_VERSION"
+          npm install -g --ignore-scripts "playwright@$PLAYWRIGHT_VERSION"
           playwright install --with-deps chromium
       - name: Journeys at 390, 820, 1100 and 1400 px
         working-directory: scanner

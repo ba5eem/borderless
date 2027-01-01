@@ -53,13 +53,4 @@ install -m 0644 "$APP_DIR"/deploy/systemd/*.service "$APP_DIR"/deploy/systemd/*.
 systemctl daemon-reload
 systemctl enable -q --now borderless-daily.timer borderless-weekly.timer borderless-backup.timer
 systemctl restart borderless-web.service
-ok=0
-for _ in 1 2 3 4 5; do
-  if out="$(curl -sS --max-time 5 http://127.0.0.1:3000/health 2>/dev/null)"; then
-    printf '%s\n' "${out:0:400}"
-    ok=1
-    break
-  fi
-  sleep 2
-done
-[ "$ok" -eq 1 ] || { echo "Web server did not answer /health on 127.0.0.1:3000" >&2; exit 1; }
+bash "$APP_DIR/deploy/health-check.sh"

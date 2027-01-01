@@ -62,8 +62,9 @@ export function count(list: GitHubIssue[], old: Pick<Quality, 'issues'>, asOf: s
   return {
     asOf, total: issues.length, open: issues.filter((i) => !i[2]).length, medianHours: took(issues), fromApp: app.size,
     waves: WAVES.map(({ name, by }, w) => {
+      // A wave just added may have no issues yet: it starts on the day of the count.
       const mine = issues.filter((i) => i[3] === w), n = (set: Set<number>) => mine.filter((i) => set.has(i[0])).length;
-      return { name, by, count: mine.length, open: mine.filter((i) => !i[2]).length, bugs: n(bug), security: n(security), medianHours: took(mine), first: mine[0][1] };
+      return { name, by, count: mine.length, open: mine.filter((i) => !i[2]).length, bugs: n(bug), security: n(security), medianHours: took(mine), first: mine[0]?.[1] ?? asOf };
     }),
     issues,
   };

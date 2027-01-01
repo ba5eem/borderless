@@ -23,3 +23,8 @@ test('counting: pull requests and the loop switch are left out, open issues have
   assert.equal(q.waves.at(-1)!.bugs, 1);
   assert.equal(q.medianHours, Q.medianHours);
 });
+
+test('a wave with no issues yet is counted as empty, dated the day of the count (#383)', () => {
+  const q = count([{ number: 901, title: 't', created_at: '2027-01-02T00:00:00Z', closed_at: null, labels: [] }], Q, '2027-01-03T01:00:00Z');
+  assert.deepEqual([q.waves[0].count, q.waves[0].medianHours, q.waves[0].first], [0, null, '2027-01-03T01:00:00Z']);
+});
