@@ -679,7 +679,7 @@ button.stk { cursor: pointer; } button.stk.on { background: var(--sel); color: v
 .opp-row .search.opp-q { flex: 1; min-width: 160px; max-width: 560px; }
 .opp-row .opp-fbtn { flex: none; }
 .opp-filters { padding: 8px 0 2px; }
-.opp-count { font-size: 12.5px; }
+.opp-count { font-size: 12.5px; } .opp-choose { margin-left: auto; min-height: 24px; }
 .opp-g { border-bottom: 1px solid var(--line2); }
 .opp-gh { padding: 8px 14px 4px; font-size: 13px; position: relative; }
 .opp-gh .co { border: 0; background: none; padding: 0; color: var(--blue); font-weight: 600; font-size: 13.5px; } .opp-gh .co:hover { text-decoration: underline; }

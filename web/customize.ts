@@ -221,6 +221,8 @@ export interface CustomizeContext {
   openCover?(job: Job): unknown;
   companyName(id: string): string;
   onChange?(): unknown;
+  /** You changed the résumé for this role, or came back to its score (#414). */
+  onWork?(job: Job, kind: 'edit' | 'ats'): unknown;
 }
 export type Customize = ReturnType<typeof createCustomize>;
 /** One job's résumé, from opening the box to the result. */
@@ -280,7 +282,7 @@ export function createCustomize(ctx: CustomizeContext) {
       } catch { /* you can paste it */ }
     }
     const made = ctx.docs.list('resume').find((d) => d.forJob === S.key);
-    if (made) { S.state = 'made'; S.doc = made; return render(S); }
+    if (made) { S.state = 'made'; S.doc = made; ctx.onWork?.(S.job, 'ats'); return render(S); }
     if (S.state !== 'loading') return;
     S.state = 'need'; render(S);
   }
@@ -416,6 +418,7 @@ export function createCustomize(ctx: CustomizeContext) {
   async function rescore(S: Work, doc: Doc) {
     const n = S.changes = (S.changes ?? 0) + 1;
     S.doc = doc; S.rescoring = true;
+    ctx.onWork?.(S.job, 'edit');
     if (S.R) { const texts = [...ctx.docs.sources().use.map((d) => d.text), confirmedText(ctx.career.data)]; S.R.extra = notInResume(doc.resume!, texts.join('\n\n'), S.posting, texts); }
     render(S);
     if (S.posting.trim()) {

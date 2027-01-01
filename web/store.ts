@@ -19,6 +19,7 @@ import type { LayoutPrefs } from './layout.ts';
 import type { SavedSearch } from './searches.ts';
 import type { Career } from './career.ts';
 import type { DiscData } from './disc-store.ts';
+import type { Habits } from './habits.ts';
 import type { SavedPrep } from './interview.ts';
 import type { AiLabel, Day, Doc, Draft, Fit, IsoTime, Job, Mine, PageRead, Profile, Sealed, Settings, TrackerData } from './types.ts';
 
@@ -42,6 +43,7 @@ export interface KvSchema {
   interviewPrep: Record<string, SavedPrep>;
   career: Career;
   disc: DiscData;
+  habits: Habits;
   applications: { remindedDay: Day | null; sort?: string };
   watchlist: Partial<WatchlistData>;
   layout: LayoutPrefs;

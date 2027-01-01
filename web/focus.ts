@@ -98,7 +98,7 @@ export function prompt(F: FocusData, { since, applied, sessionS, now = Date.now(
 }
 
 export type Focus = ReturnType<typeof createFocus>;
-export function createFocus({ tracker, motive = null, play = null }: { tracker: Tracker; motive?: HTMLElement | null; play?: (() => void) | null }) {
+export function createFocus({ tracker, motive = null, play = null, hint = () => null }: { tracker: Tracker; motive?: HTMLElement | null; play?: (() => void) | null; /** A suggestion for when the bar has nothing else to say (nudge.ts, #414). */ hint?: () => HTMLElement | null }) {
   let F: FocusData = { ...DEFAULTS };
   let note = '';
   const button = h('button', { class: 'sg sm focus-btn', type: 'button', title: 'Breaks, today’s goal and planned sessions' });
@@ -193,6 +193,9 @@ export function createFocus({ tracker, motive = null, play = null }: { tracker: 
         h('button', { class: 'sg sm on', type: 'button', onclick: startBreak }, 'Take a break'),
         h('button', { class: 'sg sm', type: 'button', onclick: snooze }, '5 more minutes'), dismiss(snooze, 'Remind me in 5 minutes'));
     }
+    const tip = F.quiet ? null : hint();
+    // Left as it is while it stays: you may be reading it, or be on one of its buttons.
+    if (tip) { if (banner.hidden || banner.firstChild !== tip) show('hint', tip); return; }
     banner.hidden = true;
   }
 
@@ -221,7 +224,7 @@ export function createFocus({ tracker, motive = null, play = null }: { tracker: 
           F.session ? tile(SESSION_KINDS[F.session.kind] ?? 'Session', `${mins(ss)} / ${F.session.minutes} min`) : null),
         h('p', { class: 'mut hint' }, 'Time counts only while this tab is in front, focused and in use, and once however many tabs are open. Applied counts only roles you confirmed. Everything stays in this browser.')),
       h('section', null,
-        h('label', { class: 'chk', for: 'f-quiet' }, quiet, ' Quiet mode: no prompts and no encouraging lines. Your numbers stay here.'),
+        h('label', { class: 'chk', for: 'f-quiet' }, quiet, ' Quiet mode: no prompts, no suggestions and no encouraging lines. Your numbers stay here.'),
         h('fieldset', null, h('legend', null, 'Breaks'),
           h('label', { class: 'chk', for: 'f-breaks' }, breaks, ' Remind me to take breaks'),
           h('div', { class: 'row' }, h('label', { for: 'f-work' }, 'Break after '), work, h('span', null, ' minutes of searching, for '), rest, h('span', null, ' minutes'))),
@@ -253,5 +256,5 @@ export function createFocus({ tracker, motive = null, play = null }: { tracker: 
     tracker.onChange(tick);
   }
 
-  return { button, banner, dialog, init, goals, setGoals, quiet: () => F.quiet, onChange: (fn: () => void) => { listeners.add(fn); } };
+  return { button, banner, dialog, init, goals, setGoals, quiet: () => F.quiet, look: tick, onChange: (fn: () => void) => { listeners.add(fn); } };
 }

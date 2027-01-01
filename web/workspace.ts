@@ -72,6 +72,8 @@ export interface WorkspaceContext {
   companyName: (id: string) => string;
   openPrep?: (job: Job) => void;
   openCover?: (job: Job) => void;
+  /** You changed the résumé for this role (#414). */
+  onEdit?: (job: Job) => unknown;
 }
 export type Workspace = ReturnType<typeof createWorkspace>;
 /** The application being worked on. */
@@ -90,7 +92,7 @@ interface Work {
 }
 export function createWorkspace(ctx: WorkspaceContext) {
   const dialog = h('dialog', { class: 'settings workspace', 'aria-label': 'Work on an application' });
-  let W: Work | null = null, timer: ReturnType<typeof setTimeout> | null = null, req = 0;
+  let W: Work | null = null, timer: ReturnType<typeof setTimeout> | null = null, req = 0, edited = false;
 
   // Read again each time the workspace opens: another tab may have saved since.
   const drafts = () => store.get('kv', 'workspace').then(draftsIn, (): Record<string, Draft> => ({}));
@@ -101,6 +103,8 @@ export function createWorkspace(ctx: WorkspaceContext) {
   function flush() {
     clearTimeout(timer!); timer = null;
     if (!W) return;
+    if (edited) ctx.onEdit?.(W.job);
+    edited = false;
     const draft = W.resume.text || W.cover.text || W.pasted ? { resume: { ...W.resume }, cover: { ...W.cover }, ...(W.pasted ? { posting: W.posting } : {}), at: new Date().toISOString() } : null;
     saveDraft(store, W.key, draft).catch(() => { if (W) say('Could not save your edits: this browser is not keeping data. Copy your text before you close.'); });
   }
@@ -133,7 +137,7 @@ export function createWorkspace(ctx: WorkspaceContext) {
   function render() {
     const J = W!.job, cur = W![W!.kind], isResume = W!.kind === 'resume';
     const editor = h('textarea', { class: 'inp ws-edit', 'aria-label': isResume ? 'Your résumé text' : 'Your cover letter', spellcheck: 'true',
-      placeholder: isResume ? 'Pick a résumé above, or paste its text here' : 'Write your letter here, or pick one above to start from', oninput: (e: Event & { target: HTMLTextAreaElement }) => { cur.text = e.target.value; keep(); checks(); } });
+      placeholder: isResume ? 'Pick a résumé above, or paste its text here' : 'Write your letter here, or pick one above to start from', oninput: (e: Event & { target: HTMLTextAreaElement }) => { cur.text = e.target.value; edited = isResume; keep(); checks(); } });
     editor.value = cur.text;
     const post = W!.pasted
       ? h('textarea', { class: 'inp ws-post', 'aria-label': 'The posting', placeholder: 'Paste the posting here to compare it with your résumé', oninput: (e: Event & { target: HTMLTextAreaElement }) => { W!.posting = e.target.value; keep(); checks(); } })
@@ -141,7 +145,7 @@ export function createWorkspace(ctx: WorkspaceContext) {
     if (W!.pasted) (post as HTMLTextAreaElement).value = W!.posting;
     const insert = (text: string) => {
       const at = editor.selectionStart ?? editor.value.length, to = editor.selectionEnd ?? at;
-      editor.setRangeText(text, at, to, 'end'); cur.text = editor.value; keep(); checks(); editor.focus();
+      editor.setRangeText(text, at, to, 'end'); cur.text = editor.value; edited = isResume; keep(); checks(); editor.focus();
     };
     /** What is selected in the posting: kept as you leave it, since pressing a button can clear it. */
     let picked = '';

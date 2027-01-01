@@ -8,6 +8,12 @@ export type Kind = keyof typeof KINDS;
 export interface Release { version: string; date: string; title: string; items: [kind: Kind, text: string][] }
 
 export const CHANGES: Release[] = [
+  { version: '1.11.0', date: '2027-01-01', title: 'A next step when you are stuck', items: [
+    ['new', 'Borderless notices when a search gets stuck and offers one small step, in the bar at the top: many roles read and none applied to, one role you keep coming back to, a résumé you edit again and again, or an application you started and left. At most twice a day, never in quiet mode, and “Why this?” says what was counted.'],
+    ['new', 'Help me choose, in Opportunities and Career, shows one role instead of a list: where it is open, whether it is what you asked for, which of its skills your résumé shows, the pay, and the steps that are left. What is not known says so. No AI, no cost.'],
+    ['new', 'How you work, in Career: the hours you search most, how far roles get, how long you take to apply and where applications stop. Each line waits until there is enough to say it.'],
+    ['new', 'It is on from the start, and yours to set under How you work: change the numbers, switch off one pattern or all of it, and delete what was noticed. It stays in your browser.'],
+  ] },
   { version: '1.10.0', date: '2027-01-01', title: 'Your data in your hands, and a reason for a no', items: [
     ['new', '⇅ Your data, in ☰ More and in the phone’s settings: export everything to one file, import it again, or erase everything. Erasing asks first whether you want to export, and nothing goes before you type the word.'],
     ['new', 'Say why you were turned down: region not allowed, no work permit, role closed, salary too far apart, or not enough experience. A no about where you live or a closed role does not count against the résumé lines you sent.'],
