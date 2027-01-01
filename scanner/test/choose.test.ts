@@ -23,6 +23,7 @@ test('what you started comes first, then what you saved, then the strongest of t
 test('never one you answered, hid, cannot be hired for, or whose posting has closed', () => {
   const x = input([role(1), role(2), role(3), role(4, { location: 'Remote - Germany' }), role(5), role(6)], [rec(1, { appliedAt: 'unknown' }), rec(2, { decision: { reason: 'salary', at: '2026-12-11T00:00:00Z' }, savedAt: '2026-12-11T00:00:00Z' })], { isHidden: (j) => j.id === 3 });
   assert.deepEqual(order(x, { postings: new Map([['5', post({ closed: true })]]) }), ['6']);
+  assert.deepEqual(order(x, { postings: new Map([['5', post({ untracked: '2026-12-10' })]]) }), ['6'], 'nor one whose board is not read any more (#487)');
   assert.deepEqual(order(input([])), []);
 });
 

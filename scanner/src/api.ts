@@ -582,11 +582,15 @@ export async function newPostings(db: Queryable, { since, after, upto, limit = 1
   };
 }
 
+// The employer moved to another hiring system, or left the list: nobody reads this board any more, so its
+// open roles cannot be told from closed ones (#487). The last day they were seen, or null while that is not so.
+export const TRACKED_UNTIL = `CASE WHEN NOT b.active AND p.closed_on IS NULL THEN p.last_seen::text END`;
+
 /** One posting with its description and history. */
 export async function postingDetail(db: Queryable, id: number | string): Promise<PostingDetail | null> {
   const { rows: [p] } = await db.query<Omit<PostingDetail, 'id' | 'dept' | 'events'> & FactRow>(
     `SELECT p.id, p.title, p.url, p.location, p.departments, p.workplace, p.description, p.posted_at, p.first_seen::text,
-            p.last_seen::text, p.closed_on::text, p.reopened_count, p.content_hash, b.platform, b.token, ${FACT_COLS},
+            p.last_seen::text, p.closed_on::text, ${TRACKED_UNTIL} AS tracked_until, p.reopened_count, p.content_hash, b.platform, b.token, ${FACT_COLS},
             (SELECT array_agg(company_id ORDER BY company_id) FROM board_companies WHERE board_id = p.board_id) AS companies
        FROM postings p JOIN boards b ON b.id = p.board_id WHERE p.id = $1`,
     [id],
@@ -599,10 +603,10 @@ export async function postingDetail(db: Queryable, id: number | string): Promise
 
 /** Where a posting's application form is: its link, its board and its id there (ats/forms.ts, #415). */
 export async function postingFormRef(db: Queryable, id: number | string): Promise<FormRef | null> {
-  const { rows: [p] } = await db.query<{ id: string; url: string; external_id: string; platform: string; token: string; closed: boolean }>(
-    `SELECT p.id, p.url, p.external_id, b.platform, b.token, p.closed_on IS NOT NULL AS closed
+  const { rows: [p] } = await db.query<{ id: string; url: string; external_id: string; platform: string; token: string; closed: boolean; tracked_until: Day | null }>(
+    `SELECT p.id, p.url, p.external_id, b.platform, b.token, p.closed_on IS NOT NULL AS closed, ${TRACKED_UNTIL} AS tracked_until
        FROM postings p JOIN boards b ON b.id = p.board_id WHERE p.id = $1`, [id]);
-  return p ? { id: Number(p.id), url: p.url, externalId: p.external_id, platform: p.platform, token: p.token, closed: p.closed } : null;
+  return p ? { id: Number(p.id), url: p.url, externalId: p.external_id, platform: p.platform, token: p.token, closed: p.closed, trackedUntil: p.tracked_until } : null;
 }
 
 /** Caches the Pulse payload until a newer scan finishes or a label is saved. */
@@ -749,9 +753,9 @@ export async function postingsByIds(db: Queryable, ids: (number | string | null)
  * system, the dates and the facts read from the text, for the rows a list is showing.
  */
 export async function postingBriefs(db: Queryable, ids: (number | string | null)[]): Promise<{ postings: PostingBrief[] }> {
-  const { rows } = await db.query<DatedPosting & FactRow & { url: string; closed_on: Day | null; platform: string }>(
+  const { rows } = await db.query<DatedPosting & FactRow & { url: string; closed_on: Day | null; tracked_until: Day | null; platform: string }>(
     `SELECT p.id, p.url, p.posted_at::date::text AS posted_on, p.raw->>'postedOn' AS posted_text, p.raw->>'postedReadOn' AS posted_read, p.first_seen::text, p.baseline,
-            p.closed_on::text, b.platform, p.title, p.location, p.workplace, ${FACT_COLS}
+            p.closed_on::text, ${TRACKED_UNTIL} AS tracked_until, b.platform, p.title, p.location, p.workplace, ${FACT_COLS}
        FROM postings p JOIN boards b ON b.id = p.board_id WHERE p.id = ANY($1::bigint[])`,
     [ids],
   );
@@ -759,7 +763,7 @@ export async function postingBriefs(db: Queryable, ids: (number | string | null)
   return {
     postings: rows.map((p): PostingBrief => {
       const posted = postedOn(p);
-      return { id: Number(p.id), url: p.url, platform: p.platform, posted: posted.day, postedApprox: posted.approx, postedSource: posted.source, firstSeen: p.first_seen, closedOn: p.closed_on, facts: p.facts ?? null };
+      return { id: Number(p.id), url: p.url, platform: p.platform, posted: posted.day, postedApprox: posted.approx, postedSource: posted.source, firstSeen: p.first_seen, closedOn: p.closed_on, trackedUntil: p.tracked_until, facts: p.facts ?? null };
     }),
   };
 }

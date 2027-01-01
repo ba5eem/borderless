@@ -1,6 +1,6 @@
 // The shapes Quick apply keeps in this browser (#415). Types only.
 
-import type { ApplyForm, IsoTime, Job, NoForm } from '../types.ts';
+import type { ApplyForm, Day, IsoTime, Job, NoForm } from '../types.ts';
 
 /** What you told Borderless once, to put into application forms. Every one is optional, and yours: typed or confirmed by you. */
 export interface Details {
@@ -41,6 +41,8 @@ export interface Prepared {
   url: string | null;
   form: ApplyForm | null;
   noForm?: NoFormWhy;
+  /** The last day the role was seen, when its board was not read any more as this was made ready (#487). */
+  trackedUntil?: Day;
   /** The résumé and letter that go with it (documents.ts ids), and why this résumé. */
   resume: string | null;
   resumeWhy: string;

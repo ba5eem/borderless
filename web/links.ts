@@ -3,8 +3,8 @@
 // ask for the rows on screen in small batches, and Apply asks for one when it is pressed.
 // Public job data only; nothing about you is sent.
 
-import { safeUrl } from './dom.ts';
-import type { PostingBrief } from './types.ts';
+import { fmtDay, safeUrl } from './dom.ts';
+import type { Day, PostingBrief } from './types.ts';
 
 type Id = number | string | null | undefined;
 export interface BriefOptions { fetcher?: (url: string) => Promise<Response> }
@@ -18,6 +18,9 @@ let listeners = new Set<() => void>();
 /** What is known about a posting's link and facts, or undefined while it is not loaded. */
 export const briefOf = (id: Id) => briefs.get(Number(id));
 export const linkOf = (id: Id) => safeUrl(briefs.get(Number(id))?.url) ?? null;
+/** Why a role is not known to be open (#487): it closed, or nobody reads its board any more. null while it is open. */
+export const notOpen = (closedOn: Day | null | undefined, trackedUntil: Day | null | undefined): string | null => (closedOn ? `Closed ${fmtDay(closedOn)}`
+  : trackedUntil ? `No longer tracked: last seen on its job board ${fmtDay(trackedUntil)}, so whether it is still open is not known` : null);
 /** Whether a lookup was made and came back without this posting. */
 export const lookupFailed = (id: Id) => failed.has(Number(id));
 /** Called after a batch arrives, so a view can repaint. Returns an unsubscribe function. */

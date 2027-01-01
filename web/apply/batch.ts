@@ -29,7 +29,7 @@ export const followed = (job: Job): job is Job & { id: number } => job.id !== nu
 /** One role, made ready as far as it can be here. It never throws: what could not be found out is said in `noForm`. */
 export async function prepareOne(job: Job, ctx: PrepareContext): Promise<Prepared> {
   const key = jobKey(job), now = ctx.now ?? (() => new Date().toISOString()), old = ctx.old(key);
-  let system = systemOf(job), url = safeUrl(job.url), form: Prepared['form'] = null, noForm: NoFormWhy | undefined;
+  let system = systemOf(job), url = safeUrl(job.url), form: Prepared['form'] = null, noForm: NoFormWhy | undefined, trackedUntil: Prepared['trackedUntil'];
   if (followed(job)) {
     const a = await ctx.formOf(job.id).catch(() => null);
     if (!a) noForm = 'failed';
@@ -37,6 +37,7 @@ export async function prepareOne(job: Job, ctx: PrepareContext): Promise<Prepare
       system = (Object.hasOwn(SYSTEMS, a.platform) ? SYSTEMS[a.platform] : null) ?? systemOf({ platform: null, url: a.url });
       url = safeUrl(a.form?.applyUrl) ?? safeUrl(a.url) ?? url;
       form = a.form;
+      trackedUntil = a.trackedUntil;
       if (!form) noForm = a.why ?? 'unsupported';
     }
   } else noForm = !url ? 'no-link' : system ? 'not-followed' : 'unknown-system';
@@ -54,7 +55,7 @@ export async function prepareOne(job: Job, ctx: PrepareContext): Promise<Prepare
   const what = form ? `Prepared: ${form.fields.length} fields read from ${system?.name ?? form.platform}.` : `Prepared without its form: ${noForm}.`;
   return logged({
     key, job: { id: job.id ?? null, key, title: job.title ?? null, company: job.company ?? null, companyName: job.companyName ?? null, url: job.url ?? url, platform: job.platform ?? system?.key ?? null, source: job.source ?? null, sourceName: job.sourceName ?? null, sourceLabel: job.sourceLabel ?? null, location: job.location ?? rec?.location ?? null, cats: job.cats ?? [] },
-    system: system?.key ?? null, url, form, ...(noForm ? { noForm } : {}),
+    system: system?.key ?? null, url, form, ...(noForm ? { noForm } : {}), ...(trackedUntil ? { trackedUntil } : {}),
     resume: resume.id, resumeWhy: resume.why, ...(old?.resumeAt ? { resumeAt: old.resumeAt } : {}), cover, answers, preparedAt: now(),
     ...(old?.approved ? { approved: old.approved } : {}), ...(old?.submitted ? { submitted: old.submitted } : {}), log: old?.log ?? [],
   }, what, now());

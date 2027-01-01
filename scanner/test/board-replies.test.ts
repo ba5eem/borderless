@@ -12,10 +12,11 @@ import pg from 'pg';
 import { fetchJobs, PLATFORMS } from '../src/ats/index.ts';
 import { FORM_READERS } from '../src/ats/forms.ts';
 import { createAdmin } from '../src/admin.ts';
-import { companyDetail } from '../src/api.ts';
+import { companyDetail, postingBriefs, postingDetail, postingFormRef } from '../src/api.ts';
 import { connect, migrate } from '../src/db.ts';
 import { safeJson } from '../src/facts.ts';
 import { getHtml } from '../src/http.ts';
+import { issueFor } from '../src/reports.ts';
 import { runScan } from '../src/scan.ts';
 import { syncCatalog } from '../src/sync.ts';
 import type { JobBoards, Pool, SeedCompany } from '../src/types.ts';
@@ -161,4 +162,28 @@ test('half an emoji anywhere in a posting, a change or a saved label is stored w
   assert.deepEqual(await a.saveLabels([{ id: p.id, hash: p.content_hash.slice(0, 16), promptVersion: 'v1', model: 'm', result: label }]), { received: 1, saved: 1 });
   await a.labelPosting(p.id, label);
   assert.deepEqual((await db.query('SELECT result FROM labels WHERE posting_id = $1', [p.id])).rows.map((r) => [r.result.evidence, r.result.regions]), [['Work from anywhere', ['EU']], ['Work from anywhere', ['EU']]]);
+});
+
+// ---------- a board nobody reads any more ----------
+test('a role on a board the employer left is not said to be open: the last day it was seen is (#487)', { skip }, async () => {
+  const job = (id: number) => ({ id, title: `Dev ${id}`, absolute_url: `https://x.test/${id}`, location: { name: 'Remote' } });
+  await syncCatalog(db, [co('moved')], { moved: board('greenhouse', 'moved') });
+  answer = () => json({ jobs: [job(1), job(2)] });
+  await runScan(db, quiet);
+  answer = () => json({ jobs: [job(1)] });
+  await runScan(db, quiet);
+  const ids = (await db.query<{ id: string }>(`SELECT p.id FROM postings p JOIN boards b ON b.id = p.board_id WHERE b.token = 'moved' ORDER BY p.external_id`)).rows.map((r) => r.id);
+  await db.query(`UPDATE postings SET first_seen = '2026-12-01', last_seen = '2026-12-20' WHERE id = ANY($1)`, [ids]);
+  const said = async () => {
+    const briefs = (await postingBriefs(db, ids)).postings.sort((a, b) => a.id - b.id).map((p) => p.trackedUntil);
+    return [briefs, (await postingDetail(db, ids[0]))?.tracked_until, (await postingFormRef(db, ids[0]))?.trackedUntil];
+  };
+  assert.deepEqual(await said(), [[null, null], null, null]);
+  await syncCatalog(db, [co('moved')], { moved: board('ashby', 'moved') });
+  assert.deepEqual(await said(), [['2026-12-20', null], '2026-12-20', '2026-12-20'], 'one that closed before the move stays closed');
+  await syncCatalog(db, [co('moved')], { moved: board('greenhouse', 'moved') });
+  assert.deepEqual(await said(), [[null, null], null, null], 'its old board is read again');
+  const report = (trackedUntil: string | null) => issueFor({ id: 1, title: 'Dev', url: 'https://x.test/1', closedOn: null, trackedUntil }, 'closed', '').body;
+  assert.match(report('2026-12-20'), /Closed on \| not known: its board is not read any more, last seen `2026-12-20`/);
+  assert.match(report(null), /Closed on \| still open/);
 });

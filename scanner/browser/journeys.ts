@@ -2714,6 +2714,36 @@ journey('application insights with nothing or little to go on says so, on a phon
   clean(problems);
 });
 
+journey('a saved role whose board nobody reads any more says so, in Applications, its posting, Quick apply and where you stand (#487)', async () => {
+  // The employer moved to another board (sync.ts): the old one is not read, and its roles can close no more.
+  const move = async (active: boolean) => { await fx.db.query(`UPDATE boards SET active = $1 WHERE token = 'dogwoodworks'`, [active]); await fx.db.query(`UPDATE companies SET updated_at = clock_timestamp() WHERE id = 'dogwoodworks'`); };
+  const ids = async (token: string) => Number((await fx.db.query<{ id: string }>('SELECT p.id FROM postings p JOIN boards b ON b.id = p.board_id WHERE b.token = $1 AND p.closed_on IS NULL ORDER BY p.id LIMIT 1', [token])).rows[0].id);
+  const old = await ids('dogwoodworks'), open = await ids('northwind');
+  await move(false);
+  try {
+    await new Promise((r) => setTimeout(r, 2100)); // how long the server may miss a change (WATCH_MS)
+    const role = (id: number, title: string, co: string) => ({ key: String(id), id, title, company: co, companyName: co, savedAt: '2026-12-15T10:00:00Z', prepMs: 0 });
+    const { page, problems } = await app({ kv: { ...RETURNING, tracker: { jobs: { [old]: role(old, 'Moved Engineer', 'dogwoodworks'), [open]: role(open, 'Open Engineer', 'northwind') }, opens: ['17', '15', '12'].map((d) => ({ key: String(old), at: `2026-12-${d}T09:00:00Z`, kind: 'read' })), browse: {} } } });
+    const asked: string[] = [];
+    page.on('request', (r) => { if (r.url().includes('/api/postings/brief')) asked.push(r.url()); });
+    const bar = page.locator('.focus-banner.hint'), d = page.locator('dialog.choose');
+    await bar.getByRole('button', { name: 'See where you stand' }).click();
+    await d.getByText('No longer tracked: last seen on its job board Dec 16').waitFor();
+    await d.getByRole('button', { name: 'Close' }).click();
+    await page.locator('button.area', { hasText: 'Applications' }).click();
+    const row = (title: string) => page.locator('section.main .arow-app', { hasText: title });
+    await row('Moved Engineer').getByText('No longer tracked: last seen on its job board Dec 16').waitFor();
+    assert.doesNotMatch(await row('Open Engineer').innerText(), /No longer tracked|Closed/);
+    assert.deepEqual(asked.map((u) => new URL(u).searchParams.get('ids')), [String(old)], 'only the role that is not on the open list is asked about');
+    await row('Moved Engineer').getByRole('button', { name: 'Read', exact: true }).click();
+    await page.locator('dialog.posting .warn', { hasText: 'No longer tracked' }).waitFor();
+    await page.locator('dialog.posting').getByRole('button', { name: 'Close' }).click();
+    await row('Moved Engineer').getByRole('button', { name: '⚡ Quick apply' }).click();
+    await page.getByRole('dialog', { name: 'Quick apply' }).getByText('No longer tracked: last seen on its job board Dec 16').first().waitFor();
+    clean(problems);
+  } finally { await move(true); }
+});
+
 journey('Quick apply: a saved role is made ready from its form, nothing is guessed, you approve it and say when you sent it (#415)', async () => {
   const doc = { id: 'd1', name: 'General', kind: 'resume', type: 'text/plain', size: 0, text: JORDAN_TEXT, textFrom: 'typed', addedAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z' };
   const { page, problems } = await app({ kv: { ...RETURNING, documents: { d1: doc } } });

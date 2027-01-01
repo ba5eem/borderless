@@ -77,6 +77,8 @@ backup file, and Erase everything deletes it.
 The server is asked two things, by the number of a posting: `GET /api/postings/:id/form` and `GET /api/postings/:id`.
 Nothing you typed goes with them. The page's Content-Security-Policy lets the browser talk to no hiring system, so the
 server reads the form from the system's public page and keeps it in memory for six hours, the same for everyone.
+When the employer's board is not read any more, the answer carries the day the role was last seen, and the application
+says that it may be gone.
 
 With [the extension](#the-extension), an approved application also goes from this page to the employer's form, inside
 your browser and at your click. It passes no server of Borderless on the way.

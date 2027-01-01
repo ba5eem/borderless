@@ -1177,7 +1177,7 @@ async function start() {
   // Applications (#154) is its own area (#147); its reminders open it there.
   focus = createFocus({ tracker, motive, play: () => arcade.open(), busy: underWay, editing: atResume, hint: () => nudge?.el() ?? null });
   const goals = goalsOf(focus);
-  apps = createApplications({ tracker, companyName, selectCompany: (id) => select(id), openPosting: (id) => ai!.openPosting(id), openView: () => { goView('applications'); return true; }, docs, openWork: (job) => work.open(job), openPrep: (job) => prep.open(job), openCover: (job) => cover.open(job), goals, companies: () => C, publishCompany: () => (owner?.signedIn ? owner.addCompany : null), postingOf: pastedPosting, ai: { getKey: claudeKey, addSpend: (usd) => addSpend(usd), openKey: () => ai!.openSettings('key') }, quick: quickApply });
+  apps = createApplications({ tracker, companyName, selectCompany: (id) => select(id), openPosting: (id) => ai!.openPosting(id), openView: () => { goView('applications'); return true; }, docs, openWork: (job) => work.open(job), openPrep: (job) => prep.open(job), openCover: (job) => cover.open(job), goals, companies: () => C, openRoles: () => ai?.data.open ?? null, publishCompany: () => (owner?.signedIn ? owner.addCompany : null), postingOf: pastedPosting, ai: { getKey: claudeKey, addSpend: (usd) => addSpend(usd), openKey: () => ai!.openSettings('key') }, quick: quickApply });
   themes = createThemes({ onChange: () => globe?.redraw() });
   focus.onChange(goals.draw);
   nav = createDesktopNav();
@@ -1329,7 +1329,7 @@ async function startPhone(app: HTMLElement) {
   });
   focus = createFocus({ tracker, motive, play: null, busy: underWay, editing: atResume, hint: () => nudge?.el() ?? null });  // no games on phones: they need a keyboard or a larger screen
   const goals = goalsOf(focus);
-  apps = createApplications({ tracker, companyName, selectCompany: openCompany, openPosting: (id) => ai!.openPosting(id), openView: () => { mobile?.go('applications'); return !!mobile; }, docs, openWork: (job) => work.open(job), openPrep: (job) => prep.open(job), openCover: (job) => cover.open(job), goals, companies: () => C, publishCompany: () => (owner?.signedIn ? owner.addCompany : null), postingOf: pastedPosting, ai: { getKey: claudeKey, addSpend: (usd) => addSpend(usd), openKey: () => ai!.openSettings('key') }, quick: quickApply });
+  apps = createApplications({ tracker, companyName, selectCompany: openCompany, openPosting: (id) => ai!.openPosting(id), openView: () => { mobile?.go('applications'); return !!mobile; }, docs, openWork: (job) => work.open(job), openPrep: (job) => prep.open(job), openCover: (job) => cover.open(job), goals, companies: () => C, openRoles: () => ai?.data.open ?? null, publishCompany: () => (owner?.signedIn ? owner.addCompany : null), postingOf: pastedPosting, ai: { getKey: claudeKey, addSpend: (usd) => addSpend(usd), openKey: () => ai!.openSettings('key') }, quick: quickApply });
   stats = createStats({ tracker, companyName, selectCompany: openCompany, companyOf: (id) => C.find((c) => c.id === id) ?? null });
   focus.onChange(goals.draw);
   newJobs = createNewJobs({

@@ -19,6 +19,7 @@ import { ext, h, safeUrl, fmtDay } from './dom.ts';
 import * as store from './store.ts';
 import { MANUAL, DECISIONS, eventLabel, outcomePick, outcomeText, agoText, durText, localDay, eventsOf, currentOutcome, sameRoles, hiddenByYou } from './tracker.ts';
 import { jobActions, outcomeOptions } from './jobui.ts';
+import { briefOf, loadBriefs, lookupFailed, notOpen } from './links.ts';
 import { sourceInfo } from './sources.ts';
 import { timelineView } from './timeline.ts';
 import { recordView } from './bullets-ui.ts';
@@ -50,6 +51,8 @@ export interface ApplicationsOptions {
   /** Today, this week and this month beside your goals (#339): goals.ts. */
   goals?: { el: HTMLElement; draw(): void } | null;
   companies?: () => Pick<Company, 'id' | 'name'>[];
+  /** The roles open now, or null until they are loaded. */
+  openRoles?: () => { id: number }[] | null;
   /** Adds an employer to Borderless and gives its id; null unless the owner is signed in (#408). */
   publishCompany?: () => ((x: NewEmployer) => Promise<string>) | null;
   /** Loads Quick apply (#415) when its tab is first opened. redraw: draws this area again, for the tab's count. */
@@ -139,7 +142,7 @@ export function pendingAsks(T: Partial<TrackerData>, now = Date.now()) {
     .sort((a, b) => b.askAt!.localeCompare(a.askAt!));
 }
 
-export function createApplications({ tracker, companyName = (id) => id, selectCompany = () => {}, openPosting = null, openView = null, docs = null, openWork = null, openPrep = null, openCover = null, goals = null, companies = () => [], publishCompany = () => null, postingOf = async () => '', ai = null, quick = null }: ApplicationsOptions) {
+export function createApplications({ tracker, companyName = (id) => id, selectCompany = () => {}, openPosting = null, openView = null, docs = null, openWork = null, openPrep = null, openCover = null, goals = null, companies = () => [], openRoles = () => null, publishCompany = () => null, postingOf = async () => '', ai = null, quick = null }: ApplicationsOptions) {
   const Q: { tab: string; showClosed: boolean; drawn: boolean; record: { kind: string | null; more: boolean } } = { tab: 'saved', showClosed: true, drawn: false, record: { kind: null, more: false } };
   let A: { remindedDay: Day | null; sort?: string } = { remindedDay: null };
   let undo: { key: string; snapshot: JobRecord; title: string } | null = null; // { key, snapshot, title } after "Yes, I applied" from the note
@@ -276,6 +279,22 @@ export function createApplications({ tracker, companyName = (id) => id, selectCo
       r.followUp ? [' ', h('button', { class: 'lk', type: 'button', onclick: () => set('') }, 'Remove')] : null);
   }
 
+  // ---------- is it still open? (#487) ----------
+  // The roles open now are in this browser already. The server is only asked about one that is not among them, by its number.
+  const onBoard = (r: JobRecord) => typeof r.id === 'number' && !r.source;
+  let askAgain: ReturnType<typeof setTimeout> | undefined;
+  function askStanding(list: AppItem[], tries = 30) {
+    clearTimeout(askAgain);
+    const ids = list.flatMap(({ r }) => (onBoard(r) && !briefOf(r.id) && !lookupFailed(r.id) ? [r.id!] : []));
+    if (!ids.length) return;
+    const open = openRoles();
+    // They load with the page; on a slow line you may be here first.
+    if (!open) { if (tries) askAgain = setTimeout(() => { if (el.isConnected) askStanding(list, tries - 1); }, 1000); return; }
+    const now = new Set(open.map((p) => p.id));
+    loadBriefs(ids.filter((id) => !now.has(Number(id)))).then((n) => { if (n && el.isConnected) render(); }, () => { /* said as before; asked again next time */ });
+  }
+  const standingOf = (r: JobRecord) => { const b = onBoard(r) ? briefOf(r.id) : undefined; return b ? notOpen(b.closedOn, b.trackedUntil) : null; };
+
   function history(r: JobRecord) {
     const ev = eventsOf(r);
     if (!ev.length) return null;
@@ -301,6 +320,7 @@ export function createApplications({ tracker, companyName = (id) => id, selectCo
       st === 'submitted' ? (r.appliedAt === 'unknown' ? 'Applied, date unknown' : `Applied ${agoText(r.appliedAt)}`) : r.savedAt ? `Saved ${agoText(r.savedAt)}` : r.opened ? `Opened ${agoText(r.opened)}` : null,
       tracker.prepMs(r) ? `${durText(tracker.prepMs(r))} prep${r.prepAt ? ' (running)' : ''}` : null,
       cur ? outcomeText(eventsOf(r)) : st === 'submitted' ? 'Waiting' : null,
+      st === 'submitted' ? null : standingOf(r),
     ].filter(Boolean).join(' · ');
     return h('li', { class: 'arow-app' + (cur === 'rejected' ? ' closed' : '') },
       h('div', { class: 'at' },
@@ -338,6 +358,7 @@ export function createApplications({ tracker, companyName = (id) => id, selectCo
     // Follow-ups due keep their own order: the longest due first.
     const canSort = list.length > 1 && ['saved', 'preparing', 'submitted'].includes(Q.tab);
     if (canSort) list = sorted(list, A.sort, coName);
+    if (Q.tab === 'saved' || Q.tab === 'preparing') askStanding(list);
     // The lines grow once, when you open the tab, not on every change behind it.
     const grow = timeline && !Q.drawn;
     Q.drawn = timeline;

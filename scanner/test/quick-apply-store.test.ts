@@ -3,6 +3,7 @@ import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { data, settled } from './fake-idb.ts';
 import { followed, prepareMany, prepareOne, type PrepareContext } from '../../web/apply/batch.ts';
+import { readiness } from '../../web/apply/ready.ts';
 import { createApplyStore, logged, pruned } from '../../web/apply/store.ts';
 import { mergeKv, summarize, validateBackup } from '../../web/backup.ts';
 import type { ApplyForm, Doc, Job, PostingForm } from '../../web/types.ts';
@@ -36,6 +37,15 @@ test('what could not be found out is said, never made up', async () => {
   assert.deepEqual(await why({ title: 'Engineer', source: 'you', url: 'https://acme.test/careers/1' }), ['unknown-system', null, 'https://acme.test/careers/1', null]);
   assert.deepEqual(await why({ title: 'Engineer', source: 'you' }), ['no-link', null, null, null]);
   assert.deepEqual(await why({ title: 'Engineer', source: 'you', url: 'javascript:alert(1)' }), ['no-link', null, null, null]);
+});
+
+test('a role on a board nobody reads any more is prepared, and says that it may be gone (#487)', async () => {
+  const p = await prepareOne(job(), ctx({ formOf: async () => answer({ trackedUntil: '2026-12-20' }) }));
+  assert.equal(p.trackedUntil, '2026-12-20');
+  const notes = (x: Prepared) => readiness(x, { details: {}, answers: {}, doc: () => null }).checks.filter((c) => c.text.includes('No longer tracked')).map((c) => [c.state, c.text]);
+  assert.deepEqual(notes(p), [['note', 'No longer tracked: last seen on its job board Dec 20, so whether it is still open is not known. Check on the employer’s page first.']]);
+  const back = await prepareOne(job(), ctx({ old: () => p }));
+  assert.deepEqual([back.trackedUntil, notes(back)], [undefined, []], 'its board is read again');
 });
 
 test('the posting is read only where there is a résumé to choose, and the choice says why', async () => {

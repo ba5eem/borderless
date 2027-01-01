@@ -14,7 +14,9 @@
 // owner decided (corrected, verified, deferred), with the evidence before a correction.
 
 import { slug, BadInput, NotFound, Conflict, newCompanyRecord } from './admin.ts';
+import { TRACKED_UNTIL } from './api.ts';
 import { applyOverride, boardEntry } from './discover.ts';
+import { safeJson } from './facts.ts';
 import { isHomepage } from './pageroles.ts';
 import { BLOCKED } from './curate.ts';
 import { scanDay } from './scan.ts';
@@ -130,6 +132,7 @@ interface ReportRow {
   posting_title: string | null;
   posting_url: string | null;
   closed_on: Day | null;
+  tracked_until: Day | null;
   workplace: string | null;
   location: string | null;
   company_id: string | null;
@@ -257,7 +260,7 @@ export function createReview(db: Pool, { discover, sync, note, edit, addRecord, 
                 last_error = $5, checks = checks + 1, checked_at = now(),
                 next_check_at = CASE WHEN $2::text = 'confirmed' THEN NULL ELSE now() + make_interval(days => $6::int) END
           WHERE id = $1 AND check_state = 'checking'`,
-        [id, state, found, entry, found ? null : (entry.errors ?? []).slice(0, 3).join('; ').slice(0, 500) || null, wait],
+        [id, state, found, safeJson(entry), found ? null : (entry.errors ?? []).slice(0, 3).join('; ').slice(0, 500) || null, wait],
       );
       return state;
     })().catch(async (err) => {
@@ -393,7 +396,7 @@ export function createReview(db: Pool, { discover, sync, note, edit, addRecord, 
              ON CONFLICT (key) DO UPDATE SET detail = EXCLUDED.detail, updated_at = now(),
                state = CASE WHEN review_items.state = 'resolved' AND review_items.signature IS DISTINCT FROM $4::text THEN 'open' ELSE review_items.state END,
                opened_at = CASE WHEN review_items.state = 'resolved' AND review_items.signature IS DISTINCT FROM $4::text THEN now() ELSE review_items.opened_at END`,
-            [key, r.id, detail, r.url],
+            [key, r.id, safeJson(detail), r.url],
           );
         } else {
           await db.query(
@@ -425,10 +428,10 @@ export function createReview(db: Pool, { discover, sync, note, edit, addRecord, 
       db.query<{ key: string; company_id: string; detail: CultureFailure | null; url: string | null }>(`SELECT r.key, r.company_id, r.detail, c.links->>'culture' AS url FROM review_items r JOIN companies c ON c.id = r.company_id AND c.removed_at IS NULL
                  WHERE r.kind = 'culture' AND r.state <> 'resolved'`),
       db.query<ReportRow>(`SELECT r.id, r.reason, r.note, r.title, r.issue_number, r.issue_url, r.created_at, r.posting_id,
-                       p.title AS posting_title, p.url AS posting_url, p.closed_on, p.workplace, p.location,
+                       p.title AS posting_title, p.url AS posting_url, p.closed_on, ${TRACKED_UNTIL} AS tracked_until, p.workplace, p.location,
                        (SELECT bc.company_id FROM board_companies bc WHERE bc.board_id = p.board_id ORDER BY bc.company_id LIMIT 1) AS company_id,
                        (SELECT l.result FROM labels l WHERE l.posting_id = p.id AND l.kind = 'worldwide' AND l.source = 'owner' ORDER BY l.created_at DESC LIMIT 1) AS owner_label
-                  FROM listing_reports r LEFT JOIN postings p ON p.id = r.posting_id WHERE r.status = 'filed'`),
+                  FROM listing_reports r LEFT JOIN postings p ON p.id = r.posting_id LEFT JOIN boards b ON b.id = p.board_id WHERE r.status = 'filed'`),
       db.query<CandidateRow>(`SELECT * FROM employer_candidates WHERE status = 'pending'`),
     ]);
     const co = new Map(cos.rows.map((c) => [c.id, c]));
@@ -498,6 +501,7 @@ export function createReview(db: Pool, { discover, sync, note, edit, addRecord, 
     for (const r of reports.rows) {
       const state = r.posting_id == null ? 'A role from outside the database: check it by its link.'
         : r.closed_on ? `The role closed on ${day(r.closed_on)}.`
+          : r.tracked_until ? `Its board is not read any more; last seen ${day(r.tracked_until)}.`
           : `Still open${r.workplace ? `, board says ${r.workplace}` : ''}${r.location ? ` (${r.location})` : ''}${r.owner_label ? `; your label: ${r.owner_label.scope}` : ''}.`;
       items.push({ key: `report:${r.id}`, kind: 'report', companyId: r.company_id, company: r.company_id ? ref(r.company_id) : null,
         cause: REPORT_REASONS[r.reason as keyof typeof REPORT_REASONS]?.label ?? r.reason, title: r.posting_title || r.title || 'Reported role',
@@ -592,7 +596,7 @@ export function createReview(db: Pool, { discover, sync, note, edit, addRecord, 
        VALUES ($1, $2, $3, $4::text, $5, $6::text, $7, $8::jsonb, $9::date, CASE WHEN $4::text = 'resolved' THEN now() END)
        ON CONFLICT (key) DO UPDATE SET state = $4::text, resolution = $5, note = coalesce($6::text, review_items.note), signature = $7,
          previous = coalesce($8::jsonb, review_items.previous), defer_until = $9::date, resolved_at = CASE WHEN $4::text = 'resolved' THEN now() END, updated_at = now()`,
-      [key, kind, companyId, state, resolution, why, signature, previous, deferUntil],
+      [key, kind, companyId, state, resolution, why, signature, previous && safeJson(previous), deferUntil],
     );
   }
 
