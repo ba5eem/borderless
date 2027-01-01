@@ -1,5 +1,7 @@
 # Borderless Pulse for iPhone and iPad
 
+> **On pause since January 1, 2027.** Work goes into the desktop version first ([CLAUDE.md](../CLAUDE.md)). The website on a phone is still looked after.
+
 A SwiftUI app over the same public API as the web app (`https://borderless.cyclebyte.dev`).
 Five of the web app's six areas as tabs, all but Career (Discover, Watchlist, Opportunities, Applications, Intelligence) and a company profile, like the mobile web layout.
 The watchlist, applied marks, notes and profile are saved on the device.

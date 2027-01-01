@@ -8,6 +8,14 @@ export type Kind = keyof typeof KINDS;
 export interface Release { version: string; date: string; title: string; items: [kind: Kind, text: string][] }
 
 export const CHANGES: Release[] = [
+  { version: '1.16.0', date: '2027-01-01', title: 'Chat: every job is a conversation', items: [
+    ['new', 'Chat, a second and simpler way to look for jobs. The jobs that fit you are a list of conversations, the best first. Press Chat at the top, or choose it on your first visit. Advanced is the page you know, one button away.'],
+    ['new', 'Ask a job what the work is, where you can do it from, what it pays and whether you fit. The answers come from its posting and your résumé, with no AI key. What is not known is said to be not known.'],
+    ['new', 'With your own AI key, ask anything in your own words, about one job or about all of them. Words shown as a quote are checked against the posting first. Nothing is sent before you agree, and each answer shows what it cost.'],
+    ['new', 'What a posting does not say can be kept as a question for the employer, and copied when you write to them.'],
+    ['new', 'Keep or pass with a button, a key, or a swipe on a phone. Passing can be undone, and the jobs you passed on stay in a list of their own.'],
+    ['new', 'Help me apply: choose a résumé, copy your details, open the employer’s form and send it there. Chat asks whether you sent it, and later what they said. What you keep, pass on and send shows in Advanced too.'],
+  ] },
   { version: '1.15.0', date: '2027-01-01', title: 'An extension that fills the employer’s form', items: [
     ['new', 'A browser extension for Chrome, Edge and Brave. On an application you approved in ⚡ Quick apply, “Fill the form for me” opens the employer’s form and puts in what you approved. Greenhouse and Lever forms today.'],
     ['new', 'It never presses the form’s button. You read the form, answer what is left, and send it yourself.'],

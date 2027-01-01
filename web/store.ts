@@ -8,6 +8,7 @@
 
 import { FORMAT, VERSION, STORES, NOT_IN_BACKUP, validateBackup, mergeKv, withoutKeys, withKeysOf, looseFiles } from './backup.ts';
 import { pruneExpiredJobs } from './sources.ts';
+import type { Chats } from './chat/talks.ts';
 import type { BackupFile, Prefer, StoreName } from './backup.ts';
 import type { NewRole } from './newjobs.ts';
 import type { LocalResearch } from './research/local.ts';
@@ -46,6 +47,7 @@ export interface KvSchema {
   interviewPrep: Record<string, SavedPrep>;
   career: Career;
   quickApply: QuickApplyData;
+  chats: Chats;
   /** The words of the postings you applied to, and the changes you are trying (apps-insight-store.ts, #416). */
   snapshots: Record<string, Snapshot>;
   experiments: Record<string, Experiment>;

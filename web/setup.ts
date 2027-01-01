@@ -27,6 +27,8 @@ export interface SetupContext {
   /** Left out on a phone, which has no tour. */
   startTour?: () => void;
   openPrefs: (opts?: PrefsOpen) => void;
+  /** The simple way to use the page (#418). */
+  openChat: () => void;
 }
 export type Setup = ReturnType<typeof createSetup>;
 
@@ -113,6 +115,16 @@ export function createSetup(ctx: SetupContext) {
     const text = (id: string, key: 'citizenship' | 'languages' | 'stack', placeholder: string, attrs: Attrs<HTMLInputElement> = {}) => h('input', { class: 'inp', id, value: draft[key], placeholder, autocomplete: 'off', ...attrs,
       oninput: (e: Event & { target: HTMLInputElement }) => { draft[key] = e.target.value; }, onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter') { e.preventDefault(); next(); } } });
     let body: Kid;
+    if (step < 0) {
+      // Two ways over the same data (#418): chosen once, changed any time with one button.
+      const way = (id: string, name: string, line: string, fn: () => void) => h('button', { class: 'su-way', id, type: 'button', onclick: fn }, h('strong', null, name), h('span', null, line));
+      dialog.replaceChildren(h('div', { class: 'sform' }, h('div', { class: 'shead' }, h('h2', { class: 'h', id: 'setup-title' }, 'How do you want to look for jobs?'), h('button', { class: 'jb', type: 'button', onclick: () => close('skipped') }, 'Skip')),
+        h('section', { class: 'setup-body' }, h('div', { class: 'su-ways' },
+          way('su-chat', 'Chat', 'Every job is a conversation. Ask what you want to know, then keep it, pass, or apply.', () => { close('chat'); ctx.openChat(); }),
+          way('su-adv', 'Advanced', 'Everything on one page: employers month by month, filters, charts, and your applications.', () => { step = 0; draw(); dialog.querySelector<HTMLInputElement>('#su-where')?.focus(); })),
+        h('p', { class: 'mut hint' }, 'You can change at any time. What you keep and send shows in both.'))));
+      return;
+    }
     if (step === 0) {
       body = [h('h3', null, 'Where can you be hired?'),
         h('p', { class: 'mut' }, 'Your citizenship says more than where you happen to be. Roles limited to other countries are marked as not open to you. Leave it empty and nothing is ruled out.'),
@@ -164,14 +176,15 @@ export function createSetup(ctx: SetupContext) {
     const [setup, tourSeen] = await Promise.all([store.get('kv', SETUP_KEY).catch(() => 'unknown'), store.get('kv', 'tourSeen').catch(() => 'unknown')]);
     return offerSetup({ setup, tourSeen, params: location.search, hash: location.hash });
   }
-  function open() {
+  /** ways: first asks which of the two ways to use the page you want. */
+  function open({ ways = false } = {}) {
     const pf = ctx.profile?.() ?? {};
-    step = 0; done = []; query = '';
+    step = ways ? -1 : 0; done = []; query = '';
     Object.assign(draft, { citizenship: pf.citizenship ?? '', languages: (pf.languages ?? []).join(', '), cats: [...(pf.categories ?? [])], stack: (pf.stack ?? []).join(', '), level: pf.level ?? '', urgency: pf.urgency ?? '' });
     returnTo = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
     draw();
     if (!dialog.open) dialog.showModal();
-    dialog.querySelector<HTMLInputElement>('#su-where')?.focus();
+    dialog.querySelector<HTMLElement>(ways ? '#su-chat' : '#su-where')?.focus();
   }
 
   // ---------- Help: the tour, the setup again, preferences ----------
@@ -185,6 +198,7 @@ export function createSetup(ctx: SetupContext) {
       h('div', { class: 'shead' }, h('h2', { class: 'h' }, '? Help'), h('button', { class: 'jb', type: 'button', onclick: () => help.close() }, 'Close')),
       h('section', null, h('ul', { class: 'help-list' },
         ctx.startTour ? item('Take the tour', 'About 90 seconds on the real data. Esc leaves it any time.', () => ctx.startTour!()) : null,
+        item('Open Chat', 'The simple way: every job is a conversation.', () => ctx.openChat()),
         item('Quick setup', 'Citizenship, languages, the role and level you want, and an employer to watch.', () => open())),
       h('p', { class: 'mut hint' }, 'Borderless checks each employer’s own job board about every hour. More in ', h('a', { href: '/about' }, 'About'), ' and ', h('a', { href: '/privacy' }, 'Privacy'), '.'))));
     help.showModal();

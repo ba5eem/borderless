@@ -4,7 +4,7 @@ A panel beside the page that answers questions about it: "Which companies I watc
 
 ## What it can do
 
-It has four lookups and nothing else. All of them read what the page has already loaded, or the public API.
+It has four lookups and nothing else. ([Chat](CHAT.md) uses the same code with two more: postings and your résumé.) All of them read what the page has already loaded, or the public API.
 
 | Lookup | Reads |
 |---|---|

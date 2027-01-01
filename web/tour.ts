@@ -414,6 +414,7 @@ function buildSteps(ctx: TourContext): Step[] {
           h('li', null, 'Filter to ', b('Sourced'), ' + your stack; ', b('Hiring now'), ' is already on.'),
           h('li', null, 'Sort by ', b('new, 30 days'), ' and ★ watch the companies that fit.'),
           h('li', null, 'Come back every few days and open ', b('Watchlist'), ' to see what changed since you last looked. Job boards are checked about every hour.')),
+        p('Want it simpler? ', b('Chat'), ' shows the same jobs as conversations: ask, then keep, pass or apply.'),
         p('Replay this tour any time from ', b('? Help'), '. More in ', h('a', { href: '/about' }, 'About'), ' and ', h('a', { href: '/privacy' }, 'Privacy'), '.'),
       ],
     },
