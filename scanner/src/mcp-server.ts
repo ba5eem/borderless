@@ -8,12 +8,14 @@
 // (mcp.ts is the other way round: Borderless as a client of other people's servers.)
 
 import type { IncomingHttpHeaders } from 'node:http';
-import { companyDetail, postingBriefs, postingsByIds } from './api.ts';
-import { skillsIn, SKILLS } from '../../web/skillwords.ts';
+import { companyDetail, postingBriefs } from './api.ts';
+import { postingSkills } from './facts.ts';
+import { SKILLS } from '../../web/skillwords.ts';
 import { ROLE_ARGS, COMPANY_ARGS, STATUS_MEANS, badArgs, companyCard, queryCompanies, queryRoles, roleCard } from '../../web/query.ts';
 import { VERSION } from '../../web/version.js';
 import type { ArgSchema, CompanyQuery, QueryRole, RoleQuery } from '../../web/query.ts';
-import type { Day, OpenList, PostingBrief, Pulse, PulseCompany } from '../../web/types.ts';
+import type { CompanyDetail, Day, OpenList, PostingBrief, Pulse, PulseCompany } from '../../web/types.ts';
+import type { CompanyAnswers } from './answers.ts';
 import type { PayloadCache } from './api.ts';
 import type { Queryable } from './types.ts';
 
@@ -45,6 +47,21 @@ export const TOOLS = [
 
 class ToolError extends Error {}
 
+// The two tools that read the database share a few turns (#340), so that AI apps never hold more than
+// a part of its ten connections. Those above it wait; past MAX_WAITING they are told to come back.
+const TURNS = 3, MAX_WAITING = 20;
+/** At most `n` of the jobs given to it run at once, and `waiting` more wait their turn. */
+export function turns(n = TURNS, waiting = MAX_WAITING) {
+  let busy = 0;
+  const line: (() => void)[] = [];
+  return async <T>(job: () => Promise<T>): Promise<T> => {
+    if (busy < n) busy++;
+    else if (line.length < waiting) await new Promise<void>((ok) => { line.push(ok); });
+    else throw new ToolError('Borderless has too many questions at once. Try again in a few seconds.');
+    try { return await job(); } finally { const next = line.shift(); if (next) next(); else busy--; }
+  };
+}
+
 const skillKey = new Map(SKILLS.flatMap(([k, label]): [string, string][] => [[k, k], [label.toLowerCase(), k]]));
 const labelOf = new Map(SKILLS.map(([k, label]): [string, string] => [k, label]));
 
@@ -64,7 +81,12 @@ type PulseById = Pulse & { byId: Map<string, PulseCompany> };
 /** An open role of get_company_intelligence: a posting, or a role read off a careers page. */
 interface SampleRole { id?: number | null; title: string; location?: string | null; url?: string | null; firstSeen?: Day | null }
 
-export function createMcp(db: Queryable, { pulse, openList }: { pulse: PayloadCache; openList: PayloadCache }) {
+export function createMcp(db: Queryable, { pulse, openList, detail, turn = turns() }: { pulse: PayloadCache; openList: PayloadCache; detail?: CompanyAnswers['detail']; turn?: ReturnType<typeof turns> }) {
+  const details = async (id: string): Promise<CompanyDetail | null> => {
+    if (!detail) return companyDetail(db, id);
+    const a = await detail(db, id);
+    return a && JSON.parse(a.body) as CompanyDetail;
+  };
   // The payloads arrive as text; parse each once per scan.
   const parsed = <P, V>(load: PayloadCache, make: (payload: P) => V) => { let key: string | undefined, value: V; return async () => { const p = await load(db); if (p.key !== key) { value = make(JSON.parse(p.body)); key = p.key; } return value; }; };
   const getPulse = parsed(pulse, (p: Pulse): PulseById => ({ ...p, byId: new Map(p.companies.map((c) => [c.id, c])) }));
@@ -72,13 +94,44 @@ export function createMcp(db: Queryable, { pulse, openList }: { pulse: PayloadCa
 
   const company = (p: PulseById, id: string) => { const c = p.byId.get(id); if (!c) throw new ToolError(`No company has the id ${id}. Find ids with search_companies.`); return c; };
 
+  async function openRoles({ stack = [], limit = 20, ...a }: RoleQuery & { stack?: string[] }) {
+    const p = await getPulse();
+    if (a.company_id) company(p, a.company_id);
+    const want = stack.map((name) => {
+      const k = skillKey.get(name.trim().toLowerCase());
+      if (!k) throw new ToolError(`"${name}" is not a skill Borderless reads in postings. It knows ${SKILLS.slice(0, 40).map((x) => x[1]).join(', ')} and ${SKILLS.length - 40} more. Leave it out, or search the title for it.`);
+      return k;
+    });
+    const all = queryRoles(await getRoles(), a, p.asOf);
+    let list = all.slice(0, limit), read = 0;
+    const skills = new Map<number, string[]>();
+    if (want.length) {
+      list = [];
+      for (let i = 0; i < Math.min(all.length, 500) && list.length < limit; i += 100) {
+        const part = all.slice(i, i + 100);
+        for (const [id, keys] of await postingSkills(db, part.map((r) => r.id))) skills.set(id, keys);
+        list.push(...part.filter((r) => want.every((w) => skills.get(r.id)?.includes(w))));
+        read += part.length;
+      }
+      list = list.slice(0, limit);
+    }
+    const brief = new Map(list.length ? (await postingBriefs(db, list.map((r) => r.id))).postings.map((b): [number, PostingBrief] => [b.id, b]) : []);
+    return {
+      as_of: p.asOf, ...(want.length ? { matches_before_stack: all.length, postings_read_for_stack: read } : { total_matches: all.length }), returned: list.length,
+      roles: list.map((r) => ({
+        ...roleCard(r, (id) => p.byId.get(id)?.name ?? id), posted: brief.get(r.id)?.posted ?? null, source_url: brief.get(r.id)?.url ?? null,
+        ...(want.length ? { skills: skills.get(r.id)!.map((k) => labelOf.get(k)) } : {}),
+      })),
+    };
+  }
+
   const run = {
     async search_companies(a: CompanyQuery) {
       const p = await getPulse(), r = queryCompanies(p.companies, a);
       return { as_of: p.asOf, total_matches: r.total, returned: r.companies.length, companies: r.companies };
     },
     async get_company_intelligence({ company_id: id }: { company_id: string }) {
-      const p = await getPulse(), c = company(p, id), d = await companyDetail(db, id);
+      const p = await getPulse(), c = company(p, id), d = await turn(() => details(id));
       if (!d) throw new ToolError(`No company has the id ${id}.`);
       const roles: SampleRole[] = d.open.length ? d.open : (d.page?.roles ?? []);
       return {
@@ -91,36 +144,7 @@ export function createMcp(db: Queryable, { pulse, openList }: { pulse: PayloadCa
         borderless_url: `${SITE}/#${encodeURIComponent(id)}`,
       };
     },
-    async search_open_roles({ stack = [], limit = 20, ...a }: RoleQuery & { stack?: string[] }) {
-      const p = await getPulse();
-      if (a.company_id) company(p, a.company_id);
-      const want = stack.map((name) => {
-        const k = skillKey.get(name.trim().toLowerCase());
-        if (!k) throw new ToolError(`"${name}" is not a skill Borderless reads in postings. It knows ${SKILLS.slice(0, 40).map((x) => x[1]).join(', ')} and ${SKILLS.length - 40} more. Leave it out, or search the title for it.`);
-        return k;
-      });
-      const all = queryRoles(await getRoles(), a, p.asOf);
-      let list = all.slice(0, limit), read = 0;
-      const skills = new Map<number, string[]>();
-      if (want.length) {
-        list = [];
-        for (let i = 0; i < Math.min(all.length, 500) && list.length < limit; i += 100) {
-          const part = all.slice(i, i + 100);
-          for (const d of (await postingsByIds(db, part.map((r) => r.id))).postings) skills.set(Number(d.id), skillsIn(d.title, d.description ?? '').map(([k]) => k));
-          list.push(...part.filter((r) => want.every((w) => skills.get(r.id)?.includes(w))));
-          read += part.length;
-        }
-        list = list.slice(0, limit);
-      }
-      const brief = new Map(list.length ? (await postingBriefs(db, list.map((r) => r.id))).postings.map((b): [number, PostingBrief] => [b.id, b]) : []);
-      return {
-        as_of: p.asOf, ...(want.length ? { matches_before_stack: all.length, postings_read_for_stack: read } : { total_matches: all.length }), returned: list.length,
-        roles: list.map((r) => ({
-          ...roleCard(r, (id) => p.byId.get(id)?.name ?? id), posted: brief.get(r.id)?.posted ?? null, source_url: brief.get(r.id)?.url ?? null,
-          ...(want.length ? { skills: skills.get(r.id)!.map((k) => labelOf.get(k)) } : {}),
-        })),
-      };
-    },
+    search_open_roles: (a: RoleQuery & { stack?: string[] }) => turn(() => openRoles(a)),
     async compare_companies({ company_ids: ids }: { company_ids: string[] }) {
       if (new Set(ids).size !== ids.length) throw new ToolError('Name different companies.');
       const p = await getPulse(), cards = ids.map((id) => companyCard(company(p, id)));

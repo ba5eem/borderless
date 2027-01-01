@@ -12,6 +12,7 @@ import pg from 'pg';
 import { connect, migrate, tx } from '../src/db.ts';
 import { syncCatalog } from '../src/sync.ts';
 import { applyBoardScan } from '../src/scan.ts';
+import { refreshFacts } from '../src/facts.ts';
 import { createServer, clientIp, limitKey, CSP, webBuild } from '../src/server.ts';
 import { listPostings, postedOn, monthsEnding, isOpening, boardCoverage, pageCoverage } from '../src/api.ts';
 import { deptOf } from '../src/depts.ts';
@@ -162,7 +163,7 @@ before(async () => {
   fs.writeFileSync(path.join(webDir, 'manifest.webmanifest'), '{"name":"t"}');
   fs.mkdirSync(path.join(webDir, 'shots'));
   fs.writeFileSync(path.join(webDir, 'shots', 'a.jpg'), Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
-  server = createServer(db, { webDir });
+  server = createServer(db, { webDir, watchMs: 0 }); // the tests change the tables behind its back
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
@@ -229,11 +230,19 @@ test('company detail has open roles with states, closed roles and 30 days', { sk
   assert.equal(d.boards[0].trackedSince, '2026-03-01');
   assert.ok(d.open.every((j: any) => j.platform === 'greenhouse'), 'each role says which system it is read from');
   assert.ok(d.open.every((j: any) => j.facts && j.facts.v >= 1), 'facts read from the description');
-  // A row from before facts were stored gets them on the next read, and keeps them.
-  await db.query('UPDATE postings SET facts = NULL');
+  // A row from before facts were stored has them read from its text. Visiting writes nothing: the scanner stores them (#361).
+  await db.query('UPDATE postings SET facts = NULL, skills = NULL, skills_key = NULL');
+  await db.query(`UPDATE scan_runs SET finished_at = finished_at + interval '1 second'`); // a new scan: nothing kept from before
   const again = (await get('/api/companies/acme')).json;
+  assert.deepEqual(again.open.map((j: any) => j.facts), d.open.map((j: any) => j.facts), 'the same as the stored ones');
   assert.ok(again.open.every((j: any) => j.facts && j.facts.v >= 1));
-  assert.equal((await db.query('SELECT count(*)::int AS n FROM postings WHERE facts IS NULL AND closed_on IS NULL')).rows[0].n, 0);
+  const stored = async () => (await db.query('SELECT count(*)::int AS n FROM postings WHERE facts IS NOT NULL OR skills IS NOT NULL')).rows[0].n;
+  for (const p of ['/api/open', '/api/postings/new?since=0', `/api/postings/${d.open[0].id}`, `/api/postings/brief?ids=${d.open[0].id}`, '/api/companies/acme/history']) assert.equal((await get(p)).status, 200, p);
+  const mcp = await fetch(base + '/mcp', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'search_open_roles', arguments: { scope: 'any', stack: ['python'] } } }) });
+  assert.equal((await mcp.json()).result.isError, false);
+  assert.equal(await stored(), 0);
+  await refreshFacts(db);
+  assert.ok(await stored() >= 3);
   assert.equal((await get('/api/companies/nope')).status, 404);
   assert.equal((await get('/api/companies/..%2Fetc')).status, 404);
 });

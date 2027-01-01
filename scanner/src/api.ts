@@ -14,8 +14,8 @@
 import { deptOf, DEPTS } from './depts.ts';
 // The role categories are shared with the browser, so they live with the web files.
 import { CATEGORIES, categoriesOf } from '../../web/categories.ts';
-import { jobFacts, FACTS_VERSION } from '../../web/facts.ts';
 import { evidenceFacts } from './evidence.ts';
+import { FACT_COLS, readFacts, type FactRow } from './facts.ts';
 import type {
   CareersPage, CareersPageText, CompanyDetail, CompanyFacts, Counts, Coverage, Day, DetailPosting, IsoTime, JobFacts, LabelList, LabelRow, NewPosting, NewPostings, NewsItem,
   OpenList, OpenRow, PostedSource, PostingBrief, PostingDetail, PostingText, Pulse, PulseCompany, Startup, UsCitizen, Workplace, WorldwideLabel,
@@ -24,8 +24,6 @@ import type { CompanyRow, PageRoleRow, Queryable, SeedCompany, SeedEvidence, Sta
 
 /** A time column. The database gives a Date; it is this text once the answer is sent as JSON. */
 type DbTime = IsoTime;
-/** The columns facts are read from (FACT_COLS). Ids are bigint, which the database gives as text. */
-interface FactRow { id: string; title: string; location: string | null; workplace: Workplace | null; facts: JobFacts | null; fact_text?: string | null }
 /** The columns a posting's day is worked out from (postedOn). */
 export interface DatedPosting { posted_on?: Day | null; posted_text?: string | null; posted_read?: Day | null; first_seen: Day; baseline?: boolean | null }
 export interface PostedDay { day: Day | null; approx: boolean; source: PostedSource | null }
@@ -34,27 +32,6 @@ export interface PostingEvent { kind: string; truncated?: boolean | null; baseli
 /** How the last read of a board or a careers page went. */
 export interface ReadState { last_status: string | null; last_ok_at: DbTime | null }
 type Titles = [title: string, departments: string[] | null][];
-
-// Facts are stored with each posting by the scan; rows from before that (or an older version
-// of the rules) carry their description instead, are read here and saved for next time.
-const FACT_COLS = `p.facts, CASE WHEN p.facts IS NULL OR coalesce((p.facts->>'v')::int, 0) < ${FACTS_VERSION} THEN p.description END AS fact_text`;
-async function ensureFacts<R extends FactRow>(db: Queryable, rows: R[]): Promise<R[]> {
-  const todo: [id: string, facts: JobFacts][] = [];
-  for (const r of rows) {
-    if (r.fact_text !== null && r.fact_text !== undefined) {
-      r.facts = jobFacts({ title: r.title, location: r.location, workplace: r.workplace, description: r.fact_text });
-      todo.push([r.id, r.facts]);
-    }
-    delete r.fact_text;
-  }
-  if (todo.length) {
-    await db.query(
-      `UPDATE postings p SET facts = x.f FROM (SELECT unnest($1::bigint[]) AS id, unnest($2::jsonb[]) AS f) x WHERE p.id = x.id`,
-      [todo.map((t) => t[0]), todo.map((t) => JSON.stringify(t[1]))],
-    ).catch(() => {});
-  }
-  return rows;
-}
 
 const catKeys = (title: string, departments?: string[] | null) => categoriesOf(title, departments).map((i) => CATEGORIES[i].key);
 function countCats(titles: Titles) {
@@ -367,7 +344,7 @@ export async function companyDetail(db: Queryable, id: string): Promise<CompanyD
       ORDER BY p.closed_on NULLS FIRST, p.first_seen DESC, p.posted_at DESC NULLS LAST, p.title`,
     [ids, since],
   ) : { rows: [] };
-  await ensureFacts(db, postings);
+  await readFacts(postings);
   const platformOf = new Map(boards.map((b) => [b.id, b.platform]));
   const { rows: events } = ids.length ? await db.query<PulseEventRow & { board_id: number }>(
     `SELECT e.posting_id, e.day::text, e.kind, (e.detail->>'truncated_read') IS NOT NULL AS truncated, p.board_id, p.baseline
@@ -477,6 +454,9 @@ export async function listPostings(db: Queryable, { company, since, state = 'ope
 // hours crashed; health reports it.)
 const SETTLED = `(e.run_id IS NULL OR e.run_id NOT IN (SELECT id FROM scan_runs WHERE status = 'running' AND started_at > now() - interval '3 hours'))`;
 
+/** The newest settled event. Found from the end of the primary key, so it needs no index of its own. */
+const LATEST = `(SELECT coalesce(max(e.id), 0)::bigint FROM posting_events e WHERE ${SETTLED})`;
+
 // A role can turn up on a board, or come back, long after the employer posted it: a new id for an
 // old posting, a board moved to another system. It is not news (issue #265): the employer's own
 // date more than this many days before the day it turned up, or "Posted 30+ days ago", keeps it
@@ -500,8 +480,9 @@ type NewRow = Omit<NewPosting, 'id' | 'event'> & FactRow & { event: string; tota
  * out (isOpening). Without `since` only `latest` is returned, so a first visit starts from now.
  * `after` is the older mark, a posting id: it is turned into the matching event mark (`since`).
  */
-export async function newPostings(db: Queryable, { since, after, upto, limit = 100 }: NewQuery = {}): Promise<NewPostings> {
-  const { rows: [{ latest }] } = await db.query<{ latest: string }>(`SELECT coalesce(max(e.id), 0)::bigint AS latest FROM posting_events e WHERE ${SETTLED}`);
+export async function newPostings(db: Queryable, { since, after, upto, limit = 100 }: NewQuery = {}, watch?: DataWatch): Promise<NewPostings> {
+  const ask = async () => Number((await db.query<{ latest: string }>(`SELECT ${LATEST} AS latest`)).rows[0].latest);
+  let latest = watch ? (await watch(db)).latest : await ask();
   const none = (v: unknown) => v === undefined || v === null || v === '';
   if (none(since) && !none(after)) {
     const { rows: [m] } = await db.query<{ since: string }>(
@@ -510,8 +491,12 @@ export async function newPostings(db: Queryable, { since, after, upto, limit = 1
     );
     since = m.since;
   }
-  if (none(since)) return { latest: Number(latest), since: null, through: Number(latest), total: 0, postings: [] };
-  const top = none(upto) ? Number(latest) : Math.min(Number(upto), Number(latest));
+  if (none(since)) return { latest, since: null, through: latest, total: 0, postings: [] };
+  // A mark newer than the one kept here came from another process, a moment ahead of this one.
+  if (watch && Number(since) > latest) latest = await ask();
+  const top = none(upto) ? latest : Math.min(Number(upto), latest);
+  // Nothing has happened since: what almost every open tab is told between two scans (#347).
+  if (Number(since) >= top) return { latest: top, since: Number(since), through: top, total: 0, postings: [] };
   const n = Math.min(Math.max(Number(limit ?? 100), 0), 200);
   const { rows } = await db.query<NewRow>(
     `WITH ev AS (
@@ -532,7 +517,7 @@ export async function newPostings(db: Queryable, { since, after, upto, limit = 1
   );
   const total = rows.length ? Number(rows[0].total) : 0;
   const page = n ? rows : [];
-  await ensureFacts(db, page);
+  await readFacts(page);
   return {
     latest: top,
     since: Number(since),
@@ -553,13 +538,13 @@ export async function postingDetail(db: Queryable, id: number | string): Promise
     [id],
   );
   if (!p) return null;
-  await ensureFacts(db, [p]);
+  await readFacts([p]);
   const { rows: events } = await db.query<PostingDetail['events'][number]>('SELECT day::text, kind, detail FROM posting_events WHERE posting_id = $1 ORDER BY id', [id]);
   return { ...p, id: Number(p.id), dept: deptOf(p.title, p.departments), events };
 }
 
 /** Caches the Pulse payload until a newer scan finishes. */
-export const pulseCache = (): PayloadCache => perScan(async (db) => buildPulse(await load(db)));
+export const pulseCache = (watch = dataWatch(0)): PayloadCache => perScan(async (db) => buildPulse(await load(db)), watch);
 
 /**
  * Every open posting in a compact form, for the browser's free code filters (milestone 5) and
@@ -575,7 +560,7 @@ async function loadOpen(db: Queryable): Promise<OpenList> {
   );
   // The place a role's text limits remote work to (facts.ts), so the Where filter can hide
   // "France only" roles before their details are loaded.
-  await ensureFacts(db, rows);
+  await readFacts(rows);
   const { rows: links } = await db.query<{ board_id: number; platform: string; companies: string[] }>(
     `SELECT bc.board_id, b.platform, array_agg(bc.company_id ORDER BY bc.company_id) AS companies
        FROM board_companies bc JOIN boards b ON b.id = bc.board_id WHERE b.active GROUP BY bc.board_id, b.platform`,
@@ -603,25 +588,67 @@ const SCAN_KEY = `(SELECT coalesce(max(id), 0) || '-' || coalesce(floor(extract(
   || '-' || (SELECT coalesce(floor(extract(epoch FROM max(updated_at)) * 1000)::bigint, 0) FROM company_edits)`;
 const LABELS_KEY = `(SELECT count(*) || '-' || coalesce(floor(extract(epoch FROM max(created_at)) * 1000)::bigint, 0) FROM labels)`;
 
+/** What the kept answers depend on: the scan and catalog key, the labels, and the newest settled posting event. */
+export interface DataMark { scan: string; labels: string; latest: number }
+/** `fresh` asks the database again: the owner sees a change they just made, whichever process answers. */
+export interface ReadOptions { fresh?: boolean }
+export interface DataWatch {
+  (db: Queryable, opts?: ReadOptions): Promise<DataMark>;
+  /** Something was written here just now: whoever asks next is told what the database says then. */
+  stale(): void;
+}
+/** How long an answer may miss a change, in every process (#344, #347). */
+export const WATCH_MS = 2000;
+
+/**
+ * Asks the database what has changed at most once in `ttlMs`, however many people visit (#344).
+ * With 0 it asks every time.
+ */
+export function dataWatch(ttlMs = WATCH_MS): DataWatch {
+  let mark: DataMark | null = null, askedAt = -Infinity, asking: Promise<DataMark> | null = null;
+  const ask = async (db: Queryable) => {
+    const at = performance.now();
+    const { rows: [k] } = await db.query<{ key: string; labels: string; latest: string }>(`SELECT ${SCAN_KEY} AS key, ${LABELS_KEY} AS labels, ${LATEST} AS latest`);
+    const now: DataMark = { scan: k.key, labels: k.labels, latest: Number(k.latest) };
+    if (at >= askedAt) { mark = now; askedAt = at; } // an answer that took longer does not undo a newer one
+    return now;
+  };
+  const watch = async (db: Queryable, { fresh = false }: ReadOptions = {}) => {
+    if (fresh || !ttlMs) return ask(db);
+    if (mark && performance.now() - askedAt < ttlMs) return mark;
+    if (!asking) {
+      const mine = ask(db).finally(() => { if (asking === mine) asking = null; });
+      asking = mine;
+    }
+    return asking;
+  };
+  // A question already on its way may have been answered before the write: it no longer counts.
+  return Object.assign(watch, { stale: () => { mark = null; asking = null; askedAt = performance.now(); } });
+}
+
 /** An answer kept as JSON text, and the key of the data it was made from. */
 export interface Payload { key: string; body: string }
-export type PayloadCache = (db: Queryable) => Promise<Payload>;
+export type PayloadCache = (db: Queryable, opts?: ReadOptions) => Promise<Payload>;
 
 /** Caches a payload builder until what it depends on changes, like the Pulse payload. */
-function perScan<T>(builder: (db: Queryable) => Promise<T>, keySql = SCAN_KEY): PayloadCache {
-  let key: string | null = null, body: string | null = null, building: Promise<Payload> | null = null;
-  return async (db) => {
-    const { rows: [k] } = await db.query<{ key: string }>(`SELECT ${keySql} AS key`);
-    const want = k.key;
-    if (want === key && body) return { key, body };
-    if (!building) {
-      building = builder(db).then((d) => { body = JSON.stringify(d); key = want; return { key, body }; })
-        .finally(() => { building = null; });
+function perScan<T>(builder: (db: Queryable) => Promise<T>, watch: DataWatch, keyOf = (m: DataMark) => m.scan): PayloadCache {
+  let kept: Payload | null = null, building: { key: string; made: Promise<Payload> } | null = null;
+  return async (db, opts) => {
+    const key = keyOf(await watch(db, opts));
+    if (kept?.key === key) return kept;
+    // One build for everyone who waits; one begun before the last change is not good enough.
+    if (building?.key !== key) {
+      const mine = {
+        key,
+        made: builder(db).then((d) => { const p = { key, body: JSON.stringify(d) }; if (building === mine) kept = p; return p; })
+          .finally(() => { if (building === mine) building = null; }),
+      };
+      building = mine;
     }
-    return building;
+    return building.made;
   };
 }
-export const openCache = () => perScan(loadOpen);
+export const openCache = (watch = dataWatch(0)) => perScan(loadOpen, watch);
 
 /**
  * Worldwide labels saved on the server for open postings (milestone 6): checks the owner's
@@ -642,7 +669,7 @@ async function loadLabels(db: Queryable): Promise<LabelList> {
   };
 }
 // Labels change whenever the owner's browser saves some, not only after a scan.
-export const labelsCache = () => perScan(loadLabels, `${SCAN_KEY} || '|' || ${LABELS_KEY}`);
+export const labelsCache = (watch = dataWatch(0)) => perScan(loadLabels, watch, (m) => `${m.scan}|${m.labels}`);
 
 /** Up to 100 postings by id, with descriptions, for the browser to send to Claude. */
 export async function postingsByIds(db: Queryable, ids: (number | string | null)[]): Promise<{ postings: PostingText[] }> {
@@ -666,7 +693,7 @@ export async function postingBriefs(db: Queryable, ids: (number | string | null)
        FROM postings p JOIN boards b ON b.id = p.board_id WHERE p.id = ANY($1::bigint[])`,
     [ids],
   );
-  await ensureFacts(db, rows);
+  await readFacts(rows);
   return {
     postings: rows.map((p): PostingBrief => {
       const posted = postedOn(p);

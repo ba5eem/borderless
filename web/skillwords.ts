@@ -102,6 +102,8 @@ export const SKILLS: [key: string, label: string, kind: SkillKind, re: RegExp][]
 export const SKILL_BY_KEY = new Map(SKILLS.map(([k, label, kind]): [string, { key: string; label: string; kind: SkillKind }] => [k, { key: k, label, kind }]));
 export const KIND_LABEL: Record<SkillKind, string> = { tool: 'Tools', skill: 'Skills', language: 'Languages', cert: 'Certifications' };
 
+/** Goes up when the sentence kept with a skill is cut another way; the server then reads its stored ones again (the words themselves need no step). */
+export const QUOTE_VERSION = 1;
 function around(text: string, i: number, len: number) {
   const start = Math.max(text.lastIndexOf('.', i) + 1, text.lastIndexOf('\n', i) + 1, i - 90);
   let end = text.slice(i + len).search(/[.\n]/);

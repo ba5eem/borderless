@@ -20,7 +20,8 @@ import { pool } from './http.ts';
 import { connect, migrate as runMigrations } from './db.ts';
 import { jobBoardsPath, companyLinksPath, readSeed, syncAll, addedCompanies, readOverrides } from './catalog.ts';
 import { DamagedLists } from './sync.ts';
-import { runScan, refreshFacts } from './scan.ts';
+import { runScan } from './scan.ts';
+import { refreshFacts } from './facts.ts';
 import { createAdmin } from './admin.ts';
 import { enrichSite, headquarters } from './enrich.ts';
 import type { CheckedEntry, Discovery } from './discover.ts';
@@ -159,7 +160,7 @@ const migrate = () => withDb(async (db) => {
   console.log(applied.length ? `Applied ${applied.join(', ')}` : 'Database is up to date');
   await reread(db);
 });
-/** After a change to the rules in web/facts.ts, reads stored postings again. */
+/** After a change to the rules in web/facts.ts or web/skillwords.ts, reads stored postings again. */
 async function reread(db: Pool) {
   const n = await refreshFacts(db);
   if (n) console.log(`Read the facts of ${n} postings again`);

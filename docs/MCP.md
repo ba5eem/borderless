@@ -50,7 +50,8 @@ Things to try: "Which fully remote companies are hiring support people worldwide
 
 - Read only. The server is given the public data and nothing else: no owner, admin, research or issue route can be reached through it.
 - At most 50 results a call, 60 requests a minute from one address, 64 KB a request. Arguments are checked against each tool's schema and refused with the reason.
-- `stack` reads descriptions, so it looks at the newest 500 matches only and says how many it read.
+- `stack` uses the skills read from each description when it was scanned. It looks at the newest 500 matches only and says how many it read.
+- `search_open_roles` and `get_company_intelligence` take turns: three are answered at once, 20 more wait. Beyond that the tool says it is busy, and asking again a few seconds later works.
 - Your app sends Borderless the tool arguments it writes, such as "backend, worldwide". Borderless does not store them. The server's address limit is kept in memory for a minute.
 - Text copied from postings and news is labelled as data in the server's instructions, because a posting could contain words aimed at an AI.
 

@@ -13,11 +13,11 @@
 
 import { isOpening, monthsEnding, postedOn } from './api.ts';
 import { CATEGORIES, categoriesOf } from '../../web/categories.ts';
-import { yearsAsked, seniorityOf } from '../../web/facts.ts';
-import { skillsIn } from '../../web/skillwords.ts';
+import { seniorityOf } from '../../web/facts.ts';
+import { FACT_COLS, SKILL_COLS, readFacts, readSkills, type FactRow, type Skills } from './facts.ts';
 
 export { evidenceFacts } from './evidence.ts';
-import type { CompanyHistory, Day, HistoryMonth, HistoryRole, Workplace } from '../../web/types.ts';
+import type { CompanyHistory, Day, HistoryMonth, HistoryRole } from '../../web/types.ts';
 import type { Queryable } from './types.ts';
 
 /** How a day's reading of a company's boards went (dayStates). */
@@ -30,12 +30,8 @@ type Tally = { opened: number; reopened: number; closed: number };
 /** A month's events, and the same by role family. */
 export interface MonthCount extends Tally { inventory: number; byCat: Record<string, Tally> }
 interface HistoryBoardRow { id: number; platform: string; token: string; baselined_on: Day | null; start: Day | null }
-interface HistoryPostingRow {
-  id: string;
-  title: string;
+interface HistoryPostingRow extends FactRow {
   url: string | null;
-  location: string | null;
-  workplace: Workplace | null;
   departments: string[] | null;
   first_seen: Day;
   closed_on: Day | null;
@@ -43,7 +39,8 @@ interface HistoryPostingRow {
   posted_on: Day | null;
   posted_text: string | null;
   posted_read: Day | null;
-  description: string | null;
+  skills: Skills | null;
+  skill_text?: string | null;
 }
 
 const DAY = 86_400_000;
@@ -167,14 +164,17 @@ export async function companyHistory(db: Queryable, id: string, { days = 180 }: 
     ),
   ]);
   // Roles behind the numbers: anything that opened, reopened or closed in the window, or is open now.
+  // What closed before the window had no event in it, since closing is the last of a role's events.
   const { rows: postings } = await db.query<HistoryPostingRow>(
     `SELECT p.id, p.title, p.url, p.location, p.workplace, p.departments, p.first_seen::text, p.closed_on::text, p.baseline,
-            p.posted_at::date::text AS posted_on, p.raw->>'postedOn' AS posted_text, p.raw->>'postedReadOn' AS posted_read, p.description
+            p.posted_at::date::text AS posted_on, p.raw->>'postedOn' AS posted_text, p.raw->>'postedReadOn' AS posted_read, ${FACT_COLS}, ${SKILL_COLS}
        FROM postings p
       WHERE p.board_id = ANY($1::int[])
-        AND (p.closed_on IS NULL OR p.closed_on >= $2 OR EXISTS (SELECT 1 FROM posting_events e WHERE e.posting_id = p.id AND e.day >= $2))
+        AND (p.closed_on IS NULL OR p.closed_on >= $2)
       ORDER BY GREATEST(p.first_seen, p.closed_on) DESC, p.id DESC LIMIT 800`, [ids, from],
   );
+  await readFacts(postings);
+  await readSkills(postings);
   const cats = new Map(postings.map((p) => [String(p.id), catKeys(p.title, p.departments)]));
   const missing = [...new Set(events.map((e) => String(e.posting_id)).filter((k) => !cats.has(k)))];
   if (missing.length) {
@@ -204,7 +204,6 @@ export async function companyHistory(db: Queryable, id: string, { days = 180 }: 
     evBy.get(k)!.push([e.day, e.kind]);
   }
   const roles = postings.map((p): HistoryRole => {
-    const text = p.description ?? '';
     return {
       id: Number(p.id),
       title: p.title,
@@ -217,9 +216,9 @@ export async function companyHistory(db: Queryable, id: string, { days = 180 }: 
       closedOn: p.closed_on,
       inventory: !!p.baseline,
       events: evBy.get(String(p.id)) ?? [],
-      years: yearsAsked(text),
+      years: p.facts?.years ?? null,
       seniority: seniorityOf(p.title),
-      skills: skillsIn(p.title, text),
+      skills: p.skills ?? [],
     };
   });
   return {

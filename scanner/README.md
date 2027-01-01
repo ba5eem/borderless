@@ -79,7 +79,8 @@ node src/cli.js scan --only zapier,gitlab
 
 What a scan records (tables are in `db/migrations/001_init.sql`):
 
-- **`postings`**: one row per job per board, with `first_seen`, `last_seen` and `closed_on`.
+- **`postings`**: one row per job per board, with `first_seen`, `last_seen` and `closed_on`, and what fixed rules read from its text: `facts` (`web/facts.ts`) and `skills` (`web/skillwords.ts`).
+  - The scanner writes these, never a visit (#361). After a change to the rules, `migrate` and `daily` read the stored texts again; until then the server reads an old row's text in memory.
   - Postings belong to a board, not a company, because two companies can share one board.
 - **`posting_events`**: `opened`, `changed` (with old and new title, location or workplace), `closed` and `reopened`, one row per posting per day. These rows are never edited; trends come from them.
 - **`careers_pages`** and **`page_snapshots`**: text of the careers pages of companies with no board, saved only when it changes.
@@ -96,6 +97,15 @@ Safeguards:
 - **A cut-short list closes nothing it merely left out.** Workday and SmartRecruiters stop at 2,000 jobs. A role not seen in such a list for 30 days is closed. Openings recorded from such a read carry `{"truncated_read": true}` so trends can leave them out.
 - **Running twice on one day is harmless.** Unchanged postings produce no events.
 
+What is deleted (`src/retention.ts`, #365): once a day, after a full scan in which at most a fifth of the boards failed, in small steps.
+
+| Setting | Default | What goes |
+|---|---|---|
+| `KEEP_RAW_DAYS` | 30 | Of older `board_reads`, all but one a day for each board (a good read before a failed one). Of older `page_snapshots`, all but one a day for each company. |
+| `KEEP_PAGE_TEXT_DAYS` | 180 | Older `page_snapshots`, except a page's current text. |
+
+`0` keeps everything; the least is 7. Nothing any page, count or history reads is deleted: `postings` (closed ones too), `posting_events`, `scan_runs`, `labels` and the daily `board_reads` stay for good.
+
 `npm test` also runs the database tests when `DATABASE_URL` points at a Postgres where the user can create databases; each run creates a throwaway database and drops it.
 
 ## Web server and public API (milestones 3 to 5)
@@ -110,8 +120,8 @@ your watchlist, applied marks, notes, profile, Claude key and Claude results in 
 
 | Endpoint | What it returns |
 |---|---|
-| `GET /api/pulse` | Every company with its facts from `companies.json`, how it is tracked (`board`, `page` or `none`), open roles, new and closed roles in 30 days, roles posted per month by department for 12 months, and new/closed per day for 14 days. One payload for the whole matrix; cached until the next scan finishes, with an ETag. |
-| `GET /api/companies/:id` | One company: its boards, careers page, open roles (with `new`/`reopened` state), roles closed in the last 30 days, and new/closed per day for 30 days. |
+| `GET /api/pulse` | Every company with its facts from `companies.json`, how it is tracked (`board`, `page` or `none`), open roles, new and closed roles in 30 days, roles posted per month by department for 12 months, and new/closed per day for 14 days. One payload for the whole matrix; cached until the next scan finishes or the owner changes the list, with an ETag. |
+| `GET /api/companies/:id` | One company: its boards, careers page, open roles (with `new`/`reopened` state), roles closed in the last 30 days, and new/closed per day for 30 days. Kept in memory for a minute (`src/answers.ts`), as is its history. |
 | `GET /api/postings?company=&since=YYYY-MM-DD&state=open\|closed\|all&limit=&before=` | Postings without descriptions, newest first, paged with `before=<id>` (the `next` field). `since` keeps postings opened, changed or reopened on or after that day. |
 | `GET /api/postings/:id` | One posting with its description and its event history. |
 | `GET /api/postings/new?since=<mark>&upto=<mark>&limit=` | Roles that opened or reopened after event mark `since` and are still open, oldest first, a batch at a time: keep `through` as the next mark, and pass `latest` as `upto` to page a stable snapshot. Initial inventory and cut-short reads are left out. Without `since`, only `latest`; `after=<posting id>` converts the older mark. |
@@ -132,6 +142,8 @@ When the database has no free connection within 5 seconds, a query takes over 20
 `build-web.ts` joins the app's modules into a few files in `js/`, with a hash of the contents in each name, so browsers keep them for
 good. The single modules stay beside them for the plain pages and the workers. With `NODE_ENV=production` the server reads the build once, when it
 starts; without it, a changed file is served at once.
+
+Whether the kept answers are still good is asked of the database every 2 seconds at most, for everyone together (`WATCH_MS` in `src/api.ts`). Someone signed in always gets the newest, so the owner sees a change at once.
 
 How the numbers are counted, so nothing is guessed:
 
