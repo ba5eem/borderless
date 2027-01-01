@@ -20,6 +20,7 @@ import type { LayoutPrefs } from './layout.ts';
 import type { SavedSearch } from './searches.ts';
 import type { Career } from './career.ts';
 import type { DiscData } from './disc-store.ts';
+import type { Experiment, SavedIdeas, Snapshot } from './apps-insight-store.ts';
 import type { Insights } from './insights.ts';
 import type { SavedPrep } from './interview.ts';
 import type { AiLabel, Day, Doc, Draft, Fit, IsoTime, Job, Mine, PageRead, Profile, Sealed, Settings, TrackerData } from './types.ts';
@@ -43,6 +44,10 @@ export interface KvSchema {
   workspace: Record<string, Draft>;
   interviewPrep: Record<string, SavedPrep>;
   career: Career;
+  /** The words of the postings you applied to, and the changes you are trying (apps-insight-store.ts, #416). */
+  snapshots: Record<string, Snapshot>;
+  experiments: Record<string, Experiment>;
+  insightIdeas: SavedIdeas | null;
   disc: DiscData;
   insights: Insights;
   applications: { remindedDay: Day | null; sort?: string };

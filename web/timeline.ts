@@ -15,10 +15,10 @@ export interface TimelineOptions { nameOf: (r: JobRecord) => string; coOf: (r: J
 const DAY = 86400000;
 /** What each mark is: its shape and its word, never colour alone. */
 export const MARKS: Record<JobEventType, [shape: string, word: string]> = {
-  submitted: ['●', 'Applied'], follow_up: ['│', 'Followed up'], interview: ['◆', OUTCOME_LABEL.interview], offer: ['★', OUTCOME_LABEL.offer], rejected: ['✕', OUTCOME_LABEL.rejected], no_reply: ['○', OUTCOME_LABEL.no_reply],
+  submitted: ['●', 'Applied'], follow_up: ['│', 'Followed up'], interview: ['◆', OUTCOME_LABEL.interview], offer: ['★', OUTCOME_LABEL.offer], rejected: ['✕', OUTCOME_LABEL.rejected], no_reply: ['○', OUTCOME_LABEL.no_reply], withdrawn: ['◌', OUTCOME_LABEL.withdrawn],
 };
 const WORDS = Object.fromEntries(Object.entries(MARKS).map(([k, [, word]]) => [k, word]));
-const ENDS = new Set<string>(['rejected', 'offer', 'no_reply']);
+const ENDS = new Set<string>(['rejected', 'offer', 'no_reply', 'withdrawn']);
 
 /**
  * records → { from, to, rows: [{ r, start, end, open, days, marks: [{ type, at, x }], x0, x1 }], ticks: [{ x, label }], undated }

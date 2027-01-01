@@ -8,6 +8,15 @@ export type Kind = keyof typeof KINDS;
 export interface Release { version: string; date: string; title: string; items: [kind: Kind, text: string][] }
 
 export const CHANGES: Release[] = [
+  { version: '1.13.0', date: '2027-01-01', title: 'What your applications say together', items: [
+    ['new', 'Insights, a new tab in Applications: how many you sent and what came back, where they seem to stop, when the rejections came, and what the postings asked for beside what your résumés show. It says something also when every answer so far was a no.'],
+    ['new', 'What to look at first: each recommendation shows what it rests on, how many applications are behind it, how sure it is, why it might matter and what to try. Each line is marked as a fact, a pattern, a possible explanation, or something an employer told you. Nobody here knows why an employer said no, and the page never says it does.'],
+    ['new', 'With your own AI key, Insights can ask the AI what it makes of the page. It gets the counts and patterns only, never an employer’s name, a posting or your files, and only when you press the button. What it says is shown as a guess, with what it rests on and a way to test it.'],
+    ['new', 'Experiments: change one thing, such as the résumé you send or the kind of job, and see your applications before and after side by side. Nothing is said about which did better until each side has 8 answers.'],
+    ['new', 'Import a file: bring in the jobs you applied to before from a spreadsheet saved as CSV. It is read in your browser and shown first; a day or a status it cannot read is kept as not known, and says so.'],
+    ['new', 'More about an application: its location, level, where you applied, which interview it was, the screening questions, the posting’s text, and what the employer said. “Withdrawn” is now one of the things that can come back.'],
+    ['better', 'The words of a posting are kept in your browser when you apply, so what it asked for can still be read after it closes. They are in ⇅ Your data with everything else.'],
+  ] },
   { version: '1.12.0', date: '2027-01-01', title: 'A next step when you are stuck', items: [
     ['new', 'Borderless notices when a search gets stuck and offers one small step, in the bar at the top: many roles read and none applied to, one role you keep coming back to, a résumé you edit again and again, or an application you started and left. At most twice a day, never in quiet mode, and “Why this?” says what was counted.'],
     ['new', 'Help me choose, in Opportunities and Career, shows one role instead of a list: where it is open, whether it is what you asked for, which of its skills your résumé shows, the pay, and the steps that are left. What is not known says so. No AI, no cost.'],

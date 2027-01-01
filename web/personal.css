@@ -7,7 +7,7 @@ dialog.apps-dlg { width: min(860px, 96vw); }
 .apps-tabs .sg.due .n { color: var(--gold); opacity: 1; font-weight: 600; }
 .sg.on .n { color: inherit; }
 .apps-tabs .tabl { display: contents; }
-.apps-tabs .add-btn { margin-left: auto; }
+.apps-tabs .imp-btn { margin-left: auto; }
 dialog.add-app { width: min(520px, 96vw); }
 .add-app .lk { margin-left: auto; }
 .apps-list .src-tag + .lk { margin-left: 8px; }
@@ -244,3 +244,42 @@ dialog.choose { width: min(900px, 94vw); }
 .ch-wait { padding: 6px 0 20px; min-height: 260px; } .ch-wait p { font-size: 14.5px; color: var(--fg2); margin-bottom: 20px; } .ch-wait i { display: block; height: 14px; margin: 14px 0; background: var(--track); } .ch-wait i:nth-of-type(1) { height: 30px; width: 62%; } .ch-wait i:nth-of-type(2) { width: 88%; } .ch-wait i:nth-of-type(3) { width: 74%; }
 @media (max-width: 820px) { .ch-body { padding: 18px 16px 24px; } .ch-cols { grid-template-columns: minmax(0, 1fr); } html.mb .choose .shead { padding: 10px 16px; } .ch-why > div { grid-template-columns: minmax(0, 1fr); } .ch-why dd { padding-left: 25px; } .choose .sg { height: 44px; padding: 0 15px; font-size: 14.5px; } .choose .lk, .ch-foot summary { min-height: 36px; font-size: 14px; } .ch-why .lk { min-height: 0; padding: 9px 0; margin: -9px 0; } .ch-foot { padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); } .ch-foot > .sg { flex: 1; } .ch-foot details { flex-basis: 100%; margin: 0; } .ch-foot summary { text-align: left; padding-top: 6px; } .ch-gone { padding: 9px 16px; } }
 @media (prefers-reduced-motion: reduce) { .ch-cols { transition: none; } }
+
+/* ---------- Application insights (#416): a tab of Applications ---------- */
+.ins { padding: 14px 18px 28px; max-width: 1040px; }
+.ins h2 { margin: 0 0 6px; font-size: 22px; } .ins h3 { margin: 0 0 4px; font-size: 17px; } .ins h4 { margin: 0 0 4px; font-size: 14px; }
+.ins p { margin: 0 0 6px; max-width: 78ch; } .ins .row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; } .ins .err { color: var(--red); }
+.ins-sec { margin-top: 26px; padding-top: 16px; border-top: 1px solid var(--line2); }
+.ins-key { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; font-size: 12.5px; color: var(--mut); }
+.ins-k { display: inline-block; padding: 1px 6px; border: 1px solid var(--line2); font: 600 11px/1.5 'Red Hat Mono', monospace; color: var(--fg); white-space: nowrap; }
+.ins-k.pattern { border-color: var(--blue2); color: var(--blue); } .ins-k.possible { border-style: dashed; border-color: var(--gold2); color: var(--gold); } .ins-k.confirmed { border-color: var(--green2); color: var(--green2); } .ins-k.idea { border-style: dotted; border-color: var(--mut); }
+.ins-little, .ins-start { margin: 14px 0 0 !important; padding: 10px 12px; background: var(--note-bg); max-width: 78ch; } .ins-none { color: var(--mut); }
+.ins-funnel { list-style: none; margin: 10px 0; padding: 0; display: grid; gap: 6px; max-width: 860px; }
+.ins-funnel li { display: grid; grid-template-columns: 170px minmax(60px, 1fr) 40px minmax(0, 1.4fr); gap: 12px; align-items: center; font-size: 13px; }
+.ins-funnel .m { text-align: right; font-variant-numeric: tabular-nums; } .ins-funnel .mut { font-size: 12px; }
+.ins-bar { display: block; height: 8px; background: var(--line); } .ins-bar i { display: block; height: 100%; background: var(--mut); } .ins-bar.yes i { background: var(--green2); } .ins-bar.no i { background: var(--gold); }
+.ins-stop { margin-top: 14px; padding: 10px 12px; border: 1px solid var(--line2); max-width: 78ch; } .ins-stop p:last-child { margin: 0; font-size: 12.5px; }
+.ins-recs { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 12px; }
+.ins-rec { border: 1px solid var(--line2); border-left-width: 3px; padding: 10px 14px; } .ins-rec.confirmed { border-left-color: var(--green2); } .ins-rec.pattern { border-left-color: var(--blue2); } .ins-rec.possible { border-left-color: var(--gold2); }
+.ins-rec-h { display: flex; gap: 10px; align-items: baseline; } .ins-rec-h h4 { margin: 0; }
+.ins-rec dl { margin: 8px 0 0; display: grid; gap: 5px; font-size: 13px; } .ins-rec dl > div { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 12px; }
+.ins-rec dt { color: var(--mut); font-size: 12px; } .ins-rec dd { margin: 0; } .ins-rec dd ul { margin: 0; padding-left: 16px; }
+.ins-conf { font-weight: 600; } .ins-conf.low { color: var(--mut); } .ins-ask { white-space: nowrap; }
+.ins-told { list-style: none; margin: 6px 0 12px; padding: 0; display: grid; gap: 5px; font-size: 13px; }
+.ins-table { width: 100%; max-width: 860px; border-collapse: collapse; margin: 8px 0; font-size: 13px; }
+.ins-table th, .ins-table td { padding: 5px 10px 5px 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; font-weight: 400; }
+.ins-table thead th { color: var(--mut); font-size: 12px; } .ins-table tbody th { font-weight: 600; } .ins-table .m { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ins-table tr.unknown th { color: var(--gold); }
+.ins-cut { font-size: 12.5px; color: var(--mut); }
+.ins-exps { list-style: none; margin: 10px 0; padding: 0; display: grid; gap: 14px; } .ins-exp { border: 1px solid var(--line2); padding: 10px 14px; }
+.ins-form { max-width: 520px; margin-top: 10px; padding: 4px 14px 12px; border: 1px solid var(--line2); }
+.ins-sec.missing ul { margin: 6px 0; padding-left: 18px; font-size: 13px; }
+dialog.csv-imp { width: min(720px, 96vw); } .csv-imp h3 { margin: 0 0 6px; } .csv-imp .row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-top: 10px; } .csv-imp .err { color: var(--red); }
+.csv-days { margin: 8px 0; padding: 6px 10px; border: 1px solid var(--line2); display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; }
+.csv-notes { margin: 8px 0; font-size: 12.5px; } .csv-notes ul { margin: 6px 0; padding-left: 18px; max-height: 180px; overflow-y: auto; }
+.aa-more { margin: 10px 0; } .aa-more summary { cursor: pointer; font-size: 12.5px; color: var(--mut); } .aa-more summary:focus-visible { outline: 2px solid var(--blue); }
+@media (max-width: 820px) {
+  .ins { padding: 12px 12px 24px; }
+  .ins-funnel li { grid-template-columns: minmax(0, 1fr) 40px; gap: 2px 10px; } .ins-funnel .ins-bar { grid-column: 1 / -1; grid-row: 2; } .ins-funnel .mut { grid-column: 1 / -1; }
+  .ins-rec dl > div { grid-template-columns: minmax(0, 1fr); gap: 0; } .ins-sec { overflow-x: auto; }
+}

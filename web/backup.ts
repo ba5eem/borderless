@@ -76,6 +76,8 @@ export function summarize(d: StoreDump | null | undefined): [key: string, label:
     ['files', 'Their files (PDF, Word…)', Object.keys(kv).filter((k) => k.startsWith('docfile:')).length],
     ['drafts', 'Unsaved edits to them', n(kv.workspace)],
     ['career', 'Skills and facts you confirmed', n(kv.career?.skills) + n(kv.career?.facts)],
+    ['snapshots', 'Posting texts of your applications', n(kv.snapshots)],
+    ['experiments', 'Experiments', n(kv.experiments)],
     ['disc', 'DISC readings', n(kv.disc?.scans)],
     ['linkedin', 'Your LinkedIn text', isObj(kv.disc?.linkedin) ? 1 : 0],
     ['insights', 'Résumé sessions noted for suggestions', Array.isArray(kv.insights?.work) ? kv.insights.work.length : 0],
@@ -115,7 +117,7 @@ export function validateBackup(data: unknown): BackupCheck {
   else if (version > VERSION) errors.push('This backup was made by a newer Borderless. Reload the page to get the latest version, then try again.');
   for (const s of STORES) if (data[s] !== undefined && !isObj(data[s])) errors.push(`The “${s}” part of the file is damaged.`);
   const kv = isObj(data.kv) ? data.kv : {};
-  const shape: Record<string, (v: unknown) => boolean> = { mine: isObj, tracker: isObj, settings: isObj, profile: isObj, layout: isObj, layoutViews: isObj, savedSearches: isObj, setup: isObj, focus: isObj, habits: isObj, spend: isObj, newJobsRecent: Array.isArray, applications: isObj, documents: isObj, workspace: isObj, career: isObj, disc: isObj, insights: isObj, watchlist: isObj, interviewPrep: isObj, llm: isObj };
+  const shape: Record<string, (v: unknown) => boolean> = { mine: isObj, tracker: isObj, settings: isObj, profile: isObj, layout: isObj, layoutViews: isObj, savedSearches: isObj, setup: isObj, focus: isObj, habits: isObj, spend: isObj, newJobsRecent: Array.isArray, applications: isObj, documents: isObj, workspace: isObj, career: isObj, disc: isObj, insights: isObj, watchlist: isObj, interviewPrep: isObj, llm: isObj, snapshots: isObj, experiments: isObj };
   for (const [k, ok] of Object.entries(shape)) if (kv[k] !== undefined && kv[k] !== null && !ok(kv[k])) errors.push(`The saved “${k}” in the file is damaged.`);
   const T = isObj(kv.tracker) ? kv.tracker : null;
   if (T) {
@@ -256,8 +258,9 @@ export function mergeKv(local: Obj | null | undefined, incoming: Obj | null | un
       continue;
     }
     // Saved views (layout.ts), saved searches (searches.ts, #151), documents and their unsaved
-    // edits (#264, #267), and interview preps (#363) merge by name or id.
-    if ((k === 'layoutViews' || k === 'savedSearches' || k === 'documents' || k === 'workspace' || k === 'interviewPrep') && isObj(cur) && isObj(v)) {
+    // edits (#264, #267), interview preps (#363), and the posting texts and experiments of Application
+    // insights (#416) merge by name or id.
+    if ((k === 'layoutViews' || k === 'savedSearches' || k === 'documents' || k === 'workspace' || k === 'interviewPrep' || k === 'snapshots' || k === 'experiments') && isObj(cur) && isObj(v)) {
       const c = Object.keys(v).filter((x) => x in cur && JSON.stringify(cur[x]) !== JSON.stringify(v[x])).length;
       out[k] = prefer === 'local' ? { ...v, ...cur } : { ...cur, ...v };
       if (c) conflicts[k === 'layoutViews' ? 'views' : k] = c;
@@ -269,4 +272,4 @@ export function mergeKv(local: Obj | null | undefined, incoming: Obj | null | un
   return { kv: out, conflicts };
 }
 
-export const CONFLICT_LABEL: Record<string, string> = { applications: 'applications', watch: 'watchlist entries', notes: 'company notes', hidden: 'hidden roles', applied: 'applied marks', views: 'saved views', savedSearches: 'saved searches', documents: 'résumés and letters', workspace: 'unsaved edits', watchlist: 'employers marked read', interviewPrep: 'interview preps', llm: 'AI service', career: 'skills and facts', linkedin: 'LinkedIn text', insights: 'suggestion settings', setup: 'first-visit setup', settings: 'settings', profile: 'profile', layout: 'layout', focus: 'Focus settings' };
+export const CONFLICT_LABEL: Record<string, string> = { applications: 'applications', watch: 'watchlist entries', notes: 'company notes', hidden: 'hidden roles', applied: 'applied marks', views: 'saved views', savedSearches: 'saved searches', documents: 'résumés and letters', workspace: 'unsaved edits', watchlist: 'employers marked read', interviewPrep: 'interview preps', snapshots: 'posting texts', experiments: 'experiments', llm: 'AI service', career: 'skills and facts', linkedin: 'LinkedIn text', insights: 'suggestion settings', setup: 'first-visit setup', settings: 'settings', profile: 'profile', layout: 'layout', focus: 'Focus settings' };
