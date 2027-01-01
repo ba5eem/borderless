@@ -12,9 +12,11 @@ type P = SomeProfile | null | undefined;
 export interface WhereHidden { us: number; home: number; unstated: number; elsewhere: number }
 
 /** The countries roles can be limited to and still be yours, in a word or two for the button. */
-function homeName(profile: P): string | null {
+export function homeName(profile: P): string | null {
   const lives = String(profile?.livesIn ?? '').trim();
-  const names = [...new Set([...citizenOf(profile).map(countryLabel), ...(lives ? [lives] : [])])];
+  // "United States" and "US" are one country (#385). Anything but one country's name stays as typed.
+  const at = citizenOf({ citizenship: lives });
+  const names = [...new Set([...citizenOf(profile), ...(at.length === 1 ? at : lives ? [lives] : [])].map((c) => (c === lives && at.length !== 1 ? c : countryLabel(c))))];
   return !names.length ? null : names.length > 2 ? 'your countries' : names.join(' & ');
 }
 

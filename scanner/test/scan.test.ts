@@ -5,9 +5,9 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
 import { connect, migrate, tx } from '../src/db.ts';
-import { syncCatalog } from '../src/sync.ts';
+import { DamagedLists, syncCatalog } from '../src/sync.ts';
 import { health } from '../src/server.ts';
-import { applyBoardScan, refreshFacts, runScan, EMPTY_NIGHTS_BEFORE_CLOSING, scanDay, comparablePageText } from '../src/scan.ts';
+import { applyBoardScan, recordBoardError, refreshFacts, runScan, EMPTY_NIGHTS_BEFORE_CLOSING, scanDay, comparablePageText } from '../src/scan.ts';
 import type { BoardPosting, Pool } from '../src/types.ts';
 
 const url = process.env.DATABASE_URL;
@@ -211,8 +211,8 @@ test('a board that loses most of its roles in one read closes them only when a l
   const id = await newBoard('partial');
   await scanBoard(id, '2026-03-01', some(30));
   let r = await scanBoard(id, '2026-03-02', [...some(5), job('fresh')]);
-  assert.deepEqual([r.status, r.closed, r.opened], ['suspect_drop', 0, 1]);
-  assert.equal(await openOn(id), 31);
+  assert.deepEqual([r.status, r.closed, r.opened], ['suspect_drop', 0, 0], 'nothing from a partial list is kept (#360)');
+  assert.equal(await openOn(id), 30);
   r = await scanBoard(id, '2026-03-02', some(5));
   assert.equal(r.status, 'suspect_drop', 'the same day does not confirm it');
   r = await scanBoard(id, '2026-03-03', some(30));
@@ -226,6 +226,17 @@ test('a board that loses most of its roles in one read closes them only when a l
   const other = await newBoard('ordinary');
   await scanBoard(other, '2026-03-01', some(30));
   assert.equal((await scanBoard(other, '2026-03-02', some(20))).closed, 10);
+});
+
+test('a failed read between two big drops means the second confirms nothing (#360)', { skip }, async () => {
+  const id = await newBoard('flaky');
+  await scanBoard(id, '2026-03-01', some(30));
+  assert.equal((await scanBoard(id, '2026-03-02', some(5))).status, 'suspect_drop');
+  await recordBoardError(db, id, new Error('HTTP 503'));
+  assert.equal((await scanBoard(id, '2026-03-04', some(5))).status, 'suspect_drop');
+  assert.equal(await openOn(id), 30);
+  assert.equal((await scanBoard(id, '2026-03-05', some(5))).status, 'ok');
+  assert.equal(await openOn(id), 5);
 });
 
 test('a role not seen in a cut-short list for a month is closed (#238)', { skip }, async () => {
@@ -270,8 +281,15 @@ test('a company deleted from the lists is hidden and comes back with them, unles
   assert.equal((await db.query("SELECT count(*)::int AS n FROM careers_pages WHERE company_id IN ('c58', 'c59')")).rows[0].n, 0);
   await syncCatalog(db, cos(60), page(60));
   assert.equal(await shown(), 60);
-  assert.equal((await syncCatalog(db, cos(3), page(3))).dropped, 0);
-  assert.equal(await shown(), 60, 'a list that lost most companies is not trusted');
+  // A list that lost most companies is not trusted, and nothing is taken from it (#368).
+  const boards = (n: number) => Object.fromEntries(cos(n).map((c) => [c.id, { boards: [{ platform: 'lever', token: c.id }] }]));
+  await syncCatalog(db, cos(60), boards(60));
+  const state = async () => (await db.query(`SELECT (SELECT count(*) FROM board_companies)::int AS links, (SELECT count(*) FROM boards WHERE active)::int AS active, (SELECT count(*) FROM careers_pages)::int AS pages`)).rows[0];
+  const before = await state();
+  assert.equal(before.links, 60);
+  await assert.rejects(syncCatalog(db, cos(3), boards(3)), DamagedLists);
+  assert.deepEqual(await state(), before);
+  assert.equal(await shown(), 60);
 });
 
 test('a run killed midway does not make health fail once a later one has finished (#244)', { skip }, async () => {

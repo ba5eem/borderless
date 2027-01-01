@@ -100,6 +100,22 @@ export function sendPinned(u: PublicUrl, { method = 'GET', body, headers = {}, s
   });
 }
 
+// What another site may be told after a redirect. Anything else a caller sends could be a key.
+const SAFE_HEADERS = new Set(['accept', 'accept-language', 'content-type', 'user-agent']);
+interface Hop { method?: string; headers?: Record<string, string>; body?: string | undefined }
+/**
+ * The request that follows a redirect (exported for tests). Another origin gets neither the
+ * caller's own headers nor its body (#350); http to https on the same host is the same site.
+ */
+export function afterRedirect({ method = 'GET', headers = {}, body }: Hop, status: number, from: string, to: string): Hop & { method: string } {
+  if (status === 303 || ((status === 301 || status === 302) && method === 'POST')) { method = 'GET'; body = undefined; }
+  const a = new URL(from), b = new URL(to);
+  const upgraded = a.protocol === 'http:' && b.protocol === 'https:' && a.hostname === b.hostname && !a.port && !b.port;
+  if (a.origin === b.origin || upgraded) return { method, headers, body };
+  if (body != null) throw new Error(`Refused to send the request on to another site: ${b.origin}`);
+  return { method, body, headers: Object.fromEntries(Object.entries(headers).filter(([k]) => SAFE_HEADERS.has(k.toLowerCase()))) };
+}
+
 async function request(url: string, { timeoutMs = 20000, headers = {}, method = 'GET', body }: FetchOptions = {}): Promise<{ res: Response; finalUrl: string }> {
   let current = url;
   const deadline = Date.now() + timeoutMs;
@@ -114,11 +130,9 @@ async function request(url: string, { timeoutMs = 20000, headers = {}, method = 
     });
     if (res.status >= 300 && res.status < 400 && res.headers.get('location')) {
       await res.body?.cancel().catch(() => {});
-      current = new URL(res.headers.get('location')!, current).href;
-      if (res.status === 303 || ((res.status === 301 || res.status === 302) && method === 'POST')) {
-        method = 'GET';
-        body = undefined;
-      }
+      const next = new URL(res.headers.get('location')!, current).href;
+      ({ method, headers = {}, body } = afterRedirect({ method, headers, body }, res.status, current, next));
+      current = next;
       continue;
     }
     if (!res.ok) {

@@ -10,10 +10,12 @@ export interface SyncResult { companies: number; removed: number; dropped: numbe
 
 // Two syncs at once (the hourly one and one started from the admin) would both rebuild
 // board_companies; this lock makes the second wait for the first.
-const SYNC_LOCK = 4_202_601;
+const SYNC_LOCK = 4_202_604; // 601 is migrations, 602 scans, 603 sign-in codes
 // Companies no longer in the lists are hidden, unless so many went at once that the lists look
 // damaged: more than this many and more than this share of what is shown.
 const MAX_DROPPED = 20, MAX_DROPPED_SHARE = 0.1;
+/** The lists look damaged. Nothing was changed: what was loaded before stays in use (#368). */
+export class DamagedLists extends Error {}
 
 /**
  * @param companies   companies.json `companies` array (plus companies the owner added)
@@ -26,6 +28,13 @@ export async function syncCatalog(pool: Pool, companies: SeedCompany[], jobBoard
   const gone = new Set(removed);
   return tx(pool, async (c) => {
     await c.query('SELECT pg_advisory_xact_lock($1)', [SYNC_LOCK]);
+    // Asked first: a damaged list must not take a company's boards or careers page either (#368).
+    const known = new Set(companies.map((co) => co.id));
+    const { rows: shown } = await c.query<{ id: string }>('SELECT id FROM companies WHERE removed_at IS NULL');
+    const dropped = shown.map((r) => r.id).filter((id) => !known.has(id));
+    if (dropped.length > MAX_DROPPED && dropped.length > shown.length * MAX_DROPPED_SHARE) {
+      throw new DamagedLists(`${dropped.length} of ${shown.length} companies are missing from the lists; nothing was changed. Check companies.json.`);
+    }
     for (const co of companies) {
       await c.query(
         `INSERT INTO companies (id, name, website, careers_url, worldwide_status, seed, updated_at)
@@ -46,7 +55,6 @@ export async function syncCatalog(pool: Pool, companies: SeedCompany[], jobBoard
       );
     }
 
-    const known = new Set(companies.map((co) => co.id));
     const activeBoards = new Set<number>();
     const links: [boardId: number, companyId: string, foundVia: string | null, evidence: string | null][] = [];
     for (const [companyId, entry] of Object.entries(jobBoards)) {
@@ -91,12 +99,6 @@ export async function syncCatalog(pool: Pool, companies: SeedCompany[], jobBoard
       'UPDATE boards SET active = false WHERE active AND NOT (id = ANY($1::int[]))', [[...activeBoards]],
     );
     // Companies deleted from the lists go like removed ones (#243).
-    const { rows: shown } = await c.query<{ id: string }>('SELECT id FROM companies WHERE removed_at IS NULL');
-    let dropped = shown.map((r) => r.id).filter((id) => !known.has(id));
-    if (dropped.length > MAX_DROPPED && dropped.length > shown.length * MAX_DROPPED_SHARE) {
-      console.error(`${dropped.length} of ${shown.length} companies are missing from the lists; not hiding them. Check companies.json.`);
-      dropped = [];
-    }
     if (dropped.length) await c.query('DELETE FROM careers_pages WHERE company_id = ANY($1)', [dropped]);
     // Removed companies keep their rows and history but drop out of the public API.
     await c.query('UPDATE companies SET removed_at = now(), updated_at = now() WHERE id = ANY($1) AND removed_at IS NULL', [[...gone, ...dropped]]);

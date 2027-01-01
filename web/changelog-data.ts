@@ -22,6 +22,11 @@ export const CHANGES: Release[] = [
     ['fixed', 'Customize résumé never writes what you have not done, and asks for the year when a course or degree has none.'],
     ['fixed', 'Applications sorted by newest: two from the same day are now in the order you applied.'],
   ] },
+  { version: '1.7.5', date: '2027-01-01', title: 'Where you can work, read more carefully', items: [
+    ['fixed', 'The Where filter: “Remote, excluding US” is open to everyone else, “US (Global team)” is not worldwide, and a limit in the text counts even when the location says worldwide.'],
+    ['fixed', 'Salary ranges such as “$120k - $150,000” show the right numbers.'],
+    ['fixed', 'A job board that could only be read in part no longer changes what is listed as open.'],
+  ] },
   { version: '1.7.4', date: '2027-01-01', title: '744 more employers', items: [['new', '744 employers from a second research file: 2,796 listed in all. Borderless can follow the openings of 662 of the new ones.']] },
   { version: '1.7.3', date: '2026-12-31', title: 'Written in TypeScript', items: [
     ['better', 'The whole app moved to TypeScript, and the TypeScript page tells how it went.'],

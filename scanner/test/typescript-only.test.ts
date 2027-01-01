@@ -7,7 +7,8 @@ import fs from 'node:fs';
 const ROOT = new URL('../../', import.meta.url);
 const LEFT = ['design/mobile/mobile.js', 'design/pulse/core.js', 'design/pulse/viz.js', 'mcp/index.js', 'scanner/src/cli.js', 'scanner/src/server.js', 'web/theme.js', 'web/version.js'];
 const git = fs.existsSync(new URL('.git', ROOT));
-const tracked = () => execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard'], { cwd: ROOT, encoding: 'utf8' }).split('\n').filter((f) => f && fs.existsSync(new URL(f, ROOT)));
+// Once each: in the middle of a merge git names a conflicted file three times.
+const tracked = () => [...new Set(execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard'], { cwd: ROOT, encoding: 'utf8' }).split('\n'))].filter((f) => f && fs.existsSync(new URL(f, ROOT)));
 
 test('no new JavaScript: the files left are the ones CLAUDE.md gives a reason for', { skip: !git && 'not a git checkout' }, () => {
   const js = tracked().filter((f) => /\.(?:js|mjs|cjs|jsx)$/i.test(f) && !f.startsWith('web/vendor/'));

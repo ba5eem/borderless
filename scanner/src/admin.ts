@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import { discoverCompany, applyOverride, boardEntry } from './discover.ts';
 import { runScan, ScanBusy, scanDay } from './scan.ts';
 import { syncAll, readSeed, readJobBoards, repoFile, WORLDWIDE_STATUSES, CONFIDENCES } from './catalog.ts';
+import type { CompanyEdit } from './catalog.ts';
 import { createReview } from './review.ts';
 import type { OwnerWorldwide } from './catalog.ts';
 import type { Discovery } from './discover.ts';
@@ -253,9 +254,24 @@ export function createAdmin(db: Pool, { log = console.error, discover = discover
    * research find, #144) it is scanned straight away; without one its board is looked for first.
    */
   async function addRecord(record: SeedCompany, discovery: BoardEntry | null = null) {
-    if (await taken(record.id)) throw new Conflict(`A company with the id "${record.id}" already exists`);
-    await edit(record.id, { added: record, removed_at: null, ...(discovery ? { discovery } : {}) });
-    await sync(db);
+    const exists = () => new Conflict(`A company with the id "${record.id}" already exists`);
+    if (await taken(record.id)) throw exists();
+    // One statement, so of two requests at once only the first adds it (#356).
+    const { rows: [before] } = await db.query<Pick<CompanyEdit, 'discovery' | 'removed_at'>>('SELECT discovery, removed_at FROM company_edits WHERE company_id = $1', [record.id]);
+    const { rowCount } = await db.query(
+      `INSERT INTO company_edits (company_id, added, discovery) VALUES ($1, $2, $3)
+       ON CONFLICT (company_id) DO UPDATE SET added = EXCLUDED.added, removed_at = NULL, discovery = coalesce(EXCLUDED.discovery, company_edits.discovery), updated_at = now()
+       WHERE company_edits.added IS NULL`,
+      [record.id, record, discovery],
+    );
+    if (!rowCount) throw exists();
+    try { await sync(db); } catch (err) {
+      // Not on the list after all: leave no half-added company for the next sync to pick up.
+      await (before
+        ? db.query('UPDATE company_edits SET added = NULL, discovery = $2, removed_at = $3 WHERE company_id = $1', [record.id, before.discovery, before.removed_at])
+        : db.query('DELETE FROM company_edits WHERE company_id = $1', [record.id])).catch(log);
+      throw err;
+    }
     if (discovery) {
       let done = Promise.resolve();
       try { done = startRescan(record.id, { reason: 'check' }).done; } catch (err) { if (!(err instanceof ScanBusy)) throw err; }

@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { eligibility, passesCodeFilter, reachKind, regionsFor, textLabel, whereShows } from '../../web/filters.ts';
+import { PLACE_WORDS } from '../../web/facts.ts';
 import { citizenOf, unsuited } from '../../web/seeker.ts';
 import { startupText } from '../../web/startup.ts';
 import { categoriesOf, CATEGORIES } from '../../web/categories.ts';
@@ -21,6 +22,11 @@ test('the Where filter answers every shared case as the iOS app expects', () => 
     assert.equal(eligibility(textLabel(c), c), c.eligible, `the badge of ${JSON.stringify(c.location)}`);
   }
   for (const c of cases.shows) for (const k of ['worldwide', 'unstated', 'us', 'home', 'elsewhere', 'office'] as const) assert.equal(whereShows(k, c), c.expect.includes(k), `${k} ${JSON.stringify(c)}`);
+});
+
+test('the iOS app knows the same place words (#359)', () => {
+  const swift = fs.readFileSync(new URL('../../ios/BorderlessPulse/Rules.swift', import.meta.url), 'utf8');
+  assert.ok(swift.includes(`pattern: #"${PLACE_WORDS}"#`), 'copy PLACE_WORDS from web/facts.ts into Rules.swift placeWords');
 });
 
 test('citizenship, languages, level and urgency answer every shared case as the iOS app expects (#273)', () => {

@@ -38,9 +38,12 @@ function blockedV6(ip: string) {
   if (w.slice(0, 5).every((x) => x === 0) && w[5] === 0xffff) {               // ::ffff:a.b.c.d
     return blockedV4(`${w[6] >> 8}.${w[6] & 255}.${w[7] >> 8}.${w[7] & 255}`);
   }
+  if (w.slice(0, 4).every((x) => x === 0) && w[4] === 0xffff && w[5] === 0) return true; // ::ffff:0:0/96 IPv4-translated
   if (w.slice(0, 6).every((x) => x === 0)) return true;                       // IPv4-compatible (deprecated)
   if ((w[0] & 0xfe00) === 0xfc00) return true;                                // fc00::/7 unique local
   if ((w[0] & 0xffc0) === 0xfe80) return true;                                // fe80::/10 link-local
+  if ((w[0] & 0xffc0) === 0xfec0) return true;                                // fec0::/10 site-local (deprecated)
+  if (w[0] === 0x0100 && w[1] === 0 && w[2] === 0 && w[3] === 0) return true; // 100::/64 discard-only
   if ((w[0] & 0xff00) === 0xff00) return true;                                // multicast
   if (w[0] === 0x2001 && w[1] === 0x0db8) return true;                        // documentation
   if (w[0] === 0x0064 && w[1] === 0xff9b) return true;                        // NAT64

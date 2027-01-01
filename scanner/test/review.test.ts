@@ -248,6 +248,13 @@ test('the queue: inspect, correct, defer, recheck; a failed recheck keeps the la
   assert.equal((await call('POST', '/api/admin/review/correct', { cookie: owner, body: { key: 'culture:acme', culture: 'https://acme.test/values' } })).status, 200);
   assert.equal((await db.query(`SELECT links->>'culture' AS c FROM companies WHERE id = 'acme'`)).rows[0].c, 'https://acme.test/values');
 
+  // Correcting one link keeps the owner's others (#385).
+  await db.query(`UPDATE company_edits SET links = links || '{"hq": "Cebu"}' WHERE company_id = 'acme'`);
+  pages['https://acme.test/values'] = 'HTTP 404 for https://acme.test/values';
+  await admin.review.checkCultureLinks().done;
+  assert.equal((await call('POST', '/api/admin/review/correct', { cookie: owner, body: { key: 'culture:acme', culture: 'https://acme.test/people' } })).status, 200);
+  assert.deepEqual((await db.query(`SELECT links FROM company_edits WHERE company_id = 'acme'`)).rows[0].links, { culture: 'https://acme.test/people', hq: 'Cebu' });
+
   // A failed re-check keeps the last good board, says so, and lists it.
   sites['acme.test'] = { boards: [], page: null, guesses: [], errors: ['greenhouse/acme: HTTP 503 for https://x'] };
   const r = await call('POST', '/api/admin/review/recheck', { cookie: owner, body: { key: 'board:none' } });
@@ -278,4 +285,20 @@ test('the queue: inspect, correct, defer, recheck; a failed recheck keeps the la
   await db.query(`UPDATE postings SET closed_on = current_date WHERE id = $1`, [p.id]);
   const q7 = (await call('GET', '/api/admin/review', { cookie: owner })).json;
   assert.match(q7.groups.find((g: any) => g.kind === 'report').items[0].detail, /closed on/);
+});
+
+test('two additions of one company at once add it once; an approval that cannot load is undone (#356)', { skip }, async () => {
+  const both = await Promise.allSettled(['First', 'Second'].map((note) => admin.addCompany({ name: 'Twice', website: 'https://twice.test', note })));
+  assert.deepEqual(both.map((r) => r.status).sort(), ['fulfilled', 'rejected']);
+  const won = both.find((r) => r.status === 'fulfilled') as PromiseFulfilledResult<{ record: SeedCompany; done: Promise<void> }>;
+  await won.value.done;
+  assert.deepEqual((await db.query(`SELECT added FROM company_edits WHERE company_id = 'twice'`)).rows[0].added, JSON.parse(JSON.stringify(won.value.record)), 'the first is not overwritten');
+
+  sites['undone.test'] = { boards: [], page: { url: 'https://undone.test/careers', finalUrl: 'https://undone.test/careers' }, guesses: [], errors: [] };
+  const broken = createAdmin(db, { seed: () => seed, jobBoards: () => jobBoards, sync: async () => { throw new Error('sync failed'); }, log: () => {} });
+  await (await admin.queueCandidate({ name: 'Undone', website: 'https://undone.test' })).done;
+  await assert.rejects(broken.review.approve('undone', { reason: 'Looks good' }), /sync failed/);
+  assert.equal((await db.query(`SELECT 1 FROM company_edits WHERE company_id = 'undone'`)).rowCount, 0);
+  assert.deepEqual((await db.query(`SELECT status, company_id, reason FROM employer_candidates WHERE id = 'undone'`)).rows[0], { status: 'pending', company_id: null, reason: null });
+  assert.equal((await admin.review.approve('undone')).companyId, 'undone', 'and it can be approved again');
 });
