@@ -229,6 +229,56 @@ journey(`New jobs: a ${BACKLOG}-role backlog loads 100 at a time and stays unrea
   clean(problems);
 });
 
+journey('New jobs never opens over what you type, and never starts on Done (#475)', async () => {
+  const { page, context, problems } = await app({ kv: { ...RETURNING, newJobsMark: fx.markBefore } });
+  const d = page.getByRole('dialog', { name: 'New jobs' });
+  // The answer comes while you are searching.
+  let answer = () => {};
+  const asked = new Promise<void>((r) => { answer = r; });
+  await page.route('**/api/postings/new*', async (r) => { await asked; await r.continue(); });
+  await page.reload();
+  await page.locator('button.rn').first().waitFor();
+  const search = page.locator('header .search');
+  await search.focus();
+  await page.keyboard.type('glo');
+  answer();
+  await until(async () => /new$/.test(await page.locator('.newjobs-btn').innerText()), 'the new roles counted');
+  await page.keyboard.type('bex ');
+  await page.waitForTimeout(500);
+  assert.equal(await d.isVisible(), false, 'nothing opens while you type');
+  assert.equal(await search.inputValue(), 'globex ');
+  // Once you have stopped it opens, and a key pressed a moment too late does nothing.
+  await context.clock.setFixedTime(new Date(Date.now() + 60_000));
+  await d.waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement?.id), 'nj-title');
+  await page.keyboard.press('Space');
+  await page.keyboard.press('Enter');
+  assert.equal(await d.isVisible(), true);
+  await accessible(page, 'New jobs');
+  clean(problems);
+});
+
+journey('New jobs: a check without an answer says so, with Retry, and never “nothing new” (#476)', async () => {
+  const { page, problems } = await app({ kv: RETURNING });
+  await page.route('**/api/postings/new*', (r) => r.fulfill({ status: 503, body: '{}' }));
+  await page.reload();
+  const button = page.locator('.newjobs-btn');
+  await until(async () => (await button.innerText()) === 'New jobs ?', 'not known, and shown so');
+  await button.click();
+  const d = page.getByRole('dialog', { name: 'New jobs' });
+  await d.getByRole('heading', { name: 'Could not check for new jobs' }).waitFor();
+  await d.getByRole('alert').getByText(/Borderless did not answer/).waitFor();
+  assert.equal(await d.getByText(/No new jobs|Nothing new/i).count(), 0);
+  await d.getByRole('button', { name: 'Retry' }).click();
+  await d.getByRole('heading', { name: 'Could not check for new jobs' }).waitFor();
+  await page.unroute('**/api/postings/new*');
+  await d.getByRole('button', { name: 'Retry' }).click();
+  await d.getByRole('heading', { name: 'No new jobs since you last looked' }).waitFor();
+  assert.equal(await d.getByRole('alert').count(), 0);
+  assert.equal(await button.innerText(), 'New jobs');
+  clean(problems, { errors: [/503/] });
+});
+
 journey('Watch: an employer with no openings stays on the watchlist', async () => {
   const { page, problems } = await app({ kv: RETURNING });
   // Nothing open, so not in the list (#261); searching for it finds it.

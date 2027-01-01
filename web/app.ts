@@ -992,7 +992,15 @@ function sharedHiring(id: string, platform: string | null = null) {
 /** When a break must wait (#413): a dialog, the tour or a question is open, the layout is being changed, or you typed just now. */
 let typedAt = 0;
 document.addEventListener('input', (e) => { if (!(e.target instanceof HTMLInputElement && /^(?:checkbox|radio|range)$/.test(e.target.type))) typedAt = Date.now(); }, true);
-const underWay = () => !!document.querySelector('dialog[open]') || !!tour?.open || !!layout?.editing || !!build?.stale || apps?.banner.hidden === false || Date.now() - typedAt < 20_000;
+const underWay = () => !!document.querySelector('dialog[open]') || !!tour?.open || !!layout?.editing || !!build?.stale || apps?.banner.hidden === false || typing();
+/** You are writing: nothing may open by itself now and take what you type (#475). */
+const typing = () => Date.now() - typedAt < 20_000;
+/** The first-visit setup, once no one is typing and nothing else is open. */
+async function offerSetup() {
+  if (chat.isOpen || !await setup!.shouldOffer()) return;
+  const go = () => { if (typing() || document.querySelector('dialog[open]')) { setTimeout(go, 1000); return; } if (!chat.isOpen) setup!.open({ ways: true }); };
+  go();
+}
 /** A résumé or letter is open for work. */
 const atResume = () => !!document.querySelector('dialog[open]:is(.docs-dlg, .workspace, .customize)');
 const goalsOf = (f: ReturnType<typeof createFocus>) => createGoals({ jobs: () => tracker.data.jobs, goals: f.goals, setGoals: f.setGoals, quiet: f.quiet });
@@ -1186,7 +1194,7 @@ async function start() {
   setup = createSetup({ companies: () => C, profile: () => ai!.profile, updateProfile: (p) => ai!.updateProfile(p), mine, save, set, select, startTour: () => tour!.start(), openPrefs: (o) => prefs.open(o), openChat: () => chat.enter() });
   newJobs = createNewJobs({
     busy: () => build?.stale || chat.isOpen || tour!.open || [...document.querySelectorAll('dialog[open]')].some((d) => d !== newJobs!.dialog),
-    companyName, selectCompany: (id) => select(id), isWatched: (id) => !!mine.watch[id],
+    typing, companyName, selectCompany: (id) => select(id), isWatched: (id) => !!mine.watch[id],
     openPosting: (id) => ai!.openPosting(id), tracker, profile: () => ai?.profile, labelOf: (id) => ai?.labelOf(id) ?? null, updateProfile: (p) => ai!.updateProfile(p), onChange: () => { syncApplied(); renderAside(); },
   });
   stats = createStats({ tracker, companyName, selectCompany: (id) => select(id), companyOf });
@@ -1211,7 +1219,7 @@ async function start() {
   ai.init(mine, () => { save(); C = C.map((c) => derive(c)); }).catch((e) => { if (!store.isReset(e)) console.error(e); });
   searches.load().catch(() => {});
   // /?tour starts the tour; a first visit gets the short setup (#148). The new-jobs popup waits until they end.
-  setTimeout(async () => { if (!(await tour!.maybeAutoStart().catch(() => false)) && !chat.isOpen && await setup!.shouldOffer()) setup!.open({ ways: true }); await newJobs!.init().catch(() => {}); ownerTools(); }, 400);
+  setTimeout(async () => { if (!(await tour!.maybeAutoStart().catch(() => false))) await offerSetup(); await newJobs!.init().catch(() => {}); ownerTools(); }, 400);
 }
 
 /** The area tabs, the views inside an area, and the More menu (nav.ts, #147). */
@@ -1349,7 +1357,7 @@ async function startPhone(app: HTMLElement) {
   focus.onChange(goals.draw);
   newJobs = createNewJobs({
     busy: () => build?.stale || chat.isOpen || [...document.querySelectorAll('dialog[open]')].some((d) => d !== newJobs!.dialog),
-    companyName, selectCompany: openCompany, isWatched: (id) => !!mine.watch[id],
+    typing, companyName, selectCompany: openCompany, isWatched: (id) => !!mine.watch[id],
     openPosting: (id) => ai!.openPosting(id), tracker, profile: () => ai?.profile, labelOf: (id) => ai?.labelOf(id) ?? null, updateProfile: (p) => ai!.updateProfile(p), onChange: () => { syncApplied(); mobile?.update(); },
   });
   // The phone list asks for filtered() whenever a filter changes: the moment to note them for a reload.
@@ -1376,7 +1384,7 @@ async function startPhone(app: HTMLElement) {
   render();
   ai.init(mine, () => { save(); C = C.map((c) => derive(c)); }).catch((e) => { if (!store.isReset(e)) console.error(e); });
   searches.load().catch(() => {});
-  setTimeout(async () => { if (!chat.isOpen && await setup!.shouldOffer()) setup!.open({ ways: true }); await newJobs!.init().catch(() => {}); ownerTools(); }, 400);
+  setTimeout(async () => { await offerSetup(); await newJobs!.init().catch(() => {}); ownerTools(); }, 400);
 }
 
 function footer() {
