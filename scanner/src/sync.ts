@@ -3,6 +3,7 @@
 // files and redeploying is enough to change what gets scanned.
 
 import { tx } from './db.ts';
+import { safeJson } from './facts.ts';
 import type { CompanyLinks, JobBoards, Pool, SeedCompany } from './types.ts';
 
 export interface SyncOptions { removed?: string[]; excluded?: Record<string, string>; links?: Record<string, CompanyLinks> }
@@ -41,7 +42,7 @@ export async function syncCatalog(pool: Pool, companies: SeedCompany[], jobBoard
          VALUES ($1, $2, $3, $4, $5, $6, now())
          ON CONFLICT (id) DO UPDATE SET name = $2, website = $3, careers_url = $4, worldwide_status = $5, seed = $6, updated_at = now()
          WHERE companies.seed IS DISTINCT FROM EXCLUDED.seed`,
-        [co.id, co.name, co.website, co.careers?.careers_url ?? null, co.worldwide_hiring?.status ?? null, co],
+        [co.id, co.name, co.website, co.careers?.careers_url ?? null, co.worldwide_hiring?.status ?? null, safeJson(co)],
       );
     }
 
@@ -51,7 +52,7 @@ export async function syncCatalog(pool: Pool, companies: SeedCompany[], jobBoard
       await c.query(
         `UPDATE companies SET links = $2, excluded = $3, updated_at = now() WHERE id = $1
          AND (links IS DISTINCT FROM $2::jsonb OR excluded IS DISTINCT FROM $3::text)`,
-        [co.id, l, own(excluded)],
+        [co.id, l && safeJson(l), own(excluded)],
       );
     }
 
