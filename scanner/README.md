@@ -91,10 +91,10 @@ What a scan records (tables are in `db/migrations/001_init.sql`):
 
 Safeguards:
 
-- **A failed read changes nothing.** The board is marked `error` and retried on the next scan.
-- **A board that drops to zero jobs** after having three or more is marked `suspect_empty`. Its postings close only after it stays empty on three different days in a row (scan days, in `SCAN_TZ`); hourly reads on the same day count once.
-- **A board that loses more than half of 20 or more open roles in one read** is marked `suspect_drop`. New and changed roles are saved, but nothing closes until a read on a later day still shows the drop.
-- **A cut-short list closes nothing it merely left out.** Workday and SmartRecruiters stop at 2,000 jobs. A role not seen in such a list for 30 days is closed. Openings recorded from such a read carry `{"truncated_read": true}` so trends can leave them out.
+- **A failed read changes nothing.** The board is marked `error` and retried on the next scan. A reply that is not a list of jobs (a maintenance page, an error sent as 200) is a failed read, not an empty board.
+- **A board that drops to zero jobs** after having three or more is marked `suspect_empty`. Its postings close only after three empty reads in a row, each at least 20 hours after the one counted before; the hourly reads between them do not count.
+- **A board that loses more than half of 20 or more open roles in one read** is marked `suspect_drop`. Nothing of that read is saved and nothing closes until a read at least 20 hours later still shows the drop.
+- **A cut-short list closes nothing it merely left out.** Workday and SmartRecruiters stop at 2,000 jobs; a Teamtailor feed of exactly 100 is taken as cut there, and so is a feed longer than the 3 MB that are read. A role not seen in such a list for 30 days is closed. Openings recorded from such a read carry `{"truncated_read": true}` so trends can leave them out.
 - **Running twice on one day is harmless.** Unchanged postings produce no events.
 
 What is deleted (`src/retention.ts`, #365): once a day, after a full scan in which at most a fifth of the boards failed, in small steps.
@@ -123,8 +123,9 @@ your watchlist, applied marks, notes, profile, Claude key and Claude results in 
 | `GET /api/pulse` | Every company with its facts from `companies.json`, how it is tracked (`board`, `page` or `none`), open roles, open roles by where they can be done from (`reach`), new and closed roles in 30 days, roles posted per month by department for 12 months, and new/closed per day for 14 days. One payload for the whole matrix; cached until the next scan finishes or the owner changes the list, with an ETag. |
 | `GET /api/companies/:id` | One company: its boards, careers page, open roles (with `new`/`reopened` state), roles closed in the last 30 days, and new/closed per day for 30 days. Kept in memory for a minute (`src/answers.ts`), as is its history. |
 | `GET /api/postings?company=&since=YYYY-MM-DD&state=open\|closed\|all&limit=&before=` | Postings without descriptions, newest first, paged with `before=<id>` (the `next` field). `since` keeps postings opened, changed or reopened on or after that day. |
-| `GET /api/postings/:id` | One posting with its description and its event history. |
+| `GET /api/postings/:id` | One posting with its description and its event history. `tracked_until` is the day it was last seen when its board is not read any more (the employer moved): then it is neither open nor closed, but not known. |
 | `GET /api/postings/new?since=<mark>&upto=<mark>&limit=` | Roles that opened or reopened after event mark `since` and are still open, oldest first, a batch at a time: keep `through` as the next mark, and pass `latest` as `upto` to page a stable snapshot. Initial inventory and cut-short reads are left out. Without `since`, only `latest`; `after=<posting id>` converts the older mark. |
+| `GET /api/postings/untracked` | Every role whose board is not read any more, as `[id, day last seen]`. The same for everyone, so that the browser can look up saved roles itself: it never says which they are. Roles last seen more than 365 days ago are left out; a posting opened on its own still says it. Kept in memory for a minute. |
 | `GET /api/postings?ids=1,2,…` | Up to 100 postings by id with their descriptions, for the browser to send to Claude. |
 | `GET /api/open` | Every open posting as compact rows (`fields` + `rows`: id, board, title, location, workplace, first seen, content hash) and which companies share each board. Cached until the next scan, with an ETag. |
 | `GET /api/news` | The latest article titles and links from the employers' own feeds, newest first: at most two of each employer, 60 in all. |
@@ -150,7 +151,7 @@ How the numbers are counted, so nothing is guessed:
 
 - **Posted month.** The board's own posted date when it gives one. Workday only says "Posted 12 Days Ago", which is counted back from the day the posting was first seen (shown with `~`). Postings that appeared after a board's first scan are dated by the day they were first seen. Anything else is undated and left out of the months.
 - **Before tracking began,** only roles still open on the first scan are known, so those months are undercounts. The app fades them.
-- **New roles** are openings recorded after a board's first scan, excluding openings from a list cut short at 2,000 jobs.
+- **New roles** are openings recorded after a board's first scan, excluding openings from a list that was cut short.
 - **Unknown is not zero.** Companies with only a careers page have `months: null`, and `open: null` unless the roles on the page could be read (then `open` is that count and `page.roles` says so).
 - **Departments** (Engineering, Product & design, Data, Support, Sales & marketing, Other) come from the job title, then the board's department name (`src/depts.ts`). Rough, for colouring charts only.
 

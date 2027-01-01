@@ -20,7 +20,7 @@ import { FACT_COLS, readFacts, type FactRow } from './facts.ts';
 import type { FormRef } from './ats/forms.ts';
 import type {
   Article, CareersPage, CareersPageText, CompanyDetail, CompanyFacts, Counts, Coverage, Day, DetailPosting, IsoTime, JobFacts, LabelList, LabelRow, NewPosting, NewPostings, NewsItem,
-  OpenList, OpenRow, PostedSource, PostingBrief, PostingDetail, PostingText, Pulse, PulseCompany, ReachCounts, Startup, UsCitizen, Workplace, WorldwideLabel,
+  OpenList, OpenRow, PostedSource, PostingBrief, PostingDetail, PostingText, Pulse, PulseCompany, ReachCounts, Startup, UntrackedRoles, UsCitizen, Workplace, WorldwideLabel,
 } from '../../web/types.ts';
 import type { CompanyRow, PageRoleRow, Queryable, SeedCompany, SeedEvidence, StartupResearch, UsCitizenResearch, WorldwideHiring } from './types.ts';
 
@@ -582,11 +582,15 @@ export async function newPostings(db: Queryable, { since, after, upto, limit = 1
   };
 }
 
+// The employer moved to another hiring system, or left the list: nobody reads this board any more, so its
+// open roles cannot be told from closed ones (#487). The last day they were seen, or null while that is not so.
+export const TRACKED_UNTIL = `CASE WHEN NOT b.active AND p.closed_on IS NULL THEN p.last_seen::text END`;
+
 /** One posting with its description and history. */
 export async function postingDetail(db: Queryable, id: number | string): Promise<PostingDetail | null> {
   const { rows: [p] } = await db.query<Omit<PostingDetail, 'id' | 'dept' | 'events'> & FactRow>(
     `SELECT p.id, p.title, p.url, p.location, p.departments, p.workplace, p.description, p.posted_at, p.first_seen::text,
-            p.last_seen::text, p.closed_on::text, p.reopened_count, p.content_hash, b.platform, b.token, ${FACT_COLS},
+            p.last_seen::text, p.closed_on::text, ${TRACKED_UNTIL} AS tracked_until, p.reopened_count, p.content_hash, b.platform, b.token, ${FACT_COLS},
             (SELECT array_agg(company_id ORDER BY company_id) FROM board_companies WHERE board_id = p.board_id) AS companies
        FROM postings p JOIN boards b ON b.id = p.board_id WHERE p.id = $1`,
     [id],
@@ -599,10 +603,10 @@ export async function postingDetail(db: Queryable, id: number | string): Promise
 
 /** Where a posting's application form is: its link, its board and its id there (ats/forms.ts, #415). */
 export async function postingFormRef(db: Queryable, id: number | string): Promise<FormRef | null> {
-  const { rows: [p] } = await db.query<{ id: string; url: string; external_id: string; platform: string; token: string; closed: boolean }>(
-    `SELECT p.id, p.url, p.external_id, b.platform, b.token, p.closed_on IS NOT NULL AS closed
+  const { rows: [p] } = await db.query<{ id: string; url: string; external_id: string; platform: string; token: string; closed: boolean; tracked_until: Day | null }>(
+    `SELECT p.id, p.url, p.external_id, b.platform, b.token, p.closed_on IS NOT NULL AS closed, ${TRACKED_UNTIL} AS tracked_until
        FROM postings p JOIN boards b ON b.id = p.board_id WHERE p.id = $1`, [id]);
-  return p ? { id: Number(p.id), url: p.url, externalId: p.external_id, platform: p.platform, token: p.token, closed: p.closed } : null;
+  return p ? { id: Number(p.id), url: p.url, externalId: p.external_id, platform: p.platform, token: p.token, closed: p.closed, trackedUntil: p.tracked_until } : null;
 }
 
 /** Caches the Pulse payload until a newer scan finishes or a label is saved. */
@@ -762,6 +766,20 @@ export async function postingBriefs(db: Queryable, ids: (number | string | null)
       return { id: Number(p.id), url: p.url, platform: p.platform, posted: posted.day, postedApprox: posted.approx, postedSource: posted.source, firstSeen: p.first_seen, closedOn: p.closed_on, facts: p.facts ?? null };
     }),
   };
+}
+
+/** How long a role stays on the list below after it was last seen. */
+const UNTRACKED_DAYS = 365;
+
+/**
+ * Every role whose board is not read any more (#487), with the day it was last seen: the same list for everyone, so a
+ * browser finds its saved roles on it without saying which they are. One last seen more than a year ago is left out.
+ */
+export async function untrackedRoles(db: Queryable): Promise<UntrackedRoles> {
+  const { rows } = await db.query<{ id: string; seen: Day }>(
+    `SELECT p.id, p.last_seen::text AS seen FROM boards b JOIN postings p ON p.board_id = b.id
+      WHERE NOT b.active AND p.closed_on IS NULL AND p.last_seen > current_date - $1::int ORDER BY p.id`, [UNTRACKED_DAYS]);
+  return { roles: rows.map((r) => [Number(r.id), r.seen]) };
 }
 
 /** Careers pages of companies without a readable board, with the hash of their current text. */

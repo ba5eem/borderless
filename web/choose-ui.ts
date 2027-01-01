@@ -2,10 +2,11 @@
 // same popup answers "where do I stand?" for a role you keep coming back to. Which role, and every line said about
 // it, comes from choose.ts; nothing is sent to an AI, and nothing is applied to for you.
 
-import { jobOfRole, optionsOf, rankOptions, reasonsFor, stageFor, stepsFor } from './choose.ts';
+import { canStart, jobOfRole, optionsOf, rankOptions, reasonsFor, stageFor, stepsFor } from './choose.ts';
 import { h, fmtDay, safeUrl } from './dom.ts';
 import { usualKinds } from './insights.ts';
 import { applyControl, customizeResume, customizeTip } from './jobui.ts';
+import { notOpen } from './links.ts';
 import { markEl } from './marks.ts';
 import { agoText, jobKey } from './tracker.ts';
 import { matchSkills } from './workspace.ts';
@@ -55,7 +56,7 @@ export function createChooser(ctx: ChooserContext) {
     if (typeof o.job.id === 'number' && !o.job.source) try { const r = await fetch(`/api/postings/${o.job.id}`); if (r.ok) d = await r.json() as PostingDetail; } catch { /* said as not known; asked for again next time */ }
     if (!d) { postings.set(o.key, null); return; }
     o.job = { ...o.job, url: d.url, title: o.job.title ?? d.title, companyName: o.job.companyName || (d.companies ?? []).map(ctx.companyName).join(' / ') };
-    postings.set(o.key, { text: d.description ?? '', facts: d.facts, location: d.location, workplace: d.workplace, closed: !!d.closed_on, skills: matchSkills({ title: d.title, posting: d.description ?? '', resume: resume() }) });
+    postings.set(o.key, { text: d.description ?? '', facts: d.facts, location: d.location, workplace: d.workplace, closed: !!d.closed_on, untracked: d.tracked_until, skills: matchSkills({ title: d.title, posting: d.description ?? '', resume: resume() }) });
   }
   const read6 = (from: number) => Promise.all(C.list.slice(from, from + AHEAD).map(read));
   const known = () => new Map([...postings].filter((x): x is [string, Posting] => !!x[1]));
@@ -102,7 +103,7 @@ export function createChooser(ctx: ChooserContext) {
     while (C.i < C.list.length) {
       const o = C.list[C.i];
       if (!postings.has(o.key)) { draw(true); await read6(C.i); if (mine !== req) return; }
-      if (!postings.get(o.key)?.closed) break;
+      if (canStart(postings.get(o.key))) break;
       C.i++;
     }
     draw();
@@ -139,7 +140,8 @@ export function createChooser(ctx: ChooserContext) {
       skills: hasResume ? null : btn('Add a résumé', () => docs.open(), 'lk'),
     };
     return [
-      h('div', { class: 'ch-who' }, h('h3', { tabindex: '-1' }, o.job.title ?? 'This role'), h('p', null, h('strong', null, o.job.companyName || 'Employer not named'), where ? ` · ${where}` : ''), had ? h('p', { class: 'mut' }, `${had}.`, post?.closed ? ' The posting has closed since.' : '') : null),
+      h('div', { class: 'ch-who' }, h('h3', { tabindex: '-1' }, o.job.title ?? 'This role'), h('p', null, h('strong', null, o.job.companyName || 'Employer not named'), where ? ` · ${where}` : ''), had ? h('p', { class: 'mut' }, `${had}.`, post?.closed ? ' The posting has closed since.' : '') : null,
+        post?.untracked ? h('p', { class: 'mut' }, `${notOpen(null, post.untracked)}. Check on its own page first.`) : null),
       applied ? h('p', { class: 'ch-sent', role: 'status' }, markEl('yes', ''), h('span', null, h('strong', null, 'Applied.'), ' It is in Applications, where you can set a day to follow up.')) : null,
       h('div', { class: `ch-cols${loading ? ' wait' : ''}` },
         h('section', null, h('h4', null, C.fixed ? 'What is known' : 'Why this one'), h('dl', { class: 'ch-why' }, rows.map((r) => h('div', { class: r.mark }, h('dt', null, markEl(r.mark), r.label), h('dd', null, h('p', null, r.text, fix[r.key] ? [' ', fix[r.key]] : null),

@@ -6,6 +6,7 @@
 //   manual       the hiring system shows its questions only on its own page: your details and files are ready, the rest is done there
 //   unsupported  no link, a closed role, or an application page Borderless cannot tell anything about
 
+import { notOpen } from '../links.ts';
 import { skillsIn } from '../skillwords.ts';
 import { sameRoles } from '../tracker.ts';
 import { NEEDED, detailsMissing } from './details.ts';
@@ -78,6 +79,7 @@ export function readiness(p: Prepared, ctx: ReadyContext): Readiness {
     const theirs = filled.filter((x) => x.from === 'yours').length;
     if (theirs) checks.push({ key: 'form', state: 'note', text: `${theirs} ${theirs === 1 ? 'question is' : 'questions are'} left for you on the employer’s page: consent, and voluntary ones about who you are.` });
   } else checks.push({ key: 'form', state: 'note', text: noFormText(p) });
+  if (p.trackedUntil && !p.submitted) checks.push({ key: 'form', state: 'note', text: `${notOpen(null, p.trackedUntil)}. Check on the employer’s page first.` });
   if (ctx.applied && !p.submitted) checks.push({ key: 'applied', state: 'todo', text: 'You already applied to this role.' });
   const mark = markOf(p.url, filled, markOfDoc(p.resume, resume), markOfDoc(p.cover, cover)), ok = p.approved;
   const approved = !!ok && (ok.mark === mark || (ok.mark === markOf(p.url, filled, p.resume, p.cover) && !writtenSince(resume, ok.at) && !writtenSince(cover, ok.at)));

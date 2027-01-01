@@ -12,6 +12,7 @@
 
 import { createHash, randomBytes } from 'node:crypto';
 import { BadInput, NotFound } from './admin.ts';
+import { TRACKED_UNTIL } from './api.ts';
 import type { Day, RemoteLimit, Workplace } from '../../web/types.ts';
 import type { JsonBody, Queryable } from './types.ts';
 
@@ -52,6 +53,8 @@ export interface ReportedJob {
   token?: string;
   firstSeen?: Day;
   closedOn?: Day | null;
+  /** The last day it was seen, when its board is not read any more (#487). */
+  trackedUntil?: Day | null;
   limit?: RemoteLimit | null;
 }
 export interface GithubIssue { title: string; body: string; labels: string[] }
@@ -88,7 +91,7 @@ export function issueFor(job: ReportedJob, reason: Reason, note: string, { site 
   if (job.id) {
     rows.push(['Job board', code([job.platform, job.token].filter(Boolean).join(' · '))]);
     rows.push(['Remote limit read', job.limit ? code(`${job.limit.where}: “${job.limit.quote ?? ''}”`) : 'none']);
-    rows.push(['First seen', code(job.firstSeen)], ['Closed on', job.closedOn ? code(job.closedOn) : 'still open']);
+    rows.push(['First seen', code(job.firstSeen)], ['Closed on', job.closedOn ? code(job.closedOn) : job.trackedUntil ? `not known: its board is not read any more, last seen ${code(job.trackedUntil)}` : 'still open']);
     rows.push(['Borderless posting', site ? `<${site}/api/postings/${job.id}>` : code(`/api/postings/${job.id}`)]);
   } else {
     rows.push(['Source', code(job.source || 'not a tracked posting (careers page or outside search)')]);
@@ -255,15 +258,15 @@ export function createReports(db: Queryable, { token = process.env.GITHUB_TOKEN,
   const headers = { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28', 'user-agent': 'borderless-reports' };
 
   async function postingJob(id: string): Promise<ReportedJob> {
-    const { rows: [p] } = await db.query<{ id: string; title: string; url: string; location: string | null; workplace: Workplace | null; first_seen: Day; closed_on: Day | null; facts: { limit?: RemoteLimit | null } | null; platform: string; token: string; companies: [id: string, name: string][] | null }>(
-      `SELECT p.id, p.title, p.url, p.location, p.workplace, p.first_seen::text, p.closed_on::text, p.facts, b.platform, b.token,
+    const { rows: [p] } = await db.query<{ id: string; title: string; url: string; location: string | null; workplace: Workplace | null; first_seen: Day; closed_on: Day | null; tracked_until: Day | null; facts: { limit?: RemoteLimit | null } | null; platform: string; token: string; companies: [id: string, name: string][] | null }>(
+      `SELECT p.id, p.title, p.url, p.location, p.workplace, p.first_seen::text, p.closed_on::text, ${TRACKED_UNTIL} AS tracked_until, p.facts, b.platform, b.token,
               (SELECT jsonb_agg(jsonb_build_array(c.id, c.name) ORDER BY c.id) FROM board_companies bc JOIN companies c ON c.id = bc.company_id WHERE bc.board_id = p.board_id) AS companies
          FROM postings p JOIN boards b ON b.id = p.board_id WHERE p.id = $1`, [id]);
     if (!p) throw new NotFound('No such posting');
     const cos = p.companies ?? [];
     return {
       id: Number(p.id), title: p.title, url: httpUrl(p.url), location: p.location, workplace: p.workplace, platform: p.platform, token: p.token,
-      firstSeen: p.first_seen, closedOn: p.closed_on, limit: p.facts?.limit ?? null,
+      firstSeen: p.first_seen, closedOn: p.closed_on, trackedUntil: p.tracked_until, limit: p.facts?.limit ?? null,
       company: cos.map((c) => c[0]).join(', '), companyName: cos.map((c) => c[1]).join(' / '),
     };
   }

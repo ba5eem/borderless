@@ -8,6 +8,7 @@ import * as vault from './vault.ts';
 import { tab, canSeal } from './browser-safe.ts';
 import { redact } from './redact.ts';
 import { DEFAULT_PROFILE, eligibility, profileHash, passesCodeFilter, upgradeProfile } from './filters.ts';
+import { notOpen } from './links.ts';
 import { createMatches } from './matches.ts';
 import { loadOpen, shortlistPlan, plan as makePlan, run as runPlan, costText, mayAutoRun, CONFIRM_USD, CONFIRM_JOBS, recordSpend, labelKey, fitKey, loadServerLabels, uploadLabels as sendLabels } from './run.ts';
 import { makeClient, testKey, describeError, useProvider } from './claude.ts';
@@ -451,6 +452,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
       postingDialog.replaceChildren(...[
         h('div', { class: 'shead' }, h('h2', null, d.title), h('button', { class: 'jb', type: 'button', onclick: () => postingDialog.close() }, 'Close')),
         h('p', { class: 'mut' }, (d.companies ?? []).map(companyName).join(' / '), ' · ', d.location ?? '', ' ', whereBadge(label)),
+        notOpen(d.closed_on, d.tracked_until) ? h('p', { class: 'warn' }, `${notOpen(d.closed_on, d.tracked_until)}.`) : null,
         d.companies?.[0] ? sharedHiring?.(d.companies[0], d.platform) : null,
         fit ? h('p', null, scoreChip(fit), ' ', fit.summary) : null,
         label?.evidence ? h('p', { class: 'mut' }, `“${label.evidence}”`) : null,

@@ -236,7 +236,7 @@ export function createOwner({ companyName, selectCompany, reloadPulse, uploadLab
     if (!o.attention.length) return h('section', null, h('h3', { class: 'h' }, 'Boards needing attention'), h('p', { class: 'mut' }, 'None. Every board read cleanly last time.'));
     return h('section', null,
       h('h3', { class: 'h' }, `Boards needing attention · ${o.attention.length}`),
-      h('p', { class: 'mut hint' }, 'Errors, suspiciously empty boards and lists cut short at 2,000. Re-checking finds the company’s board again from its careers page.'),
+      h('p', { class: 'mut hint' }, 'Errors, suspiciously empty boards and lists that were cut short. Re-checking finds the company’s board again from its careers page.'),
       h('div', { class: 'alist' }, o.attention.map((b) => h('div', { class: 'arow' },
         h('span', null, (b.companies ?? []).map((id) => h('button', { class: 'co', type: 'button', onclick: () => { dialog.close(); selectCompany(id); } }, companyName(id)))),
         h('span', { class: 'm', title: b.error ?? '' }, `${b.platform}/${b.token} · ${b.last_status}${b.consecutive_errors ? ` ×${b.consecutive_errors}` : ''}`),

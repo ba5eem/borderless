@@ -8,6 +8,7 @@
 
 import { background } from './background.ts';
 import { discoverCompany, applyOverride, boardEntry } from './discover.ts';
+import { safeJson } from './facts.ts';
 import { runScan, ScanBusy, scanDay } from './scan.ts';
 import { syncAll, readSeed, readJobBoards, readOverrides, entryInUse, WORLDWIDE_STATUSES, CONFIDENCES } from './catalog.ts';
 import type { CompanyEdit } from './catalog.ts';
@@ -161,7 +162,7 @@ export function createAdmin(db: Pool, { log = console.error, discover = discover
   let job: AdminJob | null = null, lastJob: FinishedJob | null = null;
   const checks = new Map<string, BoardCheck>(); // by company id, the newest last
 
-  const note = (action: string, target: string | null, detail: unknown = null) => db.query('INSERT INTO admin_log (action, target, detail) VALUES ($1, $2, $3)', [action, target, detail]);
+  const note = (action: string, target: string | null, detail: unknown = null) => db.query('INSERT INTO admin_log (action, target, detail) VALUES ($1, $2, $3)', [action, target, detail === null ? null : safeJson(detail)]);
 
   async function companyRow(id: string): Promise<CompanyHead | null> {
     const { rows: [r] } = await db.query<CompanyHead>('SELECT id, name, removed_at, seed FROM companies WHERE id = $1', [id]);
@@ -172,7 +173,7 @@ export function createAdmin(db: Pool, { log = console.error, discover = discover
     await db.query(
       `INSERT INTO company_edits (company_id, ${cols.join(', ')}) VALUES ($1, ${cols.map((_, i) => '$' + (i + 2)).join(', ')})
        ON CONFLICT (company_id) DO UPDATE SET ${cols.map((c) => `${c} = EXCLUDED.${c}`).join(', ')}, updated_at = now()`,
-      [id, ...cols.map((c) => patch[c])],
+      [id, ...cols.map((c) => patch[c]).map((v) => (v && typeof v === 'object' && !(v instanceof Date) ? safeJson(v) : v))],
     );
   }
 
@@ -272,13 +273,13 @@ export function createAdmin(db: Pool, { log = console.error, discover = discover
       `INSERT INTO company_edits (company_id, added, discovery) VALUES ($1, $2, $3)
        ON CONFLICT (company_id) DO UPDATE SET added = EXCLUDED.added, removed_at = NULL, discovery = coalesce(EXCLUDED.discovery, company_edits.discovery), updated_at = now()
        WHERE company_edits.added IS NULL`,
-      [record.id, record, discovery],
+      [record.id, safeJson(record), discovery && safeJson(discovery)],
     );
     if (!rowCount) throw exists();
     try { await sync(db); } catch (err) {
       // Not on the list after all: leave no half-added company for the next sync to pick up.
       await (before
-        ? db.query('UPDATE company_edits SET added = NULL, discovery = $2, removed_at = $3 WHERE company_id = $1', [record.id, before.discovery, before.removed_at])
+        ? db.query('UPDATE company_edits SET added = NULL, discovery = $2, removed_at = $3 WHERE company_id = $1', [record.id, before.discovery && safeJson(before.discovery), before.removed_at])
         : db.query('DELETE FROM company_edits WHERE company_id = $1', [record.id])).catch(log);
       throw err;
     }
@@ -370,7 +371,7 @@ export function createAdmin(db: Pool, { log = console.error, discover = discover
       `INSERT INTO labels (posting_id, kind, prompt_version, content_hash, model, result, source)
        VALUES ($1, 'worldwide', 'owner', $2, 'owner', $3, 'owner')
        ON CONFLICT (posting_id, kind, prompt_version, content_hash) DO UPDATE SET result = EXCLUDED.result, created_at = now()`,
-      [p.id, p.content_hash, result],
+      [p.id, p.content_hash, safeJson(result)],
     );
     await note('label_posting', String(postingId), result);
     return { id: Number(p.id), result };
@@ -402,7 +403,7 @@ export function createAdmin(db: Pool, { log = console.error, discover = discover
          FROM jsonb_to_recordset($1::jsonb) AS x(id bigint, h text, v text, m text, r jsonb)
          JOIN postings p ON p.id = x.id AND left(p.content_hash, 16) = x.h
        ON CONFLICT (posting_id, kind, prompt_version, content_hash) DO NOTHING`,
-      [JSON.stringify(clean.map((l) => ({ id: l.id, h: l.hash, v: l.promptVersion, m: l.model, r: l.result })))],
+      [safeJson(clean.map((l) => ({ id: l.id, h: l.hash, v: l.promptVersion, m: l.model, r: l.result })))],
     );
     return { received: clean.length, saved: rowCount };
   }
