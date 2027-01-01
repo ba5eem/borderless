@@ -80,7 +80,7 @@ test('a form is read once and kept; a closed role and a system that shows none a
   const [a, b] = await Promise.all([forms(ref()), forms(ref())]);
   assert.equal(reads, 1);
   assert.equal(a, b);
-  assert.deepEqual(a, { id: 7, platform: 'lever', url: 'https://jobs.lever.co/acme/abc', closed: false, why: null, form: { platform: 'lever', applyUrl: 'https://jobs.lever.co/acme/abc/apply', from: 'page', fields: [field], readAt: new Date(clock).toISOString() } });
+  assert.deepEqual(a, { id: 7, platform: 'lever', url: 'https://jobs.lever.co/acme/abc', closed: false, why: null, form: { platform: 'lever', applyUrl: 'https://jobs.lever.co/acme/abc/apply', from: 'page', fields: [field], readAt: new Date(clock).toISOString(), board: 'acme', job: 'abc' } });
   clock += 5 * 3600_000; await forms(ref());
   assert.equal(reads, 1);
   clock += 2 * 3600_000; await forms(ref());

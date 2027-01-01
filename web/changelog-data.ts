@@ -8,6 +8,14 @@ export type Kind = keyof typeof KINDS;
 export interface Release { version: string; date: string; title: string; items: [kind: Kind, text: string][] }
 
 export const CHANGES: Release[] = [
+  { version: '1.15.0', date: '2027-01-01', title: 'An extension that fills the employer’s form', items: [
+    ['new', 'A browser extension for Chrome, Edge and Brave. On an application you approved in ⚡ Quick apply, “Fill the form for me” opens the employer’s form and puts in what you approved. Greenhouse and Lever forms today.'],
+    ['new', 'It never presses the form’s button. You read the form, answer what is left, and send it yourself.'],
+    ['new', 'Every box is read back after it is filled. A small box on the form lists what was filled, what could not be and why, and what is left for you; the same is written in the application’s list of what happened.'],
+    ['new', 'It fills only what you approved: a suggestion you did not confirm, a box you left empty, voluntary questions about who you are and consent boxes are left alone. Where you live is left for you to pick from the form’s own list.'],
+    ['new', 'The extension keeps nothing and talks to no server. One thing to know: a file it attaches is uploaded by the hiring system’s form at once, as when you pick the file by hand.'],
+    ['better', 'It is not in a browser’s store yet: the Quick apply document says how to build it and load it.'],
+  ] },
   { version: '1.14.1', date: '2027-01-01', title: 'Less in the way', items: [
     ['better', 'Hide greyed out, beside Hiring now and in the phone’s filters: leave out the companies with no role there for you. The line above the list says how many there are. A search and your watchlist still find them.'],
     ['better', 'Where a company hires is now one line in its panel. Its source, date and how far to trust it are behind that line, one click away, and it stays open or closed as you leave it.'],
