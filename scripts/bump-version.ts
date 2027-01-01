@@ -7,13 +7,16 @@
 //
 // When in doubt, patch. Numbers do not stop at 9: 1.2.10 follows 1.2.9.
 //
+// It does not write what is new: that goes into web/changelog-data.ts by hand.
 // RELEASED becomes today's date (UTC). Every pull request that changes the app needs exactly one
 // bump from the version on its base branch; CI checks it (.github/scripts/version-check.ts).
 
 import fs from 'node:fs';
 import path from 'node:path';
+import type { Kind } from '../web/changelog-data.ts';
 
 const FILE = path.join(import.meta.dirname, '..', 'web', 'version.js');
+const CHANGELOG = path.join(import.meta.dirname, '..', 'web', 'changelog-data.ts');
 const KINDS = ['major', 'minor', 'patch'];
 
 /** The version one `kind` step after `v` ('1.2.3', 'minor' -> '1.3.0'). */
@@ -44,16 +47,30 @@ export function readVersion(src: string) {
   };
 }
 
+/** What a version brings, for web/changelog-data.ts. */
+export interface Entry { title: string; items: [kind: Kind, text: string][] }
+
+/** web/changelog-data.ts's text with the version's entry on top. */
+export function withEntry(src: string, version: string, released: string, { title, items }: Entry) {
+  const at = 'export const CHANGES: Release[] = [\n', q = (s: string) => `'${s.replace(/\s+/g, ' ').replace(/[\\']/g, '\\$&')}'`;
+  if (src.split(at).length !== 2) throw new Error('CHANGES not found in web/changelog-data.ts');
+  return src.replace(at, () => `${at}  { version: ${q(version)}, date: ${q(released)}, title: ${q(title)}, items: [\n${items.map(([k, text]) => `    [${q(k)}, ${q(text)}],\n`).join('')}  ] },\n`);
+}
+
+/** One version step, with its changelog entry where one is given: a person writes that by hand, the two AI loops here (#478). */
+export function step(kind: string, entry?: Entry) {
+  const src = fs.readFileSync(FILE, 'utf8'), from = readVersion(src).version!, version = bump(from, kind), released = new Date().toISOString().slice(0, 10);
+  if (entry) fs.writeFileSync(CHANGELOG, withEntry(fs.readFileSync(CHANGELOG, 'utf8'), version, released, entry));
+  fs.writeFileSync(FILE, rewrite(src, version, released));
+  return { from, version, released };
+}
+
 if (import.meta.url === `file://${process.argv[1]}`) {
   const kind = process.argv[2];
   if (!KINDS.includes(kind!)) {
     console.error('Usage: node scripts/bump-version.ts patch|minor|major\n  patch  fixes, wording, design, pages about the project\n  minor  something new that a job seeker would use\n  major  breaks saved data or links');
     process.exit(2);
   }
-  const src = fs.readFileSync(FILE, 'utf8');
-  const { version } = readVersion(src);
-  const next = bump(version!, kind);
-  const today = new Date().toISOString().slice(0, 10);
-  fs.writeFileSync(FILE, rewrite(src, next, today));
-  console.log(`${version} -> ${next} (${kind}), released ${today}`);
+  const { from, version, released } = step(kind);
+  console.log(`${from} -> ${version} (${kind}), released ${released}`);
 }

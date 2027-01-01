@@ -134,7 +134,7 @@ jobs:
           (cd scanner && npm test) || stopped "not proposed: the scanner suite failed"
           [ "$(cd scanner && node loop/switch.ts)" = pr ] || stopped "not proposed: the switch was turned down"
           git checkout -q -b "$branch"
-          git add data/job_board_overrides.json data/job_boards.json scanner/test/board-fixes web/version.js
+          git add data/job_board_overrides.json data/job_boards.json scanner/test/board-fixes web/version.js web/changelog-data.ts
           git commit -q -m "$title" -m "Proposed by the job board loop, run $id."
           git push -q origin "$branch"
           number=$(gh api "repos/$GITHUB_REPOSITORY/pulls" -f title="$title" -f head="$branch" -f base=main -F draft=true -F body=@"$RUNNER_TEMP/body.md" --jq .number)

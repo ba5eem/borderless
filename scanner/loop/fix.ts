@@ -2,16 +2,17 @@
 // Turns a proven run into a correction, and proves that the correction matters. It runs in the job without the
 // Claude key, trusts nothing the other job wrote, and reads the boards again itself.
 //   node loop/fix.ts results.json <pr body file> <runs.jsonl>
-// Writes: the correction, a recording its test replays, and the version bump. Exits 0 with "branch=" on
+// Writes: the correction, a recording its test replays, the version bump and its changelog entry. Exits 0 with "branch=" on
 // stdout when there is something to propose.
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawnSync, execFileSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { readSeed, readOverrides, repoFile } from '../src/catalog.ts';
 import { PLATFORMS, fetchJobs } from '../src/ats/index.ts';
 import { boardKey } from '../src/ownboards.ts';
+import { step } from '../../scripts/bump-version.ts';
 import { parseLog } from './log.ts';
 import { investigation, firstLook, proof, TOKEN } from './evidence.ts';
 import type { RunRow } from './log.ts';
@@ -94,6 +95,11 @@ export async function propose(row: RunRow, { today = new Date().toISOString().sl
   return { company, old, now, why, board, before, after };
 }
 
+/** The version step a merged correction is, with what it says on /changelog. */
+export const release = (p: Pick<Proposal, 'company' | 'now'>) => step('patch', { title: 'A job board that moved', items: [
+  ['fixed', `${plain(p.company.name)} moved its job board to ${PLATFORMS[p.now.platform].label}. Its roles are now read from there.`],
+] });
+
 export const body = (p: Proposal, row: RunRow) => `${p.company.name}'s job board stopped answering, and its roles are now on another one. This corrects the address.
 
 | | |
@@ -122,7 +128,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (!row) { console.error('Nothing to propose.'); process.exit(0); }
   try {
     const p = await propose(row, { log: parseLog(fs.readFileSync(process.argv[4], 'utf8')) });
-    execFileSync(process.execPath, [repoFile('scripts/bump-version.ts'), 'patch'], { cwd: path.join(scanner, '..'), stdio: ['ignore', 'ignore', 'inherit'] });
+    release(p);
     fs.writeFileSync(process.argv[3], body(p, row));
     console.log(`branch=loop/${p.company.id}-${String(row.id).replace(/[^0-9-]/g, '')}`);
     console.log(`title=Job board: ${p.company.name.replace(/[^\p{L}\p{N} .&-]/gu, '')} moved to ${PLATFORMS[p.now.platform].label}`);
