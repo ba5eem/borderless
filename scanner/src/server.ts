@@ -19,9 +19,9 @@ import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { connect, FOR_VISITORS } from './db.ts';
-import { dataWatch, pulseCache, openCache, labelsCache, listPostings, newPostings, postingDetail, postingFormRef, postingsByIds, postingBriefs, latestNews, careersPages, careersPageText } from './api.ts';
+import { dataWatch, pulseCache, openCache, labelsCache, listPostings, newPostings, postingDetail, postingFormRef, postingsByIds, postingBriefs, untrackedRoles, latestNews, careersPages, careersPageText } from './api.ts';
 import { formAnswers, type FormAnswers } from './ats/forms.ts';
-import { companyAnswers } from './answers.ts';
+import { answerCache, companyAnswers } from './answers.ts';
 import { HISTORY_WINDOWS } from './intel.ts';
 import { createAuth, sessionCookie, cookieName, readCookie, rateLimiter } from './auth.ts';
 import { createAdmin, BadInput, NotFound, Conflict } from './admin.ts';
@@ -276,6 +276,7 @@ export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, r
   const openList = openCache(watch);
   const labels = labelsCache(watch);
   const company = companyAnswers(watch);
+  const lists = answerCache({ watch });
   const mcp = createMcp(db, { pulse, openList, detail: company.detail });
   const cookie = cookieName(secureCookie);
   // Without a build the site would start and answer 404 to everything: say what is missing instead.
@@ -401,6 +402,7 @@ export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, r
       else if (/^\/api\/postings\/\d+\/form$/.test(p)) mayRead(heavyLimit);
       else if (/^\/api\/(?:companies|postings|careers-pages|news|issue-pictures|research)(?:\/|$)/.test(p)) mayRead(readLimit);
       if (p === '/api/news') return send(200, await latestNews(db), { cache: 'public, max-age=300' });
+      if (p === '/api/postings/untracked') { const d = (await lists(db, 'untracked', () => untrackedRoles(db), seen))!; return send(200, d.body, { gz: async () => d.gz, cache: 'public, max-age=300' }); }
       if (p === '/api/careers-pages') return send(200, await careersPages(db), { cache: 'public, max-age=300' });
       if ((m = /^\/api\/careers-pages\/([^/]+)$/.exec(p))) {
         if (!COMPANY_ID.test(m[1])) return send(404, { error: 'not found' });

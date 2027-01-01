@@ -153,6 +153,8 @@ export interface PulseCompany extends CompanyFacts, MaybeCounts {
 }
 /** As reachKind (filters.ts) sorts them for someone who says nothing about themselves, so there is no 'home'. */
 export type ReachCounts = Record<Exclude<Reach, 'home'>, number>;
+/** GET /api/postings/untracked: every role whose board is not read any more, as [id, day last seen] (#487). */
+export interface UntrackedRoles { roles: [number, Day][] }
 /** GET /api/news: the latest article titles from the employers' own feeds, newest first (#411). */
 export interface Article extends NewsItem { company: string }
 export interface KeyLabel { key: string; label: string }
@@ -290,8 +292,6 @@ export interface PostingBrief {
   postedSource: PostedSource | null;
   firstSeen: Day;
   closedOn: Day | null;
-  /** The last day it was seen, when its board is not read any more: whether it is still open is not known (#487). */
-  trackedUntil: Day | null;
   facts: JobFacts | null;
 }
 /** A posting with its description, for the browser to send to an AI service. */
@@ -353,7 +353,7 @@ export interface ApplyForm {
 /** unsupported: this hiring system shows its questions only on its own page. closed: the role is closed. failed: it did not answer just now. */
 export type NoForm = 'unsupported' | 'closed' | 'failed';
 /** What is known of one posting's application form. No form: `form` is null and `why` says which case. */
-export interface PostingForm { id: number; platform: string; url: string; closed: boolean; /** As in PostingBrief, when there is one. */ trackedUntil?: Day; form: ApplyForm | null; why: NoForm | null }
+export interface PostingForm { id: number; platform: string; url: string; closed: boolean; /** As tracked_until in PostingDetail, when there is one. */ trackedUntil?: Day; form: ApplyForm | null; why: NoForm | null }
 
 /** A company's careers page, for the browser to read roles from. */
 export interface CareersPage { company: string; url: string; finalUrl: string | null; hash: string | null; changedOn: Day | null; status: string | null; chars: number | null }

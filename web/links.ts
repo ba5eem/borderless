@@ -4,7 +4,7 @@
 // Public job data only; nothing about you is sent.
 
 import { fmtDay, safeUrl } from './dom.ts';
-import type { Day, PostingBrief } from './types.ts';
+import type { Day, PostingBrief, UntrackedRoles } from './types.ts';
 
 type Id = number | string | null | undefined;
 export interface BriefOptions { fetcher?: (url: string) => Promise<Response> }
@@ -65,5 +65,23 @@ export async function resolveLink(id: Id, opts?: BriefOptions): Promise<string |
   return linkOf(id);
 }
 
+// Every role whose board is not read any more (#487). The whole list is fetched and looked through here, because asking
+// about single roles would tell the server which ones you saved.
+const AGAIN_MS = 3_600_000, RETRY_MS = 60_000;
+let untracked = new Map<number, Day>(), askAfter = 0;
+export const untrackedSince = (id: Id) => untracked.get(Number(id)) ?? null;
+/** Fetches that list when it is not here or an hour old. Resolves to whether a new one came; never throws. */
+export async function loadUntracked({ fetcher = (u) => fetch(u), now = Date.now() }: BriefOptions & { now?: number } = {}): Promise<boolean> {
+  if (now < askAfter) return false;
+  askAfter = now + RETRY_MS;
+  try {
+    const r = await fetcher('/api/postings/untracked');
+    if (!r.ok) return false;
+    untracked = new Map((await r.json() as UntrackedRoles).roles);
+    askAfter = now + AGAIN_MS;
+    return true;
+  } catch { return false; } // nothing is said then; asked again in a minute
+}
+
 /** For tests: forget everything loaded. */
-export function resetBriefs() { briefs.clear(); failed.clear(); waiting.clear(); listeners = new Set(); }
+export function resetBriefs() { untracked = new Map(); askAfter = 0; briefs.clear(); failed.clear(); waiting.clear(); listeners = new Set(); }
