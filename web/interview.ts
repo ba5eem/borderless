@@ -9,6 +9,8 @@ import { h, usd, fmtDay } from './dom.ts';
 import * as store from './store.ts';
 import { jobKey } from './tracker.ts';
 import { aiName, sentTo } from './llm/providers.ts';
+import { redact } from './redact.ts';
+import { shortHash } from './browser-safe.ts';
 import { toast } from './issue.ts';
 import type { InterviewContext, InterviewPrep, PaidError } from './claude.ts';
 import type { Documents } from './documents.ts';
@@ -44,7 +46,7 @@ interface PrepWork {
   doc?: Doc | null;
   hash?: string;
   context?: InterviewContext | null;
-  /** What it will cost. */
+  /** What it will cost; null when that is not known. */
   est?: number | null;
   ctl?: AbortController;
 }
@@ -56,8 +58,7 @@ const flat = (s: unknown) => String(s ?? '').normalize('NFKC').toLowerCase().rep
 export const inResume = (quote: string, resume: string) => { const q = flat(quote); return q.length > 3 && flat(resume).includes(q); };
 
 export async function textHash(text: string): Promise<string> {
-  const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(text)));
-  return [...new Uint8Array(b).slice(0, 8)].map((x) => x.toString(16).padStart(2, '0')).join('');
+  return shortHash(String(text));
 }
 
 export interface ContextParts {
@@ -124,7 +125,7 @@ export function createInterview(ctx: InterviewOptions) {
     s.doc = doc; s.hash = doc ? await textHash(doc.text) : '';
     if (doc && s.posting.trim()) s.context = contextFor({ job: s.job, posting: s.posting, resume: doc.text, d: s.d, company: ctx.companyOf?.(s.job.company), fit: ctx.fitOf?.(s.job.id!), missing: doc.missing ?? [] });
     else s.context = null;
-    if (s.context && ctx.getKey()) { const ai = await import('./claude.ts').catch(() => null); s.est = ai?.interviewCost(s.context) ?? null; }
+    if (s.context && ctx.getKey()) { const ai = await import('./claude.ts').catch(() => null); s.est = ai?.priceKnown(ai.SONNET) ? ai.interviewCost(s.context) : null; }
   }
   async function run() {
     const s = S, key = ctx.getKey();
@@ -146,7 +147,7 @@ export function createInterview(ctx: InterviewOptions) {
     } catch (err) {
       if ((err as PaidError | undefined)?.usd) ctx.addSpend((err as PaidError).usd!);
       s.state = s.had ? 'done' : 'ask';
-      if (!s.ctl!.signal.aborted) s.error = String(ai ? (await ai.describeError(err)).text : (err as Error).message).split(key).join('[key]');
+      if (!s.ctl!.signal.aborted) s.error = redact(ai ? (await ai.describeError(err)).text : (err as Error).message, [key]);
     }
     busy.delete(s.key);
     if (S === s) render();
@@ -180,7 +181,7 @@ export function createInterview(ctx: InterviewOptions) {
       docs.length ? h('label', { class: 'fld', for: 'iv-res' }, h('span', { class: 'lbl' }, 'The résumé they have'), h('select', { class: 'inp', id: 'iv-res', onchange: async (e: Event & { target: HTMLSelectElement }) => { S!.resumeId = e.target.value; await price(S!); render(); } }, docs.map((d) => h('option', { value: d.id, selected: d.id === S!.resumeId }, d.name))))
         : h('div', { class: 'cz-need' }, h('p', null, h('strong', null, 'It needs a résumé of yours. '), 'Add the one you sent.'), button('Open 📄 Résumés & letters', () => { close(); ctx.docs.open(); })),
       again ? null : h('label', { class: 'fld', for: 'iv-post' }, h('span', { class: 'lbl' }, 'The job description'), post),
-      h('div', { class: 'row' }, go, key && S!.context ? h('span', { class: 'mut hint' }, `About ${usd(S!.est ?? 0)}. Sends that résumé, the posting and what Borderless knows about the company to ${sentTo()}, not to Borderless.`) : null),
+      h('div', { class: 'row' }, go, key && S!.context ? h('span', { class: 'mut hint' }, `${S!.est == null ? 'The cost is not known: Borderless has no price for this model' : `About ${usd(S!.est)}`}. Sends that résumé, the posting and what Borderless knows about the company to ${sentTo()}, not to Borderless.`) : null),
     ];
   }
   function render() {

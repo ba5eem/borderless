@@ -3,6 +3,7 @@
 // (messages.create, messages.stream, beta.messages.create, models.list) and gives answers in the
 // same shape, so claude.ts, the copilot and the evals run unchanged on any of them.
 
+import { redact } from '../redact.ts';
 import { PROVIDERS, modelFor, priceOf } from './providers.ts';
 import type { AiBlock, AiClient, AiMessage, AiOptions, AiParams, AiTurn, AiUsage } from '../claude.ts';
 import type { ProviderConfig } from './providers.ts';
@@ -149,7 +150,7 @@ export interface CompatOptions { fetchFn?: typeof fetch; pause?: (ms: number, si
 /** config: as setActive in providers.ts. fetchFn and pause are for tests. */
 export function compatClient(apiKey: string, config: ProviderConfig, { fetchFn = (...a) => fetch(...a), pause = wait }: CompatOptions = {}): AiClient {
   const pr = PROVIDERS[config.provider];
-  const hide = (s: unknown) => (apiKey && !pr.noKey ? String(s).split(apiKey).join('[key]') : String(s));
+  const hide = (s: unknown) => redact(apiKey && !pr.noKey ? String(s).split(apiKey).join('[key]') : s);
   async function call(path: string, body?: object, signal?: AbortSignal): Promise<any> {
     for (let attempt = 0; ; attempt++) {
       let res: Response;

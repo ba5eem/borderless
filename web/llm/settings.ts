@@ -3,6 +3,8 @@ import { h } from '../dom.ts';
 import type { Kid } from '../dom.ts';
 import { PROVIDERS, ANTHROPIC, NO_KEY } from './providers.ts';
 import { makeClient, testKey, describeError } from '../claude.ts';
+import { canSeal } from '../browser-safe.ts';
+import { NO_HTTPS } from '../vault.ts';
 import type { ModelSize, Price, Provider, ProviderConfig, ProviderId } from './providers.ts';
 import type { LlmChoice } from '../store.ts';
 import type { Profile } from '../types.ts';
@@ -19,7 +21,8 @@ export interface PickerContext {
   claude(): Kid;
   renderSettings(note: string, draft: SettingsDraft): unknown;
   readDraft(): SettingsDraft;
-  saveService(patch: ServicePatch): Promise<unknown>;
+  /** → why the key is kept for less than asked, or ''. */
+  saveService(patch: ServicePatch): Promise<string>;
   refresh(o: { auto: boolean }): unknown;
 }
 
@@ -38,7 +41,7 @@ export function providerPicker({ A, saved: shown, pick, claude, renderSettings, 
   const cur = A.llm.services[shown] ?? {}, have = pr.noKey ? '' : A.keys[shown] ?? '';
   const key = h('input', { id: 'k-other', type: 'password', autocomplete: 'off', spellcheck: 'false', placeholder: pr.keyHint ?? '', class: 'inp', 'aria-label': `${pr.name} API key` });
   const mode = h('select', { class: 'se', id: 'k-other-mode', 'aria-label': 'Where the key is kept' },
-    h('option', { value: 'device' }, 'Remember on this device'), h('option', { value: 'session', selected: !!have && !cur.sealed }, 'This tab only'));
+    h('option', { value: 'device', disabled: !canSeal() }, 'Remember on this device'), h('option', { value: 'session', selected: !canSeal() || !!have && !cur.sealed }, 'This tab only'));
 
   function field(size: ModelSize) {
     const id = `k-${size}`, price = h('span', { class: 'mut hint' });
@@ -71,11 +74,11 @@ export function providerPicker({ A, saved: shown, pick, claude, renderSettings, 
       if (t && !(t.in >= 0 && t.out >= 0)) return renderSettings(`Give the price of ${patch[m.size]}, or choose a listed model.`, draft);
       if (t) patch.prices![m.size] = t;
     }
-    await saveService(patch);
-    renderSettings('Saved. Checking it…', draft);
+    const why = await saveService(patch);
+    renderSettings(`Saved. ${why} Checking it…`, draft);
     try {
       const note = await testKey(await makeClient(pr.noKey ? NO_KEY : k));
-      renderSettings(note || `${pr.name} answers. It is used from now on.`, draft);
+      renderSettings(`${note || `${pr.name} answers. It is used from now on.`} ${why}`, draft);
     } catch (err) { renderSettings((await describeError(err)).text, draft); }
     refresh({ auto: false });
   }
@@ -93,6 +96,7 @@ export function providerPicker({ A, saved: shown, pick, claude, renderSettings, 
       ? 'Nothing leaves your computer. Ollama must be running and must let this site in: start it with OLLAMA_ORIGINS set to this site’s address. Give the model a context of 32,000 tokens or more (OLLAMA_CONTEXT_LENGTH), or it silently forgets the start of a posting.'
       : `Your own key from ${pr.keyFrom}. It stays in this browser and is sent only to ${pr.host}, never to Borderless. Your profile, and your résumés when you ask for help with one, go to ${pr.company} under its terms.`),
     h('p', { class: 'mut hint' }, 'The prompts were written for Claude; other models may judge differently. Searching other job boards, article summaries and reading scanned PDFs work only with a Claude key.'),
+    pr.noKey || canSeal() ? null : h('p', { class: 'mut hint' }, NO_HTTPS),
     pr.noKey ? null : h('div', { class: 'row' }, key, mode),
     models.map((m) => m.el),
     h('div', { class: 'row' }, h('button', { class: 'sg on', type: 'button', onclick: save }, 'Save and test'),
