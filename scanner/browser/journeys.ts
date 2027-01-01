@@ -14,6 +14,7 @@ import { createRequire } from 'node:module';
 import { startFixture, openApp, loadPlaywright, RETURNING, REPO } from './harness.ts';
 import type { AppOptions, Box, Browser, Context, Fixture, Fulfill, Locator, Page, Problems } from './harness.ts';
 import { BACKLOG } from './fixture.ts';
+import { ACTIVITIES } from '../../web/breaks.ts';
 import { resumePdf } from '../../web/resume-pdf.ts';
 
 const url = process.env.DATABASE_URL;
@@ -1260,6 +1261,84 @@ journey('the version number opens the changelog (#326)', async () => {
 /** Applications in a tracker: [day, title, what came back]. */
 const trackerOf = (list: [day: string, title: string, back?: string, o?: object][]) => ({ jobs: Object.fromEntries(list.map(([day, title, back, o], i) => [`mine:${i}`, { key: `mine:${i}`, source: 'you', title, companyName: `Employer ${i}`, appliedAt: `${day}T12:00:00Z`, prepMs: 0, events: [{ type: 'submitted', at: `${day}T12:00:00Z` }, ...(back ? [{ type: back, at: '2026-12-12T12:00:00Z' }] : [])], ...o }])), opens: [], browse: {} });
 
+const kvOf = (page: Page, key: string) => page.evaluate((k) => new Promise<any>((ok) => { const r = indexedDB.open('borderless'); r.onsuccess = () => { const g = r.result.transaction('kv').objectStore('kv').get(k); g.onsuccess = () => { r.result.close(); ok(g.result ?? {}); }; }; }), key);
+journey('a break: due by time or applications, one thing to do, done, later or skipped, and never over a dialog (#413)', async () => {
+  const day = '2026-12-17', browse = { [day]: 1600 }, card = (page: Page) => page.locator('dialog.brk');
+  for (const size of [{}, { width: 390, height: 844 }]) {
+    const { page, problems } = await app({ ...size, kv: { ...RETURNING, tracker: { ...trackerOf([]), browse }, habits: { done: { '2026-12-16': Object.fromEntries(ACTIVITIES.map((a) => [a.id, 1])) } } } });
+    const b = card(page);
+    await b.waitFor();
+    assert.match(await b.innerText(), /looking for a job for 26 minutes/);
+    const first = await b.locator('h2').innerText();
+    if (shots) await page.screenshot({ path: path.join(shots, `break-first-${size.width ?? 'wide'}.png`) });
+    const art = (await b.locator('.brk-art').boundingBox())!;
+    assert.deepEqual([Math.round(art.width), Math.round(art.height)], [128, 128], 'the picture keeps its size');
+    await b.getByRole('button', { name: 'Something else' }).click();
+    assert.notEqual(await b.locator('h2').innerText(), first);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'nothing runs off the side');
+    if (shots) await page.screenshot({ path: path.join(shots, `break-${size.width ?? 'wide'}.png`) });
+    for (let i = 0; i < 30 && !(await b.getByRole('button', { name: 'Start' }).count()); i++) await b.getByRole('button', { name: 'Something else' }).click();
+    const time = b.locator('.brk-time'), whole = await time.innerText();
+    await b.getByRole('button', { name: 'Start' }).click();
+    await until(async () => (await time.innerText()) !== whole, 'the time counts down');
+    await b.getByRole('button', { name: 'I did it' }).click();
+    await b.getByText(/2 days of searching in a row/).waitFor();
+    await b.getByRole('button', { name: 'Back to it' }).click();
+    await until(async () => !(await b.isVisible()), 'the break is over');
+    const kept = await kvOf(page, 'habits');
+    assert.equal(Object.values(kept.done[day]).length, 1);
+    assert.ok(kept.recent.length >= 2);
+    assert.equal((await kvOf(page, 'focus')).mark.s >= 1600, true, 'the timer starts again');
+    clean(problems);
+    await page.close();
+  }
+  // By applications, over the whole screen, and later on Escape. A page already open with a dialog waits.
+  const { page, problems } = await app({ kv: { ...RETURNING, focus: { work: 90, apps: 3, level: 'full' }, tracker: { ...trackerOf([[day, 'One'], [day, 'Two'], [day, 'Three']]), browse: { [day]: 700 } }, habits: { offCats: ['body', 'people', 'mind', 'space'], mine: [{ id: 'my:a', title: 'Water the plants', every: 0 }] } } });
+  const b = card(page);
+  await b.waitFor();
+  assert.match(await b.innerText(), /3 applications since your last break[\s\S]*Water the plants/);
+  const box = (await b.boundingBox())!, view = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+  assert.deepEqual([box.width, box.height], [view.width, view.height]);
+  if (shots) await page.screenshot({ path: path.join(shots, 'break-full.png') });
+  await page.keyboard.press('Escape');
+  await until(async () => (await kvOf(page, 'focus')).snoozeTo >= 700, 'it comes back later');
+  // Your own reminder, added in Focus; the kinds you turn off are kept.
+  await page.locator('button.area', { hasText: 'Applications' }).click();
+  await page.locator('.focus-btn').click();
+  const f = page.getByRole('dialog', { name: 'Focus' });
+  await f.getByLabel('A reminder of your own').fill('Call my mother');
+  await f.getByLabel('When').selectOption('45');
+  await f.getByRole('button', { name: 'Save' }).click();
+  assert.equal(await f.getByLabel('A reminder of your own').inputValue(), 'Call my mother', 'saving the rest keeps what is half typed');
+  await f.getByRole('button', { name: 'Add', exact: true }).click();
+  await f.getByText('every 45 minutes of searching').waitFor();
+  await f.getByLabel('A clear head').check();
+  await until(async () => { const H = await kvOf(page, 'habits'); return H.mine.length === 2 && !H.offCats.includes('mind'); }, 'both are saved');
+  if (shots) { await f.getByText('Your own reminders').scrollIntoViewIfNeeded(); await page.screenshot({ path: path.join(shots, 'break-focus.png') }); }
+  await accessible(page, 'Focus with habits');
+  problems.errors.length = 0;
+  // Asked for, and skipped.
+  await f.getByRole('button', { name: 'Take a break now' }).click();
+  await b.waitFor();
+  await accessible(page, 'a break');
+  problems.errors.length = 0;
+  await b.getByRole('button', { name: 'Skip this break' }).click();
+  await until(async () => !(await b.isVisible()), 'skipped');
+  clean(problems);
+  // Never over a dialog: due while Focus is open, it is a line at the top, and the card once Focus is closed.
+  const busy = await app({ kv: { ...RETURNING, focus: { breaks: false }, tracker: { ...trackerOf([]), browse: { [day]: 1600 } } } });
+  await busy.page.locator('button.area', { hasText: 'Applications' }).click();
+  await busy.page.locator('.focus-btn').click();
+  const d = busy.page.getByRole('dialog', { name: 'Focus' });
+  await d.getByLabel('Remind me to take breaks').check();
+  await d.getByRole('button', { name: 'Save' }).click();
+  await busy.page.locator('.focus-banner.work').waitFor();
+  assert.equal(await card(busy.page).count(), 0);
+  await d.getByRole('button', { name: 'Close' }).click();
+  await card(busy.page).waitFor({ timeout: 25_000 });
+  clean(busy.problems);
+});
+
 journey('goals: today, this week and this month, with a goal you set and congratulations when you reach it (#339)', async () => {
   for (const size of [{}, { width: 390, height: 844 }]) {
     const { page, problems } = await app({ ...size, kv: { ...RETURNING, tracker: trackerOf([['2026-12-17', 'One'], ['2026-12-17', 'Two'], ['2026-12-15', 'Three'], ['2026-12-02', 'Four']]) } });
@@ -2340,6 +2419,102 @@ journey('a break: articles by the employers, and from one to the company it is f
   assert.equal(await d.isVisible(), false);
   await aside(page).getByRole('heading', { name: 'Globex Anywhere' }).waitFor();
   clean(problems, { errors: [/503/] });
+});
+
+// Suggestions when a search is stuck, Help me choose and How you work (#414).
+const ROLE = (id: number, title: string, x: object = {}) => ({ key: String(id), id, title, company: 'northwind', companyName: 'Northwind Remote', opened: '2026-12-10T10:00:00Z', prepMs: 0, ...x });
+const READ_NINE = { jobs: Object.fromEntries(Array.from({ length: 9 }, (_, i) => [String(i + 1), ROLE(i + 1, `Role ${i + 1}`)])), opens: Array.from({ length: 9 }, (_, i) => ({ key: String(i + 1), at: '2026-12-17T09:30:00Z', kind: 'read' })), browse: {} };
+
+journey('many roles read, none applied to: one suggestion, then one role with its reasons and steps, on desktop and phone (#414)', async () => {
+  for (const size of [{}, { width: 390, height: 844 }]) {
+    const { page, problems } = await app({ ...size, kv: { ...RETURNING, tracker: READ_NINE } });
+    const bar = page.locator('.focus-banner.hint'), d = page.locator('dialog.choose');
+    await bar.getByText('You’ve read 9 roles today.').waitFor();
+    await bar.getByText(/nothing leaves this browser/).waitFor();
+    await bar.getByRole('button', { name: 'Why this?' }).click();
+    await bar.getByText(/It only says what was counted/).waitFor();
+    await accessible(page, 'the suggestion');
+    await bar.getByRole('button', { name: 'Help me choose' }).click();
+    await d.locator('.ch-who h3').waitFor();
+    await bar.waitFor({ state: 'hidden' });
+    await accessible(page, 'Help me choose');
+    problems.errors.length = 0; // axe itself tries an inline style here, which the page refuses
+    assert.equal(await d.evaluate((e) => e.scrollWidth <= e.clientWidth), true, 'nothing runs off the side');
+    await d.getByText('Open worldwide.').waitFor();
+    await d.getByText('Not found in the posting.').waitFor();
+    const first = await d.locator('.ch-who').innerText();
+    await d.getByRole('button', { name: 'Show me another' }).click();
+    await until(async () => (await d.locator('.ch-who').innerText()) !== first, 'another role');
+    await d.getByRole('button', { name: 'Not for me' }).click();
+    await d.getByText(/will not be offered again/).waitFor();
+    await d.getByRole('button', { name: 'Undo' }).click();
+    await d.getByText(/will not be offered again/).waitFor({ state: 'detached' });
+    await d.getByRole('button', { name: 'Mark applied' }).click();
+    await d.getByText('Applied.', { exact: true }).waitFor();
+    const h = await kvOf(page, 'insights');
+    assert.deepEqual(h.shown.map((s: any) => [s.kind, s.end]), [['browse', 'acted']]);
+    clean(problems);
+  }
+});
+
+journey('a role opened on several days: where you stand; “Not now” holds after a reload, and off means off (#414)', async () => {
+  const doc = { id: 'd1', name: 'General', kind: 'resume', type: 'text/plain', size: 0, text: JORDAN_TEXT, textFrom: 'typed', addedAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z' };
+  const T = { jobs: { 1: ROLE(1, 'Backend Engineer'), 2: ROLE(2, 'Frontend Engineer', { prepStartedAt: '2026-12-12T10:00:00Z' }) }, opens: ['17', '15', '12'].map((d) => ({ key: '1', at: `2026-12-${d}T09:00:00Z`, kind: 'read' })), browse: {} };
+  const { page, context, problems } = await app({ kv: { ...RETURNING, tracker: T, documents: { d1: doc } } });
+  const bar = page.locator('.focus-banner.hint'), d = page.locator('dialog.choose');
+  await bar.getByText('You’ve come back to Backend Engineer at Northwind Remote on 3 days.').waitFor();
+  await bar.getByRole('button', { name: 'See where you stand' }).click();
+  await d.getByText('Use “General”').click();
+  await d.getByText('Get the résumé ready').waitFor();
+  await until(async () => (await kvOf(page, 'tracker')).jobs[1].docs?.resume === 'd1', 'the résumé is linked to the role');
+  await d.getByRole('button', { name: 'Close' }).click();
+  await bar.waitFor({ state: 'hidden' });
+  // An hour later, the next one; put off, it stays away.
+  await context.clock.setFixedTime(new Date('2026-12-17T11:05:00Z'));
+  await page.reload();
+  await bar.getByText(/You last worked on Frontend Engineer at Northwind Remote 5 days ago/).waitFor();
+  await bar.getByRole('button', { name: 'Not now' }).click();
+  await bar.waitFor({ state: 'hidden' });
+  await context.clock.setFixedTime(new Date('2026-12-18T11:05:00Z'));
+  await page.reload();
+  await page.locator('button.area', { hasText: 'Career' }).click();
+  const hw = page.locator('#cp-insights');
+  await hw.getByText('How far roles get').waitFor();
+  assert.equal(await bar.isVisible(), false);
+  const n = hw.getByRole('spinbutton', { name: /^I have read/ });
+  await n.fill('999'); await n.press('Tab');
+  await until(async () => (await kvOf(page, 'insights')).set.browse.n === 50, 'a number out of range is moved into it');
+  await accessible(page, 'How you work');
+  problems.errors.length = 0;
+  await hw.getByRole('button', { name: 'Delete what was noticed' }).click();
+  await hw.getByRole('button', { name: 'Yes, delete it' }).click();
+  await hw.getByRole('button', { name: 'Turn all of this off' }).click();
+  await hw.getByText(/Turned off. Nothing is noticed/).waitFor();
+  const h = await kvOf(page, 'insights');
+  assert.deepEqual([h.on, h.shown.length, h.set.browse.n], [false, 0, 50]);
+  clean(problems);
+});
+
+journey('a résumé edited by hand counts as one session, and quiet mode says nothing (#414)', async () => {
+  const doc = { id: 'd1', name: 'General', kind: 'resume', type: 'text/plain', size: 0, text: JORDAN_TEXT, textFrom: 'typed', addedAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z' };
+  const work = [1, 2, 3].map((d) => ({ at: `2026-12-${17 - d}T10:00:00Z`, key: '1', kind: 'edit' }));
+  const { page, problems } = await app({ kv: { ...RETURNING, tracker: { jobs: { 1: ROLE(1, 'Backend Engineer', { savedAt: '2026-12-10T10:00:00Z' }) }, opens: [], browse: {} }, documents: { d1: doc }, insights: { work } } });
+  await page.locator('button.area', { hasText: 'Opportunities' }).click();
+  await page.getByRole('button', { name: 'Help me choose' }).click();
+  const d = page.locator('dialog.choose'), ws = page.locator('dialog.workspace');
+  await d.getByText('You saved it 7 days ago.').waitFor();
+  await d.getByRole('button', { name: 'Work on it' }).click();
+  await ws.locator('textarea').first().fill(`${JORDAN_TEXT} More.`);
+  await ws.getByRole('button', { name: 'Close' }).click();
+  await until(async () => (await kvOf(page, 'insights')).work.length === 4, 'the session is noted');
+  await d.getByRole('button', { name: 'Close' }).click();
+  const bar = page.locator('.focus-banner.hint');
+  await bar.getByText('You’ve worked on your résumé for Backend Engineer 4 times.').waitFor();
+  clean(problems);
+  const quiet = await app({ kv: { ...RETURNING, tracker: READ_NINE, focus: { quiet: true } } });
+  await quiet.page.locator('button.rn').first().waitFor();
+  await new Promise((r) => setTimeout(r, 2500));
+  assert.equal(await quiet.page.locator('.focus-banner.hint').count(), 0);
 });
 
 journey('Quick apply: a saved role is made ready from its form, nothing is guessed, you approve it and say when you sent it (#415)', async () => {

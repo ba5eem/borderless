@@ -112,6 +112,8 @@ export const catsOf = (r: Pick<ListedRole, 'title' | '_ck'>) => (r._ck ??= categ
 /** A role another job board gave you (newjobs.ts). */
 export interface OutsideRole { title: string; companyName?: string | null; url?: string | null }
 export interface OpportunitiesContext<P extends OutsideRole = OutsideRole> {
+  /** "Help me choose" (#414). */
+  choose(): unknown;
   ai: {
     readonly data: { open: OpenRoles | null; error: string; lastVisit: Day | null };
     readonly profile: Profile;
@@ -307,7 +309,7 @@ export function createOpportunities<P extends OutsideRole = OutsideRole>(ctx: Op
         active ? h('button', { class: 'lk', type: 'button', onclick: reset }, 'Reset') : null) : null,
       h('div', { class: 'opp-row opp-count' },
         h('span', null, h('strong', null, `${num(res.roleCount)} role${res.roleCount === 1 ? '' : 's'}`), ` at ${num(res.employerCount)} employer${res.employerCount === 1 ? '' : 's'}`,
-          h('span', { class: 'mut', title: 'Open roles at the companies your filters show: job boards read every hour, and titles listed on careers pages' }, ` · of ${num(res.total)} open`)))].filter(Boolean) as HTMLElement[]);
+          h('span', { class: 'mut', title: 'Open roles at the companies your filters show: job boards read every hour, and titles listed on careers pages' }, ` · of ${num(res.total)} open`)), h('button', { class: 'lk opp-choose', type: 'button', title: 'One role to start with, and why. Worked out in this browser, no AI.', onclick: () => ctx.choose() }, 'Help me choose'))].filter(Boolean) as HTMLElement[]);
     // Links and facts for the board roles on screen, a batch or two (links.ts).
     const ids = groups.flatMap((g) => (O.open.has(g.key) ? g.roles : g.roles.slice(0, 5))).filter((r) => r.id !== null && !briefOf(r.id)).map((r) => r.id!);
     if (ids.length) loadBriefs(ids).catch(() => {});

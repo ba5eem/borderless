@@ -12,6 +12,7 @@ import type { BackupFile, Prefer, StoreName } from './backup.ts';
 import type { NewRole } from './newjobs.ts';
 import type { LocalResearch } from './research/local.ts';
 import type { LegacySettings, ResearchSettings } from './research/research.ts';
+import type { HabitData } from './breaks.ts';
 import type { FocusData } from './focus.ts';
 import type { ProviderConfig, ProviderId } from './llm/providers.ts';
 import type { WatchlistData } from './watchlist.ts';
@@ -20,6 +21,7 @@ import type { SavedSearch } from './searches.ts';
 import type { Career } from './career.ts';
 import type { QuickApplyData } from './apply/types.ts';
 import type { DiscData } from './disc-store.ts';
+import type { Insights } from './insights.ts';
 import type { SavedPrep } from './interview.ts';
 import type { AiLabel, Day, Doc, Draft, Fit, IsoTime, Job, Mine, PageRead, Profile, Sealed, Settings, TrackerData } from './types.ts';
 
@@ -44,6 +46,7 @@ export interface KvSchema {
   career: Career;
   quickApply: QuickApplyData;
   disc: DiscData;
+  insights: Insights;
   applications: { remindedDay: Day | null; sort?: string };
   watchlist: Partial<WatchlistData>;
   layout: LayoutPrefs;
@@ -52,6 +55,7 @@ export interface KvSchema {
   setup: { at: IsoTime; how?: string; steps?: string[] };
   tourSeen: IsoTime;
   focus: Partial<FocusData>;
+  habits: HabitData;
   closeness: { on: boolean };
   newJobsMark: number;
   newJobsSeen: number;

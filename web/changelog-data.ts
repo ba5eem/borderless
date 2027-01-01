@@ -8,13 +8,25 @@ export type Kind = keyof typeof KINDS;
 export interface Release { version: string; date: string; title: string; items: [kind: Kind, text: string][] }
 
 export const CHANGES: Release[] = [
-  { version: '1.11.0', date: '2027-01-01', title: 'Quick apply: applications made ready, sent by you', items: [
+  { version: '1.13.0', date: '2027-01-01', title: 'Quick apply: applications made ready, sent by you', items: [
     ['new', '⚡ Quick apply, a tab in Applications: the roles you saved are made ready for their application forms, several at once. You read each one, approve it, and send it on the employer’s page.'],
     ['new', 'Your details for application forms, typed once: name, email, phone, links, where you may work, notice period. They stay in this browser, and are in your backup file.'],
     ['new', 'For roles on Greenhouse and Lever, every question of the form is shown before you open it, with what Borderless can already put in. Each value says where it came from: yours, written here, suggested, or needing you.'],
     ['new', 'Nothing is answered for you. What is not known is asked, a question about your right to work waits for your own yes, and voluntary questions about who you are are left for the employer’s page.'],
     ['new', 'Four lists say what each application needs: ready to send, needs your input, finish on the employer’s page, or cannot be prepared here. A role you already applied to is said to be so before you send it twice.'],
     ['new', 'An answer you approved is offered again where another form asks the same question. “I sent it” marks the role applied with the résumé and letter that went with it, and each application keeps a dated list of what happened.'],
+  ] },
+  { version: '1.12.0', date: '2027-01-01', title: 'A next step when you are stuck', items: [
+    ['new', 'Borderless notices when a search gets stuck and offers one small step, in the bar at the top: many roles read and none applied to, one role you keep coming back to, a résumé you edit again and again, or an application you started and left. At most twice a day, never in quiet mode, and “Why this?” says what was counted.'],
+    ['new', 'Help me choose, in Opportunities and Career, shows one role instead of a list: where it is open, whether it is what you asked for, which of its skills your résumé shows, the pay, and the steps that are left. What is not known says so. No AI, no cost.'],
+    ['new', 'How you work, in Career: the hours you search most, how far roles get, how long you take to apply and where applications stop. Each line waits until there is enough to say it.'],
+    ['new', 'It is on from the start, and yours to set under How you work: change the numbers, switch off one pattern or all of it, and delete what was noticed. It stays in your browser.'],
+  ] },
+  { version: '1.11.0', date: '2027-01-01', title: 'Breaks worth taking', items: [
+    ['new', 'A break now gives you one small thing to do: roll your shoulders, hug someone you love, take five slow breaths, clear a corner of your desk. Some have a timer. Say you did it, ask for something else, be reminded in five minutes, or skip it.'],
+    ['new', 'Breaks come after some minutes of searching, after some applications, or after a long stretch at a résumé or letter. You choose the numbers in ⏲ Focus, and whether a break asks with a line at the top, a card or the whole screen.'],
+    ['new', 'Write your own reminders, such as calling a friend, and have them come after so many minutes of searching. Focus shows how often you took each kind of break. Days without a search are no gap, and a skipped break counts against nothing.'],
+    ['better', 'A break waits while a dialog or the tour is open or you are typing, and comes less often on a day when you skip a few in a row.'],
   ] },
   { version: '1.10.0', date: '2027-01-01', title: 'Your data in your hands, and a reason for a no', items: [
     ['new', '⇅ Your data, in ☰ More and in the phone’s settings: export everything to one file, import it again, or erase everything. Erasing asks first whether you want to export, and nothing goes before you type the word.'],
