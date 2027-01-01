@@ -56,8 +56,8 @@ unless the code is wrong.
 - [ ] **What is deleted.** The defaults in `scanner/src/retention.ts` (today 30 and 180 days) match scanner/README.md,
       `deploy/docker/.env.example` and `web/backend-data.ts`.
 - [ ] **US-citizen research.** When a newer research file arrives, replace `data/us_citizen_research.csv`, run
-      `python3 -I scripts/import_research.py data/us_citizen_research.csv <checked on, YYYY-MM-DD>` from the repository root
-      (it undoes the previous import first, so it can run again; a row's own *Checked on* wins over that date), then run
+      `python3 -I scripts/import_research.py data/us_citizen_research.csv` from the repository root (it undoes the previous
+      import first, so it can run again; every row needs its own *Checked on*, and a row without one stops it), then run
       `import_startups.py` as below, then `cd scanner && node src/cli.js discover --only <the new ids it prints on stderr>`.
       To only add new employers, append their rows to the file instead: the listed ones then stay exactly as they are.
 - [ ] **Startups.** When a newer list arrives, replace `data/startups.csv`, run `python3 -I scripts/import_startups.py data/startups.csv`

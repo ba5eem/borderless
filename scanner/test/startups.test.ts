@@ -113,6 +113,35 @@ test('importing both files again changes nothing, and no row is thrown away betw
   } finally { fs.rmSync(dir, { recursive: true }); }
 });
 
+test('the import takes the day of a check from its row, never from the day it runs (#481)', () => {
+  const root = fileURLToPath(new URL('../../', import.meta.url)), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bl-dates-')), csv = path.join(dir, 'data/us_citizen_research.csv');
+  const list = () => fs.readFileSync(path.join(dir, 'companies.json'), 'utf8');
+  const run = (script: string, ...a: string[]) => spawnSync('python3', ['-I', '-B', `scripts/${script}`, ...a], { cwd: dir, encoding: 'utf8' });
+  try {
+    for (const f of ['scripts', 'data', 'companies.json']) fs.cpSync(path.join(root, f), path.join(dir, f), { recursive: true });
+    const before = list(), text = fs.readFileSync(csv, 'utf8');
+    for (const [script, file] of [['import_research.py', 'data/us_citizen_research.csv'], ['import_startups.py', 'data/startups.csv']]) assert.equal(run(script, file).status, 0, script);
+    assert.ok(list() === before, 'companies.json is what its two files say');
+    assert.notEqual(run('import_research.py', 'data/us_citizen_research.csv', '2026-12-31').status, 0, 'no date for the whole file');
+    for (const day of ['', '31.12.2026']) {
+      fs.writeFileSync(csv, text.replace(/2026-12-17(\r?\n)/, `${day}$1`));
+      const r = run('import_research.py', 'data/us_citizen_research.csv');
+      assert.notEqual(r.status, 0);
+      assert.match(r.stderr, /1 of \d+ rows have no date in Checked on .*line 2 \(Metabase\)/);
+    }
+    // The startup list: a new company needs the date its jobs were checked.
+    const startups = path.join(dir, 'data/startups.csv');
+    const c = readSeed().find((x) => x.added_via === 'startup_research')!, lines = fs.readFileSync(startups, 'utf8').split(/(?<=\n)/), at = (c.startup!.csv_line as number) - 1;
+    assert.match(lines[at], /,2026-\d\d-\d\d,/);
+    lines[at] = lines[at].replace(/,2026-\d\d-\d\d,(?=[^,]*$|"[^"]*"\s*$)/, ',,');
+    fs.writeFileSync(startups, lines.join(''));
+    const r = run('import_startups.py', 'data/startups.csv');
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, /has no date it was checked on/);
+    assert.ok(list() === before, 'and nothing was changed');
+  } finally { fs.rmSync(dir, { recursive: true }); }
+});
+
 test('the database address for psql and pg_dump: every part decoded, nothing said when it is wrong (#314)', () => {
   const env = (DATABASE_URL: string) => spawnSync('sh', ['-c', '. "$0"; env | grep ^PG | sort', fileURLToPath(new URL('../../deploy/pg-env.sh', import.meta.url))], { env: { PATH: process.env.PATH, DATABASE_URL }, encoding: 'utf8' });
   assert.deepEqual(env("postgresql://u%40x:p'%3A%2F%25$HOME@[::1]:5433/d%20b?sslmode=no-verify").stdout.trim().split('\n'), ['PGDATABASE=d b', 'PGHOST=::1', "PGPASSWORD=p':/%$HOME", 'PGPORT=5433', 'PGSSLMODE=require', 'PGUSER=u@x']);

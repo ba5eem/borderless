@@ -106,14 +106,14 @@ def update_status(c, r, line):
     for k in ("worldwide_hiring", "data_quality_flags", "us_citizen_research"):
         if k in c:
             keep[k] = copy.deepcopy(c[k])
-    ir.SOURCE, ir.CHECKED_ON = SOURCE, r["Jobs checked"] or "2026-12-30"
+    ir.SOURCE = SOURCE
     ir.apply_status(c, r, ir.research_block(r, line))
     quote_rule(c, r)
     if c.get("us_citizen_research"):
         c["us_citizen_research"]["remote_scope"] = r["Remote scope"]
 
 def new_company(cid, r, line):
-    ir.SOURCE, ir.CHECKED_ON = SOURCE, r["Jobs checked"] or "2026-12-30"
+    ir.SOURCE = SOURCE
     r = {**r, "Careers page": CAREERS.get(r["Company"], r["Careers page"])}
     c = ir.new_company(cid, r, ir.research_block(r, line), line)
     c["added_via"] = ADDED_VIA
@@ -128,6 +128,10 @@ def main():
     data = json.load(open(ir.SEED, encoding="utf-8"))
     boards = json.load(open(ir.BOARDS, encoding="utf-8"))["companies"]
     rows = [ir.clean(r) for r in csv.DictReader(open(CSV, encoding="utf-8-sig", newline=""))]
+    for r in rows:
+        r["Checked on"] = r["Jobs checked"]  # a row that sets a status or adds a company needs it (#481)
+        if r["Jobs checked"] and not ir.is_day(r["Jobs checked"]):
+            sys.exit(f"{r['Company']}: Jobs checked is not a date (YYYY-MM-DD), so nothing was changed.")
 
     # The day the list is made: the newest check in either file.
     ir.AS_OF = max([data.get("meta", {}).get("generated_on") or "", *(r["Jobs checked"] for r in rows)])
