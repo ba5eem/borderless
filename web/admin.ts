@@ -274,7 +274,7 @@ export function createOwner({ companyName, selectCompany, reloadPulse, uploadLab
     return h('section', null,
       h('h3', { class: 'h' }, 'Your changes'),
       h('div', { class: 'alist' }, o.edits.map((e) => {
-        const check = o.checks[e.id];
+        const check = Object.hasOwn(o.checks, e.id) ? o.checks[e.id] : null; // an id can be "constructor" (#471)
         const bits = [
           e.added ? 'added' : null,
           e.removed_at ? `removed ${fmtDay(String(e.removed_at).slice(0, 10))}` : null,

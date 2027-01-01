@@ -47,11 +47,13 @@ export const SESSION_GAP_MS = 30 * 60_000;
 const MAX_SESSIONS = 1000, MAX_FEAT = 80, KEEP_HOURS_DAYS = 120;
 /** A company opened this soon after a search counts as found by searching. */
 const SEARCH_VIEW_MS = 2 * 60_000;
-const freshUsage = (): Usage => ({ hours: {}, sessions: [], feat: {}, cos: {}, search: { n: 0, toView: 0, at: 0 } });
+// A map looked up by an employer's id or a button's words has no prototype: a company may be called "constructor" (#471).
+const bare = <T>(o?: Record<string, T> | null): Record<string, T> => (o && Object.getPrototypeOf(o) === null ? o : Object.assign(Object.create(null), o));
+const freshUsage = (): Usage => ({ hours: {}, sessions: [], feat: bare(), cos: bare(), search: { n: 0, toView: 0, at: 0 } });
 /** The usage record, filled in where older saves lack parts of it. */
 export function usageOf(T: SomeData): Usage {
   const u = T.usage && typeof T.usage === 'object' ? T.usage : (T.usage = freshUsage());
-  u.hours ??= {}; u.sessions = Array.isArray(u.sessions) ? u.sessions : []; u.feat ??= {}; u.cos ??= {}; u.search ??= { n: 0, toView: 0, at: 0 };
+  u.hours ??= {}; u.sessions = Array.isArray(u.sessions) ? u.sessions : []; u.feat = bare(u.feat); u.cos = bare(u.cos); u.search ??= { n: 0, toView: 0, at: 0 };
   return u;
 }
 /** Active seconds by local hour, and the session they belong to: a gap over 30 minutes starts a new one. Pure, for tests. */
@@ -307,7 +309,7 @@ export function cleanAbout(x: Partial<Record<keyof AppAbout, unknown>> | null | 
 export type Tracker = ReturnType<typeof createTracker>;
 
 export function createTracker() {
-  let T: TrackerData = { jobs: Object.create(null), opens: [], browse: {}, away: {}, limits: {} };
+  let T: TrackerData = { jobs: Object.create(null), opens: [], browse: {}, away: bare(), limits: bare() };
   const listeners = new Set<() => void>();
   let saveTimer: ReturnType<typeof setTimeout> | null = null;
   // Two tabs each hold the tracker; each save says so to the others, which read it back, so a
@@ -315,7 +317,7 @@ export function createTracker() {
   const tabId = Math.random().toString(36).slice(2);
   const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('borderless-tracker') : null;
   (channel as { unref?(): void } | null)?.unref?.(); // Node's, so a test can end
-  const adopt = (saved: SomeData): TrackerData => ({ jobs: Object.assign(Object.create(null), saved.jobs ?? {}), opens: Array.isArray(saved.opens) ? saved.opens : [], browse: saved.browse ?? {}, applyFix: saved.applyFix, usage: saved.usage, away: saved.away ?? {}, limits: saved.limits ?? {}, rev: saved.rev ?? 0, by: saved.by });
+  const adopt = (saved: SomeData): TrackerData => ({ jobs: Object.assign(Object.create(null), saved.jobs ?? {}), opens: Array.isArray(saved.opens) ? saved.opens : [], browse: saved.browse ?? {}, applyFix: saved.applyFix, usage: saved.usage, away: bare(saved.away), limits: bare(saved.limits), rev: saved.rev ?? 0, by: saved.by });
   /** Whether T holds the stored history, or only what you did before it could be read. */
   let whole = false, legacyIds: Record<string, unknown> = {};
   // Nothing is written before the saved history is read: an almost empty one would go over it (#394, #460).

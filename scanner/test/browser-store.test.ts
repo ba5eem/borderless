@@ -7,6 +7,8 @@ import { data, db as fakeDb } from './fake-idb.ts';
 import * as store from '../../web/store.ts';
 import { createDocuments } from '../../web/documents.ts';
 import { createTracker } from '../../web/tracker.ts';
+import { limitOf } from '../../web/avoid.ts';
+import { mergeKv } from '../../web/backup.ts';
 import { createKeeper, onTrouble, retryNow, trouble } from '../../web/keeper.ts';
 
 const kv = () => data.get('kv') ?? new Map();
@@ -124,4 +126,32 @@ test('no store at all: the page goes on, and is told only when something would b
     await k.save();
     assert.equal(trouble(), 'none');
   } finally { globalThis.indexedDB = idb; }
+});
+
+// ---------- #471 ----------
+test('an employer called "constructor" is hidden, limited and counted only when you did that (#471)', async () => {
+  const t = createTracker(), id = 'constructor', job = { id: 501, company: id };
+  const plain = () => { assert.equal(t.data.away[id], undefined); assert.equal(t.data.limits[id], undefined); assert.equal(t.isHidden(job), false); assert.equal(limitOf(t, id), null); };
+  plain();
+  await t.load();
+  plain(); // and as the store gives it back
+  t.viewCompany(id);
+  assert.equal(t.data.usage!.cos[id].n, 1);
+  t.setAway(id, true); t.setLimit(id, { max: 2, days: 30 });
+  await t.flush();
+  const again = createTracker();
+  await again.load();
+  assert.ok(again.isHidden(job) && again.data.limits[id].max === 2);
+  again.setAway(id, false); again.setLimit(id, null);
+  assert.equal(again.isHidden(job), false);
+});
+
+test('a backup with an employer called "constructor" is merged without a made-up conflict (#471)', () => {
+  const key = 'constructor', usage = { hours: {}, sessions: [], feat: {}, cos: { [key]: { n: 2, at: 'x' } }, search: { n: 0, toView: 0, at: 0 } };
+  const local = { mine: { watch: {}, notes: {} }, watchlist: { marks: {} }, tracker: { jobs: {}, usage: { ...usage, cos: {} } } };
+  const file = { mine: { watch: { [key]: true }, notes: { [key]: 'Ask' } }, watchlist: { marks: { [key]: { at: 'x' } } }, tracker: { jobs: {}, away: { [key]: { at: 'x' } }, usage } };
+  const { kv: out, conflicts } = mergeKv(local, file);
+  assert.deepEqual(conflicts, {});
+  assert.deepEqual(out.tracker.usage.cos[key], { n: 2, at: 'x' });
+  assert.ok(out.mine.watch[key] && out.tracker.away[key] && out.watchlist.marks[key]);
 });
