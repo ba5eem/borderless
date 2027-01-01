@@ -14,12 +14,12 @@ const fold = (s: string) => s.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCa
 /** One of a thing and several of it are the same word. "Canvas" is not several Canvas. */
 const one = (w: string) => (w === 'restful' ? 'rest' : w.length > 4 && w.endsWith('ies') ? `${w.slice(0, -3)}y` : w.length > 3 && /s$/.test(w) && !/(?:ss|as|js)$/.test(w) ? w.slice(0, -1) : w);
 /** Two names of one thing, as `keyOf` leaves them without this list. */
-const SAME: Record<string, string> = Object.fromEntries(([
+const SAME: Record<string, string> = Object.assign(Object.create(null), Object.fromEntries(([
   ['js', 'javascript', 'ecmascript'], ['ts', 'typescript'], ['go', 'golang'], ['c#', 'csharp'], ['c++', 'cpp', 'cplusplus'], ['postgres', 'postgresql'], ['mongo', 'mongodb'],
   ['k8s', 'kubernetes'], ['aws', 'amazon web services'], ['gcp', 'google cloud', 'google cloud platform'], ['ml', 'machine learning'], ['ai', 'artificial intelligence'], ['llm', 'large language model'],
   ['ui', 'user interface'], ['ux', 'user experience'], ['qa', 'quality assurance'], ['seo', 'search engine optimization'], ['cicd', 'continuous integration and continuous delivery'], ['rails', 'ruby on rails'],
   ['sklearn', 'scikit-learn'], ['excel', 'microsoft excel', 'ms excel'], ['word', 'microsoft word', 'ms word'], ['powerpoint', 'microsoft powerpoint', 'ms powerpoint'], ['spark', 'apache spark'], ['kafka', 'apache kafka'], ['airflow', 'apache airflow'],
-] as string[][]).flatMap(([to, ...names]) => names.map((n) => [n.split(/[ -]/).map(one).join(''), one(to)])));
+] as string[][]).flatMap(([to, ...names]) => names.map((n) => [n.split(/[ -]/).map(one).join(''), one(to)]))));
 /** What a name is compared by: its words joined, one of them for several, without the .js or the version at its end. */
 function keyOf(words: string[]): string {
   const all = words.map(one).join(''), bare = all.replace(/(?<=\p{L}.*[^\d]{2,})\d+$/u, '').replace(/(?<=..)js$/, '');
