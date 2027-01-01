@@ -14,7 +14,7 @@ await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
 const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 let bad = 0;
 try {
-  for (const p of ['/api/pulse', '/api/open', '/api/postings/new', '/api/postings/new?since=0&limit=5', '/api/careers-pages']) {
+  for (const p of ['/api/pulse', '/api/open', '/api/postings/new', '/api/postings/new?since=0&limit=5', '/api/careers-pages', '/api/news']) {
     const r = await fetch(base + p);
     const body = await r.json().catch(() => null);
     const n = p === '/api/pulse' ? body?.companies?.length ?? 0 : null;

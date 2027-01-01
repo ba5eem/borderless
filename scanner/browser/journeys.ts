@@ -594,7 +594,7 @@ journey('analytics and a break: the top 40 in More, and a game that plays (#210,
   await page.getByRole('button', { name: '☕ Take a break', exact: true }).click();
   const g = page.getByRole('dialog', { name: 'Take a break' });
   await g.locator('.arc-card').first().waitFor(); // the games load when first opened (#279)
-  assert.equal(await g.locator('.arc-card').count(), 8, 'seven games and Surprise me');
+  assert.equal(await g.locator('.arc-card').count(), 9, 'articles, seven games and Surprise me');
   await g.getByRole('button', { name: /Bubble Pop/ }).click();
   const canvas = g.locator('canvas.arc-canvas');
   await canvas.waitFor();
@@ -2294,4 +2294,50 @@ journey('career: the side panel says what to do next, not the company picked in 
   await page.locator('.apps-list li', { hasText: 'Due Engineer' }).waitFor();
   await aside(page).getByRole('heading', { name: 'Northwind Remote' }).waitFor();
   clean(problems);
+});
+
+journey('the list: a company with no role to list for you is grey, follows your Where choice, and says why (#410)', async () => {
+  for (const size of [{}, { width: 390, height: 844 }]) {
+    const { page, context, problems } = await app({ ...size, kv: RETURNING });
+    await context.route('**/api/pulse', async (route) => {
+      const r = await route.fetch(), P = await r.json();
+      for (const c of P.companies) if (c.id === 'globex') c.reach = { worldwide: 0, unstated: 0, us: 0, elsewhere: 0, office: c.open };
+      await route.fulfill({ response: r, json: P });
+    });
+    await page.evaluate(() => caches.delete('borderless-pulse'));
+    await page.reload();
+    const row = page.locator('[data-co="globex"]');
+    await row.waitFor();
+    await until(async () => /\bnone\b/.test((await row.getAttribute('class')) ?? ''), 'the row is grey');
+    assert.match((await row.getAttribute(size.width ? 'aria-label' : 'title'))!, /None of its \d+ open roles is listed as open worldwide: \d+ office or hybrid/);
+    assert.doesNotMatch((await page.locator('[data-co="northwind"]').getAttribute('class'))!, /\bnone\b/);
+    if (shots) await page.screenshot({ path: path.join(shots, `grey${size.width ? '-phone' : ''}.png`) });
+    clean(problems);
+    await accessible(page, 'the list with a grey row');
+  }
+});
+
+journey('a break: articles by the employers, and from one to the company it is from (#411)', async () => {
+  const { page, context, problems } = await app({ kv: RETURNING });
+  let fail = true;
+  await context.route('**/api/news', (r) => (fail ? r.fulfill({ status: 503, json: {} }) : r.fulfill({ json: { articles: [
+    { company: 'globex', title: 'How we work across nine time zones', url: 'https://globex.example/blog/zones', day: '2026-12-15', approx: false },
+    { company: 'gone', title: 'Of a company not here', url: 'https://gone.example/', day: '2026-12-14', approx: false },
+    { company: 'northwind', title: 'Not a link', url: 'javascript:alert(1)', day: '2026-12-14', approx: false }] } })));
+  await more(page).click();
+  await page.getByRole('button', { name: '☕ Take a break', exact: true }).click();
+  const d = page.getByRole('dialog', { name: 'Take a break' });
+  await d.getByRole('button', { name: /Read articles/ }).click();
+  await d.getByText('The articles could not be loaded.').waitFor();
+  fail = false;
+  await d.getByRole('button', { name: 'Try again' }).click();
+  const a = d.getByRole('link', { name: 'How we work across nine time zones' });
+  await a.waitFor();
+  assert.equal(await a.getAttribute('target'), '_blank');
+  assert.equal(await d.locator('.art-list li').count(), 1);
+  if (shots) await page.screenshot({ path: path.join(shots, 'articles.png') });
+  await d.getByRole('button', { name: /^Globex Anywhere · [\d,]+ open role/ }).click();
+  assert.equal(await d.isVisible(), false);
+  await aside(page).getByRole('heading', { name: 'Globex Anywhere' }).waitFor();
+  clean(problems, { errors: [/503/] });
 });

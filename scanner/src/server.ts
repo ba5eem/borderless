@@ -19,7 +19,7 @@ import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { connect, FOR_VISITORS } from './db.ts';
-import { dataWatch, pulseCache, openCache, labelsCache, listPostings, newPostings, postingDetail, postingsByIds, postingBriefs, careersPages, careersPageText } from './api.ts';
+import { dataWatch, pulseCache, openCache, labelsCache, listPostings, newPostings, postingDetail, postingsByIds, postingBriefs, latestNews, careersPages, careersPageText } from './api.ts';
 import { companyAnswers } from './answers.ts';
 import { HISTORY_WINDOWS } from './intel.ts';
 import { createAuth, sessionCookie, cookieName, readCookie, rateLimiter } from './auth.ts';
@@ -395,7 +395,8 @@ export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, r
         return send(200, body, { etag: `"labels-${build}-${key}"`, cache: 'public, no-cache', gz: gzFor('labels', key, body) });
       }
       if (/^\/api\/companies\/[^/]+\/history$/.test(p)) mayRead(heavyLimit);
-      else if (/^\/api\/(?:companies|postings|careers-pages|issue-pictures|research)(?:\/|$)/.test(p)) mayRead(readLimit);
+      else if (/^\/api\/(?:companies|postings|careers-pages|news|issue-pictures|research)(?:\/|$)/.test(p)) mayRead(readLimit);
+      if (p === '/api/news') return send(200, await latestNews(db), { cache: 'public, max-age=300' });
       if (p === '/api/careers-pages') return send(200, await careersPages(db), { cache: 'public, max-age=300' });
       if ((m = /^\/api\/careers-pages\/([^/]+)$/.exec(p))) {
         if (!COMPANY_ID.test(m[1])) return send(404, { error: 'not found' });

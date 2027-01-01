@@ -37,6 +37,8 @@ export interface MobileContext {
   app: HTMLElement;
   pulse: () => Pulse;
   companies: () => Company[];
+  /** Why none of its roles would be listed for you (#410), or null. */
+  nothing: (c: Company) => string | null;
   S: AppState;
   FILTERS: Filters;
   filtered: () => Company[];
@@ -397,11 +399,11 @@ export async function startMobile(ctx: MobileContext) {
     const head = h('div', { class: 'mxh', 'aria-hidden': 'true' }, h('span', { class: 'co' }, 'COMPANY'),
       p.months.map((ym) => h('span', { class: ym === tm ? 'cur' : '' }, MON[+ym.slice(5, 7) - 1][0])), h('span', { class: 'op' }, 'OPEN'));
     const body = h('div', { role: 'group', 'aria-label': 'Company hiring matrix' });
-    const row = (c: Company) => h('button', { class: 'mxr ' + statusCls(c), type: 'button', 'data-co': c.id, onclick: () => openCompany(c.id),
-      'aria-label': `${c.name}, ${STATUS[c.status!]?.label}, ${c.startup ? 'startup, ' : ''}${c.open === null ? 'open roles unknown' : c.open + ' open'}` },
+    const row = (c: Company) => { const none = ctx.nothing(c); return h('button', { class: 'mxr ' + (none ? 'none ' : '') + statusCls(c), type: 'button', 'data-co': c.id, onclick: () => openCompany(c.id),
+      'aria-label': `${c.name}, ${STATUS[c.status!]?.label}, ${c.startup ? 'startup, ' : ''}${c.open === null ? 'open roles unknown' : c.open + ' open'}${none ? `. ${none}` : ''}` },
       h('span', { class: 'nm' }, h('span', { class: 'cg' }), h('span', { class: 't' }, c.name), startupEl(c), mine.watch[c.id] ? h('span', { class: 'st' }, '★') : null, c.atsWarning ? h('span', { class: 'warnmk', title: 'ATS warning' }, '▲') : null),
       p.months.map((ym, i) => (c.months ? h('span', { class: 'hc r' + bucket(c.monthTotals![i]) + (ym < tm ? ' partial' : '') }) : h('span', { class: 'hc unk' }))),
-      h('span', { class: 'open' + (c.open === null ? ' q' : c.tracked === 'page' ? ' pg' : '') }, c.open ?? '?'));
+      h('span', { class: 'open' + (c.open === null ? ' q' : c.tracked === 'page' ? ' pg' : '') }, c.open ?? '?')); };
     let shown = 0;
     const moreBtn = h('button', { class: 'more', type: 'button', onclick: () => grow() });
     function grow() {
@@ -419,6 +421,7 @@ export async function startMobile(ctx: MobileContext) {
         h('div', { class: 'ramp' }, 'Roles posted per month ', [0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => h('i', { class: 'r' + i })), ' 0 → 65+'),
         h('div', { class: 'ramp' }, h('i', { class: 'hc unk' }), ' unknown: no readable job board'),
         h('div', { class: 'ramp' }, h('span', { class: 'cg k-medium' }), ' sourced · ', h('span', { class: 'cg' }), ' unproven · ', h('span', { class: 'cg s-reg' }), ' regional · ', h('span', { class: 'warnmk' }, '▲'), ' ATS warning'),
+        h('p', { class: 'hint', style: { margin: 0 } }, 'Grey row: open roles, but none to list for you with your Where choice.'),
         h('p', { class: 'hint', style: { margin: 0 } }, `Open in grey: read off a careers page, no history. Months before ${monLabel(tm)} count only roles still open when tracking began.`)), foot());
     v.cleanup = () => io.disconnect();
     return v;

@@ -13,6 +13,8 @@ export const CHANGES: Release[] = [
     ['new', 'Say why you were turned down: region not allowed, no work permit, role closed, salary too far apart, or not enough experience. A no about where you live or a closed role does not count against the résumé lines you sent.'],
     ['new', 'Add an application at an employer Borderless does not have, and it asks whether to add the employer, with its website and careers page. They stay in your browser; you can also ask for the employer with a public GitHub issue that you send yourself.'],
     ['new', 'In Career, the side panel is now about you: follow-ups due, applications with no answer yet, and what your postings ask for that your résumés do not show.'],
+    ['better', 'A company with no open role to list for you is grey in the list, so you can pass it by. Point at it to see why: how many of its roles are in an office, limited to some countries, or not saying where.'],
+    ['new', '☕ Take a break has something to read: the newest articles by the employers here, each with how many roles it has open.'],
     ['better', 'Coming back from About, Wiring or another page shows the list at once, without loading it all again. The newest data follows by itself.'],
     ['better', 'Point at a part of a DISC bar to see what it is, its score and what it is made of.'],
     ['better', 'Reading your LinkedIn profile starts with the quick way, the PDF of your profile, instead of the slow data export. Your text is in front of you once the file is read.'],

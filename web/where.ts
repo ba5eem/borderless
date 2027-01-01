@@ -5,7 +5,7 @@
 import { h, num } from './dom.ts';
 import { whereOf, reachKind, whereShows, homeOn, WHERE_KINDS } from './filters.ts';
 import { citizenOf, countryLabel, isUSCitizen } from './seeker.ts';
-import type { PlacedJob, SomeProfile, Where } from './types.ts';
+import type { PlacedJob, ReachCounts, SomeProfile, Where } from './types.ts';
 
 type P = SomeProfile | null | undefined;
 /** How many roles the Where filter hid, by kind. */
@@ -57,6 +57,19 @@ export function whereControl(profile: P, update: (patch: { where: Where }) => un
       us ? null : btn(w.us, `+ US-only${n('us')}`, 'Also show roles limited to the United States (for US citizens and green card holders). Many also ask you to live there.', () => set({ us: !w.us })),
       btn(homeIsOn, `+ ${home}${count(hidden?.home, homeIsOn)}`, name ? `Also show roles limited to ${name}, or to a region it is in. Some also ask you to live there.` : 'Also show roles limited to a country of yours: set your citizenship in ⚙ Preferences', () => set(us ? { home: !homeIsOn, us: !homeIsOn } : { home: !w.home })),
       btn(w.unstated, `+ Not stated${n('unstated')}`, 'Also show roles whose posting does not say where they can be done from', () => set({ unstated: !w.unstated }))) : null);
+}
+
+/**
+ * Why none of an employer's open roles would be listed with this Where choice (#410), or null when one would be or it
+ * is not known. Pulse counts roles for someone who says nothing about themselves, so a role limited to some place
+ * counts as possibly yours as soon as you ask for your own countries. Pure.
+ */
+export function nothingToList(reach: ReachCounts | null | undefined, profile: P): string | null {
+  if (!reach) return null;
+  const { worldwide, unstated, us, elsewhere, office } = reach, n = worldwide + unstated + us + elsewhere + office, w = whereOf(profile), placed = us + elsewhere;
+  if (!n || worldwide || (w.mode === 'anywhere' && n > office) || (w.unstated && unstated) || (w.us && us) || (homeOn(profile) && placed)) return null;
+  const parts = ([[office, 'office or hybrid'], [us, 'US-only'], [elsewhere, 'limited to some countries or regions'], [unstated, 'not saying where']] as const).filter(([v]) => v).map(([v, t]) => `${num(v)} ${t}`);
+  return `${n === 1 ? 'Its only open role is' : `None of its ${num(n)} open roles is`} ${n === 1 ? 'not ' : ''}${w.mode === 'anywhere' ? 'remote' : 'listed as open worldwide'}: ${parts.join(', ')}.`;
 }
 
 /** One line saying what the Where filter hid, or null. */

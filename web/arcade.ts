@@ -3,6 +3,8 @@
 // colours, and works with the keyboard or a finger. Best scores stay in this browser. No ads,
 // accounts, purchases or leaderboards, and nothing is sent anywhere.
 
+import { createArticles } from './articles.ts';
+import type { ArticlesContext } from './articles.ts';
 import { h } from './dom.ts';
 
 type Ctx = CanvasRenderingContext2D;
@@ -369,7 +371,7 @@ function colours(): Colours {
 }
 
 /** The Take a Break dialog: a shelf of games, then one game at a time. */
-export function createArcade() {
+export function createArcade(ctx: ArticlesContext) {
   const dialog = h('dialog', { class: 'settings arcade', 'aria-label': 'Take a break' });
   const canvas = h('canvas', { class: 'arc-canvas', width: W, height: H, tabindex: '0', 'aria-label': 'Game' });
   const g = canvas.getContext?.('2d');
@@ -379,12 +381,17 @@ export function createArcade() {
 
   const shelf = h('div', { class: 'arc-shelf' });
   const play = h('div', { class: 'arc-play', hidden: true });
+  const read = h('div', { class: 'arc-play arc-read', hidden: true }), readBody = h('div');
+  const articles = createArticles(readBody, ctx, () => dialog.close());
+  read.append(h('div', { class: 'arc-bar' }, h('button', { class: 'sg sm', type: 'button', onclick: () => showShelf() }, '← Back'), h('strong', null, '📰 Read articles')), readBody);
   const head = h('div', { class: 'shead' }, h('h2', null, '☕ Take a break'), h('button', { class: 'jb', type: 'button', onclick: () => dialog.close() }, 'Close'));
-  dialog.append(head, h('p', { class: 'mut snote' }, 'A few minutes away from the search. Best scores stay in this browser. No ads, no accounts, nothing sent anywhere.'), shelf, play);
+  dialog.append(head, h('p', { class: 'mut snote' }, 'A few minutes away from the search. Best scores stay in this browser. No ads, no accounts, nothing sent anywhere.'), shelf, play, read);
 
   function renderShelf() {
     const best = loadBest();
     shelf.replaceChildren(
+      h('button', { class: 'arc-card', type: 'button', onclick: () => { shelf.hidden = true; read.hidden = false; read.querySelector('button')!.focus(); articles.show(); } },
+        h('span', { class: 'arc-ic', 'aria-hidden': 'true' }, '📰'), h('strong', null, 'Read articles'), h('span', { class: 'mut' }, 'The newest posts by the employers here, and how many roles each has open.')),
       ...GAMES.map((gm) => h('button', { class: 'arc-card', type: 'button', onclick: () => start(gm) },
         h('span', { class: 'arc-ic', 'aria-hidden': 'true' }, gm.icon), h('strong', null, gm.name), h('span', { class: 'mut' }, gm.blurb),
         h('span', { class: 'm arc-best' }, best[gm.id] ? `Best ${best[gm.id]}` : 'No score yet'))),
@@ -405,7 +412,7 @@ export function createArcade() {
       h('button', { class: 'sg sm', type: 'button', onclick: () => start(cur!) }, '↻ Restart'));
   }
 
-  function showShelf() { play.hidden = true; shelf.hidden = false; renderShelf(); }
+  function showShelf() { play.hidden = true; read.hidden = true; shelf.hidden = false; renderShelf(); }
   function start(gm: GameInfo) {
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     if (canvas.width !== W * dpr) { canvas.width = W * dpr; canvas.height = H * dpr; }

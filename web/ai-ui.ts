@@ -94,6 +94,15 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
 
   // ---------- lookups ----------
   const labelOf = (id: number) => { const p = A.byId.get(id); return p ? A.labels.get(labelKey(p)) : null; };
+  /** Employers with an open role that a check, yours or the owner's, found open worldwide (#410). */
+  function worldwideAt(): Set<string> {
+    const out = new Set<string>();
+    for (const [k, l] of A.labels) {
+      const p = l.scope === 'worldwide' ? A.byId.get(Number(k.split(':')[0])) : null;
+      if (p && labelKey(p) === k) for (const c of p.companies) out.add(c);
+    }
+    return out;
+  }
   const fitOf = (id: number) => { const p = A.byId.get(id); return p ? A.fits.get(fitKey(p, A.profHash)) : null; };
   const thisMonth = () => A.spend[new Date().toISOString().slice(0, 7)] ?? 0;
 
@@ -479,7 +488,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
     get apiKey() { return A.apiKey; },
     /** The Claude key even when another service is in use, for what only Claude can do (job-board search, article summaries). */
     get claudeKey() { return A.claudeKey; },
-    updateProfile, labelOf, fitOf, addSpend,
+    updateProfile, labelOf, worldwideAt, fitOf, addSpend,
     /** Read-only view of the roles and Claude results, for the mobile layout. */
     get data() {
       return { open: A.ready ? A.open : null, candidates: A.candidates, error: A.status === 'error' ? A.message : '', lastVisit: A.lastVisit, status: A.status, hasKey: !!A.apiKey, summary: A.open ? summary() : '' };

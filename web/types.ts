@@ -148,7 +148,13 @@ export interface PulseCompany extends CompanyFacts, MaybeCounts {
   coverage: Coverage | null;
   boards: PulseBoard[];
   page: PulsePage | null;
+  /** Open roles on its boards by where they can be done from, whoever asks (#410). Null when not known. */
+  reach: ReachCounts | null;
 }
+/** As reachKind (filters.ts) sorts them for someone who says nothing about themselves, so there is no 'home'. */
+export type ReachCounts = Record<Exclude<Reach, 'home'>, number>;
+/** GET /api/news: the latest article titles from the employers' own feeds, newest first (#411). */
+export interface Article extends NewsItem { company: string }
 export interface KeyLabel { key: string; label: string }
 export interface Pulse {
   asOf: Day;
