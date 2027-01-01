@@ -113,14 +113,28 @@ export function yearsAsked(text: string | null | undefined): number | null {
   return best;
 }
 
+// Words that name a rank in one kind of work and a job in another (#466). These are taken out of the title first.
+const NOT_A_LEVEL = [
+  // Who they work for: "Executive Assistant to the CEO", "Analyst reporting to the VP Finance".
+  /\b(?:to|for)\s+(?:the\s+|our\s+|a\s+)?(?:c[efotimpr]o|chief|[se]?vp|vice president|president|(?:managing\s+)?director|head of|founders?|managers?)\b.*/i,
+  /\bchief of staff\b/i,
+  /\bleads?\s+(?:gen(?:eration)?|qualification|development|management|nurtur\w*|conversion|capture|sourcing)\b/i,
+  /\bstaff\s+(?=(?:\w+\s+)?(?:accountants?|nurses?|auditors?|attorneys?|counsel|lawyers?|writers?|editors?|reporters?|photographers?|pharmacists?|physicians?|psychologists?|psychiatrists?|therapists?|veterinarians?|assistants?|rn)\b)/i,
+  /\bassociate\s+(?=(?:\w+\s+)?(?:counsel|professor|dean|partner|principal|director|vice president|vp)\b)/i,
+];
+// A manager of people stands above a senior. "Product Manager", "Account Manager" and "Assistant Manager" are jobs at any
+// level, and most of them lead nobody, so the title alone states no level.
+const TEAMS = '(?:engineering|software|(?<!business |sales |corporate |partner |partnerships )development|data(?: science| engineering)?|analytics|design|research|security|infrastructure|devops|sre|reliability|qa|quality assurance|it|support|people|team)';
+const LEADS_PEOPLE = new RegExp(`\\b(?:${TEAMS}|general|regional|area|district|group|senior managing)\\s+manager\\b|\\bmanager\\s*(?:,|[-–—(/]|of)\\s*(?:the\\s+)?(?:\\w+\\s+){0,2}${TEAMS}\\b(?!\\s+(?:product|program|project|account|partner))`, 'i');
 const SENIORITY: [Seniority, RegExp][] = [
   ['intern', /\b(intern|internship|co-?op|apprentice)\b/i],
   ['vp', /\b(vp|vice president|svp|evp|chief|cto|ceo|cfo|coo|cmo|cpo)\b/i],
   ['director', /\b(director|head of)\b/i],
   ['principal', /\b(principal|distinguished|fellow)\b/i],
-  ['staff', /\bstaff\b/i],
+  // "Staff Engineer" and "Engineer, Staff" are a rank; "Kitchen Staff" is the people.
+  ['staff', /\bstaff\b(?=\W*\w)|[,(/–—-]\s*staff\b/i],
   ['lead', /\b(lead|team lead|tech lead)\b/i],
-  ['manager', /\bmanager\b/i],
+  ['manager', LEADS_PEOPLE],
   ['senior', /\b(senior|sr\.?|snr)\b|\b(iii|iv|3|4)\s*$/i],
   ['junior', /\b(junior|jr\.?|entry[- ]level|graduate|associate)\b|\b(i|1)\s*$/i],
   ['mid', /\b(mid[- ]?level|intermediate)\b|\b(ii|2)\s*$/i],
@@ -128,17 +142,28 @@ const SENIORITY: [Seniority, RegExp][] = [
 export const SENIORITY_LABEL: Record<Seniority, string> = { intern: 'Intern', junior: 'Junior', mid: 'Mid', senior: 'Senior', staff: 'Staff', principal: 'Principal', lead: 'Lead', manager: 'Manager', director: 'Director', vp: 'Executive' };
 
 export function seniorityOf(title: string | null | undefined): Seniority | null {
-  const t = String(title || '');
+  const t = NOT_A_LEVEL.reduce((x, re) => x.replace(re, ' '), String(title || ''));
   for (const [k, re] of SENIORITY) if (re.test(t)) return k;
   return null;
 }
 
-const CUR: Record<string, string> = { $: 'USD', '£': 'GBP', '€': 'EUR', '₹': 'INR', '₱': 'PHP', usd: 'USD', gbp: 'GBP', eur: 'EUR', cad: 'CAD', aud: 'AUD', inr: 'INR', php: 'PHP', chf: 'CHF', sgd: 'SGD' };
-const AMT = '(\\d{1,3}(?:[,.\\s]\\d{3})+|\\d+(?:\\.\\d+)?)\\s*([kK])?';
-const SALARY_RE = new RegExp(`(?:(USD|CAD|AUD|GBP|EUR|CHF|SGD|INR|PHP)\\s*|(CA\\$|A\\$|US\\$|[$£€₹₱]))\\s?${AMT}(?:\\s*(?:USD|CAD|EUR|GBP))?\\s*(?:[-–—]|to)\\s*(?:USD|CAD|AUD|GBP|EUR|CHF|SGD|INR|PHP)?\\s*(?:CA\\$|A\\$|US\\$|[$£€₹₱])?\\s?${AMT}(?:\\s*(USD|CAD|AUD|GBP|EUR|CHF|SGD))?(?:\\s*(?:per|/|an?)\\s*(hour|hr|year|yr|annum|month|mo))?`, 'i');
+const CUR: Record<string, string> = { $: 'USD', '£': 'GBP', '€': 'EUR', '₹': 'INR', '₱': 'PHP', us$: 'USD', ca$: 'CAD', cad$: 'CAD', c$: 'CAD', a$: 'AUD', au$: 'AUD', aud$: 'AUD', nz$: 'NZD', s$: 'SGD', hk$: 'HKD', r$: 'BRL', mx$: 'MXN' };
+const CODE = 'USD|CAD|AUD|GBP|EUR|CHF|SGD|INR|PHP|NZD|HKD|MXN|BRL|PLN|SEK|NOK|DKK|CZK|ILS|ZAR|JPY|AED';
+const SIGN = '(?:US|CAD|CA|C|AUD|AU|A|NZ|S|HK|R|MX)?\\$|[£€₹₱]';
+const AMT = (n: 1 | 2) => `(?<n${n}>\\d{1,3}(?:[,.\\s]\\d{3})+(?:[.,]\\d{2}(?!\\d))?|\\d+(?:\\.\\d+)?)(?!\\d)\\s*(?<k${n}>[kK](?![a-zA-Z]))?`;
+const UNIT = '(?:per|/|an?|each)\\s*(hour|hr|day|week|wk|year|yr|annum|month|mo)\\b|(hourly|daily|weekly|monthly|annually|annual|yearly)\\b';
+const SALARY_RE = new RegExp(`(?<![\\w$£€₹₱])(?:(?<c1>${CODE})\\s*(?<s1>${SIGN})?|(?<s2>${SIGN}))\\s?${AMT(1)}(?:\\s*\\(?(?<c2>${CODE})\\b\\)?)?(?:\\s*(?:${UNIT.replaceAll('(h', '(?:h')}))?\\s*(?<sep>[-–—]+|to\\b|and\\b)\\s*(?:(?<c3>${CODE})\\b)?\\s*(?:${SIGN})?\\s?${AMT(2)}(?:\\s*[(,]?\\s*(?<c4>${CODE})\\b(?!\\s*(?:${SIGN}|\\d))\\)?)?(?:\\s*(?:${UNIT}))?`, 'gi');
+
+/** Money the employer makes, raises or hands over, not pay (#465). */
+const NOT_PAY = /\b(?:revenues?|turnover|rais(?:ed|ing|e)|fund(?:ed|ing|s)|valu(?:ation|ed)|a\.?r\.?r|g\.?m\.?v|a\.?u\.?m|quotas?|budgets?(?!\s*(?:for (?:this|the) (?:role|position)|range))|deals?|deal size|assets|investments?|portfolios?|contracts? (?:worth|value)|savings|sales of|customers? spend|prices?|plans? (?:from|start))\b/gi;
+const PAY = /\b(?:salar(?:y|ies)|pay|paid|compensation|remuneration|wages?|base|ote|on[- ]target earnings|earn(?:ings)?|hourly|rates?|stundenlohn|gehalt)\b/gi;
+/** Pay on top of it, which is no salary by itself. */
+const EXTRA = /\b(?:bonus(?:es)?|stipend|allowance|equity|stock|rsus?|referral|reimbursement|commission)\b/i;
+const last = (re: RegExp, t: string) => [...t.matchAll(re)].at(-1)?.index ?? -1;
 
 function amount(s: string, k?: string) {
-  let v = s.replace(/\s/g, '');
+  // 60.000,00 and 60,000.00: the cents go.
+  let v = s.replace(/\s/g, '').replace(/^(\d{1,3}(?:[,.]\d{3})+)[.,]\d{2}$/, '$1');
   // 120,000 or 120.000 are thousands; 12.5 is a decimal.
   if (/^\d{1,3}([,.]\d{3})+$/.test(v)) v = v.replace(/[,.]/g, '');
   let n = Number(v);
@@ -147,22 +172,35 @@ function amount(s: string, k?: string) {
   return n;
 }
 
-/** A pay range from the posting: { min, max, cur, per } or null. */
+/** A pay range from the posting: { min, max, cur, per } or null. The first range that is about pay counts, not the first one. */
 export function salaryOf(text: string | null | undefined): Salary | null {
-  const m = SALARY_RE.exec(String(text || ''));
-  if (!m) return null;
-  const code = (m[1] || m[7] || '').toLowerCase();
-  const sym = (m[2] || '').toLowerCase();
-  const cur = CUR[code] || (sym === 'ca$' ? 'CAD' : sym === 'a$' ? 'AUD' : sym === 'us$' ? 'USD' : CUR[sym]) || 'USD';
-  let min = amount(m[3], m[4]), max = amount(m[5], m[6]);
-  if (min === null || max === null) return null;
-  if (m[6] && !m[4] && min < 1000) min *= 1000; // "$120 - 150k"
-  if (m[4] && !m[6] && max < 1000) max *= 1000; // "$120k - 150", but not "$120k - $150,000" (#371)
-  if (min > max) [min, max] = [max, min];
-  const unit = (m[8] || '').toLowerCase();
-  const per = /^(hour|hr)$/.test(unit) ? 'hour' : /^(month|mo)$/.test(unit) ? 'month' : max < 500 ? 'hour' : 'year';
-  if (per === 'year' && max < 10000) return null; // a stray number, not a salary
-  return { min, max, cur, per };
+  const t = String(text || '');
+  for (const m of t.matchAll(SALARY_RE)) {
+    const g = m.groups!, end = m.index + m[0].length, after = t.slice(end, end + 60).split(/\n|[.!?](?:\s|$)/)[0];
+    const before = t.slice(Math.max(0, m.index - 120), m.index).split(/\n|[.!?;](?:\s|$)/).at(-1)!;
+    if (g.sep.toLowerCase() === 'and' && !/\bbetween\s*$/i.test(before)) continue;
+    // "$10 - $20 million", "$50-100M".
+    if (/^\s*\+?\s*(?:millions?|billions?|trillions?|mm?|mn|mio|bn?|crores?|lakhs?)\b/i.test(after)) continue;
+    const pay = last(PAY, before), other = last(NOT_PAY, before);
+    if (other > pay || /^\s*\+?\s*(?:in|of)\s+(?:\w+\s+){0,2}?(?:revenue|turnover|funding|arr|gmv|sales|assets|budget|savings)\b/i.test(after)) continue;
+    if (pay < 0 && EXTRA.test(before)) continue;
+    const code = (g.c1 || g.c4 || g.c2 || g.c3 || '').toUpperCase(), cur = code || CUR[(g.s1 || g.s2 || '').toLowerCase()] || 'USD';
+    let min = amount(g.n1, g.k1), max = amount(g.n2, g.k2);
+    if (min === null || max === null) continue;
+    if (g.k2 && !g.k1 && min < 1000) min *= 1000; // "$120 - 150k"
+    if (g.k1 && !g.k2 && max < 1000) max *= 1000; // "$120k - 150", but not "$120k - $150,000" (#371)
+    if (min > max) [min, max] = [max, min];
+    // The last unit named: the one after the range, else the one after its first amount.
+    const unit = [...m[0].matchAll(new RegExp(UNIT, 'gi'))].at(-1)?.slice(1).find(Boolean)?.toLowerCase() ?? '';
+    if (/^(?:week|wk)/.test(unit)) continue; // no weekly pay is kept, and it is not a year's
+    const small = max < 500;
+    // Without a unit, a small amount is an hour's only where the words before it, a heading too, are about pay: "plans from $10 - $20" is a price.
+    if (!unit && small && (last(PAY, t.slice(Math.max(0, m.index - 160), m.index)) < 0 || /^\s*(?:per|\/|an?)\s/i.test(after))) continue;
+    const per = /^h/.test(unit) ? 'hour' : /^da/.test(unit) ? 'day' : /^mo/.test(unit) ? 'month' : small ? 'hour' : 'year';
+    if (per === 'year' && max < 10000) continue; // a stray number, not a salary
+    return { min, max, cur, per };
+  }
+  return null;
 }
 
 export function employmentOf(text: string | null | undefined, title = ''): Employment | null {
@@ -197,5 +235,5 @@ export function salaryText(s: Salary | null | undefined): string {
   if (!s) return '';
   const sign = CUR_SIGN[s.cur] ?? `${s.cur} `;
   const range = s.min === s.max ? short(s.min) : `${short(s.min)}–${short(s.max)}`;
-  return `${sign}${range}/${s.per === 'hour' ? 'hr' : s.per === 'month' ? 'mo' : 'yr'}`;
+  return `${sign}${range}/${{ hour: 'hr', day: 'day', month: 'mo', year: 'yr' }[s.per] ?? s.per}`;
 }

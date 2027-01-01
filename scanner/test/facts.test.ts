@@ -119,3 +119,24 @@ test('a location line with an exclusion or a global team (#359)', () => {
   assert.equal(remoteLimit({ location: 'Anywhere in the US' })?.where, 'United States');
   assert.equal(remoteLimit({ location: 'Anywhere in the world' }), null);
 });
+
+test('funding, budgets and prices are not pay, and the range that is pay is found after them (#465)', () => {
+  const year = { min: 120000, max: 150000, cur: 'USD', per: 'year' };
+  for (const t of ['We raised $10 - $20 million. Salary $120,000 - $150,000', 'You manage budgets of $50,000 to $500,000. Salary: $120,000 - $150,000', 'Quota of $500k - $800k with a base salary of $120k - $150k', 'The salary range (excluding equity) is $120k-$150k']) assert.deepEqual(salaryOf(t), year, t);
+  for (const t of ['companies from $50-100M in revenue', 'We help companies with $50,000 - $100,000 in annual revenue', 'Our plans are $10 - $20 per user', 'A signing bonus of $5,000 - $10,000', 'Revenue of $100,000 to $200,000', '$1,000 - $1,500 per week', 'We sell $120,000 and $150,000 machines']) assert.equal(salaryOf(t), null, t);
+});
+
+test('a currency code wins over "$", and cents, units on both sides, "and" and a day rate are read (#465)', () => {
+  const pay = (min: number, max: number, cur: string, per: string) => ({ min, max, cur, per });
+  for (const [t, want] of [
+    ['CAD $120,000 - $150,000', pay(120000, 150000, 'CAD', 'year')], ['AUD $120,000 - $150,000', pay(120000, 150000, 'AUD', 'year')], ['$120,000 CAD - $150,000 CAD', pay(120000, 150000, 'CAD', 'year')], ['$120,000 to $150,000 (CAD)', pay(120000, 150000, 'CAD', 'year')], ['C$90k - C$110k', pay(90000, 110000, 'CAD', 'year')], ['NZD $100,000 - $120,000', pay(100000, 120000, 'NZD', 'year')],
+    ['$120,000.00 - $150,000.00 per year', pay(120000, 150000, 'USD', 'year')], ['€60.000,00 - €75.000,00', pay(60000, 75000, 'EUR', 'year')], ['between $120,000 and $150,000', pay(120000, 150000, 'USD', 'year')], ['$120K/yr - $150K/yr', pay(120000, 150000, 'USD', 'year')], ['$30/hr - $45/hr', pay(30, 45, 'USD', 'hour')],
+    ['$400 - $450 per day', pay(400, 450, 'USD', 'day')], ['Hourly pay\n$25 - $35', pay(25, 35, 'USD', 'hour')],
+  ] as [string, unknown][]) assert.deepEqual(salaryOf(t), want, t);
+  assert.equal(salaryText({ min: 400, max: 450, cur: 'USD', per: 'day' }), '$400–450/day');
+});
+
+test('a word that is a rank in one job and the job itself in another (#466)', () => {
+  for (const t of ['Customer Success Manager', 'Product Manager', 'Account Manager', 'Assistant Manager', 'Business Development Manager', 'Engineering Program Manager', 'Staff Accountant', 'Staff Nurse', 'Staff Registered Nurse', 'Kitchen Staff', 'Lead Generation Specialist', 'Executive Assistant to the CEO', 'Assistant to the Director', 'Chief of Staff', 'Associate General Counsel']) assert.equal(seniorityOf(t), null, t);
+  for (const [t, want] of [['Engineering Manager', 'manager'], ['Manager, Software Engineering', 'manager'], ['Customer Support Manager', 'manager'], ['General Manager', 'manager'], ['Senior Product Manager', 'senior'], ['Junior Account Manager', 'junior'], ['Engineer, Staff', 'staff'], ['Senior Staff Engineer', 'staff'], ['Chief Technology Officer', 'vp'], ['Lead Engineer', 'lead'], ['Associate Director', 'director'], ['Sales Associate', 'junior']]) assert.equal(seniorityOf(t), want, t);
+});

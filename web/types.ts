@@ -13,7 +13,7 @@ export type IsoTime = string;
 export type Workplace = 'remote' | 'hybrid' | 'onsite';
 export type Seniority = 'intern' | 'junior' | 'mid' | 'senior' | 'staff' | 'principal' | 'lead' | 'manager' | 'director' | 'vp';
 export type Employment = 'full_time' | 'part_time' | 'contract' | 'internship';
-export interface Salary { min: number; max: number; cur: string; per: 'hour' | 'month' | 'year' }
+export interface Salary { min: number; max: number; cur: string; per: 'hour' | 'day' | 'month' | 'year' }
 /** Where a remote role is limited to, and the words that say so. */
 export interface RemoteLimit { scope: 'country' | 'region'; where: string; quote: string; from: 'location' | 'description' }
 /** What fixed rules read from a posting (facts.ts). */
