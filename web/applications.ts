@@ -6,6 +6,9 @@
 // a note asks whether you applied: only "Yes" marks it (and stops its prep timer), with Undo.
 // "Mark applied" on any role still works without it.
 //
+// ⚡ Quick apply (#415, apply/ui.ts) is a tab here: saved roles are made ready for their forms, you read
+// and approve each, and send it on the employer's page. It loads when the tab is first opened.
+//
 // One entry point: createApplications() returns { el, render } for embedding (the Applications
 // area, #147, and the phone tab, #149), or { button, dialog, open } for a dialog, plus `banner`,
 // the return-from-Apply and follow-up reminders. With `openView`, open() shows the area instead.
@@ -23,6 +26,7 @@ import { onDemand } from './ondemand.ts';
 import { SENIORITY_LABEL } from './facts.ts';
 import { toast } from './issue.ts';
 import type { NewEmployer } from './add-company.ts';
+import type { QuickApply } from './apply/ui.ts';
 import type { Attrs, Kid } from './dom.ts';
 import type { Documents } from './documents.ts';
 import type { Tracker } from './tracker.ts';
@@ -48,6 +52,8 @@ export interface ApplicationsOptions {
   companies?: () => Pick<Company, 'id' | 'name'>[];
   /** Adds an employer to Borderless and gives its id; null unless the owner is signed in (#408). */
   publishCompany?: () => ((x: NewEmployer) => Promise<string>) | null;
+  /** Loads Quick apply (#415) when its tab is first opened. redraw: draws this area again, for the tab's count. */
+  quick?: ((redraw: () => void) => Promise<QuickApply>) | null;
   /** The posting you pasted for a role (✎ Work on it), for Insights (#416). */
   postingOf?: (key: string) => Promise<string>;
   /** Your AI key and what it spent, for the guesses Insights can ask for. */
@@ -133,7 +139,7 @@ export function pendingAsks(T: Partial<TrackerData>, now = Date.now()) {
     .sort((a, b) => b.askAt!.localeCompare(a.askAt!));
 }
 
-export function createApplications({ tracker, companyName = (id) => id, selectCompany = () => {}, openPosting = null, openView = null, docs = null, openWork = null, openPrep = null, openCover = null, goals = null, companies = () => [], publishCompany = () => null, postingOf = async () => '', ai = null }: ApplicationsOptions) {
+export function createApplications({ tracker, companyName = (id) => id, selectCompany = () => {}, openPosting = null, openView = null, docs = null, openWork = null, openPrep = null, openCover = null, goals = null, companies = () => [], publishCompany = () => null, postingOf = async () => '', ai = null, quick = null }: ApplicationsOptions) {
   const Q: { tab: string; showClosed: boolean; drawn: boolean; record: { kind: string | null; more: boolean } } = { tab: 'saved', showClosed: true, drawn: false, record: { kind: null, more: false } };
   let A: { remindedDay: Day | null; sort?: string } = { remindedDay: null };
   let undo: { key: string; snapshot: JobRecord; title: string } | null = null; // { key, snapshot, title } after "Yes, I applied" from the note
@@ -143,6 +149,17 @@ export function createApplications({ tracker, companyName = (id) => id, selectCo
   const button = h('button', { class: 'sg sm apps-btn', type: 'button', title: 'Roles you saved, are preparing, applied to, and need to follow up on (this browser only)', onclick: () => open() }, '▦ Applications');
   const banner = h('div', { class: 'focus-banner apps-banner', role: 'status', 'aria-live': 'polite', hidden: true });
   const saveA = () => store.put('kv', 'applications', A).catch(() => {});
+
+  // ---------- Quick apply (#415): loaded the first time its tab is shown ----------
+  const quickEl = h('div', { class: 'qa-host' }, h('p', { class: 'mut apps-empty' }, 'Loading…'));
+  let quickUI: Promise<QuickApply> | null = null, quickNow: QuickApply | null = null;
+  const withQuick = (fn: (q: QuickApply) => unknown) => {
+    if (!quick) return;
+    quickUI ??= quick(() => { if (dialog.open || el.isConnected) render(); }).then((q) => { quickNow = q; quickEl.replaceChildren(q.el); return q; });
+    quickUI.then(fn, (err) => { quickUI = null; console.warn(err); quickEl.replaceChildren(h('p', { class: 'err apps-empty' }, 'This part could not be loaded. Check your connection and try again.')); });
+  };
+  /** Shows Quick apply, with one role's application open if a role is given. */
+  function openQuick(job?: Job) { open('quick'); withQuick((q) => q.open(job)); }
 
   const jobOf = (r: JobRecord): Job => ({ key: r.key, id: r.id ?? null, title: r.title, company: r.company ?? null, companyName: r.companyName ?? (r.company ? companyName(r.company) : null), url: r.url, cats: r.cats ?? [], platform: r.platform ?? null, source: r.source, sourceName: r.sourceName, sourceLabel: r.sourceLabel });
   const nameOf = (r: JobRecord) => r.title ?? (r.id ? `Posting ${r.id}` : 'A role');
@@ -294,7 +311,7 @@ export function createApplications({ tracker, companyName = (id) => id, selectCo
         meta ? `${co ? ' · ' : ''}${meta}` : '',
         also.length ? h('span', { title: 'The same role, opened from another list or source: shown once' }, ` · also tracked ${also.length === 1 ? 'once more' : `${also.length} more times`}`) : null),
       h('div', { class: 'jbs' }, jobActions(jobOf(r), { tracker, openPosting, onChange: () => {} })),
-      docs || openWork ? h('div', { class: 'docrow' }, openWork ? h('button', { class: 'jb', type: 'button', title: 'The posting beside your résumé: compare, edit and save a version for this role', onclick: () => openWork(jobOf(r)) }, '✎ Work on it') : null,
+      docs || openWork ? h('div', { class: 'docrow' }, quick && st !== 'submitted' ? h('button', { class: 'jb', type: 'button', title: 'Makes this application ready: what its form asks, your details, a résumé and the letter. You read it, approve it, and send it on the employer’s page.', onclick: () => openQuick(jobOf(r)) }, '⚡ Quick apply') : null, openWork ? h('button', { class: 'jb', type: 'button', title: 'The posting beside your résumé: compare, edit and save a version for this role', onclick: () => openWork(jobOf(r)) }, '✎ Work on it') : null,
         openPrep && cur !== 'rejected' ? h('button', { class: 'jb' + (cur === 'interview' ? ' on' : ''), type: 'button', title: 'What to say, what they may probe, what to ask and what to review, with your own AI key', onclick: () => openPrep(jobOf(r)) }, '✦ Interview prep') : null,
         openCover && cur !== 'rejected' ? h('button', { class: 'jb', type: 'button', title: 'A letter for this role from your résumés and earlier letters, to change by hand and download', onclick: () => openCover(jobOf(r)) }, '✦ Cover letter') : null, docs?.pickers(r)) : null,
       st === 'submitted' || r.followUp ? followUpCtl(r) : null,
@@ -323,19 +340,23 @@ export function createApplications({ tracker, companyName = (id) => id, selectCo
     Q.drawn = timeline;
     goals?.draw();
     if (goals && goals.el.parentElement !== el) el.prepend(goals.el);
-    // It stays in place, so that a goal you are typing is not lost when the list changes.
-    while (el.lastChild && el.lastChild !== goals?.el) el.lastChild.remove();
-    el.append(...[
+    // It stays in place, so that a goal you are typing is not lost when the list changes. So does Quick apply, with what you type there.
+    if (Q.tab === 'quick' && !quickNow) withQuick(() => {});
+    const kept = Q.tab === 'quick' && quickEl.parentElement === el ? quickEl : null;
+    for (const c of [...el.children]) if (c !== goals?.el && c !== kept) c.remove();
+    const parts = [
       h('div', { class: 'segs apps-tabs' }, h('div', { class: 'tabl', role: 'tablist', 'aria-label': 'Applications' }, tabs.map(([k, l]) => h('button', { class: 'sg sm' + (Q.tab === k ? ' on' : '') + (k === 'due' && L.due.length ? ' due' : ''), type: 'button', role: 'tab', 'aria-selected': String(Q.tab === k),
         onclick: () => { Q.tab = k; render(); } }, l, h('span', { class: 'n' }, ` ${L[k].length}`))),
         h('button', { class: 'sg sm' + (timeline ? ' on' : ''), type: 'button', role: 'tab', 'aria-selected': String(timeline), title: 'A line for each application, from the day you applied to what came back', onclick: () => { Q.tab = 'timeline'; render(); } }, 'Timeline'),
         docs ? h('button', { class: 'sg sm' + (Q.tab === 'works' ? ' on' : ''), type: 'button', role: 'tab', 'aria-selected': String(Q.tab === 'works'), title: 'The lines of the résumés you sent, with the interviews and rejections that followed', onclick: () => { Q.tab = 'works'; render(); } }, 'What works') : null,
+        quick ? h('button', { class: 'sg sm qa-tab' + (Q.tab === 'quick' ? ' on' : ''), type: 'button', role: 'tab', 'aria-selected': String(Q.tab === 'quick'), title: 'Saved roles made ready for their application forms, all at once. You read each, approve it, and send it on the employer’s page.', onclick: () => openQuick() }, '⚡ Quick apply', quickNow?.count() ? h('span', { class: 'n' }, ` ${quickNow.count()}`) : null) : null,
         docs ? h('button', { class: 'sg sm' + (Q.tab === 'insights' ? ' on' : ''), type: 'button', role: 'tab', 'aria-selected': String(Q.tab === 'insights'), title: 'What your applications say together: where they stop, what the postings asked for, and what to try', onclick: () => { Q.tab = 'insights'; render(); } }, 'Insights') : null),
         h('button', { class: 'sg sm imp-btn', type: 'button', title: 'Bring in the jobs you applied to before from a spreadsheet saved as CSV. Read in this browser only.', onclick: () => importer.open() }, 'Import a file'),
         h('button', { class: 'sg sm add-btn', type: 'button', title: 'Enter a job you applied to outside Borderless, so its history is here too', onclick: () => addForm() }, '+ Add an application')),
       canSort ? h('label', { class: 'apps-sort mut' }, 'Sort ', h('select', { class: 'se sm', 'aria-label': 'Sort applications', onchange: (e: Event & { target: HTMLSelectElement }) => { A.sort = e.target.value; saveA(); render(); } }, APP_SORTS.map(([k, t]) => h('option', { value: k, selected: k === (A.sort ?? 'new') }, t)))) : null,
       closed ? h('p', { class: 'mut apps-note' }, `${closed} turned down. They stay in your records. `, h('button', { class: 'lk', type: 'button', onclick: () => { Q.showClosed = !Q.showClosed; render(); } }, Q.showClosed ? 'Hide them' : 'Show them')) : null,
-      Q.tab === 'insights' ? insightView() : Q.tab === 'works' ? recordView(tracker.data.jobs, docs!.get, Q.record, { redraw: render, openDocs: () => docs!.open() }) : timeline ? timelineView(L.submitted.map((x) => x.r), { nameOf, coOf: coName, animate: grow }) : list.length ? h('ul', { class: 'apps-list' }, list.map(row)) : h('p', { class: 'mut apps-empty' }, empty)].filter(Boolean) as Node[]);
+      kept ? null : Q.tab === 'quick' ? quickEl : Q.tab === 'insights' ? insightView() : Q.tab === 'works' ? recordView(tracker.data.jobs, docs!.get, Q.record, { redraw: render, openDocs: () => docs!.open() }) : timeline ? timelineView(L.submitted.map((x) => x.r), { nameOf, coOf: coName, animate: grow }) : list.length ? h('ul', { class: 'apps-list' }, list.map(row)) : h('p', { class: 'mut apps-empty' }, empty)].filter(Boolean) as Node[];
+    if (kept) kept.before(...parts); else el.append(...parts);
     renderButton(L);
   }
 
@@ -409,5 +430,5 @@ export function createApplications({ tracker, companyName = (id) => id, selectCo
     setInterval(() => { if (document.visibilityState === 'visible' && banner.hidden) renderBanner(); }, 60_000);
   }
 
-  return { el, render, button, dialog, banner, open, close, init };
+  return { el, render, button, dialog, banner, open, close, init, openQuick };
 }
