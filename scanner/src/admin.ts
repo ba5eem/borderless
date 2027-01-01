@@ -6,10 +6,10 @@
 // data/job_boards.json (catalog.ts), so the hourly reload keeps them. The review queue for
 // research finds and for stale or broken evidence (issues #144, #162) is in review.ts.
 
-import fs from 'node:fs';
+import { background } from './background.ts';
 import { discoverCompany, applyOverride, boardEntry } from './discover.ts';
 import { runScan, ScanBusy, scanDay } from './scan.ts';
-import { syncAll, readSeed, readJobBoards, repoFile, WORLDWIDE_STATUSES, CONFIDENCES } from './catalog.ts';
+import { syncAll, readSeed, readJobBoards, readOverrides, entryInUse, WORLDWIDE_STATUSES, CONFIDENCES } from './catalog.ts';
 import type { CompanyEdit } from './catalog.ts';
 import { createReview } from './review.ts';
 import type { OwnerWorldwide } from './catalog.ts';
@@ -44,13 +44,16 @@ export interface BoardCheck {
 }
 export interface AdminOptions {
   log?: (message: unknown) => void;
-  discover?: (company: SeedCompany) => Promise<Discovery>;
+  discover?: (company: SeedCompany, override: BoardOverride | null) => Promise<Discovery>;
   scan?: (db: Pool, opts: { only: string[] | null; concurrency: number; startedBy: string; log: (message: string) => void }) => Promise<unknown>;
   sync?: (db: Pool) => Promise<unknown>;
   seed?: () => SeedCompany[];
   jobBoards?: () => JobBoards;
+  overrides?: () => Record<string, BoardOverride>;
   fetchPage?: (url: string, opts?: FetchOptions) => Promise<{ finalUrl: string }>;
   scanConcurrency?: number;
+  /** How many companies' finished checks the admin page still shows. */
+  maxChecks?: number;
 }
 export type Admin = ReturnType<typeof createAdmin>;
 interface CompanyHead { id: string; name: string; removed_at: Date | null; seed: SeedCompany | null }
@@ -152,10 +155,11 @@ export function cleanLabel(r: LabelInput | null | undefined) {
   };
 }
 
-export function createAdmin(db: Pool, { log = console.error, discover = discoverCompany, scan = runScan, sync = syncAll, seed = readSeed, jobBoards = readJobBoards, fetchPage, scanConcurrency = 4 }: AdminOptions = {}) {
+export function createAdmin(db: Pool, { log = console.error, discover = discoverCompany, scan = runScan, sync = syncAll, seed = readSeed, jobBoards = readJobBoards, overrides = readOverrides, fetchPage, scanConcurrency = 4, maxChecks = 200 }: AdminOptions = {}) {
+  const work = background();
   // Work started from the admin runs in the background; its state is kept here for the page.
   let job: AdminJob | null = null, lastJob: FinishedJob | null = null;
-  const checks = new Map<string, BoardCheck>(); // by company id
+  const checks = new Map<string, BoardCheck>(); // by company id, the newest last
 
   const note = (action: string, target: string | null, detail: unknown = null) => db.query('INSERT INTO admin_log (action, target, detail) VALUES ($1, $2, $3)', [action, target, detail]);
 
@@ -177,10 +181,10 @@ export function createAdmin(db: Pool, { log = console.error, discover = discover
     if (job) throw new ScanBusy();
     job = { kind: reason, company, startedAt: new Date().toISOString() };
     const mine = job;
-    const done = scan(db, { only: company ? [company] : null, concurrency: scanConcurrency, startedBy: 'owner', log: () => {} })
+    const done = work.track(scan(db, { only: company ? [company] : null, concurrency: scanConcurrency, startedBy: 'owner', log: () => {} })
       .then((stats) => { lastJob = { ...mine, finishedAt: new Date().toISOString(), stats }; })
       .catch((err) => { lastJob = { ...mine, finishedAt: new Date().toISOString(), error: err instanceof ScanBusy ? 'The scheduled scan was running; try again when it ends.' : err.message }; if (!(err instanceof ScanBusy)) log(err); })
-      .finally(() => { job = null; });
+      .finally(() => { job = null; }));
     return { job: mine, done };
   }
 
@@ -200,16 +204,23 @@ export function createAdmin(db: Pool, { log = console.error, discover = discover
   function startCheck(company: string, record: SeedCompany) {
     if (checking(company)) throw new Conflict('Already checking this company');
     const state: BoardCheck = { state: 'checking', at: new Date().toISOString() };
+    checks.delete(company);
     checks.set(company, state);
-    const done = (async () => {
+    // The oldest finished ones go; one that is still running stays (#347).
+    for (const id of checks.keys()) {
+      if (checks.size <= maxChecks) break;
+      if (!checking(id)) checks.delete(id);
+    }
+    const done = work.track((async () => {
       let r: Discovery;
-      try { r = await discover(record); } catch (err) { r = { boards: [], page: null, errors: [`discovery failed: ${(err as Error).message}`] }; }
-      const overrides = readOverrides();
-      r = await applyOverride(r, overrides[company]);
+      // Told what was ruled out by hand, so a wrong board does not end the search for the right one (#391).
+      const override = overrideFor(company);
+      try { r = await discover(record, override); } catch (err) { r = { boards: [], page: null, errors: [`discovery failed: ${(err as Error).message}`] }; }
+      r = await applyOverride(r, override);
       let entry: BoardEntry = boardEntry(record, r, scanDay());
       // A check that could not read anything keeps the last board or page that worked, with a
       // warning, rather than dropping a company that was fine yesterday (#162).
-      const last = await lastEntry(company);
+      const last = await lastEntry(record);
       if (!followable(entry) && entry.errors!.length && followable(last)) {
         entry = { ...last, failed_check: { on: scanDay(), errors: entry.errors!.slice(0, 6) } };
         state.warning = 'The re-check could not read anything; the last board or page that worked is kept.';
@@ -221,20 +232,19 @@ export function createAdmin(db: Pool, { log = console.error, discover = discover
       // Scan just this company so its roles show at once; if a scan is running, the next hourly one picks it up.
       try { await startRescan(company, { reason: 'check' }).done; } catch (err) { if (!(err instanceof ScanBusy)) throw err; }
       Object.assign(state, { state: 'done', at: new Date().toISOString() });
-    })().catch((err) => { Object.assign(state, { state: 'failed', error: err.message }); log(err); });
+    })().catch((err) => { Object.assign(state, { state: 'failed', error: err.message }); log(err); }));
     return { state, done };
   }
   const followable = (e: BoardEntry | null | undefined) => !!(e && ((e.boards ?? []).length || e.careers_page));
-  /** The board entry in use now: the newer of the owner's check and data/job_boards.json. */
-  async function lastEntry(id: string): Promise<BoardEntry | null> {
-    const { rows: [e] } = await db.query<{ discovery: BoardEntry | null }>('SELECT discovery FROM company_edits WHERE company_id = $1', [id]);
+  /** The board entry in use now, from the owner's check and data/job_boards.json. */
+  async function lastEntry(record: SeedCompany): Promise<BoardEntry | null> {
+    const { rows: [e] } = await db.query<{ discovery: BoardEntry | null }>('SELECT discovery FROM company_edits WHERE company_id = $1', [record.id]);
     const all = jobBoards();
-    const file = Object.hasOwn(all, id) ? all[id] : null;
-    const mine = e?.discovery ?? null;
-    return mine && (!file || (mine.checked_on ?? '') >= (file.checked_on ?? '')) ? mine : file;
+    return entryInUse(record, e?.discovery, Object.hasOwn(all, record.id) ? all[record.id] : null);
   }
-  function readOverrides(): Record<string, BoardOverride> {
-    try { return JSON.parse(fs.readFileSync(repoFile('data', 'job_board_overrides.json'), 'utf8')).companies ?? {}; } catch { return {}; }
+  /** The hand-checked correction of a company's boards, or null. */
+  function overrideFor(id: string): BoardOverride | null {
+    try { const all = overrides(); return Object.hasOwn(all, id) ? all[id] : null; } catch { return null; }
   }
 
   async function recordFor(id: string): Promise<SeedCompany | null> {
@@ -420,7 +430,7 @@ export function createAdmin(db: Pool, { log = console.error, discover = discover
     };
   }
 
-  const review = createReview(db, { discover, sync, note, edit, addRecord, taken, recheck, setWorldwide, readOverrides, fetchPage, log });
+  const review = createReview(db, { discover, sync, note, edit, addRecord, taken, recheck, setWorldwide, overrideFor, fetchPage, log, track: work.track });
 
-  return { overview, rescan, addCompany, review, queueCandidate: review.queueCandidate, recheck, removeCompany, restoreCompany, setWorldwide, clearWorldwide, labelPosting, clearPostingLabel, saveLabels, get busy() { return !!job; } };
+  return { overview, rescan, addCompany, review, queueCandidate: review.queueCandidate, recheck, removeCompany, restoreCompany, setWorldwide, clearWorldwide, labelPosting, clearPostingLabel, saveLabels, get busy() { return !!job; }, /** Resolves when no scan or check is under way (#379). */ idle: work.idle };
 }

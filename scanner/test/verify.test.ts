@@ -2,14 +2,19 @@
 // recorded cases, and what a merged check changes on the site. Nothing here reaches the network.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { investigation, proof, found, around, pageDate, speaksFor } from '../verify/evidence.ts';
 import { investigate, config, VERDICTS } from '../verify/agent.ts';
 import { queue, need, runCompany, runCase, judge, replay, readCase, caseFiles, evalState, fingerprint, left } from '../verify/run.ts';
-import { recheck, withEntries, body } from '../verify/hand.ts';
+import { recheck, withEntries, body, outputs } from '../verify/hand.ts';
 import { modeOf } from '../loop/switch.ts';
 import { answer } from '../loop/keep.ts';
-import { summary } from '../loop/log.ts';
-import { withVerification, withOwnerCheck, readVerifications, readSeed } from '../src/catalog.ts';
+import { summary, parseLog } from '../loop/log.ts';
+import { withAge, withVerification, withOwnerCheck, readVerifications, readSeed } from '../src/catalog.ts';
 import type { Page } from '../verify/evidence.ts';
 import type { RunRow } from '../loop/log.ts';
 import type { SeedCompany } from '../src/types.ts';
@@ -150,6 +155,10 @@ test('on the site: high while it is fresh, medium later, and the owner’s word 
   assert.deepEqual([w.status, w.confidence, w.borderless_verified_on, w.evidence![0].region_text], ['source_verified_worldwide', 'high', '2026-12-31', Q]);
   assert.equal(withVerification(company, v, '2027-06-01').worldwide_hiring!.confidence, 'medium');
   assert.equal(withVerification(company, { ...v, on: 'soon' }, '2027-01-10').worldwide_hiring!.confidence, 'medium', 'a date that cannot be read is not fresh (#385)');
+  // The same for what the list itself calls high (#393).
+  const seeded = (on: string | null, confidence = 'high') => ({ ...company, worldwide_hiring: { status: 'source_verified_worldwide', confidence, borderless_verified_on: on } });
+  const aged = (on: string | null, confidence?: string) => withAge(seeded(on, confidence), '2027-03-31').worldwide_hiring!.confidence;
+  assert.deepEqual([aged('2026-12-31'), aged('2026-12-30'), aged(null), aged('2020-01-01', 'low')], ['high', 'medium', 'medium', 'low']);
   assert.deepEqual(withVerification(company, v).data_quality_flags, []);
   assert.equal(withVerification(company, { ...v, verdict: 'regional_only', regions: ['Canada'] }).worldwide_hiring!.status, 'likely_region_restricted');
   assert.equal(withVerification(company, { ...v, verdict: 'unclear' }), company);
@@ -163,4 +172,24 @@ test('the log: one draft holds several checks, and the summary counts them', () 
   const rows = answer([r({ id: 'v1' }), r({ id: 'v2', company: 'b' })], { what: 'accepted', id: 'pr:5' });
   assert.deepEqual(rows.map((x) => x.owner), ['accepted', 'accepted']);
   assert.match(summary(rows), /\*\*2 checks\*\* on 2 companies/);
+});
+
+test('a draft with some of the checks: the ones that did not hold are not left as ready in the log (#392)', () => {
+  const rows = ['v1', 'v2', 'v3'].map((id) => ({ id, kind: 'verify', at: '2026-12-31', company: id, result: 'ready', usd: 0 }) as RunRow);
+  const out = Object.fromEntries(outputs(rows, [{ company, row: rows[1] }]).map((l) => l.split(/=(.*)/s)));
+  assert.deepEqual([out.ids, out.dropped, out.branch, out.title], ['v2', 'v1 v3', 'verify/v2', 'Where Acme hires, checked on their own pages']);
+  // As the last step of verify.yml writes it.
+  assert.match(fs.readFileSync(new URL('../../.github/workflows/verify.yml', import.meta.url), 'utf8'), /--pr "\$ids" "\$number" --stopped "\$dropped" "not proposed/);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bl-verify-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'r.json'), JSON.stringify(rows));
+    const keep = (ids: string, dropped: string) => {
+      fs.rmSync(path.join(dir, 'runs.jsonl'), { force: true });
+      const r = spawnSync(process.execPath, [fileURLToPath(new URL('../loop/keep.ts', import.meta.url)), 'add', dir, path.join(dir, 'r.json'), '--pr', ids, '7', '--stopped', dropped, 'not proposed: x'], { encoding: 'utf8' });
+      assert.equal(r.status, 0, r.stderr);
+      return parseLog(fs.readFileSync(path.join(dir, 'runs.jsonl'), 'utf8')).map((x) => `${x.result} ${x.pr}`);
+    };
+    assert.deepEqual(keep(out.ids, out.dropped), ['not proposed null', 'draft 7', 'not proposed null']);
+    assert.deepEqual(keep('v1 v2 v3', ''), ['draft 7', 'draft 7', 'draft 7'], 'none dropped');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

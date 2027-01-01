@@ -4,56 +4,8 @@
 
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { data, settled } from './fake-idb.ts';
 
-// ---------- an in-memory IndexedDB: transactions run one at a time, writes land on commit ----------
-const data: Map<string, Map<any, any>> = new Map();
-let turn = Promise.resolve();
-const clone = (v: any) => { try { return structuredClone(v); } catch { return v; } };
-const later = (fn: () => void) => setImmediate(fn);
-
-function transaction(names: string | string[], mode = 'readonly') {
-  names = ([] as string[]).concat(names);
-  const ops: (() => void)[] = [];
-  let stage: Map<string, Map<any, any>> = null!, aborted = false;
-  const tx: any = { error: null, oncomplete: null, onerror: null, onabort: null, abort: () => { aborted = true; } };
-  const request = (fn: () => unknown) => {
-    const r: any = { result: undefined, error: null, onsuccess: null, onerror: null };
-    ops.push(() => {
-      try { r.result = fn(); } catch (err) { r.error = err; aborted = true; r.onerror?.(); return; }
-      r.onsuccess?.();
-    });
-    return r;
-  };
-  const write = () => { if (mode !== 'readwrite') throw new Error('ReadOnlyError'); };
-  tx.objectStore = (n: string) => ({
-    get: (k: any) => request(() => clone(stage.get(n)!.get(k))),
-    put: (v: any, k: any) => request(() => { write(); if (k === 'fail-here') throw new Error('QuotaExceededError'); stage.get(n)!.set(k, clone(v)); return k; }),
-    delete: (k: any) => request(() => { write(); stage.get(n)!.delete(k); }),
-    clear: () => request(() => { write(); stage.get(n)!.clear(); }),
-    getAll: () => request(() => [...stage.get(n)!.values()].map(clone)),
-    getAllKeys: () => request(() => [...stage.get(n)!.keys()]),
-  });
-  turn = turn.then(() => new Promise<void>((resolve) => {
-    stage = new Map((names as string[]).map((n) => [n, new Map(data.get(n))]));
-    const step = () => {
-      if (aborted) { tx.error ??= new Error('AbortError'); tx.onabort?.(); return resolve(); }
-      if (!ops.length) { if (mode === 'readwrite') for (const [n, m] of stage) data.set(n, m); tx.oncomplete?.(); return resolve(); }
-      ops.shift()!();
-      later(step);
-    };
-    later(step);
-  }));
-  return tx;
-}
-
-const db = { objectStoreNames: { contains: (n: string) => data.has(n) }, createObjectStore: (n: string) => data.set(n, new Map()), transaction };
-globalThis.indexedDB = {
-  open() {
-    const req: any = { result: db, onupgradeneeded: null, onsuccess: null, onerror: null };
-    later(() => { req.onupgradeneeded?.(); req.onsuccess?.(); });
-    return req;
-  },
-} as any;
 const memStorage = (): Storage => { const m = new Map(); return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: unknown) => m.set(k, String(v)), removeItem: (k: string) => m.delete(k), clear: () => m.clear() } as any; };
 globalThis.sessionStorage = memStorage();
 globalThis.localStorage = memStorage();
@@ -67,7 +19,7 @@ const tab = (file: string): Promise<any> => import(`../../web/${file}?tab=${++ta
 const kv = () => data.get('kv') ?? new Map();
 
 beforeEach(async () => {
-  await turn;
+  await settled();
   // Everything but the database generation, which the copies already loaded are working in.
   for (const n of data.keys()) data.set(n, new Map(n === 'kv' && kv().has('dbGeneration') ? [['dbGeneration', kv().get('dbGeneration')]] : []));
   globalThis.sessionStorage = memStorage();
@@ -383,4 +335,59 @@ test('Reset everything names the files and drafts it deletes', async () => {
   for (const k of ['documents', 'docfile:1', 'workspace']) await store.put('kv', k, { x: 1 });
   await store.clearAll();
   for (const k of ['documents', 'docfile:1', 'workspace']) assert.equal(kv().has(k), false, k);
+});
+
+// ---------- #363, #395 ----------
+const file = (kv: object) => ({ format: 'borderless-backup', version: 2, kv });
+test('keeping this browser’s entries still takes the Claude key from the file when there is none here (#363)', async () => {
+  const store = await tab('store.ts');
+  const restoreKey = async (key: string) => ({ apiKeySealed: `sealed ${key}` });
+  await store.put('kv', 'settings', { keyMode: 'device', theme: 'mine' });
+  await store.importAll(file({ settings: { keyMode: 'device', theme: 'file', apiKey: 'sk-file' } }), { restoreKey, prefer: 'local' });
+  assert.deepEqual(kv().get('settings'), { keyMode: 'device', theme: 'mine', apiKeySealed: 'sealed sk-file' });
+  // One that is here stays, in storage or in this tab.
+  await store.importAll(file({ settings: { keyMode: 'device', apiKey: 'sk-other' } }), { restoreKey, prefer: 'local' });
+  assert.equal(kv().get('settings').apiKeySealed, 'sealed sk-file');
+  await store.put('kv', 'settings', { keyMode: 'session' });
+  await store.importAll(file({ settings: { keyMode: 'device', apiKey: 'sk-other' } }), { restoreKey: () => assert.fail('the key of this tab is kept'), prefer: 'local', tabKey: true });
+  assert.deepEqual([kv().get('settings').keyMode, kv().get('settings').apiKeySealed], ['session', undefined]);
+});
+
+test('a backup holds the AI service, models and prices, and no key of any kind (#395)', async () => {
+  const store = await tab('store.ts');
+  const llm = { provider: 'openrouter', services: { openrouter: { sealed: 'SEALED', key: 'sk-or-plain', fast: 'a/b', prices: { fast: { in: 1, out: 2 } } }, openai: { sealed: 'SEALED2' } } };
+  await store.put('kv', 'llm', llm);
+  await store.put('kv', 'settings', { keyMode: 'device', apiKeySealed: 'SEALED3' });
+  const out = await store.exportAll();
+  assert.deepEqual(out.kv.llm, { provider: 'openrouter', services: { openrouter: { fast: 'a/b', prices: { fast: { in: 1, out: 2 } } }, openai: {} } });
+  assert.doesNotMatch(JSON.stringify(out), /SEALED|sk-or/);
+  // In another browser: the choice comes, its own keys stay, and a key put in the file is not taken.
+  for (const mode of ['merge', 'replace']) {
+    await store.put('kv', 'llm', { provider: 'gemini', services: { gemini: { sealed: 'G' }, openrouter: { sealed: 'MINE', strong: 'x' } } });
+    await store.importAll(file({ llm }), { mode });
+    const now = kv().get('llm');
+    assert.equal(now.provider, 'openrouter', mode);
+    assert.deepEqual(now.services.openrouter, { sealed: 'MINE', fast: 'a/b', prices: { fast: { in: 1, out: 2 } } }, mode);
+    assert.equal(now.services.gemini.sealed, 'G', mode);
+    assert.equal(now.services.openai.sealed, undefined, mode);
+  }
+  // Kept: what is here. A file from before, without it, changes nothing.
+  await store.importAll(file({ llm: { provider: 'openai', services: {} } }), { prefer: 'local' });
+  await store.importAll(file({ profile: { about: 'x' } }), { mode: 'replace' });
+  assert.equal(kv().get('llm').provider, 'openrouter');
+  assert.equal(kv().get('llm').services.openrouter.sealed, 'MINE');
+});
+
+test('marks of the Watchlist and interview preps merge one by one, and the preview counts them (#363)', async () => {
+  const { mergeKv, summarize } = await import('../../web/backup.ts');
+  const here = { watchlist: { v: 1, marks: { a: { at: '2026-12-10' }, b: { at: '2026-12-10' } }, dismissed: { x: '2026-12-01' } }, interviewPrep: { j1: { at: '1' }, j2: { at: 'here' } } };
+  const there = { watchlist: { v: 1, marks: { b: { at: '2026-12-01' }, c: { at: '2026-12-01' } }, dismissed: { y: '2026-12-02' } }, interviewPrep: { j2: { at: 'file' }, j3: { at: '3' } }, 'docfile:1': {}, 'docfile:2': {} };
+  const local = mergeKv(here, there, 'local'), backup = mergeKv(here, there);
+  assert.deepEqual(Object.keys(local.kv.watchlist.marks).sort(), ['a', 'b', 'c']);
+  assert.deepEqual([local.kv.watchlist.marks.b.at, backup.kv.watchlist.marks.b.at], ['2026-12-10', '2026-12-01']);
+  assert.deepEqual(Object.keys(local.kv.watchlist.dismissed).sort(), ['x', 'y']);
+  assert.deepEqual([Object.keys(local.kv.interviewPrep).sort(), local.kv.interviewPrep.j2.at, backup.kv.interviewPrep.j2.at], [['j1', 'j2', 'j3'], 'here', 'file']);
+  assert.deepEqual([local.conflicts.watchlist, local.conflicts.interviewPrep], [1, 1]);
+  const count = (k: string) => summarize({ kv: there }).find(([x]) => x === k)![2];
+  assert.deepEqual(['watchlist', 'interviewPrep', 'files'].map(count), [2, 2, 2]);
 });

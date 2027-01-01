@@ -124,6 +124,8 @@ for key in ADMIN_EMAIL MAIL_FROM RESEND_API_KEY; do
 done
 # Bad listings reported from the app become GitHub issues (deploy/README.md). Optional.
 grep -q "^GITHUB_TOKEN=" "$ENV_FILE" || echo "GITHUB_TOKEN=" >> "$ENV_FILE"
+# The address people reach the site at, for the pictures in those issues (#343).
+grep -q "^SITE_URL=" "$ENV_FILE" || echo "SITE_URL=https://$DOMAIN" >> "$ENV_FILE"
 sudo -u postgres psql -tAc "SELECT 1 FROM pg_database WHERE datname='borderless'" | grep -q 1 \
   || sudo -u postgres createdb -O borderless --encoding=UTF8 borderless
 # The weekly re-check rewrites the board list here, so git pulls never conflict with it.

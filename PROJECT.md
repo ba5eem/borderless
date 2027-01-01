@@ -271,20 +271,20 @@ Every data point therefore carries a certainty label:
 
 ## 11. Worldwide-hiring status taxonomy
 
-Used in `companies.json` → `companies[].worldwide_hiring`.
+Used in `companies.json` → `companies[].worldwide_hiring`. The counts are the file's own (`meta.counts`), written by the import scripts.
 
 | Status | Meaning | Count |
 |---|---|---|
-| `source_verified_worldwide` | A company-specific source explicitly says the company hires worldwide. **Source-verified only**: Borderless has not yet checked the live careers page (`borderless_verified_on` is `null` for every record). | 384 |
-| `requires_verification` | No company-specific worldwide evidence. Usually the company only appears on a generic "remote companies" list. | 182 |
-| `likely_region_restricted` | The only evidence points to a region (for example a Europe-only remote list). | 3 |
+| `source_verified_worldwide` | A company-specific source explicitly says the company hires worldwide. **Source-verified only** while `borderless_verified_on` is `null`; otherwise it is the day Borderless checked the company's own sources. | 815 |
+| `requires_verification` | No company-specific worldwide evidence. Usually the company only appears on a generic "remote companies" list. | 1,457 |
+| `likely_region_restricted` | The only evidence points to a region (for example a Europe-only remote list), or the company's own sources limit where it hires. | 1,184 |
 
 | Confidence | Meaning | Count |
 |---|---|---|
-| `high` | Reserved for the company's own careers page or job posts, checked by Borderless within 90 days. Set by the owner, or by the verification loop when a quote on the company's own page was found again by code ([docs/VERIFY-LOOP.md](./docs/VERIFY-LOOP.md)). | 0 |
-| `medium` | Company-specific curated profile updated in 2024 or later | 45 |
-| `low` | Company-specific profile last updated before 2024, an unread company-owned page, or a regional list | 344 |
-| `unverified` | Generic list inclusion only | 180 |
+| `high` | Reserved for the company's own careers page or job posts, checked by Borderless within 90 days. Set by the Verified rows of the US-citizen research and of the startup list, by the owner, or by the verification loop when a quote on the company's own page was found again by code ([docs/VERIFY-LOOP.md](./docs/VERIFY-LOOP.md)). Except for the owner's own word, a check older than 90 days counts as `medium` from then on (`scanner/src/catalog.ts`). | 1,778 |
+| `medium` | Company-specific curated profile updated in 2024 or later, or an older check of the company's own sources | 38 |
+| `low` | Company-specific profile last updated before 2024, an unread company-owned page, or a regional list | 183 |
+| `unverified` | Generic list inclusion only | 1,457 |
 
 **Promoting a company to `high`** (future pipeline): fetch the careers page or live job posts, confirm wording such as "work from anywhere" / "worldwide" / "any country", or confirm a hiring model that supports worldwide hiring (EOR or contractor), store the quote, URL and date, and set `borderless_verified_on`. Re-verify every 90 days. Downgrade if postings become region-limited.
 
@@ -472,7 +472,7 @@ Job board discovery (milestone 1, first run 2026-12-15; the numbers below are th
 - Boards by platform: Greenhouse 99, Ashby 71, Lever 27, Workday 21, Workable 15, Teamtailor 9, Rippling 6, Recruitee 5, BambooHR 3, Breezy 3, Gem 3, Pinpoint 3, SmartRecruiters 2, Homerun 1.
 - Found by: careers page 129, a guessed board name confirmed by the company's own domain 54, a linked jobs page 43, confirmed by hand 22, the seed jobs URL 13, the homepage 7.
 - **276 companies have only a careers page** (ATS such as UltiPro, SuccessFactors, iCIMS, Jobvite, JazzHR, or plain HTML). The scan stores their text and reads role titles from it.
-- Later, curation (`scanner/src/curate.ts`) left out hybrid companies and ones with nothing to follow. The 2026-12-16 re-check listed 460 of the 569 seeds: 243 with a board, 201 careers page only, 16 kept because their site blocked the check. On 2026-12-17 the US-citizen research (`data/us_citizen_research.csv`, 2,608 rows, merged by `scripts/import_research.py`) added 1,760 seeds and settled the status of 561 listed ones; rejected and not-remote employers are left out by curation. That re-check listed 1,780 of 2,329: 740 with a board, 944 careers page only, 96 blocked. On 2026-12-31 four employers and 53 startups (`data/startups.csv`, merged by `scripts/import_startups.py`) were added: 1,839 of 2,386 listed, 785 with a board, 958 careers page only, 96 blocked. Later that day The Agency Fund and 325 employers from a newer research file followed: 2,134 of 2,712 listed, 997 with a board, 1,036 careers page only, 101 blocked. On 2027-01-01 a second version of that file added 744 more: 2,796 of 3,456 listed, 1,333 with a board, 1,338 careers page only, 125 blocked. README.md (How many companies) has the current snapshot; the app and `/health` have the live counts.
+- Later, curation (`scanner/src/curate.ts`) left out hybrid companies and ones with nothing to follow. The 2026-12-16 re-check listed 460 of the 569 seeds: 243 with a board, 201 careers page only, 16 kept because their site blocked the check. On 2026-12-17 the US-citizen research (`data/us_citizen_research.csv`, 2,608 rows, merged by `scripts/import_research.py`) added 1,760 seeds and settled the status of 561 listed ones; rejected and not-remote employers are left out by curation. That re-check listed 1,780 of 2,329: 740 with a board, 944 careers page only, 96 blocked. On 2026-12-31 four employers and 53 startups (`data/startups.csv`, merged by `scripts/import_startups.py`) were added: 1,839 of 2,386 listed, 785 with a board, 958 careers page only, 96 blocked. Later that day The Agency Fund and 325 employers from a newer research file followed: 2,134 of 2,712 listed, 997 with a board, 1,036 careers page only, 101 blocked. On 2027-01-01 a second version of that file added 744 more: 2,797 of 3,456 listed, 1,334 with a board, 1,332 careers page only, 131 blocked. README.md (How many companies) has the current snapshot; the app and `/health` have the live counts.
 - **28 are unreachable** (HTTP 403 bot blocking, dead sites).
 - **Name guesses needed checking.** A matching name alone pointed at the wrong company several times, for example Ghost, Float, Calibre and Lightspeed. Those guesses were dropped, and every remaining name-only match was checked by reading the postings.
 - Hand-checked corrections live in [`data/job_board_overrides.json`](./data/job_board_overrides.json).
@@ -506,7 +506,7 @@ Storage and the key:
 ### 15.5 Sign-in: emailed code, owner only
 
 - Only the owner signs in. Visitors never need to.
-- The owner's email address is in the server's config file, not the database.
+- The owner's email address is in the server's config file, which decides who the owner is. Since accounts came (#95), the first sign-in also stores it in the table `users`; nobody else's address is stored.
 - Codes are sent through **Resend** (DigitalOcean blocks outgoing mail ports, and the owner already has Resend). The cyclebyte.dev domain needs Resend's SPF/DKIM records.
 - 6-digit code, valid 10 minutes, single use, stored only as a hash. Five wrong tries cancels it; asking again resends the code that still works, at most once a minute and twice per code.
 - Every address gets the same "check your inbox" reply, so the form never reveals which address is the admin.
@@ -547,14 +547,14 @@ Code and table descriptions: [`scanner/README.md`](./scanner/README.md). Measure
    - Tested here with systemd and ufw stubbed out: two runs of the setup script, the update script, the web server, status and a backup, as the service user. Not yet run on the droplet itself.
    - Owner steps: add the A record `borderless.cyclebyte.dev → 138.68.15.152`; run the script on the droplet; open `/health`.
 4. **Public API and Pulse on real data.** *Built 2026-12-15.* Read-only API; Pulse showing real companies, postings and history, with unknown values shown as unknown instead of simulated.
-   - API: `/api/pulse`, `/api/companies/:id`, `/api/postings`, `/api/postings/:id` (scanner/README.md). Served by `scanner/src/server.ts` with a strict Content-Security-Policy; the app is HTML, CSS and TypeScript in `web/` with self-hosted fonts; `scripts/build-web.ts` takes the types out, with no bundler.
+   - API: `/api/pulse`, `/api/companies/:id`, `/api/postings`, `/api/postings/:id` (scanner/README.md). Served by `scanner/src/server.ts` with a strict Content-Security-Policy; the app is HTML, CSS and TypeScript in `web/` with self-hosted fonts; `scripts/build-web.ts` takes the types out and joins the modules into a few files.
    - Pulse shows real data only: roles posted per month by department, the watchlist's open roles, daily new and closed roles, and the company × month matrix. Companies with only a careers page show hatched "unknown" cells, not zeros.
    - Dropped from the mockup until the data exists: forecasts and "likely to hire" (milestone 9), hiring consistency, financial health, growth, confirmed hires, and the combined score (its weights are still an open question, §17).
    - Limits of the first weeks: months before tracking began count only roles still open on the first scan; Workday dates are approximate within 30 days; Rippling, BambooHR and Pinpoint give no dates.
    - Watchlist, applied marks, notes and your stack stay in the browser (moved to IndexedDB in milestone 5).
 5. **Browser Claude layer.** *Built 2026-12-15.* Key storage and Content-Security-Policy, sync since last visit, code filters, Haiku worldwide check and careers-page reading, Sonnet fit scoring, cost estimate before large batches, IndexedDB storage with export/import.
-   - Your key: entered in ✦ Settings, kept in this browser's IndexedDB ("Remember on this device") or only for the tab ("This tab only"), sent only to `api.anthropic.com` by the official Anthropic SDK (vendored in `web/vendor/`, rebuilt with `npm run vendor:sdk` in `scanner/`). The page's Content-Security-Policy allows no other outside connection. The server never sees it.
-   - On each visit the app loads `/api/open` (every open role, compact), runs the free title filters, and plans the work: new or changed roles to label, labelled roles to score, careers pages whose text changed. Small runs start by themselves; a run over $0.25 or 300 roles asks first and shows the estimate, split by model. A run can be stopped.
+   - Your key: entered in ✦ Settings, kept in this browser's IndexedDB ("Remember on this device") or only for the tab ("This tab only"), sent only to `api.anthropic.com` by the official Anthropic SDK (vendored in `web/vendor/`, rebuilt with `npm run vendor:sdk` in `scanner/`). The page's Content-Security-Policy allows no other outside connection (since then also the other AI services a visitor can choose, §15.4). The server never sees it.
+   - On each visit the app loads `/api/open` (every open role, compact), runs the free title filters, and plans the work: new or changed roles to label, labelled roles to score, careers pages whose text changed. It shows the estimate, split by model, and asks first. Small runs (up to $0.25 and 300 roles, with a known price) start by themselves only if you turned that on in ✦ Settings (#376). A run can be stopped.
    - Claude Haiku 5.5 labels where each role can be done from (worldwide, regional, one country, office or hybrid, unclear) with a quote as evidence, and reads careers pages for roles. Claude Sonnet 5.5 scores fit 0–100 against your profile with strengths and gaps, with server-side refusal fallback on. Structured outputs and prompt caching on both; prompts tell Claude to ignore instructions inside job text.
    - Results are cached by posting and content hash (and profile hash for fit), so a role is paid for once until it or your profile changes. Spend is tracked by month in Settings.
    - ✦ Matches: scored roles by score (80+, 60+, all), new since last visit, mark applied, hide; each role opens its description and the evidence. Job rows in the company panel show the worldwide label and score.

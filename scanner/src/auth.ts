@@ -1,13 +1,14 @@
 // Owner sign-in with an emailed code (PROJECT.md §15.5, milestone 6).
 //
-// Only the owner signs in. Their address is ADMIN_EMAIL in the server's config file, never in
-// the database. Every address gets the same reply, so the form does not reveal which one is
+// Only the owner signs in. Who that is, ADMIN_EMAIL in the server's config file says. The first sign-in
+// also writes the address into the table users, which the sessions belong to (#395). Every address gets the same reply, so the form does not reveal which one is
 // the owner's. Codes: 6 digits, 10 minutes, single use, five wrong tries cancel it. Asking again
 // sends the code that still works, at most once a minute and twice in all, so nobody who knows the
 // address can use up the owner's codes or replace them (#275). A correct code starts a 30-day session in an HttpOnly, Secure,
 // SameSite=Strict cookie. Codes and session tokens are stored only as hashes.
 
 import crypto from 'node:crypto';
+import { background } from './background.ts';
 import type { Pool } from './types.ts';
 
 export const CODE_MINUTES = 10;
@@ -76,25 +77,29 @@ export function resendMailer({ apiKey = process.env.RESEND_API_KEY, from = proce
 /**
  * Counts requests per key in a sliding window, in memory. Keeps the auth endpoints from being hammered.
  * It never holds more than `maxKeys` keys: past that the one let through longest ago makes room, so a
- * flood of new addresses costs neither memory nor a pass over every key for each request (#309).
+ * flood of new addresses costs neither memory nor a pass over every key for each request (#309). Keys
+ * at their limit are kept apart with as much room of their own, so that flood cannot make them forgotten (#342).
  */
 export function rateLimiter({ limit, windowMs, maxKeys = 10_000 }: { limit: number; windowMs: number; maxKeys?: number }) {
-  const hits = new Map<string, number[]>(); // the order is by the last request let through: each one moves its key to the end
+  // The order in both is by the last request let through: each one moves its key to the end.
+  const hits = new Map<string, number[]>(), full = new Map<string, number[]>();
   let sweptAt = -Infinity;
   const check = (key: string, now = Date.now()): boolean => {
-    const list = (hits.get(key) ?? []).filter((t) => now - t < windowMs);
-    if (list.length >= limit) { hits.set(key, list); return false; }
+    const list = (full.get(key) ?? hits.get(key) ?? []).filter((t) => now - t < windowMs);
+    if (list.length >= limit) return false;
     list.push(now);
     hits.delete(key);
-    hits.set(key, list);
+    full.delete(key);
+    const into = list.length >= limit ? full : hits;
+    into.set(key, list);
     if (now - sweptAt >= 60_000) {
       sweptAt = now;
-      for (const [k, v] of hits) { if (now - v.at(-1)! < windowMs) break; hits.delete(k); }
+      for (const keys of [hits, full]) for (const [k, v] of keys) { if (now - v.at(-1)! < windowMs) break; keys.delete(k); }
     }
-    if (hits.size > maxKeys) hits.delete(hits.keys().next().value!);
+    if (into.size > maxKeys) into.delete(into.keys().next().value!);
     return true;
   };
-  check.size = () => hits.size;
+  check.size = () => hits.size + full.size;
   return check;
 }
 
@@ -110,6 +115,7 @@ export type Auth = ReturnType<typeof createAuth>;
 
 export function createAuth(db: Pool, { ownerEmail = process.env.ADMIN_EMAIL, mailer = resendMailer(), log = console.error }: AuthOptions = {}) {
   const owner = normalEmail(ownerEmail);
+  const mails = background();
   // Codes are worked out from their salt with a key only this process has, so one can be sent again
   // while the database keeps only its hash.
   const codeKey = crypto.randomBytes(32);
@@ -165,7 +171,7 @@ export function createAuth(db: Pool, { ownerEmail = process.env.ADMIN_EMAIL, mai
     } finally {
       client.release();
     }
-    const delivery = Promise.resolve().then(() => mailer({ to: owner, code } as { to: string; code: string })).catch((err) => log(`sign-in code not sent: ${err.message}`));
+    const delivery = mails.track(Promise.resolve().then(() => mailer({ to: owner, code } as { to: string; code: string })).catch((err) => log(`sign-in code not sent: ${err.message}`)));
     return { sent: true, delivery };
   }
 
@@ -241,12 +247,14 @@ export function createAuth(db: Pool, { ownerEmail = process.env.ADMIN_EMAIL, mai
   }
 
   const signOut = (token: string | null | undefined) => db.query('DELETE FROM sessions WHERE token_hash = $1', [sha256(String(token))]);
-  const signOutEverywhere = () => db.query('DELETE FROM sessions');
+  /** Ends all of one user's sessions, and no one else's (#343). Those from before accounts existed are the owner's. */
+  const signOutEverywhere = (userId: number | null) => db.query(
+    `DELETE FROM sessions WHERE user_id = $1 OR (user_id IS NULL AND EXISTS (SELECT 1 FROM users WHERE id = $1 AND role = 'owner'))`, [userId]);
   /** One user's own sessions, never anyone else's (#308). */
   async function listSessions(userId: number | null): Promise<SessionRow[]> {
     const { rows } = await db.query<SessionRow>('SELECT left(token_hash, 12) AS id, created_at, last_seen_at, expires_at, agent FROM sessions WHERE user_id = $1 AND expires_at > now() ORDER BY last_seen_at DESC', [userId]);
     return rows;
   }
 
-  return { configured: !!owner, requestCode, verifyCode, session, signOut, signOutEverywhere, listSessions };
+  return { configured: !!owner, requestCode, verifyCode, session, signOut, signOutEverywhere, listSessions, /** Resolves when no code is on its way (#379). */ idle: mails.idle };
 }

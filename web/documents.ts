@@ -15,6 +15,7 @@ import { h, fmtDay } from './dom.ts';
 import * as store from './store.ts';
 import { toast } from './issue.ts';
 import { redact } from './redact.ts';
+import { newId } from './browser-safe.ts';
 import type { Tracker } from './tracker.ts';
 import type { Doc, DocKind, JobRecord } from './types.ts';
 
@@ -108,14 +109,14 @@ export function createDocuments({ tracker, getKey = () => '', addSpend = () => {
   const listeners = new Set<() => void>();
   const dialog = h('dialog', { class: 'settings docs-dlg', 'aria-label': 'Résumés and cover letters' });
   const button = h('button', { class: 'sg sm', type: 'button', title: 'Your résumés and cover letters, kept in this browser only', onclick: () => open() }, '📄 Résumés & letters');
-  const load = () => (loaded ??= store.get('kv', 'documents').then((x) => { if (x && typeof x === 'object') D = x; }).catch(() => {}).then(() => { setTimeout(() => readStored().catch(() => {}), 1500); }));
+  const load = () => (loaded ??= store.get('kv', 'documents').then((x) => { if (x && typeof x === 'object') D = x; }).catch(() => {}).then(() => { setTimeout(() => { store.pruneFiles().catch(() => {}); readStored().catch(() => {}); }, 1500); }));
   const changed = () => { if (dialog.open) render(); for (const fn of listeners) fn(); };
-  // Read again before each write, so two tabs do not drop each other's documents.
-  async function write(fn: (all: Docs) => void) {
-    const now = await store.get('kv', 'documents').catch(() => null);
-    if (now && typeof now === 'object') D = now;
-    fn(D);
-    await store.put('kv', 'documents', D);
+  // The list is read and written in one go, so two tabs do not drop each other's documents, and a
+  // file goes with its entry or not at all (#381). A write that fails changes nothing here either.
+  async function write(fn: (all: Docs) => void, files?: Parameters<typeof store.update<'kv', 'documents'>>[3]) {
+    let next = D;
+    await store.update('kv', 'documents', (now) => { next = now && typeof now === 'object' ? now : { ...D }; fn(next); return next; }, files);
+    D = next;
   }
   const list = (kind?: DocKind) => Object.values(D).filter((d) => !kind || d.kind === kind).sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
 
@@ -146,9 +147,8 @@ export function createDocuments({ tracker, getKey = () => '', addSpend = () => {
     // The same file again is the same document (#295).
     for (const d of Object.values(D)) if (d.kind === kind && !d.forJob && !extra.forJob && d.size === file.size && d.name === file.name.slice(0, 160) && (await store.get('kv', fileKey(d.id)).catch(() => null))?.data === data) return d;
     const { text, noText } = await words(file.name, buf);
-    const id = crypto.randomUUID(), at = new Date().toISOString(), type = file.type || 'application/octet-stream';
-    await store.put('kv', fileKey(id), { type, data });
-    await write((all) => { all[id] = { id, name: file.name.slice(0, 160), kind, type, size: file.size, text, textFrom: text ? 'file' : null, ...(noText ? { noText } : {}), addedAt: at, updatedAt: at, ...extra }; });
+    const id = newId(), at = new Date().toISOString(), type = file.type || 'application/octet-stream';
+    await write((all) => { all[id] = { id, name: file.name.slice(0, 160), kind, type, size: file.size, text, textFrom: text ? 'file' : null, ...(noText ? { noText } : {}), addedAt: at, updatedAt: at, ...extra }; }, { put: [[fileKey(id), { type, data }]] });
     changed();
     return D[id];
   }
@@ -156,7 +156,7 @@ export function createDocuments({ tracker, getKey = () => '', addSpend = () => {
   async function saveText({ id = null, name, kind = 'resume', text }: { id?: string | null; name: string; kind?: DocKind; text: string }): Promise<Doc> {
     await load();
     if (!id && Object.keys(D).length >= MAX_DOCS) throw new Error(`You have ${MAX_DOCS} documents, the most kept here. Remove one first.`);
-    const at = new Date().toISOString(), key = id ?? crypto.randomUUID();
+    const at = new Date().toISOString(), key = id ?? newId();
     await write((all) => { all[key] = { id: key, type: 'text/plain', size: 0, addedAt: at, ...(all[key] as Partial<Doc>), name: String(name).slice(0, 160), kind, text: tidy(text), textFrom: 'you', updatedAt: at }; });
     changed();
     return D[key];
@@ -167,8 +167,7 @@ export function createDocuments({ tracker, getKey = () => '', addSpend = () => {
     if (!D[id]) throw new Error('It is not here any more.');
     const f = await import('./resume-file.ts');
     const file = letter ? f.letterDocx(letter) : f.resumeDocx(resume!), text = tidy(letter ? f.letterText(letter) : f.resumeText(resume!));
-    await store.put('kv', fileKey(id), { type: f.DOCX, data: toBase64(file.buffer) });
-    await write((all) => { if (all[id]) Object.assign(all[id], letter ? { letter } : { resume }, { text, size: file.length, score: null, edited: true, updatedAt: new Date().toISOString() }); });
+    await write((all) => { if (all[id]) Object.assign(all[id], letter ? { letter } : { resume }, { text, size: file.length, score: null, edited: true, updatedAt: new Date().toISOString() }); }, { put: [[fileKey(id), { type: f.DOCX, data: toBase64(file.buffer) }]] });
     changed();
     return D[id];
   }
@@ -183,8 +182,7 @@ export function createDocuments({ tracker, getKey = () => '', addSpend = () => {
   }
   const setUse = (id: string, on: boolean) => patch(id, { off: on ? undefined : true });
   async function remove(id: string) {
-    await write((all) => { delete all[id]; });
-    await store.del('kv', fileKey(id));
+    await write((all) => { delete all[id]; }, { del: [fileKey(id)] });
     tracker.forgetDoc(id);
     changed();
   }

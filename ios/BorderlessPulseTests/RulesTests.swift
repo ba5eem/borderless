@@ -139,13 +139,4 @@ final class RulesTests: XCTestCase {
         XCTAssertEqual(Rules.reach(location: "Remote", workplace: nil, limit: "Worldwide except Philippines", Make.profile(livesIn: "Philippines")), .elsewhere)
         XCTAssertEqual(Rules.reach(location: "Remote", workplace: nil, limit: "Worldwide except Philippines", Make.profile(livesIn: "Germany")), .worldwide)
     }
-
-    // MARK: evidence
-
-    func testEvidenceScore() {
-        XCTAssertEqual(Rules.evidenceScore(Make.company("a", extra: ["status": "source_verified_worldwide", "conf": "medium"])), 70)
-        XCTAssertEqual(Rules.evidenceScore(Make.company("b", extra: ["status": "source_verified_worldwide"])), 50)
-        XCTAssertEqual(Rules.evidenceScore(Make.company("c", extra: ["status": "requires_verification"])), 20)
-        XCTAssertEqual(Rules.evidenceScore(Make.company("d", extra: ["status": "likely_region_restricted"])), 10)
-    }
 }

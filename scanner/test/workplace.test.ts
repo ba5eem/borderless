@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { workplaceFrom } from '../src/ats/index.ts';
 import { workplaceOf, isRemoteRole } from '../../web/jobui.ts';
-import { passesCodeFilter, DEFAULT_PROFILE } from '../../web/filters.ts';
+import { passesCodeFilter, textLabel, DEFAULT_PROFILE } from '../../web/filters.ts';
 
 test('a board field that mentions hybrid is hybrid, even next to remote', () => {
   assert.equal(workplaceFrom('Hybrid'), 'hybrid');
@@ -64,4 +64,12 @@ test('placeholder location parts are dropped (#174)', () => {
   assert.equal(cleanLocation('Berlin, Germany'), 'Berlin, Germany');
   assert.equal(cleanLocation(null), '');
   assert.equal(cleanLocation('London | Remote'), 'London | Remote');
+});
+
+test('in-person wording in the location is office work in every filter (#372)', () => {
+  for (const location of ['Austin, TX (in-person)', 'In person, Berlin']) {
+    assert.equal(workplaceOf({ workplace: null, location }), 'onsite');
+    assert.equal(passesCodeFilter({ title: 'Engineer', location, workplace: null }, DEFAULT_PROFILE), false);
+    assert.equal(textLabel({ location, workplace: null }).scope, 'onsite_or_hybrid');
+  }
 });

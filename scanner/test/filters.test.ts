@@ -106,6 +106,10 @@ test('no country set rules nothing out by place; a country brings its regions (#
   assert.equal(eligibility(L('regional', ['APAC']), ph), 'yes');
   assert.equal(eligibility(L('regional', ['Europe']), ph), 'no');
   assert.equal(limitFits({ scope: 'country', where: 'United States' } as any, ph), 'no');
+  // Whole words only: India is not in Indiana (#373).
+  const india = { ...DEFAULT_PROFILE, livesIn: 'India' };
+  assert.equal(limitFits({ scope: 'country', where: 'Indiana, United States' } as any, india), 'no');
+  assert.equal(limitFits({ scope: 'country', where: 'India or Nepal' } as any, india), 'yes');
   // A US citizen abroad: US-only roles are a maybe, not a yes.
   assert.equal(limitFits({ scope: 'country', where: 'United States' } as any, { ...ph, where: { us: true } }), 'maybe');
   assert.equal(eligibility(L('single_country', ['United States']), { ...ph, where: { us: true } }), 'maybe');

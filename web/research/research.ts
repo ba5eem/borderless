@@ -22,6 +22,7 @@
 import { h, usd, fmtDay, num } from '../dom.ts';
 import * as store from '../store.ts';
 import * as vault from '../vault.ts';
+import { canSeal, device, newId, tab } from '../browser-safe.ts';
 import { makeClient, describeError, HAIKU, SONNET, OPUS, cost, jsonOut } from '../claude.ts';
 import { jobFacts } from '../facts.ts';
 import { CATEGORIES } from '../categories.ts';
@@ -289,6 +290,19 @@ const LEGACY = 'hiringcafe';
 const LEGACY_SEEN = 'hiringcafeSeen';
 const LOCK = 'borderless.researchLock';
 const LOCK_MS = 15 * 60_000;
+
+/**
+ * Says to the other tabs that this one is running. → the lock's own mark, or null when another tab holds
+ * it. Only that mark opens it again, so a run that went ahead without the lock leaves it be (#381).
+ */
+export function holdLock(now = Date.now()): string | null {
+  const since = parseInt(device.get(LOCK) ?? '', 10);
+  if (since && now - since < LOCK_MS) return null;
+  const mark = `${now}:${newId()}`;
+  device.set(LOCK, mark);
+  return mark;
+}
+export const releaseLock = (mark: string | null): void => { if (mark && device.get(LOCK) === mark) device.del(LOCK); };
 const EVERY: Record<string, number> = { '1h': 3600e3, '6h': 6 * 3600e3, '24h': 24 * 3600e3 };
 const DEFAULTS: ResearchSettings = { on: false, every: '6h', dailyCap: 0.25, model: HAIKU, modes: { worldwide: true, us: false, unverified: false }, addCompanies: true, last: null, lastResult: null, spent: {} };
 const CAT_LABEL: Record<string, string> = Object.fromEntries(CATEGORIES.map((c) => [c.key, c.label]));
@@ -358,14 +372,10 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
     catch (err) { loadErr = (err as StatusError).status === 403 || (err as StatusError).status === 401 ? (visitor ? 'This is closed at the moment.' : 'This is not open to this session. Sign in again.') : (err as Error).message; }
   }
 
-  function holdLock() {
-    const now = Date.now();
-    const cur = Number(localStorage.getItem(LOCK) || 0);
-    if (cur && now - cur < LOCK_MS) return false;
-    localStorage.setItem(LOCK, String(now));
-    return true;
-  }
-  const releaseLock = () => localStorage.removeItem(LOCK);
+  // A provider's token: sealed for this device, or for this tab where it cannot be sealed (#355).
+  const tokenSlot = (id: string) => `borderless.researchToken.${id}`;
+  const hasToken = (id: string) => !!(tab.get(tokenSlot(id)) || tokens[id]);
+  const openToken = async (id: string) => tab.get(tokenSlot(id)) || (tokens[id] ? await vault.unseal(tokens[id]) : '');
 
   // ---------- running ----------
   /** Asks the server to give a ticket back: never started, so a skip, not a failure (#164). */
@@ -379,16 +389,17 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
     // Before any ticket: automatic runs stop at the daily limit; a manual run that could pass it
     // asks first, and runs over it only when you choose to (#165).
     const base = spentToday(R.spent[today()], providers);
-    const pl = plan(providers, { model: R.model, only, hasToken: (id) => !!tokens[id] });
+    const pl = plan(providers, { model: R.model, only, hasToken });
     const pre = mayDispatch({ manual, override, cap: R.dailyCap, spent: base, est: manual ? { low: pl.low, high: pl.high } : { low: 0, high: 0 } });
     if (pre && !manual) { note = `Daily limit of ${usd(R.dailyCap)} reached; automatic runs start again tomorrow.`; render(); return; }
     if (pre && pl.run.length) { ask = { only, high: pl.high, low: pl.low, spent: base, reason: base >= R.dailyCap ? pre.reason : `This run could pass your daily limit of ${usd(R.dailyCap)}` }; preview = false; note = ''; render(); return; }
-    if (!holdLock() && !manual) return;
+    const lock = holdLock();
+    if (!lock && !manual) return;
     ask = null;
     running = true; cancel = false; note = 'Getting run tickets…'; render(); button.classList.add('busy');
     const totals: RunTotals = { found: 0, kept: 0, fresh: 0, usd: 0, drops: {}, providers: [], errors: [] };
     const pending = new Map<string, RunTicket>(); // runId → ticket not yet started: given back if the run ends early
-    const startKeys = { ...tokens };
+    const startKeys = { ...tokens }, startTab = new Map(providers.map((p) => [p.id, tab.get(tokenSlot(p.id))]));
     const spentNow = () => base + totals.usd;
     try {
       const { tickets, skipped } = await api<RunTickets>('POST', '/api/research/runs', { providers: only ?? [] });
@@ -411,12 +422,12 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
         if (!manual && !R.on) { await skip('automatic runs turned off'); continue; }
         // Credentials changed since the run began: nothing pending may use them (#165).
         if (getKey() !== key) { totals.errors.push('Your Claude key changed or was removed, so the run stopped.'); break; }
-        if (tokens[t.id] !== startKeys[t.id]) { await skip('token changed', 'its token changed during the run; run it again'); continue; }
+        if (tokens[t.id] !== startKeys[t.id] || tab.get(tokenSlot(t.id)) !== (startTab.get(t.id) ?? null)) { await skip('token changed', 'its token changed during the run; run it again'); continue; }
         const p = providers.find((x) => x.id === t.id) ?? { preset: t.id, stats: null };
         const gate = mayDispatch({ manual, override, cap: R.dailyCap, spent: spentNow(), est: estimate(p, R.model) });
         if (gate) { await skip('daily $ limit', gate.reason); continue; }
         let token = '';
-        try { token = tokens[t.id] ? await vault.unseal(tokens[t.id]) : ''; } catch { token = ''; }
+        try { token = await openToken(t.id); } catch { token = ''; }
         if (t.authKind === 'bearer' && !token) { await skip('no token', 'needs a token; add it in its settings'); continue; }
         // From here the provider is contacted and the attempt counts (#164).
         try { await api('POST', `/api/research/runs/${t.runId}/start`, {}); } catch (err) { pending.delete(t.runId); step(t.id, { state: 'skipped', note: (err as Error).message }); totals.errors.push(`${t.name}: ${(err as Error).message}`); continue; }
@@ -504,12 +515,12 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
       note = summary(totals) + (cancel ? ' Stopped before the remaining providers; they were not contacted or charged a run.' : '');
       await Promise.all([save(), store.put('kv', SEEN_KEY, [...seen].slice(-SEEN_MAX))]);
     } catch (err) {
-      note = (err as StatusError).status ? (err as Error).message : (await describeError(err)).text;
+      note = redact((err as StatusError).status ? (err as Error).message : (await describeError(err)).text, [key]);
     } finally {
       // Tickets never started go back, so their slots stay free for a real attempt (#164).
       await Promise.all([...pending.values()].map((t) => release(t, stopped ? 'signed out' : cancel ? 'stopped' : 'run ended early')));
       for (const x of progress) if (x.state === 'waiting' || x.state === 'searching') Object.assign(x, { state: 'skipped', note: 'not contacted' });
-      running = false; cancel = false; releaseLock(); button.classList.remove('busy');
+      running = false; cancel = false; releaseLock(lock); button.classList.remove('busy');
       await Promise.all([loadProviders(), loadRuns()]); render();
     }
   }
@@ -557,9 +568,11 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
     await loadProviders(); render();
   }
   async function setToken(id: string, value: string) {
-    if (value) tokens[id] = await vault.seal(value); else delete tokens[id];
+    let why = '';
+    delete tokens[id];
+    if (value) { const kept = await vault.keepSecret(tokenSlot(id), value, true); if (kept.sealed) tokens[id] = kept.sealed; why = kept.why; } else tab.del(tokenSlot(id));
     await saveTokens();
-    note = (value ? 'Token saved in this browser, encrypted. It is sent only to Anthropic with your research requests.' : 'Token removed.')
+    note = (value ? `${why || 'Token saved in this browser, encrypted.'} It is sent only to Anthropic with your research requests.` : 'Token removed.')
       + (running ? ' A run under way will not use the old one for this provider.' : ''); render();
   }
 
@@ -597,7 +610,7 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
 
   function detailView(p: Provider) {
     const terms = h('textarea', { class: 'inp', rows: '3', 'aria-label': 'Searches, one per line', value: p.searchTerms.join('\n'), placeholder: defaultSearches(profile()).join('\n') });
-    const tokenIn = h('input', { class: 'inp', type: 'password', autocomplete: 'off', placeholder: tokens[p.id] ? 'saved (encrypted) · paste to replace' : QUERY_KEY[p.id] ? 'optional key' : 'token' });
+    const tokenIn = h('input', { class: 'inp', type: 'password', autocomplete: 'off', placeholder: tokens[p.id] ? 'saved (encrypted) · paste to replace' : hasToken(p.id) ? 'kept for this tab · paste to replace' : QUERY_KEY[p.id] ? 'optional key' : 'token' });
     // A visitor picks among the reviewed tools; the owner's list comes from the last check.
     const tools: ProviderTool[] | null = visitor ? p.reviewedTools!.map((name) => ({ name, readOnly: true })) : p.tools;
     const allowed = new Set(p.allowedTools);
@@ -624,8 +637,8 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
       h('button', { class: 'sg', type: 'button', onclick: () => update(p.id, { searchTerms: terms.value.split('\n') }, 'Searches saved.') }, 'Save searches'),
       p.authKind === 'bearer' || QUERY_KEY[p.id]
         ? h('label', { class: 'fld' }, h('span', { class: 'lbl' }, QUERY_KEY[p.id] ? 'Your own key for this provider (optional; gives you your own rate limit)' : 'Token'),
-          h('div', { class: 'row' }, tokenIn, h('button', { class: 'sg', type: 'button', onclick: () => setToken(p.id, tokenIn.value.trim()) }, 'Save'), tokens[p.id] ? h('button', { class: 'sg', type: 'button', onclick: () => setToken(p.id, '') }, 'Remove') : null),
-          h('span', { class: 'mut hint' }, 'Kept in this browser only, encrypted, and never sent to the Borderless server. Each research request passes it to Anthropic, which uses it to call this server.'))
+          h('div', { class: 'row' }, tokenIn, h('button', { class: 'sg', type: 'button', onclick: () => setToken(p.id, tokenIn.value.trim()) }, 'Save'), hasToken(p.id) ? h('button', { class: 'sg', type: 'button', onclick: () => setToken(p.id, '') }, 'Remove') : null),
+          h('span', { class: 'mut hint' }, canSeal() ? 'Kept in this browser only, encrypted, and never sent to the Borderless server. Each research request passes it to Anthropic, which uses it to call this server.' : vault.NO_HTTPS))
         : null,
       visitor ? null : [h('h4', { class: 'h' }, 'Compatibility'), compatChecks(p)],
       h('h4', { class: 'h' }, 'Recent runs'),
@@ -634,7 +647,7 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
       visitor ? null : h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: p.readOnlyOnly, onchange: (e: ChangeOf<HTMLInputElement>) => update(p.id, { readOnlyOnly: e.target.checked }) }), ' Read-only tools only'),
       h('p', { class: 'mut hint' }, 'Tools that can apply, save, change a profile or spend money are never allowed, whatever this says.', p.reviewedTools ? ' For this provider only its reviewed job-search tools can be turned on.' : ''),
       h('div', { class: 'tools' }, toolRows),
-      p.preset ? null : h('button', { class: 'sg reset-btn', type: 'button', onclick: () => { if (confirm(`Remove ${p.name}? Its settings and run history go.`)) { detail = null; delete tokens[p.id]; saveTokens(); act(() => api('POST', `/api/research/providers/${p.id}/remove`, {}), 'Removed.'); } } }, 'Remove this server'));
+      p.preset ? null : h('button', { class: 'sg reset-btn', type: 'button', onclick: () => { if (confirm(`Remove ${p.name}? Its settings and run history go.`)) { detail = null; delete tokens[p.id]; tab.del(tokenSlot(p.id)); saveTokens(); act(() => api('POST', `/api/research/providers/${p.id}/remove`, {}), 'Removed.'); } } }, 'Remove this server'));
   }
 
   function addForm() {
@@ -686,7 +699,7 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
             lr ? ` · ${lr.found} found, ${lr.kept} kept, ${lr.fresh} new` : '')),
         ask ? overrideBox(ask, R.dailyCap, { onRun: () => { const o = ask!.only; ask = null; run({ manual: true, only: o, override: true }); }, onCancel: () => { ask = null; note = 'Not run.'; render(); } }) : null,
         preview && !running ? previewSection({
-          pl: plan(providers, { model: R.model, hasToken: (id) => !!tokens[id] }), model: R.model, modelName: MODELS.find(([m]) => m === R.model)?.[1].split(':')[0],
+          pl: plan(providers, { model: R.model, hasToken }), model: R.model, modelName: MODELS.find(([m]) => m === R.model)?.[1].split(':')[0],
           base: spentToday(R.spent[today()], providers), cap: R.dailyCap, next: nextRun(R, EVERY[R.every]),
           searchesFor: (p) => (p.searchTerms.length ? p.searchTerms : defaultSearches(profile())), livesIn: seekerCountry(profile()),
           onRun: () => { preview = false; run({ manual: true }); }, onClose: () => { preview = false; render(); },

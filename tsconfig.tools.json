@@ -4,7 +4,7 @@
     "allowJs": true,
     "lib": ["esnext", "dom", "dom.iterable", "dom.asynciterable"],
     "types": ["node"],
-    "paths": { "@anthropic-ai/sdk": ["./scanner/node_modules/@anthropic-ai/sdk"], "typescript": ["./scanner/node_modules/typescript"] }
+    "paths": { "@anthropic-ai/sdk": ["./scanner/node_modules/@anthropic-ai/sdk"], "esbuild": ["./scanner/node_modules/esbuild"], "typescript": ["./scanner/node_modules/typescript"] }
   },
   "include": ["scanner/test", "scanner/browser", "scanner/evals", "scanner/loop", "scanner/verify", "scanner/vendor-sdk.ts", "scripts", ".github/scripts", "ios/scripts"]
 }

@@ -5,7 +5,7 @@ set -e
 # password: only the user the jobs run as may read it, from the moment it exists.
 umask 077
 rm -f /etc/borderless.env
-export -p | grep -E ' (DATABASE_URL|SCAN_TZ|TZ|JOB_BOARDS_FILE|COMPANY_LINKS_FILE|NODE_ENV|SCANNER_USER_AGENT)=' > /etc/borderless.env
+export -p | grep -E ' (DATABASE_URL|PGPASSWORD|SCAN_TZ|TZ|JOB_BOARDS_FILE|COMPANY_LINKS_FILE|NODE_ENV|SCANNER_USER_AGENT|KEEP_RAW_DAYS|KEEP_PAGE_TEXT_DAYS)=' > /etc/borderless.env
 chown node /etc/borderless.env
 rm -f /etc/crontabs/root
 cp /app/deploy/docker/crontab /etc/crontabs/node

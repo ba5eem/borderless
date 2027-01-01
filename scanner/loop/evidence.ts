@@ -52,7 +52,8 @@ export function investigation(company: SeedCompany, source: Source = live, { max
   async function readPage(url: string): Promise<ReadPage | Failure> {
     let u;
     try { u = new URL(url); } catch { return { error: 'not a URL' }; }
-    const seen = pages.some((p) => p.links.some((l) => hostOf(l) === hostOf(u.href)));
+    // Only from the company's own pages: what a stranger's page links to is not the company's word (#392).
+    const seen = pages.some((p) => isOwn(company, p.finalUrl) && p.links.some((l) => hostOf(l) === hostOf(u.href)));
     if (!isOwn(company, u.href) && u.href !== company.careers?.careers_url && !seen) return { error: 'refused: only the company\'s own site and sites its pages link to' };
     try { const p = await source.page(u.href); pages.push(p); return p; } catch (err) { const e = { url: u.href, error: String((err as Error).message).slice(0, 200) }; failed.push(e); return e; }
   }

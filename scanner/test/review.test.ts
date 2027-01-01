@@ -16,7 +16,7 @@ import { createServer } from '../src/server.ts';
 import { createAuth, rateLimiter } from '../src/auth.ts';
 import { createAdmin, type Admin } from '../src/admin.ts';
 import { failureCause, candidateState, evidenceProblem } from '../src/review.ts';
-import type { JobBoards, Pool, SeedCompany } from '../src/types.ts';
+import type { BoardOverride, JobBoards, Pool, SeedCompany } from '../src/types.ts';
 
 // ---------- unit ----------
 
@@ -52,7 +52,7 @@ test('approved research finds follow curation; owner additions and unreviewed im
   assert.equal(exclusionReason({ id: 'm', added_by_owner: '2026-12-01' } as SeedCompany, none), null, 'added by hand');
   assert.equal(exclusionReason({ id: 'old', added_by_owner: '2026-11-01', added_via: 'research' } as SeedCompany, none), null, 'imported before review: kept until reviewed');
   assert.match(exclusionReason({ id: 'r', added_by_owner: '2026-12-01', added_via: 'research', research_review: { decision: 'approved' } } as SeedCompany, none)!, /No job board/);
-  assert.deepEqual(exclusions([{ id: 'r', added_by_owner: 'x', added_via: 'research', research_review: {} } as SeedCompany], { r: { ...none, boards: [{ platform: 'lever', token: 'r' }] } }), {});
+  assert.deepEqual({ ...exclusions([{ id: 'r', added_by_owner: 'x', added_via: 'research', research_review: {} } as SeedCompany], { r: { ...none, boards: [{ platform: 'lever', token: 'r' }] } }) }, {});
 });
 
 // ---------- against a throwaway database ----------
@@ -301,4 +301,67 @@ test('two additions of one company at once add it once; an approval that cannot 
   assert.equal((await db.query(`SELECT 1 FROM company_edits WHERE company_id = 'undone'`)).rowCount, 0);
   assert.deepEqual((await db.query(`SELECT status, company_id, reason FROM employer_candidates WHERE id = 'undone'`)).rows[0], { status: 'pending', company_id: null, reason: null });
   assert.equal((await admin.review.approve('undone')).companyId, 'undone', 'and it can be approved again');
+});
+
+test('a re-check by the owner looks past a board ruled out by hand (#391)', { skip }, async () => {
+  const bad = { platform: 'greenhouse', token: 'not-theirs', foundVia: 'homepage', evidence: null, jobs: 9 }, good = { platform: 'lever', token: 'theirs', foundVia: 'homepage', evidence: null, jobs: 2 };
+  const told: unknown[] = [];
+  // Like discoverCompany, it stops at the first board with openings that was not ruled out.
+  const discover = async (_c: SeedCompany, o: BoardOverride | null) => {
+    told.push(o);
+    const out = new Set([...(o?.remove ?? []), ...(o?.reject ?? [])]);
+    return { boards: [[bad, good].find((b) => !out.has(`${b.platform}:${b.token}`))!], page: null, guesses: [], errors: [] };
+  };
+  const overrides = { beta: { remove: ['greenhouse:not-theirs'] }, 'far-co': { reject: ['greenhouse:not-theirs'] } };
+  const a = createAdmin(db, { seed: () => seed, jobBoards: () => jobBoards, overrides: () => overrides, sync: syncFn, discover, log: () => {}, scan: async () => ({}) });
+  const boards = async (id: string) => (await db.query(`SELECT discovery->'boards' AS b FROM company_edits WHERE company_id = $1`, [id])).rows[0].b.map((b: any) => b.token);
+  await (await a.recheck('beta')).done;
+  assert.deepEqual(await boards('beta'), ['theirs']);
+  const far = await a.queueCandidate({ name: 'Far Co', website: 'https://far.test' }) as { done?: Promise<string> };
+  assert.equal(await far.done, 'confirmed');
+  assert.equal((await db.query(`SELECT discovery->'boards'->0->>'token' AS t FROM employer_candidates WHERE id = 'far-co'`)).rows[0].t, 'theirs');
+  await (await a.recheck('acme')).done;
+  assert.deepEqual([told.at(-1), await boards('acme')], [null, ['not-theirs']], 'without a correction nothing changes');
+});
+
+test('a check cut off by a restart is made again; one that is running is left alone (#379)', { skip }, async () => {
+  const at = (when: string | null) => db.query(`UPDATE employer_candidates SET next_check_at = ${when ?? 'NULL'} WHERE id = 'slow-co'`);
+  const state = async () => (await db.query(`SELECT check_state AS s, checks FROM employer_candidates WHERE id = 'slow-co'`)).rows[0];
+  const page = { boards: [], page: { url: 'https://slow.test/careers', finalUrl: 'https://slow.test/careers' }, guesses: [], errors: [] };
+  let finish = () => {};
+  const held = new Promise<void>((r) => { finish = r; });
+  const options = { seed: () => seed, jobBoards: () => jobBoards, sync: syncFn, log: () => {}, scan: async () => ({}) };
+  // Two servers side by side, as in a deploy.
+  let calls = 0;
+  const old = createAdmin(db, { ...options, discover: async () => { await held; return page; } });
+  const fresh = createAdmin(db, { ...options, discover: async () => { calls++; return page; } });
+  const first = await old.queueCandidate({ name: 'Slow Co', website: 'https://slow.test' }) as { done?: Promise<string> };
+  while ((await state()).s !== 'checking') await new Promise((r) => setTimeout(r, 5));
+
+  await db.query(`UPDATE employer_candidates SET next_check_at = now() + interval '9 days' WHERE id <> 'slow-co'`);
+  assert.deepEqual(await fresh.review.retryDue(), { checked: 0, confirmed: 0 });
+  await assert.rejects(fresh.review.recheckCandidate('slow-co'), /Already checking/);
+  assert.equal(calls, 0, 'the other server is still at it');
+
+  // Its time is long over: the server that made the check is gone.
+  await at(`now() - interval '1 minute'`);
+  assert.deepEqual(await fresh.review.retryDue(), { checked: 1, confirmed: 1 });
+  assert.deepEqual(await state(), { s: 'confirmed', checks: 1 });
+  finish(); await first.done;
+  assert.deepEqual(await state(), { s: 'confirmed', checks: 1 }, 'an answer that comes too late changes nothing');
+  // One left behind by a version that did not write the time.
+  await db.query(`UPDATE employer_candidates SET check_state = 'checking' WHERE id = 'slow-co'`); await at(null);
+  assert.deepEqual(await fresh.review.retryDue(), { checked: 1, confirmed: 1 });
+});
+
+test('the finished checks kept for the admin page are limited (#347)', { skip }, async () => {
+  let open = () => {};
+  const gate = new Promise<void>((ok) => { open = ok; }); // both checks run until it opens
+  const a = createAdmin(db, { seed: () => seed, jobBoards: () => jobBoards, maxChecks: 1, sync: async () => {}, log: () => {}, scan: async () => ({}), discover: async () => { await gate; return { boards: [], page: null, guesses: [], errors: [] }; } });
+  const one = await a.recheck('acme'), two = await a.recheck('beta');
+  assert.deepEqual(Object.keys((await a.overview()).checks), ['acme', 'beta'], 'a running one is never dropped');
+  open();
+  await one.done; await two.done;
+  await (await a.recheck('acme')).done;
+  assert.deepEqual(Object.keys((await a.overview()).checks), ['acme']);
 });

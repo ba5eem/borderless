@@ -30,12 +30,12 @@ struct Tag: View {
     }
 }
 
-/// Filled = source-verified (brighter for medium confidence), hollow = unproven, orange = region-restricted.
+/// Filled = source-verified (brighter for high and medium confidence), hollow = unproven, orange = region-restricted.
 struct Glyph: View {
     let c: Company
     var body: some View {
         let reg = c.status == "likely_region_restricted", src = c.status == "source_verified_worldwide"
-        Circle().fill(reg ? T.orange : src ? (c.conf == "medium" ? T.blue : T.blue2) : .clear)
+        Circle().fill(reg ? T.orange : src ? (c.conf == "high" || c.conf == "medium" ? T.blue : T.blue2) : .clear)
             .overlay(Circle().strokeBorder(reg ? T.orange : src ? T.blue : T.mut2, lineWidth: 1.5))
             .frame(width: 9, height: 9)
             .accessibilityLabel(statusLabel(c.status))
@@ -50,9 +50,9 @@ struct StartupMark: View {
 }
 func statusLabel(_ s: String) -> String {
     switch s {
-    case "source_verified_worldwide": return "Source-verified worldwide"
-    case "likely_region_restricted": return "Likely region-restricted"
-    default: return "Requires verification"
+    case "source_verified_worldwide": return "Says it hires worldwide"
+    case "likely_region_restricted": return "Hires in some regions only"
+    default: return "Worldwide hiring not confirmed"
     }
 }
 func statusTiny(_ s: String) -> String {
@@ -92,6 +92,21 @@ struct RolesPending: View {
         } else {
             HStack(spacing: 8) { ProgressView().tint(T.blue); Text("Loading roles…").font(T.mono(12)).foregroundStyle(T.mut) }
         }
+    }
+}
+
+/// In place of a company's detail: still loading, or not loaded and a way to try again (#384).
+struct DetailPending: View {
+    @Environment(AppStore.self) private var store
+    let ids: [String]
+    var what = "this company’s details"
+    var body: some View {
+        if ids.contains(where: store.detailFailed.contains) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Could not load \(what).").font(T.sans(13)).foregroundStyle(T.fg2)
+                Button("Try again") { Task { await store.details(ids) } }.font(T.sans(14, .medium)).foregroundStyle(T.blue)
+            }
+        } else { Text("Loading…").font(T.mono(12)).foregroundStyle(T.mut) }
     }
 }
 
@@ -237,10 +252,10 @@ struct FilterBlock: View {
 struct StatusChips: View {
     @Environment(AppStore.self) private var store
     var body: some View {
-        let n = { (k: String) in store.companies.filter { $0.status == k }.count }
+        let pool = store.pool, n = { (k: String) in pool.filter { $0.status == k }.count }
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
-                Chip(text: "All", count: store.companies.count, on: store.filters.status == "all") { store.filters.status = "all" }
+                Chip(text: "All", count: pool.count, on: store.filters.status == "all") { store.filters.status = "all" }
                 ForEach(["source_verified_worldwide", "requires_verification", "likely_region_restricted"], id: \.self) { k in
                     Chip(text: statusTiny(k), count: n(k), on: store.filters.status == k,
                          lead: AnyView(Circle().fill(k == "source_verified_worldwide" ? T.blue2 : k == "likely_region_restricted" ? T.orange : .clear)
@@ -269,8 +284,9 @@ struct FilterPanel: View {
                 Picker2(label: "Company size", value: $store.filters.size, options: [("all", "Any size")] + Rules.sizes.map { ($0, $0) })
                 Picker2(label: "Remote model", value: $store.filters.remote, options: [("all", "Any remote model"), ("remote", "Fully remote or remote-first"), ("remote_friendly", "Remote-friendly"), ("unknown", "Model not stated")])
             }
-            HStack(spacing: 6) {
+            FlowRow(spacing: 6) {
                 Chip(text: "Startups", on: store.filters.startup, small: true) { store.filters.startup.toggle() }
+                Chip(text: "US citizens abroad", on: store.filters.abroad, small: true) { store.filters.abroad.toggle() }
                 Chip(text: "ATS warning", on: store.filters.warn, small: true) { store.filters.warn.toggle() }
             }
             HStack(spacing: 6) {
@@ -311,9 +327,10 @@ struct FilterNote: View {
     var body: some View {
         let f = store.filters
         if f.activeCount > 0 {
-            let parts = [f.q.isEmpty ? nil : "“\(f.q)”", f.status == "all" ? nil : statusTiny(f.status), f.cat == "all" ? nil : Categories.label[f.cat],
+            let all: [String?] = [f.q.isEmpty ? nil : "“\(f.q)”", f.status == "all" ? nil : statusTiny(f.status), f.cat == "all" ? nil : Categories.label[f.cat],
                          f.tech == "all" ? nil : f.tech, f.size == "all" ? nil : "\(f.size) staff", f.remote == "all" ? nil : f.remote.replacingOccurrences(of: "_", with: " "),
-                         f.watch ? "Watchlist" : nil, f.warn ? "ATS warning" : nil, f.hiring ? "Hiring now" : nil, f.startup ? "Startups" : nil].compactMap { $0 }
+                         f.watch ? "Watchlist" : nil, f.warn ? "ATS warning" : nil, !f.hiring ? "also with nothing open" : nil, f.abroad ? "US citizens abroad" : nil, f.startup ? "Startups" : nil]
+            let parts = all.compactMap { $0 }
             HStack(spacing: 8) {
                 (Text("\(store.filtered.count) of \(store.companies.count)").bold() + Text(" · " + parts.joined(separator: " · ")))
                     .font(T.sans(12.5)).foregroundStyle(T.fg2).lineLimit(1)

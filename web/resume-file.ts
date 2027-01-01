@@ -63,6 +63,8 @@ const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships
 export const DOCX = `${CT}.document`;
 
 export const resumeDocx = (r: ResumeParts) => docxOf(lines(r), r.name, 'Resume');
+/** Any résumé's text as the same kind of Word file, so that it can be scored the way one made here is (#366). Its words only, no styles guessed. */
+export const textDocx = (text: string) => docxOf(text.split('\n').filter((t) => t.trim()).map((t): Line => { const li = /^\s*[-•*–]\s+(.*)$/.exec(t); return li ? ['li', li[1]] : ['p', t]; }), '', 'Resume');
 export const letterDocx = (l: LetterParts) => docxOf(letterLines(l), l.name, 'Cover letter');
 
 function docxOf(all: Line[], name: string, what: string) {

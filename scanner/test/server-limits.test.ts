@@ -1,0 +1,146 @@
+// What keeps one visitor, or one slow query, from taking the site down for the rest: limits per
+// address (#340, #342), a full database queue, slow bodies and timeouts (#341), files from memory (#346).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import zlib from 'node:zlib';
+import type { AddressInfo } from 'node:net';
+import { background } from '../src/background.ts';
+import { rateLimiter } from '../src/auth.ts';
+import { connect, FOR_VISITORS } from '../src/db.ts';
+import { createServer, readJson } from '../src/server.ts';
+import type { ServerOptions } from '../src/server.ts';
+import type { Pool } from '../src/types.ts';
+
+type Query = (sql: string) => Promise<{ rows: unknown[] }>;
+async function serve(query: Query, opts: ServerOptions = {}, more: object = {}) {
+  const server = createServer(Object.assign({ query }, more) as unknown as Pool, { auth: { session: async () => null, configured: true } as any, ...opts });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const get = async (p: string, from?: string, init: RequestInit = {}) => {
+    const r = await fetch(base + p, { ...init, headers: { ...(from ? { 'x-forwarded-for': from } : {}), ...init.headers } });
+    return { status: r.status, headers: r.headers, text: await r.text() };
+  };
+  return { server, base, get, close: () => { server.closeAllConnections(); return new Promise((r) => server.close(r)); } };
+}
+// Nothing in the tables; the question what changed last (dataWatch) still gets its one row.
+const none: Query = async (sql) => ({ rows: /AS latest/.test(String(sql)) ? [{ key: 'k', labels: 'l', latest: '0' }] : [] }), warm = async () => {};
+
+test('reading is limited per visitor, and nobody pays for another or for the proxy (#340)', async () => {
+  const s = await serve(none, { warm, readLimit: rateLimiter({ limit: 3, windowMs: 60_000 }), heavyLimit: rateLimiter({ limit: 1, windowMs: 60_000 }) });
+  try {
+    for (const p of ['/api/companies/acme', '/api/postings/7', '/api/postings?ids=1']) assert.notEqual((await s.get(p, '9.9.9.9')).status, 429, p);
+    const r = await s.get('/api/postings/7', '9.9.9.9');
+    assert.equal(r.status, 429);
+    assert.equal(r.headers.get('retry-after'), '60');
+    assert.equal((await s.get(`/api/issue-pictures/${'a'.repeat(32)}`, '9.9.9.9')).status, 429);
+    assert.equal((await s.get('/api/postings/7', '9.9.9.8')).status, 404, 'another visitor is not held back');
+    assert.equal((await s.get('/api/companies/acme/history', '9.9.9.7')).status, 404);
+    assert.equal((await s.get('/api/companies/acme/history', '9.9.9.7')).status, 429, 'the costly one has its own, lower limit');
+    // What every page starts from, and the checks of the proxy and the update, are not counted.
+    for (const p of ['/api/build', '/ready']) for (let i = 0; i < 5; i++) assert.notEqual((await s.get(p, '9.9.9.9')).status, 429, p);
+    // Requests with no visitor's address (this machine, or a proxy that passes none on) share none of the limits.
+    for (let i = 0; i < 6; i++) assert.equal((await s.get('/api/postings/7', i % 2 ? undefined : '172.18.0.1')).status, 404);
+  } finally { await s.close(); }
+});
+
+test('a key at its limit is not forgotten when a flood of others comes (#342)', () => {
+  const ok = rateLimiter({ limit: 2, windowMs: 1000, maxKeys: 100 });
+  ok('attacker', 0); ok('attacker', 0);
+  assert.equal(ok('attacker', 1), false);
+  for (let i = 0; i < 5000; i++) ok(`ip${i}`, 2);
+  assert.equal(ok('attacker', 3), false);
+  assert.ok(ok.size() <= 200);
+  assert.equal(ok('attacker', 1001), true, 'until its window has passed');
+});
+
+test('few sign-ins at a time reach the database, whatever the number of addresses (#342)', async () => {
+  let at = 0, most = 0;
+  const go: (() => void)[] = [];
+  const auth = { session: async () => null, configured: true, requestCode: async () => { most = Math.max(most, ++at); await new Promise<void>((ok) => go.push(ok)); at--; } };
+  const s = await serve(none, { auth: auth as any });
+  try {
+    const ask = (i: number) => s.get('/api/auth/request', `9.9.9.${i}`, { method: 'POST', headers: { origin: s.base, 'content-type': 'application/json' }, body: '{"email":"a@b.test"}' });
+    const refused: Awaited<ReturnType<typeof ask>>[] = [];
+    const all = Array.from({ length: 8 }, (_, i) => ask(i + 1).then((r) => { if (r.status !== 200) refused.push(r); return r.status; }));
+    for (let i = 0; i < 500 && refused.length < 5; i++) await new Promise((r) => setTimeout(r, 10));
+    for (const f of go) f();
+    assert.deepEqual([refused.map((r) => [r.status, r.headers.get('retry-after')]), most], [Array(5).fill([503, '5']), 3]);
+    assert.deepEqual((await Promise.all(all)).filter((c) => c === 200).length, 3);
+  } finally { await s.close(); }
+});
+
+test('with a full queue for the database, or no answer from it in time, the visitor is told at once (#341)', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const full = await serve(async () => { throw new Error('asked the database'); }, {}, { waitingCount: 100 });
+  try {
+    for (const p of ['/api/companies/acme', '/api/postings?ids=1', '/health']) { const r = await full.get(p); assert.deepEqual([r.status, r.headers.get('retry-after')], [503, '5'], p); }
+    assert.equal((await full.get('/mcp', undefined, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status, 503);
+    assert.equal((await full.get('/api/build')).status, 200);
+  } finally { await full.close(); }
+  for (const err of [Object.assign(new Error('canceling statement due to statement timeout'), { code: '57014' }), new Error('timeout exceeded when trying to connect')]) {
+    const s = await serve(async () => { throw err; });
+    try {
+      const r = await s.get('/api/postings/7');
+      assert.equal(r.status, 503, err.message);
+      assert.match(r.text, /Too busy right now/);
+    } finally { await s.close(); }
+  }
+});
+
+test('a body that trickles in is given up on, and slow connections have limits (#341)', async () => {
+  const req = Object.assign(new EventEmitter(), { headers: { 'content-type': 'application/json' } });
+  const read = readJson(req as any, 100, 30);
+  req.emit('data', Buffer.from('{"a"'));
+  await assert.rejects(read, (e: any) => e.status === 408);
+  const s = await serve(none);
+  try { assert.deepEqual([s.server.headersTimeout, s.server.requestTimeout, s.server.keepAliveTimeout], [10_000, 120_000, 5000]); } finally { await s.close(); }
+});
+
+test('a picture, a page and a compressed answer are each made once (#344, #346)', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bl-once-'));
+  fs.writeFileSync(path.join(dir, 'index.html'), `<p>${'first '.repeat(500)}</p>`);
+  fs.writeFileSync(path.join(dir, 'about.html'), '<p>about</p>');
+  const sync = t.mock.method(zlib, 'gzipSync', () => { throw new Error('blocks every other visitor'); });
+  const gzip = t.mock.method(zlib, 'gzip');
+  const once = await serve(none, { webDir: dir, readOnce: true }), live = await serve(none, { webDir: dir, readOnce: false });
+  try {
+    const stat = t.mock.method(fs, 'statSync'), read = t.mock.method(fs, 'readFileSync');
+    const all = await Promise.all(Array.from({ length: 10 }, () => once.get('/', undefined, { headers: { 'accept-encoding': 'gzip' } })));
+    assert.ok(all.every((r) => r.status === 200 && r.headers.get('content-encoding') === 'gzip' && r.text.includes('first')));
+    assert.equal((await once.get('/about/')).text, '<p>about</p>');
+    assert.equal((await once.get('/nope')).status, 404);
+    assert.deepEqual([gzip.mock.callCount(), stat.mock.callCount(), read.mock.callCount(), sync.mock.callCount()], [2, 0, 0, 0], 'one each for the page and About');
+    await live.get('/');
+    fs.writeFileSync(path.join(dir, 'index.html'), 'second');
+    fs.utimesSync(path.join(dir, 'index.html'), 1, 1);
+    assert.match((await once.get('/')).text, /first/, 'an update builds in its place while this version still runs');
+    assert.equal((await live.get('/')).text, 'second', 'while working on web/ a change shows at once');
+  } finally { await once.close(); await live.close(); fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('work after an answer is waited for, what it starts included (#379)', async () => {
+  const b = background(), order: string[] = [];
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  b.track(sleep(20).then(() => { order.push('check'); void b.track(sleep(20).then(() => { order.push('scan'); })); }));
+  b.track(Promise.reject(new Error('x'))).catch(() => {});
+  await b.idle();
+  assert.deepEqual([order, b.size], [['check', 'scan'], 0]);
+});
+
+test('visitors’ queries have a time limit, a scan’s do not (#341)', { skip: process.env.DATABASE_URL ? false : 'DATABASE_URL not set' }, async () => {
+  const limit = async (db: Pool) => (await db.query('SHOW statement_timeout')).rows[0].statement_timeout;
+  const jobs = connect(), web = connect(undefined, { ...FOR_VISITORS, max: 1, connectionTimeoutMillis: 100, statement_timeout: 200 });
+  try {
+    assert.equal(await limit(jobs), '0');
+    assert.equal(await limit(web), '200ms');
+    await assert.rejects(web.query('SELECT pg_sleep(5)'), { code: '57014' });
+    const held = await web.connect();
+    await assert.rejects(web.query('SELECT 1'), /timeout exceeded when trying to connect/);
+    held.release();
+    assert.ok(FOR_VISITORS.statement_timeout && FOR_VISITORS.connectionTimeoutMillis);
+  } finally { await jobs.end(); await web.end(); }
+});

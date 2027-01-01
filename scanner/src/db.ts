@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
-import type { Pool, PoolClient } from 'pg';
+import type { Pool, PoolClient, PoolConfig } from 'pg';
 
 // Return DATE columns as 'YYYY-MM-DD' strings instead of local-time Date objects.
 pg.types.setTypeParser(1082, (v) => v);
@@ -12,9 +12,16 @@ pg.types.setTypeParser(1082, (v) => v);
 const here = path.dirname(fileURLToPath(import.meta.url));
 const migrationsDir = path.join(here, '..', 'db', 'migrations');
 
-export function connect(connectionString: string | undefined = process.env.DATABASE_URL): Pool {
+/**
+ * For what visitors ask (#341): a request waits at most 5 seconds for a connection, and a statement may take
+ * 20 seconds. So one slow query cannot hold up every page after it. Only the web server uses these: a
+ * scan, a migration or a backup may take as long as it needs.
+ */
+export const FOR_VISITORS: PoolConfig = { connectionTimeoutMillis: 5000, statement_timeout: 20_000, idle_in_transaction_session_timeout: 30_000, keepAlive: true };
+
+export function connect(connectionString: string | undefined = process.env.DATABASE_URL, settings: PoolConfig = {}): Pool {
   if (!connectionString) throw new Error('DATABASE_URL is not set (for example postgres://borderless:pw@localhost/borderless)');
-  const pool = new pg.Pool({ connectionString, max: 10 });
+  const pool = new pg.Pool({ connectionString, max: 10, ...settings });
   // PostgreSQL closing a connection (a restart, a failover) emits 'error' on the pool for an idle
   // one and on the client for one in use. With no listener Node ends the process (#245); with one,
   // the query in progress fails and the next query opens a new connection.

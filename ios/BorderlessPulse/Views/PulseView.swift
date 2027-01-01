@@ -46,7 +46,7 @@ struct PulseView: View {
             Circle().fill(T.green).frame(width: 6, height: 6)
             Lbl("Market overview", small: true)
             Spacer()
-            Text("\(fmtDay(store.pulse?.asOf).uppercased()) \(store.pulse?.asOf.prefix(4) ?? "") · NIGHTLY").font(T.mono(11)).foregroundStyle(T.mut)
+            Text("\(fmtDay(store.pulse?.asOf).uppercased()) \(store.pulse?.asOf.prefix(4) ?? "") · HOURLY").font(T.mono(11)).foregroundStyle(T.mut)
         }
         .padding(.horizontal, T.pad).frame(height: 36)
         .overlay(alignment: .bottom) { Rectangle().fill(T.line).frame(height: 1) }
@@ -63,8 +63,8 @@ struct PulseView: View {
                     Text(num(cand.count)).font(.system(size: 46, weight: .semibold).width(.condensed)).monospacedDigit()
                     Text("roles").font(T.sans(15, .medium)).foregroundStyle(T.blue)
                 }
-                Text("Pass your title filters · location not yet checked by Claude").font(T.sans(12.5)).foregroundStyle(T.mut)
-                Text("\(num(openAt)) open → \(num(cand.count)) title match → 0 checked").font(T.mono(11)).foregroundStyle(T.mut).padding(.top, 4)
+                Text("Pass your title filters · location read from the location line only").font(T.sans(12.5)).foregroundStyle(T.mut)
+                Text("\(num(openAt)) open → \(num(cand.count)) title match").font(T.mono(11)).foregroundStyle(T.mut).padding(.top, 4)
                 FlowRow(spacing: 6) {
                     EBadge(e: .yes, text: "\(num(yes)) open to you")
                     EBadge(e: .maybe, text: "\(num(maybe)) verify")
@@ -185,7 +185,7 @@ struct PulseView: View {
                 HStack { Text(fmtDay(P.days.first)); Spacer(); Text("today") }.font(T.mono(10)).foregroundStyle(T.mut)
                 HStack(spacing: 18) { Text("▲ \(nw) new").foregroundStyle(T.green2); Text("▼ \(rm) closed").foregroundStyle(T.red2) }.font(T.mono(13, .medium))
                 if since >= (P.days.dropLast().last ?? "") {
-                    Callout("Tracking began \(fmtDay(since)). Roles open on the first scan are not counted as new, so changes appear from the next nightly scan.")
+                    Callout("Tracking began \(fmtDay(since)). Roles open on the first scan are not counted as new, so changes appear from the next hourly scan.")
                 }
             }
         }
@@ -194,10 +194,10 @@ struct PulseView: View {
     private var key: some View {
         Sec("Reading the data") {
             VStack(alignment: .leading, spacing: 10) {
-                keyRow(AnyView(Tag(kind: .real)), "Counted nightly from each company’s own job board.")
+                keyRow(AnyView(Tag(kind: .real)), "Counted every hour from each company’s own job board.")
                 keyRow(AnyView(Tag(kind: .seed)), "Listed from public evidence; not yet checked by hand.")
                 keyRow(AnyView(Tag(kind: .unknown)), "No data. Shown as ? or a hatched cell, never guessed.")
-                keyRow(AnyView(EBadge(e: .yes, text: "text")), "Dashed: read from the location text only. Solid: checked by Claude or the owner.")
+                keyRow(AnyView(EBadge(e: .yes, text: "text")), "Dashed: read from the location text only. Read the posting to be sure.")
             }
         }
     }

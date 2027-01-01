@@ -78,14 +78,16 @@ enum Categories {
     ]
     static let label: [String: String] = Dictionary(uniqueKeysWithValues: all.map { ($0.key, $0.label) })
     // Every JS pattern is case-insensitive (/i); NSRegularExpression is ICU, which supports the
-    // same bounded lookbehinds.
-    private static let regexes: [NSRegularExpression] = all.map { try! NSRegularExpression(pattern: $0.pattern, options: [.caseInsensitive]) }
+    // same bounded lookbehinds. CategoriesTests fails when one does not compile (#367); in the app
+    // that category then matches nothing, instead of stopping the app at launch.
+    private static let regexes: [NSRegularExpression?] = all.map { try? NSRegularExpression(pattern: $0.pattern, options: [.caseInsensitive]) }
+    static var unreadable: [String] { all.indices.filter { regexes[$0] == nil }.map { all[$0].key } }
 
     /// Indexes into `all` for one posting title; the board's departments only when the title matches nothing.
     static func of(_ title: String, departments: [String] = []) -> [Int] {
         for text in [title, departments.joined(separator: " / ")] where !text.isEmpty {
             let range = NSRange(text.startIndex..., in: text)
-            let out = regexes.indices.filter { regexes[$0].firstMatch(in: text, options: [], range: range) != nil }
+            let out = regexes.indices.filter { regexes[$0]?.firstMatch(in: text, options: [], range: range) != nil }
             if !out.isEmpty { return out }
         }
         return []

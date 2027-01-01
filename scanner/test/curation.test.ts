@@ -67,6 +67,8 @@ test('companies are left out when hybrid, without a careers page, or listed by h
   assert.equal(exclusionReason(co('nettl'), board, { nettl: 'No HTTPS' }), 'No HTTPS');
   assert.equal(exclusionReason(co('constructor'), board, {}), null, 'ids are not object keys like constructor');
   assert.deepEqual(Object.keys(exclusions([co('a', 'hybrid'), co('e')], { a: board, e: board })), ['a']);
+  const out = exclusions([co('constructor'), co('a', 'hybrid')], { a: board });
+  assert.deepEqual([out.constructor, out.toString, out.a], [undefined, undefined, REASONS.hybrid], 'a lookup by id finds only ids (#389)');
 });
 
 test('the culture link prefers a culture page over an about page (#66)', () => {

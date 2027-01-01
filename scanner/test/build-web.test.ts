@@ -5,8 +5,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
-import { buildWeb } from '../../scripts/build-web.ts';
-import { createServer, moduleGraph } from '../src/server.ts';
+import { buildWeb, importsTs } from '../../scripts/build-web.ts';
+import { createServer } from '../src/server.ts';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bl-build-'));
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -51,22 +51,81 @@ test('a removed file is gone after the next build, and a broken one leaves the l
 });
 
 test('the real build: the same first download, and every file a script names by address is there', async () => {
-  await built;
+  const { first } = await built;
   assert.doesNotMatch(fs.readFileSync(path.join(real, 'theme.js'), 'utf8'), /^\s*(?:export|import)\b/m, 'theme.js is a classic script');
-  const g = moduleGraph(real);
-  assert.equal(g.length, 76);
-  for (const m of g) assert.ok(fs.existsSync(path.join(real, m)), m);
+  assert.equal(first.length, 78);
+  for (const m of first) assert.ok(fs.existsSync(path.join(real, m)), m);
   // The checker cannot see these: a worker with a wrong address fails only when it is opened.
   let named = 0;
   for (const f of all(real).filter((x) => x.endsWith('.js') && !x.startsWith('vendor'))) {
-    for (const [, u] of fs.readFileSync(path.join(real, f), 'utf8').matchAll(/new URL\((?:'|"|`)(\.\/[^'"`]+)(?:'|"|`), import\.meta\.url\)/g)) {
+    for (const [, u] of fs.readFileSync(path.join(real, f), 'utf8').matchAll(/new URL\((?:'|"|`)(\.\/[^'"`]+)(?:'|"|`), ?import\.meta\.url\)/g)) {
       const file = path.join(real, path.dirname(f), u.replace(/\$\{.*$/, ''));
       assert.ok(fs.existsSync(file), `${f}: ${u}`);
       named++;
     }
   }
   assert.ok(named >= 5, `found ${named}`);
+  // In js/ the same addresses are written out from the module they stand in (#346).
+  let moved = 0;
+  for (const f of all(path.join(real, 'js')).filter((x) => x.endsWith('.js'))) {
+    const code = fs.readFileSync(path.join(real, 'js', f), 'utf8');
+    for (const [, u, from] of code.matchAll(/new URL\("(\.\/[^"]+)", ?new URL\("([^"]+)", ?import\.meta\.url\)\.href\)/g)) { assert.ok(fs.existsSync(path.join(real, path.dirname(from), u)), `${f}: ${u}`); moved++; }
+    for (const [, u] of code.matchAll(/(?:from ?|import\(?)"([./][^"]+\.js)"/g)) assert.ok(fs.existsSync(u.startsWith('/') ? path.join(real, u) : path.join(real, 'js', path.dirname(f), u)), `${f}: ${u}`);
+  }
+  assert.ok(moved >= 5, `found ${moved}`);
   for (const f of all(real).filter((x) => x.endsWith('.html'))) for (const [, src] of fs.readFileSync(path.join(real, f), 'utf8').matchAll(/<script[^>]* src="\/?([^"]+)"/g)) assert.ok(fs.existsSync(path.join(real, src)), `${f}: ${src}`);
+});
+
+test('the app in a few files: names change with what is in them, and the owner’s code is in none that others get (#346)', async () => {
+  const from = path.join(tmp, 'c'), to = path.join(tmp, 'c-out');
+  const page = '<head>\n<link rel="modulepreload" href="mobile.js" media="(max-width: 820px)">\n<script type="module" src="app.js"></script>\n</head>';
+  put(from, {
+    'index.html': page, 'app.ts': "import { a } from './a.ts';\nconsole.log(a, () => import('./mobile.ts'), () => import('./owner/tool.ts'));\n",
+    'a.ts': "export const a: string = 'first';\n", 'mobile.ts': "import { a } from './a.ts';\nexport const phone = [a, new URL('./x.svg', import.meta.url)];\n",
+    'owner/tool.ts': "import { a } from '../a.ts';\nexport const secret = ['only-the-owner', a];\n", 'x.svg': '<svg/>',
+  });
+  const { first } = await buildWeb({ from, to });
+  assert.deepEqual(first, ['a.js', 'app.js'], 'what is loaded on demand is not in the first visit');
+  const names = () => all(path.join(to, 'js')).filter((f) => f.endsWith('.js')).sort();
+  const before = names(), html = fs.readFileSync(path.join(to, 'index.html'), 'utf8');
+  assert.match(html, /<link rel="modulepreload" href="js\/mobile-\w+\.js" media="\(max-width: 820px\)">/);
+  assert.match(html, /<link rel="modulepreload" href="js\/chunk-\w+\.js">\n<script type="module" src="js\/app-\w+\.js"><\/script>/);
+  for (const f of before) assert.equal(fs.readFileSync(path.join(to, 'js', f), 'utf8').includes('only-the-owner'), f.startsWith('owner'), f);
+  await buildWeb({ from, to });
+  assert.deepEqual(names(), before, 'the same sources give the same names');
+  put(from, { 'a.ts': "export const a: string = 'second';\n" });
+  await buildWeb({ from, to });
+  assert.ok(names().find((f) => f.startsWith('app-')) !== before.find((f) => f.startsWith('app-')), 'a change reaches the names of what imports it');
+  put(from, { 'a.ts': "export { secret as a } from './owner/tool.ts';\n" });
+  await assert.rejects(buildWeb({ from, to }), /the owner's code would be in/);
+});
+
+test('what the build does with a file depends on its code, not on its comments or texts (#367)', async () => {
+  assert.equal(importsTs("// see './x.ts'\nconst a = './x.ts';\n"), false);
+  assert.equal(importsTs("import { b } from './b.ts';\n"), true);
+  assert.equal(importsTs("const b = () => import('./b.ts');\n"), true);
+  const from = path.join(tmp, 'd'), to = path.join(tmp, 'd-out'), plain = "(function () { /* like './theme.ts' */ })();\n";
+  put(from, { 'theme.js': plain, 'old.js': plain, 'types.ts': "import type { X } from './x.ts';\nexport interface A { x: X }\nexport type { X };\nexport {};\n" });
+  await buildWeb({ from, to });
+  for (const f of ['theme.js', 'old.js']) assert.equal(fs.readFileSync(path.join(to, f), 'utf8'), plain);
+  put(from, { 'types.ts': 'export interface A { x: string }\nexport const LIMIT = 5;\n' });
+  await assert.rejects(buildWeb({ from, to }), /types\.ts: a types\.ts holds types only/);
+  assert.ok(fs.existsSync(path.join(to, 'theme.js')), 'the last build is still there');
+});
+
+test('a new build takes the place of the last one between two renames, and a failed one gives it back (#364)', async (t) => {
+  const from = path.join(tmp, 'e'), to = path.join(tmp, 'e-out');
+  put(from, { 'a.ts': 'export const a = 1;\n' });
+  await buildWeb({ from, to });
+  const calls: string[] = [], { renameSync, rmSync } = fs;
+  t.mock.method(fs, 'renameSync', (a: string, b: string) => { calls.push('rename'); renameSync(a, b); });
+  t.mock.method(fs, 'rmSync', (p: string, o: fs.RmOptions) => { calls.push(p === to ? 'REMOVED WHILE SERVED' : 'rm'); rmSync(p, o); });
+  await buildWeb({ from, to });
+  assert.deepEqual(calls.slice(-3), ['rename', 'rename', 'rm'], calls.join());
+  assert.ok(!calls.includes('REMOVED WHILE SERVED'));
+  t.mock.method(fs, 'renameSync', (a: string, b: string) => { if (a.endsWith('.next')) throw new Error('disk full'); renameSync(a, b); });
+  await assert.rejects(buildWeb({ from, to }), /disk full/);
+  assert.ok(fs.existsSync(path.join(to, 'a.js')), 'the last build is back in its place');
 });
 
 test('the server serves the build, not its sources, and says how to make one', async () => {

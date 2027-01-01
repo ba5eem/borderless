@@ -19,13 +19,13 @@ final class FlowTests: PulseUITestCase {
         snap("watch-profile")
 
         tab("Watchlist").tap()
-        // The default watchlist (gitlab, automattic, zapier: Northwind Code, Inkwell, Relaywork on demo data) and Kestrel DB.
-        XCTAssertTrue(app.staticTexts["4 companies"].waitForExistence(timeout: 10))
+        // Nothing is watched until you say so, so Kestrel DB is alone.
+        XCTAssertTrue(app.staticTexts["1 company"].waitForExistence(timeout: 10))
         let stop = app.buttons["Stop watching Kestrel DB"]
         XCTAssertTrue(stop.exists, "Kestrel DB is not on the Watchlist")
         snap("watch-list")
         tap(stop, "Stop watching Kestrel DB")
-        XCTAssertTrue(app.staticTexts["3 companies"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["0 companies"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Stop watching Kestrel DB"].exists)
     }
 
@@ -44,16 +44,25 @@ final class FlowTests: PulseUITestCase {
         XCTAssertTrue(button(startingWith: "Kestrel DB,").exists, "Kestrel DB is not listed")
         snap("search")
         tap(app.buttons["Clear search"], "Clear search")
-        eventually("every employer is back") { number(count) == all }
+        eventually("the list is back") { number(count) == all }
 
         tap(button(containing: "Filters"), "Filters button")
-        tap(app.buttons["Hiring now"], "Hiring now")
-        // Careers-page and untracked employers have no open count, so they drop out.
-        eventually("Hiring now narrows the list") { number(count) > 0 && number(count) < all }
-        XCTAssertTrue(shows("Hiring now"))
+        let hiring = app.buttons["Hiring now"].firstMatch
+        XCTAssertTrue(hiring.waitForExistence(timeout: 5) && hiring.isSelected, "Hiring now is not on from the start")
+        tap(hiring, "Hiring now")
+        // Careers-page and untracked employers have no open count, so they come in.
+        eventually("without Hiring now there are more") { number(count) > all }
+        XCTAssertTrue(shows("also with nothing open"))
         snap("filter-hiring")
         tap(app.buttons["Clear"].firstMatch, "Clear")
-        eventually("Clear brings every employer back") { number(count) == all }
+        eventually("Clear brings the list back") { number(count) == all }
+
+        // Two of the demo companies are startups.
+        tap(app.buttons["Startups"], "Startups")
+        eventually("Startups lists the two") { number(count) == 2 }
+        snap("filter-startups")
+        tap(app.buttons["Startups"], "Startups")
+        eventually("and off again") { number(count) == all }
     }
 
     /// Worldwide only is the default; Anywhere and the + chips add roles, and back again.

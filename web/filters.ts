@@ -1,6 +1,7 @@
 // Free filters that run in the browser before anything is sent to Claude, and the rules that
 // turn a job's worldwide label into "can this person apply" (PROJECT.md §15.4 step 2).
 
+import { shortHash } from './browser-safe.ts';
 import { categoriesOf, CATEGORIES } from './categories.ts';
 import { EXCLUDE_SPLIT, namesPlace, openLine } from './facts.ts';
 import { citizenOf, countryNames, isUSCitizen, unsuited } from './seeker.ts';
@@ -97,7 +98,7 @@ export function passesCodeFilter(p: PlacedJob & { title: string }, profile: Some
   if (unsuited(p.title, profile)) return false;
   if (p.workplace === 'onsite' || p.workplace === 'hybrid') return false;
   const loc = norm(p.location);
-  if (/\b(on-?site|in[- ]office|hybrid)\b/.test(loc)) return false;
+  if (/\b(on-?site|in[- ]office|in[- ]person|hybrid)\b/.test(loc)) return false;
   return true;
 }
 
@@ -236,7 +237,7 @@ const GLOBAL_TEAM = /\b(?:any ?where\s+(?:in|within)|(?:global(?:ly)?|internatio
  */
 export function textLabel(p: PlacedJob): WorldwideLabel {
   const loc = (p.location ?? '').trim();
-  if (p.workplace === 'onsite' || p.workplace === 'hybrid' || /\b(on-?site|in[- ]office|hybrid)\b/i.test(loc)) return { scope: 'onsite_or_hybrid', regions: [], src: 'text' };
+  if (p.workplace === 'onsite' || p.workplace === 'hybrid' || /\b(on-?site|in[- ]office|in[- ]person|hybrid)\b/i.test(loc)) return { scope: 'onsite_or_hybrid', regions: [], src: 'text' };
   // "Anywhere except the US" is not open to someone in the US: an exclusion keeps the whole line
   // as one place, so reachKind and eligibility read both sides of it.
   const excludes = EXCLUDE_SPLIT.test(loc);
@@ -282,6 +283,5 @@ export async function profileHash(profile: Profile): Promise<string> {
   const basis = JSON.stringify([profile.about.trim(), [...profile.stack].sort(), norm(profile.livesIn), false, /* was usAuthorized: kept so earlier scores stay current */ ...(profile.categories?.length ? [[...profile.categories].sort()] : []),
     // Later parts are named and only there once set, so scores made before them stay current.
     ...(['citizenship', 'languages', 'level', 'urgency'] as const).filter((k) => profile[k]?.length).map((k) => `${k}:${[profile[k]].flat().map(norm).sort().join(',')}`)]);
-  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(basis));
-  return [...new Uint8Array(buf)].slice(0, 8).map((b) => b.toString(16).padStart(2, '0')).join('');
+  return shortHash(basis);
 }

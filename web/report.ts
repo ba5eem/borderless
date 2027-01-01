@@ -1,7 +1,7 @@
 // Report a listing that should not be here (a hybrid role, a dead link, a duplicate...).
 // For the signed-in owner, the server files a GitHub issue for it, labelled from-app, bad-listing and
-// listing:<reason> (scanner/src/reports.ts). Otherwise, or if the server has no GitHub token,
-// the dialog shows a draft to send from your own GitHub account, to the repository the server
+// listing:<reason> (scanner/src/reports.ts). Visitors do not see the button (#199). If the session
+// has run out or the server has no GitHub token, the dialog shows a draft to send from your own GitHub account, to the repository the server
 // names (GITHUB_REPO, through /health). The role is marked reported only once the server filed
 // the issue or you say you sent the draft; hiding it here without reporting is its own button.
 

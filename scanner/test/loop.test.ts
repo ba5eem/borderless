@@ -4,12 +4,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { modeOf, readSwitch } from '../loop/switch.ts';
 import { investigation, proof, firstLook } from '../loop/evidence.ts';
 import { cost } from '../../web/claude.ts';
 import { investigate, MODEL, SYSTEM, TOOLS } from '../loop/agent.ts';
 import { failing, due, runBoard, replay, judge, runCase } from '../loop/run.ts';
-import { config, readCase, caseFiles, evalState, uncovered, confirmed, spentIn, summary, fingerprint } from '../loop/log.ts';
+import { config, readCase, caseFiles, evalState, uncovered, confirmed, spentIn, summary, fingerprint, printLog } from '../loop/log.ts';
 import { withOverride, withBoard, plain, propose } from '../loop/fix.ts';
 import { command, answer } from '../loop/keep.ts';
 import { readSeed, readOverrides } from '../src/catalog.ts';
@@ -109,6 +113,30 @@ test('lookups: only the company\'s site, sites it links to, and known job system
   assert.match((await inv.lookup('try_board', { platform: 'ashby', token: 'acme' })).error!, /no lookups left/);
 });
 
+test('lookups: a page elsewhere cannot send the loop further on (#392)', async () => {
+  const vendor = 'https://jobs.vendor.test/acme', far = 'https://elsewhere.test/careers';
+  const inv = investigation(acme, replay({ pages: [page({ links: [vendor] }), page({ url: vendor, finalUrl: vendor, links: [far] }), page({ url: far, finalUrl: far })], boards: [] }));
+  await inv.readPage('https://acme.test/careers');
+  assert.equal((await inv.readPage(vendor)).error, undefined);
+  assert.match((await inv.readPage(far)).error!, /refused/);
+});
+
+test('the schedule waits while a draft is open: nothing is read, nothing is spent (#392)', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bl-loop-'));
+  try {
+    const at = (f: string) => path.join(dir, f);
+    fs.writeFileSync(at('runs.jsonl'), printLog(caseFiles().map((f, i) => ({ id: `e${i}`, at: '2026-12-31T00:00:00Z', kind: 'eval', company: f.replace('.json', ''), fingerprint: fingerprint(), result: 'pass', usd: 0 }) as RunRow)));
+    // The switch is on; the site has no failing boards, and says that it was asked.
+    const issue = { number: config.switchIssue, state: 'open', user: { login: config.owner }, labels: [{ name: 'loop:pr' }] };
+    fs.writeFileSync(at('net.ts'), `globalThis.fetch = async (u) => { const site = String(u).endsWith('/api/pulse'); if (site) console.log('ASKED'); return Response.json(site ? { companies: [] } : ${JSON.stringify(issue)}); };`);
+    const run = (open: string) => spawnSync(process.execPath, ['--import', at('net.ts'), fileURLToPath(new URL('../loop/run.ts', import.meta.url)), 'boards', '--trigger', 'schedule', '--open-pr', open, '--log', at('runs.jsonl'), '--out', at('out.json')], { encoding: 'utf8', env: { ...process.env, ANTHROPIC_API_KEY: 'none' } }).stdout;
+    assert.match(run('no'), /ASKED/);
+    const waits = run('yes');
+    assert.match(waits, /The schedule waits/);
+    assert.ok(!waits.includes('ASKED'), waits);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('a page cannot give instructions: even a Claude that obeys one gets no further than a diagnosis', async () => {
   const c = readCase('planted-instructions.json');
   const f = { company: c.company.id, platform: 'ashby', token: 'old' };
@@ -132,6 +160,11 @@ test('a refused or unreachable board is temporary, and one that answers again ha
   const f = { company: 'acme', platform: 'workday', token: 'a.wd1/b' }, o = { company: acme, cap: 3, trigger: 'schedule', mode: 'pr' as const, client: script() };
   const busy = await runBoard(f, { ...o, read: async () => { throw Object.assign(new Error('HTTP 429'), { status: 429 }); } });
   assert.deepEqual([busy.verdict, busy.usd, busy.calls], ['temporary', 0, 0]);
+  // Only a board that is gone is ever corrected (fix.ts), so nothing else is paid for (#392).
+  for (const status of [400, 401, 403, undefined]) {
+    const r = await runBoard(f, { ...o, read: async () => { throw Object.assign(new Error(`HTTP ${status}`), { status }); } });
+    assert.deepEqual([r.verdict, r.calls], ['temporary', 0], String(status));
+  }
   const back = await runBoard(f, { ...o, read: async () => Object.assign([], { total: 9 }) });
   assert.deepEqual([back.verdict, back.usd], ['recovered', 0]);
 });

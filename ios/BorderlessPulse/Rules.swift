@@ -10,10 +10,10 @@ struct WhereFilter: Codable, Equatable {
     init() {}
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
-        mode = try c.decodeIfPresent(String.self, forKey: .mode) ?? "worldwide"
-        us = try c.decodeIfPresent(Bool.self, forKey: .us) ?? false
-        home = try c.decodeIfPresent(Bool.self, forKey: .home) ?? false
-        unstated = try c.decodeIfPresent(Bool.self, forKey: .unstated) ?? false
+        mode = c.saved(.mode, "worldwide", d)
+        us = c.saved(.us, false, d)
+        home = c.saved(.home, false, d)
+        unstated = c.saved(.unstated, false, d)
     }
 }
 
@@ -44,18 +44,18 @@ struct Profile: Codable, Equatable {
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         let base = Profile()
-        stack = try c.decodeIfPresent([String].self, forKey: .stack) ?? base.stack
-        categories = try c.decodeIfPresent([String].self, forKey: .categories) ?? base.categories
-        include = try c.decodeIfPresent([String].self, forKey: .include) ?? base.include
-        exclude = try c.decodeIfPresent([String].self, forKey: .exclude) ?? base.exclude
-        citizenship = try c.decodeIfPresent(String.self, forKey: .citizenship) ?? base.citizenship
-        languages = try c.decodeIfPresent([String].self, forKey: .languages) ?? base.languages
-        level = try c.decodeIfPresent(String.self, forKey: .level) ?? base.level
-        urgency = try c.decodeIfPresent(String.self, forKey: .urgency) ?? base.urgency
-        livesIn = try c.decodeIfPresent(String.self, forKey: .livesIn) ?? base.livesIn
-        regions = try c.decodeIfPresent([String].self, forKey: .regions) ?? base.regions
-        `where` = try c.decodeIfPresent(WhereFilter.self, forKey: .where) ?? WhereFilter()
-        legacyUSAuthorized = try c.decodeIfPresent(Bool.self, forKey: .usAuthorized) ?? false
+        stack = c.saved(.stack, base.stack, d)
+        categories = c.saved(.categories, base.categories, d)
+        include = c.saved(.include, base.include, d)
+        exclude = c.saved(.exclude, base.exclude, d)
+        citizenship = c.saved(.citizenship, base.citizenship, d)
+        languages = c.saved(.languages, base.languages, d)
+        level = c.saved(.level, base.level, d)
+        urgency = c.saved(.urgency, base.urgency, d)
+        livesIn = c.saved(.livesIn, base.livesIn, d)
+        regions = c.saved(.regions, base.regions, d)
+        `where` = c.saved(.where, WhereFilter(), d)
+        legacyUSAuthorized = c.saved(.usAuthorized, false, d)
     }
     func encode(to e: Encoder) throws {
         var c = e.container(keyedBy: CodingKeys.self)
@@ -82,7 +82,7 @@ enum Rules {
         let pattern = "(^|[^a-z0-9])" + NSRegularExpression.escapedPattern(for: w) + "($|[^a-z0-9])"
         return text.range(of: pattern, options: .regularExpression) != nil
     }
-    private static let officeRe = #"\b(on-?site|in[- ]office|hybrid)\b"#
+    private static let officeRe = #"\b(on-?site|in[- ]office|in[- ]person|hybrid)\b"#
 
     /// Step 1: title and location wording. True if the posting is worth a closer look.
     static func passesCodeFilter(_ p: Posting, _ profile: Profile) -> Bool {
@@ -100,6 +100,24 @@ enum Rules {
         return true
     }
 
+    enum Workplace: String { case remote, hybrid, onsite }
+    private static let inOffice = #"\b(on-?site|in[- ]office|in[- ]person)\b"#
+    /// remote, hybrid or onsite, or nil when nothing says (web/jobui.ts workplaceOf, #372). The board's
+    /// own hybrid or onsite flag wins over the location line ("Remote / London"), and hybrid or office
+    /// wording in the location wins over a remote flag.
+    static func workplaceOf(location: String?, workplace: String?) -> Workplace? {
+        let w = Workplace(rawValue: (workplace ?? "").lowercased()), loc = location ?? ""
+        if w == .hybrid || w == .onsite { return w }
+        if test(loc, #"\bhybrid\b"#) { return .hybrid }
+        if test(loc, inOffice) { return .onsite }
+        return w == .remote || test(loc, #"\b(remote|anywhere|worldwide|global(ly)?)\b"#) ? .remote : nil
+    }
+    /// Leaves out hybrid and office roles; a role with no workplace stated stays.
+    static func isRemoteRole(location: String?, workplace: String?) -> Bool {
+        let w = workplaceOf(location: location, workplace: workplace)
+        return w != .hybrid && w != .onsite
+    }
+
     private static let us = #"\b(us|u\.s\.|usa|united states|north america|americas)\b"#
     /// Every country, state, city and region the location rules know: web/facts.ts PLACE_WORDS, checked by scanner/test/ios-parity.test.ts.
     private static let placeWords = try! NSRegularExpression(pattern: #"\b(?:united states of america|european time ?zones?|united arab emirates|dominican republic|british columbia|asia[- ]pacific|central america|the netherlands|czech republic|european union|north carolina|south carolina|united kingdom|great britain|latin america|massachusetts|new hampshire|new york city|north america|san francisco|south america|united states|west virginia|north dakota|pennsylvania|rhode island|saskatchewan|saudi arabia|south africa|south dakota|the americas|connecticut|deutschland|el salvador|los angeles|mississippi|netherlands|new zealand|nova scotia|philippines|south korea|switzerland|bangladesh|california|costa rica|luxembourg|manchester|new jersey|new mexico|washington|amsterdam|argentina|australia|bangalore|barcelona|bengaluru|edinburgh|guatemala|hong kong|hyderabad|indonesia|lithuania|louisiana|melbourne|minnesota|new delhi|sao paulo|singapore|sri lanka|são paulo|tennessee|u\.s\.a\.|vancouver|wisconsin|americas|arkansas|brisbane|bulgaria|colombia|colorado|delaware|gurugram|honduras|illinois|kentucky|malaysia|manitoba|maryland|michigan|missouri|montreal|nebraska|new york|oklahoma|pakistan|paraguay|portland|portugal|scotland|slovakia|slovenia|tel aviv|thailand|virginia|alabama|alberta|america|arizona|armenia|atlanta|austria|belgium|bolivia|calgary|chennai|chicago|croatia|czechia|denmark|ecuador|england|estonia|finland|florida|georgia|germany|gurgaon|hamburg|holland|hungary|iceland|indiana|ireland|kutaisi|montana|morocco|nigeria|ontario|romania|seattle|tbilisi|toronto|tunisia|türkiye|ukraine|uruguay|vermont|vietnam|wyoming|alaska|austin|batumi|berlin|boston|brasil|brazil|canada|cyprus|denver|dublin|europe|france|greece|hawaii|israel|kansas|krakow|kraków|latvia|london|madrid|makati|manila|mexico|mumbai|munich|nevada|norway|oregon|ottawa|panama|poland|quebec|serbia|sweden|sydney|taguig|taiwan|the eu|turkey|u\.k\.|u\.s\.|warsaw|chile|china|egypt|ghana|idaho|india|italy|japan|kenya|korea|latam|maine|malta|miami|nepal|noida|osaka|paris|qatar|spain|texas|tokyo|wales|apac|cebu|emea|iowa|ohio|peru|pune|utah|cet|nyc|uae|usa|eu|uk|us)\b"#, options: .caseInsensitive)
@@ -110,11 +128,15 @@ enum Rules {
     private static let openAlways = #"\b(?:world ?wide|all countries|any country|any ?where in the world|any ?where(?!\s+(?:in|within)\b))\b"#
     private static let openAlone = #"\b(?:any ?where|global(?:ly)?|international)\b"#
     /// Whether a location line says the role is open in every country: "US (Global team)" does not (web/facts.ts openLine).
-    private static func openLine(_ loc: String) -> Bool {
+    static func openLine(_ loc: String) -> Bool {
         if excludeSplit.firstMatch(in: loc, range: NSRange(loc.startIndex..., in: loc)) != nil { return false }
         if test(loc, openAlways) { return true }
         return loc.replacingOccurrences(of: #"\s+or\s+"#, with: ";", options: [.regularExpression, .caseInsensitive])
             .split(whereSeparator: { ";|/".contains($0) }).contains { test(String($0), openAlone) && !namesPlace(String($0)) }
+    }
+    /// The part of a location line before "except", "excluding" or "outside"; all of it when it has none.
+    static func beforeExclusion(_ loc: String) -> String {
+        excludeSplit.firstMatch(in: loc, range: NSRange(loc.startIndex..., in: loc)).flatMap { Range($0.range, in: loc) }.map { String(loc[..<$0.lowerBound]) } ?? loc
     }
     /// "Remote, excluding US": nothing before the exclusion leaves every other place open.
     private static func openBefore(_ inc: String) -> Bool { inc.range(of: "[a-z]", options: [.regularExpression, .caseInsensitive]) == nil || test(inc, openWords) }
@@ -282,14 +304,5 @@ enum Rules {
         let w = profile.where
         if w.mode == "anywhere" || k == .worldwide || k == .office { return true }
         return (k == .unstated && w.unstated) || (k == .us && w.us) || (k == .home && homeOn(profile))
-    }
-
-    /// Worldwide-evidence strength shown on the profile (web/app.ts eligibility()).
-    static func evidenceScore(_ c: Company) -> Int {
-        switch c.status {
-        case "source_verified_worldwide": return c.conf == "medium" ? 70 : 50
-        case "requires_verification": return 20
-        default: return 10
-        }
     }
 }

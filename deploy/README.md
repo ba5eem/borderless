@@ -68,6 +68,21 @@ journalctl -u borderless-web --since '10 min ago' | grep 'sign-in code'
 
 The form gives every address the same answer, so it does not reveal the owner's address.
 Without `ADMIN_EMAIL` the page shows no Sign in button (open `/#owner` to see why).
+
+### A CDN in front of the site
+
+The server counts its limits (sign-in, `/mcp`, reading companies and roles) per visitor. It takes the
+visitor's address from the end of `X-Forwarded-For`, where the one proxy in front of it writes it. That is right for
+this setup and for `deploy/docker/`, and a visitor cannot make one up. With a CDN such as Cloudflare before that
+proxy, the last address is the CDN's, and everyone behind it would share one limit (#349). Then:
+
+1. Set `TRUST_PROXY=2` (the number of proxies that add an address) in the env file, and on Docker in
+   `docker-compose.yml`, which sets it to 1.
+2. Let the proxy keep what the CDN sent: Caddy's `trusted_proxies`, Traefik's `forwardedHeaders.trustedIPs`, with the CDN's
+   addresses only.
+3. Let the firewall take web requests from the CDN's addresses only. Otherwise a visitor who goes past the CDN can write any
+   address there.
+
 ### Reporting a bad listing (⚑ Report)
 
 Every job row has a **⚑ Report** button: pick what is wrong (hybrid, office, limited to one
@@ -84,7 +99,11 @@ by the server, with what the scanner recorded about the role. To turn that on:
    ```
    GITHUB_TOKEN=github_pat_...
    GITHUB_REPO=ba5eem/borderless
+   SITE_URL=https://borderless.cyclebyte.dev
    ```
+
+   `SITE_URL` is the address people reach this site at. Issues with pictures are refused without it
+   (`setup.sh` and `update.sh` fill it in from the domain Caddy serves).
 
 Visitors, and the owner without a token, get the issue as a draft in the dialog: they read what it
 shares, then open it on GitHub to send from their own account (`GITHUB_REPO` reaches the app through
@@ -121,7 +140,9 @@ sudo bash /opt/borderless/deploy/update.sh
 
 `update.sh` starts the new version on port 3001 (`borderless-web-next.service`) beside the one that is running. Once it
 answers `GET /ready`, `borderless-web` restarts, and Caddy sends visitors to 3001 until it is back. If the new version does
-not start, the running one is left alone and the code goes back. The old version runs for a moment on the new tables, so a
+not start, the running one is left alone and the code goes back. The companies that changed in `data/job_boards.json` and
+`data/company_links.json` are taken over into the server's own lists in `/var/lib/borderless`, and the ones taken out there go; what
+the weekly re-check found for the others stays. If a scan is running, that waits for it. The old version runs for a moment on the new tables, so a
 migration must leave the old code working.
 
 **Once, on a server set up before 1.8.0:** Caddy has to know about the second port. After the first update, install the

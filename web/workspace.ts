@@ -10,7 +10,7 @@ import * as store from './store.ts';
 import { skillsIn, SKILL_BY_KEY } from './skillwords.ts';
 import { jobKey } from './tracker.ts';
 import { download, tidy } from './documents.ts';
-import { aiName } from './llm/providers.ts';
+import { activeProvider, aiName, sentTo } from './llm/providers.ts';
 import { redact } from './redact.ts';
 import type { tailorResume } from './claude.ts';
 import type { Documents } from './documents.ts';
@@ -195,7 +195,7 @@ export function createWorkspace(ctx: WorkspaceContext) {
       if (W === w && dialog.open) { render(); say(msg); }
     };
     const ai = !isResume ? (ctx.openCover ? h('div', { class: 'row' }, h('button', { class: 'sg', type: 'button', title: 'A letter for this posting from your résumés and earlier letters, to change by hand', onclick: () => { flush(); dialog.close(); ctx.openCover!(J); } }, '✦ Write one for this posting')) : null) : !ctx.getKey() ? h('p', { class: 'mut hint' }, 'With your own AI key (☰ More → ✦ AI), it can also suggest lines.')
-      : h('div', { class: 'ws-ai' }, h('button', { class: 'sg', type: 'button', disabled: W!.busy || !cur.text.trim() || !W!.posting.trim(), title: 'Sends this résumé text and the posting to Anthropic with your own key (a few cents at most)', onclick: suggest }, W!.busy ? 'Working…' : '✦ Suggest lines'),
+      : h('div', { class: 'ws-ai' }, h('button', { class: 'sg', type: 'button', disabled: W!.busy || !cur.text.trim() || !W!.posting.trim(), title: activeProvider().local ? `${aiName()} reads this résumé text and the posting on your own computer` : `Sends this résumé text and the posting to ${sentTo()} with your own key (a few cents at most)`, onclick: suggest }, W!.busy ? 'Working…' : '✦ Suggest lines'),
         W!.ai ? [h('ul', null, W!.ai.suggestions.map((s: { before: string; after: string; reason: string }, i: number) => h('li', null, s.before ? h('p', { class: 'was' }, s.before) : null, h('p', null, s.after), h('p', { class: 'mut' }, s.reason),
           h('button', { class: 'jb', type: 'button', onclick: () => {
             if (s.before && cur.text.includes(s.before)) { cur.text = cur.text.replace(s.before, () => s.after); W!.ai!.suggestions.splice(i, 1); keep(); render(); } else { insert(`${s.after}\n`); }

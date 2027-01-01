@@ -11,23 +11,34 @@ struct Filters: Equatable {
     var remote = "all"
     var watch = false
     var warn = false
-    var hiring = false
+    var hiring = true             // on from the start, as on the web (#384): see AppStore.hiringShows
+    var abroad = false
     var startup = false
     var sort = "open"
 
     var activeCount: Int {
-        [q != "", status != "all", cat != "all", tech != "all", size != "all", remote != "all", watch, warn, hiring, startup].filter { $0 }.count
+        [q != "", status != "all", cat != "all", tech != "all", size != "all", remote != "all", watch, warn, !hiring, abroad, startup].filter { $0 }.count
     }
-    var panelCount: Int { [cat != "all", tech != "all", size != "all", remote != "all", watch, warn, hiring, startup].filter { $0 }.count }
+    var panelCount: Int { [cat != "all", tech != "all", size != "all", remote != "all", watch, warn, !hiring, abroad, startup].filter { $0 }.count }
 }
 
 /// What stays on this phone: the web app keeps the same things in the browser's IndexedDB.
 struct Mine: Codable {
-    var watch: Set<String> = ["gitlab", "automattic", "zapier"]
+    var watch: Set<String> = []       // nothing is watched for you (#388)
     var applied: Set<Int> = []
     var hidden: Set<Int> = []
     var notes: [String: String] = [:]
     var profile = Profile()
+
+    init() {}
+    init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        watch = c.saved(.watch, [], d)
+        applied = c.saved(.applied, [], d)
+        hidden = c.saved(.hidden, [], d)
+        notes = c.saved(.notes, [:], d)
+        profile = c.saved(.profile, Profile(), d)
+    }
 }
 
 /// What you did with each role (web/tracker.ts): applied, saved, hidden or reported, and prep time.
@@ -40,16 +51,23 @@ struct Marks: Codable {
     var hidden: Set<Int> = []
     var reported: [Int: String] = [:]   // posting id → reason
     var prep: [Int: Prep] = [:]
+    /// What a saved, prepared or applied role is called, kept here because a role that closes is no
+    /// longer in the list of open ones (#374). Marks saved before this have none until the role is next seen open.
+    struct Role: Codable, Equatable { var title: String; var company: String; var url: String? = nil }
+    var roles: [Int: Role] = [:]
 
     init() {}
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
-        applied = try c.decodeIfPresent(Set<Int>.self, forKey: .applied) ?? []
-        saved = try c.decodeIfPresent(Set<Int>.self, forKey: .saved) ?? []
-        hidden = try c.decodeIfPresent(Set<Int>.self, forKey: .hidden) ?? []
-        reported = try c.decodeIfPresent([Int: String].self, forKey: .reported) ?? [:]
-        prep = try c.decodeIfPresent([Int: Prep].self, forKey: .prep) ?? [:]
+        applied = c.saved(.applied, [], d)
+        saved = c.saved(.saved, [], d)
+        hidden = c.saved(.hidden, [], d)
+        reported = c.saved(.reported, [:], d)
+        prep = c.saved(.prep, [:], d)
+        roles = c.saved(.roles, [:], d)
     }
+    /// The roles listed in Applications.
+    var listed: Set<Int> { applied.union(saved).union(prep.keys) }
     /// Seconds of prep for a role, including a timer that is running now.
     func prepSeconds(_ id: Int, now: Date = Date()) -> Double {
         guard let p = prep[id] else { return 0 }
@@ -111,6 +129,11 @@ final class AppStore {
     /// Sign-in, Claude key and the admin's MCP research (#188).
     let account = Account()
     let research = Research()
+    /// Reads one API path: the server's answer, or the bundled demo data. Replaced in the tests.
+    @ObservationIgnored private let read: Reader
+    /// Whether what is loaded is kept for the next launch: not what a test hands in.
+    @ObservationIgnored private let keeps: Bool
+    typealias Reader = @Sendable (String) async throws -> Data
 
     // data
     var pulse: Pulse?
@@ -123,10 +146,14 @@ final class AppStore {
     /// Moves when the role index has been worked out again, so the screens reading it redraw.
     private(set) var rolesVersion = 0
     var details: [String: CompanyDetail] = [:]
+    /// Companies whose detail could not be loaded: shown with Try again instead of loading for ever (#384).
+    private(set) var detailFailed: Set<String> = []
     var loadError: String?
     var loading = true
 
     // state
+    /// Something saved on this phone could not be read, and what was done about it (#384).
+    var savedNotice: String?
     var filters = Filters() { didSet { cache = nil } }
     var tab: Tab = .discover
     var discoverCharts = false            // Discover shows the overview charts instead of the employer list
@@ -150,10 +177,21 @@ final class AppStore {
     @ObservationIgnored private var badgeCache: [Int: Badges] = [:]
     @ObservationIgnored private var reachCache: [Int: Reach] = [:]
     @ObservationIgnored private var infoCache: [Int: PostingInfo] = [:]
+    // The two caches keep what was used last, and nothing from before the last load() (#354).
+    static let detailLimit = 60, infoLimit = 200
+    @ObservationIgnored private var detailUse = Recency<String>()
+    @ObservationIgnored private var infoUse = Recency<Int>()
+    @ObservationIgnored private var oldDetails: Set<String> = []
 
-    init() {
-        if Launch.resetData { for k in ["mine", "marks"] { Launch.defaults.removeObject(forKey: k) } }
-        if let d = Launch.defaults.data(forKey: "mine"), let m = try? JSONDecoder().decode(Mine.self, from: d) { mine = m }
+    init(read: Reader? = nil) {
+        self.read = read ?? Self.fetchData
+        keeps = read == nil
+        if Launch.resetData { for k in ["mine", "marks"] { Launch.defaults.removeObject(forKey: k) }; Saved.dropKept(Launch.defaults) }
+        let savedMine = Saved.read(Mine.self, "mine", Launch.defaults), savedMarks = Saved.read(Marks.self, "marks", Launch.defaults)
+        if savedMine.lost || savedMarks.lost {
+            savedNotice = "Some of your saved \(savedMine.lost && savedMarks.lost ? "profile, watchlist, notes and marked roles" : savedMine.lost ? "profile, watchlist or notes" : "marked roles") could not be read. What could be read is here. Nothing was deleted: the saved data is kept as it was on this phone, and you can copy it in Settings."
+        }
+        if let m = savedMine.value { mine = m } else { mine.watch = Launch.demoWatch }
         // Earlier builds started with a sample profile tied to one country (#187). A profile still
         // exactly that sample was never edited, so it goes back to the empty default: nothing is
         // assumed about where you work from until you say so in Settings.
@@ -161,7 +199,7 @@ final class AppStore {
             && mine.profile.categories == ["swe"] && mine.profile.legacyUSAuthorized {
             mine.profile = Profile()
         }
-        if let d = Launch.defaults.data(forKey: "marks"), let m = try? JSONDecoder().decode(Marks.self, from: d) { marks = m }
+        if let m = savedMarks.value { marks = m }
         else if !mine.applied.isEmpty || !mine.hidden.isEmpty { marks.applied = mine.applied; marks.hidden = mine.hidden } // from before Marks
     }
     private func save() { if let d = try? JSONEncoder().encode(mine) { Launch.defaults.set(d, forKey: "mine") } }
@@ -172,10 +210,12 @@ final class AppStore {
     /// saved is shown at once, while today's data loads.
     func load() async {
         loading = true; loadError = nil; rolesError = nil
-        if pulse == nil, let saved: Pulse = await Self.saved("/api/pulse") { show(saved) }
-        async let p: Pulse = Self.fetch("/api/pulse")
-        async let o: OpenList = Self.fetch("/api/open")
-        if !rolesReady, let known = known, let saved: OpenList = await Self.saved("/api/open") { await show(saved, known) }
+        // What a screen shows stays until it is read again; nothing from before is used after that.
+        oldDetails = Set(details.keys); infoCache = [:]; infoUse = .init()
+        if keeps, pulse == nil, let saved: Pulse = await Self.saved("/api/pulse") { show(saved) }
+        async let p: Pulse = fetch("/api/pulse")
+        async let o: OpenList = fetch("/api/open")
+        if keeps, !rolesReady, let known = known, let saved: OpenList = await Self.saved("/api/open") { await show(saved, known) }
         do { show(try await p) } catch { if pulse == nil { loadError = error.localizedDescription } }
         if let known {
             do { await show(try await o, known) } catch { if !rolesReady { rolesError = error.localizedDescription } }
@@ -208,6 +248,7 @@ final class AppStore {
         labelCache = [:]
         use(index)
         rolesReady = true
+        nameMarked()
         if RoleIndex.Key(profile) != RoleIndex.Key(mine.profile) { reindex() }
     }
 
@@ -235,34 +276,56 @@ final class AppStore {
     func detail(_ id: String) async { await details([id]) }
 
     /// Loads these companies' details side by side and shows them together: one redraw, not one each.
+    /// One that failed before is tried again, so opening its page again or Try again is enough.
     func details(_ ids: [String]) async {
-        let need = ids.filter { details[$0] == nil && fetching.insert($0).inserted }
+        detailUse.use(ids)
+        let need = ids.filter { (details[$0] == nil || oldDetails.contains($0)) && fetching.insert($0).inserted }
         guard !need.isEmpty else { return }
+        if !detailFailed.isDisjoint(with: need) { detailFailed.subtract(need) }
+        // In a task of its own: leaving a screen does not cut off a load another screen counts on.
+        let got = await Task { [read] in await Self.load(need, read) }.value
+        fetching.subtract(need)
+        oldDetails.subtract(got.keys)
+        let failed = need.filter { got[$0] == nil && details[$0] == nil }
+        if !failed.isEmpty { detailFailed.formUnion(failed) }
+        guard !got.isEmpty else { return }
+        var all = details.merging(got) { _, new in new }
+        for id in detailUse.drop(over: Self.detailLimit, keeping: ids) { all[id] = nil }
+        details = all
+    }
+
+    /// The details that could be loaded, six at a time.
+    nonisolated private static func load(_ ids: [String], _ read: @escaping Reader) async -> [String: CompanyDetail] {
         var got: [String: CompanyDetail] = [:]
         await withTaskGroup(of: (String, CompanyDetail?).self) { group in
-            var rest = need[...]
+            var rest = ids[...]
             func next() {
                 guard let id = rest.popFirst() else { return }
-                group.addTask { (id, try? await Self.fetch("/api/companies/\(id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id)")) }
+                group.addTask { (id, try? await Self.decode("/api/companies/\(id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id)", read, keep: false)) }
             }
             for _ in 0..<6 { next() }
             while let (id, d) = await group.next() { if let d { got[id] = d }; next() }
         }
-        fetching.subtract(need)
-        if !got.isEmpty { details.merge(got) { _, new in new } }
+        return got
     }
 
-    /// Reads and decodes off the main thread. The two big lists are kept for the next launch.
-    nonisolated private static func fetch<T: Decodable>(_ path: String) async throws -> T {
+    private func fetch<T: Decodable>(_ path: String) async throws -> T { try await Self.decode(path, read, keep: keeps) }
+    /// Reads and decodes off the main thread. The two big lists are kept for the next launch, once they could be read.
+    nonisolated private static func decode<T: Decodable>(_ path: String, _ read: Reader, keep: Bool) async throws -> T {
+        let data = try await read(path)
+        let value = try JSONDecoder().decode(T.self, from: data)
+        if keep, let file = savedFile(path) { try? data.write(to: file, options: .atomic) }
+        return value
+    }
+    /// The server's answer, or the bundled demo data.
+    nonisolated static let fetchData: Reader = { path in
         if Launch.demoData {
             guard let data = Launch.demo(path) else { throw URLError(.fileDoesNotExist) }
-            return try JSONDecoder().decode(T.self, from: data)
+            return data
         }
-        let (data, resp) = try await URLSession.shared.data(from: AppStore.base.appending(path: path))
-        if let h = resp as? HTTPURLResponse, h.statusCode != 200 { throw URLError(.badServerResponse) }
-        let value = try JSONDecoder().decode(T.self, from: data)
-        if let file = savedFile(path) { try? data.write(to: file, options: .atomic) }
-        return value
+        let (data, status) = try await Http.send(Http.request(path))
+        if status != 200 { throw URLError(.badServerResponse) }
+        return data
     }
     nonisolated private static func savedFile(_ path: String) -> URL? {
         guard !Launch.demoData, path == "/api/pulse" || path == "/api/open" else { return nil }
@@ -289,12 +352,7 @@ final class AppStore {
         if f.watch || f.sort == "fit" { _ = mine }
         if let cache { return cache }
         let q = f.q.trimmingCharacters(in: .whitespaces).lowercased()
-        let L = companies.filter { c in
-            (q.isEmpty || c.name.lowercased().contains(q) || c.id.contains(q) || c.aliases.contains { $0.lowercased().contains(q) })
-            && (f.status == "all" || c.status == f.status) && (f.tech == "all" || c.tech.contains(f.tech))
-            && (f.size == "all" || c.size == f.size) && remoteMatches(c) && (f.cat == "all" || (c.cats?[f.cat] ?? 0) > 0)
-            && (!f.watch || mine.watch.contains(c.id)) && (!f.warn || c.atsWarning) && (!f.hiring || (c.open ?? 0) > 0) && (!f.startup || c.startup != nil)
-        }
+        let L = companies.filter { shows($0, f, q) }
         let n: (Int?) -> Int = { $0 ?? -1 }
         let sorted = L.sorted { a, b in
             let d: Int
@@ -311,6 +369,24 @@ final class AppStore {
         }
         cache = sorted
         return sorted
+    }
+    private func shows(_ c: Company, _ f: Filters, _ q: String, hiring: Bool = true) -> Bool {
+        (q.isEmpty || c.name.lowercased().contains(q) || c.id.contains(q) || c.aliases.contains { $0.lowercased().contains(q) })
+            && (f.status == "all" || c.status == f.status) && (f.tech == "all" || c.tech.contains(f.tech))
+            && (f.size == "all" || c.size == f.size) && remoteMatches(c) && (f.cat == "all" || (c.cats?[f.cat] ?? 0) > 0)
+            && (!f.watch || mine.watch.contains(c.id)) && (!f.warn || c.atsWarning) && (!hiring || Self.hiringShows(c, f))
+            && (!f.abroad || c.us?.abroad == true) && (!f.startup || c.startup != nil)
+    }
+    /// "Hiring now": an employer with no open role, or none anyone could read, is left out. A name you
+    /// search for and your own watchlist always show (web/listing.ts hiringShows).
+    static func hiringShows(_ c: Company, _ f: Filters) -> Bool {
+        !f.hiring || (c.open ?? 0) > 0 || f.watch || !f.q.trimmingCharacters(in: .whitespaces).isEmpty
+    }
+    /// The employers the status chips count, and how many more there are with nothing open.
+    var pool: [Company] { let f = filters; return companies.filter { Self.hiringShows($0, f) } }
+    var notHiring: Int {
+        let f = filters, q = f.q.trimmingCharacters(in: .whitespaces).lowercased()
+        return companies.filter { !Self.hiringShows($0, f) && shows($0, f, q, hiring: false) }.count
     }
     private func remoteMatches(_ c: Company) -> Bool {
         switch filters.remote {
@@ -432,25 +508,102 @@ final class AppStore {
     }
 
     // MARK: what you do with a role (#186), as in the web app's job actions
-    func toggle(_ set: WritableKeyPath<Marks, Set<Int>>, _ id: Int) {
+    func toggle(_ set: WritableKeyPath<Marks, Set<Int>>, _ id: Int, url: String? = nil) {
         var m = marks
         if m[keyPath: set].contains(id) { m[keyPath: set].remove(id) } else { m[keyPath: set].insert(id) }
+        name(id, in: &m, url: url)
         marks = m
     }
-    func togglePrep(_ id: Int) {
+    func togglePrep(_ id: Int, url: String? = nil) {
         var m = marks, p = m.prep[id] ?? .init()
         if let s = p.since { p.seconds += Date().timeIntervalSince(s); p.since = nil } else { p.since = Date() }
         m.prep[id] = p
+        name(id, in: &m, url: url)
         marks = m
     }
     func report(_ id: Int, _ reason: String) { var m = marks; m.reported[id] = reason; m.hidden.insert(id); marks = m }
 
+    /// Takes a role out of Applications: saved, prepared and applied. Whether it is hidden or reported stays.
+    func forget(_ id: Int) {
+        var m = marks
+        m.applied.remove(id); m.saved.remove(id); m.prep[id] = nil; m.roles[id] = nil
+        marks = m
+    }
+
+    /// What a role is called, from the open roles, and its link when this phone already has it: asking
+    /// the server for the link would tell it which roles you marked.
+    private func role(_ id: Int, url: String?) -> Marks.Role? {
+        guard let p = posting(id) else { return nil }
+        let link = url ?? infoCache[id]?.url ?? p.companies.lazy.compactMap { self.details[$0]?.open.first { $0.id == id }?.url }.first
+        return .init(title: p.title, company: p.companies.compactMap { byId[$0]?.name }.joined(separator: " / "), url: link)
+    }
+    /// Keeps a listed role's name up to date while it is open, and drops the name of one no longer listed.
+    private func name(_ id: Int, in m: inout Marks, url: String? = nil) {
+        guard m.listed.contains(id) else { m.roles[id] = nil; return }
+        guard var r = role(id, url: url) else { return }
+        if r.url == nil { r.url = m.roles[id]?.url }
+        m.roles[id] = r
+    }
+    /// Names the roles marked before names were kept (#374), while they are still open.
+    private func nameMarked() {
+        var m = marks
+        for id in m.listed { name(id, in: &m) }
+        if m.roles != marks.roles { marks = m }
+    }
+
+    /// Applications: one marked role, open or not.
+    struct Application: Identifiable, Equatable {
+        enum State { case open, loading, closed }
+        let id: Int, title: String, company: String, url: String?, state: State
+        /// Its prep timer is running.
+        let prepping: Bool
+    }
+    struct Applications { var saved: [Application] = [], preparing: [Application] = [], applied: [Application] = [] }
+    /// The marked roles, newest first, each in one group. A role that has closed keeps the name it had.
+    var applications: Applications {
+        let m = marks, preparing = Set(m.prep.keys).subtracting(m.applied)
+        let rows = { (ids: Set<Int>) in ids.sorted(by: >).map { id in
+            let now = self.role(id, url: nil), r = now ?? m.roles[id]
+            let state: Application.State = now != nil ? .open : self.rolesReady ? .closed : .loading
+            return Application(id: id, title: r?.title ?? (state == .loading ? "A role that is not loaded yet" : "A role that is no longer open"),
+                               company: r?.company ?? "", url: now?.url ?? m.roles[id]?.url, state: state, prepping: m.prep[id]?.since != nil)
+        } }
+        return .init(saved: rows(m.saved.subtracting(m.applied).subtracting(preparing)), preparing: rows(preparing), applied: rows(m.applied))
+    }
+
+    /// What a company says about where it hires, in words (#388).
+    func evidence(_ c: Company) -> Evidence { Evidence(c, asOf: pulse?.asOf ?? "", detail: details[c.id]?.company) }
+
+    // MARK: the Watchlist's changes
+
+    struct Change: Identifiable {
+        let company: Company, job: Job, day: String, up: Bool
+        /// The company too: two you watch can share a job board, and so a posting (#384).
+        var id: String { "\(company.id)/\(job.id)/\(up ? "up" : "down")" }
+    }
+    /// Roles that opened and closed at these companies, newest first.
+    func changes(_ list: [Company]) -> [Change] {
+        list.flatMap { c -> [Change] in
+            guard let d = details[c.id] else { return [] }
+            return d.open.filter { $0.state == "new" || $0.state == "reopened" }.map { Change(company: c, job: $0, day: $0.firstSeen ?? "", up: true) }
+                + d.closed.map { Change(company: c, job: $0, day: $0.closedOn ?? "", up: false) }
+        }.sorted { $0.day > $1.day }
+    }
+    /// How the details of these companies stand: still loading, or how many could not be loaded.
+    func detailState(_ list: [Company]) -> (loading: Bool, failed: [String]) {
+        let missing = list.filter { details[$0.id] == nil && $0.tracked == "board" }.map(\.id)
+        let failed = missing.filter(detailFailed.contains)
+        return (failed.count < missing.count, failed)
+    }
+
     /// A posting's link and full text (/api/postings/:id), for Apply.
     struct PostingInfo: Decodable { let url: String?; let description: String? }
     func postingInfo(_ id: Int) async -> PostingInfo? {
-        if let i = infoCache[id] { return i }
-        guard let i: PostingInfo = try? await Self.fetch("/api/postings/\(id)") else { return nil }
+        if let i = infoCache[id] { infoUse.use([id]); return i }
+        guard let i: PostingInfo = try? await Self.decode("/api/postings/\(id)", read, keep: false) else { return nil }
         infoCache[id] = i
+        infoUse.use([id])
+        for old in infoUse.drop(over: Self.infoLimit, keeping: [id]) { infoCache[old] = nil }
         return i
     }
 

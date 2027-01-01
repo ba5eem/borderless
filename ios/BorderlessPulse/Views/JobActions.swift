@@ -18,12 +18,12 @@ struct JobActions: View {
         FlowRow(spacing: 6) {
             ActionButton(title: "Apply", systemImage: "arrow.up.right", tint: T.blue) { Task { await apply() } }
             if let read { ActionButton(title: "Read", systemImage: "doc.text", action: read) }
-            ActionButton(title: sv ? "Saved" : "Save", systemImage: sv ? "star.fill" : "star", on: sv) { quiet { store.toggle(\.saved, id) } }
+            ActionButton(title: sv ? "Saved" : "Save", systemImage: sv ? "star.fill" : "star", on: sv) { quiet { store.toggle(\.saved, id, url: url) } }
                 .accessibilityLabel(sv ? "Saved. Tap to unsave" : "Save to Applications")
-            ActionButton(title: prepping ? "Prepping \(mins(prepSec))" : prepSec > 0 ? "Prep \(mins(prepSec))" : "Prep", systemImage: "timer", on: prepping) { quiet { store.togglePrep(id) } }
+            ActionButton(title: prepping ? "Prepping \(mins(prepSec))" : prepSec > 0 ? "Prep \(mins(prepSec))" : "Prep", systemImage: "timer", on: prepping) { quiet { store.togglePrep(id, url: url) } }
                 .accessibilityLabel(prepping ? "Stop the prep timer" : "Start a prep timer for this role")
             // The label keeps one width in both states so the row does not jump (#186).
-            ActionButton(title: ap ? "Applied" : "Mark applied", systemImage: "checkmark", on: ap) { quiet { store.toggle(\.applied, id) } }
+            ActionButton(title: ap ? "Applied" : "Mark applied", systemImage: "checkmark", on: ap) { quiet { store.toggle(\.applied, id, url: url) } }
                 .accessibilityLabel(ap ? "Applied. Tap to undo" : "Mark applied")
             // Only when signed in, as on the web (#199).
             if store.account.signedIn { Menu {

@@ -26,7 +26,7 @@ struct MatchesView: View {
                         Text(num(rows.count)).font(.system(size: 36, weight: .semibold).width(.condensed)).monospacedDigit().accessibilityIdentifier("match-count")
                         Text("matching roles").font(T.sans(15, .medium)).foregroundStyle(T.blue)
                     }
-                    Text("\(num(m.candidates)) title match → \(num(m.candidates - m.shown)) hidden by Where → 0 checked by Claude").font(T.mono(11)).foregroundStyle(T.mut) }
+                    Text("\(num(m.candidates)) title match → \(num(m.candidates - m.shown)) hidden by Where → \(num(m.shown)) left").font(T.mono(11)).foregroundStyle(T.mut) }
                     WhereBar(hidden: hidden)
                     if let note = whereNote(hidden, store.mine.profile) { Hint(note) }
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -51,7 +51,7 @@ struct MatchesView: View {
                     Text(m.candidates == 0 ? "No roles pass your title filters at the companies shown." : m.shown == 0 ? "No worldwide roles here yet. The + chips add US-only roles, roles limited to your countries and roles that do not say where." : "No roles match these toggles.")
                         .font(T.sans(14)).foregroundStyle(T.mut).frame(maxWidth: .infinity).padding(28)
                 }
-                Hint("Dashed badges come from the location text only. With your Claude key, each posting’s full text is checked and scored against your profile.").padding(T.pad)
+                Hint("Dashed badges come from the location text only. Read the full posting before you apply: it often narrows where you can work from.").padding(T.pad)
             }
         }
         .background(T.bg)
@@ -81,9 +81,6 @@ struct JobCard: View {
                     Button(action: read) { Text(p.title).font(T.sans(15, .semibold)).foregroundStyle(T.fg).multilineTextAlignment(.leading) }.buttonStyle(.plain)
                 }
                 Spacer(minLength: 0)
-                Text("—").font(T.mono(12)).foregroundStyle(T.mut).frame(width: 46, height: 46)
-                    .overlay(Rectangle().strokeBorder(T.line2, style: StrokeStyle(lineWidth: 1, dash: [3, 2])))
-                    .accessibilityLabel("Not scored yet")
             }
             FlowRow(spacing: 6) {
                 ForEach(p.cats.prefix(2), id: \.self) { i in Pill(Categories.all[i].label) }

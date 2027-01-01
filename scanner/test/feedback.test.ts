@@ -1,7 +1,7 @@
 // New issue from the app (#176): validation, labels and the token staying on the server.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createReports, feedbackIssue, contextText, Unavailable, readPictures, MAX_PICTURE } from '../src/reports.ts';
+import { createReports, feedbackIssue, contextText, plainly, Unavailable, readPictures, MAX_PICTURE } from '../src/reports.ts';
 import { cropFor } from '../../web/capture.ts';
 import { BadInput } from '../src/admin.ts';
 
@@ -49,6 +49,44 @@ test('what was picked on the page goes into the issue, capped, with no way to br
   assert.match(issue.body, /It moves\.[\s\S]*### Selected on the page/);
 });
 
+test('the text of an issue calls nobody, fetches nothing and hides no link, and keeps the rest (#343)', () => {
+  const body = 'Hi @owner and _@org/team_ &#64;someone\n![x](https://track.example/p.png) ![y][z]\n\n[z]: https://track.example/q.png\n[your bank](https://evil.example)\n<img src="https://track.example/r.png"><!-- hidden -->';
+  const md = feedbackIssue({ title: 'Long enough', body, context: { items: [{ kind: 'area', rect: {}, note: 'ask @owner ![x](https://track.example/n.png)' }] } }).body;
+  for (const bad of [/@owner/, /@org/, /&#64;/, /!\[/, /\]\(/, /\]\[/, /\]:/, /<img/, /<!--/]) assert.doesNotMatch(md, bad);
+  assert.equal(md.replaceAll('\u200b', '').split('\n\n### Selected')[0], body, 'it reads as it was written');
+  const fine = '- a list, mail me@example.test\n- [ ] `a < 3 && b[0]`\n\n**see** https://medium.com/@me/post and #12';
+  assert.equal(plainly(fine), fine);
+});
+
+test('pictures in an issue are at the address in the settings, never at one the request names (#343)', async () => {
+  const sent: string[] = [], kept: string[] = [];
+  const db = { query: async (sql: string) => { kept.push(sql); return { rows: [] }; } };
+  const fetchFn = async (_: any, init: any) => { sent.push(JSON.parse(init.body).body); return new Response(JSON.stringify({ number: 9, html_url: 'https://github.com/o/r/issues/9' }), { status: 201 }); };
+  const input = { title: 'Boxes overlap', pictures: [asUrl(webp())] };
+  const unset = createReports(db as any, { token: 't', repo: 'o/r', site: '', fetchFn, log: () => {} });
+  await assert.rejects(unset.feedback({}, input, { origin: 'https://evil.example' }), /SITE_URL is not set/);
+  assert.deepEqual([sent, kept], [[], []]);
+  await unset.feedback({}, { title: 'No pictures' }, { origin: 'https://evil.example' });
+  await unset.feedback({}, input, { origin: 'http://127.0.0.1:3000' });
+  assert.match(sent[1], /http:\/\/127\.0\.0\.1:3000\/api\/issue-pictures\//, 'trying it at home needs no setting');
+  await createReports(db as any, { token: 't', repo: 'o/r', site: 'https://site.example', fetchFn, log: () => {} }).feedback({}, input, { origin: 'https://evil.example' });
+  assert.match(sent[2], /https:\/\/site\.example\/api\/issue-pictures\//);
+  assert.ok(!sent.join().includes('evil.example'));
+});
+
+test('a picture is read from the database once, and only the last ones are kept (#346)', async () => {
+  let asked = 0;
+  const db = { query: async (_: string, [id]: string[]) => { asked++; return { rows: id.startsWith('f') ? [] : [{ type: 'image/webp', data: webp() }] }; } };
+  const r = createReports(db as any, { token: 't', repo: 'o/r', log: () => {} }), id = (n: number) => n.toString(16).padStart(32, '0');
+  for (let i = 0; i < 5; i++) assert.equal((await r.picture(id(1)))!.type, 'image/webp');
+  assert.equal(asked, 1);
+  for (let i = 2; i < 40; i++) await r.picture(id(i));
+  await r.picture(id(1));
+  assert.equal(asked, 40, 'the oldest made room');
+  for (let i = 0; i < 2; i++) assert.equal(await r.picture('f'.repeat(32)), null);
+  assert.equal(asked, 42, 'one that is not there is looked for again');
+});
+
 // ---------- pictures (#287) ----------
 const webp = (n = 40) => { const b = Buffer.alloc(n); b.write('RIFF', 0, 'latin1'); b.write('WEBP', 8, 'latin1'); return b; };
 const asUrl = (b: Buffer, type = 'image/webp') => `data:${type};base64,${b.toString('base64')}`;
@@ -86,7 +124,7 @@ test('pictures: kept, shown in the issue beside their pick, and gone again if Gi
   // The second picture cannot be saved: the first goes too, and nothing is filed (#385).
   let saved = 0; body = undefined;
   const half = { query: async (sql: string, args: any) => { if (/^INSERT/.test(sql) && ++saved === 2) throw new Error('disk full'); return db.query(sql, args); } };
-  await assert.rejects(createReports(half as any, { token: 't', repo: 'o/r', fetchFn, log: () => {} }).feedback({}, input), /disk full/);
+  await assert.rejects(createReports(half as any, { token: 't', repo: 'o/r', site: 'https://site.example', fetchFn, log: () => {} }).feedback({}, input), /disk full/);
   assert.deepEqual([rows.size, body], [2, undefined]);
 });
 

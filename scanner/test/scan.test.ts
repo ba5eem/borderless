@@ -7,7 +7,8 @@ import pg from 'pg';
 import { connect, migrate, tx } from '../src/db.ts';
 import { DamagedLists, syncCatalog } from '../src/sync.ts';
 import { health } from '../src/server.ts';
-import { applyBoardScan, recordBoardError, refreshFacts, runScan, EMPTY_NIGHTS_BEFORE_CLOSING, scanDay, comparablePageText } from '../src/scan.ts';
+import { applyBoardScan, recordBoardError, runScan, EMPTY_NIGHTS_BEFORE_CLOSING, scanDay, comparablePageText } from '../src/scan.ts';
+import { refreshFacts } from '../src/facts.ts';
 import type { BoardPosting, Pool } from '../src/types.ts';
 
 const url = process.env.DATABASE_URL;

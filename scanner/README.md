@@ -79,7 +79,8 @@ node src/cli.js scan --only zapier,gitlab
 
 What a scan records (tables are in `db/migrations/001_init.sql`):
 
-- **`postings`**: one row per job per board, with `first_seen`, `last_seen` and `closed_on`.
+- **`postings`**: one row per job per board, with `first_seen`, `last_seen` and `closed_on`, and what fixed rules read from its text: `facts` (`web/facts.ts`) and `skills` (`web/skillwords.ts`).
+  - The scanner writes these, never a visit (#361). After a change to the rules, `migrate` and `daily` read the stored texts again; until then the server reads an old row's text in memory.
   - Postings belong to a board, not a company, because two companies can share one board.
 - **`posting_events`**: `opened`, `changed` (with old and new title, location or workplace), `closed` and `reopened`, one row per posting per day. These rows are never edited; trends come from them.
 - **`careers_pages`** and **`page_snapshots`**: text of the careers pages of companies with no board, saved only when it changes.
@@ -96,6 +97,15 @@ Safeguards:
 - **A cut-short list closes nothing it merely left out.** Workday and SmartRecruiters stop at 2,000 jobs. A role not seen in such a list for 30 days is closed. Openings recorded from such a read carry `{"truncated_read": true}` so trends can leave them out.
 - **Running twice on one day is harmless.** Unchanged postings produce no events.
 
+What is deleted (`src/retention.ts`, #365): once a day, after a full scan in which at most a fifth of the boards failed, in small steps.
+
+| Setting | Default | What goes |
+|---|---|---|
+| `KEEP_RAW_DAYS` | 30 | Of older `board_reads`, all but one a day for each board (a good read before a failed one). Of older `page_snapshots`, all but one a day for each company. |
+| `KEEP_PAGE_TEXT_DAYS` | 180 | Older `page_snapshots`, except a page's current text. |
+
+`0` keeps everything; the least is 7. Nothing any page, count or history reads is deleted: `postings` (closed ones too), `posting_events`, `scan_runs`, `labels` and the daily `board_reads` stay for good.
+
 `npm test` also runs the database tests when `DATABASE_URL` points at a Postgres where the user can create databases; each run creates a throwaway database and drops it.
 
 ## Web server and public API (milestones 3 to 5)
@@ -110,8 +120,8 @@ your watchlist, applied marks, notes, profile, Claude key and Claude results in 
 
 | Endpoint | What it returns |
 |---|---|
-| `GET /api/pulse` | Every company with its facts from `companies.json`, how it is tracked (`board`, `page` or `none`), open roles, new and closed roles in 30 days, roles posted per month by department for 12 months, and new/closed per day for 14 days. One payload for the whole matrix; cached until the next scan finishes, with an ETag. |
-| `GET /api/companies/:id` | One company: its boards, careers page, open roles (with `new`/`reopened` state), roles closed in the last 30 days, and new/closed per day for 30 days. |
+| `GET /api/pulse` | Every company with its facts from `companies.json`, how it is tracked (`board`, `page` or `none`), open roles, new and closed roles in 30 days, roles posted per month by department for 12 months, and new/closed per day for 14 days. One payload for the whole matrix; cached until the next scan finishes or the owner changes the list, with an ETag. |
+| `GET /api/companies/:id` | One company: its boards, careers page, open roles (with `new`/`reopened` state), roles closed in the last 30 days, and new/closed per day for 30 days. Kept in memory for a minute (`src/answers.ts`), as is its history. |
 | `GET /api/postings?company=&since=YYYY-MM-DD&state=open\|closed\|all&limit=&before=` | Postings without descriptions, newest first, paged with `before=<id>` (the `next` field). `since` keeps postings opened, changed or reopened on or after that day. |
 | `GET /api/postings/:id` | One posting with its description and its event history. |
 | `GET /api/postings/new?since=<mark>&upto=<mark>&limit=` | Roles that opened or reopened after event mark `since` and are still open, oldest first, a batch at a time: keep `through` as the next mark, and pass `latest` as `upto` to page a stable snapshot. Initial inventory and cut-short reads are left out. Without `since`, only `latest`; `after=<posting id>` converts the older mark. |
@@ -124,6 +134,17 @@ your watchlist, applied marks, notes, profile, Claude key and Claude results in 
 | `GET /api/labels` | Worldwide labels saved on the server for open postings (`fields` + `rows`: id, hash, source `claude` or `owner`, prompt version, model, result). Only labels made from a posting's current text; the owner's correction wins. Cached with an ETag. |
 | `GET /health` | Scan health; HTTP 503 when the last full scan failed or is late. Scans the owner starts for one company do not count. |
 
+One address may read 600 companies, roles, careers pages and pictures a minute, and ask 120 times for a company's history or
+`/health`; past that the answer is HTTP 429 (#340). `/api/pulse`, `/api/open` and `/api/labels` come from memory and are not counted.
+When the database has no free connection within 5 seconds, a query takes over 20, or 100 requests are waiting already, the answer is HTTP
+503 (#341). Scans, migrations and the owner's own scans have connections of their own, without these limits.
+
+`build-web.ts` joins the app's modules into a few files in `js/`, with a hash of the contents in each name, so browsers keep them for
+good. The single modules stay beside them for the plain pages and the workers. With `NODE_ENV=production` the server reads the build once, when it
+starts; without it, a changed file is served at once.
+
+Whether the kept answers are still good is asked of the database every 2 seconds at most, for everyone together (`WATCH_MS` in `src/api.ts`). Someone signed in always gets the newest, so the owner sees a change at once.
+
 How the numbers are counted, so nothing is guessed:
 
 - **Posted month.** The board's own posted date when it gives one. Workday only says "Posted 12 Days Ago", which is counted back from the day the posting was first seen (shown with `~`). Postings that appeared after a board's first scan are dated by the day they were first seen. Anything else is undated and left out of the months.
@@ -133,7 +154,7 @@ How the numbers are counted, so nothing is guessed:
 - **Departments** (Engineering, Product & design, Data, Support, Sales & marketing, Other) come from the job title, then the board's department name (`src/depts.ts`). Rough, for colouring charts only.
 
 Headers: a Content-Security-Policy lets the page load only its own files and connect only to this
-server and `api.anthropic.com`; no third-party scripts, styles or fonts (the two fonts are in
+server and the AI services a visitor can choose (`CONNECT` in `web/llm/providers.ts`); no third-party scripts, styles or fonts (the two fonts are in
 `web/fonts/`, SIL Open Font License).
 
 ### The vendored Claude SDK
@@ -148,12 +169,13 @@ Only the owner signs in; everything above stays public. Research (`web/research/
 
 | Variable | What it is |
 |---|---|
-| `ADMIN_EMAIL` | The owner's address. Not stored in the database. Without it, sign-in is off. |
+| `ADMIN_EMAIL` | The owner's address: only this one can sign in. The first sign-in also stores it in the table `users`, which sessions belong to. Without it, sign-in is off. |
 | `MAIL_FROM` | Sender, on a domain verified in Resend, e.g. `Borderless <login@cyclebyte.dev>` |
 | `RESEND_API_KEY` | A Resend key with sending access only |
-| `TRUST_PROXY=1` | When the reverse proxy runs on another machine or container, so the sign-in limits count each visitor and not the proxy. `deploy/docker/` sets it. Leave it out when visitors can reach the server directly |
+| `TRUST_PROXY=1` | When the reverse proxy runs on another machine or container, so the sign-in limits count each visitor and not the proxy. `deploy/docker/` sets it. Leave it out when visitors can reach the server directly. With a CDN before the proxy it is `2`: [deploy/README.md](../deploy/README.md) |
 | `COOKIE_SECURE=0` | Only to try sign-in over plain http on a host other than localhost |
-| `GITHUB_TOKEN` | Optional. A fine-grained GitHub token with **Issues: read and write** on this repository only. With it, **⚑ Report** on a job row files the issue from the server while the owner is signed in (`src/reports.ts`). Visitors, and the owner without a token, get a draft to read first and send from their own GitHub account. |
+| `GITHUB_TOKEN` | Optional. A fine-grained GitHub token with **Issues: read and write** on this repository only. With it, **⚑ Report** on a job row files the issue from the server while the owner is signed in (`src/reports.ts`). Without a token the owner gets a draft to read first and send from their own GitHub account. Visitors do not see the button. |
+| `SITE_URL` | This site's address, for the pictures in an issue. Without it an issue with pictures is refused. |
 | `GITHUB_REPO` | Where those issues go, `owner/name`, for both the server and the drafts (the app reads it from `/health`). Default `ba5eem/borderless`. |
 
 Sign-in (`src/auth.ts`):
@@ -161,14 +183,14 @@ Sign-in (`src/auth.ts`):
 - A 6-digit code, emailed through Resend, valid 10 minutes, single use. Five wrong tries cancel it. Asking again sends the code that still works (at most once a minute, twice per code), so someone who knows the owner's address cannot use up or replace their codes. Codes cancelled by wrong tries make the next one wait longer, up to 15 minutes. Codes are stored as salted hashes.
 - Every address gets the same reply, sent before the email goes out, so the reply does not tell which address is the owner's and the slow email call does not show in its timing.
 - A correct code starts a 30-day session: cookie `__Host-borderless`, `HttpOnly`, `Secure`, `SameSite=Strict`. Only a hash of the token is stored, with a short browser name ("Chrome on macOS") so sessions can be told apart.
-- Writes must be JSON from this site's own pages: requests with another `Origin`, or none, are refused. The auth endpoints allow 10 requests per 15 minutes per address.
+- Writes must be JSON from this site's own pages: requests with another `Origin`, or none, are refused. The auth endpoints allow 10 requests per 15 minutes per address, and work on three at a time.
 
 | Endpoint | |
 |---|---|
 | `GET /api/auth/me` | `{ signedIn, session, sessions }`, or `{ signedIn: false, available }` |
 | `POST /api/auth/request` `{ email }` | Emails a code if the address is the owner's. Same reply either way. |
 | `POST /api/auth/verify` `{ email, code }` | Sets the session cookie |
-| `POST /api/auth/signout`, `POST /api/auth/signout-everywhere` | Ends this session, or all of them |
+| `POST /api/auth/signout`, `POST /api/auth/signout-everywhere` | Ends this session, or all of yours |
 
 Admin (`src/admin.ts`), owner only:
 
@@ -187,7 +209,7 @@ How changes last:
 
 - `companies.json` and `data/job_boards.json` are reloaded on every scan, so the owner's changes are kept in `company_edits` and applied on top of them (`src/catalog.ts`) by both the hourly job and the admin.
 - A removed company keeps its rows and history, marked `removed_at`, and drops out of the public API. Its board stops being scanned unless another company shares it.
-- The weekly re-check also re-checks companies the owner added. For a board, the newer of the weekly check and the owner's check wins.
+- The weekly re-check also re-checks companies the owner added. For a board, the newer of the weekly check and the owner's check wins, unless the weekly one could not read the site or the board: then what the owner's check found stays.
 - Only one scan runs at a time (a Postgres advisory lock). The scheduled scan waits for one the owner started; the owner's waits for nothing and is refused while another runs.
 - Every change is written to `admin_log`.
 

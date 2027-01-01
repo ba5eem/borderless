@@ -2,20 +2,22 @@
 // free, check where each job can be done from (Haiku), score fit (Sonnet), read changed
 // careers pages (Haiku). Results are kept in IndexedDB, so nothing is paid for twice.
 
+import { usd } from './dom.ts';
 import * as store from './store.ts';
+import { redact } from './redact.ts';
 import { modelFor } from './llm/providers.ts';
 import { passesCodeFilter, worthScoring, locationExcerpt, fitExcerpt } from './filters.ts';
 import { TOP } from './semantic/closeness.ts';
-import { HAIKU, SONNET, WW_VERSION, checkWorldwide, scoreFit, readCareersPage, estimate, describeError, Refused, TooLong } from './claude.ts';
+import { HAIKU, SONNET, WW_VERSION, checkWorldwide, scoreFit, readCareersPage, estimate, priceKnown, describeError, Refused, TooLong } from './claude.ts';
 import type { AiClient, PaidError } from './claude.ts';
-import type { AiLabel, CareersPage, CareersPageText, Fit, LabelList, OpenList, OpenRole, OpenRoles, PageRead, PostingText, Profile } from './types.ts';
+import type { AiLabel, CareersPage, CareersPageText, Fit, LabelList, OpenList, OpenRole, OpenRoles, PageRead, PostingText, Profile, Settings } from './types.ts';
 
 /** What this browser has already paid for, by labelKey, fitKey and company:pageHash. */
 export interface Paid { labels: Map<string, AiLabel>; fits: Map<string, Fit>; pages: Map<string, PageRead> }
 type Version = Pick<OpenRole, 'id' | 'hash'>;
 
 const LABEL_BATCH = 10, FIT_BATCH = 5, LABEL_PARALLEL = 3, FIT_PARALLEL = 2, PAGE_PARALLEL = 2;
-// Ask before a run estimated above this, or above this many postings.
+// Never started without asking: a run estimated above this, or of more postings than this.
 export const CONFIRM_USD = 0.25, CONFIRM_JOBS = 300;
 
 async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> {
@@ -137,12 +139,21 @@ function costed({ candidates, needLabel, needFit, needPage, ...rest }: PlanParts
     pages: estimate(HAIKU, needPage.reduce((a, pg) => a + Math.min(pg.chars!, 60000), 0), needPage.length * 1500),
   } as { labels: number; fits: number; pages: number; total: number };
   est.total = est.labels + est.fits + est.pages;
+  // A price nobody knows is not a price of $0 (#376).
+  const unpriced = [...new Set([needLabel.length + needPage.length ? HAIKU : '', fitGuess ? SONNET : ''])].filter((m) => m && !priceKnown(m)).map((m) => modelFor(m));
   return {
     ...rest, candidates, needLabel, needFit, needPage, fitGuess, est,
     models: { labels: modelFor(HAIKU), fits: modelFor(SONNET) }, // the ones of the service in use (#316)
-    needsConfirm: est.total > CONFIRM_USD || needLabel.length + fitGuess > CONFIRM_JOBS,
+    unpriced, // the models whose price is not known, so the estimate leaves them out
+    needsConfirm: unpriced.length > 0 || est.total > CONFIRM_USD || needLabel.length + fitGuess > CONFIRM_JOBS,
   };
 }
+
+/** What a plan will cost, in words. */
+export const costText = (p: Pick<RunPlan, 'est' | 'unpriced'>): string => (p.unpriced.length ? `cost not known: Borderless has no price for ${p.unpriced.join(' or ')}` : `about ${usd(p.est.total)}`);
+
+/** Whether a run may start as the page opens: only when you turned that on, and never one that has to ask (#376). */
+export const mayAutoRun = (s: Settings, p: Pick<RunPlan, 'needsConfirm'>): boolean => s.autoRun === true && !p.needsConfirm;
 
 /**
  * A plan for only the roles you picked (issue #168: scoring is optional, per shortlist): their
@@ -305,7 +316,7 @@ export async function run(p: RunPlan, { client, profile, profHash, labels, fits,
     state.stage = 'done';
   } catch (err) {
     state.stage = 'done';
-    state.stopped = err instanceof Stop ? err.message : (signal?.aborted ? 'Stopped.' : String((err as Error | undefined)?.message ?? err));
+    state.stopped = err instanceof Stop ? err.message : (signal?.aborted ? 'Stopped.' : redact((err as Error | undefined)?.message ?? err));
   }
   await store.put('kv', 'lastRun', { at: new Date().toISOString(), usd: state.usd, counts: state.counts, skipped: state.skipped, stopped: state.stopped });
   tick();

@@ -6,6 +6,7 @@
 // Content-Security-Policy is what keeps other code off it.
 
 import * as store from './store.ts';
+import { canSeal, tab } from './browser-safe.ts';
 import type { Sealed } from './types.ts';
 
 const KEY_NAME = 'vaultKey';
@@ -40,6 +41,21 @@ export async function unseal(sealed: unknown): Promise<string> {
   try {
     return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: sealed.iv }, await vaultKey(), sealed.ct));
   } catch { return ''; }
+}
+
+export const NO_HTTPS = 'This page is not on HTTPS, so your browser cannot encrypt here. Borderless never saves a key in plain text on your device: it is kept for this tab only.';
+const NOT_SEALED = 'Your browser could not encrypt it, and Borderless never saves a key in plain text on your device: it is kept for this tab only.';
+const BLOCKED = 'Your browser blocks storage for this site, so it is kept only until you reload the page.';
+
+/**
+ * Keeps a key or token: sealed for the device, or under `slot` for this tab when you chose that or it
+ * cannot be sealed. → what to store for the device, if anything, and why it is kept for less than you asked.
+ */
+export async function keepSecret(slot: string, secret: string, onDevice: boolean): Promise<{ sealed?: Sealed; why: string }> {
+  const sealed = onDevice ? await seal(secret).catch(() => undefined) : undefined;
+  if (sealed) { tab.del(slot); return { sealed, why: '' }; }
+  if (!tab.set(slot, secret)) return { why: BLOCKED };
+  return { why: !onDevice ? '' : canSeal() ? NOT_SEALED : NO_HTTPS };
 }
 
 /** After Reset everything, a new key is made on next use. */
