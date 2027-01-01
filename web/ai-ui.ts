@@ -5,9 +5,11 @@ import { h, ext, usd, num } from './dom.ts';
 import type { Kid } from './dom.ts';
 import * as store from './store.ts';
 import * as vault from './vault.ts';
+import { tab, canSeal } from './browser-safe.ts';
+import { redact } from './redact.ts';
 import { DEFAULT_PROFILE, eligibility, profileHash, passesCodeFilter, upgradeProfile } from './filters.ts';
 import { createMatches } from './matches.ts';
-import { loadOpen, shortlistPlan, plan as makePlan, run as runPlan, recordSpend, labelKey, fitKey, loadServerLabels, uploadLabels as sendLabels } from './run.ts';
+import { loadOpen, shortlistPlan, plan as makePlan, run as runPlan, costText, mayAutoRun, CONFIRM_USD, CONFIRM_JOBS, recordSpend, labelKey, fitKey, loadServerLabels, uploadLabels as sendLabels } from './run.ts';
 import { makeClient, testKey, describeError, useProvider } from './claude.ts';
 import { PROVIDERS, ANTHROPIC, NO_KEY, aiName, sentTo, isClaude } from './llm/providers.ts';
 import { providerPicker } from './llm/settings.ts';
@@ -69,12 +71,10 @@ export type AI = ReturnType<typeof createAI>;
 
 const SESSION_KEY = 'borderless.apiKey';
 
-/** A Claude key from a backup file (#124): kept for this tab only, or sealed before it is stored. */
+/** A Claude key from a backup file (#124): kept for this tab only, or sealed before it is stored. Where it cannot be sealed, for this tab (#355). */
 async function restoreKey(key: string, keyMode?: Settings['keyMode']): Promise<Partial<Settings>> {
-  if (keyMode === 'session') { sessionStorage.setItem(SESSION_KEY, key); return {}; }
-  sessionStorage.removeItem(SESSION_KEY);
-  const sealed = await vault.seal(key).catch(() => undefined);
-  return sealed ? { apiKeySealed: sealed } : { apiKey: key }; // no WebCrypto here: as init() keeps it
+  const { sealed } = await vault.keepSecret(SESSION_KEY, key, keyMode !== 'session');
+  return sealed ? { apiKeySealed: sealed } : { keyMode: 'session' };
 }
 
 export function createAI({ companyName, selectCompany, onChange, owner = null, tracker, onTracked = () => {}, openPrefs = null, openWork = null, closeness = null, sharedHiring = null }: AIContext) {
@@ -130,7 +130,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
     A.llm = { provider: PROVIDERS[l?.provider!] ? l!.provider : ANTHROPIC, services: { ...l?.services } };
     for (const id of Object.keys(PROVIDERS) as ProviderId[]) {
       if (id === ANTHROPIC) continue;
-      A.keys[id] = PROVIDERS[id].noKey ? NO_KEY : sessionStorage.getItem(`${SESSION_KEY}.${id}`) || await vault.unseal(A.llm.services[id]?.sealed);
+      A.keys[id] = PROVIDERS[id].noKey ? NO_KEY : tab.get(`${SESSION_KEY}.${id}`) || await vault.unseal(A.llm.services[id]?.sealed);
     }
     applyService();
   }
@@ -139,22 +139,24 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
     useProvider(provider === ANTHROPIC ? null : { provider, fast, strong, prices });
     A.apiKey = provider === ANTHROPIC ? A.claudeKey : A.keys[provider] ?? '';
   }
-  /** patch: { provider } and, for a service other than Claude, { key?, fast, strong, prices, session } */
-  async function saveService({ provider, key, session = false, ...models }: ServicePatch) {
+  /** patch: { provider } and, for a service other than Claude, { key?, fast, strong, prices, session }. → why its key is kept for less than asked, or '' */
+  async function saveService({ provider, key, session = false, ...models }: ServicePatch): Promise<string> {
+    let why = '';
     A.llm.provider = provider;
     if (provider !== ANTHROPIC) {
       const was: LlmService = A.llm.services[provider] ?? {}, slot = `${SESSION_KEY}.${provider}`;
       const next: LlmService = { ...was, ...models };
       if (key !== undefined && !PROVIDERS[provider].noKey) {
         A.keys[provider] = key;
-        next.sealed = undefined; sessionStorage.removeItem(slot);
-        if (key && session) sessionStorage.setItem(slot, key);
-        else if (key) next.sealed = await vault.seal(key);
+        next.sealed = undefined;
+        if (key) ({ sealed: next.sealed, why } = await vault.keepSecret(slot, key, !session));
+        else tab.del(slot);
       }
       A.llm.services[provider] = next;
     }
     await store.put('kv', 'llm', A.llm);
     applyService();
+    return why;
   }
 
   // ---------- startup ----------
@@ -163,19 +165,19 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
     const [settings, profile, spend, lastVisit, lastRun] = await Promise.all((['settings', 'profile', 'spend', 'lastVisit', 'lastRun'] as const).map((k) => store.get('kv', k)) as unknown as [Promise<Settings | undefined>, Promise<Partial<Profile> | undefined>, Promise<Record<string, number> | undefined>, Promise<Day | undefined>, Promise<LastRun | undefined>]);
     A.settings = { keyMode: 'device', ...settings };
     if (A.settings.keyMode === 'session') {
-      A.apiKey = sessionStorage.getItem(SESSION_KEY) ?? '';
+      A.apiKey = tab.get(SESSION_KEY) ?? '';
       if (A.settings.apiKey) {
         // Restored from a backup before #124, in plain text: move it into this tab only.
-        if (!A.apiKey) { A.apiKey = A.settings.apiKey; sessionStorage.setItem(SESSION_KEY, A.apiKey); }
+        if (!A.apiKey) { A.apiKey = A.settings.apiKey; tab.set(SESSION_KEY, A.apiKey); }
         A.settings = { ...A.settings, apiKey: undefined };
         await store.put('kv', 'settings', A.settings).catch(() => {});
       }
     } else if (A.settings.apiKey) {
-      // A key saved before keys were encrypted, or restored from a backup: seal it now.
+      // A key saved before keys were encrypted, or restored from a backup: seal it now, or where
+      // that cannot be done move it into this tab. It does not stay on the device in plain text (#355).
       A.apiKey = A.settings.apiKey;
-      A.settings = { ...A.settings, apiKey: undefined, apiKeySealed: await vault.seal(A.apiKey).catch(() => undefined) };
-      if (A.settings.apiKeySealed) await store.put('kv', 'settings', A.settings);
-      else A.settings.apiKey = A.apiKey; // no WebCrypto here: keep it as it was
+      A.settings = { ...A.settings, apiKey: undefined, ...await restoreKey(A.apiKey) };
+      await store.put('kv', 'settings', A.settings);
     } else A.apiKey = await vault.unseal(A.settings.apiKeySealed);
     A.claudeKey = A.apiKey;
     await loadService();
@@ -190,7 +192,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
     await refresh({ auto: true });
   }
 
-  /** Loads open roles, works out what is new, and runs it if it is small. */
+  /** Loads open roles and works out what is new. auto: runs it when it is small and you turned that on (#376). */
   async function refresh({ auto = false } = {}) {
     if (A.status === 'running') return;
     A.status = 'planning'; A.message = ''; renderBar();
@@ -208,7 +210,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
     A.status = !A.apiKey ? 'nokey' : work === 0 ? 'idle' : A.plan.needsConfirm ? 'confirm' : 'ready';
     renderBar(); onChange();
     if (owner?.signedIn) uploadLabels().catch((err) => console.warn('Saving labels to the server:', err.message));
-    if (auto && A.status === 'ready') start();
+    if (auto && A.status === 'ready' && mayAutoRun(A.settings, A.plan)) start();
   }
 
   /**
@@ -252,7 +254,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
     try {
       client = await makeClient(A.apiKey);
     } catch (err) {
-      A.status = 'error'; A.message = `Could not start ${aiName()}: ${(err as Error | null)?.message ?? err}`; renderBar(); return;
+      A.status = 'error'; A.message = redact(`Could not start ${aiName()}: ${(err as Error | null)?.message ?? err}`, [A.apiKey]); renderBar(); return;
     }
     A.abort = new AbortController();
     A.status = 'running'; A.progress = { stage: 'labels', done: 0, total: A.plan.needLabel.length, usd: 0 }; renderBar();
@@ -293,11 +295,11 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
     else if (s === 'confirm' || s === 'ready') {
       body = [h('span', { class: 'spark' }, '✦'), h('span', null,
         `${num(p!.needLabel.length)} new roles to check, about ${num(p!.fitGuess)} to score`, p!.left ? ` (the closest to you; ${num(p!.left)} further away are left out)` : '', p!.needPage.length ? `, ${num(p!.needPage.length)} careers pages to read` : '',
-        ' · about ', h('strong', null, usd(p!.est.total)), h('span', { class: 'mut' }, ` (${isClaude() ? 'Haiku' : 'fast model'} ${usd(p!.est.labels + p!.est.pages)}, ${isClaude() ? 'Sonnet' : 'strong model'} ${usd(p!.est.fits)})`)),
+        ' · ', h('strong', null, costText(p!)), p!.unpriced.length ? null : h('span', { class: 'mut' }, ` (${isClaude() ? 'Haiku' : 'fast model'} ${usd(p!.est.labels + p!.est.pages)}, ${isClaude() ? 'Sonnet' : 'strong model'} ${usd(p!.est.fits)})`)),
       btn('Run', start, 'on'), btn('Not now', () => { A.status = 'idle'; renderBar(); })];
     } else if (s === 'running') {
       const pct = pr!.total ? Math.round(pr!.done / pr!.total * 100) : 0;
-      body = [beat(), h('span', null, `${stageText[pr!.stage] ?? ''} · `, h('span', { class: 'm' }, `${num(pr!.done)} / ${num(pr!.total)}`), h('span', { class: 'mut m' }, ` · ${usd(pr!.usd)}`)),
+      body = [beat(), h('span', null, `${stageText[pr!.stage] ?? ''} · `, h('span', { class: 'm' }, `${num(pr!.done)} / ${num(pr!.total)}`), p?.unpriced.length && !pr!.usd ? null : h('span', { class: 'mut m' }, ` · ${usd(pr!.usd)}`)),
         h('span', { class: 'prog' }, h('span', { style: { width: pct + '%' } })), btn('Stop', () => A.abort?.abort())];
     } else if (s === 'error') body = [h('span', { class: 'err' }, A.message), btn('Retry', () => refresh())];
     else {
@@ -305,9 +307,9 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
       const pending = p ? p.needLabel.length + p.needFit.length + p.needPage.length : 0;
       body = [h('span', { class: 'spark' }, '✦'),
         h('span', null, A.status === 'stopped' ? h('span', { class: 'err' }, A.message + ' ') : null, pending ? `${num(pending)} roles waiting · ` : 'Up to date · ', summary(),
-          lr ? h('span', { class: 'mut' }, ` · last run ${usd(lr.usd)}`) : null, h('span', { class: 'mut' }, ` · ${usd(thisMonth())} this month`)),
+          lr && (lr.usd || !p?.unpriced.length) ? h('span', { class: 'mut' }, ` · last run ${usd(lr.usd)}`) : null, h('span', { class: 'mut' }, ` · ${usd(thisMonth())} this month`)),
         lr?.skipped ? h('span', { class: 'mut', title: 'Declined or no usable answer; they are tried again next run' }, `${lr.skipped} skipped`) : null,
-        pending ? btn('Run', () => refresh().then<unknown>(() => A.status === 'ready' && start()), 'on') : null];
+        pending ? btn('Run…', () => refresh({ auto: true }), 'on') : null]; // the cost first, unless small runs may start by themselves
     }
     bar.replaceChildren(h('div', { class: 'rb' }, ...(body.flat() as Kid[]).filter(Boolean)), btn(`✦ ${aiName()}`, () => openSettings()));
   }
@@ -322,9 +324,9 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
   function renderSettings(note = '', draftProfile: Partial<Profile> | null = null) {
     const pf = { ...A.profile, ...draftProfile };
     const field = (id: string, label: string, input: Kid, hint?: string) => h('label', { class: 'fld', for: id }, h('span', { class: 'lbl' }, label), input, hint ? h('span', { class: 'mut hint' }, hint) : null);
-    const keyStatus = h('span', { class: 'mut' }, A.claudeKey ? `Saved ${A.settings.keyMode === 'session' ? 'for this tab' : A.settings.apiKeySealed ? 'on this device, encrypted' : 'on this device'}: ${A.claudeKey.slice(0, 10)}…${A.claudeKey.slice(-4)}` : 'No key saved.');
+    const keyStatus = h('span', { class: 'mut' }, A.claudeKey ? `Saved ${A.settings.apiKeySealed ? 'on this device, encrypted' : tab.lasts(SESSION_KEY) ? 'for this tab' : 'until you reload this page'}: ${A.claudeKey.slice(0, 10)}…${A.claudeKey.slice(-4)}` : 'No key saved.');
     const keyInput = h('input', { id: 'k-key', type: 'password', autocomplete: 'off', spellcheck: 'false', placeholder: 'sk-ant-…', class: 'inp' });
-    const mode = h('select', { class: 'se', id: 'k-mode' }, h('option', { value: 'device', selected: A.settings.keyMode !== 'session' }, 'Remember on this device'), h('option', { value: 'session', selected: A.settings.keyMode === 'session' }, 'This tab only'));
+    const mode = h('select', { class: 'se', id: 'k-mode' }, h('option', { value: 'device', disabled: !canSeal(), selected: canSeal() && A.settings.keyMode !== 'session' }, 'Remember on this device'), h('option', { value: 'session', selected: !canSeal() || A.settings.keyMode === 'session' }, 'This tab only'));
     const f = {
       about: h('textarea', { id: 'p-about', rows: '7', class: 'inp', placeholder: 'Paste your résumé summary: years of experience, the stack you are strongest in, the kind of role you want, anything that rules a job out.', value: pf.about }),
       scoreUnclear: h('input', { id: 'p-unclear', type: 'checkbox', checked: pf.scoreUnclear }),
@@ -335,19 +337,18 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
       const draft = readDraft();
       const k = keyInput.value.trim() || A.claudeKey;
       if (!k) return renderSettings('Paste a key first.', draft);
-      A.settings = { ...A.settings, keyMode: mode.value as Settings['keyMode'] };
-      if (mode.value === 'session') { sessionStorage.setItem(SESSION_KEY, k); A.settings = { ...A.settings, apiKey: undefined, apiKeySealed: undefined }; }
-      else { sessionStorage.removeItem(SESSION_KEY); A.settings = { ...A.settings, apiKey: undefined, apiKeySealed: await vault.seal(k) }; }
+      const { sealed, why } = await vault.keepSecret(SESSION_KEY, k, mode.value !== 'session');
+      A.settings = { ...A.settings, keyMode: sealed ? 'device' : 'session', apiKey: undefined, apiKeySealed: sealed };
       await store.put('kv', 'settings', A.settings);
       A.claudeKey = k;
       await saveService({ provider: ANTHROPIC });
-      renderSettings('Saved. Checking it…', draft);
-      try { await testKey(await makeClient(k)); renderSettings('Key works.', draft); } catch (err) { renderSettings((await describeError(err as StatusError)).text, draft); }
+      renderSettings(`Saved. ${why} Checking it…`, draft);
+      try { await testKey(await makeClient(k)); renderSettings(`Key works. ${why}`, draft); } catch (err) { renderSettings((await describeError(err as StatusError)).text, draft); }
       refresh({ auto: false });
     };
     const removeKey = async () => {
       const draft = readDraft();
-      sessionStorage.removeItem(SESSION_KEY);
+      tab.del(SESSION_KEY);
       A.settings = { ...A.settings, apiKey: undefined, apiKeySealed: undefined };
       await store.put('kv', 'settings', A.settings);
       A.claudeKey = ''; applyService(); renderSettings('Key removed from this browser.', draft); refresh();
@@ -383,6 +384,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
         A, renderSettings, readDraft, saveService, refresh, saved: PROVIDERS[picked!]?.id ?? A.llm.provider, pick: (id: ProviderId) => { picked = id; renderSettings('', readDraft()); },
         claude: () => [
           h('p', { class: 'mut hint' }, 'Your own key from console.anthropic.com. It stays in this browser and is sent only to api.anthropic.com, never to Borderless.'),
+          canSeal() ? null : h('p', { class: 'mut hint' }, vault.NO_HTTPS),
           h('div', { class: 'row' }, keyInput, mode), h('div', { class: 'row' }, h('button', { class: 'sg on', type: 'button', onclick: saveKey }, 'Save and test'), A.claudeKey ? h('button', { class: 'sg', type: 'button', onclick: removeKey }, 'Remove') : null,
             A.claudeKey && A.llm.provider !== ANTHROPIC ? h('button', { class: 'sg', type: 'button', onclick: async () => { const d = readDraft(); await saveService({ provider: ANTHROPIC }); renderSettings('Claude is used from now on.', d); refresh({ auto: false }); } }, 'Use Claude') : null, keyStatus)],
       }),
@@ -393,6 +395,11 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
         h('label', { class: 'chk' }, f.scoreUnclear, ' Also score roles whose posting does not say where you can work from'),
         h('div', { class: 'row' }, h('button', { class: 'sg on', type: 'button', onclick: saveProfile }, 'Save profile'),
           openPrefs ? h('button', { class: 'lk', type: 'button', onclick: () => { dialog.close(); openPrefs({ back: { label: 'Back to AI settings', go: () => openSettings() } }); } }, 'Edit your skills, roles and location in ⚙ Preferences →') : null)),
+      h('section', null,
+        h('h3', { class: 'h' }, 'Before a run'),
+        h('p', { class: 'mut hint' }, 'The bar shows how many roles and what it will cost, and waits for you to press Run.'),
+        h('label', { class: 'chk' }, h('input', { type: 'checkbox', id: 'k-auto', checked: A.settings.autoRun === true, onchange: (e: Event & { target: HTMLInputElement }) => { A.settings = { ...A.settings, autoRun: e.target.checked }; store.put('kv', 'settings', A.settings).catch((err) => console.warn('Saving the settings:', err)); } }),
+          ` Start small runs by themselves when I open Borderless: up to ${usd(CONFIRM_USD)} and ${CONFIRM_JOBS} roles each, and never with a model whose price is not known`)),
       h('section', null,
         h('h3', { class: 'h' }, 'Spend'),
         h('p', { class: 'mut hint' }, 'Worked out from token counts the API returns, at list prices. Your AI service has the exact bill.'),

@@ -544,7 +544,7 @@ export interface Draft { resume: DraftPart; cover: DraftPart; posting?: string; 
 
 /** A Claude key sealed with this browser's own key (vault.ts). */
 export interface Sealed { v: number; iv: Uint8Array<ArrayBuffer>; ct: ArrayBuffer }
-export interface Settings { keyMode?: 'device' | 'session'; apiKey?: string; apiKeySealed?: Sealed; [more: string]: unknown }
+export interface Settings { keyMode?: 'device' | 'session'; apiKey?: string; apiKeySealed?: Sealed; /** Small runs may start as the page opens (#376). */ autoRun?: boolean; [more: string]: unknown }
 
 // ---------- the app's own state (app.ts, mobile.ts) ----------
 /** The filters over the company list; a saved search keeps these (searches.ts). */
