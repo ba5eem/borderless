@@ -207,6 +207,44 @@ dialog.copilot[open] { display: flex; flex-direction: column; }
 .arow-app details.more:not([open]) .note { display: none; }
 .cp .inp, .g-form .inp, .cz-ask .inp { background: var(--bg); color: var(--fg); border: 1px solid var(--line2); border-radius: 0; padding: 0 8px; min-height: 32px; font: inherit; }
 
+/* ---------- A suggestion when a search is stuck (nudge.ts, #414): in the Focus bar ---------- */
+.focus-banner.hint { display: block; padding: 10px 14px; background: var(--panel); color: var(--fg); }
+.focus-banner.hint[hidden] { display: none; }
+.ng-main { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px 16px; }
+.trace { display: inline-flex; align-items: flex-end; gap: 3px; height: 22px; } .trace i { display: block; width: 5px; height: 10px; background: var(--pp-off); } .trace i.on { height: 22px; background: var(--gold); transform-origin: bottom; animation: trace-on .26s cubic-bezier(.22, 1, .36, 1) backwards; }
+.trace i.next { width: 7px; height: 22px; margin-left: 4px; background: none; border: 1px dashed var(--green); }
+@keyframes trace-on { from { transform: scaleY(.45); background: var(--pp-off); } }
+.ng-t { margin: 0; font-size: 13.5px; line-height: 1.45; text-wrap: pretty; overflow-wrap: anywhere; } .ng-t strong { font-weight: 600; } .ng-t span { color: var(--fg2); }
+.ng-a { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; } .focus-banner .ng-a .sg { margin: 0; height: 28px; padding: 0 11px; font-size: 12.5px; } .ng-a .lk { min-height: 28px; padding: 0 5px; }
+.focus-banner.hint .lk { color: var(--blue); }
+.ng-first { margin: 8px 0 0; font-size: 12.5px; color: var(--mut); max-width: 150ch; }
+.ng-why { margin: 10px 0 2px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--fg2); } .ng-why[hidden] { display: none; } .ng-why p { margin: 0 0 4px; max-width: 78ch; } .ng-ctl .lk { margin-right: 10px; min-height: 24px; }
+@media (max-width: 1100px) { .ng-main { grid-template-columns: auto minmax(0, 1fr); } .ng-a { grid-column: 1 / -1; } }
+@media (max-width: 820px) { .focus-banner.hint { padding: 12px 16px; } .ng-main { grid-template-columns: minmax(0, 1fr); gap: 9px; } .ng-t { font-size: 15px; } .ng-t span { display: block; } .focus-banner .ng-a { gap: 8px; } .focus-banner .ng-a .sg { height: 40px; padding: 0 14px; font-size: 14px; } .ng-a .lk { min-height: 40px; padding: 0 8px 0 0; font-size: 14px; } .ng-first, .ng-why { font-size: 13.5px; } .ng-ctl .lk { display: block; min-height: 36px; } }
+@media (prefers-reduced-motion: reduce) { .trace i.on { animation: none; } }
+
+/* ---------- "Help me choose" and "Where you stand" (choose-ui.ts, #414) ---------- */
+dialog.choose { width: min(900px, 94vw); }
+.choose h2 { margin: 0; font-size: 15px; font-weight: 600; } .choose h3, .choose h4, .choose p { margin: 0; }
+.ch-body { padding: 22px 24px 26px; }
+.ch-who h3 { font-size: clamp(24px, 3.4vw, 34px); font-stretch: 84%; font-weight: 600; line-height: 1.1; letter-spacing: -.01em; text-wrap: balance; overflow-wrap: anywhere; outline: none; } .ch-who p { margin-top: 7px; font-size: 14.5px; color: var(--fg2); overflow-wrap: anywhere; } .ch-who strong { color: var(--fg); } .ch-who p.mut { color: var(--mut); font-size: 12.5px; margin-top: 4px; }
+.ch-cols { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 22px 40px; margin-top: 24px; transition: opacity .18s ease; } .ch-cols.wait { opacity: .45; }
+.ch-cols h4 { font-size: 15px; font-weight: 600; padding-bottom: 9px; border-bottom: 1px solid var(--line2); }
+.mk { display: block; flex: none; width: 16px; height: 16px; fill: none; stroke: var(--mut); stroke-width: 1.9; stroke-linecap: square; } .mk.yes { stroke: var(--green); } .mk.part { stroke: var(--gold); } .mk.no { stroke: var(--red); }
+.ch-why { margin: 0; } .ch-why > div { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 2px 14px; padding: 11px 0; border-bottom: 1px solid var(--line); } .ch-why dt { display: flex; gap: 9px; font-size: 13px; color: var(--fg2); padding-top: 1px; } .ch-why dd { margin: 0; font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; } .ch-why .unknown dd > p:first-child { color: var(--mut); } .ch-why .mut { font-size: 12.5px; margin-top: 3px; }
+.ch-skills { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 5px; } .ch-skills li { padding: 2px 8px; font-size: 12.5px; border: 1px dashed var(--line4); color: var(--mut); } .ch-skills .have { border: 1px solid var(--green3); color: var(--green2); }
+.ch-steps { list-style: none; margin: 0; padding: 0; } .ch-steps li { position: relative; display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 12px; padding: 12px 0 10px; font-size: 14px; }
+.ch-steps li:not(:last-child)::after { content: ''; position: absolute; left: 8.5px; top: 35px; bottom: -9px; width: 1px; background: var(--line2); } .ch-n { position: relative; display: grid; place-items: center; width: 18px; height: 18px; margin-top: 1px; border: 1px solid var(--line4); background: var(--bg); } .now .ch-n { border-color: var(--gold); background: var(--gold); } .done .ch-n { border-color: var(--green3); } .ch-n .mk { width: 14px; height: 14px; }
+.ch-steps .done p { color: var(--mut); } .ch-steps .now p { font-weight: 600; }
+.choose .shead { padding: 12px 24px; } .ch-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; } .ch-steps li:not(.now) .ch-acts { gap: 2px 16px; margin-top: 3px; } .ch-steps .lk { min-height: 24px; font-size: 13px; display: inline-flex; align-items: center; } .choose .sg { display: inline-flex; align-items: center; justify-content: center; height: 32px; padding: 0 12px; margin: 0; font-size: 13px; text-decoration: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.ch-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 24px; border-top: 1px solid var(--line); background: var(--bg); position: sticky; bottom: 0; z-index: 3; } .ch-foot details { margin-left: auto; font-size: 12.5px; color: var(--mut); } .ch-foot summary { cursor: pointer; min-height: 24px; text-align: right; } .ch-foot details[open] { flex-basis: 100%; margin: 4px 0 0; order: 3; } .ch-foot details[open] summary { text-align: left; } .ch-foot details p { max-width: 80ch; margin-top: 4px; }
+.ch-sent, .ch-gone { display: flex; gap: 9px; align-items: flex-start; } .ch-sent { margin-top: 16px; padding: 11px 13px; background: var(--green-bg); color: var(--green2); font-size: 14px; } .ch-gone { display: block; padding: 9px 24px; background: var(--note-bg); font-size: 13px; }
+.choose .ch-sent { margin-top: 16px; }
+.ch-none { max-width: 52ch; padding: 20px 0 26px; } .ch-none h3 { font-size: 24px; font-stretch: 84%; outline: none; } .ch-none p { margin: 8px 0 14px; font-size: 14.5px; color: var(--fg2); }
+.ch-wait { padding: 6px 0 20px; min-height: 260px; } .ch-wait p { font-size: 14.5px; color: var(--fg2); margin-bottom: 20px; } .ch-wait i { display: block; height: 14px; margin: 14px 0; background: var(--track); } .ch-wait i:nth-of-type(1) { height: 30px; width: 62%; } .ch-wait i:nth-of-type(2) { width: 88%; } .ch-wait i:nth-of-type(3) { width: 74%; }
+@media (max-width: 820px) { .ch-body { padding: 18px 16px 24px; } .ch-cols { grid-template-columns: minmax(0, 1fr); } html.mb .choose .shead { padding: 10px 16px; } .ch-why > div { grid-template-columns: minmax(0, 1fr); } .ch-why dd { padding-left: 25px; } .choose .sg { height: 44px; padding: 0 15px; font-size: 14.5px; } .choose .lk, .ch-foot summary { min-height: 36px; font-size: 14px; } .ch-why .lk { min-height: 0; padding: 9px 0; margin: -9px 0; } .ch-foot { padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); } .ch-foot > .sg { flex: 1; } .ch-foot details { flex-basis: 100%; margin: 0; } .ch-foot summary { text-align: left; padding-top: 6px; } .ch-gone { padding: 9px 16px; } }
+@media (prefers-reduced-motion: reduce) { .ch-cols { transition: none; } }
+
 /* ---------- Application insights (#416): a tab of Applications ---------- */
 .ins { padding: 14px 18px 28px; max-width: 1040px; }
 .ins h2 { margin: 0 0 6px; font-size: 22px; } .ins h3 { margin: 0 0 4px; font-size: 17px; } .ins h4 { margin: 0 0 4px; font-size: 14px; }

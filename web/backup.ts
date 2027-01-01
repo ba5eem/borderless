@@ -80,6 +80,7 @@ export function summarize(d: StoreDump | null | undefined): [key: string, label:
     ['experiments', 'Experiments', n(kv.experiments)],
     ['disc', 'DISC readings', n(kv.disc?.scans)],
     ['linkedin', 'Your LinkedIn text', isObj(kv.disc?.linkedin) ? 1 : 0],
+    ['insights', 'Résumé sessions noted for suggestions', Array.isArray(kv.insights?.work) ? kv.insights.work.length : 0],
     ['interviewPrep', 'Interview preps', n(kv.interviewPrep)],
     ['appNotes', 'Notes on applications', count((r) => r.note)],
     ['roles', 'Roles opened or tracked', jobs.length],
@@ -116,7 +117,7 @@ export function validateBackup(data: unknown): BackupCheck {
   else if (version > VERSION) errors.push('This backup was made by a newer Borderless. Reload the page to get the latest version, then try again.');
   for (const s of STORES) if (data[s] !== undefined && !isObj(data[s])) errors.push(`The “${s}” part of the file is damaged.`);
   const kv = isObj(data.kv) ? data.kv : {};
-  const shape: Record<string, (v: unknown) => boolean> = { mine: isObj, tracker: isObj, settings: isObj, profile: isObj, layout: isObj, layoutViews: isObj, savedSearches: isObj, setup: isObj, focus: isObj, habits: isObj, spend: isObj, newJobsRecent: Array.isArray, applications: isObj, documents: isObj, workspace: isObj, career: isObj, disc: isObj, watchlist: isObj, interviewPrep: isObj, llm: isObj, snapshots: isObj, experiments: isObj };
+  const shape: Record<string, (v: unknown) => boolean> = { mine: isObj, tracker: isObj, settings: isObj, profile: isObj, layout: isObj, layoutViews: isObj, savedSearches: isObj, setup: isObj, focus: isObj, habits: isObj, spend: isObj, newJobsRecent: Array.isArray, applications: isObj, documents: isObj, workspace: isObj, career: isObj, disc: isObj, insights: isObj, watchlist: isObj, interviewPrep: isObj, llm: isObj, snapshots: isObj, experiments: isObj };
   for (const [k, ok] of Object.entries(shape)) if (kv[k] !== undefined && kv[k] !== null && !ok(kv[k])) errors.push(`The saved “${k}” in the file is damaged.`);
   const T = isObj(kv.tracker) ? kv.tracker : null;
   if (T) {
@@ -222,6 +223,15 @@ export function mergeKv(local: Obj | null | undefined, incoming: Obj | null | un
       out[k] = { scans: prefer === 'local' ? { ...b, ...a } : { ...a, ...b }, ...(l ? { linkedin: l } : {}) };
       continue;
     }
+    // Suggestions (insights.ts, #414): your settings from one side, what was noted from both.
+    if (k === 'insights' && isObj(cur) && isObj(v)) {
+      const both = (f: 'work' | 'shown') => { const seen = new Map<string, Obj>(); for (const x of [cur[f], v[f]].flatMap((l) => (Array.isArray(l) ? l : []))) if (isObj(x)) { const id = `${x.at}|${x.kind}|${x.key}`; seen.set(id, { ...seen.get(id), ...x }); } return [...seen.values()].sort((a, b) => String(a.at).localeCompare(String(b.at))); };
+      if (cur.on !== v.on || JSON.stringify(cur.set) !== JSON.stringify(v.set)) conflicts.insights = 1;
+      const s = pick(cur, v);
+      // Off here stays off: a backup does not turn it on again.
+      out[k] = { ...s, on: cur.on !== false && s.on !== false, work: both('work'), shown: both('shown') };
+      continue;
+    }
     // What you marked read (watchlist.ts): employer by employer, change by change (#363).
     if (k === 'watchlist' && isObj(cur) && isObj(v)) {
       out[k] = { ...v, ...cur };
@@ -262,4 +272,4 @@ export function mergeKv(local: Obj | null | undefined, incoming: Obj | null | un
   return { kv: out, conflicts };
 }
 
-export const CONFLICT_LABEL: Record<string, string> = { applications: 'applications', watch: 'watchlist entries', notes: 'company notes', hidden: 'hidden roles', applied: 'applied marks', views: 'saved views', savedSearches: 'saved searches', documents: 'résumés and letters', workspace: 'unsaved edits', watchlist: 'employers marked read', interviewPrep: 'interview preps', snapshots: 'posting texts', experiments: 'experiments', llm: 'AI service', career: 'skills and facts', linkedin: 'LinkedIn text', setup: 'first-visit setup', settings: 'settings', profile: 'profile', layout: 'layout', focus: 'Focus settings' };
+export const CONFLICT_LABEL: Record<string, string> = { applications: 'applications', watch: 'watchlist entries', notes: 'company notes', hidden: 'hidden roles', applied: 'applied marks', views: 'saved views', savedSearches: 'saved searches', documents: 'résumés and letters', workspace: 'unsaved edits', watchlist: 'employers marked read', interviewPrep: 'interview preps', snapshots: 'posting texts', experiments: 'experiments', llm: 'AI service', career: 'skills and facts', linkedin: 'LinkedIn text', insights: 'suggestion settings', setup: 'first-visit setup', settings: 'settings', profile: 'profile', layout: 'layout', focus: 'Focus settings' };

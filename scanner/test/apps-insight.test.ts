@@ -3,9 +3,9 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { asksOf, breakOf, compare, confidenceOf, funnelOf, gapsOf, groupsOf, insights, missingOf, recommend, rowsOf, statementsOf, timingOf, MIN_SAY } from '../../web/insight.ts';
+import { asksOf, breakOf, compare, confidenceOf, funnelOf, gapsOf, groupsOf, insights, missingOf, recommend, rowsOf, statementsOf, timingOf, MIN_SAY } from '../../web/apps-insight.ts';
 import { dayOf, fieldOf, parseCsv, readCsv, sameKey, statusOf, CSV_SAMPLE } from '../../web/apps-csv.ts';
-import { cleanExperiments, cleanIdeas, cleanSnapshots, createInsightStore, MAX_SNAPSHOT } from '../../web/insight-store.ts';
+import { cleanExperiments, cleanIdeas, cleanSnapshots, createInsightStore, MAX_SNAPSHOT } from '../../web/apps-insight-store.ts';
 import { cleanAbout, createTracker, eventLabel, milestones } from '../../web/tracker.ts';
 import { applications, summarize } from '../../web/stats.ts';
 import { timelineModel } from '../../web/timeline.ts';

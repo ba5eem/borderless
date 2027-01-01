@@ -5,7 +5,7 @@ import { CSV_SAMPLE, FIELD_LABEL, readCsv, sameKey } from './apps-csv.ts';
 import { h } from './dom.ts';
 import { localDay } from './tracker.ts';
 import type { CsvRead, CsvRow } from './apps-csv.ts';
-import type { InsightStore } from './insight-store.ts';
+import type { InsightStore } from './apps-insight-store.ts';
 import type { Tracker } from './tracker.ts';
 
 export interface CsvImportContext {

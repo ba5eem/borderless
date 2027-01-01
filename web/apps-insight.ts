@@ -20,7 +20,7 @@ import { SKILL_BY_KEY, skillsIn } from './skillwords.ts';
 import { applications } from './stats.ts';
 import { MANUAL, REJECT_WHY, eventsOf, localDay, rejectWhy } from './tracker.ts';
 import type { Career } from './career.ts';
-import type { Experiment } from './insight-store.ts';
+import type { Experiment } from './apps-insight-store.ts';
 import type { StatApplication } from './stats.ts';
 import type { Day, Doc, RejectWhy, Seniority, TrackerData } from './types.ts';
 

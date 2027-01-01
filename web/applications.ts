@@ -154,14 +154,14 @@ export function createApplications({ tracker, companyName = (id) => id, selectCo
   const onBorderless = (name: string) => companies().find((c) => same(c.name, name));
 
   // ---------- what they say together (#416): loaded when the tab is first opened ----------
-  const kept = () => import('./insight-store.ts').then(async (m) => { await m.insightStore.load(); return m; });
+  const kept = () => import('./apps-insight-store.ts').then(async (m) => { await m.insightStore.load(); return m; });
   const insightTab = () => { if (el.isConnected && Q.tab === 'insights') render(); };
   let insight: { view(): HTMLElement } | null = null, insightState: '' | 'loading' | 'failed' = '';
   function insightView(): HTMLElement {
     if (insight) return insight.view();
     if (!insightState) {
       insightState = 'loading';
-      Promise.all([import('./insight-ui.ts'), kept(), import('./career.ts')]).then(([ui, st, { career }]) => {
+      Promise.all([import('./apps-insight-ui.ts'), kept(), import('./career.ts')]).then(([ui, st, { career }]) => {
         insight = ui.createInsightView({ tracker, docs: docs!, career, store: st.insightStore, getKey: () => ai?.getKey() ?? '', addSpend: (usd) => ai?.addSpend(usd), openKey: () => ai?.openKey(), redraw: insightTab, addApplication: () => addForm(), importCsv: () => importer.open(),
           capture: st.createCapture(st.insightStore, { pasted: postingOf, posting: st.postingText }) });
         insightState = '';

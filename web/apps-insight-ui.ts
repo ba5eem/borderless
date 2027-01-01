@@ -1,21 +1,21 @@
 // The Insights tab of Applications (#416): what your applications say together. The funnel, where it seems to
 // stop, what to look at first, when the rejections came, what the postings asked for beside what you have, how
-// each group did, and the changes you are trying out. Worked out here by insight.ts, without AI and sent nowhere.
+// each group did, and the changes you are trying out. Worked out here by apps-insight.ts, without AI and sent nowhere.
 // Every line says what it is: a fact, a pattern, a possible explanation, or something an employer told you.
 // With your own AI key, and only when you press the button, the statements of the page (never your files, the
 // postings or an employer's name) go to the AI service you chose, and its guesses are shown as guesses.
 
 import { ENOUGH, kindLabel } from './bullets.ts';
 import { fmtDay, h, usd } from './dom.ts';
-import { MIN_SAY, TIMING, compare, groupsOf, insights, statementsOf } from './insight.ts';
+import { MIN_SAY, TIMING, compare, groupsOf, insights, statementsOf } from './apps-insight.ts';
 import { sentTo } from './llm/providers.ts';
 import { localDay } from './tracker.ts';
 import type { CareerStore, Idea } from './career.ts';
 import type { PaidError } from './claude.ts';
 import type { Documents } from './documents.ts';
 import type { Kid } from './dom.ts';
-import type { Basis, Confidence, Cut, Gap, Group, Insights, Rec, Side, TimingKey } from './insight.ts';
-import type { Experiment, InsightStore } from './insight-store.ts';
+import type { Basis, Confidence, Cut, Gap, Group, Insights, Rec, Side, TimingKey } from './apps-insight.ts';
+import type { Experiment, InsightStore } from './apps-insight-store.ts';
 import type { Tracker } from './tracker.ts';
 import type { Day } from './types.ts';
 

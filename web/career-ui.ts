@@ -19,11 +19,17 @@ import type { DiscStore } from './disc-store.ts';
 import type { Documents } from './documents.ts';
 import type { Kid } from './dom.ts';
 import type { Tracker } from './tracker.ts';
-import type { PostingDetail } from './types.ts';
+import { createInsightsPart } from './insights-ui.ts';
+import type { InsightsStore } from './insights-store.ts';
+import type { Draft, PostingDetail } from './types.ts';
 
 export interface CareerViewContext {
   career: CareerStore;
   disc: DiscStore;
+  /** What is noticed about how you work, and the chooser (#414). */
+  insights: InsightsStore;
+  drafts(): Promise<Record<string, Draft>>;
+  choose(): unknown;
   docs: Pick<Documents, 'load' | 'list' | 'get' | 'open' | 'onChange'>;
   tracker: Tracker;
   getKey(): string;
@@ -50,9 +56,10 @@ export function createCareerView(ctx: CareerViewContext) {
   // The page you are typing in is kept until something saved changes it.
   let root: HTMLElement | null = null, stale = true, toAdd = false;
   let ready = false, reading = 0, failed = false;
-  Promise.all([ctx.career.load(), ctx.docs.load(), ctx.disc.load()]).then(() => { ready = true; ctx.rerender(); }, () => { failed = true; ctx.rerender(); });
+  const insightsPart = createInsightsPart({ insights: ctx.insights, tracker: ctx.tracker, drafts: ctx.drafts, choose: ctx.choose, redraw: () => fresh() });
+  Promise.all([ctx.career.load(), ctx.docs.load(), ctx.disc.load(), insightsPart.load()]).then(() => { ready = true; ctx.rerender(); }, () => { failed = true; ctx.rerender(); });
   const fresh = () => { stale = true; ctx.rerender(); };
-  ctx.career.onChange(fresh); ctx.docs.onChange(fresh); ctx.disc.onChange(fresh);
+  ctx.career.onChange(fresh); ctx.docs.onChange(fresh); ctx.disc.onChange(fresh); ctx.insights.onChange(fresh);
   const discPart = createDiscPart({ disc: ctx.disc, docs: ctx.docs, getKey: ctx.getKey, addSpend: ctx.addSpend, openKey: ctx.openKey, redraw: fresh });
 
   /** The words of the postings you applied to: from Borderless, or as you pasted them. Four at a time. */
@@ -160,6 +167,7 @@ export function createCareerView(ctx: CareerViewContext) {
       glance()),
     discPart.view(),
     skills(),
+    insightsPart.view(),
     h('section', { class: 'cp-search', id: 'cp-search' }, h('h3', null, 'Your search so far'),
       h('p', null, 'A rejection is a signal, not proof. Most come without a reason, and many have nothing to do with you.'),
       h('ul', { class: 'cp-key' }, (Object.keys(KIND) as (keyof typeof KIND)[]).map((k) => h('li', null, tag(k), ' ', KIND[k][1])))),
@@ -169,7 +177,7 @@ export function createCareerView(ctx: CareerViewContext) {
       h('ul', null, often.map((w) => h('li', { class: w.have || w.said ? 'yes' : '' }, h('span', null, w.label), h('span', { class: 'dx-bar' }, h('i', { style: { width: `${Math.round(w.n / top.read * 100)}%` } })), h('span', { class: 'm' }, `${w.n} of ${top.read}`), h('span', { class: 'mut' }, w.have ? 'In your résumé' : w.said ? 'You have it; not in your résumé' : w.said === false ? 'Not yet' : 'Not in your résumé'),
         !w.have && w.said === null ? h('button', { class: 'lk', type: 'button', 'aria-label': `I have experience with ${w.label}`, onclick: () => ctx.career.setSkill(w.label, { have: true }) }, 'I have this') : h('span'))))) : null,
     ideasBar(F));
-    for (const el of root.querySelectorAll<HTMLElement>('#cp-disc, #cp-skills, #cp-search')) el.tabIndex = -1;
+    for (const el of root.querySelectorAll<HTMLElement>('#cp-disc, #cp-skills, #cp-insights, #cp-insights .hw-ctl, #cp-search')) el.tabIndex = -1;
     return root;
   }
   /** The side panel (#403): what to do next. */

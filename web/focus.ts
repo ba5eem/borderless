@@ -139,8 +139,10 @@ export interface FocusContext {
   busy?: () => boolean;
   /** A résumé or letter is open for work. */
   editing?: () => boolean;
+  /** A suggestion for when the bar has nothing else to say (nudge.ts, #414). */
+  hint?: () => HTMLElement | null;
 }
-export function createFocus({ tracker, motive = null, play = null, busy = () => false, editing = () => false }: FocusContext) {
+export function createFocus({ tracker, motive = null, play = null, busy = () => false, editing = () => false, hint = () => null }: FocusContext) {
   let F: FocusData = { ...DEFAULTS };
   let note = '';
   const habits = createHabits();
@@ -290,6 +292,9 @@ export function createFocus({ tracker, motive = null, play = null, busy = () => 
         h('button', { class: 'sg sm on', type: 'button', onclick: () => openBreak(true) }, 'Take a break'),
         h('button', { class: 'sg sm', type: 'button', onclick: snooze }, '5 more minutes'), dismiss(snooze, 'Remind me in 5 minutes'));
     }
+    const tip = F.quiet ? null : hint();
+    // Left as it is while it stays: you may be reading it, or be on one of its buttons.
+    if (tip) { if (banner.hidden || banner.firstChild !== tip) show('hint', tip); return; }
     banner.hidden = true;
   }
 
@@ -321,7 +326,7 @@ export function createFocus({ tracker, motive = null, play = null, busy = () => 
           F.session ? tile(SESSION_KINDS[F.session.kind] ?? 'Session', `${mins(ss)} / ${F.session.minutes} min`) : null),
         h('p', { class: 'mut hint' }, 'Time counts only while this tab is in front, focused and in use, and once however many tabs are open. Applied counts only roles you confirmed. Everything stays in this browser.')),
       h('section', null,
-        h('label', { class: 'chk', for: 'f-quiet' }, quiet, ' Quiet mode: no prompts and no encouraging lines. Your numbers stay here.'),
+        h('label', { class: 'chk', for: 'f-quiet' }, quiet, ' Quiet mode: no prompts, no suggestions and no encouraging lines. Your numbers stay here.'),
         h('fieldset', null, h('legend', null, 'Breaks'),
           h('label', { class: 'chk', for: 'f-breaks' }, breaks, ' Remind me to take breaks'),
           h('div', { class: 'row' }, h('label', { for: 'f-work' }, 'Break after '), work, h('label', { for: 'f-rest' }, ' minutes of searching, for '), rest, h('span', null, ' minutes')),
@@ -361,5 +366,5 @@ export function createFocus({ tracker, motive = null, play = null, busy = () => 
     tracker.onChange(tick);
   }
 
-  return { button, banner, dialog, init, goals, setGoals, quiet: () => F.quiet, onChange: (fn: () => void) => { listeners.add(fn); } };
+  return { button, banner, dialog, init, goals, setGoals, quiet: () => F.quiet, look: tick, onChange: (fn: () => void) => { listeners.add(fn); } };
 }
