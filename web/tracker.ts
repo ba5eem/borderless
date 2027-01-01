@@ -194,11 +194,14 @@ export const jobKey = (j: Job): string => (j.key ? j.key : j.id !== null && j.id
 /** The source of an application you entered yourself, made outside Borderless (#284). */
 export const MANUAL = 'you';
 
-const canonLink = (u: string) => { try { const x = new URL(u); x.hash = ''; for (const k of [...x.searchParams.keys()]) if (/^(utm_|ref$|source$|gh_src$|lever-source|fbclid|gclid)/i.test(k)) x.searchParams.delete(k); return x.toString().replace(/\/$/, '').toLowerCase(); } catch { return null; } };
+// What follows "#" stays where it names a posting ("#/jobs/1234", "#job-1234"), and goes where it is a place on the page ("#apply") (#463).
+const ROUTE = /^#(?!:~:)(?:!?\/[^/]|.*\d{3})/;
+const canonLink = (u: string) => { try { const x = new URL(u); if (!ROUTE.test(x.hash)) x.hash = ''; for (const k of [...x.searchParams.keys()]) if (/^(utm_|ref$|source$|gh_src$|lever-source|fbclid|gclid)/i.test(k)) x.searchParams.delete(k); return x.toString().replace(/\/$/, '').toLowerCase(); } catch { return null; } };
 const squash = (s: unknown) => String(s ?? '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 /**
  * Records that are one role (#154): the same posting link, or a role found by a search provider
- * that has the same employer and title as one from a board. Two board roles with the same title
+ * that has the same employer and title as one from a board. The link of one you typed in or imported may be
+ * the employer's careers page, so there the title has to be the same as well (#463). Two board roles with the same title
  * stay apart (a company may list the same title twice). Returns groups of records, the one with
  * the most to it first.
  */
@@ -209,8 +212,8 @@ export function sameRoles(records: JobRecord[]): JobRecord[][] {
   const byLink = new Map<string, number>(), byName = new Map<string, number[]>();
   records.forEach((r, i) => {
     const l = !r.sharedUrl && r.url ? canonLink(r.url) : null;
-    if (l) { if (byLink.has(l)) join(i, byLink.get(l)!); else byLink.set(l, i); }
     const co = squash(r.companyName), t = squash(r.title);
+    if (l) for (const k of r.source === MANUAL ? [`${l}|${t}`] : [l, `${l}|${t}`]) { if (byLink.has(k)) join(i, byLink.get(k)!); else byLink.set(k, i); }
     if (co && t) { const k = `${co}|${t}`; (byName.get(k) ?? byName.set(k, []).get(k)!).push(i); }
   });
   for (const ids of byName.values()) {
