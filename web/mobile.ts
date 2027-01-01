@@ -273,7 +273,7 @@ export async function startMobile(ctx: MobileContext) {
       const n = (k: string) => pool.filter((c) => c.status === k).length;
       chipRow.replaceChildren(...([['all', 'All', pool.length], ...Object.entries(STATUS).map(([k, v]) => [k, v.tiny, n(k)])] as [string, string, number][]).map(([k, t, cnt]) =>
         h('button', { class: 'chip', type: 'button', 'aria-pressed': String(S.fStatus === k), title: STATUS[k]?.label ?? 'All companies', onclick: () => { S.fStatus = k; U.lim = 80; update(); } },
-          k !== 'all' ? h('span', { class: 'cg ' + (k === 'source_verified_worldwide' ? 'k-low' : k === 'likely_region_restricted' ? 's-reg' : '') }) : null, t, h('span', { class: 'm' }, cnt))));
+          k !== 'all' ? h('span', { class: 'cg ' + (STATUS[k] ? `s-${STATUS[k].sk}` : '') }) : null, t, h('span', { class: 'm' }, cnt))));
       if (input.value !== S.q) input.value = S.q;
     }
     draw();
@@ -432,7 +432,7 @@ export async function startMobile(ctx: MobileContext) {
       h('div', { class: 'mxfoot' }, moreBtn,
         h('div', { class: 'ramp' }, 'Roles posted per month ', [0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => h('i', { class: 'r' + i })), ' 0 → 65+'),
         h('div', { class: 'ramp' }, h('i', { class: 'hc unk' }), ' unknown: no readable job board'),
-        h('div', { class: 'ramp' }, h('span', { class: 'cg k-medium' }), ' sourced · ', h('span', { class: 'cg' }), ' unproven · ', h('span', { class: 'cg s-reg' }), ' regional · ', h('span', { class: 'warnmk' }, '▲'), ' ATS warning'),
+        h('div', { class: 'ramp' }, h('span', { class: 'cg s-ok k-high' }), ' sourced · ', h('span', { class: 'cg' }), ' unproven · ', h('span', { class: 'cg s-reg' }), ' regional · ', h('span', { class: 'warnmk' }, '▲'), ' ATS warning'),
         h('p', { class: 'hint', style: { margin: 0 } }, 'Grey row: open roles, but none to list for you with your Where choice.'),
         h('p', { class: 'hint', style: { margin: 0 } }, `Open in grey: read off a careers page, no history. Months before ${monLabel(tm)} count only roles still open when tracking began.`)), foot());
     v.cleanup = () => io.disconnect();

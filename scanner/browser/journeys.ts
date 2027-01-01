@@ -869,6 +869,45 @@ journey('accessibility: the main views and the plain pages pass the automatic ch
   await accessible(phone, 'the phone matrix');
 });
 
+journey('the dot by a name: filled is sourced, hollow is unproven, orange is regional, in every theme (#472)', async () => {
+  const { page } = await app({ kv: RETURNING });
+  await page.locator('button.rn').first().waitFor();
+  const { page: phone } = await app({ width: 390, height: 844, kv: RETURNING });
+  await phone.locator('.mxr').first().waitFor();
+  for (const theme of ['', 'departures', 'blueprint', 'dusk', 'terminal', 'paper', 'glacier']) for (const [where, p] of [['desktop', page], ['phone', phone]] as const) {
+    const fills = await p.evaluate(([theme, where]) => {
+      if (theme) document.documentElement.dataset.theme = theme; else delete document.documentElement.dataset.theme;
+      const list = where === 'desktop' ? document.querySelector('table.mx tbody')! : [...document.querySelectorAll('*')].map((e) => e.shadowRoot?.querySelector('.mxr')).find(Boolean)!.parentElement!;
+      const out: Record<string, string> = {};
+      for (const s of ['s-ok', 's-req', 's-reg']) for (const k of ['k-high', 'k-medium', 'k-low', 'k-unverified']) {
+        const row = document.createElement('div'); row.className = `${s} ${k}`;
+        const dot = document.createElement('span'); dot.className = 'cg'; row.append(dot); list.append(row);
+        out[`${s} ${k}`] = getComputedStyle(dot).backgroundColor; row.remove();
+      }
+      const hue = document.createElement('i'); hue.style.color = 'var(--orange)'; list.append(hue); out.orange = getComputedStyle(hue).color; hue.remove();
+      return out;
+    }, [theme, where]);
+    const clear = 'rgba(0, 0, 0, 0)', at = `${where} ${theme || 'night'}`;
+    for (const k of ['k-high', 'k-medium', 'k-low', 'k-unverified']) {
+      assert.ok(![clear, fills.orange].includes(fills[`s-ok ${k}`]), `sourced is filled: ${k}, ${at}`);
+      assert.equal(fills[`s-req ${k}`], clear, `unproven is hollow: ${k}, ${at}`);
+      assert.equal(fills[`s-reg ${k}`], fills.orange, `regional is orange: ${k}, ${at}`);
+    }
+  }
+});
+
+journey('accessibility: AI settings and the Paper theme (#495)', async () => {
+  const { page } = await app({ kv: RETURNING });
+  await page.locator('button.rn').first().waitFor();
+  const d = await settings(page);
+  await d.getByRole('combobox', { name: 'How your key is kept' }).waitFor();
+  await accessible(page, 'AI settings');
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'paper'; });
+  await accessible(page, 'AI settings on Paper');
+  await page.keyboard.press('Escape');
+  await accessible(page, 'the matrix on Paper');
+});
+
 journey('a dead link: the 404 page hides an island to find, by hand or shown', async () => {
   const { page } = await app({ kv: RETURNING }); // not clean(): the browser logs the 404 itself
   assert.equal((await page.goto(`${fx.base}/jobs/long-gone`))!.status(), 404);
