@@ -4,6 +4,7 @@
 import { h, ext, usd, num } from './dom.ts';
 import type { Kid } from './dom.ts';
 import * as store from './store.ts';
+import { createKeeper } from './keeper.ts';
 import * as vault from './vault.ts';
 import { tab, canSeal } from './browser-safe.ts';
 import { redact } from './redact.ts';
@@ -169,9 +170,19 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
   }
 
   // ---------- startup ----------
+  // What you can do is chosen by hand, so it is not written over unread either (#460).
+  let early: Partial<Profile> = {};
+  const profileKeeper = createKeeper('profile', { take: (saved) => { A.profile = upgradeProfile({ ...saved, ...early }); early = {}; }, value: () => A.profile });
+  async function setProfile(patch: Partial<Profile>) {
+    A.profile = { ...A.profile, ...patch };
+    if (!profileKeeper.ready) { Object.assign(early, patch); await profileKeeper.load(); }
+    await profileKeeper.save();
+    A.profHash = await profileHash(A.profile);
+  }
   async function init(m: Mine, save: () => void) {
     mine = m; saveMine = save;
-    const [settings, profile, spend, lastVisit, lastRun] = await Promise.all((['settings', 'profile', 'spend', 'lastVisit', 'lastRun'] as const).map((k) => store.get('kv', k)) as unknown as [Promise<Settings | undefined>, Promise<Partial<Profile> | undefined>, Promise<Record<string, number> | undefined>, Promise<Day | undefined>, Promise<LastRun | undefined>]);
+    if (!profileKeeper.ready) await profileKeeper.load();
+    const [settings, spend, lastVisit, lastRun] = await Promise.all((['settings', 'spend', 'lastVisit', 'lastRun'] as const).map((k) => store.get('kv', k)) as unknown as [Promise<Settings | undefined>, Promise<Record<string, number> | undefined>, Promise<Day | undefined>, Promise<LastRun | undefined>]);
     A.settings = { keyMode: 'device', ...settings };
     if (A.settings.keyMode === 'session') {
       A.apiKey = tab.get(SESSION_KEY) ?? '';
@@ -190,7 +201,6 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
     } else A.apiKey = await vault.unseal(A.settings.apiKeySealed);
     A.claudeKey = A.apiKey;
     await loadService();
-    A.profile = upgradeProfile(profile);
     A.spend = spend ?? {};
     A.lastRun = lastRun ?? null;
     A.lastVisit = lastVisit ?? null;
@@ -363,9 +373,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
       A.claudeKey = ''; applyService(); renderSettings('Key removed from this browser.', draft); refresh();
     };
     const saveProfile = async () => {
-      A.profile = { ...A.profile, ...readDraft() };
-      await store.put('kv', 'profile', A.profile);
-      A.profHash = await profileHash(A.profile);
+      await setProfile(readDraft());
       mine!.stack = A.profile.stack; saveMine();
       renderSettings('Profile saved. Scores made for an earlier version of it are kept but not shown.');
       refresh({ auto: false });
@@ -469,9 +477,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
 
   /** Saves a change to the profile from elsewhere (the mobile settings sheet) and re-plans. */
   async function updateProfile(patch: Partial<Profile>) {
-    A.profile = { ...A.profile, ...patch };
-    await store.put('kv', 'profile', A.profile);
-    A.profHash = await profileHash(A.profile);
+    await setProfile(patch);
     if (mine && patch.stack) { mine.stack = A.profile.stack; saveMine(); }
     if (A.open && A.status !== 'running') {
       A.candidates = A.open.filter((p) => passesCodeFilter(p, A.profile));

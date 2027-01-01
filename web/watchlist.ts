@@ -16,7 +16,7 @@ import { flagEl } from './flags.ts';
 import { startupEl } from './startup.ts';
 import { roleReach, REACH } from './evidence.ts';
 import { coverageText } from './jobui.ts';
-import * as store from './store.ts';
+import { createKeeper } from './keeper.ts';
 import type { Company, CompanyDetail, Day, DetailPosting, JobRecord, PulseCompany, SomeProfile } from './types.ts';
 import type { IntelContext } from './intel.ts';
 import type { Compare } from './compare.ts';
@@ -118,14 +118,18 @@ export function createWatchlist({ companies, pulse, mine, save, details, loadDet
   let loaded = false;
   const V: { kind: ChangeKind | 'all'; quiet: boolean } = { kind: 'all', quiet: true };
   let saveTimer: ReturnType<typeof setTimeout> | null = null;
-  const persist = () => { clearTimeout(saveTimer!); saveTimer = setTimeout(() => store.put('kv', KEY, W).catch(() => {}), 300); };
+  // First marks are set only once the stored ones are known, and nothing is written before (#460).
+  const keeper = createKeeper(KEY, {
+    take(saved) {
+      if (saved && typeof saved === 'object') W = { v: 1, marks: Object.assign(Object.create(null), saved.marks ?? {}, W.marks), dismissed: Object.assign(Object.create(null), saved.dismissed ?? {}, W.dismissed) };
+      loaded = true;
+    },
+    value: () => W,
+  });
+  const persist = () => { clearTimeout(saveTimer!); saveTimer = setTimeout(keeper.save, 300); };
 
   async function load() {
-    const saved = await store.get('kv', KEY).catch(() => null);
-    if (saved && typeof saved === 'object') {
-      W = { v: 1, marks: Object.assign(Object.create(null), saved.marks ?? {}), dismissed: Object.assign(Object.create(null), saved.dismissed ?? {}) };
-    }
-    loaded = true;
+    await keeper.load();
   }
 
   const watchedList = () => companies().filter((c) => mine.watch[c.id]);
