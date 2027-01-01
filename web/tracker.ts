@@ -31,7 +31,7 @@
 import * as store from './store.ts';
 import { createKeeper } from './keeper.ts';
 import { cleanSourceName, pruneExpiredJobs } from './sources.ts';
-import { newId } from './browser-safe.ts';
+import { localDay, newId } from './browser-safe.ts';
 import type { AppAbout, ApplyLimit, CompanyLinks, Day, IsoTime, Job, JobEvent, JobRecord, OpenKind, Outcome, OutcomePick, RejectWhy, Reported, Seniority, TrackerData, Usage } from './types.ts';
 
 /** A tracker as saved data may hold it: any part may be missing. */
@@ -231,11 +231,10 @@ export function sameRoles(records: JobRecord[]): JobRecord[][] {
 /** Whether you took a role out of your lists: reported it, or hid it here. */
 export const hiddenByYou = (r: MaybeRecord) => !!(r?.reported || r?.hiddenAt);
 
-/** The local calendar day, YYYY-MM-DD, so "today" starts at midnight where you are. */
 export const isDay = (d: string | null | undefined): d is Day => /^\d{4}-\d{2}-\d{2}$/.test(d ?? '') && Number.isFinite(Date.parse(`${d}T12:00:00`));
 /** Noon of a day you typed, where you are: far from midnight, so it stays that day. */
 const noonOf = (day: Day) => new Date(`${day}T12:00:00`).toISOString();
-export const localDay = (t: Date | number | string = new Date()): Day => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+export { localDay };
 const today = () => localDay();
 
 /** When you applied, for sorting and comparing: '' for a mark with no date, so it goes last (#99). */

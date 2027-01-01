@@ -487,7 +487,7 @@ function pageRolesBlock(c: Company, d: CompanyDetail | null | undefined) {
     out.push(h('p', { class: 'warn' }, 'The careers address now leads to the front page, so this company has no careers page to watch.'));
   } else if (page?.none) {
     out.push(h('p', { class: 'none-note', title: 'The careers page itself says so; checked every hour' }, h('strong', null, 'No open roles right now.'), ' The careers page says it has no openings',
-      page.fetchedAt ? ` (checked ${fmtDay(page.fetchedAt.slice(0, 10))})` : '', '.'));
+      page.fetchedAt ? ` (checked ${fmtDay(page.fetchedAt)})` : '', '.'));
   } else if (free?.length) {
     // A role without its own link gets the page's, shared with the page's other roles (#141).
     const jobs = free.map((r) => ({ r, job: { id: null, title: r.title, company: c.id, companyName: c.name, url: r.url || page!.finalUrl || page!.url, sharedUrl: !r.url, cats: r.cats ?? [] } }));
@@ -500,7 +500,7 @@ function pageRolesBlock(c: Company, d: CompanyDetail | null | undefined) {
     out.push(h('p', { class: 'mut note' }, 'The roles on this page could not be read without AI (they may load with JavaScript). Open the page to see them.'));
   }
   if (pr) {
-    out.push(h('div', { class: 'lbl', style: { marginTop: '6px' } }, `Roles Claude read from the page on ${fmtDay(pr.at.slice(0, 10))}`),
+    out.push(h('div', { class: 'lbl', style: { marginTop: '6px' } }, `Roles Claude read from the page on ${fmtDay(pr.at)}`),
       pr.roles.length ? pr.roles.map((r) => h('div', { class: 'job' }, h('div', null, h('div', { class: 'jt' }, ext(pr.url, r.title) ?? r.title, ' ', ai!.whereBadge({ ...r, timezone: '', confidence: 'page', model: pr.model })),
         h('div', { class: 'meta mut' }, r.location || 'Location not given', r.team ? ` · ${r.team}` : '')))) : h('p', { class: 'mut' }, pr.note || 'No open roles on the page.'));
   } else if (!free?.length && !page?.none && ai?.hasKey?.()) {

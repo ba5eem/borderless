@@ -5,6 +5,7 @@
 // Hiding here is yours alone. Taking an employer out for everyone is the owner's edit (admin.ts).
 
 import { h, fmtDay } from './dom.ts';
+import { localDay } from './browser-safe.ts';
 import { toast } from './issue.ts';
 import type { Tracker } from './tracker.ts';
 import type { ApplyLimit, Day, JobRecord } from './types.ts';
@@ -19,7 +20,6 @@ export interface LimitState extends ApplyLimit {
 type Named = { id: string; name: string };
 
 const DAY = 86_400_000;
-const dayOf = (ms: number): Day => new Date(ms).toISOString().slice(0, 10);
 const whole = (v: unknown, max: number) => { const n = Math.floor(Number(v)); return n >= 1 && n <= max ? n : null; };
 /** A limit as entered, or null when it is not one. */
 export const cleanLimit = (max: unknown, days: unknown): ApplyLimit | null => { const m = whole(max, 99), d = whole(days, 3650); return m && d ? { max: m, days: d } : null; };
@@ -33,7 +33,7 @@ export function limitState(limit: ApplyLimit | null | undefined, apps: Pick<JobR
   const at = apps.map((r) => (r.appliedAt && r.appliedAt !== 'unknown' ? Date.parse(r.appliedAt) : NaN));
   const inside = at.filter((t) => t <= now && now - t < limit.days * DAY).sort((a, b) => b - a);
   const full = inside.length >= limit.max;
-  return { ...limit, used: inside.length, undated: at.filter(Number.isNaN).length, full, next: full ? dayOf(inside[limit.max - 1] + limit.days * DAY) : null };
+  return { ...limit, used: inside.length, undated: at.filter(Number.isNaN).length, full, next: full ? localDay(inside[limit.max - 1] + limit.days * DAY) : null };
 }
 /** The state in one line. */
 export function limitText(s: LimitState | null | undefined): string {

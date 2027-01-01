@@ -277,7 +277,7 @@ export function createOwner({ companyName, selectCompany, reloadPulse, uploadLab
         const check = Object.hasOwn(o.checks, e.id) ? o.checks[e.id] : null; // an id can be "constructor" (#471)
         const bits = [
           e.added ? 'added' : null,
-          e.removed_at ? `removed ${fmtDay(String(e.removed_at).slice(0, 10))}` : null,
+          e.removed_at ? `removed ${fmtDay(String(e.removed_at))}` : null,
           e.worldwide ? `checked: ${STATUS_TEXT[e.worldwide.status] ?? e.worldwide.status}, ${e.worldwide.confidence}` : null,
           e.boards ? (e.boards.length ? `board ${e.boards.map((b) => `${b.platform}/${b.token}`).join(', ')}` : e.page ? 'careers page only' : 'no board found') : null,
           check && check.state !== 'done' ? (check.state === 'failed' ? `check failed: ${check.error}` : `${check.state}…`) : null,
@@ -335,7 +335,7 @@ export function createOwner({ companyName, selectCompany, reloadPulse, uploadLab
     return h('section', null,
       h('h3', { class: 'h' }, 'Sessions'),
       h('div', { class: 'alist' }, s.map((x) => h('div', { class: 'arow' }, h('span', null, x.agent || 'Browser', x.id === O.me!.session?.id ? h('span', { class: 'mut' }, ' (this one)') : null),
-        h('span', { class: 'mut' }, `signed in ${fmtDay(String(x.created_at).slice(0, 10))}, last seen ${fmtDay(String(x.last_seen_at).slice(0, 10))}`)))),
+        h('span', { class: 'mut' }, `signed in ${fmtDay(String(x.created_at))}, last seen ${fmtDay(String(x.last_seen_at))}`)))),
       h('div', { class: 'row' },
         h('button', { class: 'sg', type: 'button', onclick: async () => { await api('POST', '/api/auth/signout', {}).catch(() => {}); finishSignOut('Signed out.'); } }, 'Sign out'),
         h('button', { class: 'sg', type: 'button', onclick: async () => { if (!confirm('Sign out on every device?')) return; await api('POST', '/api/auth/signout-everywhere', {}).catch(() => {}); finishSignOut('Signed out everywhere.'); } }, 'Sign out everywhere')));

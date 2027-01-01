@@ -16,6 +16,7 @@ import { flagEl } from './flags.ts';
 import { startupEl } from './startup.ts';
 import { roleReach, REACH } from './evidence.ts';
 import { coverageText } from './jobui.ts';
+import { localDay } from './browser-safe.ts';
 import { createKeeper } from './keeper.ts';
 import type { Company, CompanyDetail, Day, DetailPosting, JobRecord, PulseCompany, SomeProfile } from './types.ts';
 import type { IntelContext } from './intel.ts';
@@ -90,16 +91,16 @@ export function changesFor(c: PulseCompany, d: CompanyDetail | null, mark: Mark 
   }
   const cov = c.coverage;
   if (cov && BAD_COVERAGE.has(cov.state)) {
-    out.push({ key: `coverage:${c.id}:${cov.state}:${cov.checkedAt ?? ''}`, kind: 'coverage', day: cov.checkedAt?.slice(0, 10) ?? asOf, title: cov.state === 'gone' ? 'Careers page gone' : 'Coverage interrupted', text: coverageText(cov) });
+    out.push({ key: `coverage:${c.id}:${cov.state}:${cov.checkedAt ?? ''}`, kind: 'coverage', day: cov.checkedAt ? localDay(cov.checkedAt) : asOf, title: cov.state === 'gone' ? 'Careers page gone' : 'Coverage interrupted', text: coverageText(cov) });
   } else if (snap?.cov && BAD_COVERAGE.has(snap.cov) && cov?.state === 'ok') {
-    out.push({ key: `coverage:${c.id}:back:${cov.checkedAt ?? ''}`, kind: 'coverage', day: cov.checkedAt?.slice(0, 10) ?? asOf, title: 'Coverage back', text: `Read again after a gap. ${coverageText(cov)} Roles that opened during the gap may show as new now.` });
+    out.push({ key: `coverage:${c.id}:back:${cov.checkedAt ?? ''}`, kind: 'coverage', day: cov.checkedAt ? localDay(cov.checkedAt) : asOf, title: 'Coverage back', text: `Read again after a gap. ${coverageText(cov)} Roles that opened during the gap may show as new now.` });
   }
   for (const r of applications) {
     if (r.outcome || !r.appliedAt || r.appliedAt === 'unknown') continue;
     const t = Date.parse(r.appliedAt);
     if (!Number.isFinite(t) || now - t < FOLLOW_UP_DAYS * DAY) continue;
     const days = Math.floor((now - t) / DAY);
-    out.push({ key: `followup:${r.key}`, kind: 'followup', day: new Date(t).toISOString().slice(0, 10), title: r.title ?? 'An application', text: `Applied ${days} days ago, no reply recorded. Follow up, or record what came back.`, url: r.url });
+    out.push({ key: `followup:${r.key}`, kind: 'followup', day: localDay(t), title: r.title ?? 'An application', text: `Applied ${days} days ago, no reply recorded. Follow up, or record what came back.`, url: r.url });
   }
   return out.sort((a, b) => KINDS.findIndex(([k]) => k === a.kind) - KINDS.findIndex(([k]) => k === b.kind) || (b.day ?? '').localeCompare(a.day ?? ''));
 }

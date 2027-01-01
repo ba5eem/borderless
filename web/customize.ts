@@ -13,7 +13,7 @@ import { answerFor, confirmedText, keyOf, CONFIRMED } from './career.ts';
 import { h, usd, fmtDay } from './dom.ts';
 import { paperBox } from './paper.ts';
 import { discCard } from './disc-ui.ts';
-import { jobKey } from './tracker.ts';
+import { jobKey, localDay } from './tracker.ts';
 import { matchSkills } from './workspace.ts';
 import { resumeDocx, resumeText, textDocx, DOCX } from './resume-file.ts';
 import { toast } from './issue.ts';
@@ -321,7 +321,7 @@ export function createCustomize(ctx: CustomizeContext) {
     const claude = await import('./claude.ts').catch(() => null);
     try {
       if (!claude) throw new Error('This part could not be loaded. Check your connection and try again.');
-      const client = await claude.makeClient(key), day = new Date().toISOString().slice(0, 10), { title, companyName, url } = S.job;
+      const client = await claude.makeClient(key), day = localDay(), { title, companyName, url } = S.job;
       const jobText = `${title ?? ''}\n\n${S.posting}`;
       const read = await readPdfs(S, claude);
       const { resumes, left } = gather(ctx.docs.sources().use);
@@ -423,7 +423,7 @@ export function createCustomize(ctx: CustomizeContext) {
     render(S);
     if (S.posting.trim()) {
       const file = resumeDocx(doc.resume!), { title, url } = S.job;
-      const r = await scan({ file, jobText: `${title ?? ''}\n\n${S.posting}`, jobUrl: url ?? undefined, day: new Date().toISOString().slice(0, 10) }).catch((err) => { console.warn('ATS scan:', err); return null; });
+      const r = await scan({ file, jobText: `${title ?? ''}\n\n${S.posting}`, jobUrl: url ?? undefined, day: localDay() }).catch((err) => { console.warn('ATS scan:', err); return null; });
       // Not if it was changed again meanwhile.
       if (n !== S.changes) return;
       if (r) { await ctx.docs.setScore(doc.id, r.score); S.doc = ctx.docs.get(doc.id) ?? S.doc; if (S.R) S.R.score = r.score; }

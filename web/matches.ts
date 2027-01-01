@@ -103,7 +103,7 @@ export function createMatches(ctx: MatchesContext) {
 
   function stateChip({ state, fit, old }: Row) {
     const [name, tip] = STATES[state];
-    if (fit) return h('span', { class: `score big s${state === 'good' ? 'hi' : state === 'ok' ? 'mid' : 'lo'}`, title: `${name}: ${fit.verdict} · scored by ${fit.model}${fit.at ? ' on ' + fmtDay(fit.at.slice(0, 10)) : ''}` }, fit.score);
+    if (fit) return h('span', { class: `score big s${state === 'good' ? 'hi' : state === 'ok' ? 'mid' : 'lo'}`, title: `${name}: ${fit.verdict} · scored by ${fit.model}${fit.at ? ' on ' + fmtDay(fit.at) : ''}` }, fit.score);
     if (state === 'stale') return h('span', { class: 'score big st-stale', title: `${name}: ${old!.fit.score} was given before ${STALE_WHY[old!.why]}. ${tip}.` }, old!.fit.score);
     return h('span', { class: `score big st-${state}`, title: `${name}. ${tip}.` }, state === 'ineligible' ? '✕' : state === 'unknown' ? '?' : '–');
   }
@@ -120,7 +120,7 @@ export function createMatches(ctx: MatchesContext) {
     const facts = postingFacts(p, b);
     const prefs = preferenceReasons(p, A.profile);
     const line = (k: string, tip: string, ...kids: Kid[]) => h('div', { class: 'wl' }, h('span', { class: 'wk', title: tip }, k), h('span', { class: 'wv' }, ...kids));
-    const model = fit ? [h('strong', null, `${fit.score} · ${fit.verdict}`), ` ${fit.summary} `, h('span', { class: 'mut' }, `Scored by ${fit.model}${fit.at ? ' on ' + fmtDay(fit.at.slice(0, 10)) : ''} for your current profile and this version of the posting.`)]
+    const model = fit ? [h('strong', null, `${fit.score} · ${fit.verdict}`), ` ${fit.summary} `, h('span', { class: 'mut' }, `Scored by ${fit.model}${fit.at ? ' on ' + fmtDay(fit.at) : ''} for your current profile and this version of the posting.`)]
       : old ? [h('s', null, String(old.fit.score)), ` Out of date: scored before ${STALE_WHY[old.why]}, so it is not used. `, h('span', { class: 'mut' }, `Earlier summary: ${old.fit.summary}`)]
         : state === 'ineligible' ? 'Not scored: the place it is limited to rules it out.'
           : [`Not scored. `, h('span', { class: 'mut' }, A.apiKey ? 'Use “Score these” above to have it scored.' : 'Scoring needs your own AI key; everything else here works without it.')];

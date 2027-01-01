@@ -6,6 +6,7 @@
 // and each such row says so before anything is saved. Each different status is shown with how it is read, for you to
 // correct (#464).
 
+import { localDay } from './browser-safe.ts';
 import type { ManualApplication } from './tracker.ts';
 import type { Day, OutcomePick, Seniority } from './types.ts';
 
@@ -141,7 +142,7 @@ export interface CsvRead {
   twoWays: boolean;
 }
 /** Reads the file. Nothing is saved here: the page shows this first. `today` bounds the days. `read`: what you say a status means, by statusKey(). Pure. */
-export function readCsv(text: string, { dayFirst = false, today = new Date().toISOString().slice(0, 10), read }: { dayFirst?: boolean; today?: Day; read?: ReadonlyMap<string, OutcomePick> } = {}): CsvRead {
+export function readCsv(text: string, { dayFirst = false, today = localDay(), read }: { dayFirst?: boolean; today?: Day; read?: ReadonlyMap<string, OutcomePick> } = {}): CsvRead {
   const empty = (error: string): CsvRead => ({ columns: [], rows: [], statuses: [], error, twoWays: false });
   if (text.length > MAX_BYTES) return empty('This file is too large. Split it, or leave out the posting texts.');
   const table = parseCsv(text);
