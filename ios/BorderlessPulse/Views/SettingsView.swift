@@ -9,6 +9,7 @@ struct SettingsView: View {
     @State private var code = ""
     @State private var keyText = ""
     @State private var keyNote = ""
+    @State private var copied = false
 
     var body: some View {
         let profile = store.mine.profile
@@ -60,9 +61,11 @@ struct SettingsView: View {
                         .font(T.sans(16)).textInputAutocapitalization(.never).autocorrectionDisabled()
                         .padding(.horizontal, 10).frame(height: 44).background(T.bg).overlay(Rectangle().strokeBorder(T.line2))
                 }
-                claudeSection
                 accountSection
+                // The key is only for the admin's research: the app does no Claude scoring (#388). One saved earlier can still be removed.
+                if store.account.isAdmin || store.account.claudeKeySaved { claudeSection }
                 if store.account.isAdmin { researchSection }
+                unreadableSection
                 Hint("Your profile and marks are saved on this device only.")
             }
             .padding(T.pad)
@@ -100,14 +103,14 @@ struct SettingsView: View {
         let a = store.account
         return VStack(alignment: .leading, spacing: 8) {
             Lbl("✦ Claude", small: true)
-            Text(a.claudeKeySaved ? "Key saved in this phone’s Keychain. It goes only to Anthropic, never to Borderless." : "Add your Anthropic API key. It is kept in this phone’s Keychain and sent only to Anthropic.")
+            Text(a.claudeKeySaved ? "Key saved in this phone’s Keychain. It goes only to Anthropic, never to Borderless. Only the admin’s MCP research uses it." : "For MCP research: add your Anthropic API key. It is kept in this phone’s Keychain and sent only to Anthropic.")
                 .font(T.sans(13)).foregroundStyle(T.mut)
             field($keyText, a.claudeKeySaved ? "Replace key (sk-ant-…)" : "sk-ant-…", secure: true)
             HStack(spacing: 6) {
-                ActionButton(title: "Save key", systemImage: "key") { a.saveClaudeKey(keyText); keyText = ""; keyNote = a.claudeKeySaved ? "Saved." : "Removed." }
+                ActionButton(title: "Save key", systemImage: "key") { let r = a.saveClaudeKey(keyText); if r.ok { keyText = "" }; keyNote = r.note }
                 if a.claudeKeySaved {
                     ActionButton(title: "Test") { Task { keyNote = await a.testClaudeKey() } }
-                    ActionButton(title: "Remove") { a.saveClaudeKey(""); keyNote = "Removed." }
+                    ActionButton(title: "Remove") { keyNote = a.removeClaudeKey() }
                 }
             }
             if !keyNote.isEmpty { Text(keyNote).font(T.mono(12)).foregroundStyle(T.fg2) }
@@ -136,6 +139,18 @@ struct SettingsView: View {
         }
     }
 
+    /// Saved data this app could not read, kept as it was (#384).
+    @ViewBuilder private var unreadableSection: some View {
+        let kept = Saved.kept(Launch.defaults)
+        if !kept.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                Lbl("Saved data that could not be read", small: true)
+                Text("It is kept on this phone as it was. Copy it before you delete the app.").font(T.sans(13)).foregroundStyle(T.mut)
+                ActionButton(title: copied ? "Copied" : "Copy it", systemImage: "doc.on.doc", on: copied) { UIPasteboard.general.string = kept.joined(separator: "\n\n"); copied = true }
+            }
+        }
+    }
+
     /// MCP research providers (HiringCafe and the others): the admin only, checked by the server too.
     private var researchSection: some View {
         let a = store.account
@@ -155,6 +170,7 @@ struct SettingsView: View {
                 }
                 .padding(.vertical, 4)
             }
+            if !a.providerNote.isEmpty { Text(a.providerNote).font(T.mono(12)).foregroundStyle(T.fg2) }
             let r = store.research
             HStack(spacing: 6) {
                 if r.running { ActionButton(title: "Stop", systemImage: "stop") { r.stop() } }

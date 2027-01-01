@@ -38,6 +38,9 @@ struct Company: Decodable, Identifiable, Hashable {
     let culture: String?
     let hq: HQ?
     let startup: Startup?        // nil: not known to be a startup
+    let us: USCitizen?           // nil: not in the US-citizen research
+    let ownerCheck: OwnerCheck?  // the site owner looked at the evidence
+    let coverage: Coverage?      // how far the numbers can be trusted
     let tracked: String          // "board" | "page" | "none"
     let cats: [String: Int]?
     let page: Page?
@@ -50,6 +53,8 @@ struct Company: Decodable, Identifiable, Hashable {
     let new30: Int?
     let closed30: Int?
 
+    struct USCitizen: Decodable, Hashable { let abroad: Bool? }
+    struct OwnerCheck: Decodable, Hashable { let on: String?; let note: String? }
     struct HQ: Decodable, Hashable { let city: String?; let country: String? }
     /// What the startup research says (scanner/src/api.ts startupFacts); every part may be unknown.
     struct Startup: Decodable, Hashable {
@@ -69,6 +74,22 @@ struct Company: Decodable, Identifiable, Hashable {
     var monthTotals: [Int]? { months?.map { $0.reduce(0, +) } }
     var recent3: Int { monthTotals.map { $0.suffix(3).reduce(0, +) } ?? -1 }
     var sizeIdx: Int { Rules.sizes.firstIndex(of: size) ?? 7 }
+}
+
+/// When a company's board or careers page was last read, and how that went (web/types.ts Coverage).
+struct Coverage: Decodable, Hashable {
+    let state: String; let checkedAt: String?
+    /// What that means for the numbers, or nil when they are good (web/jobui.ts coverageText).
+    var warning: String? {
+        switch state {
+        case "unchecked": return "Not read yet: the scan has not reached it, so the number of roles is unknown."
+        case "failed": return "Could not be read yet, so the number of roles is unknown."
+        case "stale": return "The last read failed; these numbers are from the last good read\(checkedAt.map { ", \($0.prefix(10))" } ?? "")."
+        case "truncated": return "The board lists more roles than were read."
+        case "gone": return "The careers address now leads to the front page."
+        default: return nil
+        }
+    }
 }
 
 /// /api/open: every open posting, compact (fields + rows).
@@ -114,10 +135,15 @@ struct CompanyDetail: Decodable {
     let news: [News]?
     let boards: [Board]?
     let page: PageDetail?
+    let company: Facts?
 
+    /// The evidence facts that come only with the detail.
+    struct Facts: Decodable { let restrictions: [String]?; let checkedOn: String?; let verifiedOn: String? }
     struct Day: Decodable, Hashable { let day: String; let opened: Int; let closed: Int }
     struct News: Decodable, Hashable { let title: String; let url: String?; let day: String; let approx: Bool? }
-    struct Board: Decodable, Hashable { let platform: String; let token: String
+    struct Board: Decodable, Hashable, Identifiable { let platform: String; let token: String
+        /// Two job systems can use the same token for one company (#384).
+        var id: String { "\(platform)/\(token)" }
         /// nil until the board has been read for the first time (#319).
         let status: String?; let jobCount: Int?
         var readText: String { status == "ok" ? "\(jobCount ?? 0) jobs" : status ?? "unchecked" }

@@ -47,6 +47,9 @@ struct RootView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity).background(T.bg)
             }
         }
+        .alert("Saved data could not be read", isPresented: Binding(get: { store.savedNotice != nil }, set: { if !$0 { store.savedNotice = nil } })) {
+            Button("OK") { store.savedNotice = nil }
+        } message: { Text(store.savedNotice ?? "") }
         .task {
             Launch.apply(store)
             await store.load()

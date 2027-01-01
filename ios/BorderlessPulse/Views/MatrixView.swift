@@ -28,6 +28,10 @@ struct MatrixView: View {
                     Section {
                         ForEach(L) { c in MatrixRow(c: c, nameW: nameW, months: P.months, tm: tm) }
                         if L.isEmpty { Text("No companies match these filters.").font(T.sans(14)).foregroundStyle(T.mut).frame(maxWidth: .infinity).padding(28) }
+                        if store.notHiring > 0 {
+                            Button("Show \(num(store.notHiring)) more with nothing open") { store.filters.hiring = false }
+                                .font(T.sans(13.5)).foregroundStyle(T.blue).frame(maxWidth: .infinity).frame(minHeight: 44)
+                        }
                         legend(tm)
                     } header: {
                         HStack(spacing: 2) {

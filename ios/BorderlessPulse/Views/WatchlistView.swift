@@ -15,7 +15,7 @@ struct WatchlistView: View {
             LazyVStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .firstTextBaseline) {
                     Text("WATCHLIST").font(.system(size: 15, weight: .semibold).width(.condensed)).tracking(0.9)
-                    Text("\(W.count) companies").font(T.mono(12)).foregroundStyle(T.mut)
+                    Text("\(W.count) \(W.count == 1 ? "company" : "companies")").font(T.mono(12)).foregroundStyle(T.mut)
                     Spacer()
                     Text("digest · \(fmtDay(P.asOf))").font(T.mono(11)).foregroundStyle(T.mut)
                 }
@@ -86,26 +86,21 @@ struct WatchlistView: View {
     }
 
     private func changes(_ W: [Company], since: String) -> some View {
-        struct Item: Identifiable { let id: String; let c: Company; let j: Job; let day: String; let up: Bool }
-        var feed: [Item] = []
-        for c in W {
-            guard let d = store.details[c.id] else { continue }
-            for j in d.open where j.state == "new" || j.state == "reopened" { feed.append(Item(id: "u\(j.id)", c: c, j: j, day: j.firstSeen ?? "", up: true)) }
-            for j in d.closed { feed.append(Item(id: "x\(j.id)", c: c, j: j, day: j.closedOn ?? "", up: false)) }
-        }
-        feed.sort { $0.day > $1.day }
-        let pending = W.contains { store.details[$0.id] == nil && $0.tracked == "board" }
+        let feed = store.changes(W), (loading, failed) = store.detailState(W)
         return Sec("Recent hiring changes", right: { Tag(kind: .real) }) {
+            if !failed.isEmpty {
+                DetailPending(ids: failed, what: failed.count == 1 ? "the changes at \(store.byId[failed[0]]?.name ?? failed[0])" : "the changes at \(failed.count) companies")
+            }
             if feed.isEmpty {
-                Callout(pending ? "Loading…" : "No roles opened or closed at your companies since tracking began \(fmtDay(since)).")
+                if loading || failed.isEmpty { Callout(loading ? "Loading…" : "No roles opened or closed at your companies since tracking began \(fmtDay(since)).") }
             } else {
                 VStack(spacing: 0) {
                     ForEach(feed.prefix(25)) { f in
                         HStack(alignment: .top, spacing: 8) {
                             Text(f.up ? "▲" : "▼").font(T.mono(12, .medium)).foregroundStyle(f.up ? T.green2 : T.red2).frame(width: 16)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(f.j.title).font(T.sans(13))
-                                Text("\(f.c.name) · \(f.j.location ?? "location n/s")").font(T.sans(12)).foregroundStyle(T.mut)
+                                Text(f.job.title).font(T.sans(13))
+                                Text("\(f.company.name) · \(f.job.location ?? "location n/s")").font(T.sans(12)).foregroundStyle(T.mut)
                             }
                             Spacer(minLength: 6)
                             Text(fmtDay(f.day)).font(T.mono(11)).foregroundStyle(T.mut)
