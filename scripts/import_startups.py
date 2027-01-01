@@ -4,8 +4,8 @@ Usage: python3 -I scripts/import_startups.py data/startups.csv
 
 One row per startup: the columns of the US-citizen research (scripts/import_research.py) plus
 Founded, Team size, Funding stage and detail with their sources, and the hiring rule quoted from
-where it was read. It can run again: it first undoes its own earlier run. Run it after
-import_research.py, which rebuilds the companies it added and so drops what this script put on them.
+where it was read. It can run again: it first undoes its own earlier run. Always run it after
+import_research.py, which takes off everything this script added before it starts.
 
 What it does:
   - A row that matches a listed company (website domain, job board or name) adds `startup` to it,
@@ -21,6 +21,7 @@ import copy, csv, json, os, re, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import import_research as ir
+from seed_common import recount, same_site
 
 CSV = sys.argv[1]
 SOURCE = "Borderless startup research"
@@ -72,8 +73,7 @@ def size_of(r):
 def own_page(r):
     """Whether the hiring rule was read on the company's own site or its own job board."""
     rule = r["Hiring rule source"]
-    tail = lambda u: ir.dom(u).split(".")[-2:]
-    return tail(rule) == tail(r["Website"]) or any(k in rule.lower() for k, _ in ir.ATS)
+    return same_site(rule, r["Website"]) or any(k in rule.lower() for k, _ in ir.ATS)
 
 def quote_rule(c, r):
     """Puts the quoted hiring rule and where it was read on the evidence apply_status wrote."""
@@ -129,6 +129,9 @@ def main():
     boards = json.load(open(ir.BOARDS, encoding="utf-8"))["companies"]
     rows = [ir.clean(r) for r in csv.DictReader(open(CSV, encoding="utf-8-sig", newline=""))]
 
+    # The day the list is made: the newest check in either file.
+    ir.AS_OF = max([data.get("meta", {}).get("generated_on") or "", *(r["Jobs checked"] for r in rows)])
+
     # Undo an earlier run.
     companies = [c for c in data["companies"] if c.get("added_via") != ADDED_VIA]
     for c in companies:
@@ -181,7 +184,7 @@ def main():
         "file": "data/startups.csv", "rows": len(rows), "matched_listed_companies": tagged, "added_companies": len(added), "statuses_updated": updated,
         "use": "Marks startups, with the year founded, team size and funding and where each was read. A row that gives another worldwide status than the older one replaces it.",
     }
-    meta.setdefault("counts", {})["unique_companies"] = len(data["companies"])
+    recount(meta, data["companies"])
     with open(ir.SEED, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2, ensure_ascii=False)
     print(json.dumps({"rows": len(rows), "tagged": tagged, "added": len(added), "status_updated": updated, "skipped": skipped, "total": len(data["companies"])}))

@@ -67,6 +67,52 @@ s.main()
   } finally { fs.rmSync(dir, { recursive: true }); }
 });
 
+const python = (code: string, ...args: string[]) => execFileSync('python3', ['-I', '-B', '-c', code, fileURLToPath(new URL('../../', import.meta.url)), ...args], { encoding: 'utf8', stdio: 'pipe' });
+
+test('the counts in companies.json are those of the list (#393)', () => {
+  const { meta, companies } = JSON.parse(fs.readFileSync(new URL('../../companies.json', import.meta.url), 'utf8')) as { meta: any; companies: SeedCompany[] };
+  const count = (key: 'status' | 'confidence') => companies.reduce<Record<string, number>>((n, c) => { const k = c.worldwide_hiring![key]!; n[k] = (n[k] ?? 0) + 1; return n; }, {});
+  assert.deepEqual([meta.counts.unique_companies, meta.counts.worldwide_status, meta.counts.confidence], [companies.length, count('status'), count('confidence')], 'run scripts/import_startups.py again: it counts anew');
+});
+
+test('a shared ending is not one employer’s site, and an old check is not high (#393)', () => {
+  const out = JSON.parse(python(`
+import json, sys
+sys.path.insert(0, sys.argv[1] + "scripts")
+import import_research as ir, seed_common as s
+pairs = [("https://a.co.uk/jobs", "https://b.co.uk"), ("https://careers.a.co.uk/", "https://www.a.co.uk"), ("https://a.com.au", "https://b.com.au"),
+         ("https://jobs.a.com/x", "https://a.com:443"), ("https://a.github.io", "https://b.github.io"), ("https://a.com", "https://b.com"), ("", "")]
+ir.AS_OF = "2026-12-31"
+def confidence(on):
+    c, r = {}, {"Status": "Verified", "Remote scope": "Worldwide remote", "Checked on": on}
+    ir.apply_status(c, r, {"remote_scope": r["Remote scope"], "us_citizen_abroad_ok": "Yes", "careers_url": None, "website": None})
+    return c["worldwide_hiring"]["confidence"]
+print(json.dumps([[s.same_site(*p) for p in pairs], ir.detect_ats("https://b.co.uk/jobs", "https://a.co.uk")["kind"],
+                  [confidence(d) for d in ("2026-12-31", "2026-10-02", "2026-10-01", "soon")]]))`));
+  assert.deepEqual(out, [[false, true, false, true, false, false, false], 'unknown_not_yet_detected', ['high', 'high', 'medium', 'medium']]);
+});
+
+test('importing both files again changes nothing, and no row is thrown away between them (#393)', () => {
+  const root = fileURLToPath(new URL('../../', import.meta.url)), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bl-import-')), csv = path.join(dir, 'data/us_citizen_research.csv');
+  // As docs/RELEASE.md says, in a copy of the files.
+  const run = () => {
+    for (const [script, file] of [['import_research.py', 'data/us_citizen_research.csv'], ['import_startups.py', 'data/startups.csv']]) execFileSync('python3', ['-I', '-B', `scripts/${script}`, file], { cwd: dir, stdio: 'pipe' });
+    return fs.readFileSync(path.join(dir, 'companies.json'), 'utf8');
+  };
+  try {
+    for (const f of ['scripts', 'data', 'companies.json']) fs.cpSync(path.join(root, f), path.join(dir, f), { recursive: true });
+    const once = run();
+    assert.ok(run() === once, 'a second time changes nothing');
+    // A newer research file knows one of the companies that only the startup list had.
+    const s = readSeed().find((c) => c.added_via === 'startup_research' && c.website)!;
+    const row: Record<string, string> = { Company: s.name, Website: s.website!, Status: 'Verified', 'Remote scope': 'Worldwide remote', 'US citizens accepted': 'Yes', 'US citizen living abroad OK': 'Yes', 'Checked on': '2026-12-31' };
+    const text = fs.readFileSync(csv, 'utf8'), fields = text.split(/\r?\n/, 1)[0].split(',');
+    fs.writeFileSync(csv, `${text.trimEnd()}\n${fields.map((f) => `"${row[f] ?? ''}"`).join(',')}\n`);
+    const after = (JSON.parse(run()).companies as SeedCompany[]).filter((c) => c.website === s.website);
+    assert.deepEqual(after.map((c) => [!!c.startup, c.us_citizen_research?.us_citizen_abroad_ok]), [[true, 'Yes']]);
+  } finally { fs.rmSync(dir, { recursive: true }); }
+});
+
 test('the database address for psql and pg_dump: every part decoded, nothing said when it is wrong (#314)', () => {
   const env = (DATABASE_URL: string) => spawnSync('sh', ['-c', '. "$0"; env | grep ^PG | sort', fileURLToPath(new URL('../../deploy/pg-env.sh', import.meta.url))], { env: { PATH: process.env.PATH, DATABASE_URL }, encoding: 'utf8' });
   assert.deepEqual(env("postgresql://u%40x:p'%3A%2F%25$HOME@[::1]:5433/d%20b?sslmode=no-verify").stdout.trim().split('\n'), ['PGDATABASE=d b', 'PGHOST=::1', "PGPASSWORD=p':/%$HOME", 'PGPORT=5433', 'PGSSLMODE=require', 'PGUSER=u@x']);
