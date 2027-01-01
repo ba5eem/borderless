@@ -5,6 +5,7 @@
 
 import { h, usd, num } from './dom.ts';
 import { createLookups, ask, readAnswer, CONTEXT, MAX_TURNS } from './copilot-tools.ts';
+import { redact } from './redact.ts';
 import type { AiTurn, PaidError } from './claude.ts';
 import type { AnswerPart, LookupSource } from './copilot-tools.ts';
 import type { Kid } from './dom.ts';
@@ -81,24 +82,28 @@ export function createCopilot(ctx: CopilotContext) {
     add('you', question);
     const mine = ctl = new AbortController();
     busy(true, 'Thinking…'); drawChips();
-    const ai = await import('./claude.ts');
-    let paid = 0;
+    // Started over meanwhile: what comes back belongs to the conversation that is gone, all but its cost (#358).
+    const gone = () => ctl !== mine;
+    let paid = 0, ai: typeof import('./claude.ts') | null = null;
     try {
-      const c = ctx.selected(), known = lookups;
+      const c = ctx.selected();
+      ai = await import('./claude.ts');
+      if (mine.signal.aborted) throw new DOMException('Stopped', 'AbortError');
       const r = await ask(await ai.makeClient(key), {
         question, history, lookups, signal: mine.signal, where: `${ctx.area()}${c ? `, with ${c.name} (company id ${c.id}) open` : ''}`,
         onStep: (s) => { paid = s.usd; if (ctl === mine) busy(true, `${s.tool ? DOING[s.tool] ?? 'Looking…' : 'Thinking…'} ${s.usd ? usd(s.usd) : ''}`); },
       });
-      if (lookups !== known) return; // started over meanwhile
-      paid = r.usd; history = r.history;
+      paid = r.usd;
+      if (gone()) return;
+      history = r.history;
       add('ai', drawAnswer(r.text), h('p', { class: 'mut cp-meta' }, [`${usd(r.usd)}`, r.tools ? `${num(r.tools)} lookup${r.tools === 1 ? '' : 's'}` : 'nothing looked up', r.read.length ? `read ${r.read.map((k) => CONTEXT[k]).join(' and ')}` : null].filter(Boolean).join(' · ')));
     } catch (err) {
       paid = (err as PaidError | undefined)?.usd ?? paid;
-      add('err', mine.signal.aborted ? 'Stopped.' : String((await ai.describeError(err)).text).split(key).join('[key]'));
+      const why = mine.signal.aborted ? 'Stopped.' : redact(ai ? (await ai.describeError(err)).text : 'This part could not be loaded. Check your connection and try again.', [key]);
+      if (!gone()) add('err', why);
     } finally {
-      if (paid) { spent += paid; ctx.addSpend(paid); }
-      if (ctl === mine) ctl = null;
-      busy(false); drawChips();
+      if (paid) ctx.addSpend(paid);
+      if (!gone()) { spent += paid; ctl = null; busy(false); drawChips(); }
     }
   }
   function fresh() { ctl?.abort(); ctl = null; history = []; spent = 0; lookups = createLookups(ctx.src); log.replaceChildren(); busy(false); drawChips(); input.focus(); }
