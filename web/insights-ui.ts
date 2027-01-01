@@ -1,18 +1,18 @@
 // "How you work", in Career (#414): the hours you search, how far roles get, and where they stop, each once there is
 // enough to say it; and what Borderless notices to offer a next step, with every switch and number in plain
-// sentences. Counted from your own activity here, in this browser. The rules are in habits.ts.
+// sentences. Counted from your own activity here, in this browser. The rules are in insights.ts.
 
-import { BLOCKS, BLOCK_H, LIMITS, PATTERNS, workStyle } from './habits.ts';
+import { BLOCKS, BLOCK_H, LIMITS, PATTERNS, workStyle } from './insights.ts';
 import { h, num } from './dom.ts';
 import { RULE } from './nudge.ts';
 import { durText } from './tracker.ts';
-import type { HabitsStore } from './habits-store.ts';
-import type { Stop, WorkStyle } from './habits.ts';
+import type { InsightsStore } from './insights-store.ts';
+import type { Stop, WorkStyle } from './insights.ts';
 import type { Kid } from './dom.ts';
 import type { Tracker } from './tracker.ts';
 import type { Draft } from './types.ts';
 
-export interface HabitsPartContext { habits: HabitsStore; tracker: Tracker; drafts(): Promise<Record<string, Draft>>; choose(): unknown; redraw(): void }
+export interface InsightsPartContext { insights: InsightsStore; tracker: Tracker; drafts(): Promise<Record<string, Draft>>; choose(): unknown; redraw(): void }
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const s = (n: number, one: string, many = `${one}s`) => `${num(n)} ${n === 1 ? one : many}`;
 const hour = (n: number) => `${String(n % 24).padStart(2, '0')}:00`;
@@ -53,36 +53,36 @@ function facts(x: WorkStyle): Kid {
     missing.length ? h('div', null, h('dt', null, 'Not enough yet'), h('dd', { class: 'mut' }, `To say ${missing.join(', ')}.`)) : null);
 }
 
-export function createHabitsPart(ctx: HabitsPartContext) {
-  const { habits } = ctx;
+export function createInsightsPart(ctx: InsightsPartContext) {
+  const { insights } = ctx;
   let drafts: Record<string, Draft> = {}, sure = false;
-  const load = () => Promise.all([habits.load(), ctx.drafts().then((d) => { drafts = d; }, () => {})]);
+  const load = () => Promise.all([insights.load(), ctx.drafts().then((d) => { drafts = d; }, () => {})]);
   const keep = (p: Promise<unknown>) => p.catch((err) => console.warn('Suggestions:', err));
 
   function notices(): Kid {
-    const H = habits.data, changed = PATTERNS.some((k) => !H.set[k].on || H.set[k].n !== LIMITS[k].n);
+    const H = insights.data, changed = PATTERNS.some((k) => !H.set[k].on || H.set[k].n !== LIMITS[k].n);
     return h('div', { class: 'hw-set' }, h('h4', null, 'When Borderless speaks up'),
       h('p', null, 'It offers a next step, at most twice a day, in the bar at the top. Quiet mode in ⏲ Focus silences it too.'),
       h('ul', null, (['browse', 'revisit', 'edits', 'stalled'] as const).map((k) => {
         const S = H.set[k], [before, after] = RULE[k], rest = H.rest[k]?.until;
-        return h('li', { class: S.on ? '' : 'off' }, h('input', { type: 'checkbox', id: `hw-${k}`, checked: S.on, 'aria-label': `${before} ${S.n} ${after}`, onchange: (e: Event & { target: HTMLInputElement }) => keep(habits.set(k, { on: e.target.checked })) }),
-          h('div', null, h('p', null, h('label', { for: `hw-${k}` }, before), ' ', h('input', { class: 'inp n', type: 'number', id: `hw-n-${k}`, min: String(LIMITS[k].min), max: String(LIMITS[k].max), value: String(S.n), disabled: !S.on, 'aria-label': `${before} … ${after}`, onchange: (e: Event & { target: HTMLInputElement }) => keep(habits.set(k, { n: Number(e.target.value) })) }), ` ${after}`),
-            S.on && rest && Date.parse(rest) > Date.now() ? h('p', { class: 'mut' }, `Resting until ${new Date(rest).toLocaleDateString('en-US', { month: 'long', day: 'numeric' })}, as you said “Not now” twice. `, h('button', { class: 'lk', type: 'button', onclick: () => keep(habits.set(k, {})) }, 'Start again now')) : null));
+        return h('li', { class: S.on ? '' : 'off' }, h('input', { type: 'checkbox', id: `hw-${k}`, checked: S.on, 'aria-label': `${before} ${S.n} ${after}`, onchange: (e: Event & { target: HTMLInputElement }) => keep(insights.set(k, { on: e.target.checked })) }),
+          h('div', null, h('p', null, h('label', { for: `hw-${k}` }, before), ' ', h('input', { class: 'inp n', type: 'number', id: `hw-n-${k}`, min: String(LIMITS[k].min), max: String(LIMITS[k].max), value: String(S.n), disabled: !S.on, 'aria-label': `${before} … ${after}`, onchange: (e: Event & { target: HTMLInputElement }) => keep(insights.set(k, { n: Number(e.target.value) })) }), ` ${after}`),
+            S.on && rest && Date.parse(rest) > Date.now() ? h('p', { class: 'mut' }, `Resting until ${new Date(rest).toLocaleDateString('en-US', { month: 'long', day: 'numeric' })}, as you said “Not now” twice. `, h('button', { class: 'lk', type: 'button', onclick: () => keep(insights.set(k, {})) }, 'Start again now')) : null));
       })),
-      changed ? h('button', { class: 'lk', type: 'button', onclick: () => keep(habits.defaults()) }, 'Back to the usual numbers') : null);
+      changed ? h('button', { class: 'lk', type: 'button', onclick: () => keep(insights.defaults()) }, 'Back to the usual numbers') : null);
   }
   function kept(): Kid {
-    const H = habits.data, n = H.work.length, m = H.shown.length;
+    const H = insights.data, n = H.work.length, m = H.shown.length;
     return h('div', { class: 'hw-kept' }, h('h4', null, 'What is kept for this'),
       h('p', null, `When you worked on a résumé (${s(n, 'time')} so far) and which suggestions were shown (${num(m)}), for four months. The rest is counted each time from your own applications and the roles you opened. Never your mouse, other tabs or other apps. It stays in this browser and goes in your backup file.`),
-      h('div', { class: 'row' }, sure ? [h('button', { class: 'sg', type: 'button', id: 'hw-yes', onclick: () => { sure = false; keep(habits.forget()); } }, 'Yes, delete it'), h('button', { class: 'sg', type: 'button', id: 'hw-del', onclick: () => { sure = false; ctx.redraw(); } }, 'Keep it')] : n || m ? h('button', { class: 'sg', type: 'button', id: 'hw-del', onclick: () => { sure = true; ctx.redraw(); } }, 'Delete what was noticed') : null,
-        h('button', { class: 'sg', type: 'button', id: 'hw-turn', onclick: () => keep(habits.turn(false)) }, 'Turn all of this off')));
+      h('div', { class: 'row' }, sure ? [h('button', { class: 'sg', type: 'button', id: 'hw-yes', onclick: () => { sure = false; keep(insights.forget()); } }, 'Yes, delete it'), h('button', { class: 'sg', type: 'button', id: 'hw-del', onclick: () => { sure = false; ctx.redraw(); } }, 'Keep it')] : n || m ? h('button', { class: 'sg', type: 'button', id: 'hw-del', onclick: () => { sure = true; ctx.redraw(); } }, 'Delete what was noticed') : null,
+        h('button', { class: 'sg', type: 'button', id: 'hw-turn', onclick: () => keep(insights.turn(false)) }, 'Turn all of this off')));
   }
   function view(): HTMLElement {
-    const H = habits.data, title = h('h3', null, 'How you work');
-    if (!H.on) return h('section', { class: 'hw', id: 'cp-habits' }, title, h('p', null, 'Turned off. Nothing is noticed, suggested or written down here.'), h('button', { class: 'sg on', type: 'button', id: 'hw-turn', onclick: () => keep(habits.turn(true)) }, 'Turn it on'));
+    const H = insights.data, title = h('h3', null, 'How you work');
+    if (!H.on) return h('section', { class: 'hw', id: 'cp-insights' }, title, h('p', null, 'Turned off. Nothing is noticed, suggested or written down here.'), h('button', { class: 'sg on', type: 'button', id: 'hw-turn', onclick: () => keep(insights.turn(true)) }, 'Turn it on'));
     const x = workStyle(ctx.tracker.data, H, drafts);
-    return h('section', { class: 'hw', id: 'cp-habits' }, h('div', { class: 'hw-head' }, h('div', null, title, h('p', { class: 'mut' }, 'Counted from what you do here. There is no right way to search; this is yours.')), h('button', { class: 'sg on', type: 'button', onclick: () => ctx.choose() }, 'Help me choose a role')),
+    return h('section', { class: 'hw', id: 'cp-insights' }, h('div', { class: 'hw-head' }, h('div', null, title, h('p', { class: 'mut' }, 'Counted from what you do here. There is no right way to search; this is yours.')), h('button', { class: 'sg on', type: 'button', onclick: () => ctx.choose() }, 'Help me choose a role')),
       h('div', { class: 'hw-two' }, rhythm(x.rhythm), path(x)), facts(x), h('div', { class: 'hw-two hw-ctl' }, notices(), kept()));
   }
   return { load, view };

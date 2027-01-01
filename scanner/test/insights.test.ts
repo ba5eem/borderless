@@ -2,20 +2,20 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { data, settled } from './fake-idb.ts';
-import { GAP_MS, LIMITS, MAX_A_DAY, addWork, cleanHabits, decide, noteEnd, noteShown, signals, usualKinds, workStyle } from '../../web/habits.ts';
-import { createHabits } from '../../web/habits-store.ts';
+import { GAP_MS, LIMITS, MAX_A_DAY, addWork, cleanInsights, decide, noteEnd, noteShown, signals, usualKinds, workStyle } from '../../web/insights.ts';
+import { createInsights } from '../../web/insights-store.ts';
 import { mergeKv, validateBackup } from '../../web/backup.ts';
 import type { JobRecord, TrackerData } from '../../web/types.ts';
-import type { Habits } from '../../web/habits.ts';
+import type { Insights } from '../../web/insights.ts';
 
 const NOW = new Date(2026, 11, 17, 15, 0).getTime(), DAY = 86_400_000;
 const at = (daysAgo: number, min = 0) => new Date(NOW - daysAgo * DAY - min * 60_000).toISOString();
 const job = (key: string, x: Partial<JobRecord> = {}): JobRecord => ({ key, title: `Role ${key}`, companyName: 'Globex', ...x });
 const T = (jobs: JobRecord[], opens: [key: string, daysAgo: number, kind?: string][] = []): TrackerData => ({ jobs: Object.fromEntries(jobs.map((j) => [j.key, j])), opens: opens.map(([key, d, kind = 'read'], i) => ({ key, at: at(d, i), kind })), browse: {}, away: {}, limits: {} });
-const fresh = (x: Partial<Habits> = {}): Habits => ({ ...cleanHabits(null, NOW), ...x });
+const fresh = (x: Partial<Insights> = {}): Insights => ({ ...cleanInsights(null, NOW), ...x });
 const kinds = (t: TrackerData, h = fresh(), drafts = {}) => signals(t, h, drafts, NOW).map((s) => s.kind);
 const many = (n: number, x: Partial<JobRecord> = {}) => T(Array.from({ length: n }, (_, i) => job(`r${i}`, x)), Array.from({ length: n }, (_, i) => [`r${i}`, 0]));
-beforeEach(async () => { await settled(); data.get('kv')?.delete('habits'); });
+beforeEach(async () => { await settled(); data.get('kv')?.delete('insights'); });
 
 test('reading many roles shows from the number set, and not once you applied today', () => {
   assert.deepEqual(kinds(many(7)), []);
@@ -90,10 +90,10 @@ test('“Not now” twice in a row gives a pattern two weeks of rest; taking one
 });
 
 test('saved data that is damaged, old or out of range is put right', () => {
-  const h = cleanHabits({ on: 'yes', set: { browse: { n: 9999 }, edits: { on: false, n: 'x' }, stalled: null }, work: [null, { at: 'never', key: 'a', kind: 'edit' }, { at: at(0), key: 'a', kind: 'edit' }, { at: at(200), key: 'a', kind: 'edit' }], shown: 'no', rest: { browse: { n: 'x', until: 'soon' }, other: {} } }, NOW);
+  const h = cleanInsights({ on: 'yes', set: { browse: { n: 9999 }, edits: { on: false, n: 'x' }, stalled: null }, work: [null, { at: 'never', key: 'a', kind: 'edit' }, { at: at(0), key: 'a', kind: 'edit' }, { at: at(200), key: 'a', kind: 'edit' }], shown: 'no', rest: { browse: { n: 'x', until: 'soon' }, other: {} } }, NOW);
   assert.equal(h.on, true); assert.equal(h.set.browse.n, LIMITS.browse.max); assert.deepEqual(h.set.edits, { on: false, n: 4 }); assert.equal(h.work.length, 1);
   assert.deepEqual(h.shown, []); assert.deepEqual(h.rest, { browse: { n: 0 } });
-  assert.equal(cleanHabits({ on: false }).on, false);
+  assert.equal(cleanInsights({ on: false }).on, false);
 });
 
 test('how you work: nothing is said before there is enough, then the hours, the path and where it stops', () => {
@@ -115,10 +115,10 @@ test('how you work: nothing is said before there is enough, then the hours, the 
 });
 
 test('kept once for two tabs, nothing while it is off, and deleted without losing your settings', async () => {
-  const a = createHabits(), b = createHabits(), tracker = { touch: () => job('5') }, role = { id: 5, title: 'X' };
+  const a = createInsights(), b = createInsights(), tracker = { touch: () => job('5') }, role = { id: 5, title: 'X' };
   await Promise.all([a.load(), b.load()]);
   await Promise.all([a.note(tracker, role, 'edit'), b.note(tracker, role, 'edit')]);
-  const saved = () => data.get('kv')!.get('habits') as Habits;
+  const saved = () => data.get('kv')!.get('insights') as Insights;
   assert.equal(saved().work.length, 1);
   await a.shown({ kind: 'edits', key: '5' }); await b.shown({ kind: 'edits', key: '5' }); await b.end({ kind: 'edits', key: '5' }, 'later');
   assert.equal(saved().shown.length, 1); assert.equal(saved().shown[0].end, 'later');
@@ -131,7 +131,7 @@ test('kept once for two tabs, nothing while it is off, and deleted without losin
 
 test('a backup brings what was noted from both sides, and does not turn it on again', () => {
   const mine = fresh({ on: false, work: [{ at: at(1), key: 'a', kind: 'edit' }] }), file = fresh({ work: [{ at: at(1), key: 'a', kind: 'edit' }, { at: at(2), key: 'b', kind: 'ats' }], shown: [{ at: at(2), kind: 'browse', key: '' }] });
-  const { kv, conflicts } = mergeKv({ habits: mine }, { habits: file });
-  assert.equal(kv.habits.on, false); assert.equal(kv.habits.work.length, 2); assert.equal(kv.habits.shown.length, 1); assert.equal(conflicts.habits, 1);
-  assert.equal(validateBackup({ format: 'borderless-backup', version: 2, kv: { habits: 'x' } }).ok, false);
+  const { kv, conflicts } = mergeKv({ insights: mine }, { insights: file });
+  assert.equal(kv.insights.on, false); assert.equal(kv.insights.work.length, 2); assert.equal(kv.insights.shown.length, 1); assert.equal(conflicts.insights, 1);
+  assert.equal(validateBackup({ format: 'borderless-backup', version: 2, kv: { insights: 'x' } }).ok, false);
 });

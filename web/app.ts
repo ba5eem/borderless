@@ -6,7 +6,7 @@
 import { motivationLine } from './motivation.ts';
 import { createFocus } from './focus.ts';
 import type { Nudge } from './nudge.ts';
-import type { WorkKind } from './habits.ts';
+import type { WorkKind } from './insights.ts';
 import { createGoals } from './goals.ts';
 import { flagEl } from './flags.ts';
 import { startupEl, startupLine, STARTUP_LABEL, STARTUP_TIP } from './startup.ts';
@@ -751,18 +751,18 @@ const cover = onDemand(() => Promise.all([import('./cover.ts'), import('./career
 // Getting ready for an interview (#301), from an application or the workspace.
 const prep = onDemand(() => import('./interview.ts').then((m) => m.createInterview({ docs, tracker, getKey: claudeKey, addSpend: (usd) => addSpend(usd), openKey: () => ai!.openSettings('key'),
   companyOf: (id) => C.find((c) => c.id === id) ?? null, fitOf: (id) => ai?.fitOf(id) ?? null, postingOf: pastedPosting })));
-// Patterns in your own activity, and a next step when a search is stuck (#414): habits.ts, nudge.ts, choose.ts.
+// Patterns in your own activity, and a next step when a search is stuck (#414): insights.ts, nudge.ts, choose.ts.
 const drafts = () => store.get('kv', 'workspace').then((x) => x ?? {});
-const habitsStore = () => import('./habits-store.ts').then((m) => m.habits);
-const noteWork = (job: Job, kind: WorkKind) => { habitsStore().then((x) => x.note(tracker, job, kind)).catch((err) => console.warn('Suggestions:', err)); };
+const insightsStore = () => import('./insights-store.ts').then((m) => m.insights);
+const noteWork = (job: Job, kind: WorkKind) => { insightsStore().then((x) => x.note(tracker, job, kind)).catch((err) => console.warn('Suggestions:', err)); };
 const openRoles = () => { if (mobile) mobile.go('opportunities'); else goView('opportunities'); };
-const chooser = onDemand(() => Promise.all([import('./choose-ui.ts'), habitsStore()]).then(([m, habits]) => m.createChooser({ ai: ai!, places: (roles) => closeness.order(roles), tracker, docs, habits, drafts, hiddenHere: (id) => !!mine.hidden[id],
+const chooser = onDemand(() => Promise.all([import('./choose-ui.ts'), insightsStore()]).then(([m, insights]) => m.createChooser({ ai: ai!, places: (roles) => closeness.order(roles), tracker, docs, insights, drafts, hiddenHere: (id) => !!mine.hidden[id],
   companyName: (id) => C.find((c) => c.id === id)?.name ?? id, openWork: (job) => work.open(job), openCover: (job) => cover.open(job), openPrefs: () => prefs.open(), openRoles })));
 /** The part of Career that shows and sets what is noticed, once the page is there. */
-async function openHabits() {
+async function openInsights() {
   if (mobile) mobile.go('career'); else goView('profile');
   for (let i = 0; i < 50; i++) {
-    const el = (mobile ? mobile.root : document).querySelector<HTMLElement>('#cp-habits .hw-ctl');
+    const el = (mobile ? mobile.root : document).querySelector<HTMLElement>('#cp-insights .hw-ctl');
     if (el) { el.scrollIntoView({ block: 'start' }); el.focus({ preventScroll: true }); return; }
     await new Promise((r) => setTimeout(r, 100));
   }
@@ -770,9 +770,9 @@ async function openHabits() {
 let nudge: Nudge | null = null;
 /** After the page is up: nothing here is needed to show it. */
 async function startNudge() {
-  const [m, habits] = await Promise.all([import('./nudge.ts'), habitsStore()]);
-  nudge = m.createNudge({ habits, tracker, drafts, asking: () => !apps!.banner.hidden, covered: () => !!document.querySelector('dialog[open]') || !!mobile?.root.querySelector('.sheet.open'),
-    choose: () => chooser.open(), stand: (job) => chooser.open(job), work: (job) => work.open(job), saved: () => apps!.open('saved'), settings: openHabits, changed: () => focus!.look() });
+  const [m, insights] = await Promise.all([import('./nudge.ts'), insightsStore()]);
+  nudge = m.createNudge({ insights, tracker, drafts, asking: () => !apps!.banner.hidden, covered: () => !!document.querySelector('dialog[open]') || !!mobile?.root.querySelector('.sheet.open'),
+    choose: () => chooser.open(), stand: (job) => chooser.open(job), work: (job) => work.open(job), saved: () => apps!.open('saved'), settings: openInsights, changed: () => focus!.look() });
   nudge.init();
 }
 // Roles in order of how close they are to you, worked out here (#299).
@@ -795,7 +795,7 @@ views.ahead = () => [ahead.view()];
 /** Watchlist, Compare, Trends, Skills and the panel's evidence and consistency (intel.ts). */
 function startIntel(rerender: () => void) {
   intel = createIntel({ companies: () => C, pulse: () => P, mine, save, details, loadDetail, tracker, profile: () => ai?.profile, select: (id) => (mobile ? mobile.open(id) : select(id)), rerender,
-    careerView: (redraw) => Promise.all([import('./career-ui.ts'), import('./career.ts'), import('./disc-store.ts'), habitsStore()]).then(([m, { career }, { disc }, habits]) => m.createCareerView({ career, disc, habits, drafts, choose: () => chooser.open(), docs, tracker, getKey: claudeKey, addSpend: (usd) => addSpend(usd), openKey: () => ai!.openSettings('key'), postingOf: pastedPosting, rerender: redraw,
+    careerView: (redraw) => Promise.all([import('./career-ui.ts'), import('./career.ts'), import('./disc-store.ts'), insightsStore()]).then(([m, { career }, { disc }, insights]) => m.createCareerView({ career, disc, insights, drafts, choose: () => chooser.open(), docs, tracker, getKey: claudeKey, addSpend: (usd) => addSpend(usd), openKey: () => ai!.openSettings('key'), postingOf: pastedPosting, rerender: redraw,
       side: { companyName: (id) => C.find((c) => c.id === id)?.name ?? id, openApps: (tab) => apps!.open(tab), openRoles } })) });
   // A shared comparison link carries public company ids only (#159); it opens Compare.
   const q = new URLSearchParams(location.search);

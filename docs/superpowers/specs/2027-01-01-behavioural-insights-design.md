@@ -43,5 +43,5 @@ evidence. It lights up once, in order; not with reduced motion.
 
 ## Kept
 
-`kv 'habits'`: on/off, thresholds, when a résumé was worked on for which role (120 days), which suggestions were shown and how
+`kv 'insights'`: on/off, thresholds, when a résumé was worked on for which role (120 days), which suggestions were shown and how
 they ended. Everything else is read from the tracker. In backups; erased with the rest.

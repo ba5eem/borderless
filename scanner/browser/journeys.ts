@@ -2376,7 +2376,7 @@ journey('many roles read, none applied to: one suggestion, then one role with it
     await d.getByText(/will not be offered again/).waitFor({ state: 'detached' });
     await d.getByRole('button', { name: 'Mark applied' }).click();
     await d.getByText('Applied.', { exact: true }).waitFor();
-    const h = await kvOf(page, 'habits');
+    const h = await kvOf(page, 'insights');
     assert.deepEqual(h.shown.map((s: any) => [s.kind, s.end]), [['browse', 'acted']]);
     clean(problems);
   }
@@ -2403,19 +2403,19 @@ journey('a role opened on several days: where you stand; “Not now” holds aft
   await context.clock.setFixedTime(new Date('2026-12-18T11:05:00Z'));
   await page.reload();
   await page.locator('button.area', { hasText: 'Career' }).click();
-  const hw = page.locator('#cp-habits');
+  const hw = page.locator('#cp-insights');
   await hw.getByText('How far roles get').waitFor();
   assert.equal(await bar.isVisible(), false);
   const n = hw.getByRole('spinbutton', { name: /^I have read/ });
   await n.fill('999'); await n.press('Tab');
-  await until(async () => (await kvOf(page, 'habits')).set.browse.n === 50, 'a number out of range is moved into it');
+  await until(async () => (await kvOf(page, 'insights')).set.browse.n === 50, 'a number out of range is moved into it');
   await accessible(page, 'How you work');
   problems.errors.length = 0;
   await hw.getByRole('button', { name: 'Delete what was noticed' }).click();
   await hw.getByRole('button', { name: 'Yes, delete it' }).click();
   await hw.getByRole('button', { name: 'Turn all of this off' }).click();
   await hw.getByText(/Turned off. Nothing is noticed/).waitFor();
-  const h = await kvOf(page, 'habits');
+  const h = await kvOf(page, 'insights');
   assert.deepEqual([h.on, h.shown.length, h.set.browse.n], [false, 0, 50]);
   clean(problems);
 });
@@ -2423,7 +2423,7 @@ journey('a role opened on several days: where you stand; “Not now” holds aft
 journey('a résumé edited by hand counts as one session, and quiet mode says nothing (#414)', async () => {
   const doc = { id: 'd1', name: 'General', kind: 'resume', type: 'text/plain', size: 0, text: JORDAN_TEXT, textFrom: 'typed', addedAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z' };
   const work = [1, 2, 3].map((d) => ({ at: `2026-12-${17 - d}T10:00:00Z`, key: '1', kind: 'edit' }));
-  const { page, problems } = await app({ kv: { ...RETURNING, tracker: { jobs: { 1: ROLE(1, 'Backend Engineer', { savedAt: '2026-12-10T10:00:00Z' }) }, opens: [], browse: {} }, documents: { d1: doc }, habits: { work } } });
+  const { page, problems } = await app({ kv: { ...RETURNING, tracker: { jobs: { 1: ROLE(1, 'Backend Engineer', { savedAt: '2026-12-10T10:00:00Z' }) }, opens: [], browse: {} }, documents: { d1: doc }, insights: { work } } });
   await page.locator('button.area', { hasText: 'Opportunities' }).click();
   await page.getByRole('button', { name: 'Help me choose' }).click();
   const d = page.locator('dialog.choose'), ws = page.locator('dialog.workspace');
@@ -2431,7 +2431,7 @@ journey('a résumé edited by hand counts as one session, and quiet mode says no
   await d.getByRole('button', { name: 'Work on it' }).click();
   await ws.locator('textarea').first().fill(`${JORDAN_TEXT} More.`);
   await ws.getByRole('button', { name: 'Close' }).click();
-  await until(async () => (await kvOf(page, 'habits')).work.length === 4, 'the session is noted');
+  await until(async () => (await kvOf(page, 'insights')).work.length === 4, 'the session is noted');
   await d.getByRole('button', { name: 'Close' }).click();
   const bar = page.locator('.focus-banner.hint');
   await bar.getByText('You’ve worked on your résumé for Backend Engineer 4 times.').waitFor();

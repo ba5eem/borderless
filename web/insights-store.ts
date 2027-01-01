@@ -1,29 +1,29 @@
 // What is kept for the suggestions (#414), in this browser only: whether they are on, the numbers you set, when
-// you worked on a résumé for which role, and which suggestions were shown. The rules are in habits.ts.
+// you worked on a résumé for which role, and which suggestions were shown. The rules are in insights.ts.
 //
-//   kv 'habits' { on, set, work: [{ at, key, kind }], shown: [{ at, kind, key, end }], rest }
+//   kv 'insights' { on, set, work: [{ at, key, kind }], shown: [{ at, kind, key, end }], rest }
 //
 // Turned off, nothing more is written down.
 
 import * as store from './store.ts';
-import { PATTERNS, addWork, cleanHabits, clampN, noteEnd, noteShown } from './habits.ts';
+import { PATTERNS, addWork, cleanInsights, clampN, noteEnd, noteShown } from './insights.ts';
 import { jobKey } from './tracker.ts';
-import type { Habits, Pattern, PatternSetting, Signal, WorkKind } from './habits.ts';
+import type { Insights, Pattern, PatternSetting, Signal, WorkKind } from './insights.ts';
 import type { Tracker } from './tracker.ts';
 import type { Job } from './types.ts';
 
-export type HabitsStore = ReturnType<typeof createHabits>;
+export type InsightsStore = ReturnType<typeof createInsights>;
 /** Read again before each write, so that two tabs keep each other's. */
-export function createHabits() {
-  let H: Habits = cleanHabits(null), loaded: Promise<Habits> | null = null;
+export function createInsights() {
+  let H: Insights = cleanInsights(null), loaded: Promise<Insights> | null = null;
   const listeners = new Set<() => void>();
-  const reload = () => store.get('kv', 'habits').then((x) => (H = cleanHabits(x))).catch(() => H);
+  const reload = () => store.get('kv', 'insights').then((x) => (H = cleanInsights(x))).catch(() => H);
   const load = () => (loaded ??= reload());
   /** fn returns false when it changed nothing worth telling. */
-  async function write(fn: (h: Habits) => unknown) {
+  async function write(fn: (h: Insights) => unknown) {
     await load();
     let told = true;
-    await store.update('kv', 'habits', (x) => { const next = cleanHabits(x); told = fn(next) !== false; H = next; return next; });
+    await store.update('kv', 'insights', (x) => { const next = cleanInsights(x); told = fn(next) !== false; H = next; return next; });
     if (told) for (const f of listeners) f();
   }
   return {
@@ -44,9 +44,9 @@ export function createHabits() {
     set: (k: Pattern, patch: Partial<PatternSetting>) => write((h) => { h.set[k] = { on: patch.on ?? h.set[k].on, n: patch.n === undefined ? h.set[k].n : clampN(k, patch.n) }; delete h.rest[k]; }),
     /** Deletes what was noticed; the switches and numbers stay. */
     forget: () => write((h) => { h.work = []; h.shown = []; h.rest = {}; }),
-    defaults: () => write((h) => { const d = cleanHabits(null); for (const k of PATTERNS) h.set[k] = d.set[k]; h.rest = {}; }),
+    defaults: () => write((h) => { const d = cleanInsights(null); for (const k of PATTERNS) h.set[k] = d.set[k]; h.rest = {}; }),
     onChange: (fn: () => void) => { listeners.add(fn); return () => { listeners.delete(fn); }; },
   };
 }
 /** The one the page uses. */
-export const habits = createHabits();
+export const insights = createInsights();

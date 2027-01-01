@@ -4,14 +4,14 @@
 
 import { jobOfRole, optionsOf, rankOptions, reasonsFor, stageFor, stepsFor } from './choose.ts';
 import { h, fmtDay, safeUrl } from './dom.ts';
-import { usualKinds } from './habits.ts';
+import { usualKinds } from './insights.ts';
 import { applyControl, customizeResume, customizeTip } from './jobui.ts';
 import { markEl } from './marks.ts';
 import { agoText, jobKey } from './tracker.ts';
 import { matchSkills } from './workspace.ts';
 import type { Option, Posting, Step } from './choose.ts';
 import type { Documents } from './documents.ts';
-import type { HabitsStore } from './habits-store.ts';
+import type { InsightsStore } from './insights-store.ts';
 import type { Kid } from './dom.ts';
 import type { Tracker } from './tracker.ts';
 import type { AiLabel, Draft, Fit, Job, JobRecord, OpenRole, PostingDetail, Profile } from './types.ts';
@@ -22,7 +22,7 @@ export interface ChooserContext {
   places(roles: OpenRole[]): Map<number, { place: number }> | null;
   tracker: Tracker;
   docs: Pick<Documents, 'load' | 'sources' | 'generals' | 'open' | 'onChange'>;
-  habits: HabitsStore;
+  insights: InsightsStore;
   drafts(): Promise<Record<string, Draft>>;
   /** Roles you hid in Matches or Opportunities. */
   hiddenHere(id: number): boolean;
@@ -36,7 +36,7 @@ export interface ChooserContext {
 const AHEAD = 6;
 
 export function createChooser(ctx: ChooserContext) {
-  const { ai, tracker, docs, habits } = ctx;
+  const { ai, tracker, docs, insights } = ctx;
   const dialog = h('dialog', { class: 'settings choose', 'aria-label': 'Help me choose' });
   const postings = new Map<string, Posting | null>();
   interface Shown { list: Option[]; i: number; fixed: boolean; usual: boolean; gone: { title: string; key: string; was: JobRecord | null } | null; state: 'loading' | 'ready' | 'error' }
@@ -61,7 +61,7 @@ export function createChooser(ctx: ChooserContext) {
   const known = () => new Map([...postings].filter((x): x is [string, Posting] => !!x[1]));
   async function worked(): Promise<Set<string>> {
     const d = await ctx.drafts().catch(() => ({}));
-    return new Set([...habits.data.work.map((w) => w.key), ...Object.keys(d), ...tracker.data.opens.filter((o) => o.kind === 'resume' || o.kind === 'cover').map((o) => o.key)]);
+    return new Set([...insights.data.work.map((w) => w.key), ...Object.keys(d), ...tracker.data.opens.filter((o) => o.kind === 'resume' || o.kind === 'cover').map((o) => o.key)]);
   }
 
   /** job: where you stand on this one. Without it: the one to start with. */
@@ -72,7 +72,7 @@ export function createChooser(ctx: ChooserContext) {
     draw();
     if (!dialog.open) dialog.showModal();
     try {
-      const [done] = await Promise.all([worked(), docs.load(), habits.load()]);
+      const [done] = await Promise.all([worked(), docs.load(), insights.load()]);
       // The open roles load with the page; on a slow line you may be here first.
       for (let n = 0; !ai.data.open && !ai.data.error && n < 100 && still(); n++) await new Promise((r) => setTimeout(r, 200));
       if (!still()) return;
@@ -83,7 +83,7 @@ export function createChooser(ctx: ChooserContext) {
         C.list = [{ job: p ? { ...jobOfRole(p, ctx.companyName), ...job } : job, key, role: p, r, stage: stageFor(r, done), label: p ? label(p.id) : null, fit: p ? fitOf(p.id) : null, place: null }];
         await read(C.list[0]);
       } else {
-        const places = ctx.places(ai.data.candidates), usual = habits.data.on ? usualKinds(tracker.data) : {}, profile = ai.profile;
+        const places = ctx.places(ai.data.candidates), usual = insights.data.on ? usualKinds(tracker.data) : {}, profile = ai.profile;
         C.usual = Object.keys(usual).length > 0;
         C.list = rankOptions(optionsOf({ open: ai.data.open!, candidates: ai.data.candidates, T: tracker.data, profile, labelOf: label, fitOf, placeOf: (id) => places?.get(id)?.place ?? null, isHidden: (j) => tracker.isHidden(j) || ctx.hiddenHere(j.id!), companyName: ctx.companyName, worked: done }), { profile, usual });
         await read6(0);

@@ -1,8 +1,8 @@
 # Suggestions and "How you work" Implementation Plan
 
 **Goal:** Build #414 as in the spec. **Spec:** `docs/superpowers/specs/2027-01-01-behavioural-insights-design.md`.
-**Architecture:** pure rules (`web/habits.ts`), what is kept (`web/habits-store.ts`), the message in the Focus bar
-(`web/nudge.ts`), the chooser (`web/choose.ts` rules, `web/choose-ui.ts` popup), the Career part (`web/habits-ui.ts`).
+**Architecture:** pure rules (`web/insights.ts`), what is kept (`web/insights-store.ts`), the message in the Focus bar
+(`web/nudge.ts`), the chooser (`web/choose.ts` rules, `web/choose-ui.ts` popup), the Career part (`web/insights-ui.ts`).
 
 ## Global Constraints
 TypeScript only, no `any`; nothing leaves the browser; unknown is shown as unknown; works at 390 px and in every theme.
@@ -15,7 +15,7 @@ TypeScript only, no `any`; nothing leaves the browser; unknown is shown as unkno
 - A suggestion being read while the Focus clock redraws the bar: focus and the open "Why" stay. (4)
 
 ## Tasks
-- [x] 1. `signals`, `decide`, `cleanHabits`, `createHabits` (`note`, `shown`, `end`, `set`, `forget`); backup. Test: `scanner/test/habits.test.ts`
+- [x] 1. `signals`, `decide`, `cleanInsights`, `createInsights` (`note`, `shown`, `end`, `set`, `forget`); backup. Test: `scanner/test/insights.test.ts`
 - [x] 2. `workStyle`: rhythm, path, time to apply, finish rate, where it stops. Same test file
 - [x] 3. `rankOptions`, `reasonsFor`, `stepsFor`. Test: `scanner/test/choose.test.ts`
 - [x] 4. The message, popup and Career part, wired on desktop and phone. Test: browser journeys

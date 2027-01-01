@@ -2,17 +2,17 @@
 // shown, and how to stop it. The bar is Focus's own (focus.ts), so that there is never a second voice; quiet mode
 // and its other messages come first. The ticks are the real days, or roles, behind the words.
 
-import { LIMITS, decide } from './habits.ts';
+import { LIMITS, decide } from './insights.ts';
 import { h } from './dom.ts';
 import { dayPlus } from './applications.ts';
-import type { HabitsStore } from './habits-store.ts';
-import type { Pattern, Signal } from './habits.ts';
+import type { InsightsStore } from './insights-store.ts';
+import type { Pattern, Signal } from './insights.ts';
 import type { Kid } from './dom.ts';
 import type { Tracker } from './tracker.ts';
 import type { Draft, Job, JobRecord } from './types.ts';
 
 export interface NudgeContext {
-  habits: HabitsStore;
+  insights: InsightsStore;
   tracker: Tracker;
   drafts(): Promise<Record<string, Draft>>;
   /** “Did you apply?” is up: one question at a time. */
@@ -60,15 +60,15 @@ export const RULE: Record<Pattern, [before: string, after: string]> = {
 
 export type Nudge = ReturnType<typeof createNudge>;
 export function createNudge(ctx: NudgeContext) {
-  const { habits, tracker } = ctx;
+  const { insights, tracker } = ctx;
   let cur: { x: Signal; sig: string; el: HTMLElement } | null = null, onScreen = false, timer: ReturnType<typeof setTimeout> | null = null, run = 0;
   const drop = () => { cur = null; onScreen = false; ctx.changed(); };
   const fail = (err: unknown) => console.warn('Suggestions:', err);
 
   function draw(x: Signal): HTMLElement {
-    const W = wordsOf(x), first = !habits.data.shown.some((y) => y.end);
+    const W = wordsOf(x), first = !insights.data.shown.some((y) => y.end);
     /** Takes the suggestion up, and goes there. */
-    const go = (fn: () => unknown) => () => { habits.end(x, 'acted').catch(fail); drop(); fn(); };
+    const go = (fn: () => unknown) => () => { insights.end(x, 'acted').catch(fail); drop(); fn(); };
     const btn = (label: string, fn: () => unknown, on = false) => h('button', { class: `sg sm${on ? ' on' : ''}`, type: 'button', onclick: go(fn) }, label);
     const r = x.r, no = () => tracker.setDecision(x.key, 'decided');
     const saved = Object.values(tracker.data.jobs).filter((j) => j.savedAt && !j.appliedAt).length;
@@ -76,23 +76,23 @@ export function createNudge(ctx: NudgeContext) {
       : x.kind === 'revisit' ? [btn('See where you stand', () => ctx.stand(jobOf(r!)), true), btn('Work on it', () => ctx.work(jobOf(r!))), btn('Not for me', no)]
         : x.kind === 'edits' ? [btn('Compare with the posting', () => ctx.work(jobOf(r!)), true), btn('See what is left', () => ctx.stand(jobOf(r!)))]
           : [btn('Continue', () => ctx.work(jobOf(r!)), true), btn('Remind me tomorrow', () => tracker.setFollowUp(x.key, dayPlus(1))), btn('Not for me', no)];
-    const off = () => { habits.turn(false).catch(fail); drop(); };
+    const off = () => { insights.turn(false).catch(fail); drop(); };
     const why = h('div', { class: 'ng-why', id: 'ng-why', hidden: true }, h('p', null, W.why),
       h('p', null, 'It only says what was counted. You may be reading, comparing or thinking, and that is part of the work.'),
-      h('p', { class: 'ng-ctl' }, `Shown from ${habits.data.set[x.kind].n}${habits.data.set[x.kind].n === LIMITS[x.kind].n ? '' : ', as you set it'}. `, h('button', { class: 'lk', type: 'button', onclick: go(ctx.settings) }, 'Change what is noticed'), ' ', h('button', { class: 'lk', type: 'button', onclick: off }, 'Turn suggestions off')));
+      h('p', { class: 'ng-ctl' }, `Shown from ${insights.data.set[x.kind].n}${insights.data.set[x.kind].n === LIMITS[x.kind].n ? '' : ', as you set it'}. `, h('button', { class: 'lk', type: 'button', onclick: go(ctx.settings) }, 'Change what is noticed'), ' ', h('button', { class: 'lk', type: 'button', onclick: off }, 'Turn suggestions off')));
     const ask = h('button', { class: 'lk', type: 'button', 'aria-expanded': 'false', 'aria-controls': 'ng-why', onclick: () => { why.hidden = !why.hidden; ask.setAttribute('aria-expanded', String(!why.hidden)); } }, 'Why this?');
     return h('div', { class: `nudge n-${x.kind}` },
       h('div', { class: 'ng-main' }, traceEl(x, W.trace), h('p', { class: 'ng-t' }, h('strong', null, W.head), ' ', h('span', null, W.ask)),
-        h('div', { class: 'ng-a' }, acts, ask, h('button', { class: 'lk', type: 'button', onclick: () => { habits.end(x, 'later').catch(fail); drop(); } }, 'Not now'))),
+        h('div', { class: 'ng-a' }, acts, ask, h('button', { class: 'lk', type: 'button', onclick: () => { insights.end(x, 'later').catch(fail); drop(); } }, 'Not now'))),
       first ? h('p', { class: 'ng-first' }, 'New here: Borderless can notice when a search gets stuck and offer a next step. It looks only at what you do here, and nothing leaves this browser. ', h('button', { class: 'lk', type: 'button', onclick: off }, 'Turn off')) : null, why);
   }
 
   /** Looks again at what there is to say. */
   async function look() {
     const n = ++run;
-    const [, drafts] = await Promise.all([habits.reload(), ctx.drafts().catch(() => ({}))]);
+    const [, drafts] = await Promise.all([insights.reload(), ctx.drafts().catch(() => ({}))]);
     if (n !== run) return;
-    const x = decide(tracker.data, habits.data, drafts);
+    const x = decide(tracker.data, insights.data, drafts);
     // Also when nothing is new: what was in its way may be gone.
     if (!x) { if (cur) drop(); return; }
     const sig = JSON.stringify([x.kind, x.key, x.n, x.trace, x.r?.title, x.r?.companyName]);
@@ -107,12 +107,12 @@ export function createNudge(ctx: NudgeContext) {
   return {
     /** For the bar: the suggestion, or null. Counted as shown when the bar takes it. */
     el(): HTMLElement | null {
-      if (!cur || !habits.data.on || ctx.asking() || (ctx.covered() && !onScreen)) return null;
-      if (!onScreen) { onScreen = true; habits.shown(cur.x).catch(fail); }
+      if (!cur || !insights.data.on || ctx.asking() || (ctx.covered() && !onScreen)) return null;
+      if (!onScreen) { onScreen = true; insights.shown(cur.x).catch(fail); }
       return cur.el;
     },
     init() {
-      tracker.onChange(soon); habits.onChange(soon);
+      tracker.onChange(soon); insights.onChange(soon);
       setInterval(() => { if (document.visibilityState === 'visible') soon(); }, 60_000);
       soon();
     },

@@ -6,7 +6,7 @@ import { categoriesOf, CATEGORIES } from './categories.ts';
 import { whereReason, preferenceReasons } from './explain.ts';
 import { salaryText } from './facts.ts';
 import { eligibility, reachKind, textLabel, whereShows } from './filters.ts';
-import { undecided } from './habits.ts';
+import { undecided } from './insights.ts';
 import { matchSkills } from './workspace.ts';
 import { ageDays } from './jobui.ts';
 import type { AiLabel, Eligible, Fit, Job, JobFacts, JobRecord, OpenRole, Profile, TrackerData } from './types.ts';

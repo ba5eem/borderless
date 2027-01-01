@@ -1,6 +1,6 @@
 // Patterns in your own activity here (#414): reading without applying, coming back to one role, working on a
 // résumé again and again, an application started and left. Worked out in this browser from what the tracker
-// keeps (tracker.ts) and the times you worked on a résumé (habits-store.ts). A pattern is a reason to offer
+// keeps (tracker.ts) and the times you worked on a résumé (insights-store.ts). A pattern is a reason to offer
 // help, never a verdict: time alone, the mouse and a tab in the background count for nothing. Pure.
 
 import { CATEGORIES, categoriesOf } from './categories.ts';
@@ -15,7 +15,7 @@ export interface WorkMark { at: IsoTime; key: string; kind: WorkKind }
 /** A suggestion that was on screen, and how it ended: taken up, put off, or not answered. */
 export interface Shown { at: IsoTime; kind: Pattern; key: string; end?: 'acted' | 'later' }
 export interface PatternSetting { on: boolean; n: number }
-export interface Habits {
+export interface Insights {
   on: boolean;
   set: Record<Pattern, PatternSetting>;
   work: WorkMark[];
@@ -47,8 +47,8 @@ const isPattern = (v: unknown): v is Pattern => typeof v === 'string' && Object.
 export const clampN = (k: Pattern, n: unknown) => { const x = Math.round(Number(n)); return Number.isFinite(x) ? Math.min(LIMITS[k].max, Math.max(LIMITS[k].min, x)) : LIMITS[k].n; };
 
 /** What was saved, with anything damaged or too old left out. On until you turn it off. */
-export function cleanHabits(x: unknown, now = Date.now()): Habits {
-  const d = isObj(x) ? x : {}, set = {} as Habits['set'], rest: Habits['rest'] = {};
+export function cleanInsights(x: unknown, now = Date.now()): Insights {
+  const d = isObj(x) ? x : {}, set = {} as Insights['set'], rest: Insights['rest'] = {};
   for (const k of PATTERNS) {
     const s = isObj(d.set) && isObj(d.set[k]) ? d.set[k] : {}, r = isObj(d.rest) && isObj(d.rest[k]) ? d.rest[k] : null;
     set[k] = { on: s.on !== false, n: s.n === undefined ? LIMITS[k].n : clampN(k, s.n) };
@@ -61,7 +61,7 @@ export function cleanHabits(x: unknown, now = Date.now()): Habits {
 }
 
 /** Adds a mark, unless the same role was worked on less than a session ago: then that session goes on. Returns true if it is a new one. */
-export function addWork(H: Habits, key: string, kind: WorkKind, now = Date.now()): boolean {
+export function addWork(H: Insights, key: string, kind: WorkKind, now = Date.now()): boolean {
   const last = H.work.findLast((w) => w.key === key);
   if (last && now - Date.parse(last.at) < SESSION_MS) return false;
   H.work.push({ at: new Date(now).toISOString(), key, kind });
@@ -104,7 +104,7 @@ function workTimes(T: Tracked, work: WorkMark[], drafts: Drafts): Map<string, nu
 }
 
 /** Every pattern that shows now, the most particular first. */
-export function signals(T: Tracked, H: Pick<Habits, 'set' | 'work'>, drafts: Drafts = {}, now = Date.now()): Signal[] {
+export function signals(T: Tracked, H: Pick<Insights, 'set' | 'work'>, drafts: Drafts = {}, now = Date.now()): Signal[] {
   const out: Signal[] = [], jobs = T.jobs ?? {}, today = localDay(now), add = (s: Signal) => { if (H.set[s.kind].on) out.push(s); };
   const within = (at: string, days: number) => { const t = Date.parse(at); return t <= now + 60_000 && now - t < days * DAY; };
 
@@ -137,7 +137,7 @@ export function signals(T: Tracked, H: Pick<Habits, 'set' | 'work'>, drafts: Dra
 
 const same = (a: Pick<Signal, 'kind' | 'key'>, b: Pick<Signal, 'kind' | 'key'>) => a.kind === b.kind && a.key === b.key;
 /** The one suggestion to show now, or null. One already on screen today stays until it is answered. */
-export function decide(T: Tracked, H: Habits, drafts: Drafts = {}, now = Date.now()): Signal | null {
+export function decide(T: Tracked, H: Insights, drafts: Drafts = {}, now = Date.now()): Signal | null {
   if (!H.on) return null;
   const all = signals(T, H, drafts, now), today = H.shown.filter((s) => localDay(s.at) === localDay(now));
   const resting = (k: Pattern) => { const u = H.rest[k]?.until; return !!u && Date.parse(u) > now; };
@@ -147,13 +147,13 @@ export function decide(T: Tracked, H: Habits, drafts: Drafts = {}, now = Date.no
   return all.find((s) => !resting(s.kind) && !H.shown.some((x) => same(x, s) && now - Date.parse(x.at) < AGAIN[s.kind] * DAY)) ?? null;
 }
 /** Notes that it is on screen: once a day, however many tabs show it. */
-export function noteShown(H: Habits, s: Pick<Signal, 'kind' | 'key'>, now = Date.now()): boolean {
+export function noteShown(H: Insights, s: Pick<Signal, 'kind' | 'key'>, now = Date.now()): boolean {
   if (H.shown.some((x) => same(x, s) && localDay(x.at) === localDay(now))) return false;
   H.shown.push({ at: new Date(now).toISOString(), kind: s.kind, key: s.key });
   return true;
 }
 /** Notes how it ended. The second "Not now" in a row gives the pattern a rest. */
-export function noteEnd(H: Habits, s: Pick<Signal, 'kind' | 'key'>, end: 'acted' | 'later', now = Date.now()): void {
+export function noteEnd(H: Insights, s: Pick<Signal, 'kind' | 'key'>, end: 'acted' | 'later', now = Date.now()): void {
   const x = H.shown.findLast((y) => same(y, s));
   if (x?.end) return;
   if (x) x.end = end;
@@ -196,7 +196,7 @@ const median = (xs: number[]) => { const a = [...xs].sort((x, y) => x - y); retu
 const weekday = (d: Date) => (d.getDay() + 6) % 7;
 const grid = () => Array.from({ length: 7 }, () => Array<number>(BLOCKS).fill(0));
 
-export function workStyle(T: Tracked, H: Pick<Habits, 'work'>, drafts: Drafts = {}, now = Date.now()): WorkStyle {
+export function workStyle(T: Tracked, H: Pick<Insights, 'work'>, drafts: Drafts = {}, now = Date.now()): WorkStyle {
   const jobs = Object.values(T.jobs ?? {}), cells = grid(), sent = grid(), days = new Set<string>();
   let seconds = 0;
   for (const [k, s] of Object.entries(usageOf({ ...T }).hours)) {
