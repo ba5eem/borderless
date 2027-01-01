@@ -9,7 +9,7 @@ import { createDocuments } from '../../web/documents.ts';
 import { createTracker } from '../../web/tracker.ts';
 import { limitOf } from '../../web/avoid.ts';
 import { mergeKv } from '../../web/backup.ts';
-import { createKeeper, onTrouble, retryNow, trouble } from '../../web/keeper.ts';
+import { createKeeper, keep, onTrouble, retryNow, trouble } from '../../web/keeper.ts';
 
 const kv = () => data.get('kv') ?? new Map();
 // Enough of a page for the dialog and the tracker's activity clock.
@@ -113,6 +113,26 @@ test('a failed write is told, kept and tried again until it worked (#459)', asyn
   await until(() => kv().get('tracker').jobs[99]?.appliedAt); // by itself
   await until(() => trouble() === null);
   assert.deepEqual([seen[0], seen.at(-1)], ['write', null]);
+});
+
+test('what has no keeper of its own is told and tried again too, in order, and each change counts once (#459)', async () => {
+  const mend = breakStore('readwrite', Infinity);
+  const list: string[] = [];
+  const add = (x: string) => keep('notes', () => store.update('kv', 'notes' as 'focus', ((was: string[] | undefined) => [...(was ?? []), x]) as any));
+  await Promise.all([add('a'), add('b'), keep('focus', () => store.put('kv', 'focus', { n: 1 } as any), { whole: true }), keep('focus', () => store.put('kv', 'focus', { n: 2 } as any), { whole: true })]);
+  assert.equal(trouble(), 'write');
+  mend();
+  await add('c');
+  await retryNow();
+  assert.deepEqual(kv().get('notes'), ['a', 'b', 'c']);
+  assert.deepEqual(kv().get('focus'), { n: 2 });
+  assert.equal(trouble(), null);
+  // A change that is itself wrong is dropped: it must not hold up the next ones.
+  const log = console.error; console.error = (e) => { list.push(String((e as Error).name)); };
+  try { await keep('notes', () => store.update('kv', 'notes' as 'focus', () => { throw new Error('wrong'); })); await add('d'); } finally { console.error = log; }
+  assert.deepEqual(list, ['ChangeError']);
+  assert.deepEqual(kv().get('notes'), ['a', 'b', 'c', 'd']);
+  assert.equal(trouble(), null);
 });
 
 test('no store at all: the page goes on, and is told only when something would be kept (#459)', async () => {

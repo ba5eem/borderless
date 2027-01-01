@@ -8,6 +8,7 @@
 // Read again before each write, so that two tabs keep each other's. It is part of a backup file.
 
 import * as store from '../store.ts';
+import { keep } from '../keeper.ts';
 import { cleanData, cleanDetails, qKey } from './details.ts';
 import type { Details, LogEntry, Prepared, QuickApplyData } from './types.ts';
 
@@ -34,7 +35,7 @@ export function createApplyStore() {
   const listeners = new Set<() => void>(), now = () => new Date().toISOString();
   const load = () => (loaded ??= store.get('kv', 'quickApply').then((x) => (D = cleanData(x))).catch(() => D));
   function write(fn: (d: QuickApplyData) => void): Promise<void> {
-    return load().then(() => store.update('kv', 'quickApply', (x) => { D = cleanData(x); fn(D); D.prepared = pruned(D.prepared); return D; })).then(() => { for (const f of listeners) f(); });
+    return load().then(() => keep('quickApply', () => store.update('kv', 'quickApply', (x) => { D = cleanData(x); fn(D); D.prepared = pruned(D.prepared); return D; }).then(() => queueMicrotask(() => { for (const f of listeners) f(); }))));
   }
   return {
     load,

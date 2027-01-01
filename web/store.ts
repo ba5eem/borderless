@@ -187,14 +187,21 @@ export async function putIfAbsent<S extends StoreName, K extends Key<S>>(store: 
  * Changes one value in place: fn gets what is stored now, whichever tab wrote it, and returns what
  * to store. also: other entries of the same store to write or delete with it, all or nothing (#381).
  */
-export const update = <S extends StoreName, K extends Key<S>>(store: S, key: K, fn: (was: Value<S, K> | undefined) => Value<S, K>, also: { put?: [Key<S>, Value<S, Key<S>>][]; del?: Key<S>[] } = {}) => write([store], (tx) => {
-  const os = tx.objectStore(store), r = os.get(key as string);
-  r.onsuccess = () => {
-    os.put(fn(r.result), key as string);
-    for (const [k, v] of also.put ?? []) os.put(v, k as string);
-    for (const k of also.del ?? []) os.delete(k as string);
-  };
-});
+export const update = <S extends StoreName, K extends Key<S>>(store: S, key: K, fn: (was: Value<S, K> | undefined) => Value<S, K>, also: { put?: [Key<S>, Value<S, Key<S>>][]; del?: Key<S>[] } = {}) => {
+  let bad: { err: unknown } | null = null;
+  return write([store], (tx) => {
+    const os = tx.objectStore(store), r = os.get(key as string);
+    r.onsuccess = () => {
+      let next: Value<S, K>;
+      try { next = fn(r.result); } catch (err) { bad = { err }; tx.abort(); return; }
+      os.put(next, key as string);
+      for (const [k, v] of also.put ?? []) os.put(v, k as string);
+      for (const k of also.del ?? []) os.delete(k as string);
+    };
+  }).catch((err) => { throw bad ? Object.assign(new Error((bad.err as Error).message, { cause: bad.err }), { name: 'ChangeError' }) : err; });
+};
+/** The function given to update() failed, not the store. */
+export const isBadChange = (err: unknown) => (err as Error | undefined)?.name === 'ChangeError';
 
 /** Deletes the files no document names any more, which a failed write could leave before #381. */
 export const pruneFiles = () => write(['kv'], (tx) => {

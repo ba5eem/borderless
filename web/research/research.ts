@@ -21,6 +21,7 @@
 
 import { h, usd, fmtDay, num } from '../dom.ts';
 import * as store from '../store.ts';
+import { keep } from '../keeper.ts';
 import * as vault from '../vault.ts';
 import { canSeal, device, newId, tab } from '../browser-safe.ts';
 import { makeClient, describeError, HAIKU, SONNET, OPUS, cost, jsonOut } from '../claude.ts';
@@ -391,7 +392,10 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
       await store.update('kv', KEY, (was) => { next = readSettings(was); fn(next); return next; });
       R = next;
       tell();
-    } catch { fn(R); /* nothing is kept in this browser: for this tab then */ }
+    } catch {
+      fn(R); // for this tab at once, and tried again for what is stored
+      await keep(KEY, () => store.update('kv', KEY, (was) => { const next = readSettings(was); fn(next); return next; }));
+    }
   }
   const set = (patch: Partial<ResearchSettings>) => change((r) => { Object.assign(r, patch); });
   /** What every tab shares, as it is stored now. Where nothing can be read, this tab's own copy stays. */
@@ -406,7 +410,7 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
   async function saveToken(id: string) {
     const mine = tokens[id];
     const put = (all: KvSchema['researchTokens']) => { if (mine) all[id] = mine; else delete all[id]; return all; };
-    await store.update('kv', TOKENS, (was) => put({ ...was })).catch(() => {});
+    await keep(TOKENS, () => store.update('kv', TOKENS, (was) => put({ ...was })));
     put(tokens); tell();
   }
 
@@ -570,7 +574,7 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
       }
       const last = new Date().toISOString();
       note = summary(totals) + (cancel ? ' Stopped before the remaining providers; they were not contacted or charged a run.' : '');
-      await Promise.all([set({ last, lastResult: totals }), store.update('kv', SEEN_KEY, (was) => [...new Map([...readSeen(was), ...seen])].slice(-SEEN_MAX)).catch(() => {})]);
+      await Promise.all([set({ last, lastResult: totals }), keep(SEEN_KEY, () => store.update('kv', SEEN_KEY, (was) => [...new Map([...readSeen(was), ...seen])].slice(-SEEN_MAX)))]);
     } catch (err) {
       note = redact((err as StatusError).status ? (err as Error).message : (await describeError(err)).text, [key]);
     } finally {

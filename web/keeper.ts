@@ -93,3 +93,40 @@ export function createKeeper<K extends keyof KvSchema>(key: K, { take, value, st
     unread() { ready = false; failed(null, 'read'); },
   };
 }
+
+/** What is still to be written for each key, oldest first, and when it is tried again. */
+const queues = new Map<string, { todo: (() => Promise<unknown>)[]; busy: Promise<void> | null; timer: ReturnType<typeof setTimeout> | null; tries: number }>();
+/**
+ * A write for what is kept outside a keeper (chats, habits, layout, Quick apply, ...): when it fails the page says so
+ * and it is tried again, before later ones for the same key (#459). Settles after the first try and never rejects.
+ * `whole`: it writes all of the value, so it replaces the ones before it. Otherwise it is a change made with
+ * store.update to what is stored then, and each one counts.
+ */
+export function keep(key: string, write: () => Promise<unknown>, { whole = false, waits = WAITS } = {}): Promise<void> {
+  let q = queues.get(key)!;
+  const first = !q;
+  if (first) queues.set(key, q = { todo: [], busy: null, timer: null, tries: 0 });
+  if (typeof indexedDB === 'undefined') { mark(key, 'none'); return Promise.resolve(); }
+  const run = (): Promise<void> => (q.busy ??= (async () => {
+    clearTimeout(q.timer!); q.timer = null;
+    while (q.todo.length) {
+      const next = q.todo[0];
+      try { await next(); } catch (err) {
+        // Erased or restored in another tab: this one is about to reload, and its changes must not go back.
+        if (store.isReset(err)) { q.todo = []; return; }
+        // The change itself is wrong, not the store: trying again would hold up the others for ever.
+        if (store.isBadChange(err)) { console.error(err); q.todo.shift(); continue; }
+        q.timer = later(run, waits[Math.min(q.tries++, waits.length - 1)]);
+        mark(key, 'write');
+        return;
+      }
+      const at = q.todo.indexOf(next);
+      if (at >= 0) q.todo.splice(at, 1); // a newer whole value may have replaced it meanwhile
+    }
+    q.tries = 0;
+    mark(key, null);
+  })().finally(() => { q.busy = null; }));
+  if (first) retries.add(() => (q.todo.length ? run() : undefined));
+  if (whole) q.todo = [write]; else q.todo.push(write);
+  return q.busy ? q.busy.then(() => (q.todo.includes(write) && !q.timer ? run() : undefined)) : run();
+}

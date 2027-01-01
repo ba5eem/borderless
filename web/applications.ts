@@ -17,6 +17,7 @@
 
 import { ext, h, safeUrl, fmtDay } from './dom.ts';
 import * as store from './store.ts';
+import { keep } from './keeper.ts';
 import { MANUAL, DECISIONS, eventLabel, outcomePick, outcomeText, agoText, durText, localDay, eventsOf, currentOutcome, sameRoles, hiddenByYou } from './tracker.ts';
 import { jobActions, outcomeOptions } from './jobui.ts';
 import { loadUntracked, notOpen, untrackedSince } from './links.ts';
@@ -149,7 +150,7 @@ export function createApplications({ tracker, companyName = (id) => id, selectCo
   const dialog = h('dialog', { class: 'settings apps-dlg', 'aria-label': 'Applications' });
   const button = h('button', { class: 'sg sm apps-btn', type: 'button', title: 'Roles you saved, are preparing, applied to, and need to follow up on (this browser only)', onclick: () => open() }, '▦ Applications');
   const banner = h('div', { class: 'focus-banner apps-banner', role: 'status', 'aria-live': 'polite', hidden: true });
-  const saveA = () => store.put('kv', 'applications', A).catch(() => {});
+  const saveA = () => keep('applications', () => store.put('kv', 'applications', A), { whole: true });
 
   // ---------- Quick apply (#415): loaded the first time its tab is shown ----------
   const quickEl = h('div', { class: 'qa-host' }, h('p', { class: 'mut apps-empty' }, 'Loading…'));

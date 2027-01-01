@@ -21,6 +21,7 @@ import { createHabits, ownDue } from './breaks.ts';
 import { countsOf, MAX_GOAL } from './goals.ts';
 import { h } from './dom.ts';
 import * as store from './store.ts';
+import { keep } from './keeper.ts';
 import { localDay } from './tracker.ts';
 import type { BreaksUI } from './breaks-ui.ts';
 import type { Goals } from './goals.ts';
@@ -162,7 +163,7 @@ export function createFocus({ tracker, motive = null, play = null, busy = () => 
   button.addEventListener('click', () => { host = null; render(); dialog.showModal(); });
   /** The habits part of the dialog: kept when Save draws the rest again, so what is half typed there stays. */
   let host: HTMLElement | null = null;
-  const save = () => store.put('kv', 'focus', F).catch(() => {});
+  const save = () => keep('focus', () => store.put('kv', 'focus', F), { whole: true });
 
   const browse = () => tracker.data.browse;
   const activeToday = () => browse()[localDay()] ?? 0;

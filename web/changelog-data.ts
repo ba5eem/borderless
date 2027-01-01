@@ -8,6 +8,24 @@ export type Kind = keyof typeof KINDS;
 export interface Release { version: string; date: string; title: string; items: [kind: Kind, text: string][] }
 
 export const CHANGES: Release[] = [
+  { version: '1.18.1', date: '2027-01-01', title: 'Fifty fixes', items: [
+    ['fixed', 'Where you can work: US states, Canadian provinces and cities count as their country everywhere, so a job in Austin is no longer “Not open to you” when you live in the US. A place Borderless does not know is a maybe, not a no.'],
+    ['fixed', 'Quick apply: a question that only mentions LinkedIn, GitHub, a website, salary or a start date is no longer answered with your link, pay or notice. A wrong link saved that way is shown for you to correct.'],
+    ['fixed', 'Quick apply: a box you empty stays empty for that application, with a way to put it back. Suggestions about your right to work are never reversed, and editing your résumé or letter after you approved asks for your approval again.'],
+    ['fixed', 'If your browser cannot save or read your data, Borderless says so, keeps trying, and never writes over what it could not read. Searches saved in two open tabs are all kept.'],
+    ['better', 'Customize résumé: a skill counts as yours only as a whole word, and the headline, summary and bullets are checked too. In Word résumés, the name and contact details in the page header are read.'],
+    ['better', 'Opportunities: saving a role is much faster, the search keeps every letter you type, and Mark applied shows at once.'],
+    ['fixed', 'Salaries: funding and budgets are no longer taken for pay, “CAD $120,000” is Canadian dollars, and day rates show. Product Manager, Staff Nurse, Chief of Staff and similar titles are no longer hidden as too senior.'],
+    ['fixed', 'Applications: ones you add with a general careers link are no longer merged into one. CSV import reads statuses such as “Not hired” correctly and shows how it read each one, so you can correct it.'],
+    ['better', 'A saved role whose job board is no longer read now says so, with the day it was last seen. Borderless looks this up in your browser: the server is not told which roles you saved.'],
+    ['fixed', 'Job boards: a maintenance page, a list cut short or a short outage around midnight no longer closes roles, and Workday roles with several locations are no longer shown as on-site.'],
+    ['fixed', 'New jobs never opens while you type, and says so when it could not check.'],
+    ['better', 'Keyboard and screen readers: the focus stays where you were when the page refreshes, and settings and company profiles on a phone hold it and give it back. The Paper theme is easier to read.'],
+    ['fixed', 'Automatic searches on other job boards share one daily limit, schedule and off switch across your open tabs.'],
+    ['fixed', 'Five employers that were listed twice (Bird, Recharge, CARTO, FileCloud, Xapo Bank) are listed once, and what you saved under either entry is kept. The employer Constructor is back.'],
+    ['fixed', 'Hands-free keeps an answer dictated in several phrases. An AI answer cut short no longer breaks the questions after it. Dates show the day it was where you are.'],
+    ['better', 'Behind the scenes: longer sign-in codes for the owner that nobody can cancel by guessing, a safe way to restore a backup, and a warning when backups stop.'],
+  ] },
   { version: '1.18.0', date: '2027-01-01', title: 'Roles first, and hands-free', items: [
     ['better', 'A company’s panel now starts with its open roles, and says how many there are. Everything below is one line with what matters most, and opens with a click. The same on a phone.'],
     ['better', 'Worldwide only or Anywhere is now above the roles it changes.'],

@@ -2,6 +2,7 @@
 // each write, so that two tabs keep each other's.
 
 import * as store from '../store.ts';
+import { keep } from '../keeper.ts';
 import { cleanChats, emptyChats, pruned, MAX_MSGS } from './talks.ts';
 import type { Chats, Msg, Talk } from './talks.ts';
 import type { Job } from '../types.ts';
@@ -14,7 +15,7 @@ export function createTalks() {
   /** Done to what is shown at once, and to what is stored when its turn comes. */
   function write(fn: (c: Chats) => void): void {
     fn(D);
-    last = last.then(load).then(() => store.update('kv', 'chats', (x) => { const c = cleanChats(x); fn(c); return pruned(c); })).catch(() => {});
+    last = last.then(load).then(() => keep('chats', () => store.update('kv', 'chats', (x) => { const c = cleanChats(x); fn(c); return pruned(c); })));
   }
   const talk = (c: Chats, key: string, job: Job | null): Talk => (c.talks[key] ??= { key, job, at: now(), msgs: [], asks: [] });
   // Only what is needed to list and open the job again.

@@ -10,6 +10,7 @@
 
 import { h, fmtDay, num } from './dom.ts';
 import * as store from './store.ts';
+import { keep } from './keeper.ts';
 import { repeat } from './build.ts';
 import { keepFocus } from './keepfocus.ts';
 import { sourceInfo } from './sources.ts';
@@ -111,7 +112,7 @@ export function createNewJobs({ busy = () => false, typing = () => false, compan
     for (const p of list) by.set(keyOf(p), { ...p, seenAt: p.seenAt ?? new Date().toISOString() });
     // Research results also go when their provider's retention runs out (expiresAt).
     N.recent = [...by.values()].filter((p) => Date.parse(p.seenAt!) >= cutoff && !(p.expiresAt && Date.parse(p.expiresAt) < Date.now())).sort((a, b) => b.seenAt!.localeCompare(a.seenAt!)).slice(0, RECENT_MAX);
-    await store.put('kv', RECENT_KEY, N.recent).catch(() => {});
+    await keep(RECENT_KEY, () => store.put('kv', RECENT_KEY, N.recent), { whole: true });
   }
 
   /** Research results go when their provider's retention runs out, from storage too (#120). */
@@ -124,12 +125,12 @@ export function createNewJobs({ busy = () => false, typing = () => false, compan
     N.recent = r; N.extra = x;
     renderButton();
     if (dialog.open) render();
-    await store.put('kv', RECENT_KEY, N.recent).catch(() => {});
+    await keep(RECENT_KEY, () => store.put('kv', RECENT_KEY, N.recent), { whole: true });
   }
 
   async function saveMark(mark: number) {
     N.mark = mark;
-    await store.put('kv', KEY, mark).catch(() => {});
+    await keep(KEY, () => store.put('kv', KEY, mark), { whole: true });
   }
 
   /** Done or Escape: the loaded batch is reviewed; anything not loaded yet stays unread. */
