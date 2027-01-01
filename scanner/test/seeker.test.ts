@@ -98,3 +98,8 @@ test('level and urgency: which titles stay', () => {
   assert.equal(passesCodeFilter({ title: 'Junior Engineer', location: 'Remote' }, p), false);
   assert.equal(passesCodeFilter({ title: 'Senior Engineer', location: 'Remote' }, p), true);
 });
+
+test('someone at mid level keeps the ordinary jobs outside engineering (#466)', () => {
+  for (const level of ['mid', 'senior'] as const) for (const title of ['Customer Success Manager', 'Product Manager', 'Account Manager', 'Assistant Manager', 'Staff Accountant', 'Staff Nurse', 'Lead Generation Specialist', 'Executive Assistant to the CEO', 'Chief of Staff', 'Associate General Counsel']) assert.equal(unsuited(title, { level }), null, `${title} for ${level}`);
+  for (const title of ['Engineering Manager', 'Staff Engineer', 'Lead Developer', 'Director of Finance']) assert.equal(unsuited(title, { level: 'mid' }), 'level', title);
+});

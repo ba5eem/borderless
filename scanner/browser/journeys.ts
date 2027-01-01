@@ -2510,6 +2510,71 @@ journey('the first company is chosen from your own stack; a store that never ans
   assert.ok(await slow.page.locator('button.rn').count() > 5);
 });
 
+journey('a store that fails is told and tried again, and never written over unread (#459, #460)', async () => {
+  const { page, problems } = await app({ kv: { ...RETURNING, profile: { about: 'Support lead', where: { mode: 'anywhere' } }, mine: { watch: { firworks: true }, notes: { firworks: 'Ask about the team' } } } });
+  // While `broken` names a kind of transaction, the browser refuses it.
+  await page.addInitScript(() => {
+    const real = IDBDatabase.prototype.transaction, w = window as unknown as { broken: string };
+    w.broken = sessionStorage.getItem('broken') ?? '';
+    IDBDatabase.prototype.transaction = function (this: IDBDatabase, names: string | string[], mode: IDBTransactionMode = 'readonly') {
+      if (w.broken === mode) throw new DOMException('disk trouble', 'UnknownError');
+      return real.call(this, names, mode);
+    } as typeof real;
+  });
+  const broken = (mode: string) => page.evaluate((m) => { (window as unknown as { broken: string }).broken = m; sessionStorage.setItem('broken', m); }, mode);
+  await page.reload();
+  await pick(page, 'Northwind Remote');
+  await broken('readwrite');
+  await watchBtn(page).click();
+  const notice = page.getByRole('alert');
+  await notice.getByText('not saved yet').waitFor();
+  await broken('');
+  await notice.getByRole('button', { name: 'Try again' }).click();
+  await notice.waitFor({ state: 'detached' });
+  assert.deepEqual(Object.keys((await kvOf(page, 'mine')).watch).sort(), ['firworks', 'northwind']);
+
+  // Nothing can be read when the page opens: what you do then is added to what is there.
+  await broken('readonly');
+  await page.reload();
+  await notice.getByText('could not read').waitFor();
+  await pick(page, 'Globex Anywhere');
+  await watchBtn(page).click();
+  await broken('');
+  await notice.getByRole('button', { name: 'Try again' }).click();
+  await notice.waitFor({ state: 'detached' });
+  const mine = await until(async () => { const m = await kvOf(page, 'mine'); return m.watch?.globex && m; }, 'the late change is stored');
+  assert.deepEqual(Object.keys(mine.watch).sort(), ['firworks', 'globex', 'northwind']);
+  assert.equal(mine.notes.firworks, 'Ask about the team');
+  assert.equal((await kvOf(page, 'profile')).about, 'Support lead');
+  await pick(page, 'Northwind Remote');
+  assert.equal(await watchBtn(page).innerText(), '★ Watching', 'drawn again with what was read late');
+  clean(problems, { errors: [/disk trouble/] });
+});
+
+journey('searches saved in two open tabs are all kept, and shown in both (#461)', async () => {
+  const { page, context, problems } = await app({ kv: RETURNING });
+  const two = await context.newPage();
+  await two.goto(page.url());
+  const save = async (p: Page, name: string) => {
+    await p.getByRole('button', { name: /Searches/ }).first().click();
+    const d = p.getByRole('dialog', { name: 'Saved searches' });
+    await d.locator('#ss-name').fill(name);
+    await d.getByRole('button', { name: 'Save', exact: true }).click();
+    await d.getByText(`Saved “${name}”.`).waitFor();
+    return d;
+  };
+  for (const p of [page, two]) await p.locator('button.rn').first().waitFor();
+  const a = await save(page, 'From tab A'), b = await save(two, 'From tab B');
+  for (const d of [a, b]) for (const name of ['From tab A', 'From tab B']) await d.getByRole('button', { name, exact: true }).waitFor();
+  const names = async () => Object.values(await kvOf(page, 'savedSearches') as Record<string, { name: string }>).map((s) => s.name).sort();
+  assert.deepEqual(await names(), ['From tab A', 'From tab B']);
+  page.on('dialog', (d) => d.accept());
+  await a.getByRole('button', { name: 'Delete search From tab B' }).click();
+  await b.getByRole('button', { name: 'From tab B', exact: true }).waitFor({ state: 'detached' });
+  assert.deepEqual(await names(), ['From tab A']);
+  clean(problems);
+});
+
 journey('phone: look ahead, résumés and preferences work and fit (#255, #262, #267)', async () => {
   const { page, problems } = await app({ kv: RETURNING, width: 390, height: 844 });
   const fits = async (what: string) => assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0, `no sideways scroll: ${what}`);
@@ -3084,6 +3149,13 @@ journey('application insights: rejections alone say something, each line says wh
   await d.getByLabel('The CSV file').setInputFiles(file);
   await d.getByText('2 applications to add.').waitFor();
   assert.match(await d.innerText(), /1 already here: left as they are\.[\s\S]*Not used: Salary\.[\s\S]*Line 4, Initech: The day applied “whenever” could not be read: kept as not known\. The status “Hmm” was not understood: kept as waiting\./);
+  // Each status is shown with how it is read, and yours to correct (#464).
+  const hmm = () => d.getByLabel(/“Hmm” 1 row/);
+  assert.equal(await d.getByLabel(/“Phone screen”/).inputValue(), 'interview');
+  await hmm().selectOption('offer');
+  await d.locator('tr', { hasText: 'Initech' }).getByText('Offer').waitFor();
+  assert.doesNotMatch(await d.innerText(), /was not understood/);
+  await hmm().selectOption('');
   await d.getByRole('button', { name: 'Add 2 applications' }).click();
   await page.locator('.apps-list li', { hasText: 'Staff Engineer' }).getByText('Interview').first().waitFor();
   assert.match(await page.locator('.apps-list li', { hasText: 'Initech' }).innerText(), /Applied, date unknown · Waiting/);

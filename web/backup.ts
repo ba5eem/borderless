@@ -147,7 +147,7 @@ export function validateBackup(data: unknown): BackupCheck {
 }
 
 /** The larger of each count two records hold: both may cover the same days, so they are not added up. */
-const maxEach = (a: unknown, b: unknown) => { const o: Record<string, number> = { ...(isObj(a) ? a : {}) }; for (const [k, x] of Object.entries(isObj(b) ? b : {})) o[k] = Math.max(o[k] ?? 0, Number(x) || 0); return o; };
+const maxEach = (a: unknown, b: unknown) => { const o: Record<string, number> = { ...(isObj(a) ? a : {}) }; for (const [k, x] of Object.entries(isObj(b) ? b : {})) o[k] = Math.max(Object.hasOwn(o, k) ? o[k] : 0, Number(x) || 0); return o; };
 
 /** How the app was used (tracker.ts usageOf), from both sides. Merging one file twice changes nothing. */
 export function mergeUsage(a: unknown, b: unknown): Usage | null {
@@ -158,9 +158,10 @@ export function mergeUsage(a: unknown, b: unknown): Usage | null {
     const last = sessions.at(-1);
     if (last && s.s <= last.e) last.e = Math.max(last.e, s.e); else sessions.push({ ...s });
   }
+  // An employer's id can be a word every plain object knows, such as "constructor" (#471).
   const cos: Usage['cos'] = { ...(isObj(a.cos) ? a.cos : {}) };
   for (const [id, c] of Object.entries(isObj(b.cos) ? b.cos : {})) {
-    const have = cos[id];
+    const have = Object.hasOwn(cos, id) ? cos[id] : null;
     cos[id] = have ? { ...have, n: Math.max(have.n ?? 0, c?.n ?? 0), at: [have.at, c?.at].filter(Boolean).sort().at(-1) ?? null } : c;
   }
   const x = isObj(a.search) ? a.search : {}, y = isObj(b.search) ? b.search : {};
@@ -183,7 +184,7 @@ export function mergeKv(local: Obj | null | undefined, incoming: Obj | null | un
     const cur = local?.[k];
     if (cur === undefined || cur === null) { out[k] = k === 'llm' ? withoutKeys(v) : v; continue; }
     if (k === 'tracker' && isObj(cur) && isObj(v)) {
-      const jobs = { ...(cur.jobs ?? {}) };
+      const jobs = Object.assign(Object.create(null), cur.jobs ?? {});
       let c = 0;
       for (const [jk, r] of Object.entries(v.jobs ?? {})) { if (jobs[jk] && JSON.stringify(jobs[jk]) !== JSON.stringify(r)) c++; jobs[jk] = jobs[jk] ? pick(jobs[jk], r) : r; }
       const browse: TrackerData['browse'] = { ...(cur.browse ?? {}) };
@@ -203,7 +204,7 @@ export function mergeKv(local: Obj | null | undefined, incoming: Obj | null | un
       for (const f of ['watch', 'notes', 'hidden', 'applied']) {
         const a = isObj(cur[f]) ? cur[f] : {}, b = isObj(v[f]) ? v[f] : {};
         let c = 0;
-        for (const key of Object.keys(b)) if (key in a && JSON.stringify(a[key]) !== JSON.stringify(b[key])) c++;
+        for (const key of Object.keys(b)) if (Object.hasOwn(a, key) && JSON.stringify(a[key]) !== JSON.stringify(b[key])) c++;
         m[f] = prefer === 'local' ? { ...b, ...a } : { ...a, ...b };
         if (c) conflicts[f] = (conflicts[f] ?? 0) + c;
       }
@@ -217,7 +218,7 @@ export function mergeKv(local: Obj | null | undefined, incoming: Obj | null | un
       let c = 0;
       for (const f of ['skills', 'facts']) {
         const a = isObj(cur[f]) ? cur[f] : {}, b = isObj(v[f]) ? v[f] : {};
-        c += Object.keys(b).filter((x) => x in a && JSON.stringify(a[x]) !== JSON.stringify(b[x])).length;
+        c += Object.keys(b).filter((x) => Object.hasOwn(a, x) && JSON.stringify(a[x]) !== JSON.stringify(b[x])).length;
         out[k][f] = prefer === 'local' ? { ...b, ...a } : { ...a, ...b };
       }
       if (c) conflicts.career = c;
@@ -229,7 +230,7 @@ export function mergeKv(local: Obj | null | undefined, incoming: Obj | null | un
       let c = 0;
       for (const f of ['details', 'answers', 'prepared', 'out']) {
         const a = isObj(cur[f]) ? cur[f] : {}, b = isObj(v[f]) ? v[f] : {};
-        if (f !== 'out') c += Object.keys(b).filter((x) => x in a && JSON.stringify(a[x]) !== JSON.stringify(b[x])).length;
+        if (f !== 'out') c += Object.keys(b).filter((x) => Object.hasOwn(a, x) && JSON.stringify(a[x]) !== JSON.stringify(b[x])).length;
         out[k][f] = prefer === 'local' ? { ...b, ...a } : { ...a, ...b };
       }
       if (c) conflicts.quickApply = c;
@@ -237,7 +238,7 @@ export function mergeKv(local: Obj | null | undefined, incoming: Obj | null | un
     }
     // Conversations (chat/talks.ts, #418), job by job.
     if (k === 'chats' && isObj(cur) && isObj(v)) {
-      const a = isObj(cur.talks) ? cur.talks : {}, c = Object.keys(isObj(v.talks) ? v.talks : {}).filter((x) => x in a && JSON.stringify(a[x]) !== JSON.stringify(v.talks[x])).length;
+      const a = isObj(cur.talks) ? cur.talks : {}, c = Object.keys(isObj(v.talks) ? v.talks : {}).filter((x) => Object.hasOwn(a, x) && JSON.stringify(a[x]) !== JSON.stringify(v.talks[x])).length;
       if (c) conflicts.chats = c;
       out[k] = mergeChats(cur, v, prefer);
       continue;
@@ -263,7 +264,7 @@ export function mergeKv(local: Obj | null | undefined, incoming: Obj | null | un
       out[k] = { ...v, ...cur };
       for (const f of ['marks', 'dismissed']) {
         const a = isObj(cur[f]) ? cur[f] : {}, b = isObj(v[f]) ? v[f] : {};
-        if (f === 'marks') { const c = Object.keys(b).filter((x) => x in a && JSON.stringify(a[x]) !== JSON.stringify(b[x])).length; if (c) conflicts.watchlist = c; }
+        if (f === 'marks') { const c = Object.keys(b).filter((x) => Object.hasOwn(a, x) && JSON.stringify(a[x]) !== JSON.stringify(b[x])).length; if (c) conflicts.watchlist = c; }
         out[k][f] = prefer === 'local' ? { ...b, ...a } : { ...a, ...b };
       }
       continue;
@@ -287,7 +288,7 @@ export function mergeKv(local: Obj | null | undefined, incoming: Obj | null | un
     // edits (#264, #267), interview preps (#363), and the posting texts and experiments of Application
     // insights (#416) merge by name or id.
     if ((k === 'layoutViews' || k === 'savedSearches' || k === 'documents' || k === 'workspace' || k === 'interviewPrep' || k === 'snapshots' || k === 'experiments') && isObj(cur) && isObj(v)) {
-      const c = Object.keys(v).filter((x) => x in cur && JSON.stringify(cur[x]) !== JSON.stringify(v[x])).length;
+      const c = Object.keys(v).filter((x) => Object.hasOwn(cur, x) && JSON.stringify(cur[x]) !== JSON.stringify(v[x])).length;
       out[k] = prefer === 'local' ? { ...v, ...cur } : { ...cur, ...v };
       if (c) conflicts[k === 'layoutViews' ? 'views' : k] = c;
       continue;

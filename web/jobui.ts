@@ -8,7 +8,7 @@ import { limitOf, limitText } from './avoid.ts';
 import { SENIORITY_LABEL, EMPLOYMENT_LABEL, salaryText } from './facts.ts';
 import { OUTCOMES, REJECT_WHY, durText, agoText, eventsOf, outcomePick, outcomeText } from './tracker.ts';
 import { reportButton } from './report.ts';
-import { placesOf } from './filters.ts';
+import { eligibility, placesOf } from './filters.ts';
 import { activeProvider, aiName } from './llm/providers.ts';
 import { linkOf, resolveLink, lookupFailed } from './links.ts';
 import type { Tracker } from './tracker.ts';
@@ -153,20 +153,13 @@ export const officeOnly = (n: number) => `All ${n.toLocaleString('en-US')} open 
 
 // ---------- remote limits (issue #83) ----------
 const norm = (s: unknown) => String(s || '').toLowerCase().trim();
-/** As a whole word: India is not in Indiana. */
-const hasWord = (text: string, word: string) => ` ${text.replace(/[^\p{L}\p{N}]+/gu, ' ')} `.includes(` ${word.replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `);
 /**
- * Whether a limit still lets you apply, from your ✦ profile: yes, maybe or no. Maybe is US work
- * rights from abroad, or no country set yet: then nothing is ruled out by place (#129).
+ * Whether a limit still lets you apply, from your ✦ profile: yes, maybe or no. Maybe is a country you are a citizen of
+ * but do not live in, US work rights from abroad, or no country set yet: then nothing is ruled out by place (#129).
  */
 export function limitFits(limit: Pick<RemoteLimit, 'where'> | null | undefined, profile: SomeProfile | null | undefined): Eligible {
-  if (!limit) return 'yes';
-  const where = norm(limit.where);
-  const mine = placesOf(profile);
-  if (!mine.length) return 'maybe';
-  if (mine.some((m) => where === m || where.split(', ').includes(m) || (m.length > 2 && hasWord(where, m)))) return 'yes';
-  if (where === 'united states' && profile?.where?.us) return 'maybe';
-  return 'no';
+  // By the same rules as the Where filter and the "open to you" chip (#450, #458).
+  return limit ? eligibility({ scope: 'unclear' }, profile, { limit })! : 'yes';
 }
 
 // ---------- tags (issue #82) ----------
@@ -176,7 +169,7 @@ export function factChips(facts: Partial<JobFacts> | null | undefined, { profile
   if (f.limit) {
     const fit = limitFits(f.limit, profile);
     const label = f.limit.scope === 'country' ? `${f.limit.where === 'United States' ? 'US' : f.limit.where} only` : `${f.limit.where} only`;
-    chips.push(h('span', { class: `fx lim l-${fit}`, title: `Remote is limited to ${f.limit.where}${fit === 'yes' ? ', which matches your profile' : fit === 'maybe' ? (placesOf(profile).length ? '; you turned on US-only roles, but check whether it also asks you to live there' : '; set your citizenship (⚙ Preferences) to check it') : ''}.\n“${f.limit.quote}”` }, '⌖ ', label));
+    chips.push(h('span', { class: `fx lim l-${fit}`, title: `Remote is limited to ${f.limit.where}${fit === 'yes' ? ', which matches your profile' : fit === 'maybe' ? (placesOf(profile).length ? '; you may be able to work there, but check whether it also asks you to live there' : '; set your citizenship (⚙ Preferences) to check it') : ''}.\n“${f.limit.quote}”` }, '⌖ ', label));
   }
   if (f.years) chips.push(h('span', { class: 'fx', title: `Asks for at least ${f.years} years of experience` }, `${f.years}+ yrs`));
   if (f.seniority) chips.push(h('span', { class: 'fx', title: 'Seniority, read from the title' }, SENIORITY_LABEL[f.seniority]));

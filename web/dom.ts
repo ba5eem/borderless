@@ -1,6 +1,8 @@
 // Small DOM helpers shared by the Pulse modules. No innerHTML anywhere: text from job boards
 // and from Claude is always set as text, never parsed as HTML.
 
+import { localDay } from './browser-safe.ts';
+
 /** What h() takes as a child: text, numbers, elements, lists of them; null, undefined and false add nothing. */
 export type Kid = Node | string | number | boolean | null | undefined | Kid[];
 type StyleValue = Partial<Record<keyof CSSStyleDeclaration, string | number>> | null | undefined | false;
@@ -29,6 +31,7 @@ const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct
 export const safeUrl = (u: unknown): string | null => (typeof u === 'string' && /^https?:\/\//i.test(u) ? u : null);
 export const ext = (href: string | null | undefined, text: Kid) => (safeUrl(href) ? h('a', { href: safeUrl(href), target: '_blank', rel: 'noopener noreferrer' }, text) : null);
 export const host = (u: string | null | undefined) => (u || '').replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '');
-export const fmtDay = (d: string | null | undefined) => (d ? `${MON[+d.slice(5, 7) - 1]} ${d.slice(8, 10)}` : '');
+/** "Dec 10" of a day, or of a time: then the day it was where you are, not in UTC (#490). */
+export const fmtDay = (v: string | null | undefined) => { const d = v && /^\d{4}-\d{2}-\d{2}T/.test(v) && Number.isFinite(Date.parse(v)) ? localDay(v) : v; return d ? `${MON[+d.slice(5, 7) - 1]} ${d.slice(8, 10)}` : ''; };
 export const usd = (n: number) => (n < 0.01 && n > 0 ? '<$0.01' : `$${n.toFixed(2)}`);
 export const num = (n: number) => n.toLocaleString('en-US');

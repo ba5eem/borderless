@@ -12,7 +12,7 @@
 // Headquarters is context only: where the company is registered says nothing about where it hires.
 
 import { h, ext, host } from './dom.ts';
-import { placesOf } from './filters.ts';
+import { placesOf, reachKind } from './filters.ts';
 import type { CompanyFacts, Day, EvidenceFacts, EvidenceItem, Headquarters, JobFacts, SomeProfile } from './types.ts';
 
 export type PolicyKey = 'worldwide' | 'regions' | 'unconfirmed' | 'unknown';
@@ -125,11 +125,10 @@ export function roleReach(job: ReachJob | null | undefined, profile: SomeProfile
   const said = companyPolicy === 'worldwide' ? ' The company’s policy says worldwide, but this role does not.' : '';
   if (w === 'hybrid' || w === 'onsite' || OFFICE.test(loc)) return { key: 'restricted', ...REACH.restricted, why: `Office or hybrid: tied to ${loc || 'an office'}.${said}` };
   if (lim) {
-    const where = norm(lim.where), mine = placesOf(profile);
-    const fits = mine.some((m) => where === m || where.split(', ').includes(m) || (m.length > 2 && where.includes(m)));
+    const mine = placesOf(profile), kind = reachKind({ limit: lim }, profile);
     const quote = lim.quote ? ` “${lim.quote}”` : '';
-    if (fits) return { key: 'fits', ...REACH.fits, why: `Limited to ${lim.where}, which is where you said you can work from.${profile?.citizenship ? ' Check whether it also asks you to live there.' : ''}${quote}` };
-    if (where === 'united states' && profile?.where?.us) return { key: 'check', ...REACH.check, why: `Limited to the United States. You turned on US-only roles; check whether it also asks you to live there.${quote}` };
+    if (kind === 'home') return { key: 'fits', ...REACH.fits, why: `Limited to ${lim.where}, which is where you said you can work from.${profile?.citizenship ? ' Check whether it also asks you to live there.' : ''}${quote}` };
+    if (kind === 'us' && profile?.where?.us) return { key: 'check', ...REACH.check, why: `Limited to ${lim.where === 'United States' ? 'the United States' : lim.where}. You turned on US-only roles; check whether it also asks you to live there.${quote}` };
     return { key: 'restricted', ...REACH.restricted, why: `${lim.where} only.${mine.length ? '' : ' Set your citizenship (⚙ Preferences) to see whether it fits you.'}${said}${quote}` };
   }
   if (WORLDWIDE_LOC.test(loc)) return { key: 'worldwide', ...REACH.worldwide, why: `The posting’s location says “${loc}”. Still read it for tax or time-zone conditions.` };

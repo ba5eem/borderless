@@ -4,6 +4,7 @@
 import { h, ext, usd, num } from './dom.ts';
 import type { Kid } from './dom.ts';
 import * as store from './store.ts';
+import { createKeeper } from './keeper.ts';
 import * as vault from './vault.ts';
 import { tab, canSeal } from './browser-safe.ts';
 import { redact } from './redact.ts';
@@ -21,7 +22,7 @@ import type { ServicePatch } from './llm/settings.ts';
 import type { RunPlan } from './run.ts';
 import type { Closeness } from './semantic/closeness.ts';
 import type { LastRun, LlmChoice, LlmService } from './store.ts';
-import type { AiLabel, Company, Day, Fit, Job, Mine, OpenRole, OpenRoles, PageRead, PostingDetail, Profile, Settings, StatusError } from './types.ts';
+import type { AiLabel, Company, Day, Fit, Job, Mine, OpenRole, OpenRoles, PageRead, PlacedJob, PostingDetail, Profile, Settings, StatusError } from './types.ts';
 import type { Tracker } from './tracker.ts';
 
 /** Where a dialog returns to when it is left. */
@@ -107,16 +108,16 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
   const fitOf = (id: number) => { const p = A.byId.get(id); return p ? A.fits.get(fitKey(p, A.profHash)) : null; };
   const thisMonth = () => A.spend[new Date().toISOString().slice(0, 7)] ?? 0;
 
-  function whereBadge(label: AiLabel | null | undefined, extra = '') {
+  function whereBadge(label: AiLabel | null | undefined, job: PlacedJob | null = null) {
     if (!label) return null;
-    const e = eligibility(label, A.profile);
+    const e = eligibility(label, A.profile, job);
     const text = label.scope === 'worldwide' ? 'Worldwide'
       : label.scope === 'unclear' ? 'Location not stated'
         : label.scope === 'onsite_or_hybrid' ? 'Office' + (label.regions.length ? ` · ${label.regions.join(', ')}` : '')
           : label.regions.join(', ') || label.scope.replace('_', ' ');
-    const tip = [label.evidence ? `“${label.evidence}”` : 'The posting does not say.', label.timezone ? `Hours: ${label.timezone}` : '', label.note ? `Note: ${label.note}` : '',
+    const tip = [label.evidence ? `“${label.evidence}”` : 'The posting does not say.', label.timezone ? `Hours: ${label.timezone}` : '', label.note ? `Note: ${label.note}` : '', job?.limit && label.source !== 'owner' ? `The posting limits it to ${job.limit.where}` : '',
       label.source === 'owner' ? 'Checked by the owner' : `Checked by ${label.model}, ${label.confidence} confidence${label.server ? ' (saved on the server)' : ''}`].filter(Boolean).join('\n');
-    return h('span', { class: `where e-${e} ${extra}`, title: tip }, text.length > 48 ? text.slice(0, 46) + '…' : text);
+    return h('span', { class: `where e-${e}`, title: tip }, text.length > 48 ? text.slice(0, 46) + '…' : text);
   }
   const scoreChip = (fit: Fit | null | undefined) => (fit ? h('span', { class: `score s${fit.score >= 80 ? 'hi' : fit.score >= 60 ? 'mid' : 'lo'}`, title: fit.summary }, fit.score) : null);
 
@@ -125,7 +126,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
   function jobBadges(postingId: number) {
     const l = labelOf(postingId), f = fitOf(postingId);
     if (!l && !f) return null;
-    return h('span', { class: 'badges' }, whereBadge(l), scoreChip(f));
+    return h('span', { class: 'badges' }, whereBadge(l, A.byId.get(postingId)), scoreChip(f));
   }
   /** Roles Claude read from a company's careers page, if it has. */
   function pageRoles(company: Pick<Company, 'id' | 'page'>) {
@@ -170,9 +171,19 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
   }
 
   // ---------- startup ----------
+  // What you can do is chosen by hand, so it is not written over unread either (#460).
+  let early: Partial<Profile> = {};
+  const profileKeeper = createKeeper('profile', { take: (saved) => { A.profile = upgradeProfile({ ...saved, ...early }); early = {}; }, value: () => A.profile });
+  async function setProfile(patch: Partial<Profile>) {
+    A.profile = { ...A.profile, ...patch };
+    if (!profileKeeper.ready) { Object.assign(early, patch); await profileKeeper.load(); }
+    await profileKeeper.save();
+    A.profHash = await profileHash(A.profile);
+  }
   async function init(m: Mine, save: () => void) {
     mine = m; saveMine = save;
-    const [settings, profile, spend, lastVisit, lastRun] = await Promise.all((['settings', 'profile', 'spend', 'lastVisit', 'lastRun'] as const).map((k) => store.get('kv', k)) as unknown as [Promise<Settings | undefined>, Promise<Partial<Profile> | undefined>, Promise<Record<string, number> | undefined>, Promise<Day | undefined>, Promise<LastRun | undefined>]);
+    if (!profileKeeper.ready) await profileKeeper.load();
+    const [settings, spend, lastVisit, lastRun] = await Promise.all((['settings', 'spend', 'lastVisit', 'lastRun'] as const).map((k) => store.get('kv', k)) as unknown as [Promise<Settings | undefined>, Promise<Record<string, number> | undefined>, Promise<Day | undefined>, Promise<LastRun | undefined>]);
     A.settings = { keyMode: 'device', ...settings };
     if (A.settings.keyMode === 'session') {
       A.apiKey = tab.get(SESSION_KEY) ?? '';
@@ -191,7 +202,6 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
     } else A.apiKey = await vault.unseal(A.settings.apiKeySealed);
     A.claudeKey = A.apiKey;
     await loadService();
-    A.profile = upgradeProfile(profile);
     A.spend = spend ?? {};
     A.lastRun = lastRun ?? null;
     A.lastVisit = lastVisit ?? null;
@@ -293,7 +303,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
   const btn = (label: string, onclick: (e: MouseEvent) => unknown, cls = '') => h('button', { class: 'sg sm ' + cls, onclick }, label);
   function summary() {
     const scored = A.candidates.filter((p) => A.fits.has(fitKey(p, A.profHash)));
-    const good = scored.filter((p) => A.fits.get(fitKey(p, A.profHash))!.score >= 80 && eligibility(A.labels.get(labelKey(p)), A.profile) !== 'no');
+    const good = scored.filter((p) => A.fits.get(fitKey(p, A.profHash))!.score >= 80 && eligibility(A.labels.get(labelKey(p)), A.profile, p) !== 'no');
     return `${num(scored.length)} scored · ${num(good.length)} worth applying`;
   }
   function renderBar() {
@@ -364,9 +374,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
       A.claudeKey = ''; applyService(); renderSettings('Key removed from this browser.', draft); refresh();
     };
     const saveProfile = async () => {
-      A.profile = { ...A.profile, ...readDraft() };
-      await store.put('kv', 'profile', A.profile);
-      A.profHash = await profileHash(A.profile);
+      await setProfile(readDraft());
       mine!.stack = A.profile.stack; saveMine();
       renderSettings('Profile saved. Scores made for an earlier version of it are kept but not shown.');
       refresh({ auto: false });
@@ -451,7 +459,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
       // replaceChildren would print a null as the text "null", so leave them out.
       postingDialog.replaceChildren(...[
         h('div', { class: 'shead' }, h('h2', null, d.title), h('button', { class: 'jb', type: 'button', onclick: () => postingDialog.close() }, 'Close')),
-        h('p', { class: 'mut' }, (d.companies ?? []).map(companyName).join(' / '), ' · ', d.location ?? '', ' ', whereBadge(label)),
+        h('p', { class: 'mut' }, (d.companies ?? []).map(companyName).join(' / '), ' · ', d.location ?? '', ' ', whereBadge(label, { limit: d.facts?.limit })),
         notOpen(d.closed_on, d.tracked_until) ? h('p', { class: 'warn' }, `${notOpen(d.closed_on, d.tracked_until)}.`) : null,
         d.companies?.[0] ? sharedHiring?.(d.companies[0], d.platform) : null,
         fit ? h('p', null, scoreChip(fit), ' ', fit.summary) : null,
@@ -471,9 +479,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
 
   /** Saves a change to the profile from elsewhere (the mobile settings sheet) and re-plans. */
   async function updateProfile(patch: Partial<Profile>) {
-    A.profile = { ...A.profile, ...patch };
-    await store.put('kv', 'profile', A.profile);
-    A.profHash = await profileHash(A.profile);
+    await setProfile(patch);
     if (mine && patch.stack) { mine.stack = A.profile.stack; saveMine(); }
     if (A.open && A.status !== 'running') {
       A.candidates = A.open.filter((p) => passesCodeFilter(p, A.profile));

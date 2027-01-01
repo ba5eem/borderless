@@ -39,7 +39,7 @@ function transaction(names: string | string[], mode = 'readonly') {
   return tx;
 }
 
-const db = { objectStoreNames: { contains: (n: string) => data.has(n) }, createObjectStore: (n: string) => data.set(n, new Map()), transaction };
+export const db = { objectStoreNames: { contains: (n: string) => data.has(n) }, createObjectStore: (n: string) => data.set(n, new Map()), transaction };
 globalThis.indexedDB = {
   open() {
     const req: any = { result: db, onupgradeneeded: null, onsuccess: null, onerror: null };

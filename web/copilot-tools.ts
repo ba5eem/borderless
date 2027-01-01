@@ -5,7 +5,7 @@
 import { CATEGORIES } from './categories.ts';
 import { COMPANY_ARGS, ROLE_ARGS, badArgs, companyCard, queryCompanies, queryRoles, roleCard } from './query.ts';
 import { stageOf } from './applications.ts';
-import { currentOutcome, eventsOf, outcomeText, rejectWhy } from './tracker.ts';
+import { currentOutcome, eventsOf, isDay, localDay, outcomeText, rejectWhy } from './tracker.ts';
 import { SONNET, cost, Refused } from './claude.ts';
 import type { AiBlock, AiClient, AiMessage, AiTool, AiTurn, PaidError } from './claude.ts';
 import type { ArgSchema, CompanyQuery, QueryCompany, QueryRole, RoleQuery } from './query.ts';
@@ -99,7 +99,7 @@ export function createLookups(src: LookupSource) {
     },
     get_user_context({ include }: { include: ContextPart[] }) {
       const { profile = {}, tracker = {}, mine = {} } = src.user(), out: Record<string, unknown> = {};
-      const jobs = Object.values(tracker.jobs ?? {}), when = (d: string | null | undefined) => (d && d !== 'unknown' ? String(d).slice(0, 10) : null);
+      const jobs = Object.values(tracker.jobs ?? {}), when = (d: string | null | undefined) => (!d || d === 'unknown' ? null : isDay(d) ? d : localDay(d));
       const role = (r: JobRecord) => { if (r.id != null) known.role.set(String(r.id), r.title ?? ''); return { id: r.id ?? null, title: r.title ?? null, company: r.companyName ?? (r.company ? nameOf(r.company) : null) }; };
       if (include.includes('preferences')) out.preferences = { about: profile.about ?? '', skills: profile.stack ?? [], level: profile.level || null, citizenship: profile.citizenship || null, lives_in: profile.livesIn || null, languages: profile.languages ?? [], role_kinds: (profile.categories ?? []).map((k) => CATEGORIES.find((c) => c.key === k)?.label ?? k) };
       if (include.includes('watchlist')) out.watchlist = Object.keys(mine.watch ?? {}).filter((id) => mine.watch![id]).slice(0, 100).map((id) => { seeCompany(id); return { id, name: nameOf(id) }; });

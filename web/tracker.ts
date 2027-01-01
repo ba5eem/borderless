@@ -29,8 +29,9 @@
 // `hiddenAt`, a role hidden here without reporting it. Either keeps it out of the roles lists.
 
 import * as store from './store.ts';
+import { createKeeper } from './keeper.ts';
 import { cleanSourceName, pruneExpiredJobs } from './sources.ts';
-import { newId } from './browser-safe.ts';
+import { localDay, newId } from './browser-safe.ts';
 import { mergeTracker } from './merged.ts';
 import type { AppAbout, ApplyLimit, CompanyLinks, Day, IsoTime, Job, JobEvent, JobRecord, OpenKind, Outcome, OutcomePick, RejectWhy, Reported, Seniority, TrackerData, Usage } from './types.ts';
 
@@ -47,11 +48,13 @@ export const SESSION_GAP_MS = 30 * 60_000;
 const MAX_SESSIONS = 1000, MAX_FEAT = 80, KEEP_HOURS_DAYS = 120;
 /** A company opened this soon after a search counts as found by searching. */
 const SEARCH_VIEW_MS = 2 * 60_000;
-const freshUsage = (): Usage => ({ hours: {}, sessions: [], feat: {}, cos: {}, search: { n: 0, toView: 0, at: 0 } });
+// A map looked up by an employer's id or a button's words has no prototype: a company may be called "constructor" (#471).
+const bare = <T>(o?: Record<string, T> | null): Record<string, T> => (o && Object.getPrototypeOf(o) === null ? o : Object.assign(Object.create(null), o));
+const freshUsage = (): Usage => ({ hours: {}, sessions: [], feat: bare(), cos: bare(), search: { n: 0, toView: 0, at: 0 } });
 /** The usage record, filled in where older saves lack parts of it. */
 export function usageOf(T: SomeData): Usage {
   const u = T.usage && typeof T.usage === 'object' ? T.usage : (T.usage = freshUsage());
-  u.hours ??= {}; u.sessions = Array.isArray(u.sessions) ? u.sessions : []; u.feat ??= {}; u.cos ??= {}; u.search ??= { n: 0, toView: 0, at: 0 };
+  u.hours ??= {}; u.sessions = Array.isArray(u.sessions) ? u.sessions : []; u.feat = bare(u.feat); u.cos = bare(u.cos); u.search ??= { n: 0, toView: 0, at: 0 };
   return u;
 }
 /** Active seconds by local hour, and the session they belong to: a gap over 30 minutes starts a new one. Pure, for tests. */
@@ -192,11 +195,14 @@ export const jobKey = (j: Job): string => (j.key ? j.key : j.id !== null && j.id
 /** The source of an application you entered yourself, made outside Borderless (#284). */
 export const MANUAL = 'you';
 
-const canonLink = (u: string) => { try { const x = new URL(u); x.hash = ''; for (const k of [...x.searchParams.keys()]) if (/^(utm_|ref$|source$|gh_src$|lever-source|fbclid|gclid)/i.test(k)) x.searchParams.delete(k); return x.toString().replace(/\/$/, '').toLowerCase(); } catch { return null; } };
+// What follows "#" stays where it names a posting ("#/jobs/1234", "#job-1234"), and goes where it is a place on the page ("#apply") (#463).
+const ROUTE = /^#(?!:~:)(?:!?\/[^/]|.*\d{3})/;
+const canonLink = (u: string) => { try { const x = new URL(u); if (!ROUTE.test(x.hash)) x.hash = ''; for (const k of [...x.searchParams.keys()]) if (/^(utm_|ref$|source$|gh_src$|lever-source|fbclid|gclid)/i.test(k)) x.searchParams.delete(k); return x.toString().replace(/\/$/, '').toLowerCase(); } catch { return null; } };
 const squash = (s: unknown) => String(s ?? '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 /**
  * Records that are one role (#154): the same posting link, or a role found by a search provider
- * that has the same employer and title as one from a board. Two board roles with the same title
+ * that has the same employer and title as one from a board. The link of one you typed in or imported may be
+ * the employer's careers page, so there the title has to be the same as well (#463). Two board roles with the same title
  * stay apart (a company may list the same title twice). Returns groups of records, the one with
  * the most to it first.
  */
@@ -207,8 +213,8 @@ export function sameRoles(records: JobRecord[]): JobRecord[][] {
   const byLink = new Map<string, number>(), byName = new Map<string, number[]>();
   records.forEach((r, i) => {
     const l = !r.sharedUrl && r.url ? canonLink(r.url) : null;
-    if (l) { if (byLink.has(l)) join(i, byLink.get(l)!); else byLink.set(l, i); }
     const co = squash(r.companyName), t = squash(r.title);
+    if (l) for (const k of r.source === MANUAL ? [`${l}|${t}`] : [l, `${l}|${t}`]) { if (byLink.has(k)) join(i, byLink.get(k)!); else byLink.set(k, i); }
     if (co && t) { const k = `${co}|${t}`; (byName.get(k) ?? byName.set(k, []).get(k)!).push(i); }
   });
   for (const ids of byName.values()) {
@@ -226,11 +232,10 @@ export function sameRoles(records: JobRecord[]): JobRecord[][] {
 /** Whether you took a role out of your lists: reported it, or hid it here. */
 export const hiddenByYou = (r: MaybeRecord) => !!(r?.reported || r?.hiddenAt);
 
-/** The local calendar day, YYYY-MM-DD, so "today" starts at midnight where you are. */
 export const isDay = (d: string | null | undefined): d is Day => /^\d{4}-\d{2}-\d{2}$/.test(d ?? '') && Number.isFinite(Date.parse(`${d}T12:00:00`));
 /** Noon of a day you typed, where you are: far from midnight, so it stays that day. */
 const noonOf = (day: Day) => new Date(`${day}T12:00:00`).toISOString();
-export const localDay = (t: Date | number | string = new Date()): Day => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+export { localDay };
 const today = () => localDay();
 
 /** When you applied, for sorting and comparing: '' for a mark with no date, so it goes last (#99). */
@@ -307,7 +312,7 @@ export function cleanAbout(x: Partial<Record<keyof AppAbout, unknown>> | null | 
 export type Tracker = ReturnType<typeof createTracker>;
 
 export function createTracker() {
-  let T: TrackerData = { jobs: Object.create(null), opens: [], browse: {}, away: {}, limits: {} };
+  let T: TrackerData = { jobs: Object.create(null), opens: [], browse: {}, away: bare(), limits: bare() };
   const listeners = new Set<() => void>();
   let saveTimer: ReturnType<typeof setTimeout> | null = null;
   // Two tabs each hold the tracker; each save says so to the others, which read it back, so a
@@ -315,15 +320,16 @@ export function createTracker() {
   const tabId = Math.random().toString(36).slice(2);
   const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('borderless-tracker') : null;
   (channel as { unref?(): void } | null)?.unref?.(); // Node's, so a test can end
-  const adopt = (saved: SomeData): TrackerData => mergeTracker({ jobs: Object.assign(Object.create(null), saved.jobs ?? {}), opens: Array.isArray(saved.opens) ? saved.opens : [], browse: saved.browse ?? {}, applyFix: saved.applyFix, usage: saved.usage, away: saved.away ?? {}, limits: saved.limits ?? {}, rev: saved.rev ?? 0, by: saved.by });
-  // Nothing is written before the saved history is read: an almost empty one would go over it (#394).
-  let loading: Promise<void> | null = null;
-  const flush = (): Promise<unknown> => {
-    clearTimeout(saveTimer!); saveTimer = null;
-    if (loading) return loading.then(flush);
-    T.rev = (T.rev ?? 0) + 1; T.by = tabId;
-    return store.put('kv', KEY, T).then(() => channel?.postMessage({ rev: T.rev, by: tabId })).catch(() => {});
-  };
+  const adopt = (saved: SomeData): TrackerData => mergeTracker({ jobs: Object.assign(Object.create(null), saved.jobs ?? {}), opens: Array.isArray(saved.opens) ? saved.opens : [], browse: saved.browse ?? {}, applyFix: saved.applyFix, usage: saved.usage, away: bare(saved.away), limits: bare(saved.limits), rev: saved.rev ?? 0, by: saved.by });
+  /** Whether T holds the stored history, or only what you did before it could be read. */
+  let whole = false, legacyIds: Record<string, unknown> = {};
+  // Nothing is written before the saved history is read: an almost empty one would go over it (#394, #460).
+  const keeper = createKeeper(KEY, {
+    take,
+    value: () => { T.rev = (T.rev ?? 0) + 1; T.by = tabId; return T; },
+    stored: () => channel?.postMessage({ rev: T.rev, by: tabId }),
+  });
+  const flush = (): Promise<unknown> => { clearTimeout(saveTimer!); saveTimer = null; return keeper.save(); };
   const save = () => { clearTimeout(saveTimer!); saveTimer = setTimeout(flush, 400); };
   // Something you did (Mark applied, Save, an outcome, a note) is written at once rather than
   // after the 400 ms wait, so a reload right after the click keeps it. Changes made in the same
@@ -344,27 +350,39 @@ export function createTracker() {
   /** Reads back what another tab saved, if it is newer. A change of ours not saved yet goes first. */
   async function reread() {
     if (saveTimer) await flush();
-    const saved = await store.get('kv', KEY).catch(() => null);
+    // What is not stored yet stays; it is written when that works again (#459).
+    if (!keeper.ready || keeper.dirty) return;
+    let saved: Partial<TrackerData> | undefined;
+    try { saved = await store.get('kv', KEY); } catch { return keeper.unread(); } // newer work may be there (#460)
     if (!saved || typeof saved !== 'object' || (saved.rev ?? 0) <= (T.rev ?? 0) || saved.by === tabId) return;
     T = adopt(saved);
     for (const fn of listeners) fn();
   }
   if (channel) channel.onmessage = (e) => { if (e.data?.by !== tabId) reread(); };
 
-  const load = (legacyApplied: Record<string, unknown> = {}) => (loading = read(legacyApplied).finally(() => { loading = null; }));
-  async function read(legacyApplied: Record<string, unknown>) {
-    const saved = await store.get('kv', KEY).catch(() => null);
+  async function load(legacyApplied: Record<string, unknown> = {}) {
+    legacyIds = { ...legacyApplied };
+    await keeper.load();
+    startBrowseClock();
+  }
+  /** What the store held, when it could be read: at the start, or later when it failed at first (#460). */
+  function take(saved: Partial<TrackerData> | undefined) {
+    const early = T, sum = (a = 0, b = 0) => (whole ? Math.max(a, b) : a + b);
     if (saved && typeof saved === 'object') {
-      const early = T;
       T = adopt(saved);
-      // What you did before a slow store answered goes on top of what it holds (#394).
+      // What you did before a slow store answered goes on top of what it holds (#394). If this tab had read it
+      // before, both have the same older part, which counts once.
+      const both = <X>(a: X[], b: X[]) => { const has = new Set(a.map((x) => JSON.stringify(x))); return [...a, ...b.filter((x) => !has.has(JSON.stringify(x)))]; };
       for (const [k, r] of Object.entries(early.jobs)) {
         const was = T.jobs[k];
-        T.jobs[k] = { ...was, ...Object.fromEntries(Object.entries(r).filter(([, v]) => v)) as JobRecord, prepMs: (was?.prepMs ?? 0) + (r.prepMs ?? 0), ...(was?.events && r.events ? { events: [...was.events, ...r.events] } : {}) };
+        T.jobs[k] = { ...was, ...Object.fromEntries(Object.entries(r).filter(([, v]) => v)) as JobRecord, prepMs: sum(was?.prepMs, r.prepMs), ...(was?.events && r.events ? { events: both(was.events, r.events) } : {}) };
       }
-      T.opens.push(...early.opens);
+      T.opens = both(T.opens, early.opens);
+      for (const [d, n] of Object.entries(early.browse)) T.browse[d] = sum(T.browse[d], n);
       Object.assign(T.away, early.away); Object.assign(T.limits, early.limits);
+      T.rev = Math.max(T.rev ?? 0, early.rev ?? 0);
     }
+    whole = true;
     // Once: every application gets its dated events (#155), from what it holds.
     if (mapEvents(T)) save();
     // Roles a provider let us keep for a while, never acted on, go when that runs out (#156).
@@ -374,13 +392,13 @@ export function createTracker() {
     if (fixApplyMarks(T)) save();
     // Applied marks from before this tracker: kept, with no date.
     let added = 0;
-    for (const id of Object.keys(legacyApplied)) {
-      if (!legacyApplied[id] || T.jobs[id]) continue;
+    for (const id of Object.keys(legacyIds)) {
+      if (!legacyIds[id] || T.jobs[id]) continue;
       T.jobs[id] = { key: id, id: Number(id) || null, title: null, company: null, companyName: null, url: null, cats: [], appliedAt: 'unknown', prepMs: 0 };
       added++;
     }
     if (added) save();
-    startBrowseClock();
+    if (clock) for (const fn of listeners) fn(); // the page is drawn already
   }
 
   // A careers-page role used to be kept under the page's link, shared with the page's other roles.
@@ -708,7 +726,7 @@ export function createTracker() {
 
   return {
     load, open, prep, setApplied, saveManual, setAbout, batch, setCompany, removeManual, setOutcome, removeEvent, settleApplyFix, reviewApplyFix, setReported, setHidden, setAway, setLimit, get, isHidden, isApplied, prepMs, forCompany, touch,
-    setSaved, setNote, setDocs, forgetDoc, setFollowUp, followedUp, clearAsk, setDecision, restore, reread, flush, use, searched, viewCompany,
+    setSaved, setNote, setDocs, forgetDoc, setFollowUp, followedUp, clearAsk, setDecision, restore, reread, flush, ready: () => keeper.ready, use, searched, viewCompany,
     onChange: (fn: () => void) => { listeners.add(fn); return () => listeners.delete(fn); },
     get data() { return T; },
   };

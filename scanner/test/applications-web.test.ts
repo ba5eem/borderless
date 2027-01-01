@@ -131,6 +131,20 @@ test('the workspace lists saved, preparing, submitted and follow-ups due; one en
   assert.equal(applications({ jobs: { a: T.jobs.a, b: { ...T.jobs.dup, appliedAt: 'unknown', key: 'b' } } }).length, 1);
 });
 
+test('applications typed in with a general careers link stay apart by title (#463)', () => {
+  const url = 'https://acme.com/careers', typed = (key: string, title: string, o = {}) => ({ key, title, companyName: 'Acme', url, source: 'you', appliedAt: '2026-12-01T12:00:00Z', prepMs: 0, ...o });
+  const three = [typed('a', 'Backend Engineer'), typed('b', 'Support Lead'), typed('c', 'Designer', { about: { imported: 'x' } })];
+  assert.equal(sameRoles(three).length, 3);
+  assert.equal(applications({ jobs: Object.fromEntries(three.map((r) => [r.key, r])) }).length, 3);
+  // The same title and link is one role, typed in twice or also found on Borderless.
+  assert.equal(sameRoles([...three, typed('d', 'designer')]).length, 3);
+  assert.equal(sameRoles([typed('a', 'Designer', { url: 'https://acme.com/jobs/1' }), { key: '7', id: 7, title: 'Designer', companyName: 'Acme Inc', url: 'https://acme.com/jobs/1#apply', prepMs: 0 }]).length, 1);
+  // Two postings a page names after "#" are two; a place on the page is not a posting.
+  const at = (key: string, hash: string) => ({ key, title: key, companyName: 'Acme', url: url + hash, prepMs: 0 });
+  assert.equal(sameRoles([at('a', '#/jobs/1201'), at('b', '#/jobs/1202')]).length, 2);
+  assert.equal(sameRoles([at('a', '#apply'), at('b', '#:~:text=role%20123456')]).length, 1);
+});
+
 test('newest first: one typed in by hand counts from when it was typed in, not from noon (#337)', () => {
   const t = (h: number) => new Date(2027, 0, 1, h).toISOString(), manual = { source: 'you', appliedAt: t(12), prepMs: 0 };
   const order = (jobs: object, by = 'new') => { const L = workspace({ jobs } as any, '2027-01-01').submitted; return [sorted(L, by), sorted(sorted(L, by), by)].map((l) => l.map((x) => x.r.key).join(' ')); };

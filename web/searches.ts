@@ -90,7 +90,25 @@ export function createSearches(ctx: SearchesContext) {
   const { S, FILTERS } = ctx;
   let saved: Record<string, SavedSearch> = {}, active: string | null = null, note = '', lastKey = '';
   const label = (k: string, v: unknown = S[k as FilterKey]) => ctx.labelOf?.(k, v) ?? `${NAMES[k] ?? k}: ${v}`;
-  const persist = () => store.put('kv', KEY, saved).catch(() => { note = 'Could not save: this browser is not keeping data right now.'; draw(); });
+  const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('borderless-searches') : null;
+  (channel as { unref?(): void } | null)?.unref?.(); // Node's, so a test can end
+  // A change made in another tab. The dialog waits while a name is being typed in it.
+  if (channel) channel.onmessage = () => load().then(() => { if (!dialog.querySelector<HTMLInputElement>('#ss-name')?.value) draw(); });
+  const take = (x: unknown) => { saved = {}; if (isObj(x)) for (const [id, v] of Object.entries(x)) { const s = cleanSearch(v, id); if (s) saved[id] = s; } };
+  /** Writes this one search, or its removal, into what is stored now: another tab may have saved others since (#461). */
+  async function persist(id: string) {
+    const mine = saved[id];
+    try {
+      await store.update('kv', KEY, (x) => {
+        const all = { ...(isObj(x) ? x : {}) } as Record<string, SavedSearch>;
+        if (mine) all[id] = mine; else delete all[id];
+        take(all);
+        return all;
+      });
+      channel?.postMessage('changed');
+      syncMenu();
+    } catch { note = 'Could not save: this browser is not keeping data right now.'; draw(); }
+  }
   const list = () => Object.values(saved).sort((a, b) => a.name.localeCompare(b.name));
 
   // ---------- what exists now ----------
@@ -133,9 +151,9 @@ export function createSearches(ctx: SearchesContext) {
     syncMenu();
   }
   async function load() {
-    const x = await store.get('kv', KEY).catch(() => null);
-    saved = {};
-    if (isObj(x)) for (const [id, v] of Object.entries(x)) { const s = cleanSearch(v, id); if (s) saved[id] = s; }
+    let x: unknown;
+    try { x = await store.get('kv', KEY); } catch { return; } // not readable now is not the same as none
+    take(x);
     if (active && !saved[active]) active = null;
     syncMenu();
   }
@@ -174,25 +192,25 @@ export function createSearches(ctx: SearchesContext) {
     if (same && !confirm(`Replace the saved search “${same.name}” with the filters in use now?`)) return;
     saved[id] = { id, name, filters: pickFilters(S, FILTERS), layout: layoutName || null, createdAt: same?.createdAt ?? now, updatedAt: now };
     active = id; note = `Saved “${name}”.`;
-    persist(); syncMenu(); draw();
+    persist(id); syncMenu(); draw();
   }
   function update(id: string) {
     const s = saved[id];
     if (!s) return;
     saved[id] = { ...s, filters: pickFilters(S, FILTERS), updatedAt: new Date().toISOString() };
     active = id; note = `“${s.name}” now uses the filters in use.`;
-    persist(); syncMenu(); draw();
+    persist(id); syncMenu(); draw();
   }
   function rename(id: string) {
     const s = saved[id];
     const name = s && prompt('Name of this search', s.name)?.trim().slice(0, 80);
     if (!name) return;
     saved[id] = { ...s, name, updatedAt: new Date().toISOString() };
-    persist(); syncMenu(); draw();
+    persist(id); syncMenu(); draw();
   }
   function setLayout(id: string, v: string) {
     saved[id] = { ...saved[id], layout: v || null, updatedAt: new Date().toISOString() };
-    persist(); draw();
+    persist(id); draw();
   }
   function removeSearch(id: string) {
     const s = saved[id];
@@ -200,7 +218,7 @@ export function createSearches(ctx: SearchesContext) {
     delete saved[id];
     if (active === id) active = null;
     note = `Deleted “${s.name}”.`;
-    persist(); syncMenu(); draw();
+    persist(id); syncMenu(); draw();
   }
 
   // ---------- the applied filters, each removable ----------

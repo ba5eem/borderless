@@ -73,7 +73,7 @@ const shown = new Set<string>(); // groups showing every item
 const opened = new Set<string>(['employer']); // groups left open
 
 const pct = (a: number, b: number) => (b ? Math.round((a / b) * 100) : 0);
-const day = (d: string | null | undefined) => (d ? fmtDay(String(d).slice(0, 10)) : 'never');
+const day = (d: string | null | undefined) => (d ? fmtDay(String(d)) : 'never');
 
 /**
  * The Review section of the admin dialog.

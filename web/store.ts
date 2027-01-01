@@ -113,17 +113,28 @@ function open(): Promise<IDBDatabase> {
     req.onerror = () => reject(req.error);
     req.onblocked = () => reject(new Error('IndexedDB open blocked'));
   }).then(async (db) => {
+    // The browser can close it by itself (disk trouble). The next use opens it again (#459).
+    db.onclose = () => { dbp = null; };
     // The generation this tab works in: the one stored, or a new one if there is none yet.
     const tx = db.transaction('kv', 'readwrite');
     const os = tx.objectStore('kv');
     const r = os.get(GEN);
-    r.onsuccess = () => { gen = r.result; if (typeof gen !== 'string') os.put(gen = crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`, GEN); };
+    r.onsuccess = () => {
+      // Opened again after everything was reset or restored elsewhere: this tab's copy is old (#118).
+      if (gen !== null && r.result !== gen) return markStale(r.result === undefined ? 'reset' : 'restored');
+      gen = r.result;
+      if (typeof gen !== 'string') os.put(gen = crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`, GEN);
+    };
     await txDone(tx);
     return db;
   }).catch((err) => { dbp = null; throw err; });
   return dbp;
 }
 
+/** A transaction. Safari can lose the connection without saying so: then the next try opens it again (#459). */
+function begin(db: IDBDatabase, stores: StoreName | readonly StoreName[], mode: IDBTransactionMode = 'readonly') {
+  try { return db.transaction(stores, mode); } catch (err) { if ((err as Error).name === 'InvalidStateError') dbp = null; throw err; }
+}
 const done = <R>(req: IDBRequest<R>) => new Promise<R>((resolve, reject) => { req.onsuccess = () => resolve(req.result); req.onerror = () => reject(req.error); });
 const txDone = (tx: IDBTransaction) => new Promise<unknown>((resolve, reject) => {
   tx.oncomplete = resolve;
@@ -133,7 +144,7 @@ const txDone = (tx: IDBTransaction) => new Promise<unknown>((resolve, reject) =>
 
 export async function get<S extends StoreName, K extends Key<S>>(store: S, key: K): Promise<Value<S, K> | undefined> {
   const db = await open();
-  return done(db.transaction(store).objectStore(store).get(key as string));
+  return done(begin(db, store).objectStore(store).get(key as string));
 }
 
 /** What a write fails with when it is dropped because of a reset or a restore: expected, the tab is about to reload. */
@@ -144,7 +155,7 @@ export const isReset = (err: unknown) => (err as Error | undefined)?.name === 'R
 async function write(stores: StoreName[], fn: (tx: IDBTransaction) => void) {
   const db = await open();
   if (stale) throw dropped();
-  const tx = db.transaction([...new Set(['kv', ...stores])], 'readwrite');
+  const tx = begin(db, [...new Set<StoreName>(['kv', ...stores])], 'readwrite');
   const r = tx.objectStore('kv').get(GEN);
   let old = false;
   r.onsuccess = () => { if (r.result === gen) fn(tx); else { old = true; tx.abort(); markStale(r.result === undefined ? 'reset' : 'restored'); } };

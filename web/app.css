@@ -786,6 +786,8 @@ dialog > * { overscroll-behavior: contain; }
   transition: transform .28s cubic-bezier(.2, .8, .2, 1), opacity .2s; }
 .toast.in { transform: none; opacity: 1; }
 .toast a { color: var(--blue); }
+/* It stays until what you do is kept again (#459). */
+.toast.kept { flex-wrap: wrap; border-left-color: var(--red); z-index: 1001; }
 @media (prefers-reduced-motion: reduce) { .toast { transition: opacity .2s; transform: none; } }
 
 /* Keyboard shortcuts in the menu (#214). */

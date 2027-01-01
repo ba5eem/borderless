@@ -21,7 +21,7 @@ export interface SetupContext {
   profile?: () => SomeProfile | null | undefined;
   updateProfile: (patch: Partial<Profile>) => Promise<unknown>;
   mine: Mine;
-  save: () => void;
+  save: (opts?: { now?: boolean }) => void;
   set: (patch: Partial<AppState>) => void;
   select: (id: string) => void;
   /** Left out on a phone, which has no tour. */
@@ -59,10 +59,9 @@ export function createSetup(ctx: SetupContext) {
 
   // ---------- watching, saved at once so the first watch survives a reload ----------
   const watched = (id: string) => !!ctx.mine.watch[id];
-  async function toggleWatch(id: string) {
+  function toggleWatch(id: string) {
     if (watched(id)) delete ctx.mine.watch[id]; else ctx.mine.watch[id] = true;
-    ctx.save();
-    await store.put('kv', 'mine', { ...ctx.mine }).catch(() => {});
+    ctx.save({ now: true });
     ctx.set({});
   }
 

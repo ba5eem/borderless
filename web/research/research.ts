@@ -25,6 +25,7 @@ import * as vault from '../vault.ts';
 import { canSeal, device, newId, tab } from '../browser-safe.ts';
 import { makeClient, describeError, HAIKU, SONNET, OPUS, cost, jsonOut } from '../claude.ts';
 import { jobFacts } from '../facts.ts';
+import { located, reachKind } from '../filters.ts';
 import { CATEGORIES } from '../categories.ts';
 import { limitFits } from '../jobui.ts';
 import { dedupeKeys, canonicalLink } from '../dedupe.ts';
@@ -269,10 +270,10 @@ export function classify(j: Partial<FoundPosting>, facts: Pick<JobFacts, 'limit'
   const onlyUs = (l: { where: string }) => l.where === 'United States' || US.test(l.where);
   if (limits.length && limits.every(onlyUs)) return { mode: 'us' };
   if (limits.length) {
-    const fits = limits.map((l) => limitFits(l, profile));
+    const fits = limits.map((l) => (reachKind({ limit: l }, profile) === 'home' ? 'yes' : limitFits(l, profile)));
     const where = limits.map((l) => l.where).join('; ');
     if (fits.includes('no')) return { drop: 'elsewhere' };
-    return fits.every((f) => f === 'yes') ? { mode: 'worldwide', why: `open in ${where}` } : { mode: 'unverified', missing: `limited to ${where}; set your country to check` };
+    return fits.every((f) => f === 'yes') ? { mode: 'worldwide', why: `open in ${where}` } : { mode: 'unverified', missing: `limited to ${where}; ${located(profile) ? 'check whether that includes you' : 'set your country to check'}` };
   }
   if (j.worldwide) return { mode: 'worldwide' };
   return { mode: 'unverified', missing: j.location ? 'no country rule stated' : 'no location stated' };

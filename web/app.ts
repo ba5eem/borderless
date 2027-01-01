@@ -17,6 +17,8 @@ import { currentId, mergeMine } from './merged.ts';
 import { fetchPulse, keptPulse, markDrawn } from './pulse.ts';
 import { usLine, ABROAD_LABEL, ABROAD_TIP } from './uscitizen.ts';
 import * as store from './store.ts';
+import { createKeeper } from './keeper.ts';
+import { keepNotice } from './keep-notice.ts';
 import { createCloseness } from './semantic/closeness.ts';
 import { beginsInChat, createChatHost } from './chat/host.ts';
 import { createAI } from './ai-ui.ts';
@@ -104,17 +106,18 @@ const LEGACY = 'borderless.pulse.v1'; // milestone 4 kept these in localStorage
 const dict = <T>(o: Record<string, T> = {}): Record<string, T> => Object.assign(Object.create(null), o);
 // Nothing is watched for you: sample employers are suggestions until chosen (setup.ts, #148).
 const mine: Mine = { watch: dict(), applied: dict(), notes: dict(), hidden: dict(), stack: DEFAULT_STACK };
-async function loadMine() {
-  let saved: Partial<Mine> | null | undefined = await store.get('kv', 'mine').catch(() => null);
+// An unread store is no empty one: nothing is written over it, and a failed write is tried again (#459, #460).
+const mineKeeper = createKeeper('mine', { take: takeMine, value: () => ({ ...mine }) });
+async function takeMine(saved: Partial<Mine> | null | undefined) {
   if (!saved) {
     try { saved = JSON.parse(localStorage.getItem(LEGACY)!); } catch { saved = null; }
-    if (saved) { await store.put('kv', 'mine', saved!).catch(() => {}); localStorage.removeItem(LEGACY); }
+    if (saved) mineKeeper.save().then(() => { if (!mineKeeper.dirty) localStorage.removeItem(LEGACY); });
   }
   if (!saved) {
     // Before #148 a first visit watched three examples without saving them; keep them for anyone who came before.
     const returning = !!((await store.get('kv', 'lastVisit').catch(() => null)) || (await store.get('kv', 'tourSeen').catch(() => null)));
     const ids = startingWatch({ returning });
-    if (ids.length) { mine.watch = dict({ ...Object.fromEntries(ids.map((id) => [id, true as boolean])), ...mine.watch }); await store.put('kv', 'mine', { ...mine }).catch(() => {}); }
+    if (ids.length) { mine.watch = dict({ ...Object.fromEntries(ids.map((id) => [id, true as boolean])), ...mine.watch }); mineKeeper.save(); }
   }
   if (saved && typeof saved === 'object') {
     // What you did before a slow store answered goes on top of what it holds (#394).
@@ -125,6 +128,9 @@ async function loadMine() {
     if (Array.isArray(saved.stack)) mine.stack = saved.stack;
     mergeMine(mine);
   }
+}
+async function loadMine() {
+  await mineKeeper.load();
   const profile = await store.get('kv', 'profile').catch(() => null);
   if (profile?.stack?.length) mine.stack = profile.stack;
 }
@@ -135,6 +141,8 @@ function syncApplied() {
   const a = dict<boolean>();
   for (const r of Object.values(tracker.data.jobs)) if (r.appliedAt && r.id !== null && r.id !== undefined) a[r.id] = true;
   // Written only when a mark came or went, not on every page load (#394).
+  // Your history could not be read yet: the marks kept here are all there is (#460).
+  if (!tracker.ready()) Object.assign(a, mine.applied);
   const ids = Object.keys(a), same = ids.length === Object.keys(mine.applied).length && ids.every((id) => mine.applied[id]);
   mine.applied = a;
   if (!same) save();
@@ -144,10 +152,15 @@ let localReady: Promise<unknown> = Promise.resolve();
 const loadLocal = () => (localReady = loadMine().catch(() => {}).then(() => tracker.load(mine.applied)).catch(() => {}).then(syncApplied));
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
 // Never before the saved copy is read: an almost empty one would go over it.
-const writeMine = () => { clearTimeout(saveTimer!); saveTimer = null; return localReady.then(() => store.put('kv', 'mine', { ...mine })).catch(() => {}); };
+const writeMine = () => { clearTimeout(saveTimer!); saveTimer = null; return localReady.then(() => mineKeeper.save()); };
 /** Saves `mine` after 300 ms (typing a note), or at once with { now: true } (Watch), so a reload right after a click keeps it. */
 const save = (opts?: { now?: boolean }) => { if (opts?.now) { writeMine(); return; } clearTimeout(saveTimer!); saveTimer = setTimeout(writeMine, 300); };
 addEventListener('pagehide', () => { if (saveTimer) writeMine(); });
+/** Reads your settings and results. When the store failed, it is done again once that works (#460). */
+let aiFailed = false;
+const startAI = () => { aiFailed = false; ai!.init(mine, () => { save(); C = C.map((c) => derive(c)); }).catch((e) => { aiFailed = true; if (!store.isReset(e)) console.error(e); }); };
+// What this browser keeps could be read after all: the page is drawn again with it.
+keepNotice(() => { syncApplied(); if (aiFailed) startAI(); if (!P) return; C = P.companies.map(derive); if (drawn) render(); });
 
 const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
 const monLabel = (ym: string) => `${MON[+ym.slice(5, 7) - 1]} ${ym.slice(0, 4)}`;
@@ -484,7 +497,7 @@ function pageRolesBlock(c: Company, d: CompanyDetail | null | undefined) {
     out.push(h('p', { class: 'warn' }, 'The careers address now leads to the front page, so this company has no careers page to watch.'));
   } else if (page?.none) {
     out.push(h('p', { class: 'none-note', title: 'The careers page itself says so; checked every hour' }, h('strong', null, 'No open roles right now.'), ' The careers page says it has no openings',
-      page.fetchedAt ? ` (checked ${fmtDay(page.fetchedAt.slice(0, 10))})` : '', '.'));
+      page.fetchedAt ? ` (checked ${fmtDay(page.fetchedAt)})` : '', '.'));
   } else if (free?.length) {
     // A role without its own link gets the page's, shared with the page's other roles (#141).
     const jobs = free.map((r) => ({ r, job: { id: null, title: r.title, company: c.id, companyName: c.name, url: r.url || page!.finalUrl || page!.url, sharedUrl: !r.url, cats: r.cats ?? [] } }));
@@ -497,7 +510,7 @@ function pageRolesBlock(c: Company, d: CompanyDetail | null | undefined) {
     out.push(h('p', { class: 'mut note' }, 'The roles on this page could not be read without AI (they may load with JavaScript). Open the page to see them.'));
   }
   if (pr) {
-    out.push(h('div', { class: 'lbl', style: { marginTop: '6px' } }, `Roles Claude read from the page on ${fmtDay(pr.at.slice(0, 10))}`),
+    out.push(h('div', { class: 'lbl', style: { marginTop: '6px' } }, `Roles Claude read from the page on ${fmtDay(pr.at)}`),
       pr.roles.length ? pr.roles.map((r) => h('div', { class: 'job' }, h('div', null, h('div', { class: 'jt' }, ext(pr.url, r.title) ?? r.title, ' ', ai!.whereBadge({ ...r, timezone: '', confidence: 'page', model: pr.model })),
         h('div', { class: 'meta mut' }, r.location || 'Location not given', r.team ? ` · ${r.team}` : '')))) : h('p', { class: 'mut' }, pr.note || 'No open roles on the page.'));
   } else if (!free?.length && !page?.none && ai?.hasKey?.()) {
@@ -1221,7 +1234,7 @@ async function start() {
   focus.init().then(startNudge).catch((err) => { if (!store.isReset(err)) console.warn('Suggestions:', err); });
   apps.init().catch(() => {});
   render();
-  ai.init(mine, () => { save(); C = C.map((c) => derive(c)); }).catch((e) => { if (!store.isReset(e)) console.error(e); });
+  startAI();
   searches.load().catch(() => {});
   // /?tour starts the tour; a first visit gets the short setup (#148). The new-jobs popup waits until they end.
   setTimeout(async () => { if (!(await tour!.maybeAutoStart().catch(() => false))) await offerSetup(); await newJobs!.init().catch(() => {}); ownerTools(); }, 400);
@@ -1387,7 +1400,7 @@ async function startPhone(app: HTMLElement) {
   focus.init().then(startNudge).catch((err) => { if (!store.isReset(err)) console.warn('Suggestions:', err); });
   await owner.init().catch(() => {});
   render();
-  ai.init(mine, () => { save(); C = C.map((c) => derive(c)); }).catch((e) => { if (!store.isReset(e)) console.error(e); });
+  startAI();
   searches.load().catch(() => {});
   setTimeout(async () => { await offerSetup(); await newJobs!.init().catch(() => {}); ownerTools(); }, 400);
 }
