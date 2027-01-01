@@ -1,10 +1,8 @@
 import SwiftUI
 
+// The others are told with the evidence (Evidence.swift).
 private let FLAGS: [String: String] = [
     "worldwide_evidence_older_than_2024": "Worldwide evidence is older than 2024; policy may have changed",
-    "worldwide_region_but_source_policy_is_hybrid_review_needed": "Source says “worldwide” but policy “hybrid”: contradictory",
-    "worldwide_region_but_source_policy_is_remote_friendly_review_needed": "“Worldwide” but only remote-friendly; worldwide roles may be the exception",
-    "large_enterprise_remote_roles_often_country_specific": "Large enterprise; remote roles are usually tied to a country",
     "company_size_unknown": "Company size is unknown in the source list",
     "jobs_url_is_homepage_no_careers_page_found": "Jobs URL is the homepage; no careers page found",
     "no_direct_careers_page_jobs_url_is_third_party_platform": "No direct careers page; jobs URL is a third-party platform",
@@ -34,6 +32,7 @@ struct CompanyView: View {
             VStack(alignment: .leading, spacing: 0) {
                 head(c)
                 kpis(c)
+                if let w = c.coverage?.warning { Callout(w).padding(T.pad) }
                 let cols = hsc == .regular ? [GridItem(.flexible(), spacing: 0, alignment: .top), GridItem(.flexible(), spacing: 0, alignment: .top)] : [GridItem(.flexible(), alignment: .top)]
                 LazyVGrid(columns: cols, spacing: 0) {
                     evidenceSec(c, roles)
@@ -87,7 +86,8 @@ struct CompanyView: View {
     }
 
     private func head(_ c: Company) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let ev = store.evidence(c)
+        return VStack(alignment: .leading, spacing: 8) {
             Text(c.name).font(.system(size: 26, weight: .bold).width(.condensed))
             HStack(spacing: 14) {
                 if let s = c.site, let u = URL(string: s), s.hasPrefix("http") { Link(destination: u) { Label(s.replacingOccurrences(of: #"^https?://(www\.)?"#, with: "", options: .regularExpression).trimmingCharacters(in: CharacterSet(charactersIn: "/")), systemImage: "arrow.up.right").labelStyle(TrailingIcon()) } }
@@ -96,9 +96,8 @@ struct CompanyView: View {
             }.font(T.sans(13)).foregroundStyle(T.blue)
             FlowRow(spacing: 6) {
                 Glyph(c: c).padding(.top, 4)
-                Text(statusLabel(c.status)).font(T.sans(13, .semibold))
-                Text("· \(c.conf ?? "unknown") confidence").font(T.sans(13)).foregroundStyle(T.mut)
-                Text("· " + (c.updated.map { String($0.prefix(7)) } ?? "undated")).font(T.mono(11.5)).foregroundStyle(T.mut).padding(.top, 1)
+                Text(ev.label).font(T.sans(13, .semibold))
+                Text("· " + ev.weight).font(T.sans(13)).foregroundStyle(T.mut)
             }
             if let s = c.startup {
                 HStack(alignment: .top, spacing: 6) {
@@ -147,12 +146,15 @@ struct CompanyView: View {
     private func evidenceSec(_ c: Company, _ roles: [RoleItem]) -> some View {
         var geo: [Elig: Int] = [.yes: 0, .maybe: 0, .no: 0]
         for r in roles { geo[store.badges(r.id, location: r.location, workplace: r.workplace).you, default: 0] += 1 }
-        let score = Rules.evidenceScore(c)
-        let asOfYear = Int(store.pulse?.asOf.prefix(4) ?? "") ?? 2026
-        return Sec("Worldwide hiring evidence", right: { c.status == "source_verified_worldwide" ? Tag(kind: .seed) : Tag(kind: .unknown, text: "Unverified") }) {
-            signal("Worldwide eligibility", value: "\(score)%", fraction: Double(score) / 100)
-            signal("Evidence age", value: c.updated.map { String($0.prefix(4)) } ?? "n/a",
-                   fraction: c.updated.flatMap { Int($0.prefix(4)) }.map { max(0.05, 1 - Double(asOfYear - $0) * 0.12) })
+        let ev = store.evidence(c)
+        let sure = ev.confidence == "high" || ev.confidence == "medium"
+        return Sec("Worldwide hiring evidence", right: { Tag(kind: sure ? .real : .unknown, text: ev.confidence.map { "\($0) confidence" } ?? "Confidence unknown") }) {
+            Text(ev.label).font(T.sans(15, .semibold))
+            HStack(spacing: 8) {
+                if !ev.dates.isEmpty { Text(ev.dates).font(T.mono(11.5)).foregroundStyle(T.mut).fixedSize(horizontal: false, vertical: true) }
+                if ev.age == .stale || ev.age == .undated { Tag(kind: .seed, text: ev.age.rawValue) }
+            }
+            ForEach(ev.notes, id: \.self) { Text($0).font(T.sans(12.5)).foregroundStyle(T.fg2).fixedSize(horizontal: false, vertical: true) }
             HStack { Lbl("Geographic eligibility · \(roles.count) roles", small: true); Spacer(); Tag(kind: .unknown, text: "Text") }.padding(.top, 4)
             if roles.isEmpty && store.details[c.id] == nil && !store.rolesReady && c.tracked == "board" { RolesPending() }
             else if roles.isEmpty {
@@ -176,15 +178,6 @@ struct CompanyView: View {
     private func legend(_ col: Color, _ t: String, _ n: Int) -> some View {
         HStack(spacing: 6) { Rectangle().fill(col).frame(width: 9, height: 9); Text(t).font(T.sans(12.5)).foregroundStyle(T.fg2); Spacer(); Text("\(n)").font(T.mono(12)).foregroundStyle(T.mut) }
     }
-    private func signal(_ label: String, value: String, fraction: Double?) -> some View {
-        HStack(spacing: 10) {
-            Text(label).font(T.sans(13)).frame(width: 128, alignment: .leading)
-            if let fraction { TrackBar(fraction: fraction, height: 6) }
-            else { Rectangle().stroke(T.mut2, style: StrokeStyle(lineWidth: 1, dash: [3, 2])).frame(height: 1) }
-            Text(value).font(T.mono(12, .medium)).frame(width: 44, alignment: .trailing)
-        }.frame(minHeight: 28)
-    }
-
     private func profileSec(_ c: Company) -> some View {
         let stack = store.mine.profile.stack, ov = store.overlap(c)
         return Sec("Company profile", right: { Tag(kind: .seed) }) {
@@ -227,7 +220,7 @@ struct CompanyView: View {
     private func activitySec(_ c: Company, _ d: CompanyDetail?) -> some View {
         Sec(c.tracked == "board" ? "Recent activity · 30 days" : "Recent activity", right: { c.tracked == "board" ? Tag(kind: .real) : Tag(kind: .unknown, text: "No history") }) {
             if c.tracked != "board" {
-                Text(c.tracked == "page" ? "No readable job board. The careers page is checked every night" + (c.page?.changedOn.map { "; it last changed \(fmtDay($0))" } ?? "") + "." : "Neither a job board nor a careers page could be reached.")
+                Text(c.tracked == "page" ? "No readable job board. The careers page is checked every hour" + (c.page?.changedOn.map { "; it last changed \(fmtDay($0))" } ?? "") + "." : "Neither a job board nor a careers page could be reached.")
                     .font(T.sans(13)).foregroundStyle(T.fg2)
             } else if let daily = d?.daily, !daily.isEmpty {
                 let mx = max(1, daily.map { max($0.opened, $0.closed) }.max() ?? 1), since = store.pulse?.trackingSince ?? ""
@@ -243,7 +236,7 @@ struct CompanyView: View {
                 HStack { Text(fmtDay(daily.first?.day)); Spacer(); Text("today") }.font(T.mono(10)).foregroundStyle(T.mut)
                 if daily.allSatisfy({ $0.opened == 0 && $0.closed == 0 }) { Callout("No roles opened or closed since tracking began \(fmtDay(since)).") }
             } else {
-                Text("Loading…").font(T.mono(12)).foregroundStyle(T.mut)
+                DetailPending(ids: [c.id], what: "the recent activity")
             }
         }
     }
@@ -265,13 +258,8 @@ struct CompanyView: View {
 
     @ViewBuilder private func rolesSec(_ c: Company, _ d: CompanyDetail?, _ roles: [RoleItem]) -> some View {
         let cats = Dictionary(roles.flatMap(\.cats).map { ($0, 1) }, uniquingKeysWith: +)
-        let isRemote: (RoleItem) -> Bool = { j in
-            let loc = j.location ?? ""
-            return j.workplace == "remote" || (j.workplace == nil && loc.range(of: #"\b(on-?site|in[- ]office|hybrid)\b"#, options: [.regularExpression, .caseInsensitive]) == nil)
-                || loc.range(of: "remote|anywhere|worldwide|global", options: [.regularExpression, .caseInsensitive]) != nil
-        }
         // Worldwide first: the Where filter, as in the web app (web/where.ts).
-        let remote = roles.filter(isRemote), remoteIds = Set(remote.map(\.id))
+        let remote = roles.filter { Rules.isRemoteRole(location: $0.location, workplace: $0.workplace) }, remoteIds = Set(remote.map(\.id))
         let hidden = store.whereHidden(remote.map { (id: $0.id, location: $0.location, workplace: $0.workplace, limit: $0.limit) })
         let shown = roles.filter { (!remoteOnly || remoteIds.contains($0.id)) && (roleCat == "all" || $0.cats.contains(roleCat))
             && (!remoteIds.contains($0.id) || store.whereShows($0.id, location: $0.location, workplace: $0.workplace, limit: $0.limit)) }
@@ -298,11 +286,12 @@ struct CompanyView: View {
                     moreButton("\(showClosed ? "Hide" : "Show") closed in 30 days (\(closed.count))") { showClosed.toggle() }
                     if showClosed { ForEach(closed) { j in RoleRow(j: RoleItem(job: j), companyName: c.name) } }
                 }
-                if d == nil { Text("Loading posted dates and links…").font(T.mono(12)).foregroundStyle(T.mut) }
+                if d == nil { DetailPending(ids: [c.id], what: "posted dates and links") }
             }
         } else if c.tracked == "page" {
             Sec("Available jobs", right: { Tag(kind: .unknown, text: "Careers page") }) {
                 if let pr = d?.page?.roles, !pr.isEmpty { ForEach(pr, id: \.self) { r in link(r.title, r.url ?? c.page?.url).padding(.vertical, 6) } }
+                else if d == nil { DetailPending(ids: [c.id], what: "the careers page’s roles") }
                 else { Text(d?.page?.none == true ? "The careers page says there are no openings right now." : "The roles on this page could not be read without AI. Open the careers page to see them.").font(T.sans(13)).foregroundStyle(T.fg2) }
             }
         }
@@ -318,10 +307,10 @@ struct CompanyView: View {
             if let q = c.quote, !q.isEmpty {
                 HStack(spacing: 10) { Rectangle().fill(T.line2).frame(width: 1); Text("“\(q)”").font(T.sans(13)).foregroundStyle(T.mut) }.fixedSize(horizontal: false, vertical: true)
             }
-            ForEach(c.flags, id: \.self) { f in HStack(alignment: .top, spacing: 8) { Text("▲"); Text(FLAGS[f] ?? f) }.font(T.sans(12.5)).foregroundStyle(T.gold) }
+            ForEach(c.flags.filter { Evidence.flagNotes[$0] == nil }, id: \.self) { f in HStack(alignment: .top, spacing: 8) { Text("▲"); Text(FLAGS[f] ?? f) }.font(T.sans(12.5)).foregroundStyle(T.gold) }
             if let boards = d?.boards, !boards.isEmpty {
-                Lbl("Read nightly from", small: true).padding(.top, 4)
-                ForEach(boards, id: \.token) { b in
+                Lbl("Read every hour from", small: true).padding(.top, 4)
+                ForEach(boards) { b in
                     HStack { Text("\(b.platform.capitalized) · ").font(T.sans(12.5)) + Text(b.token).font(T.mono(12.5)); Spacer(); Text(b.readText).font(T.mono(12)).foregroundStyle(T.mut) }
                         .padding(.vertical, 4)
                 }
@@ -334,7 +323,7 @@ struct CompanyView: View {
     }
 }
 
-/// One role on a profile: from the company detail (with link and posted date), or from the nightly open list.
+/// One role on a profile: from the company detail (with link and posted date), or from the list of open roles.
 struct RoleItem: Identifiable {
     let id: Int, title: String, url: String?, location: String?, workplace: String?, posted: String?, approx: Bool, state: String, closedOn: String?, cats: [String], limit: String?
     init(job j: Job) { id = j.id; title = j.title; url = j.url; location = j.location; workplace = j.workplace; posted = j.posted; approx = j.postedApprox ?? false; state = j.state ?? "open"; closedOn = j.closedOn; cats = j.cats ?? []; limit = j.limit }

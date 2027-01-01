@@ -1,5 +1,5 @@
 {
- "note": "Cases both the web app (web/filters.ts, web/seeker.ts, web/startup.ts, web/categories.ts) and the iOS app (Rules.swift, Seeker.swift, Models.swift, Categories.swift) must answer the same way. Checked by scanner/test/ios-parity.test.ts and BorderlessPulseTests/ParityTests.swift.",
+ "note": "Cases both the web app (web/filters.ts, web/facts.ts, web/evidence.ts, web/research/ and others) and the iOS app (Rules.swift, Facts.swift, Evidence.swift, Research.swift and others) must answer the same way. Checked by scanner/test/ios-parity.test.ts and BorderlessPulseTests/ParityTests.swift.",
  "reach": [
   {
    "location": "Remote",
@@ -1878,6 +1878,503 @@
    "expect": [
     "swe"
    ]
+  },
+  {
+   "title": "Software Engineering",
+   "departments": [],
+   "expect": [
+    "swe"
+   ]
+  },
+  {
+   "title": "Customer Service",
+   "departments": [],
+   "expect": [
+    "cs"
+   ]
+  },
+  {
+   "title": "Customer Support",
+   "departments": [],
+   "expect": [
+    "csup"
+   ]
+  },
+  {
+   "title": "Technical Support",
+   "departments": [],
+   "expect": [
+    "tsup"
+   ]
+  },
+  {
+   "title": "IT Help Desk",
+   "departments": [],
+   "expect": [
+    "help"
+   ]
+  },
+  {
+   "title": "Customer Success",
+   "departments": [],
+   "expect": [
+    "csm"
+   ]
+  },
+  {
+   "title": "Technical Account Management",
+   "departments": [],
+   "expect": [
+    "tam"
+   ]
+  },
+  {
+   "title": "Account Management",
+   "departments": [],
+   "expect": [
+    "am"
+   ]
+  },
+  {
+   "title": "Sales",
+   "departments": [],
+   "expect": [
+    "sales"
+   ]
+  },
+  {
+   "title": "Technical Sales",
+   "departments": [],
+   "expect": [
+    "sales",
+    "tsales"
+   ]
+  },
+  {
+   "title": "Sales Engineering",
+   "departments": [],
+   "expect": [
+    "sales",
+    "se"
+   ]
+  },
+  {
+   "title": "Business Development",
+   "departments": [],
+   "expect": [
+    "bd"
+   ]
+  },
+  {
+   "title": "Product Management",
+   "departments": [],
+   "expect": [
+    "pm"
+   ]
+  },
+  {
+   "title": "Project Management",
+   "departments": [],
+   "expect": [
+    "proj"
+   ]
+  },
+  {
+   "title": "Program Management",
+   "departments": [],
+   "expect": [
+    "prog"
+   ]
+  },
+  {
+   "title": "Operations Management",
+   "departments": [],
+   "expect": [
+    "opsm"
+   ]
+  },
+  {
+   "title": "Business Operations",
+   "departments": [],
+   "expect": [
+    "bizops"
+   ]
+  },
+  {
+   "title": "IT Management",
+   "departments": [],
+   "expect": []
+  },
+  {
+   "title": "Systems Administration",
+   "departments": [],
+   "expect": [
+    "sysadmin"
+   ]
+  },
+  {
+   "title": "Cloud Administration",
+   "departments": [],
+   "expect": []
+  },
+  {
+   "title": "Technical Consulting",
+   "departments": [],
+   "expect": []
+  },
+  {
+   "title": "Solutions Architecture",
+   "departments": [],
+   "expect": [
+    "sa"
+   ]
+  },
+  {
+   "title": "Implementation Specialist",
+   "departments": [],
+   "expect": [
+    "impl"
+   ]
+  },
+  {
+   "title": "Onboarding Specialist",
+   "departments": [],
+   "expect": [
+    "onb"
+   ]
+  },
+  {
+   "title": "Quality Assurance (QA)",
+   "departments": [],
+   "expect": [
+    "qa"
+   ]
+  },
+  {
+   "title": "Software Testing",
+   "departments": [],
+   "expect": [
+    "test"
+   ]
+  },
+  {
+   "title": "Technical Writing",
+   "departments": [],
+   "expect": [
+    "tw"
+   ]
+  },
+  {
+   "title": "Documentation Specialist",
+   "departments": [],
+   "expect": [
+    "docs"
+   ]
+  },
+  {
+   "title": "Training and Development",
+   "departments": [],
+   "expect": [
+    "td"
+   ]
+  },
+  {
+   "title": "Corporate Training",
+   "departments": [],
+   "expect": []
+  },
+  {
+   "title": "Instructional Design",
+   "departments": [],
+   "expect": [
+    "id"
+   ]
+  },
+  {
+   "title": "Online Teaching",
+   "departments": [],
+   "expect": [
+    "teach"
+   ]
+  },
+  {
+   "title": "AI Training",
+   "departments": [],
+   "expect": [
+    "aitrain"
+   ]
+  },
+  {
+   "title": "AI Response Evaluation",
+   "departments": [],
+   "expect": [
+    "aieval"
+   ]
+  },
+  {
+   "title": "AI Quality Assurance",
+   "departments": [],
+   "expect": [
+    "qa",
+    "aiqa"
+   ]
+  },
+  {
+   "title": "AI Data Annotation",
+   "departments": [],
+   "expect": [
+    "annot"
+   ]
+  },
+  {
+   "title": "Prompt Engineering",
+   "departments": [],
+   "expect": []
+  },
+  {
+   "title": "Research Assistant",
+   "departments": [],
+   "expect": [
+    "ra"
+   ]
+  },
+  {
+   "title": "Data Analysis",
+   "departments": [],
+   "expect": [
+    "da"
+   ]
+  },
+  {
+   "title": "Data Entry",
+   "departments": [],
+   "expect": [
+    "entry"
+   ]
+  },
+  {
+   "title": "Content Moderation",
+   "departments": [],
+   "expect": [
+    "mod"
+   ]
+  },
+  {
+   "title": "Community Management",
+   "departments": [],
+   "expect": [
+    "comm"
+   ]
+  },
+  {
+   "title": "Digital Marketing",
+   "departments": [],
+   "expect": [
+    "dm"
+   ]
+  },
+  {
+   "title": "SEO Specialist",
+   "departments": [],
+   "expect": [
+    "seo"
+   ]
+  },
+  {
+   "title": "Website Administration",
+   "departments": [],
+   "expect": []
+  },
+  {
+   "title": "E-commerce Management",
+   "departments": [],
+   "expect": [
+    "ecom"
+   ]
+  },
+  {
+   "title": "Virtual Assistant",
+   "departments": [],
+   "expect": [
+    "va"
+   ]
+  },
+  {
+   "title": "Executive Assistant",
+   "departments": [],
+   "expect": [
+    "ea"
+   ]
+  },
+  {
+   "title": "Administrative Support",
+   "departments": [],
+   "expect": [
+    "admin"
+   ]
+  },
+  {
+   "title": "Recruiting",
+   "departments": [],
+   "expect": [
+    "recr"
+   ]
+  },
+  {
+   "title": "Talent Acquisition",
+   "departments": [],
+   "expect": [
+    "ta"
+   ]
+  },
+  {
+   "title": "Research and Development",
+   "departments": [],
+   "expect": [
+    "rnd"
+   ]
+  },
+  {
+   "title": "Product Support",
+   "departments": [],
+   "expect": [
+    "psup"
+   ]
+  },
+  {
+   "title": "User Acceptance Testing",
+   "departments": [],
+   "expect": [
+    "test",
+    "uat"
+   ]
+  },
+  {
+   "title": "Technical Recruiting",
+   "departments": [],
+   "expect": [
+    "recr",
+    "trec"
+   ]
+  },
+  {
+   "title": "Developer Relations",
+   "departments": [],
+   "expect": [
+    "devrel"
+   ]
+  },
+  {
+   "title": "Developer Advocacy",
+   "departments": [],
+   "expect": [
+    "swe",
+    "devadv"
+   ]
+  },
+  {
+   "title": "Trust and Safety",
+   "departments": [],
+   "expect": [
+    "tns"
+   ]
+  },
+  {
+   "title": "Fraud Prevention",
+   "departments": [],
+   "expect": [
+    "fraud"
+   ]
+  },
+  {
+   "title": "Business Analysis",
+   "departments": [],
+   "expect": [
+    "ba"
+   ]
+  },
+  {
+   "title": "Operations Analyst",
+   "departments": [],
+   "expect": [
+    "opsa"
+   ]
+  },
+  {
+   "title": "Service Delivery Management",
+   "departments": [],
+   "expect": [
+    "sdm"
+   ]
+  },
+  {
+   "title": "Technical Project Coordination",
+   "departments": [],
+   "expect": []
+  },
+  {
+   "title": "Workforce Management",
+   "departments": [],
+   "expect": [
+    "wfm"
+   ]
+  },
+  {
+   "title": "Customer Experience Management",
+   "departments": [],
+   "expect": [
+    "cxm"
+   ]
+  },
+  {
+   "title": "IT Manager",
+   "departments": [],
+   "expect": [
+    "itm"
+   ]
+  },
+  {
+   "title": "Cloud Administrator",
+   "departments": [],
+   "expect": [
+    "cloudadm"
+   ]
+  },
+  {
+   "title": "Technical Consultant",
+   "departments": [],
+   "expect": [
+    "tcons"
+   ]
+  },
+  {
+   "title": "Corporate Trainer",
+   "departments": [],
+   "expect": [
+    "ctrain"
+   ]
+  },
+  {
+   "title": "Prompt Engineer",
+   "departments": [],
+   "expect": [
+    "prompt"
+   ]
+  },
+  {
+   "title": "Website Administrator",
+   "departments": [],
+   "expect": [
+    "webadm"
+   ]
+  },
+  {
+   "title": "Technical Project Coordinator",
+   "departments": [],
+   "expect": [
+    "proj",
+    "tpc"
+   ]
   }
  ],
  "regions": [
@@ -1947,5 +2444,4778 @@
    "country": "",
    "expect": []
   }
- ]
+ ],
+ "workplaces": [
+  {
+   "location": "Remote / London",
+   "workplace": "hybrid",
+   "expect": "hybrid",
+   "remote": false
+  },
+  {
+   "location": "Remote",
+   "workplace": "onsite",
+   "expect": "onsite",
+   "remote": false
+  },
+  {
+   "location": "Hybrid - Berlin",
+   "workplace": "remote",
+   "expect": "hybrid",
+   "remote": false
+  },
+  {
+   "location": "London (in-office)",
+   "workplace": "remote",
+   "expect": "onsite",
+   "remote": false
+  },
+  {
+   "location": "London, in person",
+   "workplace": "remote",
+   "expect": "onsite",
+   "remote": false
+  },
+  {
+   "location": "In-person, Lagos",
+   "workplace": null,
+   "expect": "onsite",
+   "remote": false
+  },
+  {
+   "location": "On-site, Austin",
+   "workplace": null,
+   "expect": "onsite",
+   "remote": false
+  },
+  {
+   "location": "Onsite",
+   "workplace": null,
+   "expect": "onsite",
+   "remote": false
+  },
+  {
+   "location": "Remote",
+   "workplace": null,
+   "expect": "remote",
+   "remote": true
+  },
+  {
+   "location": "Worldwide",
+   "workplace": null,
+   "expect": "remote",
+   "remote": true
+  },
+  {
+   "location": "Global",
+   "workplace": null,
+   "expect": "remote",
+   "remote": true
+  },
+  {
+   "location": "Globally distributed",
+   "workplace": null,
+   "expect": "remote",
+   "remote": true
+  },
+  {
+   "location": "Globalization Hub",
+   "workplace": null,
+   "expect": null,
+   "remote": true
+  },
+  {
+   "location": "Berlin",
+   "workplace": null,
+   "expect": null,
+   "remote": true
+  },
+  {
+   "location": "Berlin",
+   "workplace": "remote",
+   "expect": "remote",
+   "remote": true
+  },
+  {
+   "location": "",
+   "workplace": null,
+   "expect": null,
+   "remote": true
+  },
+  {
+   "location": null,
+   "workplace": null,
+   "expect": null,
+   "remote": true
+  },
+  {
+   "location": null,
+   "workplace": "hybrid",
+   "expect": "hybrid",
+   "remote": false
+  },
+  {
+   "location": "Remote",
+   "workplace": "Hybrid",
+   "expect": "hybrid",
+   "remote": false
+  },
+  {
+   "location": "Anywhere",
+   "workplace": "unknown",
+   "expect": "remote",
+   "remote": true
+  }
+ ],
+ "labels": [
+  {
+   "country": "united states",
+   "expect": "US"
+  },
+  {
+   "country": "united kingdom",
+   "expect": "UK"
+  },
+  {
+   "country": "germany",
+   "expect": "Germany"
+  },
+  {
+   "country": "timor-leste",
+   "expect": "Timor-Leste"
+  },
+  {
+   "country": "guinea-bissau",
+   "expect": "Guinea-Bissau"
+  },
+  {
+   "country": "bosnia and herzegovina",
+   "expect": "Bosnia and Herzegovina"
+  },
+  {
+   "country": "trinidad and tobago",
+   "expect": "Trinidad and Tobago"
+  },
+  {
+   "country": "saint vincent and the grenadines",
+   "expect": "Saint Vincent and the Grenadines"
+  },
+  {
+   "country": "côte d’ivoire",
+   "expect": "Côte D’ivoire"
+  },
+  {
+   "country": "åland",
+   "expect": "Åland"
+  },
+  {
+   "country": "philippines",
+   "expect": "Philippines"
+  }
+ ],
+ "evidence": [
+  {
+   "c": {
+    "status": "source_verified_worldwide",
+    "conf": "high",
+    "updated": "2026-11-02"
+   },
+   "asOf": "2026-12-20",
+   "detail": {
+    "checkedOn": "2026-12-01",
+    "verifiedOn": "2026-12-01"
+   },
+   "expect": {
+    "label": "Says it hires worldwide",
+    "short": "Worldwide · Nov 2026 · high",
+    "age": "fresh",
+    "notes": []
+   }
+  },
+  {
+   "c": {
+    "status": "source_verified_worldwide",
+    "conf": "medium",
+    "updated": "2025-06"
+   },
+   "asOf": "2026-12-20",
+   "expect": {
+    "label": "Says it hires worldwide",
+    "short": "Worldwide · Jun 2025 · medium",
+    "age": "aging",
+    "notes": [
+     "The source was last updated in Jun 2025, over a year ago.",
+     "Medium confidence: a profile of this company updated in 2024 or later. Borderless has not read the careers page itself.",
+     "Not yet confirmed against the live careers page."
+    ]
+   }
+  },
+  {
+   "c": {
+    "status": "source_verified_worldwide",
+    "conf": "low",
+    "updated": "2022-03-14",
+    "flags": [
+     "worldwide_region_but_source_policy_is_hybrid_review_needed",
+     "website_uses_http"
+    ]
+   },
+   "asOf": "2026-12-20",
+   "detail": {
+    "restrictions": [
+     "Not in Crimea"
+    ],
+    "checkedOn": "2026-11-30"
+   },
+   "expect": {
+    "label": "Says it hires worldwide",
+    "short": "Worldwide · Mar 2022 · low",
+    "age": "stale",
+    "notes": [
+     "Stale: the source was last updated in Mar 2022, more than 4 years before the last scan. Policies change; read the careers page before relying on it.",
+     "Low confidence: a profile of this company last updated before 2024, a company page not yet read, or a regional list.",
+     "The source says “worldwide” but also “hybrid”: the two disagree.",
+     "Restriction noted: Not in Crimea",
+     "Not yet confirmed against the live careers page."
+    ]
+   }
+  },
+  {
+   "c": {
+    "status": "requires_verification",
+    "conf": "unverified"
+   },
+   "asOf": "2026-12-20",
+   "expect": {
+    "label": "Worldwide hiring not confirmed",
+    "short": "Unconfirmed · undated · unverified",
+    "age": "undated",
+    "notes": [
+     "Undated: the source gives no date, so it may describe an old policy.",
+     "Unverified: only a general list of remote companies names it. Nothing about this company in particular says where it hires.",
+     "Not yet confirmed against the live careers page."
+    ]
+   }
+  },
+  {
+   "c": {
+    "status": "likely_region_restricted",
+    "updated": "2023-10-05",
+    "ownerCheck": {
+     "on": "2026-12-10",
+     "note": "EU only"
+    }
+   },
+   "asOf": "2026-12-20",
+   "expect": {
+    "label": "Hires in some regions only",
+    "short": "Some regions · Oct 2023",
+    "age": "stale",
+    "notes": [
+     "Stale: the source was last updated in Oct 2023, more than 3 years before the last scan. Policies change; read the careers page before relying on it.",
+     "Checked by the site owner on 2026-12-10: EU only."
+    ]
+   }
+  },
+  {
+   "c": {
+    "status": "likely_region_restricted",
+    "updated": "2026-01-05",
+    "ownerCheck": {
+     "on": "2026-12-10"
+    },
+    "flags": [
+     "large_enterprise_remote_roles_often_country_specific"
+    ]
+   },
+   "asOf": "2026-12-20",
+   "expect": {
+    "label": "Hires in some regions only",
+    "short": "Some regions · Jan 2026",
+    "age": "fresh",
+    "notes": [
+     "A large employer named only on a list: its remote roles are usually tied to a country.",
+     "Checked by the site owner on 2026-12-10."
+    ]
+   }
+  },
+  {
+   "c": {
+    "status": ""
+   },
+   "asOf": "2026-12-20",
+   "expect": {
+    "label": "No hiring-policy evidence",
+    "short": "No evidence",
+    "age": "undated",
+    "notes": [
+     "No source says where this company hires."
+    ]
+   }
+  }
+ ],
+ "hiring": [
+  {
+   "open": 0,
+   "on": true,
+   "q": "",
+   "watch": false,
+   "expect": false
+  },
+  {
+   "open": 3,
+   "on": true,
+   "q": "",
+   "watch": false,
+   "expect": true
+  },
+  {
+   "open": null,
+   "on": true,
+   "q": "",
+   "watch": false,
+   "expect": false
+  },
+  {
+   "open": 0,
+   "on": false,
+   "q": "",
+   "watch": false,
+   "expect": true
+  },
+  {
+   "open": null,
+   "on": true,
+   "q": "acme",
+   "watch": false,
+   "expect": true
+  },
+  {
+   "open": 0,
+   "on": true,
+   "q": "  ",
+   "watch": false,
+   "expect": false
+  },
+  {
+   "open": 0,
+   "on": true,
+   "q": "",
+   "watch": true,
+   "expect": true
+  }
+ ],
+ "limits": [
+  [
+   "Remote - united states of america",
+   "",
+   "United States",
+   "country"
+  ],
+  [
+   "Remote - european time zones",
+   "",
+   "European time zones",
+   "region"
+  ],
+  [
+   "Remote - united arab emirates",
+   "",
+   "United Arab Emirates",
+   "country"
+  ],
+  [
+   "Remote - dominican republic",
+   "",
+   "Dominican Republic",
+   "country"
+  ],
+  [
+   "Remote - british columbia",
+   "",
+   "Canada",
+   "country"
+  ],
+  [
+   "Remote - asia pacific",
+   "",
+   "APAC",
+   "region"
+  ],
+  [
+   "Remote - central america",
+   "",
+   "LATAM",
+   "region"
+  ],
+  [
+   "Remote - the netherlands",
+   "",
+   "Netherlands",
+   "country"
+  ],
+  [
+   "Remote - czech republic",
+   "",
+   "Czechia",
+   "country"
+  ],
+  [
+   "Remote - european union",
+   "",
+   "Europe",
+   "region"
+  ],
+  [
+   "Remote - north carolina",
+   "",
+   "United States",
+   "country"
+  ],
+  [
+   "Remote - south carolina",
+   "",
+   "United States",
+   "country"
+  ],
+  [
+   "Remote - united kingdom",
+   "",
+   "United Kingdom",
+   "country"
+  ],
+  [
+   "Remote - great britain",
+   "",
+   "United Kingdom",
+   "country"
+  ],
+  [
+   "Remote - latin america",
+   "",
+   "LATAM",
+   "region"
+  ],
+  [
+   "Remote - massachusetts",
+   "",
+   "United States",
+   "country"
+  ],
+  [
+   "Remote - new hampshire",
+   "",
+   "United States",
+   "country"
+  ],
+  [
+   "Remote - new york city",
+   "",
+   "United States",
+   "country"
+  ],
+  [
+   "Remote - north america",
+   "",
+   "North America",
+   "region"
+  ],
+  [
+   "Remote - san francisco",
+   "",
+   "United States",
+   "country"
+  ],
+  [
+   "Remote - south america",
+   "",
+   "LATAM",
+   "region"
+  ],
+  [
+   "Remote - united states",
+   "",
+   "United States",
+   "country"
+  ],
+  [
+   "Remote - west virginia",
+   "",
+   "United States",
+   "country"
+  ],
+  [
+   "Remote - north dakota",
+   "",
+   "United States",
+   "country"
+  ],
+  [
+   "Remote - pennsylvania",
+   "",
+   "United States",
+   "country"
+  ],
+  [
+   "Remote - rhode island",
+   "",
+   "United States",
+   "country"
+  ],
+  [
+   "Remote - saskatchewan",
+   "",
+   "Canada",
+   "country"
+  ],
+  [
+   "Remote - saudi arabia",
+   "",
+   "Saudi Arabia",
+   "country"
+  ],
+  [
+   "Remote - south africa",
+   "",
+   "South Africa",
+   "country"
+  ],
+  [
+   "Remote - south dakota",
+   "",
+   "United States",
+   "country"
+  ],
+  [
+   "Remote - the americas",
+   "",
+   "Americas",
+   "region"
+  ],
+  [
+   "Remote - connecticut",
+   "",
+   "United States",
+   "country"
+  ],
+  [
+   "Remote - deutschland",
+   "",
+   "Germany",
+   "country"
+  ],
+  [
+   "Remote - el salvador",
+   "",
+   "El Salvador",
+   "country"
+  ],
+  [
+   "Remote - los angeles",
+   "",
+   "United States",
+   "country"
+  ],
+  [
+   "Remote - mississippi",
+   "",
+   "United States",
+   "country"
+  ],
+  [
+   "Remote - netherlands",
+   "",
+   "Netherlands",
+   "country"
+  ],
+  [
+   "Remote - new zealand",
+   "",
+   "New Zealand",
+   "country"
+  ],
+  [
+   "Remote - nova scotia",
+   "",
+   "Canada",
+   "country"
+  ],
+  [
+   "Remote - philippines",
+   "",
+   "Philippines",
+   "country"
+  ],
+  [
+   "Remote - south korea",
+   "",
+   "South Korea",
+   "country"
+  ],
+  [
+   "Remote - switzerland",
+   "",
+   "Switzerland",
+   "country"
+  ],
+  [
+   "Remote - bangladesh",
+   "",
+   "Bangladesh",
+   "country"
+  ],
+  [
+   "Remote - california",
+   "",
+   "United States",
+   "country"
+  ],
+  [
+   "Remote - costa rica",
+   "",
+   "Costa Rica",
+   "country"
+  ],
+  [
+   "Remote - luxembourg",
+   "",
+   "Luxembourg",
+   "country"
+  ],
+  [
+   "Remote - manchester",
+   "",
+   "United Kingdom",
+   "country"
+  ],
+  [
+   "Remote - new jersey",
+   "",
+   "United States",
+   "country"
+  ],
+  [
+   "Remote - new mexico",
+   "",
+   "United States",
+   "country"
+  ],
+  [
+   "Remote - washington",
+   "",
+   "United States",
+   "country"
+  ],
+  [
+   "Remote - amsterdam",
+   "",
+   "Netherlands",
+   "country"
+  ],
+  [
+   "Remote - argentina",
+   "",
+   "Argentina",
+   "country"
+  ],
+  [
+   "Remote - australia",
+   "",
+   "Australia",
+   "country"
+  ],
+  [
+   "Remote - bangalore",
+   "",
+   "India",
+   "country"
+  ],
+  [
+   "Remote - barcelona",
+   "",
+   "Spain",
+   "country"
+  ],
+  [
+   "Remote - bengaluru",
+   "",
+   "India",
+   "country"
+  ],
+  [
+   "Remote - edinburgh",
+   "",
+   "United Kingdom",
+   "country"
+  ],
+  [
+   "Remote - guatemala",
+   "",
+   "Guatemala",
+   "country"
+  ],
+  [
+   "Remote - hong kong",
+   "",
+   "Hong Kong",
+   "country"
+  ],
+  [
+   "Remote - hyderabad",
+   "",
+   "India",
+   "country"
+  ],
+  [
+   "Remote - indonesia",
+   "",
+   "Indonesia",
+   "country"
+  ],
+  [
+   "Remote - lithuania",
+   "",
+   "Lithuania",
+   "country"
+  ],
+  [
+   "Remote - louisiana",
+   "",
+   "United States",
+   "country"
+  ],
+  [
+   "Remote - melbourne",
+   "",
+   "Australia",
+   "country"
+  ],
+  [
+   "Remote - minnesota",
+   "",
+   "United States",
+   "country"
+  ],
+  [
+   "Remote - new delhi",
+   "",
+   "India",
+   "country"
+  ],
+  [
+   "Remote - sao paulo",
+   "",
+   "Brazil",
+   "country"
+  ],
+  [
+   "Remote - singapore",
+   "",
+   "Singapore",
+   "country"
+  ],
+  [
+   "Remote - sri lanka",
+   "",
+   "Sri Lanka",
+   "country"
+  ],
+  [
+   "Remote - são paulo",
+   "",
+   "Brazil",
+   "country"
+  ],
+  [
+   "Remote - tennessee",
+   "",
+   "United States",
+   "country"
+  ],
+  [
+   "Remote - u.s.a.",
+   "",
+   "United States",
+   "country"
+  ],
+  [
+   "Remote - vancouver",
+   "",
+   "Canada",
+   "country"
+  ],
+  [
+   "Remote - wisconsin",
+   "",
+   "United States",
+   "country"
+  ],
+  [
+   "Remote - americas",
+   "",
+   "Americas",
+   "region"
+  ],
+  [
+   "Remote - arkansas",
+   "",
+   "United States",
+   "country"
+  ],
+  [
+   "Remote - brisbane",
+   "",
+   "Australia",
+   "country"
+  ],
+  [
+   "Remote - bulgaria",
+   "",
+   "Bulgaria",
+   "country"
+  ],
+  [
+   "Remote - colombia",
+   "",
+   "Colombia",
+   "country"
+  ],
+  [
+   "Remote - colorado",
+   "",
+   "United States",
+   "country"
+  ],
+  [
+   "Remote - delaware",
+   "",
+   "United States",
+   "country"
+  ],
+  [
+   "Remote - gurugram",
+   "",
+   "India",
+   "country"
+  ],
+  [
+   "Remote - honduras",
+   "",
+   "Honduras",
+   "country"
+  ],
+  [
+   "Remote - illinois",
+   "",
+   "United States",
+   "country"
+  ],
+  [
+   "Remote - kentucky",
+   "",
+   "United States",
+   "country"
+  ],
+  [
+   "Remote - malaysia",
+   "",
+   "Malaysia",
+   "country"
+  ],
+  [
+   "Remote - manitoba",
+   "",
+   "Canada",
+   "country"
+  ],
+  [
+   "Remote - maryland",
+   "",
+   "United States",
+   "country"
+  ],
+  [
+   "Remote - michigan",
+   "",
+   "United States",
+   "country"
+  ],
+  [
+   "Remote - missouri",
+   "",
+   "United States",
+   "country"
+  ],
+  [
+   "Remote - montreal",
+   "",
+   "Canada",
+   "country"
+  ],
+  [
+   "Remote - nebraska",
+   "",
+   "United States",
+   "country"
+  ],
+  [
+   "Remote - new york",
+   "",
+   "United States",
+   "country"
+  ],
+  [
+   "Remote - oklahoma",
+   "",
+   "United States",
+   "country"
+  ],
+  [
+   "Remote - pakistan",
+   "",
+   "Pakistan",
+   "country"
+  ],
+  [
+   "Remote - paraguay",
+   "",
+   "Paraguay",
+   "country"
+  ],
+  [
+   "Remote - portland",
+   "",
+   "United States",
+   "country"
+  ],
+  [
+   "Remote - portugal",
+   "",
+   "Portugal",
+   "country"
+  ],
+  [
+   "Remote - scotland",
+   "",
+   "United Kingdom",
+   "country"
+  ],
+  [
+   "Remote - slovakia",
+   "",
+   "Slovakia",
+   "country"
+  ],
+  [
+   "Remote - slovenia",
+   "",
+   "Slovenia",
+   "country"
+  ],
+  [
+   "Remote - tel aviv",
+   "",
+   "Israel",
+   "country"
+  ],
+  [
+   "Remote - thailand",
+   "",
+   "Thailand",
+   "country"
+  ],
+  [
+   "Remote - virginia",
+   "",
+   "United States",
+   "country"
+  ],
+  [
+   "Remote - alabama",
+   "",
+   "United States",
+   "country"
+  ],
+  [
+   "Remote - alberta",
+   "",
+   "Canada",
+   "country"
+  ],
+  [
+   "Remote - america",
+   "",
+   "United States",
+   "country"
+  ],
+  [
+   "Remote - arizona",
+   "",
+   "United States",
+   "country"
+  ],
+  [
+   "Remote - armenia",
+   "",
+   "Armenia",
+   "country"
+  ],
+  [
+   "Remote - atlanta",
+   "",
+   "United States",
+   "country"
+  ],
+  [
+   "Remote - austria",
+   "",
+   "Austria",
+   "country"
+  ],
+  [
+   "Remote - belgium",
+   "",
+   "Belgium",
+   "country"
+  ],
+  [
+   "Remote - bolivia",
+   "",
+   "Bolivia",
+   "country"
+  ],
+  [
+   "Remote - calgary",
+   "",
+   "Canada",
+   "country"
+  ],
+  [
+   "Remote - chennai",
+   "",
+   "India",
+   "country"
+  ],
+  [
+   "Remote - chicago",
+   "",
+   "United States",
+   "country"
+  ],
+  [
+   "Remote - croatia",
+   "",
+   "Croatia",
+   "country"
+  ],
+  [
+   "Remote - czechia",
+   "",
+   "Czechia",
+   "country"
+  ],
+  [
+   "Remote - denmark",
+   "",
+   "Denmark",
+   "country"
+  ],
+  [
+   "Remote - ecuador",
+   "",
+   "Ecuador",
+   "country"
+  ],
+  [
+   "Remote - england",
+   "",
+   "United Kingdom",
+   "country"
+  ],
+  [
+   "Remote - estonia",
+   "",
+   "Estonia",
+   "country"
+  ],
+  [
+   "Remote - finland",
+   "",
+   "Finland",
+   "country"
+  ],
+  [
+   "Remote - florida",
+   "",
+   "United States",
+   "country"
+  ],
+  [
+   "Remote - georgia",
+   "",
+   "United States",
+   "country"
+  ],
+  [
+   "Remote - germany",
+   "",
+   "Germany",
+   "country"
+  ],
+  [
+   "Remote - gurgaon",
+   "",
+   "India",
+   "country"
+  ],
+  [
+   "Remote - hamburg",
+   "",
+   "Germany",
+   "country"
+  ],
+  [
+   "Remote - holland",
+   "",
+   "Netherlands",
+   "country"
+  ],
+  [
+   "Remote - hungary",
+   "",
+   "Hungary",
+   "country"
+  ],
+  [
+   "Remote - iceland",
+   "",
+   "Iceland",
+   "country"
+  ],
+  [
+   "Remote - indiana",
+   "",
+   "United States",
+   "country"
+  ],
+  [
+   "Remote - ireland",
+   "",
+   "Ireland",
+   "country"
+  ],
+  [
+   "Remote - kutaisi",
+   "",
+   "Georgia",
+   "country"
+  ],
+  [
+   "Remote - montana",
+   "",
+   "United States",
+   "country"
+  ],
+  [
+   "Remote - morocco",
+   "",
+   "Morocco",
+   "country"
+  ],
+  [
+   "Remote - nigeria",
+   "",
+   "Nigeria",
+   "country"
+  ],
+  [
+   "Remote - ontario",
+   "",
+   "Canada",
+   "country"
+  ],
+  [
+   "Remote - romania",
+   "",
+   "Romania",
+   "country"
+  ],
+  [
+   "Remote - seattle",
+   "",
+   "United States",
+   "country"
+  ],
+  [
+   "Remote - tbilisi",
+   "",
+   "Georgia",
+   "country"
+  ],
+  [
+   "Remote - toronto",
+   "",
+   "Canada",
+   "country"
+  ],
+  [
+   "Remote - tunisia",
+   "",
+   "Tunisia",
+   "country"
+  ],
+  [
+   "Remote - türkiye",
+   "",
+   "Turkey",
+   "country"
+  ],
+  [
+   "Remote - ukraine",
+   "",
+   "Ukraine",
+   "country"
+  ],
+  [
+   "Remote - uruguay",
+   "",
+   "Uruguay",
+   "country"
+  ],
+  [
+   "Remote - vermont",
+   "",
+   "United States",
+   "country"
+  ],
+  [
+   "Remote - vietnam",
+   "",
+   "Vietnam",
+   "country"
+  ],
+  [
+   "Remote - wyoming",
+   "",
+   "United States",
+   "country"
+  ],
+  [
+   "Remote - alaska",
+   "",
+   "United States",
+   "country"
+  ],
+  [
+   "Remote - austin",
+   "",
+   "United States",
+   "country"
+  ],
+  [
+   "Remote - batumi",
+   "",
+   "Georgia",
+   "country"
+  ],
+  [
+   "Remote - berlin",
+   "",
+   "Germany",
+   "country"
+  ],
+  [
+   "Remote - boston",
+   "",
+   "United States",
+   "country"
+  ],
+  [
+   "Remote - brasil",
+   "",
+   "Brazil",
+   "country"
+  ],
+  [
+   "Remote - brazil",
+   "",
+   "Brazil",
+   "country"
+  ],
+  [
+   "Remote - canada",
+   "",
+   "Canada",
+   "country"
+  ],
+  [
+   "Remote - cyprus",
+   "",
+   "Cyprus",
+   "country"
+  ],
+  [
+   "Remote - denver",
+   "",
+   "United States",
+   "country"
+  ],
+  [
+   "Remote - dublin",
+   "",
+   "Ireland",
+   "country"
+  ],
+  [
+   "Remote - europe",
+   "",
+   "Europe",
+   "region"
+  ],
+  [
+   "Remote - france",
+   "",
+   "France",
+   "country"
+  ],
+  [
+   "Remote - greece",
+   "",
+   "Greece",
+   "country"
+  ],
+  [
+   "Remote - hawaii",
+   "",
+   "United States",
+   "country"
+  ],
+  [
+   "Remote - israel",
+   "",
+   "Israel",
+   "country"
+  ],
+  [
+   "Remote - kansas",
+   "",
+   "United States",
+   "country"
+  ],
+  [
+   "Remote - krakow",
+   "",
+   "Poland",
+   "country"
+  ],
+  [
+   "Remote - kraków",
+   "",
+   "Poland",
+   "country"
+  ],
+  [
+   "Remote - latvia",
+   "",
+   "Latvia",
+   "country"
+  ],
+  [
+   "Remote - london",
+   "",
+   "United Kingdom",
+   "country"
+  ],
+  [
+   "Remote - madrid",
+   "",
+   "Spain",
+   "country"
+  ],
+  [
+   "Remote - makati",
+   "",
+   "Philippines",
+   "country"
+  ],
+  [
+   "Remote - manila",
+   "",
+   "Philippines",
+   "country"
+  ],
+  [
+   "Remote - mexico",
+   "",
+   "Mexico",
+   "country"
+  ],
+  [
+   "Remote - mumbai",
+   "",
+   "India",
+   "country"
+  ],
+  [
+   "Remote - munich",
+   "",
+   "Germany",
+   "country"
+  ],
+  [
+   "Remote - nevada",
+   "",
+   "United States",
+   "country"
+  ],
+  [
+   "Remote - norway",
+   "",
+   "Norway",
+   "country"
+  ],
+  [
+   "Remote - oregon",
+   "",
+   "United States",
+   "country"
+  ],
+  [
+   "Remote - ottawa",
+   "",
+   "Canada",
+   "country"
+  ],
+  [
+   "Remote - panama",
+   "",
+   "Panama",
+   "country"
+  ],
+  [
+   "Remote - poland",
+   "",
+   "Poland",
+   "country"
+  ],
+  [
+   "Remote - quebec",
+   "",
+   "Canada",
+   "country"
+  ],
+  [
+   "Remote - serbia",
+   "",
+   "Serbia",
+   "country"
+  ],
+  [
+   "Remote - sweden",
+   "",
+   "Sweden",
+   "country"
+  ],
+  [
+   "Remote - sydney",
+   "",
+   "Australia",
+   "country"
+  ],
+  [
+   "Remote - taguig",
+   "",
+   "Philippines",
+   "country"
+  ],
+  [
+   "Remote - taiwan",
+   "",
+   "Taiwan",
+   "country"
+  ],
+  [
+   "Remote - the eu",
+   "",
+   "Europe",
+   "region"
+  ],
+  [
+   "Remote - turkey",
+   "",
+   "Turkey",
+   "country"
+  ],
+  [
+   "Remote - u.k.",
+   "",
+   null,
+   null
+  ],
+  [
+   "Remote - u.s.",
+   "",
+   null,
+   null
+  ],
+  [
+   "Remote - warsaw",
+   "",
+   "Poland",
+   "country"
+  ],
+  [
+   "Remote - chile",
+   "",
+   "Chile",
+   "country"
+  ],
+  [
+   "Remote - china",
+   "",
+   "China",
+   "country"
+  ],
+  [
+   "Remote - egypt",
+   "",
+   "Egypt",
+   "country"
+  ],
+  [
+   "Remote - ghana",
+   "",
+   "Ghana",
+   "country"
+  ],
+  [
+   "Remote - idaho",
+   "",
+   "United States",
+   "country"
+  ],
+  [
+   "Remote - india",
+   "",
+   "India",
+   "country"
+  ],
+  [
+   "Remote - italy",
+   "",
+   "Italy",
+   "country"
+  ],
+  [
+   "Remote - japan",
+   "",
+   "Japan",
+   "country"
+  ],
+  [
+   "Remote - kenya",
+   "",
+   "Kenya",
+   "country"
+  ],
+  [
+   "Remote - korea",
+   "",
+   "South Korea",
+   "country"
+  ],
+  [
+   "Remote - latam",
+   "",
+   "LATAM",
+   "region"
+  ],
+  [
+   "Remote - maine",
+   "",
+   "United States",
+   "country"
+  ],
+  [
+   "Remote - malta",
+   "",
+   "Malta",
+   "country"
+  ],
+  [
+   "Remote - miami",
+   "",
+   "United States",
+   "country"
+  ],
+  [
+   "Remote - nepal",
+   "",
+   "Nepal",
+   "country"
+  ],
+  [
+   "Remote - noida",
+   "",
+   "India",
+   "country"
+  ],
+  [
+   "Remote - osaka",
+   "",
+   "Japan",
+   "country"
+  ],
+  [
+   "Remote - paris",
+   "",
+   "France",
+   "country"
+  ],
+  [
+   "Remote - qatar",
+   "",
+   "Qatar",
+   "country"
+  ],
+  [
+   "Remote - spain",
+   "",
+   "Spain",
+   "country"
+  ],
+  [
+   "Remote - texas",
+   "",
+   "United States",
+   "country"
+  ],
+  [
+   "Remote - tokyo",
+   "",
+   "Japan",
+   "country"
+  ],
+  [
+   "Remote - wales",
+   "",
+   "United Kingdom",
+   "country"
+  ],
+  [
+   "Remote - apac",
+   "",
+   "APAC",
+   "region"
+  ],
+  [
+   "Remote - cebu",
+   "",
+   "Philippines",
+   "country"
+  ],
+  [
+   "Remote - emea",
+   "",
+   "EMEA",
+   "region"
+  ],
+  [
+   "Remote - iowa",
+   "",
+   "United States",
+   "country"
+  ],
+  [
+   "Remote - ohio",
+   "",
+   "United States",
+   "country"
+  ],
+  [
+   "Remote - peru",
+   "",
+   "Peru",
+   "country"
+  ],
+  [
+   "Remote - pune",
+   "",
+   "India",
+   "country"
+  ],
+  [
+   "Remote - utah",
+   "",
+   "United States",
+   "country"
+  ],
+  [
+   "Remote - cet",
+   "",
+   "European time zones",
+   "region"
+  ],
+  [
+   "Remote - nyc",
+   "",
+   "United States",
+   "country"
+  ],
+  [
+   "Remote - uae",
+   "",
+   "United Arab Emirates",
+   "country"
+  ],
+  [
+   "Remote - usa",
+   "",
+   "United States",
+   "country"
+  ],
+  [
+   "Remote - eu",
+   "",
+   "Europe",
+   "region"
+  ],
+  [
+   "Remote - uk",
+   "",
+   "United Kingdom",
+   "country"
+  ],
+  [
+   "Remote - us",
+   "",
+   null,
+   null
+  ],
+  [
+   "Paris, Texas",
+   "",
+   "United States",
+   "country"
+  ],
+  [
+   "London, Ontario",
+   "",
+   "Canada",
+   "country"
+  ],
+  [
+   "London, New York",
+   "",
+   "United Kingdom",
+   "country"
+  ],
+  [
+   "Remote, Dublin, OH",
+   "",
+   "United States",
+   "country"
+  ],
+  [
+   "Tbilisi, Georgia",
+   "",
+   "Georgia",
+   "country"
+  ],
+  [
+   "Atlanta, Georgia",
+   "",
+   "United States",
+   "country"
+  ],
+  [
+   "Remote US",
+   "",
+   "United States",
+   "country"
+  ],
+  [
+   "join us",
+   "",
+   null,
+   null
+  ],
+  [
+   "US or Canada",
+   "",
+   "United States, Canada",
+   "region"
+  ],
+  [
+   "Germany / France; Spain",
+   "",
+   "Germany, France, Spain",
+   "region"
+  ],
+  [
+   "Remote, excluding US",
+   "",
+   null,
+   null
+  ],
+  [
+   "Europe, excluding UK",
+   "",
+   "Europe",
+   "region"
+  ],
+  [
+   "Latin America",
+   "",
+   "LATAM",
+   "region"
+  ],
+  [
+   "America",
+   "",
+   "United States",
+   "country"
+  ],
+  [
+   "Remote",
+   "",
+   null,
+   null
+  ],
+  [
+   "",
+   "",
+   null,
+   null
+  ],
+  [
+   "Distributed",
+   "",
+   null,
+   null
+  ],
+  [
+   "Australia",
+   "",
+   "Australia",
+   "country"
+  ],
+  [
+   "Austin",
+   "",
+   "United States",
+   "country"
+  ],
+  [
+   "Indianapolis, Indiana",
+   "",
+   "United States",
+   "country"
+  ],
+  [
+   "Remote",
+   "This is a remote position within Canada.",
+   null,
+   null
+  ],
+  [
+   "Worldwide",
+   "This is a remote position within Canada.",
+   null,
+   null
+  ],
+  [
+   "Remote - Ireland",
+   "This is a remote position within Canada.",
+   "Ireland",
+   "country"
+  ],
+  [
+   "Remote",
+   "You must be based in the United States to apply.",
+   "United States",
+   "country"
+  ],
+  [
+   "Worldwide",
+   "You must be based in the United States to apply.",
+   "United States",
+   "country"
+  ],
+  [
+   "Remote - Ireland",
+   "You must be based in the United States to apply.",
+   "Ireland",
+   "country"
+  ],
+  [
+   "Remote",
+   "You must live in Germany.",
+   "Germany",
+   "country"
+  ],
+  [
+   "Worldwide",
+   "You must live in Germany.",
+   "Germany",
+   "country"
+  ],
+  [
+   "Remote - Ireland",
+   "You must live in Germany.",
+   "Ireland",
+   "country"
+  ],
+  [
+   "Remote",
+   "Applicants residing in Brazil are welcome.",
+   "Brazil",
+   "country"
+  ],
+  [
+   "Worldwide",
+   "Applicants residing in Brazil are welcome.",
+   null,
+   null
+  ],
+  [
+   "Remote - Ireland",
+   "Applicants residing in Brazil are welcome.",
+   "Ireland",
+   "country"
+  ],
+  [
+   "Remote",
+   "We are only hiring candidates in the UK.",
+   "United Kingdom",
+   "country"
+  ],
+  [
+   "Worldwide",
+   "We are only hiring candidates in the UK.",
+   "United Kingdom",
+   "country"
+  ],
+  [
+   "Remote - Ireland",
+   "We are only hiring candidates in the UK.",
+   "Ireland",
+   "country"
+  ],
+  [
+   "Remote",
+   "You are authorized to work in the US.",
+   "United States",
+   "country"
+  ],
+  [
+   "Worldwide",
+   "You are authorized to work in the US.",
+   "United States",
+   "country"
+  ],
+  [
+   "Remote - Ireland",
+   "You are authorized to work in the US.",
+   "Ireland",
+   "country"
+  ],
+  [
+   "Remote",
+   "You are legally eligible to work in Australia without sponsorship.",
+   "Australia",
+   "country"
+  ],
+  [
+   "Worldwide",
+   "You are legally eligible to work in Australia without sponsorship.",
+   "Australia",
+   "country"
+  ],
+  [
+   "Remote - Ireland",
+   "You are legally eligible to work in Australia without sponsorship.",
+   "Ireland",
+   "country"
+  ],
+  [
+   "Remote",
+   "A US-based role.",
+   "United States",
+   "country"
+  ],
+  [
+   "Worldwide",
+   "A US-based role.",
+   null,
+   null
+  ],
+  [
+   "Remote - Ireland",
+   "A US-based role.",
+   "Ireland",
+   "country"
+  ],
+  [
+   "Remote",
+   "Remote, India only.",
+   "India",
+   "country"
+  ],
+  [
+   "Worldwide",
+   "Remote, India only.",
+   "India",
+   "country"
+  ],
+  [
+   "Remote - Ireland",
+   "Remote, India only.",
+   "Ireland",
+   "country"
+  ],
+  [
+   "Remote",
+   "This role is only open to candidates in Mexico.",
+   "Mexico",
+   "country"
+  ],
+  [
+   "Worldwide",
+   "This role is only open to candidates in Mexico.",
+   "Mexico",
+   "country"
+  ],
+  [
+   "Remote - Ireland",
+   "This role is only open to candidates in Mexico.",
+   "Ireland",
+   "country"
+  ],
+  [
+   "Remote",
+   "Come and join us in Spain!",
+   null,
+   null
+  ],
+  [
+   "Worldwide",
+   "Come and join us in Spain!",
+   null,
+   null
+  ],
+  [
+   "Remote - Ireland",
+   "Come and join us in Spain!",
+   "Ireland",
+   "country"
+  ],
+  [
+   "Remote",
+   "Work from anywhere. Candidates located in France get lunch.",
+   null,
+   null
+  ],
+  [
+   "Worldwide",
+   "Work from anywhere. Candidates located in France get lunch.",
+   null,
+   null
+  ],
+  [
+   "Remote - Ireland",
+   "Work from anywhere. Candidates located in France get lunch.",
+   "Ireland",
+   "country"
+  ],
+  [
+   "Remote",
+   "We hire worldwide, but you must be located in Poland.",
+   "Poland",
+   "country"
+  ],
+  [
+   "Worldwide",
+   "We hire worldwide, but you must be located in Poland.",
+   "Poland",
+   "country"
+  ],
+  [
+   "Remote - Ireland",
+   "We hire worldwide, but you must be located in Poland.",
+   "Ireland",
+   "country"
+  ],
+  [
+   "Remote",
+   "This is not open worldwide. This is remote, Kenya only.",
+   "Kenya",
+   "country"
+  ],
+  [
+   "Worldwide",
+   "This is not open worldwide. This is remote, Kenya only.",
+   "Kenya",
+   "country"
+  ],
+  [
+   "Remote - Ireland",
+   "This is not open worldwide. This is remote, Kenya only.",
+   "Ireland",
+   "country"
+  ],
+  [
+   "Remote",
+   "We like the United States.",
+   null,
+   null
+  ],
+  [
+   "Worldwide",
+   "We like the United States.",
+   null,
+   null
+  ],
+  [
+   "Remote - Ireland",
+   "We like the United States.",
+   "Ireland",
+   "country"
+  ],
+  [
+   "Remote",
+   "You must be located in EMEA.",
+   "EMEA",
+   "region"
+  ],
+  [
+   "Worldwide",
+   "You must be located in EMEA.",
+   "EMEA",
+   "region"
+  ],
+  [
+   "Remote - Ireland",
+   "You must be located in EMEA.",
+   "Ireland",
+   "country"
+  ],
+  [
+   "Remote",
+   "Remote from Latin America",
+   "LATAM",
+   "region"
+  ],
+  [
+   "Worldwide",
+   "Remote from Latin America",
+   null,
+   null
+  ],
+  [
+   "Remote - Ireland",
+   "Remote from Latin America",
+   "Ireland",
+   "country"
+  ]
+ ],
+ "classified": [
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": false,
+    "countries": [],
+    "paid": true,
+    "expired": true,
+    "description": ""
+   },
+   "citizenship": "",
+   "livesIn": "",
+   "us": false,
+   "expect": "expired"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": false,
+    "countries": [],
+    "paid": true,
+    "expired": true,
+    "description": ""
+   },
+   "citizenship": "",
+   "livesIn": "Philippines",
+   "us": false,
+   "expect": "expired"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": false,
+    "countries": [],
+    "paid": true,
+    "expired": true,
+    "description": ""
+   },
+   "citizenship": "US",
+   "livesIn": "",
+   "us": false,
+   "expect": "expired"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": false,
+    "countries": [],
+    "paid": true,
+    "expired": true,
+    "description": ""
+   },
+   "citizenship": "",
+   "livesIn": "Philippines",
+   "us": true,
+   "expect": "expired"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": false,
+    "countries": [],
+    "paid": true,
+    "expired": true,
+    "description": ""
+   },
+   "citizenship": "",
+   "livesIn": "Australia",
+   "us": false,
+   "expect": "expired"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": false,
+    "countries": [],
+    "paid": false,
+    "expired": false,
+    "description": ""
+   },
+   "citizenship": "",
+   "livesIn": "",
+   "us": false,
+   "expect": "unpaid"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": false,
+    "countries": [],
+    "paid": false,
+    "expired": false,
+    "description": ""
+   },
+   "citizenship": "",
+   "livesIn": "Philippines",
+   "us": false,
+   "expect": "unpaid"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": false,
+    "countries": [],
+    "paid": false,
+    "expired": false,
+    "description": ""
+   },
+   "citizenship": "US",
+   "livesIn": "",
+   "us": false,
+   "expect": "unpaid"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": false,
+    "countries": [],
+    "paid": false,
+    "expired": false,
+    "description": ""
+   },
+   "citizenship": "",
+   "livesIn": "Philippines",
+   "us": true,
+   "expect": "unpaid"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": false,
+    "countries": [],
+    "paid": false,
+    "expired": false,
+    "description": ""
+   },
+   "citizenship": "",
+   "livesIn": "Australia",
+   "us": false,
+   "expect": "unpaid"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote",
+    "posted": "2026-12-17",
+    "workplace": "hybrid",
+    "worldwide": false,
+    "countries": [],
+    "paid": true,
+    "expired": false,
+    "description": ""
+   },
+   "citizenship": "",
+   "livesIn": "",
+   "us": false,
+   "expect": "hybrid"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote",
+    "posted": "2026-12-17",
+    "workplace": "hybrid",
+    "worldwide": false,
+    "countries": [],
+    "paid": true,
+    "expired": false,
+    "description": ""
+   },
+   "citizenship": "",
+   "livesIn": "Philippines",
+   "us": false,
+   "expect": "hybrid"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote",
+    "posted": "2026-12-17",
+    "workplace": "hybrid",
+    "worldwide": false,
+    "countries": [],
+    "paid": true,
+    "expired": false,
+    "description": ""
+   },
+   "citizenship": "US",
+   "livesIn": "",
+   "us": false,
+   "expect": "hybrid"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote",
+    "posted": "2026-12-17",
+    "workplace": "hybrid",
+    "worldwide": false,
+    "countries": [],
+    "paid": true,
+    "expired": false,
+    "description": ""
+   },
+   "citizenship": "",
+   "livesIn": "Philippines",
+   "us": true,
+   "expect": "hybrid"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote",
+    "posted": "2026-12-17",
+    "workplace": "hybrid",
+    "worldwide": false,
+    "countries": [],
+    "paid": true,
+    "expired": false,
+    "description": ""
+   },
+   "citizenship": "",
+   "livesIn": "Australia",
+   "us": false,
+   "expect": "hybrid"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote",
+    "posted": "2026-12-17",
+    "workplace": "onsite",
+    "worldwide": false,
+    "countries": [],
+    "paid": true,
+    "expired": false,
+    "description": ""
+   },
+   "citizenship": "",
+   "livesIn": "",
+   "us": false,
+   "expect": "onsite"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote",
+    "posted": "2026-12-17",
+    "workplace": "onsite",
+    "worldwide": false,
+    "countries": [],
+    "paid": true,
+    "expired": false,
+    "description": ""
+   },
+   "citizenship": "",
+   "livesIn": "Philippines",
+   "us": false,
+   "expect": "onsite"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote",
+    "posted": "2026-12-17",
+    "workplace": "onsite",
+    "worldwide": false,
+    "countries": [],
+    "paid": true,
+    "expired": false,
+    "description": ""
+   },
+   "citizenship": "US",
+   "livesIn": "",
+   "us": false,
+   "expect": "onsite"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote",
+    "posted": "2026-12-17",
+    "workplace": "onsite",
+    "worldwide": false,
+    "countries": [],
+    "paid": true,
+    "expired": false,
+    "description": ""
+   },
+   "citizenship": "",
+   "livesIn": "Philippines",
+   "us": true,
+   "expect": "onsite"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote",
+    "posted": "2026-12-17",
+    "workplace": "onsite",
+    "worldwide": false,
+    "countries": [],
+    "paid": true,
+    "expired": false,
+    "description": ""
+   },
+   "citizenship": "",
+   "livesIn": "Australia",
+   "us": false,
+   "expect": "onsite"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": false,
+    "countries": [],
+    "paid": true,
+    "expired": false,
+    "description": ""
+   },
+   "citizenship": "",
+   "livesIn": "",
+   "us": false,
+   "expect": "unverified"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": false,
+    "countries": [],
+    "paid": true,
+    "expired": false,
+    "description": ""
+   },
+   "citizenship": "",
+   "livesIn": "Philippines",
+   "us": false,
+   "expect": "unverified"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": false,
+    "countries": [],
+    "paid": true,
+    "expired": false,
+    "description": ""
+   },
+   "citizenship": "US",
+   "livesIn": "",
+   "us": false,
+   "expect": "unverified"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": false,
+    "countries": [],
+    "paid": true,
+    "expired": false,
+    "description": ""
+   },
+   "citizenship": "",
+   "livesIn": "Philippines",
+   "us": true,
+   "expect": "unverified"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": false,
+    "countries": [],
+    "paid": true,
+    "expired": false,
+    "description": ""
+   },
+   "citizenship": "",
+   "livesIn": "Australia",
+   "us": false,
+   "expect": "unverified"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": true,
+    "countries": [],
+    "paid": true,
+    "expired": false,
+    "description": ""
+   },
+   "citizenship": "",
+   "livesIn": "",
+   "us": false,
+   "expect": "worldwide"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": true,
+    "countries": [],
+    "paid": true,
+    "expired": false,
+    "description": ""
+   },
+   "citizenship": "",
+   "livesIn": "Philippines",
+   "us": false,
+   "expect": "worldwide"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": true,
+    "countries": [],
+    "paid": true,
+    "expired": false,
+    "description": ""
+   },
+   "citizenship": "US",
+   "livesIn": "",
+   "us": false,
+   "expect": "worldwide"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": true,
+    "countries": [],
+    "paid": true,
+    "expired": false,
+    "description": ""
+   },
+   "citizenship": "",
+   "livesIn": "Philippines",
+   "us": true,
+   "expect": "worldwide"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": true,
+    "countries": [],
+    "paid": true,
+    "expired": false,
+    "description": ""
+   },
+   "citizenship": "",
+   "livesIn": "Australia",
+   "us": false,
+   "expect": "worldwide"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": false,
+    "countries": [
+     "Germany"
+    ],
+    "paid": true,
+    "expired": false,
+    "description": ""
+   },
+   "citizenship": "",
+   "livesIn": "",
+   "us": false,
+   "expect": "unverified"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": false,
+    "countries": [
+     "Germany"
+    ],
+    "paid": true,
+    "expired": false,
+    "description": ""
+   },
+   "citizenship": "",
+   "livesIn": "Philippines",
+   "us": false,
+   "expect": "elsewhere"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": false,
+    "countries": [
+     "Germany"
+    ],
+    "paid": true,
+    "expired": false,
+    "description": ""
+   },
+   "citizenship": "US",
+   "livesIn": "",
+   "us": false,
+   "expect": "elsewhere"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": false,
+    "countries": [
+     "Germany"
+    ],
+    "paid": true,
+    "expired": false,
+    "description": ""
+   },
+   "citizenship": "",
+   "livesIn": "Philippines",
+   "us": true,
+   "expect": "elsewhere"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": false,
+    "countries": [
+     "Germany"
+    ],
+    "paid": true,
+    "expired": false,
+    "description": ""
+   },
+   "citizenship": "",
+   "livesIn": "Australia",
+   "us": false,
+   "expect": "elsewhere"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": false,
+    "countries": [
+     "Philippines",
+     "Vietnam"
+    ],
+    "paid": true,
+    "expired": false,
+    "description": ""
+   },
+   "citizenship": "",
+   "livesIn": "",
+   "us": false,
+   "expect": "unverified"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": false,
+    "countries": [
+     "Philippines",
+     "Vietnam"
+    ],
+    "paid": true,
+    "expired": false,
+    "description": ""
+   },
+   "citizenship": "",
+   "livesIn": "Philippines",
+   "us": false,
+   "expect": "worldwide"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": false,
+    "countries": [
+     "Philippines",
+     "Vietnam"
+    ],
+    "paid": true,
+    "expired": false,
+    "description": ""
+   },
+   "citizenship": "US",
+   "livesIn": "",
+   "us": false,
+   "expect": "elsewhere"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": false,
+    "countries": [
+     "Philippines",
+     "Vietnam"
+    ],
+    "paid": true,
+    "expired": false,
+    "description": ""
+   },
+   "citizenship": "",
+   "livesIn": "Philippines",
+   "us": true,
+   "expect": "worldwide"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": false,
+    "countries": [
+     "Philippines",
+     "Vietnam"
+    ],
+    "paid": true,
+    "expired": false,
+    "description": ""
+   },
+   "citizenship": "",
+   "livesIn": "Australia",
+   "us": false,
+   "expect": "elsewhere"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": false,
+    "countries": [
+     "USA"
+    ],
+    "paid": true,
+    "expired": false,
+    "description": ""
+   },
+   "citizenship": "",
+   "livesIn": "",
+   "us": false,
+   "expect": "us"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": false,
+    "countries": [
+     "USA"
+    ],
+    "paid": true,
+    "expired": false,
+    "description": ""
+   },
+   "citizenship": "",
+   "livesIn": "Philippines",
+   "us": false,
+   "expect": "us"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": false,
+    "countries": [
+     "USA"
+    ],
+    "paid": true,
+    "expired": false,
+    "description": ""
+   },
+   "citizenship": "US",
+   "livesIn": "",
+   "us": false,
+   "expect": "us"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": false,
+    "countries": [
+     "USA"
+    ],
+    "paid": true,
+    "expired": false,
+    "description": ""
+   },
+   "citizenship": "",
+   "livesIn": "Philippines",
+   "us": true,
+   "expect": "us"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": false,
+    "countries": [
+     "USA"
+    ],
+    "paid": true,
+    "expired": false,
+    "description": ""
+   },
+   "citizenship": "",
+   "livesIn": "Australia",
+   "us": false,
+   "expect": "us"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": true,
+    "countries": [
+     "United States"
+    ],
+    "paid": true,
+    "expired": false,
+    "description": ""
+   },
+   "citizenship": "",
+   "livesIn": "",
+   "us": false,
+   "expect": "us"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": true,
+    "countries": [
+     "United States"
+    ],
+    "paid": true,
+    "expired": false,
+    "description": ""
+   },
+   "citizenship": "",
+   "livesIn": "Philippines",
+   "us": false,
+   "expect": "us"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": true,
+    "countries": [
+     "United States"
+    ],
+    "paid": true,
+    "expired": false,
+    "description": ""
+   },
+   "citizenship": "US",
+   "livesIn": "",
+   "us": false,
+   "expect": "us"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": true,
+    "countries": [
+     "United States"
+    ],
+    "paid": true,
+    "expired": false,
+    "description": ""
+   },
+   "citizenship": "",
+   "livesIn": "Philippines",
+   "us": true,
+   "expect": "us"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": true,
+    "countries": [
+     "United States"
+    ],
+    "paid": true,
+    "expired": false,
+    "description": ""
+   },
+   "citizenship": "",
+   "livesIn": "Australia",
+   "us": false,
+   "expect": "us"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": true,
+    "countries": [
+     "Worldwide",
+     " "
+    ],
+    "paid": true,
+    "expired": false,
+    "description": ""
+   },
+   "citizenship": "",
+   "livesIn": "",
+   "us": false,
+   "expect": "worldwide"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": true,
+    "countries": [
+     "Worldwide",
+     " "
+    ],
+    "paid": true,
+    "expired": false,
+    "description": ""
+   },
+   "citizenship": "",
+   "livesIn": "Philippines",
+   "us": false,
+   "expect": "worldwide"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": true,
+    "countries": [
+     "Worldwide",
+     " "
+    ],
+    "paid": true,
+    "expired": false,
+    "description": ""
+   },
+   "citizenship": "US",
+   "livesIn": "",
+   "us": false,
+   "expect": "worldwide"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": true,
+    "countries": [
+     "Worldwide",
+     " "
+    ],
+    "paid": true,
+    "expired": false,
+    "description": ""
+   },
+   "citizenship": "",
+   "livesIn": "Philippines",
+   "us": true,
+   "expect": "worldwide"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": true,
+    "countries": [
+     "Worldwide",
+     " "
+    ],
+    "paid": true,
+    "expired": false,
+    "description": ""
+   },
+   "citizenship": "",
+   "livesIn": "Australia",
+   "us": false,
+   "expect": "worldwide"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": false,
+    "countries": [
+     "Australia"
+    ],
+    "paid": true,
+    "expired": false,
+    "description": ""
+   },
+   "citizenship": "",
+   "livesIn": "",
+   "us": false,
+   "expect": "unverified"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": false,
+    "countries": [
+     "Australia"
+    ],
+    "paid": true,
+    "expired": false,
+    "description": ""
+   },
+   "citizenship": "",
+   "livesIn": "Philippines",
+   "us": false,
+   "expect": "elsewhere"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": false,
+    "countries": [
+     "Australia"
+    ],
+    "paid": true,
+    "expired": false,
+    "description": ""
+   },
+   "citizenship": "US",
+   "livesIn": "",
+   "us": false,
+   "expect": "elsewhere"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": false,
+    "countries": [
+     "Australia"
+    ],
+    "paid": true,
+    "expired": false,
+    "description": ""
+   },
+   "citizenship": "",
+   "livesIn": "Philippines",
+   "us": true,
+   "expect": "elsewhere"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": false,
+    "countries": [
+     "Australia"
+    ],
+    "paid": true,
+    "expired": false,
+    "description": ""
+   },
+   "citizenship": "",
+   "livesIn": "Australia",
+   "us": false,
+   "expect": "worldwide"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote - US",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": false,
+    "countries": [],
+    "paid": true,
+    "expired": false,
+    "description": ""
+   },
+   "citizenship": "",
+   "livesIn": "",
+   "us": false,
+   "expect": "us"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote - US",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": false,
+    "countries": [],
+    "paid": true,
+    "expired": false,
+    "description": ""
+   },
+   "citizenship": "",
+   "livesIn": "Philippines",
+   "us": false,
+   "expect": "us"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote - US",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": false,
+    "countries": [],
+    "paid": true,
+    "expired": false,
+    "description": ""
+   },
+   "citizenship": "US",
+   "livesIn": "",
+   "us": false,
+   "expect": "us"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote - US",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": false,
+    "countries": [],
+    "paid": true,
+    "expired": false,
+    "description": ""
+   },
+   "citizenship": "",
+   "livesIn": "Philippines",
+   "us": true,
+   "expect": "us"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote - US",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": false,
+    "countries": [],
+    "paid": true,
+    "expired": false,
+    "description": ""
+   },
+   "citizenship": "",
+   "livesIn": "Australia",
+   "us": false,
+   "expect": "us"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": true,
+    "countries": [],
+    "paid": true,
+    "expired": false,
+    "description": "You must be based in the United States."
+   },
+   "citizenship": "",
+   "livesIn": "",
+   "us": false,
+   "expect": "us"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": true,
+    "countries": [],
+    "paid": true,
+    "expired": false,
+    "description": "You must be based in the United States."
+   },
+   "citizenship": "",
+   "livesIn": "Philippines",
+   "us": false,
+   "expect": "us"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": true,
+    "countries": [],
+    "paid": true,
+    "expired": false,
+    "description": "You must be based in the United States."
+   },
+   "citizenship": "US",
+   "livesIn": "",
+   "us": false,
+   "expect": "us"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": true,
+    "countries": [],
+    "paid": true,
+    "expired": false,
+    "description": "You must be based in the United States."
+   },
+   "citizenship": "",
+   "livesIn": "Philippines",
+   "us": true,
+   "expect": "us"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": true,
+    "countries": [],
+    "paid": true,
+    "expired": false,
+    "description": "You must be based in the United States."
+   },
+   "citizenship": "",
+   "livesIn": "Australia",
+   "us": false,
+   "expect": "us"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Worldwide",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": true,
+    "countries": [],
+    "paid": true,
+    "expired": false,
+    "description": "You must be located in Germany."
+   },
+   "citizenship": "",
+   "livesIn": "",
+   "us": false,
+   "expect": "unverified"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Worldwide",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": true,
+    "countries": [],
+    "paid": true,
+    "expired": false,
+    "description": "You must be located in Germany."
+   },
+   "citizenship": "",
+   "livesIn": "Philippines",
+   "us": false,
+   "expect": "elsewhere"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Worldwide",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": true,
+    "countries": [],
+    "paid": true,
+    "expired": false,
+    "description": "You must be located in Germany."
+   },
+   "citizenship": "US",
+   "livesIn": "",
+   "us": false,
+   "expect": "elsewhere"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Worldwide",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": true,
+    "countries": [],
+    "paid": true,
+    "expired": false,
+    "description": "You must be located in Germany."
+   },
+   "citizenship": "",
+   "livesIn": "Philippines",
+   "us": true,
+   "expect": "elsewhere"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Worldwide",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": true,
+    "countries": [],
+    "paid": true,
+    "expired": false,
+    "description": "You must be located in Germany."
+   },
+   "citizenship": "",
+   "livesIn": "Australia",
+   "us": false,
+   "expect": "elsewhere"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": false,
+    "countries": [
+     "Philippines"
+    ],
+    "paid": true,
+    "expired": false,
+    "description": "You must be based in Germany."
+   },
+   "citizenship": "",
+   "livesIn": "",
+   "us": false,
+   "expect": "unverified"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": false,
+    "countries": [
+     "Philippines"
+    ],
+    "paid": true,
+    "expired": false,
+    "description": "You must be based in Germany."
+   },
+   "citizenship": "",
+   "livesIn": "Philippines",
+   "us": false,
+   "expect": "elsewhere"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": false,
+    "countries": [
+     "Philippines"
+    ],
+    "paid": true,
+    "expired": false,
+    "description": "You must be based in Germany."
+   },
+   "citizenship": "US",
+   "livesIn": "",
+   "us": false,
+   "expect": "elsewhere"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": false,
+    "countries": [
+     "Philippines"
+    ],
+    "paid": true,
+    "expired": false,
+    "description": "You must be based in Germany."
+   },
+   "citizenship": "",
+   "livesIn": "Philippines",
+   "us": true,
+   "expect": "elsewhere"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Remote",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": false,
+    "countries": [
+     "Philippines"
+    ],
+    "paid": true,
+    "expired": false,
+    "description": "You must be based in Germany."
+   },
+   "citizenship": "",
+   "livesIn": "Australia",
+   "us": false,
+   "expect": "elsewhere"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Canada",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": false,
+    "countries": [
+     "United States"
+    ],
+    "paid": true,
+    "expired": false,
+    "description": ""
+   },
+   "citizenship": "",
+   "livesIn": "",
+   "us": false,
+   "expect": "unverified"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Canada",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": false,
+    "countries": [
+     "United States"
+    ],
+    "paid": true,
+    "expired": false,
+    "description": ""
+   },
+   "citizenship": "",
+   "livesIn": "Philippines",
+   "us": false,
+   "expect": "elsewhere"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Canada",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": false,
+    "countries": [
+     "United States"
+    ],
+    "paid": true,
+    "expired": false,
+    "description": ""
+   },
+   "citizenship": "US",
+   "livesIn": "",
+   "us": false,
+   "expect": "elsewhere"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Canada",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": false,
+    "countries": [
+     "United States"
+    ],
+    "paid": true,
+    "expired": false,
+    "description": ""
+   },
+   "citizenship": "",
+   "livesIn": "Philippines",
+   "us": true,
+   "expect": "elsewhere"
+  },
+  {
+   "job": {
+    "title": "Engineer",
+    "company": "Acme",
+    "company_website": "https://acme.test",
+    "url": "https://acme.test/jobs/1",
+    "requisition_id": "",
+    "location": "Canada",
+    "posted": "2026-12-17",
+    "workplace": "remote",
+    "worldwide": false,
+    "countries": [
+     "United States"
+    ],
+    "paid": true,
+    "expired": false,
+    "description": ""
+   },
+   "citizenship": "",
+   "livesIn": "Australia",
+   "us": false,
+   "expect": "elsewhere"
+  }
+ ],
+ "openings": [
+  {
+   "url": "https://boards.greenhouse.io/acme/jobs/123?gh_src=x",
+   "company": "Acme",
+   "requisition": "",
+   "expect": [
+    "req:greenhouse:123",
+    "link:https://boards.greenhouse.io/acme/jobs/123"
+   ]
+  },
+  {
+   "url": "https://acme.test/careers?gh_jid=123",
+   "company": "Acme",
+   "requisition": "",
+   "expect": [
+    "req:greenhouse:123",
+    "link:https://acme.test/careers?gh_jid=123"
+   ]
+  },
+  {
+   "url": "https://jobs.lever.co/acme/0A1B2C3D-0000-1111-2222-333344445555/apply",
+   "company": "Acme",
+   "requisition": "",
+   "expect": [
+    "req:lever:0a1b2c3d-0000-1111-2222-333344445555",
+    "link:https://jobs.lever.co/acme/0A1B2C3D-0000-1111-2222-333344445555"
+   ]
+  },
+  {
+   "url": "https://jobs.ashbyhq.com/acme/0a1b2c3d-0000-1111-2222-333344445555?utm_source=x",
+   "company": "Acme",
+   "requisition": "",
+   "expect": [
+    "req:ashby:0a1b2c3d-0000-1111-2222-333344445555",
+    "link:https://jobs.ashbyhq.com/acme/0a1b2c3d-0000-1111-2222-333344445555"
+   ]
+  },
+  {
+   "url": "https://apply.workable.com/Acme/j/ab12cd34ef/",
+   "company": "Acme",
+   "requisition": "",
+   "expect": [
+    "req:workable:acme:AB12CD34EF",
+    "link:https://apply.workable.com/Acme/j/ab12cd34ef"
+   ]
+  },
+  {
+   "url": "https://jobs.smartrecruiters.com/Acme/743999999-engineer",
+   "company": "Acme",
+   "requisition": "",
+   "expect": [
+    "req:smartrecruiters:acme:743999999",
+    "link:https://jobs.smartrecruiters.com/Acme/743999999-engineer"
+   ]
+  },
+  {
+   "url": "https://acme.wd1.myworkdayjobs.com/en-US/x/job/Remote/Engineer_JR-10023-1",
+   "company": "Acme",
+   "requisition": "",
+   "expect": [
+    "req:workday:acme:JR-10023-1",
+    "link:https://acme.wd1.myworkdayjobs.com/en-US/x/job/Remote/Engineer_JR-10023-1"
+   ]
+  },
+  {
+   "url": "https://acme.recruitee.com/o/Engineer",
+   "company": "Acme",
+   "requisition": "",
+   "expect": [
+    "req:recruitee:acme:engineer",
+    "link:https://acme.recruitee.com/o/Engineer"
+   ]
+  },
+  {
+   "url": "https://acme.teamtailor.com/jobs/5512-engineer",
+   "company": "Acme",
+   "requisition": "",
+   "expect": [
+    "req:teamtailor:acme:5512",
+    "link:https://acme.teamtailor.com/jobs/5512-engineer"
+   ]
+  },
+  {
+   "url": "https://acme.breezy.hr/p/0123456789ab-engineer",
+   "company": "Acme",
+   "requisition": "",
+   "expect": [
+    "req:breezy:0123456789ab",
+    "link:https://acme.breezy.hr/p/0123456789ab-engineer"
+   ]
+  },
+  {
+   "url": "https://acme.bamboohr.com/careers/77",
+   "company": "Acme",
+   "requisition": "",
+   "expect": [
+    "req:bamboohr:acme:77",
+    "link:https://acme.bamboohr.com/careers/77"
+   ]
+  },
+  {
+   "url": "https://acme.bamboohr.com/jobs/view.php?id=78",
+   "company": "Acme",
+   "requisition": "",
+   "expect": [
+    "req:bamboohr:acme:78",
+    "link:https://acme.bamboohr.com/jobs/view.php?id=78"
+   ]
+  },
+  {
+   "url": "https://www.Acme.test/Jobs/1/?utm_source=a&b=2&a=1#top",
+   "company": "Acmé, Inc.",
+   "requisition": "REQ-0042",
+   "expect": [
+    "rid:acmeinc:req0042",
+    "link:https://acme.test/Jobs/1?a=1&b=2"
+   ]
+  },
+  {
+   "url": "https://acme.test/jobs/1/apply",
+   "company": "Acme",
+   "requisition": "R1",
+   "expect": [
+    "link:https://acme.test/jobs/1"
+   ]
+  },
+  {
+   "url": "mailto:jobs@acme.test",
+   "company": "Acme",
+   "requisition": "REQ-9",
+   "expect": [
+    "rid:acme:req9"
+   ]
+  },
+  {
+   "url": "not a link",
+   "company": "",
+   "requisition": "REQ-9",
+   "expect": []
+  },
+  {
+   "url": "http://acme.test",
+   "company": "Acme",
+   "requisition": "",
+   "expect": [
+    "link:https://acme.test"
+   ]
+  }
+ ],
+ "searches": [
+  {
+   "categories": [],
+   "stack": [],
+   "expect": [
+    "remote worldwide"
+   ]
+  },
+  {
+   "categories": [],
+   "stack": [
+    "swift",
+    "go",
+    "rust"
+   ],
+   "expect": [
+    "remote swift go developer"
+   ]
+  },
+  {
+   "categories": [
+    "swe",
+    "data",
+    "pm",
+    "qa"
+   ],
+   "stack": [
+    "swift"
+   ],
+   "expect": [
+    "remote software engineering",
+    "remote data",
+    "remote product management"
+   ]
+  },
+  {
+   "categories": [
+    "swe",
+    "cs",
+    "csup"
+   ],
+   "stack": [],
+   "expect": [
+    "remote software engineering",
+    "remote customer service",
+    "remote customer support"
+   ]
+  },
+  {
+   "categories": [
+    "gone"
+   ],
+   "stack": [],
+   "expect": [
+    "remote gone"
+   ]
+  }
+ ],
+ "runs": [
+  {
+   "us": false,
+   "livesIn": "Philippines",
+   "seen": [
+    "link:https://old.test/1"
+   ],
+   "found": [
+    {
+     "provider": "a",
+     "job": {
+      "title": "Engineer",
+      "company": "Acme",
+      "company_website": "https://acme.test",
+      "url": "https://boards.greenhouse.io/acme/jobs/1",
+      "requisition_id": "",
+      "location": "Remote",
+      "posted": "2026-12-17",
+      "workplace": "remote",
+      "worldwide": true,
+      "countries": [],
+      "paid": true,
+      "expired": false,
+      "description": ""
+     }
+    },
+    {
+     "provider": "b",
+     "job": {
+      "title": "Engineer",
+      "company": "Beta",
+      "company_website": "https://acme.test",
+      "url": "https://linkedin.com/jobs/view/9",
+      "requisition_id": "REQ-1",
+      "location": "Remote",
+      "posted": "2026-12-17",
+      "workplace": "remote",
+      "worldwide": true,
+      "countries": [],
+      "paid": true,
+      "expired": false,
+      "description": ""
+     }
+    },
+    {
+     "provider": "a",
+     "job": {
+      "title": "Engineer",
+      "company": "Beta",
+      "company_website": "https://acme.test",
+      "url": "https://beta.test/jobs/9",
+      "requisition_id": "req1",
+      "location": "Remote",
+      "posted": "2026-12-17",
+      "workplace": "remote",
+      "worldwide": true,
+      "countries": [],
+      "paid": true,
+      "expired": false,
+      "description": ""
+     }
+    },
+    {
+     "provider": "b",
+     "job": {
+      "title": "Engineer",
+      "company": "Acme",
+      "company_website": "https://acme.test",
+      "url": "https://acme.test/x?gh_jid=1",
+      "requisition_id": "",
+      "location": "Remote",
+      "posted": "2026-12-17",
+      "workplace": "remote",
+      "worldwide": true,
+      "countries": [],
+      "paid": true,
+      "expired": false,
+      "description": ""
+     }
+    },
+    {
+     "provider": "c",
+     "job": {
+      "title": "Engineer",
+      "company": "Gamma",
+      "company_website": "https://acme.test",
+      "url": "https://gamma.test/1",
+      "requisition_id": "",
+      "location": "Remote",
+      "posted": "2026-12-17",
+      "workplace": "remote",
+      "worldwide": true,
+      "countries": [],
+      "paid": true,
+      "expired": false,
+      "description": ""
+     }
+    },
+    {
+     "provider": "c",
+     "job": {
+      "title": "Engineer",
+      "company": "Gamma",
+      "company_website": "https://acme.test",
+      "url": "https://gamma.test/1?utm_source=c",
+      "requisition_id": "",
+      "location": "Remote",
+      "posted": "2026-12-17",
+      "workplace": "remote",
+      "worldwide": false,
+      "countries": [],
+      "paid": true,
+      "expired": false,
+      "description": ""
+     }
+    },
+    {
+     "provider": "c",
+     "job": {
+      "title": "Engineer",
+      "company": "Delta",
+      "company_website": "https://acme.test",
+      "url": "https://delta.test/1",
+      "requisition_id": "",
+      "location": "Remote",
+      "posted": "2026-12-17",
+      "workplace": "remote",
+      "worldwide": true,
+      "countries": [],
+      "paid": true,
+      "expired": false,
+      "description": ""
+     }
+    },
+    {
+     "provider": "b",
+     "job": {
+      "title": "Engineer",
+      "company": "Delta",
+      "company_website": "https://acme.test",
+      "url": "https://delta.test/1/apply",
+      "requisition_id": "",
+      "location": "Remote",
+      "posted": "2026-12-17",
+      "workplace": "remote",
+      "worldwide": false,
+      "countries": [],
+      "paid": true,
+      "expired": true,
+      "description": ""
+     }
+    },
+    {
+     "provider": "a",
+     "job": {
+      "title": "Engineer",
+      "company": "Eps",
+      "company_website": "https://acme.test",
+      "url": "https://eps.test/1",
+      "requisition_id": "",
+      "location": "Remote",
+      "posted": "2026-12-17",
+      "workplace": "remote",
+      "worldwide": false,
+      "countries": [
+       "United States"
+      ],
+      "paid": true,
+      "expired": false,
+      "description": ""
+     }
+    },
+    {
+     "provider": "a",
+     "job": {
+      "title": "Engineer",
+      "company": "Old",
+      "company_website": "https://acme.test",
+      "url": "https://old.test/1",
+      "requisition_id": "",
+      "location": "Remote",
+      "posted": "2026-12-17",
+      "workplace": "remote",
+      "worldwide": true,
+      "countries": [],
+      "paid": true,
+      "expired": false,
+      "description": ""
+     }
+    },
+    {
+     "provider": "c",
+     "job": {
+      "title": "Engineer",
+      "company": "Zeta",
+      "company_website": "https://acme.test",
+      "url": "https://zeta.test/1",
+      "requisition_id": "",
+      "location": "Remote",
+      "posted": "2026-12-17",
+      "workplace": "hybrid",
+      "worldwide": false,
+      "countries": [],
+      "paid": true,
+      "expired": false,
+      "description": ""
+     }
+    }
+   ],
+   "shown": [
+    {
+     "url": "https://beta.test/jobs/9",
+     "mode": "worldwide"
+    },
+    {
+     "url": "https://boards.greenhouse.io/acme/jobs/1",
+     "mode": "worldwide"
+    },
+    {
+     "url": "https://old.test/1",
+     "mode": "worldwide"
+    }
+   ],
+   "fresh": 2,
+   "per": {
+    "a": {
+     "eligible": 4,
+     "unique": 1,
+     "dupes": 3,
+     "unresolved": 0,
+     "stale": 0,
+     "kept": 3
+    },
+    "b": {
+     "eligible": 2,
+     "unique": 0,
+     "dupes": 2,
+     "unresolved": 0,
+     "stale": 1,
+     "kept": 2
+    },
+    "c": {
+     "eligible": 2,
+     "unique": 1,
+     "dupes": 1,
+     "unresolved": 1,
+     "stale": 0,
+     "kept": 0
+    }
+   }
+  },
+  {
+   "us": true,
+   "livesIn": "Philippines",
+   "seen": [
+    "link:https://old.test/1"
+   ],
+   "found": [
+    {
+     "provider": "a",
+     "job": {
+      "title": "Engineer",
+      "company": "Acme",
+      "company_website": "https://acme.test",
+      "url": "https://boards.greenhouse.io/acme/jobs/1",
+      "requisition_id": "",
+      "location": "Remote",
+      "posted": "2026-12-17",
+      "workplace": "remote",
+      "worldwide": true,
+      "countries": [],
+      "paid": true,
+      "expired": false,
+      "description": ""
+     }
+    },
+    {
+     "provider": "b",
+     "job": {
+      "title": "Engineer",
+      "company": "Beta",
+      "company_website": "https://acme.test",
+      "url": "https://linkedin.com/jobs/view/9",
+      "requisition_id": "REQ-1",
+      "location": "Remote",
+      "posted": "2026-12-17",
+      "workplace": "remote",
+      "worldwide": true,
+      "countries": [],
+      "paid": true,
+      "expired": false,
+      "description": ""
+     }
+    },
+    {
+     "provider": "a",
+     "job": {
+      "title": "Engineer",
+      "company": "Beta",
+      "company_website": "https://acme.test",
+      "url": "https://beta.test/jobs/9",
+      "requisition_id": "req1",
+      "location": "Remote",
+      "posted": "2026-12-17",
+      "workplace": "remote",
+      "worldwide": true,
+      "countries": [],
+      "paid": true,
+      "expired": false,
+      "description": ""
+     }
+    },
+    {
+     "provider": "b",
+     "job": {
+      "title": "Engineer",
+      "company": "Acme",
+      "company_website": "https://acme.test",
+      "url": "https://acme.test/x?gh_jid=1",
+      "requisition_id": "",
+      "location": "Remote",
+      "posted": "2026-12-17",
+      "workplace": "remote",
+      "worldwide": true,
+      "countries": [],
+      "paid": true,
+      "expired": false,
+      "description": ""
+     }
+    },
+    {
+     "provider": "c",
+     "job": {
+      "title": "Engineer",
+      "company": "Gamma",
+      "company_website": "https://acme.test",
+      "url": "https://gamma.test/1",
+      "requisition_id": "",
+      "location": "Remote",
+      "posted": "2026-12-17",
+      "workplace": "remote",
+      "worldwide": true,
+      "countries": [],
+      "paid": true,
+      "expired": false,
+      "description": ""
+     }
+    },
+    {
+     "provider": "c",
+     "job": {
+      "title": "Engineer",
+      "company": "Gamma",
+      "company_website": "https://acme.test",
+      "url": "https://gamma.test/1?utm_source=c",
+      "requisition_id": "",
+      "location": "Remote",
+      "posted": "2026-12-17",
+      "workplace": "remote",
+      "worldwide": false,
+      "countries": [],
+      "paid": true,
+      "expired": false,
+      "description": ""
+     }
+    },
+    {
+     "provider": "c",
+     "job": {
+      "title": "Engineer",
+      "company": "Delta",
+      "company_website": "https://acme.test",
+      "url": "https://delta.test/1",
+      "requisition_id": "",
+      "location": "Remote",
+      "posted": "2026-12-17",
+      "workplace": "remote",
+      "worldwide": true,
+      "countries": [],
+      "paid": true,
+      "expired": false,
+      "description": ""
+     }
+    },
+    {
+     "provider": "b",
+     "job": {
+      "title": "Engineer",
+      "company": "Delta",
+      "company_website": "https://acme.test",
+      "url": "https://delta.test/1/apply",
+      "requisition_id": "",
+      "location": "Remote",
+      "posted": "2026-12-17",
+      "workplace": "remote",
+      "worldwide": false,
+      "countries": [],
+      "paid": true,
+      "expired": true,
+      "description": ""
+     }
+    },
+    {
+     "provider": "a",
+     "job": {
+      "title": "Engineer",
+      "company": "Eps",
+      "company_website": "https://acme.test",
+      "url": "https://eps.test/1",
+      "requisition_id": "",
+      "location": "Remote",
+      "posted": "2026-12-17",
+      "workplace": "remote",
+      "worldwide": false,
+      "countries": [
+       "United States"
+      ],
+      "paid": true,
+      "expired": false,
+      "description": ""
+     }
+    },
+    {
+     "provider": "a",
+     "job": {
+      "title": "Engineer",
+      "company": "Old",
+      "company_website": "https://acme.test",
+      "url": "https://old.test/1",
+      "requisition_id": "",
+      "location": "Remote",
+      "posted": "2026-12-17",
+      "workplace": "remote",
+      "worldwide": true,
+      "countries": [],
+      "paid": true,
+      "expired": false,
+      "description": ""
+     }
+    },
+    {
+     "provider": "c",
+     "job": {
+      "title": "Engineer",
+      "company": "Zeta",
+      "company_website": "https://acme.test",
+      "url": "https://zeta.test/1",
+      "requisition_id": "",
+      "location": "Remote",
+      "posted": "2026-12-17",
+      "workplace": "hybrid",
+      "worldwide": false,
+      "countries": [],
+      "paid": true,
+      "expired": false,
+      "description": ""
+     }
+    }
+   ],
+   "shown": [
+    {
+     "url": "https://beta.test/jobs/9",
+     "mode": "worldwide"
+    },
+    {
+     "url": "https://boards.greenhouse.io/acme/jobs/1",
+     "mode": "worldwide"
+    },
+    {
+     "url": "https://eps.test/1",
+     "mode": "us"
+    },
+    {
+     "url": "https://old.test/1",
+     "mode": "worldwide"
+    }
+   ],
+   "fresh": 3,
+   "per": {
+    "a": {
+     "eligible": 4,
+     "unique": 1,
+     "dupes": 3,
+     "unresolved": 0,
+     "stale": 0,
+     "kept": 4
+    },
+    "b": {
+     "eligible": 2,
+     "unique": 0,
+     "dupes": 2,
+     "unresolved": 0,
+     "stale": 1,
+     "kept": 2
+    },
+    "c": {
+     "eligible": 2,
+     "unique": 1,
+     "dupes": 1,
+     "unresolved": 1,
+     "stale": 0,
+     "kept": 0
+    }
+   }
+  }
+ ],
+ "model": {
+  "id": "claude-haiku-5-5",
+  "price": {
+   "in": 0.1,
+   "out": 0.5,
+   "write": 0.125,
+   "read": 0.01
+  }
+ }
 }

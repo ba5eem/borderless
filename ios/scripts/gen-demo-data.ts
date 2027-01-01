@@ -5,8 +5,9 @@
 //   node ios/scripts/gen-demo-data.ts --rename   (rename the files already there, no network)
 // The numbers, roles and charts are a slice of the live data; every employer is renamed to a
 // made-up company (FAKE) with an .example site, so no real company or trademark appears in a
-// screenshot. Ids stay as they are: the app's default watchlist and the UI tests use them.
+// screenshot. Ids stay as they are: the watchlist on demo data (Launch.swift demoWatch) and the UI tests use them.
 import fs from 'node:fs';
+import type { Startup } from '../../web/types.ts';
 
 /** Made-up names, one per kept company. The UI tests search for "Kestrel". */
 export const FAKE: Record<string, string> = {
@@ -15,9 +16,14 @@ export const FAKE: Record<string, string> = {
   'trust-wallet': 'Vaultkey', coinmarketcap: 'Ledgerview', alpaca: 'Quarry Markets', superside: 'Studio Cove',
   '20four7va': 'Roundclock Assist', nibiru: 'Starfold', abstractops: 'Plainops',
 };
+/** Made-up startup facts for two of the made-up companies, so the Startups filter has something to find (#384). */
+const STARTUP: Record<string, Startup> = {
+  railway: { founded: 2021, team: '11-50', stage: 'Series A', detail: null, source: null, on: '2026-12-18' },
+  nibiru: { founded: 2022, team: null, stage: 'Seed', detail: null, source: null, on: '2026-12-18' },
+};
 const BASE = process.argv[2] ?? 'https://borderless.cyclebyte.dev';
 const OUT = new URL('../BorderlessPulse/DemoData/', import.meta.url);
-// The default watchlist (gitlab, automattic, zapier), a large employer, a region-restricted
+// The watchlist on demo data (gitlab, automattic, zapier), a large employer, a region-restricted
 // one, careers-page and untracked ones, and boards with worldwide roles, some with ATS warnings.
 const KEEP = Object.keys(FAKE);
 // Companies whose profile (/api/companies/:id) is kept: the watchlist and the ones the tests open.
@@ -63,7 +69,7 @@ export function rename(pulse: Pulse, open: Open, details: Details) {
     if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).filter(([k]) => k !== 'wikidata' && k !== 'logo').map(([k, x]) => [k, walk(x, k)]));
     return v;
   };
-  const company = (c: Company) => ({ ...walk(c), id: c.id, name: FAKE[c.id], aliases: [], site: c.site ? `https://${slug(FAKE[c.id])}.example` : null });
+  const company = (c: Company) => ({ ...walk(c), id: c.id, name: FAKE[c.id], aliases: [], site: c.site ? `https://${slug(FAKE[c.id])}.example` : null, ...(STARTUP[c.id] ? { startup: STARTUP[c.id] } : {}) });
   return {
     pulse: { ...walk({ ...pulse, companies: [] }), companies: cos.map(company) },
     // Board ids map to company ids: left alone. Titles and locations: renamed.

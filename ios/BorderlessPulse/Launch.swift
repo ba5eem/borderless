@@ -4,11 +4,13 @@ import Foundation
 /// - -screen discover|watchlist|opportunities|applications|intelligence (or pulse|matrix|matches)|company:<id>
 /// - -demoData: read the bundled DemoData folder instead of the API, so every run sees the same companies, offline,
 ///   and keep the watchlist, marks and profile apart from yours, so a test run on your phone leaves them alone.
-/// - -resetData, with -demoData only: start with nothing saved (the default watchlist, no marks, an empty profile).
+/// - -resetData, with -demoData only: start with nothing saved (no watchlist, no marks, an empty profile).
 enum Launch {
     static func has(_ flag: String) -> Bool { ProcessInfo.processInfo.arguments.contains(flag) }
     static let demoData = has("-demoData")
     static let resetData = demoData && has("-resetData")   // never your own data
+    /// The companies already watched on demo data, so the App Store's Watchlist has something in it. You start with none.
+    static let demoWatch: Set<String> = demoData && !resetData ? ["gitlab", "automattic", "zapier"] : []
     /// Where the watchlist, marks and profile are saved: a separate store while on demo data.
     static let defaults: UserDefaults = demoData ? (UserDefaults(suiteName: "dev.cyclebyte.borderless.demo") ?? .standard) : .standard
 

@@ -1,6 +1,12 @@
 import Foundation
 import Observation
-import Security
+
+/// Where a secret is kept: the Keychain in the app (Keychain.swift), a dictionary in the tests.
+protocol SecretStore {
+    func get(_ name: String) -> String?
+    func set(_ name: String, _ value: String) throws
+    func delete(_ name: String) throws
+}
 
 /// Sign-in, your Claude key and the admin's MCP research providers (#188), as in the web app.
 ///
@@ -15,6 +21,8 @@ final class Account {
     struct Session: Decodable { let role: String? }
     struct Provider: Decodable, Identifiable { let id: String; let name: String; let enabled: Bool; let ownerOnly: Bool?; let lastStatus: String?; let lastCheckAt: String? }
     struct Providers: Decodable { let providers: [Provider] }
+    /// What a connection test answers (scanner/src/research.ts test).
+    struct Tested: Decodable { let status: String; let error: String?; let ms: Double?; let toolCount: Int? }
 
     var signedIn = false
     var role: String?
@@ -24,31 +32,24 @@ final class Account {
     var note = ""
     var busy = false
     var providers: [Provider] = []
-    var claudeKeySaved = Keychain.get("claude-api-key") != nil
+    /// What went wrong, or right, with the last provider action (#354).
+    var providerNote = ""
+    var claudeKeySaved = false
 
     var isAdmin: Bool { signedIn && role == "owner" }
 
-    private let base = AppStore.base
-    private var origin: String { "\(base.scheme ?? "https")://\(base.host ?? "")" }
+    @ObservationIgnored private let keys: SecretStore
+    @ObservationIgnored private let send: Send
+    private static let keyName = "claude-api-key"
 
-    private func request(_ path: String, body: [String: String]? = nil) async throws -> (Data, Int) {
-        var r = URLRequest(url: base.appending(path: path))
-        if let body {
-            r.httpMethod = "POST"
-            r.setValue("application/json", forHTTPHeaderField: "content-type")
-            r.setValue(origin, forHTTPHeaderField: "origin") // the server refuses cross-site writes
-            r.httpBody = try JSONSerialization.data(withJSONObject: body)
-        }
-        let (data, resp) = try await URLSession.shared.data(for: r)
-        return (data, (resp as? HTTPURLResponse)?.statusCode ?? 0)
-    }
-    private func message(_ data: Data, _ fallback: String) -> String {
-        (try? JSONDecoder().decode([String: String].self, from: data))?["message"]
-            ?? (try? JSONDecoder().decode([String: String].self, from: data))?["error"] ?? fallback
+    init(keys: SecretStore = Keychain(), send: @escaping Send = Http.send) {
+        self.keys = keys
+        self.send = send
+        claudeKeySaved = claudeKey != nil
     }
 
     func refresh() async {
-        guard let res = try? await request("/api/auth/me"), res.1 == 200, let me = try? JSONDecoder().decode(Me.self, from: res.0) else { return }
+        guard let res = try? await send(Http.request("/api/auth/me")), res.1 == 200, let me = try? JSONDecoder().decode(Me.self, from: res.0) else { return }
         signedIn = me.signedIn
         role = me.session?.role
         available = me.available ?? true
@@ -58,8 +59,8 @@ final class Account {
     func sendCode() async {
         busy = true; defer { busy = false }
         do {
-            let (data, status) = try await request("/api/auth/request", body: ["email": email.trimmingCharacters(in: .whitespaces)])
-            note = message(data, status == 200 ? "If that address may sign in, a code is on its way." : "Could not send a code (\(status)).")
+            let (data, status) = try await send(Http.request("/api/auth/request", body: ["email": email.trimmingCharacters(in: .whitespaces)]))
+            note = Http.said(data) ?? (status == 200 ? "If that address may sign in, a code is on its way." : "Could not send a code (\(status)).")
             if status == 200 { step = .code }
         } catch { note = error.localizedDescription }
     }
@@ -67,77 +68,73 @@ final class Account {
     func verify(_ code: String) async {
         busy = true; defer { busy = false }
         do {
-            let (data, status) = try await request("/api/auth/verify", body: ["email": email.trimmingCharacters(in: .whitespaces), "code": code.trimmingCharacters(in: .whitespaces)])
-            if status == 200 { note = "Signed in."; step = .email; await refresh() } else { note = message(data, "That code is wrong or has expired.") }
+            let (data, status) = try await send(Http.request("/api/auth/verify", body: ["email": email.trimmingCharacters(in: .whitespaces), "code": code.trimmingCharacters(in: .whitespaces)]))
+            if status == 200 { note = "Signed in."; step = .email; await refresh() } else { note = Http.said(data) ?? "That code is wrong or has expired." }
         } catch { note = error.localizedDescription }
     }
 
+    /// Signed out only once the server has ended the session: until then the cookie still works.
     func signOut() async {
-        _ = try? await request("/api/auth/signout", body: [:])
-        signedIn = false; role = nil; providers = []; note = "Signed out."
+        do {
+            _ = try Http.ok(try await send(Http.request("/api/auth/signout", body: [:])))
+            signedIn = false; role = nil; providers = []; providerNote = ""; note = "Signed out."
+        } catch { note = "Could not sign out: \(error.localizedDescription)" }
     }
 
     func loadProviders() async {
-        guard isAdmin, let res = try? await request("/api/research/providers"), res.1 == 200,
-              let p = try? JSONDecoder().decode(Providers.self, from: res.0) else { return }
-        providers = p.providers
+        guard isAdmin else { return }
+        do { providers = try JSONDecoder().decode(Providers.self, from: Http.ok(try await send(Http.request("/api/research/providers")))).providers }
+        catch { providerNote = [providerNote, "Could not load the providers: \(error.localizedDescription)"].filter { !$0.isEmpty }.joined(separator: " ") }
     }
 
     /// Admin only: turns a provider on or off (POST /api/research/providers/:id/update).
     func setEnabled(_ p: Provider, _ on: Bool) async {
         guard isAdmin else { return }
-        var r = URLRequest(url: base.appending(path: "/api/research/providers/\(p.id)/update"))
-        r.httpMethod = "POST"
-        r.setValue("application/json", forHTTPHeaderField: "content-type")
-        r.setValue(origin, forHTTPHeaderField: "origin")
-        r.httpBody = try? JSONSerialization.data(withJSONObject: ["enabled": on])
-        _ = try? await URLSession.shared.data(for: r)
+        providerNote = ""
+        do { _ = try Http.ok(try await send(Http.request("/api/research/providers/\(p.id)/update", body: ["enabled": on]))) }
+        catch { providerNote = "\(p.name) was not turned \(on ? "on" : "off"): \(error.localizedDescription)" }
         await loadProviders()
     }
 
     /// Admin only: checks a provider's MCP server answers (POST …/test).
     func test(_ p: Provider) async {
         guard isAdmin else { return }
-        _ = try? await request("/api/research/providers/\(p.id)/test", body: [:])
+        providerNote = "Testing \(p.name)…"
+        do {
+            let t = try JSONDecoder().decode(Tested.self, from: Http.ok(try await send(Http.request("/api/research/providers/\(p.id)/test", body: [:]))))
+            switch t.status {
+            case "ok": providerNote = "\(p.name): connected" + (t.toolCount.map { ", \($0) tools" } ?? "") + "."
+            case "auth_required": providerNote = "\(p.name): the server wants a sign-in or token."
+            default: providerNote = "\(p.name): \(t.error ?? t.status)"
+            }
+        } catch { providerNote = "\(p.name) was not tested: \(error.localizedDescription)" }
         await loadProviders()
     }
 
     // MARK: Claude key, kept in the Keychain on this device only (never sent to Borderless)
-    func saveClaudeKey(_ key: String) {
+
+    var claudeKey: String? { keys.get(Self.keyName) }
+
+    /// Saves the key and says how that went: "Saved." only when it really is (#354).
+    func saveClaudeKey(_ key: String) -> (ok: Bool, note: String) {
         let k = key.trimmingCharacters(in: .whitespacesAndNewlines)
-        if k.isEmpty { Keychain.delete("claude-api-key") } else { Keychain.set("claude-api-key", k) }
-        claudeKeySaved = !k.isEmpty
+        guard !k.isEmpty else { return (false, "Paste a key first.") }
+        do { try keys.set(Self.keyName, k) } catch { claudeKeySaved = claudeKey != nil; return (false, "The key was not saved: \(error.localizedDescription)") }
+        claudeKeySaved = true
+        return (true, "Saved.")
+    }
+    func removeClaudeKey() -> String {
+        do { try keys.delete(Self.keyName) } catch { return "The key was not removed: \(error.localizedDescription)" }
+        claudeKeySaved = false
+        return "Removed."
     }
     /// Checks the key with Anthropic directly (GET /v1/models).
     func testClaudeKey() async -> String {
-        guard let key = Keychain.get("claude-api-key") else { return "No key saved." }
+        guard let key = claudeKey else { return "No key saved." }
         var r = URLRequest(url: URL(string: "https://api.anthropic.com/v1/models?limit=1")!)
         r.setValue(key, forHTTPHeaderField: "x-api-key")
         r.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
-        guard let res = try? await URLSession.shared.data(for: r), let s = (res.1 as? HTTPURLResponse)?.statusCode else { return "Anthropic could not be reached." }
+        guard let (_, s) = try? await send(r) else { return "Anthropic could not be reached." }
         return s == 200 ? "Key works." : s == 401 ? "Anthropic did not accept this key." : "Anthropic answered \(s)."
     }
-}
-
-/// A small Keychain wrapper for one generic password per name.
-enum Keychain {
-    private static func query(_ name: String) -> [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "borderless", kSecAttrAccount as String: name]
-    }
-    static func set(_ name: String, _ value: String) {
-        delete(name)
-        var q = query(name)
-        q[kSecValueData as String] = Data(value.utf8)
-        q[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        SecItemAdd(q as CFDictionary, nil)
-    }
-    static func get(_ name: String) -> String? {
-        var q = query(name)
-        q[kSecReturnData as String] = true
-        q[kSecMatchLimit as String] = kSecMatchLimitOne
-        var out: AnyObject?
-        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data else { return nil }
-        return String(data: d, encoding: .utf8)
-    }
-    static func delete(_ name: String) { SecItemDelete(query(name) as CFDictionary) }
 }

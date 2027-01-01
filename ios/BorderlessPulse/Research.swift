@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// MCP research runs from the phone (#188, #189): the web app's owner/research.ts, admin only.
+/// MCP research runs from the phone (#188, #189): the web app's research/research.ts, admin only.
 ///
 /// The server hands out run tickets (POST /api/research/runs) and counts each run; the search
 /// itself is a Claude Messages call made from this phone with your own key, through Anthropic's
@@ -14,17 +14,20 @@ final class Research {
     struct Skip: Decodable { let id: String; let reason: String }
     struct Job: Decodable, Identifiable {
         let title: String; let company: String; let company_website: String; let url: String
+        let requisition_id: String?
         let location: String; let posted: String; let workplace: String; let worldwide: Bool
         let countries: [String]; let paid: Bool; let expired: Bool; let description: String
         var id: String { url }
+        /// The providers that found it, and the search mode that shows it.
         var provider = ""
         var mode = ""
-        enum CodingKeys: String, CodingKey { case title, company, company_website, url, location, posted, workplace, worldwide, countries, paid, expired, description }
+        enum CodingKeys: String, CodingKey { case title, company, company_website, url, requisition_id, location, posted, workplace, worldwide, countries, paid, expired, description }
     }
     private struct Out: Decodable { let jobs: [Job] }
 
-    static let model = "claude-haiku-5-5"
-    private static let price = (input: 0.10, output: 0.50, write: 0.125, read: 0.01) // $ per million tokens
+    // The web app's model and its price (web/claude.ts HAIKU): Fixtures/parity.json holds both.
+    nonisolated static let model = "claude-haiku-5-5"
+    nonisolated static let price = (input: 0.10, output: 0.50, write: 0.125, read: 0.01) // $ per million tokens
 
     var running = false
     var note = ""
@@ -32,93 +35,129 @@ final class Research {
     var errors: [String] = []
     private var cancelled = false
 
-    private let base = AppStore.base
-    private var origin: String { "\(base.scheme ?? "https")://\(base.host ?? "")" }
+    @ObservationIgnored private let send: Send
+    @ObservationIgnored private let defaults: UserDefaults
+    init(send: @escaping Send = Http.send, defaults: UserDefaults = Launch.defaults) { self.send = send; self.defaults = defaults }
 
     func stop() { cancelled = true }
 
     private func post(_ path: String, _ body: [String: Any]) async throws -> Data {
-        var r = URLRequest(url: base.appending(path: path))
-        r.httpMethod = "POST"
-        r.setValue("application/json", forHTTPHeaderField: "content-type")
-        r.setValue(origin, forHTTPHeaderField: "origin")
-        r.httpBody = try JSONSerialization.data(withJSONObject: body)
-        let (data, resp) = try await URLSession.shared.data(for: r)
-        let s = (resp as? HTTPURLResponse)?.statusCode ?? 0
-        guard (200..<300).contains(s) else {
-            let msg = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["message"] as? String
-            throw NSError(domain: "Borderless", code: s, userInfo: [NSLocalizedDescriptionKey: msg ?? "Borderless answered \(s)."])
-        }
-        return data
+        try Http.ok(try await send(Http.request(path, body: body)))
+    }
+    /// A note to the server about a run. It is sent even when this task has been cancelled: a ticket
+    /// that is not given back holds its slot for 20 minutes (#353).
+    private func tell(_ path: String, _ body: [String: Any]) async {
+        let send = send, request = Http.request(path, body: body)
+        await Task { _ = try? await send(request) }.value
     }
 
     func run(account: Account, profile: Profile) async {
         guard account.isAdmin, !running else { return }
-        guard let key = Keychain.get("claude-api-key") else { note = "Add your Claude API key above first."; return }
+        guard let key = account.claudeKey else { note = "Add your Claude API key above first."; return }
         running = true; cancelled = false; errors = []; note = "Getting run tickets…"
         defer { running = false }
-        var found = 0, usd = 0.0
-        var seen = Set<String>(), kept: [Job] = [], companies: [String: [String: String]] = [:]
+        var pending: [Ticket] = []   // not started: given back however the run ends
         do {
             let t = try JSONDecoder().decode(Tickets.self, from: try await post("/api/research/runs", ["providers": [String]()]))
+            pending = t.tickets
             errors += t.skipped.map { "\($0.id): \($0.reason)" }
-            if t.tickets.isEmpty { note = "No providers are on. Turn one on above."; return }
-            for (i, ticket) in t.tickets.enumerated() {
-                if cancelled {
-                    for rest in t.tickets[i...] { _ = try? await post("/api/research/runs/\(rest.runId)/release", ["reason": "stopped"]) }
-                    break
-                }
-                if ticket.authKind == "bearer" {
-                    _ = try? await post("/api/research/runs/\(ticket.runId)/release", ["reason": "no token"])
-                    errors.append("\(ticket.name): needs a token; run it from the web app"); continue
-                }
-                do { _ = try await post("/api/research/runs/\(ticket.runId)/start", [:]) }
-                catch { errors.append("\(ticket.name): \(error.localizedDescription)"); continue }
-                note = "Searching \(ticket.name)…"
-                let started = Date()
-                var stat: [String: Any] = ["ok": false, "results": 0, "ineligible": 0]
-                let searches = ticket.searchTerms.isEmpty ? Self.defaultSearches(profile) : ticket.searchTerms
-                let r = await search(ticket, searches: searches, livesIn: profile.livesIn.isEmpty ? profile.citizenship : profile.livesIn, key: key)
-                usd += r.usd
-                stat.merge(["inputTokens": r.usage[0], "outputTokens": r.usage[1], "cacheTokens": r.usage[2], "usd": r.usd, "model": r.model ?? Self.model]) { $1 }
-                if let err = r.error {
-                    // Keys never leave in an error message.
-                    let clean = err.replacingOccurrences(of: key, with: "[key]")
-                    stat["error"] = clean; errors.append("\(ticket.name): \(clean)")
-                } else {
-                    stat["ok"] = true; stat["results"] = r.jobs.count
-                    found += r.jobs.count
-                    var bad = 0
-                    for var j in r.jobs {
-                        guard let u = Self.canonicalUrl(j.url), !j.title.isEmpty else { continue }
-                        guard let mode = Self.classify(j, profile) else { bad += 1; continue }
-                        if !j.company.isEmpty { companies[j.company.lowercased()] = ["name": j.company, "website": j.company_website] }
-                        let wanted = mode == "worldwide" || (mode == "us" && profile.where.us)
-                        guard wanted, seen.insert(u).inserted else { continue }
-                        j.provider = ticket.name; j.mode = mode
-                        kept.append(j)
-                    }
-                    stat["ineligible"] = bad
-                }
-                stat["latencyMs"] = Int(Date().timeIntervalSince(started) * 1000)
-                _ = try? await post("/api/research/runs/\(ticket.runId)/finish", stat)
-                results = kept
-            }
-            if !companies.isEmpty {
-                // Only the employer's name and website go to the server, as the privacy page says.
-                _ = try? await post("/api/research/companies", ["companies": Array(companies.values.prefix(25))])
-            }
-            note = "Found \(found), kept \(kept.count) remote roles you can apply to · \(String(format: "$%.3f", usd))."
+            if t.tickets.isEmpty { note = "No providers are on. Turn one on above." }
+            else { await search(t.tickets, &pending, profile, key) }
         } catch {
             note = error.localizedDescription
         }
+        for t in pending { await tell("/api/research/runs/\(t.runId)/release", ["reason": cancelled || Task.isCancelled ? "stopped" : "run ended early"]) }
     }
 
-    // MARK: Claude request, as searchProvider in web/owner/research.ts
+    private func search(_ tickets: [Ticket], _ pending: inout [Ticket], _ profile: Profile, _ key: String) async {
+        var found = 0, usd = 0.0
+        var rows: [Row] = [], done: [Ticket] = [], companies: [String: [String: String]] = [:]
+        let before = Set(defaults.stringArray(forKey: Self.seenKey) ?? [])
+        var out = Combined()
+        for ticket in tickets {
+            if cancelled || Task.isCancelled { break }
+            if ticket.authKind == "bearer" {
+                pending.removeAll { $0.runId == ticket.runId }
+                await tell("/api/research/runs/\(ticket.runId)/release", ["reason": "no token"])
+                errors.append("\(ticket.name): needs a token; run it from the web app"); continue
+            }
+            // From here the provider is contacted and the attempt counts.
+            do { _ = try await post("/api/research/runs/\(ticket.runId)/start", [:]) }
+            catch { errors.append("\(ticket.name): \(error.localizedDescription)"); continue }
+            pending.removeAll { $0.runId == ticket.runId }
+            note = "Searching \(ticket.name)…"
+            let started = Date()
+            var stat: [String: Any] = ["ok": false, "results": 0, "ineligible": 0]
+            let searches = ticket.searchTerms.isEmpty ? Self.defaultSearches(profile) : ticket.searchTerms
+            let r = await ask(ticket, searches: searches, livesIn: profile.livesIn.isEmpty ? profile.citizenship : profile.livesIn, key: key)
+            usd += r.usd
+            stat.merge(["inputTokens": r.usage[0], "outputTokens": r.usage[1], "cacheTokens": r.usage[2], "usd": r.usd, "model": r.model ?? Self.model]) { $1 }
+            if let err = r.error {
+                // Keys never leave in an error message.
+                let clean = err.text.replacingOccurrences(of: key, with: "[key]")
+                stat["error"] = clean; errors.append("\(ticket.name): \(clean)")
+                // The provider was never contacted, so the server frees the slot again (#353).
+                if err.notSent && r.usd == 0 { stat["notSent"] = true }
+            } else {
+                found += r.jobs.count
+                var ineligible = 0
+                for j in r.jobs {
+                    guard Self.canonicalUrl(j.url) != nil, !j.title.isEmpty else { continue }
+                    let v = Self.classify(j, profile)
+                    if case .drop = v { ineligible += 1 }
+                    // Employers hiring remotely are worth adding to the list even when this role is not shown.
+                    else if !j.company.isEmpty { companies[Dedupe.squash(j.company)] = ["name": j.company, "website": j.company_website] }
+                    rows.append(Row(provider: ticket.id, name: ticket.name, verdict: v, job: j))
+                }
+                stat["ok"] = true; stat["results"] = r.jobs.count; stat["ineligible"] = ineligible
+                done.append(ticket)
+            }
+            stat["latencyMs"] = Int(Date().timeIntervalSince(started) * 1000)
+            await tell("/api/research/runs/\(ticket.runId)/finish", stat)
+            out = Self.combine(rows, us: profile.where.us, seen: before)
+            results = out.jobs
+            if r.error?.stop == true { break }   // the next provider would fail the same way
+        }
+        if !done.isEmpty {
+            // What each provider added, now that all have answered: counts only, never results.
+            await tell("/api/research/runs/evaluate", ["runs": done.map { t -> [String: Any] in
+                let n = out.per[t.id] ?? Contribution()
+                return ["runId": t.runId, "kept": n.kept, "eligible": n.eligible, "unique": n.unique, "dupes": n.dupes, "unresolved": n.unresolved, "stale": n.stale]
+            }])
+            let old = defaults.stringArray(forKey: Self.seenKey) ?? []
+            defaults.set(Array((old + out.keys.filter { !before.contains($0) }).suffix(5000)), forKey: Self.seenKey)
+        }
+        if !companies.isEmpty {
+            // Only the employer's name and website go to the server, as the privacy page says.
+            await tell("/api/research/companies", ["companies": Array(companies.values.prefix(25))])
+        }
+        note = "Found \(found), kept \(out.jobs.count) remote roles you can apply to, \(out.fresh) new to you · \(String(format: "$%.3f", usd))."
+            + ((cancelled || Task.isCancelled) && !pending.isEmpty ? " Stopped before the remaining providers; they were not contacted or charged a run." : "")
+    }
 
-    private struct Result { var jobs: [Job] = []; var usd = 0.0; var usage = [0, 0, 0]; var model: String?; var error: String? }
+    // MARK: Claude request, as searchProvider in web/research/research.ts
 
-    private func search(_ t: Ticket, searches: [String], livesIn: String, key: String) async -> Result {
+    /// Why a search failed. `notSent`: it never left this phone. `stop`: no other provider would fare better.
+    struct Failure { let text: String; var notSent = false; var stop = false }
+    private struct Result { var jobs: [Job] = []; var usd = 0.0; var usage = [0, 0, 0]; var model: String?; var error: Failure? }
+
+    /// What an error of the connection to Anthropic means for the run. A connection lost half way, or
+    /// one that took too long, may have been answered and billed: only one that was never made is not sent.
+    nonisolated static func failure(_ error: Error) -> Failure {
+        let code = (error as? URLError)?.code
+        if error is CancellationError || code == .cancelled { return Failure(text: "stopped", stop: true) }
+        if code == .timedOut { return Failure(text: "Anthropic took too long to answer.", stop: true) }
+        let never: [URLError.Code] = [.notConnectedToInternet, .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed, .secureConnectionFailed, .dataNotAllowed, .internationalRoamingOff]
+        return Failure(text: "Anthropic could not be reached.", notSent: code.map(never.contains) ?? false, stop: true)
+    }
+    /// The same for an answer that is a refusal: a bad key, no credit or a rate limit stops the run.
+    nonisolated static func failure(_ data: Data, _ status: Int) -> Failure {
+        let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        let said = (json?["error"] as? [String: Any])?["message"] as? String ?? "Anthropic answered \(status)."
+        return Failure(text: said, stop: [401, 403, 429].contains(status) || (status == 400 && said.lowercased().contains("credit balance")))
+    }
+
+    private func ask(_ t: Ticket, searches: [String], livesIn: String, key: String) async -> Result {
         var out = Result()
         let user = (try? JSONSerialization.data(withJSONObject: ["searches": searches, "seeker_country": livesIn.isEmpty ? "not given" : livesIn, "posted_within_days": 3]))
             .flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
@@ -143,13 +182,10 @@ final class Research {
             r.setValue("mcp-client-2025-11-20", forHTTPHeaderField: "anthropic-beta")
             r.setValue("application/json", forHTTPHeaderField: "content-type")
             r.httpBody = try? JSONSerialization.data(withJSONObject: body)
-            guard let (data, resp) = try? await URLSession.shared.data(for: r),
-                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { out.error = "Anthropic could not be reached."; return out }
-            let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
-            if status != 200 {
-                out.error = ((json["error"] as? [String: Any])?["message"] as? String) ?? "Anthropic answered \(status)."
-                return out
-            }
+            let data: Data, status: Int
+            do { (data, status) = try await send(r) } catch { out.error = Self.failure(error); return out }
+            guard status == 200 else { out.error = Self.failure(data, status); return out }
+            guard let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { out.error = Failure(text: "Could not read Anthropic's answer."); return out }
             last = json
             out.model = json["model"] as? String
             let u = json["usage"] as? [String: Any] ?? [:]
@@ -163,12 +199,12 @@ final class Research {
             messages.append(["role": "assistant", "content": json["content"] ?? []])
         }
         switch last["stop_reason"] as? String {
-        case "refusal": out.error = "Claude declined this search."; return out
-        case "max_tokens": out.error = "response cut short"; return out
+        case "refusal": out.error = Failure(text: "Claude declined this search."); return out
+        case "max_tokens": out.error = Failure(text: "response cut short"); return out
         default: break
         }
         let text = (last["content"] as? [[String: Any]] ?? []).filter { $0["type"] as? String == "text" }.compactMap { $0["text"] as? String }.joined()
-        if let parsed = try? JSONDecoder().decode(Out.self, from: Data(text.utf8)) { out.jobs = parsed.jobs } else { out.error = "Could not read the results." }
+        if let parsed = try? JSONDecoder().decode(Out.self, from: Data(text.utf8)) { out.jobs = parsed.jobs } else { out.error = Failure(text: "Could not read the results.") }
         return out
     }
 
@@ -191,23 +227,90 @@ final class Research {
         return out
     }
 
-    /// worldwide, us or unverified; nil when the role is dropped (expired, unpaid, hybrid, onsite, elsewhere).
-    nonisolated static func classify(_ j: Job, _ profile: Profile) -> String? {
-        if j.expired || !j.paid || j.workplace == "hybrid" || j.workplace == "onsite" { return nil }
-        let anywhere = ["worldwide", "anywhere", "global", "all countries", "any country", "remote"]
-        let us = ["us", "usa", "u.s.", "u.s.a.", "united states", "united states of america"]
-        let countries = j.countries.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty && !anywhere.contains($0.lowercased()) }
-        if !countries.isEmpty {
-            if countries.allSatisfy({ us.contains($0.lowercased()) }) { return "us" }
-            let home = profile.livesIn.trimmingCharacters(in: .whitespaces).lowercased()
-            if home.isEmpty { return "unverified" }
-            return countries.contains { $0.lowercased().contains(home) || home.contains($0.lowercased()) } ? "worldwide" : nil
-        }
-        return j.worldwide ? "worldwide" : "unverified"
+    enum Mode: String { case worldwide, unverified, us }
+    /// Why a role is left out, first the one that counts when two sources disagree.
+    enum Drop: String, CaseIterable { case expired, elsewhere, unpaid, hybrid, onsite }
+    enum Verdict: Equatable {
+        case mode(Mode), drop(Drop)
+        var text: String { switch self { case .mode(let m): m.rawValue; case .drop(let d): d.rawValue } }
     }
 
+    /// Which search mode a role belongs to, or why it is left out (web/research/research.ts classify).
+    nonisolated static func classify(_ j: Job, _ profile: Profile) -> Verdict {
+        if j.expired { return .drop(.expired) }
+        if !j.paid { return .drop(.unpaid) }
+        if j.workplace == "hybrid" { return .drop(.hybrid) }
+        if j.workplace == "onsite" { return .drop(.onsite) }
+        // Restrictions come first: a worldwide flag never beats a country list or a limit in the text.
+        // When they disagree, every one of them has to allow where you live.
+        let anywhere = ["worldwide", "anywhere", "global", "all countries", "any country", "remote"]
+        let countries = j.countries.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty && !anywhere.contains($0.lowercased()) }
+        let limits = [Facts.remoteLimit(location: j.location, description: j.description).map { [$0.place] }, countries].compactMap { $0 }.filter { !$0.isEmpty }
+        if limits.isEmpty { return .mode(j.worldwide ? .worldwide : .unverified) }
+        let us = ["us", "usa", "u.s.", "u.s.a.", "united states", "united states of america"]
+        if limits.allSatisfy({ $0.allSatisfy { us.contains($0.lowercased()) } }) { return .mode(.us) }
+        let fits = limits.map { limitFits($0.joined(separator: ", "), profile) }
+        if fits.contains(.no) { return .drop(.elsewhere) }
+        return .mode(fits.allSatisfy { $0 == .yes } ? .worldwide : .unverified)
+    }
+    /// Whether a place limit still lets you apply, by whole words: "us" is not in "australia" (#373).
+    /// Maybe with no country in the profile: then nothing is ruled out by place.
+    nonisolated static func limitFits(_ place: String, _ profile: Profile) -> Elig {
+        if Rules.placesOf(profile).isEmpty { return .maybe }
+        switch Rules.reach(location: nil, workplace: nil, limit: place, profile) {
+        case .worldwide, .home: return .yes
+        default: return place.lowercased() == "united states" && profile.where.us ? .maybe : .no
+        }
+    }
+
+    // MARK: the same opening from two providers is one role (web/research/evaluate.ts combine)
+
+    struct Row {
+        let provider: String, name: String, verdict: Verdict, job: Job
+        var keys: [String] { Dedupe.keys(url: job.url, company: job.company, requisition: job.requisition_id) }
+    }
+    /// What one provider added to a run.
+    struct Contribution: Equatable { var eligible = 0, unique = 0, dupes = 0, unresolved = 0, stale = 0, kept = 0 }
+    /// The roles to show, how many of them no earlier run had, and every key of theirs.
+    struct Combined { var jobs: [Job] = []; var fresh = 0; var keys: [String] = []; var per: [String: Contribution] = [:] }
+    private nonisolated static let seenKey = "researchSeen"
+
+    nonisolated static func combine(_ rows: [Row], us: Bool, seen: Set<String>) -> Combined {
+        var out = Combined()
+        let keys = rows.map(\.keys)
+        for g in Dedupe.groups(keys) {
+            let group = g.map { rows[$0] }, drops = group.compactMap { if case .drop(let d) = $0.verdict { d } else { nil } }
+            for r in group where r.verdict == .drop(.expired) { out.per[r.provider, default: .init()].stale += 1 }
+            // A limit one source states is not lost to another's looser data.
+            if !drops.isEmpty { continue }
+            let providers = Set(group.map(\.provider)), known = g.contains { keys[$0].contains(where: seen.contains) }
+            let strict = group.map(\.verdict).contains(.mode(.us)) ? Mode.us : group.map(\.verdict).contains(.mode(.unverified)) ? .unverified : .worldwide
+            let shown = strict == .worldwide || (strict == .us && us)
+            var counted = Set<String>()
+            for r in group {
+                out.per[r.provider, default: .init()].eligible += 1
+                if r.verdict == .mode(.unverified) { out.per[r.provider]!.unresolved += 1 }
+                if providers.count > 1 || known || counted.contains(r.provider) { out.per[r.provider]!.dupes += 1 }
+                counted.insert(r.provider)
+            }
+            if providers.count == 1 && !known { out.per[group[0].provider]!.unique += 1 }
+            guard shown else { continue }
+            for p in providers { out.per[p]!.kept += 1 }
+            // The employer's own posting over a board's copy, with every provider credited.
+            var job = (group.first { Dedupe.isOwn($0.job.url) } ?? group[0]).job
+            var names: [String] = []
+            for r in group where !names.contains(r.name) { names.append(r.name) }
+            job.provider = names.joined(separator: ", "); job.mode = strict.rawValue
+            out.jobs.append(job)
+            if !known { out.fresh += 1 }
+            out.keys += g.flatMap { keys[$0] }
+        }
+        return out
+    }
+
+    /// Searches from your profile when a provider has none of its own: the role types by their names.
     nonisolated static func defaultSearches(_ p: Profile) -> [String] {
-        let cats = p.categories.prefix(3).map { "remote \($0.replacingOccurrences(of: "_", with: " "))".lowercased() }
+        let cats = p.categories.prefix(3).map { "remote \(Categories.label[$0] ?? $0)".lowercased() }
         if !cats.isEmpty { return Array(cats) }
         let stack = p.stack.prefix(2)
         return stack.isEmpty ? ["remote worldwide"] : ["remote \(stack.joined(separator: " ")) developer"]

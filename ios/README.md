@@ -19,9 +19,9 @@ On the phone, trust the developer in Settings → General → VPN & Device Manag
 
 ## Tests
 
-Unit tests are in `ios/BorderlessPulseTests` (XCTest). They cover the Where filter and the other rules, the API models and the saved profile, the store's filters, marks and lists, and research parsing.
+Unit tests are in `ios/BorderlessPulseTests` (XCTest). They cover the Where filter and the other rules, the evidence wording, the API models, what is saved on the phone (also from older builds, and data that cannot be read), the store's filters, marks, lists and loading, the account and key, and research runs.
 In Xcode, press ⌘U. From the command line on a Mac, run `bash ios/scripts/test.sh`.
-`ParityTests` checks the app against `Fixtures/parity.json`, which holds the web app's answers for the same Where filter, category and region cases. The scanner suite checks the web side against the same file, so the phone and the browser cannot drift apart unnoticed. After changing a rule on purpose on both sides, run `node ios/scripts/gen-parity.ts`.
+`ParityTests` checks the app against `Fixtures/parity.json`, which holds the web app's answers for the same Where filter, category, region, evidence and research cases. The scanner suite checks the web side against the same file, so the phone and the browser cannot drift apart unnoticed. After changing a rule on purpose on both sides, run `node ios/scripts/gen-parity.ts`.
 Every pull request runs the tests that need no Apple framework with Swift on Linux (`bash ios/scripts/test-linux.sh`). The iOS app workflow runs the full suite in the Simulator.
 
 UI tests are in `ios/BorderlessPulseUITests` (XCUITest). They launch the app and use it as a person would:

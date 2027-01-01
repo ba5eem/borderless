@@ -64,6 +64,20 @@ final class ModelsTests: XCTestCase {
         XCTAssertEqual(d.boards?.map(\.readText), ["unchecked", "4 jobs", "error"])
     }
 
+    func testTwoBoardsWithOneTokenAreTwoBoards() throws {
+        let d = try Make.decode(CompanyDetail.self, ["open": [], "closed": [], "company": ["restrictions": ["EU only"], "checkedOn": "2026-12-01"], "boards": [["platform": "lever", "token": "acme"], ["platform": "ashby", "token": "acme"]]])
+        XCTAssertEqual(d.boards?.map(\.id), ["lever/acme", "ashby/acme"])
+        XCTAssertEqual(d.company?.restrictions, ["EU only"])
+    }
+
+    func testHowFarTheNumbersCanBeTrusted() {
+        let warning = { (state: String) in Make.company("a", extra: ["coverage": ["state": state, "checkedAt": "2026-12-16T05:00:00.000Z"]]).coverage?.warning }
+        XCTAssertNil(warning("ok"))
+        XCTAssertNil(Make.company("a").coverage)
+        XCTAssertEqual(warning("stale"), "The last read failed; these numbers are from the last good read, 2026-12-16.")
+        for s in ["unchecked", "failed", "truncated", "gone"] { XCTAssertNotNil(warning(s), s) }
+    }
+
     // MARK: the saved profile
 
     func testCommaSeparatedWords() {

@@ -59,7 +59,12 @@ enum Seeker {
     static func isUSCitizen(_ p: Profile) -> Bool { citizenOf(p).contains("united states") }
     static func countryLabel(_ c: String) -> String {
         if let s = ["united states": "US", "united kingdom": "UK", "united arab emirates": "UAE"][c] { return s }
-        return c.split(separator: " ").map { $0 == "and" || $0 == "the" ? String($0) : $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
+        // After a space or a hyphen: "Timor-Leste", "Trinidad and Tobago".
+        var out = "", word = ""
+        let flush = { (sep: String) in out += ((word == "and" || word == "the") && sep == " " ? word : word.prefix(1).uppercased() + word.dropFirst()) + sep; word = "" }
+        for ch in c { if ch == " " || ch == "-" { flush(String(ch)) } else { word.append(ch) } }
+        flush("")
+        return out
     }
     /// The countries roles can be limited to and still be yours, in a word or two, or nil (web/where.ts homeName).
     static func homeName(_ p: Profile) -> String? {
