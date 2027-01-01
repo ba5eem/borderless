@@ -2,7 +2,7 @@
 // Turns proven checks into a change to data/verifications.json. Runs in the job without the Claude key,
 // trusts nothing the other job wrote, and reads every page again itself.
 //   node verify/hand.ts results.json <pr body file>
-// Prints "ids=", "branch=" and "title=" when there is something to propose.
+// Prints "ids=", "branch=" and "title=" when there is something to propose, and "dropped=" for the runs left out.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -65,17 +65,27 @@ Cost: $${list.reduce((s, x) => s + x.row.usd, 0).toFixed(3)}.
 **For you:** open each page and read the quote in its place. Remove a line from \`data/verifications.json\` to leave that company as it was. Press *Approve workflows to run* for the usual checks, then merge or close. A merged check holds for 90 days.
 `;
 
+/** What the workflow reads: the runs that go into the draft, and the ready ones that did not hold, so that the log does not keep them as ready (#392). */
+export function outputs(ready: Pick<RunRow, 'id'>[], list: Pick<Rechecked & { row: RunRow }, 'company' | 'row'>[]): string[] {
+  const ids = list.map((x) => plain(x.row.id));
+  return [
+    `ids=${ids.join(' ')}`,
+    `dropped=${ready.map((r) => plain(r.id)).filter((id) => !ids.includes(id)).join(' ')}`,
+    `branch=verify/${ids[0].replace(/[^v0-9-]/g, '')}`,
+    `title=Where ${list.length === 1 ? list[0].company.name.replace(/[^\p{L}\p{N} .&-]/gu, '') : `${list.length} companies`} hire${list.length === 1 ? 's' : ''}, checked on their own pages`,
+  ];
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const list: (Rechecked & { row: RunRow })[] = [];
-  for (const row of (JSON.parse(fs.readFileSync(process.argv[2], 'utf8')) as RunRow[]).filter((r) => r.kind === 'verify' && r.result === 'ready')) {
+  const ready = (JSON.parse(fs.readFileSync(process.argv[2], 'utf8')) as RunRow[]).filter((r) => r.kind === 'verify' && r.result === 'ready');
+  for (const row of ready) {
     try { list.push({ row, ...(await recheck(row)) }); } catch (err) { console.error(`${row.company}: not proposed, ${(err as Error).message}`); }
   }
   if (list.length) {
     fs.writeFileSync(FILE, withEntries(fs.readFileSync(FILE, 'utf8'), Object.fromEntries(list.map((x) => [x.company.id, x.entry]))));
     execFileSync(process.execPath, [repoFile('scripts/bump-version.ts'), 'patch'], { cwd: path.join(import.meta.dirname, '..', '..'), stdio: ['ignore', 'ignore', 'inherit'] });
     fs.writeFileSync(process.argv[3], body(list));
-    console.log(`ids=${list.map((x) => plain(x.row.id)).join(' ')}`);
-    console.log(`branch=verify/${plain(list[0].row.id).replace(/[^v0-9-]/g, '')}`);
-    console.log(`title=Where ${list.length === 1 ? list[0].company.name.replace(/[^\p{L}\p{N} .&-]/gu, '') : `${list.length} companies`} hire${list.length === 1 ? 's' : ''}, checked on their own pages`);
+    console.log(outputs(ready, list).join('\n'));
   }
 }

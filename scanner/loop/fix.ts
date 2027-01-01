@@ -19,6 +19,9 @@ import type { Investigation, ReadBoard } from './evidence.ts';
 import type { Day, StatusError } from '../../web/types.ts';
 import type { BoardEntry, BoardOverride, BoardRef, SeedCompany } from '../src/types.ts';
 
+/** Whether a board is really gone. Anything else (busy, refusing us, unreachable) says nothing about its address, and is not corrected. */
+export const isGone = (err: StatusError | null) => err?.status === 404 || err?.status === 410;
+
 /** One run of test/board-fixes.test.ts: its exit code and its line about the company. */
 export interface TestRun { code: number | null; line: string; assertion: boolean }
 /** A proven correction, with the test before and after it. */
@@ -67,7 +70,7 @@ export async function propose(row: RunRow, { today = new Date().toISOString().sl
   const inv = look ?? investigation(company);
   if (!look) {
     const err = await fetchJobs(old.platform, old.token, { preview: true }).then(() => null, (e: StatusError) => e);
-    if (!(err?.status === 404 || err?.status === 410)) throw new Error('the old board is not gone any more');
+    if (!isGone(err)) throw new Error('the old board is not gone any more');
     await firstLook(inv);
     await inv.tryBoard(now.platform, now.token);
   }

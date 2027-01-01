@@ -4,8 +4,8 @@ Job boards move, and the site then stops seeing a company's roles. This loop fin
 It is for the owner only and uses the owner's Claude key. Code: `scanner/loop/`, `.github/workflows/loop.yml`.
 
 1. **Notice.** Once a day it reads the live site's list of boards that failed three times or more.
-2. **Gather.** Code reads the old board again. If it answers, or the system is only busy (429, 5xx), the run
-   ends there, at no cost. Otherwise code reads the company's own pages and the boards that carry its name.
+2. **Gather.** Code reads the old board again. If it answers, or gives any other error than "not found" (404, 410), the run
+   ends there, at no cost: only a board that is gone is ever corrected. Otherwise code reads the company's own pages and the boards that carry its name.
 3. **Work.** Claude reads that, may look up a few more pages or boards, and reports: moved, unsupported, gone or unsure.
 4. **Check.** Claude's word is not enough. Code accepts a move only if the new board lists roles **and** the company's own
    site links to it or shows the same job titles, or the postings name the company and its web address. Some sites turn GitHub's machines
@@ -17,10 +17,10 @@ It is for the owner only and uses the owner's Claude key. Code: `scanner/loop/`,
 **Off switch.** [Issue #270](https://github.com/ba5eem/borderless/issues/270). Closed is off. `loop:diagnose` only looks; `loop:pr` may open a draft.
 It is read before every start, before every request to Claude and before a draft; if it cannot be read, the loop is off.
 
-**Limits.** One start at a time, $3 a run, $30 a month with evals included. A request that could pass $3 is not
+**Limits.** One start at a time, one draft at a time (while one is open, the schedule waits), $3 a run, $30 a month with evals included. A request that could pass $3 is not
 sent. The month is counted from the log, so set a spending limit on the key in the Claude Console as well.
 
-**Pages are untrusted.** Claude has two read-only lookups (the company's site and what it links to; known job
+**Pages are untrusted.** Claude has two read-only lookups (the company's site and what its own pages link to; known job
 systems) and a form. It has no shell, files, GitHub access or keys, so a page that gives orders has nothing to use. The job
 with the key cannot write to GitHub; the job that can write has no key and checks the proof again itself.
 

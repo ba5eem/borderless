@@ -506,7 +506,7 @@ Storage and the key:
 ### 15.5 Sign-in: emailed code, owner only
 
 - Only the owner signs in. Visitors never need to.
-- The owner's email address is in the server's config file, not the database.
+- The owner's email address is in the server's config file, which decides who the owner is. Since accounts came (#95), the first sign-in also stores it in the table `users`; nobody else's address is stored.
 - Codes are sent through **Resend** (DigitalOcean blocks outgoing mail ports, and the owner already has Resend). The cyclebyte.dev domain needs Resend's SPF/DKIM records.
 - 6-digit code, valid 10 minutes, single use, stored only as a hash. Five wrong tries cancels it; asking again resends the code that still works, at most once a minute and twice per code.
 - Every address gets the same "check your inbox" reply, so the form never reveals which address is the admin.
@@ -553,7 +553,7 @@ Code and table descriptions: [`scanner/README.md`](./scanner/README.md). Measure
    - Limits of the first weeks: months before tracking began count only roles still open on the first scan; Workday dates are approximate within 30 days; Rippling, BambooHR and Pinpoint give no dates.
    - Watchlist, applied marks, notes and your stack stay in the browser (moved to IndexedDB in milestone 5).
 5. **Browser Claude layer.** *Built 2026-12-15.* Key storage and Content-Security-Policy, sync since last visit, code filters, Haiku worldwide check and careers-page reading, Sonnet fit scoring, cost estimate before large batches, IndexedDB storage with export/import.
-   - Your key: entered in ✦ Settings, kept in this browser's IndexedDB ("Remember on this device") or only for the tab ("This tab only"), sent only to `api.anthropic.com` by the official Anthropic SDK (vendored in `web/vendor/`, rebuilt with `npm run vendor:sdk` in `scanner/`). The page's Content-Security-Policy allows no other outside connection. The server never sees it.
+   - Your key: entered in ✦ Settings, kept in this browser's IndexedDB ("Remember on this device") or only for the tab ("This tab only"), sent only to `api.anthropic.com` by the official Anthropic SDK (vendored in `web/vendor/`, rebuilt with `npm run vendor:sdk` in `scanner/`). The page's Content-Security-Policy allows no other outside connection (since then also the other AI services a visitor can choose, §15.4). The server never sees it.
    - On each visit the app loads `/api/open` (every open role, compact), runs the free title filters, and plans the work: new or changed roles to label, labelled roles to score, careers pages whose text changed. Small runs start by themselves; a run over $0.25 or 300 roles asks first and shows the estimate, split by model. A run can be stopped.
    - Claude Haiku 5.5 labels where each role can be done from (worldwide, regional, one country, office or hybrid, unclear) with a quote as evidence, and reads careers pages for roles. Claude Sonnet 5.5 scores fit 0–100 against your profile with strengths and gaps, with server-side refusal fallback on. Structured outputs and prompt caching on both; prompts tell Claude to ignore instructions inside job text.
    - Results are cached by posting and content hash (and profile hash for fit), so a role is paid for once until it or your profile changes. Spend is tracked by month in Settings.

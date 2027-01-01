@@ -30,7 +30,8 @@ Install: [README.md, Run it yourself](../README.md#run-it-yourself) (local or Do
       `changelog.test.ts` fails without it. The version number in the app opens `/changelog`.
 - [ ] **TypeScript only.** No new JavaScript file ([CLAUDE.md](../CLAUDE.md)); `typescript-only.test.ts` holds the few that are left.
 - [ ] **Migrations.** During a deploy the old and the new version run side by side for about a minute, so a change to the database
-      must leave the old code working ([deploy/docker/AUTODEPLOY.md](../deploy/docker/AUTODEPLOY.md)).
+      must leave the old code working ([deploy/docker/AUTODEPLOY.md](../deploy/docker/AUTODEPLOY.md)). A failed deploy goes back to the old
+      code and keeps the new tables, so this is what makes going back safe. `deploy.test.ts` checks it in new migrations.
 - [ ] **Hiring systems.** Read the sources in `web/platforms-data.ts` again now and then, and update `checked`.
 - [ ] **The map.** A new part of the code is on `/wiring` too (`web/wiring-data.ts`), and a new route, table or outside service on `/backend` (`web/backend-data.ts`).
 - [ ] **TypeScript page.** `/typescript` tells what happened on 2026-12-31. It is dated, so it is not updated with later counts.
@@ -88,7 +89,7 @@ unless the code is wrong.
       is in the table on `web/privacy.html`, and Reset everything and the backup (`web/data-ui.ts`, `web/backup.ts`) still
       cover what the page says.
 - [ ] **What leaves the browser.** The Content-Security-Policy in `scanner/src/server.ts` still allows only this
-      server and `api.anthropic.com`. Any new request that carries something personal is on `web/privacy.html`.
+      server and the addresses in `CONNECT` (`web/llm/providers.ts`): four AI services and Ollama on the visitor's own computer. Any new request that carries something personal is on `web/privacy.html`.
 - [ ] **Reports.** Who the server files for (`/api/reports` in `scanner/src/server.ts`: the signed-in owner only),
       where drafts go (`GITHUB_REPO`, read from `/health` by `web/report.ts`) and the labels match deploy/README.md,
       scanner/README.md, README.md and `web/privacy.html`.
@@ -107,6 +108,7 @@ unless the code is wrong.
       notes say what they change.
 - [ ] Before a release with migrations, run the restore drill on the droplet, so a known-good backup exists and the
       steps still work.
+- [ ] When `deploy/docker/autodeploy.sh` changed, copy it to the server again ([AUTODEPLOY.md, Install](../deploy/docker/AUTODEPLOY.md#install)).
 - [ ] The first `deploy/update.sh` from a version before 1.7.3 goes as in deploy/README.md (Day to day): Node 22.18 first, then the new script.
 - [ ] After `deploy/update.sh`: `systemctl list-timers 'borderless-*'` shows the three timers, and `/health` says `ok`
       after the next scan.

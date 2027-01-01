@@ -40,7 +40,9 @@ services:
     restart: unless-stopped
     env_file: .env
     environment:
-      DATABASE_URL: postgres://borderless:${POSTGRES_PASSWORD}@db:5432/borderless
+      # The password goes by itself: in an address, characters like @ : / # ? % would break it (#382).
+      DATABASE_URL: postgres://borderless@db:5432/borderless
+      PGPASSWORD: ${POSTGRES_PASSWORD}
       TZ: Asia/Manila
       # The proxy is another container: believe the visitor address it passes on, so the sign-in
       # limits count each visitor and not the proxy. Only the gateway may reach this container.
@@ -68,7 +70,8 @@ services:
     user: root # only to hand the volumes of older installs to `node`; the work runs as `node`
     env_file: .env
     environment:
-      DATABASE_URL: postgres://borderless:${POSTGRES_PASSWORD}@db:5432/borderless
+      DATABASE_URL: postgres://borderless@db:5432/borderless
+      PGPASSWORD: ${POSTGRES_PASSWORD}
       TZ: Asia/Manila
     entrypoint: ["sh", "/app/deploy/docker/entrypoint-migrate.sh"]
     depends_on:
@@ -84,7 +87,8 @@ services:
     user: root # crond needs it to start jobs as another user; the jobs run as `node`
     env_file: .env
     environment:
-      DATABASE_URL: postgres://borderless:${POSTGRES_PASSWORD}@db:5432/borderless
+      DATABASE_URL: postgres://borderless@db:5432/borderless
+      PGPASSWORD: ${POSTGRES_PASSWORD}
       TZ: Asia/Manila
     entrypoint: ["sh", "/app/deploy/docker/entrypoint-cron.sh"]
     depends_on:

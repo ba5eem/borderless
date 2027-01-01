@@ -1,6 +1,6 @@
 -- Milestone 6: owner sign-in and admin (PROJECT.md §15.5). Still nothing about visitors.
--- The owner's email address lives in the server's config file, not here; codes and session
--- tokens are stored only as hashes.
+-- Who the owner is, the server's config file says (ADMIN_EMAIL); since 005_research.sql the address is also in
+-- the table users. Codes and session tokens are stored only as hashes.
 
 -- Scans the owner starts for one company are partial; the health check and trends look at
 -- full scans only.

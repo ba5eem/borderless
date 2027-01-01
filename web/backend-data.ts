@@ -104,7 +104,7 @@ export const WIRES: Wire[] = [
 export const PATHS: Path[] = [
   { id: 'key', name: 'You enter an AI key', note: 'Two hops, and neither is the Borderless server.', steps: [
     ['keybox', 'idb', 'The page encrypts the key and saves it on your device.', 'vault.seal() → IndexedDB kv.settings'],
-    ['keybox', 'ai', 'The page asks the AI service one small thing, to see that the key works.', 'POST api.anthropic.com/v1/messages']] },
+    ['keybox', 'ai', 'The page asks the AI service one small thing, to see that the key works.', 'GET api.anthropic.com/v1/models?limit=1']] },
   { id: 'hiringcafe', name: 'The owner searches HiringCafe', note: 'The jobs go to the browser. What reaches PostgreSQL is a count, and the names of new employers.', steps: [
     ['idb', 'run', 'The Claude key is opened in memory. HiringCafe itself needs no key.', 'vault.unseal()'],
     ['run', 'auth', 'The browser asks the server for a ticket.', 'POST /api/research/runs'],

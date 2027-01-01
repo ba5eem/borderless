@@ -20,7 +20,7 @@ TRIES=${TRIES:-40} PAUSE=${PAUSE:-3} SETTLE=${SETTLE:-3}
 WEB=borderless-web-1 CRON=borderless-cron-1 IMAGE=borderless-app
 LISTS='job_boards company_links'
 # A change to these alone changes nothing on the server.
-NOT_SHIPPED='^(ios|design|docs|mcp|\.github|scanner/(test|browser|loop|verify|evals))/|\.md$'
+NOT_SHIPPED='^(ios|design|docs|mcp|\.github|scanner/(test|browser|loop|verify|evals))/|^(deploy/docker/autodeploy\.sh|scripts/quality\.ts)$|\.md$'
 
 log() { echo "$(date -u '+%F %T') $*" >> "$STATE/log"; }
 clear_note() { rm -f "${STATE:?}/$1"; }
@@ -52,8 +52,11 @@ dc() { (cd "$LIVE/deploy/docker" && docker compose -p borderless "$@"); }
 g() { git -C "$LIVE" "$@"; }
 
 tests_passed() { # returns only if they did
-  local answer
-  answer=$(curl -sf -m 20 "https://api.github.com/repos/$SLUG/actions/runs?head_sha=$1&event=push&per_page=50") || waiting "GitHub does not answer about ${1:0:7}"
+  local answer code=0
+  answer=$(curl -sf -m 20 "https://api.github.com/repos/$SLUG/actions/runs?head_sha=$1&event=push&per_page=50") || code=$?
+  # 22: an error answer. Asked without a key, GitHub allows 60 questions an hour from one address; this is at most 30.
+  [ "$code" != 22 ] || waiting "GitHub refuses to say how the tests of ${1:0:7} went, perhaps because this address asked too often; it is asked again every 2 minutes"
+  [ "$code" = 0 ] || waiting "GitHub does not answer about ${1:0:7}"
   answer=$(jq -r '[.workflow_runs[] | select(.path == ".github/workflows/test.yml")] | sort_by(.run_number) | last | if . == null then "not started" elif .status != "completed" then "running" else .conclusion end' <<< "$answer") || waiting "GitHub's answer about ${1:0:7} makes no sense"
   case "$answer" in failure | timed_out | startup_failure)
     tell "$1" tests "Borderless: ${1:0:7} is not deployed, its tests failed" "The tests of ${1:0:7} on main ended with: $answer. The version before is still live. It is deployed if you run them again and they pass, or with the next merge." ;;
@@ -74,9 +77,27 @@ keep_image() { # $1 the commit that is live
 }
 
 scan_running() { docker exec "$CRON" ps | grep -q 'src/cli\.js'; }
+# A restart would cut off a scan, or miss the one that is about to start: hourly at :05, and the weekly
+# re-check on Sundays at 01:15 (crontab; Manila is whole hours from UTC).
+no_scan() { # $1 the commit
+  ! scan_running || waiting "a scan is running, ${1:0:7} is built"
+  case $(TZ=Asia/Manila date '+%u %H%M') in *0[1-5] | '7 011'[1-5]) waiting "a scan is about to start, ${1:0:7} is built" ;; esac
+}
+
+# A copy of the database before its tables change. It gets a name of its own, so that it never replaces the
+# night's backup or an earlier copy, and belongs to `node`, as they do (#351).
+dump=''
+back_up() { # $1 the commit that is about to go live
+  local ok=1
+  docker exec -u node "$CRON" sh -c '. /etc/borderless.env; BACKUP_DIR=/backups bash /app/deploy/backup.sh "$1"' sh "before-${1:0:7}-$(date -u +%H%M)" > "$STATE/backup.log" 2>&1 || ok=''
+  cat "$STATE/backup.log" >> "$STATE/build.log"
+  dump=$(sed -n 's/^Backed up to \([^ ]*\).*/\1/p' "$STATE/backup.log") # as the live version named it
+  [ -n "$ok" ] && [ -n "$dump" ]
+}
 
 # The server keeps its own board lists, rewritten by the weekly re-check. Only the companies that
-# changed in the repository go in; the server's word stands for the rest.
+# changed in the repository go in, and those taken out of it go; the server's word stands for the rest.
+# deploy/update.sh does the same with scripts/merge-list.ts; a test holds the two to the same answer (#364).
 # (Called from an `if`, where set -e does not work: every step says what happens when it fails.)
 merge_lists() {
   local f
@@ -90,17 +111,20 @@ import json, sys
 d, f = sys.argv[1:]
 base, new, srv = (json.load(open(f'{d}/{x}.json')) for x in ('base', 'new', f'{f}.before'))
 changed = [k for k, v in new['companies'].items() if v != base['companies'].get(k)]
+gone = [k for k in base['companies'] if k not in new['companies'] and k in srv['companies']]
 for k in changed: srv['companies'][k] = new['companies'][k]
+for k in gone: del srv['companies'][k]
 json.dump(srv, open(f'{d}/{f}.merged.json', 'w'), indent=2, ensure_ascii=False)
-print(len(changed))
+print(len(changed) + len(gone))
 PY
     touch "$STATE/$f.touched"
     put_list "$f" "$STATE/$f.merged.json" || return 1
     log "$f: $(cat "$STATE/changed") companies updated in the server's list"
   done
 }
-# Written next to the file first, so that a cut-off copy never becomes the list.
-put_list() { docker exec -i "$CRON" sh -c "cat > /data/$1.json.new && [ \$(wc -c < /data/$1.json.new) = $(wc -c < "$2") ] && cat /data/$1.json.new > /data/$1.json" < "$2"; }
+# Written next to the file and then moved over it, so that nobody reads half a list and a cut-off copy never
+# becomes the list (#351). As `node`, whose files these are; rm, because older versions left a .new of root's.
+put_list() { docker exec -i -u node "$CRON" sh -c "rm -f /data/$1.json.new && cat > /data/$1.json.new && [ \$(wc -c < /data/$1.json.new) = $(wc -c < "$2") ] && mv -f /data/$1.json.new /data/$1.json" < "$2"; }
 
 version_of() { grep -oE "VERSION = '[^']+'" | cut -d"'" -f2; }
 site_up() { # the checked-out version, its page and its data, within TRIES × PAUSE seconds
@@ -144,6 +168,8 @@ roll() {
   ! twice || docker exec "$WEB" caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile
 }
 
+# The database is not put back: that would lose what was written since the copy, and the old version can use
+# the new tables (docs/RELEASE.md, Migrations; a test checks each new migration).
 go_back() { # $1 the commit that was live
   local f
   for f in $LISTS; do [ ! -f "$STATE/$f.touched" ] || put_list "$f" "$STATE/$f.before.json" || log "could not put the old $f list back"; done
@@ -178,7 +204,8 @@ deploy() {
     log "nothing to deploy in ${new:0:7}: only tests, docs or the iOS app changed"; exit 0
   fi
   tests_passed "$new"
-  [ "$(df --output=avail -B1G "$HOME" | tail -1)" -ge 5 ] || waiting 'less than 5 GB of disk is free'
+  # Images and the database are in Docker's folder, which can be on another disk than the home folder (#382).
+  [ "$(df --output=avail -B1G "$HOME" "$(docker info -f '{{.DockerRootDir}}' 2>/dev/null || echo /)" 2>/dev/null | grep -oE '^ *[0-9]+$' | sort -n | head -1)" -ge 5 ] || waiting 'less than 5 GB of disk is free'
 
   keep_image "$old"
   g checkout -q --detach "$new"
@@ -191,13 +218,12 @@ deploy() {
   fi
   # The gateway's own image, fetched before anything is replaced.
   ! twice || dc pull -q --policy missing web >> "$STATE/build.log" 2>&1 || waiting "the gateway's image could not be fetched"
-  # A restart would cut off a scan, or miss the one at :05.
-  ! scan_running || waiting "a scan is running, ${new:0:7} is built"
-  case $(date +%M) in 01 | 02 | 03 | 04 | 05) waiting "a scan is about to start, ${new:0:7} is built" ;; esac
+  no_scan "$new"
 
   if ! g diff --quiet "$old" "$new" -- scanner/db; then
-    docker exec "$CRON" sh -c '. /etc/borderless.env; BACKUP_DIR=/backups bash /app/deploy/backup.sh' >> "$STATE/build.log" 2>&1 || failed "$new" 'the backup before a database change did not work, so nothing was changed'
-    log 'database backed up'
+    back_up "$new" || failed "$new" 'the backup before a database change did not work, so nothing was changed'
+    log "database backed up to $dump"
+    no_scan "$new" # the backup can take minutes
   fi
   for f in $LISTS; do clear_note "$f.touched"; done
   if merge_lists "$old" "$new" && roll >> "$STATE/build.log" 2>&1 && site_up; then
@@ -207,8 +233,9 @@ deploy() {
   fi
   for f in "$WEB" borderless-app-a-1 borderless-app-b-1; do docker logs --tail 40 "$f" >> "$STATE/build.log" 2>&1 || true; done
   docker logs --tail 40 "$CRON" >> "$STATE/build.log" 2>&1 || true
-  if go_back "$old" && site_up; then failed "$new" "the site did not come up, so ${old:0:7} is live again"; fi
-  failed "$new" "the site did not come up, and neither did ${old:0:7}. IT NEEDS A LOOK"
+  [ -z "$dump" ] || dump=". The database was not put back: the old version can use the new tables. The copy from before is $dump in $CRON (deploy/README.md says how to restore)"
+  if go_back "$old" && site_up; then failed "$new" "the site did not come up, so ${old:0:7} is live again$dump"; fi
+  failed "$new" "the site did not come up, and neither did ${old:0:7}. IT NEEDS A LOOK$dump"
 }
 
 main() {

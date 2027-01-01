@@ -39,7 +39,7 @@ import type { JsonBody, Pool, Queryable } from './types.ts';
 
 const WEB_DIR = process.env.WEB_DIR || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'dist', 'web');
 
-// The browser may talk only to this server and to Claude (PROJECT.md §15.4). No third-party
+// The browser may talk only to this server and to the AI services a visitor can choose (CONNECT; PROJECT.md §15.4). No third-party
 // scripts, styles, fonts or frames.
 export const CSP = [
   "default-src 'none'",
