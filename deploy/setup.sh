@@ -79,8 +79,15 @@ install -d -o root -g borderless -m 0750 /etc/borderless
 step "Code"
 if [ -d "$APP_DIR/.git" ]; then
   [ -n "$BRANCH" ] || BRANCH="$(git -C "$APP_DIR" rev-parse --abbrev-ref HEAD)"
+  old="$(git -C "$APP_DIR" rev-parse HEAD)"
   git -C "$APP_DIR" fetch -q origin "$BRANCH"
   git -C "$APP_DIR" checkout -q -B "$BRANCH" FETCH_HEAD
+  # As update.sh does (#496), and at once: the next update looks only at what changes after this commit.
+  # shellcheck source=deploy/merge-lists.sh
+  . "$APP_DIR/deploy/merge-lists.sh"
+  lists="$(mktemp -d)"
+  merge_lists "$old" "$lists" || { git -C "$APP_DIR" reset -q --hard "$old"; echo "The server's company lists could not be updated, so the code is back at ${old:0:7}. Run this again." >&2; exit 1; }
+  rm -rf "$lists"
 else
   git clone -q ${BRANCH:+--branch "$BRANCH"} "$REPO" "$APP_DIR"
 fi

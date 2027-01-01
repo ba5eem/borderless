@@ -198,8 +198,11 @@ test('migrations leave the version before them working: it runs beside the new o
   for (const f of fs.readdirSync(path.join(root, dir)).filter((x) => x > '028')) assert.equal(breaksOld(read(`${dir}/${f}`)), null, `${f}: add first, and remove in a later release. If the version before does not use it, say so in a line that starts with "-- old version: "`);
 });
 
-/** deploy/update.sh with its folders moved into a temporary one. refuse: the port that never gets ready; migrate: how that step ends. */
-function update(name: string, refuse = '', migrate = 0) {
+/**
+ * deploy/update.sh with its folders moved into a temporary one. refuse: the port that never gets ready; migrate: how that step
+ * ends. again: the part of setup.sh that brings a server it set up before to the newest code, run first (#496).
+ */
+function update(name: string, refuse = '', migrate = 0, again = false) {
   const at = path.join(tmp, name), app = path.join(at, 'app'), bin = path.join(at, 'bin'), calls = path.join(at, 'calls');
   const git = (dir: string, ...a: string[]) => { const r = spawnSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@example.test', ...a], { encoding: 'utf8' }); assert.equal(r.status, 0, r.stderr); return r.stdout.trim(); };
   const origin = path.join(at, 'origin');
@@ -208,7 +211,7 @@ function update(name: string, refuse = '', migrate = 0) {
   for (const d of ['etc', 'var', 'units']) fs.mkdirSync(path.join(at, d));
   fs.writeFileSync(path.join(at, 'etc/borderless.env'), '');
   fs.writeFileSync(path.join(origin, 'deploy/update.sh'), read('deploy/update.sh').replaceAll('/opt/borderless', app).replaceAll('/etc/borderless/', `${at}/etc/`).replaceAll('/var/lib/borderless', `${at}/var`).replaceAll('/etc/systemd/system/', `${at}/units/`).replaceAll('/etc/caddy/', `${at}/etc/`).replace('"$(id -u)"', '0'));
-  fs.writeFileSync(path.join(origin, 'scripts/merge-list.ts'), read('scripts/merge-list.ts'));
+  for (const f of ['scripts/merge-list.ts', 'deploy/merge-lists.sh']) fs.writeFileSync(path.join(origin, f), read(f));
   fs.writeFileSync(path.join(origin, 'data/job_boards.json'), JSON.stringify(LISTS.base));
   const list = path.join(at, 'var/job_boards.json');
   fs.writeFileSync(list, JSON.stringify(LISTS.server), { mode: 0o640 });
@@ -221,6 +224,12 @@ function update(name: string, refuse = '', migrate = 0) {
   fs.writeFileSync(calls, '');
   sh(bin, 'systemctl', `case "$1" in restart|stop) echo "$*" >> ${calls} ;; esac`);
   sh(bin, 'curl', `case "$*" in *:${refuse || 'none'}/ready*) exit 7 ;; *) echo ok ;; esac`);
+  if (again) {
+    const code = /^step "Code"\n([\s\S]*?^fi)$/m.exec(read('deploy/setup.sh'))![1];
+    const s = spawnSync('bash', ['-c', `set -euo pipefail\nBRANCH= REPO=none APP_DIR=${app} DATA_DIR=${at}/var\n${code}`], { encoding: 'utf8' });
+    assert.equal(s.status, 0, s.stderr);
+    assert.notEqual(git(app, 'rev-parse', 'HEAD'), old);
+  }
   const r = spawnSync('bash', [path.join(app, 'deploy/update.sh')], { encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, TRIES: '2' } });
   return { status: r.status, out: r.stdout + r.stderr, calls: fs.readFileSync(calls, 'utf8').trim().split('\n'), back: git(app, 'rev-parse', 'HEAD') === old, list: JSON.parse(fs.readFileSync(list, 'utf8')) as unknown, mode: fs.statSync(list).mode & 0o777, left: fs.readdirSync(path.join(at, 'var')) };
 }
@@ -230,6 +239,11 @@ test('update.sh: the new version stands in on 3001 while the web server restarts
   assert.deepEqual(r.calls, ['restart borderless-web-next.service', 'restart borderless-web.service', 'stop borderless-web-next.service']);
   assert.equal(r.back, false);
   assert.match(r.out, /job_boards: 3 companies updated/); // (#364)
+  assert.deepEqual([r.list, r.mode, r.left.filter((f) => f.includes('.new'))], [MERGED, 0o640, []]);
+});
+test('setup.sh run again takes over what changed in the lists, which the update after it no longer sees (#496)', { skip }, () => {
+  const r = update('sys-again', '', 0, true);
+  assert.equal(r.status, 0, r.out);
   assert.deepEqual([r.list, r.mode, r.left.filter((f) => f.includes('.new'))], [MERGED, 0o640, []]);
 });
 test('update.sh: a version that does not start leaves the running one alone and the code goes back', { skip }, () => {

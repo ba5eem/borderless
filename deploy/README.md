@@ -144,7 +144,7 @@ sudo bash /opt/borderless/deploy/update.sh
 answers `GET /ready`, `borderless-web` restarts, and Caddy sends visitors to 3001 until it is back. If the new version does
 not start, the running one is left alone and the code goes back. The companies that changed in `data/job_boards.json` and
 `data/company_links.json` are taken over into the server's own lists in `/var/lib/borderless`, and the ones taken out there go; what
-the weekly re-check found for the others stays. If a scan is running, that waits for it. The old version runs for a moment on the new tables, so a
+the weekly re-check found for the others stays (`setup.sh` does the same when it is run again). If a scan is running, that waits for it. The old version runs for a moment on the new tables, so a
 migration must leave the old code working.
 
 **Once, on a server set up before 1.8.0:** Caddy has to know about the second port. After the first update, install the

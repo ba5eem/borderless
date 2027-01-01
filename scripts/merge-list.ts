@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The server keeps its own job_boards.json and company_links.json, rewritten by the weekly re-check. An
 // update brings in only the companies that changed in the repository: new and changed ones are taken over, ones
-// that were taken out go, and the server's word stands for the rest (#364). Run by deploy/update.sh.
+// that were taken out go, and the server's word stands for the rest (#364). Run by deploy/merge-lists.sh.
 // deploy/docker/autodeploy.sh does the same in Python: it is a copy outside the checkout, on a machine that may
 // have no Node. deploy.test.ts holds the two to the same answer.
 //
