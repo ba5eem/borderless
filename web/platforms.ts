@@ -1,4 +1,4 @@
-// Hiring Platform Intelligence (#330): which hiring system an employer takes applications through,
+// Hiring Platform Intelligence (#330, tips #442): which hiring system an employer takes applications through,
 // how sure that is and where it was seen, and which employers you applied to before use the same
 // one. Worked out here from public company data and the applications in this browser; nothing is
 // sent. It says that two employers use the same product, and never that they share anything about
@@ -7,6 +7,7 @@
 
 import { h } from './dom.ts';
 import { PLATFORM, atsFromUrl } from './jobui.ts';
+import { tipsBlock } from './ats-tips.ts';
 import type { IsoTime, JobRecord, PulseCompany } from './types.ts';
 
 /** confirmed: Borderless reads the employer's own board there. likely: only a link, or a board that stopped answering. */
@@ -73,11 +74,16 @@ export function sharedText(s: Shared): string {
   return `You previously applied to ${names}, which also ${n === 1 ? 'uses' : 'use'} ${s.name}.${s.confidence === 'likely' ? ' This employer seems to use it too.' : ''}`;
 }
 
-/** The note in the company panel and beside a posting, or null. openMore: shows the Hiring systems view. */
-export function sharedNote(shared: Shared[], openMore?: (() => void) | null) {
-  if (!shared.length) return null;
+/**
+ * The note in the company panel and beside a posting, or null: what is known to help when you apply through
+ * this employer's system (#442), and the employers you met there before. openMore: shows the Hiring systems view.
+ */
+export function hiringNote(systems: Pick<Identified, 'key' | 'name'>[], shared: Shared[], openMore?: (() => void) | null) {
+  const tips = systems.length ? tipsBlock(systems) : null;
+  if (!shared.length) return tips ? h('details', { class: 'shp' }, h('summary', null, h('strong', null, `Tips for applying through ${systems.map((s) => s.name).join(' and ')}`)), tips) : null;
   return h('details', { class: 'shp' },
     h('summary', null, h('strong', null, 'Shared hiring platform detected'), h('span', null, shared.map(sharedText).join(' '))),
+    tips,
     h('p', null, 'This is for information, not a reason to skip the role. Some hiring platforms may process candidate information for several employers, but shared rejection data has not been established. Each employer normally keeps its own applicants and makes its own decisions.'),
     openMore ? h('button', { class: 'lk', type: 'button', onclick: openMore }, 'What is known about these systems →') : null);
 }

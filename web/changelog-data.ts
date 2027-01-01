@@ -8,6 +8,15 @@ export type Kind = keyof typeof KINDS;
 export interface Release { version: string; date: string; title: string; items: [kind: Kind, text: string][] }
 
 export const CHANGES: Release[] = [
+  { version: '1.18.0', date: '2027-01-01', title: 'Roles first, and hands-free', items: [
+    ['better', 'A company’s panel now starts with its open roles, and says how many there are. Everything below is one line with what matters most, and opens with a click. The same on a phone.'],
+    ['better', 'Worldwide only or Anywhere is now above the roles it changes.'],
+    ['better', 'The button that opens an employer’s posting is now called Open posting, because that is all it does. You still apply on the employer’s page.'],
+    ['new', 'A project to show them: one thing to build for an employer, close to the role it has open, with a plan by day. Where enough of its roles closed lately, it says how long they had been open. With your own AI key, get a plan made from the posting.'],
+    ['new', 'Tips for the hiring system you apply through: what Greenhouse, Workable, Ashby and Workday say about reading your résumé, with their own pages as sources. One button copies them for your AI.'],
+    ['new', '🎙 Hands-free, in ☰ More and in Settings on a phone. Everything you can press gets a number: say it, or the name on the button, with a dictation app such as Handy. Some browsers can also listen on your own computer. Nothing you say is sent.'],
+    ['fixed', 'On a phone, the marks under a role that say where it can be done from were covered by its buttons.'],
+  ] },
   { version: '1.17.1', date: '2027-01-01', title: 'Room to change the web app', items: [
     ['better', 'Behind the scenes: the web app can change without waiting for the iPhone app, which is not out yet. Nothing looks or works differently.'],
   ] },

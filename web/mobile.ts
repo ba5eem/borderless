@@ -12,6 +12,8 @@ import { usLine, ABROAD_LABEL } from './uscitizen.ts';
 import { startupEl, startupLine, STARTUP_LABEL } from './startup.ts';
 import { summaryControl } from './summary.ts';
 import { eligibility, textLabel } from './filters.ts';
+import { activityKey, foldSection, newsKey, profileKey, rolesTitle } from './fold.ts';
+import { projectBlock, projectBrief, projectKey } from './project.ts';
 import { FOR_ME_LABEL, listedShows, whereTally, whereControl, whereNote } from './where.ts';
 import { isRemoteRole, officeOnly, applyControl, jobFrom, quickApplyBtn } from './jobui.ts';
 import { CATEGORIES, categoriesOf } from './categories.ts';
@@ -20,7 +22,7 @@ import { AREAS, LEGACY_TABS, loadPrefs, savePrefs, viewFor, areaOf } from './nav
 import { durText } from './tracker.ts';
 import { openReport, reportsAllowed } from './report.ts';
 import { createLanding } from './landing.ts';
-import { whenTheyHire } from './season.ts';
+import { hiringKey, whenTheyHire } from './season.ts';
 import { prepareBlock } from './prepare.ts';
 import { citizenOf, countryLabel } from './seeker.ts';
 import { hiringShows, SORTS as LIST_SORTS } from './listing.ts';
@@ -68,6 +70,7 @@ export interface MobileContext {
   /** The simple way to use the page (#418). */
   openChat?: () => void;
   explain?: () => void;
+  handsFree?: () => void;
   newIssue?: () => void;
   openResearch?: () => void;
   ahead?: () => Kid;
@@ -225,7 +228,7 @@ export async function startMobile(ctx: MobileContext) {
   const pips = (on: number, n: number) => h('span', { class: 'pips' }, Array.from({ length: n }, (_, i) => h('i', { class: i < on ? 'on' : '' })));
   // data-sec names the chart for the explain mode (helpmode.ts), as in the desktop page.
   const SEC_KEY = [['Hiring · 12', 'demand'], ['Watchlist · open', 'watch'], ['Daily changes', 'days'], ['Worldwide hiring evidence', 'evidence'], ['Company profile', 'profile'],
-    ['Recent activity', 'activity'], ['Open roles by department', 'dept'], ['Available jobs', 'roles'], ['Research evidence', 'evidence'], ['News and', 'news']];
+    ['Recent activity', 'activity'], ['Open roles by department', 'dept'], ['Open roles', 'roles'], ['A project to', 'project'], ['Private note', 'note'], ['Research evidence', 'evidence'], ['News and', 'news'], ['When they hire', 'prepare']];
   const sec = (label: string, right: Kid, ...kids: Kid[]) => h('section', { class: 'sec', 'data-sec': SEC_KEY.find(([t]) => label.startsWith(t))?.[1] ?? null }, h('div', { class: 'sh' }, h('h2', { class: 'lbl' }, label), right ? h('div', { class: 'r' }, right) : null), ...kids);
   const trackMonth = () => (P().trackingSince ? P().trackingSince!.slice(0, 7) : P().months.at(-1)!);
   const coName = (p: { companies: string[] }) => p.companies.map((id) => byId().get(id)?.name ?? id).join(' / ');
@@ -752,25 +755,27 @@ export async function startMobile(ctx: MobileContext) {
         && (!isRemoteRole(j) || where.keep({ label: ai.labelOf(j.id), location: j.location, workplace: j.workplace, limit: j.facts?.limit ?? j.limit ?? null })));
       const hiddenOffice = roles.filter((j) => !isRemoteRole(j)).length;
       const allOffice = PS.remoteOnly && roles.length > 0 && hiddenOffice === roles.length;   // #223
-      rolesSec = sec(`Available jobs · ${shownRoles.length}`, null,
+      rolesSec = sec('Open roles', null,
         !allOffice && Object.keys(cats).length > 1 ? h('select', { class: 'se', style: { marginBottom: '6px' }, 'aria-label': 'Role type', onchange: (e: Event & { target: HTMLSelectElement }) => { PS.roleCat = e.target.value; renderProfile(); } },
           h('option', { value: 'all' }, `Every role type · ${roles.length}`), CATEGORIES.filter((k) => cats[k.key]).map((k) => h('option', { value: k.key, selected: PS.roleCat === k.key }, `${k.label} · ${cats[k.key]}`))) : null,
+        // Above the roles, as on the desktop (#441).
+        roles.length && !allOffice ? h('div', { style: { margin: '8px 0' } }, whereControl(profile(), (patch: Partial<Profile>) => ai.updateProfile(patch).then(() => renderProfile()), where.hidden, { chips: true }),
+          whereNote(profile(), where.hidden) ? h('p', { class: 'hint' }, whereNote(profile(), where.hidden)) : null) : null,
         shownRoles.slice(0, PS.lim).map((j) => roleRow(j, c)),
         shownRoles.length > PS.lim ? h('button', { class: 'more', type: 'button', onclick: () => { PS.lim += 50; renderProfile(); } }, `Show more · ${shownRoles.length - PS.lim} left`) : null,
         allOffice ? h('p', { class: 'hint' }, officeOnly(roles.length)) : null,
-        roles.length && !allOffice ? h('div', { style: { margin: '8px 0' } }, whereControl(profile(), (patch: Partial<Profile>) => ai.updateProfile(patch).then(() => renderProfile()), where.hidden, { chips: true }),
-          whereNote(profile(), where.hidden) ? h('p', { class: 'hint' }, whereNote(profile(), where.hidden)) : null) : null,
         PS.remoteOnly && hiddenOffice && !allOffice ? h('p', { class: 'hint' }, `${hiddenOffice} office or hybrid role${hiddenOffice === 1 ? '' : 's'} not listed: Borderless is remote-only.`) : null,
         reportedN ? h('p', { class: 'hint' }, PS.showReported ? `Showing ${reportedN} you reported or hid. ` : `${reportedN} you reported or hid, hidden. `,
           h('button', { class: 'lk', type: 'button', onclick: () => { PS.showReported = !PS.showReported; renderProfile(); } }, PS.showReported ? 'Hide them' : 'Show them')) : null,
         d?.closed?.length ? h('button', { class: 'more', type: 'button', style: { marginTop: '8px' }, onclick: () => { PS.showClosed = !PS.showClosed; renderProfile(); } }, `${PS.showClosed ? 'Hide' : 'Show'} closed in 30 days (${d.closed.length})`) : null,
         PS.showClosed && d ? d.closed.map((j) => roleRow(j, c)) : null,
         !d ? h('div', { class: 'loading' }, 'Loading posted dates and links…') : null);
+      rolesSec.querySelector('h2')!.textContent = rolesTitle(shownRoles.length, roles.length || c.open);
     } else if (c.tracked === 'page') {
       const pr = d?.page?.roles;
       const claude = ai.pageRoles(c);
       const list: { title: string; url?: string | null }[] | null | undefined = claude?.roles?.length ? claude.roles.map((r) => ({ title: r.title, url: claude.url })) : pr;
-      rolesSec = sec('Available jobs', tagUnk(claude ? 'Read by Claude' : 'Careers page'), list?.length ? list.map((r) => h('div', { class: 'role' }, h('a', { class: 'rt', href: safeUrl(r.url) ?? safeUrl(d?.page?.finalUrl) ?? safeUrl(d?.page?.url) ?? safeUrl(c.page?.url) ?? safeUrl(c.careers) ?? '#', target: '_blank', rel: 'noopener noreferrer' }, r.title, icon('ext'))))
+      rolesSec = sec('Open roles', tagUnk(claude ? 'Read by Claude' : 'Careers page'), list?.length ? list.map((r) => h('div', { class: 'role' }, h('a', { class: 'rt', href: safeUrl(r.url) ?? safeUrl(d?.page?.finalUrl) ?? safeUrl(d?.page?.url) ?? safeUrl(c.page?.url) ?? safeUrl(c.careers) ?? '#', target: '_blank', rel: 'noopener noreferrer' }, r.title, icon('ext'))))
         : h('p', { class: 'src' }, d?.page?.none ? 'The careers page says there are no openings right now.' : 'The roles on this page could not be read without AI. Open the careers page to see them.'));
     }
 
@@ -783,11 +788,24 @@ export async function startMobile(ctx: MobileContext) {
       c.quote ? h('p', { class: 'quote' }, `“${c.quote}”`) : null,
       (c.flags ?? []).map((k) => h('div', { class: 'flag' }, h('span', null, '▲'), h('span', null, FLAGS[k] ?? k))),
       d?.boards?.length ? h('div', { class: 'boards', style: { marginTop: '12px' } }, h('div', { class: 'lbl sm', style: { marginBottom: '4px' } }, 'Read every hour from'),
-        d.boards.map((b) => h('div', null, h('span', null, `${PLATFORM[b.platform] ?? b.platform} · `, h('span', { class: 'm' }, b.token)), h('span', { class: 'm mut' }, b.status === 'ok' ? `${b.jobCount} jobs` : b.status)))) : null,
-      h('label', { class: 'lbl sm', for: 'pnote', style: { display: 'block', marginTop: '14px' } }, 'Private note'),
-      h('textarea', { class: 'note', id: 'pnote', rows: '2', placeholder: 'Who you know there, when to check back', value: mine.notes[c.id] ?? '', oninput: (e: Event & { target: HTMLTextAreaElement }) => { if (e.target.value) mine.notes[c.id] = e.target.value; else delete mine.notes[c.id]; save(); } }));
+        d.boards.map((b) => h('div', null, h('span', null, `${PLATFORM[b.platform] ?? b.platform} · `, h('span', { class: 'm' }, b.token)), h('span', { class: 'm mut' }, b.status === 'ok' ? `${b.jobCount} jobs` : b.status)))) : null);
+    const note = sec('Private note', null,
+      h('textarea', { class: 'note', id: 'pnote', 'aria-label': 'Private note', rows: '2', placeholder: 'Who you know there, when to check back', value: mine.notes[c.id] ?? '', oninput: (e: Event & { target: HTMLTextAreaElement }) => { if (e.target.value) mine.notes[c.id] = e.target.value; else delete mine.notes[c.id]; save(); } }));
     const news = d?.news?.length ? sec('News and releases', h('span', { class: 'tag real' }, 'Feeds'),
       h('ul', { class: 'news' }, d.news.slice(0, 4).map((n) => h('li', null, safeUrl(n.url) ? h('a', { href: n.url, target: '_blank', rel: 'noopener noreferrer' }, n.title) : n.title, h('span', { class: 'm mut' }, fmtDay(n.day)), summaryControl({ url: safeUrl(n.url), title: n.title, company: c.name }, { getKey: () => (ai?.claudeKey ?? ''), addSpend: (usd: number) => ai?.addSpend(usd) }))))) : null;
+
+    const brief = projectBrief(c, d, profile(), p.asOf, (j) => isRemoteRole(j) && !isHidden({ id: j.id, url: j.url }));
+    const project = d || !hasBoard ? foldSection(sec('A project to show them', null, projectBlock(c, d, brief, { profile: profile(), getKey: () => (ai?.hasKey() ? ai.apiKey : ''), addSpend: (usd: number) => ai?.addSpend(usd) })), projectKey(brief, c)) : null;
+    // The roles come first, and every other section is one line until it is opened (#436 to #439).
+    foldSection(eligSec, gTot ? `${geo.yes} of ${gTot} role${gTot === 1 ? '' : 's'} open to you` : 'Where it hires');
+    foldSection(prof, profileKey(c, REMOTE[c.remote!], stack.length > 0));
+    foldSection(heat, c.months ? `${sum(c.monthTotals!)} roles posted` : 'No history');
+    foldSection(activity, hasBoard ? activityKey(c) : 'No job board, so no history');
+    if (depts) foldSection(depts, [...dept].sort((a, b) => b.n - a.n).slice(0, 2).map((x) => `${x.label} ${x.n}`).join(' · '));
+    foldSection(prepare, hiringKey(c, companies(), p));
+    foldSection(evidence, d?.boards?.length ? `Read from ${[...new Set(d.boards.map((b) => PLATFORM[b.platform] ?? b.platform))].join(', ')}` : 'Where the facts come from');
+    foldSection(note, mine.notes[c.id]?.trim() || 'Add one: only you see it');
+    if (news) foldSection(news, newsKey(d, ''));
 
     // Owner tools (admin.ts) are app.css-styled light-DOM elements shown through a slot.
     hostEl.querySelector(':scope > [slot=ctools]')?.remove();
@@ -795,7 +813,7 @@ export async function startMobile(ctx: MobileContext) {
     if (tools) { tools.setAttribute('slot', 'ctools'); hostEl.append(tools); }
     const failed = !d && ctx.detailFailed?.(c.id);
     const retry = failed ? h('p', { class: 'callout', role: 'alert' }, 'This company’s details could not be loaded. ', h('button', { class: 'more', type: 'button', onclick: () => { loadDetail(c.id, { retry: true }); renderProfile(); } }, 'Retry')) : null;
-    put(profEl, pbar, head, retry, kpi, h('div', { class: 'pcols' }, eligSec, prof, heat, activity, depts), rolesSec, prepare, evidence, news,
+    put(profEl, pbar, head, retry, rolesSec, kpi, project, h('div', { class: 'pcols' }, eligSec, prof, heat, activity, depts), prepare, evidence, news, note,
       tools ? h('div', { class: 'otools' }, h('slot', { name: 'ctools' })) : null);
     if (!d && !failed) loadDetail(c.id);
   }
@@ -875,6 +893,7 @@ export async function startMobile(ctx: MobileContext) {
         h('p', { class: 'src mut', style: { margin: 0 } }, 'Claude searches other job boards, like Himalayas and Jobicy, with your own Claude key. What it finds is listed in Opportunities.'),
         h('button', { class: 'more', type: 'button', onclick: () => { closeSheet(); ctx.openResearch!(); } }, '🔎 More job boards')) : null,
       ctx.help ? h('button', { class: 'more', type: 'button', onclick: () => { closeSheet(); ctx.help!(); } }, 'How to use Borderless') : null,
+      ctx.handsFree ? h('button', { class: 'more', type: 'button', onclick: () => { closeSheet(); ctx.handsFree!(); } }, 'Hands-free: use it with your voice') : null,
       h('p', { class: 'hint' }, 'Everything here is saved in this browser only and shared with the desktop layout.'),
       h('div', { class: 'setlinks' }, h('a', { href: '/features' }, 'Features'), h('a', { href: '/about' }, 'About'), h('a', { href: '/privacy' }, 'Privacy'), h('a', { href: 'https://github.com/ba5eem/borderless', target: '_blank', rel: 'noopener noreferrer' }, 'Source')));
     sheet.scrollTop = keepY;

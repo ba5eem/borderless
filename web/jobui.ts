@@ -1,7 +1,7 @@
 // What every job row shares, wherever it is shown (company panel, new-jobs popup, Matches,
 // HiringCafe): how fresh it is (issue #79), tags read from the posting (#82), a warning when
 // "remote" is limited to a country (#83), which job system it uses (#80), and the actions:
-// Apply, Read, Prep timer, Open in Éleve, Applied and what came back (#72, #74, #77).
+// Open posting, Read, Prep timer, Open in Éleve, Applied and what came back (#72, #74, #77).
 
 import { h, safeUrl, fmtDay } from './dom.ts';
 import { limitOf, limitText } from './avoid.ts';
@@ -212,7 +212,7 @@ const tracked = (job: Job): job is TrackedJob => job.id !== null && job.id !== u
  * anything applied: "Mark applied" is the only way to say you did.
  */
 function applyLater(job: TrackedJob, tracker: Tracker, onChange: JobActionsContext['onChange'], cls: string) {
-  const btn = h('button', { class: cls, type: 'button', title: 'Look up the posting on the company’s site and open it. Come back and press “Mark applied” once you have applied.',
+  const btn = h('button', { class: cls, type: 'button', title: 'Look up the posting on the company’s site and open it in a new tab. This does not apply for you. Come back and press “Mark applied” once you have applied.',
     onclick: async () => {
       const win = window.open('about:blank', '_blank');
       btn.disabled = true; btn.textContent = 'Opening…';
@@ -220,15 +220,15 @@ function applyLater(job: TrackedJob, tracker: Tracker, onChange: JobActionsConte
       btn.disabled = false;
       if (!url) {
         win?.close();
-        btn.textContent = 'Apply ↗ ⟳';
+        btn.textContent = 'Open posting ↗ ⟳';
         btn.title = lookupFailed(job.id) ? 'This posting is no longer on the board, so there is no link to open. Read it here, or report it as closed.' : 'The link could not be looked up. Click to try again, or Read the posting.';
         return;
       }
       if (win) { win.opener = null; win.location.href = url; tracker.open({ ...job, url }, 'apply'); }
       btn.replaceWith(h('a', { class: cls, href: url, target: '_blank', rel: 'noopener noreferrer', title: win ? 'Opened in a new tab. Come back and press “Mark applied” once you have applied.' : 'Your browser blocked the new tab. Click to open the posting.',
-        onclick: () => { tracker.open({ ...job, url }, 'apply'); onChange?.(); } }, win ? 'Apply ↗' : 'Open posting ↗'));
+        onclick: () => { tracker.open({ ...job, url }, 'apply'); onChange?.(); } }, 'Open posting ↗'));
       if (win) onChange?.();
-    } }, 'Apply ↗');
+    } }, 'Open posting ↗');
   return btn;
 }
 
@@ -239,18 +239,18 @@ function applyLater(job: TrackedJob, tracker: Tracker, onChange: JobActionsConte
 export function applyControl(job: Job, { tracker, onChange, cls = 'jb apply' }: Pick<JobActionsContext, 'tracker' | 'onChange'> & { cls?: string }) {
   if (!safeUrl(job.url) && tracked(job) && linkOf(job.id)) job = { ...job, url: linkOf(job.id) };
   const url = safeUrl(job.url);
-  if (url) return h('a', { class: cls, href: url, target: '_blank', rel: 'noopener noreferrer', title: 'Open the posting on the company’s site. Come back and press “Mark applied” once you have applied.',
-    onclick: () => { tracker.open(job, 'apply'); onChange?.(); } }, 'Apply ↗');
+  if (url) return h('a', { class: cls, href: url, target: '_blank', rel: 'noopener noreferrer', title: 'Open the posting on the company’s site in a new tab. This does not apply for you. Come back and press “Mark applied” once you have applied.',
+    onclick: () => { tracker.open(job, 'apply'); onChange?.(); } }, 'Open posting ↗');
   if (tracked(job)) return applyLater(job, tracker, onChange, cls);
   return h('span', { class: cls.replace(/\bapply\b/, '') + ' off', title: 'No link to this posting: the careers page lists the title only. Open the company’s careers page to apply.' }, 'No link');
 }
 
 /**
- * The action buttons for a job, the same in every view (issue #152): Apply, Read, Prep, Customize
+ * The action buttons for a job, the same in every view (issue #152): Open posting, Read, Prep, Customize
  * résumé, Mark applied and Report, with what came back once applied. An action a role cannot
  * have says why instead of disappearing. `job`: { id?, key?, title, company, companyName, url,
  * cats, platform, source }. ctx: { tracker, openPosting?, onChange, reportReason? }
- * Apply only opens the posting. It used to mark the role applied too, which counted every
+ * Open posting was called Apply until #446, and only ever opened the posting. It used to mark the role applied too, which counted every
  * posting you looked at as an application; "Mark applied" is now the only way to say you did.
  */
 // Set by app.ts: opens customize.ts for a job. Here so that every list has the button without passing it on.
@@ -296,7 +296,7 @@ export function jobActions(job: Job, ctx: JobActionsContext): HTMLElement[] {
       onchange: (e: Event & { target: HTMLSelectElement }) => { tracker.setOutcome(r!.key, e.target.value as OutcomePick); onChange?.(); } },
     outcomeOptions(outcomePick(eventsOf(r)))));
   }
-  // On a phone only Apply, Quick apply, Save and the outcome show; the rest sit behind ⋯ (crowded rows).
+  // On a phone only Open posting, Quick apply, Save and the outcome show; the rest sit behind ⋯ (crowded rows).
   const list = out.filter(Boolean) as HTMLElement[];
   for (const el of list.slice(1)) if (!el.classList.contains('save') && !el.classList.contains('quick') && !el.classList.contains('outcome')) el.classList.add('jx');
   list.push(moreToggle());

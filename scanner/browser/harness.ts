@@ -87,7 +87,7 @@ export interface Download { suggestedFilename(): string; path(): Promise<string>
 interface CDPSession { send(method: string, params?: Record<string, unknown>): Promise<any>; detach(): Promise<void> }
 type RouteHandler = (route: Route) => unknown;
 export interface Page extends Finders {
-  keyboard: { press(key: string): Promise<void>; type(text: string): Promise<void> };
+  keyboard: { press(key: string): Promise<void>; type(text: string): Promise<void>; insertText(text: string): Promise<void> };
   mouse: { click(x: number, y: number): Promise<void>; move(x: number, y: number, options?: { steps?: number }): Promise<void>; down(): Promise<void>; up(): Promise<void> };
   context(): Context;
   goto(url: string, options?: { waitUntil?: 'commit' | 'load' }): Promise<Response | null>;
@@ -116,6 +116,7 @@ export interface Cookie { name: string; value: string; url: string }
 export interface Context {
   clock: { setFixedTime(time: Date): Promise<void> };
   addCookies(cookies: Cookie[]): Promise<void>;
+  grantPermissions(permissions: string[]): Promise<void>;
   newPage(): Promise<Page>;
   newCDPSession(page: Page): Promise<CDPSession>;
   pages(): Page[];

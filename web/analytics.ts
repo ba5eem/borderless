@@ -102,7 +102,7 @@ export function analytics(T: Partial<TrackerData>, { now = Date.now(), companyOf
   const sources = tally(viewedJobs.map((r) => r.sourceName ?? r.sourceLabel ?? (r.platform ? `${PLATFORM[r.platform] ?? r.platform} board` : null)));
   const catsSeen = new Set(viewedJobs.flatMap((r) => r.cats ?? []));
   const discovery = [
-    viewed.size || viewedJobs.length ? row('Jobs viewed', `${viewedJobs.length} unique`, `${opens.length} opens in all · ${opens.filter((o) => within(o.at, 7 * DAY)).length} in the last 7 days`, 'Read, Apply ↗, Customize résumé and posting links you clicked') : none('Jobs viewed', 'Open a posting to start this.'),
+    viewed.size || viewedJobs.length ? row('Jobs viewed', `${viewedJobs.length} unique`, `${opens.length} opens in all · ${opens.filter((o) => within(o.at, 7 * DAY)).length} in the last 7 days`, 'Read, Open posting, Customize résumé and posting links you clicked') : none('Jobs viewed', 'Open a posting to start this.'),
     cosSeen.size ? row('Companies explored', `${cosSeen.size}`, `${cos30} opened in the last 30 days`, 'Company profiles you opened, and companies whose roles you opened') : none('Companies explored', 'Open a company to start this.'),
     row('Jobs saved', `${saved.length}`, saved.length ? `${saved.filter((r) => r.appliedAt).length} of them applied to` : 'Save a role in Applications to keep it'),
     row('Jobs dismissed', `${dismissed.length}`, dismissed.length ? `${dismissed.filter((r) => r.reported).length} reported · ${dismissed.filter((r) => !r.reported).length} hidden` : 'Roles you hide or report'),

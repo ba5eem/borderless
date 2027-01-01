@@ -21,7 +21,7 @@
 // Records from before events are mapped once, from what they hold, with nothing made up.
 //
 // Applications workspace (#154): savedAt (saved without applying), note (private), followUp
-// { due: 'YYYY-MM-DD' }, docs { resume, cover } (ids in documents.ts, #267) and askAt (Apply ↗ was clicked: ask on return whether you applied).
+// { due: 'YYYY-MM-DD' }, docs { resume, cover } (ids in documents.ts, #267) and askAt (Open posting ↗ was clicked: ask on return whether you applied).
 // decision (#217): { reason, at }, your answer when you said you did not apply, or not yet;
 // reason is a key of DECISIONS. Analytics counts them by category.
 //
@@ -236,7 +236,7 @@ const today = () => localDay();
 export const appliedTime = (r: Pick<JobRecord, 'appliedAt'> | null | undefined) => (r?.appliedAt && r.appliedAt !== 'unknown' ? String(r.appliedAt) : '');
 
 const APPLY_WINDOW_MS = 2000;
-/** Times of the clicks on Apply ↗, per posting key. */
+/** Times of the clicks on Open posting ↗, per posting key. */
 function applyClicks(T: SomeData) {
   const clicks = new Map<string, number[]>();
   for (const o of T.opens ?? []) if (o.kind === 'apply') { const l = clicks.get(o.key) ?? []; l.push(Date.parse(o.at)); clicks.set(o.key, l); }
@@ -246,7 +246,7 @@ function applyClicks(T: SomeData) {
 const byClick = (clicks: number[] | undefined, at: IsoTime, windowMs: number) => { const t = Date.parse(at); return (clicks ?? []).some((o) => t >= o && t - o <= windowMs); };
 
 /**
- * Applied marks that were never yours: until this was fixed, clicking Apply ↗ opened the
+ * Applied marks that were never yours: until this was fixed, clicking Open posting ↗ opened the
  * posting and then marked it applied in the same instant. Those marks carry the time of an
  * "apply" open of the same posting, or a moment after it. Marks with an outcome set are left
  * alone. Returns keys.

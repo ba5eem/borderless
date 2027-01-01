@@ -7,7 +7,7 @@ import { h } from './dom.ts';
 import { createHistory } from './history.ts';
 import { createWatchlist } from './watchlist.ts';
 import { createCompare } from './compare.ts';
-import { createTrends, consistencySection } from './trends.ts';
+import { createTrends, consistency as steadiness, consistencySection } from './trends.ts';
 import { createSkills } from './skills.ts';
 import { companyEvidence, evidenceBlock, reachChip } from './evidence.ts';
 import { growth } from './growth.ts';
@@ -88,6 +88,8 @@ export function createIntel(ctx: IntelContext) {
     label: (k: string, t: string): Kid => (k === 'watchlist' ? [t, ' ', h('span', { class: 'm n' }, watchlist.count())] : t),
     /** Company panel: the evidence block next to Watch. */
     evidence: (c: Company, d: CompanyDetail | null | undefined) => evidenceBlock(companyEvidence(c, ctx.pulse().asOf, d?.company ?? null)),
+    /** The months of an employer's history that were read, and those with an opening; null until it is there. */
+    months(c: Company) { const hist = c.tracked === 'board' ? history.get(c.id, 365) : null; return hist ? steadiness(hist) : null; },
     /** Company panel: hiring consistency (replaces the placeholder signals). */
     consistency(c: Company, opts: { sec?: string; title?: string; before?: Kid } = {}) {
       if (P.id !== c.id) Object.assign(P, { id: c.id, month: null });

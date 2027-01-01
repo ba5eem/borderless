@@ -2,7 +2,7 @@
 // on, in one place. Built on the tracker (tracker.ts), so the job buttons everywhere, Stats and
 // this workspace show the same records; everything stays in this browser.
 //
-// Opening a posting with Apply ↗ is not applying. When you come back to Borderless after one,
+// Opening a posting with Open posting ↗ is not applying. When you come back to Borderless after one,
 // a note asks whether you applied: only "Yes" marks it (and stops its prep timer), with Undo.
 // "Mark applied" on any role still works without it.
 //
@@ -133,7 +133,7 @@ export function workspace(T: Partial<TrackerData>, today = localDay()): AppLists
   return L;
 }
 
-/** Roles opened with Apply ↗ in the last day and not marked yet: newest first. */
+/** Roles opened with Open posting ↗ in the last day and not marked yet: newest first. */
 export function pendingAsks(T: Partial<TrackerData>, now = Date.now()) {
   return Object.values(T.jobs ?? {}).filter((r) => r.askAt && !r.appliedAt && now - Date.parse(r.askAt) < ASK_HOURS * 3600e3)
     .sort((a, b) => b.askAt!.localeCompare(a.askAt!));

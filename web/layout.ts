@@ -20,7 +20,7 @@ type Drag = DragEvent & { dataTransfer: DataTransfer; currentTarget: HTMLElement
 
 export const GROUPS: Record<Group, { label: string; items: Record<string, string> }> = {
   top: { label: 'Top charts', items: { demand: 'Roles posted per month', watch: 'Watchlist', days: 'Daily changes' } },
-  aside: { label: 'Company panel', items: { profile: 'Profile', activity: 'Hiring activity', roles: 'Roles', news: 'News and releases', signals: 'Signals', prepare: 'When they hire, and what to prepare', evidence: 'Evidence and private note' } },
+  aside: { label: 'Company panel', items: { roles: 'Open roles', project: 'A project to show them', profile: 'Profile', activity: 'Hiring activity', news: 'News and releases', signals: 'Signals', prepare: 'When they hire, and what to prepare', evidence: 'Evidence', note: 'Private note' } },
 };
 const DEFAULT = (): LayoutPrefs => ({
   order: { top: Object.keys(GROUPS.top.items), aside: Object.keys(GROUPS.aside.items) },
@@ -29,6 +29,8 @@ const DEFAULT = (): LayoutPrefs => ({
   asideW: 400,
   compact: false,
 });
+/** The order the panel came in before the roles went first (#439). Any change to a layout, a wider panel too, saved it with the rest: nobody chose it. */
+const OLD_ASIDE = 'profile,activity,roles,news,signals,prepare,evidence';
 const clamp = (v: unknown, lo: number, hi: number, d: number) => (Number.isFinite(+(v as number)) ? Math.max(lo, Math.min(hi, Math.round(+(v as number)))) : d);
 
 // The company panel may be as wide as the window but for a strip of the list (#423). The width you chose is kept
@@ -57,10 +59,12 @@ export function cleanLayout(x: { [K in keyof LayoutPrefs]?: any } | null | undef
   for (const g of Object.keys(GROUPS) as Group[]) {
     const known = Object.keys(GROUPS[g].items);
     const saved: string[] = Array.isArray(x.order?.[g]) ? x.order[g].filter((id: string) => known.includes(id)) : [];
-    order[g] = [...new Set([...saved, ...known])];
+    order[g] = [...new Set([...(g === 'aside' && saved.join() === OLD_ASIDE ? [] : saved), ...known])];
   }
   const hidden: LayoutPrefs['hidden'] = {};
   for (const [k, v] of Object.entries(x.hidden ?? {})) if (v && Object.values(GROUPS).some((g) => k in g.items)) hidden[k] = true;
+  // The note was part of Evidence: who put that away had put the note away too.
+  if (hidden.evidence && Array.isArray(x.order?.aside) && !x.order.aside.includes('note')) hidden.note = true;
   return { order, hidden, chartH: clamp(x.chartH, 40, 220, d.chartH), asideW: clamp(x.asideW, PANEL_MIN, PANEL_KEPT, d.asideW), compact: !!x.compact };
 }
 
