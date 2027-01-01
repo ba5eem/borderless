@@ -51,6 +51,8 @@ unless the code is wrong.
       should only find the nightly backup.
 - [ ] **Late threshold.** `HEALTH_STALE_HOURS` default in `scanner/src/server.ts` (today 3) matches
       deploy/README.md, scanner/README.md and README.md.
+- [ ] **What is deleted.** The defaults in `scanner/src/retention.ts` (today 30 and 180 days) match scanner/README.md,
+      `deploy/docker/.env.example` and `web/backend-data.ts`.
 - [ ] **US-citizen research.** When a newer research file arrives, replace `data/us_citizen_research.csv`, run
       `python3 -I scripts/import_research.py data/us_citizen_research.csv <checked on, YYYY-MM-DD>` from the repository root
       (it undoes the previous import first, so it can run again; a row's own *Checked on* wins over that date), then run
