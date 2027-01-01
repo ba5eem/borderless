@@ -3313,6 +3313,31 @@ journey('hands-free: numbers on everything, by number and by name, in dialogs to
   clean(problems);
 });
 
+journey('hands-free in Quick apply: an answer dictated in several phrases is written whole (#470)', async () => {
+  const { page, problems } = await app({ kv: { ...RETURNING, documents: { d1: GENERAL } } });
+  await pick(page, 'Northwind Remote');
+  await more(page).click();
+  await page.getByRole('button', { name: '🎙 Hands-free' }).click();
+  await aside(page).locator('.job').first().getByRole('button', { name: '⚡ Quick apply' }).click();
+  const why = page.getByRole('dialog', { name: 'Quick apply' }).locator('.qa-field', { hasText: 'Why do you want to work at this company?' }).locator('.inp');
+  await why.scrollIntoViewIfNeeded();
+  const box = page.getByRole('textbox', { name: 'Say or type a command' }), told = page.locator('.hf-say');
+  await box.waitFor();
+  const speak = async (text: string) => { await box.evaluate((el) => el.focus()); await page.keyboard.insertText(text); await until(async () => (await box.inputValue()) === '', `“${text}” taken`); };
+  const number = async () => { const at = await why.boundingBox() as Box; return page.locator('.hf-marks b').evaluateAll((els) => els.map((e) => [parseFloat(e.style.left), parseFloat(e.style.top), e.textContent!] as const)).then((all) => all.find(([x, y]) => Math.abs(x - at.x) < 2 && Math.abs(y - at.y) < 2)?.[2]); };
+  await speak(`number ${await until(number, 'a number on the question')}`);
+  await told.getByText(/^Writing in “Why do you want/).waitFor();
+  const kept = (text: string) => until(async () => Object.values((await kvOf(page, 'quickApply')).prepared as Record<string, { answers: Record<string, { value: unknown }> }>)[0].answers.question_2?.value === text, `“${text}” kept`);
+  await speak('I have built APIs for eight years.');
+  await kept('I have built APIs for eight years.');
+  await speak('I like remote teams.');
+  await kept('I have built APIs for eight years. I like remote teams.');
+  assert.equal(await why.inputValue(), 'I have built APIs for eight years. I like remote teams.');
+  await speak('done');
+  await told.getByText(/^Done\./).waitFor();
+  clean(problems);
+});
+
 journey('hands-free listens only where speech becomes text on this computer (#447)', async () => {
   const { page, problems } = await app({ kv: RETURNING });
   const fake = (can: string) => page.evaluate((answer) => {
