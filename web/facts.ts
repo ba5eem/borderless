@@ -155,7 +155,7 @@ function placesIn(part: string, loc: string): Place[] {
   return !regions.length && /\bamerica\b/i.test(part) ? [{ kind: 'country', where: 'United States' }] : regions;
 }
 
-/** Every place word, as one pattern. Rules.swift has the same one (ios-parity.test.ts). */
+/** Every place word, as one pattern. Rules.swift has a copy (ios/scripts/gen-parity.ts --ios compares them). */
 export const PLACE_WORDS = `\\b(?:${[...new Set([...NAME_TO.flatMap(([, n]) => n), ...Object.values(REGIONS).flat(), 'america'])].sort((a, b) => b.length - a.length || (a < b ? -1 : 1)).join('|')})\\b`;
 const PLACE_WORDS_RE = new RegExp(PLACE_WORDS, 'gi');
 /** Whether a text names a country, state, city or region known here. "us" counts only in capitals. */

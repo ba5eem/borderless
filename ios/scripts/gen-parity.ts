@@ -1,8 +1,7 @@
-// Writes ios/BorderlessPulseTests/Fixtures/parity.json: where-filter, category, region, evidence and
-// research cases with the web app's answers. The iOS tests (ParityTests.swift) check the phone's
-// rules give the same ones; scanner/test/ios-parity.test.ts checks the file still
-// matches the web app. After changing a rule on purpose, change it on both sides and rerun:
-//   node ios/scripts/gen-parity.ts
+// Writes where-filter, category, region, evidence and research cases with the web app's answers.
+//   node ios/scripts/gen-parity.ts         scanner/test/fixtures/web-rules.json, which web-rules.test.ts holds the web app to
+//   node ios/scripts/gen-parity.ts --ios   also ios/BorderlessPulseTests/Fixtures/parity.json, which ParityTests.swift holds
+//                                          the iOS app to. Only when work on the app starts again (ios/README.md).
 import fs from 'node:fs';
 import { eligibility, passesCodeFilter, reachKind, regionsFor, textLabel, whereShows } from '../../web/filters.ts';
 import { citizenOf, countryLabel, unsuited } from '../../web/seeker.ts';
@@ -199,4 +198,10 @@ const runs = [false, true].map((us) => {
     per: Object.fromEntries([...out.per].map(([k, { results, ...v }]) => [k, v])) };
 });
 const model = { id: HAIKU, price: claudePrice(HAIKU) };
-fs.writeFileSync(new URL('../BorderlessPulseTests/Fixtures/parity.json', import.meta.url), JSON.stringify({ note: 'Cases both the web app (web/filters.ts, web/facts.ts, web/evidence.ts, web/research/ and others) and the iOS app (Rules.swift, Facts.swift, Evidence.swift, Research.swift and others) must answer the same way. Checked by scanner/test/ios-parity.test.ts and BorderlessPulseTests/ParityTests.swift.', reach, shows, citizens, suited, startups, categories, regions, workplaces, labels, evidence, hiring, limits, classified, openings, searches, runs, model }, null, 1) + '\n');
+const cases = JSON.stringify({ note: 'Cases with the answers of the web app, written by ios/scripts/gen-parity.ts. scanner/test/web-rules.test.ts holds the web app to its copy, BorderlessPulseTests/ParityTests.swift the iOS app to its own.', reach, shows, citizens, suited, startups, categories, regions, workplaces, labels, evidence, hiring, limits, classified, openings, searches, runs, model }, null, 1) + '\n';
+fs.writeFileSync(new URL('../../scanner/test/fixtures/web-rules.json', import.meta.url), cases);
+if (process.argv.includes('--ios')) {
+  fs.writeFileSync(new URL('../BorderlessPulseTests/Fixtures/parity.json', import.meta.url), cases);
+  const swift = fs.readFileSync(new URL('../BorderlessPulse/Rules.swift', import.meta.url), 'utf8');
+  if (!swift.includes(`pattern: #"${PLACE_WORDS}"#`)) { console.error('Rules.swift placeWords is behind: copy PLACE_WORDS from web/facts.ts'); process.exitCode = 1; }
+}

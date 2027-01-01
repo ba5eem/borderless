@@ -8,6 +8,9 @@ export type Kind = keyof typeof KINDS;
 export interface Release { version: string; date: string; title: string; items: [kind: Kind, text: string][] }
 
 export const CHANGES: Release[] = [
+  { version: '1.16.1', date: '2027-01-01', title: 'Room to change the web app', items: [
+    ['better', 'Behind the scenes: the web app can change without waiting for the iPhone app, which is not out yet. Nothing looks or works differently.'],
+  ] },
   { version: '1.16.0', date: '2027-01-01', title: 'Chat: every job is a conversation', items: [
     ['new', 'Chat, a second and simpler way to look for jobs. The jobs that fit you are a list of conversations, the best first. Press Chat at the top, or choose it on your first visit. Advanced is the page you know, one button away.'],
     ['new', 'Ask a job what the work is, where you can do it from, what it pays and whether you fit. The answers come from its posting and your résumé, with no AI key. What is not known is said to be not known.'],

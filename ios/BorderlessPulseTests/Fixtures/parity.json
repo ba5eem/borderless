@@ -1,5 +1,5 @@
 {
- "note": "Cases both the web app (web/filters.ts, web/facts.ts, web/evidence.ts, web/research/ and others) and the iOS app (Rules.swift, Facts.swift, Evidence.swift, Research.swift and others) must answer the same way. Checked by scanner/test/ios-parity.test.ts and BorderlessPulseTests/ParityTests.swift.",
+ "note": "Cases with the answers of the web app, written by ios/scripts/gen-parity.ts. scanner/test/web-rules.test.ts holds the web app to its copy, BorderlessPulseTests/ParityTests.swift the iOS app to its own.",
  "reach": [
   {
    "location": "Remote",
