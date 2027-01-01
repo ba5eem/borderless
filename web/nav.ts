@@ -31,7 +31,7 @@ export const AREA_VIEWS: Record<Area, string[]> = {
   watchlist: ['watchlist'],
   opportunities: ['opportunities', 'matches'],
   applications: ['applications'],
-  intelligence: ['compare', 'trends', 'skills'],
+  intelligence: ['compare', 'trends', 'skills', 'platforms', 'profile'],
 };
 /** Phone tabs from before the areas, still in bookmarks and the iOS app. */
 export const LEGACY_TABS: Record<string, Area> = { pulse: 'discover', matrix: 'discover', matches: 'opportunities' };

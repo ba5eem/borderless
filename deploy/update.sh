@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 # Pulls the latest code for the checked-out branch, applies migrations and restarts the web server.
+# Visitors notice nothing (#325): the new version first starts beside the old one, on port 3001. Only
+# when it is ready is the old one restarted, while Caddy sends visitors to 3001. If it does not get
+# ready, the old version goes on running and the code goes back.
 #   sudo bash /opt/borderless/deploy/update.sh [--branch <branch>]
 set -euo pipefail
 APP_DIR=/opt/borderless
@@ -40,26 +43,43 @@ grep -q "^COMPANY_LINKS_FILE=" "$ENV_FILE" || echo "COMPANY_LINKS_FILE=$DATA_DIR
 [ -f "$DATA_DIR/company_links.json" ] || install -o borderless -g borderless -m 0640 "$APP_DIR/data/company_links.json" "$DATA_DIR/company_links.json"
 # The compiler is a dev dependency: it builds the web app, then goes.
 install_code() { (cd "$APP_DIR/scanner" && npm ci --ignore-scripts --no-audit --no-fund && npm run --silent --if-present build:web && npm prune --omit=dev --ignore-scripts --no-audit --no-fund); }
-if ! install_code; then
-  echo "The new version does not install or build. Going back to ${old:0:7}." >&2
+install_units() { install -m 0644 "$APP_DIR"/deploy/systemd/*.service "$APP_DIR"/deploy/systemd/*.timer /etc/systemd/system/ && systemctl daemon-reload; }
+go_back() { # $1 what happened. The web server was not touched: it still runs the old version.
+  echo "$1 Going back to ${old:0:7}." >&2
   git -C "$APP_DIR" reset -q --hard "$old"
   install_code || echo "Going back failed too: see the messages above." >&2
-  exit 1
-fi
+}
+install_code || { go_back 'The new version does not install or build.'; exit 1; }
 sudo -u borderless bash -c "set -a; . $ENV_FILE; cd $APP_DIR/scanner && node src/cli.js migrate && node src/cli.js sync"
 
 # Unit files may have changed too.
-install -m 0644 "$APP_DIR"/deploy/systemd/*.service "$APP_DIR"/deploy/systemd/*.timer /etc/systemd/system/
-systemctl daemon-reload
+install_units
 systemctl enable -q --now borderless-daily.timer borderless-weekly.timer borderless-backup.timer
+
+ready() { # $1 the port: until the version there says it can answer visitors
+  local i
+  for ((i = 0; i < ${TRIES:-60}; i++)); do
+    curl -sf --max-time 5 -o /dev/null "http://127.0.0.1:$1/ready" && return 0
+    sleep 1
+  done
+  return 1
+}
+systemctl restart borderless-web-next.service
+if ! ready 3001; then
+  journalctl -u borderless-web-next -n 40 --no-pager >&2 || true
+  systemctl stop borderless-web-next.service
+  go_back 'The new version does not start.'
+  install_units
+  exit 1
+fi
 systemctl restart borderless-web.service
-ok=0
-for _ in 1 2 3 4 5; do
-  if out="$(curl -sS --max-time 5 http://127.0.0.1:3000/health 2>/dev/null)"; then
-    printf '%s\n' "${out:0:400}"
-    ok=1
-    break
-  fi
-  sleep 2
-done
-[ "$ok" -eq 1 ] || { echo "Web server did not answer /health on 127.0.0.1:3000" >&2; exit 1; }
+if ! ready 3000; then
+  echo "The new version started on port 3001 but not on 3000: 3001 is left running and answers visitors. See: journalctl -u borderless-web" >&2
+  exit 1
+fi
+systemctl stop borderless-web-next.service
+out=$(curl -sS --max-time 5 http://127.0.0.1:3000/health || true)
+printf '%s\n' "${out:0:400}"
+if [ -f /etc/caddy/Caddyfile ] && ! grep -q '127.0.0.1:3001' /etc/caddy/Caddyfile; then
+  echo "Caddy does not know port 3001 yet, so visitors saw this restart. Do this once: $APP_DIR/deploy/README.md, \"Updates without a gap\""
+fi

@@ -8,13 +8,16 @@
 // out. When a posting asks for things you have not done, 90 is out of reach, and the box says so.
 
 import { trackRecord, recordFor, verdictFor, kindOf, bulletsOf } from './bullets.ts';
+import { answerFor, confirmedText, keyOf, CONFIRMED } from './career.ts';
 import { h, usd, fmtDay } from './dom.ts';
+import { paperBox } from './paper.ts';
 import { jobKey } from './tracker.ts';
 import { matchSkills } from './workspace.ts';
 import { resumeDocx, resumeText, DOCX } from './resume-file.ts';
 import { toast } from './issue.ts';
 import { aiName } from './llm/providers.ts';
 import type { AtsAnswer, AtsAsk, AtsDigest } from './ats-worker.ts';
+import type { CareerStore } from './career.ts';
 import type { CustomResume, EarlierDraft, NamedText, PaidError } from './claude.ts';
 import type { Documents } from './documents.ts';
 import type { Kid } from './dom.ts';
@@ -43,14 +46,56 @@ export function gather(docs: NamedText[], room = 200_000): { resumes: NamedText[
   return { resumes, left };
 }
 
-/** Takes out empty parts, and skills your résumé does not mention. → { resume, dropped } Pure. */
+// Something you have not done, know little of or do not hold, said of yourself: at the start of a
+// sentence (after “I”, a name or nothing), or hung on its end with a “but”.
+const DO = String.raw`(?:do(?:es)?(?: not|n['’]t)|did(?: not|n['’]t)|ha(?:s|ve|d)(?: not|n['’]t| never|ve never)|is(?: not|n['’]t)|am not|never)`;
+const KNOW = String.raw`(?:have|had|hold|possess|bring|include|claim|worked|used|built|done|written|held|been|experienced|familiar|proficient|skilled|trained|certified|exposed|experience|exposure|knowledge)`;
+const NOUN = String.raw`(?:experience|exposure|background|knowledge|familiarity|training|expertise|certifications?|qualifications?)`;
+const HAS_NO = String.raw`(?:has|have|having|with)\s+(?:no|little|limited|minimal)\s+(?:[\w-]+\s+){0,3}?${NOUN}\b`, UN = String.raw`(?:not|not yet|yet to be|un)\s*(?:yet\s+)?(?:experienced|familiar|proficient|skilled|certified|trained)\b`;
+const DENY = String.raw`(?:${DO}\s+(?:[\w-]+\s+){0,3}?${KNOW}\b|${HAS_NO}|(?:lacks?|lacking)\s|${UN})`;
+const ALONE = new RegExp(String.raw`^(?:(?:currently|also)\s+)?(?:${DENY}|(?:no|little|limited|minimal|without(?: any)?)\s+(?:[\w-]+\s+){0,3}?${NOUN}\b)`, 'iu');
+const SUBJECT = new RegExp(String.raw`^(?:(?:the |this )?(?:i|he|she|they|candidate|applicant))\s+(?:(?:currently|also)\s+)?${DENY}`, 'iu');
+const TAIL = new RegExp(String.raw`[,;]?\s+(?:but|though|although|however|while)\s+(?:(?:i|he|she|they)\s+)?(?:currently\s+)?${DENY}[^.!?]*`, 'iu');
+/**
+ * Text without the parts that say what you have not done (#334). A résumé is for what you did; a gap is
+ * yours to bring up or not, and the box names it to you instead. name: whose résumé it is. → { text, cut: [what went] } Pure.
+ */
+export function noDenials(text: string, name = ''): { text: string; cut: string[] } {
+  const first = name.trim().split(/\s+/)[0], denies = (s: string) => ALONE.test(s) || SUBJECT.test(s) || (!!first && s.startsWith(first) && SUBJECT.test(s.replace(name.trim(), 'I').replace(first, 'I')));
+  const cut: string[] = [], out: string[] = [];
+  for (const s of text.split(/(?<=[.!?])\s+(?=[\p{Lu}\d“"])/u)) {
+    if (denies(s)) { cut.push(s); continue; }
+    const tail = TAIL.exec(s);
+    if (tail) cut.push(tail[0].trim());
+    out.push(tail ? s.replace(tail[0], '') : s);
+  }
+  return { text: out.join(' ').trim(), cut };
+}
+
+/**
+ * Lines of Education with no year in them, and the year your résumés give for it, if one does: many
+ * forms ask for one. → [{ i, line, year }] Pure.
+ */
+export function undated(r: Pick<ResumeParts, 'education'>, texts: string[]): { i: number; line: string; year: string }[] {
+  const YEAR = /\b(?:19|20)\d\d\b/g, rows = texts.flatMap((t) => t.split('\n'));
+  const names = (s: string) => (s.match(/\p{Lu}[\p{L}]{3,}/gu) ?? []).filter((w) => !/^(?:Full|Stack|Development|Bachelor|Master|Arts|Science|University|College|School|Certificate|Course|Bootcamp|Boot|Camp|Studies|Engineering|Computer|Software|State|Institute|Academy)$/.test(w));
+  return r.education.flatMap((line, i) => {
+    if (line.match(YEAR)) return [];
+    const mine = names(line).map(squash), known = rows.filter((x) => x.match(YEAR)).map((x) => { const has = squash(x); return { x, n: mine.filter((w) => has.includes(w)).length }; }).sort((a, b) => b.n - a.n)[0];
+    const row = known?.n ? known.x : undefined;
+    return [{ i, line, year: row?.match(YEAR)?.at(-1) ?? '' }];
+  });
+}
+
+/** Takes out empty parts, what you have not done, and skills your résumé does not mention. → { resume, dropped } Pure. */
 export function onlyYours(r: Partial<ResumeParts>, original: string): { dropped: string[]; resume: ResumeParts } {
   const has = squash(original), dropped: string[] = [], t = (v: unknown) => String(v ?? '').trim(), list = (xs: string[] | null | undefined) => (xs ?? []).map(t).filter(Boolean);
+  const own = (v: unknown) => noDenials(t(v), t(r.name)).text, lines = (xs: string[] | null | undefined) => list(xs).map(own).filter(Boolean);
   const skills = (r.skills ?? []).map((g) => ({ group: t(g.group), items: list(g.items).filter((s) => { const ok = has.includes(squash(s)); if (!ok) dropped.push(s); return ok; }) })).filter((g) => g.items.length);
   return { dropped, resume: {
-    name: t(r.name), headline: t(r.headline), contact: list(r.contact), summary: t(r.summary), skills, education: list(r.education),
-    experience: (r.experience ?? []).map((e) => ({ role: t(e.role), company: t(e.company), location: t(e.location), dates: t(e.dates), bullets: list(e.bullets) })),
-    other: (r.other ?? []).map((s) => ({ title: t(s.title), items: list(s.items) })).filter((s) => s.items.length),
+    name: t(r.name), headline: own(r.headline), contact: list(r.contact), summary: own(r.summary), skills, education: list(r.education),
+    experience: (r.experience ?? []).map((e) => ({ role: t(e.role), company: t(e.company), location: t(e.location), dates: t(e.dates), bullets: lines(e.bullets) })),
+    other: (r.other ?? []).map((s) => ({ title: t(s.title), items: lines(s.items) })).filter((s) => s.items.length),
   } };
 }
 /**
@@ -150,12 +195,16 @@ function scanner() {
 }
 
 export interface CustomizeContext {
-  docs: Pick<Documents, 'load' | 'readStored' | 'list' | 'sources' | 'canRead' | 'readText' | 'get' | 'addFile' | 'saveButtons' | 'setGeneral' | 'setUse' | 'open'>;
+  docs: Pick<Documents, 'load' | 'readStored' | 'list' | 'sources' | 'canRead' | 'readText' | 'get' | 'addFile' | 'saveButtons' | 'setGeneral' | 'setUse' | 'open' | 'saveParts' | 'setScore'>;
+  /** What you confirmed yourself (#333): one more source, and where your answers go. */
+  career: CareerStore;
   tracker: Pick<Tracker, 'data' | 'open' | 'setDocs'>;
   getKey(): string;
   addSpend(usd: number): unknown;
   openKey(): unknown;
   openWork(job: Job): unknown;
+  /** The cover letter box for the same job (#335). */
+  openCover?(job: Job): unknown;
   companyName(id: string): string;
   onChange?(): unknown;
 }
@@ -176,6 +225,13 @@ interface Work {
   error?: string;
   ctl?: AbortController;
   useOpen?: boolean;
+  /** You confirmed something since it was made. */
+  told?: boolean;
+  /** The page of the document, kept so that drawing the box again does not lose what you are typing. */
+  page?: { id: string; el: HTMLElement };
+  rescoring?: boolean;
+  /** How often it was changed here: a score of an older text is not kept. */
+  changes?: number;
 }
 /** ctx: { docs, tracker, getKey(), addSpend(usd), openKey(), openWork(job), companyName(id), onChange() } */
 export function createCustomize(ctx: CustomizeContext) {
@@ -198,7 +254,7 @@ export function createCustomize(ctx: CustomizeContext) {
   /** Finds the posting and your résumés; starts at once when nothing is missing and nothing was made before. */
   async function prepare(S: Work) {
     S.state = 'loading'; render(S);
-    await ctx.docs.load();
+    await Promise.all([ctx.docs.load(), ctx.career.load()]);
     await ctx.docs.readStored?.().catch(() => {}); // PDFs added before they could be read here
     const { job } = S;
     if (!S.posting && job.id !== null && job.id !== undefined && !job.source) {
@@ -246,10 +302,18 @@ export function createCustomize(ctx: CustomizeContext) {
       const read = await readPdfs(S, claude);
       const { resumes, left } = gather(ctx.docs.sources().use);
       if (!resumes.length) throw new Error('None of your résumés could be read. Open 📄 Résumés & letters and add the text of one.');
+      await ctx.career.saved();
+      const told = confirmedText(ctx.career.data);
+      if (told) resumes.push({ name: CONFIRMED, text: told });
       const rec = trackRecord(ctx.tracker.data.jobs, ctx.docs.get), track = recordFor(rec, resumes.map((x) => x.text), title);
       const R: NonNullable<Work['R']> = await fit({
         texts: resumes.map((x) => x.text), posting: S.posting,
-        write: (earlier) => claude.customizeResume(client, { title, company: companyName, posting: S.posting.slice(0, 60_000), resumes, track, earlier }, { signal: S.ctl!.signal }),
+        write: async (earlier) => {
+          const r = await claude.customizeResume(client, { title, company: companyName, posting: S.posting.slice(0, 60_000), resumes, track, earlier }, { signal: S.ctl!.signal });
+          // A year you added once is there again, also when the AI leaves it out (#331).
+          r.resume.education = (r.resume.education ?? []).map((line) => ctx.career.data.facts[keyOf(line)]?.text ?? line);
+          return r;
+        },
         score: (x) => scan({ ...x, jobText, jobUrl: url ?? undefined, day }),
         onStep: (step) => { S.step = step; render(S); },
       });
@@ -258,7 +322,7 @@ export function createCustomize(ctx: CustomizeContext) {
       R.usd += read.usd;
       const said = bulletsOf({ resume: R.resume });
       R.proven = track.length ? { n: said.filter((b) => { const g = rec.find(b); return g && verdictFor(rec, g, kindOf(title)) === 'better'; }).length, of: said.length } : null;
-      Object.assign(S, { state: 'ready', R, doc, from: resumes.map((x) => x.name), left: [...left, ...read.failed] });
+      Object.assign(S, { state: 'ready', R, doc, from: resumes.map((x) => x.name), told: false, left: [...left, ...read.failed] });
       ctx.tracker.open(S.job, 'resume');
       ctx.tracker.setDocs(S.key, { resume: doc.id });
       ctx.onChange?.();
@@ -300,7 +364,60 @@ export function createCustomize(ctx: CustomizeContext) {
       h('ul', null, own.map((d) => h('li', null, h('label', null, h('input', { type: 'checkbox', checked: !d.off, onchange: async (e: Event & { target: HTMLInputElement }) => { await ctx.docs.setUse(d.id, e.target.checked); render(S); } }), ' ', d.name),
         d.off || d.text ? null : h('span', { class: 'mut' }, left.includes(d) ? ' · no text yet, so not used: add it in 📄 Résumés & letters' : ' · a PDF with no words in it (a scan?): ' + (ctx.docs.canRead() ? 'Claude reads it first, once' : 'only a Claude key can read it, so add its text in 📄 Résumés & letters'))))));
   }
-  const fromLine = (S: Work) => (S.from ? h('p', { class: 'mut' }, S.from.length === 1 ? `Made from ${S.from[0]}.` : `Made from ${S.from.length} different résumés of yours.`, S.left!.length ? ` Not used, because ${S.left!.length === 1 ? 'it' : 'they'} could not be read or did not fit: ${S.left!.join(', ')}.` : '') : null);
+  const fromLine = (S: Work) => (S.from ? h('p', { class: 'mut' }, ((own) => (own.length === 1 ? `Made from ${own[0]}` : `Made from ${own.length} different résumés of yours`))(S.from.filter((n) => n !== CONFIRMED)), S.from.includes(CONFIRMED) ? ' and what you confirmed here.' : '.', S.left!.length ? ` Not used, because ${S.left!.length === 1 ? 'it' : 'they'} could not be read or did not fit: ${S.left!.join(', ')}.` : '') : null);
+  /** The résumé as its page, to read and to change by hand; a change is scored again, which is free. */
+  function pageOf(S: Work): HTMLElement {
+    const d = S.doc!;
+    if (S.page?.id !== d.id) S.page = { id: d.id, el: paperBox(d, { docs: ctx.docs, onSaved: (saved) => { rescore(S, saved); } }) };
+    return S.page.el;
+  }
+  async function rescore(S: Work, doc: Doc) {
+    const n = S.changes = (S.changes ?? 0) + 1;
+    S.doc = doc; S.rescoring = true;
+    if (S.R) { const texts = [...ctx.docs.sources().use.map((d) => d.text), confirmedText(ctx.career.data)]; S.R.extra = notInResume(doc.resume!, texts.join('\n\n'), S.posting, texts); }
+    render(S);
+    if (S.posting.trim()) {
+      const file = resumeDocx(doc.resume!), { title, url } = S.job;
+      const r = await scan({ file, jobText: `${title ?? ''}\n\n${S.posting}`, jobUrl: url ?? undefined, day: new Date().toISOString().slice(0, 10) }).catch((err) => { console.warn('ATS scan:', err); return null; });
+      // Not if it was changed again meanwhile.
+      if (n !== S.changes) return;
+      if (r) { await ctx.docs.setScore(doc.id, r.score); S.doc = ctx.docs.get(doc.id) ?? S.doc; if (S.R) S.R.score = r.score; }
+    }
+    S.rescoring = false; render(S);
+  }
+  /** What the posting asks for and your résumés do not show, to be answered yes or no (#333). */
+  function questions(S: Work): Kid {
+    const all = [...new Set((S.R?.missing ?? S.doc!.missing ?? []).map((x) => x.trim()).filter(Boolean))].slice(0, 12);
+    if (!all.length) return null;
+    const C = ctx.career.data, rows = all.map((name) => ({ name, a: answerFor(C, name) })), left = rows.filter((r) => !r.a).length;
+    const answer = async (name: string, have: boolean) => { await ctx.career.setSkill(name, { have }); if (have) S.told = true; render(S); dialog.querySelector<HTMLElement>(have ? `[data-where="${CSS.escape(name)}"]` : `[data-ask="${CSS.escape(name)}"]`)?.focus(); };
+    return h('section', { class: 'cz-ask' }, h('h3', { class: 'h' }, 'Have you done any of these?'),
+      h('p', { class: 'mut hint' }, 'The posting asks for them, and your résumés do not show them. Say yes only where it is true: it is added to your skills profile and can go in this résumé and later ones. A no is remembered and never written in a résumé.'),
+      h('ul', null, rows.map(({ name, a }) => h('li', null,
+        h('div', { class: 'cz-q' }, h('span', null, name), h('span', { class: 'segs', role: 'group', 'aria-label': name },
+          h('button', { class: `sg sm${a?.have ? ' on' : ''}`, type: 'button', 'aria-pressed': String(!!a?.have), onclick: () => answer(name, true) }, 'Yes'),
+          h('button', { class: `sg sm${a && !a.have ? ' on' : ''}`, type: 'button', 'data-ask': name, 'aria-pressed': String(!!a && !a.have), onclick: () => answer(name, false) }, 'No'))),
+        a?.have ? h('input', { class: 'inp', type: 'text', maxlength: 600, value: a.where ?? '', 'data-where': name, 'aria-label': `Where you did it, and what: ${name}`, placeholder: 'Which job, and what did you do with it? Without this it only goes in the skills list.',
+          onchange: async (e: Event & { target: HTMLInputElement }) => { await ctx.career.setSkill(a.name, { have: true, where: e.target.value }); S.told = true; } }) : null))),
+      rows.some((r) => r.a?.have) && S.posting.trim() && ctx.getKey() && hasSource() ? h('div', { class: 'row' }, button('Make it again with these', () => start(S), S.told ? 'sg on' : 'sg')) : left ? null : h('p', { class: 'mut hint' }, 'Nothing here to add, then. The score says how the file matches the posting, not whether you should apply.'));
+  }
+  /** Training or a degree with no year: many forms and scanners ask for one (#331). */
+  function years(S: Work): Kid {
+    const r = S.doc!.resume, todo = r ? undated(r, [...ctx.docs.sources().use.map((d) => d.text), confirmedText(ctx.career.data)]) : [];
+    return todo.length ? h('section', { class: 'cz-ask' }, h('h3', { class: 'h' }, 'No year given'), h('ul', null, todo.map(({ i, line, year }) => {
+      const inp = h('input', { class: 'inp yr', type: 'text', inputmode: 'numeric', maxlength: 4, value: year, 'aria-label': `Year of ${line}`, placeholder: 'Year' });
+      return h('li', null, h('form', { class: 'cz-q', onsubmit: async (e: SubmitEvent) => {
+        e.preventDefault();
+        if (!/^(?:19|20)\d\d$/.test(inp.value.trim())) { inp.focus(); return; }
+        const d = ctx.docs.get(S.doc!.id)!, resume = structuredClone(d.resume!);
+        if (resume.education[i] !== line) return;
+        resume.education[i] = `${line.replace(/[\s,.]+$/, '')}, ${inp.value.trim()}`;
+        await ctx.career.setFact(line, resume.education[i]);
+        const saved = await ctx.docs.saveParts(d.id, { resume });
+        S.page = undefined; rescore(S, saved);
+      } }, h('span', null, line), h('span', null, inp, ' ', h('button', { class: 'sg sm', type: 'submit' }, 'Add the year'))));
+    })), h('p', { class: 'mut hint' }, todo.some((x) => x.year) ? 'The year is from another résumé of yours. Once added, later résumés have it too.' : 'None of your résumés gives one. Once added, later résumés have it too.')) : null;
+  }
   function body(S: Work): Kid {
     if (S.state === 'loading') return h('p', { class: 'mut', role: 'status' }, 'Loading…');
     if (S.state === 'running') {
@@ -311,19 +428,20 @@ export function createCustomize(ctx: CustomizeContext) {
         button('Stop', () => { S.ctl!.abort(); })));
     }
     if (S.state === 'ready' || S.state === 'made') {
-      const R = S.R ?? (typeof S.doc!.score === 'number' ? { score: S.doc!.score } : null);
+      const R = S.R ? { score: S.R.score, before: S.R.before } : typeof S.doc!.score === 'number' ? { score: S.doc!.score } : null;
       return [
         h('div', { class: 'cz-ready' }, h('p', { role: 'status' }, h('strong', null, S.state === 'ready' ? 'Your résumé is ready.' : `You made one for this role on ${fmtDay(S.doc!.addedAt)}.`)), h('div', { class: 'row' }, ctx.docs.saveButtons(S.doc!, 'sg on')),
           S.doc!.resume ? h('p', { class: 'mut hint' }, 'Same words in both. Send the one the employer asks for; if they don’t say, Word is the one that was scored.') : null),
-        R ? scoreLine(R) : null,
+        S.rescoring ? h('p', { class: 'mut', role: 'status' }, 'Scoring your changes…') : R ? scoreLine(R) : null,
         S.R?.extra.length ? h('div', { class: 'cz-warn', role: 'note' }, h('strong', null, 'Check these before you send it. '), 'Your résumés do not say: ', S.R.extra.join('; '), '.') : null,
         S.R?.proven?.n ? h('p', null, h('strong', null, `${S.R.proven.n} of its ${S.R.proven.of} bullets`), ` ${S.R.proven.n === 1 ? 'has' : 'have'} come before interviews more often than your others. See Applications → What works.`) : null,
         S.R?.conflicts.length ? h('div', { class: 'cz-warn', role: 'note' }, h('strong', null, 'Your résumés disagree. '), 'This one follows your main résumé. ', h('ul', null, S.R.conflicts.map((x) => h('li', null, x)))) : null,
-        S.R && S.R.score !== null && S.R.score < TARGET ? h('p', null, `It stopped at ${S.R.score} after ${S.R.rounds} round${S.R.rounds === 1 ? '' : 's'}: going higher would mean claiming things your résumés do not show.`) : null,
-        S.R?.missing.length ? h('p', null, h('strong', null, 'The posting asks for, and your résumés do not show: '), S.R.missing.slice(0, 12).join(', '), '. ', h('span', { class: 'mut' }, 'If you have done any of these, add it to one of your résumés and make a new one.')) : null,
-        h('details', { class: 'cz-text', open: S.state === 'ready' }, h('summary', null, 'Read it before you send it'), h('pre', { tabindex: '0' }, S.doc!.text ?? '')),
+        S.R && S.R.score !== null && S.R.score < TARGET ? h('p', null, `It stopped at ${S.R.score} after ${S.R.rounds} round${S.R.rounds === 1 ? '' : 's'}: going higher would mean claiming things your résumés do not show. If they leave something out, say so here.`) : null,
+        questions(S), years(S),
+        S.doc!.resume ? h('section', { class: 'cz-page', 'aria-label': 'Read it before you send it' }, h('h3', { class: 'h' }, 'Read it before you send it'), pageOf(S))
+          : h('details', { class: 'cz-text', open: S.state === 'ready' }, h('summary', null, 'Read it before you send it'), h('pre', { tabindex: '0' }, S.doc!.text ?? '')),
         fromLine(S), basePick(S), usePick(S),
-        h('div', { class: 'row' }, button('Edit it in the workspace', () => { close(); ctx.openWork(S.job); }), S.posting.trim() && ctx.getKey() && hasSource() ? again(S) : null,
+        h('div', { class: 'row' }, ctx.openCover ? button('Write a cover letter too', () => { close(); ctx.openCover!(S.job); }) : null, button('Put it beside the posting', () => { close(); ctx.openWork(S.job); }), S.posting.trim() && ctx.getKey() && hasSource() ? again(S) : null,
           h('span', { class: 'mut hint' }, `${S.R ? `Cost ${usd(S.R.usd)}. ` : ''}Kept in 📄 Résumés & letters, in this browser only, and set as the résumé for this role.`)),
       ];
     }

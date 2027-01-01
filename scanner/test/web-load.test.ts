@@ -42,10 +42,10 @@ test('the first download leaves out the phone layout, the games, the tour and th
 });
 
 test('every plain page links to every other, the links work, and Loops says which loop is not built (#283)', () => {
-  const pages = ['features', 'visualize', 'quality', 'loops', 'typescript', 'about', 'privacy', 'terms', 'wiring', 'backend'];
+  const pages = ['features', 'visualize', 'quality', 'loops', 'typescript', 'about', 'privacy', 'terms', 'wiring', 'backend', 'changelog'];
   for (const p of pages) {
     const html = read(`${p}.html`);
-    for (const to of ['features', 'loops', 'about', 'privacy', 'terms']) assert.ok(html.includes(`href="/${to}"`), `${p} → ${to}`);
+    for (const to of ['features', 'loops', 'changelog', 'about', 'privacy', 'terms']) assert.ok(html.includes(`href="/${to}"`), `${p} → ${to}`);
     assert.doesNotMatch(html, /elev[eé]\b/i, p);
     for (const [, to, id] of html.matchAll(/href="(?:\/([a-z]+))?#([\w-]+)"/g)) assert.ok(read(`${to ?? p}.html`).includes(`id="${id}"`), `${p}: ${to ?? ''}#${id}`);
     assert.ok(read('sitemap.xml').includes(`/${p}<`), p);

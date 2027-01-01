@@ -445,6 +445,8 @@ export interface Reported { reason: string; at: IsoTime; issue?: string | null; 
 export interface JobRecord extends Omit<Job, 'jd'> {
   key: string;
   opened?: IsoTime;
+  /** When an application made somewhere else was typed in: its appliedAt is only a day (#337). */
+  addedAt?: IsoTime;
   /** When the running prep timer started, in ms; null while it is stopped. */
   prepAt?: number | null;
   prepMs?: number;
@@ -513,6 +515,10 @@ export interface Doc {
   score?: number | null;
   /** Its parts, for the PDF, when it was made here. */
   resume?: ResumeParts;
+  /** The same for a cover letter written here (#335). */
+  letter?: LetterParts;
+  /** You changed it by hand since it was made. */
+  edited?: boolean;
   general?: boolean;
   off?: boolean;
   noText?: string;
@@ -530,6 +536,8 @@ export interface ResumeParts {
   education: string[];
   other: { title: string; items: string[] }[];
 }
+/** A cover letter in parts (#335). `to`: the lines of the address, often only the company. */
+export interface LetterParts { name: string; contact: string[]; date: string; to: string[]; greeting: string; body: string[]; closing: string }
 export interface DraftPart { base: string | null; text: string }
 /** Unsaved edits to one application's documents (workspace.ts). */
 export interface Draft { resume: DraftPart; cover: DraftPart; posting?: string; at: IsoTime }

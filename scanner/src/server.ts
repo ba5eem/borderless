@@ -4,6 +4,7 @@
 //   PORT (default 3000), HOST (default 127.0.0.1), DATABASE_URL, WEB_DIR (default ../dist/web, made by npm run build:web)
 //   ADMIN_EMAIL, RESEND_API_KEY, MAIL_FROM   the owner's sign-in (codes are emailed through Resend)
 //   TRUST_PROXY=1                            the proxy is on another machine or container (deploy/docker)
+//   DRAIN_MS (default 0)                     told to stop: how long /ready says no, before it stops taking requests
 //   COOKIE_SECURE=0                          only for trying it over plain http on another host
 //   GITHUB_TOKEN, GITHUB_REPO                bad listings reported from the app become GitHub issues (reports.ts)
 
@@ -247,13 +248,17 @@ export interface ServerOptions {
   secureCookie?: boolean;
   authLimit?: ReturnType<typeof rateLimiter>;
   mcpLimit?: ReturnType<typeof rateLimiter>;
+  /** What must have worked once before /ready says yes: reading the data every page starts from. */
+  warm?: (db: Pool) => Promise<unknown>;
+  /** The server was told to stop and sends visitors elsewhere. */
+  draining?: () => boolean;
 }
 interface SendOptions { type?: string; cache?: string; etag?: string; gz?: Buffer | null; setCookie?: string }
 /** What a review action answers; `done` is its work still going on, which is not sent. */
 interface ReviewAnswer { id?: string; key?: string; done?: unknown }
 type Send = (code: number, body: unknown, opts?: SendOptions) => Promise<unknown>;
 
-export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, auth = createAuth(db), admin = createAdmin(db), research = createResearch(db, { admin }), reports = createReports(db), reportLimit = rateLimiter({ limit: 40, windowMs: 60 * 60_000 }), secureCookie = process.env.COOKIE_SECURE !== '0', authLimit = rateLimiter({ limit: 10, windowMs: 15 * 60_000 }), mcpLimit = rateLimiter({ limit: 60, windowMs: 60_000 }) }: ServerOptions = {}) {
+export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, auth = createAuth(db), admin = createAdmin(db), research = createResearch(db, { admin }), reports = createReports(db), reportLimit = rateLimiter({ limit: 40, windowMs: 60 * 60_000 }), secureCookie = process.env.COOKIE_SECURE !== '0', authLimit = rateLimiter({ limit: 10, windowMs: 15 * 60_000 }), mcpLimit = rateLimiter({ limit: 60, windowMs: 60_000 }), warm, draining = () => false }: ServerOptions = {}) {
   const pulse = pulseCache();
   const openList = openCache();
   const labels = labelsCache();
@@ -272,7 +277,16 @@ export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, a
     return gz;
   };
 
+  // Once is enough: a database that is away for a moment later must not take every page down with it.
+  let warmed = false, warming: Promise<unknown> | null = null;
+  const ready = async () => {
+    if (!warmed) await (warming ??= (warm ?? pulse)(db).then(() => { warmed = true; }).finally(() => { warming = null; })).catch((err) => console.error('Not ready:', (err as Error).message));
+    return warmed && !draining();
+  };
+
   return http.createServer(async (req, res) => {
+    // The proxy then opens its next connection to another instance.
+    if (draining()) res.setHeader('connection', 'close');
     let url;
     try { url = new URL(req.url!, 'http://localhost'); } catch { res.writeHead(400, SECURITY_HEADERS); return res.end(); }
     const gzipOk = /\bgzip\b/.test(req.headers['accept-encoding'] ?? '');
@@ -329,6 +343,7 @@ export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, a
         return send(status, body ?? '');
       }
       if (req.method !== 'GET' && req.method !== 'HEAD') return send(405, { error: 'method not allowed' });
+      if (p === '/ready') { const ok = await ready(); return send(ok ? 200 : 503, { ready: ok }); } // for the proxy (#325); /health is about the scans
       if (p === '/health') {
         const h = await health(db);
         // 503 lets an uptime monitor alert on a missed or failed night. The app reads where
@@ -618,14 +633,16 @@ export async function main() {
   const db = connect();
   const port = Number(process.env.PORT) || 3000;
   const host = process.env.HOST || '127.0.0.1';
-  const server = createServer(db, { requireWeb: true }).listen(port, host, () => console.log(`Borderless listening on http://${host}:${port}`));
   let stopping = false;
+  const server = createServer(db, { requireWeb: true, draining: () => stopping }).listen(port, host, () => console.log(`Borderless listening on http://${host}:${port}`));
+  // Told to stop (#325): first /ready says no, while requests are still answered, so that the proxy
+  // turns to another instance; then no new ones are taken, and those under way get 20 seconds.
   const stop = () => {
     if (stopping) return;
     stopping = true;
-    const force = setTimeout(() => process.exit(1), 10_000);
-    force.unref();
-    server.close(() => { db.end().finally(() => process.exit(0)); });
+    const drain = Number(process.env.DRAIN_MS) || 0;
+    setTimeout(() => process.exit(1), drain + 20_000).unref();
+    setTimeout(() => server.close(() => { db.end().finally(() => process.exit(0)); }), drain);
   };
   process.on('SIGTERM', stop);
   process.on('SIGINT', stop);

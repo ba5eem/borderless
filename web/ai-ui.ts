@@ -33,6 +33,8 @@ export interface AIContext {
   openPrefs?: ((opts?: { back?: BackTo }) => void) | null;
   openWork?: ((job: Job) => void) | null;
   closeness?: Closeness | null;
+  /** The note that you met this hiring system at another employer before (#330). */
+  sharedHiring?: ((company: string, platform?: string | null) => HTMLElement | null) | null;
 }
 type Status = 'idle' | 'planning' | 'nokey' | 'confirm' | 'ready' | 'running' | 'error' | 'stopped' | 'done';
 /** Everything this layer knows: the key, the profile, the open roles and what an AI said about them. */
@@ -75,7 +77,7 @@ async function restoreKey(key: string, keyMode?: Settings['keyMode']): Promise<P
   return sealed ? { apiKeySealed: sealed } : { apiKey: key }; // no WebCrypto here: as init() keeps it
 }
 
-export function createAI({ companyName, selectCompany, onChange, owner = null, tracker, onTracked = () => {}, openPrefs = null, openWork = null, closeness = null }: AIContext) {
+export function createAI({ companyName, selectCompany, onChange, owner = null, tracker, onTracked = () => {}, openPrefs = null, openWork = null, closeness = null, sharedHiring = null }: AIContext) {
   const A: AIState = {
     settings: { keyMode: 'device' }, apiKey: '', claudeKey: '', llm: { provider: ANTHROPIC, services: {} }, keys: {}, profile: { ...DEFAULT_PROFILE }, profHash: '',
     labels: new Map(), fits: new Map(), pages: new Map(), open: null, byId: new Map(), candidates: [], serverLabels: new Map(),
@@ -430,6 +432,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
       postingDialog.replaceChildren(...[
         h('div', { class: 'shead' }, h('h2', null, d.title), h('button', { class: 'jb', type: 'button', onclick: () => postingDialog.close() }, 'Close')),
         h('p', { class: 'mut' }, (d.companies ?? []).map(companyName).join(' / '), ' · ', d.location ?? '', ' ', whereBadge(label)),
+        d.companies?.[0] ? sharedHiring?.(d.companies[0], d.platform) : null,
         fit ? h('p', null, scoreChip(fit), ' ', fit.summary) : null,
         label?.evidence ? h('p', { class: 'mut' }, `“${label.evidence}”`) : null,
         h('div', { class: 'row' }, ext(d.url, 'Open the posting to apply ↗'),

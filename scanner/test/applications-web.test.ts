@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { eventsOf, withOutcome, milestones, mapEvents, sameRoles, addBrowse, localDay, createTracker } from '../../web/tracker.ts';
 import { summarize, applications } from '../../web/stats.ts';
-import { workspace, stageOf, followUpDue, pendingAsks, dayPlus } from '../../web/applications.ts';
+import { workspace, sorted, stageOf, followUpDue, pendingAsks, dayPlus } from '../../web/applications.ts';
 import { sourceInfo, cleanSourceName, pruneExpiredJobs } from '../../web/sources.ts';
 import { upgradeFocus, prompt, activeSince, rollDay } from '../../web/focus.ts';
 import { validateBackup, mergeKv, summarize as dataSummary } from '../../web/backup.ts';
@@ -102,6 +102,24 @@ test('the workspace lists saved, preparing, submitted and follow-ups due; one en
   assert.equal(sameRoles([{ key: 1 as any, title: 'Eng', companyName: 'A' }, { key: 2 as any, title: 'Eng', companyName: 'A' }]).length, 2);
   // Stats count the duplicate once.
   assert.equal(applications({ jobs: { a: T.jobs.a, b: { ...T.jobs.dup, appliedAt: 'unknown', key: 'b' } } }).length, 1);
+});
+
+test('newest first: one typed in by hand counts from when it was typed in, not from noon (#337)', () => {
+  const t = (h: number) => new Date(2027, 0, 1, h).toISOString(), manual = { source: 'you', appliedAt: t(12), prepMs: 0 };
+  const order = (jobs: object, by = 'new') => { const L = workspace({ jobs } as any, '2027-01-01').submitted; return [sorted(L, by), sorted(sorted(L, by), by)].map((l) => l.map((x) => x.r.key).join(' ')); };
+  // TubeScience first, then TECDATA at 11:00, before noon: TECDATA is the newer one, however often the list is sorted.
+  const tube = { key: 'tube', title: 'Security', companyName: 'TubeScience', ...manual }, tec = { key: 'tec', title: 'Yocto', companyName: 'TECDATA', opened: t(9), appliedAt: t(11) };
+  assert.deepEqual(order({ tube: { ...tube, addedAt: t(8) }, tec }), ['tec tube', 'tec tube']);
+  assert.deepEqual(order({ tube: { ...tube, addedAt: t(8) }, tec }, 'old'), ['tube tec', 'tube tec']);
+  assert.deepEqual(order({ tec, tube: { ...tube, addedAt: t(12) } }), ['tube tec', 'tube tec']);
+  // One from before that time was kept: the order they were entered in says it.
+  const earlier = { key: 'e', title: 'Old', companyName: 'E', opened: t(7), appliedAt: t(7) };
+  assert.deepEqual(order({ earlier, tube, tec }), ['tec tube e', 'tec tube e']);
+  // Two typed in, same day, neither with a time: the later one is newer.
+  assert.deepEqual(order({ a: { ...tube, key: 'a', title: 'A' }, b: { ...tube, key: 'b', title: 'B' } }), ['b a', 'b a']);
+  const tr = createTracker(), key = tr.saveManual({ title: 'X', companyName: 'Y' }), at1 = tr.data.jobs[key].addedAt;
+  tr.saveManual({ title: 'X2', companyName: 'Y' }, key);
+  assert.ok(at1); assert.equal(tr.data.jobs[key].addedAt, at1);
 });
 
 test('an abandoned Apply link never counts; only confirming does, stops prep, and undo restores', () => {

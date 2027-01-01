@@ -1,0 +1,19 @@
+# The stand-in for borderless-web while deploy/update.sh restarts it (#325): started, asked whether it
+# is ready, and stopped again by that script. Never enabled.
+[Unit]
+Description=Borderless web server, standing in during an update
+After=network-online.target postgresql.service
+
+[Service]
+Type=simple
+User=borderless
+Group=borderless
+EnvironmentFile=/etc/borderless/borderless.env
+WorkingDirectory=/opt/borderless/scanner
+# In the command, because a PORT in the file above would win over Environment=.
+ExecStart=/usr/bin/env PORT=3001 DRAIN_MS=3000 /usr/bin/node src/server.js
+TimeoutStopSec=30
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true

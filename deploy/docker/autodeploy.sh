@@ -2,6 +2,7 @@
 # Deploys main by itself: run every 2 minutes by cron on the server (deploy/docker/AUTODEPLOY.md).
 # It deploys a new commit once its tests passed on GitHub and no scan is running, and goes back to
 # the version before if the site does not come up. It touches nothing but the `borderless` project.
+# The app runs twice behind a gateway, and one is replaced at a time, so visitors notice nothing (#325).
 #   autodeploy.sh           one check, and a deploy if there is something new
 #   autodeploy.sh status    what is live, what is waiting, the end of the log
 #   autodeploy.sh pause | resume
@@ -15,7 +16,7 @@ LIVE="${LIVE:-$HOME/borderless-live}"                 # its own checkout: work e
 ENV_FILE="${ENV_FILE:-$HOME/borderless/deploy/docker/.env}"
 STATE="${STATE:-$HOME/.local/state/borderless-deploy}"
 LOCAL="${LOCAL:-http://127.0.0.1:3100}"
-TRIES=${TRIES:-40} PAUSE=${PAUSE:-3}
+TRIES=${TRIES:-40} PAUSE=${PAUSE:-3} SETTLE=${SETTLE:-3}
 WEB=borderless-web-1 CRON=borderless-cron-1 IMAGE=borderless-app
 LISTS='job_boards company_links'
 # A change to these alone changes nothing on the server.
@@ -45,6 +46,8 @@ tell() { # $1 commit, $2 reason, $3 subject, $4 text
 Commit: https://github.com/$SLUG/commit/$1
 On the server: ~/bin/borderless-autodeploy status" || true
 }
+# The container that runs the app: behind the gateway, or `web` itself in versions before 1.8.0.
+app() { if docker inspect borderless-app-a-1 > /dev/null 2>&1; then echo borderless-app-a-1; else echo "$WEB"; fi; }
 dc() { (cd "$LIVE/deploy/docker" && docker compose -p borderless "$@"); }
 g() { git -C "$LIVE" "$@"; }
 
@@ -62,7 +65,7 @@ tests_passed() { # returns only if they did
 # on, running or not: so it is tagged before the build. If it is gone, it is built again.
 keep_image() { # $1 the commit that is live
   [ "$(cat "$STATE/previous" 2>/dev/null)" != "$1" ] || return 0
-  if [ "$(docker image inspect -f '{{.Id}}' "$IMAGE:latest" 2>/dev/null)" != "$(docker inspect -f '{{.Image}}' "$WEB")" ]; then
+  if [ "$(docker image inspect -f '{{.Id}}' "$IMAGE:latest" 2>/dev/null)" != "$(docker inspect -f '{{.Image}}' "$(app)")" ]; then
     g checkout -q --detach "$1"
     dc build > "$STATE/build.log" 2>&1 || waiting "the image of ${1:0:7}, to go back to, does not build"
   fi
@@ -112,10 +115,39 @@ site_up() { # the checked-out version, its page and its data, within TRIES × PA
   return 1
 }
 
+twice() { dc config --services | grep -x app-b > /dev/null; } # does this version run behind the gateway?
+healthy() { # $1 the service: until it answers /ready, within TRIES × PAUSE seconds
+  local i
+  for ((i = 0; i < TRIES; i++)); do
+    [ "$(docker inspect -f '{{.State.Health.Status}}' "borderless-$1-1" 2>/dev/null)" != healthy ] || return 0
+    sleep "$PAUSE"
+  done
+  echo "$1 did not get ready"; return 1
+}
+# Starts the built image without a gap: the spare instance first, and the one that answers visitors only
+# once the spare is ready. If the new version does not come up, it ends there and the old one goes on
+# answering. (A plain `up` stops both before it starts one. Called from an `if`, like merge_lists.)
+roll() {
+  if twice; then
+    dc up -d --no-build app-b || return 1 # and the tables before it, by `migrate`
+    healthy app-b || return 1
+    sleep "$SETTLE" # the gateway asks every second who is ready
+    dc up -d --no-build --no-deps app-a || return 1
+    healthy app-a || return 1
+    sleep "$SETTLE"
+    # By itself: together with the others it would wait, stopped, until cron has stopped too. Nothing
+    # happens here unless the gateway's image or ports changed.
+    dc up -d --no-build --no-deps web || return 1
+  fi
+  dc up -d --no-build --remove-orphans || return 1
+  # New settings of the gateway, if there are any: taken over without closing a connection.
+  ! twice || docker exec "$WEB" caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile
+}
+
 go_back() { # $1 the commit that was live
   local f
   for f in $LISTS; do [ ! -f "$STATE/$f.touched" ] || put_list "$f" "$STATE/$f.before.json" || log "could not put the old $f list back"; done
-  docker tag "$IMAGE:previous" "$IMAGE:latest" && g checkout -q --detach "$1" && dc up -d --no-build >> "$STATE/build.log" 2>&1
+  docker tag "$IMAGE:previous" "$IMAGE:latest" && g checkout -q --detach "$1" && roll >> "$STATE/build.log" 2>&1
 }
 
 failed() { # $1 commit, $2 what happened
@@ -157,21 +189,23 @@ deploy() {
     [ "$n" -lt 3 ] || failed "$new" 'the image does not build'
     waiting "the build of ${new:0:7} failed, try $n of 3"
   fi
+  # The gateway's own image, fetched before anything is replaced.
+  ! twice || dc pull -q --policy missing web >> "$STATE/build.log" 2>&1 || waiting "the gateway's image could not be fetched"
   # A restart would cut off a scan, or miss the one at :05.
   ! scan_running || waiting "a scan is running, ${new:0:7} is built"
-  case $(date +%M) in 03 | 04 | 05) waiting "a scan is about to start, ${new:0:7} is built" ;; esac
+  case $(date +%M) in 01 | 02 | 03 | 04 | 05) waiting "a scan is about to start, ${new:0:7} is built" ;; esac
 
   if ! g diff --quiet "$old" "$new" -- scanner/db; then
     docker exec "$CRON" sh -c '. /etc/borderless.env; BACKUP_DIR=/backups bash /app/deploy/backup.sh' >> "$STATE/build.log" 2>&1 || failed "$new" 'the backup before a database change did not work, so nothing was changed'
     log 'database backed up'
   fi
   for f in $LISTS; do clear_note "$f.touched"; done
-  if merge_lists "$old" "$new" && dc up -d --no-build >> "$STATE/build.log" 2>&1 && site_up; then
+  if merge_lists "$old" "$new" && roll >> "$STATE/build.log" 2>&1 && site_up; then
     echo "$new" > "$STATE/deployed"; clear_note waiting; clear_note failed
     log "deployed ${new:0:7}, v$(version_of < "$LIVE/web/version.js")"
     exit 0
   fi
-  docker logs --tail 40 "$WEB" >> "$STATE/build.log" 2>&1 || true
+  for f in "$WEB" borderless-app-a-1 borderless-app-b-1; do docker logs --tail 40 "$f" >> "$STATE/build.log" 2>&1 || true; done
   docker logs --tail 40 "$CRON" >> "$STATE/build.log" 2>&1 || true
   if go_back "$old" && site_up; then failed "$new" "the site did not come up, so ${old:0:7} is live again"; fi
   failed "$new" "the site did not come up, and neither did ${old:0:7}. IT NEEDS A LOOK"

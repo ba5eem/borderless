@@ -6,7 +6,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { onlyYours, notInResume, gather, fit, fileName } from '../../web/customize.ts';
 import { resumeDocx, resumeText } from '../../web/resume-file.ts';
-import { resumePdf, notInPdf } from '../../web/resume-pdf.ts';
+import { resumePdf, notInPdf, pdfOf, readFont } from '../../web/resume-pdf.ts';
+import { pdfText } from '../../web/pdf-text.ts';
+import { GlobalWorkerOptions } from '../../web/vendor/pdfjs/pdf.js';
 import { textOf } from '../../web/documents.ts';
 import { digest } from '../../web/ats-worker.ts';
 import { analyze } from '../../web/vendor/ats/analyze.ts';
@@ -114,10 +116,31 @@ test('the PDF has the words of the Word file, on as many pages as it takes', () 
   for (const m of pdf.matchAll(/Tm|1 0 0 1 (\S+) (\S+)/g)) if (m[1]) assert.ok((m[2] as any) >= 45 && (m[2] as any) <= 747, m[0]);
 });
 
-test('a PDF never changes a name: letters it cannot show are named instead', () => {
-  const r = onlyYours(draft({ name: 'Łukasz Żak' }), ORIGINAL).resume;
-  assert.deepEqual(notInPdf(r), ['Ł', 'Ż']);
-  assert.throws(() => resumePdf(r), /Ł Ż.*Word file/);
+GlobalWorkerOptions.workerSrc = new URL('../../web/vendor/pdfjs/pdf.worker.js', import.meta.url).href;
+const font = (name: string) => readFont(new Uint8Array(fs.readFileSync(path.join(import.meta.dirname, '..', '..', 'web', 'fonts', `pdf-sans-${name}.ttf`))).buffer);
+const fonts = Promise.all([font('regular'), font('bold')]).then(([regular, bold]) => ({ regular, bold }));
+/** The words a PDF reader finds in it. */
+const readBack = async (pdf: Uint8Array) => (await pdfText('x.pdf', new Uint8Array(pdf).buffer)).text;
+
+test('any apostrophe goes into the PDF, without another font (#331)', async () => {
+  const r = onlyYours(draft({ name: 'Jordan Sample', education: ['BA, University of Hawaiʻi, 2017', 'Dev League, Honoluluʼs bootcamp'], summary: 'It‛s O＇Brien′s ﬁrst 🚀 year ✓ → done.' }), ORIGINAL).resume;
+  assert.deepEqual(notInPdf(r), []);
+  const text = await readBack(await pdfOf({ resume: r }, () => assert.fail('no font is loaded for these')));
+  assert.match(text, /University of Hawai‘i, 2017/);
+  assert.match(text, /Honolulu’s bootcamp/);
+  assert.match(text, /It’s O'Brien's first year -> done\./);
+});
+
+test('a PDF never changes a name: letters Helvetica lacks come with a font in the file (#331)', async () => {
+  const r = onlyYours(draft({ name: 'Łukasz Żak', headline: 'Инженер в Umbrella', education: ['Πανεπιστήμιο Αθηνών, 2017'] }), ORIGINAL).resume;
+  assert.deepEqual(notInPdf(r).slice(0, 2), ['Ł', 'Ż']);
+  const pdf = await pdfOf({ resume: r }, () => fonts), text = await readBack(pdf);
+  for (const s of ['Łukasz Żak', 'Инженер в Umbrella', 'Πανεπιστήμιο Αθηνών, 2017', 'Backend Engineer, Umbrella Health']) assert.ok(text.includes(s), `${s} in ${text}`);
+  // Each object is where the table says, with the fonts' own bytes counted.
+  const raw = Buffer.from(pdf).toString('latin1');
+  [...raw.slice(Number(/startxref\n(\d+)/.exec(raw)![1])).matchAll(/^(\d{10}) 00000 n /gm)].forEach((m, i) => assert.ok(raw.startsWith(`${i + 1} 0 obj`, Number(m[1]))));
+  assert.ok(pdf.length < 250_000, String(pdf.length));
+  await assert.rejects(pdfOf({ resume: { ...r, name: '山田' } }, () => fonts), /山 田.*Word file has all/);
 });
 
 test('the Word file reads back as the same words, with odd characters kept whole', async () => {

@@ -383,7 +383,7 @@ export function createTracker() {
    */
   function saveManual(f: ManualApplication, key: string | null = null): string {
     const old = key ? T.jobs[key] : null;
-    const r: JobRecord = old?.source === MANUAL ? old : { key: `mine:${crypto.randomUUID()}`, prepMs: 0, source: MANUAL };
+    const r: JobRecord = old?.source === MANUAL ? old : { key: `mine:${crypto.randomUUID()}`, prepMs: 0, source: MANUAL, addedAt: new Date().toISOString() };
     const text = (v: unknown, n: number) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
     r.title = text(f.title, 200); r.companyName = text(f.companyName, 120);
     if (!r.title || !r.companyName) throw new Error('Give the company and the job title.');

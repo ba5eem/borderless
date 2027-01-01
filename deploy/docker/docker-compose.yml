@@ -17,7 +17,24 @@ services:
       interval: 10s
       retries: 10
 
+  # What visitors reach. It stays up while the app behind it is replaced (#325), and keeps the name and
+  # the port the app had before, so the proxy in front of it needs no change. Its settings are in gateway/.
   web:
+    image: caddy:2.11-alpine
+    restart: unless-stopped
+    command: ["caddy", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]
+    depends_on:
+      app-a: { condition: service_healthy }
+      app-b: { condition: service_healthy }
+    volumes:
+      - ./gateway:/etc/caddy:ro
+    ports:
+      - "127.0.0.1:${WEB_PORT:-3100}:3000"
+    # edge: the only network the shared Traefik joins, so it reaches web and nothing else.
+    networks: [internal, edge]
+
+  # The app, twice: a deploy replaces one while the other answers.
+  app-a: &app
     build: { context: ../.., dockerfile: deploy/docker/Dockerfile }
     image: borderless-app:latest
     restart: unless-stopped
@@ -26,16 +43,23 @@ services:
       DATABASE_URL: postgres://borderless:${POSTGRES_PASSWORD}@db:5432/borderless
       TZ: Asia/Manila
       # The proxy is another container: believe the visitor address it passes on, so the sign-in
-      # limits count each visitor and not the proxy. Only a proxy may reach this container.
+      # limits count each visitor and not the proxy. Only the gateway may reach this container.
       TRUST_PROXY: "1"
+      # Told to stop, it says so for 3 seconds (the gateway asks every second), then finishes what it began.
+      DRAIN_MS: "3000"
+    stop_grace_period: 30s
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/ready"]
+      interval: 5s
+      timeout: 5s
+      retries: 3
+      start_period: 90s
     depends_on:
       migrate: { condition: service_completed_successfully }
     volumes:
       - boards:/data
-    ports:
-      - "127.0.0.1:${WEB_PORT:-3100}:3000"
-    # edge: the only network the shared Traefik joins, so it reaches web and nothing else.
-    networks: [internal, edge]
+    networks: [internal]
+  app-b: *app
 
   # Runs once at each `up` and ends: the tables are ready before anything reads them.
   migrate:

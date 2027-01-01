@@ -104,7 +104,7 @@ backup / Import backup moves them between browsers (a restore shows a preview fi
 | Settings, database password, owner email and Resend key | `/etc/borderless/borderless.env` (readable by root and the `borderless` user only) |
 | Job board list and company links the weekly re-check rewrites | `/var/lib/borderless/job_boards.json`, `/var/lib/borderless/company_links.json` |
 | Database | PostgreSQL, database and role `borderless`, local connections only |
-| Web server | `borderless-web.service`, on 127.0.0.1:3000 behind Caddy |
+| Web server | `borderless-web.service`, on 127.0.0.1:3000 behind Caddy; `borderless-web-next.service` on 3001, only during an update |
 | Scan | `borderless-daily.timer`, every hour at :05 |
 | Weekly board re-check | `borderless-weekly.timer`, Sundays 01:15 Manila time |
 | Backups | `borderless-backup.timer`, 04:00 Manila time, to `/var/backups/borderless`, 14 days kept |
@@ -116,6 +116,30 @@ backup / Import backup moves them between browsers (a restore shows a preview fi
 ```bash
 sudo bash /opt/borderless/deploy/update.sh
 ```
+
+### Updates without a gap
+
+`update.sh` starts the new version on port 3001 (`borderless-web-next.service`) beside the one that is running. Once it
+answers `GET /ready`, `borderless-web` restarts, and Caddy sends visitors to 3001 until it is back. If the new version does
+not start, the running one is left alone and the code goes back. The old version runs for a moment on the new tables, so a
+migration must leave the old code working.
+
+**Once, on a server set up before 1.8.0:** Caddy has to know about the second port. After the first update, install the
+new settings (they replace changes you made to that file by hand), and reload:
+
+```bash
+sudo cp /etc/caddy/Caddyfile /etc/caddy/Caddyfile.before
+```
+
+```bash
+sed 's/__DOMAIN__/borderless.cyclebyte.dev/' /opt/borderless/deploy/Caddyfile | sudo tee /etc/caddy/Caddyfile >/dev/null
+```
+
+```bash
+sudo systemctl reload caddy
+```
+
+### Coming from a version before 1.7.3
 
 **Once, when the server still runs a version before 1.7.3** (JavaScript): the update script it has does not build the
 web app, so the site would stay down. Check that `node --version` is 22.18 or newer (`apt-get update && apt-get install nodejs`
@@ -190,7 +214,7 @@ sudo -u postgres dropdb borderless_drill
 
 With Docker Compose, everything of Borderless runs as the user `node`, not root (`migrate` and `cron` start as
 root only to hand over the volumes and to schedule). `migrate` brings the tables up to date at each `up`, before
-`web` and `cron` start. Run commands in the `cron` container with `--user node`, as below, so that files stay
+the app and `cron` start. Run commands in the `cron` container with `--user node`, as below, so that files stay
 writable for the jobs. The same drill:
 
 ```bash
@@ -225,10 +249,10 @@ sudo -u borderless bash -c 'set -a; . /etc/borderless/borderless.env; . /opt/bor
 sudo systemctl start borderless-web borderless-daily.timer
 ```
 
-With Docker Compose, stop `web` and `cron`, restore from a one-off `cron` container, and start them:
+With Docker Compose, stop the site and `cron`, restore from a one-off `cron` container, and start them:
 
 ```bash
-docker compose -p borderless stop web cron
+docker compose -p borderless stop web app-a app-b cron
 ```
 
 ```bash
