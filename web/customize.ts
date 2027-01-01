@@ -15,6 +15,7 @@ import { jobKey } from './tracker.ts';
 import { matchSkills } from './workspace.ts';
 import { resumeDocx, resumeText, DOCX } from './resume-file.ts';
 import { toast } from './issue.ts';
+import { redact } from './redact.ts';
 import { aiName } from './llm/providers.ts';
 import type { AtsAnswer, AtsAsk, AtsDigest } from './ats-worker.ts';
 import type { CareerStore } from './career.ts';
@@ -332,7 +333,7 @@ export function createCustomize(ctx: CustomizeContext) {
       if ((err as Error | undefined)?.name === 'AbortError' || S.ctl!.signal.aborted) S.state = 'need';
       else {
         // Your key never shows in an error message.
-        S.state = 'error'; S.error = String(claude ? (await claude.describeError(err)).text : (err as Error).message).split(key).join('[key]');
+        S.state = 'error'; S.error = redact(claude ? (await claude.describeError(err)).text : (err as Error).message, [key]);
         if (shown !== S) toast(`The résumé for ${S.job.title} could not be made: ${S.error}`, { ms: 8000 });
       }
     }

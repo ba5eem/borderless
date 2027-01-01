@@ -7,8 +7,9 @@
 // Claude Haiku 5.5 checks where each job may be done from and reads careers pages;
 // Claude Sonnet 5.5 scores fit against the visitor's profile.
 
-import { isClaude, modelFor, priceOf, PROVIDERS, setActive, ANTHROPIC } from './llm/providers.ts';
+import { isClaude, modelFor, priceOf, PROVIDERS, setActive, ANTHROPIC, NO_KEY } from './llm/providers.ts';
 import { compatClient, ProviderError } from './llm/openai-compat.ts';
+import { redact } from './redact.ts';
 import type { BulletRecord } from './bullets.ts';
 import type { JsonSchema } from './llm/openai-compat.ts';
 import type { Price, ProviderConfig, ProviderId } from './llm/providers.ts';
@@ -117,8 +118,11 @@ let config: ProviderConfig | null = null;
 /** Chooses the service every feature uses (ai-ui.ts). null or { provider: 'anthropic' }: Claude. */
 export function useProvider(c: ProviderConfig | null) { config = c; setActive(c); }
 
+// The keys given to makeClient since the page opened, in memory only: no error may show one (#378).
+const used = new Set<string>();
 /** A client for the service in use, or for Claude whatever is in use when `only` is 'anthropic'. */
 export async function makeClient(apiKey: string, only = ''): Promise<AiClient> {
+  if (apiKey && apiKey !== NO_KEY) used.add(apiKey);
   if (!isClaude() && only !== ANTHROPIC) return compatClient(apiKey, config!); // never null here: isClaude() would be true
   const A = await sdk();
   // dangerouslyAllowBrowser: this is the visitor's own key, typed into their own browser, sent
@@ -137,8 +141,12 @@ export async function testKey(client: AiClient): Promise<string> {
   return missing.includes('') ? `Choose a model. ${pr.name} has: ${[...ids].slice(0, 12).join(', ') || 'none yet'}.` : `${pr.name} does not list ${missing.join(' or ')} for this key. Choose another model.`;
 }
 
-/** A short reason for an error, and whether the whole run should stop. */
+/** A short reason for an error, without any key in it (#378), and whether the whole run should stop. */
 export async function describeError(err: unknown): Promise<{ stop: boolean; text: string }> {
+  const { stop, text } = await reasonFor(err);
+  return { stop, text: redact(text, [...used]) };
+}
+async function reasonFor(err: unknown): Promise<{ stop: boolean; text: string }> {
   if (err instanceof ProviderError) return { stop: err.stop, text: err.message };
   if (!isClaude() && err instanceof SyntaxError) return { stop: false, text: `${err.message} A larger model may do better.` };
   const A = await sdk();
@@ -175,9 +183,14 @@ export function cost(model: string | null | undefined, usage: AiUsage | null | u
     + (u.cache_creation_input_tokens ?? 0) * p.write + (u.cache_read_input_tokens ?? 0) * p.read) / 1e6;
 }
 
-/** A rough cost before running: about four characters per token. */
+/** The price of a model: a Claude one Borderless asks for by size, or another service's by its own name. */
+const rateOf = (model: string): Price | null => (isClaude() ? priceFor(model) : priceOf(/^claude/.test(model) ? modelFor(model) : model));
+/** Whether the price of what this model costs is known. A model on your own computer is free, which is known (#376). */
+export const priceKnown = (model: string): boolean => rateOf(model) !== null;
+
+/** A rough cost before running: about four characters per token. 0 when the price is not known: ask priceKnown. */
 export function estimate(model: string, inputChars: number, outputTokens: number): number {
-  const p = isClaude() || !/^claude/.test(model) ? priceFor(model) : priceOf(modelFor(model)) ?? { in: 0, out: 0 };
+  const p = rateOf(model) ?? { in: 0, out: 0 };
   return (inputChars / 4 * p.in + outputTokens * p.out) / 1e6;
 }
 

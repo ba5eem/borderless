@@ -85,7 +85,7 @@ unless the code is wrong.
       No sample employer is saved for a new visitor.
 - [ ] **Applications.** Apply only opens the posting; Mark applied (or Yes after coming back) is what marks a role
       applied (`web/jobui.ts`, `web/applications.ts`). README.md, `web/about.html` and `web/privacy.html` say so.
-- [ ] **Browser storage.** Every IndexedDB key, localStorage and sessionStorage key the app writes (`grep -rn "store.put('kv'\|localStorage\|sessionStorage" web/`)
+- [ ] **Browser storage.** Every IndexedDB key, localStorage and sessionStorage key the app writes (`grep -rn "store.put('kv'\|localStorage\|sessionStorage\|tab.set\|device.set\|keepSecret" web/`)
       is in the table on `web/privacy.html`, and Reset everything and the backup (`web/data-ui.ts`, `web/backup.ts`) still
       cover what the page says.
 - [ ] **What leaves the browser.** The Content-Security-Policy in `scanner/src/server.ts` still allows only this

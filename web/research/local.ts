@@ -5,6 +5,7 @@
 // (GET /api/research/public); it never learns whether you searched, for what, or what came back.
 
 import * as store from '../store.ts';
+import { newId } from '../browser-safe.ts';
 import type { IsoTime } from '../types.ts';
 import type { ReviewedCompat, Validation } from './compat.ts';
 
@@ -197,7 +198,7 @@ export function localApi({ catalogue, kv = store, now = Date.now }: LocalApiOpti
         if (!p.enabled) { if (want) skipped.push({ id: p.id, reason: 'off' }); continue; }
         if (!tools.length) { skipped.push({ id: p.id, reason: 'no tools allowed' }); continue; }
         if ((p.stats?.today ?? 0) >= p.maxRunsDay) { skipped.push({ id: p.id, reason: `daily limit of ${p.maxRunsDay} runs reached` }); continue; }
-        const run: ResearchRun = { id: crypto.randomUUID(), provider_id: p.id, state: 'reserved', started_at: new Date(now()).toISOString() };
+        const run: ResearchRun = { id: newId(), provider_id: p.id, state: 'reserved', started_at: new Date(now()).toISOString() };
         D!.runs.unshift(run);
         tickets.push({ runId: run.id, id: p.id, name: p.name, url: p.url, authKind: p.authKind, tools, searchTerms: p.searchTerms, attribution: p.attribution, link: p.link, retentionDays: p.retentionDays, cacheHours: p.cacheHours });
       }

@@ -122,7 +122,7 @@ export function createCover(ctx: CoverContext) {
     const ai = await import('./claude.ts').catch(() => null);
     if (mine !== priced || !ai) return;
     est = ai.coverCost(askOf(S));
-    const el = dialog.querySelector('.cv-est'); if (el) el.textContent = `About ${usd(est)}. `;
+    const el = dialog.querySelector('.cv-est'); if (el) el.textContent = ai.priceKnown(ai.SONNET) ? `About ${usd(est)}. ` : 'The cost is not known: Borderless has no price for this model. ';
   }
   async function keep(S: Work, letter: LetterParts, blank = false) {
     const name = `${[letter.name || 'Cover letter', S.job.title, S.job.companyName, 'Cover letter'].filter(Boolean).join(' - ').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120)}.docx`;

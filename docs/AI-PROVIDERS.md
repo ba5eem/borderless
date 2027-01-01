@@ -19,11 +19,11 @@ The prompts were written for Claude. The other services have been tested here wi
 
 ## Models and prices
 
-Each service has two models. The fast one reads and checks, the strong one judges and writes. You can change both, and name a model that is not listed if you give its price. OpenRouter reports what each answer cost, so its spend figure is exact. The others are worked out from token counts at the list prices in `web/llm/providers.ts`.
+Each service has two models. The fast one reads and checks, the strong one judges and writes. You can change both, and name a model that is not listed if you give its price. When a price is not known, the run bar says so and always asks before a run. OpenRouter reports what each answer cost, so its spend figure is exact. The others are worked out from token counts at the list prices in `web/llm/providers.ts`.
 
 ## Keys
 
-- Keys for services other than Claude are encrypted with the same browser key as the Claude one (`web/vault.ts`), or kept for one tab only if you choose that.
+- Keys for services other than Claude are encrypted with the same browser key as the Claude one (`web/vault.ts`), or kept for one tab only if you choose that or the browser cannot encrypt (a page without HTTPS). No key is ever saved on the device in plain text.
 - They are never put in a backup file, and never sent to Borderless.
 - They are cut out of error messages.
 - The page can connect to these addresses and no others: `api.anthropic.com`, `api.openai.com`, `generativelanguage.googleapis.com`, `openrouter.ai`, and `localhost:11434`. The list is `CONNECT` in `web/llm/providers.ts`, and the server builds the Content-Security-Policy from it.

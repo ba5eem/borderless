@@ -7,7 +7,7 @@
 
 import { h, ext, fmtDay, usd, num } from './dom.ts';
 import type { Kid } from './dom.ts';
-import { labelKey, fitKey } from './run.ts';
+import { labelKey, fitKey, costText } from './run.ts';
 import { jobActions, jobFrom, appliedBefore, freshClass, ageText, factChips } from './jobui.ts';
 import { whereReason, staleFits, STALE_WHY, postingFacts, preferenceReasons, contradictions, matchState, STATES } from './explain.ts';
 import { eligibility, textLabel } from './filters.ts';
@@ -183,7 +183,7 @@ export function createMatches(ctx: MatchesContext) {
     return h('div', { class: 'mscore pv', role: 'group', 'aria-label': 'Scoring preview' },
       h('span', null, h('strong', null, `Score ${num(pl.candidates.length)} roles`), ': ',
         pl.needLabel.length ? `${num(pl.needLabel.length)} location checks with ${pl.models.labels}, ` : '',
-        `about ${num(pl.fitGuess)} fit scores with ${pl.models.fits} · about `, h('strong', null, usd(pl.est.total)),
+        `about ${num(pl.fitGuess)} fit scores with ${pl.models.fits} · `, h('strong', null, costText(pl)),
         h('span', { class: 'mut' }, `. Sent to ${sentTo()} with your key: each posting’s text and your profile. Nothing goes to Borderless.`)),
       h('button', { class: 'sg sm on', type: 'button', onclick: () => { const p = M.preview; M.preview = null; ctx.runPlan(p!); } }, 'Score them'),
       h('button', { class: 'sg sm', type: 'button', onclick: () => { M.preview = null; ctx.onChange(); } }, 'Cancel'));
