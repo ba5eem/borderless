@@ -22,6 +22,7 @@
     "vendor:sdk": "node vendor-sdk.ts",
     "build:web": "node ../scripts/build-web.ts",
     "dev:web": "node ../scripts/build-web.ts --watch",
+    "build:extension": "node ../scripts/build-extension.ts",
     "typecheck": "tsc -p ../tsconfig.server.json && tsc -p ../tsconfig.web.json && tsc -p ../tsconfig.tools.json"
   },
   "dependencies": {

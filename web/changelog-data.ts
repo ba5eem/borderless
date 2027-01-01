@@ -8,13 +8,21 @@ export type Kind = keyof typeof KINDS;
 export interface Release { version: string; date: string; title: string; items: [kind: Kind, text: string][] }
 
 export const CHANGES: Release[] = [
-  { version: '1.15.0', date: '2027-01-01', title: 'Chat: every job is a conversation', items: [
+  { version: '1.16.0', date: '2027-01-01', title: 'Chat: every job is a conversation', items: [
     ['new', 'Chat, a second and simpler way to look for jobs. The jobs that fit you are a list of conversations, the best first. Press Chat at the top, or choose it on your first visit. Advanced is the page you know, one button away.'],
     ['new', 'Ask a job what the work is, where you can do it from, what it pays and whether you fit. The answers come from its posting and your résumé, with no AI key. What is not known is said to be not known.'],
     ['new', 'With your own AI key, ask anything in your own words, about one job or about all of them. Words shown as a quote are checked against the posting first. Nothing is sent before you agree, and each answer shows what it cost.'],
     ['new', 'What a posting does not say can be kept as a question for the employer, and copied when you write to them.'],
     ['new', 'Keep or pass with a button, a key, or a swipe on a phone. Passing can be undone, and the jobs you passed on stay in a list of their own.'],
     ['new', 'Help me apply: choose a résumé, copy your details, open the employer’s form and send it there. Chat asks whether you sent it, and later what they said. What you keep, pass on and send shows in Advanced too.'],
+  ] },
+  { version: '1.15.0', date: '2027-01-01', title: 'An extension that fills the employer’s form', items: [
+    ['new', 'A browser extension for Chrome, Edge and Brave. On an application you approved in ⚡ Quick apply, “Fill the form for me” opens the employer’s form and puts in what you approved. Greenhouse and Lever forms today.'],
+    ['new', 'It never presses the form’s button. You read the form, answer what is left, and send it yourself.'],
+    ['new', 'Every box is read back after it is filled. A small box on the form lists what was filled, what could not be and why, and what is left for you; the same is written in the application’s list of what happened.'],
+    ['new', 'It fills only what you approved: a suggestion you did not confirm, a box you left empty, voluntary questions about who you are and consent boxes are left alone. Where you live is left for you to pick from the form’s own list.'],
+    ['new', 'The extension keeps nothing and talks to no server. One thing to know: a file it attaches is uploaded by the hiring system’s form at once, as when you pick the file by hand.'],
+    ['better', 'It is not in a browser’s store yet: the Quick apply document says how to build it and load it.'],
   ] },
   { version: '1.14.1', date: '2027-01-01', title: 'Less in the way', items: [
     ['better', 'Hide greyed out, beside Hiring now and in the phone’s filters: leave out the companies with no role there for you. The line above the list says how many there are. A search and your watchlist still find them.'],

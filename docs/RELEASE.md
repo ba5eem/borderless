@@ -87,8 +87,12 @@ unless the code is wrong.
       is what marks a role applied (`web/jobui.ts`, `web/applications.ts`, `web/apply/ui.ts`). README.md, `web/about.html` and `web/privacy.html` say so.
 - [ ] **Chat.** Keep, Pass and "Yes, sent" write the same records as Advanced (`web/chat/ui.ts`, `web/tracker.ts`), no typed question reaches the Borderless
       server, and nothing goes to an AI before you agree (docs/CHAT.md, `web/privacy.html`; the journeys named #418 in `scanner/browser/journeys.ts`).
-- [ ] **Quick apply.** Borderless sends no application and no detail of a person to its server or to an employer
-      (`web/apply/`; the server only reads public forms, `scanner/src/ats/forms.ts`). What each hiring system allows is in
+- [ ] **Quick apply.** Borderless sends no application, and no detail of a person to its server
+      (`web/apply/`; the server only reads public forms, `scanner/src/ats/forms.ts`). The extension (`extension/`) puts
+      an approved application into the employer's form in the person's own browser, at their click: it never presses
+      the form's button, fills only what was approved, keeps nothing and makes no request. A file it attaches is
+      uploaded by the form at once; the button, [QUICK-APPLY.md](QUICK-APPLY.md) and `web/privacy.html` say so. Try it on
+      one real Greenhouse form and one real Lever form, without sending, when either system changes its page. What each hiring system allows is in
       `web/apply/systems.ts` with its sources: read them again now and then, update `checked`, and keep
       [QUICK-APPLY.md](QUICK-APPLY.md), README.md and `web/privacy.html` in step.
 - [ ] **Browser storage.** Every IndexedDB key, localStorage and sessionStorage key and cache the app writes (`grep -rn "store.put('kv'\|localStorage\|sessionStorage\|tab.set\|device.set\|keepSecret\|caches\." web/`)

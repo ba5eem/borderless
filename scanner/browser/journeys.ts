@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import { startFixture, openApp, loadPlaywright, RETURNING, REPO } from './harness.ts';
+import { startFixture, openApp, loadPlaywright, browserWithExtension, hiringSystems, RETURNING, REPO } from './harness.ts';
 import type { AppOptions, Box, Browser, Context, Fixture, Fulfill, Locator, Page, Problems } from './harness.ts';
 import { BACKLOG } from './fixture.ts';
 import { ACTIVITIES } from '../../web/breaks.ts';
@@ -938,10 +938,12 @@ journey('a window that gets narrow while the data loads still starts, in the pho
 
 journey('a deploy while a tab is open or a page arrives: what is gone from the server says so or is asked for again (#346)', async () => {
   const { page, context, problems } = await app({ kv: RETURNING });
+  await page.locator('.build-bar').waitFor({ state: 'attached' }); // from here the tab looks out for what is gone
   // The new version has another arcade, so the one this tab knows is a 404.
   await context.route('**/js/arcade-*.js', (x) => x.fulfill({ status: 404, contentType: 'text/plain', body: 'Not found\n' }));
-  await context.route('**/api/build', (x) => x.fulfill({ json: { build: 'the-next-one' } }));
-  await page.locator('button.rn').first().waitFor(); // the app listens for what is gone once it has started
+  // Another build each time: on a busy machine the tab may still be asking which one it came with.
+  let builds = 0;
+  await context.route('**/api/build', (x) => x.fulfill({ json: { build: `the-next-one-${++builds}` } }));
   await page.evaluate(() => { const s = document.createElement('link'); s.rel = 'modulepreload'; s.href = '/js/arcade-OLD.js'; document.head.append(s); });
   await page.locator('.build-bar button').waitFor();
   // A page whose script went while it was on its way tries once more by itself.
@@ -2730,6 +2732,7 @@ journey('Quick apply: a saved role is made ready from its form, nothing is guess
   problems.errors.length = 0; // axe itself tries an inline style here, which the page refuses
   await row.getByRole('button', { name: 'Approve this application' }).click();
   const link = row.getByRole('link', { name: 'Open the application form ↗' });
+  assert.equal(await row.getByRole('button', { name: 'Fill the form for me' }).count(), 0, 'without the extension nothing offers to fill the form');
   assert.match(await link.getAttribute('href') as string, /^https:\/\/jobs\.example\/northwind\//);
   await apps.getByRole('tab', { name: 'Submitted 0' }).waitFor();
 
@@ -2978,5 +2981,133 @@ journey('Chat on a phone: the list and a conversation are two screens, a swipe k
   await page.locator('.ct-list').waitFor();
   await page.getByRole('button', { name: 'Advanced' }).click();
   await page.locator('.tabbar').waitFor();
+});
+
+/** A browser with the extension (extension/) in it, on the app, with stand-ins in place of the hiring systems. → also what the forms sent to "their" system */
+async function appWithExtension(opts: AppOptions = {}) {
+  const own = browserWithExtension(loadPlaywright(), await fx.extension());
+  // Kept from the moment it exists: a browser of its own that is not closed keeps the run from ending.
+  const a = await openApp({ ...own, newContext: async (o) => { const c = await own.newContext(o); open.push(c); return c; } }, fx.base, opts);
+  a.context.setDefaultTimeout(15_000);
+  return { ...a, sent: await hiringSystems(a.context) };
+}
+/** Saves the first role of a company, prepares it in Quick apply, gives your details and the two answers its form needs, and approves it. → its row */
+async function approved(page: Page, company: string) {
+  await pick(page, company);
+  const first = aside(page).locator('.job').first();
+  const title = await first.locator('.jt a').innerText();
+  await first.getByRole('button', { name: /Save$/ }).click();
+  await page.locator('button.area', { hasText: 'Applications' }).click();
+  const apps = page.locator('section.main');
+  await apps.locator('.arow-app', { hasText: title }).getByRole('button', { name: '⚡ Quick apply' }).click();
+  const row = apps.locator('.qa-app', { hasText: title });
+  await row.locator('.qa-checks').getByText('Your details lack: First name, Last name, Email.').waitFor();
+  await apps.getByRole('button', { name: 'Your details · 0 of 15' }).click();
+  const details = apps.getByRole('form', { name: 'Your application details' });
+  await details.getByLabel('First name').fill('Jordan');
+  await details.getByLabel('Last name').fill('Sample');
+  await details.getByRole('button', { name: 'Save my details' }).click();
+  const field = (label: string) => row.locator('.qa-field', { hasText: label }).locator('.inp');
+  await field('Why do you want to work at this company?').fill('Its roles are open to the whole world.');
+  await field('Why do you want to work at this company?').press('Tab');
+  await field('Are you legally authorized to work in the United States?').selectOption('Yes');
+  await apps.getByRole('region', { name: 'Ready to send' }).locator('.qa-app', { hasText: title }).waitFor();
+  return { apps, row, title };
+}
+/**
+ * The tab the extension opened for a form. Its first load reached nothing (browserWithExtension), so
+ * it is loaded once more, now from the stand-in. The application is held for this tab all the while.
+ */
+async function formTab(opening: Promise<Page>, address: RegExp) {
+  const form = await opening;
+  await until(() => address.test(form.url()), `the extension opens the form's own page, not ${form.url()}`);
+  await form.goto(form.url());
+  return form;
+}
+const GENERAL = { id: 'd1', name: 'General', kind: 'resume', type: 'text/plain', size: 0, text: JORDAN_TEXT, textFrom: 'typed', addedAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z' };
+
+journey('The extension: an approved application is put into a Greenhouse form, each box is read back, and nothing is sent', async () => {
+  const { page, context, problems, sent } = await appWithExtension({ kv: { ...RETURNING, documents: { d1: GENERAL } } });
+  const { row } = await approved(page, 'Northwind Remote');
+  await row.locator('.qa-field', { hasText: 'Which days can you take a call?' }).getByLabel('Wednesday').check();
+  // Nothing offers to fill a form before you approve it.
+  assert.equal(await row.getByRole('button', { name: 'Fill the form for me' }).count(), 0);
+  await row.getByRole('button', { name: 'Approve this application' }).click();
+  const fill = row.getByRole('button', { name: 'Fill the form for me' });
+  await fill.waitFor();
+  clean(problems);
+  await accessible(page, 'Quick apply with the extension');
+  problems.errors.length = 0; // axe itself tries an inline style here, which the page refuses
+
+  // It opens the form's own page at the hiring system, and fills it there.
+  const opening = context.waitForEvent('page');
+  await fill.click();
+  const form = await formTab(opening, /^https:\/\/job-boards\.greenhouse\.io\/embed\/job_app\?for=northwind&token=northwind-\d+$/);
+  await form.locator('borderless-fill').getByText('Nothing was sent.').waitFor();
+  const on = await form.evaluate(() => {
+    const value = (id: string) => (document.getElementById(id) as HTMLInputElement).value;
+    const chosen = (id: string) => document.getElementById(id)!.closest('.select')!.querySelector('.select__single-value')?.textContent ?? null;
+    return {
+      first: value('first_name'), last: value('last_name'), email: value('email'), phone: value('phone'), why: value('question_2'), zone: value('question_4'),
+      right: chosen('question_3'), gender: chosen('gender'), days: [...document.querySelectorAll<HTMLInputElement>('input[name="question_5[]"]')].map((b) => b.checked),
+      resume: (document.getElementById('resume') as HTMLInputElement).files?.[0]?.name ?? null, letter: (document.getElementById('cover_letter') as HTMLInputElement).files?.length,
+      menus: document.querySelectorAll('.select__menu').length, sentByButton: document.getElementById('sent')!.textContent,
+    };
+  });
+  // What you approved is in its boxes, in the page's own keeping (a second after it was put there); the page wrote the phone number its own way.
+  assert.deepEqual(on, { first: 'Jordan', last: 'Sample', email: 'jordan@samplemail.org', phone: '+1 415-555-2671', why: 'Its roles are open to the whole world.', zone: '',
+    right: 'Yes', gender: null, days: [false, true, false], resume: 'General.txt', letter: 0, menus: 0, sentByButton: '' });
+  // Attaching the file gave it to the hiring system at once, as picking it by hand does. Nothing else was sent: the form's button is yours.
+  assert.deepEqual(sent, ['POST job-boards.greenhouse.io/upload?box=resume&name=General.txt']);
+  const panel = form.locator('borderless-fill');
+  await panel.getByText('Filled · 8').waitFor();
+  await panel.getByText('Left for you · 4').waitFor(); // the letter you do not have, two boxes you left empty, and the voluntary question
+  assert.equal(await panel.getByText('Not filled').count(), 0);
+
+  // Borderless writes down what was done, in the application's own trail.
+  await until(async () => /The extension filled 8 boxes on the form; 4 left for you; nothing was sent/.test(await row.locator('.qa-log').textContent() ?? ''), 'what the extension did, in the trail');
+  assert.match(await row.locator('.qa-log').textContent() ?? '', /The extension opened the form to fill in what you approved/);
+
+  // The application was given to that one tab. The same form opened by hand gets nothing.
+  const byHand = await context.newPage();
+  await byHand.goto(form.url());
+  await byHand.locator('#first_name').waitFor();
+  await byHand.waitForTimeout(2500);
+  assert.equal(await byHand.locator('#first_name').inputValue(), '');
+  assert.equal(await byHand.locator('borderless-fill').count(), 0);
+  // An approval taken back takes the offer with it.
+  await row.getByRole('button', { name: 'Take back approval' }).click();
+  await until(async () => (await row.getByRole('button', { name: 'Fill the form for me' }).count()) === 0, 'no offer without an approval');
+  clean(problems);
+});
+
+journey('The extension on a Lever form: your own values come after what the form reads from the résumé, and the place is left to you', async () => {
+  const { page, context, problems, sent } = await appWithExtension({ kv: { ...RETURNING, documents: { d1: GENERAL } } });
+  const { row } = await approved(page, 'Globex Anywhere');
+  const place = row.locator('.qa-field', { hasText: 'Current location' }).locator('.inp');
+  await place.fill('Lisbon, Portugal');
+  await place.press('Tab');
+  await row.getByRole('button', { name: 'Approve this application' }).click();
+  const opening = context.waitForEvent('page');
+  await row.getByRole('button', { name: 'Fill the form for me' }).click();
+  const form = await formTab(opening, /^https:\/\/jobs\.lever\.co\/globex\/globex-\d+\/apply$/);
+  const panel = form.locator('borderless-fill');
+  await panel.getByText('Nothing was sent.').waitFor();
+  const on = await form.evaluate(() => {
+    const named = (name: string) => [...document.getElementsByName(name)] as HTMLInputElement[];
+    return {
+      name: named('name')[0].value, email: named('email')[0].value, phone: named('phone')[0].value, place: named('location')[0].value,
+      right: named('cards[c1][field0]').map((b) => b.checked), why: named('cards[c1][field1]')[0].value, gender: named('eeo[gender]')[0].value,
+      resume: named('resume')[0].files?.[0]?.name ?? null, stored: named('resumeStorageId')[0].value, sentByButton: document.getElementById('sent')!.textContent,
+    };
+  });
+  // The form read the résumé and wrote a name of its own finding; yours was put in after it.
+  assert.deepEqual(on, { name: 'Jordan Sample', email: 'jordan@samplemail.org', phone: '+1 415 555 2671', place: '', right: [true, false], why: 'Its roles are open to the whole world.', gender: '',
+    resume: 'General.txt', stored: 'stored-1', sentByButton: '' });
+  assert.deepEqual(sent, ['POST jobs.lever.co/parseResume?name=General.txt']);
+  // Where you live is said to be yours to pick, with the reason.
+  await panel.getByText('Not filled · 1').waitFor();
+  await panel.getByText('The form takes a place only from its own list: pick it on the page').waitFor();
+  await until(async () => /The extension filled 6 boxes on the form; 1 not filled: Current location; 3 left for you; nothing was sent/.test(await row.locator('.qa-log').textContent() ?? ''), 'what the extension did, in the trail');
   clean(problems);
 });

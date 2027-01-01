@@ -6,7 +6,7 @@ For everyone who changes it, people and AI tools alike.
 
 Everything here is TypeScript now. **Do not add JavaScript**: no new `.js`, `.mjs`, `.cjs` or `.jsx` file, and no
 script written inside an HTML page. Node runs the `.ts` files as they are, and `scripts/build-web.ts` turns `web/` into
-what the browser gets. Imports name the `.ts` file. Types must really hold: no `@ts-nocheck`, and no `any` to quiet an error.
+what the browser gets (`scripts/build-extension.ts` does the same for the browser extension in `extension/`). Imports name the `.ts` file. Types must really hold: no `@ts-nocheck`, and no `any` to quiet an error.
 
 These files are still JavaScript, each for a reason. `scanner/test/typescript-only.test.ts` fails when the list grows.
 Take a file off it when its reason is gone.
