@@ -47,6 +47,13 @@ enum Seeker {
             .map { $0.replacingOccurrences(of: and, with: " and ").trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
             .filter { !$0.isEmpty }.map { canon[$0] ?? $0 }.filter { seen.insert($0).inserted }
     }
+    /// A text that is one country's name, as citizenOf writes it ("US" → "united states"), or nil.
+    static func oneCountry(_ text: String) -> String? {
+        var p = Profile()
+        p.citizenship = text
+        let at = citizenOf(p)
+        return at.count == 1 ? at[0] : nil
+    }
     /// Every name a posting may use for that country.
     static func countryNames(_ c: String) -> [String] { [c] + (short[c] ?? []) }
     static func isUSCitizen(_ p: Profile) -> Bool { citizenOf(p).contains("united states") }
@@ -58,7 +65,9 @@ enum Seeker {
     static func homeName(_ p: Profile) -> String? {
         let lives = p.livesIn.trimmingCharacters(in: .whitespaces)
         var names = citizenOf(p).map(countryLabel)
-        if !lives.isEmpty && !names.contains(lives) { names.append(lives) }
+        // "United States" and "US" are one country. Anything but one country's name stays as typed.
+        let here = oneCountry(lives).map(countryLabel) ?? lives
+        if !here.isEmpty && !names.contains(here) { names.append(here) }
         return names.isEmpty ? nil : names.count > 2 ? "your countries" : names.joined(separator: " & ")
     }
 

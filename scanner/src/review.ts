@@ -299,14 +299,14 @@ export function createReview(db: Pool, { discover, sync, note, edit, addRecord, 
     // Its own careers page is public and first-party; anything research returned is not kept.
     record.careers.careers_url = c.discovery?.careers_page?.url ?? null;
     record.research_review = { on, decision: 'approved' };
-    try {
-      const r = await addRecord(record, { ...c.discovery, name: c.name, checked_on: on });
-      await note('approve_employer', id, { reason: reason || null });
-      return { id, companyId: r.id, done: r.done };
-    } catch (err) {
-      await db.query(`UPDATE employer_candidates SET status = 'pending', decided_at = NULL, company_id = NULL WHERE id = $1`, [id]);
+    let r: Awaited<ReturnType<typeof addRecord>>;
+    try { r = await addRecord(record, { ...c.discovery, name: c.name, checked_on: on }); } catch (err) {
+      await db.query(`UPDATE employer_candidates SET status = 'pending', decided_at = NULL, company_id = NULL, reason = $2 WHERE id = $1`, [id, c.reason]);
       throw err;
     }
+    // On the list from here on: a failed log line does not take the approval back (#356).
+    await note('approve_employer', id, { reason: reason || null }).catch(log);
+    return { id, companyId: r.id, done: r.done };
   }
 
   async function reject(id: string, input: { reason?: unknown } = {}) {
@@ -632,7 +632,12 @@ export function createReview(db: Pool, { discover, sync, note, edit, addRecord, 
       if (input.culture) {
         try { const u = new URL(String(input.culture)); if (!/^https?:$/.test(u.protocol)) throw new Error(); url = u.href; } catch { throw new BadInput('Culture link must be a URL starting with https://'); }
       }
-      await edit(i.companyId!, { links: { culture: url } });
+      // Only this link: the owner's other corrections stay (#385).
+      await db.query(
+        `INSERT INTO company_edits (company_id, links) VALUES ($1, $2)
+         ON CONFLICT (company_id) DO UPDATE SET links = coalesce(company_edits.links, '{}'::jsonb) || EXCLUDED.links, updated_at = now()`,
+        [i.companyId, { culture: url }],
+      );
       await sync(db);
       await settle(key, i.kind, i.companyId, { resolution: 'corrected', note: url ? null : 'Link removed', signature: i.signature, previous: { culture: i.current?.culture ?? null } });
       await note('correct_culture', i.companyId, { culture: url });

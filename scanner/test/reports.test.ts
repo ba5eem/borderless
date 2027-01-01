@@ -299,6 +299,14 @@ test('roles from outside the database are reported by link; bad input is refused
   assert.equal(github.length, n + 1);
 });
 
+test('a company name with a "|" in it is not cut short (#385)', { skip }, async () => {
+  await db.query(`UPDATE companies SET name = 'Acme | Labs' WHERE id = 'acme'`);
+  try {
+    assert.equal((await call('POST', '/api/reports', { cookie: await signIn(), body: { id: postingId, reason: 'closed' } })).status, 201);
+    assert.match(github.at(-1)!.body.title, /Acme \| Labs$/);
+  } finally { await db.query(`UPDATE companies SET name = 'Acme' WHERE id = 'acme'`); }
+});
+
 test('when GitHub fails or no token is set, the app is told to fall back', { skip }, async () => {
   const cookie = await signIn();
   const down = await call('POST', '/api/reports', { cookie, body: { title: 'GitHub down', url: 'https://elsewhere.test/j/10', reason: 'closed' } });

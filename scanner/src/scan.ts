@@ -142,11 +142,27 @@ export async function applyBoardScan(client: Queryable, { boardId, jobs, day, ru
     if (nextEmpty < EMPTY_NIGHTS_BEFORE_CLOSING) {
       await client.query(
         `UPDATE boards SET last_scanned_at = now(), last_status = 'suspect_empty', last_error = null,
-           last_job_count = 0, consecutive_errors = 0, consecutive_empty = $2, last_empty_day = $3 WHERE id = $1`,
+           last_job_count = 0, consecutive_errors = 0, consecutive_empty = $2, last_empty_day = $3, suspect_drop_day = null WHERE id = $1`,
         [boardId, nextEmpty, day],
       );
       return { ...counts, status: 'suspect_empty' };
     }
+  }
+
+  // What disappeared is closed below. From a list cut short, only what has not been seen for a long time.
+  let gone = existing.filter((r) => !r.closed_on && !byId.has(r.external_id));
+  const oldest = new Date(Date.parse(day) - TRUNCATED_EXPIRE_DAYS * 86_400_000).toISOString().slice(0, 10);
+  if (truncated) gone = gone.filter((r) => r.last_seen < oldest);
+  const bigDrop = !truncated && byId.size > 0 && openBefore >= SUSPECT_DROP_MIN_OPEN && gone.length > openBefore / 2;
+  const suspectDrop = bigDrop && !(board?.suspect_drop_day && board.suspect_drop_day < day);
+  // Asked before anything is written: a list that may be partial changes nothing at all (#360).
+  if (suspectDrop) {
+    await client.query(
+      `UPDATE boards SET last_scanned_at = now(), last_status = 'suspect_drop', last_error = null, last_job_count = $2,
+         consecutive_errors = 0, consecutive_empty = 0, last_empty_day = null, suspect_drop_day = coalesce(suspect_drop_day, $3) WHERE id = $1`,
+      [boardId, byId.size, day],
+    );
+    return { ...counts, status: 'suspect_drop' };
   }
 
   const event = (postingId: string, kind: string, detail: Record<string, unknown> | null = null) => client.query(
@@ -231,26 +247,11 @@ export async function applyBoardScan(client: Queryable, { boardId, jobs, day, ru
     await client.query('UPDATE postings SET last_seen = $2 WHERE id = ANY($1::bigint[]) AND last_seen < $2', [unchanged, day]);
   }
 
-  // Close what disappeared. From a list cut short, only what has not been seen for a long time.
-  let gone = existing.filter((r) => !r.closed_on && !byId.has(r.external_id));
-  const oldest = new Date(Date.parse(day) - TRUNCATED_EXPIRE_DAYS * 86_400_000).toISOString().slice(0, 10);
-  if (truncated) gone = gone.filter((r) => r.last_seen < oldest);
-  const bigDrop = !truncated && byId.size > 0 && openBefore >= SUSPECT_DROP_MIN_OPEN && gone.length > openBefore / 2;
-  const suspectDrop = bigDrop && !(board?.suspect_drop_day && board.suspect_drop_day < day);
-  if (gone.length && !suspectDrop) {
+  if (gone.length) {
     await client.query('UPDATE postings SET closed_on = $2 WHERE id = ANY($1::bigint[])', [gone.map((r) => r.id), day]);
     for (const r of gone) await event(r.id, 'closed', truncated ? { truncated_read: true } : null);
     counts.closed = gone.length;
   }
-  if (suspectDrop) {
-    await client.query(
-      `UPDATE boards SET last_scanned_at = now(), last_status = 'suspect_drop', last_error = null, last_job_count = $2,
-         consecutive_errors = 0, consecutive_empty = 0, last_empty_day = null, suspect_drop_day = coalesce(suspect_drop_day, $3) WHERE id = $1`,
-      [boardId, byId.size, day],
-    );
-    return { ...counts, status: 'suspect_drop' };
-  }
-
   counts.status = truncated ? 'truncated' : 'ok';
   await client.query(
     `UPDATE boards SET last_scanned_at = now(), last_ok_at = now(), baselined_at = coalesce(baselined_at, now()), last_status = $2,
@@ -273,11 +274,14 @@ export async function recordRead(client: Queryable, boardId: number, runId: numb
   ).catch(() => {});
 }
 
-/** A failed read: last_scanned_at is the attempt; last_ok_at keeps the last good read. */
+/**
+ * A failed read: last_scanned_at is the attempt; last_ok_at keeps the last good read. A big drop seen
+ * before it is no longer confirmed by the next one: the two must follow each other (#360).
+ */
 export async function recordBoardError(client: Queryable, boardId: number, err: unknown): Promise<void> {
   await client.query(
     `UPDATE boards SET last_scanned_at = now(), last_status = 'error', last_error = $2,
-       consecutive_errors = consecutive_errors + 1 WHERE id = $1`,
+       consecutive_errors = consecutive_errors + 1, suspect_drop_day = null WHERE id = $1`,
     [boardId, String((err as Error | null)?.message ?? err).slice(0, 500)],
   );
 }
@@ -368,7 +372,7 @@ export async function scanFeed(pool: Queryable, { company_id: companyId, feed }:
     const { rowCount } = await pool.query(
       `INSERT INTO company_news (company_id, url, title, published_on, feed, first_seen) VALUES ($1, $2, $3, $4, $5, $6)
        ON CONFLICT (company_id, url) DO UPDATE SET title = EXCLUDED.title WHERE company_news.title IS DISTINCT FROM EXCLUDED.title`,
-      [companyId, i.url, i.title, i.published, feed, day],
+      [companyId, cleanText(i.url), cleanText(i.title), i.published, feed, day],
     );
     added += rowCount!;
   }
@@ -467,7 +471,10 @@ async function scanLocked(pool: Pool, { only, concurrency, log, startedBy }: Req
     stats.feeds = feeds.length;
     stats.news = 0;
     await runPool(feeds, concurrency, async (f) => {
-      try { const n = await scanFeed(pool, f, day); stats.news! += n; } catch { stats.feed_errors = (stats.feed_errors ?? 0) + 1; }
+      try { const n = await scanFeed(pool, f, day); stats.news! += n; } catch (err) {
+        stats.feed_errors = (stats.feed_errors ?? 0) + 1;
+        log(`  feed ${f.feed}: ${(err as Error).message}`);
+      }
     });
 
     stats.seconds = Math.round((Date.now() - started) / 1000);

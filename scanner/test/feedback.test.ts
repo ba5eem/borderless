@@ -83,6 +83,11 @@ test('pictures: kept, shown in the issue beside their pick, and gone again if Gi
   status = 500;
   await assert.rejects(r.feedback({}, input), Unavailable);
   assert.equal(rows.size, 2, 'the refused issue left no pictures behind');
+  // The second picture cannot be saved: the first goes too, and nothing is filed (#385).
+  let saved = 0; body = undefined;
+  const half = { query: async (sql: string, args: any) => { if (/^INSERT/.test(sql) && ++saved === 2) throw new Error('disk full'); return db.query(sql, args); } };
+  await assert.rejects(createReports(half as any, { token: 't', repo: 'o/r', fetchFn, log: () => {} }).feedback({}, input), /disk full/);
+  assert.deepEqual([rows.size, body], [2, undefined]);
 });
 
 test('a picture keeps what is around the pick, inside the window, whatever its size (#287)', () => {

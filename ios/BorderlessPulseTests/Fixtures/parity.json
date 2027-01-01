@@ -209,7 +209,7 @@
    "regions": [],
    "citizenship": "",
    "expect": "home",
-   "eligible": "no"
+   "eligible": "yes"
   },
   {
    "location": "Remote, Philippines",
@@ -290,6 +290,196 @@
    "citizenship": "",
    "expect": "unstated",
    "eligible": "maybe"
+  },
+  {
+   "location": "Remote, excluding US",
+   "workplace": "remote",
+   "limit": null,
+   "livesIn": "Philippines",
+   "regions": [],
+   "citizenship": "",
+   "expect": "worldwide",
+   "eligible": "yes"
+  },
+  {
+   "location": "Remote, excluding US",
+   "workplace": "remote",
+   "limit": null,
+   "livesIn": "United States",
+   "regions": [],
+   "citizenship": "",
+   "expect": "elsewhere",
+   "eligible": "no"
+  },
+  {
+   "location": "Remote (outside the US)",
+   "workplace": "remote",
+   "limit": null,
+   "livesIn": "",
+   "regions": [],
+   "citizenship": "France",
+   "expect": "worldwide",
+   "eligible": "yes"
+  },
+  {
+   "location": "Remote - US (Global team)",
+   "workplace": "remote",
+   "limit": "United States",
+   "livesIn": "Philippines",
+   "regions": [],
+   "citizenship": "",
+   "expect": "us",
+   "eligible": "no"
+  },
+  {
+   "location": "Global HQ: Austin",
+   "workplace": "remote",
+   "limit": "United States",
+   "livesIn": "Philippines",
+   "regions": [],
+   "citizenship": "",
+   "expect": "us",
+   "eligible": "no"
+  },
+  {
+   "location": "Anywhere in the US",
+   "workplace": "remote",
+   "limit": "United States",
+   "livesIn": "Philippines",
+   "regions": [],
+   "citizenship": "",
+   "expect": "us",
+   "eligible": "no"
+  },
+  {
+   "location": "Anywhere in EMEA",
+   "workplace": "remote",
+   "limit": "EMEA",
+   "livesIn": "Germany",
+   "regions": [],
+   "citizenship": "",
+   "expect": "home",
+   "eligible": "yes"
+  },
+  {
+   "location": "Anywhere in the world",
+   "workplace": "remote",
+   "limit": null,
+   "livesIn": "Philippines",
+   "regions": [],
+   "citizenship": "",
+   "expect": "worldwide",
+   "eligible": "yes"
+  },
+  {
+   "location": "Global / US",
+   "workplace": "remote",
+   "limit": null,
+   "livesIn": "Philippines",
+   "regions": [],
+   "citizenship": "",
+   "expect": "worldwide",
+   "eligible": "yes"
+  },
+  {
+   "location": "Global Remote",
+   "workplace": "remote",
+   "limit": null,
+   "livesIn": "Philippines",
+   "regions": [],
+   "citizenship": "",
+   "expect": "worldwide",
+   "eligible": "yes"
+  },
+  {
+   "location": "International",
+   "workplace": "remote",
+   "limit": null,
+   "livesIn": "Philippines",
+   "regions": [],
+   "citizenship": "",
+   "expect": "worldwide",
+   "eligible": "yes"
+  },
+  {
+   "location": "Europe, excluding UK",
+   "workplace": "remote",
+   "limit": "Europe",
+   "livesIn": "Germany",
+   "regions": [],
+   "citizenship": "",
+   "expect": "home",
+   "eligible": "yes"
+  },
+  {
+   "location": "Europe, excluding UK",
+   "workplace": "remote",
+   "limit": "Europe",
+   "livesIn": "",
+   "regions": [],
+   "citizenship": "UK",
+   "expect": "elsewhere",
+   "eligible": "no"
+  },
+  {
+   "location": "Remote - Americas",
+   "workplace": "remote",
+   "limit": "Americas",
+   "livesIn": "Philippines",
+   "regions": [],
+   "citizenship": "",
+   "expect": "us",
+   "eligible": "no"
+  },
+  {
+   "location": "Remote - Asia",
+   "workplace": "remote",
+   "limit": "India",
+   "livesIn": "Philippines",
+   "regions": [],
+   "citizenship": "",
+   "expect": "elsewhere",
+   "eligible": "yes"
+  },
+  {
+   "location": "Remote - Asia",
+   "workplace": "remote",
+   "limit": "India",
+   "livesIn": "India",
+   "regions": [],
+   "citizenship": "",
+   "expect": "home",
+   "eligible": "yes"
+  },
+  {
+   "location": "Remote - Africa",
+   "workplace": "remote",
+   "limit": "United States",
+   "livesIn": "",
+   "regions": [],
+   "citizenship": "US",
+   "expect": "elsewhere",
+   "eligible": "no"
+  },
+  {
+   "location": "Remote - Lyon",
+   "workplace": "remote",
+   "limit": "France",
+   "livesIn": "France",
+   "regions": [],
+   "citizenship": "",
+   "expect": "home",
+   "eligible": "no"
+  },
+  {
+   "location": "Remote - CET",
+   "workplace": "remote",
+   "limit": "European time zones",
+   "livesIn": "Germany",
+   "regions": [],
+   "citizenship": "",
+   "expect": "home",
+   "eligible": "no"
   },
   {
    "location": "",
