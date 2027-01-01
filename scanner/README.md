@@ -133,7 +133,7 @@ How the numbers are counted, so nothing is guessed:
 - **Departments** (Engineering, Product & design, Data, Support, Sales & marketing, Other) come from the job title, then the board's department name (`src/depts.ts`). Rough, for colouring charts only.
 
 Headers: a Content-Security-Policy lets the page load only its own files and connect only to this
-server and `api.anthropic.com`; no third-party scripts, styles or fonts (the two fonts are in
+server and the AI services a visitor can choose (`CONNECT` in `web/llm/providers.ts`); no third-party scripts, styles or fonts (the two fonts are in
 `web/fonts/`, SIL Open Font License).
 
 ### The vendored Claude SDK
@@ -148,7 +148,7 @@ Only the owner signs in; everything above stays public. Research (`web/research/
 
 | Variable | What it is |
 |---|---|
-| `ADMIN_EMAIL` | The owner's address. Not stored in the database. Without it, sign-in is off. |
+| `ADMIN_EMAIL` | The owner's address: only this one can sign in. The first sign-in also stores it in the table `users`, which sessions belong to. Without it, sign-in is off. |
 | `MAIL_FROM` | Sender, on a domain verified in Resend, e.g. `Borderless <login@cyclebyte.dev>` |
 | `RESEND_API_KEY` | A Resend key with sending access only |
 | `TRUST_PROXY=1` | When the reverse proxy runs on another machine or container, so the sign-in limits count each visitor and not the proxy. `deploy/docker/` sets it. Leave it out when visitors can reach the server directly |

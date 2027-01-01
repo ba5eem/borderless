@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Loops · Borderless</title>
-<meta name="description" content="What the two loops behind Borderless do: one finds job boards that moved, the other is designed to turn tickets into proven fixes. How they work, how they are kept in check and what they have done so far.">
+<meta name="description" content="What the three loops behind Borderless do: one finds job boards that moved, one checks who really hires worldwide, and one is planned to turn tickets into proven fixes. How they work, how they are kept in check and what they have done so far.">
 <link rel="canonical" href="https://borderless.cyclebyte.dev/loops">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Borderless">
 <meta property="og:title" content="Loops · Borderless">
-<meta property="og:description" content="What the two loops behind Borderless do: one finds job boards that moved, the other is designed to turn tickets into proven fixes. How they work, how they are kept in check and what they have done so far.">
+<meta property="og:description" content="What the three loops behind Borderless do: one finds job boards that moved, one checks who really hires worldwide, and one is planned to turn tickets into proven fixes. How they work, how they are kept in check and what they have done so far.">
 <meta property="og:url" content="https://borderless.cyclebyte.dev/loops">
 <meta property="og:image" content="https://borderless.cyclebyte.dev/og.png">
 <meta property="og:image:width" content="1200">
@@ -59,7 +59,7 @@
       <svg class="ring" viewBox="-215 -172 430 344" role="img" aria-labelledby="r1-t r1-d"><title id="r1-t">The job board loop</title><desc id="r1-d">Six steps in a circle: notice, gather, work, check, ask the owner, learn, and back to notice.</desc><circle class="track" r="112"/><path class="arrow" d="M-5-5 5 0-5 5" transform="translate(56.0 -97.0) rotate(30)"/><path class="arrow" d="M-5-5 5 0-5 5" transform="translate(112.0 0.0) rotate(90)"/><path class="arrow" d="M-5-5 5 0-5 5" transform="translate(56.0 97.0) rotate(150)"/><path class="arrow" d="M-5-5 5 0-5 5" transform="translate(-56.0 97.0) rotate(210)"/><path class="arrow" d="M-5-5 5 0-5 5" transform="translate(-112.0 0.0) rotate(270)"/><path class="arrow" d="M-5-5 5 0-5 5" transform="translate(-56.0 -97.0) rotate(330)"/><circle class="mover" r="6"/><g class="node n1" transform="translate(0.0 -112.0)"><circle r="19"/><text class="num" y="5">1</text></g><text class="lab" x="0.0" y="-141.0" text-anchor="middle">Notice</text><g class="node n2" transform="translate(97.0 -56.0)"><circle r="19"/><text class="num" y="5">2</text></g><text class="lab" x="124.0" y="-51.0" text-anchor="start">Gather</text><g class="node n3" transform="translate(97.0 56.0)"><circle r="19"/><text class="num" y="5">3</text></g><text class="lab" x="124.0" y="61.0" text-anchor="start">Work</text><g class="node n4" transform="translate(0.0 112.0)"><circle r="19"/><text class="num" y="5">4</text></g><text class="lab" x="0.0" y="154.0" text-anchor="middle">Check</text><g class="node you n5" transform="translate(-97.0 56.0)"><circle r="19"/><text class="num" y="5">5</text></g><text class="lab you" x="-124.0" y="61.0" text-anchor="end">Ask</text><g class="node n6" transform="translate(-97.0 -56.0)"><circle r="19"/><text class="num" y="5">6</text></g><text class="lab" x="-124.0" y="-51.0" text-anchor="end">Learn</text><text class="mid b" y="-10">Off switch</text><text class="mid" y="12">read before</text><text class="mid" y="30">every step</text></svg>
       <ol>
       <li><b>Notice.</b> Once a day, code reads the list of job boards that failed three times or more.</li>
-      <li><b>Gather.</b> Code tries the old board again. If it answers, or is only busy, the run ends there and costs nothing. If not, code reads the company’s own pages.</li>
+      <li><b>Gather.</b> Code tries the old board again. If it answers, or fails in any way other than “not found”, the run ends there and costs nothing. If not, code reads the company’s own pages.</li>
       <li><b>Work.</b> Claude reads all that, may look up a few more pages, and says: moved, not readable, gone, or unsure.</li>
       <li><b>Check.</b> Claude’s word is not enough. Code needs its own proof that the new board is this company’s, and a test that fails without the fix and passes with it.</li>
       <li class="you"><b>Ask.</b> The loop opens one draft for the owner. Only the owner can accept, change, reject or merge it.</li>
@@ -120,7 +120,7 @@
       <li><strong>Change the site.</strong> They can only propose. Merging and deploying stay with a person.</li>
       <li><strong>Keep going when told to stop.</strong> One GitHub issue is the off switch for all of them, and it can be closed from a phone. If the switch cannot be read, the loop is off.</li>
       <li><strong>Overspend.</strong> At most $3 a run and $30 a month for all loops together, on the owner’s own key.</li>
-      <li><strong>Take orders from a web page.</strong> Pages are read as information only, and the part that reads them holds no keys and cannot write anywhere.</li>
+      <li><strong>Take orders from a web page.</strong> Pages are read as information only. Claude can only ask for another page or job board and fill in a form: it is never given a key, a shell or files. The step it runs in uses the owner’s Claude key and cannot write to GitHub. The step that can write has no Claude key, and checks the proof again itself.</li>
     </ul>
   </section>
 </main>

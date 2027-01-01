@@ -1,7 +1,7 @@
 // Owner sign-in with an emailed code (PROJECT.md §15.5, milestone 6).
 //
-// Only the owner signs in. Their address is ADMIN_EMAIL in the server's config file, never in
-// the database. Every address gets the same reply, so the form does not reveal which one is
+// Only the owner signs in. Who that is, ADMIN_EMAIL in the server's config file says. The first sign-in
+// also writes the address into the table users, which the sessions belong to (#395). Every address gets the same reply, so the form does not reveal which one is
 // the owner's. Codes: 6 digits, 10 minutes, single use, five wrong tries cancel it. Asking again
 // sends the code that still works, at most once a minute and twice in all, so nobody who knows the
 // address can use up the owner's codes or replace them (#275). A correct code starts a 30-day session in an HttpOnly, Secure,
