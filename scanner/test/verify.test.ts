@@ -2,13 +2,18 @@
 // recorded cases, and what a merged check changes on the site. Nothing here reaches the network.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { investigation, proof, found, around, pageDate, speaksFor } from '../verify/evidence.ts';
 import { investigate, config, VERDICTS } from '../verify/agent.ts';
 import { queue, need, runCompany, runCase, judge, replay, readCase, caseFiles, evalState, fingerprint, left } from '../verify/run.ts';
-import { recheck, withEntries, body } from '../verify/hand.ts';
+import { recheck, withEntries, body, outputs } from '../verify/hand.ts';
 import { modeOf } from '../loop/switch.ts';
 import { answer } from '../loop/keep.ts';
-import { summary } from '../loop/log.ts';
+import { summary, parseLog } from '../loop/log.ts';
 import { withVerification, withOwnerCheck, readVerifications, readSeed } from '../src/catalog.ts';
 import type { Page } from '../verify/evidence.ts';
 import type { RunRow } from '../loop/log.ts';
@@ -163,4 +168,24 @@ test('the log: one draft holds several checks, and the summary counts them', () 
   const rows = answer([r({ id: 'v1' }), r({ id: 'v2', company: 'b' })], { what: 'accepted', id: 'pr:5' });
   assert.deepEqual(rows.map((x) => x.owner), ['accepted', 'accepted']);
   assert.match(summary(rows), /\*\*2 checks\*\* on 2 companies/);
+});
+
+test('a draft with some of the checks: the ones that did not hold are not left as ready in the log (#392)', () => {
+  const rows = ['v1', 'v2', 'v3'].map((id) => ({ id, kind: 'verify', at: '2026-12-31', company: id, result: 'ready', usd: 0 }) as RunRow);
+  const out = Object.fromEntries(outputs(rows, [{ company, row: rows[1] }]).map((l) => l.split(/=(.*)/s)));
+  assert.deepEqual([out.ids, out.dropped, out.branch, out.title], ['v2', 'v1 v3', 'verify/v2', 'Where Acme hires, checked on their own pages']);
+  // As the last step of verify.yml writes it.
+  assert.match(fs.readFileSync(new URL('../../.github/workflows/verify.yml', import.meta.url), 'utf8'), /--pr "\$ids" "\$number" --stopped "\$dropped" "not proposed/);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bl-verify-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'r.json'), JSON.stringify(rows));
+    const keep = (ids: string, dropped: string) => {
+      fs.rmSync(path.join(dir, 'runs.jsonl'), { force: true });
+      const r = spawnSync(process.execPath, [fileURLToPath(new URL('../loop/keep.ts', import.meta.url)), 'add', dir, path.join(dir, 'r.json'), '--pr', ids, '7', '--stopped', dropped, 'not proposed: x'], { encoding: 'utf8' });
+      assert.equal(r.status, 0, r.stderr);
+      return parseLog(fs.readFileSync(path.join(dir, 'runs.jsonl'), 'utf8')).map((x) => `${x.result} ${x.pr}`);
+    };
+    assert.deepEqual(keep(out.ids, out.dropped), ['not proposed null', 'draft 7', 'not proposed null']);
+    assert.deepEqual(keep('v1 v2 v3', ''), ['draft 7', 'draft 7', 'draft 7'], 'none dropped');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

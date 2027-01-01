@@ -13,6 +13,7 @@ import { investigation, live, proof } from './evidence.ts';
 import { investigate, MODEL } from './agent.ts';
 import { config, fingerprint, parseLog, spentIn, evalState, uncovered, confirmed, caseFiles, readCase } from './log.ts';
 import { readSwitch } from './switch.ts';
+import { isGone } from './fix.ts';
 import type { AskOptions, Outcome } from './agent.ts';
 import type { Failure, Source } from './evidence.ts';
 import type { BoardCase, EvalRow, NewRow, Recording, RunRow } from './log.ts';
@@ -48,8 +49,6 @@ export function due(list: FailingBoard[], rows: RunRow[], { overrides = {}, mode
   });
 }
 
-const isTemporary = (err: StatusError) => !err.status || err.status === 429 || err.status >= 500;
-
 /** One board, start to finish. Returns its log row; `recorded` is what the pull request's test replays. */
 export async function runBoard(f: BoardRef & { company: string }, { company, cap, allowed, trigger, mode, source = live, client, read = fetchJobs }: AskOptions & { company: SeedCompany; trigger: string; mode: Mode; source?: Source; read?: (platform: string, token: string, opts?: ReadOptions) => Promise<{ total: number }> }): Promise<NewRow> {
   const t0 = Date.now();
@@ -61,7 +60,8 @@ export async function runBoard(f: BoardRef & { company: string }, { company, cap
     return end({ verdict: 'recovered', reason: `The board answers again, with ${jobs.total} roles.` });
   } catch (err) { error = err as StatusError; }
   row.error = String(error.message).slice(0, 200);
-  if (isTemporary(error)) return end({ verdict: 'temporary', reason: 'The job system is refusing or failing for now; the address is not wrong. Nothing to correct.' });
+  // fix.ts corrects only a board that is gone, so nothing else is worth asking Claude about (#392).
+  if (!isGone(error)) return end({ verdict: 'temporary', reason: 'The job system is refusing or failing, which does not show that the address is wrong. Nothing to correct.' });
 
   const inv = investigation(company, source, { maxLookups: config.maxLookups });
   const r = await investigate(inv, { board: f, error: row.error, cap, allowed, ...(client ? { client } : {}) });
@@ -150,7 +150,8 @@ async function main() {
   if (mode === 'pr' && !e.ok) { console.log(`Diagnosis only: ${e.passed} of ${e.total} eval cases pass on this version.`); mode = 'diagnose'; }
   if (mode === 'pr' && open.length) { console.log(`Diagnosis only: corrections without an eval case: ${open.map((r) => r.id).join(', ')}`); mode = 'diagnose'; }
   if (mode === 'pr' && o['open-pr'] === 'yes') { console.log('Diagnosis only: a draft of the loop\'s is still waiting for the owner.'); mode = 'diagnose'; }
-  if (trigger === 'schedule' && !e.ok) return console.log('The schedule waits until every eval case passes.');
+  // What a look finds while a draft waits could not be proposed, and would be paid for again afterwards (#392).
+  if (trigger === 'schedule' && (!e.ok || o['open-pr'] === 'yes')) return console.log('The schedule waits: every eval case has to pass, and no draft may be open.');
 
   // A move the owner accepted goes first, and needs no Claude. The other job checks the acceptance in the log itself.
   const yes = mode === 'pr' ? confirmed(log, readOverrides())[0] : null;

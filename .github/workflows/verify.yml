@@ -116,7 +116,7 @@ jobs:
           [ -n "$ready" ] || { echo "Nothing to propose."; exit 0; }
           stopped() { git checkout -q -f main; scanner/loop/log.sh write add "$RUNNER_TEMP/results.json" --stopped "$ready" "$1"; echo "$1"; exit 0; }
           (cd scanner && node verify/hand.ts "$RUNNER_TEMP/results.json" "$RUNNER_TEMP/body.md") > "$RUNNER_TEMP/hand.txt" || stopped "not proposed: the second reading failed"
-          ids=$(sed -n 's/^ids=//p' "$RUNNER_TEMP/hand.txt"); branch=$(sed -n 's/^branch=//p' "$RUNNER_TEMP/hand.txt"); title=$(sed -n 's/^title=//p' "$RUNNER_TEMP/hand.txt")
+          ids=$(sed -n 's/^ids=//p' "$RUNNER_TEMP/hand.txt"); branch=$(sed -n 's/^branch=//p' "$RUNNER_TEMP/hand.txt"); title=$(sed -n 's/^title=//p' "$RUNNER_TEMP/hand.txt"); dropped=$(sed -n 's/^dropped=//p' "$RUNNER_TEMP/hand.txt")
           [ -n "$branch" ] || stopped "not proposed: no quote was found again"
           (cd scanner && npm test) || stopped "not proposed: the scanner suite failed"
           [ "$(cd scanner && node loop/switch.ts verify)" = pr ] || stopped "not proposed: the switch was turned down"
@@ -126,7 +126,7 @@ jobs:
           git push -q origin "$branch"
           number=$(gh api "repos/$GITHUB_REPOSITORY/pulls" -f title="$title" -f head="$branch" -f base=main -F draft=true -F body=@"$RUNNER_TEMP/body.md" --jq .number)
           git checkout -q main
-          scanner/loop/log.sh write add "$RUNNER_TEMP/results.json" --pr "$ids" "$number"
+          scanner/loop/log.sh write add "$RUNNER_TEMP/results.json" --pr "$ids" "$number" --stopped "$dropped" "not proposed: the quote was not found again"
 
   answer:
     name: Note the owner's answer
