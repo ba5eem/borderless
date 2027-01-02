@@ -16,6 +16,7 @@ import { toast } from '../toast.ts';
 import { aiName, activeProvider, sentTo } from '../llm/providers.ts';
 import { titleMatcher } from '../query.ts';
 import { redact } from '../redact.ts';
+import { noteAsk } from '../search/metrics.ts';
 import { eventsOf, localDay, milestones, outcomeText } from '../tracker.ts';
 import { matchSkills } from '../workspace.ts';
 import { answer, hello, topicOf, TOPICS } from './answers.ts';
@@ -313,12 +314,14 @@ export function createChat(ctx: ChatContext) {
       m = claude;
       const row = key === HOME ? null : rowOf(key), f = row && factsOf(row), p = postings.get(key);
       ctl.signal.throwIfAborted();
+      const began = performance.now();
       const r = await askJob(await claude.makeClient(apiKey), {
         question, src: ctx.src, signal: ctl.signal, before: (talks.get(key)?.msgs ?? []).slice(0, -1).filter((x) => x.k !== 'consent'),
         job: row && f ? { id: row.job.id ?? null, title: f.title, company: f.co, companyId: row.job.company ?? null, location: p?.location ?? row.job.location ?? null, posting: p?.text ?? '', known: f.reasons.filter((x) => x.key !== 'fit').map((x) => `${x.label}: ${x.text}`) } : null,
         onStep: (s) => { paid = s.usd; mine.step = s.tool === 'get_resume' ? 'Reading your résumé…' : s.tool === 'read_postings' ? 'Reading postings…' : s.tool ? 'Looking…' : 'Thinking…'; if (key === U.at) drawWait(); },
       });
       paid = r.usd;
+      void noteAsk({ ms: performance.now() - began, ...r.tokens, usd: r.usd, tools: r.tools });
       out = [{ t: r.text, b: r.blocks, usd: r.usd, ...(r.cv ? { cv: true } : {}), ...(r.keep && row ? { keep: question } : {}), ...(!row && r.roles.length ? { roles: r.roles } : {}) }];
     } catch (err) {
       paid = (err as PaidError | undefined)?.usd ?? paid;

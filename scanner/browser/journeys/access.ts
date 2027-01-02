@@ -168,8 +168,9 @@ journey('accessibility: the main views and the plain pages pass the automatic ch
   await splitter.focus();
   await page.keyboard.press('ArrowLeft');
   assert.ok(Number(await splitter.getAttribute('aria-valuenow')) > width, 'the splitter says how far it is');
-  for (const p of ['about', 'features', 'quality', 'security', 'privacy', 'terms', 'visualize', 'typescript', 'wiring', 'backend']) {
+  for (const p of ['about', 'features', 'quality', 'security', 'privacy', 'terms', 'visualize', 'typescript', 'wiring', 'backend', 'ai-infrastructure']) {
     await page.goto(`${fx.base}/${p}`);
+    await page.evaluate(() => { for (const d of document.querySelectorAll('details')) d.open = true; });
     await accessible(page, p);
   }
   const phone = (await app({ width: 390, height: 844, kv: RETURNING })).page;

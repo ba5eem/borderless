@@ -187,6 +187,72 @@ journey('closest to you first: off until asked, ranked here, with why; similar t
   clean(problems);
 });
 
+journey('Describe it: a search in your own words, in this browser only, and it goes on from there (#588)', async () => {
+  const { page, problems } = await app({ kv: RETURNING });
+  const got: string[] = [], sent: string[] = [];
+  page.on('request', (r) => { if (/semantic\/model|api\/meaning/.test(r.url())) got.push(r.url()); if (r.method() !== 'GET' || /support|philippines|cebu/i.test(r.url())) sent.push(r.url()); });
+  await page.locator('button.area', { hasText: 'Opportunities' }).click();
+  await page.getByRole('button', { name: 'Describe it' }).click();
+  const box = page.getByLabel('Describe the work you want'), ask = async (q: string) => { await box.fill(q); await box.press('Enter'); };
+  await ask('customer support I can do from Cebu as a US citizen');
+  await page.getByText('Download it to search for').waitFor();
+  assert.deepEqual(got, [], 'nothing downloaded before it is asked for');
+  await page.getByRole('button', { name: 'Download and search' }).click();
+  const hits = page.locator('.ds-hit'), chips = page.getByRole('group', { name: 'What was understood' });
+  await hits.first().waitFor();
+  assert.equal(got.length, 3, 'the model in two files, and the list');
+  // Every support role here is for the United States only: their own country, where they do not live. Said, not hidden or promised.
+  assert.doesNotMatch(await hits.first().innerText(), /Support Specialist/);
+  await page.getByText(/are limited to a country you are a citizen of; such a role may still ask you to live there/).waitFor();
+  await page.getByRole('button', { name: 'Search them too' }).click();
+  await until(async () => /Customer Support Specialist/.test(await hits.first().innerText()), 'the support roles');
+  for (const t of await hits.allInnerTexts()) assert.doesNotMatch(t, /Remote - Germany|Remote - EMEA/, 'nothing closed to someone in the Philippines');
+  assert.match(await chips.innerText(), /customer support[\s\S]*Possible from the Philippines[\s\S]*Citizen: US/i);
+  await accessible(page, 'Describe it');
+  if (shots) await page.screenshot({ path: path.join(shots, 'describe.png') });
+
+  // A change keeps the rest, a new kind of work too, and a condition comes off with a click.
+  await ask('only worldwide');
+  await until(async () => /Open worldwide/.test(await chips.innerText()) && /support/i.test(await chips.innerText()), 'the same work, worldwide');
+  await ask('what about data analysis?');
+  await until(async () => /Data Analyst/.test(await hits.first().innerText()), 'the new work');
+  assert.match(await chips.innerText(), /Open worldwide/);
+  // What cannot be known is said, and nonsense gets no confident answer.
+  await ask('customer support paying over $90k');
+  await page.getByText(/does not say pay/).waitFor();
+  await ask('underwater basket weaving');
+  await page.getByText(/Nothing here is clearly about that/).waitFor();
+  await page.locator('.ds-perf summary').click();
+  await page.getByRole('rowheader', { name: 'Whole search' }).waitFor();
+  await page.getByRole('button', { name: 'Start over' }).click();
+  await until(async () => (await hits.count()) === 0, 'nothing left of the search');
+  // It is still on after a reload, and the words that were typed are nowhere.
+  await page.reload();
+  await page.locator('button.area', { hasText: 'Opportunities' }).click();
+  await page.getByRole('button', { name: 'Describe it' }).click();
+  await ask('technical writer');
+  await until(async () => /Technical Writer/.test(await hits.first().innerText()), 'searching again');
+  const kept = await page.evaluate(async () => { const store = await import('/store.js'); return JSON.stringify(await store.get('kv', 'searchPerf')); });
+  assert.ok(kept.includes('"total"') && !/support|writer|weaving/i.test(kept), 'times only');
+  await page.getByRole('button', { name: 'Turn off' }).click();
+  await page.getByRole('button', { name: 'Download and turn on' }).waitFor();
+  assert.deepEqual(sent, [], 'nothing that was typed is sent');
+  clean(problems);
+});
+
+journey('Describe it on a phone, and when the list cannot be loaded (#588)', async () => {
+  const { page, problems } = await app({ width: 390, height: 844, kv: { ...RETURNING, aiSearch: { on: true } } });
+  await page.route('**/api/meaning', (r) => r.fulfill({ status: 500, body: 'no' }));
+  await page.locator('.tabbar [data-area=opportunities]').click();
+  await page.getByRole('button', { name: 'Describe it' }).click();
+  const box = page.getByLabel('Describe the work you want');
+  await box.fill('technical writer');
+  await box.press('Enter');
+  await until(async () => /Technical Writer/.test(await page.locator('.ds-hit').first().innerText()), 'titles are still searched');
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'nothing wider than the screen');
+  clean(problems, { errors: [/500/] });
+});
+
 journey('roles read from the careers page of an employer you hid are not in Matches either (#362)', async () => {
   const { page, problems } = await app({ kv: { ...RETURNING, profile: { where: { mode: 'anywhere' } } } });
   await page.route('**/api/pulse', async (route) => {

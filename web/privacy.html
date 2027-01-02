@@ -33,6 +33,7 @@
     <a href="/loops">Loops</a>
     <a href="/typescript">TypeScript</a>
     <a href="/wiring">Wiring</a>
+    <a href="/ai-infrastructure">AI</a>
     <a href="/about">About</a>
     <a href="/security">Security</a>
     <a href="/privacy" aria-current="page">Privacy</a>
@@ -86,6 +87,7 @@
     <tr><th>AI results (optional)</th><td>Worldwide checks, fit scores and your newest 60 interview preps, kept so you don’t pay for the same thing twice, plus a monthly spend counter. Questions to ✦ Ask are gone when you close or reload the page.</td></tr>
     <tr><th>Employers you hid, and limits</th><td>Which employers you left out, and how often one lets you apply, as you entered it.</td></tr>
     <tr><th>Closest to you first</th><td>Only whether it is on. The comparing happens in your browser, with a small model served from this site, and is worked out anew each time.</td></tr>
+    <tr><th>Describe it (job search)</th><td>Whether it is on, and how long the last 200 searches and the last 200 questions to your AI took, with their kind, size and cost. Never the words. What you type is searched for in your browser, with a model and a list served from this site that are the same for everyone, and is gone when you close the page. The times are not in your backup.</td></tr>
     <tr><th>More job boards (optional)</th><td>What the search found, your search settings and spending limit, a record of each run (when, how many roles, cost) and which roles you have seen. While a search runs by itself, a time in localStorage keeps a second tab from running it too.</td></tr>
     <tr><th>Last visit, New jobs mark and tour seen</th><td>Used to show what’s new since you last came, and not to offer the first-visit setup again once you have used the app.</td></tr>
   </table>
@@ -110,7 +112,7 @@
   <p>If you add your own key, your browser sends job postings and the profile you wrote <strong>directly to the service you picked</strong> to check where each role can be done from and how well it fits you. The request is made under your own account there, so that service’s privacy policy applies to it: <a href="https://www.anthropic.com/legal/privacy">Anthropic</a>, <a href="https://openai.com/policies/privacy-policy">OpenAI</a>, <a href="https://policies.google.com/privacy">Google</a> or <a href="https://openrouter.ai/privacy">OpenRouter</a>. With Ollama nothing leaves your computer. Your résumé or letter text, or a PDF you ask it to read, is sent only when you press Customize résumé, Interview prep or another ✦ button that says so. The Borderless server never sees your key, your profile, your documents or the results. If you press <strong>✦ Summary</strong> on a company’s news article, the article’s address goes to Anthropic, whose web fetch tool reads the article from the publisher’s site.</p>
 
   <p><strong>✦ Read with AI</strong>, under Career, sends the lines of one résumé or of your LinkedIn text, without the name on top and the lines with contact details, after showing you how many lines go where and for about how much. The AI only points at lines; your browser checks each quote against your text and does the counting.</p>
-  <p><strong>✦ Interview prep</strong> sends the résumé, the posting and public facts about the company. <strong>✦ Ask</strong> sends your question and what it looked up. It may look at your preferences, watchlist, applications or saved roles when the question is about them, and each answer says which it read. Your notes are never included.</p>
+  <p><strong>✦ Interview prep</strong> sends the résumé, the posting and public facts about the company. <strong>✦ Ask</strong> sends your question and what it looked up. It may look at your preferences, watchlist, applications or saved roles when the question is about them, and each answer says which it read. Your notes are never included. When Describe it is on, it may also search the open roles for you, in your browser. Lines in a posting that were written for an AI are taken out before your AI reads it.</p>
   <p><strong>Chat</strong> answers its set questions in your browser. Only what you type yourself goes to the AI service you chose, and before the first question it says so and waits for your yes. Your question goes with the job’s posting and up to 14 earlier messages of that conversation. Your résumé, preferences or applications are read only when the question is about them, and the answer says when your résumé was.</p>
 
   <p><strong>A project to show them</strong>, in a company’s panel, is planned in your browser. Only if you press <strong>✦ Plan one</strong> does your browser send the posting, the company’s stack and news titles, and your profile to the AI service you chose. The plan is gone when you close or reload the page.</p>
@@ -149,6 +151,7 @@
   <a href="/loops">Loops</a>
   <a href="/typescript">TypeScript</a>
   <a href="/wiring">Wiring</a>
+  <a href="/ai-infrastructure">AI Infrastructure</a>
   <a href="/changelog">Changelog</a>
   <a href="/about">About</a>
   <a href="/security">Security</a>

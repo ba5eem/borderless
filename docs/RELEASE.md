@@ -12,7 +12,7 @@ Install: [README.md, Run it yourself](../README.md#run-it-yourself) (local or Do
 
 - [ ] `cd scanner && DATABASE_URL=postgres://… npm test` passes, with a Postgres so the database tests run too.
 - [ ] `npm run typecheck`, `npm run lint` and `npm run build:web` pass in `scanner/`.
-- [ ] With a local server on a scanned database, `/`, `/ats-scanner`, `/disc`, `/features`, `/wiring`, `/backend`, `/loops`, `/quality`, `/visualize`, `/typescript`, `/changelog`, `/about`, `/security`, `/privacy` and `/terms` load with no console
+- [ ] With a local server on a scanned database, `/`, `/ats-scanner`, `/disc`, `/features`, `/ai-infrastructure`, `/wiring`, `/backend`, `/loops`, `/quality`, `/visualize`, `/typescript`, `/changelog`, `/about`, `/security`, `/privacy` and `/terms` load with no console
       errors or Content-Security-Policy violations, at desktop width and at phone width (390 px). An address that
       does not exist shows the 404 page (`web/404.html`, `web/lost.ts`), and its globe finds the island.
 
@@ -39,6 +39,8 @@ Install: [README.md, Run it yourself](../README.md#run-it-yourself) (local or Do
 - [ ] **Quality page.** `node scripts/quality.ts` counts the GitHub issues again and rewrites the numbers on `/quality` and `/security`; the test counts on it, `/features` and `/about` are typed by hand.
 - [ ] **Security page.** `/security` (`web/security.html`) is true: what protects what, and above all what is not covered. A new limit goes there.
 - [ ] **Evals.** `npm run eval -- --check` in `scanner/`: a prompt that changed has been run again ([EVALS.md](EVALS.md)).
+- [ ] **AI Infrastructure page.** `/ai-infrastructure` (`web/ai-infrastructure.html`) says what the AI parts do now. Numbers with `data-n` are checked by `search-page.test.ts`; the others
+      (the count of postings that speak to an AI, the experiments) are dated or told as history. A change to the search or to `web/untrusted.ts` is described there too ([AI-SEARCH.md](AI-SEARCH.md)).
 - [ ] **Features page.** `web/features.html` lists what this release adds, and its dated numbers (companies, role types,
       themes, games) match README.md.
 

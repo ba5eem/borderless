@@ -31,11 +31,15 @@ export function createEmbedder({ dim, words }: WordList, bytes: ArrayBuffer) {
     return out;
   }
   const tokens = (text: string) => split(text).flatMap(pieces).filter((t) => t !== UNK);
-  /** → Float32Array of length 1, or null when the text has no word it knows. */
-  function embed(text: string): Vector | null {
+  /**
+   * → Float32Array of length 1, or null when the text has no word it knows. `damp`: a piece said n times counts 1 + ln n
+   * times, for long texts (#588): nobody gets a posting found by saying a word two hundred times (#591).
+   */
+  function embed(text: string, damp = false): Vector | null {
     const v = new Float32Array(dim), ts = tokens(text);
     if (!ts.length) return null;
-    for (const t of ts) { const s = scale[t]!, o = t * dim; for (let i = 0; i < dim; i++) v[i]! += rows[o + i]! * s; }
+    const add = (t: number, times: number) => { const s = scale[t]! * times, o = t * dim; for (let i = 0; i < dim; i++) v[i]! += rows[o + i]! * s; };
+    if (damp) { const n = new Map<number, number>(); for (const t of ts) n.set(t, (n.get(t) ?? 0) + 1); for (const [t, k] of n) add(t, 1 + Math.log(k)); } else for (const t of ts) add(t, 1);
     return unit(v);
   }
   return { dim, tokens, embed };

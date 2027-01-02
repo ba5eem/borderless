@@ -46,6 +46,7 @@ Borderless starts from the other end. It begins with **companies** that have a p
 | **⚡ Quick apply** | On every role, without saving it first. Three steps: the résumé, with its ATS score for this posting its DISC reading and what the posting’s words ask more of, and one click to have AI build one for the role; what the form asks (read from Greenhouse and Lever today), with your name, email and links put in from your own résumé and every value marked with where it came from; then the employer's page, with the steps shown before the form opens until you turn them off. One button always says what is next. What it does not know it asks you, and a question about your right to work is never answered for you. Its tab in Applications lists the roles you started, prepares saved ones all at once, and lets you remove any. You submit it yourself: no hiring system takes an application from outside without the employer's own key. An optional **browser extension** (Chrome, Edge, Brave) puts an approved application into a Greenhouse or Lever form for you in your own browser, reads every box back and says what it could not fill; it never presses Send. [How, and what was looked into](docs/QUICK-APPLY.md) |
 | **What works** | In Applications: the lines of the résumés you sent, with the interviews and rejections that followed, for all jobs or one kind. An interview counts at once; rejections count against a line only after 8 answers for the same kind of job. Customize résumé uses it to choose between lines that fit equally well. Counted in your browser. |
 | **Interview prep** | **✦ Interview prep** on an application: what to say, what they may probe, what to ask and what to review, from the posting and the résumé you sent. Each point quotes your résumé and code checks the quote. [How](docs/INTERVIEW-PREP.md) |
+| **Describe it** | In Opportunities: search in your own words, with level, place, passport and what to leave out. It runs in your browser, no key, and says why each role is there. [How](docs/AI-SEARCH.md) |
 | **Closest to you first** | Orders Matches by meaning as well as by words, with a small model that runs in your browser: no key, no cost. A search in Opportunities also lists similar titles. [How it was measured](docs/SEMANTIC-SEARCH.md) |
 | **Chat** | The simple way to use Borderless, chosen on the first visit or with the **Chat** button. Every job is a conversation: ask what the work is, where it can be done from, what it pays or whether you fit, then keep it, pass, or apply. The set questions need no key; with your own AI key you can ask anything about a posting. What you keep and send shows in both ways. [How](docs/CHAT.md) |
 | **Ask Borderless** | **✦ Ask** answers questions about companies, roles and your own search, with your own AI key. It can only look things up, and links only to what it found. [How](docs/COPILOT.md) |
@@ -252,7 +253,7 @@ Set `DATABASE_URL` to a Postgres where the user can create databases to also run
 | [`docs/VERIFY-LOOP.md`](docs/VERIFY-LOOP.md) | The loop that checks where companies really hire (built, switched off) |
 | [`docs/EVALS.md`](docs/EVALS.md) | Known answers for the AI prompts, and how to run them |
 | [`docs/MCP.md`](docs/MCP.md) · [`mcp/`](mcp/README.md) | The MCP server, and a wrapper for apps that start a command |
-| [`docs/AI-PROVIDERS.md`](docs/AI-PROVIDERS.md) · [`COPILOT`](docs/COPILOT.md) · [`CHAT`](docs/CHAT.md) · [`BABY-MODE`](docs/BABY-MODE.md) · [`INTERVIEW-PREP`](docs/INTERVIEW-PREP.md) · [`SEMANTIC-SEARCH`](docs/SEMANTIC-SEARCH.md) | How the AI parts and the on-device search work |
+| [`docs/AI-PROVIDERS.md`](docs/AI-PROVIDERS.md) · [`COPILOT`](docs/COPILOT.md) · [`CHAT`](docs/CHAT.md) · [`BABY-MODE`](docs/BABY-MODE.md) · [`INTERVIEW-PREP`](docs/INTERVIEW-PREP.md) · [`SEMANTIC-SEARCH`](docs/SEMANTIC-SEARCH.md) · [`AI-SEARCH`](docs/AI-SEARCH.md) | How the AI parts and the on-device search work |
 | [`PROJECT.md`](PROJECT.md) | Requirements, architecture and milestones |
 
 ## API
@@ -265,6 +266,7 @@ Everything is public and read-only. The main endpoints:
 | `GET /api/companies/:id` | One company's boards, open and recently closed roles, roles read off its careers page, recent news, and 30 days of activity |
 | `GET /api/postings` | Postings, filterable by company, date and state, paged |
 | `GET /api/open` | Every open posting in a compact form, with what it asks of you |
+| `GET /api/meaning` | What each open posting is about, as numbers in a binary file, for the search in the browser |
 | `GET /api/demand` | Which skills open roles name most, by kind of role |
 | `POST /mcp` | The same data as MCP tools ([`docs/MCP.md`](docs/MCP.md)) |
 | `GET /health` | Scan health: the last full scan, open postings and active boards, with HTTP 503 when the last scan failed or finished more than `HEALTH_STALE_HOURS` (default 3) hours ago, or when no backup ended well for 26 hours or no weekly re-check for 8 days |

@@ -22,6 +22,7 @@ import { jobBoardsPath, companyLinksPath, readSeed, syncAll, addedCompanies, rea
 import { DamagedLists } from './sync.ts';
 import { runScan } from './scan.ts';
 import { refreshFacts } from './facts.ts';
+import { refreshMeanings } from './meaning.ts';
 import { createAdmin } from './admin.ts';
 import { enrichSite, headquarters } from './enrich.ts';
 import { itemAt, one } from './sure.ts';
@@ -168,10 +169,12 @@ const migrate = () => withDb(async (db) => {
   console.log(applied.length ? `Applied ${applied.join(', ')}` : 'Database is up to date');
   await reread(db);
 });
-/** After a change to the rules in web/facts.ts or web/skillwords.ts, reads stored postings again. */
+/** After a change to the rules in web/facts.ts, web/skillwords.ts or web/search/meaning.ts, reads stored postings again. */
 async function reread(db: Pool) {
   const n = await refreshFacts(db);
   if (n) console.log(`Read the facts of ${n} postings again`);
+  const m = await refreshMeanings(db);
+  if (m) console.log(`Read what ${m} postings are about`);
 }
 
 /** Whether the lists were loaded. */

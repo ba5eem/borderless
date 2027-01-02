@@ -13,6 +13,7 @@ import type { ArgSchema, CompanyQuery, QueryCompany, QueryRole, RoleQuery } from
 import { jobFacts, salaryText } from './facts.ts';
 import { fitExcerpt } from './filters.ts';
 import { sure } from './sure.ts';
+import { asData, TAKEN_OUT, withoutOrders } from './untrusted.ts';
 import type { CompanyDetail, Day, JobRecord, Mine, PostingText, SomeProfile, TrackerData } from './types.ts';
 
 export const MAX_TURNS = 5, MAX_RESULT = 14_000;
@@ -22,7 +23,7 @@ const limited = (schema: ArgSchema): ArgSchema => ({ ...schema, properties: { ..
 export const CONTEXT = { preferences: 'your preferences', watchlist: 'your watchlist', applications: 'your applications', saved: 'your saved roles' };
 
 export type ContextPart = keyof typeof CONTEXT;
-export type ToolName = 'query_companies' | 'get_company_detail' | 'search_open_roles' | 'get_user_context' | 'read_postings' | 'get_resume';
+export type ToolName = 'query_companies' | 'get_company_detail' | 'search_open_roles' | 'find_roles' | 'get_user_context' | 'read_postings' | 'get_resume';
 type Tool = AiTool & { name: ToolName; input_schema: ArgSchema };
 export const TOOLS: Tool[] = [
   { name: 'query_companies', description: 'Find companies on this page by worldwide-hiring evidence, US citizens abroad, remote model, stack, startup, hiring now or kind of open role. Returns ids.', input_schema: limited(COMPANY_ARGS) },
@@ -30,6 +31,13 @@ export const TOOLS: Tool[] = [
   { name: 'search_open_roles', description: 'Search open roles by title words, category, company, scope (worldwide unless you say otherwise) and how recently they appeared.', input_schema: limited(ROLE_ARGS) },
   { name: 'get_user_context', description: 'Read what this person keeps in their browser. Ask only for the parts the question needs; they are told which parts you read.', input_schema: { type: 'object', properties: { include: { type: 'array', items: { type: 'string', enum: Object.keys(CONTEXT) }, minItems: 1, maxItems: 4 } }, required: ['include'], additionalProperties: false } },
 ];
+/**
+ * Search by meaning (#588), for ✦ Ask and Chat. Only while it is turned on in Opportunities: it needs a download, which a
+ * question must not start.
+ */
+export const FIND: Tool = { name: 'find_roles', description: 'Search open roles by what the work is, in a sentence, when title words would miss them: "explaining software to programmers", "senior data work open worldwide, not crypto". Understands level, years, where the person lives, citizenship, how new, and what to leave out. Says which of these it understood. Closest first.', input_schema: limited({ type: 'object', properties: { query: { type: 'string', maxLength: 300, description: 'The work and the conditions, in plain English.' } }, required: ['query'], additionalProperties: false }) };
+/** The tools to offer over this data. */
+export const toolsFor = (src: LookupSource, tools: Tool[]): Tool[] => (src.search?.ready() ? [...tools.slice(0, 3), FIND, ...tools.slice(3)] : tools);
 export const MAX_READ = 6;
 /** What Chat (#418) can look up besides: the words of postings, and your résumé. */
 export const CHAT_TOOLS: Tool[] = [...TOOLS,
@@ -57,6 +65,8 @@ export interface LookupSource {
   /** For Chat only. */
   postings?(ids: number[]): Promise<PostingText[]>;
   resume?(): Promise<{ name: string; text: string } | null>;
+  /** The search by meaning (search/client.ts), when the person has turned it on. */
+  search?: { ready(): boolean; find(query: string, limit: number): Promise<{ ids: number[]; understood: string[]; not_checked: string | null; close: boolean }> };
 }
 /** What was really looked up, id to name. */
 export interface Known { company: Map<string, string>; role: Map<string, string> }
@@ -99,6 +109,13 @@ export function createLookups(src: LookupSource) {
       list.forEach(seeRole);
       return { as_of: src.asOf, total: all.length, roles: list };
     },
+    async find_roles({ query, limit = 10 }: { query: string; limit?: number }) {
+      if (!src.search?.ready()) return { error: 'The search by meaning is not turned on. Use search_open_roles.' };
+      const r = await src.search.find(query, limit), at = new Map(src.roles().map((x) => [x.id, x]));
+      const list = r.ids.flatMap((id) => { const x = at.get(id); return x ? [roleCard(x, nameOf)] : []; });
+      list.forEach(seeRole);
+      return { as_of: src.asOf, understood: r.understood, not_checked: r.not_checked, ...(r.close ? {} : { note: 'Nothing is clearly about this. These are only the nearest.' }), roles: list };
+    },
     get_user_context({ include }: { include: ContextPart[] }) {
       const { profile = {}, tracker = {}, mine = {} } = src.user(), out: Record<string, unknown> = {};
       const jobs = Object.values(tracker.jobs ?? {}), when = (d: string | null | undefined) => (!d || d === 'unknown' ? null : isDay(d) ? d : localDay(d));
@@ -113,13 +130,16 @@ export function createLookups(src: LookupSource) {
       return out;
     },
     async read_postings({ role_ids: ids }: { role_ids: number[] }) {
-      const list = await src.postings?.(ids) ?? [], each = Math.floor((MAX_RESULT - 1500) / Math.max(1, list.length));
+      // Only roles on the page's list, or looked up before. An id goes to the Borderless server, so a posting that talked the
+      // AI round could otherwise have it write something about you in made-up ids (#591).
+      const open = new Set<number | null>(src.roles().map((r) => r.id)), real = ids.filter((id) => open.has(id) || known.role.has(String(id)));
+      const list = real.length ? await src.postings?.(real) ?? [] : [], each = Math.floor((MAX_RESULT - 1500) / Math.max(1, list.length));
       return {
         as_of: src.asOf,
         postings: list.map((p) => {
           seeRole({ id: p.id, title: p.title, companies: (p.companies ?? []).map((id) => ({ id, name: nameOf(id) })) });
           const f = jobFacts(p);
-          return { id: p.id, title: p.title, companies: (p.companies ?? []).map(nameOf), location: p.location, pay: f.salary ? salaryText(f.salary) : null, years_asked: f.years, seniority: f.seniority, text: fitExcerpt(p.description, Math.max(700, each - 400)) };
+          return { id: p.id, title: p.title, companies: (p.companies ?? []).map(nameOf), location: p.location, pay: f.salary ? salaryText(f.salary) : null, years_asked: f.years, seniority: f.seniority, text: fitExcerpt(withoutOrders(p.description, TAKEN_OUT), Math.max(700, each - 400)) };
         }),
         not_found: ids.filter((id) => !list.some((p) => p.id === id)),
       };
@@ -133,16 +153,14 @@ export function createLookups(src: LookupSource) {
     known, seeCompany, seeRole,
     /** → { text, error } for a tool_result: checked, cut to size, marked as data. */
     async call(name: string, input: unknown): Promise<{ text: string; error: boolean }> {
-      const t = CHAT_TOOLS.find((x) => x.name === name);
+      const t = name === FIND.name ? FIND : CHAT_TOOLS.find((x) => x.name === name);
       if (!t) return { text: `There is no tool called ${name}.`, error: true };
       const bad = input === null ? ['the arguments were not JSON'] : badArgs(t.input_schema, input ?? {});
       if (bad.length) return { text: `Wrong arguments: ${bad.slice(0, 4).join('; ')}`, error: true };
       let out: { error?: unknown };
       try { out = await (run[name as ToolName] as (a: unknown) => unknown)(input ?? {}) as { error?: unknown }; } catch (err) { return { text: `That could not be looked up: ${(err as Error).message}`, error: true }; }
       // A closing tag inside the data must not end the data.
-      let json = JSON.stringify(out).replace(/</g, '\\u003c');
-      if (json.length > MAX_RESULT) json = json.slice(0, MAX_RESULT) + '… [cut here: ask for less]';
-      return { text: `<data>${json}</data>`, error: !!out.error };
+      return { text: asData(out, MAX_RESULT), error: !!out.error };
     },
   };
 }
@@ -160,7 +178,7 @@ export interface AskOptions {
   tools?: Tool[];
 }
 /** resume: your résumé was read for it. */
-export interface Answer { text: string; usd: number; history: AiTurn[]; read: ContextPart[]; tools: number; resume: boolean }
+export interface Answer { text: string; usd: number; history: AiTurn[]; read: ContextPart[]; tools: number; resume: boolean; tokens: { in: number; out: number } }
 /**
  * One question. history: the conversation so far in API form; it is only ever added to, and on an
  * error it is left as it was. onStep({ usd, tool?, input? }) as things happen.
@@ -170,6 +188,7 @@ export async function ask(client: AiClient, { question, history = [], lookups, w
   const messages: AiTurn[] = [...history, { role: 'user', content: where ? `(I am looking at: ${where})\n${question}` : question }];
   const read = new Set<ContextPart>();
   let usd = 0, used = 0, resume = false;
+  const tokens = { in: 0, out: 0 };
   for (let turn = 1; turn <= MAX_TURNS; turn++) {
     let res: AiMessage;
     try {
@@ -180,6 +199,8 @@ export async function ask(client: AiClient, { question, history = [], lookups, w
       }, signal ? { signal } : undefined);
     } catch (err) { (err as PaidError).usd = usd + ((err as PaidError).usd ?? 0); throw err; }
     usd += cost(res.model, res.usage);
+    tokens.in += (res.usage?.input_tokens ?? 0) + (res.usage?.cache_read_input_tokens ?? 0) + (res.usage?.cache_creation_input_tokens ?? 0);
+    tokens.out += res.usage?.output_tokens ?? 0;
     onStep({ usd });
     if (res.stop_reason === 'refusal') throw Object.assign(new Refused('It declined to answer that.'), { usd });
     const calls = res.stop_reason === 'tool_use' ? res.content.filter((b) => b.type === 'tool_use') : [];
@@ -189,7 +210,7 @@ export async function ask(client: AiClient, { question, history = [], lookups, w
     if (!calls.length) {
       const text = res.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n').trim();
       if (!text) throw Object.assign(new Error('It gave no answer. Try asking in another way.'), { usd });
-      return { text: res.stop_reason === 'max_tokens' ? `${text} … (cut short)` : text, usd, history: messages, read: [...read], tools: used, resume };
+      return { text: res.stop_reason === 'max_tokens' ? `${text} … (cut short)` : text, usd, history: messages, read: [...read], tools: used, resume, tokens };
     }
     const results: AiBlock[] = [];
     for (const c of calls) {

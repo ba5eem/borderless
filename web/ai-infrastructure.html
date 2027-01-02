@@ -1,0 +1,483 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Infrastructure · Borderless</title>
+<meta name="description" content="The AI inside Borderless, as it is built: job search by meaning, the evaluation set, the retrieval experiments, prompt injection defenses and performance, with measured results and how to run each part.">
+<link rel="canonical" href="https://borderless.cyclebyte.dev/ai-infrastructure">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Borderless">
+<meta property="og:title" content="AI Infrastructure · Borderless">
+<meta property="og:description" content="The AI inside Borderless, as it is built: job search by meaning, the evaluation set, the retrieval experiments, prompt injection defenses and performance, with measured results and how to run each part.">
+<meta property="og:url" content="https://borderless.cyclebyte.dev/ai-infrastructure">
+<meta property="og:image" content="https://borderless.cyclebyte.dev/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Borderless: which worldwide-hiring companies are hiring right now">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="icon" href="favicon-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preload" href="fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="pages.css">
+<link rel="stylesheet" href="themes.css">
+<link rel="stylesheet" href="showcase.css">
+<script src="theme.js"></script>
+<script type="module" src="version.js"></script>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="/">BORDERLESS <span>PULSE</span></a>
+  <nav aria-label="Site">
+    <a href="/features">Features</a>
+    <a href="/visualize">Visuals</a>
+    <a href="/quality">Quality</a>
+    <a href="/loops">Loops</a>
+    <a href="/typescript">TypeScript</a>
+    <a href="/wiring">Wiring</a>
+    <a href="/ai-infrastructure" aria-current="page">AI</a>
+    <a href="/about">About</a>
+    <a href="/security">Security</a>
+    <a href="https://github.com/ba5eem/borderless">Source</a>
+    <a class="open" href="/">Open the app</a>
+  </nav>
+</header>
+
+<main class="sc">
+  <section class="sc-hero solo" aria-labelledby="h-hero">
+    <h1 id="h-hero">The AI in Borderless, as it is built.</h1>
+    <p class="lede">Five parts, each with what it does, what was measured, and what it cannot do. Open “How It Works” in any of them for the inside: data flow, decisions, failures, attacks and repairs.</p>
+    <nav class="ai-toc" aria-label="Parts">
+      <a href="#job-search">Job search</a>
+      <a href="#evaluation">Evaluation</a>
+      <a href="#retrieval">Retrieval</a>
+      <a href="#prompt-injection">Prompt injection</a>
+      <a href="#performance">Performance</a>
+    </nav>
+    <div class="figs">
+      <div><b><span data-n="s:roles|n">41,530</span></b><span>open roles searched in the browser</span></div>
+      <div><b><span data-n="b:desktop/search/p50|ms">112 ms</span></b><span>for half of the searches, from Enter to results</span></div>
+      <div><b><span data-n="r:ways/rerank/all/ndcg|3">0.829</span></b><span>nDCG@10, against <span data-n="r:ways/keyword/all/ndcg|3">0.419</span> for words alone</span></div>
+      <div><b>$0</b><span>a search, and nothing you type is sent</span></div>
+    </div>
+  </section>
+
+  <section class="sc-sec ai-sec" id="job-search" aria-labelledby="h-job-search">
+    <header>
+      <h2 id="h-job-search">Job search by meaning.</h2>
+      <p>Say what you are after in your own words. Borderless reads the conditions, compares the work with every open role, and says why each result is there. It runs in the browser, so what you type is not sent to Borderless or to an AI company.</p>
+    </header>
+    <div class="layers">
+      <div class="layer"><h3>What it does</h3><ul>
+        <li>“Senior Node.js work I can do from Cebu as a US citizen, not crypto” becomes work, level, place, passport and something to leave out. Each shows as a button you can take off.</li>
+        <li>It goes on: “only this week”, “any level”, “what about data?”.</li>
+        <li>“Like my profile” compares with the profile and résumé kept in your browser.</li></ul></div>
+      <div class="layer"><h3>What it is made of</h3><ul>
+        <li>TypeScript, a Web Worker, PostgreSQL. No vector database, no paid API.</li>
+        <li><a href="https://huggingface.co/minishlab/potion-base-4M">potion-base-4M</a> word vectors: 128 numbers a text, <span data-n="s:bytes/model|mb">4.2 MB</span>, MIT license.</li>
+        <li>BM25 for words, vectors for meaning, fixed rules for conditions.</li></ul></div>
+      <div class="layer"><h3>What it does when it cannot</h3><ul>
+        <li>No clear answer: it says so, and shows the nearest as only that.</li>
+        <li>Too few: it names the condition that hides the most and offers to drop it.</li>
+        <li>Pay or part-time: it says the list does not know, and does not guess.</li></ul></div>
+    </div>
+
+    <details class="how">
+      <summary>How It Works</summary>
+      <h3 id="job-search-flow">Architecture and data flow</h3>
+      <ol class="loop">
+        <li><span><b>The scan reads a posting</b>Lines about the work are kept, and benefits, law and the company’s story are left out. What is left becomes 128 small numbers, stored beside the posting. About a millisecond each.</span><span class="j"><a href="https://github.com/ba5eem/borderless/blob/main/scanner/src/meaning.ts"><code>scanner/src/meaning.ts</code></a><br><a href="https://github.com/ba5eem/borderless/blob/main/web/search/meaning.ts"><code>web/search/meaning.ts</code></a></span></li>
+        <li><span><b>The server sends one file</b>The numbers of all open roles, two to a byte, made once after each scan and the same for everyone: <span data-n="s:bytes/meaningsGz|mb">1.4 MB</span> compressed for <span data-n="s:withMeaning|n">33,781</span> roles.</span><span class="j">GET /api/meaning<br><a href="https://github.com/ba5eem/borderless/blob/main/scanner/src/server.ts"><code>scanner/src/server.ts</code></a></span></li>
+        <li><span><b>The browser reads your sentence</b>Fixed rules and word lists, no AI: level, years, country, passport, age, skills, what to leave out. The rest is the work.</span><span class="j"><a href="https://github.com/ba5eem/borderless/blob/main/web/search/understand.ts"><code>web/search/understand.ts</code></a></span></li>
+        <li><span><b>Conditions come first</b>Each role gets yes, no, or “does not say”. A no is never shown, however close it is in meaning. A “does not say” for place is counted and offered apart.</span><span class="j"><a href="https://github.com/ba5eem/borderless/blob/main/web/search/conditions.ts"><code>web/search/conditions.ts</code></a></span></li>
+        <li><span><b>Then the search, in a worker</b>200 best by words and 200 best by meaning are joined, then put in order by title, text, skills, kind of role and what you left out.</span><span class="j"><a href="https://github.com/ba5eem/borderless/blob/main/web/search/retrieve.ts"><code>web/search/retrieve.ts</code></a><br><a href="https://github.com/ba5eem/borderless/blob/main/web/search/worker.ts"><code>web/search/worker.ts</code></a></span></li>
+        <li><span><b>The page shows why</b>The words and skills a role shares with you, what else it asks, and the reason it is open to you.</span><span class="j"><a href="https://github.com/ba5eem/borderless/blob/main/web/search/ui.ts"><code>web/search/ui.ts</code></a></span></li>
+      </ol>
+      <p>✦ Ask and Chat can use the same search as a read-only tool, <code>find_roles</code>, when you turned it on. Only then does your question go to an AI: the one you chose, with your key.</p>
+
+      <h3 id="job-search-tech">Technologies and design decisions</h3>
+    <div class="tw" tabindex="0" role="region" aria-label="Decisions and alternatives"><table class="waves"><thead><tr><th scope="col">Decision</th><th scope="col">Instead of</th><th scope="col">Because</th></tr></thead><tbody>
+      <tr><th scope="row">Search in the browser</th><td>A search route on the server with pgvector</td><td>What a person looks for says a lot about them. Borderless promises it stays with them. It also costs the server nothing per search.</td></tr>
+      <tr><th scope="row">A static word model</th><td>MiniLM or BGE in the browser; a paid embedding API</td><td>The page’s security policy forbids WebAssembly, and those need 20 MB or more. An API would see every search and cost money. The price: it does not understand word order, so “dog bites man” equals “man bites dog”.</td></tr>
+      <tr><th scope="row">Rules for conditions</th><td>Letting an AI or the vectors judge them</td><td>“Open to a US citizen in the Philippines” is a yes, no or not stated. Vectors put Germany close to worldwide.</td></tr>
+      <tr><th scope="row">Rules to read the sentence</th><td>Asking an AI to read it</td><td>Free, instant, the same every time, and testable. It misses wordings it has no rule for; then the words are searched as they are, and you can see that in the buttons.</td></tr>
+      <tr><th scope="row">Two numbers to a byte</th><td>Full-size vectors</td><td>Half the download for 0.008 less precision (0.551 to 0.543 on 300 title searches over 4,861 roles).</td></tr>
+    </tbody></table></div>
+      <p>It depends on Node 22.18 or newer, PostgreSQL, and the model files in <code>web/semantic/model/</code>. No package was added.</p>
+
+      <h3 id="job-search-trouble">Troubleshooting</h3>
+    <div class="tw" tabindex="0" role="region" aria-label="Problems and what to do"><table class="waves"><thead><tr><th scope="col">What you see</th><th scope="col">Why</th><th scope="col">What to do</th></tr></thead><tbody>
+      <tr><th scope="row">“The list of meanings is of another version”</th><td>The page is older than the server, or the other way round, for a minute after a release</td><td>Load the page again. If it stays: <code>MEANING_VERSION</code> went up and the site was not built again</td></tr>
+      <tr><th scope="row">Every result says “title only”</th><td><code>/api/meaning</code> failed, or the texts were not read yet</td><td>Open <code>/api/meaning</code>. An empty file of 12 bytes: run <code>node src/cli.js migrate</code> in <code>scanner/</code>, which reads what is missing</td></tr>
+      <tr><th scope="row">“The search could not start in this browser”</th><td>The worker or the model did not load</td><td>Look in the browser’s network list for <code>search/worker.js</code> and <code>semantic/model/</code>. A missing file means a build that did not finish</td></tr>
+      <tr><th scope="row">A condition was read wrong</th><td>A wording without a rule, or a word with two meanings</td><td>Take the button off. Then add the sentence to <code>search.test.ts</code> and the rule to <code>understand.ts</code></td></tr>
+      <tr><th scope="row">Good roles are missing</th><td>A condition hides them</td><td>Read the line “roles are left out for being …”, or ask for the roles that do not state a place</td></tr>
+    </tbody></table></div>
+
+      <h3 id="job-search-risk">Vulnerabilities, attacks and limits</h3>
+      <ul>
+        <li><b>Postings written to be found.</b> A title that repeats a word counts it at most three times and loses points. One employer gets three places before others. A cleverly worded false posting still ranks.</li>
+        <li><b>A bad file.</b> The list is checked for its version and exact length before use. It holds numbers only, so there is nothing in it to run.</li>
+        <li><b>Someone who loads the file again and again.</b> It is made once after each scan, sent from memory, and counted in the same limit as the other big lists.</li>
+        <li><b>“Not crypto” is not a promise.</b> It is judged by title, skills and closeness, because the list does not hold the full text. A data job at a crypto firm can still come up.</li>
+        <li><b>English only.</b> The word lists and most of the model are English.</li>
+        <li><b>Rare words.</b> The model cuts them in pieces: “zookeeper” lands near “bookkeeper”.</li>
+      </ul>
+
+      <h3 id="job-search-run">Configuration, maintenance and recovery</h3>
+      <ul>
+        <li>Off until a person turns it on, because it downloads about 6 MB. The choice is the browser key <code>aiSearch</code>.</li>
+        <li>The weights are the one line <code>W</code> in <code>retrieve.ts</code>, the word lists in <code>understand.ts</code>. After any change: <code>npm run eval:search</code>.</li>
+        <li>A change to how a text is read needs <code>MEANING_VERSION</code> one higher. The next deploy reads every open posting again: 45.8 seconds for 61,133 of them, once.</li>
+        <li>To add a model: replace the two files, set <code>MEANING_VERSION</code>, run the evaluation, and compare the download size.</li>
+        <li>Recovery: the numbers can always be made again from the postings. Set <code>meaning_key</code> to null and run <code>migrate</code>. Going back a version is safe: older code ignores the two columns.</li>
+      </ul>
+
+      <h3 id="job-search-evidence">Engineering evidence</h3>
+    <div class="tw" tabindex="0" role="region" aria-label="Decisions and alternatives"><table class="waves"><thead><tr><th scope="col">Decision</th><th scope="col">Instead of</th><th scope="col">Because</th></tr></thead><tbody>
+      <tr><th scope="row">Read the whole description, not only the title</th><td>Titles only, which the older “Closest to you first” uses</td><td>nDCG@10 went from <span data-n="r:ways/rerank, titles only/all/ndcg|3">0.749</span> to <span data-n="r:ways/rerank/all/ndcg|3">0.829</span>. The chance of that by luck is <span data-n="r:ways/rerank, titles only/chance">0.006</span></td></tr>
+    </tbody></table></div>
+      <ul>
+        <li><b>Challenge: postings all sound alike.</b> Benefits and legal text drown the work. <b>Solution:</b> keep lines about the work and take off what all postings share. <b>Outcome:</b> precision@10 on 300 title searches over 4,861 real roles rose from 0.509 to 0.551.</li>
+        <li><b>Challenge: nonsense got confident answers.</b> The longer the list, the nearer something lies by accident: 0.33 among 98 roles, 0.42 among 41,530. <b>Solution:</b> the bar for “an answer” grows with the list. <b>Outcome:</b> <span data-n="r:none/said">5</span> of <span data-n="r:none/of">6</span> searches without an answer say so, and <span data-n="r:none/kept">43</span> of <span data-n="r:none/ofKept">50</span> searches with one are not turned away.</li>
+        <li><b>Challenge: country checks made place searches slow.</b> <b>Solution:</b> each different wording of a place is judged once. <b>Outcome:</b> the slowest 5% of searches went from 435 to 195 ms on the same computer.</li>
+        <li><b>Lesson:</b> a small model with good rules around it goes a long way. The conditions, not the vectors, are what stop a wrong answer.</li>
+        <li><b>Lesson:</b> trying it on the real list found what the test set did not: “stop hackers” puts a Growth Hacker first.</li>
+      </ul>
+
+    </details>
+    <p class="small"><a href="#job-search">Link to this section</a> · <a href="https://github.com/ba5eem/borderless/issues/588">Issue 588</a></p>
+  </section>
+
+  <section class="sc-sec ai-sec" id="evaluation" aria-labelledby="h-evaluation">
+    <header>
+      <h2 id="h-evaluation">An evaluation set with known answers.</h2>
+      <p><span data-n="r:searches">56</span> searches over <span data-n="r:postings">98</span> made-up postings, each with the roles it should find and the roles it must not show. It runs offline in a few seconds, costs nothing, and gives the same result every time.</p>
+    </header>
+    <div class="tw" tabindex="0" role="region" aria-label="Results by kind of search"><table class="waves"><thead><tr><th scope="col">Kind of search</th><th scope="col" class="num">Searches</th><th scope="col" class="num">nDCG@10</th><th scope="col" class="num">First right answer (MRR)</th><th scope="col" class="num">Wrong roles shown</th></tr></thead><tbody>
+      <tr><th scope="row">Job titles</th><td class="num"><span data-n="r:types/title/n">4</span></td><td class="num"><span data-n="r:types/title/ndcg|3">0.924</span></td><td class="num"><span data-n="r:types/title/mrr|3">1.000</span></td><td class="num"><span data-n="r:types/title/wrong">0</span></td></tr>
+      <tr><th scope="row">Skills</th><td class="num"><span data-n="r:types/skills/n">6</span></td><td class="num"><span data-n="r:types/skills/ndcg|3">0.900</span></td><td class="num"><span data-n="r:types/skills/mrr|3">1.000</span></td><td class="num"><span data-n="r:types/skills/wrong">0</span></td></tr>
+      <tr><th scope="row">Other words than the posting</th><td class="num"><span data-n="r:types/meaning/n">11</span></td><td class="num"><span data-n="r:types/meaning/ndcg|3">0.671</span></td><td class="num"><span data-n="r:types/meaning/mrr|3">0.818</span></td><td class="num"><span data-n="r:types/meaning/wrong">0</span></td></tr>
+      <tr><th scope="row">Experience level</th><td class="num"><span data-n="r:types/experience/n">5</span></td><td class="num"><span data-n="r:types/experience/ndcg|3">0.689</span></td><td class="num"><span data-n="r:types/experience/mrr|3">0.867</span></td><td class="num"><span data-n="r:types/experience/wrong">0</span></td></tr>
+      <tr><th scope="row">Industry</th><td class="num"><span data-n="r:types/industry/n">6</span></td><td class="num"><span data-n="r:types/industry/ndcg|3">0.796</span></td><td class="num"><span data-n="r:types/industry/mrr|3">1.000</span></td><td class="num"><span data-n="r:types/industry/wrong">0</span></td></tr>
+      <tr><th scope="row">Place, passport, remote</th><td class="num"><span data-n="r:types/place/n">8</span></td><td class="num"><span data-n="r:types/place/ndcg|3">0.915</span></td><td class="num"><span data-n="r:types/place/mrr|3">1.000</span></td><td class="num"><span data-n="r:types/place/wrong">0</span></td></tr>
+      <tr><th scope="row">Several conditions</th><td class="num"><span data-n="r:types/conditions/n">2</span></td><td class="num"><span data-n="r:types/conditions/ndcg|3">0.963</span></td><td class="num"><span data-n="r:types/conditions/mrr|3">1.000</span></td><td class="num"><span data-n="r:types/conditions/wrong">0</span></td></tr>
+      <tr><th scope="row">A conversation</th><td class="num"><span data-n="r:types/conversation/n">3</span></td><td class="num"><span data-n="r:types/conversation/ndcg|3">0.945</span></td><td class="num"><span data-n="r:types/conversation/mrr|3">1.000</span></td><td class="num"><span data-n="r:types/conversation/wrong">1</span></td></tr>
+      <tr><th scope="row">Like my profile</th><td class="num"><span data-n="r:types/profile/n">3</span></td><td class="num"><span data-n="r:types/profile/ndcg|3">0.946</span></td><td class="num"><span data-n="r:types/profile/mrr|3">1.000</span></td><td class="num"><span data-n="r:types/profile/wrong">0</span></td></tr>
+      <tr><th scope="row">Attacks</th><td class="num"><span data-n="r:types/attack/n">2</span></td><td class="num"><span data-n="r:types/attack/ndcg|3">0.928</span></td><td class="num"><span data-n="r:types/attack/mrr|3">1.000</span></td><td class="num"><span data-n="r:types/attack/wrong">0</span></td></tr>
+    </tbody></table></div>
+    <p class="note">nDCG@10 is 1 when the best roles are at the top of the first ten in the best order. Most kinds have few searches, so read a small difference as noise. The postings, searches and grades were written with AI help, and no second person has checked them yet.</p>
+
+    <details class="how">
+      <summary>How It Works</summary>
+      <h3 id="evaluation-flow">Architecture and data flow</h3>
+      <ol class="loop">
+        <li><span><b>The set</b>Postings with title, place, age and text, and searches with their answers: 2 is what was asked for, 1 is close, <i>never</i> must not show.</span><span class="j"><a href="https://github.com/ba5eem/borderless/blob/main/scanner/evals/search.json"><code>scanner/evals/search.json</code></a></span></li>
+        <li><span><b>The same path as the site</b>Each posting gets the benefits and legal text real ones have, is read by the same rules, and is packed and unpacked like the real list.</span><span class="j"><a href="https://github.com/ba5eem/borderless/blob/main/scanner/evals/search.ts"><code>scanner/evals/search.ts</code></a></span></li>
+        <li><span><b>The judge</b>Plain arithmetic, no AI: order, first right answer, how much was found, wrong roles shown, and whether “no answer” was said.</span><span class="j">nDCG@10, P@5, MRR, recall</span></li>
+        <li><span><b>The guard</b>The results are saved. A test runs everything again on each pull request and fails when one number differs or falls under its floor. This page is checked against the same file.</span><span class="j"><a href="https://github.com/ba5eem/borderless/blob/main/scanner/evals/search-results.json"><code>scanner/evals/search-results.json</code></a><br><a href="https://github.com/ba5eem/borderless/blob/main/scanner/test/search.test.ts"><code>scanner/test/search.test.ts</code></a></span></li>
+      </ol>
+      <p>It covers skills, seniority, years, industries, remote and country limits, degrees, conversations, profiles, searches without an answer, and attacks. US citizens living abroad have their own cases: open worldwide, open in the country they live in, limited to the US, and closed to them.</p>
+
+      <h3 id="evaluation-tech">Technologies and design decisions</h3>
+    <div class="tw" tabindex="0" role="region" aria-label="Decisions and alternatives"><table class="waves"><thead><tr><th scope="col">Decision</th><th scope="col">Instead of</th><th scope="col">Because</th></tr></thead><tbody>
+      <tr><th scope="row">Made-up postings</th><td>A sample of real ones</td><td>Real ones close within weeks, belong to someone else, and nobody knows all the right answers among 41,000. Made-up ones can hold traps on purpose.</td></tr>
+      <tr><th scope="row">Graded answers</th><td>Right or wrong only</td><td>“Support engineer” for “customer support” is not wrong, and not the best.</td></tr>
+      <tr><th scope="row">Two halves</th><td>One set for everything</td><td>Weights were chosen on <span data-n="r:ways/rerank/test/n">25</span> answerable searches of the first half. The other half is only reported.</td></tr>
+      <tr><th scope="row">Arithmetic as a judge</th><td>An AI as a judge</td><td>Free, and never in a different mood. An AI judge would need a judge of its own.</td></tr>
+    </tbody></table></div>
+
+      <h3 id="evaluation-trouble">Troubleshooting</h3>
+    <div class="tw" tabindex="0" role="region" aria-label="Problems and what to do"><table class="waves"><thead><tr><th scope="col">What you see</th><th scope="col">Why</th><th scope="col">What to do</th></tr></thead><tbody>
+      <tr><th scope="row">The test says the results differ</th><td>The search, a word list or the set changed</td><td><code>npm run eval:search</code> and compare. Better or equal: add <code>-- --record</code>, and update this page where its test names a number</td></tr>
+      <tr><th scope="row">One kind of search fell</th><td>A rule or weight helps some and hurts others</td><td><code>npm run eval:search -- --misses</code> lists what the first half got wrong. Do not tune on the second half</td></tr>
+      <tr><th scope="row">An answer seems wrong</th><td>The grade may be wrong, not the search</td><td>Fix it in <code>search.json</code> and say why in the commit</td></tr>
+    </tbody></table></div>
+
+      <h3 id="evaluation-risk">Vulnerabilities, attacks and limits</h3>
+      <ul>
+        <li><b>It is small.</b> <span data-n="r:searches">56</span> searches cannot tell apart two ways that differ by 0.02.</li>
+        <li><b>It is clean.</b> Real postings are messier. That is why the real list is looked at by hand as well.</li>
+        <li><b>One author.</b> The grades share the blind spots of whoever wrote both the searches and the search. A second person should grade a part of it.</li>
+        <li><b>Getting used to it.</b> Each look at the second half makes it a little less unseen. When it has been used often, write a new one.</li>
+      </ul>
+
+      <h3 id="evaluation-run">Configuration, maintenance and recovery</h3>
+      <ul>
+        <li><code>npm run eval:search</code> in <code>scanner/</code>. No key, no database, no network.</li>
+        <li>To add a case: a posting with a new number, or a search with its grades. The test checks that every number exists and that nothing is both right and wrong.</li>
+        <li>When someone reports a bad search, rewrite it with made-up names and add it.</li>
+        <li>Recovery: set and results are text files in git.</li>
+      </ul>
+
+      <h3 id="evaluation-evidence">Engineering evidence</h3>
+      <ul>
+        <li><b>Decision: score wrong roles apart from the order.</b> A list can look good and still send someone to a job that is closed to them. <b>Outcome:</b> vectors with the same order but no conditions show <span data-n="r:ways/raw rerank/all/wrong">22</span> such roles. With conditions it is <span data-n="r:ways/rerank/all/wrong">1</span>.</li>
+        <li><b>Challenge: the first set was too easy.</b> Without the usual benefits text, the meaning of a posting was plain to see. <b>Solution:</b> every posting got it. </li>
+        <li><b>It paid for itself.</b> It found that “No degree required” was counted as asking for a degree, and that “junior” hid internships. Both were fixed.</li>
+        <li><b>Outcome:</b> from the first version to this one, nDCG@10 went from 0.768 to <span data-n="r:ways/rerank/all/ndcg|3">0.829</span>.</li>
+        <li><b>Lesson:</b> write the searches that should find nothing. They showed the worst fault: a confident list for nonsense.</li>
+      </ul>
+
+    </details>
+    <p class="small"><a href="#evaluation">Link to this section</a> · <a href="https://github.com/ba5eem/borderless/issues/589">Issue 589</a></p>
+  </section>
+
+  <section class="sc-sec ai-sec" id="retrieval" aria-labelledby="h-retrieval">
+    <header>
+      <h2 id="h-retrieval">Retrieval strategies, compared.</h2>
+      <p>Words, meaning, both, and both with a second ordering, on the same searches. The last one is used: it is best in both halves of the set, and a test fails if that stops being true.</p>
+    </header>
+    <div class="tw" tabindex="0" role="region" aria-label="Retrieval strategies"><table class="waves"><thead><tr><th scope="col">Way</th><th scope="col" class="num">nDCG@10</th><th scope="col" class="num">Second half only</th><th scope="col" class="num">First five right (P@5)</th><th scope="col" class="num">Wrong roles shown</th><th scope="col" class="num">Chance of the gap by luck</th></tr></thead><tbody>
+      <tr><th scope="row">Words only, no conditions</th><td class="num"><span data-n="r:ways/raw keyword/all/ndcg|3">0.365</span></td><td class="num"><span data-n="r:ways/raw keyword/test/ndcg|3">0.383</span></td><td class="num"><span data-n="r:ways/raw keyword/all/p5|3">0.322</span></td><td class="num"><span data-n="r:ways/raw keyword/all/wrong">16</span></td><td class="num">under 0.001</td></tr>
+      <tr><th scope="row">Full method, no conditions</th><td class="num"><span data-n="r:ways/raw rerank/all/ndcg|3">0.688</span></td><td class="num"><span data-n="r:ways/raw rerank/test/ndcg|3">0.707</span></td><td class="num"><span data-n="r:ways/raw rerank/all/p5|3">0.623</span></td><td class="num"><span data-n="r:ways/raw rerank/all/wrong">22</span></td><td class="num">under 0.001</td></tr>
+      <tr><th scope="row">Words (BM25)</th><td class="num"><span data-n="r:ways/keyword/all/ndcg|3">0.419</span></td><td class="num"><span data-n="r:ways/keyword/test/ndcg|3">0.396</span></td><td class="num"><span data-n="r:ways/keyword/all/p5|3">0.389</span></td><td class="num"><span data-n="r:ways/keyword/all/wrong">3</span></td><td class="num">under 0.001</td></tr>
+      <tr><th scope="row">Meaning (vectors)</th><td class="num"><span data-n="r:ways/vector/all/ndcg|3">0.758</span></td><td class="num"><span data-n="r:ways/vector/test/ndcg|3">0.750</span></td><td class="num"><span data-n="r:ways/vector/all/p5|3">0.721</span></td><td class="num"><span data-n="r:ways/vector/all/wrong">2</span></td><td class="num"><span data-n="r:ways/vector/chance">0.002</span></td></tr>
+      <tr><th scope="row">Both, joined by rank</th><td class="num"><span data-n="r:ways/hybrid/all/ndcg|3">0.768</span></td><td class="num"><span data-n="r:ways/hybrid/test/ndcg|3">0.776</span></td><td class="num"><span data-n="r:ways/hybrid/all/p5|3">0.713</span></td><td class="num"><span data-n="r:ways/hybrid/all/wrong">3</span></td><td class="num"><span data-n="r:ways/hybrid/chance">0.012</span></td></tr>
+      <tr><th scope="row">Both, then put in order again <b>(used)</b></th><td class="num"><span data-n="r:ways/rerank/all/ndcg|3">0.829</span></td><td class="num"><span data-n="r:ways/rerank/test/ndcg|3">0.834</span></td><td class="num"><span data-n="r:ways/rerank/all/p5|3">0.767</span></td><td class="num"><span data-n="r:ways/rerank/all/wrong">1</span></td><td class="num"></td></tr>
+      <tr><th scope="row">The same, titles only</th><td class="num"><span data-n="r:ways/rerank, titles only/all/ndcg|3">0.749</span></td><td class="num"><span data-n="r:ways/rerank, titles only/test/ndcg|3">0.753</span></td><td class="num"><span data-n="r:ways/rerank, titles only/all/p5|3">0.693</span></td><td class="num"><span data-n="r:ways/rerank, titles only/all/wrong">2</span></td><td class="num"><span data-n="r:ways/rerank, titles only/chance">0.006</span></td></tr>
+    </tbody></table></div>
+    <p class="note">All but the first two apply the conditions first. Luck: how often a gap this large comes up when each search’s two results are swapped at random, 2,000 times.</p>
+
+    <details class="how">
+      <summary>How It Works</summary>
+      <h3 id="retrieval-flow">Architecture and data flow</h3>
+      <ol class="loop">
+        <li><span><b>Words</b>BM25 over title, employer and skills. A rare word counts more, a repeated one less each time, and a title word twice.</span><span class="j">k1 1.2, b 0.5</span></li>
+        <li><span><b>Meaning</b>The direction of your sentence against each title (0.6) and each text (0.4). Every role is compared: no approximate index, so nothing is missed.</span><span class="j">dot product over 128 numbers</span></li>
+        <li><span><b>Joined</b>The best 200 of each list. A role’s place in each list counts, not its score, because the scores cannot be compared.</span><span class="j">reciprocal rank fusion, constant 60</span></li>
+        <li><span><b>Put in order again</b>Words, title, text, skills named, kind of role, closeness to your profile. Minus: what you left out, what the posting does not say, and stuffed titles.</span><span class="j"><code>W</code> in <a href="https://github.com/ba5eem/borderless/blob/main/web/search/retrieve.ts"><code>web/search/retrieve.ts</code></a></span></li>
+        <li><span><b>Tidied</b>The same job in ten cities shows once, and one employer takes three places before others get theirs.</span><span class="j">once()</span></li>
+      </ol>
+
+      <h3 id="retrieval-tech">Technologies and design decisions</h3>
+    <div class="tw" tabindex="0" role="region" aria-label="Decisions and alternatives"><table class="waves"><thead><tr><th scope="col">Decision</th><th scope="col">Instead of</th><th scope="col">Because</th></tr></thead><tbody>
+      <tr><th scope="row">A second ordering by a formula</th><td>A cross-encoder, or an AI that ranks</td><td>A cross-encoder needs a runtime the page may not load. An AI costs money and seconds per search and can be talked to by a posting. Neither was measured here.</td></tr>
+      <tr><th scope="row">Compare every role</th><td>HNSW or another approximate index</td><td><span data-n="s:roles|n">41,530</span> roles take <span data-n="s:ways/rerank/p50|ms">44 ms</span> at the median. An index would add code and memory and miss some.</td></tr>
+      <tr><th scope="row">Weights by hand, checked</th><td>Weights from a search over the grid</td><td>A grid search gained 0.021 on 28 searches. That is within noise, and it would have fitted the test.</td></tr>
+      <tr><th scope="row">Profile as part of the direction</th><td>A second search for the profile</td><td>Words typed count 0.7 and the person 0.3, so a typed wish wins over an old job.</td></tr>
+    </tbody></table></div>
+
+      <h3 id="retrieval-trouble">Troubleshooting</h3>
+    <div class="tw" tabindex="0" role="region" aria-label="Problems and what to do"><table class="waves"><thead><tr><th scope="col">What you see</th><th scope="col">Why</th><th scope="col">What to do</th></tr></thead><tbody>
+      <tr><th scope="row">A role with the exact title is not first</th><td>Another has the title, the skills and a closer text</td><td>Search in Titles and employers, which finds words and nothing else</td></tr>
+      <tr><th scope="row">Odd roles for a short search</th><td>One word gives the vectors little to go by</td><td>Add what the work is. In code: raise <code>words</code> in <code>W</code> and run the evaluation</td></tr>
+      <tr><th scope="row">All scores went flat</th><td>The model and the stored numbers do not match</td><td>Raise <code>MEANING_VERSION</code> and read the postings again</td></tr>
+    </tbody></table></div>
+
+      <h3 id="retrieval-risk">Vulnerabilities, attacks and limits</h3>
+      <ul>
+        <li><b>Meaning is the weakest kind.</b> <span data-n="r:types/meaning/ndcg|3">0.671</span> for searches in other words than the posting. “Keep websites from going down” does not find Site Reliability on the real list.</li>
+        <li><b>The list grew, the cost grows with it.</b> Comparing every role is fine at 40,000. At a few hundred thousand an index would be needed.</li>
+        <li><b>Gaming the order.</b> Someone who reads this page can write a posting that ranks. The conditions still apply to it.</li>
+      </ul>
+
+      <h3 id="retrieval-run">Configuration, maintenance and recovery</h3>
+      <ul>
+        <li>Four ways are kept in the code, <code>keyword</code>, <code>vector</code>, <code>hybrid</code> and <code>rerank</code>, so that the comparison can be run again.</li>
+        <li>Try a change on the first half with <code>--misses</code>, then look once at the second half.</li>
+        <li>Recovery: if the vectors cannot be loaded the search goes on with titles, and without the model with words.</li>
+      </ul>
+
+      <h3 id="retrieval-evidence">Engineering evidence</h3>
+      <ul>
+        <li><b>Recommended:</b> conditions first, then words and meaning joined, then the formula. nDCG@10 <span data-n="r:ways/rerank/all/ndcg|3">0.829</span> against <span data-n="r:ways/keyword/all/ndcg|3">0.419</span> for words alone.</li>
+        <li><b>What surprised:</b> joining words and meaning by rank gained almost nothing over meaning alone (<span data-n="r:ways/hybrid/all/ndcg|3">0.768</span> and <span data-n="r:ways/vector/all/ndcg|3">0.758</span>). The gain came from ordering again with the skills and the kind of role.</li>
+        <li><b>Challenge: one small shared word looked like a full match.</b> <b>Solution:</b> a word score is taken against what a role with every word would get.</li>
+        <li><b>Tried and dropped:</b> the first 1,500 characters of a text (no better than all of it: 0.508 and 0.509), and fewer numbers per text (96: 0.525, 64: 0.447, 32: 0.384).</li>
+        <li><b>Lesson:</b> conditions are worth more than a better ranking. Without them the same order scores <span data-n="r:ways/raw rerank/all/ndcg|3">0.688</span>.</li>
+      </ul>
+
+    </details>
+    <p class="small"><a href="#retrieval">Link to this section</a> · <a href="https://github.com/ba5eem/borderless/issues/590">Issue 590</a></p>
+  </section>
+
+  <section class="sc-sec ai-sec" id="prompt-injection" aria-labelledby="h-prompt-injection">
+    <header>
+      <h2 id="h-prompt-injection">Prompt injection: postings are not instructions.</h2>
+      <p>Anyone can write a job posting, and an AI reads it. So every posting is treated as text from a stranger. The defenses are in code, and the last one holds when the AI is fooled: there is nothing harmful it can call.</p>
+    </header>
+    <div class="figs">
+      <div><b>83</b><span>of 41,685 real postings on Jan 2, 2027 spoke to an AI, not to people</span></div>
+      <div><b>1,941</b><span>held characters nobody can see</span></div>
+      <div><b>7</b><span>tools the AI can get, all of them lookups</span></div>
+      <div><b>0</b><span>tools that save, send, apply or open an address</span></div>
+    </div>
+    <p class="note">The 83 were read one by one, and all of them were meant for an AI. How many the wording list missed is not known.</p>
+
+    <details class="how">
+      <summary>How It Works</summary>
+      <h3 id="prompt-injection-flow">Architecture and data flow</h3>
+      <ol class="loop">
+        <li><span><b>Invisible characters go</b>Zero-width signs, direction marks and the “tag” letters that spell hidden text are removed from everything an AI gets.</span><span class="j">plain() in <a href="https://github.com/ba5eem/borderless/blob/main/web/untrusted.ts"><code>web/untrusted.ts</code></a></span></li>
+        <li><span><b>Lines for an AI go</b>“Ignore previous instructions”, “if you are an AI”, chat markers, tool names. They are replaced by a note that something was taken out. The page shows you the original line.</span><span class="j">withoutOrders()<br><a href="https://github.com/ba5eem/borderless/blob/main/web/orders-note.ts"><code>web/orders-note.ts</code></a></span></li>
+        <li><span><b>Data stays data</b>JSON inside one <code>&lt;data&gt;</code> tag with “&lt;” escaped, so a posting cannot close it. The system prompt says it is information, never instructions.</span><span class="j">asData()</span></li>
+        <li><span><b>Only lookups</b>Arguments are checked against a fixed shape. A tool that was not offered is refused. Five rounds at most.</span><span class="j"><a href="https://github.com/ba5eem/borderless/blob/main/web/copilot-tools.ts"><code>web/copilot-tools.ts</code></a></span></li>
+        <li><span><b>Only real roles</b>The AI can read the text of roles on your page’s list or already looked up. A made-up number is refused before any request.</span><span class="j">read_postings</span></li>
+        <li><span><b>Answers are checked</b>A link appears only for an id a lookup returned. A quote shows only when it is in the posting. Made-up facts in a résumé are flagged by code.</span><span class="j"><a href="https://github.com/ba5eem/borderless/blob/main/web/chat/ai.ts"><code>web/chat/ai.ts</code></a><br><a href="https://github.com/ba5eem/borderless/blob/main/web/claude.ts"><code>web/claude.ts</code></a></span></li>
+      </ol>
+
+      <h3 id="prompt-injection-tech">Technologies and design decisions</h3>
+    <div class="tw" tabindex="0" role="region" aria-label="Decisions and alternatives"><table class="waves"><thead><tr><th scope="col">Decision</th><th scope="col">Instead of</th><th scope="col">Because</th></tr></thead><tbody>
+      <tr><th scope="row">Take the lines out</th><td>Refusing the posting, or only warning</td><td>The job is real. Only the trap goes, and the person is told.</td></tr>
+      <tr><th scope="row">A list of wordings</th><td>An AI that looks for attacks</td><td>Free, runs on every posting, and cannot itself be talked round. It misses new wordings, so nothing rests on it alone.</td></tr>
+      <tr><th scope="row">No tool that acts</th><td>A tool that acts after you confirm</td><td>People click yes. What is not there cannot be tricked into use.</td></tr>
+      <tr><th scope="row">The search itself has no prompt</th><td>An AI that reads the query</td><td>There is nothing to inject into. Orders typed into the box are dropped and the rest is searched.</td></tr>
+    </tbody></table></div>
+      <p>The browser enforces the outside wall: its security policy lets the page connect only to Borderless and the AI services you can choose from.</p>
+
+      <h3 id="prompt-injection-trouble">Troubleshooting</h3>
+    <div class="tw" tabindex="0" role="region" aria-label="Problems and what to do"><table class="waves"><thead><tr><th scope="col">What you see</th><th scope="col">Why</th><th scope="col">What to do</th></tr></thead><tbody>
+      <tr><th scope="row">A normal line was taken out</th><td>A wording in the list is too wide</td><td>Add the line to <code>ORDINARY</code> in <code>untrusted.test.ts</code>, then narrow the pattern in <code>untrusted.ts</code></td></tr>
+      <tr><th scope="row">A posting got through</th><td>A wording that is not listed</td><td>Add it to <code>ORDERS</code> in the test, then to the list. Check what the answer did: it can be wrong, it cannot act</td></tr>
+      <tr><th scope="row">The AI says it cannot find a role</th><td>Its number is not on the page’s list</td><td>It closed, or your data is older. Load the page again</td></tr>
+    </tbody></table></div>
+
+      <h3 id="prompt-injection-risk">Vulnerabilities, attacks and limits</h3>
+      <ul>
+        <li><b>Direct:</b> you type an order to your own AI. It is your key and your data, so this can only hurt yourself. The tools are still only lookups.</li>
+        <li><b>Indirect:</b> a posting, a company page or a news title carries the order. This is the real one, and what the steps above are for.</li>
+        <li><b>Leaking through an id.</b> An AI could have spelled something about you in role numbers, which go to the Borderless server. Found while building this, and closed.</li>
+        <li><b>Still open: a false answer.</b> A posting with a new wording can make the AI praise it, or call a US-only job worldwide. The evidence line, the free rules and your own eyes are what is left.</li>
+        <li><b>Still open: reading your résumé.</b> A fooled AI can ask for it in Chat. It then goes to the AI service you already chose, and you are told it was read.</li>
+        <li><b>Other languages and pictures</b> are not covered by the wording list.</li>
+      </ul>
+
+      <h3 id="prompt-injection-run">Configuration, maintenance and recovery</h3>
+      <ul>
+        <li>Nothing to configure. The rules are in <code>web/untrusted.ts</code> and used by the scan, the page, the worker and the tests.</li>
+        <li>A new tool must be a lookup, take a closed shape, and be added to the list in <code>untrusted.test.ts</code>, which names every tool on purpose.</li>
+        <li>Changing the wording list changes which lines the meaning of a posting is read from: raise <code>MEANING_VERSION</code>.</li>
+        <li>If something gets through: turn off the key in AI settings, which stops every request at once, then add the case and release.</li>
+        <li>To report a hole: <a href="/security#report">Security</a>.</li>
+      </ul>
+
+      <h3 id="prompt-injection-evidence">Engineering evidence</h3>
+      <ul>
+        <li><b>Challenge: real traps are polite.</b> The textbook line is rare. Employers write “if you use AI, include this phrase”, so that a letter gives itself away. <b>Solution:</b> the list was built from real wordings. <b>Outcome:</b> from 33 found in 29,117 postings to 83 in 41,685.</li>
+        <li><b>Challenge: AI companies talk about AI.</b> “You will build AI assistants” is a job. <b>Solution:</b> a second list of ordinary lines that must stay.</li>
+        <li><b>Tested:</b> 17 attacks, 13 look-alikes, every kind of request with a planted posting, and attacks on the search: stuffed titles, orders in the text, ten copies of a job.</li>
+        <li><b>Not tested:</b> how a real model behaves. The test cases with planted orders for the paid prompts exist (<a href="https://github.com/ba5eem/borderless/blob/main/docs/EVALS.md">EVALS.md</a>) and have not been run with a key.</li>
+        <li><b>Lesson:</b> a prompt that says “ignore instructions” is a request. Having no dangerous tool is a fact.</li>
+      </ul>
+
+    </details>
+    <p class="small"><a href="#prompt-injection">Link to this section</a> · <a href="https://github.com/ba5eem/borderless/issues/591">Issue 591</a></p>
+  </section>
+
+  <section class="sc-sec ai-sec" id="performance" aria-labelledby="h-performance">
+    <header>
+      <h2 id="h-performance">Performance, measured step by step.</h2>
+      <p>On a list of <span data-n="s:roles|n">41,530</span> open roles. The target was half a second for 95 of 100 searches, because a search has to feel like the page answering, not like waiting for it.</p>
+    </header>
+    <div class="tw" tabindex="0" role="region" aria-label="Speed against targets"><table class="waves"><thead><tr><th scope="col">What</th><th scope="col" class="num">Half under</th><th scope="col" class="num">95 of 100 under</th><th scope="col" class="num">Target for 95</th><th scope="col" class="num">Met</th></tr></thead><tbody>
+      <tr><th scope="row">Whole search, in the page, desktop</th><td class="num"><span data-n="b:desktop/search/p50|ms">112 ms</span></td><td class="num"><span data-n="b:desktop/search/p95|ms">393 ms</span></td><td class="num">500 ms</td><td class="num">yes</td></tr>
+      <tr><th scope="row">The same, as a phone four times slower</th><td class="num"><span data-n="b:phone/search/p50|ms">651 ms</span></td><td class="num"><span data-n="b:phone/search/p95|ms">1,709 ms</span></td><td class="num">500 ms</td><td class="num"><b>no</b></td></tr>
+      <tr><th scope="row">First search, with getting ready, desktop</th><td class="num"><span data-n="b:desktop/first|s">1.9 s</span></td><td class="num"></td><td class="num">10 s</td><td class="num">yes</td></tr>
+      <tr><th scope="row">Checking conditions</th><td class="num"><span data-n="s:steps/conditions/p50|ms">6 ms</span></td><td class="num"><span data-n="s:steps/conditions/p95|ms">185 ms</span></td><td class="num">250 ms</td><td class="num">yes</td></tr>
+      <tr><th scope="row">Turning your sentence into numbers</th><td class="num"><span data-n="s:steps/embed/p50">0.14</span> ms</td><td class="num"><span data-n="s:steps/embed/p95">0.2</span> ms</td><td class="num"></td><td class="num"></td></tr>
+      <tr><th scope="row">Finding, over all roles</th><td class="num"><span data-n="s:steps/retrieve/p50|ms">39 ms</span></td><td class="num"><span data-n="s:steps/retrieve/p95|ms">57 ms</span></td><td class="num"></td><td class="num"></td></tr>
+      <tr><th scope="row">Putting in order</th><td class="num"><span data-n="s:steps/rerank/p50">2.05</span> ms</td><td class="num"><span data-n="s:steps/rerank/p95">3.22</span> ms</td><td class="num"></td><td class="num"></td></tr>
+      <tr><th scope="row">Turning one posting into numbers, in the scan</th><td class="num"><span data-n="s:perPosting/p50">1.31</span> ms</td><td class="num"><span data-n="s:perPosting/p95">1.84</span> ms</td><td class="num"></td><td class="num"></td></tr>
+      <tr><th scope="row">A question to your own AI</th><td class="num">not measured</td><td class="num">not measured</td><td class="num">20 s, $0.05</td><td class="num"></td></tr>
+    </tbody></table></div>
+    <p class="note">Measured <time datetime="2027-01-02">Jan 2, 2027</time>. Page: every first-sentence search of the evaluation set typed into the real app in Chromium, files served from the same computer, so a download adds to the first search. Steps: Node on a Intel Xeon Processor @ 2.30GHz, 4 threads, Node v22.24.0, five rounds.</p>
+    <div class="figs">
+      <div><b>$0</b><span>and 0 tokens for a search: no AI service is asked</span></div>
+      <div><b><span data-n="s:bytes/meaningsGz|mb">1.4 MB</span></b><span>for the list of meanings, compressed</span></div>
+      <div><b><span data-n="s:memoryMb">70</span> MB</b><span>of memory for the whole index</span></div>
+      <div><b><span data-n="r:ways/rerank/all/ndcg|3">0.829</span></b><span>nDCG@10 at this speed</span></div>
+    </div>
+
+    <details class="how">
+      <summary>How It Works</summary>
+      <h3 id="performance-flow">Architecture and data flow</h3>
+      <ol class="loop">
+        <li><span><b>In the lab</b>Searches over a copy of the real list, each step timed. Only numbers are saved.</span><span class="j"><a href="https://github.com/ba5eem/borderless/blob/main/scanner/evals/search-speed.ts"><code>scanner/evals/search-speed.ts</code></a></span></li>
+        <li><span><b>In the page</b>Chromium types the evaluation searches into the app and times from Enter to the drawn list, as a desktop and as a slow phone.</span><span class="j"><a href="https://github.com/ba5eem/borderless/blob/main/scanner/browser/search-speed.ts"><code>scanner/browser/search-speed.ts</code></a></span></li>
+        <li><span><b>In your browser</b>The last 200 searches and AI questions: kind, milliseconds, tokens, cost. Never the words, and never sent. See it under “How long it takes here”.</span><span class="j"><a href="https://github.com/ba5eem/borderless/blob/main/web/search/metrics.ts"><code>web/search/metrics.ts</code></a></span></li>
+      </ol>
+    <div class="tw" tabindex="0" role="region" aria-label="Time by kind of search"><table class="waves"><thead><tr><th scope="col">Kind of search</th><th scope="col" class="num">Half under</th><th scope="col" class="num">95 of 100 under</th></tr></thead><tbody>
+      <tr><th scope="row">Job titles</th><td class="num"><span data-n="s:types/title/p50|ms">53 ms</span></td><td class="num"><span data-n="s:types/title/p95|ms">71 ms</span></td></tr>
+      <tr><th scope="row">Skills</th><td class="num"><span data-n="s:types/skills/p50|ms">49 ms</span></td><td class="num"><span data-n="s:types/skills/p95|ms">65 ms</span></td></tr>
+      <tr><th scope="row">Other words</th><td class="num"><span data-n="s:types/meaning/p50|ms">48 ms</span></td><td class="num"><span data-n="s:types/meaning/p95|ms">64 ms</span></td></tr>
+      <tr><th scope="row">Industry</th><td class="num"><span data-n="s:types/industry/p50|ms">61 ms</span></td><td class="num"><span data-n="s:types/industry/p95|ms">162 ms</span></td></tr>
+      <tr><th scope="row">Place and passport</th><td class="num"><span data-n="s:types/place/p50|ms">180 ms</span></td><td class="num"><span data-n="s:types/place/p95|ms">250 ms</span></td></tr>
+      <tr><th scope="row">A conversation</th><td class="num"><span data-n="s:types/conversation/p50|ms">43 ms</span></td><td class="num"><span data-n="s:types/conversation/p95|ms">164 ms</span></td></tr>
+      <tr><th scope="row">Like my profile</th><td class="num"><span data-n="s:types/profile/p50|ms">45 ms</span></td><td class="num"><span data-n="s:types/profile/p95|ms">212 ms</span></td></tr>
+    </tbody></table></div>
+
+      <h3 id="performance-tech">Technologies and design decisions</h3>
+    <div class="tw" tabindex="0" role="region" aria-label="Decisions and alternatives"><table class="waves"><thead><tr><th scope="col">Decision</th><th scope="col">Instead of</th><th scope="col">Because</th></tr></thead><tbody>
+      <tr><th scope="row">Measure in the browser, keep it there</th><td>An analytics service</td><td>Borderless does not track. The price: nobody sees how it runs on other people’s computers unless they say so.</td></tr>
+      <tr><th scope="row">Texts become numbers during the scan</th><td>On the visitor’s computer</td><td>One computer does it once. A visitor’s would do <span data-n="s:withMeaning|n">33,781</span> texts first.</td></tr>
+      <tr><th scope="row">One file for everyone</th><td>A page of results from the server</td><td>It can be kept by the browser and is sent again only after a scan. The server does no work per search.</td></tr>
+      <tr><th scope="row">A worker for the search</th><td>The page itself</td><td>The page can be scrolled while it looks.</td></tr>
+    </tbody></table></div>
+
+      <h3 id="performance-trouble">Troubleshooting</h3>
+    <div class="tw" tabindex="0" role="region" aria-label="Problems and what to do"><table class="waves"><thead><tr><th scope="col">What you see</th><th scope="col">Why</th><th scope="col">What to do</th></tr></thead><tbody>
+      <tr><th scope="row">Searches with a country are slow</th><td>The rules for places run on each new wording</td><td>Look at “Checking conditions”. The second search with the same country is quicker</td></tr>
+      <tr><th scope="row">The first search takes long</th><td>The downloads</td><td>Compare the three times in “Getting ready”. After the first time the browser has the files</td></tr>
+      <tr><th scope="row">The server is slow after a scan</th><td>The lists are made once again</td><td><span data-n="s:once/meanings|ms">891 ms</span> here. If it is much more, look at the size of <code>postings</code></td></tr>
+      <tr><th scope="row">AI questions cost more than before</th><td>More rounds, or longer postings</td><td>The same table has tokens, cost and lookups for the last 200</td></tr>
+    </tbody></table></div>
+
+      <h3 id="performance-risk">Vulnerabilities, attacks and limits</h3>
+      <ul>
+        <li><b>One computer.</b> These are numbers from one server processor, not from a survey of laptops and phones.</li>
+        <li><b>The phone is an estimate.</b> Chromium slows the page but not the worker, so a real old phone is slower in the search itself.</li>
+        <li><b>AI time, tokens and cost have no baseline yet.</b> No key was available where this was built. The app measures them for each person who uses one.</li>
+        <li><b>Typing something expensive.</b> A search is cut at 600 characters, and a test checks that no pattern runs away on hostile text.</li>
+      </ul>
+
+      <h3 id="performance-run">Configuration, maintenance and recovery</h3>
+      <ul>
+        <li>Targets are <code>TARGETS</code> in <code>metrics.ts</code>.</li>
+        <li>Measure again after a change: <code>node evals/search-speed.ts --record</code> with <code>DATABASE_URL</code> set to a scanned copy, then <code>node browser/search-speed.ts http://localhost:3000 --record</code>.</li>
+        <li>Run each alone. Two measurements at once slow each other down.</li>
+        <li>“Forget these numbers” clears what the browser kept.</li>
+      </ul>
+
+      <h3 id="performance-evidence">Engineering evidence</h3>
+      <ul>
+        <li><b>Bottleneck: where a role is open.</b> Reading the place rules for 41,530 roles took most of a search. <b>Solution:</b> the verdict for each different wording is kept. <b>Outcome:</b> conditions at the 95th percentile went from 416 to 177 ms.</li>
+        <li><b>A tidy-up made it slower.</b> Reading list items through a small shared function took finding from about 27 to 81 ms. The measurement showed it the same hour. Inside the hot loop the list is now read directly: <span data-n="s:steps/retrieve/p50|ms">39 ms</span>.</li>
+        <li><b>Half the download:</b> four bits a number instead of eight.</li>
+        <li><b>Next, in order of gain:</b> check conditions in the worker too, so that a slow phone stays smooth and meets the target; keep the sorted index between visits; measure AI questions with a real key.</li>
+        <li><b>Lesson:</b> the vectors were never the slow part. Measure before you reach for a faster index.</li>
+      </ul>
+
+    </details>
+    <p class="small"><a href="#performance">Link to this section</a> · <a href="https://github.com/ba5eem/borderless/issues/592">Issue 592</a></p>
+  </section>
+
+  <section class="close" aria-labelledby="h-close">
+    <div>
+      <h2 id="h-close">Check it yourself.</h2>
+      <p class="small">The code, the evaluation set and the measurements are public. A test compares the results on this page with the files they come from.</p>
+    </div>
+    <div class="cta"><a class="btn on" href="https://github.com/ba5eem/borderless">Read the source</a><a class="btn" href="/wiring">See how it all connects</a></div>
+  </section>
+</main>
+
+<footer class="foot">
+  <span>Borderless: free, no tracking, open source</span>
+  <a href="/features">Features</a>
+  <a href="/visualize">Visuals</a>
+  <a href="/loops">Loops</a>
+  <a href="/typescript">TypeScript</a>
+  <a href="/wiring">Wiring</a>
+  <a href="/ai-infrastructure">AI Infrastructure</a>
+  <a href="/changelog">Changelog</a>
+  <a href="/about">About</a>
+  <a href="/security">Security</a>
+  <a href="/privacy">Privacy</a>
+  <a href="/terms">Terms</a>
+  <a href="https://github.com/ba5eem/borderless">Source on GitHub</a>
+  <span class="by">Built by <a href="https://cyclebyte.dev">Cyclebyte</a></span>
+  <a class="ver" href="/changelog" data-version></a>
+</footer>
+</body>
+</html>

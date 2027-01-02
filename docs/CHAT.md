@@ -26,7 +26,7 @@ Five set questions are answered by fixed rules: what the work is, where it can b
 
 A typed question goes to the service you chose, with the posting, up to 14 earlier messages, and what Borderless worked out. Before the first one Chat says what is sent and to whom, and waits for your yes. It asks again when you change service.
 
-The AI has the four lookups of [✦ Ask](COPILOT.md) and two more: `read_postings` (up to 6 at a time) and `get_resume`. It can only read. An answer says when your résumé was read, and what it cost.
+The AI has the four lookups of [✦ Ask](COPILOT.md) and two more: `read_postings` (up to 6 at a time) and `get_resume`. With [Describe it](AI-SEARCH.md) on it also has `find_roles`. It can only read, and the text of a posting only for roles on the page's list or already looked up. An answer says when your résumé was read, and what it cost.
 
 - **Quotes are checked.** A line is shown as a quote only if its words are in the posting. Otherwise it is plain text, as the AI's own words.
 - **Links are checked.** Only a job or company that a lookup returned becomes one.

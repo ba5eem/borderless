@@ -3,6 +3,7 @@
 
 import { companyName, companyOf } from './data.ts';
 import { createCloseness } from './semantic/closeness.ts';
+import { createSearch } from './search/client.ts';
 import { createDocuments } from './documents.ts';
 import { mine, tracker } from './mine.ts';
 import { nothing } from './companies.ts';
@@ -48,3 +49,5 @@ export const chooser = onDemand(() => Promise.all([import('./choose-ui.ts'), ins
   companyName, openWork: (job) => work.open(job), openCover: (job) => cover.open(job), openPrefs: () => need('prefs').open(), openRoles })));
 // Roles in order of how close they are to you, worked out here (#299).
 export const closeness = createCloseness({ profile: () => need('ai').profile, resume: () => docs.load().then(() => docs.sources().use[0]?.text ?? ''), onChange: render });
+// Roles found by what you say you are after (#588), also here.
+export const search = createSearch({ roles: () => need('ai').data.open, labelOf: (id) => need('ai').labelOf(id), companyName, profile: () => need('ai').profile, resume: () => docs.load().then(() => docs.sources().use[0]?.text ?? ''), onChange: render });

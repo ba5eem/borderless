@@ -15,7 +15,7 @@ import { beginsInChat } from './chat/host.ts';
 import { addNotices, build, handoff, restoreFilters, watchLayout } from './layout-switch.ts';
 import { C, companyName, companyOf, details, inTime, keptOrNot, loadDetail, P, rederive, reloadPulse, startWith, whenIdle } from './data.ts';
 import { chat, showAsk } from './talk.ts';
-import { chooser, claudeKey, closeness, cover, docs, drafts, insightsStore, openRoles, prep, quickApply, work, addSpend } from './popups.ts';
+import { chooser, claudeKey, closeness, cover, docs, drafts, insightsStore, openRoles, prep, quickApply, search, work, addSpend } from './popups.ts';
 import { effort, filtered, filterLabel, FILTERS, S } from './companies.ts';
 import { hiringNote, identify, sharedBefore } from './platforms.ts';
 import { keepNotice } from './keep-notice.ts';
@@ -89,7 +89,7 @@ export async function createServices(shell: Shell, { tour }: { tour?: Tour } = {
   ai.setPageHashLookup((id) => companyOf(id)?.page?.hash);
   have({ ai });
   const opps = later(async () => (await import('./opportunities.ts')).createOpportunities({
-    closeness, choose: () => chooser.open(),
+    closeness, choose: () => chooser.open(), search: { of: search, ui: () => import('./search/ui.ts'), openPrefs: () => prefs.open() },
     ai, tracker, mine, save, companies: () => C, allowed: () => filtered(), companyName, outside: () => newJobs.found(), outsideRow: (p) => newJobs.row(p), openResearch, getCat: () => S.fCat, setCat: (k) => shell.set({ fCat: k, lim: 60 }), getAge: () => S.fAge, setAge: (k) => shell.set({ fAge: k, lim: 60 }),
     openCompany: (id, cat) => shell.open(id, cat), openPosting: (id) => ai.openPosting(id), onTracked: shell.onTracked,
   }), render);
