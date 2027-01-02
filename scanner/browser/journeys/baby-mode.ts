@@ -429,7 +429,7 @@ journey('phone: roles first and the rest folded, and Baby mode works there (#439
   const { page, problems } = await app({ width: 390, height: 844, hash: '#northwind', kv: RETURNING });
   const at = page.getByRole('dialog', { name: 'Company profile' });
   await at.getByRole('heading', { name: '54 of 162 open roles' }).waitFor();
-  assert.ok((await at.locator('[data-sec="roles"]').boundingBox())!.y < 560, 'on the first screen');
+  await until(async () => ((await at.locator('[data-sec="roles"]').boundingBox())?.y ?? Infinity) < 560, 'the roles on the first screen');
   assert.equal(await at.getByText('Technology', { exact: true }).isVisible(), false);
   if (shots) await page.screenshot({ path: path.join(shots, 'phone-company.png') });
   await usable(page, problems, 'phone company');
@@ -446,12 +446,13 @@ journey('phone: roles first and the rest folded, and Baby mode works there (#439
   await box.fill((await numberFor(page, 'Northwind Remote'))!.slice(1));
   await box.press('Enter');
   await at.getByRole('heading', { name: 'Northwind Remote' }).waitFor();
-  const n = () => page.locator('.hf-marks b').count();
-  // Where there are jobs, one number each; the rest when asked.
-  await until(async () => (await n()) > 0 && (await n()) === (await page.locator('.hf-marks :is(.hf-job, .hf-co)').count()), 'its own numbers');
+  const n = () => page.locator('.hf-marks b').count(), jobs = () => page.locator('.hf-marks .hf-job').count();
+  // Where there are jobs, one number each; the rest when asked. They start under the box of Baby mode, so they are scrolled up first.
+  await at.locator('[data-job]').first().evaluate((e) => e.scrollIntoView({ block: 'start' }));
+  await until(async () => (await jobs()) > 1 && (await n()) === (await jobs()), 'its own numbers');
   await box.fill('show actions');
   await box.press('Enter');
-  await until(async () => (await n()) > 5, 'everything');
+  await until(async () => (await n()) > (await jobs()), 'everything');
   assert.deepEqual(await covered(page), []);
   if (shots) { await atRest(page); await page.screenshot({ path: path.join(shots, 'phone-hands.png') }); }
   clean(problems);
