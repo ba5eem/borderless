@@ -606,6 +606,10 @@ export interface Doc {
   score?: number | null;
   /** Its parts, for the PDF, when it was made here. */
   resume?: ResumeParts;
+  /** The most pages you wanted it to take, how many it does, and how close together it is set for that (#505). */
+  pages?: number;
+  took?: number;
+  tight?: 0 | 1 | 2;
   /** The same for a cover letter written here (#335). */
   letter?: LetterParts;
   /** You changed it by hand since it was made. */

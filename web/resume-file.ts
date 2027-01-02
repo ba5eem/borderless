@@ -37,10 +37,36 @@ export function resumeText(r: ResumeParts): string {
   return lines(r).map(([k, t, g]) => (k === 'h' ? `\n${t}` : k === 'role' ? `\n${t}` : k === 'li' ? `- ${t}` : k === 'skill' && g ? `${g}: ${t}` : t)).join('\n').trim();
 }
 
+// ---------- links (#505) ----------
+// Endings of addresses people write without https://. Not every ending there is: main.py and Node.js are no addresses.
+const ENDING = '(?:com|org|net|dev|app|io|ai|co|me|edu|gov|info|page|site|tech|xyz|cloud|design|studio|blog|work|us|uk|ca|au|nz|ie|de|fr|es|pt|it|nl|be|ch|at|se|no|dk|fi|pl|cz|ph|sg|in|jp|kr|br|mx|eu)';
+const LINK = new RegExp(String.raw`[\w.+-]+@[\w-]+(?:\.[\w-]+)+|https?://[^\s<>"|]+|(?<![\w@./-])(?:[a-z\d](?:[a-z\d-]*[a-z\d])?\.)+${ENDING}(?![\w-]|\.\w)(?:/[^\s<>"|]*)?`, 'gi');
+// Tools whose names look like an address.
+const TOOLS = new Set(['asp.net', 'vb.net', 'ado.net', 'ml.net', 'socket.io', 'draw.io']);
+/** The web and e-mail addresses in a line, as they are written, and where each goes. Pure. */
+export function linksIn(text: string): { at: number; text: string; href: string }[] {
+  return [...text.matchAll(LINK)].flatMap((m) => {
+    let t = m[0].replace(/[.,;:!?'’”]+$/, '');
+    // A bracket closes what was opened before the address, unless it was opened inside it.
+    while (/[)\]]$/.test(t) && (t.match(/[([]/g)?.length ?? 0) < (t.match(/[)\]]/g)?.length ?? 0)) t = t.slice(0, -1).replace(/[.,;:]+$/, '');
+    const mail = !/^https?:/i.test(t) && t.includes('@') && !t.includes('/'), bare = !mail && !/^https?:/i.test(t), host = bare ? t.split('/')[0] : '';
+    // "Booking.com" in a sentence is an employer; an address on its own is written in small letters.
+    if (bare && (TOOLS.has(host.toLowerCase()) || (host !== host.toLowerCase() && !t.includes('/')))) return [];
+    try { return [{ at: m.index, text: t, href: new URL(mail ? `mailto:${t}` : bare ? `https://${t}` : t).href }]; } catch { return []; }
+  });
+}
+
+// ---------- how close together it is set, so that it fits the pages you chose (#505) ----------
+/** 0: as it always was. 1: less room between lines and at the edges. 2: smaller letters too, still no smaller than 9 points for what is read. */
+export type Tight = 0 | 1 | 2;
+export const TIGHT: Record<Tight, { size: number; gap: number; edge: number }> = { 0: { size: 1, gap: 1, edge: 1 }, 1: { size: 0.96, gap: 0.6, edge: 0.8 }, 2: { size: 0.9, gap: 0.45, edge: 0.7 } };
+
 // ---------- the .docx ----------
 // eslint-disable-next-line no-control-regex
-const x = (s: unknown) => String(s).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, '').replace(/\s+/g, ' ').trim().replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-const run = (t: string, bold?: boolean) => `<w:r>${bold ? '<w:rPr><w:b/></w:rPr>' : ''}<w:t xml:space="preserve">${t}</w:t></w:r>`;
+const keep = (s: unknown) => String(s).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, '').replace(/\s+/g, ' ').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+/** Text as XML: `keep` with the spaces at its ends, `x` without. */
+const x = (s: unknown) => keep(s).trim();
+const run = (t: string, bold?: boolean, look = bold ? '<w:b/>' : '') => `<w:r>${look ? `<w:rPr>${look}</w:rPr>` : ''}<w:t xml:space="preserve">${t}</w:t></w:r>`;
 const STYLE = { name: 'Title', headline: 'Subtitle', contact: 'Contact', h: 'Heading1', role: 'Role', meta: 'Meta', p: 'Normal', para: 'Letter', skill: 'Normal', li: 'ListBullet' };
 const HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
 const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
@@ -62,20 +88,36 @@ const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships
 
 export const DOCX = `${CT}.document`;
 
-export const resumeDocx = (r: ResumeParts) => docxOf(lines(r), r.name, 'Resume');
+export const resumeDocx = (r: ResumeParts, tight: Tight = 0) => docxOf(lines(r), r.name, 'Resume', tight);
 /** Any résumé's text as the same kind of Word file, so that it can be scored the way one made here is (#366). Its words only, no styles guessed. */
 export const textDocx = (text: string) => docxOf(text.split('\n').filter((t) => t.trim()).map((t): Line => { const li = /^\s*[-•*–]\s+(.*)$/.exec(t); return li ? ['li', li[1]] : ['p', t]; }), '', 'Resume');
 export const letterDocx = (l: LetterParts) => docxOf(letterLines(l), l.name, 'Cover letter');
 
-function docxOf(all: Line[], name: string, what: string) {
-  const body = all.map(([k, t, g]) => `<w:p><w:pPr><w:pStyle w:val="${STYLE[k]}"/>${k === 'li' ? '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>' : ''}</w:pPr>${k === 'skill' && g ? run(`${x(g)}: `, true) : ''}${run(x(t))}</w:p>`).join('');
+function docxOf(all: Line[], name: string, what: string, tight: Tight = 0) {
+  const { size, gap, edge } = TIGHT[tight], twips = (n: number) => String(Math.round(n * edge));
+  const styles = tight ? STYLES.replace(/<w:sz w:val="(\d+)"/g, (_, n) => `<w:sz w:val="${Math.max(18, Math.round(n * size))}"`).replace(/w:(before|after)="(\d+)"/g, (_, k, n) => `w:${k}="${Math.round(n * gap)}"`) : STYLES;
+  // Each address is a link, over the same words: what reads only the text reads what it read before.
+  const hrefs: string[] = [];
+  const linked = (raw: string) => {
+    const t = raw.replace(/\s+/g, ' ').trim(), out: string[] = [];
+    let i = 0;
+    for (const l of linksIn(t)) {
+      if (l.at > i) out.push(run(keep(t.slice(i, l.at))));
+      let n = hrefs.indexOf(l.href); if (n < 0) n = hrefs.push(l.href) - 1;
+      out.push(`<w:hyperlink r:id="rLink${n + 1}" w:history="1">${run(keep(l.text), false, '<w:u w:val="single"/>')}</w:hyperlink>`);
+      i = l.at + l.text.length;
+    }
+    if (i < t.length || !out.length) out.push(run(keep(t.slice(i))));
+    return out.join('');
+  };
+  const body = all.map(([k, t, g]) => `<w:p><w:pPr><w:pStyle w:val="${STYLE[k]}"/>${k === 'li' ? '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>' : ''}</w:pPr>${k === 'skill' && g ? run(`${x(g)}: `, true) : ''}${linked(String(t))}</w:p>`).join('');
   return zip([
     ['[Content_Types].xml', `${HEAD}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="${CT}.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="${CT}.styles+xml"/><Override PartName="/word/numbering.xml" ContentType="${CT}.numbering+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>`],
     ['_rels/.rels', `${HEAD}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${REL}/officeDocument" Target="word/document.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/></Relationships>`],
     ['docProps/core.xml', `${HEAD}<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>${x(`${name} - ${what}`)}</dc:title><dc:creator>${x(name)}</dc:creator></cp:coreProperties>`],
-    ['word/document.xml', `${HEAD}<w:document ${W}><w:body>${body}<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="900" w:right="1000" w:bottom="900" w:left="1000" w:header="500" w:footer="500" w:gutter="0"/></w:sectPr></w:body></w:document>`],
-    ['word/_rels/document.xml.rels', `${HEAD}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${REL}/styles" Target="styles.xml"/><Relationship Id="rId2" Type="${REL}/numbering" Target="numbering.xml"/></Relationships>`],
-    ['word/styles.xml', STYLES],
+    ['word/document.xml', `${HEAD}<w:document ${W} xmlns:r="${REL}"><w:body>${body}<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="${twips(900)}" w:right="${twips(1000)}" w:bottom="${twips(900)}" w:left="${twips(1000)}" w:header="500" w:footer="500" w:gutter="0"/></w:sectPr></w:body></w:document>`],
+    ['word/_rels/document.xml.rels', `${HEAD}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${REL}/styles" Target="styles.xml"/><Relationship Id="rId2" Type="${REL}/numbering" Target="numbering.xml"/>${hrefs.map((u, i) => `<Relationship Id="rLink${i + 1}" Type="${REL}/hyperlink" Target="${x(u)}" TargetMode="External"/>`).join('')}</Relationships>`],
+    ['word/styles.xml', styles],
     ['word/numbering.xml', NUMBERING],
   ]);
 }

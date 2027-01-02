@@ -3,6 +3,7 @@
 // order resume-file.ts gives them. Used by Customize résumé, the cover letter box and Résumés & letters.
 
 import { h } from './dom.ts';
+import { linksIn } from './resume-file.ts';
 import type { Kid } from './dom.ts';
 import type { Documents } from './documents.ts';
 import type { Doc, LetterParts, ResumeParts } from './types.ts';
@@ -62,6 +63,14 @@ export function tidyParts(d: Parts): Parts {
   return c;
 }
 
+/** Text with its addresses as links, as in the files (#505). */
+function withLinks(text: string): Kid[] {
+  const out: Kid[] = [];
+  let i = 0;
+  for (const l of linksIn(text)) { out.push(text.slice(i, l.at), h('a', { href: l.href, target: '_blank', rel: 'noopener noreferrer' }, l.text)); i = l.at + l.text.length; }
+  return [...out, text.slice(i)];
+}
+
 const TAG: Record<LineKind, 'h3' | 'h4' | 'p' | 'div'> = { name: 'h3', headline: 'p', contact: 'p', h: 'h4', role: 'p', meta: 'p', p: 'p', para: 'p', skill: 'p', li: 'div' };
 /** The page. With `edit`, its lines are changed in `d` as you type; `edit` is called each time. */
 export function paper(d: Parts, edit?: () => void): HTMLElement {
@@ -74,7 +83,7 @@ export function paper(d: Parts, edit?: () => void): HTMLElement {
         const sep = b.sep && shown && (b.text || edit) ? b.sep : null;
         shown ||= !!b.text || !!edit;
         if (!b.text && !edit) return [];
-        if (!edit || !b.label) return [sep, b.bold ? h('b', null, b.text) : b.text];
+        if (!edit || !b.label) return [sep, b.bold ? h('b', null, b.text) : h('span', null, withLinks(b.text))];
         const box = h('span', { class: `pe${b.bold ? ' b' : ''}`, role: 'textbox', 'aria-label': b.label, 'data-empty': b.label, spellcheck: 'true',
           oninput: () => { b.set(trim(box.textContent ?? '')); edit(); },
           onpaste: (e: ClipboardEvent) => { e.preventDefault(); document.execCommand('insertText', false, trim(e.clipboardData?.getData('text/plain') ?? '')); },
