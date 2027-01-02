@@ -7,7 +7,7 @@
 //
 // Hiding here is yours alone. Taking an employer out for everyone is the owner's edit (admin.ts).
 
-import { h, fmtDay, mountDialog } from './dom.ts';
+import { h, fmtDay, mountDialog, safeUrl } from './dom.ts';
 import { localDay, newId } from './browser-safe.ts';
 import { sendIssue } from './issue-send.ts';
 import { toast } from './toast.ts';
@@ -92,7 +92,7 @@ function askWhy(tracker: Pick<Tracker, 'setAway'>, c: Named, after: () => void) 
       const { issue } = await sendIssue({ ...companyIssue(c, F.reason, F.note), page: c.id, ref: F.ref, again: F.again });
       hideForms.delete(c.id);
       if (mine()) close();
-      toast(h('span', null, `${c.name} is hidden, and reported as `, h('a', { href: issue.url, target: '_blank', rel: 'noopener noreferrer' }, `#${issue.number} ↗`)), { ms: 8000 });
+      toast(h('span', null, `${c.name} is hidden, and reported as `, h('a', { href: safeUrl(issue.url), target: '_blank', rel: 'noopener noreferrer' }, `#${issue.number} ↗`)), { ms: 8000 });
     } catch (err) {
       F.again ||= !!(err as { lost?: boolean }).lost;
       F.error = `${c.name} is hidden here, but the issue was not filed: ${(err as Error).message}`;
