@@ -4101,6 +4101,81 @@ journey('baby mode listens only where speech becomes text on this computer (#447
   clean(problems);
 });
 
+journey('baby mode tells the browser what may be said, and tries its other guesses', async () => {
+  const { page, problems } = await app({ width: 1920, height: 1100, kv: RETURNING });
+  await pick(page, 'Northwind');
+  await aside(page).locator('.job').first().waitFor();
+  // Stands in for Chrome's: the first one takes no hints, which it says when it is started.
+  await page.evaluate(() => {
+    const w = window as any;
+    w.starts = []; w.refuse = true;
+    w.SpeechRecognitionPhrase = class { phrase; boost; constructor(phrase: string, boost: number) { this.phrase = phrase; this.boost = boost; } };
+    w.SpeechRecognition = class {
+      static available = async () => 'available';
+      get processLocally() { return this.local; } set processLocally(v) { this.local = v; } local = false; phrases: any[] = [];
+      start() { const me = this as any; w.ear = me; w.starts.push({ local: this.local, most: me.maxAlternatives, said: me.phrases.map((p: any) => p.phrase) }); if (w.refuse && me.phrases.length) setTimeout(() => me.onerror({ error: 'phrases-not-supported' })); }
+      abort() { const me = this as any; setTimeout(() => me.onend?.()); }
+    };
+  });
+  const starts = () => page.evaluate(() => (window as any).starts as { local: boolean; most: number; said: string[] }[]);
+  const guess = (...all: string[]) => page.evaluate((list) => { const r: any = list.map((transcript) => ({ transcript })); r.isFinal = true; (window as any).ear.onresult({ resultIndex: 0, results: [r] }); }, all);
+  const listen = page.getByRole('button', { name: 'Listen', exact: true }), heard = page.locator('.hf-heard');
+  const toggle = () => page.keyboard.press('Alt+Shift+V');
+  await toggle();
+  await listen.click();
+  await until(async () => (await starts()).length === 2, 'started again without hints');
+  assert.deepEqual((await starts()).map((x) => x.said.length > 0), [true, false]);
+  assert.ok((await starts()).every((x) => x.local), 'always on this computer');
+  // Guesses work without hints too: the first that can be done here.
+  await guess('open job tube', 'open job ninety', 'open job two');
+  await page.locator('dialog.posting').waitFor();
+  await until(async () => (await heard.textContent()) === '“open job two” · first heard as “open job tube”', 'both are shown');
+  await guess('clothes', 'close');
+  await until(async () => !(await page.locator('dialog.posting').isVisible()), 'closed');
+  // What takes something away still asks, whichever guess it was.
+  await guess('search companies');
+  await guess('Northwind', 'close'); // in a field the first guess is written
+  await until(async () => (await page.locator('header .search').inputValue()) === 'Northwind', 'written');
+  await guess('done');
+  await guess('clear hall', 'clear all');
+  await page.locator('.hf-say').getByText(/Say yes or no/).waitFor();
+  await guess('chess', 'yes');
+  await page.locator('.hf-say').getByText(/Say yes or no again/).waitFor();
+  await guess('know', 'no');
+  await page.locator('.hf-say').getByText('Not pressed.').waitFor();
+  await page.locator('header .search').fill('');
+  await until(async () => (await page.locator('button.rn').count()) > 3, 'every company again');
+  // One that takes hints gets what is on the screen, and again when that is something else. A page opened anew asks it again.
+  await page.reload();
+  await pick(page, 'Northwind');
+  await page.evaluate(() => {
+    const w = window as any;
+    w.starts = [];
+    w.SpeechRecognitionPhrase = class { phrase; boost; constructor(phrase: string, boost: number) { this.phrase = phrase; this.boost = boost; } };
+    w.SpeechRecognition = class {
+      static available = async () => 'available';
+      get processLocally() { return this.local; } set processLocally(v) { this.local = v; } local = false; phrases: any[] = [];
+      start() { const me = this as any; w.ear = me; w.starts.push({ local: this.local, most: me.maxAlternatives, said: me.phrases.map((p: any) => p.phrase) }); }
+      abort() { const me = this as any; setTimeout(() => me.onend?.()); }
+    };
+  });
+  await toggle();
+  await listen.click();
+  await until(async () => (await starts()).length > 0, 'started');
+  const first = (await starts())[0];
+  assert.equal(first.most, 5);
+  for (const p of ['open job two', 'open company two', 'globex anywhere', 'quick apply']) assert.ok(first.said.includes(p), p);
+  const before = (await starts()).length;
+  await page.evaluate(() => (window as any).ear.onspeechstart());
+  await guess('opportunities');
+  await page.locator('button.area[aria-current="page"]', { hasText: 'Opportunities' }).waitFor();
+  await page.waitForTimeout(3500);
+  assert.equal((await starts()).length, before, 'not while you talk');
+  await page.evaluate(() => (window as any).ear.onspeechend());
+  await until(async () => (await starts()).length > before && !(await starts()).at(-1)!.said.includes('open company two'), 'told what is there now');
+  clean(problems);
+});
+
 journey('phone: roles first and the rest folded, and Baby mode works there (#439, #447)', async () => {
   const { page, problems } = await app({ width: 390, height: 844, hash: '#northwind', kv: RETURNING });
   const at = page.getByRole('dialog', { name: 'Company profile' });

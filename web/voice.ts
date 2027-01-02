@@ -154,3 +154,28 @@ export function keepNumbers(had: ReadonlyMap<string, number>, keys: string[], li
 
 /** Buttons that take something away or send something on: a misheard word must not press them. */
 export const needsYes = (name: string) => /\b(erase|delete|remove|clear|reset|forget|sign out|log out|i sent it|yes sent|send|looks right|approve|file|submit)\b/.test(plain(name));
+
+// ---------- what the browser's own listening is told to expect ----------
+const SMALL = Object.keys(ONES).slice(0, 20), TEN = ['', '', 'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'];
+/** 21 as it is said: "twenty one". Up to 999. */
+export const numberWords = (n: number): string => (n < 20 ? SMALL[n] : n < 100 ? `${TEN[Math.floor(n / 10)]} ${n % 10 ? SMALL[n % 10] : ''}`.trim() : `${SMALL[Math.floor(n / 100)]} hundred ${n % 100 ? numberWords(n % 100) : ''}`.trim());
+
+export interface Hint { phrase: string; boost: number }
+/** How much likelier a phrase is made, from 0 to 10: what does something more than a name that is only on the page. */
+const SURE = 4, MAYBE = 2, MOST_HINTS = 200;
+const ALWAYS = ['open job', 'open company', 'save job', 'read job', 'quick apply to job', 'mark job as applied', 'open employer page', 'go back', 'close', 'scroll down', 'scroll up', 'show actions', 'hide actions', 'show numbers', 'hide numbers', 'help', 'stop', 'baby mode off'];
+/** What can be said now, for a listener that takes hints. In a field anything can be said, so only the way out is one. Pure. */
+export function hintsFor({ jobs, companies, names, writing = false, asking = false }: { jobs: number[]; companies: number[]; names: string[]; writing?: boolean; asking?: boolean }): Hint[] {
+  if (writing) return [{ phrase: 'done', boost: SURE }];
+  const out = new Map<string, number>(), add = (phrase: string, boost: number) => { if (phrase && !out.has(phrase) && out.size < MOST_HINTS) out.set(phrase, boost); };
+  if (asking) for (const p of ['yes', 'no']) add(p, SURE);
+  for (const p of ALWAYS) add(p, SURE);
+  for (const [what, ns] of [['job', jobs], ['company', companies]] as const) for (const n of ns) { add(`${what} ${numberWords(n)}`, SURE); add(`open ${what} ${numberWords(n)}`, SURE); }
+  for (const name of names) { const p = plain(name); if (p.split(' ').length <= 6 && /\p{L}{2}/u.test(p)) add(p, MAYBE); }
+  return [...out].map(([phrase, boost]) => ({ phrase, boost }));
+}
+
+/** Of what a listener thinks was said, the likeliest first: the first one that can be done here, else the likeliest. Pure. */
+export function bestGuess(guesses: string[], works: (c: Command) => boolean): string {
+  return guesses.find((g) => { const c = parseCommand(g); return !!c && works(c); }) ?? guesses[0] ?? '';
+}
