@@ -70,7 +70,10 @@ export interface Overview {
   labels: Record<string, { labels: number; postings: number }>;
   log: { at: IsoTime; action: string; target: string | null }[];
   excluded: { id: string; name: string; website: string | null; excluded: string }[];
+  /** How the MCP server does (scanner/src/mcp-counts.ts). */
+  mcp?: { day: McpTool[]; month: McpTool[]; degraded: string[] };
 }
+interface McpTool { tool: string; calls: number; outcomes: Partial<Record<string, number>>; medianMs: number | null; p95Ms: number | null; over: boolean; meanBytes: number | null }
 export type Admin = ReturnType<typeof createAdmin>;
 type ReviewModule = typeof import('./owner/review.ts');
 interface CompanyDraft { name: string; website: string; careers: string; jobs: string; status: string; evidence: string; note: string }
@@ -372,6 +375,23 @@ export function createAdmin({ companyName, selectCompany, reloadPulse, uploadLab
         h('p', { class: 'mut' }, list.map((c, i) => [i ? ', ' : '', safeUrl(c.website) ? h('a', { href: safeUrl(c.website), target: '_blank', rel: 'noopener noreferrer' }, c.name) : c.name])))));
   }
 
+  /** The MCP server in totals: nothing about who asked or what is counted. */
+  function mcpSection(o: Overview) {
+    if (!o.mcp) return null;
+    const { day, month, degraded } = o.mcp, TOOL: Record<string, string> = { door: 'Turned away before a tool', unknown: 'A tool that does not exist' };
+    const ENDED: [string, string][] = [['failed', 'failed'], ['busy', 'told “busy”'], ['limited', 'over the limit of their address'], ['refused', 'refused with a reason'], ['arguments', 'wrong arguments']];
+    const line = (t: McpTool) => h('p', null, h('b', null, TOOL[t.tool] ?? t.tool), ` ${num(t.calls)} call${t.calls === 1 ? '' : 's'}`,
+      t.medianMs === null || t.p95Ms === null ? '' : ` · half within about ${num(t.medianMs)} ms, 95% within ${t.over ? 'more than' : 'about'} ${num(t.p95Ms)} ms`,
+      t.meanBytes === null ? '' : ` · ${num(Math.max(1, Math.round(t.meanBytes / 1024)))} KB each`,
+      ENDED.filter(([k]) => t.outcomes[k]).map(([k, text]) => ` · ${num(t.outcomes[k]!)} ${text}`));
+    const span = (title: string, list: McpTool[]) => [h('p', { class: 'mut' }, title), list.length ? list.map(line) : h('p', null, 'No calls.')];
+    return h('section', null,
+      h('h3', { class: 'h' }, `MCP server${degraded.length ? ' · degraded' : ''}`),
+      degraded.length ? h('p', { class: 'snote' }, `In each of the last three hours with 20 calls or more, ${degraded.join(', and ')}. What to do: `, h('a', { href: '/ai-infrastructure#mcp-server' }, 'How it works')) : null,
+      h('p', { class: 'mut hint' }, 'Totals by hour, up to a minute old. What was asked, and by whom, is not counted.'),
+      span('Last 24 hours', day), h('details', null, h('summary', null, 'Last 30 days'), span('Since the counting began, at most 30 days', month)));
+  }
+
   const reviewSection = () => (O.review && O.reviewUi ? O.reviewUi.reviewSection(O.review, {
     api, act, press, says, board, queue: () => O.review, selectCompany, field, STATUS_TEXT, CONF_TEXT, close: () => dialog.close(), rerender: () => refresh('review'),
   }) : null);
@@ -417,7 +437,7 @@ export function createAdmin({ companyName, selectCompany, reloadPulse, uploadLab
       note: O.note ? h('p', { class: 'snote', role: 'status' }, O.note) : null,
       ...(!O.signedIn ? { signIn: signInForm() }
         : !o ? { loading: h('section', null, h('p', { class: 'mut' }, 'Loading…')) }
-          : { tools: toolsSection(), scans: scanSection(o), review: reviewSection(), attention: attentionSection(o), add: addSection(), edits: editsSection(o), excluded: excludedSection(o), labels: labelsSection(o), log: logSection(o), account: accountSection() }),
+          : { tools: toolsSection(), scans: scanSection(o), review: reviewSection(), attention: attentionSection(o), add: addSection(), edits: editsSection(o), excluded: excludedSection(o), labels: labelsSection(o), mcp: mcpSection(o), log: logSection(o), account: accountSection() }),
     };
   }
   /** What is on show: each part, and how it looked when it was made. */

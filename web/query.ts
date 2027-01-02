@@ -139,6 +139,7 @@ export interface RoleQuery {
 }
 /** An open role as these questions see it: a row of /api/open with its companies. */
 export interface QueryRole extends PlacedJob { id: number | null; title: string; firstSeen?: Day | null; platform?: string | null; companies: string[] }
+export interface RoleReader<R extends QueryRole> { scope(r: R): RoleScope; cats(r: R): number[] }
 export const ROLE_ARGS: ArgSchema = {
   type: 'object',
   properties: {
@@ -154,13 +155,14 @@ export const ROLE_ARGS: ArgSchema = {
 };
 /**
  * roles: [{ id, title, location, workplace, limit, label, firstSeen, platform, companies: [id] }].
- * → every match, newest first; cut and dress them with roleCard.
+ * → every match, newest first; cut and dress them with roleCard. `read` tells a role's place and kinds: for a whole
+ * list that takes most of a second, so the server works them out once (#597).
  */
-export function queryRoles<R extends QueryRole>(roles: R[], a: RoleQuery = {}, today = new Date().toISOString().slice(0, 10)): R[] {
+export function queryRoles<R extends QueryRole>(roles: R[], a: RoleQuery = {}, today = new Date().toISOString().slice(0, 10), read: RoleReader<R> = { scope: scopeOf, cats: (r) => categoriesOf(r.title) }): R[] {
   const match = titleMatcher(a.title), scope = a.scope ?? 'worldwide', cats = new Set<string | undefined>(a.categories ?? []);
   const since = a.posted_within_days ? new Date(Date.parse(today) - a.posted_within_days * 86_400_000).toISOString().slice(0, 10) : '';
   return roles.filter((r) => (!a.company_id || r.companies.includes(a.company_id)) && (!a.platform || r.platform === a.platform) && (!since || (r.firstSeen ?? '') >= since)
-    && (!match || match(r.title)) && (!cats.size || categoriesOf(r.title).some((i) => cats.has(CATS[i]))) && (scope === 'any' || scopeOf(r) === scope))
+    && (!match || match(r.title)) && (!cats.size || read.cats(r).some((i) => cats.has(CATS[i]))) && (scope === 'any' || read.scope(r) === scope))
     .sort((x, y) => String(y.firstSeen ?? '').localeCompare(String(x.firstSeen ?? '')) || (y.id ?? 0) - (x.id ?? 0));
 }
 export function roleCard(r: QueryRole, nameOf: (id: string) => string = (id) => id) {

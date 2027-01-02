@@ -318,6 +318,25 @@ journey('the owner’s pages do not show a company as the browser kept it, perha
   assert.ok(owner.some((x) => /globex\/history\S* no-cache$/.test(x)), owner.join());
 });
 
+journey('Admin shows how the MCP server does, and says when it is degraded (#597)', async () => {
+  const { page, context, problems } = await app({ kv: RETURNING, cookie: await fx.ownerCookie() });
+  await signedIn(page);
+  let mcp: object | null = null;
+  await context.route('**/api/admin/overview', async (route) => { const r = await route.fetch(), d = await r.json(); return route.fulfill({ response: r, json: mcp ? { ...d, mcp } : d }); });
+  const open = async () => { await more(page).click(); await page.getByRole('button', { name: 'Admin', exact: true }).click(); return page.getByRole('dialog', { name: 'Owner' }); };
+  let d = await open();
+  await d.getByText('No calls.').first().waitFor();
+  await d.getByRole('button', { name: 'Close' }).first().click();
+  const tool = { tool: 'search_open_roles', calls: 1200, outcomes: { ok: 1180, failed: 20 }, medianMs: 1400, p95Ms: 10_000, over: true, meanBytes: 15_000 };
+  mcp = { day: [tool, { tool: 'door', calls: 3, outcomes: { limited: 3 }, medianMs: null, p95Ms: null, over: false, meanBytes: null }], month: [tool], degraded: ['more than 1% of the calls failed'] };
+  d = await open();
+  await d.getByRole('heading', { name: 'MCP server · degraded' }).waitFor();
+  await d.getByText('In each of the last three hours with 20 calls or more, more than 1% of the calls failed.').waitFor();
+  await d.getByText('search_open_roles 1,200 calls · half within about 1,400 ms, 95% within more than 10,000 ms · 15 KB each · 20 failed').first().waitFor();
+  await d.getByText('Turned away before a tool 3 calls · 3 over the limit of their address').waitFor();
+  clean(problems);
+});
+
 journey('Admin keeps what is being typed while a scan runs (#493)', async () => {
   const { page, context, problems } = await app({ kv: RETURNING, cookie: await fx.ownerCookie() });
   await signedIn(page);

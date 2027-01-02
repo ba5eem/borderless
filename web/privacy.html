@@ -120,7 +120,7 @@
   <p>With <strong>🍼 Baby mode</strong> on, what you dictate goes into a box on the page and is carried out there. It is not saved and not sent. <strong>Listen</strong> uses your microphone only after you press it and your browser asks you, and only where the browser can turn speech into text on your own computer. A dictation app you use with it has its own rules.</p>
 
   <h2>Your own AI app</h2>
-  <p>Claude, Cursor and other apps can use Borderless as an MCP server at <code>/mcp</code>. It answers with public job data only, needs no key, and keeps no record of what was asked. Your conversation stays between you and that app; the server sees only the search it sends. To keep it from being overloaded, the address that asks is counted in memory for a minute and never written down.</p>
+  <p>Claude, Cursor and other apps can use Borderless as an MCP server at <code>/mcp</code>. It answers with public job data only, needs no key, and keeps no record of what was asked or who asked. It counts, by the hour, how often each tool was called, how that ended, how long it took and how long the answers were, and deletes those totals after 90 days. Your conversation stays between you and that app; the server sees only the search it sends. To keep it from being overloaded, the address that asks is counted in memory for a minute and never written down.</p>
 
   <h2>More job boards</h2>
   <p>🔎 More job boards searches other job boards through Claude. Looking at it sends nothing. When you run it, with your own Claude key:</p>
