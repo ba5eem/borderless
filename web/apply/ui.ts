@@ -23,6 +23,7 @@ import { followed, prepareMany, prepareOne, type PrepareContext } from './batch.
 import { STATUS, alreadyApplied, nextStep, readiness, type Check, type NextStep, type Readiness, type Status } from './ready.ts';
 import { logged, type ApplyStore } from './store.ts';
 import { SYSTEMS } from './systems.ts';
+import { besidePaste } from '../posting-link.ts';
 import type { Documents } from '../documents.ts';
 import type { Kid } from '../dom.ts';
 import type { Tracker } from '../tracker.ts';
@@ -38,6 +39,11 @@ export interface QuickApplyContext {
   openCover(job: Job): unknown;
   /** A posting's words you pasted in the workspace, when there are any. */
   postingOf(key: string): Promise<string>;
+  /** Keeps what you pasted, for every box that asks for it (#567), and tells when it was pasted anywhere. */
+  keepPosting(job: Job, text: string): void;
+  onPasted(fn: () => void): void;
+  /** Where the employer lists its roles, when the posting's own page is not known. */
+  careersOf(job: Job): string | null;
   /** Draws the place this is shown in again (the tab's count). */
   redraw(): void;
 }
@@ -344,6 +350,18 @@ export function createQuickApply(ctx: QuickApplyContext) {
   // ---------- step 1: the résumé, how it scores and how it comes across ----------
   const scans = new Map<string, Scan>();
   let scanner: Promise<ReturnType<typeof import('../customize.ts').scanner>> | null = null;
+  /** The postings being pasted here, by role: what is in the box. */
+  const pasting = new Map<string, string>();
+  ctx.onPasted(() => { scans.clear(); draw(); });
+  /** Where the words of a posting are not known: its page, and a box for them. */
+  function pasteBox(p: Prepared) {
+    const job = p.job as Job, text = pasting.get(p.key);
+    if (text === undefined) return h('button', { class: 'lk', type: 'button', 'data-k': `qa-paste-${p.key}`, onclick: () => { pasting.set(p.key, ''); draw(); dialog.querySelector<HTMLElement>('.qa-paste textarea')?.focus(); } }, 'Paste them');
+    const box = h('textarea', { class: 'inp', rows: 5, 'data-k': `qa-words-${p.key}`, 'aria-label': `The posting of ${nameOf(p)}`, oninput: () => { pasting.set(p.key, box.value); } });
+    box.value = text;
+    return h('div', { class: 'qa-paste' }, besidePaste({ url: job.url ?? p.url, sharedUrl: job.sharedUrl }, ctx.careersOf(job)), box,
+      h('button', { class: 'sg sm', type: 'button', onclick: () => { if (!box.value.trim()) return; pasting.delete(p.key); ctx.keepPosting(job, box.value); } }, 'Use these words'));
+  }
   const scanKey = (p: Prepared, d: Doc) => `${p.key}|${d.id}|${d.updatedAt}`;
   /** Scores a résumé against the posting with the same scanner as Customize résumé: in this browser, no AI, no cost. */
   async function scan(p: Prepared, d: Doc) {
@@ -370,7 +388,7 @@ export function createQuickApply(ctx: QuickApplyContext) {
     const x = own ?? scans.get(scanKey(p, d)), disc = analyze(inputOf('resume', d.text)), shares = disc.shares;
     const said = typeof x === 'object' ? (x.score === null ? 'not enough to go by' : [h('strong', null, `${x.score} of 100`), ' for this posting']) : x === 'no-posting' ? 'the words of this posting are not known here' : x === 'failed' ? 'it could not be scored just now' : 'scoring it against the posting…';
     return h('ul', { class: 'qa-read' },
-      h('li', null, h('span', { class: 'lbl' }, 'ATS score'), ' ', h('span', null, said), typeof x === 'object' && x.missing.length ? h('span', { class: 'mut' }, ` · Asked for, and not found in it: ${x.missing.slice(0, 6).join(', ')}${x.missing.length > 6 ? ` and ${x.missing.length - 6} more` : ''}`) : null),
+      h('li', null, h('span', { class: 'lbl' }, 'ATS score'), ' ', h('span', null, said), x === 'no-posting' ? [' ', pasteBox(p)] : null, typeof x === 'object' && x.missing.length ? h('span', { class: 'mut' }, ` · Asked for, and not found in it: ${x.missing.slice(0, 6).join(', ')}${x.missing.length > 6 ? ` and ${x.missing.length - 6} more` : ''}`) : null),
       h('li', { title: NOTE }, h('span', { class: 'lbl' }, 'DISC'), ' ', h('span', null, disc.style === null ? 'not enough in it to say how it comes across' : ['it comes across as ', h('strong', null, styleName(disc.style))]), shares ? h('span', { class: 'mut' }, ` · ${DIM_KEYS.map((k) => `${DIMS[k]} ${shares[k]}%`).join(', ')}. An estimate from its words.`) : null));
   }
   function resumeStep(p: Prepared, locked: boolean) {

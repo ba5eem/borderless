@@ -15,6 +15,7 @@ import { h, usd, fmtDay } from './dom.ts';
 import { hold } from './modes.ts';
 import { capitalNouns, mentions, unnamed } from './mentions.ts';
 import { paperBox } from './paper.ts';
+import { besidePaste } from './posting-link.ts';
 import { discCard } from './disc-ui.ts';
 import { jobKey, localDay } from './tracker.ts';
 import { matchSkills } from './workspace.ts';
@@ -252,6 +253,12 @@ export interface CustomizeContext {
   /** The cover letter box for the same job (#335). */
   openCover?(job: Job): unknown;
   companyName(id: string): string;
+  /** A posting's words pasted before, here or elsewhere, when there are any. */
+  postingOf?(key: string): Promise<string>;
+  /** Keeps what you pasted, for every box that asks for it (#567). */
+  keepPosting?(job: Job, text: string): void;
+  /** Where the employer lists its roles, when the posting's own page is not known. */
+  careersOf?(job: Job): string | null;
   onChange?(): unknown;
   /** You changed the résumé for this role, or came back to its score (#414). */
   onWork?(job: Job, kind: 'edit' | 'ats'): unknown;
@@ -263,6 +270,8 @@ interface Work {
   job: Job;
   state: 'loading' | 'need' | 'running' | 'ready' | 'made' | 'error';
   posting: string;
+  /** The posting was read here, so it is not one you have to paste. */
+  read?: boolean;
   doc?: Doc;
   /** proven: how many of its bullets did better than your others. */
   R?: Tailored & { proven?: { n: number; of: number } | null };
@@ -297,7 +306,7 @@ export function createCustomize(ctx: CustomizeContext) {
   async function open(job: Job) {
     const key = jobKey(job);
     let S = all.get(key);
-    if (!S) all.set(key, S = { key, job, state: 'loading', posting: job.jd ?? '' });
+    if (!S) all.set(key, S = { key, job, state: 'loading', posting: job.jd ?? '', read: !!job.jd });
     shown = S;
     render();
     if (!dialog.open) dialog.showModal();
@@ -312,9 +321,10 @@ export function createCustomize(ctx: CustomizeContext) {
     if (!S.posting && job.id !== null && job.id !== undefined && !job.source) {
       try {
         const r = await fetch(`/api/postings/${encodeURIComponent(job.id)}`);
-        if (r.ok) { const d: PostingDetail = await r.json(); S.posting = d.description ?? ''; S.job = { ...job, title: job.title ?? d.title, url: job.url ?? d.url, companyName: job.companyName || (d.companies ?? []).map(ctx.companyName).join(' / ') }; }
+        if (r.ok) { const d: PostingDetail = await r.json(); S.posting = d.description ?? ''; S.read = !!S.posting; S.job = { ...job, title: job.title ?? d.title, url: job.url ?? d.url, companyName: job.companyName || (d.companies ?? []).map(ctx.companyName).join(' / ') }; }
       } catch { /* you can paste it */ }
     }
+    S.posting ||= await ctx.postingOf?.(S.key) ?? '';
     const made = ctx.docs.list('resume').find((d) => d.forJob === S.key);
     if (made) { S.state = 'made'; S.doc = made; ctx.onWork?.(S.job, 'ats'); return render(S); }
     if (S.state !== 'loading') return;
@@ -550,7 +560,7 @@ export function createCustomize(ctx: CustomizeContext) {
       ];
     }
     const has = hasSource(), key = ctx.getKey();
-    const paste = h('textarea', { class: 'inp', id: 'cz-post', rows: '8', placeholder: 'Paste the job description here', oninput: () => { S.posting = paste.value; go.disabled = !ready(); price(S); } });
+    const paste = h('textarea', { class: 'inp', id: 'cz-post', rows: '8', placeholder: 'Paste the job description here', oninput: () => { S.posting = paste.value; go.disabled = !ready(); price(S); }, onchange: () => { if (!S.read) ctx.keepPosting?.(S.job, paste.value); } });
     paste.value = S.posting;
     const ready = () => !!(key && has && S.posting.trim());
     const go = button('Customize my résumé', () => start(S), 'sg on');
@@ -562,7 +572,7 @@ export function createCustomize(ctx: CustomizeContext) {
       key ? null : h('div', { class: 'cz-need' }, h('p', null, h('strong', null, 'It needs your own AI key. '), 'The key stays in this browser. Your résumés and the posting go to the AI service you choose (Anthropic for Claude), not to Borderless.'), button('Add your AI key', () => { close(); ctx.openKey(); })),
       has ? null : h('div', { class: 'cz-need' }, h('p', null, h('strong', null, 'It needs a résumé of yours. '), ctx.docs.sources().left.length ? 'The one you added has no text yet: open it and press “Add its text”.' : 'Add the ones you have, as PDF, Word or text. The more you add, the more there is to choose from.'), button('📄 Résumés & letters', () => { close(); ctx.docs.open(); })),
       basePick(S), usePick(S), pagesPick(S), key ? sendsBox(S) : null,
-      h('label', { class: 'fld', for: 'cz-post' }, h('span', { class: 'lbl' }, 'The job description'), paste),
+      h('label', { class: 'fld', for: 'cz-post' }, h('span', { class: 'lbl' }, 'The job description'), paste), S.read ? null : besidePaste(S.job, ctx.careersOf?.(S.job)),
       h('div', { class: 'row' }, go, S.doc ? button('Back to the one you made', () => { S.state = S.R ? 'ready' : 'made'; S.error = ''; render(S); }) : null),
     ];
   }

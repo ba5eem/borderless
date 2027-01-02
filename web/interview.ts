@@ -8,6 +8,7 @@
 import { h, usd, fmtDay } from './dom.ts';
 import { hold } from './modes.ts';
 import * as store from './store.ts';
+import { besidePaste } from './posting-link.ts';
 import { jobKey } from './tracker.ts';
 import { aiName, sentTo } from './llm/providers.ts';
 import { redact } from './redact.ts';
@@ -36,6 +37,10 @@ export interface InterviewOptions {
   fitOf?(id: number): Fit | null;
   /** A posting's words from the workspace, when there are any. */
   postingOf?(key: string): Promise<string>;
+  /** Keeps what you pasted, for every box that asks for it (#567). */
+  keepPosting?(job: Job, text: string): void;
+  /** Where the employer lists its roles, when the posting's own page is not known. */
+  careersOf?(job: Job): string | null;
 }
 export type Interview = ReturnType<typeof createInterview>;
 /** One job's prep, from opening the window to the result. */
@@ -44,6 +49,8 @@ interface PrepWork {
   job: Job;
   state: 'loading' | 'ask' | 'running' | 'done';
   posting: string;
+  /** The posting was read here, so it is not one you have to paste. */
+  read?: boolean;
   resumeId: string | null;
   error: string;
   had?: SavedPrep | null;
@@ -115,6 +122,8 @@ export function createInterview(ctx: InterviewOptions) {
     const [p, d]: [PostingDetail | null, CompanyDetail | null] = await Promise.all([
       !mine.posting && job.id != null && !job.source ? fetch(`/api/postings/${encodeURIComponent(job.id)}`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null,
       job.company ? fetch(`/api/companies/${encodeURIComponent(job.company)}`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null]);
+    mine.read = !!(mine.posting || p?.description);
+    if (p) mine.job = { ...job, url: job.url ?? p.url };
     mine.posting ||= p?.description || await ctx.postingOf?.(mine.key) || '';
     mine.d = d;
     // The résumé that went with this application; else the one made for it; else the main one.
@@ -178,18 +187,23 @@ export function createInterview(ctx: InterviewOptions) {
         h('span', { class: 'mut hint' }, `Made ${fmtDay(at)} by ${model} · ${usd(paid)}. Kept in this browser only.`)),
     ];
   }
+  /** What it costs and what is sent, once there is a résumé and a posting. */
+  const costs = (s: PrepWork) => (ctx.getKey() && s.context ? `${s.est == null ? 'The cost is not known: Borderless has no price for this model' : `About ${usd(s.est)}`}. Sends that résumé, the posting and what Borderless knows about the company to ${sentTo()}, not to Borderless.` : '');
   function form(s: PrepWork, again: boolean) {
     const key = ctx.getKey(), docs = ctx.docs.list('resume').filter((d) => d.text);
-    const post = h('textarea', { class: 'inp', id: 'iv-post', rows: '6', placeholder: 'Paste the job description here', onchange: async () => { s.posting = post.value; await price(s); render(); } });
+    const post = h('textarea', { class: 'inp', id: 'iv-post', rows: '6', placeholder: 'Paste the job description here', oninput: () => { s.posting = post.value; },
+      // Not drawn again: you may be pressing what is beside it.
+      onchange: async () => { if (!s.read) ctx.keepPosting?.(s.job, s.posting); await price(s); go.disabled = !key || !s.context; said.textContent = costs(s); } });
     post.value = s.posting;
     const go = button(again ? 'Make a new one' : 'Prepare me', run, again ? 'sg' : 'sg on');
+    const said = h('span', { class: 'mut hint' }, costs(s));
     go.disabled = !key || !s.context;
     return [
       key ? null : h('div', { class: 'cz-need' }, h('p', null, h('strong', null, 'It needs your own AI key. '), 'The key stays in this browser.'), button('Add your AI key', () => { close(); ctx.openKey(); })),
       docs.length ? h('label', { class: 'fld', for: 'iv-res' }, h('span', { class: 'lbl' }, 'The résumé they have'), h('select', { class: 'inp', id: 'iv-res', onchange: async (e: Event & { target: HTMLSelectElement }) => { s.resumeId = e.target.value; await price(s); render(); } }, docs.map((d) => h('option', { value: d.id, selected: d.id === s.resumeId }, d.name))))
         : h('div', { class: 'cz-need' }, h('p', null, h('strong', null, 'It needs a résumé of yours. '), 'Add the one you sent.'), button('Open 📄 Résumés & letters', () => { close(); ctx.docs.open(); })),
-      again ? null : h('label', { class: 'fld', for: 'iv-post' }, h('span', { class: 'lbl' }, 'The job description'), post),
-      h('div', { class: 'row' }, go, key && s.context ? h('span', { class: 'mut hint' }, `${s.est == null ? 'The cost is not known: Borderless has no price for this model' : `About ${usd(s.est)}`}. Sends that résumé, the posting and what Borderless knows about the company to ${sentTo()}, not to Borderless.`) : null),
+      again ? null : h('label', { class: 'fld', for: 'iv-post' }, h('span', { class: 'lbl' }, 'The job description'), post), again || s.read ? null : besidePaste(s.job, ctx.careersOf?.(s.job)),
+      h('div', { class: 'row' }, go, said),
     ];
   }
   function render() {

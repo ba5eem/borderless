@@ -9,6 +9,7 @@ import { hold } from './modes.ts';
 import { jobKey } from './tracker.ts';
 import { letterDocx, letterText, DOCX } from './resume-file.ts';
 import { paperBox } from './paper.ts';
+import { besidePaste } from './posting-link.ts';
 import { skillsIn, SKILL_BY_KEY } from './skillwords.ts';
 import { aiName, sentTo } from './llm/providers.ts';
 import { toast } from './toast.ts';
@@ -55,6 +56,10 @@ export interface CoverContext {
   openKey(): unknown;
   /** A posting's words from the workspace, when there are any. */
   postingOf?(key: string): Promise<string>;
+  /** Keeps what you pasted, for every box that asks for it (#567). */
+  keepPosting?(job: Job, text: string): void;
+  /** Where the employer lists its roles, when the posting's own page is not known. */
+  careersOf?(job: Job): string | null;
 }
 export type Cover = ReturnType<typeof createCover>;
 interface Work {
@@ -62,6 +67,8 @@ interface Work {
   job: Job;
   state: 'loading' | 'ask' | 'running' | 'done';
   posting: string;
+  /** The posting was read here, so it is not one you have to paste. */
+  read?: boolean;
   resumeId: string | null;
   /** The earlier letters to learn from, by id. */
   use: Set<string>;
@@ -97,8 +104,9 @@ export function createCover(ctx: CoverContext) {
     await Promise.all([ctx.docs.load(), ctx.career.load()]);
     const { job } = S;
     if (!S.posting && job.id != null && !job.source) {
-      try { const r = await fetch(`/api/postings/${encodeURIComponent(job.id)}`); if (r.ok) S.posting = ((await r.json()) as PostingDetail).description ?? ''; } catch { /* you can paste it */ }
+      try { const r = await fetch(`/api/postings/${encodeURIComponent(job.id)}`); if (r.ok) { const p = (await r.json()) as PostingDetail; S.posting = p.description ?? ''; S.job = { ...job, url: job.url ?? p.url }; } } catch { /* you can paste it */ }
     }
+    S.read = !!S.posting;
     S.posting ||= await ctx.postingOf?.(S.key) ?? '';
     const rec = ctx.tracker.get(job), resumes = ctx.docs.list('resume');
     S.resumeId = [rec?.docs?.resume, resumes.find((d) => d.forJob === S.key)?.id, ctx.docs.sources().use[0]?.id].find((id) => id && ctx.docs.get(id)?.text) ?? null;
@@ -172,7 +180,7 @@ export function createCover(ctx: CoverContext) {
     const go = button(S.doc ? 'Write a new one' : 'Write my letter', () => write(S), S.doc ? 'sg' : 'sg on');
     go.disabled = !ready();
     const changed = () => { go.disabled = !ready(); price(S); };
-    const area = (id: string, value: string, rows: number, placeholder: string, set: (v: string) => void) => { const t = h('textarea', { class: 'inp', id, rows, placeholder, oninput: () => { set(t.value); go.disabled = !ready(); }, onchange: changed }); t.value = value; return t; };
+    const area = (id: string, value: string, rows: number, placeholder: string, set: (v: string) => void, left = () => {}) => { const t = h('textarea', { class: 'inp', id, rows, placeholder, oninput: () => { set(t.value); go.disabled = !ready(); }, onchange: () => { changed(); left(); } }); t.value = value; return t; };
     return [
       key ? null : h('div', { class: 'cz-need' }, h('p', null, h('strong', null, 'Writing it for you needs your own AI key. '), 'The key stays in this browser. Without one, start from a blank letter below.'), button('Add your AI key', () => { close(); ctx.openKey(); })),
       resumes.length ? h('label', { class: 'fld', for: 'cv-res' }, h('span', { class: 'lbl' }, 'The résumé that goes with it'), h('select', { class: 'inp', id: 'cv-res', onchange: (e: Event & { target: HTMLSelectElement }) => { S.resumeId = e.target.value; changed(); } }, resumes.map((d) => h('option', { value: d.id, selected: d.id === S.resumeId }, d.name))))
@@ -181,7 +189,7 @@ export function createCover(ctx: CoverContext) {
         h('ul', null, letters.map((d) => h('li', null, h('label', null, h('input', { type: 'checkbox', checked: S.use.has(d.id), onchange: (e: Event & { target: HTMLInputElement }) => { if (e.target.checked) S.use.add(d.id); else S.use.delete(d.id); price(S); } }), ' ', d.name)))))
         : h('p', { class: 'mut hint' }, 'Add letters you sent before to 📄 Résumés & letters and it learns how you write.'),
       h('label', { class: 'fld', for: 'cv-notes' }, h('span', { class: 'lbl' }, 'Anything it should say? (optional)'), area('cv-notes', S.notes, 2, 'Why this company, someone you know there, when you can start…', (v) => { S.notes = v; })),
-      S.doc && S.posting.trim() ? null : h('label', { class: 'fld', for: 'cv-post' }, h('span', { class: 'lbl' }, 'The job description'), area('cv-post', S.posting, 6, 'Paste the job description here', (v) => { S.posting = v; })),
+      S.doc && S.posting.trim() ? null : [h('label', { class: 'fld', for: 'cv-post' }, h('span', { class: 'lbl' }, 'The job description'), area('cv-post', S.posting, 6, 'Paste the job description here', (v) => { S.posting = v; }, () => { if (!S.read) ctx.keepPosting?.(S.job, S.posting); })), S.read ? null : besidePaste(S.job, ctx.careersOf?.(S.job))],
       h('div', { class: 'row' }, go, S.doc ? null : button('Start from a blank letter', () => byHand(S)),
         key ? h('span', { class: 'mut hint' }, h('span', { class: 'cv-est' }, est ? `About ${usd(est)}. ` : ''), `Sends your résumés, the letters you ticked and the posting to ${sentTo()}, not to Borderless.`) : null)];
   }

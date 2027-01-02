@@ -14,6 +14,7 @@ import { download, tidy } from './documents.ts';
 import { activeProvider, aiName, sentTo } from './llm/providers.ts';
 import { redact } from './redact.ts';
 import { discCard } from './disc-ui.ts';
+import { besidePaste } from './posting-link.ts';
 import type { tailorResume } from './claude.ts';
 import type { Documents } from './documents.ts';
 import type { Tracker } from './tracker.ts';
@@ -27,11 +28,11 @@ export const MAX_DRAFTS = 40;
 
 const draftsIn = (x: unknown) => (x && typeof x === 'object' && !Array.isArray(x) ? x as Record<string, Draft> : {});
 /**
- * Saves the draft of one role, or removes it (null). The others are read again in the same
+ * Saves the draft of one role, also as made from the one that is there, or removes it (null). The others are read again in the same
  * transaction, so what another tab saved in the meantime stays (#272).
  */
-export const saveDraft = (db: Pick<typeof store, 'update'>, key: string, draft: Draft | null) => db.update('kv', 'workspace', (now) => {
-  const all = { ...draftsIn(now) };
+export const saveDraft = (db: Pick<typeof store, 'update'>, key: string, to: Draft | null | ((was: Draft | undefined) => Draft)) => db.update('kv', 'workspace', (now) => {
+  const all = { ...draftsIn(now) }, draft = typeof to === 'function' ? to(all[key]) : to;
   if (draft) all[key] = draft; else delete all[key];
   const keys = Object.keys(all).sort((a, b) => String(all[b]?.at).localeCompare(String(all[a]?.at)));
   for (const k of keys.slice(MAX_DRAFTS)) delete all[k];
@@ -77,6 +78,8 @@ export interface WorkspaceContext {
   companyName: (id: string) => string;
   openPrep?: (job: Job) => void;
   openCover?: (job: Job) => void;
+  /** Where the employer lists its roles, for a posting that has to be pasted. */
+  careersOf?: (job: Job) => string | null;
   /** You changed the résumé for this role (#414). */
   onEdit?: (job: Job) => unknown;
 }
@@ -228,7 +231,7 @@ export function createWorkspace(ctx: WorkspaceContext) {
       h('div', { class: 'ws' },
         h('section', { class: 'ws-l' }, h('div', { class: 'ws-bar' }, h('h3', { class: 'h' }, 'The posting'),
           h('button', { class: 'sg sm', type: 'button', title: 'Puts the part of the posting you selected into your text, to rewrite in your words', onmousedown: readSel, onclick: () => { if (picked.trim()) insert(picked.trim()); else say('Select some words in the posting first.'); } }, 'Copy selection →')),
-        w.failed ? h('p', { class: 'mut' }, 'The posting could not be loaded. Paste it here instead.') : null, post),
+        w.failed ? h('p', { class: 'mut' }, 'The posting could not be loaded. Paste it here instead.') : null, w.pasted ? besidePaste(J, ctx.careersOf?.(J)) : null, post),
         h('section', { class: 'ws-r' }, h('div', { class: 'ws-bar' }, h('span', { class: 'segs', role: 'tablist', 'aria-label': 'What to work on' }, tab('resume', 'Résumé'), tab('cover', 'Cover letter')), pick),
           editor,
           h('div', { class: 'row' }, h('button', { class: 'sg on', type: 'button', onclick: saveVersion }, 'Save for this role'),

@@ -4,6 +4,7 @@
 // Patterned backgrounds are left out. What you type in a password or key field is never drawn.
 
 import { cropFor, encode, MAX_W } from './capture.ts';
+import { popups } from './dom.ts';
 import { sure } from './sure.ts';
 
 /** A part of the window, in CSS pixels. */
@@ -168,7 +169,8 @@ async function paint(g: CanvasRenderingContext2D, s: Box, view: { w: number; h: 
   g.fillRect(s.x, s.y, s.w, s.h);
   await draw(document.body, s);
   // Popups are over everything, in the order they opened, each with its veil.
-  for (const el of top) { // one that is drawn can add the ones inside it
+  const order: Element[] = popups(), last = (el: Element) => (order.includes(el) ? order.indexOf(el) : order.length);
+  for (const el of top.sort((a, b) => last(a) - last(b))) { // one that is drawn can add the ones inside it
     const veil = getComputedStyle(el, '::backdrop').backgroundColor;
     if (seen(veil)) { g.fillStyle = veil; g.fillRect(0, 0, view.w, view.h); }
     await draw(el, s, true);
