@@ -8,7 +8,8 @@ const read = (f: string) => fs.readFileSync(new URL(`../../web/${f}`, import.met
 const Q = JSON.parse(read('data/quality.json'));
 
 test('the page says what its data says', () => {
-  assert.equal(fill(read('quality.html'), Q), read('quality.html'), 'run node scripts/quality.ts');
+  for (const page of ['quality.html', 'security.html']) assert.equal(fill(read(page), Q), read(page), 'run node scripts/quality.ts');
+  assert.equal(Q.waves.reduce((n: number, w: any) => n + w.security, 0), Q.security.total);
   assert.equal(Q.issues.length, Q.total);
   assert.equal(Q.waves.reduce((n: number, w: any) => n + w.count, 0), Q.total);
   assert.equal(Q.waves.length, WAVES.length);
@@ -20,7 +21,8 @@ test('counting: pull requests and the loop switch are left out, open issues have
   const q = count([...list, issue(270), issue(900, { pull_request: {} }), issue(901)], Q, '2027-01-02T01:00:00Z');
   assert.equal(q.total, Q.total + 1);
   assert.equal(q.open, Q.open + 1);
-  assert.equal(q.waves.at(-1)!.bugs, 1);
+  // A new issue belongs to the last wave without an end: the audits between were each filed in one go.
+  assert.deepEqual(q.waves.filter((w) => w.bugs).map((w) => [w.name, w.bugs]), [['Using it, round three', 1]]);
   assert.equal(q.medianHours, Q.medianHours);
 });
 

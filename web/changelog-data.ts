@@ -8,6 +8,10 @@ export type Kind = keyof typeof KINDS;
 export interface Release { version: string; date: string; title: string; items: [kind: Kind, text: string][] }
 
 export const CHANGES: Release[] = [
+  { version: '1.22.1', date: '2027-01-02', title: 'A page about security', items: [
+    ['new', 'The Security page: how Borderless is protected, which holes were found and closed, what is not covered, and how to report one.'],
+    ['better', 'The Quality page counts every issue up to today and today’s tests. Features and About say what is new, with pictures of Borderless as it is now.'],
+  ] },
   { version: '1.22.0', date: '2027-01-02', title: 'Opened today, real project links, and quieter tips', items: [
     ['new', 'A small eye marks the companies you opened today, in every list. It is gone the next day.'],
     ['new', 'Beside a posting, the DISC reading says which of the four the posting’s own words ask more of than your résumé shows, quotes them, and can ask for a new résumé with that in mind.'],

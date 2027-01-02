@@ -47,10 +47,10 @@ test('the first download leaves out the other layout, the games, the tour, the j
 });
 
 test('every plain page links to every other, the links work, and Loops says which loop is not built (#283)', () => {
-  const pages = ['features', 'visualize', 'quality', 'loops', 'typescript', 'about', 'privacy', 'terms', 'wiring', 'backend', 'changelog'];
+  const pages = ['features', 'visualize', 'quality', 'loops', 'typescript', 'about', 'security', 'privacy', 'terms', 'wiring', 'backend', 'changelog'];
   for (const p of pages) {
     const html = read(`${p}.html`);
-    for (const to of ['features', 'loops', 'changelog', 'about', 'privacy', 'terms']) assert.ok(html.includes(`href="/${to}"`), `${p} → ${to}`);
+    for (const to of ['features', 'loops', 'changelog', 'about', 'security', 'privacy', 'terms']) assert.ok(html.includes(`href="/${to}"`), `${p} → ${to}`);
     const top = /<nav aria-label="Site">[\s\S]*?<\/nav>/.exec(html)![0];
     assert.match(top, /href="\/loops"[^>]*>Loops<\/a>\s*<a href="\/typescript"/, `${p}: TypeScript next to Loops, at the top (#404)`);
     assert.doesNotMatch(html, /elev[eé]\b/i, p);

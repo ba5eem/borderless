@@ -168,7 +168,7 @@ journey('accessibility: the main views and the plain pages pass the automatic ch
   await splitter.focus();
   await page.keyboard.press('ArrowLeft');
   assert.ok(Number(await splitter.getAttribute('aria-valuenow')) > width, 'the splitter says how far it is');
-  for (const p of ['about', 'features', 'quality', 'privacy', 'terms', 'visualize', 'typescript', 'wiring', 'backend']) {
+  for (const p of ['about', 'features', 'quality', 'security', 'privacy', 'terms', 'visualize', 'typescript', 'wiring', 'backend']) {
     await page.goto(`${fx.base}/${p}`);
     await accessible(page, p);
   }
