@@ -69,10 +69,13 @@ journey('skipping the setup goes straight to the results and saves nothing', asy
 });
 
 journey('a tab still starting when another one resets drops its writes without an error', async () => {
-  const { page, problems } = await app({ kv: RETURNING });
-  await page.locator('tbody th button.rn').first().waitFor();
+  const { page: first, context, problems } = await app({ kv: RETURNING });
+  await first.locator('tbody th button.rn').first().waitFor();
+  // On a page without the app, which reloads at its first dropped write, and writes on its own too.
+  await first.close();
+  const page = await context.newPage();
+  await page.goto(`${fx.base}/terms`);
   const said = await page.evaluate(async () => {
-    // Its own copy of the module: the app's would reload the page at the first dropped write.
     const store = await import('/store.js?alone');
     await store.get('kv', 'profile');
     const db = await new Promise<IDBDatabase>((ok) => { const r = indexedDB.open('borderless'); r.onsuccess = () => ok(r.result); });
