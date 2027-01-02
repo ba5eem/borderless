@@ -85,7 +85,9 @@ export interface Route {
 }
 export interface Dialog { type(): string; message(): string; accept(promptText?: string): Promise<void> }
 export interface Download { suggestedFilename(): string; path(): Promise<string>; saveAs(path: string): Promise<void> }
-interface CDPSession { send(method: string, params?: Record<string, unknown>): Promise<any>; detach(): Promise<void> }
+interface CDPSession {
+  on(event: 'ServiceWorker.workerVersionUpdated', fn: (e: { versions: { runningStatus: string }[] }) => void): void;
+  send(method: string, params?: Record<string, unknown>): Promise<any>; detach(): Promise<void> }
 type RouteHandler = (route: Route) => unknown;
 export interface Page extends Finders {
   keyboard: { press(key: string): Promise<void>; type(text: string, options?: { delay?: number }): Promise<void>; insertText(text: string): Promise<void> };

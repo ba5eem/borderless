@@ -10,6 +10,7 @@ export interface Release { version: string; date: string; title: string; items: 
 export const CHANGES: Release[] = [
   { version: '1.22.2', date: '2027-01-02', title: 'Report a security problem privately', items: [
     ['new', 'The Security page links to a private report on GitHub, so what you found is not public while it is being fixed.'],
+    ['fixed', 'The browser extension fills a form again after an error also when the browser had put the extension to sleep. Sometimes it then left the form empty.'],
   ] },
   { version: '1.22.1', date: '2027-01-02', title: 'A page about security', items: [
     ['new', 'The Security page: how Borderless is protected, which holes were found and closed, what is not covered, and how to report one.'],
