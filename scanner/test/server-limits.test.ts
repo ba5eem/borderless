@@ -13,6 +13,7 @@ import { background } from '../src/background.ts';
 import { createAuth, rateLimiter } from '../src/auth.ts';
 import { connect, FOR_VISITORS } from '../src/db.ts';
 import { createServer, readJson } from '../src/server.ts';
+import { TooBusy } from '../src/turns.ts';
 import type { ServerOptions } from '../src/server.ts';
 import type { Pool } from '../src/types.ts';
 
@@ -168,6 +169,14 @@ test('with a full queue for the database, or no answer from it in time, the visi
       assert.match(r.text, /Too busy right now/);
     } finally { await s.close(); }
   }
+});
+
+test('a form that finds no place in the line is a 503, to ask again in a moment (#549)', async () => {
+  const s = await serve(async (sql) => (/external_id/.test(sql) ? { rows: [{ id: '7', url: 'https://x.test/7', external_id: '7', platform: 'lever', token: 'acme', closed: false, tracked_until: null }] } : none(sql)), { forms: () => Promise.reject(new TooBusy()) });
+  try {
+    const r = await s.get('/api/postings/7/form');
+    assert.deepEqual([r.status, r.headers.get('retry-after'), JSON.parse(r.text).error], [503, '5', 'Too busy right now. Try again in a moment.']);
+  } finally { await s.close(); }
 });
 
 test('a body that trickles in is given up on, and slow connections have limits (#341)', async () => {

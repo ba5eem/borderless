@@ -28,6 +28,7 @@ import { createAdmin, BadInput, NotFound, Conflict } from './admin.ts';
 import { ScanBusy } from './scan.ts';
 import { CONNECT } from '../../web/llm/providers.ts';
 import { isPrivateIp } from './http.ts';
+import { TooBusy } from './turns.ts';
 import { createMcp, MCP_BODY_LIMIT } from './mcp-server.ts';
 import { createReports, Unanswered, Unavailable } from './reports.ts';
 import type { IncomingMessage, OutgoingHttpHeaders } from 'node:http';
@@ -497,11 +498,11 @@ export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, r
       // No free database connection in time, or a statement over its limit (#341): busy, not broken.
       const busy = (err as { code?: string }).code === '57014' || /^timeout exceeded when trying to connect|due to connection timeout$/.test((err as Error).message);
       const status = busy ? 503 : err instanceof HttpError ? err.status : err instanceof BadInput ? 400 : err instanceof NotFound ? 404
-        : err instanceof Conflict || err instanceof ScanBusy ? 409 : err instanceof Unanswered ? 504 : err instanceof Unavailable ? 503 : 500;
+        : err instanceof Conflict || err instanceof ScanBusy ? 409 : err instanceof Unanswered ? 504 : err instanceof Unavailable || err instanceof TooBusy ? 503 : 500;
       if (status === 500 || busy) console.error(busy ? `Too busy for ${p}: ${(err as Error).message}` : err);
       if (res.headersSent) return res.destroy();
       if (status === 429) res.setHeader('retry-after', '60');
-      if (busy || (status === 503 && err instanceof HttpError)) res.setHeader('retry-after', '5');
+      if (busy || (status === 503 && (err instanceof HttpError || err instanceof TooBusy))) res.setHeader('retry-after', '5');
       try {
         await send(status, { error: busy ? 'Too busy right now. Try again in a moment.' : err instanceof ScanBusy ? 'A scan is already running' : status === 500 ? 'internal error' : (err as Error).message });
       } catch (again) {

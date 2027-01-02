@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { greenhouseFields, leverFields, formAnswers, FORM_READERS, type FormRef } from '../src/ats/forms.ts';
+import { TooBusy } from '../src/turns.ts';
 import type { FormField } from '../../web/types.ts';
 
 const ref = (over: Partial<FormRef> = {}): FormRef => ({ id: 7, url: 'https://jobs.lever.co/acme/abc', externalId: 'abc', platform: 'lever', token: 'acme', closed: false, ...over });
@@ -108,6 +109,27 @@ test('no more than four forms are read at a time', async () => {
   const forms = formAnswers({ readers: { lever: { from: 'page', applyUrl: (r) => r.url, read: async () => { most = Math.max(most, ++now); await new Promise((r) => setTimeout(r, 5)); now--; return []; } } } });
   await Promise.all(Array.from({ length: 12 }, (_, i) => forms(ref({ id: i }))));
   assert.equal(most, 4);
+});
+
+test('a place that comes free goes to who waits, and a long line is not joined (#549)', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  let now = 0, most = 0;
+  const go: (() => void)[] = [];
+  const forms = formAnswers({ readers: { lever: { from: 'page', applyUrl: (r) => r.url, read: async () => { most = Math.max(most, ++now); await new Promise<void>((ok) => go.push(ok)); now--; return []; } } } });
+  const all = Array.from({ length: 24 }, (_, i) => forms(ref({ id: i }))); // four read, twenty wait
+  await assert.rejects(forms(ref({ id: 24 })), TooBusy);
+  // One comes in between the end of a read and the start of the next: it must not be a fifth.
+  const late: Promise<unknown>[] = [];
+  for (let round = 0; late.length < 3 || go.length; round++) {
+    go.shift()?.();
+    for (let i = 0; i < 6; i++) { await null; if (round < 3 && i === round) late.push(forms(ref({ id: 100 + round })).catch(() => null)); }
+    await new Promise((ok) => setImmediate(ok));
+  }
+  await Promise.all([...all, ...late]);
+  assert.equal(most, 4);
+  const again = forms(ref({ id: 24 })); // nothing is kept of the one that was sent away
+  go.shift()!();
+  assert.equal((await again).why, null);
 });
 
 test('Lever: only its own application pages are read, whatever link a posting carries', async () => {

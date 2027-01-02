@@ -8,6 +8,7 @@
 
 import { getJson, getHtml } from '../http.ts';
 import { htmlToText, decodeEntities } from '../text.ts';
+import { TooBusy, turns } from '../turns.ts';
 import type { ApplyForm, Day, FormField, NoForm, PostingForm } from '../../../web/types.ts';
 
 /** A posting as the database has it: where it is, and on which board. */
@@ -116,22 +117,17 @@ export const FORM_READERS: Record<string, FormReader> = {
   },
 };
 
-const KEEP_MS = 6 * 3600_000, RETRY_MS = 5 * 60_000, MAX_KEPT = 2000, MAX_AT_ONCE = 4;
+const KEEP_MS = 6 * 3600_000, RETRY_MS = 5 * 60_000, MAX_KEPT = 2000, MAX_AT_ONCE = 4, MAX_WAITING = 20;
 
 /**
  * The forms, kept in memory: one read serves everyone who prepares the same role, for six hours, and
  * a board that did not answer is not asked again for five minutes. At most four are read at a time,
- * so that many visitors here never become many requests there.
+ * so that many visitors here never become many requests there, and twenty more wait. One above that fails with
+ * TooBusy and is not kept: nothing was asked, so it says nothing about the form (#549).
  */
 export function formAnswers({ readers = FORM_READERS, keepMs = KEEP_MS, retryMs = RETRY_MS, max = MAX_KEPT, now = () => Date.now() }: { readers?: Record<string, FormReader>; keepMs?: number; retryMs?: number; max?: number; now?: () => number } = {}) {
   const kept = new Map<number, { at: number; ok: boolean; made: Promise<PostingForm> }>();
-  let busy = 0;
-  const waiting: (() => void)[] = [];
-  const turn = async <T>(fn: () => Promise<T>): Promise<T> => {
-    if (busy >= MAX_AT_ONCE) await new Promise<void>((go) => waiting.push(go));
-    busy++;
-    try { return await fn(); } finally { busy--; waiting.shift()?.(); }
-  };
+  const turn = turns(MAX_AT_ONCE, MAX_WAITING);
   return (ref: FormRef): Promise<PostingForm> => {
     const base = { id: ref.id, platform: ref.platform, url: ref.url, closed: ref.closed, ...(ref.trackedUntil ? { trackedUntil: ref.trackedUntil } : {}) };
     const none = (why: NoForm): PostingForm => ({ ...base, form: null, why });
@@ -143,7 +139,10 @@ export function formAnswers({ readers = FORM_READERS, keepMs = KEEP_MS, retryMs 
     const mine = { at: now(), ok: true, made: Promise.resolve(none('failed')) };
     mine.made = turn(() => reader.read(ref)).then(
       (fields): PostingForm => ({ ...base, form: { platform: ref.platform, applyUrl: reader.applyUrl(ref), from: reader.from, fields, readAt: new Date(now()).toISOString(), board: ref.token, job: ref.externalId }, why: null }),
-      (err) => { mine.ok = false; mine.at = now(); console.warn(`Application form of posting ${ref.id}:`, (err as Error).message); return none('failed'); });
+      (err) => {
+        if (err instanceof TooBusy) { if (kept.get(ref.id) === mine) kept.delete(ref.id); throw err; }
+        mine.ok = false; mine.at = now(); console.warn(`Application form of posting ${ref.id}:`, (err as Error).message); return none('failed');
+      });
     kept.delete(ref.id);
     kept.set(ref.id, mine);
     for (const id of kept.keys()) { if (kept.size <= max) break; kept.delete(id); }

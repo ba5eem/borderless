@@ -13,7 +13,7 @@ import { refreshFacts, postingSkills, storedFacts, SKILLS_VERSION } from '../src
 import { dataWatch, newPostings, openCache, pulseCache } from '../src/api.ts';
 import { answerCache, companyAnswers } from '../src/answers.ts';
 import { companyHistory } from '../src/intel.ts';
-import { turns } from '../src/mcp-server.ts';
+import { turns } from '../src/turns.ts';
 import type { BoardPosting, Pool, Queryable } from '../src/types.ts';
 
 /** A database that answers the watch's question with what `now` says, and counts. */
@@ -84,7 +84,7 @@ test('company answers: made once for everyone, dropped with a new scan, never mo
 });
 
 test('MCP tools take turns, and too many are sent away (#340)', async () => {
-  const turn = turns(2, 3);
+  const turn = turns(2, 3, () => new Error('too many questions'));
   let busy = 0, most = 0;
   const jobs = Array.from({ length: 6 }, (_, i) => turn(async () => { most = Math.max(most, ++busy); await new Promise((ok) => setTimeout(ok, 5)); busy--; if (i === 0) throw new Error('broke'); return i; }));
   const r = await Promise.allSettled(jobs);

@@ -10,6 +10,7 @@
 import type { IncomingHttpHeaders } from 'node:http';
 import { companyDetail, postingBriefs } from './api.ts';
 import { postingSkills } from './facts.ts';
+import { turns } from './turns.ts';
 import { SKILLS } from '../../web/skillwords.ts';
 import { ROLE_ARGS, COMPANY_ARGS, STATUS_MEANS, badArgs, companyCard, queryCompanies, queryRoles, roleCard } from '../../web/query.ts';
 import { VERSION } from '../../web/version.js';
@@ -50,17 +51,7 @@ class ToolError extends Error {}
 // The two tools that read the database share a few turns (#340), so that AI apps never hold more than
 // a part of its ten connections. Those above it wait; past MAX_WAITING they are told to come back.
 const TURNS = 3, MAX_WAITING = 20;
-/** At most `n` of the jobs given to it run at once, and `waiting` more wait their turn. */
-export function turns(n = TURNS, waiting = MAX_WAITING) {
-  let busy = 0;
-  const line: (() => void)[] = [];
-  return async <T>(job: () => Promise<T>): Promise<T> => {
-    if (busy < n) busy++;
-    else if (line.length < waiting) await new Promise<void>((ok) => { line.push(ok); });
-    else throw new ToolError('Borderless has too many questions at once. Try again in a few seconds.');
-    try { return await job(); } finally { const next = line.shift(); if (next) next(); else busy--; }
-  };
-}
+const toolTurns = () => turns(TURNS, MAX_WAITING, () => new ToolError('Borderless has too many questions at once. Try again in a few seconds.'));
 
 const skillKey = new Map(SKILLS.flatMap(([k, label]): [string, string][] => [[k, k], [label.toLowerCase(), k]]));
 const labelOf = new Map(SKILLS.map(([k, label]): [string, string] => [k, label]));
@@ -81,7 +72,7 @@ type PulseById = Pulse & { byId: Map<string, PulseCompany> };
 /** An open role of get_company_intelligence: a posting, or a role read off a careers page. */
 interface SampleRole { id?: number | null; title: string; location?: string | null; url?: string | null; firstSeen?: Day | null }
 
-export function createMcp(db: Queryable, { pulse, openList, detail, turn = turns() }: { pulse: PayloadCache; openList: PayloadCache; detail?: CompanyAnswers['detail']; turn?: ReturnType<typeof turns> }) {
+export function createMcp(db: Queryable, { pulse, openList, detail, turn = toolTurns() }: { pulse: PayloadCache; openList: PayloadCache; detail?: CompanyAnswers['detail']; turn?: ReturnType<typeof turns> }) {
   const details = async (id: string): Promise<CompanyDetail | null> => {
     if (!detail) return companyDetail(db, id);
     const a = await detail(db, id);
