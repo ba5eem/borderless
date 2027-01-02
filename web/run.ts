@@ -14,7 +14,7 @@ import { HAIKU, SONNET, WW_VERSION, estimate, priceKnown } from './llm/price.ts'
 import type { AiClient, PaidError } from './claude.ts';
 import type { AiLabel, CareersPage, CareersPageText, Fit, IsoTime, LabelList, OpenList, OpenRole, OpenRoles, PageRead, PostingText, Profile, Settings } from './types.ts';
 
-export interface LastRun { at: IsoTime; usd: number; counts: { labels: number; fits: number; pages: number }; skipped: number; stopped: string | null }
+export interface LastRun { at: IsoTime; usd: number; counts: { labels: number; fits: number; pages: number }; skipped: number; stopped: string | null; /** Requests that got no answer and may still be charged for (#598). */ unsure?: number }
 declare module './store.ts' {
   interface KvSchema {
     spend: Record<string, number>;
@@ -185,16 +185,20 @@ export function shortlistPlan({ list, profile, profHash, labels, fits }: { list:
 
 const chunks = <T>(a: T[], n: number) => Array.from({ length: Math.ceil(a.length / n) }, (_, i) => a.slice(i * n, i * n + n));
 
-/** Runs `fn` over items with at most `n` at a time; stops starting new ones once aborted. */
+/**
+ * Runs `fn` over items with at most `n` at a time; stops starting new ones once aborted or once one failed. It ends when
+ * all that were begun have ended, so that an answer on its way is kept and counted in the run that paid for it (#598).
+ */
 async function parallel<T>(items: T[], n: number, fn: (item: T, i: number) => Promise<unknown>, signal?: AbortSignal) {
   const todo = items.entries(); // one for all of them: each takes the next
+  let failed = false;
   const worker = async () => {
     for (const [i, item] of todo) {
-      if (signal?.aborted) return;
-      await fn(item, i);
+      if (signal?.aborted || failed) return;
+      try { await fn(item, i); } catch (err) { failed = true; throw err; }
     }
   };
-  await Promise.all(Array.from({ length: Math.min(n, items.length) }, worker));
+  for (const r of await Promise.allSettled(Array.from({ length: Math.min(n, items.length) }, worker))) if (r.status === 'rejected') throw r.reason;
 }
 
 class Stop extends Error {}
@@ -207,6 +211,8 @@ export interface RunState {
   usd: number;
   notes: string[];
   skipped: number;
+  /** Requests that got no answer and may still be charged for. */
+  unsure: number;
   stopped: string | null;
   counts: { labels: number; fits: number; pages: number };
 }
@@ -220,24 +226,34 @@ export interface RunOptions extends Paid {
 }
 
 type Claude = typeof import('./claude.ts');
+/** After this many requests in a row that a service failed, a run stops: the rest would fail too. */
+const FAILS = 3;
+interface Resilience { signal?: AbortSignal; spend(usd: number): Promise<unknown>; /** How many requests failed since the last that did not. */ fails: { n: number }; /** This one was lost once and sent again. */ again?: boolean }
 /**
  * Sends a batch; on a cut-short reply or a decline, splits it and tries the halves, so one odd
- * posting does not sink the others. Returns how many postings were given up on.
+ * posting does not sink the others. `call` says how many postings got no answer. Returns how many were given up on.
  */
-async function resilient<T extends { title: string }>(ai: Claude, batch: T[], call: (batch: T[]) => Promise<unknown>, state: RunState, { signal, spend }: { signal?: AbortSignal; spend?: (usd: number) => Promise<unknown> } = {}): Promise<number> {
-  const { describeError, Refused, TooLong } = ai;
+async function resilient<T extends { title: string }>(ai: Claude, batch: T[], call: (batch: T[]) => Promise<number>, state: RunState, o: Resilience): Promise<number> {
+  const { describeError, Refused, TooLong, LostAnswer } = ai, { signal, spend, fails } = o;
   if (signal?.aborted) throw new Stop('Stopped.');
   try {
-    await call(batch);
-    return 0;
+    const missing = await call(batch);
+    fails.n = 0;
+    if (missing) state.notes.push(`No answer about ${missing} of ${batch.length}, such as ${batch.map((x) => `“${x.title}”`)[0]}. The next run asks again.`);
+    return missing;
   } catch (err) {
     const paid = (err as PaidError | undefined)?.usd ?? 0;
-    if (paid > 0 && spend) await spend(paid);
+    if (paid > 0) await spend(paid);
+    if ((err as { unsure?: boolean } | undefined)?.unsure) state.unsure++;
     if (signal?.aborted || (err as Error | undefined)?.name === 'AbortError' || (err as Error | undefined)?.name === 'APIUserAbortError') throw new Stop('Stopped.');
+    // One lost connection should not end a long run, so it is asked again, once; the run says that it may be paid twice.
+    if (err instanceof LostAnswer && err.why === 'gone' && err.unsure && !o.again) {
+      await new Promise<void>((ok) => { const t = setTimeout(ok, 2000); signal?.addEventListener('abort', () => { clearTimeout(t); ok(); }, { once: true }); });
+      return resilient(ai, batch, call, state, { ...o, again: true });
+    }
     if ((err instanceof TooLong || err instanceof Refused || err instanceof SyntaxError) && batch.length > 1) {
       const mid = Math.ceil(batch.length / 2);
-      return (await resilient(ai, batch.slice(0, mid), call, state, { signal, spend }))
-        + (await resilient(ai, batch.slice(mid), call, state, { signal, spend }));
+      return (await resilient(ai, batch.slice(0, mid), call, state, o)) + (await resilient(ai, batch.slice(mid), call, state, o));
     }
     if (err instanceof TooLong || err instanceof Refused || err instanceof SyntaxError) {
       for (const { title } of batch) state.notes.push(`Skipped “${title}”: ${err instanceof Refused ? 'the AI declined it' : 'no usable answer'}.`);
@@ -245,6 +261,7 @@ async function resilient<T extends { title: string }>(ai: Claude, batch: T[], ca
     }
     const d = await describeError(err);
     if (d.stop) throw new Stop(d.text);
+    if (++fails.n >= FAILS) throw new Stop(`${d.text} That was ${FAILS} times in a row, so the run stopped. What was finished is kept.`);
     state.notes.push(d.text);
     return batch.length;
   }
@@ -256,7 +273,7 @@ async function resilient<T extends { title: string }>(ai: Claude, batch: T[], ca
  */
 export async function run(p: RunPlan, { client, profile, profHash, labels, fits, pages, companyName, signal, onProgress }: RunOptions): Promise<RunState> {
   const ai = await import('./claude.ts'), { checkWorldwide, scoreFit, readCareersPage } = ai; // whoever made the client has loaded it
-  const state: RunState = { stage: 'labels', done: 0, total: p.needLabel.length, usd: 0, notes: [], skipped: 0, stopped: null, counts: { labels: 0, fits: 0, pages: 0 } };
+  const state: RunState = { stage: 'labels', done: 0, total: p.needLabel.length, usd: 0, notes: [], skipped: 0, unsure: 0, stopped: null, counts: { labels: 0, fits: 0, pages: 0 } };
   const tick = () => onProgress?.({ ...state });
   const text = new Map<number, string>(); // posting id → description, fetched once per run
   const fetchTexts = async (list: OpenRole[]) => {
@@ -267,6 +284,7 @@ export async function run(p: RunPlan, { client, profile, profHash, labels, fits,
     }
   };
   const spend = (usd: number) => { state.usd += usd; return recordSpend(usd); };
+  const how = { signal, spend, fails: { n: 0 } };
   const company = (q: OpenRole) => q.companies.map(companyName).join(' / ');
 
   try {
@@ -283,7 +301,8 @@ export async function run(p: RunPlan, { client, profile, profHash, labels, fits,
         await store.putMany('labels', entries);
         for (const [k, v] of entries) labels.set(k, v);
         state.counts.labels += entries.length;
-      }, state, { signal, spend });
+        return b.length - entries.length;
+      }, state, how);
       state.skipped += skipped; // after the wait: other batches add to it meanwhile
       state.done += batch.length;
       tick();
@@ -306,7 +325,8 @@ export async function run(p: RunPlan, { client, profile, profHash, labels, fits,
         await store.putMany('fits', entries);
         for (const [k, v] of entries) fits.set(k, v);
         state.counts.fits += entries.length;
-      }, state, { signal, spend });
+        return b.length - entries.length;
+      }, state, how);
       state.skipped += skipped;
       state.done += batch.length;
       tick();
@@ -326,7 +346,8 @@ export async function run(p: RunPlan, { client, profile, profHash, labels, fits,
         await store.put('pages', `${pg.company}:${pg.hash}`, v);
         pages.set(`${pg.company}:${pg.hash}`, v);
         state.counts.pages++;
-      }, state, { signal, spend });
+        return 0;
+      }, state, how);
       state.skipped += skipped;
       state.done++;
       tick();
@@ -337,7 +358,7 @@ export async function run(p: RunPlan, { client, profile, profHash, labels, fits,
     state.stage = 'done';
     state.stopped = err instanceof Stop ? err.message : (signal?.aborted ? 'Stopped.' : redact((err as Error | undefined)?.message ?? err));
   }
-  await store.put('kv', 'lastRun', { at: new Date().toISOString(), usd: state.usd, counts: state.counts, skipped: state.skipped, stopped: state.stopped });
+  await store.put('kv', 'lastRun', { at: new Date().toISOString(), usd: state.usd, counts: state.counts, skipped: state.skipped, stopped: state.stopped, unsure: state.unsure });
   tick();
   return state;
 }

@@ -7,22 +7,60 @@
       <div>
         <h3 id="ai-providers-technical">Technical explanation</h3>
         <p>Every feature calls one function, <code>messages.create</code>, and does not know who answers. <code>makeClient()</code> in <code>web/claude.ts</code> gives it either Anthropic’s own library or a small client (<code>web/llm/openai-compat.ts</code>) that turns the request into the form the other four speak, and their answer back into Claude’s form.</p>
-        <p>An error goes up through three layers. The client repeats what may pass by itself: a limit, a busy service, a lost connection. What is left becomes a plain sentence with the mark “stop” or “go on”. A run over many roles then stops, or notes the sentence and carries on. Each batch is saved as soon as it is finished, so a second run asks only for what is missing.</p>
+        <p>Around both sits one wrapper (<code>web/llm/limits.ts</code>) that makes sure every request ends. Three things work together:</p>
+        <ul>
+          <li><strong>A time limit</strong> worked out from the longest answer allowed: 90 seconds to begin, and one more for every 50 tokens. That is 3.5 minutes for a question and 12 for a whole résumé. A model on your own computer gets 5 minutes and one second for every 5 tokens, at most an hour.</li>
+          <li><strong>Repeats only where they are free.</strong> A limit or a busy service is asked again after a pause. A question whose answer was lost is not, because it may have been answered and charged for. A run over many roles asks again once for each batch, and counts it.</li>
+          <li><strong>Saved as it goes.</strong> Each batch is stored in the browser when it is finished, so the next run asks only for what is missing. When a run stops, answers already on their way are waited for and kept.</li>
+        </ul>
+        <p>What is left of an error becomes a plain sentence with the mark “stop” or “go on”. Text that repeats what you sent is taken out of it, and so is anything that looks like a key.</p>
 
         <h3 id="ai-providers-transfer">Knowledge transfer</h3>
+        <h4>From the message to the cause</h4>
+        <div class="scroll" tabindex="0"><table>
+          <tr><th>It says</th><th>Likely cause</th><th>Kept and paid</th><th>What to do</th></tr>
+          <tr><td>“Did not answer within …”</td><td>The service is stuck, or a model on your computer is too slow</td><td>Finished batches are kept. The open requests may be charged for.</td><td>Look at the service’s status page. With Ollama, try a smaller model.</td></tr>
+          <tr><td>“Could not reach …, or the connection was lost”</td><td>No internet, a blocker, or a line that dropped</td><td>The same</td><td>Check the connection, then start again</td></tr>
+          <tr><td>“Could not be read”</td><td>An answer cut short on the way, or the sign-in page of a hotel’s or train’s network</td><td>The same</td><td>Open any other website first</td></tr>
+          <tr><td>“Limited”, “limiting requests”</td><td>Too many requests for your account</td><td>Refusals cost nothing</td><td>Wait some minutes, or raise the limit at the service</td></tr>
+          <tr><td>“Answered with error 503 … 3 times in a row”</td><td>The service has a problem</td><td>Refusals cost nothing</td><td>Try later</td></tr>
+          <tr><td>“No such model”, “key rejected”</td><td>A setting</td><td>Nothing was sent after the first refusal</td><td>✦ AI settings</td></tr>
+          <tr><td>Many roles “skipped”</td><td>The answers left roles out or missed the form. Small models do this often.</td><td>Paid for, not kept</td><td>Use a stronger model</td></tr>
+          <tr><td>“+ 2 without an answer” beside the month’s cost</td><td>Two requests ended without one</td><td>Nobody here can know</td><td>The service’s own page shows what it charged</td></tr>
+        </table></div>
+        <h4>Getting back to a good state</h4>
+        <p>Start the run again: it asks only for what is missing. If results look wrong, <em>Clear AI results</em> in ✦ AI settings deletes them, and the next run pays for all of them again.</p>
+        <h4>Practise</h4>
+        <pre tabindex="0"><code>cd scanner
+AI_FAULTS=drill node --test --test-reporter=spec test/ai-faults.test.ts</code></pre>
+        <p>It puts a made-up service through one fault and shows what came of it, without its name.</p>
         <h4>Attack vectors and limits</h4>
         <ul>
           <li><strong>A stolen key.</strong> Keys are encrypted in the browser with a key the browser will not show to a script, never sent to Borderless, left out of backups and cut out of error messages. A harmful browser extension could still use one. Set a spending limit at the service, and if in doubt delete the key there.</li>
-          <li><strong>A hostile local service.</strong> Any program on your computer can listen on Ollama’s port and read what is sent to it. Its answers go through the same checks as everybody’s.</li>
+          <li><strong>A hostile local service.</strong> Any program on your computer can listen on Ollama’s port and read what is sent to it. Its answers go through the same checks as everybody’s, and an answer about a role nobody asked about is not kept.</li>
+          <li><strong>The cost shown is worked out here</strong> from token counts and list prices (OpenRouter says its own). The service’s bill is what counts.</li>
           <li>The page may connect to five addresses and no others; the browser enforces it.</li>
         </ul>
 
         <h3 id="ai-providers-evidence">Engineering evidence</h3>
+        <p>On 2027-01-02 a made-up service that fails in nine ways took the place of the network, and the page’s real code was put through it: a run over 60 roles, one question, one résumé. The faults are <strong>staged</strong>, and the clock was moved by hand (<a href="https://github.com/ba5eem/borderless/blob/main/docs/ai-infrastructure/ai-providers.md">all of it</a>). “Sent” is the requests of the run over 60 roles, which needs six:</p>
+        <div class="scroll" tabindex="0"><table>
+          <tr><th>Fault</th><th>Before</th><th>After</th></tr>
+          <tr><td>Never answers</td><td>Claude: 50 minutes, 17 sent. The others: <strong>waits for ever</strong></td><td>4 minutes, 5 sent</td></tr>
+          <tr><td>Answer breaks off, or is a Wi-Fi sign-in page</td><td><strong>78 sent</strong>, and the run said “finished”</td><td>3 sent, and it says what happened</td></tr>
+          <tr><td>Does the work, connection lost</td><td>A question asked up to 5 times, nothing said about paying</td><td>Asked once. It says the service may charge</td></tr>
+          <tr><td>Error 503 that repeats the request</td><td>Your own text on the screen; the run said “finished”</td><td>The text is left out; the run stops after three in a row</td></tr>
+          <tr><td>Answers about other roles</td><td>Not kept, and nothing said</td><td>Not kept, counted as skipped</td></tr>
+        </table></div>
+        <p>In every case the 20 roles that had an answer were kept, and the next run asked about the other 40 only.</p>
         <ul>
-          <li><strong>Decision: one form for all.</strong> The other way was an interface of our own with a version of every feature for each service. This one left each prompt in one place.</li>
+          <li><strong>The costly one.</strong> An answer cut short looked like a model that cannot write JSON. So the run halved the batch and asked again, down to single roles: 76 requests without an answer, none of them in the cost shown.</li>
+          <li><strong>Decision: unknown cost is counted, not guessed.</strong> An estimate would have looked like a fact.</li>
           <li><strong>Decision: never change the service by itself.</strong> If yours is down, the run stops and says so. Going to another would send your data to a company you did not choose.</li>
+          <li><strong>Decision: one form for all five services.</strong> The other way was an interface of our own with a version of every feature for each. This one left each prompt in one place.</li>
+          <li><strong>Lesson.</strong> Each layer’s handling of errors looked right when read alone. The 78 requests came from two of them working together.</li>
         </ul>
-        <p class="note">Not measured: the four other services with real keys. The notes are in <a href="https://github.com/ba5eem/borderless/blob/main/docs/ai-infrastructure/ai-providers.md">the evidence log</a>.</p>
+        <p class="note">Not measured: any of these faults at a real service, and the four other services with real keys. How often failures happen is not known, because Borderless is never told. 50 and 5 tokens a second are assumptions on the slow side.</p>
       </div>
     </details>
   </section>

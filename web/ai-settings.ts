@@ -9,6 +9,7 @@ import { canSeal, tab } from './browser-safe.ts';
 import { CONFIRM_JOBS, CONFIRM_USD } from './run.ts';
 import { describeError, makeClient, testKey } from './claude.ts';
 import { edited } from './keeper.ts';
+import { lostText, LOST_WHY } from './llm/lost.ts';
 import { providerPicker } from './llm/settings.ts';
 import { PROVIDERS, ANTHROPIC, sentTo } from './llm/providers.ts';
 import { SESSION_KEY } from './ai-ui.ts';
@@ -117,7 +118,7 @@ export function createAiSettings({ A, openPrefs, openData, saveSettings, saveSer
       h('section', null,
         h('h3', { class: 'h' }, 'Spend'),
         h('p', { class: 'mut hint' }, 'Worked out from token counts the API returns, at list prices. Your AI service has the exact bill.'),
-        months.length ? h('div', { class: 'spend m' }, months.map(([m, v]) => h('div', null, h('span', null, m), h('span', null, usd(v))))) : h('p', { class: 'mut' }, 'Nothing spent yet.')),
+        months.length ? h('div', { class: 'spend m' }, months.map(([m, v]) => h('div', null, h('span', null, m), h('span', null, usd(v), A.lost[m] ? h('span', { class: 'mut', title: LOST_WHY }, ` + ${lostText(A.lost, m)}`) : null)))) : h('p', { class: 'mut' }, 'Nothing spent yet.')),
       h('section', null,
         h('h3', { class: 'h' }, 'What is kept'),
         h('p', { class: 'mut hint' }, 'Results are kept in this browser, so you do not pay for the same thing twice.'),
