@@ -17,6 +17,7 @@ import { createAuth, rateLimiter } from '../src/auth.ts';
 import { createAdmin, type Admin } from '../src/admin.ts';
 import { failureCause, candidateState, evidenceProblem } from '../src/review.ts';
 import type { BoardOverride, JobBoards, Pool, SeedCompany } from '../src/types.ts';
+import { until } from './make.ts';
 
 // ---------- unit ----------
 
@@ -188,7 +189,7 @@ test('research finds stay private until approved; finding one again makes no sec
   assert.deepEqual(q2.rejected.map((r: any) => [r.id, r.reason]), [['ghost-co', 'Agency, not an employer']]);
   const re = await call('POST', '/api/admin/candidates/ghost-co/reopen', { cookie: owner, body: {} });
   assert.equal(re.status, 200);
-  await new Promise((r) => setTimeout(r, 50));
+  await admin.idle(); // reopening starts a check
   assert.equal((await db.query(`SELECT status FROM employer_candidates WHERE id = 'ghost-co'`)).rows[0].status, 'pending');
 
   // The owner adding the same employer by hand settles the find: one company.
@@ -370,7 +371,7 @@ test('a check cut off by a restart is made again; one that is running is left al
   const old = createAdmin(db, { ...options, discover: async () => { await held; return page; } });
   const fresh = createAdmin(db, { ...options, discover: async () => { calls++; return page; } });
   const first = await old.queueCandidate({ name: 'Slow Co', website: 'https://slow.test' }) as { done?: Promise<string> };
-  while ((await state()).s !== 'checking') await new Promise((r) => setTimeout(r, 5));
+  await until(async () => (await state()).s === 'checking', 'the check starts');
 
   await db.query(`UPDATE employer_candidates SET next_check_at = now() + interval '9 days' WHERE id <> 'slow-co'`);
   assert.deepEqual(await fresh.review.retryDue(), { checked: 0, confirmed: 0 });

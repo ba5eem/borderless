@@ -5,6 +5,7 @@ import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CHANNEL, KEEP_MS, type FillReport, type Packet, type PacketField } from '../../web/apply/packet.ts';
 import { DID_NOT_TAKE, NO_CHOICE, answers, choiceOf, fillOrder, isPhone, reportOf, stillThere, tidy, type Took } from '../../extension/src/match.ts';
+import { idle, until } from './make.ts';
 
 const field = (name: string, label: string, over: Partial<PacketField> = {}): PacketField => ({ name, label, type: 'text', ...over });
 const packet = (over: Partial<Packet> = {}): Packet => ({ v: 1, key: 'k1', title: 'Backend Engineer', system: 'greenhouse', board: 'acme', job: '4001', url: 'https://job-boards.greenhouse.io/acme/jobs/4001',
@@ -99,10 +100,10 @@ test('background: an approved application opens its form beside the page and wai
   assert.deepEqual(await background.ask({ type: 'done', report: report() }, inForm()), { ok: true });
   assert.deepEqual(now.told, [[1, { type: 'filled', report: report() }]]);
   background.close(99);
-  await new Promise((ok) => setTimeout(ok, 5));
+  await idle();
   assert.equal(kept.size, 1);
   background.close(41);
-  await new Promise((ok) => setTimeout(ok, 5));
+  await until(() => !kept.size, 'the tab is closed, so nothing is held any more');
   assert.equal(kept.size, 0, 'the tab is closed, so nothing is held any more');
 });
 
@@ -175,17 +176,17 @@ test('filler: “Fill again” pressed while it is filling does nothing, and wor
   const element = (tag: string): object => { const e = Object.assign(new EventTarget(), { tag, text: '', append(...k: unknown[]) { if (typeof k[0] === 'string') e.text = k[0]; }, remove() {}, setAttribute() {}, attachShadow: () => element('shadow') }); boxes.push(e); return e; };
   Object.assign(globalThis, { document: { createElement: element, getElementById: () => ({}), documentElement: element('html') }, CSSStyleSheet: class { replaceSync() {} } });
   const p = packet({ fields: [] }), reports = () => now.asked.filter((m) => (m as { type: string }).type === 'done').length;
-  const until = async (n: number) => { for (let i = 0; i < 100 && reports() < n; i++) await new Promise((ok) => setTimeout(ok, 50)); assert.equal(reports(), n); };
+  const told = async (n: number) => { await until(() => reports() >= n, `report ${n}`); assert.equal(reports(), n); };
   now.answer = async (m) => ((m as { type: string }).type === 'take' ? { packet: p } : { ok: true });
   const filler = await load(() => import('../../extension/src/filler.ts'));
-  await until(1);
+  await told(1);
   assert.deepEqual(await filler.ask({ type: 'where' }), { at: 'form', system: 'greenhouse', title: 'Backend Engineer' });
   const again = boxes.findLast((b) => (b as EventTarget & { text: string }).text === 'Fill again')!;
   // The panel's button twice and the popup's once: one fill.
   again.dispatchEvent(new Event('click')); again.dispatchEvent(new Event('click')); filler.tell({ type: 'again' });
-  await until(2);
-  await new Promise((ok) => setTimeout(ok, 900));
+  await told(2);
+  await new Promise((ok) => setTimeout(ok, 900)); // longer than one fill takes: there is nothing to wait for when nothing should come
   assert.equal(reports(), 2, 'pressed three times, filled once');
   filler.tell({ type: 'again' });
-  await until(3);
+  await told(3);
 });

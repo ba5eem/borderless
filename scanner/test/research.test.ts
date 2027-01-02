@@ -20,6 +20,7 @@ import { PassThrough } from 'node:stream';
 import { blockedAddress, checkUrl, publicAddress, parseRpc, discover, sseReader, UnsafeUrl, McpError } from '../src/mcp.ts';
 import type { Discovery } from '../src/mcp.ts';
 import { PRESETS, neverAllowed } from '../src/providers.ts';
+import { until, wrong } from './make.ts';
 
 // ---------- unit: SSRF guard ----------
 
@@ -92,7 +93,7 @@ const normal = (msg: any, { list = TOOLS, id = msg.id }: { list?: unknown; id?: 
   if (msg.method === 'notifications/initialized') return { status: 202, chunks: [] };
   return json({ jsonrpc: '2.0', id, result: list });
 };
-const disc = (reply: (msg: any) => Reply, o = {}) => discover('https://jobs.example.test/mcp', { lookup: publicDns, request: transport(reply).request as any, timeoutMs: 500, ...o });
+const disc = (reply: (msg: any) => Reply, o = {}) => discover('https://jobs.example.test/mcp', { lookup: publicDns, request: wrong(transport(reply).request), timeoutMs: 500, ...o });
 
 test('discovery: a normal handshake lists the tools', async () => {
   const r = await disc((m) => normal(m));
@@ -131,7 +132,7 @@ test('discovery reads server-sent events as they arrive, even when the stream st
   const reader = sseReader();
   const bytes = Buffer.from('data: {"jsonrpc":"2.0","id":1,"result":{"n":"é"}}\r\n\r\n');
   assert.deepEqual(reader.feed(bytes.subarray(0, 10).toString()), []);
-  assert.deepEqual((reader.feed(bytes.subarray(10).toString())[0] as any).result, { n: 'é' });
+  assert.deepEqual((reader.feed(bytes.subarray(10).toString())[0] as { result: unknown }).result, { n: 'é' });
 });
 
 test('URLs with a key or token in the query string are refused (#123)', () => {
@@ -474,15 +475,12 @@ test('a server removed while its run is starting is a 404, and adding many at on
   try {
     await r.query('BEGIN');
     await r.query('DELETE FROM mcp_providers WHERE id = $1', [c.id]);
-    started = call('POST', `/api/research/runs/${run.id}/dispatch`, { cookie: owner, body: {} });
-    for (let i = 0; i < 100; i++) {
-      if ((await db.query(`SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`)).rowCount) break;
-      await new Promise((ok) => setTimeout(ok, 20));
-    }
+    started = call('POST', `/api/research/runs/${run.id}/start`, { cookie: owner, body: {} });
+    await until(async () => (await db.query(`SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`)).rowCount, 'the run waits for the lock');
     await r.query('DELETE FROM research_runs WHERE id = $1', [run.id]);
     await r.query('COMMIT');
   } finally { r.release(); }
-  assert.equal((await started).status, 404);
+  assert.deepEqual([(await started).status, (await started).json.error], [404, 'No such run']);
 
   const all = await Promise.all(Array.from({ length: 26 }, (_, i) => call('POST', '/api/research/providers', { cookie: owner, body: { name: `M${i}`, url: `https://m${i}.example.test/mcp` } })));
   assert.ok(all.some((x) => x.status === 400));

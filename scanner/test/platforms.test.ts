@@ -5,6 +5,8 @@ import { identify, sharedBefore, sharedText, systemOf } from '../../web/platform
 import { systems } from '../../web/platforms-ui.ts';
 import { RESEARCH, VENDORS } from '../../web/platforms-data.ts';
 import type { PlatformCompany } from '../../web/platforms.ts';
+import { company, part } from './make.ts';
+import type { Company, JobRecord } from '../../web/types.ts';
 
 const board = (platform: string, status = 'ok') => ({ platform, token: 'acme', status, errors: 0, checkedAt: '2027-01-01T05:00:00Z' });
 const co = (id: string, x: Partial<PlatformCompany> = {}): PlatformCompany => ({ id, name: id[0].toUpperCase() + id.slice(1), boards: [], careers: null, page: null, ...x });
@@ -33,14 +35,14 @@ test('a role’s system: its own board, else its link, else the employer’s', (
 test('an earlier application on the same system is named; the same employer, roles only opened and other systems are not', () => {
   const cos = [co('a', { boards: [board('greenhouse')] }), co('b', { boards: [board('greenhouse')] }), co('l', { boards: [board('lever')] })];
   const byId = (id: string) => cos.find((c) => c.id === id);
-  const jobs = {
+  const jobs = part<Record<string, JobRecord>>({
     1: { key: '1', company: 'a', companyName: 'A', platform: 'greenhouse', appliedAt: '2026-12-20T10:00:00Z' },
     2: { key: '2', company: 'b', companyName: 'B', platform: 'greenhouse', appliedAt: '2026-12-21T10:00:00Z' },
     3: { key: '3', company: 'l', companyName: 'L', platform: 'lever', appliedAt: '2026-12-22T10:00:00Z' },
     4: { key: '4', companyName: 'Typed In', source: 'you', url: 'https://boards.greenhouse.io/typed/jobs/1', appliedAt: 'unknown' },
     5: { key: '5', companyName: 'Only Opened', url: 'https://boards.greenhouse.io/o/jobs/1', opened: '2026-12-22T10:00:00Z' },
     6: { key: '6', companyName: ' b ', source: 'you', url: 'https://boards.greenhouse.io/b/jobs/1', appliedAt: '2026-12-23T10:00:00Z' },
-  } as any;
+  });
   const s = sharedBefore(cos[1], jobs, byId);
   assert.deepEqual(s.map((x) => [x.key, x.companies.map((c) => c.name)]), [['greenhouse', ['A', 'Typed In']]]);
   assert.deepEqual(sharedBefore(cos[2], jobs, byId), []);
@@ -69,8 +71,8 @@ test('what is known about each vendor has a source and the day it was read', () 
 });
 
 test('the list of systems counts employers, puts yours first and says how many are not known', () => {
-  const cos = [co('a', { boards: [board('greenhouse')] }), co('b', { careers: 'https://boards.greenhouse.io/b' }), co('l', { boards: [board('lever')] }), co('x')] as any[];
-  const { list, unknown } = systems(cos, { 1: { key: '1', company: 'l', appliedAt: 'unknown' } as any });
+  const cos = [co('a', { boards: [board('greenhouse')] }), co('b', { careers: 'https://boards.greenhouse.io/b' }), co('l', { boards: [board('lever')] }), co('x')];
+  const { list, unknown } = systems(cos.map((c) => company(c as Partial<Company>)), { 1: part({ key: '1', company: 'l', appliedAt: 'unknown' }) });
   assert.deepEqual(list.map((s) => [s.name, s.rows.length, s.confirmed, s.applied]), [['Lever', 1, 1, ['L']], ['Greenhouse', 2, 1, []]]);
   assert.equal(unknown, 1);
 });

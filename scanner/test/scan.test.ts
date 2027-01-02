@@ -10,6 +10,7 @@ import { health } from '../src/server.ts';
 import { applyBoardScan, recordBoardError, runScan, EMPTY_NIGHTS_BEFORE_CLOSING, scanDay, comparablePageText } from '../src/scan.ts';
 import { refreshFacts } from '../src/facts.ts';
 import type { BoardPosting, Pool } from '../src/types.ts';
+import { until } from './make.ts';
 
 const url = process.env.DATABASE_URL;
 const skip = url ? false : 'DATABASE_URL not set';
@@ -199,7 +200,7 @@ test('health is waiting before any scan, ok after a recent one, failing when lat
   await db.query(`INSERT INTO scan_runs (day, status, finished_at, stats) VALUES ('2026-02-02', 'failed', '2026-02-02T18:00:00Z', '{"boards": 10, "board_errors": 6, "error": "secret pg detail"}')`);
   const broken = await health(db, new Date('2026-02-02T19:00:00Z'));
   assert.match(broken.problems.join(), /6 of 10 boards failed/);
-  assert.equal((broken.last_scan!.stats as any).error, undefined);
+  assert.equal('error' in broken.last_scan!.stats!, false);
 });
 
 // ---------- the audit of 2026-12 ----------
@@ -351,7 +352,7 @@ test('the pool survives PostgreSQL closing its connections (#245)', { skip }, as
   try {
     const { rows: [{ pid }] } = await db.query('SELECT pg_backend_pid() AS pid');
     await admin.query('SELECT pg_terminate_backend($1)', [pid]);
-    await new Promise((r) => setTimeout(r, 200));
+    await until(() => errors.length, 'the pool hears of it');
     assert.equal((await db.query('SELECT 1 AS ok')).rows[0].ok, 1);
     assert.match(errors.join('\n'), /Database connection lost/);
   } finally { console.error = was; }

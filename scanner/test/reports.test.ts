@@ -22,6 +22,7 @@ import { REASONS as WEB_REASONS, issueLink, issueDraft, submitReport, isSending,
 import { autoApplied, createTracker, jobKey, hiddenByYou } from '../../web/tracker.ts';
 import { summarize } from '../../web/stats.ts';
 import { THEMES } from '../../web/themes.ts';
+import { part, until } from './make.ts';
 
 const webFile = (name: string) => fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'web', name), 'utf8');
 
@@ -90,12 +91,12 @@ test('roles sharing a careers page link are tracked apart; old shared records mo
 
 test('reported and hidden roles are hidden alike, and come back together', () => {
   assert.equal(hiddenByYou(null), false);
-  assert.equal(hiddenByYou({ reported: { reason: 'hybrid' } } as any), true);
-  assert.equal(hiddenByYou({ hiddenAt: '2026-12-17' } as any), true);
+  assert.equal(hiddenByYou(part({ reported: { reason: 'hybrid' } })), true);
+  assert.equal(hiddenByYou(part({ hiddenAt: '2026-12-17' })), true);
   const T = createTracker();
   const board = { id: 3, title: 'Board role' }, page = { id: null, title: 'Page role', company: 'acme', url: 'https://acme.test/jobs', sharedUrl: true };
   const found = { id: null, key: 'url:https://board.test/9', source: 'jobicy', title: 'Found role', url: 'https://board.test/9' };
-  T.setReported(board, { reason: 'onsite' } as any); T.setHidden(page, true); T.setReported(found, { reason: 'closed' } as any);
+  T.setReported(board, { reason: 'onsite', at: '2026-12-17' }); T.setHidden(page, true); T.setReported(found, { reason: 'closed', at: '2026-12-17' });
   assert.deepEqual([board, page, found].map(T.isHidden), [true, true, true]);
   assert.equal(T.isHidden({ id: 4 }), false);
   for (const j of [board, page, found]) T.setHidden(j, false);
@@ -198,7 +199,7 @@ const call = async (method: string, p: string, { body, cookie, origin = base }: 
   if (origin) h.origin = origin;
   if (cookie) h.cookie = cookie;
   const r = await fetch(base + p, { method, headers: h, body: body === undefined ? undefined : JSON.stringify(body) });
-  return { status: r.status, headers: r.headers, json: await r.json().catch(() => null) as any };
+  return { status: r.status, headers: r.headers, json: await r.json().catch(() => null) };
 };
 async function signIn() {
   await db.query('DELETE FROM login_codes');
@@ -367,7 +368,7 @@ test('simultaneous reports of one role file one issue; another reason is its own
   const R = createReports(db, { token: 't', repo: 'o/r', fetchFn: G.fetchFn, log: () => {}, pollMs: 5 });
   const input = role('Concurrent Role');
   const both = Promise.all([R.report(null, input), R.report(null, input), R.report(null, { ...input, reason: 'closed' })]);
-  await new Promise((res) => setTimeout(res, 50));
+  await until(() => G.posts === 2, 'one for each reason is on its way');
   release();
   const [a, b, c] = await both;
   assert.equal(G.posts, 2, 'one issue per reason');
@@ -382,7 +383,7 @@ test('a waiting report gives up politely while the first is still out', { skip }
   G.hold = new Promise((res) => { release = res; });
   const R = createReports(db, { token: 't', repo: 'o/r', fetchFn: G.fetchFn, log: () => {}, pollMs: 5, waitMs: 30 });
   const first = R.report(null, role('Slow Role'));
-  await new Promise((res) => setTimeout(res, 20));
+  await until(() => G.posts === 1, 'the first is on its way');
   await assert.rejects(R.report(null, role('Slow Role')), /already being reported/);
   release();
   assert.equal((await first).already, false);

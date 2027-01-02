@@ -22,6 +22,8 @@ import type { ReadBoard, ReadPage } from '../loop/evidence.ts';
 import type { RunRow } from '../loop/log.ts';
 import type { SwitchIssue } from '../loop/switch.ts';
 import type { BoardEntry } from '../src/types.ts';
+import { part, wrong } from './make.ts';
+import type Anthropic from '@anthropic-ai/sdk';
 
 const issue = (o: Partial<SwitchIssue> = {}) => ({ number: 7, state: 'open', user: { login: 'me' }, labels: [{ name: 'loop:pr' }], ...o });
 const at = { owner: 'me', number: 7 };
@@ -39,7 +41,7 @@ test('the switch: only the owner\'s open issue with one mode label turns it on; 
   for (const o of [{ state: 'closed' }, { labels: [] }, { labels: [{ name: 'loop:pr' }, { name: 'loop:diagnose' }] }, { user: { login: 'stranger' } }, { number: 8 }, { pull_request: {} }]) assert.equal(modeOf(issue(o), at), 'off', JSON.stringify(o));
   assert.equal(modeOf(null, at), 'off');
   assert.equal(await readSwitch({ fetchFn: async () => { throw new Error('down'); } }), 'off');
-  assert.equal(await readSwitch({ fetchFn: async () => ({ ok: false }) as any }), 'off');
+  assert.equal(await readSwitch({ fetchFn: async () => part({ ok: false }) }), 'off');
 });
 
 test('switched off in the middle: the next request to Claude is not made', async () => {
@@ -53,7 +55,7 @@ test('switched off in the middle: the next request to Claude is not made', async
 
 test('a failed request ends the run, and what was spent before it is kept', async () => {
   let n = 0;
-  const client = { messages: { create: async () => { if (n++) throw new Error('overloaded'); return say('read_page', { url: 'https://acme.test/' }) as any; } } };
+  const client = { messages: { create: async () => { if (n++) throw new Error('overloaded'); return wrong<Anthropic.Message>(say('read_page', { url: 'https://acme.test/' })); } } };
   const r = await investigate(investigation(acme, replay({ pages: [page()], boards: [] })), { board: null, cap: 3, client });
   assert.equal(r.stopped, 'api_error');
   assert.ok(r.usd > 0);
@@ -256,7 +258,7 @@ test('the list of boards is corrected together with the correction', () => {
   const was = e.boards![0], now = { platform: 'ashby', token: 'new-one' };
   const out = JSON.parse(withBoard(text, id, was, now, { note: 'n', total: 3, today: '2026-12-31' }));
   assert.deepEqual(out.companies[id].boards, [{ ...now, found_via: 'manual', evidence: 'n', open_jobs: 3 }]);
-  assert.equal(withBoard(text, 'not-listed', was, now, {} as any), text);
+  assert.equal(withBoard(text, 'not-listed', was, now, part({})), text);
 });
 
 test('the owner\'s answers go into the log, and the summary counts them', () => {

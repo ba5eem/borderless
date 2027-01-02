@@ -21,6 +21,8 @@ import { createAuth, KEEP_MINUTES, resendMailer, rateLimiter, readCookie, sessio
 import { createAdmin, newCompanyRecord, slug, cleanLabel, BadInput } from '../src/admin.ts';
 import type { Admin } from '../src/admin.ts';
 import type { BoardEntry, Pool, SeedCompany, JobBoards } from '../src/types.ts';
+import { idle, part, until, wrong } from './make.ts';
+import type { Pulse } from '../../web/types.ts';
 
 // ---------- unit ----------
 
@@ -153,7 +155,7 @@ before(async () => {
     seed: () => seed,
     sync,
     log: () => {},
-    discover: async (c) => ({ boards: [{ platform: 'ashby', token: c.id, foundVia: 'jobs_url', jobs: 3 }], page: null, guesses: [], errors: [] }) as any,
+    discover: async (c) => ({ boards: [{ platform: 'ashby', token: c.id, foundVia: 'jobs_url', evidence: null, jobs: 3 }], page: null, guesses: [], errors: [] }),
     // A scan that waits until the test lets it finish, so "busy" can be seen.
     scan: async (d, opts) => {
       scans.push(opts);
@@ -393,7 +395,7 @@ test('a body that is too large is answered, then cut off; one that stops halfway
   assert.match((await raw('transfer-encoding: chunked', `${chunk.length.toString(16)}\r\n${chunk}\r\n`)).text, /^HTTP\/1\.1 413 /);
 
   const req = Object.assign(new EventEmitter(), { headers: { 'content-type': 'application/json' } });
-  const read = readJson(req as any, 100);
+  const read = readJson(wrong(req), 100);
   req.emit('data', Buffer.from('{"a"'));
   req.emit('close');
   await assert.rejects(read, /cut off/);
@@ -403,7 +405,7 @@ test('a body that is too large is answered, then cut off; one that stops halfway
 
 test('an answer that cannot be sent does not stop the server (#311)', { skip }, async (t) => {
   t.mock.method(console, 'error', () => {});
-  const broken = createServer(db, { webDir, auth: { session: async () => ({ role: 'member' }), listSessions: async () => [1n], configured: true } as any, admin });
+  const broken = createServer(db, { webDir, auth: part({ session: async () => part({ role: 'member' }), listSessions: async () => wrong([1n]), configured: true }), admin });
   await new Promise((r) => broken.listen(0, '127.0.0.1', r as () => void));
   const at = `http://127.0.0.1:${(broken.address() as AddressInfo).port}`;
   const r = await fetch(`${at}/api/auth/me`, { headers: { connection: 'close' } });
@@ -468,10 +470,10 @@ test('owner-only files exist only for a signed-in owner, however the URL is spel
 test('a stop can wait for a scan that goes on after its answer (#379)', { skip }, async () => {
   const c = await signIn();
   assert.equal((await call('POST', '/api/admin/rescan', { cookie: c, body: {} })).status, 202);
-  let idle = false;
-  const done = admin.idle().then(() => { idle = true; });
-  await new Promise((r) => setTimeout(r, 50));
-  assert.equal(idle, false);
+  let over = false;
+  const done = admin.idle().then(() => { over = true; });
+  await idle();
+  assert.equal(over, false);
   admin.releaseScan!();
   await done;
   assert.equal(admin.busy, false);
@@ -483,7 +485,7 @@ test('add a company: it is checked, synced, scanned and shown; duplicates are re
   assert.equal(r.status, 201);
   assert.equal(r.json.id, 'gamma-labs');
   // Wait for the background check.
-  for (let i = 0; i < 50 && (await call('GET', '/api/admin/overview', { cookie: c })).json.checks['gamma-labs']?.state !== 'done'; i++) await new Promise((res) => setTimeout(res, 20));
+  await until(async () => (await call('GET', '/api/admin/overview', { cookie: c })).json.checks['gamma-labs']?.state === 'done', 'the check is done');
   const pulse = (await call('GET', '/api/pulse')).json;
   const g = pulse.companies.find((x: any) => x.id === 'gamma-labs');
   assert.ok(g, 'shown in Pulse');
@@ -514,7 +516,7 @@ test('a change made through one instance is seen at once by the owner on the oth
   await new Promise<void>((ok) => other.listen(0, '127.0.0.1', ok));
   try {
     const to = `http://127.0.0.1:${(other.address() as AddressInfo).port}`;
-    const shown = async (headers: Record<string, string> = {}) => ((await (await fetch(to + '/api/pulse', { headers })).json()) as any).companies.some((x: any) => x.id === 'beta');
+    const shown = async (headers: Record<string, string> = {}) => ((await (await fetch(to + '/api/pulse', { headers })).json()) as Pulse).companies.some((x) => x.id === 'beta');
     assert.equal(await shown(), true);
     assert.equal((await call('POST', '/api/admin/companies/beta/remove', { cookie: c, body: {} })).status, 200);
     assert.equal(await shown(), true, 'a visitor is told within the time the answer is kept');
@@ -592,11 +594,11 @@ test('rescan runs in the background, one at a time; partial scans do not count f
   const o = (await call('GET', '/api/admin/overview', { cookie: c })).json;
   assert.equal(o.job.kind, 'rescan');
   admin.releaseScan!();
-  for (let i = 0; i < 50 && (await call('GET', '/api/admin/overview', { cookie: c })).json.job; i++) await new Promise((res) => setTimeout(res, 10));
+  await until(async () => !(await call('GET', '/api/admin/overview', { cookie: c })).json.job, 'the scan ends');
   // Asked while nothing is running: during a scan the answer is "busy", whatever the company.
   assert.equal((await call('POST', '/api/admin/rescan', { cookie: c, body: { company: 'nope' } })).status, 404);
   assert.equal((await call('POST', '/api/admin/rescan', { cookie: c, body: { company: 'acme' } })).status, 202);
-  for (let i = 0; i < 50 && (await call('GET', '/api/admin/overview', { cookie: c })).json.job; i++) await new Promise((res) => setTimeout(res, 10));
+  await until(async () => !(await call('GET', '/api/admin/overview', { cookie: c })).json.job, 'the scan ends');
   // Make every full scan old: a fresh partial scan must not hide that.
   await db.query(`UPDATE scan_runs SET finished_at = now() - interval '3 days' WHERE only_companies IS NULL`);
   const h = await health(db);
@@ -623,7 +625,8 @@ test('concurrent requests send one code, and https rejects http origin', { skip 
   await db.query('DELETE FROM login_codes');
   const beforeMail = mail.length;
   await Promise.all(Array.from({ length: 8 }, () => call('POST', '/api/auth/request', { body: { email: OWNER } })));
-  await new Promise((r) => setTimeout(r, 50));
+  await until(() => mail.length > beforeMail, 'the code is sent');
+  await idle(); // a second one would be on its way by now
   assert.equal(mail.length - beforeMail, 1, 'one email under concurrency');
   const { rows: [{ active }] } = await db.query('SELECT count(*)::int AS active FROM login_codes WHERE used_at IS NULL AND cancelled_at IS NULL');
   assert.equal(active, 1, 'one active code');
@@ -635,12 +638,11 @@ test('a re-check is refused while the same company is still scanning', { skip },
     seed: () => seed,
     sync: async () => {},
     log: () => {},
-    discover: async (c) => ({ boards: [{ platform: 'ashby', token: c.id, foundVia: 'jobs_url', jobs: 1 }], page: null, guesses: [], errors: [] }) as any,
+    discover: async (c) => ({ boards: [{ platform: 'ashby', token: c.id, foundVia: 'jobs_url', evidence: null, jobs: 1 }], page: null, guesses: [], errors: [] }),
     scan: async () => { await new Promise((res) => { release = res; }); return { boards: 1 }; },
   });
   const first = await slow.recheck('gamma-labs');
-  for (let i = 0; i < 100 && first.state.state !== 'scanning'; i++) await new Promise((res) => setTimeout(res, 10));
-  assert.equal(first.state.state, 'scanning');
+  await until(() => first.state.state === 'scanning', 'the scan starts');
   await assert.rejects(() => slow.recheck('gamma-labs'), /Already checking/);
   release();
   await first.done;

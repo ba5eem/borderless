@@ -134,6 +134,7 @@ test('growth over 30 days from the daily counts', () => {
 import { localApi, statsOf } from '../../web/research/local.ts';
 import type { LocalApiOptions } from '../../web/research/local.ts';
 import { stepText } from '../../web/research/progress.ts';
+import { part } from './make.ts';
 
 test('a visitor’s runs: limits, tools and counts are kept in the browser (#282)', async () => {
   let t = Date.parse('2026-12-20T10:00:00Z'), kept: any = null;
@@ -183,9 +184,9 @@ test('two tabs of a visitor count one another’s runs and keep one another’s 
 });
 
 test('what a run says about each provider (#281)', () => {
-  assert.equal(stepText({ state: 'searching' } as any), 'searching…');
-  assert.equal(stepText({ state: 'done', found: 1 } as any), '1 job found');
-  assert.equal(stepText({ state: 'done', found: 12, left: 3 } as any), '12 jobs found · 3 left out');
-  assert.equal(stepText({ state: 'done', found: 12, left: 3, kept: 7 } as any), '12 jobs found · 7 kept');
-  assert.equal(stepText({ state: 'failed', note: 'overloaded' } as any), 'failed: overloaded');
+  assert.equal(stepText(part({ state: 'searching' })), 'searching…');
+  assert.equal(stepText(part({ state: 'done', found: 1 })), '1 job found');
+  assert.equal(stepText(part({ state: 'done', found: 12, left: 3 })), '12 jobs found · 3 left out');
+  assert.equal(stepText(part({ state: 'done', found: 12, left: 3, kept: 7 })), '12 jobs found · 7 kept');
+  assert.equal(stepText(part({ state: 'failed', note: 'overloaded' })), 'failed: overloaded');
 });

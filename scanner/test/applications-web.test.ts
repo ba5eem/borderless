@@ -12,6 +12,8 @@ import { upgradeFocus, prompt, activeSince, rollDay, breakDue } from '../../web/
 import { ACTIVITIES, BREAK_CATS, choices, cleanHabits, ownDue, planBreak, planOf, progress } from '../../web/breaks.ts';
 import { validateBackup, mergeKv, summarize as dataSummary } from '../../web/backup.ts';
 import type { JobEvent } from '../../web/types.ts';
+import { part, wrong } from './make.ts';
+import type { Job } from '../../web/types.ts';
 
 const at = (d: string) => `${d}T12:00:00.000Z`;
 
@@ -31,7 +33,7 @@ test('interview then rejection keeps one interview, one rejection and one applic
 
 test('the tracker records events, repeated edits do not inflate totals, and corrections work', () => {
   const tr = createTracker();
-  const job = { key: 'url:https://x.test/1', url: 'https://x.test/1', title: 'Engineer', company: 7 as any, companyName: 'Acme' };
+  const job = { key: 'url:https://x.test/1', url: 'https://x.test/1', title: 'Engineer', company: wrong<string>(7), companyName: 'Acme' };
   tr.setApplied(job, true);
   const k = job.key;
   for (const o of ['interview', 'interview', 'rejected', 'rejected'] as const) tr.setOutcome(k, o);
@@ -48,7 +50,7 @@ test('the tracker records events, repeated edits do not inflate totals, and corr
 
 test('a no with its reason is a rejection everywhere, and says why where it is shown (#407)', () => {
   const tr = createTracker();
-  tr.setApplied({ key: 'k', title: 'Engineer', companyName: 'Acme' } as any, true);
+  tr.setApplied(part({ key: 'k', title: 'Engineer', companyName: 'Acme' }), true);
   tr.setOutcome('k', 'rejected:region');
   const r = () => tr.data.jobs.k;
   assert.equal(r().outcome, 'rejected', 'the outcome other versions and the counts know');
@@ -68,8 +70,8 @@ test('a no with its reason is a rejection everywhere, and says why where it is s
   assert.equal(outcomeText(eventsOf(tr.data.jobs[k])), 'Role filled or closed');
   tr.saveManual({ title: 'Writer', companyName: 'Umbrella', appliedOn: '2026-12-31', outcome: 'rejected:region', outcomeOn: '2026-12-31' }, k);
   assert.equal(outcomePick(eventsOf(tr.data.jobs[k])), 'rejected:region', 'the reason can be changed there too');
-  assert.equal(eventLabel({ type: 'rejected', why: 'constructor' as any }), 'Not a fit');
-  assert.equal(outcomePick([{ type: 'rejected', at: null, why: 'moon' as any }]), 'rejected');
+  assert.equal(eventLabel({ type: 'rejected', why: wrong('constructor') }), 'Not a fit');
+  assert.equal(outcomePick([{ type: 'rejected', at: null, why: wrong('moon') }]), 'rejected');
 });
 
 test('legacy records map to events without inventing history; unknown dates stay undated', () => {
@@ -126,7 +128,7 @@ test('the workspace lists saved, preparing, submitted and follow-ups due; one en
   assert.equal(followUpDue(T.jobs.a, '2026-12-14'), false);
   assert.equal(dayPlus(7, Date.parse('2026-12-17T12:00:00')), '2026-12-24');
   // Two board roles with the same title stay two.
-  assert.equal(sameRoles([{ key: 1 as any, title: 'Eng', companyName: 'A' }, { key: 2 as any, title: 'Eng', companyName: 'A' }]).length, 2);
+  assert.equal(sameRoles([{ key: wrong<string>(1), title: 'Eng', companyName: 'A' }, { key: wrong<string>(2), title: 'Eng', companyName: 'A' }]).length, 2);
   // Stats count the duplicate once.
   assert.equal(applications({ jobs: { a: T.jobs.a, b: { ...T.jobs.dup, appliedAt: 'unknown', key: 'b' } } }).length, 1);
 });
@@ -147,7 +149,7 @@ test('applications typed in with a general careers link stay apart by title (#46
 
 test('newest first: one typed in by hand counts from when it was typed in, not from noon (#337)', () => {
   const t = (h: number) => new Date(2027, 0, 1, h).toISOString(), manual = { source: 'you', appliedAt: t(12), prepMs: 0 };
-  const order = (jobs: object, by = 'new') => { const L = workspace({ jobs } as any, '2027-01-01').submitted; return [sorted(L, by), sorted(sorted(L, by), by)].map((l) => l.map((x) => x.r.key).join(' ')); };
+  const order = (jobs: object, by = 'new') => { const L = workspace(part({ jobs }), '2027-01-01').submitted; return [sorted(L, by), sorted(sorted(L, by), by)].map((l) => l.map((x) => x.r.key).join(' ')); };
   // TubeScience first, then TECDATA at 11:00, before noon: TECDATA is the newer one, however often the list is sorted.
   const tube = { key: 'tube', title: 'Security', companyName: 'TubeScience', ...manual }, tec = { key: 'tec', title: 'Yocto', companyName: 'TECDATA', opened: t(9), appliedAt: t(11) };
   assert.deepEqual(order({ tube: { ...tube, addedAt: t(8) }, tec }), ['tec tube', 'tec tube']);
@@ -191,10 +193,10 @@ test('source labels: providers by name, legacy HiringCafe, removed providers, no
   assert.equal(sourceInfo({ source: 'research:jobicy', sourceName: 'Jobicy', sourceLabel: 'via Jobicy' })!.name, 'Jobicy');
   assert.equal(sourceInfo({ source: 'research:himalayas' })!.name, 'Himalayas');
   assert.equal(sourceInfo({ source: 'hiringcafe' })!.name, 'HiringCafe');
-  assert.equal(sourceInfo({ source: true as any })!.name, 'HiringCafe');
+  assert.equal(sourceInfo({ source: wrong(true) })!.name, 'HiringCafe');
   assert.equal(sourceInfo({ source: 'research:c_81' })!.name, 'External search');
   assert.equal(sourceInfo({ source: 'research:c_81', sourceName: 'https://mcp.example.com/?key=abc' })!.name, 'External search');
-  assert.equal(sourceInfo({ id: 5, platform: 'greenhouse' } as any), null);
+  assert.equal(sourceInfo({ id: 5, platform: 'greenhouse' } as Job), null);
   assert.equal(cleanSourceName('sk-ant-api03-aaaaaaaaaaaaaaaaaaaaaaaaaaaa'), null);
   const tr = createTracker();
   tr.open({ key: 'url:https://j.test/1', url: 'https://j.test/1', source: 'research:jobicy', sourceName: 'Jobicy', sourceLabel: 'token=abc' });
@@ -227,7 +229,7 @@ test('Focus keeps earlier preferences, and a disabled goal or quiet mode never p
   assert.equal(prompt({ ...base, quiet: true, goalOn: true, goal: 1 }, { since: 9999, applied: 3, sessionS: 0, day }), null);
   assert.equal(prompt({ ...base }, { since: 1500, applied: 0, sessionS: 0, day }), 'work');
   assert.equal(prompt({ ...base, breaks: false }, { since: 1500, applied: 0, sessionS: 0, day }), null);
-  assert.equal(prompt({ ...base, session: { kind: 'research', minutes: 30 } as any }, { since: 0, applied: 0, sessionS: 1800, day }), 'session');
+  assert.equal(prompt({ ...base, session: part({ kind: 'research', minutes: 30 }) }, { since: 0, applied: 0, sessionS: 1800, day }), 'session');
   const F = { mark: { day: '2026-12-16', s: 10 } };
   assert.equal(rollDay(F, day), true);
 });
@@ -250,7 +252,7 @@ test('a break is due by time, applications, time at a résumé or your own remin
   assert.equal(breakDue(F, { ...now, own: true }), 'own');
   for (const off of [{ quiet: true }, { breaks: false }]) assert.equal(breakDue({ ...F, ...off }, { ...now, since: 9999, applied: 9, own: true }), null);
   // Saved before #516, when a break could be put off or skipped: none of it holds one back now.
-  const old = upgradeFocus({ work: 45, level: 'line', snoozeTo: 9999, skips: { day, n: 9 } } as any);
+  const old = upgradeFocus(wrong({ work: 45, level: 'line', snoozeTo: 9999, skips: { day, n: 9 } }));
   assert.equal(breakDue(old, { ...now, since: 2700 }), 'time');
   assert.deepEqual(['level', 'snoozeTo', 'skips'].filter((k) => k in old), []);
   // A break under way comes before every other message, a goal reached too.

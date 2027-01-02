@@ -14,10 +14,11 @@ import { connect, FOR_VISITORS } from '../src/db.ts';
 import { createServer, readJson } from '../src/server.ts';
 import type { ServerOptions } from '../src/server.ts';
 import type { Pool } from '../src/types.ts';
+import { nobody, pool, until, wrong } from './make.ts';
 
 type Query = (sql: string) => Promise<{ rows: unknown[] }>;
-async function serve(query: Query, opts: ServerOptions = {}, more: object = {}) {
-  const server = createServer(Object.assign({ query }, more) as unknown as Pool, { auth: { session: async () => null, configured: true } as any, ...opts });
+async function serve(query: Query, opts: ServerOptions = {}, more: Partial<Pool> = {}) {
+  const server = createServer(pool(query, more), { auth: nobody({ configured: true }), ...opts });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const get = async (p: string, from?: string, init: RequestInit = {}) => {
@@ -60,13 +61,13 @@ test('a key at its limit is not forgotten when a flood of others comes (#342)', 
 test('few sign-ins at a time reach the database, whatever the number of addresses (#342)', async () => {
   let at = 0, most = 0;
   const go: (() => void)[] = [];
-  const auth = { session: async () => null, configured: true, requestCode: async () => { most = Math.max(most, ++at); await new Promise<void>((ok) => go.push(ok)); at--; } };
-  const s = await serve(none, { auth: auth as any });
+  const auth = nobody({ configured: true, requestCode: async () => { most = Math.max(most, ++at); await new Promise<void>((ok) => go.push(ok)); at--; return { sent: true }; } });
+  const s = await serve(none, { auth });
   try {
     const ask = (i: number) => s.get('/api/auth/request', `9.9.9.${i}`, { method: 'POST', headers: { origin: s.base, 'content-type': 'application/json' }, body: '{"email":"a@b.test"}' });
     const refused: Awaited<ReturnType<typeof ask>>[] = [];
     const all = Array.from({ length: 8 }, (_, i) => ask(i + 1).then((r) => { if (r.status !== 200) refused.push(r); return r.status; }));
-    for (let i = 0; i < 500 && refused.length < 5; i++) await new Promise((r) => setTimeout(r, 10));
+    await until(() => refused.length >= 5, 'five are refused');
     for (const f of go) f();
     assert.deepEqual([refused.map((r) => [r.status, r.headers.get('retry-after')]), most], [Array(5).fill([503, '5']), 3]);
     assert.deepEqual((await Promise.all(all)).filter((c) => c === 200).length, 3);
@@ -93,7 +94,7 @@ test('with a full queue for the database, or no answer from it in time, the visi
 
 test('a body that trickles in is given up on, and slow connections have limits (#341)', async () => {
   const req = Object.assign(new EventEmitter(), { headers: { 'content-type': 'application/json' } });
-  const read = readJson(req as any, 100, 30);
+  const read = readJson(wrong(req), 100, 30);
   req.emit('data', Buffer.from('{"a"'));
   await assert.rejects(read, (e: any) => e.status === 408);
   const s = await serve(none);

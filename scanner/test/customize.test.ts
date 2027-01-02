@@ -17,6 +17,7 @@ import { setActive } from '../../web/llm/providers.ts';
 import type { AtsDigest } from '../../web/ats-worker.ts';
 import type { CustomResume, EarlierDraft } from '../../web/claude.ts';
 import type { ResumeParts } from '../../web/types.ts';
+import { part } from './make.ts';
 
 const ORIGINAL = `Jordan Sample
 jordan@samplemail.org, Lisbon
@@ -121,13 +122,13 @@ test('without the scanner one draft is enough; a failed first round fails with i
   const base = { texts: [ORIGINAL], posting: POSTING };
   const warn = console.warn; console.warn = () => {};
   try {
-    const r = await fit({ ...base, score: async () => { throw new Error('no worker'); }, write: async () => ({ resume: draft(), missing: [], usd: 0.1 }) as any });
+    const r = await fit({ ...base, score: async () => { throw new Error('no worker'); }, write: async () => part({ resume: draft(), missing: [], usd: 0.1 }) });
     assert.deepEqual([r.rounds, r.score, r.before], [1, null, null]);
   } finally { console.warn = warn; }
   const score = async () => ({ score: 60, missing: [], notes: [] }) as AtsDigest;
   await assert.rejects(fit({ ...base, score, write: async () => { throw Object.assign(new Error('x'), { usd: 0.2 }); } }), (e: any) => e.usd === 0.2);
   let n = 0;
-  const later = await fit({ ...base, score, write: async () => { if (n++) throw Object.assign(new Error('x'), { usd: 0.2 }); return { resume: draft(), missing: [], usd: 0.1 } as any; } });
+  const later = await fit({ ...base, score, write: async () => { if (n++) throw Object.assign(new Error('x'), { usd: 0.2 }); return part({ resume: draft(), missing: [], usd: 0.1 }); } });
   assert.equal(later.score, 60);
   assert.ok(Math.abs(later.usd - 0.3) < 1e-9);
 });
@@ -148,7 +149,7 @@ test('the PDF has the words of the Word file, on as many pages as it takes', () 
   const flat = (s: string) => s.replace(/[\s•]/g, '');
   assert.equal(flat(said), flat(resumeText(r).replace(/^- /gm, '')).replace('\u2011', '-').replace('→', '->'));
   // Nothing below or above the margins.
-  for (const m of pdf.matchAll(/Tm|1 0 0 1 (\S+) (\S+)/g)) if (m[1]) assert.ok((m[2] as any) >= 45 && (m[2] as any) <= 747, m[0]);
+  for (const m of pdf.matchAll(/Tm|1 0 0 1 (\S+) (\S+)/g)) if (m[1]) assert.ok(+m[2] >= 45 && +m[2] <= 747, m[0]);
 });
 
 GlobalWorkerOptions.workerSrc = new URL('../../web/vendor/pdfjs/pdf.worker.js', import.meta.url).href;
@@ -180,7 +181,7 @@ test('a PDF never changes a name: letters Helvetica lacks come with a font in th
 
 test('the Word file reads back as the same words, with odd characters kept whole', async () => {
   const r = onlyYours(draft({ name: 'Ana <Núñez> & Co', summary: 'Tabs\tand\u0007 “quotes”.' }), ORIGINAL).resume;
-  const text = await textOf('r.docx', resumeDocx(r) as any);
+  const text = await textOf('r.docx', resumeDocx(r).buffer as ArrayBuffer);
   assert.match(text, /Ana <Núñez> & Co/);
   assert.match(text, /Tabs and “quotes”\./);
   assert.match(text, /Backend Engineer, Umbrella Health \| Mar 2021 - Present/);
@@ -235,7 +236,7 @@ test('addresses are links in the PDF and the Word file, over the same words (#50
   assert.match(xml, /<w:hyperlink r:id="rLink3"[^>]*><w:r>.*?conspectus\.example\.dev\/a\?b=1&amp;c=\(2\)<\/w:t>/);
   assert.match(xml, /Id="rLink3"[^>]*Target="https:\/\/conspectus\.example\.dev\/a\?b=1&amp;c=\(2\)" TargetMode="External"/);
   const plain = (t: string) => t.replace(/\s+/g, ' ');
-  assert.equal(plain(await textOf('r.docx', doc as any)), plain(resumeText(r)), 'the text is what it was');
+  assert.equal(plain(await textOf('r.docx', doc.buffer as ArrayBuffer)), plain(resumeText(r)), 'the text is what it was');
   assert.match(await readBack(resumePdf(r)), /maps & alerts: conspectus\.example\.dev/);
 });
 

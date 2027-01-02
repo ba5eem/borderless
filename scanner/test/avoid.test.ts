@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { cleanLimit, limitState, limitText } from '../../web/avoid.ts';
 import { sorted } from '../../web/applications.ts';
 import { mergeKv } from '../../web/backup.ts';
+import { job, wrong } from './make.ts';
 
 const now = Date.parse('2026-12-31T12:00:00Z'), app = (appliedAt: string) => ({ appliedAt });
 
@@ -21,7 +22,7 @@ test('where you stand: only applications inside the window count, and undated on
 });
 
 test('applications: newest, oldest or by employer; ones with no date go last', () => {
-  const list = [['a', 'Zed', '2026-12-01'], ['b', 'Acme', '2026-12-20'], ['c', 'Acme', 'unknown'], ['d', 'Mid', '2026-11-01']].map(([id, companyName, appliedAt]) => ({ r: { id, companyName, appliedAt } as any })), ids = (by: string) => sorted(list, by).map((x) => x.r.id).join('');
+  const list = [['a', 'Zed', '2026-12-01'], ['b', 'Acme', '2026-12-20'], ['c', 'Acme', 'unknown'], ['d', 'Mid', '2026-11-01']].map(([id, companyName, appliedAt]) => ({ r: job({ id: wrong(id), companyName, appliedAt }) })), ids = (by: string) => sorted(list, by).map((x) => x.r.id).join('');
   assert.equal(ids('new'), 'badc');
   assert.equal(ids('old'), 'dabc');
   assert.equal(ids('company'), 'bcda');

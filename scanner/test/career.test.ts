@@ -9,7 +9,7 @@ import { rowsOf, tidyParts } from '../../web/paper.ts';
 import { letterDocx, letterText, resumeText } from '../../web/resume-file.ts';
 import { textOf } from '../../web/documents.ts';
 import { mergeKv, summarize, validateBackup } from '../../web/backup.ts';
-import type { LetterParts, ResumeParts } from '../../web/types.ts';
+import type { Doc, LetterParts, ResumeParts } from '../../web/types.ts';
 
 const at = '2027-01-01T00:00:00.000Z';
 const resume = (over: Partial<ResumeParts> = {}): ResumeParts => ({ name: 'Jordan Sample', headline: 'Engineer', contact: ['a@b.test', 'Lisbon'], summary: 'Engineer.', experience: [{ role: 'Engineer', company: 'Umbrella', location: 'Lisbon', dates: '2020 - Present', bullets: ['Built APIs.', 'Ran them.'] }], skills: [{ group: 'Tools', items: ['Linux', 'Bash'] }], education: ['BSc, University of Lisbon, 2017'], other: [], ...over });
@@ -65,7 +65,7 @@ test('the page: every line changes the part it shows, and an emptied one goes (#
   assert.deepEqual([t.experience[0].company, t.experience[0].bullets, t.skills[0].items, t.contact], ['Umbrella Health', ['Built APIs.'], ['Linux', 'SQL'], ['x@y.test', 'Porto']]);
   const letter: LetterParts = { name: 'Jordan Sample', contact: ['a@b.test'], date: 'January 1, 2027', to: ['Acme'], greeting: 'Dear Acme team,', body: ['I build APIs.', 'I would like to talk.'], closing: 'Kind regards,' };
   assert.equal(letterText(letter), 'Jordan Sample\na@b.test\n\nJanuary 1, 2027\n\nAcme\n\nDear Acme team,\n\nI build APIs.\n\nI would like to talk.\n\nKind regards,\n\nJordan Sample');
-  assert.match(await textOf('l.docx', letterDocx(letter) as any), /Dear Acme team,\nI build APIs\./);
+  assert.match(await textOf('l.docx', letterDocx(letter).buffer as ArrayBuffer), /Dear Acme team,\nI build APIs\./);
   assert.equal(said(rowsOf({ letter })).split('\n').length, 9);
 });
 
@@ -73,7 +73,7 @@ test('the page: every line changes the part it shows, and an emptied one goes (#
 const { beside, findings, profileOf, wantedIn } = await import('../../web/career-stats.ts');
 const NOW = Date.parse('2026-12-17T12:00:00');
 const sent = (k: string, title: string, back: '' | 'interview' | 'rejected', o: object = {}, day = '2026-12-01') => ({ key: k, title, companyName: `Co ${k}`, appliedAt: `${day}T12:00:00`, prepMs: 0, events: [{ type: 'submitted', at: `${day}T12:00:00` }, ...(back ? [{ type: back, at: '2026-12-06T12:00:00' }] : [])], ...o });
-const general = (o: object = {}) => ({ id: 'r1', name: 'General', kind: 'resume', type: 'text/plain', size: 1, text: 'React and Node.js developer. PostgreSQL.', addedAt: '2026-11-01', updatedAt: '2026-11-01', ...o });
+const general = (o: Partial<Doc> = {}): Doc => ({ id: 'r1', name: 'General', kind: 'resume', type: 'text/plain', size: 1, text: 'React and Node.js developer. PostgreSQL.', addedAt: '2026-11-01', updatedAt: '2026-11-01', ...o });
 const inputOf = (jobs: any[], o: object = {}): any => ({ T: { jobs: Object.fromEntries(jobs.map((j) => [j.key, j])) }, docs: [general()], career: { skills: {}, facts: {} }, postings: new Map(), now: NOW, ...o });
 const say = (F: ReturnType<typeof findings>, p: keyof typeof F, kind?: string) => F[p].filter((f) => !kind || f.kind === kind).map((f) => f.text).join(' | ');
 
@@ -110,15 +110,15 @@ test('recurring requirements: what you have, what is missing, what you confirmed
 });
 
 test('the skills profile joins résumés and answers, one entry for a skill, without the ones you said no to', () => {
-  const at = '2026-12-01', P = profileOf([general(), general({ id: 'x', text: 'Rust programming language', off: true })] as any, { skills: { postgres: { name: 'Postgres', cat: 'data', have: true, where: 'At Acme', at }, yocto: { name: 'Yocto Project', cat: 'hardware', have: true, at }, kafka: { name: 'Kafka', cat: 'data', have: false, at } }, facts: {} });
+  const at = '2026-12-01', P = profileOf([general(), general({ id: 'x', text: 'Rust programming language', off: true })], { skills: { postgres: { name: 'Postgres', cat: 'data', have: true, where: 'At Acme', at }, yocto: { name: 'Yocto Project', cat: 'hardware', have: true, at }, kafka: { name: 'Kafka', cat: 'data', have: false, at } }, facts: {} });
   const all = [...P.values()].flat();
   assert.deepEqual(all.map((x) => [x.name, x.from]).sort(), [['Node.js', 'résumé'], ['Postgres', 'both'], ['React', 'résumé'], ['Yocto Project', 'you']]);
-  assert.equal(P.get('hardware' as any)![0].name, 'Yocto Project');
+  assert.equal(P.get('hardware')![0].name, 'Yocto Project');
 });
 
 test('a no because of your region is told as it is, and is no gap (#407)', () => {
   const jobs = [...Array.from({ length: 10 }, (_, i) => sent(`b${i}`, 'Backend Engineer', i < 5 ? 'interview' : 'rejected')),
-    ...Array.from({ length: 20 }, (_, i) => { const r = sent(`d${i}`, 'Customer Support Specialist', 'rejected'); (r.events[1] as any).why = 'region'; return r; })];
+    ...Array.from({ length: 20 }, (_, i) => { const r = sent(`d${i}`, 'Customer Support Specialist', 'rejected'); Object.assign(r.events[1], { why: 'region' }); return r; })];
   const F = findings(inputOf(jobs));
   assert.equal(F.gaps.filter((f) => f.kind === 'pattern').length, 0);
   assert.ok(F.behavior.some((f) => /^Turned down with a reason: region not allowed \(20\)\.$/.test(f.text)));

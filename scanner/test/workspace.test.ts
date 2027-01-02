@@ -11,6 +11,7 @@ import { wordFile } from './word-file.ts';
 import { matchSkills, scanResume } from '../../web/workspace.ts';
 import { timelineModel } from '../../web/timeline.ts';
 import { validateBackup, mergeKv, summarize } from '../../web/backup.ts';
+import { part } from './make.ts';
 
 const co = (name: string, monthTotals: number[] | null, x = {}): any => ({ id: name.toLowerCase(), name, monthTotals, ...x });
 
@@ -44,7 +45,7 @@ test('what to prepare follows the roles you look for, their news and what you kn
   assert.match(support.find((x) => x.key === 'project')!.text, /customers ask/);
   assert.ok(!support.some((x) => x.key === 'oss'));
   // Nothing known: still something to do, and no broken links.
-  const bare = prepIdeas({ name: 'Bare' } as any, null, null);
+  const bare = prepIdeas(part({ name: 'Bare' }), null, null);
   assert.ok(bare.length >= 2 && bare.every((x) => x.text && (!x.url || /^https:/.test(x.url))));
 });
 
@@ -77,10 +78,10 @@ test('text comes out of Word and text files; a PDF or a broken file gives none',
   const xml = '<w:document><w:body><w:p><w:r><w:t>Jo &amp; Co</w:t></w:r></w:p><w:p><w:pPr><w:numPr><w:ilvl w:val="0"/></w:numPr></w:pPr><w:r><w:t xml:space="preserve">Built </w:t></w:r><w:r><w:t>APIs &#8212; fast</w:t></w:r></w:p></w:body></w:document>';
   assert.equal(docxText(xml), 'Jo & Co\n- Built APIs — fast');
   for (const deflate of [true, false]) assert.equal(await textOf('cv.DOCX', zip('word/document.xml', xml, { deflate }).buffer), 'Jo & Co\n- Built APIs — fast');
-  assert.equal(await textOf('cv.txt', new TextEncoder().encode('a  \r\nb\r\n\r\n\r\n\r\nc') as any), 'a\nb\n\nc');
-  assert.equal(await textOf('cv.pdf', new Uint8Array([1, 2, 3]) as any), '');
-  assert.equal(await textOf('cv.docx', new Uint8Array(10) as any), '');
-  await assert.rejects(unzipOne(zip('a', 'x'.repeat(5000)) as any, 'a', 1000), /too large/);
+  assert.equal(await textOf('cv.txt', new TextEncoder().encode('a  \r\nb\r\n\r\n\r\n\r\nc').buffer), 'a\nb\n\nc');
+  assert.equal(await textOf('cv.pdf', new Uint8Array([1, 2, 3]).buffer), '');
+  assert.equal(await textOf('cv.docx', new Uint8Array(10).buffer), '');
+  await assert.rejects(unzipOne(zip('a', 'x'.repeat(5000)).buffer, 'a', 1000), /too large/);
   assert.equal(guessKind('Acme cover letter.docx'), 'cover');
   assert.equal(guessKind('cv-2026.pdf'), 'resume');
   assert.equal(tidy(null), '');
