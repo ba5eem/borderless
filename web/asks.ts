@@ -130,20 +130,22 @@ export function asksOf(text: string | null | undefined): PostingAsks | null {
 // ---------- the compact form (/api/open) ----------
 // Parts with a letter each, joined with ";": y years, d degree (level, need), c cover letter, t test, s stages, x extras,
 // r reader, b in the board's first read (so its age is not known), k skills, two base-36 digits each into the list's
-// `skills`. '' is a text that was read and said none of it; null is no text.
+// `skills`, n no text to read: only b and k can be known then (#524). '' is a text that was read and said none of it.
+// null came from a server before #524, for no text: not even b is known.
 const LEVEL = { n: 'none', b: 'bachelor', m: 'master', p: 'phd' } as const, NEED = { r: 'required', e: 'equivalent', p: 'preferred' } as const;
 const COVER = { a: 'asked', o: 'optional', n: 'no' } as const, KIND = { h: 'takehome', t: 'test' } as const;
 const EXTRA = { v: 'video', q: 'questions', p: 'portfolio' } as const, READER = { p: 'person', a: 'ai', e: 'email' } as const;
 const letter = (map: Record<string, string>, v: string) => Object.keys(map).find((k) => map[k] === v)!;
 const word = <T extends Record<string, string>>(map: T, k: string | undefined): T[keyof T] | null => (k !== undefined && Object.hasOwn(map, k) ? map[k as keyof T] : null);
 
-export function packAsks(f: { years?: number | null; asks?: PostingAsks | null } | null | undefined, { baseline = false, skills = [] as number[] } = {}): string | null {
+export function packAsks(f: { years?: number | null; asks?: PostingAsks | null } | null | undefined, { baseline = false, skills = [] as number[] } = {}): string {
   const a = f?.asks;
-  if (!a) return null;
   return [
-    f!.years ? `y${f!.years}` : '', a.degree ? `d${letter(LEVEL, a.degree.level)}${letter(NEED, a.degree.need)}` : '', a.cover ? `c${letter(COVER, a.cover.need)}` : '',
-    a.test ? `t${letter(KIND, a.test.kind)}` : '', a.stages ? `s${a.stages.n}` : '', a.extra.length ? `x${a.extra.map((e) => letter(EXTRA, e.kind)).join('')}` : '',
-    a.reader ? `r${letter(READER, a.reader.who)}` : '', baseline ? 'b' : '', skills.length ? `k${skills.map((i) => i.toString(36).padStart(2, '0')).join('')}` : '',
+    ...(!a ? ['n'] : [
+      f.years ? `y${f.years}` : '', a.degree ? `d${letter(LEVEL, a.degree.level)}${letter(NEED, a.degree.need)}` : '', a.cover ? `c${letter(COVER, a.cover.need)}` : '',
+      a.test ? `t${letter(KIND, a.test.kind)}` : '', a.stages ? `s${a.stages.n}` : '', a.extra.length ? `x${a.extra.map((e) => letter(EXTRA, e.kind)).join('')}` : '',
+      a.reader ? `r${letter(READER, a.reader.who)}` : '',
+    ]), baseline ? 'b' : '', skills.length ? `k${skills.map((i) => i.toString(36).padStart(2, '0')).join('')}` : '',
   ].filter(Boolean).join(';');
 }
 
@@ -155,7 +157,7 @@ export function unpackAsks(s: string | null | undefined, skillKeys: readonly str
   const d = at.get('d'), level = word(LEVEL, d?.[0]), need = word(NEED, d?.[1]);
   return {
     years: n('y'), degree: level && need ? { level, need } : null, cover: word(COVER, at.get('c')), test: word(KIND, at.get('t')), stages: n('s'),
-    extra: [...at.get('x') ?? ''].map((c) => word(EXTRA, c)).filter((x) => x !== null), reader: word(READER, at.get('r')), baseline: at.has('b'),
+    extra: [...at.get('x') ?? ''].map((c) => word(EXTRA, c)).filter((x) => x !== null), reader: word(READER, at.get('r')), baseline: at.has('b'), ...(at.has('n') && { unread: true }),
     skills: (at.get('k')?.match(/../g) ?? []).map((c) => skillKeys[parseInt(c, 36)]).filter(Boolean),
   };
 }

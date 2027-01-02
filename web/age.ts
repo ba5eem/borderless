@@ -1,6 +1,7 @@
 // How long ago a role was posted, for the filters that ask it (#512). The employer's own day first; one counted back
 // from "Posted 3 days ago" counts too; with neither, the day Borderless first saw the role, where that was after the
-// first read of its board. A role that was already there then has no known age, and no filter takes it for new.
+// first read of its board. A role that was already there then has no known age, and no filter takes it for new; nor one
+// of which that is not known.
 
 import type { Day } from './types.ts';
 

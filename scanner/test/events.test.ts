@@ -10,6 +10,7 @@ import { connect, migrate, tx } from '../src/db.ts';
 import { syncCatalog } from '../src/sync.ts';
 import { applyBoardScan, recordBoardError } from '../src/scan.ts';
 import { pulseCache, companyDetail, listPostings, newPostings, openCache } from '../src/api.ts';
+import { unpackAsks } from '../../web/asks.ts';
 import type { BoardPosting, Pool } from '../src/types.ts';
 
 const url = process.env.DATABASE_URL;
@@ -115,6 +116,8 @@ test('an office or hybrid role is on no list: not among the open roles, nor in t
   const open = JSON.parse((await openCache()(db)).body);
   assert.deepEqual(open.rows.map((r: unknown[]) => r[2]).sort(), want, 'one that says nothing stays');
   assert.deepEqual((await listPostings(db, { company: 'acme' })).postings.map((p) => p.title).sort(), want);
+  const asks = (t: string) => unpackAsks(open.rows.find((r: unknown[]) => r[2] === t)[8], open.skills);
+  assert.deepEqual([asks('Engineer a')!.baseline, asks('Engineer c')!.baseline, asks('Engineer c')!.unread], [true, false, true], 'a text too short to read does not hide which roles are new (#524)');
   await scan('2026-12-19', rest);
   assert.ok((await listPostings(db, { company: 'acme', state: 'all' })).postings.every((p) => !/hybrid|onsite|place/.test(p.title)), 'closed ones neither');
 });

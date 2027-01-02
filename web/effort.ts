@@ -111,12 +111,14 @@ const SIZE_EFFORT = [15, 20, 35, 50, 65, 75, 80], SIZE_CROWD = [20, 30, 42, 55, 
 const size = (c: EffortCompany, by: number[]) => by[c.sizeIdx] ?? null; // the last one is "unknown"
 const yearsEffort = (y: number) => Math.min(95, 5 + y * 9);
 const DAY = 86_400_000;
-/** Days since it was first seen; null when it was already there at the first read and is not old since either. */
+/** What its text asks, or null when there was none to read: then its silence is no answer. */
+const textOf = (r: EffortRole) => (r.asks && !r.asks.unread ? r.asks : null);
+/** Days since it was first seen; null when it was already there at the first read, or that is not known (as daysOld in age.ts has it), and is not old since either. */
 export function ageOf(r: EffortRole, today: Day): { days: number; least: boolean } | null {
   if (!r.firstSeen) return null;
   const days = Math.round((Date.parse(today) - Date.parse(r.firstSeen)) / DAY);
   if (!Number.isFinite(days) || days < 0) return null;
-  return r.asks?.baseline ? (days > 30 ? { days, least: true } : null) : { days, least: false };
+  return !r.asks || r.asks.baseline ? (days > 30 ? { days, least: true } : null) : { days, least: false };
 }
 const byAge = (d: number, [a, b, c, e]: [number, number, number, number]) => (d <= 3 ? a : d <= 14 ? b : d <= 30 ? c : e);
 const EXTRA_MIN = { video: 20, questions: 15, portfolio: 10 }, EXTRA_NAME = { video: 'A video', questions: 'Questions to answer', portfolio: 'A portfolio' };
@@ -151,7 +153,7 @@ function placeOf(r: EffortRole, profile: P): Place {
 
 /** All six for one role. explain: with the factors, the words and what is missing. */
 export function scoreRole(r: EffortRole, c: EffortCompany, { profile, today, weights = WEIGHTS }: EffortContext, { explain = false } = {}): RoleScore {
-  const a = r.asks ?? null, { level, cats } = titleOf(r), form = r.form?.filter((f) => f.group !== 'voluntary') ?? null;
+  const a = textOf(r), named = r.asks?.skills ?? [], { level, cats } = titleOf(r), form = r.form?.filter((f) => f.group !== 'voluntary') ?? null;
   const { reach, can } = placeOf(r, profile), age = ageOf(r, today);
   const sizeSays = () => `${c.size} employees`;
   const must = form?.filter((f) => f.required) ?? [], written = must.filter((f) => f.type === 'textarea').length;
@@ -191,11 +193,11 @@ export function scoreRole(r: EffortRole, c: EffortCompany, { profile, today, wei
   const review = h.score(2);
 
   // ---------- how well it matches you ----------
-  const m = new Tally(explain), keys = myKeys(profile), have = a?.skills.filter((s) => keys.has(s)).length ?? 0;
+  const m = new Tally(explain), keys = myKeys(profile), have = named.filter((s) => keys.has(s)).length;
   const my = RANK[profile?.level as Seniority] as number | undefined, gap = my === undefined || !level ? null : RANK[level] - my;
   const wanted = profile?.categories ?? [], hit = cats.some((x) => wanted.includes(x)), speak = speaks(r.title, profile?.languages);
   m.add('fit', 'Your AI’s score', 5, r.fit?.score, 'ai', () => r.fit!.summary || 'Scored against your profile');
-  m.add('skills', 'Your skills', 3, keys.size && a?.skills.length ? Math.round(have / a.skills.length * 100) : null, 'you', () => `${have} of the ${a!.skills.length} it names`);
+  m.add('skills', 'Your skills', 3, keys.size && named.length ? Math.round(have / named.length * 100) : null, 'you', () => `${have} of the ${named.length} it names`);
   m.add('level', 'Your level', 2, gap === null ? null : gap === 0 ? 100 : gap === 1 ? 60 : gap === -1 ? 75 : gap < 0 ? 45 : 15, 'you', () => (gap === 0 ? 'Your level' : gap! > 0 ? 'Above your level' : 'Below your level'));
   const most = LEVEL_YEARS[profile?.level ?? ''];
   m.add('years', 'Years asked', 1.5, most && a?.years ? Math.max(0, 100 - Math.max(0, a.years - most) * 20) : null, 'you', () => `${a!.years}+ years asked${a!.years! > most ? ', more than usual at your level' : ', usual at your level'}`);
@@ -252,7 +254,7 @@ export const filtersOn = (S: EffortFilters) => EFFORT_FILTERS.filter(([k]) => S[
 const DEGREE_RANK = { none: 0, bachelor: 1, master: 2, phd: 3 };
 /** Whether one role passes every filter that is on. What could not be read passes none that asks about it. */
 export function rolePasses(r: EffortRole, s: RoleScore, S: EffortFilters): boolean {
-  const a = r.asks ?? null, most = (v: number | null, n: string) => v !== null && v <= +n;
+  const a = textOf(r), most = (v: number | null, n: string) => v !== null && v <= +n;
   if (S.fDiff !== 'all') { const [lo, hi] = S.fDiff.split('-').map(Number), v = s.difficulty.value; if (v === null || !(v >= lo && v <= hi)) return false; }
   if (S.fDegree !== 'all' && !(a && (!a.degree || a.degree.need === 'preferred' || DEGREE_RANK[a.degree.level] <= (DEGREE_RANK[S.fDegree as 'none'] ?? 3)))) return false;
   if (S.fYears !== 'all' && !(a && (a.years === null || a.years <= +S.fYears))) return false;

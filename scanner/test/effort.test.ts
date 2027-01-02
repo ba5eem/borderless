@@ -1,9 +1,11 @@
 // Is it worth applying? (#501): the scores, filters and sorts, on made-up roles.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { byScore, cleanWeights, createIndex, rolePasses, scoreCompany, scoreRole, skillKeys, WEIGHTS, wordOf } from '../../web/effort.ts';
+import { ageOf, byScore, cleanWeights, createIndex, rolePasses, scoreCompany, scoreRole, skillKeys, WEIGHTS, wordOf } from '../../web/effort.ts';
 import type { EffortContext, EffortFilters, EffortRole } from '../../web/effort.ts';
 import type { Company, OpenRoles, RoleAsks, SomeProfile } from '../../web/types.ts';
+import { ageShows, daysOld } from '../../web/age.ts';
+import { packAsks, unpackAsks } from '../../web/asks.ts';
 import { appliesDirect } from '../../web/listing.ts';
 
 const TODAY = '2027-01-02';
@@ -43,6 +45,18 @@ test('a role open when its board was first read has no known age, until it is ol
   assert.ok(at('2027-01-01', true).missing.includes('How new it is'));
   assert.ok(at('2027-01-01', false).factors.some((f) => f.key === 'age'));
   assert.match(at('2026-10-01', true).factors.find((f) => f.key === 'age')!.says, /at least/);
+});
+
+test('a posting without a text: its age is known as for any other, and its silence is no answer (#524)', () => {
+  const bare = (baseline: boolean, skills: number[] = [], o: Partial<EffortRole> = {}) => role({ title: 'Something', asks: unpackAsks(packAsks(null, { baseline, skills }), ['react', 'java']), ...o });
+  const fresh = bare(false), there = bare(true, [], { firstSeen: '2026-12-30' }), unknown = role({ asks: null });
+  assert.deepEqual([daysOld(fresh, TODAY), ageShows(fresh, '7', TODAY), ageOf(fresh, TODAY)], [1, true, { days: 1, least: false }]);
+  for (const r of [there, unknown]) assert.deepEqual([daysOld(r, TODAY), ageShows(r, '30', TODAY), ageOf(r, TODAY)], [null, false, null], 'both say that it is not known');
+  const s = (r: EffortRole) => scoreRole(r, small, ctx, { explain: true });
+  assert.ok(s(bare(false, [0])).match.value! > s(bare(false, [1])).match.value!, 'the skills in the title are matched');
+  assert.deepEqual([s(bare(false, [0])).difficulty.value, s(fresh).time.value], [null, null], 'a word in the title does not make it easy');
+  assert.ok(s(fresh).time.missing.includes('The text of the posting'));
+  for (const f of [{ fYears: '2' }, { fTest: 'no' }, { fLetter: 'no' }, { fDegree: 'none' }]) assert.equal(rolePasses(fresh, s(fresh), { ...off, ...f }), false, JSON.stringify(f));
 });
 
 test('match: your skills by the words you use for them, and your level', () => {
