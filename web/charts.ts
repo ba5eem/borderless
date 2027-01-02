@@ -7,9 +7,9 @@ import { flagEl } from './flags.ts';
 import { fmtDay, h } from './dom.ts';
 import { mine, save } from './mine.ts';
 import { monLabel, monLetter } from './constants.ts';
-import { need } from './parts.ts';
 import { render } from './shell.ts';
 import { S } from './companies.ts';
+import { suggest } from './setup-start.ts';
 import { select, set } from './moves.ts';
 import { startupEl } from './startup.ts';
 import type { Company } from './types.ts';
@@ -52,7 +52,7 @@ export function watchPanel() {
         h('span', { class: 'nm' }, c.name, startupEl(c), flagEl(c.hq)),
         h('span', { class: 'track' }, h('span', { style: { width: c.open ? Math.max(2, c.open / max * 100) + '%' : '0' } })),
         h('span', { class: 'm n' }, c.open ?? '?'),
-        h('span', { class: 'm n nw' }, c.new7 ? '+' + c.new7 : '')))) : need('setup').suggest(),
+        h('span', { class: 'm n nw' }, c.new7 ? '+' + c.new7 : '')))) : suggest(C, (id) => { mine.watch[id] = true; save({ now: true }); set({}); }),
     h('div', { class: 'mut note' }, 'Open roles on each company’s own job board; green = new this week. Saved in this browser only. ',
       all.length ? h('button', { class: 'lk', type: 'button', onclick: () => set({ view: 'watchlist' }) }, all.length > rows.length ? `All ${all.length} and what changed →` : 'What changed →') : null));
 }

@@ -7,16 +7,12 @@ import { createAI } from './ai-ui.ts';
 import { createApplications } from './applications.ts';
 import { createFocus } from './focus.ts';
 import { createGoals } from './goals.ts';
-import { createHelpMode } from './helpmode.ts';
 import { createIntel } from './intel.ts';
-import { createIssueForm } from './issue.ts';
+import { createIssueMenu } from './issue-menu.ts';
 import { createNewJobs } from './newjobs.ts';
 import { createOpportunities } from './opportunities.ts';
-import { createOwner } from './admin.ts';
-import { createPrefs } from './prefs.ts';
+import { createOwner } from './sign-in.ts';
 import { createSearches } from './searches.ts';
-import { createSetup } from './setup.ts';
-import { createStats } from './stats.ts';
 import { atResume, modeOn, typing, underWay } from './attention.ts';
 import { beforeDrawing, drawn, render, shell } from './shell.ts';
 import { beginsInChat } from './chat/host.ts';
@@ -31,11 +27,13 @@ import { landing, START_PAGES } from './start-page.ts';
 import { loadPrefs, viewFor } from './nav.ts';
 import { mine, moveApplied, save, tracker } from './mine.ts';
 import { motivationLine } from './motivation.ts';
+import { onDemand } from './ondemand.ts';
 import { openResearch, ownerTools } from './research-host.ts';
 import { PLATFORM } from './jobui.ts';
 import { have, layout, need } from './parts.ts';
 import { pastedPosting, postingWords } from './kept-postings.ts';
-import { setReportsAllowed } from './report.ts';
+import { setReportsAllowed } from './report-button.ts';
+import { shouldOffer } from './setup-start.ts';
 import { startBaby } from './baby-host.ts';
 import * as store from './store.ts';
 import type { Nudge } from './nudge.ts';
@@ -78,11 +76,13 @@ export function createFilters(shell: Shell) {
 export type Services = Awaited<ReturnType<typeof createServices>>;
 export async function createServices(shell: Shell, { tour }: { tour?: Tour } = {}) {
   const searches = need('searches'), openCompany = (id: string) => shell.open(id);
-  const prefs = createPrefs({ profile: () => ai.profile, update: (p) => ai.updateProfile(p), startField: () => landing.field(START_PAGES) });
+  // The parts that load when they are opened (#530). Each names what it needs; none of it is there before that.
+  const prefs = onDemand(async () => (await import('./prefs.ts')).createPrefs({ profile: () => ai.profile, update: (p) => ai.updateProfile(p), startField: () => landing.field(START_PAGES) }));
   // "How is this worked out?" (#175): ? then click any chart.
-  const helpMode = createHelpMode({ view: shell.view, roots: shell.roots, guide: () => setup.openHelp() });
+  const helpMode = onDemand(async () => (await import('./helpmode.ts')).createHelpMode({ view: shell.view, roots: shell.roots, guide: () => help.open() }));
   // New issue (#176): only while signed in; filed by the server.
-  const issueForm = createIssueForm({ signedIn: () => owner.signedIn, page: () => shell.view() + (shell.company() ? ` · ${shell.company()}` : ''), getKey: () => ai.claudeKey, addSpend });
+  const issueForm = onDemand(async () => (await import('./issue.ts')).createIssueForm({ signedIn: () => owner.signedIn, page: () => shell.view() + (shell.company() ? ` · ${shell.company()}` : ''), getKey: () => ai.claudeKey, addSpend }));
+  const issueMenu = createIssueMenu({ signedIn: () => owner.signedIn, form: issueForm });
   const owner = createOwner({ companyName, selectCompany: openCompany, reloadPulse, uploadLabels: () => ai.uploadLabels(), onChange: () => { render(); ownerTools(); }, openResearch });
   have({ owner, prefs, chat });
   const ai = createAI({ closeness, companyName, selectCompany: openCompany, onChange: render, owner, tracker, openPrefs: (o) => prefs.open(o), openWork: (job) => work.open(job), sharedHiring, shown: () => filtered({ hiring: false }), trackingSince: () => P.trackingSince });
@@ -97,13 +97,16 @@ export async function createServices(shell: Shell, { tour }: { tour?: Tour } = {
   /** Look ahead (#262): over the employers the filters show, open roles now or not. */
   const ahead = createAhead({ companies: () => C, pulse: () => P, pool: () => filtered({ hiring: false }), select: openCompany,
     watched: (id) => !!mine.watch[id], toggleWatch: (id) => { if (mine.watch[id]) delete mine.watch[id]; else mine.watch[id] = true; save({ now: true }); }, rerender: render });
-  const setup = createSetup({ companies: () => C, profile: () => ai.profile, updateProfile: (p) => ai.updateProfile(p), mine, save, set: shell.set, select: openCompany, startTour: tour && (() => { void tour.start(); }), openPrefs: (o) => prefs.open(o), openChat: () => chat.enter() });
+  const quickSetup = async () => (await import('./setup.ts')).createSetup({ companies: () => C, profile: () => ai.profile, updateProfile: (p) => ai.updateProfile(p), mine, save, set: shell.set, select: openCompany, startTour: tour && (() => { void tour.start(); }), openPrefs: (o) => prefs.open(o), openChat: () => chat.enter() });
+  let oneSetup: ReturnType<typeof quickSetup> | null = null;
+  const getSetup = () => (oneSetup ??= quickSetup().catch((err) => { oneSetup = null; throw err; }));
+  const setup = onDemand(getSetup), help = onDemand(() => getSetup().then((x) => ({ dialog: x.help, open: x.openHelp })));
   const newJobs = createNewJobs({
     busy: () => build?.stale || chat.isOpen || modeOn() || [...document.querySelectorAll('dialog[open]')].some((d) => d !== newJobs.dialog),
     typing, companyName, selectCompany: openCompany, isWatched: (id) => !!mine.watch[id],
     openPosting: (id) => ai.openPosting(id), tracker, profile: () => ai.profile, labelOf: (id) => ai.labelOf(id) ?? null, updateProfile: (p) => ai.updateProfile(p), onChange: shell.redrawCompany,
   });
-  const stats = createStats({ tracker, companyName, selectCompany: openCompany, companyOf });
+  const stats = onDemand(async () => (await import('./stats.ts')).createStats({ tracker, companyName, selectCompany: openCompany, companyOf }));
   // Applications (#154) is its own area (#147); its reminders open it there.
   let nudge: Nudge | null = null;
   const focus = createFocus({ tracker, motive, busy: underWay, editing: atResume, hint: () => nudge?.el() ?? null });
@@ -111,12 +114,12 @@ export async function createServices(shell: Shell, { tour }: { tour?: Tour } = {
   focus.onChange(goals.draw);
   const apps = createApplications({ tracker, companyName, selectCompany: openCompany, openPosting: (id) => ai.openPosting(id), openView: () => { if (drawn) shell.show('applications'); return drawn; }, docs, openWork: (job) => work.open(job), openPrep: (job) => prep.open(job), openCover: (job) => cover.open(job), goals, companies: () => C, publishCompany: () => (owner.signedIn ? owner.addCompany : null), postingOf: pastedPosting, ai: { getKey: claudeKey, addSpend, openKey: () => ai.openSettings('key') }, quick: quickApply });
   const intel = startIntel();
-  have({ opps, ahead, setup, newJobs, stats, focus, apps, intel });
+  have({ opps, ahead, help, newJobs, focus, apps, intel });
   await inTime(intel.load());
 
   beforeDrawing(() => {
     searches.track();
-    issueForm.sync();
+    issueMenu.sync();
     setReportsAllowed(owner.signedIn);
     showAsk();
     if (chat.isOpen) chat.refresh();
@@ -154,15 +157,15 @@ export async function createServices(shell: Shell, { tour }: { tour?: Tour } = {
   }
   /** The first-visit setup, once no one is typing and nothing else is open. */
   async function offerSetup() {
-    if (chat.isOpen || !await setup.shouldOffer()) return;
-    const go = () => { if (typing() || document.querySelector('dialog[open]')) { setTimeout(go, 1000); return; } if (!chat.isOpen) setup.open({ ways: true }); };
+    if (chat.isOpen || !await shouldOffer()) return;
+    const go = () => { if (typing() || document.querySelector('dialog[open]')) { setTimeout(go, 1000); return; } if (!chat.isOpen) void setup.open({ ways: true }); };
     go();
   }
 
   return {
-    searches, prefs, helpMode, issueForm, owner, ai, opps, ahead, setup, newJobs, stats, focus, goals, apps, intel,
-    /** What lies over the page. */
-    dialogs: () => [newJobs.dialog, apps.dialog, stats.dialog, focus.dialog, ai.dialog, ai.postingDialog, owner.dialog, searches.dialog, prefs.dialog, setup.dialog, setup.help, issueForm.dialog, issueForm.keys, docs.dialog],
+    searches, prefs, helpMode, issueMenu, owner, ai, opps, ahead, help, newJobs, stats, focus, goals, apps, intel,
+    /** What lies over the page, of the parts that are here from the start. */
+    dialogs: () => [newJobs.dialog, apps.dialog, focus.dialog, ai.postingDialog, searches.dialog, issueMenu.keys, docs.dialog],
     /** Right after startDrawing(): what covers the page from the start. */
     opened() {
       startBaby(handoff?.baby);

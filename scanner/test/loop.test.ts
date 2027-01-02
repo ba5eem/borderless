@@ -10,7 +10,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { modeOf, readSwitch } from '../loop/switch.ts';
 import { investigation, proof, firstLook } from '../loop/evidence.ts';
-import { cost } from '../../web/claude.ts';
+import { cost } from '../../web/llm/price.ts';
 import { investigate, MODEL, SYSTEM, TOOLS } from '../loop/agent.ts';
 import { failing, due, runBoard, replay, judge, runCase } from '../loop/run.ts';
 import { config, readCase, caseFiles, evalState, uncovered, confirmed, spentIn, summary, fingerprint, printLog } from '../loop/log.ts';

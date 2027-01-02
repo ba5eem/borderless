@@ -1,21 +1,20 @@
 // New issue (#176): a signed-in user writes a bug, idea or question in the app and the server
 // files it as a GitHub issue with its own token (POST /api/issues, scanner/src/reports.ts).
-// It opens from the More menu or with ⌥⇧I (Alt+Shift+I), and ⌘/Ctrl+Enter files it (#214).
+// It opens from the More menu or with ⌥⇧I (Alt+Shift+I, issue-menu.ts), which load it the first time, and ⌘/Ctrl+Enter files it (#214).
 // "Pick on the page" attaches the parts of the page the issue is about (#213, picker.ts), each with
 // a picture of it, made without asking (#287, #292, redraw.ts). Once filed, the popup closes and a short notice slides in at the top right (#215).
 
 import { newId } from './browser-safe.ts';
-import { BABY_SHORTCUT } from './babymode.ts';
 import { h } from './dom.ts';
-import { isIssueShortcut, isPickShortcut, PICK_SHORTCUT, SHORTCUT, SUBMIT_SHORTCUT } from './issue-keys.ts';
+import { PICK_SHORTCUT, SUBMIT_SHORTCUT } from './issue-keys.ts';
 import { startPicker, environment } from './picker.ts';
 import { redraw } from './redraw.ts';
+import { sendIssue } from './issue-send.ts';
 import { startCapture, canCapture, fromFile, MAX_PICTURES } from './capture.ts';
 import { toast } from './toast.ts';
 import type { Camera } from './capture.ts';
 import type { Pick as Picked } from './picker.ts';
 
-export { isIssueShortcut, isPickShortcut, PICK_SHORTCUT, SHORTCUT, SUBMIT_SHORTCUT, toast };
 export interface IssueContext {
   signedIn(): boolean;
   page?(): string;
@@ -23,8 +22,6 @@ export interface IssueContext {
   getKey?(): string;
   addSpend?(usd: number): unknown;
 }
-/** What the server said about an issue it filed. */
-interface Filed { issue: { url: string; number: number }; already?: boolean }
 /** A picked part of the page, with what you wrote about it. */
 type PagePick = Picked & { note?: string };
 /** The issue being written. Pictures are data URLs. */
@@ -37,18 +34,6 @@ export const TAGS: [key: string, label: string][] = [['small issue', 'Small issu
 export const MAX_TAGS = 8;
 /** A tag of your own as the server keeps it, '' when nothing is left of it. */
 export const cleanTag = (s: string) => s.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N} _-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 30).trim();
-/** Sends an issue to the server, which files it. An error says with `lost` when no answer tells what became of it, so it may have arrived (#492). */
-export async function sendIssue(issue: object): Promise<Filed> {
-  let lost = true;
-  try {
-    const r = await fetch('/api/issues', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(issue) });
-    const data = await r.json().catch(() => ({}));
-    lost = r.status === 502 || r.status === 504;
-    if (!r.ok) throw new Error(data.error || `The server answered ${r.status}`);
-    return data;
-  } catch (err) { throw Object.assign(err as Error, { lost }); }
-}
-
 // Refine before filing (#514): your choice, kept in this browser.
 const AUTO_KEY = 'borderless.refineIssues';
 const autoOn = () => { try { return localStorage.getItem(AUTO_KEY) === '1'; } catch { return false; } };
@@ -57,8 +42,6 @@ const setAuto = (on: boolean) => { try { if (on) localStorage.setItem(AUTO_KEY, 
 /** ctx: { signedIn() → bool, page() → where in the app, e.g. "matrix" or a company id }. */
 export function createIssueForm(ctx: IssueContext) {
   const dialog = h('dialog', { class: 'settings issue-dlg', 'aria-label': 'New issue' });
-  // Kept for the phone layout and older callers; the desktop opens the form from the menu.
-  const button = h('button', { class: 'sg sm issue-btn', type: 'button', title: `Report a bug or suggest something (${SHORTCUT})`, hidden: true, onclick: () => open() }, '+ New issue');
   let busy = false, auto = autoOn();
   const sameText = (d: { title: string; body: string }) => `${d.title}\n${d.body}`;
   // What you have typed and picked stays while you pick, and until the issue is filed.
@@ -220,44 +203,10 @@ export function createIssueForm(ctx: IssueContext) {
   function reopen(note = '') { draw(note, { picked: true }); if (!dialog.open) dialog.showModal(); }
 
   function open() {
-    if (!ctx.signedIn()) return;
+    if (!ctx.signedIn() || dialog.open) return;
     draw();
     if (!dialog.open) dialog.showModal();
   }
-  // In the More menu, with its shortcut beside it; only while signed in.
-  const menuItem = h('button', { class: 'sg sm menu-kbd', type: 'button', title: 'Report a bug or suggest something: filed as a GitHub issue', hidden: true, onclick: () => open() },
-    '+ New issue', h('kbd', null, SHORTCUT));
 
-  // ⌨ Keyboard shortcuts, also in the More menu (#214).
-  const keys = h('dialog', { class: 'settings keys-dlg', 'aria-label': 'Keyboard shortcuts' });
-  function openKeys() {
-    const row = (k: string, t: string) => h('tr', null, h('td', null, h('kbd', null, k)), h('td', null, t));
-    keys.replaceChildren(
-      h('div', { class: 'shead' }, h('h2', { class: 'h' }, '⌨ Keyboard shortcuts'), h('button', { class: 'jb', type: 'button', onclick: () => keys.close() }, 'Close')),
-      h('div', { class: 'sform' }, h('section', null, h('table', { class: 'keys' }, h('tbody', null,
-        ctx.signedIn() ? row(SHORTCUT, 'New issue') : null,
-        ctx.signedIn() ? row(SUBMIT_SHORTCUT, 'File the issue (in the New issue popup)') : null,
-        ctx.signedIn() ? row(PICK_SHORTCUT, 'Pick parts of the page for a new issue; click them, then press Enter') : null,
-        row(BABY_SHORTCUT, 'Turn Baby mode on or off: use Borderless by voice'),
-        row('Esc', 'Close a popup or menu; leave picking on the page'),
-        row('Tab / Shift+Tab', 'Move between buttons and fields'))),
-      ctx.signedIn() ? null : h('p', { class: 'mut hint' }, 'Sign in to file issues from the app.'))));
-    keys.showModal();
-  }
-  const keysItem = h('button', { class: 'sg sm', type: 'button', title: 'The keyboard shortcuts', onclick: openKeys }, '⌨ Keyboard shortcuts');
-
-  /** Shows the menu item and the phone layout's button only while signed in. */
-  function sync() { button.hidden = !ctx.signedIn(); menuItem.hidden = !ctx.signedIn(); }
-
-  // ⌥⇧I opens the form and ⌥⇧P starts picking, anywhere in the app while signed in (#214, #259).
-  if (typeof document !== 'undefined') {
-    document.addEventListener('keydown', (e) => {
-      if (!(isIssueShortcut(e) || isPickShortcut(e)) || !ctx.signedIn() || document.documentElement.classList.contains('picking')) return;
-      e.preventDefault();
-      if (isPickShortcut(e)) { pick(); return; }
-      if (!dialog.open) open();
-    });
-  }
-
-  return { button, menuItem, keysItem, keys, dialog, open, sync };
+  return { dialog, open: (how?: 'pick') => (how ? pick() : open()) };
 }

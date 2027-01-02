@@ -12,7 +12,7 @@ import { GlobalWorkerOptions } from '../../web/vendor/pdfjs/pdf.js';
 import { textOf } from '../../web/documents.ts';
 import { digest } from '../../web/ats-worker.ts';
 import { analyze } from '../../web/vendor/ats/analyze.ts';
-import { estimate, SONNET } from '../../web/claude.ts';
+import { estimate, SONNET } from '../../web/llm/price.ts';
 import { setActive } from '../../web/llm/providers.ts';
 import type { AtsAsk, AtsDigest } from '../../web/ats-worker.ts';
 import type { CustomResume, EarlierDraft } from '../../web/claude.ts';

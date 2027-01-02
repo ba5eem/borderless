@@ -49,7 +49,7 @@ export const languageList = (id: string) => h('datalist', { id }, LANGUAGES.map(
 
 /**
  * ctx: { profile() (the current profile), update(patch) (ai-ui.ts updateProfile: saves, then
- * re-plans) }. Returns { section(), open(), dialog, button }: section() is a fresh form each call,
+ * re-plans) }. Returns { section(), open(), dialog }: section() is a fresh form each call,
  * for a settings page; open() shows it in its own dialog.
  */
 export function createPrefs(ctx: PrefsContext) {
@@ -133,6 +133,5 @@ export function createPrefs(ctx: PrefsContext) {
     // the popup to make room (#202): only a mouse-and-keyboard screen starts in the first field.
     if (!matchMedia('(pointer: coarse)').matches) dialog.querySelector<HTMLElement>('#pr-cit')?.focus({ preventScroll: true });
   }
-  const button = h('button', { class: 'sg sm prefs-btn', type: 'button', title: 'Your citizenship, languages, level and skills, and the roles you want: used for matches, “Your stack” and “open to you”. No key needed.', onclick: () => open() }, '⚙ Preferences');
-  return { section, open, dialog, button };
+  return { section, open, dialog };
 }

@@ -7,7 +7,7 @@
 // Estimates are ranges, from your past runs when there are enough, else from typical token
 // counts. The real cost is known only once Anthropic answers.
 
-import { cost } from '../claude.ts';
+import { cost } from '../llm/price.ts';
 import type { IsoTime } from '../types.ts';
 import type { Provider } from './local.ts';
 

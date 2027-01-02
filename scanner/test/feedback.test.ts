@@ -6,7 +6,8 @@ import { cropFor } from '../../web/capture.ts';
 import { BadInput } from '../src/admin.ts';
 import { KINDS, TAGS, MAX_TAGS as WEB_MAX_TAGS, cleanTag } from '../../web/issue.ts';
 import { companyIssue, HIDE_REASONS } from '../../web/avoid.ts';
-import { HAIKU, refineIssue, TooLong } from '../../web/claude.ts';
+import { refineIssue, TooLong } from '../../web/claude.ts';
+import { HAIKU } from '../../web/llm/price.ts';
 import type { AiClient, AiParams, PaidError } from '../../web/claude.ts';
 import { pool } from './make.ts';
 

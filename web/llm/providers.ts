@@ -72,8 +72,9 @@ export const CONNECT = ['https://api.anthropic.com', 'https://api.openai.com', '
 export const NO_KEY = 'no-key-needed';
 
 let active: ProviderConfig = { provider: ANTHROPIC };
-/** config: { provider, fast, strong, prices: { fast: { in, out }, strong } } */
+/** Chooses the service every feature uses (ai-ui.ts). null or { provider: 'anthropic' }: Claude. config: { provider, fast, strong, prices: { fast: { in, out }, strong } } */
 export function setActive(config: ProviderConfig | null | undefined): void { active = config && PROVIDERS[config.provider] ? config : { provider: ANTHROPIC }; }
+export const activeConfig = () => active;
 export const activeProvider = () => PROVIDERS[active.provider];
 export const isClaude = () => active.provider === ANTHROPIC;
 /** For sentences: "Sends this to Anthropic with your own key." */

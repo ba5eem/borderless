@@ -8,7 +8,9 @@ import { fileURLToPath } from 'node:url';
 import type { AddressInfo } from 'node:net';
 import { redact } from '../../web/redact.ts';
 import { tab, newId, shortHash } from '../../web/browser-safe.ts';
-import { describeError, makeClient, useProvider, estimate, priceKnown, HAIKU, SONNET } from '../../web/claude.ts';
+import { describeError, makeClient } from '../../web/claude.ts';
+import { estimate, priceKnown, HAIKU, SONNET } from '../../web/llm/price.ts';
+import { setActive } from '../../web/llm/providers.ts';
 import { costText, mayAutoRun, shortlistPlan } from '../../web/run.ts';
 import { holdLock, releaseLock } from '../../web/research/research.ts';
 import { DEFAULT_PROFILE } from '../../web/filters.ts';
@@ -17,7 +19,7 @@ const memStorage = () => { const m = new Map<string, string>(); return { getItem
 const setGlobal = (name: string, d: PropertyDescriptor) => Object.defineProperty(globalThis, name, { configurable: true, ...d });
 /** As a browser with site data blocked: touching the storage at all throws. */
 const block = (name: string) => setGlobal(name, { get() { throw new DOMException('denied', 'SecurityError'); } });
-afterEach(() => { useProvider(null); for (const n of ['sessionStorage', 'localStorage']) setGlobal(n, { value: memStorage(), writable: true }); });
+afterEach(() => { setActive(null); for (const n of ['sessionStorage', 'localStorage']) setGlobal(n, { value: memStorage(), writable: true }); });
 
 const hex = '0123456789abcdef'.repeat(4);
 test('every service’s keys are cut out of a text, and ordinary words are not (#378)', () => {
@@ -38,23 +40,23 @@ test('an error never shows the key in use, whatever it looks like (#378)', async
 
 test('an estimate uses the price of the model it names (#390)', () => {
   assert.equal(estimate(SONNET, 4_000_000, 0), 2);
-  useProvider({ provider: 'openai', fast: 'gpt-6-luna', strong: 'gpt-6.3-astra' });
+  setActive({ provider: 'openai', fast: 'gpt-6-luna', strong: 'gpt-6.3-astra' });
   assert.equal(estimate(SONNET, 4_000_000, 1_000_000), 48, 'a Claude size stands for the model chosen');
   assert.equal(estimate('gpt-6-luna', 4_000_000, 1_000_000), 0.6);
-  useProvider({ provider: 'gemini' });
+  setActive({ provider: 'gemini' });
   assert.equal(estimate('gemini-4-carbon', 4_000_000, 0), 4);
-  useProvider({ provider: 'ollama', fast: 'llama', strong: 'llama' });
+  setActive({ provider: 'ollama', fast: 'llama', strong: 'llama' });
   assert.equal(estimate('llama', 4_000_000, 1_000_000), 0);
 });
 
 test('a price nobody knows is said, always asks, and is not $0; a model at home is free (#376)', () => {
   const list: any = [{ id: 1, hash: 'a', title: 'T' }];
   const plan = () => ({ ...shortlistPlan({ list, profile: DEFAULT_PROFILE, profHash: 'h', labels: new Map(), fits: new Map() }) });
-  useProvider({ provider: 'openai', fast: 'gpt-6-luna', strong: 'mystery' });
+  setActive({ provider: 'openai', fast: 'gpt-6-luna', strong: 'mystery' });
   assert.deepEqual([priceKnown(HAIKU), priceKnown(SONNET)], [true, false]);
   assert.deepEqual(plan().unpriced, ['mystery']);
   assert.match(costText(plan()), /cost not known.*mystery/);
-  useProvider({ provider: 'ollama', fast: 'llama', strong: 'llama' });
+  setActive({ provider: 'ollama', fast: 'llama', strong: 'llama' });
   assert.equal(costText(plan()), 'about $0.00');
   assert.equal(mayAutoRun({}, { needsConfirm: false }), false, 'nothing starts by itself unless you turned it on');
   assert.equal(mayAutoRun({ autoRun: true }, { needsConfirm: false }), true);

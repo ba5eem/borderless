@@ -1,21 +1,17 @@
-// The desktop layout: starts it, draws its parts and holds its navigation bar. The parts are in files of their own: header.ts,
+// The desktop layout: starts it, draws its parts and keeps its address. The parts are in files of their own: header.ts, desktop-nav.ts,
 // charts.ts, matrix.ts and company-panel.ts; moving between them is moves.ts. What it shares with the phone is services.ts.
 
 import { have, need } from './parts.ts';
 import { areaOf } from './nav.ts';
-import { arcade, docs } from './popups.ts';
 import { asideEl, desktopHandoff, goBack, goView, mainEl, noteAddress, noteEl, panelOf, place, select, set, showCompany, topEl } from './moves.ts';
-import { askBtn, chat, chatBtn } from './talk.ts';
+import { chat } from './talk.ts';
 import { away, filtered, jobsView, nothing, S, whileDrawing } from './companies.ts';
-import { babyMode } from './baby-host.ts';
-import { BABY_SHORTCUT } from './babymode.ts';
 import { buildHeader, headerEl, onSearch, renderHeader, renderNote, searchDrawn } from './header.ts';
 import { C, companyOf, inTime, P, whenIdle } from './data.ts';
 import { companyEvidence, evidenceShort } from './evidence.ts';
 import { createFilters, createServices, motive, openState } from './services.ts';
-import { createLast } from './last.ts';
+import { createDesktopNav } from './desktop-nav.ts';
 import { createLayout } from './layout.ts';
-import { createNav } from './nav.ts';
 import { createThemes } from './themes.ts';
 import { createViews, VIEWS } from './views.ts';
 import { currentId } from './merged.ts';
@@ -28,13 +24,10 @@ import { installTips } from './tips.ts';
 import { INTEL_VIEWS } from './intel.ts';
 import { keepFocus, putChildren } from './keepfocus.ts';
 import { landing } from './start-page.ts';
-import { localDay } from './browser-safe.ts';
 import { matrix } from './matrix.ts';
 import { mine, tracker } from './mine.ts';
 import { monLabel } from './constants.ts';
-import { ownerSlot, researchBtn } from './research-host.ts';
 import { RELEASED, VERSION } from './version.js';
-import { workspace } from './applications.ts';
 import type { Boot, Services } from './services.ts';
 import type { Company } from './types.ts';
 import type { createTour } from './tour.ts';
@@ -198,55 +191,6 @@ function appsView() {
     apps.el);
 }
 
-/** The area tabs, the views inside an area, and the More menu (nav.ts, #147). */
-function createDesktopNav({ focus, helpMode, issueForm, newJobs, owner, prefs, setup, stats, ai, intel }: Services, layout: ReturnType<typeof createLayout>, themes: ReturnType<typeof createThemes>) {
-  const dueNow = createLast<number>();
-  const chartsBtn = h('button', { class: 'sg sm charts-btn', type: 'button', title: 'Show or fold the charts above the list. Folding them keeps your saved layout.', onclick: () => { n.setCharts(!n.prefs.charts); render(); } });
-  const item = (label: string, title: string, onclick: () => void) => h('button', { class: 'sg sm', type: 'button', title, onclick }, label);
-  const n = createNav({
-    view: () => S.view,
-    go: (v) => goView(v),
-    redraw: render,
-    subs: {
-      ...Object.fromEntries(VIEWS.map(([k, t, tip]): [string, [string, string]] => [k, [t, tip]])),
-      ...Object.fromEntries(INTEL_VIEWS.map(([k, t, tip]): [string, [string, string]] => [k, [t, tip]])),
-      opportunities: ['Search roles', 'Search open roles by title across every employer. No key needed.'],
-      matches: ['✦ Matches', 'Roles that fit your profile, with why: free filters, and Claude scores with your API key'],
-    },
-    label: (area) => {
-      if (area === 'watchlist') return intel.watchlist.count() || null;
-      if (area === 'applications') { const due = dueNow([tracker.data, tracker.revision, localDay()], () => workspace(tracker.data).due.length); return due ? `${due} due` : null; }
-      return null;
-    },
-    tools: (area) => {
-      if (area === 'discover') {
-        // With every chart removed from the layout there is nothing to fold (#204).
-        if (!layout.hasTop()) return null;
-        chartsBtn.textContent = `${n.prefs.charts ? '▾' : '▸'} Charts`;
-        chartsBtn.setAttribute('aria-expanded', String(!!n.prefs.charts));
-        return chartsBtn;
-      }
-      if (area === 'applications') return [docs.button, stats.button, focus.button];
-      if (area === 'career') return docs.button;
-      if (area === 'opportunities') return researchBtn;
-      return ai.data.status === 'running' ? ai.bar : null;
-    },
-    notify: [chatBtn, askBtn, helpMode.button, newJobs.button],
-    menu: [
-      item('⚙ Preferences', 'Your skills and stack, your level, the roles you want and where you can be hired. No key needed.', () => prefs.open()),
-      item('✦ AI (optional)', 'Optional: add your own Claude, OpenAI, Gemini, OpenRouter or Ollama key so it reads postings for where they can be done from and scores them against you. Also what it cost.', () => ai.openSettings()),
-      item('⇅ Your data', 'Export everything to one file, import it again, or erase everything. All of it is kept in this browser only.', () => ai.openData()),
-      item('🍼 Baby mode', `Control Borderless by voice when your hands are full: say “open job 3”, “open company 2” or the name on a button. Works with any dictation app. ${BABY_SHORTCUT} turns it on and off.`, () => babyMode()),
-      item('☕ Take a break', 'Articles by the employers here, and seven small games. Best scores stay in this browser.', () => arcade.open()),
-      item('▤ Analytics', 'How you use Borderless, what you look at, your applications and prep time. Kept in this browser only.', () => stats.open()),
-      themes.button, layout.button,
-      setup.helpButton,
-      issueForm.menuItem, issueForm.keysItem,
-      ownerSlot, owner.button,
-    ],
-  });
-  return n;
-}
 /** The tour, loaded when it starts: from Help, or a /?tour link. */
 function lazyTour(ctx: () => Parameters<typeof createTour>[0]) {
   let t: ReturnType<typeof createTour> | null = null;
@@ -261,7 +205,7 @@ function footer() {
   return h('footer', { class: 'appfoot' },
     h('span', { class: 'pr' }, h('span', null, 'Free'), h('span', null, 'No AI required'), h('span', null, 'No tracking'), h('span', null, 'Open source')),
     h('nav', { 'aria-label': 'Site' },
-      h('button', { class: 'lk', type: 'button', onclick: () => need('setup').openHelp() }, 'Help'),
+      h('button', { class: 'lk', type: 'button', onclick: () => need('help').open() }, 'Help'),
       h('a', { href: '/features' }, 'Features'),
       h('a', { href: '/about' }, 'About'),
       h('a', { href: '/privacy' }, 'Privacy'),

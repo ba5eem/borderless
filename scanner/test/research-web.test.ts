@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { classify, canonicalUrl, defaultSearches, secretInUrl, searchProvider, migrateLegacy } from '../../web/research/research.ts';
-import { HAIKU, cost } from '../../web/claude.ts';
+import { HAIKU, cost } from '../../web/llm/price.ts';
 import { jobFacts } from '../../web/facts.ts';
 import { freshClass } from '../../web/jobui.ts';
 import { growth } from '../../web/growth.ts';

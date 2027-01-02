@@ -8,24 +8,22 @@ import type { createFocus } from './focus.ts';
 import type { createLayout } from './layout.ts';
 import type { createNewJobs } from './newjobs.ts';
 import type { createOpportunities } from './opportunities.ts';
-import type { createOwner } from './admin.ts';
 import type { createNav } from './nav.ts';
 import type { Prefs } from './prefs.ts';
 import type { createSearches } from './searches.ts';
-import type { createSetup } from './setup.ts';
-import type { createStats } from './stats.ts';
 import type { createThemes } from './themes.ts';
 import type { AI } from './ai-ui.ts';
+import type { Owner } from './sign-in.ts';
 import type { Intel } from './intel.ts';
 
 export interface Parts {
   ai: AI;
-  owner: ReturnType<typeof createOwner>;
+  owner: Owner;
   intel: Intel;
   opps: ReturnType<typeof createOpportunities>;
   apps: ReturnType<typeof createApplications>;
-  setup: ReturnType<typeof createSetup>;
-  stats: ReturnType<typeof createStats>;
+  /** ? Help, with the tour and the quick setup. */
+  help: { open(): unknown };
   focus: ReturnType<typeof createFocus>;
   newJobs: ReturnType<typeof createNewJobs>;
   prefs: Pick<Prefs, 'open'>;

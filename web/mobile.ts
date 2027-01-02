@@ -290,7 +290,7 @@ async function startMobile(app: HTMLElement, parts: Services, hand: Handoff | nu
       h('div', { class: 'row' }, h('h1', { class: 'brand' }, h('a', { href: '/', onclick: (e: MouseEvent) => { if (e.ctrlKey || e.metaKey) return; e.preventDefault(); U.ahead = false; update(); window.scrollTo(0, 0); } }, 'BORDERLESS ', h('span', null, 'PULSE'))), cnt, h('span', { class: 'grow' }),
         h('button', { class: 'fbtn chatb', type: 'button', onclick: () => chat.enter() }, 'Chat'),
         slotted('newjobs', newJobs.button),
-        h('button', { class: 'ib helpmode-btn', type: 'button', 'aria-label': 'Explain a chart: tap, then tap any chart', onclick: () => parts.helpMode.toggle() }, icon('help')),
+        h('button', { class: 'ib helpmode-btn', type: 'button', 'aria-label': 'Explain a chart: tap, then tap any chart', onclick: () => parts.helpMode.open() }, icon('help')),
         h('button', { class: 'ib', type: 'button', 'aria-label': 'Settings and profile', onclick: () => openSettings() }, icon('gear'))),
       filters.el, h('div', { class: 'mxctl' }, sort, chartsBtn, h('button', { class: 'fbtn charts' + (U.ahead ? ' on' : ''), type: 'button', 'aria-pressed': String(!!U.ahead), title: 'Pick a month to come: who posted the most then', onclick: () => { U.ahead = !U.ahead; update(); } }, U.ahead ? 'Back to list' : 'Look ahead')));
     const v: View = h('div', { class: 'view' });
@@ -651,12 +651,12 @@ async function startMobile(app: HTMLElement, parts: Services, hand: Handoff | nu
         h('button', { class: 'more', type: 'button', onclick: () => { closeSheet(); ai.openData(); } }, 'Export, import or erase everything')),
       h('div', { class: 'fld' }, h('span', { class: 'lbl sm' }, 'Owner'),
         h('button', { class: 'more', type: 'button', onclick: () => { closeSheet(); owner.open(); } }, owner.signedIn ? 'Admin' : 'Owner sign-in'),
-        owner.signedIn ? h('button', { class: 'more', type: 'button', style: { marginTop: '8px' }, onclick: () => { closeSheet(); parts.issueForm.open(); } }, '+ New issue') : null,
+        owner.signedIn ? h('button', { class: 'more', type: 'button', style: { marginTop: '8px' }, onclick: () => { closeSheet(); parts.issueMenu.open(); } }, '+ New issue') : null,
       ),
       h('div', { class: 'fld' }, h('span', { class: 'lbl sm' }, 'More job boards'),
         h('p', { class: 'src mut', style: { margin: 0 } }, 'Claude searches other job boards, like Himalayas and Jobicy, with your own Claude key. What it finds is listed in Opportunities.'),
         h('button', { class: 'more', type: 'button', onclick: () => { closeSheet(); openResearch(); } }, '🔎 More job boards')),
-      h('button', { class: 'more', type: 'button', onclick: () => { closeSheet(); parts.setup.openHelp(); } }, 'How to use Borderless'),
+      h('button', { class: 'more', type: 'button', onclick: () => { closeSheet(); parts.help.open(); } }, 'How to use Borderless'),
       h('button', { class: 'more', type: 'button', onclick: () => { closeSheet(); babyMode(); } }, '🍼 Baby mode: use it with your voice'),
       h('p', { class: 'hint' }, 'Everything here is saved in this browser only and shared with the desktop layout.'),
       h('div', { class: 'setlinks' }, h('a', { href: '/features' }, 'Features'), h('a', { href: '/about' }, 'About'), h('a', { href: '/privacy' }, 'Privacy'), h('a', { href: 'https://github.com/ba5eem/borderless', target: '_blank', rel: 'noopener noreferrer' }, 'Source')));

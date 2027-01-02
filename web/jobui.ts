@@ -8,7 +8,7 @@ import { AGE_NAME, AGE_TIP, AGES } from './age.ts';
 import { limitOf, limitText } from './avoid.ts';
 import { SENIORITY_LABEL, EMPLOYMENT_LABEL, salaryText } from './facts.ts';
 import { OUTCOMES, REJECT_WHY, durText, agoText, eventsOf, outcomePick, outcomeText } from './tracker.ts';
-import { reportButton } from './report.ts';
+import { reportButton } from './report-button.ts';
 import { eligibility, placesOf } from './filters.ts';
 import { activeProvider, aiName } from './llm/providers.ts';
 import { linkOf, resolveLink, lookupFailed } from './links.ts';

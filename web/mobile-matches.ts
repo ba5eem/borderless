@@ -6,7 +6,7 @@ import { ageSelect, applyControl, customizeResume, customizeTip, jobFrom, quickA
 import { CATEGORIES, categoriesOf } from './categories.ts';
 import { STALE_WHY, STATES } from './explain.ts';
 import { icon } from './mobile-parts.ts';
-import { openReport, reportsAllowed } from './report.ts';
+import { openReport, reportsAllowed } from './report-button.ts';
 import { durText } from './tracker.ts';
 import { whereControl, whereNote } from './where.ts';
 import type { AI } from './ai-ui.ts';

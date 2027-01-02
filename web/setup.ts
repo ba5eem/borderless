@@ -13,17 +13,10 @@ import * as store from './store.ts';
 import { CATEGORIES } from './categories.ts';
 import { LEVELS, URGENCY } from './seeker.ts';
 import { choice, languageList } from './prefs.ts';
-import { offerSetup, SAMPLE_EMPLOYERS, startingWatch } from './setup-start.ts';
+import { SAMPLE_EMPLOYERS } from './setup-start.ts';
 import type { Attrs, Kid } from './dom.ts';
 import type { PrefsOpen } from './prefs.ts';
-import type { AppState, Company, IsoTime, Level, Mine, Profile, SomeProfile, Urgency } from './types.ts';
-
-declare module './store.ts' {
-  interface KvSchema {
-    setup: { at: IsoTime; how?: string; steps?: string[] };
-    tourSeen: IsoTime;
-  }
-}
+import type { AppState, Company, Level, Mine, Profile, SomeProfile, Urgency } from './types.ts';
 
 export interface SetupContext {
   companies: () => Company[];
@@ -40,14 +33,13 @@ export interface SetupContext {
   openChat: () => void;
 }
 export type Setup = ReturnType<typeof createSetup>;
-export { offerSetup, SAMPLE_EMPLOYERS, startingWatch };
-
 
 const SETUP_KEY = 'setup';
 
 /**
  * ctx: { companies(), profile(), updateProfile(patch), mine, save(), set(patch), select(id),
- * startTour(), openPrefs() }. Returns { shouldOffer(), open(), dialog, helpButton, help, suggest() }.
+ * startTour(), openPrefs() }. Returns { open(), dialog, help, openHelp() }.
+ * setup-start.ts has what comes before it: whether it is offered, and the examples for an empty watchlist.
  */
 export function createSetup(ctx: SetupContext) {
   const dialog = h('dialog', { class: 'settings setup', 'aria-labelledby': 'setup-title' });
@@ -62,17 +54,6 @@ export function createSetup(ctx: SetupContext) {
     if (watched(id)) delete ctx.mine.watch[id]; else ctx.mine.watch[id] = true;
     ctx.save({ now: true });
     ctx.set({});
-  }
-
-  /** Suggestions for an empty watchlist, labelled as such. */
-  function suggest() {
-    const C = ctx.companies();
-    const list = SAMPLE_EMPLOYERS.map((id) => C.find((c) => c.id === id)).filter(Boolean) as Company[];
-    if (!list.length) return h('p', { class: 'mut note' }, 'Star a company (★ Watch) to follow it here.');
-    return h('div', { class: 'mut note suggest' },
-      h('span', { class: 'tag unk', title: 'Examples only: nothing is on your watchlist until you choose it' }, 'Suggestions'), ' ',
-      list.map((c) => h('button', { class: 'jb', type: 'button', title: `Watch ${c.name}: adds it to your watchlist in this browser`, onclick: () => toggleWatch(c.id) }, '☆ ', c.name)),
-      ' or star any company (★ Watch).');
   }
 
   // ---------- the steps ----------
@@ -175,10 +156,6 @@ export function createSetup(ctx: SetupContext) {
           h('span', { class: 'mut hint' }, 'Change any of this later in Preferences. The full tour is under ? Help.')))));
   }
 
-  async function shouldOffer() {
-    const [setup, tourSeen] = await Promise.all([store.get('kv', SETUP_KEY).catch(() => 'unknown'), store.get('kv', 'tourSeen').catch(() => 'unknown')]);
-    return offerSetup({ setup, tourSeen, params: location.search, hash: location.hash });
-  }
   /** ways: first asks which of the two ways to use the page you want. */
   function open({ ways = false } = {}) {
     const pf = ctx.profile?.() ?? {};
@@ -206,7 +183,6 @@ export function createSetup(ctx: SetupContext) {
       h('p', { class: 'mut hint' }, 'Borderless checks each employer’s own job board about every hour. More in ', h('a', { href: '/about' }, 'About'), ' and ', h('a', { href: '/privacy' }, 'Privacy'), '.'))));
     help.showModal();
   }
-  const helpButton = h('button', { class: 'sg sm tour-btn', type: 'button', title: 'The tour and quick setup', 'aria-haspopup': 'dialog', onclick: openHelp }, '? Help');
 
-  return { shouldOffer, open, dialog, help, helpButton, openHelp, suggest, get isOpen() { return dialog.open; } };
+  return { open, dialog, help, openHelp };
 }
