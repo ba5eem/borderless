@@ -16,6 +16,15 @@
   /* How fresh a posting is: the edge of its row, then its title. */
   --f0: #39FFD5; --f1: #2FD3B0; --f2: #2A9C88; --f3: #2A6B66; --f4: #2A4552; --f0t: #7DFFE3; --f1t: #9FF2DE; --f2t: #C6EFE4; --f-glow: rgba(57, 255, 213, .45);
 }
+/* What is over what (#540): the one scale, for every stylesheet; the phone layout's shadow root reads it too. Toasts, tooltips,
+   Baby mode and modal popups are in the browser's top layer, over all of it, in the order they opened. */
+:root {
+  --z-lift: 1; --z-stick: 2; --z-stick2: 3; --z-foot: 4; --z-head: 5; --z-pin: 6; /* inside one view or popup: what stays in sight while the rest scrolls */
+  --z-strip: 15; --z-profile: 20; --z-bars: 30; --z-nav: 35; --z-menu: 40; --z-scrim: 44; --z-sheet: 45; /* the page: the phone's status strip and company page, the notices at the bottom, the tab bar, menus, the phone's sheet */
+  --z-progress: 50; --z-drawer: 60; --z-banner: 70; --z-chat: 80; /* over the page; Chat covers all of it */
+  --z-tour: 90; --z-tip: 100; --z-toast: 110; --z-pick: 120; /* over Chat too */
+  --hands: 112px; /* the room Baby mode's box takes at the bottom */
+}
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--bg); }
 body { color: var(--fg); font: 400 13px/1.4 'Archivo', 'Arial Narrow', Arial, sans-serif; }
@@ -94,7 +103,7 @@ header { display: flex; align-items: center; gap: 8px 10px; padding: 8px 14px; b
 .main { position: relative; flex: 1; min-width: 0; min-height: 0; overflow: auto; scrollbar-gutter: stable; background: var(--panel); }
 .mx { width: 100%; min-width: 820px; border-collapse: separate; border-spacing: 0; table-layout: fixed; }
 .mx th, .mx td { padding: 0; height: 26px; border-bottom: 1px solid var(--line3); vertical-align: middle; }
-.mx thead th { position: sticky; top: 0; background: var(--panel); z-index: 2; height: 30px; font: 500 10.5px 'Red Hat Mono', monospace; color: var(--mut); text-align: center; border-bottom: 1px solid var(--line2); }
+.mx thead th { position: sticky; top: 0; background: var(--panel); z-index: var(--z-stick); height: 30px; font: 500 10.5px 'Red Hat Mono', monospace; color: var(--mut); text-align: center; border-bottom: 1px solid var(--line2); }
 .mx thead th.co { text-align: left; padding-left: 10px; width: 22%; }
 .coh { display: flex; gap: 8px; align-items: center; }
 .se.sm { height: 22px; font-size: 11px; padding: 0 2px; color: var(--fg2); }
@@ -180,7 +189,9 @@ textarea { width: 100%; margin-top: 4px; background: var(--panel); border: 1px s
 .boards div { display: flex; gap: 8px; justify-content: space-between; }
 .loading { color: var(--mut); padding: 6px 0; }
 .loading.d30-wait { height: 62px; margin-top: 8px; box-sizing: border-box; }
-.boot { margin: auto; text-align: center; color: var(--mut); }
+.boot { margin: auto; padding: 24px; text-align: center; color: var(--mut); }
+/* On a phone in the middle of the screen as well, whether the phone layout had begun or not, with a button a thumb can hit (#539). */
+@media (max-width: 1100px) { #app:has(> .boot) { display: flex; height: auto; min-height: 100vh; min-height: 100dvh; } .boot .sg { min-height: 44px; padding: 0 18px; font-size: 14px; } }
 
 @media (max-width: 1100px) {
   .app { height: auto; }
@@ -213,7 +224,7 @@ textarea { width: 100%; margin-top: 4px; background: var(--panel); border: 1px s
 .score.big { font-size: 15px; width: 42px; text-align: center; padding: 6px 0; margin: 0; flex: none; }
 .badges { white-space: nowrap; }
 
-.mhead { display: flex; justify-content: space-between; align-items: center; gap: 8px 14px; flex-wrap: wrap; padding: 9px 14px; border-bottom: 1px solid var(--line2); position: sticky; top: 0; background: var(--panel); z-index: 2; font-size: 12.5px; }
+.mhead { display: flex; justify-content: space-between; align-items: center; gap: 8px 14px; flex-wrap: wrap; padding: 9px 14px; border-bottom: 1px solid var(--line2); position: sticky; top: 0; background: var(--panel); z-index: var(--z-stick); font-size: 12.5px; }
 .mctl { display: flex; gap: 8px; flex-wrap: wrap; }
 .match { display: flex; gap: 12px; align-items: flex-start; padding: 10px 14px; border-bottom: 1px solid var(--line3); }
 .match:hover { background: var(--panel2); }
@@ -236,10 +247,10 @@ dialog.settings { width: min(680px, 94vw); max-height: 90vh; overflow-y: auto; b
 dialog.settings::backdrop { background: var(--scrim); }
 .sform section, dialog.posting > * { padding: 0 18px; }
 .sform section { padding: 12px 18px 14px; border-top: 1px solid var(--line); }
-.shead { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 12px 18px; position: sticky; top: 0; z-index: 2; background: var(--bg); border-bottom: 1px solid var(--line); }
+.shead { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 12px 18px; position: sticky; top: 0; background: var(--bg); border-bottom: 1px solid var(--line); }
 /* Safari paints scrolled content over a sticky header inside a scrolling dialog unless the header has
    its own layer (#179). The list is isolated so nothing in a card can stack above the header. */
-.shead { background-color: var(--bg); z-index: 5; transform: translateZ(0); -webkit-transform: translateZ(0); }
+.shead { background-color: var(--bg); z-index: var(--z-head); transform: translateZ(0); -webkit-transform: translateZ(0); }
 dialog.newjobs .nlist, dialog.newjobs .nnote { position: relative; z-index: 0; isolation: isolate; }
 #nj-title:focus { outline: none; } /* it only says where you are */
 .shead h2:not(.h) { margin: 0; font-size: 18px; font-stretch: 85%; }
@@ -294,7 +305,7 @@ aside .owner { background: var(--bar); }
 .runbar + .tour-btn { margin-left: 0; }
 
 /* Guided tour */
-.tour { position: fixed; inset: 0; z-index: 1000; pointer-events: none; }
+.tour { position: fixed; inset: 0; z-index: var(--z-tour); pointer-events: none; }
 .tour[hidden] { display: none; }
 .tour .tb { position: fixed; background: var(--scrim); pointer-events: auto; }
 .tour .tcover { position: fixed; pointer-events: auto; }
@@ -331,7 +342,7 @@ aside .owner { background: var(--bar); }
 
 /* ---------- issues #51–#69 ---------- */
 /* Tooltip (tips.ts) */
-.tip { position: fixed; inset: auto; margin: 0; overflow: visible; z-index: 1000; max-width: min(320px, 90vw); padding: 6px 9px; background: var(--tip-bg); color: var(--fg); border: 1px solid var(--line2); font-size: 12px; line-height: 1.4; pointer-events: none; box-shadow: 0 6px 18px rgba(0, 0, 0, .35); white-space: pre-line; }
+.tip { position: fixed; inset: auto; margin: 0; overflow: visible; z-index: var(--z-tip); max-width: min(320px, 90vw); padding: 6px 9px; background: var(--tip-bg); color: var(--fg); border: 1px solid var(--line2); font-size: 12px; line-height: 1.4; pointer-events: none; box-shadow: 0 6px 18px rgba(0, 0, 0, .35); white-space: pre-line; }
 .tip[hidden] { display: none; }
 
 /* Whole matrix row opens the company (#59); compact rows (#61) */
@@ -348,7 +359,6 @@ header .clear:not([disabled]) { border-color: var(--blue2); color: var(--blue); 
 .fnote[hidden] { display: none; }
 /* One fixed line: chips scroll sideways instead of wrapping, so the page below never moves (#194). */
 .fnote { height: 32px; box-sizing: border-box; white-space: nowrap; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
-.fnote .fchips { flex-wrap: nowrap !important; }
 .lk { border: 0; background: none; padding: 0; color: var(--blue); text-decoration: underline; font-size: inherit; }
 .lk.sm { font-size: 11.5px; }
 
@@ -382,6 +392,12 @@ aside .job { flex-wrap: wrap; row-gap: 6px; } aside .job > div:first-child { fle
 .catpick { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 0 10px; max-height: 220px; overflow-y: auto; border: 1px solid var(--line2); padding: 4px 8px; }
 .catpick .chk { margin: 3px 0; }
 
+/* A question before something is done (web/ask.ts, #541): the same small box on a phone, over what it is about. */
+dialog.ask-dlg { width: min(440px, 92vw); max-height: 90vh; overflow-y: auto; background: var(--bg); color: var(--fg); border: 1px solid var(--line2); padding: 16px 18px; }
+dialog.ask-dlg::backdrop { background: var(--scrim); }
+.ask-dlg h2 { margin: 0 0 8px; font-size: 16px; line-height: 1.35; overflow-wrap: anywhere; } .ask-dlg p { margin: 0 0 8px; font-size: 13.5px; line-height: 1.5; color: var(--fg2); }
+.ask-dlg .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; } .ask-dlg .row .sg { margin: 0; }
+
 /* Layout dialog (#61) */
 dialog.layout-dlg { width: min(720px, 94vw); max-height: 90vh; overflow-y: auto; background: var(--bg); color: var(--fg); border: 1px solid var(--line2); padding: 14px 18px; }
 dialog.layout-dlg::backdrop { background: var(--scrim); }
@@ -407,6 +423,8 @@ header select.se { max-width: 210px; }
 
 /* New jobs popup (web/newjobs.ts) */
 .newjobs-btn { background: var(--blue); color: var(--bg); border-color: var(--blue); font-weight: 600; }
+.newjobs-btn { min-width: 71px; } /* as wide with a count as without, so the buttons beside it stay put (#539) */
+@media (max-width: 379px) { .newjobs-btn { min-width: 65px; } }
 .newjobs-btn:hover { background: var(--blue); filter: brightness(1.1); }
 dialog.newjobs { width: min(760px, 94vw); }
 dialog.newjobs .nnote { padding: 8px 18px 0; margin: 0; font-size: 12px; }
@@ -498,7 +516,7 @@ dialog.stats .ph { display: flex; justify-content: space-between; align-items: c
 .kpi .lbl { font-size: 11px; color: var(--mut); } .kpi .kv { font-size: 20px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .kpi .ks { font-size: 11px; }
 .sgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
 /* Analytics in tabs, with the pipeline first (#229) */
-dialog.stats .stabs { padding: 10px 18px 0; position: sticky; top: 0; z-index: 2; background: var(--bg); flex-wrap: wrap; border-bottom: 1px solid var(--line3); padding-bottom: 10px; }
+dialog.stats .stabs { padding: 10px 18px 0; position: sticky; top: var(--shead, 0px); z-index: var(--z-stick); background: var(--bg); flex-wrap: wrap; border-bottom: 1px solid var(--line3); padding-bottom: 10px; }
 dialog.stats .an-panel > section:first-child, dialog.stats .an-panel > .sgrid:first-child > section:first-child { border-top: 0; }
 dialog.stats .sfoot { border-top: 1px solid var(--line3); margin: 0; padding: 10px 18px 14px; font-size: 11.5px; }
 .pipeline { list-style: none; margin: 10px 0 4px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
@@ -554,7 +572,7 @@ dialog.hcafe .row { display: flex; gap: 8px; align-items: center; flex-wrap: wra
 @keyframes busy { 50% { opacity: .55; } }
 
 /* Editing the layout on the page (issue #78) */
-.editbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 6px 14px; background: var(--sel); border-bottom: 1px solid var(--line2); font-size: 12px; position: sticky; top: 0; z-index: 5; }
+.editbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 6px 14px; background: var(--sel); border-bottom: 1px solid var(--line2); font-size: 12px; position: sticky; top: 0; z-index: var(--z-head); }
 .editbar .vsave input { height: 22px; width: 130px; }
 body.editing .editable { outline: 1px dashed var(--blue2); outline-offset: -1px; }
 body.editing .editable.over { outline: 2px solid var(--blue); }
@@ -706,6 +724,7 @@ html.mb { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 html.mb, html.mb body { height: auto; min-height: 100%; }
 html.mb body { overflow-x: clip; overscroll-behavior-y: none; font-size: 14px; -webkit-tap-highlight-color: transparent; }
 html.mb .app { height: auto; display: block; }
+html:not([data-theme]) .mb-host { color-scheme: dark; } /* the phone layout's own fields and bars in Night Shift; the other themes say theirs on <html> (#528) */
 html.mb dialog.settings { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; border: 0;
   padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px); }
 html.mb .shead { padding: 10px 14px; }
@@ -717,8 +736,29 @@ html.mb .row .inp { min-width: 0; flex-basis: 100%; }
 html.mb .runbar .sg { min-height: 30px; height: auto; }
 html.mb .runbar .spark { display: none; }
 
+/* The notices at the bottom (#539, #540), one place for all of them: a question or a reminder is a strip between the page and its
+   footer, so what you read stays where it is, and the offers float just above, one over the other. Where the page
+   itself scrolls (narrow windows and phones) they stay in sight as cards, and --bars (layout-switch.ts) is the room the page leaves for them. */
+.bars { flex: none; position: relative; z-index: var(--z-bars); }
+.floats { height: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 8px; pointer-events: none; }
+.floats > * { flex: none; pointer-events: auto; } .floats > :last-child { margin-bottom: 10px; }
+@media (min-width: 1101px) { html[data-hands] .bars:has(> .focus-banner:not([hidden]), > .floats > :not([hidden])) { margin-bottom: calc(var(--hands) - 30px); } } /* over Baby mode's box, which covers the footer */
+@media (max-width: 1100px) {
+  .app { padding-bottom: var(--bars, 0px); }
+  .bars, html[data-hands] .bars:has(> *) { position: fixed; left: 12px; right: 12px; bottom: 12px; margin: 0; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+  .bars > * { pointer-events: auto; }
+  .floats { height: auto; pointer-events: none; } .floats > :last-child { margin-bottom: 0; }
+  .bars .focus-banner { max-height: 45vh; overflow-y: auto; border: 1px solid var(--line2); box-shadow: 0 8px 24px rgba(0, 0, 0, .35); }
+  html[data-hands] .bars:has(> *) { bottom: var(--hands); }
+}
+html.mb { --hands: 180px; }
+html.mb .app { padding-bottom: 0; } /* the phone layout leaves the room itself (mobile.css) */
+html.mb .bars:has(> *) { bottom: calc(61px + env(safe-area-inset-bottom, 0px)); }
+html.mb[data-hands] .bars:has(> *) { bottom: calc(49px + env(safe-area-inset-bottom, 0px) + var(--hands)); }
+html.mb:not(.chat-on) body > .hf .hf-bar { bottom: calc(57px + env(safe-area-inset-bottom, 0px)); } /* over the tab bar, not on it */
+
 /* Start page offer (web/landing.ts, #181) */
-.startpage-offer { position: fixed; z-index: 900; left: 50%; bottom: calc(72px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); width: min(420px, calc(100vw - 24px));
+.startpage-offer { width: min(420px, calc(100vw - 24px));
   background: var(--panel); color: var(--fg); border: 1px solid var(--line2); box-shadow: 0 10px 30px rgba(0, 0, 0, .45); padding: 12px 14px; font-size: 13px; line-height: 1.45; }
 .startpage-offer p { margin: 0; } .startpage-offer p.mut { margin-top: 6px; font-size: 11.5px; }
 .startpage-offer .row { display: flex; gap: 8px; margin-top: 10px; }
@@ -729,21 +769,23 @@ html.mb .runbar .spark { display: none; }
 .helpmode-btn[aria-pressed=true] { background: var(--blue); color: var(--bg); border-color: var(--blue); }
 html.helpmode, html.helpmode * { cursor: help !important; }
 .helpmode-lit { outline: 2px dashed var(--blue) !important; outline-offset: 2px; }
-.helpmode-banner { position: fixed; z-index: 950; top: 10px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: center;
+.helpmode-banner { position: fixed; z-index: var(--z-banner); top: 10px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: center;
   max-width: calc(100vw - 20px); padding: 8px 12px; background: var(--panel); color: var(--fg); border: 1px solid var(--blue); box-shadow: 0 8px 24px rgba(0, 0, 0, .4); font-size: 13px; }
 .helpmode-banner[hidden] { display: none; }
 /* Baby mode (#447): the numbers, and the box for what you say. In the top layer, over open dialogs too. */
 .hf { position: fixed; inset: 0; width: auto; height: auto; margin: 0 !important; padding: 0; /* some dialogs give their children a margin, which would move the numbers */ border: 0; background: none; color: var(--fg); overflow: visible; pointer-events: none; }
 .hf-marks b { position: absolute; height: 16px; background: var(--gold); color: var(--bg); font: 700 11px/16px 'Red Hat Mono', monospace; text-align: center; }
 .hf-pick { position: absolute; border: 1px solid var(--gold); }
-/* The numbers never lie on the page (#500): each job and company keeps a gutter for its own (JOB and COMPANY in handsfree.ts; the phone's is in mobile.css), and a button without a free place beside it moves over. */
-html[data-hands] :is([data-job], .job, .match, .arow-app, .rn, .rk, .card, .weh, li[data-co]) { padding-left: 36px; }
+/* The numbers never lie on the page (#500): each job and company keeps a gutter for its own (data-job and data-co, as handsfree.ts finds them; the phone's is in mobile.css), and a button without a free place beside it moves over. */
+html[data-hands] :is([data-job], [data-co]:not(tr), tr [data-co-open]) { padding-left: 36px; }
 .hf-marks .hf-far, .hf-marks .hf-co { background: var(--panel); color: var(--gold); box-shadow: inset 0 0 0 1px var(--gold); }
 [data-hf-room] { margin-left: 32px !important; } :is(input, textarea, select)[data-hf-room] { max-width: calc(100% - 32px) !important; }
 .hf-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--gold); flex: none; } .hf-bar[data-ears] .hf-dot { background: var(--green); }
-.hf-heard { display: block; margin-top: 6px; color: var(--mut); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .hf-heard:empty { display: none; } .hf-heard + .hf-say { margin-top: 2px; }
+.hf-heard { display: block; margin-top: 6px; min-height: 1.4em; color: var(--mut); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .hf-heard + .hf-say { margin-top: 2px; }
 .hf-bar { position: absolute; left: 50%; bottom: max(12px, env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(620px, calc(100vw - 20px)); padding: 10px 12px; background: var(--panel); border: 1px solid var(--blue); box-shadow: 0 8px 24px rgba(0, 0, 0, .4); pointer-events: auto; font-size: 13px; }
-.hf-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; } .hf-in { flex: 1 1 200px; } .hf-say { display: block; margin-top: 6px; min-height: 1.4em; color: var(--fg2); }
+.hf-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; } .hf-in { flex: 1 1 200px; } .hf-say { display: block; margin-top: 6px; min-height: 2.8em; line-height: 1.4; color: var(--fg2); } /* kept, so that the box does not grow when it answers */ @media (max-width: 640px) { .hf-say { min-height: 4.2em; } }
+/* Dialogs end above the box, which is in the one in front because nothing outside it could be used (#542). */
+html[data-hf] dialog[open] { bottom: min(var(--hf-room, 0px), 45dvh) !important; max-height: calc(100dvh - min(var(--hf-room, 0px), 45dvh)) !important; }
 .hf-list { max-height: 45vh; overflow-y: auto; margin-bottom: 8px; } .hf-list p { margin: 0 0 4px; font-weight: 600; } .hf-list ol { list-style: none; margin: 0; padding: 0; } .hf-list li { display: flex; gap: 8px; padding: 3px 0; } .hf-list b { min-width: 2ch; text-align: right; }
 dialog.helpmode-dlg { width: min(560px, 94vw); }
 dialog.helpmode-dlg .helpmode-body { padding: 4px 18px 16px; font-size: 13.5px; line-height: 1.55; color: var(--fg2); }
@@ -791,14 +833,17 @@ dialog > * { overscroll-behavior: contain; }
 .asum[hidden] { display: none; }
 
 /* A short notice that slides in at the top right and away again (#215). */
-.toast { position: fixed; z-index: 1000; inset: 64px 16px auto auto; margin: 0; max-width: min(360px, calc(100vw - 32px)); display: flex; gap: 10px; align-items: baseline;
+/* One under the other, the oldest on top (#540). The stack is what sits in the top layer (issue.ts). */
+.toast-stack { position: fixed; z-index: var(--z-toast); inset: 64px 16px auto auto; width: auto; height: auto; max-height: calc(100vh - 80px); margin: 0; padding: 0; border: 0; background: none; color: inherit; overflow: visible; pointer-events: none; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+.toast-stack:empty { display: none; }
+.toast { pointer-events: auto; max-width: min(360px, calc(100vw - 32px)); display: flex; gap: 10px; align-items: baseline;
   padding: 10px 14px; background: var(--panel2); color: var(--fg); border: 1px solid var(--line2); border-left: 3px solid var(--green);
   box-shadow: 0 8px 24px rgb(0 0 0 / .35); font-size: 13px; transform: translateX(calc(100% + 24px)); opacity: 0;
   transition: transform .28s cubic-bezier(.2, .8, .2, 1), opacity .2s; }
 .toast.in { transform: none; opacity: 1; }
 .toast a { color: var(--blue); }
 /* It stays until what you do is kept again (#459). */
-.toast.kept { flex-wrap: wrap; border-left-color: var(--red); z-index: 1001; }
+.toast.kept { flex-wrap: wrap; border-left-color: var(--red); }
 @media (prefers-reduced-motion: reduce) { .toast { transition: opacity .2s; transform: none; } }
 
 /* Keyboard shortcuts in the menu (#214). */
@@ -807,14 +852,14 @@ kbd { font: 500 11px/1 'Red Hat Mono', monospace; padding: 2px 5px; border: 1px 
 table.keys td { padding: 5px 12px 5px 0; vertical-align: middle; }
 
 /* Picking parts of the page for an issue (#213). */
-.picker { position: fixed; inset: 0; z-index: 2000; pointer-events: none; }
+.picker { position: fixed; inset: 0; z-index: var(--z-pick); pointer-events: none; }
 .pick-layer, .pick-bar { pointer-events: auto; }
 .pick-layer { position: fixed; inset: 0; cursor: crosshair; touch-action: none; }
 .pick-box { position: fixed; pointer-events: none; outline: 2px solid var(--blue); background: color-mix(in srgb, var(--blue) 12%, transparent); }
 .pick-mark { position: fixed; pointer-events: none; outline: 2px dashed var(--gold); }
 .pick-mark.area { background: color-mix(in srgb, var(--gold) 8%, transparent); }
 .pick-mark span { position: absolute; top: -10px; left: -10px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; background: var(--gold); color: var(--bg); font: 600 11px/18px 'Red Hat Mono', monospace; text-align: center; }
-.pick-bar { position: fixed; z-index: 1; top: 10px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: center;
+.pick-bar { position: fixed; z-index: var(--z-lift); top: 10px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: center;
   padding: 8px 12px; background: var(--panel2); color: var(--fg); border: 1px solid var(--blue); box-shadow: 0 8px 24px rgb(0 0 0 / .4); font-size: 13px; max-width: calc(100vw - 20px); }
 html.picking { cursor: crosshair; }
 .picks { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 8px; }
@@ -852,7 +897,7 @@ dialog.arcade { width: min(760px, 96vw); }
 .usline.no b { color: var(--warn-fg, var(--gold)); }
 
 /* A newer build is deployed: reload onto it (web/build.ts). */
-.build-bar { position: fixed; left: 50%; bottom: 40px; transform: translateX(-50%); z-index: 1000; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; max-width: min(560px, 94vw); padding: 8px 14px; font-size: 13px; background: var(--panel); color: var(--fg); border: 1px solid var(--blue); border-radius: 6px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35); }
+.build-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; max-width: min(560px, 94vw); padding: 8px 14px; font-size: 13px; background: var(--panel); color: var(--fg); border: 1px solid var(--blue); border-radius: 6px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35); }
 .build-bar[hidden] { display: none; }
 
 /* Startups: a sprout after the name, a line in the panel */
@@ -900,7 +945,7 @@ dialog.brk.full, html.mb dialog.brk.full { width: 100vw; max-width: 100vw; heigh
 .habits form .inp { flex: 1; min-width: 180px; }
 .tag-row, .new-tag { flex-wrap: wrap; gap: 6px; } .new-tag { margin-top: 6px; } .new-tag .inp { width: 180px; }
 /* Newer data is on its way while the page shows the copy this browser kept (#432). Not shown at all when it comes at once. */
-.getting { position: fixed; inset: 0 0 auto; height: 3px; z-index: 50; overflow: hidden; pointer-events: none; animation: getting-in 0s .4s backwards; }
+.getting { position: fixed; inset: 0 0 auto; height: 3px; z-index: var(--z-progress); overflow: hidden; pointer-events: none; animation: getting-in 0s .4s backwards; }
 .getting::after { content: ''; position: absolute; inset: 0 65% 0 0; background: var(--blue); animation: getting-go 1.3s ease-in-out infinite; }
 @keyframes getting-in { from { visibility: hidden; } }
 @keyframes getting-go { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
@@ -908,3 +953,5 @@ dialog.brk.full, html.mb dialog.brk.full { width: 100vw; max-width: 100vw; heigh
 
 /* The estimate in the matrix (#501). */
 .mx thead th.w10 { width: 11%; } .mx td.ef-td { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; padding: 0 4px; }
+/* A view whose code is on its way, or did not come (later.ts). */
+.later { min-height: 70vh; }

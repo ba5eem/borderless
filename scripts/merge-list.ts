@@ -25,6 +25,7 @@ export function mergeList<T extends List>(base: List, next: List, server: T): { 
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const [base, next, file] = process.argv.slice(2), read = (f: string): List => JSON.parse(fs.readFileSync(f, 'utf8'));
+  if (!base || !next || !file) throw new Error('Usage: merge-list.ts <base> <next> <file on the server>');
   const { list, changed } = mergeList(read(base), read(next), read(file));
   // Written next to the file and then moved over it, so nobody reads half a list. Owner and rights stay.
   const { uid, gid, mode } = fs.statSync(file), tmp = `${file}.new`;

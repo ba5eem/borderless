@@ -18,6 +18,7 @@ import { slug, BadInput, Conflict, NotFound as NotFoundR } from './admin.ts';
 import { tx } from './db.ts';
 import { safeJson } from './facts.ts';
 import { rateLimiter } from './auth.ts';
+import { one } from './sure.ts';
 import type { CompatOutcome, CompatReport } from './compat.ts';
 import type { DiscoveredTool, Discovery } from './mcp.ts';
 import type { Preset } from './providers.ts';
@@ -32,7 +33,6 @@ export interface ResearchUser { userId: number | null; role: string }
 export interface ResearchOptions {
   admin?: { queueCandidate(input: { name: string; website: string }): Promise<{ id: string; state: string }> } | null;
   discover?: (url: string) => Promise<Discovery>;
-  now?: () => Date;
   testsPerMin?: number;
 }
 export type Research = ReturnType<typeof createResearch>;
@@ -158,11 +158,11 @@ export function scrub(text: unknown): string {
 // Job boards and aggregators: their host is not the employer's website.
 const NOT_EMPLOYER = /(^|\.)(greenhouse\.io|lever\.co|ashbyhq\.com|workable\.com|smartrecruiters\.com|myworkdayjobs\.com|workday\.com|bamboohr\.com|recruitee\.com|breezy\.hr|jobvite\.com|icims\.com|teamtailor\.com|personio\.(de|com)|rippling\.com|rippling-ats\.com|pinpointhq\.com|homerun\.co|join\.com|jazzhr\.com|applytojob\.com|gem\.com|dover\.com|wellfound\.com|angel\.co|linkedin\.com|indeed\.com|glassdoor\.com|ziprecruiter\.com|himalayas\.app|jobicy\.com|hiringcafe\.com|jobradar\.ai|devglobaljobs\.com|remoteok\.com|weworkremotely\.com|remotive\.com|otta\.com|welcometothejungle\.com|google\.com|notion\.site|notion\.so|github\.io|ycombinator\.com|workatastartup\.com)$/i;
 
-const hostOf = (u: string | null | undefined) => { try { return new URL(u!).hostname.toLowerCase().replace(/^www\./, ''); } catch { return null; } };
+const hostOf = (u: string | null | undefined) => { try { return new URL(u ?? '').hostname.toLowerCase().replace(/^www\./, ''); } catch { return null; } };
 const cleanStr = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max) : '');
 const httpsUrl = (v: unknown) => { try { const u = new URL(String(v)); return u.protocol === 'https:' || u.protocol === 'http:' ? u.href : null; } catch { return null; } };
 
-export function createResearch(db: Pool, { admin, discover = discoverMcp, now = () => new Date(), testsPerMin = TESTS_PER_MIN }: ResearchOptions = {}) {
+export function createResearch(db: Pool, { admin, discover = discoverMcp, testsPerMin = TESTS_PER_MIN }: ResearchOptions = {}) {
   const testLimit = rateLimiter({ limit: testsPerMin, windowMs: 60_000 }); // by user id; forgets old ones (#347)
 
   // ---------- access ----------
@@ -171,9 +171,10 @@ export function createResearch(db: Pool, { admin, discover = discoverMcp, now = 
     return Object.fromEntries(rows.map((r) => [r.key, r.audience]));
   }
   const allowed = (audience: string, user: ResearchUser | null | undefined) => audience === 'members' || audience === 'public' ? !!user : audience === 'owner' ? user?.role === 'owner' : false;
-  /** The signed-in user, if the research feature is open to them; otherwise throws Forbidden. */
+  const signedIn = (user: ResearchUser | null | undefined): number => { if (!user?.userId) throw new Forbidden('Sign in first'); return user.userId; };
+  /** The features, if research is open to this signed-in user; otherwise throws Forbidden. */
   async function gate(user: ResearchUser | null | undefined, key = 'research.mcp') {
-    if (!user?.userId) throw new Forbidden('Sign in first');
+    signedIn(user);
     const f = await flags();
     if (!allowed(f[key] ?? 'nobody', user)) throw new Forbidden('Research is not open to this account');
     return f;
@@ -240,17 +241,18 @@ export function createResearch(db: Pool, { admin, discover = discoverMcp, now = 
   }
   function view(p: string | null, row: ProviderRow | null | undefined, st: ProviderStats | null | undefined) {
     const preset = p ? presetById(p) : null;
-    const tools = row?.tools ?? null;
+    const tools = row?.tools ?? null, from = row ?? preset;
+    if (!from) throw new Error('A provider is a preset or a row');
     return {
-      id: row?.id ?? preset!.id,
+      id: from.id,
       preset: preset ? preset.id : null,
-      name: row?.name ?? preset!.name,
-      url: row?.url ?? preset!.url,
+      name: from.name,
+      url: from.url,
       authKind: row?.auth_kind ?? 'none',
       ownerOnly: preset ? preset.audience === 'owner' : true,
       enabled: row?.enabled ?? false,
       readOnlyOnly: row?.read_only_only ?? true,
-      allowedTools: row ? row.allowed_tools : preset!.tools,
+      allowedTools: 'allowed_tools' in from ? from.allowed_tools : from.tools,
       reviewedTools: preset?.reviewed ?? null,
       maxRunsDay: row?.max_runs_day ?? 6,
       searchTerms: row?.search_terms ?? [],
@@ -273,8 +275,8 @@ export function createResearch(db: Pool, { admin, discover = discoverMcp, now = 
     };
   }
   async function list(user: ResearchUser) {
-    const f = await gate(user);
-    const [r, st] = await Promise.all([rows(user.userId!), stats(user.userId!)]);
+    const f = await gate(user), uid = signedIn(user);
+    const [r, st] = await Promise.all([rows(uid), stats(uid)]);
     const out = PRESETS.filter((p) => presetAllowed(p, user, f)).map((p) => view(p.id, r.get(p.id), st.get(p.id)));
     if (allowed(f['research.byomcp'] ?? 'nobody', user)) {
       for (const row of r.values()) if (!row.preset) out.push(view(null, row, st.get(row.id)));
@@ -282,22 +284,22 @@ export function createResearch(db: Pool, { admin, discover = discoverMcp, now = 
     return { providers: out, byomcp: allowed(f['research.byomcp'] ?? 'nobody', user), flags: user.role === 'owner' ? f : undefined };
   }
   async function find(user: ResearchUser, id: string) {
-    const f = await gate(user);
-    const r = (await rows(user.userId!)).get(id) ?? null;
+    const f = await gate(user), uid = signedIn(user);
+    const r = (await rows(uid)).get(id) ?? null;
     const p = presetById(id);
     if (p) {
       if (!presetAllowed(p, user, f)) throw new NotFoundR('No such provider');
-      return { preset: p, row: r, f };
+      return { preset: p, row: r, url: (r ?? p).url, uid };
     }
     if (!r || r.preset) throw new NotFoundR('No such provider');
     if (!allowed(f['research.byomcp'] ?? 'nobody', user)) throw new NotFoundR('No such provider');
-    return { preset: null, row: r, f };
+    return { preset: null, row: r, url: r.url, uid };
   }
-  async function ensureRow(user: ResearchUser, preset: Preset) {
+  async function ensureRow(uid: number, preset: Preset) {
     await db.query(
       `INSERT INTO mcp_providers (id, user_id, preset, name, url, allowed_tools) VALUES ($1, $2, $1, $3, $4, $5)
        ON CONFLICT (user_id, id) DO NOTHING`,
-      [preset.id, user.userId!, preset.name, preset.url, preset.tools],
+      [preset.id, uid, preset.name, preset.url, preset.tools],
     );
   }
 
@@ -338,9 +340,9 @@ export function createResearch(db: Pool, { admin, discover = discoverMcp, now = 
   }
 
   async function update(user: ResearchUser, id: string, patch: ProviderPatch = {}) {
-    const { preset, row } = await find(user, id);
-    if (preset && !row) await ensureRow(user, preset);
-    const cur = (await rows(user.userId!)).get(id);
+    const { preset, row, uid } = await find(user, id);
+    if (preset && !row) await ensureRow(uid, preset);
+    const cur = (await rows(uid)).get(id);
     if (!cur) throw new NotFoundR('No such provider'); // removed in another tab a moment ago
     const set: Partial<ProviderRow> = {};
     if (patch.enabled !== undefined) set.enabled = !!patch.enabled;
@@ -366,14 +368,14 @@ export function createResearch(db: Pool, { admin, discover = discoverMcp, now = 
     if (cols.length) {
       await db.query(
         `UPDATE mcp_providers SET ${cols.map((c, i) => `${c} = $${i + 3}`).join(', ')}, updated_at = now() WHERE user_id = $1 AND id = $2`,
-        [user.userId!, id, ...cols.map((c) => set[c])],
+        [uid, id, ...cols.map((c) => set[c])],
       );
     }
     return (await list(user)).providers.find((p) => p.id === id);
   }
 
   async function addCustom(user: ResearchUser, input: CustomInput = {}) {
-    const f = await gate(user, 'research.byomcp');
+    const f = await gate(user, 'research.byomcp'), uid = signedIn(user);
     void f;
     const name = cleanStr(input.name, 60);
     if (!name) throw new BadInput('Give the server a name');
@@ -383,12 +385,12 @@ export function createResearch(db: Pool, { admin, discover = discoverMcp, now = 
     const id = 'c-' + crypto.randomBytes(5).toString('hex');
     await tx(db, async (c) => {
       // One at a time per person, so servers added at once cannot pass the limit together (#380).
-      await c.query('SELECT 1 FROM users WHERE id = $1 FOR UPDATE', [user.userId!]);
-      const { rows: [{ n }] } = await c.query<{ n: number }>('SELECT count(*)::int AS n FROM mcp_providers WHERE user_id = $1 AND preset IS NULL', [user.userId!]);
+      await c.query('SELECT 1 FROM users WHERE id = $1 FOR UPDATE', [uid]);
+      const { n } = one(await c.query<{ n: number }>('SELECT count(*)::int AS n FROM mcp_providers WHERE user_id = $1 AND preset IS NULL', [uid]));
       if (n >= MAX_CUSTOM) throw new BadInput(`At most ${MAX_CUSTOM} servers`);
       await c.query(
         'INSERT INTO mcp_providers (id, user_id, name, url, auth_kind, allowed_tools) VALUES ($1, $2, $3, $4, $5, $6)',
-        [id, user.userId!, name, url, authKind, []],
+        [id, uid, name, url, authKind, []],
       );
     });
     return (await list(user)).providers.find((p) => p.id === id);
@@ -397,33 +399,33 @@ export function createResearch(db: Pool, { admin, discover = discoverMcp, now = 
   /** Revokes a custom server: its row and run history go. Presets go back to their defaults
    *  (their run history stays, so the daily cap still counts today's runs). */
   async function remove(user: ResearchUser, id: string) {
-    const { preset } = await find(user, id);
+    const { preset, uid } = await find(user, id);
     await tx(db, async (c) => {
-      await c.query('DELETE FROM mcp_providers WHERE user_id = $1 AND id = $2', [user.userId!, id]);
-      if (!preset) await c.query('DELETE FROM research_runs WHERE user_id = $1 AND provider_id = $2', [user.userId!, id]);
+      await c.query('DELETE FROM mcp_providers WHERE user_id = $1 AND id = $2', [uid, id]);
+      if (!preset) await c.query('DELETE FROM research_runs WHERE user_id = $1 AND provider_id = $2', [uid, id]);
     });
     return { id, removed: true };
   }
 
   async function test(user: ResearchUser, id: string) {
-    const { preset, row } = await find(user, id);
-    if (!testLimit(String(user.userId))) throw new BadInput('Too many tests; wait a minute');
-    if (preset && !row) await ensureRow(user, preset);
-    const url = row?.url ?? preset!.url;
+    const { preset, row, url, uid } = await find(user, id);
+    if (!testLimit(String(uid))) throw new BadInput('Too many tests; wait a minute');
+    if (preset && !row) await ensureRow(uid, preset);
     let result: Tested, status: string, error: string | null = null, thrown: McpError | null = null;
     try {
-      result = await discover(url);
-      status = result.status!;
+      const found = await discover(url);
+      result = found;
+      status = found.status;
     } catch (err) {
       status = 'error';
       thrown = err as McpError;
       error = err instanceof UnsafeUrl || err instanceof McpError ? err.message : 'The test failed';
       result = { tools: null, serverInfo: null };
     }
-    const cur = (await rows(user.userId!)).get(id);
+    const cur = (await rows(uid)).get(id);
     if (!cur) throw new NotFoundR('No such provider'); // removed while it was being checked (#311)
     const v = validate({ preset: preset?.id ?? null, authKind: cur.auth_kind, allowedTools: cur.allowed_tools, tools: cur.tools },
-      thrown ? { error: thrown.kind ? thrown : { message: error! } } : { result } as CompatOutcome);
+      thrown ? { error: thrown.kind ? thrown : { message: error ?? '' } } : { result } as CompatOutcome);
     // A preset whose approved tools went missing keeps its last good tool list and selection:
     // the change is shown for review instead of quietly taking effect (#163).
     const keepLastGood = preset && v.status === 'changed' && v.missing.length && Array.isArray(cur.tools);
@@ -437,7 +439,7 @@ export function createResearch(db: Pool, { admin, discover = discoverMcp, now = 
               last_status = $5, last_error = $6, allowed_tools = coalesce($7, allowed_tools), validation = $8,
               validated_at = CASE WHEN $9 THEN now() ELSE validated_at END, updated_at = now()
         WHERE user_id = $1 AND id = $2`,
-      [user.userId!, id, tools ? safeJson(tools) : null, result.serverInfo ? safeJson(result.serverInfo) : null, status, error, allowedTools ?? null,
+      [uid, id, tools ? safeJson(tools) : null, result.serverInfo ? safeJson(result.serverInfo) : null, status, error, allowedTools ?? null,
         safeJson({ ...v, at }), v.status === 'verified'],
     );
     return { status, error, validation: v.status, ms: result.ms ?? null, serverInfo: result.serverInfo, toolCount: result.tools?.length ?? null, provider: (await list(user)).providers.find((p) => p.id === id) };
@@ -447,8 +449,8 @@ export function createResearch(db: Pool, { admin, discover = discoverMcp, now = 
   /** Today's slots a provider holds, after freeing stale tickets. Call with its provider row locked. */
   async function used(c: Queryable, userId: number, providerId: string) {
     await reconcile(c, userId);
-    const { rows: [{ n }] } = await c.query<{ n: number }>(
-      `SELECT count(*)::int AS n FROM research_runs WHERE user_id = $1 AND provider_id = $2 AND state IN ${HOLDS} AND started_at >= date_trunc('day', now())`, [userId, providerId]);
+    const { n } = one(await c.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM research_runs WHERE user_id = $1 AND provider_id = $2 AND state IN ${HOLDS} AND started_at >= date_trunc('day', now())`, [userId, providerId]));
     return n;
   }
 
@@ -458,7 +460,7 @@ export function createResearch(db: Pool, { admin, discover = discoverMcp, now = 
    * back. Tickets neither started nor given back free themselves after RESERVE_MIN.
    */
   async function startRun(user: ResearchUser, ids: unknown) {
-    const { providers } = await list(user);
+    const { providers } = await list(user), uid = signedIn(user);
     const want = Array.isArray(ids) && ids.length ? new Set(ids.map(String)) : null;
     const tickets = [], skipped: Skipped[] = [];
     for (const p of providers) {
@@ -471,10 +473,10 @@ export function createResearch(db: Pool, { admin, discover = discoverMcp, now = 
       // Check the cap and take a slot in one step: the provider's row is locked, so runs started
       // at the same time from other tabs or devices wait and then see this one.
       const r = await tx(db, async (c) => {
-        const { rows: [row] } = await c.query<{ max_runs_day: number }>('SELECT max_runs_day FROM mcp_providers WHERE user_id = $1 AND id = $2 FOR UPDATE', [user.userId!, p.id]);
+        const { rows: [row] } = await c.query<{ max_runs_day: number }>('SELECT max_runs_day FROM mcp_providers WHERE user_id = $1 AND id = $2 FOR UPDATE', [uid, p.id]);
         if (!row) return null;
-        if (await used(c, user.userId!, p.id) >= row.max_runs_day) return null;
-        return (await c.query<{ id: string }>('INSERT INTO research_runs (user_id, provider_id) VALUES ($1, $2) RETURNING id', [user.userId!, p.id])).rows[0];
+        if (await used(c, uid, p.id) >= row.max_runs_day) return null;
+        return one(await c.query<{ id: string }>('INSERT INTO research_runs (user_id, provider_id) VALUES ($1, $2) RETURNING id', [uid, p.id]));
       });
       if (!r) { skipped.push({ id: p.id, reason: `daily limit of ${p.maxRunsDay} runs reached` }); continue; }
       tickets.push({
@@ -495,11 +497,12 @@ export function createResearch(db: Pool, { admin, discover = discoverMcp, now = 
    */
   async function dispatchRun(user: ResearchUser, runId: string) {
     await gate(user);
+    const uid = signedIn(user);
     runIdOk(runId);
     const off = await tx(db, async (c) => {
-      const { rows: [run] } = await c.query<{ provider_id: string; state: RunState }>('SELECT provider_id, state FROM research_runs WHERE id = $1 AND user_id = $2', [runId, user.userId!]);
+      const { rows: [run] } = await c.query<{ provider_id: string; state: RunState }>('SELECT provider_id, state FROM research_runs WHERE id = $1 AND user_id = $2', [runId, uid]);
       if (!run) throw new NotFoundR('No such run');
-      const { rows: [prov] } = await c.query<{ max_runs_day: number; enabled: boolean }>('SELECT max_runs_day, enabled FROM mcp_providers WHERE user_id = $1 AND id = $2 FOR UPDATE', [user.userId!, run.provider_id]);
+      const { rows: [prov] } = await c.query<{ max_runs_day: number; enabled: boolean }>('SELECT max_runs_day, enabled FROM mcp_providers WHERE user_id = $1 AND id = $2 FOR UPDATE', [uid, run.provider_id]);
       const { rows: [cur] } = await c.query<{ state: RunState }>('SELECT state FROM research_runs WHERE id = $1 FOR UPDATE', [runId]);
       // Its server was removed, with its runs, while this waited for the lock (#380).
       if (!cur) throw new NotFoundR('No such run');
@@ -510,7 +513,7 @@ export function createResearch(db: Pool, { admin, discover = discoverMcp, now = 
         return true;
       }
       if (cur.state === 'expired') {
-        if (await used(c, user.userId!, run.provider_id) >= prov.max_runs_day) throw new Conflict(`Daily limit of ${prov.max_runs_day} runs reached`);
+        if (await used(c, uid, run.provider_id) >= prov.max_runs_day) throw new Conflict(`Daily limit of ${prov.max_runs_day} runs reached`);
       } else if (cur.state !== 'reserved') throw new Conflict('This run ticket was already used or given back');
       await c.query(`UPDATE research_runs SET state = 'started', dispatched_at = now(), skip_reason = NULL WHERE id = $1`, [runId]);
       return false;
@@ -522,13 +525,14 @@ export function createResearch(db: Pool, { admin, discover = discoverMcp, now = 
   /** Gives back a ticket that was never started: a deliberate skip, not a failure (#164). */
   async function releaseRun(user: ResearchUser, runId: string, reason?: unknown) {
     await gate(user);
+    const uid = signedIn(user);
     runIdOk(runId);
     const r = await db.query(
       `UPDATE research_runs SET state = 'released', skip_reason = $3 WHERE id = $1 AND user_id = $2 AND state IN ('reserved', 'expired') RETURNING id`,
-      [runId, user.userId!, scrub(cleanStr(reason, 120)) || 'skipped'],
+      [runId, uid, scrub(cleanStr(reason, 120)) || 'skipped'],
     );
     if (!r.rowCount) {
-      const { rows: [x] } = await db.query<{ state: RunState }>('SELECT state FROM research_runs WHERE id = $1 AND user_id = $2', [runId, user.userId!]);
+      const { rows: [x] } = await db.query<{ state: RunState }>('SELECT state FROM research_runs WHERE id = $1 AND user_id = $2', [runId, uid]);
       if (!x) throw new NotFoundR('No such run');
       return { ok: true, state: x.state };
     }
@@ -537,6 +541,7 @@ export function createResearch(db: Pool, { admin, discover = discoverMcp, now = 
 
   async function finishRun(user: ResearchUser, runId: string, s: RunOutcome = {}) {
     await gate(user);
+    const uid = signedIn(user);
     runIdOk(runId);
     // The request never left the browser (no connection to Anthropic) and nothing was billed:
     // the provider was not contacted, so this is a skip and the slot is free again (#164).
@@ -544,7 +549,7 @@ export function createResearch(db: Pool, { admin, discover = discoverMcp, now = 
       const r = await db.query(
         `UPDATE research_runs SET state = 'released', skip_reason = $3, finished_at = now()
           WHERE id = $1 AND user_id = $2 AND finished_at IS NULL AND state IN ('reserved', 'started')`,
-        [runId, user.userId!, scrub(cleanStr(`not sent: ${s.error ?? 'no connection'}`, 120))],
+        [runId, uid, scrub(cleanStr(`not sent: ${s.error ?? 'no connection'}`, 120))],
       );
       if (!r.rowCount) throw new NotFoundR('No such run');
       return { ok: true, state: 'released' };
@@ -555,7 +560,7 @@ export function createResearch(db: Pool, { admin, discover = discoverMcp, now = 
       `UPDATE research_runs SET state = 'finished', finished_at = now(), dispatched_at = coalesce(dispatched_at, now()), ok = $3, error = $4, latency_ms = $5, results = $6, kept = $7, ineligible = $8,
               input_tokens = $9, output_tokens = $10, cache_tokens = $11, usd = $12, model = $13
         WHERE id = $1 AND user_id = $2 AND finished_at IS NULL AND state IN ('reserved', 'started', 'abandoned', 'expired')`,
-      [runId, user.userId!, !!s.ok, s.error ? scrub(cleanStr(s.error, 300)) : null, int(s.latencyMs, 600_000), int(s.results, 10_000), int(s.kept, 10_000), int(s.ineligible, 10_000),
+      [runId, uid, !!s.ok, s.error ? scrub(cleanStr(s.error, 300)) : null, int(s.latencyMs, 600_000), int(s.results, 10_000), int(s.kept, 10_000), int(s.ineligible, 10_000),
         int(s.inputTokens), int(s.outputTokens), int(s.cacheTokens), Number.isFinite(Number(s.usd)) ? Math.max(0, Math.min(100, Number(s.usd))) : null, cleanStr(s.model, 60) || null],
     );
     if (!r.rowCount) throw new NotFoundR('No such run');
@@ -568,6 +573,7 @@ export function createResearch(db: Pool, { admin, discover = discoverMcp, now = 
    */
   async function evaluateRuns(user: ResearchUser, list: unknown) {
     await gate(user);
+    const uid = signedIn(user);
     if (!Array.isArray(list) || list.length > 50) throw new BadInput('runs is a list');
     let n = 0;
     for (const e of list) {
@@ -575,9 +581,9 @@ export function createResearch(db: Pool, { admin, discover = discoverMcp, now = 
       const r = await db.query(
         `UPDATE research_runs SET kept = coalesce($3, kept), eligible = $4, unique_new = $5, dupes = $6, unresolved = $7, stale = $8, evaluated_at = now()
           WHERE id = $1 AND user_id = $2 AND state = 'finished' AND ok AND evaluated_at IS NULL`,
-        [e.runId, user.userId!, int(e.kept, 10_000), int(e.eligible, 10_000), int(e.unique, 10_000), int(e.dupes, 10_000), int(e.unresolved, 10_000), int(e.stale, 10_000)],
+        [e.runId, uid, int(e.kept, 10_000), int(e.eligible, 10_000), int(e.unique, 10_000), int(e.dupes, 10_000), int(e.unresolved, 10_000), int(e.stale, 10_000)],
       );
-      n += r.rowCount!;
+      n += r.rowCount ?? 0;
     }
     return { ok: true, evaluated: n };
   }
@@ -585,11 +591,12 @@ export function createResearch(db: Pool, { admin, discover = discoverMcp, now = 
   /** The last 14 days of runs, newest first: usage and outcome per run, never results (#165). */
   async function history(user: ResearchUser) {
     await gate(user);
-    await reconcile(db, user.userId!);
+    const uid = signedIn(user);
+    await reconcile(db, uid);
     const { rows: r } = await db.query<RunRow>(
       `SELECT id::text, provider_id, state, started_at, dispatched_at, finished_at, ok, error, skip_reason, latency_ms, results, kept,
               input_tokens, output_tokens, cache_tokens, usd::float AS usd, model, eligible, unique_new, dupes
-         FROM research_runs WHERE user_id = $1 AND started_at > now() - interval '14 days' ORDER BY started_at DESC, id DESC LIMIT 200`, [user.userId!]);
+         FROM research_runs WHERE user_id = $1 AND started_at > now() - interval '14 days' ORDER BY started_at DESC, id DESC LIMIT 200`, [uid]);
     return { runs: r };
   }
 
@@ -619,9 +626,9 @@ export function createResearch(db: Pool, { admin, discover = discoverMcp, now = 
     if (user.role !== 'owner') throw new Forbidden('Only the owner adds companies');
     if (!admin) throw new Error('admin not configured');
     if (!Array.isArray(list)) throw new BadInput('companies is a list');
-    const { rows: [{ n }] } = await db.query<{ n: number }>(
+    const { n } = one(await db.query<{ n: number }>(
       `SELECT count(*)::int AS n FROM admin_log WHERE action IN ('research_add_company', 'research_queue_company') AND at > now() - interval '1 day'`,
-    );
+    ));
     let room = Math.max(0, COMPANIES_PER_DAY - n);
     const known = await knownCompanies();
     const queued: { id: string; name: string }[] = [], skipped: { name: string; reason: string }[] = [];

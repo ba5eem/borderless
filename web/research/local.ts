@@ -6,8 +6,13 @@
 
 import * as store from '../store.ts';
 import { newId } from '../browser-safe.ts';
+import { sure } from '../sure.ts';
 import type { IsoTime } from '../types.ts';
 import type { ReviewedCompat, Validation } from './compat.ts';
+
+declare module '../store.ts' {
+  interface KvSchema { researchLocal: Partial<LocalResearch>; }
+}
 
 // What /api/research answers, to the owner from the server and to a visitor from this file.
 export interface ProviderTool { name: string; description?: string; readOnly: boolean; required?: string[] }
@@ -135,21 +140,21 @@ const DAY = 86400e3, KEEP_DAYS = 14, STALE_MS = 20 * 60_000;
 const HOLDS = new Set(['reserved', 'started', 'finished', 'abandoned']);
 const fail = (status: number, message: string) => Object.assign(new Error(message), { status });
 const clean = (v: unknown, n: number) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
-const median = (xs: (number | null | undefined)[]) => { const s = xs.filter((x): x is number => x != null).sort((a, b) => a - b); return s.length ? s[Math.floor((s.length - 1) / 2)] : null; };
+const median = (xs: (number | null | undefined)[]) => { const s = xs.filter((x): x is number => x != null).sort((a, b) => a - b); return s[Math.floor((s.length - 1) / 2)] ?? null; };
 
 /** One provider's last 14 days, in the shape the server gives the owner (scanner/src/research.ts). Pure. */
 export function statsOf(runs: ResearchRun[], id: string, now = Date.now()): ProviderStats | null {
-  const mine = runs.filter((r) => r.provider_id === id);
-  if (!mine.length) return null;
+  const mine = runs.filter((r) => r.provider_id === id), oldest = mine.at(-1);
+  if (!oldest) return null;
   const today = new Date(now).toISOString().slice(0, 10), n = (f: (r: ResearchRun) => boolean) => mine.filter(f).length, sum = (k: SumKey, list = mine) => list.reduce((a, r) => a + (r[k] ?? 0), 0);
-  const isToday = (r: ResearchRun) => r.started_at.slice(0, 10) === today, done = (r: ResearchRun) => r.state === 'finished', priced = mine.map((r) => r.usd).filter((x): x is number => x! > 0), evaluated = mine.filter((r) => r.evaluated);
+  const isToday = (r: ResearchRun) => r.started_at.slice(0, 10) === today, done = (r: ResearchRun) => r.state === 'finished', priced = mine.map((r) => r.usd).filter((x): x is number => x != null && x > 0), evaluated = mine.filter((r) => r.evaluated);
   return {
     runs: n((r) => ['started', 'finished', 'abandoned'].includes(r.state)), finished: n(done), errors: n((r) => done(r) && !r.ok),
     skipped: n((r) => ['released', 'expired'].includes(r.state)), unknown: n((r) => r.state === 'abandoned'), today: n((r) => HOLDS.has(r.state) && isToday(r)),
     results: sum('results'), kept: sum('kept'), ineligible: sum('ineligible'), median_ms: median(mine.filter((r) => done(r) && r.ok).map((r) => r.latency_ms)),
     usd: sum('usd'), usd_today: sum('usd', mine.filter(isToday)), priced: priced.length, usd_min: priced.length ? Math.min(...priced) : null, usd_med: median(priced), usd_max: priced.length ? Math.max(...priced) : null,
     model: mine.find((r) => r.model)?.model ?? null, evaluated: evaluated.length, eligible: sum('eligible'), unique_new: sum('unique_new'), dupes: sum('dupes'), unresolved: sum('unresolved'), stale: sum('stale'),
-    usd_evaluated: sum('usd', evaluated), since: mine.at(-1)!.started_at,
+    usd_evaluated: sum('usd', evaluated), since: oldest.started_at,
   };
 }
 
@@ -169,28 +174,29 @@ export function localApi({ catalogue, kv = store, now = Date.now }: LocalApiOpti
   const load = async () => tidy(await kv.get('kv', KEY).catch(() => null));
   /** Changes what is stored now, whichever tab wrote it, in one step. → what fn returned; when it throws, nothing is changed. */
   const change = async <T>(fn: (D: LocalResearch) => T): Promise<T> => {
-    let out: { value: T } | { err: unknown };
+    const made: { out?: { value: T } | { err: unknown } } = {};
     await kv.update('kv', KEY, (was) => {
       const D = tidy(was);
-      try { out = { value: fn(D) }; return D; } catch (err) { out = { err }; return was ?? D; }
+      try { made.out = { value: fn(D) }; return D; } catch (err) { made.out = { err }; return was ?? D; }
     });
-    if ('err' in out!) throw out.err;
-    return out!.value;
+    const out = sure(made.out, 'what the change came to');
+    if ('err' in out) throw out.err;
+    return out.value;
   };
   // On unless you turn it off: nothing is contacted until you press Run.
   const withSet = (list: Provider[], D: LocalResearch): Provider[] => list.map((p) => ({ ...p, enabled: true, ...(D.set[p.id] ?? {}), stats: statsOf(D.runs, p.id, now()) }));
   const providers = async () => { const { providers: list, closed } = await catalogue(); return { closed, providers: withSet(list, await load()) }; };
 
   return async function api(method: string, path: string, body: LocalBody = {}) {
-    let m: RegExpExecArray | null;
     if (method === 'GET' && path === '/api/research/providers') return { byomcp: false, ...(await providers()) };
     if (method === 'GET' && path === '/api/research/runs') return { runs: (await load()).runs };
-    if ((m = /^\/api\/research\/providers\/([a-z0-9-]+)\/update$/.exec(path))) {
-      const p = (await providers()).providers.find((x) => x.id === m![1]);
+    const which = /^\/api\/research\/providers\/([a-z0-9-]+)\/update$/.exec(path);
+    if (which) {
+      const p = (await providers()).providers.find((x) => x.id === which[1]);
       if (!p) throw fail(404, 'No such provider');
       const s: ProviderPatch = {};
       if (body.enabled !== undefined) s.enabled = !!body.enabled;
-      if (body.allowedTools !== undefined) s.allowedTools = body.allowedTools.filter((t) => p.reviewedTools!.includes(t));
+      if (body.allowedTools !== undefined) s.allowedTools = body.allowedTools.filter((t) => p.reviewedTools?.includes(t));
       if (body.searchTerms !== undefined) s.searchTerms = body.searchTerms.map((t) => clean(t, 80)).filter(Boolean).slice(0, 6);
       if (body.maxRunsDay !== undefined) { if (!(Number.isInteger(body.maxRunsDay) && body.maxRunsDay >= 0 && body.maxRunsDay <= 48)) throw fail(400, 'Runs a day: 0 to 48'); s.maxRunsDay = body.maxRunsDay; }
       return { ...p, ...await change((D) => (D.set[p.id] = { ...D.set[p.id], ...s })) };
@@ -202,7 +208,7 @@ export function localApi({ catalogue, kv = store, now = Date.now }: LocalApiOpti
         const tickets: RunTicket[] = [], skipped: RunTickets['skipped'] = [];
         for (const p of withSet(list, D)) {
           if (want && !want.has(p.id)) continue;
-          const tools = p.allowedTools.filter((t) => p.reviewedTools!.includes(t));
+          const tools = p.allowedTools.filter((t) => p.reviewedTools?.includes(t));
           if (!p.enabled) { if (want) skipped.push({ id: p.id, reason: 'off' }); continue; }
           if (!tools.length) { skipped.push({ id: p.id, reason: 'no tools allowed' }); continue; }
           if ((p.stats?.today ?? 0) >= p.maxRunsDay) { skipped.push({ id: p.id, reason: `daily limit of ${p.maxRunsDay} runs reached` }); continue; }
@@ -220,8 +226,9 @@ export function localApi({ catalogue, kv = store, now = Date.now }: LocalApiOpti
       } });
       return { ok: true };
     }
-    if ((m = /^\/api\/research\/runs\/([0-9a-f-]+)\/(start|release|finish)$/.exec(path))) {
-      const [, id, what] = m;
+    const step = /^\/api\/research\/runs\/([0-9a-f-]+)\/(start|release|finish)$/.exec(path);
+    if (step) {
+      const [, id, what] = step;
       await change((D) => {
         const r = D.runs.find((x) => x.id === id);
         if (!r) throw fail(404, 'No such run');

@@ -28,13 +28,13 @@ export function identify(c: PlatformCompany): Identified[] {
     if (!isSystem(b.platform)) continue;
     const ok = !b.errors && b.status !== 'error', have = out.get(b.platform);
     if (have && (have.confidence === 'confirmed' || !ok)) continue;
-    out.set(b.platform, { key: b.platform, name: PLATFORM[b.platform], confidence: ok ? 'confirmed' : 'likely', url: null, checkedAt: b.checkedAt,
+    out.set(b.platform, { key: b.platform, name: PLATFORM[b.platform] ?? b.platform, confidence: ok ? 'confirmed' : 'likely', url: null, checkedAt: b.checkedAt,
       source: ok ? 'Its own job board there, read every hour' : 'Its job board there, which did not answer at the last check' });
   }
   if (out.size) return [...out.values()];
   for (const [url, source] of [[c.careers, 'Its careers link points there'], [c.page?.url, 'Its careers page is there']] as const) {
     const k = atsFromUrl(url);
-    if (isSystem(k)) return [{ key: k, name: PLATFORM[k], confidence: 'likely', source, url: url ?? null, checkedAt: c.page?.checkedAt ?? null }];
+    if (isSystem(k)) return [{ key: k, name: PLATFORM[k] ?? k, confidence: 'likely', source, url: url ?? null, checkedAt: c.page?.checkedAt ?? null }];
   }
   return [];
 }
@@ -44,8 +44,8 @@ export function systemOf(r: Applied, c: PlatformCompany | null | undefined): str
   if (isSystem(r.platform)) return r.platform;
   const k = atsFromUrl(r.url);
   if (isSystem(k)) return k;
-  const own = c ? identify(c) : [];
-  return own.length === 1 ? own[0].key : null;
+  const [only, more] = c ? identify(c) : [];
+  return only && !more ? only.key : null;
 }
 
 const same = (s: unknown) => String(s ?? '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
@@ -55,7 +55,7 @@ const same = (s: unknown) => String(s ?? '').toLowerCase().replace(/[^\p{L}\p{N}
  */
 export function sharedBefore(c: PlatformCompany, jobs: Record<string, JobRecord> | undefined, companyOf: (id: string) => PlatformCompany | null | undefined, platform: string | null = null): Shared[] {
   const own = identify(c), mine = platform ? own.filter((p) => p.key === platform) : own;
-  if (platform && !mine.length && isSystem(platform)) mine.push({ key: platform, name: PLATFORM[platform], confidence: 'confirmed', source: '', url: null, checkedAt: null });
+  if (platform && !mine.length && isSystem(platform)) mine.push({ key: platform, name: PLATFORM[platform] ?? platform, confidence: 'confirmed', source: '', url: null, checkedAt: null });
   const past = Object.values(jobs ?? {}).filter((r) => r.appliedAt && r.company !== c.id && same(r.companyName) !== same(c.name))
     .sort((a, b) => Number(a.appliedAt === 'unknown') - Number(b.appliedAt === 'unknown') || String(b.appliedAt).localeCompare(String(a.appliedAt)));
   return mine.map((p) => {

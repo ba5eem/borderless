@@ -5,6 +5,7 @@
 //   résumé: { name, headline, contact: [text], summary, experience: [{ role, company, location, dates, bullets: [text] }],
 //             skills: [{ group, items: [text] }], education: [text], other: [{ title, items: [text] }] }
 
+import { itemAt } from './sure.ts';
 import type { LetterParts, ResumeParts } from './types.ts';
 
 const join = (xs: unknown[], sep: string) => xs.map((x) => String(x ?? '').trim()).filter(Boolean).join(sep);
@@ -31,7 +32,7 @@ export function letterLines(l: LetterParts): Line[] {
   const out: Line[] = [['name', l.name], ['contact', join(l.contact, ' | ')], ['para', l.date], ...l.to.map((t): Line => ['p', t]), ['para', l.greeting], ...l.body.map((t): Line => ['para', t]), ['para', l.closing], ['p', l.name]];
   return out.filter(([, t]) => String(t ?? '').trim());
 }
-export const letterText = (l: LetterParts): string => letterLines(l).map(([k, t], i, all) => (i && (k === 'para' || all[i - 1][0] === 'para') ? `\n${t}` : t)).join('\n').trim();
+export const letterText = (l: LetterParts): string => letterLines(l).map(([k, t], i, all) => (i && (k === 'para' || all[i - 1]?.[0] === 'para') ? `\n${t}` : t)).join('\n').trim();
 
 export function resumeText(r: ResumeParts): string {
   return lines(r).map(([k, t, g]) => (k === 'h' ? `\n${t}` : k === 'role' ? `\n${t}` : k === 'li' ? `- ${t}` : k === 'skill' && g ? `${g}: ${t}` : t)).join('\n').trim();
@@ -49,7 +50,7 @@ export function linksIn(text: string): { at: number; text: string; href: string 
     let t = m[0].replace(/[.,;:!?'’”]+$/, '');
     // A bracket closes what was opened before the address, unless it was opened inside it.
     while (/[)\]]$/.test(t) && (t.match(/[([]/g)?.length ?? 0) < (t.match(/[)\]]/g)?.length ?? 0)) t = t.slice(0, -1).replace(/[.,;:]+$/, '');
-    const mail = !/^https?:/i.test(t) && t.includes('@') && !t.includes('/'), bare = !mail && !/^https?:/i.test(t), host = bare ? t.split('/')[0] : '';
+    const mail = !/^https?:/i.test(t) && t.includes('@') && !t.includes('/'), bare = !mail && !/^https?:/i.test(t), host = bare ? t.replace(/\/.*$/s, '') : '';
     // "Booking.com" in a sentence is an employer; an address on its own is written in small letters.
     if (bare && (TOOLS.has(host.toLowerCase()) || (host !== host.toLowerCase() && !t.includes('/')))) return [];
     try { return [{ at: m.index, text: t, href: new URL(mail ? `mailto:${t}` : bare ? `https://${t}` : t).href }]; } catch { return []; }
@@ -90,7 +91,7 @@ export const DOCX = `${CT}.document`;
 
 export const resumeDocx = (r: ResumeParts, tight: Tight = 0) => docxOf(lines(r), r.name, 'Resume', tight);
 /** Any résumé's text as the same kind of Word file, so that it can be scored the way one made here is (#366). Its words only, no styles guessed. */
-export const textDocx = (text: string) => docxOf(text.split('\n').filter((t) => t.trim()).map((t): Line => { const li = /^\s*[-•*–]\s+(.*)$/.exec(t); return li ? ['li', li[1]] : ['p', t]; }), '', 'Resume');
+export const textDocx = (text: string) => docxOf(text.split('\n').filter((t) => t.trim()).map((t): Line => { const li = /^\s*[-•*–]\s+(.*)$/.exec(t)?.[1]; return li === undefined ? ['p', t] : ['li', li]; }), '', 'Resume');
 export const letterDocx = (l: LetterParts) => docxOf(letterLines(l), l.name, 'Cover letter');
 
 function docxOf(all: Line[], name: string, what: string, tight: Tight = 0) {
@@ -123,16 +124,18 @@ function docxOf(all: Line[], name: string, what: string, tight: Tight = 0) {
 }
 
 const CRC = Uint32Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; return n; });
-const crc32 = (b: Uint8Array) => { let c = 0xffffffff; for (const v of b) c = CRC[(c ^ v) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+const crc32 = (b: Uint8Array) => { let c = 0xffffffff; for (const v of b) c = itemAt(CRC, (c ^ v) & 255) ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+/** A number and how many bytes it takes. */
+type Bytes = [size: 2 | 4, value: number];
 /** A zip of [name, text] files, stored as they are: a résumé is a few kilobytes. */
 function zip(files: [name: string, text: string][]) {
   const enc = new TextEncoder(), parts: Uint8Array[] = [], dir: Uint8Array[] = [];
   let at = 0;
-  const u = (list: number[][]) => { const b = new Uint8Array(list.reduce((a, [n]) => a + n, 0)), v = new DataView(b.buffer); let i = 0; for (const [n, val] of list) { if (n === 2) v.setUint16(i, val, true); else v.setUint32(i, val, true); i += n; } return b; };
+  const u = (list: Bytes[]) => { const b = new Uint8Array(list.reduce((a, [n]) => a + n, 0)), v = new DataView(b.buffer); let i = 0; for (const [n, val] of list) { if (n === 2) v.setUint16(i, val, true); else v.setUint32(i, val, true); i += n; } return b; };
   for (const [name, text] of files) {
     const n = enc.encode(name), d = enc.encode(text), crc = crc32(d);
     // Dated 1980-01-01, the earliest a zip can say: the file tells nobody when it was made.
-    const meta = [[2, 20], [2, 0x0800], [2, 0], [2, 0], [2, 0x21], [4, crc], [4, d.length], [4, d.length], [2, n.length], [2, 0]];
+    const meta: Bytes[] = [[2, 20], [2, 0x0800], [2, 0], [2, 0], [2, 0x21], [4, crc], [4, d.length], [4, d.length], [2, n.length], [2, 0]];
     parts.push(u([[4, 0x04034b50], ...meta]), n, d);
     dir.push(u([[4, 0x02014b50], [2, 20], ...meta, [2, 0], [2, 0], [2, 0], [4, 0], [4, at]]), n);
     at += 30 + n.length + d.length;

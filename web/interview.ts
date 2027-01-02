@@ -6,17 +6,22 @@
 //   kv 'interviewPrep' { <job key>: { at, resumeHash, resumeName, model, usd, prep } }   the newest 60
 
 import { h, usd, fmtDay } from './dom.ts';
+import { hold } from './modes.ts';
 import * as store from './store.ts';
 import { jobKey } from './tracker.ts';
 import { aiName, sentTo } from './llm/providers.ts';
 import { redact } from './redact.ts';
 import { localDay, shortHash } from './browser-safe.ts';
-import { toast } from './issue.ts';
+import { toast } from './toast.ts';
 import type { InterviewContext, InterviewPrep, PaidError } from './claude.ts';
 import type { Documents } from './documents.ts';
 import type { Kid } from './dom.ts';
 import type { Tracker } from './tracker.ts';
 import type { CompanyDetail, CompanyFacts, Doc, Fit, IsoTime, Job, PostingDetail } from './types.ts';
+
+declare module './store.ts' {
+  interface KvSchema { interviewPrep: Record<string, SavedPrep>; }
+}
 
 /** A prep as this browser keeps it. */
 export interface SavedPrep { at: IsoTime; resumeHash: string; resumeName: string; model: string; usd: number; prep: InterviewPrep }
@@ -123,42 +128,45 @@ export function createInterview(ctx: InterviewOptions) {
   async function price(s: PrepWork) {
     const doc = s.resumeId ? ctx.docs.get(s.resumeId) : null;
     s.doc = doc; s.hash = doc ? await textHash(doc.text) : '';
-    if (doc && s.posting.trim()) s.context = contextFor({ job: s.job, posting: s.posting, resume: doc.text, d: s.d, company: ctx.companyOf?.(s.job.company), fit: ctx.fitOf?.(s.job.id!), missing: doc.missing ?? [] });
+    if (doc && s.posting.trim()) s.context = contextFor({ job: s.job, posting: s.posting, resume: doc.text, d: s.d, company: ctx.companyOf?.(s.job.company), fit: s.job.id == null ? null : ctx.fitOf?.(s.job.id), missing: doc.missing ?? [] });
     else s.context = null;
     if (s.context && ctx.getKey()) { const ai = await import('./claude.ts').catch(() => null); s.est = ai?.priceKnown(ai.SONNET) ? ai.interviewCost(s.context) : null; }
   }
   async function run() {
     const s = S, key = ctx.getKey();
     if (!s?.context || !key || s.state === 'running') return;
-    const { context, hash, doc } = s;
-    Object.assign(s, { state: 'running', error: '', ctl: new AbortController() });
+    const { context, hash = '', doc } = s, ctl = new AbortController(), { signal } = ctl;
+    if (!doc) return; // what is sent was made from it
+    Object.assign(s, { state: 'running', error: '', ctl });
     busy.set(s.key, s);
+    const release = hold();
     render();
     const ai = await import('./claude.ts').catch(() => null);
     try {
       if (!ai) throw new Error('This part could not be loaded. Check your connection and try again.');
-      const r = await ai.interviewPrep(await ai.makeClient(key), context, { signal: s.ctl!.signal });
+      const r = await ai.interviewPrep(await ai.makeClient(key), context, { signal });
       ctx.addSpend(r.usd);
       for (const t of r.prep.talking_points) t.checked = inResume(t.resume_quote, context.resume);
-      s.had = { at: new Date().toISOString(), resumeHash: hash!, resumeName: doc!.name, model: r.model, usd: r.usd, prep: r.prep };
+      s.had = { at: new Date().toISOString(), resumeHash: hash, resumeName: doc.name, model: r.model, usd: r.usd, prep: r.prep };
       const all = { ...(await store.get('kv', STORE).catch(() => null)), [s.key]: s.had };
       await store.put('kv', STORE, Object.fromEntries(Object.entries(all).sort((a, b) => b[1].at.localeCompare(a[1].at)).slice(0, KEEP)));
       s.state = 'done';
     } catch (err) {
-      if ((err as PaidError | undefined)?.usd) ctx.addSpend((err as PaidError).usd!);
+      const spent = (err as PaidError | undefined)?.usd;
+      if (spent) ctx.addSpend(spent);
       s.state = s.had ? 'done' : 'ask';
-      if (!s.ctl!.signal.aborted) s.error = redact(ai ? (await ai.describeError(err)).text : (err as Error).message, [key]);
+      if (!signal.aborted) s.error = redact(ai ? (await ai.describeError(err)).text : (err as Error).message, [key]);
     }
-    busy.delete(s.key);
+    busy.delete(s.key); release();
     if (S === s) render();
-    else if (!s.ctl!.signal.aborted) toast(s.error ? `Interview prep for ${s.job.title} could not be made: ${s.error}` : `Interview prep for ${s.job.title} is ready: Applications → ✦ Interview prep.`, { ms: 8000 });
+    else if (!signal.aborted) toast(s.error ? `Interview prep for ${s.job.title} could not be made: ${s.error}` : `Interview prep for ${s.job.title} is ready: Applications → ✦ Interview prep.`, { ms: 8000 });
   }
 
   const part = (title: string, hint: string, rows: Kid[]) => (rows.length ? h('section', null, h('h3', { class: 'h' }, title), h('p', { class: 'mut hint' }, hint), h('ul', null, rows)) : null);
-  function result({ prep, at, resumeName, resumeHash, model, usd: paid }: SavedPrep) {
-    const md = () => toMarkdown(S!.job, prep, at);
+  function result({ job, hash }: PrepWork, { prep, at, resumeName, resumeHash, model, usd: paid }: SavedPrep) {
+    const md = () => toMarkdown(job, prep, at);
     return [
-      S!.hash && resumeHash !== S!.hash ? h('p', { class: 'cz-warn', role: 'note' }, `Made with ${resumeName}, which has changed since or is not the one chosen now.`) : null,
+      hash && resumeHash !== hash ? h('p', { class: 'cz-warn', role: 'note' }, `Made with ${resumeName}, which has changed since or is not the one chosen now.`) : null,
       part('What to say', 'What they ask for, and the line of your résumé to build on.', prep.talking_points.map((t) => h('li', null, h('strong', null, t.requirement), h('p', null, t.say),
         h('p', { class: 'mut' }, t.checked === false ? h('strong', { class: 'err' }, 'Not in your résumé word for word, so check it: ') : 'Your résumé: ', `“${t.resume_quote}”`)))),
       part('What they may probe', 'Things the posting asks for that your résumé does not show.', prep.gap_probes.map((g) => h('li', null, h('strong', null, g.question), h('p', null, g.answer)))),
@@ -166,32 +174,33 @@ export function createInterview(ctx: InterviewOptions) {
       part('What to review', 'Most likely first.', prep.technical_focus.map((t) => h('li', null, h('strong', null, t.topic), h('p', null, t.why)))),
       h('div', { class: 'row' },
         button('Copy', async () => { try { await navigator.clipboard.writeText(md()); toast('Copied.'); } catch { toast('Your browser did not allow copying. Use Download.'); } }),
-        button('Download', () => { const a = h('a', { href: URL.createObjectURL(new Blob([md()], { type: 'text/markdown' })), download: `Interview prep - ${`${S!.job.companyName ?? ''} ${S!.job.title ?? ''}`.trim().replace(/[^\p{L}\p{N} .-]+/gu, ' ').slice(0, 80)}.md` }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10_000); }),
+        button('Download', () => { const a = h('a', { href: URL.createObjectURL(new Blob([md()], { type: 'text/markdown' })), download: `Interview prep - ${`${job.companyName ?? ''} ${job.title ?? ''}`.trim().replace(/[^\p{L}\p{N} .-]+/gu, ' ').slice(0, 80)}.md` }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10_000); }),
         h('span', { class: 'mut hint' }, `Made ${fmtDay(at)} by ${model} · ${usd(paid)}. Kept in this browser only.`)),
     ];
   }
-  function form(again: boolean) {
+  function form(s: PrepWork, again: boolean) {
     const key = ctx.getKey(), docs = ctx.docs.list('resume').filter((d) => d.text);
-    const post = h('textarea', { class: 'inp', id: 'iv-post', rows: '6', placeholder: 'Paste the job description here', onchange: async () => { S!.posting = post.value; await price(S!); render(); } });
-    post.value = S!.posting;
+    const post = h('textarea', { class: 'inp', id: 'iv-post', rows: '6', placeholder: 'Paste the job description here', onchange: async () => { s.posting = post.value; await price(s); render(); } });
+    post.value = s.posting;
     const go = button(again ? 'Make a new one' : 'Prepare me', run, again ? 'sg' : 'sg on');
-    go.disabled = !key || !S!.context;
+    go.disabled = !key || !s.context;
     return [
       key ? null : h('div', { class: 'cz-need' }, h('p', null, h('strong', null, 'It needs your own AI key. '), 'The key stays in this browser.'), button('Add your AI key', () => { close(); ctx.openKey(); })),
-      docs.length ? h('label', { class: 'fld', for: 'iv-res' }, h('span', { class: 'lbl' }, 'The résumé they have'), h('select', { class: 'inp', id: 'iv-res', onchange: async (e: Event & { target: HTMLSelectElement }) => { S!.resumeId = e.target.value; await price(S!); render(); } }, docs.map((d) => h('option', { value: d.id, selected: d.id === S!.resumeId }, d.name))))
+      docs.length ? h('label', { class: 'fld', for: 'iv-res' }, h('span', { class: 'lbl' }, 'The résumé they have'), h('select', { class: 'inp', id: 'iv-res', onchange: async (e: Event & { target: HTMLSelectElement }) => { s.resumeId = e.target.value; await price(s); render(); } }, docs.map((d) => h('option', { value: d.id, selected: d.id === s.resumeId }, d.name))))
         : h('div', { class: 'cz-need' }, h('p', null, h('strong', null, 'It needs a résumé of yours. '), 'Add the one you sent.'), button('Open 📄 Résumés & letters', () => { close(); ctx.docs.open(); })),
       again ? null : h('label', { class: 'fld', for: 'iv-post' }, h('span', { class: 'lbl' }, 'The job description'), post),
-      h('div', { class: 'row' }, go, key && S!.context ? h('span', { class: 'mut hint' }, `${S!.est == null ? 'The cost is not known: Borderless has no price for this model' : `About ${usd(S!.est)}`}. Sends that résumé, the posting and what Borderless knows about the company to ${sentTo()}, not to Borderless.`) : null),
+      h('div', { class: 'row' }, go, key && s.context ? h('span', { class: 'mut hint' }, `${s.est == null ? 'The cost is not known: Borderless has no price for this model' : `About ${usd(s.est)}`}. Sends that résumé, the posting and what Borderless knows about the company to ${sentTo()}, not to Borderless.`) : null),
     ];
   }
   function render() {
-    if (!S) return;
-    const body = S.state === 'loading' ? h('p', { class: 'mut', role: 'status' }, 'Loading…')
-      : S.state === 'running' ? h('div', { class: 'cz-run' }, h('span', { class: 'cz-spin', 'aria-hidden': 'true' }), h('div', null, h('p', { role: 'status' }, h('strong', null, `${aiName()} is reading the posting beside your résumé…`)), button('Stop', () => S!.ctl!.abort())))
-        : S.state === 'done' ? [result(S.had!), h('details', null, h('summary', null, 'Make it again'), form(true))]
-          : [h('p', null, 'What to say, what they may probe, what to ask and what to review, from this posting and the résumé you sent. Every point names the line of your résumé it rests on.'), form(false)];
+    const s = S;
+    if (!s) return;
+    const body = s.state === 'loading' ? h('p', { class: 'mut', role: 'status' }, 'Loading…')
+      : s.state === 'running' ? h('div', { class: 'cz-run' }, h('span', { class: 'cz-spin', 'aria-hidden': 'true' }), h('div', null, h('p', { role: 'status' }, h('strong', null, `${aiName()} is reading the posting beside your résumé…`)), button('Stop', () => s.ctl?.abort())))
+        : s.state === 'done' && s.had ? [result(s, s.had), h('details', null, h('summary', null, 'Make it again'), form(s, true))]
+          : [h('p', null, 'What to say, what they may probe, what to ask and what to review, from this posting and the résumé you sent. Every point names the line of your résumé it rests on.'), form(s, false)];
     dialog.replaceChildren(h('div', { class: 'shead' }, h('h2', { class: 'h' }, 'Interview prep'), button('Close', close, 'jb')),
-      h('div', { class: 'sform cz iv' }, h('p', { class: 'cz-for' }, h('strong', null, S.job.title ?? 'This role'), S.job.companyName ? ` · ${S.job.companyName}` : ''), S.error ? h('p', { class: 'err', role: 'alert' }, S.error) : null, body));
+      h('div', { class: 'sform cz iv' }, h('p', { class: 'cz-for' }, h('strong', null, s.job.title ?? 'This role'), s.job.companyName ? ` · ${s.job.companyName}` : ''), s.error ? h('p', { class: 'err', role: 'alert' }, s.error) : null, body));
   }
   return { dialog, open };
 }

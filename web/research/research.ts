@@ -20,11 +20,14 @@
 //      which provider found an employer are not sent.
 
 import { h, usd, fmtDay, num } from '../dom.ts';
+import { confirmAction } from '../ask.ts';
+import { hold } from '../modes.ts';
 import * as store from '../store.ts';
 import { keep } from '../keeper.ts';
 import * as vault from '../vault.ts';
 import { canSeal, device, newId, tab } from '../browser-safe.ts';
-import { makeClient, describeError, HAIKU, SONNET, OPUS, cost, jsonOut } from '../claude.ts';
+import { makeClient, describeError, jsonOut } from '../claude.ts';
+import { HAIKU, SONNET, OPUS, cost } from '../llm/price.ts';
 import { jobFacts } from '../facts.ts';
 import { located, reachKind } from '../filters.ts';
 import { CATEGORIES } from '../categories.ts';
@@ -37,14 +40,25 @@ import { nextRun } from './budget.ts';
 import { compatTable, compatChecks } from './compat.ts';
 import { progressList, howItWorks } from './progress.ts';
 import { localApi } from './local.ts';
+import { sure } from '../sure.ts';
 import type Anthropic from '@anthropic-ai/sdk';
 import type { NewJobs, NewRole } from '../newjobs.ts';
 import type { KvSchema } from '../store.ts';
-import type { Day, IsoTime, JobFacts, PlacedJob, SomeProfile, StatusError } from '../types.ts';
+import type { Day, IsoTime, JobFacts, PlacedJob, Sealed, SomeProfile, StatusError } from '../types.ts';
 import type { Contribution, Drops, ResultRow, SearchMode, Verdict } from './evaluate.ts';
 import type { Catalogue, ClosedProvider, Provider, ProviderList, ProviderPatch, ProviderTool, ResearchApi, ResearchRun, RunOutcome, RunTicket, RunTickets } from './local.ts';
 import type { ProviderStep } from './progress.ts';
 import type { OverrideAsk } from './research-panels.ts';
+
+declare module '../store.ts' {
+  interface KvSchema {
+    research: Partial<Omit<ResearchSettings, 'modes'>> & { modes?: Partial<ResearchSettings['modes']> };
+    researchSeen: [key: string, at: number][];
+    researchTokens: Record<string, Sealed>;
+    hiringcafe: LegacySettings;
+    hiringcafeSeen: string[];
+  }
+}
 
 /** One posting as Claude returns it (SCHEMA). */
 export interface FoundPosting {
@@ -199,13 +213,14 @@ export async function searchProvider(client: Anthropic, ticket: Pick<RunTicket, 
   let url = ticket.url;
   const server: Anthropic.Beta.Messages.BetaRequestMCPServerURLDefinition = { type: 'url', url, name: 'jobs' };
   if (token) {
-    if (QUERY_KEY[ticket.id]) { const u = new URL(url); u.searchParams.set(QUERY_KEY[ticket.id], token); server.url = u.href; }
+    const inUrl = QUERY_KEY[ticket.id];
+    if (inUrl) { const u = new URL(url); u.searchParams.set(inUrl, token); server.url = u.href; }
     else server.authorization_token = token;
   }
   const params: SearchParams = {
     model,
     max_tokens: 16000,
-    betas: [MCP_BETA],
+    betas: model === HAIKU ? [MCP_BETA] : [MCP_BETA, FALLBACK_BETA],
     mcp_servers: [server],
     // Allowlist: every tool off, then only the ones the server ticket allows.
     tools: [{ type: 'mcp_toolset', mcp_server_name: 'jobs', default_config: { enabled: false }, configs: Object.fromEntries(ticket.tools.map((n) => [n, { enabled: true }])) }],
@@ -214,7 +229,7 @@ export async function searchProvider(client: Anthropic, ticket: Pick<RunTicket, 
     messages: [{ role: 'user', content: JSON.stringify({ searches, seeker_country: livesIn || 'not given', posted_within_days: 3 }) }],
   };
   // Sonnet and Opus can decline a request; let the API retry it on a fallback model.
-  if (model !== HAIKU) { params.betas!.push(FALLBACK_BETA); params.fallbacks = 'default'; }
+  if (model !== HAIKU) params.fallbacks = 'default';
   let spent = 0, res: Anthropic.Beta.Messages.BetaMessage | null = null;
   const usage = { input: 0, output: 0, cache: 0 };
   try {
@@ -228,8 +243,8 @@ export async function searchProvider(client: Anthropic, ticket: Pick<RunTicket, 
       if (res.stop_reason !== 'pause_turn') break;
       params.messages = [...params.messages, { role: 'assistant', content: res.content }];
     }
-    const out = jsonOut<{ jobs?: FoundPosting[] }>(res!, spent);
-    return { jobs: Array.isArray(out.jobs) ? out.jobs : [], usd: spent, usage, model: res!.model };
+    const last = sure(res, 'the answer to this search'), out = jsonOut<{ jobs?: FoundPosting[] }>(last, spent);
+    return { jobs: Array.isArray(out.jobs) ? out.jobs : [], usd: spent, usage, model: last.model };
   } catch (err) {
     // Turns that finished before the failure were billed: the error carries them, once.
     if (err && typeof err === 'object') Object.assign(err, { usd: spent, usage, model: (res as Anthropic.Beta.Messages.BetaMessage | null)?.model ?? null });
@@ -305,7 +320,8 @@ export function holdLock(now = Date.now()): string | null {
   return mark;
 }
 export const releaseLock = (mark: string | null): void => { if (mark && device.get(LOCK) === mark) device.del(LOCK); };
-const EVERY: Record<string, number> = { '1h': 3600e3, '6h': 6 * 3600e3, '24h': 24 * 3600e3 };
+const EVERY: Record<Every, number> = { '1h': 3600e3, '6h': 6 * 3600e3, '24h': 24 * 3600e3 };
+const isEvery = (v: unknown): v is Every => typeof v === 'string' && Object.hasOwn(EVERY, v);
 const DEFAULTS: ResearchSettings = { on: false, every: '6h', dailyCap: 0.25, model: HAIKU, modes: { worldwide: true, us: false, unverified: false }, addCompanies: true, last: null, lastResult: null, spent: {} };
 /** The settings as they are used, from what is stored: days of spending older than 30 days go. */
 function readSettings(x: Kept<'research'>): ResearchSettings {
@@ -337,7 +353,7 @@ export function defaultSearches(profile: Pick<SomeProfile, 'categories' | 'stack
  */
 export async function migrateLegacy(st: ResearchState, { old, oldSeen, saved, providers, update, put, del, now = Date.now() }: MigrateOptions): Promise<void> {
   if (!saved) {
-    st.R = { ...st.R, on: !!old.on, every: EVERY[old.every!] ? old.every as Every : st.R.every, dailyCap: Number(old.dailyCap) > 0 ? Number(old.dailyCap) : st.R.dailyCap,
+    st.R = { ...st.R, on: !!old.on, every: isEvery(old.every) ? old.every : st.R.every, dailyCap: Number(old.dailyCap) > 0 ? Number(old.dailyCap) : st.R.dailyCap,
       spent: { ...(old.spent ?? {}), ...st.R.spent }, last: st.R.last ?? (typeof old.last === 'string' ? old.last : null) };
   }
   if (Array.isArray(oldSeen)) {
@@ -456,6 +472,7 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
     if (pre && pl.run.length) { ask = { only, high: pl.high, low: pl.low, spent: base, reason: base >= R.dailyCap ? pre.reason : `This run could pass your daily limit of ${usd(R.dailyCap)}` }; preview = false; note = ''; releaseLock(lock); render(); return; }
     ask = null;
     running = true; cancel = false; note = 'Getting run tickets…'; render(); button.classList.add('busy');
+    const letGo = hold();
     const totals: RunTotals = { found: 0, kept: 0, fresh: 0, usd: 0, drops: {}, providers: [], errors: [] };
     const pending = new Map<string, RunTicket>(); // runId → ticket not yet started: given back if the run ends early
     const startKeys = new Map(providers.map((p) => [p.id, sealedAs(p.id)])), startTab = new Map(providers.map((p) => [p.id, tab.get(tokenSlot(p.id))]));
@@ -569,7 +586,7 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
           // New employers wait, private, in Admin → Review until the owner approves them (#144).
           totals.companiesQueued = (d.queued ?? []).map((a) => a.name);
           totals.companiesAdded = (d.added ?? []).map((a) => a.name);
-          if (totals.companiesAdded.length) onCompanies(d.added!);
+          if (totals.companiesAdded.length) onCompanies(d.added ?? []);
         } catch (err) { totals.errors.push(`Adding companies: ${(err as Error).message}`); }
       }
       const last = new Date().toISOString();
@@ -581,7 +598,7 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
       // Tickets never started go back, so their slots stay free for a real attempt (#164).
       await Promise.all([...pending.values()].map((t) => release(t, stopped ? 'signed out' : cancel ? 'stopped' : 'run ended early')));
       for (const x of progress) if (x.state === 'waiting' || x.state === 'searching') Object.assign(x, { state: 'skipped', note: 'not contacted' });
-      running = false; cancel = false; releaseLock(lock); button.classList.remove('busy');
+      running = false; cancel = false; releaseLock(lock); letGo(); button.classList.remove('busy');
       await Promise.all([loadProviders(), loadRuns()]); render();
     }
   }
@@ -596,7 +613,7 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
   }
 
   /** Sign-out: no more runs from this tab; a search under way is abandoned. */
-  function stop() { stopped = true; channel?.close(); ctl?.abort(); clearInterval(timer!); clearTimeout(kick!); kick = null; }
+  function stop() { stopped = true; channel?.close(); ctl?.abort(); clearInterval(timer ?? undefined); clearTimeout(kick ?? undefined); kick = null; }
   function due() {
     if (!R.on || !getKey() || stopped) return false;
     return !R.last || Date.now() - Date.parse(R.last) >= EVERY[R.every];
@@ -605,7 +622,7 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
   // a manual run may have just finished, or the tab may be in the background.
   const autoRun = () => { if (document.visibilityState === 'visible' && due()) run(); };
   function schedule() {
-    clearInterval(timer!); clearTimeout(kick!); kick = null;
+    clearInterval(timer ?? undefined); clearTimeout(kick ?? undefined); kick = null;
     if (stopped) return;
     timer = setInterval(autoRun, 60_000);
     if (due()) kick = setTimeout(() => { kick = null; autoRun(); }, 8000);
@@ -673,7 +690,7 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
     const terms = h('textarea', { class: 'inp', rows: '3', 'aria-label': 'Searches, one per line', value: p.searchTerms.join('\n'), placeholder: defaultSearches(profile()).join('\n') });
     const tokenIn = h('input', { class: 'inp', type: 'password', autocomplete: 'off', placeholder: tokens[p.id] ? 'saved (encrypted) · paste to replace' : hasToken(p.id) ? 'kept for this tab · paste to replace' : QUERY_KEY[p.id] ? 'optional key' : 'token' });
     // A visitor picks among the reviewed tools; the owner's list comes from the last check.
-    const tools: ProviderTool[] | null = visitor ? p.reviewedTools!.map((name) => ({ name, readOnly: true })) : p.tools;
+    const tools: ProviderTool[] | null = visitor ? p.reviewedTools?.map((name) => ({ name, readOnly: true })) ?? null : p.tools;
     const allowed = new Set(p.allowedTools);
     const reviewed = p.reviewedTools ? new Set(p.reviewedTools) : null;
     const toolRows = tools
@@ -708,7 +725,7 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
       visitor ? null : h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: p.readOnlyOnly, onchange: (e: ChangeOf<HTMLInputElement>) => update(p.id, { readOnlyOnly: e.target.checked }) }), ' Read-only tools only'),
       h('p', { class: 'mut hint' }, 'Tools that can apply, save, change a profile or spend money are never allowed, whatever this says.', p.reviewedTools ? ' For this provider only its reviewed job-search tools can be turned on.' : ''),
       h('div', { class: 'tools' }, toolRows),
-      p.preset ? null : h('button', { class: 'sg reset-btn', type: 'button', onclick: () => { if (confirm(`Remove ${p.name}? Its settings and run history go.`)) { detail = null; delete tokens[p.id]; tab.del(tokenSlot(p.id)); saveToken(p.id); act(() => api('POST', `/api/research/providers/${p.id}/remove`, {}), 'Removed.'); } } }, 'Remove this server'));
+      p.preset ? null : h('button', { class: 'sg reset-btn', type: 'button', onclick: async () => { if (await confirmAction(`Remove ${p.name}?`, { detail: 'Its settings and run history go.', yes: 'Remove', danger: true })) { detail = null; delete tokens[p.id]; tab.del(tokenSlot(p.id)); saveToken(p.id); act(() => api('POST', `/api/research/providers/${p.id}/remove`, {}), 'Removed.'); } } }, 'Remove this server'));
   }
 
   function addForm() {
@@ -758,11 +775,11 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
           budgetLine(R.dailyCap, spentToday(R.spent[today()], providers)),
           h('p', { class: 'mut' }, R.last ? `Last run ${fmtDay(R.last.slice(0, 10))} ${R.last.slice(11, 16)} UTC` : 'Not run yet.',
             lr ? ` · ${lr.found} found, ${lr.kept} kept, ${lr.fresh} new` : '')),
-        ask ? overrideBox(ask, R.dailyCap, { onRun: () => { const o = ask!.only; ask = null; run({ manual: true, only: o, override: true }); }, onCancel: () => { ask = null; note = 'Not run.'; render(); } }) : null,
+        ask ? overrideBox(ask, R.dailyCap, { onRun: () => { if (!ask) return; const o = ask.only; ask = null; run({ manual: true, only: o, override: true }); }, onCancel: () => { ask = null; note = 'Not run.'; render(); } }) : null,
         preview && !running ? previewSection({
           pl: plan(providers, { model: R.model, hasToken }), model: R.model, modelName: MODELS.find(([m]) => m === R.model)?.[1].split(':')[0],
           base: spentToday(R.spent[today()], providers), cap: R.dailyCap, next: nextRun(R, EVERY[R.every]),
-          searchesFor: (p) => (p.searchTerms.length ? p.searchTerms : defaultSearches(profile())), livesIn: seekerCountry(profile()),
+          searchesFor: (p) => (p.searchTerms.length ? p.searchTerms : defaultSearches(profile())), livesIn: seekerCountry(profile()), visitor,
           onRun: () => { preview = false; run({ manual: true }); }, onClose: () => { preview = false; render(); },
         }) : null,
         h('section', null,

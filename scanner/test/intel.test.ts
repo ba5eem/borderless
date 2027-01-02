@@ -8,7 +8,7 @@ import pg from 'pg';
 import { connect, migrate, tx } from '../src/db.ts';
 import { syncCatalog } from '../src/sync.ts';
 import { applyBoardScan, recordRead } from '../src/scan.ts';
-import { pulseCache, companyDetail } from '../src/api.ts';
+import { pulseCache, companyDetail, newPostings } from '../src/api.ts';
 import { companyHistory, monthCounts, dayStates } from '../src/intel.ts';
 import type { BoardPosting, Pool } from '../src/types.ts';
 import type { CompanyDetail, CompanyHistory, PulseCompany } from '../../web/types.ts';
@@ -17,7 +17,7 @@ import { skillsIn, titleKey } from '../../web/skillwords.ts';
 import { aggregate, MIN_SAMPLE } from '../../web/skills.ts';
 import { changesFor, unread, policySnap } from '../../web/watchlist.ts';
 import { consistency, monthText } from '../../web/trends.ts';
-import { linkIds, shareUrl } from '../../web/compare.ts';
+import { linkIds, shareUrl } from '../../web/compare-pick.ts';
 
 // ---------- evidence and reach (#143) ----------
 const worldwide = { id: 'acme', status: 'source_verified_worldwide', conf: 'low', updated: '2022-10-10', ev: 'https://example.test/acme', src: 'Remote In Tech', quote: 'Worldwide', flags: [] };
@@ -198,4 +198,23 @@ test('reopenings and several scans a day reconcile across Pulse, detail and hist
   assert.ok(hist!.roles.find((r) => r.title === 'Engineer d')!.skills.some(([k]) => k === 'go'));
   // Every source, the date of each, and the one Pulse shows marked.
   assert.deepEqual(detail!.company.evidence.map((e) => [e.source, e.main]), [['One', true], ['Two', false]]);
+});
+
+test('an office role counts in no history, no reach and no new jobs, as on Pulse and the company page (#533)', { skip }, async () => {
+  const d = job('d', { location: 'Remote, Germany', description: 'You must be located in Germany. Services in Go.' }), all = [job('a'), job('b'), job('c'), d];
+  const numbers = async () => {
+    const pulse = JSON.parse((await pulseCache()(db)).body).companies.find((c: any) => c.id === 'acme'), h = (await companyHistory(db, 'acme', { days: 90 }))!;
+    return { new30: pulse.new30, closed30: pulse.closed30, open: pulse.open, reach: pulse.reach, last30: h.last30, month: h.monthly.at(-1)!.byCat, roles: h.roles.map((r) => r.title).sort() };
+  };
+  const before = await numbers(), mark = (await newPostings(db)).latest;
+  await scan('2026-11-05', [...all, job('office', { workplace: 'onsite' }), job('hybrid', { workplace: 'hybrid' }), job('place', { workplace: null, location: 'Hybrid - London' })]);
+  const fresh = await newPostings(db, { since: mark });
+  assert.ok(fresh.latest > mark, 'something happened');
+  assert.deepEqual([fresh.total, fresh.postings, fresh.through], [0, [], fresh.latest], 'so the New jobs button stays quiet, and its mark moves on');
+  assert.deepEqual(await numbers(), before);
+  await scan('2026-11-05', all); // and when they close
+  const now = await numbers();
+  assert.deepEqual(now, before);
+  assert.deepEqual([now.last30!.opened, now.last30!.closed], [now.new30, now.closed30]);
+  assert.equal(now.reach.office, 0);
 });

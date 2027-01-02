@@ -4,17 +4,16 @@
 // roles this employer took down had been open. With your own key, an AI plans one from the posting.
 
 import { h, fmtDay, usd as money } from './dom.ts';
-import { CATEGORIES } from './categories.ts';
+import { CAT_LABEL } from './constants.ts';
 import { skillsIn, SKILLS, SKILL_BY_KEY } from './skillwords.ts';
 import { projectText } from './prepare.ts';
 import { aiName, sentTo } from './llm/providers.ts';
 import { redact } from './redact.ts';
-import { toast } from './issue.ts';
+import { toast } from './toast.ts';
 import type { PaidError, ProjectAsk, ProjectPlan } from './claude.ts';
 import type { PrepCompany } from './prepare.ts';
 import type { CompanyDetail, Day, DetailPosting, PostingDetail, Profile, SomeProfile } from './types.ts';
 
-const CAT_LABEL: Record<string, string> = Object.fromEntries(CATEGORIES.map((c) => [c.key, c.label]));
 const daysBetween = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000);
 const s = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
@@ -25,7 +24,8 @@ const USUAL = 14, SHORTEST = 3;
 /** How long the roles this employer took down in the last 30 days had been open: the middle one, or null for too few. Pure. */
 export function openFor(closed: Pick<DetailPosting, 'posted' | 'firstSeen' | 'closedOn'>[]): { days: number; of: number } | null {
   const all = closed.flatMap((j) => { const from = j.posted ?? j.firstSeen; return from && j.closedOn ? [daysBetween(from, j.closedOn)] : []; }).filter((n) => n >= 0).sort((a, b) => a - b);
-  return all.length < MIN_CLOSED ? null : { days: all[Math.floor((all.length - 1) / 2)], of: all.length };
+  const days = all[Math.floor((all.length - 1) / 2)];
+  return all.length < MIN_CLOSED || days === undefined ? null : { days, of: all.length };
 }
 
 export interface ProjectBrief {
@@ -50,8 +50,8 @@ export function projectBrief(c: PrepCompany, d: CompanyDetail | null | undefined
   const wanted = profile?.categories ?? [], cats = role?.cats ?? Object.keys(c.cats ?? {});
   const cat = cats.find((k) => wanted.includes(k)) ?? cats[0] ?? wanted[0] ?? null;
   // Tools the role names come first, then the ones you share with the employer's stack.
-  const label = (k: string) => SKILL_BY_KEY.get(k)!, mine = new Set((profile?.stack ?? []).map((x) => x.toLowerCase()));
-  const named = skillsIn(role?.title).map(([k]) => label(k)).filter((x) => x.kind === 'tool').map((x) => x.label);
+  const mine = new Set((profile?.stack ?? []).map((x) => x.toLowerCase()));
+  const named = skillsIn(role?.title).flatMap(([k]) => { const x = SKILL_BY_KEY.get(k); return x?.kind === 'tool' ? [x.label] : []; });
   const shared = (c.tech ?? []).filter((t) => mine.has(t.toLowerCase())), rest = c.tech ?? [];
   const isTool = (t: string) => rest.includes(t) || SKILLS.some(([, l, kind]) => l === t && kind === 'tool');
   const tools = [...new Map([...named, ...shared, ...(named.length || shared.length ? [] : rest.slice(0, 1))].filter(isTool).map((t) => [t.toLowerCase(), t])).values()].slice(0, 2);
@@ -61,7 +61,7 @@ export function projectBrief(c: PrepCompany, d: CompanyDetail | null | undefined
   const days = left === null ? USUAL : Math.min(USUAL, Math.max(SHORTEST, left));
   const posted = role ? `${role.posted ? 'Posted' : 'First seen'} ${since === 0 ? 'today' : `${s(since, 'day')} ago`}. ` : 'No role is open now, so there is time. ';
   const timing = posted + (usual
-    ? `The ${usual.of} roles they took down in the last 30 days had been open about ${s(usual.days, 'day')}, ${!role ? 'so start before one appears.' : left! >= SHORTEST ? `so plan for ${days}.` : 'so this one may close any day: apply now, and build a small version in the days after.'}`
+    ? `The ${usual.of} roles they took down in the last 30 days had been open about ${s(usual.days, 'day')}, ${!role ? 'so start before one appears.' : usual.days - since >= SHORTEST ? `so plan for ${days}.` : 'so this one may close any day: apply now, and build a small version in the days after.'}`
     : `Too few of their roles closed lately to say how long this one stays open. ${s(days, 'day')} is a guess: if it is the job you want, apply first and send the project after.`);
   const core = Math.max(1, Math.round(days * 0.2)), build = Math.max(core + 1, Math.round(days * 0.7));
   const span = (a: number, b: number) => (a >= b ? `Day ${b}` : `Days ${a}–${b}`);
@@ -91,10 +91,10 @@ export function projectBlock(c: PrepCompany, d: CompanyDetail | null | undefined
     h('p', { class: 'mut note' }, `Written by ${aiName()} from the posting, this company’s stack and news titles, and your profile · ${money(p.usd)}. Check any fact about the company before you build on it.`));
   const have = plans.get(key);
   if (have) show(have);
-  const btn = getKey() && profile ? h('button', { class: 'sg sm', type: 'button', title: `Sends the posting, this company’s stack and news titles and your profile to ${sentTo()}, with your own key (about $0.02)`, onclick: async () => {
-    const apiKey = getKey(); // read once: it can go while the answer is on its way (#315)
+  const btn = getKey() && profile ? h('button', { class: 'sg sm', type: 'button', title: `Sends the posting, this company’s stack and news titles and your profile to ${sentTo()}, with your own key (about $0.02)`, onclick: async (e: Event & { currentTarget: HTMLButtonElement }) => {
+    const it = e.currentTarget, apiKey = getKey(); // read once: it can go while the answer is on its way (#315)
     if (!apiKey) { out.replaceChildren(h('p', { class: 'mut' }, 'Add your AI key first: ☰ More → ✦ AI.')); return; }
-    btn!.disabled = true; out.replaceChildren(h('p', { class: 'mut' }, 'Reading the posting and planning…'));
+    it.disabled = true; out.replaceChildren(h('p', { class: 'mut' }, 'Reading the posting and planning…'));
     const claude = await import('./claude.ts');
     try {
       let posting = '';
@@ -103,7 +103,7 @@ export function projectBlock(c: PrepCompany, d: CompanyDetail | null | undefined
       const p = await claude.suggestProject(await claude.makeClient(apiKey), profile, ask);
       addSpend(p.usd);
       plans.set(key, p); show(p);
-    } catch (err) { if ((err as PaidError | undefined)?.usd) addSpend((err as PaidError).usd!); out.replaceChildren(h('p', { class: 'mut' }, redact((await claude.describeError(err)).text, [apiKey]))); } finally { btn!.disabled = false; }
+    } catch (err) { const usd = (err as PaidError | undefined)?.usd; if (usd) addSpend(usd); out.replaceChildren(h('p', { class: 'mut' }, redact((await claude.describeError(err)).text, [apiKey]))); } finally { it.disabled = false; }
   } }, `✦ Plan one with ${aiName()}`) : null;
   const kind = b.role?.cats?.map((k) => CAT_LABEL[k]).filter(Boolean)[0];
   return h('div', { class: 'pj' },

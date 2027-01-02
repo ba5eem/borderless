@@ -1,4 +1,5 @@
 {
+  // No "dom": what the server uses of web/ must also run without a browser.
   "extends": "./tsconfig.base.json",
   "compilerOptions": { "lib": ["esnext"], "types": ["node"] },
   "include": ["scanner/src"]

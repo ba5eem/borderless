@@ -1,0 +1,380 @@
+// The owner: reports and new issues with pictures (GitHub is a stand-in), Admin, and pages that are not out of
+// date.
+
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { openApp, loadPlaywright, RETURNING } from '../harness.ts';
+import { fx, app, signedIn, clean, shots, journey, until, more, pick, aside } from '../journey.ts';
+import type { Box, Locator } from '../harness.ts';
+
+// Chrome writes this when a page that has switched the camera off asks to share its tab. Sharing works all the same.
+const NO_CAMERA = { errors: [/camera is not allowed in this document/] };
+
+journey('reporting: a visitor sees no Report button (#199)', async () => {
+  const { page, problems } = await app({ kv: RETURNING });
+  await pick(page, 'Globex Anywhere');
+  const row = aside(page).locator('.job').first();
+  await row.getByRole('button', { name: 'Mark applied' }).waitFor();
+  assert.equal(await row.getByRole('button', { name: '⚑ Report' }).count(), 0);
+  clean(problems, { errors: [/status of 401/] });
+});
+
+journey('reporting: the signed-in owner files an issue through the server (GitHub stubbed)', async () => {
+  const { page, problems } = await app({ kv: RETURNING, cookie: await fx.ownerCookie() });
+  await pick(page, 'Globex Anywhere');
+  const row = aside(page).locator('.job').first();
+  const title = await row.locator('.jt a').innerText();
+  await row.getByRole('button', { name: '⚑ Report' }).click();
+  const d = page.getByRole('dialog', { name: 'Report a listing' });
+  await d.getByText('Closed or dead link').click();
+  await d.locator('textarea').fill('The link 404s');
+  await d.getByRole('button', { name: 'Send report' }).click();
+  await d.getByRole('link', { name: /^Issue #1000/ }).waitFor();
+  assert.equal(fx.filed.length, 1);
+  assert.match(fx.filed[0].title, new RegExp(title));
+  assert.ok(fx.filed[0].labels.includes('listing:closed'));
+  assert.match(fx.filed[0].body, /The link 404s/);
+  clean(problems);
+});
+
+journey('new issue: the shortcut opens it, a pick on the page goes with it, Ctrl+Enter files it (#213, #214, #215)', async () => {
+  const { page, problems } = await app({ kv: RETURNING, cookie: await fx.ownerCookie() });
+  await page.locator('tbody th button.rn').first().waitFor();
+  assert.equal(await page.locator('.nav .issue-btn').count(), 0, 'no New issue button in the bar');
+  await signedIn(page);
+  await page.keyboard.press('Alt+Shift+KeyI');
+  const d = page.getByRole('dialog', { name: 'New issue' });
+  await d.locator('#is-title').fill('Charts button does nothing');
+  await d.locator('#is-body').fill('Steps in the picked part');
+  await d.getByLabel('Kind').selectOption('enhancement');
+  await d.getByRole('button', { name: 'Small issue' }).click();
+  await d.getByRole('button', { name: 'Mockup' }).click();
+  await d.getByRole('button', { name: 'Mockup' }).click(); // and off again
+  await d.getByRole('textbox', { name: 'A tag of your own' }).fill('Phone layout');
+  await d.getByRole('textbox', { name: 'A tag of your own' }).press('Enter');
+  assert.equal(await d.getByRole('button', { name: 'phone layout' }).getAttribute('aria-pressed'), 'true');
+  await d.getByRole('textbox', { name: 'A tag of your own' }).fill('not added yet');
+  if (shots) await page.screenshot({ path: path.join(shots, 'issue-tags.png') });
+  await d.getByRole('button', { name: '◎ Pick on the page' }).click();
+  await page.getByRole('toolbar', { name: 'Pick parts of the page' }).waitFor();
+  const target = page.locator('tbody th button.rn', { hasText: 'Northwind Remote' });
+  const box = await target.boundingBox() as Box;
+  const before = await page.locator('aside h2').first().innerText();
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  assert.equal(await page.locator('aside h2').first().innerText(), before, 'picking did not click the row');
+  await page.getByRole('toolbar', { name: 'Pick parts of the page' }).getByRole('button', { name: 'Done' }).click();
+  await d.getByText('1 picked').waitFor();
+  await d.getByRole('textbox', { name: 'Note for pick 1' }).fill('this one');
+  const n = fx.filed.length;
+  await d.locator('#is-body').press('Control+Enter');
+  await page.locator('.toast', { hasText: /Filed as #/ }).waitFor();
+  assert.equal(await d.isVisible(), false, 'the popup closed');
+  const issue = fx.filed[n];
+  assert.match(issue.body, /Selected on the page/);
+  assert.match(issue.body, /Northwind Remote/);
+  assert.match(issue.body, /Note: this one/);
+  assert.deepEqual(issue.labels, ['from-app', 'feedback', 'feedback:enhancement', 'small issue', 'tag:phone layout', 'tag:not added yet']);
+  clean(problems, NO_CAMERA);
+});
+
+journey('new issue: a pick brings a picture of what was picked, and the issue shows it without asking anything (#287, #292)', async () => {
+  {
+    const { page, problems } = await app({ kv: RETURNING, cookie: await fx.ownerCookie() });
+    await page.evaluate(() => { navigator.mediaDevices.getDisplayMedia = () => { throw new Error('asked to share the tab'); }; });
+    await page.locator('tbody th button.rn').first().waitFor();
+    await signedIn(page);
+    await page.keyboard.press('Alt+Shift+KeyI');
+    const d = page.getByRole('dialog', { name: 'New issue' });
+    await d.locator('#is-title').fill('This row looks wrong');
+    await page.keyboard.press('Alt+Shift+KeyP');
+    const bar = page.getByRole('toolbar', { name: 'Pick parts of the page' });
+    await bar.waitFor();
+    const box = await until(() => page.locator('tbody th button.rn', { hasText: 'Northwind Remote' }).boundingBox(), 'the row on screen'); // the list may be redrawing
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await bar.getByRole('button', { name: 'Done' }).click();
+    // The picture of the pick (#287): the row and what is around it, not the picking tools.
+    const shot = d.getByRole('img', { name: 'Picture of pick 1' });
+    await shot.waitFor();
+    const seen = await shot.evaluate(async (img: HTMLImageElement) => {
+      await img.decode();
+      const c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight;
+      const g = c.getContext('2d')!; g.drawImage(img, 0, 0);
+      const colours = new Set(), d = g.getImageData(0, 0, c.width, c.height).data;
+      for (let i = 0; i < d.length; i += 4 * 97) colours.add(`${d[i] >> 4},${d[i + 1] >> 4},${d[i + 2] >> 4}`);
+      return { w: c.width, h: c.height, colours: colours.size };
+    });
+    assert.ok(seen.w >= 700 && seen.h >= 400 && seen.colours > 20, `a picture of the page, not a blank one: ${JSON.stringify(seen)}`);
+    if (shots) { fs.mkdirSync(shots, { recursive: true }); fs.writeFileSync(path.join(shots, 'pick.webp'), Buffer.from((await shot.getAttribute('src'))!.split(',')[1], 'base64')); }
+    const n = fx.filed.length;
+    await d.locator('#is-title').press('Control+Enter');
+    await page.locator('.toast', { hasText: /Filed as #/ }).waitFor();
+    const issue = fx.filed[n];
+    const [, address] = /!\[Picture of pick 1\]\((http[^)]+\/api\/issue-pictures\/[0-9a-f]{32})\)/.exec(issue.body) ?? [];
+    assert.ok(address?.startsWith(fx.base), 'the issue shows the picture from this server');
+    const got = await fetch(address);
+    assert.equal(got.status, 200);
+    assert.equal(got.headers.get('content-type'), 'image/webp');
+    clean(problems);
+  }
+});
+
+journey('new issue: an exact screenshot, taken by the browser once the tab is shared (#287)', async () => {
+  // Sharing a tab needs the whole browser, not the headless shell; the flag presses "Share" for us.
+  const full = await loadPlaywright().chromium.launch({ channel: 'chromium', args: ['--auto-accept-this-tab-capture'] });
+  try {
+    const { page, problems } = await openApp(full, fx.base, { kv: RETURNING, cookie: await fx.ownerCookie() });
+    page.setDefaultTimeout(10_000);
+    await page.locator('tbody th button.rn').first().waitFor();
+    await signedIn(page);
+    await page.keyboard.press('Alt+Shift+KeyI');
+    const d = page.getByRole('dialog', { name: 'New issue' });
+    await d.locator('#is-title').fill('This row looks wrong');
+    await d.getByRole('button', { name: 'Exact screenshot' }).click();
+    const bar = page.getByRole('toolbar', { name: 'Pick parts of the page' });
+    await bar.waitFor();
+    const box = await until(() => page.locator('tbody th button.rn', { hasText: 'Northwind Remote' }).boundingBox(), 'the row on screen'); // the list may be redrawing
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await bar.getByRole('button', { name: 'Done' }).click();
+    // The picture of the pick (#287): the row and what is around it, not the picking tools.
+    const shot = d.getByRole('img', { name: 'Picture of pick 1' });
+    await shot.waitFor();
+    const seen = await shot.evaluate(async (img: HTMLImageElement) => {
+      await img.decode();
+      const c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight;
+      const g = c.getContext('2d')!; g.drawImage(img, 0, 0);
+      const colours = new Set(), d = g.getImageData(0, 0, c.width, c.height).data;
+      for (let i = 0; i < d.length; i += 4 * 97) colours.add(`${d[i] >> 4},${d[i + 1] >> 4},${d[i + 2] >> 4}`);
+      return { w: c.width, h: c.height, colours: colours.size };
+    });
+    assert.ok(seen.w >= 700 && seen.h >= 400 && seen.colours > 20, `a picture of the page, not a blank one: ${JSON.stringify(seen)}`);
+    if (shots) { fs.mkdirSync(shots, { recursive: true }); fs.writeFileSync(path.join(shots, 'pick-exact.webp'), Buffer.from((await shot.getAttribute('src'))!.split(',')[1], 'base64')); }
+    const n = fx.filed.length;
+    await d.locator('#is-title').press('Control+Enter');
+    await page.locator('.toast', { hasText: /Filed as #/ }).waitFor();
+    const issue = fx.filed[n];
+    const [, address] = /!\[Picture of pick 1\]\((http[^)]+\/api\/issue-pictures\/[0-9a-f]{32})\)/.exec(issue.body) ?? [];
+    assert.ok(address?.startsWith(fx.base), 'the issue shows the picture from this server');
+    const got = await fetch(address);
+    assert.equal(got.status, 200);
+    assert.equal(got.headers.get('content-type'), 'image/webp');
+    clean(problems, NO_CAMERA);
+  } finally { await full.close(); }
+});
+
+journey('pictures of picks: over a popup, a dragged area, and in the phone layout (#292)', async () => {
+  const cookie = await fx.ownerCookie();
+  const { page, problems } = await app({ kv: RETURNING, cookie });
+  await page.locator('tbody th button.rn').first().waitFor();
+  await signedIn(page);
+  /** A picture's size and how many colours it has: a blank one has one. */
+  const look = (img: Locator) => img.evaluate(async (el: HTMLImageElement) => {
+    await el.decode();
+    const c = document.createElement('canvas'); c.width = el.naturalWidth; c.height = el.naturalHeight;
+    const g = c.getContext('2d')!; g.drawImage(el, 0, 0);
+    const n = new Map(), d = g.getImageData(0, 0, c.width, c.height).data;
+    for (let i = 0; i < d.length; i += 4 * 31) { const k = `${d[i] >> 4},${d[i + 1] >> 4},${d[i + 2] >> 4}`; n.set(k, (n.get(k) ?? 0) + 1); }
+    return { w: c.width, h: c.height, colours: n.size };
+  });
+  const keep = async (img: Locator, name: string) => { if (shots) { fs.mkdirSync(shots, { recursive: true }); fs.writeFileSync(path.join(shots, name), Buffer.from((await img.getAttribute('src'))!.split(',')[1], 'base64')); } };
+  await page.locator('button.area', { hasText: 'Applications' }).click();
+  await page.getByRole('button', { name: /Résumés & letters/ }).click();
+  await page.getByRole('heading', { name: 'Résumés and cover letters' }).waitFor();
+  await page.keyboard.press('Alt+Shift+KeyP');
+  const bar = page.getByRole('toolbar', { name: 'Pick parts of the page' });
+  await bar.waitFor();
+  await page.mouse.move(500, 200); await page.mouse.down(); await page.mouse.move(900, 420, { steps: 4 }); await page.mouse.up();
+  await bar.getByText('1 picked').waitFor();
+  await page.keyboard.press('Enter');
+  const d = page.getByRole('dialog', { name: 'New issue' }), shot = d.getByRole('img', { name: 'Picture of pick 1' });
+  await shot.waitFor();
+  assert.ok((await look(shot)).colours > 8, 'the popup is in the picture');
+  await keep(shot, 'pick-popup.webp');
+  clean(problems);
+  const phone = await app({ kv: RETURNING, cookie, width: 390, height: 844 });
+  await phone.page.locator('button.mxr').first().waitFor();
+  await until(async () => { await phone.page.keyboard.press('Alt+Shift+KeyP'); return phone.page.getByRole('toolbar', { name: 'Pick parts of the page' }).isVisible(); }, 'picking on the phone');
+  await phone.page.mouse.click(120, 400);
+  await phone.page.keyboard.press('Enter');
+  const small = phone.page.getByRole('dialog', { name: 'New issue' }).getByRole('img', { name: 'Picture of pick 1' });
+  await small.waitFor();
+  assert.ok((await look(small)).colours > 8, 'the phone layout is in the picture');
+  await keep(small, 'pick-phone.webp');
+  clean(phone.problems);
+});
+
+journey('new issue over a popup: picking works inside Analytics, and Esc keeps the popup (#229)', async () => {
+  const { page, problems } = await app({ kv: RETURNING, cookie: await fx.ownerCookie() });
+  await page.locator('tbody th button.rn').first().waitFor();
+  await more(page).click();
+  await page.getByRole('button', { name: '▤ Analytics', exact: true }).click();
+  const a = page.getByRole('dialog', { name: 'Analytics' });
+  await a.getByRole('heading', { name: 'Your pipeline' }).waitFor();
+  await signedIn(page);
+  await page.keyboard.press('Alt+Shift+KeyI');
+  const d = page.getByRole('dialog', { name: 'New issue' });
+  await d.locator('#is-title').fill('Analytics is a lot');
+  await d.getByRole('button', { name: '◎ Pick on the page' }).click();
+  const bar = page.getByRole('toolbar', { name: 'Pick parts of the page' });
+  await bar.waitFor();
+  assert.ok(await a.isVisible(), 'Analytics stays open while picking');
+  const box = await a.getByRole('heading', { name: 'Your pipeline' }).boundingBox() as Box;
+  await page.mouse.click(box.x + 10, box.y + box.height / 2);
+  await bar.getByText('1 picked').waitFor();
+  const tab = await a.getByRole('tab', { name: 'History' }).boundingBox() as Box;
+  await page.mouse.click(tab.x + tab.width / 2, tab.y + tab.height / 2);
+  await bar.getByText('2 picked').waitFor();
+  assert.equal(await a.getByRole('tab', { name: 'Overview' }).getAttribute('aria-selected'), 'true', 'picking did not switch the tab');
+  await page.keyboard.press('Escape');
+  await bar.waitFor({ state: 'hidden' });
+  assert.ok(await a.isVisible(), 'Esc left picking, not Analytics');
+  await d.getByRole('button', { name: '◎ Pick on the page' }).click();
+  await bar.waitFor();
+  await page.mouse.click(box.x + 10, box.y + box.height / 2);
+  await bar.getByRole('button', { name: 'Done' }).click();
+  await d.getByText('1 picked').waitFor();
+  const n = fx.filed.length;
+  await d.locator('#is-title').press('Control+Enter');
+  await page.locator('.toast', { hasText: /Filed as #/ }).waitFor();
+  assert.match(fx.filed[n].body, /Your pipeline/);
+  clean(problems, NO_CAMERA);
+});
+
+journey('issue from the keyboard: ⌥⇧P picks, Enter is done, Enter files (#259)', async () => {
+  const { page, problems } = await app({ kv: RETURNING, cookie: await fx.ownerCookie() });
+  const row = page.locator('tbody th button.rn', { hasText: 'Globex Anywhere' });
+  await row.waitFor();
+  await signedIn(page);
+  await page.keyboard.press('Alt+Shift+KeyI');
+  const d = page.getByRole('dialog', { name: 'New issue' });
+  await d.locator('#is-title').fill('Row is off');
+  await page.keyboard.press('Alt+Shift+KeyP');
+  const bar = page.getByRole('toolbar', { name: 'Pick parts of the page' });
+  await bar.waitFor();
+  const box = await until(() => row.boundingBox(), 'the row on screen'); // the list may be redrawing
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await bar.getByText('1 picked').waitFor();
+  await page.keyboard.press('Enter');
+  await d.getByText('1 picked').waitFor();
+  const n = fx.filed.length;
+  await until(() => page.evaluate(() => (document.activeElement as HTMLButtonElement | null)?.type === 'submit'), 'File issue has the focus');
+  await page.keyboard.press('Enter');
+  await page.locator('.toast', { hasText: /Filed as #/ }).waitFor();
+  assert.match(fx.filed[n].body, /Globex Anywhere/);
+  // From the page, with no form open.
+  await page.keyboard.press('Alt+Shift+KeyP');
+  await bar.waitFor();
+  await page.keyboard.press('Escape');
+  await d.waitFor();
+  clean(problems, NO_CAMERA);
+});
+
+journey('a new issue whose answer is lost is looked for, not filed twice (#492)', async () => {
+  const { page, context, problems } = await app({ kv: RETURNING, cookie: await fx.ownerCookie() });
+  await signedIn(page);
+  const sent: any[] = [];
+  await context.route('**/api/issues', (route) => {
+    sent.push(route.request().postDataJSON());
+    return sent.length === 1 ? route.abort('connectionreset')
+      : sent.length === 2 ? route.fulfill({ status: 504, json: { error: 'GitHub did not answer' } })
+        : route.fulfill({ status: 201, json: { issue: { number: 41, url: 'https://github.com/o/r/issues/41' }, already: true } });
+  });
+  await page.keyboard.press('Alt+Shift+KeyI');
+  const d = page.getByRole('dialog', { name: 'New issue' });
+  await d.locator('#is-title').fill('The list is empty');
+  const send = d.getByRole('button', { name: 'File issue' });
+  await send.click();
+  await d.getByText(/^No answer: /).waitFor();
+  await send.click();
+  await d.getByText('No answer: GitHub did not answer').waitFor();
+  await send.click();
+  await page.locator('.toast', { hasText: 'Your first try had arrived, as #41' }).waitFor();
+  assert.deepEqual(sent.map((x) => x.again), [false, true, true]);
+  assert.equal(new Set(sent.map((x) => x.ref)).size, 1);
+  clean(problems, { errors: [/ERR_CONNECTION_RESET/, /status of 504/] });
+});
+
+journey('the owner’s pages do not show a company as the browser kept it, perhaps from before a correction (#485)', async () => {
+  // How the page asks for a company, by whether the browser's own copy may answer.
+  const asks = async (cookie: Awaited<ReturnType<typeof fx.ownerCookie>> | null) => {
+    const { page } = await app({ kv: RETURNING, cookie });
+    await page.addInitScript(() => {
+      const w = window as unknown as { asked: string[] }, real = window.fetch;
+      w.asked = [];
+      window.fetch = (url, init) => { if (/^\/api\/companies\//.test(String(url))) w.asked.push(`${url} ${init?.cache ?? 'default'}`); return real(url, init); };
+    });
+    await page.reload();
+    if (cookie) await signedIn(page);
+    await pick(page, 'Globex Anywhere');
+    await aside(page).locator('.job').first().waitFor();
+    await page.locator('button.area', { hasText: 'Intelligence' }).click();
+    await page.getByRole('button', { name: 'Trends' }).click();
+    return until(async () => { const a = await page.evaluate(() => (window as unknown as { asked: string[] }).asked); return a.some((x) => x.includes('/history')) && a; }, 'the history of a company');
+  };
+  const visitor = await asks(null), owner = await asks(await fx.ownerCookie());
+  assert.ok(visitor.every((x) => x.endsWith(' default')), visitor.join());
+  // The company the page opens on is asked for before the page knows who is signed in.
+  assert.ok(owner.some((x) => x === '/api/companies/globex no-cache'), owner.join());
+  assert.ok(owner.some((x) => /globex\/history\S* no-cache$/.test(x)), owner.join());
+});
+
+journey('Admin keeps what is being typed while a scan runs (#493)', async () => {
+  const { page, context, problems } = await app({ kv: RETURNING, cookie: await fx.ownerCookie() });
+  await signedIn(page);
+  let polls = 0, running = true;
+  await context.route('**/api/admin/overview', async (route) => {
+    const r = await route.fetch(), d = await r.json();
+    polls++;
+    if (running) d.job = { kind: 'rescan', company: null, startedAt: '2026-12-20T10:00:00Z' };
+    d.runs = [{ id: 999, day: '2026-12-20', status: running ? 'running' : 'done', started_by: 'owner', only_companies: null, stats: { seen: polls } }, ...d.runs];
+    d.log = [{ at: '2026-12-20T10:00:00Z', action: `poll_${polls}`, target: null }, ...d.log];
+    return route.fulfill({ response: r, json: d });
+  });
+  await more(page).click();
+  await page.getByRole('button', { name: 'Admin', exact: true }).click();
+  const d = page.getByRole('dialog', { name: 'Owner' });
+  const later = async () => { const n = polls; await until(() => polls >= n + 2, 'two more polls'); await d.getByText(`poll ${polls - 1}`).or(d.getByText(`poll ${polls}`)).first().waitFor(); };
+
+  await d.locator('#a-name').focus();
+  await page.keyboard.type('Ne');
+  await later();
+  await page.keyboard.type('w co');
+  assert.equal(await d.locator('#a-name').inputValue(), 'New co');
+
+  await d.locator('summary', { hasText: 'Worldwide evidence' }).first().click();
+  await d.locator('summary', { hasText: /^Correct$/ }).first().click();
+  await d.getByLabel('Quote').first().fill('work from anywhere');
+  await d.getByText('Scanning everything').waitFor();
+  await d.getByLabel('Note').first().focus();
+  await later();
+  assert.equal(await d.getByLabel('Quote').first().inputValue(), 'work from anywhere');
+  assert.ok(await d.getByLabel('Quote').first().isVisible(), 'the form is still open');
+  // A refusal leaves it too.
+  await d.getByLabel('Confidence').first().selectOption('high');
+  await d.getByRole('button', { name: 'Save correction' }).first().click();
+  await d.getByText(/High confidence needs/).waitFor();
+  assert.equal(await d.getByLabel('Quote').first().inputValue(), 'work from anywhere');
+  // The end of the work shows, with the form still there.
+  running = false;
+  await d.getByText('Scanning everything').waitFor({ state: 'detached' });
+  assert.equal(await d.getByLabel('Quote').first().inputValue(), 'work from anywhere');
+  assert.equal(await d.locator('#a-name').inputValue(), 'New co');
+  clean(problems, { errors: [/status of 400/] });
+});
+
+journey('a picture for an issue leaves out what is folded away', async () => {
+  const { page, problems } = await app({ kv: RETURNING });
+  await page.locator('button.rn').first().waitFor();
+  const [folded, empty] = await page.evaluate(async () => {
+    const { redraw } = await import('/redraw.js');
+    const d = document.createElement('details');
+    d.style.cssText = 'position:fixed;left:20px;top:200px;width:300px;z-index:9999;background:#fff;color:#000';
+    d.innerHTML = '<summary>Fold</summary><div>HIDDEN WORDS</div>';
+    document.body.append(d);
+    const rect = { x: 20, y: 200, w: 300, h: 60 }, a = await redraw(rect);
+    d.lastElementChild!.remove();
+    return [a, await redraw(rect)];
+  });
+  assert.equal(folded, empty);
+  clean(problems);
+});

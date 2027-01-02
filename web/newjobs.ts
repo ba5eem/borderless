@@ -16,11 +16,20 @@ import { keepFocus } from './keepfocus.ts';
 import { sourceInfo } from './sources.ts';
 import { freshClass, ageText, factChips, jobActions, appliedBefore, isRemoteRole, isOldNews } from './jobui.ts';
 import { reachKind, whereShows } from './filters.ts';
+import { sure } from './sure.ts';
 import { whereTally, whereControl, whereNote } from './where.ts';
 import { dedupeKeys, canonicalLink, pruneSources } from './dedupe.ts';
 import type { RoleSource } from './dedupe.ts';
 import type { Tracker } from './tracker.ts';
 import type { Day, IsoTime, Job, JobFacts, NewPostings, Profile, SomeProfile, Workplace, WorldwideLabel } from './types.ts';
+
+declare module './store.ts' {
+  interface KvSchema {
+    newJobsMark: number;
+    newJobsSeen: number;
+    newJobsRecent: NewRole[];
+  }
+}
 
 /**
  * A role in New jobs: one of Borderless's own (NewPosting), or one found on another job board,
@@ -93,7 +102,7 @@ export function createNewJobs({ busy = () => false, typing = () => false, compan
   // more: unread roles after `through` not loaded yet. latest: the newest mark the server gave.
   const N: NewJobsState = { mark: null, legacy: null, through: null, latest: null, more: 0, postings: [], recent: [], extra: [], showOffice: false, showReported: false, state: 'unknown' };
   const dialog = h('dialog', { class: 'settings newjobs', 'aria-label': 'New jobs' });
-  const button = h('button', { class: 'sg sm newjobs-btn', type: 'button', title: 'New roles since you last looked, and the ones from earlier this week', onclick: () => show() });
+  const button = h('button', { class: 'sg sm newjobs-btn', type: 'button', title: 'New roles since you last looked, and the ones from earlier this week', onclick: () => show() }, 'New jobs');
   const BUTTON_TIP = button.title;
 
   // Only closing it yourself marks the jobs seen; another dialog (the tour) closing it does not.
@@ -111,7 +120,7 @@ export function createNewJobs({ busy = () => false, typing = () => false, compan
     const by = new Map(N.recent.map((p) => [keyOf(p), p]));
     for (const p of list) by.set(keyOf(p), { ...p, seenAt: p.seenAt ?? new Date().toISOString() });
     // Research results also go when their provider's retention runs out (expiresAt).
-    N.recent = [...by.values()].filter((p) => Date.parse(p.seenAt!) >= cutoff && !(p.expiresAt && Date.parse(p.expiresAt) < Date.now())).sort((a, b) => b.seenAt!.localeCompare(a.seenAt!)).slice(0, RECENT_MAX);
+    N.recent = [...by.values()].filter((p) => Date.parse(p.seenAt ?? '') >= cutoff && !(p.expiresAt && Date.parse(p.expiresAt) < Date.now())).sort((a, b) => (b.seenAt ?? '').localeCompare(a.seenAt ?? '')).slice(0, RECENT_MAX);
     await keep(RECENT_KEY, () => store.put('kv', RECENT_KEY, N.recent), { whole: true });
   }
 
@@ -179,8 +188,9 @@ export function createNewJobs({ busy = () => false, typing = () => false, compan
       N.latest = d.latest;
       state = N.state = 'ok';
       if (N.legacy !== null) {
+        const since = sure(d.since, 'where the new roles count from');
         N.legacy = null;
-        await saveMark(d.since!);
+        await saveMark(since);
         await store.del('kv', OLD_KEY).catch(() => {});
         N.through = N.mark;
       } else if (N.mark === null) {
@@ -224,7 +234,7 @@ export function createNewJobs({ busy = () => false, typing = () => false, compan
   // Three separate rules: roles you reported or hid; hybrid and office roles, hidden like on the
   // roles list (#134, #169) with the board's own hybrid flag winning over a location that says
   // remote; and the Where filter, worldwide first (where.ts), as on every other list.
-  const whereJob = (p: NewRole) => ({ label: p.source ? null : labelOf(p.id!), location: p.location, workplace: p.workplace, limit: p.facts?.limit ?? null });
+  const whereJob = (p: NewRole) => ({ label: p.source || p.id == null ? null : labelOf(p.id), location: p.location, workplace: p.workplace, limit: p.facts?.limit ?? null });
   const limitedOut = (p: NewRole) => !whereShows(reachKind(whereJob(p), profile()), profile());
   const hiddenHere = (p: NewRole) => tracker.isHidden({ ...job(p), companies: p.companies });
   const reportedOut = (p: NewRole) => !N.showReported && hiddenHere(p);
@@ -253,7 +263,7 @@ export function createNewJobs({ busy = () => false, typing = () => false, compan
     if (dialog.open) return;
     dialog.showModal();
     // Not on Done, which marks the roles seen: a key pressed a moment too late must do nothing.
-    dialog.querySelector<HTMLElement>('#nj-title')!.focus({ preventScroll: true });
+    dialog.querySelector<HTMLElement>('#nj-title')?.focus({ preventScroll: true });
   }
 
   const job = (p: NewRole): Job => ({ id: p.source ? null : p.id, key: p.source ? `url:${p.url}` : undefined, title: p.title, company: p.companies?.[0] ?? null, companyName: p.companyName ?? (p.companies ?? []).map(companyName).join(' / '), url: p.url, platform: p.platform, source: p.source, sourceName: p.sourceName, sourceLabel: p.sourceLabel, expiresAt: p.expiresAt, jd: p.jd });
@@ -265,7 +275,7 @@ export function createNewJobs({ busy = () => false, typing = () => false, compan
     const j = job(p);
     return h('div', { class: `nrow ${fr.cls}` + (watched ? ' w' : '') + (tracker.isApplied(j) ? ' ap' : ''), 'data-job': keyOf(p) },
       h('div', { class: 'nmain' },
-        h('div', { class: 'ntitle', title: fr.tip }, watched ? h('span', { class: 'star', title: 'On your watchlist' }, '★ ') : null, h('span', { class: 'fresh-t' }, p.title),
+        h('div', { class: 'ntitle', 'data-job-title': p.title, title: fr.tip }, watched ? h('span', { class: 'star', title: 'On your watchlist' }, '★ ') : null, h('span', { class: 'fresh-t' }, p.title),
           (() => { const si = sourceInfo(p); if (!si) return null; const all = (p.sources ?? [p]).map(sourceInfo).filter(Boolean) as NonNullable<ReturnType<typeof sourceInfo>>[]; return h('span', { class: 'src-tag', title: all.map((x) => x.tip).join('\n') }, si.name, all.length > 1 ? ` +${all.length - 1}` : ''); })()),
         h('div', { class: 'mut nmeta' },
           cos.length ? cos.map((id, i) => [i ? ' / ' : '', h('button', { class: 'co', type: 'button', onclick: () => { dismiss(); selectCompany(id); } }, companyName(id))]) : h('span', null, p.companyName ?? ''),
@@ -292,7 +302,7 @@ export function createNewJobs({ busy = () => false, typing = () => false, compan
     list.filter((p) => !reportedOut(p) && !officeOut(p)).forEach((p) => where.keep(whereJob(p)));
     const hidden = whereNote(profile(), where.hidden);
     // Watchlist companies first, then newest first.
-    shown.sort((a, b) => (((b.companies ?? []).some(isWatched) as unknown as number) - ((a.companies ?? []).some(isWatched) as unknown as number)) || String(b.first_seen ?? b.seenAt ?? '').localeCompare(String(a.first_seen ?? a.seenAt ?? '')) || (b.id ?? 0) - (a.id ?? 0));
+    shown.sort((a, b) => (Number((b.companies ?? []).some(isWatched)) - Number((a.companies ?? []).some(isWatched))) || String(b.first_seen ?? b.seenAt ?? '').localeCompare(String(a.first_seen ?? a.seenAt ?? '')) || (b.id ?? 0) - (a.id ?? 0));
     return [title ? h('h3', { class: 'h nsec' }, title, h('span', { class: 'mut' }, ` · ${shown.length}`)) : null, h('div', { class: 'nlist' }, shown.map(row)),
       hidden ? h('p', { class: 'mut nnote' }, hidden) : null,
       office ? h('p', { class: 'mut nnote' }, `${office} office or hybrid role${office === 1 ? '' : 's'} hidden. `) : null,
@@ -328,11 +338,11 @@ export function createNewJobs({ busy = () => false, typing = () => false, compan
 
   async function init() {
     const [saved, recent] = await Promise.all([store.get('kv', KEY).catch(() => undefined), store.get('kv', RECENT_KEY).catch(() => null)]);
-    N.mark = Number.isSafeInteger(saved) ? saved! : null;
+    N.mark = typeof saved === 'number' && Number.isSafeInteger(saved) ? saved : null;
     N.through = N.mark;
     if (N.mark === null) {
       const old = await store.get('kv', OLD_KEY).catch(() => undefined);
-      if (Number.isSafeInteger(old)) N.legacy = old!;
+      if (typeof old === 'number' && Number.isSafeInteger(old)) N.legacy = old;
     }
     N.recent = (Array.isArray(recent) ? recent : []).filter((p) => !isOldNews(p)); // kept before #265
     await pruneExpired();

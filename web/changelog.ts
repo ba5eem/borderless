@@ -14,8 +14,8 @@ const items = (r: Release) => h('ul', { class: 'cl-items' }, ORDER.flatMap((k) =
   .map(([kind, text]) => h('li', null, h('b', { class: 'cl-k k-' + kind }, KINDS[kind]), h('span', null, text))));
 
 const now = document.getElementById('now'), past = document.getElementById('past');
-if (now && past) {
-  const [latest, ...older] = CHANGES;
+const [latest, ...older] = CHANGES;
+if (now && past && latest) {
   now.replaceChildren(h('article', { class: 'cl-now', id: id(latest) },
     h('header', null, h('span', { class: 'cl-v' }, latest.version), h('div', null, h('h2', null, latest.title), h('p', { class: 'cl-d' }, h('span', { class: 'cl-live' }, 'This version'), ' ', h('time', { datetime: latest.date }, day(latest.date))))),
     items(latest)));

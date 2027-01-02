@@ -51,10 +51,8 @@ test('the New jobs popup and the roles lists use the shared workplace rule', asy
   const fs = await import('node:fs');
   const read = (f: string) => fs.readFileSync(new URL(`../../web/${f}`, import.meta.url), 'utf8');
   assert.match(read('newjobs.ts'), /isRemoteRole\(p\)/);
-  for (const f of ['app.ts', 'mobile.ts']) {
-    assert.match(read(f), /isRemoteRole/);
-    assert.doesNotMatch(read(f), /j\.workplace === 'remote' \|\|/);
-  }
+  for (const f of ['companies.ts', 'company-view.ts']) assert.match(read(f), /isRemoteRole/, f);
+  for (const f of ['companies.ts', 'company-view.ts', 'company-panel.ts', 'mobile.ts']) assert.doesNotMatch(read(f), /j\.workplace === 'remote' \|\|/, f);
 });
 
 import { cleanLocation } from '../src/ats/index.ts';

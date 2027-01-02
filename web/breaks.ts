@@ -12,6 +12,10 @@ import * as store from './store.ts';
 import { keep } from './keeper.ts';
 import type { Day } from './types.ts';
 
+declare module './store.ts' {
+  interface KvSchema { habits: HabitData; }
+}
+
 export const BREAK_CATS = {
   body: 'Body and posture',
   people: 'People you care about',
@@ -105,7 +109,8 @@ export function planBreak(H: HabitData, minutes: number, { id = null, random = M
   while (all.length && out.length < minutes) {
     const i = out.length, breathe = i === 0 ? all.find((a) => a.breathe) : null;
     const next = own && !out.includes(own) && (minutes < 3 ? i === 0 : i >= 2) ? own : breathe ?? (i === 1 ? pick(all.filter((a) => a.stretch)) : null) ?? pick(all);
-    out.push(next!);
+    if (!next) break;
+    out.push(next);
   }
   return out;
 }
@@ -114,7 +119,7 @@ export const planOf = (H: HabitData, ids: string[]): Activity[] => { const all =
 
 /** Your own habit that is due: the one waiting longest past its time. Counted in active seconds of today. Pure. */
 export function ownDue(H: HabitData, day: Day, active: number): OwnHabit | null {
-  const late = (h: OwnHabit) => active - (H.marks[h.id]?.day === day ? H.marks[h.id].s : 0) - h.every * 60;
+  const late = (h: OwnHabit) => { const m = H.marks[h.id]; return active - (m?.day === day ? m.s : 0) - h.every * 60; };
   if (H.offCats.includes('mine')) return null;
   return H.mine.filter((h) => h.every > 0 && !H.off.includes(h.id) && late(h) >= 0).sort((a, b) => late(b) - late(a))[0] ?? null;
 }

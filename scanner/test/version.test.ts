@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { bump, rewrite, readVersion } from '../../scripts/bump-version.ts';
-import { problem, APP } from '../../.github/scripts/version-check.ts';
+import { problem, shipped, APP } from '../../.github/scripts/version-check.ts';
 
 const file = (v: string, d = '2026-12-17') => `export const VERSION = '${v}';\nexport const RELEASED = '${d}';\n`;
 
@@ -36,5 +36,17 @@ test('version check: an app change needs exactly one step; docs and tests need n
   assert.match(problem(['web/app.js'], base, file('1.2.0', '2026-12-18'))!, /one step is 1\.0\.1 \(patch\), 1\.1\.0 \(minor\), 2\.0\.0 \(major\)/);
   assert.match(problem(['web/app.js'], base, file('1.0.1', '2026-12-01'))!, /RELEASED/);
   for (const f of ['web/index.html', 'scanner/src/api.js', 'scanner/db/migrations/009.sql', 'data/job_boards.json']) assert.ok(APP.test(f), f);
-  for (const f of ['docs/RELEASE.md', 'scanner/test/x.test.ts', 'scanner/browser/journeys.ts']) assert.ok(!APP.test(f), f);
+  for (const f of ['docs/RELEASE.md', 'scanner/test/x.test.ts', 'scanner/browser/journeys/data.ts']) assert.ok(!APP.test(f), f);
+});
+
+test('version check: a tool that only development uses is no change of the app; what servers install is (#547)', () => {
+  const pkg = (pgAt: string, esbuild: string) => JSON.stringify({ name: 'x', scripts: { lint: esbuild }, dependencies: { pg: pgAt }, devDependencies: { esbuild } });
+  const lock = (pgAt: string, esbuild: string) => JSON.stringify({ packages: { '': { dependencies: { pg: pgAt }, devDependencies: { esbuild } }, 'node_modules/pg': { version: pgAt }, 'node_modules/esbuild': { version: esbuild, dev: true } } });
+  for (const make of [pkg, lock]) {
+    assert.equal(shipped(make('8.0.0', '1.0.0')), shipped(make('8.0.0', '2.0.0')));
+    assert.notEqual(shipped(make('8.0.0', '1.0.0')), shipped(make('8.0.1', '1.0.0')));
+  }
+  // pg itself is pinned, like every other package here: a server gets the version that was tested (#560).
+  const real = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'package.json'), 'utf8'));
+  for (const [name, v] of Object.entries<string>({ ...real.dependencies, ...real.devDependencies })) assert.match(v, /^\d+\.\d+\.\d+$/, name);
 });

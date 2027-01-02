@@ -5,7 +5,7 @@
 // entry gets the general tips, and is said to have none of its own.
 
 import { h, ext, fmtDay } from './dom.ts';
-import { toast } from './issue.ts';
+import { toast } from './toast.ts';
 import type { Source } from './platforms-data.ts';
 
 export interface Tip { text: string; source: Source }
@@ -67,10 +67,10 @@ export function tipsBlock(systems: { key: string; name: string }[]) {
   const all = systems.map(tipsFor);
   const copy = async () => { try { await navigator.clipboard.writeText(tipsText(all)); toast('Tips copied. Paste them into the AI that writes your résumé.'); } catch { toast('Your browser did not allow copying.'); } };
   return h('div', { class: 'ats-tips' }, all.map((s) => {
-    const sources = [...new Map(s.tips.map((t) => [t.source.url, t.source])).values()];
+    const sources = [...new Map(s.tips.map((t) => [t.source.url, t.source])).values()], read = sources[0]?.checked;
     return [h('p', null, h('b', null, s.general ? `${s.name}’s own pages have not been read yet. These help with hiring systems in general:` : `From ${s.name}’s own pages:`)),
       h('ul', null, s.tips.map((t) => h('li', null, t.text))),
-      h('p', { class: 'mut' }, 'Source: ', sources.map((x, i) => [i ? ' · ' : null, ext(x.url, x.label)]), `, read ${fmtDay(sources[0].checked)} ${sources[0].checked.slice(0, 4)}`)];
+      h('p', { class: 'mut' }, 'Source: ', sources.map((x, i) => [i ? ' · ' : null, ext(x.url, x.label)]), read ? `, read ${fmtDay(read)} ${read.slice(0, 4)}` : null)];
   }), h('p', { class: 'mut' }, 'A résumé made here with Customize résumé already has the layout these ask for.'),
   h('button', { class: 'sg sm', type: 'button', onclick: copy }, 'Copy the tips for your AI'));
 }

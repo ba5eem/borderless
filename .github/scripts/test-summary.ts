@@ -11,7 +11,7 @@ const [title = 'Tests', file] = process.argv.slice(2);
 const tap = file && fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
 const count = (k: string) => Number(tap.match(new RegExp(`^# ${k} (\\d+)$`, 'm'))?.[1] ?? 0);
 const c = { tests: count('tests'), pass: count('pass'), fail: count('fail'), cancelled: count('cancelled'), skipped: count('skipped'), todo: count('todo') };
-const named = (re: RegExp) => [...tap.matchAll(re)].map((m) => m[1].trim() + (m[2]?.trim() ? ` (${m[2].trim()})` : ''));
+const named = (re: RegExp) => [...tap.matchAll(re)].map((m) => (m[1] ?? '').trim() + (m[2]?.trim() ? ` (${m[2].trim()})` : ''));
 const skipped = named(/^\s*ok \d+ - (.*?) # SKIP\s*(.*)$/gm);
 const failed = named(/^\s*not ok \d+ - (.*?)(?: # .*)?$/gm);
 

@@ -3,8 +3,9 @@
 // Borderless. Summaries are kept for this visit, so opening the company again costs nothing.
 
 import { h } from './dom.ts';
-import { makeClient, summarizeArticle, describeError } from './claude.ts';
+import { fetched } from './ondemand.ts';
 import { redact } from './redact.ts';
+import { sure } from './sure.ts';
 
 /** What Claude says about an article. */
 export interface ArticleSummary { summary: string; points?: string[]; fetched?: boolean; usd: number }
@@ -39,8 +40,10 @@ export function summaryControl({ url, title, company }: { url: string | null | u
     if (!key && !have) { out.replaceChildren(h('span', { class: 'asum-p mut' }, 'Add your Claude key first: ☰ More → ✦ AI.')); return; }
     out.replaceChildren(h('span', { class: 'asum-p mut' }, 'Reading the article…'));
     btn.disabled = true;
+    let ai: typeof import('./claude.ts') | null = null;
     try {
-      const p = have ?? summarizeArticle(await makeClient(key!, 'anthropic'), { url, title, company })
+      const { makeClient, summarizeArticle } = ai = await fetched(import('./claude.ts'));
+      const p = have ?? summarizeArticle(await makeClient(sure(key, 'your Claude key'), 'anthropic'), { url, title, company })
         .then((r) => { addSpend(r.usd); return r; }, (err: { usd?: number } | undefined) => { if (err?.usd) addSpend(err.usd); throw err; });
       cache.set(url, p);
       const r = await p;
@@ -49,7 +52,7 @@ export function summaryControl({ url, title, company }: { url: string | null | u
     } catch (err) {
       cache.delete(url);
       // The key never appears in what is shown.
-      out.replaceChildren(h('span', { class: 'asum-p mut' }, redact((await describeError(err)).text, [key])));
+      out.replaceChildren(h('span', { class: 'asum-p mut' }, redact(ai ? (await ai.describeError(err)).text : (err as Error).message, [key])));
     } finally { btn.disabled = false; }
   };
   return h('span', { class: 'asum-wrap' }, btn, out);

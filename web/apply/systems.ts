@@ -55,6 +55,6 @@ export const SYSTEMS: Record<string, ApplySystem> = Object.fromEntries([
 
 /** The hiring system a role is applied to through: the board it came from, else what its link shows. None known: null. Pure. */
 export function systemOf(job: Pick<Job, 'platform' | 'url'>): ApplySystem | null {
-  for (const k of [job.platform, atsFromUrl(job.url)]) if (k && Object.hasOwn(SYSTEMS, k)) return SYSTEMS[k];
+  for (const k of [job.platform, atsFromUrl(job.url)]) { const s = k && Object.hasOwn(SYSTEMS, k) ? SYSTEMS[k] : null; if (s) return s; }
   return null;
 }

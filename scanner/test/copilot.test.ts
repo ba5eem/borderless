@@ -6,6 +6,7 @@ import { starters } from '../../web/copilot.ts';
 import { contextFor, inResume, toMarkdown } from '../../web/interview.ts';
 import { interviewPrep, interviewCost, Refused } from '../../web/claude.ts';
 import type { AiClient } from '../../web/claude.ts';
+import { part } from './make.ts';
 
 const co = (id: string, extra: any = {}) => ({ id, name: id.toUpperCase(), aliases: [], status: 'source_verified_worldwide', conf: 'high', updated: '2026-11-01', ev: 'https://x.test', open: 2, new30: 1, cats: { swe: 2 }, tech: ['react'], ...extra });
 const role = (id: number, title: string, location: string, extra: any = {}) => ({ id, title, location, workplace: 'remote', firstSeen: '2026-12-10', limit: null, platform: 'lever', companies: ['acme'], ...extra });
@@ -88,7 +89,7 @@ test('it stops after five requests, and the last one may not look', async () => 
   await assert.rejects(ask(m, { question: 'loop', lookups: createLookups(src) }), (e: any) => /too many steps/.test(e.message) && e.usd > 0);
   assert.equal(m.sent.length, MAX_TURNS);
   assert.deepEqual(m.sent.map((p) => p.tool_choice.type), ['auto', 'auto', 'auto', 'auto', 'none']);
-  const no = { beta: { messages: { create: async () => ({ stop_reason: 'refusal', content: [], usage: {} }) } } } as any;
+  const no = part<AiClient>({ beta: { messages: { create: async () => ({ model: 'claude-sonnet-5-5', stop_reason: 'refusal', content: [], usage: {} }) } } });
   await assert.rejects(ask(no, { question: 'x', lookups: createLookups(src) }), Refused);
 });
 
@@ -109,10 +110,10 @@ test('each area has questions to start from', () => {
 const prep = { talking_points: [{ requirement: 'Node.js', say: 'I built…', resume_quote: 'Built a billing API' }], gap_probes: [{ question: 'Kubernetes?', answer: 'Not yet.' }], company_questions: [{ question: 'How?', why: 'news' }], technical_focus: [{ topic: 'SQL', why: 'asked' }] };
 
 test('interview prep sends the résumé, the posting and dated facts, cached, and says what it costs', async () => {
-  const ctx = contextFor({ job: { title: 'Dev', companyName: 'Acme' }, posting: 'p'.repeat(40_000), resume: 'r', d: { news: [{ title: 'n', day: '2026-01-01', url: 'u' }], open: [{ title: 'A' }] } as any, company: co('acme'), fit: { gaps: ['Go', 'AWS'] }, missing: ['Go'] });
-  assert.deepEqual([ctx.posting.length, ctx.gaps, (ctx.facts as any).news], [30_000, ['Go', 'AWS'], [{ title: 'n', day: '2026-01-01' }]]);
+  const ctx = contextFor({ job: { title: 'Dev', companyName: 'Acme' }, posting: 'p'.repeat(40_000), resume: 'r', d: part({ news: [{ title: 'n', day: '2026-01-01', url: 'u' }], open: [{ title: 'A' }] }), company: co('acme'), fit: { gaps: ['Go', 'AWS'] }, missing: ['Go'] });
+  assert.deepEqual([ctx.posting.length, ctx.gaps, (ctx.facts as { news: unknown }).news], [30_000, ['Go', 'AWS'], [{ title: 'n', day: '2026-01-01' }]]);
   let sent: any;
-  const r = await interviewPrep({ messages: { create: async (p: any) => { sent = p; return { model: 'claude-sonnet-5-5', stop_reason: 'end_turn', usage: { input_tokens: 1000, output_tokens: 1000 }, content: [say(JSON.stringify(prep))] }; } } } as any, ctx);
+  const r = await interviewPrep(part({ messages: { create: async (p: any) => { sent = p; return { model: 'claude-sonnet-5-5', stop_reason: 'end_turn', usage: { input_tokens: 1000, output_tokens: 1000 }, content: [say(JSON.stringify(prep))] }; } } }), ctx);
   assert.deepEqual(r.prep, prep);
   assert.equal(r.usd, 0.012);
   assert.ok(interviewCost(ctx) > 0.03 && interviewCost(ctx) < 0.1);

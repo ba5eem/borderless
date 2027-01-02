@@ -15,8 +15,10 @@ import { exclusionReason, exclusions } from '../src/curate.ts';
 import { createServer } from '../src/server.ts';
 import { createAuth, rateLimiter } from '../src/auth.ts';
 import { createAdmin, type Admin } from '../src/admin.ts';
+import { companyEvidence } from '../../web/evidence.ts';
 import { failureCause, candidateState, evidenceProblem } from '../src/review.ts';
 import type { BoardOverride, JobBoards, Pool, SeedCompany } from '../src/types.ts';
+import { until } from './make.ts';
 
 // ---------- unit ----------
 
@@ -40,11 +42,27 @@ test('a research find is confirmed only by its own site', () => {
 });
 
 test('weak worldwide evidence', () => {
-  assert.equal(evidenceProblem({ worldwide_hiring: { source_last_updated: '2021-05-01' } }), 'Evidence older than 2024');
-  assert.equal(evidenceProblem({ worldwide_hiring: {} }), 'Undated evidence');
-  assert.equal(evidenceProblem({ worldwide_hiring: { source_last_updated: '2025-01-01' }, data_quality_flags: ['large_enterprise_remote_roles_often_country_specific'] }), 'Sources disagree');
-  assert.equal(evidenceProblem({ worldwide_hiring: { source_last_updated: '2025-01-01' } }), null);
-  assert.equal(evidenceProblem({ worldwide_hiring: { owner_check: { on: '2026-12-01' } } }), null, 'the owner checked it');
+  const today = '2027-01-02';
+  assert.equal(evidenceProblem({ worldwide_hiring: { source_last_updated: '2021-05-01' } }, today), 'Evidence two years old or older');
+  assert.equal(evidenceProblem({ worldwide_hiring: {} }, today), 'Undated evidence');
+  assert.equal(evidenceProblem({ worldwide_hiring: { source_last_updated: '2026-01-01' }, data_quality_flags: ['large_enterprise_remote_roles_often_country_specific'] }, today), 'Sources disagree');
+  assert.equal(evidenceProblem({ worldwide_hiring: { source_last_updated: '2026-01-01' } }, today), null);
+  assert.equal(evidenceProblem({ worldwide_hiring: { owner_check: { on: '2026-12-01' } } }, today), null, 'the owner checked it');
+});
+
+test('what the site shows as stale is in the owner’s queue, whatever the year (#551)', () => {
+  const day = (n: number) => new Date(Date.UTC(2023, 0, 1) + n * 86_400_000).toISOString().slice(0, 10);
+  for (const today of ['2026-12-31', '2027-01-02', '2028-02-29', '2031-07-15']) {
+    for (let n = 0; n < 3200; n += 1) {
+      const d = day(n);
+      for (const updated of d.endsWith('-01') ? [d, d.slice(0, 7)] : [d]) {
+        const shown = companyEvidence({ status: 'source_verified_worldwide', updated }, today).age === 'stale';
+        assert.equal(evidenceProblem({ worldwide_hiring: { source_last_updated: updated } }, today) !== null, shown, `${updated} on ${today}`);
+      }
+    }
+  }
+  const age = (updated: string) => companyEvidence({ status: 'source_verified_worldwide', updated }, '2027-01-02').age;
+  assert.deepEqual(['2024-06-01', '2025-01-01', '2025-01-03', '2026-01-10'].map(age), ['stale', 'stale', 'aging', 'fresh']);
 });
 
 test('approved research finds follow curation; owner additions and unreviewed imports stay', () => {
@@ -91,7 +109,7 @@ before(async () => {
   await migrate(db);
   seed = [
     { id: 'acme', name: 'Acme', website: 'https://acme.test', worldwide_hiring: { status: 'source_verified_worldwide', confidence: 'low', source_last_updated: '2021-03-01', evidence: [{ url: 'https://list.test/acme', source_name: 'A list' }] } },
-    { id: 'beta', name: 'Beta', website: 'https://beta.test', worldwide_hiring: { status: 'requires_verification', confidence: 'medium', source_last_updated: '2025-06-01' } },
+    { id: 'beta', name: 'Beta', website: 'https://beta.test', worldwide_hiring: { status: 'requires_verification', confidence: 'medium', source_last_updated: new Date(Date.now() - 400 * 86_400_000).toISOString().slice(0, 10) } },
   ];
   jobBoards = { acme: { checked_on: '2026-12-15', boards: [{ platform: 'greenhouse', token: 'acme' }] }, beta: { checked_on: '2026-12-15', boards: [{ platform: 'lever', token: 'beta' }] } };
   // What each employer's own site shows, by host; a missing host cannot be reached.
@@ -114,7 +132,7 @@ before(async () => {
   syncFn = sync;
   mail = []; scans = [];
   const auth = createAuth(db, { ownerEmail: OWNER, mailer: async (m) => { mail.push(m); }, log: () => {} });
-  admin = createAdmin(db, { seed: () => seed, jobBoards: () => jobBoards, sync, discover, fetchPage, log: () => {}, scan: async (d, o) => { scans.push(o.only); return {}; } });
+  admin = createAdmin(db, { seed: () => seed, jobBoards: () => jobBoards, sync, discover, fetchPage, log: () => {}, scan: async (_d, o) => { scans.push(o.only); return {}; } });
   server = createServer(db, { webDir: '/nonexistent', auth, admin, authLimit: rateLimiter({ limit: 1000, windowMs: 60_000 }) });
   await new Promise<void>((res) => server.listen(0, '127.0.0.1', res));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -188,7 +206,7 @@ test('research finds stay private until approved; finding one again makes no sec
   assert.deepEqual(q2.rejected.map((r: any) => [r.id, r.reason]), [['ghost-co', 'Agency, not an employer']]);
   const re = await call('POST', '/api/admin/candidates/ghost-co/reopen', { cookie: owner, body: {} });
   assert.equal(re.status, 200);
-  await new Promise((r) => setTimeout(r, 50));
+  await admin.idle(); // reopening starts a check
   assert.equal((await db.query(`SELECT status FROM employer_candidates WHERE id = 'ghost-co'`)).rows[0].status, 'pending');
 
   // The owner adding the same employer by hand settles the find: one company.
@@ -248,7 +266,7 @@ test('a culture link that worked again and breaks once more is back in the queue
 test('the queue: inspect, correct, defer, recheck; a failed recheck keeps the last good board (#162)', { skip }, async () => {
   const owner = await signIn();
   const q = (await call('GET', '/api/admin/review', { cookie: owner })).json;
-  const ev = q.groups.find((g: any) => g.kind === 'evidence' && g.cause === 'Evidence older than 2024');
+  const ev = q.groups.find((g: any) => g.kind === 'evidence' && g.cause === 'Evidence two years old or older');
   assert.ok(ev.items.some((i: any) => i.key === 'evidence:acme'));
   assert.ok(!q.groups.some((g: any) => g.items.some((i: any) => i.key === 'evidence:beta')), 'dated evidence is fine');
   assert.ok(q.measures.active >= 2 && q.measures.dated >= 1);
@@ -370,7 +388,7 @@ test('a check cut off by a restart is made again; one that is running is left al
   const old = createAdmin(db, { ...options, discover: async () => { await held; return page; } });
   const fresh = createAdmin(db, { ...options, discover: async () => { calls++; return page; } });
   const first = await old.queueCandidate({ name: 'Slow Co', website: 'https://slow.test' }) as { done?: Promise<string> };
-  while ((await state()).s !== 'checking') await new Promise((r) => setTimeout(r, 5));
+  await until(async () => (await state()).s === 'checking', 'the check starts');
 
   await db.query(`UPDATE employer_candidates SET next_check_at = now() + interval '9 days' WHERE id <> 'slow-co'`);
   assert.deepEqual(await fresh.review.retryDue(), { checked: 0, confirmed: 0 });

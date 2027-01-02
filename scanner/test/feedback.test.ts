@@ -6,8 +6,10 @@ import { cropFor } from '../../web/capture.ts';
 import { BadInput } from '../src/admin.ts';
 import { KINDS, TAGS, MAX_TAGS as WEB_MAX_TAGS, cleanTag } from '../../web/issue.ts';
 import { companyIssue, HIDE_REASONS } from '../../web/avoid.ts';
-import { HAIKU, refineIssue, TooLong } from '../../web/claude.ts';
+import { refineIssue, TooLong } from '../../web/claude.ts';
+import { HAIKU } from '../../web/llm/price.ts';
 import type { AiClient, AiParams, PaidError } from '../../web/claude.ts';
+import { pool } from './make.ts';
 
 test('a new issue needs a title and keeps to its labels', () => {
   assert.throws(() => feedbackIssue({ title: 'x' }), BadInput);
@@ -82,24 +84,24 @@ test('the text of an issue calls nobody, fetches nothing and hides no link, and 
 
 test('pictures in an issue are at the address in the settings, never at one the request names (#343)', async () => {
   const sent: string[] = [], kept: string[] = [];
-  const db = { query: async (sql: string) => { kept.push(sql); return { rows: [] }; } };
+  const db = pool(async (sql) => { kept.push(sql); return { rows: [] }; });
   const fetchFn = async (_: any, init: any) => { sent.push(JSON.parse(init.body).body); return new Response(JSON.stringify({ number: 9, html_url: 'https://github.com/o/r/issues/9' }), { status: 201 }); };
   const input = { title: 'Boxes overlap', pictures: [asUrl(webp())] };
-  const unset = createReports(db as any, { token: 't', repo: 'o/r', site: '', fetchFn, log: () => {} });
+  const unset = createReports(db, { token: 't', repo: 'o/r', site: '', fetchFn, log: () => {} });
   await assert.rejects(unset.feedback({}, input, { origin: 'https://evil.example' }), /SITE_URL is not set/);
   assert.deepEqual([sent, kept], [[], []]);
   await unset.feedback({}, { title: 'No pictures' }, { origin: 'https://evil.example' });
   await unset.feedback({}, input, { origin: 'http://127.0.0.1:3000' });
   assert.match(sent[1], /http:\/\/127\.0\.0\.1:3000\/api\/issue-pictures\//, 'trying it at home needs no setting');
-  await createReports(db as any, { token: 't', repo: 'o/r', site: 'https://site.example', fetchFn, log: () => {} }).feedback({}, input, { origin: 'https://evil.example' });
+  await createReports(db, { token: 't', repo: 'o/r', site: 'https://site.example', fetchFn, log: () => {} }).feedback({}, input, { origin: 'https://evil.example' });
   assert.match(sent[2], /https:\/\/site\.example\/api\/issue-pictures\//);
   assert.ok(!sent.join().includes('evil.example'));
 });
 
 test('a picture is read from the database once, and only the last ones are kept (#346)', async () => {
   let asked = 0;
-  const db = { query: async (_: string, [id]: string[]) => { asked++; return { rows: id.startsWith('f') ? [] : [{ type: 'image/webp', data: webp() }] }; } };
-  const r = createReports(db as any, { token: 't', repo: 'o/r', log: () => {} }), id = (n: number) => n.toString(16).padStart(32, '0');
+  const db = pool(async (_, [id]) => { asked++; return { rows: id.startsWith('f') ? [] : [{ type: 'image/webp', data: webp() }] }; });
+  const r = createReports(db, { token: 't', repo: 'o/r', log: () => {} }), id = (n: number) => n.toString(16).padStart(32, '0');
   for (let i = 0; i < 5; i++) assert.equal((await r.picture(id(1)))!.type, 'image/webp');
   assert.equal(asked, 1);
   for (let i = 2; i < 40; i++) await r.picture(id(i));
@@ -122,16 +124,16 @@ test('pictures: only a few, only real WebP, JPEG or PNG data, and none too large
 
 test('pictures: kept, shown in the issue beside their pick, and gone again if GitHub refuses it (#287)', async () => {
   const rows = new Map();
-  const db = { query: async (sql: string, args: any) => {
+  const db = pool(async (sql, args) => {
     if (/^INSERT/.test(sql)) rows.set(args[0], { type: args[1], data: args[2], issue: null });
     else if (/^UPDATE/.test(sql)) for (const id of args[0]) rows.get(id).issue = args[1];
     else if (/^DELETE.*ANY/.test(sql)) for (const id of args[0]) rows.delete(id);
     else if (/^SELECT/.test(sql)) return { rows: rows.has(args[0]) ? [rows.get(args[0])] : [] };
     return { rows: [] };
-  } };
+  });
   let status = 201, body;
-  const fetchFn = async (url: any, init: any) => { body = JSON.parse(init.body).body; return new Response(JSON.stringify({ number: 9, html_url: 'https://github.com/o/r/issues/9' }), { status }); };
-  const r = createReports(db as any, { token: 't', repo: 'o/r', site: 'https://site.example/', fetchFn, log: () => {} });
+  const fetchFn = async (_url: any, init: any) => { body = JSON.parse(init.body).body; return new Response(JSON.stringify({ number: 9, html_url: 'https://github.com/o/r/issues/9' }), { status }); };
+  const r = createReports(db, { token: 't', repo: 'o/r', site: 'https://site.example/', fetchFn, log: () => {} });
   const input = { title: 'Boxes overlap', pictures: [asUrl(webp()), asUrl(webp(60))], context: { items: [{ kind: 'area', rect: {}, picture: 1 }] } };
   await r.feedback({}, input);
   const [first, second] = [...rows.keys()];
@@ -145,21 +147,21 @@ test('pictures: kept, shown in the issue beside their pick, and gone again if Gi
   assert.equal(rows.size, 2, 'the refused issue left no pictures behind');
   // The second picture cannot be saved: the first goes too, and nothing is filed (#385).
   let saved = 0; body = undefined;
-  const half = { query: async (sql: string, args: any) => { if (/^INSERT/.test(sql) && ++saved === 2) throw new Error('disk full'); return db.query(sql, args); } };
-  await assert.rejects(createReports(half as any, { token: 't', repo: 'o/r', site: 'https://site.example', fetchFn, log: () => {} }).feedback({}, input), /disk full/);
+  const half = pool(async (sql, args) => { if (/^INSERT/.test(sql) && ++saved === 2) throw new Error('disk full'); return db.query(sql, args); });
+  await assert.rejects(createReports(half, { token: 't', repo: 'o/r', site: 'https://site.example', fetchFn, log: () => {} }).feedback({}, input), /disk full/);
   assert.deepEqual([rows.size, body], [2, undefined]);
 });
 
 test('an answer of GitHub that is lost files no second issue and keeps the pictures of the first (#492)', async () => {
   const pictures = new Map<string, { type: string; data: Buffer; issue: number | null }>();
   let down = false;
-  const db = { query: async (sql: string, args: any) => {
+  const db = pool(async (sql, args) => {
     if (/^INSERT/.test(sql)) pictures.set(args[0], { type: args[1], data: args[2], issue: null });
     else if (/^UPDATE/.test(sql)) { if (down) throw new Error('database away'); for (const id of args[0]) pictures.get(id)!.issue = args[1]; }
     else if (/^DELETE.*ANY/.test(sql)) for (const id of args[0]) pictures.delete(id);
     else if (/^SELECT/.test(sql)) return { rows: pictures.has(args[0]) ? [pictures.get(args[0])] : [] };
     return { rows: [] };
-  } };
+  });
   const issues: { number: number; html_url: string; body: string }[] = [], asked: string[] = [];
   let mode: 'lost' | 'late' | 'ok' | 'away' = 'lost';
   const fetchFn = (async (url: string, init: RequestInit = {}) => {
@@ -171,7 +173,7 @@ test('an answer of GitHub that is lost files no second issue and keeps the pictu
     if (mode === 'lost') throw new Error('timeout');
     return mode === 'late' ? new Response('', { status: 502 }) : new Response(JSON.stringify(issues.at(-1)), { status: 201 });
   }) as typeof fetch;
-  const make = () => createReports(db as any, { token: 't', repo: 'o/r', site: 'https://site.example', fetchFn, log: () => {} });
+  const make = () => createReports(db, { token: 't', repo: 'o/r', site: 'https://site.example', fetchFn, log: () => {} });
   const r = make(), me = { userId: 1 };
   for (const how of ['lost', 'late'] as const) {
     mode = how;

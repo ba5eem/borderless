@@ -11,6 +11,7 @@
 // When none of them applies the result is { roles: null }: unknown, not zero.
 
 import { htmlToText, decodeEntities, elements, stripTags } from './text.ts';
+import { itemAt } from './sure.ts';
 import type { Day } from '../../web/types.ts';
 
 /** A role read off a careers page. */
@@ -82,7 +83,7 @@ function fromZoho(html: string, base: string): ReadRole[] | 'unread' | null {
   const at = /^\/(?:jobs\/)?[^/]+/.exec(site.pathname)?.[0];
   // The page's own link where it has one, so a role you marked before keeps its address.
   const links = new Map<string, string>();
-  for (const m of html.matchAll(/\bhref="([^"]*\/(\d{10,})(?:\/[^"]*)?)"/g)) if (!links.has(m[2])) links.set(m[2], m[1]);
+  for (const m of html.matchAll(/\bhref="([^"]*\/(\d{10,})(?:\/[^"]*)?)"/g)) if (!links.has(itemAt(m, 2))) links.set(itemAt(m, 2), itemAt(m, 1));
   return list.flatMap((x): ReadRole[] => {
     const o = (x ?? {}) as Record<string, unknown>, title = clean(o.Posting_Title ?? o.Job_Opening_Name);
     if (o.Remote_Job !== true || o.Publish === false || !title) return [];
@@ -123,7 +124,7 @@ function fromApplyLinks(html: string, base: string) {
   const tokens: ({ kind: 'h'; text: string } | { kind: 'a'; href: string; text: string })[] = [];
   for (const e of elements(html, 'h[1-5]|a', (name, attrs) => name !== 'a' || !!hrefIn(attrs))) {
     if (e.name !== 'a') tokens.push({ kind: 'h', text: clean(e.inner) });
-    else tokens.push({ kind: 'a', href: hrefIn(e.attrs)!, text: clean(e.inner) });
+    else { const href = hrefIn(e.attrs); if (href) tokens.push({ kind: 'a', href, text: clean(e.inner) }); }
   }
   const roles: ReadRole[] = [];
   let heading: string | null = null, used = new Set<string>();

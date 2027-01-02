@@ -15,6 +15,7 @@
 import { findBoards, fetchJobs, PLATFORMS } from './ats/index.ts';
 import { getHtml, getJson } from './http.ts';
 import { keepOwnBoards, isDirectory, boardKey } from './ownboards.ts';
+import { itemAt } from './sure.ts';
 import { jobsLinks } from './text.ts';
 import { isHomepage, careersAddress, landedOn } from './pageroles.ts';
 import type { Day, StatusError } from '../../web/types.ts';
@@ -38,8 +39,8 @@ const norm = (s: unknown) => String(s ?? '').toLowerCase().normalize('NFKD').rep
 function slugGuesses(company: SeedCompany) {
   const out = new Set([company.id, company.id.replace(/-/g, ''), norm(company.name)]);
   try {
-    const host = new URL(company.website!).hostname.replace(/^www\./, '');
-    out.add(host.split('.')[0]);
+    const host = new URL(company.website ?? '').hostname.replace(/^www\./, '');
+    out.add(itemAt(host.split('.'), 0));
   } catch { /* no website */ }
   return [...out].filter((s) => s && s.length >= 3);
 }
@@ -69,7 +70,7 @@ export function textNamesCompany(company: SeedCompany, texts: (string | null | u
 function companyDomains(company: SeedCompany) {
   const out = new Set<string>();
   for (const u of [company.website, ...(company.additional_websites ?? [])]) {
-    try { out.add(new URL(u!).hostname.replace(/^www\./, '').toLowerCase()); } catch { /* skip */ }
+    try { out.add(new URL(u ?? '').hostname.replace(/^www\./, '').toLowerCase()); } catch { /* skip */ }
   }
   return [...out];
 }
@@ -83,7 +84,8 @@ function companyDomains(company: SeedCompany) {
 async function probe(company: SeedCompany, errors: string[]) {
   // "Not found" is an answer; anything else means this place could not be checked.
   const failed = (platform: string, token: string, err: unknown) => {
-    if (!((err as StatusError).status! >= 400 && (err as StatusError).status! < 500 && (err as StatusError).status !== 429)) errors.push(`${platform}/${token}: ${(err as Error).message}`);
+    const { status = 0 } = err as StatusError;
+    if (!(status >= 400 && status < 500 && status !== 429)) errors.push(`${platform}/${token}: ${(err as Error).message}`);
   };
   const domains = companyDomains(company);
   const hits: FoundBoard[] = [];
@@ -169,7 +171,7 @@ export async function discoverCompany(company: SeedCompany, override: BoardOverr
     }
     return boards;
   };
-  const hasOpenings = () => [...seen.values()].some((b) => b.jobs! > 0);
+  const hasOpenings = () => [...seen.values()].some((b) => (b.jobs ?? 0) > 0);
 
   // 1. Jobs URLs from the seed data.
   const listed = [careers.careers_url, ...(careers.other_jobs_urls ?? [])].filter(Boolean);
@@ -212,12 +214,12 @@ export async function discoverCompany(company: SeedCompany, override: BoardOverr
     await consider(p.hits, 'name_probe');
   }
 
-  const all = [...seen.values()].filter((b) => b.jobs !== null);
-  const open = all.filter((b) => b.jobs! > 0);
+  const all = [...seen.values()].flatMap((b) => (b.jobs === null ? [] : [{ ...b, jobs: b.jobs }]));
+  const open = all.filter((b) => b.jobs > 0);
   let boards = open.length ? open : all;
   const probed = boards.filter((b) => b.foundVia === 'name_probe');
   if (probed.length > 1 && probed.length === boards.length) {
-    boards = [probed.sort((a, b) => b.jobs! - a.jobs!)[0]];
+    boards = probed.sort((a, b) => b.jobs - a.jobs).slice(0, 1);
   }
   const kept = new Set(boards.map((b) => `${b.platform}:${b.token}`.toLowerCase()));
   // Boards held back are kept with the guesses, for a person to look at.

@@ -5,6 +5,7 @@
 // imports from before the queue. Each can be inspected, corrected, deferred or checked again.
 
 import { h, fmtDay, num, ext } from '../dom.ts';
+import { promptInput } from '../ask.ts';
 import type { Attrs, Kid } from '../dom.ts';
 import type { Day, IsoTime } from '../types.ts';
 
@@ -84,18 +85,18 @@ export function reviewSection(R: ReviewQueue, ctx: ReviewContext) {
   const post = (path: string, body: object = {}, done?: string, opts?: ActOptions) => act(() => api('POST', path, body), done, opts);
   const item = (key: string, action: string, body: object, done: string, opts: ActOptions = { reload: false }) => post(`/api/admin/review/${action}`, { key, ...body }, done, opts);
   const btn = (label: string, onclick: () => unknown, attrs: Attrs = {}) => h('button', { class: 'jb', type: 'button', onclick, ...attrs }, label);
-  const deferBtn = (i: ReviewItem) => btn('Defer', () => {
-    const d = prompt(`Put “${i.title}” off for how many days?`, '14');
+  const deferBtn = (i: ReviewItem) => btn('Defer', async () => {
+    const d = await promptInput(`Put “${i.title}” off for how many days?`, { value: '14', type: 'number', required: true, yes: 'Defer' });
     if (d === null) return;
     item(i.key, 'defer', { days: Number(d) }, `Deferred for ${d} days.`);
   });
-  const resolveBtn = (i: ReviewItem, label = 'Mark verified', resolution = 'verified') => btn(label, () => {
-    const note = prompt(`${label}: a note for the record (optional)`, '');
+  const resolveBtn = (i: ReviewItem, label = 'Mark verified', resolution = 'verified') => btn(label, async () => {
+    const note = await promptInput(`${label}: ${i.title}`, { label: 'A note for the record (optional)', yes: label });
     if (note === null) return;
     item(i.key, 'resolve', { resolution, note }, `Recorded: ${RESOLUTION[resolution]}.`);
   });
   const recheckBtn = (i: ReviewItem, label = 'Check again') => btn(label, () => item(i.key, 'recheck', {}, `Checking ${i.title} again…`));
-  const co = (c: CompanyRef | null) => (c?.id ? h('button', { class: 'co', type: 'button', onclick: () => { close(); selectCompany(c.id!); } }, c.name ?? c.id) : h('strong', null, c?.name ?? ''));
+  const co = (c: CompanyRef | null) => { const id = c?.id; return id ? h('button', { class: 'co', type: 'button', onclick: () => { close(); selectCompany(id); } }, c?.name ?? id) : h('strong', null, c?.name ?? ''); };
 
   function evidenceForm(i: ReviewItem) {
     const id = i.key.replace(/[^a-z0-9]/gi, '-');
@@ -127,11 +128,11 @@ export function reviewSection(R: ReviewQueue, ctx: ReviewContext) {
       case 'employer': return [
         // Only an employer confirmed on its own site can be approved.
         i.canApprove ? btn('Approve', () => post(`/api/admin/candidates/${id}/approve`, {}, `Approved ${i.title}. It is on the list now and its board is being read.`), { title: 'Put it on the public list' }) : null,
-        btn('Reject', () => { const why = prompt(`Reject ${i.title}? It stays private and is not queued again.\n\nReason:`); if (!why) return; post(`/api/admin/candidates/${id}/reject`, { reason: why }, `Rejected ${i.title}.`, { reload: false }); }),
+        btn('Reject', async () => { const why = await promptInput(`Reject ${i.title}?`, { detail: 'It stays private and is not queued again.', label: 'Reason', required: true, yes: 'Reject' }); if (!why) return; post(`/api/admin/candidates/${id}/reject`, { reason: why }, `Rejected ${i.title}.`, { reload: false }); }),
         recheckBtn(i)];
       case 'import': return [
         btn('Keep', () => post(`/api/admin/companies/${id}/confirm-import`, {}, `${i.title} reviewed. From now on it is left out while it has no job board or careers page, like any company.`)),
-        btn('Remove', () => { const why = prompt(`Remove ${i.title}? Its history is kept and you can restore it.\n\nReason (optional):`); if (why === null) return; post(`/api/admin/companies/${id}/remove`, { reason: why }, `Removed ${i.title}.`); })];
+        btn('Remove', async () => { const why = await promptInput(`Remove ${i.title}?`, { detail: 'Its history is kept and you can restore it.', label: 'Reason (optional)', yes: 'Remove' }); if (why === null) return; post(`/api/admin/companies/${id}/remove`, { reason: why }, `Removed ${i.title}.`); })];
       case 'evidence': return [evidenceForm(i), resolveBtn(i), deferBtn(i)];
       case 'board': case 'page': return [recheckBtn(i, 'Re-check board'), resolveBtn(i, 'Leave as is', 'wont_fix'), deferBtn(i)];
       case 'culture': return [cultureForm(i), recheckBtn(i), deferBtn(i)];
@@ -141,10 +142,11 @@ export function reviewSection(R: ReviewQueue, ctx: ReviewContext) {
   }
 
   function row(i: ReviewItem) {
+    const also = (i.companies ?? []).slice(1);
     return h('div', { class: 'arow rv' },
       i.company?.id ? co(i.company) : h('strong', null, i.title),
       i.company?.id && i.title !== i.company.name ? h('span', null, i.title) : null,
-      (i.companies ?? []).length > 1 ? h('span', { class: 'mut' }, `also ${i.companies!.slice(1).map((c) => c.name).join(', ')}`) : null,
+      also.length ? h('span', { class: 'mut' }, `also ${also.map((c) => c.name).join(', ')}`) : null,
       h('span', { class: 'mut' }, i.detail),
       i.warning ? h('span', { class: 'rv-warn' }, i.warning) : null,
       ...(i.sources ?? []).map((s) => ext(s.url, s.label)),
@@ -170,7 +172,7 @@ export function reviewSection(R: ReviewQueue, ctx: ReviewContext) {
     h('h3', { class: 'h' }, `Review · ${num(m.open)}`),
     h('p', { class: 'mut hint' }, 'Research finds wait here, private, until you approve them: only one confirmed on its own site (a job board or careers page, even with no openings) can be approved. Below them: evidence to re-check, sources that keep failing, broken culture links and listing reports, most-read employers first. Nothing here is shown to visitors; reports are never closed on GitHub from here.'),
     h('p', { class: 'rv-meas' },
-      `Dated worldwide evidence (2024 or later, or checked by you): ${num(m.dated)} of ${num(m.active)} employers (${pct(m.dated, m.active)}%), ${num(m.undated)} undated · `,
+      `Dated worldwide evidence (less than two years old, or checked by you): ${num(m.dated)} of ${num(m.active)} employers (${pct(m.dated, m.active)}%), ${num(m.undated)} undated · `,
       `${num(m.open)} open, ${num(m.deferred)} deferred`,
       m.oldest ? ` · oldest open since ${day(m.oldest.openedAt)} (${m.oldest.title})` : '',
       ` · last 90 days: ${num(m.resolved90)} of ${num(m.opened90)} resolved (${pct(m.resolved90, m.opened90)}%), ${num(m.recovered90)} recovered by themselves`),
@@ -187,7 +189,7 @@ export function reviewSection(R: ReviewQueue, ctx: ReviewContext) {
         h('span', { class: 'mut' }, c.reason), h('span', { class: 'm' }, day(c.decided_at)),
         h('span', { class: 'acts' }, btn('Reopen', () => post(`/api/admin/candidates/${encodeURIComponent(c.id)}/reopen`, {}, `${c.name} is back in the queue and being checked.`, { reload: false }))))))) : null,
     R.recent.length ? h('details', null, h('summary', null, 'Recently resolved'),
-      h('div', { class: 'alist' }, R.recent.map((r) => h('div', { class: 'arow' }, h('span', null, r.key.replace(/^[a-z]+:/, '')), h('span', { class: 'mut' }, `${KIND[r.kind] ?? r.kind}: ${RESOLUTION[r.resolution!] ?? r.resolution ?? ''}`),
+      h('div', { class: 'alist' }, R.recent.map((r) => h('div', { class: 'arow' }, h('span', null, r.key.replace(/^[a-z]+:/, '')), h('span', { class: 'mut' }, `${KIND[r.kind] ?? r.kind}: ${RESOLUTION[r.resolution ?? ''] ?? r.resolution ?? ''}`),
         r.note ? h('span', { class: 'mut' }, r.note) : null,
         r.previous ? h('span', { class: 'm' }, `before: ${previousText(r.previous)}`) : null,
         h('span', { class: 'm' }, day(r.resolved_at)))))) : null);

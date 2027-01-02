@@ -1,6 +1,12 @@
 {
   "compilerOptions": {
     "strict": true,
+    // Beyond "strict" (#546): nothing unused, no path of a function that gives no answer, and what is looked up in a list
+    // or a record may be missing. Where one of them is off, the config that turns it off says why.
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noImplicitReturns": true,
+    "noUncheckedIndexedAccess": true,
     "noEmit": true,
     "target": "esnext",
     "module": "esnext",

@@ -8,10 +8,12 @@
 // versions saved three examples on every first visit; people who visited before keep them.
 
 import { h, num } from './dom.ts';
+import { keepFocus } from './keepfocus.ts';
 import * as store from './store.ts';
 import { CATEGORIES } from './categories.ts';
 import { LEVELS, URGENCY } from './seeker.ts';
 import { choice, languageList } from './prefs.ts';
+import { SAMPLE_EMPLOYERS } from './setup-start.ts';
 import type { Attrs, Kid } from './dom.ts';
 import type { PrefsOpen } from './prefs.ts';
 import type { AppState, Company, Level, Mine, Profile, SomeProfile, Urgency } from './types.ts';
@@ -32,23 +34,12 @@ export interface SetupContext {
 }
 export type Setup = ReturnType<typeof createSetup>;
 
-/** Employers offered as examples. Never saved unless you choose them. */
-export const SAMPLE_EMPLOYERS = ['gitlab', 'automattic', 'zapier'];
 const SETUP_KEY = 'setup';
 
 /**
- * The watchlist to start with when this browser has no saved one. Before #148 the samples were
- * watched for everyone and only written once something else changed, so a returning visitor
- * (one with a last visit or a finished tour) keeps them as real saves; a new one starts empty.
- */
-export const startingWatch = ({ returning }: { returning: boolean }) => (returning ? [...SAMPLE_EMPLOYERS] : []);
-
-/** Whether to offer the setup: never after it was done or skipped, or after the old tour. */
-export const offerSetup = ({ setup, tourSeen, params = '', hash = '' }: { setup?: unknown; tourSeen?: unknown; params?: string; hash?: string }) => !setup && !tourSeen && !/(^|[?&])tour\b/.test(params) && hash !== '#owner';
-
-/**
  * ctx: { companies(), profile(), updateProfile(patch), mine, save(), set(patch), select(id),
- * startTour(), openPrefs() }. Returns { shouldOffer(), open(), dialog, helpButton, help, suggest() }.
+ * startTour(), openPrefs() }. Returns { open(), dialog, help, openHelp() }.
+ * setup-start.ts has what comes before it: whether it is offered, and the examples for an empty watchlist.
  */
 export function createSetup(ctx: SetupContext) {
   const dialog = h('dialog', { class: 'settings setup', 'aria-labelledby': 'setup-title' });
@@ -63,17 +54,6 @@ export function createSetup(ctx: SetupContext) {
     if (watched(id)) delete ctx.mine.watch[id]; else ctx.mine.watch[id] = true;
     ctx.save({ now: true });
     ctx.set({});
-  }
-
-  /** Suggestions for an empty watchlist, labelled as such. */
-  function suggest() {
-    const C = ctx.companies();
-    const list = SAMPLE_EMPLOYERS.map((id) => C.find((c) => c.id === id)).filter(Boolean) as Company[];
-    if (!list.length) return h('p', { class: 'mut note' }, 'Star a company (★ Watch) to follow it here.');
-    return h('div', { class: 'mut note suggest' },
-      h('span', { class: 'tag unk', title: 'Examples only: nothing is on your watchlist until you choose it' }, 'Suggestions'), ' ',
-      list.map((c) => h('button', { class: 'jb', type: 'button', title: `Watch ${c.name}: adds it to your watchlist in this browser`, onclick: () => toggleWatch(c.id) }, '☆ ', c.name)),
-      ' or star any company (★ Watch).');
   }
 
   // ---------- the steps ----------
@@ -146,22 +126,27 @@ export function createSetup(ctx: SetupContext) {
           h('div', { class: 'fld' }, h('span', { class: 'lbl' }, 'Your level'), choice('su-level', 'Your level', LEVELS, draft.level, (v) => { draft.level = v; })),
           h('div', { class: 'fld' }, h('span', { class: 'lbl' }, 'How badly do you need a job?'), choice('su-urgency', 'How badly do you need a job', URGENCY, draft.urgency, (v) => { draft.urgency = v; })))];
     } else {
-      const q = query.trim().toLowerCase();
-      const found = q ? C.filter((c) => c.name.toLowerCase().includes(q)).slice(0, 6) : [];
       const samples = SAMPLE_EMPLOYERS.map((id) => C.find((c) => c.id === id)).filter(Boolean) as Company[];
-      const row = (c: Company, sample: boolean) => h('li', null,
+      const row = (c: Company, sample: boolean) => h('li', { 'data-scope': c.id },
         h('span', { class: 'nm' }, c.name, sample ? h('span', { class: 'tag unk', title: 'An example, not saved until you watch it' }, 'Suggestion') : null),
         h('span', { class: 'mut m' }, c.open === null ? 'openings unknown' : c.open === 0 ? 'no openings now' : `${num(c.open)} open`),
-        h('button', { class: 'jb', type: 'button', 'aria-pressed': String(watched(c.id)), onclick: async () => { await toggleWatch(c.id); if (watched(c.id) && !done.includes('watch')) done.push('watch'); draw(); } }, watched(c.id) ? '★ Watching' : '☆ Watch'));
+        h('button', { class: 'jb', type: 'button', 'data-act': 'watch', 'aria-pressed': String(watched(c.id)), onclick: () => { toggleWatch(c.id); if (watched(c.id) && !done.includes('watch')) done.push('watch'); results(); } }, watched(c.id) ? '★ Watching' : '☆ Watch'));
       const search = h('input', { class: 'inp', id: 'su-find', type: 'search', value: query, placeholder: `Find any of ${num(C.length)} employers`,
-        oninput: (e: Event & { target: HTMLInputElement }) => { query = e.target.value; draw(); const n = dialog.querySelector<HTMLInputElement>('#su-find'); n?.focus(); n?.setSelectionRange(query.length, query.length); } });
-      const n = Object.keys(ctx.mine.watch).length;
+        oninput: (e: Event & { target: HTMLInputElement }) => { query = e.target.value; results(); } });
+      // Only what was found is drawn again as you type: the field stays, with its caret, its undo and a word half composed (#558).
+      const list = h('div'), count = h('p', { class: 'mut', role: 'status' });
+      const results = () => keepFocus([list], () => {
+        const q = query.trim().toLowerCase(), found = q ? C.filter((c) => c.name.toLowerCase().includes(q)).slice(0, 6) : [], n = Object.keys(ctx.mine.watch).length;
+        list.replaceChildren(...[
+          found.length ? h('ul', { class: 'su-list' }, found.map((c) => row(c, false))) : q ? h('p', { class: 'mut' }, 'No employer by that name.') : null,
+          ...(samples.length ? [h('p', { class: 'lbl', style: { marginTop: '10px' } }, 'Suggestions'), h('ul', { class: 'su-list' }, samples.map((c) => row(c, true)))] : [])].filter((x) => x !== null));
+        count.textContent = n ? `${n} on your watchlist.` : 'Nothing on your watchlist yet.';
+      });
+      results();
       body = [h('h3', null, 'Watch an employer'),
         h('p', { class: 'mut' }, 'Watched employers show at the top with their open roles, including those with no openings right now. Saved in this browser only.'),
         h('label', { class: 'fld', for: 'su-find' }, h('span', { class: 'lbl' }, 'Find an employer'), search),
-        found.length ? h('ul', { class: 'su-list' }, found.map((c) => row(c, false))) : q ? h('p', { class: 'mut' }, 'No employer by that name.') : null,
-        samples.length ? [h('p', { class: 'lbl', style: { marginTop: '10px' } }, 'Suggestions'), h('ul', { class: 'su-list' }, samples.map((c) => row(c, true)))] : null,
-        h('p', { class: 'mut', role: 'status' }, n ? `${n} on your watchlist.` : 'Nothing on your watchlist yet.')];
+        list, count];
     }
     dialog.replaceChildren(h('div', { class: 'sform' }, head,
       h('section', { class: 'setup-body' }, body,
@@ -171,10 +156,6 @@ export function createSetup(ctx: SetupContext) {
           h('span', { class: 'mut hint' }, 'Change any of this later in Preferences. The full tour is under ? Help.')))));
   }
 
-  async function shouldOffer() {
-    const [setup, tourSeen] = await Promise.all([store.get('kv', SETUP_KEY).catch(() => 'unknown'), store.get('kv', 'tourSeen').catch(() => 'unknown')]);
-    return offerSetup({ setup, tourSeen, params: location.search, hash: location.hash });
-  }
   /** ways: first asks which of the two ways to use the page you want. */
   function open({ ways = false } = {}) {
     const pf = ctx.profile?.() ?? {};
@@ -196,13 +177,12 @@ export function createSetup(ctx: SetupContext) {
     help.replaceChildren(h('div', { class: 'sform' },
       h('div', { class: 'shead' }, h('h2', { class: 'h' }, '? Help'), h('button', { class: 'jb', type: 'button', onclick: () => help.close() }, 'Close')),
       h('section', null, h('ul', { class: 'help-list' },
-        ctx.startTour ? item('Take the tour', 'About 90 seconds on the real data. Esc leaves it any time.', () => ctx.startTour!()) : null,
+        ctx.startTour ? item('Take the tour', 'About 90 seconds on the real data. Esc leaves it any time.', () => ctx.startTour?.()) : null,
         item('Open Chat', 'The simple way: every job is a conversation.', () => ctx.openChat()),
         item('Quick setup', 'Citizenship, languages, the role and level you want, and an employer to watch.', () => open())),
       h('p', { class: 'mut hint' }, 'Borderless checks each employer’s own job board about every hour. More in ', h('a', { href: '/about' }, 'About'), ' and ', h('a', { href: '/privacy' }, 'Privacy'), '.'))));
     help.showModal();
   }
-  const helpButton = h('button', { class: 'sg sm tour-btn', type: 'button', title: 'The tour and quick setup', 'aria-haspopup': 'dialog', onclick: openHelp }, '? Help');
 
-  return { shouldOffer, open, dialog, help, helpButton, openHelp, suggest, get isOpen() { return dialog.open; } };
+  return { open, dialog, help, openHelp };
 }

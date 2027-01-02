@@ -6,82 +6,21 @@
 //   fits    fit score per posting version+profile key `${postingId}:${hash}:${profileHash}`
 //   pages   roles read from a careers page         key `${companyId}:${pageHash}`
 
-import { FORMAT, VERSION, STORES, NOT_IN_BACKUP, validateBackup, mergeKv, withoutKeys, withKeysOf, looseFiles } from './backup.ts';
-import { pruneExpiredJobs } from './sources.ts';
-import type { Weights } from './effort.ts';
-import type { Chats } from './chat/talks.ts';
-import type { BackupFile, Prefer, StoreName } from './backup.ts';
-import type { NewRole } from './newjobs.ts';
-import type { LocalResearch } from './research/local.ts';
-import type { LegacySettings, ResearchSettings } from './research/research.ts';
-import type { HabitData } from './breaks.ts';
-import type { FocusData } from './focus.ts';
-import type { ProviderConfig, ProviderId } from './llm/providers.ts';
-import type { WatchlistData } from './watchlist.ts';
-import type { LayoutPrefs } from './layout.ts';
-import type { SavedSearch } from './searches.ts';
-import type { Career } from './career.ts';
-import type { QuickApplyData } from './apply/types.ts';
-import type { DiscData } from './disc-store.ts';
-import type { Experiment, SavedIdeas, Snapshot } from './apps-insight-store.ts';
-import type { Insights } from './insights.ts';
-import type { SavedPrep } from './interview.ts';
-import type { AiLabel, Day, Doc, Draft, Fit, IsoTime, Job, Mine, PageRead, Profile, Sealed, Settings, TrackerData } from './types.ts';
+import type { AiLabel, Fit, Job, PageRead } from './types.ts';
+
+export type StoreName = 'kv' | 'labels' | 'fits' | 'pages';
+export const STORES: StoreName[] = ['kv', 'labels', 'fits', 'pages'];
 
 /** The browser cache with the last hiring data (pulse.ts, #405). Named here because erasing everything deletes it. */
 export const PULSE_CACHE = 'borderless-pulse';
 
-/** What is under each key of the `kv` store. Anything read may come from an older version. */
+/**
+ * What is under each key of the `kv` store. Anything read may come from an older version. Each feature adds its own
+ * keys where it keeps them (`declare module './store.ts'`), so that this file knows none of them (#554).
+ */
 export interface KvSchema {
   dbGeneration: string;
-  settings: Settings;
-  vaultKey: CryptoKey;
-  llm: LlmChoice;
-  profile: Partial<Profile>;
-  mine: Partial<Mine>;
-  tracker: Partial<TrackerData>;
-  spend: Record<string, number>;
-  lastVisit: Day;
-  lastRun: LastRun;
-  documents: Record<string, Doc>;
-  workspace: Record<string, Draft>;
-  interviewPrep: Record<string, SavedPrep>;
-  career: Career;
-  quickApply: QuickApplyData;
-  chats: Chats;
-  /** The words of the postings you applied to, and the changes you are trying (apps-insight-store.ts, #416). */
-  snapshots: Record<string, Snapshot>;
-  experiments: Record<string, Experiment>;
-  insightIdeas: SavedIdeas | null;
-  disc: DiscData;
-  insights: Insights;
-  applications: { remindedDay: Day | null; sort?: string };
-  watchlist: Partial<WatchlistData>;
-  layout: LayoutPrefs;
-  layoutViews: Record<string, LayoutPrefs>;
-  savedSearches: Record<string, SavedSearch>;
-  /** What counts how much in Overall opportunity (effort.ts, #501). */
-  effortWeights: Weights;
-  setup: { at: IsoTime; how?: string; steps?: string[] };
-  tourSeen: IsoTime;
-  focus: Partial<FocusData>;
-  habits: HabitData;
-  closeness: { on: boolean };
-  newJobsMark: number;
-  newJobsSeen: number;
-  newJobsRecent: NewRole[];
-  research: Partial<Omit<ResearchSettings, 'modes'>> & { modes?: Partial<ResearchSettings['modes']> };
-  researchSeen: [key: string, at: number][];
-  researchTokens: Record<string, Sealed>;
-  researchLocal: Partial<LocalResearch>;
-  hiringcafe: LegacySettings;
-  hiringcafeSeen: string[];
-  [file: `docfile:${string}`]: { type: string; data: string };
 }
-/** The AI service chosen in Settings, and what was typed for each (ai-ui.ts). */
-export interface LlmChoice { provider: ProviderId; services: Partial<Record<ProviderId, LlmService>> }
-export interface LlmService { sealed?: Sealed; fast?: string; strong?: string; prices?: ProviderConfig['prices'] }
-export interface LastRun { at: IsoTime; usd: number; counts: { labels: number; fits: number; pages: number }; skipped: number; stopped: string | null }
 type Key<S extends StoreName> = S extends 'kv' ? keyof KvSchema : string;
 type Value<S extends StoreName, K> = S extends 'labels' ? AiLabel : S extends 'fits' ? Fit : S extends 'pages' ? PageRead : K extends keyof KvSchema ? KvSchema[K] : never;
 
@@ -177,13 +116,13 @@ export const del = <S extends StoreName>(store: S, key: Key<S>) => write([store]
 /** Stores value unless a valid one is there already, in one transaction, so two tabs doing this
  *  at once agree on one. Returns what is stored. */
 export async function putIfAbsent<S extends StoreName, K extends Key<S>>(store: S, key: K, value: Value<S, K>, valid: (v: unknown) => boolean = (v) => v !== undefined): Promise<Value<S, K>> {
-  let out: Value<S, K>;
+  let out = value;
   await write([store], (tx) => {
     const os = tx.objectStore(store);
     const r = os.get(key as string);
-    r.onsuccess = () => { if (valid(r.result)) out = r.result; else os.put(out = value, key as string); };
+    r.onsuccess = () => { if (valid(r.result)) out = r.result; else os.put(value, key as string); };
   });
-  return out!;
+  return out;
 }
 
 /**
@@ -206,13 +145,17 @@ export const update = <S extends StoreName, K extends Key<S>>(store: S, key: K, 
 /** The function given to update() failed, not the store. */
 export const isBadChange = (err: unknown) => (err as Error | undefined)?.name === 'ChangeError';
 
+const isPlainObject = (v: unknown): v is Record<string, any> => typeof v === 'object' && v !== null && !Array.isArray(v);
+/** The `docfile:` keys of files no document names (#381). None when the list itself cannot be read. */
+export function looseFiles(documents: unknown, keys: string[]): string[] {
+  if (documents !== undefined && !isPlainObject(documents)) return [];
+  return keys.filter((k) => k.startsWith('docfile:') && !Object.hasOwn(documents ?? {}, k.slice(8)));
+}
 /** Deletes the files no document names any more, which a failed write could leave before #381. */
 export const pruneFiles = () => write(['kv'], (tx) => {
   const os = tx.objectStore('kv'), docs = os.get('documents'), keys = os.getAllKeys();
   keys.onsuccess = () => { for (const k of looseFiles(docs.result, keys.result as string[])) os.delete(k); };
 });
-
-const isPlainObject = (v: unknown): v is Record<string, any> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /** Every entry of a store as a Map. */
 export async function all<S extends StoreName>(store: S): Promise<Map<string, Value<S, Key<S>>>> {
@@ -222,98 +165,17 @@ export async function all<S extends StoreName>(store: S): Promise<Map<string, Va
   return new Map(keys.map((k, i): [string, Value<S, Key<S>>] => [k as string, values[i]]));
 }
 
-// Kept out of backups (backup.ts NOT_IN_BACKUP): the browser's own encryption key and anything
-// sealed with it (they would not open in another browser anyway), research tokens for MCP
-// servers, and the database generation. The AI service you chose goes in, without its keys (#395).
-
 /** False for a research result whose provider's retention has run out (expiresAt). */
 export const notExpired = (p: Pick<Job, 'expiresAt'> | null | undefined, now = Date.now()) => !(p?.expiresAt && Date.parse(p.expiresAt) < now);
 
-/** Everything, for a backup file. The Claude key is left out unless passed in (in plain text). */
-export async function exportAll({ apiKey = '' } = {}) {
-  const out = { format: FORMAT, version: VERSION, exportedAt: new Date().toISOString() } as BackupFile & Record<StoreName, Record<string, any>>;
-  for (const s of STORES) out[s] = Object.fromEntries(await all(s));
-  for (const k of [...NOT_IN_BACKUP, ...looseFiles(out.kv.documents, Object.keys(out.kv))]) delete out.kv[k];
-  if (out.kv.llm) out.kv.llm = withoutKeys(out.kv.llm);
-  // Research results past their retention are hidden, so they are not exported either (#120),
-  // nor tracked roles from them you never acted on (#156).
-  if (Array.isArray(out.kv.newJobsRecent)) out.kv.newJobsRecent = out.kv.newJobsRecent.filter((p) => notExpired(p));
-  if (out.kv.tracker?.jobs) pruneExpiredJobs(out.kv.tracker);
-  if (out.kv.settings) out.kv.settings = { ...out.kv.settings, apiKey: apiKey || undefined, apiKeySealed: undefined };
-  return out;
-}
-
-export interface ImportOptions {
-  restoreKey?: ((key: string, keyMode?: Settings['keyMode']) => Partial<Settings> | Promise<Partial<Settings>>) | null;
-  mode?: 'merge' | 'replace';
-  prefer?: Prefer;
-  /** This tab holds a Claude key of its own (“This tab only”), which storage does not show. */
-  tabKey?: boolean;
-  lock?: boolean;
-}
 /**
- * Restores a backup (#158). The whole file is checked first (backup.ts validateBackup) and
- * written in one transaction, so a damaged file or a failed write leaves everything as it was.
- *   mode 'merge' (default): adds to what is here; where both have an entry, `prefer` says which
- *     wins: 'backup' or 'local'. Applications, watchlist, notes and saved views merge entry by entry.
- *   mode 'replace': this browser's data is replaced by the file's (its own keys and tokens stay).
- * A Claude key in the file is never stored here in plain text (#124): it goes to
- * restoreKey(key, keyMode), which keeps it for this tab or seals it and returns the settings
- * fields to store with it. Without restoreKey it is dropped. A file without a key never changes
- * the key, or how it is kept, in this browser; nor does one with a key when this browser has its
- * own and `prefer` is 'local' (#363). With `lock` (Settings, which reloads next), other
- * open tabs reload and this tab writes nothing more, so no copy held in memory goes over it.
+ * One write over every store, all or nothing, for a restore (backup-io.ts). lock: a new generation, so writes other tabs
+ * still hold from before are dropped, and they reload; and nothing this tab still holds in memory is written over it.
  */
-export async function importAll(data: unknown, { restoreKey = null, mode = 'merge', prefer = 'backup', tabKey = false, lock = false }: ImportOptions = {}): Promise<number> {
-  const check = validateBackup(data);
-  if (!check.ok) throw new Error(check.errors[0]);
-  const current = {} as Record<StoreName, Record<string, any>>;
-  for (const s of STORES) current[s] = Object.fromEntries(await all(s));
-  const incoming = {} as Record<StoreName, Record<string, any>>;
-  for (const s of STORES) incoming[s] = { ...((data as BackupFile)[s] ?? {}) };
-  for (const k of NOT_IN_BACKUP) delete incoming.kv[k];
-  if (incoming.kv.llm) incoming.kv.llm = withoutKeys(incoming.kv.llm);
-
-  // The key: decided here, before anything is written.
-  const cur = current.kv.settings;
-  let adopted: Partial<Settings> | null = null; // the file's key, where this browser has none
-  if (isPlainObject(incoming.kv.settings)) {
-    const { apiKey, apiKeySealed, ...rest } = incoming.kv.settings;
-    const keep = { keyMode: cur?.keyMode ?? rest.keyMode, apiKey: cur?.apiKey, apiKeySealed: cur?.apiKeySealed };
-    if (!apiKey) incoming.kv.settings = { ...rest, ...keep };
-    else if (mode === 'merge' && prefer === 'local' && cur) {
-      incoming.kv.settings = { ...rest, ...keep };
-      if (!tabKey && !cur.apiKey && !cur.apiKeySealed && restoreKey) adopted = { ...rest, ...cur, keyMode: rest.keyMode ?? cur.keyMode, ...await restoreKey(String(apiKey), rest.keyMode) };
-    }
-    else incoming.kv.settings = { ...rest, ...(restoreKey ? await restoreKey(String(apiKey), rest.keyMode) : {}) };
-  }
-
-  let kv = incoming.kv;
-  if (mode === 'merge') kv = mergeKv(current.kv, incoming.kv, prefer).kv;
-  else if (kv.llm) kv.llm = withKeysOf(kv.llm, current.kv.llm);
-  if (adopted) kv.settings = adopted;
-  // Other tabs read the history back only if it is newer than theirs.
-  if (isPlainObject(kv.tracker)) kv.tracker = { ...kv.tracker, rev: Math.max(current.kv.tracker?.rev ?? 0, kv.tracker.rev ?? 0) + 1 };
-  if (mode === 'replace') {
-    for (const k of [...NOT_IN_BACKUP, 'settings', 'llm']) if (current.kv[k] !== undefined && kv[k] === undefined) kv[k] = current.kv[k];
-  }
+export async function rewrite(fn: (tx: IDBTransaction) => void, { lock = false } = {}) {
   const next = crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
-  let n = 0;
-  await write(STORES, (tx) => {
-    for (const s of STORES) {
-      const os = tx.objectStore(s);
-      if (mode === 'replace') { os.clear(); if (s === 'kv') for (const k of NOT_IN_BACKUP) if (current.kv[k] !== undefined && k !== GEN) os.put(current.kv[k], k); }
-      const entries = Object.entries(s === 'kv' ? kv : incoming[s]);
-      if (mode === 'merge' && s !== 'kv' && prefer === 'local') for (let i = entries.length - 1; i >= 0; i--) if (entries[i][0] in current[s]) entries.splice(i, 1);
-      for (const [k, v] of entries) os.put(v, k);
-      n += entries.length;
-    }
-    // With lock, a new generation: writes other tabs still hold from before are dropped, and they reload.
-    if (lock) tx.objectStore('kv').put(next, GEN);
-  });
-  // With lock (the page reloads next), nothing this tab still holds in memory is written over it.
+  await write(STORES, (tx) => { fn(tx); if (lock) tx.objectStore('kv').put(next, GEN); });
   if (lock) { gen = next; stale = true; channel?.postMessage('restored'); }
-  return n;
 }
 
 /** Deletes everything this site keeps in this browser: every IndexedDB store, plus the

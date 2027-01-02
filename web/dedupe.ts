@@ -9,6 +9,7 @@
 // requisition IDs or links (another team, another country) stay apart.
 
 import type { IsoTime } from './types.ts';
+import { itemAt } from './sure.ts';
 
 /** What names an opening. */
 export interface Opening { url?: string | null; companyName?: string | null; company?: string | null; requisitionId?: string | null }
@@ -53,17 +54,18 @@ export function requisitionKey(u: unknown): string | null {
   const path = x.pathname;
   const q = (k: string) => x.searchParams.get(k);
   let m: RegExpExecArray | null;
-  if (q('gh_jid') && /^\d+$/.test(q('gh_jid')!)) return `greenhouse:${q('gh_jid')}`;
+  const jid = q('gh_jid');
+  if (jid && /^\d+$/.test(jid)) return `greenhouse:${jid}`;
   if (/(^|\.)greenhouse\.io$/.test(host) && (m = /\/jobs\/(\d+)/.exec(path))) return `greenhouse:${m[1]}`;
-  if (host === 'jobs.lever.co' && (m = /^\/[^/]+\/([0-9a-f-]{36})/i.exec(path))) return `lever:${m[1].toLowerCase()}`;
-  if (host === 'jobs.ashbyhq.com' && (m = /^\/[^/]+\/([0-9a-f-]{36})/i.exec(path))) return `ashby:${m[1].toLowerCase()}`;
-  if (host === 'apply.workable.com' && (m = /^\/([^/]+)\/j\/([0-9A-Z]{6,12})/i.exec(path))) return `workable:${m[1].toLowerCase()}:${m[2].toUpperCase()}`;
-  if (host === 'jobs.smartrecruiters.com' && (m = /^\/([^/]+)\/(\d{6,})/.exec(path))) return `smartrecruiters:${m[1].toLowerCase()}:${m[2]}`;
-  if (/\.myworkdayjobs\.com$/.test(host) && (m = /_((?:JR|R|REQ)?-?\d{3,}(?:-\d+)?)(?:-\d+)?$/i.exec(path.replace(/\/+$/, '')))) return `workday:${host.split('.')[0]}:${m[1].toUpperCase()}`;
+  if (host === 'jobs.lever.co' && (m = /^\/[^/]+\/([0-9a-f-]{36})/i.exec(path))) return `lever:${itemAt(m, 1).toLowerCase()}`;
+  if (host === 'jobs.ashbyhq.com' && (m = /^\/[^/]+\/([0-9a-f-]{36})/i.exec(path))) return `ashby:${itemAt(m, 1).toLowerCase()}`;
+  if (host === 'apply.workable.com' && (m = /^\/([^/]+)\/j\/([0-9A-Z]{6,12})/i.exec(path))) return `workable:${itemAt(m, 1).toLowerCase()}:${itemAt(m, 2).toUpperCase()}`;
+  if (host === 'jobs.smartrecruiters.com' && (m = /^\/([^/]+)\/(\d{6,})/.exec(path))) return `smartrecruiters:${itemAt(m, 1).toLowerCase()}:${m[2]}`;
+  if (/\.myworkdayjobs\.com$/.test(host) && (m = /_((?:JR|R|REQ)?-?\d{3,}(?:-\d+)?)(?:-\d+)?$/i.exec(path.replace(/\/+$/, '')))) return `workday:${host.split('.')[0]}:${itemAt(m, 1).toUpperCase()}`;
   if (/\.bamboohr\.com$/.test(host) && (m = /\/(?:careers|jobs)\/(?:view\.php)?(\d+)?/.exec(path)) && (m[1] || q('id'))) return `bamboohr:${host.split('.')[0]}:${m[1] ?? q('id')}`;
-  if (/\.recruitee\.com$/.test(host) && (m = /^\/o\/([^/]+)/.exec(path))) return `recruitee:${host.split('.')[0]}:${m[1].toLowerCase()}`;
+  if (/\.recruitee\.com$/.test(host) && (m = /^\/o\/([^/]+)/.exec(path))) return `recruitee:${host.split('.')[0]}:${itemAt(m, 1).toLowerCase()}`;
   if (/\.teamtailor\.com$/.test(host) && (m = /\/jobs\/(\d+)/.exec(path))) return `teamtailor:${host.split('.')[0]}:${m[1]}`;
-  if (/\.breezy\.hr$/.test(host) && (m = /^\/p\/([0-9a-f]{8,})/i.exec(path))) return `breezy:${m[1].toLowerCase()}`;
+  if (/\.breezy\.hr$/.test(host) && (m = /^\/p\/([0-9a-f]{8,})/i.exec(path))) return `breezy:${itemAt(m, 1).toLowerCase()}`;
   return null;
 }
 
@@ -88,7 +90,7 @@ export const similarKey = (company: unknown, title: unknown) => `${squash(compan
 
 /** 2 for the employer's own posting (its site or its ATS), 1 for a job board's copy. */
 export function linkRank(u: string | null | undefined): 0 | 1 | 2 {
-  try { return BOARD.test(new URL(u!).hostname.toLowerCase()) ? 1 : 2; } catch { return 0; }
+  try { return BOARD.test(new URL(u ?? '').hostname.toLowerCase()) ? 1 : 2; } catch { return 0; }
 }
 
 /**
@@ -98,16 +100,17 @@ export function linkRank(u: string | null | undefined): 0 | 1 | 2 {
  */
 export function groupRows<R>(rows: R[], keysOf: (row: R) => string[]): R[][] {
   const parent = rows.map((_, i) => i);
-  const find = (i: number) => { while (parent[i] !== i) i = parent[i] = parent[parent[i]]; return i; };
+  const find = (i: number) => { for (;;) { const up = parent[i] ?? i; if (up === i) return i; i = parent[i] = parent[up] ?? up; } };
   const owner = new Map<string, number>();
   rows.forEach((r, i) => {
     for (const k of keysOf(r)) {
-      if (!owner.has(k)) owner.set(k, i);
-      else { const a = find(i), b = find(owner.get(k)!); if (a !== b) parent[Math.max(a, b)] = Math.min(a, b); }
+      const first = owner.get(k);
+      if (first === undefined) owner.set(k, i);
+      else { const a = find(i), b = find(first); if (a !== b) parent[Math.max(a, b)] = Math.min(a, b); }
     }
   });
   const by = new Map<number, R[]>();
-  rows.forEach((r, i) => { const g = find(i); if (!by.has(g)) by.set(g, []); by.get(g)!.push(r); });
+  rows.forEach((r, i) => { const g = find(i), same = by.get(g); if (same) same.push(r); else by.set(g, [r]); });
   const min = (g: R[]) => g.flatMap(keysOf).sort()[0] ?? '';
   return [...by.values()].sort((a, b) => (min(a) < min(b) ? -1 : min(a) > min(b) ? 1 : 0));
 }
@@ -118,9 +121,9 @@ export function groupRows<R>(rows: R[], keysOf: (row: R) => string[]): R[][] {
  */
 const endOf = (s: RoleSource) => (s.expiresAt ? Date.parse(s.expiresAt) || Infinity : Infinity);
 export function primarySource<S extends RoleSource>(sources: S[]): S {
-  return [...sources].sort((a, b) => (linkRank(b.url) - linkRank(a.url))
+  return itemAt([...sources].sort((a, b) => (linkRank(b.url) - linkRank(a.url))
     || (endOf(b) === endOf(a) ? 0 : endOf(b) > endOf(a) ? 1 : -1)
-    || String(a.source).localeCompare(String(b.source)))[0];
+    || String(a.source).localeCompare(String(b.source))), 0);
 }
 
 /** An item shown as its primary source, with every source's credit, link, rule and expiry kept. */

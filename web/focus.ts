@@ -21,14 +21,17 @@
 import { createHabits, ownDue, planBreak, planOf } from './breaks.ts';
 import { countsOf, MAX_GOAL } from './goals.ts';
 import { h } from './dom.ts';
-import * as store from './store.ts';
-import { keep } from './keeper.ts';
+import { createKeeper, edited as changedIn, merge3 } from './keeper.ts';
 import { localDay } from './tracker.ts';
 import type { BreaksUI } from './breaks-ui.ts';
 import type { Goals } from './goals.ts';
 import type { Day } from './types.ts';
 import type { Kid } from './dom.ts';
 import type { Tracker } from './tracker.ts';
+
+declare module './store.ts' {
+  interface KvSchema { focus: Partial<FocusData>; }
+}
 
 /** A day and the active seconds counted on it by then. */
 export interface FocusMark { day: Day; s: number }
@@ -65,7 +68,7 @@ export const SESSION_KINDS: Record<string, string> = { research: 'Research emplo
 /** Settings as saved, brought up to date: an older `on` keeps its meaning (#157). */
 export function upgradeFocus(saved: Partial<FocusData> | null | undefined): FocusData {
   if (!saved || typeof saved !== 'object') return { ...DEFAULTS };
-  const F: FocusData = { ...DEFAULTS, ...saved };
+  const F: FocusData & { snoozeTo?: unknown; skips?: unknown; level?: unknown } = { ...DEFAULTS, ...saved };
   if ('on' in saved) {
     if (saved.breaks === undefined) F.breaks = saved.on !== false;
     if (saved.goalOn === undefined) F.goalOn = saved.on !== false && (saved.goal ?? 5) > 0;
@@ -73,7 +76,7 @@ export function upgradeFocus(saved: Partial<FocusData> | null | undefined): Focu
   }
   if (!(F.goal > 0)) F.goalOn = false;
   // Before #516 a break could be put off, skipped, or only asked for in a line.
-  for (const k of ['snoozeTo', 'skips', 'level']) delete (F as unknown as Record<string, unknown>)[k];
+  delete F.snoozeTo; delete F.skips; delete F.level;
   return F;
 }
 
@@ -139,7 +142,7 @@ export function createFocus({ tracker, motive = null, busy = () => false, editin
   const habits = createHabits();
   const at = () => ({ day: localDay(), s: activeToday() });
   let breaksUI: Promise<BreaksUI> | null = null, onScreen = false, plain = false; // plain: the break could not be loaded, so the line at the top counts it
-  const loadUI = () => (breaksUI ??= import('./breaks-ui.ts').then((m) => m.createBreaksUI({ habits, at, searched: () => Object.keys(browse()).filter((d) => browse()[d] >= 60) })).catch((err) => { breaksUI = null; throw err; }));
+  const loadUI = () => (breaksUI ??= import('./breaks-ui.ts').then((m) => m.createBreaksUI({ habits, at, searched: () => Object.entries(browse()).filter(([, s]) => s >= 60).map(([d]) => d) })).catch((err) => { breaksUI = null; throw err; }));
   // Seconds at a résumé or letter since the last break: of the active seconds, those with one open.
   let edited = 0, seen: FocusMark | null = null;
   function countEditing() {
@@ -153,7 +156,9 @@ export function createFocus({ tracker, motive = null, busy = () => false, editin
   button.addEventListener('click', () => { host = null; render(); dialog.showModal(); });
   /** The habits part of the dialog: kept when Save draws the rest again, so what is half typed there stays. */
   let host: HTMLElement | null = null;
-  const save = () => keep('focus', () => store.put('kv', 'focus', F), { whole: true });
+  // A goal set or a break taken in another tab stays (#535). Each part is one thing: a day and its seconds belong together.
+  const keeper = createKeeper('focus', { take: (saved) => { F = upgradeFocus(merge3(DEFAULTS, F, saved, 1)); }, value: () => F, sync: { depth: 1, adopt: (now) => { F = upgradeFocus(now); tick(); } } });
+  const save = () => keeper.save();
 
   const browse = () => tracker.data.browse;
   const activeToday = () => browse()[localDay()] ?? 0;
@@ -162,7 +167,7 @@ export function createFocus({ tracker, motive = null, busy = () => false, editin
   /** Active seconds since the last break ended (resets each day). */
   const sinceBreak = () => {
     if (rollDay(F, localDay())) save();
-    return Math.max(0, activeToday() - F.mark!.s);
+    return Math.max(0, activeToday() - (F.mark?.s ?? 0));
   };
   const listeners = new Set<() => void>();
   const goals = (): Goals => ({ day: F.goalOn ? F.goal : 0, week: F.weekGoal ?? 0, month: F.monthGoal ?? 0 });
@@ -186,10 +191,13 @@ export function createFocus({ tracker, motive = null, busy = () => false, editin
     F.appsMark = { day: localDay(), n: appliedToday() }; edited = 0;
     save(); tick();
   }
-  function startBreak(plan: string[] = []) {
-    F.breakUntil = Date.now() + F.rest * 60_000;
+  /** Returns when it ends. */
+  function startBreak(plan: string[] = []): number {
+    const until = Date.now() + F.rest * 60_000;
+    F.breakUntil = until;
     F.breakAt = here(); F.breakPlan = plan;
     save(); tick();
+    return until;
   }
   const WHY: Record<BreakWhy, () => string> = {
     time: () => `You’ve been looking for a job for ${mins(sinceBreak())} minutes.`,
@@ -205,16 +213,15 @@ export function createFocus({ tracker, motive = null, busy = () => false, editin
     try {
       const ui = await loadUI();
       // Another tab may have had this break already, or be in it.
-      const saved = await store.get('kv', 'focus').catch(() => null);
-      if (saved) F = upgradeFocus(saved);
+      await keeper.reread();
       await habits.load();
-      const now = prompt(F, { ...signs(), sessionS: sessionS() }), resting = !!F.breakUntil && Date.now() < F.breakUntil;
+      const now = prompt(F, { ...signs(), sessionS: sessionS() }), going = F.breakUntil, resting = !!going && Date.now() < going;
       if (!asked && (busy() || !document.hasFocus() || !(now === 'work' || now === 'rest'))) return;
       const x = signs(), why = breakDue(F, x);
       const plan = resting ? planOf(habits.data, F.breakPlan ?? []) : planBreak(habits.data, F.rest, { id: why === 'own' ? x.ownId : null });
       banner.hidden = true;
-      if (!resting) startBreak(plan.map((a) => a.id));
-      await ui.open({ why: resting ? 'Your break goes on.' : why ? WHY[why]() : 'A break, because you said so.', plan, minutes: F.rest, until: F.breakUntil! });
+      const until = resting ? going : startBreak(plan.map((a) => a.id));
+      await ui.open({ why: resting ? 'Your break goes on.' : why ? WHY[why]() : 'A break, because you said so.', plan, minutes: F.rest, until });
       endBreak();
     } catch (err) {
       console.warn(err);
@@ -252,17 +259,17 @@ export function createFocus({ tracker, motive = null, busy = () => false, editin
       return show('goal', h('strong', null, `Goal reached: ${applied} application${applied === 1 ? '' : 's'} today.`), ' You’re done for the day. Close the laptop and do something good for yourself.',
         h('button', { class: 'sg sm', type: 'button', onclick: thanks }, 'Thanks'), dismiss(thanks, 'Dismiss'));
     }
-    if (what === 'rest') {
+    if (what === 'rest' && F.breakUntil) {
       if (!plain && !busy() && document.visibilityState === 'visible' && document.hasFocus()) { openBreak(false); return; }
-      const left = Math.ceil((F.breakUntil! - Date.now()) / 60_000);
+      const left = Math.ceil((F.breakUntil - Date.now()) / 60_000);
       return show('rest', h('strong', null, `Break: ${left} min left.`), ' Stand up, drink some water, look at something far away.');
     }
     if (what === 'back') {
       return show('back', h('strong', null, 'Break’s over.'), ' Back to it, one step at a time.',
         h('button', { class: 'sg sm', type: 'button', onclick: endBreak }, 'Start'), dismiss(endBreak, 'Dismiss'));
     }
-    if (what === 'session') {
-      const ses = F.session!;
+    const ses = F.session;
+    if (what === 'session' && ses) {
       const finish = () => { F.session = { ...ses, doneDay: d }; endSession(); };
       return show('session', h('strong', null, `Your ${ses.minutes}-minute session is done.`), ` ${SESSION_KINDS[ses.kind] ?? 'Session'}: that’s the plan done.`,
         h('button', { class: 'sg sm on', type: 'button', onclick: finish }, 'Finish'),
@@ -271,7 +278,8 @@ export function createFocus({ tracker, motive = null, busy = () => false, editin
     if (what === 'work') {
       if (plain) { startBreak(); return; }
       if (!busy() && document.visibilityState === 'visible' && document.hasFocus()) { openBreak(false); return; }
-      return show('work', h('strong', null, WHY[breakDue(F, now)!]()), ` Your ${F.rest}-minute break starts as soon as you are done here.`);
+      const why = breakDue(F, now);
+      return show('work', why && h('strong', null, WHY[why]()), ` Your ${F.rest}-minute break starts as soon as you are done here.`);
     }
     const tip = F.quiet ? null : hint();
     // Left as it is while it stays: you may be reading it, or be on one of its buttons.
@@ -289,10 +297,12 @@ export function createFocus({ tracker, motive = null, busy = () => false, editin
     const len = num('f-len', F.session?.minutes ?? 45, 10, 240);
     const week = num('f-week', F.weekGoal ?? 0, 0, MAX_GOAL.week), month = num('f-month', F.monthGoal ?? 0, 0, MAX_GOAL.month);
     const clamp = (el: HTMLInputElement, lo: number, hi: number, dflt: number) => { const n = Math.round(Number(el.value)); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : dflt; };
+    const form = () => ({ quiet: quiet.checked, breaks: breaks.checked, goalOn: goalOn.checked, motivation: motiv.checked,
+      apps: clamp(perApps, 0, 50, 5), edit: clamp(perEdit, 0, 120, 20),
+      work: clamp(work, 5, 120, 25), rest: clamp(rest, 1, 60, 5), goal: clamp(goal, 1, 100, 5), weekGoal: clamp(week, 0, MAX_GOAL.week, 0), monthGoal: clamp(month, 0, MAX_GOAL.month, 0) });
+    const shown = form();
     const apply = () => {
-      F.quiet = quiet.checked; F.breaks = breaks.checked; F.goalOn = goalOn.checked; F.motivation = motiv.checked;
-      F.apps = clamp(perApps, 0, 50, 5); F.edit = clamp(perEdit, 0, 120, 20); plain = false;
-      F.work = clamp(work, 5, 120, 25); F.rest = clamp(rest, 1, 60, 5); F.goal = clamp(goal, 1, 100, 5); F.weekGoal = clamp(week, 0, MAX_GOAL.week, 0); F.monthGoal = clamp(month, 0, MAX_GOAL.month, 0);
+      Object.assign(F, changedIn(form(), shown)); plain = false;
       if (F.doneDay === localDay() && appliedToday() < F.goal) F.doneDay = null;
       save(); note = 'Saved.'; render(); tick();
     };
@@ -311,7 +321,7 @@ export function createFocus({ tracker, motive = null, busy = () => false, editin
           h('label', { class: 'chk', for: 'f-breaks' }, breaks, ' Start breaks by themselves'),
           h('div', { class: 'row' }, h('label', { for: 'f-work' }, 'Break after '), work, h('label', { for: 'f-rest' }, ' minutes of searching, for '), rest, h('span', null, ' minutes')),
           h('div', { class: 'row' }, h('label', { for: 'f-apps' }, 'Also after '), perApps, h('label', { for: 'f-edit' }, ' applications, and after '), perEdit, h('span', null, ' minutes at a résumé or letter.'), h('span', { class: 'mut' }, ' 0 for never.')),
-          h('p', { class: 'mut hint' }, 'A break fills the screen and starts by itself: a minute of breathing, a stretch, then something else each minute. It cannot be skipped or closed before its time is up, and a reload does not end it. It waits while a dialog or the tour is open, or you are typing.')),
+          h('p', { class: 'mut hint' }, 'A break fills the screen and starts by itself: a minute of breathing, a stretch, then something else each minute. It cannot be skipped or closed before its time is up, and a reload does not end it. It waits while a dialog or the tour is open, or you are typing, and in Chat until you pause for a minute.')),
         h('fieldset', null, h('legend', null, 'Goals'),
           h('label', { class: 'chk', for: 'f-goalon' }, goalOn, ' Set a goal for applications a day'),
           h('div', { class: 'row' }, h('label', { for: 'f-goal' }, 'Apply to '), goal, h('span', null, ' jobs a day. With the goal off, nothing is celebrated or counted against you.')),
@@ -336,11 +346,13 @@ export function createFocus({ tracker, motive = null, busy = () => false, editin
   }
 
   async function init() {
-    const saved = await store.get('kv', 'focus').catch(() => null);
-    F = upgradeFocus(saved);
+    await keeper.load();
     await habits.load();
     tick();
-    setInterval(tick, 15_000);
+    // Nobody sees it in a tab behind another one, so it rests there and looks again at once when you are back (#556).
+    const look = () => { if (document.visibilityState === 'visible') tick(); };
+    setInterval(look, 15_000);
+    document.addEventListener('visibilitychange', look);
     tracker.onChange(tick);
   }
 

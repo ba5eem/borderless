@@ -23,13 +23,15 @@ import { dataWatch, pulseCache, openCache, labelsCache, listPostings, newPosting
 import { formAnswers, type FormAnswers } from './ats/forms.ts';
 import { answerCache, companyAnswers } from './answers.ts';
 import { HISTORY_WINDOWS } from './intel.ts';
-import { createAuth, sessionCookie, cookieName, readCookie, rateLimiter } from './auth.ts';
+import { createAuth, sessionCookie, cookieName, readCookie, rateLimiter, isToken, knownSessions } from './auth.ts';
 import { createAdmin, BadInput, NotFound, Conflict } from './admin.ts';
 import { ScanBusy } from './scan.ts';
 import { CONNECT } from '../../web/llm/providers.ts';
 import { isPrivateIp } from './http.ts';
+import { TooBusy } from './turns.ts';
 import { createMcp, MCP_BODY_LIMIT } from './mcp-server.ts';
 import { createReports, Unanswered, Unavailable } from './reports.ts';
+import { itemAt } from './sure.ts';
 import type { IncomingMessage, OutgoingHttpHeaders } from 'node:http';
 import type { Day } from '../../web/types.ts';
 import type { Auth, Session } from './auth.ts';
@@ -147,7 +149,7 @@ export function clientIp(req: IncomingMessage, proxies: boolean | number = Numbe
   const peer = req.socket.remoteAddress ?? '';
   if (!/^(::1$|127\.|::ffff:127\.)/.test(peer) && !(proxies && isPrivateIp(peer))) return peer;
   const list = String(req.headers['x-forwarded-for'] ?? '').split(',').map((a) => a.trim());
-  const ip = list.at(-Math.max(1, Number(proxies))) ?? list.at(-1)!;
+  const ip = list.at(-Math.max(1, Number(proxies))) ?? list.at(-1) ?? '';
   return net.isIP(ip) ? ip : peer; // what is not an address is not believed (#342)
 }
 
@@ -155,7 +157,7 @@ export function clientIp(req: IncomingMessage, proxies: boolean | number = Numbe
 export function limitKey(ip: string) {
   const v4 = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(ip)?.[1];
   if (v4 || net.isIP(ip) !== 6) return v4 ?? ip;
-  const [head, tail] = ip.split('%')[0].split('::').map((x) => x.split(':').filter(Boolean));
+  const [head = [], tail] = itemAt(ip.split('%'), 0).split('::').map((x) => x.split(':').filter(Boolean));
   const groups = tail ? [...head, ...Array<string>(Math.max(0, 8 - head.length - tail.length)).fill('0'), ...tail] : head;
   return groups.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, '').toLowerCase()).join(':');
 }
@@ -256,6 +258,8 @@ export interface ServerOptions {
   /** Reading companies, roles and pictures, and the answers that cost the most, per visitor (#340). */
   readLimit?: ReturnType<typeof rateLimiter>;
   heavyLimit?: ReturnType<typeof rateLimiter>;
+  /** Cookies looked up in the database, per visitor (#532). A session that is known is not counted. */
+  sessionLimit?: ReturnType<typeof rateLimiter>;
   /** Reads an employer's application form (ats/forms.ts); a test gives its own. */
   forms?: FormAnswers;
   /** How long a change may go unseen (WATCH_MS in api.ts); 0 asks the database every time. */
@@ -270,7 +274,7 @@ interface SendOptions { type?: string; cache?: string; etag?: string; gz?: () =>
 interface ReviewAnswer { id?: string; key?: string; done?: unknown }
 type Send = (code: number, body: unknown, opts?: SendOptions) => Promise<unknown>;
 
-export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, readOnce = process.env.NODE_ENV === 'production', auth = createAuth(db), admin = createAdmin(db), research = createResearch(db, { admin }), reports = createReports(db), reportLimit = rateLimiter({ limit: 40, windowMs: 60 * 60_000 }), secureCookie = process.env.COOKIE_SECURE !== '0', authLimit = rateLimiter({ limit: 10, windowMs: 15 * 60_000 }), mcpLimit = rateLimiter({ limit: 60, windowMs: 60_000 }), readLimit = rateLimiter({ limit: 600, windowMs: 60_000 }), heavyLimit = rateLimiter({ limit: 120, windowMs: 60_000 }), forms = formAnswers(), watchMs, warm, draining = () => false }: ServerOptions = {}) {
+export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, readOnce = process.env.NODE_ENV === 'production', auth = createAuth(db), admin = createAdmin(db), research = createResearch(db, { admin }), reports = createReports(db), reportLimit = rateLimiter({ limit: 40, windowMs: 60 * 60_000 }), secureCookie = process.env.COOKIE_SECURE !== '0', authLimit = rateLimiter({ limit: 10, windowMs: 15 * 60_000 }), mcpLimit = rateLimiter({ limit: 60, windowMs: 60_000 }), readLimit = rateLimiter({ limit: 600, windowMs: 60_000 }), heavyLimit = rateLimiter({ limit: 120, windowMs: 60_000 }), sessionLimit = rateLimiter({ limit: 60, windowMs: 60_000 }), forms = formAnswers(), watchMs, warm, draining = () => false }: ServerOptions = {}) {
   const watch = dataWatch(watchMs);
   const pulse = pulseCache(watch);
   const openList = openCache(watch);
@@ -291,6 +295,7 @@ export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, r
     return hit.gz;
   };
   let signingIn = 0;
+  const sessions = knownSessions();
 
   // Once is enough: a database that is away for a moment later must not take every page down with it.
   let warmed = false, warming: Promise<unknown> | null = null;
@@ -303,12 +308,13 @@ export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, r
     // The proxy then opens its next connection to another instance.
     if (draining()) res.setHeader('connection', 'close');
     let url;
-    try { url = new URL(req.url!, 'http://localhost'); } catch { res.writeHead(400, SECURITY_HEADERS); return res.end(); }
+    try { url = new URL(req.url ?? '', 'http://localhost'); } catch { res.writeHead(400, SECURITY_HEADERS); res.end(); return; }
     const gzipOk = /\bgzip\b/.test(req.headers['accept-encoding'] ?? '');
     const send: Send = async (code, body, { type = 'application/json; charset=utf-8', cache = 'no-store', etag, gz, setCookie } = {}) => {
       if (etag && req.headers['if-none-match'] === etag) {
         res.writeHead(304, { ...SECURITY_HEADERS, etag, 'cache-control': cache });
-        return res.end();
+        res.end();
+        return;
       }
       const raw = typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body);
       // Answers made per request (a company's roles can be megabytes of JSON) are compressed
@@ -341,10 +347,11 @@ export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, r
       return page ? send(404, page.body, { type: page.type, gz: page.gz }) : send(404, 'Not found\n', { type: 'text/plain; charset=utf-8' });
     };
     const p = url.pathname;
+    const token = readCookie(req.headers.cookie, cookie);
     // Someone signed in may have just changed the data, through the other instance too: their answers are not kept ones.
-    const seen = { fresh: !!readCookie(req.headers.cookie, cookie) };
+    const seen = { fresh: false };
     // So the browser may not keep theirs either, or a correction would seem not to have worked (#485).
-    const kept = seen.fresh ? 'private, no-cache' : 'public, max-age=300';
+    const kept = token ? 'private, no-cache' : 'public, max-age=300';
     let m: RegExpExecArray | null;
     /**
      * Before an answer that is read from the database for this one request: not too many for one visitor (#340), and
@@ -354,11 +361,21 @@ export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, r
     const mayRead = (limit: typeof readLimit) => {
       const ip = clientIp(req);
       if (!isPrivateIp(ip) && !limit(limitKey(ip))) throw new HttpError(429, 'Too many requests. Wait a minute.');
-      if (db.waitingCount >= MAX_WAITING) throw new HttpError(503, 'Too busy right now. Try again in a moment.');
+      notBusy();
     };
+    const notBusy = () => { if (db.waitingCount >= MAX_WAITING) throw new HttpError(503, 'Too busy right now. Try again in a moment.'); };
+    /** Who is signed in, always asked of the database, so a sign-out counts at once. Anyone can make up a cookie, so that is limited first (#532). */
+    const who = async (): Promise<Session | null> => {
+      if (isToken(token)) { if (sessions.has(token)) notBusy(); else mayRead(sessionLimit); }
+      const session = await auth.session(token);
+      if (isToken(token)) { if (session) sessions.keep(token); else sessions.drop(token); }
+      return session;
+    };
+    /** Whether to answer with the newest data: for a real session, not for any cookie of that name (#531). One that cannot be looked up now is answered as a visitor. */
+    const signedIn = async () => isToken(token) && (sessions.has(token) || !!(await who().catch(() => null)));
     const route = async () => {
       if (p.startsWith('/api/auth/') || p.startsWith('/api/admin/') || (p.startsWith('/api/research/') && p !== '/api/research/public') || p === '/api/reports' || p === '/api/issues') {
-        await ownerRoutes(req, p, send);
+        await ownerRoutes(req, p, send, token, who);
         if (req.method === 'POST' && p.startsWith('/api/admin/')) watch.stale(); // everyone here sees the owner's change at once
         return;
       }
@@ -384,8 +401,8 @@ export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, r
         return send(h.status === 'failing' ? 503 : 200, { ...h, reports: { repo: reports.repo } });
       }
       if (p === '/api/build') return send(200, { build });
-      // Claiming to be signed in asks the database every time, so those are counted here too (#340).
-      if (seen.fresh && /^\/api\/(?:pulse|open|labels)$/.test(p)) mayRead(readLimit);
+      // For someone signed in the database is asked every time, so those are counted here too (#340).
+      if (/^\/api\/(?:pulse|open|labels)$/.test(p) && (seen.fresh = await signedIn())) mayRead(readLimit);
       if (p === '/api/pulse') {
         const { key, body } = await pulse(db, seen);
         // Browsers revalidate with the ETag: the data's key and the app's build, since a release
@@ -403,24 +420,25 @@ export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, r
       if (/^\/api\/companies\/[^/]+\/history$/.test(p)) mayRead(heavyLimit);
       else if (/^\/api\/postings\/\d+\/form$/.test(p)) mayRead(heavyLimit);
       else if (/^\/api\/(?:companies|postings|careers-pages|news|issue-pictures|research)(?:\/|$)/.test(p)) mayRead(readLimit);
+      if (/^\/api\/(?:companies\/|postings\/untracked$)/.test(p)) seen.fresh = await signedIn();
       if (p === '/api/news') return send(200, await latestNews(db), { cache: 'public, max-age=300' });
-      if (p === '/api/postings/untracked') { const d = (await lists(db, 'untracked', () => untrackedRoles(db), seen))!; return send(200, d.body, { gz: async () => d.gz, cache: 'public, max-age=300' }); }
+      if (p === '/api/postings/untracked') { const d = await lists(db, 'untracked', () => untrackedRoles(db), seen); return d ? send(200, d.body, { gz: async () => d.gz, cache: 'public, max-age=300' }) : send(404, { error: 'not found' }); }
       if (p === '/api/careers-pages') return send(200, await careersPages(db), { cache: 'public, max-age=300' });
       if ((m = /^\/api\/careers-pages\/([^/]+)$/.exec(p))) {
-        if (!COMPANY_ID.test(m[1])) return send(404, { error: 'not found' });
-        const d = await careersPageText(db, m[1]);
+        if (!COMPANY_ID.test(itemAt(m, 1))) return send(404, { error: 'not found' });
+        const d = await careersPageText(db, itemAt(m, 1));
         return d ? send(200, d, { cache: 'public, max-age=300' }) : send(404, { error: 'not found' });
       }
       if ((m = /^\/api\/companies\/([^/]+)\/history$/.exec(p))) {
         // Coverage, monthly activity and the roles behind them (#160, #161).
         const days = Number(url.searchParams.get('days') ?? 180);
-        if (!COMPANY_ID.test(m[1]) || !HISTORY_WINDOWS.includes(days)) return send(404, { error: 'not found' });
-        const d = await company.history(db, m[1], days, seen);
+        if (!COMPANY_ID.test(itemAt(m, 1)) || !HISTORY_WINDOWS.includes(days)) return send(404, { error: 'not found' });
+        const d = await company.history(db, itemAt(m, 1), days, seen);
         return d ? send(200, d.body, { gz: async () => d.gz, cache: kept }) : send(404, { error: 'not found' });
       }
       if ((m = /^\/api\/companies\/([^/]+)$/.exec(p))) {
-        if (!COMPANY_ID.test(m[1])) return send(404, { error: 'not found' });
-        const d = await company.detail(db, m[1], seen);
+        if (!COMPANY_ID.test(itemAt(m, 1))) return send(404, { error: 'not found' });
+        const d = await company.detail(db, itemAt(m, 1), seen);
         return d ? send(200, d.body, { gz: async () => d.gz, cache: kept }) : send(404, { error: 'not found' });
       }
       if (p === '/api/postings/new') {
@@ -446,11 +464,11 @@ export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, r
       }
       if ((m = /^\/api\/postings\/(\d{1,18})\/form$/.exec(p))) {
         // What the employer's application form asks (#415). Read from its hiring system when first asked for, then kept.
-        const ref = await postingFormRef(db, m[1]);
+        const ref = await postingFormRef(db, itemAt(m, 1));
         return ref ? send(200, await forms(ref), { cache: 'public, max-age=300' }) : send(404, { error: 'not found' });
       }
       if ((m = /^\/api\/postings\/(\d{1,18})$/.exec(p))) {
-        const d = await postingDetail(db, m[1]);
+        const d = await postingDetail(db, itemAt(m, 1));
         return d ? send(200, d, { cache: 'public, max-age=300' }) : send(404, { error: 'not found' });
       }
       if (p === '/api/research/public') {
@@ -458,7 +476,7 @@ export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, r
         try { return send(200, await research.publicList()); } catch (err) { if (err instanceof Forbidden) return send(403, { error: err.message }); throw err; }
       }
       if ((m = /^\/api\/issue-pictures\/([0-9a-f]{32})$/.exec(p))) {
-        const pic = await reports.picture(m[1]);
+        const pic = await reports.picture(itemAt(m, 1));
         return pic ? send(200, pic.data, { type: pic.type, cache: 'public, max-age=31536000, immutable' }) : send(404, { error: 'not found' });
       }
       if (p.startsWith('/api/')) return send(404, { error: 'not found' });
@@ -466,7 +484,8 @@ export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, r
       // web/owner/ and its built form hold owner-only tools (#94). Decided on the resolved file, so no spelling of
       // the URL gets around it. Without an owner session those files do not exist.
       if (f?.ownerOnly) {
-        const session = await auth.session(readCookie(req.headers.cookie, cookie));
+        // A cookie that may not be looked up now gets that answer too, unless it was a session a moment ago.
+        const session = await who().catch((err) => { if (err instanceof HttpError && !(isToken(token) && sessions.has(token))) return null; throw err; });
         if (session?.role !== 'owner') return notFound();
         return send(200, f.body, { type: f.type, gz: f.gz, cache: 'private, no-store' });
       }
@@ -481,11 +500,11 @@ export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, r
       // No free database connection in time, or a statement over its limit (#341): busy, not broken.
       const busy = (err as { code?: string }).code === '57014' || /^timeout exceeded when trying to connect|due to connection timeout$/.test((err as Error).message);
       const status = busy ? 503 : err instanceof HttpError ? err.status : err instanceof BadInput ? 400 : err instanceof NotFound ? 404
-        : err instanceof Conflict || err instanceof ScanBusy ? 409 : err instanceof Unanswered ? 504 : err instanceof Unavailable ? 503 : 500;
+        : err instanceof Conflict || err instanceof ScanBusy ? 409 : err instanceof Unanswered ? 504 : err instanceof Unavailable || err instanceof TooBusy ? 503 : 500;
       if (status === 500 || busy) console.error(busy ? `Too busy for ${p}: ${(err as Error).message}` : err);
-      if (res.headersSent) return res.destroy();
+      if (res.headersSent) { res.destroy(); return; }
       if (status === 429) res.setHeader('retry-after', '60');
-      if (busy || (status === 503 && err instanceof HttpError)) res.setHeader('retry-after', '5');
+      if (busy || (status === 503 && (err instanceof HttpError || err instanceof TooBusy))) res.setHeader('retry-after', '5');
       try {
         await send(status, { error: busy ? 'Too busy right now. Try again in a moment.' : err instanceof ScanBusy ? 'A scan is already running' : status === 500 ? 'internal error' : (err as Error).message });
       } catch (again) {
@@ -518,7 +537,7 @@ export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, r
       if (p === '/api/research/providers' && !write) return send(200, await research.list(session));
       if (p === '/api/research/providers' && write) return send(201, await research.addCustom(session, body));
       if ((m = /^\/api\/research\/providers\/([a-z0-9-]{1,40})\/(update|test|remove)$/.exec(p)) && write) {
-        const [, id, action] = m;
+        const id = itemAt(m, 1), action = m[2];
         if (action === 'update') return send(200, await research.update(session, id, body));
         if (action === 'test') return send(200, await research.test(session, id));
         return send(200, await research.remove(session, id));
@@ -527,9 +546,9 @@ export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, r
       if (p === '/api/research/runs' && !write) return send(200, await research.history(session));
       if (p === '/api/research/runs/evaluate' && write) return send(200, await research.evaluateRuns(session, body.runs));
       if ((m = /^\/api\/research\/runs\/(\d{1,18})\/(start|release|finish)$/.exec(p)) && write) {
-        if (m[2] === 'start') return send(200, await research.dispatchRun(session, m[1]));
-        if (m[2] === 'release') return send(200, await research.releaseRun(session, m[1], body.reason));
-        return send(200, await research.finishRun(session, m[1], body));
+        if (m[2] === 'start') return send(200, await research.dispatchRun(session, itemAt(m, 1)));
+        if (m[2] === 'release') return send(200, await research.releaseRun(session, itemAt(m, 1), body.reason));
+        return send(200, await research.finishRun(session, itemAt(m, 1), body));
       }
       if (p === '/api/research/companies' && write) return send(200, await research.addCompanies(session, body.companies));
     } catch (err) {
@@ -540,14 +559,14 @@ export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, r
   }
 
   // ---------- owner sign-in and admin (milestone 6) ----------
-  async function ownerRoutes(req: IncomingMessage, p: string, send: Send) {
-    const token = readCookie(req.headers.cookie, cookie);
-    const session = await auth.session(token);
+  async function ownerRoutes(req: IncomingMessage, p: string, send: Send, token: string | null, who: () => Promise<Session | null>) {
     const write = req.method === 'POST';
     if (!write && req.method !== 'GET') throw new HttpError(405, 'method not allowed');
     if (write && !sameOrigin(req, secureCookie)) throw new HttpError(403, 'cross-site request refused');
+    // Signing in needs no session, and an old cookie must not stand in its way.
+    const session = p === '/api/auth/request' || p === '/api/auth/verify' ? null : await who();
     // Only someone signed in may send more than a form's worth, and only the owner may send labels.
-    const body = write ? await readJson(req, p === '/api/admin/labels' && session?.role === 'owner' ? LABELS_BODY_LIMIT : p === '/api/issues' && session ? ISSUE_BODY_LIMIT : BODY_LIMIT) : null!; // read only when writing
+    const body = write ? await readJson(req, p === '/api/admin/labels' && session?.role === 'owner' ? LABELS_BODY_LIMIT : p === '/api/issues' && session ? ISSUE_BODY_LIMIT : BODY_LIMIT) : {}; // read only when writing
     const clear = sessionCookie('', { secure: secureCookie, maxAge: 0 });
 
     if (p === '/api/auth/me' && !write) {
@@ -565,10 +584,11 @@ export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, r
     if (p === '/api/auth/verify' && write) {
       const newToken = await signIn(req, () => auth.verifyCode(body.email, body.code, agentName(req.headers['user-agent'])));
       if (!newToken) throw new HttpError(400, 'That code is wrong or has expired.');
+      sessions.keep(newToken);
       return send(200, { signedIn: true }, { setCookie: sessionCookie(newToken, { secure: secureCookie }) });
     }
     if (p === '/api/auth/signout' && write) {
-      if (token) await auth.signOut(token);
+      if (session && token) { await auth.signOut(token); sessions.drop(token); }
       return send(200, { signedIn: false }, { setCookie: clear });
     }
 
@@ -591,6 +611,7 @@ export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, r
     }
     if (p === '/api/auth/signout-everywhere' && write) {
       await auth.signOutEverywhere(session.userId);
+      sessions.clear();
       return send(200, { signedIn: false }, { setCookie: clear });
     }
     if (p === '/api/admin/overview' && !write) return send(200, await admin.overview());
@@ -605,7 +626,7 @@ export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, r
       return send(200, r);
     }
     if ((m = /^\/api\/admin\/candidates\/([^/]+)\/(approve|reject|recheck|reopen)$/.exec(p))) {
-      const [, id, action] = m;
+      const id = itemAt(m, 1), action = m[2];
       if (!COMPANY_ID.test(id)) throw new NotFound('No such employer in the queue');
       const r: ReviewAnswer = await admin.review[({ approve: 'approve', reject: 'reject', recheck: 'recheckCandidate', reopen: 'reopen' } as const)[action as 'approve' | 'reject' | 'recheck' | 'reopen']](id, body);
       delete r.done;
@@ -622,7 +643,7 @@ export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, r
     }
     if (p === '/api/admin/labels') return send(200, await admin.saveLabels(body.labels));
     if ((m = /^\/api\/admin\/companies\/([^/]+)\/(recheck|remove|restore|worldwide|worldwide-clear|confirm-import)$/.exec(p))) {
-      const [, id, action] = m;
+      const id = itemAt(m, 1), action = m[2];
       if (!COMPANY_ID.test(id)) throw new NotFound('No such company');
       if (action === 'recheck') { await admin.recheck(id); return send(202, { id, checking: true }); }
       if (action === 'remove') return send(200, await admin.removeCompany(id, body.reason));
@@ -632,7 +653,7 @@ export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, r
       return send(200, await admin.clearWorldwide(id));
     }
     if ((m = /^\/api\/admin\/postings\/(\d{1,18})\/(label|label-clear)$/.exec(p))) {
-      return send(200, m[2] === 'label' ? await admin.labelPosting(m[1], body) : await admin.clearPostingLabel(m[1]));
+      return send(200, m[2] === 'label' ? await admin.labelPosting(itemAt(m, 1), body) : await admin.clearPostingLabel(itemAt(m, 1)));
     }
     throw new HttpError(404, 'not found');
   }
@@ -678,14 +699,14 @@ export async function health(db: Queryable, now = new Date(), { staleAfterHours 
     status = 'waiting';
     problems.push('no scan has finished yet');
   } else {
-    const ageHours = ((now as unknown as number) - (new Date(last.finished_at) as unknown as number)) / 3_600_000;
+    const ageHours = (now.getTime() - new Date(last.finished_at).getTime()) / 3_600_000;
     if (last.status !== 'done') { status = 'failing'; problems.push(`last scan ${last.status}`); }
     if (ageHours > staleAfterHours) { status = 'failing'; problems.push(`last scan finished ${Math.round(ageHours)} hours ago`); }
     const s = last.stats ?? {};
-    if (s.boards && s.board_errors! / s.boards > 0.5) { status = 'failing'; problems.push(`${s.board_errors} of ${s.boards} boards failed`); }
+    if (s.boards && s.board_errors && s.board_errors / s.boards > 0.5) { status = 'failing'; problems.push(`${s.board_errors} of ${s.boards} boards failed`); }
   }
   if (running) {
-    const runningHours = ((now as unknown as number) - (new Date(running.started_at) as unknown as number)) / 3_600_000;
+    const runningHours = (now.getTime() - new Date(running.started_at).getTime()) / 3_600_000;
     if (runningHours > STUCK_RUNNING_HOURS) {
       status = 'failing';
       problems.push(`scan stuck in running state for ${Math.round(runningHours)} hours`);

@@ -16,13 +16,14 @@ import { deptOf, DEPTS } from './depts.ts';
 import { CATEGORIES, categoriesOf } from '../../web/categories.ts';
 import { evidenceFacts } from './evidence.ts';
 import { currentRoles } from './pageroles.ts';
+import { itemAt, one } from './sure.ts';
 import { reachKind } from '../../web/filters.ts';
 import { FACT_COLS, readFacts, readSkillPlaces, SKILL_KEY_COLS, type FactRow } from './facts.ts';
 import { packAsks } from '../../web/asks.ts';
 import { SKILLS } from '../../web/skillwords.ts';
 import type { FormRef } from './ats/forms.ts';
 import type {
-  Article, CareersPage, CareersPageText, CompanyDetail, CompanyFacts, Counts, Coverage, Day, DetailPosting, IsoTime, JobFacts, LabelList, LabelRow, NewPosting, NewPostings, NewsItem,
+  Article, CareersPage, CareersPageText, CompanyDetail, CompanyFacts, Counts, Coverage, Day, DetailPosting, IsoTime, LabelList, LabelRow, NewPosting, NewPostings, NewsItem,
   OpenList, OpenRow, PostedSource, PostingBrief, PostingDetail, PostingText, Pulse, PulseCompany, ReachCounts, Startup, UntrackedRoles, UsCitizen, Workplace, WorldwideLabel,
 } from '../../web/types.ts';
 import type { CompanyRow, PageRoleRow, Queryable, SeedCompany, SeedEvidence, StartupResearch, UsCitizenResearch, WorldwideHiring } from './types.ts';
@@ -38,7 +39,7 @@ export interface PostingEvent { kind: string; truncated?: boolean | null; baseli
 export interface ReadState { last_status: string | null; last_ok_at: DbTime | null }
 type Titles = [title: string, departments: string[] | null][];
 
-const catKeys = (title: string, departments?: string[] | null) => categoriesOf(title, departments).map((i) => CATEGORIES[i].key);
+const catKeys = (title: string, departments?: string[] | null) => categoriesOf(title, departments).map((i) => itemAt(CATEGORIES, i).key);
 function countCats(titles: Titles) {
   const out: Record<string, number> = {};
   for (const [t, d] of titles) for (const k of catKeys(t, d)) out[k] = (out[k] ?? 0) + 1;
@@ -84,7 +85,7 @@ const iso = (t: IsoTime | number | null | undefined): IsoTime | null => (t ? new
  */
 export function boardCoverage(boards: ReadState[]): Coverage | null {
   if (!boards.length) return null;
-  const good = boards.filter((b) => b.last_ok_at).map((b) => new Date(b.last_ok_at!).getTime());
+  const good = boards.flatMap((b) => (b.last_ok_at ? [new Date(b.last_ok_at).getTime()] : []));
   if (!good.length) return { state: boards.some((b) => b.last_status === 'error') ? 'failed' : 'unchecked', checkedAt: null };
   const checkedAt = iso(Math.min(...good));
   if (good.length < boards.length || boards.some((b) => b.last_status === 'error' || b.last_status === 'suspect_empty' || b.last_status === 'suspect_drop')) return { state: 'stale', checkedAt };
@@ -192,7 +193,7 @@ export interface PulseData {
 interface PulsePlaceRow { board_id: number; location: string | null; workplace: Workplace | null; limit: string | null; label: WorldwideLabel | null }
 
 /**
- * The open roles with what says where they can be done from, as the browser reads it (filters.ts): the location
+ * The open remote roles with what says where they can be done from, as the browser reads it (filters.ts): the location
  * line, the limit in the text, and the saved label. Of Claude's labels only "worldwide" counts here: an older one
  * never takes a role away.
  */
@@ -203,11 +204,11 @@ async function loadPlaces(db: Queryable): Promise<PulsePlaceRow[]> {
        LEFT JOIN (SELECT DISTINCT ON (posting_id) posting_id, content_hash, result, source FROM labels l
                    WHERE kind = 'worldwide' AND EXISTS (SELECT 1 FROM postings q WHERE q.id = l.posting_id AND q.content_hash = l.content_hash)
                    ORDER BY posting_id, (source = 'owner') DESC, created_at DESC) l ON l.posting_id = p.id
-      WHERE b.active AND p.closed_on IS NULL`,
+      WHERE b.active AND p.closed_on IS NULL AND ${NOT_OFFICE}`,
   );
   await readFacts(rows);
   return rows.map((r) => ({ board_id: r.board_id, location: r.location, workplace: r.workplace, limit: r.facts?.limit?.where ?? null,
-    label: r.label && (r.source === 'owner' || r.label.scope === 'worldwide') ? { ...r.label, source: r.source! } : null }));
+    label: r.label && r.source && (r.source === 'owner' || r.label.scope === 'worldwide') ? { ...r.label, source: r.source } : null }));
 }
 const noReach = (): ReachCounts => ({ worldwide: 0, unstated: 0, us: 0, elsewhere: 0, office: 0 });
 /** Counts roles by where they can be done from, per board. Many say the same, so each wording is read once. */
@@ -217,8 +218,9 @@ function reachByBoard(places: PulsePlaceRow[]): Map<number, ReachCounts> {
     const key = JSON.stringify([p.location, p.workplace, p.limit, p.label?.source, p.label?.scope, p.label?.regions]);
     let k = read.get(key);
     if (!k) { const r = reachKind({ location: p.location, workplace: p.workplace, label: p.label, limit: p.limit ? { where: p.limit } : null }, null); read.set(key, k = r === 'home' ? 'elsewhere' : r); }
-    if (!out.has(board_id)) out.set(board_id, noReach());
-    out.get(board_id)![k]++;
+    let reach = out.get(board_id);
+    if (!reach) out.set(board_id, reach = noReach());
+    reach[k]++;
   }
   return out;
 }
@@ -239,7 +241,7 @@ export async function latestNews(db: Queryable, limit = 60): Promise<{ articles:
  * Leaves out a posting `p` in an office, on-site or hybrid (#511): Borderless lists remote roles only, so one that is
  * not counts nowhere either. The same rule as workplaceOf in web/jobui.ts. One that says nothing stays.
  */
-const NOT_OFFICE = `NOT (coalesce(p.workplace, '') IN ('hybrid', 'onsite') OR coalesce(p.location, '') ~* '\\y(hybrid|on-?site|in[- ]office|in[- ]person)\\y')`;
+export const NOT_OFFICE = `NOT (coalesce(p.workplace, '') IN ('hybrid', 'onsite') OR coalesce(p.location, '') ~* '\\y(hybrid|on-?site|in[- ]office|in[- ]person)\\y')`;
 
 /** Loads everything the Pulse payload needs in a handful of queries. */
 async function load(db: Queryable): Promise<PulseData> {
@@ -274,6 +276,8 @@ async function load(db: Queryable): Promise<PulseData> {
   return { run, asOf, trackingSince: first?.day ?? null, companies, links, pages, postings, events, news, counts, via, places };
 }
 
+/** Adds to one of a list of counts. */
+const add = (counts: number[], i: number, n = 1) => { counts[i] = itemAt(counts, i) + n; };
 /** One board's counts, with the ids already counted. */
 interface BoardAgg extends Counts { titles: Titles; seen7: Set<string>; seen30: Set<string>; seenDay: Set<string> }
 
@@ -294,16 +298,17 @@ export function buildPulse(data: PulseData): Pulse {
   const boardAgg = new Map<number, BoardAgg>();
   const postingBoard = new Map<string, number>();
   const agg = (id: number): BoardAgg => {
-    if (!boardAgg.has(id)) boardAgg.set(id, { titles: [], open: 0, undated: 0, depts: Array(DEPT_KEYS.length).fill(0), months: months.map(() => Array(DEPT_KEYS.length).fill(0)), daily: days14.map(() => [0, 0]), new7: 0, new30: 0, closed30: 0, newAt: null, seen7: new Set(), seen30: new Set(), seenDay: new Set() });
-    return boardAgg.get(id)!;
+    let a = boardAgg.get(id);
+    if (!a) boardAgg.set(id, a = { titles: [], open: 0, undated: 0, depts: Array(DEPT_KEYS.length).fill(0), months: months.map(() => Array(DEPT_KEYS.length).fill(0)), daily: days14.map(() => [0, 0]), new7: 0, new30: 0, closed30: 0, newAt: null, seen7: new Set(), seen30: new Set(), seenDay: new Set() });
+    return a;
   };
   for (const p of postings) {
     postingBoard.set(String(p.id), p.board_id);
     const a = agg(p.board_id), d = DEPT_KEYS.indexOf(deptOf(p.title, p.departments));
     const { day } = postedOn(p);
-    if (!p.closed_on) { a.open++; a.depts[d]++; a.titles.push([p.title, p.departments]); if (!day) a.undated++; }
+    if (!p.closed_on) { a.open++; add(a.depts, d); a.titles.push([p.title, p.departments]); if (!day) a.undated++; }
     const mi = day ? monthIdx.get(day.slice(0, 7)) : undefined;
-    if (mi !== undefined) a.months[mi][d]++;
+    if (mi !== undefined) add(itemAt(a.months, mi), d);
   }
   for (const e of events) {
     const b = postingBoard.get(String(e.posting_id));
@@ -317,15 +322,15 @@ export function buildPulse(data: PulseData): Pulse {
       if (at && (!a.newAt || at > a.newAt)) a.newAt = at;
       if (!a.seen30.has(id)) { a.seen30.add(id); a.new30++; }
       if (age < 7 && !a.seen7.has(id)) { a.seen7.add(id); a.new7++; }
-      if (di !== undefined && !a.seenDay.has(`${e.day}|${id}`)) { a.seenDay.add(`${e.day}|${id}`); a.daily[di][0]++; }
+      if (di !== undefined && !a.seenDay.has(`${e.day}|${id}`)) { a.seenDay.add(`${e.day}|${id}`); itemAt(a.daily, di)[0]++; }
     }
-    if (e.kind === 'closed') { a.closed30++; if (di !== undefined) a.daily[di][1]++; }
+    if (e.kind === 'closed') { a.closed30++; if (di !== undefined) itemAt(a.daily, di)[1]++; }
   }
 
   const boardsBy = new Map<string, PulseBoardRow[]>();
   for (const l of links) {
-    if (!boardsBy.has(l.company_id)) boardsBy.set(l.company_id, []);
-    boardsBy.get(l.company_id)!.push(l);
+    const of = boardsBy.get(l.company_id);
+    if (of) of.push(l); else boardsBy.set(l.company_id, [l]);
   }
   const pageBy = new Map(pages.map((p) => [p.company_id, p]));
 
@@ -337,9 +342,9 @@ export function buildPulse(data: PulseData): Pulse {
       if (!a) continue;
       for (const k of ['open', 'undated', 'new7', 'new30', 'closed30'] as const) t[k] += a[k];
       if (a.newAt && (!t.newAt || a.newAt > t.newAt)) t.newAt = a.newAt;
-      a.depts.forEach((n, i) => { t.depts[i] += n; });
-      a.months.forEach((row2, mi) => row2.forEach((n, i) => { t.months[mi][i] += n; }));
-      a.daily.forEach(([n, x], i) => { t.daily[i][0] += n; t.daily[i][1] += x; });
+      a.depts.forEach((n, i) => add(t.depts, i, n));
+      a.months.forEach((row2, mi) => { const sum = itemAt(t.months, mi); row2.forEach((n, i) => add(sum, i, n)); });
+      a.daily.forEach(([n, x], i) => { const sum = itemAt(t.daily, i); sum[0] += n; sum[1] += x; });
     }
     const tracked = bs.length ? 'board' : page ? 'page' : 'none';
     // Never read successfully: the counts are unknown, not zero (issue #132).
@@ -347,7 +352,7 @@ export function buildPulse(data: PulseData): Pulse {
     const unread = coverage && (coverage.state === 'unchecked' || coverage.state === 'failed');
     // Open roles per category (issue #62): from the boards, or the roles read off the careers page.
     const reach = tracked === 'board' && !unread && reachOf ? noReach() : null;
-    if (reach) for (const b of bs) for (const [k, n] of Object.entries(reachOf!.get(b.id) ?? {})) reach[k as keyof ReachCounts] += n;
+    if (reach && reachOf) for (const b of bs) for (const [k, n] of Object.entries(reachOf.get(b.id) ?? {})) reach[k as keyof ReachCounts] += n;
     const titles: Titles = tracked === 'board' ? bs.flatMap((b) => boardAgg.get(b.id)?.titles ?? []) : (page?.roles ?? []).map((r) => [r.title, []]);
     return {
       ...c,
@@ -436,9 +441,9 @@ export async function companyDetail(db: Queryable, id: string): Promise<CompanyD
     if (isOpening(e)) {
       newKind.set(e.posting_id, e.kind);
       newDay.set(e.posting_id, e.day);
-      if (i !== undefined && !counted.has(`${e.day}|${e.posting_id}`)) { counted.add(`${e.day}|${e.posting_id}`); daily[i].opened++; }
+      if (i !== undefined && !counted.has(`${e.day}|${e.posting_id}`)) { counted.add(`${e.day}|${e.posting_id}`); itemAt(daily, i).opened++; }
     }
-    if (e.kind === 'closed' && i !== undefined) daily[i].closed++;
+    if (e.kind === 'closed' && i !== undefined) itemAt(daily, i).closed++;
   }
   const shape = (p: DetailPostingRow): DetailPosting => {
     const posted = postedOn(p);
@@ -491,9 +496,9 @@ interface ListedRow {
 }
 export type ListedPosting = Omit<ListedRow, 'id'> & { id: number };
 
-/** Postings, newest first, without descriptions. Cursor paging by id. */
+/** Remote postings, newest first, without descriptions. Cursor paging by id. */
 export async function listPostings(db: Queryable, { company, since, state = 'open', limit = 200, before }: PostingQuery = {}): Promise<{ postings: ListedPosting[]; next: number | null }> {
-  const where = ['b.active'], args: unknown[] = [];
+  const where = ['b.active', NOT_OFFICE], args: unknown[] = [];
   const arg = (v: unknown) => { args.push(v); return '$' + args.length; };
   if (company) where.push(`p.board_id IN (SELECT board_id FROM board_companies WHERE company_id = ${arg(company)})`);
   // Opened, changed or reopened on or after `since`: what a browser syncing since then needs to (re)check.
@@ -511,7 +516,7 @@ export async function listPostings(db: Queryable, { company, since, state = 'ope
     args,
   );
   const page = rows.slice(0, n).map((p) => ({ ...p, id: Number(p.id) }));
-  return { postings: page, next: rows.length > n ? page.at(-1)!.id : null };
+  return { postings: page, next: rows.length > n ? page.at(-1)?.id ?? null : null };
 }
 
 // Events of a scan still running are left out of the "new jobs" mark: they commit board by
@@ -539,22 +544,21 @@ type NewRow = Omit<NewPosting, 'id' | 'event'> & FactRow & { event: string; tota
  * popup (issues #130, #131), oldest first so a browser can review them a batch at a time:
  * after reviewing a batch it keeps `through` as its new mark, and the rest stay unread.
  * `latest` is the newest settled event; pass it back as `upto` to page a stable snapshot.
- * Roles the employer posted long before they turned up are left out (NEWS_DAYS).
+ * Roles the employer posted long before they turned up (NEWS_DAYS), and those in an office (NOT_OFFICE), are left out.
  * `total` counts every unread role up to `upto`, loaded or not. Each role counts once, at its
  * latest opening, and says whether it reopened. Initial inventory and cut-short reads are left
  * out (isOpening). Without `since` only `latest` is returned, so a first visit starts from now.
  * `after` is the older mark, a posting id: it is turned into the matching event mark (`since`).
  */
 export async function newPostings(db: Queryable, { since, after, upto, limit = 100 }: NewQuery = {}, watch?: DataWatch): Promise<NewPostings> {
-  const ask = async () => Number((await db.query<{ latest: string }>(`SELECT ${LATEST} AS latest`)).rows[0].latest);
+  const ask = async () => Number(one(await db.query<{ latest: string }>(`SELECT ${LATEST} AS latest`)).latest);
   let latest = watch ? (await watch(db)).latest : await ask();
   const none = (v: unknown) => v === undefined || v === null || v === '';
   if (none(since) && !none(after)) {
-    const { rows: [m] } = await db.query<{ since: string }>(
+    ({ since } = one(await db.query<{ since: string }>(
       `SELECT coalesce((SELECT max(e.id) FROM posting_events e WHERE e.kind = 'opened'
                          AND e.posting_id = (SELECT max(id) FROM postings WHERE id <= $1)), 0)::bigint AS since`, [after],
-    );
-    since = m.since;
+    )));
   }
   if (none(since)) return { latest, since: null, through: latest, total: 0, postings: [] };
   // A mark newer than the one kept here came from another process, a moment ahead of this one.
@@ -576,11 +580,11 @@ export async function newPostings(db: Queryable, { since, after, upto, limit = 1
             (SELECT array_agg(company_id ORDER BY company_id) FROM board_companies WHERE board_id = p.board_id) AS companies,
             ${FACT_COLS}, count(*) OVER () AS total
        FROM ev JOIN postings p ON p.id = ev.posting_id JOIN boards b ON b.id = p.board_id
-      WHERE b.active AND p.closed_on IS NULL AND ${IS_NEWS}
+      WHERE b.active AND p.closed_on IS NULL AND ${IS_NEWS} AND ${NOT_OFFICE}
       ORDER BY ev.event LIMIT ${Math.max(n, 1)}`,
     [since, top],
   );
-  const total = rows.length ? Number(rows[0].total) : 0;
+  const total = Number(rows[0]?.total ?? 0); // counted over all of them, so no row is none
   const page = n ? rows : [];
   await readFacts(page);
   return {
@@ -627,7 +631,7 @@ export const pulseCache = (watch = dataWatch(0)): PayloadCache => perScan(async 
 const postedMark = (p: DatedPosting): string | null => { const d = postedOn(p); return d.day && d.source !== 'first_seen' ? (d.approx ? '~' : '') + d.day : null; };
 
 /**
- * Every open posting in a compact form, for the browser's free code filters (milestone 5) and
+ * Every open remote posting in a compact form, for the browser's free code filters (milestone 5) and
  * the Opportunities search (issue #150). Rows: [id, boardId, title, location, workplace,
  * firstSeen, contentHash, the place it is limited to, what it asks (web/asks.ts), the day it was posted]; `boards` maps a board id to the companies that use it, `platforms` a
  * board id to its job system, and `pages` a company to the roles read off its careers page
@@ -637,7 +641,7 @@ async function loadOpen(db: Queryable): Promise<OpenList> {
   const { rows } = await db.query<FactRow & DatedPosting & { board_id: number; hash: string; baseline: boolean; skill_keys: string[] | null; skill_text?: string | null }>(
     `SELECT p.id, p.board_id, p.title, p.location, p.workplace, p.first_seen::text, left(p.content_hash, 16) AS hash, p.baseline, p.posted_at::date::text AS posted_on,
             p.raw->>'postedOn' AS posted_text, p.raw->>'postedReadOn' AS posted_read, ${FACT_COLS}, ${SKILL_KEY_COLS}
-       FROM postings p JOIN boards b ON b.id = p.board_id WHERE b.active AND p.closed_on IS NULL ORDER BY p.id`,
+       FROM postings p JOIN boards b ON b.id = p.board_id WHERE b.active AND p.closed_on IS NULL AND ${NOT_OFFICE} ORDER BY p.id`,
   );
   // The place a role's text limits remote work to (facts.ts), so the Where filter can hide
   // "France only" roles before their details are loaded.
@@ -660,7 +664,7 @@ async function loadOpen(db: Queryable): Promise<OpenList> {
     skills: SKILLS.map(([key]) => key),
     boards: Object.fromEntries(links.map((l) => [l.board_id, l.companies])),
     platforms: Object.fromEntries(links.map((l) => [l.board_id, l.platform])),
-    pages: Object.fromEntries(pages.map((p) => [p.company_id, currentRoles(p.roles, today)!.filter((r) => r?.title).map((r): [string, string | null, Day?] => r.posted ? [String(r.title), r.url || null, r.posted] : [String(r.title), r.url || null])])),
+    pages: Object.fromEntries(pages.map((p) => [p.company_id, (currentRoles(p.roles, today) ?? []).filter((r) => r?.title).map((r): [string, string | null, Day?] => r.posted ? [String(r.title), r.url || null, r.posted] : [String(r.title), r.url || null])])),
     rows: rows.map((p, i): OpenRow => [Number(p.id), p.board_id, p.title, p.location || null, p.workplace, p.first_seen, p.hash, p.facts?.limit?.where ?? null, packAsks(p.facts, { baseline: p.baseline, skills: skills[i] }), postedMark(p)]),
   };
 }
@@ -674,7 +678,7 @@ const LABELS_KEY = `(SELECT count(*) || '-' || coalesce(floor(extract(epoch FROM
 
 /** What the kept answers depend on: the scan and catalog key, the labels, and the newest settled posting event. */
 export interface DataMark { scan: string; labels: string; latest: number }
-/** `fresh` asks the database again: the owner sees a change they just made, whichever process answers. */
+/** `fresh` asks the database again: the owner sees a change they just made, whichever process answers. Only for a session that was looked up, never for a cookie alone (#531). */
 export interface ReadOptions { fresh?: boolean }
 export interface DataWatch {
   (db: Queryable, opts?: ReadOptions): Promise<DataMark>;
@@ -692,7 +696,7 @@ export function dataWatch(ttlMs = WATCH_MS): DataWatch {
   let mark: DataMark | null = null, askedAt = -Infinity, asking: Promise<DataMark> | null = null;
   const ask = async (db: Queryable) => {
     const at = performance.now();
-    const { rows: [k] } = await db.query<{ key: string; labels: string; latest: string }>(`SELECT ${SCAN_KEY} AS key, ${LABELS_KEY} AS labels, ${LATEST} AS latest`);
+    const k = one(await db.query<{ key: string; labels: string; latest: string }>(`SELECT ${SCAN_KEY} AS key, ${LABELS_KEY} AS labels, ${LATEST} AS latest`));
     const now: DataMark = { scan: k.key, labels: k.labels, latest: Number(k.latest) };
     if (at >= askedAt) { mark = now; askedAt = at; } // an answer that took longer does not undo a newer one
     return now;

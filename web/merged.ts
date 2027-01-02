@@ -1,7 +1,11 @@
 // Employers that were listed twice and are one entry now (#497), by the id that is gone. What you saved under that
 // one (a ★, a note, a hidden employer, a role, a link) is read as the one that stays. companies.json has the same list
 // under `duplicates`, with the reasons; a test keeps the two in step.
-import type { Mine, TrackerData } from './types.ts';
+import type { LegacyMine, Mine, TrackerData } from './types.ts';
+
+declare module './store.ts' {
+  interface KvSchema { mine: Partial<Mine> & LegacyMine; }
+}
 
 export const MERGED_IDS: Record<string, string> = {
   'bird-formerly-messagebird': 'messagebird',
@@ -11,13 +15,14 @@ export const MERGED_IDS: Record<string, string> = {
   'xapo-bank': 'xapo',
 };
 /** The id a company has now. */
-export const currentId = (id: string) => (Object.hasOwn(MERGED_IDS, id) ? MERGED_IDS[id] : id);
+export const currentId = (id: string) => (Object.hasOwn(MERGED_IDS, id) ? MERGED_IDS[id] : undefined) ?? id;
 
 /** Moves what a map holds under an id that is gone. Where both have something, `both` decides. */
 function move<T>(map: Record<string, T>, both: (kept: T, gone: T) => T = (kept) => kept) {
   for (const [gone, id] of Object.entries(MERGED_IDS)) {
     if (!Object.hasOwn(map, gone)) continue;
-    map[id] = Object.hasOwn(map, id) ? both(map[id], map[gone]) : map[gone];
+    const was = map[gone] as T; // it is there: T can have an undefined of its own
+    map[id] = Object.hasOwn(map, id) ? both(map[id] as T, was) : was;
     delete map[gone];
   }
 }

@@ -31,7 +31,7 @@ test('findBoards reads board links in every supported shape', () => {
   ]);
 });
 
-test('a link cannot point a read at another address on the platform (#310)', async (t) => {
+test('a link cannot point a read at another address on the platform (#310)', async () => {
   for (const bad of ['acme%2F..%2Fother', '..%2Fother', 'acme%3Fx=1', 'acme%23x', 'acme%5Cx', 'a%00b']) assert.deepEqual(keys(findBoards(`https://jobs.ashbyhq.com/${bad}`)), [], bad);
   assert.deepEqual(keys(findBoards('https://jobs.ashbyhq.com/The%20Agency%20Fund https://jobs.ashbyhq.com/far.ai')), ['ashby:The Agency Fund', 'ashby:far.ai']);
   assert.deepEqual(keys(findBoards('https://acme.wd5.myworkdayjobs.com/en-US/Careers')), ['workday:acme.wd5/Careers']);
@@ -98,7 +98,7 @@ test('SSRF guard blocks private, loopback, metadata IPs and non-http protocols',
 
 test('Workday: a list that reaches 2,000 is cut short, and an unusable row is not a missing one (#238)', async () => {
   const workday = (all: number, total = Math.min(all, 2000), skip = -1) => PLATFORMS.workday.fetchJobs('acme.wd5/Careers', { pause: 0,
-    post: async (url, { offset, limit }: any) => ({ total: offset ? 0 : total,
+    post: async (_url, { offset, limit }: any) => ({ total: offset ? 0 : total,
       jobPostings: Array.from({ length: Math.max(0, Math.min(limit, all - offset)) }, (_, i) => ({ title: 'T', externalPath: offset + i === skip ? null : `/job/${offset + i}` })) }) });
   const huge = await workday(2671);
   assert.deepEqual([huge.length, huge.truncated], [2000, true]);

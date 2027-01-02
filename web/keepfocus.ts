@@ -14,10 +14,10 @@ const CONTROLS = 'a[href], button, input, select, textarea, summary, [tabindex]'
 const TEXT = /^(?:text|search|url|tel|password|)$/;
 
 /** What has the focus, inside the phone's shadow root too. */
-export function activeEl(): HTMLElement | null {
-  let a = document.activeElement;
+export function activeEl(doc: Document = document): HTMLElement | null {
+  let a = doc.activeElement;
   while (a?.shadowRoot?.activeElement) a = a.shadowRoot.activeElement;
-  return a && a !== document.body && a !== document.documentElement ? a as HTMLElement : null;
+  return a && a !== doc.body && a !== doc.documentElement ? a as HTMLElement : null;
 }
 
 /** Counts and arrows change from one drawing to the next, so they are not part of a name. */
@@ -52,7 +52,7 @@ function find(p: Place, roots: Root[], ok: (el: HTMLElement) => boolean = usable
   if (p.el.isConnected && ok(p.el)) return p.el;
   const all = controls(p.root);
   const byScope = all.filter((x) => x.localName === p.tag && nameOf(x) === p.name && scopeOf(x, p.root) === p.scope && ok(x));
-  if (byScope.length) return byScope[Math.min(Math.max(p.nth, 0), byScope.length - 1)];
+  if (byScope.length) return byScope[Math.min(Math.max(p.nth, 0), byScope.length - 1)] ?? null;
   // It is gone (the last "Show more", a role you hid): the next control, or the one before it.
   return all.slice(Math.max(p.at, 0)).find(ok) ?? all.slice(0, Math.max(p.at, 0)).findLast(ok)
     ?? roots.filter((r) => r !== p.root).flatMap(controls).find(ok) ?? null;
@@ -71,9 +71,9 @@ const held = new Set<Held>();
  */
 export function keepFocus<T>(roots: (Root | null | undefined)[], draw: () => T): T {
   const live = roots.filter((r): r is Root => !!r), rootOf = (el: HTMLElement | null) => (el ? live.find((r) => r.contains(el)) : undefined);
-  const was = activeEl(), r0 = rootOf(was), place = r0 ? placeOf(was!, r0) : null;
+  const was = activeEl(), r0 = rootOf(was), place = was && r0 ? placeOf(was, r0) : null;
   // What opened a dialog matters only while one is open.
-  const waiting = [...held].flatMap((x) => { if (x.el === was || (x.opener && !document.querySelector('dialog[open]'))) return []; const r = rootOf(x.el); return r ? [{ x, p: placeOf(x.el!, r) }] : []; });
+  const waiting = [...held].flatMap((x) => { if (x.el === was || (x.opener && !document.querySelector('dialog[open]'))) return []; const { el } = x, r = rootOf(el); return el && r ? [{ x, p: placeOf(el, r) }] : []; });
   const out = draw();
   // Behind a dialog or a sheet: whether it can take the focus is asked when it gets it back.
   for (const { x, p } of waiting) if (!x.el?.isConnected) x.el = find(p, live, () => true);

@@ -14,6 +14,9 @@ export type Command =
   | { kind: 'actions'; show: boolean }
   | { kind: 'scroll'; to: 'down' | 'up' | 'top' | 'bottom'; where: 'list' | 'panel' | null }
   | { kind: 'type'; text: string }
+  /** Only in a field: what is in it is changed, and not written after. */
+  | { kind: 'replace'; text: string }
+  | { kind: 'clear' | 'undo' }
   | { kind: 'back' | 'close' | 'help' | 'stop' | 'yes' | 'no' | 'done' };
 
 const ONES: Record<string, number> = { zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19 };
@@ -25,14 +28,14 @@ const SOUNDS: Record<string, number> = { won: 1, to: 2, too: 2, for: 4, ate: 8 }
 export function numberOf(text: string, { alone = false } = {}): number | null {
   const t = text.trim().toLowerCase();
   if (/^\d{1,3}$/.test(t)) return +t;
-  if (alone && Object.hasOwn(SOUNDS, t)) return SOUNDS[t];
+  if (alone && Object.hasOwn(SOUNDS, t)) return SOUNDS[t] ?? null;
   const words = t.split(/[\s-]+/).filter((w) => w !== 'and');
   if (!words.length || !words[0]) return null;
   let n = 0, last = Infinity; // what the next part must stay under: "twenty one", never "one twenty"
   for (const [i, w] of words.entries()) {
     if (w === 'hundred' && i === 1 && n > 0 && n < 10) { n *= 100; last = 100; continue; }
-    const v = Object.hasOwn(ONES, w) ? ONES[w] : Object.hasOwn(TENS, w) ? TENS[w] : null;
-    if (v === null || v >= last) return null;
+    const v = Object.hasOwn(ONES, w) ? ONES[w] : Object.hasOwn(TENS, w) ? TENS[w] : undefined;
+    if (v === undefined || v >= last) return null;
     n += v; last = v >= 20 ? 10 : 0;
   }
   return n;
@@ -64,18 +67,25 @@ const WORDS: Record<string, Command> = {
   actions: { kind: 'actions', show: true }, 'show actions': { kind: 'actions', show: true }, 'show all actions': { kind: 'actions', show: true }, 'hide actions': { kind: 'actions', show: false },
 };
 
+/** Commands only while a field is chosen; elsewhere “clear” is the name of a button. Said alone, because “clear goals” is an answer. */
+const IN_FIELD: Record<string, Command> = {
+  ...Object.fromEntries(['clear', 'clear it', 'clear that', 'clear this', 'clear the field', 'clear field', 'replace', 'replace it', 'replace that', 'replace this'].map((t) => [t, { kind: 'clear' } as const])),
+  undo: { kind: 'undo' }, 'undo that': { kind: 'undo' }, 'undo it': { kind: 'undo' },
+};
+const REPLACE = /^\s*replace (?:it|that|this|everything)(?: all)? (?:with|by)[\s,:]+(.+)$/is;
+
 /** Words that only choose a job, and do nothing with it yet. */
 const CHOOSE = /^(?:select|choose|pick|focus|click|press|tap|go(?: to)?|show|(?:show )?actions|number)$/;
 const NUMBERED = { job: /^(.*?)\b(?:jobs?|roles?) (?:number )?(.+)$/, company: /^(.*?)\b(?:compan(?:y|ies)|employers?) (?:number )?(.+)$/ };
 /** "save job 3", "quick apply to job two", "mark job 3 as applied", "job 2", "open company two", or null. */
 function numbered(kind: 'job' | 'company', t: string): Command | null {
-  const m = NUMBERED[kind].exec(t);
-  if (!m) return null;
-  const said = m[2].split(' ');
+  const [, lead, tail] = NUMBERED[kind].exec(t) ?? [];
+  if (lead === undefined || tail === undefined) return null;
+  const said = tail.split(' ');
   for (let k = Math.min(said.length, 5); k > 0; k--) {
     const n = numberOf(said.slice(0, k).join(' '), { alone: said.length === 1 });
     if (!n) continue;
-    const before = m[1].trim().replace(/^please /, '').replace(/(?:^| )(?:(?:to|for|on|of|with|from) )?(?:the|this)?$/, '').replace(/ (?:to|for|on|of|with|from)$/, '');
+    const before = lead.trim().replace(/^please /, '').replace(/(?:^| )(?:(?:to|for|on|of|with|from) )?(?:the|this)?$/, '').replace(/ (?:to|for|on|of|with|from)$/, '');
     const words = `${before} ${said.slice(k).join(' ').replace(/^(?:as|to|please)\b/, '').trim()}`.trim();
     return { kind, n, words: CHOOSE.test(words) ? '' : words };
   }
@@ -87,13 +97,18 @@ function numbered(kind: 'job' | 'company', t: string): Command | null {
  * “I want to close” is an answer and not “close”.
  */
 export function parseCommand(said: string, { exact = false } = {}): Command | null {
-  const typed = /^\s*(?:type|write|enter)[\s,:]+(.+)$/is.exec(said);
-  if (typed) return { kind: 'type', text: typed[1].trim() };
+  const typed = /^\s*(?:type|write|enter)[\s,:]+(.+)$/is.exec(said)?.[1];
+  if (typed) return { kind: 'type', text: typed.trim() };
   const t = exact ? plain(said) : short(plain(said));
   if (!t) return null;
-  if (Object.hasOwn(WORDS, t)) return WORDS[t];
+  if (exact) {
+    const other = REPLACE.exec(said)?.[1];
+    if (other) return { kind: 'replace', text: other.trim() };
+    if (Object.hasOwn(IN_FIELD, t)) return IN_FIELD[t] ?? null;
+  }
+  if (Object.hasOwn(WORDS, t)) return WORDS[t] ?? null;
   const roll = /^(?:scroll |page |go )?(?:the )?(?:(list|panel|side|jobs) )?(down|up|top|bottom|to the top|to the bottom)(?: (?:in |on )?(?:the )?(list|panel|side|jobs))?$/.exec(t);
-  if (roll) { const w = roll[1] ?? roll[3]; return { kind: 'scroll', to: roll[2].replace('to the ', '') as 'down', where: !w ? null : w === 'list' ? 'list' : 'panel' }; }
+  if (roll?.[2]) { const w = roll[1] ?? roll[3]; return { kind: 'scroll', to: roll[2].replace('to the ', '') as 'down', where: !w ? null : w === 'list' ? 'list' : 'panel' }; }
   const one = numbered('job', t) ?? numbered('company', t);
   if (one) return one;
   const rest = t.replace(VERB, '').replace(/^(?:number|item) /, '');
@@ -158,15 +173,15 @@ export const needsYes = (name: string) => /\b(erase|delete|remove|clear|reset|fo
 // ---------- what the browser's own listening is told to expect ----------
 const SMALL = Object.keys(ONES).slice(0, 20), TEN = ['', '', 'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'];
 /** 21 as it is said: "twenty one". Up to 999. */
-export const numberWords = (n: number): string => (n < 20 ? SMALL[n] : n < 100 ? `${TEN[Math.floor(n / 10)]} ${n % 10 ? SMALL[n % 10] : ''}`.trim() : `${SMALL[Math.floor(n / 100)]} hundred ${n % 100 ? numberWords(n % 100) : ''}`.trim());
+export const numberWords = (n: number): string => (n < 20 ? SMALL[n] ?? String(n) : n < 100 ? `${TEN[Math.floor(n / 10)]} ${n % 10 ? SMALL[n % 10] : ''}`.trim() : `${SMALL[Math.floor(n / 100)]} hundred ${n % 100 ? numberWords(n % 100) : ''}`.trim());
 
 export interface Hint { phrase: string; boost: number }
 /** How much likelier a phrase is made, from 0 to 10: what does something more than a name that is only on the page. */
 const SURE = 4, MAYBE = 2, MOST_HINTS = 200;
 const ALWAYS = ['open job', 'open company', 'save job', 'read job', 'quick apply to job', 'mark job as applied', 'open employer page', 'go back', 'close', 'scroll down', 'scroll up', 'show actions', 'hide actions', 'show numbers', 'hide numbers', 'help', 'stop', 'baby mode off'];
-/** What can be said now, for a listener that takes hints. In a field anything can be said, so only the way out is one. Pure. */
+/** What can be said now, for a listener that takes hints. In a field anything can be said, so only what is done with the field is one. Pure. */
 export function hintsFor({ jobs, companies, names, writing = false, asking = false }: { jobs: number[]; companies: number[]; names: string[]; writing?: boolean; asking?: boolean }): Hint[] {
-  if (writing) return [{ phrase: 'done', boost: SURE }];
+  if (writing) return ['done', 'clear', 'undo'].map((phrase) => ({ phrase, boost: SURE }));
   const out = new Map<string, number>(), add = (phrase: string, boost: number) => { if (phrase && !out.has(phrase) && out.size < MOST_HINTS) out.set(phrase, boost); };
   if (asking) for (const p of ['yes', 'no']) add(p, SURE);
   for (const p of ALWAYS) add(p, SURE);

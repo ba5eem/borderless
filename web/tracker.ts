@@ -28,12 +28,15 @@
 // A job record may also carry `reported: { reason, at, issue, number, manual }` (report.ts) and
 // `hiddenAt`, a role hidden here without reporting it. Either keeps it out of the roles lists.
 
-import * as store from './store.ts';
 import { createKeeper } from './keeper.ts';
 import { cleanSourceName, pruneExpiredJobs } from './sources.ts';
 import { localDay, newId } from './browser-safe.ts';
 import { mergeTracker } from './merged.ts';
 import type { AppAbout, ApplyLimit, CompanyLinks, Day, IsoTime, Job, JobEvent, JobRecord, OpenKind, Outcome, OutcomePick, RejectWhy, Reported, Seniority, TrackerData, Usage } from './types.ts';
+
+declare module './store.ts' {
+  interface KvSchema { tracker: Partial<TrackerData>; }
+}
 
 /** A tracker as saved data may hold it: any part may be missing. */
 type SomeData = Partial<TrackerData>;
@@ -87,7 +90,7 @@ export const OUTCOMES: [Outcome | '', string][] = [
   ['offer', 'Offer'],
   ['withdrawn', 'Withdrawn'],
 ];
-export const OUTCOME_LABEL: Record<string, string> = Object.fromEntries(OUTCOMES.filter(([k]) => k));
+export const OUTCOME_LABEL = Object.fromEntries(OUTCOMES.filter(([k]) => k)) as Record<Outcome, string> & Record<string, string | undefined>;
 /** A no that came with a reason (#407), often at once. */
 export const REJECT_WHY: [RejectWhy, string][] = [
   ['region', 'Region not allowed'],
@@ -162,14 +165,15 @@ export function withOutcome(events: JobEvent[], pick: OutcomePick, at: IsoTime |
   const ev = events.slice();
   const back = outcome ? ev.map((e) => e.type).lastIndexOf(outcome) : -1;
   if (!outcome) return ev.filter((e) => !OUTCOME_TYPES.includes(e.type));
-  if (back >= 0) { ev[back] = { type: ev[back].type, at: ev[back].at, ...(why ? { why } : {}), ...(ev[back].stage ? { stage: ev[back].stage } : {}) }; return ev.filter((e, i) => i <= back || !OUTCOME_TYPES.includes(e.type)); }
+  const was = ev[back];
+  if (was) { ev[back] = { type: was.type, at: was.at, ...(why ? { why } : {}), ...(was.stage ? { stage: was.stage } : {}) }; return ev.filter((e, i) => i <= back || !OUTCOME_TYPES.includes(e.type)); }
   ev.push({ type: outcome, at, ...(why ? { why } : {}) });
   return ev;
 }
 /** Moves outcome and outcomeAt to match the events. */
 function mirror(r: JobRecord) {
-  const cur = currentOutcome(r.events ?? []);
-  if (cur) { r.outcome = cur; r.outcomeAt = [...r.events!].reverse().find((e) => e.type === cur)!.at ?? undefined; if (!r.outcomeAt) delete r.outcomeAt; }
+  const last = lastOutcome(r.events ?? []);
+  if (last) { r.outcome = last.type as Outcome; r.outcomeAt = last.at ?? undefined; if (!r.outcomeAt) delete r.outcomeAt; }
   else { delete r.outcome; delete r.outcomeAt; }
 }
 /** Gives every record its events, mapped from the old fields where it has none, and keeps
@@ -208,23 +212,23 @@ const squash = (s: unknown) => String(s ?? '').normalize('NFKC').toLowerCase().r
  */
 export function sameRoles(records: JobRecord[]): JobRecord[][] {
   const parent = records.map((_, i) => i);
-  const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+  const find = (i: number): number => { const up = parent[i] ?? i; return up === i ? i : (parent[i] = find(up)); };
   const join = (a: number, b: number) => { parent[find(a)] = find(b); };
-  const byLink = new Map<string, number>(), byName = new Map<string, number[]>();
+  const byLink = new Map<string, number>(), byName = new Map<string, { i: number; r: JobRecord }[]>();
   records.forEach((r, i) => {
     const l = !r.sharedUrl && r.url ? canonLink(r.url) : null;
     const co = squash(r.companyName), t = squash(r.title);
-    if (l) for (const k of r.source === MANUAL ? [`${l}|${t}`] : [l, `${l}|${t}`]) { if (byLink.has(k)) join(i, byLink.get(k)!); else byLink.set(k, i); }
-    if (co && t) { const k = `${co}|${t}`; (byName.get(k) ?? byName.set(k, []).get(k)!).push(i); }
+    if (l) for (const k of r.source === MANUAL ? [`${l}|${t}`] : [l, `${l}|${t}`]) { const had = byLink.get(k); if (had !== undefined) join(i, had); else byLink.set(k, i); }
+    if (co && t) { const k = `${co}|${t}`, ids = byName.get(k); if (ids) ids.push({ i, r }); else byName.set(k, [{ i, r }]); }
   });
   for (const ids of byName.values()) {
     // One you typed in yourself is its own application, even for a title you applied to before (#284).
-    const ext = ids.filter((i) => records[i].source && records[i].source !== MANUAL), nat = ids.filter((i) => !records[i].source);
+    const ext = ids.filter(({ r }) => r.source && r.source !== MANUAL), nat = ids.filter(({ r }) => !r.source);
     const anchor = nat[0] ?? ext[0];
-    if (ids.length > 1 && ext.length) for (const i of ext) join(i, anchor);
+    if (ids.length > 1 && anchor) for (const { i } of ext) join(i, anchor.i);
   }
   const groups = new Map<number, JobRecord[]>();
-  records.forEach((r, i) => { const g = find(i); (groups.get(g) ?? groups.set(g, []).get(g)!).push(r); });
+  records.forEach((r, i) => { const g = find(i), had = groups.get(g); if (had) had.push(r); else groups.set(g, [r]); });
   const weight = (r: JobRecord) => (r.appliedAt ? 8 : 0) + (r.events?.length ?? 0) + (r.savedAt ? 2 : 0) + (r.source ? 0 : 1);
   return [...groups.values()].map((g) => g.sort((a, b) => weight(b) - weight(a)));
 }
@@ -236,7 +240,6 @@ export const isDay = (d: string | null | undefined): d is Day => /^\d{4}-\d{2}-\
 /** Noon of a day you typed, where you are: far from midnight, so it stays that day. */
 const noonOf = (day: Day) => new Date(`${day}T12:00:00`).toISOString();
 export { localDay };
-const today = () => localDay();
 
 /** When you applied, for sorting and comparing: '' for a mark with no date, so it goes last (#99). */
 export const appliedTime = (r: Pick<JobRecord, 'appliedAt'> | null | undefined) => (r?.appliedAt && r.appliedAt !== 'unknown' ? String(r.appliedAt) : '');
@@ -271,14 +274,14 @@ export function autoApplied(T: SomeData, windowMs = APPLY_WINDOW_MS): string[] {
 export function fixApplyMarks(T: SomeData): boolean {
   if (!T.applyFix) {
     const keys = autoApplied(T);
-    for (const k of keys) { T.jobs![k].autoAppliedAt = T.jobs![k].appliedAt; delete T.jobs![k].appliedAt; }
+    for (const k of keys) { const r = T.jobs?.[k]; if (r) { r.autoAppliedAt = r.appliedAt; delete r.appliedAt; } }
     T.applyFix = { at: new Date().toISOString(), keys, done: !keys.length, ordered: true };
     return true;
   }
   if (T.applyFix.ordered) return false;
   const clicks = applyClicks(T), keys: string[] = [];
   for (const k of T.applyFix.keys ?? []) {
-    const r = T.jobs![k];
+    const r = T.jobs?.[k];
     if (!r?.autoAppliedAt) continue;
     if (r.appliedAt) delete r.autoAppliedAt; // marked again since
     // With no click left in the log it can't be told: left for you to review.
@@ -303,8 +306,8 @@ const SENIORITIES = new Set<string>(['intern', 'junior', 'mid', 'senior', 'staff
 const WORKPLACES = new Set<string>(['remote', 'hybrid', 'onsite']);
 /** What is kept of `about`: short text, a seniority the app knows, and nothing empty. Pure. */
 export function cleanAbout(x: Partial<Record<keyof AppAbout, unknown>> | null | undefined): AppAbout | undefined {
-  const text = (v: unknown, n: number) => String(v ?? '').trim().slice(0, n), out: AppAbout = {};
-  if (SENIORITIES.has(String(x?.seniority))) out.seniority = x!.seniority as Seniority;
+  const text = (v: unknown, n: number) => String(v ?? '').trim().slice(0, n), level = String(x?.seniority), out: AppAbout = {};
+  if (SENIORITIES.has(level)) out.seniority = level as Seniority;
   for (const [k, n] of [['feedback', 4000], ['screening', 4000], ['via', 80]] as const) { const t = k === 'via' ? text(x?.[k], n).replace(/\s+/g, ' ') : text(x?.[k], n); if (t) out[k] = t; }
   if (typeof x?.imported === 'string' && x.imported) out.imported = x.imported;
   return Object.keys(out).length ? out : undefined;
@@ -314,23 +317,24 @@ export type Tracker = ReturnType<typeof createTracker>;
 export function createTracker() {
   let T: TrackerData = { jobs: Object.create(null), opens: [], browse: {}, away: bare(), limits: bare() };
   const listeners = new Set<() => void>();
+  /** Goes up with everything that is told, before it is told. */
+  let revision = 0;
+  const tell = () => { revision++; for (const fn of listeners) fn(); };
   let saveTimer: ReturnType<typeof setTimeout> | null = null;
-  // Two tabs each hold the tracker; each save says so to the others, which read it back, so a
-  // tab left open in the background never writes its older copy over newer work (#157).
   const tabId = Math.random().toString(36).slice(2);
-  const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('borderless-tracker') : null;
-  (channel as { unref?(): void } | null)?.unref?.(); // Node's, so a test can end
   const adopt = (saved: SomeData): TrackerData => mergeTracker({ jobs: Object.assign(Object.create(null), saved.jobs ?? {}), opens: Array.isArray(saved.opens) ? saved.opens : [], browse: saved.browse ?? {}, applyFix: saved.applyFix, usage: saved.usage, away: bare(saved.away), limits: bare(saved.limits), rev: saved.rev ?? 0, by: saved.by });
-  /** Whether T holds the stored history, or only what you did before it could be read. */
-  let whole = false, legacyIds: Record<string, unknown> = {};
+  let legacyIds: Record<string, unknown> = {};
   // Nothing is written before the saved history is read: an almost empty one would go over it (#394, #460).
   const keeper = createKeeper(KEY, {
     take,
-    value: () => { T.rev = (T.rev ?? 0) + 1; T.by = tabId; return T; },
-    stored: () => channel?.postMessage({ rev: T.rev, by: tabId }),
+    value: () => T,
+    // Several tabs each hold the tracker. Each writes only what it changed: role by role, field by field, event by
+    // event. So a tab left open never puts its older copy over newer work (#157, #535).
+    sync: { depth: 4, adopt: (now) => { T = adopt(now); tell(); } },
   });
-  const flush = (): Promise<unknown> => { clearTimeout(saveTimer!); saveTimer = null; return keeper.save(); };
-  const save = () => { clearTimeout(saveTimer!); saveTimer = setTimeout(flush, 400); };
+  // rev and by: what a tab still running a version from before that goes by, to see that there is something newer.
+  const flush = (): Promise<unknown> => { clearTimeout(saveTimer ?? undefined); saveTimer = null; T.rev = (T.rev ?? 0) + 1; T.by = tabId; return keeper.save(); };
+  const save = () => { clearTimeout(saveTimer ?? undefined); saveTimer = setTimeout(flush, 400); };
   // Something you did (Mark applied, Save, an outcome, a note) is written at once rather than
   // after the 400 ms wait, so a reload right after the click keeps it. Changes made in the same
   // task share one write; background upkeep (the browse clock, migrations) still waits.
@@ -341,37 +345,26 @@ export function createTracker() {
     queueMicrotask(() => { writing = false; flush(); });
   };
   let held = 0, pending = false;
-  const changed = () => { if (held) { pending = true; return; } saveNow(); for (const fn of listeners) fn(); };
+  const changed = () => { if (held) { pending = true; return; } saveNow(); tell(); };
   /** Many changes as one: saved and told once, at the end (a file of applications, #416). */
   function batch<X>(fn: () => X): X {
     held++;
     try { return fn(); } finally { if (!--held && pending) { pending = false; changed(); } }
   }
-  /** Reads back what another tab saved, if it is newer. A change of ours not saved yet goes first. */
-  async function reread() {
-    if (saveTimer) await flush();
-    // What is not stored yet stays; it is written when that works again (#459).
-    if (!keeper.ready || keeper.dirty) return;
-    let saved: Partial<TrackerData> | undefined;
-    try { saved = await store.get('kv', KEY); } catch { return keeper.unread(); } // newer work may be there (#460)
-    if (!saved || typeof saved !== 'object' || (saved.rev ?? 0) <= (T.rev ?? 0) || saved.by === tabId) return;
-    T = adopt(saved);
-    for (const fn of listeners) fn();
-  }
-  if (channel) channel.onmessage = (e) => { if (e.data?.by !== tabId) reread(); };
+  /** Takes over what another tab saved. A change of ours not saved yet goes with it. */
+  const reread = (): Promise<unknown> => (saveTimer ? flush() : keeper.reread());
 
   async function load(legacyApplied: Record<string, unknown> = {}) {
     legacyIds = { ...legacyApplied };
     await keeper.load();
     startBrowseClock();
   }
-  /** What the store held, when it could be read: at the start, or later when it failed at first (#460). */
+  /** What the store held, once it could be read: at the start, or later when it failed at first (#460). */
   function take(saved: Partial<TrackerData> | undefined) {
-    const early = T, sum = (a = 0, b = 0) => (whole ? Math.max(a, b) : a + b);
+    const early = T, sum = (a = 0, b = 0) => a + b;
     if (saved && typeof saved === 'object') {
       T = adopt(saved);
-      // What you did before a slow store answered goes on top of what it holds (#394). If this tab had read it
-      // before, both have the same older part, which counts once.
+      // What you did before a slow store answered goes on top of what it holds (#394).
       const both = <X>(a: X[], b: X[]) => { const has = new Set(a.map((x) => JSON.stringify(x))); return [...a, ...b.filter((x) => !has.has(JSON.stringify(x)))]; };
       for (const [k, r] of Object.entries(early.jobs)) {
         const was = T.jobs[k];
@@ -382,7 +375,6 @@ export function createTracker() {
       Object.assign(T.away, early.away); Object.assign(T.limits, early.limits);
       T.rev = Math.max(T.rev ?? 0, early.rev ?? 0);
     }
-    whole = true;
     // Once: every application gets its dated events (#155), from what it holds.
     if (mapEvents(T)) save();
     // Roles a provider let us keep for a while, never acted on, go when that runs out (#156).
@@ -398,7 +390,7 @@ export function createTracker() {
       added++;
     }
     if (added) save();
-    if (clock) for (const fn of listeners) fn(); // the page is drawn already
+    if (clock) tell(); // the page is drawn already
   }
 
   // A careers-page role used to be kept under the page's link, shared with the page's other roles.
@@ -548,7 +540,7 @@ export function createTracker() {
     const r = T.jobs[key];
     if (!r) return;
     const docs: NonNullable<JobRecord['docs']> = { ...r.docs };
-    for (const k of ['resume', 'cover'] as const) if (k in patch) { if (patch[k]) docs[k] = patch[k]!; else delete docs[k]; }
+    for (const k of ['resume', 'cover'] as const) if (k in patch) { const id = patch[k]; if (id) docs[k] = id; else delete docs[k]; }
     if (Object.keys(docs).length) r.docs = docs; else delete r.docs;
     changed();
   }
@@ -632,8 +624,8 @@ export function createTracker() {
     if (!name) return;
     const f = usageOf(T).feat;
     f[name] = (f[name] ?? 0) + 1;
-    const keys = Object.keys(f);
-    if (keys.length > MAX_FEAT) delete f[keys.filter((k) => k !== name).sort((a, b) => f[a] - f[b])[0]];
+    const all = Object.entries(f);
+    if (all.length > MAX_FEAT) { const least = all.filter(([k]) => k !== name).sort(([, a], [, b]) => a - b)[0]; if (least) delete f[least[0]]; }
     save();
   }
   /** A search was made (the box settled on a non-empty query). */
@@ -707,7 +699,7 @@ export function createTracker() {
     addEventListener('input', (e) => {
       const el = target(e);
       if (el?.type !== 'search') return;
-      clearTimeout(searchTimer!);
+      clearTimeout(searchTimer ?? undefined);
       if (el.value.trim().length >= 2) searchTimer = setTimeout(searched, 1200);
     }, { capture: true, passive: true });
     clock = setInterval(() => {
@@ -726,9 +718,11 @@ export function createTracker() {
 
   return {
     load, open, prep, setApplied, saveManual, setAbout, batch, setCompany, removeManual, setOutcome, removeEvent, settleApplyFix, reviewApplyFix, setReported, setHidden, setAway, setLimit, get, isHidden, isApplied, prepMs, forCompany, touch,
-    setSaved, setNote, setDocs, forgetDoc, setFollowUp, followedUp, clearAsk, setDecision, restore, reread, flush, ready: () => keeper.ready, use, searched, viewCompany,
+    setSaved, setNote, setDocs, forgetDoc, setFollowUp, followedUp, clearAsk, setDecision, restore, reread, flush, ready: () => keeper.ready, /** Everything here is in the store. */ stored: () => keeper.ready && !keeper.dirty && !saveTimer, use, searched, viewCompany,
     onChange: (fn: () => void) => { listeners.add(fn); return () => listeners.delete(fn); },
     get data() { return T; },
+    /** Another number when anything in `data` that is told about has changed (#529). */
+    get revision() { return revision; },
   };
 }
 
@@ -737,7 +731,7 @@ export function addBrowse(browse: Record<Day, number>, from: number, to: number)
   const span = Math.min(to - from, 2 * TICK_S * 1000);
   if (!(span > 0)) return;
   const start = to - span, mid = new Date(to); mid.setHours(0, 0, 0, 0);
-  const parts = start < mid.getTime() ? [[start, mid.getTime()], [mid.getTime(), to]] : [[start, to]];
+  const parts: [from: number, to: number][] = start < mid.getTime() ? [[start, mid.getTime()], [mid.getTime(), to]] : [[start, to]];
   for (const [a, b] of parts) { const d = localDay(a); browse[d] = Math.round(((browse[d] ?? 0) + (b - a) / 1000) * 10) / 10; }
 }
 

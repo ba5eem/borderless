@@ -14,7 +14,8 @@ export function requirementWeight(r: Pick<Requirement, 'importance' | 'inferred'
   return Math.round(w * (1 + extra) * 1000) / 1000;
 }
 
-interface ScoredItem { id: string; label: string; weight: number; credit: number | null; status: string; range?: [number, number] | null }
+export interface ScoredItem { id: string; label: string; weight: number; credit: number | null; status: string; range?: [number, number] | null }
+export interface Scored { id: string; status: string; weight: number; credit: number }
 interface CategoryTally { key: string; weight: number; items: ScoredItem[]; knownW: number; allW: number; sum: number; lo: number; hi: number }
 
 export function compatibilityScore(matchOut: Pick<Match, 'results' | 'responsibilities'>, config: Config) {
@@ -67,7 +68,6 @@ function round3(x: number) { return Math.round(x * 1000) / 1000; }
 
 // Rule-based category scores (parseability, content, formatting, consistency).
 export function ruleCategoryScores(ruleResults: Pick<RuleResult, 'ruleId' | 'category' | 'severity' | 'status' | 'weight' | 'scored'>[], config: Config) {
-  interface Scored { id: string; status: string; weight: number; credit: number }
   const cats: Record<string, { key: string; num: number; den: number; rules: Scored[] }> = {};
   for (const r of ruleResults) {
     if (!r.scored) continue;

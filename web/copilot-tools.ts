@@ -4,13 +4,15 @@
 
 import { CATEGORIES } from './categories.ts';
 import { COMPANY_ARGS, ROLE_ARGS, badArgs, companyCard, queryCompanies, queryRoles, roleCard } from './query.ts';
-import { stageOf } from './applications.ts';
+import { stageOf } from './app-lists.ts';
 import { currentOutcome, eventsOf, isDay, localDay, outcomeText, rejectWhy } from './tracker.ts';
-import { SONNET, cost, Refused } from './claude.ts';
+import { Refused } from './claude.ts';
+import { SONNET, cost } from './llm/price.ts';
 import type { AiBlock, AiClient, AiMessage, AiTool, AiTurn, PaidError } from './claude.ts';
 import type { ArgSchema, CompanyQuery, QueryCompany, QueryRole, RoleQuery } from './query.ts';
 import { jobFacts, salaryText } from './facts.ts';
 import { fitExcerpt } from './filters.ts';
+import { sure } from './sure.ts';
 import type { CompanyDetail, Day, JobRecord, Mine, PostingText, SomeProfile, TrackerData } from './types.ts';
 
 export const MAX_TURNS = 5, MAX_RESULT = 14_000;
@@ -24,7 +26,7 @@ export type ToolName = 'query_companies' | 'get_company_detail' | 'search_open_r
 type Tool = AiTool & { name: ToolName; input_schema: ArgSchema };
 export const TOOLS: Tool[] = [
   { name: 'query_companies', description: 'Find companies on this page by worldwide-hiring evidence, US citizens abroad, remote model, stack, startup, hiring now or kind of open role. Returns ids.', input_schema: limited(COMPANY_ARGS) },
-  { name: 'get_company_detail', description: 'One company: evidence with dates and quote, news, 30 days of openings and closings, and its open roles by title.', input_schema: { type: 'object', properties: { company_id: ROLE_ARGS.properties!.company_id }, required: ['company_id'], additionalProperties: false } },
+  { name: 'get_company_detail', description: 'One company: evidence with dates and quote, news, 30 days of openings and closings, and its open roles by title.', input_schema: { type: 'object', properties: { company_id: sure(ROLE_ARGS.properties?.company_id, 'the company argument') }, required: ['company_id'], additionalProperties: false } },
   { name: 'search_open_roles', description: 'Search open roles by title words, category, company, scope (worldwide unless you say otherwise) and how recently they appeared.', input_schema: limited(ROLE_ARGS) },
   { name: 'get_user_context', description: 'Read what this person keeps in their browser. Ask only for the parts the question needs; they are told which parts you read.', input_schema: { type: 'object', properties: { include: { type: 'array', items: { type: 'string', enum: Object.keys(CONTEXT) }, minItems: 1, maxItems: 4 } }, required: ['include'], additionalProperties: false } },
 ];
@@ -102,12 +104,12 @@ export function createLookups(src: LookupSource) {
       const jobs = Object.values(tracker.jobs ?? {}), when = (d: string | null | undefined) => (!d || d === 'unknown' ? null : isDay(d) ? d : localDay(d));
       const role = (r: JobRecord) => { if (r.id != null) known.role.set(String(r.id), r.title ?? ''); return { id: r.id ?? null, title: r.title ?? null, company: r.companyName ?? (r.company ? nameOf(r.company) : null) }; };
       if (include.includes('preferences')) out.preferences = { about: profile.about ?? '', skills: profile.stack ?? [], level: profile.level || null, citizenship: profile.citizenship || null, lives_in: profile.livesIn || null, languages: profile.languages ?? [], role_kinds: (profile.categories ?? []).map((k) => CATEGORIES.find((c) => c.key === k)?.label ?? k) };
-      if (include.includes('watchlist')) out.watchlist = Object.keys(mine.watch ?? {}).filter((id) => mine.watch![id]).slice(0, 100).map((id) => { seeCompany(id); return { id, name: nameOf(id) }; });
+      if (include.includes('watchlist')) out.watchlist = Object.entries(mine.watch ?? {}).filter(([, on]) => on).slice(0, 100).map(([id]) => { seeCompany(id); return { id, name: nameOf(id) }; });
       if (include.includes('applications')) {
         out.applications = jobs.filter((r) => r.appliedAt).sort((a, b) => String(b.appliedAt).localeCompare(String(a.appliedAt))).slice(0, 60)
           .map((r) => ({ ...role(r), applied: when(r.appliedAt), outcome: currentOutcome(eventsOf(r)) || 'waiting', ...(rejectWhy(eventsOf(r)) ? { reason_given: outcomeText(eventsOf(r)) } : {}), follow_up: r.followUp?.due ?? null }));
       }
-      if (include.includes('saved')) out.saved = jobs.filter((r) => ['saved', 'preparing'].includes(stageOf(r)!)).slice(0, 60).map((r) => ({ ...role(r), saved: when(r.savedAt) }));
+      if (include.includes('saved')) out.saved = jobs.filter((r) => ['saved', 'preparing'].includes(stageOf(r) ?? '')).slice(0, 60).map((r) => ({ ...role(r), saved: when(r.savedAt) }));
       return out;
     },
     async read_postings({ role_ids: ids }: { role_ids: number[] }) {
@@ -192,7 +194,7 @@ export async function ask(client: AiClient, { question, history = [], lookups, w
     const results: AiBlock[] = [];
     for (const c of calls) {
       onStep({ usd, tool: c.name, input: c.input });
-      const r = tools.some((t) => t.name === c.name) ? await lookups.call(c.name!, c.input) : { text: `There is no tool called ${c.name}.`, error: true };
+      const tool = tools.find((t) => t.name === c.name), r = tool ? await lookups.call(tool.name, c.input) : { text: `There is no tool called ${c.name}.`, error: true };
       if (c.name === 'get_resume' && !r.error) resume = true;
       if (c.name === 'get_user_context' && !r.error) (c.input as { include: ContextPart[] }).include.forEach((k) => read.add(k));
       used++;
@@ -220,8 +222,8 @@ export function readAnswer(text: unknown, known: Known): AnswerBlock[] {
     for (let m: RegExpExecArray | null; (m = RE.exec(rest)); rest = rest.slice(m.index + m[0].length)) {
       if (m.index) parts.push(rest.slice(0, m.index));
       if (m[4] !== undefined) { parts.push(...readAnswer(m[4], known)[0]?.parts.map((x): AnswerPart => (typeof x === 'string' ? { b: x } : x)) ?? []); continue; }
-      const id = m[2].trim(), name = known[m[1] as 'company' | 'role'].get(id);
-      parts.push(name !== undefined ? { [m[1]]: id, name: name || m[3] || id } as unknown as AnswerPart : m[3] || id);
+      const id = (m[2] ?? '').trim(), company = m[1] === 'company', found = (company ? known.company : known.role).get(id), name = found || m[3] || id;
+      parts.push(found === undefined ? name : company ? { company: id, name } : { role: id, name });
     }
     if (rest) parts.push(rest);
     return { kind: li ? 'li' : 'p', parts };

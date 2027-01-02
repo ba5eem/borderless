@@ -24,6 +24,9 @@ export function installTips(root = document) {
   document.body.append(tip);
   let owner: HTMLElement | null = null, timer: ReturnType<typeof setTimeout> | undefined | null = null, touchAt = 0;
 
+  // The page re-renders often; drop a tip whose element went away. Looked for only while a tip has an element (#556).
+  const gone = new MutationObserver(() => { if (owner && !owner.isConnected) hide(); });
+
   const textOf = (el: HTMLElement) => el.getAttribute('title') || el.dataset.tip || '';
   const target = (node: EventTarget | null): HTMLElement | null => {
     for (let el: HTMLElement | null | undefined = node instanceof Element ? node as HTMLElement : (node as Node | null)?.parentElement; el && el !== document.body; el = el.parentElement) {
@@ -62,9 +65,11 @@ export function installTips(root = document) {
     const text = textOf(el);
     if (!text) return;
     if (owner && owner !== el) restore();
+    if (!owner) gone.observe(document.body, { childList: true, subtree: true });
     owner = el;
-    if (el.hasAttribute('title')) {
-      el.dataset.tip = el.getAttribute('title')!;
+    const own = el.getAttribute('title');
+    if (own !== null) {
+      el.dataset.tip = own;
       el.removeAttribute('title');
     }
     // Off: the title is still lifted off the element (so the browser's own tooltip stays away), but nothing shows.
@@ -83,16 +88,17 @@ export function installTips(root = document) {
     delete owner.dataset.tip;
     if (owner.getAttribute('aria-describedby') === 'tip') owner.removeAttribute('aria-describedby');
     owner = null;
+    gone.disconnect();
   }
 
   function hide() {
-    clearTimeout(timer!);
+    clearTimeout(timer ?? undefined);
     lower();
     restore();
   }
 
   const soon = (el: HTMLElement | null) => {
-    clearTimeout(timer!);
+    clearTimeout(timer ?? undefined);
     if (!el) { hide(); return; }
     if (el === owner) return;
     timer = setTimeout(() => show(el), DELAY);
@@ -109,7 +115,7 @@ export function installTips(root = document) {
   });
   root.addEventListener('focusin', (e) => {
     const el = target(e.target);
-    if (el && e.target === el && (e.target as Element).matches(':focus-visible')) { clearTimeout(timer!); show(el); }
+    if (el && e.target === el && (e.target as Element).matches(':focus-visible')) { clearTimeout(timer ?? undefined); show(el); }
   });
   root.addEventListener('focusout', () => hide());
   // Touch: a tap shows the tip of what was tapped (and still does what the tap does);
@@ -118,11 +124,9 @@ export function installTips(root = document) {
   root.addEventListener('click', (e) => {
     if (Date.now() - touchAt > 800) return;
     const el = target(e.target);
-    if (el && el !== owner) { clearTimeout(timer!); show(el); } else hide();
+    if (el && el !== owner) { clearTimeout(timer ?? undefined); show(el); } else hide();
   });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hide(); });
   window.addEventListener('scroll', () => hide(), { capture: true, passive: true });
   window.addEventListener('resize', () => hide());
-  // The page re-renders often; drop a tip whose element went away.
-  new MutationObserver(() => { if (owner && !owner.isConnected) hide(); }).observe(document.body, { childList: true, subtree: true });
 }

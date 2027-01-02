@@ -8,6 +8,7 @@ import { placesNamed } from './places.ts';
 import { citizenOf, countryLabel } from './seeker.ts';
 import { categoriesOf, CATEGORIES } from './categories.ts';
 import { SENIORITY_LABEL, EMPLOYMENT_LABEL, salaryText } from './facts.ts';
+import { itemAt } from './sure.ts';
 import type { AiLabel, Day, Eligible, Fit, PlacedJob, PostingBrief, SomeProfile, WorldwideLabel } from './types.ts';
 
 type P = SomeProfile | null | undefined;
@@ -51,7 +52,7 @@ export function whereReason(label: AnyLabel | null | undefined, profile: P, p: P
   else if (e === 'maybe') text = cit ? `Limited to ${place}. Your citizenship may let you work there; check whether it also asks you to live there.` : `Limited to ${place}: counted as maybe because you turned on US-only roles.`;
   else text = `Limited to ${place}; ${you}.`;
   const evidence = src === 'text' ? (p?.location ? `Location: “${p.location}”` : 'No location given.') : l.evidence ? `“${l.evidence}”` : 'The posting does not say.';
-  const by = src === 'claude' ? `${SOURCE_TEXT.claude}${l.model ? ` (${l.model}` : ''}${l.confidence ? `${l.model ? ', ' : ' ('}${l.confidence} confidence)` : l.model ? ')' : ''}` : SOURCE_TEXT[src!];
+  const by = src === 'claude' ? `${SOURCE_TEXT.claude}${l.model ? ` (${l.model}` : ''}${l.confidence ? `${l.model ? ', ' : ' ('}${l.confidence} confidence)` : l.model ? ')' : ''}` : src ? SOURCE_TEXT[src] : '';
   return { e, text, evidence, src, srcText: by };
 }
 
@@ -99,7 +100,7 @@ export function postingFacts(p: { firstSeen?: Day | null } | null | undefined, b
 export function preferenceReasons(p: { title: string }, profile: P): string[] {
   const out: string[] = [];
   const cats = profile?.categories ?? [];
-  const mine = categoriesOf(p.title).map((i) => CATEGORIES[i]);
+  const mine = categoriesOf(p.title).map((i) => itemAt(CATEGORIES, i));
   if (cats.length) {
     const hit = mine.filter((c) => cats.includes(c.key)).map((c) => c.label);
     out.push(hit.length ? `Role type you want: ${hit.join(', ')}` : 'Not one of the role types you want');

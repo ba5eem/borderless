@@ -22,7 +22,12 @@ async function fill(message: { packet?: unknown }, sender: ChromeSender): Promis
   if (!isPacket(message.packet)) return { ok: false, why: 'The application could not be read by the extension.' };
   const tab = await chrome.tabs.create({ url: formUrl(message.packet), openerTabId: sender.tab.id, index: sender.tab.index + 1 });
   if (tab.id === undefined) return { ok: false, why: 'The form could not be opened.' };
-  await chrome.storage.session.set({ [KEY]: { packet: message.packet, tab: tab.id, from: sender.tab.id, until: Date.now() + KEEP_MS } satisfies Held });
+  try { await chrome.storage.session.set({ [KEY]: { packet: message.packet, tab: tab.id, from: sender.tab.id, until: Date.now() + KEEP_MS } satisfies Held }); } catch (err) {
+    // The tab comes first because its number is part of what is kept. Without the application it would only be an empty form, so it goes again (#561).
+    console.warn(err);
+    await chrome.tabs.remove(tab.id).catch(() => {});
+    return { ok: false, why: 'The browser did not let the extension hold this application: its files may be too large together. Open the form yourself and attach them there.' };
+  }
   return { ok: true };
 }
 /** Only the form the application was made for gets it, and only in the tab opened for it. Chrome says which page asks, not the page. */

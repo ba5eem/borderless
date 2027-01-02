@@ -10,6 +10,7 @@
 // - No mix is better than another, and nothing here is about how well someone would do a job.
 
 import { skillsIn, SKILL_BY_KEY } from './skillwords.ts';
+import { itemAt } from './sure.ts';
 
 /** Goes up whenever the rules or the counting change: results of two versions are not compared blindly. */
 export const RULES = 'rules-1';
@@ -176,7 +177,7 @@ function observe(x: ProfileInput, evidence: Evidence[]): Observed {
   return {
     words: count(text), lines: x.statements.length, signals: new Set(evidence.map((e) => e.quote)).size, work: work.length, numbers: work.filter((s) => /\d/.test(s.text.replace(/\b(?:19|20)\d\d\b/g, ''))).length,
     sections: [...new Set(x.statements.map((s) => s.section))].filter((s) => s !== 'other'),
-    skills: skillsIn('', text).map(([k]) => SKILL_BY_KEY.get(k)!.label),
+    skills: skillsIn('', text).map(([k]) => SKILL_BY_KEY.get(k)?.label ?? k),
     titles: x.statements.flatMap((s) => (s.section === 'experience' && !s.bullet ? /^(.{2,80}?) at .{2,80} \([^()]*\d{4}[^()]*\)$/.exec(s.text)?.[1] ?? [] : [])).slice(0, 12),
     vague: x.statements.filter((s) => s.section !== 'recommendations' && VAGUE.test(s.text)).map((s) => s.text).slice(0, 8),
   };
@@ -208,14 +209,15 @@ export function score(source: DiscResult['source'], evidence: Evidence[], observ
 /** Whole numbers that add up to 100. Pure. */
 export function toShares(raw: number[]): Record<Dim, number> {
   const all = raw.reduce((a, b) => a + b, 0), exact = raw.map((x) => x / all * 100), out = exact.map(Math.floor);
-  const order = exact.map((x, i) => [x - out[i], i]).sort((a, b) => b[0] - a[0] || a[1] - b[1]);
-  for (let left = 100 - out.reduce((a, b) => a + b, 0), i = 0; left > 0; left--, i++) out[order[i][1]]++;
-  return Object.fromEntries(DIM_KEYS.map((d, i) => [d, out[i]])) as Record<Dim, number>;
+  // What rounding down left over goes to those it took the most from.
+  const order = exact.map((x, i) => ({ i, lost: x - Math.floor(x) })).sort((a, b) => b.lost - a.lost || a.i - b.i);
+  const more = new Set(order.slice(0, 100 - out.reduce((a, b) => a + b, 0)).map((x) => x.i));
+  return Object.fromEntries(DIM_KEYS.map((d, i) => [d, itemAt(out, i) + (more.has(i) ? 1 : 0)])) as Record<Dim, number>;
 }
 /** The letters that stand out: one that is well ahead, else the first two; 'even' when all four are close. Pure. */
 export function styleOf(s: Record<Dim, number>): string {
-  const by = [...DIM_KEYS].sort((a, b) => s[b] - s[a]);
-  return s[by[0]] - s[by[3]] <= 12 ? 'even' : s[by[0]] - s[by[1]] >= 15 ? by[0] : by[0] + by[1];
+  const by = [...DIM_KEYS].sort((a, b) => s[b] - s[a]), first = itemAt(by, 0), second = itemAt(by, 1);
+  return s[first] - s[itemAt(by, 3)] <= 12 ? 'even' : s[first] - s[second] >= 15 ? first : first + second;
 }
 export const styleName = (style: string | null) => (style === null ? 'Not enough to say' : style === 'even' ? 'No one style stands out' : [...style].map((d) => DIMS[d as Dim]).join(' and '));
 
@@ -257,7 +259,7 @@ export function combine(list: DiscResult[]): DiscResult | null {
   const sources = uniq(list.map((r) => r.source)), top = (xs: Observed[], f: (x: Observed) => number) => xs.reduce((a, b) => (f(b) > f(a) ? b : a));
   // Résumés of one person repeat each other, so only the longest of them counts, and LinkedIn beside it.
   const longest = sources.map((s) => top(list.filter((r) => r.source === s).map((r) => r.observed), (x) => x.words)), sum = (f: (x: Observed) => number) => longest.reduce((n, x) => n + f(x), 0), work = top(o, (x) => x.work);
-  const r = score(sources.length === 1 ? sources[0] : 'both', [...evidence.values()], { words: sum((x) => x.words), lines: sum((x) => x.lines), signals: 0, work: work.work, numbers: work.numbers, sections: uniq(o.flatMap((x) => x.sections)), skills: uniq(o.flatMap((x) => x.skills)), titles: o.find((x) => x.titles.length)?.titles ?? [], vague: uniq(o.flatMap((x) => x.vague)), ...(list.length > 1 ? { texts: list.length } : {}) });
+  const r = score((sources.length === 1 && sources[0]) || 'both', [...evidence.values()], { words: sum((x) => x.words), lines: sum((x) => x.lines), signals: 0, work: work.work, numbers: work.numbers, sections: uniq(o.flatMap((x) => x.sections)), skills: uniq(o.flatMap((x) => x.skills)), titles: o.find((x) => x.titles.length)?.titles ?? [], vague: uniq(o.flatMap((x) => x.vague)), ...(list.length > 1 ? { texts: list.length } : {}) });
   r.observed.signals = new Set(r.evidence.map((e) => e.quote)).size;
   if (!r.shares) r.limits = [LIMIT.little];
   return r;
@@ -274,7 +276,7 @@ export interface Reading { strengths: Trait[]; talk: string; lead: string; think
 /** Each line of it rests on traits with evidence; where there is none it says so. Null without shares. Pure. */
 export function readingOf(r: DiscResult): Reading | null {
   if (!r.shares) return null;
-  const s = r.shares, T = r.traits, top = [...DIM_KEYS].sort((a, b) => s[b] - s[a])[0];
+  const s = r.shares, T = r.traits, top = itemAt([...DIM_KEYS].sort((a, b) => s[b] - s[a]), 0);
   const pair = (a: Trait, b: Trait, both: string, one: string, two: string) => {
     const x = T[a], y = T[b];
     return !x.lines && !y.lines ? 'The text says nothing about this.' : x.lines && y.lines && Math.abs(x.score - y.score) < 20 ? both : x.score > y.score ? one : two;
@@ -309,7 +311,7 @@ export function tipsFor(r: DiscResult): Tip[] {
 export interface Difference { dims: { d: Dim; a: number; b: number; diff: number }[] | null; traits: { t: Trait; a: number; b: number; diff: number }[]; onlyA: string[]; onlyB: string[]; notes: string[] }
 /** What one says and the other does not. Differences under 10 points are not worth a word. Pure. */
 export function compare(a: DiscResult, b: DiscResult): Difference {
-  const dims = a.shares && b.shares ? DIM_KEYS.map((d) => ({ d, a: a.shares![d], b: b.shares![d], diff: b.shares![d] - a.shares![d] })) : null;
+  const p = a.shares, q = b.shares, dims = p && q ? DIM_KEYS.map((d) => ({ d, a: p[d], b: q[d], diff: q[d] - p[d] })) : null;
   const traits = TRAIT_KEYS.map((t) => ({ t, a: a.traits[t].score, b: b.traits[t].score, diff: b.traits[t].score - a.traits[t].score }));
   const name = (t: Trait) => TRAITS[t][1].toLowerCase(), gone = (x: DiscResult, y: DiscResult) => TRAIT_KEYS.filter((t) => STRONG(x.traits[t]) && !y.traits[t].lines).map(name);
   const notes: string[] = [], onlyInA = gone(a, b), onlyInB = gone(b, a);

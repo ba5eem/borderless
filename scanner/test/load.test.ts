@@ -13,12 +13,14 @@ import { refreshFacts, postingSkills, storedFacts, SKILLS_VERSION } from '../src
 import { dataWatch, newPostings, openCache, pulseCache } from '../src/api.ts';
 import { answerCache, companyAnswers } from '../src/answers.ts';
 import { companyHistory } from '../src/intel.ts';
-import { turns } from '../src/mcp-server.ts';
+import { turns } from '../src/turns.ts';
+import type { QueryResult } from 'pg';
 import type { BoardPosting, Pool, Queryable } from '../src/types.ts';
+import { part } from './make.ts';
 
 /** A database that answers the watch's question with what `now` says, and counts. */
 function fake(now: { key: string; labels?: string; latest?: number }) {
-  const db = { asked: 0, hold: null as Promise<void> | null, async query() { db.asked++; const row = { key: now.key, labels: now.labels ?? '0', latest: String(now.latest ?? 0) }; await db.hold; return { rows: [row], rowCount: 1 } as any; } };
+  const db = { asked: 0, hold: null as Promise<void> | null, async query(): Promise<QueryResult<any>> { db.asked++; const row = { key: now.key, labels: now.labels ?? '0', latest: String(now.latest ?? 0) }; await db.hold; return part({ rows: [row], rowCount: 1 }); } };
   return db;
 }
 
@@ -36,7 +38,7 @@ test('a thousand visitors ask the database once; the owner and a write made here
   assert.equal(db.asked, 3);
   const short = dataWatch(5);
   await short(db); now.key = 'd';
-  await new Promise((ok) => setTimeout(ok, 15));
+  await new Promise((ok) => setTimeout(ok, 15)); // the 5 ms an answer is kept: time itself is what is tested
   assert.equal((await short(db)).scan, 'd', 'the time is up');
 });
 
@@ -84,7 +86,7 @@ test('company answers: made once for everyone, dropped with a new scan, never mo
 });
 
 test('MCP tools take turns, and too many are sent away (#340)', async () => {
-  const turn = turns(2, 3);
+  const turn = turns(2, 3, () => new Error('too many questions'));
   let busy = 0, most = 0;
   const jobs = Array.from({ length: 6 }, (_, i) => turn(async () => { most = Math.max(most, ++busy); await new Promise((ok) => setTimeout(ok, 5)); busy--; if (i === 0) throw new Error('broke'); return i; }));
   const r = await Promise.allSettled(jobs);

@@ -4,14 +4,23 @@
 
 import { usd } from './dom.ts';
 import * as store from './store.ts';
+import { sure } from './sure.ts';
 import { unpackAsks } from './asks.ts';
 import { redact } from './redact.ts';
 import { modelFor } from './llm/providers.ts';
-import { passesCodeFilter, worthScoring, locationExcerpt, fitExcerpt } from './filters.ts';
+import { worthScoring, locationExcerpt, fitExcerpt } from './filters.ts';
 import { TOP } from './semantic/closeness.ts';
-import { HAIKU, SONNET, WW_VERSION, checkWorldwide, scoreFit, readCareersPage, estimate, priceKnown, describeError, Refused, TooLong } from './claude.ts';
+import { HAIKU, SONNET, WW_VERSION, estimate, priceKnown } from './llm/price.ts';
 import type { AiClient, PaidError } from './claude.ts';
-import type { AiLabel, CareersPage, CareersPageText, Fit, LabelList, OpenList, OpenRole, OpenRoles, PageRead, PostingText, Profile, Settings } from './types.ts';
+import type { AiLabel, CareersPage, CareersPageText, Fit, IsoTime, LabelList, OpenList, OpenRole, OpenRoles, PageRead, PostingText, Profile, Settings } from './types.ts';
+
+export interface LastRun { at: IsoTime; usd: number; counts: { labels: number; fits: number; pages: number }; skipped: number; stopped: string | null }
+declare module './store.ts' {
+  interface KvSchema {
+    spend: Record<string, number>;
+    lastRun: LastRun;
+  }
+}
 
 /** What this browser has already paid for, by labelKey, fitKey and company:pageHash. */
 export interface Paid { labels: Map<string, AiLabel>; fits: Map<string, Fit>; pages: Map<string, PageRead> }
@@ -27,18 +36,21 @@ async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> {
   return r.json();
 }
 
+/** Where each of these names is in the rows of a list from the server; -1, where no row has anything, when it does not send one. */
+const placesOf = <K extends string>(fields: string[], names: K[]) => Object.fromEntries(names.map((n) => [n, fields.indexOf(n)])) as Record<K, number>;
+
 /**
  * Open postings from the server, as objects with their companies and job system. The roles
  * read off careers pages (company → [title, link]) ride along as the list's `pages` (#150).
  */
-export async function loadOpen(): Promise<OpenRoles> {
+export async function loadOpen(): Promise<OpenRoles> { // rows are read by the names in `fields`, not by place
   const d = await getJson<OpenList>('/api/open');
-  const at: Record<string, number> = Object.fromEntries(d.fields.map((f, i) => [f, i]));
-  const out = d.rows.map((r: any[]) => ({ // read by the names in `fields`, not by place
+  const at = placesOf(d.fields, ['id', 'title', 'location', 'workplace', 'firstSeen', 'hash', 'limit', 'board', 'asks', 'posted']);
+  const out = d.rows.map((r: any[]) => ({
     id: r[at.id], title: r[at.title], location: r[at.location], workplace: r[at.workplace],
-    firstSeen: r[at.firstSeen], hash: r[at.hash], limit: at.limit === undefined || !r[at.limit] ? null : { where: r[at.limit] }, companies: d.boards[r[at.board]] ?? [], platform: d.platforms?.[r[at.board]] ?? null,
-    asks: at.asks === undefined ? null : unpackAsks(r[at.asks], d.skills ?? []),
-    ...(at.posted !== undefined && r[at.posted] && { posted: String(r[at.posted]).replace('~', ''), postedApprox: String(r[at.posted]).startsWith('~') }),
+    firstSeen: r[at.firstSeen], hash: r[at.hash], limit: !r[at.limit] ? null : { where: r[at.limit] }, companies: d.boards[r[at.board]] ?? [], platform: d.platforms?.[r[at.board]] ?? null,
+    asks: at.asks < 0 ? null : unpackAsks(r[at.asks], d.skills ?? []),
+    ...(r[at.posted] && { posted: String(r[at.posted]).replace('~', ''), postedApprox: String(r[at.posted]).startsWith('~') }),
   })) as OpenRoles;
   out.pages = d.pages ?? {};
   return out;
@@ -52,7 +64,7 @@ export const labelKey = (p: Version) => `${p.id}:${p.hash}`;
  */
 export async function loadServerLabels(): Promise<Map<string, AiLabel>> {
   const d = await getJson<LabelList>('/api/labels');
-  const at: Record<string, number> = Object.fromEntries(d.fields.map((f, i) => [f, i]));
+  const at = placesOf(d.fields, ['id', 'hash', 'source', 'promptVersion', 'result', 'model']);
   const out = new Map<string, AiLabel>();
   for (const r of d.rows as any[][]) {
     const source = r[at.source];
@@ -90,7 +102,8 @@ export async function uploadLabels(local: Map<string, AiLabel>, open: Version[],
 export const fitKey = (p: Version, profHash: string) => `${p.id}:${p.hash}:${profHash}`;
 
 export interface PlanOptions extends Paid {
-  open: OpenRole[];
+  /** The open roles that pass the free filters (passesCodeFilter). */
+  candidates: OpenRole[];
   profile: Profile;
   profHash: string;
   order?: Map<number, { place: number }> | null;
@@ -99,8 +112,8 @@ export interface PlanOptions extends Paid {
  * What a run would do and roughly cost. Nothing is sent to Claude here. order: Map(id → { place })
  * when "closest to you first" is on (#299): then only the closest roles that need work are looked at.
  */
-export async function plan({ open, profile, profHash, labels, fits, pages, order = null }: PlanOptions): Promise<RunPlan> {
-  let candidates = open.filter((p) => passesCodeFilter(p, profile)), left = 0;
+export async function plan({ candidates, profile, profHash, labels, fits, pages, order = null }: PlanOptions): Promise<RunPlan> {
+  let left = 0;
   const unlabelled = (p: OpenRole) => !labels.has(labelKey(p)), unscored = (p: OpenRole) => { const l = labels.get(labelKey(p)); return l && worthScoring(l, profile, p) && !fits.has(fitKey(p, profHash)); };
   if (order) {
     const todo = candidates.filter((p) => unlabelled(p) || unscored(p)).sort((a, b) => (order.get(a.id)?.place ?? Infinity) - (order.get(b.id)?.place ?? Infinity));
@@ -109,7 +122,7 @@ export async function plan({ open, profile, profHash, labels, fits, pages, order
   }
   const needLabel = candidates.filter(unlabelled), needFit = candidates.filter(unscored);
   const { pages: pageList } = await getJson<{ pages: CareersPage[] }>('/api/careers-pages');
-  const needPage = pageList.filter((pg) => pg.status === 'ok' && pg.hash && pg.chars! > 200 && !pages.has(`${pg.company}:${pg.hash}`));
+  const needPage = pageList.filter((pg) => pg.status === 'ok' && pg.hash && (pg.chars ?? 0) > 200 && !pages.has(`${pg.company}:${pg.hash}`));
 
   return costed({ candidates, needLabel, needFit, needPage, left });
 }
@@ -117,9 +130,9 @@ export async function plan({ open, profile, profHash, labels, fits, pages, order
 /** Adds to this month's AI spend in one step, so two features (or tabs) paying at once both count (#317). → every month */
 export async function recordSpend(usd: number, now = new Date()): Promise<Record<string, number>> {
   const month = now.toISOString().slice(0, 7);
-  let all: Record<string, number>;
-  await store.update('kv', 'spend', (was) => (all = { ...was, [month]: (was?.[month] ?? 0) + usd }));
-  return all!;
+  const made: { all?: Record<string, number> } = {};
+  await store.update('kv', 'spend', (was) => (made.all = { ...was, [month]: (was?.[month] ?? 0) + usd }));
+  return sure(made.all, 'what was spent');
 }
 
 interface PlanParts {
@@ -139,7 +152,7 @@ function costed({ candidates, needLabel, needFit, needPage, ...rest }: PlanParts
   const est = {
     labels: estimate(HAIKU, needLabel.length * 3200, needLabel.length * 250),
     fits: estimate(SONNET, fitGuess * 5200 + Math.ceil(fitGuess / FIT_BATCH) * 2000, fitGuess * 450),
-    pages: estimate(HAIKU, needPage.reduce((a, pg) => a + Math.min(pg.chars!, 60000), 0), needPage.length * 1500),
+    pages: estimate(HAIKU, needPage.reduce((a, pg) => a + Math.min(pg.chars ?? 0, 60000), 0), needPage.length * 1500),
   } as { labels: number; fits: number; pages: number; total: number };
   est.total = est.labels + est.fits + est.pages;
   // A price nobody knows is not a price of $0 (#376).
@@ -174,12 +187,11 @@ const chunks = <T>(a: T[], n: number) => Array.from({ length: Math.ceil(a.length
 
 /** Runs `fn` over items with at most `n` at a time; stops starting new ones once aborted. */
 async function parallel<T>(items: T[], n: number, fn: (item: T, i: number) => Promise<unknown>, signal?: AbortSignal) {
-  let next = 0;
+  const todo = items.entries(); // one for all of them: each takes the next
   const worker = async () => {
-    while (next < items.length) {
+    for (const [i, item] of todo) {
       if (signal?.aborted) return;
-      const i = next++;
-      await fn(items[i], i);
+      await fn(item, i);
     }
   };
   await Promise.all(Array.from({ length: Math.min(n, items.length) }, worker));
@@ -207,25 +219,28 @@ export interface RunOptions extends Paid {
   onProgress?(state: RunState): void;
 }
 
+type Claude = typeof import('./claude.ts');
 /**
  * Sends a batch; on a cut-short reply or a decline, splits it and tries the halves, so one odd
  * posting does not sink the others. Returns how many postings were given up on.
  */
-async function resilient<T extends { title: string }>(batch: T[], call: (batch: T[]) => Promise<unknown>, state: RunState, { signal, spend }: { signal?: AbortSignal; spend?: (usd: number) => Promise<unknown> } = {}): Promise<number> {
+async function resilient<T extends { title: string }>(ai: Claude, batch: T[], call: (batch: T[]) => Promise<unknown>, state: RunState, { signal, spend }: { signal?: AbortSignal; spend?: (usd: number) => Promise<unknown> } = {}): Promise<number> {
+  const { describeError, Refused, TooLong } = ai;
   if (signal?.aborted) throw new Stop('Stopped.');
   try {
     await call(batch);
     return 0;
   } catch (err) {
-    if ((err as PaidError | undefined)?.usd! > 0 && spend) await spend((err as PaidError).usd!);
+    const paid = (err as PaidError | undefined)?.usd ?? 0;
+    if (paid > 0 && spend) await spend(paid);
     if (signal?.aborted || (err as Error | undefined)?.name === 'AbortError' || (err as Error | undefined)?.name === 'APIUserAbortError') throw new Stop('Stopped.');
     if ((err instanceof TooLong || err instanceof Refused || err instanceof SyntaxError) && batch.length > 1) {
       const mid = Math.ceil(batch.length / 2);
-      return (await resilient(batch.slice(0, mid), call, state, { signal, spend }))
-        + (await resilient(batch.slice(mid), call, state, { signal, spend }));
+      return (await resilient(ai, batch.slice(0, mid), call, state, { signal, spend }))
+        + (await resilient(ai, batch.slice(mid), call, state, { signal, spend }));
     }
     if (err instanceof TooLong || err instanceof Refused || err instanceof SyntaxError) {
-      state.notes.push(`Skipped “${batch[0].title}”: ${err instanceof Refused ? 'the AI declined it' : 'no usable answer'}.`);
+      for (const { title } of batch) state.notes.push(`Skipped “${title}”: ${err instanceof Refused ? 'the AI declined it' : 'no usable answer'}.`);
       return batch.length;
     }
     const d = await describeError(err);
@@ -240,6 +255,7 @@ async function resilient<T extends { title: string }>(batch: T[], call: (batch: 
  * Returns the final state: { stage, done, total, usd, notes, skipped, stopped }.
  */
 export async function run(p: RunPlan, { client, profile, profHash, labels, fits, pages, companyName, signal, onProgress }: RunOptions): Promise<RunState> {
+  const ai = await import('./claude.ts'), { checkWorldwide, scoreFit, readCareersPage } = ai; // whoever made the client has loaded it
   const state: RunState = { stage: 'labels', done: 0, total: p.needLabel.length, usd: 0, notes: [], skipped: 0, stopped: null, counts: { labels: 0, fits: 0, pages: 0 } };
   const tick = () => onProgress?.({ ...state });
   const text = new Map<number, string>(); // posting id → description, fetched once per run
@@ -258,12 +274,12 @@ export async function run(p: RunPlan, { client, profile, profHash, labels, fits,
     tick();
     await parallel(chunks(p.needLabel, LABEL_BATCH), LABEL_PARALLEL, async (batch) => {
       await fetchTexts(batch);
-      const skipped = await resilient(batch, async (b) => {
+      const skipped = await resilient(ai, batch, async (b) => {
         const { labels: got, usd } = await checkWorldwide(client, b.map((q) => ({
           id: q.id, title: q.title, company: company(q), location: q.location ?? '', workplace: q.workplace ?? '', text: locationExcerpt(text.get(q.id)),
         })), { signal });
         await spend(usd);
-        const entries = b.filter((q) => got.has(q.id)).map((q): [string, AiLabel] => [labelKey(q), got.get(q.id)!]);
+        const entries = b.flatMap((q): [string, AiLabel][] => { const l = got.get(q.id); return l ? [[labelKey(q), l]] : []; });
         await store.putMany('labels', entries);
         for (const [k, v] of entries) labels.set(k, v);
         state.counts.labels += entries.length;
@@ -280,13 +296,13 @@ export async function run(p: RunPlan, { client, profile, profHash, labels, fits,
     tick();
     await parallel(chunks(toFit, FIT_BATCH), FIT_PARALLEL, async (batch) => {
       await fetchTexts(batch);
-      const skipped = await resilient(batch, async (b) => {
+      const skipped = await resilient(ai, batch, async (b) => {
         const { fits: got, usd } = await scoreFit(client, profile, b.map((q) => {
-          const l = labels.get(labelKey(q))!;
+          const l = sure(labels.get(labelKey(q)), 'the location check of a role to score');
           return { id: q.id, title: q.title, company: company(q), location: q.location ?? '', worldwide: `${l.scope}${l.regions.length ? ': ' + l.regions.join(', ') : ''}${l.timezone ? ' (' + l.timezone + ')' : ''}`, text: fitExcerpt(text.get(q.id)) };
         }), { signal });
         await spend(usd);
-        const entries = b.filter((q) => got.has(q.id)).map((q): [string, Fit] => [fitKey(q, profHash), got.get(q.id)!]);
+        const entries = b.flatMap((q): [string, Fit][] => { const f = got.get(q.id); return f ? [[fitKey(q, profHash), f]] : []; });
         await store.putMany('fits', entries);
         for (const [k, v] of entries) fits.set(k, v);
         state.counts.fits += entries.length;
@@ -302,7 +318,7 @@ export async function run(p: RunPlan, { client, profile, profHash, labels, fits,
     tick();
     await parallel(p.needPage, PAGE_PARALLEL, async (pg) => {
       const fake = { title: companyName(pg.company) + ' careers page' };
-      const skipped = await resilient([fake], async () => {
+      const skipped = await resilient(ai, [fake], async () => {
         const page = await getJson<CareersPageText>(`/api/careers-pages/${encodeURIComponent(pg.company)}`, signal);
         const r = await readCareersPage(client, { company: companyName(pg.company), url: page.finalUrl ?? page.url, text: page.text }, { signal });
         await spend(r.usd);

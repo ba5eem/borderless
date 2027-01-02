@@ -12,6 +12,7 @@ import { seniorityOf, SENIORITY_LABEL } from './facts.ts';
 import { eligibility, reachKind, textLabel, whereShows } from './filters.ts';
 import { RANK, speaks } from './seeker.ts';
 import { SKILL_BY_KEY, skillKeyOf } from './skillwords.ts';
+import { itemAt } from './sure.ts';
 import type { Company, Day, Filters, Fit, FormField, OpenRole, OpenRoles, Reach, RoleAsks, Seniority, SomeProfile, WorldwideLabel } from './types.ts';
 
 type P = SomeProfile | null | undefined;
@@ -89,11 +90,20 @@ class Tally {
   explain: boolean;
   constructor(explain: boolean) { this.explain = explain; }
   add(key: string, label: string, weight: number, value: number | null | undefined, from: From, says: () => string) {
-    if (!weight) return;
+    if (this.counts(label, weight, value)) this.factors.push({ key, label, value: Math.round(value), weight, says: says(), from });
+  }
+  /** The same for what comes from one thing that was read: the words are about `thing`, and without it nothing is known. */
+  about<T>(thing: T | null | undefined, key: string, label: string, weight: number, value: number | null | undefined, from: From, says: (thing: T) => string) {
+    const known = thing !== null && thing !== undefined;
+    if (this.counts(label, weight, known ? value : null) && known) this.factors.push({ key, label, value: Math.round(value ?? 0), weight, says: says(thing), from });
+  }
+  /** Counts it, and says whether its words are wanted. */
+  private counts(label: string, weight: number, value: number | null | undefined): value is number {
+    if (!weight) return false;
     this.all += weight;
-    if (value === null || value === undefined) { if (this.explain) this.missing.push(label); return; }
+    if (value === null || value === undefined) { if (this.explain) this.missing.push(label); return false; }
     this.sum += value * weight; this.weight += weight;
-    if (this.explain) this.factors.push({ key, label, value: Math.round(value), weight, says: says(), from });
+    return this.explain;
   }
   /** least: the weight that must be known before a number is given at all. */
   score(least: number, floor = 0): Score {
@@ -111,12 +121,14 @@ const SIZE_EFFORT = [15, 20, 35, 50, 65, 75, 80], SIZE_CROWD = [20, 30, 42, 55, 
 const size = (c: EffortCompany, by: number[]) => by[c.sizeIdx] ?? null; // the last one is "unknown"
 const yearsEffort = (y: number) => Math.min(95, 5 + y * 9);
 const DAY = 86_400_000;
-/** Days since it was first seen; null when it was already there at the first read and is not old since either. */
+/** What its text asks, or null when there was none to read: then its silence is no answer. */
+const textOf = (r: EffortRole) => (r.asks && !r.asks.unread ? r.asks : null);
+/** Days since it was first seen; null when it was already there at the first read, or that is not known (as daysOld in age.ts has it), and is not old since either. */
 export function ageOf(r: EffortRole, today: Day): { days: number; least: boolean } | null {
   if (!r.firstSeen) return null;
   const days = Math.round((Date.parse(today) - Date.parse(r.firstSeen)) / DAY);
   if (!Number.isFinite(days) || days < 0) return null;
-  return r.asks?.baseline ? (days > 30 ? { days, least: true } : null) : { days, least: false };
+  return !r.asks || r.asks.baseline ? (days > 30 ? { days, least: true } : null) : { days, least: false };
 }
 const byAge = (d: number, [a, b, c, e]: [number, number, number, number]) => (d <= 3 ? a : d <= 14 ? b : d <= 30 ? c : e);
 const EXTRA_MIN = { video: 20, questions: 15, portfolio: 10 }, EXTRA_NAME = { video: 'A video', questions: 'Questions to answer', portfolio: 'A portfolio' };
@@ -128,7 +140,7 @@ const LEVEL_YEARS: Record<string, number> = { junior: 2, mid: 5, senior: 10, lea
 const read = new WeakMap<object, { level: Seniority | null; cats: string[] }>();
 function titleOf(r: EffortRole) {
   let x = read.get(r);
-  if (!x) read.set(r, x = { level: seniorityOf(r.title), cats: categoriesOf(r.title).map((i) => CATEGORIES[i].key) });
+  if (!x) read.set(r, x = { level: seniorityOf(r.title), cats: categoriesOf(r.title).map((i) => itemAt(CATEGORIES, i).key) });
   return x;
 }
 /** Your skills as the keys postings are read by; what the list does not know is left out. */
@@ -151,7 +163,7 @@ function placeOf(r: EffortRole, profile: P): Place {
 
 /** All six for one role. explain: with the factors, the words and what is missing. */
 export function scoreRole(r: EffortRole, c: EffortCompany, { profile, today, weights = WEIGHTS }: EffortContext, { explain = false } = {}): RoleScore {
-  const a = r.asks ?? null, { level, cats } = titleOf(r), form = r.form?.filter((f) => f.group !== 'voluntary') ?? null;
+  const a = textOf(r), named = r.asks?.skills ?? [], { level, cats } = titleOf(r), form = r.form?.filter((f) => f.group !== 'voluntary') ?? null;
   const { reach, can } = placeOf(r, profile), age = ageOf(r, today);
   const sizeSays = () => `${c.size} employees`;
   const must = form?.filter((f) => f.required) ?? [], written = must.filter((f) => f.type === 'textarea').length;
@@ -160,15 +172,15 @@ export function scoreRole(r: EffortRole, c: EffortCompany, { profile, today, wei
 
   // ---------- how hard ----------
   const d = new Tally(explain);
-  d.add('years', 'Years of experience', 3, a?.years ? yearsEffort(a.years) : null, 'posting', () => `${a!.years}+ years asked`);
-  d.add('degree', 'Degree', 2, a?.degree ? (a.degree.need === 'required' ? DEGREE[a.degree.level] : Math.round(DEGREE[a.degree.level] * (a.degree.need === 'equivalent' ? 0.6 : 0.4))) : null, 'posting', () => degreeText(a!.degree!));
-  d.add('level', 'Level', 1.5, level && LEVEL_EFFORT[level], 'title', () => `${SENIORITY_LABEL[level!]}, from the title`);
-  d.add('skills', 'Skills named', 1.5, a?.skills.length ? Math.min(90, 15 + a.skills.length * 7) : null, 'posting', () => a!.skills.map((k) => SKILL_BY_KEY.get(k)?.label ?? k).join(', '));
+  d.about(a?.years, 'years', 'Years of experience', 3, a?.years ? yearsEffort(a.years) : null, 'posting', (n) => `${n}+ years asked`);
+  d.about(a?.degree, 'degree', 'Degree', 2, a?.degree ? (a.degree.need === 'required' ? DEGREE[a.degree.level] : Math.round(DEGREE[a.degree.level] * (a.degree.need === 'equivalent' ? 0.6 : 0.4))) : null, 'posting', degreeText);
+  d.about(level, 'level', 'Level', 1.5, level && LEVEL_EFFORT[level], 'title', (l) => `${SENIORITY_LABEL[l]}, from the title`);
+  d.about(a, 'skills', 'Skills named', 1.5, a?.skills.length ? Math.min(90, 15 + a.skills.length * 7) : null, 'posting', (x) => x.skills.map((k) => SKILL_BY_KEY.get(k)?.label ?? k).join(', '));
   d.add('form', 'Application form', 2, form ? Math.min(95, 10 + must.length * 3 + written * 12) : null, 'form', () => `${must.length} required question${must.length === 1 ? '' : 's'}${written ? `, ${written} to write out` : ''}`);
-  d.add('cover', 'Cover letter', 1.5, cover && { asked: 75, optional: 25, no: 5 }[cover], letterField ? 'form' : 'posting', () => ({ asked: 'Asked for', optional: 'Optional', no: 'Not wanted' })[cover!]);
-  d.add('extra', 'Video, questions or portfolio', 1, a?.extra.length ? Math.min(95, 45 + a.extra.length * 20) : null, 'posting', () => a!.extra.map((e) => EXTRA_NAME[e]).join(', '));
-  d.add('test', 'Test or assignment', 2.5, a?.test ? (a.test === 'takehome' ? 90 : 75) : null, 'posting', () => (a!.test === 'takehome' ? 'A take-home assignment or trial' : 'A skills or coding test'));
-  d.add('stages', 'Interview stages', 1.5, a?.stages ? Math.min(95, a.stages * 16) : null, 'posting', () => `${a!.stages} stages named`);
+  d.about(cover, 'cover', 'Cover letter', 1.5, cover && { asked: 75, optional: 25, no: 5 }[cover], letterField ? 'form' : 'posting', (x) => ({ asked: 'Asked for', optional: 'Optional', no: 'Not wanted' })[x]);
+  d.about(a, 'extra', 'Video, questions or portfolio', 1, a?.extra.length ? Math.min(95, 45 + a.extra.length * 20) : null, 'posting', (x) => x.extra.map((e) => EXTRA_NAME[e]).join(', '));
+  d.about(a?.test, 'test', 'Test or assignment', 2.5, a?.test ? (a.test === 'takehome' ? 90 : 75) : null, 'posting', (t) => (t === 'takehome' ? 'A take-home assignment or trial' : 'A skills or coding test'));
+  d.about(a?.stages, 'stages', 'Interview stages', 1.5, a?.stages ? Math.min(95, a.stages * 16) : null, 'posting', (n) => `${n} stages named`);
   const own = d.weight; // size alone says nothing about one role
   d.add('size', 'Company size', 0.5, size(c, SIZE_EFFORT), 'company', sizeSays);
   const difficulty = own ? d.score(1.5, 1) : { ...d.score(0), value: null };
@@ -177,28 +189,29 @@ export function scoreRole(r: EffortRole, c: EffortCompany, { profile, today, wei
   const k = new Tally(explain);
   k.add('size', 'Company size', 2, size(c, SIZE_CROWD), 'company', () => `${sizeSays()}: a larger employer is usually better known`);
   k.add('reach', 'Where it is open', 2, REACH_CROWD[reach], 'location', () => (reach === 'worldwide' ? 'Open worldwide, so to more people' : 'Limited to some places, so to fewer people'));
-  k.add('level', 'Level', 1, level && LEVEL_CROWD[level], 'title', () => `${SENIORITY_LABEL[level!]}: ${LEVEL_CROWD[level!] >= 60 ? 'more' : 'fewer'} people can apply`);
-  k.add('steps', 'Tests and stages', 1, a?.test || a?.stages ? Math.max(a.test ? 70 : 0, Math.min(95, (a.stages ?? 0) * 16)) : null, 'posting', () => [a!.test ? 'a test' : '', a!.stages ? `${a!.stages} stages` : ''].filter(Boolean).join(' and '));
-  k.add('age', 'How long it has been open', 1, age && byAge(age.days, [30, 50, 65, 78]), 'dates', () => ageText(age!));
+  k.about(level, 'level', 'Level', 1, level && LEVEL_CROWD[level], 'title', (l) => `${SENIORITY_LABEL[l]}: ${LEVEL_CROWD[l] >= 60 ? 'more' : 'fewer'} people can apply`);
+  k.about(a, 'steps', 'Tests and stages', 1, a?.test || a?.stages ? Math.max(a.test ? 70 : 0, Math.min(95, (a.stages ?? 0) * 16)) : null, 'posting', (x) => [x.test ? 'a test' : '', x.stages ? `${x.stages} stages` : ''].filter(Boolean).join(' and '));
+  k.about(age, 'age', 'How long it has been open', 1, age && byAge(age.days, [30, 50, 65, 78]), 'dates', ageText);
   const competition = k.score(2);
 
   // ---------- does a person read it ----------
   const h = new Tally(explain);
-  h.add('reader', 'Who reads applications', 3, a?.reader ? { person: 95, email: 85, ai: 25 }[a.reader] : null, 'posting', () => ({ person: 'It says people read them', email: 'You send it to an e-mail address', ai: 'It says AI tools help to review them' })[a!.reader!]);
-  h.add('size', 'Company size', 2, size(c, SIZE_REVIEW), 'company', () => `${sizeSays()}: ${SIZE_REVIEW[c.sizeIdx] >= 50 ? 'fewer' : 'more'} applications for each person who hires`);
-  h.add('age', 'How new it is', 1.5, age && byAge(age.days, [80, 65, 45, 28]), 'dates', () => ageText(age!));
+  h.about(a?.reader, 'reader', 'Who reads applications', 3, a?.reader ? { person: 95, email: 85, ai: 25 }[a.reader] : null, 'posting', (x) => ({ person: 'It says people read them', email: 'You send it to an e-mail address', ai: 'It says AI tools help to review them' })[x]);
+  const forSize = size(c, SIZE_REVIEW);
+  h.about(forSize, 'size', 'Company size', 2, forSize, 'company', (v) => `${sizeSays()}: ${v >= 50 ? 'fewer' : 'more'} applications for each person who hires`);
+  h.about(age, 'age', 'How new it is', 1.5, age && byAge(age.days, [80, 65, 45, 28]), 'dates', ageText);
   h.add('load', 'Roles open at once', 1, c.open === null || c.open === undefined ? null : c.open <= 3 ? 78 : c.open <= 15 ? 62 : c.open <= 60 ? 45 : 30, 'company', () => `${c.open} open role${c.open === 1 ? '' : 's'}`);
   const review = h.score(2);
 
   // ---------- how well it matches you ----------
-  const m = new Tally(explain), keys = myKeys(profile), have = a?.skills.filter((s) => keys.has(s)).length ?? 0;
+  const m = new Tally(explain), keys = myKeys(profile), have = named.filter((s) => keys.has(s)).length;
   const my = RANK[profile?.level as Seniority] as number | undefined, gap = my === undefined || !level ? null : RANK[level] - my;
   const wanted = profile?.categories ?? [], hit = cats.some((x) => wanted.includes(x)), speak = speaks(r.title, profile?.languages);
-  m.add('fit', 'Your AI’s score', 5, r.fit?.score, 'ai', () => r.fit!.summary || 'Scored against your profile');
-  m.add('skills', 'Your skills', 3, keys.size && a?.skills.length ? Math.round(have / a.skills.length * 100) : null, 'you', () => `${have} of the ${a!.skills.length} it names`);
-  m.add('level', 'Your level', 2, gap === null ? null : gap === 0 ? 100 : gap === 1 ? 60 : gap === -1 ? 75 : gap < 0 ? 45 : 15, 'you', () => (gap === 0 ? 'Your level' : gap! > 0 ? 'Above your level' : 'Below your level'));
+  m.about(r.fit, 'fit', 'Your AI’s score', 5, r.fit?.score, 'ai', (f) => f.summary || 'Scored against your profile');
+  m.add('skills', 'Your skills', 3, keys.size && named.length ? Math.round(have / named.length * 100) : null, 'you', () => `${have} of the ${named.length} it names`);
+  m.about(gap, 'level', 'Your level', 2, gap === null ? null : gap === 0 ? 100 : gap === 1 ? 60 : gap === -1 ? 75 : gap < 0 ? 45 : 15, 'you', (g) => (g === 0 ? 'Your level' : g > 0 ? 'Above your level' : 'Below your level'));
   const most = LEVEL_YEARS[profile?.level ?? ''];
-  m.add('years', 'Years asked', 1.5, most && a?.years ? Math.max(0, 100 - Math.max(0, a.years - most) * 20) : null, 'you', () => `${a!.years}+ years asked${a!.years! > most ? ', more than usual at your level' : ', usual at your level'}`);
+  m.about(a?.years, 'years', 'Years asked', 1.5, most && a?.years ? Math.max(0, 100 - Math.max(0, a.years - most) * 20) : null, 'you', (n) => `${n}+ years asked${most && n > most ? ', more than usual at your level' : ', usual at your level'}`);
   m.add('type', 'Role type', 2, wanted.length && cats.length ? (hit ? 100 : 10) : null, 'you', () => (hit ? 'One you want' : 'Not one you picked'));
   m.add('language', 'Language', 2, speak === null ? null : speak ? 100 : 0, 'you', () => (speak ? 'One you work in' : 'Names a language you do not list'));
   const match = m.score(1.5);
@@ -221,7 +234,7 @@ export function scoreRole(r: EffortRole, c: EffortCompany, { profile, today, wei
   w.add('effort', WEIGHT_NAMES.effort, weights.effort, ease, 'posting', () => `Difficulty ${difficulty.value}${time.value === null ? '' : `, ${timeText(time.value, !form)}`}`);
   w.add('competition', WEIGHT_NAMES.competition, weights.competition, part(competition, false), 'estimate', () => `Competitiveness ${competition.value}`);
   w.add('review', WEIGHT_NAMES.review, weights.review, part(review, true), 'estimate', () => `Human review ${review.value}`);
-  w.add('fresh', WEIGHT_NAMES.fresh, weights.fresh, age && byAge(age.days, [100, 75, 45, 15]), 'dates', () => ageText(age!));
+  w.about(age, 'fresh', WEIGHT_NAMES.fresh, weights.fresh, age && byAge(age.days, [100, 75, 45, 15]), 'dates', ageText);
   w.add('place', WEIGHT_NAMES.place, weights.place, can === 'yes' ? 100 : reach === 'unstated' ? null : 50, 'location', () => (can === 'yes' ? 'Open to you' : 'Limited to a place: check it'));
   // Nothing is ranked on its employer and its date alone: the role itself has to say something.
   // It is known as well as its parts are.
@@ -252,8 +265,8 @@ export const filtersOn = (S: EffortFilters) => EFFORT_FILTERS.filter(([k]) => S[
 const DEGREE_RANK = { none: 0, bachelor: 1, master: 2, phd: 3 };
 /** Whether one role passes every filter that is on. What could not be read passes none that asks about it. */
 export function rolePasses(r: EffortRole, s: RoleScore, S: EffortFilters): boolean {
-  const a = r.asks ?? null, most = (v: number | null, n: string) => v !== null && v <= +n;
-  if (S.fDiff !== 'all') { const [lo, hi] = S.fDiff.split('-').map(Number), v = s.difficulty.value; if (v === null || !(v >= lo && v <= hi)) return false; }
+  const a = textOf(r), most = (v: number | null, n: string) => v !== null && v <= +n;
+  if (S.fDiff !== 'all') { const [lo = NaN, hi = NaN] = S.fDiff.split('-').map(Number), v = s.difficulty.value; if (v === null || !(v >= lo && v <= hi)) return false; }
   if (S.fDegree !== 'all' && !(a && (!a.degree || a.degree.need === 'preferred' || DEGREE_RANK[a.degree.level] <= (DEGREE_RANK[S.fDegree as 'none'] ?? 3)))) return false;
   if (S.fYears !== 'all' && !(a && (a.years === null || a.years <= +S.fYears))) return false;
   if (S.fLetter !== 'all' && !(a && (a.cover === 'asked') === (S.fLetter === 'yes'))) return false;
@@ -276,17 +289,17 @@ export interface CompanyScore extends Record<Metric, Summary> {
 }
 /** The middle of its roles; the best one for match and overall, because you apply to one role. */
 function sumUp(list: RoleScore[], m: Metric): Summary {
-  const on = list.filter((s) => s[m].value !== null), v = on.map((s) => s[m].value!).sort((a, b) => a - b);
-  if (!v.length) return { value: null, lo: 0, hi: 0, n: 0, known: 0 };
+  const on = list.filter((s) => s[m].value !== null), v = on.map((s) => s[m].value).filter((x) => x !== null).sort((a, b) => a - b), lo = v[0], hi = v.at(-1);
+  if (lo === undefined || hi === undefined) return { value: null, lo: 0, hi: 0, n: 0, known: 0 };
   const known = on.reduce((s, x) => s + x[m].known, 0) / on.length, mid = v.length >> 1;
-  return { value: m === 'match' || m === 'worth' ? v.at(-1)! : v.length % 2 ? v[mid] : Math.round((v[mid - 1] + v[mid]) / 2), lo: v[0], hi: v.at(-1)!, n: v.length, known };
+  return { value: m === 'match' || m === 'worth' ? hi : v.length % 2 ? itemAt(v, mid) : Math.round((itemAt(v, mid - 1) + itemAt(v, mid)) / 2), lo, hi, n: v.length, known };
 }
 export function scoreCompany(c: EffortCompany, roles: EffortRole[], ctx: EffortContext, { cat = 'all' } = {}): CompanyScore {
   const all = roles.filter((r) => cat === 'all' || titleOf(r).cats.includes(cat)).map((role) => ({ role, score: scoreRole(role, c, ctx) })).filter((x) => x.score.reach !== 'office');
   const mineOnly = all.filter((x) => !x.score.blocked && whereShows(x.score.reach, ctx.profile)), use = mineOnly.length ? mineOnly : all, list = use.map((x) => x.score);
   const out = { roles: use, of: all.length, listed: mineOnly.length > 0 } as CompanyScore;
   for (const m of Object.keys(METRICS) as Metric[]) out[m] = sumUp(list, m);
-  out.best = out.worth.value === null ? null : use.find((x) => x.score.worth.value === out.worth.value)!.role;
+  out.best = out.worth.value === null ? null : use.find((x) => x.score.worth.value === out.worth.value)?.role ?? null;
   return out;
 }
 
@@ -299,8 +312,8 @@ export const EFFORT_SORTS: Record<string, { by: Metric; high: boolean }> = {
 /** For sort(): employers with no score come last both ways. */
 export function byScore(a: Summary | null, b: Summary | null, high: boolean): number {
   const x = a?.value ?? null, y = b?.value ?? null;
-  if (x === null || y === null) return Number(x === null) - Number(y === null);
-  return (high ? y - x : x - y) || b!.known - a!.known;
+  if (!a || !b || x === null || y === null) return Number(x === null) - Number(y === null);
+  return (high ? y - x : x - y) || b.known - a.known;
 }
 
 // ---------- every employer, worked out when it is asked for ----------

@@ -1,6 +1,6 @@
 /* First-visit setup and Help (setup.ts), preferences (prefs.ts), saved searches and the
    applied-filter chips (searches.ts): #148, #151. */
-.fnote .fchips { display: inline-flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }
+.fnote .fchips { display: inline-flex; gap: 4px 6px; align-items: center; }
 .fchip { border: 1px solid var(--line2); background: var(--panel); height: 22px; padding: 0 7px; font-size: 11.5px; color: var(--fg); white-space: nowrap; }
 .fchip:hover, .fchip:focus-visible { border-color: var(--fg); }
 .fchip span { color: var(--fg2); }

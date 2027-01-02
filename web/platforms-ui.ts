@@ -39,7 +39,7 @@ export function systems(companies: Company[], jobs: Record<string, JobRecord> = 
 }
 
 const SHOW = 40;
-const sources = (list: Source[]) => (list.length ? h('p', { class: 'hs-src' }, 'Source: ', list.map((s, i) => [i ? ' · ' : null, ext(s.url, s.label)]), h('span', { class: 'mut' }, `, read ${fmtDay(list[0].checked)} ${list[0].checked.slice(0, 4)}`)) : null);
+const sources = (list: Source[]) => { const [first] = list; return first ? h('p', { class: 'hs-src' }, 'Source: ', list.map((s, i) => [i ? ' · ' : null, ext(s.url, s.label)]), h('span', { class: 'mut' }, `, read ${fmtDay(first.checked)} ${first.checked.slice(0, 4)}`)) : null; };
 
 export function createPlatforms(ctx: PlatformsContext) {
   const U = { q: '', open: new Set<string>(), all: new Set<string>() };

@@ -3,7 +3,9 @@
 // order resume-file.ts gives them. Used by Customize résumé, the cover letter box and Résumés & letters.
 
 import { h } from './dom.ts';
+import { confirmAction } from './ask.ts';
 import { linksIn } from './resume-file.ts';
+import { sure } from './sure.ts';
 import type { Kid } from './dom.ts';
 import type { Documents } from './documents.ts';
 import type { Doc, LetterParts, ResumeParts } from './types.ts';
@@ -30,8 +32,8 @@ export function rowsOf(d: Parts, empty = false): Row[] {
     row('name', bit(l, 'name', 'Your name')); contact(l); row('para', bit(l, 'date', 'Date'));
     list('p', l.to, 'Who it is for'); row('para', bit(l, 'greeting', 'Greeting')); list('para', l.body, 'Paragraph');
     row('para', bit(l, 'closing', 'Closing')); row('p', { label: '', text: l.name, set() {} });
-  } else {
-    const r = d.resume!;
+  } else if (d.resume) {
+    const r = d.resume;
     row('name', bit(r, 'name', 'Your name')); row('headline', bit(r, 'headline', 'Headline')); contact(r);
     if (r.summary || empty) { head('Summary'); row('p', bit(r, 'summary', 'Summary')); }
     if (r.experience.length) head('Work Experience');
@@ -109,7 +111,7 @@ export interface PaperBoxOptions { docs: Pick<Documents, 'saveParts' | 'get'>; /
 export function paperBox(doc: Doc, { docs, onSaved = () => {}, editing = false }: PaperBoxOptions): HTMLElement {
   const el = h('div', { class: 'paperbox' });
   let work: Parts | null = null, dirty = false;
-  const partsOf = (d: Doc): Parts => structuredClone(d.letter ? { letter: d.letter } : { resume: d.resume! });
+  const partsOf = (d: Doc): Parts => structuredClone(d.letter ? { letter: d.letter } : { resume: sure(d.resume, 'what is in this document') });
   const now = () => docs.get(doc.id) ?? doc;
   const warn = h('span', { class: 'mut hint', role: 'status' });
   const button = (text: string, onclick: () => unknown, cls = 'sg sm') => h('button', { class: cls, type: 'button', onclick }, text);
@@ -117,10 +119,11 @@ export function paperBox(doc: Doc, { docs, onSaved = () => {}, editing = false }
     if (!work) { el.replaceChildren(h('div', { class: 'row' }, button('✎ Edit by hand', () => { work = partsOf(now()); dirty = false; warn.textContent = ''; draw(); el.querySelector<HTMLElement>('.pe')?.focus(); }), h('span', { class: 'mut hint' }, 'This is how it will look. Word may use a slightly different font.')), paper(partsOf(now()))); return; }
     el.replaceChildren(h('div', { class: 'row paper-bar' },
       button('Save changes', async () => {
-        try { const d = await docs.saveParts(doc.id, tidyParts(work!)); work = null; draw(); onSaved(d); }
+        if (!work) return;
+        try { const d = await docs.saveParts(doc.id, tidyParts(work)); work = null; draw(); onSaved(d); }
         catch (err) { warn.textContent = `Could not save: ${(err as Error).message}`; }
       }, 'sg sm on'),
-      button('Cancel', () => { if (!dirty || confirm('Leave without your changes?')) { work = null; draw(); } }), warn,
+      button('Cancel', async () => { if (!dirty || await confirmAction('Leave without your changes?', { yes: 'Leave', no: 'Keep editing', danger: true })) { work = null; draw(); } }), warn,
       h('span', { class: 'mut hint' }, 'Click any line and type. Enter adds a line after a bullet or paragraph; an emptied line goes.')),
     paper(work, () => { dirty = true; }));
   }

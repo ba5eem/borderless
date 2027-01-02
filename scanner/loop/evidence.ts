@@ -7,6 +7,7 @@ import { findBoards, fetchJobs, PLATFORMS } from '../src/ats/index.ts';
 import { htmlToText } from '../src/text.ts';
 import { textNamesCompany, sameName } from '../src/discover.ts';
 import { namedLike, boardKey, isDirectory } from '../src/ownboards.ts';
+import { itemAt } from '../src/sure.ts';
 import type { BoardRef, SeedCompany } from '../src/types.ts';
 
 export interface ReadPage { url: string; finalUrl: string; text: string; links: string[]; boards: BoardRef[]; error?: undefined }
@@ -24,7 +25,7 @@ export const TOKEN = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,80}(\/[A-Za-z0-9_-]{1,80})?$/
 const KEEP_TEXT = 12_000, SHOW_TEXT = 5_000;
 const bare = (u: string) => u.replace(/^https?:\/\//, '').replace(/[?#].*$/, '');
 const norm = (s: unknown) => String(s ?? '').toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-const hostOf = (u: string | null | undefined) => { try { return new URL(u!).hostname.toLowerCase().replace(/^www\./, ''); } catch { return null; } };
+const hostOf = (u: string | null | undefined) => { try { return new URL(u ?? '').hostname.toLowerCase().replace(/^www\./, ''); } catch { return null; } };
 
 export const ownHosts = (company: Pick<SeedCompany, 'website' | 'additional_websites'>) => [company.website, ...(company.additional_websites ?? [])].map(hostOf).filter(Boolean) as string[];
 export const isOwn = (company: Pick<SeedCompany, 'website' | 'additional_websites'>, url: string) => { const h = hostOf(url); return !!h && ownHosts(company).some((d) => h === d || h.endsWith(`.${d}`)); };
@@ -33,9 +34,9 @@ export const isOwn = (company: Pick<SeedCompany, 'website' | 'additional_website
 export const live: Source = {
   async page(url) {
     const { html, finalUrl } = await getHtml(url, { timeoutMs: 15_000 });
-    const hrefs = [...html.matchAll(/(?:href|src)\s*=\s*["']([^"'#]+)/gi)].map((m) => { try { return new URL(m[1], finalUrl).href; } catch { return null; } });
-    const links = [...new Set(hrefs)].filter((u) => /^https?:/.test(u ?? '') && !/\.(css|png|jpe?g|svg|webp|gif|ico|woff2?|mp4|webm)(\?|$)/i.test(u!)
-      && /job|career|hiring|recruit|apply|position|vacanc|work-with|join/i.test(u!)).slice(0, 40).map((u) => u!.slice(0, 300));
+    const hrefs = [...html.matchAll(/(?:href|src)\s*=\s*["']([^"'#]+)/gi)].map((m) => { try { return new URL(itemAt(m, 1), finalUrl).href; } catch { return null; } });
+    const links = [...new Set(hrefs)].filter((u) => u !== null && /^https?:/.test(u) && !/\.(css|png|jpe?g|svg|webp|gif|ico|woff2?|mp4|webm)(\?|$)/i.test(u)
+      && /job|career|hiring|recruit|apply|position|vacanc|work-with|join/i.test(u)).slice(0, 40).map((u) => String(u).slice(0, 300));
     return { url, finalUrl, text: htmlToText(html).slice(0, KEEP_TEXT), links, boards: findBoards(`${finalUrl} ${html}`).slice(0, 60) };
   },
   async board(platform, token) {

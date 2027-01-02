@@ -22,8 +22,8 @@ const KINDS = ['major', 'minor', 'patch'];
 /** The version one `kind` step after `v` ('1.2.3', 'minor' -> '1.3.0'). */
 export function bump(v: string, kind: string | undefined) {
   const m = /^(\d+)\.(\d+)\.(\d+)$/.exec(v);
-  if (!m) throw new Error(`not a version: ${v}`);
-  const [a, b, c] = m.slice(1).map(Number);
+  const [a, b, c] = (m ?? []).slice(1).map(Number);
+  if (a === undefined || b === undefined || c === undefined) throw new Error(`not a version: ${v}`);
   if (kind === 'major') return `${a + 1}.0.0`;
   if (kind === 'minor') return `${a}.${b + 1}.0`;
   if (kind === 'patch') return `${a}.${b}.${c + 1}`;
@@ -59,7 +59,9 @@ export function withEntry(src: string, version: string, released: string, { titl
 
 /** One version step, with its changelog entry where one is given: a person writes that by hand, the two AI loops here (#478). */
 export function step(kind: string, entry?: Entry) {
-  const src = fs.readFileSync(FILE, 'utf8'), from = readVersion(src).version!, version = bump(from, kind), released = new Date().toISOString().slice(0, 10);
+  const src = fs.readFileSync(FILE, 'utf8'), from = readVersion(src).version;
+  if (!from) throw new Error('web/version.js has no version');
+  const version = bump(from, kind), released = new Date().toISOString().slice(0, 10);
   if (entry) fs.writeFileSync(CHANGELOG, withEntry(fs.readFileSync(CHANGELOG, 'utf8'), version, released, entry));
   fs.writeFileSync(FILE, rewrite(src, version, released));
   return { from, version, released };
@@ -67,7 +69,7 @@ export function step(kind: string, entry?: Entry) {
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const kind = process.argv[2];
-  if (!KINDS.includes(kind!)) {
+  if (!kind || !KINDS.includes(kind)) {
     console.error('Usage: node scripts/bump-version.ts patch|minor|major\n  patch  fixes, wording, design, pages about the project\n  minor  something new that a job seeker would use\n  major  breaks saved data or links');
     process.exit(2);
   }

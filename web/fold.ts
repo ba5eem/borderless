@@ -12,9 +12,9 @@ const note = (id: string, open: boolean) => { opened[open ? 'add' : 'delete'](id
 
 /** Folds a finished section: its heading and `key` stay in sight, everything else opens with a click. */
 export function foldSection(sec: HTMLElement, key: Kid, { open = false } = {}): HTMLElement {
-  const head = sec.firstElementChild!;
-  const title = head.matches('h2') ? head : head.querySelector('h2')!;
-  const id = title.textContent!; // two sections of the phone's page are both called evidence in data-sec
+  const head = sec.firstElementChild, title = head?.matches('h2') ? head : head?.querySelector('h2');
+  if (!head || !title) return sec; // without a heading there is nothing to fold it behind
+  const id = title.textContent; // two sections of the phone's page are both called evidence in data-sec
   const tag = head === title ? null : head.querySelector('.tag');
   const details = h('details', { class: 'fold', open: open || opened.has(id), ontoggle: (e: Event & { currentTarget: HTMLDetailsElement }) => { if (e.currentTarget.isConnected) note(id, e.currentTarget.open); } },
     h('summary', { onclick: (e: MouseEvent & { currentTarget: HTMLElement }) => note(id, !(e.currentTarget.parentElement as HTMLDetailsElement).open) },

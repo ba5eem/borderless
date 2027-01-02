@@ -8,6 +8,7 @@
 // since their pages differ (phone tabs vs desktop views).
 
 import { h } from './dom.ts';
+import { activeEl } from './keepfocus.ts';
 
 /** The first pages of the last visits, newest last, and until when (ms) a page is not offered. */
 export interface StartRecord { start: string | null; firsts: string[]; snoozed?: Record<string, number> }
@@ -48,7 +49,7 @@ export function shouldOffer(rec: StartRecord, key: string | null | undefined, no
  */
 export function createLanding(ctx: LandingContext) {
   const opened = Date.now();
-  let noted = false, toast: HTMLElement | null = null;
+  let noted = false, toast: HTMLElement | null = null, from: HTMLElement | null = null;
 
   function start() {
     const s = slot(load(), ctx.kind).start;
@@ -73,12 +74,22 @@ export function createLanding(ctx: LandingContext) {
     saveAll(all);
   }
 
-  function close() { toast?.remove(); toast = null; }
+  function close() {
+    const inside = toast?.contains(document.activeElement);
+    toast?.remove(); toast = null;
+    document.removeEventListener('keydown', onKey);
+    if (inside && from?.isConnected) from.focus({ preventScroll: true });
+    from = null;
+  }
+  /** Escape puts it away for this visit, from wherever the focus is (#541). A popup over it goes first. */
+  const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('dialog[open]')) close(); };
   function offer(key: string) {
     close();
     const name = ctx.label(key);
-    toast = h('div', { class: 'startpage-offer', role: 'dialog', 'aria-label': 'Start page' },
-      h('p', null, 'Hey, we noticed you usually go to ', h('strong', null, name), ' first. Open the app there every time?'),
+    from = activeEl();
+    // Beside the page, not over it: a part of it that is read out, and not a dialog that takes the focus.
+    toast = h('div', { class: 'startpage-offer', role: 'region', 'aria-label': 'Start page' },
+      h('p', { role: 'status' }, 'Hey, we noticed you usually go to ', h('strong', null, name), ' first. Open the app there every time?'),
       h('div', { class: 'row' },
         h('button', { class: 'sg sm primary', type: 'button', onclick: () => { set(key); close(); } }, 'Save as start page'),
         h('button', { class: 'sg sm', type: 'button', onclick: () => {
@@ -87,7 +98,8 @@ export function createLanding(ctx: LandingContext) {
           saveAll(all); close();
         } }, 'Not now')),
       h('p', { class: 'mut' }, 'Change it any time in Preferences.'));
-    document.body.append(toast);
+    (document.querySelector('.floats') ?? document.body).append(toast); // with the other notices at the bottom (#540)
+    document.addEventListener('keydown', onKey);
   }
 
   /** A select for Preferences: the saved start page, or the default. */

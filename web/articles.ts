@@ -27,13 +27,13 @@ export function createArticles(host: HTMLElement, ctx: ArticlesContext, leave: (
         return;
       } finally { asking = false; }
     }
-    const rows = list.map((a) => ({ a, c: ctx.company(a.company) })).filter((x) => x.c && safeUrl(x.a.url));
+    const rows = list.flatMap((a) => { const c = ctx.company(a.company); return c && safeUrl(a.url) ? [{ a, c }] : []; });
     host.replaceChildren(h('p', { class: 'mut' }, 'The newest posts from the employers’ own blogs and news pages. An article opens on the employer’s site, in a new tab.'),
       rows.length ? h('ul', { class: 'art-list' }, rows.map(({ a, c }) => {
-        const none = ctx.nothing(c!.id);
+        const none = ctx.nothing(c.id);
         return h('li', null, h('div', null, ext(a.url, a.title), ' ', h('span', { class: 'm mut', title: a.approx ? 'Date first seen; the feed gives none' : 'Date published' }, fmtDay(a.day))),
-          h('button', { class: 'lk', type: 'button', title: none ?? `Open ${c!.name}`, onclick: () => { leave(); ctx.openCompany(c!.id); } },
-            `${c!.name} · ${c!.open === null ? 'open roles not known' : `${num(c!.open)} open role${c!.open === 1 ? '' : 's'}`}`), none ? h('span', { class: 'mut' }, ' · none to list for you') : null);
+          h('button', { class: 'lk', type: 'button', title: none ?? `Open ${c.name}`, onclick: () => { leave(); ctx.openCompany(c.id); } },
+            `${c.name} · ${c.open === null ? 'open roles not known' : `${num(c.open)} open role${c.open === 1 ? '' : 's'}`}`), none ? h('span', { class: 'mut' }, ' · none to list for you') : null);
       })) : h('p', null, 'No articles yet.'));
   }
   return { show };

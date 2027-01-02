@@ -27,7 +27,7 @@ async function start() {
   const ask = (m: ToPage) => (tab?.id === undefined ? Promise.resolve(null) : chrome.tabs.sendMessage(tab.id, m).catch(() => null));
   const w = await ask({ type: 'where' }) as WhereAnswer | null;
   const note = Object.assign(el('p', `It never presses a form’s button. Version ${chrome.runtime.getManifest().version}.`), { className: 'mut' });
-  document.getElementById('popup')!.replaceChildren(...view(w ?? null, {
+  document.getElementById('popup')?.replaceChildren(...view(w ?? null, {
     again: () => { void ask({ type: 'again' }); window.close(); },
     open: () => { const url = site(); if (url) void chrome.tabs.create({ url }); window.close(); },
   }), note);

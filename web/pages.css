@@ -7,6 +7,7 @@
   --fg: #E3E8EE; --fg2: #C3CCD6; --mut: #8E9BAA; --mut2: #6B7887;
   --blue: #7FB7FF; --gold: #F0D27E; --green: #4CC9B0; --green2: #9FE0C9; --red2: #F2A3A3;
   --blue-hi: #B9D7FF; --green3: #2F7470; --gold2: #8C7A3E; --hi: #fff;
+  --z-stick: 2; /* as in app.css */
 }
 * { box-sizing: border-box; }
 html { background: var(--bg); }
@@ -97,7 +98,7 @@ main.wide { max-width: 1080px; }
 .shot figcaption { margin-top: 8px; font-size: 13px; color: var(--mut); }
 .hero-shot { margin: 40px 0 0; }
 .hero-shot img { box-shadow: 0 24px 60px -24px rgba(0, 0, 0, .6); }
-.jump { position: sticky; top: 0; z-index: 2; display: flex; gap: 4px 18px; flex-wrap: wrap; margin: 40px 0 0; padding: 12px 0; background: var(--bg); border-bottom: 1px solid var(--line); font: 500 12px/1.4 'Red Hat Mono', monospace; letter-spacing: .04em; text-transform: uppercase; }
+.jump { position: sticky; top: 0; z-index: var(--z-stick); display: flex; gap: 4px 18px; flex-wrap: wrap; margin: 40px 0 0; padding: 12px 0; background: var(--bg); border-bottom: 1px solid var(--line); font: 500 12px/1.4 'Red Hat Mono', monospace; letter-spacing: .04em; text-transform: uppercase; }
 .jump a { display: inline-flex; align-items: center; min-height: 24px; color: var(--fg2); text-decoration: none; }
 .jump a:hover { color: var(--fg); text-decoration: underline; }
 .area { padding: 56px 0 0; scroll-margin-top: 48px; }

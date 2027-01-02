@@ -4,12 +4,19 @@
 import { h, fmtDay } from './dom.ts';
 import * as store from './store.ts';
 import { keep } from './keeper.ts';
-import { toast } from './issue.ts';
+import { toast } from './toast.ts';
 import { cleanWeights, confidenceOf, createIndex, EFFORT_SORTS, goodness, METRICS, timeText, WEIGHT_NAMES, WEIGHTS, wordOf } from './effort.ts';
 import type { Kid } from './dom.ts';
 import type { AI } from './ai-ui.ts';
 import type { CompanyScore, EffortRole, Factor, From, Metric, RoleScore, Score, Summary, Weights } from './effort.ts';
 import type { Company, CompanyDetail, Day, PostingAsks, PostingForm } from './types.ts';
+
+declare module './store.ts' {
+  interface KvSchema {
+    /** What counts how much in Overall opportunity (effort.ts, #501). */
+    effortWeights: Weights;
+  }
+}
 
 export interface EffortUIContext {
   ai: () => AI | null;
@@ -75,9 +82,9 @@ export function createEffortUI(ctx: EffortUIContext) {
   const figure = (m: Metric, v: number, atLeast = true) => (m === 'time' ? `${v}${atLeast ? '+' : ''}` : String(v));
   /** One company's figure: what to write, a word for it, and why. */
   function cell(c: Company, sort: string) {
-    const m = shown(sort), x = index.of(c), s = x?.[m] ?? null, name = METRICS[m].name;
-    if (!s || s.value === null) return { metric: m, value: null, text: state() === 'reading' ? '…' : '?', word: '', good: null, tip: `${name}: ${unknownWhy(c, m, x)}` };
-    return { metric: m, value: s.value, text: figure(m, s.value), word: wordOf(m, s.value), good: goodness(m, s.value), tip: `${name}: ${line(m, s)}. ${spread(m, s, x!)} ${confidenceText(s.known)}. An estimate: open the company to see why.` };
+    const m = shown(sort), x = index.of(c), s = x?.[m], name = METRICS[m].name;
+    if (!x || !s || s.value === null) return { metric: m, value: null, text: state() === 'reading' ? '…' : '?', word: '', good: null, tip: `${name}: ${unknownWhy(c, m, x)}` };
+    return { metric: m, value: s.value, text: figure(m, s.value), word: wordOf(m, s.value), good: goodness(m, s.value), tip: `${name}: ${line(m, s)}. ${spread(m, s, x)} ${confidenceText(s.known)}. An estimate: open the company to see why.` };
   }
   const line = (m: Metric, s: { value: number | null }) => (s.value === null ? 'Not known' : m === 'time' ? timeText(s.value, true) : `${s.value} of 100, ${wordOf(m, s.value).toLowerCase()}`);
   const confidenceText = (known: number) => ({ high: 'High', medium: 'Medium', low: 'Low' })[confidenceOf(known)] + ' confidence';
@@ -101,7 +108,7 @@ export function createEffortUI(ctx: EffortUIContext) {
     return [
       top.length ? h('ul', { class: 'ef-why' }, top.map((f) => { const q = quoteOf(f, a); return h('li', null, h('span', { class: 'ef-f' }, f.label), h('span', { class: 'm ef-v', title: m === 'time' ? 'Minutes' : `${f.value} of 100, counts ${f.weight}×` }, m === 'time' ? `${f.value} min` : f.value),
         h('span', { class: 'ef-says' }, f.says, h('span', { class: 'mut' }, ` · from ${FROM[f.from]}`), q ? h('q', null, q) : null)); })) : null,
-      s.missing.length ? h('p', { class: 'mut ef-miss' }, `Not known, so not counted: ${s.missing.map((x, i) => (i ? x[0].toLowerCase() + x.slice(1) : x)).join(', ')}.`) : null];
+      s.missing.length ? h('p', { class: 'mut ef-miss' }, `Not known, so not counted: ${s.missing.map((x, i) => (i ? x.slice(0, 1).toLowerCase() + x.slice(1) : x)).join(', ')}.`) : null];
   }
   const head = (m: Metric, v: number | null, atLeast: boolean, known: number): Kid => [h('span', { class: 'ef-n' }, METRICS[m].name), meter(m, v),
     h('span', { class: 'ef-s' }, v === null ? h('span', { class: 'mut' }, 'Not known') : [h('b', { class: 'm' }, figure(m, v, atLeast)), ` ${wordOf(m, v)}`]),
@@ -109,11 +116,11 @@ export function createEffortUI(ctx: EffortUIContext) {
   const tipOf = (m: Metric) => METRICS[m].tip;
 
   function roleParts(id: string, role: EffortRole, c: Company, score: RoleScore): Kid {
-    const a = asksOf(role, c), platform = ctx.ai()?.data.open?.find((p) => p.id === role.id)?.platform;
+    const a = asksOf(role, c), platform = ctx.ai()?.data.open?.find((p) => p.id === role.id)?.platform, rid = role.id;
     return [
       score.blocked ? h('p', { class: 'warn ef-block' }, `${score.blocked}, so it has no overall score.`) : null,
       ORDER.filter((m) => !(m === 'worth' && score.blocked)).map((m) => fold(`${id}:${m}`, 'ef-m', head(m, score[m].value, score.atLeast, score[m].known), () => [h('p', { class: 'mut' }, tipOf(m)), why(m, score[m], a)], tipOf(m))),
-      role.id !== null && READS_FORMS.has(platform ?? '') && !index.hasForm(role.id) ? h('button', { class: 'lk', type: 'button', title: 'Borderless reads the public application form and counts its questions. Nothing is filled in or sent.', onclick: (e: MouseEvent & { currentTarget: HTMLButtonElement }) => readForm(role.id!, e.currentTarget) }, 'Read its form for a closer estimate') : null];
+      rid !== null && READS_FORMS.has(platform ?? '') && !index.hasForm(rid) ? h('button', { class: 'lk', type: 'button', title: 'Borderless reads the public application form and counts its questions. Nothing is filled in or sent.', onclick: (e: MouseEvent & { currentTarget: HTMLButtonElement }) => readForm(rid, e.currentTarget) }, 'Read its form for a closer estimate') : null];
   }
   async function readForm(id: number, btn: HTMLButtonElement) {
     btn.disabled = true; btn.textContent = 'Reading the form…';
@@ -149,10 +156,10 @@ export function createEffortUI(ctx: EffortUIContext) {
   function example(m: Metric, x: CompanyScore): EffortRole | null {
     const v = x[m].value;
     if (v === null) return null;
-    const off = (s: RoleScore) => (s[m].value === null ? Infinity : Math.abs(s[m].value! - v));
+    const off = (s: RoleScore) => { const own = s[m].value; return own === null ? Infinity : Math.abs(own - v); };
     return x.roles.reduce((a, b) => (off(b.score) < off(a.score) ? b : a)).role;
   }
-  const openRole = (r: EffortRole) => (r.id === null ? h('strong', null, r.title) : h('button', { class: 'lk', type: 'button', onclick: () => ctx.ai()?.openPosting(r.id!) }, r.title));
+  const openRole = ({ id, title }: EffortRole) => (id === null ? h('strong', null, title) : h('button', { class: 'lk', type: 'button', onclick: () => ctx.ai()?.openPosting(id) }, title));
   function section(c: Company): Kid {
     const x = index.of(c);
     if (!x) return h('p', { class: 'mut', role: 'status' }, WAIT[state() === 'failed' ? 'failed' : 'reading']);
@@ -164,9 +171,9 @@ export function createEffortUI(ctx: EffortUIContext) {
       ORDER.map((m) => fold(`c:${m}`, 'ef-m', head(m, x[m].value, true, x[m].known), () => {
         const r = example(m, x);
         if (!r) return [h('p', { class: 'mut' }, tipOf(m)), h('p', null, unknownWhy(c, m, x))];
-        const own = index.explain(r, c);
+        const own = index.explain(r, c), v = own[m].value;
         return [h('p', { class: 'mut' }, tipOf(m)), h('p', null, `${spread(m, x[m], x)} ${confidenceText(x[m].known)}.`),
-          h('p', null, m === 'worth' || m === 'match' ? 'Best role: ' : x[m].n > 1 ? 'For example, the role nearest the middle: ' : 'The role: ', openRole(r), m === 'worth' || m === 'match' ? '' : ` (${figure(m, own[m].value!, own.atLeast)}${m === 'time' ? ' min' : ''})`), why(m, own[m], asksOf(r, c))];
+          h('p', null, m === 'worth' || m === 'match' ? 'Best role: ' : x[m].n > 1 ? 'For example, the role nearest the middle: ' : 'The role: ', openRole(r), m === 'worth' || m === 'match' || v === null ? '' : ` (${figure(m, v, own.atLeast)}${m === 'time' ? ' min' : ''})`), why(m, own[m], asksOf(r, c))];
       }, tipOf(m))),
       noProfile ? h('p', { class: 'note' }, h('button', { class: 'lk', type: 'button', onclick: ctx.openPrefs }, 'Add your skills, level and role types'), ' to see how well it matches you.') : null,
       fold('weights', 'ef-w', 'What counts in Overall opportunity', weightsForm),

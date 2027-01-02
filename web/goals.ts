@@ -31,7 +31,7 @@ export interface Counts {
 }
 /** The numbers. The same role tracked twice is one application, and one with no known day is only in the total. Pure. */
 export function countsOf(jobs: TrackerData['jobs'] | undefined, today: Day = localDay()): Counts {
-  const sent = sameRoles(Object.values(jobs ?? {}).filter((r) => r.appliedAt)).map(([r]) => (r.appliedAt === 'unknown' ? null : localDay(r.appliedAt!)));
+  const sent = sameRoles(Object.values(jobs ?? {}).filter((r) => r.appliedAt)).map(([r]) => (!r?.appliedAt || r.appliedAt === 'unknown' ? null : localDay(r.appliedAt)));
   const by = new Map<Day, number>();
   for (const d of sent) if (d && d <= today) by.set(d, (by.get(d) ?? 0) + 1);
   const from = (a: Day, b: Day) => [...by].reduce((n, [d, x]) => n + (d >= a && d <= b ? x : 0), 0);
@@ -46,7 +46,7 @@ export function countsOf(jobs: TrackerData['jobs'] | undefined, today: Day = loc
 }
 
 const WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
-const n = (x: number) => WORDS[x] ?? String(x), Cap = (s: string) => s[0].toUpperCase() + s.slice(1);
+const n = (x: number) => WORDS[x] ?? String(x), Cap = (s: string) => s.slice(0, 1).toUpperCase() + s.slice(1);
 const apps = (x: number) => `${n(x)} application${x === 1 ? '' : 's'}`;
 /** One or two sentences for where you are: what is done first, then what is left. Never a reproach. Pure. */
 export function cheer(c: Counts, g: Goals): { head: string; text: string; done: Span | null } {
@@ -109,7 +109,7 @@ export function createGoals({ jobs, goals, setGoals, quiet }: GoalsOptions) {
     const c = countsOf(jobs()), g = goals(), off = quiet(), key = JSON.stringify([c, g, off, editing]);
     if (key === drawn) return;
     drawn = key;
-    const now = new Set(SPANS.map(([s]) => s).filter((s) => g[s] > 0 && c[s] >= g[s])), fresh = new Set(met && !off ? [...now].filter((s) => !met!.has(s)) : []);
+    const had = met, now = new Set(SPANS.map(([s]) => s).filter((s) => g[s] > 0 && c[s] >= g[s])), fresh = new Set(had && !off ? [...now].filter((s) => !had.has(s)) : []);
     met = now;
     const say = cheer(c, g);
     el.replaceChildren(h('ul', { class: 'g-cards' }, SPANS.map((s) => card(s, c, g, fresh.has(s[0])))),

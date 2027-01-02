@@ -4,7 +4,9 @@
     "allowJs": true,
     "lib": ["esnext", "dom", "dom.iterable", "dom.asynciterable"],
     "types": ["node"],
-    "paths": { "@anthropic-ai/sdk": ["./scanner/node_modules/@anthropic-ai/sdk"], "esbuild": ["./scanner/node_modules/esbuild"], "typescript": ["./scanner/node_modules/typescript"] }
+    // "/store.js" in a journey is the page's own module, by its address there.
+    "paths": { "/*.js": ["./web/*.ts"], "/store.js?alone": ["./web/store.ts"], "@anthropic-ai/sdk": ["./scanner/node_modules/@anthropic-ai/sdk"], "esbuild": ["./scanner/node_modules/esbuild"], "typescript": ["./scanner/node_modules/typescript"] }
   },
-  "include": ["scanner/test", "scanner/browser", "scanner/evals", "scanner/loop", "scanner/verify", "scanner/vendor-sdk.ts", "scripts", ".github/scripts", "ios/scripts"]
+  "include": ["scanner/evals", "scanner/loop", "scanner/verify", "scanner/vendor-sdk.ts", "scanner/vendor-pdfjs.ts", "scripts", "mcp", ".github/scripts"],
+  "references": [{ "path": "./tsconfig.vendor.json" }]
 }

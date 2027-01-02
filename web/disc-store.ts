@@ -9,8 +9,13 @@
 import * as store from './store.ts';
 import { newId, shortHash } from './browser-safe.ts';
 import { RULES, DIM_KEYS, TRAIT_KEYS, analyze, checkQuotes, inputKey, inputOf } from './disc.ts';
+import { sure } from './sure.ts';
 import type { DiscResult, ProfileInput, Source } from './disc.ts';
 import type { Doc, IsoTime } from './types.ts';
+
+declare module './store.ts' {
+  interface KvSchema { disc: DiscData; }
+}
 
 export const LINKEDIN = 'linkedin';
 export type By = 'rules' | 'ai';
@@ -63,7 +68,7 @@ export function createDisc() {
     let out = same(D);
     if (out) return out;
     await write((d) => { out = same(d); if (!out) { const id = newId(); out = d.scans[id] = { ...s, id, at: new Date().toISOString() }; } });
-    return out!;
+    return sure(out as Scan | null, 'the reading');
   }
   const scan = async (ref: string, source: Source, name: string, x: ProfileInput) => keep({ ref, source, name, input: await shortHash(inputKey(x)), by: 'rules', version: RULES, result: analyze(x) });
   const textOf = (ref: string, docs: { get(id: string): Doc | null }): { source: Source; name: string; x: ProfileInput } | null => {

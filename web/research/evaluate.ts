@@ -5,6 +5,7 @@
 // when there is too little history to compare providers at all.
 
 import { groupRows, withSources, similarKey, linkRank } from '../dedupe.ts';
+import { itemAt } from '../sure.ts';
 import type { NewRole } from '../newjobs.ts';
 import type { IsoTime } from '../types.ts';
 import type { ProviderStats } from './local.ts';
@@ -44,7 +45,7 @@ export interface ProviderReport {
 export type EmptyReport = { state: 'none'; since?: undefined } & Pick<ProviderReport, 'runs' | 'skipped'>;
 
 // Most restrictive first wins: a limit one source states is not lost to another's looser data.
-const RANK = { worldwide: 0, unverified: 1, us: 2 };
+const RANK = { worldwide: 0, unverified: 1, us: 2 }, rankOf = (c: Verdict) => (c.mode ? RANK[c.mode] : -1);
 const DROP_ORDER: DropReason[] = ['expired', 'elsewhere', 'unpaid', 'hybrid', 'onsite'];
 
 const blank = () => ({ results: 0, eligible: 0, unique: 0, dupes: 0, unresolved: 0, stale: 0, kept: 0 });
@@ -63,7 +64,7 @@ const blank = () => ({ results: 0, eligible: 0, unique: 0, dupes: 0, unresolved:
  */
 export function combine(rows: ResultRow[], { isSeen = () => false, modes = { worldwide: true } }: CombineOptions = {}) {
   const per = new Map<string, Contribution>();
-  const of = (id: string) => { if (!per.has(id)) per.set(id, blank()); return per.get(id)!; };
+  const of = (id: string) => { let c = per.get(id); if (!c) per.set(id, c = blank()); return c; };
   const drops: Drops = {};
   const items: CombinedRole[] = [];
   let dupes = 0;
@@ -82,25 +83,25 @@ export function combine(rows: ResultRow[], { isSeen = () => false, modes = { wor
       if (providers.size > 1 || seen || counted.has(r.provider)) s.dupes++;
       counted.add(r.provider);
     }
-    if (providers.size === 1 && !seen) of(g[0].provider).unique++;
+    if (providers.size === 1 && !seen) of(itemAt(g, 0).provider).unique++;
     if (g.length > 1) { dupes += g.length - 1; drops.dupe = (drops.dupe ?? 0) + g.length - 1; }
-    const strict = [...g].sort((a, b) => RANK[b.c.mode!] - RANK[a.c.mode!])[0];
-    if (!modes[strict.c.mode!]) { drops.mode = (drops.mode ?? 0) + 1; continue; }
+    const strict = itemAt([...g].sort((a, b) => rankOf(b.c) - rankOf(a.c)), 0);
+    if (!strict.c.mode || !modes[strict.c.mode]) { drops.mode = (drops.mode ?? 0) + 1; continue; }
     for (const p of providers) of(p).kept++;
     // One source per provider: its own best link. Each keeps its credit, link, rule and expiry.
     const sources = [...providers].sort().map((p) => {
-      const r = g.filter((x) => x.provider === p).sort((a, b) => (linkRank(b.item.url) - linkRank(a.item.url)) || String(a.item.url).localeCompare(String(b.item.url)))[0];
+      const r = itemAt(g.filter((x) => x.provider === p).sort((a, b) => (linkRank(b.item.url) - linkRank(a.item.url)) || String(a.item.url).localeCompare(String(b.item.url))), 0);
       return { source: r.item.source, sourceName: r.item.sourceName, sourceLabel: r.item.sourceLabel, url: r.item.url, expiresAt: r.item.expiresAt, platform: r.item.platform, mode: r.c.mode, modeNote: r.c.why ?? r.c.missing ?? null };
     });
     const first = withSources({}, sources);
-    const base = g.find((r) => r.item.url === first.url && r.item.source === first.source) ?? g[0];
+    const base = g.find((r) => r.item.url === first.url && r.item.source === first.source) ?? itemAt(g, 0);
     const item = withSources({ ...base.item, mode: strict.c.mode, modeNote: strict.c.why ?? strict.c.missing ?? null }, sources);
     items.push({ item, keys: [...new Set(g.flatMap((r) => r.keys))], seen, sim: similarKey(item.companyName, item.title) });
   }
   // Same employer and title, different openings: kept apart, flagged for a look.
   const sims = new Map<string, number>();
   for (const x of items) sims.set(x.sim, (sims.get(x.sim) ?? 0) + 1);
-  for (const x of items) if (sims.get(x.sim)! > 1) x.item.similar = sims.get(x.sim)! - 1;
+  for (const x of items) { const n = sims.get(x.sim) ?? 0; if (n > 1) x.item.similar = n - 1; }
   return { items, drops, dupes, per };
 }
 

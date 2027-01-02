@@ -19,7 +19,7 @@ const SAME: Record<string, string> = Object.assign(Object.create(null), Object.f
   ['k8s', 'kubernetes'], ['aws', 'amazon web services'], ['gcp', 'google cloud', 'google cloud platform'], ['ml', 'machine learning'], ['ai', 'artificial intelligence'], ['llm', 'large language model'],
   ['ui', 'user interface'], ['ux', 'user experience'], ['qa', 'quality assurance'], ['seo', 'search engine optimization'], ['cicd', 'continuous integration and continuous delivery'], ['rails', 'ruby on rails'],
   ['sklearn', 'scikit-learn'], ['excel', 'microsoft excel', 'ms excel'], ['word', 'microsoft word', 'ms word'], ['powerpoint', 'microsoft powerpoint', 'ms powerpoint'], ['spark', 'apache spark'], ['kafka', 'apache kafka'], ['airflow', 'apache airflow'],
-] as string[][]).flatMap(([to, ...names]) => names.map((n) => [n.split(/[ -]/).map(one).join(''), one(to)]))));
+] as [string, ...string[]][]).flatMap(([to, ...names]) => names.map((n) => [n.split(/[ -]/).map(one).join(''), one(to)]))));
 /** What a name is compared by: its words joined, one of them for several, without the .js or the version at its end. */
 function keyOf(words: string[]): string {
   const all = words.map(one).join(''), bare = all.replace(/(?<=\p{L}.*[^\d]{2,})\d+$/u, '').replace(/(?<=..)js$/, '');
@@ -58,13 +58,18 @@ export function mentions(source: string): (name: string) => boolean {
     const key = keyOf(mine), starts = new Set([key, ...Object.entries(SAME).flatMap(([from, to]) => (to === key ? [from] : []))].map((k) => k[0])), plainWord = EVERYDAY.has(key) || SHORT(key);
     // Any of the SQL databases is SQL.
     if (key === 'sql' && W.some((w) => /sql|^postgres$/.test(w.s) && w.s !== 'nosql')) return true;
-    for (let i = 0; i < W.length; i++) if (starts.has(W[i].s[0])) for (let j = i, n = 0; j < W.length && j < i + mine.length + 4 && (n += W[j].s.length) <= Math.max(key.length, 24) + 16; j++) {
-      // A name can be broken over two lines, but runs over no comma, bullet, blank line or end of a sentence.
-      if (j > i && /[.!?;,|•]\s|\n\s*(?:\n|\S)/.test(text.slice(W[j - 1].to, W[j].from))) break;
-      const here = W.slice(i, j + 1).map((w) => w.s);
-      if (keyOf(here) !== key) continue;
-      // "Node.js" and "golang" can be nothing else; the bare word can.
-      if (!plainWord || here.length > 1 || one(here[0]) !== key || meant(text, W[i].from, W[j].to, key)) return true;
+    for (let i = 0; i < W.length; i++) {
+      const a = W[i];
+      if (a && starts.has(a.s[0])) for (let j = i, n = 0, b: Word | undefined = a, was = a; b && j < i + mine.length + 4; was = b, b = W[++j]) {
+        n += b.s.length;
+        if (n > Math.max(key.length, 24) + 16) break;
+        // A name can be broken over two lines, but runs over no comma, bullet, blank line or end of a sentence.
+        if (j > i && /[.!?;,|•]\s|\n\s*(?:\n|\S)/.test(text.slice(was.to, b.from))) break;
+        const here = W.slice(i, j + 1).map((w) => w.s);
+        if (keyOf(here) !== key) continue;
+        // "Node.js" and "golang" can be nothing else; the bare word can.
+        if (!plainWord || here.length > 1 || one(a.s) !== key || meant(text, a.from, b.to, key)) return true;
+      }
     }
     return false;
   }
@@ -101,7 +106,7 @@ export function unnamed(text: string, has: (name: string) => boolean, { headline
     const shaped = (w: string) => !ALWAYS.test(w) && !/^\P{L}*$/u.test(w) && (/\p{L}.*\p{Lu}|^\p{Lu}[+#]|^\.\p{Lu}/u.test(w) || (!first && !nouns && /^\p{Lu}/u.test(w) && (w.length > 1 || /^[CR]$/.test(w))));
     const claims = (w: string) => HOLDS.test(w) || (headline ? /\p{L}/u.test(w) && !FILLER.has(w.toLowerCase()) : shaped(w));
     const pieces = claims(t) && !has(t) ? t.split(/[/–-]/).filter((w) => claims(w) && !has(w)) : [];
-    if (pieces.length) run.push(pieces.length === 1 ? pieces[0] : t); else flush();
+    if (pieces.length) run.push((pieces.length === 1 && pieces[0]) || t); else flush();
     if (/[,;.!?|]$/.test(raw)) flush();
   }
   flush();

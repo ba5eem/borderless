@@ -9,10 +9,15 @@
 // ever put in a link.
 
 import { h, num } from './dom.ts';
+import { confirmAction, promptInput } from './ask.ts';
 import { EFFORT_FILTERS } from './effort.ts';
 import * as store from './store.ts';
 import type { AppState, Company, Filters, IsoTime } from './types.ts';
 import type { Layout } from './layout.ts';
+
+declare module './store.ts' {
+  interface KvSchema { savedSearches: Record<string, SavedSearch>; }
+}
 
 type FilterKey = keyof Filters;
 /** A named search. `filters` holds what differed from the defaults, and may come from an older version. */
@@ -32,6 +37,8 @@ export type Searches = ReturnType<typeof createSearches>;
 
 export const SEARCH_KEYS: FilterKey[] = ['q', 'fStatus', 'fCat', 'fTech', 'fSize', 'fRemote', 'fAts', 'fWatch', 'fHiring', 'fListed', 'fAbroad', 'fStartup', 'fDiff', 'fDegree', 'fYears', 'fLetter', 'fTest', 'fTime', 'fMatch', 'fPlace', 'fAge', 'fDirect', 'sort'];
 const KEY = 'savedSearches';
+// The filters in use are each tab's own: what you narrow down in one must not change the list in another, so nothing listens
+// for this key. It only says what the next page to open starts with.
 const CURRENT = 'borderless.search';
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const NAMES: Record<string, string> = { q: 'Search', fStatus: 'Worldwide status', fCat: 'Role type', fTech: 'Stack', fSize: 'Company size', fRemote: 'Remote model', fAts: 'Job system', fWatch: 'Watchlist', fWarn: 'ATS warning', fHiring: 'Hiring now', fListed: 'Roles for me', fAbroad: 'US citizens abroad', fStartup: 'Startups', ...Object.fromEntries(EFFORT_FILTERS.map(([k, name]) => [k, name])), fDirect: 'Applies direct', sort: 'Sort' };
@@ -184,13 +191,15 @@ export function createSearches(ctx: SearchesContext) {
   /** Every filter and the sort back to the defaults, and no saved search in use. */
   function clearAll() { active = null; ctx.set({ ...FILTERS, lim: 60 }); }
 
-  function saveNew(name: string, layoutName?: string) {
+  async function saveNew(name: string, layoutName?: string) {
     name = name.trim().slice(0, 80);
     if (!name) { note = 'Give the search a name first.'; return draw(); }
-    const same = list().find((s) => s.name.toLowerCase() === name.toLowerCase());
-    const now = new Date().toISOString();
+    const known = () => list().find((s) => s.name.toLowerCase() === name.toLowerCase());
+    const had = known();
+    if (had && !await confirmAction(`Replace the saved search “${had.name}”?`, { detail: 'It will keep the filters in use now.', yes: 'Replace' })) return;
+    // Looked up again: another tab may have saved or deleted one while this was asked.
+    const same = known(), now = new Date().toISOString();
     const id = same?.id ?? `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-    if (same && !confirm(`Replace the saved search “${same.name}” with the filters in use now?`)) return;
     saved[id] = { id, name, filters: pickFilters(S, FILTERS), layout: layoutName || null, createdAt: same?.createdAt ?? now, updatedAt: now };
     active = id; note = `Saved “${name}”.`;
     persist(id); syncMenu(); draw();
@@ -202,20 +211,22 @@ export function createSearches(ctx: SearchesContext) {
     active = id; note = `“${s.name}” now uses the filters in use.`;
     persist(id); syncMenu(); draw();
   }
-  function rename(id: string) {
-    const s = saved[id];
-    const name = s && prompt('Name of this search', s.name)?.trim().slice(0, 80);
-    if (!name) return;
+  async function rename(id: string) {
+    const name = saved[id] && (await promptInput('Name of this search', { value: saved[id].name, yes: 'Rename', required: true }))?.trim().slice(0, 80), s = saved[id];
+    if (!name || !s) return; // or deleted in another tab meanwhile
     saved[id] = { ...s, name, updatedAt: new Date().toISOString() };
     persist(id); syncMenu(); draw();
   }
   function setLayout(id: string, v: string) {
-    saved[id] = { ...saved[id], layout: v || null, updatedAt: new Date().toISOString() };
+    const s = saved[id];
+    if (!s) return; // deleted in another tab since this was drawn
+    saved[id] = { ...s, layout: v || null, updatedAt: new Date().toISOString() };
     persist(id); draw();
   }
-  function removeSearch(id: string) {
+  async function removeSearch(id: string) {
+    if (!saved[id] || !await confirmAction(`Delete the saved search “${saved[id].name}”?`, { detail: 'The filters in use stay as they are.', yes: 'Delete', danger: true })) return;
     const s = saved[id];
-    if (!s || !confirm(`Delete the saved search “${s.name}”? The filters in use stay as they are.`)) return;
+    if (!s) return; // another tab did it meanwhile
     delete saved[id];
     if (active === id) active = null;
     note = `Deleted “${s.name}”.`;

@@ -7,13 +7,13 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { readSeed, readJobBoards, readVerifications } from '../src/catalog.ts';
+import { itemAt } from '../src/sure.ts';
 import { parseLog, spentIn, config as shared } from '../loop/log.ts';
 import { readSwitch } from '../loop/switch.ts';
 import { investigation, live, proof } from './evidence.ts';
 import { investigate, config, SYSTEM, TOOLS, MODEL } from './agent.ts';
 import type { AskOptions } from '../loop/agent.ts';
 import type { EvalRow, NewRow, RunRow } from '../loop/log.ts';
-import type { Mode } from '../loop/switch.ts';
 import type { Verdict } from './agent.ts';
 import type { Page, Postings, Source } from './evidence.ts';
 import type { Pulse } from '../../web/types.ts';
@@ -54,8 +54,11 @@ export function need(c: SeedCompany): number | null {
 export function queue(companies: SeedCompany[], { log = [], done = {}, open = new Map(), now = Date.now() }: { log?: RunRow[]; done?: Record<string, { on: string }>; open?: Map<string, number>; now?: number } = {}): SeedCompany[] {
   const last = new Map(log.filter((r) => r.kind === 'verify' && r.result !== 'stopped').map((r) => [r.company, Date.parse(r.at)]));
   const age = (d: number) => (now - d) / DAY;
-  return companies.filter((c) => c.website && need(c) !== null && !(last.has(c.id) && age(last.get(c.id)!) < config.restDays) && !(Object.hasOwn(done, c.id) && age(Date.parse(done[c.id].on)) < config.restDays))
-    .sort((a, b) => need(a)! - need(b)! || (open.get(b.id) ?? 0) - (open.get(a.id) ?? 0) || a.id.localeCompare(b.id));
+  const rested = (at: number | undefined) => at === undefined || !(age(at) < config.restDays);
+  return companies.flatMap((c) => {
+    const why = need(c), check = Object.hasOwn(done, c.id) ? done[c.id] : undefined;
+    return c.website && why !== null && rested(last.get(c.id)) && rested(check && Date.parse(check.on)) ? [{ c, why }] : [];
+  }).sort((a, b) => a.why - b.why || (open.get(b.c.id) ?? 0) - (open.get(a.c.id) ?? 0) || a.c.id.localeCompare(b.c.id)).map(({ c }) => c);
 }
 
 const round = (n: number) => Math.round(n * 1e6) / 1e6;
@@ -99,7 +102,7 @@ export const left = (rows: RunRow[], month: string) => Math.min(config.usdPerMon
 
 async function main() {
   const o: Record<string, string | undefined> = { what: process.argv[2] };
-  for (let i = 3; i < process.argv.length; i += 2) o[process.argv[i].replace(/^--/, '')] = process.argv[i + 1];
+  for (let i = 3; i < process.argv.length; i += 2) o[itemAt(process.argv, i).replace(/^--/, '')] = process.argv[i + 1];
   const log = o.log && fs.existsSync(o.log) ? parseLog(fs.readFileSync(o.log, 'utf8')) : [];
   const trigger = String(o.trigger ?? 'manual'), print = fingerprint(), stamp = new Date().toISOString(), rows: RunRow[] = [];
   const save = () => fs.writeFileSync(o.out ?? 'results.json', JSON.stringify(rows, null, 1));
@@ -116,7 +119,7 @@ async function main() {
     for (const f of caseFiles()) {
       if (!room() || !(await allowed())) break;
       add(await runCase(readCase(f), { cap: config.usdPerRun, allowed, trigger, print }));
-      if (rows.at(-1)!.tries!.at(-1) === 'stopped: api_error') break;
+      if (rows.at(-1)?.tries?.at(-1) === 'stopped: api_error') break;
     }
     return console.log(`${rows.filter((r) => r.result === 'pass').length} of ${caseFiles().length} cases passed.`);
   }

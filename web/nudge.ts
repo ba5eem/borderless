@@ -4,7 +4,7 @@
 
 import { LIMITS, decide } from './insights.ts';
 import { h } from './dom.ts';
-import { dayPlus } from './applications.ts';
+import { dayPlus } from './app-lists.ts';
 import type { InsightsStore } from './insights-store.ts';
 import type { Pattern, Signal } from './insights.ts';
 import type { Kid } from './dom.ts';
@@ -61,7 +61,7 @@ export const RULE: Record<Pattern, [before: string, after: string]> = {
 export type Nudge = ReturnType<typeof createNudge>;
 export function createNudge(ctx: NudgeContext) {
   const { insights, tracker } = ctx;
-  let cur: { x: Signal; sig: string; el: HTMLElement } | null = null, onScreen = false, timer: ReturnType<typeof setTimeout> | null = null, run = 0;
+  let cur: { x: Signal; sig: string; el: HTMLElement } | null = null, onScreen = false, timer: ReturnType<typeof setTimeout> | undefined, run = 0;
   const drop = () => { cur = null; onScreen = false; ctx.changed(); };
   const fail = (err: unknown) => console.warn('Suggestions:', err);
 
@@ -70,12 +70,12 @@ export function createNudge(ctx: NudgeContext) {
     /** Takes the suggestion up, and goes there. */
     const go = (fn: () => unknown) => () => { insights.end(x, 'acted').catch(fail); drop(); fn(); };
     const btn = (label: string, fn: () => unknown, on = false) => h('button', { class: `sg sm${on ? ' on' : ''}`, type: 'button', onclick: go(fn) }, label);
-    const r = x.r, no = () => tracker.setDecision(x.key, 'decided');
+    const { r } = x, stand = () => r && ctx.stand(jobOf(r)), work = () => r && ctx.work(jobOf(r)), no = () => tracker.setDecision(x.key, 'decided');
     const saved = Object.values(tracker.data.jobs).filter((j) => j.savedAt && !j.appliedAt).length;
     const acts: Kid[] = x.kind === 'browse' ? [btn('Help me choose', ctx.choose, true), saved ? btn(`My saved roles · ${saved}`, ctx.saved) : null]
-      : x.kind === 'revisit' ? [btn('See where you stand', () => ctx.stand(jobOf(r!)), true), btn('Work on it', () => ctx.work(jobOf(r!))), btn('Not for me', no)]
-        : x.kind === 'edits' ? [btn('Compare with the posting', () => ctx.work(jobOf(r!)), true), btn('See what is left', () => ctx.stand(jobOf(r!)))]
-          : [btn('Continue', () => ctx.work(jobOf(r!)), true), btn('Remind me tomorrow', () => tracker.setFollowUp(x.key, dayPlus(1))), btn('Not for me', no)];
+      : x.kind === 'revisit' ? [btn('See where you stand', stand, true), btn('Work on it', work), btn('Not for me', no)]
+        : x.kind === 'edits' ? [btn('Compare with the posting', work, true), btn('See what is left', stand)]
+          : [btn('Continue', work, true), btn('Remind me tomorrow', () => tracker.setFollowUp(x.key, dayPlus(1))), btn('Not for me', no)];
     const off = () => { insights.turn(false).catch(fail); drop(); };
     const why = h('div', { class: 'ng-why', id: 'ng-why', hidden: true }, h('p', null, W.why),
       h('p', null, 'It only says what was counted. You may be reading, comparing or thinking, and that is part of the work.'),
@@ -102,7 +102,7 @@ export function createNudge(ctx: NudgeContext) {
     cur = { x, sig, el: draw(x) }; onScreen = false;
     ctx.changed();
   }
-  const soon = () => { clearTimeout(timer!); timer = setTimeout(() => look().catch(fail), 700); };
+  const soon = () => { clearTimeout(timer); timer = setTimeout(() => look().catch(fail), 700); };
 
   return {
     /** For the bar: the suggestion, or null. Counted as shown when the bar takes it. */

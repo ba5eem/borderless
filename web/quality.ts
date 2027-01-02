@@ -2,6 +2,8 @@
 // was closed, one band per wave of review. The data is a snapshot taken from GitHub
 // (data/quality.json: [number, opened, closed or null, wave, title]), made by scripts/quality.ts; nothing is fetched from GitHub.
 
+import { itemAt } from './sure.ts';
+
 interface Wave { name: string; by: string; count: number; open: number; bugs: number; security: number; medianHours: number; first: string }
 type Issue = [number: number, opened: string, closed: string | null, wave: number, title: string];
 interface Snapshot { asOf: string; total: number; open: number; medianHours: number; fromApp: number; waves: Wave[]; issues: Issue[] }
@@ -12,7 +14,7 @@ const REPO = 'https://github.com/ba5eem/borderless/issues/';
 
 const svg = <K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number> = {}, text?: string) => {
   const e = document.createElementNS(NS, tag);
-  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v as string);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, String(v));
   if (text !== undefined) e.textContent = text;
   return e;
 };
@@ -20,8 +22,8 @@ const hours = (h: number) => (h < 1 ? `${Math.max(1, Math.round(h * 60))} min` :
 
 function draw(Q: Snapshot) {
   const host = document.getElementById('tl-chart');
-  const tip = document.getElementById('tl-tip')!;
-  if (!host || !Q?.issues?.length) return;
+  const tip = document.getElementById('tl-tip');
+  if (!host || !tip || !Q?.issues?.length) return;
 
   // The days on which some issue was open, each as wide as the next; the others are left out.
   const DAY = 24 * HOUR, end = (it: Issue) => Date.parse(it[2] ?? Q.asOf), dayOf = (t: number) => Math.floor(t / DAY);
@@ -30,17 +32,18 @@ function draw(Q: Snapshot) {
   const x = (t: number) => left + ((days.indexOf(dayOf(t)) + (t % DAY) / DAY) / days.length) * (W - left - right);
 
   const byWave = Q.waves.map((): Issue[] => []);
-  for (const it of Q.issues) byWave[it[3]].push(it);
+  for (const it of Q.issues) byWave[it[3]]?.push(it);
 
   // Bands: one per wave, each lane one issue, in the order they were filed.
   let y = top;
   const bands = byWave.map((list, w) => {
-    const b = { w, y: y + 16, h: list.length * (lane + laneGap) };
+    const b = { w, list, y: y + 16, h: list.length * (lane + laneGap) };
     y = b.y + b.h + bandGap;
     return b;
   });
   const H = y - bandGap + 26;
 
+  const issueOf = new Map<Element, Issue>();
   const root = svg('svg', { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'xMidYMin meet' });
   // Day lines and labels.
   for (const [i, d] of days.entries()) {
@@ -49,21 +52,21 @@ function draw(Q: Snapshot) {
     root.append(svg('text', { class: 'ax', x: gx + 4, y: H - 6 }, new Date(d * DAY).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })));
   }
   bands.forEach((b) => {
-    const wave = Q.waves[b.w];
+    const wave = itemAt(Q.waves, b.w);
     root.append(svg('text', x(Date.parse(wave.first)) > W * .7 ? { class: 'wl', x: W - right, y: b.y - 6, 'text-anchor': 'end' } : { class: 'wl', x: x(Date.parse(wave.first)), y: b.y - 6 }, `${wave.name} (${wave.count})`));
     const g = svg('g', { class: 'w' + b.w });
-    byWave[b.w].forEach((it, i) => {
+    b.list.forEach((it, i) => {
       const o = Date.parse(it[1]), c = end(it);
       const r = svg('rect', { class: it[2] ? 'b' : 'b open', x: x(o), y: b.y + i * (lane + laneGap), width: Math.max(2.5, x(c) - x(o)), height: lane });
-      r.dataset.i = `${b.w}:${i}`;
+      issueOf.set(r, it);
       g.append(r);
     });
     root.append(g);
   });
 
   const show = (rect: SVGElement) => {
-    const [w, i] = rect.dataset.i!.split(':').map(Number);
-    const it = byWave[w][i];
+    const it = issueOf.get(rect);
+    if (!it) return;
     const h = (end(it) - Date.parse(it[1])) / HOUR;
     tip.textContent = '';
     const a = document.createElement('a');

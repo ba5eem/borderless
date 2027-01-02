@@ -5,9 +5,10 @@
 // Works in the desktop page and in the phone layout's shadow root: the click is caught on the
 // way down (capture), so the chart's own click (opening a company, a sort) does not run.
 // Explanations live here, next to nothing else, so they are easy to keep in step with the code
-// they describe (web/app.ts, web/views.ts, web/mobile.ts, web/trends.ts, scanner/src/api.ts).
+// they describe (web/matrix.ts, web/charts.ts, web/company-panel.ts, web/views.ts, web/mobile.ts, web/trends.ts, scanner/src/api.ts).
 
-import { h } from './dom.ts';
+import { h, mountDialog } from './dom.ts';
+import { MODE_UI, modes } from './modes.ts';
 
 export interface HelpEntry { key: string; title: string; body: string[] }
 /** What an event path holds: elements, but also the document, shadow roots and the window. */
@@ -104,23 +105,23 @@ export function helpFor(path: readonly unknown[], view: string | null | undefine
   for (const [key, sel, title, body] of HELP) {
     if ((path as Target[]).some((el) => el?.matches?.(sel))) return { key, title, body };
   }
-  const v = VIEW_HELP[view!];
-  return v ? { key: view!, title: v[0], body: v[1] } : null;
+  const v = view && VIEW_HELP[view];
+  return v ? { key: view, title: v[0], body: v[1] } : null;
 }
 
 /**
  * ctx: { view() → current view key, roots: [document, shadowRoot…] }.
- * Returns { button, toggle(), on() }.
+ * Returns { toggle(), open() (the same, for ondemand.ts), on() }. Its buttons are where the layouts put them: each has the class helpmode-btn.
  */
 export function createHelpMode(ctx: HelpModeContext = {}) {
-  let active = false, lit: Element | null = null;
+  let active = false, lit: Element | null = null, out: (() => void) | null = null;
   const dialog = h('dialog', { class: 'settings helpmode-dlg', 'aria-label': 'How this is worked out' });
   const banner = h('div', { class: 'helpmode-banner', role: 'status', hidden: true },
     h('span', null, 'Tap or click any chart to see how it is worked out.'),
-    ctx.guide ? h('button', { class: 'lk sm', type: 'button', onclick: () => { toggle(false); ctx.guide!(); } }, 'How to use Borderless') : null,
+    ctx.guide ? h('button', { class: 'lk sm', type: 'button', onclick: () => { toggle(false); ctx.guide?.(); } }, 'How to use Borderless') : null,
     h('button', { class: 'sg sm', type: 'button', onclick: () => toggle(false) }, 'Done'));
-  const button = h('button', { class: 'sg sm helpmode-btn', type: 'button', 'aria-pressed': 'false', title: 'How is this worked out? Click, then click any chart', 'aria-label': 'Explain a chart', onclick: () => toggle() }, '?');
-  document.body.append(banner, dialog);
+  document.body.append(banner);
+  mountDialog(dialog);
 
   const roots = () => [document, ...(ctx.roots?.() ?? [])];
   const light = (el: Element | null) => { lit?.classList.remove('helpmode-lit'); lit = el; el?.classList.add('helpmode-lit'); };
@@ -129,10 +130,12 @@ export function createHelpMode(ctx: HelpModeContext = {}) {
     return null;
   };
 
-  function onMove(e: Event) { light(targetOf(e.composedPath())); }
+  /** Another mode's own bar or card, and Baby mode's box: what is pressed there is meant for it (#545). */
+  const others = (path: EventTarget[]) => (path as Target[]).some((x) => x?.matches?.(MODE_UI));
+  function onMove(e: Event) { const path = e.composedPath(); light(others(path) ? null : targetOf(path)); }
   function onClick(e: Event) {
     const path = e.composedPath();
-    if (path.includes(banner) || path.includes(button) || path.includes(dialog) || (path as Target[]).some((x) => x?.classList?.contains?.('helpmode-btn'))) return;
+    if (path.includes(banner) || path.includes(dialog) || (path as Target[]).some((x) => x?.classList?.contains?.('helpmode-btn')) || others(path)) return;
     e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
     const found = helpFor(path, ctx.view?.());
     show(found ?? { title: 'Nothing to explain here', body: ['Point at a chart, the matrix or a section of a company’s profile.'] });
@@ -147,7 +150,9 @@ export function createHelpMode(ctx: HelpModeContext = {}) {
   }
 
   function toggle(on = !active) {
+    if (on === active) return;
     active = on;
+    if (on) out = modes.enter('help', () => toggle(false)); else { out?.(); out = null; }
     document.documentElement.classList.toggle('helpmode', on);
     for (const r of roots()) ((r as ShadowRoot).host ?? (r as Document).documentElement)?.classList?.toggle('helpmode', on);
     document.querySelectorAll('.helpmode-btn').forEach((b) => b.setAttribute('aria-pressed', String(on)));
@@ -160,5 +165,5 @@ export function createHelpMode(ctx: HelpModeContext = {}) {
     if (!on) light(null);
   }
 
-  return { button, toggle, on: () => active, dialog };
+  return { toggle, open: () => toggle(), on: () => active, dialog };
 }

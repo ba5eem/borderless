@@ -2,8 +2,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_PROFILE, passesCodeFilter, eligibility, worthScoring, locationExcerpt, fitExcerpt, profileHash, textLabel, reachKind } from '../../web/filters.ts';
-import { cost, estimate, HAIKU, SONNET } from '../../web/claude.ts';
+import { cost, estimate, HAIKU, SONNET } from '../../web/llm/price.ts';
 import type { LabelScope, PlacedJob, SomeProfile } from '../../web/types.ts';
+import { limit, wrong } from './make.ts';
 
 const P = { ...DEFAULT_PROFILE, include: ['engineer', 'developer'], exclude: ['intern'], livesIn: 'Philippines' };
 
@@ -93,8 +94,8 @@ test('no country set rules nothing out by place; a country brings its regions (#
   assert.deepEqual(DEFAULT_PROFILE.regions, []);
   assert.equal(eligibility(L('regional', ['EMEA']), DEFAULT_PROFILE), 'maybe');
   assert.equal(eligibility(L('single_country', ['Germany']), DEFAULT_PROFILE), 'maybe');
-  assert.equal(limitFits({ scope: 'country', where: 'United States' } as any, DEFAULT_PROFILE), 'maybe');
-  assert.equal(limitFits({ scope: 'country', where: 'United States' } as any, null), 'maybe');
+  assert.equal(limitFits(limit('United States'), DEFAULT_PROFILE), 'maybe');
+  assert.equal(limitFits(limit('United States'), null), 'maybe');
   assert.equal(worthScoring(L('regional', ['EMEA']), DEFAULT_PROFILE), true);
   // Germany covers Europe, the Philippines covers APAC.
   const de = { ...DEFAULT_PROFILE, livesIn: 'Germany' }, ph = { ...DEFAULT_PROFILE, livesIn: 'Philippines' };
@@ -102,16 +103,16 @@ test('no country set rules nothing out by place; a country brings its regions (#
   assert.equal(eligibility(L('regional', ['Europe']), de), 'yes');
   assert.equal(eligibility(L('regional', ['EMEA']), de), 'yes');
   assert.equal(eligibility(L('regional', ['APAC']), de), 'no');
-  assert.equal(limitFits({ scope: 'region', where: 'Europe' } as any, de), 'yes');
+  assert.equal(limitFits(limit('Europe', 'region'), de), 'yes');
   assert.equal(eligibility(L('regional', ['APAC']), ph), 'yes');
   assert.equal(eligibility(L('regional', ['Europe']), ph), 'no');
-  assert.equal(limitFits({ scope: 'country', where: 'United States' } as any, ph), 'no');
+  assert.equal(limitFits(limit('United States'), ph), 'no');
   // Whole words only: India is not in Indiana (#373).
   const india = { ...DEFAULT_PROFILE, livesIn: 'India' };
-  assert.equal(limitFits({ scope: 'country', where: 'Indiana, United States' } as any, india), 'no');
-  assert.equal(limitFits({ scope: 'country', where: 'India or Nepal' } as any, india), 'yes');
+  assert.equal(limitFits(limit('Indiana, United States'), india), 'no');
+  assert.equal(limitFits(limit('India or Nepal'), india), 'yes');
   // A US citizen abroad: US-only roles are a maybe, not a yes.
-  assert.equal(limitFits({ scope: 'country', where: 'United States' } as any, { ...ph, where: { us: true } }), 'maybe');
+  assert.equal(limitFits(limit('United States'), { ...ph, where: { us: true } }), 'maybe');
   assert.equal(eligibility(L('single_country', ['United States']), { ...ph, where: { us: true } }), 'maybe');
   // A broad word in your regions never opens a listing limited somewhere else.
   assert.equal(eligibility(L('regional', ['Americas (global team)']), { ...ph, regions: ['global', 'worldwide'] }), 'no');
@@ -159,8 +160,8 @@ test('Where filter: worldwide only by default; US-only, your country and unstate
   // With no country set, a Philippines-only role is just another country.
   assert.equal(k({ location: 'Remote, Philippines' }, DEFAULT_PROFILE), 'elsewhere');
   // Old profiles: the "US work rights" box no longer forces US-only roles in.
-  const up = upgradeProfile({ livesIn: 'Philippines', usAuthorized: true } as any);
-  assert.equal((up as any).usAuthorized, undefined);
+  const up = upgradeProfile(wrong({ livesIn: 'Philippines', usAuthorized: true }));
+  assert.equal('usAuthorized' in up, false);
   assert.deepEqual(up.where, { mode: 'worldwide', us: false, home: false, unstated: false });
   assert.equal(upgradeProfile({ where: { us: true } }).where.mode, 'worldwide');
 });
@@ -194,4 +195,15 @@ test('the Where button names a country once (#385)', async () => {
   assert.equal(homeName({ citizenship: 'US', livesIn: 'Philippines' }), 'US & Philippines');
   assert.equal(homeName({ livesIn: 'Bali, Indonesia' }), 'Bali, Indonesia');
   assert.equal(homeName({}), null);
+});
+
+test('your places are worked out once for a profile, not for every role; another profile is judged by its own (#537)', () => {
+  let asked = 0;
+  const p = { ...DEFAULT_PROFILE, get citizenship() { asked++; return 'France'; } };
+  const jobs = Array.from({ length: 200 }, (_, i) => ({ location: i % 2 ? 'Remote - France' : 'Remote - Japan', workplace: 'remote' as const }));
+  const first = jobs.slice(0, 2).map((j) => reachKind(j, p)), once = asked;
+  assert.deepEqual(first, ['elsewhere', 'home']);
+  for (const j of jobs) { reachKind(j, p); eligibility(textLabel(j), p, j); }
+  assert.equal(asked, once);
+  assert.equal(reachKind(jobs[0], { ...DEFAULT_PROFILE, citizenship: 'Japan' }), 'home');
 });

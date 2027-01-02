@@ -5,12 +5,13 @@
 import { confirmedText, CONFIRMED } from './career.ts';
 import { noDenials } from './customize.ts';
 import { h, usd, fmtDay } from './dom.ts';
-import { jobKey, localDay } from './tracker.ts';
+import { hold } from './modes.ts';
+import { jobKey } from './tracker.ts';
 import { letterDocx, letterText, DOCX } from './resume-file.ts';
 import { paperBox } from './paper.ts';
 import { skillsIn, SKILL_BY_KEY } from './skillwords.ts';
 import { aiName, sentTo } from './llm/providers.ts';
-import { toast } from './issue.ts';
+import { toast } from './toast.ts';
 import type { CareerStore } from './career.ts';
 import type { CoverAsk, NamedText, PaidError } from './claude.ts';
 import type { Documents } from './documents.ts';
@@ -33,7 +34,7 @@ export function letterOf(x: Partial<LetterParts>, { company = '', notes = '', to
 /** What a letter says that nothing you gave it does: numbers, and skills by name. Pure. */
 export function notInSources(l: LetterParts, sources: string[], posting: string): string[] {
   const own = sources.join('\n'), text = l.body.join('\n'), nums = new Set([...numbers(own), ...numbers(posting)]), have = new Set(skillsIn('', own).map(([k]) => k));
-  return [...[...new Set(numbers(text))].filter((n) => !nums.has(n)).map((n) => `the number ${n}`), ...skillsIn('', text).filter(([k]) => !have.has(k)).map(([k]) => `the skill ${SKILL_BY_KEY.get(k)!.label}`)];
+  return [...[...new Set(numbers(text))].filter((n) => !nums.has(n)).map((n) => `the number ${n}`), ...skillsIn('', text).filter(([k]) => !have.has(k)).map(([k]) => `the skill ${SKILL_BY_KEY.get(k)?.label ?? k}`)];
 }
 /** A letter to fill in yourself: your name and details from your résumé, the rest as short hints. Pure. */
 export function blankLetter(resume: Pick<Doc, 'text' | 'resume'> | null, job: Pick<Job, 'title' | 'companyName'>, today = day()): LetterParts {
@@ -138,13 +139,14 @@ export function createCover(ctx: CoverContext) {
   async function write(S: Work) {
     const key = ctx.getKey();
     if (!key || S.state === 'running') return;
-    const ask = askOf(S);
-    Object.assign(S, { state: 'running', error: '', ctl: new AbortController() });
+    const ask = askOf(S), ctl = new AbortController();
+    Object.assign(S, { state: 'running', error: '', ctl });
+    const release = hold();
     render(S);
     const ai = await import('./claude.ts').catch(() => null);
     try {
       if (!ai) throw new Error('This part could not be loaded. Check your connection and try again.');
-      const r = await ai.writeCoverLetter(await ai.makeClient(key), ask, { signal: S.ctl!.signal });
+      const r = await ai.writeCoverLetter(await ai.makeClient(key), ask, { signal: ctl.signal });
       ctx.addSpend(r.usd); S.paid = r.usd;
       const letter = letterOf(r.letter, { company: S.job.companyName, notes: S.notes });
       if (!letter.body.length) throw new Error('The answer had no letter in it. Try again.');
@@ -152,13 +154,14 @@ export function createCover(ctx: CoverContext) {
       await keep(S, letter);
       if (shown !== S) toast(h('span', null, `Your cover letter for ${S.job.title} is ready. `, button('Read it', () => open(S.job), 'lk')), { ms: 8000 });
     } catch (err) {
-      if ((err as PaidError | undefined)?.usd) ctx.addSpend((err as PaidError).usd!);
+      const paid = (err as PaidError | undefined)?.usd; if (paid) ctx.addSpend(paid);
       S.state = S.doc ? 'done' : 'ask';
-      if (!S.ctl!.signal.aborted) {
+      if (!ctl.signal.aborted) {
         S.error = String(ai ? (await ai.describeError(err)).text : (err as Error).message).split(key).join('[key]');
         if (shown !== S) toast(`The cover letter for ${S.job.title} could not be made: ${S.error}`, { ms: 8000 });
       }
     }
+    release();
     render(S);
   }
 
@@ -184,9 +187,9 @@ export function createCover(ctx: CoverContext) {
   }
   function body(S: Work): Kid {
     if (S.state === 'loading') return h('p', { class: 'mut', role: 'status' }, 'Loading…');
-    if (S.state === 'running') return h('div', { class: 'cz-run' }, h('span', { class: 'cz-spin', 'aria-hidden': 'true' }), h('div', null, h('p', { role: 'status' }, h('strong', null, `${aiName()} is writing your letter…`)), h('p', { class: 'mut' }, 'You can close this and carry on; a message tells you when it is ready.'), button('Stop', () => S.ctl!.abort())));
+    if (S.state === 'running') return h('div', { class: 'cz-run' }, h('span', { class: 'cz-spin', 'aria-hidden': 'true' }), h('div', null, h('p', { role: 'status' }, h('strong', null, `${aiName()} is writing your letter…`)), h('p', { class: 'mut' }, 'You can close this and carry on; a message tells you when it is ready.'), button('Stop', () => S.ctl?.abort())));
     if (S.state === 'ask') return [h('p', null, 'A letter for this posting, from your résumés and in the way your earlier letters are written. You read it, change what you like by hand, and download it as Word or PDF.'), form(S)];
-    const d = ctx.docs.get(S.doc!.id);
+    const d = S.doc && ctx.docs.get(S.doc.id);
     if (!d?.letter) { S.doc = null; S.state = 'ask'; return form(S); }
     if (S.page?.id !== d.id) S.page = { id: d.id, el: paperBox(d, { docs: ctx.docs, editing: S.blank }) };
     return [

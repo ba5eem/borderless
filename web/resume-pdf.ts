@@ -5,6 +5,7 @@
 // web/fonts/pdf-sans-*.ttf, loaded only then. Signs without a letter in them, like an emoji, are left out.
 
 import { letterLines, lines, linksIn, TIGHT } from './resume-file.ts';
+import { sure } from './sure.ts';
 import type { Line, LineKind, Tight } from './resume-file.ts';
 import type { LetterParts, ResumeParts } from './types.ts';
 
@@ -53,7 +54,8 @@ export const notInPdf = (r: ResumeParts, fonts?: PdfFonts | null) => oddIn(lines
 export async function readFont(file: ArrayBuffer): Promise<PdfFont> {
   const v = new DataView(file), at = new Map<string, number>();
   for (let i = 0, n = v.getUint16(4); i < n; i++) { const o = 12 + i * 16; at.set(String.fromCharCode(v.getUint8(o), v.getUint8(o + 1), v.getUint8(o + 2), v.getUint8(o + 3)), v.getUint32(o + 8)); }
-  const head = at.get('head')!, hhea = at.get('hhea')!, hmtx = at.get('hmtx')!, cmap = at.get('cmap')!, per = v.getUint16(head + 18), k = (n: number) => Math.round(n * 1000 / per);
+  const table = (name: string) => sure(at.get(name), `${name} in the font`);
+  const head = table('head'), hhea = table('hhea'), hmtx = table('hmtx'), cmap = table('cmap'), per = v.getUint16(head + 18), k = (n: number) => Math.round(n * 1000 / per);
   const glyph = new Map<string, number>();
   for (let i = 0, n = v.getUint16(cmap + 2); i < n; i++) {
     const t = cmap + v.getUint32(cmap + 8 + i * 8);
@@ -66,7 +68,7 @@ export async function readFont(file: ArrayBuffer): Promise<PdfFont> {
     }
     break;
   }
-  const wides = v.getUint16(hhea + 34), wide = Array.from({ length: v.getUint16(at.get('maxp')! + 4) }, (_, g) => k(v.getUint16(hmtx + Math.min(g, wides - 1) * 4)));
+  const wides = v.getUint16(hhea + 34), wide = Array.from({ length: v.getUint16(table('maxp') + 4) }, (_, g) => k(v.getUint16(hmtx + Math.min(g, wides - 1) * 4)));
   const packed = new Uint8Array(await new Response(new Blob([file]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer());
   return { glyph, wide, box: [36, 38, 40, 42].map((o) => k(v.getInt16(head + o))), up: k(v.getInt16(hhea + 4)), down: k(v.getInt16(hhea + 6)), packed, size: file.byteLength };
 }
@@ -76,8 +78,8 @@ const loadFonts = () => (loading ??= Promise.all([load(new URL('./fonts/pdf-sans
 
 /** A résumé or a letter as a PDF file, in bytes, with the fonts it needs. */
 export async function pdfOf(d: { resume?: ResumeParts; letter?: LetterParts; tight?: Tight }, fonts = loadFonts) {
-  const all = d.letter ? letterLines(d.letter) : lines(d.resume!);
-  return write(all, (d.letter ?? d.resume!).name, d.letter ? 'Cover letter' : 'Resume', oddIn(all).length ? await fonts() : null, d.tight).file;
+  const made = d.letter ?? sure(d.resume, 'the résumé or letter to write'), all = d.letter ? letterLines(d.letter) : lines(made as ResumeParts);
+  return write(all, made.name, d.letter ? 'Cover letter' : 'Resume', oddIn(all).length ? await fonts() : null, d.tight).file;
 }
 /**
  * How close together a résumé has to be set to take at most `max` pages, and how many it then takes: more than
@@ -91,11 +93,11 @@ export async function fitPages(r: ResumeParts, max: number, fonts = loadFonts): 
 }
 
 // How wide each character from 32 to 255 is, in thousandths of the size (Adobe's own figures).
-const WIDE = {
-  F1: '278 278 355 556 556 889 667 191 333 333 389 584 278 333 278 278 556 556 556 556 556 556 556 556 556 556 278 278 584 584 584 556 1015 667 667 722 722 667 611 778 722 278 500 667 556 833 722 778 667 778 722 667 611 722 667 944 667 667 611 278 278 278 469 556 333 556 556 500 556 556 278 556 556 222 222 500 222 833 556 556 556 556 333 500 278 556 500 722 500 500 500 334 260 334 584 761 556 0 222 556 333 1000 556 556 333 1000 667 333 1000 0 611 0 0 222 222 333 333 350 556 1000 333 1000 500 333 944 0 500 667 278 333 556 556 556 556 260 556 333 737 370 556 584 333 737 333 400 584 333 333 333 556 537 278 333 333 365 556 834 834 834 611 667 667 667 667 667 667 1000 722 667 667 667 667 278 278 278 278 722 722 778 778 778 778 778 584 778 722 722 722 722 667 667 611 556 556 556 556 556 556 889 500 556 556 556 556 278 278 278 278 556 556 556 556 556 556 556 584 611 556 556 556 556 500 556 500',
-  F2: '278 333 474 556 556 889 722 238 333 333 389 584 278 333 278 278 556 556 556 556 556 556 556 556 556 556 333 333 584 584 584 611 975 722 722 722 722 667 611 778 722 278 556 722 611 833 722 778 667 778 722 667 611 722 667 944 667 667 611 333 278 333 584 556 333 556 611 556 611 556 333 611 611 278 278 556 278 889 611 611 611 611 389 556 333 611 556 778 556 556 500 389 280 389 584 761 556 0 278 556 500 1000 556 556 333 1000 667 333 1000 0 611 0 0 278 278 500 500 350 556 1000 333 1000 556 333 944 0 500 667 278 333 556 556 556 556 280 556 333 737 370 556 584 333 737 333 400 584 333 333 333 611 556 278 333 333 365 556 834 834 834 611 722 722 722 722 722 722 1000 722 667 667 667 667 278 278 278 278 722 722 778 778 778 778 778 584 778 722 722 722 722 667 667 611 556 556 556 556 556 556 889 556 556 556 556 556 278 278 278 278 611 611 611 611 611 611 611 584 611 611 611 611 611 556 611 556',
-} as unknown as Record<'F1' | 'F2', number[]>; // numbers from the next line on
-for (const f of Object.keys(WIDE) as ('F1' | 'F2')[]) WIDE[f] = (WIDE[f] as unknown as string).split(' ').map(Number);
+const widths = (s: string) => s.split(' ').map(Number);
+const WIDE: Record<'F1' | 'F2', number[]> = {
+  F1: widths('278 278 355 556 556 889 667 191 333 333 389 584 278 333 278 278 556 556 556 556 556 556 556 556 556 556 278 278 584 584 584 556 1015 667 667 722 722 667 611 778 722 278 500 667 556 833 722 778 667 778 722 667 611 722 667 944 667 667 611 278 278 278 469 556 333 556 556 500 556 556 278 556 556 222 222 500 222 833 556 556 556 556 333 500 278 556 500 722 500 500 500 334 260 334 584 761 556 0 222 556 333 1000 556 556 333 1000 667 333 1000 0 611 0 0 222 222 333 333 350 556 1000 333 1000 500 333 944 0 500 667 278 333 556 556 556 556 260 556 333 737 370 556 584 333 737 333 400 584 333 333 333 556 537 278 333 333 365 556 834 834 834 611 667 667 667 667 667 667 1000 722 667 667 667 667 278 278 278 278 722 722 778 778 778 778 778 584 778 722 722 722 722 667 667 611 556 556 556 556 556 556 889 500 556 556 556 556 278 278 278 278 556 556 556 556 556 556 556 584 611 556 556 556 556 500 556 500'),
+  F2: widths('278 333 474 556 556 889 722 238 333 333 389 584 278 333 278 278 556 556 556 556 556 556 556 556 556 556 333 333 584 584 584 611 975 722 722 722 722 667 611 778 722 278 556 722 611 833 722 778 667 778 722 667 611 722 667 944 667 667 611 333 278 333 584 556 333 556 611 556 611 556 333 611 611 278 278 556 278 889 611 611 611 611 389 556 333 611 556 778 556 556 500 389 280 389 584 761 556 0 278 556 500 1000 556 556 333 1000 667 333 1000 0 611 0 0 278 278 500 500 350 556 1000 333 1000 556 333 944 0 500 667 278 333 556 556 556 556 280 556 333 737 370 556 584 333 737 333 400 584 333 333 333 611 556 278 333 333 365 556 834 834 834 611 722 722 722 722 722 722 1000 722 667 667 667 667 278 278 278 278 722 722 778 778 778 778 778 584 778 722 722 722 722 667 667 611 556 556 556 556 556 556 889 556 556 556 556 556 278 278 278 278 611 611 611 611 611 611 611 584 611 611 611 611 611 556 611 556'),
+};
 const PAGE = { w: 612, h: 792, x: 50, y: 45 }; // US Letter, the margins of the Word file
 //            font, size, space before, space after, grey, room it needs below it to stay on this page
 const LOOK: Record<LineKind, [font: string, size: number, before: number, after: number, grey: number, below?: number]> = {
@@ -103,21 +105,22 @@ const LOOK: Record<LineKind, [font: string, size: number, before: number, after:
   role: ['bold', 10.5, 7, 1, 0, 42], meta: ['F1', 10, 0, 2, 0.27, 28], p: ['F1', 10.5, 0, 2, 0], para: ['F1', 11, 9, 2, 0], skill: ['F1', 10.5, 0, 2, 0], li: ['F1', 10.5, 0, 2, 0],
 };
 const n2 = (n: number) => String(Math.round(n * 100) / 100);
-const str = (s: string) => `(${[...s].map((c) => { const b = CODE.get(c)!; return c === '(' || c === ')' || c === '\\' ? `\\${c}` : b > 126 ? `\\${b.toString(8)}` : c; }).join('')})`;
+const codeOf = (c: string) => sure(CODE.get(c), 'a code for this letter');
+const str = (s: string) => `(${[...s].map((c) => { const b = codeOf(c); return c === '(' || c === ')' || c === '\\' ? `\\${c}` : b > 126 ? `\\${b.toString(8)}` : c; }).join('')})`;
 
 /** Words in lines that fit. A word is [text, font]; one wider than the line is cut. */
 function wrap(words: Word[], size: number, room: number, width: (s: string, font: Font, size: number) => number) {
-  const out: Word[][] = [[]];
-  let used = 0;
+  let line: Word[] = [], used = 0;
+  const out = [line], cut = () => { line = []; out.push(line); };
   for (let [t, font, link] of words) {
-    let gap = out.at(-1)!.length ? width(' ', font, size) : 0;
-    if (gap && used + gap + width(t, font, size) > room) { out.push([]); used = gap = 0; }
+    let gap = line.length ? width(' ', font, size) : 0;
+    if (gap && used + gap + width(t, font, size) > room) { cut(); used = gap = 0; }
     while (width(t, font, size) > room) {
       let i = 1; while (width(t.slice(0, i + 1), font, size) <= room) i++;
-      out.at(-1)!.push([t.slice(0, i), font, link && link.from < i ? { ...link, to: Math.min(i, link.to) } : undefined]); out.push([]); t = t.slice(i);
+      line.push([t.slice(0, i), font, link && link.from < i ? { ...link, to: Math.min(i, link.to) } : undefined]); cut(); t = t.slice(i);
       if (link) link = link.to > i ? { ...link, from: Math.max(0, link.from - i), to: link.to - i } : undefined;
     }
-    out.at(-1)!.push([t, font, link]); used += gap + width(t, font, size);
+    line.push([t, font, link]); used += gap + width(t, font, size);
   }
   return out;
 }
@@ -130,22 +133,24 @@ function write(all: Line[], who: string, what: string, fonts: PdfFonts | null, t
   const odd = oddIn(all, fonts);
   if (odd.length) throw new Error(`The PDF has no shapes for these letters: ${odd.slice(0, 8).join(' ')}. It can show Latin, Greek and Cyrillic ones. The Word file has all of them.`);
   const own = { F3: fonts?.regular, F4: fonts?.bold } as Record<Font, PdfFont | undefined>, used = { F3: new Map<number, string>(), F4: new Map<number, string>() };
-  const width = (s: string, font: Font, size: number) => { let n = 0; const o = own[font]; for (const c of s) n += o ? o.wide[o.glyph.get(c)!] : WIDE[font as 'F1' | 'F2'][CODE.get(c)! - 32]; return n * size / 1000; };
-  const show = (s: string, font: Font) => { const o = own[font]; return o ? `<${[...s].map((c) => { const g = o.glyph.get(c)!; used[font as 'F3' | 'F4'].set(g, c); return g.toString(16).padStart(4, '0'); }).join('')}>` : str(s); };
+  const shape = (o: PdfFont, c: string) => sure(o.glyph.get(c), 'a shape for this letter'); // there for every letter that got past the check above
+  const width = (s: string, font: Font, size: number) => { let n = 0; const o = own[font]; for (const c of s) n += sure(o ? o.wide[shape(o, c)] : WIDE[font as 'F1' | 'F2'][codeOf(c) - 32], 'the width of this letter'); return n * size / 1000; };
+  const show = (s: string, font: Font) => { const o = own[font]; return o ? `<${[...s].map((c) => { const g = shape(o, c); used[font as 'F3' | 'F4'].set(g, c); return g.toString(16).padStart(4, '0'); }).join('')}>` : str(s); };
   /** Helvetica where it can, the font in the file where it must. */
   const words = (text: unknown, font: 'F1' | 'F2') => clean(text, fonts).split(' ').filter(Boolean).map((w): Word => {
     const [l] = linksIn(w);
     return [w, [...w].every((c) => CODE.has(c)) ? font : font === 'F2' ? 'F4' : 'F3', l && { href: l.href, from: l.at, to: l.at + l.text.length }];
   });
-  const pages: string[][] = [[]], annots: string[][] = [[]];
-  const next = () => { pages.push([]); annots.push([]); y = page.h - page.y; };
+  const sheet = () => ({ marks: [] as string[], annots: [] as string[] });
+  let here = sheet(); // the page being written
+  const pages = [here], next = () => { here = sheet(); pages.push(here); y = page.h - page.y; };
   let y = page.h - page.y;
   for (const [kind, text, group] of all) {
     const [look, full, full0, full1, grey, below = 0] = LOOK[kind], size = Math.max(9, Math.round(full * T.size * 10) / 10), before = full0 * T.gap, after = full1 * T.gap, font = look === 'bold' ? 'F2' : 'F1';
     const step = size * 1.25, indent = kind === 'li' ? 14 : 0;
     const said = [...(kind === 'skill' && clean(group, fonts) ? words(`${group}:`, 'F2') : []), ...words(text, font)];
     if (!said.length) continue;
-    if (pages.at(-1)!.length) y -= before;
+    if (here.marks.length) y -= before;
     if (y - step - below < page.y) next();
     for (const [i, line] of wrap(said, size, page.w - 2 * page.x - indent, width).entries()) {
       if (y - step < page.y) next();
@@ -153,25 +158,25 @@ function write(all: Line[], who: string, what: string, fonts: PdfFonts | null, t
       // Runs of one font, each with its spaces, so that a reader finds whole phrases.
       const runs: Word[] = [];
       for (const [t, f] of line) { const last = runs.at(-1); if (last?.[1] === f) last[0] += ` ${t}`; else { if (last) last[0] += ' '; runs.push([t, f]); } }
-      if (indent && !i) { if (runs[0][1] === font) runs[0][0] = `• ${runs[0][0]}`; else runs.unshift(['• ', font]); }
+      if (indent && !i) { const head = runs[0]; if (head?.[1] === font) head[0] = `• ${head[0]}`; else runs.unshift(['• ', font]); }
       // An address is underlined and can be pressed (#505); its words stay words.
       let at = page.x + indent;
       for (const [t, f, l] of line) {
         if (l) {
           const from = at + width(t.slice(0, l.from), f, size), to = from + width(t.slice(l.from, l.to), f, size);
-          annots.at(-1)!.push(`<< /Type /Annot /Subtype /Link /Border [0 0 0] /Rect [${n2(from)} ${n2(y)} ${n2(to)} ${n2(y + step)}] /A << /S /URI /URI (${l.href.replace(/[()\\]/g, '\\$&')}) >> >>`);
-          pages.at(-1)!.push(`${grey} G 0.5 w ${n2(from)} ${n2(y + size * 0.25 - 1.3)} m ${n2(to)} ${n2(y + size * 0.25 - 1.3)} l S`);
+          here.annots.push(`<< /Type /Annot /Subtype /Link /Border [0 0 0] /Rect [${n2(from)} ${n2(y)} ${n2(to)} ${n2(y + step)}] /A << /S /URI /URI (${l.href.replace(/[()\\]/g, '\\$&')}) >> >>`);
+          here.marks.push(`${grey} G 0.5 w ${n2(from)} ${n2(y + size * 0.25 - 1.3)} m ${n2(to)} ${n2(y + size * 0.25 - 1.3)} l S`);
         }
         at += width(t, f, size) + width(' ', f, size);
       }
       const x = page.x + indent - (indent && !i ? width('• ', font, size) : 0);
-      pages.at(-1)!.push(`BT ${grey} g 1 0 0 1 ${n2(x)} ${n2(y + size * 0.25)} Tm ${runs.map(([t, f]) => `/${f} ${size} Tf ${show(t, f)} Tj`).join(' ')} ET`);
+      here.marks.push(`BT ${grey} g 1 0 0 1 ${n2(x)} ${n2(y + size * 0.25)} Tm ${runs.map(([t, f]) => `/${f} ${size} Tf ${show(t, f)} Tj`).join(' ')} ET`);
     }
-    if (kind === 'h') pages.at(-1)!.push(`0.6 G 0.75 w ${n2(page.x)} ${n2(y - 2)} m ${n2(page.w - page.x)} ${n2(y - 2)} l S`);
+    if (kind === 'h') here.marks.push(`0.6 G 0.75 w ${n2(page.x)} ${n2(y - 2)} m ${n2(page.w - page.x)} ${n2(y - 2)} l S`);
     y -= after;
   }
   const hex = (s: string) => [...Array(s.length).keys()].map((i) => s.charCodeAt(i).toString(16).padStart(4, '0')).join(''), title = (s: string) => `<feff${hex(s)}>`;
-  const name = clean(who, fonts), kids = pages.map((_, i) => 6 + i * 2), first = 6 + pages.length * 2;
+  const name = clean(who, fonts), kid = (i: number) => 6 + i * 2, first = 6 + pages.length * 2;
   const stream = (dict: string, s: string | Uint8Array): (string | Uint8Array)[] => [`<< ${dict}/Length ${s.length} >>\nstream\n`, s, '\nendstream'];
   // The fonts in the file: which letter each shape is (so that the text can be read and copied), how wide, and the font itself.
   const names: string[] = [], extra: (string | Uint8Array)[][] = [];
@@ -189,9 +194,9 @@ function write(all: Line[], who: string, what: string, fonts: PdfFonts | null, t
   }
   const fontObj = (font: string) => `<< /Type /Font /Subtype /Type1 /BaseFont /${font} /Encoding /WinAnsiEncoding >>`;
   // No date and no program name: the file tells nobody when or how it was made.
-  const objs: (string | Uint8Array)[][] = [['<< /Type /Catalog /Pages 2 0 R /ViewerPreferences << /DisplayDocTitle true >> >>'], [`<< /Type /Pages /Count ${pages.length} /Kids [${kids.map((k) => `${k} 0 R`).join(' ')}] >>`],
+  const objs: (string | Uint8Array)[][] = [['<< /Type /Catalog /Pages 2 0 R /ViewerPreferences << /DisplayDocTitle true >> >>'], [`<< /Type /Pages /Count ${pages.length} /Kids [${pages.map((_, i) => `${kid(i)} 0 R`).join(' ')}] >>`],
     [fontObj('Helvetica')], [fontObj('Helvetica-Bold')], [`<< /Title ${title(name ? `${name} - ${what}` : what)} /Author ${title(name)} >>`],
-    ...pages.flatMap((p, i) => [[`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PAGE.w} ${PAGE.h}] /Resources << /Font << /F1 3 0 R /F2 4 0 R ${names.join(' ')} >> >> ${annots[i].length ? `/Annots [${annots[i].join(' ')}] ` : ''}/Contents ${kids[i] + 1} 0 R >>`], stream('', p.join('\n'))]), ...extra];
+    ...pages.flatMap((p, i) => [[`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PAGE.w} ${PAGE.h}] /Resources << /Font << /F1 3 0 R /F2 4 0 R ${names.join(' ')} >> >> ${p.annots.length ? `/Annots [${p.annots.join(' ')}] ` : ''}/Contents ${kid(i) + 1} 0 R >>`], stream('', p.marks.join('\n'))]), ...extra];
   const enc = new TextEncoder(), out: Uint8Array[] = []; // all ASCII but the fonts, so a character is a byte
   let size = 0;
   const put = (x: string | Uint8Array) => { const b = typeof x === 'string' ? enc.encode(x) : x; out.push(b); size += b.length; };

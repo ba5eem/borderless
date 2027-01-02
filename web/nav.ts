@@ -28,7 +28,7 @@ export const AREAS: [area: Area, label: string, tip: string][] = [
   ['career', 'Career', 'Your career profile: how your résumés and LinkedIn come across, your skills, and what your own search says so far'],
   ['intelligence', 'Intelligence', 'Compare employers, hiring trends and the skills that keep coming up'],
 ];
-export const AREA_VIEWS: Record<Area, string[]> = {
+export const AREA_VIEWS: Record<Area, [first: string, ...rest: string[]]> = {
   discover: ['matrix', 'rank', 'types', 'cards', 'ahead'],
   watchlist: ['watchlist'],
   opportunities: ['opportunities', 'matches'],
@@ -45,7 +45,7 @@ const KEY = 'borderless.nav';
 /** Saved navigation with anything unknown dropped: { pick: { area: view }, charts }. */
 export function cleanPrefs(x: { pick?: Record<string, any> | null; charts?: unknown } | null | undefined): NavPrefs {
   const pick: NavPrefs['pick'] = {};
-  for (const [a, views] of Object.entries(AREA_VIEWS) as [Area, string[]][]) if (views.includes(x?.pick?.[a])) pick[a] = x!.pick![a];
+  for (const [a, views] of Object.entries(AREA_VIEWS) as [Area, string[]][]) { const view = x?.pick?.[a]; if (views.includes(view)) pick[a] = view; }
   return { pick, charts: x?.charts === true };
 }
 /** The view an area opens on: the one you used last there, else its first. */
@@ -56,6 +56,8 @@ export function loadPrefs() {
 export function savePrefs(p: NavPrefs) {
   try { localStorage.setItem(KEY, JSON.stringify(p)); } catch { /* private mode: not remembered */ }
 }
+/** Notes the view last used in an area, and leaves the rest as another tab stored it (#553). */
+export function keepView(area: Area, view: string) { const was = loadPrefs(); savePrefs({ ...was, pick: { ...was.pick, [area]: view } }); }
 
 /**
  * A disclosure that pops over the page (a menu or the extra filters): closes on Escape, on a
@@ -82,12 +84,14 @@ export interface NavContext {
   tools?: (area: Area) => Kid;
   notify: Kid;
   menu: Kid;
+  /** The charts were shown or folded in another tab. */
+  redraw?: () => void;
 }
 export type Nav = ReturnType<typeof createNav>;
 /**
  * The desktop navigation bar. ctx:
  *   view()            the current view key
- *   go(view)          switch to a view (app.ts keeps history, scroll and the company panel)
+ *   go(view)          switch to a view (moves.ts keeps history, scroll and the company panel)
  *   subs              { view: [label, tip] } for the views shown as options inside an area
  *   label(area)       extra text for an area tab (the Watchlist's unread count), or null
  *   tools(area)       elements shown at the right of the bar for an area (Charts, Stats, Focus…)
@@ -112,11 +116,12 @@ export function createNav(ctx: NavContext) {
   let shownArea: Area | null = null;
 
   function sub(v: string) {
-    if (!subBtns.has(v)) {
+    let b = subBtns.get(v);
+    if (!b) {
       const [t, tip] = ctx.subs[v] ?? [v, ''];
-      subBtns.set(v, h('button', { class: 'sg sm', type: 'button', title: tip, 'data-view': v, onclick: () => ctx.go(v) }, t));
+      subBtns.set(v, b = h('button', { class: 'sg sm', type: 'button', title: tip, 'data-view': v, onclick: () => ctx.go(v) }, t));
     }
-    return subBtns.get(v)!;
+    return b;
   }
 
   function render() {
@@ -138,10 +143,13 @@ export function createNav(ctx: NavContext) {
     toolsEl.replaceChildren(...[ctx.tools?.(area)].flat().filter(Boolean) as Node[]);
   }
 
+  // Whether the charts show is one choice for every tab. The view last used in an area is each tab's own, and only the next
+  // page to open starts from it (#553).
+  addEventListener('storage', (e) => { if (e.key !== KEY) return; const { charts } = loadPrefs(); if (charts !== prefs.charts) { prefs.charts = charts; ctx.redraw?.(); } });
   return {
     el, render, prefs, menu,
-    remember(view: string) { prefs.pick[areaOf(view)] = view; savePrefs(prefs); },
-    setCharts(on: boolean) { prefs.charts = !!on; savePrefs(prefs); },
+    remember(view: string) { prefs.pick[areaOf(view)] = view; keepView(areaOf(view), view); },
+    setCharts(on: boolean) { prefs.charts = !!on; savePrefs({ ...loadPrefs(), charts: prefs.charts }); },
   };
 }
 
@@ -161,6 +169,8 @@ export interface Handoff {
   anchor?: string | null;
   focus?: string | null;
   lim?: number;
+  /** Baby mode was on. Who cannot use their hands could not turn it on again. */
+  baby?: 'on' | 'listening';
 }
 export function keepHandoff(state: Handoff) {
   try { sessionStorage.setItem(HANDOFF, JSON.stringify(state)); } catch { /* private mode */ }

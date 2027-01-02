@@ -32,8 +32,7 @@ export const canSeal = (): boolean => !!globalThis.crypto?.subtle;
 /** A random id, also where crypto.randomUUID is missing. */
 export function newId(): string {
   const b = crypto.getRandomValues(new Uint8Array(16));
-  b[6] = b[6] & 15 | 64; b[8] = b[8] & 63 | 128;
-  return [...b].map((x) => x.toString(16).padStart(2, '0')).join('').replace(/^(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-');
+  return [...b].map((x, i) => (i === 6 ? x & 15 | 64 : i === 8 ? x & 63 | 128 : x).toString(16).padStart(2, '0')).join('').replace(/^(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-');
 }
 
 /** 16 hex digits that change when the text does, to notice changes with; nothing secret rests on it. */

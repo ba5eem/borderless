@@ -7,7 +7,9 @@
 // the employer's own key on every one of these systems, and a person's details never reach this server.
 
 import { getJson, getHtml } from '../http.ts';
+import { itemAt } from '../sure.ts';
 import { htmlToText, decodeEntities } from '../text.ts';
+import { TooBusy, turns } from '../turns.ts';
 import type { ApplyForm, Day, FormField, NoForm, PostingForm } from '../../../web/types.ts';
 
 /** A posting as the database has it: where it is, and on which board. */
@@ -37,12 +39,12 @@ export function greenhouseFields(job: GhJob): FormField[] {
   const out: FormField[] = [];
   const add = (q: GhQuestion, group: FormField['group']) => {
     // "Resume/CV" comes as a file and a box to paste into: the file is the one to fill.
-    const fields = (q.fields ?? []).filter((f) => f?.name && TYPES[f.type ?? '']);
-    const f = fields.find((x) => x.type === 'input_file') ?? fields[0];
+    const fields = (q.fields ?? []).flatMap((f) => { const type = TYPES[f?.type ?? '']; return f?.name && type ? [{ name: String(f.name), type, values: f.values }] : []; });
+    const f = fields.find((x) => x.type === 'file') ?? fields[0];
     if (!f) return;
     const options = (f.values ?? []).map((v) => plain(v?.label, 200)).filter(Boolean).slice(0, MAX_OPTIONS);
     const help = plain(q.description, 600);
-    out.push({ name: String(f.name), label: plain(q.label, 400) || String(f.name), type: TYPES[f.type!], required: !!q.required, ...(options.length ? { options } : {}), ...(help ? { help } : {}), group });
+    out.push({ name: f.name, label: plain(q.label, 400) || f.name, type: f.type, required: !!q.required, ...(options.length ? { options } : {}), ...(help ? { help } : {}), group });
   };
   for (const q of [...(job.questions ?? []), ...(job.location_questions ?? [])]) add(q, 'main');
   for (const c of job.compliance ?? []) for (const q of c?.questions ?? []) add({ ...q, required: false }, 'voluntary');
@@ -70,11 +72,13 @@ export function leverFields(html: string): FormField[] {
     const field = block.search(/class="application-field\b/);
     if (field < 0) continue;
     const head = block.slice(0, block.lastIndexOf('<', field)).replace(/<a\b[\s\S]*?<\/a>/gi, ' '), body = block.slice(field);
-    const controls = [...body.matchAll(/<(input|textarea|select)\b[^>]*>/gi)].map((m) => ({ tag: m[1].toLowerCase(), name: attr(m[0], 'name'), type: (attr(m[0], 'type') ?? '').toLowerCase(), value: attr(m[0], 'value'), at: m.index }))
-      .filter((c) => c.name && c.type !== 'hidden');
+    const controls = [...body.matchAll(/<(input|textarea|select)\b[^>]*>/gi)].flatMap((m) => {
+      const name = attr(m[0], 'name'), type = (attr(m[0], 'type') ?? '').toLowerCase();
+      return name && type !== 'hidden' ? [{ tag: itemAt(m, 1).toLowerCase(), name, type, value: attr(m[0], 'value'), at: m.index }] : [];
+    });
     const first = controls[0];
-    if (!first || seen.has(first.name!)) continue;
-    seen.add(first.name!);
+    if (!first || seen.has(first.name)) continue;
+    seen.add(first.name);
     const same = controls.filter((c) => c.name === first.name);
     let type: FormField['type'] = 'text', options: string[] = [];
     if (first.tag === 'textarea') type = 'textarea';
@@ -86,13 +90,14 @@ export function leverFields(html: string): FormField[] {
     else if (first.type === 'radio' || first.type === 'checkbox') { type = first.type === 'radio' ? 'select' : 'multiselect'; options = same.map((c) => plain(c.value, 200)); }
     const label = plain(head.slice(head.indexOf('>') + 1).replace(/<span class="required">[\s\S]*?<\/span>/i, ' '), 400);
     options = options.filter(Boolean).slice(0, MAX_OPTIONS);
-    const voluntary = (eeo >= 0 && pos > eeo) || /^eeo\[/.test(first.name!) || first.name === 'pronouns';
-    out.push({ name: first.name!, label: label || first.name!, type, required: !voluntary && (/class="required"/.test(head) || /\brequired\b/.test(body.slice(first.at, first.at + 400).split('>')[0])), ...(options.length ? { options } : {}), group: voluntary ? 'voluntary' : 'main' });
+    const voluntary = (eeo >= 0 && pos > eeo) || /^eeo\[/.test(first.name) || first.name === 'pronouns';
+    out.push({ name: first.name, label: label || first.name, type, required: !voluntary && (/class="required"/.test(head) || /\brequired\b/.test(itemAt(body.slice(first.at, first.at + 400).split('>'), 0))), ...(options.length ? { options } : {}), group: voluntary ? 'voluntary' : 'main' });
     if (out.length >= MAX_FIELDS) break;
   }
   return out;
 }
 
+const leverApplyUrl = (ref: FormRef) => `${ref.url.replace(/\/+$/, '')}/apply`;
 const LEVER_PAGE = /^https:\/\/jobs\.(?:eu\.)?lever\.co\/[\w.-]+\/[\w-]+\/apply$/;
 export const FORM_READERS: Record<string, FormReader> = {
   greenhouse: {
@@ -102,10 +107,10 @@ export const FORM_READERS: Record<string, FormReader> = {
   },
   lever: {
     from: 'page',
-    applyUrl: (ref) => `${ref.url.replace(/\/+$/, '')}/apply`,
+    applyUrl: leverApplyUrl,
     read: async (ref) => {
       // Only Lever's own pages are read: the link comes from its feed, and nothing else is ever followed from here.
-      const page = FORM_READERS.lever.applyUrl(ref);
+      const page = leverApplyUrl(ref);
       if (!LEVER_PAGE.test(page)) throw new Error('Not a Lever application page');
       const { html, cut } = await getHtml(page);
       if (cut) throw new Error('The application page is longer than is read'); // part of a form is not the form (#455)
@@ -116,22 +121,17 @@ export const FORM_READERS: Record<string, FormReader> = {
   },
 };
 
-const KEEP_MS = 6 * 3600_000, RETRY_MS = 5 * 60_000, MAX_KEPT = 2000, MAX_AT_ONCE = 4;
+const KEEP_MS = 6 * 3600_000, RETRY_MS = 5 * 60_000, MAX_KEPT = 2000, MAX_AT_ONCE = 4, MAX_WAITING = 20;
 
 /**
  * The forms, kept in memory: one read serves everyone who prepares the same role, for six hours, and
  * a board that did not answer is not asked again for five minutes. At most four are read at a time,
- * so that many visitors here never become many requests there.
+ * so that many visitors here never become many requests there, and twenty more wait. One above that fails with
+ * TooBusy and is not kept: nothing was asked, so it says nothing about the form (#549).
  */
 export function formAnswers({ readers = FORM_READERS, keepMs = KEEP_MS, retryMs = RETRY_MS, max = MAX_KEPT, now = () => Date.now() }: { readers?: Record<string, FormReader>; keepMs?: number; retryMs?: number; max?: number; now?: () => number } = {}) {
   const kept = new Map<number, { at: number; ok: boolean; made: Promise<PostingForm> }>();
-  let busy = 0;
-  const waiting: (() => void)[] = [];
-  const turn = async <T>(fn: () => Promise<T>): Promise<T> => {
-    if (busy >= MAX_AT_ONCE) await new Promise<void>((go) => waiting.push(go));
-    busy++;
-    try { return await fn(); } finally { busy--; waiting.shift()?.(); }
-  };
+  const turn = turns(MAX_AT_ONCE, MAX_WAITING);
   return (ref: FormRef): Promise<PostingForm> => {
     const base = { id: ref.id, platform: ref.platform, url: ref.url, closed: ref.closed, ...(ref.trackedUntil ? { trackedUntil: ref.trackedUntil } : {}) };
     const none = (why: NoForm): PostingForm => ({ ...base, form: null, why });
@@ -143,7 +143,10 @@ export function formAnswers({ readers = FORM_READERS, keepMs = KEEP_MS, retryMs 
     const mine = { at: now(), ok: true, made: Promise.resolve(none('failed')) };
     mine.made = turn(() => reader.read(ref)).then(
       (fields): PostingForm => ({ ...base, form: { platform: ref.platform, applyUrl: reader.applyUrl(ref), from: reader.from, fields, readAt: new Date(now()).toISOString(), board: ref.token, job: ref.externalId }, why: null }),
-      (err) => { mine.ok = false; mine.at = now(); console.warn(`Application form of posting ${ref.id}:`, (err as Error).message); return none('failed'); });
+      (err) => {
+        if (err instanceof TooBusy) { if (kept.get(ref.id) === mine) kept.delete(ref.id); throw err; }
+        mine.ok = false; mine.at = now(); console.warn(`Application form of posting ${ref.id}:`, (err as Error).message); return none('failed');
+      });
     kept.delete(ref.id);
     kept.set(ref.id, mine);
     for (const id of kept.keys()) { if (kept.size <= max) break; kept.delete(id); }

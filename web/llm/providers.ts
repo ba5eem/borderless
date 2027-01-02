@@ -72,8 +72,9 @@ export const CONNECT = ['https://api.anthropic.com', 'https://api.openai.com', '
 export const NO_KEY = 'no-key-needed';
 
 let active: ProviderConfig = { provider: ANTHROPIC };
-/** config: { provider, fast, strong, prices: { fast: { in, out }, strong } } */
+/** Chooses the service every feature uses (ai-ui.ts). null or { provider: 'anthropic' }: Claude. config: { provider, fast, strong, prices: { fast: { in, out }, strong } } */
 export function setActive(config: ProviderConfig | null | undefined): void { active = config && PROVIDERS[config.provider] ? config : { provider: ANTHROPIC }; }
+export const activeConfig = () => active;
 export const activeProvider = () => PROVIDERS[active.provider];
 export const isClaude = () => active.provider === ANTHROPIC;
 /** For sentences: "Sends this to Anthropic with your own key." */
@@ -85,7 +86,7 @@ export const sizeOf = (claudeModel: string): ModelSize => (/haiku/.test(claudeMo
 export function modelFor(claudeModel: string, config = active): string {
   if (config.provider === ANTHROPIC) return claudeModel;
   const size = sizeOf(claudeModel);
-  return config[size] || PROVIDERS[config.provider][size]!; // every service but Claude names both
+  return config[size] || PROVIDERS[config.provider][size] || ''; // none for a service on your own computer, until you name one
 }
 /** A model's price on the service in use: its own list, else what the visitor typed. null: not known. */
 export function priceOf(model: string, config = active): Price | null {

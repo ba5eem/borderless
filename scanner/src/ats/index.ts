@@ -73,6 +73,9 @@ const NOT_A_TOKEN = new Set([
   'postings', 'j', 'static', 'wday', 'job', 'feed', 'careers-api', 'assets', 'cdn', 'app', 'help', 'support', 'blog', 'en', 'de', 'fr',
 ]);
 
+/** A job's id as text, '' when the feed gives none: as "undefined" it would pass for one (#550). */
+const idStr = (v: unknown): string => (v === null || v === undefined ? '' : String(v));
+
 const isoOrNull = (v: unknown): IsoTime | null => {
   if (v === null || v === undefined || v === '') return null;
   const d = new Date(typeof v === 'number' ? v : String(v));
@@ -135,7 +138,7 @@ export const PLATFORMS: Record<string, Platform> = {
     async fetchJobs(token) {
       const data = await getJson(`https://boards-api.greenhouse.io/v1/boards/${token}/jobs?content=true`) as { jobs?: GreenhouseJob[] };
       return listOf<GreenhouseJob>(data?.jobs).map((j) => ({
-        externalId: String(j.id),
+        externalId: idStr(j.id),
         title: j.title,
         url: j.absolute_url,
         location: j.location?.name ?? '',
@@ -166,7 +169,7 @@ export const PLATFORMS: Record<string, Platform> = {
         const lists = (j.lists ?? []).map((l) => `${l.text}\n${htmlToText(l.content ?? '')}`).join('\n\n');
         const c = j.categories ?? {};
         return {
-          externalId: String(j.id),
+          externalId: idStr(j.id),
           title: j.text,
           url: j.hostedUrl,
           location: uniq([c.location, ...(c.allLocations ?? [])]).join(' / '),
@@ -191,7 +194,7 @@ export const PLATFORMS: Record<string, Platform> = {
       return listOf<AshbyJob>(data?.jobs)
         .filter((j) => j.isListed !== false)
         .map((j) => ({
-          externalId: String(j.id),
+          externalId: idStr(j.id),
           title: j.title,
           url: j.jobUrl,
           location: uniq([j.location, ...(j.secondaryLocations ?? []).map((l) => l.location)]).join(' / '),
@@ -220,7 +223,7 @@ export const PLATFORMS: Record<string, Platform> = {
       return listOf<WorkableJob>(data?.jobs).map((j) => {
         const locs = (j.locations ?? []).filter((l) => !l.hidden).map((l) => [l.city, l.region, l.country].filter(Boolean).join(', '));
         return {
-          externalId: String(j.shortcode ?? j.code ?? j.id),
+          externalId: idStr(j.shortcode ?? j.code ?? j.id),
           title: j.title,
           url: j.url || j.shortlink || j.application_url,
           location: uniq(locs.length ? locs : [[j.city, j.state, j.country].filter(Boolean).join(', ')]).join(' / '),
@@ -242,7 +245,7 @@ export const PLATFORMS: Record<string, Platform> = {
       return listOf<RecruiteeJob>(data?.offers)
         .filter((j) => !j.status || j.status === 'published')
         .map((j) => ({
-          externalId: String(j.id),
+          externalId: idStr(j.id),
           title: j.title,
           url: j.careers_url,
           location: uniq([j.location, ...(j.locations ?? []).map((l) => l.name)]).join(' / '),
@@ -269,7 +272,7 @@ export const PLATFORMS: Record<string, Platform> = {
         for (const j of page) {
           const l = j.location ?? {};
           out.push({
-            externalId: String(j.id),
+            externalId: idStr(j.id),
             title: j.name,
             url: `https://jobs.smartrecruiters.com/${token}/${j.id}`,
             location: l.fullLocation || [l.city, l.region, l.country].filter(Boolean).join(', '),
@@ -293,7 +296,7 @@ export const PLATFORMS: Record<string, Platform> = {
     async fetchJobs(token) {
       const data = await getJson(`https://${token}.breezy.hr/json`) as BreezyJob[];
       return listOf<BreezyJob>(data).map((j) => ({
-        externalId: String(j.id ?? j.friendly_id),
+        externalId: idStr(j.id ?? j.friendly_id),
         title: j.name,
         url: j.url,
         location: j.location?.name ?? [j.location?.city, j.location?.country?.name].filter(Boolean).join(', '),
@@ -337,8 +340,8 @@ export const PLATFORMS: Record<string, Platform> = {
     // Token: "<tenant>.wd<N>/<site>", e.g. "salesforce.wd12/Slack".
     patterns: [/(?<![A-Za-z0-9-])([A-Za-z0-9-]+\.wd\d+)\.myworkdayjobs\.com\/(?:[a-z]{2}-[A-Z]{2}\/)?([A-Za-z0-9_-]+)/g],
     async fetchJobs(token, { preview = false, post = postJson, pause = 250 } = {}) {
-      const [hostPart, site] = token.split('/');
-      const tenant = hostPart.split('.')[0];
+      const [host, site] = token.split('/');
+      const hostPart = String(host), tenant = hostPart.split('.')[0];
       const base = `https://${hostPart}.myworkdayjobs.com`;
       const out: AdapterJobs = [];
       let total = Infinity;
@@ -370,6 +373,7 @@ export const PLATFORMS: Record<string, Platform> = {
         if (page.length < 20 || read >= total) break;
         await new Promise((r) => setTimeout(r, pause)); // Workday rate-limits fast paging (HTTP 503)
       }
+      if (read && !out.length) throw new Error(NOT_A_LIST); // as fetchJobs does for the others: here such rows are left out before it sees them (#550)
       if (!preview) {
         out.total = Number.isFinite(total) ? total : out.length;
         out.truncated = read >= WORKDAY_CAP || out.total > read;
@@ -395,7 +399,7 @@ export const PLATFORMS: Record<string, Platform> = {
         byId.set(j.uuid, { j, locs: loc ? [loc] : [] });
       }
       return [...byId.values()].map(({ j, locs }) => ({
-        externalId: String(j.uuid),
+        externalId: idStr(j.uuid),
         title: j.name,
         url: j.url,
         location: locs.join(' / '),
@@ -417,7 +421,7 @@ export const PLATFORMS: Record<string, Platform> = {
         const l: BambooPlace = j.atsLocation ?? j.location ?? {};
         const location = [l.city, l.state ?? l.province, l.country].filter(Boolean).join(', ');
         return {
-          externalId: String(j.id),
+          externalId: idStr(j.id),
           title: j.jobOpeningName,
           url: `https://${token}.bamboohr.com/careers/${j.id}`,
           location,
@@ -438,7 +442,7 @@ export const PLATFORMS: Record<string, Platform> = {
     async fetchJobs(token) {
       const data = await getJson(`https://${token}.pinpointhq.com/postings.json`) as { data?: PinpointJob[] };
       return listOf<PinpointJob>(data?.data).map((j) => ({
-        externalId: String(j.id),
+        externalId: idStr(j.id),
         title: j.title,
         url: j.url,
         location: [j.location?.city ?? j.location?.name, j.location?.province, j.location?.country].filter(Boolean).join(', '),
@@ -460,7 +464,7 @@ export const PLATFORMS: Record<string, Platform> = {
     async fetchJobs(token) {
       const data = await getJson(`https://api.gem.com/job_board/v0/${token}/job_posts/`) as GemJob[];
       return listOf<GemJob>(data).map((j) => ({
-        externalId: String(j.id ?? j.absolute_url),
+        externalId: idStr(j.id ?? j.absolute_url),
         title: j.title,
         url: j.absolute_url,
         location: j.location?.name ?? '',

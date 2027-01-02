@@ -35,7 +35,7 @@ export function createEmbedder({ dim, words }: WordList, bytes: ArrayBuffer) {
   function embed(text: string): Vector | null {
     const v = new Float32Array(dim), ts = tokens(text);
     if (!ts.length) return null;
-    for (const t of ts) { const s = scale[t], o = t * dim; for (let i = 0; i < dim; i++) v[i] += rows[o + i] * s; }
+    for (const t of ts) { const s = scale[t]!, o = t * dim; for (let i = 0; i < dim; i++) v[i]! += rows[o + i]! * s; }
     return unit(v);
   }
   return { dim, tokens, embed };
@@ -50,8 +50,8 @@ function unit(v: Vector): Vector {
   let s = 0;
   for (const x of v) s += x * x;
   s = Math.sqrt(s) || 1;
-  for (let i = 0; i < v.length; i++) v[i] /= s;
+  for (let i = 0; i < v.length; i++) v[i]! /= s;
   return v;
 }
-/** How close two of them are: 1 the same, about 0 unrelated. */
-export function near(a: Vector, b: Vector): number { let s = 0; for (let i = 0; i < a.length; i++) s += a[i] * b[i]; return s; }
+/** How close two of them are: 1 the same, about 0 unrelated. Both are as long as the model says. */
+export function near(a: Vector, b: Vector): number { let s = 0; for (let i = 0; i < a.length; i++) s += a[i]! * b[i]!; return s; }

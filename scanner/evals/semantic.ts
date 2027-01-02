@@ -6,6 +6,7 @@
 // Free and offline.
 
 import fs from 'node:fs';
+import { itemAt } from '../src/sure.ts';
 import { createEmbedder, near } from '../../web/semantic/embed.ts';
 import { piecesOf, termsOf, personVector, wordScore, rank } from '../../web/semantic/hybrid.ts';
 import { skillsIn } from '../../web/skillwords.ts';
@@ -42,7 +43,7 @@ export function measure(sample: SampleRole[], model: Embedder): { roles: number;
     const profile = { ...s, categories: [] }, terms = termsOf(profile), pieces = piecesOf(profile), v = personVector(pieces, model.embed, model.dim);
     const right = new Set(roles.filter((r) => { const n = r.named.filter((k) => terms.skills.has(k)).length; return n >= 3 && n >= r.named.length / 3; }).map((r) => r.id));
     const by = (f: (r: (typeof roles)[number]) => number) => [...roles].sort((a, b) => f(b) - f(a) || b.day.localeCompare(a.day) || a.id - b.id).map((r) => r.id);
-    const orders = { newest: by(() => 0), words: by((r) => wordScore(r.title, terms).score), meaning: by((r) => (r.v ? near(v!, r.v) : -1)), both: rank(roles, { pieces, v, terms }).map((r) => r.id) };
+    const orders = { newest: by(() => 0), words: by((r) => wordScore(r.title, terms).score), meaning: by((r) => (r.v && v ? near(v, r.v) : -1)), both: rank(roles, { pieces, v, terms }).map((r) => r.id) };
     out[name] = { right: right.size, orders: Object.fromEntries(Object.entries(orders).map(([k, ids]) => {
       const found = (n: number) => ids.slice(0, n).filter((id) => right.has(id)).length, half = Math.ceil(right.size / 2);
       let seen = 0;
@@ -53,7 +54,7 @@ export function measure(sample: SampleRole[], model: Embedder): { roles: number;
 }
 
 if (process.argv[1]?.endsWith('semantic.ts')) {
-  const m = measure(JSON.parse(fs.readFileSync(process.argv[2], 'utf8')), load(process.argv[3]));
+  const m = measure(JSON.parse(fs.readFileSync(itemAt(process.argv, 2), 'utf8')), load(process.argv[3]));
   const names: OrderName[] = ['newest', 'words', 'meaning', 'both'], rows = Object.entries(m.seekers), mean = (f: (r: SeekerResult) => number) => rows.reduce((s, [, r]) => s + f(r), 0) / rows.length;
   console.log(`${m.roles} roles with a description\n\n| Seeker | Right | ${names.map((n) => `${n}: in first 60`).join(' | ')} | ${names.map((n) => `${n}: to find half`).join(' | ')} |`);
   for (const [n, r] of rows) console.log(`| ${n} | ${r.right} | ${names.map((o) => r.orders[o].top60).join(' | ')} | ${names.map((o) => r.orders[o].forHalf).join(' | ')} |`);

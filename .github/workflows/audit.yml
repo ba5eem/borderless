@@ -1,0 +1,39 @@
+name: Security notices
+# Asks npm whether a package this project uses has a known security problem of level high or critical. On every pull
+# request that changes the packages, and once a week for notices that came out since. Apart from the tests (test.yml)
+# on purpose: the automatic deploy waits for those, and a notice published overnight must not hold back a fix.
+# What leaves here: the names and versions in the lockfile, which are public, to npm's registry. Nothing is installed.
+# Dependabot (.github/dependabot.yml) proposes the newer versions.
+on:
+  pull_request:
+    paths: ['scanner/package.json', 'scanner/package-lock.json', 'scanner/vendor-pdfjs.ts', 'web/vendor/pdfjs/**', '.github/workflows/audit.yml']
+  schedule:
+    - cron: '41 2 * * 1' # Monday, 10:41 in Cebu
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    name: Known security problems
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: The packages in the lockfile
+        working-directory: scanner
+        run: npm audit --audit-level=high
+      # pdf.js is copied into web/vendor/, so the lockfile does not name it (scanner/vendor-pdfjs.ts).
+      - name: pdf.js, and that the copy is the published one
+        if: ${{ !cancelled() }}
+        working-directory: scanner
+        run: |
+          version=$(node --input-type=module -e "import { VERSION } from './vendor-pdfjs.ts'; console.log(VERSION)")
+          mkdir "$RUNNER_TEMP/pdfjs"
+          echo "{\"private\":true,\"dependencies\":{\"pdfjs-dist\":\"$version\"}}" > "$RUNNER_TEMP/pdfjs/package.json"
+          npm install --prefix "$RUNNER_TEMP/pdfjs" --package-lock-only --ignore-scripts --no-audit --no-fund
+          npm audit --prefix "$RUNNER_TEMP/pdfjs" --omit=optional --audit-level=high
+          npm run --silent vendor:pdfjs -- --check

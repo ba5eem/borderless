@@ -40,8 +40,10 @@ const PREP_BUCKETS: [from: number, to: number, label: string][] = [[0, 5 * 60e3,
 export function applications(T: Partial<TrackerData>): StatApplication[] {
   const out: StatApplication[] = [];
   for (const g of sameRoles(Object.values(T.jobs ?? {}).filter((r) => r.appliedAt))) {
-    const r = g[0], m = milestones(r);
-    for (const o of g.slice(1)) { const x = milestones(o); for (const k of ['interview', 'offer', 'rejected', 'replied'] as const) m[k] ||= x[k]; }
+    const [r, ...rest] = g;
+    if (!r) continue;
+    const m = milestones(r);
+    for (const o of rest) { const x = milestones(o); for (const k of ['interview', 'offer', 'rejected', 'replied'] as const) m[k] ||= x[k]; }
     if (m.replied) m.noReply = false;
     if (m.interview) m.outside = false;
     m.withdrawn = g.some((x) => milestones(x).withdrawn) && !m.offer;
@@ -101,7 +103,7 @@ export function summarize(T: Partial<TrackerData>, now = Date.now()) {
       undated: apps.length - dated.length,
       first: days[0] ?? null, last: days.at(-1) ?? null,
       inWeeks: perWeek(dated, (a) => dayOf(a.r.appliedAt)).reduce((x, y) => x + y, 0),
-      appliedWeek: dated.filter((a) => now - Date.parse(a.r.appliedAt!) < 7 * DAY).length,
+      appliedWeek: dated.filter((a) => now - Date.parse(a.r.appliedAt ?? '') < 7 * DAY).length,
       opened: jobs.filter((r) => r.opened).length,
       opens7, browse7, browseToday: T.browse?.[todayD] ?? 0,
       replied: count('replied'), interviews: count('interview'), offers: count('offer'), rejected: count('rejected'),
@@ -109,7 +111,7 @@ export function summarize(T: Partial<TrackerData>, now = Date.now()) {
       decided: apps.length - count('waiting'),
       avgPrep: withPrep.length ? withPrep.reduce((s, a) => s + a.prepMs, 0) / withPrep.length : 0,
       prepped: withPrep.length,
-      prepping: jobs.filter((r) => r.prepMs! > 0 || r.prepAt).length,
+      prepping: jobs.filter((r) => (r.prepMs ?? 0) > 0 || r.prepAt).length,
     },
   };
 }
@@ -121,14 +123,13 @@ const pct = (a: number, b: number) => (b ? `${Math.round(a / b * 100)}%` : '–'
 
 export function createStats({ tracker, companyName, selectCompany, companyOf = () => null }: StatsOptions) {
   const dialog = h('dialog', { class: 'settings stats', 'aria-label': 'Analytics' });
-  const button = h('button', { class: 'sg sm', type: 'button', title: 'Analytics: how you use Borderless, what you look at, your applications, prep time and what came back (this browser only)', onclick: () => open() }, '▤ Analytics');
   const Q: { tab: Tab; filter: HistoryFilter; lim: number } = { tab: 'overview', filter: 'applied', lim: 50 };
 
   const tile = (label: string, value: Kid, sub: string, tip: string) => h('div', { class: 'kpi', title: tip }, h('div', { class: 'lbl' }, label), h('div', { class: 'm kv' }, value), sub ? h('div', { class: 'mut ks' }, sub) : null);
   /** Vertical bars with a label under each and the value in a tooltip; one hue, magnitude only. */
   function bars(values: number[], labels: string[], { fmt: f = String, unit = '', cls = '' }: { fmt?: (n: number) => string; unit?: string; cls?: string } = {}) {
     const max = Math.max(1, ...values);
-    return h('div', { class: 'sbars ' + cls, role: 'img', 'aria-label': labels.map((l, i) => `${l}: ${f(values[i])}${unit}`).join(', ') },
+    return h('div', { class: 'sbars ' + cls, role: 'img', 'aria-label': values.map((v, i) => `${labels[i]}: ${f(v)}${unit}`).join(', ') },
       values.map((v, i) => h('div', { class: 'sb', title: `${labels[i]}: ${f(v)}${unit}` },
         h('span', { class: 'm sv' }, v ? f(v) : ''), h('span', { class: 'sf' }, h('i', { style: { height: (v / max * 100) + '%' } })), h('span', { class: 'm sl' }, labels[i]))));
   }
@@ -144,7 +145,7 @@ export function createStats({ tracker, companyName, selectCompany, companyOf = (
     const groups = analytics(T, { companyOf });
     const item = (r: StatRow & { n: number }) => h('li', { class: r.missing ? 'na' : null, title: r.tip ?? '', value: r.n },
       h('span', { class: 'al' }, r.label),
-      h('span', { class: 'ar' }, r.missing ? h('span', { class: 'mut as' }, r.missing) : [h('span', { class: /^[\d–]/.test(r.value!) ? 'm av' : 'av' }, r.value), r.sub ? h('span', { class: 'mut as' }, r.sub) : null]));
+      h('span', { class: 'ar' }, r.missing ? h('span', { class: 'mut as' }, r.missing) : [h('span', { class: /^[\d–]/.test(r.value ?? '') ? 'm av' : 'av' }, r.value), r.sub ? h('span', { class: 'mut as' }, r.sub) : null]));
     return h('section', { class: 'top40' },
       h('h3', { class: 'h' }, 'Top 40 job search analytics'),
       h('div', { class: 'a40' }, groups.map((g) => {
@@ -171,10 +172,11 @@ export function createStats({ tracker, companyName, selectCompany, companyOf = (
     const opensBy = new Map<string, number>();
     for (const o of T.opens) opensBy.set(o.key, (opensBy.get(o.key) ?? 0) + 1);
 
-    const histRow = (r: JobRecord) => h('tr', null,
+    const toCompany = (id: string) => { dialog.close(); selectCompany(id); };
+    const histRow = (r: JobRecord, co = r.company) => h('tr', null,
       h('td', null, safeUrl(r.url) ? h('a', { href: safeUrl(r.url), target: '_blank', rel: 'noopener noreferrer' }, r.title ?? 'Untitled role') : (r.title ?? `Posting ${r.id ?? ''} (marked before Stats existed)`),
         (() => { const si = sourceInfo(r); return si ? h('span', { class: 'src-tag', title: si.tip }, si.name) : null; })(),
-        h('div', { class: 'mut' }, r.company ? h('button', { class: 'co', type: 'button', onclick: () => { dialog.close(); selectCompany(r.company!); } }, r.companyName ?? companyName(r.company)) : (r.companyName ?? ''),
+        h('div', { class: 'mut' }, co ? h('button', { class: 'co', type: 'button', onclick: () => toCompany(co) }, r.companyName ?? companyName(co)) : (r.companyName ?? ''),
           (r.cats ?? []).length ? ` · ${(r.cats ?? []).map((k) => CAT_LABEL[k] ?? k).join(', ')}` : '', r.platform && !r.source ? ` · ${PLATFORM[r.platform] ?? r.platform}` : '')),
       h('td', { class: 'm' }, r.opened ? agoText(r.opened) : '–', opensBy.get(r.key) ? h('div', { class: 'mut' }, `${opensBy.get(r.key)} opens`) : null),
       h('td', { class: 'm', title: r.prepAt ? 'Timer running' : '' }, r.prepMs || r.prepAt ? durText(tracker.prepMs(r)) + (r.prepAt ? ' ⏱' : '') : '–'),
@@ -185,7 +187,7 @@ export function createStats({ tracker, companyName, selectCompany, companyOf = (
     const wkLabels = S.weeks.map((w) => fmt(w));
     // What the rates rest on (#155): how many applications, over which days, and how many undated.
     const base = t.applied ? `of ${t.applied} submitted application${t.applied === 1 ? '' : 's'}` : 'no applications yet';
-    const range = t.first ? `${fmt(t.first)}${t.last !== t.first ? ` – ${fmt(t.last!)}` : ''}${t.undated ? `, plus ${t.undated} with no date` : ''}` : t.undated ? `${t.undated} with no date` : '';
+    const range = t.first ? `${fmt(t.first)}${t.last && t.last !== t.first ? ` – ${fmt(t.last)}` : ''}${t.undated ? `, plus ${t.undated} with no date` : ''}` : t.undated ? `${t.undated} with no date` : '';
     const small = t.applied && t.applied < SMALL_SAMPLE ? h('span', { class: 'small-n', title: 'Rates from so few applications can swing a lot with one more answer' }, ` Small sample (${t.applied}): read the rates loosely.`) : null;
     // The popup in tabs (#229): the pipeline and the few numbers that matter first, the rest a
     // click away, so it does not open on a wall of numbers.
@@ -203,8 +205,8 @@ export function createStats({ tracker, companyName, selectCompany, companyOf = (
     const pipeline = h('section', { class: 'pipe' },
       h('h3', { class: 'h' }, 'Your pipeline'),
       h('ol', { class: 'pipeline' }, stages.map(([l, n, tip], i) => {
-        const outcome = i >= 3, prev = stages[i - 1]?.[1];
-        const sub = outcome && !t.decided ? 'record what came back' : i === 0 ? '' : i >= 3 ? `${pct(n, t.applied)} of applied` : prev ? `${pct(n, prev)} of ${stages[i - 1][0].toLowerCase()}` : '';
+        const outcome = i >= 3, prev = stages[i - 1];
+        const sub = outcome && !t.decided ? 'record what came back' : i === 0 ? '' : i >= 3 ? `${pct(n, t.applied)} of applied` : prev?.[1] ? `${pct(n, prev[1])} of ${prev[0].toLowerCase()}` : '';
         return h('li', { class: 'stage' + (outcome && !t.decided ? ' na' : ''), title: `${tip}: ${n}`, },
           h('span', { class: 'sl' }, l), h('span', { class: 'sbar' }, h('i', { style: { width: `${Math.max(n ? 2 : 0, n / stageMax * 100)}%` } })), h('span', { class: 'm sn' }, num(n)), h('span', { class: 'mut sp' }, sub));
       })),
@@ -246,37 +248,38 @@ export function createStats({ tracker, companyName, selectCompany, companyOf = (
       companies: () => [h('section', null, h('h3', { class: 'h' }, 'Response score by company'),
         S.companies.length ? h('table', { class: 'stbl' },
           h('thead', null, h('tr', null, ['Company', 'Applied', 'Response', 'Turned down', 'Interviews', 'Waiting', 'Prep', 'Last applied'].map((x) => h('th', null, x)))),
-          h('tbody', null, S.companies.slice(0, 40).map((c) => h('tr', null,
-            h('td', null, c.id ? h('button', { class: 'co', type: 'button', onclick: () => { dialog.close(); selectCompany(c.id!); } }, c.name ?? companyName(c.id)) : c.name ?? '?'),
+          h('tbody', null, S.companies.slice(0, 40).map(({ id, ...c }) => h('tr', null,
+            h('td', null, id ? h('button', { class: 'co', type: 'button', onclick: () => toCompany(id) }, c.name ?? companyName(id)) : c.name ?? '?'),
             h('td', { class: 'm' }, c.applied), h('td', { class: 'm', title: `${c.replied} recorded repl${c.replied === 1 ? 'y' : 'ies'} out of ${c.applied} application${c.applied === 1 ? '' : 's'}` }, pct(c.replied, c.applied)), h('td', { class: 'm' }, c.rejected), h('td', { class: 'm' }, c.interviews), h('td', { class: 'm' }, c.waiting),
             h('td', { class: 'm' }, c.prepMs ? durText(c.prepMs) : '–'), h('td', { class: 'm' }, agoText(c.last))))))
           : h('p', { class: 'mut' }, 'No applications yet.'))],
       history: () => [h('section', null,
         h('div', { class: 'ph' }, h('h3', { class: 'h' }, 'History'),
           h('span', { class: 'segs' }, ([['applied', 'Applied'], ['prepping', 'Prepping'], ['all', 'Everything opened']] as [HistoryFilter, string][]).map(([k, l]) => h('button', { class: 'sg sm' + (Q.filter === k ? ' on' : ''), type: 'button', 'aria-pressed': String(Q.filter === k), onclick: () => { Q.filter = k; Q.lim = 50; render(); } }, l)))),
-        history.length ? h('table', { class: 'stbl hist' }, h('thead', null, h('tr', null, ['Role', 'First opened', 'Prep', 'Applied', 'Outcome'].map((x) => h('th', null, x)))), h('tbody', null, history.slice(0, Q.lim).map(histRow)))
+        history.length ? h('table', { class: 'stbl hist' }, h('thead', null, h('tr', null, ['Role', 'First opened', 'Prep', 'Applied', 'Outcome'].map((x) => h('th', null, x)))), h('tbody', null, history.slice(0, Q.lim).map((r) => histRow(r))))
           : h('p', { class: 'mut' }, 'Nothing here yet.'),
         history.length > Q.lim ? h('button', { class: 'sg more', type: 'button', onclick: () => { Q.lim += 100; render(); } }, `Show more (${history.length - Q.lim})`) : null)],
     }[Q.tab]();
+    const undone = T.applyFix && !T.applyFix.done ? T.applyFix.keys ?? [] : [];
     dialog.replaceChildren(...[
       h('div', { class: 'shead' }, h('h2', null, 'Analytics'), h('button', { class: 'jb', type: 'button', onclick: () => dialog.close() }, 'Close')),
-      T.applyFix && !T.applyFix.done && T.applyFix.keys!.length ? h('p', { class: 'snote fixnote' },
-        `Fixed: clicking Apply ↗ (now Open posting) used to mark a role as applied by itself. ${T.applyFix.keys!.length} mark${T.applyFix.keys!.length === 1 ? '' : 's'} made that way ${T.applyFix.keys!.length === 1 ? 'was' : 'were'} removed, so the numbers below count only roles you marked yourself. `,
+      undone.length ? h('p', { class: 'snote fixnote' },
+        `Fixed: clicking Apply ↗ (now Open posting) used to mark a role as applied by itself. ${undone.length} mark${undone.length === 1 ? '' : 's'} made that way ${undone.length === 1 ? 'was' : 'were'} removed, so the numbers below count only roles you marked yourself. `,
         h('button', { class: 'lk', type: 'button', onclick: () => { tracker.settleApplyFix(false); render(); } }, 'OK'), ' · ',
         h('button', { class: 'lk', type: 'button', title: 'If you did apply to them', onclick: () => { tracker.settleApplyFix(true); render(); } }, 'I did apply: put them back'),
         // Or one by one, for a mix of real applications and marks the click made (#133).
-        h('ul', { class: 'fixlist' }, T.applyFix.keys!.map((k) => T.jobs[k]).filter(Boolean).map((r) => h('li', null,
+        h('ul', { class: 'fixlist' }, undone.flatMap((k) => T.jobs[k] ?? []).map((r) => h('li', null,
           `${r.title ?? `Posting ${r.id ?? ''}`}${r.companyName ? ` · ${r.companyName}` : r.company ? ` · ${companyName(r.company)}` : ''}${r.autoAppliedAt ? ` · ${agoText(r.autoAppliedAt)}` : ''} `,
           h('button', { class: 'lk', type: 'button', onclick: () => { tracker.reviewApplyFix(r.key, true); render(); } }, 'I applied'), ' · ',
           h('button', { class: 'lk', type: 'button', onclick: () => { tracker.reviewApplyFix(r.key, false); render(); } }, 'I didn’t'))))) : null,
       h('div', { class: 'segs stabs', role: 'tablist', 'aria-label': 'Analytics' }, tabs.map(([k, l]) => h('button', { class: 'sg sm' + (Q.tab === k ? ' on' : ''), type: 'button', role: 'tab', 'aria-selected': String(Q.tab === k), onclick: () => { Q.tab = k; render(); dialog.scrollTop = 0; } }, l))),
-      h('div', { class: 'an-panel', role: 'tabpanel', 'aria-label': tabs.find(([k]) => k === Q.tab)![1] }, panel),
+      h('div', { class: 'an-panel', role: 'tabpanel', 'aria-label': tabs.find(([k]) => k === Q.tab)?.[1] }, panel),
       h('p', { class: 'mut snote sfoot' }, 'Kept in this browser only, like your watchlist. Use ⏱ Prep on a role to time an application; set what came back with the menu next to Applied ✓. Export it in ⇅ Your data.'),
     ].filter(Boolean) as HTMLElement[]);
   }
   function open() { render(); if (!dialog.open) dialog.showModal(); }
   tracker.onChange(() => { if (dialog.open) render(); });
-  return { button, dialog, open, render };
+  return { dialog, open, render };
 }
 
 export { OUTCOME_LABEL } from './tracker.ts';

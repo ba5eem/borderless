@@ -8,14 +8,15 @@ import { CATEGORIES } from '../categories.ts';
 import { jobOfRole, optionsOf, rankOptions, reasonsFor, stageFor } from '../choose.ts';
 import { DETAIL_FIELDS, detailsMissing, suggestDetails } from '../apply/details.ts';
 import { h, fmtDay, host, safeUrl, usd } from '../dom.ts';
+import { hold } from '../modes.ts';
 import { whereReason } from '../explain.ts';
 import { reachKind } from '../filters.ts';
 import { usualKinds } from '../insights.ts';
-import { toast } from '../issue.ts';
+import { toast } from '../toast.ts';
 import { aiName, activeProvider, sentTo } from '../llm/providers.ts';
 import { titleMatcher } from '../query.ts';
 import { redact } from '../redact.ts';
-import { eventsOf, jobKey, localDay, milestones, outcomeText } from '../tracker.ts';
+import { eventsOf, localDay, milestones, outcomeText } from '../tracker.ts';
 import { matchSkills } from '../workspace.ts';
 import { answer, hello, topicOf, TOPICS } from './answers.ts';
 import { icon } from './icons.ts';
@@ -99,7 +100,7 @@ export function createChat(ctx: ChatContext) {
       if (!open) return;
       const places = ctx.places(ai.data.candidates), profile = ai.profile;
       order = rankOptions(optionsOf({ open, candidates: ai.data.candidates, T: tracker.data, profile, labelOf: (id) => ai.labelOf(id) ?? null, fitOf: (id) => ai.fitOf(id) ?? null, placeOf: (id) => places?.get(id)?.place ?? null,
-        isHidden: (j) => tracker.isHidden(j) || ctx.hiddenHere(j.id!), companyName: ctx.companyName, worked: done }), { profile, usual: insights.data.on ? usualKinds(tracker.data) : {} });
+        isHidden: (j) => tracker.isHidden(j) || (typeof j.id === 'number' && ctx.hiddenHere(j.id)), companyName: ctx.companyName, worked: done }), { profile, usual: insights.data.on ? usualKinds(tracker.data) : {} });
       ready = true;
       // The first time there is something to show: the newest conversation, or the job that fits best.
       if (U.open && !U.talk && !phone() && U.at === HOME && !U.started) start();
@@ -154,13 +155,13 @@ export function createChat(ctx: ChatContext) {
   function ask(key: string, topic: Topic) {
     const row = rowOf(key);
     if (!row) return;
-    const name = TOPICS.find(([k]) => k === topic)![1];
+    const name = TOPICS.find(([k]) => k === topic)?.[1] ?? topic;
     if (topic === 'apply') return reply(key, { t: name, a: topic }, () => applyStart(key));
     return reply(key, { t: name, a: topic }, async () => { await read(key); tracker.open(jobOf(rowOf(key) ?? row), 'read'); return answer(topic, factsOf(rowOf(key) ?? row)); });
   }
   async function applyStart(key: string): Promise<Said[]> {
     await Promise.all([docs.load(), ctx.applyStore.load(), read(key)]);
-    const row = rowOf(key)!, r = row.r;
+    const r = rowOf(key)?.r;
     if (r?.appliedAt) return [{ t: `You sent this one${r.appliedAt === 'unknown' ? '' : ` on ${fmtDay(localDay(r.appliedAt))}`}. It is under Applied.` }];
     if (postings.get(key)?.closed) return [{ t: 'The posting has closed, so they may not take applications any more.' }, { t: 'Which résumé would go with it?', k: 'resumes' }];
     return [{ t: resumesFor(key).length ? 'Which résumé should go with it?' : 'You have no résumé here yet. Add one, or go on without it.', k: 'resumes' }];
@@ -253,21 +254,21 @@ export function createChat(ctx: ChatContext) {
     U.started = true;
     await reply(HOME, { t: words, a }, async () => { if (Object.keys(patch).length) await ai.updateProfile(patch); await rank(); return [a === 'kinds' && !placed() ? { t: PLACE, k: 'place' } : summary()]; });
   }
-  const ids = (list: Option[]) => list.slice(0, 8).map((o) => o.role!.id);
-  const withRole = () => order.filter((o) => o.role && !isPassed(tracker.data.jobs[o.key]));
+  const ids = (list: Option[]) => list.slice(0, 8).flatMap((o) => o.role?.id ?? []);
+  const withRole = () => order.filter((o): o is Option & { role: NonNullable<Option['role']> } => !!o.role && !isPassed(tracker.data.jobs[o.key]));
   const shown = (list: Option[], all: string, none: string): Said[] => (list.length ? [{ t: list.length > 8 ? `${all} Here are the 8 that fit you best:` : all, roles: ids(list) }] : [{ t: none }]);
   function askHome(k: HomeAsk) {
-    return reply(HOME, { t: HOME_ASKS.find(([x]) => x === k)![1] }, async () => {
+    return reply(HOME, { t: HOME_ASKS.find(([x]) => x === k)?.[1] ?? '' }, async () => {
       await rank();
       const list = withRole(), many = (n: number, what: string) => `${n.toLocaleString('en-US')} job${n === 1 ? '' : 's'} ${what}.`;
       if (k === 'me') return [{ t: tallyText(tally(tracker.data, talks.data, localDay())) }];
-      if (k === 'new') { const x = list.filter((o) => o.role!.firstSeen === ctx.asOf()); return shown(x, many(x.length, 'came in today'), 'Nothing new that fits you today so far. I look every hour.'); }
-      if (k === 'any') { const x = list.filter((o) => reachKind({ label: o.label, location: o.role!.location, workplace: o.role!.workplace, limit: o.role!.limit }, ai.profile) === 'worldwide'); return shown(x, many(x.length, 'can be done from anywhere'), 'None of the jobs that fit you says it can be done from anywhere.'); }
+      if (k === 'new') { const x = list.filter((o) => o.role.firstSeen === ctx.asOf()); return shown(x, many(x.length, 'came in today'), 'Nothing new that fits you today so far. I look every hour.'); }
+      if (k === 'any') { const x = list.filter((o) => reachKind({ label: o.label, location: o.role.location, workplace: o.role.workplace, limit: o.role.limit }, ai.profile) === 'worldwide'); return shown(x, many(x.length, 'can be done from anywhere'), 'None of the jobs that fit you says it can be done from anywhere.'); }
       const top = list.slice(0, 60);
       if (!top.length) return [{ t: 'There is no job in your list to look at.' }];
-      const r = await fetch(`/api/postings/brief?ids=${top.map((o) => o.role!.id).join(',')}`);
+      const r = await fetch(`/api/postings/brief?ids=${top.map((o) => o.role.id).join(',')}`);
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      const paid = new Set((await r.json() as { postings: PostingBrief[] }).postings.filter((p) => p.facts?.salary).map((p) => p.id)), x = top.filter((o) => paid.has(o.role!.id));
+      const paid = new Set((await r.json() as { postings: PostingBrief[] }).postings.filter((p) => p.facts?.salary).map((p) => p.id)), x = top.filter((o) => paid.has(o.role.id));
       return shown(x, `I read the ${top.length} that fit you best. ${x.length} show${x.length === 1 ? 's' : ''} the pay.`, `I read the ${top.length} that fit you best. None of them shows the pay.`);
     });
   }
@@ -299,11 +300,12 @@ export function createChat(ctx: ChatContext) {
     });
     const topic = topicOf(t);
     if (topic === 'apply') return reply(key, { t, a: topic }, () => applyStart(key));
-    return reply(key, { t, ...(topic ? { a: topic } : {}) }, async () => { if (!topic) return [needs]; await read(key); return answer(topic, factsOf(rowOf(key)!)); });
+    return reply(key, { t, ...(topic ? { a: topic } : {}) }, async () => { if (!topic) return [needs]; await read(key); const row = rowOf(key); return row ? answer(topic, factsOf(row)) : [needs]; });
   }
   async function askAi(key: string, question: string) {
     const ctl = new AbortController(), apiKey = ctx.getKey(), mine = { ctl, step: 'Thinking…' };
     pending.set(key, mine);
+    const release = hold();
     draw();
     let paid = 0, m: typeof import('../claude.ts') | null = null, out: Said[] = [];
     try {
@@ -323,7 +325,7 @@ export function createChat(ctx: ChatContext) {
       out = [{ t: ctl.signal.aborted ? 'Stopped.' : `${redact(m ? (await m.describeError(err)).text : 'That part of the page could not be loaded.', [apiKey])} The set questions still work.` }];
     }
     if (paid) ctx.addSpend(paid);
-    pending.delete(key);
+    pending.delete(key); release();
     say(key, out);
   }
 
@@ -409,8 +411,9 @@ export function createChat(ctx: ChatContext) {
     if (k === 'prep' && row) return [h('div', { class: 'ct-row' }, btn('Prepare me', () => ctx.openPrep(jobOf(row)), 'ct-b go'))];
     if (k === 'resume') return [h('div', { class: 'ct-row' }, btn('Add a résumé', () => docs.open(), 'ct-b go'))];
     if (k === 'prefs') return [h('div', { class: 'ct-row' }, btn('Change what I look for', () => ctx.openPrefs(), 'ct-b go'))];
-    if (k === 'key') return [h('div', { class: 'ct-row' }, btn('Add an AI key', () => ai.openSettings('key'), 'ct-b go'), m.keep ? btn('Keep it for them', () => { talks.keepQuestion(key, jobAt(key), m.keep!); say(key, [{ t: 'Kept. Your questions for them are at the top.' }]); }) : null)];
-    if (k === 'consent') return [h('div', { class: 'ct-row' }, btn('Ask it', () => { if (!ctx.getKey()) return ai.openSettings('key'); talks.allow(aiName()); talks.drop(key, 'consent'); forget(); askAi(key, m.keep!); }, 'ct-b go'), btn('Not now', () => { talks.drop(key, 'consent'); forget(); say(key, [{ t: 'Fine. Nothing was sent.' }]); }))];
+    const words = m.keep;
+    if (k === 'key') return [h('div', { class: 'ct-row' }, btn('Add an AI key', () => ai.openSettings('key'), 'ct-b go'), words ? btn('Keep it for them', () => { talks.keepQuestion(key, jobAt(key), words); say(key, [{ t: 'Kept. Your questions for them are at the top.' }]); }) : null)];
+    if (k === 'consent') return [h('div', { class: 'ct-row' }, btn('Ask it', () => { if (!ctx.getKey()) { ai.openSettings('key'); return; } talks.allow(aiName()); talks.drop(key, 'consent'); forget(); if (words) askAi(key, words); }, 'ct-b go'), btn('Not now', () => { talks.drop(key, 'consent'); forget(); say(key, [{ t: 'Fine. Nothing was sent.' }]); }))];
     if (k === 'kinds') {
       const count = new Map<string, number>();
       for (const r of ai.data.open ?? []) for (const c of jobOfRole(r, (x) => x).cats ?? []) count.set(c, (count.get(c) ?? 0) + 1);
@@ -431,11 +434,11 @@ export function createChat(ctx: ChatContext) {
   // ---------- drawing: the list ----------
   const search = h('input', { type: 'search', class: 'ct-search', 'aria-label': 'Search your jobs', placeholder: 'Search', oninput: () => { U.find = search.value; U.limit = PAGE; drawList(); } });
   const tabsEl = h('div', { class: 'ct-tabs', role: 'group', 'aria-label': 'Which jobs' }), listEl = h('ul', { class: 'ct-list' }), footEl = h('div', { class: 'ct-foot' });
-  const menu = h('details', { class: 'ct-menu' }, h('summary', { 'aria-label': 'Menu' }, icon('more')), h('div', null));
+  const menuHead = h('summary', { 'aria-label': 'Menu' }, icon('more')), menuBody = h('div', null), menu = h('details', { class: 'ct-menu' }, menuHead, menuBody);
   const closeMenu = () => { menu.open = false; };
   function fillMenu() {
     const item = (t: string, fn: () => unknown) => btn(t, () => { closeMenu(); fn(); }, 'ct-item');
-    menu.lastElementChild!.replaceChildren(...[item('What I look for', () => ctx.openPrefs()), item('My résumés', () => docs.open()), item('AI key', () => ai.openSettings()), ctx.openThemes ? item('Colours', () => ctx.openThemes!()) : null, item('My data', () => ai.openData()), h('a', { class: 'ct-item', href: '/privacy' }, 'Privacy')].filter(Boolean) as HTMLElement[]);
+    menuBody.replaceChildren(...[item('What I look for', () => ctx.openPrefs()), item('My résumés', () => docs.open()), item('AI key', () => ai.openSettings()), ctx.openThemes ? item('Colours', () => ctx.openThemes?.()) : null, item('My data', () => ai.openData()), h('a', { class: 'ct-item', href: '/privacy' }, 'Privacy')].filter(Boolean) as HTMLElement[]);
   }
   menu.addEventListener('toggle', () => { if (menu.open) fillMenu(); });
   const rows = () => rowsOf({ order, T: tracker.data, tab: U.tab, find: U.find, limit: U.limit, at: U.at });
@@ -472,7 +475,7 @@ export function createChat(ctx: ChatContext) {
       dx = e.clientX - x0;
       if (!on) { if (Math.abs(dx) < 10 || Math.abs(dx) < Math.abs(e.clientY - y0) * 1.3) return; on = true; el.setPointerCapture(id); el.style.transition = 'none'; }
       el.style.transform = `translateX(${dx}px)`;
-      el.parentElement!.dataset.way = dx > 0 ? 'keep' : 'pass';
+      if (el.parentElement) el.parentElement.dataset.way = dx > 0 ? 'keep' : 'pass';
     });
     el.addEventListener('pointerup', () => end(true));
     el.addEventListener('pointercancel', () => end(false));
@@ -528,7 +531,7 @@ export function createChat(ctx: ChatContext) {
   }
   function drawWait() {
     const p = pending.get(U.at);
-    waitEl.replaceChildren(...(p ? [bubble('it dots', h('span', { role: 'status' }, h('span', { class: p.ctl ? '' : 'vh' }, p.step || 'Looking…')), h('i'), h('i'), h('i'), p.ctl ? btn('Stop', () => p.ctl!.abort(), 'ct-l') : null)] : []));
+    waitEl.replaceChildren(...(p ? [bubble('it dots', h('span', { role: 'status' }, h('span', { class: p.ctl ? '' : 'vh' }, p.step || 'Looking…')), h('i'), h('i'), h('i'), p.ctl ? btn('Stop', () => p.ctl?.abort(), 'ct-l') : null)] : []));
   }
   function drawLive(key: string, hi?: Said) {
     const m = talks.get(key)?.msgs.at(-1) ?? hi ?? drawTop(key), applied = key !== HOME && !!tracker.data.jobs[key]?.appliedAt;
@@ -543,7 +546,7 @@ export function createChat(ctx: ChatContext) {
       list = TOPICS.filter(([k]) => !said.has(k) && !(k === 'apply' && ms)).map(([k, n]) => btn(n, () => ask(key, k), `ct-b${k === 'apply' ? ' go' : ''}`));
       if (!ms && said.has('apply') && card !== 'resumes' && card !== 'form' && card !== 'sent') list.push(btn('Help me apply', () => ask(key, 'apply'), 'ct-b go'), ...(r?.askAt ? [btn('I sent it', () => sent(key, true, 'I sent it'))] : []));
       if (ms && !ms.offer && !ms.rejected && card !== 'reply') list.push(btn('They answered', () => reply(key, { t: 'They answered' }, () => [{ t: 'What did they say?', k: 'reply' }])));
-      if (ms?.interview && card !== 'prep') list.push(btn('Prepare me', () => ctx.openPrep(jobOf(rowOf(key)!)), 'ct-b go'));
+      if (ms?.interview && card !== 'prep') list.push(btn('Prepare me', () => { const row = rowOf(key); if (row) ctx.openPrep(jobOf(row)); }, 'ct-b go'));
     }
     const row = key === HOME ? null : rowOf(key), whole = row && wholePosting(row, 'ct-b ct-narrow');
     if (whole) list.push(whole);
@@ -601,7 +604,7 @@ export function createChat(ctx: ChatContext) {
   function onKey(e: KeyboardEvent) {
     if (!U.open || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('dialog[open]')) return;
     const t = e.target as HTMLElement;
-    if (e.key === 'Escape') { if (menu.open) { closeMenu(); menu.querySelector('summary')!.focus(); } else if (t === input || t === search) t.blur(); return; }
+    if (e.key === 'Escape') { if (menu.open) { closeMenu(); menuHead.focus(); } else if (t === input || t === search) t.blur(); return; }
     if (t.matches('input, textarea, select, [contenteditable]')) return;
     const list = rows().rows.map((r) => r.key), all = U.tab === 'all' && !U.find ? [HOME, ...list] : list, i = all.indexOf(U.at);
     const step = e.key === 'ArrowDown' ? all[i + 1] : e.key === 'ArrowUp' ? all[i - 1] : undefined;
@@ -623,7 +626,7 @@ export function createChat(ctx: ChatContext) {
   function look() {
     let chose = false;
     try { chose = !!localStorage.getItem('borderless.theme'); } catch { /* blocked */ }
-    const [r, g, b] = (getComputedStyle(document.documentElement).backgroundColor.match(/[\d.]+/g) ?? ['255', '255', '255']).map(Number);
+    const [r = 255, g = 255, b = 255] = (getComputedStyle(document.documentElement).backgroundColor.match(/[\d.]+/g) ?? []).map(Number);
     root.classList.toggle('dark', chose && (r * 299 + g * 587 + b * 114) / 1000 < 128);
   }
   new MutationObserver(look).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });

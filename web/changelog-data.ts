@@ -8,6 +8,26 @@ export type Kind = keyof typeof KINDS;
 export interface Release { version: string; date: string; title: string; items: [kind: Kind, text: string][] }
 
 export const CHANGES: Release[] = [
+  { version: '1.21.4', date: '2027-01-02', title: 'Faster, steadier, and the same on a phone', items: [
+    ['better', 'Borderless starts faster: a first visit downloads about 40% less code on a computer and almost half as much on a phone, and the list of open roles is smaller too.'],
+    ['better', 'Typing in the company search is smooth: the list is drawn once you pause, or at once on Enter. Lists filter faster, and long sessions use less memory.'],
+    ['better', 'The phone and the desktop now show the same facts about a company and the same list of Matches.'],
+    ['better', 'Questions such as “Delete this?” now appear in the page’s own style, work over an open popup, and can be answered by voice in Baby mode. Escape always means no.'],
+    ['better', 'Nothing jumps any more while the page loads. Reminders such as “Did you apply?” are at the bottom now, so they no longer push down what you are reading.'],
+    ['better', 'When the window crosses the phone width, Borderless asks before it reloads if something is under way.'],
+    ['better', 'Baby mode: a second phrase in a one-line field goes after the first, and “clear”, “replace it with …” and “undo” change what is there.'],
+    ['fixed', 'Two open tabs no longer undo each other: each saves only what you changed in it. Your theme, charts and saved preferences follow in every open tab.'],
+    ['fixed', 'On a phone, a theme you chose now colours the whole page, so light themes are readable.'],
+    ['fixed', 'A company you hide on a phone leaves the list at once, and you can bring it back from there.'],
+    ['fixed', 'Two notices at once are both in sight, each with its own Undo, and nothing covers Chat or the tab bar. In long popups, the name of the section stays right under the header.'],
+    ['fixed', 'Baby mode no longer covers dialogs or the end of a company’s page, its box no longer jumps, it leaves the keyboard where you put it, and “down” on a phone scrolls the company you opened.'],
+    ['fixed', 'The tour opens the private note it points at, names the right menu for Preferences, and can start from Chat. The tour, Chat and “explain a chart” no longer get in each other’s way.'],
+    ['fixed', 'New jobs no longer announces office or hybrid roles. New roles without a description now show under “Posted in the last…”, and old ones no longer pass as new.'],
+    ['fixed', 'A slow answer no longer goes over a newer one, and searching for an employer in Get started keeps your place in the word.'],
+    ['fixed', 'A résumé version you save for a role is always linked as the résumé, also when you switch to the letter right away. A saved search deleted in one tab stays deleted in another.'],
+    ['fixed', 'Importing applications: after a wrong file you can choose another. Quick apply: text you selected stays selected when the page draws itself again.'],
+    ['fixed', 'More job boards told every visitor that run counts go to the Borderless server. That is so for the site’s owner only: yours stay in your browser, and the page now says so.'],
+  ] },
   { version: '1.21.3', date: '2027-01-02', title: 'Your Claude key, all at once', items: [
     ['fixed', 'While a Claude key from an older version or a backup was still being encrypted, Ask was offered but “Refine with AI” said you had no key. Now every feature gets the key at the same moment.'],
   ] },

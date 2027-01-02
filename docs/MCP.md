@@ -26,7 +26,7 @@ claude mcp add --transport http borderless https://borderless.cyclebyte.dev/mcp
 { "mcpServers": { "borderless": { "command": "node", "args": ["/path/to/borderless/mcp/index.js"] } } }
 ```
 
-Once `mcp/` is published to npm, `npx -y borderless-mcp` does the same. It is not published yet.
+Or without cloning: `npx -y borderless-mcp` runs the same wrapper from [npm](https://www.npmjs.com/package/borderless-mcp).
 
 ## What it can do
 

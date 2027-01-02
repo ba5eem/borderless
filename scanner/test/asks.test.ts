@@ -78,11 +78,19 @@ test('the compact form for the list of roles comes back as it was, without the q
     years: 5, degree: { level: 'bachelor', need: 'equivalent' }, cover: 'asked', test: 'takehome', stages: 4, extra: ['portfolio'], reader: 'person', baseline: true, skills: ['k0', 'k37'],
   });
   assert.ok(s.length < 40, s);
-  assert.equal(packAsks({ years: null, asks: null }), null, 'no text: not known');
   assert.equal(packAsks({ years: null, asks: read('We need a writer.') }), '', 'text read, nothing found');
-  assert.equal(unpackAsks(null, []), null);
   assert.equal(unpackAsks(undefined, []), null, 'an older server');
   assert.deepEqual(unpackAsks('y3;zz;kzz', ['a'])?.skills, [], 'a newer server’s words are passed over');
+});
+
+test('a posting without a text still says whether it was there at the first read, and the skills of its title (#524)', () => {
+  const keys = ['react', 'go'], nothing = { years: null, degree: null, cover: null, test: null, stages: null, extra: [], reader: null, unread: true };
+  for (const f of [{ years: null, asks: null }, null]) {
+    assert.deepEqual(unpackAsks(packAsks(f, { baseline: true }), keys), { ...nothing, baseline: true, skills: [] });
+    assert.deepEqual(unpackAsks(packAsks(f, { skills: [1] }), keys), { ...nothing, baseline: false, skills: ['go'] });
+  }
+  assert.equal(unpackAsks(packAsks({ years: null, asks: read('We need a writer.') }), keys)!.unread, undefined, 'a text that asks for nothing is not one that is missing');
+  assert.equal(unpackAsks(null, keys), null, 'an answer of a server from before, or one kept by the browser: nothing is known');
 });
 
 test('long and hostile texts take no time', () => {

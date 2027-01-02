@@ -1,13 +1,15 @@
 // ☰ More → ⇅ Your data (#158, #409): what this browser keeps, everything in one file to take along, an import
 // with a preview before anything is changed, and erasing all of it, which first asks whether to export. The
-// checks and merging are in backup.ts; reading and writing in store.ts.
+// checks and merging are in backup.ts; reading and writing in backup-io.ts.
 
 import { h, num } from './dom.ts';
+import { confirmAction } from './ask.ts';
 import { localDay } from './browser-safe.ts';
 import * as store from './store.ts';
-import { summarize, validateBackup, mergeKv, STORES, CONFLICT_LABEL } from './backup.ts';
+import { exportAll, importAll } from './backup-io.ts';
+import { summarize, validateBackup, mergeKv, CONFLICT_LABEL } from './backup.ts';
 import type { BackupCheck, BackupFile, Prefer, StoreDump } from './backup.ts';
-import type { ImportOptions } from './store.ts';
+import type { ImportOptions } from './backup-io.ts';
 import type { Mine } from './types.ts';
 
 const when = (iso: string | null | undefined) => { const t = Date.parse(iso ?? ''); return Number.isFinite(t) ? new Date(t).toLocaleString([], { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'an unknown date'; };
@@ -15,7 +17,7 @@ const UNAVAILABLE = 'This browser is not letting Borderless keep data right now 
 
 async function snapshot() {
   const d: StoreDump = {};
-  for (const s of STORES) d[s] = Object.fromEntries(await store.all(s));
+  for (const s of store.STORES) d[s] = Object.fromEntries(await store.all(s));
   return d;
 }
 
@@ -39,10 +41,10 @@ export function createDataUI({ apiKey = () => '', getMine = () => null, restoreK
   let host: HTMLElement | null = null;
 
   async function exportData(withKey = false) {
-    if (withKey && apiKey() && !confirm('The backup file will hold your Claude API key in plain text. Anyone who gets the file can spend on your Anthropic account. Keep it private, or export without the key.\n\nExport with the key?')) return false;
-    const data = await store.exportAll({ apiKey: withKey ? apiKey() : '' });
+    if (withKey && apiKey() && !await confirmAction('Export with your API key?', { detail: 'The backup file will hold your Claude API key in plain text. Anyone who gets the file can spend on your Anthropic account. Keep it private, or export without the key.', yes: 'Export with the key', danger: true })) return false;
+    const data = await exportAll({ apiKey: withKey ? apiKey() : '' });
     const mine = getMine();
-    if (mine) data.kv.mine = { ...mine };
+    if (mine) data.kv.mine = { ...data.kv.mine, ...mine };
     const a = h('a', { href: URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' })), download: `borderless-backup-${localDay()}.json` });
     document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
@@ -52,7 +54,7 @@ export function createDataUI({ apiKey = () => '', getMine = () => null, restoreK
   async function pick(fl: File) {
     let data: BackupFile | null = null, check: BackupCheck;
     try { data = JSON.parse(await fl.text()); check = validateBackup(data); } catch {
-      check = { ok: false, errors: ['The file could not be read. It may be cut off or not a backup: nothing was changed.'], warnings: [] } as unknown as BackupCheck; // no version: nothing of it is shown
+      check = { ok: false, errors: ['The file could not be read. It may be cut off or not a backup: nothing was changed.'], warnings: [], version: null };
     }
     let here: StoreDump | null = null;
     try { here = await snapshot(); } catch { check = { ...check, ok: false, errors: [...check.errors, UNAVAILABLE] }; }
@@ -64,9 +66,10 @@ export function createDataUI({ apiKey = () => '', getMine = () => null, restoreK
   async function restore() {
     const p = preview;
     if (!p?.check.ok) return;
-    if (p.mode === 'replace' && !confirm('Replace the data in this browser with the backup? What is here and not in the file will be gone.')) return;
+    if (p.mode === 'replace' && !await confirmAction('Replace the data in this browser with the backup?', { detail: 'What is here and not in the file will be gone.', yes: 'Replace it', danger: true })) return;
+    if (preview !== p || !p.check.ok) return; // put away, or another file picked, meanwhile
     try {
-      const n = await store.importAll(p.data, { restoreKey, mode: p.mode, prefer: p.prefer, tabKey: !!apiKey(), lock: true });
+      const n = await importAll(p.data, { restoreKey, mode: p.mode, prefer: p.prefer, tabKey: !!apiKey(), lock: true });
       preview = null; msg = `Restored ${num(n)} entries. Reloading…`; fill();
       setTimeout(() => location.reload(), 800);
     } catch (err) {
@@ -75,10 +78,10 @@ export function createDataUI({ apiKey = () => '', getMine = () => null, restoreK
     }
   }
 
-  function previewEl() {
-    const p = preview!, { check } = p;
+  function previewEl(p: Preview) {
+    const { check } = p;
     const inFile = p.data && check.ok ? summarize(p.data) : null, here = p.here ? summarize(p.here) : null;
-    const conflicts = p.data && check.ok && p.here ? mergeKv(p.here.kv!, p.data.kv ?? {}, 'backup').conflicts : {};
+    const conflicts = p.data && check.ok && p.here ? mergeKv(p.here.kv ?? {}, p.data.kv ?? {}, 'backup').conflicts : {};
     const confText = Object.entries(conflicts).map(([k, n]) => `${n} ${CONFLICT_LABEL[k] ?? k}`).join(', ');
     const radio = <V extends string>(name: string, value: V, cur: string, label: string, set: (v: V) => void) => h('label', { class: 'chk' }, h('input', { type: 'radio', name, value, checked: cur === value, onchange: () => { set(value); fill(); } }), ' ', label);
     return h('div', { class: 'restore-preview', role: 'region', 'aria-label': 'Backup preview' },
@@ -86,7 +89,7 @@ export function createDataUI({ apiKey = () => '', getMine = () => null, restoreK
       check.ok ? h('p', { class: 'mut' }, `Made ${when(check.exportedAt)} · format version ${check.version}. Nothing has been changed yet.`) : null,
       check.errors.length ? h('ul', { class: 'bad' }, check.errors.map((e) => h('li', null, e))) : null,
       inFile ? h('table', { class: 'data-sum' }, h('thead', null, h('tr', null, h('th', null, ''), h('th', { class: 'm' }, 'In the file'), h('th', { class: 'm' }, 'Here now'))),
-        h('tbody', null, inFile.map(([k, label, n], i) => [k, label, n, here?.[i][2]] as const).filter(([, , n, m]) => n || m).map(([k, label, n, m]) => h('tr', { class: conflicts[k === 'applied' ? 'applications' : k] ? 'conf' : '' }, h('td', null, label), h('td', { class: 'm' }, num(n)), h('td', { class: 'm' }, m === undefined ? '–' : num(m)))))) : null,
+        h('tbody', null, inFile.map(([k, label, n], i) => [k, label, n, here?.[i]?.[2]] as const).filter(([, , n, m]) => n || m).map(([k, label, n, m]) => h('tr', { class: conflicts[k === 'applied' ? 'applications' : k] ? 'conf' : '' }, h('td', null, label), h('td', { class: 'm' }, num(n)), h('td', { class: 'm' }, m === undefined ? '–' : num(m)))))) : null,
       check.warnings.length && check.ok ? h('ul', null, check.warnings.map((w) => h('li', null, w))) : null,
       check.ok ? [
         confText ? h('p', null, `Both have different versions of ${confText}.`) : h('p', { class: 'mut' }, 'Nothing in the file differs from an entry here: it only adds.'),
@@ -110,7 +113,7 @@ export function createDataUI({ apiKey = () => '', getMine = () => null, restoreK
     if (el !== host) return;
     const S = d ? summarize(d).filter(([, , n]) => n) : [];
     const includeKey = h('input', { type: 'checkbox', id: 'd-key' });
-    const file = h('input', { type: 'file', accept: 'application/json,.json', class: 'vh', id: 'd-file', onchange: (e: Event & { target: HTMLInputElement }) => { const fl = e.target.files![0]; e.target.value = ''; if (fl) pick(fl); } });
+    const file = h('input', { type: 'file', accept: 'application/json,.json', class: 'vh', id: 'd-file', onchange: (e: Event & { target: HTMLInputElement }) => { const fl = e.target.files?.[0]; e.target.value = ''; if (fl) pick(fl); } });
     el.replaceChildren(...[
       h('p', { class: 'mut hint' }, 'All of this is kept only in this browser, on this device. It is never sent to the Borderless server, and other browsers and devices have their own. Export everything to one file to keep a copy, or to move to another browser and import it there.'),
       err ? h('p', { class: 'store-warn', role: 'alert' }, UNAVAILABLE) : null,
@@ -118,7 +121,7 @@ export function createDataUI({ apiKey = () => '', getMine = () => null, restoreK
         : h('p', { class: 'mut' }, 'Nothing kept yet.')) : null,
       h('p', { class: 'mut hint' }, 'Never in the file: this browser’s own encryption key, keys for AI services other than Claude, and the tokens for research servers. Your Claude key only if you tick “include API key”. The colour theme stays with this browser.'),
       msg ? h('p', { class: 'snote', role: 'status' }, msg) : null,
-      preview ? previewEl() : null,
+      preview ? previewEl(preview) : null,
       h('div', { class: 'row' }, h('button', { class: 'sg', type: 'button', onclick: () => exportData(includeKey.checked) }, 'Export everything'), h('label', { class: 'chk', for: 'd-key' }, includeKey, ' include API key'),
         h('label', { class: 'sg', for: 'd-file', role: 'button', tabindex: '0', onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); file.click(); } } }, 'Import a file…'), file)].filter(Boolean) as HTMLElement[]);
   }

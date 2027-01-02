@@ -4,9 +4,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { resolveFilters, changedKeys, pickFilters, sameFilters, coverageSplit, cleanSearch, SEARCH_KEYS } from '../../web/searches.ts';
-import { startingWatch, offerSetup, SAMPLE_EMPLOYERS } from '../../web/setup.ts';
+import { startingWatch, offerSetup, SAMPLE_EMPLOYERS } from '../../web/setup-start.ts';
 import { readPrefs } from '../../web/prefs.ts';
 import { validateBackup, mergeKv, summarize } from '../../web/backup.ts';
+import { wrong } from './make.ts';
 
 const FILTERS = { q: '', fStatus: 'all', fCat: 'all', fTech: 'all', fSize: 'all', fRemote: 'all', fAts: 'all', fWatch: false, fHiring: false, fListed: false, fAbroad: false, fStartup: false, fDiff: 'all', fDegree: 'all', fYears: 'all', fLetter: 'all', fTest: 'all', fTime: 'all', fMatch: 'all', fPlace: 'all', fAge: 'all', fDirect: false, sort: 'open' };
 
@@ -19,7 +20,7 @@ test('a search stores only the filters that differ, and sets every key it names'
   const { filters, missing } = resolveFilters(saved, FILTERS);
   assert.deepEqual(filters, { ...FILTERS, ...saved });
   assert.deepEqual(missing, []);
-  assert.ok(sameFilters({ ...FILTERS, ...saved, view: 'matrix' } as any, saved, FILTERS), 'view and layout are not part of a search');
+  assert.ok(sameFilters(wrong({ ...FILTERS, ...saved, view: 'matrix' }), saved, FILTERS), 'view and layout are not part of a search');
   assert.ok(!sameFilters({ ...FILTERS, ...saved, fHiring: false }, saved, FILTERS));
   assert.deepEqual(SEARCH_KEYS, Object.keys(FILTERS));
 });

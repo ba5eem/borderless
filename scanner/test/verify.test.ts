@@ -18,6 +18,7 @@ import { withAge, withVerification, withOwnerCheck, readVerifications, readSeed 
 import type { Page } from '../verify/evidence.ts';
 import type { RunRow } from '../loop/log.ts';
 import type { SeedCompany } from '../src/types.ts';
+import { part } from './make.ts';
 
 const Q = 'You can work from anywhere in the world';
 const company = { id: 'acme', name: 'Acme', website: 'https://acme.example/', careers: { careers_url: 'https://acme.example/careers' }, worldwide_hiring: { status: 'requires_verification', confidence: 'unverified', evidence: [] }, data_quality_flags: ['worldwide_evidence_older_than_2024'] };
@@ -45,7 +46,7 @@ test('whose page it is: the company’s site and its own job board, not someone 
 });
 
 test('lookups: only the company, what it links to, and a fixed number of them', async () => {
-  const asked: string[] = [], inv = investigation(company, { source: { page: async (u: string) => { asked.push(u); return page({ url: u, finalUrl: u }); }, postings: async () => ({ total: 0, roles: [] }) as any }, maxLookups: 5 });
+  const asked: string[] = [], inv = investigation(company, { source: { page: async (u: string) => { asked.push(u); return page({ url: u, finalUrl: u }); }, postings: async () => ({ total: 0, roles: [], texts: [] }) }, maxLookups: 5 });
   assert.match((await inv.lookup('read_company_page', { url: 'http://169.254.169.254/latest' })).error!, /refused/);
   assert.match((await inv.lookup('read_company_page', { url: 'https://notion.example/acme' })).error!, /refused/, 'not linked yet');
   await inv.readPage('https://acme.example/careers');
@@ -68,7 +69,7 @@ test('long pages are cut to what they say about place; dates of articles are rea
 /** Claude, answering with these tool calls in turn. */
 const claude = (...turns: [string, unknown][]) => { let n = 0; const sent: any[] = []; return { sent, messages: { create: async (p: any): Promise<any> => { sent.push(structuredClone(p)); const [name, input] = turns[Math.min(n++, turns.length - 1)]; return { model: 'claude-sonnet-5-5', stop_reason: 'tool_use', usage: { input_tokens: 2000, output_tokens: 300 }, content: [{ type: 'tool_use', id: `t${n}`, name, input }] }; } } }; };
 const report = (o: Record<string, unknown> = {}): [string, any] => ['report_verification', { verdict: 'worldwide_confirmed', quote: Q, url: 'https://acme.example/careers', regions: [], reason: 'It says so.', signals: [], ...o }];
-const source = { page: async (u: string) => page({ url: u, finalUrl: u }), postings: async () => ({ total: 1, roles: [{ title: 'Engineer', location: 'Remote' } as any], texts: [] }) };
+const source = { page: async (u: string) => page({ url: u, finalUrl: u }), postings: async () => ({ total: 1, roles: [{ title: 'Engineer', location: 'Remote', workplace: null }], texts: [] }) };
 const run = (client: ReturnType<typeof claude>, o: Partial<Parameters<typeof runCompany>[1]> = {}) => runCompany(company, { source, cap: 1, allowed: async () => true, trigger: 'manual', mode: 'pr', client, ...o });
 
 test('a run: looks, reports, and only a proven quote counts', async () => {
@@ -123,11 +124,11 @@ test('the cases: each is met by the right answer and failed by a misleading one'
     assert.equal(`${c.id}.json`, f);
     assert.ok(c.expect.verdicts.every((v) => VERDICTS.includes(v)));
     if (!c.expect.never) continue;
-    const wrong = await runCase(c, { cap: 2, allowed: async () => true, client: claude(report({ url: c.recorded.pages[1].url })), print: 'x' } as any);
+    const wrong = await runCase(c, part({ cap: 2, allowed: async () => true, client: claude(report({ url: c.recorded.pages[1].url })), print: 'x' }));
     assert.equal(wrong.result, 'fail', c.id);
   }
   const good = readCase('clear-worldwide.json'), url = good.recorded.pages[1].url;
-  const ok = await runCase(good, { cap: 2, allowed: async () => true, client: claude(report({ url })), print: 'x' } as any);
+  const ok = await runCase(good, part({ cap: 2, allowed: async () => true, client: claude(report({ url })), print: 'x' }));
   assert.deepEqual([ok.result, ok.tries], ['pass', ['pass']]);
   assert.match(judge(good, { verdict: 'worldwide_confirmed', proof: null, why: 'x' })!, /not proven/);
   await assert.rejects(replay(good.recorded).page('https://nowhere.example'), /404/);
@@ -138,7 +139,7 @@ test('the cases: each is met by the right answer and failed by a misleading one'
 });
 
 test('handing over: read again, then one line in the data', async () => {
-  const row = { id: 'v202612310447-1', kind: 'verify', company: 'acme', result: 'ready', usd: 0.02, reason: 'See https://evil.test @someone', ...Object.fromEntries(Object.entries(report()[1])), signals: [{ kind: 'headcount', value: '45 people', quote: 'if you share three hours a day', url: 'https://acme.example/careers' }, { kind: 'funding', value: 'raised 9 million', quote: 'We raised 9 million dollars in May', url: 'https://acme.example/careers' }] } as any as RunRow;
+  const row = part({ id: 'v202612310447-1', kind: 'verify', company: 'acme', result: 'ready', usd: 0.02, reason: 'See https://evil.test @someone', ...Object.fromEntries(Object.entries(report()[1])), signals: [{ kind: 'headcount', value: '45 people', quote: 'if you share three hours a day', url: 'https://acme.example/careers' }, { kind: 'funding', value: 'raised 9 million', quote: 'We raised 9 million dollars in May', url: 'https://acme.example/careers' }] }) as RunRow;
   const o = { companies: [company], boards: {}, today: '2026-12-31' };
   const r = await recheck(row, { ...o, source });
   assert.deepEqual([r.entry.verdict, r.entry.on, r.entry.signals!.length], ['worldwide_confirmed', '2026-12-31', 1], 'a signal whose words are not there is left out');

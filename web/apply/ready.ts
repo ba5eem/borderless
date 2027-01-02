@@ -113,13 +113,15 @@ export function pickResume(key: string, attached: string | null | undefined, res
   const made = resumes.filter((d) => d.forJob === key).sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))[0];
   if (made) return { id: made.id, why: 'Made for this role.' };
   const own = resumes.filter((d) => d.text && !d.forJob && !d.off);
-  if (!own.length) return { id: null, why: '' };
-  if (own.length === 1) return { id: own[0].id, why: 'Your only résumé.' };
+  const [only] = own;
+  if (!only) return { id: null, why: '' };
+  if (own.length === 1) return { id: only.id, why: 'Your only résumé.' };
   const asked = new Set(skillsIn(posting.title ?? '', posting.text ?? '').map(([k]) => k));
   const rank = own.map((d) => ({ d, n: asked.size ? skillsIn('', d.text).filter(([k]) => asked.has(k)).length : 0 }))
     .sort((a, b) => b.n - a.n || Number(!!b.d.general) - Number(!!a.d.general) || String(b.d.addedAt).localeCompare(String(a.d.addedAt)));
   const [best, next] = rank;
-  if (asked.size && best.n > next.n) return { id: best.d.id, why: `It names ${best.n} of the ${asked.size} skills this posting asks for, the most of your ${own.length} résumés.` };
+  if (!best) return { id: null, why: '' };
+  if (asked.size && next && best.n > next.n) return { id: best.d.id, why: `It names ${best.n} of the ${asked.size} skills this posting asks for, the most of your ${own.length} résumés.` };
   return { id: best.d.id, why: best.d.general ? 'Your main résumé.' : 'Your newest résumé.' };
 }
 /** The cover letter for one role: the one on the application, else one written for this role. A letter to another employer is never used. Pure. */

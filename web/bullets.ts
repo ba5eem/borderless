@@ -63,7 +63,7 @@ const SOFTWARE: [key: string, label: string, re: RegExp][] = [
 ];
 const LABEL = new Map([...SOFTWARE.map(([k, l]): [string, string] => [k, l]), ...CATEGORIES.map((c): [string, string] => [c.key, c.label])]);
 /** The kind of job a title is, or '' when it does not say. */
-export const kindOf = (title: string | null | undefined): string => SOFTWARE.find(([, , re]) => re.test(title ?? ''))?.[0] ?? CATEGORIES[categoriesOf(title ?? '')[0]]?.key ?? '';
+export const kindOf = (title: string | null | undefined): string => SOFTWARE.find(([, , re]) => re.test(title ?? ''))?.[0] ?? categoriesOf(title ?? '').map((i) => CATEGORIES[i]?.key)[0] ?? '';
 export const kindLabel = (k: string) => LABEL.get(k) ?? 'Other jobs';
 
 const zero = (): LineCounts => ({ used: 0, interview: 0, rejected: 0, noReply: 0, waiting: 0 });
@@ -89,7 +89,7 @@ function groups() {
   function add(text: string): Line {
     const g: Line = { text, ws: words(text), all: zero(), by: new Map() };
     list.push(g);
-    for (const w of g.ws) { if (!at.has(w)) at.set(w, []); at.get(w)!.push(g); }
+    for (const w of g.ws) { const of = at.get(w); if (of) of.push(g); else at.set(w, [g]); }
     return g;
   }
   return { list, find, add };
@@ -108,20 +108,22 @@ export function trackRecord(jobs: Record<string, JobRecord> | null | undefined, 
     if (milestones(r).outside) { outside++; continue; } // the region, a permit, a closed role: not about what the résumé says (#407)
     const doc = r.docs?.resume ? docOf(r.docs.resume) : null;
     if (!doc) { noResume++; continue; }
-    if (!read.has(doc.id)) read.set(doc.id, bulletsOf(doc));
-    const said = read.get(doc.id)!;
+    const said = read.get(doc.id) ?? bulletsOf(doc);
+    read.set(doc.id, said);
     if (!said.length) { noText++; continue; }
     const kind = kindOf(r.title), how = outcomeOf(r), mine = new Set<Line>();
-    if (!by.has(kind)) by.set(kind, zero());
+    const ofKind = by.get(kind) ?? zero();
+    by.set(kind, ofKind);
     const count = (s: LineCounts) => { s.used++; s[how]++; };
-    count(all); count(by.get(kind)!);
+    count(all); count(ofKind);
     for (const text of said) {
       const g = G.find(text) ?? G.add(text);
       if (mine.has(g)) continue; // one application counts once for a line
       mine.add(g);
       g.text = text;
-      if (!g.by.has(kind)) g.by.set(kind, zero());
-      count(g.all); count(g.by.get(kind)!);
+      const here = g.by.get(kind) ?? zero();
+      g.by.set(kind, here);
+      count(g.all); count(here);
     }
   }
   return { lines: G.list, all, by, applied: sent.length, counted: all.used, noResume, noText, outside, find: G.find };
@@ -130,9 +132,9 @@ export function trackRecord(jobs: Record<string, JobRecord> | null | undefined, 
 /** 'better', 'weaker' or '' (too early, or no different): a line's counts beside those of all your applications. */
 function compare(s: LineCounts | undefined, base: LineCounts): Verdict {
   const n = s ? answered(s) : 0, expected = n * (base.interview / (answered(base) || 1));
-  if (!n) return '';
-  if (s!.interview && s!.interview > expected + 1e-9) return 'better';
-  return n >= ENOUGH && expected >= 1 && s!.interview <= expected / 2 ? 'weaker' : '';
+  if (!s || !n) return '';
+  if (s.interview && s.interview > expected + 1e-9) return 'better';
+  return n >= ENOUGH && expected >= 1 && s.interview <= expected / 2 ? 'weaker' : '';
 }
 /** How a line did for one kind of job, or over all of them: weaker there means weaker for some kind. */
 export function verdict(rec: TrackRecord, line: Line, kind: string | null = null): Verdict {
@@ -154,7 +156,7 @@ export function recordFor(rec: TrackRecord, texts: string[], title: string | nul
   const kind = kindOf(title), out = new Map<string, BulletRecord>();
   for (const text of texts) for (const line of bulletsOf({ text })) {
     const g = rec.find(line), v = g && verdictFor(rec, g, kind);
-    if (v && !out.has(line)) out.set(line, { bullet: line, record: v, interviews: g!.all.interview, answered: answered(g!.all) });
+    if (g && v && !out.has(line)) out.set(line, { bullet: line, record: v, interviews: g.all.interview, answered: answered(g.all) });
   }
   return [...out.values()].sort((a, b) => (a.record === b.record ? b.interviews - a.interviews : a.record === 'better' ? -1 : 1)).slice(0, max);
 }

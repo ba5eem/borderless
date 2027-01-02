@@ -23,6 +23,8 @@ test('an address is a form only when it is one: the hiring system, the employer�
   assert.deepEqual(formAt('https://job-boards.greenhouse.io/acme/jobs/4001'), { system: 'greenhouse', board: 'acme', job: '4001' });
   assert.deepEqual(formAt('https://boards.greenhouse.io/acme/jobs/4001?gh_src=x#app'), { system: 'greenhouse', board: 'acme', job: '4001' });
   assert.deepEqual(formAt('https://job-boards.greenhouse.io/embed/job_app?for=acme&token=4001'), { system: 'greenhouse', board: 'acme', job: '4001' });
+  assert.deepEqual(formAt('https://job-boards.eu.greenhouse.io/railsware/jobs/4952834101'), { system: 'greenhouse', board: 'railsware', job: '4952834101' }, 'an employer on the European hosts (#534)');
+  assert.deepEqual(formAt('https://boards.eu.greenhouse.io/embed/job_app?for=railsware&token=4952834101'), { system: 'greenhouse', board: 'railsware', job: '4952834101' });
   assert.deepEqual(formAt('https://jobs.lever.co/acme/0f3a1c2e-1111-4222-8333-444455556666/apply'), { system: 'lever', board: 'acme', job: '0f3a1c2e-1111-4222-8333-444455556666' });
   assert.deepEqual(formAt('https://jobs.eu.lever.co/acme/0f3a1c2e-1111-4222-8333-444455556666'), { system: 'lever', board: 'acme', job: '0f3a1c2e-1111-4222-8333-444455556666' });
   // The list of an employer's roles, another site, a plain http page, a look-alike host: none is a form.
@@ -46,6 +48,11 @@ test('the extension opens the form’s own page at the hiring system, whatever a
   // An employer that shows the form inside its own site: the extension does not run there, so the form's own page is opened.
   assert.equal(formUrl({ ...p, url: 'https://careers.acme.example/roles/4001?gh_jid=4001' }), 'https://job-boards.greenhouse.io/embed/job_app?for=acme&token=4001');
   assert.equal(formUrl({ ...p, url: 'https://job-boards.greenhouse.io/acme/jobs/9999' }), 'https://job-boards.greenhouse.io/embed/job_app?for=acme&token=4001', 'never another role’s page');
+  // In Europe it stays in Europe (#534).
+  assert.equal(formUrl({ ...p, url: 'https://job-boards.eu.greenhouse.io/acme/jobs/4001' }), 'https://job-boards.eu.greenhouse.io/acme/jobs/4001');
+  assert.equal(formUrl({ ...p, url: 'https://boards.eu.greenhouse.io/acme' }), 'https://job-boards.eu.greenhouse.io/embed/job_app?for=acme&token=4001');
+  assert.equal(formUrl({ system: 'lever', board: 'acme', job: 'abc-1', url: 'https://jobs.eu.lever.co/acme' }), 'https://jobs.eu.lever.co/acme/abc-1/apply');
+  assert.equal(formUrl({ ...p, url: 'https://x.eu.evil.example/acme' }), 'https://job-boards.greenhouse.io/embed/job_app?for=acme&token=4001');
   assert.equal(formUrl({ system: 'lever', board: 'acme', job: 'abc-1', url: 'https://evil.example/' }), 'https://jobs.lever.co/acme/abc-1/apply');
   assert.equal(formUrl({ system: 'lever', board: 'a/b', job: 'x?y', url: '' }), 'https://jobs.lever.co/a%2Fb/x%3Fy/apply', 'a name cannot change the address');
   for (const system of FILLS) assert.ok(formAt(formUrl({ system, board: 'acme', job: '4001', url: '' })), `${system}: what is opened is a form the extension fills`);
@@ -120,7 +127,7 @@ test('the built extension: its parts, the app’s version, no request of its own
     // It asks the browser for memory of its own and nothing else: no reading of your tabs, no access to other sites.
     assert.deepEqual(manifest.permissions, ['storage']);
     assert.equal(manifest.host_permissions, undefined);
-    assert.deepEqual(manifest.content_scripts[1].matches, ['https://job-boards.greenhouse.io/*', 'https://boards.greenhouse.io/*', 'https://jobs.lever.co/*', 'https://jobs.eu.lever.co/*']);
+    assert.deepEqual(manifest.content_scripts[1].matches, ['https://job-boards.greenhouse.io/*', 'https://boards.greenhouse.io/*', 'https://job-boards.eu.greenhouse.io/*', 'https://boards.eu.greenhouse.io/*', 'https://jobs.lever.co/*', 'https://jobs.eu.lever.co/*']);
     // Its button opens a page that says what it does here (#506), with no script written in it.
     assert.equal(manifest.action.default_popup, 'popup.html');
     assert.deepEqual([...fs.readFileSync(path.join(to, 'popup.html'), 'utf8').matchAll(/<script[^>]*>([^<]*)/g)].map((m) => m[0]), ['<script src="popup.js">']);

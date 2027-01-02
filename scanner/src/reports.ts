@@ -207,10 +207,10 @@ export function readPictures(list: unknown): Picture[] {
   if (!Array.isArray(list) || list.length > MAX_PICTURES) throw new BadInput(`An issue holds up to ${MAX_PICTURES} pictures`);
   return list.map((u) => {
     const m = typeof u === 'string' ? /^data:(image\/(?:webp|jpeg|png));base64,([A-Za-z0-9+/]+={0,2})$/.exec(u) : null;
-    const data = m ? Buffer.from(m[2], 'base64') : null;
-    if (!data || !MAGIC[m![1]](data)) throw new BadInput('A picture is a WebP, JPEG or PNG file');
+    const type = m?.[1], data = m?.[2] ? Buffer.from(m[2], 'base64') : null;
+    if (!type || !data || !MAGIC[type]?.(data)) throw new BadInput('A picture is a WebP, JPEG or PNG file');
     if (data.length > MAX_PICTURE) throw new BadInput('A picture is too large');
-    return { type: m![1], data };
+    return { type, data };
   });
 }
 
@@ -321,7 +321,7 @@ export function createReports(db: Queryable, { token = process.env.GITHUB_TOKEN,
       if (r?.status === 'filed') return { issue: { number: r.number, url: r.url }, already: true };
       if (!configured) throw new Unavailable('Automatic reports are not set up on this server');
 
-      let claim: Claim | null = null;
+      let claim: Claim | undefined;
       if (!r) {
         ({ rows: [claim] } = await db.query<Claim>(
           `INSERT INTO listing_reports (job_key, posting_id, reason, note, title, user_id, status) VALUES ($1, $2, $3, $4, $5, $6, 'pending')
@@ -445,7 +445,8 @@ export function createReports(db: Queryable, { token = process.env.GITHUB_TOKEN,
       if (!pic) return null;
     }
     shown.set(id, pic);
-    if (shown.size > SHOWN) shown.delete(shown.keys().next().value!);
+    const [oldest] = shown.keys();
+    if (shown.size > SHOWN && oldest !== undefined) shown.delete(oldest);
     return pic;
   }
 

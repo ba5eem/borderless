@@ -122,12 +122,12 @@ your watchlist, applied marks, notes, profile, Claude key and Claude results in 
 |---|---|
 | `GET /api/pulse` | Every company with its facts from `companies.json`, how it is tracked (`board`, `page` or `none`), open roles, open roles by where they can be done from (`reach`), new and closed roles in 30 days, roles posted per month by department for 12 months, and new/closed per day for 14 days. One payload for the whole matrix; cached until the next scan finishes or the owner changes the list, with an ETag. |
 | `GET /api/companies/:id` | One company: its boards, careers page, open roles (with `new`/`reopened` state), roles closed in the last 30 days, and new/closed per day for 30 days. Kept in memory for a minute (`src/answers.ts`), as is its history. |
-| `GET /api/postings?company=&since=YYYY-MM-DD&state=open\|closed\|all&limit=&before=` | Postings without descriptions, newest first, paged with `before=<id>` (the `next` field). `since` keeps postings opened, changed or reopened on or after that day. |
+| `GET /api/postings?company=&since=YYYY-MM-DD&state=open\|closed\|all&limit=&before=` | Remote postings without descriptions, newest first, paged with `before=<id>` (the `next` field). `since` keeps postings opened, changed or reopened on or after that day. |
 | `GET /api/postings/:id` | One posting with its description and its event history. `tracked_until` is the day it was last seen when its board is not read any more (the employer moved): then it is neither open nor closed, but not known. |
-| `GET /api/postings/new?since=<mark>&upto=<mark>&limit=` | Roles that opened or reopened after event mark `since` and are still open, oldest first, a batch at a time: keep `through` as the next mark, and pass `latest` as `upto` to page a stable snapshot. Initial inventory and cut-short reads are left out. Without `since`, only `latest`; `after=<posting id>` converts the older mark. |
+| `GET /api/postings/new?since=<mark>&upto=<mark>&limit=` | Roles that opened or reopened after event mark `since` and are still open, oldest first, a batch at a time: keep `through` as the next mark, and pass `latest` as `upto` to page a stable snapshot. Initial inventory, cut-short reads and office or hybrid roles are left out. Without `since`, only `latest`; `after=<posting id>` converts the older mark. |
 | `GET /api/postings/untracked` | Every role whose board is not read any more, as `[id, day last seen]`. The same for everyone, so that the browser can look up saved roles itself: it never says which they are. Roles last seen more than 365 days ago are left out; a posting opened on its own still says it. Kept in memory for a minute. |
 | `GET /api/postings?ids=1,2,…` | Up to 100 postings by id with their descriptions, for the browser to send to Claude. |
-| `GET /api/open` | Every open posting as compact rows (`fields` + `rows`: id, board, title, location, workplace, first seen, content hash) and which companies share each board. Cached until the next scan, with an ETag. |
+| `GET /api/open` | Every open remote posting (none in an office, on-site or hybrid) as compact rows (`fields` + `rows`: id, board, title, location, workplace, first seen, content hash) and which companies share each board. Cached until the next scan, with an ETag. |
 | `GET /api/news` | The latest article titles and links from the employers' own feeds, newest first: at most two of each employer, 60 in all. |
 | `GET /api/careers-pages` | Careers pages of companies without a readable board, with the hash, size and change day of their current text. |
 | `GET /api/careers-pages/:id` | The current text of one company's careers page. |
@@ -138,14 +138,16 @@ your watchlist, applied marks, notes, profile, Claude key and Claude results in 
 
 One address may read 600 companies, roles, careers pages and pictures a minute, and ask 120 times for a company's history or
 `/health`; past that the answer is HTTP 429 (#340). `/api/pulse`, `/api/open` and `/api/labels` come from memory and are not counted.
+A cookie that is not a known session is looked up at most 60 times a minute for one address (#532): past that the owner's routes answer 429 without asking the database,
+and the public ones answer as to any visitor.
 When the database has no free connection within 5 seconds, a query takes over 20, or 100 requests are waiting already, the answer is HTTP
 503 (#341). Scans, migrations and the owner's own scans have connections of their own, without these limits.
 
 `build-web.ts` joins the app's modules into a few files in `js/`, with a hash of the contents in each name, so browsers keep them for
-good. The single modules stay beside them for the plain pages and the workers. With `NODE_ENV=production` the server reads the build once, when it
+good: one that starts the page (`web/boot.ts`), one with what both layouts need, one for the desktop and one for the phone, and one for each part that loads when it is opened (#530). The single modules stay beside them for the plain pages and the workers. With `NODE_ENV=production` the server reads the build once, when it
 starts; without it, a changed file is served at once.
 
-Whether the kept answers are still good is asked of the database every 2 seconds at most, for everyone together (`WATCH_MS` in `src/api.ts`). Someone signed in always gets the newest, so the owner sees a change at once.
+Whether the kept answers are still good is asked of the database every 2 seconds at most, for everyone together (`WATCH_MS` in `src/api.ts`). Someone signed in always gets the newest, so the owner sees a change at once; the cookie is looked up first, and a made-up one gets the kept answers (#531).
 
 How the numbers are counted, so nothing is guessed:
 
@@ -164,6 +166,12 @@ server and the AI services a visitor can choose (`CONNECT` in `web/llm/providers
 `web/vendor/anthropic-sdk.js` is the official `@anthropic-ai/sdk` (version pinned in `package.json`)
 bundled for the browser, so the page loads nothing from other hosts. Rebuild after changing the
 version with `npm run vendor:sdk`.
+
+### The vendored pdf.js
+
+`web/vendor/pdfjs/` is Mozilla's pdf.js, which reads a résumé's PDF in the browser: the published files of
+`pdfjs-dist`, unchanged, at the version written in `vendor-pdfjs.ts`. `npm run vendor:pdfjs` fetches them again
+and refuses a package that is not the expected one; with `-- --check` it only compares.
 
 ## Owner sign-in and admin (milestone 6)
 
@@ -224,18 +232,23 @@ The browser (`web/admin.ts`) shows **Sign in** at the right of the bar under the
 ```bash
 DATABASE_URL=postgres://user:pw@localhost/postgres npm test           # unit and PostgreSQL tests
 DATABASE_URL=postgres://user:pw@localhost/postgres npm run test:browser  # browser journeys
+DATABASE_URL=postgres://user:pw@localhost/postgres npm run test:browser -- chat data  # those of browser/journeys/chat.ts and data.ts
 ```
 
 Both need a Postgres user that may create databases: every run makes its own throwaway databases and drops them. Without `DATABASE_URL` the database tests and journeys are skipped, which CI treats as a failure.
 
-**Browser journeys** (`browser/journeys.ts`) drive the app in Chromium through Playwright, against this server started in-process on a synthetic fixture (`browser/fixture.ts`): eleven made-up employers on made-up boards, read on two nights, so a browser that last looked after the first night has a 292-role New jobs backlog. They cover first launch and setup, changing location, paging the backlog, Watch, Apply vs Mark applied, reporting (as a visitor, and as the owner with GitHub stubbed), backup and restore, Reset everything across two tabs, a failing API, the 390, 820 and 1100 px layouts, keyboard use and themes. Nothing leaves the machine: any request a page makes to anywhere but this server is refused and fails the journey, the owner's sign-in code comes from a stub mailer, and the browser's clock is fixed at the fixture's morning.
+**Browser journeys** (`browser/journeys/`, one file for each part of the app) drive the app in Chromium through Playwright, against this server started in-process on a synthetic fixture (`browser/fixture.ts`): eleven made-up employers on made-up boards, read on two nights, so a browser that last looked after the first night has a 292-role New jobs backlog. They cover first launch and setup, changing location, paging the backlog, Watch, Apply vs Mark applied, reporting (as a visitor, and as the owner with GitHub stubbed), backup and restore, Reset everything across two tabs, a failing API, the 390, 820 and 1100 px layouts, keyboard use and themes. Nothing leaves the machine: any request a page makes to anywhere but this server is refused and fails the journey, the owner's sign-in code comes from a stub mailer, and the browser's clock is fixed at the fixture's morning.
 
-Playwright is not a dependency of the scanner. Install it once, globally, at the version CI uses (`PLAYWRIGHT_VERSION` in `.github/workflows/test.yml`):
+`browser/run.ts` builds the web app once and runs three files at a time; `JOURNEY_JOBS` is another number. Each file has its own database, server and browser, so they do not see each other. What they share is in `browser/journey.ts`. A journey waits for what it expects (`until`, `waitFor`), never for a time; where it shows that nothing happens, `lull` waits a moment and says why.
+
+Playwright comes with `npm install`, at the version in `package.json` (a development package: servers install without it). Its Chromium is fetched once, and again after a new version:
 
 ```bash
-npm install -g playwright@1.63.0 && npx playwright install chromium
+npx playwright install chromium
 ```
 
 A failed journey leaves a screenshot of each of its pages in `JOURNEY_ARTIFACTS`, if set. To look at the fixture yourself, seed an empty database with `npm run seed:fixture`, run `npm run build:web` and start the server on it.
 
-**CI** (`.github/workflows/test.yml`, every pull request and every push to `main`): `npm ci --ignore-scripts`, the type check and the suite on Node 22 and 24 with PostgreSQL 17, a clean migrate of an empty database (twice: the second run changes nothing), an upgrade from the previous commit's schema (`.github/scripts/upgrade-check.sh`: migrated and seeded by the old code, migrated forward by the new, then read through the API), and the browser journeys. Each job publishes its run, failure and skip counts to the job summary and fails if any test was skipped (`.github/scripts/test-summary.ts`).
+**CI** (`.github/workflows/test.yml`, every pull request and every push to `main`): `npm ci --ignore-scripts`, the type check, the linter (`npm run lint`, rules in `.oxlintrc.json`), a build of the web app and the suite on Node 22 and 24 with PostgreSQL 17, a clean migrate of an empty database (twice: the second run changes nothing), an upgrade from the previous commit's schema (`.github/scripts/upgrade-check.sh`: migrated and seeded by the old code, migrated forward by the new, then read through the API), and the browser journeys. Each job publishes its run, failure and skip counts to the job summary and fails if any test was skipped (`.github/scripts/test-summary.ts`).
+
+**Packages.** Every version is pinned. `.github/workflows/audit.yml` asks npm once a week, and on every pull request that changes the packages, whether one of them or the copied pdf.js has a known security problem (high or critical); a failure there does not hold back a deploy. Dependabot (`.github/dependabot.yml`) proposes newer versions of the packages and of the GitHub Actions each week.

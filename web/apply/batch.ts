@@ -71,6 +71,7 @@ export async function prepareMany(jobs: Job[], ctx: PrepareContext, { limit = 3,
   const worker = async () => {
     while (next < jobs.length && !stopped()) {
       const job = jobs[next++];
+      if (!job) break;
       try { await save(await prepareOne(job, ctx)); ok++; } catch (err) { console.warn('Quick apply:', err); }
       onStep({ done: ++done, of: jobs.length, job });
     }

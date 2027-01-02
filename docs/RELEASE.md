@@ -11,13 +11,13 @@ Install: [README.md, Run it yourself](../README.md#run-it-yourself) (local or Do
 ## 1. Tests and pages
 
 - [ ] `cd scanner && DATABASE_URL=postgres://… npm test` passes, with a Postgres so the database tests run too.
-- [ ] `npm run typecheck` and `npm run build:web` pass in `scanner/`.
+- [ ] `npm run typecheck`, `npm run lint` and `npm run build:web` pass in `scanner/`.
 - [ ] With a local server on a scanned database, `/`, `/features`, `/wiring`, `/backend`, `/loops`, `/quality`, `/visualize`, `/typescript`, `/changelog`, `/about`, `/privacy` and `/terms` load with no console
       errors or Content-Security-Policy violations, at desktop width and at phone width (390 px). An address that
       does not exist shows the 404 page (`web/404.html`, `web/lost.ts`), and its globe finds the island.
 
 - [ ] **Version.** Every pull request that changes the app (`web/`, `scanner/src/`, `scanner/db/`, `data/`) bumps
-      `VERSION` one step with `node scripts/bump-version.ts`:
+      `VERSION` one step with `node scripts/bump-version.ts` (a new version of a development tool in `scanner/package.json` does not count):
       - `patch` (1.7.1 → 1.7.2) for everything small: fixes, wording, design tweaks, and pages about the project such as
         `/backend` and `/quality`. When in doubt, it is a patch.
       - `minor` (1.7.2 → 1.8.0) only for something new that a job seeker would notice and use, such as interview prep.
@@ -89,7 +89,7 @@ unless the code is wrong.
 - [ ] **Applications.** Open posting only opens it; Mark applied (or Yes after coming back, or I sent it in ⚡ Quick apply)
       is what marks a role applied (`web/jobui.ts`, `web/applications.ts`, `web/apply/ui.ts`). README.md, `web/about.html` and `web/privacy.html` say so.
 - [ ] **Chat.** Keep, Pass and "Yes, sent" write the same records as Advanced (`web/chat/ui.ts`, `web/tracker.ts`), no typed question reaches the Borderless
-      server, and nothing goes to an AI before you agree (docs/CHAT.md, `web/privacy.html`; the journeys named #418 in `scanner/browser/journeys.ts`).
+      server, and nothing goes to an AI before you agree (docs/CHAT.md, `web/privacy.html`; the journeys named #418 in `scanner/browser/journeys/chat.ts`).
 - [ ] **Baby mode.** Nothing said is saved or sent, and the browser listens only on the device (`processLocally` in `web/handsfree.ts`);
       [BABY-MODE.md](BABY-MODE.md), README.md and `web/privacy.html` say so.
 - [ ] **Quick apply.** Borderless sends no application, and no detail of a person to its server
@@ -101,7 +101,7 @@ unless the code is wrong.
       `web/apply/systems.ts` with its sources: read them again now and then, update `checked`, and keep
       [QUICK-APPLY.md](QUICK-APPLY.md), README.md and `web/privacy.html` in step.
 - [ ] **Browser storage.** Every IndexedDB key, localStorage and sessionStorage key and cache the app writes (`grep -rn "store.put('kv'\|localStorage\|sessionStorage\|tab.set\|device.set\|keepSecret\|caches\." web/`)
-      is in the table on `web/privacy.html`, and Erase everything and the export (`web/data-ui.ts`, `web/backup.ts`) still
+      is in the table on `web/privacy.html`, and Erase everything and the export (`web/data-ui.ts`, `web/backup-io.ts`) still
       cover what the page says.
 - [ ] **What leaves the browser.** The Content-Security-Policy in `scanner/src/server.ts` still allows only this
       server and the addresses in `CONNECT` (`web/llm/providers.ts`): four AI services and Ollama on the visitor's own computer. Any new request that carries something personal is on `web/privacy.html`.

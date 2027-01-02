@@ -7,10 +7,11 @@
 //
 // Hiding here is yours alone. Taking an employer out for everyone is the owner's edit (admin.ts).
 
-import { h, fmtDay } from './dom.ts';
+import { h, fmtDay, mountDialog } from './dom.ts';
 import { localDay, newId } from './browser-safe.ts';
-import { sendIssue, toast } from './issue.ts';
-import { reportsAllowed } from './report.ts';
+import { sendIssue } from './issue-send.ts';
+import { toast } from './toast.ts';
+import { reportsAllowed } from './report-button.ts';
 import type { Tracker } from './tracker.ts';
 import type { ApplyLimit, Day, JobRecord } from './types.ts';
 
@@ -36,8 +37,8 @@ export function limitState(limit: ApplyLimit | null | undefined, apps: Pick<JobR
   if (!limit) return null;
   const at = apps.map((r) => (r.appliedAt && r.appliedAt !== 'unknown' ? Date.parse(r.appliedAt) : NaN));
   const inside = at.filter((t) => t <= now && now - t < limit.days * DAY).sort((a, b) => b - a);
-  const full = inside.length >= limit.max;
-  return { ...limit, used: inside.length, undated: at.filter(Number.isNaN).length, full, next: full ? localDay(inside[limit.max - 1] + limit.days * DAY) : null };
+  const full = inside.length >= limit.max, first = inside[limit.max - 1];
+  return { ...limit, used: inside.length, undated: at.filter(Number.isNaN).length, full, next: full && first !== undefined ? localDay(first + limit.days * DAY) : null };
 }
 /** The state in one line. */
 export function limitText(s: LimitState | null | undefined): string {
@@ -74,7 +75,7 @@ let hideDialog: HTMLDialogElement | null = null, hideShown: string | null = null
 
 function askWhy(tracker: Pick<Tracker, 'setAway'>, c: Named, after: () => void) {
   const dialog = hideDialog ??= h('dialog', { class: 'settings report', 'aria-label': 'Hide a company' });
-  if (!dialog.isConnected) document.body.append(dialog);
+  mountDialog(dialog);
   hideShown = c.id;
   const F: HideForm = hideForms.get(c.id) ?? { reason: 'mine', note: '', ref: newId(), again: false, error: '' };
   hideForms.set(c.id, F);

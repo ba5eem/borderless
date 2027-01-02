@@ -15,7 +15,14 @@
     }
   },
   "include": [
-    "web",
-    "extension"
+    "web"
+  ],
+  "exclude": [
+    "web/vendor"
+  ],
+  "references": [
+    {
+      "path": "./tsconfig.vendor.json"
+    }
   ]
 }

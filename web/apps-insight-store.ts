@@ -13,6 +13,15 @@ import { newId } from './browser-safe.ts';
 import type { Idea } from './career.ts';
 import type { Day, IsoTime } from './types.ts';
 
+declare module './store.ts' {
+  interface KvSchema {
+    /** The words of the postings you applied to, and the changes you are trying (#416). */
+    snapshots: Record<string, Snapshot>;
+    experiments: Record<string, Experiment>;
+    insightIdeas: SavedIdeas | null;
+  }
+}
+
 export interface Snapshot { at: IsoTime; text: string; from: 'borderless' | 'you' }
 /** A change to how you apply, from a day on; `kind` keeps it to one kind of job (bullets.ts kindOf). */
 export interface Experiment { id: string; name: string; change: string; start: Day; end?: Day; kind?: string; at: IsoTime }
@@ -63,7 +72,7 @@ export function createInsightStore(db: Pick<typeof store, 'get' | 'update'> = st
       const all = cleanSnapshots(was);
       if (t) all[key] = { at: now(), text: t, from }; else delete all[key];
       // The newest stay when there are more than fit.
-      for (const k of Object.keys(all).sort((a, b) => all[b].at.localeCompare(all[a].at)).slice(MAX_SNAPSHOTS)) delete all[k];
+      for (const [k] of Object.entries(all).sort(([, a], [, b]) => b.at.localeCompare(a.at)).slice(MAX_SNAPSHOTS)) delete all[k];
       return (S = all);
     });
     tell();

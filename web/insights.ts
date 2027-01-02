@@ -5,6 +5,7 @@
 
 import { CATEGORIES, categoriesOf } from './categories.ts';
 import { applications } from './stats.ts';
+import { itemAt, sure } from './sure.ts';
 import { DECISIONS, MANUAL, hiddenByYou, localDay, usageOf } from './tracker.ts';
 import type { Day, Draft, IsoTime, JobRecord, TrackerData } from './types.ts';
 
@@ -110,7 +111,7 @@ export function signals(T: Tracked, H: Pick<Insights, 'set' | 'work'>, drafts: D
 
   const edits = new Map<string, Day[]>();
   for (const w of H.work) if (within(w.at, WINDOW) && undecided(jobs[w.key])) edits.set(w.key, [...edits.get(w.key) ?? [], localDay(w.at)]);
-  for (const [key, days] of [...edits].sort((a, b) => b[1].length - a[1].length)) if (days.length >= H.set.edits.n && days.includes(today)) add({ kind: 'edits', key, r: jobs[key], n: days.length, trace: ticks(days, today, WINDOW) });
+  for (const [key, days] of [...edits].sort((a, b) => b[1].length - a[1].length)) if (days.length >= H.set.edits.n && days.includes(today)) add({ kind: 'edits', key, r: jobs[key] ?? null, n: days.length, trace: ticks(days, today, WINDOW) });
 
   const visits = new Map<string, Set<Day>>(), read = new Set<string>();
   for (const o of T.opens ?? []) {
@@ -119,7 +120,7 @@ export function signals(T: Tracked, H: Pick<Insights, 'set' | 'work'>, drafts: D
     visits.set(o.key, (visits.get(o.key) ?? new Set()).add(d));
     if (d === today) read.add(o.key);
   }
-  for (const [key, days] of [...visits].sort((a, b) => b[1].size - a[1].size)) if (days.size >= H.set.revisit.n && days.has(today)) add({ kind: 'revisit', key, r: jobs[key], n: days.size, trace: ticks(days, today, WINDOW) });
+  for (const [key, days] of [...visits].sort((a, b) => b[1].size - a[1].size)) if (days.size >= H.set.revisit.n && days.has(today)) add({ kind: 'revisit', key, r: jobs[key] ?? null, n: days.size, trace: ticks(days, today, WINDOW) });
 
   const applied = Object.values(jobs).some((r) => r.appliedAt && r.appliedAt !== 'unknown' && localDay(r.appliedAt) === today);
   if (!applied && read.size >= H.set.browse.n) add({ kind: 'browse', key: '', r: null, n: read.size, trace: [...read].slice(0, WINDOW).map(() => true) });
@@ -192,9 +193,11 @@ export interface WorkStyle {
   /** The kind of job you apply to most. */
   kind: { label: string; n: number; of: number } | null;
 }
-const median = (xs: number[]) => { const a = [...xs].sort((x, y) => x - y); return a.length ? a[Math.floor((a.length - 1) / 2)] : 0; };
+const median = (xs: number[]) => { const a = [...xs].sort((x, y) => x - y); return a[Math.floor((a.length - 1) / 2)] ?? 0; };
 const weekday = (d: Date) => (d.getDay() + 6) % 7;
 const grid = () => Array.from({ length: 7 }, () => Array<number>(BLOCKS).fill(0));
+/** Adds to the part of the week a time is in. */
+const count = (to: number[][], d: Date, n: number) => { const row = itemAt(to, weekday(d)), b = Math.floor(d.getHours() / BLOCK_H); row[b] = (row[b] ?? 0) + n; };
 
 export function workStyle(T: Tracked, H: Pick<Insights, 'work'>, drafts: Drafts = {}, now = Date.now()): WorkStyle {
   const jobs = Object.values(T.jobs ?? {}), cells = grid(), sent = grid(), days = new Set<string>();
@@ -202,13 +205,13 @@ export function workStyle(T: Tracked, H: Pick<Insights, 'work'>, drafts: Drafts 
   for (const [k, s] of Object.entries(usageOf({ ...T }).hours)) {
     const d = new Date(`${k}:00:00`);
     if (!Number.isFinite(d.getTime()) || !(s > 0)) continue;
-    cells[weekday(d)][Math.floor(d.getHours() / BLOCK_H)] += s; seconds += s; days.add(k.slice(0, 10));
+    count(cells, d, s); seconds += s; days.add(k.slice(0, 10));
   }
   // An application typed in by hand has a day and no hour.
-  for (const r of jobs) if (r.source !== MANUAL && r.appliedAt && r.appliedAt !== 'unknown') { const d = new Date(r.appliedAt); if (Number.isFinite(d.getTime())) sent[weekday(d)][Math.floor(d.getHours() / BLOCK_H)]++; }
+  for (const r of jobs) if (r.source !== MANUAL && r.appliedAt && r.appliedAt !== 'unknown') { const d = new Date(r.appliedAt); if (Number.isFinite(d.getTime())) count(sent, d, 1); }
   const top = (xs: number[]) => xs.indexOf(Math.max(...xs)), enough = days.size >= ENOUGH_DAYS && seconds >= ENOUGH_S;
   const rhythm: Rhythm = { cells, sent, max: Math.max(...cells.flat()), days: days.size, seconds,
-    best: enough ? { day: top(cells.map((r) => r.reduce((a, b) => a + b, 0))), block: top(cells[0].map((_, i) => cells.reduce((a, r) => a + r[i], 0))) } : null };
+    best: enough ? { day: top(cells.map((r) => r.reduce((a, b) => a + b, 0))), block: top(Array.from({ length: BLOCKS }, (_, i) => cells.reduce((a, r) => a + (r[i] ?? 0), 0))) } : null };
 
   const times = workTimes(T, H.work, drafts), here = jobs.filter((r) => r.source !== MANUAL);
   const answered = (r: JobRecord) => !!r.appliedAt && !!r.outcome && r.outcome !== 'no_reply';
@@ -228,13 +231,13 @@ export function workStyle(T: Tracked, H: Pick<Insights, 'work'>, drafts: Drafts 
     finish: started.length >= 4 ? { done, of: started.length } : null,
     stops: started.length - done >= 3 ? (Object.entries(at) as [Stop, number][]).filter(([, n]) => n).map(([x, n]) => ({ at: x, n })).sort((a, b) => b.n - a.n) : [],
     sessions: ses.length >= 3 ? { n: median(ses), of: ses.length } : null,
-    kind: k ? { label: CATEGORIES.find((c) => c.key === k[0])!.label, n: Math.round(k[1] * apps.length), of: apps.length } : null,
+    kind: k ? { label: sure(CATEGORIES.find((c) => c.key === k[0]), `the kind of job ${k[0]}`).label, n: Math.round(k[1] * apps.length), of: apps.length } : null,
   };
 }
 /** The part of your applications that went to each kind of job; empty until there are three. */
 export function usualKinds(T: Tracked): Record<string, number> {
   const apps = applications(T), n: Record<string, number> = {};
   if (apps.length < 3) return n;
-  for (const a of apps) for (const i of categoriesOf(a.r.title ?? '')) n[CATEGORIES[i].key] = (n[CATEGORIES[i].key] ?? 0) + 1 / apps.length;
+  for (const a of apps) for (const i of categoriesOf(a.r.title ?? '')) { const { key } = itemAt(CATEGORIES, i); n[key] = (n[key] ?? 0) + 1 / apps.length; }
   return n;
 }

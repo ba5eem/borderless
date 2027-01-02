@@ -7,6 +7,7 @@
 
 import { ENOUGH, kindLabel } from './bullets.ts';
 import { fmtDay, h, usd } from './dom.ts';
+import { confirmAction } from './ask.ts';
 import { MIN_SAY, TIMING, compare, groupsOf, insights, statementsOf } from './apps-insight.ts';
 import { sentTo } from './llm/providers.ts';
 import { localDay } from './tracker.ts';
@@ -100,10 +101,10 @@ export function createInsightView(ctx: InsightViewContext) {
       if (!ai) throw new Error('This part could not be loaded. Check your connection and try again.');
       const r = await ai.careerIdeas(await ai.makeClient(key), all);
       ctx.addSpend(r.usd);
-      await ctx.store.setIdeas(r.ideas.map((i) => ({ ...i, based_on: i.based_on.map((n) => all[n - 1].text) })));
+      await ctx.store.setIdeas(r.ideas.map((i) => ({ ...i, based_on: i.based_on.flatMap((n) => all[n - 1]?.text ?? []) })));
       A.note = `Cost ${usd(r.usd)}.${r.ideas.length ? '' : ' It had nothing to add: there is too little to go on yet.'}`;
     } catch (err) {
-      if ((err as PaidError | undefined)?.usd) ctx.addSpend((err as PaidError).usd!);
+      const paid = (err as PaidError | undefined)?.usd; if (paid) ctx.addSpend(paid);
       A.error = String(ai ? (await ai.describeError(err)).text : (err as Error).message).split(key).join('[key]');
     }
     A.busy = false; ctx.redraw();
@@ -155,7 +156,7 @@ export function createInsightView(ctx: InsightViewContext) {
     const beside = (g: Group): Kid => (g.beside ? [tag('pattern'), ' ', g.beside === 'better' ? 'More interviews than the rest' : 'Fewer interviews than the rest'] : g.key ? h('span', { class: 'mut' }, g.answered < ENOUGH ? `Too few answers: ${g.answered} of ${ENOUGH}` : 'No clear difference') : h('span', { class: 'mut' }, '—'));
     return sec('groups', 'How each group did', `A group is compared with the rest only when both have ${ENOUGH} answers, and only a clear difference is named.`,
       h('label', { class: 'ins-cut' }, 'Group by ', h('select', { class: 'se sm', 'aria-label': 'Group applications by', onchange: (e: Event & { target: HTMLSelectElement }) => { U.cut = e.target.value as Cut; ctx.redraw(); } }, cuts.map(([k, t]) => h('option', { value: k, selected: k === U.cut }, t)))),
-      h('table', { class: 'ins-table' }, h('thead', null, h('tr', null, h('th', { scope: 'col' }, CUTS.find(([k]) => k === U.cut)![1]), ...['Sent', 'Answered', 'Interviews', 'Turned down', 'Waiting'].map((t) => h('th', { scope: 'col', class: 'm' }, t)), h('th', { scope: 'col' }, 'Beside the rest'))),
+      h('table', { class: 'ins-table' }, h('thead', null, h('tr', null, h('th', { scope: 'col' }, CUTS.find(([k]) => k === U.cut)?.[1]), ...['Sent', 'Answered', 'Interviews', 'Turned down', 'Waiting'].map((t) => h('th', { scope: 'col', class: 'm' }, t)), h('th', { scope: 'col' }, 'Beside the rest'))),
         h('tbody', null, G.map((g) => h('tr', null, h('th', { scope: 'row' }, g.label), ...[g.n, g.answered, g.interviews, g.rejected, g.waiting].map((n) => h('td', { class: 'm' }, n)), h('td', null, beside(g)))))));
   }
 
@@ -166,7 +167,7 @@ export function createInsightView(ctx: InsightViewContext) {
       h('table', { class: 'ins-table' }, h('thead', null, h('tr', null, h('th', { scope: 'col' }, ''), ...['Sent', 'Answered', 'Interviews', 'Turned down', 'Waiting'].map((t) => h('th', { scope: 'col', class: 'm' }, t)))), h('tbody', null, side('Before', c.before), side(x.end ? 'During' : 'Since', c.after))),
       h('p', null, tag(c.verdict === 'early' || c.verdict === 'same' ? 'fact' : 'pattern'), ' ', c.text, c.left ? ` ${s(c.left, 'application')} with no day ${c.left === 1 ? 'is' : 'are'} on neither side.` : ''),
       h('div', { class: 'row' }, x.end ? null : h('button', { class: 'sg sm', type: 'button', 'aria-label': `End ${x.name} today`, onclick: () => ctx.store.saveExperiment({ ...x, end: localDay() }) }, 'End it today'),
-        h('button', { class: 'lk', type: 'button', 'aria-label': `Remove ${x.name}`, onclick: () => { if (confirm('Remove this experiment? Your applications stay.')) ctx.store.removeExperiment(x.id); } }, 'Remove')));
+        h('button', { class: 'lk', type: 'button', 'aria-label': `Remove ${x.name}`, onclick: async () => { if (await confirmAction('Remove this experiment?', { detail: 'Your applications stay.', yes: 'Remove', danger: true })) ctx.store.removeExperiment(x.id); } }, 'Remove')));
   }
   function experiments(I: Insights): Kid {
     const list = ctx.store.experiments, kinds = groupsOf(I.rows, 'kind').filter((g) => g.key), f = U.form;

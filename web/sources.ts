@@ -29,12 +29,12 @@ export function cleanSourceName(s: unknown): string | null {
  */
 export function sourceInfo(r: Sourced | null | undefined): { name: string; tip: string } | null {
   const src = typeof r?.source === 'string' ? r.source : r?.source ? 'hiringcafe' : '';
-  if (!src) return null;
+  if (!r || !src) return null;
   if (src === 'you') return { name: 'Added by you', tip: 'An application you made elsewhere and entered yourself' };
   if (src === 'hiringcafe') return { name: 'HiringCafe', tip: 'Found on HiringCafe with your Claude key; not tracked by Borderless' };
   const id = src.startsWith('research:') ? src.slice(9) : src;
-  const name = cleanSourceName(r!.sourceName) ?? PRESET_NAMES[id] ?? FALLBACK;
-  const label = cleanSourceName(r!.sourceLabel);
+  const name = cleanSourceName(r.sourceName) ?? PRESET_NAMES[id] ?? FALLBACK;
+  const label = cleanSourceName(r.sourceLabel);
   return { name, tip: `${label ? `Found ${label}` : name === FALLBACK ? 'Found with a job search you added' : `Found via ${name}`}; not tracked by Borderless` };
 }
 
@@ -49,10 +49,10 @@ export const actedOn = (r: JobRecord) => !!(r.savedAt || r.appliedAt || r.autoAp
  * forgets their links in the opens log (the open itself still counts). Returns the number dropped.
  */
 export function pruneExpiredJobs(T: Partial<TrackerData> | null | undefined, now = Date.now()): number {
-  const gone = new Set<string>();
-  for (const [k, r] of Object.entries(T?.jobs ?? {})) {
-    if (r?.source && r.expiresAt && Date.parse(r.expiresAt) < now && !actedOn(r)) { delete T!.jobs![k]; gone.add(k); }
+  const gone = new Set<string>(), jobs = T?.jobs ?? {};
+  for (const [k, r] of Object.entries(jobs)) {
+    if (r?.source && r.expiresAt && Date.parse(r.expiresAt) < now && !actedOn(r)) { delete jobs[k]; gone.add(k); }
   }
-  if (gone.size) for (const o of T!.opens ?? []) if (gone.has(o.key)) o.key = 'expired';
+  if (gone.size) for (const o of T?.opens ?? []) if (gone.has(o.key)) o.key = 'expired';
   return gone.size;
 }

@@ -4,8 +4,9 @@
 
 import { getHtml, getJson } from '../src/http.ts';
 import { htmlToText } from '../src/text.ts';
-import { fetchJobs, findBoards, PLATFORMS } from '../src/ats/index.ts';
+import { findBoards, PLATFORMS } from '../src/ats/index.ts';
 import { boardKey } from '../src/ownboards.ts';
+import { itemAt } from '../src/sure.ts';
 import { isOwn } from '../loop/evidence.ts';
 import { config as shared } from '../loop/log.ts';
 import type { BoardRef, SeedCompany } from '../src/types.ts';
@@ -35,7 +36,7 @@ export const flat = (s: unknown) => String(s ?? '').normalize('NFKC').toLowerCas
 /** The day a page says it was written: articles only, or null. */
 export function pageDate(html: string): Day | null {
   const m = /(?:article:published_time|datePublished)["']?[^>]{0,40}?(?:content=|:)\s*["'](\d{4}-\d{2}-\d{2})/i.exec(html) ?? /content=["'](\d{4}-\d{2}-\d{2})[^"']*["'][^>]{0,60}article:published_time/i.exec(html);
-  return m ? m[1] : null;
+  return m?.[1] ?? null;
 }
 
 /** Reads the live web and Borderless's public list. Evals and tests give recorded answers instead. */
@@ -43,7 +44,7 @@ export const live: Source = {
   async page(url) {
     const { html, finalUrl } = await getHtml(url, { timeoutMs: 15_000 });
     const links = [...html.matchAll(/<a\b[^>]*href\s*=\s*["']([^"'#]+)["'][^>]*>([\s\S]{0,300}?)<\/a>/gi)]
-      .map((m) => { try { return { url: new URL(m[1], finalUrl).href, text: htmlToText(m[2]).slice(0, 80) }; } catch { return null; } })
+      .map((m) => { try { return { url: new URL(itemAt(m, 1), finalUrl).href, text: htmlToText(m[2]).slice(0, 80) }; } catch { return null; } })
       .filter((l) => l && /^https?:/.test(l.url) && ABOUT.test(`${l.url} ${l.text}`)) as Page['links'];
     return { url, finalUrl, day: pageDate(html), text: htmlToText(html).slice(0, KEEP), links: [...new Map(links.map((l) => [l.url, l])).values()].slice(0, 40) };
   },
@@ -125,10 +126,11 @@ const NOT_HIRING = /\b(customers?|clients?|users?|merchants?|shops?|downloads?|a
  */
 export function proof({ company, boards = [], verdict, quote, page }: Claim & { verdict: string }): Proof {
   const no = (why: string): Proof => ({ ok: false, why }), q = flat(quote);
-  if (!SAYS[verdict]) return no('this verdict is not proposed');
+  const says = SAYS[verdict];
+  if (!says) return no('this verdict is not proposed');
   const there = found({ company, boards, quote, page });
   if (!there.ok) return there;
-  if (!SAYS[verdict].test(q)) return no('the quote does not say that');
+  if (!says.test(q)) return no('the quote does not say that');
   if (verdict === 'worldwide_confirmed' && NOT_HIRING.test(q)) return no('the quote is about customers, not about hiring');
   return { ok: true };
 }
@@ -139,6 +141,7 @@ export function found({ company, boards = [], quote, page }: Claim): Proof {
   if (!speaksFor(company, (page as Page).finalUrl, boards)) return no('the page is not the company\'s own');
   if (q.length < 20 || String(quote).length > 250) return no('the quote is too short or too long');
   if (!flat(page.text).includes(q)) return no('the quote is not on the page');
-  if ((page as Page).day && (page as Page).day! < '2024-01-01') return no(`the page is from ${(page as Page).day}`);
+  const { day } = page as Page;
+  if (day && day < '2024-01-01') return no(`the page is from ${day}`);
   return { ok: true };
 }

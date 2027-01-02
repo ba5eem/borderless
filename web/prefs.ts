@@ -7,6 +7,7 @@
 import { h } from './dom.ts';
 import { CATEGORIES } from './categories.ts';
 import { placesOf } from './filters.ts';
+import { edited } from './keeper.ts';
 import { tipsOn, setTips } from './tips.ts';
 import { BABY_SHORTCUT, setStartsInBabyMode, startsInBabyMode } from './babymode.ts';
 import { whereControl } from './where.ts';
@@ -48,7 +49,7 @@ export const languageList = (id: string) => h('datalist', { id }, LANGUAGES.map(
 
 /**
  * ctx: { profile() (the current profile), update(patch) (ai-ui.ts updateProfile: saves, then
- * re-plans) }. Returns { section(), open(), dialog, button }: section() is a fresh form each call,
+ * re-plans) }. Returns { section(), open(), dialog }: section() is a fresh form each call,
  * for a settings page; open() shows it in its own dialog.
  */
 export function createPrefs(ctx: PrefsContext) {
@@ -74,9 +75,11 @@ export function createPrefs(ctx: PrefsContext) {
     };
     const places = placesOf(pf);
     const read = () => readPrefs({ citizenship: f.citizenship.value, languages: f.languages.value, level: f.level.read(), urgency: f.urgency.read(), livesIn: f.livesIn.value, regions: f.regions.value, categories: [...f.categories.querySelectorAll<HTMLInputElement>('input:checked')].map((i) => i.value), include: f.include.value, exclude: f.exclude.value, stack: f.stack.value });
+    let shown = read();
     const status = h('p', { class: 'snote', role: 'status', hidden: !note }, note);
     const save = async () => {
-      try { await ctx.update(read()); note = 'Saved in this browser. Lists and “open to you” checks use them now.'; } catch (err) { note = `Could not save: ${(err as Error | undefined)?.message ?? err}`; }
+      const now = read();
+      try { await ctx.update(edited(now, shown)); shown = now; note = 'Saved in this browser. Lists and “open to you” checks use them now.'; } catch (err) { note = `Could not save: ${(err as Error | undefined)?.message ?? err}`; }
       if (dialog.open) draw(); else { status.hidden = false; status.textContent = note; }
     };
     return h('form', { class: 'sform prefs-form', onsubmit: (e: SubmitEvent) => { e.preventDefault(); save(); } },
@@ -114,9 +117,10 @@ export function createPrefs(ctx: PrefsContext) {
   }
 
   function draw() {
+    const from = back;
     dialog.replaceChildren(
       h('div', { class: 'shead' },
-        back ? h('button', { class: 'jb', type: 'button', onclick: () => { const b = back!; dialog.close(); b.go(); } }, `← ${back.label}`) : null,
+        from ? h('button', { class: 'jb', type: 'button', onclick: () => { dialog.close(); from.go(); } }, `← ${from.label}`) : null,
         h('h2', { class: 'h', style: back ? { flex: '1', marginLeft: '10px' } : null }, 'Your preferences'),
         h('button', { class: 'jb', type: 'button', onclick: () => dialog.close() }, back ? 'Done' : 'Close')),
       section());
@@ -130,6 +134,5 @@ export function createPrefs(ctx: PrefsContext) {
     // the popup to make room (#202): only a mouse-and-keyboard screen starts in the first field.
     if (!matchMedia('(pointer: coarse)').matches) dialog.querySelector<HTMLElement>('#pr-cit')?.focus({ preventScroll: true });
   }
-  const button = h('button', { class: 'sg sm prefs-btn', type: 'button', title: 'Your citizenship, languages, level and skills, and the roles you want: used for matches, “Your stack” and “open to you”. No key needed.', onclick: () => open() }, '⚙ Preferences');
-  return { section, open, dialog, button };
+  return { section, open, dialog };
 }

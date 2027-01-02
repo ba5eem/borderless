@@ -158,8 +158,9 @@ Borderless, as before.
 - **It touches no CAPTCHA**, signs in nowhere, and makes no request of its own. It has no server.
 - **It keeps nothing.** One application at a time, in the browser's memory (`chrome.storage.session`, which pages
   cannot read). It is dropped when the form's tab is closed, when the browser is closed, and after 30 minutes.
-- **It asks for little.** The permission `storage`, and to run on four addresses: `job-boards.greenhouse.io`,
-  `boards.greenhouse.io`, `jobs.lever.co`, `jobs.eu.lever.co`, plus the Borderless site it was built for. It cannot
+- **It asks for little.** The permission `storage`, and to run on six addresses: `job-boards.greenhouse.io`,
+  `boards.greenhouse.io`, `jobs.lever.co` and the European ones, `job-boards.eu.greenhouse.io`,
+  `boards.eu.greenhouse.io`, `jobs.eu.lever.co`, plus the Borderless site it was built for. It cannot
   read your tabs or any other site.
 
 ### What you should know
@@ -178,7 +179,7 @@ is meant is your choice, so the extension leaves that box and says why.
 | The packet | `web/apply/packet.ts` | One approved application: each field by the name its form uses, its value or file, and what is left for you. Also which address is which form. Shared by the page and the extension |
 | The bridge | `extension/src/bridge.ts` | Runs on the Borderless page only. Passes window messages between the page and the extension, and says the extension is there |
 | The background part | `extension/src/background.ts` | Checks the packet, opens the form's own page, holds the packet for that tab, and passes the result back |
-| The filler | `extension/src/filler.ts`, `fill.ts`, `panel.ts` | Runs on the four form addresses. Asks whether an application waits for this form, fills it, reads it back, shows the result |
+| The filler | `extension/src/filler.ts`, `fill.ts`, `match.ts`, `panel.ts` | Runs on the six form addresses. Asks whether an application waits for this form, fills it, reads it back, shows the result |
 | The button in the toolbar | `extension/popup.html`, `extension/src/popup.ts` | Says what the extension does on the page in front, and the steps (#506). Not needed to fill a form. It asks the extension's own part in that page, so it needs no right to read your tabs; on any other page it says that there is nothing to do |
 
 The page gives the form's address, but the extension decides what to open: the address itself when that is the form,
@@ -235,10 +236,11 @@ Its version is the app's. Nothing built is kept in the repository.
 
 `scanner/test/apply-forms.test.ts` (the readers and the cache), `quick-apply.test.ts` (filling, the right-to-work rule,
 readiness, approval, duplicates), `quick-apply-store.test.ts` (preparing, keeping, backup), `api.test.ts` (the route),
-and two journeys in `scanner/browser/journeys.ts` (desktop and phone).
+and two journeys in `scanner/browser/journeys/quick-apply.ts` (desktop and phone).
 
 The extension: `scanner/test/apply-packet.test.ts` (the packet, which form an address is, what the extension accepts,
-and the built code) and two journeys with the real extension loaded in Chromium. No journey reaches a hiring system:
+and the built code), `extension.test.ts` (which choice is meant, and the background part, the bridge and the filler on a
+stand-in for the browser) and two journeys with the real extension loaded in Chromium. No journey reaches a hiring system:
 the two forms are stand-ins (`scanner/browser/forms.ts`, `forms-page.ts`) built to behave as the real ones were found
 to, and that browser can reach this computer only. A stand-in proves the extension against what was seen on
 2027-01-01, not against what a hiring system does today; try it on a real form, without sending, after either changes.

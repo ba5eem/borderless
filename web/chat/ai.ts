@@ -66,7 +66,8 @@ export async function askJob(client: AiClient, { question, src, before, job = nu
   if (job?.id != null) lookups.seeRole({ id: job.id, title: job.title });
   if (job?.companyId) lookups.seeCompany(job.companyId, job.company);
   const about = job ? `The job this is about, with what Borderless worked out about it:\n${data({ role_id: job.id, title: job.title, company: job.company, company_id: job.companyId, location: job.location, worked_out: job.known, posting: job.posting.slice(0, MAX_POSTING) || null, posting_cut: job.posting.length > MAX_POSTING })}\n\n` : '';
-  if (about && turns.length) turns[0] = { ...turns[0], content: about + turns[0].content };
+  const [first] = turns;
+  if (about && first) turns[0] = { ...first, content: about + first.content };
   const r = await ask(client, { question: turns.length ? question : about + question, history: turns, lookups, signal, onStep, system: job ? JOB_SYSTEM : HOME_SYSTEM, tools: CHAT_TOOLS });
   return { ...readReply(r.text, lookups.known, job?.posting ?? null), usd: r.usd, cv: r.resume, read: r.read };
 }

@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.tools.json",
+  "compilerOptions": {
+    // Off here only. A test that looks up what is not there fails by itself, and a guard for each of the more than a
+    // thousand look-ups would only hide what is tested. ios/scripts is here because the iOS app is on pause (CLAUDE.md).
+    "noUncheckedIndexedAccess": false
+  },
+  "include": ["scanner/test", "scanner/browser", "extension/src/chrome.d.ts", "ios/scripts"],
+  "references": [{ "path": "./tsconfig.vendor.json" }]
+}

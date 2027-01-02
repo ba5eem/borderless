@@ -50,6 +50,8 @@ export interface RoleAsks {
   reader: 'person' | 'ai' | 'email' | null;
   /** It was open when its board was first read, so how long it has been open is not known. */
   baseline: boolean;
+  /** There was no text to read, so nothing but the two beside this is known, and silence is no answer. The skills are the title's. */
+  unread?: boolean;
   /** Keys of skillwords.ts. */
   skills: string[];
 }
@@ -483,7 +485,7 @@ export interface OpenRole {
   limit: { where: string } | null;
   companies: string[];
   platform: string | null;
-  /** What it asks of you, or null when its text could not be read. */
+  /** What it asks of you (`unread`: it has no text); null when the server does not say. */
   asks?: RoleAsks | null;
 }
 export type OpenRoles = OpenRole[] & { pages: OpenList['pages'] };
@@ -585,11 +587,11 @@ export interface ApplyLimit { max: number; days: number }
 /** Your marks on companies and roles. */
 export interface Mine {
   watch: Record<string, boolean>;
-  applied: Record<string, boolean>;
   notes: Record<string, string>;
   hidden: Record<string, boolean>;
-  stack: string[];
 }
+/** What `mine` held as well before #553, and older backups still do: your applications are in the tracker and your skills in the profile. Read once, and moved there. */
+export interface LegacyMine { applied?: Record<string, boolean>; stack?: string[] }
 export type DocKind = 'resume' | 'cover';
 /** A résumé or letter (documents.ts); the file itself is under `docfile:<id>`. */
 export interface Doc {
@@ -643,7 +645,7 @@ export interface Draft { resume: DraftPart; cover: DraftPart; posting?: string; 
 export interface Sealed { v: number; iv: Uint8Array<ArrayBuffer>; ct: ArrayBuffer }
 export interface Settings { keyMode?: 'device' | 'session'; apiKey?: string; apiKeySealed?: Sealed; /** Small runs may start as the page opens (#376). */ autoRun?: boolean; [more: string]: unknown }
 
-// ---------- the app's own state (app.ts, mobile.ts) ----------
+// ---------- the app's own state (companies.ts) ----------
 /** The filters over the company list; a saved search keeps these (searches.ts). */
 export interface Filters {
   q: string;

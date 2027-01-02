@@ -12,6 +12,10 @@ import type { Insights, Pattern, PatternSetting, Signal, WorkKind } from './insi
 import type { Tracker } from './tracker.ts';
 import type { Job } from './types.ts';
 
+declare module './store.ts' {
+  interface KvSchema { insights: Insights; }
+}
+
 export type InsightsStore = ReturnType<typeof createInsights>;
 /** Read again before each write, so that two tabs keep each other's. */
 export function createInsights() {

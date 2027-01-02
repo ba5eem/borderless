@@ -17,10 +17,16 @@ async function waiting(): Promise<Packet | null> {
   }
   return null;
 }
+let busy = false;
+/** Fills once. A press while it is filling does nothing: two at a time would open and close each other's lists (#561). */
 async function run(p: Packet) {
-  const report = await fillForm(p);
-  showPanel(p, report, () => { run(p).catch((err) => console.warn(err)); });
-  await chrome.runtime.sendMessage({ type: 'done', report }).catch(() => {});
+  if (busy) return;
+  busy = true;
+  try {
+    const report = await fillForm(p);
+    showPanel(p, report, () => { run(p).catch((err) => console.warn(err)); });
+    await chrome.runtime.sendMessage({ type: 'done', report }).catch(() => {});
+  } finally { busy = false; }
 }
 let given: Packet | null = null;
 // The toolbar popup asks what this page is. Only a form answers; the role's title is the only thing it says of the application.

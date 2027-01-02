@@ -11,6 +11,7 @@ import { parseFeed } from './enrich.ts';
 import { tx } from './db.ts';
 import { safeJson, storedFacts } from './facts.ts';
 import { RETENTION, prune, type Pruned } from './retention.ts';
+import { one } from './sure.ts';
 import type { Day, Workplace } from '../../web/types.ts';
 import type { BoardPosting, PageRoleRow, Pool, Queryable } from './types.ts';
 
@@ -154,7 +155,7 @@ export async function applyBoardScan(client: Queryable, { boardId, jobs, day, at
     ? (sameNight ? (board?.consecutive_empty || 1) : (board?.consecutive_empty ?? 0) + 1)
     : 0;
   // The time of the empty read that counted, not of every one since: an hourly scan would push it along for ever.
-  const emptyAt = byId.size ? null : sameNight ? board!.last_empty : at;
+  const emptyAt = byId.size ? null : sameNight ? board?.last_empty ?? at : at;
 
   if (byId.size === 0 && openBefore >= SUSPECT_EMPTY_MIN_OPEN) {
     if (nextEmpty < EMPTY_NIGHTS_BEFORE_CLOSING) {
@@ -212,14 +213,14 @@ export async function applyBoardScan(client: Queryable, { boardId, jobs, day, at
     const facts = () => storedFacts({ title, location, workplace, description }, hash);
 
     if (!prev) {
-      const { rows } = await client.query<{ id: string }>(
+      const added = one(await client.query<{ id: string }>(
         `INSERT INTO postings (board_id, external_id, title, url, location, departments, workplace, description, content_hash, posted_at, raw, first_seen, last_seen, facts, skills, skills_key, baseline)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $12, $13, $14, $15, $16) RETURNING id`,
         [boardId, externalId, ...fields, day, ...facts(), baseline],
-      );
+      ));
       // From a cut-short list, "new" may only mean "inside the 2,000 read this time",
       // so these openings are marked for trends to leave out.
-      await event(rows[0].id, 'opened', truncated ? { truncated_read: true } : null);
+      await event(added.id, 'opened', truncated ? { truncated_read: true } : null);
       counts.opened++;
       continue;
     }
@@ -335,7 +336,7 @@ async function dateRoles(roles: ReadRole[], before: PageRoleRow[]): Promise<void
   }
   await runPool(open.slice(0, DATES_PER_SCAN), 4, async (r) => {
     // One that cannot be read now has no day yet, and is tried again in the next scan.
-    try { r.posted = zohoDate((await getHtml(r.url!)).html); } catch { /* not known */ }
+    try { if (r.url) r.posted = zohoDate((await getHtml(r.url)).html); } catch { /* not known */ }
   });
 }
 
@@ -404,7 +405,7 @@ export async function scanFeed(pool: Queryable, { company_id: companyId, feed }:
        ON CONFLICT (company_id, url) DO UPDATE SET title = EXCLUDED.title WHERE company_news.title IS DISTINCT FROM EXCLUDED.title`,
       [companyId, cleanText(i.url), cleanText(i.title), i.published, feed, day],
     );
-    added += rowCount!;
+    added += rowCount ?? 0;
   }
   return added;
 }
@@ -439,9 +440,9 @@ async function scanLocked(pool: Pool, { only, concurrency, log, startedBy, read 
   const day = scanDay();
   // This scan holds the lock, so a run still marked running was killed (#244).
   await pool.query(`UPDATE scan_runs SET finished_at = now(), status = 'failed', stats = coalesce(stats, '{}'::jsonb) || '{"error": "interrupted"}' WHERE status = 'running'`);
-  const { rows: [run] } = await pool.query<{ id: number }>(
+  const run = one(await pool.query<{ id: number }>(
     'INSERT INTO scan_runs (day, only_companies, started_by) VALUES ($1, $2, $3) RETURNING id', [day, only, startedBy],
-  );
+  ));
   const stats: ScanStats = { day, boards: 0, board_errors: 0, suspect_empty: 0, suspect_drop: 0, truncated: 0, seen: 0, opened: 0, changed: 0, reopened: 0, closed: 0, pages: 0, pages_changed: 0, page_errors: 0 };
   const started = Date.now(), policies = readOfficePolicies();
 
@@ -502,7 +503,7 @@ async function scanLocked(pool: Pool, { only, concurrency, log, startedBy, read 
     stats.feeds = feeds.length;
     stats.news = 0;
     await runPool(feeds, concurrency, async (f) => {
-      try { const n = await scanFeed(pool, f, day); stats.news! += n; } catch (err) {
+      try { const n = await scanFeed(pool, f, day); stats.news = (stats.news ?? 0) + n; } catch (err) {
         stats.feed_errors = (stats.feed_errors ?? 0) + 1;
         log(`  feed ${f.feed}: ${(err as Error).message}`);
       }

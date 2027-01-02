@@ -18,7 +18,7 @@
 .popd > summary::-webkit-details-marker { display: none; }
 .popd > summary::after { content: '▾'; font-size: 9px; opacity: .7; }
 .popd[open] > summary { background: var(--hover); }
-.popd > .pop { position: absolute; z-index: 40; top: calc(100% + 4px); left: 0; min-width: 220px; padding: 8px; display: flex; flex-direction: column; gap: 6px;
+.popd > .pop { position: absolute; z-index: var(--z-menu); top: calc(100% + 4px); left: 0; min-width: 220px; padding: 8px; display: flex; flex-direction: column; gap: 6px;
   background: var(--panel2); border: 1px solid var(--line4); box-shadow: 0 8px 24px rgba(0, 0, 0, .35); }
 .navmenu > .pop { left: auto; right: 0; }
 .navmenu > .pop .sg, .navmenu > .pop .owner-slot .sg { width: 100%; text-align: left; margin: 0; height: 28px; font-size: 12.5px; }

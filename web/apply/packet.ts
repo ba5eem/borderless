@@ -37,7 +37,8 @@ export interface FillReport { key: string; filled: string[]; failed: { label: st
 export type FromPage = { channel: typeof CHANNEL; from: 'page' } & ({ type: 'hello' } | { type: 'fill'; packet: Packet });
 export type FromExtension = { channel: typeof CHANNEL; from: 'extension' } & ({ type: 'here'; version: string } | { type: 'opened'; key: string } | { type: 'refused'; key: string; why: string } | { type: 'filled'; report: FillReport });
 
-const GREENHOUSE = new Set(['job-boards.greenhouse.io', 'boards.greenhouse.io']), LEVER = new Set(['jobs.lever.co', 'jobs.eu.lever.co']);
+// The .eu hosts are for employers whose data is kept in Europe (#534). extension/manifest.json names the same hosts.
+const GREENHOUSE = new Set(['job-boards.greenhouse.io', 'boards.greenhouse.io', 'job-boards.eu.greenhouse.io', 'boards.eu.greenhouse.io']), LEVER = new Set(['jobs.lever.co', 'jobs.eu.lever.co']);
 /**
  * Which form an address is: the hiring system, the employer's board and the job. Null for any other
  * page, also for another page of the same site. Pure.
@@ -46,12 +47,12 @@ export function formAt(address: string): { system: FillSystem; board: string; jo
   let u: URL;
   try { u = new URL(address); } catch { return null; }
   if (u.protocol !== 'https:') return null;
-  const parts = u.pathname.split('/').filter(Boolean);
+  const parts = u.pathname.split('/').filter(Boolean), [board, second, third] = parts;
   if (GREENHOUSE.has(u.hostname)) {
     if (parts[0] === 'embed' && parts[1] === 'job_app') { const board = u.searchParams.get('for'), job = u.searchParams.get('token'); return board && job ? { system: 'greenhouse', board, job } : null; }
-    return parts.length === 3 && parts[1] === 'jobs' && /^\d+$/.test(parts[2]) ? { system: 'greenhouse', board: parts[0], job: parts[2] } : null;
+    return parts.length === 3 && board && second === 'jobs' && third && /^\d+$/.test(third) ? { system: 'greenhouse', board, job: third } : null;
   }
-  if (LEVER.has(u.hostname)) return (parts.length === 2 || (parts.length === 3 && parts[2] === 'apply')) && /^[\w-]{1,80}$/.test(parts[1]) ? { system: 'lever', board: parts[0], job: parts[1] } : null;
+  if (LEVER.has(u.hostname)) return board && second && (parts.length === 2 || (parts.length === 3 && third === 'apply')) && /^[\w-]{1,80}$/.test(second) ? { system: 'lever', board, job: second } : null;
   return null;
 }
 const lower = (s: string) => s.toLowerCase();
@@ -61,12 +62,15 @@ export const sameForm = (p: Pick<Packet, 'system' | 'board' | 'job'>, at: Return
 /**
  * The page the extension opens: the packet's own address when that is the form itself, else the
  * hiring system's own page of the same form (an employer may show the form inside its own site,
- * where the extension does not run). So it only ever opens a form of a system it fills. Pure.
+ * where the extension does not run). So it only ever opens a form of a system it fills. An address at
+ * a European host keeps to it, since an application sent there stays there. Pure.
  */
 export function formUrl(p: Pick<Packet, 'system' | 'board' | 'job' | 'url'>): string {
   if (sameForm(p, formAt(p.url))) return p.url;
   const board = encodeURIComponent(p.board), job = encodeURIComponent(p.job);
-  return p.system === 'greenhouse' ? `https://job-boards.greenhouse.io/embed/job_app?for=${board}&token=${job}` : `https://jobs.lever.co/${board}/${job}/apply`;
+  let host = ''; try { host = new URL(p.url).hostname; } catch { /* no address: the usual host */ }
+  const eu = (GREENHOUSE.has(host) || LEVER.has(host)) && host.includes('.eu.') ? 'eu.' : '';
+  return p.system === 'greenhouse' ? `https://job-boards.${eu}greenhouse.io/embed/job_app?for=${board}&token=${job}` : `https://jobs.${eu}lever.co/${board}/${job}/apply`;
 }
 
 /** A phone number is the same when its digits are: forms write it their own way. Pure. */
@@ -93,12 +97,12 @@ export function packetOf(p: Prepared, filled: Filled[], approved: boolean, files
   if (cannotFill(p, approved) || !p.form || !at || !p.url) return null;
   const fields: PacketField[] = [], left: string[] = [];
   for (const x of filled) {
-    const f = x.field, sure = x.value !== null && (x.from === 'verified' || x.from === 'generated' || x.from === 'found');
+    const f = x.field, value = x.value, sure = value !== null && (x.from === 'verified' || x.from === 'generated' || x.from === 'found');
     if (!sure) { left.push(x.held === undefined ? f.label : `${f.label} (you left it empty)`.slice(0, 600)); continue; }
     if (f.type === 'file') {
       const file = x.doc ? files[x.doc] : null;
       if (file && file.data.length * 0.75 <= MAX_FILE) fields.push({ name: f.name, label: f.label, type: f.type, file }); else left.push(f.label);
-    } else fields.push({ name: f.name, label: f.label, type: f.type, value: x.value! });
+    } else fields.push({ name: f.name, label: f.label, type: f.type, value });
   }
   return { v: 1, key: p.key, title: p.job.title ?? 'A role', system: p.form.platform as FillSystem, board: at.board, job: at.job, url: p.form.applyUrl || p.url, fields, left };
 }

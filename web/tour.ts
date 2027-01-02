@@ -7,10 +7,11 @@
 
 import { h } from './dom.ts';
 import type { Kid } from './dom.ts';
+import { modes } from './modes.ts';
 import * as store from './store.ts';
 import type { AppState, Company } from './types.ts';
 
-/** What the tour needs of the app (app.ts). */
+/** What the tour needs of the app (desktop.ts). */
 export interface TourContext {
   S: AppState;
   set: (patch: Partial<AppState>) => void;
@@ -63,14 +64,14 @@ function rectOf(t: Target): Edges | null {
 }
 
 /**
- * ctx: { S, set(patch), select(id), companies(), isWatched(id) } from app.ts.
+ * ctx: { S, set(patch), select(id), companies(), isWatched(id) } from desktop.ts.
  */
 export function createTour(ctx: TourContext) {
   const steps = buildSteps(ctx);
-  let i = 0, open = false, raf = 0, last = '', done = false, advanceTimer: Timer | 0 = 0, task: Task | null = null, failed = false, returnTo: HTMLElement | null = null;
+  let i = 0, open = false, raf = 0, last = '', out: (() => void) | null = null, done = false, advanceTimer: Timer | 0 = 0, task: Task | null = null, failed = false, returnTo: HTMLElement | null = null;
   const stepTimers: Timer[] = [];
 
-  const blockers = ['t', 'r', 'b', 'l'].map((k) => h('div', { class: 'tb tb-' + k }));
+  const side = (k: 't' | 'r' | 'b' | 'l') => h('div', { class: 'tb tb-' + k }), bt = side('t'), br = side('r'), bb = side('b'), bl = side('l');
   const cover = h('div', { class: 'tcover' });
   const ring = h('div', { class: 'tring' });
   const count = h('span', { class: 'tcount m' });
@@ -83,7 +84,7 @@ export function createTour(ctx: TourContext) {
   const skip = h('button', { class: 'tskip', type: 'button', onclick: () => end() }, 'Skip tour');
   const card = h('div', { class: 'tcard', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'tour-title' },
     h('div', { class: 'thead' }, count, dots, skip), title, body, taskEl, h('div', { class: 'tnav' }, back, next));
-  const root = h('div', { class: 'tour', hidden: true }, ...blockers, cover, ring, card);
+  const root = h('div', { class: 'tour', hidden: true }, bt, br, bb, bl, cover, ring, card);
   document.body.append(root);
 
   function onKey(e: KeyboardEvent) {
@@ -117,14 +118,15 @@ export function createTour(ctx: TourContext) {
   function start(at = 0) {
     if (open) return;
     open = true;
+    out = modes.enter('tour', end); // Chat covers the page this walks through, so it is left first
     returnTo = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
     for (const d of document.querySelectorAll<HTMLDialogElement>('dialog[open]')) d.close();
     root.hidden = false;
     document.addEventListener('keydown', onKey, true);
     document.addEventListener('click', onClick, true);
-    window.addEventListener('resize', schedule);
+    for (const [on, type] of MOVES) on.addEventListener(type, moved, { capture: true, passive: true });
+    redrawn.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style', 'hidden', 'open'] });
     go(at);
-    loop();
   }
 
   function end() {
@@ -132,11 +134,13 @@ export function createTour(ctx: TourContext) {
     open = false;
     clearTimeout(advanceTimer);
     stepTimers.splice(0).forEach(clearTimeout);
-    cancelAnimationFrame(raf);
+    cancelAnimationFrame(raf); raf = 0;
     root.hidden = true;
+    out?.(); out = null;
     document.removeEventListener('keydown', onKey, true);
     document.removeEventListener('click', onClick, true);
-    window.removeEventListener('resize', schedule);
+    for (const [on, type] of MOVES) on.removeEventListener(type, moved, { capture: true });
+    redrawn.disconnect(); sized.disconnect(); watched = [];
     store.put('kv', SEEN_KEY, new Date().toISOString().slice(0, 10)).catch(() => {});
     const t = returnTo; returnTo = null;
     (t?.isConnected ? t : document.querySelector<HTMLElement>('header .search'))?.focus({ preventScroll: true });
@@ -150,10 +154,10 @@ export function createTour(ctx: TourContext) {
     if (n >= steps.length) return end();
     const dir = n >= i ? 1 : -1;
     // Skip steps whose part of the page is missing (for example a company with no job board).
-    while (n >= 0 && n < steps.length && steps[n].need && !steps[n].need!()) n += dir;
-    if (n < 0 || n >= steps.length) return n < 0 ? undefined : end();
+    while (steps[n]?.need?.() === false) n += dir;
+    const step = steps[n];
+    if (!step) return n < 0 ? undefined : end();
     i = n; done = false; failed = false; last = '';
-    const step = steps[i];
     step.before?.(ctx);
     try { task = typeof step.task === 'function' ? step.task(ctx) : step.task ?? null; } catch { task = null; }
     const total = steps.length;
@@ -193,23 +197,30 @@ export function createTour(ctx: TourContext) {
     try { return step.target ? step.target(ctx) : null; } catch { return null; }
   };
 
-  function schedule() { last = ''; }
-  function loop() {
-    if (!open) return;
-    place(false);
-    raf = requestAnimationFrame(loop);
+  // The spotlight is put in place again when something can have moved what it shows, once a frame, and not while nothing happens (#543).
+  const MOVES: [EventTarget, string][] = [[window, 'resize'], [window, 'scroll'], [document, 'toggle'], [document, 'load'], [document, 'transitionend'], [document, 'animationend']];
+  function moved() { if (open && !raf) raf = requestAnimationFrame(() => { raf = 0; if (open) place(false); }); }
+  const redrawn = new MutationObserver((all) => { if (all.some((m) => !root.contains(m.target))) moved(); });
+  const sized = new ResizeObserver(moved);
+  let watched: Element[] = [];
+  /** What grows or shrinks by itself: the targets of this step, drawn again or not. */
+  function watchSize(els: Element[]) {
+    if (els.length === watched.length && els.every((e, k) => e === watched[k])) return;
+    sized.disconnect(); watched = els;
+    for (const e of els) sized.observe(e);
   }
 
   /** Puts the hole, ring and card where the current target is. Cheap when nothing moved. */
   function place(force: boolean) {
     const step = steps[i];
-    const r = step.target ? rectOf(resolve(step)) : null;
+    if (!step) return;
+    const t = step.target ? resolve(step) : null, r = rectOf(t);
+    watchSize([t].flat().filter((e): e is Element => !!e));
     const key = r ? `${r.top}|${r.left}|${r.bottom}|${r.right}|${window.innerWidth}|${window.innerHeight}` : `none|${window.innerWidth}|${window.innerHeight}`;
     if (!force && key === last) return;
     last = key;
     const vw = window.innerWidth, vh = window.innerHeight, pad = step.pad ?? 6;
     const hole = r ? { top: Math.max(0, r.top - pad), left: Math.max(0, r.left - pad), bottom: Math.min(vh, r.bottom + pad), right: Math.min(vw, r.right + pad) } : null;
-    const [bt, br, bb, bl] = blockers;
     if (!hole) {
       Object.assign(bt.style, { top: '0', left: '0', width: '100%', height: '100%' });
       for (const b of [br, bb, bl]) b.style.height = '0';
@@ -341,7 +352,7 @@ function buildSteps(ctx: TourContext): Step[] {
       before: () => {
         // The next steps need a company with a job board; pick one if the open one has none.
         if (selected()?.tracked !== 'board') {
-          const c = ctx.companies().filter((x) => x.tracked === 'board' && x.open! > 0).sort((a, z) => z.open! - a.open!)[0];
+          const c = ctx.companies().filter((x) => x.tracked === 'board' && (x.open ?? 0) > 0).sort((a, z) => (z.open ?? 0) - (a.open ?? 0))[0];
           if (c) ctx.select(c.id);
         }
         const a = $('aside'); if (a) a.scrollTop = 0;
@@ -361,7 +372,7 @@ function buildSteps(ctx: TourContext): Step[] {
         if (c && ctx.isWatched?.(c.id)) return { text: `${c.name} is already on your watchlist. Clicking ★ Watching would remove it, so leave it and press Next.` };
         return {
           text: 'click ★ Watch. Click it again any time to stop watching.', match: 'aside .hdr .wbtns .jb, aside .hdr .jb',
-          check: () => !!(selected() && ctx.isWatched?.(selected()!.id)),
+          check: () => { const c = selected(); return !!(c && ctx.isWatched?.(c.id)); },
           doneText: 'Saved in this browser: it stays on your watchlist after a reload.', failText: 'It is not on your watchlist now. Click ★ Watch to add it, or press Next to leave it.',
         };
       },
@@ -379,6 +390,8 @@ function buildSteps(ctx: TourContext): Step[] {
       title: 'Private notes',
       target: () => $('aside #note'),
       need: () => !!$('aside #note'),
+      // The section is one line until it is opened (#436).
+      before: () => { const d = $('aside [data-sec="note"] details') as HTMLDetailsElement | null; if (d) d.open = true; },
       body: () => [p('Who you know there, when to check back, what you sent. Notes never leave this browser.')],
     },
     {
@@ -402,7 +415,7 @@ function buildSteps(ctx: TourContext): Step[] {
       title: 'Claude is optional',
       target: () => $('.viewbar'),
       body: () => [
-        p('Everything so far works ', b('with no AI and no account'), '. Your citizenship, the roles you want and your skills are in ', b('Preferences'), ' under ', b('☰ More → ? Help'), ', no key needed.'),
+        p('Everything so far works ', b('with no AI and no account'), '. Your citizenship, the roles you want and your skills are in ', b('☰ More → ⚙ Preferences'), ', no key needed.'),
         p(b('✦ Matches'), ' (under ', b('Opportunities'), ') lists the roles that fit your preferences and says why, also without a key. If you want more, open ', b('☰ More → ✦ AI'), ' and add your own API key (Claude or another): your browser can then check where roles can really be done from and score a shortlist against your profile. It shows the cost before it runs. The key goes only to the service it belongs to, never to this server.'),
       ],
     },

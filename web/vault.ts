@@ -9,6 +9,10 @@ import * as store from './store.ts';
 import { canSeal, tab } from './browser-safe.ts';
 import type { Sealed } from './types.ts';
 
+declare module './store.ts' {
+  interface KvSchema { vaultKey: CryptoKey; }
+}
+
 const KEY_NAME = 'vaultKey';
 let keyp: Promise<CryptoKey> | null = null;
 const isKey = (v: unknown): v is CryptoKey => !!v && typeof v === 'object' && (v as CryptoKey).type === 'secret';

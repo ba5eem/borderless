@@ -81,12 +81,13 @@ export function createChooser(ctx: ChooserContext) {
       const label = (id: number) => ai.labelOf(id) ?? null, fitOf = (id: number) => ai.fitOf(id) ?? null;
       if (job) {
         const key = jobKey(job), p = ai.data.open?.find((x) => x.id === job.id && !job.source) ?? null, r = tracker.get(job);
-        C.list = [{ job: p ? { ...jobOfRole(p, ctx.companyName), ...job } : job, key, role: p, r, stage: stageFor(r, done), label: p ? label(p.id) : null, fit: p ? fitOf(p.id) : null, place: null }];
-        await read(C.list[0]);
+        const only: Option = { job: p ? { ...jobOfRole(p, ctx.companyName), ...job } : job, key, role: p, r, stage: stageFor(r, done), label: p ? label(p.id) : null, fit: p ? fitOf(p.id) : null, place: null };
+        C.list = [only];
+        await read(only);
       } else {
         const places = ctx.places(ai.data.candidates), usual = insights.data.on ? usualKinds(tracker.data) : {}, profile = ai.profile;
         C.usual = Object.keys(usual).length > 0;
-        C.list = rankOptions(optionsOf({ open: ai.data.open!, candidates: ai.data.candidates, T: tracker.data, profile, labelOf: label, fitOf, placeOf: (id) => places?.get(id)?.place ?? null, isHidden: (j) => tracker.isHidden(j) || ctx.hiddenHere(j.id!), companyName: ctx.companyName, worked: done }), { profile, usual });
+        C.list = rankOptions(optionsOf({ open: ai.data.open ?? [], candidates: ai.data.candidates, T: tracker.data, profile, labelOf: label, fitOf, placeOf: (id) => places?.get(id)?.place ?? null, isHidden: (j) => tracker.isHidden(j) || (typeof j.id === 'number' && ctx.hiddenHere(j.id)), companyName: ctx.companyName, worked: done }), { profile, usual });
         await read6(0);
         // Only the ones just read move among themselves, so that one not read yet is not pushed down for it.
         C.list = [...rankOptions(C.list.slice(0, AHEAD), { profile, usual, postings: known() }), ...C.list.slice(AHEAD)];
@@ -102,6 +103,7 @@ export function createChooser(ctx: ChooserContext) {
     C.i++; C.gone = null;
     while (C.i < C.list.length) {
       const o = C.list[C.i];
+      if (!o) break;
       if (!postings.has(o.key)) { draw(true); await read6(C.i); if (mine !== req) return; }
       if (canStart(postings.get(o.key))) break;
       C.i++;
@@ -110,7 +112,7 @@ export function createChooser(ctx: ChooserContext) {
     (dialog.querySelector<HTMLElement>('h3') ?? dialog).focus();
   }
   function notForMe(o: Option) {
-    const was = tracker.data.jobs[o.key] ? structuredClone(tracker.data.jobs[o.key]) : null, title = o.job.title ?? 'The role';
+    const had = tracker.data.jobs[o.key], was = had ? structuredClone(had) : null, title = o.job.title ?? 'The role';
     tracker.touch(o.job); tracker.setDecision(o.key, 'decided');
     if (C.fixed) { close(); return; }
     next().then(() => { C.gone = { title, key: o.key, was }; draw(); });
@@ -121,7 +123,7 @@ export function createChooser(ctx: ChooserContext) {
   const btn = (label: Kid, onclick: () => unknown, cls = 'sg', title?: string) => h('button', { class: cls, type: 'button', title, onclick }, label);
   function stepEl(o: Option, st: Step, now: boolean): HTMLElement {
     const main = now ? 'sg on' : 'lk', more = now ? 'sg' : 'lk', job = o.job, usual = docs.generals()[0];
-    const acts: Kid[] = st.done ? [] : st.key === 'read' ? [inApp(job) ? btn('Read it', () => { tracker.open(job, 'read'); ai.openPosting(job.id!); }, main) : h('a', { class: main, href: safeUrl(job.url), target: '_blank', rel: 'noopener noreferrer', onclick: () => tracker.open(job, 'link') }, 'Read it ↗')]
+    const acts: Kid[] = st.done ? [] : st.key === 'read' ? [inApp(job) ? btn('Read it', () => { tracker.open(job, 'read'); if (typeof job.id === 'number') ai.openPosting(job.id); }, main) : h('a', { class: main, href: safeUrl(job.url), target: '_blank', rel: 'noopener noreferrer', onclick: () => tracker.open(job, 'link') }, 'Read it ↗')]
       : st.key === 'resume' ? [usual ? btn(`Use “${usual.name}”`, () => { tracker.touch(job); tracker.setDocs(o.key, { resume: usual.id }); }, main, 'Use this résumé as it is. It is linked to the role, so you can see later which one you sent.') : btn('Add a résumé', () => docs.open(), main),
         btn('Work on it', () => ctx.openWork(job), more, 'The posting beside your résumé, to edit it yourself'), btn('Customize', () => customizeResume(job), more, customizeTip())]
         : st.key === 'cover' ? [btn('Write one', () => ctx.openCover(job), 'lk')]
@@ -163,7 +165,8 @@ export function createChooser(ctx: ChooserContext) {
     const foot = o && C.state === 'ready' ? h('div', { class: 'ch-foot' },
       C.fixed ? null : btn(applied ? 'Pick the next one' : left ? 'Show me another' : 'That was the last one', () => next(), applied ? 'sg on' : 'sg'), applied ? null : btn('Not for me', () => notForMe(o), 'sg', 'It will not be offered again'),
       C.fixed ? null : h('details', null, h('summary', null, 'How it is picked'), h('p', null, `What you started comes first, then what you saved. After that: an AI score if you already have one, where the role is open, ${C.usual ? 'the kinds of job you usually apply to, ' : ''}skills your résumé shows, and how new it is. Worked out in this browser. No AI is asked, and the choice stays yours.`))) : null;
-    dialog.replaceChildren(head, ...[C.gone ? h('p', { class: 'ch-gone', role: 'status' }, `${C.gone.title} will not be offered again. `, btn('Undo', () => { const g = C.gone!; tracker.restore(g.key, g.was); C.i = Math.max(0, C.list.findIndex((x) => x.key === g.key)); C.gone = null; draw(); }, 'lk')) : null, h('div', { class: 'ch-body' }, body), foot].filter(Boolean) as Node[]);
+    const gone = C.gone;
+    dialog.replaceChildren(head, ...[gone ? h('p', { class: 'ch-gone', role: 'status' }, `${gone.title} will not be offered again. `, btn('Undo', () => { tracker.restore(gone.key, gone.was); C.i = Math.max(0, C.list.findIndex((x) => x.key === gone.key)); C.gone = null; draw(); }, 'lk')) : null, h('div', { class: 'ch-body' }, body), foot].filter(Boolean) as Node[]);
     dialog.scrollTop = top;
     // The button you pressed may be drawn again: stay on it, or at the step that is next.
     if (at !== null && !loading) ([...dialog.querySelectorAll<HTMLElement>('button, a, summary')].find((b) => b.textContent === at) ?? dialog.querySelector<HTMLElement>('.now button, .now a, .ch-foot button'))?.focus({ preventScroll: true });

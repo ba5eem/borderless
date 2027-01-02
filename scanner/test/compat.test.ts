@@ -28,14 +28,14 @@ function server(id: string, { sse = false, page = 1000, auth = false, rename = n
     return { body: { jsonrpc: '2.0', id: msg.id, result: { tools: tools.slice(from, from + page), ...(next ? { nextCursor: next } : {}) } } };
   };
   const request = (opts: any, cb: any) => {
-    const req = new EventEmitter() as any;
+    const req = Object.assign(new EventEmitter(), { destroy: () => {}, end: (_: string): unknown => null });
     let open: NodeJS.Timeout | undefined = null!;
     req.destroy = () => { clearTimeout(open); };
     opts.signal?.addEventListener('abort', () => { clearTimeout(open); req.emit('error', opts.signal.reason); });
     req.end = (raw: string) => setImmediate(() => {
       if (hang) { open = setTimeout(() => {}, 5000); return; }
       const r = reply(JSON.parse(raw));
-      const res = new PassThrough() as any;
+      const res = Object.assign(new PassThrough(), { statusCode: 0, headers: {} });
       res.statusCode = r.status ?? 200;
       res.headers = { 'content-type': sse ? 'text/event-stream' : 'application/json', ...(r.headers ?? {}) };
       cb(res);
@@ -48,7 +48,7 @@ function server(id: string, { sse = false, page = 1000, auth = false, rename = n
     });
     return req;
   };
-  return (o = {}) => discover(`https://${id}.example.test/mcp`, { lookup: publicDns, request, timeoutMs: 300, ...o } as DiscoverOptions);
+  return (o = {}) => discover(`https://${id}.example.test/mcp`, { lookup: publicDns, request, timeoutMs: 300, ...o } as unknown as DiscoverOptions);
 }
 
 const check = (id: string, outcome: CompatOutcome, o = {}) => validate({ preset: id, authKind: 'none', allowedTools: [], ...o }, outcome);

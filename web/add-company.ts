@@ -3,8 +3,9 @@
 // links with their own applications, in this browser; asking for the employer on Borderless is a public GitHub
 // issue that they open and send themselves, with the employer's name and links in it and nothing about them.
 
-import { ext, h, safeUrl } from './dom.ts';
+import { ext, h, safeUrl, mountDialog } from './dom.ts';
 import { validRepo, serverRepo } from './report.ts';
+import { sure } from './sure.ts';
 import type { CompanyLinks } from './types.ts';
 
 export interface NewEmployer extends CompanyLinks { name: string }
@@ -68,17 +69,17 @@ export function createAddCompany(ctx: AddCompanyOptions) {
     site.focus();
   }
   async function kept(x: NewEmployer) {
-    const link = ext(employerIssue(x, await serverRepo()), 'Ask for it on GitHub ↗')!;
+    const link = sure(ext(employerIssue(x, await serverRepo()), 'Ask for it on GitHub ↗'), 'the link to GitHub');
     link.className = 'sg';
     draw(x.name, h('section', null, h('p', { role: 'status' }, 'Saved. Its links are with your applications there.'),
       h('p', null, 'Want to see its open roles on Borderless too? Ask for it. That opens a public GitHub issue, filled in with its name and the two links and nothing about you. You send it yourself, with your own GitHub account.'),
       h('div', { class: 'row' }, link, h('button', { class: 'sg on', type: 'button', onclick: close }, 'Done'))));
   }
   function show() {
-    if (!dialog.isConnected) document.body.append(dialog);
+    mountDialog(dialog);
     if (!dialog.open) dialog.showModal();
   }
   /** Asks first whether to add it, or, when that was the press, goes straight to its links. */
-  const open = (x: NewEmployer, { sure = false } = {}) => (sure ? details(x) : ask(x.name));
+  const open = (x: NewEmployer, { sure: known = false } = {}) => (known ? details(x) : ask(x.name));
   return { dialog, open };
 }

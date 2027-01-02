@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { bulletsOf, trackRecord, verdict, verdictFor, recordFor, kindOf, ENOUGH } from '../../web/bullets.ts';
+import { part } from './make.ts';
 
 const API = 'Built a Node.js billing API that handles 2 million invoices a month';
 const CI = 'Migrated 40 Jenkins pipelines to GitHub Actions for six teams';
@@ -20,7 +21,7 @@ test('the lines of a résumé: bullets, wrapped ones joined, no lists of skills,
     [`${API}, for 30 countries`, CI, BOTH]);
   // No bullets at all: its sentences.
   assert.deepEqual(bulletsOf({ text: `Jordan Sample\nUmbrella Health, Backend Engineer, 2020 - 2024\n${API}. ${CI}.\nBSc Computer Science, University of Lisbon, 2017` }), [`${API}.`, `${CI}.`]);
-  assert.deepEqual(bulletsOf({ text: 'x', resume: { experience: [{ bullets: [API] }], other: [{ items: [CI] }] } as any }), [API, CI]);
+  assert.deepEqual(bulletsOf({ text: 'x', resume: part({ experience: [{ bullets: [API] }], other: [{ items: [CI] }] }) }), [API, CI]);
   assert.deepEqual(bulletsOf(null), []);
 });
 

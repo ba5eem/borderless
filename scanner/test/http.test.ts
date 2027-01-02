@@ -46,7 +46,7 @@ test('every address that is not public is refused, however it is written', () =>
 
 test('a JSON reply is refused past the size limit, counted unpacked', async () => {
   const body = zlib.gzipSync(JSON.stringify({ pad: 'x'.repeat(200_000) }));
-  const server = http.createServer((req, res) => { res.writeHead(200, { 'content-encoding': 'gzip' }); res.end(body); });
+  const server = http.createServer((_req, res) => { res.writeHead(200, { 'content-encoding': 'gzip' }); res.end(body); });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   try {
     const u = new URL(`http://big.invalid:${(server.address() as AddressInfo).port}/`) as PublicUrl;
@@ -60,7 +60,7 @@ test('a JSON reply is refused past the size limit, counted unpacked', async () =
 test('a reply that is not read lets go of its connection', async () => {
   let closed: (value?: unknown) => void;
   const gone = new Promise((r) => { closed = r; });
-  const server = http.createServer((req, res) => {
+  const server = http.createServer((_req, res) => {
     res.writeHead(500, { 'content-encoding': 'gzip' });
     const gz = zlib.createGzip();
     gz.pipe(res);

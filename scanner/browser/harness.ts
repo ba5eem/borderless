@@ -7,8 +7,8 @@
 //   - the owner's sign-in code is captured from a stub mailer (no email is sent);
 //   - the browser's clock is fixed at the fixture's morning (fixture.ts NOW).
 //
-// Playwright is not a dependency of the scanner: it is used from a global install
-// (npm install -g playwright@<version>; CI pins the version in .github/workflows/test.yml).
+// Playwright is a development package of the scanner, at one version (package.json). A global install
+// is used when it is not in node_modules.
 
 import { createRequire } from 'node:module';
 import { execSync } from 'node:child_process';
@@ -27,11 +27,11 @@ import { buildExtension } from '../../scripts/build-extension.ts';
 import { seedFixture, NOW } from './fixture.ts';
 import { buildWeb } from '../../scripts/build-web.ts';
 
-// The part of Playwright's API the journeys use. Its own types come with a global install, which the
-// type check cannot count on.
+// The part of Playwright's API the journeys use, written out so that they also type-check and run
+// with a global install.
 interface Timeout { timeout?: number }
 interface ByText { exact?: boolean }
-interface HasText { hasText?: string | RegExp }
+interface HasText { hasText?: string | RegExp; has?: Locator }
 export interface Box { x: number; y: number; width: number; height: number }
 interface FilePayload { name: string; mimeType: string; buffer: Buffer }
 interface Finders {
@@ -51,6 +51,7 @@ export interface Locator extends Finders {
   waitFor(options?: Timeout & { state?: 'attached' | 'detached' | 'visible' | 'hidden' }): Promise<void>;
   click(options?: Timeout & { position?: { x: number; y: number } }): Promise<void>;
   check(): Promise<void>;
+  selectText(): Promise<void>;
   fill(value: string): Promise<void>;
   focus(): Promise<void>;
   hover(): Promise<void>;
@@ -87,7 +88,7 @@ export interface Download { suggestedFilename(): string; path(): Promise<string>
 interface CDPSession { send(method: string, params?: Record<string, unknown>): Promise<any>; detach(): Promise<void> }
 type RouteHandler = (route: Route) => unknown;
 export interface Page extends Finders {
-  keyboard: { press(key: string): Promise<void>; type(text: string): Promise<void>; insertText(text: string): Promise<void> };
+  keyboard: { press(key: string): Promise<void>; type(text: string, options?: { delay?: number }): Promise<void>; insertText(text: string): Promise<void> };
   mouse: { click(x: number, y: number): Promise<void>; move(x: number, y: number, options?: { steps?: number }): Promise<void>; down(): Promise<void>; up(): Promise<void> };
   context(): Context;
   goto(url: string, options?: { waitUntil?: 'commit' | 'load' }): Promise<Response | null>;
@@ -102,7 +103,7 @@ export interface Page extends Finders {
   screenshot(options?: { path?: string; fullPage?: boolean }): Promise<Buffer>;
   setDefaultTimeout(ms: number): void;
   setViewportSize(size: { width: number; height: number }): Promise<void>;
-  waitForTimeout(ms: number): Promise<void>;
+  bringToFront(): Promise<void>;
   addInitScript(script: () => void): Promise<void>;
   waitForURL(url: string | RegExp | ((url: URL) => boolean)): Promise<void>;
   waitForEvent(event: 'download'): Promise<Download>;
@@ -116,6 +117,9 @@ export interface Cookie { name: string; value: string; url: string }
 export interface Context {
   clock: { setFixedTime(time: Date): Promise<void> };
   addCookies(cookies: Cookie[]): Promise<void>;
+  addInitScript(script: () => void): Promise<void>;
+  /** The background workers of its extensions. */
+  serviceWorkers(): { url(): string }[];
   grantPermissions(permissions: string[]): Promise<void>;
   newPage(): Promise<Page>;
   newCDPSession(page: Page): Promise<CDPSession>;
@@ -141,7 +145,7 @@ const require = createRequire(import.meta.url);
 export function loadPlaywright(): Playwright {
   try { return require('playwright'); } catch { /* not installed here: try the global one */ }
   try { return require(path.join(execSync('npm root -g', { encoding: 'utf8' }).trim(), 'playwright')); } catch {
-    throw new Error('Playwright is not installed. Run: npm install -g playwright && npx playwright install chromium');
+    throw new Error('Playwright is not installed. In scanner/, run: npm install && npx playwright install chromium');
   }
 }
 
@@ -193,8 +197,9 @@ export async function startFixture(url = process.env.DATABASE_URL) {
   await migrate(db);
   const { markBefore } = await seedFixture(db);
   // What the server serves, in a place of its own, so that two runs can go on at once.
-  const webDir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'bl-web-')), 'web');
-  await buildWeb({ to: webDir });
+  // run.ts has built it already, once for all files of journeys, which only read it.
+  const ready = process.env.JOURNEY_WEB, webDir = ready ?? path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'bl-web-')), 'web');
+  if (!ready) await buildWeb({ to: webDir });
 
   const codes: string[] = [], filed: FiledIssue[] = [];
   const auth = createAuth(db, { ownerEmail: OWNER, mailer: async ({ code }) => { codes.push(code); }, log: () => {} });
@@ -227,7 +232,7 @@ export async function startFixture(url = process.env.DATABASE_URL) {
     await db.end();
     await admin.query(`DROP DATABASE IF EXISTS ${dbName}`);
     await admin.end();
-    fs.rmSync(path.dirname(webDir), { recursive: true, force: true });
+    if (!ready) fs.rmSync(path.dirname(webDir), { recursive: true, force: true });
     if (built) fs.rmSync(path.dirname(await built), { recursive: true, force: true });
   }
   /** The browser extension (extension/), built for this server's address. Built once, when a journey first asks. */
@@ -271,7 +276,7 @@ export async function openApp(browser: Browser, base: string, { width = 1400, he
  * It can reach this computer only: everything else is sent to a proxy that is not there. A tab that
  * the extension opens begins to load before a route can stand in for its address, so without this
  * the first load of such a tab would go to the real site. With it that load fails; see formTab in
- * journeys.ts. (A rule for looking up hosts would not do: behind a proxy the browser looks up none.)
+ * journeys/quick-apply.ts. (A rule for looking up hosts would not do: behind a proxy the browser looks up none.)
  */
 export function browserWithExtension(pw: Playwright, dir: string): Browser {
   return {
@@ -289,11 +294,11 @@ let standIn: string | null = null;
 export async function hiringSystems(context: Context) {
   standIn ??= (require('esbuild') as typeof import('esbuild')).buildSync({ entryPoints: [path.join(import.meta.dirname, 'forms-page.ts')], bundle: true, write: false, format: 'esm', target: 'chrome116' }).outputFiles[0].text;
   const sent: string[] = [], script = standIn;
-  await context.route(/^https:\/\/(job-boards\.greenhouse\.io|boards\.greenhouse\.io|jobs\.lever\.co)\//, (route) => {
+  await context.route(/^https:\/\/((job-boards|boards)(\.eu)?\.greenhouse\.io|jobs(\.eu)?\.lever\.co)\//, (route) => {
     const r = route.request(), u = new URL(r.url());
     if (r.method() !== 'GET') { sent.push(`${r.method()} ${u.hostname}${u.pathname}${u.search}`); return route.fulfill({ status: 200, contentType: 'text/plain', body: 'ok' }); }
     if (u.pathname === '/stand-in.js') return route.fulfill({ contentType: 'text/javascript', body: script });
-    return route.fulfill({ contentType: 'text/html', body: u.hostname === 'jobs.lever.co' ? LEVER_PAGE_HTML : greenhousePage(GREENHOUSE_FORM) });
+    return route.fulfill({ contentType: 'text/html', body: u.hostname.endsWith('.lever.co') ? LEVER_PAGE_HTML : greenhousePage(GREENHOUSE_FORM) });
   });
   return sent;
 }
@@ -302,9 +307,8 @@ export async function hiringSystems(context: Context) {
 export async function prime(page: Page, base: string, kv: Record<string, unknown>) {
   await page.goto(base + '/about.html');
   await page.evaluate(async (entries) => {
-    // @ts-expect-error the page's own module, by its address there
     const store = await import('/store.js');
-    for (const [k, v] of Object.entries(entries)) await store.put('kv', k, v);
+    for (const [k, v] of Object.entries(entries)) await store.put('kv', k as 'mine', v as object);
   }, kv);
 }
 

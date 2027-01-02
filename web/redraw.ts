@@ -4,6 +4,7 @@
 // Patterned backgrounds are left out. What you type in a password or key field is never drawn.
 
 import { cropFor, encode, MAX_W } from './capture.ts';
+import { sure } from './sure.ts';
 
 /** A part of the window, in CSS pixels. */
 interface Box { x: number; y: number; w: number; h: number }
@@ -47,7 +48,7 @@ async function paint(g: CanvasRenderingContext2D, s: Box, view: { w: number; h: 
     const w = g.measureText(str).width; g.restore();
     text(str, { x, y: r.y, w, h: r.h }, cs, clip);
   }
-  function under(el: Element, r: Box, cs: CSSStyleDeclaration, clip: Box) {
+  function under(el: Element, r: Box, clip: Box) {
     for (let e: Element | null = el, i = 0; e && i < 3; e = e.parentElement, i++) {
       const d = getComputedStyle(e);
       if (/underline|line-through/.test(d.textDecorationLine)) {
@@ -68,18 +69,18 @@ async function paint(g: CanvasRenderingContext2D, s: Box, view: { w: number; h: 
       for (const c of m[0]) { range.setStart(node, i); range.setEnd(node, i += c.length); const r = range.getClientRects()[0]; if (r) text(c, boxOf(r), cs, clip); }
     }
     range.selectNodeContents(node);
-    for (const r of range.getClientRects()) under(el, boxOf(r), cs, clip);
+    for (const r of range.getClientRects()) under(el, boxOf(r), clip);
   }
   function box(r: Box, cs: CSSStyleDeclaration, clip: Box) {
     if (!hits(r, clip)) return;
-    const sides = (['Top', 'Right', 'Bottom', 'Left'] as const).map((k): Edge => ({ w: cs[`border${k}Style`] === 'none' ? 0 : px(cs[`border${k}Width`]), c: cs[`border${k}Color`], d: cs[`border${k}Style`] }));
+    const side = (k: 'Top' | 'Right' | 'Bottom' | 'Left'): Edge => ({ w: cs[`border${k}Style`] === 'none' ? 0 : px(cs[`border${k}Width`]), c: cs[`border${k}Color`], d: cs[`border${k}Style`] });
+    const t = side('Top'), ri = side('Right'), b = side('Bottom'), l = side('Left'), sides = [t, ri, b, l];
     const round = Math.min(px(cs.borderTopLeftRadius) * (cs.borderTopLeftRadius.endsWith('%') ? Math.min(r.w, r.h) / 100 : 1), Math.min(r.w, r.h) / 2);
     g.save();
     g.beginPath(); g.rect(clip.x, clip.y, clip.w, clip.h); g.clip();
     if (seen(cs.backgroundColor)) { g.fillStyle = cs.backgroundColor; g.beginPath(); g.roundRect(r.x, r.y, r.w, r.h, round); g.fill(); }
     const bar = /^(rgba?\([^)]*\)|color\([^)]*\)|oklab\([^)]*\)) (-?[\d.]+)px (-?[\d.]+)px 0px 0px inset$/.exec(cs.boxShadow);
-    if (bar) { const [, c, x, y] = bar; g.fillStyle = c; if (+x) g.fillRect(+x > 0 ? r.x : r.x + r.w + +x, r.y, Math.abs(x as unknown as number), r.h); if (+y) g.fillRect(r.x, +y > 0 ? r.y : r.y + r.h + +y, r.w, Math.abs(y as unknown as number)); }
-    const [t, ri, b, l] = sides;
+    if (bar) { const [, c = '', x = '0', y = '0'] = bar; g.fillStyle = c; if (+x) g.fillRect(+x > 0 ? r.x : r.x + r.w + +x, r.y, Math.abs(+x), r.h); if (+y) g.fillRect(r.x, +y > 0 ? r.y : r.y + r.h + +y, r.w, Math.abs(+y)); }
     const pen = (e: Edge) => { g.strokeStyle = e.c; g.lineWidth = e.w; g.setLineDash(e.d === 'dashed' ? [e.w * 3, e.w * 3] : e.d === 'dotted' ? [e.w, e.w] : []); };
     if (t.w && sides.every((e) => e.w === t.w && e.c === t.c && e.d === t.d)) { if (seen(t.c)) { pen(t); g.beginPath(); g.roundRect(r.x + t.w / 2, r.y + t.w / 2, Math.max(0, r.w - t.w), Math.max(0, r.h - t.w), Math.max(0, round - t.w / 2)); g.stroke(); } }
     else for (const [e, x1, y1, x2, y2] of [[t, r.x, r.y + t.w / 2, r.x + r.w, r.y + t.w / 2], [ri, r.x + r.w - ri.w / 2, r.y, r.x + r.w - ri.w / 2, r.y + r.h], [b, r.x, r.y + r.h - b.w / 2, r.x + r.w, r.y + r.h - b.w / 2], [l, r.x + l.w / 2, r.y, r.x + l.w / 2, r.y + r.h]] as [Edge, number, number, number, number][]) if (e.w && seen(e.c)) { pen(e); g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); }
@@ -95,9 +96,9 @@ async function paint(g: CanvasRenderingContext2D, s: Box, view: { w: number; h: 
     if (!r.w || !r.h || !hits(r, clip)) return;
     const copy = el.cloneNode(true) as SVGSVGElement, from = [el, ...el.querySelectorAll('*')], to = [copy, ...copy.querySelectorAll<SVGElement>('*')];
     const keep = ['fill', 'stroke', 'stroke-width', 'stroke-dasharray', 'stroke-linecap', 'stroke-linejoin', 'opacity', 'fill-opacity', 'stroke-opacity', 'display', 'visibility', 'font-size', 'font-weight', 'font-family', 'text-anchor', 'transform'];
-    from.forEach((e, i) => { const cs = getComputedStyle(e); to[i].removeAttribute('style'); for (const k of keep) if (k !== 'transform' || cs.transform !== 'none') to[i].style.setProperty(k, cs.getPropertyValue(k)); });
+    from.forEach((e, i) => { const cs = getComputedStyle(e), it = to[i]; if (!it) return; it.removeAttribute('style'); for (const k of keep) if (k !== 'transform' || cs.transform !== 'none') it.style.setProperty(k, cs.getPropertyValue(k)); });
     copy.style.removeProperty('transform');
-    copy.setAttribute('xmlns', 'http://www.w3.org/2000/svg'); copy.setAttribute('width', r.w as unknown as string); copy.setAttribute('height', r.h as unknown as string);
+    copy.setAttribute('xmlns', 'http://www.w3.org/2000/svg'); copy.setAttribute('width', String(r.w)); copy.setAttribute('height', String(r.h));
     const img = new Image();
     img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(new XMLSerializer().serializeToString(copy))}`;
     try { await img.decode(); } catch { return; }
@@ -139,7 +140,7 @@ async function paint(g: CanvasRenderingContext2D, s: Box, view: { w: number; h: 
       for (const b of cs.display === 'inline' ? [...el.getClientRects()].map(boxOf) : [r]) box(b, cs, clip);
       if (/^(input|select|textarea)$/.test(el.localName)) { field(el as Field, r, cs, clip); g.globalAlpha = alpha; return; }
       if (el.localName === 'svg') { await svg(el as SVGSVGElement, r, clip); g.globalAlpha = alpha; return; }
-      if (el.localName === 'img' && (el as HTMLImageElement).complete && new URL((el as HTMLImageElement).currentSrc || 'about:blank', location as unknown as URL).origin === location.origin) await image(el as HTMLImageElement, r, clip);
+      if (el.localName === 'img' && (el as HTMLImageElement).complete && new URL((el as HTMLImageElement).currentSrc || 'about:blank', location.href).origin === location.origin) await image(el as HTMLImageElement, r, clip);
       if (el.localName === 'canvas') await image(el as HTMLCanvasElement, r, clip);
     }
     let inner = clip;
@@ -167,10 +168,10 @@ async function paint(g: CanvasRenderingContext2D, s: Box, view: { w: number; h: 
   g.fillRect(s.x, s.y, s.w, s.h);
   await draw(document.body, s);
   // Popups are over everything, in the order they opened, each with its veil.
-  for (let i = 0; i < top.length; i++) {
-    const veil = getComputedStyle(top[i], '::backdrop').backgroundColor;
+  for (const el of top) { // one that is drawn can add the ones inside it
+    const veil = getComputedStyle(el, '::backdrop').backgroundColor;
     if (seen(veil)) { g.fillStyle = veil; g.fillRect(0, 0, view.w, view.h); }
-    await draw(top[i], s, true);
+    await draw(el, s, true);
   }
 }
 
@@ -180,7 +181,7 @@ export async function redraw(rect: Box) {
   await document.fonts?.ready;
   const c = document.createElement('canvas');
   c.width = Math.round(s.w * k); c.height = Math.round(s.h * k);
-  const g = c.getContext('2d')!;
+  const g = sure(c.getContext('2d'), 'the canvas of the picture');
   g.scale(k, k); g.translate(-s.x, -s.y);
   await paint(g, s, view);
   g.globalAlpha = 1; g.strokeStyle = '#ff3b6b'; g.lineWidth = 2; g.setLineDash([]);

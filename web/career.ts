@@ -10,6 +10,10 @@ import { keep } from './keeper.ts';
 import { SKILLS, skillsIn } from './skillwords.ts';
 import type { IsoTime } from './types.ts';
 
+declare module './store.ts' {
+  interface KvSchema { career: Career; }
+}
+
 /** have: false for "No, I have not", kept so that it is not asked again. where: what you did with it, in your words. */
 export interface MySkill { name: string; cat: SkillCat; have: boolean; where?: string; at: IsoTime }
 /** Something a résumé leaves out, like the year of a course. */
@@ -60,7 +64,7 @@ export function answerFor(c: Career, name: string): MySkill | null {
   if (c.skills[k]) return c.skills[k];
   const known = new Set(skillsIn('', `${name}, `).map(([x]) => x));
   if (known.size !== 1) return null;
-  return Object.values(c.skills).find((s) => { const has = skillsIn('', `${s.name}, `); return has.length === 1 && known.has(has[0][0]); }) ?? null;
+  return Object.values(c.skills).find((s) => { const [first, ...more] = skillsIn('', `${s.name}, `); return !!first && !more.length && known.has(first[0]); }) ?? null;
 }
 
 /** The name Claude sees on what you confirmed here, beside your résumés. */

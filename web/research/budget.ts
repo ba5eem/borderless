@@ -7,7 +7,7 @@
 // Estimates are ranges, from your past runs when there are enough, else from typical token
 // counts. The real cost is known only once Anthropic answers.
 
-import { cost } from '../claude.ts';
+import { cost } from '../llm/price.ts';
 import type { IsoTime } from '../types.ts';
 import type { Provider } from './local.ts';
 
@@ -25,7 +25,7 @@ export interface RunPlan {
 
 // Tokens one provider run typically takes (tool definitions, tool results read as input, the
 // answer), low and high. Workable's searches return whole descriptions, about 60k tokens each.
-const TYPICAL = { in: [15_000, 120_000], out: [1_000, 8_000] };
+const TYPICAL: Record<'in' | 'out', [low: number, high: number]> = { in: [15_000, 120_000], out: [1_000, 8_000] };
 const HEAVY: Record<string, typeof TYPICAL> = { workable: { in: [60_000, 400_000], out: [2_000, 10_000] } };
 export const WARN_AT = 0.8;
 const MIN_HISTORY = 3;
@@ -35,10 +35,10 @@ const family = (m: string | null | undefined) => String(m ?? '').replace(/^claud
 /** A provider run's likely cost with `model`: { low, high, basis: 'history' | 'typical' }. */
 export function estimate(p: Pick<Provider, 'preset' | 'stats'>, model: string): CostEstimate {
   const st = p.stats;
-  if (st?.priced! >= MIN_HISTORY && st!.usd_min != null && family(st!.model) === family(model)) {
-    return { low: st!.usd_min, high: Math.max(st!.usd_max!, (st!.usd_med ?? 0) * 2), basis: 'history', runs: st!.priced };
+  if (st && st.priced >= MIN_HISTORY && st.usd_min != null && st.usd_max != null && family(st.model) === family(model)) {
+    return { low: st.usd_min, high: Math.max(st.usd_max, (st.usd_med ?? 0) * 2), basis: 'history', runs: st.priced };
   }
-  const t = HEAVY[p.preset!] ?? TYPICAL;
+  const t = HEAVY[p.preset ?? ''] ?? TYPICAL;
   return {
     low: cost(model, { input_tokens: t.in[0], output_tokens: t.out[0] }),
     high: cost(model, { input_tokens: t.in[1], output_tokens: t.out[1] }),

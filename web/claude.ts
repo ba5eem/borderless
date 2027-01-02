@@ -4,16 +4,23 @@
 // sends it to the Borderless server. Another service can stand in for Claude (#303): makeClient
 // then returns a client of the same shape, and every function below runs unchanged.
 //
+// It loads when something is asked (#530): what the page needs before that, the models and their prices, is in llm/price.ts.
+//
 // Claude Haiku 5.5 checks where each job may be done from and reads careers pages;
 // Claude Sonnet 5.5 scores fit against the visitor's profile.
 
-import { isClaude, modelFor, priceOf, PROVIDERS, setActive, ANTHROPIC, NO_KEY } from './llm/providers.ts';
+import { activeConfig, isClaude, modelFor, PROVIDERS, ANTHROPIC, NO_KEY } from './llm/providers.ts';
+import { cost, estimate, HAIKU, SONNET, WW_VERSION } from './llm/price.ts';
 import { compatClient, ProviderError } from './llm/openai-compat.ts';
 import { redact } from './redact.ts';
+import { sure } from './sure.ts';
 import type { BulletRecord } from './bullets.ts';
 import type { JsonSchema } from './llm/openai-compat.ts';
-import type { Price, ProviderConfig, ProviderId } from './llm/providers.ts';
+import type { ProviderId } from './llm/providers.ts';
 import type { AiLabel, Fit, LabelScope, LetterParts, Profile, ResumeParts, Urgency } from './types.ts';
+
+// The prices too, for who loads this module whole.
+export * from './llm/price.ts';
 
 // ---------- the client every feature uses: Claude's own SDK, or compatClient ----------
 /** One part of a message, sent or received. `type` says which of the other fields it has. */
@@ -90,22 +97,6 @@ export interface AiClient {
 /** An error that carries what was paid before it. */
 export type PaidError = Error & { usd?: number };
 
-export const HAIKU = 'claude-haiku-5-5';
-// Bump when the worldwide prompt or schema changes, so checks saved on the server under an
-// older prompt are not reused (PROJECT.md §15.4).
-export const WW_VERSION = 'ww-1';
-export const SONNET = 'claude-sonnet-5-5';
-export const OPUS = 'claude-opus-5-5';
-
-// Dollars per million tokens. Haiku's rates hold for prompts up to 100K tokens, far above
-// what these requests send. Cache rates are the published multiples of the input rate.
-const PRICE: Record<string, Price> = {
-  [HAIKU]: { in: 0.10, out: 0.50, write: 0.125, read: 0.01 },
-  [SONNET]: { in: 2.00, out: 10.00, write: 2.50, read: 0.10 },
-  'claude-sonnet-5': { in: 2.00, out: 10.00, write: 2.50, read: 0.20 },
-  [OPUS]: { in: 4.00, out: 20.00, write: 5.00, read: 0.20 },
-};
-
 type Sdk = typeof import('./vendor/anthropic-sdk.js').default;
 let Anthropic: Sdk | null = null;
 async function sdk(): Promise<Sdk> {
@@ -114,16 +105,12 @@ async function sdk(): Promise<Sdk> {
   return Anthropic;
 }
 
-let config: ProviderConfig | null = null;
-/** Chooses the service every feature uses (ai-ui.ts). null or { provider: 'anthropic' }: Claude. */
-export function useProvider(c: ProviderConfig | null) { config = c; setActive(c); }
-
 // The keys given to makeClient since the page opened, in memory only: no error may show one (#378).
 const used = new Set<string>();
 /** A client for the service in use, or for Claude whatever is in use when `only` is 'anthropic'. */
 export async function makeClient(apiKey: string, only = ''): Promise<AiClient> {
   if (apiKey && apiKey !== NO_KEY) used.add(apiKey);
-  if (!isClaude() && only !== ANTHROPIC) return compatClient(apiKey, config!); // never null here: isClaude() would be true
+  if (!isClaude() && only !== ANTHROPIC) return compatClient(apiKey, activeConfig());
   const A = await sdk();
   // dangerouslyAllowBrowser: this is the visitor's own key, typed into their own browser, sent
   // only to Anthropic. It is not a key shared with other people.
@@ -134,7 +121,7 @@ export async function makeClient(apiKey: string, only = ''): Promise<AiClient> {
 export async function testKey(client: AiClient): Promise<string> {
   if (!client.provider) { await client.models.list({ limit: 1 }); return ''; }
   const pr = PROVIDERS[client.provider];
-  await client.checkKey!();
+  await client.checkKey?.();
   const ids = new Set((await client.models.list()).data.map((m) => m.id));
   const missing = [...new Set([modelFor(HAIKU), modelFor(SONNET)])].filter((m) => !ids.has(m));
   if (!missing.length) return '';
@@ -161,38 +148,6 @@ async function reasonFor(err: unknown): Promise<{ stop: boolean; text: string }>
 
 export class Refused extends Error {}
 export class TooLong extends Error {}
-
-/** The price of a Claude model, or null if Borderless has none for it. */
-export function claudePrice(model: string): Price | null {
-  if (PRICE[model]) return PRICE[model];
-  const m = String(model).toLowerCase();
-  if (m.startsWith('claude-haiku')) return PRICE[HAIKU];
-  if (m.startsWith('claude-opus-5-5')) return PRICE[OPUS];
-  if (m.startsWith('claude-sonnet-5-5')) return PRICE[SONNET];
-  if (m.startsWith('claude-sonnet-5')) return PRICE['claude-sonnet-5'];
-  return null;
-}
-const priceFor = (model: string | null | undefined): Price => (model ? claudePrice(model) : null) ?? PRICE[SONNET];
-
-/** What a response cost, from its usage. */
-export function cost(model: string | null | undefined, usage: AiUsage | null | undefined): number {
-  const p = priceFor(model);
-  const u = usage ?? {};
-  if (typeof u.usd === 'number') return u.usd; // another service: worked out where its answer was read
-  return ((u.input_tokens ?? 0) * p.in + (u.output_tokens ?? 0) * p.out
-    + (u.cache_creation_input_tokens ?? 0) * p.write + (u.cache_read_input_tokens ?? 0) * p.read) / 1e6;
-}
-
-/** The price of a model: a Claude one Borderless asks for by size, or another service's by its own name. */
-const rateOf = (model: string): Price | null => (isClaude() ? priceFor(model) : priceOf(/^claude/.test(model) ? modelFor(model) : model));
-/** Whether the price of what this model costs is known. A model on your own computer is free, which is known (#376). */
-export const priceKnown = (model: string): boolean => rateOf(model) !== null;
-
-/** A rough cost before running: about four characters per token. 0 when the price is not known: ask priceKnown. */
-export function estimate(model: string, inputChars: number, outputTokens: number): number {
-  const p = rateOf(model) ?? { in: 0, out: 0 };
-  return (inputChars / 4 * p.in + outputTokens * p.out) / 1e6;
-}
 
 /** The JSON an answer holds, in the shape its schema asked for. What it cost goes along on an error. */
 export function jsonOut<T>(res: AiMessage, usd = 0): T {
@@ -450,7 +405,7 @@ export async function summarizeArticle(client: AiClient, { url, title, company }
     if (res.stop_reason !== 'pause_turn') break;
     params.messages = [...params.messages, { role: 'assistant', content: res.content }];
   }
-  return { ...jsonOut<ArticleAnswer>(res!, usd), usd };
+  return { ...jsonOut<ArticleAnswer>(sure(res, 'the answer'), usd), usd };
 }
 
 // ---------- a clearer GitHub issue (#514) ----------
