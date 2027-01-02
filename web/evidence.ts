@@ -12,6 +12,7 @@
 // Headquarters is context only: where the company is registered says nothing about where it hires.
 
 import { h, ext, host } from './dom.ts';
+import { staleUpTo } from './age.ts';
 import { placesOf, reachKind } from './filters.ts';
 import type { CompanyFacts, Day, EvidenceFacts, EvidenceItem, Headquarters, JobFacts, SomeProfile } from './types.ts';
 
@@ -48,8 +49,9 @@ const NO_POLICY: Policy = { key: 'unknown', label: 'No hiring-policy evidence', 
 
 export const CONFIDENCE: Record<string, string> = {
   high: 'High confidence: the company’s own careers page or postings, checked by Borderless within 90 days.',
-  medium: 'Medium confidence: a profile of this company updated in 2024 or later, or a check of its own pages more than 90 days old.',
-  low: 'Low confidence: a profile of this company last updated before 2024, a company page not yet read, or a regional list.',
+  // A profile's rating is from when the list was made, in December 2026, and does not follow the calendar: 2024 or later was medium.
+  medium: 'Medium confidence: a profile of this company updated within about three years of when it was rated, or a check of its own pages more than 90 days old.',
+  low: 'Low confidence: a profile of this company last updated more than about three years before it was rated, a company page not yet read, or a regional list.',
   unverified: 'Unverified: only a general list of remote companies names it. Nothing about this company in particular says where it hires.',
 };
 const FLAG_NOTES: Record<string, string> = {
@@ -76,7 +78,7 @@ export function companyEvidence(c: Partial<CompanyFacts> | null | undefined, asO
   const p = POLICY[c?.status as string] ?? NO_POLICY;
   const updated = c?.updated ?? null;
   const y = years(updated, asOf);
-  const age = !updated ? 'undated' : y! < 1 ? 'fresh' : y! < 2 ? 'aging' : 'stale';
+  const age = !updated ? 'undated' : asOf && updated <= staleUpTo(asOf) ? 'stale' : y! < 1 ? 'fresh' : 'aging';
   const notes: string[] = [];
   if (age === 'undated') notes.push(c?.status ? 'Undated: the source gives no date, so it may describe an old policy.' : 'No source says where this company hires.');
   else if (age === 'stale') notes.push(`Stale: the source was last updated in ${monthYear(updated)}, more than ${Math.floor(y!)} years before the last scan. Policies change; read the careers page before relying on it.`);

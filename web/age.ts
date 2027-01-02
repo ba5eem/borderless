@@ -25,3 +25,8 @@ export function ageShows(r: Aged, age: string, today: Day = new Date().toISOStri
   const days = daysOld(r, today);
   return days !== null && days <= Number(age);
 }
+
+/** From this many years on, a source about where a company hires is stale: on the site (evidence.ts) and in the owner's review queue (scanner/src/review.ts, #551). */
+const STALE_YEARS = 2;
+/** The newest day that is stale on `asOf`. A source's own day, or its month, is compared with it as text. */
+export const staleUpTo = (asOf: Day): Day => new Date(Date.parse(asOf) - STALE_YEARS * 365.25 * DAY).toISOString().slice(0, 10);
