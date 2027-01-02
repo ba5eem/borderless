@@ -192,7 +192,7 @@ export interface PulseData {
 interface PulsePlaceRow { board_id: number; location: string | null; workplace: Workplace | null; limit: string | null; label: WorldwideLabel | null }
 
 /**
- * The open roles with what says where they can be done from, as the browser reads it (filters.ts): the location
+ * The open remote roles with what says where they can be done from, as the browser reads it (filters.ts): the location
  * line, the limit in the text, and the saved label. Of Claude's labels only "worldwide" counts here: an older one
  * never takes a role away.
  */
@@ -203,7 +203,7 @@ async function loadPlaces(db: Queryable): Promise<PulsePlaceRow[]> {
        LEFT JOIN (SELECT DISTINCT ON (posting_id) posting_id, content_hash, result, source FROM labels l
                    WHERE kind = 'worldwide' AND EXISTS (SELECT 1 FROM postings q WHERE q.id = l.posting_id AND q.content_hash = l.content_hash)
                    ORDER BY posting_id, (source = 'owner') DESC, created_at DESC) l ON l.posting_id = p.id
-      WHERE b.active AND p.closed_on IS NULL`,
+      WHERE b.active AND p.closed_on IS NULL AND ${NOT_OFFICE}`,
   );
   await readFacts(rows);
   return rows.map((r) => ({ board_id: r.board_id, location: r.location, workplace: r.workplace, limit: r.facts?.limit?.where ?? null,
@@ -239,7 +239,7 @@ export async function latestNews(db: Queryable, limit = 60): Promise<{ articles:
  * Leaves out a posting `p` in an office, on-site or hybrid (#511): Borderless lists remote roles only, so one that is
  * not counts nowhere either. The same rule as workplaceOf in web/jobui.ts. One that says nothing stays.
  */
-const NOT_OFFICE = `NOT (coalesce(p.workplace, '') IN ('hybrid', 'onsite') OR coalesce(p.location, '') ~* '\\y(hybrid|on-?site|in[- ]office|in[- ]person)\\y')`;
+export const NOT_OFFICE = `NOT (coalesce(p.workplace, '') IN ('hybrid', 'onsite') OR coalesce(p.location, '') ~* '\\y(hybrid|on-?site|in[- ]office|in[- ]person)\\y')`;
 
 /** Loads everything the Pulse payload needs in a handful of queries. */
 async function load(db: Queryable): Promise<PulseData> {
@@ -539,7 +539,7 @@ type NewRow = Omit<NewPosting, 'id' | 'event'> & FactRow & { event: string; tota
  * popup (issues #130, #131), oldest first so a browser can review them a batch at a time:
  * after reviewing a batch it keeps `through` as its new mark, and the rest stay unread.
  * `latest` is the newest settled event; pass it back as `upto` to page a stable snapshot.
- * Roles the employer posted long before they turned up are left out (NEWS_DAYS).
+ * Roles the employer posted long before they turned up (NEWS_DAYS), and those in an office (NOT_OFFICE), are left out.
  * `total` counts every unread role up to `upto`, loaded or not. Each role counts once, at its
  * latest opening, and says whether it reopened. Initial inventory and cut-short reads are left
  * out (isOpening). Without `since` only `latest` is returned, so a first visit starts from now.
@@ -576,7 +576,7 @@ export async function newPostings(db: Queryable, { since, after, upto, limit = 1
             (SELECT array_agg(company_id ORDER BY company_id) FROM board_companies WHERE board_id = p.board_id) AS companies,
             ${FACT_COLS}, count(*) OVER () AS total
        FROM ev JOIN postings p ON p.id = ev.posting_id JOIN boards b ON b.id = p.board_id
-      WHERE b.active AND p.closed_on IS NULL AND ${IS_NEWS}
+      WHERE b.active AND p.closed_on IS NULL AND ${IS_NEWS} AND ${NOT_OFFICE}
       ORDER BY ev.event LIMIT ${Math.max(n, 1)}`,
     [since, top],
   );

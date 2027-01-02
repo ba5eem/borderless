@@ -9,9 +9,9 @@
 //                   and certifications each one names (#160, #161).
 //
 // Openings follow the same policy as api.ts (isOpening): a board's first read is inventory, a
-// reopened role counts once as a reopening, cut-short reads are left out.
+// reopened role counts once as a reopening, cut-short reads and office roles (NOT_OFFICE) are left out.
 
-import { isOpening, monthsEnding, postedOn } from './api.ts';
+import { isOpening, monthsEnding, NOT_OFFICE, postedOn } from './api.ts';
 import { CATEGORIES, categoriesOf } from '../../web/categories.ts';
 import { seniorityOf } from '../../web/facts.ts';
 import { FACT_COLS, SKILL_COLS, readFacts, readSkills, type FactRow, type Skills } from './facts.ts';
@@ -159,7 +159,7 @@ export async function companyHistory(db: Queryable, id: string, { days = 180 }: 
     db.query<PostingEvent>(
       `SELECT e.posting_id, e.day::text, e.kind, (e.detail->>'truncated_read') IS NOT NULL AS truncated, p.baseline
          FROM posting_events e JOIN postings p ON p.id = e.posting_id
-        WHERE p.board_id = ANY($1::int[]) AND e.day >= $2 AND e.day <= $3 AND e.kind IN ('opened', 'closed', 'reopened')
+        WHERE p.board_id = ANY($1::int[]) AND e.day >= $2 AND e.day <= $3 AND e.kind IN ('opened', 'closed', 'reopened') AND ${NOT_OFFICE}
         ORDER BY e.id`, [ids, monthFrom, asOf],
     ),
   ]);
@@ -170,7 +170,7 @@ export async function companyHistory(db: Queryable, id: string, { days = 180 }: 
             p.posted_at::date::text AS posted_on, p.raw->>'postedOn' AS posted_text, p.raw->>'postedReadOn' AS posted_read, ${FACT_COLS}, ${SKILL_COLS}
        FROM postings p
       WHERE p.board_id = ANY($1::int[])
-        AND (p.closed_on IS NULL OR p.closed_on >= $2)
+        AND (p.closed_on IS NULL OR p.closed_on >= $2) AND ${NOT_OFFICE}
       ORDER BY GREATEST(p.first_seen, p.closed_on) DESC, p.id DESC LIMIT 800`, [ids, from],
   );
   await readFacts(postings);
