@@ -7,7 +7,7 @@
 // section it is in and its box. Field values are never read, what is yours on the page reads [private], and
 // emails, phone numbers and keys are blanked out (private.ts), so nothing of it ends up in a public issue.
 
-import { h } from './dom.ts';
+import { h, popups } from './dom.ts';
 import { modes } from './modes.ts';
 import { publicText, viewOf, withoutPersonal } from './private.ts';
 
@@ -108,10 +108,7 @@ function inside(rect: PickRect): string[] {
 }
 
 /** The open modal popup on top, or the page when there is none. */
-function topPopup() {
-  const open = [...document.querySelectorAll('dialog[open]')].filter((d) => { try { return d.matches(':modal'); } catch { return true; } });
-  return open.at(-1) ?? document.body;
-}
+const topPopup = () => popups().at(-1) ?? document.body;
 
 /**
  * Starts picking. `picks` are the ones already made; `done(picks)` is called with the new list

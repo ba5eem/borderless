@@ -5,6 +5,7 @@
 // what you typed in any field, your files, notes and conversations. The boxes, buttons and labels are drawn as they are.
 
 import { cropFor, encode, MAX_W } from './capture.ts';
+import { popups } from './dom.ts';
 import { masked, personalAt, viewOf, within } from './private.ts';
 import { sure } from './sure.ts';
 import type { View } from './private.ts';
@@ -186,7 +187,8 @@ async function paint(g: CanvasRenderingContext2D, s: Box, view: { w: number; h: 
   g.fillRect(s.x, s.y, s.w, s.h);
   await draw(document.body, s, 'open');
   // Popups are over everything, in the order they opened, each with its veil.
-  for (const el of top) { // one that is drawn can add the ones inside it
+  const order: Element[] = popups(), last = (el: Element) => (order.includes(el) ? order.indexOf(el) : order.length);
+  for (const el of top.sort((a, b) => last(a) - last(b))) { // one that is drawn can add the ones inside it
     const veil = getComputedStyle(el, '::backdrop').backgroundColor;
     if (seen(veil)) { g.fillStyle = veil; g.fillRect(0, 0, view.w, view.h); }
     await draw(el, s, 'open', true);

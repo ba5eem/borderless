@@ -8,12 +8,12 @@ import { linksIn } from './resume-file.ts';
 import { sure } from './sure.ts';
 import type { Kid } from './dom.ts';
 import type { Documents } from './documents.ts';
-import type { Doc, LetterParts, ResumeParts } from './types.ts';
+import type { Doc, LetterParts, ResumeLink, ResumeParts } from './types.ts';
 import type { LineKind } from './resume-file.ts';
 
 export interface Parts { resume?: ResumeParts; letter?: LetterParts }
 /** One piece of a line you can type in. sep: what the page shows before it, when there is something on both sides. */
-interface Bit { label: string; text: string; set(t: string): void; sep?: string; bold?: boolean }
+interface Bit { label: string; text: string; set(t: string): void; sep?: string; bold?: boolean; /** Words in it that are a link (#566). */ links?: ResumeLink[] }
 /** A line of the page. list: the lines it is one of, so that Enter can add one after it and an emptied one can go. */
 export interface Row { kind: LineKind; bits: Bit[]; list?: { all: string[]; i: number } }
 
@@ -24,7 +24,7 @@ const split = (t: string, by: RegExp) => t.split(by).map(trim).filter(Boolean);
 export function rowsOf(d: Parts, empty = false): Row[] {
   const out: Row[] = [], bit = <T, K extends keyof T & string>(o: T, k: K, label: string, more: Partial<Bit> = {}): Bit => ({ label, text: String(o[k] ?? ''), set: (t) => { (o as Record<string, unknown>)[k] = t; }, ...more });
   const row = (kind: LineKind, ...bits: Bit[]) => out.push({ kind, bits });
-  const list = (kind: LineKind, all: string[], label: string) => all.forEach((text, i) => out.push({ kind, bits: [{ label, text, set: (t) => { all[i] = t; } }], list: { all, i } }));
+  const list = (kind: LineKind, all: string[], label: string, links?: ResumeLink[]) => all.forEach((text, i) => out.push({ kind, bits: [{ label, text, set: (t) => { all[i] = t; }, ...(links ? { links } : {}) }], list: { all, i } }));
   const head = (text: string) => row('h', { label: '', text, set() {} });
   const contact = (o: { contact: string[] }) => row('contact', { label: 'Contact details, with | between them', text: o.contact.join(' | '), set: (t) => { o.contact = split(t, /\|/); } });
   if (d.letter) {
@@ -44,7 +44,7 @@ export function rowsOf(d: Parts, empty = false): Row[] {
     if (r.skills.length) head('Skills');
     for (const g of r.skills) row('skill', bit(g, 'group', 'Kind of skill', { bold: true }), { label: 'Skills, with commas between them', text: g.items.join(', '), set: (t) => { g.items = split(t, /,/); }, sep: ': ' });
     if (r.education.length) { head('Education'); list('p', r.education, 'Education'); }
-    for (const s of r.other) if (s.items.length) { row('h', bit(s, 'title', 'Heading')); list('li', s.items, 'Line'); }
+    for (const s of r.other) if (s.items.length) { row('h', bit(s, 'title', 'Heading')); list('li', s.items, 'Line', r.links); }
   }
   return empty ? out : out.filter((x) => x.bits.some((b) => b.text.trim()));
 }
@@ -66,10 +66,10 @@ export function tidyParts(d: Parts): Parts {
 }
 
 /** Text with its addresses as links, as in the files (#505). */
-function withLinks(text: string): Kid[] {
+function withLinks(text: string, named?: ResumeLink[]): Kid[] {
   const out: Kid[] = [];
   let i = 0;
-  for (const l of linksIn(text)) { out.push(text.slice(i, l.at), h('a', { href: l.href, target: '_blank', rel: 'noopener noreferrer' }, l.text)); i = l.at + l.text.length; }
+  for (const l of linksIn(text, named)) { out.push(text.slice(i, l.at), h('a', { href: l.href, target: '_blank', rel: 'noopener noreferrer' }, l.text)); i = l.at + l.text.length; }
   return [...out, text.slice(i)];
 }
 
@@ -85,7 +85,7 @@ export function paper(d: Parts, edit?: () => void): HTMLElement {
         const sep = b.sep && shown && (b.text || edit) ? b.sep : null;
         shown ||= !!b.text || !!edit;
         if (!b.text && !edit) return [];
-        if (!edit || !b.label) return [sep, b.bold ? h('b', null, b.text) : h('span', null, withLinks(b.text))];
+        if (!edit || !b.label) return [sep, b.bold ? h('b', null, b.text) : h('span', null, withLinks(b.text, b.links))];
         const box = h('span', { class: `pe${b.bold ? ' b' : ''}`, role: 'textbox', 'aria-label': b.label, 'data-empty': b.label, spellcheck: 'true',
           oninput: () => { b.set(trim(box.textContent ?? '')); edit(); },
           onpaste: (e: ClipboardEvent) => { e.preventDefault(); document.execCommand('insertText', false, trim(e.clipboardData?.getData('text/plain') ?? '')); },

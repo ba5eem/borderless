@@ -11,10 +11,12 @@
 import { NO_CONTACT, noContact } from './documents.ts';
 import { trackRecord, recordFor, verdictFor, kindOf, bulletsOf } from './bullets.ts';
 import { answerFor, confirmedText, keyOf, CONFIRMED } from './career.ts';
-import { h, usd, fmtDay } from './dom.ts';
+import { ext, h, usd, fmtDay } from './dom.ts';
 import { hold } from './modes.ts';
 import { capitalNouns, mentions, unnamed } from './mentions.ts';
 import { paperBox } from './paper.ts';
+import { besidePaste } from './posting-link.ts';
+import { addressFact, addressOf, projectsIn, toldAddress, webUrl, withProjectLinks } from './project-links.ts';
 import { discCard } from './disc-ui.ts';
 import { jobKey, localDay } from './tracker.ts';
 import { matchSkills } from './workspace.ts';
@@ -30,6 +32,7 @@ import type { CareerStore } from './career.ts';
 import type { CustomResume, EarlierDraft, NamedText, PaidError } from './claude.ts';
 import type { Documents } from './documents.ts';
 import type { Kid } from './dom.ts';
+import type { Source } from './project-links.ts';
 import type { Tracker } from './tracker.ts';
 import type { Doc, Job, PostingDetail, ResumeParts } from './types.ts';
 
@@ -43,14 +46,16 @@ const numbers = (s: unknown) => (String(s ?? '').match(/\d[\d.,]*/g) ?? []).map(
  * as fit. → { resumes: [{ name, text }], left: [names that did not fit] } Pure.
  */
 export function gather(docs: NamedText[], room = 200_000): { resumes: NamedText[]; left: string[] } {
-  const seen = new Set<string>(), resumes: NamedText[] = [], left: string[] = [];
-  for (const { name, text } of docs) {
-    const key = squash(text);
-    if (!key || seen.has(key)) continue;
-    seen.add(key);
-    if (resumes.length && text.length > room) { left.push(name); continue; }
+  const seen = new Map<string, NamedText | null>(), resumes: NamedText[] = [], left: string[] = [];
+  for (const { name, text, links } of docs) {
+    const key = squash(text), same = seen.get(key);
+    if (!key) continue;
+    // The same text again, as a PDF of the Word file, can have the links that the other lost.
+    if (seen.has(key)) { if (same && !same.links && links?.length) same.links = links; continue; }
+    if (resumes.length && text.length > room) { seen.set(key, null); left.push(name); continue; }
     room -= text.length;
-    resumes.push({ name, text });
+    const one: NamedText = { name, text, ...(links?.length ? { links } : {}) };
+    seen.set(key, one); resumes.push(one);
   }
   return { resumes, left };
 }
@@ -112,10 +117,11 @@ export function onlyYours(r: Partial<ResumeParts>, original: string): { dropped:
   const has = mentions(original), dropped: string[] = [], t = (v: unknown) => String(v ?? '').trim(), list = (xs: string[] | null | undefined) => (xs ?? []).map(t).filter(Boolean);
   const own = (v: unknown) => noDenials(t(v), t(r.name)).text, lines = (xs: string[] | null | undefined) => list(xs).map(own).filter(Boolean);
   const skills = (r.skills ?? []).map((g) => ({ group: t(g.group), items: list(g.items).filter((s) => { const ok = has(s); if (!ok) dropped.push(s); return ok; }) })).filter((g) => g.items.length);
+  const other = (r.other ?? []).map((s) => ({ title: t(s.title), items: lines(s.items) })).filter((s) => s.items.length), links = (r.links ?? []).filter((l) => webUrl(l.url) && other.some((s) => s.items.some((x) => x.includes(l.text))));
   return { dropped, resume: {
     name: t(r.name), headline: own(r.headline), contact: list(r.contact), summary: own(r.summary), skills, education: list(r.education),
     experience: (r.experience ?? []).map((e) => ({ role: t(e.role), company: t(e.company), location: t(e.location), dates: t(e.dates), bullets: lines(e.bullets) })),
-    other: (r.other ?? []).map((s) => ({ title: t(s.title), items: lines(s.items) })).filter((s) => s.items.length),
+    other, ...(links.length ? { links } : {}),
   } };
 }
 /**
@@ -252,6 +258,12 @@ export interface CustomizeContext {
   /** The cover letter box for the same job (#335). */
   openCover?(job: Job): unknown;
   companyName(id: string): string;
+  /** A posting's words pasted before, here or elsewhere, when there are any. */
+  postingOf?(key: string): Promise<string>;
+  /** Keeps what you pasted, for every box that asks for it (#567). */
+  keepPosting?(job: Job, text: string): void;
+  /** Where the employer lists its roles, when the posting's own page is not known. */
+  careersOf?(job: Job): string | null;
   onChange?(): unknown;
   /** You changed the résumé for this role, or came back to its score (#414). */
   onWork?(job: Job, kind: 'edit' | 'ats'): unknown;
@@ -263,6 +275,8 @@ interface Work {
   job: Job;
   state: 'loading' | 'need' | 'running' | 'ready' | 'made' | 'error';
   posting: string;
+  /** The posting was read here, so it is not one you have to paste. */
+  read?: boolean;
   doc?: Doc;
   /** proven: how many of its bullets did better than your others. */
   R?: Tailored & { proven?: { n: number; of: number } | null };
@@ -273,6 +287,8 @@ interface Work {
   error?: string;
   ctl?: AbortController;
   useOpen?: boolean;
+  /** What you would like it to bring out (#568): goes with the posting, as you left it. */
+  wish?: string;
   /** The most pages it may take, as you chose (#505). */
   pages?: number;
   /** You confirmed something since it was made. */
@@ -280,6 +296,8 @@ interface Work {
   /** The page of the document, kept so that drawing the box again does not lose what you are typing. */
   page?: { id: string; el: HTMLElement };
   rescoring?: boolean;
+  /** The project whose address is being changed. */
+  changing?: string;
   /** What is open in the DISC reading. */
   folds?: Set<string>;
   /** How often it was changed here: a score of an older text is not kept. */
@@ -297,7 +315,7 @@ export function createCustomize(ctx: CustomizeContext) {
   async function open(job: Job) {
     const key = jobKey(job);
     let S = all.get(key);
-    if (!S) all.set(key, S = { key, job, state: 'loading', posting: job.jd ?? '' });
+    if (!S) all.set(key, S = { key, job, state: 'loading', posting: job.jd ?? '', read: !!job.jd });
     shown = S;
     render();
     if (!dialog.open) dialog.showModal();
@@ -312,9 +330,10 @@ export function createCustomize(ctx: CustomizeContext) {
     if (!S.posting && job.id !== null && job.id !== undefined && !job.source) {
       try {
         const r = await fetch(`/api/postings/${encodeURIComponent(job.id)}`);
-        if (r.ok) { const d: PostingDetail = await r.json(); S.posting = d.description ?? ''; S.job = { ...job, title: job.title ?? d.title, url: job.url ?? d.url, companyName: job.companyName || (d.companies ?? []).map(ctx.companyName).join(' / ') }; }
+        if (r.ok) { const d: PostingDetail = await r.json(); S.posting = d.description ?? ''; S.read = !!S.posting; S.job = { ...job, title: job.title ?? d.title, url: job.url ?? d.url, companyName: job.companyName || (d.companies ?? []).map(ctx.companyName).join(' / ') }; }
       } catch { /* you can paste it */ }
     }
+    S.posting ||= await ctx.postingOf?.(S.key) ?? '';
     const made = ctx.docs.list('resume').find((d) => d.forJob === S.key);
     if (made) { S.state = 'made'; S.doc = made; ctx.onWork?.(S.job, 'ats'); return render(S); }
     if (S.state !== 'loading') return;
@@ -371,9 +390,11 @@ export function createCustomize(ctx: CustomizeContext) {
         pages, count: fitPages,
         texts: resumes.map((x) => x.text), posting: S.posting,
         write: async (earlier) => {
-          const r = await claude.customizeResume(client, { title, company: companyName, posting: S.posting.slice(0, 60_000), resumes, track, earlier, pages }, { signal: ctl.signal });
+          const r = await claude.customizeResume(client, { title, company: companyName, posting: S.posting.slice(0, 60_000), resumes, track, earlier, pages, wish: S.wish?.trim() }, { signal: ctl.signal });
           // A year you added once is there again, also when the AI leaves it out (#331).
           r.resume.education = (r.resume.education ?? []).map((line) => ctx.career.data.facts[keyOf(line)]?.text ?? line);
+          // Each project with its address, as far as your files and answers give one (#566).
+          r.resume = withProjectLinks(r.resume, resumes, ctx.career.data);
           return r;
         },
         score: (x) => scan({ ...x, jobText, jobUrl: url ?? undefined, day }),
@@ -519,6 +540,30 @@ export function createCustomize(ctx: CustomizeContext) {
       } }, h('span', null, line), h('span', null, inp, ' ', h('button', { class: 'sg sm', type: 'submit' }, 'Add the year'))));
     })), h('p', { class: 'mut hint' }, todo.some((x) => x.year) ? 'The year is from another résumé of yours. Once added, later résumés have it too.' : 'None of your résumés gives one. Once added, later résumés have it too.')) : null;
   }
+  /** The projects in it and where each one links to (#566): one with no address known is said to have none, and can get it here. */
+  function projects(S: Work): Kid {
+    const r = S.doc?.resume, all = r ? projectsIn(r) : [], links = r?.links ?? [], mine: Source[] = ctx.docs.sources().use, names = all.map((p) => p.name);
+    const rows = all.filter((p) => !p.shown).map((p) => ({ ...p, url: links.find((l) => l.text === p.name)?.url ?? null, found: toldAddress(ctx.career.data, p.name) ?? addressOf(p.name, mine, names) }));
+    if (!rows.length) return null;
+    const save = async (name: string, raw: string, said: HTMLElement) => {
+      const url = webUrl(raw), [about, text] = addressFact(name, url ?? ''), d = S.doc && ctx.docs.get(S.doc.id), resume = d?.resume && structuredClone(d.resume);
+      if (!url || text.length > 300) { said.textContent = url ? 'That address is too long to keep.' : 'Type a web address, like example.com/project.'; return false; }
+      if (!d || !resume) return false;
+      await ctx.career.setFact(about, text);
+      resume.links = [...(resume.links ?? []).filter((l) => l.text !== name), { text: name, url }];
+      const saved = await ctx.docs.saveParts(d.id, { resume });
+      S.page = undefined; S.changing = undefined; rescore(S, saved);
+      return true;
+    };
+    const none = rows.filter((x) => !x.url && !x.found).length;
+    return h('section', { class: 'cz-ask', 'aria-label': 'Links to your projects' }, h('h3', { class: 'h' }, 'Links to your projects'),
+      none ? h('p', { class: 'mut hint' }, `${none === 1 ? 'The address of one project is' : `The addresses of ${none} projects are`} not known: none of your résumés gives ${none === 1 ? 'it' : 'them'} in a way that is sure. Add ${none === 1 ? 'it' : 'them'} here, and later résumés have ${none === 1 ? 'it' : 'them'} too. One that is nowhere on the web can stay as it is.`) : null,
+      h('ul', null, rows.map(({ name, url, found }) => {
+        if (url && S.changing !== name) return h('li', null, h('div', { class: 'cz-q' }, h('span', null, `${name}: `, ext(url, url)), h('span', null, h('button', { class: 'lk', type: 'button', 'aria-label': `Change the address of ${name}`, onclick: () => { S.changing = name; render(S); dialog.querySelector<HTMLElement>('.cz-url')?.focus(); } }, 'Change'))));
+        const said = h('p', { class: 'err', role: 'alert' }), inp = h('input', { class: 'inp cz-url', type: 'text', inputmode: 'url', autocomplete: 'off', value: url ?? found ?? '', 'aria-label': `Web address of ${name}`, placeholder: 'https://' });
+        return h('li', null, h('form', { onsubmit: async (e: SubmitEvent) => { e.preventDefault(); if (!await save(name, inp.value, said)) inp.focus(); } }, h('div', { class: 'cz-q' }, h('span', null, name, url ? null : h('span', { class: 'mut' }, found ? ' · the address you gave before, not in this résumé yet' : ' · address not known')), h('button', { class: 'sg sm', type: 'submit' }, url ? 'Save the address' : 'Add the address')), inp, said));
+      })));
+  }
   function body(S: Work): Kid {
     if (S.state === 'loading') return h('p', { class: 'mut', role: 'status' }, 'Loading…');
     if (S.state === 'running') {
@@ -540,8 +585,8 @@ export function createCustomize(ctx: CustomizeContext) {
         S.R?.proven?.n ? h('p', null, h('strong', null, `${S.R.proven.n} of its ${S.R.proven.of} bullets`), ` ${S.R.proven.n === 1 ? 'has' : 'have'} come before interviews more often than your others. See Applications → What works.`) : null,
         S.R?.conflicts.length ? h('div', { class: 'cz-warn', role: 'note' }, h('strong', null, 'Your résumés disagree. '), 'This one follows your main résumé. ', h('ul', null, S.R.conflicts.map((x) => h('li', null, x)))) : null,
         S.R && S.R.score !== null && S.R.score < TARGET ? h('p', null, `It stopped at ${S.R.score} after ${S.R.rounds} round${S.R.rounds === 1 ? '' : 's'}: going higher would mean claiming things your résumés do not show${d.pages ? ', or more pages' : ''}. If they leave something out, say so here.`) : null,
-        questions(S), years(S),
-        d.text ? discCard(d.text, S.folds ??= new Set()) : null,
+        questions(S), years(S), projects(S),
+        d.text ? discCard(d.text, S.folds ??= new Set(), { posting: S.posting, ...(S.posting.trim() && ctx.getKey() && hasSource() ? { onWish: (wish: string) => { S.wish = wish; ask(S); } } : {}) }) : null,
         d.resume ? h('section', { class: 'cz-page', 'aria-label': 'Read it before you send it' }, h('h3', { class: 'h' }, 'Read it before you send it'), pageOf(S, d))
           : h('details', { class: 'cz-text', open: S.state === 'ready' }, h('summary', null, 'Read it before you send it'), h('pre', { tabindex: '0' }, d.text ?? '')),
         fromLine(S), basePick(S), usePick(S),
@@ -550,9 +595,11 @@ export function createCustomize(ctx: CustomizeContext) {
       ];
     }
     const has = hasSource(), key = ctx.getKey();
-    const paste = h('textarea', { class: 'inp', id: 'cz-post', rows: '8', placeholder: 'Paste the job description here', oninput: () => { S.posting = paste.value; go.disabled = !ready(); price(S); } });
+    const paste = h('textarea', { class: 'inp', id: 'cz-post', rows: '8', placeholder: 'Paste the job description here', oninput: () => { S.posting = paste.value; go.disabled = !ready(); price(S); }, onchange: () => { if (!S.read) ctx.keepPosting?.(S.job, paste.value); } });
     paste.value = S.posting;
     const ready = () => !!(key && has && S.posting.trim());
+    const wish = h('textarea', { class: 'inp', id: 'cz-wish', rows: '2', maxlength: 400, placeholder: 'Optional. For example: more of my planning', oninput: () => { S.wish = wish.value; } });
+    wish.value = S.wish ?? '';
     const go = button('Customize my résumé', () => start(S), 'sg on');
     go.disabled = !ready();
     if (key && has) price(S);
@@ -562,7 +609,8 @@ export function createCustomize(ctx: CustomizeContext) {
       key ? null : h('div', { class: 'cz-need' }, h('p', null, h('strong', null, 'It needs your own AI key. '), 'The key stays in this browser. Your résumés and the posting go to the AI service you choose (Anthropic for Claude), not to Borderless.'), button('Add your AI key', () => { close(); ctx.openKey(); })),
       has ? null : h('div', { class: 'cz-need' }, h('p', null, h('strong', null, 'It needs a résumé of yours. '), ctx.docs.sources().left.length ? 'The one you added has no text yet: open it and press “Add its text”.' : 'Add the ones you have, as PDF, Word or text. The more you add, the more there is to choose from.'), button('📄 Résumés & letters', () => { close(); ctx.docs.open(); })),
       basePick(S), usePick(S), pagesPick(S), key ? sendsBox(S) : null,
-      h('label', { class: 'fld', for: 'cz-post' }, h('span', { class: 'lbl' }, 'The job description'), paste),
+      h('label', { class: 'fld', for: 'cz-post' }, h('span', { class: 'lbl' }, 'The job description'), paste), S.read ? null : besidePaste(S.job, ctx.careersOf?.(S.job)),
+      h('label', { class: 'fld', for: 'cz-wish' }, h('span', { class: 'lbl' }, 'Anything it should bring out?'), wish, h('span', { class: 'mut hint' }, 'Sent with the posting. It chooses among what your résumés say: nothing is added that they do not.')),
       h('div', { class: 'row' }, go, S.doc ? button('Back to the one you made', () => { S.state = S.R ? 'ready' : 'made'; S.error = ''; render(S); }) : null),
     ];
   }

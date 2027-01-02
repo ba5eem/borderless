@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { openApp, loadPlaywright, browserWithExtension, hiringSystems, RETURNING } from '../harness.ts';
-import { contexts, fx, app, clean, shots, journey, until, pick, aside, accessible, JORDAN_TEXT, kvOf, GENERAL, lull } from '../journey.ts';
+import { contexts, fx, app, signedIn, clean, shots, journey, until, pick, aside, accessible, JORDAN_TEXT, kvOf, GENERAL, lull } from '../journey.ts';
 import type { AppOptions, Page } from '../harness.ts';
 
 journey('Quick apply: a saved role is made ready from its form, nothing is guessed, you approve it and say when you sent it (#415)', async () => {
@@ -389,5 +389,64 @@ journey('The extension on a Lever form: your own values come after what the form
   assert.equal(await form.locator('borderless-fill').count(), 0);
   assert.equal(await holds(), true, 'for a moment, as the form may come back');
   await until(async () => (await holds()) === false, 'gone without anyone asking', 30_000);
+  clean(problems);
+});
+
+journey('the posting pasted where it is asked for: its page opens beside the box, the words stay for every box, and an issue can be picked over popups on each other (#567)', async () => {
+  const doc = { id: 'd1', name: 'General', kind: 'resume', type: 'text/plain', size: 0, text: JORDAN_TEXT, textFrom: 'typed', addedAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z' };
+  // A role saved from a page Borderless knows nothing about, and one whose own page is not known.
+  const elsewhere = { key: 'x1', title: 'Support Lead', companyName: 'Elsewhere', url: 'https://elsewhere.example/apply/1', savedAt: '2026-12-15T09:00:00Z', prepMs: 0, events: [] }, bare = { ...elsewhere, key: 'x2', title: 'Office Lead', url: null };
+  const { page, problems } = await app({ kv: { ...RETURNING, documents: { d1: doc }, settings: { keyMode: 'device', apiKey: 'sk-ant-test-0000' }, tracker: { jobs: { x1: elsewhere, x2: bare } } }, cookie: await fx.ownerCookie() });
+  await signedIn(page);
+  const custom = page.getByRole('dialog', { name: 'Customize résumé' }), steps = page.getByRole('dialog', { name: 'Quick apply' });
+  await page.locator('button.area', { hasText: 'Applications' }).click();
+  const row = (title: string) => page.locator('.arow-app', { hasText: title });
+  // Customize résumé was opened before Quick apply was: it comes first in the page, and still lies on top when it is opened from there.
+  const act = async (title: string, name: string | RegExp) => { const b = row(title).getByRole('button', { name }); if (!await b.isVisible()) await row(title).getByRole('button', { name: 'More actions' }).click(); await b.click(); };
+  await act('Office Lead', 'Customize résumé');
+  await custom.getByRole('textbox', { name: 'The job description' }).waitFor();
+  assert.equal(await custom.getByRole('link', { name: /^Open / }).count(), 0, 'no address known, so no button');
+  await custom.getByRole('button', { name: 'Close' }).click();
+  await act('Support Lead', /Quick apply/);
+  await steps.getByRole('button', { name: '✦ Build a résumé for this role' }).click();
+  const paste = custom.getByRole('textbox', { name: 'The job description' });
+  await paste.fill('You plan and organize the support desk.');
+  await page.keyboard.press('Alt+Shift+KeyP');
+  const bar = page.getByRole('toolbar', { name: 'Pick parts of the page' }), issue = page.getByRole('dialog', { name: 'New issue' });
+  await bar.waitFor();
+  assert.ok(await bar.evaluate((el) => el.closest('dialog')?.classList.contains('customize')), 'the tools are in the popup on top');
+  const at = await paste.boundingBox() as { x: number; y: number; width: number; height: number };
+  await page.mouse.click(at.x + 20, at.y + 20);
+  await bar.getByText('1 picked').waitFor();
+  if (shots) await page.screenshot({ path: path.join(shots, 'pick-stacked.png') });
+  await bar.getByRole('button', { name: 'Done' }).click();
+  await issue.getByText(/text area: “The job description/).waitFor();
+  if (shots) await issue.locator('.pic img').screenshot({ path: path.join(shots, 'pick-stacked-picture.png') });
+  await issue.getByRole('button', { name: 'Close' }).click();
+  assert.equal(await paste.inputValue(), 'You plan and organize the support desk.');
+  // The posting's page opens in its own tab, and what was typed is still here.
+  await page.context().route('https://elsewhere.example/**', (r) => r.fulfill({ contentType: 'text/html', body: '<p>Support Lead</p>' }));
+  const [tab] = await Promise.all([page.context().waitForEvent('page'), custom.getByRole('link', { name: 'Open the posting ↗' }).click()]);
+  await tab.waitForURL('https://elsewhere.example/apply/1');
+  await tab.close();
+  assert.equal(await paste.inputValue(), 'You plan and organize the support desk.');
+  if (shots) await custom.screenshot({ path: path.join(shots, 'paste-customize.png') });
+  // Pasted once, it is known in Quick apply, which scores the résumé against it, and in the letter's window.
+  await custom.getByRole('button', { name: 'Close' }).click();
+  await steps.getByText('of 100').waitFor();
+  await steps.getByRole('button', { name: '✦ Write a cover letter' }).click();
+  const letter = page.getByRole('dialog', { name: 'Cover letter' });
+  await letter.getByRole('link', { name: 'Open the posting ↗' }).waitFor();
+  assert.equal(await letter.getByRole('textbox', { name: 'The job description' }).inputValue(), 'You plan and organize the support desk.');
+  await letter.getByRole('button', { name: 'Close' }).click();
+  await steps.getByRole('button', { name: 'Close' }).click();
+  // Quick apply takes the words itself as well. No link where no address is known.
+  await act('Office Lead', /Quick apply/);
+  await steps.getByRole('button', { name: 'Paste them' }).click();
+  assert.equal(await steps.getByRole('link', { name: /^Open (?:the posting|their)/ }).count(), 0);
+  await steps.getByRole('textbox', { name: 'The posting of Office Lead' }).fill('You keep the office running and plan every event.');
+  if (shots) await steps.screenshot({ path: path.join(shots, 'paste-quick.png') });
+  await steps.getByRole('button', { name: 'Use these words' }).click();
+  await steps.getByText('of 100').waitFor();
   clean(problems);
 });

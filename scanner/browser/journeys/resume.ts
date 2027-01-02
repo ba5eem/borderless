@@ -5,7 +5,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { RETURNING } from '../harness.ts';
-import { app, clean, shots, journey, until, pick, aside, accessible, JORDAN, JORDAN_TEXT, trackerOf, kvOf, cors, claudeSays, claudeStreams } from '../journey.ts';
+import { app, clean, shots, journey, until, pick, aside, accessible, GENERAL, JORDAN, JORDAN_TEXT, trackerOf, kvOf, cors, claudeSays, claudeStreams } from '../journey.ts';
+import { resumeDocx, resumeText } from '../../../web/resume-file.ts';
+import { textOf } from '../../../web/documents.ts';
 import { wordFile } from '../../test/word-file.ts';
 import type { Page } from '../harness.ts';
 
@@ -491,5 +493,95 @@ journey('a Word résumé with the name and email in its page header: both are re
   await docs.locator('#doc-file').setInputFiles([{ name: 'new.docx', mimeType: type, buffer: Buffer.concat([file, Buffer.from(' ')]) }, { name: 'bare.docx', mimeType: type, buffer: bare }]);
   await row('bare.docx').getByText(/^No email address or phone number was found in its text\./).waitFor();
   for (const name of ['before.docx', 'new.docx']) assert.equal(await row(name).getByText(/No email address/).count(), 0, name);
+  clean(problems);
+});
+
+journey('beside the posting: what its own words ask more of than the résumé shows, in Quick apply and after one is made, and the wish you can send with the next (#568)', async () => {
+  const bullets = ['Led a team of 8 engineers and hired 3 of them.', 'Cut page load time by 45% and grew weekly signups by 20%.', 'Launched the billing product from scratch in five months.', 'Negotiated the hosting contract, saving $40,000 a year.', 'Worked closely with designers on the checkout.'];
+  const resume = { ...JORDAN, experience: [{ role: 'Engineering Manager', company: 'Umbrella Health', location: '', dates: 'Mar 2021 - Present', bullets }] };
+  const doc = { ...GENERAL, text: `Jordan Sample\njordan@samplemail.org\n\nExperience\nEngineering Manager, Umbrella Health, Mar 2021 - Present\n${bullets.map((b) => `- ${b}`).join('\n')}` };
+  const posting = 'Requirements\nPlan and organize the work of the support desk\nDocument the procedures and improve our processes\nAnalyze tickets to find root causes\nStrong attention to detail in everything you hand over to the next shift\nAbility to meet deadlines with several projects running at the same time';
+  const role = { key: 'x1', title: 'Support Lead', companyName: 'Elsewhere', url: 'https://elsewhere.example/apply/1', savedAt: '2026-12-15T09:00:00Z', prepMs: 0, events: [] };
+  const { page, context, problems } = await app({ kv: { ...RETURNING, documents: { d1: doc }, settings: { keyMode: 'device', apiKey: 'sk-ant-test-0000' }, tracker: { jobs: { x1: role } },
+    workspace: { x1: { resume: { base: null, text: '' }, cover: { base: null, text: '' }, posting, at: '2026-12-15T09:00:00Z' } } } });
+  const asked: any[] = [];
+  await context.route('https://api.anthropic.com/**', async (route) => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    asked.push(JSON.parse(route.request().postDataJSON().messages[0].content[0].text));
+    return route.fulfill(claudeStreams({ ...resume, missing: [], conflicts: [] }));
+  });
+  await page.locator('button.area', { hasText: 'Applications' }).click();
+  await page.locator('.arow-app', { hasText: 'Support Lead' }).getByRole('button', { name: /Quick apply/ }).click();
+  const steps = page.getByRole('dialog', { name: 'Quick apply' }), d = page.getByRole('dialog', { name: 'Customize résumé' });
+  await steps.getByText(/^The posting’s words ask more of Conscientiousness \(planning and structure/).waitFor();
+  if (shots) await steps.screenshot({ path: path.join(shots, 'beside-quick.png') });
+  await steps.getByRole('button', { name: '✦ Build a résumé for this role' }).click();
+  assert.equal(await d.getByRole('textbox', { name: 'The job description' }).inputValue(), posting, 'pasted before, so not asked for again');
+  await d.getByRole('button', { name: 'Customize my résumé' }).click();
+  const beside = d.getByRole('group', { name: 'Beside the posting' });
+  await beside.getByText(/ask more of Conscientiousness/).waitFor({ timeout: 30_000 });
+  await beside.getByText('“Plan and organize the work of the support desk”').waitFor();
+  await beside.getByText(/only where it is true of you/).waitFor();
+  await accessible(page, 'Customize résumé, beside the posting');
+  if (shots) { await beside.scrollIntoViewIfNeeded(); await d.screenshot({ path: path.join(shots, 'beside.png') }); }
+  const before = asked.length;
+  assert.equal(asked[0].wish, undefined);
+  await beside.getByRole('button', { name: 'Ask for a new one with this' }).click();
+  const wish = d.getByRole('textbox', { name: 'Anything it should bring out?' });
+  assert.match(await wish.inputValue(), /^Show more of my planning and structure.*, where my résumés say it\.$/);
+  assert.equal(asked.length, before, 'nothing is sent until you press the button');
+  await d.getByRole('button', { name: 'Customize my résumé' }).click();
+  await beside.waitFor({ timeout: 30_000 });
+  assert.match(asked[before].wish, /planning and structure/);
+  clean(problems);
+});
+
+journey('each selected project links to the real thing: from behind words in your Word file, never one the AI made up, and one not known is asked for once (#566)', async () => {
+  const other = [{ title: 'Projects', items: ['Conspectus: a study app for nurses', 'Rate Watch: alerts for freight rates', 'Harbor: schedules for ferries'] }];
+  // Added before Borderless looked for links: its text does not show them, and the file still has them.
+  const mine = { ...JORDAN, other, links: [{ text: 'Conspectus', url: 'https://conspectus.example.dev/app' }] }, file = Buffer.from(resumeDocx(mine));
+  const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', doc = { ...GENERAL, name: 'General.docx', type: DOCX, size: file.length, text: resumeText(mine), textFrom: 'file', headers: true };
+  const { page, context, problems } = await app({ kv: { ...RETURNING, documents: { d1: doc }, 'docfile:d1': { type: DOCX, data: file.toString('base64') }, settings: { keyMode: 'device', apiKey: 'sk-ant-test-0000' } } });
+  const asked: any[] = [];
+  await context.route('https://api.anthropic.com/**', async (route) => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    asked.push(JSON.parse(route.request().postDataJSON().messages[0].content[0].text));
+    return route.fulfill(claudeStreams({ ...JORDAN, other, links: [{ text: 'Conspectus', url: 'https://conspectus.example.dev/app' }, { text: 'Rate Watch', url: 'https://ratewatch.com' }], missing: [], conflicts: [] }));
+  });
+  await page.locator('button.area', { hasText: 'Opportunities' }).click();
+  await page.getByRole('button', { name: 'Customize résumé' }).first().click();
+  const d = page.getByRole('dialog', { name: 'Customize résumé' }), make = d.getByRole('button', { name: 'Customize my résumé' });
+  await d.getByRole('textbox', { name: 'The job description' }).fill('Requirements\n- 5+ years with Node.js and PostgreSQL');
+  await make.click();
+  await d.getByText('Your résumé is ready.').waitFor({ timeout: 30_000 });
+  assert.deepEqual(asked[0].resumes[0].links.map((l: { url: string }) => l.url), ['https://conspectus.example.dev/app']);
+  const sheet = d.locator('.paper'), links = d.getByRole('region', { name: 'Links to your projects' });
+  assert.equal(await sheet.getByRole('link', { name: 'Conspectus', exact: true }).getAttribute('href'), 'https://conspectus.example.dev/app');
+  assert.equal(await sheet.getByRole('link', { name: 'Rate Watch' }).count(), 0, 'an address the AI made up is not used');
+  await links.getByText('The addresses of 2 projects are not known').waitFor();
+  await accessible(page, 'Customize résumé, links to projects');
+  // Not a web address: said so, and nothing changes. Then the real one.
+  const box = links.getByRole('textbox', { name: 'Web address of Harbor' });
+  await box.fill('javascript:alert(1)');
+  await box.press('Enter');
+  await links.getByText(/^Type a web address/).waitFor();
+  if (shots) { await links.scrollIntoViewIfNeeded(); await d.screenshot({ path: path.join(shots, 'project-links.png') }); }
+  await box.fill('harbor.example.org/app');
+  await box.press('Enter');
+  await sheet.getByRole('link', { name: 'Harbor' }).waitFor();
+  assert.equal(await sheet.getByRole('link', { name: 'Harbor' }).getAttribute('href'), 'https://harbor.example.org/app');
+  await links.getByText('The address of one project is not known').waitFor();
+  if (shots) { await sheet.scrollIntoViewIfNeeded(); await sheet.screenshot({ path: path.join(shots, 'project-links-page.png') }); }
+  const [word] = await Promise.all([page.waitForEvent('download'), d.getByRole('button', { name: 'Download Word' }).click()]), bytes = fs.readFileSync(await word.path());
+  assert.match(bytes.toString('utf8'), /Target="https:\/\/conspectus\.example\.dev\/app"[^]*Target="https:\/\/harbor\.example\.org\/app"/);
+  assert.match(await textOf('r.docx', new Uint8Array(bytes).buffer), /Harbor: schedules for ferries$/m, 'the words are as they were');
+  const [pdf] = await Promise.all([page.waitForEvent('download'), d.getByRole('button', { name: 'Download PDF' }).click()]);
+  assert.match(fs.readFileSync(await pdf.path()).toString('latin1'), /\/URI \(https:\/\/conspectus\.example\.dev\/app\)[^]*\/URI \(https:\/\/harbor\.example\.org\/app\)/);
+  // The next one has it without being asked, and the AI is told too.
+  const n = asked.length;
+  await d.getByRole('button', { name: 'Make a new one' }).click();
+  await make.click();
+  await sheet.getByRole('link', { name: 'Harbor' }).waitFor({ timeout: 30_000 });
+  assert.match(asked[n].resumes.at(-1).text, /Harbor: https:\/\/harbor\.example\.org\/app/);
   clean(problems);
 });

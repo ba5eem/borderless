@@ -621,6 +621,8 @@ export interface Doc {
   noText?: string;
   /** The page header and footer of a Word file were read too (#469). */
   headers?: boolean;
+  /** The web addresses behind words in the file, which its text does not show (#566). Not there: not looked for yet. */
+  links?: DocLink[];
   missing?: string[];
   [more: string]: unknown;
 }
@@ -634,7 +636,12 @@ export interface ResumeParts {
   skills: { group: string; items: string[] }[];
   education: string[];
   other: { title: string; items: string[] }[];
+  /** Where the projects in `other` are (project-links.ts): the words that are the link, and its address (#566). */
+  links?: ResumeLink[];
 }
+export interface ResumeLink { text: string; url: string }
+/** An address behind words in an uploaded file: the words that are the link ('' when the file does not say which), and the line they are in. */
+export interface DocLink { text: string; url: string; line: string }
 /** A cover letter in parts (#335). `to`: the lines of the address, often only the company. */
 export interface LetterParts { name: string; contact: string[]; date: string; to: string[]; greeting: string; body: string[]; closing: string }
 export interface DraftPart { base: string | null; text: string }

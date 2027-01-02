@@ -17,7 +17,7 @@ import { sure } from './sure.ts';
 import type { BulletRecord } from './bullets.ts';
 import type { JsonSchema } from './llm/openai-compat.ts';
 import type { ProviderId } from './llm/providers.ts';
-import type { AiLabel, Fit, LabelScope, LetterParts, Profile, ResumeParts, Urgency } from './types.ts';
+import type { DocLink, AiLabel, Fit, LabelScope, LetterParts, Profile, ResumeParts, Urgency } from './types.ts';
 
 // The prices too, for who loads this module whole.
 export * from './llm/price.ts';
@@ -539,6 +539,7 @@ Facts:
 - Never add a skill, tool, employer, title, date, number, result or qualification that is not in it, even if the posting asks for it or it seems likely. List what the posting asks for and the résumé does not show in "missing" instead: a short name each, like "Yocto Project", the most important first.
 - "missing" is the only place for that. The résumé says what they did, never what they did not: no "no experience with", "not familiar with", "limited exposure to" or anything like it, and no word about a gap. Naming a missing skill that way to please a scanner harms them.
 - A file called "Confirmed by them in Borderless", if given, holds what they told us themselves. It is as true as the résumés. Where it says which job, it may become a bullet of that job, in its words and with nothing added. Where it gives only a name, the skill goes in the skills list and nowhere else.
+- Projects: in "other", each project is one item that starts with its name, then a colon. Every project you choose must link to the real thing, so for each one put its address in "links": "text" is the project's name exactly as the item has it, "url" its web address. The address may come only from their files: the text of a résumé, its own "links" (addresses that are behind words in that file, with the line they are in), or what they confirmed. Copy it character for character, from where it stands for that same project. Never guess an address, build one from a name or shorten one. None is given for a project: leave it out of "links" and say nothing about that in the résumé.
 - Education and training: keep each year or date. If any of the files gives the year of an entry, include it.
 
 What to change:
@@ -546,6 +547,7 @@ What to change:
 - "track_record", if given, lists bullets of theirs that were sent before: "better" ones came before interviews more often than their others, "weaker" ones less often for this kind of job. Use it only to choose between bullets that fit this posting about equally well. Fit with the posting comes first, a weaker bullet stays if it is the best proof of something the posting asks for, and the record itself is never mentioned in the résumé.
 - Where the résumé shows something the posting asks for in other words, use the posting's words for it.
 - Show important skills in a bullet of the job where they were used, if the résumé says so, not only in the skills list.
+- "wish", if given, is what they would like the résumé to bring out. Meet it only by choosing, ordering and wording what the résumés already show. It is a preference, not a fact about them: never state it, and where the résumés show nothing of it, leave it.
 - Plain, specific bullets that start with a verb. No "I", no buzzwords, no praise.
 - Write in the language of the résumé. Dates look like "Mar 2022 - Present" where the résumé gives months.
 
@@ -567,22 +569,24 @@ const CUSTOM_SCHEMA = obj({
   skills: { type: 'array', items: obj({ group: str, items: strings }) },
   education: strings,
   other: { type: 'array', items: obj({ title: str, items: strings }) },
+  links: { type: 'array', items: obj({ text: str, url: str }) },
   missing: strings, conflicts: strings,
 });
-export interface NamedText { name: string; text: string }
+/** links: the web addresses behind words in the file, which its text does not show (#566). */
+export interface NamedText { name: string; text: string; links?: DocLink[] }
 /** An earlier draft, with what the scanner and the checks said about it. */
 export interface EarlierDraft { draft: ResumeParts; score: number | null; notes: string[]; not_in_resume: string[]; /** How many it takes, when that is more than wanted. */ pages?: number }
-export interface CustomizeAsk { title?: string | null; company?: string | null; posting: string; resumes: NamedText[]; track?: BulletRecord[]; earlier?: EarlierDraft | null; /** At most this many pages. */ pages?: number }
+export interface CustomizeAsk { title?: string | null; company?: string | null; posting: string; resumes: NamedText[]; track?: BulletRecord[]; earlier?: EarlierDraft | null; /** At most this many pages. */ pages?: number; /** What they would like it to bring out (#568). */ wish?: string }
 export interface CustomResume { resume: ResumeParts; missing: string[]; conflicts: string[]; usd: number }
 /** One draft. resumes: [{ name, text }], the main one first; track: what bullets.ts recordFor gives; earlier: { draft, score, notes, not_in_resume }? → { resume, missing, conflicts, usd } */
-export async function customizeResume(client: AiClient, { title, company, posting, resumes, track = [], earlier = null, pages }: CustomizeAsk, { signal }: AiOptions = {}): Promise<CustomResume> {
+export async function customizeResume(client: AiClient, { title, company, posting, resumes, track = [], earlier = null, pages, wish }: CustomizeAsk, { signal }: AiOptions = {}): Promise<CustomResume> {
   // Streamed only because a long answer can outlast a plain request; the whole of it is used at the end.
   const res = await client.messages.stream({
     model: SONNET, max_tokens: 32000,
     system: [{ type: 'text', text: CUSTOM_SYSTEM }, ...(pages ? [{ type: 'text', text: lengthRule(pages) }] : [])],
     output_config: { effort: 'medium', format: { type: 'json_schema', schema: CUSTOM_SCHEMA } },
     // The résumés and the posting are the same in every round: cached, a later round pays a tenth for them.
-    messages: [{ role: 'user', content: [{ type: 'text', text: JSON.stringify({ title, company, posting, resumes, ...(track.length ? { track_record: track } : {}) }), cache_control: { type: 'ephemeral' } },
+    messages: [{ role: 'user', content: [{ type: 'text', text: JSON.stringify({ title, company, posting, resumes, ...(track.length ? { track_record: track } : {}), ...(wish ? { wish } : {}) }), cache_control: { type: 'ephemeral' } },
       ...(earlier ? [{ type: 'text', text: JSON.stringify({ earlier }) }] : [])] }],
   }, signal ? { signal } : undefined).finalMessage();
   const usd = cost(res.model, res.usage);

@@ -33,9 +33,19 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs?: Attrs<H
  */
 export function mountDialog(...dialogs: HTMLDialogElement[]) {
   let home = document.getElementById('dialogs');
-  if (!home) document.body.append(home = h('div', { id: 'dialogs' }));
+  if (!home) {
+    document.body.append(home = h('div', { id: 'dialogs' }));
+    // Which one opened last is on top, wherever it stands in here (#567).
+    if (typeof MutationObserver !== 'undefined') new MutationObserver((all) => {
+      for (const { target: d } of all) if (d instanceof HTMLDialogElement) { const i = opened.indexOf(d); if (i >= 0) opened.splice(i, 1); if (d.open) opened.push(d); }
+    }).observe(home, { subtree: true, attributeFilter: ['open'] });
+  }
   for (const d of dialogs) if (d.parentNode !== home) home.append(d);
 }
+
+const opened: HTMLDialogElement[] = [];
+/** The popups that cover the page, in the order they opened: the last one is on top. */
+export const popups = (): HTMLDialogElement[] => [...document.querySelectorAll<HTMLDialogElement>('dialog[open]')].filter((d) => { try { return d.matches(':modal'); } catch { return true; } }).sort((a, b) => opened.indexOf(a) - opened.indexOf(b));
 
 export const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 export const safeUrl = (u: unknown): string | null => (typeof u === 'string' && /^https?:\/\//i.test(u) ? u : null);
