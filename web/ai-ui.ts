@@ -187,22 +187,24 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
     if (!profileKeeper.ready) await profileKeeper.load();
     const [settings, spend, lastVisit, lastRun] = await Promise.all((['settings', 'spend', 'lastVisit', 'lastRun'] as const).map((k) => store.get('kv', k)) as unknown as [Promise<Settings | undefined>, Promise<Record<string, number> | undefined>, Promise<Day | undefined>, Promise<LastRun | undefined>]);
     A.settings = { keyMode: 'device', ...settings };
+    // Read to the end before anything may use it: a key that only some features see looks missing to the others.
+    let key = '';
     if (A.settings.keyMode === 'session') {
-      A.apiKey = tab.get(SESSION_KEY) ?? '';
+      key = tab.get(SESSION_KEY) ?? '';
       if (A.settings.apiKey) {
         // Restored from a backup before #124, in plain text: move it into this tab only.
-        if (!A.apiKey) { A.apiKey = A.settings.apiKey; tab.set(SESSION_KEY, A.apiKey); }
+        if (!key) { key = A.settings.apiKey; tab.set(SESSION_KEY, key); }
         A.settings = { ...A.settings, apiKey: undefined };
         await store.put('kv', 'settings', A.settings).catch(() => {});
       }
     } else if (A.settings.apiKey) {
       // A key saved before keys were encrypted, or restored from a backup: seal it now, or where
       // that cannot be done move it into this tab. It does not stay on the device in plain text (#355).
-      A.apiKey = A.settings.apiKey;
-      A.settings = { ...A.settings, apiKey: undefined, ...await restoreKey(A.apiKey) };
+      key = A.settings.apiKey;
+      A.settings = { ...A.settings, apiKey: undefined, ...await restoreKey(key) };
       await store.put('kv', 'settings', A.settings);
-    } else A.apiKey = await vault.unseal(A.settings.apiKeySealed);
-    A.claudeKey = A.apiKey;
+    } else key = await vault.unseal(A.settings.apiKeySealed);
+    A.claudeKey = key;
     await loadService();
     A.spend = spend ?? {};
     A.lastRun = lastRun ?? null;
