@@ -14,12 +14,10 @@
 
 import { h, ext, fmtDay } from './dom.ts';
 import { CATEGORIES } from './categories.ts';
+import { CAT_LABEL, MON, monLabel } from './constants.ts';
 import type { Kid } from './dom.ts';
 import type { Company, CompanyHistory, HistoryMonth, HistoryRole, MonthTally } from './types.ts';
 
-const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const monLabel = (ym: string) => `${MON[+ym.slice(5, 7) - 1]} ${ym.slice(0, 4)}`;
-const CAT_LABEL: Record<string, string> = Object.fromEntries(CATEGORIES.map((c) => [c.key, c.label]));
 const plural = (n: number, one: string, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 
 export const STATE_TEXT = {

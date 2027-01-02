@@ -257,6 +257,8 @@ a.ab { text-decoration: none; } .ab.apply { color: var(--blue); border-color: va
 .links { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 8px; font-size: 13px; }
 .links a { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; }
 .links svg.i { width: 13px; height: 13px; }
+.choices .prev { display: inline-block; margin-top: 8px; font-size: 11px; color: var(--gold); border: 1px solid var(--line2); padding: 2px 6px; }
+.choices .prev.full { color: var(--red2); }
 .stat { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 13px; flex-wrap: wrap; }
 .warn { margin-top: 10px; padding: 9px 10px; border: 1px solid var(--gold2); color: var(--gold); font-size: 12.5px; display: flex; gap: 8px; align-items: flex-start; line-height: 1.4; }
 .kpi4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-bottom: 1px solid var(--line); }

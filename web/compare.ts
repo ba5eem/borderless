@@ -14,7 +14,7 @@ import { promptInput } from './ask.ts';
 import { flagEl } from './flags.ts';
 import { startupEl } from './startup.ts';
 import { companyEvidence, evidenceBlock, roleReach, REACH } from './evidence.ts';
-import { CATEGORIES } from './categories.ts';
+import { CAT_LABEL } from './constants.ts';
 import { PLATFORM, coverageText } from './jobui.ts';
 import { consistency, consistencySentence } from './trends.ts';
 import { aggregate } from './skills.ts';
@@ -27,7 +27,6 @@ import type { HistoryCache } from './history.ts';
 export const MAX_COMPARE = 3;
 const KEY = 'borderless.compare';
 const ID = /^[a-z0-9][a-z0-9-]{0,80}$/;
-const CAT_LABEL: Record<string, string> = Object.fromEntries(CATEGORIES.map((c) => [c.key, c.label]));
 const UNKNOWN = (why: string) => h('span', { class: 'unkv', title: why }, 'Unknown', h('span', { class: 'mut' }, ` · ${why}`));
 
 /** Company ids for a share link: only ids that look like public ids and exist, at most three. */

@@ -49,6 +49,9 @@ export interface AIContext {
   openPrefs?: ((opts?: { back?: BackTo }) => void) | null;
   openWork?: ((job: Job) => void) | null;
   closeness?: Closeness | null;
+  /** The companies the filters show, and when Borderless began to look: for Matches. */
+  shown?: () => Company[];
+  trackingSince?: () => Day | null;
   /** The note that you met this hiring system at another employer before (#330). */
   sharedHiring?: ((company: string, platform?: string | null) => HTMLElement | null) | null;
 }
@@ -91,7 +94,7 @@ async function restoreKey(key: string, keyMode?: Settings['keyMode']): Promise<P
   return sealed ? { apiKeySealed: sealed } : { keyMode: 'session' };
 }
 
-export function createAI({ companyName, selectCompany, onChange, owner = null, tracker, onTracked = () => {}, openPrefs = null, openWork = null, closeness = null, sharedHiring = null }: AIContext) {
+export function createAI({ companyName, selectCompany, onChange, owner = null, tracker, onTracked = () => {}, openPrefs = null, openWork = null, closeness = null, shown = () => [], trackingSince = () => null, sharedHiring = null }: AIContext) {
   const A: AIState = {
     settings: { keyMode: 'device' }, apiKey: '', claudeKey: '', llm: { provider: ANTHROPIC, services: {} }, keys: {}, profile: { ...DEFAULT_PROFILE }, profHash: '',
     labels: new Map(), fits: new Map(), pages: new Map(), open: null, byId: new Map(), candidates: [], serverLabels: new Map(),
@@ -490,14 +493,13 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
 
   // ---------- Matches view (matches.ts, issue #168) ----------
   const matches = createMatches({
-    closeness,
+    closeness, shown, trackingSince,
     openPrefs: () => openPrefs?.(),
     updateProfile: (patch) => updateProfile(patch),
     state: () => A, whereBadge, companyName, selectCompany, openPosting, openSettings, tracker, mine: () => mine!, saveMine: () => saveMine(), onChange, onTracked, summary,
     preview: (list) => shortlistPlan({ list, profile: A.profile, profHash: A.profHash, labels: A.labels, fits: A.fits }),
     runPlan: (p) => { if (!A.apiKey || A.status === 'running') return; A.plan = p; start(); },
   });
-  const matchesView = () => matches.view();
 
   // A posting's full text in a dialog, so you can read it before applying.
   const postingDialog = h('dialog', { class: 'settings posting', 'aria-label': 'Posting' });
@@ -565,7 +567,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
         // Goes through every role, so only for who asks for it: sorting reads the rest of this thousands of times (#517).
         get summary() { return A.open ? summary() : ''; } };
     },
-    bar, dialog, postingDialog, init, refresh, matchesView, jobBadges, pageRoles, whereBadge, openSettings, openPosting, uploadLabels,
+    bar, dialog, postingDialog, init, refresh, matches, jobBadges, pageRoles, whereBadge, openSettings, openPosting, uploadLabels,
     /** Export, import and erase everything (data-ui.ts). */
     openData: dataUI.open,
     setPageHashLookup: (fn: NonNullable<AIState['currentPageHash']>) => { A.currentPageHash = fn; },

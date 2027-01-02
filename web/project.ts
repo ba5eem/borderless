@@ -4,7 +4,7 @@
 // roles this employer took down had been open. With your own key, an AI plans one from the posting.
 
 import { h, fmtDay, usd as money } from './dom.ts';
-import { CATEGORIES } from './categories.ts';
+import { CAT_LABEL } from './constants.ts';
 import { skillsIn, SKILLS, SKILL_BY_KEY } from './skillwords.ts';
 import { projectText } from './prepare.ts';
 import { aiName, sentTo } from './llm/providers.ts';
@@ -14,7 +14,6 @@ import type { PaidError, ProjectAsk, ProjectPlan } from './claude.ts';
 import type { PrepCompany } from './prepare.ts';
 import type { CompanyDetail, Day, DetailPosting, PostingDetail, Profile, SomeProfile } from './types.ts';
 
-const CAT_LABEL: Record<string, string> = Object.fromEntries(CATEGORIES.map((c) => [c.key, c.label]));
 const daysBetween = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000);
 const s = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 

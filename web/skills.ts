@@ -10,6 +10,7 @@
 
 import { h, ext, fmtDay } from './dom.ts';
 import { CATEGORIES } from './categories.ts';
+import { CAT_LABEL } from './constants.ts';
 import { SKILL_BY_KEY, KIND_LABEL, titleKey } from './skillwords.ts';
 import type { SkillKind } from './skillwords.ts';
 import type { HistoryCache } from './history.ts';
@@ -44,7 +45,6 @@ export const MIN_SAMPLE = 8;          // requisitions before any pattern is show
 export const BOILERPLATE = 3;         // one sentence in this many requisitions of an employer is its template
 export const RECURRING = { reqs: 3, employers: 2 };
 export const WINDOWS: [days: number, name: string][] = [[30, '30 days'], [90, '90 days'], [180, '6 months'], [365, '12 months']];
-const CAT_LABEL: Record<string, string> = Object.fromEntries(CATEGORIES.map((c) => [c.key, c.label]));
 const norm = (s: unknown) => String(s ?? '').toLowerCase().replace(/\s+/g, ' ').trim();
 const lastDay = (r: HistoryRole): Day => r.events.map(([d]) => d).sort().at(-1) ?? r.firstSeen;
 

@@ -32,10 +32,13 @@ import { createLayout } from './layout.ts';
 import { createNewJobs } from './newjobs.ts';
 import { growthEl } from './growth.ts';
 import { CATEGORIES } from './categories.ts';
+import { bucket, CAT_LABEL, monLabel, monLetter, REMOTE, REMOTE_FILTER, SIZES, STATUS, statusCls, sum, TYPING_MS } from './constants.ts';
+import { dailyOf, demandOf, trackMonth, watchedOf } from './chart-data.ts';
+import { newsEmpty, noteKeeper, NO_SEASON, PAGE_TEXT, pageRoles, panelBrief, panelEvidence, panelJob, panelRoles, panelStats, undatedText } from './company-view.ts';
 import { createTracker } from './tracker.ts';
-import { jobFrom, PLATFORM, companyAts, freshClass, ageText, factChips, jobActions, appliedBefore, ageSelect, isRemoteRole, postedLabel, coverageText, setCustomizer, setQuickApply } from './jobui.ts';
-import { FOR_ME_LABEL, listedShows, nothingToList, whereTally, whereControl, whereNote, panelWhere } from './where.ts';
-import { AGE_NAME, AGE_TIP, AGES, ageShows, daysOld } from './age.ts';
+import { PLATFORM, companyAts, freshClass, ageText, factChips, jobActions, appliedBefore, ageSelect, isRemoteRole, postedLabel, coverageText, setCustomizer, setQuickApply } from './jobui.ts';
+import { FOR_ME_LABEL, listedShows, nothingToList, whereTally, whereControl, panelWhere } from './where.ts';
+import { AGE_NAME, AGE_TIP, AGES } from './age.ts';
 import { createThemes } from './themes.ts';
 import { createStats } from './stats.ts';
 import { createApplications, workspace } from './applications.ts';
@@ -45,13 +48,13 @@ import { createOpportunities } from './opportunities.ts';
 import { createIntel, INTEL_VIEWS } from './intel.ts';
 import { hiringNote, identify, sharedBefore } from './platforms.ts';
 import { activityKey, foldSection, newsKey, profileKey, rolesTitle, signalsKey } from './fold.ts';
-import { projectBlock, projectBrief, projectKey } from './project.ts';
+import { projectBlock, projectKey } from './project.ts';
 import { createDocuments } from './documents.ts';
 import { onDemand } from './ondemand.ts';
 import { createAhead, hiringKey, whenTheyHire } from './season.ts';
 import { prepareBlock } from './prepare.ts';
 import { companyEvidence, evidenceShort } from './evidence.ts';
-import { activeEl, keepFocus, putChildren, returnFromDialogs } from './keepfocus.ts';
+import { keepFocus, putChildren, returnFromDialogs } from './keepfocus.ts';
 import { createNav, areaOf, viewFor, loadPrefs, popover, keepHandoff, takeHandoff, filtersFrom, AREA_VIEWS } from './nav.ts';
 import { createSetup, startingWatch } from './setup.ts';
 import { createPrefs } from './prefs.ts';
@@ -82,31 +85,6 @@ type InputEv = Event & { target: HTMLInputElement };
 type SelectEv = Event & { target: HTMLSelectElement };
 /** The keys of S that are on or off. */
 type Toggle = 'fWatch' | 'fHiring' | 'fListed' | 'fAbroad' | 'fStartup' | 'fDirect' | 'hideApplied';
-
-const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const SIZES = ['1-10', '11-50', '51-250', '251-1000', '1001-5000', '5001-10000', '10000+', 'unknown'];
-const STATUS: Record<string, { label: string; tiny: string; sk: string }> = {
-  source_verified_worldwide: { label: 'Source-verified worldwide', tiny: 'Sourced', sk: 'ok' },
-  requires_verification: { label: 'Requires verification', tiny: 'Unproven', sk: 'req' },
-  likely_region_restricted: { label: 'Likely region-restricted', tiny: 'Regional', sk: 'reg' },
-};
-// Borderless is remote-only: hybrid companies are left out by the scanner (curate.ts, issue #63).
-// Remote-friendly companies stay, labelled, because some of their roles are remote; their
-// office and hybrid roles are hidden by the "Remote only" toggle on the roles list.
-const REMOTE: Record<string, string> = { fully_remote: 'Fully remote', remote_first: 'Remote-first', remote_friendly: 'Remote-friendly (some roles remote)', hybrid: 'Hybrid' };
-const REMOTE_FILTER: [string, string][] = [['all', 'Any remote model'], ['remote', 'Fully remote or remote-first'], ['remote_friendly', 'Remote-friendly (some roles)'], ['unknown', 'Model not stated']];
-const CAT_LABEL: Record<string, string> = Object.fromEntries(CATEGORIES.map((c) => [c.key, c.label]));
-const FLAGS: Record<string, string> = {
-  worldwide_evidence_older_than_2024: 'Worldwide evidence is older than 2024; policy may have changed',
-  worldwide_region_but_source_policy_is_hybrid_review_needed: 'Source says region "worldwide" but policy "hybrid": contradictory, review needed',
-  worldwide_region_but_source_policy_is_remote_friendly_review_needed: 'Region "worldwide" but only "remote-friendly"; worldwide roles may be the exception',
-  large_enterprise_remote_roles_often_country_specific: 'Large enterprise with list-only evidence; remote roles are usually tied to a country',
-  company_size_unknown: 'Company size is unknown in the source list',
-  jobs_url_is_homepage_no_careers_page_found: 'Jobs URL is the homepage; no careers page found',
-  no_direct_careers_page_jobs_url_is_third_party_platform: 'No direct careers page; jobs URL is a third-party platform',
-  merged_duplicate_rows: 'Merged from duplicate rows in the source list',
-  website_uses_http: 'Website uses a legacy http:// URL',
-};
 
 // ---------- personal state, this browser only ----------
 const LEGACY = 'borderless.pulse.v1'; // milestone 4 kept these in localStorage
@@ -161,7 +139,6 @@ async function loadMine() {
 let firstStack: string[] = [];
 const stack = () => ai?.stack ?? firstStack;
 const tracker = createTracker();
-const isApplied = (id: number | null | undefined) => tracker.isApplied({ id });
 /** The applied marks kept here before the tracker: let go once the tracker has stored them, so none comes back after you remove it there (#553). */
 async function moveApplied() {
   if (!legacy.applied || !tracker.ready()) return;
@@ -185,9 +162,6 @@ const startAI = () => { aiFailed = false; ai!.init(mine, save, () => { C = C.map
 // What this browser keeps could be read after all: the page is drawn again with it.
 keepNotice(() => { void moveApplied(); if (aiFailed) startAI(); if (!P) return; C = P.companies.map(derive); if (drawn) render(); });
 
-const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
-const monLabel = (ym: string) => `${MON[+ym.slice(5, 7) - 1]} ${ym.slice(0, 4)}`;
-const bucket = (n: number) => (n <= 0 ? 0 : n === 1 ? 1 : n === 2 ? 2 : n <= 4 ? 3 : n <= 8 ? 4 : n <= 16 ? 5 : n <= 32 ? 6 : n <= 64 ? 7 : 8);
 const GREY_TIP = 'Only companies with a role listed for you. Leaves out the grey ones: none of their open roles is listed with your Where choice (office or hybrid, or limited to places you did not ask for). A search and your watchlist still find them.';
 const REAL_TIP = 'Real: counted from the companies’ own job boards, read every hour, not estimated';
 const RAMP_TEXT = ['0', '1', '2', '3–4', '5–8', '9–16', '17–32', '33–64', '65+'];
@@ -353,32 +327,26 @@ function renderHeader(list: Company[]) {
 }
 
 // ---------- top band ----------
-const trackMonth = () => (P.trackingSince ? P.trackingSince.slice(0, 7) : P.months.at(-1)!);
-
 function demandPanel(list: Company[]) {
   const rows = S.dem === 'watch' ? C.filter((c) => mine.watch[c.id]) : list;
-  const agg = P.months.map(() => P.depts.map(() => 0));
-  let boards = 0;
-  rows.forEach((c) => { if (!c.months) return; boards++; c.months.forEach((m, i) => m.forEach((n, k) => { agg[i][k] += n; })); });
-  const tot = agg.map(sum), max = Math.max(1, ...tot), tm = trackMonth();
+  const { by, totals, max, boards } = demandOf(P, rows), tm = trackMonth(P);
   return h('section', { 'aria-label': 'Roles posted per month', 'data-sec': 'demand' },
     h('div', { class: 'ph' }, h('h2', { class: 'h' }, 'Roles posted per month · by department'),
       h('span', { class: 'r' }, h('span', { class: 'segs' }, ([['watch', 'Watchlist'], ['shown', 'All shown']] as const).map(([k, t]) =>
         h('button', { class: 'sg sm' + (S.dem === k ? ' on' : ''), 'aria-pressed': String(S.dem === k), title: k === 'watch' ? 'Only companies on your watchlist' : 'Every company the filters show', onclick: () => set({ dem: k }) }, t))), h('span', { class: 'tag real', title: REAL_TIP }, 'Real'))),
     h('div', { class: 'dem' }, P.months.map((ym, i) => {
       const partial = ym < tm;
-      return h('div', { class: 'col' + (partial ? ' partial' : ''), title: `${monLabel(ym)}: ${tot[i]} roles posted` + P.depts.map((d, k) => (agg[i][k] ? `\n${d.label}: ${agg[i][k]}` : '')).join('') + (partial ? `\nOnly roles still open on ${P.trackingSince ? fmtDay(P.trackingSince) : 'the first scan'} are known for this month.` : '') },
-        h('span', { class: 'm t' }, tot[i] || ''),
-        h('div', { class: 'stack', style: { height: Math.round(tot[i] / max * 82) + '%' } }, P.depts.map((d, k) => h('span', { class: d.key, style: { height: tot[i] ? (agg[i][k] / tot[i] * 100).toFixed(1) + '%' : '0' } }))));
+      return h('div', { class: 'col' + (partial ? ' partial' : ''), title: `${monLabel(ym)}: ${totals[i]} roles posted` + P.depts.map((d, k) => (by[i][k] ? `\n${d.label}: ${by[i][k]}` : '')).join('') + (partial ? `\nOnly roles still open on ${P.trackingSince ? fmtDay(P.trackingSince) : 'the first scan'} are known for this month.` : '') },
+        h('span', { class: 'm t' }, totals[i] || ''),
+        h('div', { class: 'stack', style: { height: Math.round(totals[i] / max * 82) + '%' } }, P.depts.map((d, k) => h('span', { class: d.key, style: { height: totals[i] ? (by[i][k] / totals[i] * 100).toFixed(1) + '%' : '0' } }))));
     })),
-    h('div', { class: 'm mut axis' }, P.months.map((ym) => h('span', null, MON[+ym.slice(5, 7) - 1][0]))),
+    h('div', { class: 'm mut axis' }, P.months.map((ym) => h('span', null, monLetter(ym)))),
     h('div', { class: 'legend' }, P.depts.map((d) => h('span', { title: `${d.label}: sorted by job title, then the board’s department` }, h('span', { class: 'sw ' + d.key }), d.label)),
       h('span', { class: 'mut' }, `${boards} job boards · faded = only roles still open when tracking began`)));
 }
 
 function watchPanel() {
-  // New roles first, so a small employer's first vacancy is not hidden behind big ones (#153).
-  const all = C.filter((c) => mine.watch[c.id]).sort((a, b) => (b.new7 ?? 0) - (a.new7 ?? 0) || (b.open ?? -1) - (a.open ?? -1) || a.name.localeCompare(b.name));
+  const all = watchedOf(C, mine);
   const rows = all.slice(0, 8);
   const max = Math.max(1, ...rows.map((c) => c.open ?? 0));
   return h('section', { 'aria-label': 'Watchlist', 'data-sec': 'watch' },
@@ -401,10 +369,7 @@ function watchPanel() {
 }
 
 function daysPanel(list: Company[]) {
-  const D = P.days.map(() => [0, 0]);
-  list.forEach((c) => c.daily && c.daily.forEach(([n, x], i) => { D[i][0] += n; D[i][1] += x; }));
-  const max = Math.max(1, ...D.map(([n, x]) => Math.max(n, x)));
-  const nw = sum(D.map((d) => d[0])), rm = sum(D.map((d) => d[1]));
+  const { by: D, max, opened: nw, closed: rm } = dailyOf(P, list);
   return h('section', { 'aria-label': 'Daily changes', 'data-sec': 'days' },
     h('div', { class: 'ph' }, h('h2', { class: 'h' }, 'Daily changes · 14 days'), h('span', { class: 'tag real', title: REAL_TIP }, 'Real')),
     h('div', { class: 'days' }, P.days.map((d, i) => {
@@ -428,7 +393,7 @@ function freshness(c: Company) {
   return { w: Math.min(100, Math.max(5, Math.round(100 - age / 9 * 100))), cls: age < 1 ? 'fresh' : age < 3 ? 'mid' : 'old', tip: `Worldwide evidence last updated ${c.updated}` };
 }
 const pips = (on: number, n: number, cls = '') => Array.from({ length: n }, (_, i) => h('span', { class: `pp ${cls} ${i < on ? 'on' : ''}` }));
-const statusCls = (c: Company) => `k-${c.conf} s-${STATUS[c.status!]?.sk ?? 'req'}`;
+
 
 // The month squares (.mc) keep their hover text even with hover tips off (tips.ts, #263).
 /**
@@ -458,7 +423,7 @@ function effortCell(c: Company) {
   return h('td', { class: 'c ef-td', title: x.tip, 'aria-label': x.tip }, x.value === null ? h('span', { class: 'mut m' }, x.text) : [h('i', { class: `ef-dot g${x.good}` }), h('b', { class: 'm' }, x.text), h('span', { class: 'mut' }, ` ${x.word}`)]);
 }
 function matrix(list: Company[]) {
-  const tm = trackMonth(), maxOpen = 40;
+  const tm = trackMonth(P), maxOpen = 40;
   const unknownTip = (c: Company) => (c.tracked === 'page' ? 'No readable job board: only a careers page, checked every hour. Roles per month are not known.' : c.tracked === 'board' ? coverageText(c.coverage) : 'No job board or careers page could be reached');
   const openTip = (c: Company) => (c.tracked === 'page'
     ? (c.open === null ? 'No readable job board, and the careers page could not be read into a list of roles' : c.page?.none ? 'The careers page says there are no openings right now' : `${c.open} role${c.open === 1 ? '' : 's'} listed on the careers page (read without AI; no history)`)
@@ -493,7 +458,7 @@ function matrix(list: Company[]) {
     h('th', { scope: 'col', class: 'w7', title: 'Company size: one pip per band, from 1–10 up to 10,000+ employees' }, 'Size'),
     h('th', { scope: 'col', class: 'w6', title: 'How many of your skills (⚙ Preferences) the company uses, up to 4 pips' }, 'Your stack'),
     h('th', { scope: 'col', class: 'w10', title: `${metric.tip} Made with fixed rules; open a company to see why.` }, metric.col),
-    P.months.map((ym) => h('th', { scope: 'col', class: 'w3' + (ym === tm ? ' track-start' : ''), title: `${monLabel(ym)}: each square is roles posted that month. Brighter = more.` + (ym === tm ? ' Tracking began this month.' : '') }, MON[+ym.slice(5, 7) - 1][0])),
+    P.months.map((ym) => h('th', { scope: 'col', class: 'w3' + (ym === tm ? ' track-start' : ''), title: `${monLabel(ym)}: each square is roles posted that month. Brighter = more.` + (ym === tm ? ' Tracking began this month.' : '') }, monLetter(ym))),
     h('th', { scope: 'col', class: 'w8', title: 'Open roles right now: on the job board, or read off the careers page (dimmer bar)' }, 'Open'));
   return [
     h('table', { class: 'mx', 'aria-label': 'Company hiring matrix' }, h('thead', null, head), h('tbody', null, rows)),
@@ -527,11 +492,10 @@ function signal(label: string, val: number | null, w: number | null, how: string
 }
 
 const catChips = (cats: string[] | null | undefined) => (cats?.length ? h('span', { class: 'cats' }, cats.slice(0, 3).map((k) => h('span', { class: 'cat', title: `Role type: ${CAT_LABEL[k]} (read from the title)` }, CAT_LABEL[k]))) : null);
-const jobOf = (j: DetailPosting, c: Company) => jobFrom(j, { company: c.id, companyName: c.name });
 const onTracked = () => { renderAside(); newJobs?.rerender(); };
 
 function jobRow(j: DetailPosting, c: Company) {
-  const job = jobOf(j, c);
+  const job = panelJob(j, c);
   const ap = tracker.isApplied(job);
   const fr = j.state === 'closed' ? { cls: 'f5', tip: 'Closed', age: null } : freshClass(j);
   const where = [j.location, j.workplace && j.workplace !== 'remote' && !(j.location || '').toLowerCase().includes(j.workplace) ? j.workplace : j.workplace === 'remote' && !/remote/i.test(j.location || '') ? 'remote' : null].filter(Boolean).join(' · ');
@@ -550,33 +514,29 @@ function jobRow(j: DetailPosting, c: Company) {
 
 /** Roles on a careers page: read on every hourly scan without AI (issue #54), or by Claude if you ran it. */
 function pageRolesBlock(c: Company, d: CompanyDetail | null | undefined) {
-  const page = d?.page;
-  const free = page?.roles;
   const pr = ai?.pageRoles(c);
   const out: Kid[] = [];
-  if (page?.status === 'gone') {
-    out.push(h('p', { class: 'warn' }, 'The careers address now leads to the front page, so this company has no careers page to watch.'));
-  } else if (page?.none) {
+  const page = pageRoles(c, d, tracker, { showReported: S.showReported }), n = page.jobs.length;
+  if (page.state === 'gone') {
+    out.push(h('p', { class: 'warn' }, PAGE_TEXT.gone));
+  } else if (page.state === 'none') {
     out.push(h('p', { class: 'none-note', title: 'The careers page itself says so; checked every hour' }, h('strong', null, 'No open roles right now.'), ' The careers page says it has no openings',
-      page.fetchedAt ? ` (checked ${fmtDay(page.fetchedAt)})` : '', '.'));
-  } else if (free?.length) {
-    // A role without its own link gets the page's, shared with the page's other roles (#141).
-    const jobs = free.map((r) => ({ r, job: { id: null, title: r.title, company: c.id, companyName: c.name, url: r.url || page!.finalUrl || page!.url, sharedUrl: !r.url, cats: r.cats ?? [] } }));
-    const hidden = jobs.filter((x) => tracker.isHidden(x.job)).length;
-    out.push(h('div', { class: 'lbl', style: { marginTop: '6px' }, title: 'Read from the page’s links and headings every hour, no AI. Titles only: open the page for details.' }, `${free.length} role${free.length === 1 ? '' : 's'} listed on the careers page`),
-      jobs.filter((x) => S.showReported || !tracker.isHidden(x.job)).map(({ r, job }) => h('div', { class: 'job', 'data-job': `${r.title} ${r.url ?? ''}` }, h('div', null, h('div', { class: 'jt', 'data-job-title': r.title }, ext(job.url, r.title) ?? r.title), h('div', { class: 'meta mut' }, r.posted ? `posted ${fmtDay(r.posted)} ` : null, catChips(r.cats))),
+      page.checkedOn ? ` (checked ${fmtDay(page.checkedOn)})` : '', '.'));
+  } else if (page.state === 'listed') {
+    out.push(h('div', { class: 'lbl', style: { marginTop: '6px' }, title: 'Read from the page’s links and headings every hour, no AI. Titles only: open the page for details.' }, `${n} role${n === 1 ? '' : 's'} listed on the careers page`),
+      page.shown.map(({ r, job }) => h('div', { class: 'job', 'data-job': `${r.title} ${r.url ?? ''}` }, h('div', null, h('div', { class: 'jt', 'data-job-title': r.title }, ext(job.url, r.title) ?? r.title), h('div', { class: 'meta mut' }, r.posted ? `posted ${fmtDay(r.posted)} ` : null, catChips(r.cats))),
         h('div', { class: 'jbs' }, jobActions(job, { tracker, onChange: onTracked })))),
-      reportedNote(hidden));
-  } else if (free) {
-    out.push(h('p', { class: 'none-note' }, 'No open remote roles on its careers page right now. Ones in an office, and ones posted over a year ago, are left out.'));
-  } else if (d) {
-    out.push(h('p', { class: 'mut note' }, 'The roles on this page could not be read without AI (they may load with JavaScript). Open the page to see them.'));
+      reportedNote(page.reported));
+  } else if (page.state === 'empty') {
+    out.push(h('p', { class: 'none-note' }, PAGE_TEXT.empty));
+  } else if (page.state === 'unread') {
+    out.push(h('p', { class: 'mut note' }, PAGE_TEXT.unread));
   }
   if (pr) {
     out.push(h('div', { class: 'lbl', style: { marginTop: '6px' } }, `Roles Claude read from the page on ${fmtDay(pr.at)}`),
       pr.roles.length ? pr.roles.map((r) => h('div', { class: 'job', 'data-job': `${r.title} ${pr.url ?? ''}` }, h('div', null, h('div', { class: 'jt', 'data-job-title': r.title }, ext(pr.url, r.title) ?? r.title, ' ', ai!.whereBadge({ ...r, timezone: '', confidence: 'page', model: pr.model })),
         h('div', { class: 'meta mut' }, r.location || 'Location not given', r.team ? ` · ${r.team}` : '')))) : h('p', { class: 'mut' }, pr.note || 'No open roles on the page.'));
-  } else if (!free?.length && !page?.none && ai?.hasKey?.()) {
+  } else if (!n && page.state !== 'none' && ai?.hasKey?.()) {
     out.push(h('p', { class: 'mut note' }, 'Claude has not read this page yet. It reads changed careers pages when you run it (Opportunities → ✦ Matches).'));
   }
   return out;
@@ -611,10 +571,10 @@ function closeCompany() {
   renderAside();
   nav!.el.querySelector<HTMLElement>('[aria-current="page"]')?.focus({ preventScroll: true });
 }
+const labelOf = (id: number) => ai?.labelOf(id);
 /** Draws the side panel again; the control you are on keeps the focus (#473). */
 const renderAside = () => keepFocus([asideEl], drawAside);
-/** The open company's note: left in its place while you write in it. */
-let noteSec: { id: string; el: HTMLElement } | null = null;
+const noteOf = noteKeeper(mine, save);
 function drawAside() {
   const panel = panelOf(), own = panel === 'next';
   asideEl.hidden = layout!.splitter.hidden = panel === 'none';
@@ -638,8 +598,7 @@ function drawAside() {
   const held = !d && !failed && !details.has(c.id) && heldBack(c);
   const wait = failed ? 'Could not load' : held ? 'Not loaded yet' : 'Loading…';
   const watched = !!mine.watch[c.id], f = freshness(c);
-  const dept = c.depts ? P.depts.map((x, k) => ({ ...x, n: c.depts![k] })).filter((x) => x.n) : [];
-  const dTot = sum(dept.map((x) => x.n));
+  const stats = panelStats(c, d, P, labelOf), { depts: dept, inDepts: dTot, daily, dailyMax: dmax } = stats;
   globe.focus(c.hq as Partial<LonLat> | null, c.hq ? [c.hq.city, c.hq.country].filter(Boolean).join(', ') : '');
 
   // News alert at the top (issue #67): something from the last two weeks.
@@ -683,7 +642,7 @@ function drawAside() {
     !d ? h('div', { class: 'loading' }, wait)
       : d.news?.length ? [h('ul', { class: 'news' }, d.news.slice(0, S.newsAll ? 8 : 3).map((n) => h('li', null, ext(n.url, n.title), ' ', h('span', { class: 'm mut', title: n.approx ? 'Date first seen; the feed gives none' : `Published ${n.day}, ${ago(n.day)}` }, fmtDay(n.day)), ' ', n === fresh ? null : summaryControl({ url: safeUrl(n.url), title: n.title, company: c.name }, sumKey)))),
         d.news.length > 3 ? h('button', { class: 'lk sm', type: 'button', onclick: () => { S.newsAll = !S.newsAll; renderAside(); } }, S.newsAll ? 'Show fewer' : `Show ${Math.min(8, d.news.length) - 3} more`) : null]
-        : h('p', { class: 'mut note' }, d.feeds?.length ? 'Nothing posted in the last six months.' : 'No news feed found on this company’s site.'));
+        : h('p', { class: 'mut note' }, newsEmpty(d)));
 
   const profile = h('section', { 'data-sec': 'profile' },
     h('div', { class: 'ph' }, h('h2', { class: 'h' }, 'Profile'), profileTag(c)),
@@ -705,8 +664,6 @@ function drawAside() {
           c.page?.changedOn ? `; it last changed on ${fmtDay(c.page.changedOn)}` : '', '. ', coverageText(c.coverage)]
         : 'Neither a job board nor a careers page could be reached for this company.'));
   } else {
-    const daily = d?.daily;
-    const dmax = daily ? Math.max(1, ...daily.map((x) => Math.max(x.opened, x.closed))) : 1;
     activity = h('section', { 'data-sec': 'activity' },
       h('div', { class: 'ph' }, h('h2', { class: 'h' }, 'Last 30 days · new vs closed'), h('span', { class: 'tag real', title: REAL_TIP }, 'Real')),
       daily?.length ? h('div', { class: 'd30' }, daily.map((x) => {
@@ -722,7 +679,7 @@ function drawAside() {
         h('div', { class: 'mixl' }, dept.map((x) => h('span', null, `${x.label} `, h('span', { class: 'm' }, Math.round(x.n / dTot * 100) + '%'))))] : null,
       c.coverage ? h('div', { class: 'mut cov' + (c.coverage.state === 'ok' ? '' : ' warn'), style: { fontSize: '11.5px' } }, coverageText(c.coverage)) : null,
       h('div', { class: 'big' },
-        h('span', { title: c.open === null ? coverageText(c.coverage) : 'Remote roles open on the job board now' }, h('strong', { class: 'm' }, d?.open ? d.open.filter(isRemoteRole).length : c.open ?? '?'), ' open'),
+        h('span', { title: c.open === null ? coverageText(c.coverage) : 'Remote roles open on the job board now' }, h('strong', { class: 'm' }, stats.open ?? '?'), ' open'),
         h('span', { class: 'mut', title: 'Appeared in the last 30 days' }, h('strong', { class: 'm', style: { color: 'var(--green2)' } }, c.new30 ?? '?'), ' new · 30d'),
         h('span', { class: 'mut', title: 'Taken down in the last 30 days' }, h('strong', { class: 'm', style: { color: 'var(--red2)' } }, c.closed30 ?? '?'), ' closed · 30d')));
   }
@@ -735,22 +692,9 @@ function drawAside() {
     signal('Stack fit', c.fit, c.fit, 'Stack tags vs. yours.', 'How well its tech matches yours')) });
 
   if (hasBoard) {
-    // Remote roles only (#511): one in an office, on-site or hybrid is not counted either.
-    const all = d ? d.open.filter((j) => isRemoteRole(j) && ai?.labelOf(j.id)?.scope !== 'onsite_or_hybrid') : [];
-    // Worldwide first (where.ts): starts as in Opportunities and Matches, and what you pick here stays here (#510).
-    const pf = panelPick.profile(ai?.profile), where = whereTally(pf), age = S.roleAge ?? S.fAge;
-    const whereOk = new Map(all.map((j) => [j, where.keep({ label: ai?.labelOf(j.id) ?? null, location: j.location, workplace: j.workplace, limit: j.facts?.limit ?? null })]));
-    const limitedOut = (j: DetailPosting) => !whereOk.get(j);
-    const isReported = (j: DetailPosting) => tracker.isHidden(jobOf(j, c));
-    const hiddenReported = all.filter(isReported).length;
-    const ofAge = all.filter((j) => !limitedOut(j) && (S.showReported || !isReported(j)) && (!S.hideApplied || !isApplied(j.id)) && ageShows(j, age, P.asOf));
-    // The role types count what the list would show, so none of them says 5 over an empty list.
-    const roleCats: Record<string, number> = {};
-    ofAge.forEach((j) => (j.cats ?? []).forEach((k) => { roleCats[k] = (roleCats[k] || 0) + 1; }));
-    const cat = S.roleCat !== 'all' && roleCats[S.roleCat] ? S.roleCat : 'all';
-    const open = ofAge.filter((j) => cat === 'all' || (j.cats ?? []).includes(cat));
-    const undated = age === 'all' ? 0 : all.filter((j) => !limitedOut(j) && daysOld(j, P.asOf) === null).length;
-    const wNote = whereNote(pf, where.hidden);
+    // Starts as in Opportunities and Matches; the Where choice you make here stays here (#510).
+    const pf = panelPick.profile(ai?.profile), age = S.roleAge ?? S.fAge;
+    const { all, ofAge, cats: roleCats, cat, shown: open, hidden, note: wNote, reported, undated } = panelRoles(c, d?.open ?? [], { cat: S.roleCat, age, showReported: S.showReported, hideApplied: S.hideApplied }, { asOf: P.asOf, profile: pf, labelOf, tracker });
     const closed = d ? d.closed : [];
     const tog = (key: Toggle, label: string, title: string) => h('button', { class: 'sg sm' + (S[key] ? ' on' : ''), 'aria-pressed': String(S[key]), title, onclick: () => { S[key] = !S[key]; renderAside(); } }, label);
     roles = h('section', { 'data-sec': 'roles', 'data-tour': 'roles' },
@@ -762,13 +706,13 @@ function drawAside() {
       d ? [
         // Above the roles: it says why there are so many or so few (#441).
         all.length ? h('div', { class: 'mut note where-top', title: 'Read from the location line and the description, no AI: e.g. “Remote within the United States”.' },
-          whereControl(pf, (patch) => { panelPick.set(ai?.profile, patch.where); renderAside(); }, where.hidden, { compact: true }), wNote ? h('span', { class: 'wnote' }, wNote) : null,
+          whereControl(pf, (patch) => { panelPick.set(ai?.profile, patch.where); renderAside(); }, hidden, { compact: true }), wNote ? h('span', { class: 'wnote' }, wNote) : null,
           panelPick.own() ? h('span', { class: 'wown' }, 'For this panel only. ', h('button', { class: 'lk', type: 'button', onclick: () => { const own = panelPick.own(); panelPick.clear(); if (own) void ai?.updateProfile({ where: own }).then(() => render()); } }, 'Use it in every list')) : null) : null,
         open.slice(0, S.roleLim ?? ROLES_FIRST).map((j) => jobRow(j, c)),
         open.length > (S.roleLim ?? ROLES_FIRST) ? h('button', { class: 'sg more', onclick: () => { S.roleLim = (S.roleLim ?? ROLES_FIRST) + 50; renderAside(); } }, `Show more (${open.length - (S.roleLim ?? ROLES_FIRST)})`) : null,
         open.length ? null : h('p', { class: 'mut' }, all.length ? 'No roles match these filters.' : 'No remote roles open right now.'),
-        undated ? h('p', { class: 'mut note' }, `${undated} role${undated === 1 ? '' : 's'} with no known date left out.`) : null,
-        reportedNote(hiddenReported),
+        undated ? h('p', { class: 'mut note' }, undatedText(undated)) : null,
+        reportedNote(reported),
         closed.length ? h('button', { class: 'sg sm more', onclick: () => { S.showClosed = !S.showClosed; renderAside(); } }, `${S.showClosed ? '▾' : '▸'} Closed in the last 30 days (${closed.length})`) : null,
         S.showClosed ? closed.map((j) => jobRow(j, c)) : null,
         h('p', { class: 'mut note' }, 'Whether each role is truly open worldwide can be checked by Claude in your browser (Opportunities → ✦ Matches). Applied marks stay in this browser.'),
@@ -779,25 +723,23 @@ function drawAside() {
   const season = whenTheyHire(c, C, P);
   const prepare = h('section', { 'data-sec': 'prepare' },
     h('div', { class: 'ph' }, h('h2', { class: 'h' }, 'When they hire, and what to prepare')),
-    season ?? h('p', { class: 'mut note' }, 'Too few dated roles in the last 12 months to say when it hires.'),
+    season ?? h('p', { class: 'mut note' }, NO_SEASON),
     h('div', { class: 'lbl', style: { marginTop: '10px' } }, 'Ideas to prepare'),
     prepareBlock(c, d, { profile: ai?.profile, getKey: () => (ai?.hasKey() ? ai.apiKey : ''), addSpend }));
 
   const worth = foldSection(h('section', { 'data-sec': 'effort' }, h('h2', { class: 'h' }, 'Is it worth applying?'), effort.section(c)), effort.keyLine(c));
 
+  const facts = panelEvidence(c, d);
   const evidence = h('section', { 'data-sec': 'evidence' },
     h('h2', { class: 'h' }, 'Evidence'),
-    h('p', { class: 'src' }, c.basis ?? '', ' ', ext(c.ev, 'Open source')),
-    c.flags.map((k) => h('div', { class: 'flag' }, h('span', null, '▲'), h('span', null, FLAGS[k] ?? k))),
-    d?.boards?.length ? h('div', { class: 'boards' }, h('div', { class: 'lbl' }, 'Read every hour from'), d.boards.map((b) =>
-      h('div', null, h('span', null, `${PLATFORM[b.platform] ?? b.platform} · `, h('span', { class: 'm' }, b.token), b.sharedWith.length ? h('span', { class: 'mut' }, ` (shared with ${b.sharedWith.join(', ')})`) : null),
-        h('span', { class: 'm mut', title: b.error ?? 'Last read fine' }, b.status === 'ok' ? `${b.jobCount} jobs` : b.status)))) : null);
-  const writing = !layout!.editing && noteSec?.id === c.id && noteSec.el.contains(activeEl());
-  const note = writing ? noteSec!.el : h('section', { 'data-sec': 'note' },
-    h('h2', { class: 'h' }, 'Private note'),
-    h('textarea', { id: 'note', 'aria-label': 'Private note', rows: '2', placeholder: 'Who you know there, when to check back (stays in this browser)', value: mine.notes[c.id] ?? '', oninput: (e: InputEv) => { if (e.target.value) mine.notes[c.id] = e.target.value; else delete mine.notes[c.id]; save(); } }));
+    h('p', { class: 'src' }, facts.basis, ' ', ext(facts.source, 'Open source')),
+    facts.flags.map((t) => h('div', { class: 'flag' }, h('span', null, '▲'), h('span', null, t))),
+    facts.boards.length ? h('div', { class: 'boards' }, h('div', { class: 'lbl' }, 'Read every hour from'), facts.boards.map((b) =>
+      h('div', null, h('span', null, `${b.name} · `, h('span', { class: 'm' }, b.token), b.shared ? h('span', { class: 'mut' }, b.shared) : null),
+        h('span', { class: 'm mut', title: b.error ?? 'Last read fine' }, b.state)))) : null);
+  const note = noteOf(c.id, { id: 'note', placeholder: 'Who you know there, when to check back (stays in this browser)' }, (box) => h('section', { 'data-sec': 'note' }, h('h2', { class: 'h' }, 'Private note'), box), { still: !layout!.editing });
 
-  const brief = projectBrief(c, d, ai?.profile, P.asOf, (j) => isRemoteRole(j) && !tracker.isHidden(jobOf(j, c)));
+  const brief = panelBrief(c, d, { asOf: P.asOf, profile: ai?.profile, tracker });
   const project = d || c.tracked !== 'board' ? foldSection(h('section', { 'data-sec': 'project' }, h('h2', { class: 'h' }, 'A project to show them'),
     projectBlock(c, d, brief, { profile: ai?.profile, getKey: () => (ai?.hasKey() ? ai.apiKey : ''), addSpend })), projectKey(brief, c)) : null;
 
@@ -807,9 +749,7 @@ function drawAside() {
   if (activity) foldSection(activity, activityKey(c));
   foldSection(signals, signalsKey(c, intel!.months(c)));
   foldSection(prepare, hiringKey(c, C, P));
-  foldSection(evidence, c.boards?.length ? `Read from ${c.ats.map((k) => PLATFORM[k] ?? k).join(', ')}` : c.src ?? 'Where the facts come from');
-  if (!writing) foldSection(note, mine.notes[c.id]?.trim() || 'Add one: only you see it');
-  noteSec = { id: c.id, el: note };
+  foldSection(evidence, facts.line);
   const placed = layout!.arrange('aside', { news, profile, activity, signals, roles, effort: worth, prepare, project, evidence, note });
   const sections = placed.map(([, el]) => el);
   if (aboutEl) sections.splice(placed[0]?.[0] === 'roles' ? 1 : 0, 0, aboutEl);
@@ -1197,8 +1137,6 @@ function render() {
   keepFocus([headerEl, noteEl, nav?.el, topEl, mainEl, asideEl], () => { noneFor = new Map(); try { drawPage(); } finally { noneFor = null; } });
 }
 // ---------- searching (#529) ----------
-/** How long the search box rests before the list is drawn, as in Opportunities. */
-const TYPING_MS = 150;
 let typed: ReturnType<typeof setTimeout> | undefined;
 /** What is typed counts at once, for a reload and for anything else that draws the page; only the drawing waits for a pause. */
 function searchFor(q: string) {
@@ -1259,7 +1197,7 @@ function renderCharts(list: Company[]) {
 }
 function renderMain(list: Company[]) {
   mainEl.setAttribute('aria-label', S.view === 'matches' ? 'Roles matched to your profile' : S.view === 'opportunities' ? 'Open roles across employers' : S.view === 'applications' ? 'Your applications' : [...VIEWS, ...INTEL_VIEWS].find(([k]) => k === S.view)?.[2] ?? 'Company hiring matrix');
-  const body = S.view === 'matches' && ai ? ai.matchesView() : S.view === 'opportunities' && opps ? opps.view() : S.view === 'applications' && apps ? appsView()
+  const body = S.view === 'matches' && ai ? ai.matches.view() : S.view === 'opportunities' && opps ? opps.view() : S.view === 'applications' && apps ? appsView()
     : intel?.views[S.view as IntelView] ? intel.views[S.view as IntelView](list) : views[S.view] ? views[S.view]!(list) : matrix(list);
   // The Claude key prompt and run status sit with the roles they are about, not above every view.
   const runbar = areaOf(S.view) === 'opportunities' && ai ? ai.bar : null;
@@ -1358,7 +1296,7 @@ async function start() {
   });
   tracker.onChange(() => { if (drawn && panelOf() === 'next') renderAside(); });
   owner = createOwner({ companyName, selectCompany: (id) => select(id), reloadPulse, uploadLabels: () => ai!.uploadLabels(), onChange: () => { render(); ownerTools(); }, openResearch: () => openResearch() });
-  ai = createAI({ closeness, companyName, selectCompany: (id) => select(id), onChange: () => render(), owner, tracker, openPrefs: (o) => prefs.open(o), openWork: (job) => work.open(job), sharedHiring });
+  ai = createAI({ closeness, companyName, selectCompany: (id) => select(id), onChange: () => render(), owner, tracker, openPrefs: (o) => prefs.open(o), openWork: (job) => work.open(job), sharedHiring, shown: () => filtered(), trackingSince: () => P.trackingSince });
   ai.setPageHashLookup((id) => companyOf(id)?.page?.hash);
   opps = createOpportunities({
     closeness, choose: () => chooser.open(),
@@ -1525,7 +1463,7 @@ async function startPhone(app: HTMLElement) {
   tracker.onChange(() => { mobile?.tracked(); });
   const openCompany = (id: string) => mobile?.open(id);
   owner = createOwner({ companyName, selectCompany: openCompany, reloadPulse, uploadLabels: () => ai!.uploadLabels(), onChange: () => { render(); ownerTools(); }, openResearch: () => openResearch() });
-  ai = createAI({ closeness, companyName, selectCompany: openCompany, onChange: () => render(), owner, tracker, openPrefs: (o) => prefs.open(o), openWork: (job) => work.open(job), sharedHiring });
+  ai = createAI({ closeness, companyName, selectCompany: openCompany, onChange: () => render(), owner, tracker, openPrefs: (o) => prefs.open(o), openWork: (job) => work.open(job), sharedHiring, shown: () => filtered(), trackingSince: () => P.trackingSince });
   ai.setPageHashLookup((id) => companyOf(id)?.page?.hash);
   await inTime(startIntel(() => mobile?.update()));
   setup = createSetup({ companies: () => C, profile: () => ai!.profile, updateProfile: (p) => ai!.updateProfile(p), mine, save, set: (patch) => { Object.assign(S, patch); render(); }, select: openCompany, openPrefs: (o) => prefs.open(o), openChat: () => chat.enter() });
@@ -1534,7 +1472,7 @@ async function startPhone(app: HTMLElement) {
   opps = createOpportunities({
     closeness, choose: () => chooser.open(),
     ai, tracker, mine, save, companies: () => C, allowed: () => filtered(), companyName, outside: () => newJobs?.found() ?? [], outsideRow: (p) => newJobs!.row(p), openResearch: () => openResearch(), getCat: () => S.fCat, setCat: (k) => { S.fCat = k; mobile?.update(); }, getAge: () => S.fAge, setAge: (k) => { S.fAge = k; mobile?.update(); },
-    openCompany: (id) => openCompany(id), openPosting: (id) => ai!.openPosting(id), onTracked: () => {},
+    openCompany: (id, cat) => mobile?.open(id, cat), openPosting: (id) => ai!.openPosting(id), onTracked: () => {},
   });
   focus = createFocus({ tracker, motive, busy: underWay, editing: atResume, hint: () => nudge?.el() ?? null });
   const goals = goalsOf(focus);
@@ -1548,7 +1486,7 @@ async function startPhone(app: HTMLElement) {
   });
   // The phone list asks for filtered() whenever a filter changes: the moment to note them for a reload.
   mobile = await (await phoneCode)!.startMobile({
-    intel, sharedHiring, app, pulse: () => P, nothing, companies: () => C, S, FILTERS, filtered: () => { searches.track(); return filtered(); }, searches, prefs, mine, save, details, detailFailed: (id) => detailFailed.has(id), loadDetail, ai, owner, tracker,
+    intel: intel!, sharedHiring, app, pulse: () => P, nothing, companies: () => C, S, FILTERS, filtered: () => { searches.track(); return filtered(); }, searches, prefs, mine, save, details, detailFailed: (id) => detailFailed.has(id), loadDetail, ai, owner, tracker,
     setApplied: (job, on) => tracker.setApplied(job, on), isHidden: (job) => tracker.isHidden(job), unhide: (job) => tracker.setHidden(job, false),
     opps, apps, stats, focus, newJobs, help: () => setup!.openHelp(), openChat: () => chat.enter(), explain: () => helpMode.toggle(), babyMode: () => babyMode(), newIssue: () => issueForm.open(), handoff,
     openResearch: () => openResearch(), ahead: () => ahead.view(), docs, effort, effortWait,
