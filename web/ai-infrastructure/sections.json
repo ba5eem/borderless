@@ -1,6 +1,7 @@
 [
   { "anchor": "job-board-agent", "name": "Job board agent" },
   { "anchor": "verification-agent", "name": "Verification agent" },
+  { "anchor": "agent-traces", "name": "Agent traces" },
   { "anchor": "evals", "name": "Evals" },
   { "anchor": "semantic-search", "name": "Search by meaning" },
   { "anchor": "ai-providers", "name": "AI services" },

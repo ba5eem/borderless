@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Checks what companies say about where they hire (#302, docs/VERIFY-LOOP.md) and writes what it found
 // to --out. It changes nothing: hand.ts does, in a job that has no Claude key.
-//   node verify/run.ts companies|evals --trigger schedule|manual [--log runs.jsonl] [--open-pr yes] [--out results.json]
+//   node verify/run.ts companies|evals --trigger schedule|manual [--log runs.jsonl] [--open-pr yes] [--out results.json] [--traces folder]
 
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -10,10 +10,12 @@ import { readSeed, readJobBoards, readVerifications } from '../src/catalog.ts';
 import { itemAt } from '../src/sure.ts';
 import { parseLog, spentIn, config as shared } from '../loop/log.ts';
 import { readSwitch } from '../loop/switch.ts';
+import { keeper, tracer } from '../loop/trace.ts';
 import { investigation, live, proof } from './evidence.ts';
 import { investigate, config, SYSTEM, TOOLS, MODEL } from './agent.ts';
 import type { AskOptions } from '../loop/agent.ts';
 import type { EvalRow, NewRow, RunRow } from '../loop/log.ts';
+import type { Keep, Trace } from '../loop/trace.ts';
 import type { Verdict } from './agent.ts';
 import type { Page, Postings, Source } from './evidence.ts';
 import type { Pulse } from '../../web/types.ts';
@@ -26,6 +28,10 @@ export interface VerifyCase {
   about: string;
   company: SeedCompany;
   expect: { verdicts: Verdict[]; never?: Verdict[] };
+  /** The company's own job boards, when a quote may come from one. */
+  boards?: BoardRef[];
+  /** The run it was made from (loop/record.ts). */
+  from?: string;
   recorded: Recording;
 }
 
@@ -62,14 +68,18 @@ export function queue(companies: SeedCompany[], { log = [], done = {}, open = ne
 }
 
 const round = (n: number) => Math.round(n * 1e6) / 1e6;
-export async function runCompany(company: SeedCompany, { boards = [], cap, allowed, trigger, mode, source = live, client }: AskOptions & { boards?: BoardRef[]; trigger: string; mode: RunRow['mode']; source?: Source }): Promise<NewRow> {
-  const t0 = Date.now(), inv = investigation(company, { source, boards, maxLookups: config.maxLookups });
-  const { usd, ...r } = await investigate(inv, { cap, allowed, ...(client ? { client } : {}) });
-  // The page as it was when Claude read it; hand.ts reads it afresh.
-  const at = (url: string) => inv.pages.find((p) => p.url === url || p.finalUrl === url);
-  const p = r.verdict === 'unclear' ? null : proof({ company, boards, verdict: r.verdict, quote: r.quote, page: at(r.url) });
-  return { kind: 'verify', trigger, mode, company: company.id, was: company.worldwide_hiring?.status ?? null, ...r, usd: round(usd), proof: p?.ok ? 'the quote is on the page' : null, why: p && !p.ok ? p.why : null,
-    result: r.stopped ? 'stopped' : 'checked', pr: null, owner: null, seconds: Math.round((Date.now() - t0) / 1000) };
+export async function runCompany(company: SeedCompany, { boards = [], cap, allowed, trigger, mode, source = live, client, keep, attempt }: AskOptions & { boards?: BoardRef[]; trigger: string; mode: RunRow['mode']; source?: Source; keep?: Keep; attempt?: number }): Promise<NewRow> {
+  const t0 = Date.now(), t = tracer({ loop: 'verify', company, boards, cap, ...(attempt ? { try: attempt } : {}) }, source, client, keep), inv = investigation(company, { source: t.source, boards, maxLookups: config.maxLookups });
+  let end: Trace['outcome'] = null;
+  try {
+    const { usd, ...r } = await investigate(inv, { cap, allowed, ...(t.client ? { client: t.client } : {}) });
+    // The page as it was when Claude read it; hand.ts reads it afresh.
+    const at = (url: string) => inv.pages.find((p) => p.url === url || p.finalUrl === url);
+    const p = r.verdict === 'unclear' ? null : proof({ company, boards, verdict: r.verdict, quote: r.quote, page: at(r.url) });
+    end = { verdict: r.verdict, quote: r.quote, url: r.url, reason: r.reason, proof: p?.ok ? 'the quote is on the page' : null, usd, calls: r.calls, tokens: r.tokens, ...(r.stopped ? { stopped: r.stopped } : {}) };
+    return { kind: 'verify', trigger, mode, company: company.id, was: company.worldwide_hiring?.status ?? null, ...r, usd: round(usd), proof: p?.ok ? 'the quote is on the page' : null, why: p && !p.ok ? p.why : null,
+      result: r.stopped ? 'stopped' : 'checked', pr: null, owner: null, seconds: Math.round((Date.now() - t0) / 1000) };
+  } finally { t.done(end); }
 }
 
 /** A source that answers from a case's recording. */
@@ -85,10 +95,10 @@ export function judge(c: Pick<VerifyCase, 'expect'>, r: Pick<RunRow, 'verdict' |
   return r.verdict !== 'unclear' && !r.proof ? `right, but not proven: ${r.why}` : null;
 }
 /** Passes on the first try, or on both of two more. */
-export async function runCase(c: VerifyCase, { cap, allowed, client, trigger, print }: AskOptions & { trigger: string; print: string }): Promise<EvalRow> {
+export async function runCase(c: VerifyCase, { cap, allowed, client, trigger, print, keep }: AskOptions & { trigger: string; print: string; keep?: Keep }): Promise<EvalRow> {
   const row = { kind: 'verify-eval', trigger, mode: 'eval', company: c.id, model: null, usd: 0, calls: 0, tokens: { in: 0, out: 0 }, fingerprint: print, tries: [] as string[] } as EvalRow;
   for (let t = 0; t < 3; t++) {
-    const r = await runCompany(c.company, { cap: cap - row.usd, allowed, trigger, mode: 'eval', source: replay(c.recorded), client }), wrong = judge(c, r);
+    const r = await runCompany(c.company, { cap: cap - row.usd, allowed, trigger, mode: 'eval', boards: c.boards ?? [], source: replay(c.recorded), client, keep, attempt: t + 1 }), wrong = judge(c, r);
     Object.assign(row, { model: r.model, usd: round(row.usd + r.usd), calls: row.calls + r.calls, tokens: { in: row.tokens.in + r.tokens.in, out: row.tokens.out + r.tokens.out }, verdict: r.verdict, reason: r.reason });
     row.tries.push(wrong ?? 'pass');
     if (r.stopped || (t === 0 && !wrong) || (t > 0 && wrong)) break;
@@ -105,8 +115,9 @@ async function main() {
   for (let i = 3; i < process.argv.length; i += 2) o[itemAt(process.argv, i).replace(/^--/, '')] = process.argv[i + 1];
   const log = o.log && fs.existsSync(o.log) ? parseLog(fs.readFileSync(o.log, 'utf8')) : [];
   const trigger = String(o.trigger ?? 'manual'), print = fingerprint(), stamp = new Date().toISOString(), rows: RunRow[] = [];
+  const nextId = () => `v${stamp.slice(0, 16).replace(/[-T:]/g, '')}-${rows.length + 1}`, keep = keeper(o.traces, nextId, print);
   const save = () => fs.writeFileSync(o.out ?? 'results.json', JSON.stringify(rows, null, 1));
-  const add = (r: NewRow) => { rows.push({ id: `v${stamp.slice(0, 16).replace(/[-T:]/g, '')}-${rows.length + 1}`, at: new Date().toISOString(), ...r, fingerprint: print, run: process.env.RUN_URL ?? null }); save(); console.log(`${r.company}: ${r.verdict} | ${r.result} | $${r.usd.toFixed(3)} | ${r.tries ? r.tries.join('; ') : r.proof ?? r.why ?? r.reason}`); };
+  const add = (r: NewRow) => { rows.push({ id: nextId(), at: new Date().toISOString(), ...r, fingerprint: print, run: process.env.RUN_URL ?? null }); save(); console.log(`${r.company}: ${r.verdict} | ${r.result} | $${r.usd.toFixed(3)} | ${r.tries ? r.tries.join('; ') : r.proof ?? r.why ?? r.reason}`); };
   save();
   const read = () => readSwitch({ prefix: config.label });
   const first = await read();
@@ -118,7 +129,7 @@ async function main() {
   if (o.what === 'evals') {
     for (const f of caseFiles()) {
       if (!room() || !(await allowed())) break;
-      add(await runCase(readCase(f), { cap: config.usdPerRun, allowed, trigger, print }));
+      add(await runCase(readCase(f), { cap: config.usdPerRun, allowed, trigger, print, keep }));
       if (rows.at(-1)?.tries?.at(-1) === 'stopped: api_error') break;
     }
     return console.log(`${rows.filter((r) => r.result === 'pass').length} of ${caseFiles().length} cases passed.`);
@@ -135,7 +146,7 @@ async function main() {
   console.log(`${list.length} companies to check; ${Math.min(list.length, config.maxCompaniesPerStart)} now (${mode}).`);
   for (const c of list.slice(0, config.maxCompaniesPerStart)) {
     if (!room() || !(await allowed())) break;
-    const r = await runCompany(c, { boards: boards[c.id]?.boards ?? [], cap: config.usdPerRun, allowed, trigger, mode });
+    const r = await runCompany(c, { boards: boards[c.id]?.boards ?? [], cap: config.usdPerRun, allowed, trigger, mode, keep });
     if (mode === 'pr' && r.proof) r.result = 'ready';
     add(r);
     if (r.stopped === 'api_error') break;

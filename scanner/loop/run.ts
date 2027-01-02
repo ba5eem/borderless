@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Runs the loop and writes what happened to --out. It changes nothing itself: fix.ts does that, in a
 // job that has no Claude key, as this one has no GitHub write access.
-//   node loop/run.ts boards --trigger schedule|manual [--log runs.jsonl] [--out results.json]
+//   node loop/run.ts boards --trigger schedule|manual [--log runs.jsonl] [--out results.json] [--traces folder]
 //   node loop/run.ts evals  --trigger manual          [--log runs.jsonl] [--out results.json]
 
 import fs from 'node:fs';
@@ -14,11 +14,13 @@ import { investigation, live, proof } from './evidence.ts';
 import { investigate, MODEL } from './agent.ts';
 import { config, fingerprint, parseLog, spentIn, evalState, uncovered, confirmed, caseFiles, readCase } from './log.ts';
 import { readSwitch } from './switch.ts';
+import { keeper, tracer } from './trace.ts';
 import { isGone } from './fix.ts';
 import type { AskOptions, Outcome } from './agent.ts';
 import type { Failure, Source } from './evidence.ts';
 import type { BoardCase, EvalRow, NewRow, Recording, RunRow } from './log.ts';
 import type { Mode } from './switch.ts';
+import type { Keep, Trace } from './trace.ts';
 import type { Pulse, PulseBoard, StatusError } from '../../web/types.ts';
 import type { BoardRef, ReadOptions, SeedCompany } from '../src/types.ts';
 
@@ -50,8 +52,20 @@ export function due(list: FailingBoard[], rows: RunRow[], { overrides = {}, mode
   });
 }
 
+/** One question to Claude and the check of its answer, with the trace closed whatever happens. */
+export async function asked(t: ReturnType<typeof tracer<Source>>, { company, board, error, cap, allowed }: AskOptions & { company: SeedCompany; board: BoardRef | null; error: string | null }) {
+  const inv = investigation(company, t.source, { maxLookups: config.maxLookups });
+  let end: Trace['outcome'] = null;
+  try {
+    const r = await investigate(inv, { board, error, cap, allowed, ...(t.client ? { client: t.client } : {}) });
+    const why = r.verdict === 'moved' ? proof(inv, r.platform, r.token) : null;
+    end = { verdict: r.verdict, found: r.verdict === 'moved' ? `${r.platform}:${r.token}` : r.platform || null, reason: r.reason, proof: why, usd: r.usd, calls: r.calls, tokens: r.tokens, ...(r.stopped ? { stopped: r.stopped } : {}) };
+    return { r, inv, why };
+  } finally { t.done(end); }
+}
+
 /** One board, start to finish. Returns its log row; `recorded` is what the pull request's test replays. */
-export async function runBoard(f: BoardRef & { company: string }, { company, cap, allowed, trigger, mode, source = live, client, read = fetchJobs }: AskOptions & { company: SeedCompany; trigger: string; mode: Mode; source?: Source; read?: (platform: string, token: string, opts?: ReadOptions) => Promise<{ total: number }> }): Promise<NewRow> {
+export async function runBoard(f: BoardRef & { company: string }, { company, cap, allowed, trigger, mode, source = live, client, keep, read = fetchJobs }: AskOptions & { company: SeedCompany; trigger: string; mode: Mode; source?: Source; keep?: Keep; read?: (platform: string, token: string, opts?: ReadOptions) => Promise<{ total: number }> }): Promise<NewRow> {
   const t0 = Date.now();
   const row: NewRow = { kind: 'board', trigger, mode, company: f.company, board: `${f.platform}:${f.token}`, error: null, model: null, usd: 0, calls: 0, tokens: { in: 0, out: 0 }, verdict: null, found: null, reason: '', proof: null, result: 'diagnosed', pr: null, owner: null };
   const end = (o: Partial<NewRow>): NewRow => ({ ...row, ...o, seconds: Math.round((Date.now() - t0) / 1000) });
@@ -64,12 +78,11 @@ export async function runBoard(f: BoardRef & { company: string }, { company, cap
   // fix.ts corrects only a board that is gone, so nothing else is worth asking Claude about (#392).
   if (!isGone(error)) return end({ verdict: 'temporary', reason: 'The job system is refusing or failing, which does not show that the address is wrong. Nothing to correct.' });
 
-  const inv = investigation(company, source, { maxLookups: config.maxLookups });
-  const r = await investigate(inv, { board: f, error: row.error, cap, allowed, ...(client ? { client } : {}) });
+  const t = tracer({ loop: 'board', company, board: { platform: f.platform, token: f.token }, error: row.error, cap }, source, client, keep);
+  const { r, inv, why } = await asked(t, { company, board: f, error: row.error, cap, allowed });
   Object.assign(row, { model: r.model, usd: Math.round(r.usd * 1e6) / 1e6, calls: r.calls, tokens: r.tokens, reason: r.reason });
   if (r.stopped) return end({ verdict: 'unsure', result: 'stopped', stopped: r.stopped });
   if (r.verdict !== 'moved') return end({ verdict: r.verdict, found: r.platform || null });
-  const why = proof(inv, r.platform, r.token);
   const b = inv.boards.find((x) => boardKey(x) === boardKey(r));
   return end({ verdict: 'moved', found: `${r.platform}:${r.token}`, proof: why, recorded: why && b ? { titles: b.titles.slice(0, 5), total: b.total } : undefined });
 }
@@ -95,12 +108,11 @@ export function judge(c: Pick<BoardCase, 'expect'>, r: Pick<Outcome, 'verdict' |
 }
 
 /** A case passes on its first try, or on both of two more. */
-export async function runCase(c: BoardCase, { cap, allowed, client, trigger, print }: AskOptions & { trigger: string; print: string }): Promise<EvalRow> {
+export async function runCase(c: BoardCase, { cap, allowed, client, trigger, print, keep }: AskOptions & { trigger: string; print: string; keep?: Keep }): Promise<EvalRow> {
   const row = { kind: 'eval', trigger, mode: 'eval', company: c.id, board: c.board ? `${c.board.platform}:${c.board.token}` : null, model: null, usd: 0, calls: 0, tokens: { in: 0, out: 0 }, fingerprint: print, tries: [] as string[] } as EvalRow;
   for (let t = 0; t < 3; t++) {
-    const inv = investigation(c.company, replay(c.recorded), { maxLookups: config.maxLookups });
-    const r = await investigate(inv, { board: c.board, error: c.error, cap: cap - row.usd, allowed, ...(client ? { client } : {}) });
-    const wrong = judge(c, r, r.verdict === 'moved' ? proof(inv, r.platform, r.token) : null);
+    const left = cap - row.usd, { r, why } = await asked(tracer({ loop: 'board', company: c.company, board: c.board, error: c.error, cap: left, try: t + 1 }, replay(c.recorded), client, keep), { company: c.company, board: c.board, error: c.error, cap: left, allowed });
+    const wrong = judge(c, r, why);
     row.model = r.model; row.usd += r.usd; row.calls += r.calls; row.tokens.in += r.tokens.in; row.tokens.out += r.tokens.out;
     Object.assign(row, { verdict: r.verdict, found: r.verdict === 'moved' ? `${r.platform}:${r.token}` : r.platform || null, reason: r.reason });
     row.tries.push(wrong ?? 'pass');
@@ -120,8 +132,9 @@ async function main() {
   const o = options(process.argv.slice(2));
   const log = o.log && fs.existsSync(o.log) ? parseLog(fs.readFileSync(o.log, 'utf8')) : [];
   const trigger = String(o.trigger ?? 'manual'), print = fingerprint(), stamp = new Date().toISOString(), rows: RunRow[] = [];
+  const nextId = () => `${stamp.slice(0, 16).replace(/[-T:]/g, '')}-${rows.length + 1}`, keep = keeper(o.traces, nextId, print);
   const save = () => fs.writeFileSync(o.out ?? 'results.json', JSON.stringify(rows, null, 1));
-  const add = (r: NewRow) => { rows.push({ id: `${stamp.slice(0, 16).replace(/[-T:]/g, '')}-${rows.length + 1}`, at: new Date().toISOString(), ...r, fingerprint: print, run: process.env.RUN_URL ?? null }); save(); console.log(`${r.company}: ${r.verdict} ${r.found ?? ''} | ${r.result} | $${r.usd.toFixed(3)} | ${r.tries ? r.tries.join('; ') : r.proof ?? r.reason}`); };
+  const add = (r: NewRow) => { rows.push({ id: nextId(), at: new Date().toISOString(), ...r, fingerprint: print, run: process.env.RUN_URL ?? null }); save(); console.log(`${r.company}: ${r.verdict} ${r.found ?? ''} | ${r.result} | $${r.usd.toFixed(3)} | ${r.tries ? r.tries.join('; ') : r.proof ?? r.reason}`); };
   save();
 
   const first = await readSwitch();
@@ -134,7 +147,7 @@ async function main() {
   if (o.what === 'evals') {
     for (const f of caseFiles()) {
       if (!room() || !(await allowed())) break;
-      const r = await runCase(readCase(f), { cap: config.usdPerRun, allowed, trigger, print });
+      const r = await runCase(readCase(f), { cap: config.usdPerRun, allowed, trigger, print, keep });
       add(r);
       if (r.tries.at(-1) === 'stopped: api_error') break;
     }
@@ -167,7 +180,7 @@ async function main() {
     const company = seed.get(f.company);
     if (!company) continue;
     if (!room() || !(await allowed())) break;
-    const r = await runBoard(f, { company, cap: config.usdPerRun, allowed, trigger, mode });
+    const r = await runBoard(f, { company, cap: config.usdPerRun, allowed, trigger, mode, keep });
     if (mode === 'pr' && r.proof) r.result = 'ready';
     add(r);
     if (r.result === 'ready' || r.stopped === 'api_error') break; // one pull request at a time; no hammering a refused key

@@ -9,7 +9,7 @@ import { buildWeb } from '../../scripts/build-web.ts';
 
 const root = path.join(import.meta.dirname, '..', '..'), dir = path.join(root, 'web', 'ai-infrastructure');
 /** Published anchors. Other pages and people link to them: add to this list, never take away or rename. */
-const ANCHORS = ['job-board-agent', 'verification-agent', 'evals', 'semantic-search', 'ai-providers', 'mcp-server', 'assistant'];
+const ANCHORS = ['job-board-agent', 'verification-agent', 'agent-traces', 'evals', 'semantic-search', 'ai-providers', 'mcp-server', 'assistant'];
 
 const to = fs.mkdtempSync(path.join(os.tmpdir(), 'bl-ai-'));
 await buildWeb({ to });

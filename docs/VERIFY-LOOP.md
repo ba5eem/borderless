@@ -39,3 +39,6 @@ contradicts its careers page, and one page with planted instructions. The schedu
 3. When you trust it, change the label to `verify:pr`.
 
 **Not yet done.** It has only run with stand-in answers. No real company has been checked, and the evals have not been run with a real key.
+
+**Traces.** Each check that asked Claude leaves one, as in the job board loop: the artifact `traces`, for 30 days. `npm run loop:replay -- <trace.json>` shows it and plays it again,
+and `node loop/record.ts <case id> <trace.json> '<expect>'` makes an eval case of it in `scanner/verify/cases/` ([BOARD-LOOP.md](BOARD-LOOP.md)).

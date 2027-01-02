@@ -56,13 +56,21 @@ jobs:
           TRIGGER: ${{ github.event_name == 'schedule' && 'schedule' || (inputs.what == 'accepted' && github.ref == 'refs/heads/main') && 'owner accepted' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') && 'manual' || 'label' }}
         run: |
           open=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" --jq '[.[] | select(.head.repo.full_name == env.GITHUB_REPOSITORY and (.head.ref | startswith("loop/")))] | if length > 0 then "yes" else "no" end')
-          node loop/run.ts "$WHAT" --trigger "$TRIGGER" --open-pr "$open" --log "$RUNNER_TEMP/log/runs.jsonl" --out "$RUNNER_TEMP/results.json"
+          node loop/run.ts "$WHAT" --trigger "$TRIGGER" --open-pr "$open" --log "$RUNNER_TEMP/log/runs.jsonl" --out "$RUNNER_TEMP/results.json" --traces "$RUNNER_TEMP/traces"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: results
           path: ${{ runner.temp }}/results.json
           if-no-files-found: ignore
+      # What the run saw and did, step by step (docs/ai-infrastructure/agent-traces.md). Nothing reads it but people.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: traces
+          path: ${{ runner.temp }}/traces
+          if-no-files-found: ignore
+          retention-days: 30
 
   hand-over:
     name: Hand over
