@@ -220,3 +220,57 @@ journey('automatic research of the owner stops at what the server says was spent
   await turn(false);
   clean(problems);
 });
+
+journey('research shows what a run may cost before it, asks at the daily limit, and counts what it found and cost after it (#548)', async () => {
+  const { page, context, problems } = await app({ kv: { ...RETURNING, settings: { keyMode: 'device', apiKey: 'sk-ant-test-0000' }, research: { on: false, dailyCap: 0.01, spent: {} } } });
+  const asked: any[] = [];
+  await context.route('https://api.anthropic.com/**', (route) => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' } });
+    asked.push(route.request().postDataJSON());
+    return asked.length === 1 ? route.fulfill(claudeSays({ jobs: [found('Support Lead', 1), found('Office Manager', 2, { workplace: 'onsite', worldwide: false })] }, { input_tokens: 150_000, output_tokens: 2_000 })) : route.fulfill({ status: 400, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: 'The server could not be reached' } }) });
+  });
+  await page.locator('button.area', { hasText: 'Opportunities' }).click();
+  await page.locator('.research-open').click();
+  const d = page.getByRole('dialog', { name: 'More job boards' }), section = (name: string) => d.locator('section').filter({ has: page.getByRole('heading', { name, exact: true }) }).last();
+  await d.getByText('● within the limit').waitFor();
+  await section('Recent runs').getByText('No runs in the last 14 days.').waitFor();
+  assert.match(await section('What each provider adds').innerText(), /Himalayas\s+No runs yet/);
+
+  // Before: what would run, for how much, and what is sent where.
+  await d.getByRole('button', { name: 'Preview cost' }).click();
+  const before = d.getByRole('region', { name: 'Cost preview' });
+  const says = await before.innerText();
+  assert.match(says, /Himalayas\s+remote worldwide\s+6\s+\$[\d.]+–\$[\d.]+ \*[\s\S]*Jobicy\s+remote worldwide\s+6\s/);
+  assert.match(says, /Today’s allowance left: \$0\.01\. The high end is over what is left/);
+  assert.match(says, /No history yet with this model[\s\S]*your searches, no country \(none set in your ✦ profile\)[\s\S]*sent to api\.anthropic\.com only[\s\S]*Automatic runs are off\./);
+  await before.getByRole('button', { name: 'Close preview' }).click();
+  await before.waitFor({ state: 'detached' });
+  assert.equal(asked.length, 0, 'nothing was sent for it');
+
+  // It may cost more than the day's limit: it asks, and no is no.
+  await d.getByRole('button', { name: 'Run all now' }).click();
+  const limit = d.getByRole('alertdialog', { name: 'Over the daily limit' });
+  await limit.getByText(/could pass your daily limit of \$0\.01\. This run is estimated at .* with \$0\.01 of today’s \$0\.01 left\./).waitFor();
+  await limit.getByRole('button', { name: 'Don’t run' }).click();
+  await d.getByText('Not run.').waitFor();
+  assert.equal(asked.length, 0);
+  await d.getByRole('button', { name: 'Run all now' }).click();
+  await limit.getByRole('button', { name: 'Run anyway, this once' }).click();
+  await d.getByText(/^Found 2, kept 1, 1 new to you · \$0\.02\. Left out: 1 onsite\. Jobicy: API error 400/).waitFor(); // both are done
+  await d.getByText('● limit reached').waitFor();
+  await d.getByText('$0.02 of $0.01 today · $0.00 left.').waitFor();
+  assert.equal(asked.length, 2, 'one request for each');
+  await section('Recent runs').getByText('ok · 2 found').waitFor();
+  const runs = await section('Recent runs').innerText();
+  assert.match(runs, /Himalayas\s+ok · 2 found\s+150,000\s+2,000\s+0\s+\$0\.02\s+1 · 1/);
+  assert.match(runs, /Jobicy\s+failed\s/);
+  const adds = await section('What each provider adds').innerText();
+  assert.match(adds, /Himalayas\s+1\s+0% of 1\s[\s\S]*1 of 1\s+0% · 0% · 0%\s+\$0\.02\s+too little history/, 'the office job is not eligible');
+  assert.match(adds, /Jobicy\s+1\s+100% of 1\s+–\s+0 of 0\s/);
+  assert.match(adds, /These counts are kept in this browser only\./);
+  // “This once” was once.
+  await d.getByRole('button', { name: 'Run all now' }).click();
+  await limit.getByText(/Daily limit|limit of \$0\.01/).first().waitFor();
+  assert.equal(asked.length, 2, 'the next one asks again');
+  clean(problems, { errors: [/400/] });
+});

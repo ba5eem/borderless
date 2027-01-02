@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { RETURNING, REPO } from '../harness.ts';
-import { fx, app, signedIn, clean, shots, journey, until, more, pick, aside, watchBtn, accessible, JORDAN, JORDAN_TEXT, trackerOf, cors, claudeSays, claudeStreams } from '../journey.ts';
+import { fx, app, signedIn, clean, shots, journey, until, more, pick, aside, watchBtn, accessible, JORDAN, JORDAN_TEXT, trackerOf, kvOf, cors, claudeSays, claudeStreams } from '../journey.ts';
 import { resumePdf } from '../../../web/resume-pdf.ts';
 import type { Box, Page } from '../harness.ts';
 
@@ -490,4 +490,49 @@ journey('a saved role whose board nobody reads any more says so, in Applications
     await page.getByRole('dialog', { name: 'Quick apply' }).getByText('No longer tracked: last seen on its job board Dec 16').first().waitFor();
     clean(problems);
   } finally { await move(true); }
+});
+
+journey('a CSV file from a German Excel: a day that reads two ways is asked about, a second time adds nothing, and a wrong file says why (#548)', async () => {
+  const { page, problems } = await app({ kv: RETURNING });
+  const sent: string[] = [];
+  page.on('request', (r) => { if (r.method() !== 'GET') sent.push(r.url()); });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bl-csv-')), put = (name: string, text: string) => { const f = path.join(dir, name); fs.writeFileSync(f, Buffer.from(text, 'latin1')); return f; };
+  const d = page.getByRole('dialog', { name: 'Import applications' }), choose = (f: string) => d.getByLabel('The CSV file').setInputFiles(f);
+  await page.locator('button.area', { hasText: 'Applications' }).click();
+  await page.getByRole('button', { name: 'Import a file' }).click();
+  // Semicolons, letters of old Windows, a comma inside a name, and a row without a job title.
+  const file = put('bewerbungen.csv', ['Company;Job title;Date applied;Status;Location', 'Nestl\u00e9;"Designer, UX";3/4/2026;Interviewed;Z\u00fcrich', 'Initech;;5/4/2026;;', 'M\u00fcller & Co;Writer;13/4/2026;Rejected;'].join('\r\n'));
+  await choose(file);
+  await d.getByText('2 applications to add.').waitFor();
+  assert.match(await d.innerText(), /1 row left out\.[\s\S]*Line 3: No job title: left out\./);
+  const row = d.locator('.ins-table tbody tr', { hasText: 'Nestlé' });
+  assert.match(await row.innerText(), /Designer, UX\s+2026-03-04/);
+  await d.getByLabel('3 April (day first)').check();
+  await row.getByText('2026-04-03').waitFor();
+  // How a status is read is changed by keyboard too, which stays where it was.
+  const said = d.getByLabel(/“Interviewed”/);
+  await said.selectOption('offer');
+  await row.getByText('Offer').waitFor();
+  assert.ok(await said.evaluate((e) => e === document.activeElement));
+  assert.equal(Object.keys((await kvOf(page, 'tracker')).jobs ?? {}).length, 0, 'nothing is saved before you say so');
+  await d.getByRole('button', { name: 'Add 2 applications' }).click();
+  await d.waitFor({ state: 'hidden' });
+  await page.locator('.apps-list li', { hasText: 'Designer, UX' }).getByText('Offer').first().waitFor();
+
+  // They are there after a reload, and the same file adds nothing.
+  await page.reload();
+  await page.locator('button.area', { hasText: 'Applications' }).click();
+  await page.getByRole('tab', { name: 'Submitted 2' }).click();
+  await page.locator('.apps-list li', { hasText: 'Müller & Co' }).waitFor();
+  await page.getByRole('button', { name: 'Import a file' }).click();
+  await choose(file);
+  await d.getByLabel('3 April (day first)').check();
+  await d.getByText('0 applications to add.').waitFor();
+  assert.match(await d.innerText(), /2 already here: left as they are\./);
+  assert.ok(await d.getByRole('button', { name: 'Nothing new to add' }).isDisabled());
+  await d.getByRole('button', { name: 'Choose another file' }).click();
+  await choose(put('people.csv', 'Name,Age\nAnn,40'));
+  await d.getByRole('alert').getByText('The file needs a column for the company and one for the job title. Found: Name, Age.').waitFor();
+  assert.deepEqual(sent, [], 'the file goes nowhere');
+  clean(problems);
 });

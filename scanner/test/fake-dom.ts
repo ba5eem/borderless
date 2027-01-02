@@ -40,6 +40,7 @@ export class FakeText extends FakeNode {
 const camel = (k: string) => `data-${k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`;
 
 export class FakeElement extends FakeNode {
+  nodeType = 1;
   localName: string;
   childNodes: FakeNode[] = [];
   style: Record<string, unknown> = {};
@@ -80,7 +81,7 @@ export class FakeElement extends FakeNode {
   set value(v: string) { this.typed = String(v); }
   get classList() {
     const all = () => this.className.split(/\s+/).filter(Boolean), put = (l: string[]) => { this.className = l.join(' '); };
-    return { contains: (c: string) => all().includes(c), add: (...c: string[]) => put([...new Set([...all(), ...c])]), remove: (...c: string[]) => put(all().filter((x) => !c.includes(x))),
+    return { [Symbol.iterator]: () => all()[Symbol.iterator](), contains: (c: string) => all().includes(c), add: (...c: string[]) => put([...new Set([...all(), ...c])]), remove: (...c: string[]) => put(all().filter((x) => !c.includes(x))),
       toggle: (c: string, on = !all().includes(c)) => { put(on ? [...new Set([...all(), c])] : all().filter((x) => x !== c)); return on; } };
   }
 

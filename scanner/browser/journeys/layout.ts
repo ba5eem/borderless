@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { RETURNING } from '../harness.ts';
-import { fx, app, clean, shots, journey, until, pick, aside, accessible, metBefore, speaker, drawn, atRest, lull } from '../journey.ts';
+import { fx, app, clean, shots, journey, until, pick, aside, accessible, metBefore, speaker, drawn, atRest, lull, watchBtn, kvOf } from '../journey.ts';
 
 /** What a journey writes on the page, to read it later: that it is still the same page, and how often frames were asked for. */
 declare global { interface Window { same?: boolean; asked?: number } }
@@ -246,5 +246,59 @@ journey('the tour walks through the real page: it leaves Chat, opens the folded 
   await page.locator('.chat-btn').evaluate((b) => (b as HTMLButtonElement).click());
   await page.locator('html.chat-on .ct').waitFor();
   assert.equal(await page.locator('.tcard').isVisible(), false);
+  clean(problems);
+});
+
+journey('the tour from its link: what you try is checked before it goes on, Back and the arrows work, and Escape ends it for good (#548)', async () => {
+  const { page, problems } = await app({ width: 1500, height: 950 }); // a first visit
+  await page.goto(`${fx.base}/?tour`);
+  const card = page.locator('.tcard'), button = (name: string) => card.getByRole('button', { name, exact: true }), heading = (t: string) => card.getByRole('heading', { name: t }).waitFor();
+  await heading('Welcome to Borderless');
+  assert.equal(new URL(page.url()).search, '', 'a reload does not start it again');
+  assert.equal(await page.getByRole('dialog', { name: /set ?up/i }).count(), 0, 'one thing at a time: no setup over it');
+  assert.equal(await button('Back').isVisible(), false);
+  await button('Show me around').click();
+  await heading('One row per company');
+  await button('Back').click();
+  await heading('Welcome to Borderless');
+  // The keys do the same, and Tab stays in the card.
+  await until(() => card.evaluate((c) => c.contains(document.activeElement)), 'the keyboard in the card');
+  for (let i = 0; i < 4; i++) { await page.keyboard.press('Tab'); assert.ok(await card.evaluate((c) => c.contains(document.activeElement)), 'Tab stays in the card'); }
+  for (const t of ['One row per company', 'The squares are hiring, month by month', 'Narrow it down', 'Only companies hiring now']) { await page.keyboard.press('ArrowRight'); await heading(t); }
+
+  // Something to try: it says what came of it, and goes on by itself.
+  const rows = () => page.locator('.mx tbody tr').count(), before = await rows();
+  await page.locator('[data-tour="toggles"] button', { hasText: 'Hiring now' }).click();
+  await card.getByText('The list now has the companies with nothing open too.').waitFor();
+  assert.ok(await rows() > before);
+  await heading('Sort the list');
+  await page.keyboard.press('ArrowLeft');
+  await heading('Only companies hiring now');
+  // The same button now does the opposite, and the tour does not call that done.
+  await page.locator('[data-tour="toggles"] button', { hasText: 'Hiring now' }).click();
+  await card.getByText('“Hiring now” is on. Click it to see the companies with nothing open, or press Next.').waitFor();
+  await button('Next').click();
+  await heading('Sort the list');
+  await page.keyboard.press('ArrowRight');
+  await heading('Open a company');
+  await page.locator('button.rn', { hasText: 'Globex Anywhere' }).click();
+  await heading('The company panel');
+  await page.keyboard.press('ArrowRight');
+  await heading('Watch the ones you like');
+  await watchBtn(page).click();
+  await card.getByText('Saved in this browser: it stays on your watchlist after a reload.').waitFor();
+  await heading('Every open role, straight from their board');
+  // Watched already, so the step does not ask for a press that would take it off again.
+  await page.keyboard.press('ArrowLeft');
+  await card.getByText('Globex Anywhere is already on your watchlist.').waitFor();
+
+  await page.keyboard.press('Escape');
+  await card.waitFor({ state: 'hidden' });
+  assert.equal(await page.evaluate(() => document.activeElement?.closest('header') !== null), true, 'the keyboard is back on the page');
+  await until(async () => typeof await kvOf(page, 'tourSeen') === 'string', 'kept as seen');
+  await page.reload();
+  await page.locator('button.rn').first().waitFor();
+  await lull(800, 'the tour and the setup start 400 ms after the page, if they do');
+  assert.deepEqual([await card.isVisible(), await page.locator('dialog[open]').count()], [false, 0], 'neither starts again');
   clean(problems);
 });

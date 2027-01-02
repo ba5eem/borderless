@@ -31,7 +31,7 @@ import { buildWeb } from '../../scripts/build-web.ts';
 // with a global install.
 interface Timeout { timeout?: number }
 interface ByText { exact?: boolean }
-interface HasText { hasText?: string | RegExp }
+interface HasText { hasText?: string | RegExp; has?: Locator }
 export interface Box { x: number; y: number; width: number; height: number }
 interface FilePayload { name: string; mimeType: string; buffer: Buffer }
 interface Finders {
