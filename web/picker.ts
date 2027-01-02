@@ -153,10 +153,10 @@ export function startPicker({ picks = [], done, cancel, camera = null, maxShots 
     const x = Math.min(start.x, e.clientX), y = Math.min(start.y, e.clientY);
     start = null;
     if (list.length >= MAX) return;
-    const before = list.length;
-    if (w > 12 && hgt > 12) list.push({ kind: 'area', rect: { x, y, w, h: hgt }, contains: inside({ x, y, w, h: hgt }) });
-    else { const t = elementAt(e.clientX, e.clientY, layer); if (t) list.push(describe(t.el, { shadow: t.shadow })); }
-    if (list.length > before) shoot(list.at(-1)!);
+    let taken: Pick | null = null;
+    if (w > 12 && hgt > 12) taken = { kind: 'area', rect: { x, y, w, h: hgt }, contains: inside({ x, y, w, h: hgt }) };
+    else { const t = elementAt(e.clientX, e.clientY, layer); if (t) taken = describe(t.el, { shadow: t.shadow }); }
+    if (taken) { list.push(taken); shoot(taken); }
     paint(); onMove(e);
   };
   function shoot(p: Pick) {

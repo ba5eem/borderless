@@ -117,9 +117,10 @@ export function createPrefs(ctx: PrefsContext) {
   }
 
   function draw() {
+    const from = back;
     dialog.replaceChildren(
       h('div', { class: 'shead' },
-        back ? h('button', { class: 'jb', type: 'button', onclick: () => { const b = back!; dialog.close(); b.go(); } }, `← ${back.label}`) : null,
+        from ? h('button', { class: 'jb', type: 'button', onclick: () => { dialog.close(); from.go(); } }, `← ${from.label}`) : null,
         h('h2', { class: 'h', style: back ? { flex: '1', marginLeft: '10px' } : null }, 'Your preferences'),
         h('button', { class: 'jb', type: 'button', onclick: () => dialog.close() }, back ? 'Done' : 'Close')),
       section());

@@ -8,16 +8,17 @@ import { tidy, unzipOne } from './documents.ts';
 
 /** A CSV as records by column name, in lower case. Quotes, commas and line breaks inside fields hold. Pure. */
 export function csv(text: string): Record<string, string>[] {
-  const rows: string[][] = [[]];
+  let row: string[] = [];
+  const rows = [row];
   let cell = '', quoted = false;
-  const end = () => { rows.at(-1)!.push(cell.trim()); cell = ''; };
+  const end = () => { row.push(cell.trim()); cell = ''; };
   const t = text.replace(/^\ufeff/, '').replace(/\r\n?/g, '\n');
   for (let i = 0; i < t.length; i++) {
     const c = t[i];
     if (quoted) { if (c !== '"') cell += c; else if (t[i + 1] === '"') { cell += '"'; i++; } else quoted = false; }
     else if (c === '"') quoted = true;
     else if (c === ',') end();
-    else if (c === '\n') { end(); rows.push([]); }
+    else if (c === '\n') { end(); rows.push(row = []); }
     else cell += c;
   }
   end();
@@ -43,8 +44,8 @@ const PARTS: [file: RegExp, needs: string, heading: string, make: (rows: Rows) =
     for (const x of r) if (x['skill name'] && !/reject|pending/i.test(x['endorsement status'] ?? '')) n.set(x['skill name'], (n.get(x['skill name']) ?? 0) + 1);
     return n.size ? [`Endorsed by others: ${[...n].sort((a, b) => b[1] - a[1]).map(([s, c]) => `${s} (${c})`).join(', ')}`] : [];
   }],
-  [/^education\.csv$/i, 'school name', 'Education', (r) => r.flatMap((x) => [[x['degree name'], x['school name']].filter(Boolean).map(one).join(', ') + dates(x, 'start date', 'end date'), ...bullets([x.notes, x.activities].filter(Boolean).join('\n'))])],
-  [/^certifications\.csv$/i, 'authority', 'Certifications', (r) => r.map((x) => [x.name, x.authority].filter(Boolean).map(one).join(', '))],
+  [/^education\.csv$/i, 'school name', 'Education', (r) => r.flatMap((x) => [[x['degree name'], x['school name']].map((s) => one(s ?? '')).filter(Boolean).join(', ') + dates(x, 'start date', 'end date'), ...bullets([x.notes, x.activities].filter(Boolean).join('\n'))])],
+  [/^certifications\.csv$/i, 'authority', 'Certifications', (r) => r.map((x) => [x.name, x.authority].map((s) => one(s ?? '')).filter(Boolean).join(', '))],
   [/^recommendations_received\.csv$/i, 'text', 'Recommendations', (r) => r.filter((x) => !x.status || /^visible$/i.test(x.status)).map((x) => `- ${one(x.text ?? '')}`).filter((x) => x.length > 4)],
 ];
 /** The export's files, by name, as one text. Pure. */
@@ -52,7 +53,7 @@ export function exportText(files: { name: string; text: string }[]): string {
   const under = new Map<string, string[]>();
   for (const [re, needs, heading, make] of PARTS) for (const f of files) {
     if (!re.test(f.name)) continue;
-    const rows = csv(f.text), lines = rows.length && needs in rows[0] ? make(rows) : [];
+    const rows = csv(f.text), [first] = rows, lines = first && needs in first ? make(rows) : [];
     if (lines.some((l) => l.trim())) under.set(heading, [...(under.get(heading) ?? []), ...lines]);
   }
   return tidy([...under].map(([head, lines]) => `${head}\n${lines.join('\n').trim()}`).join('\n\n'));

@@ -86,7 +86,7 @@ export const sizeOf = (claudeModel: string): ModelSize => (/haiku/.test(claudeMo
 export function modelFor(claudeModel: string, config = active): string {
   if (config.provider === ANTHROPIC) return claudeModel;
   const size = sizeOf(claudeModel);
-  return config[size] || PROVIDERS[config.provider][size]!; // every service but Claude names both
+  return config[size] || PROVIDERS[config.provider][size] || ''; // none for a service on your own computer, until you name one
 }
 /** A model's price on the service in use: its own list, else what the visitor typed. null: not known. */
 export function priceOf(model: string, config = active): Price | null {

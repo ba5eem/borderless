@@ -5,6 +5,7 @@
 import { BLOCKS, BLOCK_H, LIMITS, PATTERNS, workStyle } from './insights.ts';
 import { h, num } from './dom.ts';
 import { RULE } from './nudge.ts';
+import { itemAt } from './sure.ts';
 import { durText } from './tracker.ts';
 import type { InsightsStore } from './insights-store.ts';
 import type { Stop, WorkStyle } from './insights.ts';
@@ -27,10 +28,10 @@ function rhythm(x: WorkStyle['rhythm']): Kid {
     h('p', null, x.best ? [`Most of your time here is on `, h('strong', null, `${DAYS[x.best.day]}s`), ` and, over the week, from `, h('strong', null, span(x.best.block)), '. A good time to keep for the harder applications.'] : x.seconds ? `Used on ${s(x.days, 'day')} so far. From five days and two hours on, it says when you search most.` : 'It fills in as you use Borderless.'),
     h('table', null, h('caption', { class: 'vh' }, 'Time on Borderless by weekday and hour, over the last four months'),
       h('thead', null, h('tr', null, h('td'), Array.from({ length: BLOCKS }, (_, b) => h('th', { scope: 'col' }, h('span', { class: 'vh' }, span(b)), h('span', { 'aria-hidden': 'true' }, b % 3 ? '' : hour(b * BLOCK_H).slice(0, 2)))))),
-      h('tbody', null, x.cells.map((row, d) => h('tr', null, h('th', { scope: 'row' }, h('span', { 'aria-hidden': 'true' }, DAYS[d].slice(0, 2)), h('span', { class: 'vh' }, DAYS[d])), row.map((v, b) => {
-        const n = x.sent[d][b], text = `${DAYS[d]}, ${span(b)}: ${v ? durText(v * 1000) : 'no time'} here${n ? `, ${s(n, 'application')} sent` : ''}`, level = v ? Math.max(1, Math.ceil(v / x.max * 5)) : 0;
+      h('tbody', null, x.cells.map((row, d) => { const day = itemAt(DAYS, d); return h('tr', null, h('th', { scope: 'row' }, h('span', { 'aria-hidden': 'true' }, day.slice(0, 2)), h('span', { class: 'vh' }, day)), row.map((v, b) => {
+        const n = x.sent[d]?.[b] ?? 0, text = `${day}, ${span(b)}: ${v ? durText(v * 1000) : 'no time'} here${n ? `, ${s(n, 'application')} sent` : ''}`, level = v ? Math.max(1, Math.ceil(v / x.max * 5)) : 0;
         return h('td', { class: `l${level}${n ? ' sent' : ''}`, title: text }, h('span', { class: 'vh' }, `${v ? durText(v * 1000) : '0'}${n ? `, ${s(n, 'application')} sent` : ''}`));
-      }))))),
+      })); }))),
     h('p', { class: 'hw-key mut' }, 'Less ', [0, 1, 2, 3, 4, 5].map((l) => h('i', { class: `l${l}` })), ' more time', sent ? [h('i', { class: 'l2 sent' }), ' an application went out'] : null));
 }
 /** How far the roles you found here got. */

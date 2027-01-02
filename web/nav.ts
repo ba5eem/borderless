@@ -28,7 +28,7 @@ export const AREAS: [area: Area, label: string, tip: string][] = [
   ['career', 'Career', 'Your career profile: how your résumés and LinkedIn come across, your skills, and what your own search says so far'],
   ['intelligence', 'Intelligence', 'Compare employers, hiring trends and the skills that keep coming up'],
 ];
-export const AREA_VIEWS: Record<Area, string[]> = {
+export const AREA_VIEWS: Record<Area, [first: string, ...rest: string[]]> = {
   discover: ['matrix', 'rank', 'types', 'cards', 'ahead'],
   watchlist: ['watchlist'],
   opportunities: ['opportunities', 'matches'],
@@ -45,7 +45,7 @@ const KEY = 'borderless.nav';
 /** Saved navigation with anything unknown dropped: { pick: { area: view }, charts }. */
 export function cleanPrefs(x: { pick?: Record<string, any> | null; charts?: unknown } | null | undefined): NavPrefs {
   const pick: NavPrefs['pick'] = {};
-  for (const [a, views] of Object.entries(AREA_VIEWS) as [Area, string[]][]) if (views.includes(x?.pick?.[a])) pick[a] = x!.pick![a];
+  for (const [a, views] of Object.entries(AREA_VIEWS) as [Area, string[]][]) { const view = x?.pick?.[a]; if (views.includes(view)) pick[a] = view; }
   return { pick, charts: x?.charts === true };
 }
 /** The view an area opens on: the one you used last there, else its first. */
@@ -116,11 +116,12 @@ export function createNav(ctx: NavContext) {
   let shownArea: Area | null = null;
 
   function sub(v: string) {
-    if (!subBtns.has(v)) {
+    let b = subBtns.get(v);
+    if (!b) {
       const [t, tip] = ctx.subs[v] ?? [v, ''];
-      subBtns.set(v, h('button', { class: 'sg sm', type: 'button', title: tip, 'data-view': v, onclick: () => ctx.go(v) }, t));
+      subBtns.set(v, b = h('button', { class: 'sg sm', type: 'button', title: tip, 'data-view': v, onclick: () => ctx.go(v) }, t));
     }
-    return subBtns.get(v)!;
+    return b;
   }
 
   function render() {

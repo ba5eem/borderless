@@ -105,8 +105,8 @@ export function helpFor(path: readonly unknown[], view: string | null | undefine
   for (const [key, sel, title, body] of HELP) {
     if ((path as Target[]).some((el) => el?.matches?.(sel))) return { key, title, body };
   }
-  const v = VIEW_HELP[view!];
-  return v ? { key: view!, title: v[0], body: v[1] } : null;
+  const v = view && VIEW_HELP[view];
+  return v ? { key: view, title: v[0], body: v[1] } : null;
 }
 
 /**
@@ -118,7 +118,7 @@ export function createHelpMode(ctx: HelpModeContext = {}) {
   const dialog = h('dialog', { class: 'settings helpmode-dlg', 'aria-label': 'How this is worked out' });
   const banner = h('div', { class: 'helpmode-banner', role: 'status', hidden: true },
     h('span', null, 'Tap or click any chart to see how it is worked out.'),
-    ctx.guide ? h('button', { class: 'lk sm', type: 'button', onclick: () => { toggle(false); ctx.guide!(); } }, 'How to use Borderless') : null,
+    ctx.guide ? h('button', { class: 'lk sm', type: 'button', onclick: () => { toggle(false); ctx.guide?.(); } }, 'How to use Borderless') : null,
     h('button', { class: 'sg sm', type: 'button', onclick: () => toggle(false) }, 'Done'));
   document.body.append(banner);
   mountDialog(dialog);

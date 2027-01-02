@@ -2,6 +2,7 @@
 // Written for Borderless; kept plain and honest rather than hype.
 
 import { h } from './dom.ts';
+import { itemAt } from './sure.ts';
 
 export const LINES = [
   'One good application beats ten rushed ones.',
@@ -37,9 +38,9 @@ export function motivationLine({ every = 60_000 } = {}) {
   const still = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
   const next = () => {
     i = (i + 1 + Math.floor(Math.random() * (LINES.length - 1))) % LINES.length;
-    if (still()) { el.textContent = LINES[i]; return; }
+    if (still()) { el.textContent = itemAt(LINES, i); return; }
     el.classList.add('fade');
-    setTimeout(() => { el.textContent = LINES[i]; el.classList.remove('fade'); }, 250);
+    setTimeout(() => { el.textContent = itemAt(LINES, i); el.classList.remove('fade'); }, 250);
   };
   el.addEventListener('click', next);
   // Hidden when Focus is quiet or encouragement is off (#157): then it does not change either.

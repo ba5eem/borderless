@@ -30,6 +30,6 @@ export function flagEmoji(country: string): string {
 /** A small flag for a company's HQ, or null when the HQ or its country is not known. */
 export function flagEl(hq: Headquarters | null | undefined) {
   const f = hq?.country ? flagEmoji(hq.country) : '';
-  if (!f) return null;
-  return h('span', { class: 'cflag', role: 'img', 'aria-label': `Headquarters: ${hq!.country}`, title: `Headquarters: ${[hq!.city, hq!.country].filter(Boolean).join(', ')}` }, f);
+  if (!hq || !f) return null;
+  return h('span', { class: 'cflag', role: 'img', 'aria-label': `Headquarters: ${hq.country}`, title: `Headquarters: ${[hq.city, hq.country].filter(Boolean).join(', ')}` }, f);
 }

@@ -78,12 +78,13 @@ export function companyEvidence(c: Partial<CompanyFacts> | null | undefined, asO
   const p = POLICY[c?.status as string] ?? NO_POLICY;
   const updated = c?.updated ?? null;
   const y = years(updated, asOf);
-  const age = !updated ? 'undated' : asOf && updated <= staleUpTo(asOf) ? 'stale' : y! < 1 ? 'fresh' : 'aging';
+  const age = !updated ? 'undated' : asOf && updated <= staleUpTo(asOf) ? 'stale' : y === null || y < 1 ? 'fresh' : 'aging';
   const notes: string[] = [];
   if (age === 'undated') notes.push(c?.status ? 'Undated: the source gives no date, so it may describe an old policy.' : 'No source says where this company hires.');
-  else if (age === 'stale') notes.push(`Stale: the source was last updated in ${monthYear(updated)}, more than ${Math.floor(y!)} years before the last scan. Policies change; read the careers page before relying on it.`);
+  else if (age === 'stale') notes.push(`Stale: the source was last updated in ${monthYear(updated)}${y === null ? '' : `, more than ${Math.floor(y)} years before the last scan`}. Policies change; read the careers page before relying on it.`);
   else if (age === 'aging') notes.push(`The source was last updated in ${monthYear(updated)}, over a year ago.`);
-  if (c?.conf && CONFIDENCE[c.conf] && c.conf !== 'high') notes.push(CONFIDENCE[c.conf]);
+  const sureness = CONFIDENCE[c?.conf ?? ''];
+  if (sureness && c?.conf !== 'high') notes.push(sureness);
   for (const f of c?.flags ?? []) if (FLAG_NOTES[f]) notes.push(FLAG_NOTES[f]);
   for (const r of detail?.restrictions ?? []) notes.push(`Restriction noted: ${r}`);
   if (c?.ownerCheck?.on) notes.push(`Checked by the site owner on ${c.ownerCheck.on}${c.ownerCheck.note ? `: ${c.ownerCheck.note}` : ''}.`);
@@ -94,7 +95,7 @@ export function companyEvidence(c: Partial<CompanyFacts> | null | undefined, asO
     policy: p.key, label: p.label, short: p.short,
     excerpt: c?.quote || main?.text || null,
     url: c?.ev ?? main?.url ?? null,
-    source: c?.src ?? main?.source ?? (c?.ev ? host(c.ev).split('/')[0] : null),
+    source: c?.src ?? main?.source ?? (c?.ev ? host(c.ev).replace(/\/.*/s, '') : null),
     basis: c?.basis ?? null,
     updated, checkedOn: detail?.checkedOn ?? null, verifiedOn: detail?.verifiedOn ?? null,
     confidence: c?.conf ?? null, age, notes,

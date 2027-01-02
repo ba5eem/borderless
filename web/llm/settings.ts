@@ -56,29 +56,30 @@ export function providerPicker({ A, saved: shown, pick, claude, renderSettings, 
     const inP = num('in', 'Input'), outP = num('out', 'Output');
     const other = h('span', { class: 'row' }, 'Its price per million tokens: in $', inP, ' out $', outP);
     const show = () => {
-      const m = input.value.trim(), p = pr.prices![m];
+      const m = input.value.trim(), p = pr.prices?.[m];
       price.textContent = pr.local ? 'Runs on your computer, so it costs nothing here.' : p ? priceText(p) : m ? 'Not one Borderless knows, so give its price for the spend counter.' : '';
       other.hidden = !!(pr.local || p || !m);
     };
     input.addEventListener('input', show);
     show();
     const typed = () => (other.hidden ? undefined : { in: Number(inP.value || NaN), out: Number(outP.value || NaN) });
-    const el = h('div', { class: 'fld' }, h('label', { class: 'lbl', for: id }, WHAT[size]), input, h('datalist', { id: `${id}-list` }, Object.keys(pr.prices!).map((m) => h('option', { value: m }))), price, other);
+    const el = h('div', { class: 'fld' }, h('label', { class: 'lbl', for: id }, WHAT[size]), input, h('datalist', { id: `${id}-list` }, Object.keys(pr.prices ?? {}).map((m) => h('option', { value: m }))), price, other);
     return { size, input, typed, el };
   }
   const models = [field('fast'), field('strong')];
 
   async function save() {
-    const draft = readDraft(), k = key.value.trim() || have;
-    if (!pr.noKey && !k) return renderSettings('Paste a key first.', draft);
-    const patch: ServicePatch = { provider: shown, session: mode.value === 'session', prices: {} };
+    const draft = readDraft(), k = key.value.trim() || have, prices: NonNullable<ServicePatch['prices']> = {};
+    const say = (note: string) => { renderSettings(note, draft); };
+    if (!pr.noKey && !k) return say('Paste a key first.');
+    const patch: ServicePatch = { provider: shown, session: mode.value === 'session', prices };
     if (!pr.noKey) patch.key = k;
     for (const m of models) {
       patch[m.size] = m.input.value.trim();
-      if (!patch[m.size]) return renderSettings(`Name a ${m.size} model first.`, draft);
+      if (!patch[m.size]) return say(`Name a ${m.size} model first.`);
       const t = m.typed();
-      if (t && !(t.in >= 0 && t.out >= 0)) return renderSettings(`Give the price of ${patch[m.size]}, or choose a listed model.`, draft);
-      if (t) patch.prices![m.size] = t;
+      if (t && !(t.in >= 0 && t.out >= 0)) return say(`Give the price of ${patch[m.size]}, or choose a listed model.`);
+      if (t) prices[m.size] = t;
     }
     const why = await saveService(patch);
     renderSettings(`Saved. ${why} Checking it…`, draft);

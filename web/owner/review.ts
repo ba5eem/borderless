@@ -96,7 +96,7 @@ export function reviewSection(R: ReviewQueue, ctx: ReviewContext) {
     item(i.key, 'resolve', { resolution, note }, `Recorded: ${RESOLUTION[resolution]}.`);
   });
   const recheckBtn = (i: ReviewItem, label = 'Check again') => btn(label, () => item(i.key, 'recheck', {}, `Checking ${i.title} again…`));
-  const co = (c: CompanyRef | null) => (c?.id ? h('button', { class: 'co', type: 'button', onclick: () => { close(); selectCompany(c.id!); } }, c.name ?? c.id) : h('strong', null, c?.name ?? ''));
+  const co = (c: CompanyRef | null) => { const id = c?.id; return id ? h('button', { class: 'co', type: 'button', onclick: () => { close(); selectCompany(id); } }, c?.name ?? id) : h('strong', null, c?.name ?? ''); };
 
   function evidenceForm(i: ReviewItem) {
     const id = i.key.replace(/[^a-z0-9]/gi, '-');
@@ -142,10 +142,11 @@ export function reviewSection(R: ReviewQueue, ctx: ReviewContext) {
   }
 
   function row(i: ReviewItem) {
+    const also = (i.companies ?? []).slice(1);
     return h('div', { class: 'arow rv' },
       i.company?.id ? co(i.company) : h('strong', null, i.title),
       i.company?.id && i.title !== i.company.name ? h('span', null, i.title) : null,
-      (i.companies ?? []).length > 1 ? h('span', { class: 'mut' }, `also ${i.companies!.slice(1).map((c) => c.name).join(', ')}`) : null,
+      also.length ? h('span', { class: 'mut' }, `also ${also.map((c) => c.name).join(', ')}`) : null,
       h('span', { class: 'mut' }, i.detail),
       i.warning ? h('span', { class: 'rv-warn' }, i.warning) : null,
       ...(i.sources ?? []).map((s) => ext(s.url, s.label)),
@@ -188,7 +189,7 @@ export function reviewSection(R: ReviewQueue, ctx: ReviewContext) {
         h('span', { class: 'mut' }, c.reason), h('span', { class: 'm' }, day(c.decided_at)),
         h('span', { class: 'acts' }, btn('Reopen', () => post(`/api/admin/candidates/${encodeURIComponent(c.id)}/reopen`, {}, `${c.name} is back in the queue and being checked.`, { reload: false }))))))) : null,
     R.recent.length ? h('details', null, h('summary', null, 'Recently resolved'),
-      h('div', { class: 'alist' }, R.recent.map((r) => h('div', { class: 'arow' }, h('span', null, r.key.replace(/^[a-z]+:/, '')), h('span', { class: 'mut' }, `${KIND[r.kind] ?? r.kind}: ${RESOLUTION[r.resolution!] ?? r.resolution ?? ''}`),
+      h('div', { class: 'alist' }, R.recent.map((r) => h('div', { class: 'arow' }, h('span', null, r.key.replace(/^[a-z]+:/, '')), h('span', { class: 'mut' }, `${KIND[r.kind] ?? r.kind}: ${RESOLUTION[r.resolution ?? ''] ?? r.resolution ?? ''}`),
         r.note ? h('span', { class: 'mut' }, r.note) : null,
         r.previous ? h('span', { class: 'm' }, `before: ${previousText(r.previous)}`) : null,
         h('span', { class: 'm' }, day(r.resolved_at)))))) : null);

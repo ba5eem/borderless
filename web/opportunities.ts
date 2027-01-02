@@ -20,12 +20,13 @@ import { unsuited } from './seeker.ts';
 import { keepFocus, putChildren } from './keepfocus.ts';
 import { createLast } from './last.ts';
 import { loadBriefs, briefOf, onBriefs } from './links.ts';
+import { itemAt } from './sure.ts';
 import { whereTally, whereControl, whereNote } from './where.ts';
 import { fold, titleMatcher } from './query.ts';
 import type { Kid } from './dom.ts';
 import type { Reach } from './where.ts';
 import type { Tracker } from './tracker.ts';
-import type { AiLabel, Company, Day, Job, Mine, OpenList, OpenRole, OpenRoles, PlacedJob, Profile, WorldwideLabel } from './types.ts';
+import type { AiLabel, Company, Day, Job, Mine, OpenList, OpenRole, OpenRoles, Profile, WorldwideLabel } from './types.ts';
 
 export { titleMatcher };
 
@@ -88,8 +89,8 @@ export function searchRoles<C extends Named>({ roles, companies, allowed = null,
     const nameHit = r.companies.some((id) => named.has(id));
     const titleHit = byTitle ? byTitle(r.title) : !q.trim();
     if (!(titleHit || nameHit) || !keep(r)) continue;
-    if (!groups.has(key)) groups.set(key, { key, companies: [...r.companies].sort(), roles: [], byName: false, byTitle: 0 });
-    const g = groups.get(key)!;
+    let g = groups.get(key);
+    if (!g) groups.set(key, g = { key, companies: [...r.companies].sort(), roles: [], byName: false, byTitle: 0 });
     g.roles.push(r);
     if (nameHit) g.byName = true;
     if (titleHit && byTitle) g.byTitle++;
@@ -111,7 +112,7 @@ export function searchRoles<C extends Named>({ roles, companies, allowed = null,
 }
 
 /** The role-type keys of a title. */
-export const catsOf = (r: Pick<ListedRole, 'title' | '_ck'>) => (r._ck ??= categoriesOf(r.title).map((i) => CATEGORIES[i].key));
+export const catsOf = (r: Pick<ListedRole, 'title' | '_ck'>) => (r._ck ??= categoriesOf(r.title).map((i) => itemAt(CATEGORIES, i).key));
 
 // ---------- view ----------
 /** A role another job board gave you (newjobs.ts). */
@@ -168,7 +169,7 @@ const TYPING_MS = 150;
  *        openPosting(id), companyName(id), onTracked() }
  */
 export function createOpportunities<P extends OutsideRole = OutsideRole>(ctx: OpportunitiesContext<P>) {
-  const O = { q: '', src: 'all', remoteOnly: true, newOnly: false, hideApplied: false, showHidden: false, showOff: false, lim: 25, open: new Set(), filters: false } as unknown as ViewState;
+  const O: ViewState = { q: '', src: 'all', remoteOnly: true, newOnly: false, hideApplied: false, showHidden: false, showOff: false, lim: 25, open: new Set(), roles: [], allOut: false, filters: false };
   const input = h('input', { type: 'search', class: 'search opp-q', 'aria-label': 'Search role titles or employers', placeholder: 'Search role titles or employers, e.g. Backend Engineer or Customer Support',
     oninput: (e: Event & { target: HTMLInputElement }) => { O.q = e.target.value; O.lim = 25; O.open.clear(); clearTimeout(typed); typed = setTimeout(() => { if (root.isConnected) paint(); }, TYPING_MS); } });
   const getAge = () => ctx.getAge?.() ?? 'all';
@@ -223,9 +224,9 @@ export function createOpportunities<P extends OutsideRole = OutsideRole>(ctx: Op
   function roleRow(r: ListedRole, cos: Map<string, Company>) {
     const profile = ctx.ai.profile;
     const job = jobOf(r);
-    const ap = ctx.tracker.isApplied(job);
-    if (r.kind === 'page') {
-      const c = cos.get(r.companies[0]);
+    const ap = ctx.tracker.isApplied(job), [employer] = r.companies, { id } = r;
+    if (r.kind === 'page' || id === null) {
+      const c = cos.get(employer ?? '');
       return h('div', { class: 'match opp page' + (ap ? ' ap' : ''), 'data-job': `${r.title} ${r.url ?? ''}` },
         h('span', { class: 'elig-k e-na txt', title: 'Listed on the careers page: titles only, so where it can be done from is not known' }, '?'),
         h('div', { class: 'mb' },
@@ -233,27 +234,27 @@ export function createOpportunities<P extends OutsideRole = OutsideRole>(ctx: Op
           h('div', { class: 'meta mut' }, 'Where it can be done from is not stated here: open the posting to check.', c?.coverage && c.coverage.state !== 'ok' ? h('span', { class: 'warnt' }, ' ', coverageText(c.coverage)) : null)),
         h('div', { class: 'ma' }, jobActions(job, { tracker: ctx.tracker, onChange: ctx.onTracked })));
     }
-    const label = ctx.ai.labelOf(r.id!);
+    const label = ctx.ai.labelOf(id);
     const why = whereReason(label, profile, r);
     const fr = freshClass(r), posted = postedLabel({ posted: r.posted, postedApprox: r.postedApprox });
-    const b = briefOf(r.id!);
-    const hid = !!ctx.mine.hidden[r.id!];
+    const b = briefOf(id);
+    const hid = !!ctx.mine.hidden[id];
     return h('div', { class: `match opp ${fr.cls}` + (ap ? ' ap' : '') + (hid ? ' hid' : ''), 'data-job': String(r.id) },
       h('span', { class: `elig-k e-${why.e ?? 'na'}` + (why.src === 'text' ? ' txt' : ''), title: `${why.text}\n${why.evidence}\n${why.srcText}` }, why.e === 'yes' ? '✓' : why.e === 'no' ? '✕' : '?'),
       h('div', { class: 'mb' },
         h('div', { class: 'mt', 'data-job-title': r.title, title: fr.tip },
-          h('a', { href: `/api/postings/${r.id}`, class: 'jl fresh-t', title: 'Read the whole posting here', onclick: (ev: MouseEvent) => { ev.preventDefault(); ctx.tracker.open(job, 'read'); ctx.openPosting(r.id!); } }, r.title),
+          h('a', { href: `/api/postings/${r.id}`, class: 'jl fresh-t', title: 'Read the whole posting here', onclick: (ev: MouseEvent) => { ev.preventDefault(); ctx.tracker.open(job, 'read'); ctx.openPosting(id); } }, r.title),
           ' ', h('span', { class: 'src-k', title: `Read every hour from the employer’s job board${r.platform ? ` (${PLATFORM[r.platform] ?? r.platform})` : ''}` }, `Job board${r.platform ? ' · ' + (PLATFORM[r.platform] ?? r.platform) : ''}`)),
-        h('div', { class: 'meta mut' }, r.location || 'Location not given', h('span', { class: 'm', title: fr.tip }, ` · ${posted.source ? `posted ${posted.text}` : `seen ${fmtDay(r.firstSeen)}`} · ${ageText(fr.age)}`), ' ', appliedBefore(ctx.tracker, r.companies[0], { exceptKey: String(r.id) })),
+        h('div', { class: 'meta mut' }, r.location || 'Location not given', h('span', { class: 'm', title: fr.tip }, ` · ${posted.source ? `posted ${posted.text}` : `seen ${fmtDay(r.firstSeen)}`} · ${ageText(fr.age)}`), ' ', appliedBefore(ctx.tracker, employer, { exceptKey: String(r.id) })),
         h('div', { class: 'why' }, h('span', null, why.text), ' ', h('span', { class: 'mut ev' }, why.evidence), ' ', h('span', { class: 'mut by' + (why.src === 'text' ? ' txt' : '') }, `· ${why.srcText}`)),
         b ? factChips(b.facts, { profile }) : null),
       h('div', { class: 'ma' },
         jobActions(job, { tracker: ctx.tracker, openPosting: ctx.openPosting, onChange: ctx.onTracked }),
-        h('button', { class: 'jb jx', 'data-act': 'hide', type: 'button', 'aria-pressed': String(hid), title: hid ? 'Show again' : 'Hide this role (this browser only)', onclick: () => { if (hid) delete ctx.mine.hidden[r.id!]; else ctx.mine.hidden[r.id!] = true; ctx.save(); paint(); } }, hid ? 'Unhide' : 'Hide')));
+        h('button', { class: 'jb jx', 'data-act': 'hide', type: 'button', 'aria-pressed': String(hid), title: hid ? 'Show again' : 'Hide this role (this browser only)', onclick: () => { if (hid) delete ctx.mine.hidden[id]; else ctx.mine.hidden[id] = true; ctx.save(); paint(); } }, hid ? 'Unhide' : 'Hide')));
   }
 
   function groupBlock(g: RoleGroup, cos: Map<string, Company>) {
-    const first = cos.get(g.companies[0]);
+    const [lead = ''] = g.companies, first = cos.get(lead);
     const all = O.open.has(g.key), shown = shownOf(g);
     const cat = ctx.getCat();
     return h('section', { class: 'opp-g', 'data-scope': g.key },
@@ -262,7 +263,7 @@ export function createOpportunities<P extends OutsideRole = OutsideRole>(ctx: Op
         g.companies.length > 1 ? h('span', { class: 'mut', title: 'These companies share one job board; each role is counted once' }, ' · shared board') : null,
         h('span', { class: 'mut m cnt', title: 'Roles that match, of the roles this employer lists now' }, ` ${num(g.roles.length)} matching · ${num(g.total)} open`),
         first?.coverage && first.coverage.state !== 'ok' ? h('span', { class: 'warnt', title: coverageText(first.coverage) }, ` · ${first.coverage.state}`) : null,
-        ctx.mine.watch[g.companies[0]] ? h('span', { class: 'star', title: 'On your watchlist' }, ' ★') : null),
+        ctx.mine.watch[lead] ? h('span', { class: 'star', title: 'On your watchlist' }, ' ★') : null),
       shown.map((r) => roleRow(r, cos)),
       g.roles.length > PER ? h('button', { class: 'lk sm opp-more', 'data-act': 'all', type: 'button', onclick: () => { if (all) O.open.delete(g.key); else O.open.add(g.key); paint(); } }, all ? 'Show fewer' : `Show all ${num(g.roles.length)}`) : null);
   }
@@ -285,8 +286,9 @@ export function createOpportunities<P extends OutsideRole = OutsideRole>(ctx: Op
   /** Roles about the same thing under another name (#299), when "Closest to you" is on. */
   function similar(keep: (r: ListedRole) => boolean): ListedRole[] {
     const byTitle = titleMatcher(O.q);
-    if (!byTitle || O.src === 'page') return [];
-    const near = ctx.closeness?.like(O.q, ctx.ai.data.open!, () => { if (root.isConnected) paint(); });
+    const { open } = ctx.ai.data;
+    if (!byTitle || !open || O.src === 'page') return [];
+    const near = ctx.closeness?.like(O.q, open, () => { if (root.isConnected) paint(); });
     if (!near) return [];
     const at = new Map(O.roles.filter((r) => r.id !== null).map((r): [number | null, ListedRole] => [r.id, r])), okCo = new Set(ctx.allowed().map((c) => c.id));
     return near.filter(([, n]) => n > 0.45).map(([id]) => at.get(id)).filter((r) => r && !byTitle(r.title) && r.companies.some((id) => okCo.has(id)) && keep(r)).slice(0, 10) as ListedRole[];
@@ -294,7 +296,7 @@ export function createOpportunities<P extends OutsideRole = OutsideRole>(ctx: Op
   function similarBlock(list: ListedRole[]) {
     const cos = coById();
     return h('section', { class: 'opp-g opp-near', 'data-scope': 'near' }, h('div', { class: 'opp-gh' }, h('strong', null, 'Similar titles'), h('span', { class: 'mut' }, ' · close in meaning, in other words')),
-      list.map((r) => [h('div', { class: 'opp-nc' }, h('button', { class: 'co', type: 'button', onclick: () => ctx.openCompany(r.companies[0], ctx.getCat()) }, nameOf(r.companies))), roleRow(r, cos)]));
+      list.map((r) => [h('div', { class: 'opp-nc' }, h('button', { class: 'co', type: 'button', onclick: () => { const [id] = r.companies; if (id) ctx.openCompany(id, ctx.getCat()); } }, nameOf(r.companies))), roleRow(r, cos)]));
   }
 
   function emptyEmployer(c: Company) {
@@ -315,7 +317,7 @@ export function createOpportunities<P extends OutsideRole = OutsideRole>(ctx: Op
   const signOf = (jobs: Job[], companies: string[]) => JSON.stringify([jobs.map((j) => ctx.tracker.get(j)),
     companies.map((id) => [ctx.tracker.forCompany(id).map((r) => [r.key, r.appliedAt, r.events]), ctx.tracker.data.limits[id]])]);
   function part(make: Part['make'], roles: ListedRole[], jobs: () => Job[] = () => roles.map(jobOf)): HTMLElement | null {
-    const el = make(), companies = [...new Set(roles.map((r) => r.companies[0]))];
+    const el = make(), companies = [...new Set(roles.flatMap((r) => r.companies.slice(0, 1)))];
     if (el) { const sign = () => signOf(jobs(), companies); drawn.push({ el, make, roles, sign, was: sign() }); }
     return el;
   }
@@ -363,7 +365,7 @@ export function createOpportunities<P extends OutsideRole = OutsideRole>(ctx: Op
     const res = searchRoles({ roles: O.roles, companies: ctx.companies(), allowed: ctx.allowed(), q: O.q, keep: keepFn(seen, where) });
     const groups = res.groups.slice(0, O.lim);
     // A search box, one Filters button and the count; the filters themselves fold away (#220).
-    const active = ((cat !== 'all') as unknown as number) + ((getAge() !== 'all') as unknown as number) + ((O.src !== 'all') as unknown as number) + (O.newOnly as unknown as number) + (O.hideApplied as unknown as number);
+    const active = [cat !== 'all', getAge() !== 'all', O.src !== 'all', O.newOnly, O.hideApplied].filter(Boolean).length;
     const reset = () => { O.src = 'all'; O.newOnly = false; O.hideApplied = false; O.lim = 25; if (cat !== 'all') ctx.setCat('all'); if (getAge() !== 'all') ctx.setAge?.('all'); paint(); };
     filtersBtn.hidden = false;
     filtersBtn.classList.toggle('on', O.filters || active > 0);
@@ -372,7 +374,7 @@ export function createOpportunities<P extends OutsideRole = OutsideRole>(ctx: Op
     putChildren(head, [
       searchRow,
       // Always in view: what the list is limited to matters more than any other filter.
-      h('div', { class: 'opp-row opp-where' }, whereControl(ctx.ai.profile, setWhere, where.hidden), ctx.setAge ? ageSelect(getAge(), (v) => { O.lim = 25; ctx.setAge!(v); paint(); }) : null),
+      h('div', { class: 'opp-row opp-where' }, whereControl(ctx.ai.profile, setWhere, where.hidden), ctx.setAge ? ageSelect(getAge(), (v) => { O.lim = 25; ctx.setAge?.(v); paint(); }) : null),
       O.filters ? h('div', { class: 'opp-row opp-filters' },
         catSel(),
         seg('src', [['all', 'All listings'], ['board', 'Job boards', 'Read every hour from the employer’s job board'], ['page', 'Careers pages', 'Titles listed on a careers page, with no description']], 'Where the listing comes from'),
@@ -383,7 +385,7 @@ export function createOpportunities<P extends OutsideRole = OutsideRole>(ctx: Op
           h('span', { class: 'mut', title: 'Open roles at the companies your filters show: job boards read every hour, and titles listed on careers pages' }, ` · of ${num(res.total)} open`)), h('button', { class: 'lk opp-choose', type: 'button', title: 'One role to start with, and why. Worked out in this browser, no AI.', onclick: () => ctx.choose() }, 'Help me choose'))].filter(Boolean) as HTMLElement[]);
     drawn = [];
     // Links and facts for the board roles on screen, a batch or two (links.ts).
-    const ids = groups.flatMap((g) => shownOf(g)).filter((r) => r.id !== null && !briefOf(r.id)).map((r) => r.id!);
+    const ids = groups.flatMap((g) => shownOf(g)).flatMap((r) => (r.id === null || briefOf(r.id) ? [] : [r.id]));
     if (ids.length) loadBriefs(ids).catch(() => {});
     const outside = ctx.outside?.() ?? [], near = similar(keepFn({ hidden: 0, off: 0 }, whereTally(ctx.ai.profile)));
     const notes = [

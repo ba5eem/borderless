@@ -13,16 +13,17 @@ export const OPUS = 'claude-opus-5-5';
 
 // Dollars per million tokens. Haiku's rates hold for prompts up to 100K tokens, far above
 // what these requests send. Cache rates are the published multiples of the input rate.
-const PRICE: Record<string, Price> = {
+const PRICE = {
   [HAIKU]: { in: 0.10, out: 0.50, write: 0.125, read: 0.01 },
   [SONNET]: { in: 2.00, out: 10.00, write: 2.50, read: 0.10 },
   'claude-sonnet-5': { in: 2.00, out: 10.00, write: 2.50, read: 0.20 },
   [OPUS]: { in: 4.00, out: 20.00, write: 5.00, read: 0.20 },
-};
+} satisfies Record<string, Price>;
 
 /** The price of a Claude model, or null if Borderless has none for it. */
 export function claudePrice(model: string): Price | null {
-  if (PRICE[model]) return PRICE[model];
+  const own = (PRICE as Record<string, Price>)[model];
+  if (own) return own;
   const m = String(model).toLowerCase();
   if (m.startsWith('claude-haiku')) return PRICE[HAIKU];
   if (m.startsWith('claude-opus-5-5')) return PRICE[OPUS];

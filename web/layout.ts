@@ -76,13 +76,13 @@ export function cleanLayout(x: { [K in keyof LayoutPrefs]?: any } | null | undef
 }
 
 export function createLayout({ onChange, onShowTop = () => {} }: LayoutOptions) {
-  let L = DEFAULT(), views: Record<string, LayoutPrefs> = {}, saveTimer: ReturnType<typeof setTimeout> | undefined | null = null;
+  let L = DEFAULT(), views: Record<string, LayoutPrefs> = {}, saveTimer: ReturnType<typeof setTimeout> | undefined;
   const cleanViews = (x: unknown): typeof views => (x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).map(([k, v]) => [k, cleanLayout(v)])) : {});
   const redraw = () => { onChange(); if (dialog.open) renderDialog(); renderEditBar(); };
   // Not written before the saved one is read, and what another tab changed stays (#535). An order is one thing: two cannot be mixed.
   const keeper = createKeeper('layout', { take: (saved) => { L = cleanLayout(merge3(DEFAULT(), L, saved, 2)); }, value: () => L, sync: { depth: 2, adopt: (now) => { L = cleanLayout(now); apply(); redraw(); } } });
   const viewKeeper = createKeeper('layoutViews', { take: (saved) => { views = { ...cleanViews(saved), ...views }; }, value: () => views, sync: { depth: 1, adopt: (now) => { views = cleanViews(now); redraw(); } } });
-  const persist = () => { clearTimeout(saveTimer!); saveTimer = setTimeout(keeper.save, 250); };
+  const persist = () => { clearTimeout(saveTimer); saveTimer = setTimeout(keeper.save, 250); };
   /** The panel's width as this window shows it. Dragging starts from it, so the handle moves at once. */
   const shownW = () => Math.min(L.asideW, panelMax(innerWidth));
   const setW = (w: number) => change({ asideW: Math.min(w, panelMax(innerWidth)) }, { quiet: true });
@@ -117,7 +117,7 @@ export function createLayout({ onChange, onShowTop = () => {} }: LayoutOptions) 
 
   /** The visible sections of a group, in your order: [id, element] pairs. */
   function arrange<T>(group: Group, els: Record<string, T | null>): [id: string, el: T][] {
-    return L.order[group].filter((id) => !L.hidden[id] && els[id]).map((id) => [id, els[id]!]);
+    return L.order[group].flatMap((id): [string, T][] => { const el = els[id]; return el && !L.hidden[id] ? [[id, el]] : []; });
   }
   const visible = (id: string) => !L.hidden[id];
 
@@ -148,9 +148,10 @@ export function createLayout({ onChange, onShowTop = () => {} }: LayoutOptions) 
   function move(group: Group, id: string, by: number, { skipHidden = false } = {}) {
     const o = [...L.order[group]], i = o.indexOf(id);
     let j = i + by;
-    while (skipHidden && j >= 0 && j < o.length && L.hidden[o[j]]) j += by;
-    if (j < 0 || j >= o.length) return;
-    [o[i], o[j]] = [o[j], o[i]];
+    while (skipHidden && L.hidden[o[j] ?? '']) j += by;
+    const other = o[j];
+    if (i < 0 || other === undefined) return;
+    [o[i], o[j]] = [other, id];
     change({ order: { ...L.order, [group]: o } });
     requestAnimationFrame(() => dialog.querySelector<HTMLElement>(`[data-id="${id}"] .${by < 0 ? 'up' : 'dn'}`)?.focus());
   }
@@ -196,7 +197,7 @@ export function createLayout({ onChange, onShowTop = () => {} }: LayoutOptions) 
       h('fieldset', null, h('legend', null, 'Saved views'),
         viewList.length ? h('ul', { class: 'views' }, viewList.map((name) => h('li', null,
           h('span', null, name),
-          h('button', { class: 'jb', type: 'button', onclick: () => change(structuredClone(views[name]), { show: true }) }, 'Use'),
+          h('button', { class: 'jb', type: 'button', onclick: () => useView(name, true) }, 'Use'),
           h('button', { class: 'jb', type: 'button', 'aria-label': `Delete view ${name}`, onclick: () => { delete views[name]; void viewKeeper.save(); renderDialog(); } }, 'Delete')))) : h('p', { class: 'mut note' }, 'No saved views yet.'),
         h('form', { class: 'vsave', onsubmit: (e: SubmitEvent) => {
           e.preventDefault();
@@ -230,7 +231,7 @@ export function createLayout({ onChange, onShowTop = () => {} }: LayoutOptions) 
   }
   function renderEditBar() {
     if (!editing) return;
-    const hidden = (Object.entries(GROUPS) as [Group, typeof GROUPS[Group]][]).flatMap(([g, def]) => L.order[g].filter((id) => L.hidden[id]).map((id): [Group, string, string] => [g, id, def.items[id]]));
+    const hidden = (Object.entries(GROUPS) as [Group, typeof GROUPS[Group]][]).flatMap(([g, def]) => L.order[g].flatMap((id): [Group, string, string][] => { const label = def.items[id]; return label && L.hidden[id] ? [[g, id, label]] : []; }));
     const viewList = Object.keys(views).sort((a, b) => a.localeCompare(b));
     const name = h('input', { type: 'text', class: 'inp sm', placeholder: 'View name', 'aria-label': 'View name', maxlength: '40' });
     editBar.replaceChildren(...[
@@ -238,7 +239,7 @@ export function createLayout({ onChange, onShowTop = () => {} }: LayoutOptions) 
       h('span', { class: 'mut' }, 'Drag a section by its bar · × closes it · drag the line under the charts to resize'),
       hidden.length ? h('select', { class: 'se sm', 'aria-label': 'Add a section back', onchange: (e: Event & { target: HTMLInputElement }) => { const id = e.target.value; if (id) change({ hidden: { ...L.hidden, [id]: false } }); renderEditBar(); } },
         h('option', { value: '' }, `+ Add (${hidden.length})`), hidden.map(([g, id, label]) => h('option', { value: id }, `${GROUPS[g].label}: ${label}`))) : null,
-      viewList.length ? h('select', { class: 'se sm', 'aria-label': 'Use a saved view', onchange: (e: Event & { target: HTMLInputElement }) => { if (e.target.value) change(structuredClone(views[e.target.value]), { show: true }); renderEditBar(); } },
+      viewList.length ? h('select', { class: 'se sm', 'aria-label': 'Use a saved view', onchange: (e: Event & { target: HTMLInputElement }) => { if (e.target.value) useView(e.target.value, true); renderEditBar(); } },
         h('option', { value: '' }, 'Saved views…'), viewList.map((v) => h('option', { value: v }, v))) : null,
       h('form', { class: 'vsave', onsubmit: (e: SubmitEvent) => {
         e.preventDefault();
@@ -257,8 +258,8 @@ export function createLayout({ onChange, onShowTop = () => {} }: LayoutOptions) 
     if (!editing || !container) return;
     const def = GROUPS[group];
     for (const sec of container.querySelectorAll<HTMLElement>(':scope > [data-sec]')) {
-      const id = sec.dataset.sec!;
-      if (!def.items[id]) continue;
+      const id = sec.dataset.sec;
+      if (!id || !def.items[id]) continue;
       sec.classList.add('editable');
       sec.prepend(h('div', { class: 'edh', draggable: 'true', title: 'Drag to move',
         ondragstart: (e: Drag) => { pageDrag = { group, id }; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', id); sec.classList.add('dragging'); },
@@ -271,9 +272,10 @@ export function createLayout({ onChange, onShowTop = () => {} }: LayoutOptions) 
       sec.addEventListener('dragleave', () => sec.classList.remove('over'));
       sec.addEventListener('drop', (e) => {
         e.preventDefault(); sec.classList.remove('over');
-        if (pageDrag?.group !== group || pageDrag.id === id) return;
-        const o = L.order[group].filter((x) => x !== pageDrag!.id);
-        o.splice(o.indexOf(id), 0, pageDrag.id);
+        const moved = pageDrag?.id;
+        if (moved === undefined || pageDrag?.group !== group || moved === id) return;
+        const o = L.order[group].filter((x) => x !== moved);
+        o.splice(o.indexOf(id), 0, moved);
         pageDrag = null;
         change({ order: { ...L.order, [group]: o } });
       });
@@ -292,7 +294,11 @@ export function createLayout({ onChange, onShowTop = () => {} }: LayoutOptions) 
   const button: HTMLButtonElement = h('button', { class: 'sg sm layout-btn', type: 'button', title: 'Edit the layout on the page: drag sections, close them, add them back, resize, save views', onclick: () => setEditing(!editing) }, '▦ Layout');
   // For saved searches (searches.ts, #151): a search may name a view; using it changes the layout only.
   const viewNames = () => Object.keys(views).sort((a, b) => a.localeCompare(b));
-  const useView = (name: string) => { if (!Object.hasOwn(views, name)) return false; change(structuredClone(views[name])); return true; };
+  const useView = (name: string, show = false) => {
+    const view = Object.hasOwn(views, name) ? views[name] : undefined;
+    if (view) change(structuredClone(view), { show });
+    return !!view;
+  };
   /** True if the layout shows any top chart: with none, the Charts button has nothing to fold. */
   const hasTop = () => topShown().length > 0;
   return { load, apply, arrange, visible, hasTop, splitter, dialog, button, open, decorate, editBar, viewNames, useView, get editing() { return editing; }, get: () => L };
