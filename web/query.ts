@@ -144,7 +144,7 @@ export const ROLE_ARGS: ArgSchema = {
     title: { type: 'string', maxLength: 100, description: 'Words in the job title. Each must start a word of the title.' },
     company_id: { type: 'string', maxLength: 120, pattern: '^[a-z0-9][a-z0-9._-]*$', description: 'Only this company, by its id.' },
     categories: { type: 'array', items: { type: 'string', enum: CATS }, maxItems: 10, description: `Any of these. ${CAT_HELP}` },
-    scope: { type: 'string', enum: [...SCOPES, 'any'], description: 'Where it can be done from. worldwide (default): any country. us: the United States. regional: other named places. unstated: the posting does not say. office: on site or hybrid. any: all.' },
+    scope: { type: 'string', enum: [...SCOPES, 'any'], description: 'Where it can be done from. worldwide (default): any country. us: the United States. regional: other named places. unstated: the posting does not say. office: on site or hybrid, which Borderless does not list. any: all.' },
     platform: { type: 'string', enum: PLATFORMS, description: 'The job system the posting is on.' },
     posted_within_days: { type: 'integer', minimum: 1, maximum: 365, description: 'First seen by Borderless in this many days.' },
     limit: limitProp,

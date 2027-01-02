@@ -491,9 +491,9 @@ interface ListedRow {
 }
 export type ListedPosting = Omit<ListedRow, 'id'> & { id: number };
 
-/** Postings, newest first, without descriptions. Cursor paging by id. */
+/** Remote postings, newest first, without descriptions. Cursor paging by id. */
 export async function listPostings(db: Queryable, { company, since, state = 'open', limit = 200, before }: PostingQuery = {}): Promise<{ postings: ListedPosting[]; next: number | null }> {
-  const where = ['b.active'], args: unknown[] = [];
+  const where = ['b.active', NOT_OFFICE], args: unknown[] = [];
   const arg = (v: unknown) => { args.push(v); return '$' + args.length; };
   if (company) where.push(`p.board_id IN (SELECT board_id FROM board_companies WHERE company_id = ${arg(company)})`);
   // Opened, changed or reopened on or after `since`: what a browser syncing since then needs to (re)check.
@@ -627,7 +627,7 @@ export const pulseCache = (watch = dataWatch(0)): PayloadCache => perScan(async 
 const postedMark = (p: DatedPosting): string | null => { const d = postedOn(p); return d.day && d.source !== 'first_seen' ? (d.approx ? '~' : '') + d.day : null; };
 
 /**
- * Every open posting in a compact form, for the browser's free code filters (milestone 5) and
+ * Every open remote posting in a compact form, for the browser's free code filters (milestone 5) and
  * the Opportunities search (issue #150). Rows: [id, boardId, title, location, workplace,
  * firstSeen, contentHash, the place it is limited to, what it asks (web/asks.ts), the day it was posted]; `boards` maps a board id to the companies that use it, `platforms` a
  * board id to its job system, and `pages` a company to the roles read off its careers page
@@ -637,7 +637,7 @@ async function loadOpen(db: Queryable): Promise<OpenList> {
   const { rows } = await db.query<FactRow & DatedPosting & { board_id: number; hash: string; baseline: boolean; skill_keys: string[] | null; skill_text?: string | null }>(
     `SELECT p.id, p.board_id, p.title, p.location, p.workplace, p.first_seen::text, left(p.content_hash, 16) AS hash, p.baseline, p.posted_at::date::text AS posted_on,
             p.raw->>'postedOn' AS posted_text, p.raw->>'postedReadOn' AS posted_read, ${FACT_COLS}, ${SKILL_KEY_COLS}
-       FROM postings p JOIN boards b ON b.id = p.board_id WHERE b.active AND p.closed_on IS NULL ORDER BY p.id`,
+       FROM postings p JOIN boards b ON b.id = p.board_id WHERE b.active AND p.closed_on IS NULL AND ${NOT_OFFICE} ORDER BY p.id`,
   );
   // The place a role's text limits remote work to (facts.ts), so the Where filter can hide
   // "France only" roles before their details are loaded.

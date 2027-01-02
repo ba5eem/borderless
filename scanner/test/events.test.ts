@@ -9,7 +9,7 @@ import pg from 'pg';
 import { connect, migrate, tx } from '../src/db.ts';
 import { syncCatalog } from '../src/sync.ts';
 import { applyBoardScan, recordBoardError } from '../src/scan.ts';
-import { pulseCache, companyDetail, newPostings } from '../src/api.ts';
+import { pulseCache, companyDetail, listPostings, newPostings, openCache } from '../src/api.ts';
 import type { BoardPosting, Pool } from '../src/types.ts';
 
 const url = process.env.DATABASE_URL;
@@ -106,6 +106,17 @@ test('a role the employer posted long ago is not a new job, however late it turn
   // Still an open role at its company.
   assert.ok((await companyDetail(db, 'acme'))!.open.some((j) => j.title === 'Engineer old'));
   await scan('2026-12-19', [job('a'), job('b'), job('c')]);
+});
+
+test('an office or hybrid role is on no list: not among the open roles, nor in the list of postings (#523)', { skip }, async () => {
+  const rest = ['a', 'b', 'c'].map(job);
+  await scan('2026-12-19', [...rest, { ...job('hybrid'), workplace: 'hybrid' }, { ...job('onsite'), workplace: 'onsite' }, { ...job('place'), workplace: null, location: 'Berlin (In-Office)' }, { ...job('silent'), workplace: null, location: null }]);
+  const want = ['Engineer a', 'Engineer b', 'Engineer c', 'Engineer silent'];
+  const open = JSON.parse((await openCache()(db)).body);
+  assert.deepEqual(open.rows.map((r: unknown[]) => r[2]).sort(), want, 'one that says nothing stays');
+  assert.deepEqual((await listPostings(db, { company: 'acme' })).postings.map((p) => p.title).sort(), want);
+  await scan('2026-12-19', rest);
+  assert.ok((await listPostings(db, { company: 'acme', state: 'all' })).postings.every((p) => !/hybrid|onsite|place/.test(p.title)), 'closed ones neither');
 });
 
 test('new jobs page a stable snapshot; an arrival while paging shows once, in the next batch', { skip }, async () => {
