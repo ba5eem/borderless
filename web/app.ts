@@ -14,7 +14,7 @@ import { h, safeUrl, ext, host, fmtDay } from './dom.ts';
 import { VERSION, RELEASED } from './version.js';
 import { watchBuild } from './build.ts';
 import { currentId, mergeMine } from './merged.ts';
-import { fetchPulse, keptPulse, markDrawn } from './pulse.ts';
+import { fetchPulse, keptPulse, markDrawn, trimOldest } from './pulse.ts';
 import { usLine, ABROAD_LABEL, ABROAD_TIP } from './uscitizen.ts';
 import * as store from './store.ts';
 import { createKeeper } from './keeper.ts';
@@ -200,6 +200,9 @@ function companyOf(id: string | null | undefined): Company | null {
 const companyName = (id: string) => companyOf(id)?.name ?? id;
 const details = new Map<string, CompanyDetail | null>(); // null while it loads
 let pulseGen = 0; // goes up with each new Pulse: what was asked for before it is not put back (#536)
+const DETAILS = 50; // how many companies' roles stay in memory (#555); some have more than a thousand
+/** Lets go of the companies opened longest ago, but of none a view is showing: it would ask for them again at once. */
+const trimDetails = (newest: string) => trimOldest(details, DETAILS, (id, d) => !d || id === newest || id === S.sel || id === mobile?.company() || !!mine.watch[id] || !!intel?.compare.has(id));
 const detailFailed = new Set<string>(); // ids whose detail fetch failed: shown with Retry, not refetched on every render (#102)
 const FILTERS: Filters = { q: '', fStatus: 'all', fCat: 'all', fTech: 'all', fSize: 'all', fRemote: 'all', fAts: 'all', fWatch: false, fHiring: true, fListed: false, fAbroad: false, fStartup: false, fDiff: 'all', fDegree: 'all', fYears: 'all', fLetter: 'all', fTest: 'all', fTime: 'all', fMatch: 'all', fPlace: 'all', fAge: 'all', fDirect: false, sort: 'open' };
 const S: AppState = { ...FILTERS, view: 'matrix', sel: null, lim: 60, dem: 'shown', hideApplied: false, showClosed: false, roleCat: 'all', roleAge: null, showReported: false };
@@ -823,6 +826,8 @@ const whenIdle = () => new Promise<void>((ok) => ((window as Partial<Window>).re
 /** The owner may have just corrected it: not the copy the browser kept, perhaps from before signing in (#485). */
 const keptOrNot = (): RequestInit => (owner?.signedIn ? { cache: 'no-cache' } : {});
 async function loadDetail(id: string, { retry = false, idle = false } = {}): Promise<void> {
+  const had = details.get(id);
+  if (had) { details.delete(id); details.set(id, had); } // opened again: the last to go
   if (details.has(id) || (detailFailed.has(id) && !retry)) return;
   detailFailed.delete(id);
   details.set(id, null);
@@ -837,6 +842,7 @@ async function loadDetail(id: string, { retry = false, idle = false } = {}): Pro
     const d: CompanyDetail = await r.json();
     if (gen !== pulseGen) return overtaken();
     details.set(id, d);
+    trimDetails(id);
   } catch {
     if (gen !== pulseGen) return overtaken();
     details.delete(id);

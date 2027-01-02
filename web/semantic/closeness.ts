@@ -4,7 +4,7 @@
 
 import * as store from '../store.ts';
 import type { Profile } from '../types.ts';
-import type { PersonRank, RankQuestion, RankReply, RolePair, WhyLine, WordsRank } from './worker.ts';
+import type { PersonRank, Question, RankMessage, RankReply, RolePair, WhyLine, WordsRank } from './worker.ts';
 
 export interface ClosenessContext {
   profile(): Pick<Profile, 'about' | 'stack' | 'categories'>;
@@ -19,6 +19,7 @@ export type Order = Map<number, Place>;
 type Roles = { id: number; title: string }[];
 type Asked = { roles: Roles; who: string; p?: Promise<Order | null> };
 
+const LISTS = 3; // lists of roles the worker keeps: the one you search, the one that passes your filters, and the one before
 export const TOP = 200; // the most roles a full AI run looks at when this is on
 
 /** ctx: { profile(), resume() → Promise<string>, onChange() } */
@@ -26,15 +27,19 @@ export function createCloseness(ctx: ClosenessContext) {
   let on = false, error = '', worker: Worker | null = null, seq = 0, busy = 0;
   let now: { roles: Roles | null; who: string; map: Order | null } = { roles: null, who: '', map: null }, asked: Asked | null = null, found: { key: string | null; roles?: Roles; list: WordsRank | null } = { key: null, list: null };
   const waiting = new Map<number, { ok: (out: any) => void; bad: (err: Error) => void }>(); // each asks for its own kind of answer
-  const drop = (err: Error) => { for (const w of waiting.values()) w.bad(err); waiting.clear(); worker?.terminate(); worker = null; };
-  const ask = <T extends RankReply['out']>(msg: RankQuestion) => new Promise<T>((ok, bad) => {
+  const drop = (err: Error) => { for (const w of waiting.values()) w.bad(err); waiting.clear(); worker?.terminate(); worker = null; sent = []; };
+  let sent: { roles: Roles; list: number }[] = []; // what the worker has, the last used at the end
+  const ask = <T extends RankReply['out']>(msg: Question, roles: Roles) => new Promise<T>((ok, bad) => {
     if (!worker) {
       worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
       worker.onmessage = ({ data }: MessageEvent<RankReply>) => { const w = waiting.get(data.id); waiting.delete(data.id); if (data.error) w?.bad(new Error(data.error)); else w?.ok(data.out); };
       worker.onerror = () => drop(new Error('It could not start in this browser.'));
     }
     waiting.set(++seq, { ok, bad });
-    worker.postMessage({ id: seq, ...msg });
+    const had = sent.find((x) => x.roles === roles), it = had ?? { roles, list: seq };
+    sent = [...sent.filter((x) => x !== had), it];
+    const gone = sent.length > LISTS ? sent.shift()!.list : undefined;
+    worker.postMessage({ id: seq, list: it.list, ...(had ? {} : { roles: pairs(roles) }), gone, ...msg } satisfies RankMessage);
   });
   const pairs = (roles: Roles) => roles.map((r): RolePair => [r.id, r.title]);
   const ready = store.get('kv', 'closeness').then((x) => { on = !!x?.on; if (on) ctx.onChange(); }, () => {});
@@ -50,7 +55,7 @@ export function createCloseness(ctx: ClosenessContext) {
     mine.p = (async () => {
       busy++;
       try {
-        const out = await ask<PersonRank>({ person: { profile: { about, stack, categories }, resume }, roles: pairs(roles) });
+        const out = await ask<PersonRank>({ person: { profile: { about, stack, categories }, resume } }, roles);
         const map = out.length ? new Map(out.map(([id, words, line], i): [number, Place] => [id, { place: i + 1, words: words ?? [], line: line ?? null }])) : null;
         if (asked === mine) { now = { roles, who, map }; error = map ? '' : 'Say something about yourself in ⚙ Preferences, or add a résumé, so there is something to compare with.'; }
         return map;
@@ -58,9 +63,20 @@ export function createCloseness(ctx: ClosenessContext) {
     })();
     return mine.p;
   }
+  let next: { q: string; roles: Roles; mine: typeof found; then: () => unknown } | null = null, searching = false;
+  async function search() {
+    if (searching) return;
+    searching = true;
+    while (next) {
+      const { q, roles, mine, then } = next;
+      next = null;
+      await ask<WordsRank>({ q }, roles).then((list) => { mine.list = list; if (found === mine) then(); }, () => {});
+    }
+    searching = false;
+  }
   return {
     get on() { return on; }, get error() { return error; }, get busy() { return busy > 0; }, ready, rank,
-    async set(v: boolean) { on = v; error = ''; now = { roles: null, who: '', map: null }; asked = null; if (!v) drop(new Error('Turned off.')); await store.put('kv', 'closeness', { on }).catch(() => {}); ctx.onChange(); },
+    async set(v: boolean) { on = v; error = ''; now = { roles: null, who: '', map: null }; asked = null; if (!v) { next = null; drop(new Error('Turned off.')); } await store.put('kv', 'closeness', { on }).catch(() => {}); ctx.onChange(); },
     /** What is known right now, for drawing. Works out the rest and redraws when it is there. */
     order(roles: Roles | null | undefined): Order | null {
       if (!on || !roles) return null;
@@ -73,8 +89,9 @@ export function createCloseness(ctx: ClosenessContext) {
       if (!on || q.trim().length < 3) return null;
       if (found.key === q && found.roles === roles) return found.list;
       found = { key: q, roles, list: null };
-      const mine = found;
-      ask<WordsRank>({ q, roles: pairs(roles) }).then((list) => { mine.list = list; if (found === mine) then(); }, () => {});
+      // One at a time: what you typed while it was busy waits, and only the last of it is asked (#555).
+      next = { q, roles, mine: found, then };
+      void search();
       return null;
     },
   };

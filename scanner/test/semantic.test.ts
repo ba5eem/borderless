@@ -3,11 +3,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { split, near } from '../../web/semantic/embed.ts';
 import { fuse, piecesOf, termsOf, wordScore, rank, personVector } from '../../web/semantic/hybrid.ts';
-import { answer } from '../../web/semantic/worker.ts';
-import { TOP } from '../../web/semantic/closeness.ts';
+import { answer, remembered, rolesOf } from '../../web/semantic/worker.ts';
+import { TOP, createCloseness } from '../../web/semantic/closeness.ts';
 import { plan } from '../../web/run.ts';
 import { load, measure } from '../evals/semantic.ts';
-import type { PersonRank, RolePair } from '../../web/semantic/worker.ts';
+import type { PersonRank, RankMessage, RolePair } from '../../web/semantic/worker.ts';
 
 const m = load();
 test('words are cut as the model expects', () => {
@@ -69,4 +69,39 @@ test('the benchmark runs', () => {
   const r = measure([{ id: 1, title: 'Backend Engineer', day: '2026-01-01', text: 'Node.js, PostgreSQL, React and AWS. '.repeat(20) }, { id: 2, title: 'Chef', day: '2026-01-02', text: 'Cook for guests every day. '.repeat(20) }], m);
   assert.equal(r.roles, 2);
   assert.equal(r.seekers['backend, JavaScript'].orders.both.forHalf, 1);
+});
+
+test('the worker gets a list of roles once, and only the last thing you typed meanwhile is asked (#555)', async () => {
+  const was = globalThis.Worker, got: RankMessage[] = [];
+  let reply: (out: unknown) => void = () => {};
+  globalThis.Worker = class {
+    onmessage: ((e: { data: unknown }) => void) | null = null;
+    postMessage(x: RankMessage) { got.push(structuredClone(x)); reply = (out) => this.onmessage?.({ data: { id: x.id, out } }); }
+    terminate() {}
+  } as unknown as typeof Worker;
+  try {
+    const c = createCloseness({ profile: () => profile, resume: async () => '', onChange() {} });
+    await c.ready; await c.set(true);
+    const roles = [{ id: 1, title: 'Cook' }, { id: 2, title: 'Backend Engineer' }];
+    let told = 0;
+    const like = (q: string, list = roles) => c.like(q, list, () => { told++; });
+    for (const q of ['ser', 'serv', 'serve', 'server']) assert.equal(like(q), null);
+    const answered = async (out: unknown) => { reply(out); await new Promise((done) => setTimeout(done)); };
+    await answered([[1, 0.1]]);
+    assert.equal(told, 0); // an answer to what you no longer look for changes nothing
+    await answered([[2, 0.9]]);
+    assert.equal(told, 1);
+    assert.deepEqual(like('server'), [[2, 0.9]]);
+    assert.deepEqual(got.map((x) => [x.q, x.roles?.length]), [['ser', 2], ['server', undefined]]);
+    // Newer lists push the oldest out, here and in the worker.
+    for (let i = 0; i < 3; i++) { like('server', [...roles]); await answered([]); }
+    assert.equal(got.at(-1)!.gone, got[0].list);
+  } finally { globalThis.Worker = was; }
+});
+
+test('the worker forgets the titles of a list that is gone (#555)', () => {
+  answer(m, { q: 'cook', roles: rolesOf({ list: 1, roles: [[1, 'Only in the first list'], [2, 'In both lists']] }) });
+  answer(m, { q: 'cook', roles: rolesOf({ list: 2, roles: [[2, 'In both lists']] }) });
+  rolesOf({ list: 2, gone: 1 });
+  assert.equal(remembered(), 1);
 });
