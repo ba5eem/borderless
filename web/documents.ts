@@ -219,7 +219,7 @@ export function createDocuments({ tracker, getKey = () => '', addSpend = () => {
     // Set again to fit the pages you chose for it (#505). Letters no font here has leave it as it was set.
     const size = resume && D[id].pages ? await import('./resume-pdf.ts').then((p) => p.fitPages(resume, D[id].pages!)).catch(() => null) : null;
     const file = letter ? f.letterDocx(letter) : f.resumeDocx(resume!, size?.tight ?? D[id].tight), text = tidy(letter ? f.letterText(letter) : f.resumeText(resume!));
-    await write((all) => { if (all[id]) Object.assign(all[id], letter ? { letter } : { resume }, size, { text, size: file.length, score: null, edited: true, updatedAt: new Date().toISOString() }); }, { put: [[fileKey(id), { type: f.DOCX, data: toBase64(file.buffer) }]] });
+    await write((all) => { if (all[id]) Object.assign(all[id], letter ? { letter } : { resume }, size ?? { took: undefined }, { text, size: file.length, score: null, edited: true, updatedAt: new Date().toISOString() }); }, { put: [[fileKey(id), { type: f.DOCX, data: toBase64(file.buffer) }]] });
     changed(); told(id);
     return D[id];
   }

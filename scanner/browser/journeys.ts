@@ -1403,6 +1403,21 @@ journey('a résumé as its page: what you confirm goes in, a missing year is add
   const [pdf] = await Promise.all([page.waitForEvent('download'), d.getByRole('button', { name: 'Download PDF' }).click()]);
   assert.match(fs.readFileSync(await pdf.path()).toString('latin1'), /Senior Backend Engineer[\s\S]*Hawai\\221i, 2016/, 'the ʻ of Hawaiʻi is no reason to refuse a PDF (#331)');
   await accessible(page, 'Customize résumé, made');
+  // One that came out longer than you chose is counted again when you change it by hand (#527).
+  await page.evaluate(async () => {
+    const store = await import('/store.js' as string), docs = await store.get('kv', 'documents');
+    for (const x of Object.values(docs) as { forJob?: unknown; pages?: number; took?: number; tight?: number }[]) if (x.forJob) Object.assign(x, { pages: 1, took: 3, tight: 2 });
+    await store.put('kv', 'documents', docs);
+  });
+  await page.reload();
+  await page.getByRole('button', { name: 'Customize résumé' }).first().click();
+  await d.getByText('It takes 3 pages, not the 1 you chose.').waitFor();
+  await d.getByRole('button', { name: 'Edit by hand' }).click();
+  await d.getByRole('textbox', { name: 'Headline' }).fill('Backend Engineer');
+  await d.getByRole('button', { name: 'Save changes' }).click();
+  await d.getByText('1 page, within the 1 page you chose.').waitFor();
+  const kept = Object.values(await kvOf(page, 'documents') as Record<string, { forJob?: unknown; took?: number; tight?: number }>).find((x) => x.forJob)!;
+  assert.deepEqual([kept.took, kept.tight], [1, 0], 'and the files are set as it needs now');
   clean(problems);
 });
 
