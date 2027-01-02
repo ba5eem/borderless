@@ -38,6 +38,7 @@
     <a href="/typescript">TypeScript</a>
     <a href="/wiring">Wiring</a>
     <a href="/about">About</a>
+    <a href="/security">Security</a>
     <a href="https://github.com/ba5eem/borderless">Source</a>
     <a class="open" href="/">Open the app</a>
   </nav>
@@ -45,17 +46,17 @@
 
 <main class="sc">
   <section class="sc-hero solo" aria-labelledby="h-hero">
-    <h1 id="h-hero"><span data-q="total">273</span> issues found. <span data-q="closed">273</span> closed.</h1>
+    <h1 id="h-hero"><span data-q="total">496</span> issues found. <span data-q="closed">496</span> closed.</h1>
     <p class="lede">How Borderless is audited, tested and fixed, in the open.</p>
     <div class="cta">
       <a class="btn on" href="https://github.com/ba5eem/borderless/issues?q=is%3Aissue">Read every issue</a>
       <a class="btn" href="/">Open the app</a>
     </div>
     <div class="figs">
-      <div><b data-q="total">273</b><span>GitHub issues filed since Dec 15, 2026</span></div>
-      <div><b data-q="open">0</b><span>still open on <time data-q="day">Dec 31, 2026</time></span></div>
-      <div><b data-q="median">1.6 h</b><span>median time from filed to closed</span></div>
-      <div><b>600</b><span>automated tests on Dec 31: server, browser and iOS</span></div>
+      <div><b data-q="total">496</b><span>GitHub issues filed since Dec 15, 2026</span></div>
+      <div><b data-q="open">0</b><span>still open on <time data-q="day">Jan 2, 2027</time></span></div>
+      <div><b data-q="median">1.5 h</b><span>median time from filed to closed</span></div>
+      <div><b>1,369</b><span>automated tests on Jan 2, 2027: server, browser and iOS</span></div>
     </div>
   </section>
 
@@ -72,8 +73,8 @@
 
   <section class="sc-sec" aria-labelledby="h-waves">
     <header>
-      <h2 id="h-waves"><span data-q="waves">Twelve</span> waves of review.</h2>
-      <p>Audits read the code cold and file what they find. The rest came from using the app: <span data-q="app">44</span> issues were filed from inside it.</p>
+      <h2 id="h-waves"><span data-q="waves">Seventeen</span> waves of review.</h2>
+      <p>Audits read the code cold and file what they find. The rest came from using the app: <span data-q="app">100</span> issues were filed from inside it.</p>
     </header>
     <div class="tw" tabindex="0" role="region" aria-label="Waves of review">
       <table class="waves">
@@ -91,41 +92,47 @@
           <tr class="w9"><td><span class="wv"><i></i>Check of version 1.2</span><span class="by">Dec 31: country names, two open tabs, sign-in</span></td><td class="num">5</td><td class="num">2</td><td class="num">1</td><td class="num">0</td><td class="num">4 h</td></tr>
           <tr class="w10"><td><span class="wv"><i></i>AI features</span><span class="by">Dec 31: MCP server, other AI services, interview prep, evals, Ask</span></td><td class="num">7</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">1.6 h</td></tr>
           <tr class="w11"><td><span class="wv"><i></i>Full code audit</span><span class="by">Dec 31: sign-in, server, deploy scripts, web, iOS, data scripts</span></td><td class="num">13</td><td class="num">10</td><td class="num">7</td><td class="num">0</td><td class="num">1.4 h</td></tr>
+          <tr class="w12"><td><span class="wv"><i></i>Using it, round three</span><span class="by">Dec 31 to Jan 2, mostly filed from inside the app: cover letters, career profile, Quick apply, breaks, Baby mode</span></td><td class="num">71</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">1.3 h</td></tr>
+          <tr class="w13"><td><span class="wv"><i></i>Load, security and data audit</span><span class="by">Jan 1: rate limits, time limits, deploys, filters, AI costs, the iPhone app</span></td><td class="num">54</td><td class="num">40</td><td class="num">9</td><td class="num">0</td><td class="num">1.5 h</td></tr>
+          <tr class="w14"><td><span class="wv"><i></i>Full audit of version 1.18</span><span class="by">Jan 1: each defect shown to happen before it was filed</span></td><td class="num">50</td><td class="num">49</td><td class="num">3</td><td class="num">0</td><td class="num">1.4 h</td></tr>
+          <tr class="w15"><td><span class="wv"><i></i>Structure and performance audit</span><span class="by">Jan 2: layout shifts, two open tabs, the phone layout, stricter types</span></td><td class="num">42</td><td class="num">28</td><td class="num">2</td><td class="num">0</td><td class="num">2.6 h</td></tr>
+          <tr class="w16"><td><span class="wv"><i></i>Security and privacy audit</span><span class="by">Jan 2: links, pictures for issues, cover letters, the extension, MCP, limits</span></td><td class="num">6</td><td class="num">3</td><td class="num">6</td><td class="num">0</td><td class="num">1.6 h</td></tr>
         </tbody>
       </table>
     </div>
-    <p class="small">Counted from GitHub on <time data-q="day">Dec 31, 2026</time>. Bugs and security are the issues labelled so; reports from inside the app carry their own labels.</p>
+    <p class="small">Counted from GitHub on <time data-q="day">Jan 2, 2027</time>. Bugs and security are the issues labelled so; reports from inside the app carry their own labels.</p>
   </section>
 
   <section class="sc-sec" aria-labelledby="h-tests">
     <header>
       <h2 id="h-tests">Three layers of tests.</h2>
-      <p>They run on every pull request. A skipped test fails the run. Counted on Dec 31, 2026. The AI prompts have <a href="https://github.com/ba5eem/borderless/blob/main/docs/EVALS.md">their own cases</a>, run by hand because they cost money.</p>
+      <p>They run on every pull request. A skipped test fails the run. Counted on Jan 2, 2027. The AI prompts have <a href="https://github.com/ba5eem/borderless/blob/main/docs/EVALS.md">their own cases</a>, run by hand because they cost money; they have not been run with a real key yet.</p>
     </header>
     <div class="layers">
       <div class="layer">
-        <b class="big">477</b>
+        <b class="big">1,094</b>
         <h3>Server and data</h3>
         <ul>
           <li>Node 22 and 24, on a real PostgreSQL 16</li>
           <li>A clean install, and an upgrade from the previous schema</li>
-          <li>Up from 100 tests at the product review’s baseline</li>
+          <li>Up from 100 tests at the product review’s baseline, and 477 on Dec 31</li>
         </ul>
       </div>
       <div class="layer">
-        <b class="big">55</b>
+        <b class="big">172</b>
         <h3>Browser journeys</h3>
         <ul>
-          <li>At 390, 820, 1100 and 1400 px wide</li>
+          <li>From a phone, 390 px wide, to a 1920 px screen</li>
+          <li>The main views and the plain pages pass automatic accessibility checks</li>
           <li>Every request to a third party is refused, so a test fails if the app reaches out</li>
           <li>GitHub and email are stubbed; the clock is fixed</li>
         </ul>
       </div>
       <div class="layer">
-        <b class="big">68</b>
+        <b class="big">103</b>
         <h3>iOS app</h3>
         <ul>
-          <li>59 logic tests, also run with Swift on Linux on every pull request</li>
+          <li>94 logic tests, also run with Swift on Linux on every pull request</li>
           <li>9 UI tests in the Simulator: a screen tour, large text, the main flows</li>
           <li>Parity tests keep its rules equal to the web app’s</li>
         </ul>
@@ -140,7 +147,7 @@
       <ul class="sc-list">
         <li><b>Pick on the page.</b> Click the chart or button you mean, or drag over an area, even inside a popup.</li>
         <li><b>The issue records it.</b> What you picked, where it sits, the page, the window size and the browser.</li>
-        <li><b>Nothing private.</b> Field values are never read; emails, keys and long numbers are blanked out.</li>
+        <li><b>What is yours is covered.</b> In the picture drawn from the page, what you typed, notes, files and chats are grey bars. An exact screenshot shows everything, and the form says so.</li>
         <li><b>Bad listings too.</b> Report on any role flags it as hybrid, onsite, dead or duplicate.</li>
       </ul>
     </div>
@@ -158,9 +165,11 @@
   <section class="sc-sec" aria-labelledby="h-loop">
     <header>
       <h2 id="h-loop">Every report becomes a test.</h2>
-      <p>A fix lands with a browser journey that replays the report, so the bug cannot quietly return.</p>
+      <p>Where a browser can replay the report, the fix lands with a journey that does, so the bug cannot quietly return.</p>
     </header>
     <ol class="loop">
+      <li><span><b>#567 Unable to open issues in the dialog box</b>Picking failed in a popup opened from another.</span><span class="j">the posting pasted where it is asked for: its page opens beside the box, the words stay for every box, and an issue can be picked over popups on each other</span></li>
+      <li><span><b>#565 Unhover</b>Tips still came up after they were turned off.</span><span class="j">hover tips: off is off in a narrow window too</span></li>
       <li><span><b>#223 Says 1300+ open roles</b>A company showed an empty list.</span><span class="j">a company whose open roles are all in an office says so, instead of an empty list</span></li>
       <li><span><b>#229 Information overload</b>Picking did not work over the Analytics popup.</span><span class="j">new issue over a popup: picking works inside Analytics, and Esc keeps the popup</span></li>
       <li><span><b>#213, #214, #215 File an issue</b>Pick on the page, a shortcut, a quiet notice.</span><span class="j">new issue: the shortcut opens it, a pick on the page goes with it, Ctrl+Enter files it</span></li>
@@ -168,10 +177,21 @@
     </ol>
   </section>
 
+  <section class="sc-sec" aria-labelledby="h-second">
+    <header>
+      <h2 id="h-second">Then it is read again.</h2>
+      <p>Since Jan 2, a large change also gets a second reading, by review agents that did not write it. What the first two found:</p>
+    </header>
+    <ul class="sc-list">
+      <li><b>Version 1.21.4, read too late.</b> It closed 42 audit issues. The reading finished after the merge and found three things the change itself had broken. They never reached the live site: version 1.21.5 went out in its place, with the three repaired.</li>
+      <li><b>Version 1.22.0, read first.</b> The reading came before the pull request and found eight problems, among them a project in a résumé that could link to another project, and a private note that showed in the picture for a public issue. All were fixed before it was opened.</li>
+    </ul>
+  </section>
+
   <section class="close" aria-labelledby="h-close">
     <div>
       <h2 id="h-close">Found something? Tell it from inside the app.</h2>
-      <p class="small">Or read how the data is drawn on <a href="/visualize">Visuals</a>.</p>
+      <p class="small">Or read how the data is drawn on <a href="/visualize">Visuals</a>, and how your data is protected on <a href="/security">Security</a>.</p>
     </div>
     <div class="cta"><a class="btn on" href="/">Open the app</a></div>
   </section>
@@ -186,6 +206,7 @@
   <a href="/wiring">Wiring</a>
   <a href="/changelog">Changelog</a>
   <a href="/about">About</a>
+  <a href="/security">Security</a>
   <a href="/privacy">Privacy</a>
   <a href="/terms">Terms</a>
   <a href="https://github.com/ba5eem/borderless">Source on GitHub</a>

@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Security · Borderless</title>
+<meta name="description" content="How Borderless is protected: no visitor accounts, data that stays in your browser, every security issue in the open, and what is not covered.">
+<link rel="canonical" href="https://borderless.cyclebyte.dev/security">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Borderless">
+<meta property="og:title" content="Security · Borderless">
+<meta property="og:description" content="How Borderless is protected: no visitor accounts, data that stays in your browser, every security issue in the open, and what is not covered.">
+<meta property="og:url" content="https://borderless.cyclebyte.dev/security">
+<meta property="og:image" content="https://borderless.cyclebyte.dev/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Borderless: which worldwide-hiring companies are hiring right now">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="icon" href="favicon-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preload" href="fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="pages.css">
+<link rel="stylesheet" href="themes.css">
+<link rel="stylesheet" href="showcase.css">
+<script src="theme.js"></script>
+<script type="module" src="version.js"></script>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="/">BORDERLESS <span>PULSE</span></a>
+  <nav aria-label="Site">
+    <a href="/features">Features</a>
+    <a href="/visualize">Visuals</a>
+    <a href="/quality">Quality</a>
+    <a href="/loops">Loops</a>
+    <a href="/typescript">TypeScript</a>
+    <a href="/wiring">Wiring</a>
+    <a href="/about">About</a>
+    <a href="/security" aria-current="page">Security</a>
+    <a href="https://github.com/ba5eem/borderless">Source</a>
+    <a class="open" href="/">Open the app</a>
+  </nav>
+</header>
+
+<main class="sc">
+  <section class="sc-hero solo" aria-labelledby="h-hero">
+    <h1 id="h-hero">Nothing of yours on the server to steal.</h1>
+    <p class="lede">Visitors have no account here, and what you enter stays in your browser. This page says how the rest is protected, which holes were found and closed, and what is not covered.</p>
+    <div class="cta">
+      <a class="btn on" href="#report">Report a problem</a>
+      <a class="btn" href="/privacy">What is stored where</a>
+    </div>
+    <div class="figs">
+      <div><b data-q="sec">44</b><span>security issues filed since Dec 15, 2026</span></div>
+      <div><b data-q="secOpen">0</b><span>of them still open on <time data-q="day">Jan 2, 2027</time></span></div>
+      <div><b data-q="secMedian">1.6 h</b><span>median time from filed to closed</span></div>
+      <div><b>1</b><span>package from others in the running server: the database driver</span></div>
+    </div>
+  </section>
+
+  <section class="sc-sec" aria-labelledby="h-guards">
+    <header>
+      <h2 id="h-guards">What protects what.</h2>
+      <p>Each line can be checked in the <a href="https://github.com/ba5eem/borderless">source</a>.</p>
+    </header>
+    <div class="layers">
+      <div class="layer">
+        <h3>In your browser</h3>
+        <ul>
+          <li>The page runs only its own scripts, and may connect only to this site and the five AI addresses you can choose from. The browser enforces it.</li>
+          <li>An AI key you save is encrypted (AES-GCM) with a key the browser will not hand out. Where the browser cannot encrypt, it is kept for the tab only.</li>
+          <li>Links from job boards, searches and AI answers open only when they are real web addresses. A test fails on a link that was not checked.</li>
+          <li>Other sites cannot show Borderless inside their own page to catch your clicks.</li>
+        </ul>
+      </div>
+      <div class="layer">
+        <h3>On the server</h3>
+        <ul>
+          <li>Visitors can only read, and only public job data.</li>
+          <li>Only the owner can sign in, with a 12-digit code by email that works once. Codes and sessions are stored as hashes only.</li>
+          <li>Each visitor’s requests are limited, so one script cannot slow the site for everyone.</li>
+          <li>The scanner opens web addresses it did not choose. It refuses any that lead into a private network, and connects to exactly the address it checked.</li>
+          <li>The app runs without administrator rights, and the database cannot be reached from the internet.</li>
+        </ul>
+      </div>
+      <div class="layer">
+        <h3>In how it is built</h3>
+        <ul>
+          <li>Packages may not run scripts when they are installed.</li>
+          <li>The tools that test the code on GitHub are pinned to an exact version, so a changed one is not picked up.</li>
+          <li>Once a week the packages are checked for known security problems, and newer versions are proposed.</li>
+          <li>Every change runs <a href="/quality">the tests</a> first. The live site updates only after they pass.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="sc-sec sc-split" aria-labelledby="h-ai">
+    <div>
+      <h2 id="h-ai">AI can look, not act.</h2>
+      <p>A job posting is text from a stranger, and it may try to give the AI orders. So the limits are in the code, not only in the prompt.</p>
+    </div>
+    <ul class="sc-list">
+      <li><b>It reads postings as data.</b> Every prompt that reads one says so. ✦ Ask makes a role a link only if that role was really found.</li>
+      <li><b>It has no tool that changes anything.</b> ✦ Ask can only look things up. On other job boards, tools that apply, sign up or spend money are refused by name.</li>
+      <li><b>The extension never presses Send.</b> It works only on this site and on the application pages of Greenhouse and Lever, holds one approved application in memory, and drops it once the form is filled.</li>
+      <li><b>Public issues cover what is yours.</b> When the owner files one from the app, notes, files, chats and typed text are grey bars in the picture drawn from the page.</li>
+    </ul>
+  </section>
+
+  <section class="sc-sec" aria-labelledby="h-found">
+    <header>
+      <h2 id="h-found">Found, and closed.</h2>
+      <p>Audits look for holes on purpose, and every one is public. A few of them, in plain words:</p>
+    </header>
+    <ol class="loop">
+      <li><span><b><a href="https://github.com/ba5eem/borderless/issues/449">#449</a> The owner could be locked out</b>Anyone who knew the owner’s email address could cancel every sign-in code.</span><span>Wrong tries no longer cancel a code. Codes became twelve digits long, too many to guess.</span></li>
+      <li><span><b><a href="https://github.com/ba5eem/borderless/issues/350">#350</a> A redirect could take a key along</b>When a site sent the server on to another one, whatever went with the request went there too.</span><span>Another site gets neither keys nor content.</span></li>
+      <li><span><b><a href="https://github.com/ba5eem/borderless/issues/355">#355</a> An AI key saved as plain text</b>It could happen on a copy of Borderless without HTTPS, where browsers do not encrypt.</span><span>There, the key is now kept for the tab only.</span></li>
+      <li><span><b><a href="https://github.com/ba5eem/borderless/issues/453">#453</a> A forbidden tool could slip through</b>A name with a hyphen got past the guard on what AI may call. No job board with such a tool was found.</span><span>Names are compared however they are written.</span></li>
+      <li><span><b><a href="https://github.com/ba5eem/borderless/issues/578">#578</a> A public issue could show something private</b>Notes, typed text and the address of a role from your own search.</span><span>They are covered in the picture drawn from the page, and the server takes the address out too.</span></li>
+      <li><span><b><a href="https://github.com/ba5eem/borderless/issues/580">#580</a> The extension held an application too long</b>Up to 30 minutes after the form was filled.</span><span>It lets go once the form is filled, and takes one only from Borderless’s own page.</span></li>
+    </ol>
+    <p class="small"><a href="https://github.com/ba5eem/borderless/issues?q=is%3Aissue+label%3Asecurity">All issues labelled security</a>, counted from GitHub on <time data-q="day">Jan 2, 2027</time>.</p>
+  </section>
+
+  <section class="sc-sec sc-split" aria-labelledby="h-not">
+    <div>
+      <h2 id="h-not">What this does not cover.</h2>
+      <p>No site is safe from everything. These are the limits to know.</p>
+    </div>
+    <ul class="sc-list">
+      <li><b>Your own computer.</b> Someone using your unlocked browser sees what you see. So can another browser extension you allowed to read pages.</li>
+      <li><b>Your backup file.</b> It holds your résumés and applications as readable text. Keep it private.</li>
+      <li><b>The AI service you choose.</b> What you send it is under its rules, not ours. <a href="/privacy">Privacy</a> lists what goes.</li>
+      <li><b>No outside security firm.</b> The audits were done by AI review agents and the developer. The prompts have test cases, but those have not been run with a real key yet.</li>
+      <li><b>One person runs this.</b> There is no round-the-clock watch and no reward for a find.</li>
+    </ul>
+  </section>
+
+  <section class="close" id="report" aria-labelledby="h-close">
+    <div>
+      <h2 id="h-close">Found a hole? Say so.</h2>
+      <p class="small">Open an issue on GitHub. Issues are public: if the details could be used against someone, leave them out, say only which part it is about, and ask for a private way to send them.</p>
+    </div>
+    <div class="cta"><a class="btn on" href="https://github.com/ba5eem/borderless/issues/new">Open an issue</a></div>
+  </section>
+</main>
+
+<footer class="foot">
+  <span>Borderless: free, no tracking, open source</span>
+  <a href="/features">Features</a>
+  <a href="/visualize">Visuals</a>
+  <a href="/loops">Loops</a>
+  <a href="/typescript">TypeScript</a>
+  <a href="/wiring">Wiring</a>
+  <a href="/changelog">Changelog</a>
+  <a href="/about">About</a>
+  <a href="/security">Security</a>
+  <a href="/privacy">Privacy</a>
+  <a href="/terms">Terms</a>
+  <a href="https://github.com/ba5eem/borderless">Source on GitHub</a>
+  <span class="by">Built by <a href="https://cyclebyte.dev">Cyclebyte</a></span>
+  <a class="ver" href="/changelog" data-version></a>
+</footer>
+</body>
+</html>

@@ -3,7 +3,7 @@
 /* waive 19: the ramp labels are numeric ranges (3–4), as in the app's legend. waive 62: the reveal's hidden state sits under .reveal, a class only the script adds. answered: themes strip uses the app's own theme tokens through data-theme, not literals. */
 
 /* The two showcase pages: /visualize (the data, drawn) and /quality (how it was tested).
-   Built on pages.css (header, footer, buttons, tokens). Same strict CSP: no inline styles. */
+   Also /typescript and /security. Built on pages.css (header, footer, buttons, tokens). Same strict CSP: no inline styles. */
 
 :root {
   /* The app's default palette, Night Shift (app.css), under its own names. */
@@ -149,6 +149,7 @@ html, body { overflow-x: clip; }
 .tl rect.b:hover { fill: var(--fg); }
 .w0 { --w: var(--blue); } .w1 { --w: var(--c-pd); } .w2 { --w: var(--c-sup); } .w3 { --w: var(--red); } .w4 { --w: var(--green); } .w5 { --w: var(--f0); }
 .w6 { --w: var(--gold); } .w7 { --w: var(--red); } .w8 { --w: var(--blue); } .w9 { --w: var(--c-sup); } .w10 { --w: var(--c-pd); } .w11 { --w: var(--green); }
+.w12 { --w: var(--f0); } .w13 { --w: var(--red); } .w14 { --w: var(--gold); } .w15 { --w: var(--c-pd); } .w16 { --w: var(--blue); }
 .tl .gl.gap { stroke: var(--mut); stroke-dasharray: 3 4; } .tl rect.b.open { opacity: .6; }
 .tl rect.b, .wv i { fill: var(--w); background: var(--w); }
 .tl-tip { min-height: 1.6em; font-size: 14px; color: var(--fg2); margin: 10px 0 0; }
