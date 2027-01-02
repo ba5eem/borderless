@@ -12,6 +12,8 @@ import { flagEl } from './flags.ts';
 import { startupEl, startupLine, STARTUP_LABEL, STARTUP_TIP } from './startup.ts';
 import { h, safeUrl, ext, host, fmtDay, mountDialog } from './dom.ts';
 import { confirmAction } from './ask.ts';
+import { createLast } from './last.ts';
+import { localDay } from './browser-safe.ts';
 import { VERSION, RELEASED } from './version.js';
 import { watchBuild } from './build.ts';
 import { currentId, mergeMine } from './merged.ts';
@@ -296,7 +298,7 @@ function buildHeader() {
   return (headerEl = h('header', null,
     h('a', { class: 'brand', href: '/', title: 'Back to the first view', onclick: (e: MouseEvent) => { if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return; e.preventDefault(); goHome(); } }, 'BORDERLESS ', h('span', null, 'PULSE')),
     hdr.growth,
-    h('input', { type: 'search', class: 'search', 'aria-label': 'Search companies', placeholder: `Search ${C.length} companies`, value: S.q, oninput: (e: InputEv) => set({ q: e.target.value, lim: 60 }) }),
+    h('input', { type: 'search', class: 'search', 'aria-label': 'Search companies', placeholder: `Search ${C.length} companies`, value: S.q, oninput: (e: InputEv) => searchFor(e.target.value), onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter' && !e.isComposing && typed) drawSearch(); } }),
     hdr.segs,
     h('span', { title: 'Companies with open roles of this kind right now. Read from job titles, no AI.' },
       sel('Role type', 'fCat', [['all', 'Any role type'], ...CATEGORIES.filter((c) => catCount[c.key]).map((c): [string, string] => [c.key, `${c.label} · ${catCount[c.key]}`])])),
@@ -1113,13 +1115,49 @@ function render() {
   setReportsAllowed(!!owner?.signedIn);
   checkedWorldwide = ai?.worldwideAt() ?? new Set();
   showAsk();
+  clearTimeout(typed); typed = undefined; // this drawing has the search in it
   if (chat.isOpen) { chat.refresh(); return; }
   if (mobile) { mobile.update(); return; }
   keepFocus([headerEl, noteEl, nav?.el, topEl, mainEl, asideEl], drawPage);
 }
+// ---------- searching (#529) ----------
+/** How long the search box rests before the list is drawn, as in Opportunities. */
+const TYPING_MS = 150;
+let typed: ReturnType<typeof setTimeout> | undefined;
+/** What is typed counts at once, for a reload and for anything else that draws the page; only the drawing waits for a pause. */
+function searchFor(q: string) {
+  pinned = null; back = null; // a filter changed, as in set()
+  S.q = q; S.lim = 60;
+  searches.track();
+  clearTimeout(typed); typed = setTimeout(drawSearch, TYPING_MS);
+}
+/** Only what a search changes: the header's numbers, the note and the list; the charts and the company beside it when they are about others now. */
+function drawSearch() {
+  if (chat.isOpen || mobile) { render(); return; }
+  clearTimeout(typed); typed = undefined;
+  keepFocus([headerEl, noteEl, topEl, mainEl, asideEl], () => {
+    const list = filtered(), before = S.sel;
+    openShown(list);
+    renderHeader(list);
+    renderNote(list);
+    if (charted && !(list.length === charted.length && list.every((c, i) => c === charted![i]))) renderCharts(list);
+    renderMain(list);
+    if (S.sel !== before || !S.sel) drawAside();
+  });
+}
+
 /** Every part of the desktop page, for the state as it is. */
 function drawPage() {
   const list = filtered();
+  openShown(list);
+  renderHeader(list);
+  renderNote(list);
+  renderCharts(list);
+  nav!.render();
+  renderMain(list);
+  drawAside();
+}
+function openShown(list: Company[]) {
   // A filter that hides the open company opens the first one it shows instead, so the
   // panel never describes a company the list no longer has (issues #68, #69).
   // With no match at all the panel says so rather than keep the last company (#136).
@@ -1129,24 +1167,27 @@ function drawPage() {
     history.replaceState(history.state, '', S.sel ? '#' + encodeURIComponent(S.sel) : location.pathname + location.search);
     asideEl.scrollTop = 0;
   }
-  renderHeader(list);
-  renderNote(list);
+}
+/** The companies the charts above the list are about, while they are shown. */
+let charted: Company[] | null = null;
+function renderCharts(list: Company[]) {
   // The charts belong to Discover and fold away there; folding never changes the saved layout.
   const charts = areaOf(S.view) === 'discover' && (nav!.prefs.charts || layout!.editing);
   const panels = charts ? layout!.arrange('top', { demand: () => demandPanel(list), watch: watchPanel, days: () => daysPanel(list) }) : [];
+  charted = panels.length ? list : null;
   topEl.hidden = !panels.length;
   // A variable, not an inline grid, so the narrow-screen rule can still stack the panels (#101).
   topEl.style.setProperty('--top-cols', panels.map(([id]) => (id === 'demand' ? 'minmax(0, 1.35fr)' : 'minmax(0, 1fr)')).join(' '));
   topEl.replaceChildren(...panels.map(([, make]) => make()));
   layout!.decorate(topEl, 'top');
-  nav!.render();
+}
+function renderMain(list: Company[]) {
   mainEl.setAttribute('aria-label', S.view === 'matches' ? 'Roles matched to your profile' : S.view === 'opportunities' ? 'Open roles across employers' : S.view === 'applications' ? 'Your applications' : [...VIEWS, ...INTEL_VIEWS].find(([k]) => k === S.view)?.[2] ?? 'Company hiring matrix');
   const body = S.view === 'matches' && ai ? ai.matchesView() : S.view === 'opportunities' && opps ? opps.view() : S.view === 'applications' && apps ? appsView()
     : intel?.views[S.view as IntelView] ? intel.views[S.view as IntelView](list) : views[S.view] ? views[S.view]!(list) : matrix(list);
   // The Claude key prompt and run status sit with the roles they are about, not above every view.
   const runbar = areaOf(S.view) === 'opportunities' && ai ? ai.bar : null;
   putChildren(mainEl, ([runbar, body] as unknown[]).flat(Infinity).filter(Boolean) as Node[]);
-  drawAside();
 }
 
 /** The Applications area: the workspace (applications.ts) with Stats and Focus in the bar. */
@@ -1282,12 +1323,15 @@ async function start() {
   startAI();
   searches.load().catch(() => {});
   void effort.load();
+  // The number on Watchlist needs each watched employer's roles and news: fetched once, when the page has nothing else to do (#529).
+  whenIdle().then(() => intel!.watchlist.warm()).then(() => keepFocus([nav!.el], () => nav!.render())).catch(() => {});
   // /?tour starts the tour; a first visit gets the short setup (#148). The new-jobs popup waits until they end.
   setTimeout(async () => { if (!(await tour!.maybeAutoStart().catch(() => false))) await offerSetup(); await newJobs!.init().catch(() => {}); ownerTools(); }, 400);
 }
 
 /** The area tabs, the views inside an area, and the More menu (nav.ts, #147). */
 function createDesktopNav() {
+  const dueNow = createLast<number>();
   const chartsBtn = h('button', { class: 'sg sm charts-btn', type: 'button', title: 'Show or fold the charts above the list. Folding them keeps your saved layout.', onclick: () => { n.setCharts(!n.prefs.charts); render(); } });
   const item = (label: string, title: string, onclick: () => void) => h('button', { class: 'sg sm', type: 'button', title, onclick }, label);
   const n = createNav({
@@ -1301,7 +1345,7 @@ function createDesktopNav() {
     },
     label: (area) => {
       if (area === 'watchlist') return intel?.watchlist.count() || null;
-      if (area === 'applications') { const due = workspace(tracker.data).due.length; return due ? `${due} due` : null; }
+      if (area === 'applications') { const due = dueNow([tracker.data, tracker.revision, localDay()], () => workspace(tracker.data).due.length); return due ? `${due} due` : null; }
       return null;
     },
     tools: (area) => {

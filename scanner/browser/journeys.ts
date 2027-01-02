@@ -138,6 +138,7 @@ journey('first launch: four optional steps, saved in this browser only', async (
   await find.fill('northwind');
   await d.getByRole('button', { name: '☆ Watch' }).first().press('Enter');
   await d.getByText('1 on your watchlist.').waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent), '★ Watching', 'the focus stays on the button');
   await d.getByRole('button', { name: 'Show results' }).click();
   await d.waitFor({ state: 'hidden' });
 
@@ -860,6 +861,44 @@ for (const [width, height, phone] of [[390, 844, true], [820, 1180, true], [1100
     clean(problems);
   });
 }
+
+journey('searching draws the list once you pause, and only what it changes; no letter is lost (#529)', async () => {
+  for (const phone of [false, true]) {
+    const { page, problems } = await app({ kv: RETURNING, ...(phone ? { width: 390, height: 844 } : {}) });
+    const row = page.locator(phone ? 'button.mxr' : 'button.rn'), box = page.getByRole('searchbox', { name: 'Search companies' }), all = await until(() => row.count(), 'the list');
+    await page.waitForTimeout(1500); // what starts late is drawn
+    // Counts how often each part is drawn: its content is taken out and put in again.
+    await page.evaluate((m) => {
+      const root = m ? document.querySelector('.mb-host')!.shadowRoot! : document, w = window as unknown as { drawn: Record<string, number> };
+      w.drawn = {};
+      const parts: Record<string, Element | null> = m ? { tabs: root.querySelector('.tabbar'), bar: root.querySelector('.bar'), list: root.querySelector('.view') } : { aside: root.querySelector('aside[aria-label]'), nav: root.querySelector('nav'), list: root.querySelector('.body > :first-child') };
+      for (const [k, el] of Object.entries(parts)) { if (!el) throw new Error(`no ${k}`); w.drawn[k] = 0; new MutationObserver((l) => { if (l.some((x) => x.target === el && x.addedNodes.length)) w.drawn[k]++; }).observe(el, { childList: true }); }
+    }, phone);
+    const drawn = () => page.evaluate(() => (window as unknown as { drawn: Record<string, number> }).drawn);
+    await box.evaluate((el) => { (el as HTMLElement).dataset.was = 'here'; });
+    await box.focus();
+    for (const k of 'globx') { await page.keyboard.type(k); await page.waitForTimeout(15); }
+    await until(async () => (await row.count()) === 0, 'no company by that name');
+    const n = await drawn();
+    assert.ok(n.list <= 2, `the list drawn ${n.list} times for five letters`);
+    if (phone) assert.deepEqual([n.tabs, n.bar], [0, 0]); else assert.equal(n.nav, 0);
+    // A letter put in the middle, and Enter at once: found with that letter, the caret where it was.
+    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.type('e');
+    await page.keyboard.press('Enter');
+    assert.equal(await row.count(), 1, 'Enter does not wait');
+    assert.deepEqual(await box.evaluate((el) => [(el as HTMLInputElement).value, (el as HTMLInputElement).selectionStart, (el as HTMLElement).dataset.was]), ['globex', 5, 'here']);
+    // The last letter right before a reload is kept.
+    await box.fill('');
+    await until(async () => (await row.count()) === all, 'all of them again');
+    await page.evaluate((m) => {
+      const el = (m ? document.querySelector('.mb-host')!.shadowRoot! : document).querySelector<HTMLInputElement>('input[type=search]')!;
+      el.value = 'northwind'; el.dispatchEvent(new InputEvent('input', { bubbles: true })); location.reload();
+    }, phone);
+    await until(async () => (await box.inputValue().catch(() => '')) === 'northwind' && (await row.count()) === 1, 'the search is still there');
+    clean(problems);
+  }
+});
 
 journey('keyboard: search, pick a company and use dialogs without a mouse', async () => {
   const { page, problems } = await app({ kv: RETURNING });

@@ -18,6 +18,7 @@ import { ageShows } from './age.ts';
 import { reachKind } from './filters.ts';
 import { unsuited } from './seeker.ts';
 import { keepFocus, putChildren } from './keepfocus.ts';
+import { createLast } from './last.ts';
 import { loadBriefs, briefOf, onBriefs } from './links.ts';
 import { whereTally, whereControl, whereNote } from './where.ts';
 import { fold, titleMatcher } from './query.ts';
@@ -171,6 +172,7 @@ export function createOpportunities<P extends OutsideRole = OutsideRole>(ctx: Op
   const input = h('input', { type: 'search', class: 'search opp-q', 'aria-label': 'Search role titles or employers', placeholder: 'Search role titles or employers, e.g. Backend Engineer or Customer Support',
     oninput: (e: Event & { target: HTMLInputElement }) => { O.q = e.target.value; O.lim = 25; O.open.clear(); clearTimeout(typed); typed = setTimeout(() => { if (root.isConnected) paint(); }, TYPING_MS); } });
   const getAge = () => ctx.getAge?.() ?? 'all';
+  const found = createLast<{ roles: number; employers: number }>();
   let typed: ReturnType<typeof setTimeout> | undefined;
   // The search box stays in its place while the rest is drawn again, so what you type goes on in it.
   const filtersBtn = h('button', { class: 'sg sm opp-fbtn', type: 'button', title: 'Role type, where you can work from, where the listing comes from, new and applied', onclick: () => { O.filters = !O.filters; paint(); } });
@@ -410,12 +412,13 @@ export function createOpportunities<P extends OutsideRole = OutsideRole>(ctx: Op
     get query() { return O.q; },
     /** Roles and employers a query would find, for a "see roles" hint elsewhere. */
     count(q: string) {
-      const d = ctx.ai.data;
-      if (!d.open || !titleMatcher(q)) return null;
-      const m = titleMatcher(q)!;
-      const hits = d.open.filter((p) => m(p.title));
-      const pageHits = Object.entries(d.open.pages ?? {}).flatMap(([id, l]) => l.filter(([t]) => m(t)).map(() => id));
-      return { roles: hits.length + pageHits.length, employers: new Set([...hits.map(groupKey), ...pageHits]).size };
+      const open = ctx.ai.data.open, m = titleMatcher(q);
+      if (!open || !m) return null;
+      return found([open, q], () => {
+        const hits = open.filter((p) => m(p.title));
+        const pageHits = Object.entries(open.pages ?? {}).flatMap(([id, l]) => l.filter(([t]) => m(t)).map(() => id));
+        return { roles: hits.length + pageHits.length, employers: new Set([...hits.map(groupKey), ...pageHits]).size };
+      });
     },
   };
 }
