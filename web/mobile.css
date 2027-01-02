@@ -243,7 +243,7 @@ a.ab { text-decoration: none; } .ab.apply { color: var(--blue); border-color: va
 
 /* ---------- company profile (full screen) ---------- */
 /* Stops above the tab bar, which stays on top, so every area is one tap away from a profile (#180). */
-.prof { position: fixed; inset: 0 0 calc(var(--tab) + var(--sab)) 0; z-index: var(--z-profile); background: var(--bg); overflow-y: auto; overscroll-behavior: contain; padding: 0 var(--sar) calc(24px + var(--bars, 0px)) var(--sal);
+.prof { position: fixed; inset: 0 0 calc(var(--tab) + var(--sab)) 0; z-index: var(--z-profile); background: var(--bg); overflow-y: auto; overscroll-behavior: contain; padding: 0 var(--sar) calc(24px + var(--bars, 0px) + var(--hf-room, 0px)) var(--sal);
   transform: translateX(100%); visibility: hidden; transition: transform .24s cubic-bezier(.2, .8, .2, 1), visibility 0s linear .24s; }
 .prof.open { transform: none; visibility: visible; transition: transform .24s cubic-bezier(.2, .8, .2, 1), visibility 0s; }
 .pbar { position: sticky; top: 0; z-index: var(--z-head); display: flex; align-items: center; gap: 8px; padding: calc(var(--sat) + 8px) var(--pad) 8px 6px; background: linear-gradient(var(--status, var(--bg)) var(--sat), var(--bg) 0); border-bottom: 1px solid var(--line); }

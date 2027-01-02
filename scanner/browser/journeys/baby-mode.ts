@@ -447,6 +447,10 @@ journey('phone: a company opened by voice has numbers above the box, and “down
   assert.equal(await behind(), list, 'the list behind stayed');
   await until(async () => (await jobs.count()) > 1, 'the numbers of the jobs');
   assert.equal(await jobs.count(), await page.locator('.hf-marks b').count(), 'only the jobs');
+  // At the very end the last of it stands above the box, not under it.
+  await until(async () => { await command('bottom'); return (await said.textContent()) === 'This is the bottom already.'; }, 'the end');
+  const last = await at.evaluate((e) => Math.max(...[...e.querySelectorAll('*')].filter((x) => x.checkVisibility()).map((x) => x.getBoundingClientRect().bottom)));
+  assert.ok(last <= (await page.locator('.hf-bar').boundingBox())!.y, `the page ends at ${last}`);
   await command('top');
   await until(async () => (await top()) === 0, 'the top again');
   await command('up');
