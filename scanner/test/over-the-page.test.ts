@@ -2,6 +2,7 @@
 // the page, the words of a suggestion and its bar, and the break. How they look and where they lie is in the journeys.
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { data, settled } from './fake-idb.ts';
 import { page, seen } from './fake-dom.ts';
 import type { FakeElement } from './fake-dom.ts';
@@ -13,6 +14,7 @@ import type { Tracker } from '../../web/tracker.ts';
 let d = page();
 const { h } = await import('../../web/dom.ts');
 const { describe, environment, redact, selectorOf } = await import('../../web/picker.ts');
+const { AREAS, YOURS } = await import('../../web/private.ts');
 const { RULE, createNudge, traceEl, wordsOf } = await import('../../web/nudge.ts');
 const { PATTERNS, cleanInsights } = await import('../../web/insights.ts');
 const { createInsights } = await import('../../web/insights-store.ts');
@@ -66,6 +68,34 @@ test('a picked part: its own label before its words, and what kind of thing it i
   // The section by its heading, when it has no name of its own.
   const b = put(h('b', null, 'x')); d.body.append(seen(h('section', null, h('h2', null, 'Open roles'), b)));
   assert.equal(describe(b).section, 'Open roles');
+});
+
+test('a picked part says what belongs to the page, and [private] for what is yours (#578)', () => {
+  const label = (el: Element) => describe(put(el)).label, there = <T extends Element>(el: T) => { seen(el).getBoundingClientRect = () => ({ x: 1, y: 2, width: 30, height: 40 }); return el; };
+  // A file's name is yours also on a button; the buttons around it are not.
+  const row = h('li', { class: 'doc' }, h('div', { class: 'doch' }, h('strong', null, 'Jordan Sample CV.pdf')), h('button', { 'aria-label': 'Remove Jordan Sample CV.pdf' }, 'Remove'));
+  put(h('dialog', { class: 'settings docs-dlg', 'aria-label': 'Résumés and cover letters' }, h('h2', { class: 'h' }, 'Your files'), row));
+  assert.equal(describe(there(row)).label, '[private] Remove');
+  assert.equal(describe(there(row.querySelector('button')!)).label, 'Remove', 'its label names the file, its words do not');
+  assert.equal(describe(row).section, 'Résumés and cover letters');
+  assert.equal(label(h('div', { class: 'ct-m me' }, h('span', null, 'You: '), 'I was ill last year')), '[private]');
+  assert.equal(label(h('div', { class: 'apps' }, h('h3', null, 'Waiting for an answer'), h('p', null, 'Globex, since May'), h('button', null, 'Follow up'))), 'Waiting for an answer [private] Follow up');
+  assert.equal(label(h('article', { class: 'paper' }, h('h2', null, 'Jordan Sample'))), '[private]');
+  assert.equal(label(h('p', { 'data-private': '' }, 'x')), '[private]');
+  // What is typed in a field inside a picked part is not its words either.
+  const note = h('textarea', null, 'my private note');
+  assert.equal(label(h('div', null, h('label', null, 'Note'), note)), 'Note');
+  // Every key the app knows, and a phone number as people write it; days and years stay.
+  for (const key of ['sk-proj-abcdefgh12345', 'sk-or-v1-0123456789abcdef', `AIza${'x1'.repeat(15)}`, 'github_pat_11AA_x']) assert.equal(redact(`key ${key} end`), 'key [key] end', key);
+  assert.equal(redact('see ?api_key=abc123 and Bearer abc.def1'), 'see ?api_key=[redacted] and Bearer [redacted]');
+  assert.equal(redact('Call (415) 555-2671'), 'Call ([number]');
+  assert.equal(redact('2026-12-31, 2019 - 2024'), '2026-12-31, 2019 - 2024');
+});
+
+test('the places named as yours are still in the app (#578)', () => {
+  const web = new URL('../../web/', import.meta.url), src = fs.readdirSync(web, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.ts') && !f.startsWith('vendor') && f !== 'private.ts').map((f) => fs.readFileSync(new URL(f, web), 'utf8')).join('\n');
+  const gone = [...AREAS, ...YOURS].flatMap((s) => [...s.matchAll(/\.([\w-]+)|data-sec="([\w-]+)"/g)].map((m) => m[1] ?? m[2])).filter((c) => !new RegExp(`(?:class: [^\\n]{0,40}|'data-sec': '|btn\\([^\\n]*|bubble\\([^\\n]*)['"\` ]?\\b${c}\\b`).test(src));
+  assert.deepEqual(gone, []);
 });
 
 test('an issue says which browser and window, and no more', () => {

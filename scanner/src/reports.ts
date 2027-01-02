@@ -49,6 +49,8 @@ export interface ReportedJob {
   location?: string | null;
   workplace?: string | null;
   source?: string;
+  /** Its link was held back: found with someone's own search (#578). */
+  linkLeftOut?: boolean;
   platform?: string;
   token?: string;
   firstSeen?: Day;
@@ -68,9 +70,10 @@ const norm = (s: unknown) => String(s ?? '').normalize('NFKC').toLowerCase().rep
 
 /**
  * What a report is deduplicated by. Postings by id; other roles by employer, source, title and the
- * full link, since roles on one careers page share its link (issue #141). Pure, exported for tests.
+ * full link, since roles on one careers page share its link (issue #141). Where the link is left out (#578),
+ * the location tells two roles of one name apart. Pure, exported for tests.
  */
-export const reportKey = (job: ReportedJob) => (job.id ? `p:${job.id}` : `role:${digest([job.company || norm(job.companyName), job.source ?? '', norm(job.title), job.url].join('\n'))}`);
+export const reportKey = (job: ReportedJob) => (job.id ? `p:${job.id}` : `role:${digest([job.company || norm(job.companyName), job.source ?? '', norm(job.title), job.url || norm(job.location)].join('\n'))}`);
 /** A mark in the issue body, so an issue whose creation was not confirmed can be found again. */
 export const reportMarker = (key: string, reason: string) => `borderless-report:${digest(`${key}\n${reason}`).slice(0, 24)}`;
 // Text from job boards and from the reporter is never trusted as markdown: shown as code, so
@@ -84,7 +87,7 @@ export function issueFor(job: ReportedJob, reason: Reason, note: string, { site 
   const rows = [
     ['Role', code(job.title)],
     ['Company', job.company ? `${code(job.companyName || job.company)} (id ${code(job.company)})` : code(job.companyName)],
-    ['Posting', job.url ? `<${job.url}>` : '–'],
+    ['Posting', job.url ? `<${job.url}>` : job.linkLeftOut ? 'link left out (a private search result)' : '–'],
     ['Location on the board', code(job.location)],
     ['Workplace on the board', code(job.workplace)],
   ];
@@ -303,11 +306,13 @@ export function createReports(db: Queryable, { token = process.env.GITHUB_TOKEN,
       if (typeof input.url === 'string' && input.url.trim().length > MAX_URL) throw new BadInput(`The link is longer than ${MAX_URL} characters`);
       job = { title: clip(input.title, 200), url: httpUrl(input.url), company: /^[a-z0-9][a-z0-9-]{0,80}$/.test((input.company as string) ?? '') ? input.company as string : '',
         companyName: clip(input.companyName, 120), location: clip(input.location, 200), workplace: clip(input.workplace, 40), source: clip(input.source, 40) };
-      if (!job.title || !job.url) throw new BadInput('A role needs a title and a link to be reported');
+      // What someone's own search found is theirs: its address is published only when they said so, not because a page sent it (#578).
+      if (job.source && input.shareLink !== true) { job.url = ''; job.linkLeftOut = true; }
+      if (!job.title || !(job.url || job.linkLeftOut)) throw new BadInput('A role needs a title and a link to be reported');
     }
     const key = reportKey(job);
     // Reports from before #141 were keyed by link alone: the same link and title is the same role.
-    if (!job.id && job.url.length <= 600) {
+    if (!job.id && job.url && job.url.length <= 600) {
       const { rows } = await db.query<IssueRef & { title: string | null }>(`SELECT issue_number AS number, issue_url AS url, title FROM listing_reports WHERE job_key = $1 AND reason = $2 AND status = 'filed'`, [`url:${job.url}`, reason]);
       if (rows[0] && norm(rows[0].title) === norm(job.title)) return { issue: { number: rows[0].number, url: rows[0].url }, already: true };
     }

@@ -5,7 +5,7 @@
 // a picture of it, made without asking (#287, #292, redraw.ts). Once filed, the popup closes and a short notice slides in at the top right (#215).
 
 import { newId } from './browser-safe.ts';
-import { h } from './dom.ts';
+import { h, safeUrl } from './dom.ts';
 import { PICK_SHORTCUT, SUBMIT_SHORTCUT } from './issue-keys.ts';
 import { startPicker, environment } from './picker.ts';
 import { redraw } from './redraw.ts';
@@ -133,7 +133,7 @@ export function createIssueForm(ctx: IssueContext) {
         h('button', { class: 'sg', type: 'button', title: `Point at the button, chart or area the issue is about (${PICK_SHORTCUT}). Optional.`, onclick: () => pick() }, '◎ Pick on the page'),
         h('kbd', { 'aria-hidden': 'true' }, PICK_SHORTCUT),
         h('span', { class: 'mut hint' }, draft.picks.length ? `${draft.picks.length} picked` : 'Optional: click a part or drag over an area. A picture of it is added to the issue.'),
-        canCapture() ? h('button', { class: 'lk', type: 'button', title: 'The usual picture is drawn from the page. This one is taken by the browser, which first asks to share this tab.', onclick: () => pick({ exact: true }) }, 'Exact screenshot') : null),
+        canCapture() ? h('button', { class: 'lk', type: 'button', title: 'The usual picture is drawn from the page. This one is taken by the browser, which first asks to share this tab. It shows everything as it is, also what is yours.', onclick: () => pick({ exact: true }) }, 'Exact screenshot') : null),
       draft.picks.length ? h('ol', { class: 'pick-list' }, draft.picks.map((p, i) => h('li', null,
         h('span', { class: 'pk' }, p.kind === 'area' ? `Area ${Math.round(p.rect.w)}×${Math.round(p.rect.h)}` : `${p.type}${p.label ? `: “${p.label}”` : ''}`),
         h('input', { class: 'inp sm', type: 'text', maxlength: 300, placeholder: 'What is wrong here? (optional)', 'aria-label': `Note for pick ${i + 1}`, value: p.note ?? '', oninput: (e: InputEventOf<HTMLInputElement>) => { p.note = e.target.value; } }),
@@ -141,7 +141,7 @@ export function createIssueForm(ctx: IssueContext) {
         p.shot ? picture(p.shot, `Picture of pick ${i + 1}`, () => { delete p.shot; draw(); }) : null))) : null,
       h('div', { class: 'row' }, file, h('label', { class: 'sg' + (room() > 0 ? '' : ' off'), for: 'is-file' }, '🖼 Add a picture'), h('span', { class: 'mut hint' }, 'Or paste one here.')),
       draft.pictures.map((url, i) => picture(url, `Picture ${i + 1} you added`, () => { draft.pictures.splice(i, 1); draw(); })),
-      draft.pictures.length || draft.picks.some((p) => p.shot) ? h('p', { class: 'mut hint pic-note' }, 'Pictures are public with the issue. Look them over and remove any that show something private.') : null);
+      draft.pictures.length || draft.picks.some((p) => p.shot) ? h('p', { class: 'mut hint pic-note' }, 'Pictures are public with the issue. What you typed and what is yours shows as grey bars in the ones drawn from the page; an exact screenshot or a picture you add shows everything. Look them over and remove any that show something private.') : null);
     const form = h('form', { class: 'sform', onsubmit: async (e: SubmitEvent) => {
       e.preventDefault();
       if (busy || !addOwn()) return; // a tag typed but not added goes along
@@ -160,7 +160,7 @@ export function createIssueForm(ctx: IssueContext) {
         const data = await sendIssue({ kind: draft.kind, tags: draft.tags, title: draft.title, body: draft.body, page: ctx.page?.() ?? '', context, pictures, ref: draft.ref, again });
         draft = fresh();
         dialog.close();
-        toast([h('strong', null, data.already ? `Your first try had arrived, as #${data.issue.number}` : `Filed as #${data.issue.number}`), ' ', h('a', { href: data.issue.url, target: '_blank', rel: 'noopener noreferrer' }, 'Open ↗')]);
+        toast([h('strong', null, data.already ? `Your first try had arrived, as #${data.issue.number}` : `Filed as #${data.issue.number}`), ' ', h('a', { href: safeUrl(data.issue.url), target: '_blank', rel: 'noopener noreferrer' }, 'Open ↗')]);
       } catch (err) {
         const lost = !!(err as { lost?: boolean }).lost;
         mine.again = again || lost;

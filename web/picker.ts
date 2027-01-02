@@ -4,11 +4,12 @@
 // layer takes every pointer event. Esc, or Cancel, leaves without changes.
 //
 // What is kept for each pick is plain facts: the element's kind, its label, a CSS selector, the
-// section it is in and its box. Field values are never read; emails and long numbers in labels
-// are blanked out, so a profile or a key cannot end up in a public issue.
+// section it is in and its box. Field values are never read, what is yours on the page reads [private], and
+// emails, phone numbers and keys are blanked out (private.ts), so nothing of it ends up in a public issue.
 
 import { h } from './dom.ts';
 import { modes } from './modes.ts';
+import { publicText, viewOf, withoutPersonal } from './private.ts';
 
 export interface PickRect { x: number; y: number; w: number; h: number }
 /** One picked element or area. */
@@ -37,13 +38,16 @@ export interface PickerOptions {
 
 const MAX = 10;
 
-/** Text that is safe to show in a public issue: short, no emails, no long digit runs. */
-export function redact(s: unknown, n = 80): string {
-  return String(s ?? '').replace(/\s+/g, ' ').trim()
-    .replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, '[email]')
-    .replace(/\b(sk-ant-|ghp_|github_pat_)\S*/gi, '[key]')
-    .replace(/\d[\d\s-]{7,}\d/g, '[number]')
-    .slice(0, n);
+/** Text that is safe to show in a public issue: short, no emails, no keys, no phone numbers. */
+export const redact = (s: unknown, n = 80): string => withoutPersonal(String(s ?? '').replace(/\s+/g, ' ').trim()).slice(0, n);
+
+/** What an element is called: its label, or its words. In a place about you a label can hold a name ("Remove Jordan.pdf"), so there only the words of the page count. */
+function nameOf(el: Element): string {
+  const open = viewOf(el) === 'open', own = open && (el.getAttribute('aria-label') || el.getAttribute('title'));
+  if (own) return own;
+  if (!/^(input|textarea|select)$/.test(el.localName)) return publicText(el);
+  const label = (el as HTMLInputElement).labels?.[0];
+  return (label && publicText(label)) || el.getAttribute('placeholder') || (el as HTMLInputElement).name || '';
 }
 
 /** A short, readable CSS selector for `el`, within its own root (document or shadow root). */
@@ -66,15 +70,13 @@ const TYPES: Record<string, string> = { a: 'link', button: 'button', input: 'inp
 /** The facts kept about one picked element. */
 export function describe(el: Element, { shadow = false } = {}): Pick {
   const r = el.getBoundingClientRect();
-  const field = /^(input|textarea|select)$/.test(el.localName);
-  const label = el.getAttribute('aria-label') || el.getAttribute('title')
-    || (field ? ((el as HTMLInputElement).labels?.[0]?.textContent || el.getAttribute('placeholder') || (el as HTMLInputElement).name || '') : el.textContent);
   const secEl = el.closest('[data-sec], section, dialog, nav, aside, header');
-  const section = secEl?.getAttribute('data-sec') || secEl?.getAttribute('aria-label') || secEl?.querySelector('h2, .h')?.textContent || secEl?.localName || '';
+  const head = secEl?.querySelector('h2, .h');
+  const section = secEl?.getAttribute('data-sec') || secEl?.getAttribute('aria-label') || (head && publicText(head)) || secEl?.localName || '';
   return {
     kind: 'element',
     type: el.getAttribute('role') || TYPES[el.localName] || (el.children.length ? 'container' : 'text'),
-    label: redact(label),
+    label: redact(nameOf(el)),
     selector: selectorOf(el),
     section: redact(section, 60),
     rect: { x: r.x, y: r.y, w: r.width, h: r.height },
@@ -97,7 +99,7 @@ function inside(rect: PickRect): string[] {
   for (const el of document.querySelectorAll('h2, h3, button, a, th[scope=row], label, .nm, .t')) {
     const r = el.getBoundingClientRect();
     if (r.width && r.x >= rect.x && r.y >= rect.y && r.right <= rect.x + rect.w && r.bottom <= rect.y + rect.h) {
-      const t = redact(el.getAttribute('aria-label') || el.textContent, 50);
+      const t = redact(nameOf(el), 50);
       if (t && !out.includes(t)) out.push(t);
       if (out.length >= 6) break;
     }
@@ -210,5 +212,5 @@ export function environment() {
   const m = (re: RegExp, name: string) => { const x = re.exec(ua); return x ? `${name} ${x[1]}` : null; };
   const browser = m(/Edg\/(\d+)/, 'Edge') || m(/Firefox\/(\d+)/, 'Firefox') || m(/Chrome\/(\d+)/, 'Chrome') || m(/Version\/(\d+).*Safari/, 'Safari') || 'Other browser';
   const os = /iPhone|iPad/.test(ua) ? 'iOS' : /Android/.test(ua) ? 'Android' : /Mac OS X/.test(ua) ? 'macOS' : /Windows/.test(ua) ? 'Windows' : /Linux/.test(ua) ? 'Linux' : 'other';
-  return { url: location.pathname + location.hash, viewport: { w: innerWidth, h: innerHeight, dpr: devicePixelRatio }, browser: `${browser} · ${os}` };
+  return { url: redact(location.pathname + location.hash, 200), viewport: { w: innerWidth, h: innerHeight, dpr: devicePixelRatio }, browser: `${browser} · ${os}` };
 }
