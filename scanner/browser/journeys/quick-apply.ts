@@ -364,5 +364,30 @@ journey('The extension on a Lever form: your own values come after what the form
   await panel.getByText('Not filled · 1').waitFor();
   await panel.getByText('The form takes a place only from its own list: pick it on the page').waitFor();
   await until(async () => /The extension filled 6 boxes on the form; 1 not filled: Current location; 3 left for you; nothing was sent/.test(await row.locator('.qa-log').textContent() ?? ''), 'what the extension did, in the trail');
+
+  // The form is filled, so the extension itself holds the application no more (#580). Only the page does, for “Fill again”.
+  const looker = await context.newPage();
+  await looker.goto(`chrome-extension://${new URL(context.serviceWorkers()[0].url()).host}/popup.html`);
+  const holds = () => looker.evaluate(async () => { const { held } = await chrome.storage.session.get('held') as { held?: object }; return held ? 'packet' in held : null; });
+  assert.equal(await holds(), false, 'which form it was, and not what was in it');
+  await panel.getByRole('button', { name: 'Fill again' }).click();
+  await until(async () => (await row.locator('.qa-log').textContent() ?? '').split('The extension filled 6 boxes').length === 3, 'filled again, and told again');
+  // The form answers an error with a new page, long after the browser put the extension's background part to sleep: it is filled anew.
+  const cdp = await context.newCDPSession(looker);
+  await cdp.send('ServiceWorker.enable');
+  await cdp.send('ServiceWorker.stopAllWorkers');
+  await form.reload();
+  await panel.getByText('Nothing was sent.').waitFor();
+  assert.equal(await form.locator('input[name="email"]').inputValue(), 'jordan@samplemail.org');
+  await until(async () => (await holds()) === false, 'let go of again');
+  // The posting, which shows no form, and from there the form: the steps between pages keep it too.
+  await form.goto(form.url().replace(/\/apply$/, ''));
+  await panel.getByText('Nothing was sent.').waitFor();
+  // Sent: the page that says thanks is not the form. It gets nothing, and what the form gave back is gone seconds later.
+  await form.goto(form.url() + '/thanks');
+  await lull(2500, 'the extension begins to fill 1.2 seconds after the form is there (filler.ts)');
+  assert.equal(await form.locator('borderless-fill').count(), 0);
+  assert.equal(await holds(), true, 'for a moment, as the form may come back');
+  await until(async () => (await holds()) === false, 'gone without anyone asking', 30_000);
   clean(problems);
 });

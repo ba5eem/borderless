@@ -63,7 +63,7 @@ if (form.dataset.system === 'greenhouse') {
     await new Promise((r) => setTimeout(r, 300));
     form.querySelector<HTMLInputElement>('input[name="name"]')!.value = 'Read From The File';
     form.querySelector<HTMLInputElement>('input[name="resumeStorageId"]')!.value = 'stored-1';
-    resume.parentElement!.querySelector('.resume-upload-working')!.className = 'resume-upload-success';
+    resume.parentElement!.querySelector('span')!.className = 'resume-upload-success';
   });
   // Where you live is taken only as a place chosen from its list: words typed into the box are dropped when you leave it.
   const place = form.querySelector<HTMLInputElement>('#location-input')!;

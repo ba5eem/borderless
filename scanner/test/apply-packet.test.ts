@@ -115,7 +115,8 @@ test('the extension takes a message only for what it can be shown to be', () => 
 });
 
 test('the built extension: its parts, the app’s version, no request of its own, and only the sites it was built for', async () => {
-  assert.equal(sitePattern('http://127.0.0.1:8787'), 'http://127.0.0.1/*');
+  assert.equal(sitePattern('http://127.0.0.1:8787'), 'http://127.0.0.1:8787/*', 'that port only');
+  assert.equal(sitePattern('http://localhost'), 'http://localhost/*');
   assert.equal(sitePattern('https://jobs.my.example/'), 'https://jobs.my.example/*');
   for (const not of ['ftp://x.example', 'https://x.example/app', 'https://user:pw@x.example', 'https://x.example/?a=1', 'chrome://extensions']) assert.throws(() => sitePattern(not), /Not a site address/, not);
   const to = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'bl-ext-test-')), 'extension');
@@ -123,7 +124,7 @@ test('the built extension: its parts, the app’s version, no request of its own
     const { manifest } = await buildExtension({ to, sites: ['http://127.0.0.1:8787'] });
     assert.deepEqual(fs.readdirSync(to).sort(), ['background.js', 'bridge.js', 'filler.js', 'manifest.json', 'popup.html', 'popup.js']);
     assert.equal(manifest.version, /VERSION = '([\d.]+)'/.exec(fs.readFileSync(path.join(import.meta.dirname, '../../web/version.js'), 'utf8'))![1]);
-    assert.deepEqual(manifest.content_scripts[0].matches, ['https://borderless.cyclebyte.dev/*', 'http://127.0.0.1/*']);
+    assert.deepEqual(manifest.content_scripts[0].matches, ['https://borderless.cyclebyte.dev/*', 'http://127.0.0.1:8787/*']);
     // It asks the browser for memory of its own and nothing else: no reading of your tabs, no access to other sites.
     assert.deepEqual(manifest.permissions, ['storage']);
     assert.equal(manifest.host_permissions, undefined);

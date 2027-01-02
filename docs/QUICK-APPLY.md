@@ -154,10 +154,13 @@ Borderless, as before.
   about who you are and a consent box are named under "Left for you" and not touched. If you change the application
   after approving, the approval lapses, and the next press approves it as it is then.
 - **It fills only the form the application was made for.** The application names the hiring system, the employer's
-  board and the job. It is given to one tab, the one opened for it, and only while that tab shows that form.
+  board and the job. It is given to one tab, the one opened for it, and there only to the page or the frame that is that form.
 - **It touches no CAPTCHA**, signs in nowhere, and makes no request of its own. It has no server.
 - **It keeps nothing.** One application at a time, in the browser's memory (`chrome.storage.session`, which pages
-  cannot read). It is dropped when the form's tab is closed, when the browser is closed, and after 30 minutes.
+  cannot read). It is dropped as soon as the form is filled. Then only the form's own page still has it, for *Fill again*. When
+  that page goes away it gives the application back for 20 seconds, so that a form that loads again (after an error, or as a
+  next step) is filled again. An application whose form was never filled is dropped when the form's tab is closed, when the browser is closed, and
+  is given to no page after 30 minutes. What stays until then is which role's form it was.
 - **It asks for little.** The permission `storage`, and to run on six addresses: `job-boards.greenhouse.io`,
   `boards.greenhouse.io`, `jobs.lever.co` and the European ones, `job-boards.eu.greenhouse.io`,
   `boards.eu.greenhouse.io`, `jobs.eu.lever.co`, plus the Borderless site it was built for. It cannot
@@ -178,7 +181,7 @@ is meant is your choice, so the extension leaves that box and says why.
 |---|---|---|
 | The packet | `web/apply/packet.ts` | One approved application: each field by the name its form uses, its value or file, and what is left for you. Also which address is which form. Shared by the page and the extension |
 | The bridge | `extension/src/bridge.ts` | Runs on the Borderless page only. Passes window messages between the page and the extension, and says the extension is there |
-| The background part | `extension/src/background.ts` | Checks the packet, opens the form's own page, holds the packet for that tab, and passes the result back |
+| The background part | `extension/src/background.ts` | Checks the packet, opens the form's own page, holds the packet for that tab until the form is filled, and passes the result back |
 | The filler | `extension/src/filler.ts`, `fill.ts`, `match.ts`, `panel.ts` | Runs on the six form addresses. Asks whether an application waits for this form, fills it, reads it back, shows the result |
 | The button in the toolbar | `extension/popup.html`, `extension/src/popup.ts` | Says what the extension does on the page in front, and the steps (#506). Not needed to fill a form. It asks the extension's own part in that page, so it needs no right to read your tabs; on any other page it says that there is nothing to do |
 
@@ -220,6 +223,8 @@ For a Borderless you run yourself, build it for your address, or it will not see
 ```bash
 node scripts/build-extension.ts --site https://your.host
 ```
+
+Give the port too if it has one (`http://192.168.1.5:3000`). `http://localhost` without one means any port.
 
 Its version is the app's. Nothing built is kept in the repository.
 

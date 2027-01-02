@@ -5,7 +5,7 @@
 import { formAt, type Packet } from '../../web/apply/packet.ts';
 import { fillForm, formIsThere } from './fill.ts';
 import { showPanel } from './panel.ts';
-import type { TakeAnswer, ToPage, WhereAnswer } from './messages.ts';
+import type { TakeAnswer, ToBackground, ToPage, WhereAnswer } from './messages.ts';
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 async function waiting(): Promise<Packet | null> {
@@ -28,7 +28,13 @@ async function run(p: Packet) {
     await chrome.runtime.sendMessage({ type: 'done', report }).catch(() => {});
   } finally { busy = false; }
 }
+/** In this page's memory, for “Fill again”: the background part has let go of it once the form is filled. */
 let given: Packet | null = null;
+// This page goes away. The form may load again (an error, a next step) and has to be filled anew, so the background part gets it back, for seconds (#580).
+// Twice: that part may be asleep, and wakes too late for what a page says as it goes (pagehide); beforeunload comes while the next page is still on its way.
+for (const going of ['beforeunload', 'pagehide']) window.addEventListener(going, () => {
+  if (given) try { chrome.runtime.sendMessage({ type: 'back', packet: given } satisfies ToBackground).catch(() => {}); } catch { /* the extension was taken out or updated */ }
+});
 // The toolbar popup asks what this page is. Only a form answers; the role's title is the only thing it says of the application.
 chrome.runtime.onMessage.addListener((message, _sender, respond) => {
   const m = message as ToPage | null, at = formAt(location.href);
