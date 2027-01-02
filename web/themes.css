@@ -84,7 +84,7 @@
 }
 /* Light themes: no neon glow on the newest roles, and softer shadows. The top score chip
    takes the darker green so its number keeps 4.5:1 (issue #137). */
-[data-theme="paper"], [data-theme="glacier"] { --f-glow: transparent; --hi: #000; --score-hi: var(--green2); }
+[data-theme="paper"], [data-theme="glacier"] { --f-glow: transparent; --hi: #000; --score-hi: var(--green2); --status: var(--fg); }
 
 /* The picker. Each card carries its own data-theme, so its colours are that theme's. */
 dialog.themes { width: min(760px, 94vw); }

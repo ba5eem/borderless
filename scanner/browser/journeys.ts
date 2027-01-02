@@ -1053,6 +1053,34 @@ journey('the dot by a name: filled is sourced, hollow is unproven, orange is reg
   }
 });
 
+journey('phone: a chosen theme colours the whole page, the company and the settings too, and stays readable (#528)', async () => {
+  const { page, problems } = await app({ width: 390, height: 844, kv: RETURNING });
+  for (const theme of ['paper', 'glacier', 'departures']) {
+    await page.evaluate((t) => localStorage.setItem('borderless.theme', t), theme);
+    await page.goto(fx.base + '/');
+    await page.reload();
+    await page.locator('.mxr').first().waitFor();
+    const look = await page.evaluate(() => {
+      const host = document.querySelector('.mb-host')!, one = (s: string) => getComputedStyle(host.shadowRoot!.querySelector(s)!);
+      const probe = document.createElement('i'); document.body.append(probe);
+      const token = (k: string) => { probe.style.color = `var(--${k})`; return getComputedStyle(probe).color; };
+      const out = { host: getComputedStyle(host).backgroundColor, body: getComputedStyle(document.body).backgroundColor, sheet: one('.sheet').backgroundColor, panel: token('panel'), scheme: one('.sheet').colorScheme, page: getComputedStyle(document.documentElement).colorScheme };
+      probe.remove();
+      return out;
+    });
+    assert.equal(look.host, look.body, `${theme}: the phone layout has the page's background`);
+    assert.equal(look.sheet, look.panel, `${theme}: the sheet too`);
+    assert.equal(look.scheme, look.page, `${theme}: and its fields are light or dark with it`);
+    clean(problems);
+    await accessible(page, `the phone list in ${theme}`);
+    for (const area of ['opportunities', 'career', 'intelligence']) { await page.locator(`.tabbar [data-area="${area}"]`).click(); await accessible(page, `${area} on a phone in ${theme}`); }
+    await page.goto(fx.base + '/#northwind');
+    await page.locator('.prof.open h1').waitFor();
+    await accessible(page, `a company on a phone in ${theme}`);
+    problems.errors.length = 0; // axe itself tries an inline style here, which the page refuses
+  }
+});
+
 journey('accessibility: AI settings and the Paper theme (#495)', async () => {
   const { page } = await app({ kv: RETURNING });
   await page.locator('button.rn').first().waitFor();

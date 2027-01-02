@@ -3,7 +3,8 @@
 // full-screen company profile. Discover opens on the employer list, the charts folded above it. It is a different layout over the same state
 // as the desktop page: app.ts hands over its companies, filters, watchlist and details, and the
 // Claude layer (ai-ui.ts) and owner tools (admin.ts) are the same objects the desktop uses.
-// The shell lives in a shadow root so mobile.css and app.css never touch each other.
+// The shell lives in a shadow root so mobile.css and app.css never touch each other; the colours of the
+// theme are variables on <html>, which do reach into it (#528).
 
 import { companyChoices } from './avoid.ts';
 import { h, safeUrl, host, fmtDay, num } from './dom.ts';
@@ -414,7 +415,7 @@ export async function startMobile(ctx: MobileContext) {
     const sort = h('label', null, h('span', { class: 'vh' }, 'Sort'), h('select', { class: 'se', 'aria-label': 'Sort companies', onchange: (e: Event & { target: HTMLSelectElement }) => { S.sort = e.target.value; update(); } },
       SORTS.map(([v, t]) => h('option', { value: v, selected: S.sort === v }, 'Sort: ' + t))));
     const chartsBtn = h('button', { class: 'fbtn charts', type: 'button', 'aria-expanded': String(U.charts), 'aria-controls': 'mcharts', onclick: () => { U.charts = !U.charts; update(); } }, icon('pulse'), 'Charts');
-    const bar = h('header', { class: 'bar flow' },
+    const bar = h('header', { class: 'bar' },
       h('div', { class: 'row' }, h('h1', { class: 'brand' }, h('a', { href: '/', onclick: (e: MouseEvent) => { if (e.ctrlKey || e.metaKey) return; e.preventDefault(); U.ahead = false; update(); window.scrollTo(0, 0); } }, 'BORDERLESS ', h('span', null, 'PULSE'))), h('span', { class: 'm cnt' }, `${L.length}`), h('span', { class: 'grow' }),
         ctx.openChat ? h('button', { class: 'fbtn chatb', type: 'button', onclick: () => ctx.openChat!() }, 'Chat') : null,
         ctx.newJobs ? slotted('newjobs', ctx.newJobs.button) : null,
@@ -466,7 +467,7 @@ export async function startMobile(ctx: MobileContext) {
       act ? h('button', { class: 'lk', type: 'button', onclick: () => go('discover') }, `${act} company filter${act === 1 ? '' : 's'}`) : null,
       h('button', { class: 'ib', type: 'button', 'aria-label': 'Profile and title filters', onclick: () => openSettings() }, icon('gear')));
     const runbar = h('div', { class: 'runwrap' }, h('slot', { name: 'run' }));
-    if (!cand) return h('div', { class: 'view' }, h('header', { class: 'bar flow' }, top, oppSwitch(), runbar), h('div', { class: 'empty' }, loadingNote()));
+    if (!cand) return h('div', { class: 'view' }, h('header', { class: 'bar' }, top, oppSwitch(), runbar), h('div', { class: 'empty' }, loadingNote()));
 
     // New since your last visit; on a first visit, new since tracking began (first-scan roles are not new).
     const lv = ai.data.lastVisit, ts = P().trackingSince;
@@ -497,7 +498,7 @@ export async function startMobile(ctx: MobileContext) {
     const checked = cand.filter((p) => ai.labelOf(p.id)).length;
     const chip = <K extends keyof typeof M>(key: K, val: (typeof M)[K], label: string, n?: number) => h('button', { class: 'chip sm', type: 'button', 'aria-pressed': String(M[key] === val), onclick: () => { M[key] = val; M.lim = 40; update(); } }, label, n !== undefined ? h('span', { class: 'm' }, num(n)) : null);
     const tog = (key: 'scored' | 'newOnly' | 'hideApplied' | 'showHidden', label: string) => h('button', { class: 'chip sm', type: 'button', 'aria-pressed': String(M[key]), onclick: () => { M[key] = !M[key]; M.lim = 40; update(); } }, label);
-    const bar = h('header', { class: 'bar flow' }, top, oppSwitch(),
+    const bar = h('header', { class: 'bar' }, top, oppSwitch(),
       h('div', { class: 'big', style: { marginTop: '8px' } }, h('strong', { style: { fontSize: '36px' } }, num(rows.length)), h('span', null, 'matching roles')),
       h('div', { class: 'funnel' }, h('span', null, h('b', null, num(cand.length)), ' title match'), h('span', null, h('b', null, num(cand.length - rows.length)), ' hidden'),
         h('span', null, h('b', null, num(checked)), ' checked'), h('span', null, h('b', null, num(scoredN)), ' scored')),
@@ -646,7 +647,7 @@ export async function startMobile(ctx: MobileContext) {
   function oppView(): View {
     if (U.opp === 'matches' || !ctx.opps) return matchesView();
     const act = activeFilters().length;
-    return h('div', { class: 'view' }, h('header', { class: 'bar flow' },
+    return h('div', { class: 'view' }, h('header', { class: 'bar' },
       h('div', { class: 'row' }, h('h1', { class: 'ttl' }, 'Opportunities'), h('span', { class: 'grow' }), oppSwitch()),
       act ? h('button', { class: 'lk', type: 'button', onclick: () => go('discover') }, `${act} company filter${act === 1 ? '' : 's'} on`) : null),
     h('div', { class: 'lightwrap' }, slotted('opps', ctx.opps.view())));
@@ -654,7 +655,7 @@ export async function startMobile(ctx: MobileContext) {
   function appsView(): View {
     if (!ctx.apps) return h('div', { class: 'view' }, h('p', { class: 'empty' }, 'Applications are loading…'));
     ctx.apps.render();
-    return h('div', { class: 'view' }, h('header', { class: 'bar flow' },
+    return h('div', { class: 'view' }, h('header', { class: 'bar' },
       h('div', { class: 'row' }, h('h1', { class: 'ttl' }, 'Applications'), h('span', { class: 'grow' }),
         ctx.stats ? h('button', { class: 'lk', type: 'button', onclick: () => ctx.stats!.open() }, 'Analytics') : null,
         ctx.docs ? h('button', { class: 'lk', type: 'button', onclick: () => ctx.docs!.open() }, 'Résumés') : null,
@@ -1044,6 +1045,8 @@ export async function startMobile(ctx: MobileContext) {
   ctx.app.append(hostEl); // the stylesheet only loads once the shadow root is in the document
   await cssReady;
   root.append(shell, tabbar, profEl, scrim, sheet);
+  // The browser's own bar has the colour of the theme too (#528).
+  document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')!.content = getComputedStyle(hostEl).getPropertyValue('--status').trim() || getComputedStyle(hostEl).getPropertyValue('--bg').trim();
   ctx.app.replaceChildren(hostEl, ai.dialog, ai.dataDialog, ai.postingDialog, owner.dialog);
   // Coming from the desktop layout (a rotation or a resize, #149): the same area and view, the
   // company you had opened, the same rows in view and the same focus.

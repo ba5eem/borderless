@@ -706,6 +706,7 @@ html.mb { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 html.mb, html.mb body { height: auto; min-height: 100%; }
 html.mb body { overflow-x: clip; overscroll-behavior-y: none; font-size: 14px; -webkit-tap-highlight-color: transparent; }
 html.mb .app { height: auto; display: block; }
+html:not([data-theme]) .mb-host { color-scheme: dark; } /* the phone layout's own fields and bars in Night Shift; the other themes say theirs on <html> (#528) */
 html.mb dialog.settings { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; border: 0;
   padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px); }
 html.mb .shead { padding: 10px 14px; }
