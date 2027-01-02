@@ -42,7 +42,14 @@ export interface BoardCheck {
   page?: BoardEntry['careers_page'];
   warning?: string;
   error?: string;
+  /** Why nothing was found, in the words of the site or the network. */
+  why?: string;
+  /** What came of reading its roles: how many, or why not. `waiting`: another scan was running, the next one reads them (#570). */
+  scan?: { state: 'read'; seen: number; errors: number } | { state: 'waiting' } | { state: 'failed'; error: string };
 }
+type ScanEnd = NonNullable<BoardCheck['scan']>;
+/** The end of a scan as a check tells it. */
+const readEnd = (stats: unknown): ScanEnd => { const s = (stats ?? {}) as { seen?: number; board_errors?: number; page_errors?: number }; return { state: 'read', seen: s.seen ?? 0, errors: (s.board_errors ?? 0) + (s.page_errors ?? 0) }; };
 export interface AdminOptions {
   log?: (message: unknown) => void;
   discover?: (company: SeedCompany, override: BoardOverride | null) => Promise<Discovery>;
@@ -183,8 +190,8 @@ export function createAdmin(db: Pool, { log = console.error, discover = discover
     job = { kind: reason, company, startedAt: new Date().toISOString() };
     const mine = job;
     const done = work.track(scan(db, { only: company ? [company] : null, concurrency: scanConcurrency, startedBy: 'owner', log: () => {} })
-      .then((stats) => { lastJob = { ...mine, finishedAt: new Date().toISOString(), stats }; })
-      .catch((err) => { lastJob = { ...mine, finishedAt: new Date().toISOString(), error: err instanceof ScanBusy ? 'The scheduled scan was running; try again when it ends.' : err.message }; if (!(err instanceof ScanBusy)) log(err); })
+      .then((stats): ScanEnd => { lastJob = { ...mine, finishedAt: new Date().toISOString(), stats }; return readEnd(stats); })
+      .catch((err): ScanEnd => { lastJob = { ...mine, finishedAt: new Date().toISOString(), error: err instanceof ScanBusy ? 'The scheduled scan was running; try again when it ends.' : err.message }; if (err instanceof ScanBusy) return { state: 'waiting' }; log(err); return { state: 'failed', error: (err as Error).message }; })
       .finally(() => { job = null; }));
     return { job: mine, done };
   }
@@ -228,11 +235,12 @@ export function createAdmin(db: Pool, { log = console.error, discover = discover
         state.warning = 'The re-check could not read anything; the last board or page that worked is kept.';
         await note('recheck_failed', company, { errors });
       }
+      if (!followable(entry) && errors[0]) state.why = errors[0].slice(0, 300);
       await edit(company, { discovery: entry });
       await sync(db);
       Object.assign(state, { state: 'scanning', boards: entry.boards, page: entry.careers_page });
       // Scan just this company so its roles show at once; if a scan is running, the next hourly one picks it up.
-      try { await startRescan(company, { reason: 'check' }).done; } catch (err) { if (!(err instanceof ScanBusy)) throw err; }
+      try { state.scan = await startRescan(company, { reason: 'check' }).done; } catch (err) { if (!(err instanceof ScanBusy)) throw err; state.scan = { state: 'waiting' }; }
       Object.assign(state, { state: 'done', at: new Date().toISOString() });
     })().catch((err) => { Object.assign(state, { state: 'failed', error: err.message }); log(err); }));
     return { state, done };
@@ -286,7 +294,7 @@ export function createAdmin(db: Pool, { log = console.error, discover = discover
     }
     if (discovery) {
       let done = Promise.resolve();
-      try { done = startRescan(record.id, { reason: 'check' }).done; } catch (err) { if (!(err instanceof ScanBusy)) throw err; }
+      try { done = startRescan(record.id, { reason: 'check' }).done.then(() => {}); } catch (err) { if (!(err instanceof ScanBusy)) throw err; }
       return { id: record.id, record, done };
     }
     const { done } = startCheck(record.id, record);

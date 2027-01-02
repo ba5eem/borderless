@@ -1,10 +1,14 @@
 // A picture of a part of the page for a new issue, without asking to share the tab (#292). The page
 // is drawn again on a canvas from what the browser has laid out: every box and every word at the
 // place and in the colours it has on your screen, so an overlap or a cut-off text shows as it is.
-// Patterned backgrounds are left out. What you type in a password or key field is never drawn.
+// Patterned backgrounds are left out. The picture is public, so what is yours is a grey bar as long as the words (private.ts, #578):
+// what you typed in any field, your files, notes and conversations. The boxes, buttons and labels are drawn as they are.
 
 import { cropFor, encode, MAX_W } from './capture.ts';
+import { popups } from './dom.ts';
+import { masked, personalAt, viewOf, within } from './private.ts';
 import { sure } from './sure.ts';
+import type { View } from './private.ts';
 
 /** A part of the window, in CSS pixels. */
 interface Box { x: number; y: number; w: number; h: number }
@@ -42,11 +46,18 @@ async function paint(g: CanvasRenderingContext2D, s: Box, view: { w: number; h: 
     g.fillText(said, 0, 0);
     g.restore();
   }
-  /** One line of text in a field, where the browser does not say where its words are. */
-  function line(str: string, x: number, r: Box, cs: TextStyle, clip: Box) {
+  /** A bar in the place of words that are yours. */
+  function bar(r: Box, cs: TextStyle, clip: Box) {
+    const h = px(cs.fontSize) * 0.6, at = cut({ x: r.x, y: r.y + (r.h - h) / 2, w: r.w, h }, clip), alpha = g.globalAlpha;
+    g.globalAlpha = alpha * 0.35; g.fillStyle = cs.color; g.fillRect(at.x, at.y, at.w, at.h); g.globalAlpha = alpha;
+  }
+  /** One line of text in a field, where the browser does not say where its words are. hide: as bars. */
+  function line(str: string, x: number, r: Box, cs: TextStyle, clip: Box, hide = false) {
     g.save(); g.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
-    const w = g.measureText(str).width; g.restore();
-    text(str, { x, y: r.y, w, h: r.h }, cs, clip);
+    const wide = (t: string) => g.measureText(t).width, w = wide(str), bars = hide ? [...str.matchAll(/\S+/g)].map((m) => ({ x: x + wide(str.slice(0, m.index)), y: r.y, w: wide(m[0]), h: r.h })) : [];
+    g.restore();
+    if (!hide) text(str, { x, y: r.y, w, h: r.h }, cs, clip);
+    for (const b of bars) bar(b, cs, clip);
   }
   function under(el: Element, r: Box, clip: Box) {
     for (let e: Element | null = el, i = 0; e && i < 3; e = e.parentElement, i++) {
@@ -58,11 +69,12 @@ async function paint(g: CanvasRenderingContext2D, s: Box, view: { w: number; h: 
       if (d.display !== 'inline') return;
     }
   }
-  function words(node: Text, el: Element, cs: CSSStyleDeclaration, clip: Box) {
-    const s0 = node.data, range = document.createRange();
+  function words(node: Text, el: Element, cs: CSSStyleDeclaration, clip: Box, hide: boolean) {
+    const s0 = node.data, range = document.createRange(), personal = personalAt(s0);
     for (const m of s0.matchAll(/\S+/g)) {
       range.setStart(node, m.index); range.setEnd(node, m.index + m[0].length);
       const rs = range.getClientRects();
+      if (hide || personal(m.index, m.index + m[0].length)) { for (const r of rs) bar(boxOf(r), cs, clip); continue; }
       if (rs.length < 2) { if (rs[0]) text(m[0], boxOf(rs[0]), cs, clip); continue; }
       // A word broken over lines: letter by letter.
       let i = m.index;
@@ -92,11 +104,12 @@ async function paint(g: CanvasRenderingContext2D, s: Box, view: { w: number; h: 
     try { g.drawImage(src, r.x, r.y, r.w, r.h); } catch { /* not loaded */ }
     g.restore();
   }
-  async function svg(el: SVGSVGElement, r: Box, clip: Box) {
+  async function svg(el: SVGSVGElement, r: Box, clip: Box, hide: boolean) {
     if (!r.w || !r.h || !hits(r, clip)) return;
     const copy = el.cloneNode(true) as SVGSVGElement, from = [el, ...el.querySelectorAll('*')], to = [copy, ...copy.querySelectorAll<SVGElement>('*')];
     const keep = ['fill', 'stroke', 'stroke-width', 'stroke-dasharray', 'stroke-linecap', 'stroke-linejoin', 'opacity', 'fill-opacity', 'stroke-opacity', 'display', 'visibility', 'font-size', 'font-weight', 'font-family', 'text-anchor', 'transform'];
     from.forEach((e, i) => { const cs = getComputedStyle(e), it = to[i]; if (!it) return; it.removeAttribute('style'); for (const k of keep) if (k !== 'transform' || cs.transform !== 'none') it.style.setProperty(k, cs.getPropertyValue(k)); });
+    if (hide) { const dots = (n: Node) => { if (n.nodeType === 3) n.textContent = (n.textContent ?? '').replace(/\S/g, '•'); else n.childNodes.forEach(dots); }; copy.querySelectorAll('text').forEach(dots); }
     copy.style.removeProperty('transform');
     copy.setAttribute('xmlns', 'http://www.w3.org/2000/svg'); copy.setAttribute('width', String(r.w)); copy.setAttribute('height', String(r.h));
     const img = new Image();
@@ -104,33 +117,38 @@ async function paint(g: CanvasRenderingContext2D, s: Box, view: { w: number; h: 
     try { await img.decode(); } catch { return; }
     await image(img, r, clip);
   }
-  function field(el: Field, r: Box, cs: CSSStyleDeclaration, clip: Box) {
+  function field(el: Field, r: Box, cs: CSSStyleDeclaration, clip: Box, v: View) {
     const type = el.type, c = cut(r, clip), left = r.x + px(cs.borderLeftWidth) + px(cs.paddingLeft);
     if (type === 'checkbox' || type === 'radio') {
+      if (v !== 'open') { grey(r, clip); return; } // which box you ticked can say something about you
       g.save(); g.strokeStyle = cs.color; g.fillStyle = el.checked ? (cs.accentColor === 'auto' ? '#6ea8fe' : cs.accentColor) : 'transparent'; g.lineWidth = 1;
       g.beginPath(); if (type === 'radio') g.arc(r.x + r.w / 2, r.y + r.h / 2, Math.max(0, r.w / 2 - 1), 0, 7); else g.rect(r.x + 0.5, r.y + 0.5, Math.max(0, r.w - 1), Math.max(0, r.h - 1));
       g.fill(); g.stroke(); g.restore(); return;
     }
     if (/^(range|file|color|hidden)$/.test(type)) return;
-    if (el.localName === 'select') { line(el.selectedOptions[0]?.label ?? '', left, r, cs, cs.overflowX === 'visible' ? clip : c); const a = px(cs.fontSize), e = { x: r.x + r.w - a - 1, y: r.y + 1, w: a, h: Math.max(0, r.h - 2) }, over = cut(e, c); g.fillStyle = cs.backgroundColor; g.fillRect(over.x, over.y, over.w, over.h); line('▾', e.x, r, cs, c); return; }
+    if (el.localName === 'select') { line(el.selectedOptions[0]?.label ?? '', left, r, cs, cs.overflowX === 'visible' ? clip : c, v !== 'open'); const a = px(cs.fontSize), e = { x: r.x + r.w - a - 1, y: r.y + 1, w: a, h: Math.max(0, r.h - 2) }, over = cut(e, c); g.fillStyle = cs.backgroundColor; g.fillRect(over.x, over.y, over.w, over.h); line('▾', e.x, r, cs, c); return; }
     const value = type === 'password' ? '•'.repeat(Math.min(12, el.value.length)) : el.value || (type === 'date' ? 'mm/dd/yyyy' : '');
     const ink = value ? cs : { ...style(cs), color: getComputedStyle(el, '::placeholder').color };
-    const said = value || el.placeholder || '';
-    if (el.localName !== 'textarea') { line(said, left, r, ink, c); return; }
+    // Everything typed is a bar; what the page itself wrote in the field stays.
+    const said = value || el.placeholder || '', hide = v === 'yours' || (!!el.value && !/^(?:password|button|submit|reset)$/.test(type));
+    if (el.localName !== 'textarea') { line(said, left, r, ink, c, hide); return; }
     const lh = px(cs.lineHeight) || px(cs.fontSize) * 1.3, wide = r.w - px(cs.paddingLeft) - px(cs.paddingRight);
     g.save(); g.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
     const rows: string[] = [];
     for (const para of said.slice(0, 6000).split('\n')) { let row = ''; for (const w of para.split(' ')) { const next = row ? `${row} ${w}` : w; if (row && g.measureText(next).width > wide) { rows.push(row); row = w; } else row = next; } rows.push(row); }
     g.restore();
-    rows.forEach((row, i) => line(row, left, { x: left, y: r.y + px(cs.paddingTop) + i * lh - el.scrollTop, w: wide, h: lh }, ink, c));
+    rows.forEach((row, i) => line(row, left, { x: left, y: r.y + px(cs.paddingTop) + i * lh - el.scrollTop, w: wide, h: lh }, ink, c, hide));
   }
+  /** A box without what is in it. */
+  function grey(r: Box, clip: Box) { const at = cut(r, clip); g.fillStyle = 'rgba(128,128,128,.4)'; g.fillRect(at.x, at.y, at.w, at.h); }
   const style = (cs: TextStyle): TextStyle => ({ fontStyle: cs.fontStyle, fontWeight: cs.fontWeight, fontSize: cs.fontSize, fontFamily: cs.fontFamily, letterSpacing: cs.letterSpacing, textTransform: cs.textTransform, color: cs.color });
 
-  async function draw(el: Element, clip: Box, isTop = false) {
+  async function draw(el: Element, clip: Box, around: View, isTop = false) {
     if (SKIP.has(el.nodeName) || el.classList?.contains('picker') || el.classList?.contains('toast')) return;
     if (!isTop && inTopLayer(el)) { top.push(el); return; }
     const cs = getComputedStyle(el);
     if (cs.display === 'none' || +cs.opacity === 0) return;
+    const v = isTop ? viewOf(el) : within(el, around), hide = masked(v);
     const r = boxOf(el.getBoundingClientRect()), shown = cs.visibility === 'visible', flows = cs.display === 'contents';
     if (cs.position === 'fixed') clip = s;
     const alpha = g.globalAlpha;
@@ -138,10 +156,11 @@ async function paint(g: CanvasRenderingContext2D, s: Box, view: { w: number; h: 
     if (shown && !flows) {
       // An inline element over several lines has a box on each.
       for (const b of cs.display === 'inline' ? [...el.getClientRects()].map(boxOf) : [r]) box(b, cs, clip);
-      if (/^(input|select|textarea)$/.test(el.localName)) { field(el as Field, r, cs, clip); g.globalAlpha = alpha; return; }
-      if (el.localName === 'svg') { await svg(el as SVGSVGElement, r, clip); g.globalAlpha = alpha; return; }
-      if (el.localName === 'img' && (el as HTMLImageElement).complete && new URL((el as HTMLImageElement).currentSrc || 'about:blank', location.href).origin === location.origin) await image(el as HTMLImageElement, r, clip);
-      if (el.localName === 'canvas') await image(el as HTMLCanvasElement, r, clip);
+      if (/^(input|select|textarea)$/.test(el.localName)) { field(el as Field, r, cs, clip, v); g.globalAlpha = alpha; return; }
+      if (el.localName === 'svg') { await svg(el as SVGSVGElement, r, clip, hide); g.globalAlpha = alpha; return; }
+      if (hide && /^(img|canvas)$/.test(el.localName)) grey(r, clip);
+      else if (el.localName === 'img' && (el as HTMLImageElement).complete && new URL((el as HTMLImageElement).currentSrc || 'about:blank', location.href).origin === location.origin) await image(el as HTMLImageElement, r, clip);
+      else if (el.localName === 'canvas') await image(el as HTMLCanvasElement, r, clip);
     }
     let inner = clip;
     if (!flows && cs.display !== 'inline' && cs.overflowX !== 'visible') inner = cut(clip, { x: r.x + px(cs.borderLeftWidth), y: r.y + px(cs.borderTopWidth), w: r.w - px(cs.borderLeftWidth) - px(cs.borderRightWidth), h: r.h - px(cs.borderTopWidth) - px(cs.borderBottomWidth) });
@@ -149,29 +168,30 @@ async function paint(g: CanvasRenderingContext2D, s: Box, view: { w: number; h: 
       const dots = cs.textOverflow === 'ellipsis' && el.scrollWidth > el.clientWidth + 1;
       if (dots) { const w = px(cs.fontSize) * 0.9; line('…', inner.x + inner.w - w, r, cs, inner); inner = { ...inner, w: Math.max(0, inner.w - w) }; }
       const before = getComputedStyle(el, '::before'), said = /^"(.+)"$/.exec(before.content)?.[1];
-      if (shown && said && before.position === 'static') line(said, r.x + px(cs.borderLeftWidth) + px(cs.paddingLeft), { ...r, h: Math.min(r.h, px(cs.lineHeight) || r.h) }, before, inner);
+      if (shown && said && before.position === 'static') line(said, r.x + px(cs.borderLeftWidth) + px(cs.paddingLeft), { ...r, h: Math.min(r.h, px(cs.lineHeight) || r.h) }, before, inner, hide);
       if (shown && cs.display === 'list-item' && !/none/.test(cs.listStyleType)) line(el.localName === 'summary' ? ((el.parentElement as HTMLDetailsElement).open ? '▾' : '▸') : '•', r.x - (el.localName === 'summary' ? 0 : px(cs.fontSize)), { ...r, h: px(cs.lineHeight) || px(cs.fontSize) * 1.4 }, cs, clip);
       const later: [z: number, n: Element][] = [];
       for (const n of (el.shadowRoot ?? el).childNodes) {
         if (el.localName === 'details' && !(el as HTMLDetailsElement).open && n.nodeName !== 'SUMMARY') continue; // folded: its words have a place, but are not on screen
-        if (n.nodeType === 3) { if (shown && (n as Text).data.trim()) words(n as Text, el, cs, inner); continue; }
+        if (n.nodeType === 3) { if (shown && (n as Text).data.trim()) words(n as Text, el, cs, inner, hide); continue; }
         if (n.nodeType !== 1) continue;
         const c = getComputedStyle(n as Element), z = parseInt(c.zIndex, 10) || 0;
-        if (c.position !== 'static' || z) later.push([z, n as Element]); else await draw(n as Element, inner);
+        if (c.position !== 'static' || z) later.push([z, n as Element]); else await draw(n as Element, inner, v);
       }
-      for (const [, n] of later.sort((a, b) => a[0] - b[0])) await draw(n, inner);
+      for (const [, n] of later.sort((a, b) => a[0] - b[0])) await draw(n, inner, v);
     }
     g.globalAlpha = alpha;
   }
 
   g.fillStyle = [document.body, document.documentElement].map((e) => getComputedStyle(e).backgroundColor).find(seen) ?? '#fff';
   g.fillRect(s.x, s.y, s.w, s.h);
-  await draw(document.body, s);
+  await draw(document.body, s, 'open');
   // Popups are over everything, in the order they opened, each with its veil.
-  for (const el of top) { // one that is drawn can add the ones inside it
+  const order: Element[] = popups(), last = (el: Element) => (order.includes(el) ? order.indexOf(el) : order.length);
+  for (const el of top.sort((a, b) => last(a) - last(b))) { // one that is drawn can add the ones inside it
     const veil = getComputedStyle(el, '::backdrop').backgroundColor;
     if (seen(veil)) { g.fillStyle = veil; g.fillRect(0, 0, view.w, view.h); }
-    await draw(el, s, true);
+    await draw(el, s, 'open', true);
   }
 }
 

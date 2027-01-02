@@ -95,7 +95,7 @@ unless the code is wrong.
 - [ ] **Quick apply.** Borderless sends no application, and no detail of a person to its server
       (`web/apply/`; the server only reads public forms, `scanner/src/ats/forms.ts`). The extension (`extension/`) puts
       an approved application into the employer's form in the person's own browser, at their click: it never presses
-      the form's button, fills only what was approved, keeps nothing and makes no request. A file it attaches is
+      the form's button, fills only what was approved, lets go of it once the form is filled (`KEEP_MS` and `AGAIN_MS` in `web/apply/packet.ts`) and makes no request. A file it attaches is
       uploaded by the form at once; the button, [QUICK-APPLY.md](QUICK-APPLY.md) and `web/privacy.html` say so. Try it on
       one real Greenhouse form and one real Lever form, without sending, when either system changes its page. What each hiring system allows is in
       `web/apply/systems.ts` with its sources: read them again now and then, update `checked`, and keep

@@ -124,7 +124,7 @@ export function createChooser(ctx: ChooserContext) {
   function stepEl(o: Option, st: Step, now: boolean): HTMLElement {
     const main = now ? 'sg on' : 'lk', more = now ? 'sg' : 'lk', job = o.job, usual = docs.generals()[0];
     const acts: Kid[] = st.done ? [] : st.key === 'read' ? [inApp(job) ? btn('Read it', () => { tracker.open(job, 'read'); if (typeof job.id === 'number') ai.openPosting(job.id); }, main) : h('a', { class: main, href: safeUrl(job.url), target: '_blank', rel: 'noopener noreferrer', onclick: () => tracker.open(job, 'link') }, 'Read it ↗')]
-      : st.key === 'resume' ? [usual ? btn(`Use “${usual.name}”`, () => { tracker.touch(job); tracker.setDocs(o.key, { resume: usual.id }); }, main, 'Use this résumé as it is. It is linked to the role, so you can see later which one you sent.') : btn('Add a résumé', () => docs.open(), main),
+      : st.key === 'resume' ? [usual ? btn(['Use ', h('span', { 'data-private': '' }, `“${usual.name}”`)], () => { tracker.touch(job); tracker.setDocs(o.key, { resume: usual.id }); }, main, 'Use this résumé as it is. It is linked to the role, so you can see later which one you sent.') : btn('Add a résumé', () => docs.open(), main),
         btn('Work on it', () => ctx.openWork(job), more, 'The posting beside your résumé, to edit it yourself'), btn('Customize', () => customizeResume(job), more, customizeTip())]
         : st.key === 'cover' ? [btn('Write one', () => ctx.openCover(job), 'lk')]
           : [applyControl(job, { tracker, cls: `${main} ch-go` }), btn('Mark applied', () => tracker.setApplied(job, true), more)];

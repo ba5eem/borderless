@@ -8,6 +8,20 @@ export type Kind = keyof typeof KINDS;
 export interface Release { version: string; date: string; title: string; items: [kind: Kind, text: string][] }
 
 export const CHANGES: Release[] = [
+  { version: '1.22.0', date: '2027-01-02', title: 'Opened today, real project links, and quieter tips', items: [
+    ['new', 'A small eye marks the companies you opened today, in every list. It is gone the next day.'],
+    ['new', 'Beside a posting, the DISC reading says which of the four the posting’s own words ask more of than your résumé shows, quotes them, and can ask for a new résumé with that in mind.'],
+    ['new', 'Each project in a résumé made for a role links to its own page, in the Word file, the PDF and the preview. The address comes from your files or from you: one that is not sure is asked for, never guessed, and a wrong one can be changed or removed.'],
+    ['better', 'Where a posting has to be pasted, a link beside the box opens it in a new tab, and what you paste is kept for every window that needs it.'],
+    ['fixed', 'With explanations on hover turned off in Preferences, nothing pops up by itself any more, the browser’s own tooltips included. When on, they wait until the pointer rests.'],
+    ['fixed', 'Picking parts of the page for an issue works in every popup, also in one opened from another.'],
+    ['fixed', 'Every button in the owner’s Admin says beside it at once that it is working, and then what came of it.'],
+    ['better', 'A picture or report for a public issue now covers what is yours: what you typed, your notes, files and chats, and the link of a role from your own search.'],
+    ['better', 'A cover letter no longer says what you lack unless your note asks for it, and it points out every number, employer or name your own files do not have.'],
+    ['better', 'The browser extension lets go of your application once the form is filled, instead of holding it for up to 30 minutes.'],
+    ['better', 'Links from job boards, searches and AI answers open only when they are real web addresses.'],
+    ['better', 'Visitors whose own address the server cannot see now share one generous limit instead of having none, and the Borderless command for AI apps gives up on answers without end.'],
+  ] },
   { version: '1.21.5', date: '2027-01-02', title: 'Three repairs', items: [
     ['fixed', 'A tab still open on an older version is told of every application you save, so it no longer writes its older copy over it.'],
     ['fixed', 'On a phone, an employer with a role that a check found open worldwide is no longer grey, nor counted as having no role for you.'],

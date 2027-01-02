@@ -7,7 +7,7 @@
 import { letterLines, lines, linksIn, TIGHT } from './resume-file.ts';
 import { sure } from './sure.ts';
 import type { Line, LineKind, Tight } from './resume-file.ts';
-import type { LetterParts, ResumeParts } from './types.ts';
+import type { LetterParts, ResumeLink, ResumeParts } from './types.ts';
 
 /** F1, F2: Helvetica and its bold. F3, F4: the font in the file, and its bold. */
 type Font = 'F1' | 'F2' | 'F3' | 'F4';
@@ -137,18 +137,23 @@ function write(all: Line[], who: string, what: string, fonts: PdfFonts | null, t
   const width = (s: string, font: Font, size: number) => { let n = 0; const o = own[font]; for (const c of s) n += sure(o ? o.wide[shape(o, c)] : WIDE[font as 'F1' | 'F2'][codeOf(c) - 32], 'the width of this letter'); return n * size / 1000; };
   const show = (s: string, font: Font) => { const o = own[font]; return o ? `<${[...s].map((c) => { const g = shape(o, c); used[font as 'F3' | 'F4'].set(g, c); return g.toString(16).padStart(4, '0'); }).join('')}>` : str(s); };
   /** Helvetica where it can, the font in the file where it must. */
-  const words = (text: unknown, font: 'F1' | 'F2') => clean(text, fonts).split(' ').filter(Boolean).map((w): Word => {
-    const [l] = linksIn(w);
-    return [w, [...w].every((c) => CODE.has(c)) ? font : font === 'F2' ? 'F4' : 'F3', l && { href: l.href, from: l.at, to: l.at + l.text.length }];
-  });
+  const words = (text: unknown, font: 'F1' | 'F2', named: ResumeLink[] = []) => {
+    const t = clean(text, fonts), links = linksIn(t, named.map((l) => ({ ...l, text: clean(l.text, fonts) })));
+    let at = 0;
+    return t.split(' ').filter(Boolean).map((w): Word => {
+      const from = at, to = at + w.length, l = links.find((x) => x.at < to && x.at + x.text.length > from);
+      at = to + 1;
+      return [w, [...w].every((c) => CODE.has(c)) ? font : font === 'F2' ? 'F4' : 'F3', l && { href: l.href, from: Math.max(0, l.at - from), to: Math.min(w.length, l.at + l.text.length - from) }];
+    });
+  };
   const sheet = () => ({ marks: [] as string[], annots: [] as string[] });
   let here = sheet(); // the page being written
   const pages = [here], next = () => { here = sheet(); pages.push(here); y = page.h - page.y; };
   let y = page.h - page.y;
-  for (const [kind, text, group] of all) {
+  for (const [kind, text, group, named] of all) {
     const [look, full, full0, full1, grey, below = 0] = LOOK[kind], size = Math.max(9, Math.round(full * T.size * 10) / 10), before = full0 * T.gap, after = full1 * T.gap, font = look === 'bold' ? 'F2' : 'F1';
     const step = size * 1.25, indent = kind === 'li' ? 14 : 0;
-    const said = [...(kind === 'skill' && clean(group, fonts) ? words(`${group}:`, 'F2') : []), ...words(text, font)];
+    const said = [...(kind === 'skill' && clean(group, fonts) ? words(`${group}:`, 'F2') : []), ...words(text, font, named)];
     if (!said.length) continue;
     if (here.marks.length) y -= before;
     if (y - step - below < page.y) next();
@@ -160,14 +165,21 @@ function write(all: Line[], who: string, what: string, fonts: PdfFonts | null, t
       for (const [t, f] of line) { const last = runs.at(-1); if (last?.[1] === f) last[0] += ` ${t}`; else { if (last) last[0] += ' '; runs.push([t, f]); } }
       if (indent && !i) { const head = runs[0]; if (head?.[1] === font) head[0] = `• ${head[0]}`; else runs.unshift(['• ', font]); }
       // An address is underlined and can be pressed (#505); its words stay words.
-      let at = page.x + indent;
+      let at = page.x + indent, goesOn = false;
+      const drawn: Link[] = [];
       for (const [t, f, l] of line) {
         if (l) {
           const from = at + width(t.slice(0, l.from), f, size), to = from + width(t.slice(l.from, l.to), f, size);
-          here.annots.push(`<< /Type /Annot /Subtype /Link /Border [0 0 0] /Rect [${n2(from)} ${n2(y)} ${n2(to)} ${n2(y + step)}] /A << /S /URI /URI (${l.href.replace(/[()\\]/g, '\\$&')}) >> >>`);
-          here.marks.push(`${grey} G 0.5 w ${n2(from)} ${n2(y + size * 0.25 - 1.3)} m ${n2(to)} ${n2(y + size * 0.25 - 1.3)} l S`);
+          // A name of several words is one link, its spaces too.
+          const last = goesOn && !l.from ? drawn.at(-1) : undefined;
+          if (last?.href === l.href) last.to = to; else drawn.push({ href: l.href, from, to });
         }
+        goesOn = l?.to === t.length;
         at += width(t, f, size) + width(' ', f, size);
+      }
+      for (const { href, from, to } of drawn) {
+        here.annots.push(`<< /Type /Annot /Subtype /Link /Border [0 0 0] /Rect [${n2(from)} ${n2(y)} ${n2(to)} ${n2(y + step)}] /A << /S /URI /URI (${href.replace(/[()\\]/g, '\\$&')}) >> >>`);
+        here.marks.push(`${grey} G 0.5 w ${n2(from)} ${n2(y + size * 0.25 - 1.3)} m ${n2(to)} ${n2(y + size * 0.25 - 1.3)} l S`);
       }
       const x = page.x + indent - (indent && !i ? width('• ', font, size) : 0);
       here.marks.push(`BT ${grey} g 1 0 0 1 ${n2(x)} ${n2(y + size * 0.25)} Tm ${runs.map(([t, f]) => `/${f} ${size} Tf ${show(t, f)} Tj`).join(' ')} ET`);

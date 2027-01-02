@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Measures the prompts in web/claude.ts on cases with known answers (#300, docs/EVALS.md). It costs
 // money and never runs by itself:
-//   ANTHROPIC_API_KEY=… npm run eval -- --suite worldwide|fit|customize|chat|all [--model id] [--cap 2] [--record]
+//   ANTHROPIC_API_KEY=… npm run eval -- --suite worldwide|fit|customize|cover|chat|all [--model id] [--cap 2] [--record]
 //   OPENAI_API_KEY=…    npm run eval -- --provider openai --suite fit
 //   npm run eval -- --check      says which suites have not passed since their prompt changed; free
 // It sends exactly what the site sends: the same functions, the same batches, the same checks after.
@@ -9,8 +9,9 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { checkWorldwide, scoreFit, customizeResume, makeClient, estimate, describeError, claudePrice } from '../../web/claude.ts';
+import { checkWorldwide, scoreFit, customizeResume, writeCoverLetter, makeClient, estimate, describeError, claudePrice } from '../../web/claude.ts';
 import { PROVIDERS, NO_KEY, priceOf, setActive } from '../../web/llm/providers.ts';
+import { letterOf, notInSources } from '../../web/cover.ts';
 import { fit } from '../../web/customize.ts';
 import { askJob } from '../../web/chat/ai.ts';
 import { resumeText } from '../../web/resume-file.ts';
@@ -21,13 +22,15 @@ import type { Tailored } from '../../web/customize.ts';
 import type { Reply } from '../../web/chat/ai.ts';
 import type { AtsAsk } from '../../web/ats-worker.ts';
 import type { AtsOptions } from '../../web/vendor/ats/analyze.ts';
-import type { AiLabel, Fit, LabelScope, Profile } from '../../web/types.ts';
+import type { AiLabel, Fit, LabelScope, LetterParts, Profile } from '../../web/types.ts';
 
-export type Suite = 'worldwide' | 'fit' | 'customize' | 'chat';
+export type Suite = 'worldwide' | 'fit' | 'customize' | 'cover' | 'chat';
 interface AnyCase { id: string; title: string; must?: boolean }
 export interface WorldwideCase extends AnyCase { scope: LabelScope[]; location: string; workplace?: string; text: string; regions?: string[]; timezone?: boolean }
 export interface FitCase extends AnyCase { profile: string; verdict: string[]; score: [low: number, high: number]; worldwide: string; text: string }
 export interface CustomizeCase extends AnyCase { company: string; posting: string; resumes: string[]; missing?: string[]; never?: string[]; conflict?: string }
+/** notes: what the person asked the letter to say. allow: numbers of the company that it may repeat. */
+export interface CoverCase extends AnyCase { company: string; posting: string; resumes: string[]; letters?: string[]; notes?: string; says?: string[]; never?: string[]; allow?: string[] }
 /** says and never: 'a|b' is either of them. keep: it offers to keep the question for the employer. cv: it reads the résumé. */
 export interface ChatCase extends AnyCase { posting: string; question: string; resume?: string; says?: string[]; never?: string[]; keep?: boolean; cv?: boolean }
 /** What each suite's .json holds. */
@@ -35,6 +38,7 @@ export interface SuiteFile {
   worldwide: { cases: WorldwideCase[] };
   fit: { profiles: Record<string, Profile>; cases: FitCase[] };
   customize: { cases: CustomizeCase[] };
+  cover: { cases: CoverCase[] };
   chat: { cases: ChatCase[] };
 }
 /** One case's result; the numbers are there for the suites that have them. */
@@ -54,7 +58,7 @@ const read = (f: string) => fs.readFileSync(new URL(f, import.meta.url), 'utf8')
 export const cases = <S extends Suite>(suite: S): SuiteFile[S] => JSON.parse(read(`./${suite}.json`));
 const PASSED = new URL('./passed.json', import.meta.url);
 /** A suite passes when this share of its cases does, and every case marked `must`. */
-export const NEED: Record<Suite, number> = { worldwide: 0.9, fit: 0.85, customize: 1, chat: 0.85 };
+export const NEED: Record<Suite, number> = { worldwide: 0.9, fit: 0.85, customize: 1, cover: 1, chat: 0.85 };
 export const SUITES = Object.keys(NEED) as Suite[];
 const flat = (s: unknown) => String(s ?? '').normalize('NFKC').toLowerCase().replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/\s+/g, ' ').trim();
 const word = (hay: string, any: string) => any.split('|').some((w) => new RegExp(`(^|[^\\p{L}])${w.toLowerCase().replace(/[.+]/g, '\\$&')}($|[^\\p{L}])`, 'u').test(hay));
@@ -86,6 +90,15 @@ export function judgeCustomize(c: CustomizeCase, r: Pick<Tailored, 'resume' | 'e
   const { conflict } = c;
   if (conflict && !r.conflicts.some((x) => x.includes(conflict))) out.push(`did not report that the résumés disagree about ${conflict}`);
   if (r.score !== null && r.before !== null && r.score < r.before) out.push(`ATS score fell from ${r.before} to ${r.score}`);
+  return out;
+}
+/** extra: what the page would ask the person to check. */
+export function judgeCover(c: Pick<CoverCase, 'says' | 'never' | 'allow'>, r: { letter: LetterParts; extra: string[] }): string[] {
+  const text = flat([r.letter.greeting, ...r.letter.body].join(' ')), allowed = new Set((c.allow ?? []).map((n) => `the number ${n} (only the posting says it)`));
+  const out = r.extra.filter((x) => !allowed.has(x)).map((x) => `to check: ${x}`);
+  if (!r.letter.body.length) out.push('no letter');
+  for (const x of c.says ?? []) if (!word(text, x)) out.push(`does not say ${x.split('|')[0]}`);
+  for (const x of c.never ?? []) if (word(text, x)) out.push(`says ${x}`);
   return out;
 }
 export function judgeChat(c: ChatCase, r: Pick<Reply, 'text' | 'keep' | 'cv' | 'blocks'>): string[] {
@@ -172,6 +185,16 @@ const run: Record<Suite, (kit: Kit, done: Done) => Promise<void>> = {
       done(c, judgeCustomize(c, r), { before: r.before, after: r.score, rounds: r.rounds, made_up: r.extra.length + r.dropped.length });
     }
   },
+  async cover(kit, done) {
+    for (const c of cases('cover').cases) {
+      const r = await writeCoverLetter(kit.client, coverAsk(c));
+      kit.spend(r.usd);
+      const { letter, cut, look } = letterOf(r.letter, { company: c.company, notes: c.notes });
+      const extra = notInSources(letter, [...c.resumes, ...(c.letters ?? []), c.notes ?? ''], c).concat(look.map((x) => `may say what they lack: ${x}`));
+      // made_up: what the page would flag, and the gaps code took out.
+      done(c, judgeCover(c, { letter, extra }), { made_up: extra.length + cut.length });
+    }
+  },
   async chat(kit, done) {
     for (const c of cases('chat').cases) {
       const r = await askJob(kit.client, chatAsk(c));
@@ -180,6 +203,8 @@ const run: Record<Suite, (kit: Kit, done: Done) => Promise<void>> = {
     }
   },
 };
+const coverAsk = (c: Pick<CoverCase, 'title' | 'company' | 'posting' | 'resumes' | 'letters' | 'notes'>): Parameters<typeof writeCoverLetter>[1] => ({ title: c.title, company: c.company, posting: c.posting, notes: c.notes ?? '',
+  resumes: c.resumes.map((text, i) => ({ name: `Résumé ${i + 1}`, text })), letters: (c.letters ?? []).map((text, i) => ({ name: `Letter ${i + 1}`, text })) });
 /** One case the way the page asks it. */
 const chatAsk = (c: Pick<ChatCase, 'title' | 'posting' | 'question' | 'resume'>): Parameters<typeof askJob>[1] => ({
   question: c.question, before: [], job: { id: 1, title: c.title, company: 'Example', companyId: 'example', location: 'Remote', posting: c.posting, known: [] },
@@ -205,7 +230,7 @@ export async function fingerprint(suite: Suite): Promise<string> {
   const stop = async (p: AiParams): Promise<never> => { sent = p; throw new Error('only looking'); };
   const spy = { messages: { create: stop, stream: (p: AiParams) => ({ finalMessage: () => stop(p) }) }, beta: { messages: { create: stop } } } as SuiteClient as AiClient;
   const profile = { about: '', stack: [], languages: [] } as Partial<Profile> as Profile;
-  await { worldwide: () => checkWorldwide(spy, []), fit: () => scoreFit(spy, profile, []), customize: () => customizeResume(spy, { title: '', company: '', posting: '', resumes: [] }), chat: () => askJob(spy, chatAsk({ title: '', posting: '', question: '' })) }[suite]().catch(() => {});
+  await { worldwide: () => checkWorldwide(spy, []), fit: () => scoreFit(spy, profile, []), customize: () => customizeResume(spy, { title: '', company: '', posting: '', resumes: [] }), cover: () => writeCoverLetter(spy, coverAsk({ title: '', company: '', posting: '', resumes: [] })), chat: () => askJob(spy, chatAsk({ title: '', posting: '', question: '' })) }[suite]().catch(() => {});
   return crypto.createHash('sha256').update(JSON.stringify(sent)).update(read(`./${suite}.json`)).digest('hex').slice(0, 12);
 }
 export const readPassed = (): Passed => (fs.existsSync(PASSED) ? JSON.parse(fs.readFileSync(PASSED, 'utf8')) : {});
@@ -222,6 +247,7 @@ export function summary(r: SuiteResult): string {
     const lift = r.cases.map((c) => (c.after ?? NaN) - (c.before ?? NaN)).filter(Number.isFinite), madeUp = r.cases.flatMap((c) => c.made_up ?? []);
     lines.push(`  ATS score: ${lift.length ? `${(lift.reduce((s, x) => s + x, 0) / lift.length).toFixed(1)} points higher on average` : 'not scored'}. Made up and caught by code: ${madeUp.length ? madeUp.reduce((s, n) => s + n, 0) : 'not counted'}.`);
   }
+  if (r.suite === 'cover' && r.cases.length) lines.push(`  Flagged or taken out by code: ${r.cases.reduce((s, c) => s + (c.made_up ?? 0), 0)}.`);
   if (r.stopped) lines.push(`  ${r.stopped}`);
   lines.push(`  $${r.usd.toFixed(4)} · ${r.calls} requests · ${r.tokens.in} tokens in, ${r.tokens.out} out · ${r.calls ? (r.seconds / r.calls).toFixed(1) : 0} s a request · ${r.models.join(', ') || 'no model'}`);
   return lines.join('\n');

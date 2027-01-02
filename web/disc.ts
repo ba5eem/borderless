@@ -320,3 +320,75 @@ export function compare(a: DiscResult, b: DiscResult): Difference {
   if (onlyInB.length) notes.push(`Only the second shows ${onlyInB.join(', ')}.`);
   return { dims, traits, notes, onlyA: a.observed.skills.filter((s) => !b.observed.skills.includes(s)), onlyB: b.observed.skills.filter((s) => !a.observed.skills.includes(s)) };
 }
+
+// ---------- a résumé beside a posting (#568) ----------
+
+/** What a posting asks of the person, in the words postings use: the same traits, told forward instead of back. */
+const ASKS: [Trait, RegExp][] = [
+  ['results', w(String.raw`results?[- ](?:driven|oriented|focused)|goal[- ]oriented|deliver (?:[\w-]+ ){0,3}?results|(?:meet|hit|exceed|achieve|reach)(?:ing)? (?:[\w-]+ ){0,3}?(?:targets?|goals?|quotas?|objectives)|driv(?:e|ing) (?:[\w-]+ ){0,3}?(?:growth|results|revenue|sales)|ambitious`)],
+  ['initiative', w(String.raw`self[- ](?:starter|motivated|directed|driven)|proactive(?:ly)?|(?:tak(?:e|es|ing) )(?:the )?initiative|entrepreneurial|from scratch|(?:work|working|operate) (?:independently|autonomously)|autonomous(?:ly)?|resourceful`)],
+  ['leadership', w(String.raw`lead(?:ing)? (?:a|an|the|our|cross|projects?|\d+|teams?)|(?:manag|supervis)(?:e|ing) (?:[\w-]+ ){0,3}?(?:team|people|engineers|developers|designers|staff|agents|reports|employees)|leadership (?:skills|experience|qualities|abilit(?:y|ies))|people management|direct reports|delegat(?:e|ing)`)],
+  ['decisions', w(String.raw`decision[- ]making|mak(?:e|ing) (?:[\w-]+ ){0,3}?decisions|prioriti[sz](?:e|ing|ation)|negotiat(?:e|ing|ion)|tak(?:e|ing) (?:full )?ownership|ownership of|own (?:the|our)|good judge?ment|set(?:ting)? (?:the )?(?:direction|strategy|priorities|roadmap)|strategic think(?:er|ing)|decisive`)],
+  ['influence', w(String.raw`persua(?:de|ding|sive|sion)|influenc(?:e|ing)|pitch(?:ing)?|clos(?:e|ing) (?:[\w-]+ ){0,2}?(?:deals?|accounts?|sales)|sell(?:ing)?|evangeli[sz](?:e|ing)|inspir(?:e|ing)|motivat(?:e|ing) (?:others|people|teams?)|energetic|outgoing|charismatic`)],
+  ['communication', w(String.raw`communicat(?:e|es|ion|or|ing)|present(?:ing)? (?:to|your|our|findings|ideas|results)|presentations?|presentation skills|public speaking|explain(?:ing)?|articulate|storytelling|facilitat(?:e|ing)|(?:run|host)(?:ning|ing)? (?:[\w-]+ ){0,2}?(?:workshops?|webinars?|demos?)`)],
+  ['relationships', w(String.raw`relationships?|stakeholders?|partner(?:ing)? with|partnerships|(?:client|customer)[- ]facing|interpersonal|outreach|liais(?:e|ing|on)|rapport`)],
+  ['collaboration', w(String.raw`collaborat(?:e|es|ion|ive|ively|ing)|team[- ]?player|teamwork|work(?:ing)? (?:closely|together|effectively|well) with|cross-functional(?:ly)?|alongside|co-?ordinat(?:e|ing) with|part of (?:a|the|our) team`)],
+  ['support', w(String.raw`(?:support|help|assist)(?:ing)? (?:[\w-]+ ){0,2}?(?:customers?|users?|clients?|teams?|teammates|colleagues|others|people|students)|mentor(?:ing)?|coach(?:ing)?|train(?:ing)? (?:new|staff|users|customers|colleagues|team)|empath(?:y|etic)|patience|customer service|on-call|resolv(?:e|ing) (?:[\w-]+ ){0,3}?(?:tickets?|issues?|complaints?)`)],
+  ['steadiness', w(String.raw`reliab(?:le|ility|ly)|dependab(?:le|ility)|maintain(?:ing)?|consisten(?:t|tly|cy)|adaptab(?:le|ility)|under pressure|uptime|calm|long-term`)],
+  ['analysis', w(String.raw`analy[sz](?:e|ing)|analysis|analytical|research(?:ing)?|investigat(?:e|ing)|diagnos(?:e|ing)|debug(?:ging)?|troubleshoot(?:ing)?|problem[- ]solv(?:ing|er)|solv(?:e|ing) (?:[\w-]+ ){0,3}?problems|critical think(?:er|ing)|evaluat(?:e|ing)|assess(?:ing)?|data-driven|root causes?|curio(?:us|sity)|inquisitive`)],
+  ['quality', w(String.raw`(?:attention|eye) (?:to|for) detail|detail[- ]oriented|high[- ]quality|quality (?:assurance|control|standards)|test(?:ing| coverage)|(?:unit|automated|integration) tests?|writ(?:e|ing) tests|(?:code|peer) reviews?|review(?:ing)? (?:code|work|documents?)|accura(?:cy|te|tely)|complian(?:ce|t)|standards|thorough(?:ly|ness)?|meticulous|precis(?:e|ion)|best practices|audit(?:s|ing)?|accessibility|qa`)],
+  ['structure', w(String.raw`planning|plan(?= (?:and|the|your|our|projects?|work|sprints?|events?|campaigns?|releases?)\b)|organi[sz](?:e|ing|ed)|organi[sz]ational (?:skills|abilit(?:y|ies))|schedul(?:e|es|ing)|document(?:ing|ation)|document (?:the|your|our|and)|(?:defin|improv|design|build|develop|creat)(?:e|ing)? (?:[\w-]+ ){0,4}?process(?:es)?|streamlin(?:e|ing)|standardi[sz](?:e|ing)|automat(?:e|ing|ion)|(?:project|time) management|deadlines?|methodical|systematic|structured (?:way|approach|manner)|specifications?|procedures?`)],
+];
+// Of the employer and not of the person: what a posting says under these, or about itself, asks nothing of you.
+const THEIRS = /^(?:about (?:us|the company|our|[\w&. ]+ inc)|who we are|our (?:story|mission|values|culture|company|benefits|offer|perks)|(?:the )?(?:company|employee )?(?:benefits|perks)|benefits|perks|(?:what|why) (?:we offer|you(?:['’]ll| will) (?:get|love)|join|us)|why .{0,40}\?|what(?:['’]s| is) in it for you|compensation|salary|pay|equal opportunit|diversity|how to apply|(?:our )?(?:hiring|interview|application) process|privacy|legal)/i;
+const YOUR_PART = /^(?:(?:about|who) you|about the (?:role|job|position|team)|(?:the |your |key |job |main )?(?:role|job|position|mission|impact|tasks|duties|responsibilit|requirement|qualification|skills|profile)|(?:what|who|how) (?:you|we(?:['’]re| are) looking)|you(?: have|(?:['’]ll| will)(?: do| be doing| bring| need| have)?| bring| are| might have)?:?$|(?:basic|minimum|preferred|required|desired|additional|technical) |(?:nice|good|great|must)[- ](?:to[- ])?have|bonus|in this role|day[- ]to[- ]day)/i;
+const YOURS = /\b(?:you|your|candidate|applicant|looking for|seeking|someone|must|required?|responsib\w+|requirements?|qualifications?|skills|experience|role)\b/i;
+const OURS = /^(?:we|we['’]re|our|us|at \p{Lu}[\w&. ]{1,40},? we|join us)\b/iu, LAW = /equal opportunit|regardless of|discriminat|accommodation|protected (?:status|class)|401\(?k|paid time off|health insurance/i;
+/** The lines of a posting that are about the person they want. Pure. */
+export function asksOf(posting: string): Statement[] {
+  const out: Statement[] = [];
+  let theirs = false;
+  for (const raw of posting.split('\n')) {
+    const bullet = MARK.test(raw), line = raw.replace(MARK, '').replace(/^[#*_\s]+|[*_\s]+$/g, '');
+    if (!line) continue;
+    // A heading says whose part it is, until the next one. A short line that is none (lists lose their dots) belongs to the part it is in.
+    const their = THEIRS.test(line);
+    if (!bullet && count(line) <= 8 && !/[.!;,]$/.test(line) && (their || (count(line) <= 5 && YOUR_PART.test(line)) || /[:?]$/.test(line))) { theirs = their; continue; }
+    if (theirs) continue;
+    for (const s of line.split(/(?<=[.!?;])\s+(?=\p{Lu})/u)) if (!LAW.test(s) && !(OURS.test(s) && !YOURS.test(s))) out.push({ section: 'other', text: s.trim().slice(0, 400), ...(bullet ? { bullet } : {}) });
+  }
+  return out.slice(0, 300);
+}
+/** What the posting's words ask for, counted like a résumé. Pure. */
+export function readPosting(posting: string): DiscResult {
+  const x: ProfileInput = { source: 'resume', statements: asksOf(posting) }, foreign = !looksEnglish(x);
+  const evidence = foreign ? [] : x.statements.flatMap(({ text, section }) => ASKS.flatMap(([trait, re]): Evidence[] => { const m = re.exec(text); return m ? [{ trait, kind: 'shown', quote: text, section, cue: m[0].toLowerCase().replace(/\s+/g, ' ') }] : []; }));
+  return score('resume', evidence, { ...observe(x, evidence), skills: [], titles: [], vague: [] }, foreign ? [LIMIT.language] : []);
+}
+/** One of the four that the posting asks more of than the résumé shows, and the words that say so. */
+export interface AskedMore { d: Dim; /** Its share in the posting, and in the résumé. */ asked: number; shown: number; traits: { t: Trait; /** Lines of the résumé that speak of it. */ lines: number; quotes: string[] }[] }
+export interface BesidePosting { /** Why nothing can be said; '' when it can. */ why: string; /** Null when the two are about alike. */ more: AskedMore | null }
+/** Differences under this many points are not worth a word, as both are estimates. */
+const APART = 10;
+/** What the posting's own words ask more of than the résumé shows. Never that one mix is better, or that you should say what is not so. Pure. */
+export function besidePosting(r: DiscResult, posting: string): BesidePosting {
+  if (!r.shares) return { why: 'The résumé says too little to compare it with the posting.', more: null };
+  if (!posting.trim()) return { why: 'The words of the posting are not here.', more: null };
+  const p = readPosting(posting), a = p.shares, b = r.shares;
+  if (!a) return { why: p.limits.length ? 'The posting seems to be in another language, and the fixed rules only know English words.' : 'The posting says too little about how you would work to compare.', more: null };
+  const d = itemAt([...DIM_KEYS].sort((x, y) => Number(p.dims[y].lines >= 2) - Number(p.dims[x].lines >= 2) || (a[y] - b[y]) - (a[x] - b[x])), 0);
+  if (p.dims[d].lines < 2 || a[d] - b[d] < APART) return { why: '', more: null };
+  const gap = (t: Trait) => p.traits[t].score - r.traits[t].score;
+  const traits = TRAIT_KEYS.filter((t) => TRAITS[t][0] === d && p.traits[t].lines).sort((x, y) => gap(y) - gap(x)).slice(0, 2);
+  return { why: '', more: { d, asked: a[d], shown: b[d], traits: traits.map((t) => ({ t, lines: r.traits[t].lines, quotes: p.evidence.filter((e) => e.trait === t).slice(0, 2).map((e) => e.quote) })) } };
+}
+/** The same in words. `asks`: what the posting asks more of, or that the two are about alike, or why it is not known. `own`: where the résumé stands. Pure. */
+export function besideWords({ why, more }: BesidePosting): { asks: string; own: string } {
+  if (why) return { asks: `What the posting asks more of is not known. ${why}`, own: '' };
+  if (!more) return { asks: 'The posting’s words and this résumé are about alike.', own: '' };
+  const names = more.traits.map((x) => TRAITS[x.t][1].toLowerCase()).join(', ');
+  return { asks: `The posting’s words ask more of ${DIMS[more.d]} (${names}) than this résumé shows.`,
+    own: more.traits.map(({ t, lines }) => `${TRAITS[t][1]}: ${lines ? `${lines} line${lines === 1 ? '' : 's'} of this résumé` : 'no line of this résumé'}`).join(' · ') };
+}
+/** What to ask of whoever writes the résumé, to send or to change: only what is there already. Pure. */
+export const wishFor = (m: AskedMore) => `Show more of my ${m.traits.map((x) => TRAITS[x.t][1].toLowerCase()).join(', and of my ')}, where my résumés say it.`;

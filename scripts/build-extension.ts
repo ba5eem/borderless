@@ -4,7 +4,7 @@
 // repository. The version is the app's (web/version.js).
 //
 //   node scripts/build-extension.ts                              for borderless.cyclebyte.dev
-//   node scripts/build-extension.ts --site https://my.host       also for a Borderless of your own
+//   node scripts/build-extension.ts --site https://my.host       also for a Borderless of your own, with its port if it has one
 //   node scripts/build-extension.ts --site http://localhost      … or one on this computer (any port)
 
 import fs from 'node:fs';
@@ -15,11 +15,11 @@ const root = path.join(import.meta.dirname, '..');
 const need = createRequire(path.join(root, 'scanner', 'package.json'));
 const PARTS = ['background', 'bridge', 'filler', 'popup'];
 
-/** A site's address as a match pattern: its pages, whatever the port. Throws on anything that is not a plain http(s) origin. */
+/** A site's address as a match pattern: its pages, at that port; without one, also at any other port where it runs on this computer (background.ts). Throws on anything that is not a plain http(s) origin. */
 export function sitePattern(site: string): string {
   const u = new URL(site);
   if (!/^https?:$/.test(u.protocol) || u.username || u.password || (u.pathname !== '/' && u.pathname !== '') || u.search || u.hash) throw new Error(`Not a site address: ${site}`);
-  return `${u.protocol}//${u.hostname}/*`;
+  return `${u.protocol}//${u.host}/*`;
 }
 
 export async function buildExtension({ to = path.join(root, 'dist', 'extension'), sites = [] as string[] } = {}) {

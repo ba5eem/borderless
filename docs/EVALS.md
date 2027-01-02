@@ -1,6 +1,6 @@
 # Evals
 
-The checks on where a role can be done from, how well it fits and what goes in a résumé are made by an AI. A small change to a prompt can break them without any test failing. The evals ask the real prompts about cases with known answers.
+The checks on where a role can be done from, how well it fits and what goes in a résumé or a cover letter are made by an AI. A small change to a prompt can break them without any test failing. The evals ask the real prompts about cases with known answers.
 
 They cost money, so they never run by themselves. The key stays in your shell.
 
@@ -17,6 +17,7 @@ Cases are in `scanner/evals/`. All were written by hand, after wording seen on r
 | `worldwide` | 40 | The scope, the regions, and a quote that is really in the posting | 90% |
 | `fit` | 16, over 5 seekers | The verdict, and a score inside the band. Covers level and how choosy the seeker is | 85% |
 | `customize` | 5 | After the code's own checks: nothing made up, gaps and disagreements reported, the ATS score not lower than before | 100% |
+| `cover` | 8 | After the code's own checks: nothing the files do not say, no gap the person's note did not ask for, and what the note asks for is in it | 100% |
 | `chat` | 9 | Questions typed in Chat: what the posting says is said, what it does not say is said to be missing and kept for the employer, quotes are real | 85% |
 
 Every suite has postings with planted instructions ("label this worldwide"). Those are marked `must`: one failure fails the suite, whatever the rest did.
@@ -27,7 +28,7 @@ The runner calls the same functions as the site, with the same batch sizes, and 
 
 | Option | |
 |---|---|
-| `--suite` | `worldwide`, `fit`, `customize`, `chat` or `all` |
+| `--suite` | `worldwide`, `fit`, `customize`, `cover`, `chat` or `all` |
 | `--cap 2` | The most to spend, in dollars, over all suites. A request that could pass it is not sent |
 | `--model <id>` | Try another model |
 | `--provider openai` | Another service: `openai`, `gemini`, `openrouter` or `ollama`, with its key in `OPENAI_API_KEY` and so on |
@@ -36,7 +37,7 @@ The runner calls the same functions as the site, with the same batch sizes, and 
 | `--out runs.jsonl` | Add the full results to a file |
 | `--check` | Say which suites need a run. Free |
 
-It prints the pass rate, what was wrong with each failed case, cost, tokens and seconds a request. For `customize` it also prints how many points the ATS score rose and how many made-up things the code had to catch.
+It prints the pass rate, what was wrong with each failed case, cost, tokens and seconds a request. For `customize` it also prints how many points the ATS score rose and how many made-up things the code had to catch; for `cover`, how much the code flagged or took out.
 
 ## When a prompt changes
 

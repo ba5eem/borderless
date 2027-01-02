@@ -22,6 +22,7 @@ interface ReportForm {
   fail: { status: number; error?: string } | null;
   error: string | null;
   drafted: boolean;
+  /** Your yes to publishing the link of a private role. */
   includeLink: boolean;
 }
 
@@ -35,7 +36,7 @@ let repoP: Promise<string> | null = null;
 export const serverRepo = () => (repoP ??= fetch('/health').then((r) => r.json()).then((d) => validRepo(d?.reports?.repo)).catch(() => { repoP = null; return DEFAULT_REPO; }));
 
 // Roles found with your own research (job.source) are private: their link stays out of a public
-// draft unless you add it (issue #112).
+// issue, sent by the server or by you, unless you add it (#112, #578).
 const privateRole = (job: Job) => !!job.source;
 const tracked = (job: Job) => job.id !== null && job.id !== undefined && !job.source;
 
@@ -79,13 +80,14 @@ export const isSending = (job: Job) => sending.has(jobKey(job));
  * form afterwards, or opening another role, does not change what was sent or where the answer
  * goes. On success the role is marked reported with the reason sent and the issue's link.
  */
-export function submitReport(job: Job, { reason, note }: { reason: string; note?: string | null }, { tracker, post = postReport }: { tracker: Pick<Tracker, 'setReported'>; post?: typeof postReport }): Promise<ReportResult> {
+export function submitReport(job: Job, { reason, note, includeLink = false }: { reason: string; note?: string | null; includeLink?: boolean }, { tracker, post = postReport }: { tracker: Pick<Tracker, 'setReported'>; post?: typeof postReport }): Promise<ReportResult> {
   const key = jobKey(job);
   const already = sending.get(key);
   if (already) return already.promise;
   const snap = { reason, note: String(note ?? '').trim() };
   const payload = tracked(job) ? { id: job.id, reason: snap.reason, note: snap.note }
-    : { title: job.title, url: job.url, company: job.company ?? undefined, companyName: job.companyName, location: job.location, workplace: job.workplace, source: job.source, reason: snap.reason, note: snap.note };
+    // A private role goes without its address. The server takes one only with `shareLink`, so an older page cannot publish it either.
+    : { title: job.title, ...(!privateRole(job) ? { url: job.url } : includeLink && safeUrl(job.url) ? { url: job.url, shareLink: true } : {}), company: job.company ?? undefined, companyName: job.companyName, location: job.location, workplace: job.workplace, source: job.source, reason: snap.reason, note: snap.note };
   const promise = (async () => {
     try {
       const { status, data } = await post(payload);
@@ -149,7 +151,6 @@ export function openReport(job: Job, { tracker, onChange, reason: preset = null 
     return h('div', { class: 'rdraft' },
       h('p', { class: 'mut hint' }, 'You can send it from your own GitHub account instead. It goes to ', h('strong', null, `github.com/${repo}`), ' and is public. It will say:'),
       h('pre', { class: 'rpre' }, `${d.title}\n\n${d.body}\n\nLabels: ${d.labels.join(', ')}`),
-      privateRole(job) && safeUrl(job.url) ? h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: F.includeLink, onchange: (e: Event & { target: HTMLInputElement }) => { F.includeLink = e.target.checked; render(); } }), ' Include the posting link (it came from your own search)') : null,
       h('div', { class: 'row' },
         h('a', { class: 'sg on', href: issueLink(job, F.reason, F.note.trim(), { repo, includeLink: !privateRole(job) || F.includeLink }), target: '_blank', rel: 'noopener noreferrer',
           onclick: () => { F.drafted = true; setTimeout(() => rerender(key), 0); } }, 'Open the draft on GitHub ↗'),
@@ -186,6 +187,8 @@ export function openReport(job: Job, { tracker, onChange, reason: preset = null 
           h('span', null, h('span', { class: 'rl' }, label), h('span', { class: 'mut rh' }, hint))))),
       h('label', { class: 'fld' }, h('span', { class: 'lbl h' }, F.reason === 'other' ? 'Note' : 'Note (optional)'),
         h('textarea', { class: 'inp rnote', rows: '2', maxlength: '500', disabled: busy, placeholder: 'e.g. “3 days a week in the Austin office”', value: F.note, oninput: (e: Event & { target: HTMLTextAreaElement }) => { F.note = e.target.value; F.drafted = false; } })),
+      privateRole(job) ? [h('p', { class: 'mut hint' }, 'You found this role with your own search. The public issue names the role, the company and the source, and leaves its link out.'),
+        safeUrl(job.url) ? h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: F.includeLink, disabled: busy, onchange: (e: Event & { target: HTMLInputElement }) => { F.includeLink = e.target.checked; F.drafted = false; render(); box.querySelector<HTMLInputElement>('.chk input')?.focus(); } }), ' Include the posting link') : null] : null,
       F.error ? h('p', { class: 'rmsg bad', role: 'alert' }, F.error) : null,
       why ? h('p', { class: 'rmsg bad', role: 'alert' }, why) : null,
       F.fail && ![400, 404, 429].includes(F.fail.status) ? draftBlock() : null,

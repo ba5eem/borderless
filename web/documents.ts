@@ -7,7 +7,8 @@
 //                                forJob?, score?, resume?, general? } }   a résumé made for one role (#288; resume: its parts, for the PDF), or your main one;
 //                                off?,      not to be used for making others
 //                                noText?,   why a PDF gave no text here, so it is tried once
-//                                headers? } }   the page header of a Word file was read too (#469)
+//                                headers?,  the page header of a Word file was read too (#469)
+//                                links? } }   the web addresses behind words in the file (#566)
 //   kv 'docfile:<id>'  { type, data }   the file itself, base64, so a backup file can hold it
 //
 // An application remembers which ones it used: tracker.setDocs(key, { resume, cover }).
@@ -20,7 +21,7 @@ import { redact } from './redact.ts';
 import { newId } from './browser-safe.ts';
 import { sure } from './sure.ts';
 import type { Tracker } from './tracker.ts';
-import type { Doc, DocKind, JobRecord } from './types.ts';
+import type { Doc, DocKind, DocLink, JobRecord } from './types.ts';
 
 declare module './store.ts' {
   interface KvSchema {
@@ -75,15 +76,43 @@ export async function unzipOne(buf: ArrayBuffer, want: string | ((name: string) 
   return null;
 }
 const ENT: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+const unxml = (s: string) => s.replace(/&(?:#(\d+)|#x([0-9a-f]+)|(\w+));/gi, (m, d, x, n) => (d || x ? String.fromCodePoint(Math.min(0x10ffff, parseInt(d ?? x, d ? 10 : 16))) : ENT[n] ?? m));
 /** The words of word/document.xml, or of a page header or footer, a paragraph a line. */
 export function docxText(xml: string) {
   // A text box is there twice: as it is, and once more for old versions of Word.
-  return tidy(String(xml).replace(/<mc:Fallback\b[^>]*>[\s\S]*?<\/mc:Fallback>/g, '').split(/<\/w:p>/).map((p) => {
+  return tidy(unxml(String(xml).replace(/<mc:Fallback\b[^>]*>[\s\S]*?<\/mc:Fallback>/g, '').split(/<\/w:p>/).map((p) => {
     const bullet = /<w:numPr[ >]/.test(p) ? '- ' : '';
     const words = [...p.matchAll(/<w:t(?:\s[^>]*)?>([^<]*)<\/w:t>|<w:tab\b[^>]*\/>|<w:(?:br|cr)\b[^>]*\/>/g)]
       .map((m) => (m[1] !== undefined ? m[1] : m[0].startsWith('<w:tab') ? '\t' : '\n')).join('');
     return words.trim() ? bullet + words : '';
-  }).join('\n').replace(/&(?:#(\d+)|#x([0-9a-f]+)|(\w+));/gi, (m, d, x, n) => (d || x ? String.fromCodePoint(Math.min(0x10ffff, parseInt(d ?? x, d ? 10 : 16))) : ENT[n] ?? m)));
+  }).join('\n')));
+}
+/**
+ * The web addresses behind words in a Word file (#566), which its text does not show: links kept in the file's list (`rels`), and the older
+ * kind written as a field. Each with the line it is in, or the one above when there is nothing else in it, like “Live demo”. Pure.
+ */
+export function docxLinks(xml: string, rels: string): DocLink[] {
+  const to = new Map([...rels.matchAll(/<Relationship\b[^>]*>/g)].map((m) => [attr(m[0], 'Id'), unxml(attr(m[0], 'Target'))])), out: DocLink[] = [];
+  let above = '';
+  for (const p of xml.replace(/<mc:Fallback\b[^>]*>[\s\S]*?<\/mc:Fallback>/g, '').split(/<\/w:p>/)) {
+    const line = docxText(p).replace(/^- /, '').replace(/\s+/g, ' ');
+    const add = (url: string | undefined, inside: string) => { const text = docxText(inside).replace(/\s+/g, ' '); if (url && /^https?:\/\//i.test(url)) out.push({ text, url, line: text === line ? above : line }); };
+    for (const m of p.matchAll(/<w:hyperlink\b([^>]*)>([\s\S]*?)<\/w:hyperlink>/g)) add(to.get(attr(m[1] ?? '', 'r:id')), m[2] ?? '');
+    const field = (s: string) => /HYPERLINK\s+"([^"]+)"/.exec(unxml(s))?.[1];
+    for (const m of p.matchAll(/<w:fldSimple\b([^>]*)>([\s\S]*?)<\/w:fldSimple>/g)) add(field(attr(m[1] ?? '', 'w:instr')), m[2] ?? '');
+    for (const m of p.matchAll(/<w:fldChar\b[^>]*w:fldCharType="begin"[^>]*>([\s\S]*?)<w:fldChar\b[^>]*w:fldCharType="separate"[^>]*>([\s\S]*?)<w:fldChar\b[^>]*w:fldCharType="end"/g)) add(field([...(m[1] ?? '').matchAll(/<w:instrText\b[^>]*>([^<]*)</g)].map((x) => x[1]).join('')), m[2] ?? '');
+    if (line) above = line;
+  }
+  return out;
+}
+/** The ones their own line does not already say, each once, and no more than a résumé has. */
+const hidden = (links: DocLink[]) => links.filter((l, i) => { const bare = l.url.replace(/^https?:\/\/(?:www\.)?/i, '').replace(/\/$/, ''); return !`${l.text} ${l.line}`.toLowerCase().includes(bare.toLowerCase()) && links.findIndex((x) => x.url === l.url && x.line === l.line && x.text === l.text) === i; }).slice(0, 60).map((l) => ({ text: l.text.slice(0, 200), url: l.url.slice(0, 600), line: l.line.slice(0, 300) }));
+/** The addresses behind words in a file, where it can be read here. */
+async function linksOf(name: string, buf: ArrayBuffer): Promise<DocLink[]> {
+  if (ext(name) === 'pdf') return (await (await import('./pdf-text.ts')).pdfText(name, buf)).links;
+  if (ext(name) !== 'docx') return [];
+  const part = async (n: string) => { const x = await unzipOne(buf, n); return x ? new TextDecoder().decode(x) : ''; };
+  return docxLinks(await part('word/document.xml'), await part('word/_rels/document.xml.rels'));
 }
 const attr = (tag: string, name: string) => new RegExp(`\\b${name}="([^"]*)"`).exec(tag)?.[1] ?? '';
 /**
@@ -173,9 +202,9 @@ export function createDocuments({ tracker, getKey = () => '', addSpend = () => {
   const list = (kind?: DocKind) => Object.values(D).filter((d) => !kind || d.kind === kind).sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
 
   /** What a file says. noText: why a PDF gave nothing; left out when the reader itself did not load, so it is tried again. */
-  async function words(name: string, buf: ArrayBuffer): Promise<{ text: string; noText?: string | null }> {
-    if (ext(name) !== 'pdf') return { text: await textOf(name, buf).catch(() => '') }; // kept without its text if unreadable
-    try { const r = await (await import('./pdf-text.ts')).pdfText(name, buf); return { text: tidy(r.text), noText: r.why }; } catch (err) { console.warn('PDF reader:', err); return { text: '' }; }
+  async function words(name: string, buf: ArrayBuffer): Promise<{ text: string; noText?: string | null; links?: DocLink[] }> {
+    if (ext(name) !== 'pdf') { const text = await textOf(name, buf).catch(() => ''); return { text, ...(ext(name) === 'docx' ? { links: hidden(await linksOf(name, buf).catch(() => [])) } : {}) }; } // kept without its text if unreadable
+    try { const r = await (await import('./pdf-text.ts')).pdfText(name, buf), text = tidy(r.text); return { text, noText: r.why, links: hidden(r.links) }; } catch (err) { console.warn('PDF reader:', err); return { text: '' }; }
   }
   /** Reads the PDFs added before Borderless could (#294), one at a time, once each. */
   let reading: Promise<void> | null = null;
@@ -184,15 +213,22 @@ export function createDocuments({ tracker, getKey = () => '', addSpend = () => {
     for (const d of Object.values(D).filter((x) => ext(x.name) === 'pdf' && x.size > 0 && !x.text && !x.noText)) {
       const f = await store.get('kv', fileKey(d.id)).catch(() => null);
       if (!f?.data) continue;
-      const { text, noText } = await words(d.name, fromBase64(f.data).buffer);
+      const { text, noText, links } = await words(d.name, fromBase64(f.data).buffer);
       // Not one you gave text to, or removed, in the meantime. When it was added stays as it was.
-      if (text || noText) { await write((all) => { const x = all[d.id]; if (x && !x.text) Object.assign(x, text ? { text, textFrom: 'file' } : { noText }); }); changed(); told(d.id); }
+      if (text || noText) { await write((all) => { const x = all[d.id]; if (x && !x.text) Object.assign(x, text ? { text, textFrom: 'file' } : { noText }, links ? { links } : {}); }); changed(); told(d.id); }
     }
     // Word files added before their page header was read (#469): the ones without a way to reach you are read again, once.
     for (const d of Object.values(D).filter((x) => ext(x.name) === 'docx' && x.size > 0 && x.textFrom === 'file' && !x.headers && !x.forJob && !x.resume && !x.letter && noContact(x.text))) {
       const f = await store.get('kv', fileKey(d.id)).catch(() => null), text = f?.data ? await textOf(d.name, fromBase64(f.data).buffer).catch(() => '') : '', was = d.text;
       await write((all) => { const x = all[d.id]; if (x && x.text === was) Object.assign(x, { headers: true }, text ? { text } : {}); });
       if (text && text !== was) { changed(); told(d.id); }
+    }
+    // The addresses behind words, in the files added before they were looked for (#566), once each. The text stays as it is.
+    for (const d of Object.values(D).filter((x) => x.kind === 'resume' && /^(?:docx|pdf)$/.test(ext(x.name)) && x.size > 0 && !x.links && !x.forJob && !x.resume)) {
+      const f = await store.get('kv', fileKey(d.id)).catch(() => null);
+      if (!f?.data) continue;
+      const links = await linksOf(d.name, fromBase64(f.data).buffer).catch(() => null);
+      if (links) await write((all) => { const x = all[d.id]; if (x) x.links = hidden(links); });
     }
   })().finally(() => { reading = null; }));
   /** Saves a file from the picker. Returns its record. */
@@ -204,9 +240,9 @@ export function createDocuments({ tracker, getKey = () => '', addSpend = () => {
     const data = toBase64(buf);
     // The same file again is the same document (#295).
     for (const d of Object.values(D)) if (d.kind === kind && !d.forJob && !extra.forJob && d.size === file.size && d.name === file.name.slice(0, 160) && (await store.get('kv', fileKey(d.id)).catch(() => null))?.data === data) return d;
-    const { text, noText } = await words(file.name, buf);
+    const { text, noText, links } = await words(file.name, buf);
     const id = newId(), at = new Date().toISOString(), type = file.type || 'application/octet-stream';
-    await write((all) => { all[id] = { id, name: file.name.slice(0, 160), kind, type, size: file.size, text, textFrom: text ? 'file' : null, ...(noText ? { noText } : {}), ...(ext(file.name) === 'docx' ? { headers: true } : {}), addedAt: at, updatedAt: at, ...extra }; }, { put: [[fileKey(id), { type, data }]] });
+    await write((all) => { all[id] = { id, name: file.name.slice(0, 160), kind, type, size: file.size, text, textFrom: text ? 'file' : null, ...(noText ? { noText } : {}), ...(ext(file.name) === 'docx' ? { headers: true } : {}), ...(links && !extra.resume ? { links } : {}), addedAt: at, updatedAt: at, ...extra }; }, { put: [[fileKey(id), { type, data }]] });
     changed(); told(id);
     return sure(D[id], 'the document that was saved');
   }

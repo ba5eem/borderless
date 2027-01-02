@@ -19,7 +19,7 @@
 //      list, so the hourly scan covers their own job boards from then on. Posting links and
 //      which provider found an employer are not sent.
 
-import { h, usd, fmtDay, num } from '../dom.ts';
+import { ext, h, usd, fmtDay, num, safeUrl } from '../dom.ts';
 import { confirmAction } from '../ask.ts';
 import { hold } from '../modes.ts';
 import * as store from '../store.ts';
@@ -705,7 +705,7 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
     return h('section', { class: 'rdetail' },
       h('div', { class: 'row' }, h('button', { class: 'jb', type: 'button', onclick: () => { detail = null; render(); } }, '← All providers'), h('h3', { class: 'h' }, p.name), visitor ? null : health(p)),
       h('p', { class: 'mut' }, h('code', null, p.url)),
-      h('p', { class: 'mut hint' }, p.terms, p.termsUrl ? [' ', h('a', { href: p.termsUrl, target: '_blank', rel: 'noopener noreferrer' }, 'Their terms')] : null,
+      h('p', { class: 'mut hint' }, p.terms, safeUrl(p.termsUrl) ? [' ', ext(p.termsUrl, 'Their terms')] : null,
         ` Results are credited “${p.attribution}”, link to the original posting, and are deleted from this browser after ${p.retentionDays} days.`),
       h('div', { class: 'row' },
         visitor ? null : h('button', { class: 'sg', type: 'button', onclick: () => test(p.id) }, 'Test connection'),
@@ -798,7 +798,7 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
         h('section', null, h('h3', { class: 'h' }, 'Recent runs'), runsTable(runs, providers, { limit: 12 })),
         results.length ? h('section', null, h('h3', { class: 'h' }, `Last run · ${num(results.length)}`),
           h('ul', { class: 'rres' }, results.slice(0, 60).map((j) => h('li', null,
-            h('a', { href: j.url, target: '_blank', rel: 'noopener noreferrer' }, j.title), ` · ${j.companyName}`,
+            ext(j.url, j.title) ?? j.title, ` · ${j.companyName}`,
             h('span', { class: `chip m-${j.mode}` }, j.mode === 'worldwide' ? 'Worldwide' : j.mode === 'us' ? 'US remote' : 'Unverified'),
             j.modeNote ? h('span', { class: 'mut' }, ` ${j.modeNote}`) : null,
             h('span', { class: 'mut' }, ` · ${j.sourceLabel}`))))) : null,

@@ -124,8 +124,10 @@ journey('a popup: the name of a section stays right under the header, however ta
         const el = document.querySelector('dialog.prefs')!, head = el.querySelector<HTMLElement>('.shead')!, h3 = el.querySelectorAll<HTMLElement>('section > h3.h')[1];
         if (long) head.querySelector('h2')!.textContent = 'Your preferences '.repeat(12);
         el.scrollTop = 0; el.scrollTop = h3.parentElement!.offsetTop + 60;
-        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-        return Math.abs(Math.round(h3.getBoundingClientRect().top - head.getBoundingClientRect().bottom));
+        // The popup learns of the scrolling a few frames later when the computer is busy, so this waits until it has.
+        const off = () => Math.abs(Math.round(h3.getBoundingClientRect().top - head.getBoundingClientRect().bottom));
+        for (const end = performance.now() + 3000; performance.now() < end;) { await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); if (!off()) break; }
+        return off();
       }, long);
       assert.equal(gap, 0, `${width} px wide${long ? ', a title of several lines' : ''}`);
     }

@@ -398,11 +398,11 @@ export function createChat(ctx: ChatContext) {
         h('div', { class: 'ct-row' }, btn('Add a résumé', () => docs.open()), list.length && row ? btn('Make one for this job', () => ctx.customize(jobOf(row))) : null, btn('Go on without one', () => pickResume(key, null)))];
     }
     if (k === 'form' && row) {
-      const job = jobOf(row), d = ctx.applyStore.data.details, cv = row.r?.docs?.resume ? docs.get(row.r.docs.resume) : null, have = DETAIL_FIELDS.filter((f) => d[f.key] && f.key !== 'relocate' && f.key !== 'workIn');
+      const job = jobOf(row), link = safeUrl(job.url), d = ctx.applyStore.data.details, cv = row.r?.docs?.resume ? docs.get(row.r.docs.resume) : null, have = DETAIL_FIELDS.filter((f) => d[f.key] && f.key !== 'relocate' && f.key !== 'workIn');
       if (U.editing) return [detailsForm(key)];
       return [have.length ? h('details', { class: 'ct-copy', open: !phone() }, h('summary', null, 'Your details, to copy into their form'), h('dl', null, have.map((f) => h('div', null, h('dt', null, f.label), h('dd', null, d[f.key], copyBtn(String(d[f.key]), f.label)))))) : null,
         h('div', { class: 'ct-row' },
-          h('a', { class: 'ct-b go', href: job.url, target: '_blank', rel: 'noopener noreferrer', onclick: () => { tracker.open(job, 'apply'); setTimeout(() => { if (tracker.data.jobs[key]?.askAt) say(key, [{ t: `Did you send it to ${row.job.companyName || 'them'}?`, k: 'sent' }]); }, 700); } }, 'Open their form', icon('out'), h('span', { class: 'vh' }, ' (opens a new tab)')),
+          link ? h('a', { class: 'ct-b go', href: link, target: '_blank', rel: 'noopener noreferrer', onclick: () => { tracker.open(job, 'apply'); setTimeout(() => { if (tracker.data.jobs[key]?.askAt) say(key, [{ t: `Did you send it to ${row.job.companyName || 'them'}?`, k: 'sent' }]); }, 700); } }, 'Open their form', icon('out'), h('span', { class: 'vh' }, ' (opens a new tab)')) : h('p', { class: 'ct-sub' }, 'There is no link to their form here. Look for the job on their own site.'),
           cv ? btn('Download the résumé', () => docs.save(cv)) : null, btn('Write a letter', () => ctx.openCover(job)),
           btn(detailsMissing(d).length ? 'Add my details, to copy' : 'Change my details', () => { U.editing = true; drawLive(key); liveEl.querySelector('input')?.focus(); }))];
     }

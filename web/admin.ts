@@ -9,15 +9,34 @@
 import { h, fmtDay, num, safeUrl } from './dom.ts';
 import { confirmAction, promptInput } from './ask.ts';
 import { api } from './sign-in.ts';
+import { keepFocus } from './keepfocus.ts';
 import { sure } from './sure.ts';
-import type { Kid } from './dom.ts';
+import type { Attrs, Kid } from './dom.ts';
 import type { OwnerContext, Session, SignIn } from './sign-in.ts';
-import type { ReviewContext, ReviewQueue } from './owner/review.ts';
+import type { ReviewQueue } from './owner/review.ts';
 import type { AiLabel, CompanyFacts, Day, IsoTime, StatusError } from './types.ts';
 
 export interface ScanJob { kind: string; company: string | null; startedAt: IsoTime }
 /** A company's job board being looked for, or how that went. */
-export interface BoardCheck { state: string; error?: string; warning?: string; at: IsoTime }
+export interface BoardCheck {
+  state: string; error?: string; warning?: string; at: IsoTime;
+  boards?: { platform: string; token: string }[];
+  page?: unknown;
+  why?: string;
+  scan?: { state: 'read'; seen: number; errors: number } | { state: 'waiting' } | { state: 'failed'; error: string };
+}
+/** How far what a button started has got, or how it went. */
+export interface Outcome { state: 'busy' | 'done' | 'failed'; text: string }
+export interface ActOptions<T> {
+  /** Said at once, while the server is asked. */
+  wait?: string;
+  done?: string | ((r: T) => string);
+  /** Loads the public list again: this changed it. */
+  reload?: boolean;
+  /** For work that goes on after the answer: how far it is, asked again with each reading of the overview. */
+  follow?: (r: T) => () => Outcome;
+}
+export type Act = <T>(key: string, fn: () => Promise<T>, opts?: ActOptions<T>) => Promise<void>;
 export interface ScanRunRow {
   id: number;
   day: Day;
@@ -43,7 +62,7 @@ export interface CompanyChange {
 /** /api/admin/overview (scanner/src/admin.ts). */
 export interface Overview {
   job: ScanJob | null;
-  lastJob: (ScanJob & { finishedAt: IsoTime; error?: string }) | null;
+  lastJob: (ScanJob & { finishedAt: IsoTime; error?: string; stats?: { seen?: number; board_errors?: number; page_errors?: number } | null }) | null;
   checks: Record<string, BoardCheck>;
   runs: ScanRunRow[];
   attention: BoardProblem[];
@@ -75,35 +94,106 @@ const STATUS_TEXT: Record<string, string> = {
 const CONF_TEXT: Record<string, string> = { high: 'High: the company’s own careers page or job post', medium: 'Medium', low: 'Low', unverified: 'Unverified' };
 const SCOPE_TEXT = { worldwide: 'Worldwide', regional: 'Regional', single_country: 'One country', onsite_or_hybrid: 'Office or hybrid', unclear: 'Not stated' };
 
+/** What the re-check of a company's board has come to, in words (#570). Pure. */
+export function checkOutcome(name: string, c: BoardCheck | null | undefined): Outcome {
+  if (!c) return { state: 'failed', text: `The server no longer knows how this went: it was started again meanwhile. Look at ${name}, or press it again.` };
+  if (c.state === 'checking') return { state: 'busy', text: `Looking for ${name}’s job board on its site…` };
+  if (c.state === 'failed') return { state: 'failed', text: `The check failed: ${c.error ?? 'no reason given'}` };
+  const boards = (c.boards ?? []).map((b) => `${b.platform}/${b.token}`).join(', ');
+  const found = c.warning ?? (boards ? `Found ${boards}.` : c.page ? 'No job board found; its careers page is read instead.' : `No job board or careers page found${c.why ? `: ${c.why}` : ''}.`);
+  const any = !!(boards || c.page), s = c.scan;
+  if (c.state === 'scanning') return { state: 'busy', text: `${found} ${any ? 'Reading its roles…' : 'Finishing…'}` };
+  const bad = !!c.warning || !any || s?.state === 'failed' || (s?.state === 'read' && s.errors > 0);
+  const read = !any || !s ? '' : s.state === 'waiting' ? ' Another scan is running, so its roles are read by the next hourly one.' : s.state === 'failed' ? ` Reading its roles failed: ${s.error}`
+    : s.errors ? ' Reading it failed again; the reason is with the board.' : ` ${num(s.seen)} role${s.seen === 1 ? '' : 's'} read.`;
+  return { state: bad ? 'failed' : 'done', text: found + read };
+}
+
+/** What became of a scan the owner asked for: of one company, or of all (null). Another's scan says nothing about it. Pure. */
+export function scanOutcome(o: Pick<Overview, 'job' | 'lastJob'> | null, company: string | null): Outcome {
+  if (!o || o.job?.company === company) return { state: 'busy', text: 'Started. A full scan takes about 3 minutes.' };
+  const l = o.lastJob;
+  if (!l || l.company !== company) return { state: 'failed', text: 'It is not known how this went: the server was started again or went on with another scan. Look at “Scans” in Admin, or press it again.' };
+  if (l.error) return { state: 'failed', text: l.error };
+  const seen = l.stats?.seen, bad = (l.stats?.board_errors ?? 0) + (l.stats?.page_errors ?? 0), read = seen === undefined ? 'Done.' : `Done: ${num(seen)} role${seen === 1 ? '' : 's'} read.`;
+  if (!bad) return { state: 'done', text: read };
+  return company === null ? { state: 'done', text: `${read} ${num(bad)} job board${bad === 1 ? '' : 's'} or page${bad === 1 ? '' : 's'} could not be read.` } : { state: 'failed', text: 'Its job board could not be read.' };
+}
+
 export function createAdmin({ companyName, selectCompany, reloadPulse, uploadLabels, onChange, openResearch = null }: OwnerContext, { session, renderButton, check }: SignIn) {
   const O: OwnerState = Object.assign(session, { step: 'email', email: '', note: '', overview: null, poll: null } as const);
-  const dialog = h('dialog', { class: 'settings', 'aria-label': 'Owner' });
+  const dialog = h('dialog', { class: 'settings owner-dlg', 'aria-label': 'Owner' });
 
   function open() {
     render();
     if (!dialog.open) dialog.showModal();
     if (O.signedIn) loadOverview();
   }
-  dialog.addEventListener('close', () => { clearTimeout(O.poll ?? undefined); O.poll = null; });
+  dialog.addEventListener('close', () => {
+    for (const [key, d] of doing) if (d.state !== 'busy' && !key.startsWith('co:')) doing.delete(key);
+    gone.clear();
+    if (pending()) return; // what was asked for from a company's panel is still told there
+    clearTimeout(O.poll ?? undefined); O.poll = null;
+  });
 
   const field = (id: string, label: string, input: Kid, hint?: string) => h('label', { class: 'fld', for: id }, h('span', { class: 'lbl' }, label), input, hint ? h('span', { class: 'mut hint' }, hint) : null);
-  const head = (title: string) => h('div', { class: 'shead' }, h('h2', { class: 'h' }, title), h('button', { class: 'jb', type: 'button', onclick: () => dialog.close() }, 'Close'));
+  // ---------- what a button does, said beside it (#570) ----------
+  interface Doing extends Outcome { follow?: () => Outcome }
+  /** By the key of its button: outlives every drawing of the dialog. */
+  const doing = new Map<string, Doing>();
+  const pending = () => [...doing.values()].some((d) => d.state === 'busy' && d.follow);
+  const isBusy = (key: string) => doing.get(key)?.state === 'busy';
+  let last = '';
+  // The top of the dialog, which is always in view, says it when the button is no longer there. To a screen reader it says all of it.
+  const live = h('p', { class: 'olive vh', role: 'status' }), title = h('h2', { class: 'h' });
+  const headEl = h('div', { class: 'shead' }, title, live, h('button', { class: 'jb', type: 'button', onclick: () => dialog.close() }, 'Close'));
+  const head = (text: string) => { title.textContent = text; return headEl; };
+  const beside = (root: ParentNode, key: string) => [...root.querySelectorAll<HTMLElement>('[data-says]')].filter((el) => el.dataset.says === key);
+  const sayClass = (d?: Outcome) => `osay${d ? ` ${d.state}` : ''}`;
+  function shout() {
+    const d = doing.get(last), text = d?.text ?? '';
+    if (live.textContent !== text) live.textContent = text;
+    live.className = `olive${d && !beside(dialog, last).some((el) => el.checkVisibility()) ? ` ${d.state}` : ' vh'}`;
+  }
+  /** Says it where the button is, without drawing anything again. */
+  function tell(key: string, d: Doing | null) {
+    if (d) { doing.set(key, d); last = key; } else doing.delete(key);
+    for (const el of beside(document, key)) { el.className = sayClass(d ?? undefined); el.textContent = d?.text ?? ''; }
+    for (const b of document.querySelectorAll<HTMLElement>('[data-press]')) if (b.dataset.press === key) { if (d?.state === 'busy') b.setAttribute('aria-disabled', 'true'); else b.removeAttribute('aria-disabled'); }
+    shout();
+  }
+  /** Where the button with this key says what it does. */
+  const says = (key: string) => { const d = doing.get(key); return h('span', { class: sayClass(d), 'data-says': key }, d?.text ?? ''); };
+  /** A button that is pressed once at a time. Not `disabled`: it would lose the keyboard. */
+  const press = (key: string, label: string, onclick: (() => unknown) | null, attrs: Attrs = {}) => h('button', { class: 'jb', type: onclick ? 'button' : 'submit', 'data-press': key, 'aria-disabled': isBusy(key) ? 'true' : null,
+    onclick: (e: MouseEvent & { currentTarget: HTMLElement }) => { if (e.currentTarget.getAttribute('aria-disabled') === 'true') e.preventDefault(); else onclick?.(); }, ...attrs }, label);
   const say = (text: string) => { O.note = text; render(); };
-  /** Runs an admin call, showing what happened, and reloads what it changed. */
-  const act = async <T>(fn: () => Promise<T>, done?: string | ((r: T) => string), { reload = true } = {}) => {
-    let failed = false;
+  /** Runs an admin call for the button with this key, says how it goes beside it, and reloads what it changed. */
+  const act: Act = async (key, fn, { wait = 'Working…', done = '', reload = true, follow } = {}) => {
+    if (isBusy(key)) return;
+    tell(key, { state: 'busy', text: wait });
+    let ok = false;
     try {
-      const r = await fn();
-      O.note = typeof done === 'function' ? done(r) : done ?? '';
-      if (reload) await reloadPulse();
+      const r = await fn(), text = typeof done === 'function' ? done(r) : done;
+      tell(key, follow ? { state: 'busy', text: wait, follow: follow(r) } : { state: 'done', text });
+      ok = true;
     } catch (err) {
-      if ((err as StatusError).status === 401) { O.signedIn = false; renderButton(); }
-      O.note = (err as Error).message;
-      failed = true; // what was typed stays, to be put right
+      const { status, message } = err as StatusError;
+      if (status === 401) { O.signedIn = false; O.note = message; renderButton(); }
+      tell(key, { state: 'failed', text: status ? message : `The server did not answer (${message}). Try again.` }); // what was typed stays, to be put right
     }
-    if (dialog.open) { if (failed) refresh(); else render(); if (O.signedIn) loadOverview(); }
+    // What was filled in is done with once it worked.
+    if (dialog.open) refresh(ok ? partOf(key) : undefined);
+    if (O.signedIn) void loadOverview();
+    if (ok && reload) await reloadPulse().catch(() => {}); // it was done all the same
     onChange();
   };
+  /** Follows the work on a company's board. */
+  const board = (id: string, name: string, before = '') => () => {
+    const c = O.overview?.checks, x = checkOutcome(name, c && Object.hasOwn(c, id) ? c[id] : null); // an id can be "constructor" (#471)
+    return { ...x, text: before + x.text };
+  };
+  const scanned = (company: string | null = null): Outcome => scanOutcome(O.overview, company);
 
   // ---------- sign-in ----------
   function signInForm() {
@@ -115,46 +205,61 @@ export function createAdmin({ companyName, selectCompany, reloadPulse, uploadLab
     const code = h('input', { id: 'o-code', class: 'inp', inputmode: 'numeric', autocomplete: 'one-time-code', pattern: '[0-9](?:[\\s\\-]*[0-9]){11}', maxlength: '20', placeholder: '1234 5678 9012', title: '12 digits. Spaces and hyphens are fine.' });
     const ask = async (e: SubmitEvent) => {
       e.preventDefault();
+      if (isBusy('sign')) return;
+      tell('sign', { state: 'busy', text: 'Sending the code…' });
       O.email = email.value.trim();
       try {
         const r = await api<{ message: string }>('POST', '/api/auth/request', { email: O.email });
-        O.step = 'code'; say(r.message);
+        tell('sign', null); O.step = 'code'; say(r.message);
         dialog.querySelector<HTMLInputElement>('#o-code')?.focus();
-      } catch (err) { say((err as Error).message); }
+      } catch (err) { tell('sign', null); say((err as Error).message); }
     };
     const verify = async (e: SubmitEvent) => {
       e.preventDefault();
+      if (isBusy('sign')) return;
+      tell('sign', { state: 'busy', text: 'Signing in…' });
       try {
         await api('POST', '/api/auth/verify', { email: O.email, code: code.value.trim() });
         O.signedIn = true; O.step = 'email'; O.note = 'Signed in.';
-        renderButton(); await check(); render(); loadOverview(); onChange();
-      } catch (err) { say((err as Error).message); }
+        renderButton(); await check(); tell('sign', null); render(); loadOverview(); onChange();
+      } catch (err) { tell('sign', null); say((err as Error).message); }
     };
     return h('section', null,
       h('p', { class: 'mut hint' }, 'Only the owner of this server has an account, to rescan and edit companies.'),
       noAccounts,
       O.step === 'email'
-        ? h('form', { onsubmit: ask }, field('o-email', 'Email', email), h('button', { class: 'sg on', type: 'submit' }, 'Email me a code'))
+        ? h('form', { onsubmit: ask }, field('o-email', 'Email', email), press('sign', 'Email me a code', null, { class: 'sg on' }), says('sign'))
         : h('form', { onsubmit: verify }, h('p', null, 'Code sent to ', h('strong', null, O.email), ' if it may sign in.'), field('o-code', 'Code', code, '12 digits, from the newest email. It works once, for as long as the email says.'),
-          h('div', { class: 'row' }, h('button', { class: 'sg on', type: 'submit' }, 'Sign in'), h('button', { class: 'sg', type: 'button', onclick: () => { O.step = 'email'; say(''); } }, 'Use another address'))));
+          h('div', { class: 'row' }, press('sign', 'Sign in', null, { class: 'sg on' }), h('button', { class: 'sg', type: 'button', onclick: () => { O.step = 'email'; say(''); } }, 'Use another address'), says('sign'))));
   }
 
   // ---------- admin ----------
+  let asked = 0;
   async function loadOverview() {
     clearTimeout(O.poll ?? undefined);
+    // An older answer may come after a newer one, and only an answer asked for after the button's own knows of its work.
+    const n = ++asked, followed = [...doing].filter(([, d]) => d.state === 'busy' && d.follow);
     try {
       // The review queue (#144, #162) is an owner-only module, loaded once signed in.
-      [O.overview, O.review] = await Promise.all([api<Overview>('GET', '/api/admin/overview'), api<ReviewQueue>('GET', '/api/admin/review').catch(() => null)]);
+      const got = await Promise.all([api<Overview>('GET', '/api/admin/overview'), api<ReviewQueue>('GET', '/api/admin/review').catch(() => null)]);
       O.reviewUi ??= await import('./owner/review.ts').catch(() => null);
+      if (n !== asked) return;
+      [O.overview, O.review] = got;
+      tell('overview', null);
+      for (const [key, d] of followed) {
+        if (doing.get(key) !== d || !d.follow) continue;
+        const now = d.follow();
+        if (now.state !== d.state || now.text !== d.text) tell(key, { ...now, follow: d.follow });
+      }
     } catch (err) {
-      if ((err as StatusError).status === 401) { O.signedIn = false; renderButton(); }
-      O.note = (err as Error).message;
+      if (n !== asked) return;
+      if ((err as StatusError).status === 401) { O.signedIn = false; O.note = (err as Error).message; renderButton(); } else tell('overview', { state: 'failed', text: `What is shown here may be old: ${(err as Error).message}` });
     }
     if (dialog.open) refresh();
     // Follow background work until it ends, then reload Pulse once.
     const busy = O.overview && (O.overview.job || Object.values(O.overview.checks).some((c) => c.state === 'checking' || c.state === 'scanning')
       || O.review?.culture?.job || O.review?.groups.some((g) => g.kind === 'employer' && g.cause === 'Being checked'));
-    if (busy && dialog.open) { O.wasBusy = true; O.poll = setTimeout(loadOverview, 2500); } else if (O.wasBusy) { O.wasBusy = false; reloadPulse().then(onChange); }
+    if (O.signedIn && ((busy && dialog.open) || pending())) { O.wasBusy = true; O.poll = setTimeout(loadOverview, 2500); } else if (O.wasBusy) { O.wasBusy = false; reloadPulse().then(onChange); }
   }
 
   const runText = (r: ScanRunRow) => {
@@ -178,20 +283,28 @@ export function createAdmin({ companyName, selectCompany, reloadPulse, uploadLab
       h('h3', { class: 'h' }, 'Scans'),
       job ? h('p', null, h('span', { class: 'beat', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')), ` Scanning ${job.company ? companyName(job.company) : 'everything'} since ${new Date(job.startedAt).toLocaleTimeString()}…`)
         : last ? h('p', { class: 'mut' }, `Last scan you started: ${last.company ? companyName(last.company) : 'everything'}, ${last.error ? 'failed: ' + last.error : 'done'}.`) : null,
-      h('div', { class: 'row' }, h('button', { class: 'sg on', type: 'button', disabled: !!job, onclick: () => act(() => api('POST', '/api/admin/rescan', {}), 'Full scan started. It takes about 3 minutes.', { reload: false }) }, 'Rescan everything'),
+      h('div', { class: 'row' }, press('rescan', 'Rescan everything', () => act('rescan', () => api('POST', '/api/admin/rescan', {}), { wait: 'Starting…', reload: false, follow: () => () => scanned() }), { class: 'sg on', ...(job ? { 'aria-disabled': 'true' } : {}) }), says('rescan'),
         h('span', { class: 'mut hint' }, 'The hourly scan runs anyway; this is for checking a fix now.')),
       h('div', { class: 'alist' }, o.runs.slice(0, 8).map(runText)));
   }
 
+  /** Boards re-checked from here that need no attention any more: the row stays until the dialog closes, to say how it went. */
+  const gone = new Map<string, { b: BoardProblem; at: number }>();
+  const boardKey = (b: BoardProblem) => `${b.platform}/${b.token}`;
   function attentionSection(o: Overview) {
-    if (!o.attention.length) return h('section', null, h('h3', { class: 'h' }, 'Boards needing attention'), h('p', { class: 'mut' }, 'None. Every board read cleanly last time.'));
+    const list = [...o.attention], still = new Set(list.map(boardKey));
+    for (const [k, x] of gone) if (!still.has(k)) list.splice(x.at, 0, x.b);
+    if (!list.length) return h('section', null, h('h3', { class: 'h' }, 'Boards needing attention'), h('p', { class: 'mut' }, 'None. Every board read cleanly last time.'));
     return h('section', null,
       h('h3', { class: 'h' }, `Boards needing attention · ${o.attention.length}`),
       h('p', { class: 'mut hint' }, 'Errors, suspiciously empty boards and lists that were cut short. Re-checking finds the company’s board again from its careers page.'),
-      h('div', { class: 'alist' }, o.attention.map((b) => h('div', { class: 'arow' },
+      h('div', { class: 'alist' }, list.map((b, at) => h('div', { class: 'arow', 'data-scope': boardKey(b) },
         h('span', null, (b.companies ?? []).map((id) => h('button', { class: 'co', type: 'button', onclick: () => { dialog.close(); selectCompany(id); } }, companyName(id)))),
-        h('span', { class: 'm', title: b.error ?? '' }, `${b.platform}/${b.token} · ${b.last_status}${b.consecutive_errors ? ` ×${b.consecutive_errors}` : ''}`),
-        (b.companies ?? []).slice(0, 1).map((id) => h('button', { class: 'jb', type: 'button', onclick: () => act(() => api('POST', `/api/admin/companies/${encodeURIComponent(id)}/recheck`, {}), `Re-checking ${companyName(id)}…`, { reload: false }) }, 'Re-check board'))))));
+        h('span', { class: 'm', title: b.error ?? '' }, `${boardKey(b)} · ${still.has(boardKey(b)) ? `${b.last_status}${b.consecutive_errors ? ` ×${b.consecutive_errors}` : ''}` : 'no longer needs attention'}`),
+        (b.companies ?? []).slice(0, 1).map((id) => {
+          const key = `recheck:${boardKey(b)}`;
+          return [press(key, 'Re-check board', () => { gone.set(boardKey(b), { b, at }); return act(key, () => api('POST', `/api/admin/companies/${encodeURIComponent(id)}/recheck`, {}), { wait: `Asking for a re-check of ${companyName(id)}…`, reload: false, follow: () => board(id, companyName(id)) }); }), says(key)];
+        })))));
   }
 
   function addSection() {
@@ -209,8 +322,8 @@ export function createAdmin({ companyName, selectCompany, reloadPulse, uploadLab
     const submit = (e: SubmitEvent) => {
       e.preventDefault();
       const name = f.name.value;
-      act(() => api<{ id: string }>('POST', '/api/admin/companies', { name, website: f.website.value, careers_url: f.careers.value, jobs_url: f.jobs.value, status: f.status.value, evidence_url: f.evidence.value, note: f.note.value }),
-        (r) => { O.addDraft = null; return `Added ${name} (${r.id}). Looking for its job board…`; });
+      act('add', () => api<{ id: string }>('POST', '/api/admin/companies', { name, website: f.website.value, careers_url: f.careers.value, jobs_url: f.jobs.value, status: f.status.value, evidence_url: f.evidence.value, note: f.note.value }),
+        { wait: `Adding ${name}…`, follow: (r) => { O.addDraft = null; return board(r.id, name, `Added ${name}. `); } });
     };
     return h('section', null,
       h('h3', { class: 'h' }, 'Add a company'),
@@ -219,7 +332,7 @@ export function createAdmin({ companyName, selectCompany, reloadPulse, uploadLab
         h('div', { class: 'two' }, field('a-careers', 'Careers page', f.careers), field('a-jobs', 'Job board URL', f.jobs, 'Optional; found from the careers page otherwise.')),
         h('div', { class: 'two' }, field('a-status', 'Worldwide status', f.status), field('a-ev', 'Evidence URL', f.evidence)),
         field('a-note', 'Note', f.note),
-        h('button', { class: 'sg on', type: 'submit' }, 'Add and find its job board')));
+        h('div', { class: 'row' }, press('add', 'Add and find its job board', null, { class: 'sg on' }), says('add'))));
   }
 
   function editsSection(o: Overview) {
@@ -237,12 +350,13 @@ export function createAdmin({ companyName, selectCompany, reloadPulse, uploadLab
           check?.warning ?? null,
         ].filter(Boolean).join(' · ');
         const id = encodeURIComponent(e.id);
-        return h('div', { class: 'arow' },
+        return h('div', { class: 'arow', 'data-scope': e.id },
           e.removed_at ? h('span', null, e.name ?? e.id) : h('button', { class: 'co', type: 'button', onclick: () => { dialog.close(); selectCompany(e.id); } }, e.name ?? e.id),
           h('span', { class: 'mut' }, bits),
           h('span', { class: 'acts' },
-            e.removed_at ? h('button', { class: 'jb', type: 'button', onclick: () => act(() => api('POST', `/api/admin/companies/${id}/restore`, {}), `Restored ${e.name ?? e.id}.`) }, 'Restore') : null,
-            e.worldwide ? h('button', { class: 'jb', type: 'button', onclick: () => act(() => api('POST', `/api/admin/companies/${id}/worldwide-clear`, {}), 'Your check was undone; the original evidence shows again.') }, 'Undo check') : null));
+            e.removed_at ? press(`restore:${e.id}`, 'Restore', () => act(`restore:${e.id}`, () => api('POST', `/api/admin/companies/${id}/restore`, {}), { wait: 'Restoring…', done: `Restored ${e.name ?? e.id}.` })) : null,
+            e.worldwide ? press(`undo:${e.id}`, 'Undo check', () => act(`undo:${e.id}`, () => api('POST', `/api/admin/companies/${id}/worldwide-clear`, {}), { wait: 'Undoing…', done: 'Your check was undone; the original evidence shows again.' })) : null),
+          says(`restore:${e.id}`), says(`undo:${e.id}`));
       })));
   }
 
@@ -259,39 +373,34 @@ export function createAdmin({ companyName, selectCompany, reloadPulse, uploadLab
   }
 
   const reviewSection = () => (O.review && O.reviewUi ? O.reviewUi.reviewSection(O.review, {
-    api, act, companyName, selectCompany, field, STATUS_TEXT, CONF_TEXT, close: () => dialog.close(), rerender: render,
-  } as ReviewContext) : null);
+    api, act, press, says, board, queue: () => O.review, selectCompany, field, STATUS_TEXT, CONF_TEXT, close: () => dialog.close(), rerender: () => refresh('review'),
+  }) : null);
 
   function labelsSection(o: Overview) {
     const L = o.labels;
-    const save = async () => {
-      say('Saving this browser’s worldwide checks…');
-      try {
-        const r = await uploadLabels();
-        say(r.received ? `Sent ${num(r.received)} checks; ${num(r.saved)} were new to the server.` : 'Nothing to send: the server already has every check made in this browser.');
-      } catch (err) { say((err as Error).message); }
-      loadOverview();
-    };
+    const save = () => act('labels', uploadLabels, { wait: 'Saving this browser’s worldwide checks…', reload: false,
+      done: (r) => (r.received ? `Sent ${num(r.received)} checks; ${num(r.saved)} were new to the server.` : 'Nothing to send: the server already has every check made in this browser.') });
     return h('section', null,
       h('h3', { class: 'h' }, 'Worldwide labels on the server'),
       h('p', { class: 'mut hint' }, 'Checks your browser makes with Claude are saved here while you are signed in, so visitors get them free. Your own corrections win over Claude’s.'),
       h('p', null, `${num(L.claude?.postings ?? 0)} roles checked by Claude · ${num(L.owner?.postings ?? 0)} corrected by you`),
-      h('button', { class: 'sg', type: 'button', onclick: save }, 'Send every check in this browser'));
+      h('div', { class: 'row' }, press('labels', 'Send every check in this browser', save, { class: 'sg' }), says('labels')));
   }
 
   function accountSection() {
     const s = O.me?.sessions ?? [];
     const finishSignOut = (msg: string) => {
       clearTimeout(O.poll ?? undefined); O.poll = null; O.wasBusy = false;
-      O.signedIn = false; O.overview = null; renderButton(); say(msg); onChange();
+      O.signedIn = false; O.overview = null; doing.clear(); shout(); renderButton(); say(msg); onChange();
     };
+    const signOut = async (path: string, msg: string) => { if (isBusy('out')) return; tell('out', { state: 'busy', text: 'Signing out…' }); await api('POST', path, {}).catch(() => {}); finishSignOut(msg); };
     return h('section', null,
       h('h3', { class: 'h' }, 'Sessions'),
       h('div', { class: 'alist' }, s.map((x) => h('div', { class: 'arow' }, h('span', null, x.agent || 'Browser', x.id === O.me?.session?.id ? h('span', { class: 'mut' }, ' (this one)') : null),
         h('span', { class: 'mut' }, `signed in ${fmtDay(String(x.created_at))}, last seen ${fmtDay(String(x.last_seen_at))}`)))),
       h('div', { class: 'row' },
-        h('button', { class: 'sg', type: 'button', onclick: async () => { await api('POST', '/api/auth/signout', {}).catch(() => {}); finishSignOut('Signed out.'); } }, 'Sign out'),
-        h('button', { class: 'sg', type: 'button', onclick: async () => { if (!await confirmAction('Sign out on every device?', { yes: 'Sign out everywhere' })) return; await api('POST', '/api/auth/signout-everywhere', {}).catch(() => {}); finishSignOut('Signed out everywhere.'); } }, 'Sign out everywhere')));
+        press('out', 'Sign out', () => signOut('/api/auth/signout', 'Signed out.'), { class: 'sg' }),
+        press('out', 'Sign out everywhere', async () => { if (await confirmAction('Sign out on every device?', { yes: 'Sign out everywhere' })) await signOut('/api/auth/signout-everywhere', 'Signed out everywhere.'); }, { class: 'sg' }), says('out')));
   }
 
   function logSection(o: Overview) {
@@ -315,22 +424,36 @@ export function createAdmin({ companyName, selectCompany, reloadPulse, uploadLab
   let shown: Record<string, { el: HTMLElement; html: string } | null> = {};
   function render() {
     shown = Object.fromEntries(Object.entries(parts()).map(([k, el]) => [k, el && { el, html: el.outerHTML }]));
-    dialog.replaceChildren(h('div', { class: 'sform' }, Object.values(shown).map((x) => x?.el)));
+    keepFocus([dialog], () => dialog.replaceChildren(h('div', { class: 'sform' }, Object.values(shown).map((x) => x?.el))));
+    shout();
+  }
+  /** The part the button with this key is in. */
+  const partOf = (key: string) => Object.keys(shown).find((k) => { const x = shown[k]; return !!x && beside(x.el, key).length > 0; });
+  /** Draws, and keeps what you look at where it is: the button pressed last, or else the first part in view. */
+  function steady(draw: () => void) {
+    const top = dialog.getBoundingClientRect().top + headEl.offsetHeight, seen = (el: Element | undefined) => { const r = el?.getBoundingClientRect(); return !!r && r.height > 0 && r.bottom > top && r.top < innerHeight; };
+    const button = () => [...dialog.querySelectorAll<HTMLElement>('[data-press]')].find((b) => b.dataset.press === last), part = Object.keys(shown).find((k) => k !== 'head' && seen(shown[k]?.el));
+    const at = seen(button()) ? button : () => (part ? shown[part]?.el : undefined), was = at()?.getBoundingClientRect().top;
+    keepFocus([dialog], draw);
+    const now = at();
+    if (was !== undefined && now?.isConnected) dialog.scrollTop += now.getBoundingClientRect().top - was;
   }
   const changed = (x: Element) => (x instanceof HTMLSelectElement ? [...x.options].some((y) => y.selected !== y.defaultSelected) : (x as HTMLInputElement | HTMLTextAreaElement).value !== (x as HTMLInputElement | HTMLTextAreaElement).defaultValue);
   /** A form in it is open, has the focus or holds something typed. */
   const inUse = (el: HTMLElement) => !!el.querySelector('details.otools[open], input:focus, select:focus, textarea:focus') || [...el.querySelectorAll('input, select, textarea')].some(changed);
   /**
    * Shows what is new without touching the rest (#493): while a scan runs this comes every 2.5 seconds, and a
-   * form must not close or lose its text. A part that is in use waits until it is not.
+   * form must not close or lose its text. A part that is in use waits until it is not, unless it is `over`: its form was sent.
    */
-  function refresh() {
+  function refresh(over?: string) { steady(() => redraw(over)); shout(); }
+  function redraw(over?: string) {
     const next = parts();
     if (Object.keys(next).join() !== Object.keys(shown).join()) return render(); // signed in or out, or loaded just now
     let before: HTMLElement | null = null;
     for (const [k, el] of Object.entries(next)) {
       const was = shown[k], html = el?.outerHTML;
-      if (was?.html !== html && was?.el.outerHTML !== html && !(was && inUse(was.el))) {
+      if (el && el === was?.el) { before = el; continue; } // the head, which stays
+      if (k === over ? was?.el.outerHTML !== html || (was && inUse(was.el)) : was?.html !== html && was?.el.outerHTML !== html && !(was && inUse(was.el))) {
         if (el && was) was.el.replaceWith(el);
         else if (el) sure(before, 'the part above it').after(el); // the head is always there
         else was?.el.remove();
@@ -353,18 +476,19 @@ export function createAdmin({ companyName, selectCompany, reloadPulse, uploadLab
       note: h('input', { class: 'inp', id: 'w-note' }),
     };
     const check = h('details', { class: 'otools' }, h('summary', null, 'Check worldwide status'),
-      h('form', { onsubmit: (e: SubmitEvent) => { e.preventDefault(); act(() => api('POST', `/api/admin/companies/${id}/worldwide`, { status: f.status.value, confidence: f.conf.value, evidence_url: f.ev.value, quote: f.quote.value, note: f.note.value }), `Saved your check of ${c.name}.`); } },
+      h('form', { onsubmit: (e: SubmitEvent) => { e.preventDefault(); act(`co:check:${c.id}`, () => api('POST', `/api/admin/companies/${id}/worldwide`, { status: f.status.value, confidence: f.conf.value, evidence_url: f.ev.value, quote: f.quote.value, note: f.note.value }), { wait: 'Saving…', done: `Saved your check of ${c.name}.` }); } },
         h('div', { class: 'two' }, field('w-status', 'Status', f.status), field('w-conf', 'Confidence', f.conf)),
         field('w-ev', 'Evidence URL', f.ev), field('w-quote', 'Quote', f.quote), field('w-note', 'Note', f.note),
-        h('div', { class: 'row' }, h('button', { class: 'sg on', type: 'submit' }, 'Save check'),
-          c.ownerCheck ? h('button', { class: 'sg', type: 'button', onclick: () => act(() => api('POST', `/api/admin/companies/${id}/worldwide-clear`, {}), 'Your check was undone.') }, 'Undo my check') : null)));
+        h('div', { class: 'row' }, press(`co:check:${c.id}`, 'Save check', null, { class: 'sg on' }),
+          c.ownerCheck ? press(`co:check:${c.id}`, 'Undo my check', () => act(`co:check:${c.id}`, () => api('POST', `/api/admin/companies/${id}/worldwide-clear`, {}), { wait: 'Undoing…', done: 'Your check was undone.' }), { class: 'sg' }) : null)));
     const showDialog = () => { render(); if (!dialog.open) dialog.showModal(); };
     return h('section', { class: 'owner' },
       h('div', { class: 'ph' }, h('h2', { class: 'h' }, 'Owner'), c.ownerCheck ? h('span', { class: 'tag real' }, `Checked ${fmtDay(c.ownerCheck.on)}`) : null),
       h('div', { class: 'row' },
-        h('button', { class: 'jb', type: 'button', onclick: () => { showDialog(); act(() => api('POST', '/api/admin/rescan', { company: c.id }), `Rescanning ${c.name}…`, { reload: false }); } }, 'Rescan'),
-        h('button', { class: 'jb', type: 'button', onclick: () => { showDialog(); act(() => api('POST', `/api/admin/companies/${id}/recheck`, {}), `Looking for ${c.name}’s job board again…`, { reload: false }); } }, 'Re-check job board'),
-        h('button', { class: 'jb', type: 'button', onclick: async () => { const why = await promptInput(`Remove ${c.name} from Borderless?`, { detail: 'Its history is kept and you can restore it from Admin.', label: 'Reason (optional)', yes: 'Remove' }); if (why === null) return; act(() => api('POST', `/api/admin/companies/${id}/remove`, { reason: why }), `Removed ${c.name}. Restore it below under “Your changes”.`).then(open); } }, 'Remove')),
+        press(`co:rescan:${c.id}`, 'Rescan', () => { showDialog(); return act(`co:rescan:${c.id}`, () => api('POST', '/api/admin/rescan', { company: c.id }), { wait: `Rescanning ${c.name}…`, reload: false, follow: () => () => { const x = scanned(c.id); return { ...x, text: x.state === 'busy' ? `Rescanning ${c.name}…` : `${c.name}: ${x.text}` }; } }); }),
+        press(`co:recheck:${c.id}`, 'Re-check job board', () => { showDialog(); return act(`co:recheck:${c.id}`, () => api('POST', `/api/admin/companies/${id}/recheck`, {}), { wait: `Looking for ${c.name}’s job board again…`, reload: false, follow: () => board(c.id, c.name, `${c.name}: `) }); }),
+        press(`co:remove:${c.id}`, 'Remove', async () => { const why = await promptInput(`Remove ${c.name} from Borderless?`, { detail: 'Its history is kept and you can restore it from Admin.', label: 'Reason (optional)', yes: 'Remove' }); if (why === null) return; open(); await act(`co:remove:${c.id}`, () => api('POST', `/api/admin/companies/${id}/remove`, { reason: why }), { wait: `Removing ${c.name}…`, done: `Removed ${c.name}. Restore it below under “Your changes”.` }); })),
+      ['rescan', 'recheck', 'remove', 'check'].map((k) => says(`co:${k}:${c.id}`)),
       check);
   }
 
@@ -379,8 +503,11 @@ export function createAdmin({ companyName, selectCompany, reloadPulse, uploadLab
       note: h('input', { class: 'inp', id: 'l-note' }),
     };
     const msg = h('span', { class: 'mut', role: 'status' });
+    let busy = false;
     const run = async (fn: () => Promise<unknown>, text: string) => {
-      try { await fn(); msg.textContent = text; await onSaved?.(); } catch (err) { msg.textContent = (err as Error).message; }
+      if (busy) return;
+      busy = true; msg.textContent = 'Saving…';
+      try { await fn(); msg.textContent = text; await onSaved?.(); } catch (err) { msg.textContent = (err as Error).message; } finally { busy = false; }
     };
     return h('details', { class: 'otools' }, h('summary', null, label?.source === 'owner' ? 'Your correction of where this role can be done from' : 'Correct where this role can be done from'),
       h('form', { onsubmit: (e: SubmitEvent) => { e.preventDefault(); run(() => api('POST', `/api/admin/postings/${postingId}/label`, { scope: f.scope.value, regions: f.regions.value.split(',').map((x) => x.trim()).filter(Boolean), timezone: f.tz.value, evidence: f.evidence.value, note: f.note.value }), 'Saved. Visitors see your label from now on.'); } },

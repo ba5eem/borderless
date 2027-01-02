@@ -121,13 +121,14 @@ export function rateLimiter({ limit, windowMs, maxKeys = 10_000 }: { limit: numb
   // The order in both is by the last request let through: each one moves its key to the end.
   const hits = new Map<string, number[]>(), full = new Map<string, number[]>();
   let sweptAt = -Infinity;
-  const check = (key: string, now = Date.now()): boolean => {
+  /** times: how many visitors a key stands for, where several cannot be told apart. */
+  const check = (key: string, now = Date.now(), times = 1): boolean => {
     const list = (full.get(key) ?? hits.get(key) ?? []).filter((t) => now - t < windowMs);
-    if (list.length >= limit) return false;
+    if (list.length >= limit * times) return false;
     list.push(now);
     hits.delete(key);
     full.delete(key);
-    const into = list.length >= limit ? full : hits;
+    const into = list.length >= limit * times ? full : hits;
     into.set(key, list);
     if (now - sweptAt >= 60_000) {
       sweptAt = now;

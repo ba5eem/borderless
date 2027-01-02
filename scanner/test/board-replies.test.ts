@@ -136,6 +136,24 @@ test('a maintenance page on a board of two roles closes nothing and is an error 
   assert.deepEqual([s.closed, s.board_errors, c.open.length, c.coverage?.state], [0, 1, 2, 'stale']);
 });
 
+test('a role whose address no visitor can open keeps its place, without the address (#577)', { skip }, async () => {
+  await syncCatalog(db, [co('links')], { links: board('greenhouse', 'links') });
+  const urls = ['https://x.test/1', 'javascript:alert(1)', 'data:text/html,hi', '/jobs/4', 'https://', ' HTTP://x.test/6 ', null, 'mailto:jobs@x.test'];
+  const feed = (of: (string | null)[]) => () => json({ jobs: of.map((u, i) => ({ id: i + 1, title: `Role ${i + 1}`, absolute_url: u, location: { name: 'Remote' } })) });
+  const only = { ...quiet, only: ['links'] }, stored = async () => (await db.query(`SELECT p.url, p.closed_on FROM postings p JOIN boards b ON b.id = p.board_id WHERE b.token = 'links' ORDER BY p.external_id::int`)).rows;
+  answer = feed(urls);
+  const s = await runScan(db, only);
+  assert.deepEqual([s.opened, s.closed, s.board_errors], [8, 0, 0]);
+  assert.deepEqual((await stored()).map((r) => r.url), ['https://x.test/1', null, null, null, null, 'HTTP://x.test/6', null, null]);
+  // An address that was good and is not any more goes; the role does not.
+  answer = feed(['data:text/html,hi', ...urls.slice(1)]);
+  const again = await runScan(db, only);
+  assert.deepEqual([again.opened, again.closed, again.changed], [0, 0, 0]);
+  assert.ok((await stored()).every((r) => r.closed_on === null));
+  assert.equal((await stored())[0].url, null);
+  assert.equal((await companyDetail(db, 'links'))!.open.length, 8);
+});
+
 test('one careers page that cannot be saved costs that page, not the scan (#454)', { skip }, async () => {
   const page = (id: string): JobBoards[string] => ({ boards: [], careers_page: { url: `https://${id}.example/careers` } });
   await syncCatalog(db, [co('emoji'), co('broken'), co('fine'), co('feed')], { emoji: page('emoji'), broken: page('broken'), fine: page('fine'), feed: page('feed') }, { links: { feed: { feeds: ['https://feed.example/rss'] } } });

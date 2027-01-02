@@ -3,7 +3,7 @@
 // for the page (#548). What a form on a page does is in the journeys (browser/journeys/quick-apply.ts).
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CHANNEL, KEEP_MS, type FillReport, type Packet, type PacketField } from '../../web/apply/packet.ts';
+import { AGAIN_MS, CHANNEL, KEEP_MS, type FillReport, type Packet, type PacketField } from '../../web/apply/packet.ts';
 import { DID_NOT_TAKE, NO_CHOICE, answers, choiceOf, fillOrder, isPhone, reportOf, stillThere, tidy, type Took } from '../../extension/src/match.ts';
 import { idle, until } from './make.ts';
 
@@ -47,14 +47,14 @@ test('the report counts a box as filled only when it took', () => {
 
 // ---------- a stand-in for chrome ----------
 type Listener = (message: unknown, sender: ChromeSender, respond: (answer: unknown) => void) => boolean | void;
-const SITE = 'https://borderless.cyclebyte.dev', PAGE: ChromeSender = { tab: { id: 1, index: 3 }, url: `${SITE}/#applications` };
+const SITE = 'https://borderless.cyclebyte.dev', PAGE: ChromeSender = { tab: { id: 1, index: 3 }, frameId: 0, url: `${SITE}/#applications` };
 const FORM = 'https://job-boards.greenhouse.io/acme/jobs/4001';
 let heard: Listener[] = [], closed: ((id: number) => void)[] = [];
 const kept = new Map<string, unknown>();
 const now = { opened: [] as { url: string; openerTabId?: number; index?: number }[], removed: [] as number[], told: [] as [number, unknown][], asked: [] as unknown[], full: false, answer: async (_: unknown): Promise<unknown> => null };
 const stub: typeof chrome = {
   runtime: {
-    getManifest: () => ({ version: '1.2.3', content_scripts: [{ matches: [`${SITE}/*`], js: ['bridge.js'] }, { matches: ['https://job-boards.greenhouse.io/*'], js: ['filler.js'] }] }),
+    getManifest: () => ({ version: '1.2.3', content_scripts: [{ matches: [`${SITE}/*`, 'http://localhost/*', 'https://my.example:8443/*'], js: ['bridge.js'] }, { matches: ['https://job-boards.greenhouse.io/*'], js: ['filler.js'] }] }),
     sendMessage: (m) => { now.asked.push(m); return now.answer(m); },
     onMessage: { addListener: (fn) => { heard.push(fn); } },
   },
@@ -85,7 +85,7 @@ const quiet = async (work: () => Promise<void>) => { const warn = console.warn; 
 
 // ---------- background ----------
 const background = await load(() => import('../../extension/src/background.ts'));
-const inForm = (id = 41, url = FORM): ChromeSender => ({ tab: { id, index: 4 }, url });
+const inForm = (id = 41, url = FORM, frameId = 0): ChromeSender => ({ tab: { id, index: 4 }, url, frameId });
 
 test('background: an approved application opens its form beside the page and waits for that tab only', async () => {
   assert.deepEqual(await background.ask({ type: 'fill', packet: packet() }, PAGE), { ok: true });
@@ -108,12 +108,62 @@ test('background: an approved application opens its form beside the page and wai
 });
 
 test('background: only a Borderless page can hand one over, and only what can be read', async () => {
-  for (const from of [{}, { ...PAGE, url: 'https://evil.example/' }, { ...PAGE, url: 'http://borderless.cyclebyte.dev/' }, { ...PAGE, url: undefined }, { url: PAGE.url }]) {
+  for (const from of [{}, { ...PAGE, url: 'https://evil.example/' }, { ...PAGE, url: 'http://borderless.cyclebyte.dev/' }, { ...PAGE, url: undefined }, { url: PAGE.url },
+    { ...PAGE, url: `${SITE}:8443/` }, { ...PAGE, url: 'https://my.example/' }, { ...PAGE, url: 'https://localhost:8787/' }, { ...PAGE, frameId: 3 }, { ...PAGE, frameId: undefined }]) {
     assert.deepEqual(await background.ask({ type: 'fill', packet: packet() }, from), { ok: false, why: 'Only Borderless can hand over an application.' });
   }
   assert.deepEqual(await background.ask({ type: 'fill', packet: { ...packet(), system: 'workday' } }, PAGE), { ok: false, why: 'The application could not be read by the extension.' });
   assert.equal(await background.ask('hello', PAGE), null);
   assert.deepEqual([now.opened, kept.size], [[], 0]);
+  // One built for a port has that port; one built for this computer has any.
+  for (const url of ['https://my.example:8443/', 'http://localhost:8787/']) assert.deepEqual(await background.ask({ type: 'fill', packet: packet() }, { ...PAGE, url }), { ok: true }, url);
+});
+
+/** What the browser keeps of the person: whether the application itself is there. */
+const holding = () => 'packet' in (kept.get('held') as object ?? {});
+test('background: a filled form’s application is let go at once, and a report is still passed on (#580)', async () => {
+  await background.ask({ type: 'fill', packet: packet() }, PAGE);
+  // The posting before its form, or a page on its way to another, asks first: it is still there for the next.
+  for (let i = 0; i < 2; i++) assert.deepEqual(await background.ask({ type: 'take' }, inForm()), { packet: packet() });
+  // Only the form reports, not another page in its tab.
+  assert.deepEqual(await background.ask({ type: 'done', report: report() }, inForm(41, 'https://job-boards.greenhouse.io/acme/jobs/4002')), { ok: false });
+  assert.deepEqual([now.told, holding()], [[], true]);
+  assert.deepEqual(await background.ask({ type: 'done', report: report() }, inForm()), { ok: true });
+  assert.equal(holding(), false);
+  assert.doesNotMatch(JSON.stringify([...kept]), /Ana|first_name|Gender/);
+  assert.deepEqual(await background.ask({ type: 'take' }, inForm()), { none: true });
+  assert.deepEqual(await background.ask({ type: 'done', report: report() }, inForm()), { ok: true }, '“Fill again” is told as well');
+  assert.equal(now.told.length, 2);
+});
+
+test('background: a filled form that loads again is filled again; one that was sent leaves nothing behind (#580)', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() });
+  const back = (from: ChromeSender, p: unknown = packet()) => background.ask({ type: 'back', packet: p }, from);
+  await background.ask({ type: 'fill', packet: packet() }, PAGE);
+  await back(inForm());
+  t.mock.timers.tick(AGAIN_MS + 1); await idle();
+  assert.equal(holding(), true, 'not filled yet: a page on the way does not shorten its time');
+  await background.ask({ type: 'done', report: report() }, inForm());
+  for (const [from, p] of [[inForm(99), packet()], [inForm(41, 'https://job-boards.greenhouse.io/acme/jobs/4001/confirmation'), packet()], [inForm(), packet({ key: 'k2' })], [inForm(), packet({ job: '4002' })], [inForm(), 'x']] as const) assert.deepEqual(await back(from, p), { ok: false });
+  assert.equal(holding(), false);
+  assert.deepEqual(await back(inForm()), { ok: true });
+  assert.deepEqual(await background.ask({ type: 'take' }, inForm()), { packet: packet() });
+  await background.ask({ type: 'done', report: report() }, inForm());
+  assert.equal(holding(), false);
+  // Sent: no form comes back. Gone by itself, without anyone asking.
+  await back(inForm());
+  t.mock.timers.tick(AGAIN_MS + 50); await idle();
+  assert.equal(holding(), false);
+  assert.deepEqual(await background.ask({ type: 'take' }, inForm()), { none: true });
+});
+
+test('background: a form shown in a frame of its tab is filled; any other frame there gets nothing (#580)', async () => {
+  await background.ask({ type: 'fill', packet: packet() }, PAGE);
+  for (const url of ['https://job-boards.greenhouse.io/embed/job_app?for=other&token=4001', 'https://ads.example/', 'about:blank']) assert.deepEqual(await background.ask({ type: 'take' }, inForm(41, url, 7)), { none: true }, url);
+  const frame = inForm(41, 'https://boards.greenhouse.io/embed/job_app?for=acme&token=4001', 7);
+  assert.deepEqual(await background.ask({ type: 'take' }, frame), { packet: packet() });
+  assert.deepEqual(await background.ask({ type: 'done', report: report() }, frame), { ok: true });
+  assert.equal(holding(), false);
 });
 
 test('background: an application is dropped after its time', async (t) => {
@@ -189,4 +239,6 @@ test('filler: “Fill again” pressed while it is filling does nothing, and wor
   assert.equal(reports(), 2, 'pressed three times, filled once');
   filler.tell({ type: 'again' });
   await told(3);
+  // The page goes: what it holds goes back, for the form that may load again (#580).
+  for (const going of ['beforeunload', 'pagehide']) { now.asked = []; page.dispatchEvent(new Event(going)); assert.deepEqual(now.asked, [{ type: 'back', packet: p }], going); }
 });

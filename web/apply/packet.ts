@@ -16,8 +16,10 @@ export const FILLS = ['greenhouse', 'lever'] as const;
 export type FillSystem = typeof FILLS[number];
 /** A file larger than this is left for you to attach: the packet, with a résumé and a letter, must fit in the 10 MB a browser gives an extension in memory. */
 export const MAX_FILE = 3_000_000;
-/** How long the extension keeps an application it was handed. */
+/** How long the extension keeps an application it was handed, when no form of it is filled. Filled, it lets go at once. */
 export const KEEP_MS = 30 * 60_000;
+/** How long it waits, given back by a filled form that went away, for that form to load again (#580). Less than the 30 seconds a browser lets the extension's background part sit idle, so that its timer still runs. */
+export const AGAIN_MS = 20_000;
 
 export interface PacketFile { name: string; type: string; /** base64 */ data: string }
 export interface PacketField { name: string; label: string; type: FormField['type']; value?: string | string[]; file?: PacketFile }

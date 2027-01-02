@@ -59,6 +59,7 @@ export const CSP = [
 const SECURITY_HEADERS = {
   'content-security-policy': CSP,
   'x-content-type-options': 'nosniff',
+  'x-frame-options': 'DENY', // as frame-ancestors above, for browsers that do not know it
   'referrer-policy': 'no-referrer',
   'cross-origin-opener-policy': 'same-origin',
   'permissions-policy': 'camera=(), microphone=(self), geolocation=(), payment=()',
@@ -79,6 +80,11 @@ const bodyMs = (limit: number) => (limit > 64 * 1024 ? 90_000 : 15_000);
 const MAX_WAITING = 100;
 /** Sign-in requests at work in the database at once. Each holds one of its ten connections (#342). */
 const MAX_SIGNING_IN = 3;
+/**
+ * Visitors whose own address is not known share one limit, this many times one visitor's (#582). With TRUST_PROXY wrong, or a
+ * proxy that passes no address on, that is everybody: enough for them, and still an end to what one script can ask.
+ */
+const UNKNOWN_VISITORS = 20;
 
 class HttpError extends Error {
   declare status: number;
@@ -137,6 +143,10 @@ function sameOrigin(req: IncomingMessage, secure = true) {
   } catch { return false; }
 }
 
+const LOOPBACK = /^(::1$|127\.|::ffff:127\.)/;
+/** Asked on this machine itself and by no proxy: a health check, or someone working on the site. A proxy that hides that it is one cannot be told apart. */
+const fromHere = (req: IncomingMessage) => LOOPBACK.test(req.socket.remoteAddress ?? '') && req.headers['x-forwarded-for'] === undefined;
+
 /**
  * The visitor's address, which the limits count by. The proxy adds it at the end of
  * X-Forwarded-For. That header is believed only from this machine (Caddy) or, with TRUST_PROXY,
@@ -147,7 +157,7 @@ function sameOrigin(req: IncomingMessage, secure = true) {
  */
 export function clientIp(req: IncomingMessage, proxies: boolean | number = Number(process.env.TRUST_PROXY) || 0) {
   const peer = req.socket.remoteAddress ?? '';
-  if (!/^(::1$|127\.|::ffff:127\.)/.test(peer) && !(proxies && isPrivateIp(peer))) return peer;
+  if (!LOOPBACK.test(peer) && !(proxies && isPrivateIp(peer))) return peer;
   const list = String(req.headers['x-forwarded-for'] ?? '').split(',').map((a) => a.trim());
   const ip = list.at(-Math.max(1, Number(proxies))) ?? list.at(-1) ?? '';
   return net.isIP(ip) ? ip : peer; // what is not an address is not believed (#342)
@@ -269,7 +279,7 @@ export interface ServerOptions {
   /** The server was told to stop and sends visitors elsewhere. */
   draining?: () => boolean;
 }
-interface SendOptions { type?: string; cache?: string; etag?: string; gz?: () => Promise<Buffer | null>; setCookie?: string }
+interface SendOptions { type?: string; cache?: string; etag?: string; gz?: () => Promise<Buffer | null>; setCookie?: string; /** The answer depends on who is signed in: a cache must not give one person's to another. */ perCookie?: boolean }
 /** What a review action answers; `done` is its work still going on, which is not sent. */
 interface ReviewAnswer { id?: string; key?: string; done?: unknown }
 type Send = (code: number, body: unknown, opts?: SendOptions) => Promise<unknown>;
@@ -294,7 +304,7 @@ export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, r
     if (hit?.key !== key) gzCache.set(name, hit = { key, gz: zip(body) });
     return hit.gz;
   };
-  let signingIn = 0;
+  let signingIn = 0, warnedUnknown = false;
   const sessions = knownSessions();
 
   // Once is enough: a database that is away for a moment later must not take every page down with it.
@@ -310,7 +320,7 @@ export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, r
     let url;
     try { url = new URL(req.url ?? '', 'http://localhost'); } catch { res.writeHead(400, SECURITY_HEADERS); res.end(); return; }
     const gzipOk = /\bgzip\b/.test(req.headers['accept-encoding'] ?? '');
-    const send: Send = async (code, body, { type = 'application/json; charset=utf-8', cache = 'no-store', etag, gz, setCookie } = {}) => {
+    const send: Send = async (code, body, { type = 'application/json; charset=utf-8', cache = 'no-store', etag, gz, setCookie, perCookie } = {}) => {
       if (etag && req.headers['if-none-match'] === etag) {
         res.writeHead(304, { ...SECURITY_HEADERS, etag, 'cache-control': cache });
         res.end();
@@ -323,7 +333,8 @@ export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, r
       const zipped = pays && gzipOk ? await (gz ? gz() : zip(raw)) : null;
       const out = zipped ?? raw;
       const headers: OutgoingHttpHeaders = { ...SECURITY_HEADERS, 'content-type': type, 'cache-control': cache, 'content-length': Buffer.byteLength(out) };
-      if (pays) headers.vary = 'accept-encoding';
+      const vary = [pays && 'accept-encoding', perCookie && 'cookie'].filter(Boolean).join(', ');
+      if (vary) headers.vary = vary;
       if (zipped) headers['content-encoding'] = 'gzip';
       if (etag) headers.etag = etag;
       if (setCookie) headers['set-cookie'] = setCookie;
@@ -355,12 +366,18 @@ export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, r
     let m: RegExpExecArray | null;
     /**
      * Before an answer that is read from the database for this one request: not too many for one visitor (#340), and
-     * not when it would only join a long queue (#341). Without a visitor's own address (this machine, or a proxy that
-     * passes none on) nobody is counted, because everyone would count as one.
+     * not when it would only join a long queue (#341). Requests without a visitor's own address (the proxy passes none on, or a
+     * private one) are counted together, with a much higher limit (#582). This machine's own are not counted.
      */
     const mayRead = (limit: typeof readLimit) => {
       const ip = clientIp(req);
-      if (!isPrivateIp(ip) && !limit(limitKey(ip))) throw new HttpError(429, 'Too many requests. Wait a minute.');
+      if (!fromHere(req)) {
+        const known = !isPrivateIp(ip);
+        if (!(known ? limit(limitKey(ip)) : limit('unknown', undefined, UNKNOWN_VISITORS))) {
+          if (!known && !warnedUnknown) { warnedUnknown = true; console.warn(`Many requests without a visitor's own address (the last: ${ip}), so they share one limit. Check that the proxy passes X-Forwarded-For on, and TRUST_PROXY (deploy/README.md).`); }
+          throw new HttpError(429, 'Too many requests. Wait a minute.');
+        }
+      }
       notBusy();
     };
     const notBusy = () => { if (db.waitingCount >= MAX_WAITING) throw new HttpError(503, 'Too busy right now. Try again in a moment.'); };
@@ -434,12 +451,12 @@ export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, r
         const days = Number(url.searchParams.get('days') ?? 180);
         if (!COMPANY_ID.test(itemAt(m, 1)) || !HISTORY_WINDOWS.includes(days)) return send(404, { error: 'not found' });
         const d = await company.history(db, itemAt(m, 1), days, seen);
-        return d ? send(200, d.body, { gz: async () => d.gz, cache: kept }) : send(404, { error: 'not found' });
+        return d ? send(200, d.body, { gz: async () => d.gz, cache: kept, perCookie: true }) : send(404, { error: 'not found' });
       }
       if ((m = /^\/api\/companies\/([^/]+)$/.exec(p))) {
         if (!COMPANY_ID.test(itemAt(m, 1))) return send(404, { error: 'not found' });
         const d = await company.detail(db, itemAt(m, 1), seen);
-        return d ? send(200, d.body, { gz: async () => d.gz, cache: kept }) : send(404, { error: 'not found' });
+        return d ? send(200, d.body, { gz: async () => d.gz, cache: kept, perCookie: true }) : send(404, { error: 'not found' });
       }
       if (p === '/api/postings/new') {
         const q = Object.fromEntries(url.searchParams);

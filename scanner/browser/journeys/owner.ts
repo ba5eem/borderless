@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { openApp, loadPlaywright, RETURNING } from '../harness.ts';
-import { fx, app, signedIn, clean, shots, journey, until, more, pick, aside } from '../journey.ts';
+import { fx, app, signedIn, clean, shots, journey, until, more, pick, aside, atRest, accessible } from '../journey.ts';
 import type { Box, Locator } from '../harness.ts';
 
 // Chrome writes this when a page that has switched the camera off asks to share its tab. Sharing works all the same.
@@ -352,7 +352,7 @@ journey('Admin keeps what is being typed while a scan runs (#493)', async () => 
   // A refusal leaves it too.
   await d.getByLabel('Confidence').first().selectOption('high');
   await d.getByRole('button', { name: 'Save correction' }).first().click();
-  await d.getByText(/High confidence needs/).waitFor();
+  await d.locator('.osay', { hasText: /High confidence needs/ }).waitFor();
   assert.equal(await d.getByLabel('Quote').first().inputValue(), 'work from anywhere');
   // The end of the work shows, with the form still there.
   running = false;
@@ -376,5 +376,189 @@ journey('a picture for an issue leaves out what is folded away', async () => {
     return [a, await redraw(rect)];
   });
   assert.equal(folded, empty);
+  clean(problems);
+});
+
+journey('a picture for an issue shows the page, and what is yours as bars (#578)', async () => {
+  const { page, problems } = await app({ kv: RETURNING });
+  await page.locator('button.rn').first().waitFor();
+  const { said, empty, full } = await page.evaluate(async () => {
+    const { redraw } = await import('/redraw.js');
+    const d = document.createElement('div');
+    d.style.cssText = 'position:fixed;left:20px;top:150px;width:600px;z-index:9999;background:#fff;color:#000';
+    d.innerHTML = `<h3>A heading of the page</h3><p>Write to jordan@mail.example or +1 (415) 555-2671, by 2027-01-02.</p>
+      <label>Citizenship <input value="Ruritania"></label><input placeholder="A skill or tool"><textarea>I know someone there</textarea>
+      <div class="apps"><h4>Waiting</h4><span>Umbrella Health</span><button>Follow up</button><select><option>Soylent resume.pdf</option></select></div>
+      <div class="ct-m me">In hospital last year</div><article class="paper"><h2>Jordan Sample</h2></article>
+      <svg class="apps" width="200" height="20"><text y="15">Vandelay</text></svg>`;
+    document.body.append(d);
+    // Every word put on the canvas, and every picture handed to it.
+    const said: string[] = [], was = CanvasRenderingContext2D.prototype.fillText, src = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src')!;
+    CanvasRenderingContext2D.prototype.fillText = function (t, ...at) { said.push(t); return was.call(this, t, ...at); };
+    Object.defineProperty(HTMLImageElement.prototype, 'src', { ...src, set(v: string) { said.push(decodeURIComponent(v)); src.set!.call(this, v); } });
+    const rect = { x: 20, y: 150, w: 600, h: 300 }, full = await redraw(rect);
+    CanvasRenderingContext2D.prototype.fillText = was; Object.defineProperty(HTMLImageElement.prototype, 'src', src);
+    d.querySelector('textarea')!.value = ''; d.querySelector('input')!.value = '';
+    const empty = await redraw(rect);
+    d.remove();
+    return { said: said.join(' '), full, empty };
+  });
+  for (const mine of ['jordan@', '555-2671', 'Ruritania', 'someone', 'Umbrella', 'Soylent', 'hospital', 'Jordan', 'Vandelay']) assert.ok(!said.split(/[\s>]+/).some((w) => w.includes(mine)), `${mine} is in the picture`);
+  for (const page of ['A heading of the page', 'Citizenship', 'A skill or tool', 'Waiting', 'Follow up', 'by 2027-01-02.']) assert.ok(said.includes(page), `${page} is not in the picture: ${said}`);
+  assert.notEqual(full, empty, 'a filled field can be told from an empty one');
+  if (shots) { fs.mkdirSync(shots, { recursive: true }); fs.writeFileSync(path.join(shots, 'pick-private.webp'), Buffer.from(full.split(',')[1], 'base64')); }
+  clean(problems);
+});
+
+// Everything of the person's holds "Zq" here. What a picture would write, and what is written down about a pick, must not.
+for (const width of [1400, 390]) journey(`nothing of yours is readable in a picture or a pick, in the lists, popups and questions of the app: ${width} px wide (#578)`, async () => {
+  const phone = width < 800, at = '2026-12-10T09:00:00Z', job = (key: string, more = {}) => ({ key, title: `Zqtitle ${key}`, companyName: `Zqemployer ${key}`, url: `https://elsewhere.example/${key}`, savedAt: at, prepMs: 0, events: [], ...more });
+  const { page, context, problems } = await app({ width, height: 900, hash: '#northwind', cookie: await fx.ownerCookie(), kv: { ...RETURNING, mine: { notes: { northwind: 'Zqnote: my cousin works there' } },
+    documents: { d1: { id: 'd1', name: 'Zqfile CV', kind: 'resume', type: 'text/plain', size: 0, text: 'Zqname Sample\nSkills\nNode.js', textFrom: 'typed', addedAt: at, updatedAt: at } },
+    savedSearches: { s1: { id: 's1', name: 'Zqsearch', filters: { q: 'Zqwords' }, updatedAt: at } },
+    tracker: { jobs: { x1: job('x1'), x2: job('x2', { appliedAt: at, source: 'you', note: 'Zqremark', events: [{ type: 'submitted', at }] }) }, opens: [], browse: {} } } });
+  const look = async (where: string, shown: RegExp) => {
+    await atRest(page);
+    const { leaks, words } = await page.evaluate(async () => {
+      const { redraw } = await import('/redraw.js'), { describe } = await import('/picker.js'), leaks: string[] = [], words: string[] = [];
+      const was = CanvasRenderingContext2D.prototype.fillText;
+      CanvasRenderingContext2D.prototype.fillText = function (t, ...to) { words.push(t); return was.call(this, t, ...to); };
+      try { await redraw({ x: 0, y: 0, w: innerWidth, h: innerHeight }); } finally { CanvasRenderingContext2D.prototype.fillText = was; }
+      const walk = (root: Document | ShadowRoot) => { for (const el of root.querySelectorAll('*')) { if (el.shadowRoot) walk(el.shadowRoot); if (el.getBoundingClientRect().width) { const facts = JSON.stringify(describe(el)); if (/zq/i.test(facts)) leaks.push(facts); } } };
+      walk(document);
+      return { leaks: [...leaks, ...words.filter((w) => /zq/i.test(w))], words: words.join(' ') };
+    });
+    assert.deepEqual(leaks.slice(0, 5), [], where); assert.match(words, shown, `${where}: what it is about shows`);
+  };
+  const note = page.locator('[data-sec="note"]');
+  await note.locator('.fold-key').getByText('Zqnote').waitFor(); await atRest(page); await note.scrollIntoViewIfNeeded();
+  await look('the note of a company, folded', /note/i);
+  await page.goto(`${fx.base}/`);
+  const box = page.getByRole('searchbox', { name: 'Search companies' });
+  await box.fill('Zqsought'); await page.locator('.fnote').getByText('Zqsought').first().waitFor();
+  await look('what you searched for', /0 of \d+/); await box.fill('');
+  await page.getByRole('button', { name: 'Applications' }).first().click();
+  await page.getByText('Zqtitle').first().waitFor(); await look('Applications', /Applications|Saved/);
+  await page.getByRole('button', { name: /Résumés/ }).first().click();
+  const files = page.getByRole('dialog', { name: 'Résumés and cover letters' }); await files.getByText('Zqfile').first().waitFor();
+  await look('your files', /Remove/);
+  await files.getByRole('button', { name: 'Remove Zqfile CV' }).click(); await page.locator('.ask-dlg').getByText('Zqfile').waitFor();
+  await look('the question before a file goes', /Cancel/);
+  await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
+  if (!phone) {
+    await signedIn(page); await page.keyboard.press('Escape');
+    await context.route('**/api/admin/companies', (r) => r.fulfill({ status: 201, json: { id: 'zqnew', checking: true } }));
+    await more(page).click(); await page.getByRole('button', { name: 'Admin', exact: true }).click(); await page.locator('#a-name').fill('Zqcompany'); await page.locator('#a-site').fill('https://zqcompany.example');
+    await page.getByRole('button', { name: 'Add and find its job board' }).click(); await page.locator('.osay, .olive').getByText('Zqcompany').first().waitFor();
+    await look('Admin, a company just typed', /Owner admin/i); await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: /Searches/ }).first().click(); await page.getByRole('dialog', { name: 'Saved searches' }).getByText('Zqsearch').first().waitFor();
+    await look('saved searches', /Your searches/i);
+    await page.getByRole('button', { name: 'Zqsearch', exact: true }).click(); await page.locator('.fchip').getByText('Zqwords').waitFor(); await page.keyboard.press('Escape');
+    await look('a saved search in use', /Clear all/);
+  }
+  clean(problems, { errors: [/status of 401/] });
+});
+
+journey('Admin: a button says at once that it works and then what came of it, where you pressed it (#570)', async () => {
+  const { page, context, problems } = await app({ kv: RETURNING, cookie: await fx.ownerCookie() });
+  await signedIn(page);
+  const boards = Array.from({ length: 30 }, (_, i) => ({ platform: 'lever', token: `t${i}`, last_status: 'error', consecutive_errors: 99 - i, consecutive_empty: 0, error: 'HTTP 404', companies: [i === 20 ? 'globex' : i === 21 ? 'northwind' : 'initrode'] }));
+  // The server's side is played here: how far the check is, and how long an answer takes.
+  const at = '2026-12-16T10:00:00Z';
+  let checks: Record<string, object> = {}, attention = boards, asked = 0, answer!: () => void, held = new Promise<void>((ok) => { answer = ok; });
+  await context.route('**/api/admin/overview', async (route) => { const r = await route.fetch(); return route.fulfill({ response: r, json: { ...await r.json(), attention, checks } }); });
+  await context.route('**/api/admin/companies/*/recheck', async (route) => {
+    asked++;
+    if (route.request().url().includes('northwind')) return route.fulfill({ status: 409, json: { error: 'Already checking this company' } });
+    await held;
+    checks = { globex: { state: 'checking', at } };
+    return route.fulfill({ status: 202, json: { id: 'globex', checking: true } });
+  });
+  await more(page).click();
+  await page.getByRole('button', { name: 'Admin', exact: true }).click();
+  const d = page.getByRole('dialog', { name: 'Owner' }), row = d.locator('.arow', { hasText: 'lever/t20 ' }), button = row.getByRole('button', { name: 'Re-check board' });
+  await button.waitFor();
+  await button.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await atRest(page);
+  const y = async () => Math.round((await button.boundingBox())!.y), was = await y();
+  assert.ok(await d.evaluate((el) => el.scrollTop) > 300, 'far down a long dialog');
+  await button.click();
+  await row.getByText('Asking for a re-check of Globex Anywhere…').waitFor();
+  assert.equal(await button.getAttribute('aria-disabled'), 'true');
+  await button.evaluate((el: HTMLElement) => el.click());
+  assert.equal(asked, 1, 'pressed once');
+  answer();
+  await row.getByText('Looking for Globex Anywhere’s job board on its site…').waitFor();
+  assert.ok(await button.evaluate((el) => el === document.activeElement), 'the keyboard is where it was');
+  checks = { globex: { state: 'scanning', at, boards: [{ platform: 'ashby', token: 'globex' }] } };
+  await row.getByText('Found ashby/globex. Reading its roles…').waitFor();
+  if (shots) await page.screenshot({ path: path.join(shots, 'admin-recheck.png') });
+  // Done, and the board is no longer on the list: its row stays to say so.
+  checks = { globex: { state: 'done', at, boards: [{ platform: 'ashby', token: 'globex' }], scan: { state: 'read', seen: 12, errors: 0 } } };
+  attention = boards.filter((b) => b.token !== 't20');
+  await row.getByText('Found ashby/globex. 12 roles read.').waitFor();
+  await row.getByText('no longer needs attention').waitFor();
+  assert.ok(Math.abs(await y() - was) <= 2, `nothing jumped: ${was} to ${await y()}`);
+  assert.equal(await button.getAttribute('aria-disabled'), null);
+  // Refused: the reason is beside the button too.
+  const other = d.locator('.arow', { hasText: 'lever/t21 ' });
+  await other.getByRole('button', { name: 'Re-check board' }).click();
+  await other.getByText('Already checking this company').waitFor();
+  // No answer at all.
+  held = Promise.resolve();
+  await context.route('**/api/admin/companies/initrode/recheck', (route) => route.abort('failed'));
+  const third = d.locator('.arow', { hasText: 'lever/t22 ' });
+  await third.getByRole('button', { name: 'Re-check board' }).click();
+  await third.getByText(/^The server did not answer/).waitFor();
+  clean(problems, { errors: [/status of 409/, /ERR_FAILED/] });
+});
+
+journey('Admin: adding a company says so by the button, slow or refused, and keeps what was typed (#570)', async () => {
+  const { page, context, problems } = await app({ kv: RETURNING, cookie: await fx.ownerCookie() });
+  await signedIn(page);
+  let checks: Record<string, object> = {}, answer!: () => void, sent = 0;
+  const held = new Promise<void>((ok) => { answer = ok; });
+  await context.route('**/api/admin/overview', async (route) => { const r = await route.fetch(); return route.fulfill({ response: r, json: { ...await r.json(), checks } }); });
+  await context.route('**/api/admin/companies', async (route) => {
+    if (!sent++) return route.fulfill({ status: 409, json: { error: 'A company with the id "growe" already exists' } });
+    await held;
+    checks = { growe: { state: 'checking', at: '2026-12-16T10:00:00Z' } };
+    return route.fulfill({ status: 201, json: { id: 'growe', checking: true } });
+  });
+  await more(page).click();
+  await page.getByRole('button', { name: 'Admin', exact: true }).click();
+  const d = page.getByRole('dialog', { name: 'Owner' }), form = d.locator('form', { has: page.locator('#a-name') }), go = form.getByRole('button', { name: 'Add and find its job board' });
+  await d.locator('#a-name').fill('Growe');
+  await d.locator('#a-site').fill('https://growe.example');
+  await go.click();
+  await form.getByText(/already exists/).waitFor();
+  assert.equal(await d.locator('#a-name').inputValue(), 'Growe');
+  await go.click();
+  await form.getByText('Adding Growe…').waitFor();
+  await go.evaluate((el: HTMLElement) => el.click());
+  answer();
+  await form.getByText('Added Growe. Looking for Growe’s job board on its site…').waitFor();
+  assert.equal(sent, 2);
+  assert.equal(await d.locator('#a-name').inputValue(), '', 'ready for the next one');
+  checks = { growe: { state: 'done', at: '2026-12-16T10:00:00Z', boards: [], page: null, why: 'page https://growe.example: HTTP 403' } };
+  await form.getByText('Added Growe. No job board or careers page found: page https://growe.example: HTTP 403.').waitFor();
+  if (shots) await page.screenshot({ path: path.join(shots, 'admin-add.png') });
+  clean(problems, { errors: [/status of 409/] });
+  await accessible(page, 'Admin with an answer');
+});
+
+journey('Admin: what came of a button whose row is gone is said at the top, which stays in view (#570)', async () => {
+  const { page, problems } = await app({ kv: RETURNING, cookie: await fx.ownerCookie() });
+  await signedIn(page);
+  await more(page).click();
+  await page.getByRole('button', { name: 'Admin', exact: true }).click();
+  const d = page.getByRole('dialog', { name: 'Owner' });
+  await d.locator('summary', { hasText: 'Worldwide evidence' }).first().click();
+  await d.getByRole('button', { name: 'Defer', exact: true }).first().click();
+  await page.getByRole('dialog').last().getByRole('button', { name: 'Defer', exact: true }).click();
+  const top = d.locator('.olive');
+  await top.filter({ hasText: /^Deferred .+ for 14 days\.$/ }).waitFor();
+  await until(async () => !(await top.getAttribute('class'))!.includes('vh'), 'seen, not only heard');
+  if (shots) await page.screenshot({ path: path.join(shots, 'admin-top.png') });
   clean(problems);
 });

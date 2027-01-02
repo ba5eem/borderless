@@ -85,6 +85,10 @@ proxy, the last address is the CDN's, and everyone behind it would share one lim
 3. Let the firewall take web requests from the CDN's addresses only. Otherwise a visitor who goes past the CDN can write any
    address there.
 
+Requests that come with no visitor's own address (a proxy that passes none on, or a private one) share one limit for reading,
+twenty times one visitor's, so that a wrong setting here does not lock everybody out. When it is reached, the web server's log says so once:
+check `TRUST_PROXY` then. Requests made on the server itself, such as the health check, are not counted. Sign-in and `/mcp` have no such allowance.
+
 ### Reporting a bad listing (⚑ Report)
 
 Every job row has a **⚑ Report** button: pick what is wrong (hybrid, office, limited to one
@@ -110,8 +114,8 @@ by the server, with what the scanner recorded about the role. To turn that on:
 Visitors, and the owner without a token, get the issue as a draft in the dialog: they read what it
 shares, then open it on GitHub to send from their own account (`GITHUB_REPO` reaches the app through
 `/health`, so drafts go to the same repository). Nothing is sent until they press Submit on GitHub,
-and a link to a private research find is left out unless they add it. The server never files the
-same role and reason twice.
+and a link to a private research find is left out unless they add it, also of an issue the server
+files. The server never files the same role and reason twice.
 
 Visitors never have accounts: their watchlist, applications, saved searches, preferences, stats
 and Claude key stay in their own browser, and ☰ More → ✦ Claude settings → Your data → Export

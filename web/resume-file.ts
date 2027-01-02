@@ -6,13 +6,13 @@
 //             skills: [{ group, items: [text] }], education: [text], other: [{ title, items: [text] }] }
 
 import { itemAt } from './sure.ts';
-import type { LetterParts, ResumeParts } from './types.ts';
+import type { LetterParts, ResumeLink, ResumeParts } from './types.ts';
 
 const join = (xs: unknown[], sep: string) => xs.map((x) => String(x ?? '').trim()).filter(Boolean).join(sep);
 
 /** What a line is, which decides its style. */
 export type LineKind = keyof typeof STYLE;
-export type Line = [kind: LineKind, text: string, group?: string];
+export type Line = [kind: LineKind, text: string, group?: string, links?: ResumeLink[]];
 /** The résumé as [kind, text] lines, the one order the text, the Word file and the PDF use. */
 export function lines(r: ResumeParts): Line[] {
   const out: Line[] = [['name', r.name], ['headline', r.headline], ['contact', join(r.contact, ' | ')]];
@@ -23,7 +23,7 @@ export function lines(r: ResumeParts): Line[] {
   }
   if (r.skills.length) out.push(['h', 'Skills'], ...r.skills.map((g): Line => ['skill', join(g.items, ', '), g.group]));
   if (r.education.length) out.push(['h', 'Education'], ...r.education.map((e): Line => ['p', e]));
-  for (const s of r.other) if (s.items.length) out.push(['h', s.title || 'More'], ...s.items.map((x): Line => ['li', x]));
+  for (const s of r.other) if (s.items.length) out.push(['h', s.title || 'More'], ...s.items.map((x): Line => { const own = ownLink(s.title, x, r.links); return own ? ['li', x, undefined, own] : ['li', x]; }));
   return out.filter(([, t]) => String(t ?? '').trim());
 }
 
@@ -44,9 +44,26 @@ const ENDING = '(?:com|org|net|dev|app|io|ai|co|me|edu|gov|info|page|site|tech|x
 const LINK = new RegExp(String.raw`[\w.+-]+@[\w-]+(?:\.[\w-]+)+|https?://[^\s<>"|]+|(?<![\w@./-])(?:[a-z\d](?:[a-z\d-]*[a-z\d])?\.)+${ENDING}(?![\w-]|\.\w)(?:/[^\s<>"|]*)?`, 'gi');
 // Tools whose names look like an address.
 const TOOLS = new Set(['asp.net', 'vb.net', 'ado.net', 'ml.net', 'socket.io', 'draw.io']);
-/** The web and e-mail addresses in a line, as they are written, and where each goes. Pure. */
-export function linksIn(text: string): { at: number; text: string; href: string }[] {
-  return [...text.matchAll(LINK)].flatMap((m) => {
+const PROJECTS = '(?:projects?|portfolio|open[- ]source|selected works?|side work|apps)';
+const TITLE = new RegExp(String.raw`\b${PROJECTS}\b`, 'i'), HEADING = new RegExp(String.raw`^(?:(?:selected|personal|side|key|recent|notable|featured|open[- ]source|my|other|relevant|technical|academic|freelance|software|independent|professional|work) )*${PROJECTS}(?: (?:&|and) [\w-]+(?: [\w-]+)?)?$`, 'i');
+/** Whether a part of a résumé is about projects, by its title; and whether a line of any text is the heading of one. Pure. */
+export const isProjects = (title: string) => TITLE.test(title);
+export const isHeading = (line: string) => HEADING.test(line.trim());
+/** What a line of a projects section calls the project: what stands before its first colon, dash, bracket or comma. Pure. */
+export function projectName(item: string): string {
+  const t = item.replace(/\s+/g, ' ').trim(), cut = /\s[-–—|·]\s|[–—:|(,]/.exec(t), head = (cut?.index ? t.slice(0, cut.index) : t).trim();
+  return head.length <= 80 && head.split(' ').length <= 8 ? head.replace(/[.;]+$/, '') : head.split(' ').slice(0, 6).join(' ');
+}
+/** The link of this one project (#566): a link is on its own project's line only, so “Atlas” is none on that of “Atlas Mobile”. Pure. */
+export function ownLink(title: string, item: string, links: ResumeLink[] | undefined): ResumeLink[] | undefined {
+  const own = links?.length && isProjects(title) ? links.find((l) => l.text === projectName(item)) : undefined;
+  return own && [own];
+}
+/** An address in a line, or words that stand for one. */
+interface Found { at: number; text: string; href: string }
+/** The web and e-mail addresses in a line, as they are written, and where each goes; with `named`, also the words it starts with that are a link to somewhere (#566). Pure. */
+export function linksIn(text: string, named: ResumeLink[] = []): Found[] {
+  const found = [...text.matchAll(LINK)].flatMap((m): Found[] => {
     let t = m[0].replace(/[.,;:!?'’”]+$/, '');
     // A bracket closes what was opened before the address, unless it was opened inside it.
     while (/[)\]]$/.test(t) && (t.match(/[([]/g)?.length ?? 0) < (t.match(/[)\]]/g)?.length ?? 0)) t = t.slice(0, -1).replace(/[.,;:]+$/, '');
@@ -55,6 +72,12 @@ export function linksIn(text: string): { at: number; text: string; href: string 
     if (bare && (TOOLS.has(host.toLowerCase()) || (host !== host.toLowerCase() && !t.includes('/')))) return [];
     try { return [{ at: m.index, text: t, href: new URL(mail ? `mailto:${t}` : bare ? `https://${t}` : t).href }]; } catch { return []; }
   });
+  for (const { text: name, url } of named) {
+    const t = name.replace(/\s+/g, ' ').trim(), part = /[\p{L}\p{N}]/u;
+    const at = text.length - text.trimStart().length;
+    if (t && /^https?:\/\//i.test(url) && text.startsWith(t, at) && !part.test(text[at + t.length] ?? '') && !found.some((l) => at < l.at + l.text.length && l.at < at + t.length)) found.push({ at, text: t, href: url });
+  }
+  return found.sort((a, b) => a.at - b.at);
 }
 
 // ---------- how close together it is set, so that it fits the pages you chose (#505) ----------
@@ -99,10 +122,10 @@ function docxOf(all: Line[], name: string, what: string, tight: Tight = 0) {
   const styles = tight ? STYLES.replace(/<w:sz w:val="(\d+)"/g, (_, n) => `<w:sz w:val="${Math.max(18, Math.round(n * size))}"`).replace(/w:(before|after)="(\d+)"/g, (_, k, n) => `w:${k}="${Math.round(n * gap)}"`) : STYLES;
   // Each address is a link, over the same words: what reads only the text reads what it read before.
   const hrefs: string[] = [];
-  const linked = (raw: string) => {
+  const linked = (raw: string, named?: ResumeLink[]) => {
     const t = raw.replace(/\s+/g, ' ').trim(), out: string[] = [];
     let i = 0;
-    for (const l of linksIn(t)) {
+    for (const l of linksIn(t, named)) {
       if (l.at > i) out.push(run(keep(t.slice(i, l.at))));
       let n = hrefs.indexOf(l.href); if (n < 0) n = hrefs.push(l.href) - 1;
       out.push(`<w:hyperlink r:id="rLink${n + 1}" w:history="1">${run(keep(l.text), false, '<w:u w:val="single"/>')}</w:hyperlink>`);
@@ -111,7 +134,7 @@ function docxOf(all: Line[], name: string, what: string, tight: Tight = 0) {
     if (i < t.length || !out.length) out.push(run(keep(t.slice(i))));
     return out.join('');
   };
-  const body = all.map(([k, t, g]) => `<w:p><w:pPr><w:pStyle w:val="${STYLE[k]}"/>${k === 'li' ? '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>' : ''}</w:pPr>${k === 'skill' && g ? run(`${x(g)}: `, true) : ''}${linked(String(t))}</w:p>`).join('');
+  const body = all.map(([k, t, g, named]) => `<w:p><w:pPr><w:pStyle w:val="${STYLE[k]}"/>${k === 'li' ? '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>' : ''}</w:pPr>${k === 'skill' && g ? run(`${x(g)}: `, true) : ''}${linked(String(t), named)}</w:p>`).join('');
   return zip([
     ['[Content_Types].xml', `${HEAD}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="${CT}.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="${CT}.styles+xml"/><Override PartName="/word/numbering.xml" ContentType="${CT}.numbering+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>`],
     ['_rels/.rels', `${HEAD}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${REL}/officeDocument" Target="word/document.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/></Relationships>`],

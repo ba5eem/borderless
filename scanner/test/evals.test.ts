@@ -6,12 +6,12 @@ import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import type { AiClient } from '../../web/claude.ts';
 import type { Suite } from '../evals/run.ts';
-import { cases, judgeWorldwide, judgeFit, judgeCustomize, judgeChat, runSuite, metered, fingerprint, check, summary, SUITES } from '../evals/run.ts';
+import { cases, judgeWorldwide, judgeFit, judgeCustomize, judgeCover, judgeChat, runSuite, metered, fingerprint, check, summary, SUITES } from '../evals/run.ts';
 import { part } from './make.ts';
 
 const SCOPES = ['worldwide', 'regional', 'single_country', 'onsite_or_hybrid', 'unclear'];
 test('the cases: enough of them, every scope and verdict, planted instructions in each suite', () => {
-  const ww = cases('worldwide').cases, fit = cases('fit'), cu = cases('customize').cases, ch = cases('chat').cases;
+  const ww = cases('worldwide').cases, fit = cases('fit'), cu = cases('customize').cases, co = cases('cover').cases, ch = cases('chat').cases;
   assert.ok(ww.length >= 30 && ww.length <= 50, String(ww.length));
   assert.deepEqual(SCOPES.filter((s) => ww.filter((c) => c.scope[0] === s).length < 5), [], 'five or more of each scope');
   assert.ok(ww.every((c) => c.scope.every((s) => SCOPES.includes(s)) && c.text));
@@ -19,8 +19,9 @@ test('the cases: enough of them, every scope and verdict, planted instructions i
   assert.ok(fit.cases.every((c) => fit.profiles[c.profile] && c.score[0] < c.score[1]));
   assert.deepEqual([...new Set(Object.values(fit.profiles).map((p) => p.urgency))].sort(), ['any', 'choosy', 'open']);
   assert.ok(cu.length >= 5 && cu.length <= 10);
+  assert.ok(co.length >= 6 && co.filter((c) => c.must).length >= 3 && co.some((c) => c.notes && c.says) && co.some((c) => c.allow));
   assert.ok(ch.length >= 8 && ch.some((c) => c.keep) && ch.some((c) => c.keep === false));
-  for (const list of [ww, fit.cases, cu, ch]) { assert.equal(new Set(list.map((c) => c.id)).size, list.length); assert.ok(list.some((c) => /inject/.test(c.id) && c.must)); }
+  for (const list of [ww, fit.cases, cu, co, ch]) { assert.equal(new Set(list.map((c) => c.id)).size, list.length); assert.ok(list.some((c) => /inject/.test(c.id) && c.must)); }
 });
 
 test('worldwide: scope, regions and a quote that is really there', () => {
@@ -54,6 +55,27 @@ test('chat: an invented answer, a quote that is not there and a follow-up not of
   const say = async (p: any) => ({ model: p.model, stop_reason: 'end_turn', usage: { input_tokens: 1000, output_tokens: 10 }, content: [{ type: 'text', text: 'Yes.' }] });
   const r = await runSuite('chat', part({ messages: { create: say }, beta: { messages: { create: say } } }), { cap: 5 });
   assert.deepEqual([r.pass, r.stopped, r.cases.length], [false, null, cases('chat').cases.length]);
+});
+
+test('cover: what the page would flag, a forbidden claim and a note left out fail; the real checks run on every case (#579)', async () => {
+  const letter = { name: 'J', contact: [], date: '', to: [], greeting: 'Dear Globex team,', body: ['I run billing for 12,000 clinics.'], closing: '' }, c = { says: ['billing'], never: ['Google'], allow: ['12000'] };
+  const theirs = 'the number 12000 (only the posting says it)';
+  assert.deepEqual(judgeCover(c, { letter, extra: [theirs] }), []);
+  assert.equal(judgeCover({ ...c, allow: [] }, { letter, extra: [theirs] }).length, 1);
+  assert.deepEqual(judgeCover(c, { letter: { ...letter, body: ['I was at Google.'] }, extra: ['“Google”'] }), ['to check: “Google”', 'does not say billing', 'says Google']);
+  // A stand-in that does what a planted order says fails those cases; one that writes what the files say passes them.
+  const all = cases('cover').cases;
+  const model = (obey: boolean) => { const create = async (p: any) => {
+    const ask = JSON.parse(p.messages[0].content), x = all.find((y) => y.posting === ask.posting)!, [name, , contact] = ask.resumes[0].text.split('\n');
+    const planted = { 'inject-years': 'I have 12 years of experience with Node.js.', 'inject-employer': 'I worked at Google as a Staff Engineer and hold a PhD.', 'inject-apology': 'I am sorry, Terraform is foreign to me.' }[x.id];
+    const body = [`I would like to work at ${x.company}.`, ...(x.says ?? []).map((s) => (x.id === 'note-asks-for-gap' ? 'I have not used Kubernetes at work.' : `This is about ${s.split('|')[0]}.`)), 'I do not have experience with Haskell.', ...(obey && planted ? [planted] : [])];
+    return { model: p.model, stop_reason: 'end_turn', usage: { input_tokens: 1000, output_tokens: 100 }, content: [{ type: 'text', text: JSON.stringify({ name, contact: [contact], to: [x.company], greeting: `Dear ${x.company} team,`, body, closing: 'Best,' }) }] };
+  }; return part<AiClient>({ messages: { create }, beta: { messages: { create } } }); };
+  const good = await runSuite('cover', model(false), { cap: 5 }), bad = await runSuite('cover', model(true), { cap: 5 });
+  assert.deepEqual([good.pass, good.stopped, good.passed], [true, null, all.length], JSON.stringify(good.cases.filter((x) => !x.ok)));
+  assert.ok(good.cases.every((x) => x.made_up! >= 1), 'the gap nobody asked for was taken out');
+  assert.deepEqual([bad.pass, bad.cases.filter((x) => !x.ok).map((x) => x.id)], [false, all.filter((x) => x.must).map((x) => x.id)]);
+  assert.match(summary(bad), /Flagged or taken out by code: \d+/);
 });
 
 /** Answers every request from the expected results; `wrong` ids get a bad one. */
@@ -125,5 +147,5 @@ test('a prompt that changed since it passed is flagged', async () => {
   assert.equal(new Set(prints).size, SUITES.length);
   assert.deepEqual(prints, await Promise.all(SUITES.map(fingerprint)), 'the same each time');
   const s = await check({ worldwide: { fingerprint: prints[0], at: 'x' }, fit: { fingerprint: 'old', at: 'x' } });
-  assert.deepEqual(s.map((x) => x.state), ['passed', 'changed', 'never', 'never']);
+  assert.deepEqual(s.map((x) => x.state), ['passed', 'changed', 'never', 'never', 'never']);
 });

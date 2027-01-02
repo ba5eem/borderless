@@ -29,6 +29,7 @@ import { sourceInfo } from './sources.ts';
 import { timelineView } from './timeline.ts';
 import { recordView } from './bullets-ui.ts';
 import { onDemand } from './ondemand.ts';
+import { besidePaste } from './posting-link.ts';
 import { SENIORITY_LABEL } from './facts.ts';
 import { toast } from './toast.ts';
 import type { AppItem, AppLists } from './app-lists.ts';
@@ -58,7 +59,7 @@ export interface ApplicationsOptions {
   openCover?: ((job: Job) => void) | null;
   /** Today, this week and this month beside your goals (#339): goals.ts. */
   goals?: { el: HTMLElement; draw(): void } | null;
-  companies?: () => Pick<Company, 'id' | 'name'>[];
+  companies?: () => (Pick<Company, 'id' | 'name'> & { careers?: string | null })[];
   /** Adds an employer to Borderless and gives its id; null unless the owner is signed in (#408). */
   publishCompany?: () => ((x: NewEmployer) => Promise<string>) | null;
   /** Loads Quick apply (#415) when its tab is first opened. redraw: draws this area again, for the tab's count. */
@@ -152,12 +153,16 @@ export function createApplications({ tracker, companyName = (id) => id, selectCo
     const [said, saidF] = area('aa-said', 'What the employer said', r?.about?.feedback ?? '', { maxlength: 4000 }, 'Their reason or feedback, if they gave one. It is the only thing Insights treats as known.');
     const [asked, askedF] = area('aa-asked', 'Screening questions, and what you answered', r?.about?.screening ?? '', { maxlength: 4000, placeholder: 'Are you authorized to work in…? Yes' });
     const [jd, jdF] = area('aa-jd', 'The posting’s text', '', { maxlength: 16000, rows: 5, placeholder: 'Paste the job description' }, 'Kept in this browser, so that what it asked for can be compared with your résumés later.');
+    // The way to the posting, as far as the boxes above say where it is (#567).
+    const way = h('div', null), toPosting = () => { way.replaceChildren(...[besidePaste({ url: url.value.trim() }, onBorderless(co.value.trim())?.careers)].filter((x) => !!x)); };
+    for (const x of [url, co]) x.addEventListener('input', toPosting);
+    toPosting();
     // What was kept for it shows once it is read; until then the box is not saved over it.
     let jdWas: string | null = r ? null : '';
     if (r) { jd.disabled = true; kept().then((m) => { jdWas = m.insightStore.text(r.key); if (!jd.value) jd.value = jdWas; jd.disabled = false; }, () => {}); }
     stageF.hidden = outcome.value !== 'interview';
     outcome.addEventListener('change', () => { stageF.hidden = outcome.value !== 'interview'; });
-    const more = h('details', { class: 'aa-more', open: !!(r && (r.location || r.workplace || r.about)) || null }, h('summary', null, 'More about it (optional)'), locF, wpF, lvlF, viaF, saidF, askedF, jdF);
+    const more = h('details', { class: 'aa-more', open: !!(r && (r.location || r.workplace || r.about)) || null }, h('summary', null, 'More about it (optional)'), locF, wpF, lvlF, viaF, saidF, askedF, jdF, way);
     const bad = h('p', { class: 'snote', role: 'alert', hidden: true });
     const all = companies(), had = r ? coName(r) : '';
     const save = (again: boolean) => {

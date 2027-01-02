@@ -394,10 +394,10 @@ export function createOpportunities<P extends OutsideRole = OutsideRole>(ctx: Op
       seen.hidden || O.showHidden ? h('span', null, O.showHidden ? ' Showing roles you hid or reported. ' : ` ${num(seen.hidden)} you hid or reported, hidden. `, h('button', { class: 'lk', type: 'button', onclick: () => { O.showHidden = !O.showHidden; paint(); } }, O.showHidden ? 'Hide them' : 'Show them')) : null,
     ].filter(Boolean);
     body.replaceChildren(...[
-      res.empty.length ? h('div', { class: 'opp-emp' }, h('div', { class: 'lbl' }, `Employers named “${O.q.trim()}” with no matching roles`), res.empty.slice(0, 12).map(emptyEmployer)) : null,
+      res.empty.length ? h('div', { class: 'opp-emp' }, h('div', { class: 'lbl' }, 'Employers named ', h('span', { 'data-private': '' }, `“${O.q.trim()}”`), ' with no matching roles'), res.empty.slice(0, 12).map(emptyEmployer)) : null,
       outside.length ? part(outsideBlock, [], () => outside.map((p) => ({ key: `url:${p.url}` }))) : null,
       groups.map((g) => part(() => groupBlock(g, coById()), shownOf(g))),
-      !res.groups.length && !res.empty.length ? h('p', { class: 'empty' }, O.q.trim() ? `No open role or employer matches “${O.q.trim()}” with these filters.` : 'No open roles match these filters.',
+      !res.groups.length && !res.empty.length ? h('p', { class: 'empty' }, O.q.trim() ? ['No open role or employer matches ', h('span', { 'data-private': '' }, `“${O.q.trim()}”`), ' with these filters.'] : 'No open roles match these filters.',
         O.q.trim() || cat !== 'all' || getAge() !== 'all' ? [' ', h('button', { class: 'lk', type: 'button', onclick: () => { O.q = ''; input.value = ''; O.src = 'all'; O.newOnly = false; ctx.setCat('all'); ctx.setAge?.('all'); paint(); } }, 'Clear the search and filters')] : null) : null,
       near.length ? part(() => similarBlock(near), near) : null,
       res.groups.length > O.lim ? h('button', { class: 'sg more', type: 'button', onclick: () => { O.lim += 25; paint(); } }, `Show more employers (${num(res.groups.length - O.lim)} left)`) : null,
