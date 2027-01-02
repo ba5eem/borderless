@@ -1,0 +1,28 @@
+  <section class="loop" id="ai-providers">
+    <div class="loop-h"><p class="kicker">In the app</p><em class="tag lv">Running</em></div>
+    <h2>AI services: your own key</h2>
+    <p>Everything you ask an AI for goes from your browser to the service you chose, with your key. Claude is the default. OpenAI, Gemini, OpenRouter and Ollama on your own computer can take its place for most of it, and have been tested with stand-in answers only.</p>
+    <details class="how">
+      <summary>How it works: AI services</summary>
+      <div>
+        <h3 id="ai-providers-technical">Technical explanation</h3>
+        <p>Every feature calls one function, <code>messages.create</code>, and does not know who answers. <code>makeClient()</code> in <code>web/claude.ts</code> gives it either Anthropic’s own library or a small client (<code>web/llm/openai-compat.ts</code>) that turns the request into the form the other four speak, and their answer back into Claude’s form.</p>
+        <p>An error goes up through three layers. The client repeats what may pass by itself: a limit, a busy service, a lost connection. What is left becomes a plain sentence with the mark “stop” or “go on”. A run over many roles then stops, or notes the sentence and carries on. Each batch is saved as soon as it is finished, so a second run asks only for what is missing.</p>
+
+        <h3 id="ai-providers-transfer">Knowledge transfer</h3>
+        <h4>Attack vectors and limits</h4>
+        <ul>
+          <li><strong>A stolen key.</strong> Keys are encrypted in the browser with a key the browser will not show to a script, never sent to Borderless, left out of backups and cut out of error messages. A harmful browser extension could still use one. Set a spending limit at the service, and if in doubt delete the key there.</li>
+          <li><strong>A hostile local service.</strong> Any program on your computer can listen on Ollama’s port and read what is sent to it. Its answers go through the same checks as everybody’s.</li>
+          <li>The page may connect to five addresses and no others; the browser enforces it.</li>
+        </ul>
+
+        <h3 id="ai-providers-evidence">Engineering evidence</h3>
+        <ul>
+          <li><strong>Decision: one form for all.</strong> The other way was an interface of our own with a version of every feature for each service. This one left each prompt in one place.</li>
+          <li><strong>Decision: never change the service by itself.</strong> If yours is down, the run stops and says so. Going to another would send your data to a company you did not choose.</li>
+        </ul>
+        <p class="note">Not measured: the four other services with real keys. The notes are in <a href="https://github.com/ba5eem/borderless/blob/main/docs/ai-infrastructure/ai-providers.md">the evidence log</a>.</p>
+      </div>
+    </details>
+  </section>

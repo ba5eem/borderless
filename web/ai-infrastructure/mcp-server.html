@@ -1,0 +1,33 @@
+  <section class="loop" id="mcp-server">
+    <div class="loop-h"><p class="kicker">For other people’s AI</p><em class="tag lv">Running</em></div>
+    <h2>MCP server</h2>
+    <p>Claude, Cursor or any app that speaks the Model Context Protocol can ask Borderless about companies and open roles. Read only, no account, no key.</p>
+    <details class="how">
+      <summary>How it works: MCP server</summary>
+      <div>
+        <h3 id="mcp-server-technical">Technical explanation</h3>
+        <ol>
+          <li><strong>The door.</strong> <code>POST /mcp</code> takes one JSON message of at most 64 KB. A web page of another site is refused, one address may ask 60 times a minute, and if the database already has a long line, the answer is “too busy”.</li>
+          <li><strong>The protocol.</strong> Older versions start with a handshake. The current one names its version in every request. Both work on the same address, without sessions, so any request can be answered on its own.</li>
+          <li><strong>The arguments</strong> are checked against the tool’s schema and refused with the reason.</li>
+          <li><strong>The tool.</strong> There are four. Two answer from the lists the website uses, kept in memory and read once per scan. Two may need the database: three of those run at a time, 20 wait, and the next is told to come back.</li>
+        </ol>
+        <p>The tools are handed the public data and nothing else, so no owner route can be reached through them. Code: <code>scanner/src/mcp-server.ts</code>.</p>
+
+        <h3 id="mcp-server-transfer">Knowledge transfer</h3>
+        <h4>Attack vectors and limits</h4>
+        <ul>
+          <li><strong>Floods.</strong> The limit for each address and the line of 20 protect the website, which shares the database. Many addresses together can still make the tools answer “busy”.</li>
+          <li><strong>Words in a posting aimed at the AI that asked.</strong> The server tells every client to treat titles, descriptions and news as data. It cannot make them.</li>
+          <li>A flaw in the protocol’s handling would reach public data only.</li>
+        </ul>
+
+        <h3 id="mcp-server-evidence">Engineering evidence</h3>
+        <ul>
+          <li><strong>Decision: no sessions.</strong> Nothing to keep, nothing to expire, and a restart during a deploy loses nothing.</li>
+          <li><strong>Problem: AI apps could take all ten database connections</strong> and slow down the website. Solved with the line of three and 20 (<a href="https://github.com/ba5eem/borderless/issues/340">#340</a>).</li>
+        </ul>
+        <p class="note">Usage is not measured. The notes are in <a href="https://github.com/ba5eem/borderless/blob/main/docs/ai-infrastructure/mcp-server.md">the evidence log</a>.</p>
+      </div>
+    </details>
+  </section>

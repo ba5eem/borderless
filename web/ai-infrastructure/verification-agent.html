@@ -1,0 +1,47 @@
+  <section class="loop" id="verification-agent">
+    <div class="loop-h"><p class="kicker">Agent 2</p><em class="tag pl">Built, off</em></div>
+    <h2>Verification agent</h2>
+    <p>Reads what a company’s own pages say about where it hires, and proposes an answer with the exact quote. It has not checked a real company yet.</p>
+    <details class="how">
+      <summary>How it works: verification agent</summary>
+      <div>
+        <h3 id="verification-agent-technical">Technical explanation</h3>
+        <ol>
+          <li><strong>Choose.</strong> Companies whose sources disagree come first, then evidence from before 2024, then large companies, then those with nothing settled. Within a group, the most open roles first. A company rests for 90 days after a check.</li>
+          <li><strong>Gather.</strong> Code reads the careers page, the home page and a sample of open roles.</li>
+          <li><strong>Work.</strong> Claude may open a few more of the company’s pages, and then reports one of four verdicts. “Worldwide”, “some regions only” and “hybrid or in an office” need a quote and its address. “Unclear” needs none and changes nothing.</li>
+          <li><strong>Check.</strong> Code looks for the quote on the page, word for word. The page must be the company’s own and not from before 2024, and the sentence must be about where people work, not about customers.</li>
+          <li><strong>Check again, and propose.</strong> A second job, which has no Claude key, reads the page from the web again and repeats the check. Then it opens one draft that adds the answer to <code>data/verifications.json</code>.</li>
+        </ol>
+        <p>The quote is checked twice for two reasons. The first check catches a sentence Claude made up. The second does not trust the first job’s file: that job read strangers’ pages, so its results count as untrusted input.</p>
+
+        <h3 id="verification-agent-transfer">Knowledge transfer</h3>
+        <h4>Turn it on and off</h4>
+        <p>It uses the same <a href="https://github.com/ba5eem/borderless/issues/270">issue #270</a> as the other agent, with its own labels: <code>verify:diagnose</code> only looks, <code>verify:pr</code> may open a draft. No such label, or the issue closed, is off. The steps, and the form for measuring it first, are in <a href="https://github.com/ba5eem/borderless/blob/main/docs/VERIFY-LOOP.md">the document</a>.</p>
+        <h4>Troubleshooting</h4>
+        <div class="scroll" tabindex="0"><table>
+          <tr><th>What you see</th><th>Likely cause</th><th>What to do</th></tr>
+          <tr><td>“The page could not be read”</td><td>The site refuses GitHub’s machines, or is drawn by a script</td><td>Read it yourself and set the status in the admin. Do not loosen the check.</td></tr>
+          <tr><td>“The quote is not on the page”</td><td>Claude changed a word, or the page changed between the two reads</td><td>Run that company again. If it repeats, keep it as an eval case.</td></tr>
+          <tr><td>“The quote is about customers”</td><td>The guard worked</td><td>Nothing</td></tr>
+          <tr><td>The schedule waits</td><td>A draft is open, or the six cases have not passed on this version</td><td>Answer the draft, or run the evals</td></tr>
+        </table></div>
+        <h4>Undo a wrong answer</h4>
+        <p>Take the company’s entry out of <code>data/verifications.json</code>, or set the status in the admin, which goes over it at once. An answer also loses its high confidence by itself after 90 days.</p>
+        <h4>Attack vectors and limits</h4>
+        <ul>
+          <li><strong>A real quote can mislead.</strong> “Work from anywhere” may be an old article, or hold for one team. Code can prove that a sentence is there, not that it is true. That is why the owner merges.</li>
+          <li>Planted instructions have nothing to use: two read-only lookups and a form. One of the six cases has them.</li>
+          <li>$0.50 a company, $15 a month, five companies a start, inside the $30 both agents share.</li>
+        </ul>
+
+        <h3 id="verification-agent-evidence">Engineering evidence</h3>
+        <p><strong>Not measured.</strong> Until 2027-01-02 it had only run with stand-in answers. No accuracy, cost or time is known, so none is shown.</p>
+        <ul>
+          <li><strong>Decision: “unclear” is a good answer.</strong> A wrong “worldwide” costs a job seeker an application. “Unclear” costs nothing.</li>
+          <li><strong>Decision: a file in the repository, not a table.</strong> Each answer arrives as a change a person can read, and is undone by reverting it.</li>
+        </ul>
+        <p class="note">The notes are in <a href="https://github.com/ba5eem/borderless/blob/main/docs/ai-infrastructure/verification-agent.md">the evidence log</a>.</p>
+      </div>
+    </details>
+  </section>

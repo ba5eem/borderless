@@ -8,6 +8,9 @@ export type Kind = keyof typeof KINDS;
 export interface Release { version: string; date: string; title: string; items: [kind: Kind, text: string][] }
 
 export const CHANGES: Release[] = [
+  { version: '1.23.1', date: '2027-01-02', title: 'How the AI here is built and run', items: [
+    ['new', 'The AI infrastructure page: for each AI part of Borderless, how it works, what goes wrong and how to fix it, and what was really measured.'],
+  ] },
   { version: '1.23.0', date: '2027-01-02', title: 'Free scanners for everyone, and a full ATS report in the app', items: [
     ['new', 'The Free ATS Scanner and the Free DISC Scanner: two pages to open and share, with no sign-up and no limit. Your file is read in your browser and not kept.'],
     ['new', 'A full ATS report on every résumé, in Résumés & letters, Quick apply, Customize résumé and beside a posting: what a hiring system would read, what to fix first, the missing skills, and every check.'],

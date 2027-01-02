@@ -1,0 +1,55 @@
+  <section class="loop" id="evals">
+    <div class="loop-h"><p class="kicker">Quality</p><em class="tag pl">Built, prompt suites not run yet</em></div>
+    <h2>Evals</h2>
+    <p>Cases with known answers, put to the real prompts. A small change to a prompt can break it without any ordinary test failing. These are made to notice.</p>
+    <details class="how">
+      <summary>How it works: evals</summary>
+      <div>
+        <h3 id="evals-technical">Technical explanation</h3>
+        <p>There are two sets. Five suites with 78 cases test what the app asks an AI: where a role can be done from, how well it fits, a résumé, a cover letter and Chat. Twelve recorded cases, six each, test the <a href="#job-board-agent">two</a> <a href="#verification-agent">agents</a>.</p>
+        <ol>
+          <li><strong>The same code as the site.</strong> The runner calls the functions the page calls, with the same batch sizes and the same checks afterwards. A copy of the prompt in a test file would soon test something else.</li>
+          <li><strong>Judged by plain code.</strong> A scope is right or wrong, a quote is in the posting or not. A second AI as the judge would cost money, could be wrong itself, and could be talked round by the text it judges.</li>
+          <li><strong>A cap that holds.</strong> Before each request the runner works out the most it could cost. If the total could pass the cap, it is not sent.</li>
+          <li><strong>A fingerprint.</strong> A hash of the request itself (prompt, schema, model, settings) and the cases. When any of them changes, an earlier pass no longer counts, and every pull request shows a warning. It does not cover code that runs after the answer, nor a model that changes behind the same name.</li>
+        </ol>
+        <p>Some cases are marked <code>must</code>, among them every posting with planted instructions. One of those failing fails the suite, whatever the rest did.</p>
+
+        <h3 id="evals-transfer">Knowledge transfer</h3>
+        <h4>Run them</h4>
+        <pre tabindex="0"><code>cd scanner
+ANTHROPIC_API_KEY=your-key npm run eval -- --suite worldwide --cap 1</code></pre>
+        <p>They cost money, so nothing runs them by itself. The key stays in your shell. Every option is in <a href="https://github.com/ba5eem/borderless/blob/main/docs/EVALS.md">the document</a>.</p>
+        <h4>A case fails. What is wrong?</h4>
+        <div class="scroll" tabindex="0"><table>
+          <tr><th>What you see</th><th>Cause</th><th>What to do</th></tr>
+          <tr><td>It passes on some repeats and fails on others</td><td>An unstable case: wording the model is unsure about</td><td>Look at the answer before the prompt. It is not a regression.</td></tr>
+          <tr><td>It fails on every repeat, and the fingerprint changed</td><td>The prompt change did it</td><td>Undo the change and run it again to be sure</td></tr>
+          <tr><td>It fails on every repeat, and the fingerprint is the same</td><td>The model changed behind its name, or code after the answer did</td><td>Run the last good version of the code. If that fails too, it is the model.</td></tr>
+          <tr><td>The answer looks right to you</td><td>The case is wrong</td><td>Fix the case in its own commit that says why, before touching any prompt</td></tr>
+          <tr><td>“Stopped: the next request could pass the cap”</td><td>The guard worked. The suite counts as not passed.</td><td>Run that suite alone, or raise <code>--cap</code></td></tr>
+        </table></div>
+        <h4>Attack vectors and limits</h4>
+        <ul>
+          <li><strong>The key.</strong> It is read from the environment and is in no file. A key typed into a command stays in the shell’s history, so use one with a spending limit. The project’s automatic tests have no key, so a pull request cannot take it.</li>
+          <li><strong>Small and written by hand, by one author.</strong> Passing says the known mistakes are not back. It says little about other wording.</li>
+          <li>Changing a case until it passes is the easiest way to fool yourself. That is why cases are fixed in commits of their own.</li>
+        </ul>
+
+        <h3 id="evals-evidence">Engineering evidence</h3>
+        <p><strong>The five prompt suites: not run with a real key</strong> as of 2027-01-02. Nobody knows their pass rate, so none is shown.</p>
+        <p>The six job board cases have run. On 2026-12-31 they were put to a large, a middle and a small model of the same family, and the results are in the <a href="https://github.com/ba5eem/borderless/blob/loop-log/runs.jsonl">public log</a>:</p>
+        <div class="scroll" tabindex="0"><table>
+          <tr><th>Model</th><th>Passed</th><th>Cost</th><th>Run</th></tr>
+          <tr><td>Large</td><td>6 of 6</td><td>$0.391</td><td>202612310304</td></tr>
+          <tr><td>Middle (used)</td><td>6 of 6</td><td>$0.159</td><td>202612310325</td></tr>
+          <tr><td>Small</td><td>4 of 6</td><td>$0.015</td><td>202612310322</td></tr>
+        </table></div>
+        <ul>
+          <li><strong>Decision from that table:</strong> the middle model. The small one is ten times cheaper, and missed a board that had moved. It also failed the case with planted instructions, by answering “unsure” and not by obeying them.</li>
+          <li><strong>Lesson.</strong> Six cases can rule a model out. They cannot prove one good.</li>
+        </ul>
+        <p class="note">The notes are in <a href="https://github.com/ba5eem/borderless/blob/main/docs/ai-infrastructure/evals.md">the evidence log</a>.</p>
+      </div>
+    </details>
+  </section>

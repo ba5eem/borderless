@@ -1,0 +1,39 @@
+  <section class="loop" id="assistant">
+    <div class="loop-h"><p class="kicker">In the app</p><em class="tag lv">Running</em></div>
+    <h2>Assistant: Ask and Chat</h2>
+    <p>Answers questions about the companies and roles on the page. It can look things up and cannot change anything. It appears once you have added your own AI key.</p>
+    <details class="how">
+      <summary>How it works: assistant</summary>
+      <div>
+        <h3 id="assistant-technical">Technical explanation</h3>
+        <p>A loop in your browser: the question goes to the AI service with a list of lookups, the model asks for one, code runs it and sends back the result, and so on until it answers. At most five requests a question, and in the last one it may not look anything up, so it has to answer.</p>
+        <p>Ask has four lookups: companies, one company, open roles, and the parts of your own data it names. Chat uses the same code with two more, postings and your résumé. They read what the page has already loaded, or the public address of the site. Company and role searches run the same filters as the <a href="#mcp-server">MCP server</a> (<code>web/query.ts</code>), so the two cannot disagree. Code: <code>web/copilot-tools.ts</code>, <code>web/chat/</code>.</p>
+
+        <h3 id="assistant-transfer">Knowledge transfer</h3>
+        <h4>Troubleshooting</h4>
+        <ul>
+          <li><strong>A name in an answer is not a link.</strong> No lookup returned that id in this conversation. The model may have made it up: do not trust it.</li>
+          <li><strong>The answer misses something.</strong> A lookup returns at most 20 companies or roles and 14,000 characters. Ask for something narrower.</li>
+          <li><strong>It does not look anything up.</strong> Small models on your own computer often miss the format. Try a stronger one.</li>
+          <li><strong>An error.</strong> What each message means is under <a href="#ai-providers">AI services</a>.</li>
+        </ul>
+        <h4>Recovery</h4>
+        <p>An Ask conversation is kept in memory only. Reload the page and it starts clean.</p>
+        <h4>Attack vectors and limits</h4>
+        <ul>
+          <li>A posting can contain orders for an AI. Text from outside goes in as JSON inside one marked block that nothing in it can close. What matters more: there is no lookup that saves, sends or applies.</li>
+          <li>It can still be misled into a wrong answer. Each answer says what was read, so that you can check.</li>
+          <li>Your data goes to the AI service you chose, and only the parts a question needs. Notes on applications are never included.</li>
+        </ul>
+
+        <h3 id="assistant-evidence">Engineering evidence</h3>
+        <p><strong>Not measured:</strong> how good the answers are with a real key. Tests with stand-in answers cover the limits, the links, the marked block and the cost. Nine Chat cases are written and wait for a run (<a href="#evals">Evals</a>).</p>
+        <ul>
+          <li><strong>Decision: read only.</strong> When something needs doing, it names the button. A wrong answer then costs a minute, not a sent application.</li>
+          <li><strong>Decision: the conversation is only added to.</strong> So its start can be read from the service’s cache at a lower price.</li>
+          <li><strong>Problem: an answer cut short during a lookup broke every question after it.</strong> Fixed on 2027-01-01 (<a href="https://github.com/ba5eem/borderless/issues/484">#484</a>).</li>
+        </ul>
+        <p class="note">The notes are in <a href="https://github.com/ba5eem/borderless/blob/main/docs/ai-infrastructure/assistant.md">the evidence log</a>.</p>
+      </div>
+    </details>
+  </section>
