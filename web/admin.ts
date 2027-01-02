@@ -9,6 +9,7 @@
 import { h, fmtDay, num, safeUrl } from './dom.ts';
 import { confirmAction, promptInput } from './ask.ts';
 import { api } from './sign-in.ts';
+import { sure } from './sure.ts';
 import type { Kid } from './dom.ts';
 import type { OwnerContext, Session, SignIn } from './sign-in.ts';
 import type { ReviewContext, ReviewQueue } from './owner/review.ts';
@@ -83,7 +84,7 @@ export function createAdmin({ companyName, selectCompany, reloadPulse, uploadLab
     if (!dialog.open) dialog.showModal();
     if (O.signedIn) loadOverview();
   }
-  dialog.addEventListener('close', () => { clearTimeout(O.poll!); O.poll = null; });
+  dialog.addEventListener('close', () => { clearTimeout(O.poll ?? undefined); O.poll = null; });
 
   const field = (id: string, label: string, input: Kid, hint?: string) => h('label', { class: 'fld', for: id }, h('span', { class: 'lbl' }, label), input, hint ? h('span', { class: 'mut hint' }, hint) : null);
   const head = (title: string) => h('div', { class: 'shead' }, h('h2', { class: 'h' }, title), h('button', { class: 'jb', type: 'button', onclick: () => dialog.close() }, 'Close'));
@@ -93,7 +94,7 @@ export function createAdmin({ companyName, selectCompany, reloadPulse, uploadLab
     let failed = false;
     try {
       const r = await fn();
-      O.note = typeof done === 'function' ? done(r) : done!;
+      O.note = typeof done === 'function' ? done(r) : done ?? '';
       if (reload) await reloadPulse();
     } catch (err) {
       if ((err as StatusError).status === 401) { O.signedIn = false; renderButton(); }
@@ -107,9 +108,9 @@ export function createAdmin({ companyName, selectCompany, reloadPulse, uploadLab
   // ---------- sign-in ----------
   function signInForm() {
     const noAccounts = h('p', { class: 'mut hint' }, 'Visitors don’t need an account: your watchlist, applications, stats and Claude key stay in this browser. To move them to another browser, use ⇅ Your data: Export everything here, then Import there.');
-    if (O.me && !O.available) return [h('section', null,
+    if (O.me && !O.available) return h('section', null,
       h('p', null, 'Owner sign-in is off on this server. It is only for whoever runs the server, to rescan and edit companies; it turns on when ADMIN_EMAIL is set in the server config (see deploy/README.md). Signed in, the owner also gets owner-only tools such as HiringCafe search.'),
-      noAccounts)];
+      noAccounts);
     const email = h('input', { id: 'o-email', class: 'inp', type: 'email', autocomplete: 'email', value: O.email, required: true });
     const code = h('input', { id: 'o-code', class: 'inp', inputmode: 'numeric', autocomplete: 'one-time-code', pattern: '[0-9](?:[\\s\\-]*[0-9]){11}', maxlength: '20', placeholder: '1234 5678 9012', title: '12 digits. Spaces and hyphens are fine.' });
     const ask = async (e: SubmitEvent) => {
@@ -129,18 +130,18 @@ export function createAdmin({ companyName, selectCompany, reloadPulse, uploadLab
         renderButton(); await check(); render(); loadOverview(); onChange();
       } catch (err) { say((err as Error).message); }
     };
-    return [h('section', null,
+    return h('section', null,
       h('p', { class: 'mut hint' }, 'Only the owner of this server has an account, to rescan and edit companies.'),
       noAccounts,
       O.step === 'email'
         ? h('form', { onsubmit: ask }, field('o-email', 'Email', email), h('button', { class: 'sg on', type: 'submit' }, 'Email me a code'))
         : h('form', { onsubmit: verify }, h('p', null, 'Code sent to ', h('strong', null, O.email), ' if it may sign in.'), field('o-code', 'Code', code, '12 digits, from the newest email. It works once, for as long as the email says.'),
-          h('div', { class: 'row' }, h('button', { class: 'sg on', type: 'submit' }, 'Sign in'), h('button', { class: 'sg', type: 'button', onclick: () => { O.step = 'email'; say(''); } }, 'Use another address'))))];
+          h('div', { class: 'row' }, h('button', { class: 'sg on', type: 'submit' }, 'Sign in'), h('button', { class: 'sg', type: 'button', onclick: () => { O.step = 'email'; say(''); } }, 'Use another address'))));
   }
 
   // ---------- admin ----------
   async function loadOverview() {
-    clearTimeout(O.poll!);
+    clearTimeout(O.poll ?? undefined);
     try {
       // The review queue (#144, #162) is an owner-only module, loaded once signed in.
       [O.overview, O.review] = await Promise.all([api<Overview>('GET', '/api/admin/overview'), api<ReviewQueue>('GET', '/api/admin/review').catch(() => null)]);
@@ -281,12 +282,12 @@ export function createAdmin({ companyName, selectCompany, reloadPulse, uploadLab
   function accountSection() {
     const s = O.me?.sessions ?? [];
     const finishSignOut = (msg: string) => {
-      clearTimeout(O.poll!); O.poll = null; O.wasBusy = false;
+      clearTimeout(O.poll ?? undefined); O.poll = null; O.wasBusy = false;
       O.signedIn = false; O.overview = null; renderButton(); say(msg); onChange();
     };
     return h('section', null,
       h('h3', { class: 'h' }, 'Sessions'),
-      h('div', { class: 'alist' }, s.map((x) => h('div', { class: 'arow' }, h('span', null, x.agent || 'Browser', x.id === O.me!.session?.id ? h('span', { class: 'mut' }, ' (this one)') : null),
+      h('div', { class: 'alist' }, s.map((x) => h('div', { class: 'arow' }, h('span', null, x.agent || 'Browser', x.id === O.me?.session?.id ? h('span', { class: 'mut' }, ' (this one)') : null),
         h('span', { class: 'mut' }, `signed in ${fmtDay(String(x.created_at))}, last seen ${fmtDay(String(x.last_seen_at))}`)))),
       h('div', { class: 'row' },
         h('button', { class: 'sg', type: 'button', onclick: async () => { await api('POST', '/api/auth/signout', {}).catch(() => {}); finishSignOut('Signed out.'); } }, 'Sign out'),
@@ -305,7 +306,7 @@ export function createAdmin({ companyName, selectCompany, reloadPulse, uploadLab
     return {
       head: head(O.signedIn ? 'Owner admin' : 'Owner sign-in'),
       note: O.note ? h('p', { class: 'snote', role: 'status' }, O.note) : null,
-      ...(!O.signedIn ? { signIn: signInForm()[0] }
+      ...(!O.signedIn ? { signIn: signInForm() }
         : !o ? { loading: h('section', null, h('p', { class: 'mut' }, 'Loading…')) }
           : { tools: toolsSection(), scans: scanSection(o), review: reviewSection(), attention: attentionSection(o), add: addSection(), edits: editsSection(o), excluded: excludedSection(o), labels: labelsSection(o), log: logSection(o), account: accountSection() }),
     };
@@ -331,9 +332,9 @@ export function createAdmin({ companyName, selectCompany, reloadPulse, uploadLab
       const was = shown[k], html = el?.outerHTML;
       if (was?.html !== html && was?.el.outerHTML !== html && !(was && inUse(was.el))) {
         if (el && was) was.el.replaceWith(el);
-        else if (el) before!.after(el); // the head is always there
+        else if (el) sure(before, 'the part above it').after(el); // the head is always there
         else was?.el.remove();
-        shown[k] = el && { el, html: html! };
+        shown[k] = el && html !== undefined ? { el, html } : null;
       }
       before = shown[k]?.el ?? before;
     }

@@ -62,24 +62,24 @@ const real = (y: number, m: number, d: number): Day | null => {
   return y >= 1990 && m >= 1 && m <= 12 && d >= 1 && d <= 31 && t.getUTCDate() === d && t.getUTCMonth() === m - 1 ? day : null;
 };
 /** Whether a day written with numbers could be read both ways: 3/4/2026. */
-export const twoWays = (s: string): boolean => { const m = /^\s*(\d{1,2})[/.-](\d{1,2})[/.-](\d{2}|\d{4})\b/.exec(s); return !!m && +m[1] <= 12 && +m[2] <= 12 && m[1] !== m[2]; };
+export const twoWays = (s: string): boolean => { const m = /^\s*(\d{1,2})[/.-](\d{1,2})[/.-](\d{2}|\d{4})\b/.exec(s); return !!m && Number(m[1]) <= 12 && Number(m[2]) <= 12 && m[1] !== m[2]; };
 /** A day as people write it, or null. 3/4/2026 is March 4 unless dayFirst. Pure. */
 export function dayOf(value: string, dayFirst = false): Day | null {
   const v = value.trim();
   let m = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:[T\s].*)?$/.exec(v);
-  if (m) return real(+m[1], +m[2], +m[3]);
+  if (m) return real(Number(m[1]), Number(m[2]), Number(m[3]));
   m = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2}|\d{4})(?:\s.*)?$/.exec(v);
   if (m) {
-    const y = m[3].length === 2 ? 2000 + +m[3] : +m[3], a = +m[1], b = +m[2];
+    const year = Number(m[3]), y = m[3]?.length === 2 ? 2000 + year : year, a = Number(m[1]), b = Number(m[2]);
     // Only one reading is a real day when one of the two is over 12.
     const first = a > 12 || (dayFirst && b <= 12);
     return first ? real(y, b, a) : real(y, a, b);
   }
-  const mon = (w: string) => MONTHS.indexOf(w.slice(0, 3).toLowerCase()) + 1;
+  const mon = (w = '') => MONTHS.indexOf(w.slice(0, 3).toLowerCase()) + 1;
   m = /^(\d{1,2})(?:st|nd|rd|th)?[\s-]+([A-Za-z]{3,9})\.?,?[\s-]+(\d{4})$/.exec(v);
-  if (m && mon(m[2])) return real(+m[3], mon(m[2]), +m[1]);
+  if (m && mon(m[2])) return real(Number(m[3]), mon(m[2]), Number(m[1]));
   m = /^([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})$/.exec(v);
-  if (m && mon(m[1])) return real(+m[3], mon(m[1]), +m[2]);
+  if (m && mon(m[1])) return real(Number(m[3]), mon(m[1]), Number(m[2]));
   return null;
 }
 
@@ -145,9 +145,9 @@ export interface CsvRead {
 export function readCsv(text: string, { dayFirst = false, today = localDay(), read }: { dayFirst?: boolean; today?: Day; read?: ReadonlyMap<string, OutcomePick> } = {}): CsvRead {
   const empty = (error: string): CsvRead => ({ columns: [], rows: [], statuses: [], error, twoWays: false });
   if (text.length > MAX_BYTES) return empty('This file is too large. Split it, or leave out the posting texts.');
-  const table = parseCsv(text);
-  if (table.length < 2) return empty('No rows found. The first line should name the columns: Company, Job title, Day applied, Status…');
-  const used = new Set<Field>(), columns = table[0].map((heading) => { const f = fieldOf(heading); const field = f && !used.has(f) ? f : null; if (field) used.add(field); return { heading: heading.trim(), field }; });
+  const table = parseCsv(text), [head] = table;
+  if (!head || table.length < 2) return empty('No rows found. The first line should name the columns: Company, Job title, Day applied, Status…');
+  const used = new Set<Field>(), columns = head.map((heading) => { const f = fieldOf(heading); const field = f && !used.has(f) ? f : null; if (field) used.add(field); return { heading: heading.trim(), field }; });
   if (!used.has('company') || !used.has('title')) return empty(`The file needs a column for the company and one for the job title. Found: ${columns.map((c) => c.heading).filter(Boolean).join(', ') || 'none'}.`);
   if (table.length - 1 > MAX_ROWS) return empty(`This file has ${table.length - 1} rows. At most ${MAX_ROWS} at a time.`);
   let both = false;

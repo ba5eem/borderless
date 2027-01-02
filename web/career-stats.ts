@@ -50,7 +50,7 @@ const own = (docs: Doc[]) => docs.filter((d) => d.kind === 'resume' && d.text &&
 export function profileOf(docs: Doc[], career: Career): Map<SkillCat, ProfileSkill[]> {
   const all = new Map<string, ProfileSkill>(), byWord = new Map<string, string>();
   const put = (name: string, x: Partial<ProfileSkill> & { from: 'résumé' | 'you' }) => {
-    const known = skillsIn('', `${name}, `), word = known.length === 1 ? known[0][0] : null, key = (word && byWord.get(word)) || keyOf(name);
+    const [first, ...more] = skillsIn('', `${name}, `), word = first && !more.length ? first[0] : null, key = (word && byWord.get(word)) || keyOf(name);
     if (!key) return;
     if (word) byWord.set(word, key);
     const had = all.get(key);
@@ -58,7 +58,7 @@ export function profileOf(docs: Doc[], career: Career): Map<SkillCat, ProfileSki
   };
   for (const x of Object.values(career.skills)) if (x.have) put(x.name, { from: 'you', name: x.name, cat: x.cat, ...(x.where ? { where: x.where } : {}) });
   for (const d of own(docs)) {
-    for (const [k] of skillsIn('', d.text)) put(SKILL_BY_KEY.get(k)!.label, { from: 'résumé' });
+    for (const [k] of skillsIn('', d.text)) put(SKILL_BY_KEY.get(k)?.label ?? k, { from: 'résumé' });
     for (const g of d.resume?.skills ?? []) for (const name of g.items) if (name.length <= 40) put(name, { from: 'résumé' });
   }
   const out = new Map<SkillCat, ProfileSkill[]>();
@@ -70,7 +70,7 @@ export function profileOf(docs: Doc[], career: Career): Map<SkillCat, ProfileSki
 export function shownSkills(docs: Doc[], career: Career): { have: Set<string>; said: Map<string, boolean> } {
   const mine = own(docs).filter((d) => !d.forJob), have = new Set((mine.length ? mine : own(docs)).flatMap((d) => skillsIn('', d.text).map(([k]) => k)));
   const said = new Map<string, boolean>();
-  for (const x of Object.values(career.skills)) { const k = skillsIn('', `${x.name}, `); if (k.length === 1) said.set(k[0][0], x.have); }
+  for (const x of Object.values(career.skills)) { const [first, ...more] = skillsIn('', `${x.name}, `); if (first && !more.length) said.set(first[0], x.have); }
   return { have, said };
 }
 
@@ -85,7 +85,7 @@ export function wantedIn({ T, docs, career, postings }: CareerInput): { read: nu
     read++;
     for (const [k] of skillsIn(a.r.title, text)) by.set(k, [...by.get(k) ?? [], a]);
   }
-  return { read, list: [...by].map(([key, list]) => { const t = tally(list); return { key, label: SKILL_BY_KEY.get(key)!.label, n: list.length, have: have.has(key), said: said.get(key) ?? null, interviews: t.interviews, answered: t.answered }; }).sort((a, b) => b.n - a.n || a.label.localeCompare(b.label)) };
+  return { read, list: [...by].map(([key, list]) => { const t = tally(list); return { key, label: SKILL_BY_KEY.get(key)?.label ?? key, n: list.length, have: have.has(key), said: said.get(key) ?? null, interviews: t.interviews, answered: t.answered }; }).sort((a, b) => b.n - a.n || a.label.localeCompare(b.label)) };
 }
 
 const median = (xs: number[]) => { const a = [...xs].sort((x, y) => x - y); return a.length ? a[Math.floor((a.length - 1) / 2)] : null; };
@@ -135,7 +135,7 @@ export function findings(input: CareerInput): Findings {
   if (weak.length) pattern('gaps', `${s(weak.length, 'line')} in your résumés did worse than the rest. Try another way to say ${weak.length === 1 ? 'it' : 'them'}.`, 'See which under Applications, What works.');
 
   // How you apply.
-  const dated = apps.filter((a) => a.r.appliedAt !== 'unknown'), ago = (a: StatApplication) => (now - Date.parse(a.r.appliedAt!)) / DAY;
+  const dated = apps.filter((a) => a.r.appliedAt !== 'unknown'), ago = (a: StatApplication) => (now - Date.parse(a.r.appliedAt ?? '')) / DAY;
   const recent = dated.filter((a) => ago(a) < 28).length, earlier = dated.filter((a) => ago(a) >= 28 && ago(a) < 56).length;
   if (dated.length) fact('behavior', `${s(recent, 'application')} in the last four weeks${earlier ? `, ${earlier} in the four before` : ''}.`, 'From the days you applied.');
   const split = (name: string, yes: (a: StatApplication) => boolean, what: [with_: string, without: string]) => {
@@ -150,11 +150,11 @@ export function findings(input: CareerInput): Findings {
   const unlinked = apps.filter((a) => !a.r.docs?.resume).length;
   if (unlinked && apps.length >= 5) fact('behavior', `${s(unlinked, 'application')} without the résumé you sent. Link it in Applications and its lines count here too.`, `Of ${apps.length}.`);
   const why = REJECT_WHY.map(([k, label]) => [k, label, apps.filter((a) => a.m.rejected && rejectWhy(eventsOf(a.r)) === k).length] as const).filter(([, , n]) => n).sort((a, b) => b[2] - a[2]);
-  if (why.length) fact('behavior', `Turned down with a reason: ${why.map(([, label, n]) => `${label[0].toLowerCase()}${label.slice(1)} (${n})`).join(', ')}.`, `From what you noted.${apps.some((a) => a.m.outside) ? ' A no for your region, a permit, pay or a closed role does not count against your skills or résumés.' : ''}`);
+  if (why.length) fact('behavior', `Turned down with a reason: ${why.map(([, label, n]) => `${label.charAt(0).toLowerCase()}${label.slice(1)} (${n})`).join(', ')}.`, `From what you noted.${apps.some((a) => a.m.outside) ? ' A no for your region, a permit, pay or a closed role does not count against your skills or résumés.' : ''}`);
   const region = why.find(([k]) => k === 'region')?.[2] ?? 0;
   if (region >= 2) fact('opportunities', `${region} employers said no because of your region. Opportunities can list only roles open to where you live, if ⚙ Preferences knows it.`, 'From what you noted.');
-  const waits = (type: string) => dated.flatMap((a) => { const e = (a.r.events ?? []).find((x) => x.type === type && x.at); const d = e ? (Date.parse(e.at!) - Date.parse(a.r.appliedAt!)) / DAY : -1; return d >= 0 ? [Math.round(d)] : []; });
-  const back = [['interview', 'An invitation'], ['rejected', 'A rejection']].flatMap(([k, name]) => { const w = waits(k), m = median(w); return w.length >= 3 && m !== null ? [`${name} came after ${m ? s(m, 'day') : 'less than a day'} (middle of ${w.length})`] : []; });
+  const waits = (type: string) => dated.flatMap((a) => { const e = (a.r.events ?? []).find((x) => x.type === type && x.at); const d = e?.at && a.r.appliedAt ? (Date.parse(e.at) - Date.parse(a.r.appliedAt)) / DAY : -1; return d >= 0 ? [Math.round(d)] : []; });
+  const back = ([['interview', 'An invitation'], ['rejected', 'A rejection']] as const).flatMap(([k, name]) => { const w = waits(k), m = median(w); return w.length >= 3 && m !== null ? [`${name} came after ${m ? s(m, 'day') : 'less than a day'} (middle of ${w.length})`] : []; });
   if (back.length) fact('behavior', `${back.join('. ')}.`, 'From the days you noted.');
   const today = localDay(now), quiet = dated.filter((a) => a.m.waiting && ago(a) >= 10 && ago(a) <= 45 && !a.r.followUp && !(a.r.events ?? []).some((e) => e.type === 'follow_up')), due = apps.filter((a) => a.r.followUp && a.r.followUp.due <= today).length;
   if (quiet.length) fact('opportunities', `${s(quiet.length, 'application')} sent 10 to 45 days ago with no answer and no follow-up yet: ${quiet.slice(0, 3).map((a) => a.r.companyName ?? a.r.title).filter(Boolean).join(', ')}${quiet.length > 3 ? ' and more' : ''}. A short, polite note is fine.`, 'From your applications.');

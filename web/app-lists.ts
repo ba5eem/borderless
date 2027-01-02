@@ -19,7 +19,7 @@ export const dayPlus = (n: number, from = Date.now()) => localDay(from + n * DAY
 export function stageOf(r: JobRecord | null | undefined): Stage | null {
   if (!r || (hiddenByYou(r) && !r.appliedAt)) return null;
   if (r.appliedAt) return 'submitted';
-  if (r.prepAt || r.prepMs! > 0) return 'preparing';
+  if (r.prepAt || (r.prepMs ?? 0) > 0) return 'preparing';
   if (r.savedAt) return 'saved';
   return null;
 }
@@ -57,11 +57,11 @@ export function orderOf(jobs: TrackerData['jobs'] | undefined): Map<string, { t:
  */
 export function sorted<I extends { r: JobRecord; t?: string; i?: number }>(list: I[], by = 'new', coName = (r: JobRecord) => r.companyName ?? r.company ?? ''): I[] {
   const day = ({ r, t }: I) => t ?? String(r.appliedAt === 'unknown' ? '' : r.appliedAt ?? r.savedAt ?? r.opened ?? '');
-  const news = (x: I) => eventsOf(x.r).filter((e) => e.type !== 'submitted').map((e) => e.at ?? '').concat(day(x)).sort().at(-1)!;
+  const news = (x: I) => eventsOf(x.r).filter((e) => e.type !== 'submitted').map((e) => e.at ?? '').concat(day(x)).sort().at(-1) ?? '';
   const of = by === 'active' ? news : day;
   const x = list.map((item, i) => ({ item, i: item.i ?? i, t: of(item) }));
   if (by === 'company') x.sort((a, b) => coName(a.item.r).localeCompare(coName(b.item.r)) || b.t.localeCompare(a.t) || b.i - a.i);
-  else { const s = by === 'old' ? 1 : -1; x.sort((a, b) => (!a.t as unknown as number) - (!b.t as unknown as number) || s * a.t.localeCompare(b.t) || s * (a.i - b.i)); }
+  else { const s = by === 'old' ? 1 : -1; x.sort((a, b) => Number(!a.t) - Number(!b.t) || s * a.t.localeCompare(b.t) || s * (a.i - b.i)); }
   return x.map((y) => y.item);
 }
 
@@ -70,8 +70,9 @@ export function workspace(T: Partial<TrackerData>, today = localDay()): AppLists
   const recs = Object.values(T.jobs ?? {}).filter((r) => stageOf(r) || r.followUp);
   const L: AppLists = { saved: [], preparing: [], submitted: [], due: [] }, order = orderOf(T.jobs);
   for (const g of sameRoles(recs)) {
-    const r = g[0], st = stageOf(r);
-    const item = { r, also: g.slice(1), ...order.get(r.key) };
+    const [r, ...also] = g, st = stageOf(r);
+    if (!r) continue;
+    const item = { r, also, ...order.get(r.key) };
     if (st) L[st].push(item);
     if (g.some((x) => followUpDue(x, today))) L.due.push(item);
   }
@@ -83,5 +84,5 @@ export function workspace(T: Partial<TrackerData>, today = localDay()): AppLists
 /** Roles opened with Open posting ↗ in the last day and not marked yet: newest first. */
 export function pendingAsks(T: Partial<TrackerData>, now = Date.now()) {
   return Object.values(T.jobs ?? {}).filter((r) => r.askAt && !r.appliedAt && now - Date.parse(r.askAt) < ASK_HOURS * 3600e3)
-    .sort((a, b) => b.askAt!.localeCompare(a.askAt!));
+    .sort((a, b) => (b.askAt ?? '').localeCompare(a.askAt ?? ''));
 }

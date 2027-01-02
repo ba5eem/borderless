@@ -18,6 +18,7 @@ import * as store from './store.ts';
 import { toast } from './toast.ts';
 import { redact } from './redact.ts';
 import { newId } from './browser-safe.ts';
+import { sure } from './sure.ts';
 import type { Tracker } from './tracker.ts';
 import type { Doc, DocKind, JobRecord } from './types.ts';
 
@@ -207,7 +208,7 @@ export function createDocuments({ tracker, getKey = () => '', addSpend = () => {
     const id = newId(), at = new Date().toISOString(), type = file.type || 'application/octet-stream';
     await write((all) => { all[id] = { id, name: file.name.slice(0, 160), kind, type, size: file.size, text, textFrom: text ? 'file' : null, ...(noText ? { noText } : {}), ...(ext(file.name) === 'docx' ? { headers: true } : {}), addedAt: at, updatedAt: at, ...extra }; }, { put: [[fileKey(id), { type, data }]] });
     changed(); told(id);
-    return D[id];
+    return sure(D[id], 'the document that was saved');
   }
   /** Saves text written here (a version made in the job workspace). With an id, over that one. */
   async function saveText({ id = null, name, kind = 'resume', text }: { id?: string | null; name: string; kind?: DocKind; text: string }): Promise<Doc> {
@@ -216,23 +217,24 @@ export function createDocuments({ tracker, getKey = () => '', addSpend = () => {
     const at = new Date().toISOString(), key = id ?? newId();
     await write((all) => { all[key] = { id: key, type: 'text/plain', size: 0, addedAt: at, ...(all[key] as Partial<Doc>), name: String(name).slice(0, 160), kind, text: tidy(text), textFrom: 'you', updatedAt: at }; });
     changed(); told(key);
-    return D[key];
+    return sure(D[key], 'the document that was saved');
   }
   /** A résumé or letter made here, changed by hand (#335): its parts, its text and the Word file, all three. */
   async function saveParts(id: string, { resume, letter }: Pick<Doc, 'resume' | 'letter'>): Promise<Doc> {
     await load();
-    if (!D[id]) throw new Error('It is not here any more.');
+    const was = D[id];
+    if (!was) throw new Error('It is not here any more.');
     const f = await import('./resume-file.ts');
     // Set again to fit the pages you chose for it (#505). Letters no font here has leave it as it was set.
-    const size = resume && D[id].pages ? await import('./resume-pdf.ts').then((p) => p.fitPages(resume, D[id].pages!)).catch(() => null) : null;
-    const file = letter ? f.letterDocx(letter) : f.resumeDocx(resume!, size?.tight ?? D[id].tight), text = tidy(letter ? f.letterText(letter) : f.resumeText(resume!));
+    const { pages } = was, size = resume && pages ? await import('./resume-pdf.ts').then((p) => p.fitPages(resume, pages)).catch(() => null) : null;
+    const file = letter ? f.letterDocx(letter) : f.resumeDocx(sure(resume, 'the résumé'), size?.tight ?? D[id]?.tight), text = tidy(letter ? f.letterText(letter) : f.resumeText(sure(resume, 'the résumé')));
     await write((all) => { if (all[id]) Object.assign(all[id], letter ? { letter } : { resume }, size ?? { took: undefined }, { text, size: file.length, score: null, edited: true, updatedAt: new Date().toISOString() }); }, { put: [[fileKey(id), { type: f.DOCX, data: toBase64(file.buffer) }]] });
     changed(); told(id);
-    return D[id];
+    return sure(D[id], 'the document that was saved');
   }
   async function patch(id: string, p: Partial<Doc>) { await write((all) => { if (all[id]) Object.assign(all[id], p, { updatedAt: new Date().toISOString() }); }); changed(); if ('text' in p || 'kind' in p) told(id); }
   /** Your own résumés that have their text, not ones made for a role: the main one first, then the newest. */
-  const generals = () => list('resume').filter((d) => d.text && !d.forJob).sort((a, b) => (!!b.general as unknown as number) - (!!a.general as unknown as number) || String(b.addedAt).localeCompare(String(a.addedAt)));
+  const generals = () => list('resume').filter((d) => d.text && !d.forJob).sort((a, b) => Number(!!b.general) - Number(!!a.general) || String(b.addedAt).localeCompare(String(a.addedAt)));
   const setGeneral = (id: string) => write((all) => { for (const d of Object.values(all)) if (d.id === id) d.general = true; else delete d.general; });
   /** What Customize résumé works from: { use: [with text], unread: [PDFs without], left: [others without] }, less the ones you turned off. */
   function sources() {
@@ -246,7 +248,7 @@ export function createDocuments({ tracker, getKey = () => '', addSpend = () => {
     changed();
   }
   /** The Word file of one made here, written from its parts, so that one made earlier has its links too (#505). */
-  const wordOf = (d: Doc) => import('./resume-file.ts').then((f) => (d.letter ? f.letterDocx(d.letter) : f.resumeDocx(d.resume!, d.tight)));
+  const wordOf = (d: Doc) => import('./resume-file.ts').then((f) => (d.letter ? f.letterDocx(d.letter) : f.resumeDocx(sure(d.resume, 'the résumé'), d.tight)));
   /** Downloads a document. A résumé made here can also be had as a PDF, written when you ask for it. */
   async function save(old: Doc, as = '') {
     const d = D[old.id] ?? old; // as it is now: it may have been changed by hand since the button was drawn
@@ -329,7 +331,7 @@ export function createDocuments({ tracker, getKey = () => '', addSpend = () => {
 
   function render() {
     const pick = h('input', { type: 'file', multiple: true, accept: ACCEPT, class: 'vh', id: 'doc-file', onchange: async (e: Event & { target: HTMLInputElement }) => {
-      const files = [...e.target.files!], bad: string[] = [];
+      const files = [...e.target.files ?? []], bad: string[] = [];
       let n = 0;
       for (const f of files) { try { await addFile(f); n++; } catch (err) { bad.push((err as Error).message); } }
       note = [n ? `Added ${n} file${n === 1 ? '' : 's'}.` : '', ...bad].filter(Boolean).join(' ');
@@ -348,9 +350,9 @@ export function createDocuments({ tracker, getKey = () => '', addSpend = () => {
   function pickers(r: Pick<JobRecord, 'key' | 'title' | 'docs'>) {
     const what = r.title ?? 'this role';
     return h('div', { class: 'docpick' }, KINDS.map(([k, t]) => {
-      const d = D[r.docs?.[k]!], name = t.toLowerCase();
+      const linked = r.docs?.[k], d = linked ? D[linked] : undefined, name = t.toLowerCase();
       const file = h('input', { type: 'file', class: 'vh', accept: ACCEPT, 'aria-label': `${d ? 'Replace the' : 'Upload the'} ${name} for ${what}`, onchange: async () => {
-        const f = file.files![0];
+        const f = file.files?.[0];
         if (!f) return;
         try { tracker.setDocs(r.key, { [k]: (await addFile(f, k)).id }); } catch (err) { toast((err as Error).message, { ms: 8000 }); }
       } });

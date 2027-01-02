@@ -9,14 +9,14 @@ export { MON };
 
 export const monLabel = (ym: string) => `${MON[+ym.slice(5, 7) - 1]} ${ym.slice(0, 4)}`;
 /** The letter of a month, for an axis. */
-export const monLetter = (ym: string) => MON[+ym.slice(5, 7) - 1][0];
+export const monLetter = (ym: string) => MON[+ym.slice(5, 7) - 1]?.charAt(0) ?? '';
 export const SIZES = ['1-10', '11-50', '51-250', '251-1000', '1001-5000', '5001-10000', '10000+', 'unknown'];
 export const STATUS: Record<string, { label: string; tiny: string; sk: string }> = {
   source_verified_worldwide: { label: 'Source-verified worldwide', tiny: 'Sourced', sk: 'ok' },
   requires_verification: { label: 'Requires verification', tiny: 'Unproven', sk: 'req' },
   likely_region_restricted: { label: 'Likely region-restricted', tiny: 'Regional', sk: 'reg' },
 };
-export const statusCls = (c: Company) => `k-${c.conf} s-${STATUS[c.status!]?.sk ?? 'req'}`;
+export const statusCls = (c: Company) => `k-${c.conf} s-${(c.status && STATUS[c.status]?.sk) ?? 'req'}`;
 // Borderless is remote-only: hybrid companies are left out by the scanner (curate.ts, issue #63).
 // Remote-friendly companies stay, labelled, because some of their roles are remote; their
 // office and hybrid roles are hidden by the "Remote only" toggle on the roles list.

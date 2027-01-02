@@ -128,7 +128,7 @@ function together(m: Metafile) {
   };
   const starts = new Set(Object.values(m.outputs).flatMap((o) => o.entryPoint ?? []));
   const needs = new Map([...starts].map((e) => [e, reach(e)]));
-  const boot = needs.get('boot.js') ?? new Set<string>(), [wide, narrow] = LAYOUTS.map((l) => needs.get(l) ?? new Set<string>());
+  const of = (start: string) => needs.get(start) ?? new Set<string>(), boot = of('boot.js'), wide = of('desktop.js'), narrow = of('mobile.js');
   const core = new Set([...boot, ...[...wide].filter((x) => narrow.has(x))]);
   const others = [...needs].filter(([e]) => !LAYOUTS.includes(e)).map(([, r]) => r);
   const shared = (r: Set<string>) => [...r].filter((x) => !core.has(x) && !starts.has(x) && others.some((o) => o.has(x)));

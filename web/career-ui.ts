@@ -101,7 +101,7 @@ export function createCareerView(ctx: CareerViewContext) {
     return h('section', { class: 'cp-skills', id: 'cp-skills' }, h('h3', null, 'Your skills'),
       h('p', { class: 'mut' }, P.size ? 'Read from your résumés, and what you confirmed (+). Press one to say what you did with it, or to move it.' : 'Add a résumé, and the skills in it show here. You can also add them yourself.'),
       P.size ? null : h('button', { class: 'sg', type: 'button', onclick: () => ctx.docs.open() }, 'Open 📄 Résumés & letters'),
-      h('dl', null, (Object.keys(CATS) as SkillCat[]).filter((c) => P.has(c)).map((c) => { const open = P.get(c)!.find((x) => x.key === U.open); return h('div', null, h('dt', null, CATS[c]), h('dd', null, P.get(c)!.map(chip), open ? editor(open) : null)); })),
+      h('dl', null, (Object.keys(CATS) as SkillCat[]).map((c) => { const list = P.get(c), open = list?.find((x) => x.key === U.open); return list && h('div', null, h('dt', null, CATS[c]), h('dd', null, list.map(chip), open ? editor(open) : null)); })),
       h('form', { class: 'cp-add', onsubmit: async (e: SubmitEvent) => { e.preventDefault(); const n = name.value.trim(); if (!n) return; toAdd = true; await ctx.career.setSkill(n, { have: true, cat: catOf(n) }); } }, name, h('button', { class: 'sg', type: 'submit' }, 'Add')),
       no.length || facts.length ? h('details', null, h('summary', null, 'Your other answers'), no.length ? h('p', { class: 'mut' }, 'Not done yet, so never asked again and never in a résumé:') : null,
         h('ul', { class: 'cp-no' }, no.map((x) => h('li', null, x.name, ' ', h('button', { class: 'lk', type: 'button', 'aria-label': `I have done ${x.name}`, onclick: () => ctx.career.setSkill(x.name, { have: true }) }, 'I have now'), ' · ', h('button', { class: 'lk', type: 'button', 'aria-label': `Ask me about ${x.name} again`, onclick: () => ctx.career.removeSkill(x.name) }, 'Ask me again'))),
@@ -122,10 +122,10 @@ export function createCareerView(ctx: CareerViewContext) {
       if (!ai) throw new Error('This part could not be loaded. Check your connection and try again.');
       const r = await ai.careerIdeas(await ai.makeClient(key), all);
       ctx.addSpend(r.usd);
-      await ctx.career.setIdeas(r.ideas.map((i) => ({ ...i, based_on: i.based_on.map((n) => all[n - 1].text) })));
+      await ctx.career.setIdeas(r.ideas.map((i) => ({ ...i, based_on: i.based_on.flatMap((n) => all[n - 1]?.text ?? []) })));
       U.note = `Cost ${usd(r.usd)}.${r.ideas.length ? '' : ' It had nothing to add: there is too little to go on yet.'}`;
     } catch (err) {
-      if ((err as PaidError | undefined)?.usd) ctx.addSpend((err as PaidError).usd!);
+      const paid = (err as PaidError | undefined)?.usd; if (paid) ctx.addSpend(paid);
       U.error = String(ai ? (await ai.describeError(err)).text : (err as Error).message).split(key).join('[key]');
     }
     U.busy = false; ctx.rerender();
@@ -155,7 +155,7 @@ export function createCareerView(ctx: CareerViewContext) {
     if (!ready) return h('div', { class: 'loading' }, 'Loading…');
     readPostings();
     // On a phone the page is in a shadow root, which keeps its own focus.
-    const at = root ? (root.getRootNode() as Document | ShadowRoot).activeElement : null, held = at && root!.contains(at) ? at.id : '';
+    const at = root ? (root.getRootNode() as Document | ShadowRoot).activeElement : null, held = root && at && root.contains(at) ? at.id : '';
     if (!stale && root && at && root.contains(at) && /^(?:INPUT|SELECT|TEXTAREA)$/.test(at.tagName)) return root;
     if (held) requestAnimationFrame(() => root?.querySelector<HTMLElement>(`#${CSS.escape(held)}`)?.focus({ preventScroll: true }));
     stale = false;

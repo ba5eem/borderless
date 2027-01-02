@@ -64,7 +64,7 @@ export function answerFor(c: Career, name: string): MySkill | null {
   if (c.skills[k]) return c.skills[k];
   const known = new Set(skillsIn('', `${name}, `).map(([x]) => x));
   if (known.size !== 1) return null;
-  return Object.values(c.skills).find((s) => { const has = skillsIn('', `${s.name}, `); return has.length === 1 && known.has(has[0][0]); }) ?? null;
+  return Object.values(c.skills).find((s) => { const [first, ...more] = skillsIn('', `${s.name}, `); return !!first && !more.length && known.has(first[0]); }) ?? null;
 }
 
 /** The name Claude sees on what you confirmed here, beside your résumés. */

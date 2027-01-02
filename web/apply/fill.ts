@@ -94,7 +94,7 @@ export function kindOf(f: FormField): Kind {
   return k;
 }
 
-const yesNo = (f: FormField) => f.options?.length === 2 && ['no', 'yes'].every((x) => f.options!.some((o) => qKey(o) === x));
+const yesNo = ({ options }: FormField) => options?.length === 2 && ['no', 'yes'].every((x) => options.some((o) => qKey(o) === x));
 const option = (f: FormField, want: string) => f.options?.find((o) => qKey(o) === qKey(want)) ?? null;
 /** The choice of a country select that is the country you named, under any of its usual names. */
 function countryOption(f: FormField, country: string): string | null {
@@ -168,7 +168,7 @@ function names(text: string, country: string): boolean {
   const low = text.toLowerCase();
   if (new RegExp(`(?<!\\p{L})${country.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?!\\p{L})`, 'u').test(low)) return true;
   const short = new Set(countryNames(country).map((n) => n.toUpperCase()));
-  return [...text.matchAll(SHORT)].some((m) => short.has(m[1]));
+  return [...text.matchAll(SHORT)].some((m) => short.has(m[0]));
 }
 /**
  * A suggestion for a yes-or-no question about your right to work, or null. Only where a country you
@@ -181,17 +181,18 @@ function suggestWork(f: FormField, kind: Kind, ctx: FillContext): { value: strin
   if (!plain) return null;
   const where = `${f.label} ${f.help ?? ''}`, place = String(ctx.job.location ?? '');
   const c = countriesOf(ctx.details.workIn).find((x) => names(where, x) || names(place, x));
-  const value = c ? option(f, plain) : null;
-  return value ? { value, why: `${ctx.found?.workIn ? `${ctx.found.workIn}: you should not need a visa or sponsorship in ${countryLabel(c!)}` : `You said you may work in ${countryLabel(c!)} without a visa or sponsorship`}, and this role names it. Confirm it, or change it.` } : null;
+  if (!c) return null;
+  const value = option(f, plain);
+  return value ? { value, why: `${ctx.found?.workIn ? `${ctx.found.workIn}: you should not need a visa or sponsorship in ${countryLabel(c)}` : `You said you may work in ${countryLabel(c)} without a visa or sponsorship`}, and this role names it. Confirm it, or change it.` } : null;
 }
 
 /** The kinds that are about your right to work. */
 export const WORK = new Set<Kind>(['sponsorship', 'workauth']);
-const MISSING: Partial<Record<Kind, string>> = { question: 'Needs your answer', sponsorship: 'About your right to work: only you can answer it', workauth: 'About your right to work: only you can answer it', resume: 'No résumé chosen yet', cover: 'No cover letter for this role yet' };
+const MISSING: Partial<Record<Kind, string>> = { question: 'Needs your answer', sponsorship: 'About your right to work: only you can answer it', workauth: 'About your right to work: only you can answer it' };
 
 /** One field with what goes into it. Pure. */
 export function fillOne(f: FormField, ctx: FillContext): Filled {
-  const answer = Object.hasOwn(ctx.given, f.name) ? ctx.given[f.name].value : null;
+  const answer = Object.hasOwn(ctx.given, f.name) ? ctx.given[f.name]?.value ?? null : null;
   // Emptied by you: nothing you have elsewhere is put back in, here or by the extension (#467).
   if (answer !== null && !answer.length) {
     const { [f.name]: _, ...given } = ctx.given, x = fillOne(f, { ...ctx, given });
@@ -201,8 +202,8 @@ export function fillOne(f: FormField, ctx: FillContext): Filled {
   if (kind === 'voluntary') return make(null, 'yours', 'Voluntary. Answer it on the employer’s page, or leave it. Borderless does not keep it.');
   if (kind === 'consent') return make(null, 'yours', 'Yours to give on the employer’s page.');
   if (kind === 'file') return make(null, 'yours', 'Another file, which you attach on the employer’s page.');
-  if (kind === 'resume') return ctx.resume ? make(ctx.resume.name, ctx.resume.resume ? 'generated' : 'verified', ctx.resume.resume ? 'A résumé made here from your own résumés' : 'A résumé you added', ctx.resume.id) : make(null, 'missing', MISSING.resume!);
-  if (kind === 'cover') return ctx.cover ? make(ctx.cover.name, ctx.cover.letter ? 'generated' : 'verified', ctx.cover.letter ? 'A letter written here for this role' : 'A letter you added', ctx.cover.id) : make(null, 'missing', MISSING.cover!);
+  if (kind === 'resume') return ctx.resume ? make(ctx.resume.name, ctx.resume.resume ? 'generated' : 'verified', ctx.resume.resume ? 'A résumé made here from your own résumés' : 'A résumé you added', ctx.resume.id) : make(null, 'missing', 'No résumé chosen yet');
+  if (kind === 'cover') return ctx.cover ? make(ctx.cover.name, ctx.cover.letter ? 'generated' : 'verified', ctx.cover.letter ? 'A letter written here for this role' : 'A letter you added', ctx.cover.id) : make(null, 'missing', 'No cover letter for this role yet');
   const given = fit(f, answer);
   if (given !== null) return make(given, 'verified', DETAIL_OF[kind] && ctx.details[DETAIL_OF[kind]] === given && !ctx.found?.[DETAIL_OF[kind]] ? 'Your answer, kept in your details too' : 'Your answer for this application');
   const mine = fit(f, fromDetails(f, kind, ctx.details));
@@ -210,7 +211,7 @@ export function fillOne(f: FormField, ctx: FillContext): Filled {
     const read = (USES[kind] ?? []).map((k) => ctx.found?.[k]).find(Boolean);
     return read ? make(mine, 'found', `${read}. Check it.`) : make(mine, 'verified', 'From your application details');
   }
-  const k = qKey(f.label), saved = Object.hasOwn(ctx.answers, k) ? fit(f, ctx.answers[k].a) : null;
+  const k = qKey(f.label), before = Object.hasOwn(ctx.answers, k) ? ctx.answers[k] : null, saved = before ? fit(f, before.a) : null;
   // The same words about your right to work can mean another country at another employer: your earlier answer is a suggestion there.
   if (saved !== null) return WORK.has(kind) ? make(saved, 'inferred', 'You answered this question so before. Confirm it for this role, or change it.') : make(saved, 'verified', 'Your saved answer to this question');
   const guess = suggestWork(f, kind, ctx);

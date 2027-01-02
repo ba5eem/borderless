@@ -31,7 +31,7 @@ export interface OptionInput {
   /** Roles you worked on, by their key. */
   worked: Set<string>;
 }
-export const jobOfRole = (p: OpenRole, companyName: (id: string) => string): Job => ({ id: p.id, title: p.title, company: p.companies[0] ?? null, companyName: p.companies.map(companyName).join(' / '), url: null, cats: categoriesOf(p.title).map((i) => CATEGORIES[i].key), platform: p.platform, location: p.location, workplace: p.workplace });
+export const jobOfRole = (p: OpenRole, companyName: (id: string) => string): Job => ({ id: p.id, title: p.title, company: p.companies[0] ?? null, companyName: p.companies.map(companyName).join(' / '), url: null, cats: categoriesOf(p.title).flatMap((i) => CATEGORIES[i]?.key ?? []), platform: p.platform, location: p.location, workplace: p.workplace });
 export const stageFor = (r: JobRecord | null, worked: Set<string>): Stage => (r && (worked.has(r.key) || r.docs?.resume || r.prepStartedAt) ? 'started' : r?.savedAt ? 'saved' : 'new');
 
 /** The roles there are to choose from: open, not ruled out by where you are, and not answered by you already. */

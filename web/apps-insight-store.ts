@@ -72,7 +72,7 @@ export function createInsightStore(db: Pick<typeof store, 'get' | 'update'> = st
       const all = cleanSnapshots(was);
       if (t) all[key] = { at: now(), text: t, from }; else delete all[key];
       // The newest stay when there are more than fit.
-      for (const k of Object.keys(all).sort((a, b) => all[b].at.localeCompare(all[a].at)).slice(MAX_SNAPSHOTS)) delete all[k];
+      for (const [k] of Object.entries(all).sort(([, a], [, b]) => b.at.localeCompare(a.at)).slice(MAX_SNAPSHOTS)) delete all[k];
       return (S = all);
     });
     tell();

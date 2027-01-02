@@ -6,7 +6,7 @@ import './fake-idb.ts';
 import { page, seen } from './fake-dom.ts';
 import { company, part, role } from './make.ts';
 import type { MatchesContext, MatchesState } from '../../web/matches.ts';
-import type { AiLabel, Fit, Mine, OpenRole, OpenRoles, PageRead } from '../../web/types.ts';
+import type { AiLabel, Fit, Mine, OpenRoles, PageRead } from '../../web/types.ts';
 
 page();
 globalThis.fetch = async () => Response.json({ postings: [] });

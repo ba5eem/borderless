@@ -56,7 +56,7 @@ export const undatedText = (n: number) => `${n} role${n === 1 ? '' : 's'} with n
 
 /** The numbers beside the roles. Open roles count as the title over the list does: none in an office. */
 export function panelStats(c: Company, d: CompanyDetail | null | undefined, P: Pick<Pulse, 'depts'>, labelOf: PanelContext['labelOf']) {
-  const depts = c.depts ? P.depts.map((x, k) => ({ ...x, n: c.depts![k] })).filter((x) => x.n) : [];
+  const depts = P.depts.map((x, k) => ({ ...x, n: c.depts?.[k] ?? 0 })).filter((x) => x.n);
   return {
     open: c.tracked === 'board' && d ? remoteRoles(d.open, labelOf).length : c.open,
     depts, inDepts: sum(depts.map((x) => x.n)),
@@ -79,7 +79,7 @@ export function panelEvidence(c: Company, d: CompanyDetail | null | undefined) {
 export function pageRoles(c: Pick<Company, 'id' | 'name'>, d: CompanyDetail | null | undefined, tracker: Records, { showReported = false } = {}) {
   const page = d?.page, free = page?.roles;
   // A role without its own link gets the page's, shared with the page's other roles (#141).
-  const jobs = (free ?? []).map((r) => ({ r, job: { id: null, title: r.title, company: c.id, companyName: c.name, url: r.url || page!.finalUrl || page!.url, sharedUrl: !r.url, cats: r.cats ?? [] } }));
+  const jobs = (free ?? []).map((r) => ({ r, job: { id: null, title: r.title, company: c.id, companyName: c.name, url: r.url || page?.finalUrl || page?.url, sharedUrl: !r.url, cats: r.cats ?? [] } }));
   const reported = jobs.filter((x) => tracker.isHidden(x.job)).length;
   const state = !d ? 'loading' as const : page?.status === 'gone' ? 'gone' as const : page?.none ? 'none' as const : free?.length ? 'listed' as const : free ? 'empty' as const : 'unread' as const;
   return { state, jobs, reported, shown: jobs.filter((x) => showReported || !tracker.isHidden(x.job)), checkedOn: page?.fetchedAt ?? null };

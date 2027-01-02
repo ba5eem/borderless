@@ -6,6 +6,7 @@
 
 import type { PickRect } from './picker.ts';
 import { newId } from './browser-safe.ts';
+import { sure } from './sure.ts';
 
 export const MAX_PICTURES = 4;
 export const MAX_W = 1600;
@@ -25,7 +26,7 @@ export function cropFor(r: PickRect, view: { w: number; h: number }): PickRect {
   const span = (at: number, size: number, min: number, total: number) => {
     const want = Math.min(total, Math.max(size + 2 * MARGIN, min));
     const from = Math.max(0, Math.min(total - want, at + size / 2 - want / 2));
-    return [from, want];
+    return [from, want] as const;
   };
   const [x, w] = span(r.x, r.w, MIN_W, view.w), [y, h] = span(r.y, r.h, MIN_H, view.h);
   return { x, y, w, h };
@@ -40,7 +41,7 @@ export function encode(canvas: HTMLCanvasElement): string {
     if (url.length <= MAX_CHARS) return url;
     const next = document.createElement('canvas');
     next.width = Math.round(c.width * 0.7); next.height = Math.round(c.height * 0.7);
-    next.getContext('2d')!.drawImage(c, 0, 0, next.width, next.height);
+    sure(next.getContext('2d'), 'a canvas to draw on').drawImage(c, 0, 0, next.width, next.height);
     c = next;
   }
   throw new Error('The picture is too large.');
@@ -52,7 +53,7 @@ export async function fromFile(file: File): Promise<string> {
   const img = await createImageBitmap(file).catch(() => { throw new Error('That picture could not be read.'); });
   const k = Math.min(1, MAX_W / img.width), c = document.createElement('canvas');
   c.width = Math.max(1, Math.round(img.width * k)); c.height = Math.max(1, Math.round(img.height * k));
-  c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height);
+  sure(c.getContext('2d'), 'a canvas to draw on').drawImage(img, 0, 0, c.width, c.height);
   return encode(c);
 }
 
@@ -70,7 +71,7 @@ export async function startCapture(): Promise<Camera | null> {
   const [track] = stream.getVideoTracks() as HandleTrack[];
   const stop = () => stream.getTracks().forEach((t) => t.stop());
   // Another tab or the whole screen could show things that are not ours to publish.
-  if (track.getCaptureHandle?.()?.handle !== handle) { stop(); throw new Error('Pick “This tab” to add pictures. Nothing was taken.'); }
+  if (track?.getCaptureHandle?.()?.handle !== handle) { stop(); throw new Error('Pick “This tab” to add pictures. Nothing was taken.'); }
   const video = document.createElement('video');
   video.muted = true; video.srcObject = stream;
   await video.play();
@@ -87,7 +88,7 @@ export async function startCapture(): Promise<Camera | null> {
       const k = video.videoWidth / view.w, s = cropFor(rect, view), out = Math.min(1, MAX_W / (s.w * k)) * k;
       const c = document.createElement('canvas');
       c.width = Math.round(s.w * out); c.height = Math.round(s.h * out);
-      const g = c.getContext('2d')!;
+      const g = sure(c.getContext('2d'), 'a canvas to draw on');
       g.drawImage(video, s.x * k, s.y * k, s.w * k, s.h * k, 0, 0, c.width, c.height);
       g.strokeStyle = '#ff3b6b'; g.lineWidth = Math.max(2, 2 * out);
       g.strokeRect((rect.x - s.x) * out, (rect.y - s.y) * out, rect.w * out, rect.h * out);

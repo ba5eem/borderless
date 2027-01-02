@@ -16,10 +16,11 @@ const counts = (s: LineCounts) => [`sent ${n(s.used, 'time')}`, s.interview && n
 /** V: { kind, more } kept between drawings. on: { redraw(), openDocs() } */
 export function recordView(jobs: Record<string, JobRecord> | null | undefined, docOf: (id: string) => Doc | null | undefined, V: RecordViewState, on: { redraw(): unknown; openDocs(): unknown }) {
   const rec = trackRecord(jobs, docOf), kinds = [...rec.by].sort((a, b) => b[1].used - a[1].used);
-  if (V.kind !== null && !rec.by.has(V.kind)) V.kind = null;
-  const kind = V.kind, base = kind === null ? rec.all : rec.by.get(kind)!, of = (l: Line) => (kind === null ? l.all : l.by.get(kind));
+  const one = V.kind === null ? undefined : rec.by.get(V.kind);
+  if (!one) V.kind = null;
+  const kind = V.kind, base = one ?? rec.all, of = (l: Line) => (kind === null ? l.all : l.by.get(kind));
   const rank: Record<Verdict, number> = { better: 0, '': 1, weaker: 2 };
-  const rows = rec.lines.filter((l) => of(l)).map((l) => ({ l, s: of(l)!, v: verdict(rec, l, kind) }))
+  const rows = rec.lines.flatMap((l) => { const s = of(l); return s ? [{ l, s, v: verdict(rec, l, kind) }] : []; })
     .sort((a, b) => rank[a.v] - rank[b.v] || b.s.interview - a.s.interview || b.s.used - a.s.used);
   const seen = base.interview + base.rejected;
   const missing = [rec.noResume ? `${rec.noResume} ${rec.noResume === 1 ? 'has' : 'have'} no résumé attached` : '', rec.noText ? `${rec.noText} ${rec.noText === 1 ? 'uses' : 'use'} a résumé with no text yet` : '', rec.outside ? `${rec.outside} ${rec.outside === 1 ? 'was' : 'were'} turned down for something a résumé does not change, like your region` : ''].filter(Boolean).join(', ');

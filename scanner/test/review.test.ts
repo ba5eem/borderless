@@ -132,7 +132,7 @@ before(async () => {
   syncFn = sync;
   mail = []; scans = [];
   const auth = createAuth(db, { ownerEmail: OWNER, mailer: async (m) => { mail.push(m); }, log: () => {} });
-  admin = createAdmin(db, { seed: () => seed, jobBoards: () => jobBoards, sync, discover, fetchPage, log: () => {}, scan: async (d, o) => { scans.push(o.only); return {}; } });
+  admin = createAdmin(db, { seed: () => seed, jobBoards: () => jobBoards, sync, discover, fetchPage, log: () => {}, scan: async (_d, o) => { scans.push(o.only); return {}; } });
   server = createServer(db, { webDir: '/nonexistent', auth, admin, authLimit: rateLimiter({ limit: 1000, windowMs: 60_000 }) });
   await new Promise<void>((res) => server.listen(0, '127.0.0.1', res));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;

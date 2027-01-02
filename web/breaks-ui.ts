@@ -4,6 +4,7 @@
 import { ACTIVITIES, BREAK_CATS, EVERY, MAX_OWN, progress } from './breaks.ts';
 import { h, mountDialog } from './dom.ts';
 import { localDay } from './tracker.ts';
+import { itemAt } from './sure.ts';
 import type { Activity, BreakCat, Habits } from './breaks.ts';
 import type { Day } from './types.ts';
 
@@ -55,7 +56,7 @@ export function createBreaksUI(ctx: BreaksContext) {
       clearInterval(timer);
       done = true;
       dialog.classList.remove('breathe', 'on');
-      const last = plan.at(-1)!, p = last.id ? progress(ctx.habits.data, null, ctx.searched(), localDay()) : null;
+      const last = plan.at(-1), p = last?.id ? progress(ctx.habits.data, null, ctx.searched(), localDay()) : null;
       const back = h('button', { class: 'sg on', type: 'button', onclick: () => dialog.close() }, 'Back to it');
       dialog.replaceChildren(h('div', { class: 'brk-in' }, h('h2', { id: 'brk-title' }, CHEERS[Math.floor(Math.random() * CHEERS.length)]),
         h('p', { role: 'status' }, 'Your break is over.', p && p.row > 1 ? ` Breaks on ${p.row} days of searching in a row.` : ''), h('div', { class: 'brk-row' }, back)));
@@ -64,12 +65,12 @@ export function createBreaksUI(ctx: BreaksContext) {
     const look = () => {
       const left = leftNow(), i = stepOf(left);
       // A minute counts once it is over and was on the screen from its start, or nearly.
-      if (at >= 0 && (i !== at || !left)) { const was = plan[at % plan.length]; if (was.id && whole) void ctx.habits.did(was.id, localDay()); }
+      if (at >= 0 && (i !== at || !left)) { const was = plan[at % plan.length]; if (was?.id && whole) void ctx.habits.did(was.id, localDay()); }
       if (!left) { end(); return; }
       if (i !== at) {
         whole = at >= 0 ? i === at + 1 : total - left - i * 60_000 < 5_000;
         at = i;
-        const a = plan[i % plan.length], then = plan.length > 1 && i + 1 < o.minutes ? plan[(i + 1) % plan.length] : null;
+        const a = itemAt(plan, i % plan.length), then = plan.length > 1 && i + 1 < o.minutes ? plan[(i + 1) % plan.length] : null;
         if (a.id) void ctx.habits.shown(a.id, ctx.at());
         dialog.className = `brk full on${a.breathe ? ' breathe' : ''}`; art.className = `brk-art k-${a.cat}`;
         icon.textContent = a.icon; title.textContent = a.title; text.textContent = a.text;

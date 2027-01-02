@@ -42,9 +42,9 @@ function cut(s: string, max: number): string {
 export function aboutWork(text: string | null | undefined, max = 360): { text: string; sure: boolean } | null {
   const lines = String(text ?? '').split('\n').map((l) => l.trim()).filter(Boolean);
   for (const re of [ROLE, DUTIES]) {
-    for (let i = 0; i < lines.length; i++) {
-      if (!re.test(lines[i])) continue;
-      const after = isHead(lines[i]) ? '' : lines[i].replace(/^[^:.!?]{0,70}:\s*/, ''), got: string[] = after ? [after] : [];
+    for (const [i, line] of lines.entries()) {
+      if (!re.test(line)) continue;
+      const after = isHead(line) ? '' : line.replace(/^[^:.!?]{0,70}:\s*/, ''), got: string[] = after ? [after] : [];
       for (const l of lines.slice(i + 1)) { if (got.length && isHead(l)) break; if (isHead(l) && !got.length) continue; got.push(l.replace(bullet, '')); if (got.join(' ').length >= max) break; }
       const t = got.map((l) => (/[.!?:…]$/.test(l) ? l : `${l}.`)).join(' ');
       if (t.length >= 30) return { text: cut(t, max), sure: true };
@@ -106,6 +106,6 @@ export function answer(topic: Exclude<Topic, 'apply'>, f: JobFactsHere): Said[] 
   }
   const wants = f.reasons.find((r) => r.key === 'wants' && r.mark === 'part');
   const more = [years ? `They ask for ${years} year${years === 1 ? '' : 's'} of experience.` : 'They don’t say how many years they want.', wants ? 'It is not one of the kinds of work you asked for.' : ''].filter(Boolean).join(' ');
-  out[0].k ? out.unshift({ t: more }) : out.push({ t: more });
+  if (out[0]?.k) out.unshift({ t: more }); else out.push({ t: more });
   return out;
 }

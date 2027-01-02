@@ -81,7 +81,7 @@ export function filtered({ hiring = true } = {}) {
     sizeUp: (a, b) => bySize(a, b, { smallest: true }),
     name: () => 0,
   } as Record<string, (a: Company, b: Company) => number>)[S.sort];
-  return L.sort((a, b) => by(a, b) || a.name.localeCompare(b.name));
+  return L.sort((a, b) => by?.(a, b) || a.name.localeCompare(b.name));
 }
 
 let checkedWorldwide = new Set<string>(); // employers with a role a check found open worldwide, read once per drawing

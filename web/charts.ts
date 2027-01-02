@@ -24,10 +24,10 @@ export function demandPanel(list: Company[]) {
       h('span', { class: 'r' }, h('span', { class: 'segs' }, ([['watch', 'Watchlist'], ['shown', 'All shown']] as const).map(([k, t]) =>
         h('button', { class: 'sg sm' + (S.dem === k ? ' on' : ''), 'aria-pressed': String(S.dem === k), title: k === 'watch' ? 'Only companies on your watchlist' : 'Every company the filters show', onclick: () => set({ dem: k }) }, t))), h('span', { class: 'tag real', title: REAL_TIP }, 'Real'))),
     h('div', { class: 'dem' }, P.months.map((ym, i) => {
-      const partial = ym < tm;
-      return h('div', { class: 'col' + (partial ? ' partial' : ''), title: `${monLabel(ym)}: ${totals[i]} roles posted` + P.depts.map((d, k) => (by[i][k] ? `\n${d.label}: ${by[i][k]}` : '')).join('') + (partial ? `\nOnly roles still open on ${P.trackingSince ? fmtDay(P.trackingSince) : 'the first scan'} are known for this month.` : '') },
-        h('span', { class: 'm t' }, totals[i] || ''),
-        h('div', { class: 'stack', style: { height: Math.round(totals[i] / max * 82) + '%' } }, P.depts.map((d, k) => h('span', { class: d.key, style: { height: totals[i] ? (by[i][k] / totals[i] * 100).toFixed(1) + '%' : '0' } }))));
+      const partial = ym < tm, total = totals[i] ?? 0, here = by[i] ?? [];
+      return h('div', { class: 'col' + (partial ? ' partial' : ''), title: `${monLabel(ym)}: ${total} roles posted` + P.depts.map((d, k) => (here[k] ? `\n${d.label}: ${here[k]}` : '')).join('') + (partial ? `\nOnly roles still open on ${P.trackingSince ? fmtDay(P.trackingSince) : 'the first scan'} are known for this month.` : '') },
+        h('span', { class: 'm t' }, total || ''),
+        h('div', { class: 'stack', style: { height: Math.round(total / max * 82) + '%' } }, P.depts.map((d, k) => h('span', { class: d.key, style: { height: total ? ((here[k] ?? 0) / total * 100).toFixed(1) + '%' : '0' } }))));
     })),
     h('div', { class: 'm mut axis' }, P.months.map((ym) => h('span', null, monLetter(ym)))),
     h('div', { class: 'legend' }, P.depts.map((d) => h('span', { title: `${d.label}: sorted by job title, then the board’s department` }, h('span', { class: 'sw ' + d.key }), d.label)),
@@ -62,14 +62,14 @@ export function daysPanel(list: Company[]) {
   return h('section', { 'aria-label': 'Daily changes', 'data-sec': 'days' },
     h('div', { class: 'ph' }, h('h2', { class: 'h' }, 'Daily changes · 14 days'), h('span', { class: 'tag real', title: REAL_TIP }, 'Real')),
     h('div', { class: 'days' }, P.days.map((d, i) => {
-      const before = P.trackingSince && d < P.trackingSince, base = d === P.trackingSince;
-      const tip = before ? `${fmtDay(d)}: before tracking began` : base ? `${fmtDay(d)}: first scan, ${D[i][1]} closed (roles open on the first scan are not counted as new)` : `${fmtDay(d)}: ${D[i][0]} new, ${D[i][1]} closed`;
+      const before = P.trackingSince && d < P.trackingSince, base = d === P.trackingSince, [opened, closed] = D[i] ?? [0, 0];
+      const tip = before ? `${fmtDay(d)}: before tracking began` : base ? `${fmtDay(d)}: first scan, ${closed} closed (roles open on the first scan are not counted as new)` : `${fmtDay(d)}: ${opened} new, ${closed} closed`;
       return h('div', { class: 'd' + (before ? ' before' : '') + (base ? ' base' : ''), title: tip },
-        h('div', { class: 'up' }, h('span', { class: 'm' }, D[i][0] || ''), h('span', { class: 'b', style: { height: Math.round(D[i][0] / max * 82) + '%' } })),
+        h('div', { class: 'up' }, h('span', { class: 'm' }, opened || ''), h('span', { class: 'b', style: { height: Math.round(opened / max * 82) + '%' } })),
         h('div', { class: 'zero' }),
-        h('div', { class: 'dn' }, h('span', { class: 'b', style: { height: Math.round(D[i][1] / max * 70) + '%' } }), h('span', { class: 'm' }, D[i][1] || '')));
+        h('div', { class: 'dn' }, h('span', { class: 'b', style: { height: Math.round(closed / max * 70) + '%' } }), h('span', { class: 'm' }, closed || '')));
     })),
     h('div', { class: 'm mut ends' }, h('span', null, fmtDay(P.days[0])), h('span', null, 'today')),
     h('div', { class: 'note' }, h('span', { style: { color: 'var(--green2)' } }, `▲ new roles ${nw}`), ' · ', h('span', { style: { color: 'var(--red2)' } }, `▼ closed ${rm}`), ' ',
-      h('span', { class: 'mut' }, P.trackingSince && P.trackingSince > P.days[0] ? `· tracking began ${fmtDay(P.trackingSince)}` : 'across companies shown')));
+      h('span', { class: 'mut' }, P.trackingSince && P.trackingSince > (P.days[0] ?? '') ? `· tracking began ${fmtDay(P.trackingSince)}` : 'across companies shown')));
 }

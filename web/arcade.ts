@@ -6,6 +6,7 @@
 import { createArticles } from './articles.ts';
 import type { ArticlesContext } from './articles.ts';
 import { h } from './dom.ts';
+import { itemAt } from './sure.ts';
 
 type Ctx = CanvasRenderingContext2D;
 export interface Point { x: number; y: number }
@@ -50,10 +51,10 @@ const BEST_KEY = 'borderless-arcade-best';
 const W = 360, H = 540;
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
-const pick = <T>(xs: readonly T[]): T => xs[Math.floor(Math.random() * xs.length)];
+const pick = <T>(xs: readonly T[]): T => itemAt(xs, Math.floor(Math.random() * xs.length));
 
 /** Best scores, by game id, from this browser. */
-export function loadBest(): BestScores { try { return JSON.parse(localStorage.getItem(BEST_KEY)!) ?? {}; } catch { return {}; } }
+export function loadBest(): BestScores { try { return JSON.parse(localStorage.getItem(BEST_KEY) ?? 'null') ?? {}; } catch { return {}; } }
 /** Keeps a score if it beats the best; says whether it did. */
 export function saveBest(id: string, score: number, best = loadBest()) {
   if (!(score > (best[id] ?? 0))) return false;
@@ -273,8 +274,9 @@ function natureGrow(C: Colours): Vine {
 
 function zenStack(C: Colours): Stack {
   const BH = 26, BASE = H - 60;
-  const s = { score: 0, over: false, blocks: [{ x: W / 2 - 80, w: 160 }], cur: null!, dir: 1, speed: 150, cam: 0, perfect: 0, falling: [] } as Setup<Stack> as Stack;
-  const next = () => { const top = s.blocks.at(-1)!; s.cur = { x: s.dir > 0 ? 0 : W - top.w, w: top.w }; };
+  const s = { score: 0, over: false, blocks: [{ x: W / 2 - 80, w: 160 }], cur: { x: 0, w: 160 }, dir: 1, speed: 150, cam: 0, perfect: 0, falling: [] } as Setup<Stack> as Stack;
+  const last = () => itemAt(s.blocks, s.blocks.length - 1);
+  const next = () => { const top = last(); s.cur = { x: s.dir > 0 ? 0 : W - top.w, w: top.w }; };
   next();
   const yOf = (i: number) => BASE - i * BH;
   s.step = (dt, inp) => {
@@ -282,7 +284,7 @@ function zenStack(C: Colours): Stack {
     if (s.cur.x > W - s.cur.w && s.dir > 0) s.dir = -1;
     if (s.cur.x < 0 && s.dir < 0) s.dir = 1;
     if (inp.tap) {
-      const top = s.blocks.at(-1)!, a = Math.max(top.x, s.cur.x), b = Math.min(top.x + top.w, s.cur.x + s.cur.w);
+      const top = last(), a = Math.max(top.x, s.cur.x), b = Math.min(top.x + top.w, s.cur.x + s.cur.w);
       if (b - a <= 0) { s.falling.push({ ...s.cur, y: yOf(s.blocks.length), vy: 0 }); s.over = true; return; }
       if (Math.abs(s.cur.x - top.x) < 4) { s.cur.x = top.x; s.perfect = 0.6; s.blocks.push({ x: top.x, w: top.w }); }
       else {
@@ -390,7 +392,7 @@ export function createArcade(ctx: ArticlesContext) {
   function renderShelf() {
     const best = loadBest();
     shelf.replaceChildren(
-      h('button', { class: 'arc-card', type: 'button', onclick: () => { shelf.hidden = true; read.hidden = false; read.querySelector('button')!.focus(); articles.show(); } },
+      h('button', { class: 'arc-card', type: 'button', onclick: () => { shelf.hidden = true; read.hidden = false; read.querySelector('button')?.focus(); articles.show(); } },
         h('span', { class: 'arc-ic', 'aria-hidden': 'true' }, '📰'), h('strong', null, 'Read articles'), h('span', { class: 'mut' }, 'The newest posts by the employers here, and how many roles each has open.')),
       ...GAMES.map((gm) => h('button', { class: 'arc-card', type: 'button', onclick: () => start(gm) },
         h('span', { class: 'arc-ic', 'aria-hidden': 'true' }, gm.icon), h('strong', null, gm.name), h('span', { class: 'mut' }, gm.blurb),
@@ -409,7 +411,7 @@ export function createArcade(ctx: ArticlesContext) {
       h('span', { class: 'grow' }),
       h('span', { class: 'm mut' }, cur ? `Best ${loadBest()[cur.id] ?? 0}` : ''),
       h('button', { class: 'sg sm', type: 'button', onclick: () => togglePause() }, paused ? '▶ Resume' : '❚❚ Pause'),
-      h('button', { class: 'sg sm', type: 'button', onclick: () => start(cur!) }, '↻ Restart'));
+      h('button', { class: 'sg sm', type: 'button', onclick: () => again() }, '↻ Restart'));
   }
 
   function showShelf() { play.hidden = true; read.hidden = true; shelf.hidden = false; renderShelf(); }
@@ -422,6 +424,7 @@ export function createArcade(ctx: ArticlesContext) {
     renderBar(); canvas.focus({ preventScroll: true });
     cancelAnimationFrame(raf); last = performance.now(); raf = requestAnimationFrame(frame);
   }
+  const again = () => { if (cur) start(cur); };
   function stop() { cancelAnimationFrame(raf); raf = 0; game = null; }
   function togglePause() { if (!game || ended) return; paused = !paused; renderBar(); if (!paused) { last = performance.now(); raf = requestAnimationFrame(frame); } else draw(); }
 
@@ -432,7 +435,7 @@ export function createArcade(ctx: ArticlesContext) {
       Object.assign(inp, { left: keys.has('left'), right: keys.has('right'), up: keys.has('up'), down: keys.has('down'), action: keys.has('action') });
       game.step(dt, inp);
       inp.tap = false; inp.tapAt = null;
-      if (game.over) { ended = true; newBest = saveBest(cur!.id, game.score); renderBar(); }
+      if (game.over) { ended = true; newBest = !!cur && saveBest(cur.id, game.score); renderBar(); }
     }
     draw();
     if (!paused) raf = requestAnimationFrame(frame);
@@ -440,12 +443,12 @@ export function createArcade(ctx: ArticlesContext) {
   function draw() {
     if (!g || !game) return;
     game.draw(g);
-    if (paused || ended) {
-      g.fillStyle = C!.bg; g.globalAlpha = 0.82; g.fillRect(0, H / 2 - 70, W, 140); g.globalAlpha = 1;
-      g.fillStyle = C!.fg; g.textAlign = 'center';
+    if (C && (paused || ended)) {
+      g.fillStyle = C.bg; g.globalAlpha = 0.82; g.fillRect(0, H / 2 - 70, W, 140); g.globalAlpha = 1;
+      g.fillStyle = C.fg; g.textAlign = 'center';
       g.font = '600 22px system-ui, sans-serif'; g.fillText(paused ? 'Paused' : newBest ? 'New best!' : 'Nice break', W / 2, H / 2 - 22);
       g.font = '500 15px system-ui, sans-serif';
-      g.fillText(paused ? 'P or tap to resume' : `Score ${game.score} · best ${loadBest()[cur!.id] ?? game.score}`, W / 2, H / 2 + 6);
+      g.fillText(paused ? 'P or tap to resume' : `Score ${game.score} · best ${(cur && loadBest()[cur.id]) ?? game.score}`, W / 2, H / 2 + 6);
       if (ended) g.fillText('Space or tap to play again', W / 2, H / 2 + 32);
       g.textAlign = 'left';
     }
@@ -459,7 +462,7 @@ export function createArcade(ctx: ArticlesContext) {
     const k = KEYMAP[e.code];
     if (!k) return;
     e.preventDefault();
-    if (ended && k === 'action' && !e.repeat) { start(cur!); return; }
+    if (ended && k === 'action' && !e.repeat) { again(); return; }
     if (paused) return;
     if (!keys.has(k) && (k === 'action' || k === 'up')) inp.tap = true;
     keys.add(k);
@@ -468,7 +471,7 @@ export function createArcade(ctx: ArticlesContext) {
   const at = (e: PointerEvent): Point => { const r = canvas.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width * W, y: (e.clientY - r.top) / r.height * H }; };
   canvas.addEventListener('pointerdown', (e) => {
     e.preventDefault(); canvas.setPointerCapture?.(e.pointerId); canvas.focus({ preventScroll: true });
-    if (ended) { start(cur!); return; }
+    if (ended) { again(); return; }
     if (paused) { togglePause(); return; }
     const p = at(e); Object.assign(inp, { pdown: true, px: p.x, py: p.y, tap: true, tapAt: p });
   });
@@ -479,5 +482,5 @@ export function createArcade(ctx: ArticlesContext) {
   dialog.addEventListener('close', () => { stop(); keys.clear(); up(); });
 
   function open() { showShelf(); if (!dialog.open) dialog.showModal(); }
-  return { dialog, open, start: (id?: string) => { open(); start(GAMES.find((x) => x.id === id) ?? GAMES[0]); }, get game() { return game; } };
+  return { dialog, open, start: (id?: string) => { open(); start(GAMES.find((x) => x.id === id) ?? itemAt(GAMES, 0)); }, get game() { return game; } };
 }

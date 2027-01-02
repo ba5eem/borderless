@@ -2,6 +2,7 @@
 // visit loads it; Chat itself (ui.ts) loads when it is first opened.
 
 import { modes } from '../modes.ts';
+import { sure } from '../sure.ts';
 import type { Chat } from './ui.ts';
 
 const MODE_KEY = 'borderless.mode';
@@ -29,7 +30,7 @@ export interface HostContext {
 export function createChatHost(ctx: HostContext) {
   let chat: Chat | null = null, ready: Promise<Chat> | null = null, on = false, hash = '', state: unknown = null, out: (() => void) | null = null;
   const html = document.documentElement;
-  const get = () => (ready ??= Promise.all([ctx.load(), loadStyle()]).then(([c]) => { document.getElementById('app')!.append(c.el); return chat = c; }).catch((err) => { ready = null; throw err; }));
+  const get = () => (ready ??= Promise.all([ctx.load(), loadStyle()]).then(([c]) => { sure(document.getElementById('app'), 'the page').append(c.el); return chat = c; }).catch((err) => { ready = null; throw err; }));
   /** push: Back leads to where you were. */
   async function enter({ push = true } = {}) {
     if (on) return;

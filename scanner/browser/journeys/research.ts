@@ -29,7 +29,7 @@ journey('Research is in plain sight for the owner, with HiringCafe, and says so 
 
 const found = (title: string, n: number, extra: object = {}) => ({ title, company: 'Umbrella', company_website: '', url: `https://jobs.example/r/${n}`, requisition_id: '', location: 'Remote', posted: '2026-12-15', workplace: 'remote', worldwide: true, countries: [], employment: 'full_time', paid: true, expired: false, description: 'Work from anywhere.', ...extra });
 journey('a visitor looks around Research without a key, then runs it with one: jobs per provider, nothing sent to Borderless (#281, #282)', async () => {
-  const { page, context, problems } = await app({ kv: RETURNING });
+  const { page, problems } = await app({ kv: RETURNING });
   await page.locator('button.area', { hasText: 'Opportunities' }).click();
   await page.locator('.research-open').click();
   const r = page.getByRole('dialog', { name: 'More job boards' });

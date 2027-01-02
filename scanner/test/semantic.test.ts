@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { split, near } from '../../web/semantic/embed.ts';
-import { fuse, piecesOf, termsOf, wordScore, rank, personVector } from '../../web/semantic/hybrid.ts';
+import { fuse, piecesOf, termsOf, wordScore, personVector } from '../../web/semantic/hybrid.ts';
 import { answer, remembered, rolesOf } from '../../web/semantic/worker.ts';
 import { TOP, createCloseness } from '../../web/semantic/closeness.ts';
 import { plan } from '../../web/run.ts';

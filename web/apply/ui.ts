@@ -111,7 +111,9 @@ export function createQuickApply(ctx: QuickApplyContext) {
     if (!s.approved) {
       if (nextStep(p, s).do !== 'send') return draw();
       await approve(p, s, 'The extension fills the form.');
-      p = D().prepared[key]; s = stateOf(p);
+      p = D().prepared[key];
+      if (!p) return;
+      s = stateOf(p);
     } else tracker.open(p.job as Job, 'apply');
     const files: Record<string, PacketFile | null> = {};
     for (const id of [p.resume, p.cover]) if (id) files[id] = await docs.fileOf(id).catch(() => null);
@@ -122,8 +124,8 @@ export function createQuickApply(ctx: QuickApplyContext) {
 
   // ---------- what happens once the form opens (#506) ----------
   const GET_IT = 'https://github.com/ba5eem/borderless/blob/main/docs/QUICK-APPLY.md#installing-it', onPhone = () => matchMedia('(pointer: coarse)').matches;
-  const systemOf = (p: Prepared) => (p.system && Object.hasOwn(SYSTEMS, p.system) ? SYSTEMS[p.system].name : 'this employer');
-  const FORMS = FILLS.map((k) => SYSTEMS[k].name).join(' and ');
+  const systemOf = (p: Prepared) => ((p.system && Object.hasOwn(SYSTEMS, p.system) && SYSTEMS[p.system]?.name) || 'this employer');
+  const FORMS = FILLS.map((k) => SYSTEMS[k]?.name ?? k).join(' and ');
   /** Why the form opens empty, in words; null where the extension fills it. */
   function byHand(p: Prepared): Kid {
     if (!cannotFill(p, true)) return filler || onPhone() ? null : ['The Borderless browser extension can fill this form for you, and it is not in this browser. ', h('a', { href: GET_IT, target: '_blank', rel: 'noopener noreferrer' }, 'How to get it ↗')];
@@ -281,7 +283,7 @@ export function createQuickApply(ctx: QuickApplyContext) {
         list.length > 1 ? h('button', { class: 'lk sm', type: 'button', onclick: () => { U.picked = n === list.length ? new Set() : new Set(list.map((r) => r.key)); draw(); } }, n === list.length ? 'Choose none' : 'Choose all') : null),
       h('ul', { class: 'qa-roles' }, list.map((r) => h('li', null, h('label', null,
         h('input', { type: 'checkbox', checked: picked.has(r.key), 'data-k': `qa-p-${r.key}`, onchange: (e: Event & { target: HTMLInputElement }) => { if (e.target.checked) picked.add(r.key); else picked.delete(r.key); draw(); } }),
-        ' ', r.title ?? 'A role', r.companyName || r.company ? h('span', { class: 'mut' }, ` · ${r.companyName ?? ctx.companyName(r.company!)}`) : null),
+        ' ', r.title ?? 'A role', r.companyName || r.company ? h('span', { class: 'mut' }, ` · ${r.companyName ?? (r.company ? ctx.companyName(r.company) : '')}`) : null),
         ' ', h('button', { class: 'lk sm', type: 'button', 'aria-label': `Remove ${r.title ?? 'this role'} from Quick apply`, title: 'Takes it out of this list. It stays in Saved.', onclick: () => remove(r.key, r.title ?? 'The role') }, 'Remove')))));
   }
 
@@ -320,15 +322,15 @@ export function createQuickApply(ctx: QuickApplyContext) {
     return h('li', { class: `qa-field f-${x.from}${blocks(x) ? ' open' : ''}` },
       h('label', { class: 'qa-label', for: id }, f.label, f.required ? h('span', { class: 'qa-req', title: 'The form requires it' }, ' *') : null, f.help ? h('span', { class: 'mut hint' }, f.help) : null),
       h('div', { class: 'qa-value' }, control,
-        x.from === 'inferred' && !locked ? h('button', { class: 'sg sm on', type: 'button', onclick: () => set(x.value!) }, `Confirm: ${shown(x.value)}`) : null,
+        x.from === 'inferred' && !locked ? h('button', { class: 'sg sm on', type: 'button', onclick: () => { if (x.value !== null) set(x.value); } }, `Confirm: ${shown(x.value)}`) : null,
         x.held !== undefined && !locked ? h('button', { class: 'lk sm', type: 'button', title: shown(x.held), 'aria-label': `Put it back: ${f.label}`, onclick: putBack }, 'Put it back') : null,
         x.value !== null && f.type !== 'file' && (x.from === 'verified' || x.from === 'found' || x.from === 'generated') ? copy(shown(x.value), f.label) : null),
       h('div', { class: 'qa-src' }, h('span', { class: `qa-badge b-${free ? 'free' : x.from}`, title: tip }, badge), x.from === 'yours' || (f.type === 'file' && !x.value) ? null : h('span', { class: 'mut' }, free && x.why === 'Needs your answer' ? ' Not required. Answer it if you wish.' : ` ${x.why}`),
-        keeps && given?.value.length && !locked ? h('label', { class: 'qa-keep' }, h('input', { type: 'checkbox', checked: !given.once, 'data-k': `${id}-keep`, onchange: (e: Event & { target: HTMLInputElement }) => change(p.key, `${e.target.checked ? 'To keep' : 'Not to keep'}: ${f.label}`, (q) => ({ ...q, answers: { ...q.answers, [f.name]: { ...q.answers[f.name], once: !e.target.checked } } })) }), ' Keep for the same question') : null));
+        keeps && given?.value.length && !locked ? h('label', { class: 'qa-keep' }, h('input', { type: 'checkbox', checked: !given.once, 'data-k': `${id}-keep`, onchange: (e: Event & { target: HTMLInputElement }) => change(p.key, `${e.target.checked ? 'To keep' : 'Not to keep'}: ${f.label}`, (q) => { const was = q.answers[f.name]; return was ? { ...q, answers: { ...q.answers, [f.name]: { ...was, once: !e.target.checked } } } : q; }) }), ' Keep for the same question') : null));
   }
 
   /** Your details and files, ready to copy, for a form that is not read here. */
-  function packet(p: Prepared) {
+  function packet() {
     const { details: d, found } = known(), full = [d.firstName, d.lastName].filter(Boolean).join(' '), place = [d.city, d.country].filter(Boolean).join(', ');
     const rows: [string, string | undefined, ...(keyof Details)[]][] = [['Name', full, 'firstName', 'lastName'], ['Email', d.email, 'email'], ['Phone', d.phone, 'phone'], ['Location', place, 'city', 'country'], ['LinkedIn', d.linkedin, 'linkedin'], ['GitHub', d.github, 'github'], ['Website', d.website, 'website'], ['Current employer', d.company, 'company'], ['Salary you expect', d.salary, 'salary'], ['Notice period or start', d.notice, 'notice']];
     const wrong = wrongLinks(d), have = rows.flatMap(([l, v, ...keys]) => (v && !wrong.some((k) => keys.includes(k)) ? [{ l, v, from: keys.some((k) => found[k]) ? 'found' as const : 'verified' as const }] : []));
@@ -431,7 +433,7 @@ export function createQuickApply(ctx: QuickApplyContext) {
     /** The link to the form. The first time, the steps come before it. */
     const openIt = (cls: string, text: string) => h('a', { class: cls, href: url, target: '_blank', rel: 'noopener noreferrer', onclick: (e: MouseEvent) => { if (quiet('hand')) { approve(p, s); return; } e.preventDefault(); showSteps(p, 'hand', () => approve(p, s), url); } }, text);
     if (s.approved) {
-      const filled = [...p.log].reverse().find((l) => l.what.startsWith(FILLED) && l.at >= p.approved!.at);
+      const since = p.approved?.at, filled = since ? [...p.log].reverse().find((l) => l.what.startsWith(FILLED) && l.at >= since) : undefined;
       const note = h('input', { class: 'inp', 'data-k': `qa-c-${key}`, maxlength: 200, placeholder: 'Confirmation number (optional)', 'aria-label': `Confirmation for ${nameOf(p)}`, value: U.sent[key] ?? '', oninput: (e: Event & { target: HTMLInputElement }) => { U.sent[key] = e.target.value; } });
       return box(warn, filled ? h('p', null, h('strong', null, `${filled.what}. `), 'Read the form in its tab, do what is left, and press its own Submit button. Then come back:')
         : h('p', null, h('strong', null, 'The form is open in another tab. '), 'Put in what is above (Copy is beside each answer), attach your files, and press its own Submit button. Then come back:'),
@@ -468,20 +470,20 @@ export function createQuickApply(ctx: QuickApplyContext) {
     const done = (i: 1 | 2 | 3) => (i === 1 ? !s.checks.some((c) => c.state === 'todo' && (c.key === 'resume' || c.key === 'cover')) : i === 2 ? !s.checks.some((c) => c.state === 'todo' && !['resume', 'cover', 'applied'].includes(c.key)) : !!p.submitted);
     return [
       h('ol', { class: 'qa-steps', 'aria-label': 'Steps' }, STEPS.map(([i]) => h('li', { class: done(i) ? 'done' : i === n.step ? 'now' : '', ...(i === n.step && !p.submitted ? { 'aria-current': 'step' } : {}) }, h('b', { 'aria-hidden': 'true' }, done(i) ? '✓' : String(i)), ' ', names[i - 1], done(i) ? h('span', { class: 'vh' }, ', done') : null))),
-      h('section', { class: 'qa-step', 'aria-label': STEPS[0][1] }, h('h3', { class: 'h' }, `1 · ${STEPS[0][1]}`), checksOf(s, ['resume', 'cover']), resumeStep(p, locked)),
+      h('section', { class: 'qa-step', 'aria-label': names[0] }, h('h3', { class: 'h' }, `1 · ${names[0]}`), checksOf(s, ['resume', 'cover']), resumeStep(p, locked)),
       h('section', { class: 'qa-step', 'aria-label': names[1] }, h('h3', { class: 'h' }, `2 · ${names[1]}`), checksOf(s, ['details', 'questions', 'work', 'form']),
         locked ? null : U.details === p.key ? detailsPanel() : h('button', { class: 'lk sm', type: 'button', onclick: () => { U.details = p.key; U.draft = null; draw(); } }, 'See or change your details'),
         p.form ? [h('ul', { class: 'qa-fields' }, main.filter((x) => x.kind !== 'resume' && x.kind !== 'cover').map((x) => fieldRow(p, x, locked))),
           theirs.length ? h('details', { class: 'qa-theirs', open: theirsOpen, ontoggle: (e: Event & { currentTarget: HTMLDetailsElement }) => { theirsOpen = e.currentTarget.open; } }, h('summary', null, `Left for you on the employer’s page · ${theirs.length}`), h('ul', { class: 'qa-fields' }, theirs.map((x) => fieldRow(p, x, locked)))) : null,
           h('p', { class: 'mut hint' }, `Read from ${system?.name ?? p.form.platform} ${agoText(p.form.readAt)}. `, system ? `${system.sends} ` : '', system?.sources[0] ? ext(system.sources[0].url, 'Source ↗') : null)]
-          : packet(p)),
+          : packet()),
       tail(p), bar(p, s, n)];
   }
   let theirsOpen = false;
   function drawDialog() {
     const job = U.walk;
     if (!job) return dialog.replaceChildren();
-    const p = Object.hasOwn(D().prepared, job.key!) ? D().prepared[job.key!] : null, co = job.companyName ?? (job.company ? ctx.companyName(job.company) : '');
+    const p = job.key && Object.hasOwn(D().prepared, job.key) ? D().prepared[job.key] : null, co = job.companyName ?? (job.company ? ctx.companyName(job.company) : '');
     dialog.replaceChildren(h('div', { class: 'shead' }, h('h2', { class: 'h' }, '⚡ Quick apply'), h('button', { class: 'jb', type: 'button', onclick: () => dialog.close() }, 'Close')),
       h('p', { class: 'qa-for' }, h('strong', null, job.title ?? 'A role'), co ? h('span', { class: 'mut' }, ` · ${co}`) : null),
       ...([U.failed ? h('p', { class: 'err' }, 'Your browser did not let Borderless read what it keeps here. Reload the page and try again.')

@@ -1,13 +1,6 @@
 {
+  // No "dom": what the server uses of web/ must also run without a browser.
   "extends": "./tsconfig.base.json",
-  "compilerOptions": {
-    "lib": ["esnext"],
-    "types": ["node"],
-    "noUnusedLocals": true,
-    "noUnusedParameters": true,
-    "noImplicitReturns": true,
-    "noUncheckedIndexedAccess": true
-  },
-  "include": ["scanner/src"],
-  "references": [{ "path": "./tsconfig.shared.json" }]
+  "compilerOptions": { "lib": ["esnext"], "types": ["node"] },
+  "include": ["scanner/src"]
 }

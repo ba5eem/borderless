@@ -87,8 +87,8 @@ export async function importAll(data: unknown, { restoreKey = null, mode = 'merg
     for (const s of STORES) {
       const os = tx.objectStore(s);
       if (mode === 'replace') { os.clear(); if (s === 'kv') for (const k of NOT_IN_BACKUP) if (current.kv[k] !== undefined && k !== 'dbGeneration') os.put(current.kv[k], k); }
-      const entries = Object.entries(s === 'kv' ? kv : incoming[s]);
-      if (mode === 'merge' && s !== 'kv' && prefer === 'local') for (let i = entries.length - 1; i >= 0; i--) if (entries[i][0] in current[s]) entries.splice(i, 1);
+      const own = mode === 'merge' && s !== 'kv' && prefer === 'local' ? current[s] : null;
+      const entries = Object.entries(s === 'kv' ? kv : incoming[s]).filter(([k]) => !own || !(k in own));
       for (const [k, v] of entries) os.put(v, k);
       n += entries.length;
     }

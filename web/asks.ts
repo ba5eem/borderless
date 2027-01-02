@@ -83,7 +83,7 @@ const PROCESS_HEAD = /(?:^|\n)[^\n]{0,40}\b(?:interview|hiring|recruitment|selec
 const STEP = /\b(?:calls?|interviews?|screen(?:ing)?|assessment|assignment|conversations?|chats?|round|meet(?:ing)?|test|task|presentation|exercise|challenge)\b/i;
 function stagesOf(t: string): PostingAsks['stages'] {
   const said = first(t, STAGES);
-  if (said) { const w = said[0].slice(1).find(Boolean)!.toLowerCase(); return { n: NUM[w] ?? Number(w), quote: said[1] }; }
+  if (said) { const w = said[0].slice(1).find(Boolean)?.toLowerCase(); if (w) return { n: NUM[w] ?? Number(w), quote: said[1] }; }
   let tries = 0;
   for (const m of t.matchAll(PROCESS_HEAD)) {
     if (++tries > 10) return null;
@@ -135,7 +135,7 @@ export function asksOf(text: string | null | undefined): PostingAsks | null {
 const LEVEL = { n: 'none', b: 'bachelor', m: 'master', p: 'phd' } as const, NEED = { r: 'required', e: 'equivalent', p: 'preferred' } as const;
 const COVER = { a: 'asked', o: 'optional', n: 'no' } as const, KIND = { h: 'takehome', t: 'test' } as const;
 const EXTRA = { v: 'video', q: 'questions', p: 'portfolio' } as const, READER = { p: 'person', a: 'ai', e: 'email' } as const;
-const letter = (map: Record<string, string>, v: string) => Object.keys(map).find((k) => map[k] === v)!;
+const letter = (map: Record<string, string>, v: string) => Object.keys(map).find((k) => map[k] === v) ?? '';
 const word = <T extends Record<string, string>>(map: T, k: string | undefined): T[keyof T] | null => (k !== undefined && Object.hasOwn(map, k) ? map[k as keyof T] : null);
 
 export function packAsks(f: { years?: number | null; asks?: PostingAsks | null } | null | undefined, { baseline = false, skills = [] as number[] } = {}): string {
@@ -158,6 +158,6 @@ export function unpackAsks(s: string | null | undefined, skillKeys: readonly str
   return {
     years: n('y'), degree: level && need ? { level, need } : null, cover: word(COVER, at.get('c')), test: word(KIND, at.get('t')), stages: n('s'),
     extra: [...at.get('x') ?? ''].map((c) => word(EXTRA, c)).filter((x) => x !== null), reader: word(READER, at.get('r')), baseline: at.has('b'), ...(at.has('n') && { unread: true }),
-    skills: (at.get('k')?.match(/../g) ?? []).map((c) => skillKeys[parseInt(c, 36)]).filter(Boolean),
+    skills: (at.get('k')?.match(/../g) ?? []).flatMap((c) => skillKeys[parseInt(c, 36)] || []),
   };
 }

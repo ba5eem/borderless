@@ -106,7 +106,7 @@ const statusOf = (m: StatApplication['m']): Status => (m.offer ? 'offer' : m.wit
 export function rowsOf({ T, postings }: Pick<InsightInput, 'T' | 'postings'>): AppRow[] {
   const jobs = T.jobs ?? {};
   return applications(T).map((a): AppRow => {
-    const { r, m } = a, group = a.keys.map((k) => jobs[k]).filter(Boolean), pick = <X,>(f: (x: typeof r) => X | null | undefined | '') => group.map(f).find(Boolean) as X | undefined;
+    const { r, m } = a, group = a.keys.flatMap((k) => jobs[k] ?? []), pick = <X,>(f: (x: typeof r) => X | null | undefined | '') => group.map(f).find(Boolean) as X | undefined;
     const ev = group.flatMap((x) => eventsOf(x)), appliedOn = dayOf(r.appliedAt), no = ev.filter((e) => e.type === 'rejected').map((e) => dayOf(e.at)).filter(Boolean).sort().at(-1) ?? null;
     const text = a.keys.map((k) => postings.get(k)).find(Boolean) ?? '', title = r.title ?? '', location = pick<string>((x) => x.location) ?? '', workplace = pick<string>((x) => x.workplace) ?? '';
     const why = m.rejected ? group.map((x) => rejectWhy(eventsOf(x))).find(Boolean) ?? null : null;
@@ -153,12 +153,12 @@ export type TimingKey = 'early' | 'days' | 'weeks' | 'interview' | 'undated';
 export const TIMING: Record<TimingKey, string> = { early: `Within ${EARLY_DAYS} days`, days: `${EARLY_DAYS + 1} to ${WEEKS_DAYS} days`, weeks: `After more than ${WEEKS_DAYS} days`, interview: 'After an interview', undated: 'Day not known' };
 export interface Timing { total: number; by: Record<TimingKey, number>; /** The middle wait in days of the dated ones with no interview; null under three. */ median: number | null; dated: number }
 const timingKey = (r: AppRow): TimingKey => (r.reached.interview ? 'interview' : r.daysToNo === null ? 'undated' : r.daysToNo <= EARLY_DAYS ? 'early' : r.daysToNo <= WEEKS_DAYS ? 'days' : 'weeks');
-const median = (xs: number[]) => { const a = [...xs].sort((x, y) => x - y); return a.length ? a[Math.floor((a.length - 1) / 2)] : null; };
+const median = (xs: number[]) => { const a = [...xs].sort((x, y) => x - y); return a[Math.floor((a.length - 1) / 2)] ?? null; };
 /** Every rejection by how long it took. One after an interview is its own group: that stage is known. Pure. */
 export function timingOf(rows: AppRow[]): Timing {
   const no = rows.filter((r) => r.reached.rejected), by: Timing['by'] = { early: 0, days: 0, weeks: 0, interview: 0, undated: 0 };
   for (const r of no) by[timingKey(r)]++;
-  const waits = no.filter((r) => !r.reached.interview && r.daysToNo !== null).map((r) => r.daysToNo!);
+  const waits = no.flatMap((r) => (r.reached.interview ? [] : r.daysToNo ?? []));
   return { total: no.length, by, median: waits.length >= 3 ? median(waits) : null, dated: waits.length };
 }
 
@@ -174,18 +174,18 @@ export function groupsOf(rows: AppRow[], cut: Cut, docName: (id: string) => stri
   const of = (r: AppRow): [string, string] => {
     if (cut === 'kind') return r.kind ? [r.kind, kindLabel(r.kind)] : ['', 'Other jobs'];
     if (cut === 'seniority') return r.seniority ? [r.seniority, SENIORITY_LABEL[r.seniority]] : ['', 'Title does not say'];
-    if (cut === 'workplace') return WORKPLACE[r.workplace] ? [r.workplace, WORKPLACE[r.workplace]] : ['', NOT_KNOWN];
+    if (cut === 'workplace') { const at = WORKPLACE[r.workplace]; return at ? [r.workplace, at] : ['', NOT_KNOWN]; }
     if (cut === 'resume') return r.resume ? [r.resume, docName(r.resume) ?? 'A résumé that is gone'] : ['', 'Not linked'];
     if (cut === 'via') return r.via ? [r.via.toLowerCase(), r.via] : ['', NOT_KNOWN];
     return [r.origin, ORIGIN[r.origin]];
   };
   const by = new Map<string, { label: string; rows: AppRow[] }>();
-  for (const r of rows) { const [k, label] = of(r); (by.get(k) ?? by.set(k, { label, rows: [] }).get(k)!).rows.push(r); }
+  for (const r of rows) { const [k, label] = of(r); const g = by.get(k); if (g) g.rows.push(r); else by.set(k, { label, rows: [r] }); }
   return [...by].map(([key, g]): Group => {
     const t = tally(g.rows), rest = tally(rows.filter((r) => !g.rows.includes(r)));
     return { key, label: g.label, n: g.rows.length, answered: t.answered, interviews: t.interviews, rejected: g.rows.filter((r) => r.reached.rejected).length, waiting: g.rows.filter((r) => r.status === 'waiting').length,
       beside: key && t.answered >= ENOUGH && rest.answered >= ENOUGH ? beside(t, rest) : '' };
-  }).sort((a, b) => (!a.key as unknown as number) - (!b.key as unknown as number) || b.n - a.n || a.label.localeCompare(b.label));
+  }).sort((a, b) => Number(!a.key) - Number(!b.key) || b.n - a.n || a.label.localeCompare(b.label));
 }
 
 // ---------- what the postings ask for, beside what you have ----------
@@ -202,7 +202,8 @@ export function gapsOf(rows: AppRow[], docs: Doc[], career: Career): Gaps {
   const { have, said } = shownSkills(docs, career), read = rows.filter((r) => r.read), lost = read.filter(unsuccessful);
   const by = new Map<string, Gap>();
   for (const r of read) for (const a of r.asks) {
-    const g = by.get(a.key) ?? by.set(a.key, { key: a.key, label: SKILL_BY_KEY.get(a.key)?.label ?? a.key, state: have.has(a.key) ? 'shown' : said.get(a.key) === true ? 'unshown' : said.get(a.key) === false ? 'no' : 'unknown', n: 0, required: 0, unsuccessful: 0 }).get(a.key)!;
+    const g: Gap = by.get(a.key) ?? { key: a.key, label: SKILL_BY_KEY.get(a.key)?.label ?? a.key, state: have.has(a.key) ? 'shown' : said.get(a.key) === true ? 'unshown' : said.get(a.key) === false ? 'no' : 'unknown', n: 0, required: 0, unsuccessful: 0 };
+    by.set(a.key, g);
     g.n++;
     if (a.level === 'required') g.required++;
     if (unsuccessful(r)) g.unsuccessful++;
@@ -245,7 +246,7 @@ export function recommend(rows: AppRow[], gaps: Gaps, docName: (id: string) => s
     if (told.length < 2) continue;
     const next = { region: 'Set where you live in ⚙ Preferences, and Opportunities can list only roles open to you. Check the location line before you apply.', permit: 'Look for “sponsorship” or “authorized to work” in a posting before you apply, and leave out the ones you cannot meet.',
       filled: 'Apply sooner after a role is posted: New jobs lists what came in since your last visit.', salary: 'Where a posting gives its pay, compare it with yours before applying.', experience: 'Compare the years a posting asks for with yours, and try a group of applications one level lower.' }[k];
-    out.push({ id: `told-${k}`, basis: 'confirmed', pattern: `${s(told.length, 'employer')} told you: ${label[0].toLowerCase()}${label.slice(1)}.`, evidence: [`${told.length} of your ${F.rejected} rejections came with this reason, as you noted it.`, told.slice(0, 4).map((r) => r.company || r.title).filter(Boolean).join(', ')].filter(Boolean),
+    out.push({ id: `told-${k}`, basis: 'confirmed', pattern: `${s(told.length, 'employer')} told you: ${label.charAt(0).toLowerCase()}${label.slice(1)}.`, evidence: [`${told.length} of your ${F.rejected} rejections came with this reason, as you noted it.`, told.slice(0, 4).map((r) => r.company || r.title).filter(Boolean).join(', ')].filter(Boolean),
       n: told.length, confidence: 'high', why: k === 'experience' ? 'It is what they said, so it is the one reason here that is known.' : 'It is what they said. It says nothing about your skills or your résumé.', next });
   }
 
@@ -265,7 +266,7 @@ export function recommend(rows: AppRow[], gaps: Gaps, docName: (id: string) => s
     next: 'For the next application of this kind, check the location line, the permit wording and the screening questions before anything else.' });
 
   // Where the postings say you must be, and permits.
-  const lostRead = lost.filter((r) => r.read || r.location), limited = lostRead.filter((r) => r.limit), places = [...new Set(limited.map((r) => r.limit!))];
+  const lostRead = lost.filter((r) => r.read || r.location), limited = lostRead.filter((r) => r.limit), places = [...new Set(limited.flatMap((r) => r.limit ?? []))];
   if (lostRead.length >= MIN_SAY && limited.length >= 3 && limited.length / lostRead.length >= 0.3) out.push({ id: 'limit', basis: 'possible', pattern: 'Many of the jobs you applied to are open only to people in one place.', evidence: [`${limited.length} of ${lostRead.length} that went nowhere name a place you must be in: ${places.slice(0, 4).join(', ')}${places.length > 4 ? ' and more' : ''}.`],
     n: lostRead.length, confidence: confidenceOf(lostRead.length, limited.length / lostRead.length), why: 'If you are not there, such an application is often turned down whatever the résumé says. Whether you are is not known here.', next: 'If you are outside those places, set where you live in ⚙ Preferences and keep to roles open to you.' });
   const readLost = lost.filter((r) => r.read), permit = readLost.filter((r) => r.permit);
@@ -296,7 +297,7 @@ export function recommend(rows: AppRow[], gaps: Gaps, docName: (id: string) => s
 
   // Spread thin.
   const kinds = groupsOf(rows, 'kind').filter((g) => g.key);
-  if (rows.length >= 15 && !F.interviews && F.answered >= ENOUGH && kinds.length >= 4 && kinds[0].n / rows.length < 0.5) out.push({ id: 'focus', basis: 'possible', pattern: `Your applications are spread over ${kinds.length} kinds of jobs.`, evidence: [kinds.slice(0, 5).map((g) => `${g.label} (${g.n})`).join(', '), `${F.answered} answered, no interview.`],
+  if (rows.length >= 15 && !F.interviews && F.answered >= ENOUGH && kinds.length >= 4 && (kinds[0]?.n ?? 0) / rows.length < 0.5) out.push({ id: 'focus', basis: 'possible', pattern: `Your applications are spread over ${kinds.length} kinds of jobs.`, evidence: [kinds.slice(0, 5).map((g) => `${g.label} (${g.n})`).join(', '), `${F.answered} answered, no interview.`],
     n: rows.length, confidence: 'low', why: 'One résumé rarely fits several kinds of jobs equally well. Whether that is what happened is not known.', next: 'Pick the kind that fits you best, send the next group there with a résumé made for it, and compare: start an experiment below.' });
 
   const rank: Record<Basis, number> = { confirmed: 0, fact: 1, pattern: 2, possible: 3 }, conf: Record<Confidence, number> = { high: 0, medium: 1, low: 2 };
@@ -340,8 +341,8 @@ const sideOf = (rows: AppRow[]): Side => ({ sent: rows.length, answered: rows.fi
  * sides have ENOUGH answers, and then only for a clear difference: the same rule as everywhere else. Pure.
  */
 export function compare(rows: AppRow[], x: Pick<Experiment, 'start' | 'end' | 'kind'>, today: Day = localDay()): Comparison {
-  const mine = rows.filter((r) => !x.kind || r.kind === x.kind), dated = mine.filter((r) => r.appliedOn), end = x.end ?? today;
-  const before = sideOf(dated.filter((r) => r.appliedOn! < x.start)), after = sideOf(dated.filter((r) => r.appliedOn! >= x.start && r.appliedOn! <= end));
+  const mine = rows.filter((r) => !x.kind || r.kind === x.kind), dated = mine.filter((r): r is AppRow & { appliedOn: Day } => !!r.appliedOn), end = x.end ?? today;
+  const before = sideOf(dated.filter((r) => r.appliedOn < x.start)), after = sideOf(dated.filter((r) => r.appliedOn >= x.start && r.appliedOn <= end));
   const need = (side: Side) => Math.max(0, ENOUGH - side.answered), left = mine.length - dated.length;
   if (need(before) || need(after)) {
     const what = [need(after) ? `${need(after)} more answered since the change` : '', need(before) ? `${need(before)} more answered from before it` : ''].filter(Boolean).join(' and ');

@@ -127,7 +127,7 @@ test('discovery reads server-sent events as they arrive, even when the stream st
   assert.equal(r.status, 'ok');
   assert.equal(r.tools.length, 1);
   // A stream that stays open without the reply still times out.
-  await assert.rejects(disc((m) => ({ headers: sse, chunks: [ev({ jsonrpc: '2.0', method: 'ping' })], open: true }), { timeoutMs: 100 }), /did not answer in time/);
+  await assert.rejects(disc(() => ({ headers: sse, chunks: [ev({ jsonrpc: '2.0', method: 'ping' })], open: true }), { timeoutMs: 100 }), /did not answer in time/);
   // An event split across chunks inside a multi-byte character.
   const reader = sseReader();
   const bytes = Buffer.from('data: {"jsonrpc":"2.0","id":1,"result":{"n":"é"}}\r\n\r\n');

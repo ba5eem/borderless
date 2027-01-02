@@ -101,10 +101,10 @@ export function createInsightView(ctx: InsightViewContext) {
       if (!ai) throw new Error('This part could not be loaded. Check your connection and try again.');
       const r = await ai.careerIdeas(await ai.makeClient(key), all);
       ctx.addSpend(r.usd);
-      await ctx.store.setIdeas(r.ideas.map((i) => ({ ...i, based_on: i.based_on.map((n) => all[n - 1].text) })));
+      await ctx.store.setIdeas(r.ideas.map((i) => ({ ...i, based_on: i.based_on.flatMap((n) => all[n - 1]?.text ?? []) })));
       A.note = `Cost ${usd(r.usd)}.${r.ideas.length ? '' : ' It had nothing to add: there is too little to go on yet.'}`;
     } catch (err) {
-      if ((err as PaidError | undefined)?.usd) ctx.addSpend((err as PaidError).usd!);
+      const paid = (err as PaidError | undefined)?.usd; if (paid) ctx.addSpend(paid);
       A.error = String(ai ? (await ai.describeError(err)).text : (err as Error).message).split(key).join('[key]');
     }
     A.busy = false; ctx.redraw();
@@ -156,7 +156,7 @@ export function createInsightView(ctx: InsightViewContext) {
     const beside = (g: Group): Kid => (g.beside ? [tag('pattern'), ' ', g.beside === 'better' ? 'More interviews than the rest' : 'Fewer interviews than the rest'] : g.key ? h('span', { class: 'mut' }, g.answered < ENOUGH ? `Too few answers: ${g.answered} of ${ENOUGH}` : 'No clear difference') : h('span', { class: 'mut' }, '—'));
     return sec('groups', 'How each group did', `A group is compared with the rest only when both have ${ENOUGH} answers, and only a clear difference is named.`,
       h('label', { class: 'ins-cut' }, 'Group by ', h('select', { class: 'se sm', 'aria-label': 'Group applications by', onchange: (e: Event & { target: HTMLSelectElement }) => { U.cut = e.target.value as Cut; ctx.redraw(); } }, cuts.map(([k, t]) => h('option', { value: k, selected: k === U.cut }, t)))),
-      h('table', { class: 'ins-table' }, h('thead', null, h('tr', null, h('th', { scope: 'col' }, CUTS.find(([k]) => k === U.cut)![1]), ...['Sent', 'Answered', 'Interviews', 'Turned down', 'Waiting'].map((t) => h('th', { scope: 'col', class: 'm' }, t)), h('th', { scope: 'col' }, 'Beside the rest'))),
+      h('table', { class: 'ins-table' }, h('thead', null, h('tr', null, h('th', { scope: 'col' }, CUTS.find(([k]) => k === U.cut)?.[1]), ...['Sent', 'Answered', 'Interviews', 'Turned down', 'Waiting'].map((t) => h('th', { scope: 'col', class: 'm' }, t)), h('th', { scope: 'col' }, 'Beside the rest'))),
         h('tbody', null, G.map((g) => h('tr', null, h('th', { scope: 'row' }, g.label), ...[g.n, g.answered, g.interviews, g.rejected, g.waiting].map((n) => h('td', { class: 'm' }, n)), h('td', null, beside(g)))))));
   }
 

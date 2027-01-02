@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { openApp, loadPlaywright, browserWithExtension, hiringSystems, RETURNING } from '../harness.ts';
-import { contexts, fx, app, clean, shots, journey, until, more, pick, aside, accessible, JORDAN_TEXT, kvOf, GENERAL, lull } from '../journey.ts';
+import { contexts, fx, app, clean, shots, journey, until, pick, aside, accessible, JORDAN_TEXT, kvOf, GENERAL, lull } from '../journey.ts';
 import type { AppOptions, Page } from '../harness.ts';
 
 journey('Quick apply: a saved role is made ready from its form, nothing is guessed, you approve it and say when you sent it (#415)', async () => {

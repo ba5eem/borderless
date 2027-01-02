@@ -27,15 +27,15 @@ export const NOTE = 'An estimate from the words alone, not a psychological test.
 /** What is behind one of the four, for its tip: what it is, its score, the lines it rests on and each of its traits (#401). Pure. */
 export const dimTip = (r: DiscResult, d: Dim): string => [
   `${d} · ${DIMS[d]}${r.shares ? `: ${r.shares[d]}% of the four` : ''}`,
-  `${DIM_ABOUT[d][0].toUpperCase()}${DIM_ABOUT[d].slice(1)}.`,
+  `${DIM_ABOUT[d].charAt(0).toUpperCase()}${DIM_ABOUT[d].slice(1)}.`,
   r.dims[d].lines ? `From ${lines(r.dims[d].lines)}, ${SURE[r.dims[d].confidence]}. Its traits, from 0 to 100:` : 'No line speaks of it.',
   ...(r.dims[d].lines ? TRAIT_KEYS.filter((t) => TRAITS[t][0] === d).map((t) => `${TRAITS[t][1]}: ${r.traits[t].lines ? `${r.traits[t].score}, ${lines(r.traits[t].lines)}` : 'not enough evidence'}`) : []),
 ].join('\n');
 /** One bar for the four, for a list. Each part says more when pointed at; the keyboard gets all four at once. */
-const stack = (r: DiscResult) => (r.shares
-  ? h('span', { class: 'dx-stack', role: 'img', tabindex: '0', 'data-tip-always': '', 'aria-label': DIM_KEYS.map((d) => `${DIMS[d]} ${r.shares![d]}%`).join(', '), title: DIM_KEYS.map((d) => dimTip(r, d).split('\n').slice(0, 2).join('\n')).join('\n\n') },
-    DIM_KEYS.filter((d) => r.shares![d]).map((d) => h('i', { class: d, title: dimTip(r, d), 'data-tip-always': '', style: { width: `${r.shares![d]}%` } }, r.shares![d] >= 14 ? `${d} ${r.shares![d]}` : '')))
-  : h('span', { class: 'mut' }, 'Not enough evidence for percentages'));
+const stack = (r: DiscResult) => { const of = r.shares; return of
+  ? h('span', { class: 'dx-stack', role: 'img', tabindex: '0', 'data-tip-always': '', 'aria-label': DIM_KEYS.map((d) => `${DIMS[d]} ${of[d]}%`).join(', '), title: DIM_KEYS.map((d) => dimTip(r, d).split('\n').slice(0, 2).join('\n')).join('\n\n') },
+    DIM_KEYS.filter((d) => of[d]).map((d) => h('i', { class: d, title: dimTip(r, d), 'data-tip-always': '', style: { width: `${of[d]}%` } }, of[d] >= 14 ? `${d} ${of[d]}` : '')))
+  : h('span', { class: 'mut' }, 'Not enough evidence for percentages'); };
 /** The four, each with its share and what is behind it. */
 const bars = (r: DiscResult) => h('ul', { class: 'dx-bars' }, DIM_KEYS.map((d) => h('li', { title: dimTip(r, d), 'data-tip-always': '' }, letter(d), h('div', null,
   h('div', { class: 'dx-n' }, h('strong', null, DIMS[d]), h('span', { class: 'm' }, r.shares ? `${r.shares[d]}%` : '–')),
@@ -124,7 +124,7 @@ export function createDiscPart(ctx: DiscContext) {
       }
       Object.assign(U, { by: 'ai', note });
     } catch (err) {
-      if ((err as PaidError | undefined)?.usd) ctx.addSpend((err as PaidError).usd!);
+      const paid = (err as PaidError | undefined)?.usd; if (paid) ctx.addSpend(paid);
       U.error = redact(ai ? (await ai.describeError(err)).text : (err as Error).message, [key]);
     }
     set({ busy: '' });
@@ -145,7 +145,7 @@ export function createDiscPart(ctx: DiscContext) {
     area.value = U.linkedin; liText = area;
     const pick = h('input', { type: 'file', class: 'vh', id: 'dx-file', accept: '.zip,.csv,.pdf,.txt,.md', onchange: () => { const f = pick.files?.[0]; if (f) pickLinkedIn(f); } });
     const save = button('Save and read it', async () => {
-      try { await ctx.disc.setLinkedIn(U.linkedin!.trim().slice(0, 200_000), U.from || 'typed'); set({ linkedin: null, error: '', note: 'Your LinkedIn text is saved in this browser and read.' }); }
+      try { await ctx.disc.setLinkedIn(area.value.trim().slice(0, 200_000), U.from || 'typed'); set({ linkedin: null, error: '', note: 'Your LinkedIn text is saved in this browser and read.' }); }
       catch (err) { set({ error: `Could not be saved: ${(err as Error).message}` }); }
     }, 'sg sm on', { disabled: !U.linkedin.trim() });
     return h('div', { class: 'dx-li', role: 'group', 'aria-label': 'Your LinkedIn profile' }, h('h4', null, 'Your LinkedIn profile'),
@@ -210,7 +210,7 @@ export function createDiscPart(ctx: DiscContext) {
     return h('section', { class: 'dx-cmp' }, h('h3', null, 'Two side by side'), h('div', { class: 'dx-pick' }, pick('a', a, 'First'), pick('b', b, 'Second')),
       a.id === b.id ? h('p', { class: 'mut' }, 'Pick two different readings.') : [
         h('div', { class: 'dx-wrap' }, h('table', null, h('thead', null, h('tr', null, ['', 'First', 'Second', 'Change'].map((t) => h('th', { scope: 'col' }, t || h('span', { class: 'vh' }, 'Style or trait'))))),
-          h('tbody', null, DIM_KEYS.map((k) => row(k, DIMS[k], val(a, a.result.shares?.[k]), val(b, b.result.shares?.[k]), d.dims ? signed(d.dims.find((x) => x.d === k)!.diff) : '–', 'dx-dim')),
+          h('tbody', null, DIM_KEYS.map((k) => { const x = d.dims?.find((y) => y.d === k); return row(k, DIMS[k], val(a, a.result.shares?.[k]), val(b, b.result.shares?.[k]), x ? signed(x.diff) : '–', 'dx-dim'); }),
             moved.map((x) => row(TRAITS[x.t][0], TRAITS[x.t][1], a.result.traits[x.t].lines ? String(x.a) : '–', b.result.traits[x.t].lines ? String(x.b) : '–', signed(x.diff)))))),
         a.by !== b.by || a.version !== b.version ? h('p', null, 'These two were not read in the same way, so part of the difference may come from that.') : a.input === b.input ? h('p', { class: 'mut' }, 'The same text, read in the same way.') : null,
         d.notes.length ? h('ul', { class: 'dx-facts' }, d.notes.map((n) => h('li', null, n))) : h('p', { class: 'mut' }, 'No big difference between them.'),

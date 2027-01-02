@@ -132,7 +132,7 @@ test('pictures: kept, shown in the issue beside their pick, and gone again if Gi
     return { rows: [] };
   });
   let status = 201, body;
-  const fetchFn = async (url: any, init: any) => { body = JSON.parse(init.body).body; return new Response(JSON.stringify({ number: 9, html_url: 'https://github.com/o/r/issues/9' }), { status }); };
+  const fetchFn = async (_url: any, init: any) => { body = JSON.parse(init.body).body; return new Response(JSON.stringify({ number: 9, html_url: 'https://github.com/o/r/issues/9' }), { status }); };
   const r = createReports(db, { token: 't', repo: 'o/r', site: 'https://site.example/', fetchFn, log: () => {} });
   const input = { title: 'Boxes overlap', pictures: [asUrl(webp()), asUrl(webp(60))], context: { items: [{ kind: 'area', rect: {}, picture: 1 }] } };
   await r.feedback({}, input);

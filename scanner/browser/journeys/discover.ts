@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { RETURNING } from '../harness.ts';
-import { fx, app, clean, shots, journey, until, pick, aside, watchBtn, preferences, limitedNote, accessible, kvOf, usable, drawn, atRest } from '../journey.ts';
+import { fx, app, clean, shots, journey, until, pick, aside, watchBtn, preferences, limitedNote, accessible, kvOf, usable, atRest } from '../journey.ts';
 import type { Box, Locator, Page } from '../harness.ts';
 
 const whereCtl = (page: Page) => aside(page).locator('.where-ctl');

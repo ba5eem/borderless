@@ -142,7 +142,7 @@ export function validateBackup(data: unknown): BackupCheck {
 }
 
 /** The larger of each count two records hold: both may cover the same days, so they are not added up. */
-const maxEach = (a: unknown, b: unknown) => { const o: Record<string, number> = { ...(isObj(a) ? a : {}) }; for (const [k, x] of Object.entries(isObj(b) ? b : {})) o[k] = Math.max(Object.hasOwn(o, k) ? o[k] : 0, Number(x) || 0); return o; };
+const maxEach = (a: unknown, b: unknown) => { const o: Record<string, number> = { ...(isObj(a) ? a : {}) }; for (const [k, x] of Object.entries(isObj(b) ? b : {})) o[k] = Math.max((Object.hasOwn(o, k) && o[k]) || 0, Number(x) || 0); return o; };
 
 /** How the app was used (tracker.ts usageOf), from both sides. Merging one file twice changes nothing. */
 export function mergeUsage(a: unknown, b: unknown): Usage | null {

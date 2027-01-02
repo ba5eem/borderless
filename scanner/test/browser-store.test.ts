@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { data, db as fakeDb } from './fake-idb.ts';
 import * as store from '../../web/store.ts';
-import { exportAll, importAll } from '../../web/backup-io.ts';
+import { exportAll } from '../../web/backup-io.ts';
 import { createDocuments } from '../../web/documents.ts';
 import { createTracker } from '../../web/tracker.ts';
 import { limitOf } from '../../web/avoid.ts';

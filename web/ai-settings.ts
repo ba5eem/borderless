@@ -95,7 +95,7 @@ export function createAiSettings({ A, openPrefs, openData, saveSettings, saveSer
         h('p', { class: 'mut hint' }, 'You pay the AI service directly for what it reads; this page shows the spend. Your skills, role types and location live in ',
           openPrefs ? h('button', { class: 'lk', type: 'button', onclick: () => { dialog.close(); openPrefs({ back: { label: 'Back to AI settings', go: () => openSettings() } }); } }, '⚙ Preferences') : 'Preferences', ', not here.')),
       providerPicker({
-        A, renderSettings, readDraft, saveService, refresh, saved: PROVIDERS[picked!]?.id ?? A.llm.provider, pick: (id: ProviderId) => { picked = id; renderSettings('', readDraft()); },
+        A, renderSettings, readDraft, saveService, refresh, saved: (picked && PROVIDERS[picked]?.id) ?? A.llm.provider, pick: (id: ProviderId) => { picked = id; renderSettings('', readDraft()); },
         claude: () => [
           h('p', { class: 'mut hint' }, 'Your own key from console.anthropic.com. It stays in this browser and is sent only to api.anthropic.com, never to Borderless.'),
           canSeal() ? null : h('p', { class: 'mut hint' }, vault.NO_HTTPS),

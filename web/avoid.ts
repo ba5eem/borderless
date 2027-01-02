@@ -37,8 +37,8 @@ export function limitState(limit: ApplyLimit | null | undefined, apps: Pick<JobR
   if (!limit) return null;
   const at = apps.map((r) => (r.appliedAt && r.appliedAt !== 'unknown' ? Date.parse(r.appliedAt) : NaN));
   const inside = at.filter((t) => t <= now && now - t < limit.days * DAY).sort((a, b) => b - a);
-  const full = inside.length >= limit.max;
-  return { ...limit, used: inside.length, undated: at.filter(Number.isNaN).length, full, next: full ? localDay(inside[limit.max - 1] + limit.days * DAY) : null };
+  const full = inside.length >= limit.max, first = inside[limit.max - 1];
+  return { ...limit, used: inside.length, undated: at.filter(Number.isNaN).length, full, next: full && first !== undefined ? localDay(first + limit.days * DAY) : null };
 }
 /** The state in one line. */
 export function limitText(s: LimitState | null | undefined): string {

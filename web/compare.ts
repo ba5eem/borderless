@@ -78,7 +78,7 @@ export function createCompareView({ companies, pulse, mine, details, loadDetail,
       ['Applies via', c.ats.length ? h('span', null, c.ats.map((k) => (PLATFORM as Record<string, string>)[k] ?? k).join(', ')) : h('span', null, 'Its own careers page'), null],
       ['Latest news', news ? h('span', null, ext(news.url, news.title), h('span', { class: 'm mut' }, ` ${fmtDay(news.day)}`)) : d ? h('span', { class: 'mut' }, d.feeds?.length ? 'Nothing in six months' : 'No news feed found') : h('span', { class: 'mut' }, loading ? 'Loading…' : 'Not loaded'), null],
       ['Links', h('span', null, [ext(c.site, host(c.site)), ext(c.careers, 'Careers'), ext(c.culture, 'Culture')].filter(Boolean).flatMap((x, i) => (i ? [' · ', x] : [x]))), null],
-      ['Your applications', apps.length ? h('span', null, `${apps.length} (latest: ${apps[0].title ?? 'a role'})`) : h('span', { class: 'mut' }, 'None'), 'From your application tracker, this browser only'],
+      ['Your applications', apps[0] ? h('span', null, `${apps.length} (latest: ${apps[0].title ?? 'a role'})`) : h('span', { class: 'mut' }, 'None'), 'From your application tracker, this browser only'],
       ['Your note', note ? h('span', { class: 'wnote' }, note) : h('span', { class: 'mut' }, 'None'), 'Private: stays in this browser and never goes into a link'],
     ];
   }
@@ -110,14 +110,14 @@ export function createCompareView({ companies, pulse, mine, details, loadDetail,
         h('p', null, h('strong', null, 'Pick two or three employers.')),
         h('p', { class: 'mut' }, 'Add them here, with ＋ Compare on a company, or from your watchlist. Companies with no open roles can be compared too: their policy evidence, news and history still count.')), suggest);
     }
-    const rows = cs.map(facts);
+    const cards = cs.map((c) => ({ c, rows: facts(c) }));
     const colHead = (c: Company) => h('div', { class: 'cch' }, h('button', { class: 'lk', type: 'button', onclick: () => select(c.id), title: 'Open the company' }, c.name, startupEl(c), flagEl(c.hq)),
       h('button', { class: 'lk sm', type: 'button', 'aria-label': `Remove ${c.name} from the comparison`, onclick: () => remove(c.id) }, 'Remove'));
     const body = stacked
-      ? cs.map((c, i) => h('section', { class: 'ccard' }, colHead(c), h('dl', null, rows[i].map(([k, v]) => [h('dt', null, k), h('dd', null, v)]))))
+      ? cards.map(({ c, rows }) => h('section', { class: 'ccard' }, colHead(c), h('dl', null, rows.map(([k, v]) => [h('dt', null, k), h('dd', null, v)]))))
       : h('div', { class: 'ctab-wrap' }, h('table', { class: 'ctab' },
         h('thead', null, h('tr', null, h('th', { scope: 'col' }, ''), cs.map((c) => h('th', { scope: 'col' }, colHead(c))))),
-        h('tbody', null, rows[0].map(([k, , tip], r) => h('tr', null, h('th', { scope: 'row', title: tip ?? null }, k), cs.map((c, i) => h('td', null, rows[i][r][1])))))));
+        h('tbody', null, cards[0]?.rows.map(([k, , tip], r) => h('tr', null, h('th', { scope: 'row', title: tip ?? null }, k), cards.map(({ rows }) => h('td', null, rows[r]?.[1])))))));
     return h('div', { class: 'intel compare' }, head, body, suggest,
       cs.length < 2 ? h('p', { class: 'mut note' }, 'Add one or two more to compare.') : null,
       h('p', { class: 'mut note' }, 'Sources and dates come from the company detail; activity from each company’s own job board. A shared link holds only the company ids.'));

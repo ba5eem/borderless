@@ -106,8 +106,8 @@ test('the stdio command reads an answer sent as an event stream (#358)', async (
     req.on('data', (d) => { body += d; }).on('end', () => {
       const { id } = JSON.parse(body), result = JSON.stringify({ jsonrpc: '2.0', id, result: { said: 'héllo' } });
       res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8' });
-      if (id === 2) return res.end(`data: ${result}`); // no blank line at the end
-      if (id === 3) return res.end(`data: ping\n\ndata: null\n\ndata: ${result}\n\ndata: [DONE]`); // events that are no message (#562)
+      if (id === 2) { res.end(`data: ${result}`); return; } // no blank line at the end
+      if (id === 3) { res.end(`data: ping\n\ndata: null\n\ndata: ${result}\n\ndata: [DONE]`); return; } // events that are no message (#562)
       res.write(': hi\r\n\r\nevent: message\r\ndata: {"jsonrpc":"2.0","method":"notifications/progress"}\r\n\r\nid: 7\r');
       // In two halves, over two data lines, and the stream stays open afterwards.
       const at = result.indexOf(',') + 1;

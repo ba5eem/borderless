@@ -19,16 +19,18 @@ export interface CsvImportContext {
 }
 const s = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
+/** A row that was read as an application. */
+type AppRow = CsvRow & { app: NonNullable<CsvRow['app']> };
 /** The rows that would be added: not the ones already here, and each application of the file once. Pure. */
-export function newRows(read: CsvRead, have: Iterable<{ companyName?: string | null; title?: string | null; appliedAt?: string }>): { add: CsvRow[]; here: number } {
-  const seen = new Set<string>(), add: CsvRow[] = [];
+export function newRows(read: CsvRead, have: Iterable<{ companyName?: string | null; title?: string | null; appliedAt?: string }>): { add: AppRow[]; here: number } {
+  const seen = new Set<string>(), add: AppRow[] = [];
   for (const r of have) if (r.appliedAt) seen.add(sameKey(r.companyName, r.title, r.appliedAt === 'unknown' ? '' : localDay(r.appliedAt)));
   let here = 0;
   for (const row of read.rows) {
     if (!row.app) continue;
     const k = sameKey(row.app.companyName, row.app.title, row.app.appliedOn ?? '');
     if (seen.has(k)) { here++; continue; }
-    seen.add(k); add.push(row);
+    seen.add(k); add.push({ ...row, app: row.app });
   }
   return { add, here };
 }
@@ -39,9 +41,9 @@ export function createCsvImport(ctx: CsvImportContext) {
   /** What you said a status means (#464). */
   let said = new Map<string, OutcomePick>();
 
-  async function save(rows: CsvRow[]) {
-    const keys = ctx.tracker.batch(() => rows.map((row) => ctx.tracker.saveManual({ ...row.app!, company: ctx.companyId?.(row.app!.companyName) })));
-    for (const [i, row] of rows.entries()) if (row.posting) await ctx.store.keep(keys[i], row.posting, 'you').catch(() => {});
+  async function save(rows: AppRow[]) {
+    const keys = ctx.tracker.batch(() => rows.map((row) => ctx.tracker.saveManual({ ...row.app, company: ctx.companyId?.(row.app.companyName) })));
+    for (const [i, row] of rows.entries()) { const key = keys[i]; if (key && row.posting) await ctx.store.keep(key, row.posting, 'you').catch(() => {}); }
     await ctx.tracker.flush();
     text = ''; name = '';
     dialog.close();
@@ -56,7 +58,7 @@ export function createCsvImport(ctx: CsvImportContext) {
     return [
       h('h3', null, name || 'Your file'),
       h('p', null, h('strong', null, `${s(add.length, 'application')} to add.`), here ? ` ${here} already here: left as they are.` : '', out.length ? ` ${s(out.length, 'row')} left out.` : ''),
-      h('p', { class: 'mut' }, 'Read as: ', read.columns.filter((c) => c.field).map((c) => `${c.heading} → ${FIELD_LABEL[c.field!]}`).join(', '), '.', unknown.length ? ` Not used: ${unknown.map((c) => c.heading).join(', ')}.` : ''),
+      h('p', { class: 'mut' }, 'Read as: ', read.columns.flatMap((c) => (c.field ? `${c.heading} → ${FIELD_LABEL[c.field]}` : [])).join(', '), '.', unknown.length ? ` Not used: ${unknown.map((c) => c.heading).join(', ')}.` : ''),
       read.twoWays ? h('fieldset', { class: 'csv-days' }, h('legend', null, 'A day like 3/4/2026 is'), ...([[false, 'March 4 (month first)'], [true, '3 April (day first)']] as const).map(([v, t]) => h('label', null, h('input', { type: 'radio', name: 'csv-days', checked: dayFirst === v, onchange: () => { dayFirst = v; draw(); } }), ` ${t}`))) : null,
       read.statuses.length ? h('fieldset', { class: 'csv-status' }, h('legend', null, 'What came back'),
         h('p', { class: 'mut' }, 'How each status in your file is read. Correct what is wrong: it counts for every row with that status.'),
@@ -67,7 +69,7 @@ export function createCsvImport(ctx: CsvImportContext) {
         h('p', { class: 'mut' }, 'Nothing is filled in for these: what could not be read is kept as not known. Correct the file and choose it again, or change them later with Edit.'),
         h('ul', null, [...out, ...notes].sort((a, b) => a.line - b.line).slice(0, 60).map((r) => h('li', null, h('strong', null, `Line ${r.line}${r.app ? `, ${r.app.companyName}` : ''}: `), r.notes.join(' '))))) : null,
       add.length ? h('table', { class: 'ins-table' }, h('thead', null, h('tr', null, ...['Company', 'Job title', 'Applied', 'What came back'].map((t) => h('th', { scope: 'col' }, t)))),
-        h('tbody', null, add.slice(0, 8).map((r) => h('tr', null, h('td', null, r.app!.companyName), h('td', null, r.app!.title), h('td', null, r.app!.appliedOn ?? 'Not known'), h('td', null, r.app!.stage ? `Interview: ${r.app!.stage}` : r.app!.outcome ? OUTCOME_LABEL[r.app!.outcome] ?? eventLabel({ type: 'rejected', why: r.app!.outcome.slice(9) as RejectWhy }) : 'Waiting'))),
+        h('tbody', null, add.slice(0, 8).map((r) => h('tr', null, h('td', null, r.app.companyName), h('td', null, r.app.title), h('td', null, r.app.appliedOn ?? 'Not known'), h('td', null, r.app.stage ? `Interview: ${r.app.stage}` : r.app.outcome ? OUTCOME_LABEL[r.app.outcome] ?? eventLabel({ type: 'rejected', why: r.app.outcome.slice(9) as RejectWhy }) : 'Waiting'))),
           add.length > 8 ? h('tr', null, h('td', { colspan: 4, class: 'mut' }, `and ${add.length - 8} more`)) : null)) : null,
       h('div', { class: 'row' }, h('button', { class: 'sg on', type: 'button', disabled: !add.length, onclick: () => save(add) }, add.length ? `Add ${s(add.length, 'application')}` : 'Nothing new to add'),
         another()),

@@ -4,7 +4,7 @@ import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { data, settled } from './fake-idb.ts';
 import { answer, page, seen } from './fake-dom.ts';
-import { idle, job, part, until } from './make.ts';
+import { idle, job, until } from './make.ts';
 import type { InsightViewContext } from '../../web/apps-insight-ui.ts';
 import type { Doc, JobRecord, OutcomePick } from '../../web/types.ts';
 

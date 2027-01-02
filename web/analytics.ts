@@ -6,6 +6,7 @@
 import { CATEGORIES } from './categories.ts';
 import { localDay, durText, usageOf, milestones, DECISIONS } from './tracker.ts';
 import { PLATFORM } from './jobui.ts';
+import { itemAt } from './sure.ts';
 import type { Company, IsoTime, JobRecord, TrackerData } from './types.ts';
 
 /** One number: what it is, the value and what it rests on, or why it is missing. */
@@ -20,7 +21,7 @@ const CAT_LABEL: Record<string, string> = Object.fromEntries(CATEGORIES.map((c) 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const pct = (a: number, b: number) => (b ? `${Math.round(a / b * 100)}%` : '–');
 const plural = (n: number, one: string, many = one + 's') => `${n} ${n === 1 ? one : many}`;
-const median = (xs: number[]) => { if (!xs.length) return null; const s = [...xs].sort((a, b) => a - b), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+const median = (xs: number[]) => { const s = [...xs].sort((a, b) => a - b), m = s.length >> 1, high = s[m], low = s.length % 2 ? high : s[m - 1]; return high === undefined || low === undefined ? null : (low + high) / 2; };
 const time = (iso: string | null | undefined) => (iso && iso !== 'unknown' ? Date.parse(iso) : NaN);
 /** The n most frequent keys of a count map, as "a (3), b (2)". */
 const topOf = (counts: Counts, n = 3, label = (k: string) => k) => Object.entries(counts).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).slice(0, n).map(([k, v]) => `${label(k)} (${v})`).join(', ');
@@ -66,13 +67,13 @@ export function analytics(T: Partial<TrackerData>, { now = Date.now(), companyOf
   const byWeekday: number[] = Array(7).fill(0), byHour: number[] = Array(24).fill(0);
   for (const [k, sec] of Object.entries(u.hours)) {
     const d = new Date(k.slice(0, 10) + 'T12:00:00'), hr = Number(k.slice(11, 13));
-    byWeekday[d.getDay()] += sec; byHour[hr] += sec;
+    byWeekday[d.getDay()] = (byWeekday[d.getDay()] ?? 0) + sec; byHour[hr] = (byHour[hr] ?? 0) + sec;
   }
   const hourTotal = byHour.reduce((a, b) => a + b, 0);
-  const topDay = byWeekday.indexOf(Math.max(...byWeekday));
-  const topHours = byHour.map((s, h) => [h, s]).sort((a, b) => b[1] - a[1]).filter(([, s]) => s > 0).slice(0, 3).map(([h]) => h).sort((a, b) => a - b);
+  const most = Math.max(...byWeekday), topDay = WEEKDAYS[byWeekday.indexOf(most)];
+  const topHours = byHour.map((s, h) => ({ h, s })).sort((a, b) => b.s - a.s).filter((x) => x.s > 0).slice(0, 3).map((x) => x.h).sort((a, b) => a - b);
   const activeDays = Object.entries(browse).filter(([, s]) => s >= 30).map(([d]) => d).sort();
-  const gaps = activeDays.slice(1).map((d, i) => Math.round((Date.parse(d) - Date.parse(activeDays[i])) / DAY));
+  const gaps = activeDays.slice(1).map((d, i) => Math.round((Date.parse(d) - Date.parse(itemAt(activeDays, i))) / DAY));
   const sessionDays = new Set(sessions.map((s) => localDay(s.s))).size;
   const features = Object.fromEntries(Object.entries(u.feat).filter(([k]) => !k.startsWith('Filter: ')));
   const sDays = u.search.days ?? {};
@@ -81,7 +82,7 @@ export function analytics(T: Partial<TrackerData>, { now = Date.now(), companyOf
   const engagement = [
     activeDays.length ? row('App usage frequency', `${activeIn(7)} of 7 days`, `${activeIn(30)} of the last 30 days · ${activeDays.length} active days in all`, 'Days with at least 30 seconds of active use in this browser') : none('App usage frequency', 'Use Borderless for a few days to see this.'),
     sessions.length ? row('Session duration', durText(sessions.reduce((a, s) => a + (s.e - s.s), 0) / sessions.length), `average of ${plural(sessions.length, 'session')}, last 30 days · longest ${durText(Math.max(...sessions.map((s) => s.e - s.s)))}`, 'A session ends after 30 minutes away. Counted since Analytics began.') : none('Session duration', 'Counted from now on: sessions are recorded since Analytics was added.'),
-    hourTotal ? row('Most active days', WEEKDAYS[topDay], `${pct(byWeekday[topDay], hourTotal)} of your active time, last ${120} days`, byWeekday.map((s, i) => `${WEEKDAYS[i]}: ${durText(s * 1000)}`).join('\n')) : none('Most active days', 'Counted from now on.'),
+    hourTotal && topDay ? row('Most active days', topDay, `${pct(most, hourTotal)} of your active time, last ${120} days`, byWeekday.map((s, i) => `${WEEKDAYS[i]}: ${durText(s * 1000)}`).join('\n')) : none('Most active days', 'Counted from now on.'),
     hourTotal ? row('Most active hours', topHours.map(hourText).join(', '), 'the three hours you use Borderless most (your local time)', byHour.map((s, h) => (s ? `${hourText(h)}: ${durText(s * 1000)}` : null)).filter(Boolean).join('\n')) : none('Most active hours', 'Counted from now on.'),
     sessions.length ? row('Session frequency', `${(sessions.length / Math.max(1, sessionDays)).toFixed(1)} a day`, `${plural(sessions.length, 'session')} on ${plural(sessionDays, 'day')}, last 30 days · ${(sessions.length / (30 / 7)).toFixed(1)} a week`) : none('Session frequency', 'Counted from now on.'),
     gaps.length ? row('Return frequency', `every ${median(gaps)} day${median(gaps) === 1 ? '' : 's'}`, `typical gap between active days · longest break ${plural(Math.max(...gaps), 'day')}`) : none('Return frequency', 'Needs two or more active days.'),
@@ -120,7 +121,7 @@ export function analytics(T: Partial<TrackerData>, { now = Date.now(), companyOf
   const applied = jobs.filter((r) => r.appliedAt);
   const dated = applied.filter((r) => !Number.isNaN(time(r.appliedAt)));
   const toApply = dated.filter((r) => !Number.isNaN(time(r.opened))).map((r) => time(r.appliedAt) - time(r.opened)).filter((ms) => ms >= 0);
-  const prepped = jobs.filter((r) => r.prepMs! > 0 || r.prepAt);
+  const prepped = jobs.filter((r) => (r.prepMs ?? 0) > 0 || r.prepAt);
   const prepTotal = prepped.reduce((a, r) => a + (r.prepMs ?? 0) + (r.prepAt ? now - r.prepAt : 0), 0);
   const prepToSubmit = dated.filter((r) => !Number.isNaN(time(r.prepStartedAt))).map((r) => time(r.appliedAt) - time(r.prepStartedAt)).filter((ms) => ms >= 0);
   const abandoned = prepped.filter((r) => !r.appliedAt && !r.prepAt && now - time(r.prepStartedAt ?? r.opened) > 14 * DAY);
@@ -129,15 +130,16 @@ export function analytics(T: Partial<TrackerData>, { now = Date.now(), companyOf
   const ms = applied.map((r) => milestones(r));
   const recorded = ms.filter((m) => m.replied || m.noReply).length;
   const status = { Waiting: ms.filter((m) => !m.replied && !m.noReply).length, 'No reply': ms.filter((m) => m.noReply && !m.replied).length, 'Turned down': ms.filter((m) => m.rejected && !m.interview).length, Interviewing: ms.filter((m) => m.interview && !m.offer).length, Offer: ms.filter((m) => m.offer).length };
+  const applyTime = median(toApply), submitTime = median(prepToSubmit);
   const application = [
-    toApply.length ? row('Time to apply', durText(median(toApply)!), `typical time from first opening a role to applying, over ${plural(toApply.length, 'application')}`) : none('Time to apply', 'Needs an application to a role you first opened here.'),
+    applyTime !== null ? row('Time to apply', durText(applyTime), `typical time from first opening a role to applying, over ${plural(toApply.length, 'application')}`) : none('Time to apply', 'Needs an application to a role you first opened here.'),
     prepped.length ? row('Preparation time', durText(prepTotal), `${durText(prepTotal / prepped.length)} on average over ${plural(prepped.length, 'role')}`, 'Time on the ⏱ Prep timer, pauses left out') : none('Preparation time', 'Use ⏱ Prep on a role to time your preparation.'),
     prepped.length ? row('Preparation-to-application rate', pct(prepped.filter((r) => r.appliedAt).length, prepped.length), `${prepped.filter((r) => r.appliedAt).length} of ${plural(prepped.length, 'role')} you prepared for, you applied to`) : none('Preparation-to-application rate', 'Use ⏱ Prep on a role to start this.'),
     applied.length ? row('Application volume', `${inWeeks(0, 1)} this week`, `${thisMonth} this month · ${(inWeeks(0, 4) / 4).toFixed(1)} a week over the last 4 weeks`) : none('Application volume', 'Mark a role Applied ✓ to start this.'),
     viewedJobs.length ? row('Application conversion rate', pct(applied.filter((r) => viewed.has(r.key) || r.opened).length, viewedJobs.length), `of ${plural(viewedJobs.length, 'job')} you opened, you applied to ${applied.filter((r) => viewed.has(r.key) || r.opened).length}`) : none('Application conversion rate', 'Open a posting to start this.'),
     saved.length ? row('Saved-to-application rate', pct(saved.filter((r) => r.appliedAt).length, saved.length), `${saved.filter((r) => r.appliedAt).length} of ${saved.length} saved roles`) : none('Saved-to-application rate', 'Save a role to start this.'),
     prepped.length ? row('Preparation abandonment rate', pct(abandoned.length, prepped.length), `${abandoned.length} prepared, not applied to, untouched for 14 days`) : none('Preparation abandonment rate', 'Use ⏱ Prep on a role to start this.'),
-    prepToSubmit.length ? row('Time from preparation to submission', durText(median(prepToSubmit)!), `typical time from starting ⏱ Prep to applying, over ${plural(prepToSubmit.length, 'application')}`) : none('Time from preparation to submission', 'Counted from now on: start ⏱ Prep, then mark the role Applied ✓.'),
+    submitTime !== null ? row('Time from preparation to submission', durText(submitTime), `typical time from starting ⏱ Prep to applying, over ${plural(prepToSubmit.length, 'application')}`) : none('Time from preparation to submission', 'Counted from now on: start ⏱ Prep, then mark the role Applied ✓.'),
     applied.length ? row('Application activity trends', `${inWeeks(0, 4)} in the last 4 weeks`, `${inWeeks(4, 4)} in the 4 before${inWeeks(0, 4) > inWeeks(4, 4) ? ' · up' : inWeeks(0, 4) < inWeeks(4, 4) ? ' · down' : ''}`) : none('Application activity trends', 'Mark a role Applied ✓ to start this.'),
     // Outcomes only from what you recorded (#212).
     recorded ? row('Application status distribution', Object.entries(status).filter(([, n]) => n).map(([k, n]) => `${k} ${n}`).join(' · '), `from what you recorded on ${plural(recorded, 'application')} of ${applied.length}`) : none('Application status distribution', 'Shown once you record what came back (the menu next to Applied ✓).'),
@@ -146,13 +148,13 @@ export function analytics(T: Partial<TrackerData>, { now = Date.now(), companyOf
   // ---------- Employer and career preferences ----------
   const coIds = [...cosSeen];
   const cos = coIds.map((id) => companyOf(id)).filter(Boolean) as StatCompany[];
-  const pursued = (r: JobRecord) => r.appliedAt || r.savedAt || r.prepMs! > 0;
+  const pursued = (r: JobRecord) => r.appliedAt || r.savedAt || (r.prepMs ?? 0) > 0;
   const catsOpened = tally(viewedJobs.flatMap((r) => r.cats ?? []));
   const catsPursued = tally(viewedJobs.filter(pursued).flatMap((r) => r.cats ?? []));
   const work = tally([...cos.map((c) => (c.remote ? `${String(c.remote).replace(/_/g, ' ')} (company)` : null)), ...viewedJobs.map((r) => (r.workplace ? `${String(r.workplace).replace(/_/g, ' ')} (role)` : null))]);
   const titles = tally(viewedJobs.map((r) => titleCore(r.title)).filter((t) => t.length > 2));
   const levels = tally(viewedJobs.filter((r) => r.title).map((r) => seniorityOf(r.title)));
-  const places = tally(viewedJobs.map((r) => (r.location ? String(r.location).split(/[;|]/)[0].trim() : null)));
+  const places = tally(viewedJobs.map((r) => (r.location ? String(r.location).split(/[;|]/)[0]?.trim() : null)));
   const tech = tally(cos.flatMap((c) => c.tech ?? []));
   const sizes = tally(cos.map((c) => (c.size && c.size !== 'unknown' ? c.size : null)));
   const catIn = (from: number, to: number) => tally(opens.filter((o) => { const a = now - time(o.at); return a >= from && a < to; }).flatMap((o) => T.jobs?.[o.key]?.cats ?? []));
@@ -168,7 +170,7 @@ export function analytics(T: Partial<TrackerData>, { now = Date.now(), companyOf
     Object.keys(places).length ? row('Geographic preferences', topOf(places, 3), 'the locations named on the roles you opened') : none('Geographic preferences', 'Open a few postings to see this.'),
     none('Company type preferences', 'Not recorded: Borderless does not know whether a company is commercial, nonprofit, government or research.'),
     Object.keys(tech).length ? row('Technology preferences', topOf(tech, 5), 'tech stack of the companies you explored') : none('Technology preferences', 'Open a few companies to see this.'),
-    nowCat || thenCat ? row('Career interest trends', CAT_LABEL[nowCat!] ?? nowCat ?? '–', thenCat && thenCat !== nowCat ? `the role type you open most this month; before that, ${CAT_LABEL[thenCat] ?? thenCat}` : 'the role type you open most this month, the same as before', Object.keys(catsPursued).length ? `Applied, saved or prepared for: ${topOf(catsPursued, 3, (k) => CAT_LABEL[k] ?? k)}` : '') : none('Career interest trends', 'Open postings over a few weeks to see this.'),
+    nowCat || thenCat ? row('Career interest trends', nowCat ? CAT_LABEL[nowCat] ?? nowCat : '–', thenCat && thenCat !== nowCat ? `the role type you open most this month; before that, ${CAT_LABEL[thenCat] ?? thenCat}` : 'the role type you open most this month, the same as before', Object.keys(catsPursued).length ? `Applied, saved or prepared for: ${topOf(catsPursued, 3, (k) => CAT_LABEL[k] ?? k)}` : '') : none('Career interest trends', 'Open postings over a few weeks to see this.'),
   ];
 
   return [
@@ -190,7 +192,9 @@ export function decisions(T: Partial<TrackerData>) {
   const applied = jobs.filter((r) => r.appliedAt).length;
   const cats = new Map<string, { n: number; reasons: [label: string, n: number][] }>([['Positive', { n: applied, reasons: applied ? [['Applied', applied]] : [] }]]);
   for (const [k, n] of Object.entries(byReason)) {
-    const [label, cat] = DECISIONS[k];
+    const known = DECISIONS[k];
+    if (!known) continue;
+    const [label, cat] = known;
     const c = cats.get(cat) ?? { n: 0, reasons: [] };
     c.n += n; c.reasons.push([label, n]); cats.set(cat, c);
   }

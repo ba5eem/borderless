@@ -24,6 +24,7 @@ import { SKILL_BY_KEY, skillsIn } from './skillwords.ts';
 import { toast } from './toast.ts';
 import { redact } from './redact.ts';
 import { activeProvider, aiName, isClaude, modelFor, priceOf, sentTo } from './llm/providers.ts';
+import { sure } from './sure.ts';
 import type { AtsAnswer, AtsAsk, AtsDigest } from './ats-worker.ts';
 import type { CareerStore } from './career.ts';
 import type { CustomResume, EarlierDraft, NamedText, PaidError } from './claude.ts';
@@ -140,7 +141,7 @@ export function notInResume(r: ResumeParts, original: string, posting = '', text
   for (const s of r.education) for (const w of s.match(/\p{Lu}[\p{L}]{3,}/gu) ?? []) if (!names(w)) { out.push(`“${w}” in “${s}”`); break; }
   // Known skills: any tool, language or certificate; a practice ("customer support") only where the posting asks for it, since it has many wordings.
   const before = new Set(matchSkills({ posting, resume: original }).rows.filter((x) => !x.have).map((x) => x.key));
-  const fresh = [...matchSkills({ posting, resume: text }).rows.filter((x) => x.have && before.has(x.key)), ...matchSkills({ posting: text, resume: original }).rows.filter((x) => !x.have && SKILL_BY_KEY.get(x.key)!.kind !== 'skill')].filter((x) => !names(x.label));
+  const fresh = [...matchSkills({ posting, resume: text }).rows.filter((x) => x.have && before.has(x.key)), ...matchSkills({ posting: text, resume: original }).rows.filter((x) => !x.have && SKILL_BY_KEY.get(x.key)?.kind !== 'skill')].filter((x) => !names(x.label));
   const skills = new Map(fresh.map((x) => [x.key, x.label])), named = (s: string) => skillsIn('', s).some(([k]) => skills.has(k)) || [...skills.values()].includes(s);
   out.push(...[...skills.values()].map((l) => `the skill ${l}`), ...new Set(r.skills.flatMap((g) => g.items).filter((s) => !names(s) && !named(s)).map((s) => `the skill ${s}`)));
   const nouns = capitalNouns(original), said = new Set<string>();
@@ -186,7 +187,7 @@ export interface FitOptions {
  */
 export async function fit({ write, score, texts, posting, target = TARGET, rounds = ROUNDS, pages, count, onStep = () => {} }: FitOptions): Promise<Tailored> {
   const scan = async (x: Pick<AtsAsk, 'file'>): Promise<AtsDigest> => { try { return await score(x); } catch (err) { console.warn('ATS scan:', err); return { score: null, missing: [], notes: [] }; } };
-  const original = texts.join('\n\n'), before = (await scan({ file: textDocx(texts[0]) })).score; // as a Word file too: the same scan on both sides (#366)
+  const original = texts.join('\n\n'), [main] = texts, before = main === undefined ? null : (await scan({ file: textDocx(main) })).score; // as a Word file too: the same scan on both sides (#366)
   let best: TailoredDraft | null = null, last: TailoredDraft | null = null, spent = 0, n = 0;
   const over = (d: TailoredDraft) => (pages && d.size ? Math.max(0, d.size.took - pages) : 0);
   const better = (a: TailoredDraft, b: TailoredDraft | null) => !b || (a.extra.length - b.extra.length || over(a) - over(b) || (b.score ?? -1) - (a.score ?? -1)) < 0;
@@ -194,7 +195,7 @@ export async function fit({ write, score, texts, posting, target = TARGET, round
     n++;
     onStep({ step: 'write', round: n, score: last?.score ?? null });
     let out: CustomResume;
-    try { out = await write(last && { draft: last.resume, score: last.score, notes: last.notes, not_in_resume: [...last.extra, ...last.dropped.map((s) => `the skill ${s}`)], ...(over(last) ? { pages: last.size!.took } : {}) }); }
+    try { out = await write(last && { draft: last.resume, score: last.score, notes: last.notes, not_in_resume: [...last.extra, ...last.dropped.map((s) => `the skill ${s}`)], ...(last.size && over(last) ? { pages: last.size.took } : {}) }); }
     catch (err) { spent += (err as PaidError | undefined)?.usd ?? 0; if (!best || (err as Error | undefined)?.name === 'AbortError') throw Object.assign(err as Error, { usd: spent }); break; }
     spent += out.usd;
     const { resume, dropped } = onlyYours(out.resume, original);
@@ -206,7 +207,7 @@ export async function fit({ write, score, texts, posting, target = TARGET, round
     // Without a score there is nothing to improve towards.
     if (!last.extra.length && !over(last) && (last.score === null || last.score >= target)) break;
   }
-  return { ...best!, before, rounds: n, usd: spent };
+  return { ...sure(best, 'a draft'), before, rounds: n, usd: spent };
 }
 
 /** A file name people can tell apart: "Name - Role - Employer.docx". */
@@ -231,7 +232,7 @@ export function scanner() {
     timer = setTimeout(() => { stop(); end((s) => s.bad(new Error('The scan took too long.'))); }, SCAN_MS);
     if (!worker) {
       worker = new Worker(new URL('./ats-worker.js', import.meta.url), { type: 'module' });
-      worker.onmessage = ({ data }: MessageEvent<AtsAnswer>) => { if (data.id === id) end((s) => { if (data.error) s.bad(new Error(data.error)); else s.ok(data.out!); }); };
+      worker.onmessage = ({ data }: MessageEvent<AtsAnswer>) => { if (data.id === id) end((s) => { if (data.out && !data.error) s.ok(data.out); else s.bad(new Error(data.error || 'The scan gave no answer.')); }); };
       worker.onerror = () => { stop(); for (const s of queue.splice(0)) s.bad(new Error('The scanner could not start.')); end((s) => s.bad(new Error('The scanner could not start.'))); };
     }
     worker.postMessage({ id: ++id, ...now.msg });
@@ -331,15 +332,15 @@ export function createCustomize(ctx: CustomizeContext) {
   const hasSource = () => { const s = ctx.docs.sources(); return s.use.length + (ctx.docs.canRead() ? s.unread.length : 0) > 0; };
 
   /** Has Claude read the PDFs whose text is not known yet, three at a time, once each. → { usd, failed: [names] } */
-  async function readPdfs(S: Work, claude: typeof import('./claude.ts')) {
+  async function readPdfs(S: Work, claude: typeof import('./claude.ts'), signal: AbortSignal) {
     const todo = ctx.docs.sources().unread, of = todo.length, failed: string[] = [];
     if (!ctx.docs.canRead()) return { usd: 0, failed: todo.map((d) => d.name) };
     let n = 0, spent = 0;
     const next = async () => {
       for (let d: Doc | undefined; (d = todo.shift());) {
         S.step = { step: 'read', n: ++n, of }; render(S);
-        try { spent += await ctx.docs.readText(d, claude, { signal: S.ctl!.signal }); }
-        catch (err) { if (S.ctl!.signal.aborted) throw err; console.warn('Reading a PDF:', err); if ((err as PaidError | undefined)?.usd) ctx.addSpend((err as PaidError).usd!); failed.push(d.name); }
+        try { spent += await ctx.docs.readText(d, claude, { signal }); }
+        catch (err) { if (signal.aborted) throw err; console.warn('Reading a PDF:', err); const paid = (err as PaidError | undefined)?.usd; if (paid) ctx.addSpend(paid); failed.push(d.name); }
       }
     };
     await Promise.all([next(), next(), next()]);
@@ -349,7 +350,8 @@ export function createCustomize(ctx: CustomizeContext) {
   async function start(S: Work) {
     const key = ctx.getKey();
     if (!hasSource() || !key || S.state === 'running') return;
-    Object.assign(S, { state: 'running', useOpen: undefined, step: { step: 'write', round: 1 }, error: '', ctl: new AbortController() });
+    const ctl = new AbortController();
+    Object.assign(S, { state: 'running', useOpen: undefined, step: { step: 'write', round: 1 }, error: '', ctl });
     const release = hold();
     render(S);
     const claude = await import('./claude.ts').catch(() => null);
@@ -357,7 +359,7 @@ export function createCustomize(ctx: CustomizeContext) {
       if (!claude) throw new Error('This part could not be loaded. Check your connection and try again.');
       const client = await claude.makeClient(key), day = localDay(), { title, companyName, url } = S.job;
       const jobText = `${title ?? ''}\n\n${S.posting}`;
-      const read = await readPdfs(S, claude);
+      const read = await readPdfs(S, claude, ctl.signal);
       const { resumes, left } = gather(ctx.docs.sources().use);
       if (!resumes.length) throw new Error('None of your résumés could be read. Open 📄 Résumés & letters and add the text of one.');
       await ctx.career.saved();
@@ -369,7 +371,7 @@ export function createCustomize(ctx: CustomizeContext) {
         pages, count: fitPages,
         texts: resumes.map((x) => x.text), posting: S.posting,
         write: async (earlier) => {
-          const r = await claude.customizeResume(client, { title, company: companyName, posting: S.posting.slice(0, 60_000), resumes, track, earlier, pages }, { signal: S.ctl!.signal });
+          const r = await claude.customizeResume(client, { title, company: companyName, posting: S.posting.slice(0, 60_000), resumes, track, earlier, pages }, { signal: ctl.signal });
           // A year you added once is there again, also when the AI leaves it out (#331).
           r.resume.education = (r.resume.education ?? []).map((line) => ctx.career.data.facts[keyOf(line)]?.text ?? line);
           return r;
@@ -388,8 +390,8 @@ export function createCustomize(ctx: CustomizeContext) {
       ctx.onChange?.();
       if (shown !== S) toast(h('span', null, `Your résumé for ${title} is ready. `, ctx.docs.saveButtons(doc, 'lk').flatMap((b): Kid[] => [b, ' '])), { ms: 8000 });
     } catch (err) {
-      if ((err as PaidError | undefined)?.usd) ctx.addSpend((err as PaidError).usd!);
-      if ((err as Error | undefined)?.name === 'AbortError' || S.ctl!.signal.aborted) S.state = 'need';
+      const paid = (err as PaidError | undefined)?.usd; if (paid) ctx.addSpend(paid);
+      if ((err as Error | undefined)?.name === 'AbortError' || ctl.signal.aborted) S.state = 'need';
       else {
         // Your key never shows in an error message.
         S.state = 'error'; S.error = redact(claude ? (await claude.describeError(err)).text : (err as Error).message, [key]);
@@ -463,21 +465,20 @@ export function createCustomize(ctx: CustomizeContext) {
     const { resumes, track } = toSend(S), c = roughCost(ai, { resumes, track, posting: S.posting.slice(0, 60_000) });
     el.textContent = activeProvider().local ? 'It costs nothing: the model runs on your computer.' : c ? `A rough estimate: ${usd(c.one)} for one round, ${usd(c.all)} if it takes all three.` : 'What it costs is not known: this model has no price in ✦ AI settings.';
   }
-  const fromLine = (S: Work) => (S.from ? h('p', { class: 'mut' }, ((own) => (own.length === 1 ? `Made from ${own[0]}` : `Made from ${own.length} different résumés of yours`))(S.from.filter((n) => n !== CONFIRMED)), S.from.includes(CONFIRMED) ? ' and what you confirmed here.' : '.', S.left!.length ? ` Not used, because ${S.left!.length === 1 ? 'it' : 'they'} could not be read or did not fit: ${S.left!.join(', ')}.` : '') : null);
+  const fromLine = (S: Work) => (S.from ? h('p', { class: 'mut' }, ((own) => (own.length === 1 ? `Made from ${own[0]}` : `Made from ${own.length} different résumés of yours`))(S.from.filter((n) => n !== CONFIRMED)), S.from.includes(CONFIRMED) ? ' and what you confirmed here.' : '.', S.left?.length ? ` Not used, because ${S.left.length === 1 ? 'it' : 'they'} could not be read or did not fit: ${S.left.join(', ')}.` : '') : null);
   /** The résumé as its page, to read and to change by hand; a change is scored again, which is free. */
-  function pageOf(S: Work): HTMLElement {
-    const d = S.doc!;
+  function pageOf(S: Work, d: Doc): HTMLElement {
     if (S.page?.id !== d.id) S.page = { id: d.id, el: paperBox(d, { docs: ctx.docs, onSaved: (saved) => { rescore(S, saved); } }) };
     return S.page.el;
   }
   async function rescore(S: Work, doc: Doc) {
-    const n = S.changes = (S.changes ?? 0) + 1;
+    const n = S.changes = (S.changes ?? 0) + 1, { resume } = doc;
     S.doc = doc; S.rescoring = true;
     ctx.onWork?.(S.job, 'edit');
-    if (S.R) { const texts = [...ctx.docs.sources().use.map((d) => d.text), confirmedText(ctx.career.data)]; S.R.extra = notInResume(doc.resume!, texts.join('\n\n'), S.posting, texts); }
+    if (S.R && resume) { const texts = [...ctx.docs.sources().use.map((d) => d.text), confirmedText(ctx.career.data)]; S.R.extra = notInResume(resume, texts.join('\n\n'), S.posting, texts); }
     render(S);
-    if (S.posting.trim()) {
-      const file = resumeDocx(doc.resume!, doc.tight), { title, url } = S.job;
+    if (resume && S.posting.trim()) {
+      const file = resumeDocx(resume, doc.tight), { title, url } = S.job;
       const r = await scan({ file, jobText: `${title ?? ''}\n\n${S.posting}`, jobUrl: url ?? undefined, day: localDay() }).catch((err) => { console.warn('ATS scan:', err); return null; });
       // Not if it was changed again meanwhile.
       if (n !== S.changes) return;
@@ -487,7 +488,7 @@ export function createCustomize(ctx: CustomizeContext) {
   }
   /** What the posting asks for and your résumés do not show, to be answered yes or no (#333). */
   function questions(S: Work): Kid {
-    const all = [...new Set((S.R?.missing ?? S.doc!.missing ?? []).map((x) => x.trim()).filter(Boolean))].slice(0, 12);
+    const all = [...new Set((S.R?.missing ?? S.doc?.missing ?? []).map((x) => x.trim()).filter(Boolean))].slice(0, 12);
     if (!all.length) return null;
     const C = ctx.career.data, rows = all.map((name) => ({ name, a: answerFor(C, name) })), left = rows.filter((r) => !r.a).length;
     const answer = async (name: string, have: boolean) => { await ctx.career.setSkill(name, { have }); if (have) S.told = true; render(S); dialog.querySelector<HTMLElement>(have ? `[data-where="${CSS.escape(name)}"]` : `[data-ask="${CSS.escape(name)}"]`)?.focus(); };
@@ -503,16 +504,16 @@ export function createCustomize(ctx: CustomizeContext) {
   }
   /** Training or a degree with no year: many forms and scanners ask for one (#331). */
   function years(S: Work): Kid {
-    const r = S.doc!.resume, todo = r ? undated(r, [...ctx.docs.sources().use.map((d) => d.text), confirmedText(ctx.career.data)]) : [];
+    const r = S.doc?.resume, todo = r ? undated(r, [...ctx.docs.sources().use.map((d) => d.text), confirmedText(ctx.career.data)]) : [];
     return todo.length ? h('section', { class: 'cz-ask' }, h('h3', { class: 'h' }, 'No year given'), h('ul', null, todo.map(({ i, line, year }) => {
       const inp = h('input', { class: 'inp yr', type: 'text', inputmode: 'numeric', maxlength: 4, value: year, 'aria-label': `Year of ${line}`, placeholder: 'Year' });
       return h('li', null, h('form', { class: 'cz-q', onsubmit: async (e: SubmitEvent) => {
         e.preventDefault();
         if (!/^(?:19|20)\d\d$/.test(inp.value.trim())) { inp.focus(); return; }
-        const d = ctx.docs.get(S.doc!.id)!, resume = structuredClone(d.resume!);
-        if (resume.education[i] !== line) return;
-        resume.education[i] = `${line.replace(/[\s,.]+$/, '')}, ${inp.value.trim()}`;
-        await ctx.career.setFact(line, resume.education[i]);
+        const d = S.doc && ctx.docs.get(S.doc.id), resume = d?.resume && structuredClone(d.resume), dated = `${line.replace(/[\s,.]+$/, '')}, ${inp.value.trim()}`;
+        if (!d || !resume || resume.education[i] !== line) return;
+        resume.education[i] = dated;
+        await ctx.career.setFact(line, dated);
         const saved = await ctx.docs.saveParts(d.id, { resume });
         S.page = undefined; rescore(S, saved);
       } }, h('span', null, line), h('span', null, inp, ' ', h('button', { class: 'sg sm', type: 'submit' }, 'Add the year'))));
@@ -521,29 +522,30 @@ export function createCustomize(ctx: CustomizeContext) {
   function body(S: Work): Kid {
     if (S.state === 'loading') return h('p', { class: 'mut', role: 'status' }, 'Loading…');
     if (S.state === 'running') {
-      const { step, round, score, n, of } = S.step!, reading = step === 'read';
+      const now: Step = S.step ?? { step: 'write', round: 1 }, { step, round, score, n, of } = now, reading = step === 'read';
       return h('div', { class: 'cz-run' }, h('span', { class: 'cz-spin', 'aria-hidden': 'true' }), h('div', null,
         h('p', { role: 'status' }, h('strong', null, reading ? `Claude is reading your PDF résumés, ${n} of ${of}…` : step === 'score' ? 'Scoring the file against the posting…' : round === 1 ? aiName() + ' is writing your résumé for this posting…' : aiName() + ' is improving the draft…')),
         h('p', { class: 'mut' }, `${reading ? 'Only the first time: their text is kept in this browser' : `Round ${round} of up to ${ROUNDS}${score === null || score === undefined ? '' : ` · last score ${score}, aiming for ${TARGET}`}`}. You can close this and carry on; a message tells you when it is ready.`),
-        button('Stop', () => { S.ctl!.abort(); })));
+        button('Stop', () => { S.ctl?.abort(); })));
     }
-    if (S.state === 'ready' || S.state === 'made') {
-      const R = S.R ? { score: S.R.score, before: S.R.before } : typeof S.doc!.score === 'number' ? { score: S.doc!.score } : null;
+    if ((S.state === 'ready' || S.state === 'made') && S.doc) {
+      const d = S.doc;
+      const R = S.R ? { score: S.R.score, before: S.R.before } : typeof d.score === 'number' ? { score: d.score } : null;
       return [
-        h('div', { class: 'cz-ready' }, h('p', { role: 'status' }, h('strong', null, S.state === 'ready' ? 'Your résumé is ready.' : `You made one for this role on ${fmtDay(S.doc!.addedAt)}.`)), h('div', { class: 'row' }, ctx.docs.saveButtons(S.doc!, 'sg on')),
-          S.doc!.resume ? h('p', { class: 'mut hint' }, 'Same words in both. Send the one the employer asks for; if they don’t say, Word is the one that was scored.') : null),
+        h('div', { class: 'cz-ready' }, h('p', { role: 'status' }, h('strong', null, S.state === 'ready' ? 'Your résumé is ready.' : `You made one for this role on ${fmtDay(d.addedAt)}.`)), h('div', { class: 'row' }, ctx.docs.saveButtons(d, 'sg on')),
+          d.resume ? h('p', { class: 'mut hint' }, 'Same words in both. Send the one the employer asks for; if they don’t say, Word is the one that was scored.') : null),
         S.rescoring ? h('p', { class: 'mut', role: 'status' }, 'Scoring your changes…') : R ? scoreLine(R) : null,
-        lengthLine(S.doc!),
+        lengthLine(d),
         S.R?.extra.length ? h('div', { class: 'cz-warn', role: 'note' }, h('strong', null, 'Check these before you send it. '), 'Your résumés do not say: ', S.R.extra.join('; '), '.') : null,
         S.R?.proven?.n ? h('p', null, h('strong', null, `${S.R.proven.n} of its ${S.R.proven.of} bullets`), ` ${S.R.proven.n === 1 ? 'has' : 'have'} come before interviews more often than your others. See Applications → What works.`) : null,
         S.R?.conflicts.length ? h('div', { class: 'cz-warn', role: 'note' }, h('strong', null, 'Your résumés disagree. '), 'This one follows your main résumé. ', h('ul', null, S.R.conflicts.map((x) => h('li', null, x)))) : null,
-        S.R && S.R.score !== null && S.R.score < TARGET ? h('p', null, `It stopped at ${S.R.score} after ${S.R.rounds} round${S.R.rounds === 1 ? '' : 's'}: going higher would mean claiming things your résumés do not show${S.doc!.pages ? ', or more pages' : ''}. If they leave something out, say so here.`) : null,
+        S.R && S.R.score !== null && S.R.score < TARGET ? h('p', null, `It stopped at ${S.R.score} after ${S.R.rounds} round${S.R.rounds === 1 ? '' : 's'}: going higher would mean claiming things your résumés do not show${d.pages ? ', or more pages' : ''}. If they leave something out, say so here.`) : null,
         questions(S), years(S),
-        S.doc!.text ? discCard(S.doc!.text, S.folds ??= new Set()) : null,
-        S.doc!.resume ? h('section', { class: 'cz-page', 'aria-label': 'Read it before you send it' }, h('h3', { class: 'h' }, 'Read it before you send it'), pageOf(S))
-          : h('details', { class: 'cz-text', open: S.state === 'ready' }, h('summary', null, 'Read it before you send it'), h('pre', { tabindex: '0' }, S.doc!.text ?? '')),
+        d.text ? discCard(d.text, S.folds ??= new Set()) : null,
+        d.resume ? h('section', { class: 'cz-page', 'aria-label': 'Read it before you send it' }, h('h3', { class: 'h' }, 'Read it before you send it'), pageOf(S, d))
+          : h('details', { class: 'cz-text', open: S.state === 'ready' }, h('summary', null, 'Read it before you send it'), h('pre', { tabindex: '0' }, d.text ?? '')),
         fromLine(S), basePick(S), usePick(S),
-        h('div', { class: 'row' }, ctx.openCover ? button('Write a cover letter too', () => { close(); ctx.openCover!(S.job); }) : null, button('Put it beside the posting', () => { close(); ctx.openWork(S.job); }), S.posting.trim() && ctx.getKey() && hasSource() ? again(S) : null,
+        h('div', { class: 'row' }, ctx.openCover ? button('Write a cover letter too', () => { close(); ctx.openCover?.(S.job); }) : null, button('Put it beside the posting', () => { close(); ctx.openWork(S.job); }), S.posting.trim() && ctx.getKey() && hasSource() ? again(S) : null,
           h('span', { class: 'mut hint' }, `${S.R ? `Cost ${usd(S.R.usd)}. ` : ''}Kept in 📄 Résumés & letters, in this browser only, and set as the résumé for this role.`)),
       ];
     }

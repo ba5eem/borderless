@@ -48,7 +48,7 @@ function signal(label: string, val: number | null, w: number | null, how: string
   const known = val !== null && val !== undefined;
   return h('div', { title: `${what}. ${known ? how : 'Unknown: not filled with a guess.'}` },
     h('span', { style: { fontSize: '12.5px' } }, label),
-    h('div', { class: 'dl' }, h('span', { class: 'ln' }), h('span', { class: 'sd' + (known ? '' : ' unk'), style: known ? { left: Math.max(0, Math.min(100, w!)) + '%' } : {} })),
+    h('div', { class: 'dl' }, h('span', { class: 'ln' }), h('span', { class: 'sd' + (known ? '' : ' unk'), style: known ? { left: Math.max(0, Math.min(100, w ?? 0)) + '%' } : {} })),
     h('span', { class: 'm v' }, known ? val : 'n/a'));
 }
 
@@ -170,7 +170,7 @@ export function drawAside() {
     outside && !place.here ? h('p', { class: 'mut note', role: 'status' }, `${c.name} is outside your current filters. `,
       h('button', { class: 'lk', type: 'button', onclick: goBack }, place.back?.id ? `← Back to ${companyOf(place.back.id)?.name ?? 'the list'}` : '← Back to the list')) : null,
     failed ? h('p', { class: 'mut note', role: 'alert' }, 'This company’s details could not be loaded. ', h('button', { class: 'lk', type: 'button', onclick: () => { loadDetail(c.id, { retry: true }); renderAside(); } }, 'Retry')) : null,
-    held ? h('p', { class: 'mut note', role: 'status' }, `Its ${c.open!.toLocaleString('en-US')} open roles are a large download, so they wait until you ask. `, loadRolesBtn(c)) : null,
+    held ? h('p', { class: 'mut note', role: 'status' }, `Its ${(c.open ?? 0).toLocaleString('en-US')} open roles are a large download, so they wait until you ask. `, loadRolesBtn(c)) : null,
     h('div', { class: 'row' },
       h('div', { class: 'who' },
         h('h1', null, c.name, startupEl(c), flagEl(c.hq)),
@@ -204,7 +204,7 @@ export function drawAside() {
     h('div', { class: 'grid3' },
       h('div', { title: `${f.tip}. A longer bar is more recent.` }, h('div', { class: 'lbl' }, 'Evidence'), h('div', { class: 'm val' }, c.updated || 'no date'), h('div', { class: 'fr ' + f.cls, style: { marginTop: '3px' } }, h('span', { style: { width: f.w + '%' } }))),
       h('div', { title: 'Company size band (employees)' }, h('div', { class: 'lbl' }, 'Size'), h('div', { class: 'm val' }, c.size), h('div', { style: { marginTop: '2px' } }, pips(c.sizeIdx === 7 ? 0 : c.sizeIdx + 1, 7))),
-      h('div', { title: 'How the company says it works. Remote-friendly: some roles are remote, others are not.' }, h('div', { class: 'lbl' }, 'Remote model'), h('div', { class: 'val' }, REMOTE[c.remote!] ?? 'Not collected'))),
+      h('div', { title: 'How the company says it works. Remote-friendly: some roles are remote, others are not.' }, h('div', { class: 'lbl' }, 'Remote model'), h('div', { class: 'val' }, (c.remote && REMOTE[c.remote]) ?? 'Not collected'))),
     h('div', { class: 'line' }, h('span', { class: 'mut' }, 'Stack '), h('span', { class: 'm' }, c.tech.length ? c.tech.map((t, i) => [i ? ', ' : '', h('span', { class: stack().includes(t) ? 'mine' : '', title: stack().includes(t) ? 'In your stack' : null }, t)]) : 'Not collected')),
     h('div', { class: 'line' }, h('span', { class: 'mut' }, 'Overlap with you '), !stack().length ? h('button', { class: 'lk', type: 'button', onclick: () => need('prefs').open() }, 'add your skills in ⚙ Preferences') : c.tech.length ? (c.overlap.join(', ') || 'none') : 'unknown, no stack data'));
 
@@ -228,7 +228,7 @@ export function drawAside() {
           h('div', { class: 'dn' }, h('span', { style: { height: Math.round(x.closed / dmax * 100) + '%' } })));
       })) : h('div', { class: 'loading d30-wait' }, daily ? 'No activity yet' : wait),
       // While loading, the chart's place is kept so the panel does not jump when it arrives (#208).
-      h('div', { class: 'm mut ends', style: daily?.length ? null : { visibility: 'hidden' } }, h('span', null, daily?.length ? fmtDay(daily[0].day) : '·'), h('span', null, 'today')),
+      h('div', { class: 'm mut ends', style: daily?.length ? null : { visibility: 'hidden' } }, h('span', null, daily?.[0] ? fmtDay(daily[0].day) : '·'), h('span', null, 'today')),
       dTot ? [h('div', { style: { marginTop: '8px', fontSize: '11.5px' }, class: 'mut' }, 'Open roles by department'),
         h('div', { class: 'mix' }, dept.map((x) => h('span', { class: x.key, title: `${x.label}: ${x.n} open (${Math.round(x.n / dTot * 100)}%)`, style: { width: (x.n / dTot * 100) + '%' } }))),
         h('div', { class: 'mixl' }, dept.map((x) => h('span', null, `${x.label} `, h('span', { class: 'm' }, Math.round(x.n / dTot * 100) + '%'))))] : null,
@@ -242,8 +242,8 @@ export function drawAside() {
   const hasBoard = c.tracked === 'board';
   // Hiring consistency from observed months replaces the eligibility score and the placeholders (#143, #160).
   const signals = need('intel').consistency(c, { sec: 'signals', title: 'Signals', before: h('div', { class: 'sig' },
-    signal('Open roles now', hasBoard ? c.open : null, Math.min(100, Math.log2(1 + c.open!) / Math.log2(65) * 100), 'Open on the job board at the last check.', 'How many roles are open'),
-    signal('New roles, 30 days', hasBoard ? c.new30 : null, Math.min(100, Math.log2(1 + c.new30!) / Math.log2(33) * 100), 'Appeared after tracking began.', 'How fast it is adding roles'),
+    signal('Open roles now', hasBoard ? c.open : null, Math.min(100, Math.log2(1 + (c.open ?? 0)) / Math.log2(65) * 100), 'Open on the job board at the last check.', 'How many roles are open'),
+    signal('New roles, 30 days', hasBoard ? c.new30 : null, Math.min(100, Math.log2(1 + (c.new30 ?? 0)) / Math.log2(33) * 100), 'Appeared after tracking began.', 'How fast it is adding roles'),
     signal('Stack fit', c.fit, c.fit, 'Stack tags vs. yours.', 'How well its tech matches yours')) });
 
   if (hasBoard) {
@@ -300,7 +300,7 @@ export function drawAside() {
 
   // Everything but the roles is one line until you open it (#436, #437, #438).
   foldSection(news, newsKey(d, wait));
-  foldSection(profile, profileKey(c, REMOTE[c.remote!], stack().length > 0));
+  foldSection(profile, profileKey(c, c.remote ? REMOTE[c.remote] : undefined, stack().length > 0));
   if (activity) foldSection(activity, activityKey(c));
   foldSection(signals, signalsKey(c, need('intel').months(c)));
   foldSection(prepare, hiringKey(c, C, P));
@@ -318,5 +318,5 @@ export function drawAside() {
 // HELD_ROLES open roles (the biggest are tens of megabytes) waits for a click on Load roles.
 // A company you pick loads at once, whatever its size.
 const HELD_ROLES = 1000;
-const heldBack = (c: Company) => !place.picked && c.tracked === 'board' && c.open! > HELD_ROLES;
-const loadRolesBtn = (c: Company) => h('button', { class: 'sg sm', type: 'button', onclick: () => { place.picked = true; renderAside(); } }, `Load ${c.open!.toLocaleString('en-US')} roles`);
+const heldBack = (c: Company) => !place.picked && c.tracked === 'board' && (c.open ?? 0) > HELD_ROLES;
+const loadRolesBtn = (c: Company) => h('button', { class: 'sg sm', type: 'button', onclick: () => { place.picked = true; renderAside(); } }, `Load ${(c.open ?? 0).toLocaleString('en-US')} roles`);

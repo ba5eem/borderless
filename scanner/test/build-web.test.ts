@@ -54,7 +54,7 @@ test('a removed file is gone after the next build, and a broken one leaves the l
 test('the real build: the same first download, and every file a script names by address is there', async () => {
   const { first, phone } = await built;
   assert.doesNotMatch(fs.readFileSync(path.join(real, 'theme.js'), 'utf8'), /^\s*(?:export|import)\b/m, 'theme.js is a classic script');
-  assert.deepEqual([first.length, phone.length], [104, 94]);
+  assert.deepEqual([first.length, phone.length], [105, 95]);
   const files = [...fs.readFileSync(path.join(real, 'index.html'), 'utf8').matchAll(/(?:href|src)="(js\/[^"]+)"/g)].map((m) => m[1]);
   assert.ok(files.length <= 7, `${files.length} files for both layouts together, ${files}`); // five for a visit; they were 31 (#530)
   assert.deepEqual(first.filter((m) => /^(?:backup|backup-io|data-ui|chat\/talks)\.js$/.test(m)), [], 'backups load with ⇅ Your data (#554)');

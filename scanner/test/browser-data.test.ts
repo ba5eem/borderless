@@ -98,7 +98,7 @@ test('restoring a backup never stores the Claude key in plain text', async () =>
   assert.equal(s.apiKey, undefined);
   assert.ok(vault.isSealed(s.apiKeySealed));
   assert.equal(await vault.unseal(s.apiKeySealed), 'sk-ant-device');
-  assert.ok(!JSON.stringify([...kv().values()], (k, v) => (v instanceof ArrayBuffer ? null : v)).includes('sk-ant-device'));
+  assert.ok(!JSON.stringify([...kv().values()], (_k, v) => (v instanceof ArrayBuffer ? null : v)).includes('sk-ant-device'));
 
   // A backup without a key keeps the one saved here, and how it is kept.
   await store.importAll(backup({ keyMode: 'session', theme: 'dark' }), { restoreKey });

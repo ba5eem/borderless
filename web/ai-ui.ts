@@ -16,6 +16,7 @@ import { loadOpen, shortlistPlan, plan as makePlan, run as runPlan, costText, ma
 import { PROVIDERS, ANTHROPIC, NO_KEY, aiName, isClaude, setActive } from './llm/providers.ts';
 import { later } from './later.ts';
 import { fetched, onDemand } from './ondemand.ts';
+import { sure } from './sure.ts';
 import type { Owner } from './sign-in.ts';
 import type { ProviderId } from './llm/providers.ts';
 import type { ServicePatch } from './llm/settings.ts';
@@ -152,7 +153,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
   /** Reads the other services' keys and makes the chosen one the service every feature uses. */
   async function loadService() {
     const l = await store.get('kv', 'llm').catch(() => null);
-    A.llm = { provider: PROVIDERS[l?.provider!] ? l!.provider : ANTHROPIC, services: { ...l?.services } };
+    A.llm = { provider: l?.provider && PROVIDERS[l.provider] ? l.provider : ANTHROPIC, services: { ...l?.services } };
     for (const id of Object.keys(PROVIDERS) as ProviderId[]) {
       if (id === ANTHROPIC) continue;
       A.keys[id] = PROVIDERS[id].noKey ? NO_KEY : tab.get(`${SESSION_KEY}.${id}`) || await vault.unseal(A.llm.services[id]?.sealed);
@@ -206,7 +207,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
   async function init(m: Mine, save: () => void, onStack: () => void = () => {}) {
     mine = m; saveMine = save; restack = onStack;
     if (!profileKeeper.ready) { await profileKeeper.load(); restack(); }
-    const [settings, spend, lastVisit, lastRun] = await Promise.all((['settings', 'spend', 'lastVisit', 'lastRun'] as const).map((k) => store.get('kv', k)) as unknown as [Promise<Settings | undefined>, Promise<Record<string, number> | undefined>, Promise<Day | undefined>, Promise<LastRun | undefined>]);
+    const [settings, spend, lastVisit, lastRun] = await Promise.all([store.get('kv', 'settings'), store.get('kv', 'spend'), store.get('kv', 'lastVisit'), store.get('kv', 'lastRun')]);
     A.settings = { keyMode: 'device', ...settings };
     // Read to the end before anything may use it: a key that only some features see looks missing to the others.
     let key = '';
@@ -242,7 +243,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
   /** What to check and score, for the profile, roles and key as they are now. → false when something newer took over. */
   async function replan(): Promise<boolean> {
     const n = ++plans;
-    A.candidates = A.open!.filter((p) => passesCodeFilter(p, A.profile));
+    A.candidates = sure(A.open, 'the open roles').filter((p) => passesCodeFilter(p, A.profile));
     const order = await closeness?.rank(A.candidates) ?? null;
     if (n !== plans) return false;
     const next = await makePlan({ candidates: A.candidates, profile: A.profile, profHash: A.profHash, labels: A.labels, fits: A.fits, pages: A.pages, order });
@@ -252,7 +253,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
   }
   function setStatus() {
     const work = A.plan ? A.plan.needLabel.length + A.plan.needFit.length + A.plan.needPage.length : 0;
-    A.status = !A.apiKey ? 'nokey' : work === 0 ? 'idle' : A.plan!.needsConfirm ? 'confirm' : 'ready';
+    A.status = !A.apiKey ? 'nokey' : work === 0 || !A.plan ? 'idle' : A.plan.needsConfirm ? 'confirm' : 'ready';
   }
 
   /** Loads open roles and works out what is new. auto: runs it when it is small and you turned that on (#376). */
@@ -279,7 +280,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
     setStatus();
     renderBar(); onChange();
     if (owner?.signedIn) uploadLabels().catch((err) => console.warn('Saving labels to the server:', err.message));
-    if (auto && A.status as Status === 'ready' && mayAutoRun(A.settings, A.plan!)) start();
+    if (auto && A.status as Status === 'ready' && A.plan && mayAutoRun(A.settings, A.plan)) start();
   }
 
   /**
@@ -290,7 +291,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
   function mergeServerLabels(): Promise<void> {
     const now: Promise<void> = merging = mergeLabels(() => merging === now);
     // Overtaken by a newer one: done when that one is.
-    return now.then(() => (merging === now ? undefined : merging!));
+    return now.then(() => (merging === now || !merging ? undefined : merging));
   }
   async function mergeLabels(current: () => boolean) {
     let fresh: Map<string, AiLabel>;
@@ -300,7 +301,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
     const local = shown.length ? await store.all('labels') : null;
     if (!current()) return;
     if (local) {
-      for (const k of shown) { if (local.has(k)) A.labels.set(k, local.get(k)!); else A.labels.delete(k); }
+      for (const k of shown) { const l = local.get(k); if (l) A.labels.set(k, l); else A.labels.delete(k); }
     }
     A.serverLabels = fresh;
     for (const [k, l] of A.serverLabels) {
@@ -363,7 +364,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
   const btn = (label: string, onclick: (e: MouseEvent) => unknown, cls = '') => h('button', { class: 'sg sm ' + cls, onclick }, label);
   function summary() {
     const scored = A.candidates.filter((p) => A.fits.has(fitKey(p, A.profHash)));
-    const good = scored.filter((p) => A.fits.get(fitKey(p, A.profHash))!.score >= 80 && eligibility(A.labels.get(labelKey(p)), A.profile, p) !== 'no');
+    const good = scored.filter((p) => (A.fits.get(fitKey(p, A.profHash))?.score ?? 0) >= 80 && eligibility(A.labels.get(labelKey(p)), A.profile, p) !== 'no');
     return `${num(scored.length)} scored · ${num(good.length)} worth applying`;
   }
   function renderBar() {
@@ -372,14 +373,14 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
     let body: Kid[];
     if (s === 'planning') body = [beat(), h('span', null, 'Looking for roles that are new since your last visit…')];
     else if (s === 'nokey') body = [h('span', { class: 'spark' }, '✦'), h('span', null, `${p ? num(A.candidates.length) + ' roles match your title filters. ' : ''}Add your own AI key (Claude or another) to check which are truly worldwide and score them against your profile.`), btn('Add key', () => openSettings('key'), 'on')];
-    else if (s === 'confirm' || s === 'ready') {
+    else if ((s === 'confirm' || s === 'ready') && p) {
       body = [h('span', { class: 'spark' }, '✦'), h('span', null,
-        `${num(p!.needLabel.length)} new roles to check, about ${num(p!.fitGuess)} to score`, p!.left ? ` (the closest to you; ${num(p!.left)} further away are left out)` : '', p!.needPage.length ? `, ${num(p!.needPage.length)} careers pages to read` : '',
-        ' · ', h('strong', null, costText(p!)), p!.unpriced.length ? null : h('span', { class: 'mut' }, ` (${isClaude() ? 'Haiku' : 'fast model'} ${usd(p!.est.labels + p!.est.pages)}, ${isClaude() ? 'Sonnet' : 'strong model'} ${usd(p!.est.fits)})`)),
+        `${num(p.needLabel.length)} new roles to check, about ${num(p.fitGuess)} to score`, p.left ? ` (the closest to you; ${num(p.left)} further away are left out)` : '', p.needPage.length ? `, ${num(p.needPage.length)} careers pages to read` : '',
+        ' · ', h('strong', null, costText(p)), p.unpriced.length ? null : h('span', { class: 'mut' }, ` (${isClaude() ? 'Haiku' : 'fast model'} ${usd(p.est.labels + p.est.pages)}, ${isClaude() ? 'Sonnet' : 'strong model'} ${usd(p.est.fits)})`)),
       btn('Run', start, 'on'), btn('Not now', () => { A.status = 'idle'; renderBar(); })];
-    } else if (s === 'running') {
-      const pct = pr!.total ? Math.round(pr!.done / pr!.total * 100) : 0;
-      body = [beat(), h('span', null, `${stageText[pr!.stage] ?? ''} · `, h('span', { class: 'm' }, `${num(pr!.done)} / ${num(pr!.total)}`), p?.unpriced.length && !pr!.usd ? null : h('span', { class: 'mut m' }, ` · ${usd(pr!.usd)}`)),
+    } else if (s === 'running' && pr) {
+      const pct = pr.total ? Math.round(pr.done / pr.total * 100) : 0;
+      body = [beat(), h('span', null, `${stageText[pr.stage] ?? ''} · `, h('span', { class: 'm' }, `${num(pr.done)} / ${num(pr.total)}`), p?.unpriced.length && !pr.usd ? null : h('span', { class: 'mut m' }, ` · ${usd(pr.usd)}`)),
         h('span', { class: 'prog' }, h('span', { style: { width: pct + '%' } })), btn('Stop', () => A.abort?.abort())];
     } else if (s === 'error') body = [h('span', { class: 'err' }, A.message), btn('Retry', () => refresh())];
     else {
@@ -403,7 +404,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
     closeness, shown, trackingSince,
     openPrefs: () => openPrefs?.(),
     updateProfile: (patch) => updateProfile(patch),
-    state: () => A, whereBadge, companyName, selectCompany, openPosting, openSettings, tracker, mine: () => mine!, saveMine: () => saveMine(), onChange, onTracked, summary,
+    state: () => A, whereBadge, companyName, selectCompany, openPosting, openSettings, tracker, mine: () => mine ?? { watch: {}, notes: {}, hidden: {} }, saveMine: () => saveMine(), onChange, onTracked, summary,
     preview: (list) => shortlistPlan({ list, profile: A.profile, profHash: A.profHash, labels: A.labels, fits: A.fits }),
     runPlan: (p) => { if (!A.apiKey || A.status === 'running') return; A.plan = p; start(); },
   }), onChange);
@@ -416,7 +417,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
     const inside = postingDialog.contains(document.activeElement);
     postingTitle.textContent = title;
     putChildren(postingDialog, [postingHead, ...kids.filter((k): k is Node => !!k)]);
-    if (inside && !postingDialog.contains(document.activeElement)) postingHead.querySelector('button')!.focus();
+    if (inside && !postingDialog.contains(document.activeElement)) postingHead.querySelector('button')?.focus();
   }
   let postingReq = 0; // only the latest request may fill the dialog, and not once it is closed (#102)
   async function openPosting(id: number) {

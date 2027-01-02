@@ -13,6 +13,7 @@ import { activeConfig, isClaude, modelFor, PROVIDERS, ANTHROPIC, NO_KEY } from '
 import { cost, estimate, HAIKU, SONNET, WW_VERSION } from './llm/price.ts';
 import { compatClient, ProviderError } from './llm/openai-compat.ts';
 import { redact } from './redact.ts';
+import { sure } from './sure.ts';
 import type { BulletRecord } from './bullets.ts';
 import type { JsonSchema } from './llm/openai-compat.ts';
 import type { ProviderId } from './llm/providers.ts';
@@ -120,7 +121,7 @@ export async function makeClient(apiKey: string, only = ''): Promise<AiClient> {
 export async function testKey(client: AiClient): Promise<string> {
   if (!client.provider) { await client.models.list({ limit: 1 }); return ''; }
   const pr = PROVIDERS[client.provider];
-  await client.checkKey!();
+  await client.checkKey?.();
   const ids = new Set((await client.models.list()).data.map((m) => m.id));
   const missing = [...new Set([modelFor(HAIKU), modelFor(SONNET)])].filter((m) => !ids.has(m));
   if (!missing.length) return '';
@@ -404,7 +405,7 @@ export async function summarizeArticle(client: AiClient, { url, title, company }
     if (res.stop_reason !== 'pause_turn') break;
     params.messages = [...params.messages, { role: 'assistant', content: res.content }];
   }
-  return { ...jsonOut<ArticleAnswer>(res!, usd), usd };
+  return { ...jsonOut<ArticleAnswer>(sure(res, 'the answer'), usd), usd };
 }
 
 // ---------- a clearer GitHub issue (#514) ----------

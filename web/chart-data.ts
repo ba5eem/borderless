@@ -4,21 +4,21 @@ import { sum } from './constants.ts';
 import type { Company, Mine, Pulse } from './types.ts';
 
 /** The first month counted from its start to its end: in the ones before, only roles still open when tracking began are known. */
-export const trackMonth = (P: Pick<Pulse, 'trackingSince' | 'months'>): string => (P.trackingSince ? P.trackingSince.slice(0, 7) : P.months.at(-1)!);
+export const trackMonth = (P: Pick<Pulse, 'trackingSince' | 'months'>): string => (P.trackingSince ? P.trackingSince.slice(0, 7) : P.months.at(-1) ?? '');
 
 /** Roles posted per month and department, at the companies that have a job board. */
 export function demandOf(P: Pick<Pulse, 'months' | 'depts'>, rows: Pick<Company, 'months'>[]) {
   const by = P.months.map(() => P.depts.map(() => 0));
   let boards = 0;
-  rows.forEach((c) => { if (!c.months) return; boards++; c.months.forEach((m, i) => m.forEach((n, k) => { by[i][k] += n; })); });
+  rows.forEach((c) => { if (!c.months) return; boards++; c.months.forEach((m, i) => { const at = by[i]; if (at) m.forEach((n, k) => { at[k] = (at[k] ?? 0) + n; }); }); });
   const totals = by.map(sum);
   return { by, totals, max: Math.max(1, ...totals), boards };
 }
 
 /** Roles that came and went on each of the last days. */
 export function dailyOf(P: Pick<Pulse, 'days'>, rows: Pick<Company, 'daily'>[]) {
-  const by = P.days.map(() => [0, 0]);
-  rows.forEach((c) => c.daily?.forEach(([n, x], i) => { by[i][0] += n; by[i][1] += x; }));
+  const by = P.days.map((): [opened: number, closed: number] => [0, 0]);
+  rows.forEach((c) => c.daily?.forEach(([n, x], i) => { const at = by[i]; if (at) { at[0] += n; at[1] += x; } }));
   return { by, max: Math.max(1, ...by.map(([n, x]) => Math.max(n, x))), opened: sum(by.map((d) => d[0])), closed: sum(by.map((d) => d[1])) };
 }
 

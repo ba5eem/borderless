@@ -47,12 +47,12 @@ export function formAt(address: string): { system: FillSystem; board: string; jo
   let u: URL;
   try { u = new URL(address); } catch { return null; }
   if (u.protocol !== 'https:') return null;
-  const parts = u.pathname.split('/').filter(Boolean);
+  const parts = u.pathname.split('/').filter(Boolean), [board, second, third] = parts;
   if (GREENHOUSE.has(u.hostname)) {
     if (parts[0] === 'embed' && parts[1] === 'job_app') { const board = u.searchParams.get('for'), job = u.searchParams.get('token'); return board && job ? { system: 'greenhouse', board, job } : null; }
-    return parts.length === 3 && parts[1] === 'jobs' && /^\d+$/.test(parts[2]) ? { system: 'greenhouse', board: parts[0], job: parts[2] } : null;
+    return parts.length === 3 && board && second === 'jobs' && third && /^\d+$/.test(third) ? { system: 'greenhouse', board, job: third } : null;
   }
-  if (LEVER.has(u.hostname)) return (parts.length === 2 || (parts.length === 3 && parts[2] === 'apply')) && /^[\w-]{1,80}$/.test(parts[1]) ? { system: 'lever', board: parts[0], job: parts[1] } : null;
+  if (LEVER.has(u.hostname)) return board && second && (parts.length === 2 || (parts.length === 3 && third === 'apply')) && /^[\w-]{1,80}$/.test(second) ? { system: 'lever', board, job: second } : null;
   return null;
 }
 const lower = (s: string) => s.toLowerCase();
@@ -97,12 +97,12 @@ export function packetOf(p: Prepared, filled: Filled[], approved: boolean, files
   if (cannotFill(p, approved) || !p.form || !at || !p.url) return null;
   const fields: PacketField[] = [], left: string[] = [];
   for (const x of filled) {
-    const f = x.field, sure = x.value !== null && (x.from === 'verified' || x.from === 'generated' || x.from === 'found');
+    const f = x.field, value = x.value, sure = value !== null && (x.from === 'verified' || x.from === 'generated' || x.from === 'found');
     if (!sure) { left.push(x.held === undefined ? f.label : `${f.label} (you left it empty)`.slice(0, 600)); continue; }
     if (f.type === 'file') {
       const file = x.doc ? files[x.doc] : null;
       if (file && file.data.length * 0.75 <= MAX_FILE) fields.push({ name: f.name, label: f.label, type: f.type, file }); else left.push(f.label);
-    } else fields.push({ name: f.name, label: f.label, type: f.type, value: x.value! });
+    } else fields.push({ name: f.name, label: f.label, type: f.type, value });
   }
   return { v: 1, key: p.key, title: p.job.title ?? 'A role', system: p.form.platform as FillSystem, board: at.board, job: at.job, url: p.form.applyUrl || p.url, fields, left };
 }

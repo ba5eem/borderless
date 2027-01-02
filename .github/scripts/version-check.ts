@@ -27,15 +27,17 @@ export function problem(changed: string[], base: string, head: string) {
   if (!app.length) return null;
   const was = readVersion(base), now = readVersion(head);
   if (!now.version || !now.released) return 'web/version.js has no VERSION or RELEASED';
-  const steps = ['patch', 'minor', 'major'].map((k) => [k, bump(was.version!, k)]);
-  if (now.version === was.version) {
-    return `This pull request changes the app (${app.slice(0, 3).join(', ')}${app.length > 3 ? ', …' : ''}) but VERSION is still ${was.version}.\n`
+  const { version, released } = was;
+  if (!version || !released) return 'web/version.js had no VERSION or RELEASED before this pull request';
+  const steps = ['patch', 'minor', 'major'].map((k) => [k, bump(version, k)]);
+  if (now.version === version) {
+    return `This pull request changes the app (${app.slice(0, 3).join(', ')}${app.length > 3 ? ', …' : ''}) but VERSION is still ${version}.\n`
       + `Run one of: ${steps.map(([k, v]) => `node scripts/bump-version.ts ${k} (${v})`).join('; ')}.`;
   }
   if (!steps.some(([, v]) => v === now.version)) {
-    return `VERSION went from ${was.version} to ${now.version}; one step is ${steps.map(([k, v]) => `${v} (${k})`).join(', ')}.`;
+    return `VERSION went from ${version} to ${now.version}; one step is ${steps.map(([k, v]) => `${v} (${k})`).join(', ')}.`;
   }
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(now.released) || now.released < was.released!) return `RELEASED ${now.released} is not a date on or after ${was.released}.`;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(now.released) || now.released < released) return `RELEASED ${now.released} is not a date on or after ${released}.`;
   return null;
 }
 
