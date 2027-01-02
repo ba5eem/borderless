@@ -85,7 +85,7 @@ export function createDataUI({ apiKey = () => '', getMine = () => null, restoreK
     const confText = Object.entries(conflicts).map(([k, n]) => `${n} ${CONFLICT_LABEL[k] ?? k}`).join(', ');
     const radio = <V extends string>(name: string, value: V, cur: string, label: string, set: (v: V) => void) => h('label', { class: 'chk' }, h('input', { type: 'radio', name, value, checked: cur === value, onchange: () => { set(value); fill(); } }), ' ', label);
     return h('div', { class: 'restore-preview', role: 'region', 'aria-label': 'Backup preview' },
-      h('h4', null, `Backup: ${p.name}`),
+      h('h4', null, 'Backup: ', h('span', { 'data-private': '' }, p.name)),
       check.ok ? h('p', { class: 'mut' }, `Made ${when(check.exportedAt)} · format version ${check.version}. Nothing has been changed yet.`) : null,
       check.errors.length ? h('ul', { class: 'bad' }, check.errors.map((e) => h('li', null, e))) : null,
       inFile ? h('table', { class: 'data-sum' }, h('thead', null, h('tr', null, h('th', null, ''), h('th', { class: 'm' }, 'In the file'), h('th', { class: 'm' }, 'Here now'))),

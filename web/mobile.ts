@@ -186,7 +186,7 @@ async function startMobile(app: HTMLElement, parts: Services, hand: Handoff | nu
     const name: Partial<Record<keyof Filters, string>> = { q: `“${S.q.trim()}”`, fStatus: STATUS[S.fStatus]?.tiny, fCat: CAT_LABEL[S.fCat], fTech: S.fTech, fSize: `${S.fSize} staff`, fRemote: REMOTE_FILTER.find(([k]) => k === S.fRemote)?.[1],
       fAts: S.fAts === 'none' ? 'Careers page only' : (JOB_SYSTEMS as Record<string, string>)[S.fAts] ?? S.fAts, fWatch: 'Watchlist', fHiring: 'also with nothing open', fListed: FOR_ME_LABEL, fAbroad: ABROAD_LABEL, fStartup: STARTUP_LABEL, fDirect: 'Applies direct',
       ...Object.fromEntries(EFFORT_FILTERS.map(([k, n, opts]) => [k, `${n}: ${opts.find(([v]) => v === S[k])?.[1] ?? S[k]}`])) };
-    return h('div', { class: 'fnote', role: 'status' }, effortWait(), h('span', null, h('b', null, `${list().length} of ${C.length}`), ' · ', act.map((k) => name[k]).filter(Boolean).join(' · ')), hide,
+    return h('div', { class: 'fnote', role: 'status' }, effortWait(), h('span', null, h('b', null, `${list().length} of ${C.length}`), ' · ', act.filter((k) => name[k]).map((k, i) => [i ? ' · ' : '', k === 'q' ? h('span', { 'data-private': '' }, name[k]) : name[k]])), hide,
       h('button', { type: 'button', onclick: clearFilters }, 'Clear'));
   }
 

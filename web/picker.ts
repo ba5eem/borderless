@@ -9,7 +9,7 @@
 
 import { h, popups } from './dom.ts';
 import { modes } from './modes.ts';
-import { publicText, viewOf, withoutPersonal } from './private.ts';
+import { PRIVATE, publicText, viewOf, withoutPersonal } from './private.ts';
 
 export interface PickRect { x: number; y: number; w: number; h: number }
 /** One picked element or area. */
@@ -41,9 +41,9 @@ const MAX = 10;
 /** Text that is safe to show in a public issue: short, no emails, no keys, no phone numbers. */
 export const redact = (s: unknown, n = 80): string => withoutPersonal(String(s ?? '').replace(/\s+/g, ' ').trim()).slice(0, n);
 
-/** What an element is called: its label, or its words. In a place about you a label can hold a name ("Remove Jordan.pdf"), so there only the words of the page count. */
+/** What an element is called: its label, or its words. In a place about you, and on a button that shows a word of yours, a label can hold it too ("Remove Jordan.pdf"), so there only the words of the page count. */
 function nameOf(el: Element): string {
-  const open = viewOf(el) === 'open', own = open && (el.getAttribute('aria-label') || el.getAttribute('title'));
+  const open = viewOf(el) === 'open' && !publicText(el).includes(PRIVATE), own = open && (el.getAttribute('aria-label') || el.getAttribute('title'));
   if (own) return own;
   if (!/^(input|textarea|select)$/.test(el.localName)) return publicText(el);
   const label = (el as HTMLInputElement).labels?.[0];
@@ -55,7 +55,8 @@ export function selectorOf(el: Element | null): string {
   const parts: string[] = [];
   for (let e: Element | null = el, i = 0; e && e.nodeType === 1 && i < 5; e = e.parentElement, i++) {
     let s = e.localName;
-    if (e.id && /^[A-Za-z][\w-]*$/.test(e.id)) { parts.unshift(`${s}#${e.id}`); break; }
+    // An id with a number in it can be of one of your records (the role an application is for).
+    if (e.id && /^[A-Za-z][\w-]*$/.test(e.id) && !(/\d/.test(e.id) && viewOf(e) !== 'open')) { parts.unshift(`${s}#${e.id}`); break; }
     const sec = e.getAttribute('data-sec');
     if (sec) s += `[data-sec="${sec}"]`;
     const cls = [...e.classList].filter((c) => /^[A-Za-z][\w-]*$/.test(c) && !/^(sel|on|open|w|hid|ap|busy|pick-)/.test(c)).slice(0, 2);

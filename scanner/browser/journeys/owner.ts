@@ -410,6 +410,55 @@ journey('a picture for an issue shows the page, and what is yours as bars (#578)
   clean(problems);
 });
 
+// Everything of the person's holds "Zq" here. What a picture would write, and what is written down about a pick, must not.
+for (const width of [1400, 390]) journey(`nothing of yours is readable in a picture or a pick, in the lists, popups and questions of the app: ${width} px wide (#578)`, async () => {
+  const phone = width < 800, at = '2026-12-10T09:00:00Z', job = (key: string, more = {}) => ({ key, title: `Zqtitle ${key}`, companyName: `Zqemployer ${key}`, url: `https://elsewhere.example/${key}`, savedAt: at, prepMs: 0, events: [], ...more });
+  const { page, context, problems } = await app({ width, height: 900, hash: '#northwind', cookie: await fx.ownerCookie(), kv: { ...RETURNING, mine: { notes: { northwind: 'Zqnote: my cousin works there' } },
+    documents: { d1: { id: 'd1', name: 'Zqfile CV', kind: 'resume', type: 'text/plain', size: 0, text: 'Zqname Sample\nSkills\nNode.js', textFrom: 'typed', addedAt: at, updatedAt: at } },
+    savedSearches: { s1: { id: 's1', name: 'Zqsearch', filters: { q: 'Zqwords' }, updatedAt: at } },
+    tracker: { jobs: { x1: job('x1'), x2: job('x2', { appliedAt: at, source: 'you', note: 'Zqremark', events: [{ type: 'submitted', at }] }) }, opens: [], browse: {} } } });
+  const look = async (where: string, shown: RegExp) => {
+    await atRest(page);
+    const { leaks, words } = await page.evaluate(async () => {
+      const { redraw } = await import('/redraw.js'), { describe } = await import('/picker.js'), leaks: string[] = [], words: string[] = [];
+      const was = CanvasRenderingContext2D.prototype.fillText;
+      CanvasRenderingContext2D.prototype.fillText = function (t, ...to) { words.push(t); return was.call(this, t, ...to); };
+      try { await redraw({ x: 0, y: 0, w: innerWidth, h: innerHeight }); } finally { CanvasRenderingContext2D.prototype.fillText = was; }
+      const walk = (root: Document | ShadowRoot) => { for (const el of root.querySelectorAll('*')) { if (el.shadowRoot) walk(el.shadowRoot); if (el.getBoundingClientRect().width) { const facts = JSON.stringify(describe(el)); if (/zq/i.test(facts)) leaks.push(facts); } } };
+      walk(document);
+      return { leaks: [...leaks, ...words.filter((w) => /zq/i.test(w))], words: words.join(' ') };
+    });
+    assert.deepEqual(leaks.slice(0, 5), [], where); assert.match(words, shown, `${where}: what it is about shows`);
+  };
+  const note = page.locator('[data-sec="note"]');
+  await note.locator('.fold-key').getByText('Zqnote').waitFor(); await atRest(page); await note.scrollIntoViewIfNeeded();
+  await look('the note of a company, folded', /note/i);
+  await page.goto(`${fx.base}/`);
+  const box = page.getByRole('searchbox', { name: 'Search companies' });
+  await box.fill('Zqsought'); await page.locator('.fnote').getByText('Zqsought').first().waitFor();
+  await look('what you searched for', /0 of \d+/); await box.fill('');
+  await page.getByRole('button', { name: 'Applications' }).first().click();
+  await page.getByText('Zqtitle').first().waitFor(); await look('Applications', /Applications|Saved/);
+  await page.getByRole('button', { name: /Résumés/ }).first().click();
+  const files = page.getByRole('dialog', { name: 'Résumés and cover letters' }); await files.getByText('Zqfile').first().waitFor();
+  await look('your files', /Remove/);
+  await files.getByRole('button', { name: 'Remove Zqfile CV' }).click(); await page.locator('.ask-dlg').getByText('Zqfile').waitFor();
+  await look('the question before a file goes', /Cancel/);
+  await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
+  if (!phone) {
+    await signedIn(page); await page.keyboard.press('Escape');
+    await context.route('**/api/admin/companies', (r) => r.fulfill({ status: 201, json: { id: 'zqnew', checking: true } }));
+    await more(page).click(); await page.getByRole('button', { name: 'Admin', exact: true }).click(); await page.locator('#a-name').fill('Zqcompany'); await page.locator('#a-site').fill('https://zqcompany.example');
+    await page.getByRole('button', { name: 'Add and find its job board' }).click(); await page.locator('.osay, .olive').getByText('Zqcompany').first().waitFor();
+    await look('Admin, a company just typed', /Owner admin/i); await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: /Searches/ }).first().click(); await page.getByRole('dialog', { name: 'Saved searches' }).getByText('Zqsearch').first().waitFor();
+    await look('saved searches', /Your searches/i);
+    await page.getByRole('button', { name: 'Zqsearch', exact: true }).click(); await page.locator('.fchip').getByText('Zqwords').waitFor(); await page.keyboard.press('Escape');
+    await look('a saved search in use', /Clear all/);
+  }
+  clean(problems, { errors: [/status of 401/] });
+});
+
 journey('Admin: a button says at once that it works and then what came of it, where you pressed it (#570)', async () => {
   const { page, context, problems } = await app({ kv: RETURNING, cookie: await fx.ownerCookie() });
   await signedIn(page);
