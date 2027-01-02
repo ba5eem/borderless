@@ -926,6 +926,13 @@ const chat = createChatHost({ load: loadChat, redraw: () => render(), failed: ()
 if (beginsInChat) { import('./chat/ui.ts').catch(() => {}); }
 const chatBtn = h('button', { class: 'sg sm chat-btn', type: 'button', title: 'The simple way: every job is a conversation. What you keep and send shows in both.', onclick: () => chat.enter() }, 'Chat');
 const askBtn = h('button', { class: 'sg sm ask-btn', type: 'button', hidden: true, title: 'Ask about companies, roles and your own search. Uses your AI key.', onclick: () => copilot.open() }, '✦ Ask');
+// The notices at the bottom (app.css .bars, #539, #540): floats above, the banners under them. --bars is their height, for a page that scrolls behind them.
+const floats = h('div', { class: 'floats' });
+function notices(...banners: HTMLElement[]) {
+  const el = h('div', { class: 'bars' }, floats, ...banners);
+  new ResizeObserver(() => document.documentElement.style.setProperty('--bars', `${el.offsetHeight}px`)).observe(el);
+  return el;
+}
 const showAsk = () => { askBtn.hidden = !ai?.hasKey(); };
 const views = createViews({ select: (id) => select(id), isWatched: (id) => !!mine.watch[id], selected: () => S.sel, more: () => render(), nothing, monthLabel: (i) => monLabel(P.months[i]), evidence: (c) => evidenceShort(companyEvidence(c, P.asOf)) });
 /** Look ahead (#262): over the employers the filters show, open roles now or not. */
@@ -1220,7 +1227,7 @@ async function start() {
   MOBILE_Q.addEventListener('change', () => { crossBreakpoint(); });
   // A tab left open across a deploy reloads onto the new code, the same way (build.ts).
   build = watchBuild({ reload: crossBreakpoint });
-  document.body.append(build.bar);
+  floats.prepend(build.bar);
   if (MOBILE_Q.matches) { await startPhone(app); catchUp(); return; }
   if (handoff?.view) S.view = handoff.view;
   else if (landing.start() && S.view !== 'compare') S.view = landing.start()!;
@@ -1273,7 +1280,7 @@ async function start() {
   themes = createThemes({ onChange: () => globe?.redraw() });
   focus.onChange(goals.draw);
   nav = createDesktopNav();
-  app.replaceChildren(buildHeader(), noteEl, nav.el, apps.banner, focus.banner, layout.editBar, topEl, h('div', { class: 'body' }, mainEl, layout.splitter, asideEl), footer(), newJobs.dialog, apps.dialog, stats.dialog, focus.dialog, ownerDialogs, ai.dialog, ai.dataDialog, ai.postingDialog, owner.dialog, layout.dialog, themes.dialog, ...personalDialogs());
+  app.replaceChildren(buildHeader(), noteEl, nav.el, layout.editBar, topEl, h('div', { class: 'body' }, mainEl, layout.splitter, asideEl), notices(apps.banner, focus.banner), footer(), newJobs.dialog, apps.dialog, stats.dialog, focus.dialog, ownerDialogs, ai.dialog, ai.dataDialog, ai.postingDialog, owner.dialog, layout.dialog, themes.dialog, ...personalDialogs());
   drawn = true;
   markDrawn();
   if (startsInBabyMode()) babyMode(true);
@@ -1442,9 +1449,9 @@ async function startPhone(app: HTMLElement) {
   const { open, go } = mobile;
   mobile.open = (...a) => { chat.leave(); return open(...a); };
   mobile.go = (...a) => { chat.leave(); return go(...a); };
-  app.prepend(apps.banner, focus.banner);
   askBtn.className = 'sg ask-float';
-  app.append(apps.dialog, stats.dialog, focus.dialog, newJobs.dialog, ownerDialogs, askBtn, ...personalDialogs());
+  floats.prepend(askBtn);
+  app.append(apps.dialog, stats.dialog, focus.dialog, newJobs.dialog, ownerDialogs, notices(apps.banner, focus.banner), ...personalDialogs());
   drawn = true;
   markDrawn();
   if (startsInBabyMode()) babyMode(true);

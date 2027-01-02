@@ -16,9 +16,21 @@ test('mobile.css brings no colour of its own and sets none of the theme’s vari
 });
 
 test('every variable the phone’s stylesheets use is set by them, or for every theme', () => {
-  const known = new Set([...set(css('mobile.css')), ...set(css('intel.css')), ...set(css('app.css').match(/:root[^{]*\{([^}]*)\}/)![1])]);
+  const known = new Set([...set(css('mobile.css')), ...set(css('intel.css')), ...[...css('app.css').matchAll(/:root[^{]*\{([^}]*)\}/g)].flatMap((m) => [...set(m[1])])]);
   for (const f of ['mobile.css', 'intel.css']) {
     const unknown = [...css(f).matchAll(/var\((--[\w-]+)(,)?/g)].filter(([, v, fallback]) => !fallback && !known.has(v)).map(([, v]) => v);
     assert.deepEqual([...new Set(unknown)], [], f);
+  }
+});
+
+test('what is over what is one scale, in app.css: no stylesheet has a z-index of its own (#540)', () => {
+  const scale = new Map([...css('app.css').matchAll(/(--z-[\w-]+): (\d+);/g)].map((m) => [m[1], +m[2]]));
+  const order = [...scale.values()];
+  assert.ok(order.length > 10);
+  assert.deepEqual(order, [...new Set(order)].sort((a, b) => a - b), 'named from the bottom up, each at its own height');
+  const files = fs.readdirSync(new URL('../../web/', import.meta.url)).filter((f) => f.endsWith('.css') && f !== 'boot.css').concat('chat/chat.css');
+  for (const f of files) for (const [, v] of css(f).matchAll(/z-index:\s*([^;}]+)/g)) {
+    // 0 with `isolation` only keeps a part's own layers inside it.
+    assert.ok(v === '0' || scale.has(v.match(/^var\((--z-[\w-]+)\)$/)?.[1] ?? ''), `${f}: z-index: ${v}`);
   }
 });

@@ -93,7 +93,7 @@ export function createNewJobs({ busy = () => false, typing = () => false, compan
   // more: unread roles after `through` not loaded yet. latest: the newest mark the server gave.
   const N: NewJobsState = { mark: null, legacy: null, through: null, latest: null, more: 0, postings: [], recent: [], extra: [], showOffice: false, showReported: false, state: 'unknown' };
   const dialog = h('dialog', { class: 'settings newjobs', 'aria-label': 'New jobs' });
-  const button = h('button', { class: 'sg sm newjobs-btn', type: 'button', title: 'New roles since you last looked, and the ones from earlier this week', onclick: () => show() });
+  const button = h('button', { class: 'sg sm newjobs-btn', type: 'button', title: 'New roles since you last looked, and the ones from earlier this week', onclick: () => show() }, 'New jobs');
   const BUTTON_TIP = button.title;
 
   // Only closing it yourself marks the jobs seen; another dialog (the tour) closing it does not.

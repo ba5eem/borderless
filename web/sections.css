@@ -7,7 +7,7 @@ dialog.settings:not(.stats) .sform > section, dialog.research > section + sectio
 dialog.settings:not(.stats) .shead + section, dialog.settings:not(.stats) .sform > section:first-child { border-top: 0; }
 dialog.settings:not(.stats) .sform > section > h3.h:first-child, dialog.research > section > h3.h:first-child,
 aside > section > .ph:first-child, aside > section > h2.h:first-child {
-  position: sticky; z-index: 3; background: var(--bar); color: var(--fg); border-bottom: 1px solid var(--line2); box-shadow: inset 4px 0 0 var(--blue);
+  position: sticky; z-index: var(--z-stick2); background: var(--bar); color: var(--fg); border-bottom: 1px solid var(--line2); box-shadow: inset 4px 0 0 var(--blue);
 }
 dialog.settings:not(.stats) .sform > section > h3.h:first-child { top: var(--shead, 47px); margin: -12px -18px 12px; padding: 9px 18px; font-size: 13px; font-weight: 700; }
 dialog.research > section > h3.h:first-child { top: var(--shead, 47px); font-size: 13px; font-weight: 700; margin: -4px -16px 10px; padding: 9px 16px; }
@@ -20,7 +20,7 @@ html.mb dialog.settings:not(.stats) .sform > section > h3.h:first-child { margin
 .choice { display: grid; gap: 2px; }
 .choice .chk { margin: 2px 0; align-items: baseline; }
 .choice .chk .hint { display: inline; margin: 0; }
-.prefs-save { position: sticky; bottom: 0; z-index: 4; background: var(--bg); border-top: 1px solid var(--line2); padding: 6px 18px; }
+.prefs-save { position: sticky; bottom: 0; z-index: var(--z-foot); background: var(--bg); border-top: 1px solid var(--line2); padding: 6px 18px; }
 
 /* Chrome opened long menus over their own field and up the page. Where the browser lets a page
    style the menu, it opens below, scrolls, and only goes above when there is no room below. */

@@ -48,13 +48,19 @@ export const isIssueShortcut = (e: KeyPress) => e.code === 'KeyI' && e.altKey &&
 export const PICK_SHORTCUT = mac ? '⌥⇧P' : 'Alt+Shift+P';
 export const isPickShortcut = (e: KeyPress) => e.code === 'KeyP' && e.altKey && e.shiftKey && !e.metaKey && !e.ctrlKey;
 
+let stack: HTMLElement | null = null;
+/** Puts a notice with the others, one under the other, and the lot over an open dialog as well (#280, #540). One that `stays` is the first. */
+export function stackToast(el: HTMLElement, { stays = false } = {}) {
+  stack ??= h('div', { class: 'toast-stack', popover: 'manual' });
+  if (stays) stack.prepend(el); else stack.append(el);
+  if (!stack.isConnected) document.body.append(stack);
+  // The last one shown is the one in front: a dialog may have opened since.
+  if (typeof stack.showPopover === 'function') { if (stack.matches(':popover-open')) stack.hidePopover(); stack.showPopover(); }
+}
 /** A notice that slides in at the top right and slides away by itself (#215). */
 export function toast(content: Kid, { ms = 3500 } = {}) {
   const el = h('div', { class: 'toast', role: 'status' }, content);
-  // In the top layer, so it shows over an open dialog as well (#280).
-  if (typeof el.showPopover === 'function') el.popover = 'manual';
-  document.body.append(el);
-  el.showPopover?.();
+  stackToast(el);
   requestAnimationFrame(() => el.classList.add('in'));
   let timer = setTimeout(go, ms);
   el.addEventListener('pointerenter', () => clearTimeout(timer));

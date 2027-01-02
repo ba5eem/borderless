@@ -1036,10 +1036,10 @@ export async function startMobile(ctx: MobileContext) {
   // element, shown in the Matches tab through a slot.
   const hostEl = h('div', { class: 'mb-host' });
   const root = hostEl.attachShadow({ mode: 'open' });
-  const css = h('link', { rel: 'stylesheet', href: 'mobile.css' });
-  root.append(h('link', { rel: 'stylesheet', href: 'intel.css' })); // Watchlist, Compare, Trends, Skills (intel.ts)
-  const cssReady = new Promise<unknown>((r) => { css.onload = r; css.onerror = r; });
-  root.append(css);
+  // intel.css is for Watchlist, Compare, Trends and Skills (intel.ts). Nothing is drawn before both are here: without one of them it jumped (#539).
+  const sheets = ['intel.css', 'mobile.css'].map((href) => h('link', { rel: 'stylesheet', href }));
+  const cssReady = Promise.all(sheets.map((css) => new Promise<unknown>((r) => { css.onload = r; css.onerror = r; })));
+  root.append(...sheets);
   ai.bar.setAttribute('slot', 'run');
   hostEl.append(ai.bar);
   ctx.app.append(hostEl); // the stylesheet only loads once the shadow root is in the document
@@ -1047,7 +1047,9 @@ export async function startMobile(ctx: MobileContext) {
   root.append(shell, tabbar, profEl, scrim, sheet);
   // The browser's own bar has the colour of the theme too (#528).
   document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')!.content = getComputedStyle(hostEl).getPropertyValue('--status').trim() || getComputedStyle(hostEl).getPropertyValue('--bg').trim();
-  ctx.app.replaceChildren(hostEl, ai.dialog, ai.dataDialog, ai.postingDialog, owner.dialog);
+  // hostEl stays in the document: taken out and put back it loads its stylesheets a second time, and is drawn without them (#539).
+  for (const el of [...ctx.app.children]) if (el !== hostEl) el.remove();
+  hostEl.after(ai.dialog, ai.dataDialog, ai.postingDialog, owner.dialog);
   // Coming from the desktop layout (a rotation or a resize, #149): the same area and view, the
   // company you had opened, the same rows in view and the same focus.
   const hand = ctx.handoff;

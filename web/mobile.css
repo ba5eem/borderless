@@ -23,11 +23,11 @@ svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-widt
 .hint { font: 400 11.5px/1.45 var(--mono); color: var(--mut); margin: 8px 0 0; }
 
 /* ---------- shell ---------- */
-.shell { min-height: 100dvh; padding-bottom: calc(var(--tab) + var(--sab)); padding-left: var(--sal); padding-right: var(--sar); }
+.shell { min-height: 100dvh; padding-bottom: calc(var(--tab) + var(--sab) + var(--bars, 0px)); /* --bars: the notices at the bottom (app.css, #539) */ padding-left: var(--sal); padding-right: var(--sar); }
 .view { animation: vin .16s ease-out; }
 @keyframes vin { from { opacity: 0; transform: translateY(4px); } }
 /* As the iOS tab bar: 49pt above the home indicator, tinted icon and label, a hairline over the bar's colour (#182, #183). */
-.tabbar { position: fixed; z-index: 35; left: 0; right: 0; bottom: 0; height: calc(var(--tab) + var(--sab)); padding: 0 var(--sar) var(--sab) var(--sal);
+.tabbar { position: fixed; z-index: var(--z-nav); left: 0; right: 0; bottom: 0; height: calc(var(--tab) + var(--sab)); padding: 0 var(--sar) var(--sab) var(--sal);
   display: grid; grid-template-columns: repeat(6, auto); /* by the width of the words, so all six fit at 320px */
   background: color-mix(in srgb, var(--bar) 94%, transparent); -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px); border-top: .5px solid var(--line2); }
 .tabbar button { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 3px; padding: 6px 0 0; color: var(--mut);
@@ -163,7 +163,7 @@ select.se, select.inp { height: 40px; width: 100%; padding: 0 8px; background: v
 
 /* ---------- matrix ---------- */
 .mxh, .mxr { display: grid; grid-template-columns: minmax(92px, 31%) repeat(12, minmax(0, 1fr)) 40px; align-items: center; column-gap: 2px; padding: 0 var(--pad); }
-.mxh { position: sticky; z-index: 6; top: var(--sat); background: var(--panel); border-bottom: 1px solid var(--line2); height: 30px; font: 500 10px/1 var(--mono); color: var(--mut); }
+.mxh { position: sticky; z-index: var(--z-pin); top: var(--sat); background: var(--panel); border-bottom: 1px solid var(--line2); height: 30px; font: 500 10px/1 var(--mono); color: var(--mut); }
 .mxh span { text-align: center; } .mxh .co { text-align: left; letter-spacing: .06em; } .mxh .op { text-align: right; letter-spacing: .06em; }
 .mxh .cur { color: var(--gold); }
 .mxr { width: 100%; height: 38px; border-bottom: 1px solid var(--line3); text-align: left; }
@@ -243,10 +243,10 @@ a.ab { text-decoration: none; } .ab.apply { color: var(--blue); border-color: va
 
 /* ---------- company profile (full screen) ---------- */
 /* Stops above the tab bar, which stays on top, so every area is one tap away from a profile (#180). */
-.prof { position: fixed; inset: 0 0 calc(var(--tab) + var(--sab)) 0; z-index: 30; background: var(--bg); overflow-y: auto; overscroll-behavior: contain; padding: 0 var(--sar) 24px var(--sal);
+.prof { position: fixed; inset: 0 0 calc(var(--tab) + var(--sab)) 0; z-index: var(--z-profile); background: var(--bg); overflow-y: auto; overscroll-behavior: contain; padding: 0 var(--sar) calc(24px + var(--bars, 0px)) var(--sal);
   transform: translateX(100%); visibility: hidden; transition: transform .24s cubic-bezier(.2, .8, .2, 1), visibility 0s linear .24s; }
 .prof.open { transform: none; visibility: visible; transition: transform .24s cubic-bezier(.2, .8, .2, 1), visibility 0s; }
-.pbar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 8px; padding: calc(var(--sat) + 8px) var(--pad) 8px 6px; background: linear-gradient(var(--status, var(--bg)) var(--sat), var(--bg) 0); border-bottom: 1px solid var(--line); }
+.pbar { position: sticky; top: 0; z-index: var(--z-head); display: flex; align-items: center; gap: 8px; padding: calc(var(--sat) + 8px) var(--pad) 8px 6px; background: linear-gradient(var(--status, var(--bg)) var(--sat), var(--bg) 0); border-bottom: 1px solid var(--line); }
 .pbar .back { height: 40px; display: inline-flex; align-items: center; gap: 2px; color: var(--blue); font-size: 14px; padding-right: 6px; }
 .pbar .nm { flex: 1; font: 600 14px/1 'Archivo'; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: 0; transition: opacity .15s; }
 .pbar.scrolled .nm { opacity: 1; }
@@ -320,9 +320,9 @@ textarea.note { width: 100%; min-height: 64px; margin-top: 8px; background: var(
 /* sheets (settings, posting) */
 /* They take the focus as a whole when they open (#474). */
 .prof:focus, .sheet:focus { outline: none; }
-.scrim { position: fixed; inset: 0; z-index: 40; background: var(--scrim); opacity: 0; visibility: hidden; transition: opacity .2s, visibility 0s linear .2s; }
+.scrim { position: fixed; inset: 0; z-index: var(--z-scrim); background: var(--scrim); opacity: 0; visibility: hidden; transition: opacity .2s, visibility 0s linear .2s; }
 .scrim.open { opacity: 1; visibility: visible; transition: opacity .2s; }
-.sheet { overscroll-behavior: contain; position: fixed; z-index: 41; left: 0; right: 0; bottom: 0; max-height: 88dvh; overflow-y: auto; background: var(--panel); border-top: 1px solid var(--line2);
+.sheet { overscroll-behavior: contain; position: fixed; z-index: var(--z-sheet); left: 0; right: 0; bottom: 0; max-height: 88dvh; overflow-y: auto; background: var(--panel); border-top: 1px solid var(--line2);
   padding: 0 calc(var(--pad) + var(--sar)) calc(20px + var(--sab)) calc(var(--pad) + var(--sal)); transform: translateY(100%); visibility: hidden;
   transition: transform .24s cubic-bezier(.2, .8, .2, 1), visibility 0s linear .24s; }
 .sheet.open { transform: none; visibility: visible; transition: transform .24s cubic-bezier(.2, .8, .2, 1), visibility 0s; }
@@ -363,7 +363,7 @@ textarea.note { width: 100%; min-height: 64px; margin-top: 8px; background: var(
 .setlinks a { color: var(--fg2); }
 .keyline { font-size: 12.5px; color: var(--fg2); margin: 6px 0 0; }
 /* Installed on iOS the status bar is translucent and its clock is white: keep a solid strip under it while scrolling, dark in a light theme (--status, themes.css). */
-.shell::before { content: ''; position: fixed; z-index: 15; top: 0; left: 0; right: 0; height: var(--sat); background: var(--status, var(--bg)); }
+.shell::before { content: ''; position: fixed; z-index: var(--z-strip); top: 0; left: 0; right: 0; height: var(--sat); background: var(--status, var(--bg)); }
 @media (max-width: 359px) { .acts .wide { display: none; } }
 
 /* ---------- six areas (#147, #149, #398) ---------- */
