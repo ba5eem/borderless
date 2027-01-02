@@ -138,6 +138,22 @@ test('two sides changed one value: both changes stay, and what was removed stays
   assert.deepEqual(merge3(['a', 'b', 'c'], ['c', 'a', 'b'], ['a', 'b', 'd'], 1), ['a', 'b', 'd']);
 });
 
+test('a tab still on the version before 1.21.4 hears of every save, and never takes it for its own (#535)', async () => {
+  await store.put('kv', 'tracker', { jobs: {}, opens: [], browse: {}, rev: 3, by: 'before' } as unknown as KvSchema['tracker']);
+  const t = createTracker(), heard: { rev: number; by: string }[] = [], older = new BroadcastChannel('borderless-tracker');
+  older.onmessage = (e: MessageEvent) => { heard.push(e.data); };
+  try {
+    await t.load();
+    // The older tab writes all it has under its name, and this one marks a role before it has read that.
+    await store.put('kv', 'tracker', { ...kv().get('tracker'), rev: 9, by: 'older tab' });
+    t.setApplied(part<Parameters<Tracker['setApplied']>[0]>({ id: 41, title: 'Engineer' }), true);
+    await until(() => heard.some((m) => m.rev > 9));
+    const now = kv().get('tracker');
+    assert.ok(now.jobs[41]?.appliedAt);
+    assert.ok(now.rev > 9 && now.by !== 'older tab', `${now.rev} by ${now.by}`);
+    assert.deepEqual(heard.at(-1), { rev: now.rev, by: now.by });
+  } finally { older.close(); }
+});
 test('two tabs with one watchlist: each keeps what the other did, at once and after a while (#535)', async () => {
   type M = { watch: Record<string, boolean>; notes: Record<string, string> };
   const tab = () => {

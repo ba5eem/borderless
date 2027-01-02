@@ -75,6 +75,8 @@ export interface Sync<V> {
   pick?(mine: unknown, stored: unknown): unknown;
   /** Another tab changed something: what the page holds from now on, its own unsaved changes included. */
   adopt(now: V): unknown;
+  /** Marks what is about to be stored, when it has something new: on the merged value, and on what the page holds. */
+  stamp?(next: V, was: V | undefined): void;
 }
 
 export interface KeeperOptions<K extends keyof KvSchema> {
@@ -109,6 +111,7 @@ export function createKeeper<K extends keyof KvSchema>(key: K, { take, value, st
       mine = structuredClone(value());
       next = merge3(base, mine, was, sync.depth, sync.pick) ?? mine;
       news = !same(next, was);
+      if (news) sync.stamp?.(next, was);
       return next;
     }) as never);
     settle(mine, next);
