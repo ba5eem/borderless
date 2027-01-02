@@ -4485,6 +4485,7 @@ journey('baby mode tells the browser what may be said, and tries its other guess
   await guess('Northwind', 'close'); // in a field the first guess is written
   await until(async () => (await page.locator('header .search').inputValue()) === 'Northwind', 'written');
   await guess('done');
+  await page.getByRole('button', { name: /clear all/i }).first().waitFor(); // drawn a moment after the last letter (#529), sooner than anybody speaks again
   await guess('clear hall', 'clear all');
   await page.locator('.hf-say').getByText(/Say yes or no/).waitFor();
   await guess('chess', 'yes');
@@ -4709,6 +4710,7 @@ journey('Refine with AI: the words go in to read and change, can be put back, an
   await file.click();
   await until(() => fx.filed.length === n + 2, 'filed as written');
   assert.equal(fx.filed[n + 1].title, 'Another thing');
+  await d.waitFor({ state: 'hidden' }); // the server has it a moment before the form closes
   // Without a title there is nothing to file it under: it asks for one, and then files without another try (#525).
   await page.keyboard.press('Alt+Shift+KeyI');
   await body.fill('no title yet'); await file.click();
