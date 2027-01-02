@@ -3,7 +3,7 @@
 
 import type { FillReport, FillSystem, Packet } from '../../web/apply/packet.ts';
 
-export type ToBackground = { type: 'fill'; packet: Packet } | { type: 'take' } | { type: 'done'; report: FillReport } | { type: 'back'; packet: Packet };
+export type ToBackground = { type: 'awake' } | { type: 'fill'; packet: Packet } | { type: 'take' } | { type: 'done'; report: FillReport } | { type: 'back'; packet: Packet };
 export type FillAnswer = { ok: true } | { ok: false; why: string };
 export type TakeAnswer = { packet: Packet } | { none: true };
 export type ToBridge = { type: 'filled'; report: FillReport };
