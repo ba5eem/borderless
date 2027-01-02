@@ -122,7 +122,7 @@ test('a place that comes free goes to who waits, and a long line is not joined (
   const late: Promise<unknown>[] = [];
   for (let round = 0; late.length < 3 || go.length; round++) {
     go.shift()?.();
-    for (let i = 0; i < 6; i++) { null; if (round < 3 && i === round) late.push(forms(ref({ id: 100 + round })).catch(() => null)); }
+    for (let i = 0; i < 6; i++) { await Promise.resolve(); if (round < 3 && i === round) late.push(forms(ref({ id: 100 + round })).catch(() => null)); }
     await new Promise((ok) => setImmediate(ok));
   }
   await Promise.all([...all, ...late]);
