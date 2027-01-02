@@ -678,7 +678,7 @@ export async function startMobile(ctx: MobileContext) {
   // ---------- COMPANY PROFILE ----------
   // Over the list but not over the tabs, which stay in use: no aria-modal, and the list behind it is inert (#474).
   const profEl = h('div', { class: 'prof', role: 'dialog', tabindex: '-1', inert: true, 'aria-label': 'Company profile' });
-  let profId: string | null = null, profBack: (() => void) | null = null;
+  let profId: string | null = null, profBack: (() => void) | null = null, profBar: HTMLElement | null = null;
   /** The open company's note: left in its place while you write in it (#473). */
   let noteSec: { id: string; el: HTMLElement } | null = null;
   const renderProfile = () => keepFocus([profEl], drawProfile);
@@ -689,7 +689,7 @@ export async function startMobile(ctx: MobileContext) {
     const p = P();
     const d = details.get(c.id);
     const watched = !!mine.watch[c.id], st = STATUS[c.status!];
-    const pbar = h('div', { class: 'pbar' },
+    const pbar = profBar = h('div', { class: 'pbar' + (profEl.scrollTop > 60 ? ' scrolled' : '') },
       h('button', { class: 'back', type: 'button', onclick: closeCompany }, icon('back'), tabName()),
       h('span', { class: 'nm' }, c.name),
       h('button', { class: 'watch', 'data-act': 'watch', type: 'button', 'aria-pressed': String(watched), onclick: () => { toggleWatch(c.id); update(); } }, icon('star', watched), watched ? 'Watching' : 'Watch'));
@@ -876,7 +876,7 @@ export async function startMobile(ctx: MobileContext) {
     if (history.state?.fromApp) history.back();
     else location.hash = U.tab;
   }
-  profEl.addEventListener('scroll', () => profEl.querySelector('.pbar')?.classList.toggle('scrolled', profEl.scrollTop > 60), { passive: true });
+  profEl.addEventListener('scroll', () => profBar?.classList.toggle('scrolled', profEl.scrollTop > 60), { passive: true });
 
   // ---------- sheets ----------
   const scrim = h('div', { class: 'scrim', onclick: () => closeSheet() });

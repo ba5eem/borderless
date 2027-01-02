@@ -311,7 +311,7 @@ export function createFocus({ tracker, motive = null, busy = () => false, editin
           h('label', { class: 'chk', for: 'f-breaks' }, breaks, ' Start breaks by themselves'),
           h('div', { class: 'row' }, h('label', { for: 'f-work' }, 'Break after '), work, h('label', { for: 'f-rest' }, ' minutes of searching, for '), rest, h('span', null, ' minutes')),
           h('div', { class: 'row' }, h('label', { for: 'f-apps' }, 'Also after '), perApps, h('label', { for: 'f-edit' }, ' applications, and after '), perEdit, h('span', null, ' minutes at a résumé or letter.'), h('span', { class: 'mut' }, ' 0 for never.')),
-          h('p', { class: 'mut hint' }, 'A break fills the screen and starts by itself: a minute of breathing, a stretch, then something else each minute. It cannot be skipped or closed before its time is up, and a reload does not end it. It waits while a dialog or the tour is open, or you are typing.')),
+          h('p', { class: 'mut hint' }, 'A break fills the screen and starts by itself: a minute of breathing, a stretch, then something else each minute. It cannot be skipped or closed before its time is up, and a reload does not end it. It waits while a dialog or the tour is open, or you are typing, and in Chat until you pause for a minute.')),
         h('fieldset', null, h('legend', null, 'Goals'),
           h('label', { class: 'chk', for: 'f-goalon' }, goalOn, ' Set a goal for applications a day'),
           h('div', { class: 'row' }, h('label', { for: 'f-goal' }, 'Apply to '), goal, h('span', null, ' jobs a day. With the goal off, nothing is celebrated or counted against you.')),
@@ -340,7 +340,10 @@ export function createFocus({ tracker, motive = null, busy = () => false, editin
     F = upgradeFocus(saved);
     await habits.load();
     tick();
-    setInterval(tick, 15_000);
+    // Nobody sees it in a tab behind another one, so it rests there and looks again at once when you are back (#556).
+    const look = () => { if (document.visibilityState === 'visible') tick(); };
+    setInterval(look, 15_000);
+    document.addEventListener('visibilitychange', look);
     tracker.onChange(tick);
   }
 

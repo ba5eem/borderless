@@ -130,7 +130,9 @@ export function createLayout({ onChange, onShowTop = () => {} }: LayoutOptions) 
       drag(splitter, e, (ev) => setW(w0 + (x0 - ev.clientX)));
     },
   });
-  addEventListener('resize', apply);
+  // Dragging a window's edge sends many of these: once a frame is enough (#556).
+  let due = 0;
+  addEventListener('resize', () => { due ||= requestAnimationFrame(() => { due = 0; apply(); }); }, { passive: true });
 
   // ---------- dialog ----------
   const dialog = h('dialog', { class: 'dlg layout-dlg', 'aria-label': 'Layout' });
