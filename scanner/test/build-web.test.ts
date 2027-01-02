@@ -52,11 +52,13 @@ test('a removed file is gone after the next build, and a broken one leaves the l
 });
 
 test('the real build: the same first download, and every file a script names by address is there', async () => {
-  const { first } = await built;
+  const { first, phone } = await built;
   assert.doesNotMatch(fs.readFileSync(path.join(real, 'theme.js'), 'utf8'), /^\s*(?:export|import)\b/m, 'theme.js is a classic script');
-  assert.equal(first.length, 95); // 92, and ask.js (#541), last.js (#529) and modes.js (#545)
+  assert.deepEqual([first.length, phone.length], [122, 116]);
+  const files = [...fs.readFileSync(path.join(real, 'index.html'), 'utf8').matchAll(/(?:href|src)="(js\/[^"]+)"/g)].map((m) => m[1]);
+  assert.ok(files.length <= 6, `${files.length} files for both layouts together, ${files}`); // they were 31 (#530)
   assert.deepEqual(first.filter((m) => /^(?:backup|backup-io|data-ui|chat\/talks)\.js$/.test(m)), [], 'backups load with ⇅ Your data (#554)');
-  for (const m of first) assert.ok(fs.existsSync(path.join(real, m)), m);
+  for (const m of [...first, ...phone]) assert.ok(fs.existsSync(path.join(real, m)), m);
   // The checker cannot see these: a worker with a wrong address fails only when it is opened.
   let named = 0;
   for (const f of all(real).filter((x) => x.endsWith('.js') && !x.startsWith('vendor'))) {
@@ -80,26 +82,47 @@ test('the real build: the same first download, and every file a script names by 
 
 test('the app in a few files: names change with what is in them, and the owner’s code is in none that others get (#346)', async () => {
   const from = path.join(tmp, 'c'), to = path.join(tmp, 'c-out');
-  const page = '<head>\n<link rel="modulepreload" href="mobile.js" media="(max-width: 820px)">\n<script type="module" src="app.js"></script>\n</head>';
+  const page = '<head>\n<link rel="modulepreload" href="desktop.js" media="(min-width: 821px)">\n<link rel="modulepreload" href="mobile.js" media="(max-width: 820px)">\n<script type="module" src="boot.js"></script>\n</head>';
   put(from, {
-    'index.html': page, 'app.ts': "import { a } from './a.ts';\nconsole.log(a, () => import('./mobile.ts'), () => import('./owner/tool.ts'));\n",
-    'a.ts': "export const a: string = 'first';\n", 'mobile.ts': "import { a } from './a.ts';\nexport const phone = [a, new URL('./x.svg', import.meta.url)];\n",
+    'index.html': page, 'boot.ts': "import { a } from './a.ts';\nconsole.log(a, () => import('./mobile.ts'), () => import('./desktop.ts'), () => import('./owner/tool.ts'));\n",
+    'desktop.ts': "import { b } from './b.ts';\nimport { a } from './a.ts';\nconsole.log(a, b);\n", 'b.ts': "export const b: string = 'both';\n",
+    'a.ts': "export const a: string = 'first';\n", 'mobile.ts': "import { b } from './b.ts';\nimport { a } from './a.ts';\nexport const phone = [a, b, new URL('./x.svg', import.meta.url)];\n",
     'owner/tool.ts': "import { a } from '../a.ts';\nexport const secret = ['only-the-owner', a];\n", 'x.svg': '<svg/>',
   });
-  const { first } = await buildWeb({ from, to });
-  assert.deepEqual(first, ['a.js', 'app.js'], 'what is loaded on demand is not in the first visit');
+  const { first, phone } = await buildWeb({ from, to });
+  assert.deepEqual([first, phone], [['a.js', 'b.js', 'boot.js', 'desktop.js'], ['a.js', 'b.js', 'boot.js', 'mobile.js']], 'each layout for itself, and nothing loaded on demand');
   const names = () => all(path.join(to, 'js')).filter((f) => f.endsWith('.js')).sort();
   const before = names(), html = fs.readFileSync(path.join(to, 'index.html'), 'utf8');
   assert.match(html, /<link rel="modulepreload" href="js\/mobile-\w+\.js" media="\(max-width: 820px\)">/);
-  assert.match(html, /<link rel="modulepreload" href="js\/chunk-\w+\.js">\n<script type="module" src="js\/app-\w+\.js"><\/script>/);
+  assert.match(html, /<link rel="modulepreload" href="js\/chunk-\w+\.js">\n<script type="module" src="js\/boot-\w+\.js"><\/script>/);
+  assert.match(html, /<link rel="modulepreload" href="js\/desktop-\w+\.js" media="\(min-width: 821px\)">/);
   for (const f of before) assert.equal(fs.readFileSync(path.join(to, 'js', f), 'utf8').includes('only-the-owner'), f.startsWith('owner'), f);
   await buildWeb({ from, to });
   assert.deepEqual(names(), before, 'the same sources give the same names');
   put(from, { 'a.ts': "export const a: string = 'second';\n" });
   await buildWeb({ from, to });
-  assert.ok(names().find((f) => f.startsWith('app-')) !== before.find((f) => f.startsWith('app-')), 'a change reaches the names of what imports it');
+  assert.ok(names().find((f) => f.startsWith('boot-')) !== before.find((f) => f.startsWith('boot-')), 'a change reaches the names of what imports it');
   put(from, { 'a.ts': "export { secret as a } from './owner/tool.ts';\n" });
   await assert.rejects(buildWeb({ from, to }), /the owner's code would be in/);
+});
+
+test('popups that need different parts of the first visit do not cut it into pieces (#530)', async () => {
+  const from = path.join(tmp, 'p'), to = path.join(tmp, 'p-out'), parts = ['a', 'b', 'c', 'd'];
+  put(from, {
+    'index.html': '<head>\n<link rel="modulepreload" href="desktop.js" media="(min-width: 821px)">\n<link rel="modulepreload" href="mobile.js" media="(max-width: 820px)">\n<script type="module" src="boot.js"></script>\n</head>',
+    ...Object.fromEntries(parts.map((p) => [`${p}.ts`, `export const ${p}: string = 'part ${p}';\n`])),
+    'wide.ts': "export const wide: string = 'for the desktop';\n",
+    'boot.ts': "const open = [() => import('./one.ts'), () => import('./two.ts'), () => import('./three.ts')];\nvoid import('./mobile.ts'); void import('./desktop.ts');\nconsole.log(open);\n",
+    'desktop.ts': "import { wide } from './wide.ts';\nimport { a } from './a.ts';\nimport { b } from './b.ts';\nimport { c } from './c.ts';\nimport { d } from './d.ts';\nconsole.log(wide, a, b, c, d);\n",
+    'mobile.ts': "import { a } from './a.ts';\nimport { b } from './b.ts';\nimport { c } from './c.ts';\nimport { d } from './d.ts';\nconsole.log(a, b, c, d);\n",
+    'one.ts': "import { a } from './a.ts';\nexport const one = a;\n", 'two.ts': "import { a } from './a.ts';\nimport { b } from './b.ts';\nexport const two = [a, b];\n", 'three.ts': "import { c } from './c.ts';\nexport const three = c;\n",
+  });
+  await buildWeb({ from, to });
+  const files = all(path.join(to, 'js')).filter((f) => f.endsWith('.js')), html = fs.readFileSync(path.join(to, 'index.html'), 'utf8');
+  const holds = (word: string) => files.filter((f) => fs.readFileSync(path.join(to, 'js', f), 'utf8').includes(word));
+  assert.equal(new Set(parts.map((p) => String(holds(`part ${p}`)))).size, 1, 'one file for all that both layouts load');
+  assert.equal([...html.matchAll(/"js\//g)].length, 4, 'the start, the shared file and each layout');
+  assert.match(String(holds('for the desktop')), /^desktop-/, 'and not in what the phone loads');
 });
 
 test('what the build does with a file depends on its code, not on its comments or texts (#367)', async () => {
@@ -139,7 +162,7 @@ test('the server serves the build, not its sources, and says how to make one', a
   try {
     const get = (p: string) => fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}${p}`);
     const status = async (p: string) => { const r = await get(p); await r.arrayBuffer(); return r.status; };
-    for (const p of ['/', '/app.js', '/facts.js', '/ats-worker.js', '/vendor/ats/analyze.js']) assert.equal(await status(p), 200, p);
-    for (const p of ['/app.ts', '/facts.ts', '/types.ts', '/types.js', '/vendor/ats/analyze.ts', '/vendor/ats/types.js', '/owner/review.js', '/owner/review.ts']) assert.equal(await status(p), 404, p);
+    for (const p of ['/', '/boot.js', '/facts.js', '/ats-worker.js', '/vendor/ats/analyze.js']) assert.equal(await status(p), 200, p);
+    for (const p of ['/boot.ts', '/facts.ts', '/types.ts', '/types.js', '/vendor/ats/analyze.ts', '/vendor/ats/types.js', '/owner/review.js', '/owner/review.ts']) assert.equal(await status(p), 404, p);
   } finally { server.closeAllConnections(); await new Promise((r) => server.close(r)); }
 });

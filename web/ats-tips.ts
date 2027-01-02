@@ -5,7 +5,7 @@
 // entry gets the general tips, and is said to have none of its own.
 
 import { h, ext, fmtDay } from './dom.ts';
-import { toast } from './issue.ts';
+import { toast } from './toast.ts';
 import type { Source } from './platforms-data.ts';
 
 export interface Tip { text: string; source: Source }

@@ -31,12 +31,17 @@ test('the outline’s colours are the themes’ colours', () => {
   }
 });
 
-test('the first download leaves out the phone layout, the games, the tour and the job workspace', async () => {
+test('the first download leaves out the other layout, the games, the tour and the job workspace', async () => {
   const to = fs.mkdtempSync(path.join(os.tmpdir(), 'bl-load-'));
-  const { first: g } = await buildWeb({ to });
+  const { first, phone } = await buildWeb({ to });
   fs.rmSync(to, { recursive: true, force: true });
-  assert.ok(g.length > 40);
-  for (const m of ['mobile.js', 'arcade.js', 'tour.js', 'workspace.js', 'customize.js', 'ats-worker.js', 'vendor/ats/analyze.js']) assert.ok(!g.includes(m), m);
+  for (const g of [first, phone]) {
+    assert.ok(g.length > 40);
+    for (const m of ['arcade.js', 'tour.js', 'workspace.js', 'customize.js', 'ats-worker.js', 'vendor/ats/analyze.js']) assert.ok(!g.includes(m), m);
+  }
+  // Each gets its own layout and not the other's (#530).
+  for (const m of ['desktop.js', 'matrix.js', 'company-panel.js', 'layout.js', 'themes.js']) assert.deepEqual([first.includes(m), phone.includes(m)], [true, false], m);
+  for (const m of ['mobile.js', 'mobile-matches.js']) assert.deepEqual([first.includes(m), phone.includes(m)], [false, true], m);
 });
 
 test('every plain page links to every other, the links work, and Loops says which loop is not built (#283)', () => {

@@ -7,13 +7,15 @@
 import { newId } from './browser-safe.ts';
 import { BABY_SHORTCUT } from './babymode.ts';
 import { h } from './dom.ts';
+import { isIssueShortcut, isPickShortcut, PICK_SHORTCUT, SHORTCUT, SUBMIT_SHORTCUT } from './issue-keys.ts';
 import { startPicker, environment } from './picker.ts';
 import { redraw } from './redraw.ts';
 import { startCapture, canCapture, fromFile, MAX_PICTURES } from './capture.ts';
+import { toast } from './toast.ts';
 import type { Camera } from './capture.ts';
-import type { Kid } from './dom.ts';
 import type { Pick as Picked } from './picker.ts';
 
+export { isIssueShortcut, isPickShortcut, PICK_SHORTCUT, SHORTCUT, SUBMIT_SHORTCUT, toast };
 export interface IssueContext {
   signedIn(): boolean;
   page?(): string;
@@ -27,7 +29,6 @@ interface Filed { issue: { url: string; number: number }; already?: boolean }
 type PagePick = Picked & { note?: string };
 /** The issue being written. Pictures are data URLs. */
 interface IssueDraft { kind: string; /** There is no title and Claude could not write one: it is yours to write. */ untitled?: boolean; tags: string[]; /** Typed as a tag, not added yet. */ tagText: string; title: string; body: string; picks: PagePick[]; pictures: string[]; /** Names this draft to the server, so that pressing twice files it once. */ ref: string; /** It was sent before, and may have arrived. */ again: boolean; /** What you wrote, while the form shows Claude's version of it. */ original?: { title: string; body: string } | null; /** What Claude last gave, so that the same text is not sent to it again. */ refined?: string }
-type KeyPress = Pick<KeyboardEvent, 'code' | 'altKey' | 'shiftKey' | 'metaKey' | 'ctrlKey'>;
 type InputEventOf<E> = Event & { target: E };
 
 // Keep in step with FEEDBACK_KINDS and FEEDBACK_TAGS in scanner/src/reports.ts.
@@ -36,39 +37,6 @@ export const TAGS: [key: string, label: string][] = [['small issue', 'Small issu
 export const MAX_TAGS = 8;
 /** A tag of your own as the server keeps it, '' when nothing is left of it. */
 export const cleanTag = (s: string) => s.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N} _-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 30).trim();
-const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
-/** The shortcut, as it is written on this computer. */
-export const SHORTCUT = mac ? '⌥⇧I' : 'Alt+Shift+I';
-export const SUBMIT_SHORTCUT = mac ? '⌘↩' : 'Ctrl+Enter';
-
-/** True for the key press that opens a new issue: Alt+Shift+I, which browsers leave alone. */
-export const isIssueShortcut = (e: KeyPress) => e.code === 'KeyI' && e.altKey && e.shiftKey && !e.metaKey && !e.ctrlKey;
-
-/** Alt+Shift+P: straight to picking on the page, from the form or from anywhere in the app (#259). */
-export const PICK_SHORTCUT = mac ? '⌥⇧P' : 'Alt+Shift+P';
-export const isPickShortcut = (e: KeyPress) => e.code === 'KeyP' && e.altKey && e.shiftKey && !e.metaKey && !e.ctrlKey;
-
-let stack: HTMLElement | null = null;
-/** Puts a notice with the others, one under the other, and the lot over an open dialog as well (#280, #540). One that `stays` is the first. */
-export function stackToast(el: HTMLElement, { stays = false } = {}) {
-  stack ??= h('div', { class: 'toast-stack', popover: 'manual' });
-  if (stays) stack.prepend(el); else stack.append(el);
-  if (!stack.isConnected) document.body.append(stack);
-  // The last one shown is the one in front: a dialog may have opened since.
-  if (typeof stack.showPopover === 'function') { if (stack.matches(':popover-open')) stack.hidePopover(); stack.showPopover(); }
-}
-/** A notice that slides in at the top right and slides away by itself (#215). */
-export function toast(content: Kid, { ms = 3500 } = {}) {
-  const el = h('div', { class: 'toast', role: 'status' }, content);
-  stackToast(el);
-  requestAnimationFrame(() => el.classList.add('in'));
-  let timer = setTimeout(go, ms);
-  el.addEventListener('pointerenter', () => clearTimeout(timer));
-  el.addEventListener('pointerleave', () => { timer = setTimeout(go, 1200); });
-  function go() { el.classList.remove('in'); el.addEventListener('transitionend', () => el.remove(), { once: true }); setTimeout(() => el.remove(), 600); }
-  return el;
-}
-
 /** Sends an issue to the server, which files it. An error says with `lost` when no answer tells what became of it, so it may have arrived (#492). */
 export async function sendIssue(issue: object): Promise<Filed> {
   let lost = true;

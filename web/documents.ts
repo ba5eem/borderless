@@ -15,7 +15,7 @@
 import { h, fmtDay } from './dom.ts';
 import { confirmAction } from './ask.ts';
 import * as store from './store.ts';
-import { toast } from './issue.ts';
+import { toast } from './toast.ts';
 import { redact } from './redact.ts';
 import { newId } from './browser-safe.ts';
 import type { Tracker } from './tracker.ts';

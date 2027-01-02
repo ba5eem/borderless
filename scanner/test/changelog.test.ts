@@ -27,7 +27,7 @@ test('versions go down one after the other, and each says what changed', () => {
 });
 
 test('every version number opens it: the app, the phone layout and the plain pages', () => {
-  assert.match(read('app.ts'), /class: 'ver', href: '\/changelog'/);
+  assert.match(read('desktop.ts'), /class: 'ver', href: '\/changelog'/);
   assert.match(read('mobile.ts'), /class: 'ver', href: '\/changelog'/);
   for (const f of fs.readdirSync(new URL('../../web', import.meta.url)).filter((x) => x.endsWith('.html'))) {
     const html = read(f);

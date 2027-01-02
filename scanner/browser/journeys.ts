@@ -1319,7 +1319,7 @@ journey('a window that gets narrow while the data loads still starts, in the pho
   });
   await late.goto(`${fx.base}/`, { waitUntil: 'commit' });
   await until(() => asked, 'the data was asked for');
-  await until(() => late.evaluate(() => (window as any).widthRead), 'app.js looked at the width');
+  await until(() => late.evaluate(() => (window as any).widthRead), 'the page looked at the width');
   await late.setViewportSize({ width: 390, height: 844 });
   go();
   await late.locator('[data-co]').first().waitFor();
@@ -1340,10 +1340,10 @@ journey('a deploy while a tab is open or a page arrives: what is gone from the s
   // A page whose script went while it was on its way tries once more by itself.
   const late = await context.newPage();
   let asked = 0;
-  await late.route('**/js/app-*.js', (x) => (++asked === 1 ? x.fulfill({ status: 404, contentType: 'text/plain', body: 'Not found\n' }) : x.continue()));
+  await late.route('**/js/boot-*.js', (x) => (++asked === 1 ? x.fulfill({ status: 404, contentType: 'text/plain', body: 'Not found\n' }) : x.continue()));
   await late.goto(`${fx.base}/`, { waitUntil: 'commit' });
   await late.locator('[data-co]').first().waitFor();
-  await late.route('**/js/app-*.js', (x) => { asked++; return x.fulfill({ status: 404, contentType: 'text/plain', body: 'Not found\n' }); });
+  await late.route('**/js/boot-*.js', (x) => { asked++; return x.fulfill({ status: 404, contentType: 'text/plain', body: 'Not found\n' }); });
   asked = 0;
   await late.goto(`${fx.base}/?again`);
   await late.waitForTimeout(1500);

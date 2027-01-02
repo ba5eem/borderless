@@ -9,7 +9,7 @@ import { skillsIn, SKILLS, SKILL_BY_KEY } from './skillwords.ts';
 import { projectText } from './prepare.ts';
 import { aiName, sentTo } from './llm/providers.ts';
 import { redact } from './redact.ts';
-import { toast } from './issue.ts';
+import { toast } from './toast.ts';
 import type { PaidError, ProjectAsk, ProjectPlan } from './claude.ts';
 import type { PrepCompany } from './prepare.ts';
 import type { CompanyDetail, Day, DetailPosting, PostingDetail, Profile, SomeProfile } from './types.ts';

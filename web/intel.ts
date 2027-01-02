@@ -1,4 +1,4 @@
-// Company intelligence views, wired once for app.ts and mobile.ts: Watchlist (#153), Compare
+// Company intelligence views, wired once for both layouts (services.ts): Watchlist (#153), Compare
 // (#159), Trends (#160) and Skills (#161), plus the evidence and consistency blocks of the
 // company panel (#143, #160). Each view is self-contained and has one entry point (`views`),
 // so the top-level navigation can place them wherever it ends up (#147).

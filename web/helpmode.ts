@@ -5,7 +5,7 @@
 // Works in the desktop page and in the phone layout's shadow root: the click is caught on the
 // way down (capture), so the chart's own click (opening a company, a sort) does not run.
 // Explanations live here, next to nothing else, so they are easy to keep in step with the code
-// they describe (web/app.ts, web/views.ts, web/mobile.ts, web/trends.ts, scanner/src/api.ts).
+// they describe (web/matrix.ts, web/charts.ts, web/company-panel.ts, web/views.ts, web/mobile.ts, web/trends.ts, scanner/src/api.ts).
 
 import { h, mountDialog } from './dom.ts';
 import { MODE_UI, modes } from './modes.ts';

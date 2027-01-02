@@ -3,7 +3,7 @@
 // others (mountDialog in dom.ts). A failed download says so and the next press tries again.
 
 import { mountDialog } from './dom.ts';
-import { toast } from './issue.ts';
+import { toast } from './toast.ts';
 
 /** What `load` gives: a popup and how to open it. */
 interface Popup { dialog: HTMLDialogElement; open(...args: never[]): unknown }

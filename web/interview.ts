@@ -12,7 +12,7 @@ import { jobKey } from './tracker.ts';
 import { aiName, sentTo } from './llm/providers.ts';
 import { redact } from './redact.ts';
 import { localDay, shortHash } from './browser-safe.ts';
-import { toast } from './issue.ts';
+import { toast } from './toast.ts';
 import type { InterviewContext, InterviewPrep, PaidError } from './claude.ts';
 import type { Documents } from './documents.ts';
 import type { Kid } from './dom.ts';

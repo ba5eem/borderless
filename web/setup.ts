@@ -13,6 +13,7 @@ import * as store from './store.ts';
 import { CATEGORIES } from './categories.ts';
 import { LEVELS, URGENCY } from './seeker.ts';
 import { choice, languageList } from './prefs.ts';
+import { offerSetup, SAMPLE_EMPLOYERS, startingWatch } from './setup-start.ts';
 import type { Attrs, Kid } from './dom.ts';
 import type { PrefsOpen } from './prefs.ts';
 import type { AppState, Company, IsoTime, Level, Mine, Profile, SomeProfile, Urgency } from './types.ts';
@@ -39,20 +40,10 @@ export interface SetupContext {
   openChat: () => void;
 }
 export type Setup = ReturnType<typeof createSetup>;
+export { offerSetup, SAMPLE_EMPLOYERS, startingWatch };
 
-/** Employers offered as examples. Never saved unless you choose them. */
-export const SAMPLE_EMPLOYERS = ['gitlab', 'automattic', 'zapier'];
+
 const SETUP_KEY = 'setup';
-
-/**
- * The watchlist to start with when this browser has no saved one. Before #148 the samples were
- * watched for everyone and only written once something else changed, so a returning visitor
- * (one with a last visit or a finished tour) keeps them as real saves; a new one starts empty.
- */
-export const startingWatch = ({ returning }: { returning: boolean }) => (returning ? [...SAMPLE_EMPLOYERS] : []);
-
-/** Whether to offer the setup: never after it was done or skipped, or after the old tour. */
-export const offerSetup = ({ setup, tourSeen, params = '', hash = '' }: { setup?: unknown; tourSeen?: unknown; params?: string; hash?: string }) => !setup && !tourSeen && !/(^|[?&])tour\b/.test(params) && hash !== '#owner';
 
 /**
  * ctx: { companies(), profile(), updateProfile(patch), mine, save(), set(patch), select(id),

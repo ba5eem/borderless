@@ -8,7 +8,7 @@
 // public form, by the posting's number. Loaded when it is first used.
 
 import { ext, h, fmtDay, safeUrl, mountDialog } from '../dom.ts';
-import { toast } from '../issue.ts';
+import { toast } from '../toast.ts';
 import { workspace } from '../applications.ts';
 import { limitOf, limitText } from '../avoid.ts';
 import { customizeResume, customizeTip } from '../jobui.ts';

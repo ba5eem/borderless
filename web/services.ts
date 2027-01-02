@@ -1,0 +1,195 @@
+// Everything the two layouts share beside the data (#538): the AI layer, the owner's tools, Opportunities, Applications, the
+// popups and what starts by itself after the page is up. desktop.ts and mobile.ts each make them once, with createServices().
+// What a part asks of the page goes through the shell (shell.ts), so no part knows which layout it is in.
+
+import { createAhead } from './season.ts';
+import { createAI } from './ai-ui.ts';
+import { createApplications } from './applications.ts';
+import { createFocus } from './focus.ts';
+import { createGoals } from './goals.ts';
+import { createHelpMode } from './helpmode.ts';
+import { createIntel } from './intel.ts';
+import { createIssueForm } from './issue.ts';
+import { createNewJobs } from './newjobs.ts';
+import { createOpportunities } from './opportunities.ts';
+import { createOwner } from './admin.ts';
+import { createPrefs } from './prefs.ts';
+import { createSearches } from './searches.ts';
+import { createSetup } from './setup.ts';
+import { createStats } from './stats.ts';
+import { atResume, modeOn, typing, underWay } from './attention.ts';
+import { beforeDrawing, drawn, render, shell } from './shell.ts';
+import { beginsInChat } from './chat/host.ts';
+import { build, handoff, restoreFilters, watchLayout } from './layout-switch.ts';
+import { C, companyName, companyOf, details, inTime, keptOrNot, loadDetail, P, rederive, reloadPulse, startWith } from './data.ts';
+import { chat, showAsk } from './talk.ts';
+import { chooser, claudeKey, closeness, cover, docs, drafts, insightsStore, openRoles, prep, quickApply, work, addSpend } from './popups.ts';
+import { effort, filtered, filterLabel, FILTERS, S } from './companies.ts';
+import { hiringNote, identify, sharedBefore } from './platforms.ts';
+import { keepNotice } from './keep-notice.ts';
+import { landing, START_PAGES } from './start-page.ts';
+import { loadPrefs, viewFor } from './nav.ts';
+import { mine, moveApplied, save, tracker } from './mine.ts';
+import { motivationLine } from './motivation.ts';
+import { openResearch, ownerTools } from './research-host.ts';
+import { PLATFORM } from './jobui.ts';
+import { have, layout, need } from './parts.ts';
+import { pastedPosting, postingWords } from './kept-postings.ts';
+import { setReportsAllowed } from './report.ts';
+import { startBaby } from './baby-host.ts';
+import * as store from './store.ts';
+import type { Nudge } from './nudge.ts';
+import type { Pulse } from './types.ts';
+import type { Shell } from './shell.ts';
+
+/** What boot.ts hands to the layout it loaded. */
+export interface Boot {
+  app: HTMLElement;
+  pulse: Pulse;
+  /** What this browser keeps, being read. */
+  local: Promise<unknown>;
+  /** Draws what the server answered, when the page was drawn from the copy kept here. */
+  catchUp: () => void;
+}
+/** The tour of the desktop (tour.ts). */
+interface Tour { start(): unknown; maybeAutoStart(): Promise<boolean> }
+
+/** The line under the page. */
+export const motive = motivationLine();
+
+/** The state the page opens on: your watchlist, skills and hidden employers decide which company is first (#394). The shell is in use by now. */
+export async function openState({ pulse, local }: Boot) {
+  await inTime(local);
+  startWith(pulse);
+  need('searches').restore(); // the filters in use when the page was last left (#151)
+  restoreFilters();
+  // Desktop opens on employer data, in the Discover view you used last (#147).
+  S.view = viewFor('discover', loadPrefs());
+  watchLayout();
+}
+
+/** Saved searches and applied-filter chips (searches.ts, #151): first, because the filters they restore decide what is shown. */
+export function createFilters(shell: Shell) {
+  const searches = createSearches({ S, FILTERS, set: shell.set, filtered, companies: () => C, labelOf: filterLabel as (key: string, value: unknown) => string, layout: () => layout });
+  have({ searches });
+  return searches;
+}
+
+export type Services = Awaited<ReturnType<typeof createServices>>;
+export async function createServices(shell: Shell, { tour }: { tour?: Tour } = {}) {
+  const searches = need('searches'), openCompany = (id: string) => shell.open(id);
+  const prefs = createPrefs({ profile: () => ai.profile, update: (p) => ai.updateProfile(p), startField: () => landing.field(START_PAGES) });
+  // "How is this worked out?" (#175): ? then click any chart.
+  const helpMode = createHelpMode({ view: shell.view, roots: shell.roots, guide: () => setup.openHelp() });
+  // New issue (#176): only while signed in; filed by the server.
+  const issueForm = createIssueForm({ signedIn: () => owner.signedIn, page: () => shell.view() + (shell.company() ? ` · ${shell.company()}` : ''), getKey: () => ai.claudeKey, addSpend });
+  const owner = createOwner({ companyName, selectCompany: openCompany, reloadPulse, uploadLabels: () => ai.uploadLabels(), onChange: () => { render(); ownerTools(); }, openResearch });
+  have({ owner, prefs, chat });
+  const ai = createAI({ closeness, companyName, selectCompany: openCompany, onChange: render, owner, tracker, openPrefs: (o) => prefs.open(o), openWork: (job) => work.open(job), sharedHiring, shown: () => filtered({ hiring: false }), trackingSince: () => P.trackingSince });
+  // For ✦ Matches every employer the filters show, hiring or not: a role it lists is open, also where only an AI could read the careers page.
+  ai.setPageHashLookup((id) => companyOf(id)?.page?.hash);
+  have({ ai });
+  const opps = createOpportunities({
+    closeness, choose: () => chooser.open(),
+    ai, tracker, mine, save, companies: () => C, allowed: () => filtered(), companyName, outside: () => newJobs.found(), outsideRow: (p) => newJobs.row(p), openResearch, getCat: () => S.fCat, setCat: (k) => shell.set({ fCat: k, lim: 60 }), getAge: () => S.fAge, setAge: (k) => shell.set({ fAge: k, lim: 60 }),
+    openCompany: (id, cat) => shell.open(id, cat), openPosting: (id) => ai.openPosting(id), onTracked: shell.onTracked,
+  });
+  /** Look ahead (#262): over the employers the filters show, open roles now or not. */
+  const ahead = createAhead({ companies: () => C, pulse: () => P, pool: () => filtered({ hiring: false }), select: openCompany,
+    watched: (id) => !!mine.watch[id], toggleWatch: (id) => { if (mine.watch[id]) delete mine.watch[id]; else mine.watch[id] = true; save({ now: true }); }, rerender: render });
+  const setup = createSetup({ companies: () => C, profile: () => ai.profile, updateProfile: (p) => ai.updateProfile(p), mine, save, set: shell.set, select: openCompany, startTour: tour && (() => { void tour.start(); }), openPrefs: (o) => prefs.open(o), openChat: () => chat.enter() });
+  const newJobs = createNewJobs({
+    busy: () => build?.stale || chat.isOpen || modeOn() || [...document.querySelectorAll('dialog[open]')].some((d) => d !== newJobs.dialog),
+    typing, companyName, selectCompany: openCompany, isWatched: (id) => !!mine.watch[id],
+    openPosting: (id) => ai.openPosting(id), tracker, profile: () => ai.profile, labelOf: (id) => ai.labelOf(id) ?? null, updateProfile: (p) => ai.updateProfile(p), onChange: shell.redrawCompany,
+  });
+  const stats = createStats({ tracker, companyName, selectCompany: openCompany, companyOf });
+  // Applications (#154) is its own area (#147); its reminders open it there.
+  let nudge: Nudge | null = null;
+  const focus = createFocus({ tracker, motive, busy: underWay, editing: atResume, hint: () => nudge?.el() ?? null });
+  const goals = createGoals({ jobs: () => tracker.data.jobs, goals: focus.goals, setGoals: focus.setGoals, quiet: focus.quiet });
+  focus.onChange(goals.draw);
+  const apps = createApplications({ tracker, companyName, selectCompany: openCompany, openPosting: (id) => ai.openPosting(id), openView: () => { if (drawn) shell.show('applications'); return drawn; }, docs, openWork: (job) => work.open(job), openPrep: (job) => prep.open(job), openCover: (job) => cover.open(job), goals, companies: () => C, publishCompany: () => (owner.signedIn ? owner.addCompany : null), postingOf: pastedPosting, ai: { getKey: claudeKey, addSpend, openKey: () => ai.openSettings('key') }, quick: quickApply });
+  const intel = startIntel();
+  have({ opps, ahead, setup, newJobs, stats, focus, apps, intel });
+  await inTime(intel.load());
+
+  beforeDrawing(() => {
+    searches.track();
+    issueForm.sync();
+    setReportsAllowed(owner.signedIn);
+    showAsk();
+    if (chat.isOpen) chat.refresh();
+    return chat.isOpen;
+  });
+  // What this browser keeps could be read after all: the page is drawn again with it.
+  keepNotice(() => { void moveApplied(); if (aiFailed) startAI(); rederive(); render(); });
+
+  /** Watchlist, Compare, Trends, Skills and the panel's evidence and consistency (intel.ts). */
+  function startIntel() {
+    const x = createIntel({ companies: () => C, pulse: () => P, mine, save, details, loadDetail, tracker, profile: () => ai.profile, select: openCompany, rerender: render, keptOrNot,
+      careerView: (redraw) => Promise.all([import('./career-ui.ts'), import('./career.ts'), import('./disc-store.ts'), insightsStore()]).then(([m, { career }, { disc }, insights]) => m.createCareerView({ career, disc, insights, drafts, choose: () => chooser.open(), docs, tracker, getKey: claudeKey, addSpend, openKey: () => ai.openSettings('key'), postingOf: postingWords, rerender: redraw,
+        side: { companyName, openApps: (tab) => apps.open(tab), openRoles } })) });
+    // A shared comparison link carries public company ids only (#159); it opens Compare.
+    const q = new URLSearchParams(location.search);
+    if (q.has('compare')) {
+      if (x.compare.fromLink(q.get('compare'))) S.view = 'compare';
+      q.delete('compare');
+      const rest = q.toString();
+      history.replaceState(null, '', location.pathname + (rest ? `?${rest}` : '') + location.hash);
+    }
+    return x;
+  }
+  /** Reads your settings and results. When the store failed, it is done again once that works (#460). */
+  let aiFailed = false;
+  function startAI() { aiFailed = false; ai.init(mine, save, rederive).catch((e) => { aiFailed = true; if (!store.isReset(e)) console.error(e); }); }
+  /** After the page is up: nothing here is needed to show it. */
+  async function startNudge() {
+    const [m, insights] = await Promise.all([import('./nudge.ts'), insightsStore()]);
+    nudge = m.createNudge({ insights, tracker, drafts, asking: () => !apps.banner.hidden, covered: () => !!document.querySelector('dialog[open]') || chat.isOpen || modeOn(),
+      choose: () => chooser.open(), stand: (job) => chooser.open(job), work: (job) => work.open(job), saved: () => apps.open('saved'),
+      // The part of Career that shows and sets what is noticed.
+      settings: () => { intel.focusCareer('hw-ctl'); shell.show('profile'); }, changed: () => focus.look() });
+    nudge.init();
+  }
+  /** The first-visit setup, once no one is typing and nothing else is open. */
+  async function offerSetup() {
+    if (chat.isOpen || !await setup.shouldOffer()) return;
+    const go = () => { if (typing() || document.querySelector('dialog[open]')) { setTimeout(go, 1000); return; } if (!chat.isOpen) setup.open({ ways: true }); };
+    go();
+  }
+
+  return {
+    searches, prefs, helpMode, issueForm, owner, ai, opps, ahead, setup, newJobs, stats, focus, goals, apps, intel,
+    /** What lies over the page. */
+    dialogs: () => [newJobs.dialog, apps.dialog, stats.dialog, focus.dialog, ai.dialog, ai.postingDialog, owner.dialog, searches.dialog, prefs.dialog, setup.dialog, setup.help, issueForm.dialog, issueForm.keys, docs.dialog],
+    /** Right after startDrawing(): what covers the page from the start. */
+    opened() {
+      startBaby(handoff?.baby);
+      if (beginsInChat) chat.enter({ push: false });
+    },
+    /** The page is on screen: what reads, asks or opens by itself, in this order. */
+    async settle() {
+      await owner.init().catch(() => {});
+      focus.init().then(startNudge).catch((err) => { if (!store.isReset(err)) console.warn('Suggestions:', err); });
+      apps.init().catch(() => {});
+      render();
+      startAI();
+      searches.load().catch(() => {});
+      void effort.load();
+      // /?tour starts the tour; a first visit gets the short setup (#148). The new-jobs popup waits until they end.
+      setTimeout(async () => { if (!(await tour?.maybeAutoStart().catch(() => false))) await offerSetup(); await newJobs.init().catch(() => {}); ownerTools(); }, 400);
+    },
+  };
+}
+
+/** The hiring system's tips (#442), with the note that you applied to another employer through it (#330), or null. */
+export function sharedHiring(id: string, platform: string | null = null) {
+  const c = companyOf(id);
+  if (!c) return null;
+  const systems = platform ? [platform].filter((k) => k !== 'hiringcafe' && PLATFORM[k]).map((key) => ({ key, name: PLATFORM[key] })) : identify(c);
+  return hiringNote(systems, sharedBefore(c, tracker.data.jobs, companyOf, platform), () => {
+    document.querySelectorAll<HTMLDialogElement>('dialog[open]').forEach((d) => d.close());
+    shell?.show('platforms');
+  });
+}

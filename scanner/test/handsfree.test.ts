@@ -13,6 +13,6 @@ test('Baby mode looks for no class of the page', () => {
 });
 
 test('every list with jobs or companies says which is which', () => {
-  for (const f of ['app.ts', 'mobile.ts', 'mobile-matches.ts', 'matches.ts', 'opportunities.ts', 'newjobs.ts', 'applications.ts']) assert.match(read(f), /'data-job-title'/, f);
-  for (const f of ['app.ts', 'mobile.ts', 'views.ts', 'watchlist.ts', 'season.ts']) assert.match(read(f), /'data-co-open'[\s\S]*?'data-co-name'/, f);
+  for (const f of ['company-panel.ts', 'mobile.ts', 'mobile-matches.ts', 'matches.ts', 'opportunities.ts', 'newjobs.ts', 'applications.ts']) assert.match(read(f), /'data-job-title'/, f);
+  for (const f of ['matrix.ts', 'mobile.ts', 'views.ts', 'watchlist.ts', 'season.ts']) assert.match(read(f), /'data-co-open'[\s\S]*?'data-co-name'/, f);
 });

@@ -139,7 +139,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
   }
   const scoreChip = (fit: Fit | null | undefined) => (fit ? h('span', { class: `score s${fit.score >= 80 ? 'hi' : fit.score >= 60 ? 'mid' : 'lo'}`, title: fit.summary }, fit.score) : null);
 
-  // ---------- public helpers for app.ts ----------
+  // ---------- public helpers for the rest of the page ----------
   /** Badges for a role in the company panel. */
   function jobBadges(postingId: number) {
     const l = labelOf(postingId), f = fitOf(postingId);

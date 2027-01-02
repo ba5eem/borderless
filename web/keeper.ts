@@ -1,5 +1,5 @@
 // Keeps one value of the browser's store in step with what the page holds (#459, #460). The tracker, your
-// marks and notes (app.ts), the watchlist, your profile, layout and focus each hold their value in memory. Here
+// marks and notes (mine.ts), the watchlist, your profile, layout and focus each hold their value in memory. Here
 // is what that needs to be safe:
 //
 //   - A read that failed is not an empty store. Nothing is written until a read has worked.

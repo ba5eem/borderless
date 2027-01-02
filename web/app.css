@@ -738,7 +738,7 @@ html.mb .runbar .spark { display: none; }
 
 /* The notices at the bottom (#539, #540), one place for all of them: a question or a reminder is a strip between the page and its
    footer, so what you read stays where it is, and the offers float just above, one over the other. Where the page
-   itself scrolls (narrow windows and phones) they stay in sight as cards, and --bars (app.ts) is the room the page leaves for them. */
+   itself scrolls (narrow windows and phones) they stay in sight as cards, and --bars (layout-switch.ts) is the room the page leaves for them. */
 .bars { flex: none; position: relative; z-index: var(--z-bars); }
 .floats { height: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 8px; pointer-events: none; }
 .floats > * { flex: none; pointer-events: auto; } .floats > :last-child { margin-bottom: 10px; }

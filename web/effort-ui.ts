@@ -4,7 +4,7 @@
 import { h, fmtDay } from './dom.ts';
 import * as store from './store.ts';
 import { keep } from './keeper.ts';
-import { toast } from './issue.ts';
+import { toast } from './toast.ts';
 import { cleanWeights, confidenceOf, createIndex, EFFORT_SORTS, goodness, METRICS, timeText, WEIGHT_NAMES, WEIGHTS, wordOf } from './effort.ts';
 import type { Kid } from './dom.ts';
 import type { AI } from './ai-ui.ts';

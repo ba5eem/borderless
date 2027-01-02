@@ -9,7 +9,8 @@
 
 import { h, fmtDay, mountDialog } from './dom.ts';
 import { localDay, newId } from './browser-safe.ts';
-import { sendIssue, toast } from './issue.ts';
+import { sendIssue } from './issue.ts';
+import { toast } from './toast.ts';
 import { reportsAllowed } from './report.ts';
 import type { Tracker } from './tracker.ts';
 import type { ApplyLimit, Day, JobRecord } from './types.ts';

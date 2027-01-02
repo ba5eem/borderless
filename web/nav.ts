@@ -91,7 +91,7 @@ export type Nav = ReturnType<typeof createNav>;
 /**
  * The desktop navigation bar. ctx:
  *   view()            the current view key
- *   go(view)          switch to a view (app.ts keeps history, scroll and the company panel)
+ *   go(view)          switch to a view (moves.ts keeps history, scroll and the company panel)
  *   subs              { view: [label, tip] } for the views shown as options inside an area
  *   label(area)       extra text for an area tab (the Watchlist's unread count), or null
  *   tools(area)       elements shown at the right of the bar for an area (Charts, Stats, Focus…)

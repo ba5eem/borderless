@@ -12,7 +12,7 @@ import { hold } from '../modes.ts';
 import { whereReason } from '../explain.ts';
 import { reachKind } from '../filters.ts';
 import { usualKinds } from '../insights.ts';
-import { toast } from '../issue.ts';
+import { toast } from '../toast.ts';
 import { aiName, activeProvider, sentTo } from '../llm/providers.ts';
 import { titleMatcher } from '../query.ts';
 import { redact } from '../redact.ts';

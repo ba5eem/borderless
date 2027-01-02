@@ -218,7 +218,7 @@ function open(job: Job, { tracker, onChange, reason: preset = null }: ReportCont
 /** The report dialog on its own, for layouts with their own buttons (the phone, #149). */
 export const openReport = (job: Job, ctx: ReportContext) => open(job, ctx);
 
-// Reporting is for signed-in users only (#199): app.ts says when that changes.
+// Reporting is for signed-in users only (#199): services.ts says when that changes.
 let signedIn = false;
 export function setReportsAllowed(on: unknown) { signedIn = !!on; }
 export const reportsAllowed = () => signedIn;

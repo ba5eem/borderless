@@ -11,7 +11,7 @@ import { letterDocx, letterText, DOCX } from './resume-file.ts';
 import { paperBox } from './paper.ts';
 import { skillsIn, SKILL_BY_KEY } from './skillwords.ts';
 import { aiName, sentTo } from './llm/providers.ts';
-import { toast } from './issue.ts';
+import { toast } from './toast.ts';
 import type { CareerStore } from './career.ts';
 import type { CoverAsk, NamedText, PaidError } from './claude.ts';
 import type { Documents } from './documents.ts';

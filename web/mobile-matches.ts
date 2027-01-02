@@ -19,7 +19,7 @@ import type { Company, Job, Profile } from './types.ts';
 export interface PhoneMatchesContext {
   ai: AI;
   tracker: Tracker;
-  companyOf: (id: string) => Company | undefined;
+  companyOf: (id: string) => Company | null;
   openCompany: (id: string) => void;
   openSettings: () => void;
   update: () => void;

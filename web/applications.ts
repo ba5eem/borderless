@@ -27,7 +27,7 @@ import { timelineView } from './timeline.ts';
 import { recordView } from './bullets-ui.ts';
 import { onDemand } from './ondemand.ts';
 import { SENIORITY_LABEL } from './facts.ts';
-import { toast } from './issue.ts';
+import { toast } from './toast.ts';
 import type { NewEmployer } from './add-company.ts';
 import type { QuickApply } from './apply/ui.ts';
 import type { Attrs, Kid } from './dom.ts';
