@@ -79,7 +79,7 @@ dialog.workspace { width: min(1240px, 97vw); height: 92vh; max-height: 92vh; }
 .ws { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 .ws > section { padding: 12px 18px 18px; min-width: 0; }
 .ws-l { border-right: 1px solid var(--line2); }
-.ws-l > .ws-post { position: sticky; top: 58px; height: calc(92vh - 128px); overflow-y: auto; }
+.ws-l > .ws-post { position: sticky; top: calc(var(--shead, 47px) + 11px); height: calc(92vh - 128px); overflow-y: auto; }
 .ws-bar { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; justify-content: space-between; margin-bottom: 8px; min-height: 28px; }
 .ws-post.desc { white-space: pre-wrap; line-height: 1.55; font-size: 13px; color: var(--fg2); border: 1px solid var(--line3); padding: 10px 12px; background: var(--panel); overflow-wrap: anywhere; }
 .ws-post::selection, .ws-post ::selection { background: var(--blue2); color: var(--fg); }
@@ -184,7 +184,7 @@ dialog.copilot[open] { display: flex; flex-direction: column; }
 .paper .pe { border-radius: 2px; outline: 1px dashed transparent; outline-offset: 2px; display: inline; cursor: text; }
 .paper .pe:hover { outline-color: #7c9cc4; } .paper .pe:focus { outline: 2px solid #1d5fb4; background: #eef4fc; }
 .paper .pe:empty::before { content: attr(data-empty); color: #767676; font-weight: 400; }
-.paper-bar { position: sticky; top: 0; z-index: 1; background: var(--bg); padding: 8px 0; }
+.paper-bar { position: sticky; top: var(--shead, 0px); z-index: 1; background: var(--bg); padding: 8px 0; }
 .cz-page h3, .cz-ask h3 { margin: 0 0 6px; } .cz-ask { border: 1px solid var(--line2); background: var(--panel); padding: 12px 14px; }
 .cz-ask ul { list-style: none; margin: 8px 0; padding: 0; } .cz-ask li { padding: 7px 0; border-top: 1px solid var(--line); } .cz-ask li .inp { width: 100%; margin-top: 6px; }
 .cz-q { display: flex; gap: 8px 14px; align-items: center; justify-content: space-between; margin: 0; } .cz-q > span:first-child { min-width: 0; overflow-wrap: anywhere; } .cz-q > span:last-child { flex: none; } .cz-ask li .inp.yr { width: 74px; margin: 0; }

@@ -1047,6 +1047,12 @@ function sharedHiring(id: string, platform: string | null = null) {
 }
 /** When a break must wait (#413): a dialog, the tour or a question is open, the layout is being changed, or you typed just now. */
 let typedAt = 0;
+// What stays in sight in a popup stays right under its header, however tall a narrow screen or a long title makes it (#557).
+// The popup itself is what scrolls: a box of its own inside would lose its place each time the popup is drawn again.
+document.addEventListener('scroll', (e) => {
+  const head = e.target instanceof HTMLDialogElement ? e.target.querySelector<HTMLElement>('.shead') : null;
+  if (head) (e.target as HTMLElement).style.setProperty('--shead', `${head.offsetHeight}px`);
+}, { capture: true, passive: true });
 document.addEventListener('input', (e) => { if (!(e.target instanceof HTMLInputElement && /^(?:checkbox|radio|range)$/.test(e.target.type))) typedAt = Date.now(); }, true);
 const underWay = () => !!document.querySelector('dialog[open]') || !!tour?.open || !!layout?.editing || !!build?.stale || apps?.banner.hidden === false || typing();
 /** You are writing: nothing may open by itself now and take what you type (#475). */

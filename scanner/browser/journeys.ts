@@ -973,6 +973,27 @@ journey('phone: sheets and profiles hold the keyboard, and give it back (#474, #
   await accessible(page, 'the phone settings');
 });
 
+journey('a popup: the name of a section stays right under the header, however tall that is (#557)', async () => {
+  for (const width of [1400, 390]) {
+    const { page, problems } = await app({ width, height: 844, kv: RETURNING });
+    await page.locator('[data-co]').first().waitFor();
+    if (width === 1400) await preferences(page);
+    else { await page.getByRole('button', { name: /^(Settings and profile|Profile and title filters)$/ }).first().click(); await page.getByRole('button', { name: /^All preferences/ }).click(); }
+    await page.getByRole('dialog', { name: 'Your preferences' }).waitFor();
+    for (const long of [false, true]) {
+      const gap = await page.evaluate(async (long) => {
+        const el = document.querySelector('dialog.prefs')!, head = el.querySelector<HTMLElement>('.shead')!, h3 = el.querySelectorAll<HTMLElement>('section > h3.h')[1];
+        if (long) head.querySelector('h2')!.textContent = 'Your preferences '.repeat(12);
+        el.scrollTop = 0; el.scrollTop = h3.parentElement!.offsetTop + 60;
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        return Math.abs(Math.round(h3.getBoundingClientRect().top - head.getBoundingClientRect().bottom));
+      }, long);
+      assert.equal(gap, 0, `${width} px wide${long ? ', a title of several lines' : ''}`);
+    }
+    clean(problems);
+  }
+});
+
 journey('theme: picking one recolours the page and survives a reload; Night Shift goes back', async () => {
   const { page, problems } = await app({ kv: RETURNING });
   const bg = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);

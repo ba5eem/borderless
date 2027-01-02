@@ -1,15 +1,16 @@
 /* Telling sections apart while scrolling (#260), and pickers that open below their field (#257). */
 
 /* A popup or the company panel scrolls through several sections: each starts with a bar in its
-   own colour that stays at the top until the next one takes its place. */
+   own colour that stays at the top until the next one takes its place. In a popup that is under its
+   header, which is as tall as its title needs: --shead says how tall (app.ts, #557). */
 dialog.settings:not(.stats) .sform > section, dialog.research > section + section { border-top: 10px solid var(--panel); }
 dialog.settings:not(.stats) .shead + section, dialog.settings:not(.stats) .sform > section:first-child { border-top: 0; }
 dialog.settings:not(.stats) .sform > section > h3.h:first-child, dialog.research > section > h3.h:first-child,
 aside > section > .ph:first-child, aside > section > h2.h:first-child {
   position: sticky; z-index: 3; background: var(--bar); color: var(--fg); border-bottom: 1px solid var(--line2); box-shadow: inset 4px 0 0 var(--blue);
 }
-dialog.settings:not(.stats) .sform > section > h3.h:first-child { top: 47px; margin: -12px -18px 12px; padding: 9px 18px; font-size: 13px; font-weight: 700; }
-dialog.research > section > h3.h:first-child { top: 47px; font-size: 13px; font-weight: 700; margin: -4px -16px 10px; padding: 9px 16px; }
+dialog.settings:not(.stats) .sform > section > h3.h:first-child { top: var(--shead, 47px); margin: -12px -18px 12px; padding: 9px 18px; font-size: 13px; font-weight: 700; }
+dialog.research > section > h3.h:first-child { top: var(--shead, 47px); font-size: 13px; font-weight: 700; margin: -4px -16px 10px; padding: 9px 16px; }
 aside > section { border-bottom: 0; padding-bottom: 18px; }
 aside > section > .ph:first-child, aside > section > h2.h:first-child { top: 0; margin: -10px -16px 10px; padding: 8px 16px; }
 aside > section > .ph:first-child .h, aside > section > h2.h:first-child { color: var(--fg); font-weight: 700; }
