@@ -30,7 +30,7 @@ export interface SearchesContext {
 }
 export type Searches = ReturnType<typeof createSearches>;
 
-export const SEARCH_KEYS: FilterKey[] = ['q', 'fStatus', 'fCat', 'fTech', 'fSize', 'fRemote', 'fAts', 'fWatch', 'fHiring', 'fListed', 'fAbroad', 'fStartup', 'fDiff', 'fDegree', 'fYears', 'fLetter', 'fTest', 'fTime', 'fMatch', 'fPlace', 'fDirect', 'sort'];
+export const SEARCH_KEYS: FilterKey[] = ['q', 'fStatus', 'fCat', 'fTech', 'fSize', 'fRemote', 'fAts', 'fWatch', 'fHiring', 'fListed', 'fAbroad', 'fStartup', 'fDiff', 'fDegree', 'fYears', 'fLetter', 'fTest', 'fTime', 'fMatch', 'fPlace', 'fAge', 'fDirect', 'sort'];
 const KEY = 'savedSearches';
 const CURRENT = 'borderless.search';
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);

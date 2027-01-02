@@ -127,7 +127,7 @@ export function contradictions(label: WorldwideLabel | null | undefined, p: Plac
   const by = src === 'owner' ? 'The owner' : 'Claude';
   const lim = brief?.facts?.limit;
   if (label.scope === 'worldwide' && lim) {
-    out.push({ text: `${by} read it as open worldwide, but the posting limits remote work to ${lim.where}.`, source: `From the ${lim.from === 'description' ? 'description' : 'location line'}: “${lim.quote}”`, reason: 'country_limited' });
+    out.push({ text: `${by} read it as open worldwide, but the posting limits remote work to ${lim.where}.`, source: `From the ${{ description: 'description', title: 'job title', location: 'location line' }[lim.from ?? 'location']}: “${lim.quote}”`, reason: 'country_limited' });
   }
   if (label.scope !== 'onsite_or_hybrid' && (p?.workplace === 'onsite' || p?.workplace === 'hybrid')) {
     out.push({ text: `${by} read it as remote, but the job board marks it ${p.workplace}.`, source: 'From the job board’s own workplace field', reason: p.workplace });

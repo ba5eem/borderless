@@ -8,7 +8,8 @@
 import { h, ext, fmtDay, usd, num } from './dom.ts';
 import type { Kid } from './dom.ts';
 import { labelKey, fitKey, costText } from './run.ts';
-import { jobActions, jobFrom, appliedBefore, freshClass, ageText, factChips } from './jobui.ts';
+import { ageShows } from './age.ts';
+import { ageSelect, jobActions, jobFrom, appliedBefore, freshClass, ageText, factChips } from './jobui.ts';
 import { whereReason, staleFits, STALE_WHY, postingFacts, preferenceReasons, contradictions, matchState, STATES } from './explain.ts';
 import { eligibility, textLabel } from './filters.ts';
 import { loadBriefs, briefOf, onBriefs } from './links.ts';
@@ -66,7 +67,7 @@ const TIER: Record<'all' | 'scored' | 'ok' | 'good', MatchState[] | null> = { al
  *        preview(list) → plan, runPlan(plan), summary() }
  */
 export function createMatches(ctx: MatchesContext) {
-  const M: { tier: Tier | null; state: MatchState | null; showInel: boolean; hideApplied: boolean; showHidden: boolean; newOnly: boolean; lim: number; why: Set<number>; preview: RunPlan | null } = { tier: null, state: null, showInel: false, hideApplied: true, showHidden: false, newOnly: false, lim: 60, why: new Set(), preview: null };
+  const M: { age: string; tier: Tier | null; state: MatchState | null; showInel: boolean; hideApplied: boolean; showHidden: boolean; newOnly: boolean; lim: number; why: Set<number>; preview: RunPlan | null } = { age: 'all', tier: null, state: null, showInel: false, hideApplied: true, showHidden: false, newOnly: false, lim: 60, why: new Set(), preview: null };
   let stale: { key: string | null; open?: OpenRoles | null; map: Map<number, StaleFit> } = { key: null, map: new Map() };
   let live = false;
   onBriefs(() => { if (live) ctx.onChange(); });
@@ -93,6 +94,7 @@ export function createMatches(ctx: MatchesContext) {
       if (M.hideApplied && (mine.applied[p.id] || ctx.tracker.isApplied({ id: p.id }))) continue;
       if (!M.showHidden && (mine.hidden[p.id] || ctx.tracker.isHidden({ id: p.id, companies: p.companies }))) { seen.hidden++; continue; }
       if (M.newOnly && A.lastVisit && p.firstSeen < A.lastVisit) continue;
+      if (!ageShows(p, M.age)) continue;
       rows.push({ p, label, fit, old, state });
     }
     const place = (r: Row) => order?.get(r.p.id)?.place ?? Infinity;
@@ -228,7 +230,7 @@ export function createMatches(ctx: MatchesContext) {
       h('div', { class: 'mhead' },
         h('div', null, h('strong', null, `${num(rows.length)} roles`), h('span', { class: 'mut' }, ` · ${num(A.open.length)} open → ${num(A.candidates.length)} pass your title filters → ${num(checked)} location-checked → ${ctx.summary()}`)),
         h('div', { class: 'mctl' }, seg([['all', 'Everything', 'Every role that passes your title filters, scored or not'], ['scored', 'Scored', 'Only roles with a current score'], ['ok', '60+'], ['good', '80+']]),
-          tog('showInel', 'Not open to you'), tog('newOnly', 'New since last visit'), tog('hideApplied', 'Hide applied'), tog('showHidden', 'Show hidden'))),
+          tog('showInel', 'Not open to you'), tog('newOnly', 'New since last visit'), tog('hideApplied', 'Hide applied'), tog('showHidden', 'Show hidden'), ageSelect(M.age, (v) => { M.age = v; M.lim = 60; M.preview = null; ctx.onChange(); }))),
       h('div', { class: 'mhead2 opp-where' }, whereControl(A.profile, (patch: Partial<Profile>) => ctx.updateProfile(patch), where.hidden), whereNote(A.profile, where.hidden) ? h('span', { class: 'mut' }, ' ', whereNote(A.profile, where.hidden)) : null),
       ctx.closeness ? h('div', { class: 'mhead2 mclose' }, h('button', { class: 'sg sm' + (ctx.closeness.on ? ' on' : ''), type: 'button', 'aria-pressed': String(ctx.closeness.on), title: 'Compares each title with your profile and main résumé, by its words and by what it means. In this browser, no key. Downloads 4 MB the first time.', onclick: () => ctx.closeness!.set(!ctx.closeness!.on).then(() => ctx.updateProfile({})) }, '≈ Closest to you first'),
         h('span', { class: 'mut', role: 'status' }, !ctx.closeness.on ? ' Orders roles by what they are about, not only their words. Runs in this browser.' : order ? ' By your profile and main résumé. A score, where there is one, still comes first.' : ctx.closeness.error ? ` ${ctx.closeness.error}` : ' Comparing…')) : null,

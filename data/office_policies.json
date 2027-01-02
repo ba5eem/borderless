@@ -1,0 +1,11 @@
+{
+  "about": "Employers whose job board never says that a role is tied to an office, though their own pages do (#508). Checked by hand: the quote is the employer's own words at the url. The scan gives this workplace to a posting of the board that says nothing about it; one whose board, title or location says remote stays remote.",
+  "boards": {
+    "greenhouse:stripe": {
+      "workplace": "hybrid",
+      "url": "https://stripe.com/jobs/search",
+      "quote": "Office-assigned Stripes in most of our locations are currently expected to spend at least 50% of the time in a given month in their local office or with users.",
+      "checked_on": "2027-01-02"
+    }
+  }
+}

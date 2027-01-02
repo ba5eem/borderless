@@ -38,6 +38,7 @@ export async function loadOpen(): Promise<OpenRoles> {
     id: r[at.id], title: r[at.title], location: r[at.location], workplace: r[at.workplace],
     firstSeen: r[at.firstSeen], hash: r[at.hash], limit: at.limit === undefined || !r[at.limit] ? null : { where: r[at.limit] }, companies: d.boards[r[at.board]] ?? [], platform: d.platforms?.[r[at.board]] ?? null,
     asks: at.asks === undefined ? null : unpackAsks(r[at.asks], d.skills ?? []),
+    ...(at.posted !== undefined && r[at.posted] && { posted: String(r[at.posted]).replace('~', ''), postedApprox: String(r[at.posted]).startsWith('~') }),
   })) as OpenRoles;
   out.pages = d.pages ?? {};
   return out;

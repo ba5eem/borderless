@@ -15,7 +15,7 @@ export type Seniority = 'intern' | 'junior' | 'mid' | 'senior' | 'staff' | 'prin
 export type Employment = 'full_time' | 'part_time' | 'contract' | 'internship';
 export interface Salary { min: number; max: number; cur: string; per: 'hour' | 'day' | 'month' | 'year' }
 /** Where a remote role is limited to, and the words that say so. */
-export interface RemoteLimit { scope: 'country' | 'region'; where: string; quote: string; from: 'location' | 'description' }
+export interface RemoteLimit { scope: 'country' | 'region'; where: string; quote: string; from: 'location' | 'title' | 'description' }
 /** What fixed rules read from a posting (facts.ts). */
 export interface JobFacts {
   v: number;
@@ -232,7 +232,7 @@ export interface DetailBoard {
   trackedSince: Day | null;
   sharedWith: string[];
 }
-export interface PageRole { title: string; url?: string | null; location?: string | null; cats: string[] }
+export interface PageRole { title: string; url?: string | null; posted?: Day | null; location?: string | null; cats: string[] }
 export interface DetailPage {
   url: string;
   finalUrl: string | null;
@@ -281,14 +281,14 @@ export interface CompanyDetail {
 export type Details = Map<string, CompanyDetail | null>;
 
 // ---------- lists of postings ----------
-/** A row of /api/open: id, board, title, location, workplace, first seen, text hash, limit, what it asks (asks.ts packAsks). */
-export type OpenRow = [id: number, board: number, title: string, location: string | null, workplace: Workplace | null, firstSeen: Day, hash: string, limit: string | null, asks: string | null];
+/** A row of /api/open: id, board, title, location, workplace, first seen, text hash, limit, what it asks (asks.ts packAsks), and the day it was posted where the employer gives one (~ counted back from "3 days ago"). */
+export type OpenRow = [id: number, board: number, title: string, location: string | null, workplace: Workplace | null, firstSeen: Day, hash: string, limit: string | null, asks: string | null, posted: string | null];
 export interface OpenList {
   fields: string[];
   boards: Record<string, string[]>;
   platforms: Record<string, string>;
-  /** Roles read off careers pages: company id to [title, link]. */
-  pages: Record<string, [title: string, url: string | null][]>;
+  /** Roles read off careers pages: company id to [title, link, the day it was posted where the page says so]. */
+  pages: Record<string, [title: string, url: string | null, posted?: Day | null][]>;
   /** The skill keys that the numbers in `asks` stand for. */
   skills?: string[];
   rows: OpenRow[];
@@ -476,6 +476,9 @@ export interface OpenRole {
   location: string | null;
   workplace: Workplace | null;
   firstSeen: Day;
+  /** The employer's own day, or one counted back from "Posted 3 days ago" (postedApprox). Not there when neither is given. */
+  posted?: Day | null;
+  postedApprox?: boolean;
   hash: string;
   limit: { where: string } | null;
   companies: string[];
@@ -661,6 +664,8 @@ export interface Filters {
   fTime: string;
   fMatch: string;
   fPlace: string;
+  /** The most days ago it was posted (age.ts, #512). */
+  fAge: string;
   /** Applications go to the employer's own board or careers page. */
   fDirect: boolean;
   sort: string;
@@ -672,10 +677,11 @@ export interface AppState extends Filters {
   sel: string | null;
   lim: number;
   dem: 'shown' | 'watch';
-  remoteOnly: boolean;
   hideApplied: boolean;
   showClosed: boolean;
   roleCat: string;
+  /** The posting age picked in the company panel; null follows the one in the header. */
+  roleAge: string | null;
   showReported: boolean;
   newsAll?: boolean;
   roleLim?: number;

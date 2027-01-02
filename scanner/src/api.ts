@@ -15,6 +15,7 @@ import { deptOf, DEPTS } from './depts.ts';
 // The role categories are shared with the browser, so they live with the web files.
 import { CATEGORIES, categoriesOf } from '../../web/categories.ts';
 import { evidenceFacts } from './evidence.ts';
+import { currentRoles } from './pageroles.ts';
 import { reachKind } from '../../web/filters.ts';
 import { FACT_COLS, readFacts, readSkillPlaces, SKILL_KEY_COLS, type FactRow } from './facts.ts';
 import { packAsks } from '../../web/asks.ts';
@@ -234,6 +235,12 @@ export async function latestNews(db: Queryable, limit = 60): Promise<{ articles:
   return { articles: rows };
 }
 
+/**
+ * Leaves out a posting `p` in an office, on-site or hybrid (#511): Borderless lists remote roles only, so one that is
+ * not counts nowhere either. The same rule as workplaceOf in web/jobui.ts. One that says nothing stays.
+ */
+const NOT_OFFICE = `NOT (coalesce(p.workplace, '') IN ('hybrid', 'onsite') OR coalesce(p.location, '') ~* '\\y(hybrid|on-?site|in[- ]office|in[- ]person)\\y')`;
+
 /** Loads everything the Pulse payload needs in a handful of queries. */
 async function load(db: Queryable): Promise<PulseData> {
   const [{ rows: [run] }, { rows: companies }, { rows: links }, { rows: pages }, { rows: postings }] = await Promise.all([
@@ -244,9 +251,10 @@ async function load(db: Queryable): Promise<PulseData> {
     db.query<PulsePageRow>(`SELECT company_id, url, last_status, changed_on::text, last_fetched_at, last_ok_at, left(current_hash, 16) AS hash, roles, roles_none FROM careers_pages`),
     db.query<PulsePostingRow>(`SELECT p.id, p.board_id, p.title, p.departments, p.workplace, p.location, p.posted_at::date::text AS posted_on,
                      p.raw->>'postedOn' AS posted_text, p.raw->>'postedReadOn' AS posted_read, p.first_seen::text, p.closed_on::text, p.reopened_count, p.baseline
-                FROM postings p JOIN boards b ON b.id = p.board_id WHERE b.active`),
+                FROM postings p JOIN boards b ON b.id = p.board_id WHERE b.active AND ${NOT_OFFICE}`),
   ]);
   const asOf = run?.day ?? new Date().toISOString().slice(0, 10);
+  for (const p of pages) p.roles = currentRoles(p.roles, asOf);
   const since30 = addDays(asOf, -29);
   const { rows: events } = await db.query<PulseEventRow>(
     `SELECT e.posting_id, e.day::text, e.kind, (e.detail->>'truncated_read') IS NOT NULL AS truncated, p.baseline, r.started_at AS at
@@ -396,7 +404,7 @@ export async function companyDetail(db: Queryable, id: string): Promise<CompanyD
   const { rows: postings } = ids.length ? await db.query<DetailPostingRow>(
     `SELECT p.id, p.board_id, p.title, p.url, p.location, p.departments, p.workplace, p.posted_at::date::text AS posted_on,
             p.raw->>'postedOn' AS posted_text, p.raw->>'postedReadOn' AS posted_read, p.first_seen::text, p.last_seen::text, p.closed_on::text, p.reopened_count, p.baseline, ${FACT_COLS}
-       FROM postings p WHERE p.board_id = ANY($1::int[]) AND (p.closed_on IS NULL OR p.closed_on >= $2)
+       FROM postings p WHERE p.board_id = ANY($1::int[]) AND (p.closed_on IS NULL OR p.closed_on >= $2) AND ${NOT_OFFICE}
       ORDER BY p.closed_on NULLS FIRST, p.first_seen DESC, p.posted_at DESC NULLS LAST, p.title`,
     [ids, since],
   ) : { rows: [] };
@@ -405,13 +413,14 @@ export async function companyDetail(db: Queryable, id: string): Promise<CompanyD
   const { rows: events } = ids.length ? await db.query<PulseEventRow & { board_id: number }>(
     `SELECT e.posting_id, e.day::text, e.kind, (e.detail->>'truncated_read') IS NOT NULL AS truncated, p.board_id, p.baseline
        FROM posting_events e JOIN postings p ON p.id = e.posting_id
-      WHERE p.board_id = ANY($1::int[]) AND e.day >= $2 AND e.day <= $3 AND e.kind IN ('opened', 'closed', 'reopened')
+      WHERE p.board_id = ANY($1::int[]) AND e.day >= $2 AND e.day <= $3 AND e.kind IN ('opened', 'closed', 'reopened') AND ${NOT_OFFICE}
       ORDER BY e.id`,
     [ids, since, asOf],
   ) : { rows: [] };
   const { rows: [page] } = await db.query<DetailPageRow>(
     'SELECT url, final_url, last_status, last_error, changed_on::text, last_fetched_at, last_ok_at, roles, roles_none, roles_method FROM careers_pages WHERE company_id = $1', [id],
   );
+  if (page) page.roles = currentRoles(page.roles, asOf);
   const { rows: news } = await db.query<NewsItem>(
     `SELECT title, url, coalesce(published_on, first_seen)::text AS day, published_on IS NULL AS approx
        FROM company_news WHERE company_id = $1 ORDER BY coalesce(published_on, first_seen) DESC, id DESC LIMIT 8`, [id],
@@ -614,16 +623,20 @@ export async function postingFormRef(db: Queryable, id: number | string): Promis
 /** Caches the Pulse payload until a newer scan finishes or a label is saved. */
 export const pulseCache = (watch = dataWatch(0)): PayloadCache => perScan(async (db) => buildPulse(await load(db)), watch, (m) => `${m.scan}|${m.labels}`);
 
+/** The employer's own day for the compact list; the first-seen day is in the row already. */
+const postedMark = (p: DatedPosting): string | null => { const d = postedOn(p); return d.day && d.source !== 'first_seen' ? (d.approx ? '~' : '') + d.day : null; };
+
 /**
  * Every open posting in a compact form, for the browser's free code filters (milestone 5) and
  * the Opportunities search (issue #150). Rows: [id, boardId, title, location, workplace,
- * firstSeen, contentHash, the place it is limited to, what it asks (web/asks.ts)]; `boards` maps a board id to the companies that use it, `platforms` a
+ * firstSeen, contentHash, the place it is limited to, what it asks (web/asks.ts), the day it was posted]; `boards` maps a board id to the companies that use it, `platforms` a
  * board id to its job system, and `pages` a company to the roles read off its careers page
  * without AI ([title, link or null]). Links and descriptions are fetched on demand.
  */
 async function loadOpen(db: Queryable): Promise<OpenList> {
-  const { rows } = await db.query<FactRow & { board_id: number; first_seen: Day; hash: string; baseline: boolean; skill_keys: string[] | null; skill_text?: string | null }>(
-    `SELECT p.id, p.board_id, p.title, p.location, p.workplace, p.first_seen::text, left(p.content_hash, 16) AS hash, p.baseline, ${FACT_COLS}, ${SKILL_KEY_COLS}
+  const { rows } = await db.query<FactRow & DatedPosting & { board_id: number; hash: string; baseline: boolean; skill_keys: string[] | null; skill_text?: string | null }>(
+    `SELECT p.id, p.board_id, p.title, p.location, p.workplace, p.first_seen::text, left(p.content_hash, 16) AS hash, p.baseline, p.posted_at::date::text AS posted_on,
+            p.raw->>'postedOn' AS posted_text, p.raw->>'postedReadOn' AS posted_read, ${FACT_COLS}, ${SKILL_KEY_COLS}
        FROM postings p JOIN boards b ON b.id = p.board_id WHERE b.active AND p.closed_on IS NULL ORDER BY p.id`,
   );
   // The place a role's text limits remote work to (facts.ts), so the Where filter can hide
@@ -641,13 +654,14 @@ async function loadOpen(db: Queryable): Promise<OpenList> {
         AND NOT EXISTS (SELECT 1 FROM board_companies bc JOIN boards b ON b.id = bc.board_id WHERE bc.company_id = cp.company_id AND b.active)
       ORDER BY cp.company_id`,
   );
+  const today = new Date().toISOString().slice(0, 10);
   return {
-    fields: ['id', 'board', 'title', 'location', 'workplace', 'firstSeen', 'hash', 'limit', 'asks'],
+    fields: ['id', 'board', 'title', 'location', 'workplace', 'firstSeen', 'hash', 'limit', 'asks', 'posted'],
     skills: SKILLS.map(([key]) => key),
     boards: Object.fromEntries(links.map((l) => [l.board_id, l.companies])),
     platforms: Object.fromEntries(links.map((l) => [l.board_id, l.platform])),
-    pages: Object.fromEntries(pages.map((p) => [p.company_id, p.roles.filter((r) => r?.title).map((r): [string, string | null] => [String(r.title), r.url || null])])),
-    rows: rows.map((p, i): OpenRow => [Number(p.id), p.board_id, p.title, p.location || null, p.workplace, p.first_seen, p.hash, p.facts?.limit?.where ?? null, packAsks(p.facts, { baseline: p.baseline, skills: skills[i] })]),
+    pages: Object.fromEntries(pages.map((p) => [p.company_id, currentRoles(p.roles, today)!.filter((r) => r?.title).map((r): [string, string | null, Day?] => r.posted ? [String(r.title), r.url || null, r.posted] : [String(r.title), r.url || null])])),
+    rows: rows.map((p, i): OpenRow => [Number(p.id), p.board_id, p.title, p.location || null, p.workplace, p.first_seen, p.hash, p.facts?.limit?.where ?? null, packAsks(p.facts, { baseline: p.baseline, skills: skills[i] }), postedMark(p)]),
   };
 }
 

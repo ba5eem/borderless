@@ -377,7 +377,8 @@ ul.news a { color: var(--fg); text-decoration: none; } ul.news a:hover { color: 
 aside .job { flex-wrap: wrap; row-gap: 6px; } aside .job > div:first-child { flex: 1 0 100%; } aside .job .jbs { flex: 1 1 100%; max-width: none; justify-content: flex-start; }
 .cats { display: inline-flex; gap: 4px; flex-wrap: wrap; vertical-align: middle; }
 .cat { font-size: 10.5px; padding: 0 5px; border: 1px solid var(--line2); color: var(--fg2); white-space: nowrap; }
-.rcat { margin: 6px 0 2px; max-width: 100%; }
+.rpick { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 2px; }
+.rpick select { max-width: 100%; }
 .catpick { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 0 10px; max-height: 220px; overflow-y: auto; border: 1px solid var(--line2); padding: 4px 8px; }
 .catpick .chk { margin: 3px 0; }
 

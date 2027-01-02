@@ -8,7 +8,7 @@ import { EXCLUDE_SPLIT, NAME_TO, openLine, placeOf, placesIn, REGIONS } from './
 export { PLACE_WORDS } from './places.ts';
 import type { Employment, JobFacts, RemoteLimit, Salary, Seniority, Workplace } from './types.ts';
 
-export const FACTS_VERSION = 5;
+export const FACTS_VERSION = 6;
 
 const WORLDWIDE = /\b(anywhere in the world|work from anywhere|worldwide|globally|global remote|remote[- ]global|any country|any location|fully distributed across the (?:world|globe)|from anywhere)\b/i;
 
@@ -24,9 +24,11 @@ const LIMIT_RULES = [
   new RegExp(`\\b${PLACE}[- ]based\\s+(?:remote|candidates|applicants|role|position|employees)\\b`, 'i'),
   new RegExp(`\\bremote\\s*,?\\s*${PLACE}\\s*(?:only)\\b`, 'i'),
   new RegExp(`\\bthis (?:role|position|job) is (?:only )?(?:open|available) (?:to candidates )?(?:in|within) ${PLACE}\\b`, 'i'),
+  // "Open only to residents of Ireland" (#502).
+  new RegExp(`\\b(?:only\\s+open|open\\s+only|(?:only|exclusively)\\s+available|available\\s+(?:only|exclusively)|(?:restricted|limited)\\s+to|(?:only|exclusively)\\s+(?:hiring|accepting|considering))\\s+(?:to\\s+|for\\s+)?(?:(?:legal\\s+|current\\s+)?(?:residents|citizens|nationals)|(?:candidates|applicants|people|those)\\s+(?:who\\s+(?:are\\s+)?)?(?:living|live|residing|reside|located|based|resident))\\s+(?:of|in)\\s+${PLACE}\\b`, 'i'),
 ];
 // The rules above that say who can apply, rather than where some people are.
-const RULE_FOR_ALL = new Set([1, 3, 4, 6, 7]);
+const RULE_FOR_ALL = new Set([1, 3, 4, 6, 7, 8]);
 const LOOKS_LIKE_US_PRONOUN = /^us$/;
 
 function sentenceAround(text: string, i: number, len: number) {
@@ -39,30 +41,47 @@ function sentenceAround(text: string, i: number, len: number) {
 /** What a posting says, as far as it is known. */
 export interface PostingWords { title?: string | null; location?: string | null; workplace?: Workplace | null; description?: string | null }
 
+/** What a title says beside "remote": "Engineer (Remote, Hourly, Ireland)", "Engineer - Remote US" (#502). A place without that word may be a market to sell to. */
+const TITLE_REMOTE = /[([]([^()[\]]*\bremote\b[^()[\]]*)[)\]]/i;
+const TITLE_END = /(?:\s[-–—|]|,)\s*remote\s*(?:[-–—,:|]|\s)\s*(?:(?:with)?in\s+|from\s+|based in\s+)?(?:the\s+)?([^()[\]]+?)(?:\s+only)?\s*$/i;
+/** The part of a title that says where the role is remote, or ''. At its end only a place by itself counts: "Manager, Remote Sales EMEA" names a market. */
+function besideRemote(title: string): string {
+  const end = TITLE_END.exec(title)?.[1] ?? '';
+  return TITLE_REMOTE.exec(title)?.[1] ?? (placeOf(end) ? end : '');
+}
+
+/** The one or more places named in a line, as a limit. */
+function limitIn(line: string, from: 'location' | 'title', quote: string): RemoteLimit | null {
+  // "Remote, excluding US" is not limited to the US: only what comes before is a place to be.
+  const parts = line.split(EXCLUDE_SPLIT)[0].split(/[;|/]|\s+or\s+/i).map((s) => s.trim()).filter(Boolean);
+  const found = new Map<string, 'country' | 'region'>();
+  for (const part of parts) for (const p of placesIn(part)) found.set(p.where, p.kind);
+  if (!found.size) return null;
+  return { scope: found.size > 1 ? 'region' : [...found.values()][0], where: [...found.keys()].join(', '), quote, from };
+}
+
 /**
  * Whether a remote role is limited to a place, and the words that say so:
- * { scope: 'country' | 'region', where, quote, from: 'location' | 'description' } or null.
+ * { scope: 'country' | 'region', where, quote, from: 'location' | 'title' | 'description' } or null.
  */
-export function remoteLimit({ location = '', workplace = null, description = '' }: PostingWords = {}): RemoteLimit | null {
+export function remoteLimit({ title = '', location = '', workplace = null, description = '' }: PostingWords = {}): RemoteLimit | null {
   const loc = String(location || '').trim();
   const desc = String(description || '');
   const open = openLine(loc);
   // The location field first: "Remote - US", "US Remote", "Massachusetts Remote", "Remote (Canada)", or a city.
   if (loc && !open) {
-    // "Remote, excluding US" is not limited to the US: only what comes before is a place to be.
-    const parts = loc.split(EXCLUDE_SPLIT)[0].split(/[;|/]|\s+or\s+/i).map((s) => s.trim()).filter(Boolean);
-    const found = new Map();
-    for (const part of parts) {
-
-      for (const p of placesIn(part)) found.set(p.where, p);
-    }
-    if (found.size === 1) { const [p] = found.values(); return { scope: p.kind, where: p.where, quote: loc, from: 'location' }; }
-    if (found.size > 1) return { scope: 'region', where: [...found.keys()].join(', '), quote: loc, from: 'location' };
+    const limit = limitIn(loc, 'location', loc);
+    if (limit) return limit;
+  }
+  const beside = open ? '' : besideRemote(String(title || ''));
+  if (beside && !openLine(beside)) {
+    const limit = limitIn(beside, 'title', String(title).trim());
+    if (limit) return limit;
   }
   if (desc) {
     if (WORLDWIDE.test(desc) && !/\b(?:not|isn't|is not)\s+(?:open\s+)?(?:worldwide|globally)\b/i.test(desc)) {
       // Says worldwide somewhere; still trust an explicit "must be located in" over it.
-      if (![0, 1, 3, 4].some((i) => LIMIT_RULES[i].test(desc))) return null;
+      if (![0, 1, 3, 4, 8].some((i) => LIMIT_RULES[i].test(desc))) return null;
     }
     for (const [i, re] of LIMIT_RULES.entries()) {
       // A location line that says worldwide is only overruled by words that set a rule, not by
@@ -226,7 +245,7 @@ export function jobFacts({ title = '', location = '', workplace = null, descript
     seniority: seniorityOf(title),
     salary: salaryOf(text),
     type: employmentOf(text, title!),
-    limit: remoteLimit({ location, workplace, description: text }),
+    limit: remoteLimit({ title, location, workplace, description: text }),
     asks: asksOf(text),
   };
 }

@@ -2,7 +2,7 @@
 // culture links and news feeds, and role categories. No network, no database.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { extractPageRoles, isHomepage, redirectedHome, careersAddress } from '../src/pageroles.ts';
+import { currentRoles, extractPageRoles, isHomepage, redirectedHome, careersAddress, zohoDate } from '../src/pageroles.ts';
 import { exclusionReason, exclusions, REASONS } from '../src/curate.ts';
 import { cultureLink, announcedFeeds, newsPages, parseFeed, websiteVariants } from '../src/enrich.ts';
 import { categoriesOf, CATEGORIES } from '../../web/categories.ts';
@@ -33,6 +33,30 @@ test('schema.org JobPosting data wins', () => {
   const r = extractPageRoles(html, 'https://ex.com/careers');
   assert.equal(r.method, 'jsonld');
   assert.equal(r.roles![0].title, 'Support Lead');
+});
+
+test('a posting whose last day has passed is not read, and each keeps the day it was posted (#503)', () => {
+  const ld = [{ title: 'Support Lead', datePosted: '2026-12-20T00:00:00Z' }, { title: 'Old Engineer', validThrough: '2026-12-01' }, { title: 'Data Engineer', validThrough: '2027-02-01' }].map((x) => ({ '@type': 'JobPosting', ...x }));
+  const r = extractPageRoles(`<script type="application/ld+json">${JSON.stringify(ld)}</script>`, 'https://ex.com/careers', '2027-01-02');
+  assert.deepEqual(r.roles!.map((x) => [x.title, x.posted]), [['Support Lead', '2026-12-20'], ['Data Engineer', undefined]]);
+  const roles = [{ title: 'a', posted: '2024-07-30' }, { title: 'b', posted: '2026-12-01' }, { title: 'c', posted: null }, { title: 'd' }];
+  assert.deepEqual(currentRoles(roles, '2027-01-02')!.map((x) => x.title), ['b', 'c', 'd'], 'over a year old is no opening; an unknown day is not old');
+  assert.equal(currentRoles(null, '2027-01-02'), null);
+});
+
+const zohoPage = (jobs: object[], links = '') => `<input type="hidden" value="${JSON.stringify(jobs).replaceAll('&', '&amp;').replaceAll('"', '&#34;')}" id="jobs"><ul>${links}</ul>`;
+test('a Zoho Recruit page: its published remote roles, and not the office ones it links to (#503)', () => {
+  const at = 'https://acme.zohorecruit.in/jobs/Careers', id = (n: number) => String(58988000017498630 + n * 10);
+  const link = (n: number, t: string) => `<li><a href="${at}/${id(n)}/${t.replaceAll(' ', '-')}?source=CareerSite">${t}</a> - New York</li>`;
+  const jobs = [{ Remote_Job: true, Posting_Title: 'Business Analyst "R&D"', id: id(1), Publish: true }, { Remote_Job: false, Posting_Title: 'Java Developer', id: id(2), Publish: true },
+    { Remote_Job: true, Posting_Title: 'Draft Engineer', id: id(3), Publish: false }, { Remote_Job: true, Posting_Title: 'QA Lead', id: id(4), Publish: true, Date_Opened: '2026-12-15' }];
+  const r = extractPageRoles(zohoPage(jobs, link(1, 'Business Analyst') + link(2, 'Java Developer')), at);
+  assert.equal(r.method, 'zoho');
+  assert.deepEqual(r.roles, [{ title: 'Business Analyst "R&D"', url: `${at}/${id(1)}/Business-Analyst?source=CareerSite` }, { title: 'QA Lead', url: `${at}/${id(4)}`, posted: '2026-12-15' }]);
+  assert.deepEqual(extractPageRoles(zohoPage([jobs[1]], link(2, 'Java Developer') + link(5, 'Sales Manager')), at), { roles: [], none: false, method: 'zoho' }, 'only office roles: none');
+  assert.equal(extractPageRoles(`<input value="[{&#34;Remote_Job&#34;:tr" id="jobs">${link(2, 'Java Developer')}${link(5, 'Sales Manager')}`, at).roles, null, 'a list that cannot be read is not known');
+  assert.equal(zohoDate(String.raw`var x = '{\x22Date_Opened\x22:\x222024\-07\-30\x22,'`), '2024-07-30');
+  assert.equal(zohoDate('no date here'), null);
 });
 
 test('a page it cannot read gives no answer rather than a guess', () => {
