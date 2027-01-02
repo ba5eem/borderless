@@ -10,7 +10,7 @@ on:
       what:
         description: What to run
         type: choice
-        options: [companies, evals]
+        options: [companies, sample, evals]
         default: companies
   pull_request:
     types: [closed]

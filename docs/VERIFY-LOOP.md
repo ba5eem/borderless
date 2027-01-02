@@ -35,8 +35,34 @@ contradicts its careers page, and one page with planted instructions. The schedu
 ## Switch it on
 
 1. Create the labels `verify:diagnose` and `verify:pr`, and put `verify:diagnose` on issue #270.
-2. In Actions, run *Verification loop* with `evals`. If all six pass, run it with `companies` and read what it found.
-3. When you trust it, change the label to `verify:pr`.
+2. In Actions, run *Verification loop* with `evals`. All six have to pass.
+3. Measure it, as below.
+4. Only if it meets the bar, change the label to `verify:pr`.
+
+## Measure it first
+
+The sample and the bar were set on 2027-01-02, before any company was checked: `scanner/verify/sample/companies.json`. It has the first 30 companies of the loop's own order.
+All commands run in `scanner/`. `runs.jsonl` is the file on the branch [`loop-log`](https://github.com/ba5eem/borderless/blob/loop-log/runs.jsonl).
+
+1. **Your answers first.** `node verify/sample.ts answer` shows one company at a time and asks what its own pages say. Stop and go on whenever you like. Commit `verify/sample/owner.json`
+   before step 2. An answer given after Claude's counts against the bar, because it may lean on it.
+2. **The checks.** Run the workflow with `sample`. It takes five companies a start and never opens a draft, whatever the label. Six starts for all.
+3. **Stop it once.** During one of these starts, close issue #270, or take the label off. `node verify/sample.ts stops --log runs.jsonl` says how long the run went on. Then turn it on again: a stopped company is checked again.
+4. **The quotes.** `node verify/sample.ts quotes --log runs.jsonl` shows each quote that code accepted and asks whether it really supports the verdict.
+5. **The result.** `node verify/sample.ts compare --log runs.jsonl` prints the tables and whether the bar is met.
+6. **The errors.** Each wrong answer becomes an eval case from its trace, or the evidence log says why not. Write the decision down with its reason. "Stays off" is a result too.
+
+| The bar | |
+|---|---|
+| Checks finished and answered by you | 30 of 30, none answered after Claude |
+| False "hires worldwide" that code accepted | 0 |
+| Answers that code accepted | At least 10, or the next line says nothing |
+| … of them right | 90% |
+| Accepted quotes that do not support the verdict | At most 1 |
+| Cost of an answer both accepted and right | At most $0.50 |
+
+**What it will not say.** All 30 are companies whose sources disagree or whose evidence is from before 2024, because those come first. It says nothing about large companies or those with nothing settled.
+And no false "worldwide" among, say, 15 does not mean there are none: up to about one in five would still be possible.
 
 **Not yet done.** It has only run with stand-in answers. No real company has been checked, and the evals have not been run with a real key.
 

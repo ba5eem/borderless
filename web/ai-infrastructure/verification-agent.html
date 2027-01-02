@@ -18,6 +18,12 @@
         <h3 id="verification-agent-transfer">Knowledge transfer</h3>
         <h4>Turn it on and off</h4>
         <p>It uses the same <a href="https://github.com/ba5eem/borderless/issues/270">issue #270</a> as the other agent, with its own labels: <code>verify:diagnose</code> only looks, <code>verify:pr</code> may open a draft. No such label, or the issue closed, is off. The steps, and the form for measuring it first, are in <a href="https://github.com/ba5eem/borderless/blob/main/docs/VERIFY-LOOP.md">the document</a>.</p>
+        <h4>Measure it before trusting it</h4>
+        <ol>
+          <li>The owner answers for 30 companies first: <code>node verify/sample.ts answer</code>, in <code>scanner/</code>. Claude’s answer is not known yet, so the owner’s cannot lean on it.</li>
+          <li>The workflow’s option <code>sample</code> checks the same 30. It cannot open a draft.</li>
+          <li><code>node verify/sample.ts compare --log runs.jsonl</code> counts every kind of error apart, and says whether the bar is met. Something not measured never counts as met.</li>
+        </ol>
         <h4>Troubleshooting</h4>
         <div class="scroll" tabindex="0"><table>
           <tr><th>What you see</th><th>Likely cause</th><th>What to do</th></tr>
@@ -37,8 +43,20 @@
 
         <h3 id="verification-agent-evidence">Engineering evidence</h3>
         <p><strong>Not measured.</strong> Until 2027-01-02 it had only run with stand-in answers. No accuracy, cost or time is known, so none is shown.</p>
+        <p><strong>The bar</strong> was set on 2027-01-02, before the first company was checked. All of it has to be met before the agent may open drafts:</p>
+        <div class="scroll" tabindex="0"><table>
+          <tr><th>What</th><th>Needed</th><th>Measured</th></tr>
+          <tr><td>Companies checked, and answered by the owner beforehand</td><td>30 of 30</td><td>Not measured</td></tr>
+          <tr><td>False “hires worldwide” that code accepted</td><td>0</td><td>Not measured</td></tr>
+          <tr><td>Answers that code accepted</td><td>10 or more</td><td>Not measured</td></tr>
+          <tr><td>Of those, right</td><td>90%</td><td>Not measured</td></tr>
+          <tr><td>Accepted quotes that do not support the verdict</td><td>1 at most</td><td>Not measured</td></tr>
+          <tr><td>Cost of an answer both accepted and right</td><td>$0.50 at most</td><td>Not measured</td></tr>
+        </table></div>
+        <p>The 30 are the first in the agent’s own order. So all are companies whose sources disagree or whose evidence is old, and the result will say nothing about the others.</p>
         <ul>
           <li><strong>Decision: “unclear” is a good answer.</strong> A wrong “worldwide” costs a job seeker an application. “Unclear” costs nothing.</li>
+          <li><strong>Decision: a false “worldwide” is counted by itself.</strong> In one number for all errors, nine harmless ones could hide it.</li>
           <li><strong>Decision: a file in the repository, not a table.</strong> Each answer arrives as a change a person can read, and is undone by reverting it.</li>
         </ul>
         <p class="note">The notes are in <a href="https://github.com/ba5eem/borderless/blob/main/docs/ai-infrastructure/verification-agent.md">the evidence log</a>.</p>

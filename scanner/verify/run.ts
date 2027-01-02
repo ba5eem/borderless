@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Checks what companies say about where they hire (#302, docs/VERIFY-LOOP.md) and writes what it found
 // to --out. It changes nothing: hand.ts does, in a job that has no Claude key.
-//   node verify/run.ts companies|evals --trigger schedule|manual [--log runs.jsonl] [--open-pr yes] [--out results.json] [--traces folder]
+//   node verify/run.ts companies|sample|evals --trigger schedule|manual [--log runs.jsonl] [--open-pr yes] [--out results.json] [--traces folder]
 
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -134,7 +134,7 @@ async function main() {
     }
     return console.log(`${rows.filter((r) => r.result === 'pass').length} of ${caseFiles().length} cases passed.`);
   }
-  if (o.what !== 'companies') throw new Error('Say what to run: companies or evals');
+  if (o.what !== 'companies' && o.what !== 'sample') throw new Error('Say what to run: companies, sample or evals');
   const e = evalState(log, print);
   let mode = first;
   if (mode === 'pr' && !e.ok) { console.log(`Looking only: ${e.passed} of ${e.total} eval cases pass on this version.`); mode = 'diagnose'; }
@@ -142,7 +142,13 @@ async function main() {
   if (trigger === 'schedule' && (!e.ok || o['open-pr'] === 'yes')) return console.log('The schedule waits: every eval case has to pass, and no draft may be open.');
   const pulse: Pulse = await (await fetch(`${shared.site}/api/pulse`, { signal: AbortSignal.timeout(60_000) })).json();
   const boards = readJobBoards(), open = new Map(pulse.companies.map((c) => [c.id, c.open ?? 0])); // only companies the site shows
-  const list = queue(readSeed().filter((c) => open.has(c.id)), { log, done: readVerifications(), open });
+  let list = queue(readSeed().filter((c) => open.has(c.id)), { log, done: readVerifications(), open });
+  if (o.what === 'sample') { // measured before it may propose anything (#596): the companies drawn beforehand, and never a draft
+    mode = 'diagnose';
+    const { readSample, waiting } = await import('./sample.ts'), sample = readSample(), seed = new Map(readSeed().map((c) => [c.id, c]));
+    if (!sample) return console.log('There is no sample: node verify/sample.ts draw');
+    list = waiting(sample, log).flatMap((id) => seed.get(id) ?? []);
+  }
   console.log(`${list.length} companies to check; ${Math.min(list.length, config.maxCompaniesPerStart)} now (${mode}).`);
   for (const c of list.slice(0, config.maxCompaniesPerStart)) {
     if (!room() || !(await allowed())) break;
