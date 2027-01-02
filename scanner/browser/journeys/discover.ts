@@ -115,6 +115,36 @@ journey('searching draws the list once you pause, and only what it changes; no l
   }
 });
 
+journey('an employer with a role a check found open worldwide is not grey, on a phone as on a desktop (#530)', async () => {
+  const open = await (await fetch(`${fx.base}/api/open`)).json() as { boards: Record<string, unknown>; rows: (string | number | null)[][] };
+  const board = Object.entries(open.boards).find(([, x]) => JSON.stringify(x).includes('birchworks'))?.[0], role = open.rows.find((r) => String(r[1]) === board);
+  assert.ok(role, 'a role of Birch Works');
+  const label = { scope: 'worldwide', confidence: 1, quote: '', where: [], countries: [], regions: [], requirements: [] };
+  for (const size of [{ width: 1400, height: 900 }, { width: 390, height: 844 }]) {
+    const { page, context, problems } = await app({ ...size, kv: { ...RETURNING, profile: { where: 'worldwide', country: 'KE', skills: [] } } });
+    await context.route('**/api/pulse*', async (r) => {
+      const res = await r.fetch(), j = await res.json() as { companies: { id: string; reach?: object }[] };
+      for (const c of j.companies) if (c.id === 'birchworks' || c.id === 'elmworks') c.reach = { worldwide: 0, unstated: 0, us: 0, elsewhere: 2, office: 0 };
+      await r.fulfill({ response: res, json: j });
+    });
+    await context.route('**/api/labels*', (r) => r.fulfill({ json: { fields: ['id', 'hash', 'source', 'promptVersion', 'result', 'model'], rows: [[role[0], role[6], 'owner', null, label, null]] } }));
+    await page.reload();
+    const grey = page.locator('.mxr.none, tr.none');
+    await grey.filter({ hasText: 'Elm Works' }).first().waitFor();
+    await until(async () => (await grey.filter({ hasText: 'Birch Works' }).count()) === 0, `Birch Works is not grey at ${size.width} px`);
+    clean(problems);
+  }
+});
+
+journey('phone: the page of an employer you hid still lists its roles, and says that you hid it (#538)', async () => {
+  const { page, problems } = await app({ width: 390, height: 844, hash: '#birchworks', kv: { ...RETURNING, tracker: { jobs: {}, opens: [], browse: {}, away: { birchworks: { at: '2026-12-15T00:00:00Z' } }, limits: {} } } });
+  const at = page.locator('.prof.open');
+  await at.getByText('You hid Birch Works.').waitFor();
+  await at.locator('[data-job]').first().waitFor();
+  assert.equal(await at.getByText(/you reported or hid/).count(), 0, 'no role itself was hidden');
+  clean(problems);
+});
+
 journey('phone: a company you hide is gone from the list when you go back, and comes back from there (#522)', async () => {
   const { page, problems } = await app({ width: 390, height: 844, kv: RETURNING });
   const row = page.locator('button.mxr', { hasText: 'Northwind Remote' }), prof = page.locator('.prof.open');

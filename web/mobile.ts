@@ -13,7 +13,7 @@ import { ageSelect, appliedBefore, customizeResume, customizeTip, PLATFORM as JO
 import { later } from './later.ts';
 import { areaOf, AREAS, keepView, LEGACY_TABS, loadPrefs, viewFor } from './nav.ts';
 import { askBtn, chat } from './talk.ts';
-import { away, effort, effortWait, filtered, filterOptions, FILTERS, nothing, poolOf, S } from './companies.ts';
+import { away, effort, effortWait, filtered, filterOptions, FILTERS, nothing, poolOf, S, whileDrawing } from './companies.ts';
 import { babyMode } from './baby-host.ts';
 import { bucket, CAT_LABEL, monLabel, monLetter, REMOTE, REMOTE_FILTER, STATUS, statusCls, sum, TYPING_MS } from './constants.ts';
 import { C, companyName, companyOf, detailFailed, details, inTime, loadDetail, P } from './data.ts';
@@ -567,7 +567,7 @@ async function startMobile(app: HTMLElement, parts: Services, hand: Handoff | nu
     h('button', { class: 'lk', type: 'button', onclick: () => { PS.showReported = !PS.showReported; renderProfile(); } }, PS.showReported ? 'Hide them' : 'Show them')) : null);
   function roleRow(j: ProfileRole, c: Company) {
     const ap = tracker.isApplied({ id: j.id });
-    const job = panelJob(j, c), hid = tracker.isHidden(job);
+    const job = panelJob(j, c), hid = tracker.hidesRole(job);
     const e = eligOf(j);
     return h('div', { class: 'role', 'data-job': String(j.id) },
       safeUrl(j.url) ? h('a', { class: 'rt', 'data-job-title': j.title, href: j.url, target: '_blank', rel: 'noopener noreferrer' }, j.title, icon('ext')) : h('span', { class: 'rt', 'data-job-title': j.title }, j.title),
@@ -694,13 +694,13 @@ async function startMobile(app: HTMLElement, parts: Services, hand: Handoff | nu
    * Your records changed. Opportunities looks after its own rows (#477); anything else is drawn again.
    */
   function tracked() { if (U.tab !== 'opportunities' || U.opp === 'matches' || profId) update(); }
-  const render = (animate = true) => keepFocus([shell, tabbar, hostEl], () => drawTab(animate));
+  const render = (animate = true) => keepFocus([shell, tabbar, hostEl], () => whileDrawing(() => drawTab(animate)));
   /** After a pause in the search box, or at once on Enter (#529): the list, and not the tabs, the bar or a company's page. */
   function drawSearch() {
     clearTimeout(typed); typed = undefined;
     if (!cur?.found) { update(); return; }
     const y = window.scrollY, keep = [...shell.querySelectorAll('.chips')].map((x) => x.scrollLeft);
-    keepFocus([shell], () => cur?.found?.());
+    keepFocus([shell], () => whileDrawing(() => cur?.found?.()));
     window.scrollTo(0, y);
     shell.querySelectorAll('.chips').forEach((x, i) => { x.scrollLeft = keep[i] ?? 0; });
   }

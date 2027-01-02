@@ -13,7 +13,8 @@ import { whereNote, whereTally } from './where.ts';
 import type { AiLabel, Company, CompanyDetail, Day, DetailPosting, Job, Mine, PlacedJob, Pulse, SomeProfile } from './types.ts';
 
 /** What is asked of the records you keep (tracker.ts). */
-interface Records { isHidden(job: Job): boolean; isApplied(job: Pick<Job, 'id'>): boolean }
+/** `hidesRole`: you hid or reported the role itself. That you hid its employer is said on top of its page, which still lists its roles. */
+interface Records { hidesRole(job: Job): boolean; isApplied(job: Pick<Job, 'id'>): boolean }
 /** A role in a panel: from the company's detail, or the phone's list of open roles until that is here. */
 export type PanelRole = PlacedJob & Pick<DetailPosting, 'id' | 'title'> & Partial<Pick<DetailPosting, 'url' | 'cats' | 'posted' | 'firstSeen' | 'facts'>>;
 /** What you set in the panel. */
@@ -37,7 +38,7 @@ export function panelRoles<R extends PanelRole>(c: Pick<Company, 'id' | 'name'>,
   // Worldwide first (where.ts), as in Opportunities and Matches.
   const where = whereTally(profile);
   const placed = all.filter((j) => where.keep({ label: labelOf(j.id) ?? null, location: j.location, workplace: j.workplace, limit: j.facts?.limit ?? j.limit ?? null }));
-  const isReported = (j: R) => tracker.isHidden(panelJob(j, c));
+  const isReported = (j: R) => tracker.hidesRole(panelJob(j, c));
   const ofAge = placed.filter((j) => (pick.showReported || !isReported(j)) && (!pick.hideApplied || !tracker.isApplied({ id: j.id })) && ageShows(j, pick.age, asOf));
   // The role types count what the list would show, so none of them says 5 over an empty list.
   const cats: Record<string, number> = {};
@@ -80,9 +81,9 @@ export function pageRoles(c: Pick<Company, 'id' | 'name'>, d: CompanyDetail | nu
   const page = d?.page, free = page?.roles;
   // A role without its own link gets the page's, shared with the page's other roles (#141).
   const jobs = (free ?? []).map((r) => ({ r, job: { id: null, title: r.title, company: c.id, companyName: c.name, url: r.url || page?.finalUrl || page?.url, sharedUrl: !r.url, cats: r.cats ?? [] } }));
-  const reported = jobs.filter((x) => tracker.isHidden(x.job)).length;
+  const reported = jobs.filter((x) => tracker.hidesRole(x.job)).length;
   const state = !d ? 'loading' as const : page?.status === 'gone' ? 'gone' as const : page?.none ? 'none' as const : free?.length ? 'listed' as const : free ? 'empty' as const : 'unread' as const;
-  return { state, jobs, reported, shown: jobs.filter((x) => showReported || !tracker.isHidden(x.job)), checkedOn: page?.fetchedAt ?? null };
+  return { state, jobs, reported, shown: jobs.filter((x) => showReported || !tracker.hidesRole(x.job)), checkedOn: page?.fetchedAt ?? null };
 }
 /** What is said when a careers page gives no list. */
 export const PAGE_TEXT = {
@@ -95,7 +96,7 @@ export const newsEmpty = (d: Pick<CompanyDetail, 'feeds'>) => (d.feeds?.length ?
 export const NO_SEASON = 'Too few dated roles in the last 12 months to say when it hires.';
 /** What a project to show them would be about: a role you could still get. */
 export const panelBrief = (c: Company, d: CompanyDetail | null | undefined, { asOf, profile, tracker }: Pick<PanelContext, 'asOf' | 'profile' | 'tracker'>) =>
-  projectBrief(c, d, profile, asOf, (j) => isRemoteRole(j) && !tracker.isHidden(panelJob(j, c)));
+  projectBrief(c, d, profile, asOf, (j) => isRemoteRole(j) && !tracker.hidesRole(panelJob(j, c)));
 
 /** The private note of the open company: its box stays in its place while you write in it, whatever else is drawn (#473). */
 export function noteKeeper(mine: Pick<Mine, 'notes'>, save: () => void) {

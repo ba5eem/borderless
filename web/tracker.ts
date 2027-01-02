@@ -653,9 +653,11 @@ export function createTracker() {
   }
 
   const get = (job: Job): JobRecord | null => { const key = jobKey(job); legacy(job, key); return T.jobs[key] ?? null; };
+  /** You hid or reported the role itself. */
+  const hidesRole = (job: Job) => hiddenByYou(get(job));
   // An employer you hid takes its roles with it (#296).
   // A posting two employers share goes with either one (#362).
-  const isHidden = (job: Job & { companies?: string[] | null }) => hiddenByYou(get(job)) || [job?.company, ...(job?.companies ?? [])].some((id) => id && T.away[id]);
+  const isHidden = (job: Job & { companies?: string[] | null }) => hidesRole(job) || [job?.company, ...(job?.companies ?? [])].some((id) => id && T.away[id]);
   /** Hides an employer from every list, or brings it back. */
   function setAway(companyId: string, on: boolean) { if (on) T.away[companyId] = { at: new Date().toISOString() }; else delete T.away[companyId]; changed(); }
   /** How often an employer lets you apply: { max, days }, or null for no limit. */
@@ -725,7 +727,7 @@ export function createTracker() {
   }
 
   return {
-    load, open, prep, setApplied, saveManual, setAbout, batch, setCompany, removeManual, setOutcome, removeEvent, settleApplyFix, reviewApplyFix, setReported, setHidden, setAway, setLimit, get, isHidden, isApplied, prepMs, forCompany, touch,
+    load, open, prep, setApplied, saveManual, setAbout, batch, setCompany, removeManual, setOutcome, removeEvent, settleApplyFix, reviewApplyFix, setReported, setHidden, setAway, setLimit, get, isHidden, hidesRole, isApplied, prepMs, forCompany, touch,
     setSaved, setNote, setDocs, forgetDoc, setFollowUp, followedUp, clearAsk, setDecision, restore, reread, flush, ready: () => keeper.ready, /** Everything here is in the store. */ stored: () => keeper.ready && !keeper.dirty && !saveTimer, use, searched, viewCompany,
     onChange: (fn: () => void) => { listeners.add(fn); return () => listeners.delete(fn); },
     get data() { return T; },
