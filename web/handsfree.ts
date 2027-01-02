@@ -19,7 +19,7 @@ import type { Command } from './voice.ts';
 /** A job listing, or a company in a list, on the screen. `key` finds it again after it was drawn anew. */
 interface JobRow { el: HTMLElement; name: string; key: string }
 /** Something that can be pressed, and the job it belongs to. */
-interface Target { el: HTMLElement; name: string; job: JobRow | null; /** It opens this company. */ co: CompanyRow | null; n?: number }
+interface Target { el: HTMLElement; name: string; job: JobRow | null; /** It opens this company. */ co: CompanyRow | null; /** The box lies over it. */ under: boolean; n?: number }
 interface CompanyRow extends JobRow { opens: HTMLElement }
 interface Spot { x: number; y: number; w: number }
 export interface HandsFreeContext {
@@ -142,6 +142,8 @@ export function createHandsFree(ctx: HandsFreeContext = {}) {
   /** The buttons of a question the page is asking (ask.ts, #541). It is the question, so its buttons are not asked about again. */
   const question = () => { const d = front(), b = (a: string) => d!.querySelector<HTMLButtonElement>(`[data-answer="${a}"]`)!; return d?.querySelector('[data-answer]') ? { yes: b('yes'), no: b('no'), text: nameOf(d.querySelector('h2')!) } : null; };
   const mine = (el: Node) => layer.contains(el) || marks.contains(el);
+  /** Where the box begins, on the screen. What you can say lies over the page only for a moment, and is not counted. */
+  const edge = () => { const r = bar.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.bottom - (bar.offsetHeight - list.offsetHeight) }; };
   /** What stays the same about something on the page when it is drawn again: what it is, and which one of those. */
   function keyOf(el: Element, what: string, used: Set<string>): string {
     let key = keys.get(el);
@@ -154,7 +156,7 @@ export function createHandsFree(ctx: HandsFreeContext = {}) {
   const titleOf = (row: HTMLElement, title = JOB_TITLE) => { const t = row.matches(title) ? row : row.querySelector<HTMLElement>(title); return (t?.dataset.jobTitle || t?.dataset.coName || (t ?? row).textContent || '').replace(/\s+/g, ' ').trim(); };
   function find(): Target[] {
     const d = front(), scopes: (HTMLElement | ShadowRoot | Document)[] = d ? [d] : [document, ...(ctx.roots?.() ?? [])], out: Target[] = [], seen = new Set<Element>();
-    const rows = new Map<HTMLElement, JobRow>(), cos = new Map<HTMLElement, CompanyRow>(), used = new Set<string>();
+    const rows = new Map<HTMLElement, JobRow>(), cos = new Map<HTMLElement, CompanyRow>(), used = new Set<string>(), box = edge();
     for (const scope of scopes) for (const el of scope.querySelectorAll<HTMLElement>(PRESS)) {
       if (mine(el) || seen.has(el) || !usable(el)) continue;
       const r = el.getClientRects()[0];
@@ -172,9 +174,11 @@ export function createHandsFree(ctx: HandsFreeContext = {}) {
       const at2 = row ? null : el.closest<HTMLElement>(COMPANY), opens = at2 && (at2.matches(COMPANY_OPENS) ? at2 : at2.querySelector<HTMLElement>(COMPANY_OPENS));
       let co: CompanyRow | null = null;
       if (at2 && opens === el) { const title = titleOf(at2, COMPANY_NAME); cos.set(at2, co = { el: at2, name: title, key: keyOf(at2, `co|${partOf(at2)}|${title}`, used), opens }); }
-      out.push({ el, name, job, co });
+      out.push({ el, name, job, co, under: y >= box.top && x >= box.left && x <= box.right });
     }
-    jobs = [...rows.values()]; companies = [...cos.values()];
+    // What is under the box still has its name, but no number could be seen there. Counted, it would keep the rest from having one (#542).
+    const seenRow = (r: JobRow | CompanyRow, title?: string) => { const { left } = r.el.getBoundingClientRect(); return left < box.left - 30 || left > box.right || besideFrom(r.el, title) + BADGE_H <= box.top; };
+    jobs = [...rows.values()].filter((j) => j.key === picked?.key || seenRow(j)); companies = [...cos.values()].filter((c) => seenRow(c, COMPANY_NAME));
     return out;
   }
 
@@ -216,10 +220,12 @@ export function createHandsFree(ctx: HandsFreeContext = {}) {
     }
     return true;
   }
+  /** How far down the number of a job or a company goes at the earliest: beside its title. */
+  const besideFrom = (row: HTMLElement, title = JOB_TITLE) => { const r = row.getBoundingClientRect(); return Math.max(2, r.top, Math.min(r.bottom - BADGE_H, row.querySelector(title)?.getBoundingClientRect().top ?? r.top + 6)); };
   /** In the gutter of a job or a company, beside its title, or further down where the top is covered. */
   function besideRow(row: HTMLElement, w: number, title = JOB_TITLE): Spot | null {
     const r = row.getBoundingClientRect(), x = Math.max(0, r.left) + (w > 23 ? 3 : 6);
-    for (let y = Math.max(2, r.top, Math.min(r.bottom - BADGE_H, row.querySelector(title)?.getBoundingClientRect().top ?? r.top + 6)); y + BADGE_H <= Math.min(r.bottom, innerHeight); y += 8) {
+    for (let y = besideFrom(row, title); y + BADGE_H <= Math.min(r.bottom, innerHeight); y += 8) {
       if ([y, y + BADGE_H - 1].every((at) => { const e = topAt(x + w / 2, at); return !!e && row.contains(e); })) return { x, y, w };
     }
     return null;
@@ -254,7 +260,7 @@ export function createHandsFree(ctx: HandsFreeContext = {}) {
       // Gone for a moment is the list being drawn again; gone for longer, and you are somewhere else.
       else if (now - picked.seen > 1000) picked = null;
     }
-    const everything = !jobs.length && !companies.length || all, others = everything ? targets.filter((t) => !t.job && !t.co) : [], used = new Set<string>();
+    const everything = !jobs.length && !companies.length || all, others = everything ? targets.filter((t) => !t.job && !t.co && !t.under) : [], used = new Set<string>();
     const otherKeys = others.map((t) => keyOf(t.el, `${partOf(t.el)}|${t.name}`, used));
     numbers = keepNumbers(numbers, [...jobs.map((j) => j.key), ...otherKeys], Math.max(99, 2 * (jobs.length + others.length)));
     companyNumbers = keepNumbers(companyNumbers, companies.map((c) => c.key), Math.max(99, 2 * companies.length));
@@ -409,11 +415,16 @@ export function createHandsFree(ctx: HandsFreeContext = {}) {
     // An address or a phone number has no spaces in it.
     return `${had.trimEnd()}${/^(?:url|email|tel)$/.test((el as HTMLInputElement).type) ? '' : ' '}${text}`;
   }, `Wrote “${text}”. ${isText(field!) && !goesOn(field) ? 'Say another to put in its place, or' : 'Say more, “undo”, or'} “done”.`, text);
-  /** What scrolls: what was named, else the dialog in front, else what holds the thing you pressed last. */
+  /** The sheet that lies over the page on a phone, as a company does there. It is no <dialog>; a closed one is inert. */
+  const sheet = () => (ctx.roots?.() ?? []).flatMap((r) => [...r.querySelectorAll<HTMLElement>('[role="dialog"]:not([inert])')]).filter((e) => e.getClientRects().length).at(-1) ?? null;
+  /** What scrolls: what was named, else the dialog or sheet in front, else what holds the thing you pressed last. */
   function scroller(where: 'list' | 'panel' | null): Element {
     const roll = (e: Element | null): Element | null => { for (; e; e = e.parentElement ?? ((e.getRootNode() as ShadowRoot).host ?? null)) if (e.scrollHeight > e.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(e).overflowY)) return e; return null; };
     const d = front(), main = document.querySelector('[data-pane="list"]'), side = document.querySelector('[data-pane="panel"]');
-    if (d) return roll(lastPressed && d.contains(lastPressed) ? lastPressed : null) ?? [d, ...d.querySelectorAll('*')].find((e) => roll(e) === e) ?? d;
+    const within = (d: Element) => roll(lastPressed && d.contains(lastPressed) ? lastPressed : null) ?? [d, ...d.querySelectorAll('*')].find((e) => roll(e) === e);
+    if (d) return within(d) ?? d;
+    const over = sheet();
+    if (over) return within(over) ?? over;
     return (where ? roll(where === 'list' ? main : side) : roll(lastPressed?.isConnected ? lastPressed : null)) ?? roll(main) ?? document.scrollingElement!;
   }
 
@@ -465,7 +476,10 @@ export function createHandsFree(ctx: HandsFreeContext = {}) {
         return tell(`${hit.length} are called “${c.words}”: say ${ns.length ? `${ns.slice(0, 8).join(', ')}${ns.length > 8 ? '…' : ''}` : '“show actions” for their numbers'}, or “${c.words} two” for the second.`);
       }
       case 'scroll': {
-        const el = scroller(c.where), page = el.clientHeight * 0.8;
+        // Never further than what is seen above the box, or some of it would be passed by.
+        const el = scroller(c.where), r = el.getBoundingClientRect(), page = Math.max(40, Math.min(el.clientHeight * 0.8, (Math.min(r.bottom, edge().top) - Math.max(0, r.top)) * 0.9));
+        const up = c.to === 'top' || c.to === 'up';
+        if (up ? el.scrollTop < 1 : el.scrollTop + el.clientHeight > el.scrollHeight - 1) return tell(`This is the ${up ? 'top' : 'bottom'} already.`);
         el.scrollTo({ top: c.to === 'top' ? 0 : c.to === 'bottom' ? el.scrollHeight : el.scrollTop + (c.to === 'down' ? page : -page) });
         return tell(`Scrolled ${c.to === 'top' || c.to === 'bottom' ? `to the ${c.to}` : c.to}.`);
       }

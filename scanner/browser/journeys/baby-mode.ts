@@ -425,6 +425,34 @@ journey('baby mode tells the browser what may be said, and tries its other guess
   clean(problems);
 });
 
+journey('phone: a company opened by voice has numbers above the box, and “down” scrolls it, not the list behind (#542)', async () => {
+  const { page, problems } = await app({ width: 390, height: 844, kv: RETURNING });
+  await page.getByRole('button', { name: 'Settings and profile' }).click();
+  await page.getByRole('button', { name: '🍼 Baby mode: use it with your voice' }).click();
+  const box = page.getByRole('textbox', { name: 'Say or type a command' });
+  await until(async () => (await page.locator('.hf-marks .hf-co').count()) > 5, 'the numbers');
+  const command = async (text: string) => { await box.fill(text); await box.press('Enter'); };
+  await command((await numberFor(page, 'Northwind Remote'))!.slice(1));
+  const at = page.getByRole('dialog', { name: 'Company profile' }), jobs = page.locator('.hf-marks .hf-job'), said = page.locator('.hf-say');
+  await at.locator('[data-job]').first().waitFor();
+  const top = () => at.evaluate((e) => e.scrollTop), behind = () => page.evaluate(() => scrollY);
+  const list = await behind(), barTop = (await page.locator('.hf-bar').boundingBox())!.y;
+  // The first job starts under the box. It cannot be seen, so it does not keep what can be seen from having a number.
+  assert.ok((await at.locator('[data-job]').first().boundingBox())!.y > barTop - 16, 'the jobs start under the box');
+  await until(async () => (await page.locator('.hf-marks b').count()) > 3, 'numbers for what is above the box');
+  assert.equal(await jobs.count(), 0);
+  for (const b of await page.locator('.hf-marks b').all()) assert.ok((await b.boundingBox())!.y < barTop, 'no number under the box');
+  await command('down');
+  await until(async () => (await top()) > 300, 'the company scrolled');
+  assert.equal(await behind(), list, 'the list behind stayed');
+  await until(async () => (await jobs.count()) > 1, 'the numbers of the jobs');
+  assert.equal(await jobs.count(), await page.locator('.hf-marks b').count(), 'only the jobs');
+  await command('top');
+  await until(async () => (await top()) === 0, 'the top again');
+  await command('up');
+  await until(async () => (await said.textContent()) === 'This is the top already.', 'it says that nothing moved');
+  clean(problems);
+});
 journey('phone: roles first and the rest folded, and Baby mode works there (#439, #447)', async () => {
   const { page, problems } = await app({ width: 390, height: 844, hash: '#northwind', kv: RETURNING });
   const at = page.getByRole('dialog', { name: 'Company profile' });

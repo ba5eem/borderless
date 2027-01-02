@@ -65,6 +65,9 @@ written as you said it. A second phrase goes after the first, in one line as in 
 - What takes something away, approves it or sends it on (delete, clear, sign out, approve, submit, send, “I sent it”) is pressed only after a “yes”,
   and when the browser listens, only if “yes” was its first guess.
 - Only what is on the screen and could be pressed by hand has a number. With a dialog open, only the dialog has.
+  What lies under the box of Baby mode is not on the screen: it has no number until it is scrolled up, but its name works.
+- “Down” and the like scroll what is in front, on a phone the open company and not the list behind it, never further than what was seen above
+  the box. Where nothing can move, it says so.
 - A number lies on nothing. A button without a free place to its left or above it moves over to make room, until the numbers go; where
   even that does not help it has no number, and its name still works.
 - A number stays with its job or button while the page is drawn again, and when it is scrolled away and back. Counting starts at
