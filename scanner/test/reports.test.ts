@@ -137,6 +137,19 @@ test('a report sends what the form said when sent, and its answer lands on its o
   assert.equal(T.get(B)!.reported!.issue, null, 'only a web link is kept');
 });
 
+test('a role from your own search is reported without its address, unless you add it (#578)', async () => {
+  const T = createTracker(), sent: any[] = [], post = async (payload: any) => { sent.push(payload); return { status: 503, data: null }; };
+  const found = { id: null, key: 'url:https://board.test/secret', source: 'research:t1', title: 'Writer', companyName: 'Elsewhere', url: 'https://board.test/secret' };
+  await submitReport(found, { reason: 'hybrid' }, { tracker: T, post });
+  assert.ok(!JSON.stringify(sent[0]).includes('board.test'));
+  assert.deepEqual([sent[0].title, sent[0].source, sent[0].shareLink], ['Writer', 'research:t1', undefined]);
+  await submitReport(found, { reason: 'hybrid', includeLink: true }, { tracker: T, post });
+  assert.deepEqual([sent[1].url, sent[1].shareLink], [found.url, true]);
+  // A role on an employer's own page is public: its link goes along as before.
+  await submitReport({ id: null, title: 'Writer', company: 'acme', url: 'https://acme.test/jobs' }, { reason: 'hybrid' }, { tracker: T, post });
+  assert.equal(sent[2].url, 'https://acme.test/jobs');
+});
+
 test('opening a posting with Apply is not an application', () => {
   const at = '2026-12-10T08:00:00.000Z';
   const T: { jobs: Record<string, any>; opens: any[] } = {
@@ -293,12 +306,21 @@ test('roles from outside the database are reported by link; bad input is refused
   assert.equal(r.status, 201);
   assert.equal(github.at(-1)!.body.title, 'Bad listing (closed): Designer at Elsewhere');
   assert.match(github.at(-1)!.body.body, /\| Source \| `hiringcafe` \|/);
+  // The address of someone's own search result is not published, also when an older page sends it (#578).
+  assert.ok(!github.at(-1)!.body.body.includes('elsewhere.test'));
+  assert.match(github.at(-1)!.body.body, /link left out/);
   for (const body of [
     { id: postingId, reason: 'boring' }, { id: postingId }, { id: 'abc', reason: 'hybrid' }, { id: postingId, reason: 'other' },
     { title: 'X', url: 'javascript:alert(1)', reason: 'closed' }, { url: 'https://x.test', reason: 'closed' }, { id: postingId, reason: 'onsite', note: 5 },
   ]) assert.equal((await call('POST', '/api/reports', { cookie, body })).status, 400, JSON.stringify(body));
   assert.equal((await call('POST', '/api/reports', { cookie, body: { id: 999999, reason: 'hybrid' } })).status, 404);
   assert.equal(github.length, n + 1);
+  const own = { title: 'Designer', companyName: 'Elsewhere', source: 'hiringcafe', location: 'Kenya', reason: 'hybrid' };
+  assert.equal((await call('POST', '/api/reports', { cookie, body: own })).status, 201, 'it needs no link');
+  assert.equal((await call('POST', '/api/reports', { cookie, body: { ...own, location: 'Peru' } })).status, 201, 'another place is another role');
+  assert.equal((await call('POST', '/api/reports', { cookie, body: own })).json.already, true);
+  assert.equal((await call('POST', '/api/reports', { cookie, body: { ...own, url: 'https://elsewhere.test/j/9', shareLink: true } })).status, 201);
+  assert.match(github.at(-1)!.body.body, /<https:\/\/elsewhere\.test\/j\/9>/);
 });
 
 test('a company name with a "|" in it is not cut short (#385)', { skip }, async () => {

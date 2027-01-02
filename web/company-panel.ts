@@ -158,7 +158,7 @@ export function drawAside() {
 
   // News alert at the top (issue #67): something from the last two weeks.
   const fresh = d?.news?.find((n) => !n.approx && safeUrl(n.url) && Date.parse(P.asOf) - Date.parse(n.day) <= NEWS_FRESH_DAYS * 86400000);
-  const alert = fresh ? h('a', { class: 'news-alert', href: fresh.url, target: '_blank', rel: 'noopener noreferrer', title: `From ${host(fresh.url).split('/')[0]}, ${fresh.day}` },
+  const alert = fresh ? h('a', { class: 'news-alert', href: safeUrl(fresh.url), target: '_blank', rel: 'noopener noreferrer', title: `From ${host(fresh.url).split('/')[0]}, ${fresh.day}` },
     h('span', { class: 'na' }, 'News'), h('span', { class: 'nt' }, fresh.title), h('span', { class: 'nd m' }, ago(fresh.day))) : null;
   const sumKey = { getKey: () => ai?.claudeKey ?? '', addSpend };
   const alertSum = fresh ? summaryControl({ url: fresh.url, title: fresh.title, company: c.name }, sumKey) : null;

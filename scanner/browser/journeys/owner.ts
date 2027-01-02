@@ -378,3 +378,34 @@ journey('a picture for an issue leaves out what is folded away', async () => {
   assert.equal(folded, empty);
   clean(problems);
 });
+
+journey('a picture for an issue shows the page, and what is yours as bars (#578)', async () => {
+  const { page, problems } = await app({ kv: RETURNING });
+  await page.locator('button.rn').first().waitFor();
+  const { said, empty, full } = await page.evaluate(async () => {
+    const { redraw } = await import('/redraw.js');
+    const d = document.createElement('div');
+    d.style.cssText = 'position:fixed;left:20px;top:150px;width:600px;z-index:9999;background:#fff;color:#000';
+    d.innerHTML = `<h3>A heading of the page</h3><p>Write to jordan@mail.example or +1 (415) 555-2671, by 2027-01-02.</p>
+      <label>Citizenship <input value="Ruritania"></label><input placeholder="A skill or tool"><textarea>I know someone there</textarea>
+      <div class="apps"><h4>Waiting</h4><span>Umbrella Health</span><button>Follow up</button><select><option>Soylent resume.pdf</option></select></div>
+      <div class="ct-m me">In hospital last year</div><article class="paper"><h2>Jordan Sample</h2></article>
+      <svg class="apps" width="200" height="20"><text y="15">Vandelay</text></svg>`;
+    document.body.append(d);
+    // Every word put on the canvas, and every picture handed to it.
+    const said: string[] = [], was = CanvasRenderingContext2D.prototype.fillText, src = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src')!;
+    CanvasRenderingContext2D.prototype.fillText = function (t, ...at) { said.push(t); return was.call(this, t, ...at); };
+    Object.defineProperty(HTMLImageElement.prototype, 'src', { ...src, set(v: string) { said.push(decodeURIComponent(v)); src.set!.call(this, v); } });
+    const rect = { x: 20, y: 150, w: 600, h: 300 }, full = await redraw(rect);
+    CanvasRenderingContext2D.prototype.fillText = was; Object.defineProperty(HTMLImageElement.prototype, 'src', src);
+    d.querySelector('textarea')!.value = ''; d.querySelector('input')!.value = '';
+    const empty = await redraw(rect);
+    d.remove();
+    return { said: said.join(' '), full, empty };
+  });
+  for (const mine of ['jordan@', '555-2671', 'Ruritania', 'someone', 'Umbrella', 'Soylent', 'hospital', 'Jordan', 'Vandelay']) assert.ok(!said.split(/[\s>]+/).some((w) => w.includes(mine)), `${mine} is in the picture`);
+  for (const page of ['A heading of the page', 'Citizenship', 'A skill or tool', 'Waiting', 'Follow up', 'by 2027-01-02.']) assert.ok(said.includes(page), `${page} is not in the picture: ${said}`);
+  assert.notEqual(full, empty, 'a filled field can be told from an empty one');
+  if (shots) { fs.mkdirSync(shots, { recursive: true }); fs.writeFileSync(path.join(shots, 'pick-private.webp'), Buffer.from(full.split(',')[1], 'base64')); }
+  clean(problems);
+});

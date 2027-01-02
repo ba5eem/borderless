@@ -114,8 +114,8 @@ by the server, with what the scanner recorded about the role. To turn that on:
 Visitors, and the owner without a token, get the issue as a draft in the dialog: they read what it
 shares, then open it on GitHub to send from their own account (`GITHUB_REPO` reaches the app through
 `/health`, so drafts go to the same repository). Nothing is sent until they press Submit on GitHub,
-and a link to a private research find is left out unless they add it. The server never files the
-same role and reason twice.
+and a link to a private research find is left out unless they add it, also of an issue the server
+files. The server never files the same role and reason twice.
 
 Visitors never have accounts: their watchlist, applications, saved searches, preferences, stats
 and Claude key stay in their own browser, and ☰ More → ✦ Claude settings → Your data → Export
