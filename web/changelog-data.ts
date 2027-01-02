@@ -8,6 +8,12 @@ export type Kind = keyof typeof KINDS;
 export interface Release { version: string; date: string; title: string; items: [kind: Kind, text: string][] }
 
 export const CHANGES: Release[] = [
+  { version: '1.18.2', date: '2027-01-02', title: 'Hands-free without the clutter', items: [
+    ['better', '🎙 Hands-free: each job now has one number, beside it, instead of one on every button. Say “save job 3” or “quick apply to job 2”, or only the number to get numbers for that job’s buttons. “Go back” returns to the jobs.'],
+    ['better', 'Hands-free: “show actions” numbers everything else you can press, and “hide numbers” takes the numbers away. “Show available commands” lists what you can say.'],
+    ['fixed', 'Hands-free: numbers no longer cover titles and buttons, and a job keeps its number while you work with it.'],
+    ['better', 'Hands-free shows what it heard, and marks the job it did it to. Sending a report asks for a yes first.'],
+  ] },
   { version: '1.18.1', date: '2027-01-01', title: 'Fifty fixes', items: [
     ['fixed', 'Where you can work: US states, Canadian provinces and cities count as their country everywhere, so a job in Austin is no longer “Not open to you” when you live in the US. A place Borderless does not know is a maybe, not a no.'],
     ['fixed', 'Quick apply: a question that only mentions LinkedIn, GitHub, a website, salary or a start date is no longer answered with your link, pay or notice. A wrong link saved that way is shown for you to correct.'],

@@ -728,9 +728,15 @@ html.helpmode, html.helpmode * { cursor: help !important; }
 .helpmode-banner { position: fixed; z-index: 950; top: 10px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: center;
   max-width: calc(100vw - 20px); padding: 8px 12px; background: var(--panel); color: var(--fg); border: 1px solid var(--blue); box-shadow: 0 8px 24px rgba(0, 0, 0, .4); font-size: 13px; }
 .helpmode-banner[hidden] { display: none; }
-/* Hands-free (#447): a number on everything, and the box for what you say. In the top layer, over open dialogs too. */
-.hf { position: fixed; inset: 0; width: auto; height: auto; margin: 0; padding: 0; border: 0; background: none; color: var(--fg); overflow: visible; pointer-events: none; }
-.hf-marks b { position: absolute; transform: translate(-30%, -40%); padding: 1px 4px; background: var(--gold); color: var(--bg); border: 1px solid var(--bg); font: 700 11px/1.2 'Red Hat Mono', monospace; }
+/* Hands-free (#447): the numbers, and the box for what you say. In the top layer, over open dialogs too. */
+.hf { position: fixed; inset: 0; width: auto; height: auto; margin: 0 !important; padding: 0; /* some dialogs give their children a margin, which would move the numbers */ border: 0; background: none; color: var(--fg); overflow: visible; pointer-events: none; }
+.hf-marks b { position: absolute; height: 16px; background: var(--gold); color: var(--bg); font: 700 11px/16px 'Red Hat Mono', monospace; text-align: center; }
+.hf-pick { position: absolute; border: 1px solid var(--gold); }
+/* The numbers never lie on the page (#500): each job keeps a gutter for its own (JOB in handsfree.ts; the phone's is in mobile.css), and a button without a free place beside it moves over. */
+html[data-hands] :is([data-job], .job, .match, .arow-app) { padding-left: 36px; }
+[data-hf-room] { margin-left: 32px !important; } :is(input, textarea, select)[data-hf-room] { max-width: calc(100% - 32px) !important; }
+.hf-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--gold); flex: none; } .hf-bar[data-ears] .hf-dot { background: var(--green); }
+.hf-heard { display: block; margin-top: 6px; color: var(--mut); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .hf-heard:empty { display: none; } .hf-heard + .hf-say { margin-top: 2px; }
 .hf-bar { position: absolute; left: 50%; bottom: max(12px, env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(620px, calc(100vw - 20px)); padding: 10px 12px; background: var(--panel); border: 1px solid var(--blue); box-shadow: 0 8px 24px rgba(0, 0, 0, .4); pointer-events: auto; font-size: 13px; }
 .hf-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; } .hf-in { flex: 1 1 200px; } .hf-say { display: block; margin-top: 6px; min-height: 1.4em; color: var(--fg2); }
 .hf-list { max-height: 45vh; overflow-y: auto; margin-bottom: 8px; } .hf-list p { margin: 0 0 4px; font-weight: 600; } .hf-list ol { list-style: none; margin: 0; padding: 0; } .hf-list li { display: flex; gap: 8px; padding: 3px 0; } .hf-list b { min-width: 2ch; text-align: right; }

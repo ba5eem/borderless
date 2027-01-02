@@ -4,9 +4,14 @@
 export type Command =
   | { kind: 'number'; n: number }
   | { kind: 'name'; words: string; n: number | null }
+  /** A job listing by its number, and what to do with it ('' chooses it) (#500). */
+  | { kind: 'job'; n: number; words: string }
+  /** `show` is null when it flips: “numbers” alone. */
+  | { kind: 'numbers'; show: boolean | null }
+  | { kind: 'actions'; show: boolean }
   | { kind: 'scroll'; to: 'down' | 'up' | 'top' | 'bottom'; where: 'list' | 'panel' | null }
   | { kind: 'type'; text: string }
-  | { kind: 'back' | 'close' | 'help' | 'stop' | 'yes' | 'no' | 'done' | 'numbers' };
+  | { kind: 'back' | 'close' | 'help' | 'stop' | 'yes' | 'no' | 'done' };
 
 const ONES: Record<string, number> = { zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19 };
 const TENS: Record<string, number> = { twenty: 20, thirty: 30, forty: 40, fourty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
@@ -40,8 +45,28 @@ const WORDS: Record<string, Command> = {
   help: { kind: 'help' }, 'what can i say': { kind: 'help' },
   stop: { kind: 'stop' }, 'stop listening': { kind: 'stop' }, 'hands free off': { kind: 'stop' }, 'turn off': { kind: 'stop' },
   yes: { kind: 'yes' }, 'yes please': { kind: 'yes' }, no: { kind: 'no' }, 'never mind': { kind: 'no' },
-  done: { kind: 'done' }, numbers: { kind: 'numbers' }, 'show numbers': { kind: 'numbers' }, 'hide numbers': { kind: 'numbers' },
+  done: { kind: 'done' },
+  'show available commands': { kind: 'help' }, 'available commands': { kind: 'help' }, 'show commands': { kind: 'help' }, commands: { kind: 'help' },
+  numbers: { kind: 'numbers', show: null }, 'show numbers': { kind: 'numbers', show: true }, 'hide numbers': { kind: 'numbers', show: false },
+  actions: { kind: 'actions', show: true }, 'show actions': { kind: 'actions', show: true }, 'show all actions': { kind: 'actions', show: true }, 'hide actions': { kind: 'actions', show: false },
 };
+
+/** Words that only choose a job, and do nothing with it yet. */
+const CHOOSE = /^(?:select|choose|pick|focus|click|press|tap|go(?: to)?|show|(?:show )?actions|number)$/;
+/** "save job 3", "quick apply to job two", "mark job 3 as applied", "job 2", or null. */
+function jobCommand(t: string): Command | null {
+  const m = /^(.*?)\b(?:job|role) (?:number )?(.+)$/.exec(t);
+  if (!m) return null;
+  const said = m[2].split(' ');
+  for (let k = Math.min(said.length, 5); k > 0; k--) {
+    const n = numberOf(said.slice(0, k).join(' '), { alone: said.length === 1 });
+    if (!n) continue;
+    const before = m[1].trim().replace(/^please /, '').replace(/(?:^| )(?:(?:to|for|on|of|with|from) )?(?:the|this)?$/, '').replace(/ (?:to|for|on|of|with|from)$/, '');
+    const words = `${before} ${said.slice(k).join(' ').replace(/^(?:as|to|please)\b/, '').trim()}`.trim();
+    return { kind: 'job', n, words: CHOOSE.test(words) ? '' : words };
+  }
+  return null;
+}
 
 /** What to do for what was said, or null for nothing. */
 export function parseCommand(said: string): Command | null {
@@ -52,6 +77,8 @@ export function parseCommand(said: string): Command | null {
   if (Object.hasOwn(WORDS, t)) return WORDS[t];
   const roll = /^(?:scroll |page |go )?(?:the )?(?:(list|panel|side|jobs) )?(down|up|top|bottom|to the top|to the bottom)(?: (?:in |on )?(?:the )?(list|panel|side|jobs))?$/.exec(t);
   if (roll) { const w = roll[1] ?? roll[3]; return { kind: 'scroll', to: roll[2].replace('to the ', '') as 'down', where: !w ? null : w === 'list' ? 'list' : 'panel' }; }
+  const job = jobCommand(t);
+  if (job) return job;
   const rest = t.replace(VERB, '').replace(/^(?:number|item) /, '');
   const n = numberOf(rest, { alone: true });
   if (n !== null) return { kind: 'number', n };
@@ -78,5 +105,31 @@ export function matchNames(names: string[], words: string): number[] {
   return [];
 }
 
+/** What people call an action, and the buttons that do it, the best one first. */
+const CALLED: [words: RegExp, names: string[]][] = [
+  [/^(?:open|view)$/, ['open posting', 'read']],
+  [/^(?:(?:check|read|show|see) )?(?:the )?(?:requirements|details|description)$/, ['read']],
+  [/^apply$/, ['quick apply', 'open posting']],
+  [/^customi[sz]e(?: (?:the |my )?resume)?$/, ['customize resume', 'customize']],
+];
+/** Which of a job's buttons was meant. Pure. */
+export function jobAction(names: string[], words: string): number[] {
+  for (const w of CALLED.find(([said]) => said.test(words))?.[1] ?? [words]) { const hit = matchNames(names, w); if (hit.length) return hit; }
+  return [];
+}
+
+/**
+ * The numbers for what is on the screen now, in its order. What had a number keeps it, also after it was scrolled away
+ * and back; what is new goes on counting. It starts at one again when nothing that had one is left, as in another list,
+ * and when it would count past `limit`. Pure: gives a new map.
+ */
+export function keepNumbers(had: ReadonlyMap<string, number>, keys: string[], limit = 99): Map<string, number> {
+  if (!keys.length) return new Map(had);
+  const out = new Map(keys.some((k) => had.has(k)) ? had : []);
+  let last = Math.max(0, ...out.values());
+  for (const k of keys) if (!out.has(k)) out.set(k, ++last);
+  return last > limit && out.size > keys.length ? new Map(keys.map((k, i) => [k, i + 1])) : out;
+}
+
 /** Buttons that take something away or send something on: a misheard word must not press them. */
-export const needsYes = (name: string) => /\b(erase|delete|remove|clear|reset|forget|sign out|log out|i sent it|yes sent|looks right|approve|file|submit)\b/.test(plain(name));
+export const needsYes = (name: string) => /\b(erase|delete|remove|clear|reset|forget|sign out|log out|i sent it|yes sent|send|looks right|approve|file|submit)\b/.test(plain(name));
