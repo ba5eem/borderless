@@ -8,6 +8,9 @@ export type Kind = keyof typeof KINDS;
 export interface Release { version: string; date: string; title: string; items: [kind: Kind, text: string][] }
 
 export const CHANGES: Release[] = [
+  { version: '1.20.1', date: '2027-01-02', title: 'Sorting no longer freezes the page', items: [
+    ['fixed', 'Sorting or filtering by easiest to apply, best opportunity, match and the other estimates froze the page, and a reload froze it again because the sort is remembered. It now takes about a second the first time.'],
+  ] },
   { version: '1.20.0', date: '2027-01-02', title: 'Remote roles only, and by how new they are', items: [
     ['new', 'Choose how old a role may be: posted in the last day, 2 to 6 days, one to three weeks, or a month. It is beside the filters, in Opportunities, in ✦ Matches and in each company’s own page. A role with no known date is left out while you use it.'],
     ['better', 'Roles in an office and hybrid ones no longer count anywhere: numbers, charts and lists are about remote roles.'],

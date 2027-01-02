@@ -4263,8 +4263,27 @@ journey('the age filter, in the panel and the header, and a Where choice that st
   await roles.getByRole('combobox', { name: 'Posted in the last' }).selectOption('1');
   await until(async () => (await jobs.count()) <= all, 'the filter applied');
   await pick(page, 'Globex');
-  assert.equal(await aside(page).getByText('For this panel only.').count(), 1, 'for the whole panel, until you leave it');
+  await aside(page).getByText('For this panel only.').waitFor(); // for the whole panel, whichever company, once its roles are here
   await aside(page).getByRole('button', { name: 'Use it in every list' }).click();
   await until(async () => (await saved()) !== was, 'kept when you say so');
+  clean(problems);
+});
+
+journey('sorting by an estimate does not count every role again for each company (#517)', async () => {
+  const { page, problems } = await app({ kv: RETURNING });
+  await page.locator('tbody th button.rn').first().waitFor();
+  const sort = page.getByRole('combobox', { name: 'Sort rows' });
+  await sort.selectOption('easy'); // the roles are here and read once
+  await page.locator('.matrix, table').first().waitFor();
+  // Looking up a role's AI score is a has() with "id:hash:profile". It froze the page on 52,000 roles: counted here, not timed.
+  await page.evaluate(() => {
+    const has = Map.prototype.has, w = window as unknown as { looked: number };
+    w.looked = 0;
+    Map.prototype.has = function (k: unknown) { if (typeof k === 'string' && /^\d+:[^:]*:[^:]*$/.test(k)) w.looked++; return has.call(this, k); };
+  });
+  await sort.selectOption('hardest');
+  await sort.selectOption('worth');
+  const looked = await page.evaluate(() => (window as unknown as { looked: number }).looked);
+  assert.ok(looked < 1000, `${looked} looks at a role's score for two sorts of 11 companies`);
   clean(problems);
 });
