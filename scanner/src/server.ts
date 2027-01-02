@@ -19,7 +19,7 @@ import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { connect, FOR_VISITORS } from './db.ts';
-import { dataWatch, pulseCache, openCache, labelsCache, listPostings, newPostings, postingDetail, postingFormRef, postingsByIds, postingBriefs, untrackedRoles, latestNews, careersPages, careersPageText } from './api.ts';
+import { dataWatch, pulseCache, openCache, demandCache, labelsCache, listPostings, newPostings, postingDetail, postingFormRef, postingsByIds, postingBriefs, untrackedRoles, latestNews, careersPages, careersPageText } from './api.ts';
 import { formAnswers, type FormAnswers } from './ats/forms.ts';
 import { answerCache, companyAnswers } from './answers.ts';
 import { HISTORY_WINDOWS } from './intel.ts';
@@ -287,7 +287,7 @@ type Send = (code: number, body: unknown, opts?: SendOptions) => Promise<unknown
 export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, readOnce = process.env.NODE_ENV === 'production', auth = createAuth(db), admin = createAdmin(db), research = createResearch(db, { admin }), reports = createReports(db), reportLimit = rateLimiter({ limit: 40, windowMs: 60 * 60_000 }), secureCookie = process.env.COOKIE_SECURE !== '0', authLimit = rateLimiter({ limit: 10, windowMs: 15 * 60_000 }), mcpLimit = rateLimiter({ limit: 60, windowMs: 60_000 }), readLimit = rateLimiter({ limit: 600, windowMs: 60_000 }), heavyLimit = rateLimiter({ limit: 120, windowMs: 60_000 }), sessionLimit = rateLimiter({ limit: 60, windowMs: 60_000 }), forms = formAnswers(), watchMs, warm, draining = () => false }: ServerOptions = {}) {
   const watch = dataWatch(watchMs);
   const pulse = pulseCache(watch);
-  const openList = openCache(watch);
+  const openList = openCache(watch), demand = demandCache(openList, watch);
   const labels = labelsCache(watch);
   const company = companyAnswers(watch);
   const lists = answerCache({ watch });
@@ -429,6 +429,11 @@ export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, r
       if (p === '/api/open') {
         const { key, body } = await openList(db, seen);
         return send(200, body, { etag: `"open-${build}-${key}"`, cache: 'public, no-cache', gz: gzFor('open', key, body) });
+      }
+      if (p === '/api/demand') {
+        // The same answer for everyone, for all kinds of roles: what a résumé or a posting says is never asked for.
+        const { key, body } = await demand(db);
+        return send(200, body, { etag: `"demand-${build}-${key}"`, cache: 'public, max-age=300', gz: gzFor('demand', key, body) });
       }
       if (p === '/api/labels') {
         const { key, body } = await labels(db, seen);

@@ -128,6 +128,7 @@ your watchlist, applied marks, notes, profile, Claude key and Claude results in 
 | `GET /api/postings/untracked` | Every role whose board is not read any more, as `[id, day last seen]`. The same for everyone, so that the browser can look up saved roles itself: it never says which they are. Roles last seen more than 365 days ago are left out; a posting opened on its own still says it. Kept in memory for a minute. |
 | `GET /api/postings?ids=1,2,…` | Up to 100 postings by id with their descriptions, for the browser to send to Claude. |
 | `GET /api/open` | Every open remote posting (none in an office, on-site or hybrid) as compact rows (`fields` + `rows`: id, board, title, location, workplace, first seen, content hash) and which companies share each board. Cached until the next scan, with an ETag. |
+| `GET /api/demand` | What employers ask for now: for each kind of role, how many open remote roles had a text that could be read and how many of them name each skill (`web/demand.ts`). One answer for everyone, counted once after each scan, with an ETag. |
 | `GET /api/news` | The latest article titles and links from the employers' own feeds, newest first: at most two of each employer, 60 in all. |
 | `GET /api/careers-pages` | Careers pages of companies without a readable board, with the hash, size and change day of their current text. |
 | `GET /api/careers-pages/:id` | The current text of one company's careers page. |
@@ -138,7 +139,7 @@ your watchlist, applied marks, notes, profile, Claude key and Claude results in 
 
 One address may read 600 companies, roles, careers pages and pictures a minute, and ask 120 times for a company's history or
 `/health`; past that the answer is HTTP 429 (#340). Requests whose visitor has no public address of their own (the proxy
-passes none on) share twenty times that, and those made on the server itself are not counted (#582). `/api/pulse`, `/api/open` and `/api/labels` come from memory and are not counted.
+passes none on) share twenty times that, and those made on the server itself are not counted (#582). `/api/pulse`, `/api/open`, `/api/demand` and `/api/labels` come from memory and are not counted.
 A cookie that is not a known session is looked up at most 60 times a minute for one address (#532): past that the owner's routes answer 429 without asking the database,
 and the public ones answer as to any visitor.
 When the database has no free connection within 5 seconds, a query takes over 20, or 100 requests are waiting already, the answer is HTTP

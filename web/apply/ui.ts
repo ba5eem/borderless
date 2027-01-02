@@ -16,6 +16,8 @@ import { agoText, jobKey, localDay } from '../tracker.ts';
 import { DIMS, DIM_KEYS, analyze, besidePosting, besideWords, inputOf, styleName } from '../disc.ts';
 import { NOTE } from '../disc-ui.ts';
 import { textDocx } from '../resume-file.ts';
+import { atsPanel, kept } from '../ats-view.ts';
+import { fromBase64 } from '../documents.ts';
 import { DETAIL_FIELDS, LINK_NAME, detailsCount, detailsMissing, knownDetails, suggestDetails, wrongLinks } from './details.ts';
 import { FROM_LABEL, WORK, blocks, learned, toSend, type Filled } from './fill.ts';
 import { CHANNEL, FILLS, cannotFill, packetOf, type FillReport, type FromExtension, type FromPage, type PacketFile } from './packet.ts';
@@ -354,10 +356,12 @@ export function createQuickApply(ctx: QuickApplyContext) {
   const words = new Map<string, string>();
   const asking = new Map<string, Promise<string>>();
   const posting = (p: Prepared) => { const going = asking.get(p.key) ?? prep.postingOf(p.job as Job).then((t) => { words.set(p.key, t); return t; }); asking.set(p.key, going); return going; };
-  let scanner: Promise<ReturnType<typeof import('../customize.ts').scanner>> | null = null;
+  let scanner: Promise<ReturnType<typeof import('../ats-scan.ts').scanner>> | null = null;
   /** The postings being pasted here, by role: what is in the box. */
   const pasting = new Map<string, string>();
-  ctx.onPasted(() => { scans.clear(); words.clear(); asking.clear(); draw(); });
+  /** One report for each résumé and posting, kept while the popup is drawn again around it. */
+  const reports = new Map<string, HTMLElement>();
+  ctx.onPasted(() => { reports.clear(); scans.clear(); words.clear(); asking.clear(); draw(); });
   /** Where the words of a posting are not known: its page, and a box for them. */
   function pasteBox(p: Prepared) {
     const job = p.job as Job, text = pasting.get(p.key);
@@ -377,7 +381,7 @@ export function createQuickApply(ctx: QuickApplyContext) {
       const text = await posting(p);
       if (!text) scans.set(k, 'no-posting');
       else {
-        const ask = await (scanner ??= import('../customize.ts').then((m) => m.scanner()));
+        const ask = await (scanner ??= import('../ats-scan.ts').then((m) => m.scanner()));
         const out = await ask({ file: textDocx(d.text), jobText: `${p.job.title ?? ''}\n\n${text}`, jobUrl: p.job.url ?? undefined, day: localDay() });
         scans.set(k, { score: out.score, missing: out.missing });
       }
@@ -393,9 +397,14 @@ export function createQuickApply(ctx: QuickApplyContext) {
     else if (!asking.has(p.key)) posting(p).then(draw, () => {});
     const x = own ?? scans.get(scanKey(p, d)), disc = analyze(inputOf('resume', d.text)), shares = disc.shares;
     const said = typeof x === 'object' ? (x.score === null ? 'not enough to go by' : [h('strong', null, `${x.score} of 100`), ' for this posting']) : x === 'no-posting' ? 'the words of this posting are not known here' : x === 'failed' ? 'it could not be scored just now' : 'scoring it against the posting…';
-    return h('ul', { class: 'qa-read' },
+    const key = scanKey(p, d), panel = reports.get(key) ?? atsPanel(async () => {
+      const text = await posting(p), f = own ? await docs.fileOf(d.id) : null; // the same file the score is of
+      return { ...(f ? { file: fromBase64(f.data), fileName: f.name } : { file: textDocx(d.text ?? '') }), jobText: text ? `${p.job.title ?? ''}\n\n${text}` : '', jobUrl: p.job.url ?? undefined };
+    });
+    reports.set(key, panel);
+    return [h('ul', { class: 'qa-read' },
       h('li', null, h('span', { class: 'lbl' }, 'ATS score'), ' ', h('span', null, said), x === 'no-posting' ? [' ', pasteBox(p)] : null, typeof x === 'object' && x.missing.length ? h('span', { class: 'mut' }, ` · Asked for, and not found in it: ${x.missing.slice(0, 6).join(', ')}${x.missing.length > 6 ? ` and ${x.missing.length - 6} more` : ''}`) : null),
-      h('li', { title: NOTE }, h('span', { class: 'lbl' }, 'DISC'), ' ', h('span', null, disc.style === null ? 'not enough in it to say how it comes across' : ['it comes across as ', h('strong', null, styleName(disc.style))]), shares ? h('span', { class: 'mut' }, ` · ${DIM_KEYS.map((k) => `${DIMS[k]} ${shares[k]}%`).join(', ')}. An estimate from its words.`) : null), besideLine(p, disc, !!own));
+      h('li', { title: NOTE }, h('span', { class: 'lbl' }, 'DISC'), ' ', h('span', null, disc.style === null ? 'not enough in it to say how it comes across' : ['it comes across as ', h('strong', null, styleName(disc.style))]), shares ? h('span', { class: 'mut' }, ` · ${DIM_KEYS.map((k) => `${DIMS[k]} ${shares[k]}%`).join(', ')}. An estimate from its words.`) : null), besideLine(p, disc, !!own)), kept(panel)];
   }
   /** What the posting's words ask more of than this résumé shows (#568), in a line. */
   function besideLine(p: Prepared, r: DiscResult, own: boolean) {

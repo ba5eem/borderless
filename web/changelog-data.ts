@@ -8,6 +8,13 @@ export type Kind = keyof typeof KINDS;
 export interface Release { version: string; date: string; title: string; items: [kind: Kind, text: string][] }
 
 export const CHANGES: Release[] = [
+  { version: '1.23.0', date: '2027-01-02', title: 'Free scanners for everyone, and a full ATS report in the app', items: [
+    ['new', 'The Free ATS Scanner and the Free DISC Scanner: two pages to open and share, with no sign-up and no limit. Your file is read in your browser and not kept.'],
+    ['new', 'A full ATS report on every résumé, in Résumés & letters, Quick apply, Customize résumé and beside a posting: what a hiring system would read, what to fix first, the missing skills, and every check.'],
+    ['new', 'What jobs ask for right now: how many of the open roles of your kind name each skill, and whether your résumé does.'],
+    ['better', 'The report reads your PDF or Word file itself, so it also sees its pages, margins, tables and pictures.'],
+    ['better', 'The DISC reading beside a résumé also says in short sentences what it may suggest.'],
+  ] },
   { version: '1.22.2', date: '2027-01-02', title: 'Report a security problem privately', items: [
     ['new', 'The Security page links to a private report on GitHub, so what you found is not public while it is being fixed.'],
     ['fixed', 'The browser extension fills a form again after an error also when the browser had put the extension to sleep. Sometimes it then left the form empty.'],

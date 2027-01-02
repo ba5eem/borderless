@@ -4,7 +4,7 @@
 // not messages, contacts, or anything else in it. Names, addresses and birth dates are left out, and so
 // are the names of people who recommended or endorsed you.
 
-import { tidy, unzipOne } from './documents.ts';
+import { tidy, unzipOne } from './file-text.ts';
 
 /** A CSV as records by column name, in lower case. Quotes, commas and line breaks inside fields hold. Pure. */
 export function csv(text: string): Record<string, string>[] {
