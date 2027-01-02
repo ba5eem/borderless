@@ -1,6 +1,7 @@
 // The notice that stays while this browser does not keep what you do (#459, #460).
 
 import { h } from './dom.ts';
+import { stackToast } from './issue.ts';
 import { onTrouble, retryNow } from './keeper.ts';
 import type { Trouble } from './keeper.ts';
 
@@ -23,9 +24,6 @@ export function keepNotice(back: () => void) {
     el = h('div', { class: 'toast kept in', role: 'alert' }, h('span', null, TEXT[now]),
       now === 'none' ? null : h('button', { class: 'jb', type: 'button', onclick: () => { retryNow(); } }, 'Try again'),
       h('button', { class: 'jb', type: 'button', onclick: close }, 'Hide'));
-    // In the top layer, over an open dialog, as the short notices are (issue.ts toast).
-    if (typeof el.showPopover === 'function') el.popover = 'manual';
-    document.body.append(el);
-    el.showPopover?.();
+    stackToast(el, { stays: true });
   });
 }

@@ -930,6 +930,13 @@ const chat = createChatHost({ load: loadChat, redraw: () => render(), failed: ()
 if (beginsInChat) { import('./chat/ui.ts').catch(() => {}); }
 const chatBtn = h('button', { class: 'sg sm chat-btn', type: 'button', title: 'The simple way: every job is a conversation. What you keep and send shows in both.', onclick: () => chat.enter() }, 'Chat');
 const askBtn = h('button', { class: 'sg sm ask-btn', type: 'button', hidden: true, title: 'Ask about companies, roles and your own search. Uses your AI key.', onclick: () => copilot.open() }, '✦ Ask');
+// The notices at the bottom (app.css .bars, #539, #540): floats above, the banners under them. --bars is their height, for a page that scrolls behind them.
+const floats = h('div', { class: 'floats' });
+function notices(...banners: HTMLElement[]) {
+  const el = h('div', { class: 'bars' }, floats, ...banners);
+  new ResizeObserver(() => document.documentElement.style.setProperty('--bars', `${el.offsetHeight}px`)).observe(el);
+  return el;
+}
 const showAsk = () => { askBtn.hidden = !ai?.hasKey(); };
 const views = createViews({ select: (id) => select(id), isWatched: (id) => !!mine.watch[id], selected: () => S.sel, more: () => render(), nothing, monthLabel: (i) => monLabel(P.months[i]), evidence: (c) => evidenceShort(companyEvidence(c, P.asOf)) });
 /** Look ahead (#262): over the employers the filters show, open roles now or not. */
@@ -985,7 +992,7 @@ async function crossBreakpoint() {
 // What is under way is not thrown away because the window changed its size (#544): then a bar offers the other layout, and
 // this one stays as long as you like. It waits under an open dialog, so what you do there comes first.
 let phoneHere = false;
-const layoutBar = h('div', { class: 'build-bar', role: 'status', style: { bottom: 'auto', top: '56px' } }, h('span'),
+const layoutBar = h('div', { class: 'build-bar', role: 'status' }, h('span'),
   h('button', { class: 'jb', type: 'button', onclick: () => { crossBreakpoint(); } }, 'Switch layout'), h('button', { class: 'lk', type: 'button', onclick: () => { layoutBar.remove(); } }, 'Not now'));
 /** A field that loses nothing: the search goes along, and a choice was taken when it was made. */
 const carried = (el: HTMLElement) => el.matches('select, [type=search], header .search, [type=checkbox], [type=radio], [type=range]');
@@ -994,7 +1001,7 @@ function breakpointCrossed() {
   if (MOBILE_Q.matches === phoneHere) return; // back to the width this layout is for
   if (safeToReload(document, carried) && !layout?.editing) { crossBreakpoint(); return; }
   layoutBar.firstElementChild!.textContent = `The window is ${phoneHere ? 'wide enough for the full layout' : 'narrow enough for the phone layout'}. Switching loads the page again, which ends what is open or under way.`;
-  document.body.append(layoutBar);
+  floats.prepend(layoutBar);
 }
 /** What the desktop was showing: the company only if you opened it, the first row in view. */
 function desktopHandoff() {
@@ -1076,6 +1083,12 @@ for (const type of ['pointerdown', 'keydown']) document.addEventListener(type, (
 const chatting = () => chat.isOpen && Date.now() - touchedAt < 60_000;
 /** When a break must wait (#413): a dialog, a mode or a question is open, you are in a conversation, the layout is being changed, or you typed just now. */
 let typedAt = 0;
+// What stays in sight in a popup stays right under its header, however tall a narrow screen or a long title makes it (#557).
+// The popup itself is what scrolls: a box of its own inside would lose its place each time the popup is drawn again.
+document.addEventListener('scroll', (e) => {
+  const head = e.target instanceof HTMLDialogElement ? e.target.querySelector<HTMLElement>('.shead') : null;
+  if (head) (e.target as HTMLElement).style.setProperty('--shead', `${head.offsetHeight}px`);
+}, { capture: true, passive: true });
 document.addEventListener('input', (e) => { if (!(e.target instanceof HTMLInputElement && /^(?:checkbox|radio|range)$/.test(e.target.type))) typedAt = Date.now(); }, true);
 const underWay = () => !!document.querySelector('dialog[open]') || modeOn() || chatting() || !!layout?.editing || !!build?.stale || apps?.banner.hidden === false || typing();
 /** You are writing: nothing may open by itself now and take what you type (#475). */
@@ -1283,7 +1296,7 @@ async function start() {
   MOBILE_Q.addEventListener('change', breakpointCrossed);
   // A tab left open across a deploy reloads onto the new code, the same way (build.ts).
   build = watchBuild({ reload: crossBreakpoint });
-  document.body.append(build.bar);
+  floats.prepend(build.bar);
   if (phoneHere) { await startPhone(app); catchUp(); return; }
   if (handoff?.view) S.view = handoff.view;
   else if (landing.start() && S.view !== 'compare') S.view = landing.start()!;
@@ -1336,7 +1349,7 @@ async function start() {
   themes = createThemes({ onChange: () => globe?.redraw() });
   focus.onChange(goals.draw);
   nav = createDesktopNav();
-  app.replaceChildren(buildHeader(), noteEl, nav.el, apps.banner, focus.banner, layout.editBar, topEl, h('div', { class: 'body' }, mainEl, layout.splitter, asideEl), footer());
+  app.replaceChildren(buildHeader(), noteEl, nav.el, layout.editBar, topEl, h('div', { class: 'body' }, mainEl, layout.splitter, asideEl), notices(apps.banner, focus.banner), footer());
   mountDialog(newJobs.dialog, apps.dialog, stats.dialog, focus.dialog, ai.dialog, ai.dataDialog, ai.postingDialog, owner.dialog, layout.dialog, themes.dialog, ...personalDialogs());
   drawn = true;
   markDrawn();
@@ -1506,9 +1519,9 @@ async function startPhone(app: HTMLElement) {
     onNavigate: () => chat.leave(),
   });
   handoff = null;
-  app.prepend(apps.banner, focus.banner);
   askBtn.className = 'sg ask-float';
-  app.append(askBtn);
+  floats.prepend(askBtn);
+  app.append(notices(apps.banner, focus.banner));
   mountDialog(ai.dialog, ai.dataDialog, ai.postingDialog, owner.dialog, apps.dialog, stats.dialog, focus.dialog, newJobs.dialog, ...personalDialogs());
   drawn = true;
   markDrawn();

@@ -4,14 +4,22 @@
 
 html.chat-on, html.chat-on body { overflow: hidden; }
 /* The rest of the page waits behind it. Its dialogs are in #dialogs, outside it, and still open. */
-html.chat-on #app > :not(.ct) { display: none !important; }
+html.chat-on #app > :not(.ct, .bars:has(.build-bar:not([hidden]))) { display: none !important; }
 
 .ct { --bg: #FFFFFF; --ink: #13203A; --mut: #4B5A77; --line: #DBE2EE; --soft: #EEF2F8; --sel: #DDE8FF; --blue: #1557F0; --link: #1146C9; --wall: #E8EEF9; --bub: #FFFFFF; --heart: #E0284F; --dark: #13203A; --on-dark: #FFFFFF; --shade: 0 1px 3px rgba(19, 32, 58, .18);
   --doodle: url(doodle.svg);
-  position: fixed; inset: 0; z-index: 40; display: grid; grid-template-columns: 384px minmax(0, 1fr); background: var(--bg); color: var(--ink); font: 400 18px/1.4 'Figtree', system-ui, sans-serif; font-stretch: normal; letter-spacing: 0; -webkit-text-size-adjust: 100%; }
+  position: fixed; inset: 0; z-index: var(--z-chat); display: grid; grid-template-columns: 384px minmax(0, 1fr); background: var(--bg); color: var(--ink); font: 400 18px/1.4 'Figtree', system-ui, sans-serif; font-stretch: normal; letter-spacing: 0; -webkit-text-size-adjust: 100%; }
 .ct.dark { --bg: #111A2B; --ink: #EAF0FB; --mut: #A9B7D1; --line: #26344F; --soft: #1E2B44; --sel: #24406F; --blue: #2F68EE; --link: #9DBDFF; --wall: #0B1322; --bub: #1E2B44; --heart: #FF6B88; --dark: #EAF0FB; --on-dark: #111A2B; --shade: none; --doodle: url(doodle-dark.svg); color-scheme: dark; }
 .ct:not(.dark) { color-scheme: light; }
 .ct[hidden] { display: none; }
+/* Nothing lies over what you write (#540): Baby mode's box and the word that Borderless was updated get a strip under Chat, and the
+   other notices wait for the page behind it. */
+html[data-hands] .ct { bottom: var(--hands); }
+html.chat-on #app > .bars { position: fixed; inset: auto 0 0; margin: 0; padding: 6px 12px; background: var(--bg); }
+html.chat-on[data-hands] #app > .bars { bottom: var(--hands); }
+html.chat-on #app > .bars .floats { height: auto; } html.chat-on #app > .bars :is(.focus-banner, .floats > :not(.build-bar)) { display: none; }
+html.chat-on .floats > .build-bar { margin: 0; }
+html.chat-on .bars:has(.build-bar:not([hidden])) ~ .ct { bottom: var(--bars); } html.chat-on[data-hands] .bars:has(.build-bar:not([hidden])) ~ .ct { bottom: calc(var(--bars) + var(--hands)); }
 .ct *, .ct *::before { box-sizing: border-box; }
 .ct button, .ct input, .ct textarea { font: inherit; color: inherit; letter-spacing: inherit; }
 :where(.ct) button, :where(.ct) a.ct-b { border: 0; background: none; padding: 0; margin: 0; cursor: pointer; text-decoration: none; -webkit-tap-highlight-color: transparent; }
@@ -34,7 +42,7 @@ html.chat-on #app > :not(.ct) { display: none !important; }
 .ct-menu > summary { list-style: none; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; cursor: pointer; }
 .ct-menu > summary::-webkit-details-marker { display: none; }
 .ct-menu > summary:hover, .ct-menu[open] > summary { background: var(--soft); }
-.ct-menu > div { position: absolute; z-index: 3; right: 0; top: 50px; width: 230px; padding: 8px; border-radius: 18px; background: var(--bg); border: 1px solid var(--line); box-shadow: 0 12px 36px rgba(8, 16, 34, .2); }
+.ct-menu > div { position: absolute; z-index: var(--z-stick2); right: 0; top: 50px; width: 230px; padding: 8px; border-radius: 18px; background: var(--bg); border: 1px solid var(--line); box-shadow: 0 12px 36px rgba(8, 16, 34, .2); }
 .ct .ct-item { display: flex; align-items: center; width: 100%; min-height: 46px; padding: 0 14px; border-radius: 12px; font-weight: 500; color: inherit; text-decoration: none; text-align: left; }
 .ct .ct-item:hover { background: var(--soft); }
 .ct-find { padding: 0 22px 12px; }
@@ -80,7 +88,7 @@ html.chat-on #app > :not(.ct) { display: none !important; }
 .ct .ct-b:active { transform: scale(.97); }
 .ct .ct-b.go, .ct .ct-b[aria-pressed='true']:not(.ct-keep) { background: var(--dark); color: var(--on-dark); }
 .ct .ct-b:disabled { box-shadow: none; background: transparent; color: var(--mut); cursor: default; padding: 0 6px; transform: none; }
-.ct-asks { position: absolute; z-index: 2; right: 30px; top: calc(100% + 8px); width: min(460px, calc(100% - 32px)); max-height: 60vh; overflow-y: auto; padding: 18px 20px; border-radius: 20px; background: var(--bg); border: 1px solid var(--line); box-shadow: 0 12px 36px rgba(8, 16, 34, .2); }
+.ct-asks { position: absolute; z-index: var(--z-stick); right: 30px; top: calc(100% + 8px); width: min(460px, calc(100% - 32px)); max-height: 60vh; overflow-y: auto; padding: 18px 20px; border-radius: 20px; background: var(--bg); border: 1px solid var(--line); box-shadow: 0 12px 36px rgba(8, 16, 34, .2); }
 .ct-asks h2 { font-size: 18px; font-weight: 800; } .ct-asks li { padding: 8px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; } .ct-asks > .ct-l { margin-top: 10px; }
 .ct-wall { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--wall) var(--doodle); }
 .ct-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 24px max(30px, calc(50% - 400px)) 12px; }

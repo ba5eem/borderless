@@ -13,7 +13,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { startFixture, openApp, loadPlaywright, browserWithExtension, hiringSystems, RETURNING, REPO } from './harness.ts';
 import type { AppOptions, Box, Browser, Context, Fixture, Fulfill, Locator, Page, Problems } from './harness.ts';
-import { BACKLOG } from './fixture.ts';
+import { BACKLOG, NOW } from './fixture.ts';
 import { ACTIVITIES } from '../../web/breaks.ts';
 import { jobFacts } from '../../web/facts.ts';
 import { wordFile } from '../test/word-file.ts';
@@ -797,6 +797,13 @@ journey('error recovery: a failing API shows what failed and Try again / Retry w
   await page.evaluate(() => caches.delete('borderless-pulse')); // no copy from before (#405)
   await page.reload();
   await page.getByText('Could not load hiring data.').waitFor();
+  // In the middle of the window, on a phone as well, with a button a thumb can hit (#539).
+  for (const [width, height] of [[390, 844], [844, 390], [1400, 900]]) {
+    await page.setViewportSize({ width, height });
+    const box = (await page.locator('.boot').boundingBox())!, again = (await page.getByRole('button', { name: 'Try again' }).boundingBox())!;
+    assert.ok(Math.abs(box.x + box.width / 2 - width / 2) < 2 && Math.abs(box.y + box.height / 2 - height / 2) < 2, `${width}x${height}: in the middle, not at ${box.x}, ${box.y}`);
+    if (width < 1100) assert.ok(again.height >= 44, `${width}x${height}: Try again is ${again.height}px high`);
+  }
   await context.unroute('**/api/pulse');
   await page.getByRole('button', { name: 'Try again' }).click();
   await page.locator('button.rn', { hasText: 'Globex Anywhere' }).waitFor();
@@ -1031,6 +1038,27 @@ journey('phone: sheets and profiles hold the keyboard, and give it back (#474, #
   await accessible(page, 'the phone settings');
 });
 
+journey('a popup: the name of a section stays right under the header, however tall that is (#557)', async () => {
+  for (const width of [1400, 390]) {
+    const { page, problems } = await app({ width, height: 844, kv: RETURNING });
+    await page.locator('[data-co]').first().waitFor();
+    if (width === 1400) await preferences(page);
+    else { await page.getByRole('button', { name: /^(Settings and profile|Profile and title filters)$/ }).first().click(); await page.getByRole('button', { name: /^All preferences/ }).click(); }
+    await page.getByRole('dialog', { name: 'Your preferences' }).waitFor();
+    for (const long of [false, true]) {
+      const gap = await page.evaluate(async (long) => {
+        const el = document.querySelector('dialog.prefs')!, head = el.querySelector<HTMLElement>('.shead')!, h3 = el.querySelectorAll<HTMLElement>('section > h3.h')[1];
+        if (long) head.querySelector('h2')!.textContent = 'Your preferences '.repeat(12);
+        el.scrollTop = 0; el.scrollTop = h3.parentElement!.offsetTop + 60;
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        return Math.abs(Math.round(h3.getBoundingClientRect().top - head.getBoundingClientRect().bottom));
+      }, long);
+      assert.equal(gap, 0, `${width} px wide${long ? ', a title of several lines' : ''}`);
+    }
+    clean(problems);
+  }
+});
+
 journey('theme: picking one recolours the page and survives a reload; Night Shift goes back', async () => {
   const { page, problems } = await app({ kv: RETURNING });
   const bg = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
@@ -1109,6 +1137,113 @@ journey('the dot by a name: filled is sourced, hollow is unproven, orange is reg
       assert.equal(fills[`s-reg ${k}`], fills.orange, `regional is orange: ${k}, ${at}`);
     }
   }
+});
+
+journey('phone: a chosen theme colours the whole page, the company and the settings too, and stays readable (#528)', async () => {
+  const { page, problems } = await app({ width: 390, height: 844, kv: RETURNING });
+  for (const theme of ['paper', 'glacier', 'departures']) {
+    await page.evaluate((t) => localStorage.setItem('borderless.theme', t), theme);
+    await page.goto(fx.base + '/');
+    await page.reload();
+    await page.locator('.mxr').first().waitFor();
+    const look = await page.evaluate(() => {
+      const host = document.querySelector('.mb-host')!, one = (s: string) => getComputedStyle(host.shadowRoot!.querySelector(s)!);
+      const probe = document.createElement('i'); document.body.append(probe);
+      const token = (k: string) => { probe.style.color = `var(--${k})`; return getComputedStyle(probe).color; };
+      const out = { host: getComputedStyle(host).backgroundColor, body: getComputedStyle(document.body).backgroundColor, sheet: one('.sheet').backgroundColor, panel: token('panel'), scheme: one('.sheet').colorScheme, page: getComputedStyle(document.documentElement).colorScheme };
+      probe.remove();
+      return out;
+    });
+    assert.equal(look.host, look.body, `${theme}: the phone layout has the page's background`);
+    assert.equal(look.sheet, look.panel, `${theme}: the sheet too`);
+    assert.equal(look.scheme, look.page, `${theme}: and its fields are light or dark with it`);
+    // The text of the list on what is really behind it, through the shadow root: 1.09 to 1 in Paper once.
+    const ratio = await page.evaluate(() => {
+      const row = document.querySelector('.mb-host')!.shadowRoot!.querySelector('.mxr')!, nums = (c: string) => c.match(/[\d.]+/g)!.map(Number);
+      let el: Element | null = row, back = 'rgba(0, 0, 0, 0)';
+      while (el && nums(back)[3] === 0) { back = getComputedStyle(el).backgroundColor; el = el.parentElement ?? (el.getRootNode() as ShadowRoot).host ?? null; }
+      const light = (c: string) => { const [r, g, b] = nums(c).map((v) => { const x = v / 255; return x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4; }); return .2126 * r + .7152 * g + .0722 * b; };
+      const [a, b] = [light(getComputedStyle(row).color), light(back)].sort((x, y) => y - x);
+      return (a + .05) / (b + .05);
+    });
+    assert.ok(ratio > 7, `${theme}: the list has a contrast of ${ratio.toFixed(2)} to 1`);
+    clean(problems);
+    await accessible(page, `the phone list in ${theme}`);
+    for (const area of ['opportunities', 'career', 'intelligence']) { await page.locator(`.tabbar [data-area="${area}"]`).click(); await accessible(page, `${area} on a phone in ${theme}`); }
+    await page.goto(fx.base + '/#northwind');
+    await page.locator('.prof.open h1').waitFor();
+    await accessible(page, `a company on a phone in ${theme}`);
+    problems.errors.length = 0; // axe itself tries an inline style here, which the page refuses
+  }
+});
+
+journey('nothing jumps while the page loads, and a reminder takes no room from what you read (#539)', async () => {
+  const due = Object.fromEntries([1, 2, 3].map((i) => [`x${i}`, { id: null, title: `Role ${i}`, companyName: 'Acme', url: `https://x.test/${i}`, appliedAt: NOW, status: 'applied', savedAt: NOW }]));
+  for (const [width, height] of [[1400, 900], [820, 900], [390, 844], [844, 390]]) {
+    const { page, problems } = await app({ width, height, kv: { ...RETURNING, tracker: { jobs: due, opens: [], browse: {}, away: {} }, focus: { goalOn: true, goal: 2 } } });
+    await page.addInitScript(() => {
+      const w = window as unknown as { shifts: number[] }; w.shifts = [];
+      new PerformanceObserver((l) => { for (const e of l.getEntries() as (PerformanceEntry & { value: number; hadRecentInput: boolean })[]) if (!e.hadRecentInput) w.shifts.push(e.value); }).observe({ type: 'layout-shift', buffered: true });
+    });
+    await page.reload();
+    await page.locator('.focus-banner', { hasText: 'Goal reached' }).waitFor();
+    await page.waitForTimeout(900); // New jobs is counted a moment after the page is drawn
+    const moved = await page.evaluate(() => (window as unknown as { shifts: number[] }).shifts.reduce((a, v) => a + v, 0));
+    assert.ok(moved < .005, `${width}x${height}: the page moved by ${moved.toFixed(4)}`);
+    clean(problems);
+  }
+});
+
+journey('notices: two at once are both in sight with their Undo, and those at the bottom cover neither each other nor Chat (#540)', async () => {
+  const boxes = (page: Page, sel: string) => page.locator(sel).evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right }; }).filter((r) => r.bottom > r.top));
+  const apart = (all: { top: number; bottom: number; left: number; right: number }[], what: string) => { for (const [i, a] of all.entries()) for (const b of all.slice(i + 1)) assert.ok(a.bottom <= b.top + .5 || b.bottom <= a.top + .5 || a.right <= b.left + .5 || b.right <= a.left + .5, `${what}: ${JSON.stringify([a, b])}`); };
+  for (const size of [{ width: 1400, height: 900 }, { width: 390, height: 844 }]) {
+    const phone = size.width < 820;
+    const { page, context, problems } = await app({ ...size, kv: { ...RETURNING, settings: { keyMode: 'device', apiKey: 'sk-ant-test-0000' } } });
+    const open = async (name: string) => { if (phone) { await page.locator('button.mxr', { hasText: name }).click(); await page.locator('.prof.open').getByRole('heading', { name }).first().waitFor(); } else await pick(page, name); };
+    const hide = () => (phone ? page.locator('.prof.open') : aside(page)).getByRole('button', { name: 'Hide', exact: true }).click();
+    for (const name of ['Northwind Remote', 'Globex Anywhere']) { await open(name); await hide(); if (phone) await page.locator('.prof.open .back').click(); }
+    const toasts = page.locator('.toast', { hasText: 'is hidden in this browser' });
+    await until(async () => (await toasts.count()) === 2, 'both notices');
+    await page.waitForTimeout(300); // they slide in
+    apart(await boxes(page, '.toast'), 'the notices');
+    // Each Undo does its own, the one that came first as well.
+    for (const name of ['Northwind Remote', 'Globex Anywhere']) { await toasts.filter({ hasText: name }).getByRole('button', { name: 'Undo' }).click(); await page.locator(phone ? 'button.mxr' : 'button.rn', { hasText: name }).waitFor(); }
+    // A new version is there: the bar, ✦ Ask and the tab bar each have their own place, and in Chat it lies under what you write.
+    await page.locator('.build-bar').waitFor({ state: 'attached' });
+    let builds = 0;
+    await context.route('**/api/build', (x) => x.fulfill({ json: { build: `the-next-one-${++builds}` } }));
+    await context.route('**/js/gone-*.js', (x) => x.fulfill({ status: 404, body: '' }));
+    await until(async () => { await page.evaluate(() => { const s = document.createElement('link'); s.rel = 'modulepreload'; s.href = `/js/gone-${Math.floor(Math.random() * 1e9)}.js`; document.head.append(s); }); await page.waitForTimeout(200); return page.locator('.build-bar').isVisible(); }, 'the bar for a new version');
+    apart(await boxes(page, '.build-bar, .ask-float, .tabbar, .appfoot'), 'at the bottom');
+    await page.locator('.chat-btn, .chatb').first().click();
+    await rowsIn(page).first().waitFor();
+    await until(async () => page.evaluate(() => document.querySelector('.ct')!.getBoundingClientRect().bottom <= document.querySelector('.build-bar')!.getBoundingClientRect().top), 'Chat ends above the bar');
+    assert.ok(await page.locator('.build-bar button').isVisible(), 'and the bar can still be pressed');
+    problems.errors.length = 0; // the missing file, which is how a new version is noticed here
+  }
+});
+
+journey('phone: a company you hide is gone from the list when you go back, and comes back from there (#522)', async () => {
+  const { page, problems } = await app({ width: 390, height: 844, kv: RETURNING });
+  const row = page.locator('button.mxr', { hasText: 'Northwind Remote' }), prof = page.locator('.prof.open');
+  await row.click();
+  await prof.getByRole('button', { name: 'Hide', exact: true }).click();
+  await prof.getByText(/^You hid Northwind Remote/).waitFor();
+  await page.goBack();
+  await prof.waitFor({ state: 'detached' });
+  assert.equal(await row.count(), 0, 'out of the list');
+  await page.locator('.chip', { hasText: /^All ?8$/ }).waitFor(); // and out of the counts
+  const away = page.locator('.away-list');
+  await away.locator('summary', { hasText: '1 employer' }).click();
+  const back = away.getByRole('button', { name: 'Show Northwind Remote again' });
+  assert.ok((await back.boundingBox())!.height >= 40, 'big enough for a thumb');
+  await usable(page, problems, 'the employers you hid, on a phone');
+  if (shots) await page.screenshot({ path: path.join(shots, 'phone-hidden.png'), fullPage: true });
+  await back.click();
+  await row.waitFor();
+  assert.equal(await away.count(), 0);
+  clean(problems);
 });
 
 journey('accessibility: AI settings and the Paper theme (#495)', async () => {

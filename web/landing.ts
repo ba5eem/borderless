@@ -98,7 +98,7 @@ export function createLanding(ctx: LandingContext) {
           saveAll(all); close();
         } }, 'Not now')),
       h('p', { class: 'mut' }, 'Change it any time in Preferences.'));
-    document.body.append(toast);
+    (document.querySelector('.floats') ?? document.body).append(toast); // with the other notices at the bottom (#540)
     document.addEventListener('keydown', onKey);
   }
 
