@@ -165,6 +165,12 @@ server and the AI services a visitor can choose (`CONNECT` in `web/llm/providers
 bundled for the browser, so the page loads nothing from other hosts. Rebuild after changing the
 version with `npm run vendor:sdk`.
 
+### The vendored pdf.js
+
+`web/vendor/pdfjs/` is Mozilla's pdf.js, which reads a résumé's PDF in the browser: the published files of
+`pdfjs-dist`, unchanged, at the version written in `vendor-pdfjs.ts`. `npm run vendor:pdfjs` fetches them again
+and refuses a package that is not the expected one; with `-- --check` it only compares.
+
 ## Owner sign-in and admin (milestone 6)
 
 Only the owner signs in; everything above stays public. Research (`web/research/`) is public too since #281: a visitor's run never touches this server, which only answers `GET /api/research/public` with the providers whose terms allow it. Close it to visitors with `UPDATE feature_flags SET audience = 'owner' WHERE key = 'research.mcp'`. Settings, in the server's env file:
@@ -230,12 +236,14 @@ Both need a Postgres user that may create databases: every run makes its own thr
 
 **Browser journeys** (`browser/journeys.ts`) drive the app in Chromium through Playwright, against this server started in-process on a synthetic fixture (`browser/fixture.ts`): eleven made-up employers on made-up boards, read on two nights, so a browser that last looked after the first night has a 292-role New jobs backlog. They cover first launch and setup, changing location, paging the backlog, Watch, Apply vs Mark applied, reporting (as a visitor, and as the owner with GitHub stubbed), backup and restore, Reset everything across two tabs, a failing API, the 390, 820 and 1100 px layouts, keyboard use and themes. Nothing leaves the machine: any request a page makes to anywhere but this server is refused and fails the journey, the owner's sign-in code comes from a stub mailer, and the browser's clock is fixed at the fixture's morning.
 
-Playwright is not a dependency of the scanner. Install it once, globally, at the version CI uses (`PLAYWRIGHT_VERSION` in `.github/workflows/test.yml`):
+Playwright comes with `npm install`, at the version in `package.json` (a development package: servers install without it). Its Chromium is fetched once, and again after a new version:
 
 ```bash
-npm install -g playwright@1.63.0 && npx playwright install chromium
+npx playwright install chromium
 ```
 
 A failed journey leaves a screenshot of each of its pages in `JOURNEY_ARTIFACTS`, if set. To look at the fixture yourself, seed an empty database with `npm run seed:fixture`, run `npm run build:web` and start the server on it.
 
-**CI** (`.github/workflows/test.yml`, every pull request and every push to `main`): `npm ci --ignore-scripts`, the type check and the suite on Node 22 and 24 with PostgreSQL 17, a clean migrate of an empty database (twice: the second run changes nothing), an upgrade from the previous commit's schema (`.github/scripts/upgrade-check.sh`: migrated and seeded by the old code, migrated forward by the new, then read through the API), and the browser journeys. Each job publishes its run, failure and skip counts to the job summary and fails if any test was skipped (`.github/scripts/test-summary.ts`).
+**CI** (`.github/workflows/test.yml`, every pull request and every push to `main`): `npm ci --ignore-scripts`, the type check, the linter (`npm run lint`, rules in `.oxlintrc.json`), a build of the web app and the suite on Node 22 and 24 with PostgreSQL 17, a clean migrate of an empty database (twice: the second run changes nothing), an upgrade from the previous commit's schema (`.github/scripts/upgrade-check.sh`: migrated and seeded by the old code, migrated forward by the new, then read through the API), and the browser journeys. Each job publishes its run, failure and skip counts to the job summary and fails if any test was skipped (`.github/scripts/test-summary.ts`).
+
+**Packages.** Every version is pinned. `.github/workflows/audit.yml` asks npm once a week, and on every pull request that changes the packages, whether one of them or the copied pdf.js has a known security problem (high or critical); a failure there does not hold back a deploy. Dependabot (`.github/dependabot.yml`) proposes newer versions of the packages and of the GitHub Actions each week.

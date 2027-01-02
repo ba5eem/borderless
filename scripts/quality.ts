@@ -41,7 +41,7 @@ export interface Quality {
 }
 
 const waveOf = (n: number) => {
-  const fits = WAVES.map((w, i) => [w, i] as const).filter(([w]) => w.from && n >= w.from && !(n > w.to!));
+  const fits = WAVES.map((w, i) => [w, i] as const).filter(([w]) => w.from !== undefined && n >= w.from && (w.to === undefined || n <= w.to));
   return fits.length ? fits.at(-1)![1] : null;
 };
 
@@ -70,6 +70,8 @@ export function count(list: GitHubIssue[], old: Pick<Quality, 'issues'>, asOf: s
   };
 }
 
+/** A time to close, or a dash while nothing is closed. */
+const hours = (h: number | null) => (h === null ? '–' : `${h} h`);
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 const WORDS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen'];
 /** The page with its numbers (data-q) and its table taken from the data. */
@@ -77,24 +79,29 @@ export function fill(html: string, q: Quality) {
   const day = new Date(q.asOf).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
   const num = (v: string | number) => `<td class="num">${v}</td>`;
   const values: Record<string, string | number> = {
-    total: q.total, closed: q.total - q.open, open: q.open, median: `${q.medianHours} h`, day, app: q.fromApp, waves: WORDS[q.waves.length] ?? q.waves.length,
-    rows: `\n${q.waves.map((w, i) => `          <tr class="w${i}"><td><span class="wv"><i></i>${esc(w.name)}</span><span class="by">${esc(w.by)}</span></td>${num(w.count)}${num(w.bugs)}${num(w.security)}${num(w.open)}${num(w.medianHours === null ? '–' : `${w.medianHours} h`)}</tr>`).join('\n')}\n        `,
+    total: q.total, closed: q.total - q.open, open: q.open, median: hours(q.medianHours), day, app: q.fromApp, waves: WORDS[q.waves.length] ?? q.waves.length,
+    rows: `\n${q.waves.map((w, i) => `          <tr class="w${i}"><td><span class="wv"><i></i>${esc(w.name)}</span><span class="by">${esc(w.by)}</span></td>${num(w.count)}${num(w.bugs)}${num(w.security)}${num(w.open)}${num(hours(w.medianHours))}</tr>`).join('\n')}\n        `,
   };
-  return html.replace(/(<(\w+)[^>]* data-q="(\w+)"[^>]*>)[\s\S]*?(<\/\2>)/g, (_, open: string, _tag, k: string, close: string) => {
+  return html.replace(/(<(\w+)[^>]* data-q="(\w+)"[^>]*>)([\s\S]*?)(<\/\2>)/g, (_, open: string, tag: string, k: string, inner: string, close: string) => {
+    // The first closing tag would be the inner one's, and the rest of the old text would stay.
+    if (new RegExp(`<${tag}[\\s>]`, 'i').test(inner)) throw new Error(`data-q="${k}" holds another <${tag}>`);
     if (!(k in values)) throw new Error(`data-q="${k}"`);
     return open + values[k] + close;
   });
 }
 
-async function fromGitHub() {
+/** Far more than there are. A list that never ends is an error, not a short count. */
+const MAX_PAGES = 100;
+export async function fromGitHub() {
   const out: GitHubIssue[] = [];
-  for (let page = 1; ; page++) {
+  for (let page = 1; page <= MAX_PAGES; page++) {
     const r = await fetch(`https://api.github.com/repos/${REPO}/issues?state=all&per_page=100&page=${page}`, { headers: { accept: 'application/vnd.github+json', ...(process.env.GITHUB_TOKEN ? { authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {}) } });
     if (!r.ok) throw new Error(`GitHub answered ${r.status}`);
     const list = await r.json() as GitHubIssue[];
     out.push(...list);
     if (list.length < 100) return out;
   }
+  throw new Error(`GitHub still had more issues after ${MAX_PAGES} pages`);
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
@@ -102,5 +109,5 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const q = count(list, JSON.parse(fs.readFileSync(DATA, 'utf8')), new Date().toISOString());
   fs.writeFileSync(DATA, JSON.stringify(q) + '\n');
   fs.writeFileSync(PAGE, fill(fs.readFileSync(PAGE, 'utf8'), q));
-  console.log(`${q.total} issues, ${q.total - q.open} closed, ${q.open} open, median ${q.medianHours} h`);
+  console.log(`${q.total} issues, ${q.total - q.open} closed, ${q.open} open, median ${hours(q.medianHours)}`);
 }

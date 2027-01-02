@@ -1,0 +1,28 @@
+# Newer versions of what this project uses, proposed once a week (#547). Nothing is merged by itself: each is a pull
+# request that the tests run on, and the owner merges. A change of `pg` is a change of the app, so it needs a version
+# step and a changelog entry like any other (docs/RELEASE.md); the development tools do not.
+# After a new @anthropic-ai/sdk run `npm run vendor:sdk`, or vendored.test.ts fails. pdf.js is not seen here
+# (scanner/vendor-pdfjs.ts). mcp/ has no packages.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /scanner
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      development:
+        dependency-type: development
+        update-types: [minor, patch]
+        exclude-patterns: ['@anthropic-ai/sdk']
+    ignore:
+      # Its major version is Node's: it goes up when the Node that servers run does.
+      - dependency-name: '@types/node'
+        update-types: ['version-update:semver-major']
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ['*']

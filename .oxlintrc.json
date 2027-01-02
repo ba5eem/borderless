@@ -1,0 +1,36 @@
+{
+  // The linter (npm run lint in scanner/, and in CI). It looks for mistakes, not for style: every rule here is an
+  // error and the code passes all of them. A rule that only prefers another way to write the same thing is off.
+  "plugins": ["eslint", "typescript", "unicorn", "oxc"],
+  "categories": { "correctness": "error" },
+  "rules": {
+    // More mistakes than the category "correctness" holds.
+    "array-callback-return": "error",
+    "no-constant-condition": "error",
+    "no-eval": "error",
+    "no-fallthrough": "error",
+    "no-implied-eval": "error",
+    "no-new-func": "error",
+    "no-self-compare": "error",
+    "no-throw-literal": "error",
+    // Style, or done here on purpose (control characters are taken out of text that comes from outside).
+    "no-control-regex": "off",
+    "no-unused-expressions": "off",
+    "no-useless-escape": "off",
+    "typescript/no-non-null-asserted-optional-chain": "off",
+    "unicorn/no-new-array": "off",
+    "unicorn/no-useless-fallback-in-spread": "off",
+    "unicorn/no-useless-spread": "off",
+    "unicorn/prefer-string-starts-ends-with": "off",
+    // Off for web/ and the tests, where some unused names are still left; on below for the rest.
+    "no-unused-vars": "off"
+  },
+  "overrides": [
+    {
+      "files": ["scanner/src/**", "scanner/loop/**", "scanner/verify/**", "scanner/evals/**", "scanner/*.ts", "scripts/**", "extension/**", "mcp/**", ".github/scripts/**"],
+      "rules": { "no-unused-vars": ["error", { "args": "none", "caughtErrors": "none", "ignoreRestSiblings": true }] }
+    }
+  ],
+  // Other people's code, the first design drafts, and the iOS app, which is on pause (CLAUDE.md).
+  "ignorePatterns": ["web/vendor/**", "design/**", "ios/**"]
+}

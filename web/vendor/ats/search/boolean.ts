@@ -13,14 +13,14 @@ export class BooleanSyntaxError extends Error { pos: number; constructor(msg: st
 const FIELDS = new Set(['title', 'skills', 'experience', 'education', 'any', 'company', 'location']);
 
 interface Lexeme { type: '(' | ')' | 'AND' | 'OR' | 'NOT' | 'phrase' | 'term' | 'field'; value?: string; pos: number }
-interface Notice { code: string; message: string }
+export interface Notice { code: string; message: string }
 type Leaf = { op: 'PHRASE'; value: string; field: Field; wildcard?: undefined } | { op: 'TERM'; value: string; wildcard: boolean; field: Field };
 type Query = Leaf | { op: 'AND' | 'OR'; items: Query[] } | { op: 'NOT'; item: Query } | { op: 'FIELD'; field: Field; item: Query };
 type Field = 'any' | 'title' | 'company' | 'skills' | 'experience' | 'education' | 'location';
 interface FieldIndex { keys: string[]; raw: string[]; spans: [number, number][]; text: string }
 type SearchIndex = Record<Field, FieldIndex>;
 interface Place { line: string; start: number; end: number }
-interface TermHit { term: string; field: Field; matched: boolean; expanded: boolean; at: Place[]; note?: string; why?: string }
+export interface TermHit { term: string; field: Field; matched: boolean; expanded: boolean; at: Place[]; note?: string; why?: string }
 export interface SearchOptions { mode?: 'exact' | 'synonyms'; tax?: Taxonomy | null; wildcards?: boolean }
 
 export function lex(q: string) {

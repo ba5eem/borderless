@@ -4,7 +4,7 @@
 
 import { getHtml, getJson } from '../src/http.ts';
 import { htmlToText } from '../src/text.ts';
-import { fetchJobs, findBoards, PLATFORMS } from '../src/ats/index.ts';
+import { findBoards, PLATFORMS } from '../src/ats/index.ts';
 import { boardKey } from '../src/ownboards.ts';
 import { isOwn } from '../loop/evidence.ts';
 import { config as shared } from '../loop/log.ts';

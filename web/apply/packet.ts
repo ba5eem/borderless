@@ -37,7 +37,8 @@ export interface FillReport { key: string; filled: string[]; failed: { label: st
 export type FromPage = { channel: typeof CHANNEL; from: 'page' } & ({ type: 'hello' } | { type: 'fill'; packet: Packet });
 export type FromExtension = { channel: typeof CHANNEL; from: 'extension' } & ({ type: 'here'; version: string } | { type: 'opened'; key: string } | { type: 'refused'; key: string; why: string } | { type: 'filled'; report: FillReport });
 
-const GREENHOUSE = new Set(['job-boards.greenhouse.io', 'boards.greenhouse.io']), LEVER = new Set(['jobs.lever.co', 'jobs.eu.lever.co']);
+// The .eu hosts are for employers whose data is kept in Europe (#534). extension/manifest.json names the same hosts.
+const GREENHOUSE = new Set(['job-boards.greenhouse.io', 'boards.greenhouse.io', 'job-boards.eu.greenhouse.io', 'boards.eu.greenhouse.io']), LEVER = new Set(['jobs.lever.co', 'jobs.eu.lever.co']);
 /**
  * Which form an address is: the hiring system, the employer's board and the job. Null for any other
  * page, also for another page of the same site. Pure.
@@ -61,12 +62,15 @@ export const sameForm = (p: Pick<Packet, 'system' | 'board' | 'job'>, at: Return
 /**
  * The page the extension opens: the packet's own address when that is the form itself, else the
  * hiring system's own page of the same form (an employer may show the form inside its own site,
- * where the extension does not run). So it only ever opens a form of a system it fills. Pure.
+ * where the extension does not run). So it only ever opens a form of a system it fills. An address at
+ * a European host keeps to it, since an application sent there stays there. Pure.
  */
 export function formUrl(p: Pick<Packet, 'system' | 'board' | 'job' | 'url'>): string {
   if (sameForm(p, formAt(p.url))) return p.url;
   const board = encodeURIComponent(p.board), job = encodeURIComponent(p.job);
-  return p.system === 'greenhouse' ? `https://job-boards.greenhouse.io/embed/job_app?for=${board}&token=${job}` : `https://jobs.lever.co/${board}/${job}/apply`;
+  let host = ''; try { host = new URL(p.url).hostname; } catch { /* no address: the usual host */ }
+  const eu = (GREENHOUSE.has(host) || LEVER.has(host)) && host.includes('.eu.') ? 'eu.' : '';
+  return p.system === 'greenhouse' ? `https://job-boards.${eu}greenhouse.io/embed/job_app?for=${board}&token=${job}` : `https://jobs.${eu}lever.co/${board}/${job}/apply`;
 }
 
 /** A phone number is the same when its digits are: forms write it their own way. Pure. */

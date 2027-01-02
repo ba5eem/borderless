@@ -7,8 +7,8 @@
 //   - the owner's sign-in code is captured from a stub mailer (no email is sent);
 //   - the browser's clock is fixed at the fixture's morning (fixture.ts NOW).
 //
-// Playwright is not a dependency of the scanner: it is used from a global install
-// (npm install -g playwright@<version>; CI pins the version in .github/workflows/test.yml).
+// Playwright is a development package of the scanner, at one version (package.json). A global install
+// is used when it is not in node_modules.
 
 import { createRequire } from 'node:module';
 import { execSync } from 'node:child_process';
@@ -27,8 +27,8 @@ import { buildExtension } from '../../scripts/build-extension.ts';
 import { seedFixture, NOW } from './fixture.ts';
 import { buildWeb } from '../../scripts/build-web.ts';
 
-// The part of Playwright's API the journeys use. Its own types come with a global install, which the
-// type check cannot count on.
+// The part of Playwright's API the journeys use, written out so that they also type-check and run
+// with a global install.
 interface Timeout { timeout?: number }
 interface ByText { exact?: boolean }
 interface HasText { hasText?: string | RegExp }
@@ -141,7 +141,7 @@ const require = createRequire(import.meta.url);
 export function loadPlaywright(): Playwright {
   try { return require('playwright'); } catch { /* not installed here: try the global one */ }
   try { return require(path.join(execSync('npm root -g', { encoding: 'utf8' }).trim(), 'playwright')); } catch {
-    throw new Error('Playwright is not installed. Run: npm install -g playwright && npx playwright install chromium');
+    throw new Error('Playwright is not installed. In scanner/, run: npm install && npx playwright install chromium');
   }
 }
 
@@ -289,11 +289,11 @@ let standIn: string | null = null;
 export async function hiringSystems(context: Context) {
   standIn ??= (require('esbuild') as typeof import('esbuild')).buildSync({ entryPoints: [path.join(import.meta.dirname, 'forms-page.ts')], bundle: true, write: false, format: 'esm', target: 'chrome116' }).outputFiles[0].text;
   const sent: string[] = [], script = standIn;
-  await context.route(/^https:\/\/(job-boards\.greenhouse\.io|boards\.greenhouse\.io|jobs\.lever\.co)\//, (route) => {
+  await context.route(/^https:\/\/((job-boards|boards)(\.eu)?\.greenhouse\.io|jobs(\.eu)?\.lever\.co)\//, (route) => {
     const r = route.request(), u = new URL(r.url());
     if (r.method() !== 'GET') { sent.push(`${r.method()} ${u.hostname}${u.pathname}${u.search}`); return route.fulfill({ status: 200, contentType: 'text/plain', body: 'ok' }); }
     if (u.pathname === '/stand-in.js') return route.fulfill({ contentType: 'text/javascript', body: script });
-    return route.fulfill({ contentType: 'text/html', body: u.hostname === 'jobs.lever.co' ? LEVER_PAGE_HTML : greenhousePage(GREENHOUSE_FORM) });
+    return route.fulfill({ contentType: 'text/html', body: u.hostname.endsWith('.lever.co') ? LEVER_PAGE_HTML : greenhousePage(GREENHOUSE_FORM) });
   });
   return sent;
 }

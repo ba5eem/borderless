@@ -1,0 +1,17 @@
+{
+  // The résumé scanner in web/vendor/ats/, which came from another project. It is checked by its own rules, and what it
+  // gives the app is written to dist/types/ as type descriptions: tsconfig.web.json reads those, not its code, so a
+  // stricter rule for web/ does not have to hold there too. Run it first (npm run typecheck does).
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "composite": true,
+    "emitDeclarationOnly": true,
+    "rootDir": "web/vendor",
+    "outDir": "dist/types",
+    "tsBuildInfoFile": "dist/types/vendor.tsbuildinfo",
+    "lib": ["esnext", "dom", "dom.iterable", "dom.asynciterable"],
+    "types": []
+  },
+  "include": ["web/vendor/ats"]
+}

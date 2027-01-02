@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { count, fill, WAVES } from '../../scripts/quality.ts';
+import { count, fill, fromGitHub, WAVES } from '../../scripts/quality.ts';
 
 const read = (f: string) => fs.readFileSync(new URL(`../../web/${f}`, import.meta.url), 'utf8');
 const Q = JSON.parse(read('data/quality.json'));
@@ -27,4 +27,20 @@ test('counting: pull requests and the loop switch are left out, open issues have
 test('a wave with no issues yet is counted as empty, dated the day of the count (#383)', () => {
   const q = count([{ number: 901, title: 't', created_at: '2027-01-02T00:00:00Z', closed_at: null, labels: [] }], Q, '2027-01-03T01:00:00Z');
   assert.deepEqual([q.waves[0].count, q.waves[0].medianHours, q.waves[0].first], [0, null, '2027-01-03T01:00:00Z']);
+});
+
+test('while nothing is closed the page shows a dash, and a number is never put over half of what was there (#563)', () => {
+  const none = { ...Q, medianHours: null };
+  assert.equal(fill('<b data-q="median">1 h</b>', none), '<b data-q="median">–</b>');
+  assert.equal(fill('<b data-q="median">1 h</b>', { ...Q, medianHours: 2 }), '<b data-q="median">2 h</b>');
+  assert.throws(() => fill('<span data-q="total">1 <span>of</span> 2</span>', Q), /holds another <span>/);
+});
+
+test('reading GitHub ends: at the last page, or with an error when there is always one more (#563)', async (t) => {
+  let pages = 0, last = 3;
+  t.mock.method(globalThis, 'fetch', async () => { pages++; return Response.json(Array(pages === last ? 7 : 100).fill({ number: 1 })); });
+  assert.deepEqual([(await fromGitHub()).length, pages], [207, 3]);
+  last = Infinity; pages = 0;
+  await assert.rejects(fromGitHub(), /still had more issues/);
+  assert.equal(pages, 100);
 });
