@@ -20,9 +20,10 @@ export function currentTheme(): string {
   const t = document.documentElement.getAttribute('data-theme');
   return IDS.has(t!) ? t! : 'night';
 }
+const show = (id: string) => { if (id === 'night') document.documentElement.removeAttribute('data-theme'); else document.documentElement.setAttribute('data-theme', id); };
 export function setTheme(id: string) {
   if (!IDS.has(id)) return;
-  if (id === 'night') document.documentElement.removeAttribute('data-theme'); else document.documentElement.setAttribute('data-theme', id);
+  show(id);
   try { localStorage.setItem(KEY, id); } catch { /* storage blocked: lasts until reload */ }
 }
 
@@ -45,5 +46,7 @@ export function createThemes({ onChange }: { onChange?: (id: string) => void } =
       h('span', { class: 'tname' }, name, cur === id ? ' ✓' : ''),
       h('span', { class: 'tdesc' }, desc)))));
   }
+  // Picked in another tab: one choice for the whole site (#553). Erased there: the page reloads by itself (store.ts).
+  addEventListener('storage', (e) => { if (e.key !== KEY || !IDS.has(e.newValue!)) return; show(e.newValue!); if (dialog.open) render(); onChange?.(e.newValue!); });
   return { button, dialog, open };
 }

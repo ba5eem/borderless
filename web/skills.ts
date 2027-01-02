@@ -13,7 +13,7 @@ import { CATEGORIES } from './categories.ts';
 import { SKILL_BY_KEY, KIND_LABEL, titleKey } from './skillwords.ts';
 import type { SkillKind } from './skillwords.ts';
 import type { HistoryCache } from './history.ts';
-import type { Company, CompanyHistory, Day, HistoryRole, Mine, Seniority, SomeProfile } from './types.ts';
+import type { Company, CompanyHistory, Day, HistoryRole, Seniority, SomeProfile } from './types.ts';
 
 export type Repeat = 'recurring' | 'one-employer' | 'isolated';
 export interface HistoryEntry { company: Pick<Company, 'id' | 'name'>; hist: CompanyHistory | null | undefined }
@@ -36,7 +36,6 @@ export interface SkillsContext {
   watched(id: string): boolean;
   history: Pick<HistoryCache, 'get' | 'loadMany'>;
   profile(): SomeProfile | null | undefined;
-  mine: Pick<Mine, 'stack'>;
   select(id: string): void;
   rerender(): void;
 }
@@ -136,7 +135,7 @@ export function aggregate(entries: HistoryEntry[], { cat = 'all', stack = [] }: 
   };
 }
 
-export function createSkills({ companies, watched, history, profile, mine, select, rerender }: SkillsContext) {
+export function createSkills({ companies, watched, history, profile, select, rerender }: SkillsContext) {
   const V: { cat: string | null; days: number; open: string | null } = { cat: null, days: 180, open: null };
 
   function view() {
@@ -146,7 +145,7 @@ export function createSkills({ companies, watched, history, profile, mine, selec
     const ready = boards.map((c) => ({ company: c, hist: history.get(c.id, V.days) })).filter((x) => x.hist);
     const loading = boards.length - ready.length;
     const cat = V.cat ?? profile()?.categories?.[0] ?? 'all';
-    const a = aggregate(ready, { cat, stack: mine.stack });
+    const a = aggregate(ready, { cat, stack: profile?.()?.stack });
     const fams = CATEGORIES.filter((k) => ready.some(({ hist }) => hist!.roles.some((r) => r.cats.includes(k.key))));
     const from = ready[0]?.hist!.window.from, to = ready[0]?.hist!.window.to;
     const controls = h('span', { class: 'r' },

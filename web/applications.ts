@@ -35,6 +35,10 @@ import type { Documents } from './documents.ts';
 import type { Tracker } from './tracker.ts';
 import type { Company, Day, Job, JobRecord, OutcomePick, Seniority, TrackerData } from './types.ts';
 
+declare module './store.ts' {
+  interface KvSchema { applications: { remindedDay: Day | null; sort?: string }; }
+}
+
 export type Stage = 'saved' | 'preparing' | 'submitted';
 /** One role in a list: its fullest record, and the others that are the same role. */
 export interface AppItem { r: JobRecord; also: JobRecord[]; /** When it was applied to or saved, and its place among all records, for sorting. */ t?: string; i?: number }

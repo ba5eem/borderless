@@ -7,11 +7,19 @@ import * as store from './store.ts';
 import { unpackAsks } from './asks.ts';
 import { redact } from './redact.ts';
 import { modelFor } from './llm/providers.ts';
-import { passesCodeFilter, worthScoring, locationExcerpt, fitExcerpt } from './filters.ts';
+import { worthScoring, locationExcerpt, fitExcerpt } from './filters.ts';
 import { TOP } from './semantic/closeness.ts';
 import { HAIKU, SONNET, WW_VERSION, checkWorldwide, scoreFit, readCareersPage, estimate, priceKnown, describeError, Refused, TooLong } from './claude.ts';
 import type { AiClient, PaidError } from './claude.ts';
-import type { AiLabel, CareersPage, CareersPageText, Fit, LabelList, OpenList, OpenRole, OpenRoles, PageRead, PostingText, Profile, Settings } from './types.ts';
+import type { AiLabel, CareersPage, CareersPageText, Fit, IsoTime, LabelList, OpenList, OpenRole, OpenRoles, PageRead, PostingText, Profile, Settings } from './types.ts';
+
+export interface LastRun { at: IsoTime; usd: number; counts: { labels: number; fits: number; pages: number }; skipped: number; stopped: string | null }
+declare module './store.ts' {
+  interface KvSchema {
+    spend: Record<string, number>;
+    lastRun: LastRun;
+  }
+}
 
 /** What this browser has already paid for, by labelKey, fitKey and company:pageHash. */
 export interface Paid { labels: Map<string, AiLabel>; fits: Map<string, Fit>; pages: Map<string, PageRead> }
@@ -90,7 +98,8 @@ export async function uploadLabels(local: Map<string, AiLabel>, open: Version[],
 export const fitKey = (p: Version, profHash: string) => `${p.id}:${p.hash}:${profHash}`;
 
 export interface PlanOptions extends Paid {
-  open: OpenRole[];
+  /** The open roles that pass the free filters (passesCodeFilter). */
+  candidates: OpenRole[];
   profile: Profile;
   profHash: string;
   order?: Map<number, { place: number }> | null;
@@ -99,8 +108,8 @@ export interface PlanOptions extends Paid {
  * What a run would do and roughly cost. Nothing is sent to Claude here. order: Map(id → { place })
  * when "closest to you first" is on (#299): then only the closest roles that need work are looked at.
  */
-export async function plan({ open, profile, profHash, labels, fits, pages, order = null }: PlanOptions): Promise<RunPlan> {
-  let candidates = open.filter((p) => passesCodeFilter(p, profile)), left = 0;
+export async function plan({ candidates, profile, profHash, labels, fits, pages, order = null }: PlanOptions): Promise<RunPlan> {
+  let left = 0;
   const unlabelled = (p: OpenRole) => !labels.has(labelKey(p)), unscored = (p: OpenRole) => { const l = labels.get(labelKey(p)); return l && worthScoring(l, profile, p) && !fits.has(fitKey(p, profHash)); };
   if (order) {
     const todo = candidates.filter((p) => unlabelled(p) || unscored(p)).sort((a, b) => (order.get(a.id)?.place ?? Infinity) - (order.get(b.id)?.place ?? Infinity));

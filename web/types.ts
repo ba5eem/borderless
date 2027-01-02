@@ -587,11 +587,11 @@ export interface ApplyLimit { max: number; days: number }
 /** Your marks on companies and roles. */
 export interface Mine {
   watch: Record<string, boolean>;
-  applied: Record<string, boolean>;
   notes: Record<string, string>;
   hidden: Record<string, boolean>;
-  stack: string[];
 }
+/** What `mine` held as well before #553, and older backups still do: your applications are in the tracker and your skills in the profile. Read once, and moved there. */
+export interface LegacyMine { applied?: Record<string, boolean>; stack?: string[] }
 export type DocKind = 'resume' | 'cover';
 /** A résumé or letter (documents.ts); the file itself is under `docfile:<id>`. */
 export interface Doc {

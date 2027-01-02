@@ -10,6 +10,10 @@ import { keep } from './keeper.ts';
 import { SKILLS, skillsIn } from './skillwords.ts';
 import type { IsoTime } from './types.ts';
 
+declare module './store.ts' {
+  interface KvSchema { career: Career; }
+}
+
 /** have: false for "No, I have not", kept so that it is not asked again. where: what you did with it, in your words. */
 export interface MySkill { name: string; cat: SkillCat; have: boolean; where?: string; at: IsoTime }
 /** Something a résumé leaves out, like the year of a course. */

@@ -92,7 +92,7 @@ export function createCompare({ companies, pulse, mine, details, loadDetail, his
     if (c.tracked !== 'board') skills = UNKNOWN('no postings to read');
     else if (!hist) skills = h('span', { class: 'mut' }, 'Loading…');
     else {
-      const a = aggregate([{ company: c, hist }], { cat: 'all', stack: mine.stack });
+      const a = aggregate([{ company: c, hist }], { cat: 'all', stack: profile()?.stack });
       skills = a.reqs < 3 ? h('span', { class: 'mut' }, `Too few postings in 90 days (${a.reqs}) to say`)
         : h('span', null, a.skills.slice(0, 6).map((s) => `${s.label} ${s.reqs}`).join(' · ') || 'None of the listed skills named', h('span', { class: 'mut' }, ` · of ${a.reqs} postings, 90 days`));
     }

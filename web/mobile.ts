@@ -20,7 +20,7 @@ import { AGE_NAME, AGES, ageShows, daysOld } from './age.ts';
 import { ageSelect, isRemoteRole, applyControl, jobFrom, quickApplyBtn } from './jobui.ts';
 import { CATEGORIES, categoriesOf } from './categories.ts';
 import { postedLabel, PLATFORM as JOB_SYSTEMS, customizeResume, customizeTip } from './jobui.ts';
-import { AREAS, LEGACY_TABS, loadPrefs, savePrefs, viewFor, areaOf } from './nav.ts';
+import { AREAS, LEGACY_TABS, loadPrefs, keepView, viewFor, areaOf } from './nav.ts';
 import { durText } from './tracker.ts';
 import { openReport, reportsAllowed } from './report.ts';
 import { createLanding } from './landing.ts';
@@ -184,7 +184,7 @@ export async function startMobile(ctx: MobileContext) {
   // Start page (#181): learn the tab opened first, offer to open there.
   const landing = createLanding({ kind: 'phone', label: (k: string) => TABS.find(([t]) => t === k)?.[1] ?? k, valid: (k: string) => TABS.some(([t]) => t === k) });
   const U: { tab: Area; filtersOpen: boolean; lim: number; charts: boolean; opp: string; intel: string; ahead?: boolean; askOpen?: boolean } = { tab: 'discover', filtersOpen: false, lim: 80, charts: false, opp: viewFor('opportunities', prefs), intel: viewFor('intelligence', prefs) };
-  const pick = (view: string) => { U[areaOf(view) === 'opportunities' ? 'opp' : 'intel'] = view; prefs.pick[areaOf(view)] = view; savePrefs(prefs); update(); };
+  const pick = (view: string) => { U[areaOf(view) === 'opportunities' ? 'opp' : 'intel'] = view; prefs.pick[areaOf(view)] = view; keepView(areaOf(view), view); update(); };
   const M = { sort: 'best', age: 'all', scored: false, newOnly: false, hideApplied: false, showHidden: false, lim: 40 };
   const ownWhere = panelWhere(); // the Where choice made on a company's page (#510)
   const PS = { roleCat: 'all', age: null as string | null, lim: 25, showClosed: false, showReported: false };
@@ -503,7 +503,7 @@ export async function startMobile(ctx: MobileContext) {
       if (fit) scoredN++;
       if (!where.keep({ label: ai.labelOf(p.id), location: p.location, workplace: p.workplace, limit: p.limit })) continue;
       if (M.scored && !fit) continue;
-      if (M.hideApplied && mine.applied[p.id]) continue;
+      if (M.hideApplied && ctx.tracker.isApplied({ id: p.id })) continue;
       if (!M.showHidden && (mine.hidden[p.id] || isHidden({ id: p.id, companies: p.companies }))) continue;
       if (M.newOnly && !isNew(p)) continue;
       if (!ageShows(p, M.age)) continue;
@@ -560,7 +560,7 @@ export async function startMobile(ctx: MobileContext) {
       compact ? null : (e.l.scope === 'unclear' ? h('span', { class: 'eb maybe' + src }, 'Verify before applying') : null));
   }
   function jobCard({ p, e, fit }: Row, isNew: boolean) {
-    const ap = !!mine.applied[p.id], gone = p.companies.filter((id) => ctx.tracker?.data.away[id]), hid = !!mine.hidden[p.id] || isHidden({ id: p.id, companies: p.companies });
+    const ap = ctx.tracker.isApplied({ id: p.id }), gone = p.companies.filter((id) => ctx.tracker?.data.away[id]), hid = !!mine.hidden[p.id] || isHidden({ id: p.id, companies: p.companies });
     const cats = (p._cats ??= categoriesOf(p.title)).slice(0, 2).map((i) => CATEGORIES[i].label);
     const type = /\bcontract(or)?\b/i.test(p.title) ? 'Contract' : /\bpart[- ]time\b/i.test(p.title) ? 'Part-time' : /\bfreelanc/i.test(p.title) ? 'Freelance' : null;
     const c = byId().get(p.companies[0]);
@@ -684,7 +684,7 @@ export async function startMobile(ctx: MobileContext) {
   function intelView(): View {
     return h('div', { class: 'view' }, h('header', { class: 'bar' }, h('div', { class: 'row' }, h('h1', { class: 'ttl' }, 'Intelligence'), h('span', { class: 'grow' }),
       h('span', { class: 'asof' }, fmtDay(P().asOf)))),
-    ctx.intel ? ctx.intel.mobile({ tabs: ['compare', 'trends', 'skills', 'platforms'], tab: U.intel as IntelView, onTab: (k) => { U.intel = k; prefs.pick.intelligence = k; savePrefs(prefs); } }) : null);
+    ctx.intel ? ctx.intel.mobile({ tabs: ['compare', 'trends', 'skills', 'platforms'], tab: U.intel as IntelView, onTab: (k) => { U.intel = k; prefs.pick.intelligence = k; keepView('intelligence', k); } }) : null);
   }
 
   /** Your career profile (#398): the same page as on the desktop. */
@@ -750,7 +750,7 @@ export async function startMobile(ctx: MobileContext) {
         h('span', null, h('span', { class: 'sw g-no' }), 'Elsewhere', h('span', { class: 'm' }, geo.no)))]
         : h('p', { class: 'hint' }, c.tracked === 'board' ? 'No open roles to read right now.' : 'No role list: eligibility per role is unknown.'));
 
-    const stack = mine.stack ?? [];
+    const stack = ai.profile.stack ?? [];
     const prof = sec('Company profile', tagSeed(),
       h('div', { class: 'pgrid' },
         h('div', null, h('div', { class: 'lbl sm' }, 'Size'), h('div', { class: 'val m' }, c.size), pips(c.sizeIdx === 7 ? 0 : c.sizeIdx + 1, 7)),
@@ -867,7 +867,7 @@ export async function startMobile(ctx: MobileContext) {
     if (!d && !failed) loadDetail(c.id);
   }
   function roleRow(j: ProfileRole, c: Company) {
-    const ap = !!mine.applied[j.id];
+    const ap = ctx.tracker.isApplied({ id: j.id });
     const hid = isHidden({ id: j.id ?? null, url: j.url });
     const e = eligOf(j);
     return h('div', { class: 'role', 'data-job': String(j.id) },

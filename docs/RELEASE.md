@@ -101,7 +101,7 @@ unless the code is wrong.
       `web/apply/systems.ts` with its sources: read them again now and then, update `checked`, and keep
       [QUICK-APPLY.md](QUICK-APPLY.md), README.md and `web/privacy.html` in step.
 - [ ] **Browser storage.** Every IndexedDB key, localStorage and sessionStorage key and cache the app writes (`grep -rn "store.put('kv'\|localStorage\|sessionStorage\|tab.set\|device.set\|keepSecret\|caches\." web/`)
-      is in the table on `web/privacy.html`, and Erase everything and the export (`web/data-ui.ts`, `web/backup.ts`) still
+      is in the table on `web/privacy.html`, and Erase everything and the export (`web/data-ui.ts`, `web/backup-io.ts`) still
       cover what the page says.
 - [ ] **What leaves the browser.** The Content-Security-Policy in `scanner/src/server.ts` still allows only this
       server and the addresses in `CONNECT` (`web/llm/providers.ts`): four AI services and Ollama on the visitor's own computer. Any new request that carries something personal is on `web/privacy.html`.

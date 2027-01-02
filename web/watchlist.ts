@@ -24,6 +24,10 @@ import type { Company, CompanyDetail, Day, DetailPosting, JobRecord, PulseCompan
 import type { IntelContext } from './intel.ts';
 import type { Compare } from './compare.ts';
 
+declare module './store.ts' {
+  interface KvSchema { watchlist: Partial<WatchlistData>; }
+}
+
 export type ChangeKind = 'new' | 'reopened' | 'policy' | 'news' | 'coverage' | 'followup';
 /** One thing that changed at an employer. */
 export interface Change {
@@ -129,6 +133,9 @@ export function createWatchlist({ companies, pulse, mine, save, details, loadDet
       loaded = true; revision++;
     },
     value: () => W,
+    // Read in another tab is read here (#535). Of two marks for one employer the later counts: reading never goes back.
+    sync: { depth: 2, pick: (a, b) => ((b as Partial<Mark>)?.at ?? '') > ((a as Partial<Mark>)?.at ?? '') ? b : a,
+      adopt(now) { W = { v: 1, marks: Object.assign(Object.create(null), now.marks), dismissed: Object.assign(Object.create(null), now.dismissed) }; revision++; rerender(); } },
   });
   const persist = () => { revision++; clearTimeout(saveTimer!); saveTimer = setTimeout(keeper.save, 300); };
 

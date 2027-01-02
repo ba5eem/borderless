@@ -7,6 +7,7 @@
 import { h } from './dom.ts';
 import { CATEGORIES } from './categories.ts';
 import { placesOf } from './filters.ts';
+import { edited } from './keeper.ts';
 import { tipsOn, setTips } from './tips.ts';
 import { BABY_SHORTCUT, setStartsInBabyMode, startsInBabyMode } from './babymode.ts';
 import { whereControl } from './where.ts';
@@ -74,9 +75,11 @@ export function createPrefs(ctx: PrefsContext) {
     };
     const places = placesOf(pf);
     const read = () => readPrefs({ citizenship: f.citizenship.value, languages: f.languages.value, level: f.level.read(), urgency: f.urgency.read(), livesIn: f.livesIn.value, regions: f.regions.value, categories: [...f.categories.querySelectorAll<HTMLInputElement>('input:checked')].map((i) => i.value), include: f.include.value, exclude: f.exclude.value, stack: f.stack.value });
+    let shown = read();
     const status = h('p', { class: 'snote', role: 'status', hidden: !note }, note);
     const save = async () => {
-      try { await ctx.update(read()); note = 'Saved in this browser. Lists and “open to you” checks use them now.'; } catch (err) { note = `Could not save: ${(err as Error | undefined)?.message ?? err}`; }
+      const now = read();
+      try { await ctx.update(edited(now, shown)); shown = now; note = 'Saved in this browser. Lists and “open to you” checks use them now.'; } catch (err) { note = `Could not save: ${(err as Error | undefined)?.message ?? err}`; }
       if (dialog.open) draw(); else { status.hidden = false; status.textContent = note; }
     };
     return h('form', { class: 'sform prefs-form', onsubmit: (e: SubmitEvent) => { e.preventDefault(); save(); } },

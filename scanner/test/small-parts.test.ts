@@ -74,7 +74,7 @@ test('the notice that nothing is kept: for as long as it is so, and your data co
   let back = 0;
   keepNotice(() => back++);
   const notice = () => d.body.querySelector('.toast.kept'), real = db.transaction;
-  const keeper = createKeeper('hiringcafeSeen', { take: () => {}, value: () => ['x'], waits: [3_600_000] });
+  const keeper = createKeeper('hiringcafeSeen', { take: () => {}, value: () => ['x'], sync: { depth: 0, adopt: () => {} }, waits: [3_600_000] });
   db.transaction = () => { throw new Error('disk trouble'); };
   await keeper.load();
   assert.match(notice()!.textContent, /could not read what this browser keeps.*Nothing is written over them/);

@@ -42,11 +42,21 @@ import { localApi } from './local.ts';
 import type Anthropic from '@anthropic-ai/sdk';
 import type { NewJobs, NewRole } from '../newjobs.ts';
 import type { KvSchema } from '../store.ts';
-import type { Day, IsoTime, JobFacts, PlacedJob, SomeProfile, StatusError } from '../types.ts';
+import type { Day, IsoTime, JobFacts, PlacedJob, Sealed, SomeProfile, StatusError } from '../types.ts';
 import type { Contribution, Drops, ResultRow, SearchMode, Verdict } from './evaluate.ts';
 import type { Catalogue, ClosedProvider, Provider, ProviderList, ProviderPatch, ProviderTool, ResearchApi, ResearchRun, RunOutcome, RunTicket, RunTickets } from './local.ts';
 import type { ProviderStep } from './progress.ts';
 import type { OverrideAsk } from './research-panels.ts';
+
+declare module '../store.ts' {
+  interface KvSchema {
+    research: Partial<Omit<ResearchSettings, 'modes'>> & { modes?: Partial<ResearchSettings['modes']> };
+    researchSeen: [key: string, at: number][];
+    researchTokens: Record<string, Sealed>;
+    hiringcafe: LegacySettings;
+    hiringcafeSeen: string[];
+  }
+}
 
 /** One posting as Claude returns it (SCHEMA). */
 export interface FoundPosting {

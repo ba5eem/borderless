@@ -11,6 +11,13 @@ import type { AI } from './ai-ui.ts';
 import type { CompanyScore, EffortRole, Factor, From, Metric, RoleScore, Score, Summary, Weights } from './effort.ts';
 import type { Company, CompanyDetail, Day, PostingAsks, PostingForm } from './types.ts';
 
+declare module './store.ts' {
+  interface KvSchema {
+    /** What counts how much in Overall opportunity (effort.ts, #501). */
+    effortWeights: Weights;
+  }
+}
+
 export interface EffortUIContext {
   ai: () => AI | null;
   today: () => Day;

@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { onlyYours, notInResume, gather, fit, fileName, roughCost } from '../../web/customize.ts';
+import { onlyYours, notInResume, gather, fit, fileName, roughCost, scanner } from '../../web/customize.ts';
 import { linksIn, resumeDocx, resumeText, textDocx } from '../../web/resume-file.ts';
 import { fitPages, resumePdf, notInPdf, pdfOf, readFont } from '../../web/resume-pdf.ts';
 import { pdfText } from '../../web/pdf-text.ts';
@@ -14,7 +14,7 @@ import { digest } from '../../web/ats-worker.ts';
 import { analyze } from '../../web/vendor/ats/analyze.ts';
 import { estimate, SONNET } from '../../web/claude.ts';
 import { setActive } from '../../web/llm/providers.ts';
-import type { AtsDigest } from '../../web/ats-worker.ts';
+import type { AtsAsk, AtsDigest } from '../../web/ats-worker.ts';
 import type { CustomResume, EarlierDraft } from '../../web/claude.ts';
 import type { ResumeParts } from '../../web/types.ts';
 import { part } from './make.ts';
@@ -261,4 +261,32 @@ test('rounds with a length: the next one hears how long the draft is, and one th
   assert.ok(told[1]!.pages! > 1); assert.equal(told[2]!.pages, undefined, 'the second fits');
   assert.deepEqual([r.score, r.size!.took], [60, 1]);
   assert.equal((await fit({ texts: [ORIGINAL], posting: POSTING, score: async () => ({ score: 95, missing: [], notes: [] }) as AtsDigest, write: async () => ({ resume: draft(), missing: [], conflicts: [], usd: 0 }) })).size, null);
+});
+
+test('the scanner: one scan that hangs is the only one that fails, and it stops when it is not used (#555)', async (t) => {
+  const was = globalThis.Worker, asked: string[] = [];
+  let started = 0, stopped = 0;
+  globalThis.Worker = class {
+    onmessage: ((e: { data: unknown }) => void) | null = null;
+    constructor() { started++; }
+    postMessage(x: AtsAsk) { asked.push(x.text!); if (x.text !== 'hangs') queueMicrotask(() => this.onmessage?.({ data: { id: x.id, out: { score: 70, missing: [], notes: [] } } })); }
+    terminate() { stopped++; }
+  } as unknown as typeof Worker;
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const scan = scanner(), ask = (text: string) => scan({ text, day: '2026-01-01' });
+    const first = ask('hangs'), second = ask('fine');
+    t.mock.timers.tick(60_000);
+    await assert.rejects(first, /too long/);
+    assert.equal((await second).score, 70);
+    assert.deepEqual([asked, started, stopped], [['hangs', 'fine'], 2, 1]);
+    t.mock.timers.tick(119_000);
+    await ask('fine');
+    t.mock.timers.tick(119_000);
+    assert.equal(stopped, 1);
+    t.mock.timers.tick(1_000);
+    assert.equal(stopped, 2);
+    await ask('fine');
+    assert.equal(started, 3);
+  } finally { globalThis.Worker = was; }
 });

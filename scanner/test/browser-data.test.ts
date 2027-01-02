@@ -4,9 +4,13 @@
 
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
 import { data, settled } from './fake-idb.ts';
 import { page, storage } from './fake-dom.ts';
 import { part, wrong } from './make.ts';
+
+// A tab's backup-io.ts works on the same copy of store.ts as the rest of that tab.
+registerHooks({ resolve: (name, from, next) => { const r = next(name, from), t = /backup-io\.ts(\?tab=\d+)$/.exec(from.parentURL ?? ''); return t && name === './store.ts' ? { ...r, url: r.url + t[1] } : r; } });
 
 globalThis.sessionStorage = storage();
 globalThis.localStorage = storage();
@@ -16,6 +20,8 @@ page({ visible: false });
 let tabs = 0;
 /** A fresh copy of a web module, as a newly opened tab would load it. */
 const tab = (file: string): Promise<any> => import(`../../web/${file}?tab=${++tabs}`);
+/** The same, with what ⇅ Your data loads. */
+const tabWithBackup = async (): Promise<any> => { const store = await tab('store.ts'); return { ...store, ...await import(`../../web/backup-io.ts?tab=${tabs}`) }; };
 const kv = () => data.get('kv') ?? new Map();
 
 beforeEach(async () => {
@@ -58,7 +64,7 @@ test('two tabs making the vault key at once agree on one, so both sealed values 
 
 // ---------- #120 ----------
 test('backups leave out research results past their retention', async () => {
-  const store = await tab('store.ts');
+  const store = await tabWithBackup();
   const past = new Date(Date.now() - 60_000).toISOString(), future = new Date(Date.now() + 86400000).toISOString();
   await store.put('kv', 'newJobsRecent', [{ url: 'a', expiresAt: past }, { url: 'b', expiresAt: future }, { id: 3 }]);
   const out = await store.exportAll();
@@ -71,7 +77,7 @@ test('backups leave out research results past their retention', async () => {
 
 // ---------- #124 ----------
 test('restoring a backup never stores the Claude key in plain text', async () => {
-  const store = await tab('store.ts');
+  const store = await tabWithBackup();
   const vault = await import(`../../web/vault.ts?tab=${tabs}`);
   const restoreKey = async (key: string, keyMode: string) => {
     if (keyMode === 'session') { sessionStorage.setItem('borderless.apiKey', key); return {}; }
@@ -209,7 +215,7 @@ test('the searching time starts again at the new day; a break under way is kept'
 
 // ---------- #158 ----------
 test('a pre-upgrade and a current backup round-trip with watchlist, layout, searches, reminders and history', async () => {
-  const store = await tab('store.ts');
+  const store = await tabWithBackup();
   const old = { format: 'borderless-backup', version: 1, kv: {
     mine: { watch: { 4: true }, notes: { 4: 'nice team' } }, layout: { order: ['a'] }, layoutViews: { mine: { order: ['b'] } }, research: { searches: ['support'] },
     tracker: { jobs: { 9: { key: '9', id: 9, appliedAt: 'unknown', outcome: 'interview' } }, opens: [], browse: { '2026-12-01': 60 } },
@@ -261,7 +267,7 @@ test('an AI run ends: it returns its state, saves lastRun, and counts what batch
 });
 
 test('a damaged backup, or one that fails while writing, leaves everything as it was', async () => {
-  const store = await tab('store.ts');
+  const store = await tabWithBackup();
   await store.put('kv', 'mine', { watch: { 1: true } });
   await store.put('labels', 'x', { scope: 'worldwide' });
   const before = JSON.stringify([...data.entries()].map(([n, m]) => [n, [...m]]));
@@ -273,7 +279,7 @@ test('a damaged backup, or one that fails while writing, leaves everything as it
 });
 
 test('replace keeps this browser’s own keys and its Claude key when the file has none', async () => {
-  const store = await tab('store.ts');
+  const store = await tabWithBackup();
   await store.put('kv', 'vaultKey', 'K');
   await store.put('kv', 'settings', { keyMode: 'device', apiKeySealed: 'SEALED' });
   await store.put('kv', 'layout', { a: 1 });
@@ -335,7 +341,7 @@ test('Reset everything names the files and drafts it deletes', async () => {
 // ---------- #363, #395 ----------
 const file = (kv: object) => ({ format: 'borderless-backup', version: 2, kv });
 test('keeping this browser’s entries still takes the Claude key from the file when there is none here (#363)', async () => {
-  const store = await tab('store.ts');
+  const store = await tabWithBackup();
   const restoreKey = async (key: string) => ({ apiKeySealed: `sealed ${key}` });
   await store.put('kv', 'settings', { keyMode: 'device', theme: 'mine' });
   await store.importAll(file({ settings: { keyMode: 'device', theme: 'file', apiKey: 'sk-file' } }), { restoreKey, prefer: 'local' });
@@ -349,7 +355,7 @@ test('keeping this browser’s entries still takes the Claude key from the file 
 });
 
 test('a backup holds the AI service, models and prices, and no key of any kind (#395)', async () => {
-  const store = await tab('store.ts');
+  const store = await tabWithBackup();
   const llm = { provider: 'openrouter', services: { openrouter: { sealed: 'SEALED', key: 'sk-or-plain', fast: 'a/b', prices: { fast: { in: 1, out: 2 } } }, openai: { sealed: 'SEALED2' } } };
   await store.put('kv', 'llm', llm);
   await store.put('kv', 'settings', { keyMode: 'device', apiKeySealed: 'SEALED3' });

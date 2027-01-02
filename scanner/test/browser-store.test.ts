@@ -5,11 +5,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { data, db as fakeDb } from './fake-idb.ts';
 import * as store from '../../web/store.ts';
+import { exportAll, importAll } from '../../web/backup-io.ts';
 import { createDocuments } from '../../web/documents.ts';
 import { createTracker } from '../../web/tracker.ts';
 import { limitOf } from '../../web/avoid.ts';
 import { mergeKv } from '../../web/backup.ts';
-import { createKeeper, keep, onTrouble, retryNow, trouble } from '../../web/keeper.ts';
+import { createKeeper, keep, merge3, onTrouble, retryNow, trouble } from '../../web/keeper.ts';
 import { page } from './fake-dom.ts';
 import { part, until, wrong } from './make.ts';
 import type { Tracker } from '../../web/tracker.ts';
@@ -35,7 +36,7 @@ test('documents: two tabs adding at once keep both, and a file never stays witho
   assert.equal(kv().has(`docfile:${y.id}`), true);
   // One left over from before is in no backup, and goes.
   await store.put('kv', 'docfile:lost', { type: 't', data: 'd' });
-  const keys = Object.keys((await store.exportAll()).kv);
+  const keys = Object.keys((await exportAll()).kv);
   assert.ok(!keys.includes('docfile:lost') && keys.includes(`docfile:${y.id}`));
   await store.pruneFiles();
   assert.deepEqual([...kv().keys()].filter((k) => k.startsWith('docfile:')), [`docfile:${y.id}`]);
@@ -85,13 +86,13 @@ test('a failed read is no empty history: nothing goes over it, and it is there o
   assert.ok(now.jobs[7].savedAt && now.rev > 9);
   assert.equal(Object.keys(t.data.jobs).length, 41);
   assert.equal(trouble(), null);
-  // Another tab wrote, and this one could not read it: read first, then write, and nothing counts twice.
+  // Another tab wrote, and this one could not read it: what it writes next goes on top of that all the same, and nothing counts twice.
   await store.put('kv', 'tracker', { ...now, jobs: { ...now.jobs, other: { key: 'other', title: 'From the other tab', savedAt: 'x', prepMs: 1 } }, rev: now.rev + 5, by: 'other' });
   const again = breakStore('readonly', 1);
   await t.reread();
   t.setSaved({ id: 8 }, true);
   await t.flush();
-  assert.equal(kv().get('tracker').jobs[8], undefined);
+  assert.ok(kv().get('tracker').jobs[8].savedAt && kv().get('tracker').jobs.other);
   again();
   await retryNow(); await t.flush();
   const last = kv().get('tracker');
@@ -113,6 +114,66 @@ test('a failed write is told, kept and tried again until it worked (#459)', asyn
   await until(() => kv().get('tracker').jobs[99]?.appliedAt); // by itself
   await until(() => trouble() === null);
   assert.deepEqual([seen[0], seen.at(-1)], ['write', null]);
+});
+
+// ---------- #535 ----------
+test('two sides changed one value: both changes stay, and what was removed stays removed (#535)', () => {
+  const base = { watch: { a: true, b: true }, notes: { a: 'old', b: 'bee' }, stack: ['js', 'css'] };
+  const mine = { watch: { a: true, constructor: true }, notes: { a: 'mine' }, stack: ['js', 'css', 'sql'] }; // b un-starred and its note removed
+  const stored = { watch: { a: true, b: true, c: true }, notes: { a: 'old', b: 'bee', c: 'sea' }, stack: ['css', 'go'] };
+  assert.deepEqual(structuredClone(merge3(base, mine, stored, 2)), { watch: { a: true, constructor: true, c: true }, notes: { a: 'mine', c: 'sea' }, stack: ['css', 'sql', 'go'] });
+  // The same with the sides changed over, but for the order of the list.
+  assert.deepEqual(structuredClone(merge3(base, stored, mine, 2)).watch, { a: true, c: true, constructor: true });
+  assert.equal(merge3(base, mine, base, 2), mine);
+  assert.equal(merge3(base, base, stored, 2), stored);
+  // Nothing was known of it before: both sides count.
+  assert.deepEqual(structuredClone(merge3(undefined, { x: { a: 1 } }, { x: { b: 2 } }, 2)), { x: { a: 1, b: 2 } });
+  // One changed it and the other removed it: what was written is not lost.
+  assert.equal(merge3<{ n?: string }>({ n: 'old' }, {}, { n: 'new' }, 1).n, 'new');
+  assert.equal(merge3({ n: 'old' }, { n: 'new' }, {}, 1).n, 'new');
+  // Deeper than asked for it is one thing, never half of each.
+  assert.deepEqual(merge3({ mark: { day: 1, s: 1 } }, { mark: { day: 2, s: 1 } }, { mark: { day: 1, s: 9 } }, 1).mark, { day: 2, s: 1 });
+  // A list put in another order keeps that order.
+  assert.deepEqual(merge3(['a', 'b', 'c'], ['c', 'a', 'b'], ['a', 'b', 'd'], 1), ['a', 'b', 'd']);
+});
+
+test('two tabs with one watchlist: each keeps what the other did, at once and after a while (#535)', async () => {
+  type M = { watch: Record<string, boolean>; notes: Record<string, string> };
+  const tab = () => {
+    const t = { m: { watch: {}, notes: {} } as M, told: 0, k: null as unknown as ReturnType<typeof createKeeper> };
+    t.k = createKeeper('mine', { take: (x) => { t.m = { watch: { ...x?.watch }, notes: { ...x?.notes } }; }, value: () => t.m as any, waits: [5], sync: { depth: 2, adopt: (x) => { t.told++; t.m = { watch: { ...x.watch }, notes: { ...x.notes } }; } } });
+    return t;
+  };
+  await store.put('kv', 'mine', { watch: { acme: true, globex: true }, notes: { acme: 'call Ann' } });
+  const a = tab(), b = tab();
+  await Promise.all([a.k.load(), b.k.load()]);
+  // At the same moment, neither having heard of the other.
+  a.m.watch.initech = true; delete a.m.watch.acme;
+  b.m.watch.umbrella = true; b.m.notes.globex = 'next week'; delete b.m.notes.acme;
+  await Promise.all([a.k.save(), b.k.save()]);
+  const both = { watch: { globex: true, initech: true, umbrella: true }, notes: { globex: 'next week' } };
+  assert.deepEqual(kv().get('mine'), both);
+  await until(() => a.told && b.told);
+  assert.deepEqual(structuredClone([a.m, b.m]), [both, both]);
+  // Not saved here yet when the other tab's change arrives: it stays.
+  b.m.notes.hooli = 'typing';
+  delete a.m.watch.globex; await a.k.save();
+  await until(() => !b.m.watch.globex);
+  assert.equal(b.m.notes.hooli, 'typing');
+  await b.k.save();
+  assert.deepEqual(kv().get('mine'), { watch: { initech: true, umbrella: true }, notes: { globex: 'next week', hooli: 'typing' } });
+  // Both change while one of them cannot write: its change is not lost, and takes nothing back.
+  const mend = breakStore('readwrite', 1);
+  a.m.notes.initech = 'kept'; const waits = a.k.save();
+  await waits; mend();
+  delete b.m.notes.hooli; await b.k.save();
+  await until(() => !a.k.dirty);
+  assert.deepEqual(kv().get('mine').notes, { globex: 'next week', initech: 'kept' });
+  // Nothing changed: nobody is told.
+  await until(() => a.m.notes.hooli === undefined && b.m.notes.initech);
+  const told = [a.told, b.told];
+  await a.k.save(); await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual([a.told, b.told], told);
 });
 
 test('what has no keeper of its own is told and tried again too, in order, and each change counts once (#459)', async () => {
@@ -140,7 +201,7 @@ test('no store at all: the page goes on, and is told only when something would b
   try {
     globalThis.indexedDB = wrong(undefined);
     let took = 0;
-    const k = createKeeper('mine', { take: () => { took++; }, value: () => ({}) });
+    const k = createKeeper('mine', { take: () => { took++; }, value: () => ({}), sync: { depth: 2, adopt() {} } });
     await k.load();
     assert.deepEqual([took, k.ready, trouble()], [1, true, null]);
     await k.save();
@@ -174,4 +235,24 @@ test('a backup with an employer called "constructor" is merged without a made-up
   assert.deepEqual(conflicts, {});
   assert.deepEqual(out.tracker.usage.cos[key], { n: 2, at: 'x' });
   assert.ok(out.mine.watch[key] && out.tracker.away[key] && out.watchlist.marks[key]);
+});
+
+test('two trackers: a save that was still waiting does not go over an application marked in the other tab (#535)', async () => {
+  const [a, b] = [createTracker(), createTracker()];
+  await Promise.all([a.load(), b.load()]);
+  const job = (id: number, title: string) => ({ id, title, company: 'acme', companyName: 'Acme', url: null, location: '' });
+  a.setApplied(job(7001, 'First'), true);
+  await until(() => b.isApplied({ id: 7001 }));
+  // Both at the same moment, and a note on the role the other one has just un-marked.
+  a.setApplied(job(7002, 'Second'), true); a.setApplied(job(7001, 'First'), false);
+  b.setApplied(job(7003, 'Third'), true); b.setNote('7001', 'Ann knows them');
+  await until(() => a.isApplied({ id: 7003 }) && b.isApplied({ id: 7002 }) && !b.isApplied({ id: 7001 }));
+  const { jobs } = kv().get('tracker');
+  assert.deepEqual([7001, 7002, 7003].map((id) => !!jobs[id].appliedAt), [false, true, true]);
+  assert.equal(jobs[7001].note, 'Ann knows them');
+  // Removed stays removed, whatever the other tab saves next.
+  a.setNote('7002', 'x');
+  await until(() => kv().get('tracker').jobs[7002].note === 'x');
+  assert.equal(a.isApplied({ id: 7001 }), false);
+  assert.equal(!!kv().get('tracker').jobs[7001].appliedAt, false);
 });

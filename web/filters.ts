@@ -62,9 +62,17 @@ export function placesOf(profile: P): string[] {
 /** The places an "except" rules you out by: where you are based, or your citizenship when that is all you gave. */
 const excludedBy = (profile: P) => (norm(profile?.livesIn).trim() ? basedIn(profile) : placesOf(profile));
 /** Whether the profile says anything about where you are. */
-export const located = (profile: P) => placesOf(profile).length > 0;
+export const located = (profile: P) => judgeOf(profile).located;
 const words = (list: string[]) => list.map((w) => w.trim().toLowerCase()).filter(Boolean);
-const has = (text: string, w: string) => new RegExp(`(^|[^a-z0-9])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^a-z0-9])`).test(text);
+const patterns = new Map<string, RegExp>(); // made once: the same few words are looked for in every title and place (#537)
+const has = (text: string, w: string) => {
+  let re = patterns.get(w);
+  if (!re) {
+    if (patterns.size > 5000) patterns.clear(); // places from location lines come by here too
+    patterns.set(w, re = new RegExp(`(^|[^a-z0-9])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^a-z0-9])`));
+  }
+  return re.test(text);
+};
 
 /** Step 1: title and location wording. True if the posting is worth a Claude check. */
 export function passesCodeFilter(p: PlacedJob & { title: string }, profile: SomeProfile): boolean {
@@ -139,13 +147,21 @@ function placeJudge(profile: P) {
   };
 }
 
+/** The judge of a profile, made once (#537). A changed profile is a new object, never the old one with other fields. */
+const judges = new WeakMap<SomeProfile, { of: ReturnType<typeof placeJudge>; located: boolean }>();
+function judgeOf(profile: P) {
+  let j = profile ? judges.get(profile) : undefined;
+  if (!j) { j = { of: placeJudge(profile), located: placesOf(profile).length > 0 }; if (profile) judges.set(profile, j); }
+  return j;
+}
+
 /** Where one role can be done from, from its label and the limit read from its text. Not for office roles. */
 function judge(l: WorldwideLabel, job: PlacedJob | null | undefined, profile: P): Judged | 'unstated' {
   const owner = l.source === 'owner' && l.src !== 'text', limit = job?.limit;
   const places = !OTHER_SCOPES.has(l.scope), listed = places ? (l.regions ?? []).map((r) => r.trim()).filter(Boolean) : [];
   const limited = limit?.where && !owner ? limit.where.split(/,\s*/).filter(Boolean) : [];
   if (!listed.length && !limited.length) return l.scope === 'worldwide' ? 'open' : places ? 'unknown' : 'unstated';
-  const of = placeJudge(profile);
+  const { of } = judgeOf(profile);
   // When the location line itself sets the limit, the two are one list, read twice.
   if (!limited.length || (listed.length && l.src === 'text' && remoteLimit({ location: job?.location }))) return of(listed);
   if (!listed.length) return of(limited);

@@ -12,6 +12,10 @@ import * as store from './store.ts';
 import { keep } from './keeper.ts';
 import type { Day } from './types.ts';
 
+declare module './store.ts' {
+  interface KvSchema { habits: HabitData; }
+}
+
 export const BREAK_CATS = {
   body: 'Body and posture',
   people: 'People you care about',

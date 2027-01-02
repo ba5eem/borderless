@@ -51,6 +51,30 @@ test('opening the page starts no paid run until you press Run or have turned tha
   await b.settle();
 });
 
+test('a slow answer does not go over a newer one: roles loaded twice, and two preferences in a row (#536)', async () => {
+  const a = await startAI({ keyMode: 'device' });
+  const real = globalThis.fetch, waiting: ((title: string) => void)[] = [];
+  const role = (title: string) => ({ id: 1, title, location: 'Remote', workplace: 'remote', firstSeen: '2026-12-10', hash: title, board: 0 });
+  globalThis.fetch = ((u: any) => {
+    const url = String(u?.url ?? u), json = (x: unknown) => new Response(JSON.stringify(x), { headers: { 'content-type': 'application/json' } });
+    if (url !== '/api/open') return Promise.resolve(json(url === '/api/labels' ? { fields: [], rows: [] } : { pages: [] }));
+    return new Promise((ok) => waiting.push((t) => ok(json({ fields: Object.keys(role(t)), rows: [Object.values(role(t))], boards: [['acme']] }))));
+  }) as typeof fetch;
+  try {
+    const old = a.ai.refresh(), now = a.ai.refresh();
+    waiting[1]('New Engineer'); await now;
+    waiting[0]('Old Engineer'); await old;
+    assert.equal(a.ai.data.open![0].title, 'New Engineer');
+    assert.equal(a.ai.data.status, 'nokey');
+    // A preference changed while the roles load: both are in the plan, whichever ends last.
+    const third = a.ai.refresh(), off = a.ai.updateProfile({ exclude: ['engineer'] }), on = a.ai.updateProfile({ exclude: [] });
+    waiting[2]('Third Engineer');
+    await Promise.all([third, off, on]);
+    assert.deepEqual([a.ai.data.candidates.map((p) => p.title), a.ai.data.status, a.ai.profile.exclude], [['Third Engineer'], 'nokey', []]);
+    assert.match(a.bar.textContent, /1 roles match/);
+  } finally { globalThis.fetch = real; }
+});
+
 test('a key that cannot be encrypted is kept for the tab, never on the device (#355)', async () => {
   const real = globalThis.crypto;
   Object.defineProperty(globalThis, 'crypto', { configurable: true, writable: true, value: { getRandomValues: real.getRandomValues.bind(real) } });

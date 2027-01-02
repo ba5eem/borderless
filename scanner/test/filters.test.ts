@@ -196,3 +196,14 @@ test('the Where button names a country once (#385)', async () => {
   assert.equal(homeName({ livesIn: 'Bali, Indonesia' }), 'Bali, Indonesia');
   assert.equal(homeName({}), null);
 });
+
+test('your places are worked out once for a profile, not for every role; another profile is judged by its own (#537)', () => {
+  let asked = 0;
+  const p = { ...DEFAULT_PROFILE, get citizenship() { asked++; return 'France'; } };
+  const jobs = Array.from({ length: 200 }, (_, i) => ({ location: i % 2 ? 'Remote - France' : 'Remote - Japan', workplace: 'remote' as const }));
+  const first = jobs.slice(0, 2).map((j) => reachKind(j, p)), once = asked;
+  assert.deepEqual(first, ['elsewhere', 'home']);
+  for (const j of jobs) { reachKind(j, p); eligibility(textLabel(j), p, j); }
+  assert.equal(asked, once);
+  assert.equal(reachKind(jobs[0], { ...DEFAULT_PROFILE, citizenship: 'Japan' }), 'home');
+});

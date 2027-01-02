@@ -69,8 +69,9 @@ const TIER: Record<'all' | 'scored' | 'ok' | 'good', MatchState[] | null> = { al
 export function createMatches(ctx: MatchesContext) {
   const M: { age: string; tier: Tier | null; state: MatchState | null; showInel: boolean; hideApplied: boolean; showHidden: boolean; newOnly: boolean; lim: number; why: Set<number>; preview: RunPlan | null } = { age: 'all', tier: null, state: null, showInel: false, hideApplied: true, showHidden: false, newOnly: false, lim: 60, why: new Set(), preview: null };
   let stale: { key: string | null; open?: OpenRoles | null; map: Map<number, StaleFit> } = { key: null, map: new Map() };
-  let live = false;
-  onBriefs(() => { if (live) ctx.onChange(); });
+  // Links and facts that came in matter only while this view is on the page, not once you went elsewhere (#552).
+  let head: HTMLElement | null = null;
+  onBriefs(() => { if (head?.isConnected) ctx.onChange(); });
 
   function staleMap(A: MatchesState) {
     const key = `${A.fits.size}|${A.profHash}|${A.open?.length}`;
@@ -91,7 +92,7 @@ export function createMatches(ctx: MatchesContext) {
       const state = matchState({ label, fit, stale: old, profile: A.profile, p });
       counts[state] = (counts[state] ?? 0) + 1;
       if (M.state ? state !== M.state : (state === 'ineligible' ? !M.showInel : TIER[tier] && !TIER[tier]!.includes(state))) continue;
-      if (M.hideApplied && (mine.applied[p.id] || ctx.tracker.isApplied({ id: p.id }))) continue;
+      if (M.hideApplied && ctx.tracker.isApplied({ id: p.id })) continue;
       if (!M.showHidden && (mine.hidden[p.id] || ctx.tracker.isHidden({ id: p.id, companies: p.companies }))) { seen.hidden++; continue; }
       if (M.newOnly && A.lastVisit && p.firstSeen < A.lastVisit) continue;
       if (!ageShows(p, M.age)) continue;
@@ -195,7 +196,6 @@ export function createMatches(ctx: MatchesContext) {
 
   function view() {
     const A = ctx.state();
-    live = true;
     if (!A.open) return [h('p', { class: 'empty' }, 'Loading roles…')];
     const counts: Partial<Record<MatchState, number>> = {}, seen = { hidden: 0 };
     const where = whereTally(A.profile);
@@ -227,7 +227,7 @@ export function createMatches(ctx: MatchesContext) {
     }
 
     return [
-      h('div', { class: 'mhead' },
+      head = h('div', { class: 'mhead' },
         h('div', null, h('strong', null, `${num(rows.length)} roles`), h('span', { class: 'mut' }, ` · ${num(A.open.length)} open → ${num(A.candidates.length)} pass your title filters → ${num(checked)} location-checked → ${ctx.summary()}`)),
         h('div', { class: 'mctl' }, seg([['all', 'Everything', 'Every role that passes your title filters, scored or not'], ['scored', 'Scored', 'Only roles with a current score'], ['ok', '60+'], ['good', '80+']]),
           tog('showInel', 'Not open to you'), tog('newOnly', 'New since last visit'), tog('hideApplied', 'Hide applied'), tog('showHidden', 'Show hidden'), ageSelect(M.age, (v) => { M.age = v; M.lim = 60; M.preview = null; ctx.onChange(); }))),
@@ -242,5 +242,5 @@ export function createMatches(ctx: MatchesContext) {
       pageItems.length ? [h('h3', { class: 'h', style: { margin: '18px 14px 4px' } }, `From careers pages · ${pageItems.length}`), pageItems] : null,
     ];
   }
-  return { view, leave: () => { live = false; } };
+  return { view };
 }

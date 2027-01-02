@@ -2128,7 +2128,7 @@ journey('another AI service, and asking questions about the page (#303, #304)', 
   const kept = await page.evaluate(async () => JSON.stringify(await (await import('/store.js')).get('kv', 'llm')));
   assert.ok(!kept.includes('sk-openai-test-9876'), 'the key is sealed');
   // @ts-expect-error the page's own module, by its address there
-  const saved = await page.evaluate(async () => JSON.stringify(await (await import('/store.js')).exportAll())), sealed = JSON.parse(kept).services.openai.sealed;
+  const saved = await page.evaluate(async () => JSON.stringify(await (await import('/backup-io.js')).exportAll())), sealed = JSON.parse(kept).services.openai.sealed;
   assert.ok(saved.includes('gpt-6.2-sol'), 'the service and its models are in a backup (#395)');
   assert.ok(sealed && !saved.includes(JSON.stringify(sealed)) && !saved.includes('sk-openai-test-9876') && !saved.includes('"sealed"'), 'its key is not, sealed or readable');
   await s.getByRole('button', { name: 'Close' }).click();
@@ -2870,6 +2870,176 @@ journey('the offer of a start page: a part of the page, put away with Escape fro
   await page.keyboard.press('Escape');
   await offer.waitFor({ state: 'detached' });
   await until(() => page.evaluate(() => document.activeElement?.textContent?.startsWith('Opportunities')), 'the focus back on what was pressed');
+  clean(problems);
+});
+
+journey('facts that come in after you left Matches do not draw the page again (#552)', async () => {
+  const { page, problems } = await app({ kv: RETURNING });
+  let asked = 0, told = 0, answer = () => {};
+  const held = new Promise<void>((done) => { answer = done; });
+  await page.route('**/api/postings/brief**', async (route) => { asked++; const r = await route.fetch(); await held; await route.fulfill({ response: r }); told++; });
+  await page.locator('button.area', { hasText: 'Opportunities' }).click();
+  await page.locator('[data-view="matches"]').click();
+  await page.locator('section.main .match').first().waitFor();
+  await until(async () => asked > 0, 'the facts of the roles shown are asked for');
+  await page.locator('button.area', { hasText: 'Discover' }).click();
+  await page.locator('button.rn').first().click();
+  await page.evaluate(() => {
+    const w = window as unknown as { drawn: number };
+    w.drawn = 0;
+    new MutationObserver((x) => { w.drawn += x.length; }).observe(document.querySelector('section.main')!, { childList: true, subtree: true });
+  });
+  answer();
+  await until(async () => told === asked, 'the facts are here');
+  await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(() => (window as unknown as { drawn: number }).drawn), 0);
+  clean(problems);
+});
+
+journey('two open tabs: a company watched in each, the second not reloaded, and both stay watched (#535)', async () => {
+  const { page: a, context, problems } = await app({ kv: RETURNING });
+  const b = await context.newPage();
+  await b.goto(a.url());
+  for (const p of [a, b]) await watchBtn(p).waitFor();
+  await pick(a, 'Northwind Remote');
+  await watchBtn(a).click();
+  await stored(a, 'northwind');
+  await pick(b, 'Globex Anywhere');
+  await watchBtn(b).click();
+  await stored(b, 'globex');
+  const { watch } = await kvOf(a, 'mine');
+  assert.ok(watch.northwind && watch.globex, Object.keys(watch).join(', '));
+  clean(problems);
+});
+
+journey('two open tabs: stars, notes and layout of both are kept, what is removed stays removed, and a restore wins (#535)', async () => {
+  const { page: a, context, problems } = await app({ kv: { ...RETURNING, mine: { watch: { firworks: true }, notes: { firworks: 'Ask about the team' } } } });
+  const b = await context.newPage();
+  await b.goto(a.url());
+  const note = (p: Page) => aside(p).locator('#note');
+  const openNote = async (p: Page) => { const s = aside(p).locator('[data-sec="note"] > .fold:not([open]) > summary'); if (await s.count()) await s.click(); };
+  const watching = (p: Page, on: boolean, why: string) => until(async () => (await watchBtn(p).innerText()) === (on ? '★ Watching' : '★ Watch'), why);
+  for (const p of [a, b]) { await pick(p, 'Northwind Remote'); await openNote(p); }
+  // Both at the same moment: neither has heard of the other yet.
+  await Promise.all([watchBtn(a).click(), note(b).fill('Ann knows them')]);
+  await watching(b, true, 'the star of the first tab shows in the second');
+  await until(async () => (await note(a).inputValue()) === 'Ann knows them', 'the note of the second tab shows in the first');
+  // Taken off in one tab, and then something else saved in the other: it does not come back.
+  await watchBtn(b).click();
+  await watching(a, false, 'un-starred in both');
+  await pick(a, 'Globex Anywhere');
+  await watchBtn(a).click();
+  const mine = await until(async () => { const m = await kvOf(b, 'mine'); return m.watch?.globex && m; }, 'saved');
+  assert.deepEqual([mine.watch, mine.notes], [{ firworks: true, globex: true }, { firworks: 'Ask about the team', northwind: 'Ann knows them' }]);
+  // The layout.
+  await more(a).click(); await a.getByRole('button', { name: '▦ Layout' }).click();
+  await a.locator('[data-sec="signals"]').getByRole('button', { name: 'Close Signals' }).click();
+  await until(async () => await b.locator('[data-sec="signals"]').count() === 0, 'closed in the other tab too');
+  await a.getByRole('button', { name: 'Done', exact: true }).click();
+
+  // A backup of now. What the other tab still holds does not go over it once it is restored.
+  const d = await yourData(a);
+  const [download] = await Promise.all([a.waitForEvent('download'), d.getByRole('button', { name: 'Export everything' }).click()]);
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'bl-backup-')), download.suggestedFilename());
+  await download.saveAs(file);
+  await pick(b, 'Northwind Remote');
+  await watchBtn(b).click();
+  await stored(b, 'northwind');
+  await a.locator('#d-file').setInputFiles(file);
+  const preview = d.getByRole('region', { name: 'Backup preview' });
+  await preview.getByRole('radio', { name: /^Replace/ }).click();
+  await note(b).fill('typed as the restore runs');
+  await preview.getByRole('button', { name: 'Restore' }).click();
+  await Promise.all([a.waitForEvent('load'), b.waitForEvent('load'), a.getByRole('alertdialog').getByRole('button', { name: 'Replace it' }).click()]);
+  for (const p of [a, b]) { await pick(p, 'Northwind Remote'); await watching(p, false, 'as in the backup'); }
+  assert.deepEqual((await kvOf(a, 'mine')).watch, { firworks: true, globex: true });
+  fs.rmSync(path.dirname(file), { recursive: true, force: true });
+  clean(problems);
+});
+
+journey('applied marks and skills an older version kept beside your stars are moved once, and do not come back once removed (#553)', async () => {
+  const { page, problems } = await app({ kv: RETURNING });
+  await pick(page, 'Globex Anywhere');
+  const row = aside(page).locator('.job').first(), id = (await row.getAttribute('data-job'))!;
+  await row.waitFor();
+  await page.evaluate(async (k) => {
+    // @ts-expect-error the page's own module, by its address there
+    const s = await import('/store.js');
+    await s.del('kv', 'tracker'); await s.del('kv', 'profile');
+    await s.put('kv', 'mine', { watch: { globex: true }, notes: {}, hidden: {}, applied: { [k]: true }, stack: ['cobol'] });
+  }, id);
+  await page.reload();
+  await pick(page, 'Globex Anywhere');
+  await row.getByRole('button', { name: 'Applied ✓' }).waitFor();
+  const mine = await until(async () => { const m = await kvOf(page, 'mine'); return !('applied' in m) && !('stack' in m) && m; }, 'moved');
+  assert.deepEqual(mine, { watch: { globex: true }, notes: {}, hidden: {} });
+  assert.equal((await kvOf(page, 'tracker')).jobs[id].appliedAt, 'unknown');
+  assert.deepEqual((await kvOf(page, 'profile')).stack, ['cobol']);
+  await page.evaluate(async (k) => {
+    // @ts-expect-error the page's own module, by its address there
+    const s = await import('/store.js');
+    await s.update('kv', 'tracker', (t: { jobs: Record<string, unknown> }) => { delete t.jobs[k]; return t; });
+    await s.update('kv', 'profile', (x: object) => ({ ...x, stack: [] }));
+  }, id);
+  await page.reload();
+  await pick(page, 'Globex Anywhere');
+  await row.getByRole('button', { name: 'Mark applied' }).waitFor();
+  assert.deepEqual((await kvOf(page, 'profile')).stack, []);
+  clean(problems);
+});
+
+journey('two open tabs: the theme, the charts and your skills are one choice; the filters in use are each tab’s own (#553)', async () => {
+  const { page: a, context, problems } = await app({ kv: RETURNING });
+  const b = await context.newPage();
+  await b.goto(a.url());
+  for (const p of [a, b]) await p.locator('button.rn').first().waitFor();
+  const theme = (p: Page) => p.evaluate(() => document.documentElement.getAttribute('data-theme'));
+  await more(a).click(); await a.getByRole('button', { name: '◐ Theme' }).click();
+  await a.getByRole('button', { name: /^Paper|Paper/ }).first().click();
+  await until(async () => (await theme(b)) === 'paper', 'the theme');
+  await a.getByRole('dialog', { name: 'Theme' }).getByRole('button', { name: 'Close' }).click();
+  const charts = (p: Page) => p.locator('.charts-btn').getAttribute('aria-expanded');
+  const was = await charts(b);
+  await a.locator('.charts-btn').click();
+  await until(async () => (await charts(b)) !== was, 'the charts');
+  await a.locator('header .search').fill('globex');
+  await a.getByText('Showing 1 of 11 companies').waitFor();
+  assert.equal(await b.locator('header .search').inputValue(), '');
+  // Preferences of both tabs, each changing something else.
+  const d = await preferences(a), other = await preferences(b); // both open before either is saved
+  await d.locator('#pr-stack').fill('sql');
+  await d.getByRole('button', { name: 'Save preferences' }).click();
+  await d.getByText('Saved in this browser.').waitFor();
+  await other.locator('#pr-lang').fill('spanish');
+  await other.getByRole('button', { name: 'Save preferences' }).click();
+  await until(async () => (await other.locator('#pr-stack').inputValue()) === 'sql', 'the other tab has it');
+  const p = await kvOf(a, 'profile');
+  assert.deepEqual([p.stack, p.languages], [['sql'], ['spanish']]);
+  clean(problems);
+});
+
+journey('newer hiring data arrives while a company is still loading: its older answer is not shown (#536)', async () => {
+  const { page, context, problems } = await app({ kv: RETURNING });
+  await pick(page, 'Northwind Remote');
+  await aside(page).locator('.job').first().waitFor();
+  // The page opens from its copy; the server has something newer, and the first answer about the company is slow and old.
+  let asked = 0, release = () => {}, sent = () => {};
+  const late = new Promise<void>((ok) => { sent = ok; });
+  const held = new Promise<void>((ok) => { release = ok; }), first = { asked: () => {} }, wasAsked = new Promise<void>((ok) => { first.asked = ok; });
+  await context.route('**/api/companies/northwind', async (r) => {
+    const n = ++asked, answer = await r.fetch(), d = await answer.json();
+    d.open[0].title = n === 1 ? 'Old answer' : 'New answer';
+    if (n === 1) { first.asked(); await held; }
+    await r.fulfill({ response: answer, json: d });
+    if (n === 1) sent();
+  });
+  await context.route('**/api/pulse', async (r) => { const answer = await r.fetch(); await wasAsked; await r.fulfill({ response: answer, body: JSON.stringify(await answer.json(), null, 1) }); });
+  await page.reload();
+  await aside(page).getByText('New answer').first().waitFor();
+  release(); await late;
+  await page.waitForTimeout(200);
+  assert.equal(await aside(page).getByText('Old answer').count(), 0);
+  assert.ok(await aside(page).getByText('New answer').count() > 0);
   clean(problems);
 });
 

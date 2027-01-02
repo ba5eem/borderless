@@ -54,3 +54,11 @@ export async function fetchPulse(): Promise<PulseText> {
 
 /** This tab has shown the app: theme.js then holds back the grey outline for a moment on the way back to it. */
 export function markDrawn() { try { sessionStorage.setItem(SEEN, '1'); } catch { /* blocked: the outline shows at once */ } }
+
+/** Takes the oldest entries out of a cache until it holds `max`, except those that `stays` names (#555). */
+export function trimOldest<K, V>(map: Map<K, V>, max: number, stays: (key: K, value: V) => boolean) {
+  for (const [k, v] of map) {
+    if (map.size <= max) return;
+    if (!stays(k, v)) map.delete(k);
+  }
+}

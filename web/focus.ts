@@ -21,14 +21,17 @@
 import { createHabits, ownDue, planBreak, planOf } from './breaks.ts';
 import { countsOf, MAX_GOAL } from './goals.ts';
 import { h } from './dom.ts';
-import * as store from './store.ts';
-import { keep } from './keeper.ts';
+import { createKeeper, edited as changedIn, merge3 } from './keeper.ts';
 import { localDay } from './tracker.ts';
 import type { BreaksUI } from './breaks-ui.ts';
 import type { Goals } from './goals.ts';
 import type { Day } from './types.ts';
 import type { Kid } from './dom.ts';
 import type { Tracker } from './tracker.ts';
+
+declare module './store.ts' {
+  interface KvSchema { focus: Partial<FocusData>; }
+}
 
 /** A day and the active seconds counted on it by then. */
 export interface FocusMark { day: Day; s: number }
@@ -153,7 +156,9 @@ export function createFocus({ tracker, motive = null, busy = () => false, editin
   button.addEventListener('click', () => { host = null; render(); dialog.showModal(); });
   /** The habits part of the dialog: kept when Save draws the rest again, so what is half typed there stays. */
   let host: HTMLElement | null = null;
-  const save = () => keep('focus', () => store.put('kv', 'focus', F), { whole: true });
+  // A goal set or a break taken in another tab stays (#535). Each part is one thing: a day and its seconds belong together.
+  const keeper = createKeeper('focus', { take: (saved) => { F = upgradeFocus(merge3(DEFAULTS, F, saved, 1)); }, value: () => F, sync: { depth: 1, adopt: (now) => { F = upgradeFocus(now); tick(); } } });
+  const save = () => keeper.save();
 
   const browse = () => tracker.data.browse;
   const activeToday = () => browse()[localDay()] ?? 0;
@@ -205,8 +210,7 @@ export function createFocus({ tracker, motive = null, busy = () => false, editin
     try {
       const ui = await loadUI();
       // Another tab may have had this break already, or be in it.
-      const saved = await store.get('kv', 'focus').catch(() => null);
-      if (saved) F = upgradeFocus(saved);
+      await keeper.reread();
       await habits.load();
       const now = prompt(F, { ...signs(), sessionS: sessionS() }), resting = !!F.breakUntil && Date.now() < F.breakUntil;
       if (!asked && (busy() || !document.hasFocus() || !(now === 'work' || now === 'rest'))) return;
@@ -289,10 +293,12 @@ export function createFocus({ tracker, motive = null, busy = () => false, editin
     const len = num('f-len', F.session?.minutes ?? 45, 10, 240);
     const week = num('f-week', F.weekGoal ?? 0, 0, MAX_GOAL.week), month = num('f-month', F.monthGoal ?? 0, 0, MAX_GOAL.month);
     const clamp = (el: HTMLInputElement, lo: number, hi: number, dflt: number) => { const n = Math.round(Number(el.value)); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : dflt; };
+    const form = () => ({ quiet: quiet.checked, breaks: breaks.checked, goalOn: goalOn.checked, motivation: motiv.checked,
+      apps: clamp(perApps, 0, 50, 5), edit: clamp(perEdit, 0, 120, 20),
+      work: clamp(work, 5, 120, 25), rest: clamp(rest, 1, 60, 5), goal: clamp(goal, 1, 100, 5), weekGoal: clamp(week, 0, MAX_GOAL.week, 0), monthGoal: clamp(month, 0, MAX_GOAL.month, 0) });
+    const shown = form();
     const apply = () => {
-      F.quiet = quiet.checked; F.breaks = breaks.checked; F.goalOn = goalOn.checked; F.motivation = motiv.checked;
-      F.apps = clamp(perApps, 0, 50, 5); F.edit = clamp(perEdit, 0, 120, 20); plain = false;
-      F.work = clamp(work, 5, 120, 25); F.rest = clamp(rest, 1, 60, 5); F.goal = clamp(goal, 1, 100, 5); F.weekGoal = clamp(week, 0, MAX_GOAL.week, 0); F.monthGoal = clamp(month, 0, MAX_GOAL.month, 0);
+      Object.assign(F, changedIn(form(), shown)); plain = false;
       if (F.doneDay === localDay() && appliedToday() < F.goal) F.doneDay = null;
       save(); note = 'Saved.'; render(); tick();
     };
@@ -336,8 +342,7 @@ export function createFocus({ tracker, motive = null, busy = () => false, editin
   }
 
   async function init() {
-    const saved = await store.get('kv', 'focus').catch(() => null);
-    F = upgradeFocus(saved);
+    await keeper.load();
     await habits.load();
     tick();
     // Nobody sees it in a tab behind another one, so it rests there and looks again at once when you are back (#556).

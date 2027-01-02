@@ -6,8 +6,14 @@ import { makeClient, testKey, describeError } from '../claude.ts';
 import { canSeal } from '../browser-safe.ts';
 import { NO_HTTPS } from '../vault.ts';
 import type { ModelSize, Price, Provider, ProviderConfig, ProviderId } from './providers.ts';
-import type { LlmChoice } from '../store.ts';
-import type { Profile } from '../types.ts';
+import type { Profile, Sealed } from '../types.ts';
+
+/** The AI service chosen in Settings, and what was typed for each (ai-ui.ts). */
+export interface LlmChoice { provider: ProviderId; services: Partial<Record<ProviderId, LlmService>> }
+export interface LlmService { sealed?: Sealed; fast?: string; strong?: string; prices?: ProviderConfig['prices'] }
+declare module '../store.ts' {
+  interface KvSchema { llm: LlmChoice; }
+}
 
 /** What saveService changes: the service, and for one other than Claude its key, models and prices. */
 export interface ServicePatch { provider: ProviderId; key?: string; session?: boolean; fast?: string; strong?: string; prices?: ProviderConfig['prices'] }

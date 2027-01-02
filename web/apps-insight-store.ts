@@ -13,6 +13,15 @@ import { newId } from './browser-safe.ts';
 import type { Idea } from './career.ts';
 import type { Day, IsoTime } from './types.ts';
 
+declare module './store.ts' {
+  interface KvSchema {
+    /** The words of the postings you applied to, and the changes you are trying (#416). */
+    snapshots: Record<string, Snapshot>;
+    experiments: Record<string, Experiment>;
+    insightIdeas: SavedIdeas | null;
+  }
+}
+
 export interface Snapshot { at: IsoTime; text: string; from: 'borderless' | 'you' }
 /** A change to how you apply, from a day on; `kind` keeps it to one kind of job (bullets.ts kindOf). */
 export interface Experiment { id: string; name: string; change: string; start: Day; end?: Day; kind?: string; at: IsoTime }

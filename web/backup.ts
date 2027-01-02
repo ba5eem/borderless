@@ -1,19 +1,19 @@
 // Backups of what Borderless keeps in this browser (#158): what is in one, whether a file is a
-// backup this version can read, and how a restore meets what is here already. Pure: store.ts
-// writes, data-ui.ts shows. Nothing here reads or writes storage.
+// backup this version can read, and how a restore meets what is here already. Pure: backup-io.ts
+// reads and writes, data-ui.ts shows. Nothing here reads or writes storage.
 //
 // Version 1 backups predate dated application events and the Applications workspace; they
 // restore as they are and the tracker maps them on the next load (tracker.ts mapEvents).
 // Version 2 adds nothing a version 1 reader would trip on.
 
 import { mergeChats } from './chat/talks.ts';
-import type { LlmChoice, LlmService } from './store.ts';
+import { STORES } from './store.ts';
+import type { StoreName } from './store.ts';
+import type { LlmChoice, LlmService } from './llm/settings.ts';
 import type { TrackerData, Usage } from './types.ts';
 
 export const FORMAT = 'borderless-backup';
 export const VERSION = 2;
-export type StoreName = 'kv' | 'labels' | 'fits' | 'pages';
-export const STORES: StoreName[] = ['kv', 'labels', 'fits', 'pages'];
 /** Never in a backup and never taken from one: this browser's own key, tokens, the db generation. */
 export const NOT_IN_BACKUP: string[] = ['vaultKey', 'researchTokens', 'dbGeneration'];
 
@@ -48,12 +48,6 @@ export function withKeysOf(llm: LlmChoice, cur: unknown): LlmChoice {
     if (isObj(s) && s.sealed) services[k] = { ...services[k], sealed: s.sealed };
   }
   return { ...llm, services };
-}
-
-/** The `docfile:` keys of files no document names (#381). None when the list itself cannot be read. */
-export function looseFiles(documents: unknown, keys: string[]): string[] {
-  if (documents !== undefined && !isObj(documents)) return [];
-  return keys.filter((k) => k.startsWith('docfile:') && !Object.hasOwn(documents ?? {}, k.slice(8)));
 }
 
 /** What a set of stores holds, by category, for the summary and the restore preview. */

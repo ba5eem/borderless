@@ -1,14 +1,15 @@
 // ☰ More → ⇅ Your data (#158, #409): what this browser keeps, everything in one file to take along, an import
 // with a preview before anything is changed, and erasing all of it, which first asks whether to export. The
-// checks and merging are in backup.ts; reading and writing in store.ts.
+// checks and merging are in backup.ts; reading and writing in backup-io.ts.
 
 import { h, num } from './dom.ts';
 import { confirmAction } from './ask.ts';
 import { localDay } from './browser-safe.ts';
 import * as store from './store.ts';
-import { summarize, validateBackup, mergeKv, STORES, CONFLICT_LABEL } from './backup.ts';
+import { exportAll, importAll } from './backup-io.ts';
+import { summarize, validateBackup, mergeKv, CONFLICT_LABEL } from './backup.ts';
 import type { BackupCheck, BackupFile, Prefer, StoreDump } from './backup.ts';
-import type { ImportOptions } from './store.ts';
+import type { ImportOptions } from './backup-io.ts';
 import type { Mine } from './types.ts';
 
 const when = (iso: string | null | undefined) => { const t = Date.parse(iso ?? ''); return Number.isFinite(t) ? new Date(t).toLocaleString([], { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'an unknown date'; };
@@ -16,7 +17,7 @@ const UNAVAILABLE = 'This browser is not letting Borderless keep data right now 
 
 async function snapshot() {
   const d: StoreDump = {};
-  for (const s of STORES) d[s] = Object.fromEntries(await store.all(s));
+  for (const s of store.STORES) d[s] = Object.fromEntries(await store.all(s));
   return d;
 }
 
@@ -41,9 +42,9 @@ export function createDataUI({ apiKey = () => '', getMine = () => null, restoreK
 
   async function exportData(withKey = false) {
     if (withKey && apiKey() && !await confirmAction('Export with your API key?', { detail: 'The backup file will hold your Claude API key in plain text. Anyone who gets the file can spend on your Anthropic account. Keep it private, or export without the key.', yes: 'Export with the key', danger: true })) return false;
-    const data = await store.exportAll({ apiKey: withKey ? apiKey() : '' });
+    const data = await exportAll({ apiKey: withKey ? apiKey() : '' });
     const mine = getMine();
-    if (mine) data.kv.mine = { ...mine };
+    if (mine) data.kv.mine = { ...data.kv.mine, ...mine };
     const a = h('a', { href: URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' })), download: `borderless-backup-${localDay()}.json` });
     document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
@@ -68,7 +69,7 @@ export function createDataUI({ apiKey = () => '', getMine = () => null, restoreK
     if (p.mode === 'replace' && !await confirmAction('Replace the data in this browser with the backup?', { detail: 'What is here and not in the file will be gone.', yes: 'Replace it', danger: true })) return;
     if (preview !== p || !p.check.ok) return; // put away, or another file picked, meanwhile
     try {
-      const n = await store.importAll(p.data, { restoreKey, mode: p.mode, prefer: p.prefer, tabKey: !!apiKey(), lock: true });
+      const n = await importAll(p.data, { restoreKey, mode: p.mode, prefer: p.prefer, tabKey: !!apiKey(), lock: true });
       preview = null; msg = `Restored ${num(n)} entries. Reloading…`; fill();
       setTimeout(() => location.reload(), 800);
     } catch (err) {
